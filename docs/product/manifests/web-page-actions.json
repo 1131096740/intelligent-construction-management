@@ -9,27 +9,27 @@
     "authorizationScope": "ui_capability_binding_only"
   },
   "summary": {
-    "registeredActionCount": 600,
-    "pageActionCount": 105,
-    "backgroundActionCount": 495,
-    "reachableVueFileCount": 331,
+    "registeredActionCount": 631,
+    "pageActionCount": 106,
+    "backgroundActionCount": 525,
+    "reachableVueFileCount": 332,
     "routeRootCount": 131,
-    "totalVueFileCount": 334,
-    "parsedVueFileCount": 334,
-    "reachableProductionModuleCount": 598,
-    "templateEventDirectiveCount": 2696,
+    "totalVueFileCount": 335,
+    "parsedVueFileCount": 335,
+    "reachableProductionModuleCount": 599,
+    "templateEventDirectiveCount": 2795,
     "propCallbackDirectiveCount": 5,
-    "coveredProductionMutationConsumerCount": 592,
-    "candidateProductionMutationConsumerCount": 592,
-    "acceptedProductionMutationConsumerCount": 592,
-    "productionMutationConsumerPairCount": 592,
+    "coveredProductionMutationConsumerCount": 624,
+    "candidateProductionMutationConsumerCount": 624,
+    "acceptedProductionMutationConsumerCount": 624,
+    "productionMutationConsumerPairCount": 624,
     "blockerCount": 0
   },
   "evidence": {
-    "totalProductionModuleCount": 613,
-    "reachableProductionModuleCount": 598,
-    "totalVueFileCount": 334,
-    "parsedVueFileCount": 334
+    "totalProductionModuleCount": 614,
+    "reachableProductionModuleCount": 599,
+    "totalVueFileCount": 335,
+    "parsedVueFileCount": 335
   },
   "actions": [
     {
@@ -204,6 +204,70 @@
             "localCallChain": [
               "submitRecord",
               "recordProjectAffiliateCompanyContractWithUpload"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "approval-center.withdraw",
+      "usage": "background",
+      "routePaths": [
+        "/审批中心"
+      ],
+      "ownerRoutePaths": [
+        "/审批中心"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/approval-center/ApprovalCenterPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "withdrawApprovalInstanceWithCapability",
+        "kind": "background_call",
+        "sourceLine": 1387,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canWithdraw",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/approval-progress.api.ts",
+          "wrapper": "withdrawApprovalInstance",
+          "method": "POST",
+          "path": "/approval-progress/:param/withdraw",
+          "normalizedKey": "POST /approval-progress/:param/withdraw",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/approval-progress/:instanceId/withdraw",
+            "normalizedKey": "POST /approval-progress/:param/withdraw",
+            "controller": "ApprovalProgressController",
+            "handler": "withdraw",
+            "sourceFile": "services/api/src/approval/approval-progress.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/approval-center/ApprovalCenterPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/approval-center/ApprovalCenterPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "withdrawApprovalInstanceWithCapability",
+              "withdrawApprovalInstance"
             ]
           },
           "ticketFollowups": []
@@ -502,7 +566,6 @@
         "/结算管理/:settlementId",
         "/综合采购申请/:procurementId",
         "/费用与报销/:claimId",
-        "/费用与报销/:claimId/修改草稿",
         "/费用与报销/:claimId/办理审批",
         "/费用与报销/:claimId/登记付款",
         "/费用与报销/:claimId/调整付款主体",
@@ -3492,6 +3555,70 @@
       ]
     },
     {
+      "id": "company-transfer.abandonCompanyTransfer",
+      "usage": "background",
+      "routePaths": [
+        "/公司互转台账"
+      ],
+      "ownerRoutePaths": [
+        "/公司互转台账"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/fund-movements/CompanyTransferPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "abandonCompanyTransferWithCapability",
+        "kind": "background_call",
+        "sourceLine": 1232,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canCreate",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/company-transfer.api.ts",
+          "wrapper": "abandonCompanyTransfer",
+          "method": "POST",
+          "path": "/company-transfers/:param/abandon",
+          "normalizedKey": "POST /company-transfers/:param/abandon",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/company-transfers/:id/abandon",
+            "normalizedKey": "POST /company-transfers/:param/abandon",
+            "controller": "CompanyTransferController",
+            "handler": "abandon",
+            "sourceFile": "services/api/src/company-transfer/company-transfer.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/fund-movements/CompanyTransferPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/fund-movements/CompanyTransferPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "abandonCompanyTransferWithCapability",
+              "abandonCompanyTransfer"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
       "id": "company-transfer.confirm-original-debt-correction",
       "usage": "background",
       "routePaths": [
@@ -3570,7 +3697,7 @@
         "event": "call",
         "handler": "createCompanyTransferWithCapability",
         "kind": "background_call",
-        "sourceLine": 1030,
+        "sourceLine": 1214,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -3634,7 +3761,7 @@
         "event": "call",
         "handler": "decideCompanyTransferWithCapability",
         "kind": "background_call",
-        "sourceLine": 1036,
+        "sourceLine": 1238,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -3698,7 +3825,7 @@
         "event": "call",
         "handler": "downloadPrivateFileByTicketWithCapability",
         "kind": "background_call",
-        "sourceLine": 1084,
+        "sourceLine": 1286,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -3822,7 +3949,7 @@
         "event": "call",
         "handler": "executeCompanyTransferWithCapability",
         "kind": "background_call",
-        "sourceLine": 1042,
+        "sourceLine": 1244,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -3886,7 +4013,7 @@
         "event": "call",
         "handler": "executeCompanyTransferRegisteredWithCapability",
         "kind": "background_call",
-        "sourceLine": 1059,
+        "sourceLine": 1261,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -4003,6 +4130,70 @@
       ]
     },
     {
+      "id": "company-transfer.resubmitCompanyTransfer",
+      "usage": "background",
+      "routePaths": [
+        "/公司互转台账"
+      ],
+      "ownerRoutePaths": [
+        "/公司互转台账"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/fund-movements/CompanyTransferPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "resubmitCompanyTransferWithCapability",
+        "kind": "background_call",
+        "sourceLine": 1226,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canCreate",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/company-transfer.api.ts",
+          "wrapper": "resubmitCompanyTransfer",
+          "method": "POST",
+          "path": "/company-transfers/:param/resubmit",
+          "normalizedKey": "POST /company-transfers/:param/resubmit",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/company-transfers/:id/resubmit",
+            "normalizedKey": "POST /company-transfers/:param/resubmit",
+            "controller": "CompanyTransferController",
+            "handler": "resubmit",
+            "sourceFile": "services/api/src/company-transfer/company-transfer.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/fund-movements/CompanyTransferPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/fund-movements/CompanyTransferPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "resubmitCompanyTransferWithCapability",
+              "resubmitCompanyTransfer"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
       "id": "company-transfer.reverseCompanyTransferRegisteredExecution",
       "usage": "background",
       "routePaths": [
@@ -4017,7 +4208,7 @@
         "event": "call",
         "handler": "reverseCompanyTransferRegisteredExecutionWithCapability",
         "kind": "background_call",
-        "sourceLine": 1068,
+        "sourceLine": 1270,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -4069,6 +4260,70 @@
       ]
     },
     {
+      "id": "company-transfer.saveCompanyTransferDraft",
+      "usage": "background",
+      "routePaths": [
+        "/公司互转台账"
+      ],
+      "ownerRoutePaths": [
+        "/公司互转台账"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/fund-movements/CompanyTransferPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "saveCompanyTransferDraftWithCapability",
+        "kind": "background_call",
+        "sourceLine": 1220,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canCreate",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/company-transfer.api.ts",
+          "wrapper": "saveCompanyTransferDraft",
+          "method": "PATCH",
+          "path": "/company-transfers/:param/draft",
+          "normalizedKey": "PATCH /company-transfers/:param/draft",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "PATCH",
+            "path": "/company-transfers/:id/draft",
+            "normalizedKey": "PATCH /company-transfers/:param/draft",
+            "controller": "CompanyTransferController",
+            "handler": "updateDraft",
+            "sourceFile": "services/api/src/company-transfer/company-transfer.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/fund-movements/CompanyTransferPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/fund-movements/CompanyTransferPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "saveCompanyTransferDraftWithCapability",
+              "saveCompanyTransferDraft"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
       "id": "company-transfer.uploadCompanyTransferRegisteredVoucher",
       "usage": "background",
       "routePaths": [
@@ -4083,7 +4338,7 @@
         "event": "call",
         "handler": "uploadCompanyTransferRegisteredVoucherWithCapability",
         "kind": "background_call",
-        "sourceLine": 1048,
+        "sourceLine": 1250,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -4150,7 +4405,7 @@
         "event": "call",
         "handler": "uploadPrivateFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 1078,
+        "sourceLine": 1280,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -10049,7 +10304,7 @@
         "event": "submit",
         "handler": "review",
         "kind": "event",
-        "sourceLine": 107,
+        "sourceLine": 116,
         "sourceColumn": 8
       },
       "semantic": "business_write",
@@ -10113,7 +10368,7 @@
         "event": "submit",
         "handler": "saveRevision",
         "kind": "event",
-        "sourceLine": 161,
+        "sourceLine": 170,
         "sourceColumn": 8
       },
       "semantic": "business_write",
@@ -10284,6 +10539,70 @@
             "localCallChain": [
               "submit",
               "submitWorkCompletion"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "contract-work-completion.withdraw",
+      "usage": "page_action",
+      "routePaths": [
+        "/合同管理/:contractId"
+      ],
+      "ownerRoutePaths": [
+        "/合同管理/:contractId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ContractWorkCompletionSection.vue",
+      "trigger": {
+        "element": "form",
+        "event": "submit",
+        "handler": "confirmWithdraw",
+        "kind": "event",
+        "sourceLine": 204,
+        "sourceColumn": 8
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "withdrawTarget.canWithdrawApproval",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
+          "wrapper": "withdrawWorkCompletion",
+          "method": "POST",
+          "path": "/contracts/:param/work-completions/:param/withdrawal",
+          "normalizedKey": "POST /contracts/:param/work-completions/:param/withdrawal",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/contracts/:contractVersionId/work-completions/:completionId/withdrawal",
+            "normalizedKey": "POST /contracts/:param/work-completions/:param/withdrawal",
+            "controller": "ContractController",
+            "handler": "withdrawWorkCompletion",
+            "sourceFile": "services/api/src/contract/contract.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractWorkCompletionSection.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractWorkCompletionSection.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "confirmWithdraw",
+              "withdrawWorkCompletion"
             ]
           },
           "ticketFollowups": []
@@ -10638,7 +10957,6 @@
         "/结算管理/:settlementId",
         "/综合采购申请/:procurementId",
         "/费用与报销/:claimId",
-        "/费用与报销/:claimId/修改草稿",
         "/费用与报销/:claimId/办理审批",
         "/费用与报销/:claimId/登记付款",
         "/费用与报销/:claimId/调整付款主体",
@@ -12140,7 +12458,6 @@
       ],
       "ownerRoutePaths": [
         "/费用与报销/:claimId",
-        "/费用与报销/:claimId/修改草稿",
         "/费用与报销/:claimId/办理审批",
         "/费用与报销/:claimId/登记付款",
         "/费用与报销/:claimId/调整付款主体"
@@ -12151,7 +12468,7 @@
         "event": "call",
         "handler": "abandonExpenseClaimWithCapability",
         "kind": "background_call",
-        "sourceLine": 914,
+        "sourceLine": 921,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -12245,7 +12562,6 @@
       ],
       "ownerRoutePaths": [
         "/费用与报销/:claimId",
-        "/费用与报销/:claimId/修改草稿",
         "/费用与报销/:claimId/办理审批",
         "/费用与报销/:claimId/登记付款",
         "/费用与报销/:claimId/调整付款主体"
@@ -12256,7 +12572,7 @@
         "event": "call",
         "handler": "appendExpenseClaimAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 826,
+        "sourceLine": 833,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -12314,7 +12630,6 @@
       ],
       "ownerRoutePaths": [
         "/费用与报销/:claimId",
-        "/费用与报销/:claimId/修改草稿",
         "/费用与报销/:claimId/办理审批",
         "/费用与报销/:claimId/登记付款",
         "/费用与报销/:claimId/调整付款主体"
@@ -12325,7 +12640,7 @@
         "event": "call",
         "handler": "uploadExpenseClaimAppendAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 890,
+        "sourceLine": 897,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -12383,7 +12698,6 @@
       ],
       "ownerRoutePaths": [
         "/费用与报销/:claimId",
-        "/费用与报销/:claimId/修改草稿",
         "/费用与报销/:claimId/办理审批",
         "/费用与报销/:claimId/登记付款",
         "/费用与报销/:claimId/调整付款主体"
@@ -12394,7 +12708,7 @@
         "event": "call",
         "handler": "attachExpenseClaimAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 815,
+        "sourceLine": 822,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -12452,7 +12766,6 @@
       ],
       "ownerRoutePaths": [
         "/费用与报销/:claimId",
-        "/费用与报销/:claimId/修改草稿",
         "/费用与报销/:claimId/办理审批",
         "/费用与报销/:claimId/登记付款",
         "/费用与报销/:claimId/调整付款主体"
@@ -12463,7 +12776,7 @@
         "event": "call",
         "handler": "uploadExpenseClaimDraftAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 882,
+        "sourceLine": 889,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -12524,7 +12837,8 @@
         "/费用与报销/:claimId/修改草稿",
         "/费用与报销/:claimId/办理审批",
         "/费用与报销/:claimId/登记付款",
-        "/费用与报销/:claimId/调整付款主体"
+        "/费用与报销/:claimId/调整付款主体",
+        "/费用与报销工作台/新建"
       ],
       "sourceFile": "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimAttachmentGallery.vue",
       "trigger": {
@@ -12642,7 +12956,6 @@
       ],
       "ownerRoutePaths": [
         "/费用与报销/:claimId",
-        "/费用与报销/:claimId/修改草稿",
         "/费用与报销/:claimId/办理审批",
         "/费用与报销/:claimId/登记付款",
         "/费用与报销/:claimId/调整付款主体"
@@ -12653,7 +12966,7 @@
         "event": "call",
         "handler": "removeExpenseClaimAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 837,
+        "sourceLine": 844,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -12710,6 +13023,7 @@
         "/费用与报销工作台/新建"
       ],
       "ownerRoutePaths": [
+        "/费用与报销/:claimId/修改草稿",
         "/费用与报销工作台/新建"
       ],
       "sourceFile": "apps/web-admin/src/pages/expense-claims/ExpenseClaimCreatePage.vue",
@@ -12718,7 +13032,7 @@
         "event": "call",
         "handler": "createExpenseClaimWithCapability",
         "kind": "background_call",
-        "sourceLine": 1340,
+        "sourceLine": 2022,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -12775,6 +13089,7 @@
         "/费用与报销工作台/新建"
       ],
       "ownerRoutePaths": [
+        "/费用与报销/:claimId/修改草稿",
         "/费用与报销工作台/新建"
       ],
       "sourceFile": "apps/web-admin/src/pages/expense-claims/ExpenseClaimCreatePage.vue",
@@ -12783,7 +13098,7 @@
         "event": "call",
         "handler": "uploadExpenseClaimPreCreateAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 277,
+        "sourceLine": 363,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -12837,9 +13152,11 @@
       "id": "expense-claim.create.submit",
       "usage": "background",
       "routePaths": [
+        "/费用与报销/:claimId/修改草稿",
         "/费用与报销工作台/新建"
       ],
       "ownerRoutePaths": [
+        "/费用与报销/:claimId/修改草稿",
         "/费用与报销工作台/新建"
       ],
       "sourceFile": "apps/web-admin/src/pages/expense-claims/ExpenseClaimCreatePage.vue",
@@ -12848,7 +13165,7 @@
         "event": "call",
         "handler": "submitExpenseClaimWithCapability",
         "kind": "background_call",
-        "sourceLine": 1354,
+        "sourceLine": 2036,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -12906,7 +13223,6 @@
       ],
       "ownerRoutePaths": [
         "/费用与报销/:claimId",
-        "/费用与报销/:claimId/修改草稿",
         "/费用与报销/:claimId/办理审批",
         "/费用与报销/:claimId/登记付款",
         "/费用与报销/:claimId/调整付款主体"
@@ -12917,7 +13233,7 @@
         "event": "call",
         "handler": "deleteExpenseClaimDraftWithCapability",
         "kind": "background_call",
-        "sourceLine": 906,
+        "sourceLine": 913,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -13012,7 +13328,6 @@
       ],
       "ownerRoutePaths": [
         "/费用与报销/:claimId",
-        "/费用与报销/:claimId/修改草稿",
         "/费用与报销/:claimId/办理审批",
         "/费用与报销/:claimId/登记付款",
         "/费用与报销/:claimId/调整付款主体"
@@ -13023,7 +13338,7 @@
         "event": "call",
         "handler": "downloadExpenseFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 650,
+        "sourceLine": 656,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -13146,7 +13461,6 @@
       ],
       "ownerRoutePaths": [
         "/费用与报销/:claimId",
-        "/费用与报销/:claimId/修改草稿",
         "/费用与报销/:claimId/办理审批",
         "/费用与报销/:claimId/登记付款",
         "/费用与报销/:claimId/调整付款主体"
@@ -13157,7 +13471,7 @@
         "event": "call",
         "handler": "reverseExpenseClaimPaymentExecutionWithCapability",
         "kind": "background_call",
-        "sourceLine": 935,
+        "sourceLine": 942,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -13210,6 +13524,240 @@
       ]
     },
     {
+      "id": "expense-claim.edit-draft.attachment-remove",
+      "usage": "background",
+      "routePaths": [
+        "/费用与报销/:claimId/修改草稿"
+      ],
+      "ownerRoutePaths": [
+        "/费用与报销/:claimId/修改草稿",
+        "/费用与报销工作台/新建"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/expense-claims/ExpenseClaimCreatePage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "removeEditDraftAttachmentWithCapability",
+        "kind": "background_call",
+        "sourceLine": 384,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "remove_expense_claim_attachment",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
+          "wrapper": "removeExpenseClaimAttachment",
+          "method": "POST",
+          "path": "/expense-claims/:param/attachments/:param/removal",
+          "normalizedKey": "POST /expense-claims/:param/attachments/:param/removal",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/expense-claims/:claimId/attachments/:attachmentId/removal",
+            "normalizedKey": "POST /expense-claims/:param/attachments/:param/removal",
+            "controller": "ExpenseClaimController",
+            "handler": "removeAttachment",
+            "sourceFile": "services/api/src/expense-claim/expense-claim.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/expense-claims/ExpenseClaimCreatePage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/expense-claims/ExpenseClaimCreatePage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "removeEditDraftAttachmentWithCapability",
+              "removeExpenseClaimAttachment"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "expense-claim.edit-draft.attachment-upload",
+      "usage": "background",
+      "routePaths": [
+        "/费用与报销/:claimId/修改草稿"
+      ],
+      "ownerRoutePaths": [
+        "/费用与报销/:claimId/修改草稿",
+        "/费用与报销工作台/新建"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/expense-claims/ExpenseClaimCreatePage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadEditDraftAttachmentWithCapability",
+        "kind": "background_call",
+        "sourceLine": 370,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "attach_expense_claim_attachment",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
+          "wrapper": "attachExpenseClaimAttachment",
+          "method": "POST",
+          "path": "/expense-claims/:param/attachments",
+          "normalizedKey": "POST /expense-claims/:param/attachments",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/expense-claims/:claimId/attachments",
+            "normalizedKey": "POST /expense-claims/:param/attachments",
+            "controller": "ExpenseClaimController",
+            "handler": "attach",
+            "sourceFile": "services/api/src/expense-claim/expense-claim.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/expense-claims/ExpenseClaimCreatePage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/expense-claims/ExpenseClaimCreatePage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "uploadEditDraftAttachmentWithCapability",
+              "attachExpenseClaimAttachment"
+            ]
+          },
+          "ticketFollowups": []
+        },
+        {
+          "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
+          "wrapper": "uploadExpenseClaimDraftAttachmentFile",
+          "method": "POST",
+          "path": "/expense-claims/:param/draft-attachment-file-uploads",
+          "normalizedKey": "POST /expense-claims/:param/draft-attachment-file-uploads",
+          "bodyKind": "form_data",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/expense-claims/:claimId/draft-attachment-file-uploads",
+            "normalizedKey": "POST /expense-claims/:param/draft-attachment-file-uploads",
+            "controller": "ExpenseClaimController",
+            "handler": "uploadDraftAttachmentFile",
+            "sourceFile": "services/api/src/expense-claim/expense-claim.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/expense-claims/ExpenseClaimCreatePage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/expense-claims/ExpenseClaimCreatePage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "uploadEditDraftAttachmentWithCapability",
+              "uploadExpenseClaimDraftAttachmentFile"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "expense-claim.edit-draft.save",
+      "usage": "background",
+      "routePaths": [
+        "/费用与报销/:claimId/修改草稿"
+      ],
+      "ownerRoutePaths": [
+        "/费用与报销/:claimId/修改草稿",
+        "/费用与报销工作台/新建"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/expense-claims/ExpenseClaimCreatePage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "editExpenseClaimDraftWithCapability",
+        "kind": "background_call",
+        "sourceLine": 1844,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "edit_returned_expense_claim",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
+          "wrapper": "editReturnedExpenseClaimDraft",
+          "method": "PATCH",
+          "path": "/expense-claims/:param/draft",
+          "normalizedKey": "PATCH /expense-claims/:param/draft",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "PATCH",
+            "path": "/expense-claims/:claimId/draft",
+            "normalizedKey": "PATCH /expense-claims/:param/draft",
+            "controller": "ExpenseClaimController",
+            "handler": "editReturnedDraft",
+            "sourceFile": "services/api/src/expense-claim/expense-claim.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/expense-claims/ExpenseClaimCreatePage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/expense-claims/ExpenseClaimCreatePage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "editExpenseClaimDraftWithCapability",
+              "editReturnedExpenseClaimDraft"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
       "id": "expense-claim.final-payment-pdf.generate",
       "usage": "background",
       "routePaths": [
@@ -13217,7 +13765,6 @@
       ],
       "ownerRoutePaths": [
         "/费用与报销/:claimId",
-        "/费用与报销/:claimId/修改草稿",
         "/费用与报销/:claimId/办理审批",
         "/费用与报销/:claimId/登记付款",
         "/费用与报销/:claimId/调整付款主体"
@@ -13228,7 +13775,7 @@
         "event": "call",
         "handler": "generateExpenseClaimFinalPaymentPdfWithCapability",
         "kind": "background_call",
-        "sourceLine": 874,
+        "sourceLine": 881,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -13286,7 +13833,6 @@
       ],
       "ownerRoutePaths": [
         "/费用与报销/:claimId",
-        "/费用与报销/:claimId/修改草稿",
         "/费用与报销/:claimId/办理审批",
         "/费用与报销/:claimId/登记付款",
         "/费用与报销/:claimId/调整付款主体"
@@ -13355,7 +13901,6 @@
       ],
       "ownerRoutePaths": [
         "/费用与报销/:claimId",
-        "/费用与报销/:claimId/修改草稿",
         "/费用与报销/:claimId/办理审批",
         "/费用与报销/:claimId/登记付款",
         "/费用与报销/:claimId/调整付款主体"
@@ -13424,7 +13969,6 @@
       ],
       "ownerRoutePaths": [
         "/费用与报销/:claimId",
-        "/费用与报销/:claimId/修改草稿",
         "/费用与报销/:claimId/办理审批",
         "/费用与报销/:claimId/登记付款",
         "/费用与报销/:claimId/调整付款主体"
@@ -13497,7 +14041,6 @@
       ],
       "ownerRoutePaths": [
         "/费用与报销/:claimId",
-        "/费用与报销/:claimId/修改草稿",
         "/费用与报销/:claimId/办理审批",
         "/费用与报销/:claimId/登记付款",
         "/费用与报销/:claimId/调整付款主体"
@@ -13569,7 +14112,6 @@
       ],
       "ownerRoutePaths": [
         "/费用与报销/:claimId",
-        "/费用与报销/:claimId/修改草稿",
         "/费用与报销/:claimId/办理审批",
         "/费用与报销/:claimId/登记付款",
         "/费用与报销/:claimId/调整付款主体"
@@ -13638,7 +14180,6 @@
       ],
       "ownerRoutePaths": [
         "/费用与报销/:claimId",
-        "/费用与报销/:claimId/修改草稿",
         "/费用与报销/:claimId/办理审批",
         "/费用与报销/:claimId/登记付款",
         "/费用与报销/:claimId/调整付款主体"
@@ -13707,7 +14248,6 @@
       ],
       "ownerRoutePaths": [
         "/费用与报销/:claimId",
-        "/费用与报销/:claimId/修改草稿",
         "/费用与报销/:claimId/办理审批",
         "/费用与报销/:claimId/登记付款",
         "/费用与报销/:claimId/调整付款主体"
@@ -13971,7 +14511,6 @@
       ],
       "ownerRoutePaths": [
         "/费用与报销/:claimId",
-        "/费用与报销/:claimId/修改草稿",
         "/费用与报销/:claimId/办理审批",
         "/费用与报销/:claimId/登记付款",
         "/费用与报销/:claimId/调整付款主体"
@@ -13982,7 +14521,7 @@
         "event": "call",
         "handler": "adjustExpenseClaimPaymentSubjectWithCapability",
         "kind": "background_call",
-        "sourceLine": 852,
+        "sourceLine": 859,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -14044,7 +14583,6 @@
       ],
       "ownerRoutePaths": [
         "/费用与报销/:claimId",
-        "/费用与报销/:claimId/修改草稿",
         "/费用与报销/:claimId/办理审批",
         "/费用与报销/:claimId/登记付款",
         "/费用与报销/:claimId/调整付款主体"
@@ -14055,7 +14593,7 @@
         "event": "call",
         "handler": "uploadExpenseClaimPaymentVoucherWithCapability",
         "kind": "background_call",
-        "sourceLine": 898,
+        "sourceLine": 905,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -14113,7 +14651,6 @@
       ],
       "ownerRoutePaths": [
         "/费用与报销/:claimId",
-        "/费用与报销/:claimId/修改草稿",
         "/费用与报销/:claimId/办理审批",
         "/费用与报销/:claimId/登记付款",
         "/费用与报销/:claimId/调整付款主体"
@@ -14124,7 +14661,7 @@
         "event": "call",
         "handler": "recordExpenseClaimPaymentWithCapability",
         "kind": "background_call",
-        "sourceLine": 863,
+        "sourceLine": 870,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -14182,7 +14719,6 @@
       ],
       "ownerRoutePaths": [
         "/费用与报销/:claimId",
-        "/费用与报销/:claimId/修改草稿",
         "/费用与报销/:claimId/办理审批",
         "/费用与报销/:claimId/登记付款",
         "/费用与报销/:claimId/调整付款主体"
@@ -14193,7 +14729,7 @@
         "event": "call",
         "handler": "editReturnedExpenseClaimWithCapability",
         "kind": "background_call",
-        "sourceLine": 769,
+        "sourceLine": 776,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -14251,7 +14787,6 @@
       ],
       "ownerRoutePaths": [
         "/费用与报销/:claimId",
-        "/费用与报销/:claimId/修改草稿",
         "/费用与报销/:claimId/办理审批",
         "/费用与报销/:claimId/登记付款",
         "/费用与报销/:claimId/调整付款主体"
@@ -14262,7 +14797,7 @@
         "event": "call",
         "handler": "reviewExpenseClaimWithCapability",
         "kind": "background_call",
-        "sourceLine": 793,
+        "sourceLine": 800,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -14320,7 +14855,6 @@
       ],
       "ownerRoutePaths": [
         "/费用与报销/:claimId",
-        "/费用与报销/:claimId/修改草稿",
         "/费用与报销/:claimId/办理审批",
         "/费用与报销/:claimId/登记付款",
         "/费用与报销/:claimId/调整付款主体"
@@ -14331,7 +14865,7 @@
         "event": "call",
         "handler": "submitExpenseClaimWithCapability",
         "kind": "background_call",
-        "sourceLine": 729,
+        "sourceLine": 735,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -14389,7 +14923,6 @@
       ],
       "ownerRoutePaths": [
         "/费用与报销/:claimId",
-        "/费用与报销/:claimId/修改草稿",
         "/费用与报销/:claimId/办理审批",
         "/费用与报销/:claimId/登记付款",
         "/费用与报销/:claimId/调整付款主体"
@@ -14400,7 +14933,7 @@
         "event": "call",
         "handler": "withdrawExpenseClaimWithCapability",
         "kind": "background_call",
-        "sourceLine": 746,
+        "sourceLine": 752,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -14465,7 +14998,7 @@
         "event": "call",
         "handler": "handleAbandon",
         "kind": "background_call",
-        "sourceLine": 439,
+        "sourceLine": 462,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -14533,7 +15066,7 @@
         "event": "call",
         "handler": "handleDownloadApprovalPdf",
         "kind": "background_call",
-        "sourceLine": 294,
+        "sourceLine": 297,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -14600,7 +15133,7 @@
         "event": "call",
         "handler": "handleConfirmArchive",
         "kind": "background_call",
-        "sourceLine": 556,
+        "sourceLine": 579,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -14667,7 +15200,7 @@
         "event": "call",
         "handler": "handleConfirmSeal",
         "kind": "background_call",
-        "sourceLine": 456,
+        "sourceLine": 479,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -14734,7 +15267,7 @@
         "event": "call",
         "handler": "handleSave",
         "kind": "background_call",
-        "sourceLine": 411,
+        "sourceLine": 492,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -14879,7 +15412,7 @@
         "event": "call",
         "handler": "handleUploadFilesChange",
         "kind": "background_call",
-        "sourceLine": 306,
+        "sourceLine": 310,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -14946,7 +15479,7 @@
         "event": "call",
         "handler": "handleDownloadFile",
         "kind": "background_call",
-        "sourceLine": 210,
+        "sourceLine": 213,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -15067,7 +15600,7 @@
         "event": "call",
         "handler": "handleReview",
         "kind": "background_call",
-        "sourceLine": 324,
+        "sourceLine": 327,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -15132,7 +15665,7 @@
         "event": "call",
         "handler": "handleSubmitSignedArchive",
         "kind": "background_call",
-        "sourceLine": 504,
+        "sourceLine": 527,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -15200,7 +15733,7 @@
         "event": "call",
         "handler": "handleSignedFileChange",
         "kind": "background_call",
-        "sourceLine": 480,
+        "sourceLine": 503,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -15268,7 +15801,7 @@
         "event": "call",
         "handler": "handleSubmit",
         "kind": "background_call",
-        "sourceLine": 310,
+        "sourceLine": 313,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -15336,7 +15869,7 @@
         "event": "call",
         "handler": "handleWithdraw",
         "kind": "background_call",
-        "sourceLine": 425,
+        "sourceLine": 442,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -15406,7 +15939,7 @@
         "event": "click",
         "handler": "confirm",
         "kind": "event",
-        "sourceLine": 2151,
+        "sourceLine": 2154,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -15471,7 +16004,7 @@
         "event": "click",
         "handler": "submitOpeningBalance",
         "kind": "event",
-        "sourceLine": 2044,
+        "sourceLine": 2047,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -15540,7 +16073,7 @@
         "event": "click",
         "handler": "submitCorrectionBalance",
         "kind": "event",
-        "sourceLine": 2051,
+        "sourceLine": 2054,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -15609,7 +16142,7 @@
         "event": "click",
         "handler": "returnBalanceCorrection",
         "kind": "event",
-        "sourceLine": 2144,
+        "sourceLine": 2147,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -15675,7 +16208,7 @@
         "event": "confirm",
         "handler": "withdrawBalanceCorrection",
         "kind": "event",
-        "sourceLine": 2165,
+        "sourceLine": 2168,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -17396,7 +17929,7 @@
         "event": "call",
         "handler": "confirmFundExecutionCaseWithCapability",
         "kind": "background_call",
-        "sourceLine": 830,
+        "sourceLine": 908,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -17463,7 +17996,7 @@
         "event": "call",
         "handler": "createFundExecutionCaseWithCapability",
         "kind": "background_call",
-        "sourceLine": 764,
+        "sourceLine": 842,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -17530,7 +18063,7 @@
         "event": "call",
         "handler": "deleteFundExecutionDraftWithCapability",
         "kind": "background_call",
-        "sourceLine": 606,
+        "sourceLine": 610,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -17597,7 +18130,7 @@
         "event": "call",
         "handler": "returnFundExecutionCaseWithCapability",
         "kind": "background_call",
-        "sourceLine": 818,
+        "sourceLine": 896,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -17662,7 +18195,7 @@
         "event": "call",
         "handler": "approveFundExecutionCaseWithCapability",
         "kind": "background_call",
-        "sourceLine": 842,
+        "sourceLine": 920,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -17728,7 +18261,7 @@
         "event": "call",
         "handler": "returnFundExecutionApprovalWithCapability",
         "kind": "background_call",
-        "sourceLine": 855,
+        "sourceLine": 933,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -17794,7 +18327,7 @@
         "event": "call",
         "handler": "submitFundExecutionCaseWithCapability",
         "kind": "background_call",
-        "sourceLine": 806,
+        "sourceLine": 884,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -17862,7 +18395,7 @@
         "event": "call",
         "handler": "updateFundExecutionCaseWithCapability",
         "kind": "background_call",
-        "sourceLine": 782,
+        "sourceLine": 860,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -17916,6 +18449,71 @@
       ]
     },
     {
+      "id": "fund-execution.case.withdraw",
+      "usage": "background",
+      "routePaths": [
+        "/资金执行案件"
+      ],
+      "ownerRoutePaths": [
+        "/资金执行案件"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/fund-executions/FundExecutionWorkbenchPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "withdrawFundExecutionCaseWithCapability",
+        "kind": "background_call",
+        "sourceLine": 830,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "detail_action",
+        "source": "freshCase.actions",
+        "key": "withdraw_case",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/fund-execution.api.ts",
+          "wrapper": "withdrawFundExecutionCase",
+          "method": "POST",
+          "path": "/fund-executions/cases/:param/withdraw",
+          "normalizedKey": "POST /fund-executions/cases/:param/withdraw",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/fund-executions/cases/:caseId/withdraw",
+            "normalizedKey": "POST /fund-executions/cases/:param/withdraw",
+            "controller": "FundExecutionController",
+            "handler": "withdrawCase",
+            "sourceFile": "services/api/src/fund-execution/fund-execution.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/fund-executions/FundExecutionWorkbenchPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/fund-executions/FundExecutionWorkbenchPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "withdrawFundExecutionCaseWithCapability",
+              "withdrawFundExecutionCase"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
       "id": "fund-execution.reversal.create",
       "usage": "background",
       "routePaths": [
@@ -17930,7 +18528,7 @@
         "event": "call",
         "handler": "createFundExecutionReversalWithCapability",
         "kind": "background_call",
-        "sourceLine": 773,
+        "sourceLine": 851,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -17997,7 +18595,7 @@
         "event": "call",
         "handler": "updateFundExecutionReversalReasonWithCapability",
         "kind": "background_call",
-        "sourceLine": 794,
+        "sourceLine": 872,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -18068,7 +18666,7 @@
         "event": "click",
         "handler": "checkOriginal",
         "kind": "event",
-        "sourceLine": 660,
+        "sourceLine": 681,
         "sourceColumn": 10
       },
       "semantic": "read_only",
@@ -18133,7 +18731,7 @@
         "event": "click",
         "handler": "retryOriginal",
         "kind": "event",
-        "sourceLine": 666,
+        "sourceLine": 687,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -18278,7 +18876,7 @@
         "event": "call",
         "handler": "reversePrincipalReturnPaymentWithCapability",
         "kind": "background_call",
-        "sourceLine": 525,
+        "sourceLine": 546,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -18348,7 +18946,7 @@
         "event": "confirm",
         "handler": "submit",
         "kind": "event",
-        "sourceLine": 1140,
+        "sourceLine": 1199,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -26337,6 +26935,70 @@
       ]
     },
     {
+      "id": "outbound-loan.detail.abandon-draft",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/对外出借/:id"
+      ],
+      "ownerRoutePaths": [
+        "/借款总台账/对外出借/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "abandonOutboundLoanDraftWithCapability",
+        "kind": "background_call",
+        "sourceLine": 335,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canAbandonDraft",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "wrapper": "abandonOutboundLoanDraft",
+          "method": "POST",
+          "path": "/outbound-loans/:param/abandon",
+          "normalizedKey": "POST /outbound-loans/:param/abandon",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/outbound-loans/:id/abandon",
+            "normalizedKey": "POST /outbound-loans/:param/abandon",
+            "controller": "OutboundLoanController",
+            "handler": "abandonDraft",
+            "sourceFile": "services/api/src/outbound-loan/outbound-loan.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "abandonOutboundLoanDraftWithCapability",
+              "abandonOutboundLoanDraft"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
       "id": "outbound-loan.detail.approval.review",
       "usage": "background",
       "routePaths": [
@@ -26351,7 +27013,7 @@
         "event": "call",
         "handler": "approveOrRejectOutboundLoanWithCapability",
         "kind": "background_call",
-        "sourceLine": 255,
+        "sourceLine": 258,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -26415,7 +27077,7 @@
         "event": "call",
         "handler": "withdrawOutboundLoanWithCapability",
         "kind": "background_call",
-        "sourceLine": 265,
+        "sourceLine": 268,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -26479,7 +27141,7 @@
         "event": "call",
         "handler": "reverseDisbursementWithCapability",
         "kind": "background_call",
-        "sourceLine": 321,
+        "sourceLine": 324,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -26546,7 +27208,7 @@
         "event": "call",
         "handler": "attachDisbursementVoucherWithCapability",
         "kind": "background_call",
-        "sourceLine": 310,
+        "sourceLine": 313,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -26614,7 +27276,7 @@
         "event": "call",
         "handler": "uploadDisbursementVoucherWithCapability",
         "kind": "background_call",
-        "sourceLine": 303,
+        "sourceLine": 306,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -26684,7 +27346,7 @@
         "event": "call",
         "handler": "attachLoanEvidenceByApplicantWithCapability",
         "kind": "background_call",
-        "sourceLine": 289,
+        "sourceLine": 292,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -26748,7 +27410,7 @@
         "event": "call",
         "handler": "attachLoanEvidenceByDisburserWithCapability",
         "kind": "background_call",
-        "sourceLine": 296,
+        "sourceLine": 299,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -26812,7 +27474,7 @@
         "event": "call",
         "handler": "uploadLoanEvidenceByApplicantWithCapability",
         "kind": "background_call",
-        "sourceLine": 275,
+        "sourceLine": 278,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -26876,7 +27538,7 @@
         "event": "call",
         "handler": "uploadLoanEvidenceByDisburserWithCapability",
         "kind": "background_call",
-        "sourceLine": 282,
+        "sourceLine": 285,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -27187,6 +27849,72 @@
       ]
     },
     {
+      "id": "outbound-loan.form.abandon-draft",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/对外出借/:id/修改",
+        "/借款总台账/对外出借/新建"
+      ],
+      "ownerRoutePaths": [
+        "/借款总台账/对外出借/:id/修改",
+        "/借款总台账/对外出借/新建"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "abandonDraftOutboundLoanWithCapability",
+        "kind": "background_call",
+        "sourceLine": 153,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canAbandonDraft",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "wrapper": "abandonOutboundLoanDraft",
+          "method": "POST",
+          "path": "/outbound-loans/:param/abandon",
+          "normalizedKey": "POST /outbound-loans/:param/abandon",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/outbound-loans/:id/abandon",
+            "normalizedKey": "POST /outbound-loans/:param/abandon",
+            "controller": "OutboundLoanController",
+            "handler": "abandonDraft",
+            "sourceFile": "services/api/src/outbound-loan/outbound-loan.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanFormPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanFormPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "abandonDraftOutboundLoanWithCapability",
+              "abandonOutboundLoanDraft"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
       "id": "outbound-loan.form.create",
       "usage": "background",
       "routePaths": [
@@ -27203,7 +27931,7 @@
         "event": "call",
         "handler": "createOutboundLoanWithCapability",
         "kind": "background_call",
-        "sourceLine": 134,
+        "sourceLine": 163,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -27269,7 +27997,7 @@
         "event": "call",
         "handler": "uploadCreateOutboundLoanEvidenceWithCapability",
         "kind": "background_call",
-        "sourceLine": 113,
+        "sourceLine": 122,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -27335,7 +28063,7 @@
         "event": "call",
         "handler": "uploadResubmitOutboundLoanEvidenceWithCapability",
         "kind": "background_call",
-        "sourceLine": 123,
+        "sourceLine": 132,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -27401,7 +28129,7 @@
         "event": "call",
         "handler": "resubmitOutboundLoanWithCapability",
         "kind": "background_call",
-        "sourceLine": 143,
+        "sourceLine": 172,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -27444,6 +28172,72 @@
             "localCallChain": [
               "resubmitOutboundLoanWithCapability",
               "resubmitOutboundLoan"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.form.save-draft",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/对外出借/:id/修改",
+        "/借款总台账/对外出借/新建"
+      ],
+      "ownerRoutePaths": [
+        "/借款总台账/对外出借/:id/修改",
+        "/借款总台账/对外出借/新建"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "saveDraftOutboundLoanWithCapability",
+        "kind": "background_call",
+        "sourceLine": 143,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canEditDraft",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "wrapper": "saveOutboundLoanDraft",
+          "method": "PATCH",
+          "path": "/outbound-loans/:param/draft",
+          "normalizedKey": "PATCH /outbound-loans/:param/draft",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "PATCH",
+            "path": "/outbound-loans/:id/draft",
+            "normalizedKey": "PATCH /outbound-loans/:param/draft",
+            "controller": "OutboundLoanController",
+            "handler": "saveDraft",
+            "sourceFile": "services/api/src/outbound-loan/outbound-loan.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanFormPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanFormPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "saveDraftOutboundLoanWithCapability",
+              "saveOutboundLoanDraft"
             ]
           },
           "ticketFollowups": []
@@ -28082,7 +28876,7 @@
         "event": "call",
         "handler": "approveOrRejectWriteOffWithCapability",
         "kind": "background_call",
-        "sourceLine": 156,
+        "sourceLine": 400,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -28146,7 +28940,7 @@
         "event": "call",
         "handler": "withdrawWriteOffWithCapability",
         "kind": "background_call",
-        "sourceLine": 166,
+        "sourceLine": 410,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -28259,6 +29053,266 @@
             "localCallChain": [
               "createWriteOffWithCapability",
               "createOutboundLoanWriteOff"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.write-off.draft.abandon",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/坏账核销/:id"
+      ],
+      "ownerRoutePaths": [
+        "/借款总台账/坏账核销/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanWriteOffDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "abandonWriteOffWithCapability",
+        "kind": "background_call",
+        "sourceLine": 390,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canAbandon",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "wrapper": "abandonOutboundLoanWriteOff",
+          "method": "POST",
+          "path": "/outbound-loan-write-offs/:param/abandon",
+          "normalizedKey": "POST /outbound-loan-write-offs/:param/abandon",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/outbound-loan-write-offs/:id/abandon",
+            "normalizedKey": "POST /outbound-loan-write-offs/:param/abandon",
+            "controller": "OutboundLoanWriteOffController",
+            "handler": "abandon",
+            "sourceFile": "services/api/src/outbound-loan/outbound-loan-write-off.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanWriteOffDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanWriteOffDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "abandonWriteOffWithCapability",
+              "abandonOutboundLoanWriteOff"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.write-off.draft.evidence-upload",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/坏账核销/:id"
+      ],
+      "ownerRoutePaths": [
+        "/借款总台账/坏账核销/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanWriteOffDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadWriteOffDraftEvidenceWithCapability",
+        "kind": "background_call",
+        "sourceLine": 359,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canEditDraft",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "wrapper": "uploadOutboundLoanWriteOffEvidenceFile",
+          "method": "POST",
+          "path": "/outbound-loan-write-offs/evidence-file-uploads",
+          "normalizedKey": "POST /outbound-loan-write-offs/evidence-file-uploads",
+          "bodyKind": "form_data",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/outbound-loan-write-offs/evidence-file-uploads",
+            "normalizedKey": "POST /outbound-loan-write-offs/evidence-file-uploads",
+            "controller": "OutboundLoanWriteOffController",
+            "handler": "uploadEvidenceFile",
+            "sourceFile": "services/api/src/outbound-loan/outbound-loan-write-off.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "comprehensive_director",
+              "finance_director",
+              "finance_staff"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanWriteOffDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanWriteOffDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "uploadWriteOffDraftEvidenceWithCapability",
+              "uploadOutboundLoanWriteOffEvidenceFile"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.write-off.draft.resubmit",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/坏账核销/:id"
+      ],
+      "ownerRoutePaths": [
+        "/借款总台账/坏账核销/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanWriteOffDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "resubmitWriteOffWithCapability",
+        "kind": "background_call",
+        "sourceLine": 380,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canResubmit",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "wrapper": "resubmitOutboundLoanWriteOff",
+          "method": "POST",
+          "path": "/outbound-loan-write-offs/:param/resubmit",
+          "normalizedKey": "POST /outbound-loan-write-offs/:param/resubmit",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/outbound-loan-write-offs/:id/resubmit",
+            "normalizedKey": "POST /outbound-loan-write-offs/:param/resubmit",
+            "controller": "OutboundLoanWriteOffController",
+            "handler": "resubmit",
+            "sourceFile": "services/api/src/outbound-loan/outbound-loan-write-off.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanWriteOffDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanWriteOffDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "resubmitWriteOffWithCapability",
+              "resubmitOutboundLoanWriteOff"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan.write-off.draft.save",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/坏账核销/:id"
+      ],
+      "ownerRoutePaths": [
+        "/借款总台账/坏账核销/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanWriteOffDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "updateWriteOffDraftWithCapability",
+        "kind": "background_call",
+        "sourceLine": 370,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canEditDraft",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "wrapper": "updateOutboundLoanWriteOffDraft",
+          "method": "PATCH",
+          "path": "/outbound-loan-write-offs/:param/draft",
+          "normalizedKey": "PATCH /outbound-loan-write-offs/:param/draft",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "PATCH",
+            "path": "/outbound-loan-write-offs/:id/draft",
+            "normalizedKey": "PATCH /outbound-loan-write-offs/:param/draft",
+            "controller": "OutboundLoanWriteOffController",
+            "handler": "updateDraft",
+            "sourceFile": "services/api/src/outbound-loan/outbound-loan-write-off.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanWriteOffDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/loan-ledger/OutboundLoanWriteOffDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "updateWriteOffDraftWithCapability",
+              "updateOutboundLoanWriteOffDraft"
             ]
           },
           "ticketFollowups": []
@@ -28994,7 +30048,7 @@
         "event": "approve",
         "handler": "confirmPaymentApprovalApprove",
         "kind": "event",
-        "sourceLine": 382,
+        "sourceLine": 397,
         "sourceColumn": 16
       },
       "semantic": "business_write",
@@ -29059,7 +30113,7 @@
         "event": "reject",
         "handler": "confirmPaymentApprovalReject",
         "kind": "event",
-        "sourceLine": 384,
+        "sourceLine": 399,
         "sourceColumn": 16
       },
       "semantic": "business_write",
@@ -29124,7 +30178,7 @@
         "event": "return",
         "handler": "confirmPaymentApprovalReturn",
         "kind": "event",
-        "sourceLine": 383,
+        "sourceLine": 398,
         "sourceColumn": 16
       },
       "semantic": "business_write",
@@ -29397,7 +30451,7 @@
         "event": "call",
         "handler": "abandonPaymentRequestWithCapability",
         "kind": "background_call",
-        "sourceLine": 2770,
+        "sourceLine": 2824,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -29462,7 +30516,7 @@
         "event": "call",
         "handler": "downloadPaymentApprovalFormWithCapability",
         "kind": "background_call",
-        "sourceLine": 2794,
+        "sourceLine": 2848,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -29529,7 +30583,7 @@
         "event": "call",
         "handler": "delegatePaymentApprovalWithCapability",
         "kind": "background_call",
-        "sourceLine": 2782,
+        "sourceLine": 2836,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -29594,7 +30648,7 @@
         "event": "call",
         "handler": "downloadPaymentPrivateFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 2895,
+        "sourceLine": 2949,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -29659,7 +30713,7 @@
         "event": "call",
         "handler": "recordPaymentFinanceWithCapability",
         "kind": "background_call",
-        "sourceLine": 2845,
+        "sourceLine": 2899,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -29724,7 +30778,7 @@
         "event": "call",
         "handler": "recordPaymentPdfArchiveWithCapability",
         "kind": "background_call",
-        "sourceLine": 2857,
+        "sourceLine": 2911,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -29825,7 +30879,7 @@
         "event": "call",
         "handler": "generatePaymentPdfArchiveWithCapability",
         "kind": "background_call",
-        "sourceLine": 2836,
+        "sourceLine": 2890,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -29890,7 +30944,7 @@
         "event": "call",
         "handler": "reviseAndSubmitPaymentWithCapability",
         "kind": "background_call",
-        "sourceLine": 2758,
+        "sourceLine": 2812,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -29918,10 +30972,10 @@
             "sourceFile": "services/api/src/payment/payment.controller.ts",
             "authorizationScope": "guard_metadata_only",
             "authentication": "authenticated",
-            "guardAuthorization": "project_action",
+            "guardAuthorization": "authenticated_only",
             "isPublic": false,
             "requiredPositions": [],
-            "requiredProjectAction": "payment.create"
+            "requiredProjectAction": null
           },
           "productionConsumers": [
             "apps/web-admin/src/pages/payments/PaymentDetailPage.vue"
@@ -29955,7 +31009,7 @@
         "event": "call",
         "handler": "transferPaymentApprovalWithCapability",
         "kind": "background_call",
-        "sourceLine": 2874,
+        "sourceLine": 2928,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -30020,7 +31074,7 @@
         "event": "call",
         "handler": "withdrawPaymentApprovalWithCapability",
         "kind": "background_call",
-        "sourceLine": 2886,
+        "sourceLine": 2940,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -30085,7 +31139,7 @@
         "event": "call",
         "handler": "withdrawPaymentRemainderWithCapability",
         "kind": "background_call",
-        "sourceLine": 2746,
+        "sourceLine": 2788,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -30150,7 +31204,7 @@
         "event": "confirm",
         "handler": "confirmPaymentExecution",
         "kind": "event",
-        "sourceLine": 908,
+        "sourceLine": 923,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -30543,7 +31597,7 @@
         "event": "call",
         "handler": "approvePaymentPlanWithCapability",
         "kind": "background_call",
-        "sourceLine": 278,
+        "sourceLine": 286,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -30607,7 +31661,7 @@
         "event": "call",
         "handler": "deletePaymentPlanWithCapability",
         "kind": "background_call",
-        "sourceLine": 268,
+        "sourceLine": 276,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -30671,7 +31725,7 @@
         "event": "call",
         "handler": "downloadPaymentPlanPdfWithCapability",
         "kind": "background_call",
-        "sourceLine": 309,
+        "sourceLine": 317,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -30737,7 +31791,7 @@
         "event": "call",
         "handler": "previewPaymentPlanPdfWithCapability",
         "kind": "background_call",
-        "sourceLine": 298,
+        "sourceLine": 306,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -30803,7 +31857,7 @@
         "event": "call",
         "handler": "rejectPaymentPlanWithCapability",
         "kind": "background_call",
-        "sourceLine": 288,
+        "sourceLine": 296,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -30867,7 +31921,7 @@
         "event": "call",
         "handler": "submitPaymentPlanWithCapability",
         "kind": "background_call",
-        "sourceLine": 251,
+        "sourceLine": 256,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -30931,7 +31985,7 @@
         "event": "call",
         "handler": "withdrawPaymentPlanWithCapability",
         "kind": "background_call",
-        "sourceLine": 261,
+        "sourceLine": 266,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -30997,7 +32051,7 @@
         "event": "call",
         "handler": "createPaymentPlanWithCapability",
         "kind": "background_call",
-        "sourceLine": 512,
+        "sourceLine": 540,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -31063,7 +32117,7 @@
         "event": "call",
         "handler": "submitPaymentPlanWithCapability",
         "kind": "background_call",
-        "sourceLine": 531,
+        "sourceLine": 559,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -31129,7 +32183,7 @@
         "event": "call",
         "handler": "updatePaymentPlanWithCapability",
         "kind": "background_call",
-        "sourceLine": 521,
+        "sourceLine": 549,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -31193,7 +32247,7 @@
         "event": "call",
         "handler": "createPaymentRequestWithCapability",
         "kind": "background_call",
-        "sourceLine": 1900,
+        "sourceLine": 1991,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -31237,6 +32291,201 @@
             "localCallChain": [
               "createPaymentRequestWithCapability",
               "createPaymentRequest"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "payment-request.detail.save-draft",
+      "usage": "background",
+      "routePaths": [
+        "/付款管理/:paymentId"
+      ],
+      "ownerRoutePaths": [
+        "/付款管理/:paymentId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/payments/PaymentDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "savePaymentDraftWithCapability",
+        "kind": "background_call",
+        "sourceLine": 2800,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "revise_and_submit",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
+          "wrapper": "savePaymentRequestDraft",
+          "method": "PATCH",
+          "path": "/payments/:param/draft",
+          "normalizedKey": "PATCH /payments/:param/draft",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "PATCH",
+            "path": "/payments/:paymentId/draft",
+            "normalizedKey": "PATCH /payments/:param/draft",
+            "controller": "PaymentController",
+            "handler": "saveDraft",
+            "sourceFile": "services/api/src/payment/payment.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/payments/PaymentDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/payments/PaymentDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "savePaymentDraftWithCapability",
+              "savePaymentRequestDraft"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "payment-request.workbench.revise-and-submit",
+      "usage": "background",
+      "routePaths": [
+        "/付款工作台"
+      ],
+      "ownerRoutePaths": [
+        "/付款工作台"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/payments/PaymentWorkbenchPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "reviseAndSubmitPaymentWithCapability",
+        "kind": "background_call",
+        "sourceLine": 2176,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "revise_and_submit",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
+          "wrapper": "reviseAndSubmitPaymentRequest",
+          "method": "POST",
+          "path": "/payments/:param/revision-submission",
+          "normalizedKey": "POST /payments/:param/revision-submission",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/payments/:paymentId/revision-submission",
+            "normalizedKey": "POST /payments/:param/revision-submission",
+            "controller": "PaymentController",
+            "handler": "reviseAndSubmit",
+            "sourceFile": "services/api/src/payment/payment.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/payments/PaymentWorkbenchPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/payments/PaymentWorkbenchPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "reviseAndSubmitPaymentWithCapability",
+              "reviseAndSubmitPaymentRequest"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "payment-request.workbench.save-draft",
+      "usage": "background",
+      "routePaths": [
+        "/付款工作台"
+      ],
+      "ownerRoutePaths": [
+        "/付款工作台"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/payments/PaymentWorkbenchPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "savePaymentDraftWithCapability",
+        "kind": "background_call",
+        "sourceLine": 2164,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "revise_and_submit",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
+          "wrapper": "savePaymentRequestDraft",
+          "method": "PATCH",
+          "path": "/payments/:param/draft",
+          "normalizedKey": "PATCH /payments/:param/draft",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "PATCH",
+            "path": "/payments/:paymentId/draft",
+            "normalizedKey": "PATCH /payments/:param/draft",
+            "controller": "PaymentController",
+            "handler": "saveDraft",
+            "sourceFile": "services/api/src/payment/payment.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/payments/PaymentWorkbenchPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/payments/PaymentWorkbenchPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "savePaymentDraftWithCapability",
+              "savePaymentRequestDraft"
             ]
           },
           "ticketFollowups": []
@@ -33053,6 +34302,201 @@
       ]
     },
     {
+      "id": "project-expense.draft.abandon",
+      "usage": "background",
+      "routePaths": [
+        "/项目支出/:projectId/:expenseRequestId"
+      ],
+      "ownerRoutePaths": [
+        "/项目支出/:projectId/:expenseRequestId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/projects/ProjectExpenseApprovalDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "abandonProjectExpenseDraftWithCapability",
+        "kind": "background_call",
+        "sourceLine": 2555,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "abandon_draft",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/project-expense.api.ts",
+          "wrapper": "abandonProjectExpenseDraft",
+          "method": "POST",
+          "path": "/projects/:param/expense-requests/:param/abandon",
+          "normalizedKey": "POST /projects/:param/expense-requests/:param/abandon",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/projects/:projectId/expense-requests/:expenseRequestId/abandon",
+            "normalizedKey": "POST /projects/:param/expense-requests/:param/abandon",
+            "controller": "ProjectExpenseController",
+            "handler": "abandonDraft",
+            "sourceFile": "services/api/src/project-expense/project-expense.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/projects/ProjectExpenseApprovalDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/projects/ProjectExpenseApprovalDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "abandonProjectExpenseDraftWithCapability",
+              "abandonProjectExpenseDraft"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "project-expense.draft.resubmit",
+      "usage": "background",
+      "routePaths": [
+        "/项目支出/:projectId/:expenseRequestId"
+      ],
+      "ownerRoutePaths": [
+        "/项目支出/:projectId/:expenseRequestId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/projects/ProjectExpenseApprovalDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "resubmitProjectExpenseDraftWithCapability",
+        "kind": "background_call",
+        "sourceLine": 2533,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "resubmit",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/project-expense.api.ts",
+          "wrapper": "resubmitProjectExpenseDraft",
+          "method": "POST",
+          "path": "/projects/:param/expense-requests/:param/resubmit",
+          "normalizedKey": "POST /projects/:param/expense-requests/:param/resubmit",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/projects/:projectId/expense-requests/:expenseRequestId/resubmit",
+            "normalizedKey": "POST /projects/:param/expense-requests/:param/resubmit",
+            "controller": "ProjectExpenseController",
+            "handler": "resubmitDraft",
+            "sourceFile": "services/api/src/project-expense/project-expense.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/projects/ProjectExpenseApprovalDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/projects/ProjectExpenseApprovalDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "resubmitProjectExpenseDraftWithCapability",
+              "resubmitProjectExpenseDraft"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "project-expense.draft.save",
+      "usage": "background",
+      "routePaths": [
+        "/项目支出/:projectId/:expenseRequestId"
+      ],
+      "ownerRoutePaths": [
+        "/项目支出/:projectId/:expenseRequestId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/projects/ProjectExpenseApprovalDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "updateProjectExpenseDraftWithCapability",
+        "kind": "background_call",
+        "sourceLine": 2511,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "edit_draft",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/project-expense.api.ts",
+          "wrapper": "updateProjectExpenseDraft",
+          "method": "PATCH",
+          "path": "/projects/:param/expense-requests/:param/draft",
+          "normalizedKey": "PATCH /projects/:param/expense-requests/:param/draft",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "PATCH",
+            "path": "/projects/:projectId/expense-requests/:expenseRequestId/draft",
+            "normalizedKey": "PATCH /projects/:param/expense-requests/:param/draft",
+            "controller": "ProjectExpenseController",
+            "handler": "updateDraft",
+            "sourceFile": "services/api/src/project-expense/project-expense.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/projects/ProjectExpenseApprovalDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/projects/ProjectExpenseApprovalDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "updateProjectExpenseDraftWithCapability",
+              "updateProjectExpenseDraft"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
       "id": "project-expense.execution-local-status",
       "usage": "page_action",
       "routePaths": [
@@ -33067,7 +34511,7 @@
         "event": "confirm",
         "handler": "confirmProjectExpenseExecution",
         "kind": "event",
-        "sourceLine": 239,
+        "sourceLine": 361,
         "sourceColumn": 8
       },
       "semantic": "business_write",
@@ -33204,7 +34648,7 @@
         "event": "confirm",
         "handler": "confirmProjectExpenseFinance",
         "kind": "event",
-        "sourceLine": 301,
+        "sourceLine": 423,
         "sourceColumn": 8
       },
       "semantic": "business_write",
@@ -33370,7 +34814,7 @@
         "event": "confirm",
         "handler": "confirmProjectExpenseReviewApprove",
         "kind": "event",
-        "sourceLine": 440,
+        "sourceLine": 562,
         "sourceColumn": 8
       },
       "semantic": "business_write",
@@ -33435,7 +34879,7 @@
         "event": "confirm",
         "handler": "confirmProjectExpenseReviewReject",
         "kind": "event",
-        "sourceLine": 454,
+        "sourceLine": 576,
         "sourceColumn": 8
       },
       "semantic": "business_write",
@@ -33500,7 +34944,7 @@
         "event": "call",
         "handler": "voidProjectExpenseRequestWithCapability",
         "kind": "background_call",
-        "sourceLine": 2210,
+        "sourceLine": 2590,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -33561,11 +35005,11 @@
       ],
       "sourceFile": "apps/web-admin/src/pages/projects/ProjectExpenseApprovalDetailPage.vue",
       "trigger": {
-        "element": "sensitive-action-dialog",
+        "element": "approval-withdraw-dialog",
         "event": "confirm",
         "handler": "confirmProjectExpenseWithdrawal",
         "kind": "event",
-        "sourceLine": 163,
+        "sourceLine": 285,
         "sourceColumn": 8
       },
       "semantic": "business_write",
@@ -33616,6 +35060,240 @@
       ]
     },
     {
+      "id": "project-financing-quota.draft.abandon",
+      "usage": "background",
+      "routePaths": [
+        "/项目经营"
+      ],
+      "ownerRoutePaths": [
+        "/项目经营"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/projects/components/ProjectFinancingQuotaPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "abandonProjectFinancingQuotaWithCapability",
+        "kind": "background_call",
+        "sourceLine": 1746,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canAbandonAnyDraft",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/project-financing-quota.api.ts",
+          "wrapper": "abandonProjectFinancingQuota",
+          "method": "POST",
+          "path": "/projects/:param/financing-quotas/:param/abandonment",
+          "normalizedKey": "POST /projects/:param/financing-quotas/:param/abandonment",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/projects/:projectId/financing-quotas/:quotaId/abandonment",
+            "normalizedKey": "POST /projects/:param/financing-quotas/:param/abandonment",
+            "controller": "ProjectController",
+            "handler": "abandonProjectFinancingQuota",
+            "sourceFile": "services/api/src/project/project.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "budget_director",
+              "chairman",
+              "comprehensive_director",
+              "contract_director",
+              "deputy_general_manager",
+              "engineering_department_director",
+              "finance_accountant",
+              "finance_director",
+              "finance_staff",
+              "general_manager",
+              "material_director",
+              "project_manager",
+              "super_admin"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/projects/components/ProjectFinancingQuotaPanel.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/projects/components/ProjectFinancingQuotaPanel.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "abandonProjectFinancingQuotaWithCapability",
+              "abandonProjectFinancingQuota"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "project-financing-quota.draft.resubmit",
+      "usage": "background",
+      "routePaths": [
+        "/项目经营"
+      ],
+      "ownerRoutePaths": [
+        "/项目经营"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/projects/components/ProjectFinancingQuotaPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "resubmitProjectFinancingQuotaWithCapability",
+        "kind": "background_call",
+        "sourceLine": 1735,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canResubmitAnyDraft",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/project-financing-quota.api.ts",
+          "wrapper": "resubmitProjectFinancingQuota",
+          "method": "POST",
+          "path": "/projects/:param/financing-quotas/:param/resubmission",
+          "normalizedKey": "POST /projects/:param/financing-quotas/:param/resubmission",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/projects/:projectId/financing-quotas/:quotaId/resubmission",
+            "normalizedKey": "POST /projects/:param/financing-quotas/:param/resubmission",
+            "controller": "ProjectController",
+            "handler": "resubmitProjectFinancingQuota",
+            "sourceFile": "services/api/src/project/project.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "budget_director",
+              "chairman",
+              "comprehensive_director",
+              "contract_director",
+              "deputy_general_manager",
+              "engineering_department_director",
+              "finance_accountant",
+              "finance_director",
+              "finance_staff",
+              "general_manager",
+              "material_director",
+              "project_manager",
+              "super_admin"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/projects/components/ProjectFinancingQuotaPanel.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/projects/components/ProjectFinancingQuotaPanel.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "resubmitProjectFinancingQuotaWithCapability",
+              "resubmitProjectFinancingQuota"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "project-financing-quota.draft.save",
+      "usage": "background",
+      "routePaths": [
+        "/项目经营"
+      ],
+      "ownerRoutePaths": [
+        "/项目经营"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/projects/components/ProjectFinancingQuotaPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "updateProjectFinancingQuotaDraftWithCapability",
+        "kind": "background_call",
+        "sourceLine": 1724,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canEditAnyDraft",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/project-financing-quota.api.ts",
+          "wrapper": "updateProjectFinancingQuotaDraft",
+          "method": "PATCH",
+          "path": "/projects/:param/financing-quotas/:param/draft",
+          "normalizedKey": "PATCH /projects/:param/financing-quotas/:param/draft",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "PATCH",
+            "path": "/projects/:projectId/financing-quotas/:quotaId/draft",
+            "normalizedKey": "PATCH /projects/:param/financing-quotas/:param/draft",
+            "controller": "ProjectController",
+            "handler": "updateProjectFinancingQuotaDraft",
+            "sourceFile": "services/api/src/project/project.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "budget_director",
+              "chairman",
+              "comprehensive_director",
+              "contract_director",
+              "deputy_general_manager",
+              "engineering_department_director",
+              "finance_accountant",
+              "finance_director",
+              "finance_staff",
+              "general_manager",
+              "material_director",
+              "project_manager",
+              "super_admin"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/projects/components/ProjectFinancingQuotaPanel.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/projects/components/ProjectFinancingQuotaPanel.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "updateProjectFinancingQuotaDraftWithCapability",
+              "updateProjectFinancingQuotaDraft"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
       "id": "project-financing-quota.review-approve",
       "usage": "page_action",
       "routePaths": [
@@ -33630,7 +35308,7 @@
         "event": "click",
         "handler": "submitApproveReview",
         "kind": "event",
-        "sourceLine": 377,
+        "sourceLine": 419,
         "sourceColumn": 12
       },
       "semantic": "business_write",
@@ -33783,7 +35461,7 @@
         "event": "click",
         "handler": "submitRejectReview",
         "kind": "event",
-        "sourceLine": 386,
+        "sourceLine": 428,
         "sourceColumn": 12
       },
       "semantic": "business_write",
@@ -33936,7 +35614,7 @@
         "event": "click",
         "handler": "submitTermination",
         "kind": "event",
-        "sourceLine": 457,
+        "sourceLine": 499,
         "sourceColumn": 12
       },
       "semantic": "business_write",
@@ -34065,6 +35743,84 @@
             "localCallChain": [
               "submitTermination",
               "executeProjectFinancingQuotaTerminationAction"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "project-financing-quota.withdraw",
+      "usage": "background",
+      "routePaths": [
+        "/项目经营"
+      ],
+      "ownerRoutePaths": [
+        "/项目经营"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/projects/components/ProjectFinancingQuotaPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "withdrawProjectFinancingQuotaWithCapability",
+        "kind": "background_call",
+        "sourceLine": 1713,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canWithdrawAny",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/project-financing-quota.api.ts",
+          "wrapper": "withdrawProjectFinancingQuota",
+          "method": "POST",
+          "path": "/projects/:param/financing-quotas/:param/withdrawal",
+          "normalizedKey": "POST /projects/:param/financing-quotas/:param/withdrawal",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/projects/:projectId/financing-quotas/:quotaId/withdrawal",
+            "normalizedKey": "POST /projects/:param/financing-quotas/:param/withdrawal",
+            "controller": "ProjectController",
+            "handler": "withdrawProjectFinancingQuota",
+            "sourceFile": "services/api/src/project/project.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "budget_director",
+              "chairman",
+              "comprehensive_director",
+              "contract_director",
+              "deputy_general_manager",
+              "engineering_department_director",
+              "finance_accountant",
+              "finance_director",
+              "finance_staff",
+              "general_manager",
+              "material_director",
+              "project_manager",
+              "super_admin"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/projects/components/ProjectFinancingQuotaPanel.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/projects/components/ProjectFinancingQuotaPanel.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "withdrawProjectFinancingQuotaWithCapability",
+              "withdrawProjectFinancingQuota"
             ]
           },
           "ticketFollowups": []
@@ -41584,7 +43340,7 @@
         "event": "confirm",
         "handler": "confirmAbnormalTerminationAction",
         "kind": "event",
-        "sourceLine": 3156,
+        "sourceLine": 3248,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -41649,7 +43405,7 @@
         "event": "confirm",
         "handler": "requestAbnormalTerminationAction",
         "kind": "event",
-        "sourceLine": 3143,
+        "sourceLine": 3235,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -41714,7 +43470,7 @@
         "event": "call",
         "handler": "downloadSpotProcurementApprovalFormWithCapability",
         "kind": "background_call",
-        "sourceLine": 1851,
+        "sourceLine": 1916,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -41781,7 +43537,7 @@
         "event": "call",
         "handler": "closeSpotProcurementWithCapability",
         "kind": "background_call",
-        "sourceLine": 1819,
+        "sourceLine": 1884,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -42173,7 +43929,7 @@
         "event": "call",
         "handler": "uploadSpotProcurementDraftFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 1869,
+        "sourceLine": 1934,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -42238,7 +43994,7 @@
         "event": "call",
         "handler": "abandonSpotProcurementApplicationWithCapability",
         "kind": "background_call",
-        "sourceLine": 1785,
+        "sourceLine": 1850,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -42304,7 +44060,7 @@
         "event": "call",
         "handler": "deletePristineSpotProcurementDraftWithCapability",
         "kind": "background_call",
-        "sourceLine": 1766,
+        "sourceLine": 1831,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -42370,7 +44126,7 @@
         "event": "call",
         "handler": "updateSpotProcurementDraftWithCapability",
         "kind": "background_call",
-        "sourceLine": 1725,
+        "sourceLine": 1790,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -42635,7 +44391,7 @@
         "event": "call",
         "handler": "recreateSpotProcurementPaymentDraftWithCapability",
         "kind": "background_call",
-        "sourceLine": 1804,
+        "sourceLine": 1869,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -42700,7 +44456,7 @@
         "event": "approve",
         "handler": "confirmReviewApprove",
         "kind": "event",
-        "sourceLine": 2972,
+        "sourceLine": 3037,
         "sourceColumn": 8
       },
       "semantic": "business_write",
@@ -42766,7 +44522,7 @@
         "event": "reject",
         "handler": "confirmReviewReject",
         "kind": "event",
-        "sourceLine": 2974,
+        "sourceLine": 3039,
         "sourceColumn": 8
       },
       "semantic": "business_write",
@@ -42831,7 +44587,7 @@
         "event": "return",
         "handler": "confirmReviewReturn",
         "kind": "event",
-        "sourceLine": 2973,
+        "sourceLine": 3038,
         "sourceColumn": 8
       },
       "semantic": "business_write",
@@ -42896,7 +44652,7 @@
         "event": "click",
         "handler": "runSubmit",
         "kind": "event",
-        "sourceLine": 2254,
+        "sourceLine": 2319,
         "sourceColumn": 12
       },
       "semantic": "business_write",
@@ -42961,7 +44717,7 @@
         "event": "call",
         "handler": "createSpotProcurementVersionWithCapability",
         "kind": "background_call",
-        "sourceLine": 1741,
+        "sourceLine": 1806,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -43026,7 +44782,7 @@
         "event": "call",
         "handler": "voidSpotProcurementWithCapability",
         "kind": "background_call",
-        "sourceLine": 1835,
+        "sourceLine": 1900,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -43091,7 +44847,7 @@
         "event": "confirm",
         "handler": "confirmWithdrawal",
         "kind": "event",
-        "sourceLine": 3115,
+        "sourceLine": 3207,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -44124,7 +45880,7 @@
         "event": "call",
         "handler": "confirmAbandon",
         "kind": "background_call",
-        "sourceLine": 399,
+        "sourceLine": 591,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -44188,7 +45944,7 @@
         "event": "call",
         "handler": "submitMainApproval",
         "kind": "background_call",
-        "sourceLine": 477,
+        "sourceLine": 669,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -44316,7 +46072,7 @@
         "event": "call",
         "handler": "submitBindContract",
         "kind": "background_call",
-        "sourceLine": 754,
+        "sourceLine": 1143,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -44444,7 +46200,7 @@
         "event": "call",
         "handler": "confirmRecordExecution",
         "kind": "background_call",
-        "sourceLine": 632,
+        "sourceLine": 1021,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -44494,6 +46250,70 @@
       ]
     },
     {
+      "id": "temporary-contract-advance.expense-conversion.abandon",
+      "usage": "background",
+      "routePaths": [
+        "/待补合同暂付款/:advanceId"
+      ],
+      "ownerRoutePaths": [
+        "/待补合同暂付款/:advanceId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "confirmExpenseAbandon",
+        "kind": "background_call",
+        "sourceLine": 921,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "expenseAbandonTarget.canAbandonDraft",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+          "wrapper": "abandonTemporaryContractAdvanceExpenseConversion",
+          "method": "POST",
+          "path": "/temporary-contract-advances/:param/expense-conversions/:param/abandonment",
+          "normalizedKey": "POST /temporary-contract-advances/:param/expense-conversions/:param/abandonment",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/temporary-contract-advances/:advanceId/expense-conversions/:conversionId/abandonment",
+            "normalizedKey": "POST /temporary-contract-advances/:param/expense-conversions/:param/abandonment",
+            "controller": "TemporaryContractAdvanceController",
+            "handler": "abandonExpenseConversion",
+            "sourceFile": "services/api/src/temporary-contract-advance/temporary-contract-advance.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "confirmExpenseAbandon",
+              "abandonTemporaryContractAdvanceExpenseConversion"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
       "id": "temporary-contract-advance.expense-conversion.approve",
       "usage": "background",
       "routePaths": [
@@ -44508,7 +46328,7 @@
         "event": "call",
         "handler": "submitExpenseConversionApproval",
         "kind": "background_call",
-        "sourceLine": 1091,
+        "sourceLine": 1480,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -44572,7 +46392,7 @@
         "event": "call",
         "handler": "submitExpenseConversionRequest",
         "kind": "background_call",
-        "sourceLine": 1038,
+        "sourceLine": 1427,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -44622,6 +46442,198 @@
       ]
     },
     {
+      "id": "temporary-contract-advance.expense-conversion.resubmit",
+      "usage": "background",
+      "routePaths": [
+        "/待补合同暂付款/:advanceId"
+      ],
+      "ownerRoutePaths": [
+        "/待补合同暂付款/:advanceId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "resubmitExpenseDraftEdit",
+        "kind": "background_call",
+        "sourceLine": 885,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "expenseDraftTarget.canResubmit",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+          "wrapper": "resubmitTemporaryContractAdvanceExpenseConversion",
+          "method": "POST",
+          "path": "/temporary-contract-advances/:param/expense-conversions/:param/resubmission",
+          "normalizedKey": "POST /temporary-contract-advances/:param/expense-conversions/:param/resubmission",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/temporary-contract-advances/:advanceId/expense-conversions/:conversionId/resubmission",
+            "normalizedKey": "POST /temporary-contract-advances/:param/expense-conversions/:param/resubmission",
+            "controller": "TemporaryContractAdvanceController",
+            "handler": "resubmitExpenseConversion",
+            "sourceFile": "services/api/src/temporary-contract-advance/temporary-contract-advance.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "resubmitExpenseDraftEdit",
+              "resubmitTemporaryContractAdvanceExpenseConversion"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "temporary-contract-advance.expense-conversion.save-draft",
+      "usage": "background",
+      "routePaths": [
+        "/待补合同暂付款/:advanceId"
+      ],
+      "ownerRoutePaths": [
+        "/待补合同暂付款/:advanceId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "saveExpenseDraftEdit",
+        "kind": "background_call",
+        "sourceLine": 859,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "expenseDraftTarget.canEditDraft",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+          "wrapper": "updateTemporaryContractAdvanceExpenseConversionDraft",
+          "method": "PATCH",
+          "path": "/temporary-contract-advances/:param/expense-conversions/:param/draft",
+          "normalizedKey": "PATCH /temporary-contract-advances/:param/expense-conversions/:param/draft",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "PATCH",
+            "path": "/temporary-contract-advances/:advanceId/expense-conversions/:conversionId/draft",
+            "normalizedKey": "PATCH /temporary-contract-advances/:param/expense-conversions/:param/draft",
+            "controller": "TemporaryContractAdvanceController",
+            "handler": "updateExpenseConversionDraft",
+            "sourceFile": "services/api/src/temporary-contract-advance/temporary-contract-advance.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "saveExpenseDraftEdit",
+              "updateTemporaryContractAdvanceExpenseConversionDraft"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "temporary-contract-advance.expense-conversion.withdraw",
+      "usage": "background",
+      "routePaths": [
+        "/待补合同暂付款/:advanceId"
+      ],
+      "ownerRoutePaths": [
+        "/待补合同暂付款/:advanceId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "confirmExpenseWithdraw",
+        "kind": "background_call",
+        "sourceLine": 808,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "expenseWithdrawTarget.canWithdrawApproval",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+          "wrapper": "withdrawTemporaryContractAdvanceExpenseConversion",
+          "method": "POST",
+          "path": "/temporary-contract-advances/:param/expense-conversions/:param/withdrawal",
+          "normalizedKey": "POST /temporary-contract-advances/:param/expense-conversions/:param/withdrawal",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/temporary-contract-advances/:advanceId/expense-conversions/:conversionId/withdrawal",
+            "normalizedKey": "POST /temporary-contract-advances/:param/expense-conversions/:param/withdrawal",
+            "controller": "TemporaryContractAdvanceController",
+            "handler": "withdrawExpenseConversion",
+            "sourceFile": "services/api/src/temporary-contract-advance/temporary-contract-advance.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "confirmExpenseWithdraw",
+              "withdrawTemporaryContractAdvanceExpenseConversion"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
       "id": "temporary-contract-advance.file.download",
       "usage": "background",
       "routePaths": [
@@ -44636,7 +46648,7 @@
         "event": "call",
         "handler": "downloadTemporaryAdvanceFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 256,
+        "sourceLine": 275,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -44757,7 +46769,7 @@
         "event": "call",
         "handler": "confirmRecordRefund",
         "kind": "background_call",
-        "sourceLine": 855,
+        "sourceLine": 1244,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -44821,7 +46833,7 @@
         "event": "call",
         "handler": "handleRefundVoucherUpload",
         "kind": "background_call",
-        "sourceLine": 807,
+        "sourceLine": 1196,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -44885,7 +46897,7 @@
         "event": "call",
         "handler": "submitRevision",
         "kind": "background_call",
-        "sourceLine": 365,
+        "sourceLine": 570,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -44949,7 +46961,7 @@
         "event": "call",
         "handler": "handleReviseAttachmentUpload",
         "kind": "background_call",
-        "sourceLine": 342,
+        "sourceLine": 477,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -44999,6 +47011,70 @@
       ]
     },
     {
+      "id": "temporary-contract-advance.save-draft",
+      "usage": "background",
+      "routePaths": [
+        "/待补合同暂付款/:advanceId"
+      ],
+      "ownerRoutePaths": [
+        "/待补合同暂付款/:advanceId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "saveDraftRevision",
+        "kind": "background_call",
+        "sourceLine": 553,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capabilities.canRevise",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+          "wrapper": "saveTemporaryContractAdvanceDraft",
+          "method": "PATCH",
+          "path": "/temporary-contract-advances/:param/draft",
+          "normalizedKey": "PATCH /temporary-contract-advances/:param/draft",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "PATCH",
+            "path": "/temporary-contract-advances/:advanceId/draft",
+            "normalizedKey": "PATCH /temporary-contract-advances/:param/draft",
+            "controller": "TemporaryContractAdvanceController",
+            "handler": "saveDraft",
+            "sourceFile": "services/api/src/temporary-contract-advance/temporary-contract-advance.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "saveDraftRevision",
+              "saveTemporaryContractAdvanceDraft"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
       "id": "temporary-contract-advance.voucher.upload",
       "usage": "background",
       "routePaths": [
@@ -45013,7 +47089,7 @@
         "event": "call",
         "handler": "handleExecVoucherUpload",
         "kind": "background_call",
-        "sourceLine": 584,
+        "sourceLine": 973,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -45077,7 +47153,7 @@
         "event": "call",
         "handler": "handleWithdrawApproval",
         "kind": "background_call",
-        "sourceLine": 542,
+        "sourceLine": 743,
         "sourceColumn": 0
       },
       "semantic": "business_write",

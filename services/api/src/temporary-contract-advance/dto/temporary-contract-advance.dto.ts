@@ -8,6 +8,7 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  MaxLength,
   Min
 } from "class-validator";
 import { TEMPORARY_ADVANCE_EXPENSE_CATEGORY_OPTIONS } from "@jiangkong/shared-domain";
@@ -112,6 +113,44 @@ export class ReviseTemporaryContractAdvanceDto {
   @IsISO8601({}, { message: "单据更新时间格式不正确，请刷新后重试" })
   expectedUpdatedAt!: string;
 
+  @IsOptionalNonBlankText({
+    typeMessage: "所属项目编号必须是文字",
+    blankMessage: "所属项目不能为空白"
+  })
+  projectId?: string;
+
+  @IsOptionalNonBlankText({
+    typeMessage: "我方付款主体公司编号必须是文字",
+    blankMessage: "我方付款主体公司不能为空白"
+  })
+  payerCompanyEntityId?: string;
+
+  @IsOptional()
+  @IsString({ message: "收款方合作单位编号必须是文字" })
+  payeeBusinessPartyId?: string | null;
+
+  @IsOptionalNonBlankText({
+    typeMessage: "收款方名称必须是文字",
+    blankMessage: "收款方名称不能为空白"
+  })
+  @IsMaxUnicodeTextLength({ max: 120, message: "收款方名称不能超过 120 个字" })
+  payeeName?: string;
+
+  @IsOptional()
+  @IsString({ message: "收款方信用代码必须是文字" })
+  @IsMaxUnicodeTextLength({ max: 64, message: "收款方信用代码不能超过 64 个字符" })
+  payeeCreditCode?: string | null;
+
+  @IsOptional()
+  @IsString({ message: "收款开户行必须是文字" })
+  @IsMaxUnicodeTextLength({ max: 120, message: "收款开户行不能超过 120 个字" })
+  payeeBankName?: string | null;
+
+  @IsOptional()
+  @IsString({ message: "收款银行账号必须是文字" })
+  @IsMaxUnicodeTextLength({ max: 64, message: "收款银行账号不能超过 64 个字符" })
+  payeeBankAccount?: string | null;
+
   @IsRequiredText({
     requiredMessage: "请填写拟签合同事项",
     typeMessage: "拟签合同事项必须是文字",
@@ -149,6 +188,8 @@ export class ReviseTemporaryContractAdvanceDto {
   attachmentFileIds?: string[];
 }
 
+export class SaveTemporaryContractAdvanceDraftDto extends ReviseTemporaryContractAdvanceDto {}
+
 export class AbandonTemporaryContractAdvanceDto {
   @IsISO8601({}, { message: "单据更新时间格式不正确，请刷新后重试" })
   expectedUpdatedAt!: string;
@@ -168,6 +209,11 @@ export class WithdrawTemporaryContractAdvanceApprovalDto {
     blankMessage: "审批实例编号不能为空白"
   })
   expectedApprovalInstanceId?: string;
+
+  @IsOptional()
+  @IsString({ message: "撤回原因必须是文字" })
+  @MaxLength(500, { message: "撤回原因不能超过 500 字" })
+  reason?: string;
 }
 
 export class ReviewTemporaryContractAdvanceApprovalDto {
@@ -431,4 +477,73 @@ export class ReviewTemporaryContractAdvanceExpenseConversionDto {
   @IsString({ message: "当前登录密码必须是文字" })
   @IsMaxUnicodeTextLength({ max: 256, message: "当前登录密码格式不正确" })
   confirmationPassword?: string;
+}
+
+export class WithdrawTemporaryContractAdvanceExpenseConversionDto {
+  @IsOptional()
+  @IsString({ message: "撤回原因必须是文字" })
+  @MaxLength(500, { message: "撤回原因不能超过 500 字" })
+  reason?: string;
+}
+
+export class UpdateTemporaryContractAdvanceExpenseConversionDraftDto {
+  @IsOptional()
+  @IsISO8601({}, { message: "预期转费用申请版本格式不正确" })
+  expectedConversionUpdatedAt?: string;
+
+  @IsCanonicalMoneyText({
+    typeMessage: "转费用金额格式不正确",
+    formatMessage: "转费用金额必须按分填写为正整数"
+  })
+  amountCents!: string;
+
+  @IsIn(EXPENSE_CATEGORY_VALUES, {
+    message: "无合同项目费用类别不正确"
+  })
+  costCategoryCode!: string;
+
+  @IsRequiredText({
+    requiredMessage: "请填写不再补签合同、转为无合同费用的原因",
+    typeMessage: "转费用原因必须是文字",
+    blankMessage: "转费用原因不能为空白"
+  })
+  @IsMaxUnicodeTextLength({ max: 500, message: "转费用原因不能超过 500 个字" })
+  reason!: string;
+}
+
+export class ResubmitTemporaryContractAdvanceExpenseConversionDto {
+  @IsOptional()
+  @IsISO8601({}, { message: "预期转费用申请版本格式不正确" })
+  expectedConversionUpdatedAt?: string;
+
+  @IsOptional()
+  @IsCanonicalMoneyText({
+    typeMessage: "转费用金额格式不正确",
+    formatMessage: "转费用金额必须按分填写为正整数"
+  })
+  amountCents?: string;
+
+  @IsOptional()
+  @IsIn(EXPENSE_CATEGORY_VALUES, {
+    message: "无合同项目费用类别不正确"
+  })
+  costCategoryCode?: string;
+
+  @IsOptionalNonBlankText({
+    typeMessage: "转费用原因必须是文字",
+    blankMessage: "转费用原因不能为空白"
+  })
+  @IsMaxUnicodeTextLength({ max: 500, message: "转费用原因不能超过 500 个字" })
+  reason?: string;
+}
+
+export class AbandonTemporaryContractAdvanceExpenseConversionDto {
+  @IsOptional()
+  @IsISO8601({}, { message: "预期转费用申请版本格式不正确" })
+  expectedConversionUpdatedAt?: string;
+
+  @IsOptional()
+  @IsString({ message: "放弃原因必须是文字" })
+  @MaxLength(500, { message: "放弃原因不能超过 500 字" })
+  reason?: string;
 }

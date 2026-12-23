@@ -1,4 +1,4 @@
-import { IsInt, Min } from "class-validator";
+import { IsInt, IsOptional, IsString, MaxLength, Min } from "class-validator";
 import { IsRequiredText } from "../../validation/static-field-validation";
 
 export class WithdrawSpotProcurementApprovalDto {
@@ -19,4 +19,16 @@ export class WithdrawSpotProcurementApprovalDto {
   @IsInt({ message: "预期审批节点必须是整数" })
   @Min(0, { message: "预期审批节点不能小于 0" })
   expectedNodeIndex!: number;
+
+  @IsOptional()
+  @IsString({ message: "撤回原因必须是文字" })
+  @MaxLength(500, { message: "撤回原因不能超过 500 字" })
+  reason?: string;
+}
+
+export class WithdrawSpotProcurementPaymentApprovalDto {
+  @IsOptional()
+  @IsString({ message: "撤回原因必须是文字" })
+  @MaxLength(500, { message: "撤回原因不能超过 500 字" })
+  reason?: string;
 }

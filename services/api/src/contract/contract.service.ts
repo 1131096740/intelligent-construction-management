@@ -55,6 +55,7 @@ import { approvalEvidenceMetadata, finalApprovalEvidence } from "../approval/app
 import { activeApprovalNodeIndexes, isParallelApprovalRound } from "../approval/parallel-approval-protocol";
 import { contractRoundSubmissionSnapshot } from "./contract-parallel-duty-access";
 import { lockApprovalReviewRow } from "../approval/approval-review-lock";
+import { assertCanWithdrawApprovalInstanceBeforeFirstApproval } from "../approval/approval-withdrawal-guard";
 import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
 import { BusinessNumberingService } from "../business-number/business-numbering.service";
@@ -3599,6 +3600,8 @@ export class ContractService {
         throw contractApprovalWithdrawalConflict();
       }
 
+      await assertCanWithdrawApprovalInstanceBeforeFirstApproval(tx, instance);
+
       const auditCoordinates = {
         expectedContractUpdatedAt: expectedContractUpdatedAt.toISOString(),
         expectedApprovalInstanceId,
@@ -3624,11 +3627,13 @@ export class ContractService {
         await clearApprovalRoundSignatureSnapshots(tx, instance.id);
       }
 
+      const trimmedReason = input.reason?.trim() || undefined;
       await tx.approvalActionLog.create({
         data: {
           approvalInstanceId: instance.id,
           action: "withdraw",
-          actorUserId
+          actorUserId,
+          ...(trimmedReason ? { comment: trimmedReason } : {})
         }
       });
 

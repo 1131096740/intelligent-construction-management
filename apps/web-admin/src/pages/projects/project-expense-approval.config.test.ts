@@ -61,7 +61,7 @@ describe("project expense approval interaction", () => {
 
   it("isolates the server-authorized withdrawal from the independent void action", () => {
     expect(detailPageSource.match(/<BusinessDraftAction\b/g)).toHaveLength(1);
-    expect(detailPageSource).toContain("<SensitiveActionDialog");
+    expect(detailPageSource).toContain("<ApprovalWithdrawDialog");
     expect(detailPageSource).toContain(
       '@confirm="confirmProjectExpenseWithdrawal"'
     );
@@ -69,9 +69,11 @@ describe("project expense approval interaction", () => {
       "projectExpenseWithdrawalActionEnabled('withdraw')"
     );
     expect(detailPageSource).toContain(
-      "撤回后本轮审批结束，申请进入已撤回历史记录"
+      "撤回后本次申请占用的融资/资金额度将立即释放。"
     );
-    expect(detailPageSource).not.toContain("撤回后申请回到可修改状态");
+    expect(detailPageSource).toContain("updateProjectExpenseDraft");
+    expect(detailPageSource).toContain("resubmitProjectExpenseDraft");
+    expect(detailPageSource).toContain("abandonProjectExpenseDraft");
     expect(detailPageSource).toContain(
       ':actions="nonWithdrawalLifecycleActions"'
     );

@@ -213,6 +213,42 @@ export class ConfirmActualPurchaseBatchCorrectionDto {
   confirmationPassword?: string | null;
 }
 
+export class WithdrawActualPurchaseBatchCorrectionDto {
+  @IsOptional()
+  @IsString()
+  reason?: string | null;
+}
+
+export class UpdateActualPurchaseBatchCorrectionDraftDto {
+  @IsCanonicalMoneyText({
+    typeMessage: "更正后实际采购金额格式不正确",
+    formatMessage: "更正后实际采购金额必须按分填写为大于 0 的整数"
+  })
+  correctedTotalAmountCents!: string;
+
+  @IsString()
+  reason!: string;
+}
+
+export class ResubmitActualPurchaseBatchCorrectionDto {
+  @IsOptional()
+  @IsCanonicalMoneyText({
+    typeMessage: "更正后实际采购金额格式不正确",
+    formatMessage: "更正后实际采购金额必须按分填写为大于 0 的整数"
+  })
+  correctedTotalAmountCents?: string;
+
+  @IsOptional()
+  @IsString()
+  reason?: string;
+}
+
+export class AbandonActualPurchaseBatchCorrectionDto {
+  @IsOptional()
+  @IsString()
+  reason?: string | null;
+}
+
 export class RecordActualPurchaseBatchRefundDto {
   @IsIn(["spot_procurement_payment_execution", "expense_claim_payment_execution"], {
     message: "退款关联的实付类型不正确"

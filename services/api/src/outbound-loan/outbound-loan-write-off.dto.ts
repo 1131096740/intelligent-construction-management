@@ -14,6 +14,8 @@ import {
 } from "@jiangkong/shared-domain";
 
 export const OUTBOUND_LOAN_WRITE_OFF_STATUS_LIST = [
+  "draft",
+  "abandoned",
   "approval_pending",
   "approved",
   "rejected",
@@ -78,10 +80,10 @@ export class ActOutboundLoanWriteOffDto {
   @IsIn(OUTBOUND_LOAN_WRITE_OFF_ACTIONS)
   action!: OutboundLoanWriteOffAction;
 
+  @IsOptional()
   @IsString()
-  @MinLength(1)
   @MaxLength(1000)
-  reason!: string;
+  reason?: string;
 
   @IsOptional()
   @Type(() => Number)
@@ -93,6 +95,54 @@ export class ActOutboundLoanWriteOffDto {
   @IsString()
   @MaxLength(200)
   confirmationPassword?: string;
+}
+
+export class UpdateOutboundLoanWriteOffDraftDto {
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(UUID_OR_ID_MAX)
+  outboundLoanId?: string;
+
+  @IsOptional()
+  @IsIn(OUTBOUND_LOAN_ORIGIN_KINDS)
+  originKind?: OutboundLoanOriginKind;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(UUID_OR_ID_MAX)
+  outboundLoanDisbursementId?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(32)
+  amountYuan?: string;
+
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(1000)
+  reason?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  note?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(UUID_OR_ID_MAX)
+  evidenceFileId?: string | null;
+}
+
+export class ResubmitOutboundLoanWriteOffDto extends UpdateOutboundLoanWriteOffDraftDto {}
+
+export class AbandonOutboundLoanWriteOffDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  reason?: string;
 }
 
 export class ListOutboundLoanWriteOffsQueryDto {

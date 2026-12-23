@@ -7,7 +7,7 @@ import { apiFetch } from "./api-fetch";
 import { extractApiErrorMessage, extractResponseRequestId } from "./error-message";
 
 export type PrincipalSourceKind = "advance_receipt" | "payment_advance" | "proxy_payment";
-export type PrincipalReturnAction = "approve" | "reject" | "withdraw" | "reduce";
+export type PrincipalReturnAction = "approve" | "reject" | "withdraw" | "reduce" | "save_draft" | "edit_draft" | "resubmit" | "abandon";
 export interface PrincipalReturnPayment {
   id: string;
   amountYuan: string;
@@ -24,15 +24,19 @@ export interface PrincipalReturnPayment {
 }
 export interface PrincipalReturnApplication {
   id: string;
-  status: "pending" | "approved" | "partially_paid" | "paid" | "rejected" | "withdrawn";
+  status: "draft" | "abandoned" | "pending" | "approved" | "partially_paid" | "paid" | "rejected" | "withdrawn";
   requestedYuan: string;
   approvedYuan: string | null;
   paidYuan: string;
+  reason?: string;
   revision: number;
-  approvalInstanceId: string;
+  approvalInstanceId: string | null;
   canApprove: boolean;
   approvalDuties: Array<{ nodeIndex: number; roleKeys: string[]; requiresSelfPassword: boolean }>;
   canWithdraw: boolean;
+  canEditDraft?: boolean;
+  canResubmit?: boolean;
+  canAbandon?: boolean;
   canReduce: boolean;
   canPay: boolean;
   payments: PrincipalReturnPayment[];
@@ -91,7 +95,16 @@ export interface PrincipalContributorSummary extends ContributorRollingPrincipal
 }
 
 type ApplyInput = { sourceKind: PrincipalSourceKind; sourceId: string; amountYuan: string; reason: string };
-type ActionInput = { action: PrincipalReturnAction; expectedRevision: number; nodeIndex?: number; reason: string; reducedYuan?: string };
+type ActionInput = {
+  action: PrincipalReturnAction;
+  expectedRevision: number;
+  nodeIndex?: number;
+  reason?: string;
+  reducedYuan?: string;
+  sourceKind?: "advance_receipt" | "payment_advance";
+  sourceId?: string;
+  amountYuan?: string;
+};
 type PayInput = {
   expectedRevision: number;
   scopeKey: string;

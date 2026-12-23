@@ -8,6 +8,7 @@ import {
   Get,
   Optional,
   Param,
+  Patch,
   Post,
   Query,
   Res,
@@ -26,12 +27,15 @@ import {
   FileInterceptor,
   uploadMultipartPrivateFile
 } from "../file/uploaded-file";
+import { AbandonProjectExpenseDraftDto } from "./dto/abandon-project-expense-draft.dto";
 import { CreateProjectExpenseDownloadTicketDto } from "./dto/create-project-expense-download-ticket.dto";
 import { CreateProjectExpenseRequestDto } from "./dto/create-project-expense-request.dto";
 import { RecordProjectExpenseExecutionDto } from "./dto/record-project-expense-execution.dto";
 import { RecordProjectExpenseFinanceRecordDto } from "./dto/record-project-expense-finance-record.dto";
 import { RecordProjectExpensePurchaseExecutionDto } from "./dto/record-project-expense-purchase-execution.dto";
+import { ResubmitProjectExpenseDraftDto } from "./dto/resubmit-project-expense-draft.dto";
 import { ReviewProjectExpenseApprovalDto } from "./dto/review-project-expense-approval.dto";
+import { UpdateProjectExpenseDraftDto } from "./dto/update-project-expense-draft.dto";
 import { VoidProjectExpenseRequestDto } from "./dto/void-project-expense-request.dto";
 import { WithdrawProjectExpenseApprovalDto } from "./dto/withdraw-project-expense-approval.dto";
 import { PROJECT_EMPLOYEE_LOAN_RETIRED } from "./project-employee-loan-retirement";
@@ -161,6 +165,39 @@ export class ProjectExpenseController {
       user.id,
       body
     );
+  }
+
+  @Patch(":expenseRequestId/draft")
+  @ServiceScopedAuth("服务层校验原申请人或经办人身份后允许编辑草稿态项目支出")
+  updateDraft(
+    @Param("projectId") projectId: string,
+    @Param("expenseRequestId") expenseRequestId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: UpdateProjectExpenseDraftDto
+  ) {
+    return this.expenses.updateDraft(projectId, expenseRequestId, user.id, body);
+  }
+
+  @Post(":expenseRequestId/resubmit")
+  @ServiceScopedAuth("服务层校验原申请人或经办人身份后允许草稿态项目支出重新提交审批")
+  resubmitDraft(
+    @Param("projectId") projectId: string,
+    @Param("expenseRequestId") expenseRequestId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body?: ResubmitProjectExpenseDraftDto
+  ) {
+    return this.expenses.resubmitDraft(projectId, expenseRequestId, user.id, body);
+  }
+
+  @Post(":expenseRequestId/abandon")
+  @ServiceScopedAuth("服务层校验原申请人或经办人身份后允许放弃草稿态项目支出")
+  abandonDraft(
+    @Param("projectId") projectId: string,
+    @Param("expenseRequestId") expenseRequestId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body?: AbandonProjectExpenseDraftDto
+  ) {
+    return this.expenses.abandonDraft(projectId, expenseRequestId, user.id, body);
   }
 
   @Post(":expenseRequestId/attachment-download-ticket")

@@ -5,6 +5,7 @@ import {
   activeApprovalNodeIndexes,
   isParallelApprovalRound
 } from "../approval/parallel-approval-protocol";
+import { findApprovalInstanceIdsWithApprovals } from "../approval/approval-withdrawal-guard";
 import { dbMoneyToBigInt, moneyCentsToApi } from "../money/decimal-money";
 import {
   assertProjectFinancingQuotaApprovalLifecycle,
@@ -107,10 +108,12 @@ function financingQuotaReviewDisabledReason(input: {
 function projectFinancingQuotaStatusLabel(status: string, isExpired: boolean) {
   if (status === "approved" && isExpired) return "已过期";
   return ({
+    draft: "草稿",
     approval_pending: "审批中",
     approved: "已批准",
     rejected: "已驳回",
-    terminated: "已终止"
+    terminated: "已终止",
+    abandoned: "已放弃"
   } as Record<string, string>)[status] ?? "状态异常";
 }
 
@@ -384,6 +387,14 @@ export async function getProjectFinancingQuotaWorkbench(deps: Pick<ProjectDepend
     const approvalByQuotaId = indexProjectFinancingQuotaApprovalInstances(
       approvalInstances
     );
+    const pendingApprovalInstances = quotas
+      .filter((quota) => quota.status === "approval_pending")
+      .map((quota) => approvalByQuotaId.get(quota.id))
+      .filter((inst): inst is FinancingQuotaApprovalInstanceSnapshot => Boolean(inst));
+    const approvedInstanceIds = await findApprovalInstanceIdsWithApprovals(
+      tx,
+      pendingApprovalInstances
+    );
     const { allocationSummary } = deps.funding.assertFundingLedgerCoverage({
       receipts: projectCashReceipts,
       affiliateRemittances,
@@ -412,21 +423,23 @@ export async function getProjectFinancingQuotaWorkbench(deps: Pick<ProjectDepend
         quota.status === "approved" && !isExpired
           ? amountCents - netUsedAmountCents
           : 0n;
+      const isDraftOrAbandoned =
+        quota.status === "draft" || quota.status === "abandoned";
+      const maybeInstance = approvalByQuotaId.get(quota.id);
       const {
         instance: currentApproval,
         nodes
-      } = assertProjectFinancingQuotaApprovalLifecycle(
-        quota,
-        approvalByQuotaId.get(quota.id)
-      );
+      } = isDraftOrAbandoned && !maybeInstance
+        ? { instance: null, nodes: [] }
+        : assertProjectFinancingQuotaApprovalLifecycle(quota, maybeInstance);
       const isParallel = isParallelApprovalRound(nodes);
-      const activeIndexes = currentApproval.status === "in_progress"
+      const activeIndexes = currentApproval?.status === "in_progress"
         ? activeApprovalNodeIndexes(nodes, currentApproval.currentNodeIndex)
         : [];
-      const currentNode = currentApproval.status === "in_progress"
+      const currentNode = currentApproval?.status === "in_progress"
         ? nodes[currentApproval.currentNodeIndex] ?? null
         : null;
-      const selfReview = currentApproval.applicantUserId === actorUserId;
+      const selfReview = currentApproval?.applicantUserId === actorUserId;
       const hasApprovePermission = canPerform(
         "project.financing_quota.approve",
         actorRoleKeys
@@ -436,7 +449,7 @@ export async function getProjectFinancingQuotaWorkbench(deps: Pick<ProjectDepend
       let blockedBySelfReview = false;
       if (
         quota.status === "approval_pending" &&
-        currentApproval.status === "in_progress" &&
+        currentApproval?.status === "in_progress" &&
         hasApprovePermission
       ) {
         for (const nodeIndex of activeIndexes) {
@@ -468,8 +481,17 @@ export async function getProjectFinancingQuotaWorkbench(deps: Pick<ProjectDepend
       const reviewEnabled = pendingDuties.length > 0;
       const terminateEnabled =
         quota.status === "approved" &&
-        currentApproval.status === "approved" &&
+        currentApproval?.status === "approved" &&
         canPerform("project.financing_quota.terminate", actorRoleKeys);
+      const isRequester = quota.requestedByUserId === actorUserId;
+      const canWithdrawApproval =
+        quota.status === "approval_pending" &&
+        Boolean(currentApproval && currentApproval.status === "in_progress") &&
+        isRequester &&
+        !approvedInstanceIds.has(currentApproval!.id);
+      const canEditDraft = quota.status === "draft" && isRequester;
+      const canResubmit = quota.status === "draft" && isRequester;
+      const canAbandonDraft = quota.status === "draft" && isRequester;
 
       return {
         id: quota.id,
@@ -493,17 +515,23 @@ export async function getProjectFinancingQuotaWorkbench(deps: Pick<ProjectDepend
         updatedAt: quota.updatedAt.toISOString(),
         netUsedAmountCents: moneyCentsToApi(netUsedAmountCents),
         availableAmountCents: moneyCentsToApi(availableAmountCents),
-        currentApproval: {
-          status: currentApproval.status,
-          currentNodeIndex: currentApproval.currentNodeIndex,
-          currentNodeName:
-            currentApproval.status === "in_progress"
-              ? (isParallel ? "多人审批" : (currentNode?.name ?? null))
-              : null,
-          updatedAt: currentApproval.updatedAt.toISOString(),
-          isParallel,
-          pendingDuties
-        },
+        canWithdrawApproval,
+        canEditDraft,
+        canResubmit,
+        canAbandonDraft,
+        currentApproval: currentApproval
+          ? {
+              status: currentApproval.status,
+              currentNodeIndex: currentApproval.currentNodeIndex,
+              currentNodeName:
+                currentApproval.status === "in_progress"
+                  ? (isParallel ? "多人审批" : (currentNode?.name ?? null))
+                  : null,
+              updatedAt: currentApproval.updatedAt.toISOString(),
+              isParallel,
+              pendingDuties
+            }
+          : null,
         lifecycleToken: financingQuotaLifecycleToken(
           quota,
           currentApproval,
@@ -580,6 +608,10 @@ export async function getProjectFinancingQuotaWorkbench(deps: Pick<ProjectDepend
         disabledReason: "项目垫资额度申请已停止，实际到账请登记项目垫资",
         requiresFile: true
       }),
+      canWithdrawAny: rows.some((row) => row.canWithdrawApproval === true),
+      canEditAnyDraft: rows.some((row) => row.canEditDraft === true),
+      canResubmitAnyDraft: rows.some((row) => row.canResubmit === true),
+      canAbandonAnyDraft: rows.some((row) => row.canAbandonDraft === true),
       rows
     };
   }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });

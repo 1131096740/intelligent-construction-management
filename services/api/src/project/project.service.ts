@@ -71,6 +71,18 @@ import type { RecordProjectOwnerPaymentDto } from "./dto/record-project-owner-pa
 import type { RecordProjectOwnerSettlementDto } from "./dto/record-project-owner-settlement.dto";
 import type { RecordProjectUpstreamSettlementDto } from "./dto/record-project-upstream-settlement.dto";
 import { type RecordProjectUpstreamFundFactDto } from "./dto/record-project-upstream-fund-fact.dto";
+import {
+  assertCanWithdrawApprovalInstanceBeforeFirstApproval,
+  findApprovalInstanceIdsWithApprovals
+} from "../approval/approval-withdrawal-guard";
+import type {
+  AbandonProjectQuotaDto,
+  ResubmitProjectFinancingQuotaDto,
+  ResubmitSettlementExceptionQuotaDto,
+  UpdateProjectFinancingQuotaDraftDto,
+  UpdateSettlementExceptionQuotaDraftDto,
+  WithdrawProjectQuotaDto
+} from "./dto/project-quota-draft.dto";
 import type { RequestProjectFinancingQuotaDto } from "./dto/request-project-financing-quota.dto";
 import type { RequestSettlementExceptionQuotaDto } from "./dto/request-settlement-exception-quota.dto";
 import type { ReviewProjectFinancingQuotaDto } from "./dto/review-project-financing-quota.dto";
@@ -103,7 +115,14 @@ import {
   requiredTrimmed,
   type SettlementExceptionQuotaApprovalNode
 } from "./project-common";
-import { requestProjectFinancingQuota, terminateProjectFinancingQuota } from "./project-financing-quota";
+import {
+  abandonProjectFinancingQuota,
+  requestProjectFinancingQuota,
+  resubmitProjectFinancingQuota,
+  terminateProjectFinancingQuota,
+  updateProjectFinancingQuotaDraft,
+  withdrawProjectFinancingQuota
+} from "./project-financing-quota";
 import {
   assertProjectFinancingQuotaReviewReplay,
   financingQuotaLifecycleToken,
@@ -2417,9 +2436,8 @@ export class ProjectService {
 
     let noticeQueued = false;
     const result = await this.prisma.$transaction(async (tx) => {
-      const quota = await tx.projectSettlementExceptionQuota.findFirst({
-        where: { id: quotaId, projectId }
-      });
+      await this.lockActiveProjectForSettlementExceptionQuota(tx, projectId);
+      const quota = await this.lockSettlementExceptionQuotaRow(tx, projectId, quotaId);
       if (!quota) {
         throw new NotFoundException("结算例外额度申请不存在");
       }
@@ -2427,13 +2445,15 @@ export class ProjectService {
         throw new BadRequestException("当前结算例外额度状态不可审批");
       }
 
+      await this.lockSettlementExceptionQuotaApprovalInstances(tx, quota.id);
       const instance = await tx.approvalInstance.findFirst({
         where: {
           businessType: "project_settlement_exception_quota",
           businessId: quota.id,
           flowType: "settlement_exception_quota.approve",
           status: "in_progress"
-        }
+        },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }]
       });
       if (!instance) {
         throw new BadRequestException("结算例外额度审批流程不存在");
@@ -2587,6 +2607,488 @@ export class ProjectService {
     return result;
   }
 
+  async listSettlementExceptionQuotas(projectId: string, actorUserId: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const project = await tx.project.findFirst({
+        where: { id: projectId, isActive: true },
+        select: { id: true }
+      });
+      if (!project) {
+        throw new NotFoundException("项目不存在或已停用");
+      }
+      const quotas = await tx.projectSettlementExceptionQuota.findMany({
+        where: { projectId: project.id },
+        orderBy: [{ createdAt: "desc" }, { id: "asc" }]
+      });
+      const pendingIds = quotas
+        .filter((item) => item.status === "approval_pending")
+        .map((item) => item.id);
+      const instances =
+        pendingIds.length && typeof tx.approvalInstance?.findMany === "function"
+          ? await tx.approvalInstance.findMany({
+              where: {
+                businessType: "project_settlement_exception_quota",
+                flowType: "settlement_exception_quota.approve",
+                businessId: { in: pendingIds },
+                status: { in: ["in_progress", "approval_pending"] }
+              },
+              orderBy: [{ createdAt: "desc" }, { id: "desc" }]
+            })
+          : [];
+      const activeByQuotaId = new Map<string, (typeof instances)[number]>();
+      for (const instance of instances) {
+        if (!activeByQuotaId.has(instance.businessId)) {
+          activeByQuotaId.set(instance.businessId, instance);
+        }
+      }
+      const approvedIds = await findApprovalInstanceIdsWithApprovals(tx, [
+        ...activeByQuotaId.values()
+      ]);
+      return quotas.map((quota) => {
+        const activeInstance = activeByQuotaId.get(quota.id) ?? null;
+        const isRequester = quota.requestedByUserId === actorUserId;
+        return {
+          ...toSettlementExceptionQuotaReadModel(quota),
+          approvalInstanceId: activeInstance?.id ?? null,
+          canWithdrawApproval:
+            quota.status === "approval_pending" &&
+            isRequester &&
+            Boolean(activeInstance) &&
+            !approvedIds.has(activeInstance!.id),
+          canEditDraft: quota.status === "draft" && isRequester,
+          canResubmit: quota.status === "draft" && isRequester,
+          canAbandonDraft: quota.status === "draft" && isRequester
+        };
+      });
+    });
+  }
+
+  async withdrawSettlementExceptionQuotaById(
+    quotaId: string,
+    actorUserId: string,
+    input: WithdrawProjectQuotaDto = {}
+  ) {
+    const quota = await this.prisma.projectSettlementExceptionQuota.findUnique({
+      where: { id: quotaId },
+      select: { projectId: true }
+    });
+    if (!quota) {
+      throw new NotFoundException("结算例外额度申请不存在");
+    }
+    return this.withdrawSettlementExceptionQuota(quota.projectId, quotaId, actorUserId, input);
+  }
+
+  private async lockActiveProjectForSettlementExceptionQuota(
+    tx: Prisma.TransactionClient,
+    projectId: string
+  ) {
+    if (typeof tx.$queryRaw === "function") {
+      const rows = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+        SELECT "id"
+        FROM "Project"
+        WHERE "id" = ${projectId} AND "isActive" = TRUE
+        FOR UPDATE
+      `);
+      if (rows.length === 0) {
+        throw new NotFoundException("项目不存在或已停用");
+      }
+      return rows[0];
+    }
+    if (typeof tx.project?.findFirst === "function") {
+      const project = await tx.project.findFirst({
+        where: { id: projectId, isActive: true },
+        select: { id: true }
+      });
+      if (!project) {
+        throw new NotFoundException("项目不存在或已停用");
+      }
+      return project;
+    }
+    return { id: projectId };
+  }
+
+  private async lockSettlementExceptionQuotaRow(
+    tx: Prisma.TransactionClient,
+    projectId: string,
+    quotaId: string
+  ) {
+    if (typeof tx.$queryRaw === "function") {
+      await tx.$queryRaw(Prisma.sql`
+        SELECT "id"
+        FROM "ProjectSettlementExceptionQuota"
+        WHERE "id" = ${quotaId} AND "projectId" = ${projectId}
+        FOR UPDATE
+      `);
+    }
+    return tx.projectSettlementExceptionQuota.findFirst({
+      where: { id: quotaId, projectId }
+    });
+  }
+
+  private async lockSettlementExceptionQuotaApprovalInstances(
+    tx: Prisma.TransactionClient,
+    quotaId: string
+  ) {
+    if (typeof tx.$queryRaw === "function") {
+      await tx.$queryRaw(Prisma.sql`
+        SELECT "id"
+        FROM "ApprovalInstance"
+        WHERE "businessType" = 'project_settlement_exception_quota'
+          AND "businessId" = ${quotaId}
+          AND "flowType" = 'settlement_exception_quota.approve'
+        ORDER BY "createdAt" DESC, "id" DESC
+        FOR UPDATE
+      `);
+    }
+  }
+
+  async withdrawSettlementExceptionQuota(
+    projectId: string,
+    quotaId: string,
+    actorUserId: string,
+    input: WithdrawProjectQuotaDto = {}
+  ) {
+    const reason = input?.reason?.trim() || null;
+    return this.prisma.$transaction(async (tx) => {
+      await this.lockActiveProjectForSettlementExceptionQuota(tx, projectId);
+      const quota = await this.lockSettlementExceptionQuotaRow(tx, projectId, quotaId);
+      if (!quota) {
+        throw new NotFoundException("结算例外额度申请不存在");
+      }
+      if (quota.status !== "approval_pending") {
+        throw new ConflictException("当前结算例外额度状态不可撤回");
+      }
+      if (quota.requestedByUserId !== actorUserId) {
+        throw new ForbiddenException("只有发起人可以撤回结算例外额度审批");
+      }
+      await this.lockSettlementExceptionQuotaApprovalInstances(tx, quota.id);
+      const instance = await tx.approvalInstance.findFirst({
+        where: {
+          businessType: "project_settlement_exception_quota",
+          businessId: quota.id,
+          flowType: "settlement_exception_quota.approve",
+          status: { in: ["in_progress", "approval_pending"] }
+        },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }]
+      });
+      if (!instance) {
+        throw new ConflictException("结算例外额度审批实例不存在或已结束");
+      }
+      await assertCanWithdrawApprovalInstanceBeforeFirstApproval(tx, instance);
+      await tx.approvalInstance.update({
+        where: { id: instance.id },
+        data: { status: "withdrawn" }
+      });
+      await tx.approvalActionLog.create({
+        data: {
+          approvalInstanceId: instance.id,
+          actorUserId,
+          action: "withdraw",
+          comment: reason,
+          metadata: {
+            nodeIndex: 0,
+            projectId,
+            quotaId: quota.id
+          } as Prisma.InputJsonValue
+        }
+      });
+      const updated = await tx.projectSettlementExceptionQuota.update({
+        where: { id: quota.id },
+        data: { status: "draft" }
+      });
+      await this.audit.record(tx, {
+        actorUserId,
+        action: "project.settlement_exception_quota.withdraw",
+        businessType: "project_settlement_exception_quota",
+        businessId: quota.id,
+        metadata: {
+          projectId,
+          contractId: quota.contractId,
+          approvalInstanceId: instance.id,
+          reason
+        }
+      });
+      return {
+        ...toSettlementExceptionQuotaReadModel(updated),
+        approvalInstanceId: instance.id,
+        canWithdrawApproval: false,
+        canEditDraft: true,
+        canResubmit: true,
+        canAbandonDraft: true
+      };
+    });
+  }
+
+  async updateSettlementExceptionQuotaDraft(
+    projectId: string,
+    quotaId: string,
+    actorUserId: string,
+    input: UpdateSettlementExceptionQuotaDraftDto
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      await this.lockActiveProjectForSettlementExceptionQuota(tx, projectId);
+      const quota = await this.lockSettlementExceptionQuotaRow(tx, projectId, quotaId);
+      if (!quota) {
+        throw new NotFoundException("结算例外额度申请不存在");
+      }
+      if (quota.status !== "draft") {
+        throw new ConflictException("只有草稿状态的结算例外额度可以编辑");
+      }
+      if (quota.requestedByUserId !== actorUserId) {
+        throw new ForbiddenException("只有发起人可以编辑结算例外额度草稿");
+      }
+      const contractId =
+        input.contractId !== undefined
+          ? requiredTrimmed(input.contractId, "请选择结算例外额度关联合同")
+          : quota.contractId;
+      if (contractId !== quota.contractId) {
+        const contract = await tx.contract.findFirst({
+          where: { id: contractId, projectId, voidedAt: null },
+          select: { id: true }
+        });
+        if (!contract) {
+          throw new NotFoundException("关联合同不存在或不属于当前项目，请重新选择");
+        }
+      }
+      const amountCents =
+        input.amountCents !== undefined
+          ? normalizePositiveMoneyCents(input.amountCents, "结算例外额度必须大于零")
+          : quota.amountCents;
+      const reason =
+        input.reason !== undefined
+          ? requiredTrimmed(input.reason, "请填写结算例外额度申请原因")
+          : quota.reason;
+      const validUntil =
+        input.validUntil !== undefined
+          ? parseFutureDate(
+              input.validUntil,
+              "结算例外额度有效期不正确，请重新选择",
+              "结算例外额度有效期必须晚于当前时间"
+            )
+          : quota.validUntil;
+      let attachmentFileId = quota.attachmentFileId;
+      if (input.attachmentFileId !== undefined) {
+        const nextFileId = requiredTrimmed(input.attachmentFileId, "请上传结算例外额度附件");
+        if (nextFileId !== quota.attachmentFileId) {
+          const file = await tx.fileObject.findUnique({
+            where: { id: nextFileId },
+            select: { id: true, uploadedByUserId: true }
+          });
+          if (!file) throw new NotFoundException("结算例外额度附件不存在，请重新上传");
+          if (file.uploadedByUserId !== actorUserId) {
+            throw new BadRequestException("只能使用申请人本人上传的结算例外额度附件");
+          }
+          attachmentFileId = nextFileId;
+        }
+      }
+      const updated = await tx.projectSettlementExceptionQuota.update({
+        where: { id: quota.id },
+        data: {
+          contractId,
+          amountCents,
+          reason,
+          validUntil,
+          attachmentFileId
+        }
+      });
+      await this.audit.record(tx, {
+        actorUserId,
+        action: "project.settlement_exception_quota.draft_update",
+        businessType: "project_settlement_exception_quota",
+        businessId: quota.id,
+        metadata: {
+          projectId,
+          contractId,
+          amountCents: projectMoneyToApi(amountCents),
+          validUntil: validUntil.toISOString(),
+          attachmentFileId
+        }
+      });
+      return {
+        ...toSettlementExceptionQuotaReadModel(updated),
+        canWithdrawApproval: false,
+        canEditDraft: true,
+        canResubmit: true,
+        canAbandonDraft: true
+      };
+    });
+  }
+
+  async resubmitSettlementExceptionQuota(
+    projectId: string,
+    quotaId: string,
+    actorUserId: string,
+    input: ResubmitSettlementExceptionQuotaDto = {}
+  ) {
+    let noticeQueued = false;
+    const result = await this.prisma.$transaction(async (tx) => {
+      await this.lockActiveProjectForSettlementExceptionQuota(tx, projectId);
+      const quota = await this.lockSettlementExceptionQuotaRow(tx, projectId, quotaId);
+      if (!quota) {
+        throw new NotFoundException("结算例外额度申请不存在");
+      }
+      if (quota.status !== "draft") {
+        throw new ConflictException("只有草稿状态的结算例外额度可以重新提交");
+      }
+      if (quota.requestedByUserId !== actorUserId) {
+        throw new ForbiddenException("只有发起人可以重新提交结算例外额度");
+      }
+      await this.lockSettlementExceptionQuotaApprovalInstances(tx, quota.id);
+      if (typeof tx.approvalInstance?.findFirst === "function") {
+        const activeInstance = await tx.approvalInstance.findFirst({
+          where: {
+            businessType: "project_settlement_exception_quota",
+            businessId: quota.id,
+            flowType: "settlement_exception_quota.approve",
+            status: { in: ["in_progress", "approval_pending"] }
+          },
+          select: { id: true }
+        });
+        if (activeInstance) {
+          throw new ConflictException("结算例外额度已有进行中的审批实例，请刷新后重试");
+        }
+      }
+      const contractId =
+        input.contractId !== undefined
+          ? requiredTrimmed(input.contractId, "请选择结算例外额度关联合同")
+          : quota.contractId;
+      if (contractId !== quota.contractId) {
+        const contract = await tx.contract.findFirst({
+          where: { id: contractId, projectId, voidedAt: null },
+          select: { id: true }
+        });
+        if (!contract) {
+          throw new NotFoundException("关联合同不存在或不属于当前项目，请重新选择");
+        }
+      }
+      const amountCents =
+        input.amountCents !== undefined
+          ? normalizePositiveMoneyCents(input.amountCents, "结算例外额度必须大于零")
+          : quota.amountCents;
+      const reason =
+        input.reason !== undefined
+          ? requiredTrimmed(input.reason, "请填写结算例外额度申请原因")
+          : quota.reason;
+      const validUntil =
+        input.validUntil !== undefined
+          ? parseFutureDate(
+              input.validUntil,
+              "结算例外额度有效期不正确，请重新选择",
+              "结算例外额度有效期必须晚于当前时间"
+            )
+          : quota.validUntil;
+      if (validUntil.getTime() <= Date.now()) {
+        throw new BadRequestException("结算例外额度有效期必须晚于当前时间");
+      }
+      let attachmentFileId = quota.attachmentFileId;
+      if (input.attachmentFileId !== undefined) {
+        const nextFileId = requiredTrimmed(input.attachmentFileId, "请上传结算例外额度附件");
+        if (nextFileId !== quota.attachmentFileId) {
+          const file = await tx.fileObject.findUnique({
+            where: { id: nextFileId },
+            select: { id: true, uploadedByUserId: true }
+          });
+          if (!file) throw new NotFoundException("结算例外额度附件不存在，请重新上传");
+          if (file.uploadedByUserId !== actorUserId) {
+            throw new BadRequestException("只能使用申请人本人上传的结算例外额度附件");
+          }
+          attachmentFileId = nextFileId;
+        }
+      }
+      const updated = await tx.projectSettlementExceptionQuota.update({
+        where: { id: quota.id },
+        data: {
+          status: "approval_pending",
+          contractId,
+          amountCents,
+          reason,
+          validUntil,
+          attachmentFileId
+        }
+      });
+      const round = await tx.approvalInstance.create({
+        data: {
+          flowType: "settlement_exception_quota.approve",
+          businessType: "project_settlement_exception_quota",
+          businessId: quota.id,
+          status: "in_progress",
+          currentNodeIndex: 0,
+          frozenNodes: SETTLEMENT_EXCEPTION_QUOTA_APPROVAL_NODES as unknown as Prisma.InputJsonValue,
+          applicantUserId: actorUserId
+        }
+      });
+      await this.audit.record(tx, {
+        actorUserId,
+        action: "project.settlement_exception_quota.resubmit",
+        businessType: "project_settlement_exception_quota",
+        businessId: quota.id,
+        metadata: {
+          projectId,
+          contractId,
+          approvalInstanceId: round.id,
+          amountCents: projectMoneyToApi(amountCents),
+          validUntil: validUntil.toISOString(),
+          attachmentFileId
+        }
+      });
+      noticeQueued = (await this.approvalNotifications?.queue(tx, round.id, actorUserId)) ?? false;
+      return {
+        ...toSettlementExceptionQuotaReadModel(updated),
+        approvalInstanceId: round.id,
+        canWithdrawApproval: true,
+        canEditDraft: false,
+        canResubmit: false,
+        canAbandonDraft: false
+      };
+    });
+    if (noticeQueued) void this.approvalNotifications?.afterCommit();
+    return result;
+  }
+
+  async abandonSettlementExceptionQuota(
+    projectId: string,
+    quotaId: string,
+    actorUserId: string,
+    input: AbandonProjectQuotaDto = {}
+  ) {
+    const reason = input?.reason?.trim() || null;
+    return this.prisma.$transaction(async (tx) => {
+      await this.lockActiveProjectForSettlementExceptionQuota(tx, projectId);
+      const quota = await this.lockSettlementExceptionQuotaRow(tx, projectId, quotaId);
+      if (!quota) {
+        throw new NotFoundException("结算例外额度申请不存在");
+      }
+      if (quota.status !== "draft") {
+        throw new ConflictException("只有草稿状态的结算例外额度可以放弃");
+      }
+      if (quota.requestedByUserId !== actorUserId) {
+        throw new ForbiddenException("只有发起人可以放弃结算例外额度草稿");
+      }
+      const updated = await tx.projectSettlementExceptionQuota.update({
+        where: { id: quota.id },
+        data: { status: "abandoned" }
+      });
+      await this.audit.record(tx, {
+        actorUserId,
+        action: "project.settlement_exception_quota.abandon",
+        businessType: "project_settlement_exception_quota",
+        businessId: quota.id,
+        metadata: {
+          projectId,
+          contractId: quota.contractId,
+          reason
+        }
+      });
+      return {
+        ...toSettlementExceptionQuotaReadModel(updated),
+        canWithdrawApproval: false,
+        canEditDraft: false,
+        canResubmit: false,
+        canAbandonDraft: false
+      };
+    });
+  }
+
   async getProjectFinancingQuotaWorkbench(projectId: string, actorUserId: string) {
     return getProjectFinancingQuotaWorkbench(
       { funding: this.funding, prisma: this.prisma },
@@ -2655,6 +3157,57 @@ export class ProjectService {
     input: RequestProjectFinancingQuotaDto
   ) {
     return requestProjectFinancingQuota(this.dependencies, projectId, actorUserId, input);
+  }
+
+  async withdrawProjectFinancingQuotaById(
+    quotaId: string,
+    actorUserId: string,
+    input: WithdrawProjectQuotaDto = {}
+  ) {
+    const quota = await this.prisma.projectFinancingQuota.findUnique({
+      where: { id: quotaId },
+      select: { projectId: true }
+    });
+    if (!quota) {
+      throw new NotFoundException("项目垫资额度不存在");
+    }
+    return this.withdrawProjectFinancingQuota(quota.projectId, quotaId, actorUserId, input);
+  }
+
+  async withdrawProjectFinancingQuota(
+    projectId: string,
+    quotaId: string,
+    actorUserId: string,
+    input: WithdrawProjectQuotaDto = {}
+  ) {
+    return withdrawProjectFinancingQuota(this.dependencies, projectId, quotaId, actorUserId, input);
+  }
+
+  async updateProjectFinancingQuotaDraft(
+    projectId: string,
+    quotaId: string,
+    actorUserId: string,
+    input: UpdateProjectFinancingQuotaDraftDto
+  ) {
+    return updateProjectFinancingQuotaDraft(this.dependencies, projectId, quotaId, actorUserId, input);
+  }
+
+  async resubmitProjectFinancingQuota(
+    projectId: string,
+    quotaId: string,
+    actorUserId: string,
+    input: ResubmitProjectFinancingQuotaDto = {}
+  ) {
+    return resubmitProjectFinancingQuota(this.dependencies, projectId, quotaId, actorUserId, input);
+  }
+
+  async abandonProjectFinancingQuota(
+    projectId: string,
+    quotaId: string,
+    actorUserId: string,
+    input: AbandonProjectQuotaDto = {}
+  ) {
+    return abandonProjectFinancingQuota(this.dependencies, projectId, quotaId, actorUserId, input);
   }
 
   async reviewProjectFinancingQuota(
@@ -2799,14 +3352,17 @@ export class ProjectService {
         }
         const approvalInstances =
           await lockProjectFinancingQuotaApprovalInstances(tx, quota.id);
-        if (approvalInstances.length !== 1) {
+        const activeInstances = approvalInstances.filter(
+          (item) => item.status !== "withdrawn"
+        );
+        if (activeInstances.length !== 1) {
           throw new ConflictException(
-            approvalInstances.length
+            activeInstances.length
               ? "项目垫资额度存在重复的生命周期审批实例"
               : "项目垫资额度缺少生命周期审批实例"
           );
         }
-        const instance = approvalInstances[0]!;
+        const instance = activeInstances[0]!;
 
         const actorRoleKeys = await loadActorRoleKeys(
           tx,

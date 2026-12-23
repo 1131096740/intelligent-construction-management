@@ -4093,6 +4093,36 @@ describe("SpotProcurementReadService advance-reimburse blocking alignment", () =
     expect(
       payDetail.availableActions.find((a) => a.key === "download_payment_pdf")?.enabled
     ).toBe(true);
+    // Handler/applicant before first approval can withdraw
+    expect(
+      payDetail.availableActions.find((a) => a.key === "withdraw_approval")?.enabled
+    ).toBe(true);
+
+    // Non-handler collaborator with material_director role (canManageDraft) must NOT see withdraw enabled
+    const otherDirectorDetail = await service.getPayment("pay-active", "other-material-director");
+    expect(
+      otherDirectorDetail.availableActions.find((a) => a.key === "withdraw_approval")?.enabled
+    ).toBe(false);
+
+    // Once an approver approves, even handler/applicant cannot withdraw
+    fixture.prisma.approvalInstance.findFirst.mockResolvedValue({
+      id: "approval-pay-1",
+      businessType: "spot_procurement_payment",
+      businessId: "pay-active",
+      flowType: "spot_procurement.payment.approve",
+      status: "approval_pending",
+      currentNodeIndex: 1,
+      frozenNodes: [
+        { name: "项目经理", mode: "any", roleKeys: ["project_manager"], approvedRoleKeys: ["project_manager"] }
+      ] as never,
+      applicantUserId: "handler-1",
+      createdAt: now,
+      updatedAt: now
+    });
+    const afterApproveDetail = await service.getPayment("pay-active", "handler-1");
+    expect(
+      afterApproveDetail.availableActions.find((a) => a.key === "withdraw_approval")?.enabled
+    ).toBe(false);
   });
 
   it("reproduces Yang Shuai LXCG-20261221-001 (V2 lines=10965, P001 active + P002 withdrawn + P003 draft) across getProcurement, getPayment, and listPayments amountSummary", async () => {

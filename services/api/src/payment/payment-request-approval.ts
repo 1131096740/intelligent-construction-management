@@ -27,6 +27,7 @@ import {
 import { snapshotApprovalSignature, withApprovalIdentity } from "../approval/approval-signature-snapshot";
 import { queueApprovedRegisteredPaymentNotifications } from "./registered-payment-notification.service";
 import { lockApprovalReviewRow, supportsApprovalReviewLock } from "../approval/approval-review-lock";
+import { assertCanWithdrawApprovalInstanceBeforeFirstApproval } from "../approval/approval-withdrawal-guard";
 import { dbMoneyToBigInt, moneyCentsToApi } from "../money/decimal-money";
 import type {
   AssignPaymentApprovalDto,
@@ -115,7 +116,13 @@ function requireApprovalCommentForReturn(decision: ReviewPaymentApprovalDto["dec
   }
 }
 
-export async function withdrawApproval(deps: Pick<PaymentRequestDependencies, "audit" | "prisma">, paymentId: string, actorUserId: string, expectedApprovalInstanceId?: string) {
+export async function withdrawApproval(
+  deps: Pick<PaymentRequestDependencies, "audit" | "prisma">,
+  paymentId: string,
+  actorUserId: string,
+  expectedApprovalInstanceId?: string,
+  reason?: string
+) {
   if (!deps.prisma) {
     throw new ServiceUnavailableException("付款审批撤回服务暂不可用，请稍后重试或联系管理员");
   }
@@ -167,9 +174,10 @@ export async function withdrawApproval(deps: Pick<PaymentRequestDependencies, "a
     if (!parallel && hasOrdinaryPaymentParallelMarker(instance.frozenNodes)) {
       throw new ConflictException("付款审批职责记录无效，不能撤回");
     }
-    if (parallel && instance.id !== expectedApprovalInstanceId) {
+    if ((parallel || serialV1) && instance.id !== expectedApprovalInstanceId) {
       throw new ConflictException("付款审批轮次已变化，请刷新详情后重新确认撤回");
     }
+    await assertCanWithdrawApprovalInstanceBeforeFirstApproval(tx, instance);
     const nextStatus = parallel || serialV1 ? "draft" : "withdrawn";
     const updated = await tx.paymentRequest.update({
       where: { id: payment.id },
@@ -181,11 +189,13 @@ export async function withdrawApproval(deps: Pick<PaymentRequestDependencies, "a
       data: { status: "withdrawn" }
     });
 
+    const trimmedReason = reason?.trim() || undefined;
     await tx.approvalActionLog.create({
       data: {
         approvalInstanceId: instance.id,
         action: "withdraw",
-        actorUserId
+        actorUserId,
+        ...(trimmedReason ? { comment: trimmedReason } : {})
       }
     });
 

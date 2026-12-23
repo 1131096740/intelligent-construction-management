@@ -1,23 +1,33 @@
 <script setup lang="ts">
-import { chinaDateTimeInput, LOAN_LEDGER_READ_ROLE_KEYS } from "@jiangkong/shared-domain";
+import { chinaDateTimeInput, LOAN_LEDGER_READ_ROLE_KEYS, normalizeBusinessAmount } from "@jiangkong/shared-domain";
 import { useAuthStore } from "../../auth/auth.store";
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, onMounted, reactive, ref, watch } from "vue";
 import { useRoute } from "vue-router";
+import type { UploadFile } from "tdesign-vue-next";
 import { toastSuccess } from "../../lib/feedback-toast";
 import { formatUnknownApiError } from "../../api/error-message";
 import { formatLedgerStatusToken } from "../../lib/ledger-plain-text";
 import {
+  abandonOutboundLoanWriteOff,
   actOutboundLoanWriteOffApproval,
   fetchOutboundLoanWriteOffDetail,
+  fetchOutboundLoanWriteOffOptions,
+  resubmitOutboundLoanWriteOff,
+  updateOutboundLoanWriteOffDraft,
+  uploadOutboundLoanWriteOffEvidenceFile,
+  type OutboundLoanOriginKind,
   type OutboundLoanPrivateFile,
+  type OutboundLoanWriteOffEligibleOrigin,
   type OutboundLoanWriteOffRecord
 } from "../../api/outbound-loan.api";
 import { downloadOutboundLoanFileWithCapability } from "./outbound-loan-file-download";
 import ApprovalDocumentDownload from "../../components/approval/ApprovalDocumentDownload.vue";
+import DurableFilePicker from "../../components/DurableFilePicker.vue";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
+import { vInputMode } from "../../lib/input-mode";
 import { borrowerKindLabel, formatLoanLedgerYuan } from "./loan-ledger.helpers";
 import { formatOutboundLoanRoleLabel } from "./components/OutboundLoanFormHelpers";
 import OutboundLoanApprovalPanel, {
@@ -31,7 +41,78 @@ const loading = ref(true);
 const loadError = ref("");
 const actionError = ref("");
 const approvalBusy = ref(false);
+const draftBusy = ref(false);
+const draftError = ref("");
 const detail = ref<OutboundLoanWriteOffRecord | null>(null);
+const eligibleOrigins = ref<OutboundLoanWriteOffEligibleOrigin[]>([]);
+const abandonDialogVisible = ref(false);
+const abandonReason = ref("");
+
+const draftEvidencePickerRef = ref<InstanceType<typeof DurableFilePicker>>();
+const draftStagedFiles = ref<UploadFile[]>([]);
+const draftEvidenceScope = `outbound-loan-write-off-draft:${crypto.randomUUID()}`;
+const draftUploading = ref(false);
+const draftEvidenceFile = ref<OutboundLoanPrivateFile | null>(null);
+const runDraftAttachmentMutation = async (task: () => Promise<void>) => {
+  await task();
+};
+
+const draftForm = reactive({
+  originSelectionKey: "",
+  amountYuan: "",
+  reason: "",
+  note: ""
+});
+
+function originKeyOf(originKind: OutboundLoanOriginKind, loanId: string, disbId: string | null) {
+  return `${originKind}:${loanId}:${disbId ?? ""}`;
+}
+
+function syncDraftFormFromDetail(row: OutboundLoanWriteOffRecord) {
+  draftForm.originSelectionKey = originKeyOf(
+    row.originKind,
+    row.outboundLoanId,
+    row.outboundLoanDisbursementId
+  );
+  draftForm.amountYuan = row.amountYuan;
+  draftForm.reason = row.reason;
+  draftForm.note = row.note ?? "";
+  draftEvidenceFile.value = row.evidenceFile;
+  draftStagedFiles.value = [];
+  draftError.value = "";
+}
+
+const originSelectOptions = computed(() => {
+  const map = new Map<string, { value: string; label: string; origin: OutboundLoanWriteOffEligibleOrigin | null }>();
+  for (const item of eligibleOrigins.value) {
+    if (!item.outboundLoanId) continue;
+    const key = originKeyOf(item.originKind, item.outboundLoanId, item.outboundLoanDisbursementId);
+    map.set(key, {
+      value: key,
+      label: `${item.borrowerName} · ${item.code || item.originId} · 可核销上限 ${formatLoanLedgerYuan(item.availableForWriteOffYuan)}`,
+      origin: item
+    });
+  }
+  if (detail.value) {
+    const currentKey = originKeyOf(
+      detail.value.originKind,
+      detail.value.outboundLoanId,
+      detail.value.outboundLoanDisbursementId
+    );
+    if (!map.has(currentKey)) {
+      map.set(currentKey, {
+        value: currentKey,
+        label: `${detail.value.borrowerName} · ${detail.value.outboundLoanDisbursementCode || detail.value.outboundLoanCode}（当前草稿来源）`,
+        origin: null
+      });
+    }
+  }
+  return [...map.values()];
+});
+
+const selectedDraftOrigin = computed(() =>
+  originSelectOptions.value.find((opt) => opt.value === draftForm.originSelectionKey)?.origin ?? null
+);
 
 const backTarget = computed(() =>
   detail.value?.canViewBorrowerLedger === false ? "/审批中心" : "/借款总台账"
@@ -51,6 +132,7 @@ const sourceLoanPath = computed(() => {
 const statusTheme = computed<"default" | "primary" | "success" | "warning" | "danger">(() => {
   const s = detail.value?.status;
   if (s === "approved") return "success";
+  if (s === "draft") return "primary";
   if (s === "approval_pending") return "warning";
   if (s === "rejected") return "danger";
   return "default";
@@ -145,12 +227,174 @@ async function load() {
   loading.value = true;
   loadError.value = "";
   try {
-    detail.value = await fetchOutboundLoanWriteOffDetail(recordId.value);
+    const loaded = await fetchOutboundLoanWriteOffDetail(recordId.value);
+    detail.value = loaded;
+    if (loaded.status === "draft" && loaded.canEditDraft) {
+      syncDraftFormFromDetail(loaded);
+      const opts = await fetchOutboundLoanWriteOffOptions().catch(() => ({ eligibleOrigins: [] }));
+      eligibleOrigins.value = opts.eligibleOrigins;
+    } else {
+      eligibleOrigins.value = [];
+    }
   } catch (failure) {
     loadError.value = formatUnknownApiError(failure, "读取坏账核销详情失败");
   } finally {
     loading.value = false;
   }
+}
+
+async function onDraftEvidenceFilesChange(files: UploadFile[]) {
+  draftStagedFiles.value = files;
+  const latest = files[files.length - 1];
+  const raw = latest?.raw as (File & { uploadRequestKey?: string }) | undefined;
+  if (!(raw instanceof File)) return;
+  const requestKey = raw.uploadRequestKey;
+  draftUploading.value = true;
+  draftError.value = "";
+  try {
+    draftEvidenceFile.value = await uploadWriteOffDraftEvidenceWithCapability(
+      detail.value!.id,
+      raw,
+      crypto.randomUUID()
+    );
+    toastSuccess(`已上传佐证材料：${draftEvidenceFile.value.originalName}`);
+  } catch (failure) {
+    draftError.value = formatUnknownApiError(failure, "坏账核销佐证材料上传失败");
+  } finally {
+    if (requestKey) await draftEvidencePickerRef.value?.removeConfirmed([requestKey]);
+    draftUploading.value = false;
+  }
+}
+
+function buildValidatedDraftPayload() {
+  if (!detail.value) return null;
+  let normalizedAmount = "";
+  try {
+    normalizedAmount = normalizeBusinessAmount(draftForm.amountYuan.trim()) ?? "";
+  } catch {
+    normalizedAmount = "";
+  }
+  if (!normalizedAmount || normalizedAmount === "0.0000") {
+    draftError.value = "请填写大于 0 的拟核销金额（最多保留四位小数）";
+    return null;
+  }
+  if (!draftForm.reason.trim()) {
+    draftError.value = "请填写坏账核销原因";
+    return null;
+  }
+  const [originKindPart, outboundLoanIdPart, disbIdPart] = draftForm.originSelectionKey.split(":");
+  const originKind = (originKindPart || detail.value.originKind) as OutboundLoanOriginKind;
+  const outboundLoanId = outboundLoanIdPart || detail.value.outboundLoanId;
+  const outboundLoanDisbursementId =
+    originKind === "approved_disbursement"
+      ? (disbIdPart || detail.value.outboundLoanDisbursementId)
+      : null;
+
+  return {
+    outboundLoanId,
+    originKind,
+    outboundLoanDisbursementId,
+    amountYuan: normalizedAmount,
+    reason: draftForm.reason.trim(),
+    note: draftForm.note.trim() || null,
+    evidenceFileId: draftEvidenceFile.value?.id ?? null
+  };
+}
+
+async function saveDraft() {
+  if (!detail.value || !detail.value.canEditDraft) return;
+  draftError.value = "";
+  const payload = buildValidatedDraftPayload();
+  if (!payload) return;
+  draftBusy.value = true;
+  try {
+    const updated = await updateWriteOffDraftWithCapability(detail.value.id, payload);
+    detail.value = updated;
+    syncDraftFormFromDetail(updated);
+    toastSuccess("坏账核销草稿已保存");
+  } catch (failure) {
+    draftError.value = formatUnknownApiError(failure, "保存坏账核销草稿失败");
+  } finally {
+    draftBusy.value = false;
+  }
+}
+
+async function resubmitDraft() {
+  if (!detail.value || !detail.value.canResubmit) return;
+  draftError.value = "";
+  const payload = buildValidatedDraftPayload();
+  if (!payload) return;
+  draftBusy.value = true;
+  try {
+    const updated = await resubmitWriteOffWithCapability(detail.value.id, payload);
+    detail.value = updated;
+    toastSuccess(`坏账核销申请 ${updated.code} 已重新提交多人审批`);
+  } catch (failure) {
+    draftError.value = formatUnknownApiError(failure, "重新提交坏账核销审批失败");
+  } finally {
+    draftBusy.value = false;
+  }
+}
+
+async function confirmAbandonDraft() {
+  if (!detail.value || !detail.value.canAbandon) return;
+  draftBusy.value = true;
+  draftError.value = "";
+  try {
+    const abandonPayload = abandonReason.value.trim()
+      ? { reason: abandonReason.value.trim() }
+      : {};
+    const updated = await abandonWriteOffWithCapability(detail.value.id, abandonPayload);
+    detail.value = updated;
+    abandonDialogVisible.value = false;
+    abandonReason.value = "";
+    toastSuccess(`已放弃坏账核销草稿 ${updated.code}`);
+  } catch (failure) {
+    draftError.value = formatUnknownApiError(failure, "放弃坏账核销草稿失败");
+  } finally {
+    draftBusy.value = false;
+  }
+}
+
+async function uploadWriteOffDraftEvidenceWithCapability(
+  id: string,
+  file: File,
+  idempotencyKey: string
+) {
+  const capability = await fetchOutboundLoanWriteOffDetail(id);
+  const operationAllowed = capability.canEditDraft;
+  if (!operationAllowed) throw new Error("当前单据状态或岗位无权上传坏账核销佐证材料");
+  return uploadOutboundLoanWriteOffEvidenceFile(file, idempotencyKey);
+}
+
+async function updateWriteOffDraftWithCapability(
+  id: string,
+  payload: Parameters<typeof updateOutboundLoanWriteOffDraft>[1]
+) {
+  const capability = await fetchOutboundLoanWriteOffDetail(id);
+  const operationAllowed = capability.canEditDraft;
+  if (!operationAllowed) throw new Error("当前单据状态或岗位无权编辑坏账核销草稿");
+  return updateOutboundLoanWriteOffDraft(id, payload);
+}
+
+async function resubmitWriteOffWithCapability(
+  id: string,
+  payload: Parameters<typeof resubmitOutboundLoanWriteOff>[1]
+) {
+  const capability = await fetchOutboundLoanWriteOffDetail(id);
+  const operationAllowed = capability.canResubmit;
+  if (!operationAllowed) throw new Error("当前单据状态或岗位无权重新提交坏账核销申请");
+  return resubmitOutboundLoanWriteOff(id, payload);
+}
+
+async function abandonWriteOffWithCapability(
+  id: string,
+  payload: Parameters<typeof abandonOutboundLoanWriteOff>[1]
+) {
+  const capability = await fetchOutboundLoanWriteOffDetail(id);
+  const operationAllowed = capability.canAbandon;
+  if (!operationAllowed) throw new Error("当前单据状态或岗位无权放弃坏账核销草稿");
+  return abandonOutboundLoanWriteOff(id, payload);
 }
 
 async function approveOrRejectWriteOffWithCapability(
@@ -180,22 +424,28 @@ async function handleApprovalSubmit(payload: OutboundLoanApprovalSubmitPayload) 
   try {
     const actionPayload = {
       action: payload.action,
-      reason: payload.reason,
+      ...(payload.reason ? { reason: payload.reason } : {}),
       ...(payload.nodeIndex !== undefined ? { nodeIndex: payload.nodeIndex } : {}),
       ...(payload.confirmationPassword
         ? { confirmationPassword: payload.confirmationPassword }
         : {})
     };
-    detail.value =
+    const updated =
       payload.action === "withdraw"
         ? await withdrawWriteOffWithCapability(detail.value.id, actionPayload)
         : await approveOrRejectWriteOffWithCapability(detail.value.id, actionPayload);
+    detail.value = updated;
+    if (updated.status === "draft" && updated.canEditDraft) {
+      syncDraftFormFromDetail(updated);
+      const opts = await fetchOutboundLoanWriteOffOptions().catch(() => ({ eligibleOrigins: [] }));
+      eligibleOrigins.value = opts.eligibleOrigins;
+    }
     toastSuccess(
       payload.action === "approve"
         ? "坏账核销审批已通过并留存本人手写签名"
         : payload.action === "reject"
           ? "已驳回该坏账核销申请"
-          : "已撤回该坏账核销申请"
+          : "已撤回该坏账核销申请，单据已退回草稿状态并释放核销占额"
     );
   } catch (failure) {
     actionError.value = formatUnknownApiError(failure, "坏账核销审批执行失败");
@@ -366,6 +616,126 @@ onMounted(load);
         />
       </t-card>
 
+      <t-card
+        v-if="detail.status === 'draft' && (detail.canEditDraft || detail.canAbandon)"
+        title="草稿编辑与重新提交"
+        :bordered="true"
+      >
+        <div class="outbound-loan-write-off-detail__draft">
+          <t-alert
+            theme="info"
+            message="当前坏账核销申请处于草稿状态（不占用可核销本金额度）。您可修改核销来源、金额、原因及佐证材料后保存草稿、重新提交新一轮审批，或放弃本申请。"
+          />
+          <t-alert
+            v-if="draftError"
+            theme="error"
+            :message="draftError"
+          />
+          <template v-if="detail.canEditDraft">
+            <div class="outbound-loan-write-off-detail__field">
+              <label class="outbound-loan-write-off-detail__label">原出借核销来源</label>
+              <t-select
+                v-model="draftForm.originSelectionKey"
+                :options="originSelectOptions.map((item) => ({ value: item.value, label: item.label }))"
+                filterable
+                :disabled="draftBusy"
+              />
+              <span
+                v-if="selectedDraftOrigin"
+                class="outbound-loan-write-off-detail__hint"
+              >
+                当前来源可核销上限：{{ formatLoanLedgerYuan(selectedDraftOrigin.availableForWriteOffYuan) }} · 借款人净待还本金：{{ formatLoanLedgerYuan(selectedDraftOrigin.borrowerNetRemainingPrincipalYuan) }}
+              </span>
+            </div>
+            <div class="outbound-loan-write-off-detail__field">
+              <label class="outbound-loan-write-off-detail__label">拟核销金额（元，必填）</label>
+              <t-input
+                v-model="draftForm.amountYuan"
+                v-input-mode="'decimal'"
+                placeholder="例如 5000.00"
+                :disabled="draftBusy"
+              />
+            </div>
+            <div class="outbound-loan-write-off-detail__field">
+              <label class="outbound-loan-write-off-detail__label">坏账核销原因（必填）</label>
+              <t-textarea
+                v-model="draftForm.reason"
+                :autosize="{ minRows: 2, maxRows: 4 }"
+                placeholder="请写明借款人失联、破产清算或追偿无果等坏账原因"
+                :disabled="draftBusy"
+              />
+            </div>
+            <div class="outbound-loan-write-off-detail__field">
+              <label class="outbound-loan-write-off-detail__label">补充说明（选填）</label>
+              <t-textarea
+                v-model="draftForm.note"
+                :autosize="{ minRows: 2, maxRows: 4 }"
+                placeholder="可补充催收记录、协议文号等备注"
+                :disabled="draftBusy"
+              />
+            </div>
+            <div class="outbound-loan-write-off-detail__field">
+              <label class="outbound-loan-write-off-detail__label">佐证材料（选填）</label>
+              <DurableFilePicker
+                ref="draftEvidencePickerRef"
+                :model-value="draftStagedFiles"
+                :owner="auth.user?.id || 'outbound-loan-write-off-draft'"
+                :scope="draftEvidenceScope"
+                accept=".pdf,.png,.jpg,.jpeg,.webp"
+                :limit-bytes="20 * 1024 * 1024"
+                :disabled="draftUploading || draftBusy"
+                :run-mutation="runDraftAttachmentMutation"
+                @update:model-value="onDraftEvidenceFilesChange"
+              />
+              <div
+                v-if="draftEvidenceFile"
+                class="outbound-loan-write-off-detail__actions"
+              >
+                <span>已关联附件：{{ draftEvidenceFile.originalName }}</span>
+                <t-button
+                  variant="text"
+                  theme="danger"
+                  size="small"
+                  :disabled="draftBusy"
+                  @click="draftEvidenceFile = null"
+                >
+                  移除附件
+                </t-button>
+              </div>
+            </div>
+          </template>
+          <div class="outbound-loan-write-off-detail__actions">
+            <t-button
+              v-if="detail.canEditDraft"
+              variant="outline"
+              :loading="draftBusy"
+              :disabled="draftUploading"
+              @click="saveDraft"
+            >
+              保存草稿
+            </t-button>
+            <t-button
+              v-if="detail.canResubmit"
+              theme="primary"
+              :loading="draftBusy"
+              :disabled="draftUploading"
+              @click="resubmitDraft"
+            >
+              保存并重新提交审批
+            </t-button>
+            <t-button
+              v-if="detail.canAbandon"
+              theme="danger"
+              variant="outline"
+              :disabled="draftBusy"
+              @click="abandonReason = ''; draftError = ''; abandonDialogVisible = true"
+            >
+              放弃申请
+            </t-button>
+          </div>
+        </div>
+      </t-card>
+
       <OutboundLoanApprovalPanel
         business-type="outbound_loan_write_off"
         :business-id="detail.id"
@@ -410,6 +780,31 @@ onMounted(load);
         </ul>
       </t-card>
     </div>
+
+    <t-dialog
+      v-model:visible="abandonDialogVisible"
+      header="确认放弃坏账核销草稿"
+      :confirm-btn="{ content: '确认放弃', theme: 'danger', loading: draftBusy }"
+      :close-on-esc-keydown="!draftBusy"
+      :close-on-overlay-click="false"
+      destroy-on-close
+      @confirm="confirmAbandonDraft"
+      @closed="() => { if (!abandonDialogVisible) { abandonReason = ''; draftError = ''; } }"
+    >
+      <div class="outbound-loan-write-off-detail__draft">
+        <t-alert
+          v-if="draftError"
+          theme="error"
+          :message="draftError"
+        />
+        <p>放弃后该坏账核销草稿将转为「已放弃」并留痕归档，不可再编辑或重新提交审批。</p>
+        <t-textarea
+          v-model="abandonReason"
+          :autosize="{ minRows: 2, maxRows: 4 }"
+          placeholder="放弃原因（选填）"
+        />
+      </div>
+    </t-dialog>
   </JgActionPageShell>
 </template>
 
@@ -495,5 +890,23 @@ onMounted(load);
 .outbound-loan-write-off-detail__hint {
   font-size: var(--jg-font-size-meta);
   color: var(--jg-color-text-muted);
+}
+
+.outbound-loan-write-off-detail__draft {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jg-space-md);
+}
+
+.outbound-loan-write-off-detail__field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jg-space-xs);
+}
+
+.outbound-loan-write-off-detail__label {
+  font-size: var(--jg-font-size-body);
+  font-weight: var(--jg-font-weight-medium);
+  color: var(--jg-color-text-secondary);
 }
 </style>

@@ -507,6 +507,8 @@ export interface ApprovalCenterRow extends Record<string, unknown> {
   overdue: boolean;
   overdueText: string;
   canHandle: boolean;
+  canWithdraw?: boolean;
+  withdrawHint?: string | null;
   viewerOnly: boolean;
   actionGroup?: "approval" | "review";
   parallelCompletion?: { completed: number; total: number };
@@ -709,6 +711,8 @@ export function approvalProgressToApprovalCenterRow(item: ApprovalProgress): App
     overdue: false,
     overdueText: "",
     canHandle: Boolean(item.canHandle) && !item.viewerOnly,
+    canWithdraw: item.canWithdraw === true,
+    withdrawHint: cleanText(item.withdrawHint) || null,
     viewerOnly: Boolean(item.viewerOnly),
     parallelCompletion: item.parallelCompletion,
     parallelCompletionText: item.parallelCompletion
@@ -717,6 +721,43 @@ export function approvalProgressToApprovalCenterRow(item: ApprovalProgress): App
     isRejected: REJECTED_STATUSES.has(statusKey),
     progressItem: item
   };
+}
+
+/**
+ * 将「我发起的」工作项行与审批进度流合并，补齐权威的 canWithdraw / withdrawHint 与 progressInstanceId。
+ */
+export function enrichStartedByMeRowsWithWithdraw(
+  rows: readonly ApprovalCenterRow[],
+  progressItems: readonly ApprovalProgress[]
+): ApprovalCenterRow[] {
+  if (!rows.length || !progressItems.length) return [...rows];
+  const byInstanceId = new Map<string, ApprovalProgress>();
+  const byBusinessKey = new Map<string, ApprovalProgress>();
+  for (const item of progressItems) {
+    byInstanceId.set(item.id, item);
+    if (item.businessType && item.businessId) {
+      const key = `${item.businessType}:${item.businessId}`;
+      const existing = byBusinessKey.get(key);
+      if (!existing || (!existing.canWithdraw && item.canWithdraw)) {
+        byBusinessKey.set(key, item);
+      }
+    }
+  }
+  return rows.map((row) => {
+    const matched =
+      (row.progressInstanceId ? byInstanceId.get(row.progressInstanceId) : undefined) ??
+      (row.businessType && row.businessId
+        ? byBusinessKey.get(`${row.businessType}:${row.businessId}`)
+        : undefined);
+    if (!matched) return row;
+    return {
+      ...row,
+      progressInstanceId: row.progressInstanceId ?? matched.id,
+      canWithdraw: matched.canWithdraw === true,
+      withdrawHint: cleanText(matched.withdrawHint) || null,
+      progressItem: row.progressItem ?? matched
+    };
+  });
 }
 
 export const APPROVAL_CENTER_COLUMNS: readonly JgLedgerColumnDefinition<ApprovalCenterRow>[] = [

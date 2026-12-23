@@ -92,7 +92,7 @@ describe("ExpenseClaimCreatePage 关联旧版 V1 采购单跳转预选", () => {
     const scope = effectScope();
     const setupResult = scope.run(() =>
       ExpenseClaimCreatePage.setup!(
-        {},
+        { mode: "create" },
         { attrs: {}, slots: {}, emit: () => undefined, expose: () => undefined }
       )
     ) as unknown as {
@@ -166,7 +166,7 @@ describe("ExpenseClaimCreatePage 关联旧版 V1 采购单跳转预选", () => {
     const scope = effectScope();
     const setupResult = scope.run(() =>
       ExpenseClaimCreatePage.setup!(
-        {},
+        { mode: "create" },
         { attrs: {}, slots: {}, emit: () => undefined, expose: () => undefined }
       )
     ) as unknown as {
@@ -221,7 +221,7 @@ describe("ExpenseClaimCreatePage 关联旧版 V1 采购单跳转预选", () => {
     const scope = effectScope();
     const setupResult = scope.run(() =>
       ExpenseClaimCreatePage.setup!(
-        {},
+        { mode: "create" },
         { attrs: {}, slots: {}, emit: () => undefined, expose: () => undefined }
       )
     ) as unknown as {
@@ -325,7 +325,7 @@ describe("ExpenseClaimCreatePage 关联旧版 V1 采购单跳转预选", () => {
     const scope = effectScope();
     const setupResult = scope.run(() =>
       ExpenseClaimCreatePage.setup!(
-        {},
+        { mode: "create" },
         { attrs: {}, slots: {}, emit: () => undefined, expose: () => undefined }
       )
     ) as unknown as {

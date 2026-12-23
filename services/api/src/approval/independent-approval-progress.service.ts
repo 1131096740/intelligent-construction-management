@@ -707,7 +707,7 @@ export class IndependentApprovalProgressService {
           ? { id: `${id}:rejection:${index}`, actor: rejection.actor, role: '', action: rejection.action, comment: rejection.comment, actedAt: rejection.actedAt }
           : null
       })),
-      pendingRecipients: pendingIds.map(person), parallelCompletion: undefined, viewerOnly: !context.isParticipant, canHandle: active && pendingIds.includes(context.actorId), remindableRecipients: reminderUnavailableReason ? [] : pendingIds.map(person), canRemind, canInAppRemind, remindChannel, reminderUnavailableReason, smsReminderUnavailableReason, inAppReminderUnavailableReason, nextRemindAt,
+      pendingRecipients: pendingIds.map(person), parallelCompletion: undefined, viewerOnly: !context.isParticipant, canHandle: active && pendingIds.includes(context.actorId), canWithdraw: false, withdrawHint: null, remindableRecipients: reminderUnavailableReason ? [] : pendingIds.map(person), canRemind, canInAppRemind, remindChannel, reminderUnavailableReason, smsReminderUnavailableReason, inAppReminderUnavailableReason, nextRemindAt,
       reminderToken: createHash('sha256').update(JSON.stringify([id, subject.status, subject.currentNodeIndex, subject.updatedAt.toISOString(), subject.nodes.map(node => [node.name, node.status]), [...pendingIds].sort()])).digest('hex'),
       history: [
         ...subject.history.map((event, index) => ({ id: `${id}:history:${index}`, actor: person(event.actorUserId), action: event.action, comment: event.comment, createdAt: event.createdAt.toISOString() })),

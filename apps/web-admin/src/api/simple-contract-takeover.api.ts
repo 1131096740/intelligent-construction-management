@@ -212,6 +212,7 @@ export async function fetchSimpleTakeover(takeoverId: string) {
 export async function saveSimpleTakeover(
   takeoverId: string,
   payload: {
+    projectId?: string;
     form: SimpleContractForm;
     notionBill: NotionBillDocument;
     historicalSettledYuan: number;

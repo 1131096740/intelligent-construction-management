@@ -48,6 +48,17 @@ import {
   resolveApprovalProgressResultLabel,
   resolveRetainedApprovalTargetPath
 } from "./retained-approval-summary";
+import {
+  assertCanWithdrawApprovalInstanceBeforeFirstApproval,
+  canWithdrawBeforeFirstApprovalFromLoaded
+} from "./approval-withdrawal-guard";
+import {
+  ApprovalWithdrawalDispatcherService,
+  SUPPORTED_WITHDRAW_BUSINESS_TYPES,
+  isBusinessStatusWithdrawable,
+  isEligibleWithdrawalActor,
+  resolveApprovalWithdrawHint
+} from "./approval-withdrawal-dispatcher.service";
 
 const ACTIVE = new Set(["in_progress", "approval_pending"]);
 const COOLDOWN_MS = 300_000;
@@ -296,7 +307,7 @@ function resolveExpenseClaimBusinessTypeLabel(row: {
 
 @Injectable()
 export class ApprovalProgressService {
-  constructor(private readonly prisma: PrismaService, private readonly sms: ApprovalSmsService, @Optional() private readonly independent?: IndependentApprovalProgressService, @Optional() private readonly pilot?: SpotProcurementPilotService, @Optional() private readonly files?: FileService, @Optional() private readonly audit: AuditService = new AuditService()) {}
+  constructor(private readonly prisma: PrismaService, private readonly sms: ApprovalSmsService, @Optional() private readonly independent?: IndependentApprovalProgressService, @Optional() private readonly pilot?: SpotProcurementPilotService, @Optional() private readonly files?: FileService, @Optional() private readonly audit: AuditService = new AuditService(), @Optional() private readonly withdrawalDispatcher?: ApprovalWithdrawalDispatcherService) {}
 
   async list(actorId: string, cursor?: string, businessType?: string, businessId?: string, view: "participant" | "viewable" = "participant") {
     const viewable = view === "viewable";
@@ -590,6 +601,47 @@ export class ApprovalProgressService {
     if (evidenceId) return this.independent!.detail(evidenceId, actorId);
     const context = await this.context(this.prisma, id, actorId, allowViewer, loadedRound, directory);
     return this.project(context, actorId);
+  }
+
+  async withdraw(id: string, actorId: string, reason?: string) {
+    if (id.startsWith("independent:")) {
+      throw new ConflictException("该独立复核事项暂不支持在审批中心直接撤回，请前往原单处理");
+    }
+    const instance = await this.prisma.approvalInstance.findUnique({ where: { id } });
+    if (!instance) {
+      throw new NotFoundException("审批流程不存在");
+    }
+    const business = await this.business(this.prisma, instance);
+    if (!isEligibleWithdrawalActor(instance, business as Record<string, unknown> | null, actorId)) {
+      throw new ForbiddenException("只有本审批的发起人可以撤回审批");
+    }
+    if (!ACTIVE.has(instance.status)) {
+      throw new ConflictException("当前审批流程已结束，不能撤回");
+    }
+    if (!SUPPORTED_WITHDRAW_BUSINESS_TYPES.has(instance.businessType)) {
+      throw new ConflictException("该审批类型暂不支持在审批中心直接撤回，请前往原单处理");
+    }
+    if (
+      !isBusinessStatusWithdrawable(
+        instance.businessType,
+        instance.id,
+        business as Record<string, unknown> | null
+      )
+    ) {
+      throw new ConflictException("当前单据状态已变化，不能撤回");
+    }
+    await assertCanWithdrawApprovalInstanceBeforeFirstApproval(this.prisma, instance);
+    if (!this.withdrawalDispatcher) {
+      throw new ConflictException("撤回分发服务暂不可用，请前往原单操作");
+    }
+    const result = await this.withdrawalDispatcher.dispatch(instance, actorId, reason);
+    return {
+      instanceId: instance.id,
+      businessType: instance.businessType,
+      businessId: instance.businessId,
+      status: "withdrawn" as const,
+      result
+    };
   }
 
   async remindBusiness(businessType: string, businessId: string, actorId: string) {
@@ -922,6 +974,8 @@ export class ApprovalProgressService {
           select: {
             projectId: true,
             code: true,
+            status: true,
+            currentApprovalInstanceId: true,
             title: true,
             periodStartDate: true,
             periodEndDate: true,
@@ -948,7 +1002,7 @@ export class ApprovalProgressService {
       }
       case "payment_request": {
         const row = await db.paymentRequest.findUnique({ where: { id }, select: {
-          projectId: true, contractId: true, code: true, paymentMatter: true, amountCalculationExplanation: true, requestedAmountCents: true, createdAt: true
+          projectId: true, contractId: true, code: true, status: true, paymentMatter: true, amountCalculationExplanation: true, requestedAmountCents: true, createdAt: true
         } });
         if (!row) return null;
         const contract =
@@ -1044,13 +1098,14 @@ export class ApprovalProgressService {
       }
       case "contract_work_completion": {
         const completion = await db.contractWorkCompletion.findUnique({ where: { id }, select: {
-          contractVersionId: true, createdByUserId: true, work: true, amountYuan: true, createdAt: true
+          contractVersionId: true, status: true, createdByUserId: true, work: true, amountYuan: true, createdAt: true
         } });
         const version = completion ? await db.contractVersion.findUnique({ where: { id: completion.contractVersionId }, select: { contractId: true } }) : null;
         const contract = version ? await db.contract.findUnique({ where: { id: version.contractId }, select: { projectId: true, code: true, name: true, counterparty: true, ownerUserId: true } }) : null;
         return contract ? {
           projectId: contract.projectId,
           code: contract.code ?? "合同履约确认",
+          status: completion!.status,
           contractVersionId: completion!.contractVersionId,
           createdByUserId: completion!.createdByUserId,
           ownerUserId: contract.ownerUserId,
@@ -1109,13 +1164,13 @@ export class ApprovalProgressService {
       }
       case "spot_procurement_version": {
         const version = await db.spotProcurementVersion.findUnique({ where: { id }, select: {
-          procurementId: true, handlerUserId: true, reason: true, note: true,
+          procurementId: true, status: true, handlerUserId: true, reason: true, note: true,
           totalAmountCents: true, estimatedTotalAmount: true,
           supplierNameSnapshot: true, applicationNameSnapshot: true, purchaserNameSnapshot: true,
           submittedAt: true, createdAt: true
         } });
         const spot = version ? await db.spotProcurement.findUnique({ where: { id: version.procurementId }, select: {
-          projectId: true, code: true, applicantUserId: true, handlerUserId: true, supplierNameSnapshot: true
+          projectId: true, code: true, status: true, applicantUserId: true, handlerUserId: true, supplierNameSnapshot: true
         } }) : null;
         if (!spot || !version) return null;
         const lines =
@@ -1147,6 +1202,8 @@ export class ApprovalProgressService {
         const handlerName = cleanProgressText(version.purchaserNameSnapshot) ?? applicantName;
         return {
           ...spot,
+          versionStatus: version.status,
+          procurementStatus: spot.status,
           versionHandlerUserId: version.handlerUserId,
           _meta: {
             summary: summaryParts.join(" · ") || cleanProgressText(version.note) || supplier || cleanProgressText(spot.code),
@@ -1162,7 +1219,7 @@ export class ApprovalProgressService {
       }
       case "spot_procurement_payment": {
         const row = await db.spotProcurementPayment.findUnique({ where: { id }, select: {
-          projectId: true, code: true, handlerUserId: true, createdByUserId: true,
+          projectId: true, code: true, status: true, handlerUserId: true, createdByUserId: true,
           settlementAmountCents: true, payeeNameSnapshot: true, merchantNameSnapshot: true,
           paymentNote: true, submittedAt: true, createdAt: true
         } });
@@ -2193,6 +2250,24 @@ export class ApprovalProgressService {
         : undefined,
       viewerOnly: !context.participant,
       canHandle: active && pending.some(user => user.id === actorId),
+      ...(() => {
+        const canWithdraw =
+          active &&
+          !context.businessUnavailable &&
+          !context.retiredReminderReason &&
+          SUPPORTED_WITHDRAW_BUSINESS_TYPES.has(instance.businessType) &&
+          isEligibleWithdrawalActor(instance, business as Record<string, unknown> | null, actorId) &&
+          isBusinessStatusWithdrawable(
+            instance.businessType,
+            instance.id,
+            business as Record<string, unknown> | null
+          ) &&
+          canWithdrawBeforeFirstApprovalFromLoaded(instance, logs);
+        return {
+          canWithdraw,
+          withdrawHint: canWithdraw ? resolveApprovalWithdrawHint(instance.businessType) : null
+        };
+      })(),
       remindableRecipients,
       ...(() => {
         const smsAvailable = this.sms.available();

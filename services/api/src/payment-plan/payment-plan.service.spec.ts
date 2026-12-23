@@ -1413,5 +1413,318 @@ describe("PaymentPlan core rules, SoD, balance redaction, and lifecycle", () => 
         })
       ]);
     });
+
+    it("Wave 2: withdraws plan back to draft, voids withdrawn draft (submissionCount > 0), and keeps legacy withdrawn compatible", async () => {
+      const planUpdateCalls: Array<Record<string, unknown>> = [];
+      const withdrawTx = {
+        paymentPlan: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "plan-w2",
+            code: "ZJJH-20261223-001",
+            projectId: "proj-1",
+            status: "in_approval",
+            currentApprovalInstanceId: "inst-w2",
+            submittedByUserId: "u-sub",
+            createdByUserId: "u-sub",
+            items: [{ id: "item-1", paymentRequestId: "pr-1" }]
+          }),
+          update: jest.fn().mockImplementation((arg) => {
+            planUpdateCalls.push(arg);
+            return Promise.resolve({});
+          })
+        },
+        approvalInstance: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: "inst-w2",
+            businessType: "project_fund_plan",
+            businessId: "plan-w2",
+            status: "in_progress",
+            applicantUserId: "u-sub",
+            frozenNodes: [{ name: "项目经理", mode: "any", roleKeys: ["project_manager"], approvedRoleKeys: [] }]
+          }),
+          update: jest.fn().mockResolvedValue({})
+        },
+        approvalActionLog: {
+          findFirst: jest.fn().mockResolvedValue(null),
+          create: jest.fn().mockResolvedValue({})
+        },
+        paymentRequest: {
+          updateMany: jest.fn().mockResolvedValue({ count: 1 })
+        },
+        paymentPlanItem: {
+          update: jest.fn().mockResolvedValue({})
+        }
+      };
+      const service = new PaymentPlanService(
+        { $transaction: jest.fn(async (cb: (c: unknown) => Promise<unknown>) => cb(withdrawTx)) } as never,
+        { effectiveRoleKeys: jest.fn().mockResolvedValue(["contract_director"]) } as never,
+        { allocateDaily: jest.fn() } as never,
+        { record: jest.fn() } as never,
+        { confirmPassword: jest.fn() } as never,
+        { getBalancePreview: jest.fn() } as never
+      );
+      jest.spyOn(service, "detail").mockResolvedValue({ plan: { id: "plan-w2", status: "draft" } } as never);
+
+      await service.withdraw("plan-w2", {}, "u-sub");
+
+      expect(planUpdateCalls).toEqual([
+        { where: { id: "plan-w2" }, data: { status: "draft" } }
+      ]);
+
+      // Withdrawn draft (status=draft, submissionCount=1) MUST be voided, never physically deleted
+      const voidPlanUpdate = jest.fn().mockResolvedValue({});
+      const voidPlanDelete = jest.fn().mockResolvedValue({});
+      const voidTx = {
+        paymentPlan: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "plan-w2",
+            code: "ZJJH-20261223-001",
+            projectId: "proj-1",
+            status: "draft",
+            submissionCount: 1,
+            createdByUserId: "u-sub"
+          }),
+          update: voidPlanUpdate,
+          delete: voidPlanDelete
+        },
+        paymentRequest: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) }
+      };
+      const voidService = new PaymentPlanService(
+        { $transaction: jest.fn(async (cb: (c: unknown) => Promise<unknown>) => cb(voidTx)) } as never,
+        { effectiveRoleKeys: jest.fn().mockResolvedValue(["contract_director"]) } as never,
+        { allocateDaily: jest.fn() } as never,
+        { record: jest.fn() } as never,
+        { confirmPassword: jest.fn() } as never,
+        { getBalancePreview: jest.fn() } as never
+      );
+
+      const voidResult = await voidService.removeOrVoid("plan-w2", { reason: "作废重编" }, "u-sub");
+      expect(voidResult).toEqual({ deleted: false, voided: true, id: "plan-w2" });
+      expect(voidPlanDelete).not.toHaveBeenCalled();
+      expect(voidPlanUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: "plan-w2" },
+          data: expect.objectContaining({ status: "voided", voidReason: "作废重编" })
+        })
+      );
+    });
+
+    it("Wave 2: allows switching projectId in draft, enforces target project permission, and deletes old items before updating PaymentPlan.projectId", async () => {
+      const opOrder: string[] = [];
+      const companyAId = "11111111-1111-4111-8111-111111111111";
+      const planUpdateMock = jest.fn().mockImplementation((arg) => {
+        opOrder.push("paymentPlan.update");
+        return Promise.resolve(arg);
+      });
+      const itemDeleteManyMock = jest.fn().mockImplementation(() => {
+        opOrder.push("paymentPlanItem.deleteMany");
+        return Promise.resolve({ count: 1 });
+      });
+      const prAbandonMock = jest.fn().mockImplementation(() => {
+        opOrder.push("paymentRequest.updateMany");
+        return Promise.resolve({ count: 1 });
+      });
+
+      const tx = {
+        paymentPlan: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "plan-switch",
+            code: "ZJJH-20261223-002",
+            projectId: "proj-old",
+            title: "旧项目计划",
+            periodType: "weekly",
+            periodStartDate: "2026-12-21",
+            periodEndDate: "2026-12-27",
+            remark: null,
+            status: "draft",
+            submissionCount: 1,
+            project: { id: "proj-old", name: "旧项目", contractingMode: "self_operated" },
+            items: [
+              {
+                id: "old-item-1",
+                paymentSubjectType: "our_company",
+                sourceType: "settlement",
+                contractId: "c-old",
+                affiliateContractLedgerId: null,
+                lastPaymentRequestId: "pr-old"
+              }
+            ]
+          }),
+          update: planUpdateMock
+        },
+        project: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "proj-new",
+            name: "新项目",
+            contractingMode: "self_operated"
+          })
+        },
+        companyEntity: {
+          findMany: jest.fn().mockResolvedValue([{ id: companyAId, name: "建工一公司", isActive: true }])
+        },
+        contract: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "c-new",
+            projectId: "proj-new",
+            name: "新项目劳务合同",
+            contractTypeKey: "labor_subcontract",
+            voidedAt: null
+          }),
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: "c-new",
+              projectId: "proj-new",
+              name: "新项目劳务合同",
+              contractTypeKey: "labor_subcontract",
+              counterparty: "新项目乙方"
+            }
+          ])
+        },
+        contractVersion: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: "cv-new",
+            contractId: "c-new",
+            status: "effective",
+            signingSubjectType: "our_company",
+            counterpartyName: "新项目乙方"
+          }),
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: "cv-new",
+              contractId: "c-new",
+              versionNo: 1,
+              status: "effective",
+              signingSubjectType: "our_company",
+              counterpartyName: "新项目乙方"
+            }
+          ])
+        },
+        settlement: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "s-new",
+            contractId: "c-new",
+            status: "effective"
+          }),
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: "s-new",
+              contractId: "c-new",
+              status: "effective"
+            }
+          ])
+        },
+        paymentPlanItem: { deleteMany: itemDeleteManyMock },
+        paymentRequest: { updateMany: prAbandonMock }
+      };
+
+      // Unauthorized target project must be rejected before mutating anything
+      const deniedVisibility = {
+        effectiveRoleKeys: jest
+          .fn()
+          .mockResolvedValueOnce(["contract_director"])
+          .mockResolvedValueOnce(["finance_staff"])
+      };
+      const deniedService = new PaymentPlanService(
+        { $transaction: jest.fn(async (cb: (c: unknown) => Promise<unknown>) => cb(tx)) } as never,
+        deniedVisibility as never,
+        { allocateDaily: jest.fn() } as never,
+        { record: jest.fn() } as never,
+        { confirmPassword: jest.fn() } as never,
+        { getBalancePreview: jest.fn() } as never
+      );
+      await expect(
+        deniedService.update(
+          "plan-switch",
+          { projectId: "proj-new", items: [] },
+          "u-editor"
+        )
+      ).rejects.toThrow(ForbiddenException);
+      expect(itemDeleteManyMock).not.toHaveBeenCalled();
+
+      // Authorized switch deletes items first, then updates projectId + writes new items without reusing old lastPaymentRequestId
+      const balanceMock = {
+        getBalancePreview: jest.fn(),
+        listActivePayerAccounts: jest.fn().mockResolvedValue([
+          { scopeKey: `company:${companyAId}`, name: "建工一公司", kind: "company", active: true }
+        ])
+      };
+      const allowedService = new PaymentPlanService(
+        { $transaction: jest.fn(async (cb: (c: unknown) => Promise<unknown>) => cb(tx)) } as never,
+        { effectiveRoleKeys: jest.fn().mockResolvedValue(["contract_director"]) } as never,
+        { allocateDaily: jest.fn() } as never,
+        { record: jest.fn() } as never,
+        { confirmPassword: jest.fn() } as never,
+        balanceMock as never
+      );
+      jest.spyOn(allowedService, "detail").mockResolvedValue({ plan: { id: "plan-switch", projectId: "proj-new" } } as never);
+
+      await allowedService.update(
+        "plan-switch",
+        {
+          projectId: "proj-new",
+          items: [
+            {
+              paymentSubjectType: "our_company",
+              sourceType: "settlement",
+              contractId: "c-new",
+              settlementId: "s-new",
+              plannedPayerAccountScopeKey: `company:${companyAId}`,
+              requestedAmountCents: "50000"
+            }
+          ]
+        },
+        "u-editor"
+      );
+
+      expect(opOrder).toEqual([
+        "paymentRequest.updateMany",
+        "paymentPlanItem.deleteMany",
+        "paymentPlan.update"
+      ]);
+      expect(planUpdateMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: "plan-switch" },
+          data: expect.objectContaining({
+            projectId: "proj-new",
+            items: {
+              create: [
+                expect.objectContaining({
+                  contractId: "c-new",
+                  lastPaymentRequestId: null
+                })
+              ]
+            }
+          })
+        })
+      );
+
+      // Switching draft to an inactive project must be rejected with 400
+      const inactiveTx = {
+        ...tx,
+        project: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "proj-inactive",
+            name: "已停用项目",
+            contractingMode: "self_operated",
+            isActive: false
+          })
+        }
+      };
+      const inactiveService = new PaymentPlanService(
+        { $transaction: jest.fn(async (cb: (c: unknown) => Promise<unknown>) => cb(inactiveTx)) } as never,
+        { effectiveRoleKeys: jest.fn().mockResolvedValue(["contract_director"]) } as never,
+        { allocateDaily: jest.fn() } as never,
+        { record: jest.fn() } as never,
+        { confirmPassword: jest.fn() } as never,
+        balanceMock as never
+      );
+      await expect(
+        inactiveService.update(
+          "plan-switch",
+          { projectId: "proj-inactive", items: [] },
+          "u-editor"
+        )
+      ).rejects.toThrow("目标项目不存在或已停用");
+    });
   });
 });

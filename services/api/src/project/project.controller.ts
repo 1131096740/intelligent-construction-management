@@ -67,6 +67,14 @@ import { RecordProjectOwnerPaymentDto } from "./dto/record-project-owner-payment
 import { RecordProjectOwnerSettlementDto } from "./dto/record-project-owner-settlement.dto";
 import { RecordProjectUpstreamSettlementDto } from "./dto/record-project-upstream-settlement.dto";
 import { RecordProjectUpstreamFundFactDto } from "./dto/record-project-upstream-fund-fact.dto";
+import {
+  AbandonProjectQuotaDto,
+  ResubmitProjectFinancingQuotaDto,
+  ResubmitSettlementExceptionQuotaDto,
+  UpdateProjectFinancingQuotaDraftDto,
+  UpdateSettlementExceptionQuotaDraftDto,
+  WithdrawProjectQuotaDto
+} from "./dto/project-quota-draft.dto";
 import { ReviewProjectFinancingQuotaDto } from "./dto/review-project-financing-quota.dto";
 import { TerminateProjectFinancingQuotaDto } from "./dto/terminate-project-financing-quota.dto";
 import { SupplementProjectAffiliateBusinessEvidenceDto } from "./dto/supplement-project-affiliate-business-evidence.dto";
@@ -1182,5 +1190,102 @@ export class ProjectController {
     @Body() body: TerminateProjectFinancingQuotaDto
   ) {
     return this.projects.terminateProjectFinancingQuota(projectId, quotaId, user.id, body);
+  }
+
+  @Post(":projectId/financing-quotas/:quotaId/withdrawal")
+  @RequireScopedPositions(...PROJECT_OVERVIEW_READ_POSITION_KEYS)
+  withdrawProjectFinancingQuota(
+    @Param("projectId") projectId: string,
+    @Param("quotaId") quotaId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: WithdrawProjectQuotaDto
+  ) {
+    return this.projects.withdrawProjectFinancingQuota(projectId, quotaId, user.id, body);
+  }
+
+  @Patch(":projectId/financing-quotas/:quotaId/draft")
+  @RequireScopedPositions(...PROJECT_OVERVIEW_READ_POSITION_KEYS)
+  updateProjectFinancingQuotaDraft(
+    @Param("projectId") projectId: string,
+    @Param("quotaId") quotaId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: UpdateProjectFinancingQuotaDraftDto
+  ) {
+    return this.projects.updateProjectFinancingQuotaDraft(projectId, quotaId, user.id, body);
+  }
+
+  @Post(":projectId/financing-quotas/:quotaId/resubmission")
+  @RequireScopedPositions(...PROJECT_OVERVIEW_READ_POSITION_KEYS)
+  resubmitProjectFinancingQuota(
+    @Param("projectId") projectId: string,
+    @Param("quotaId") quotaId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: ResubmitProjectFinancingQuotaDto
+  ) {
+    return this.projects.resubmitProjectFinancingQuota(projectId, quotaId, user.id, body);
+  }
+
+  @Post(":projectId/financing-quotas/:quotaId/abandonment")
+  @RequireScopedPositions(...PROJECT_OVERVIEW_READ_POSITION_KEYS)
+  abandonProjectFinancingQuota(
+    @Param("projectId") projectId: string,
+    @Param("quotaId") quotaId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: AbandonProjectQuotaDto
+  ) {
+    return this.projects.abandonProjectFinancingQuota(projectId, quotaId, user.id, body);
+  }
+
+  @Get(":projectId/settlement-exception-quotas")
+  @RequireScopedPositions(...PROJECT_OVERVIEW_READ_POSITION_KEYS)
+  listSettlementExceptionQuotas(
+    @Param("projectId") projectId: string,
+    @CurrentUser() user: AuthenticatedUser
+  ) {
+    return this.projects.listSettlementExceptionQuotas(projectId, user.id);
+  }
+
+  @Post(":projectId/settlement-exception-quotas/:quotaId/withdrawal")
+  @ServiceScopedAuth("服务层按结算例外额度发起人及首位审批同意前规则校验撤回权限")
+  withdrawSettlementExceptionQuota(
+    @Param("projectId") projectId: string,
+    @Param("quotaId") quotaId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: WithdrawProjectQuotaDto
+  ) {
+    return this.projects.withdrawSettlementExceptionQuota(projectId, quotaId, user.id, body);
+  }
+
+  @Patch(":projectId/settlement-exception-quotas/:quotaId/draft")
+  @ServiceScopedAuth("服务层按结算例外额度草稿发起人校验编辑权限")
+  updateSettlementExceptionQuotaDraft(
+    @Param("projectId") projectId: string,
+    @Param("quotaId") quotaId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: UpdateSettlementExceptionQuotaDraftDto
+  ) {
+    return this.projects.updateSettlementExceptionQuotaDraft(projectId, quotaId, user.id, body);
+  }
+
+  @Post(":projectId/settlement-exception-quotas/:quotaId/resubmission")
+  @ServiceScopedAuth("服务层按结算例外额度草稿发起人校验重提权限")
+  resubmitSettlementExceptionQuota(
+    @Param("projectId") projectId: string,
+    @Param("quotaId") quotaId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: ResubmitSettlementExceptionQuotaDto
+  ) {
+    return this.projects.resubmitSettlementExceptionQuota(projectId, quotaId, user.id, body);
+  }
+
+  @Post(":projectId/settlement-exception-quotas/:quotaId/abandonment")
+  @ServiceScopedAuth("服务层按结算例外额度草稿发起人校验放弃权限")
+  abandonSettlementExceptionQuota(
+    @Param("projectId") projectId: string,
+    @Param("quotaId") quotaId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: AbandonProjectQuotaDto
+  ) {
+    return this.projects.abandonSettlementExceptionQuota(projectId, quotaId, user.id, body);
   }
 }

@@ -47,7 +47,7 @@ export class UpdateGeneralProcurementDto extends GeneralProcurementDraftDto {
   @IsInt({ message: "页面版本已失效，请刷新" }) @Min(1, { message: "请刷新页面后重试" }) revision!: number;
 }
 export class WithdrawGeneralProcurementDto extends GeneralProcurementRevisionDto {
-  @IsRequiredText({ requiredMessage: "请填写撤回原因", typeMessage: "撤回原因必须是文字", blankMessage: "请填写撤回原因" }) @MaxLength(500, { message: "填写内容最多五百字" }) reason!: string;
+  @IsOptional() @IsString({ message: "撤回原因必须是文字" }) @MaxLength(500, { message: "填写内容最多五百字" }) reason?: string;
 }
 
 export class AbandonGeneralProcurementDto extends GeneralProcurementRevisionDto {

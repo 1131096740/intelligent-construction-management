@@ -261,10 +261,8 @@ describe("任务12 当前正文正式提交（真实HTTP，合成持久层及私
       const withdraw = (coordinates: Awaited<ReturnType<typeof coordinate>>) => fetch(`${contractUrl}/approval-withdrawal`, {
         method: "POST", headers: draft.headers, body: JSON.stringify(coordinates)
       });
-      const firstReviewed = await review(await coordinate(result.approvalInstanceId, 0), "manager");
-      expect({ status: firstReviewed.status, body: await firstReviewed.json() }).toMatchObject({ status: 201, body: { status: "in_approval" } });
-      const firstReviewAfter = await coordinate(result.approvalInstanceId, 0);
-      const withdrawal = await withdraw(await coordinate(result.approvalInstanceId, 1));
+      const firstReviewBefore = await coordinate(result.approvalInstanceId, 0);
+      const withdrawal = await withdraw(firstReviewBefore);
       expect({ status: withdrawal.status, body: await withdrawal.json() }).toMatchObject({ status: 201, body: { status: "draft" } });
       const withdrawnVersion = await server.store.prisma.contractVersion.findUnique({ where: { id: draft.version.id } });
       expect(withdrawnVersion).toMatchObject({
@@ -273,11 +271,11 @@ describe("任务12 当前正文正式提交（真实HTTP，合成持久层及私
       });
       const withdrawnRound = await server.store.prisma.approvalInstance.findUnique({ where: { id: result.approvalInstanceId } });
       expect(withdrawnRound).toMatchObject({ status: "withdrawn", frozenNodes: [
-        expect.objectContaining({ submissionSnapshot: submitted!.readinessSnapshot, approvedRoleKeys: ["project_manager"] }),
+        expect.objectContaining({ submissionSnapshot: submitted!.readinessSnapshot, approvedRoleKeys: [] }),
         expect.objectContaining({ approvedRoleKeys: [] }),
         expect.objectContaining({ approvedRoleKeys: [] }), expect.objectContaining({ approvedRoleKeys: [] }), expect.objectContaining({ approvedRoleKeys: [] }), expect.objectContaining({ approvedRoleKeys: [] })
       ] });
-      expect([403, 409]).toContain((await review(firstReviewAfter, "manager")).status);
+      expect([403, 409]).toContain((await review(firstReviewBefore, "manager")).status);
       expect(await (await readReceipt()).json()).toMatchObject({ status: "submitted", result });
 
       const editable = await fetch(`${draft.base}/document-body`, { headers: draft.headers }).then(response => response.json()) as Body;
@@ -313,12 +311,19 @@ describe("任务12 当前正文正式提交（真实HTTP，合成持久层及私
       const secondRound = await server.store.prisma.approvalInstance.findUnique({ where: { id: secondRoundId } });
       expect(secondRound).toMatchObject({ status: "in_progress" });
       expect((secondRound!.frozenNodes as Array<Prisma.JsonObject>).map(node => node.approvedRoleKeys)).toEqual([[], [], [], [], [], []]);
-      expect([403, 409]).toContain((await review(firstReviewAfter, "manager")).status);
+      expect([403, 409]).toContain((await review(firstReviewBefore, "manager")).status);
       expect(await server.store.prisma.approvalActionLog.count({ where: { approvalInstanceId: secondRoundId, action: "approve" } })).toBe(0);
 
       for (const duty of duties.slice(0, 5)) {
         const reviewed = await review(await coordinate(secondRoundId, duty.index), duty.actor);
         expect({ status: reviewed.status, body: await reviewed.json() }).toMatchObject({ status: 201, body: { status: "in_approval" } });
+        if (duty.index === 0) {
+          const blockedWithdrawal = await withdraw(await coordinate(secondRoundId, 1));
+          expect({ status: blockedWithdrawal.status, body: await blockedWithdrawal.json() }).toMatchObject({
+            status: 409,
+            body: { message: "已有审批人同意，当前不可自行撤回，请联系后续审批人退回" }
+          });
+        }
         expect(await server.store.prisma.contractSealTask.count({ where: { contractVersionId: draft.version.id } })).toBe(0);
       }
       const fifth = duties[5];
@@ -359,7 +364,7 @@ describe("任务12 当前正文正式提交（真实HTTP，合成持久层及私
           internalApprovalActionId: lastApproval!.id, internalApproverUserId: fifth.actor });
 
       expect([403, 409]).toContain((await review(fifthCoordinates, fifth.actor)).status);
-      expect([403, 409]).toContain((await review(firstReviewAfter, "director")).status);
+      expect([403, 409]).toContain((await review(firstReviewBefore, "director")).status);
       expect((await withdraw(await coordinate(secondRoundId, 6))).status).toBe(409);
       expect(await server.store.prisma.contractSealTask.count({ where: { contractVersionId: draft.version.id } })).toBe(1);
       expect(await server.store.prisma.auditLog.count({ where: { businessId: draft.version.id, action: "contract.seal_task.create" } })).toBe(1);
@@ -1051,13 +1056,16 @@ describe("任务12 当前正文正式提交（真实HTTP，合成持久层及私
       const technical = await loginTemplateActor(server, "technical");
       expect((await reviewRequest({}, technical)).status).toBe(403);
       expect(await server.store.prisma.approvalActionLog.count({ where: { approvalInstanceId: rounds[0].id } })).toBe(0);
-      const review = await fetch(`${await server.app.getUrl()}/contracts/${draft.version.id}/approval`, { method: "POST", headers: { ...draft.headers, authorization: `Bearer ${manager}` }, body: JSON.stringify({ decision: "approve", expectedContractUpdatedAt: frozen!.updatedAt, expectedApprovalInstanceId: rounds[0].id, expectedNodeIndex: 0, expectedApprovalUpdatedAt: rounds[0].updatedAt }) });
-      expect({ status: review.status, body: await review.json() }).toMatchObject({ status: 201, body: { status: "in_approval" } });
-      const afterReview = await server.store.prisma.approvalInstance.findUnique({ where: { id: rounds[0].id } });
-      expect((afterReview!.frozenNodes as Array<Record<string, unknown>>)[0]).toMatchObject({ approvedRoleKeys: ["project_manager"] });
-      expect((afterReview!.frozenNodes as Array<Record<string, unknown>>)[1]).toMatchObject({ approvedRoleKeys: [] });
-      expect(await server.store.prisma.approvalActionLog.findMany({ where: { approvalInstanceId: rounds[0].id } })).toEqual([expect.objectContaining({ actorUserId: "manager", approvedRoleKey: "project_manager", signatureFileIdSnapshot: signature.id, signatureSha256Snapshot: createHash("sha256").update(signatureBytes).digest("hex") })]);
-      expect((await reviewRequest()).status).toBe(403);
+      const reject = contractType === "other" || scenario === "rejectLifecycle";
+      if (reject) {
+        const review = await fetch(`${await server.app.getUrl()}/contracts/${draft.version.id}/approval`, { method: "POST", headers: { ...draft.headers, authorization: `Bearer ${manager}` }, body: JSON.stringify({ decision: "approve", expectedContractUpdatedAt: frozen!.updatedAt, expectedApprovalInstanceId: rounds[0].id, expectedNodeIndex: 0, expectedApprovalUpdatedAt: rounds[0].updatedAt }) });
+        expect({ status: review.status, body: await review.json() }).toMatchObject({ status: 201, body: { status: "in_approval" } });
+        const afterReview = await server.store.prisma.approvalInstance.findUnique({ where: { id: rounds[0].id } });
+        expect((afterReview!.frozenNodes as Array<Record<string, unknown>>)[0]).toMatchObject({ approvedRoleKeys: ["project_manager"] });
+        expect((afterReview!.frozenNodes as Array<Record<string, unknown>>)[1]).toMatchObject({ approvedRoleKeys: [] });
+        expect(await server.store.prisma.approvalActionLog.findMany({ where: { approvalInstanceId: rounds[0].id } })).toEqual([expect.objectContaining({ actorUserId: "manager", approvedRoleKey: "project_manager", signatureFileIdSnapshot: signature.id, signatureSha256Snapshot: createHash("sha256").update(signatureBytes).digest("hex") })]);
+        expect((await reviewRequest()).status).toBe(403);
+      }
       const approvalFormUrl = `${await server.app.getUrl()}/approval-forms/contract_version/${draft.version.id}`;
       const getApprovalCapability = () => fetch(approvalFormUrl + "/capability", { headers: draft.headers });
       const downloadApprovalPdf = (oldEtag?: string) => fetch(approvalFormUrl + "/download", {
@@ -1079,12 +1087,19 @@ describe("任务12 当前正文正式提交（真实HTTP，合成持久层及私
         oldPdfEtag = pdfResponse.headers.get("etag") ?? '"' + oldPdfSha + '"';
       }
       const currentVersion = await server.store.prisma.contractVersion.findUnique({ where: { id: draft.version.id } });
+      const currentRound = await server.store.prisma.approvalInstance.findUnique({ where: { id: rounds[0].id } });
       const endCoordinates = {
         expectedContractUpdatedAt: currentVersion!.updatedAt, expectedApprovalInstanceId: rounds[0].id,
-        expectedApprovalUpdatedAt: afterReview!.updatedAt
+        expectedApprovalUpdatedAt: currentRound!.updatedAt
       };
-      const reject = contractType === "other" || scenario === "rejectLifecycle";
       if (reject) {
+        const blockedWithdraw = await fetch(`${await server.app.getUrl()}/contracts/${draft.version.id}/approval-withdrawal`, {
+          method: "POST", headers: draft.headers, body: JSON.stringify({ ...endCoordinates, expectedNodeIndex: 1 })
+        });
+        expect({ status: blockedWithdraw.status, body: await blockedWithdraw.json() }).toMatchObject({
+          status: 409,
+          body: { message: "已有审批人同意，当前不可自行撤回，请联系后续审批人退回" }
+        });
         await server.store.prisma.position.upsert({
           where: { id: firstDutyRole }, create: { id: firstDutyRole, key: firstDutyRole }, update: {}
         });
@@ -1104,7 +1119,7 @@ describe("任务12 当前正文正式提交（真实HTTP，合成持久层及私
         await server.store.prisma.userPosition.deleteMany({ where: { id: rejectionDuty.id } });
       } else {
         const response = await fetch(`${await server.app.getUrl()}/contracts/${draft.version.id}/approval-withdrawal`, {
-          method: "POST", headers: draft.headers, body: JSON.stringify({ ...endCoordinates, expectedNodeIndex: 1 })
+          method: "POST", headers: draft.headers, body: JSON.stringify({ ...endCoordinates, expectedNodeIndex: 0 })
         });
         expect({ status: response.status, body: await response.json() }).toMatchObject({ status: 201, body: { status: "draft" } });
       }
@@ -1112,10 +1127,14 @@ describe("任务12 当前正文正式提交（真实HTTP，合成持久层及私
         .toBe(reject ? "rejected" : "withdrawn");
       expect(await (await getReceipt()).json()).toMatchObject({ status: "submitted", result, intent: { documentContentRevision: input.documentContentRevision, documentContentFingerprint: input.documentContentFingerprint } });
       expect(await (await submit()).json()).toEqual(result);
-      expect(await server.store.prisma.approvalActionLog.findMany({ where: { approvalInstanceId: rounds[0].id, action: "approve" } })).toEqual([
-        expect.objectContaining({ actorUserId: "manager", approvedRoleKey: "project_manager",
-          signatureFileIdSnapshot: null, signatureSha256Snapshot: null, signatureVersionIdSnapshot: null })
-      ]);
+      expect(await server.store.prisma.approvalActionLog.findMany({ where: { approvalInstanceId: rounds[0].id, action: "approve" } })).toEqual(
+        reject
+          ? [
+              expect.objectContaining({ actorUserId: "manager", approvedRoleKey: "project_manager",
+                signatureFileIdSnapshot: null, signatureSha256Snapshot: null, signatureVersionIdSnapshot: null })
+            ]
+          : []
+      );
       expect(await server.store.prisma.handwrittenSignatureVersion.findFirst({ where: { userId: "manager", fileId: signature.id } })).not.toBeNull();
       const endedActions = await server.store.prisma.approvalActionLog.findMany({ where: { approvalInstanceId: rounds[0].id } });
       expect((await reviewRequest()).status).toBe(409);
@@ -1156,7 +1175,7 @@ describe("任务12 当前正文正式提交（真实HTTP，合成持久层及私
       expect((originalRound!.frozenNodes as Array<Record<string, unknown>>)[0].submissionSnapshot).toMatchObject({ documentContentFingerprint: input.documentContentFingerprint, generatedDocumentId: document.id });
       const secondRound = await server.store.prisma.approvalInstance.findUnique({ where: { id: secondResult.approvalInstanceId } });
       expect((secondRound!.frozenNodes as Array<Record<string, unknown>>).every(node => Array.isArray(node.approvedRoleKeys) && node.approvedRoleKeys.length === 0)).toBe(true);
-      expect(await server.store.prisma.approvalActionLog.count({ where: { approvalInstanceId: rounds[0].id, action: "approve" } })).toBe(1);
+      expect(await server.store.prisma.approvalActionLog.count({ where: { approvalInstanceId: rounds[0].id, action: "approve" } })).toBe(reject ? 1 : 0);
       expect(await server.store.prisma.approvalActionLog.count({ where: { approvalInstanceId: secondRound!.id } })).toBe(0);
       if (oldApprovalCoordinates) {
         const newCoordinates = await currentReviewCoordinates();

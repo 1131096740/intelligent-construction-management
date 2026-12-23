@@ -55,8 +55,13 @@ function fixture(author = "author", financeRoleKeys = ["finance_director"]) {
           submit();
           rejectionReason = null;
           round = { id: "round", businessType: "contract_work_completion", businessId: draft.id,
-            flowType: "contract.work_completion.approve", applicantUserId: actor, frozenNodes: command.nodes, status: "in_progress" };
+            flowType: "contract.work_completion.approve", applicantUserId: actor, currentNodeIndex: 0,
+            frozenNodes: command.nodes, status: "in_progress" };
           Object.assign(draft, { approvalInstanceId: "round", status: "in_approval" });
+        } else if (operation === "withdraw") {
+          action({ actorUserId: actor, operation: "withdraw", ...command });
+          draft.status = "draft";
+          round = { ...round, status: "withdrawn" };
         } else {
           action({ actorUserId: actor, ...command });
           const final = command.nodes.every((node: { approvedRoleKeys: string[] }) => node.approvedRoleKeys.length);
@@ -401,5 +406,39 @@ describe("其他合同履约的三个并联职责", () => {
       entries: []
     });
     expect(tx.$queryRaw).not.toHaveBeenCalled();
+  });
+
+  it("Wave 2: 首位同意前发起人可撤回回草稿并重提再撤，首位同意后返回 409 且非发起人返回 403", async () => {
+    const { service, action, prisma } = fixture();
+    (prisma as Record<string, unknown>).contractWorkCompletion = {
+      findUnique: jest.fn().mockResolvedValue({ contractVersionId: "version" })
+    };
+
+    await service.submit("version", "report", "author");
+    const authorViewBefore = await service.view("version", "author");
+    expect(authorViewBefore.entries[0]?.canWithdrawApproval).toBe(true);
+    const managerViewBefore = await service.view("version", "manager");
+    expect(managerViewBefore.entries[0]?.canWithdrawApproval).toBe(false);
+
+    await expect(service.withdraw("version", "report", "manager")).rejects.toMatchObject({ status: 403 });
+
+    const withdrawn = await service.withdrawByCompletionId("report", "author", { reason: "金额填错" });
+    expect(withdrawn).toEqual({ id: "report", approvalInstanceId: "round", status: "draft" });
+    expect(action).toHaveBeenCalledWith(expect.objectContaining({
+      actorUserId: "author",
+      operation: "withdraw",
+      reason: "金额填错"
+    }));
+
+    // Re-submit new round and approve first duty -> cannot withdraw anymore (409)
+    await service.submit("version", "report", "author");
+    await service.review("version", "report", "manager", {
+      approvalInstanceId: "round",
+      dutyIndex: 0,
+      decision: "approve"
+    });
+    const authorViewAfterApprove = await service.view("version", "author");
+    expect(authorViewAfterApprove.entries[0]?.canWithdrawApproval).toBe(false);
+    await expect(service.withdraw("version", "report", "author")).rejects.toMatchObject({ status: 409 });
   });
 });

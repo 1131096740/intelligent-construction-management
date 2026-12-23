@@ -9,23 +9,32 @@ import { formatUnknownApiError } from "../../api/error-message";
 import { APPROVAL_SUBMIT_SMS_DIGEST_HINT } from "../../lib/duty-sms-status";
 import { createDebouncedRecoverySaver, localBusinessForm } from "../../lib/local-business-form";
 import {
+  attachExpenseClaimAttachment,
   createExpenseClaim,
+  editReturnedExpenseClaimDraft,
   fetchExpenseClaimActionCapability,
   fetchExpenseClaimCreateOptions,
+  fetchExpenseClaimDetail,
   fetchExpenseClaimExpenseCategories,
   fetchExpenseClaimSelectableProcurements,
   fetchExpenseClaimSelectablePurchaseBatches,
+  removeExpenseClaimAttachment,
   submitExpenseClaim,
+  uploadExpenseClaimDraftAttachmentFile,
   uploadExpenseClaimPreCreateDraftAttachmentFile,
   type CreateExpenseClaimPayload,
+  type EditReturnedExpenseClaimDraftInput,
   type ExpenseClaimAttachmentCategory,
   type ExpenseClaimCreateOptions,
+  type ExpenseClaimDetailReadModel,
   type ExpenseCategoryOption,
   type ExpensePaymentSubjectKind,
   type SelectableAdvanceProcurement,
   type SelectablePurchaseBatch
 } from "../../api/expense-claim.api";
 import { centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
+import { formatBeijingDate } from "../../lib/date-display";
+import { normalizeExpensePaymentMethod } from "../../lib/expense-payee-display";
 import {
   buildExternalLoanBorrowerAutoCompleteOptions,
   computeExternalLoanOffsetPreview,
@@ -37,6 +46,7 @@ import { normalizeDateOnlyInput } from "../../lib/business-entry-adapters";
 import { createPinyinSelectFilter } from "../../lib/pinyin-match";
 import { formatCompressionFeedback, smartCompressFiles } from "../../lib/image-compression";
 import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
+import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vue";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
 import JgBusinessHelp from "../../components/JgBusinessHelp.vue";
 import JgImageCompressToggle from "../../components/JgImageCompressToggle.vue";
@@ -47,11 +57,16 @@ import {
   normalizeLivePreviewDecimalText,
   type JgBusinessGridLiveEdit
 } from "../../components/jg-business-grid.config";
+import ExpenseClaimAttachmentGallery from "./components/ExpenseClaimAttachmentGallery.vue";
 import LinkedProcurementMultiSelect from "./components/LinkedProcurementMultiSelect.vue";
 import { parseExpenseAmountYuan, validateExpenseQuantity } from "./expense-claim-money";
 import ExpenseClaimLineEditor, { type ExpenseClaimLineDraft } from "./components/ExpenseClaimLineEditor.vue";
 import ExpenseClaimApplicationFields from "./components/ExpenseClaimApplicationFields.vue";
 import ExpenseClaimPayeeFields from "./components/ExpenseClaimPayeeFields.vue";
+
+const props = defineProps<{
+  mode?: "create" | "edit-draft";
+}>();
 
 type ApplicantMode = "self" | "system_user" | "no_account";
 type ClaimType = CreateExpenseClaimPayload["claimType"];
@@ -79,12 +94,79 @@ const router = useRouter();
 const auth = useAuthStore();
 const workbenchPath = "/费用与报销工作台";
 
+const editClaimId = computed(() => {
+  if (props.mode !== "edit-draft") return "";
+  const raw = route.params?.claimId;
+  return typeof raw === "string" ? raw.trim() : "";
+});
+const isEditMode = computed(() => props.mode === "edit-draft" && Boolean(editClaimId.value));
+const detailPagePath = computed(() =>
+  editClaimId.value ? `/费用与报销/${encodeURIComponent(editClaimId.value)}` : workbenchPath
+);
+
 const options = ref<ExpenseClaimCreateOptions | null>(null);
+const editDetail = ref<ExpenseClaimDetailReadModel | null>(null);
 const pinyinSelectFilter = createPinyinSelectFilter();
 const loadingOptions = ref(false);
 const saving = ref(false);
 const submittingAfterSave = ref(false);
 const error = ref("");
+
+const canEditCurrentDraft = computed(() =>
+  !isEditMode.value || Boolean(editDetail.value?.canEditReturnedDraft)
+);
+const isSpecialSourceLocked = computed(() => Boolean(
+  isEditMode.value &&
+  editDetail.value &&
+  (editDetail.value.actualPurchaseBatchId ||
+    editDetail.value.generalProcurementId ||
+    (editDetail.value.claimType === "incidental_expense" && editDetail.value.generalProcurement))
+));
+const isLinkedIncidentalCategoryLocked = computed(() => Boolean(
+  isEditMode.value &&
+  editDetail.value &&
+  form.claimType === "incidental_expense" &&
+  (editDetail.value.generalProcurementId ||
+    editDetail.value.generalProcurement ||
+    editDetail.value.actualPurchaseBatchId)
+));
+const editStatusLabel = computed(() => {
+  const row = editDetail.value;
+  if (!row) return "";
+  if (row.status === "draft" && row.latestRejection) return "已驳回（待修改）";
+  if (row.status === "draft") return "草稿";
+  if (row.status === "approval_pending") return "审批中";
+  if (row.status === "rejected") return "已驳回";
+  if (row.status === "voided" || row.status === "withdrawn") return "已放弃";
+  return row.status;
+});
+const editStatusTone = computed(() => {
+  const row = editDetail.value;
+  if (!row) return "default" as const;
+  if (row.status === "rejected" || (row.status === "draft" && Boolean(row.latestRejection))) {
+    return "danger" as const;
+  }
+  if (row.status === "draft" || row.status === "voided" || row.status === "withdrawn") {
+    return "default" as const;
+  }
+  return "warning" as const;
+});
+const shellTitle = computed(() => {
+  if (!isEditMode.value) return "新建费用申请";
+  return editDetail.value?.submittedAt ? "修改费用草稿" : "编辑费用草稿";
+});
+const shellSubtitle = computed(() => {
+  if (!isEditMode.value) {
+    return "一屏完成填写并上传发票/凭证，可直接保存草稿或直接提交审批。";
+  }
+  return "草稿编辑与新建同权，可直接调整业务类型、所属项目、报销人、明细、收款信息与附件；切换业务类型保存后将自动分配新前缀单号。";
+});
+const activeEditAttachmentCount = computed(() =>
+  (editDetail.value?.attachments ?? []).filter((item) => !item.removedAt).length
+);
+const displayedAttachmentCount = computed(() =>
+  isEditMode.value ? activeEditAttachmentCount.value : form.attachments.length
+);
 const formContainerRef = ref<HTMLElement | null>(null);
 const errorAlertRef = ref<HTMLElement | null>(null);
 const lineEditorRef = ref<{ commitActiveEdit?: () => Promise<void> } | null>(null);
@@ -137,7 +219,9 @@ function validatePaymentSubjectOnBlur() {
 
 function validateCategoryOnBlur() {
   fieldErrors.incidentalExpenseCategory =
-    form.claimType === "incidental_expense" && !form.incidentalExpenseCategory
+    form.claimType === "incidental_expense" &&
+    !isLinkedIncidentalCategoryLocked.value &&
+    !form.incidentalExpenseCategory
       ? "请选择费用分类"
       : "";
 }
@@ -169,6 +253,8 @@ const form = reactive({
   incidentalExpenseCategory: "" as IncidentalExpenseCategory | "",
   paymentSubjectChoice: "",
   companyEntityId: "",
+  costBearingCompany: "pending",
+  factWitnessUserId: "",
   projectId: "",
   applicantMode: "self" as ApplicantMode,
   applicantUserId: "",
@@ -281,35 +367,85 @@ async function uploadExpenseClaimPreCreateAttachmentWithCapability(file: File) {
   return uploadExpenseClaimPreCreateDraftAttachmentFile(file, file.name);
 }
 
+async function uploadEditDraftAttachmentWithCapability(claimId: string, file: File) {
+  const capability = await fetchExpenseClaimActionCapability(claimId);
+  const matchesRequestedClaim = capability.claimId === claimId;
+  if (!matchesRequestedClaim) throw new Error("费用草稿已变化，请刷新后重试");
+  const operationAllowed = capability.availableActions.includes("attach_expense_claim_attachment");
+  if (!operationAllowed) throw new Error("当前用户不能上传该草稿附件");
+  const uploaded = await uploadExpenseClaimDraftAttachmentFile(claimId, file, file.name);
+  await attachExpenseClaimAttachment(claimId, {
+    fileId: uploaded.id,
+    category: attachmentCategory.value
+  });
+  return uploaded;
+}
+
+async function removeEditDraftAttachmentWithCapability(claimId: string, attachmentId: string) {
+  const capability = await fetchExpenseClaimActionCapability(claimId);
+  const matchesRequestedClaim = capability.claimId === claimId;
+  if (!matchesRequestedClaim) throw new Error("费用草稿已变化，请刷新后重试");
+  const operationAllowed = capability.availableActions.includes("remove_expense_claim_attachment");
+  const matchesRequestedAttachment = capability.removableAttachmentIds.includes(attachmentId);
+  if (!operationAllowed || !matchesRequestedAttachment) {
+    throw new Error("当前草稿附件不可移除，请刷新后核对");
+  }
+  return removeExpenseClaimAttachment(claimId, attachmentId);
+}
+
+async function syncEditDraftAttachmentsSnapshot(claimId: string) {
+  const refreshed = await fetchExpenseClaimDetail(claimId);
+  if (editClaimId.value === claimId && editDetail.value) {
+    editDetail.value = {
+      ...editDetail.value,
+      attachments: refreshed.attachments,
+      updatedAt: refreshed.updatedAt
+    };
+  }
+}
+
 async function uploadCreateAttachments(files: File[]) {
   if (!files.length || attachmentUploading.value || saving.value) return;
   attachmentUploading.value = true;
   attachmentError.value = "";
   const nextFailed: File[] = [];
   let lastError: unknown = null;
+  let uploadedAnyInEditMode = false;
+  const activeClaimId = editClaimId.value;
   try {
     for (const [index, file] of files.entries()) {
-      if (form.attachments.length >= MAX_CREATE_ATTACHMENTS) {
+      const currentCount = isEditMode.value
+        ? activeEditAttachmentCount.value + (uploadedAnyInEditMode ? 1 : 0)
+        : form.attachments.length;
+      if (!isEditMode.value && currentCount >= MAX_CREATE_ATTACHMENTS) {
         attachmentError.value = `单张费用申请创建时最多上传 ${MAX_CREATE_ATTACHMENTS} 份附件。`;
         break;
       }
       attachmentUploadProgress.value = `正在自动上传第 ${index + 1} / ${files.length} 份：${file.name}`;
       try {
-        const uploaded = await uploadExpenseClaimPreCreateAttachmentWithCapability(file);
-        if (!form.attachments.some((existing) => existing.fileId === uploaded.id)) {
-          localAttachmentFiles[uploaded.id] = file;
-          form.attachments.push({
-            fileId: uploaded.id,
-            originalName: uploaded.originalName?.trim() || file.name,
-            mimeType: uploaded.mimeType?.trim() || file.type || "application/octet-stream",
-            sizeBytes: typeof uploaded.sizeBytes === "number" ? uploaded.sizeBytes : file.size,
-            category: attachmentCategory.value
-          });
+        if (isEditMode.value && activeClaimId) {
+          await uploadEditDraftAttachmentWithCapability(activeClaimId, file);
+          uploadedAnyInEditMode = true;
+        } else {
+          const uploaded = await uploadExpenseClaimPreCreateAttachmentWithCapability(file);
+          if (!form.attachments.some((existing) => existing.fileId === uploaded.id)) {
+            localAttachmentFiles[uploaded.id] = file;
+            form.attachments.push({
+              fileId: uploaded.id,
+              originalName: uploaded.originalName?.trim() || file.name,
+              mimeType: uploaded.mimeType?.trim() || file.type || "application/octet-stream",
+              sizeBytes: typeof uploaded.sizeBytes === "number" ? uploaded.sizeBytes : file.size,
+              category: attachmentCategory.value
+            });
+          }
         }
       } catch (failure) {
         nextFailed.push(file);
         lastError = failure;
       }
+    }
+    if (isEditMode.value && activeClaimId && uploadedAnyInEditMode) {
+      await syncEditDraftAttachmentsSnapshot(activeClaimId);
     }
     failedAttachmentFiles.value = nextFailed;
     if (nextFailed.length > 0) {
@@ -319,6 +455,22 @@ async function uploadCreateAttachments(files: File[]) {
     attachmentUploading.value = false;
     attachmentUploadProgress.value = "";
     localUploadingItems.value = [];
+  }
+}
+
+async function removeEditDraftAttachment(attachmentId: string) {
+  const activeClaimId = editClaimId.value;
+  if (!isEditMode.value || !activeClaimId || saving.value || attachmentUploading.value) return;
+  attachmentUploading.value = true;
+  attachmentError.value = "";
+  try {
+    await removeEditDraftAttachmentWithCapability(activeClaimId, attachmentId);
+    await syncEditDraftAttachmentsSnapshot(activeClaimId);
+    toastSuccess("已移除草稿附件");
+  } catch (failure) {
+    attachmentError.value = formatUnknownApiError(failure, "移除草稿附件失败");
+  } finally {
+    attachmentUploading.value = false;
   }
 }
 
@@ -391,7 +543,71 @@ const applicationFields = computed({
   }
 });
 
-const companyOptions = computed(() => options.value?.companyEntities.map((item) => ({ label: item.name, value: item.id })) ?? []);
+const companyOptions = computed(() => {
+  const source = options.value?.companyEntities?.length
+    ? options.value.companyEntities
+    : (editDetail.value?.paymentSubjectCompanyEntities ?? []);
+  return source.map((item) => ({ label: item.name, value: item.id }));
+});
+const editBearingCompanyOptions = computed(() => {
+  if (!form.projectId) return [];
+  const row = editDetail.value;
+  const source = options.value?.bearingCompanyOptions?.length
+    ? options.value.bearingCompanyOptions
+    : (row?.bearingCompanyOptions ?? []);
+  const seen = new Set<string>();
+  const choices = source
+    .filter((item) => item.projectId === form.projectId)
+    .filter((item) => {
+      if (seen.has(item.companyEntityId)) return false;
+      seen.add(item.companyEntityId);
+      return true;
+    })
+    .map((item) => ({ label: item.companyNameSnapshot, value: item.companyEntityId }));
+  const sameProjectAsDetail = Boolean(row && form.projectId === (row.projectId ?? ""));
+  if (
+    sameProjectAsDetail &&
+    row?.costBearingCompanyEntityId &&
+    !choices.some((option) => option.value === row.costBearingCompanyEntityId)
+  ) {
+    choices.push({
+      label: row.costBearingCompanyName ?? "原承担公司（待核对）",
+      value: row.costBearingCompanyEntityId
+    });
+  }
+  const hasLegacyOrgChoice = Boolean(
+    sameProjectAsDetail &&
+    !row?.costBearingCompanySpecified &&
+    row?.companyEntityNameSnapshot
+  );
+  if (!choices.length && !hasLegacyOrgChoice) return [];
+  return [
+    { label: "归属本项目", value: "pending" },
+    ...(hasLegacyOrgChoice
+      ? [{ label: `沿用原使用单位（${row!.companyEntityNameSnapshot}）`, value: "organization" }]
+      : []),
+    ...choices
+  ];
+});
+const showEditCostBearingField = computed(() => Boolean(
+  isEditMode.value &&
+  form.claimType !== "loan" &&
+  Boolean(form.projectId) &&
+  !editDetail.value?.actualPurchaseBatchId &&
+  (form.claimType === "reimbursement"
+    ? form.linkedProcurementKeys.length === 0
+    : !editDetail.value?.generalProcurement && !editDetail.value?.spotProcurement) &&
+  editBearingCompanyOptions.value.length > 0
+));
+const factWitnessOptions = computed(() =>
+  (options.value?.factWitnessUsers ?? []).map((item) => ({ label: item.name, value: item.id }))
+);
+const showEditFactWitnessField = computed(() => Boolean(
+  isEditMode.value &&
+  !form.projectId &&
+  form.claimType !== "loan" &&
+  factWitnessOptions.value.length > 0
+));
 const paymentSubjectOptions = computed(() => {
   const companies = companyOptions.value.map((item) => ({ label: item.label, value: `company:${item.value}` }));
   if (form.projectId) {
@@ -431,9 +647,14 @@ watch(
     }
   }
 );
-const incidentalExpenseCategoryOptions = computed(
-  () => options.value?.entryDefinition.fields.find((field) => field.key === "incidentalExpenseCategory")?.options ?? []
-);
+const incidentalExpenseCategoryOptions = computed(() => {
+  const fromDefinition = options.value?.entryDefinition.fields.find((field) => field.key === "incidentalExpenseCategory")?.options;
+  if (fromDefinition && fromDefinition.length > 0) return fromDefinition;
+  return (options.value?.incidentalExpenseCategories ?? []).map((item) => ({
+    label: item.label,
+    value: item.key
+  }));
+});
 
 const expenseCategoryOptions = ref<ExpenseCategoryOption[]>(options.value?.expenseCategories ?? []);
 const categoryLoadGeneration = ref(0);
@@ -488,9 +709,16 @@ const payeeFields = computed({
 
 const isSelfApplicant = computed(() => form.applicantMode === "self"
   || (form.applicantMode === "system_user" && form.applicantUserId === options.value?.selfApplicantUserId));
-const availableProjects = computed(() => options.value?.projects.filter((project) =>
-  !isSelfApplicant.value || options.value?.selfProjectIds.includes(project.id)
-) ?? []);
+const availableProjects = computed(() => {
+  const base = options.value?.projects.filter((project) =>
+    !isSelfApplicant.value || options.value?.selfProjectIds.includes(project.id)
+  ) ?? [];
+  const currentProject = isEditMode.value ? editDetail.value?.project : null;
+  if (currentProject && !base.some((project) => project.id === currentProject.id)) {
+    return [currentProject, ...base];
+  }
+  return base;
+});
 const projectOptions = computed(() => [
   {
     label:
@@ -589,7 +817,12 @@ function handleSelectExternalLoanBorrower(selectedValue: string) {
   }
 }
 const payeeNameError = computed(() => incidentalPayeeError() && error.value === incidentalPayeeError() ? error.value : "");
-const reimbursementDefinition = computed(() => options.value?.reimbursementEntryDefinition ?? options.value?.entryDefinition);
+const reimbursementDefinition = computed(
+  () =>
+    options.value?.reimbursementEntryDefinition ??
+    editDetail.value?.returnedDraftEntryDefinition ??
+    options.value?.entryDefinition
+);
 
 const previewLines = computed(() =>
   applyJgBusinessGridLiveEdit(form.lines, lineLiveEdit.value)
@@ -646,6 +879,8 @@ function resetForm(initialType: ClaimType = "reimbursement") {
   const firstCompanyId = options.value?.companyEntities[0]?.id ?? "";
   form.companyEntityId = firstCompanyId;
   form.paymentSubjectChoice = firstCompanyId ? `company:${firstCompanyId}` : "public_cash";
+  form.costBearingCompany = "pending";
+  form.factWitnessUserId = "";
   form.projectId = "";
   form.applicantMode = "self";
   form.applicantUserId = options.value?.selfApplicantUserId ?? "";
@@ -660,6 +895,8 @@ function resetForm(initialType: ClaimType = "reimbursement") {
   form.payeeBankAccount = "";
   form.lines = [emptyLine()];
   form.attachments = [];
+  form.allowGeneralLoanOffset = false;
+  form.closeProcurementOnApprove = false;
   attachmentCategory.value = initialType === "loan" ? "other" : "invoice";
   attachmentCategoryManuallyPicked.value = false;
   attachmentCompressionFeedback.value = "";
@@ -686,20 +923,136 @@ function parseProcurementIdsQuery(singular: unknown, plural: unknown): string[] 
   return collected;
 }
 
+function paymentSubjectChoiceFromDetail(
+  detail: ExpenseClaimDetailReadModel,
+  loaded: ExpenseClaimCreateOptions
+): string {
+  if (detail.paymentSubject === "public_cash") return "public_cash";
+  if (detail.paymentSubject === "pending") return "pending";
+  if (detail.paymentSubjectCompanyEntityId) return `company:${detail.paymentSubjectCompanyEntityId}`;
+  const fallbackCompanyId =
+    loaded.companyEntities[0]?.id ?? detail.paymentSubjectCompanyEntities[0]?.id ?? "";
+  return fallbackCompanyId ? `company:${fallbackCompanyId}` : "public_cash";
+}
+
+function extractInitialLinkedProcurementKeys(detail: ExpenseClaimDetailReadModel): string[] {
+  if ((detail.linkedProcurements ?? []).length > 0) {
+    return (detail.linkedProcurements ?? []).map(
+      (item) => `${item.procurementKind}:${item.procurementId}`
+    );
+  }
+  if (detail.generalProcurement) return [`general:${detail.generalProcurement.id}`];
+  if (detail.spotProcurement) return [`spot_material:${detail.spotProcurement.id}`];
+  return [];
+}
+
+function hydrateFormFromEditDetail(
+  detail: ExpenseClaimDetailReadModel,
+  loaded: ExpenseClaimCreateOptions
+) {
+  resetForm(detail.claimType);
+  form.claimType = detail.claimType;
+  form.loanFundingChannel = detail.loanFundingChannel === "public_cash" ? "public_cash" : "company";
+  form.loanExpectedClearanceOn = formatBeijingDate(detail.loanExpectedClearanceAt, "");
+  form.actualPurchaseBatchId = detail.actualPurchaseBatchId ?? "";
+  form.incidentalExpenseCategory = (detail.incidentalExpenseCategory ?? "") as IncidentalExpenseCategory | "";
+  form.projectId = detail.projectId ?? "";
+  form.paymentSubjectChoice = paymentSubjectChoiceFromDetail(detail, loaded);
+  form.companyEntityId = resolvedPaymentSubject.value.companyEntityId ?? "";
+  form.costBearingCompany = detail.costBearingCompanySpecified
+    ? (detail.costBearingCompanyEntityId ?? "pending")
+    : detail.companyEntityNameSnapshot
+      ? "organization"
+      : "pending";
+  form.factWitnessUserId = detail.factWitnessUserId ?? "";
+  if (detail.applicantUserId === null) {
+    form.applicantMode = "no_account";
+    form.applicantUserId = "";
+    form.applicantName = detail.applicantNameSnapshot ?? "";
+    form.applicantPhone = detail.applicantPhoneSnapshot ?? "";
+  } else if (!detail.applicantUserId || detail.applicantUserId === loaded.selfApplicantUserId) {
+    form.applicantMode = "self";
+    form.applicantUserId = loaded.selfApplicantUserId ?? "";
+    form.applicantName = "";
+    form.applicantPhone = "";
+  } else {
+    form.applicantMode = "system_user";
+    form.applicantUserId = detail.applicantUserId;
+    form.applicantName = "";
+    form.applicantPhone = "";
+  }
+  form.reason = detail.reason ?? "";
+  form.requestedAmountYuan =
+    detail.claimType === "reimbursement"
+      ? (detail.requestedAmountYuan ?? centsTextToYuanText(detail.requestedAmountCents).replaceAll(",", ""))
+      : centsTextToYuanText(detail.requestedAmountCents).replaceAll(",", "");
+  form.paymentMethod = normalizeExpensePaymentMethod(
+    detail.paymentMethod,
+    detail.claimType === "loan" && form.loanFundingChannel === "public_cash" ? "cash" : "bank_transfer"
+  );
+  form.payeeName = detail.payeeNameSnapshot ?? "";
+  form.payeeAccountName = detail.payeeAccountNameSnapshot ?? "";
+  form.payeeBankName = detail.payeeBankNameSnapshot ?? "";
+  form.payeeBankAccount = detail.payeeBankAccountSnapshot ?? "";
+  form.lines = detail.lines.length
+    ? detail.lines.map((line): ExpenseClaimLineDraft => ({
+        expenseCategory: line.expenseCategory,
+        occurredOn: formatBeijingDate(line.occurredOn, chinaDateOnly(new Date())),
+        purpose: line.purpose,
+        quantity: line.quantity ?? "",
+        receiptCount: String(line.receiptCount),
+        amountYuan: line.amountYuan ?? centsTextToYuanText(line.amountCents).replaceAll(",", ""),
+        evidenceType:
+          line.evidenceType === "none" || line.evidenceType === "receipt_or_other"
+            ? line.evidenceType
+            : "invoice",
+        noEvidenceReason: line.noEvidenceReason ?? "",
+        remark: line.remark ?? ""
+      }))
+    : [emptyLine()];
+  form.linkedProcurementKeys = extractInitialLinkedProcurementKeys(detail);
+  form.allowGeneralLoanOffset = Boolean(detail.allowGeneralLoanOffset);
+  form.closeProcurementOnApprove = Boolean(detail.closeProcurementOnApprove);
+  attachmentCategory.value = detail.claimType === "loan" ? "other" : "invoice";
+  attachmentCategoryManuallyPicked.value = false;
+}
+
 async function loadOptions() {
   const generation = ++optionsLoadGeneration;
   const owner = auth.user?.id ?? "";
+  const editing = isEditMode.value;
+  const activeClaimId = editClaimId.value;
   recoveryReady = false;
   recovery = undefined;
   recoveryOwner = owner;
   loadingOptions.value = true;
   error.value = "";
   try {
-    const loaded = await fetchExpenseClaimCreateOptions();
+    const [loaded, loadedDetail] = editing && activeClaimId
+      ? await Promise.all([
+          fetchExpenseClaimCreateOptions(),
+          fetchExpenseClaimDetail(activeClaimId)
+        ])
+      : [await fetchExpenseClaimCreateOptions(), null];
     if (generation !== optionsLoadGeneration || auth.user?.id !== owner) return;
     hydratingOptions = true;
     options.value = loaded;
+    editDetail.value = loadedDetail;
     expenseCategoryOptions.value = loaded.expenseCategories ?? [];
+    if (editing && loadedDetail) {
+      hydrateFormFromEditDetail(loadedDetail, loaded);
+      recoveryMessage.value = "";
+      submissionUncertain.value = false;
+      await nextTick();
+      hydratingOptions = false;
+      await loadSelectableProcurements(!form.projectId ? "company_daily" : undefined);
+      if (loadedDetail.actualPurchaseBatchId) {
+        await loadSelectableBatches();
+      }
+      await nextTick();
+      initialFormDigest = formDigest();
+      return;
+    }
     const queryClaimType = parseQueryClaimType(route.query.type);
     resetForm(queryClaimType ?? "reimbursement");
     const queryProjectId = typeof route.query.projectId === "string" ? route.query.projectId.trim() : "";
@@ -856,30 +1209,138 @@ function buildDefaultMergedReason(items: SelectableAdvanceProcurement[]): string
   return `${items[0]!.code} 等 ${items.length} 张${kindLabel}合并垫付报销${summary ? `：${summary}` : ""}`;
 }
 
-function handleClaimTypeSelect(nextValue: unknown) {
-  const nextType = parseQueryClaimType(nextValue);
-  if (!nextType || nextType === form.claimType) return;
-  if (nextType !== "reimbursement" && form.linkedProcurementKeys.length > 0) {
-    pendingScopeChange.value = { kind: "claimType", value: nextType };
-    clearProcurementConfirmVisible.value = true;
-    return;
+function hasExclusiveDataForClaimTypeChange(currentType: ClaimType): boolean {
+  if (currentType === "reimbursement") {
+    if (
+      form.linkedProcurementKeys.length > 0 ||
+      Boolean(form.actualPurchaseBatchId) ||
+      form.allowGeneralLoanOffset ||
+      form.closeProcurementOnApprove ||
+      form.lines.length > 1
+    ) {
+      return true;
+    }
+    return form.lines.some((line) =>
+      Boolean(
+        line.expenseCategory.trim() ||
+          line.purpose.trim() ||
+          line.amountYuan.trim() ||
+          line.quantity.trim() ||
+          line.noEvidenceReason.trim() ||
+          line.remark.trim()
+      )
+    );
+  }
+  if (currentType === "loan") {
+    return Boolean(
+      form.requestedAmountYuan.trim() ||
+        form.loanExpectedClearanceOn.trim() ||
+        form.loanFundingChannel === "public_cash"
+    );
+  }
+  return Boolean(form.requestedAmountYuan.trim() || form.incidentalExpenseCategory);
+}
+
+const scopeChangeDialogHeader = computed(() =>
+  pendingScopeChange.value?.kind === "claimType" ? "确认切换业务类型" : "确认切换所属项目"
+);
+const scopeChangeDialogBody = computed(() =>
+  pendingScopeChange.value?.kind === "claimType"
+    ? "切换业务类型将自动重新分配新前缀单号，并清空原类型专属的明细与关联采购单，通用事由和附件将尽量保留，确认切换？"
+    : "切换项目将自动清空原项目下已关联的采购单并重新核对付款主体与权限，确认切换？"
+);
+const scopeChangeConfirmText = computed(() =>
+  pendingScopeChange.value?.kind === "claimType" ? "确认切换" : "确认切换并清空"
+);
+const scopeChangeCancelText = computed(() =>
+  pendingScopeChange.value?.kind === "claimType" ? "保留原类型" : "保留原项目"
+);
+
+function applyClaimTypeChange(nextType: ClaimType) {
+  const prevType = form.claimType;
+  if (prevType === "reimbursement" && nextType !== "reimbursement") {
+    form.linkedProcurementKeys = [];
+    form.actualPurchaseBatchId = "";
+    form.allowGeneralLoanOffset = false;
+    form.closeProcurementOnApprove = false;
+    form.lines = [emptyLine()];
+    form.requestedAmountYuan = "";
+  } else if (prevType === "loan" && nextType !== "loan") {
+    form.loanExpectedClearanceOn = "";
+    form.requestedAmountYuan = "";
+    if (!form.paymentSubjectChoice) {
+      const firstCompanyId = options.value?.companyEntities[0]?.id ?? "";
+      form.paymentSubjectChoice = form.projectId
+        ? "pending"
+        : firstCompanyId
+          ? `company:${firstCompanyId}`
+          : "public_cash";
+    }
+  } else if (prevType === "incidental_expense" && nextType !== "incidental_expense") {
+    form.incidentalExpenseCategory = "";
+    form.requestedAmountYuan = "";
+  }
+  if (form.reason.trim() && form.reason.trim() === lastAutoProcurementReason.value) {
+    form.reason = "";
+  }
+  lastAutoProcurementReason.value = "";
+  if (nextType === "reimbursement" && form.lines.length === 0) {
+    form.lines = [emptyLine()];
   }
   form.claimType = nextType;
 }
 
+function applyProjectChange(nextProjectId: string) {
+  form.linkedProcurementKeys = [];
+  form.actualPurchaseBatchId = "";
+  form.closeProcurementOnApprove = false;
+  form.costBearingCompany = "pending";
+  if (form.reason.trim() && form.reason.trim() === lastAutoProcurementReason.value) {
+    form.reason = "";
+  }
+  lastAutoProcurementReason.value = "";
+  if (nextProjectId) {
+    form.factWitnessUserId = "";
+  } else {
+    form.allowGeneralLoanOffset = false;
+    if (form.paymentSubjectChoice === "pending") {
+      form.paymentSubjectChoice = options.value?.companyEntities[0]?.id
+        ? `company:${options.value.companyEntities[0].id}`
+        : "public_cash";
+    }
+  }
+  form.projectId = nextProjectId;
+}
+
+function handleClaimTypeSelect(nextValue: unknown) {
+  if (isSpecialSourceLocked.value) return;
+  const nextType = parseQueryClaimType(nextValue);
+  if (!nextType || nextType === form.claimType) return;
+  if (hasExclusiveDataForClaimTypeChange(form.claimType)) {
+    pendingScopeChange.value = { kind: "claimType", value: nextType };
+    clearProcurementConfirmVisible.value = true;
+    return;
+  }
+  applyClaimTypeChange(nextType);
+}
+
 function handleProjectSelect(nextValue: unknown) {
+  if (isSpecialSourceLocked.value) return;
   const nextProjectId = typeof nextValue === "string" ? nextValue : "";
   if (nextProjectId === form.projectId) return;
   const mismatch = selectedProcurements.value.some((item) => {
     const itemProj = item.scope === "company_daily" ? "" : (item.projectId ?? "");
     return itemProj !== nextProjectId;
   });
-  if (form.linkedProcurementKeys.length > 0 && (mismatch || selectedProcurements.value.length > 0)) {
+  if (
+    form.actualPurchaseBatchId ||
+    (form.linkedProcurementKeys.length > 0 && (mismatch || selectedProcurements.value.length > 0 || form.linkedProcurementKeys.length > 0))
+  ) {
     pendingScopeChange.value = { kind: "projectId", value: nextProjectId };
     clearProcurementConfirmVisible.value = true;
     return;
   }
-  form.projectId = nextProjectId;
+  applyProjectChange(nextProjectId);
 }
 
 function confirmClearProcurementSelection() {
@@ -887,15 +1348,10 @@ function confirmClearProcurementSelection() {
   clearProcurementConfirmVisible.value = false;
   pendingScopeChange.value = null;
   if (!pending) return;
-  form.linkedProcurementKeys = [];
-  if (form.reason.trim() && form.reason.trim() === lastAutoProcurementReason.value) {
-    form.reason = "";
-  }
-  lastAutoProcurementReason.value = "";
   if (pending.kind === "claimType") {
-    form.claimType = pending.value;
+    applyClaimTypeChange(pending.value);
   } else {
-    form.projectId = pending.value;
+    applyProjectChange(pending.value);
   }
 }
 
@@ -904,8 +1360,9 @@ function cancelClearProcurementSelection() {
   pendingScopeChange.value = null;
 }
 
-watch(() => auth.user?.id, () => { void loadOptions(); });
+watch(() => [auth.user?.id, editClaimId.value, props.mode], () => { void loadOptions(); });
 watch(() => form.claimType, (claimType) => {
+  if (hydratingOptions) return;
   if (claimType !== "reimbursement") {
     form.actualPurchaseBatchId = "";
     form.linkedProcurementKeys = [];
@@ -921,9 +1378,10 @@ watch(() => form.claimType, (claimType) => {
   if (claimType === "reimbursement") {
     form.requestedAmountYuan = lineTotalYuan.value ?? "";
   }
-  if (!hydratingOptions) void loadSelectableProcurements();
+  void loadSelectableProcurements(!form.projectId && isEditMode.value ? "company_daily" : undefined);
 });
 watch(() => form.loanFundingChannel, (channel) => {
+  if (hydratingOptions) return;
   if (form.claimType === "loan") {
     form.paymentMethod = channel === "public_cash" ? "cash" : "bank_transfer";
   }
@@ -934,6 +1392,12 @@ watch(() => form.companyEntityId, () => {
 watch(() => form.projectId, () => {
   if (hydratingOptions) return;
   form.actualPurchaseBatchId = "";
+  form.costBearingCompany = "pending";
+  if (form.projectId) {
+    form.factWitnessUserId = "";
+  } else {
+    form.allowGeneralLoanOffset = false;
+  }
   if (selectedProcurements.value.length > 0) {
     const mismatch = selectedProcurements.value.some((item) => {
       const itemProj = item.scope === "company_daily" ? "" : (item.projectId ?? "");
@@ -943,11 +1407,12 @@ watch(() => form.projectId, () => {
       form.linkedProcurementKeys = [];
     }
   }
-  void loadSelectableProcurements();
+  void loadSelectableProcurements(!form.projectId && isEditMode.value ? "company_daily" : undefined);
 });
 watch(
   () => form.linkedProcurementKeys,
   () => {
+    if (hydratingOptions) return;
     const items = selectedProcurements.value;
     if (!items.length) return;
     const first = items[0]!;
@@ -982,6 +1447,7 @@ watch(
   { deep: true }
 );
 watch(() => form.actualPurchaseBatchId, (batchId) => {
+  if (hydratingOptions) return;
   const batch = selectableBatches.value.find((item) => item.batchId === batchId);
   batchBankAutoFillHint.value = "";
   if (!batch) return;
@@ -1006,12 +1472,42 @@ async function loadSelectableProcurements(explicitScope?: "project" | "company_d
   selectableBatchLoading.value = true;
   try {
     const loaded = await fetchExpenseClaimSelectableProcurements({
+      ...(isEditMode.value && editClaimId.value ? { excludeClaimId: editClaimId.value } : {}),
       ...(form.projectId ? { projectId: form.projectId } : {}),
       ...(!form.projectId && explicitScope ? { scope: explicitScope } : {})
     });
     if (generation !== batchLoadGeneration) return;
-    selectableProcurements.value = loaded.items;
-    if (!loaded.items.length) {
+    const merged = [...loaded.items];
+    const currentDetail = editDetail.value;
+    if (
+      isEditMode.value &&
+      currentDetail &&
+      form.projectId === (currentDetail.projectId ?? "")
+    ) {
+      const seenKeys = new Set(merged.map((item) => procurementOptionKey(item)));
+      for (const linked of currentDetail.linkedProcurements ?? []) {
+        const key = `${linked.procurementKind}:${linked.procurementId}`;
+        if (!seenKeys.has(key)) {
+          seenKeys.add(key);
+          merged.unshift({
+            kind: linked.procurementKind,
+            id: linked.procurementId,
+            code: linked.code,
+            scope: linked.scope === "company_daily" ? "company_daily" : "project",
+            projectId: linked.projectId,
+            projectName: currentDetail.project ? currentDetail.project.name : "公司日常",
+            category: linked.category ?? "",
+            categoryLabel: linked.categoryLabel ?? "采购申请",
+            reason: linked.reason,
+            estimatedAmount: linked.estimatedAmount,
+            applicantName: linked.applicantName,
+            updatedAt: currentDetail.updatedAt
+          });
+        }
+      }
+    }
+    selectableProcurements.value = merged;
+    if (!merged.length) {
       selectableBatchMessage.value = "当前范围下没有审批通过待办理的采购申请，可直接按普通报销填写。";
     }
   } catch {
@@ -1082,6 +1578,7 @@ watch(() => form.applicantMode, (mode) => {
   if (mode === "self") form.applicantUserId = options.value?.selfApplicantUserId ?? "";
 });
 watch(availableProjects, (projects) => {
+  if (hydratingOptions) return;
   if (form.projectId && !projects.some((project) => project.id === form.projectId)) form.projectId = "";
 });
 
@@ -1093,7 +1590,7 @@ function validateAll(): string {
   if (form.claimType === "loan" && form.loanFundingChannel !== "public_cash" && form.loanFundingChannel !== "company") {
     return "请选择放款渠道（现金或公司）";
   }
-  if (form.claimType === "incidental_expense" && !form.incidentalExpenseCategory) {
+  if (form.claimType === "incidental_expense" && !isLinkedIncidentalCategoryLocked.value && !form.incidentalExpenseCategory) {
     return "请选择费用分类";
   }
   if (form.claimType !== "loan" && !resolvedPaymentSubject.value.kind) {
@@ -1246,7 +1743,192 @@ function scrollToValidationError(message: string, level: "warning" | "error" = "
   });
 }
 
+function buildEditDraftPayload(): EditReturnedExpenseClaimDraftInput {
+  const row = editDetail.value;
+  if (!row) throw new Error("草稿详情尚未加载完成，请稍后重试");
+  const subject = resolvedPaymentSubject.value;
+  const draftPayload: EditReturnedExpenseClaimDraftInput = {
+    expectedUpdatedAt: row.updatedAt,
+    reason: form.reason.trim(),
+    paymentMethod: form.paymentMethod || null,
+    payeeName: form.payeeName.trim() || null,
+    payeeAccountName: form.payeeAccountName.trim() || null,
+    payeeBankName: form.payeeBankName.trim() || null,
+    payeeBankAccount: form.payeeBankAccount.trim() || null
+  };
+  if (!isSpecialSourceLocked.value) {
+    draftPayload.claimType = form.claimType;
+    draftPayload.projectId = form.projectId || null;
+  }
+  if (form.applicantMode === "no_account") {
+    draftPayload.applicantUserId = null;
+    draftPayload.applicantName = form.applicantName.trim();
+    draftPayload.applicantPhone = form.applicantPhone.trim() || null;
+  } else {
+    draftPayload.applicantUserId =
+      form.applicantMode === "self"
+        ? (options.value?.selfApplicantUserId ?? null)
+        : (form.applicantUserId || null);
+    draftPayload.applicantName = null;
+    draftPayload.applicantPhone = null;
+  }
+  if (!form.projectId && form.claimType !== "loan") {
+    draftPayload.factWitnessUserId = form.factWitnessUserId || null;
+  } else if (row.factWitnessUserId) {
+    draftPayload.factWitnessUserId = null;
+  }
+  if (form.claimType !== "loan") {
+    draftPayload.paymentSubjectKind = subject.kind ?? "company";
+    draftPayload.companyEntityId = subject.kind === "company" ? subject.companyEntityId : null;
+    if (!form.projectId) {
+      draftPayload.costBearingCompanyEntityId = null;
+    } else if (!row.actualPurchaseBatchId) {
+      if (form.claimType === "reimbursement" && form.linkedProcurementKeys.length > 0) {
+        draftPayload.costBearingCompanyEntityId = null;
+      } else if (form.costBearingCompany !== "organization") {
+        draftPayload.costBearingCompanyEntityId =
+          form.costBearingCompany === "pending" ? null : form.costBearingCompany;
+      } else if (form.projectId !== (row.projectId ?? "") || row.costBearingCompanySpecified) {
+        draftPayload.costBearingCompanyEntityId = null;
+      }
+    }
+  }
+  if (form.claimType === "reimbursement") {
+    draftPayload.allowGeneralLoanOffset = Boolean(form.projectId && form.allowGeneralLoanOffset);
+    draftPayload.closeProcurementOnApprove = Boolean(
+      form.linkedProcurementKeys.length > 0 && form.closeProcurementOnApprove
+    );
+    if (!row.actualPurchaseBatchId) {
+      const keys = form.linkedProcurementKeys;
+      if (keys.length > 0) {
+        const firstKind = keys[0]!.startsWith("spot_material:") ? "spot_material" : "general";
+        const ids = keys.map((key) => key.slice(key.indexOf(":") + 1)).filter(Boolean);
+        if (firstKind === "general") {
+          draftPayload.generalProcurementIds = ids;
+        } else {
+          draftPayload.spotProcurementIds = ids;
+        }
+      } else {
+        draftPayload.generalProcurementIds = [];
+        draftPayload.spotProcurementIds = [];
+      }
+    }
+    const totalYuan = lineTotalYuan.value ?? form.requestedAmountYuan;
+    draftPayload.requestedAmountYuan = parseExpenseAmountYuan(totalYuan, "申请金额");
+    draftPayload.lines = form.lines.map((line, index) => ({
+      expenseCategory: line.expenseCategory.trim(),
+      occurredOn: normalizeDateOnlyInput(line.occurredOn) ?? line.occurredOn.trim(),
+      purpose: line.purpose.trim(),
+      quantity: line.quantity.trim() || undefined,
+      receiptCount: Number(line.receiptCount),
+      amountYuan: parseExpenseAmountYuan(line.amountYuan, `第 ${index + 1} 行费用金额`),
+      evidenceType: line.evidenceType,
+      noEvidenceReason: line.evidenceType === "none" ? line.noEvidenceReason.trim() : undefined,
+      remark: line.remark.trim() || undefined
+    }));
+  } else if (form.claimType === "loan") {
+    draftPayload.loanFundingChannel = form.loanFundingChannel;
+    draftPayload.loanExpectedClearanceOn = form.loanExpectedClearanceOn.trim()
+      ? (normalizeDateOnlyInput(form.loanExpectedClearanceOn) ?? form.loanExpectedClearanceOn.trim())
+      : null;
+    draftPayload.requestedAmountCents = yuanTextToCentsText(form.requestedAmountYuan.trim());
+  } else {
+    if (!isLinkedIncidentalCategoryLocked.value) {
+      draftPayload.incidentalExpenseCategory = form.incidentalExpenseCategory || null;
+    }
+    draftPayload.requestedAmountCents = yuanTextToCentsText(form.requestedAmountYuan.trim());
+  }
+  return draftPayload;
+}
+
+async function editExpenseClaimDraftWithCapability(
+  claimId: string,
+  body: EditReturnedExpenseClaimDraftInput
+) {
+  const capability = await fetchExpenseClaimActionCapability(claimId);
+  const matchesRequestedClaim = capability.claimId === claimId;
+  if (!matchesRequestedClaim) throw new Error("费用草稿已变化，请刷新后重试");
+  const operationAllowed = capability.availableActions.includes("edit_returned_expense_claim");
+  if (!operationAllowed) throw new Error("当前费用草稿不能修改，请刷新后核对");
+  return editReturnedExpenseClaimDraft(claimId, body);
+}
+
 async function save(submitImmediately = false) {
+  if (isEditMode.value) {
+    if (!editDetail.value || !canEditCurrentDraft.value) {
+      scrollToValidationError("当前费用草稿不可修改，请返回费用详情核对。");
+      return;
+    }
+    if (attachmentUploading.value) {
+      scrollToValidationError("附件正在上传中，请稍候完成后再保存或提交。");
+      return;
+    }
+    if (failedAttachmentFiles.value.length > 0) {
+      scrollToValidationError(
+        `有 ${failedAttachmentFiles.value.length} 份附件尚未上传成功，请先点击“重试上传失败附件”或“清除失败记录”后再保存或提交。`
+      );
+      return;
+    }
+    if (saving.value) return;
+    await lineEditorRef.value?.commitActiveEdit?.();
+    lineLiveEdit.value = null;
+    await nextTick();
+    validateCategoryOnBlur();
+    validatePaymentSubjectOnBlur();
+    validateApplicantUserOnBlur();
+    validateApplicantNameOnBlur();
+    validateReasonOnBlur();
+    const validationError = validateAll();
+    if (validationError) {
+      scrollToValidationError(validationError, "warning");
+      return;
+    }
+    error.value = "";
+    saving.value = true;
+    submittingAfterSave.value = submitImmediately;
+    const claimId = editDetail.value.id;
+    const previousCode = editDetail.value.code;
+    try {
+      const saved = await editExpenseClaimDraftWithCapability(claimId, buildEditDraftPayload());
+      if (editDetail.value && editDetail.value.id === claimId) {
+        editDetail.value = {
+          ...editDetail.value,
+          code: saved.code ?? editDetail.value.code,
+          updatedAt: saved.updatedAt
+        };
+      }
+      const newCode = saved.code && saved.code !== previousCode ? saved.code : "";
+      if (submitImmediately) {
+        try {
+          await submitExpenseClaimWithCapability(claimId);
+          toastSuccess(
+            newCode
+              ? `草稿已保存（新单号 ${newCode}）并提交审批；${APPROVAL_SUBMIT_SMS_DIGEST_HINT}`
+              : `草稿已保存并提交审批；${APPROVAL_SUBMIT_SMS_DIGEST_HINT}`
+          );
+        } catch (submitError) {
+          toastWarning(
+            `草稿已保存${newCode ? `（新单号 ${newCode}）` : ""}，但自动提交未完成：${formatUnknownApiError(submitError, "请在详情页点击提交审批")}`
+          );
+        }
+      } else {
+        toastSuccess(
+          newCode
+            ? `草稿已保存，单号已更新为 ${newCode}`
+            : "草稿已保存"
+        );
+      }
+      bypassLeaveGuard = true;
+      await router.replace(detailPagePath.value);
+    } catch (requestError) {
+      const apiMessage = formatUnknownApiError(requestError, "保存费用草稿失败");
+      scrollToValidationError(apiMessage, "error");
+    } finally {
+      saving.value = false;
+      submittingAfterSave.value = false;
+    }
+    return;
+  }
   if (submissionUncertain.value) {
     scrollToValidationError(
       "上次保存的结果尚未确认，请先返回“费用与报销工作台”的“我的草稿”核对，避免重复创建。"
@@ -1371,11 +2053,11 @@ function finishRecovery() {
 }
 
 function requestBack() {
-  void router.push(workbenchPath);
+  void router.push(isEditMode.value ? detailPagePath.value : workbenchPath);
 }
 
 function confirmLeavePage() {
-  const target = pendingLeaveTarget.value ?? workbenchPath;
+  const target = pendingLeaveTarget.value ?? (isEditMode.value ? detailPagePath.value : workbenchPath);
   leaveConfirmVisible.value = false;
   pendingLeaveTarget.value = null;
   bypassLeaveGuard = true;
@@ -1423,9 +2105,12 @@ onBeforeUnmount(() => {
 
 <template>
   <JgActionPageShell
-    title="新建费用申请"
-    subtitle="一屏完成填写并上传发票/凭证，可直接保存草稿或直接提交审批。"
-    back-label="返回费用与报销工作台"
+    :title="shellTitle"
+    :subtitle="shellSubtitle"
+    :business-code="isEditMode ? (editDetail?.code ?? '') : ''"
+    :status-label="isEditMode ? editStatusLabel : ''"
+    :status-tone="isEditMode ? editStatusTone : 'default'"
+    :back-label="isEditMode ? '返回费用详情' : '返回费用与报销工作台'"
     :busy="saving"
     wide
     @back="requestBack"
@@ -1435,20 +2120,27 @@ onBeforeUnmount(() => {
       class="expense-claim-create jg-surface-panel"
       :inert="saving || undefined"
     >
+      <ApprovalRejectionBanner
+        v-if="isEditMode && editDetail"
+        business-type="expense_claim"
+        :business-id="editDetail.id"
+        :active="editDetail.status === 'draft' || editDetail.status === 'rejected'"
+        :rejection="editDetail.latestRejection ?? null"
+      />
       <p
-        v-if="recoveryMessage"
+        v-if="!isEditMode && recoveryMessage"
         class="recovery-message"
         role="status"
       >
         {{ recoveryMessage }}
       </p>
       <t-alert
-        v-if="submissionUncertain && !saving"
+        v-if="!isEditMode && submissionUncertain && !saving"
         theme="warning"
         message="上次保存结果待核对。请先返回工作台，在“我的草稿”查找这次申请，确认前不要重复创建。"
       />
       <t-popconfirm
-        v-if="submissionUncertain && !saving"
+        v-if="!isEditMode && submissionUncertain && !saving"
         content="确认已核对系统中的草稿？结束本次填写不会撤回或删除系统记录；下一份申请需要重新填写。"
         @confirm="finishRecovery"
       >
@@ -1469,12 +2161,22 @@ onBeforeUnmount(() => {
       </div>
 
       <t-loading :loading="loadingOptions" :delay="200">
-        <template v-if="options">
+        <t-alert
+          v-if="isEditMode && editDetail && !canEditCurrentDraft"
+          theme="warning"
+          message="当前费用申请状态已变化或无权修改草稿，请返回费用详情核对。"
+        />
+        <template v-else-if="options && (!isEditMode || editDetail)">
           <!-- 1. 业务类型与基本范围 -->
           <section class="expense-claim-create__card">
             <h2 class="expense-claim-create__card-title">
               1. 选择业务类型与归属范围
             </h2>
+            <t-alert
+              v-if="isSpecialSourceLocked"
+              theme="info"
+              message="本草稿已绑定历史采购批次或对公采购直付来源，业务类型与所属项目保持锁定，其余字段和附件均可正常修改。"
+            />
             <t-form label-align="top">
               <t-form-item
                 label="业务类型"
@@ -1482,6 +2184,7 @@ onBeforeUnmount(() => {
               >
                 <t-radio-group
                   :value="form.claimType"
+                  :disabled="isSpecialSourceLocked"
                   class="expense-claim-create__type-grid"
                   @change="handleClaimTypeSelect"
                 >
@@ -1517,41 +2220,53 @@ onBeforeUnmount(() => {
 
               <t-form-item
                 v-if="form.claimType === 'reimbursement'"
-                label="关联原采购申请（选填）"
+                :label="isEditMode && Boolean(editDetail?.actualPurchaseBatchId) ? '关联原采购批次（不可变更）' : '关联原采购申请（选填）'"
               >
-                <LinkedProcurementMultiSelect
-                  v-model="form.linkedProcurementKeys"
-                  :options="selectableProcurements"
-                  :loading="selectableBatchLoading"
-                />
-                <p class="expense-claim-create__hint">
-                  {{ selectableBatchMessage || "员工垫付报销可关联原采购单：综合采购含副总经理审批环节；零星材料采购走 4 岗多人审批。支持合并同项目（或同为公司日常）且同类型的多张未办结采购单（最多 20 张）。" }}
-                </p>
-                <t-alert
-                  v-if="excludedQueryProcurementIds.length > 0"
-                  theme="warning"
-                  :message="`以下传入的采购单当前已被占用、已存在有效付款或状态不可合并，已自动剔除：${excludedQueryProcurementIds.join('、')}`"
-                  close
-                  @close="excludedQueryProcurementIds = []"
-                />
-                <t-alert
-                  v-if="selectedProcurements.length > 0"
-                  theme="info"
-                  :message="
-                    selectedProcurements.length === 1
-                      ? `已关联${selectedProcurements[0]!.kind === 'general' ? '综合采购' : '零星材料采购'} ${selectedProcurements[0]!.code}（${selectedProcurements[0]!.projectName} · ${selectedProcurements[0]!.categoryLabel}）${selectedProcurements[0]!.kind === 'general' ? '，审批流含副总经理节点' : ''}`
-                      : `已合并关联 ${selectedProcurements.length} 张${selectedProcurementKind === 'general' ? '综合采购' : '零星材料采购'}（${selectedProcurements.map((item) => item.code).join('、')}）${selectedProcurementKind === 'general' ? '，审批流含副总经理审批' : '，走 4 岗多人审批'}`
-                  "
-                />
-                <t-alert
-                  v-else-if="selectedPurchaseBatch"
-                  theme="info"
-                  :message="`原采购 ${selectedPurchaseBatch.procurementCode ?? '待核对'} · ${selectedPurchaseBatch.supplierName}；剩余可付 ${centsTextToYuanText(selectedPurchaseBatch.availableAmountCents)} 元`"
-                />
+                <template v-if="isEditMode && Boolean(editDetail?.actualPurchaseBatchId)">
+                  <t-alert
+                    theme="info"
+                    :message="
+                      selectedPurchaseBatch
+                        ? `当前草稿已绑定实际采购批次（原采购 ${selectedPurchaseBatch.procurementCode ?? '待核对'} · ${selectedPurchaseBatch.supplierName}，剩余可付 ${centsTextToYuanText(selectedPurchaseBatch.availableAmountCents)} 元），批次绑定关系不可变更。`
+                        : '当前草稿已绑定实际采购批次，批次绑定关系与所属项目/业务类型锁定不可变更。'
+                    "
+                  />
+                </template>
+                <template v-else>
+                  <LinkedProcurementMultiSelect
+                    v-model="form.linkedProcurementKeys"
+                    :options="selectableProcurements"
+                    :loading="selectableBatchLoading"
+                  />
+                  <p class="expense-claim-create__hint">
+                    {{ selectableBatchMessage || "员工垫付报销可关联原采购单：综合采购含副总经理审批环节；零星材料采购走 4 岗多人审批。支持合并同项目（或同为公司日常）且同类型的多张未办结采购单（最多 20 张）。" }}
+                  </p>
+                  <t-alert
+                    v-if="excludedQueryProcurementIds.length > 0"
+                    theme="warning"
+                    :message="`以下传入的采购单当前已被占用、已存在有效付款或状态不可合并，已自动剔除：${excludedQueryProcurementIds.join('、')}`"
+                    close
+                    @close="excludedQueryProcurementIds = []"
+                  />
+                  <t-alert
+                    v-if="selectedProcurements.length > 0"
+                    theme="info"
+                    :message="
+                      selectedProcurements.length === 1
+                        ? `已关联${selectedProcurements[0]!.kind === 'general' ? '综合采购' : '零星材料采购'} ${selectedProcurements[0]!.code}（${selectedProcurements[0]!.projectName} · ${selectedProcurements[0]!.categoryLabel}）${selectedProcurements[0]!.kind === 'general' ? '，审批流含副总经理节点' : ''}`
+                        : `已合并关联 ${selectedProcurements.length} 张${selectedProcurementKind === 'general' ? '综合采购' : '零星材料采购'}（${selectedProcurements.map((item) => item.code).join('、')}）${selectedProcurementKind === 'general' ? '，审批流含副总经理审批' : '，走 4 岗多人审批'}`
+                    "
+                  />
+                  <t-alert
+                    v-else-if="selectedPurchaseBatch"
+                    theme="info"
+                    :message="`原采购 ${selectedPurchaseBatch.procurementCode ?? '待核对'} · ${selectedPurchaseBatch.supplierName}；剩余可付 ${centsTextToYuanText(selectedPurchaseBatch.availableAmountCents)} 元`"
+                  />
+                </template>
               </t-form-item>
 
               <t-form-item
-                v-if="form.claimType === 'incidental_expense'"
+                v-if="form.claimType === 'incidental_expense' && !isLinkedIncidentalCategoryLocked"
                 label="费用分类"
                 required-mark
                 :status="fieldErrors.incidentalExpenseCategory ? 'error' : undefined"
@@ -1603,6 +2318,7 @@ onBeforeUnmount(() => {
                     :key="`${form.claimType}:${isSelfApplicant}`"
                     :value="form.projectId"
                     :options="projectOptions"
+                    :disabled="isSpecialSourceLocked"
                     filterable
                     :filter="pinyinSelectFilter"
                     aria-label="所属项目或范围"
@@ -1626,6 +2342,33 @@ onBeforeUnmount(() => {
                     :placeholder="form.projectId ? '选择我方公司、公共现金或待付款时确定' : '选择主体公司或公共现金'"
                     @change="validatePaymentSubjectOnBlur"
                     @blur="validatePaymentSubjectOnBlur"
+                  />
+                </t-form-item>
+                <t-form-item
+                  v-if="showEditCostBearingField"
+                  label="成本归属"
+                >
+                  <t-select
+                    v-model="form.costBearingCompany"
+                    :options="editBearingCompanyOptions"
+                    filterable
+                    :filter="pinyinSelectFilter"
+                    aria-label="成本归属"
+                    placeholder="选择本项目成本归属"
+                  />
+                </t-form-item>
+                <t-form-item
+                  v-if="showEditFactWitnessField"
+                  label="非项目事实证明人（选填）"
+                >
+                  <t-select
+                    v-model="form.factWitnessUserId"
+                    :options="factWitnessOptions"
+                    clearable
+                    filterable
+                    :filter="pinyinSelectFilter"
+                    aria-label="非项目事实证明人"
+                    placeholder="选填：如需要可指定或清除非项目事实证明人"
                   />
                 </t-form-item>
                 <t-form-item
@@ -1901,6 +2644,12 @@ onBeforeUnmount(() => {
                   <t-radio value="cash">
                     现金
                   </t-radio>
+                  <t-radio value="wechat">
+                    微信
+                  </t-radio>
+                  <t-radio value="alipay">
+                    支付宝
+                  </t-radio>
                 </t-radio-group>
               </t-form-item>
               <ExpenseClaimPayeeFields
@@ -1930,12 +2679,12 @@ onBeforeUnmount(() => {
                 />
               </h2>
               <t-tag
-                v-if="form.attachments.length > 0"
+                v-if="displayedAttachmentCount > 0"
                 theme="success"
                 variant="light"
                 size="small"
               >
-                已上传 {{ form.attachments.length }} 份
+                已上传 {{ displayedAttachmentCount }} 份
               </t-tag>
             </div>
 
@@ -1974,7 +2723,9 @@ onBeforeUnmount(() => {
               />
 
               <p class="expense-claim-create__hint">
-                选完文件或拍照后自动上传并直接预览，保存草稿或提交审批时自动绑定；支持常见图片（JPG、PNG）、PDF 及 Word/Excel 文档，{{ SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.limitText }}。
+                {{ isEditMode
+                  ? `选完文件或拍照后自动上传并直接绑定到当前草稿，也可在下方直接移除已有草稿附件；支持常见图片（JPG、PNG）、PDF 及 Word/Excel 文档，${SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.limitText}。`
+                  : `选完文件或拍照后自动上传并直接预览，保存草稿或提交审批时自动绑定；支持常见图片（JPG、PNG）、PDF 及 Word/Excel 文档，${SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.limitText}。` }}
               </p>
 
               <t-alert
@@ -2021,12 +2772,21 @@ onBeforeUnmount(() => {
             </div>
 
             <JgInlineFileGallery
-              v-if="galleryAttachmentItems.length > 0"
-              :items="galleryAttachmentItems"
+              v-if="isEditMode ? localUploadingItems.length > 0 : galleryAttachmentItems.length > 0"
+              :items="isEditMode ? localUploadingItems : galleryAttachmentItems"
               :busy="saving || attachmentUploading"
               preview-reason="新建费用申请附件预览"
               download-reason="新建费用申请附件下载"
               @remove="removeUploadedAttachment"
+            />
+            <ExpenseClaimAttachmentGallery
+              v-if="isEditMode && editDetail"
+              :attachments="editDetail.attachments"
+              :can-remove-draft="canEditCurrentDraft"
+              :busy="saving || attachmentUploading"
+              empty-message="当前草稿暂未上传附件，可直接点击上方按钮上传发票或凭证。"
+              preview-reason="修改费用草稿附件查看"
+              @remove="removeEditDraftAttachment"
             />
           </section>
         </template>
@@ -2039,20 +2799,22 @@ onBeforeUnmount(() => {
         :disabled="saving"
         @click="requestBack"
       >
-        取消
+        {{ isEditMode ? "取消并返回" : "取消" }}
       </t-button>
       <t-button
+        v-if="canEditCurrentDraft"
         variant="outline"
         :loading="saving && !submittingAfterSave"
-        :disabled="loadingOptions || saving || attachmentUploading || submissionUncertain"
+        :disabled="loadingOptions || saving || attachmentUploading || (!isEditMode && submissionUncertain)"
         @click="save(false)"
       >
         保存草稿
       </t-button>
       <t-button
+        v-if="canEditCurrentDraft"
         theme="primary"
         :loading="saving && submittingAfterSave"
-        :disabled="loadingOptions || saving || attachmentUploading || submissionUncertain"
+        :disabled="loadingOptions || saving || attachmentUploading || (!isEditMode && submissionUncertain)"
         @click="save(true)"
       >
         保存并提交审批
@@ -2062,8 +2824,10 @@ onBeforeUnmount(() => {
 
   <t-dialog
     v-model:visible="leaveConfirmVisible"
-    header="离开新建费用申请"
-    body="当前填写内容尚未保存为正式草稿，系统已自动暂存在本机。确定现在离开吗？"
+    :header="isEditMode ? '离开修改费用草稿' : '离开新建费用申请'"
+    :body="isEditMode
+      ? '当前对草稿的修改尚未保存，确定现在离开吗？'
+      : '当前填写内容尚未保存为正式草稿，系统已自动暂存在本机。确定现在离开吗？'"
     :confirm-btn="{ content: '离开页面', theme: 'primary' }"
     cancel-btn="继续填写"
     :close-on-overlay-click="false"
@@ -2073,10 +2837,10 @@ onBeforeUnmount(() => {
   />
   <t-dialog
     v-model:visible="clearProcurementConfirmVisible"
-    header="确认清空已关联采购单"
-    :body="`切换将清空已选的 ${form.linkedProcurementKeys.length} 张关联采购单，是否继续？`"
-    :confirm-btn="{ content: '确认切换并清空', theme: 'warning' }"
-    cancel-btn="保留已选采购单"
+    :header="scopeChangeDialogHeader"
+    :body="scopeChangeDialogBody"
+    :confirm-btn="{ content: scopeChangeConfirmText, theme: 'warning' }"
+    :cancel-btn="scopeChangeCancelText"
     :close-on-overlay-click="false"
     @confirm="confirmClearProcurementSelection"
     @cancel="cancelClearProcurementSelection"

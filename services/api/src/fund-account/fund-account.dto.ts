@@ -27,6 +27,6 @@ export class ConfirmFundBalanceDto {
   @IsString({ message: "办理凭据缺失，请保留输入后重试" }) @MaxLength(100, { message: "办理凭据异常，请保留输入后重试" }) idempotencyKey!: string;
   @IsString({ message: "复核轮次已变化，请刷新后重试" }) @MaxLength(200, { message: "复核轮次选择异常，请刷新后重试" }) expectedApprovalInstanceId!: string;
   @IsOptional() @IsString({ message: "请填写本人发起事项的自审原因" }) @MaxLength(1000, { message: "自审原因请控制在一千字以内" }) selfReviewReason?: string;
-  @IsString({ message: "请填写财务主管复核结论" }) @MaxLength(1000, { message: "复核结论请控制在一千字以内" }) reviewNote!: string;
+  @IsOptional() @IsString({ message: "请填写财务主管复核结论" }) @MaxLength(1000, { message: "复核结论请控制在一千字以内" }) reviewNote?: string;
   @IsOptional() @IsString({ message: "请填写本人当前密码" }) @MaxLength(200, { message: "当前密码格式不正确，请重新输入" }) confirmationPassword?: string;
 }

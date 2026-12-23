@@ -204,10 +204,7 @@ export interface CreateExternalContractApplicationPayload {
   draftFileIds?: string[];
 }
 
-export type UpdateExternalContractApplicationPayload = Omit<
-  CreateExternalContractApplicationPayload,
-  "applicationType" | "projectId"
->;
+export type UpdateExternalContractApplicationPayload = Partial<CreateExternalContractApplicationPayload>;
 
 interface RawExternalContractListItem extends Partial<ExternalContractApplicationListItem> {
   partyAName?: string | null;

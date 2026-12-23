@@ -96,6 +96,10 @@ let projectScopeSeq = 0;
 const loading = ref(false);
 const saving = ref(false);
 const errorText = ref("");
+const typeSwitchDialogVisible = ref(false);
+const pendingApplicationType = ref<ExternalContractApplicationType | "">("");
+const projectSwitchDialogVisible = ref(false);
+const pendingProjectId = ref("");
 const initialFormSignature = ref("");
 const currentFormSignature = computed(() =>
   JSON.stringify({
@@ -408,6 +412,83 @@ function buildPayload() {
   };
 }
 
+function applyApplicationTypeSwitch(next: ExternalContractApplicationType) {
+  applicationType.value = next;
+  if (next === "upward") {
+    counterpartyName.value = "";
+    counterpartyVersionId.value = "";
+    counterpartyContactName.value = "";
+    counterpartyContactPhone.value = "";
+    counterpartyBankName.value = "";
+    counterpartyBankAccountName.value = "";
+    counterpartyBankAccountNo.value = "";
+    advanceAllowed.value = false;
+    advanceLimitYuan.value = "";
+    advanceTermsSummary.value = "";
+    if (isDirectPaymentContract(contractTypeKey.value)) {
+      contractTypeKey.value = "other";
+    }
+  } else {
+    companyEntityId.value = "";
+  }
+}
+
+function handleApplicationTypeSelect(rawNext: unknown) {
+  const next = rawNext === "upward" ? "upward" : "outside";
+  if (next === applicationType.value) return;
+  const hasPartyData = Boolean(
+    editId.value ||
+      counterpartyName.value.trim() ||
+      companyEntityId.value ||
+      advanceAllowed.value
+  );
+  if (hasPartyData) {
+    pendingApplicationType.value = next;
+    typeSwitchDialogVisible.value = true;
+    return;
+  }
+  applyApplicationTypeSwitch(next);
+}
+
+function cancelApplicationTypeSwitch() {
+  typeSwitchDialogVisible.value = false;
+  pendingApplicationType.value = "";
+}
+
+function confirmApplicationTypeSwitch() {
+  const next = pendingApplicationType.value;
+  typeSwitchDialogVisible.value = false;
+  pendingApplicationType.value = "";
+  if (!next || next === applicationType.value) return;
+  applyApplicationTypeSwitch(next);
+}
+
+function handleProjectSelect(rawNext: unknown) {
+  const next = typeof rawNext === "string" ? rawNext : "";
+  if (next === projectId.value) return;
+  if (projectId.value && next && (editId.value || companyEntityId.value || counterpartyVersionId.value)) {
+    pendingProjectId.value = next;
+    projectSwitchDialogVisible.value = true;
+    return;
+  }
+  projectId.value = next;
+}
+
+function cancelProjectSwitch() {
+  projectSwitchDialogVisible.value = false;
+  pendingProjectId.value = "";
+}
+
+function confirmProjectSwitch() {
+  const next = pendingProjectId.value;
+  projectSwitchDialogVisible.value = false;
+  pendingProjectId.value = "";
+  if (!next || next === projectId.value) return;
+  companyEntityId.value = "";
+  counterpartyVersionId.value = "";
+  projectId.value = next;
+}
+
 async function handleSave(andSubmit: boolean) {
   errorText.value = "";
   if (andSubmit && !draftFiles.value.length) {
@@ -419,13 +500,7 @@ async function handleSave(andSubmit: boolean) {
     const payload = buildPayload();
     let appId = editId.value;
     if (appId) {
-      const updateBody = { ...payload } as Record<string, unknown>;
-      delete updateBody.applicationType;
-      delete updateBody.projectId;
-      await updateExternalContractApplication(
-        appId,
-        updateBody as Omit<typeof payload, "applicationType" | "projectId">
-      );
+      await updateExternalContractApplication(appId, payload);
     } else {
       const created = await createExternalContractApplication(payload);
       appId = created.id;
@@ -514,9 +589,11 @@ onMounted(() => {
         <div class="ext-grid-2">
           <t-form-item label="合同签约分类" required-mark>
             <t-radio-group
-              v-model="applicationType"
+              :model-value="applicationType"
               variant="default-filled"
-              :disabled="Boolean(editId) || isSelfOperatedProject"
+              :disabled="loading || saving || isSelfOperatedProject"
+              data-testid="ext-application-type-radio"
+              @change="handleApplicationTypeSelect"
             >
               <t-radio-button value="outside">表外合同（施工企业 ↔ 下游）</t-radio-button>
               <t-radio-button value="upward">对上合同（施工企业 ↔ 我方公司）</t-radio-button>
@@ -525,10 +602,12 @@ onMounted(() => {
 
           <t-form-item label="所属项目" required-mark>
             <t-select
-              v-model="projectId"
+              :model-value="projectId"
               filterable
-              :disabled="Boolean(editId)"
+              :disabled="loading || saving"
               placeholder="请选择所属项目"
+              data-testid="ext-project-select"
+              @change="handleProjectSelect"
             >
               <t-option
                 v-for="item in projects"
@@ -779,6 +858,40 @@ onMounted(() => {
         </div>
       </t-form>
     </t-card>
+
+    <t-dialog
+      v-model:visible="typeSwitchDialogVisible"
+      header="确认切换合同签约分类"
+      width="min(92vw, 480px)"
+      :confirm-btn="{ content: '确认切换', theme: 'warning' }"
+      cancel-btn="取消"
+      :close-on-overlay-click="false"
+      data-testid="ext-type-switch-dialog"
+      @confirm="confirmApplicationTypeSwitch"
+      @cancel="cancelApplicationTypeSwitch"
+      @close="cancelApplicationTypeSwitch"
+    >
+      <p>
+        切换签约分类将自动重新分配新前缀单号（BW ↔ DS，旧号作废留痕），并清空原分类专属的对方主体与付款/预付款字段，确认切换？
+      </p>
+    </t-dialog>
+
+    <t-dialog
+      v-model:visible="projectSwitchDialogVisible"
+      header="确认切换所属项目"
+      width="min(92vw, 480px)"
+      :confirm-btn="{ content: '确认切换', theme: 'warning' }"
+      cancel-btn="取消"
+      :close-on-overlay-click="false"
+      data-testid="ext-project-switch-dialog"
+      @confirm="confirmProjectSwitch"
+      @cancel="cancelProjectSwitch"
+      @close="cancelProjectSwitch"
+    >
+      <p>
+        切换所属项目将自动刷新甲方施工企业并重置原项目专属的我方参与公司选择，已上传待审合同文档将继续保留，确认切换？
+      </p>
+    </t-dialog>
   </section>
 </template>
 

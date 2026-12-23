@@ -18,7 +18,8 @@ import {
   ReturnFundExecutionCaseDto,
   ReviewFundExecutionApprovalDto,
   UpdateFundExecutionCaseDto,
-  UpdateFundExecutionReversalCaseDto
+  UpdateFundExecutionReversalCaseDto,
+  WithdrawFundExecutionCaseDto
 } from "./fund-execution.dto";
 import { FundExecutionSelectionOptionsService } from "./fund-execution-selection-options.service";
 import { FundExecutionService } from "./fund-execution.service";
@@ -138,6 +139,16 @@ export class FundExecutionController {
     @Body() input: ReturnFundExecutionCaseDto
   ) {
     return this.executions.returnCase(user.id, { caseId, ...input });
+  }
+
+  @Post("cases/:caseId/withdraw")
+  @ServiceScopedAuth("服务层事务内校验资金执行案件原提交发起人身份及首位审批同意前撤回条件")
+  withdrawCase(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("caseId") caseId: string,
+    @Body() input: WithdrawFundExecutionCaseDto
+  ) {
+    return this.executions.withdrawCase(user.id, { caseId, ...input });
   }
 
   @Post("cases/:caseId/confirm")

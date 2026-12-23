@@ -18,12 +18,14 @@ export const PRINCIPAL_ORIGIN_KINDS = ["advance_receipt", "payment_advance"] as 
 export type PrincipalOriginKind = (typeof PRINCIPAL_ORIGIN_KINDS)[number];
 
 export const PRINCIPAL_FORMAL_APPLICATION_STATUSES = [
+  "draft",
   "pending",
   "approved",
   "partially_paid",
   "paid",
   "rejected",
-  "withdrawn"
+  "withdrawn",
+  "abandoned"
 ] as const;
 export type PrincipalFormalApplicationStatus =
   (typeof PRINCIPAL_FORMAL_APPLICATION_STATUSES)[number];

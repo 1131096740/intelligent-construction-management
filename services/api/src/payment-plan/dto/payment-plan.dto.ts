@@ -176,6 +176,11 @@ export class CreatePaymentPlanDto {
 
 export class UpdatePaymentPlanDto {
   @IsOptional()
+  @IsString({ message: "项目标识必须为字符串" })
+  @IsNotEmpty({ message: "请选择所属项目" })
+  projectId?: string;
+
+  @IsOptional()
   @IsString({ message: "计划标题必须为字符串" })
   @MaxLength(120, { message: "计划标题不能超过 120 字" })
   title?: string;

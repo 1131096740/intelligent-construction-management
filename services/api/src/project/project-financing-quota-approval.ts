@@ -55,10 +55,18 @@ export function indexProjectFinancingQuotaApprovalInstances(
   instances: FinancingQuotaApprovalInstanceSnapshot[]
 ) {
   const byBusinessId = new Map<string, FinancingQuotaApprovalInstanceSnapshot>();
+  const nonWithdrawnSeen = new Set<string>();
   for (const instance of instances) {
-    if (byBusinessId.has(instance.businessId)) {
+    if (instance.status === "withdrawn") {
+      if (!byBusinessId.has(instance.businessId)) {
+        byBusinessId.set(instance.businessId, instance);
+      }
+      continue;
+    }
+    if (nonWithdrawnSeen.has(instance.businessId)) {
       throw new ConflictException("项目垫资额度存在重复的生命周期审批实例");
     }
+    nonWithdrawnSeen.add(instance.businessId);
     byBusinessId.set(instance.businessId, instance);
   }
   return byBusinessId;
@@ -87,6 +95,15 @@ export function assertProjectFinancingQuotaApprovalLifecycle(
     hasApprovedAt !== shouldHaveApprovalFacts
   ) {
     throw new ConflictException("项目垫资额度审批终态事实不完整");
+  }
+  if (quota.status === "draft" || quota.status === "abandoned") {
+    if (instance.status !== "withdrawn") {
+      throw new ConflictException("项目垫资额度冻结审批链与既定流程不一致");
+    }
+    return {
+      instance,
+      nodes: []
+    };
   }
   return {
     instance,

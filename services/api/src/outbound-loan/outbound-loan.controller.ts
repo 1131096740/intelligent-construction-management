@@ -3,6 +3,7 @@ import {
   Controller,
   Get,
   Param,
+  Patch,
   Post,
   Query,
   UploadedFile,
@@ -15,6 +16,7 @@ import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decora
 import { UploadPrivateFileDto } from "../file/dto/upload-private-file.dto";
 import { FileInterceptor, type DiskOrMemoryUploadedFile } from "../file/uploaded-file";
 import {
+  AbandonOutboundLoanDraftDto,
   ActOutboundLoanDto,
   AttachOutboundLoanEvidenceDto,
   BorrowerSummariesQueryDto,
@@ -29,6 +31,7 @@ import {
   ReturnOutboundLoanBackfillDto,
   ReverseOutboundLoanBackfillDto,
   ReverseOutboundLoanDisbursementDto,
+  SaveOutboundLoanDraftDto,
   UploadDisbursementVoucherDto
 } from "./outbound-loan.dto";
 import { OutboundLoanService } from "./outbound-loan.service";
@@ -128,14 +131,34 @@ export class OutboundLoanController {
     return this.outboundLoans.actApproval(actor.id, id, body);
   }
 
+  @Patch(":id/draft")
+  @ServiceScopedAuth("服务层按原申请人身份与 D11 发起权校验对外出借草稿保存权限")
+  saveDraft(
+    @Param("id") id: string,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Body() body: SaveOutboundLoanDraftDto
+  ) {
+    return this.outboundLoans.saveDraft(actor.id, id, body);
+  }
+
   @Post(":id/resubmit")
-  @ServiceScopedAuth("服务层按原申请人身份与 D11 发起权校验对外出借驳回/撤回重提权限")
+  @ServiceScopedAuth("服务层按原申请人身份与 D11 发起权校验对外出借草稿/驳回/撤回重提权限")
   resubmitApprovalLoan(
     @Param("id") id: string,
     @CurrentUser() actor: AuthenticatedUser,
     @Body() body: ResubmitOutboundLoanDto
   ) {
     return this.outboundLoans.resubmitApprovalLoan(actor.id, id, body);
+  }
+
+  @Post(":id/abandon")
+  @ServiceScopedAuth("服务层按原申请人身份校验对外出借草稿放弃权限")
+  abandonDraft(
+    @Param("id") id: string,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Body() body: AbandonOutboundLoanDraftDto
+  ) {
+    return this.outboundLoans.abandonDraft(actor.id, id, body);
   }
 
   @Post(":id/evidence-file")

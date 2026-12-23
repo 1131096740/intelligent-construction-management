@@ -36,17 +36,22 @@ const page = readFileSync(
 
 type Ref<T> = { value: T };
 type SignedSettlementBindings = {
+  projectId: Ref<string>;
   amount: Ref<string>;
   amountValidationError: Ref<string>;
   expectedYuan: Ref<string>;
   contractKey: Ref<string>;
+  switchConfirmVisible: Ref<boolean>;
+  switchConfirmMode: Ref<"project" | "contract" | null>;
   auxExpanded: Ref<boolean>;
   settlementCategory: Ref<"progress" | "final">;
   deductionAmountYuan: Ref<string>;
   retentionAmountYuan: Ref<string>;
   auxDetailNote: Ref<string>;
   invoiceSlotDraft: Ref<{ invoiceType: string; invoiceNumber: string; taxRatePercent: string }>;
+  changeProject: () => unknown;
   handleContractChange: () => unknown;
+  confirmPendingSwitch: () => Promise<void>;
   show: (row: Record<string, unknown>) => void;
   hasUnsavedSettlementDraft: Ref<boolean>;
   isSavedAttachment: (fileId: string) => boolean;
@@ -124,7 +129,7 @@ describe("SignedContractSettlementPage UX polish", () => {
     scope.stop();
   });
 
-  it("resets auxiliary deduction fields and invoice slot draft when switching records or contracts", () => {
+  it("resets auxiliary deduction fields and invoice slot draft when switching records or contracts", async () => {
     const { bindings, scope } = setupPage();
 
     bindings.contractKey.value = "inside:con-1";
@@ -169,9 +174,56 @@ describe("SignedContractSettlementPage UX polish", () => {
     };
     bindings.contractKey.value = "inside:con-3";
     bindings.handleContractChange();
+    expect(bindings.switchConfirmVisible.value).toBe(true);
+    expect(bindings.switchConfirmMode.value).toBe("contract");
+    await bindings.confirmPendingSwitch();
 
     expect(bindings.deductionAmountYuan.value).toBe("");
     expect(bindings.invoiceSlotDraft.value.invoiceNumber).toBe("");
+
+    scope.stop();
+  });
+
+  it("Wave 2: unlocks contract select on editable drafts and confirms same-project contract switch (keeps attachments) & cross-project switch (clears attachments)", async () => {
+    expect(page).toContain(':disabled="!projectId || busy || readOnly"');
+    expect(page).toContain("跨项目切换将清空原项目已上传附件并重新选择合同，确认切换？");
+
+    const { bindings, scope } = setupPage();
+    bindings.projectId.value = "proj-1";
+    bindings.show({
+      id: "s-draft",
+      contractKind: "downstream",
+      contractId: "con-1",
+      number: "JS-101",
+      amountYuan: "5000.00",
+      state: "draft",
+      revision: 1,
+      attachments: [{ fileId: "f-1", originalName: "signed.pdf", mimeType: "application/pdf" }],
+      canUpdate: true,
+      canReview: false,
+      canReadAttachments: true
+    });
+
+    // Same-project contract switch keeps attachments after confirmation
+    bindings.contractKey.value = "downstream:con-2";
+    bindings.handleContractChange();
+    expect(bindings.switchConfirmVisible.value).toBe(true);
+    expect(bindings.contractKey.value).toBe("downstream:con-1");
+    await bindings.confirmPendingSwitch();
+    expect(bindings.contractKey.value).toBe("downstream:con-2");
+    expect(bindings.attachments.value).toHaveLength(1);
+
+    // Cross-project switch clears attachments and resets contract after confirmation
+    bindings.projectId.value = "proj-2";
+    bindings.changeProject();
+    expect(bindings.switchConfirmVisible.value).toBe(true);
+    expect(bindings.switchConfirmMode.value).toBe("project");
+    expect(bindings.projectId.value).toBe("proj-1");
+    await bindings.confirmPendingSwitch();
+    expect(bindings.projectId.value).toBe("proj-2");
+    expect(bindings.contractKey.value).toBe("");
+    expect(bindings.attachments.value).toEqual([]);
+    expect(bindings.selected.value?.id).toBe("s-draft");
 
     scope.stop();
   });

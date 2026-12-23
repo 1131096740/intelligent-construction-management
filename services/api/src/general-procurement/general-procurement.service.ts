@@ -11,6 +11,10 @@ import { resolveRoleHolderNamesBatch } from "../approval/pending-handler-display
 import { loadLatestApprovalRejections } from "../approval/latest-approval-rejection";
 import { resolveApprovalReviewIdentity, type FrozenApprovalNode } from "../approval/approval-review-identity";
 import { snapshotApprovalSignature , withApprovalIdentity } from "../approval/approval-signature-snapshot";
+import {
+  assertCanWithdrawApprovalInstanceBeforeFirstApproval,
+  canWithdrawBeforeFirstApprovalFromLoaded
+} from "../approval/approval-withdrawal-guard";
 import { FileService } from "../file/file.service";
 import { GENERAL_PROCUREMENT_CATEGORIES, GENERAL_PROCUREMENT_STATUS_LABELS, LEGACY_GENERAL_PROCUREMENT_CATEGORIES } from "@jiangkong/shared-domain";
 import { AuditService } from "../audit/audit.service";
@@ -737,10 +741,14 @@ export class GeneralProcurementService {
       await generalProcurementActor(tx, this.visibility, actorUserId, row.projectId);
       if (row.applicantUserId !== actorUserId) throw new ForbiddenException("只有申请人可以撤回采购申请");
       if (row.status !== "approval_pending" || !row.approvalInstanceId) throw new ConflictException("当前申请不可撤回");
+      const instance = await tx.approvalInstance.findUnique({ where: { id: row.approvalInstanceId } });
+      if (!instance || instance.status !== "in_progress") throw new ConflictException("审批状态已变化，请刷新页面");
+      await assertCanWithdrawApprovalInstanceBeforeFirstApproval(tx, instance);
+      const withdrawReason = input.reason?.trim() || "申请人主动撤回";
       await tx.approvalInstance.update({ where: { id: row.approvalInstanceId }, data: { status: "withdrawn" } });
-      await tx.approvalActionLog.create({ data: { approvalInstanceId: row.approvalInstanceId, action: "withdraw", actorUserId, comment: input.reason.trim() } });
-      const updated = await tx.generalProcurement.update({ where: { id }, data: { status: "returned", revision: { increment: 1 } } });
-      await this.audit.record(tx, { actorUserId, action: "general_procurement.withdraw", businessType: "general_procurement", businessId: id, metadata: { reason: input.reason.trim(), revision: updated.revision } });
+      await tx.approvalActionLog.create({ data: { approvalInstanceId: row.approvalInstanceId, action: "withdraw", actorUserId, comment: withdrawReason } });
+      const updated = await tx.generalProcurement.update({ where: { id }, data: { status: "draft", revision: { increment: 1 } } });
+      await this.audit.record(tx, { actorUserId, action: "general_procurement.withdraw", businessType: "general_procurement", businessId: id, metadata: { reason: withdrawReason, revision: updated.revision } });
       return { id, status: updated.status, revision: updated.revision };
     });
   }
@@ -1024,7 +1032,7 @@ export class GeneralProcurementService {
         archive: archiveFile ? { fileId: archiveFile.id, fileName: archiveFile.originalName, note: row.archiveNote, archivedAt: row.archivedAt } : null,
         canDeleteDraft: canEdit && row.status === "draft" && !row.approvalInstanceId && instances.length === 0 && Array.isArray(row.submissions) && row.submissions.length === 0,
         canAbandon,
-        canCancelPayment: mappedPayments.some((payment) => payment.canCancel), canEdit, canSubmit: canEdit, canReview: Boolean(identity && !identity.viaAssignment), canWithdraw: row.applicantUserId === actorUserId && row.status === "approval_pending",
+        canCancelPayment: mappedPayments.some((payment) => payment.canCancel), canEdit, canSubmit: canEdit, canReview: Boolean(identity && !identity.viaAssignment), canWithdraw: row.applicantUserId === actorUserId && row.status === "approval_pending" && current?.status === "in_progress" && canWithdrawBeforeFirstApprovalFromLoaded(current, actions),
         canArchive: row.status === "approved_pending_archive" && actor.globalRoleKeys.some((role) => ["comprehensive_director", "comprehensive_staff"].includes(role)),
         payments: mappedPayments,
         mergedReimbursement: mergedReimbursementClaim

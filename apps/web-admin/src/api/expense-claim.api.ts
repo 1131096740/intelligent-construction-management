@@ -116,7 +116,10 @@ export interface ExpenseClaimDetailReadModel extends Omit<ExpenseClaimListItemRe
   applicantPhoneSnapshot: string | null;
   handledByNameSnapshot: string;
   proxyReason: string | null;
+  factWitnessUserId?: string | null;
   factWitnessNameSnapshot: string | null;
+  allowGeneralLoanOffset?: boolean;
+  closeProcurementOnApprove?: boolean;
   paymentMethod: string | null;
   payeeNameSnapshot: string | null;
   payeeAccountNameSnapshot: string | null;
@@ -655,14 +658,25 @@ export async function submitExpenseClaim(claimId: string) {
 export interface EditReturnedExpenseClaimDraftInput {
   expectedUpdatedAt: string;
   reason: string;
+  claimType?: "reimbursement" | "loan" | "incidental_expense";
+  projectId?: string | null;
+  applicantUserId?: string | null;
+  applicantName?: string | null;
+  applicantPhone?: string | null;
+  factWitnessUserId?: string | null;
+  allowGeneralLoanOffset?: boolean;
+  closeProcurementOnApprove?: boolean;
   paymentSubjectKind?: ExpensePaymentSubjectKind;
   companyEntityId?: string | null;
   costBearingCompanyEntityId?: string | null;
   lines?: CreateExpenseClaimPayload["lines"];
   requestedAmountCents?: string;
-  loanFundingChannel?: "public_cash" | "company";
+  requestedAmountYuan?: string;
+  loanFundingChannel?: "public_cash" | "company" | null;
   loanExpectedClearanceOn?: string | null;
   incidentalExpenseCategory?: string | null;
+  generalProcurementId?: string | null;
+  spotProcurementId?: string | null;
   generalProcurementIds?: string[];
   spotProcurementIds?: string[];
   paymentMethod?: string | null;
@@ -672,11 +686,16 @@ export interface EditReturnedExpenseClaimDraftInput {
   payeeBankAccount?: string | null;
 }
 
-export async function withdrawExpenseClaim(claimId: string, approvalInstanceId: string) {
+export async function withdrawExpenseClaim(claimId: string, approvalInstanceId: string, reason?: string) {
+  const trimmedReason = reason?.trim();
+  const payload: { approvalInstanceId: string; reason?: string } = {
+    approvalInstanceId,
+    ...(trimmedReason ? { reason: trimmedReason } : {})
+  };
   const response = await apiFetch(`/expense-claims/${encodeURIComponent(claimId)}/withdrawal`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ approvalInstanceId })
+    body: JSON.stringify(payload)
   });
   await ensureOk(response);
   return response.json() as Promise<{ id: string; status: string }>;
@@ -689,7 +708,16 @@ export async function editReturnedExpenseClaimDraft(claimId: string, body: EditR
     body: JSON.stringify(body)
   });
   await ensureOk(response);
-  return response.json() as Promise<{ id: string; status: string; updatedAt: string; requestedAmountCents: string }>;
+  return response.json() as Promise<{
+    id: string;
+    code?: string;
+    claimType?: string;
+    status: string;
+    updatedAt: string;
+    requestedAmountCents: string;
+    requestedAmountYuan?: string;
+    numericProtocolVersion?: number;
+  }>;
 }
 
 export async function reviewExpenseClaim(claimId: string, body: {

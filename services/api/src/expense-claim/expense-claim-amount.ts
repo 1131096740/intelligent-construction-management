@@ -18,6 +18,22 @@ function positiveYuan(value: string | undefined, field: string): string {
   return amount;
 }
 
+export function parseNonReimbursementAmountYuanToCents(value: string, field = "申请金额"): bigint {
+  const normalized = positiveYuan(value, field);
+  if (!normalized.endsWith("00")) {
+    throw new BadRequestException(`${field}最多保留两位小数`);
+  }
+  const centsText = businessAmountToLegacyCents(normalized);
+  if (!centsText) {
+    throw new BadRequestException(`${field}必须大于零`);
+  }
+  const cents = BigInt(centsText);
+  if (cents <= 0n) {
+    throw new BadRequestException(`${field}必须大于零`);
+  }
+  return cents;
+}
+
 export function exactReimbursementAmounts(lines: ExpenseClaimLineDto[], declaredTotal?: string) {
   const amounts = lines.map((line, index) => {
     if (line.amountCents !== undefined) {

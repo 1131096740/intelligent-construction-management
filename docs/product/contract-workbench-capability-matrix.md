@@ -6,9 +6,9 @@
 
 | 证据 | 状态 |
 | --- | --- |
-| Controller 源码路由 | 已扫描 334 条 |
-| Web API 请求 | 已扫描 160 条 |
-| 实际 Nest route manifest | 已通过 `app.init()` 读取，共 1044 条；源码缺运行时 0 条，运行时缺源码 0 条 |
+| Controller 源码路由 | 已扫描 340 条 |
+| Web API 请求 | 已扫描 161 条 |
+| 实际 Nest route manifest | 已通过 `app.init()` 读取，共 1077 条；源码缺运行时 0 条，运行时缺源码 0 条 |
 | 生产或生产等价旧路由命中 | 缺失；不得据静态矩阵执行删除 |
 | route-usage 候选退出 | 已读取 10 条合同专项候选；物理删除授权固定为否 |
 
@@ -16,9 +16,9 @@
 
 | 分类 | 数量 |
 | --- | ---: |
-| matched | 83 |
+| matched | 84 |
 | frontend_without_backend | 0 |
-| backend_without_frontend | 241 |
+| backend_without_frontend | 246 |
 | backend_internal_only | 0 |
 | legacy_candidate | 0 |
 | exit_candidate | 10 |
@@ -37,7 +37,7 @@
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | GET | `/approval-insights/contract-diff/:param` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/archives/contracts/:param/bundle/download` | downloadContractArchiveBundle | apps/web-admin/src/pages/archives/ArchiveListPage.vue<br>apps/web-admin/src/pages/contracts/ContractDetailPage.vue | matched | 保留 | 否 | — |
-| GET | `/business-parties` | listBusinessParties | apps/web-admin/src/pages/business-parties/BusinessPartyListPage.vue<br>apps/web-admin/src/pages/contracts/ExternalContractCreatePage.vue<br>apps/web-admin/src/pages/contracts/workbench/SimpleContractStep1Form.vue<br>apps/web-admin/src/pages/projects/ProjectOperatingTakeoverPage.vue<br>apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceListPage.vue | matched | 保留 | 否 | — |
+| GET | `/business-parties` | listBusinessParties | apps/web-admin/src/pages/business-parties/BusinessPartyListPage.vue<br>apps/web-admin/src/pages/contracts/ExternalContractCreatePage.vue<br>apps/web-admin/src/pages/contracts/workbench/SimpleContractStep1Form.vue<br>apps/web-admin/src/pages/projects/ProjectOperatingTakeoverPage.vue<br>apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue<br>apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceListPage.vue | matched | 保留 | 否 | — |
 | POST | `/business-parties` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/business-parties/:param` | getBusinessParty | apps/web-admin/src/pages/business-parties/BusinessPartyEditorPage.vue | matched | 保留 | 否 | — |
 | GET | `/business-parties/:param/maintenance-capability` | getBusinessPartyMaintenanceCapability | apps/web-admin/src/pages/business-parties/BusinessPartyEditorPage.vue | matched | 保留 | 否 | — |
@@ -238,6 +238,7 @@
 | PATCH | `/contracts/:param/work-completions/:param` | reviseWorkCompletionDraft | apps/web-admin/src/pages/contracts/ContractWorkCompletionSection.vue | matched | 保留 | 否 | — |
 | POST | `/contracts/:param/work-completions/:param/approval` | reviewWorkCompletion | apps/web-admin/src/pages/contracts/ContractWorkCompletionSection.vue | matched | 保留 | 否 | — |
 | POST | `/contracts/:param/work-completions/:param/submission` | submitWorkCompletion | apps/web-admin/src/pages/contracts/ContractWorkCompletionSection.vue | matched | 保留 | 否 | — |
+| POST | `/contracts/:param/work-completions/:param/withdrawal` | withdrawWorkCompletion | apps/web-admin/src/pages/contracts/ContractWorkCompletionSection.vue | matched | 保留 | 否 | — |
 | GET | `/contracts/create-capability` | fetchContractCreateCapabilities | apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue<br>apps/web-admin/src/pages/contracts/workbench/use-simple-contract-workbench.ts | matched | 保留 | 否 | — |
 | GET | `/contracts/ledger-export` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/contracts/lifecycle-ledger` | fetchContractLifecycleLedger | apps/web-admin/src/pages/contracts/ContractDetailPage.vue<br>apps/web-admin/src/pages/contracts/ContractListPage.vue | matched | 保留 | 否 | — |
@@ -356,9 +357,14 @@
 | POST | `/temporary-contract-advances/:param/approval` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/temporary-contract-advances/:param/approval-withdrawal` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/temporary-contract-advances/:param/contract-bindings` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| PATCH | `/temporary-contract-advances/:param/draft` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/temporary-contract-advances/:param/executions` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/temporary-contract-advances/:param/expense-conversions` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/temporary-contract-advances/:param/expense-conversions/:param/abandonment` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/temporary-contract-advances/:param/expense-conversions/:param/approval` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| PATCH | `/temporary-contract-advances/:param/expense-conversions/:param/draft` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/temporary-contract-advances/:param/expense-conversions/:param/resubmission` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/temporary-contract-advances/:param/expense-conversions/:param/withdrawal` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/temporary-contract-advances/:param/refunds` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/temporary-contract-advances/:param/revision-submission` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/temporary-contract-advances/:param/voucher-uploads` | — |  | backend_without_frontend | 补入口 | 否 | — |

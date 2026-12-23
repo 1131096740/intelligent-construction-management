@@ -993,8 +993,20 @@ describe("PR-P0-2: 12 P0 Zero-Confirmation High-Risk Actions Interception", () =
     const root = mountComponent(ExternalContractDetailPage);
     await flush();
 
-    // Withdraw is wrapped in Popconfirm (L1)
-    expect(allNodes(root).some((n) => n.tag === "t-popconfirm-stub" && nodeText(n).includes("撤回修改"))).toBe(true);
+    // Withdraw opens TDesign confirmation dialog (no immediate API call until confirmed)
+    const withdrawBtn = allNodes(root).find(
+      (n) => n.tag === "t-button-stub" && nodeText(n).includes("撤回修改")
+    )!;
+    expect(withdrawBtn).toBeDefined();
+    (withdrawBtn.props.onClick as () => void)();
+    await flush();
+    expect(mocks.withdrawExternalContractApplication).not.toHaveBeenCalled();
+    const withdrawDialog = allNodes(root).find(
+      (n) => n.tag === "t-dialog-stub" && String(n.props.header ?? "").includes("确认撤回合同审批")
+    )!;
+    expect(withdrawDialog).toBeDefined();
+    (withdrawDialog.props.onCancel as () => void)();
+    await flush();
 
     // Clicking "放弃申请" opens danger L2 dialog requiring reason
     const abandonBtn = allNodes(root).find(
@@ -1145,7 +1157,7 @@ describe("PR-P0-2: 12 P0 Zero-Confirmation High-Risk Actions Interception", () =
     expect(tempSource).toContain("openMainApprovalConfirm('approve')");
     expect(tempSource).toContain("openMainApprovalConfirm('return_to_applicant')");
     expect(tempSource).toContain("openMainApprovalConfirm('reject')");
-    expect(tempSource).toContain("<t-popconfirm");
+    expect(tempSource).toContain("openWithdrawApprovalDialog");
     expect(tempSource).toContain("openBindConfirmDialog");
     expect(tempSource).toContain("openExpenseRequestConfirm");
     expect(tempSource).toContain("openExpenseConversionApprovalConfirm(conv, 'approve')");

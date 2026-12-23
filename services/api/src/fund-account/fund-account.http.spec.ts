@@ -257,14 +257,13 @@ describe("registered fund accounts public HTTP (synthetic database)", () => {
     expect(next).toMatchObject({ status: 201, body: { version: 3, previousRegistrationId: opening.body.id, status: "pending_review" } });
     expect((await get()).body.accounts[1].history).toHaveLength(3);
   });
-  it("lets only the active initiator withdraw an unconfirmed correction with password and reason, then submit a distinct new version", async () => {
+  it("lets only the active initiator withdraw an unconfirmed correction without password, then submit a distinct new version", async () => {
     const opening = await post(basis);
     const payload = { ...basis, previousRegistrationId: opening.body.id, idempotencyKey: "withdraw-correction" };
     const pending = await post(payload, "finance", "/fund-accounts/corrections");
     const path = `/fund-accounts/registrations/${pending.body.id}/withdraw`;
     expect((await post({ reviewNote: "主动补正", confirmationPassword: "Synthetic15Password!" }, "director", path)).status).toBe(403);
-    expect((await post({ reviewNote: "主动补正" }, "finance", path)).status).toBe(400);
-    expect(await post({ reviewNote: "主动补正", confirmationPassword: "Synthetic15Password!" }, "finance", path)).toMatchObject({ status: 201, body: { status: "withdrawn", closeReason: "主动补正" } });
+    expect(await post({ reviewNote: "主动补正" }, "finance", path)).toMatchObject({ status: 201, body: { status: "withdrawn", closeReason: "主动补正" } });
     expect((await post({ reviewNote: "旧请求不允许确认" }, "director", `/fund-accounts/registrations/${pending.body.id}/confirm`)).status).toBe(409);
     expect((await post(payload, "finance", "/fund-accounts/corrections")).body.status).toBe("withdrawn");
     const next = await post({ ...payload, idempotencyKey: "withdrawn-resubmit" }, "finance", "/fund-accounts/corrections");

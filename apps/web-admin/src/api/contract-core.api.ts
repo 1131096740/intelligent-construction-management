@@ -1300,3 +1300,10 @@ export function reviewWorkCompletion(versionId: string, entryId: string, body: {
 }) {
   return postJson<{ status: string }>(`/contracts/${encodeURIComponent(versionId)}/work-completions/${encodeURIComponent(entryId)}/approval`, body);
 }
+
+export function withdrawWorkCompletion(versionId: string, entryId: string, body: { reason?: string } = {}) {
+  return postJson<{ id: string; approvalInstanceId: string; status: string }>(
+    `/contracts/${encodeURIComponent(versionId)}/work-completions/${encodeURIComponent(entryId)}/withdrawal`,
+    body
+  );
+}

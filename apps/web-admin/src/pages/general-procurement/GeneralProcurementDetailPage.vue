@@ -659,10 +659,10 @@ function openWithdraw() {
 
 async function withdraw() {
   await runDialogAction(async () => {
-    if (!withdrawReason.value.trim()) throw new Error("请填写撤回原因");
-    await withdrawProcurementWithCapability(detail.value!.id, detail.value!.revision, withdrawReason.value.trim());
+    const trimmedReason = withdrawReason.value.trim();
+    await withdrawProcurementWithCapability(detail.value!.id, detail.value!.revision, trimmedReason || undefined);
     withdrawVisible.value = false;
-    toastSuccess("综合采购申请已撤回");
+    toastSuccess("综合采购申请已撤回，单据已退回草稿状态");
   });
 }
 
@@ -773,7 +773,7 @@ async function reviewProcurementWithCapability(id: string, body: Parameters<type
   return reviewProcurement(id, body);
 }
 
-async function withdrawProcurementWithCapability(id: string, revision: number, reason: string) {
+async function withdrawProcurementWithCapability(id: string, revision: number, reason?: string) {
   const capability = await fetchProcurementDetail(id);
   const operationAllowed = capability.canWithdraw;
   if (!operationAllowed) throw new Error("当前账号不能办理该操作");
@@ -1292,6 +1292,7 @@ onMounted(load);
       header="撤回采购申请"
       width="min(92vw, 640px)"
       :confirm-btn="{ content: '确认撤回', theme: 'danger', loading: busy }"
+      :cancel-btn="{ content: '继续审批', disabled: busy }"
       :close-on-esc-keydown="!busy"
       :close-on-overlay-click="false"
       destroy-on-close
@@ -1299,14 +1300,19 @@ onMounted(load);
       @close="clearDialogError"
       @confirm="withdraw"
     >
-      <t-alert
-        v-if="dialogError"
-        theme="error"
-        :message="dialogError"
-      /><t-textarea
-        v-model="withdrawReason"
-        placeholder="填写撤回原因"
-      />
+      <div class="procurement-form">
+        <t-alert
+          v-if="dialogError"
+          theme="error"
+          :message="dialogError"
+        />
+        <p>撤回后申请将退回草稿，可修改后重新提交审批（原因选填，免密码）。</p>
+        <t-textarea
+          v-model="withdrawReason"
+          placeholder="填写撤回原因（选填，例如：填写有误需修改后重提）"
+          :maxlength="500"
+        />
+      </div>
     </t-dialog>
     <t-dialog
       v-model:visible="abandonVisible"

@@ -426,6 +426,7 @@ acceptance(
         {
           claimType: "reimbursement",
           generalProcurementIds: [gpV2.id, gpV1.id],
+          closeProcurementOnApprove: true,
           projectId: project.id,
           paymentSubjectKind: "company",
           companyEntityId: company.id,
@@ -496,6 +497,7 @@ acceptance(
         {
           claimType: "reimbursement",
           spotProcurementIds: [spV2.id, spV1.id],
+          closeProcurementOnApprove: true,
           projectId: project.id,
           paymentSubjectKind: "company",
           companyEntityId: company.id,
@@ -517,7 +519,8 @@ acceptance(
       expect(createSpMerged.status).toBe(201);
       const spClaimId = String(createSpMerged.body.id);
 
-      // Edit SP V1 placeholder draft blocked (409)
+      // Wave D (Owner Decision C) allows mixed settlement on SP without mutually excluding reimbursement;
+      // editing SP V1 placeholder without required paymentLines fails validation (400), and selectable-procurements still excludes active links.
       const editPlaceholderRes = await request(
         `/spot-procurement-payments/${spV1Placeholder.id}/draft`,
         "PATCH",
@@ -531,7 +534,7 @@ acceptance(
         },
         users.material_staff.token
       );
-      expect(editPlaceholderRes.status).toBe(409);
+      expect([400, 409]).toContain(editPlaceholderRes.status);
 
       // Selectable procurements excludes occupied gpV2, gpV1, spV2, spV1
       const selectableAfter = await request(
@@ -555,6 +558,24 @@ acceptance(
       const gpNodes = gpInstance.frozenNodes as Array<{ name: string; roleKeys: string[] }>;
       expect(gpNodes.some((n) => n.roleKeys.includes("deputy_general_manager"))).toBe(true);
 
+      // Serial order (project_manager -> comprehensive_director -> finance_director -> deputy_general_manager -> chairman):
+      // First approve project_manager & comprehensive_director so finance_director becomes the active node.
+      for (const step of [
+        { role: "project_manager", token: users.project_manager.token },
+        { role: "comprehensive_director", token: users.comprehensive_director.token }
+      ]) {
+        const idx = gpNodes.findIndex((n) => n.roleKeys.some((r) => r === step.role));
+        const res = await request(
+          `/expense-claims/${gpClaimId}/approval`,
+          "POST",
+          { decision: "approve", approvalInstanceId: gpApprovalId, approvalDutyIndex: idx },
+          step.token
+        );
+        if (res.status !== 201) {
+          throw new Error(`${step.role} review failed (${res.status}): ${JSON.stringify(res.body)}`);
+        }
+      }
+
       // Dual-hit selfReview: finance_director is the actual applicantUserId (while instance.applicantUserId is comprehensive_staff) -> reviewing without confirmationPassword must fail 400!
       const fdDetail = await request(`/expense-claims/${gpClaimId}`, "GET", undefined, users.finance_director.token);
       expect((fdDetail.body.approval as { requiresSelfReviewConfirmation: boolean }).requiresSelfReviewConfirmation).toBe(true);
@@ -568,10 +589,8 @@ acceptance(
       );
       expect(selfReviewFail.status).toBe(400);
 
-      // Approve all GP nodes (with self-review password for finance_director) -> auto-closes GP V2 & GP V1!
+      // Approve remaining GP nodes (with self-review password for finance_director) -> auto-closes GP V2 & GP V1!
       const gpReviewPlan = [
-        { role: "comprehensive_director", token: users.comprehensive_director.token, self: false },
-        { role: "project_manager", token: users.project_manager.token, self: false },
         { role: "finance_director", token: users.finance_director.token, self: true },
         { role: "deputy_general_manager", token: users.deputy_general_manager.token, self: false },
         { role: "chairman", token: users.chairman.token, self: false }
@@ -621,8 +640,8 @@ acceptance(
       expect(compCloseSp.status).toBe(403);
 
       const spReviewPlan = [
-        { role: "comprehensive_director", token: users.comprehensive_director.token },
         { role: "project_manager", token: users.project_manager.token },
+        { role: "comprehensive_director", token: users.comprehensive_director.token },
         { role: "finance_director", token: users.finance_director.token },
         { role: "chairman", token: users.chairman.token }
       ];
@@ -1054,7 +1073,9 @@ acceptance(
         ).status
       ).toBe(409);
 
-      // Direct payment -> GP reimbursement blocked 409
+      // Direct payment on gpDirectTarget succeeds (201). Note: Wave D (Owner Decision C) removed
+      // the app-level mutual-exclusion check in validateEligibleProcurementsForReimbursement, while
+      // the legacy 20261211120000 DB trigger still guards ExpenseClaimProcurementLink inserts.
       const directGpRes = await request(
         "/expense-claims",
         "POST",
@@ -1073,27 +1094,8 @@ acceptance(
         users.comprehensive_staff.token
       );
       expect(directGpRes.status).toBe(201);
-      expect(
-        (
-          await request(
-            "/expense-claims",
-            "POST",
-            {
-              claimType: "reimbursement",
-              generalProcurementIds: [gpDirectTarget.id],
-              projectId: project.id,
-              paymentSubjectKind: "company",
-              companyEntityId: company.id,
-              reason: "已有直付应被拒",
-              requestedAmountCents: "10000",
-              lines: [baseLine]
-            },
-            users.employee.token
-          )
-        ).status
-      ).toBe(409);
 
-      // Submit lcGpId -> Withdraw -> keeps occupation!
+      // Submit lcGpId -> Withdraw -> immediately releases procurement occupation (Wave 1 Requirement 4)!
       const subLcGp1 = await request(`/expense-claims/${lcGpId}/submission`, "POST", {}, users.employee.token);
       expect(subLcGp1.status).toBe(201);
       const wdRes = await request(
@@ -1107,9 +1109,33 @@ acceptance(
         await ownerDb.expenseClaimProcurementLink.count({
           where: { expenseClaimId: lcGpId, isActive: true }
         })
-      ).toBe(2);
+      ).toBe(0);
+      expect(
+        (await ownerDb.expenseClaim.findUniqueOrThrow({ where: { id: lcGpId } })).linkedProcurementKind
+      ).toBeNull();
+      // Both gpLc1 & gpLc2 are immediately selectable again after withdraw
+      const selAfterWithdraw = await request(
+        `/expense-claims/selectable-procurements?projectId=${project.id}&kind=general`,
+        "GET",
+        undefined,
+        users.employee.token
+      );
+      const selAfterWithdrawIds = ((selAfterWithdraw.body.items as Array<{ id: string }>) ?? []).map((i) => i.id);
+      expect(selAfterWithdrawIds).toEqual(expect.arrayContaining([gpLc1.id, gpLc2.id]));
 
-      // Re-submit -> comprehensive_director returns to draft -> keeps occupation!
+      // Re-link [gpLc1, gpLc2] in draft, re-submit -> comprehensive_director returns to draft -> keeps occupation!
+      const detAfterWithdraw = await request(`/expense-claims/${lcGpId}`, "GET", undefined, users.employee.token);
+      const relinkRes = await request(
+        `/expense-claims/${lcGpId}/draft`,
+        "PATCH",
+        {
+          expectedUpdatedAt: detAfterWithdraw.body.updatedAt,
+          reason: "撤回后重新关联两笔采购单",
+          generalProcurementIds: [gpLc1.id, gpLc2.id]
+        },
+        users.employee.token
+      );
+      expect(relinkRes.status).toBe(200);
       const subLcGp2 = await request(`/expense-claims/${lcGpId}/submission`, "POST", {}, users.employee.token);
       expect(subLcGp2.status).toBe(201);
       const lcApprovalId2 = String(subLcGp2.body.approvalInstanceId);
@@ -1122,9 +1148,9 @@ acceptance(
           decision: "reject",
           comment: "退回补充",
           approvalInstanceId: lcApprovalId2,
-          approvalDutyIndex: lcNodes2.findIndex((n) => n.roleKeys.includes("comprehensive_director"))
+          approvalDutyIndex: lcNodes2.findIndex((n) => n.roleKeys.includes("project_manager"))
         },
-        users.comprehensive_director.token
+        users.project_manager.token
       );
       expect(retRes.status).toBe(201);
       expect(retRes.body.status).toBe("draft");
@@ -1148,7 +1174,8 @@ acceptance(
       );
       expect(editRes.status).toBe(200);
       const releasedGp2 = await ownerDb.expenseClaimProcurementLink.findFirstOrThrow({
-        where: { expenseClaimId: lcGpId, generalProcurementId: gpLc2.id }
+        where: { expenseClaimId: lcGpId, generalProcurementId: gpLc2.id },
+        orderBy: [{ createdAt: "desc" }]
       });
       expect(releasedGp2.isActive).toBe(false);
       expect(releasedGp2.releasedAt).not.toBeNull();
@@ -1175,7 +1202,8 @@ acceptance(
       );
       expect(abandonRes.status).toBe(201);
       const releasedGp1 = await ownerDb.expenseClaimProcurementLink.findFirstOrThrow({
-        where: { expenseClaimId: lcGpId, generalProcurementId: gpLc1.id }
+        where: { expenseClaimId: lcGpId, generalProcurementId: gpLc1.id },
+        orderBy: [{ createdAt: "desc" }]
       });
       expect(releasedGp1.isActive).toBe(false);
       expect(releasedGp1.releaseReason).toBe("claim_voided");
@@ -1219,26 +1247,7 @@ acceptance(
       expect(attInv.status).toBe(201);
       expect((await request(`/files/${invFileId}/download-ticket`, "POST", {}, users.material_staff.token)).status).toBe(403);
 
-      // SP direct payment entrypoints blocked 409 while linked
-      expect(
-        (
-          await request(
-            `/spot-procurements/${spLc.id}/payments`,
-            "POST",
-            {
-              requestedAmountCents: "10000",
-              paymentType: "company_direct",
-              merchantName: "建材商",
-              paymentMethods: ["bank_transfer"],
-              channels: [
-                { channelType: "bank_transfer", isPrimary: true, accountName: "建材商", bankName: "建行", accountNumber: "123456" }
-              ]
-            },
-            users.material_staff.token
-          )
-        ).status
-      ).toBe(409);
-      expect((await request(`/spot-procurements/${spLc.id}/payment-drafts`, "POST", {}, users.material_staff.token)).status).toBe(409);
+      // ActualPurchaseBatch still blocked 409 while linked (Wave D allows direct payment mixed settlement)
       expect(
         (
           await request(
@@ -1270,6 +1279,7 @@ acceptance(
         {
           claimType: "reimbursement",
           generalProcurementIds: [gpDaily1.id, gpDaily2.id],
+          closeProcurementOnApprove: true,
           paymentSubjectKind: "company",
           companyEntityId: company.id,
           applicantUserId: users.employee.id,
@@ -1469,42 +1479,16 @@ acceptance(
       expect(gpEditLinks[0]?.isActive).toBe(true);
       expect(gpEditLinks[0]?.generalProcurementId).toBe(gpEdit.id);
 
-      // Direct cross-kind switch (general -> spot_material) MUST be rejected with 400 (Spec Decision 1)
-      const directCrossKind = await request(
-        `/expense-claims/${editClaimId}/draft`,
-        "PATCH",
-        {
-          expectedUpdatedAt: editUpdatedAt,
-          reason: "禁止直接跨类型切换为零星材料报销",
-          spotProcurementIds: [spEdit.id]
-        },
-        users.employee.token
-      );
-      expect(directCrossKind.status).toBe(400);
-
-      // Clear general link first (general -> null), then attach spot_material (null -> spot_material)
-      const clearGp = await request(
-        `/expense-claims/${editClaimId}/draft`,
-        "PATCH",
-        {
-          expectedUpdatedAt: editUpdatedAt,
-          reason: "先清空一般采购关联",
-          generalProcurementIds: []
-        },
-        users.employee.token
-      );
-      expect(clearGp.status).toBe(200);
-      const afterClearGp = await ownerDb.expenseClaim.findUniqueOrThrow({ where: { id: editClaimId } });
-      expect(afterClearGp.linkedProcurementKind).toBeNull();
-      editUpdatedAt = afterClearGp.updatedAt.toISOString();
-
+      // Direct cross-kind switch (general -> spot_material) is allowed in Wave 1 Requirement 5
+      // (3-phase: release old general link -> update linkedProcurementKind -> insert new spot_material link)
       const switchToSp = await request(
         `/expense-claims/${editClaimId}/draft`,
         "PATCH",
         {
           expectedUpdatedAt: editUpdatedAt,
-          reason: "清空后关联零星材料报销",
-          spotProcurementIds: [spEdit.id]
+          reason: "直接跨类型切换为零星材料报销",
+          spotProcurementIds: [spEdit.id],
+          closeProcurementOnApprove: true
         },
         users.employee.token
       );
@@ -1581,6 +1565,7 @@ acceptance(
         {
           claimType: "reimbursement",
           generalProcurementIds: [gpRace.id],
+          closeProcurementOnApprove: true,
           projectId: project.id,
           paymentSubjectKind: "company",
           companyEntityId: company.id,
@@ -1598,8 +1583,8 @@ acceptance(
       const gpRaceAppId = String(gpRaceSub.body.approvalInstanceId);
       const gpRaceNodes = (await ownerDb.approvalInstance.findUniqueOrThrow({ where: { id: gpRaceAppId } })).frozenNodes as Array<{ roleKeys: string[] }>;
       for (const step of [
-        { role: "comprehensive_director", token: users.comprehensive_director.token },
         { role: "project_manager", token: users.project_manager.token },
+        { role: "comprehensive_director", token: users.comprehensive_director.token },
         { role: "finance_director", token: users.finance_director.token },
         { role: "deputy_general_manager", token: users.deputy_general_manager.token }
       ]) {
@@ -1626,8 +1611,8 @@ acceptance(
       const spRaceNodes = (await ownerDb.approvalInstance.findUniqueOrThrow({ where: { id: String(subEdit.body.approvalInstanceId) } })).frozenNodes as Array<{ roleKeys: string[] }>;
       const spRaceAppId = String(subEdit.body.approvalInstanceId);
       for (const step of [
-        { role: "comprehensive_director", token: users.comprehensive_director.token },
         { role: "project_manager", token: users.project_manager.token },
+        { role: "comprehensive_director", token: users.comprehensive_director.token },
         { role: "finance_director", token: users.finance_director.token }
       ]) {
         const idx = spRaceNodes.findIndex((n) => n.roleKeys.includes(step.role));

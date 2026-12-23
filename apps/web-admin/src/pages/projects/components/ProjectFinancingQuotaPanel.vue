@@ -54,6 +54,18 @@
         :message="terminationLaunchError"
         class="request-alert"
       />
+      <t-alert
+        v-if="draftActionNotice"
+        theme="success"
+        :message="draftActionNotice"
+        class="request-alert"
+      />
+      <t-alert
+        v-if="draftActionError"
+        theme="error"
+        :message="draftActionError"
+        class="request-alert"
+      />
 
       <div class="summary-grid">
         <div class="summary-item">
@@ -189,6 +201,36 @@
               @click="openTermination(row)"
             >
               终止额度
+            </t-button>
+            <t-button
+              v-if="row.canWithdrawApproval"
+              size="small"
+              theme="warning"
+              variant="text"
+              :disabled="reviewBusy || terminationBusy || draftActionBusy"
+              @click="openWithdrawDialog(row)"
+            >
+              撤回审批
+            </t-button>
+            <t-button
+              v-if="row.canEditDraft"
+              size="small"
+              theme="primary"
+              variant="text"
+              :disabled="reviewBusy || terminationBusy || draftActionBusy"
+              @click="openDraftEditDialog(row)"
+            >
+              编辑草稿
+            </t-button>
+            <t-button
+              v-if="row.canAbandonDraft"
+              size="small"
+              theme="danger"
+              variant="text"
+              :disabled="reviewBusy || terminationBusy || draftActionBusy"
+              @click="openAbandonDialog(row)"
+            >
+              放弃申请
             </t-button>
           </div>
         </template>
@@ -487,6 +529,140 @@
         />
       </div>
     </t-dialog>
+
+    <t-dialog
+      v-model:visible="withdrawDialogVisible"
+      header="撤回垫资额度审批"
+      width="min(520px, calc(100vw - 32px))"
+      :confirm-btn="{ content: '确认撤回', theme: 'warning', loading: draftActionBusy }"
+      cancel-btn="取消"
+      :close-btn="!draftActionBusy"
+      :close-on-esc-keydown="!draftActionBusy"
+      :close-on-overlay-click="false"
+      @confirm="confirmWithdrawQuota"
+      @close="closeWithdrawDialog"
+      @cancel="closeWithdrawDialog"
+    >
+      <div class="review-form">
+        <p>撤回后该垫资额度申请将退回草稿状态，您可修改金额、事由或有效期后重新提交，或选择放弃申请。</p>
+        <label>
+          <span>撤回原因（选填）</span>
+          <t-textarea
+            v-model="withdrawReason"
+            :disabled="draftActionBusy"
+            :maxlength="500"
+            :autosize="{ minRows: 2, maxRows: 4 }"
+            placeholder="可留空"
+          />
+        </label>
+        <t-alert
+          v-if="draftDialogError"
+          theme="error"
+          :message="draftDialogError"
+        />
+      </div>
+    </t-dialog>
+
+    <t-dialog
+      v-model:visible="draftEditDialogVisible"
+      header="编辑垫资额度草稿"
+      width="min(560px, calc(100vw - 32px))"
+      :footer="false"
+      :close-btn="!draftActionBusy"
+      :close-on-esc-keydown="!draftActionBusy"
+      :close-on-overlay-click="false"
+      @close="closeDraftEditDialog"
+    >
+      <div class="review-form">
+        <label>
+          <span>申请额度金额（元） <b aria-hidden="true">*</b></span>
+          <t-input
+            v-model="draftEditForm.amountYuan"
+            :disabled="draftActionBusy"
+            placeholder="例如：50000.00"
+          />
+        </label>
+        <label>
+          <span>申请事由 <b aria-hidden="true">*</b></span>
+          <t-textarea
+            v-model="draftEditForm.reason"
+            :disabled="draftActionBusy"
+            :maxlength="500"
+            :autosize="{ minRows: 2, maxRows: 5 }"
+            placeholder="请填写申请垫资额度的原因"
+          />
+        </label>
+        <label>
+          <span>有效期（选填，YYYY-MM-DD，留空为长期有效）</span>
+          <t-input
+            v-model="draftEditForm.validUntil"
+            :disabled="draftActionBusy"
+            placeholder="例如：2027-12-31"
+          />
+        </label>
+        <t-alert
+          v-if="draftDialogError"
+          theme="error"
+          :message="draftDialogError"
+        />
+        <div class="quota-actions">
+          <t-button
+            variant="outline"
+            :loading="draftActionBusy"
+            @click="submitDraftEdit(false)"
+          >
+            保存草稿
+          </t-button>
+          <t-button
+            theme="primary"
+            :loading="draftActionBusy"
+            @click="submitDraftEdit(true)"
+          >
+            保存并重新提交
+          </t-button>
+          <t-button
+            variant="text"
+            :disabled="draftActionBusy"
+            @click="closeDraftEditDialog"
+          >
+            取消
+          </t-button>
+        </div>
+      </div>
+    </t-dialog>
+
+    <t-dialog
+      v-model:visible="abandonDialogVisible"
+      header="放弃垫资额度草稿"
+      width="min(520px, calc(100vw - 32px))"
+      :confirm-btn="{ content: '确认放弃', theme: 'danger', loading: draftActionBusy }"
+      cancel-btn="取消"
+      :close-btn="!draftActionBusy"
+      :close-on-esc-keydown="!draftActionBusy"
+      :close-on-overlay-click="false"
+      @confirm="confirmAbandonQuota"
+      @close="closeAbandonDialog"
+      @cancel="closeAbandonDialog"
+    >
+      <div class="review-form">
+        <p>放弃后该草稿将转为「已放弃」终态，不可再编辑或重新提交，确认放弃？</p>
+        <label>
+          <span>放弃原因（选填）</span>
+          <t-textarea
+            v-model="abandonReason"
+            :disabled="draftActionBusy"
+            :maxlength="500"
+            :autosize="{ minRows: 2, maxRows: 4 }"
+            placeholder="可留空"
+          />
+        </label>
+        <t-alert
+          v-if="draftDialogError"
+          theme="error"
+          :message="draftDialogError"
+        />
+      </div>
+    </t-dialog>
   </section>
 </template>
 
@@ -522,8 +698,9 @@ import {
   shallowRef,
   watch
 } from "vue";
-import { centsTextToYuanText } from "../../../lib/money";
+import { centsTextToInputYuanText, centsTextToYuanText, yuanTextToCentsText } from "../../../lib/money";
 import {
+  abandonProjectFinancingQuota,
   createProjectFinancingQuotaTerminationExecutionState,
   createProjectFinancingQuotaTerminationAttemptState,
   createProjectFinancingQuotaReviewExecutionState,
@@ -532,8 +709,12 @@ import {
   executeProjectFinancingQuotaTerminationAction,
   fetchProjectFinancingQuotaTerminationCapability,
   fetchProjectFinancingQuotaReviewCapability,
+  fetchProjectFinancingQuotaWorkbench,
+  resubmitProjectFinancingQuota,
   reviewActionEnabled,
   terminateActionEnabled,
+  updateProjectFinancingQuotaDraft,
+  withdrawProjectFinancingQuota,
   type ProjectFinancingQuotaActionReadModel,
   type ProjectFinancingQuotaPendingDuty,
   type ProjectFinancingQuotaReviewAttemptState,
@@ -639,6 +820,19 @@ const selectedFinancingQuotaTerminationAction = shallowRef<
 >(null);
 const terminationArmed = ref(false);
 const approvalProgressQuotaId = ref("");
+const draftActionBusy = ref(false);
+const draftActionNotice = ref("");
+const draftActionError = ref("");
+const draftDialogError = ref("");
+const withdrawDialogVisible = ref(false);
+const withdrawTarget = ref<ProjectFinancingQuotaRowReadModel | null>(null);
+const withdrawReason = ref("");
+const draftEditDialogVisible = ref(false);
+const draftEditTarget = ref<ProjectFinancingQuotaRowReadModel | null>(null);
+const draftEditForm = ref({ amountYuan: "", reason: "", validUntil: "" });
+const abandonDialogVisible = ref(false);
+const abandonTarget = ref<ProjectFinancingQuotaRowReadModel | null>(null);
+const abandonReason = ref("");
 const activePendingQuota = computed(
   () => props.workbench.rows.find((row) => row.status === "approval_pending") ?? null
 );
@@ -698,6 +892,15 @@ watch(
     clearTerminationSelection();
     terminationLaunchError.value = "";
     terminationNotice.value = "";
+    draftActionNotice.value = "";
+    draftActionError.value = "";
+    draftDialogError.value = "";
+    withdrawDialogVisible.value = false;
+    withdrawTarget.value = null;
+    draftEditDialogVisible.value = false;
+    draftEditTarget.value = null;
+    abandonDialogVisible.value = false;
+    abandonTarget.value = null;
     approvalProgressQuotaId.value = "";
   }
 );
@@ -1485,8 +1688,219 @@ function statusTheme(status: ProjectFinancingQuotaStatus, isExpired: boolean) {
     return "danger" as const;
   }
   if (status === "approved") return "success" as const;
-  if (status === "approval_pending") return "warning" as const;
+  if (status === "approval_pending" || status === "draft") return "warning" as const;
   return "default" as const;
+}
+
+function openWithdrawDialog(row: ProjectFinancingQuotaRowReadModel) {
+  if (draftActionBusy.value || !row.canWithdrawApproval) return;
+  withdrawTarget.value = row;
+  withdrawReason.value = "";
+  draftDialogError.value = "";
+  draftActionError.value = "";
+  draftActionNotice.value = "";
+  withdrawDialogVisible.value = true;
+}
+
+function closeWithdrawDialog() {
+  if (draftActionBusy.value) return;
+  withdrawDialogVisible.value = false;
+  withdrawTarget.value = null;
+  withdrawReason.value = "";
+  draftDialogError.value = "";
+}
+
+async function withdrawProjectFinancingQuotaWithCapability(
+  projectId: string,
+  quotaId: string,
+  payload: Parameters<typeof withdrawProjectFinancingQuota>[2]
+) {
+  const capability = await fetchProjectFinancingQuotaWorkbench(projectId);
+  const operationAllowed = capability.canWithdrawAny;
+  if (!operationAllowed) throw new Error("当前账号无权撤回垫资额度审批");
+  return withdrawProjectFinancingQuota(projectId, quotaId, payload);
+}
+
+async function updateProjectFinancingQuotaDraftWithCapability(
+  projectId: string,
+  quotaId: string,
+  payload: Parameters<typeof updateProjectFinancingQuotaDraft>[2]
+) {
+  const capability = await fetchProjectFinancingQuotaWorkbench(projectId);
+  const operationAllowed = capability.canEditAnyDraft;
+  if (!operationAllowed) throw new Error("当前账号无权编辑垫资额度草稿");
+  return updateProjectFinancingQuotaDraft(projectId, quotaId, payload);
+}
+
+async function resubmitProjectFinancingQuotaWithCapability(
+  projectId: string,
+  quotaId: string,
+  payload: Parameters<typeof resubmitProjectFinancingQuota>[2]
+) {
+  const capability = await fetchProjectFinancingQuotaWorkbench(projectId);
+  const operationAllowed = capability.canResubmitAnyDraft;
+  if (!operationAllowed) throw new Error("当前账号无权重新提交垫资额度草稿");
+  return resubmitProjectFinancingQuota(projectId, quotaId, payload);
+}
+
+async function abandonProjectFinancingQuotaWithCapability(
+  projectId: string,
+  quotaId: string,
+  payload: Parameters<typeof abandonProjectFinancingQuota>[2]
+) {
+  const capability = await fetchProjectFinancingQuotaWorkbench(projectId);
+  const operationAllowed = capability.canAbandonAnyDraft;
+  if (!operationAllowed) throw new Error("当前账号无权放弃垫资额度草稿");
+  return abandonProjectFinancingQuota(projectId, quotaId, payload);
+}
+
+async function confirmWithdrawQuota() {
+  const target = withdrawTarget.value;
+  if (!target || draftActionBusy.value) return;
+  draftActionBusy.value = true;
+  draftDialogError.value = "";
+  try {
+    const reason = withdrawReason.value.trim();
+    const payload = reason ? { reason } : {};
+    await withdrawProjectFinancingQuotaWithCapability(
+      props.projectId,
+      target.id,
+      payload
+    );
+    const nextWorkbench = await fetchProjectFinancingQuotaWorkbench(props.projectId);
+    withdrawDialogVisible.value = false;
+    withdrawTarget.value = null;
+    withdrawReason.value = "";
+    draftActionNotice.value = "已撤回垫资额度审批并退回草稿，可编辑后重新提交或放弃申请。";
+    emit("updated", nextWorkbench);
+  } catch (error) {
+    draftDialogError.value = errorMessage(error, "撤回垫资额度审批失败");
+  } finally {
+    draftActionBusy.value = false;
+  }
+}
+
+function openDraftEditDialog(row: ProjectFinancingQuotaRowReadModel) {
+  if (draftActionBusy.value || !row.canEditDraft) return;
+  draftEditTarget.value = row;
+  draftEditForm.value = {
+    amountYuan: centsTextToInputYuanText(row.amountCents),
+    reason: row.reason,
+    validUntil: row.validUntil ? row.validUntil.slice(0, 10) : ""
+  };
+  draftDialogError.value = "";
+  draftActionError.value = "";
+  draftActionNotice.value = "";
+  draftEditDialogVisible.value = true;
+}
+
+function closeDraftEditDialog() {
+  if (draftActionBusy.value) return;
+  draftEditDialogVisible.value = false;
+  draftEditTarget.value = null;
+  draftDialogError.value = "";
+}
+
+async function submitDraftEdit(resubmit: boolean) {
+  const target = draftEditTarget.value;
+  if (!target || draftActionBusy.value) return;
+  let amountCents: string;
+  try {
+    amountCents = yuanTextToCentsText(draftEditForm.value.amountYuan.trim());
+  } catch {
+    draftDialogError.value = "请输入有效的申请额度金额";
+    return;
+  }
+  if (BigInt(amountCents) <= 0n) {
+    draftDialogError.value = "申请额度金额必须大于 0";
+    return;
+  }
+  const reason = draftEditForm.value.reason.trim();
+  if (!reason) {
+    draftDialogError.value = "请填写申请事由";
+    return;
+  }
+  const validUntil = draftEditForm.value.validUntil.trim() || null;
+  draftActionBusy.value = true;
+  draftDialogError.value = "";
+  try {
+    const draftPayload = {
+      amountCents,
+      reason,
+      validUntil
+    };
+    if (resubmit) {
+      await resubmitProjectFinancingQuotaWithCapability(
+        props.projectId,
+        target.id,
+        draftPayload
+      );
+    } else {
+      await updateProjectFinancingQuotaDraftWithCapability(
+        props.projectId,
+        target.id,
+        draftPayload
+      );
+    }
+    const nextWorkbench = await fetchProjectFinancingQuotaWorkbench(props.projectId);
+    draftEditDialogVisible.value = false;
+    draftEditTarget.value = null;
+    draftActionNotice.value = resubmit
+      ? "垫资额度草稿已重新提交审批，权威台账已刷新。"
+      : "垫资额度草稿已保存，权威台账已刷新。";
+    emit("updated", nextWorkbench);
+  } catch (error) {
+    draftDialogError.value = errorMessage(
+      error,
+      resubmit ? "重新提交垫资额度失败" : "保存垫资额度草稿失败"
+    );
+  } finally {
+    draftActionBusy.value = false;
+  }
+}
+
+function openAbandonDialog(row: ProjectFinancingQuotaRowReadModel) {
+  if (draftActionBusy.value || !row.canAbandonDraft) return;
+  abandonTarget.value = row;
+  abandonReason.value = "";
+  draftDialogError.value = "";
+  draftActionError.value = "";
+  draftActionNotice.value = "";
+  abandonDialogVisible.value = true;
+}
+
+function closeAbandonDialog() {
+  if (draftActionBusy.value) return;
+  abandonDialogVisible.value = false;
+  abandonTarget.value = null;
+  abandonReason.value = "";
+  draftDialogError.value = "";
+}
+
+async function confirmAbandonQuota() {
+  const target = abandonTarget.value;
+  if (!target || draftActionBusy.value) return;
+  draftActionBusy.value = true;
+  draftDialogError.value = "";
+  try {
+    const reason = abandonReason.value.trim();
+    const abandonPayload = reason ? { reason } : {};
+    await abandonProjectFinancingQuotaWithCapability(
+      props.projectId,
+      target.id,
+      abandonPayload
+    );
+    const nextWorkbench = await fetchProjectFinancingQuotaWorkbench(props.projectId);
+    abandonDialogVisible.value = false;
+    abandonTarget.value = null;
+    abandonReason.value = "";
+    draftActionNotice.value = "垫资额度草稿已放弃，权威台账已刷新。";
+    emit("updated", nextWorkbench);
+  } catch (error) {
+    draftDialogError.value = errorMessage(error, "放弃垫资额度草稿失败");
+  } finally {
+    draftActionBusy.value = false;
+  }
 }
 </script>
 

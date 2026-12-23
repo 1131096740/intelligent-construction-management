@@ -12,7 +12,7 @@ const APPROVAL_UPDATED_AT = new Date("2026-08-02T02:00:01.000Z");
 const WITHDRAWAL_COORDINATES: WithdrawalInput = {
   expectedContractUpdatedAt: CONTRACT_UPDATED_AT.toISOString(),
   expectedApprovalInstanceId: "approval-instance-1",
-  expectedNodeIndex: 1,
+  expectedNodeIndex: 0,
   expectedApprovalUpdatedAt: APPROVAL_UPDATED_AT.toISOString()
 };
 
@@ -22,13 +22,14 @@ function approvalInstance(
     applicantUserId: string;
     currentNodeIndex: number;
     status: string;
+    frozenNodes: unknown;
     updatedAt: Date;
   }> = {}
 ) {
   return {
     id: "approval-instance-1",
     applicantUserId: "applicant-1",
-    currentNodeIndex: 1,
+    currentNodeIndex: 0,
     status: "in_progress",
     frozenNodes: [],
     updatedAt: APPROVAL_UPDATED_AT,
@@ -171,7 +172,7 @@ describe("Contract approval withdrawal", () => {
 
   it.each([
     ["contract", { expectedContractUpdatedAt: "2026-08-02T01:59:59.000Z" }],
-    ["node", { expectedNodeIndex: 0 }],
+    ["node", { expectedNodeIndex: 1 }],
     ["approval", { expectedApprovalUpdatedAt: "2026-08-02T01:59:59.000Z" }]
   ])("rejects stale %s coordinates with a stable conflict and zero writes", async (_label, drift) => {
     const fixture = withdrawalFixture();
@@ -308,5 +309,31 @@ describe("Contract approval withdrawal", () => {
       "approvalInstance",
       "contractVersion"
     ]);
+  });
+
+  it("blocks withdrawal once any approver has already approved in the current round", async () => {
+    const approvedInstance = approvalInstance({ currentNodeIndex: 1 });
+    const fixture = withdrawalFixture({ expectedInstance: approvedInstance });
+
+    await expect(
+      fixture.withdraw({ ...WITHDRAWAL_COORDINATES, expectedNodeIndex: 1 })
+    ).rejects.toMatchObject({
+      status: 409,
+      message: "已有审批人同意，当前不可自行撤回，请联系后续审批人退回"
+    });
+    expectNoWithdrawalWrites(fixture);
+  });
+
+  it("blocks withdrawal when an approve action log exists even if currentNodeIndex is 0", async () => {
+    const fixture = withdrawalFixture();
+    (fixture.tx.approvalActionLog as Record<string, unknown>).findFirst = jest
+      .fn()
+      .mockResolvedValue({ id: "approve-log-1", action: "approve" });
+
+    await expect(fixture.withdraw(WITHDRAWAL_COORDINATES)).rejects.toMatchObject({
+      status: 409,
+      message: "已有审批人同意，当前不可自行撤回，请联系后续审批人退回"
+    });
+    expectNoWithdrawalWrites(fixture);
   });
 });

@@ -84,6 +84,7 @@ export interface SimpleContractWorkbench extends SimpleContractFiles {
   contract: { id: string; name: string; projectId: string; code?: string | null; temporaryCode?: string | null };
   version: {
     id: string;
+    versionNo?: number;
     status: string;
     changeType: string;
     draftRevision: number;
@@ -99,6 +100,7 @@ export interface SimpleContractWorkbench extends SimpleContractFiles {
   lastApprovalOutcome?: "rejected" | "withdrawn" | null;
 }
 export interface SimpleContractSave {
+  projectId?: string;
   form: Omit<SimpleContractForm, "partyA" | "partyB"> & { partyA?: SimpleContractParty; partyB?: SimpleContractParty };
   notionBill: NotionBillDocument;
 }

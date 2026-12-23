@@ -3994,4 +3994,106 @@ describe("PaymentReadService", () => {
     expect(labelInternals.allocationTypeLabel("unknown_alloc")).toBe("其他分摊/抵扣");
     expect(labelInternals.paymentPdfPurposeLabel("custom_internal_template")).toBe("付款归档 PDF");
   });
+
+  it("exposes serialV1 withdrawApprovalContext only to applicant before first approval, hides it from non-applicants and after approval, and re-exposes on resubmitted round", async () => {
+    const freshSerialNodes = [
+      { name: "项目经理", mode: "any", roleKeys: ["project_manager"], approvedRoleKeys: [], protocolVersion: 1, executionMode: "serial" },
+      { name: "财务主管", mode: "any", roleKeys: ["finance_director"], approvedRoleKeys: [], protocolVersion: 1, executionMode: "serial" }
+    ];
+    const buildSerialDetailService = (opts: {
+      instanceId?: string;
+      currentNodeIndex?: number;
+      frozenNodes?: unknown;
+      approveLog?: { id: string; action: string; actorUserId?: string; createdAt: Date } | null;
+      roleKeys?: string[];
+    } = {}) => {
+      const approval = {
+        id: opts.instanceId ?? "serial-round-1",
+        flowType: "payment.approve",
+        businessType: "payment_request",
+        businessId: "payment-serial-1",
+        status: "in_progress",
+        currentNodeIndex: opts.currentNodeIndex ?? 0,
+        frozenNodes: opts.frozenNodes ?? freshSerialNodes,
+        applicantUserId: "applicant-1",
+        createdAt: new Date("2026-12-23T01:00:00.000Z"),
+        updatedAt: new Date("2026-12-23T01:00:00.000Z")
+      };
+      const prisma = {
+        $queryRaw: jest.fn().mockResolvedValue([{ id: approval.id }]),
+        paymentRequest: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: "payment-serial-1",
+            projectId: "project-1",
+            contractId: "contract-1",
+            contractVersionId: "contract-version-1",
+            settlementId: "settlement-1",
+            paymentTermsVersionId: "terms-version-1",
+            paymentTermsStageId: null,
+            paymentPlanId: null,
+            code: "FK-SER-READ-1",
+            status: "approval_pending",
+            requestedAmountCents: 10_000n,
+            approvedAmountCents: null,
+            paidAmountCents: 0n,
+            updatedAt: new Date("2026-12-23T01:00:00.000Z")
+          })
+        },
+        project: { findUnique: jest.fn().mockResolvedValue({ id: "project-1", code: "PRJ-1", name: "测试项目" }) },
+        contract: { findUnique: jest.fn().mockResolvedValue({ id: "contract-1", code: "HT-1", name: "测试合同" }) },
+        settlement: { findUnique: jest.fn().mockResolvedValue({ id: "settlement-1", code: "JS-1", periodLabel: "本期", status: "effective" }) },
+        contractVersion: { findUnique: jest.fn().mockResolvedValue({ id: "contract-version-1", versionNo: 1 }) },
+        paymentTermsVersion: { findUnique: jest.fn().mockResolvedValue({ id: "terms-version-1", versionNo: 1 }) },
+        paymentTermsStage: { findFirst: jest.fn().mockResolvedValue(null) },
+        paymentExecution: { findMany: jest.fn().mockResolvedValue([]) },
+        financeRecord: { findMany: jest.fn().mockResolvedValue([]) },
+        paymentExecutionAllocation: { findMany: jest.fn().mockResolvedValue([]) },
+        approvalInstance: {
+          findFirst: jest.fn().mockResolvedValue(approval),
+          findMany: jest.fn().mockResolvedValue([approval])
+        },
+        approvalActionLog: {
+          findFirst: jest.fn().mockResolvedValue(opts.approveLog ?? null),
+          findMany: jest.fn().mockResolvedValue(opts.approveLog ? [opts.approveLog] : [])
+        },
+        user: { findMany: jest.fn().mockResolvedValue([]) }
+      };
+      const projectVisibility = {
+        effectiveRoleKeys: jest.fn().mockResolvedValue(opts.roleKeys ?? ["contract_staff"])
+      };
+      return new PaymentReadService(withSignedAgreementLookup(prisma), projectVisibility as never);
+    };
+
+    // 1. Applicant before first approval -> gets withdrawApprovalContext and enabled withdraw_approval
+    const applicantDetail = await buildSerialDetailService().getDetail("payment-serial-1", undefined, "applicant-1");
+    expect(applicantDetail.withdrawApprovalContext).toEqual({ expectedApprovalInstanceId: "serial-round-1" });
+    expect(applicantDetail.availableActions.find((a) => a.key === "withdraw_approval")?.enabled).toBe(true);
+
+    // 2. Non-applicant even with payment.create role (contract_director) -> no withdrawApprovalContext and disabled withdraw_approval
+    const otherDetail = await buildSerialDetailService({ roleKeys: ["contract_director"] }).getDetail("payment-serial-1", undefined, "other-director");
+    expect(otherDetail.withdrawApprovalContext).toBeUndefined();
+    expect(otherDetail.availableActions.find((a) => a.key === "withdraw_approval")?.enabled).toBe(false);
+
+    // 3. Applicant after first approver approved -> no withdrawApprovalContext and disabled withdraw_approval
+    const afterApprovalDetail = await buildSerialDetailService({
+      currentNodeIndex: 1,
+      frozenNodes: [
+        { ...freshSerialNodes[0], approvedRoleKeys: ["project_manager"] },
+        freshSerialNodes[1]
+      ],
+      approveLog: {
+        id: "log-approve-1",
+        action: "approve",
+        actorUserId: "pm-1",
+        createdAt: new Date("2026-12-23T01:05:00.000Z")
+      }
+    }).getDetail("payment-serial-1", undefined, "applicant-1");
+    expect(afterApprovalDetail.withdrawApprovalContext).toBeUndefined();
+    expect(afterApprovalDetail.availableActions.find((a) => a.key === "withdraw_approval")?.enabled).toBe(false);
+
+    // 4. Fresh resubmitted round -> applicant gets new withdrawApprovalContext again
+    const resubmittedDetail = await buildSerialDetailService({ instanceId: "serial-round-2" }).getDetail("payment-serial-1", undefined, "applicant-1");
+    expect(resubmittedDetail.withdrawApprovalContext).toEqual({ expectedApprovalInstanceId: "serial-round-2" });
+    expect(resubmittedDetail.availableActions.find((a) => a.key === "withdraw_approval")?.enabled).toBe(true);
+  });
 });

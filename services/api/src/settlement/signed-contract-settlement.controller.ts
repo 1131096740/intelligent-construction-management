@@ -49,6 +49,12 @@ class UpdateSignedSettlementDto extends SaveSignedSettlementDto {
   @IsInt({ message: "结算版本号必须是整数" })
   @Min(1, { message: "结算版本号无效" })
   revision!: number;
+
+  @IsOptional()
+  @IsString({ message: "目标项目编号格式不正确" })
+  @IsNotEmpty({ message: "目标项目编号不能为空" })
+  @MaxLength(128, { message: "目标项目编号过长" })
+  targetProjectId?: string;
 }
 
 class DeleteSignedSettlementDto {

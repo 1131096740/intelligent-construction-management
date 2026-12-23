@@ -6,6 +6,7 @@ export const FUND_EXECUTION_COMMAND_ACTIONS = [
   "update_case",
   "submit_case",
   "return_case",
+  "withdraw_case",
   "confirm_case"
 ] as const;
 

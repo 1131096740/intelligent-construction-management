@@ -29,6 +29,7 @@ import { ApprovalFormService } from "../approval/approval-form.service";
 import { isSuperAdminUser } from "../approval/approval-review-identity";
 import { assertOrdinaryApplicantCannotReview, confirmApprovalSelfReview } from "../approval/approval-self-review";
 import { snapshotApprovalSignature , withApprovalIdentity } from "../approval/approval-signature-snapshot";
+import { assertCanWithdrawApprovalInstanceBeforeFirstApproval } from "../approval/approval-withdrawal-guard";
 import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../database/prisma.service";
 import {
@@ -334,6 +335,40 @@ export class SpotProcurementApplicationService {
         const version = await this.requireLockedCurrentVersion(tx, procurement);
         this.assertEditableDraft(procurement, version);
         const actorRoles = await this.requireDraftOwnerRole(tx, procurement, actorUserId);
+        const requestedProjectId = input.projectId?.trim();
+        const isSwitchingProject = Boolean(
+          requestedProjectId && requestedProjectId !== procurement.projectId
+        );
+        if (isSwitchingProject) {
+          const approvedVersion =
+            typeof tx.spotProcurementVersion?.findFirst === "function"
+              ? await tx.spotProcurementVersion.findFirst({
+                  where: { procurementId: procurement.id, status: "approved" },
+                  select: { id: true }
+                })
+              : null;
+          if (approvedVersion) {
+            throw new ConflictException("已审批生效后的采购变更草稿不可修改所属项目");
+          }
+          this.pilot.assertEnabled(requestedProjectId!);
+          await this.requireActiveProject(tx, requestedProjectId!, true);
+          const targetRoles = await this.loadActorRoleKeys(
+            tx,
+            actorUserId,
+            requestedProjectId!
+          );
+          this.requireAnyRole(
+            await currentSpotMaterialRoleKeys(tx, actorUserId, targetRoles),
+            CREATE_ROLES,
+            "当前账号在目标项目不具备零星材料采购创建权限"
+          );
+          await this.requireCurrentPurchaser(
+            tx,
+            actorUserId,
+            requestedProjectId!,
+            targetRoles
+          );
+        }
         const currentFacts =
           await this.requireCanonicalRealApplicationFacts(
             tx,
@@ -368,6 +403,17 @@ export class SpotProcurementApplicationService {
         );
         this.requireDraftRevision(version, input);
         this.requirePreparedProtocol(version, prepared);
+        let effectiveProcurement = procurement;
+        if (isSwitchingProject) {
+          await tx.spotProcurement.update({
+            where: { id: procurement.id },
+            data: { projectId: requestedProjectId! }
+          });
+          effectiveProcurement = {
+            ...procurement,
+            projectId: requestedProjectId!
+          };
+        }
         await tx.spotProcurementVersion.update({
           where: { id: version.id },
           data: { ...this.versionUpdateData(prepared), ...(version.requestProtocolVersion === 2 ? {draftRevision: version.draftRevision! + 1} : {}) }
@@ -376,7 +422,7 @@ export class SpotProcurementApplicationService {
         await this.validateApplicationEntryDraft(
           tx,
           actorUserId,
-          procurement,
+          effectiveProcurement,
           { ...version, ...this.versionUpdateData(prepared) },
           await this.loadFrozenVersionFacts(tx, version.id),
           input.entryDefinitionVersions
@@ -386,9 +432,18 @@ export class SpotProcurementApplicationService {
           action: "spot_procurement.draft.update",
           businessType: SPOT_PROCUREMENT_BUSINESS_TYPES.application,
           businessId: version.id,
-          metadata: { procurementId, versionNo: version.versionNo }
+          metadata: {
+            procurementId,
+            versionNo: version.versionNo,
+            ...(isSwitchingProject
+              ? {
+                  previousProjectId: procurement.projectId,
+                  projectId: requestedProjectId!
+                }
+              : {})
+          }
         });
-        return this.applicationReadModel(procurement, {
+        return this.applicationReadModel(effectiveProcurement, {
           ...version,
           ...this.versionUpdateData(prepared),
           ...(version.requestProtocolVersion === 2 ? {draftRevision: version.draftRevision! + 1} : {})
@@ -511,6 +566,7 @@ export class SpotProcurementApplicationService {
             "采购审批坐标已变化，请刷新页面后重试"
           );
         }
+        await assertCanWithdrawApprovalInstanceBeforeFirstApproval(tx, approval);
         const revisionFacts =
           await this.requireCanonicalRealApplicationFacts(
             tx,
@@ -518,9 +574,10 @@ export class SpotProcurementApplicationService {
             version,
             { requireNoDownstreamFacts: true }
           );
+        const withdrawReason = input.reason?.trim() || "申请人撤回采购审批";
         await tx.approvalInstance.update({ where: { id: approval.id }, data: { status: "withdrawn" } });
         await tx.approvalActionLog.create({
-          data: { approvalInstanceId: approval.id, action: "withdraw", actorUserId, comment: "申请人撤回采购审批" }
+          data: { approvalInstanceId: approval.id, action: "withdraw", actorUserId, comment: withdrawReason }
         });
         const draft = await this.createRevisionFromVersion(
           tx,
@@ -528,7 +585,7 @@ export class SpotProcurementApplicationService {
           version,
           actorUserId,
           "withdrawn",
-          "申请人撤回采购审批",
+          withdrawReason,
           revisionFacts
         );
         await this.audit.record(tx, {

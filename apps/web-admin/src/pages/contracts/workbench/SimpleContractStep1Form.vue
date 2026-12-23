@@ -10,9 +10,10 @@
             :model-value="projectId"
             :options="projects"
             filterable
-            :disabled="disabled || Boolean(versionId) || projectLocked"
+            :disabled="disabled || projectLocked"
             placeholder="请选择项目"
-            @change="(value: unknown) => $emit('scope-change', String(value ?? ''), form.contractRelationship)"
+            data-testid="simple-contract-project-select"
+            @change="onProjectSelectChange"
           />
         </label>
         <label><span class="field-label">合同类型<span class="required-mark" aria-hidden="true">*</span></span>
@@ -429,6 +430,23 @@
         @remove="$emit('remove', $event)"
       />
     </t-card>
+
+    <t-dialog
+      v-model:visible="projectSwitchDialogVisible"
+      header="确认切换所属项目"
+      width="min(92vw, 480px)"
+      :confirm-btn="{ content: '确认切换', theme: 'warning' }"
+      cancel-btn="取消"
+      :close-on-overlay-click="false"
+      data-testid="simple-contract-project-switch-dialog"
+      @confirm="confirmProjectSwitch"
+      @cancel="cancelProjectSwitch"
+      @close="cancelProjectSwitch"
+    >
+      <p>
+        切换所属项目将清空原项目专属的我方参与公司选择并重新拉取目标项目主体与配置，确认切换？
+      </p>
+    </t-dialog>
   </div>
 </template>
 
@@ -478,7 +496,7 @@ const props = defineProps<{
   mode?: "new_contract" | "takeover";
   isSelfOperatedProject?: boolean;
 }>();
-defineEmits<{
+const emit = defineEmits<{
   "scope-change": [project: string, relationship: SimpleContractForm["contractRelationship"]];
   "import-bill": [file: File];
   "export-bill": [];
@@ -487,7 +505,41 @@ defineEmits<{
 }>();
 const form = defineModel<SimpleContractForm>("form", { required: true });
 const bill = defineModel<NotionBillDocument>("bill", { required: true });
+const projectSwitchDialogVisible = ref(false);
+const pendingProjectId = ref("");
 const isUpward = computed(() => form.value.contractRelationship === "upward");
+
+function onProjectSelectChange(rawValue: unknown) {
+  const nextProjectId = String(rawValue ?? "");
+  if (nextProjectId === props.projectId) return;
+  const shouldConfirm = Boolean(
+    props.projectId &&
+      nextProjectId &&
+      (props.versionId ||
+        form.value.partyA.name.trim() ||
+        form.value.partyA.companyId ||
+        (isUpward.value && (form.value.partyB.name.trim() || form.value.partyB.companyId)))
+  );
+  if (shouldConfirm) {
+    pendingProjectId.value = nextProjectId;
+    projectSwitchDialogVisible.value = true;
+    return;
+  }
+  emit("scope-change", nextProjectId, form.value.contractRelationship);
+}
+
+function cancelProjectSwitch() {
+  projectSwitchDialogVisible.value = false;
+  pendingProjectId.value = "";
+}
+
+function confirmProjectSwitch() {
+  const nextProjectId = pendingProjectId.value;
+  projectSwitchDialogVisible.value = false;
+  pendingProjectId.value = "";
+  if (!nextProjectId || nextProjectId === props.projectId) return;
+  emit("scope-change", nextProjectId, form.value.contractRelationship);
+}
 const relationships = computed(() => {
   if (props.mode !== "takeover") {
     return [{ label: "表内我方签约", value: "in_ledger" }];

@@ -336,10 +336,41 @@ export class ContractSimpleWorkbenchService {
         const draft = recordValue(version.draftData);
         const originalLink = readSimpleOriginalContractLink(draft);
         const hasOriginalContract = Boolean(originalLink?.id);
+        const requestedProjectId = simpleText(body.projectId);
+        const isSwitchingProject = Boolean(
+          requestedProjectId && requestedProjectId !== contract.projectId
+        );
+        if (isSwitchingProject) {
+          if (
+            version.versionNo !== 1 ||
+            derived ||
+            hasOriginalContract ||
+            form.contractTypeKey === "change_supplement"
+          ) {
+            throw new BadRequestException("变更补充协议或后续修订版本不可修改所属项目");
+          }
+          if (!(await hasSimpleWorkbenchRole(tx, this.visibility, actor, requestedProjectId))) {
+            throw new ForbiddenException("当前账号无权在目标项目编辑或迁入合同草稿");
+          }
+          const targetProject = await tx.project.findUnique({
+            where: { id: requestedProjectId },
+            select: { isActive: true, contractingMode: true }
+          });
+          if (!targetProject?.isActive) {
+            throw new BadRequestException("目标项目不存在或已停用，不能切换所属项目");
+          }
+          if (
+            targetProject.contractingMode === "self_operated" &&
+            (form.contractRelationship === "affiliate" || form.contractRelationship === "upward")
+          ) {
+            throw new BadRequestException("自营总包项目无外部施工企业，不支持表外或对上合同");
+          }
+        }
+        const effectiveProjectId = isSwitchingProject ? requestedProjectId : contract.projectId;
         if (form.contractRelationship === "affiliate" || form.contractRelationship === "upward") {
           const project =
             typeof tx.project?.findUnique === "function"
-              ? await tx.project.findUnique({ where: { id: contract.projectId }, select: { contractingMode: true } })
+              ? await tx.project.findUnique({ where: { id: effectiveProjectId }, select: { contractingMode: true } })
               : null;
           if (project?.contractingMode === "self_operated") {
             throw new BadRequestException("自营总包项目无外部施工企业，不支持表外或对上合同");
@@ -352,18 +383,44 @@ export class ContractSimpleWorkbenchService {
           : normalizeNotionBill(body.notionBill, form.taxRatePercent);
         if (body.notionBill !== undefined) syncBillTerms(form, notionBill);
         const originalEffective = originalLink
-          ? await readOriginalContractEffectiveAmount(tx, originalLink.id, contract.projectId)
+          ? await readOriginalContractEffectiveAmount(tx, originalLink.id, effectiveProjectId)
           : null;
         assertValidSupplementChangeInput(form, rawForm, originalEffective);
         if (form.contractTypeKey === "change_supplement") {
           form.changeAmountDeltaYuan = resolveSimpleChangeDeltaYuan(form);
         }
         const { contractValues, versionValues, companySelection, resolvedTaxRate } =
-          await this.draftValues(tx, contract.projectId, form, notionBill, actor);
-        const updatedContract = derived ? contract : await tx.contract.update({ where: { id: contract.id }, data: contractValues });
+          await this.draftValues(tx, effectiveProjectId, form, notionBill, actor);
+        if (isSwitchingProject && form.contractRelationship === "in_ledger" && !companySelection) {
+          form.partyA = { ...form.partyA, companyId: null };
+        }
+        // 严格顺序：先更新 Contract.projectId，再更新 ContractVersion 并重置/校验参与公司快照
+        const updatedContract = derived
+          ? contract
+          : await tx.contract.update({
+              where: { id: contract.id },
+              data: {
+                ...contractValues,
+                ...(isSwitchingProject ? { projectId: effectiveProjectId } : {})
+              }
+            });
         const updatedVersion = await tx.contractVersion.update({
           where: { id }, data: {
-            ...versionValues, status: "draft", draftRevision: { increment: 1 },
+            ...versionValues,
+            ...(isSwitchingProject
+              ? {
+                  companyEntityIdSnapshot: companySelection?.id ?? null,
+                  companyEntityVersionId: companySelection?.versionId ?? null,
+                  companyEntityNameSnapshot: companySelection?.name ?? null,
+                  companyEntityCreditCodeSnapshot: companySelection?.unifiedSocialCreditCode ?? null,
+                  companyEntityRegisteredAddressSnapshot: companySelection?.registeredAddress ?? null,
+                  affiliateAssignmentId: null,
+                  affiliateBusinessPartyVersionId: null,
+                  affiliateNameSnapshot: null,
+                  affiliateCreditCodeSnapshot: null
+                }
+              : {}),
+            status: "draft", draftRevision: { increment: 1 },
             draftData: this.mergeDraft(draft, form, notionBill, {}, companySelection)
           }
         });
@@ -372,7 +429,16 @@ export class ContractSimpleWorkbenchService {
         if (body.notionBill !== undefined || notionBill.rows.length > 0) {
           await this.syncContractBill(tx, id, notionBill, resolvedTaxRate);
         }
-        await this.auditChange(tx, actor, id, "contract.simple.save");
+        await this.auditChange(
+          tx,
+          actor,
+          id,
+          "contract.simple.save",
+          undefined,
+          isSwitchingProject
+            ? { previousProjectId: contract.projectId, projectId: effectiveProjectId }
+            : undefined
+        );
         return this.snapshot(tx, { contract: updatedContract, version: updatedVersion }, true, originalEffective);
       });
     } catch (error) {
@@ -982,9 +1048,24 @@ export class ContractSimpleWorkbenchService {
     return `${prefix}${String(max + 1).padStart(3, "0")}`;
   }
 
-  private async auditChange(tx: Tx, actorUserId: string, businessId: string, action: string, fileId?: string) {
-    await this.audit.record(tx, { actorUserId, action, businessType: "contract_version", businessId,
-      metadata: fileId ? { fileId } : {} });
+  private async auditChange(
+    tx: Tx,
+    actorUserId: string,
+    businessId: string,
+    action: string,
+    fileId?: string,
+    extraMetadata?: Record<string, unknown>
+  ) {
+    await this.audit.record(tx, {
+      actorUserId,
+      action,
+      businessType: "contract_version",
+      businessId,
+      metadata: {
+        ...(fileId ? { fileId } : {}),
+        ...(extraMetadata ?? {})
+      }
+    });
   }
 
   private async snapshot(

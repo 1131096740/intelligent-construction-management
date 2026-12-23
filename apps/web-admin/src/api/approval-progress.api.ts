@@ -66,6 +66,8 @@ export interface ApprovalProgress {
   canReturnToPrevious?: boolean;
   viewerOnly: boolean;
   canHandle: boolean;
+  canWithdraw?: boolean;
+  withdrawHint?: string | null;
   history: Array<{ id: string; actor: ApprovalPerson; action: string; comment: string | null; createdAt: string; isDelegated?: boolean; delegatedByUserId?: string; delegatedByName?: string; delegatedToUserId?: string; delegatedToName?: string; delegationNote?: string }>;
   reminders: Array<{ id: string; actor: ApprovalPerson; createdAt: string; channel?: "sms" | "in_app"; note?: string; recipients: ApprovalPerson[]; results: Array<{ userId: string; status: string; message: string }>; pending: boolean }>;
 }
@@ -105,6 +107,23 @@ export async function remindApprovalBySms(instanceId: string, requestId: string,
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ requestId, reminderToken, recipientIds, ...(note !== undefined ? { note } : {}) })
+  }));
+}
+
+export interface ApprovalWithdrawResponse {
+  instanceId: string;
+  businessType: string;
+  businessId: string;
+  status: "withdrawn";
+  result?: unknown;
+}
+
+export async function withdrawApprovalInstance(instanceId: string, reason?: string) {
+  const trimmedReason = typeof reason === "string" && reason.trim() ? reason.trim() : undefined;
+  return read<ApprovalWithdrawResponse>(await apiFetch(`/approval-progress/${encodeURIComponent(instanceId)}/withdraw`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(trimmedReason ? { reason: trimmedReason } : {})
   }));
 }
 

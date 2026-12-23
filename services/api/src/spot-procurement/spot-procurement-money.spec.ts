@@ -378,13 +378,17 @@ describe("spot procurement runtime DTO validation", () => {
     expect(forged.errors).toContain("target 不是允许提交的字段");
   });
 
-  it("lets draft updates reuse draft content without accepting project or code", async () => {
+  it("lets draft updates reuse draft content and accept optional projectId while rejecting blank projectId or code", async () => {
     await expect(
       validateBody(validDraft, UpdateSpotProcurementDraftDto)
     ).resolves.toBeInstanceOf(UpdateSpotProcurementDraftDto);
 
-    const projectResponse = await getValidationResponse(
-      { ...validDraft, projectId: "project-2" },
+    await expect(
+      validateBody({ ...validDraft, projectId: "project-2" }, UpdateSpotProcurementDraftDto)
+    ).resolves.toMatchObject({ projectId: "project-2" });
+
+    const blankProjectResponse = await getValidationResponse(
+      { ...validDraft, projectId: "   " },
       UpdateSpotProcurementDraftDto
     );
     const codeResponse = await getValidationResponse(
@@ -392,7 +396,7 @@ describe("spot procurement runtime DTO validation", () => {
       UpdateSpotProcurementDraftDto
     );
 
-    expect(projectResponse.errors).toContain("projectId 不是允许提交的字段");
+    expect(blankProjectResponse.errors).toContain("采购项目编号不能为空白");
     expect(codeResponse.errors).toContain("code 不是允许提交的字段");
   });
 

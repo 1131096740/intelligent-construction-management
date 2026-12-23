@@ -12,10 +12,10 @@
     "deletionAuthorized": false
   },
   "summary": {
-    "routeCount": 67,
+    "routeCount": 68,
     "authorityCounts": {
       "aggregate_member_writer": 1,
-      "governed_specialized_command": 66,
+      "governed_specialized_command": 67,
       "exit_candidate": 0
     },
     "actionTargetCount": 19,
@@ -316,6 +316,15 @@
       "path": "/contracts/:contractVersionId/work-completions/:completionId/submission",
       "controller": "ContractController",
       "handler": "submitWorkCompletion",
+      "tombstoned": false,
+      "authority": "governed_specialized_command",
+      "authorityRule": "governed_specialized_command"
+    },
+    {
+      "method": "POST",
+      "path": "/contracts/:contractVersionId/work-completions/:completionId/withdrawal",
+      "controller": "ContractController",
+      "handler": "withdrawWorkCompletion",
       "tombstoned": false,
       "authority": "governed_specialized_command",
       "authorityRule": "governed_specialized_command"

@@ -7,7 +7,12 @@ import { toQueryRecord } from "../validation/dto-input-helpers";
 import { ContractWorkCompletionService } from "./contract-work-completion.service";
 import { ContractWorkCompletionApprovalService } from "./contract-work-completion-approval.service";
 import { ContractWorkCompletionNotificationService } from "./contract-work-completion-notification.service";
-import { CreateContractWorkCompletionDraftDto, ReviewContractWorkCompletionDto, ReviseContractWorkCompletionDraftDto } from "./dto/contract-work-completion.dto";
+import {
+  CreateContractWorkCompletionDraftDto,
+  ReviewContractWorkCompletionDto,
+  ReviseContractWorkCompletionDraftDto,
+  WithdrawContractWorkCompletionDto
+} from "./dto/contract-work-completion.dto";
 import { RetryDutyNotificationDto } from "../approval/retry-duty-notification.dto";
 import { ContractDutyNotificationService } from "./contract-duty-notification.service";
 import { ContractV2ArchiveService } from "./contract-v2-archive.service";
@@ -209,6 +214,19 @@ export class ContractController {
   ) {
     if (!this.workCompletionApproval) throw new InternalServerErrorException("履约确认服务尚未就绪");
     return this.workCompletionApproval.review(versionId, completionId, user.id, body);
+  }
+
+  @Post(":contractVersionId/work-completions/:completionId/withdrawal")
+  @ServiceScopedAuth("服务层按履约确认发起人及首位审批同意前规则校验撤回权限")
+  @ContractCutoverSurface()
+  withdrawWorkCompletion(
+    @Param("contractVersionId") versionId: string,
+    @Param("completionId") completionId: string,
+    @Body() body: WithdrawContractWorkCompletionDto,
+    @CurrentUser() user: AuthenticatedUser
+  ) {
+    if (!this.workCompletionApproval) throw new InternalServerErrorException("履约确认服务尚未就绪");
+    return this.workCompletionApproval.withdraw(versionId, completionId, user.id, body);
   }
 
   @Get(":contractVersionId/tax-revisions")

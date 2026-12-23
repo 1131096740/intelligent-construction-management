@@ -166,4 +166,13 @@ describe("SimpleContractStep1Form contract type options", () => {
     expect(form.taxRatePercent).toBe("9");
     expect(form.invoiceType).toBe("增值税普通发票");
   });
+
+  it("Wave 2: unlocks project selector for non-change drafts and asks TDesign confirmation before emitting scope-change", async () => {
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+    const step1Src = fs.readFileSync(path.resolve(__dirname, "./SimpleContractStep1Form.vue"), "utf8");
+    expect(step1Src).not.toContain("Boolean(versionId) || projectLocked");
+    expect(step1Src).toContain('data-testid="simple-contract-project-switch-dialog"');
+    expect(step1Src).toContain("confirmProjectSwitch");
+  });
 });

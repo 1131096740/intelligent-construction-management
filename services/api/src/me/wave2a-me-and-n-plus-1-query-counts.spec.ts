@@ -387,7 +387,7 @@ describe("Wave 2A (#661) me/ Cache, N+1 Elimination, NOT EXISTS Anti-Join & Shar
         expect.objectContaining({
           where: expect.objectContaining({
             projectId: "proj-1",
-            status: { notIn: ["withdrawn", "rejected", "voided"] }
+            status: { notIn: ["draft", "withdrawn", "rejected", "voided"] }
           }),
           skip: 20,
           take: 20

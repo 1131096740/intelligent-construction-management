@@ -18,6 +18,7 @@ import {
   countApprovalActionGroups,
   defaultApprovalCenterSort,
   emptyApprovalCenterFilters,
+  enrichStartedByMeRowsWithWithdraw,
   filterAndSortApprovalCenterRows,
   filterApprovalItems,
   isRejectedWorkItem,
@@ -683,5 +684,66 @@ describe("审批中心统一清单行模型：状态精准化、代填区分、�
     expect(chineseFallbackParallelRow.currentHandlerNames).toEqual(["财务甲", "合同乙"]);
     expect(chineseFallbackParallelRow.currentHandlerMode).toBe("all");
     expect(chineseFallbackParallelRow.currentHandlerSubtitle).toBe("多人审批（已批 2/5）");
+  });
+
+  it("maps canWithdraw/withdrawHint on progress rows and enriches startedByMe rows", () => {
+    const progressWithdrawable = progressItem({
+      id: "inst-withdraw-1",
+      businessType: "expense_claim",
+      businessId: "claim-1",
+      canWithdraw: true,
+      withdrawHint: "撤回后原关联的采购单将立即释放。"
+    });
+    const progressBlocked = progressItem({
+      id: "inst-blocked-2",
+      businessType: "payment_request",
+      businessId: "pay-2",
+      canWithdraw: false,
+      withdrawHint: null
+    });
+
+    const mapped = approvalProgressToApprovalCenterRow(progressWithdrawable);
+    expect(mapped.canWithdraw).toBe(true);
+    expect(mapped.withdrawHint).toBe("撤回后原关联的采购单将立即释放。");
+    expect(mapped.progressInstanceId).toBe("inst-withdraw-1");
+
+    const startedRows = [
+      workItemToApprovalCenterRow({
+        id: "approval:inst-withdraw-1",
+        type: "approval",
+        businessType: "expense_claim",
+        businessId: "claim-1",
+        title: "费用报销",
+        businessCode: "BX-2026-001",
+        projectName: "测试项目",
+        businessStatus: "in_progress",
+        currentNode: "项目经理",
+        canHandle: false,
+        targetPath: "/费用与报销/claim-1"
+      } as WorkItemReadModel),
+      workItemToApprovalCenterRow({
+        id: "custom:pay-2",
+        type: "approval",
+        businessType: "payment_request",
+        businessId: "pay-2",
+        title: "付款申请",
+        businessCode: "FK-2026-002",
+        projectName: "测试项目",
+        businessStatus: "in_progress",
+        currentNode: "财务主管",
+        canHandle: false,
+        targetPath: "/付款管理/pay-2"
+      } as WorkItemReadModel)
+    ];
+
+    const enriched = enrichStartedByMeRowsWithWithdraw(startedRows, [
+      progressWithdrawable,
+      progressBlocked
+    ]);
+    expect(enriched[0]?.canWithdraw).toBe(true);
+    expect(enriched[0]?.withdrawHint).toBe("撤回后原关联的采购单将立即释放。");
+    expect(enriched[0]?.progressInstanceId).toBe("inst-withdraw-1");
+    expect(enriched[1]?.canWithdraw).toBe(false);
+    expect(enriched[1]?.progressInstanceId).toBe("inst-blocked-2");
   });
 });

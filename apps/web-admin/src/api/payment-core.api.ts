@@ -85,6 +85,17 @@ async function postJson<TResponse>(path: string, body?: unknown, options?: Pick<
   return response.json() as Promise<TResponse>;
 }
 
+async function patchJson<TResponse>(path: string, body?: unknown, options?: Pick<ApiFetchInit, "retryUnauthorized" | "responseIsCurrent">): Promise<TResponse> {
+  const response = await apiFetch(path, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body ?? {}),
+    ...options
+  });
+  await ensureOk(response, "提交失败");
+  return response.json() as Promise<TResponse>;
+}
+
 async function postForm<TResponse>(path: string, body: FormData, options?: Pick<ApiFetchInit, "retryUnauthorized" | "responseIsCurrent">): Promise<TResponse> {
   const response = await apiFetch(path, { method: "POST", body, ...options });
   await ensureOk(response, "上传失败");
@@ -266,6 +277,18 @@ export type PaymentLifecycleDetailReadModel = PaymentDetailReadModel & {
   delegationApprovalContext?: PaymentDelegationApprovalContext;
   revisionSubmissionContext?: {
     expectedUpdatedAt: string;
+    projectId?: string;
+    sourceType?: string;
+    paymentSubjectType?: string;
+    contractId?: string | null;
+    contractVersionId?: string | null;
+    paymentTermsVersionId?: string | null;
+    paymentTermsStageId?: string | null;
+    settlementId?: string | null;
+    signedSettlementId?: string | null;
+    affiliateContractFactId?: string | null;
+    affiliateSettlementFactId?: string | null;
+    contractDueBasis?: string | null;
     requestedAmountCents: string;
     paymentMatter: string | null;
     amountCalculationExplanation: string | null;
@@ -734,12 +757,37 @@ export function createPaymentRequest(body: CreatePaymentRequestPayload) {
   return postJson<CreatePaymentRequestReadModel>("/payments", body);
 }
 
-export function reviseAndSubmitPaymentRequest(paymentId: string, body: {
+export interface RevisePaymentRequestPayload {
   expectedUpdatedAt: string;
+  projectId?: string;
+  sourceType?:
+    | "settlement"
+    | "signed_settlement"
+    | "contract_advance"
+    | "contract_due"
+    | "affiliate_settlement_fact"
+    | "affiliate_direct_payment";
+  paymentSubjectType?: "our_company" | "affiliate";
+  contractId?: string | null;
+  contractVersionId?: string | null;
+  paymentTermsVersionId?: string | null;
+  paymentTermsStageId?: string | null;
+  settlementId?: string | null;
+  signedSettlementId?: string | null;
+  affiliateContractFactId?: string | null;
+  affiliateSettlementFactId?: string | null;
+  contractDueBasis?: string | null;
+  expectedAgreementFingerprint?: string;
   requestedAmountCents: string;
   paymentMatter?: string;
   amountCalculationExplanation?: string;
-}) {
+}
+
+export function savePaymentRequestDraft(paymentId: string, body: RevisePaymentRequestPayload) {
+  return patchJson<CreatePaymentRequestReadModel>(`/payments/${encodeURIComponent(paymentId)}/draft`, body);
+}
+
+export function reviseAndSubmitPaymentRequest(paymentId: string, body: RevisePaymentRequestPayload) {
   return postJson<CreatePaymentRequestReadModel>(`/payments/${encodeURIComponent(paymentId)}/revision-submission`, body);
 }
 

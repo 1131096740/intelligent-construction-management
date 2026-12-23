@@ -90,6 +90,19 @@ const ACTIONS = {
       [SERVICE, 'current.status !== "returned_for_revision"']
     ]
   },
+  "temporary-contract-advance.save-draft": {
+    page: DETAIL_PAGE,
+    route: "/待补合同暂付款/:advanceId",
+    handler: "saveDraftRevision",
+    capability: { kind: "server_boolean", source: "capabilities.canRevise" },
+    guardPin: "if (!capabilities.value?.canRevise || !item.value) return;",
+    read: DETAIL_READ,
+    wrapper: { apiFile: API, name: "saveTemporaryContractAdvanceDraft" },
+    serverPins: [
+      [CONTROLLER, '@Patch(":advanceId/draft")'],
+      [SERVICE, "saveDraft("]
+    ]
+  },
   "temporary-contract-advance.abandon": {
     page: DETAIL_PAGE,
     route: "/待补合同暂付款/:advanceId",
@@ -100,7 +113,7 @@ const ACTIONS = {
     wrapper: { apiFile: API, name: "abandonTemporaryContractAdvance" },
     serverPins: [
       [CONTROLLER, '@Post(":advanceId/abandonment")'],
-      [SERVICE, 'if (current.status !== "returned_for_revision")']
+      [SERVICE, 'if (current.status !== "draft" && current.status !== "returned_for_revision")']
     ]
   },
   "temporary-contract-advance.withdraw": {
@@ -218,6 +231,58 @@ const ACTIONS = {
     serverPins: [
       [CONTROLLER, '@Post(":advanceId/expense-conversions/:conversionId/approval")'],
       [SERVICE, "resolveApprovalReviewIdentity({"]
+    ]
+  },
+  "temporary-contract-advance.expense-conversion.withdraw": {
+    page: DETAIL_PAGE,
+    route: "/待补合同暂付款/:advanceId",
+    handler: "confirmExpenseWithdraw",
+    capability: { kind: "server_boolean", source: "expenseWithdrawTarget.canWithdrawApproval" },
+    guardPin: "if (!item.value || !expenseWithdrawTarget.value?.canWithdrawApproval || expenseDraftActionBusy.value) return;",
+    read: DETAIL_READ,
+    wrapper: { apiFile: API, name: "withdrawTemporaryContractAdvanceExpenseConversion" },
+    serverPins: [
+      [CONTROLLER, '@Post(":advanceId/expense-conversions/:conversionId/withdrawal")'],
+      [SERVICE, "withdrawExpenseConversion("]
+    ]
+  },
+  "temporary-contract-advance.expense-conversion.save-draft": {
+    page: DETAIL_PAGE,
+    route: "/待补合同暂付款/:advanceId",
+    handler: "saveExpenseDraftEdit",
+    capability: { kind: "server_boolean", source: "expenseDraftTarget.canEditDraft" },
+    guardPin: "if (!item.value || !expenseDraftTarget.value?.canEditDraft || expenseDraftActionBusy.value) return;",
+    read: DETAIL_READ,
+    wrapper: { apiFile: API, name: "updateTemporaryContractAdvanceExpenseConversionDraft" },
+    serverPins: [
+      [CONTROLLER, '@Patch(":advanceId/expense-conversions/:conversionId/draft")'],
+      [SERVICE, "updateExpenseConversionDraft("]
+    ]
+  },
+  "temporary-contract-advance.expense-conversion.resubmit": {
+    page: DETAIL_PAGE,
+    route: "/待补合同暂付款/:advanceId",
+    handler: "resubmitExpenseDraftEdit",
+    capability: { kind: "server_boolean", source: "expenseDraftTarget.canResubmit" },
+    guardPin: "if (!item.value || !expenseDraftTarget.value?.canResubmit || expenseDraftActionBusy.value) return;",
+    read: DETAIL_READ,
+    wrapper: { apiFile: API, name: "resubmitTemporaryContractAdvanceExpenseConversion" },
+    serverPins: [
+      [CONTROLLER, '@Post(":advanceId/expense-conversions/:conversionId/resubmission")'],
+      [SERVICE, "resubmitExpenseConversion("]
+    ]
+  },
+  "temporary-contract-advance.expense-conversion.abandon": {
+    page: DETAIL_PAGE,
+    route: "/待补合同暂付款/:advanceId",
+    handler: "confirmExpenseAbandon",
+    capability: { kind: "server_boolean", source: "expenseAbandonTarget.canAbandonDraft" },
+    guardPin: "if (!item.value || !expenseAbandonTarget.value?.canAbandonDraft || expenseDraftActionBusy.value) return;",
+    read: DETAIL_READ,
+    wrapper: { apiFile: API, name: "abandonTemporaryContractAdvanceExpenseConversion" },
+    serverPins: [
+      [CONTROLLER, '@Post(":advanceId/expense-conversions/:conversionId/abandonment")'],
+      [SERVICE, "abandonExpenseConversion("]
     ]
   }
 };

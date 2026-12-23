@@ -52,6 +52,7 @@ import { activeApprovalNodeIndexes, isParallelApprovalRound, isSerialApprovalRou
 import { ApprovalFormService } from "../approval/approval-form.service";
 import { confirmApprovalSelfReview } from "../approval/approval-self-review";
 import { snapshotApprovalSignature, verifyApprovalSignatureSnapshot, withApprovalIdentity } from "../approval/approval-signature-snapshot";
+import { assertCanWithdrawApprovalInstanceBeforeFirstApproval } from "../approval/approval-withdrawal-guard";
 import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
 import { prepareDeferredOutOfTxPasswordCheck } from "../auth/password-crypto";
@@ -2720,7 +2721,7 @@ export class SpotProcurementPaymentService {
     });
   }
 
-  withdrawApproval(paymentId: string, actorUserId: string) {
+  withdrawApproval(paymentId: string, actorUserId: string, reason?: string) {
     return this.runWrite(async () => {
       const result = await this.runSerializable(async (tx) => {
         const version = await this.requireLockedVersionForPayment(
@@ -2744,6 +2745,8 @@ export class SpotProcurementPaymentService {
         ) {
           throw new ForbiddenException("只有采购经办人可以撤回付款审批");
         }
+        await assertCanWithdrawApprovalInstanceBeforeFirstApproval(tx, approval);
+        const withdrawReason = reason?.trim() || "采购经办人撤回付款审批";
         await this.balances.releaseReservation(tx, {
           paymentId: payment.id,
           expectedAmountCents:
@@ -2751,7 +2754,7 @@ export class SpotProcurementPaymentService {
           expectedProjectId: version.projectId,
           expectedSupplierKey: version.supplierKey,
           actorUserId,
-          reason: "采购经办人撤回付款审批"
+          reason: withdrawReason
         });
         await tx.approvalInstance.update({
           where: { id: approval.id },
@@ -2762,7 +2765,7 @@ export class SpotProcurementPaymentService {
             approvalInstanceId: approval.id,
             action: "withdraw",
             actorUserId,
-            comment: "采购经办人撤回付款审批"
+            comment: withdrawReason
           }
         });
         const updated = await tx.spotProcurementPayment.update({

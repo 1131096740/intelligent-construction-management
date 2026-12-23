@@ -94,6 +94,9 @@ const archiveSelfConfirmReason = ref("");
 // Sensitive action dialogs
 const abandonDialogVisible = ref(false);
 const abandonDialogError = ref("");
+const withdrawDialogVisible = ref(false);
+const withdrawReason = ref("");
+const withdrawDialogError = ref("");
 const directArchiveDialogVisible = ref(false);
 const directArchiveDialogError = ref("");
 
@@ -422,15 +425,35 @@ function openAbandonDialog() {
   abandonDialogVisible.value = true;
 }
 
+function openWithdrawDialog() {
+  if (!detail.value || busy.value) return;
+  withdrawReason.value = "";
+  withdrawDialogError.value = "";
+  withdrawDialogVisible.value = true;
+}
+
+function closeWithdrawDialog() {
+  if (busy.value) return;
+  withdrawDialogVisible.value = false;
+  withdrawReason.value = "";
+  withdrawDialogError.value = "";
+}
+
 async function handleWithdraw() {
   if (!detail.value || busy.value) return;
   busy.value = true;
+  withdrawDialogError.value = "";
   try {
-    await withdrawExternalContractApplication(detail.value.id, "经办人主动撤回修改");
-    toastSuccess("已撤回审批，可修改后重新送审");
+    await withdrawExternalContractApplication(
+      detail.value.id,
+      withdrawReason.value.trim() || undefined
+    );
+    withdrawDialogVisible.value = false;
+    withdrawReason.value = "";
+    toastSuccess("已撤回至草稿状态，可修改后重新送审");
     await loadDetail();
   } catch (err) {
-    toastError(formatUnknownApiError(err, "撤回审批失败"));
+    withdrawDialogError.value = formatUnknownApiError(err, "撤回审批失败");
   } finally {
     busy.value = false;
   }
@@ -627,20 +650,16 @@ onMounted(() => {
           >
             提交审批
           </t-button>
-          <t-popconfirm
+          <t-button
             v-if="detail.availableActions.includes('withdraw')"
-            content="确认撤回当前审批？撤回后可修改内容并重新提交审批。"
             theme="warning"
-            @confirm="handleWithdraw"
+            variant="outline"
+            :loading="busy"
+            data-testid="ext-detail-withdraw-btn"
+            @click="openWithdrawDialog"
           >
-            <t-button
-              theme="warning"
-              variant="outline"
-              :loading="busy"
-            >
-              撤回修改
-            </t-button>
-          </t-popconfirm>
+            撤回修改
+          </t-button>
           <t-button
             v-if="detail.availableActions.includes('abandon')"
             theme="danger"
@@ -917,6 +936,36 @@ onMounted(() => {
       </t-card>
     </t-card>
 
+    <t-dialog
+      v-model:visible="withdrawDialogVisible"
+      header="确认撤回合同审批？"
+      width="min(92vw, 520px)"
+      :confirm-btn="{ content: '确认撤回', theme: 'warning', loading: busy }"
+      :cancel-btn="{ content: '继续审批', disabled: busy }"
+      :close-on-overlay-click="false"
+      :close-on-esc-keydown="!busy"
+      data-testid="ext-detail-withdraw-dialog"
+      @confirm="handleWithdraw"
+      @cancel="closeWithdrawDialog"
+      @close="closeWithdrawDialog"
+    >
+      <div class="ext-withdraw-dialog-body">
+        <p>撤回后当前审批将终止并退回草稿状态，可修改后重新提交审批（原因选填，免密码）。</p>
+        <t-textarea
+          v-model="withdrawReason"
+          :autosize="{ minRows: 2, maxRows: 4 }"
+          :maxlength="500"
+          placeholder="填写撤回原因（选填，例如：合同条款或主体需调整）"
+          aria-label="撤回原因"
+        />
+        <t-alert
+          v-if="withdrawDialogError"
+          theme="error"
+          :message="withdrawDialogError"
+        />
+      </div>
+    </t-dialog>
+
     <SensitiveActionDialog
       v-model="abandonDialogVisible"
       title="确认放弃合同审批申请"
@@ -1009,6 +1058,11 @@ onMounted(() => {
   color: var(--jg-color-text-secondary);
   font-size: 13px;
   overflow-wrap: anywhere;
+}
+.ext-withdraw-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jg-space-md);
 }
 .ext-steps {
   margin-top: var(--jg-space-lg);

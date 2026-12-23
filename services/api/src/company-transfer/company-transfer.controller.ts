@@ -11,7 +11,7 @@ import { resolveStreamLedgerWatermark } from "../core-flow/business-ledger-expor
 import { formatMoneyCentsAsYuan } from "../money/decimal-money";
 import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../database/prisma.service";
-import { BadRequestException, Body, Controller, Get, Optional, Param, Post, Query, Req, Res, UploadedFile, UseInterceptors } from "@nestjs/common";
+import { BadRequestException, Body, Controller, Get, Optional, Param, Patch, Post, Query, Req, Res, UploadedFile, UseInterceptors } from "@nestjs/common";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { RequireGlobalPositions } from "../auth/decorators/require-positions.decorator";
 import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
@@ -24,6 +24,7 @@ import { CompanyTransferCorrectionService } from "./company-transfer-correction.
 import { CompanyTransferReadService } from "./company-transfer-read.service";
 import { CompanyTransferRegisteredExecutionService } from "./company-transfer-registered-execution.service";
 import {
+  AbandonCompanyTransferDto,
   CompanyTransferExportQueryDto,
   CompanyTransferListQueryDto,
   ConfirmOriginalDebtCorrectionDto,
@@ -32,7 +33,9 @@ import {
   ExecuteCompanyTransferDto,
   ExecuteRegisteredCompanyTransferDto,
   RequestOriginalDebtCorrectionDto,
-  ReverseRegisteredCompanyTransferExecutionDto
+  ResubmitCompanyTransferDto,
+  ReverseRegisteredCompanyTransferExecutionDto,
+  UpdateCompanyTransferDraftDto
 } from "./dto/company-transfer.dto";
 @Controller("company-transfers")
 @ServiceScopedAuth("服务层按资金所属范围、全局/分项目财务与领导审批岗位校验公司互转全流程")
@@ -156,6 +159,9 @@ export class CompanyTransferController {
     return this.notifications.retry(id,actor.id,input.attemptId);
   }
   @Post() create(@CurrentUser() u: AuthenticatedUser, @Body() b: CreateCompanyTransferDto) { return this.service.create(u.id, b); }
+  @Patch(":id/draft") updateDraft(@CurrentUser() u: AuthenticatedUser, @Param("id") id: string, @Body() b: UpdateCompanyTransferDraftDto) { return this.service.updateDraft(u.id, id, b); }
+  @Post(":id/resubmit") resubmit(@CurrentUser() u: AuthenticatedUser, @Param("id") id: string, @Body() b: ResubmitCompanyTransferDto = {}) { return this.service.resubmit(u.id, id, b); }
+  @Post(":id/abandon") abandon(@CurrentUser() u: AuthenticatedUser, @Param("id") id: string, @Body() b: AbandonCompanyTransferDto = {}) { return this.service.abandon(u.id, id, b); }
   @Post(":id/decision") decide(@CurrentUser() u: AuthenticatedUser, @Param("id") id: string, @Body() b: DecideCompanyTransferDto) { return this.service.decide(u.id, id, b); }
   @Post(":id/events") execute(@CurrentUser() u: AuthenticatedUser, @Param("id") id: string, @Body() b: ExecuteCompanyTransferDto) { return this.service.execute(u.id, id, b); }
   @Get(":id/registered-execution-context")

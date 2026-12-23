@@ -1638,6 +1638,170 @@ describe("ExternalContractApplicationService", () => {
       "合同部主管经办上传并确认双方签章原件"
     );
   });
+
+  it("Wave 2: switching applicationType reallocates BW/DS code with audit trail, clears exclusive party fields, and blocks upward general_direct_payment", async () => {
+    const h = createMockHarness();
+    // Simulate BusinessDailySequence incrementing per prefix
+    const seqByPrefix = new Map<string, number>();
+    const origQueryRaw = h.tx.$queryRaw;
+    h.tx.$queryRaw = jest.fn(async (sql: { strings?: readonly string[]; values?: readonly unknown[] }) => {
+      const text = sql.strings?.join(" ") ?? "";
+      if (text.includes('INSERT INTO "BusinessDailySequence"')) {
+        const prefix = String(sql.values?.[0] ?? "BW");
+        const next = (seqByPrefix.get(prefix) ?? 0) + 1;
+        seqByPrefix.set(prefix, next);
+        return [{ nextSequence: next }];
+      }
+      return origQueryRaw(sql as never);
+    }) as typeof origQueryRaw;
+
+    const created = await h.service.create("staff-1", {
+      projectId: "proj-1",
+      applicationType: "outside",
+      contractTypeKey: "general_direct_payment",
+      contractName: "表外直付测试合同",
+      counterpartyName: "下游供应甲",
+      counterpartyContactName: "张三",
+      counterpartyBankName: "建行",
+      amountNature: "fixed",
+      amountCents: "200000",
+      summary: "表外摘要",
+      draftFileIds: ["draft-switch-1"]
+    });
+    expect(created.applicationCode).toMatch(/^BW-\d{4}-001$/u);
+
+    // Switching outside(general_direct_payment) -> upward without changing contractTypeKey MUST fail
+    await expect(
+      h.service.updateDraft(created.id, "staff-1", {
+        applicationType: "upward",
+        companyEntityId: "comp-entity-1"
+      })
+    ).rejects.toThrow("对上合同类型不正确");
+
+    // Switching outside -> upward with valid contractTypeKey allocates DS-YYYY-001, clears external contact/bank & records previousCode -> newCode
+    const switchedUpward = await h.service.updateDraft(created.id, "staff-1", {
+      applicationType: "upward",
+      contractTypeKey: "material_purchase",
+      companyEntityId: "comp-entity-1"
+    });
+    expect(switchedUpward.applicationCode).toMatch(/^DS-\d{4}-001$/u);
+    const upwardRow = h.apps.get(created.id)!;
+    expect(upwardRow.applicationType).toBe("upward");
+    expect(upwardRow.applicationCode).toBe(switchedUpward.applicationCode);
+    expect(upwardRow.companyEntityId).toBe("comp-entity-1");
+    expect(upwardRow.counterpartyContactName).toBeNull();
+    expect(upwardRow.counterpartyBankName).toBeNull();
+    expect(upwardRow.advanceAllowed).toBe(false);
+    const switchAudit = h.auditRecords.find(
+      (r) =>
+        r.action === "external_contract_application.update_draft" &&
+        (r.metadata as Record<string, unknown>)?.newCode === switchedUpward.applicationCode
+    );
+    expect(switchAudit?.metadata).toMatchObject({
+      previousCode: created.applicationCode,
+      newCode: switchedUpward.applicationCode,
+      previousApplicationType: "outside",
+      applicationType: "upward"
+    });
+
+    // Switching upward -> outside allocates BW-YYYY-002 (old BW-YYYY-001 retired, never reused) and clears our-company columns
+    const switchedOutside = await h.service.updateDraft(created.id, "staff-1", {
+      applicationType: "outside",
+      counterpartyName: "新下游单位"
+    });
+    expect(switchedOutside.applicationCode).toMatch(/^BW-\d{4}-002$/u);
+    expect(switchedOutside.applicationCode).not.toBe(created.applicationCode);
+    const outsideRow = h.apps.get(created.id)!;
+    expect(outsideRow.companyEntityId).toBeNull();
+    expect(outsideRow.companyEntityNameSnapshot).toBeNull();
+    expect(outsideRow.counterpartyName).toBe("新下游单位");
+  });
+
+  it("Wave 2: switching projectId blocks self_operated, refreshes affiliate snapshot, and retains draft files; withdraw lands on draft and blocks after first approval", async () => {
+    const h = createMockHarness();
+    h.tx.project.findFirst = jest.fn(async ({ where }: { where: { id: string } }) => {
+      if (where.id === "proj-1") return { id: "proj-1", name: "项目1", code: "P1", isActive: true, contractingMode: "affiliated" };
+      if (where.id === "proj-2") return { id: "proj-2", name: "项目2", code: "P2", isActive: true, contractingMode: "affiliated" };
+      if (where.id === "proj-self") return { id: "proj-self", name: "自营项目", code: "PS", isActive: true, contractingMode: "self_operated" };
+      return null;
+    }) as never;
+    h.tx.projectAffiliateAssignment.findMany = jest.fn(async ({ where }: { where?: { projectId?: string } }) =>
+      where?.projectId === "proj-2"
+        ? [
+            {
+              id: "aff-assign-2",
+              projectId: "proj-2",
+              businessPartyId: "party-aff-2",
+              businessPartyVersionId: "party-aff-v2",
+              affiliateNameSnapshot: "项目二施工企业有限公司",
+              endedAt: null,
+              businessPartyVersion: {
+                id: "party-aff-v2",
+                businessPartyId: "party-aff-2",
+                name: "项目二施工企业有限公司",
+                unifiedSocialCreditCode: "91110000MA00AFF202"
+              }
+            }
+          ]
+        : [
+            {
+              id: "aff-assign-1",
+              projectId: "proj-1",
+              businessPartyId: "party-aff-1",
+              businessPartyVersionId: "party-aff-v1",
+              affiliateNameSnapshot: "中建测试施工有限公司",
+              endedAt: null,
+              businessPartyVersion: {
+                id: "party-aff-v1",
+                businessPartyId: "party-aff-1",
+                name: "中建测试施工有限公司",
+                unifiedSocialCreditCode: "91110000MA00AFF101"
+              }
+            }
+          ]
+    ) as never;
+
+    const created = await h.service.create("staff-1", {
+      projectId: "proj-1",
+      applicationType: "outside",
+      contractTypeKey: "material_purchase",
+      contractName: "切项目与撤回测试合同",
+      counterpartyName: "下游材料商",
+      amountNature: "fixed",
+      amountCents: "300000",
+      summary: "摘要",
+      draftFileIds: ["draft-keep-1"]
+    });
+
+    // Block switching to self_operated project
+    await expect(
+      h.service.updateDraft(created.id, "staff-1", { projectId: "proj-self" })
+    ).rejects.toThrow("自营总包项目无外部施工企业");
+
+    // Switch to proj-2 refreshes affiliate snapshot and keeps draft files
+    await h.service.updateDraft(created.id, "staff-1", { projectId: "proj-2" });
+    const afterSwitch = h.apps.get(created.id)!;
+    expect(afterSwitch.projectId).toBe("proj-2");
+    expect(afterSwitch.affiliateNameSnapshot).toBe("项目二施工企业有限公司");
+    expect(h.appFiles.filter((f) => f.applicationId === created.id && f.fileRole === "draft_document")).toHaveLength(1);
+
+    // Submit & withdraw before first approval -> status lands on draft
+    await h.service.submit(created.id, "staff-1");
+    const withdrawn = await h.service.withdraw(created.id, "staff-1");
+    expect(withdrawn.status).toBe("draft");
+    expect(h.apps.get(created.id)?.status).toBe("draft");
+
+    // Resubmit & first approver approves -> withdraw MUST be blocked
+    await h.service.submit(created.id, "staff-1");
+    await h.service.reviewApproval(created.id, "director-1", {
+      decision: "approve",
+      expectedNodeIndex: 0,
+      comment: "首位同意"
+    });
+    await expect(h.service.withdraw(created.id, "staff-1")).rejects.toThrow(
+      "已有审批人同意，当前不可自行撤回"
+    );
+  });
 });
 
 describe("UploadExternalContractSignedArchiveDto via ApiValidationPipe", () => {

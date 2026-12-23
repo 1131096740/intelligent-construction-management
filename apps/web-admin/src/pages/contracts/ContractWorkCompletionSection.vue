@@ -81,6 +81,15 @@
         >
           提交三职责确认
         </t-button>
+        <t-button
+          v-if="entry.canWithdrawApproval"
+          theme="warning"
+          variant="outline"
+          :disabled="busy"
+          @click="openWithdraw(entry)"
+        >
+          撤回审批
+        </t-button>
         <template
           v-for="duty in entry.duties"
           :key="duty.index"
@@ -184,6 +193,45 @@
         </div>
       </form>
     </t-dialog>
+    <t-dialog
+      v-model:visible="withdrawVisible"
+      header="撤回履约审批"
+      :footer="false"
+    >
+      <form
+        v-if="withdrawTarget && withdrawTarget.canWithdrawApproval"
+        class="work-completion__form"
+        @submit.prevent="confirmWithdraw"
+      >
+        <p>撤回后该履约登记将退回草稿状态，您可修改后重新提交审批。</p>
+        <label>撤回原因（选填）<t-textarea
+          v-model="withdrawReason"
+          :maxlength="1000"
+          placeholder="可留空"
+        /></label>
+        <t-alert
+          v-if="error"
+          theme="error"
+          :message="error"
+        />
+        <div class="work-completion__actions">
+          <t-button
+            theme="warning"
+            type="submit"
+            :loading="busy"
+          >
+            确认撤回
+          </t-button>
+          <t-button
+            variant="outline"
+            :disabled="busy"
+            @click="withdrawVisible = false"
+          >
+            取消
+          </t-button>
+        </div>
+      </form>
+    </t-dialog>
   </section>
 </template>
 
@@ -191,7 +239,7 @@
 import { ref, watch } from "vue";
 import { normalizeBusinessAmount } from "@jiangkong/shared-domain";
 import { fetchWorkCompletions, reviewWorkCompletion, reviseWorkCompletionDraft, saveWorkCompletionDraft,
-  submitWorkCompletion, type WorkCompletionEntry } from "../../api/core-flow-read.api";
+  submitWorkCompletion, withdrawWorkCompletion, type WorkCompletionEntry } from "../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../api/error-message";
 
 const props = defineProps<{ versionId: string }>();
@@ -207,6 +255,9 @@ const amount = ref("");
 let attempt: { work: string; amountYuan: string; requestKey: string } | null = null;
 const reviewVisible = ref(false);
 const reviseVisible = ref(false);
+const withdrawVisible = ref(false);
+const withdrawTarget = ref<WorkCompletionEntry | null>(null);
+const withdrawReason = ref("");
 const reviseTarget = ref<WorkCompletionEntry | null>(null);
 const reviseWork = ref("");
 const reviseAmount = ref("");
@@ -307,6 +358,26 @@ async function submit(id: string) {
   await run(async () => {
     await submitWorkCompletion(props.versionId, id);
     notice.value = "已提交合同、项目和财务职责确认";
+  });
+}
+
+function openWithdraw(entry: WorkCompletionEntry) {
+  withdrawTarget.value = entry;
+  withdrawReason.value = "";
+  error.value = "";
+  withdrawVisible.value = true;
+}
+
+async function confirmWithdraw() {
+  const target = withdrawTarget.value;
+  if (!target || !target.canWithdrawApproval) return;
+  const reason = withdrawReason.value.trim();
+  await run(async () => {
+    await withdrawWorkCompletion(props.versionId, target.id, reason ? { reason } : {});
+    withdrawVisible.value = false;
+    withdrawTarget.value = null;
+    withdrawReason.value = "";
+    notice.value = "已撤回审批并退回草稿，可修改后重新提交";
   });
 }
 

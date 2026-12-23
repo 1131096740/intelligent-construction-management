@@ -26,6 +26,7 @@ import ContractBankVerificationPanel from "../../components/ContractBankVerifica
 import CompanyTransferOriginalDebtCorrections from "./CompanyTransferOriginalDebtCorrections.vue";
 import { clearRouteQueryKeys, readSingleRouteQuery } from "../../lib/new-tab-navigation";
 import {
+  abandonCompanyTransfer,
   createCompanyTransfer,
   decideCompanyTransfer,
   executeCompanyTransfer,
@@ -36,7 +37,9 @@ import {
   fetchCompanyTransferCapabilities,
   fetchCompanyTransferRegisteredExecutionContext,
   fetchCompanyTransfers,
+  resubmitCompanyTransfer,
   reverseCompanyTransferRegisteredExecution,
+  saveCompanyTransferDraft,
   uploadCompanyTransferRegisteredVoucher,
   type CompanyTransferAvailableSourceBatch,
   type CompanyTransferRegisteredExecutionContext,
@@ -293,10 +296,25 @@ const registeredAllocations = ref<Record<string, string>>({});
 const selectedReversalExecution = ref<RegisteredCompanyTransferExecution | null>(null);
 const reversalReason = ref("");
 
+// Unified TDesign withdraw & abandon confirmation dialogs (optional reason, no password)
+const withdrawDialogVisible = ref(false);
+const withdrawTarget = ref<TransferRow | null>(null);
+const withdrawReason = ref("");
+const withdrawBusy = ref(false);
+const withdrawError = ref("");
+
+const abandonDialogVisible = ref(false);
+const abandonTarget = ref<TransferRow | null>(null);
+const abandonReason = ref("");
+const abandonBusy = ref(false);
+const abandonError = ref("");
+
+const draftSaving = ref(false);
+
 const transferLeaveGuard = useUnsavedChangesGuard({
   isDirty: computed(
     () =>
-      mode.value === "create" &&
+      (mode.value === "create" || mode.value === "edit_draft") &&
       Boolean(
         form.sourceCompanyId ||
         form.destinationCompanyId ||
@@ -662,6 +680,166 @@ function originalChanged() {
   }
 }
 
+function openWithdrawDialog(row: TransferRow) {
+  withdrawError.value = "";
+  withdrawReason.value = "";
+  withdrawTarget.value = row;
+  withdrawDialogVisible.value = true;
+}
+
+async function confirmWithdrawDialog() {
+  const row = withdrawTarget.value;
+  if (!row || withdrawBusy.value) return;
+  withdrawBusy.value = true;
+  withdrawError.value = "";
+  error.value = "";
+  try {
+    const trimmedReason = withdrawReason.value.trim();
+    await decideCompanyTransferWithCapability(row.id, {
+      action: "withdraw",
+      ...(trimmedReason ? { comment: trimmedReason } : {})
+    });
+    withdrawDialogVisible.value = false;
+    withdrawTarget.value = null;
+    withdrawReason.value = "";
+    await load();
+  } catch (cause) {
+    withdrawError.value = formatUnknownApiError(cause, "撤回公司互转申请失败");
+  } finally {
+    withdrawBusy.value = false;
+  }
+}
+
+function openAbandonDialog(row: TransferRow) {
+  abandonError.value = "";
+  abandonReason.value = "";
+  abandonTarget.value = row;
+  abandonDialogVisible.value = true;
+}
+
+async function confirmAbandonDialog() {
+  const row = abandonTarget.value;
+  if (!row || abandonBusy.value) return;
+  abandonBusy.value = true;
+  abandonError.value = "";
+  error.value = "";
+  try {
+    const trimmedReason = abandonReason.value.trim();
+    const abandonPayload = trimmedReason ? { reason: trimmedReason } : {};
+    await abandonCompanyTransferWithCapability(row.id, abandonPayload);
+    abandonDialogVisible.value = false;
+    abandonTarget.value = null;
+    abandonReason.value = "";
+    if (mode.value === "edit_draft" && selected.value?.id === row.id) {
+      mode.value = "";
+      selected.value = null;
+    }
+    await load();
+  } catch (cause) {
+    abandonError.value = formatUnknownApiError(cause, "放弃公司互转草稿失败");
+  } finally {
+    abandonBusy.value = false;
+  }
+}
+
+async function startEditDraft(row: TransferRow) {
+  transferLeaveGuard.resetSubmitted();
+  if (!data.value) {
+    try {
+      data.value = await fetchCompanyTransfers({
+        ...(project.value ? { projectId: project.value } : {}),
+        ...(company.value ? { companyId: company.value } : {}),
+        ...(asOf.value ? { asOf: asOf.value } : {}),
+        page: "1"
+      });
+    } catch {
+      // keep existing options if detail-only user lacks full ledger options
+    }
+  }
+  await start("edit_draft", row);
+  form.kind = row.kind;
+  form.sourceCompanyId = row.sourceCompanyId;
+  form.destinationCompanyId = row.destinationCompanyId;
+  form.repaymentDebtorCompanyId = row.repaymentDebtorCompanyId ?? row.sourceCompanyId;
+  form.sourceProjectId = row.sourceProjectId ?? "";
+  form.destinationProjectId = row.destinationProjectId ?? "";
+  form.accountRemark = row.accountRemark ?? "";
+  form.amountYuan = centsTextToYuanText(row.amountCents).replaceAll(",", "");
+  form.reason = row.reason;
+  if (row.originalTransferId) {
+    form.original = `loan:${row.originalTransferId}`;
+  } else if (row.originalProxyId) {
+    form.original = `proxy:${row.originalProxyId}`;
+  } else if (row.originalInterEntityRelationshipId) {
+    form.original = `inter_entity:${row.originalInterEntityRelationshipId}`;
+  } else if (row.originalFundMovementRelationshipId) {
+    form.original = `movement:${row.originalFundMovementRelationshipId}`;
+  } else if (row.originalOperationalPaymentId) {
+    form.original = `operational:${row.originalOperationalPaymentId}`;
+  } else {
+    form.original = "";
+  }
+  fileId.value = row.evidenceFileId ?? "";
+}
+
+async function buildDraftOrResubmitPayload() {
+  const draft = { ...form };
+  if (!draft.sourceCompanyId || !draft.destinationCompanyId) {
+    throw new Error("请选择转出公司与转入公司");
+  }
+  if (draft.kind === "repayment" && !draft.original) {
+    throw new Error("请选择当前可归还的原往来");
+  }
+  const [type, id] = draft.original.split(":");
+  const originalSource = draft.kind === "repayment" && type !== "loan" ? draft.original : "";
+  const amountCents = yuanTextToCentsText(draft.amountYuan);
+  if (BigInt(amountCents) <= 0n) {
+    throw new Error("申请金额必须大于零");
+  }
+  if (!draft.reason.trim()) {
+    throw new Error("请填写互转用途和依据");
+  }
+  if (file.value && !fileId.value) {
+    fileId.value = (await uploadPrivateFileWithCapability(file.value, file.value.name, originalSource)).id;
+  }
+  return {
+    kind: draft.kind,
+    sourceCompanyId: draft.sourceCompanyId,
+    destinationCompanyId: draft.destinationCompanyId,
+    sourceProjectId: draft.sourceProjectId || null,
+    destinationProjectId: draft.destinationProjectId || null,
+    accountRemark: draft.accountRemark.trim() || null,
+    repaymentDebtorCompanyId:
+      draft.kind === "repayment" ? (draft.repaymentDebtorCompanyId || draft.sourceCompanyId) : null,
+    amountCents,
+    reason: draft.reason.trim(),
+    originalTransferId: draft.kind === "repayment" && type === "loan" ? id : null,
+    originalProxyId: draft.kind === "repayment" && type === "proxy" ? id : null,
+    originalInterEntityRelationshipId: draft.kind === "repayment" && type === "inter_entity" ? id : null,
+    originalFundMovementRelationshipId: draft.kind === "repayment" && type === "movement" ? id : null,
+    originalOperationalPaymentId: draft.kind === "repayment" && type === "operational" ? id : null,
+    evidenceFileId: fileId.value || null
+  };
+}
+
+async function saveDraftOnly() {
+  if (!selected.value || busy.value || draftSaving.value) return;
+  draftSaving.value = true;
+  error.value = "";
+  try {
+    const payload = await buildDraftOrResubmitPayload();
+    await saveCompanyTransferDraftWithCapability(selected.value.id, payload);
+    transferLeaveGuard.markSubmitted();
+    mode.value = "";
+    selected.value = null;
+    await load();
+  } catch (cause) {
+    error.value = formatUnknownApiError(cause, "保存公司互转草稿失败");
+  } finally {
+    draftSaving.value = false;
+  }
+}
+
 async function start(action: string, row: TransferRow | null = null, fromOriginal = false) {
   if (action === "create") transferLeaveGuard.resetSubmitted();
   fixedOriginal.value = fromOriginal;
@@ -799,6 +977,10 @@ async function save() {
         },
         originalSource
       );
+      transferLeaveGuard.markSubmitted();
+    } else if (mode.value === "edit_draft") {
+      const payload = await buildDraftOrResubmitPayload();
+      await resubmitCompanyTransferWithCapability(selected.value!.id, payload);
       transferLeaveGuard.markSubmitted();
     } else if (["approve", "reject", "withdraw"].includes(mode.value)) {
       if (approvalDuty.value?.requiresSelfPassword && (!comment.value.trim() || !password.value)) {
@@ -940,6 +1122,7 @@ async function downloadRegisteredVoucher(fileIdValue: string) {
 
 const actionPageTitle = computed(() => {
   if (mode.value === "create") return "发起公司互转申请";
+  if (mode.value === "edit_draft") return "编辑公司互转草稿 / 重新提交";
   if (mode.value === "registered_execute") {
     return isDirectorProxyExecution.value ? "代出纳登记公司互转实付" : "登记公司互转实付";
   }
@@ -952,6 +1135,7 @@ const actionPageTitle = computed(() => {
 
 const submitButtonText = computed(() => {
   if (mode.value === "create") return "提交审批";
+  if (mode.value === "edit_draft") return "保存并重新提交审批";
   if (mode.value === "approve") return approvalDuty.value ? "同意本次审批" : "签署并终审通过";
   if (mode.value === "reject") return "确认驳回";
   if (mode.value === "withdraw") return "确认撤回";
@@ -1032,6 +1216,24 @@ async function createCompanyTransferWithCapability(arg0: Parameters<typeof creat
   const operationAllowed = capability.canCreate;
   if (!operationAllowed) throw new Error("当前账号没有本次办理权限，请刷新台账");
   return createCompanyTransfer(arg0);
+}
+async function saveCompanyTransferDraftWithCapability(arg0: Parameters<typeof saveCompanyTransferDraft>[0], arg1: Parameters<typeof saveCompanyTransferDraft>[1]) {
+  const capability = await fetchCompanyTransferCapabilities(project.value, page.value, company.value, asOf.value);
+  const operationAllowed = capability.canCreate;
+  if (!operationAllowed) throw new Error("当前账号没有本次办理权限，请刷新台账");
+  return saveCompanyTransferDraft(arg0, arg1);
+}
+async function resubmitCompanyTransferWithCapability(arg0: Parameters<typeof resubmitCompanyTransfer>[0], arg1: Parameters<typeof resubmitCompanyTransfer>[1]) {
+  const capability = await fetchCompanyTransferCapabilities(project.value, page.value, company.value, asOf.value);
+  const operationAllowed = capability.canCreate;
+  if (!operationAllowed) throw new Error("当前账号没有本次办理权限，请刷新台账");
+  return resubmitCompanyTransfer(arg0, arg1);
+}
+async function abandonCompanyTransferWithCapability(arg0: Parameters<typeof abandonCompanyTransfer>[0], arg1: Parameters<typeof abandonCompanyTransfer>[1]) {
+  const capability = await fetchCompanyTransferCapabilities(project.value, page.value, company.value, asOf.value);
+  const operationAllowed = capability.canCreate;
+  if (!operationAllowed) throw new Error("当前账号没有本次办理权限，请刷新台账");
+  return abandonCompanyTransfer(arg0, arg1);
 }
 async function decideCompanyTransferWithCapability(arg0: Parameters<typeof decideCompanyTransfer>[0], arg1: Parameters<typeof decideCompanyTransfer>[1]) {
   const capability = await fetchCompanyTransferCapabilities(project.value, page.value, company.value, asOf.value);
@@ -1291,7 +1493,9 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
           <t-button v-if="r.canApprove" @click="start('approve', r)">终审通过</t-button>
           <t-button v-if="r.canApprove" variant="outline" @click="start('reject', r)">退回申请</t-button>
         </template>
-        <t-button v-if="r.canWithdraw" variant="outline" @click="start('withdraw', r)">撤回申请</t-button>
+        <t-button v-if="r.canWithdraw" theme="warning" variant="outline" @click="openWithdrawDialog(r)">撤回申请</t-button>
+        <t-button v-if="r.canEditDraft" theme="primary" variant="outline" @click="startEditDraft(r)">编辑草稿 / 重提</t-button>
+        <t-button v-if="r.canAbandon" theme="danger" variant="outline" @click="openAbandonDialog(r)">放弃申请</t-button>
         <template v-if="isV2Transfer(r)">
           <t-button
             v-if="canExecuteV2Row(r)"
@@ -1516,10 +1720,12 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
       <section class="jg-surface-panel company-transfer-action-panel">
         <t-alert v-if="error" theme="error" :message="error" />
         <t-form label-align="top">
-          <template v-if="mode === 'create'">
+          <template v-if="mode === 'create' || mode === 'edit_draft'">
             <t-alert
               theme="info"
-              message="提交后将同时推送「财务主管」与「董事长 / 总经理」多人审批；两岗全部通过后由出纳上传银行回单一步登记实付，并自动联动双方资金账户余额。"
+              :message="mode === 'edit_draft'
+                ? '当前互转申请处于草稿状态，可修改全部字段后保存草稿、重新提交新一轮审批，或放弃本申请。'
+                : '提交后将同时推送「财务主管」与「董事长 / 总经理」多人审批；两岗全部通过后由出纳上传银行回单一步登记实付，并自动联动双方资金账户余额。'"
             />
             <t-form-item label="办理类别">
               <t-select
@@ -1786,20 +1992,79 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
               <t-select v-model="bank" :popup-props="transferSelectPopupProps" :options="banks" />
             </t-form-item>
           </template>
-          <t-form-item label="当前登录密码" required-mark>
+          <t-form-item v-if="mode !== 'edit_draft'" label="当前登录密码" required-mark>
             <t-input v-model="password" type="password" autocomplete="current-password" />
           </t-form-item>
-          <t-button
-            :theme="mode === 'registered_reverse' ? 'danger' : 'primary'"
-            :loading="busy"
-            :disabled="mode === 'registered_execute' && (registeredContextLoading || Boolean(registeredContextBlockedReason))"
-            @click="save"
-          >
-            {{ submitButtonText }}
-          </t-button>
+          <div class="transfer-row-actions">
+            <t-button
+              v-if="mode === 'edit_draft'"
+              variant="outline"
+              :loading="draftSaving"
+              :disabled="busy"
+              @click="saveDraftOnly"
+            >
+              保存草稿
+            </t-button>
+            <t-button
+              :theme="mode === 'registered_reverse' ? 'danger' : 'primary'"
+              :loading="busy"
+              :disabled="draftSaving || (mode === 'registered_execute' && (registeredContextLoading || Boolean(registeredContextBlockedReason)))"
+              @click="save"
+            >
+              {{ submitButtonText }}
+            </t-button>
+          </div>
         </t-form>
       </section>
     </JgFullscreenActionPage>
+    <t-dialog
+      v-model:visible="withdrawDialogVisible"
+      header="确认撤回公司互转申请"
+      :confirm-btn="{ content: '确认撤回', theme: 'warning', loading: withdrawBusy }"
+      :close-on-esc-keydown="!withdrawBusy"
+      :close-on-overlay-click="false"
+      destroy-on-close
+      @confirm="confirmWithdrawDialog"
+      @closed="() => { if (!withdrawDialogVisible) { withdrawReason = ''; withdrawError = ''; withdrawTarget = null; } }"
+    >
+      <div class="transfer-dialog-body">
+        <t-alert
+          v-if="withdrawError"
+          theme="error"
+          :message="withdrawError"
+        />
+        <p>撤回后将终止本轮审批并释放原往来占用额度，单据自动退回「草稿」状态，您可修改内容后重新发起审批或放弃申请。</p>
+        <t-textarea
+          v-model="withdrawReason"
+          :autosize="{ minRows: 2, maxRows: 4 }"
+          placeholder="撤回原因（选填）"
+        />
+      </div>
+    </t-dialog>
+    <t-dialog
+      v-model:visible="abandonDialogVisible"
+      header="确认放弃公司互转草稿"
+      :confirm-btn="{ content: '确认放弃', theme: 'danger', loading: abandonBusy }"
+      :close-on-esc-keydown="!abandonBusy"
+      :close-on-overlay-click="false"
+      destroy-on-close
+      @confirm="confirmAbandonDialog"
+      @closed="() => { if (!abandonDialogVisible) { abandonReason = ''; abandonError = ''; abandonTarget = null; } }"
+    >
+      <div class="transfer-dialog-body">
+        <t-alert
+          v-if="abandonError"
+          theme="error"
+          :message="abandonError"
+        />
+        <p>放弃后该公司互转草稿将转为「已放弃」并留痕归档，不可再编辑或重新提交审批。</p>
+        <t-textarea
+          v-model="abandonReason"
+          :autosize="{ minRows: 2, maxRows: 4 }"
+          placeholder="放弃原因（选填）"
+        />
+      </div>
+    </t-dialog>
     <CompanyTransferOriginalDebtCorrections
       v-if="correctionSelection"
       :key="correctionSelection.event.id"
@@ -1865,4 +2130,6 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
 .transfer-file-gallery { display: grid; gap: var(--jg-space-sm); margin-top: var(--jg-space-sm); min-width: 0; }
 .transfer-file-gallery__loading { display: flex; align-items: center; padding: var(--jg-space-sm) 0; }
 .transfer-file-gallery__notice { display: grid; gap: var(--jg-space-xs); justify-items: start; }
+.transfer-dialog-body { display: grid; gap: var(--jg-space-md); }
+.transfer-dialog-body p { margin: 0; color: var(--jg-color-text-secondary); }
 </style>

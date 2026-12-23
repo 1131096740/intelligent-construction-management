@@ -56,3 +56,10 @@ export class ReviewContractWorkCompletionDto {
   @MaxLength(256)
   confirmationPassword?: string;
 }
+
+export class WithdrawContractWorkCompletionDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  reason?: string;
+}

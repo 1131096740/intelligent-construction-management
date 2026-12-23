@@ -6,10 +6,12 @@ import {
 } from "./error-message";
 
 export type ProjectFinancingQuotaStatus =
+  | "draft"
   | "approval_pending"
   | "approved"
   | "rejected"
-  | "terminated";
+  | "terminated"
+  | "abandoned";
 
 export interface ProjectFinancingQuotaActionReadModel {
   key: string;
@@ -76,6 +78,10 @@ export interface ProjectFinancingQuotaRowReadModel {
   netUsedAmountCents: string;
   availableAmountCents: string;
   currentApproval: ProjectFinancingQuotaApprovalReadModel | null;
+  canWithdrawApproval?: boolean;
+  canEditDraft?: boolean;
+  canResubmit?: boolean;
+  canAbandonDraft?: boolean;
   currentHandlerNames?: string[];
   currentHandlerMode?: "single" | "any" | "all";
   currentHandlerSubtitle?: string | null;
@@ -101,6 +107,10 @@ export interface ProjectFinancingQuotaWorkbenchReadModel {
     currentlyAvailableAmountCents: string;
   };
   requestAction: ProjectFinancingQuotaActionReadModel;
+  canWithdrawAny?: boolean;
+  canEditAnyDraft?: boolean;
+  canResubmitAnyDraft?: boolean;
+  canAbandonAnyDraft?: boolean;
   rows: ProjectFinancingQuotaRowReadModel[];
 }
 
@@ -402,10 +412,12 @@ function isUsageGroupReadModel(
 
 function isQuotaStatus(value: unknown): value is ProjectFinancingQuotaStatus {
   return (
+    value === "draft" ||
     value === "approval_pending" ||
     value === "approved" ||
     value === "rejected" ||
-    value === "terminated"
+    value === "terminated" ||
+    value === "abandoned"
   );
 }
 
@@ -1335,4 +1347,80 @@ function isUuidV4(value: string) {
 
 function isLifecycleToken(value: unknown): value is string {
   return typeof value === "string" && /^[0-9a-f]{64}$/u.test(value);
+}
+
+export async function withdrawProjectFinancingQuota(
+  projectId: string,
+  quotaId: string,
+  body: { reason?: string } = {}
+): Promise<{ id: string; projectId: string; status: string; approvalInstanceId: string }> {
+  const response = await apiFetch(
+    `/projects/${encodeURIComponent(projectId)}/financing-quotas/${encodeURIComponent(quotaId)}/withdrawal`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    }
+  );
+  if (!response.ok) {
+    throw await responseError(response, "撤回项目垫资额度审批失败");
+  }
+  return response.json();
+}
+
+export async function updateProjectFinancingQuotaDraft(
+  projectId: string,
+  quotaId: string,
+  body: { amountCents: string; reason: string; validUntil?: string | null; attachmentFileId?: string }
+): Promise<{ id: string; projectId: string; status: string; amountCents: string; reason: string; validUntil: string | null }> {
+  const response = await apiFetch(
+    `/projects/${encodeURIComponent(projectId)}/financing-quotas/${encodeURIComponent(quotaId)}/draft`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    }
+  );
+  if (!response.ok) {
+    throw await responseError(response, "保存项目垫资额度草稿失败");
+  }
+  return response.json();
+}
+
+export async function resubmitProjectFinancingQuota(
+  projectId: string,
+  quotaId: string,
+  body: { amountCents?: string; reason?: string; validUntil?: string | null; attachmentFileId?: string } = {}
+): Promise<{ id: string; projectId: string; status: string; approvalInstanceId: string }> {
+  const response = await apiFetch(
+    `/projects/${encodeURIComponent(projectId)}/financing-quotas/${encodeURIComponent(quotaId)}/resubmission`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    }
+  );
+  if (!response.ok) {
+    throw await responseError(response, "重新提交项目垫资额度失败");
+  }
+  return response.json();
+}
+
+export async function abandonProjectFinancingQuota(
+  projectId: string,
+  quotaId: string,
+  body: { reason?: string } = {}
+): Promise<{ id: string; projectId: string; status: string }> {
+  const response = await apiFetch(
+    `/projects/${encodeURIComponent(projectId)}/financing-quotas/${encodeURIComponent(quotaId)}/abandonment`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    }
+  );
+  if (!response.ok) {
+    throw await responseError(response, "放弃项目垫资额度草稿失败");
+  }
+  return response.json();
 }

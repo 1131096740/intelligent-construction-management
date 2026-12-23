@@ -125,7 +125,7 @@ export async function createPaymentPlan(
 
 export async function updatePaymentPlan(
   planId: string,
-  input: UpdatePaymentPlanInput
+  input: UpdatePaymentPlanInput & { projectId?: string }
 ): Promise<PaymentPlanDetailResponse> {
   const response = await apiFetch(`/project-fund-plans/${encodeURIComponent(planId)}`, {
     method: "PATCH",

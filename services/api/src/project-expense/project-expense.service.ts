@@ -34,6 +34,12 @@ import {
 } from "../approval/parallel-approval-protocol";
 import { confirmApprovalSelfReview } from "../approval/approval-self-review";
 import { snapshotApprovalSignature , withApprovalIdentity } from "../approval/approval-signature-snapshot";
+import {
+  APPROVAL_WITHDRAWAL_BLOCKED_AFTER_APPROVAL_MESSAGE,
+  assertCanWithdrawApprovalInstanceBeforeFirstApproval,
+  canWithdrawApprovalInstanceBeforeFirstApproval,
+  findApprovalInstanceIdsWithApprovals
+} from "../approval/approval-withdrawal-guard";
 import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
 import { prepareDeferredOutOfTxPasswordCheck } from "../auth/password-crypto";
@@ -51,12 +57,15 @@ import {
   sumDbMoneyToBigInt
 } from "../money/decimal-money";
 import { renderSimplePdf } from "../pdf/simple-pdf";
+import type { AbandonProjectExpenseDraftDto } from "./dto/abandon-project-expense-draft.dto";
 import type { ConfirmProjectExpenseReceiptDto } from "./dto/confirm-project-expense-receipt.dto";
 import type { CreateProjectExpenseRequestDto } from "./dto/create-project-expense-request.dto";
 import type { RecordProjectExpenseExecutionDto } from "./dto/record-project-expense-execution.dto";
 import type { RecordProjectExpenseFinanceRecordDto } from "./dto/record-project-expense-finance-record.dto";
 import type { RecordProjectExpensePurchaseExecutionDto } from "./dto/record-project-expense-purchase-execution.dto";
+import type { ResubmitProjectExpenseDraftDto } from "./dto/resubmit-project-expense-draft.dto";
 import type { ReviewProjectExpenseApprovalDto } from "./dto/review-project-expense-approval.dto";
+import type { UpdateProjectExpenseDraftDto } from "./dto/update-project-expense-draft.dto";
 import type { WithdrawProjectExpenseApprovalDto } from "./dto/withdraw-project-expense-approval.dto";
 
 import {
@@ -91,15 +100,30 @@ interface ProjectExpenseApprovalCandidateRow {
 
 type ProjectExpenseLedgerView = "formal_ledger" | "my_drafts" | "returned_for_revision" | "ended";
 
+export interface ProjectExpenseDraftContext {
+  expectedExpenseUpdatedAt: string;
+  paymentMethod: string | null;
+  counterpartyName: string | null;
+  counterpartyAccountName: string | null;
+  counterpartyBankName: string | null;
+  counterpartyBankAccount: string | null;
+}
+
 type ProjectExpenseApprovalLifecycleReadModel = ProjectExpenseApprovalDetailReadModel & {
-  lifecycleKind: "formal_record";
-  ledgerView: "formal_ledger" | "ended";
+  lifecycleKind: "formal_record" | "approval_draft";
+  ledgerView: "formal_ledger" | "my_drafts" | "ended";
   lifecycleUpdatedAt: string | null;
-  hasPersistentDraft: false;
+  hasPersistentDraft: boolean;
   historicalEmployeeLoan: boolean;
+  paymentMethod?: string | null;
+  counterpartyName?: string | null;
+  counterpartyAccountName?: string | null;
+  counterpartyBankName?: string | null;
+  counterpartyBankAccount?: string | null;
   availableActions: DetailActionReadModel[];
   blockedReasons: string[];
   withdrawalContext: ProjectExpenseWithdrawalContext | null;
+  draftContext: ProjectExpenseDraftContext | null;
   reviewApprovalContext: ProjectExpenseReviewApprovalContext | null;
   isParallel: boolean;
   pendingDuties: ProjectExpensePendingDuty[];
@@ -147,6 +171,7 @@ interface ExpenseLockRow {
   approvedAmountCents: bigint | null;
   paidAmountCents: bigint;
   applicantUserId: string;
+  handlerUserId?: string | null;
   purchaseExecutedAt: Date | null;
   receiptConfirmedByUserId: string | null;
   receiptConfirmedAt: Date | null;
@@ -312,7 +337,10 @@ export class ProjectExpenseService {
 
     const roleKeys = await this.loadActorRoleKeys(this.prisma, actorUserId, projectId);
     const canReadAll = roleKeys.some((role) => PROJECT_EXPENSE_READ_ROLES.includes(role));
-    const scopedOr: Prisma.ProjectExpenseRequestWhereInput[] = [{ applicantUserId: actorUserId }];
+    const scopedOr: Prisma.ProjectExpenseRequestWhereInput[] = [
+      { applicantUserId: actorUserId },
+      { handlerUserId: actorUserId }
+    ];
     if (roleKeys.includes("material_staff")) {
       scopedOr.push({ expenseType: "spot_purchase" });
     }
@@ -337,6 +365,7 @@ export class ProjectExpenseService {
       receiptConfirmedAt: true,
       status: true,
       applicantUserId: true,
+      handlerUserId: true,
       createdAt: true,
       updatedAt: true
     } as const;
@@ -348,14 +377,21 @@ export class ProjectExpenseService {
       const pageSize = Math.min(this.positiveInteger(query.pageSize, 20), 100);
       const offset = (page - 1) * pageSize;
 
+      const myDraftsWhere: Prisma.ProjectExpenseRequestWhereInput = {
+        projectId,
+        status: "draft",
+        OR: [{ applicantUserId: actorUserId }, { handlerUserId: actorUserId }]
+      };
       const viewWhere: Prisma.ProjectExpenseRequestWhereInput | null =
         view === "formal_ledger"
-          ? { ...baseWhere, status: { notIn: endedStatuses } }
-          : view === "ended"
-            ? { ...baseWhere, status: { in: endedStatuses } }
-            : null;
+          ? { ...baseWhere, status: { notIn: ["draft", ...endedStatuses] } }
+          : view === "my_drafts"
+            ? myDraftsWhere
+            : view === "ended"
+              ? { ...baseWhere, status: { in: endedStatuses } }
+              : null;
 
-      const [statusGroups, pageRows] = await Promise.all([
+      const [statusGroups, pageRows, myDraftsCount] = await Promise.all([
         this.prisma.projectExpenseRequest.groupBy({
           by: ["status"],
           where: baseWhere,
@@ -370,7 +406,10 @@ export class ProjectExpenseService {
               take: pageSize,
               select: rowSelect
             })
-          : Promise.resolve([])
+          : Promise.resolve([]),
+        typeof this.prisma.projectExpenseRequest?.count === "function"
+          ? this.prisma.projectExpenseRequest.count({ where: myDraftsWhere })
+          : Promise.resolve(0)
       ]);
 
       const pdfBusinessIds = pageRows.length
@@ -388,13 +427,30 @@ export class ProjectExpenseService {
           )
         : new Set<string>();
 
-      const mappedPageRows = pageRows.map(({ attachmentFileId, applicantUserId, ...row }) => {
+      const withdrawablePageExpenseIds = await this.findWithdrawableExpenseRequestIds(
+        pageRows,
+        actorUserId
+      );
+      const mappedPageRows = pageRows.map(({ attachmentFileId, applicantUserId, handlerUserId, ...row }) => {
+        const isDraft = row.status === "draft";
         const ended = endedStatuses.includes(row.status);
         const paid = row.paidAmountCents > 0n || row.status === "paid";
         const receiptConfirmed = row.receiptConfirmedAt instanceof Date;
         const availableActions: string[] = [];
         const retired = isRetiredProjectEmployeeLoan(row);
-        if (!retired && row.status === "approval_pending" && applicantUserId === actorUserId) {
+        if (
+          !retired &&
+          isDraft &&
+          (applicantUserId === actorUserId || handlerUserId === actorUserId)
+        ) {
+          availableActions.push("edit_draft", "resubmit", "abandon_draft");
+        }
+        if (
+          !retired &&
+          row.status === "approval_pending" &&
+          applicantUserId === actorUserId &&
+          withdrawablePageExpenseIds.has(row.id)
+        ) {
           availableActions.push("withdraw");
         }
         if (
@@ -418,9 +474,13 @@ export class ProjectExpenseService {
           isReceiptConfirmed: receiptConfirmed,
           purchaseExecutedAt: row.purchaseExecutedAt?.toISOString() ?? null,
           receiptConfirmedAt: row.receiptConfirmedAt?.toISOString() ?? null,
-          lifecycleKind: "formal_record" as const,
-          ledgerView: ended ? ("ended" as const) : ("formal_ledger" as const),
-          hasPersistentDraft: false,
+          lifecycleKind: isDraft ? ("approval_draft" as const) : ("formal_record" as const),
+          ledgerView: isDraft
+            ? ("my_drafts" as const)
+            : ended
+              ? ("ended" as const)
+              : ("formal_ledger" as const),
+          hasPersistentDraft: isDraft,
           availableActions,
           blockedReasons: receiptConfirmed
             ? ["已确认收货，不能普通作废"]
@@ -457,6 +517,9 @@ export class ProjectExpenseService {
         }
         if (group.status === "paid") paidCount += count;
         if (group.status === "payment_blocked") paymentBlocked += count;
+        if (group.status === "draft") {
+          continue;
+        }
         if (endedStatuses.includes(group.status)) {
           endedTotal += count;
         } else {
@@ -468,7 +531,7 @@ export class ProjectExpenseService {
 
       const viewCounts: Record<ProjectExpenseLedgerView, number> = {
         formal_ledger: formalTotal,
-        my_drafts: 0,
+        my_drafts: myDraftsCount,
         returned_for_revision: 0,
         ended: endedTotal
       };
@@ -528,13 +591,30 @@ export class ProjectExpenseService {
         )
       : new Set<string>();
 
-    const mappedRows = rows.map(({ attachmentFileId, applicantUserId, ...row }) => {
+    const withdrawableExpenseIds = await this.findWithdrawableExpenseRequestIds(
+      rows,
+      actorUserId
+    );
+    const mappedRows = rows.map(({ attachmentFileId, applicantUserId, handlerUserId, ...row }) => {
+      const isDraft = row.status === "draft";
       const ended = ["withdrawn", "rejected", "voided"].includes(row.status);
       const paid = row.paidAmountCents > 0n || row.status === "paid";
       const receiptConfirmed = row.receiptConfirmedAt instanceof Date;
       const availableActions: string[] = [];
       const retired = isRetiredProjectEmployeeLoan(row);
-      if (!retired && row.status === "approval_pending" && applicantUserId === actorUserId) {
+      if (
+        !retired &&
+        isDraft &&
+        (applicantUserId === actorUserId || handlerUserId === actorUserId)
+      ) {
+        availableActions.push("edit_draft", "resubmit", "abandon_draft");
+      }
+      if (
+        !retired &&
+        row.status === "approval_pending" &&
+        applicantUserId === actorUserId &&
+        withdrawableExpenseIds.has(row.id)
+      ) {
         availableActions.push("withdraw");
       }
       if (
@@ -558,9 +638,13 @@ export class ProjectExpenseService {
         isReceiptConfirmed: receiptConfirmed,
         purchaseExecutedAt: row.purchaseExecutedAt?.toISOString() ?? null,
         receiptConfirmedAt: row.receiptConfirmedAt?.toISOString() ?? null,
-        lifecycleKind: "formal_record" as const,
-        ledgerView: ended ? ("ended" as const) : ("formal_ledger" as const),
-        hasPersistentDraft: false,
+        lifecycleKind: isDraft ? ("approval_draft" as const) : ("formal_record" as const),
+        ledgerView: isDraft
+          ? ("my_drafts" as const)
+          : ended
+            ? ("ended" as const)
+            : ("formal_ledger" as const),
+        hasPersistentDraft: isDraft,
         availableActions,
         blockedReasons: receiptConfirmed
           ? ["已确认收货，不能普通作废"]
@@ -662,6 +746,11 @@ export class ProjectExpenseService {
         expenseSubtype: true,
         paymentSubject: true,
         reason: true,
+        paymentMethod: true,
+        counterpartyName: true,
+        counterpartyAccountName: true,
+        counterpartyBankName: true,
+        counterpartyBankAccount: true,
         requestedAmountCents: true,
         approvedAmountCents: true,
         paidAmountCents: true,
@@ -671,6 +760,7 @@ export class ProjectExpenseService {
         receiptConfirmationIdempotencyKey: true,
         receiptConfirmationNote: true,
         applicantUserId: true,
+        handlerUserId: true,
         status: true,
         updatedAt: true
       }
@@ -753,6 +843,9 @@ export class ProjectExpenseService {
       }
     }
     const isExpenseApplicant = expense.applicantUserId === actorUserId;
+    const isExpenseHandler =
+      Boolean(expense.handlerUserId) && expense.handlerUserId === actorUserId;
+    const isDraftOwner = isExpenseApplicant || isExpenseHandler;
     const canReadAsExpenseExecutor =
       canPerform("project_expense.execution", actorRoleKeys) ||
       canPerform("project_expense.finance_record", actorRoleKeys);
@@ -760,7 +853,7 @@ export class ProjectExpenseService {
       financeRoleAccess.actorActive &&
       financeRoleAccess.canRecordExecution;
     if (
-      !isExpenseApplicant &&
+      !isDraftOwner &&
       !canPerform("project_expense.approve", actorRoleKeys) &&
       !canReadAsExpenseExecutor &&
       !anyMatchedIdentity
@@ -858,15 +951,36 @@ export class ProjectExpenseService {
     const financeContext = financeEnabled
       ? { expectedExpenseUpdatedAt: expense.updatedAt.toISOString() }
       : null;
+    const isDraft = expense.status === "draft";
     const ended = ["withdrawn", "rejected", "voided"].includes(expense.status);
     const availableActions: DetailActionReadModel[] = [];
     const blockedReasons: string[] = [];
+    const draftContext: ProjectExpenseDraftContext | null =
+      !retired && isDraft && isDraftOwner && expense.updatedAt instanceof Date
+        ? {
+            expectedExpenseUpdatedAt: expense.updatedAt.toISOString(),
+            paymentMethod: expense.paymentMethod ?? null,
+            counterpartyName: expense.counterpartyName ?? null,
+            counterpartyAccountName: expense.counterpartyAccountName ?? null,
+            counterpartyBankName: expense.counterpartyBankName ?? null,
+            counterpartyBankAccount: expense.counterpartyBankAccount ?? null
+          }
+        : null;
+    const canWithdrawBeforeFirstApproval =
+      !retired &&
+      expense.status === "approval_pending" &&
+      isExpenseApplicant &&
+      instance?.applicantUserId === actorUserId &&
+      !usedFinancingUsage
+        ? await canWithdrawApprovalInstanceBeforeFirstApproval(this.prisma, instance)
+        : false;
     const withdrawalContext =
       !retired &&
       expense.status === "approval_pending" &&
       isExpenseApplicant &&
       instance?.applicantUserId === actorUserId &&
       !usedFinancingUsage &&
+      canWithdrawBeforeFirstApproval &&
       expense.updatedAt instanceof Date &&
       instance.updatedAt instanceof Date
         ? {
@@ -919,6 +1033,37 @@ export class ProjectExpenseService {
     }
     if (retired) {
       blockedReasons.push(PROJECT_EMPLOYEE_LOAN_RETIRED);
+    } else if (isDraft) {
+      if (draftContext) {
+        availableActions.push(
+          detailAction({
+            key: "edit_draft",
+            label: "编辑草稿",
+            kind: "primary",
+            roleKeys: actorRoleKeys,
+            skipRoleCheck: true,
+            enabled: true
+          }),
+          detailAction({
+            key: "resubmit",
+            label: "重新提交审批",
+            kind: "primary",
+            roleKeys: actorRoleKeys,
+            skipRoleCheck: true,
+            enabled: true
+          }),
+          detailAction({
+            key: "abandon_draft",
+            label: "放弃申请",
+            kind: "danger",
+            roleKeys: actorRoleKeys,
+            skipRoleCheck: true,
+            enabled: true
+          })
+        );
+      } else {
+        blockedReasons.push("只有原申请人或经办人可以编辑、重提或放弃项目支出草稿");
+      }
     } else if (ended) {
       blockedReasons.push("项目支出申请已结束，只能查看历史记录");
     } else if (expense.receiptConfirmedAt instanceof Date) {
@@ -939,6 +1084,12 @@ export class ProjectExpenseService {
         blockedReasons.push(
           "已有实付资金占用的项目支出不能撤回"
         );
+      } else if (
+        isExpenseApplicant &&
+        instance?.applicantUserId === actorUserId &&
+        !canWithdrawBeforeFirstApproval
+      ) {
+        blockedReasons.push(APPROVAL_WITHDRAWAL_BLOCKED_AFTER_APPROVAL_MESSAGE);
       }
       if (canPerform("project_expense.void", actorRoleKeys)) {
         availableActions.push(detailAction({
@@ -981,6 +1132,11 @@ export class ProjectExpenseService {
       expenseSubtypeLabel: projectExpenseSubtypeLabel(expense.expenseSubtype),
       paymentSubject: expense.paymentSubject,
       reason: expense.reason,
+      paymentMethod: expense.paymentMethod ?? null,
+      counterpartyName: expense.counterpartyName ?? null,
+      counterpartyAccountName: expense.counterpartyAccountName ?? null,
+      counterpartyBankName: expense.counterpartyBankName ?? null,
+      counterpartyBankAccount: expense.counterpartyBankAccount ?? null,
       requestedAmountCents: moneyCentsToApi(expense.requestedAmountCents),
       approvedAmountCents:
         expense.approvedAmountCents === null ? null : moneyCentsToApi(expense.approvedAmountCents),
@@ -1025,14 +1181,15 @@ export class ProjectExpenseService {
         "project_expense_request",
         expense.id
       ),
-      lifecycleKind: "formal_record",
-      ledgerView: ended ? "ended" : "formal_ledger",
+      lifecycleKind: isDraft ? "approval_draft" : "formal_record",
+      ledgerView: isDraft ? "my_drafts" : ended ? "ended" : "formal_ledger",
       lifecycleUpdatedAt: expense.updatedAt instanceof Date ? expense.updatedAt.toISOString() : null,
-      hasPersistentDraft: false,
+      hasPersistentDraft: isDraft,
       historicalEmployeeLoan: retired,
       availableActions,
       blockedReasons,
       withdrawalContext,
+      draftContext,
       reviewApprovalContext,
       isParallel: Boolean(instance && isParallel),
       pendingDuties,
@@ -1829,6 +1986,7 @@ export class ProjectExpenseService {
           "项目支出或审批坐标已变化，请刷新后重试"
         );
       }
+      await assertCanWithdrawApprovalInstanceBeforeFirstApproval(tx, instance);
       const financingUsage = await this.financingUsageTotals(
         tx,
         request.id
@@ -1840,14 +1998,20 @@ export class ProjectExpenseService {
       }
       const updated = await tx.projectExpenseRequest.update({
         where: { id: request.id },
-        data: { status: "withdrawn", approvedAmountCents: null }
+        data: { status: "draft", approvedAmountCents: null }
       });
       await tx.approvalInstance.update({
         where: { id: instance.id },
         data: { status: "withdrawn" }
       });
+      const trimmedReason = input.reason?.trim() || undefined;
       await tx.approvalActionLog.create({
-        data: { approvalInstanceId: instance.id, action: "withdraw", actorUserId }
+        data: {
+          approvalInstanceId: instance.id,
+          action: "withdraw",
+          actorUserId,
+          ...(trimmedReason ? { comment: trimmedReason } : {})
+        }
       });
       await this.releaseFinancingQuotaUsage(
         tx,
@@ -1872,6 +2036,319 @@ export class ProjectExpenseService {
       });
       return updated;
     });
+  }
+
+  async updateDraft(
+    projectId: string,
+    expenseRequestId: string,
+    actorUserId: string,
+    input: UpdateProjectExpenseDraftDto
+  ) {
+    const expectedExpenseUpdatedAt = input.expectedExpenseUpdatedAt
+      ? new Date(input.expectedExpenseUpdatedAt)
+      : null;
+    if (expectedExpenseUpdatedAt && Number.isNaN(expectedExpenseUpdatedAt.getTime())) {
+      throw new BadRequestException("预期项目支出版本格式不正确");
+    }
+    const updateData: Prisma.ProjectExpenseRequestUncheckedUpdateInput = {};
+    if (input.paymentSubject !== undefined) {
+      updateData.paymentSubject = requiredTrimmed(input.paymentSubject, "付款主体必填");
+    }
+    if (input.reason !== undefined) {
+      updateData.reason = requiredTrimmed(input.reason, "付款事由必填");
+    }
+    if (input.requestedAmountCents !== undefined) {
+      updateData.requestedAmountCents = positiveMoneyCents(
+        input.requestedAmountCents,
+        "申请金额必须大于零"
+      );
+    }
+    if (input.paymentMethod !== undefined) {
+      updateData.paymentMethod = enumValue(
+        input.paymentMethod,
+        PAYMENT_METHODS,
+        "项目支出付款方式无效"
+      );
+    }
+    if (input.counterpartyName !== undefined) {
+      updateData.counterpartyName = trimmedOrNull(input.counterpartyName ?? undefined);
+    }
+    if (input.counterpartyAccountName !== undefined) {
+      updateData.counterpartyAccountName = trimmedOrNull(
+        input.counterpartyAccountName ?? undefined
+      );
+    }
+    if (input.counterpartyBankName !== undefined) {
+      updateData.counterpartyBankName = trimmedOrNull(input.counterpartyBankName ?? undefined);
+    }
+    if (input.counterpartyBankAccount !== undefined) {
+      updateData.counterpartyBankAccount = trimmedOrNull(
+        input.counterpartyBankAccount ?? undefined
+      );
+    }
+    const attachmentFileId =
+      input.attachmentFileId === undefined
+        ? undefined
+        : input.attachmentFileId === null || !input.attachmentFileId.trim()
+          ? null
+          : input.attachmentFileId.trim();
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const request = await this.lockExpenseRequestById(tx, projectId, expenseRequestId);
+      if (!request) {
+        throw new NotFoundException("项目支出申请不存在");
+      }
+      assertProjectEmployeeLoanWritable(request);
+      if (
+        request.applicantUserId !== actorUserId &&
+        request.handlerUserId !== actorUserId
+      ) {
+        throw new ForbiddenException("只有原申请人或经办人可以编辑草稿");
+      }
+      if (request.status !== "draft") {
+        throw new ConflictException("当前项目支出不在草稿状态，不能编辑");
+      }
+      if (
+        expectedExpenseUpdatedAt &&
+        request.updatedAt.getTime() !== expectedExpenseUpdatedAt.getTime()
+      ) {
+        throw new ConflictException("项目支出草稿已变化，请刷新后重试");
+      }
+      if (attachmentFileId !== undefined) {
+        if (attachmentFileId !== null) {
+          const file = await tx.fileObject.findUnique({
+            where: { id: attachmentFileId },
+            select: { id: true, uploadedByUserId: true }
+          });
+          if (!file) {
+            throw new NotFoundException("项目支出附件不存在");
+          }
+          if (file.uploadedByUserId !== actorUserId) {
+            throw new BadRequestException("项目支出附件必须由操作人本人上传");
+          }
+        }
+        updateData.attachmentFileId = attachmentFileId;
+      }
+      const saved = await tx.projectExpenseRequest.update({
+        where: { id: request.id },
+        data: updateData
+      });
+      await this.audit.record(tx, {
+        actorUserId,
+        action: "project_expense.draft.update",
+        businessType: "project_expense_request",
+        businessId: request.id,
+        metadata: {
+          projectId,
+          updatedFields: Object.keys(updateData)
+        }
+      });
+      return saved;
+    });
+
+    return projectExpensePostResponseToApi(updated);
+  }
+
+  async resubmitDraft(
+    projectId: string,
+    expenseRequestId: string,
+    actorUserId: string,
+    input?: ResubmitProjectExpenseDraftDto
+  ) {
+    const expectedExpenseUpdatedAt = input?.expectedExpenseUpdatedAt
+      ? new Date(input.expectedExpenseUpdatedAt)
+      : null;
+    if (expectedExpenseUpdatedAt && Number.isNaN(expectedExpenseUpdatedAt.getTime())) {
+      throw new BadRequestException("预期项目支出版本格式不正确");
+    }
+
+    let noticeQueued = false;
+    const resubmitted = await this.prisma.$transaction(async (tx) => {
+      const request = await this.lockExpenseRequestById(tx, projectId, expenseRequestId);
+      if (!request) {
+        throw new NotFoundException("项目支出申请不存在");
+      }
+      assertProjectEmployeeLoanWritable(request);
+      if (
+        request.applicantUserId !== actorUserId &&
+        request.handlerUserId !== actorUserId
+      ) {
+        throw new ForbiddenException("只有原申请人或经办人可以重新提交审批");
+      }
+      if (request.status !== "draft") {
+        throw new ConflictException("当前项目支出不在草稿状态，不能重新提交");
+      }
+      if (
+        expectedExpenseUpdatedAt &&
+        request.updatedAt.getTime() !== expectedExpenseUpdatedAt.getTime()
+      ) {
+        throw new ConflictException("项目支出草稿已变化，请刷新后重试");
+      }
+      const project = await tx.project.findFirst({
+        where: { id: projectId, isActive: true },
+        select: { id: true }
+      });
+      if (!project) {
+        throw new NotFoundException("项目不存在或已停用");
+      }
+      const frozenNodes = await this.freezeApprovalNodes(
+        tx,
+        project.id,
+        request.expenseType as (typeof EXPENSE_TYPES)[number],
+        request.applicantUserId
+      );
+      const updated = await tx.projectExpenseRequest.update({
+        where: { id: request.id },
+        data: { status: "approval_pending", approvedAmountCents: null }
+      });
+      const round = await tx.approvalInstance.create({
+        data: {
+          flowType: "project_expense.approve",
+          businessType: "project_expense_request",
+          businessId: request.id,
+          status: "in_progress",
+          currentNodeIndex: 0,
+          frozenNodes: frozenNodes as unknown as Prisma.InputJsonValue,
+          applicantUserId: request.applicantUserId
+        }
+      });
+      await tx.approvalActionLog.create({
+        data: {
+          approvalInstanceId: round.id,
+          action: "resubmit",
+          actorUserId
+        }
+      });
+      await this.audit.record(tx, {
+        actorUserId,
+        action: "project_expense.resubmit",
+        businessType: "project_expense_request",
+        businessId: request.id,
+        metadata: {
+          projectId: project.id,
+          approvalInstanceId: round.id,
+          requestedAmountCents: moneyCentsToApi(request.requestedAmountCents)
+        }
+      });
+      if (round?.id) {
+        noticeQueued =
+          (await this.approvalNotifications?.queue(tx, round.id, actorUserId)) ?? false;
+      }
+      return updated;
+    });
+    if (noticeQueued) void this.approvalNotifications?.afterCommit();
+
+    return projectExpensePostResponseToApi(resubmitted);
+  }
+
+  async abandonDraft(
+    projectId: string,
+    expenseRequestId: string,
+    actorUserId: string,
+    input?: AbandonProjectExpenseDraftDto
+  ) {
+    const expectedExpenseUpdatedAt = input?.expectedExpenseUpdatedAt
+      ? new Date(input.expectedExpenseUpdatedAt)
+      : null;
+    if (expectedExpenseUpdatedAt && Number.isNaN(expectedExpenseUpdatedAt.getTime())) {
+      throw new BadRequestException("预期项目支出版本格式不正确");
+    }
+    const abandonReason = input?.reason?.trim() || "申请人放弃草稿";
+    const abandoned = await this.prisma.$transaction(async (tx) => {
+      const request = await this.lockExpenseRequestById(tx, projectId, expenseRequestId);
+      if (!request) {
+        throw new NotFoundException("项目支出申请不存在");
+      }
+      assertProjectEmployeeLoanWritable(request);
+      if (
+        request.applicantUserId !== actorUserId &&
+        request.handlerUserId !== actorUserId
+      ) {
+        throw new ForbiddenException("只有原申请人或经办人可以放弃草稿");
+      }
+      if (request.status !== "draft") {
+        throw new ConflictException("只有草稿状态的项目支出可以放弃");
+      }
+      if (request.paidAmountCents > 0n) {
+        throw new BadRequestException("已有实付的项目支出不能放弃");
+      }
+      if (
+        expectedExpenseUpdatedAt &&
+        request.updatedAt.getTime() !== expectedExpenseUpdatedAt.getTime()
+      ) {
+        throw new ConflictException("项目支出草稿已变化，请刷新后重试");
+      }
+      const updated = await tx.projectExpenseRequest.update({
+        where: { id: request.id },
+        data: {
+          status: "voided",
+          voidedAt: new Date(),
+          voidedByUserId: actorUserId,
+          voidReason: abandonReason
+        }
+      });
+      await this.releaseFinancingQuotaUsage(
+        tx,
+        request.id,
+        actorUserId,
+        "project_expense.cash_pool.release.abandon"
+      );
+      await this.audit.record(tx, {
+        actorUserId,
+        action: "project_expense.draft.abandon",
+        businessType: "project_expense_request",
+        businessId: request.id,
+        metadata: { projectId, reason: abandonReason }
+      });
+      return updated;
+    });
+
+    return projectExpensePostResponseToApi(abandoned);
+  }
+
+  private async findWithdrawableExpenseRequestIds(
+    rows: ReadonlyArray<{ id: string; status: string; applicantUserId: string; category?: string | null; itemDescription?: string | null; expenseKind?: string | null; subjectKind?: string | null }>,
+    actorUserId: string
+  ): Promise<Set<string>> {
+    const candidateIds = rows
+      .filter((row) => row.status === "approval_pending" && row.applicantUserId === actorUserId)
+      .map((row) => row.id);
+    if (candidateIds.length === 0) return new Set();
+    if (typeof this.prisma.approvalInstance?.findMany !== "function") {
+      return new Set(candidateIds);
+    }
+    const instances = await this.prisma.approvalInstance.findMany({
+      where: {
+        businessType: "project_expense_request",
+        businessId: { in: candidateIds },
+        status: "in_progress"
+      },
+      select: {
+        id: true,
+        businessId: true,
+        applicantUserId: true,
+        currentNodeIndex: true,
+        frozenNodes: true
+      }
+    });
+    const instancesByBusinessId = new Map<string, typeof instances>();
+    for (const instance of instances) {
+      const list = instancesByBusinessId.get(instance.businessId) ?? [];
+      list.push(instance);
+      instancesByBusinessId.set(instance.businessId, list);
+    }
+    const uniqueEligibleInstances = [...instancesByBusinessId.values()]
+      .filter((list) => list.length === 1 && list[0]!.applicantUserId === actorUserId)
+      .map((list) => list[0]!);
+    const approvedIds = await findApprovalInstanceIdsWithApprovals(
+      this.prisma,
+      uniqueEligibleInstances
+    );
+    return new Set(
+      uniqueEligibleInstances
+        .filter((instance) => !approvedIds.has(instance.id))
+        .map((instance) => instance.businessId)
+    );
   }
 
   async voidRequest(projectId: string, expenseRequestId: string, actorUserId: string, reason: string) {
@@ -3583,6 +4060,7 @@ export class ProjectExpenseService {
         "approvedAmountCents",
         "paidAmountCents",
         "applicantUserId",
+        "handlerUserId",
         "purchaseExecutedAt",
         "receiptConfirmedByUserId",
         "receiptConfirmedAt",
@@ -3614,6 +4092,7 @@ export class ProjectExpenseService {
         "approvedAmountCents",
         "paidAmountCents",
         "applicantUserId",
+        "handlerUserId",
         "purchaseExecutedAt",
         "receiptConfirmedByUserId",
         "receiptConfirmedAt",

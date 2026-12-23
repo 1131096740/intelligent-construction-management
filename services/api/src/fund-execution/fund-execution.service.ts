@@ -19,6 +19,11 @@ import { resolveApprovalReviewIdentity } from "../approval/approval-review-ident
 import { activeApprovalNodeIndexes, isParallelApprovalRound } from "../approval/parallel-approval-protocol";
 import { resolvePendingHandlersForInstances } from "../approval/pending-handler-display";
 import { snapshotApprovalSignature , withApprovalIdentity } from "../approval/approval-signature-snapshot";
+import {
+  assertCanWithdrawApprovalInstanceBeforeFirstApproval,
+  canWithdrawApprovalInstanceBeforeFirstApproval,
+  findApprovalInstanceIdsWithApprovals
+} from "../approval/approval-withdrawal-guard";
 import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../database/prisma.service";
 import {
@@ -83,6 +88,9 @@ export type FundExecutionCaseCommandInput = Readonly<{
 
 export type ReturnFundExecutionCaseInput = FundExecutionCaseCommandInput &
   Readonly<{ reason: string }>;
+
+export type WithdrawFundExecutionCaseInput = FundExecutionCaseCommandInput &
+  Readonly<{ reason?: string }>;
 
 export type CreateFundExecutionReversalCaseInput = Readonly<{
   targetSelectionRef: string;
@@ -359,6 +367,8 @@ export class FundExecutionService {
           currencyCode: string;
           occurredAt: Date;
           approvalStatus: string | null;
+          approvalInstanceId?: string | null;
+          approvalApplicantUserId?: string | null;
           approvalCurrentNodeIndex: number | null;
           approvalFrozenNodes: Prisma.JsonValue | null;
           lastApprovalActorUserId: string | null;
@@ -377,6 +387,8 @@ export class FundExecutionService {
                execution."executionKind", execution."direction",
                execution."amountCents", execution."currencyCode",
                execution."occurredAt", approval."status" AS "approvalStatus",
+               approval."id" AS "approvalInstanceId",
+               approval."applicantUserId" AS "approvalApplicantUserId",
                approval."currentNodeIndex" AS "approvalCurrentNodeIndex",
                approval."frozenNodes" AS "approvalFrozenNodes",
                last_action."actorUserId" AS "lastApprovalActorUserId",
@@ -598,6 +610,24 @@ export class FundExecutionService {
         activeCaseApprovals,
         { prioritizeUserId: actorUserId }
       );
+      const withdrawCandidateInstances = visibleRows.flatMap((row) =>
+        !isRetiredWageOutflow(row) &&
+        row.status === "submitted" &&
+        row.approvalStatus === "in_progress" &&
+        row.approvalInstanceId &&
+        (row.submittedByUserId === actorUserId || row.approvalApplicantUserId === actorUserId) &&
+        (row.approvalApplicantUserId === undefined || row.approvalApplicantUserId === actorUserId)
+          ? [{
+              id: row.approvalInstanceId,
+              currentNodeIndex: row.approvalCurrentNodeIndex,
+              frozenNodes: row.approvalFrozenNodes
+            }]
+          : []
+      );
+      const approvedWithdrawInstanceIds = await findApprovalInstanceIdsWithApprovals(
+        tx,
+        withdrawCandidateInstances
+      );
 
       return visibleRows.map((row) => {
           const reviewIdentity =
@@ -616,6 +646,16 @@ export class FundExecutionService {
           const isReversal = row.executionKind === "reversal";
           const returnedDraft =
             row.status === "draft" && row.auditAction === "return_case";
+          const withdrawnDraft =
+            row.status === "draft" && row.auditAction === "withdraw_case";
+          const canWithdrawApproval =
+            !isRetiredWageOutflow(row) &&
+            row.status === "submitted" &&
+            row.approvalStatus === "in_progress" &&
+            Boolean(row.approvalInstanceId) &&
+            (row.submittedByUserId === actorUserId || row.approvalApplicantUserId === actorUserId) &&
+            (row.approvalApplicantUserId === undefined || row.approvalApplicantUserId === actorUserId) &&
+            !approvedWithdrawInstanceIds.has(row.approvalInstanceId!);
           const observationSummary = `${row.direction === "inflow" ? "入账" : "出账"} · ${row.holderNameSnapshot} · ${row.currencyCode} ${formatMoneyCents(row.amountCents)} · ${row.occurredAt.toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false })}`;
 
           const caseSelections = row.internalCaseId
@@ -727,7 +767,7 @@ export class FundExecutionService {
                 ? {
                     currentHandlerNames: handlerName ? [handlerName] : [],
                     currentHandlerMode: "single" as const,
-                    currentHandlerSubtitle: returnedDraft ? "退回待修改" : "草稿待提交"
+                    currentHandlerSubtitle: returnedDraft ? "退回待修改" : withdrawnDraft ? "已撤回待修改" : "草稿待提交"
                   }
                 : {}),
             revision: row.revision,
@@ -735,8 +775,10 @@ export class FundExecutionService {
               row.status === "draft" &&
               row.revision === 1 &&
               !returnedDraft &&
+              !withdrawnDraft &&
               row.createdByUserId === actorUserId &&
               !row.approvalStatus,
+            canWithdrawApproval,
             createdAt: row.createdAt.toISOString(),
             updatedAt: row.createdAt,
             actions: fundExecutionCaseActions({
@@ -745,6 +787,7 @@ export class FundExecutionService {
               retiredOutflow: isRetiredWageOutflow(row),
               hasCompleteClassification: row.classificationLineCount > 0,
               canReview: Boolean(reviewIdentity),
+              canWithdraw: canWithdrawApproval,
               canAppendReturnedDraft:
                 row.approvalStatus === "returned_to_applicant" &&
                 actorRoles.includes("finance_director"),
@@ -784,6 +827,8 @@ export class FundExecutionService {
           currencyCode: string;
           occurredAt: Date;
           approvalStatus: string | null;
+          approvalInstanceId?: string | null;
+          approvalApplicantUserId?: string | null;
           approvalCurrentNodeIndex: number | null;
           approvalFrozenNodes: Prisma.JsonValue | null;
           classificationLineCount: number;
@@ -800,6 +845,8 @@ export class FundExecutionService {
                execution."executionKind", execution."direction",
                execution."amountCents", execution."currencyCode",
                execution."occurredAt", approval."status" AS "approvalStatus",
+               approval."id" AS "approvalInstanceId",
+               approval."applicantUserId" AS "approvalApplicantUserId",
                approval."currentNodeIndex" AS "approvalCurrentNodeIndex",
                approval."frozenNodes" AS "approvalFrozenNodes",
                (SELECT COUNT(DISTINCT selection."allocationLineNo")::INTEGER
@@ -832,6 +879,19 @@ export class FundExecutionService {
             })?.identity ?? null
           : null;
       const isReversal = row.executionKind === "reversal";
+      const canWithdrawApproval =
+        !isRetiredWageOutflow(row) &&
+        row.status === "submitted" &&
+        row.approvalStatus === "in_progress" &&
+        Boolean(row.approvalInstanceId) &&
+        (row.submittedByUserId === actorUserId || row.approvalApplicantUserId === actorUserId) &&
+        (row.approvalApplicantUserId === undefined || row.approvalApplicantUserId === actorUserId)
+          ? await canWithdrawApprovalInstanceBeforeFirstApproval(tx, {
+              id: row.approvalInstanceId!,
+              currentNodeIndex: row.approvalCurrentNodeIndex,
+              frozenNodes: row.approvalFrozenNodes
+            })
+          : false;
       return {
         caseId: row.caseId,
         status: row.status,
@@ -843,6 +903,7 @@ export class FundExecutionService {
         currencyCode: row.currencyCode,
         occurredAt: row.occurredAt,
         approvalStatus: row.approvalStatus,
+        canWithdrawApproval,
         returnReason: row.returnReason,
         createdAt: row.createdAt,
         summary: executionSummary(row),
@@ -854,6 +915,7 @@ export class FundExecutionService {
           retiredOutflow: isRetiredWageOutflow(row),
           hasCompleteClassification: row.classificationLineCount > 0,
           canReview: Boolean(reviewIdentity),
+          canWithdraw: canWithdrawApproval,
           canAppendReturnedDraft:
             row.approvalStatus === "returned_to_applicant" &&
             actorRoles.includes("finance_director"),
@@ -1256,6 +1318,148 @@ export class FundExecutionService {
     input: ReturnFundExecutionCaseInput
   ): Promise<FundExecutionCommandResponse> {
     return this.transition(actorUserId, input, "return_case");
+  }
+
+  async withdrawCase(
+    actorUserId: string,
+    input: WithdrawFundExecutionCaseInput
+  ): Promise<FundExecutionCommandResponse> {
+    const caseId = requiredText(input.caseId, "资金执行案件不能为空");
+    const idempotencyKey = requiredUuid(input.idempotencyKey);
+    assertRevision(input.expectedRevision);
+    const trimmedReason =
+      typeof input.reason === "string" && input.reason.trim()
+        ? input.reason.trim()
+        : null;
+    if (trimmedReason && trimmedReason.length > 500) {
+      throw new BadRequestException("撤回原因不能超过 500 个字符");
+    }
+    const withdrawComment = trimmedReason ?? "申请人主动撤回资金执行审批";
+    const payloadFingerprint = fundExecutionCommandFingerprint("withdraw_case", {
+      actorUserId,
+      caseId,
+      expectedRevision: input.expectedRevision,
+      reason: trimmedReason
+    });
+    return this.runSerializable(async (tx) => {
+      await this.authorizeContext(tx, actorUserId, idempotencyKey, "withdraw_case");
+      return this.receiptFirst(tx, {
+        actorUserId,
+        action: "withdraw_case",
+        idempotencyKey,
+        payloadFingerprint,
+        execute: async () => {
+          const predecessor = await this.lockLatestCase(
+            tx,
+            caseId,
+            input.expectedRevision,
+            "submitted"
+          );
+          if (isRetiredWageOutflow(predecessor)) {
+            throw new GoneException(WAGE_OUTFLOW_RETIRED);
+          }
+          if (!predecessor.approvalInstanceId) {
+            throw new ConflictException("资金执行案件缺少审批实例");
+          }
+          const [instance] = await tx.$queryRaw<
+            Array<{
+              id: string;
+              status: string;
+              currentNodeIndex: number;
+              frozenNodes: Prisma.JsonValue;
+              applicantUserId: string;
+              flowType: string;
+              businessType: string;
+              businessId: string;
+            }>
+          >(Prisma.sql`
+            SELECT "id", "status", "currentNodeIndex", "frozenNodes",
+                   "applicantUserId", "flowType", "businessType", "businessId"
+            FROM "ApprovalInstance"
+            WHERE "id" = ${predecessor.approvalInstanceId}
+            FOR UPDATE
+          `);
+          if (
+            !instance ||
+            instance.status !== "in_progress" ||
+            instance.flowType !== "fund_execution_case.approve" ||
+            instance.businessType !== "fund_execution_case" ||
+            instance.businessId !== predecessor.caseKey
+          ) {
+            throw new ConflictException("审批状态已变化，请刷新后重试");
+          }
+          if (
+            predecessor.submittedByUserId !== actorUserId ||
+            instance.applicantUserId !== actorUserId
+          ) {
+            throw new ForbiddenException("只有原提交发起人可以撤回资金执行审批");
+          }
+          await assertCanWithdrawApprovalInstanceBeforeFirstApproval(tx, instance);
+
+          const predecessorSelections =
+            await tx.fundExecutionCaseAxisSelection.findMany({
+              where: { fundExecutionCaseId: predecessor.id },
+              orderBy: [{ allocationLineNo: "asc" }, { axis: "asc" }]
+            });
+          if (!predecessorSelections.length) {
+            throw new ConflictException("资金执行分类尚未完整冻结");
+          }
+
+          await tx.approvalInstance.update({
+            where: { id: instance.id },
+            data: { status: "withdrawn" }
+          });
+          await tx.approvalActionLog.create({
+            data: {
+              approvalInstanceId: instance.id,
+              action: "withdraw",
+              actorUserId,
+              representedUserId: actorUserId,
+              comment: withdrawComment
+            }
+          });
+
+          const caseRow = await this.appendCaseRevision(tx, {
+            predecessor,
+            actorUserId,
+            idempotencyKey,
+            status: "draft",
+            reason: predecessor.reason,
+            action: "withdraw_case",
+            approvalInstanceId: null,
+            selections: predecessorSelections.map((selection) => ({
+              lineNo: selection.allocationLineNo,
+              axis: selection.axis as never,
+              status: selection.status as never,
+              amountCents: selection.amountCents,
+              axisIdentity: selection.axisIdentity,
+              optionSnapshot: selection.optionSnapshot as unknown as never,
+              optionFingerprint: selection.optionFingerprint,
+              consequencePlanSnapshot:
+                selection.consequencePlanSnapshot as unknown as never,
+              consequencePlanFingerprint: selection.consequencePlanFingerprint,
+              originalAxisEffectId: selection.originalAxisEffectId
+            })),
+            returnReason: trimmedReason
+          });
+          const response = this.response(caseRow);
+          await this.recordAudit(tx, actorUserId, "withdraw_case", response, {
+            approvalInstanceIdFingerprint: fundExecutionCommandFingerprint(
+              "withdraw_case",
+              instance.id
+            ),
+            selectionCount: predecessorSelections.length,
+            reason: withdrawComment
+          });
+          return {
+            response,
+            fundExecutionId: caseRow.fundExecutionId,
+            fundExecutionCaseId: caseRow.id,
+            expectedRevision: input.expectedRevision
+          };
+        }
+      });
+    });
   }
 
   async confirmCase(
@@ -2026,7 +2230,7 @@ export class FundExecutionService {
       idempotencyKey: string;
       status: "draft" | "submitted" | "confirmed";
       reason: string;
-      action: "update_case" | "submit_case" | "return_case" | "confirm_case";
+      action: "update_case" | "submit_case" | "return_case" | "withdraw_case" | "confirm_case";
       approvalInstanceId: string | null;
       selections: readonly Readonly<{
         lineNo: number;
@@ -2097,14 +2301,22 @@ export class FundExecutionService {
         submittedByUserId:
           input.action === "submit_case"
             ? input.actorUserId
-            : input.predecessor.submittedByUserId,
+            : input.action === "withdraw_case"
+              ? null
+              : input.predecessor.submittedByUserId,
         submittedAt:
-          input.action === "submit_case" ? now : input.predecessor.submittedAt,
+          input.action === "submit_case"
+            ? now
+            : input.action === "withdraw_case"
+              ? null
+              : input.predecessor.submittedAt,
         returnedByUserId:
           input.action === "return_case" ? input.actorUserId : null,
         returnedAt: input.action === "return_case" ? now : null,
         returnReason:
-          input.action === "return_case" ? input.returnReason : null,
+          input.action === "return_case" || input.action === "withdraw_case"
+            ? input.returnReason ?? null
+            : null,
         confirmedByUserId:
           input.action === "confirm_case" ? input.actorUserId : null,
         confirmedAt: input.action === "confirm_case" ? now : null,
@@ -2629,6 +2841,7 @@ function approvalStatusLabel(status: string | null) {
   if (status === "in_progress") return "审批中";
   if (status === "approved") return "审批通过";
   if (status === "returned_to_applicant") return "已退回申请人";
+  if (status === "withdrawn") return "已撤回";
   return null;
 }
 
@@ -2638,6 +2851,7 @@ function fundExecutionCaseActions(input: {
   retiredOutflow: boolean;
   hasCompleteClassification: boolean;
   canReview: boolean;
+  canWithdraw?: boolean;
   canAppendReturnedDraft: boolean;
   canConfirm: boolean;
 }) {
@@ -2665,6 +2879,12 @@ function fundExecutionCaseActions(input: {
       "提交审批",
       !input.retiredOutflow && input.status === "draft" && input.hasCompleteClassification,
       outflowDisabled("必须先冻结完整四轴分类")
+    ),
+    action(
+      "withdraw_case",
+      "撤回审批",
+      !input.retiredOutflow && input.status === "submitted" && Boolean(input.canWithdraw),
+      outflowDisabled("仅原提交发起人在第一位审批人同意前可撤回")
     ),
     action(
       "return_case",

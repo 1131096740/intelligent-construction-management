@@ -59,7 +59,11 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { PaymentRequestService } from "./payment-request.service";
 import { hasPaymentRevisionBasis, paymentRevisionAction } from "./payment-revision-basis";
 import { hasOrdinaryPaymentParallelMarker, isOrdinaryPaymentParallelRound, loadOrdinaryPaymentDelegationPrincipals, resolveOrdinaryPaymentDuty } from "./ordinary-payment-parallel";
-import { activeApprovalNodeIndexes } from "../approval/parallel-approval-protocol";
+import {
+  activeApprovalNodeIndexes,
+  isSerialApprovalRound
+} from "../approval/parallel-approval-protocol";
+import { canWithdrawApprovalInstanceBeforeFirstApproval } from "../approval/approval-withdrawal-guard";
 import { assertOrdinaryApplicantCannotReview } from "../approval/approval-self-review";
 import { currentRegisteredPaymentApproval } from "./registered-payment-approval";
 import { currentRegisteredPaymentDomain } from "./registered-payment-domain";
@@ -142,6 +146,18 @@ type PaymentDetailLifecycleProjection = {
   delegationApprovalContext?: PaymentDelegationApprovalContext;
   revisionSubmissionContext?: {
     expectedUpdatedAt: string;
+    projectId: string;
+    sourceType: string;
+    paymentSubjectType: string;
+    contractId: string | null;
+    contractVersionId: string | null;
+    paymentTermsVersionId: string | null;
+    paymentTermsStageId: string | null;
+    settlementId: string | null;
+    signedSettlementId: string | null;
+    affiliateContractFactId: string | null;
+    affiliateSettlementFactId: string | null;
+    contractDueBasis: string | null;
     requestedAmountCents: string;
     paymentMatter: string | null;
     amountCalculationExplanation: string | null;
@@ -270,6 +286,7 @@ export class PaymentReadService {
           id: string;
           status: string;
           applicantUserId: string;
+          currentNodeIndex?: number;
           frozenNodes?: unknown;
         } | null>;
       };
@@ -897,7 +914,7 @@ export class PaymentReadService {
       ? await approvalClient.approvalActionLog.findMany({
           where: {
             approvalInstanceId: { in: [...revisions.keys()] },
-            action: { in: ["return_to_applicant", "withdraw"] }
+            action: { in: ["return_to_applicant", "withdraw", "reject"] }
           },
           select: { approvalInstanceId: true, action: true, actorUserId: true }
         })
@@ -2048,11 +2065,22 @@ export class PaymentReadService {
       !execution.complete &&
       (isCurrentProjectCashier || roleKeys.includes("finance_director"));
     const markedLatest = hasOrdinaryPaymentParallelMarker(latestApproval?.frozenNodes);
-    const withdrawApprovalContext = !payment.paymentPlanId &&
-      payment.status === "approval_pending" && latestApproval?.status === "in_progress" &&
-      actorUserId && latestApproval.applicantUserId === actorUserId &&
-      isOrdinaryPaymentParallelRound(latestApproval.frozenNodes) && canPerform("payment.create", roleKeys)
-      ? { expectedApprovalInstanceId: latestApproval.id } : undefined;
+    const parallelLatest = isOrdinaryPaymentParallelRound(latestApproval?.frozenNodes);
+    const serialV1Latest = isSerialApprovalRound(latestApproval?.frozenNodes);
+    const invalidParallelLatest = !parallelLatest && markedLatest;
+    const canWithdrawApproval =
+      !payment.paymentPlanId &&
+      payment.status === "approval_pending" &&
+      latestApproval?.status === "in_progress" &&
+      !invalidParallelLatest &&
+      Boolean(actorUserId && latestApproval.applicantUserId === actorUserId) &&
+      canPerform("payment.create", roleKeys)
+        ? await canWithdrawApprovalInstanceBeforeFirstApproval(this.prisma, latestApproval)
+        : false;
+    const withdrawApprovalContext =
+      canWithdrawApproval && (parallelLatest || serialV1Latest) && latestApproval
+        ? { expectedApprovalInstanceId: latestApproval.id }
+        : undefined;
     const approvalDocument = actorUserId && this.approvalForms
       ? await this.approvalForms.downloadAvailability("payment_request", payment.id, actorUserId)
       : undefined;
@@ -2067,7 +2095,7 @@ export class PaymentReadService {
       evidenceFiles,
       currentApprovalReview.approval?.executionMode === "parallel",
       markedLatest ? Boolean(currentApprovalReview.delegation) : approvalReviewAccess.canAct,
-      !markedLatest || Boolean(withdrawApprovalContext),
+      canWithdrawApproval,
       approvalDocument
     );
     const enabledExecutionActions = availableActions.filter(
@@ -2081,11 +2109,27 @@ export class PaymentReadService {
             requiresDirectorProxyReason: !isCurrentProjectCashier
           }
         : null;
-    const revisionSubmissionContext = !payment.paymentPlanId && returnedForRevision && actorUserId &&
+    const editableByStatus =
+      returnedForRevision ||
+      ((payment.status === "approval_rejected" || payment.status === "withdrawn") &&
+        payment.approvedAmountCents === null);
+    const revisionSubmissionContext = !payment.paymentPlanId && editableByStatus && actorUserId &&
       latestApproval?.applicantUserId === actorUserId && payment.updatedAt instanceof Date &&
       executions.length === 0 && hasPaymentRevisionBasis(payment) && canPerform("payment.create", roleKeys)
       ? {
           expectedUpdatedAt: payment.updatedAt.toISOString(),
+          projectId: payment.projectId,
+          sourceType: payment.sourceType,
+          paymentSubjectType: payment.paymentSubjectType,
+          contractId: payment.contractId,
+          contractVersionId: payment.contractVersionId,
+          paymentTermsVersionId: payment.paymentTermsVersionId,
+          paymentTermsStageId: payment.paymentTermsStageId,
+          settlementId: payment.settlementId,
+          signedSettlementId: payment.signedSettlementId,
+          affiliateContractFactId: payment.affiliateContractFactId,
+          affiliateSettlementFactId: payment.affiliateSettlementFactId,
+          contractDueBasis: payment.contractDueBasis ?? null,
           requestedAmountCents: moneyCentsToApi(payment.requestedAmountCents),
           paymentMatter: payment.paymentMatter,
           amountCalculationExplanation: payment.amountCalculationExplanation

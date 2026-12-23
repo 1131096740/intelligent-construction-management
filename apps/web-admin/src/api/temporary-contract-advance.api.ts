@@ -49,6 +49,16 @@ async function ensureOk(response: Response, fallback = "操作失败"): Promise<
   throw Object.assign(new Error(message), { status: response.status });
 }
 
+async function patchJson<T>(path: string, payload: unknown, fallback: string): Promise<T> {
+  const response = await apiFetch(path, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload)
+  });
+  await ensureOk(response, fallback);
+  return response.json() as Promise<T>;
+}
+
 async function postJson<T>(path: string, payload: unknown, fallback: string): Promise<T> {
   const response = await apiFetch(path, {
     method: "POST",
@@ -143,11 +153,29 @@ export function createTemporaryContractAdvance(payload: CreateTemporaryContractA
 
 export interface ReviseTemporaryContractAdvancePayload {
   expectedUpdatedAt: string;
+  projectId?: string;
+  payerCompanyEntityId?: string;
+  payeeBusinessPartyId?: string | null;
+  payeeName?: string;
+  payeeCreditCode?: string | null;
+  payeeBankName?: string | null;
+  payeeBankAccount?: string | null;
   expectedContractSummary: string;
   urgencyReason: string;
   expectedSignDate: string;
   requestedAmountCents: string;
   attachmentFileIds?: string[];
+}
+
+export function saveTemporaryContractAdvanceDraft(
+  advanceId: string,
+  payload: ReviseTemporaryContractAdvancePayload
+) {
+  return patchJson<{ id: string; code: string; status: string; updatedAt: string }>(
+    `/temporary-contract-advances/${encodeURIComponent(advanceId)}/draft`,
+    payload,
+    "保存待补合同暂付款草稿失败"
+  );
 }
 
 export function reviseTemporaryContractAdvance(
@@ -174,11 +202,15 @@ export function abandonTemporaryContractAdvance(
 
 export function withdrawTemporaryContractAdvanceApproval(
   advanceId: string,
-  expectedApprovalInstanceId?: string
+  expectedApprovalInstanceId?: string,
+  reason?: string
 ) {
+  const body: { expectedApprovalInstanceId?: string; reason?: string } = {};
+  if (expectedApprovalInstanceId) body.expectedApprovalInstanceId = expectedApprovalInstanceId;
+  if (reason?.trim()) body.reason = reason.trim();
   return postJson<{ id: string; code: string; status: string }>(
     `/temporary-contract-advances/${encodeURIComponent(advanceId)}/approval-withdrawal`,
-    expectedApprovalInstanceId ? { expectedApprovalInstanceId } : {},
+    body,
     "撤回待补合同暂付款审批失败"
   );
 }
@@ -360,5 +392,77 @@ export function reviewTemporaryContractAdvanceExpenseConversion(
     `/temporary-contract-advances/${encodeURIComponent(advanceId)}/expense-conversions/${encodeURIComponent(conversionId)}/approval`,
     payload,
     "办理转无合同费用审批失败"
+  );
+}
+
+export function withdrawTemporaryContractAdvanceExpenseConversion(
+  advanceId: string,
+  conversionId: string,
+  payload: { reason?: string } = {}
+) {
+  return postJson<{ id: string; code: string; status: string; approvalInstanceId: string }>(
+    `/temporary-contract-advances/${encodeURIComponent(advanceId)}/expense-conversions/${encodeURIComponent(conversionId)}/withdrawal`,
+    payload,
+    "撤回转无合同费用审批失败"
+  );
+}
+
+export function updateTemporaryContractAdvanceExpenseConversionDraft(
+  advanceId: string,
+  conversionId: string,
+  payload: {
+    expectedConversionUpdatedAt?: string;
+    amountCents: string;
+    costCategoryCode: TemporaryAdvanceExpenseCategoryCode;
+    reason: string;
+  }
+) {
+  return patchJson<{
+    id: string;
+    code: string;
+    status: string;
+    amountCents: string;
+    costCategoryCode: string;
+    reason: string;
+    updatedAt: string;
+  }>(
+    `/temporary-contract-advances/${encodeURIComponent(advanceId)}/expense-conversions/${encodeURIComponent(conversionId)}/draft`,
+    payload,
+    "保存转无合同费用草稿失败"
+  );
+}
+
+export function resubmitTemporaryContractAdvanceExpenseConversion(
+  advanceId: string,
+  conversionId: string,
+  payload: {
+    expectedConversionUpdatedAt?: string;
+    amountCents?: string;
+    costCategoryCode?: TemporaryAdvanceExpenseCategoryCode;
+    reason?: string;
+  } = {}
+) {
+  return postJson<{
+    id: string;
+    code: string;
+    status: string;
+    amountCents: string;
+    approvalInstanceId: string;
+  }>(
+    `/temporary-contract-advances/${encodeURIComponent(advanceId)}/expense-conversions/${encodeURIComponent(conversionId)}/resubmission`,
+    payload,
+    "重新提交转无合同费用失败"
+  );
+}
+
+export function abandonTemporaryContractAdvanceExpenseConversion(
+  advanceId: string,
+  conversionId: string,
+  payload: { expectedConversionUpdatedAt?: string; reason?: string } = {}
+) {
+  return postJson<{ id: string; code: string; status: string }>(
+    `/temporary-contract-advances/${encodeURIComponent(advanceId)}/expense-conversions/${encodeURIComponent(conversionId)}/abandonment`,
+    payload,
+    "放弃转无合同费用草稿失败"
   );
 }

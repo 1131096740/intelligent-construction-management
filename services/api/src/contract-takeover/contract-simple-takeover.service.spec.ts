@@ -2145,5 +2145,201 @@ describe("ContractSimpleTakeoverService unit tests", () => {
       expect(tk4.cashierFilledAt).toBeNull();
       expect(tk4.historicalBalanceConfirmedAt).toBeNull();
     });
+
+    it("Wave 2: allows switching projectId on draft takeover in strict order (Contract -> ContractTakeover -> ContractVersion) and blocks self_operated affiliate switch", async () => {
+      const opOrder: string[] = [];
+      const takeoverRow = {
+        id: "tk-switch-1",
+        projectId: "proj-1",
+        contractId: "c-tk-1",
+        contractVersionId: "cv-tk-1",
+        paymentTermsVersionId: "ptv-tk-1",
+        takeoverStatus: "draft",
+        lifecycleStatus: "in_progress",
+        signedAt: new Date("2026-06-01T00:00:00Z"),
+        historicalSettledCents: 0n,
+        historicalPaidCents: 0n,
+        historicalAdvancePaidCents: 0n,
+        createdByUserId: "staff-1",
+        submittedByUserId: null,
+        submittedAt: null,
+        cashierFilledByUserId: null,
+        cashierFilledAt: null,
+        cashierNote: null,
+        historicalBalanceConfirmedByUserId: null,
+        historicalBalanceConfirmedAt: null,
+        financeReviewNote: null,
+        confirmedByUserId: null,
+        confirmedAt: null,
+        activatedAt: null,
+        reviewComment: null,
+        abandonReason: null,
+        abandonedAt: null,
+        createdAt: new Date("2026-12-01T00:00:00Z"),
+        updatedAt: new Date("2026-12-01T00:00:00Z")
+      };
+      const contractRow = {
+        id: "c-tk-1",
+        projectId: "proj-1",
+        code: null,
+        temporaryCode: "HT-TK-001",
+        name: "历史钢材合同",
+        contractTypeKey: "material_purchase",
+        counterparty: "钢材供应商",
+        companyEntityId: "co-1",
+        companyEntityName: "一公司",
+        ownerUserId: "staff-1"
+      };
+      const versionRow = {
+        id: "cv-tk-1",
+        contractId: "c-tk-1",
+        versionNo: 1,
+        changeType: "original",
+        status: "draft",
+        draftRevision: 1,
+        amountCents: 1000000n,
+        amountYuan: new Prisma.Decimal("10000.0000"),
+        amountLimitType: "capped",
+        defaultTaxRatePercent: new Prisma.Decimal("13"),
+        invoiceType: "vat_special",
+        paymentAgreementText: "按月付款",
+        companyEntityIdSnapshot: "co-1",
+        companyEntityNameSnapshot: "一公司",
+        affiliateNameSnapshot: null,
+        draftData: {
+          simpleTakeover: {
+            entry: "simple_takeover",
+            historicalSettledYuan: 0,
+            historicalPaidYuan: 0,
+            signedScanIds: [],
+            originalContractTypeKey: "material_purchase"
+          },
+          simpleForm: {
+            contractName: "历史钢材合同",
+            contractNo: "",
+            contractTypeKey: "material_purchase",
+            contractRelationship: "in_ledger",
+            partyA: { name: "一公司", companyId: "co-1" },
+            partyB: { name: "钢材供应商" },
+            amountYuan: 10000,
+            taxRatePercent: "13",
+            invoiceType: "vat_special",
+            signDate: "2026-06-01"
+          }
+        },
+        createdAt: new Date("2026-12-01T00:00:00Z"),
+        updatedAt: new Date("2026-12-01T00:00:00Z")
+      };
+      const tx = {
+        $queryRaw: jest.fn().mockResolvedValue([{ id: takeoverRow.id }]),
+        contractTakeover: {
+          findUnique: jest.fn().mockResolvedValue(takeoverRow),
+          update: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
+            opOrder.push("contractTakeover.update");
+            Object.assign(takeoverRow, data);
+            return { ...takeoverRow };
+          })
+        },
+        contract: {
+          findUnique: jest.fn().mockResolvedValue(contractRow),
+          findFirst: jest.fn().mockResolvedValue(null),
+          update: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
+            opOrder.push("contract.update");
+            Object.assign(contractRow, data);
+            return { ...contractRow };
+          })
+        },
+        contractVersion: {
+          findUnique: jest.fn().mockResolvedValue(versionRow),
+          update: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
+            opOrder.push("contractVersion.update");
+            Object.assign(versionRow, data);
+            return { ...versionRow };
+          })
+        },
+        paymentTermsVersion: { update: jest.fn().mockResolvedValue({}) },
+        contractPartySnapshot: {
+          findUnique: jest.fn().mockResolvedValue(null),
+          upsert: jest.fn().mockResolvedValue({})
+        },
+        project: {
+          findUnique: jest.fn(async ({ where }: { where: { id: string } }) =>
+            where.id === "proj-self"
+              ? { id: "proj-self", name: "自营项目", isActive: true, contractingMode: "self_operated" }
+              : { id: where.id, name: "目标项目二", isActive: true, contractingMode: "affiliated" }
+          )
+        },
+        projectParticipatingCompany: {
+          findFirst: jest.fn(async ({ where }: { where: { projectId: string } }) =>
+            where.projectId === "proj-2"
+              ? { companyEntityId: "co-2", companyNameSnapshot: "二公司" }
+              : null
+          )
+        },
+        companyEntity: {
+          findUnique: jest.fn().mockResolvedValue({ id: "co-2", isActive: true, currentVersionNo: 1 })
+        },
+        companyEntityVersion: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "co-v2",
+            companyEntityId: "co-2",
+            versionNo: 1,
+            name: "二公司",
+            unifiedSocialCreditCode: "91530000CO2",
+            registeredAddress: "昆明市二址"
+          })
+        },
+        projectAffiliateAssignment: { findFirst: jest.fn().mockResolvedValue(null) },
+        fileObject: { findMany: jest.fn().mockResolvedValue([]) },
+        user: { findUnique: jest.fn().mockResolvedValue({ id: "staff-1", name: "合同员", isActive: true }) },
+        userPosition: { findMany: jest.fn().mockResolvedValue([]) },
+        position: { findMany: jest.fn().mockResolvedValue([]) }
+      };
+      const service = new ContractSimpleTakeoverService(
+        { $transaction: jest.fn(async (cb: (client: unknown) => Promise<unknown>) => cb(tx)) } as never,
+        {
+          effectiveRoleKeys: jest.fn().mockResolvedValue(["contract_staff"]),
+          visibleProjectIds: jest.fn().mockResolvedValue(["proj-1", "proj-2", "proj-self"])
+        } as never,
+        {} as never,
+        { record: jest.fn().mockResolvedValue(undefined) } as never,
+        { assertCanWrite: jest.fn() } as never
+      );
+
+      // Block switching an affiliate takeover onto a self_operated project
+      await expect(
+        service.save("tk-switch-1", "staff-1", {
+          projectId: "proj-self",
+          form: { contractName: "表外迁自营", contractRelationship: "affiliate" }
+        })
+      ).rejects.toThrow("自营总包项目");
+
+      // Valid switch updates Contract -> ContractTakeover -> ContractVersion in strict order
+      const saved = await service.save("tk-switch-1", "staff-1", {
+        projectId: "proj-2",
+        form: {
+          contractName: "历史钢材合同",
+          contractRelationship: "in_ledger",
+          partyA: { name: "二公司", companyId: "co-2" }
+        }
+      });
+
+      expect(saved.takeover.projectId).toBe("proj-2");
+      expect(contractRow.projectId).toBe("proj-2");
+      expect(opOrder).toEqual([
+        "contract.update",
+        "contractTakeover.update",
+        "contractVersion.update"
+      ]);
+      expect(tx.contractVersion.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            companyEntityIdSnapshot: "co-2",
+            companyEntityVersionId: "co-v2",
+            companyEntityNameSnapshot: "二公司"
+          })
+        })
+      );
+    });
   });
 });

@@ -29,6 +29,10 @@ import {
   isParallelApprovalRound,
   isSerialApprovalRound
 } from "../approval/parallel-approval-protocol";
+import {
+  assertCanWithdrawApprovalInstanceBeforeFirstApproval,
+  canWithdrawBeforeFirstApprovalFromLoaded
+} from "../approval/approval-withdrawal-guard";
 import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
 import { CompanyRoleResolverService } from "../auth/company-role-resolver.service";
@@ -54,6 +58,7 @@ import {
 } from "./outbound-loan-policy";
 import {
   acquireContributorLock,
+  acquireContributorLocksInOrder,
   loadAllOutboundLoanRollingData,
   loadSingleOutboundLoanRollingSnapshot
 } from "./outbound-loan-rolling-ledger";
@@ -62,9 +67,12 @@ import {
   writeOffAmountYuanToCents
 } from "./outbound-loan-write-off-operating";
 import {
+  AbandonOutboundLoanWriteOffDto,
   ActOutboundLoanWriteOffDto,
   CreateOutboundLoanWriteOffDto,
   ListOutboundLoanWriteOffsQueryDto,
+  ResubmitOutboundLoanWriteOffDto,
+  UpdateOutboundLoanWriteOffDraftDto,
   type OutboundLoanWriteOffRecordStatus
 } from "./outbound-loan-write-off.dto";
 
@@ -83,6 +91,8 @@ export const OUTBOUND_LOAN_WRITE_OFF_INITIATE_ROLES: readonly RoleKey[] = [
 export const OUTBOUND_LOAN_WRITE_OFF_STATUS_LABELS: Readonly<
   Record<OutboundLoanWriteOffRecordStatus, string>
 > = {
+  draft: "草稿",
+  abandoned: "已放弃",
   approval_pending: "审批中",
   approved: "已核销生效",
   rejected: "已驳回",
@@ -664,7 +674,10 @@ export class OutboundLoanWriteOffService {
 
   async actApproval(actorId: string, writeOffId: string, input: ActOutboundLoanWriteOffDto) {
     const id = requiredTrimmedText(writeOffId, "请提供有效的坏账核销单据编号");
-    const reason = requiredTrimmedText(input.reason, "请填写审批意见或撤回原因");
+    const reason =
+      input.action === "withdraw"
+        ? (input.reason?.trim() || "申请人主动撤回")
+        : requiredTrimmedText(input.reason ?? "", "请填写审批意见");
 
     try {
       return await withSerializableRetry(
@@ -736,7 +749,8 @@ export class OutboundLoanWriteOffService {
             if (row.requestedByUserId !== actorId) {
               throw new ForbiddenException("仅原申请人可撤回审批中的坏账核销申请");
             }
-            nextStatus = "withdrawn";
+            await assertCanWithdrawApprovalInstanceBeforeFirstApproval(tx, round);
+            nextStatus = "draft";
             nextRoundStatus = "withdrawn";
             withdrawnAt = now;
             await tx.approvalActionLog.create({
@@ -977,6 +991,579 @@ export class OutboundLoanWriteOffService {
     }
   }
 
+  async updateDraft(
+    actorId: string,
+    writeOffId: string,
+    input: UpdateOutboundLoanWriteOffDraftDto
+  ) {
+    const id = requiredTrimmedText(writeOffId, "请提供有效的坏账核销单据编号");
+    try {
+      return await withSerializableRetry(
+        this.prisma,
+        async (tx) => {
+          const roles = await this.activeRoles(tx, actorId);
+          if (!roles.some((role) => OUTBOUND_LOAN_WRITE_OFF_INITIATE_ROLES.includes(role))) {
+            throw new ForbiddenException("仅财务主管、出纳或综合部主管可编辑坏账核销草稿");
+          }
+
+          const header = await tx.outboundLoanWriteOff.findUnique({
+            where: { id },
+            select: {
+              id: true,
+              counterpartyKey: true,
+              outboundLoanId: true,
+              originKind: true,
+              outboundLoanDisbursementId: true
+            }
+          });
+          if (!header) throw new NotFoundException("坏账核销单据不存在");
+
+          const targetLoanId =
+            input.outboundLoanId !== undefined
+              ? requiredTrimmedText(input.outboundLoanId, "请选择原对外出借单据")
+              : header.outboundLoanId;
+          const targetOriginKind: OutboundLoanOriginKind =
+            input.originKind ?? (header.originKind as OutboundLoanOriginKind);
+          const targetDisbId =
+            targetOriginKind === "approved_disbursement"
+              ? requiredTrimmedText(
+                  input.outboundLoanDisbursementId !== undefined
+                    ? input.outboundLoanDisbursementId
+                    : header.outboundLoanDisbursementId,
+                  "审批放款型出借核销必须指定具体放款记录"
+                )
+              : null;
+          if (
+            targetOriginKind === "backfill_loan" &&
+            input.outboundLoanDisbursementId !== undefined &&
+            optionalTrimmedText(input.outboundLoanDisbursementId)
+          ) {
+            throw new BadRequestException("历史补录型出借核销不可同时指定放款记录编号");
+          }
+
+          const targetLoanHeader = await tx.outboundLoan.findUnique({
+            where: { id: targetLoanId },
+            select: { id: true, entryMode: true, counterpartyKey: true }
+          });
+          if (!targetLoanHeader) throw new NotFoundException("原对外出借单据不存在");
+
+          await acquireContributorLocksInOrder(tx, [
+            header.counterpartyKey,
+            targetLoanHeader.counterpartyKey
+          ]);
+          const loanIdsToLock = [...new Set([header.outboundLoanId, targetLoanId])].sort();
+          for (const lid of loanIdsToLock) {
+            await tx.$queryRaw(
+              Prisma.sql`SELECT id FROM public."OutboundLoan" WHERE id = ${lid} FOR UPDATE`
+            );
+          }
+          const disbIdsToLock = [
+            ...new Set([header.outboundLoanDisbursementId, targetDisbId].filter((v): v is string => Boolean(v)))
+          ].sort();
+          for (const did of disbIdsToLock) {
+            await tx.$queryRaw(
+              Prisma.sql`SELECT id FROM public."OutboundLoanDisbursement" WHERE id = ${did} FOR UPDATE`
+            );
+          }
+          await tx.$queryRaw(
+            Prisma.sql`SELECT id FROM public."OutboundLoanWriteOff" WHERE id = ${id} FOR UPDATE`
+          );
+
+          const row = await tx.outboundLoanWriteOff.findUniqueOrThrow({
+            where: { id },
+            include: WRITE_OFF_DETAIL_INCLUDE
+          });
+          if (row.requestedByUserId !== actorId) {
+            throw new ForbiddenException("仅原发起人可编辑坏账核销草稿");
+          }
+          if (row.status !== "draft") {
+            throw new ConflictException("仅草稿状态的坏账核销申请支持编辑");
+          }
+
+          const amountYuan =
+            input.amountYuan !== undefined
+              ? normalizePositiveOutboundLoanAmountYuan(input.amountYuan, "坏账核销金额")
+              : row.amountYuan.toFixed(4);
+          const reason =
+            input.reason !== undefined
+              ? requiredTrimmedText(input.reason, "请填写坏账核销原因")
+              : row.reason;
+          const note =
+            input.note !== undefined ? optionalTrimmedText(input.note) : row.note;
+          const evidenceFileId =
+            input.evidenceFileId !== undefined
+              ? optionalTrimmedText(input.evidenceFileId)
+              : row.evidenceFileId;
+
+          const loan = await tx.outboundLoan.findUniqueOrThrow({
+            where: { id: targetLoanId },
+            include: { project: { select: { id: true, name: true } } }
+          });
+
+          let fundingChannel: OutboundLoanFundingChannel;
+          let sourceCompanyEntityId: string | null = null;
+          if (targetOriginKind === "approved_disbursement") {
+            if (loan.entryMode !== "approval") {
+              throw new BadRequestException("所选单据不是审批放款型对外出借");
+            }
+            const disb = await tx.outboundLoanDisbursement.findUnique({
+              where: { id: targetDisbId! }
+            });
+            if (!disb || disb.outboundLoanId !== loan.id) {
+              throw new NotFoundException("对应的对外出借放款记录不存在");
+            }
+            if (disb.status !== "confirmed" || disb.reversedAt !== null) {
+              throw new ConflictException("仅已生效且未冲销的放款记录可发起坏账核销");
+            }
+            fundingChannel = disb.fundingChannel as OutboundLoanFundingChannel;
+            sourceCompanyEntityId = disb.companyEntityId;
+          } else {
+            if (loan.entryMode !== "backfill") {
+              throw new BadRequestException("所选单据不是历史/线下补录型对外出借");
+            }
+            if (loan.status !== "confirmed" || loan.reversedAt !== null) {
+              throw new ConflictException("仅已生效且未冲销的补录已出借记录可发起坏账核销");
+            }
+            if (!loan.fundingChannel) {
+              throw new ConflictException("该补录出借记录缺少原始资金渠道信息，不可核销");
+            }
+            fundingChannel = loan.fundingChannel as OutboundLoanFundingChannel;
+            sourceCompanyEntityId = loan.companyEntityId;
+          }
+
+          if (loan.projectId && writeOffAmountYuanToCents(amountYuan) <= 0n) {
+            throw new BadRequestException("挂项目坏账核销金额至少为 0.01 元");
+          }
+
+          if (evidenceFileId) {
+            await assertFundVoucherFileBindable({
+              tx,
+              files: this.files,
+              fileId: evidenceFileId,
+              actorUserId: actorId,
+              receiptLabel: "坏账核销佐证材料",
+              keepExistingFileId: row.evidenceFileId,
+              excludeSelf: { table: "OutboundLoanWriteOff", id: row.id }
+            });
+          }
+
+          const projectNameSnapshot = loan.projectId
+            ? (loan.project?.name ?? loan.projectNameSnapshot ?? null)
+            : null;
+          const payloadFingerprint = sha256Hex({
+            draftOf: row.id,
+            outboundLoanId: loan.id,
+            originKind: targetOriginKind,
+            outboundLoanDisbursementId: targetDisbId,
+            amountYuan,
+            reason,
+            note,
+            evidenceFileId
+          });
+
+          const updated = await tx.outboundLoanWriteOff.update({
+            where: { id: row.id },
+            data: {
+              outboundLoanId: loan.id,
+              originKind: targetOriginKind,
+              outboundLoanDisbursementId: targetDisbId,
+              counterpartyKey: loan.counterpartyKey,
+              borrowerKind: loan.borrowerKind,
+              borrowerNameSnapshot: loan.borrowerNameSnapshot,
+              projectId: loan.projectId,
+              projectNameSnapshot,
+              fundingChannel,
+              sourceCompanyEntityId: fundingChannel === "company" ? sourceCompanyEntityId : null,
+              amountYuan,
+              reason,
+              note,
+              evidenceFileId,
+              payloadFingerprint
+            },
+            include: WRITE_OFF_DETAIL_INCLUDE
+          });
+
+          await this.audit.record(tx, {
+            actorUserId: actorId,
+            action: "outbound_loan_write_off.draft.save",
+            businessType: OUTBOUND_LOAN_WRITE_OFF_BUSINESS_TYPE,
+            businessId: row.id,
+            metadata: {
+              code: row.code,
+              outboundLoanId: loan.id,
+              originKind: targetOriginKind,
+              outboundLoanDisbursementId: targetDisbId,
+              amountYuan
+            }
+          });
+
+          return this.formatWriteOffView(tx, updated, actorId, roles);
+        },
+        { label: "outbound_loan_write_off.update_draft", rethrowRawOnExhausted: true }
+      );
+    } catch (error) {
+      translateWriteOffConstraintError(error);
+    }
+  }
+
+  async resubmit(
+    actorId: string,
+    writeOffId: string,
+    input: ResubmitOutboundLoanWriteOffDto = {}
+  ) {
+    const id = requiredTrimmedText(writeOffId, "请提供有效的坏账核销单据编号");
+    try {
+      return await withSerializableRetry(
+        this.prisma,
+        async (tx) => {
+          const roles = await this.activeRoles(tx, actorId);
+          if (!roles.some((role) => OUTBOUND_LOAN_WRITE_OFF_INITIATE_ROLES.includes(role))) {
+            throw new ForbiddenException("仅财务主管、出纳或综合部主管可重新提交坏账核销申请");
+          }
+
+          const header = await tx.outboundLoanWriteOff.findUnique({
+            where: { id },
+            select: {
+              id: true,
+              counterpartyKey: true,
+              outboundLoanId: true,
+              originKind: true,
+              outboundLoanDisbursementId: true
+            }
+          });
+          if (!header) throw new NotFoundException("坏账核销单据不存在");
+
+          const targetLoanId =
+            input.outboundLoanId !== undefined
+              ? requiredTrimmedText(input.outboundLoanId, "请选择原对外出借单据")
+              : header.outboundLoanId;
+          const targetOriginKind: OutboundLoanOriginKind =
+            input.originKind ?? (header.originKind as OutboundLoanOriginKind);
+          const targetDisbId =
+            targetOriginKind === "approved_disbursement"
+              ? requiredTrimmedText(
+                  input.outboundLoanDisbursementId !== undefined
+                    ? input.outboundLoanDisbursementId
+                    : header.outboundLoanDisbursementId,
+                  "审批放款型出借核销必须指定具体放款记录"
+                )
+              : null;
+          if (
+            targetOriginKind === "backfill_loan" &&
+            input.outboundLoanDisbursementId !== undefined &&
+            optionalTrimmedText(input.outboundLoanDisbursementId)
+          ) {
+            throw new BadRequestException("历史补录型出借核销不可同时指定放款记录编号");
+          }
+
+          const targetLoanHeader = await tx.outboundLoan.findUnique({
+            where: { id: targetLoanId },
+            select: { id: true, entryMode: true, counterpartyKey: true }
+          });
+          if (!targetLoanHeader) throw new NotFoundException("原对外出借单据不存在");
+
+          await acquireContributorLocksInOrder(tx, [
+            header.counterpartyKey,
+            targetLoanHeader.counterpartyKey
+          ]);
+          const loanIdsToLock = [...new Set([header.outboundLoanId, targetLoanId])].sort();
+          for (const lid of loanIdsToLock) {
+            await tx.$queryRaw(
+              Prisma.sql`SELECT id FROM public."OutboundLoan" WHERE id = ${lid} FOR UPDATE`
+            );
+          }
+          const disbIdsToLock = [
+            ...new Set([header.outboundLoanDisbursementId, targetDisbId].filter((v): v is string => Boolean(v)))
+          ].sort();
+          for (const did of disbIdsToLock) {
+            await tx.$queryRaw(
+              Prisma.sql`SELECT id FROM public."OutboundLoanDisbursement" WHERE id = ${did} FOR UPDATE`
+            );
+          }
+          await tx.$queryRaw(
+            Prisma.sql`SELECT id FROM public."OutboundLoanWriteOff" WHERE id = ${id} FOR UPDATE`
+          );
+
+          const row = await tx.outboundLoanWriteOff.findUniqueOrThrow({
+            where: { id },
+            include: WRITE_OFF_DETAIL_INCLUDE
+          });
+          if (row.requestedByUserId !== actorId) {
+            throw new ForbiddenException("仅原发起人可重新提交坏账核销草稿");
+          }
+          if (row.status !== "draft") {
+            throw new ConflictException("仅草稿状态的坏账核销申请支持重新提交审批");
+          }
+
+          const amountYuan =
+            input.amountYuan !== undefined
+              ? normalizePositiveOutboundLoanAmountYuan(input.amountYuan, "坏账核销金额")
+              : row.amountYuan.toFixed(4);
+          const reason =
+            input.reason !== undefined
+              ? requiredTrimmedText(input.reason, "请填写坏账核销原因")
+              : row.reason;
+          const note =
+            input.note !== undefined ? optionalTrimmedText(input.note) : row.note;
+          const evidenceFileId =
+            input.evidenceFileId !== undefined
+              ? optionalTrimmedText(input.evidenceFileId)
+              : row.evidenceFileId;
+
+          const loan = await tx.outboundLoan.findUniqueOrThrow({
+            where: { id: targetLoanId },
+            include: { project: { select: { id: true, name: true } } }
+          });
+
+          let fundingChannel: OutboundLoanFundingChannel;
+          let sourceCompanyEntityId: string | null = null;
+          let originId: string;
+          if (targetOriginKind === "approved_disbursement") {
+            if (loan.entryMode !== "approval") {
+              throw new BadRequestException("所选单据不是审批放款型对外出借");
+            }
+            const disb = await tx.outboundLoanDisbursement.findUnique({
+              where: { id: targetDisbId! }
+            });
+            if (!disb || disb.outboundLoanId !== loan.id) {
+              throw new NotFoundException("对应的对外出借放款记录不存在");
+            }
+            if (disb.status !== "confirmed" || disb.reversedAt !== null) {
+              throw new ConflictException("仅已生效且未冲销的放款记录可发起坏账核销");
+            }
+            fundingChannel = disb.fundingChannel as OutboundLoanFundingChannel;
+            sourceCompanyEntityId = disb.companyEntityId;
+            originId = disb.id;
+          } else {
+            if (loan.entryMode !== "backfill") {
+              throw new BadRequestException("所选单据不是历史/线下补录型对外出借");
+            }
+            if (loan.status !== "confirmed" || loan.reversedAt !== null) {
+              throw new ConflictException("仅已生效且未冲销的补录已出借记录可发起坏账核销");
+            }
+            if (!loan.fundingChannel) {
+              throw new ConflictException("该补录出借记录缺少原始资金渠道信息，不可核销");
+            }
+            fundingChannel = loan.fundingChannel as OutboundLoanFundingChannel;
+            sourceCompanyEntityId = loan.companyEntityId;
+            originId = loan.id;
+          }
+
+          if (loan.projectId && writeOffAmountYuanToCents(amountYuan) <= 0n) {
+            throw new BadRequestException("挂项目坏账核销金额至少为 0.01 元");
+          }
+
+          const snapshot = await loadSingleOutboundLoanRollingSnapshot(tx, loan.counterpartyKey, {
+            excludeWriteOffId: row.id
+          });
+          const originAlloc = snapshot.ledger.origins.find(
+            (o) => o.originKind === targetOriginKind && o.originId === originId
+          );
+          if (!originAlloc) {
+            throw new ConflictException("该笔出借来源当前不在有效待收回台账中，不可发起坏账核销");
+          }
+          if (new RegisteredBalanceDecimal(amountYuan).gt(originAlloc.availableForWriteOffYuan)) {
+            throw new ConflictException(
+              `拟核销金额（${amountYuan} 元）超过该笔出借来源当前可核销本金上限（${originAlloc.availableForWriteOffYuan} 元）`
+            );
+          }
+          if (
+            new RegisteredBalanceDecimal(amountYuan).gt(
+              snapshot.ledger.summary.totalAvailableForWriteOffYuan
+            )
+          ) {
+            throw new ConflictException(
+              `拟核销金额（${amountYuan} 元）超过该借款人当前剩余可核销本金总额（${snapshot.ledger.summary.totalAvailableForWriteOffYuan} 元）`
+            );
+          }
+          const counterpartyCapRemaining = new RegisteredBalanceDecimal(
+            snapshot.ledger.summary.totalPrincipalYuan
+          )
+            .minus(snapshot.ledger.summary.totalConfirmedRepaymentYuan)
+            .minus(snapshot.ledger.summary.totalConfirmedContractOffsetYuan)
+            .minus(snapshot.ledger.summary.totalConfirmedBilateralOffsetYuan)
+            .minus(snapshot.ledger.summary.totalConfirmedWriteOffYuan)
+            .minus(snapshot.ledger.summary.totalPendingWriteOffYuan);
+          if (new RegisteredBalanceDecimal(amountYuan).gt(counterpartyCapRemaining)) {
+            throw new ConflictException(
+              `拟核销金额（${amountYuan} 元）超过该借款人当前可收回剩余本金上限（${counterpartyCapRemaining.toFixed(4)} 元）`
+            );
+          }
+
+          if (evidenceFileId) {
+            await assertFundVoucherFileBindable({
+              tx,
+              files: this.files,
+              fileId: evidenceFileId,
+              actorUserId: actorId,
+              receiptLabel: "坏账核销佐证材料",
+              keepExistingFileId: row.evidenceFileId,
+              excludeSelf: { table: "OutboundLoanWriteOff", id: row.id }
+            });
+          }
+
+          const newApprovalInstanceId = randomUUID();
+          const frozenNodes = outboundLoanApprovalDuties(loan.projectId);
+          await tx.approvalInstance.create({
+            data: {
+              id: newApprovalInstanceId,
+              businessType: OUTBOUND_LOAN_WRITE_OFF_BUSINESS_TYPE,
+              businessId: row.id,
+              flowType: OUTBOUND_LOAN_WRITE_OFF_APPROVAL_FLOW_TYPE,
+              status: "in_progress",
+              applicantUserId: actorId,
+              currentNodeIndex: 0,
+              frozenNodes: frozenNodes as unknown as Prisma.InputJsonValue
+            }
+          });
+          await tx.approvalActionLog.create({
+            data: {
+              approvalInstanceId: newApprovalInstanceId,
+              actorUserId: actorId,
+              action: "resubmit",
+              comment: reason
+            }
+          });
+
+          const projectNameSnapshot = loan.projectId
+            ? (loan.project?.name ?? loan.projectNameSnapshot ?? null)
+            : null;
+          const payloadFingerprint = sha256Hex({
+            resubmitOf: row.id,
+            approvalInstanceId: newApprovalInstanceId,
+            outboundLoanId: loan.id,
+            originKind: targetOriginKind,
+            outboundLoanDisbursementId: targetDisbId,
+            amountYuan,
+            reason,
+            note,
+            evidenceFileId
+          });
+
+          const updated = await tx.outboundLoanWriteOff.update({
+            where: { id: row.id },
+            data: {
+              outboundLoanId: loan.id,
+              originKind: targetOriginKind,
+              outboundLoanDisbursementId: targetDisbId,
+              counterpartyKey: loan.counterpartyKey,
+              borrowerKind: loan.borrowerKind,
+              borrowerNameSnapshot: loan.borrowerNameSnapshot,
+              projectId: loan.projectId,
+              projectNameSnapshot,
+              fundingChannel,
+              sourceCompanyEntityId: fundingChannel === "company" ? sourceCompanyEntityId : null,
+              amountYuan,
+              reason,
+              note,
+              evidenceFileId,
+              status: "approval_pending",
+              approvalInstanceId: newApprovalInstanceId,
+              withdrawnAt: null,
+              payloadFingerprint
+            },
+            include: WRITE_OFF_DETAIL_INCLUDE
+          });
+
+          await this.audit.record(tx, {
+            actorUserId: actorId,
+            action: "outbound_loan_write_off.resubmit",
+            businessType: OUTBOUND_LOAN_WRITE_OFF_BUSINESS_TYPE,
+            businessId: row.id,
+            metadata: {
+              code: row.code,
+              outboundLoanId: loan.id,
+              originKind: targetOriginKind,
+              outboundLoanDisbursementId: targetDisbId,
+              amountYuan,
+              approvalInstanceId: newApprovalInstanceId
+            }
+          });
+
+          return this.formatWriteOffView(tx, updated, actorId, roles);
+        },
+        { label: "outbound_loan_write_off.resubmit", rethrowRawOnExhausted: true }
+      );
+    } catch (error) {
+      translateWriteOffConstraintError(error);
+    }
+  }
+
+  async abandon(
+    actorId: string,
+    writeOffId: string,
+    input: AbandonOutboundLoanWriteOffDto = {}
+  ) {
+    const id = requiredTrimmedText(writeOffId, "请提供有效的坏账核销单据编号");
+    const reason = optionalTrimmedText(input?.reason) ?? "申请人主动放弃草稿";
+    try {
+      return await withSerializableRetry(
+        this.prisma,
+        async (tx) => {
+          const roles = await this.activeRoles(tx, actorId);
+          const header = await tx.outboundLoanWriteOff.findUnique({
+            where: { id },
+            select: {
+              id: true,
+              counterpartyKey: true,
+              outboundLoanId: true,
+              outboundLoanDisbursementId: true
+            }
+          });
+          if (!header) throw new NotFoundException("坏账核销单据不存在");
+
+          await acquireContributorLock(tx, header.counterpartyKey);
+          await tx.$queryRaw(
+            Prisma.sql`SELECT id FROM public."OutboundLoan" WHERE id = ${header.outboundLoanId} FOR UPDATE`
+          );
+          if (header.outboundLoanDisbursementId) {
+            await tx.$queryRaw(
+              Prisma.sql`SELECT id FROM public."OutboundLoanDisbursement" WHERE id = ${header.outboundLoanDisbursementId} FOR UPDATE`
+            );
+          }
+          await tx.$queryRaw(
+            Prisma.sql`SELECT id FROM public."OutboundLoanWriteOff" WHERE id = ${id} FOR UPDATE`
+          );
+
+          const row = await tx.outboundLoanWriteOff.findUniqueOrThrow({
+            where: { id },
+            include: WRITE_OFF_DETAIL_INCLUDE
+          });
+          if (row.requestedByUserId !== actorId) {
+            throw new ForbiddenException("仅原发起人可放弃坏账核销草稿");
+          }
+          if (row.status !== "draft") {
+            throw new ConflictException("仅草稿状态的坏账核销申请支持放弃");
+          }
+
+          const updated = await tx.outboundLoanWriteOff.update({
+            where: { id: row.id },
+            data: {
+              status: "abandoned"
+            },
+            include: WRITE_OFF_DETAIL_INCLUDE
+          });
+
+          await this.audit.record(tx, {
+            actorUserId: actorId,
+            action: "outbound_loan_write_off.draft.abandon",
+            businessType: OUTBOUND_LOAN_WRITE_OFF_BUSINESS_TYPE,
+            businessId: row.id,
+            metadata: {
+              code: row.code,
+              reason
+            }
+          });
+
+          return this.formatWriteOffView(tx, updated, actorId, roles);
+        },
+        { label: "outbound_loan_write_off.abandon", rethrowRawOnExhausted: true }
+      );
+    } catch (error) {
+      translateWriteOffConstraintError(error);
+    }
+  }
+
   private async activeRoles(tx: Tx, actorId: string): Promise<RoleKey[]> {
     const user = await tx.user.findUnique({
       where: { id: actorId },
@@ -1063,10 +1650,12 @@ export class OutboundLoanWriteOffService {
       const managed = await this.managedProjectIds(tx, actorId);
       if (managed.includes(row.projectId)) return;
     }
-    const round = await tx.approvalInstance.findUnique({
-      where: { id: row.approvalInstanceId },
-      select: { id: true, frozenNodes: true, currentNodeIndex: true }
-    });
+    const round = row.approvalInstanceId
+      ? await tx.approvalInstance.findUnique({
+          where: { id: row.approvalInstanceId },
+          select: { id: true, frozenNodes: true, currentNodeIndex: true }
+        })
+      : null;
     if (round && Array.isArray(round.frozenNodes)) {
       const nodes = round.frozenNodes as FrozenApprovalNode[];
       for (let idx = 0; idx < nodes.length; idx++) {
@@ -1104,15 +1693,17 @@ export class OutboundLoanWriteOffService {
       createdAt: Date;
     }> = [];
 
-    const round = await tx.approvalInstance.findUnique({
-      where: { id: row.approvalInstanceId },
-      select: {
-        id: true,
-        status: true,
-        currentNodeIndex: true,
-        frozenNodes: true
-      }
-    });
+    const round = row.approvalInstanceId
+      ? await tx.approvalInstance.findUnique({
+          where: { id: row.approvalInstanceId },
+          select: {
+            id: true,
+            status: true,
+            currentNodeIndex: true,
+            frozenNodes: true
+          }
+        })
+      : null;
 
     if (round) {
       if (typeof tx.approvalActionLog?.findMany === "function") {
@@ -1163,6 +1754,10 @@ export class OutboundLoanWriteOffService {
     const isGlobalLedgerReader = roles.some((role) =>
       OUTBOUND_LOAN_LEDGER_READ_ROLES.includes(role)
     );
+    const canInitiateRole = roles.some((role) =>
+      OUTBOUND_LOAN_WRITE_OFF_INITIATE_ROLES.includes(role)
+    );
+    const isDraftOrAbandoned = status === "draft" || status === "abandoned";
 
     return {
       id: row.id,
@@ -1193,7 +1788,7 @@ export class OutboundLoanWriteOffService {
       note: row.note,
       evidenceFileId: row.evidenceFileId,
       evidenceFile: row.evidenceFile,
-      approvalInstanceId: row.approvalInstanceId,
+      approvalInstanceId: isDraftOrAbandoned ? null : row.approvalInstanceId,
       operatingFactId: row.operatingFactId,
       operatingImpactEntryId: row.operatingImpactEntryId,
       requestedByUserId: row.requestedByUserId,
@@ -1206,9 +1801,16 @@ export class OutboundLoanWriteOffService {
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
       approvalDuties,
-      approvalLogs,
+      approvalLogs: isDraftOrAbandoned ? [] : approvalLogs,
       canApprove: approvalDuties.length > 0,
-      canWithdraw: status === "approval_pending" && row.requestedByUserId === actorId,
+      canWithdraw:
+        status === "approval_pending" &&
+        row.requestedByUserId === actorId &&
+        Boolean(round && ["in_progress", "approval_pending"].includes(round.status)) &&
+        canWithdrawBeforeFirstApprovalFromLoaded(round, approvalLogs),
+      canEditDraft: status === "draft" && row.requestedByUserId === actorId && canInitiateRole,
+      canResubmit: status === "draft" && row.requestedByUserId === actorId && canInitiateRole,
+      canAbandon: status === "draft" && row.requestedByUserId === actorId,
       canViewBorrowerLedger: isGlobalLedgerReader
     };
   }

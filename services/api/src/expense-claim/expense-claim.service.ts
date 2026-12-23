@@ -114,7 +114,7 @@ import { freezeExpenseClaimEntryInTransaction } from "./expense-claim-entry.adap
 import { assertEmployeeAdvanceBatchSource } from "./expense-claim-batch-source";
 import { DEFAULT_EXPENSE_CATEGORIES, expenseCategoryKey, mergeExpenseCategories, resolveExpenseCategoryName } from "./expense-claim-category";
 import { parseExpenseQuantity } from "./expense-claim-quantity";
-import { exactReimbursementAmounts } from "./expense-claim-amount";
+import { exactReimbursementAmounts, parseNonReimbursementAmountYuanToCents } from "./expense-claim-amount";
 import { projectClaimPaymentCapacity } from "./other-project-payment";
 import { expenseCashCostBudgetCents } from "./expense-public-cash-cost-link";
 import { recordExpensePublicCashVoucher } from "./expense-public-cash-voucher";
@@ -1347,7 +1347,7 @@ export class ExpenseClaimService {
         paymentSubject: true, paymentSubjectCompanyEntityId: true, paymentSubjectNameSnapshot: true, paymentSubjectAdjustmentReason: true, paymentSubjectAdjustedAt: true, paymentSubjectAdjustedByUserId: true, paymentSubjectAdjustedByRoleKey: true,
         loanFundingChannel: true, loanFundingChannelAdjustmentReason: true, loanFundingChannelAdjustedAt: true, loanFundingChannelAdjustedByUserId: true, loanFundingChannelAdjustedByRoleKey: true,
         applicantNameSnapshot: true, applicantPhoneSnapshot: true, handledByNameSnapshot: true, proxyReason: true,
-        factWitnessNameSnapshot: true, reason: true, requestedAmountCents: true, requestedAmountYuan: true, loanOffsetAmountCents: true,
+        factWitnessUserId: true, factWitnessNameSnapshot: true, reason: true, requestedAmountCents: true, requestedAmountYuan: true, loanOffsetAmountCents: true,
         companyPayableAmountCents: true, fundedAmountCents: true, paymentMethod: true, payeeNameSnapshot: true,
         payeeAccountNameSnapshot: true, payeeBankNameSnapshot: true, payeeBankAccountSnapshot: true,
         loanExpectedClearanceAt: true, submittedAt: true, approvedAt: true, voidedAt: true, updatedAt: true
@@ -1544,7 +1544,7 @@ export class ExpenseClaimService {
           attachedByUserId: true, frozenAt: true, removedAt: true, createdAt: true
         }
       }) ?? Promise.resolve([]),
-      (canAdjustPaymentSubject || (canEditReturnedDraft && claim.claimType !== "loan"))
+      (canAdjustPaymentSubject || canEditReturnedDraft)
         ? this.prisma.companyEntity.findMany({
           where: canAdjustPaymentSubject && !canEditReturnedDraft
             ? { isActive: true, dataStatus: "complete" }
@@ -1996,9 +1996,16 @@ export class ExpenseClaimService {
       : null;
     const paymentSubjectKind = normalizedExpensePaymentSubjectKind(claim);
     const resolvedPaymentSubjectName = expensePaymentSubjectDisplayName(claim);
+    const roundHasApprovedAction =
+      usesScopeProtocol && instance
+        ? await hasAnyApprovedActionInRound(this.prisma, instance)
+        : false;
+    const draftOptions = await this.readClaimDraftOptions(this.prisma, claim.id);
     const { companyEntityId, voidedAt, ...displayClaim } = claim;
     return {
       ...displayClaim,
+      allowGeneralLoanOffset: draftOptions.allowGeneralLoanOffset,
+      closeProcurementOnApprove: draftOptions.closeProcurementOnApprove,
       paymentSubject: claim.claimType === "loan" ? claim.paymentSubject : paymentSubjectKind,
       paymentSubjectNameSnapshot: claim.claimType === "loan" ? claim.paymentSubjectNameSnapshot : resolvedPaymentSubjectName,
       loanFundingChannelAdjustedByName: claim.loanFundingChannelAdjustedByUserId
@@ -2012,8 +2019,9 @@ export class ExpenseClaimService {
         ? await expenseBearingCompanyOptions(this.prisma, [claim.projectId]) : [],
       canEditReturnedDraft,
       canAbandonReturnedDraft,
-      canWithdrawApproval: parallel && canConsiderIdentity && !voidedAt && !claim.approvedAt &&
-        claim.fundedAmountCents === 0n && claim.handledByUserId === actorUserId && instance?.applicantUserId === actorUserId,
+      canWithdrawApproval: usesScopeProtocol && canConsiderIdentity && !voidedAt && !claim.approvedAt &&
+        claim.fundedAmountCents === 0n && !roundHasApprovedAction &&
+        canActorWithdrawExpenseClaim(claim, instance, actorUserId),
       returnedDraftEntryDefinition: canEditReturnedDraft && claim.claimType === "reimbursement" ? REIMBURSEMENT_ENTRY_DEFINITION : null,
       sourcePurchase,
       ...((claim.claimType === "reimbursement" || claim.claimType === "incidental_expense") ? {
@@ -2070,7 +2078,8 @@ export class ExpenseClaimService {
           (instance?.applicantUserId === actorUserId ||
             (claim.applicantUserId !== null && claim.applicantUserId === actorUserId)),
         ...(reviewBlockedReason ? { reviewBlockedReason } : {}),
-        ...(parallel ? { approvalInstanceId: instance?.id, actionableDuties: duties } : {})
+        ...(usesScopeProtocol ? { approvalInstanceId: instance?.id } : {}),
+        ...(parallel ? { actionableDuties: duties } : {})
       } : null,
       attachmentPermissions: { canAppendEvidence: canReadExistingExpenseEvidence },
       paymentSubjectPermissions: { canAdjust: canAdjustPaymentSubject },
@@ -2803,7 +2812,8 @@ export class ExpenseClaimService {
     });
   }
 
-  async withdrawApproval(claimId: string, actorUserId: string, expectedRoundId: string) {
+  async withdrawApproval(claimId: string, actorUserId: string, expectedRoundId: string, reason?: string) {
+    const normalizedReason = typeof reason === "string" && reason.trim() ? reason.trim() : null;
     return this.prisma.$transaction(async (tx) => {
       const [source, preLinks] = await Promise.all([
         tx.expenseClaim.findUnique({
@@ -2829,31 +2839,98 @@ export class ExpenseClaimService {
       await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ExpenseClaim" WHERE id = ${claimId} FOR UPDATE`);
       const claim = await tx.expenseClaim.findUnique({ where: { id: claimId } });
       if (!claim) throw new NotFoundException("费用申请不存在");
-      await assertClaimProcurementLinksUnchangedAfterLock(
+      const activeLinks = await assertClaimProcurementLinksUnchangedAfterLock(
         tx,
         claim.id,
         (claim.linkedProcurementKind as ProcurementLinkKind | null) ?? null,
         [...preGpIds, ...preSpIds]
       );
-      if (claim.handledByUserId !== actorUserId) throw new ForbiddenException("只有原经办人可以撤回费用审批");
+      const isDirectClaimOwner =
+        claim.handledByUserId === actorUserId ||
+        (claim.applicantUserId != null && claim.applicantUserId === actorUserId);
+      let preLockedRounds: Array<{ id: string; currentNodeIndex: number; frozenNodes: unknown; applicantUserId: string }> | null = null;
+      if (!isDirectClaimOwner) {
+        preLockedRounds = await this.lockActiveExpenseRounds(tx, claimId);
+        const matchedRound = preLockedRounds[0];
+        if (!matchedRound || matchedRound.applicantUserId !== actorUserId) {
+          throw new ForbiddenException("只有原经办提交人或实际报销人/借款人可以撤回费用审批");
+        }
+      }
       await this.assertActiveExpenseActor(tx, actorUserId);
       if (claim.status !== "approval_pending" || claim.approvedAt || claim.voidedAt || claim.fundedAmountCents !== 0n ||
           !supportsExpenseParallelApproval(claim) || claim.approvalInstanceId !== expectedRoundId) {
         throw new ConflictException("费用审批已结束或轮次已变化，不能撤回");
       }
-      const [round, extra] = await this.lockActiveExpenseRounds(tx, claimId);
+      const [round, extra] = preLockedRounds ?? await this.lockActiveExpenseRounds(tx, claimId);
       if (!round || extra || round.id !== expectedRoundId ||
           (!isParallelApprovalRound(round.frozenNodes) && !isSerialApprovalRound(round.frozenNodes))) {
         throw new ConflictException("费用审批已结束或轮次已变化，不能撤回");
       }
-      if (round.applicantUserId !== actorUserId) throw new ForbiddenException("只有原提交人可以撤回费用审批");
-      const releasedAmountCents = await this.reopenExpenseDraft(tx, claimId, round.id, actorUserId, "withdrawn", "撤回费用审批");
+      if (!canActorWithdrawExpenseClaim(claim, round, actorUserId)) {
+        throw new ForbiddenException("只有原经办提交人或实际报销人/借款人可以撤回费用审批");
+      }
+      if (await hasAnyApprovedActionInRound(tx, round)) {
+        throw new ConflictException("已有审批人同意，当前不可自行撤回，请联系后续审批人退回");
+      }
+      const draftOptions = await this.readClaimDraftOptions(tx, claimId);
+      const releasedAmountCents = await this.reopenExpenseDraft(
+        tx,
+        claimId,
+        round.id,
+        actorUserId,
+        "withdrawn",
+        normalizedReason ? `撤回费用审批：${normalizedReason}` : "撤回费用审批"
+      );
+      const releasedProcurementIds = activeLinks
+        .map((link) => link.generalProcurementId ?? link.spotProcurementId)
+        .filter((id): id is string => Boolean(id));
+      const hadLinkedProcurements = activeLinks.length > 0 || claim.linkedProcurementKind != null;
+      if (activeLinks.length > 0) {
+        await releaseActiveProcurementLinksInTransaction(tx, {
+          claimId,
+          actorUserId,
+          reason: "withdrawn"
+        });
+      }
+      if (hadLinkedProcurements) {
+        await tx.expenseClaim.update({
+          where: { id: claimId },
+          data: { linkedProcurementKind: null }
+        });
+      }
       await tx.approvalActionLog.create({
-        data: { approvalInstanceId: round.id, action: "withdraw", actorUserId }
+        data: {
+          approvalInstanceId: round.id,
+          action: "withdraw",
+          actorUserId,
+          ...(normalizedReason ? { comment: normalizedReason } : {})
+        }
       });
+      const shouldResetCloseProcurementOption = hadLinkedProcurements || draftOptions.closeProcurementOnApprove;
       await this.audit.record(tx, {
-        actorUserId, action: "expense_claim.approval.withdraw", businessType: "expense_claim", businessId: claimId,
-        metadata: { approvalInstanceId: round.id, releasedAmountCents: releasedAmountCents.toString() }
+        actorUserId,
+        action: "expense_claim.approval.withdraw",
+        businessType: "expense_claim",
+        businessId: claimId,
+        metadata: {
+          approvalInstanceId: round.id,
+          releasedAmountCents: releasedAmountCents.toString(),
+          ...(normalizedReason ? { reason: normalizedReason } : {}),
+          ...(claim.handledByUserId !== actorUserId ? { withdrawnByApplicant: true } : {}),
+          ...(hadLinkedProcurements
+            ? {
+                releasedProcurementKind: claim.linkedProcurementKind ?? activeLinks[0]?.procurementKind ?? null,
+                releasedProcurementIds,
+                releasedProcurementLinkCount: activeLinks.length
+              }
+            : {}),
+          ...(shouldResetCloseProcurementOption
+            ? {
+                allowGeneralLoanOffset: draftOptions.allowGeneralLoanOffset,
+                closeProcurementOnApprove: false
+              }
+            : {})
+        }
       });
       return { id: claimId, status: "draft" };
     });
@@ -2878,6 +2955,7 @@ export class ExpenseClaimService {
           where: { id: claimId },
           select: {
             claimType: true,
+            projectId: true,
             generalProcurementId: true,
             spotProcurementId: true,
             linkedProcurementKind: true,
@@ -2886,21 +2964,24 @@ export class ExpenseClaimService {
         }),
         readActiveProcurementLinksForClaim(tx, claimId)
       ]);
-      if (hasLinkPatch && source && source.claimType !== "reimbursement" && hasNonEmptyLinkValues) {
+      const preNextClaimType = input.claimType ?? source?.claimType;
+      if (hasLinkPatch && preNextClaimType && preNextClaimType !== "reimbursement" && hasNonEmptyLinkValues) {
         throw new BadRequestException("只有费用报销可以关联采购申请");
       }
       const prePatchedLinks =
-        hasLinkPatch && source?.claimType === "reimbursement"
+        hasLinkPatch && preNextClaimType === "reimbursement"
           ? normalizeProcurementLinkInput({
-              claimType: source.claimType,
+              claimType: preNextClaimType,
               ...input,
-              actualPurchaseBatchId: source.actualPurchaseBatchId
+              actualPurchaseBatchId: source?.actualPurchaseBatchId
             })
           : null;
-      if (source?.linkedProcurementKind && prePatchedLinks && prePatchedLinks.kind !== source.linkedProcurementKind) {
-        throw new BadRequestException("退回修改草稿不允许跨采购类型切换关联采购单");
+      const preTargetProjectId =
+        input.projectId !== undefined ? (input.projectId?.trim() || null) : (source?.projectId ?? null);
+      if (preTargetProjectId && input.projectId !== undefined) {
+        await lockMasterDataRow(tx, "Project", preTargetProjectId, "share");
       }
-      if (input.paymentSubjectKind === "company" && input.companyEntityId?.trim()) {
+      if (input.companyEntityId?.trim()) {
         await lockMasterDataRow(tx, "CompanyEntity", input.companyEntityId.trim(), "share");
       }
       const preGpIds = [
@@ -2933,104 +3014,367 @@ export class ExpenseClaimService {
       if (!isEditableExpenseDraft(claim) || claim.updatedAt.getTime() !== new Date(input.expectedUpdatedAt).getTime()) {
         throw new ConflictException("费用草稿状态或版本已变化，请刷新后重试");
       }
-      if (hasLinkPatch && claim.claimType !== "reimbursement" && hasNonEmptyLinkValues) {
+
+      const nextClaimType = input.claimType ?? claim.claimType;
+      const claimTypeChanged = nextClaimType !== claim.claimType;
+      const nextProjectId =
+        input.projectId !== undefined ? (input.projectId?.trim() || null) : claim.projectId;
+      const projectChanged = nextProjectId !== claim.projectId;
+
+      if (claim.generalProcurementId && claimTypeChanged) {
+        throw new BadRequestException("关联综合采购对公付款单不允许修改业务类型，请删除或放弃后重新发起");
+      }
+      if (claim.generalProcurementId && projectChanged) {
+        throw new BadRequestException("关联综合采购对公付款单不允许修改所属项目");
+      }
+      if (claim.actualPurchaseBatchId && (claimTypeChanged || projectChanged)) {
+        throw new BadRequestException("绑定实际采购批次的草稿不允许修改业务类型或所属项目");
+      }
+      if (hasLinkPatch && nextClaimType !== "reimbursement" && hasNonEmptyLinkValues) {
         throw new BadRequestException("只有费用报销可以关联采购申请");
       }
-      const applyReimbursementLinkPatch =
-        hasLinkPatch && claim.claimType === "reimbursement";
-      const patchedLinks = applyReimbursementLinkPatch
-        ? normalizeProcurementLinkInput({
-            claimType: claim.claimType,
-            ...input,
-            actualPurchaseBatchId: claim.actualPurchaseBatchId
-          })
-        : null;
-      if (applyReimbursementLinkPatch) {
-        if (claim.applicantUserId !== actorUserId) {
-          const isProxy = await hasComprehensiveProxyRole(tx, actorUserId, claim.projectId);
-          if (!isProxy) {
-            throw new ForbiddenException("只有具备综合部权限的经办人可以修改代填报销关联的采购单");
+
+      if (projectChanged && nextProjectId !== null) {
+        const targetProject = await tx.project.findFirst({
+          where: { id: nextProjectId, isActive: true },
+          select: { id: true }
+        });
+        if (!targetProject) throw new NotFoundException("项目不存在或已停用");
+      }
+
+      let targetLinks: ReturnType<typeof normalizeProcurementLinkInput> = null;
+      let shouldSyncLinks = false;
+      if (nextClaimType !== "reimbursement") {
+        targetLinks = null;
+        shouldSyncLinks = currentActiveLinks.length > 0 || claim.linkedProcurementKind != null;
+      } else if (hasLinkPatch) {
+        targetLinks = normalizeProcurementLinkInput({
+          claimType: nextClaimType,
+          ...input,
+          actualPurchaseBatchId: claim.actualPurchaseBatchId
+        });
+        shouldSyncLinks = true;
+      } else if (projectChanged) {
+        targetLinks = null;
+        shouldSyncLinks = currentActiveLinks.length > 0 || claim.linkedProcurementKind != null;
+      }
+      const nextLinkedProcurementKind: ProcurementLinkKind | null = shouldSyncLinks
+        ? (targetLinks?.kind ?? null)
+        : ((claim.linkedProcurementKind as ProcurementLinkKind | null) ?? null);
+      const hasActiveProcurementLinksAfterEdit = nextLinkedProcurementKind !== null;
+
+      const hasApplicantPatch =
+        input.applicantUserId !== undefined ||
+        input.applicantName !== undefined ||
+        input.applicantPhone !== undefined;
+      let nextApplicant = {
+        userId: claim.applicantUserId as string | null,
+        name: claim.applicantNameSnapshot,
+        phone: claim.applicantPhoneSnapshot as string | null
+      };
+      if (hasApplicantPatch) {
+        const requestedApplicantId =
+          input.applicantUserId !== undefined
+            ? (input.applicantUserId?.trim() || null)
+            : claim.applicantUserId;
+        if (requestedApplicantId) {
+          const applicantUser = await tx.user.findUnique({
+            where: { id: requestedApplicantId },
+            select: { id: true, name: true, phone: true, isActive: true }
+          });
+          if (!applicantUser?.isActive) {
+            throw new NotFoundException("报销人或借款人不存在或已停用");
           }
+          nextApplicant = {
+            userId: applicantUser.id,
+            name: applicantUser.name,
+            phone: applicantUser.phone ?? null
+          };
+        } else {
+          const nextName =
+            input.applicantName !== undefined
+              ? requiredText(input.applicantName, "报销人或借款人姓名必填")
+              : requiredText(claim.applicantNameSnapshot, "报销人或借款人姓名必填");
+          const nextPhone =
+            input.applicantPhone !== undefined
+              ? optionalText(input.applicantPhone)
+              : claim.applicantPhoneSnapshot;
+          nextApplicant = {
+            userId: null,
+            name: nextName,
+            phone: nextPhone ?? null
+          };
+        }
+      }
+
+      const needsComprehensiveProxyCheck =
+        (nextClaimType === "reimbursement" && hasActiveProcurementLinksAfterEdit) ||
+        (hasApplicantPatch && nextApplicant.userId !== claim.handledByUserId);
+      const isComprehensiveProxy = needsComprehensiveProxyCheck
+        ? await hasComprehensiveProxyRole(tx, actorUserId, nextProjectId)
+        : false;
+      if (nextClaimType === "reimbursement" && hasActiveProcurementLinksAfterEdit) {
+        if (!nextApplicant.userId) {
+          throw new BadRequestException("综合部代填采购合并报销时，实际报销人必须选择系统内在职员工");
+        }
+        if (nextApplicant.userId !== actorUserId && !isComprehensiveProxy) {
+          throw new ForbiddenException(
+            shouldSyncLinks && !hasApplicantPatch
+              ? "只有具备综合部权限的经办人可以修改代填报销关联的采购单"
+              : "关联采购申请的员工垫付报销只能由垫付人本人发起，或由综合部（综合主管/综合员）代填"
+          );
+        }
+      }
+
+      if (projectChanged && nextProjectId !== null) {
+        const directProcWithProxy =
+          nextClaimType === "reimbursement" &&
+          hasActiveProcurementLinksAfterEdit &&
+          isComprehensiveProxy;
+        if (!directProcWithProxy) {
+          const projectIds = await this.selfApplicationProjectIds(tx, actorUserId);
+          if (!projectIds.includes(nextProjectId)) {
+            throw new ForbiddenException("当前账号无权选择该项目");
+          }
+        }
+      }
+
+      const applicantPatch = hasApplicantPatch
+        ? {
+            applicantUserId: nextApplicant.userId,
+            applicantNameSnapshot: nextApplicant.name,
+            applicantPhoneSnapshot: nextApplicant.phone,
+            proxyReason:
+              nextApplicant.userId === claim.handledByUserId
+                ? null
+                : isComprehensiveProxy
+                  ? "由综合部代办"
+                  : "由经办人代办"
+          }
+        : {};
+
+      let factWitnessPatch: Record<string, unknown> = {};
+      if (nextProjectId !== null) {
+        if (claim.factWitnessUserId != null || claim.factWitnessNameSnapshot != null || projectChanged) {
+          factWitnessPatch = {
+            factWitnessUserId: null,
+            factWitnessNameSnapshot: null
+          };
+        }
+      } else if (input.factWitnessUserId !== undefined) {
+        const witnessId = input.factWitnessUserId?.trim() || null;
+        if (!witnessId) {
+          factWitnessPatch = {
+            factWitnessUserId: null,
+            factWitnessNameSnapshot: null
+          };
+        } else {
+          const witness = await tx.user.findUnique({
+            where: { id: witnessId },
+            select: { id: true, name: true, isActive: true }
+          });
+          if (!witness?.isActive) throw new NotFoundException("事实证明人不存在或已停用");
+          factWitnessPatch = {
+            factWitnessUserId: witness.id,
+            factWitnessNameSnapshot: witness.name
+          };
         }
       }
 
       let paymentSubjectUpdate: Record<string, unknown> = {};
       let effectiveCompanyId = claim.companyEntityId;
-      if (claim.claimType !== "loan" && input.paymentSubjectKind !== undefined) {
-        if (input.paymentSubjectKind === "pending" && !claim.projectId) {
-          throw new BadRequestException("非项目（公司日常）费用请明确承担主体公司或公共现金");
+      if (nextClaimType === "loan") {
+        if (claimTypeChanged || input.companyEntityId !== undefined) {
+          const nextLoanCompanyId =
+            input.companyEntityId !== undefined ? (input.companyEntityId?.trim() || null) : null;
+          if (nextLoanCompanyId) {
+            await lockMasterDataRow(tx, "CompanyEntity", nextLoanCompanyId, "share");
+            const company = await tx.companyEntity.findFirst({
+              where: { id: nextLoanCompanyId, isActive: true },
+              select: { id: true, name: true }
+            });
+            if (!company) throw new NotFoundException("使用单位不存在或已停用");
+            effectiveCompanyId = company.id;
+            paymentSubjectUpdate = {
+              companyEntityId: company.id,
+              companyEntityNameSnapshot: company.name,
+              paymentSubject: null,
+              paymentSubjectCompanyEntityId: company.id,
+              paymentSubjectNameSnapshot: company.name
+            };
+          } else {
+            effectiveCompanyId = null;
+            paymentSubjectUpdate = {
+              companyEntityId: null,
+              companyEntityNameSnapshot: null,
+              paymentSubject: null,
+              paymentSubjectCompanyEntityId: null,
+              paymentSubjectNameSnapshot: null
+            };
+          }
         }
-        if (input.paymentSubjectKind === "company") {
-          const nextCompanyId = requiredText(input.companyEntityId, "请选择拟付款公司");
-          await lockMasterDataRow(tx, "CompanyEntity", nextCompanyId, "share");
-          const company = await tx.companyEntity.findFirst({ where: { id: nextCompanyId, isActive: true }, select: { id: true, name: true } });
-          if (!company) throw new NotFoundException("拟付款公司不存在或已停用");
-          effectiveCompanyId = company.id;
-          paymentSubjectUpdate = {
-            companyEntityId: company.id,
-            companyEntityNameSnapshot: company.name,
-            paymentSubject: "company",
-            paymentSubjectCompanyEntityId: company.id,
-            paymentSubjectNameSnapshot: company.name
-          };
-        } else {
-          effectiveCompanyId = null;
-          paymentSubjectUpdate = {
-            companyEntityId: null,
-            companyEntityNameSnapshot: null,
-            paymentSubject: input.paymentSubjectKind,
-            paymentSubjectCompanyEntityId: null,
-            paymentSubjectNameSnapshot: input.paymentSubjectKind === "public_cash" ? EXPENSE_PUBLIC_CASH_LABEL : EXPENSE_PENDING_PAYER_LABEL
-          };
+      } else {
+        const shouldEvaluatePaymentSubject =
+          input.paymentSubjectKind !== undefined ||
+          input.companyEntityId !== undefined ||
+          claimTypeChanged ||
+          projectChanged;
+        if (shouldEvaluatePaymentSubject) {
+          const requestedCompanyId =
+            input.companyEntityId !== undefined
+              ? (input.companyEntityId?.trim() || null)
+              : claim.companyEntityId;
+          const effectivePaymentSubjectKind: "company" | "public_cash" | "pending" =
+            input.paymentSubjectKind ??
+            (claim.claimType === "loan"
+              ? requestedCompanyId
+                ? "company"
+                : nextProjectId
+                  ? "pending"
+                  : "company"
+              : normalizedExpensePaymentSubjectKind(claim));
+          if (effectivePaymentSubjectKind === "pending" && !nextProjectId) {
+            throw new BadRequestException("非项目（公司日常）费用请明确承担主体公司或公共现金");
+          }
+          if (effectivePaymentSubjectKind === "company") {
+            const nextCompanyId = requiredText(
+              requestedCompanyId,
+              nextProjectId ? "请选择拟付款公司" : "使用单位不能为空"
+            );
+            if (
+              input.paymentSubjectKind !== undefined ||
+              input.companyEntityId !== undefined ||
+              claim.claimType === "loan" ||
+              nextCompanyId !== claim.companyEntityId
+            ) {
+              await lockMasterDataRow(tx, "CompanyEntity", nextCompanyId, "share");
+              const company = await tx.companyEntity.findFirst({
+                where: { id: nextCompanyId, isActive: true },
+                select: { id: true, name: true }
+              });
+              if (!company) throw new NotFoundException("拟付款公司不存在或已停用");
+              effectiveCompanyId = company.id;
+              paymentSubjectUpdate = {
+                companyEntityId: company.id,
+                companyEntityNameSnapshot: company.name,
+                paymentSubject: "company",
+                paymentSubjectCompanyEntityId: company.id,
+                paymentSubjectNameSnapshot: company.name
+              };
+            }
+          } else if (
+            input.paymentSubjectKind !== undefined ||
+            claim.claimType === "loan" ||
+            effectivePaymentSubjectKind !== claim.paymentSubject
+          ) {
+            effectiveCompanyId = null;
+            paymentSubjectUpdate = {
+              companyEntityId: null,
+              companyEntityNameSnapshot: null,
+              paymentSubject: effectivePaymentSubjectKind,
+              paymentSubjectCompanyEntityId: null,
+              paymentSubjectNameSnapshot:
+                effectivePaymentSubjectKind === "public_cash"
+                  ? EXPENSE_PUBLIC_CASH_LABEL
+                  : EXPENSE_PENDING_PAYER_LABEL
+            };
+          }
         }
       }
 
       let requestedAmountCents = claim.requestedAmountCents;
-      let requestedAmountYuan: string | undefined;
-      if (claim.claimType === "reimbursement") {
-        if (input.requestedAmountCents !== undefined) throw new BadRequestException("报销申请金额须由费用明细合计");
+      let requestedAmountYuan: string | null | undefined;
+      if (nextClaimType === "reimbursement") {
         if (input.lines !== undefined) {
           const inputLines = this.lines(input.lines);
-          const exact = inputLines.some((line) => line.amountYuan !== undefined);
-          if (claim.requestedAmountYuan != null && !exact) {
+          const exactLines = inputLines.some((line) => line.amountYuan !== undefined);
+          const exactHeader =
+            input.requestedAmountYuan !== undefined && input.requestedAmountYuan !== null;
+          if (claim.claimType === "reimbursement" && claim.requestedAmountYuan != null && !exactLines) {
             throw new BadRequestException("请使用元金额修改费用明细，避免丢失原金额精度");
           }
-          const exactAmounts = exact ? exactReimbursementAmounts(inputLines) : null;
-          const lines = await this.prepareExpenseLines(tx, claimId, effectiveCompanyId, inputLines, undefined, exactAmounts?.lineAmounts);
-          requestedAmountCents = exactAmounts?.requestedAmountCents
-            ?? positiveCents(lines.reduce((amount, line) => amount + line.amountCents, 0n).toString(), "费用明细合计超出申请金额范围");
+          if (exactHeader && !exactLines) {
+            throw new BadRequestException("申请金额与费用明细必须使用相同的金额口径");
+          }
+          const exactAmounts = exactLines
+            ? exactReimbursementAmounts(inputLines, exactHeader ? input.requestedAmountYuan! : undefined)
+            : null;
+          const lines = await this.prepareExpenseLines(
+            tx,
+            claimId,
+            effectiveCompanyId,
+            inputLines,
+            undefined,
+            exactAmounts?.lineAmounts
+          );
+          requestedAmountCents =
+            exactAmounts?.requestedAmountCents ??
+            positiveCents(
+              lines.reduce((amount, line) => amount + line.amountCents, 0n).toString(),
+              "费用明细合计超出申请金额范围"
+            );
+          if (!exactLines && input.requestedAmountCents !== undefined && input.requestedAmountCents !== null) {
+            const providedCents = positiveCents(input.requestedAmountCents, "申请金额必须大于零");
+            if (providedCents !== requestedAmountCents) {
+              throw new BadRequestException("费用明细合计必须等于申请金额");
+            }
+          }
           requestedAmountYuan = exactAmounts?.requestedAmountYuan;
           if (claim.actualPurchaseBatchId && requestedAmountCents === 0n) {
             throw new BadRequestException("关联实际采购批次的报销可付金额必须大于零");
           }
           await tx.expenseClaimLine.deleteMany({ where: { expenseClaimId: claimId } });
           await tx.expenseClaimLine.createMany({ data: lines });
+        } else {
+          if (claim.claimType !== "reimbursement") {
+            throw new BadRequestException("报销至少需要一条费用明细");
+          }
+          if (input.requestedAmountCents !== undefined && input.requestedAmountCents !== null) {
+            throw new BadRequestException("报销申请金额须由费用明细合计");
+          }
         }
       } else {
-        if (input.lines !== undefined) throw new BadRequestException("只有费用报销可以填写费用明细");
-        if (input.requestedAmountCents !== undefined) {
-          requestedAmountCents = positiveCents(input.requestedAmountCents, "申请金额必须大于零");
+        if (input.lines !== undefined && input.lines.length > 0) {
+          throw new BadRequestException("只有费用报销可以填写费用明细");
+        }
+        if (claim.claimType === "reimbursement") {
+          await tx.expenseClaimLine.deleteMany({ where: { expenseClaimId: claimId } });
+          if (claim.requestedAmountYuan != null) {
+            requestedAmountYuan = null;
+          }
+        }
+        const hasCents = input.requestedAmountCents !== undefined && input.requestedAmountCents !== null;
+        const hasYuan = input.requestedAmountYuan !== undefined && input.requestedAmountYuan !== null;
+        if (hasCents && hasYuan) {
+          const centsFromCents = positiveCents(input.requestedAmountCents!, "申请金额必须大于零");
+          const centsFromYuan = parseNonReimbursementAmountYuanToCents(input.requestedAmountYuan!, "申请金额");
+          if (centsFromCents !== centsFromYuan) {
+            throw new BadRequestException("申请金额（元）与申请金额（分）不一致");
+          }
+          requestedAmountCents = centsFromCents;
+        } else if (hasCents) {
+          requestedAmountCents = positiveCents(input.requestedAmountCents!, "申请金额必须大于零");
+        } else if (hasYuan) {
+          requestedAmountCents = parseNonReimbursementAmountYuanToCents(input.requestedAmountYuan!, "申请金额");
         }
       }
-      if (applyReimbursementLinkPatch) {
-        if (claim.linkedProcurementKind && patchedLinks && patchedLinks.kind !== claim.linkedProcurementKind) {
-          throw new BadRequestException("退回修改草稿不允许跨采购类型切换关联采购单");
-        }
-        if (patchedLinks) {
+
+      if (shouldSyncLinks) {
+        if (targetLinks) {
           await validateEligibleProcurementsForReimbursement(tx, {
-            kind: patchedLinks.kind,
-            procurementIds: patchedLinks.ids,
-            expectedProjectId: claim.projectId,
+            kind: targetLinks.kind,
+            procurementIds: targetLinks.ids,
+            expectedProjectId: nextProjectId,
             excludeClaimId: claim.id,
             allowSameScopeCompanyDaily: true
           });
         }
-        // Phase (a): Release removed/switched active links BEFORE updating ExpenseClaim.linkedProcurementKind
-        // so ExpenseClaim_linked_procurement_guard allows the kind transition.
+        // Phase (a): Release removed/switched active links BEFORE updating ExpenseClaim
+        // so ExpenseClaim_linked_procurement_guard allows claimType/projectId/linkedProcurementKind transitions.
         await syncDraftProcurementLinksInTransaction(tx, {
           claimId: claim.id,
           actorUserId,
-          targetLinks: patchedLinks,
+          targetLinks,
           phase: "release_removed"
         });
       } else if (claim.linkedProcurementKind && currentActiveLinks.length > 0) {
@@ -3040,7 +3384,7 @@ export class ExpenseClaimService {
         await validateEligibleProcurementsForReimbursement(tx, {
           kind: claim.linkedProcurementKind as ProcurementLinkKind,
           procurementIds: retainedIds,
-          expectedProjectId: claim.projectId,
+          expectedProjectId: nextProjectId,
           excludeClaimId: claim.id,
           allowSameScopeCompanyDaily: true
         });
@@ -3073,29 +3417,58 @@ export class ExpenseClaimService {
           throw new ConflictException("关联的零星材料采购申请已办结或状态已变化，不能修改报销草稿");
         }
       }
-      const nextLinkedProcurementKind = applyReimbursementLinkPatch
-        ? patchedLinks?.kind ?? null
-        : claim.linkedProcurementKind ?? null;
-      const effectiveCostBearingUpdate =
-        input.costBearingCompanyEntityId !== undefined
-          ? input.costBearingCompanyEntityId
-          : claim.projectId &&
-              (nextLinkedProcurementKind !== null ||
-                (effectiveCompanyId === null && !claim.costBearingCompanySpecified))
-            ? null
-            : undefined;
-      const costBearingCompany = claim.claimType === "loan"
-        ? undefined
-        : await expenseCostBearingCompanySelection(tx, {
-            companyId: effectiveCostBearingUpdate, projectId: claim.projectId,
-            linkedPurchase: Boolean(claim.actualPurchaseBatchId || claim.generalProcurementId || claim.spotProcurementId || nextLinkedProcurementKind)
-          });
+
+      let costBearingCompany:
+        | { costBearingCompanySpecified: boolean; costBearingCompanyEntityId: string | null }
+        | undefined;
+      if (nextClaimType === "loan" || nextProjectId === null) {
+        if (input.costBearingCompanyEntityId !== undefined && input.costBearingCompanyEntityId !== null) {
+          throw new BadRequestException(
+            nextClaimType === "loan"
+              ? "暂支备用金/借款不需要设置项目成本归属"
+              : "只有项目费用可以单独设置项目成本归属"
+          );
+        }
+        if (claim.costBearingCompanySpecified || claim.costBearingCompanyEntityId != null) {
+          costBearingCompany = {
+            costBearingCompanySpecified: false,
+            costBearingCompanyEntityId: null
+          };
+        }
+      } else {
+        const effectiveCostBearingUpdate =
+          input.costBearingCompanyEntityId !== undefined
+            ? input.costBearingCompanyEntityId
+            : projectChanged ||
+                nextLinkedProcurementKind !== null ||
+                (effectiveCompanyId === null && !claim.costBearingCompanySpecified)
+              ? null
+              : undefined;
+        costBearingCompany = await expenseCostBearingCompanySelection(tx, {
+          companyId: effectiveCostBearingUpdate,
+          projectId: nextProjectId,
+          linkedPurchase: Boolean(
+            claim.actualPurchaseBatchId ||
+              claim.generalProcurementId ||
+              claim.spotProcurementId ||
+              nextLinkedProcurementKind
+          )
+        });
+      }
+
+      const effectivePayeeName =
+        input.payeeName !== undefined ? optionalText(input.payeeName) : claim.payeeNameSnapshot;
+      if (nextClaimType === "incidental_expense" && (claimTypeChanged || input.payeeName !== undefined) && !effectivePayeeName) {
+        throw new BadRequestException(
+          input.payeeName !== undefined ? "收款对象不能为空" : "零星费用收款对象必填"
+        );
+      }
       const payeeDraftPatch = {
         ...(input.paymentMethod !== undefined ? { paymentMethod: optionalText(input.paymentMethod) } : {}),
         ...(input.payeeName !== undefined
           ? {
               payeeNameSnapshot:
-                claim.claimType === "incidental_expense"
+                nextClaimType === "incidental_expense"
                   ? requiredText(input.payeeName, "收款对象不能为空")
                   : optionalText(input.payeeName)
             }
@@ -3104,42 +3477,95 @@ export class ExpenseClaimService {
         ...(input.payeeBankName !== undefined ? { payeeBankNameSnapshot: optionalText(input.payeeBankName) } : {}),
         ...(input.payeeBankAccount !== undefined ? { payeeBankAccountSnapshot: optionalText(input.payeeBankAccount) } : {})
       };
+
       let incidentalCategoryPatch: Record<string, unknown> = {};
-      if (input.incidentalExpenseCategory !== undefined) {
-        if (claim.claimType !== "incidental_expense") {
+      if (nextClaimType === "incidental_expense") {
+        if (input.incidentalExpenseCategory !== undefined || claimTypeChanged) {
+          if (claim.generalProcurementId || claim.actualPurchaseBatchId || nextLinkedProcurementKind) {
+            throw new BadRequestException("关联采购申请的付款单不能修改费用分类");
+          }
+          const nextCategory = input.incidentalExpenseCategory?.trim() || "";
+          if (!STANDALONE_INCIDENTAL_CATEGORY_SET.has(nextCategory)) {
+            if (nextCategory === "sporadic_material") {
+              throw new BadRequestException("材料费用必须走零星材料或材料采购流程");
+            }
+            throw new BadRequestException("零星费用分类不正确");
+          }
+          incidentalCategoryPatch = { incidentalExpenseCategory: nextCategory };
+        }
+      } else {
+        if (input.incidentalExpenseCategory !== undefined && input.incidentalExpenseCategory !== null && !claimTypeChanged) {
           throw new BadRequestException("只有无合同直接付款可以修改费用分类");
         }
-        if (claim.generalProcurementId || claim.actualPurchaseBatchId || nextLinkedProcurementKind) {
-          throw new BadRequestException("关联采购申请的付款单不能修改费用分类");
+        if (claim.incidentalExpenseCategory != null) {
+          incidentalCategoryPatch = { incidentalExpenseCategory: null };
         }
-        const nextCategory = input.incidentalExpenseCategory?.trim() || "";
-        if (!STANDALONE_INCIDENTAL_CATEGORY_SET.has(nextCategory)) {
-          if (nextCategory === "sporadic_material") {
-            throw new BadRequestException("材料费用必须走零星材料或材料采购流程");
-          }
-          throw new BadRequestException("零星费用分类不正确");
-        }
-        incidentalCategoryPatch = { incidentalExpenseCategory: nextCategory };
       }
-      const loanDraftPatch = claim.claimType === "loan"
-        ? {
-            ...(input.loanFundingChannel !== undefined ? { loanFundingChannel: input.loanFundingChannel } : {}),
-            ...(input.loanExpectedClearanceOn !== undefined
-              ? { loanExpectedClearanceAt: input.loanExpectedClearanceOn ? dateOnly(input.loanExpectedClearanceOn, "预计清账日期") : null }
-              : {})
+
+      let loanDraftPatch: Record<string, unknown> = {};
+      if (nextClaimType === "loan") {
+        const effectiveLoanChannel =
+          input.loanFundingChannel !== undefined ? input.loanFundingChannel : claim.loanFundingChannel;
+        if (claimTypeChanged || input.loanFundingChannel !== undefined) {
+          if (effectiveLoanChannel !== "public_cash" && effectiveLoanChannel !== "company") {
+            throw new BadRequestException("请选择暂支放款渠道（现金或公司）");
           }
-        : {};
-      // Phase (b): Update ExpenseClaim (including linkedProcurementKind & clearing costBearingCompanyEntityId)
+          loanDraftPatch.loanFundingChannel = effectiveLoanChannel;
+        }
+        if (input.loanExpectedClearanceOn !== undefined) {
+          loanDraftPatch.loanExpectedClearanceAt = input.loanExpectedClearanceOn
+            ? dateOnly(input.loanExpectedClearanceOn, "预计清账日期")
+            : null;
+        }
+      } else {
+        if (input.loanFundingChannel !== undefined && input.loanFundingChannel !== null && !claimTypeChanged) {
+          throw new BadRequestException("只有暂支备用金/借款可以设置放款渠道");
+        }
+        if (claim.loanFundingChannel != null || claim.loanExpectedClearanceAt != null) {
+          loanDraftPatch = {
+            loanFundingChannel: null,
+            loanExpectedClearanceAt: null
+          };
+        }
+      }
+
+      const nextCode = claimTypeChanged
+        ? await this.numbering.allocateDaily(
+            tx,
+            nextClaimType === "reimbursement" ? "BX" : nextClaimType === "loan" ? "JK" : "LXFY"
+          )
+        : claim.code;
+      const previousDraftOptions = await this.readClaimDraftOptions(tx, claimId);
+      const nextAllowGeneralLoanOffset =
+        nextClaimType === "reimbursement"
+          ? input.allowGeneralLoanOffset !== undefined
+            ? Boolean(input.allowGeneralLoanOffset)
+            : previousDraftOptions.allowGeneralLoanOffset
+          : false;
+      const nextCloseProcurementOnApprove =
+        nextClaimType === "reimbursement" && hasActiveProcurementLinksAfterEdit
+          ? input.closeProcurementOnApprove !== undefined
+            ? Boolean(input.closeProcurementOnApprove)
+            : shouldSyncLinks && !hasLinkPatch
+              ? false
+              : previousDraftOptions.closeProcurementOnApprove
+          : false;
+
+      // Phase (b): Update ExpenseClaim (including code, claimType, projectId, linkedProcurementKind & costBearingCompany)
       const updated = await tx.expenseClaim.update({
         where: { id: claimId },
         data: {
+          ...(claimTypeChanged ? { code: nextCode, claimType: nextClaimType } : {}),
+          ...(projectChanged ? { projectId: nextProjectId } : {}),
           reason,
           requestedAmountCents,
           ...(requestedAmountYuan === undefined ? {} : { requestedAmountYuan }),
-          ...(applyReimbursementLinkPatch ? { linkedProcurementKind: nextLinkedProcurementKind } : {}),
+          ...(shouldSyncLinks ? { linkedProcurementKind: nextLinkedProcurementKind } : {}),
+          ...applicantPatch,
+          ...factWitnessPatch,
           ...paymentSubjectUpdate,
           ...costBearingCompany,
-          ...(nextLinkedProcurementKind !== null && claim.claimType !== "loan"
+          ...(nextLinkedProcurementKind !== null && nextClaimType !== "loan"
             ? { costBearingCompanyEntityId: null }
             : {}),
           ...payeeDraftPatch,
@@ -3147,23 +3573,74 @@ export class ExpenseClaimService {
           ...loanDraftPatch,
           updatedAt: new Date(Math.max(Date.now(), claim.updatedAt.getTime() + 1))
         },
-        select: { id: true, status: true, updatedAt: true, requestedAmountCents: true, requestedAmountYuan: true }
+        select: {
+          id: true,
+          code: true,
+          claimType: true,
+          status: true,
+          updatedAt: true,
+          requestedAmountCents: true,
+          requestedAmountYuan: true
+        }
       });
-      // Phase (c): Insert new target links AFTER ExpenseClaim.linkedProcurementKind is updated
-      // so jg_guard_expense_claim_procurement_link() sees the matching linkedProcurementKind.
-      if (applyReimbursementLinkPatch) {
+      // Phase (c): Insert new target links AFTER ExpenseClaim.linkedProcurementKind & projectId are updated
+      // so jg_guard_expense_claim_procurement_link() sees the matching linkedProcurementKind & projectId.
+      if (shouldSyncLinks && targetLinks) {
         await syncDraftProcurementLinksInTransaction(tx, {
           claimId: claim.id,
           actorUserId,
-          targetLinks: patchedLinks,
+          targetLinks,
           phase: "upsert_targets"
         });
       }
       await this.audit.record(tx, {
-        actorUserId, action: "expense_claim.draft.edit_returned", businessType: "expense_claim", businessId: claimId,
-        metadata: { previousAmountCents: claim.requestedAmountCents.toString(), requestedAmountCents: requestedAmountCents.toString(), ...(requestedAmountYuan === undefined ? {} : { previousAmountYuan: claim.requestedAmountYuan?.toFixed(4) ?? formatMoneyCentsAsPlainYuan(claim.requestedAmountCents), requestedAmountYuan, numericProtocolVersion: 2 }) }
+        actorUserId,
+        action: "expense_claim.draft.edit_returned",
+        businessType: "expense_claim",
+        businessId: claimId,
+        metadata: {
+          previousAmountCents: claim.requestedAmountCents.toString(),
+          requestedAmountCents: requestedAmountCents.toString(),
+          ...(typeof requestedAmountYuan === "string"
+            ? {
+                previousAmountYuan:
+                  claim.requestedAmountYuan?.toFixed(4) ?? formatMoneyCentsAsPlainYuan(claim.requestedAmountCents),
+                requestedAmountYuan,
+                numericProtocolVersion: 2
+              }
+            : {}),
+          ...(claimTypeChanged
+            ? {
+                previousClaimType: claim.claimType,
+                claimType: nextClaimType,
+                previousCode: claim.code,
+                newCode: nextCode
+              }
+            : {}),
+          ...(projectChanged
+            ? {
+                previousProjectId: claim.projectId,
+                projectId: nextProjectId
+              }
+            : {}),
+          ...(hasApplicantPatch
+            ? {
+                previousApplicantUserId: claim.applicantUserId,
+                applicantUserId: nextApplicant.userId,
+                applicantName: nextApplicant.name
+              }
+            : {}),
+          allowGeneralLoanOffset: nextAllowGeneralLoanOffset,
+          closeProcurementOnApprove: nextCloseProcurementOnApprove
+        }
       });
-      return { ...updated, requestedAmountCents: moneyCentsToApi(updated.requestedAmountCents), ...(updated.requestedAmountYuan == null ? {} : { requestedAmountYuan: updated.requestedAmountYuan.toFixed(4), numericProtocolVersion: 2 }) };
+      return {
+        ...updated,
+        requestedAmountCents: moneyCentsToApi(updated.requestedAmountCents),
+        ...(updated.requestedAmountYuan == null
+          ? {}
+          : { requestedAmountYuan: updated.requestedAmountYuan.toFixed(4), numericProtocolVersion: 2 })
+      };
     });
   }
 
@@ -6567,27 +7044,64 @@ export class ExpenseClaimService {
   }
 
   private async readClaimDraftOptions(
-    tx: Prisma.TransactionClient,
+    db: Prisma.TransactionClient | PrismaService,
     claimId: string
   ): Promise<{ allowGeneralLoanOffset: boolean; closeProcurementOnApprove: boolean }> {
-    const auditLogRepo = (tx as unknown as { auditLog?: { findFirst?: (args: Record<string, unknown>) => Promise<{ metadata?: unknown } | null> } }).auditLog;
-    if (typeof auditLogRepo?.findFirst !== "function") {
-      return { allowGeneralLoanOffset: false, closeProcurementOnApprove: false };
+    const auditLogRepo = (db as unknown as {
+      auditLog?: {
+        findMany?: (args: Record<string, unknown>) => Promise<Array<{ metadata?: unknown }>>;
+        findFirst?: (args: Record<string, unknown>) => Promise<{ metadata?: unknown } | null>;
+      };
+    }).auditLog;
+    const actions = [
+      "expense_claim.draft.create",
+      "incidental_expense.draft.create",
+      "expense_claim.draft.edit_returned",
+      "expense_claim.approval.withdraw"
+    ];
+    let rows: Array<{ metadata?: unknown }> = [];
+    if (typeof auditLogRepo?.findMany === "function") {
+      rows = await auditLogRepo.findMany({
+        where: {
+          businessId: claimId,
+          action: { in: actions }
+        },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        select: { metadata: true },
+        take: 20
+      });
+    } else if (typeof auditLogRepo?.findFirst === "function") {
+      const latest = await auditLogRepo.findFirst({
+        where: {
+          businessId: claimId,
+          action: { in: actions }
+        },
+        orderBy: [{ createdAt: "desc" }],
+        select: { metadata: true }
+      });
+      rows = latest ? [latest] : [];
     }
-    const created = await auditLogRepo.findFirst({
-      where: {
-        businessId: claimId,
-        action: { in: ["expense_claim.draft.create", "incidental_expense.draft.create"] }
-      },
-      orderBy: [{ createdAt: "desc" }],
-      select: { metadata: true }
-    });
-    const metadata = created?.metadata && typeof created.metadata === "object" && !Array.isArray(created.metadata)
-      ? (created.metadata as Record<string, unknown>)
-      : {};
+    let allowGeneralLoanOffset: boolean | undefined;
+    let closeProcurementOnApprove: boolean | undefined;
+    for (const row of rows) {
+      const metadata =
+        row?.metadata && typeof row.metadata === "object" && !Array.isArray(row.metadata)
+          ? (row.metadata as Record<string, unknown>)
+          : null;
+      if (!metadata) continue;
+      if (allowGeneralLoanOffset === undefined && typeof metadata.allowGeneralLoanOffset === "boolean") {
+        allowGeneralLoanOffset = metadata.allowGeneralLoanOffset;
+      }
+      if (closeProcurementOnApprove === undefined && typeof metadata.closeProcurementOnApprove === "boolean") {
+        closeProcurementOnApprove = metadata.closeProcurementOnApprove;
+      }
+      if (allowGeneralLoanOffset !== undefined && closeProcurementOnApprove !== undefined) {
+        break;
+      }
+    }
     return {
-      allowGeneralLoanOffset: metadata.allowGeneralLoanOffset === true,
-      closeProcurementOnApprove: metadata.closeProcurementOnApprove === true
+      allowGeneralLoanOffset: allowGeneralLoanOffset === true,
+      closeProcurementOnApprove: closeProcurementOnApprove === true
     };
   }
 
@@ -6955,6 +7469,54 @@ function groupReservationAmounts(reservations: Array<{ loanAccountId: string; am
     grouped.set(reservation.loanAccountId, (grouped.get(reservation.loanAccountId) ?? 0n) + reservation.amountCents);
   }
   return grouped;
+}
+
+function canActorWithdrawExpenseClaim(
+  claim: { handledByUserId: string; applicantUserId: string | null },
+  instance: { applicantUserId: string } | null | undefined,
+  actorUserId: string
+): boolean {
+  if (!instance) return false;
+  return (
+    claim.handledByUserId === actorUserId ||
+    instance.applicantUserId === actorUserId ||
+    (claim.applicantUserId != null && claim.applicantUserId === actorUserId)
+  );
+}
+
+async function hasAnyApprovedActionInRound(
+  db: Prisma.TransactionClient | PrismaService,
+  instance: { id: string; currentNodeIndex?: number; frozenNodes: unknown }
+): Promise<boolean> {
+  if (Array.isArray(instance.frozenNodes)) {
+    const hasApprovedNode = (instance.frozenNodes as Array<Record<string, unknown>>).some(
+      (node) => Array.isArray(node?.approvedRoleKeys) && node.approvedRoleKeys.length > 0
+    );
+    if (hasApprovedNode) return true;
+    if (
+      !isParallelApprovalRound(instance.frozenNodes) &&
+      typeof instance.currentNodeIndex === "number" &&
+      instance.currentNodeIndex > 0
+    ) {
+      return true;
+    }
+  }
+  const logRepo = (db as unknown as {
+    approvalActionLog?: {
+      findFirst?: (args: {
+        where: { approvalInstanceId: string; action: string };
+        select: { id: true };
+      }) => Promise<{ id: string } | null>;
+    };
+  }).approvalActionLog;
+  if (typeof logRepo?.findFirst === "function") {
+    const approvedLog = await logRepo.findFirst({
+      where: { approvalInstanceId: instance.id, action: "approve" },
+      select: { id: true }
+    });
+    if (approvedLog) return true;
+  }
+  return false;
 }
 
 function isReturnedExpenseDraft(claim: {

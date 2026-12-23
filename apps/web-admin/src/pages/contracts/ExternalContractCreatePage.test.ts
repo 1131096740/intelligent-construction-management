@@ -213,4 +213,23 @@ describe("ExternalContractCreatePage contract type options and legacy hydration"
       scope.stop();
     }
   });
+
+  it("Wave 2: unlocks applicationType/projectId in edit mode with TDesign confirmation dialogs and sends them on update", async () => {
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+    const createSrc = fs.readFileSync(
+      path.resolve(__dirname, "./ExternalContractCreatePage.vue"),
+      "utf8"
+    );
+    const detailSrc = fs.readFileSync(
+      path.resolve(__dirname, "./ExternalContractDetailPage.vue"),
+      "utf8"
+    );
+    expect(createSrc).not.toContain(":disabled=\"Boolean(editId)\"");
+    expect(createSrc).not.toContain(":disabled=\"Boolean(editId) || isSelfOperatedProject\"");
+    expect(createSrc).toContain('data-testid="ext-type-switch-dialog"');
+    expect(createSrc).toContain('data-testid="ext-project-switch-dialog"');
+    expect(detailSrc).toContain('data-testid="ext-detail-withdraw-dialog"');
+    expect(detailSrc).toContain("原因选填，免密码");
+  });
 });

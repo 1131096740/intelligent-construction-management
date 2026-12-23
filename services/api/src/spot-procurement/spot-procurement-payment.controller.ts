@@ -27,6 +27,7 @@ import { RecordSpotProcurementPaymentDto } from "./dto/record-spot-procurement-p
 import { ReviewSpotProcurementPaymentDto } from "./dto/review-spot-procurement-payment.dto";
 import { UpdateSpotProcurementPaymentDraftDto } from "./dto/update-spot-procurement-payment-draft.dto";
 import { UpdateSpotPaymentPayerDto } from "./dto/update-spot-payment-payer.dto";
+import { WithdrawSpotProcurementPaymentApprovalDto } from "./dto/withdraw-spot-procurement-approval.dto";
 import { VoidSpotProcurementDto } from "./dto/void-spot-procurement.dto";
 import { SpotProcurementInvoiceService } from "./spot-procurement-invoice.service";
 import { SpotProcurementPaymentService } from "./spot-procurement-payment.service";
@@ -196,9 +197,10 @@ export class SpotProcurementPaymentController {
   @ServiceScopedAuth("服务层按付款经办人校验零采付款审批撤回权限")
   withdrawApproval(
     @Param("paymentId") paymentId: string,
-    @CurrentUser() user: AuthenticatedUser
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body?: WithdrawSpotProcurementPaymentApprovalDto
   ) {
-    return this.payments.withdrawApproval(paymentId, user.id);
+    return this.payments.withdrawApproval(paymentId, user.id, body?.reason);
   }
 
   @Post(":paymentId/voiding")

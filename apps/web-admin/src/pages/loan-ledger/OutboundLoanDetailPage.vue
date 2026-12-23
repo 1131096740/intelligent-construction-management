@@ -6,6 +6,7 @@ import type { UploadFile } from "tdesign-vue-next";
 import { toastSuccess } from "../../lib/feedback-toast";
 import { formatUnknownApiError } from "../../api/error-message";
 import {
+  abandonOutboundLoanDraft,
   actOutboundLoanApproval,
   attachOutboundLoanDisbursementVoucher,
   attachOutboundLoanEvidenceFile,
@@ -100,6 +101,8 @@ const reverseForm = reactive({
 
 const writeOffModalVisible = ref(false);
 const writeOffTarget = ref<OutboundLoanWriteOffTarget | null>(null);
+const abandonDialogVisible = ref(false);
+const abandonReason = ref("");
 
 const runAttachmentMutation = async (task: () => Promise<void>) => {
   await task();
@@ -329,6 +332,35 @@ async function reverseDisbursementWithCapability(
   return reverseOutboundLoanDisbursement(loanId, disbursementId, payload);
 }
 
+async function abandonOutboundLoanDraftWithCapability(
+  id: string,
+  payload: Parameters<typeof abandonOutboundLoanDraft>[1]
+) {
+  const capability = await fetchOutboundLoanDetail(id);
+  const operationAllowed = capability.canAbandonDraft;
+  if (!operationAllowed) throw new Error("当前单据状态或岗位无权放弃该草稿");
+  return abandonOutboundLoanDraft(id, payload);
+}
+
+async function submitAbandonDraft() {
+  if (!detail.value) return;
+  actionBusy.value = true;
+  actionError.value = "";
+  try {
+    detail.value = await abandonOutboundLoanDraftWithCapability(detail.value.id, {
+      expectedRevision: detail.value.revision,
+      ...(abandonReason.value.trim() ? { reason: abandonReason.value.trim() } : {})
+    });
+    abandonDialogVisible.value = false;
+    abandonReason.value = "";
+    toastSuccess("已放弃该对外出借草稿");
+  } catch (failure) {
+    actionError.value = formatUnknownApiError(failure, "放弃对外出借草稿失败");
+  } finally {
+    actionBusy.value = false;
+  }
+}
+
 async function handleApprovalSubmit(payload: OutboundLoanApprovalSubmitPayload) {
   if (!detail.value) return;
   approvalBusy.value = true;
@@ -338,7 +370,7 @@ async function handleApprovalSubmit(payload: OutboundLoanApprovalSubmitPayload) 
       action: payload.action,
       expectedRevision: detail.value.revision,
       ...(payload.nodeIndex !== undefined ? { nodeIndex: payload.nodeIndex } : {}),
-      reason: payload.reason,
+      ...(payload.reason ? { reason: payload.reason } : {}),
       ...(payload.confirmationPassword
         ? { confirmationPassword: payload.confirmationPassword }
         : {})
@@ -357,7 +389,7 @@ async function handleApprovalSubmit(payload: OutboundLoanApprovalSubmitPayload) 
         ? "已同意通过并留存本人手写签名"
         : payload.action === "reject"
           ? "已驳回该对外出借申请"
-          : "已撤回该对外出借申请"
+          : "已撤回该对外出借申请，单据已退回草稿状态"
     );
   } catch (failure) {
     actionError.value = formatUnknownApiError(failure, "审批动作执行失败");
@@ -639,7 +671,17 @@ onMounted(load);
               size="small"
               @click="router.push(`/借款总台账/对外出借/${encodeURIComponent(detail.id)}/修改`)"
             >
-              修改并重新提交
+              {{ detail.status === "draft" ? "编辑草稿 / 重提审批" : "修改并重新提交" }}
+            </t-button>
+            <t-button
+              v-if="detail.canAbandonDraft"
+              theme="danger"
+              variant="outline"
+              size="small"
+              :disabled="actionBusy"
+              @click="abandonReason = ''; actionError = ''; abandonDialogVisible = true"
+            >
+              放弃申请
             </t-button>
           </div>
         </div>
@@ -1060,6 +1102,31 @@ onMounted(load);
           type="password"
           autocomplete="off"
           placeholder="请输入本人当前登录密码"
+        />
+      </div>
+    </t-dialog>
+
+    <t-dialog
+      v-model:visible="abandonDialogVisible"
+      header="确认放弃对外出借草稿"
+      :confirm-btn="{ content: '确认放弃', theme: 'danger', loading: actionBusy }"
+      :close-on-esc-keydown="!actionBusy"
+      :close-on-overlay-click="false"
+      destroy-on-close
+      @confirm="submitAbandonDraft"
+      @closed="() => { if (!abandonDialogVisible) { abandonReason = ''; actionError = ''; } }"
+    >
+      <div class="outbound-loan-detail__dialog">
+        <t-alert
+          v-if="actionError"
+          theme="error"
+          :message="actionError"
+        />
+        <p>放弃后该对外出借草稿将转为「已放弃」并留痕归档，不可再编辑或重新提交审批。</p>
+        <t-textarea
+          v-model="abandonReason"
+          :autosize="{ minRows: 2, maxRows: 4 }"
+          placeholder="放弃原因（选填）"
         />
       </div>
     </t-dialog>

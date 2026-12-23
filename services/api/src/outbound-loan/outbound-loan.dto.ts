@@ -49,6 +49,8 @@ export const OUTBOUND_LOAN_APPROVAL_ACTIONS = [
 export type OutboundLoanApprovalAction = (typeof OUTBOUND_LOAN_APPROVAL_ACTIONS)[number];
 
 export const OUTBOUND_LOAN_ALL_STATUSES = [
+  "draft",
+  "abandoned",
   "approval_pending",
   "rejected",
   "withdrawn",
@@ -229,6 +231,81 @@ export class ResubmitOutboundLoanDto {
   evidenceFileId?: string;
 }
 
+export class SaveOutboundLoanDraftDto {
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  expectedRevision!: number;
+
+  @IsIn(OUTBOUND_LOAN_BORROWER_KINDS)
+  borrowerKind!: OutboundLoanBorrowerKind;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(UUID_OR_ID_MAX)
+  borrowerBusinessPartyId?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(UUID_OR_ID_MAX)
+  borrowerUserId?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  borrowerName?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(UUID_OR_ID_MAX)
+  projectId?: string;
+
+  @IsString()
+  @MinLength(1)
+  @MaxLength(32)
+  amountYuan!: string;
+
+  @IsOptional()
+  @IsString()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/u, { message: "约定归还日期格式须为 YYYY-MM-DD" })
+  expectedRepayOn?: string;
+
+  @IsIn(OUTBOUND_LOAN_PREFERRED_CHANNELS)
+  preferredFundingChannel!: OutboundLoanPreferredChannel;
+
+  @IsString()
+  @MinLength(1)
+  @MaxLength(2000)
+  reason!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  interestNote?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  note?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(UUID_OR_ID_MAX)
+  evidenceFileId?: string;
+}
+
+export class AbandonOutboundLoanDraftDto {
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  expectedRevision!: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  reason?: string;
+}
+
 export class ActOutboundLoanDto {
   @IsIn(OUTBOUND_LOAN_APPROVAL_ACTIONS)
   action!: OutboundLoanApprovalAction;
@@ -244,10 +321,10 @@ export class ActOutboundLoanDto {
   @Min(0)
   nodeIndex?: number;
 
+  @IsOptional()
   @IsString()
-  @MinLength(1)
   @MaxLength(1000)
-  reason!: string;
+  reason?: string;
 
   @IsOptional()
   @IsString()

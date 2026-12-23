@@ -9,6 +9,7 @@ import {
   Get,
   Optional,
   Param,
+  Patch,
   Post,
   Query,
   Res,
@@ -45,7 +46,10 @@ import { RecordFinanceRecordDto } from "./dto/record-finance-record.dto";
 import { RecordPaymentPdfArchiveDto } from "./dto/record-payment-pdf-archive.dto";
 import { RecordPaymentExecutionDto } from "./dto/record-payment-execution.dto";
 import { ReviewPaymentApprovalDto } from "./dto/review-payment-approval.dto";
-import { RevisePaymentRequestDto } from "./dto/revise-payment-request.dto";
+import {
+  RevisePaymentRequestDto,
+  SavePaymentRequestDraftDto
+} from "./dto/revise-payment-request.dto";
 import { WithdrawPaymentRemainderDto } from "./dto/withdraw-payment-remainder.dto";
 import { WithdrawPaymentApprovalDto } from "./dto/withdraw-payment-approval.dto";
 import { PaymentReadService } from "./payment-read.service";
@@ -202,8 +206,18 @@ export class PaymentController {
     return this.payments.reviewApproval(paymentId, user.id, body);
   }
 
+  @Patch(":paymentId/draft")
+  @ServiceScopedAuth("服务层校验原申请人身份及源项目与目标项目 payment.create 权限后允许保存付款申请草稿")
+  saveDraft(
+    @Param("paymentId") paymentId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: SavePaymentRequestDraftDto
+  ) {
+    return this.payments.saveDraft(paymentId, user.id, body);
+  }
+
   @Post(":paymentId/revision-submission")
-  @RequireProjectRole("payment.create")
+  @ServiceScopedAuth("服务层校验原申请人身份及源项目与目标项目 payment.create 权限后允许修改重提付款申请")
   reviseAndSubmit(
     @Param("paymentId") paymentId: string,
     @CurrentUser() user: AuthenticatedUser,
@@ -249,7 +263,12 @@ export class PaymentController {
     @CurrentUser() user: AuthenticatedUser,
     @Body() body?: WithdrawPaymentApprovalDto
   ) {
-    return this.payments.withdrawApproval(paymentId, user.id, body?.expectedApprovalInstanceId);
+    return this.payments.withdrawApproval(
+      paymentId,
+      user.id,
+      body?.expectedApprovalInstanceId,
+      body?.reason
+    );
   }
 
   @Post(":paymentId/abandonment")

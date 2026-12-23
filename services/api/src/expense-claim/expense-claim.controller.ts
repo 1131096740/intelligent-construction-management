@@ -402,13 +402,13 @@ export class ExpenseClaimController {
   }
 
   @Post(":claimId/withdrawal")
-  @ServiceScopedAuth("服务层校验审批申请人身份后允许撤回费用审批")
+  @ServiceScopedAuth("服务层校验原经办提交人或实际报销人/借款人身份后允许撤回费用审批")
   withdraw(
     @Param("claimId") claimId: string,
     @CurrentUser() user: AuthenticatedUser,
     @Body() body: WithdrawExpenseClaimDto
   ) {
-    return this.claims.withdrawApproval(claimId, user.id, body.approvalInstanceId);
+    return this.claims.withdrawApproval(claimId, user.id, body.approvalInstanceId, body.reason);
   }
 
   @Patch(":claimId/draft")

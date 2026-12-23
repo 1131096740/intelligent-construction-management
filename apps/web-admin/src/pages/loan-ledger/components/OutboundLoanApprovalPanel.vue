@@ -11,7 +11,7 @@ import { formatOutboundLoanRoleLabel } from "./OutboundLoanFormHelpers";
 export interface OutboundLoanApprovalSubmitPayload {
   action: "approve" | "reject" | "withdraw";
   nodeIndex?: number;
-  reason: string;
+  reason?: string;
   confirmationPassword?: string;
 }
 
@@ -164,14 +164,10 @@ function openWithdrawDialog() {
 function submitWithdraw() {
   localError.value = "";
   const reason = form.withdrawReason.trim();
-  if (!reason) {
-    localError.value = "请填写撤回原因";
-    return;
-  }
   withdrawDialogVisible.value = false;
   emit("submit", {
     action: "withdraw",
-    reason
+    ...(reason ? { reason } : {})
   });
 }
 </script>
@@ -338,12 +334,12 @@ function submitWithdraw() {
     <t-dialog
       v-model:visible="withdrawDialogVisible"
       header="确认撤回审批申请"
-      :confirm-btn="{ content: '确认撤回', theme: 'danger', loading: busy }"
+      :confirm-btn="{ content: '确认撤回', theme: 'warning', loading: busy }"
       :close-on-esc-keydown="!busy"
       :close-on-overlay-click="false"
       destroy-on-close
       @confirm="submitWithdraw"
-      @closed="() => { if (!withdrawDialogVisible) { form.withdrawReason = ''; } }"
+      @closed="() => { if (!withdrawDialogVisible) { form.withdrawReason = ''; localError = ''; } }"
     >
       <div class="outbound-loan-approval-panel__dialog">
         <t-alert
@@ -351,11 +347,11 @@ function submitWithdraw() {
           theme="error"
           :message="localError"
         />
-        <p>撤回后审批流程将终止，请填写撤回原因。</p>
+        <p>撤回后将终止本轮审批，单据自动退回「草稿」状态，您可修改内容后重新发起审批或放弃申请。</p>
         <t-textarea
           v-model="form.withdrawReason"
           :autosize="{ minRows: 2, maxRows: 4 }"
-          placeholder="请输入撤回原因（必填）"
+          placeholder="撤回原因（选填）"
         />
       </div>
     </t-dialog>

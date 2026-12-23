@@ -134,7 +134,7 @@ describePostgres("FundExecutionService PostgreSQL 16 command boundary", () => {
     await prisma.$disconnect();
   });
 
-  it("数据库 CHECK 与 TypeScript 暴露完全相同的五类 canonical action", async () => {
+  it("数据库 CHECK 与 TypeScript 暴露完全相同的六类 canonical action（含 withdraw_case）", async () => {
     const [row] = await prisma.$queryRaw<Array<{ definition: string }>>`
       SELECT pg_get_constraintdef(oid) AS definition
       FROM pg_constraint
@@ -142,6 +142,8 @@ describePostgres("FundExecutionService PostgreSQL 16 command boundary", () => {
     `;
 
     expect(row?.definition).toBeDefined();
+    expect(FUND_EXECUTION_COMMAND_ACTIONS).toHaveLength(6);
+    expect(FUND_EXECUTION_COMMAND_ACTIONS).toContain("withdraw_case");
     for (const action of FUND_EXECUTION_COMMAND_ACTIONS) {
       expect(row!.definition).toContain(`'${action}'`);
     }
