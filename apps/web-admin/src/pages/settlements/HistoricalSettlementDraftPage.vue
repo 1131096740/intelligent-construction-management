@@ -264,8 +264,10 @@ async function downloadHistoryFile(file: HistoryFile) {
 
 .history-section__head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
+  gap: var(--jg-space-sm);
   padding: 12px 16px;
 }
 
@@ -329,11 +331,18 @@ async function downloadHistoryFile(file: HistoryFile) {
 
 .history-files li {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--jg-space-md);
+  gap: var(--jg-space-sm) var(--jg-space-md);
   padding-block: var(--jg-space-xs);
   border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
+  overflow-wrap: anywhere;
+}
+
+.history-files li > span {
+  flex: 1 1 180px;
+  min-width: 0;
   overflow-wrap: anywhere;
 }
 
@@ -343,7 +352,19 @@ async function downloadHistoryFile(file: HistoryFile) {
   }
 }
 
+@container (max-width: 560px) {
+  .history-facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 @container (max-width: 320px) {
+  .history-facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 767px) {
   .history-facts {
     grid-template-columns: minmax(0, 1fr);
   }

@@ -496,6 +496,27 @@ function multiSelectValues(value: unknown): string[] {
   overflow-wrap: anywhere;
 }
 
+.contract-document-list li > span {
+  flex: 1 1 160px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.contract-document-preview > .section-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-sm);
+}
+
+.contract-document-preview > .section-heading h3 {
+  flex: 1 1 180px;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
 .contract-document-empty {
   color: var(--jg-color-text-secondary);
 }
@@ -544,5 +565,17 @@ function multiSelectValues(value: unknown): string[] {
 .contract-bill-mobile__total-item strong {
   color: var(--jg-color-text-primary);
   font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 767px) {
+  .contract-document-preview > .section-heading {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .contract-document-preview > .section-heading h3 {
+    flex: 0 0 auto;
+    width: 100%;
+  }
 }
 </style>
