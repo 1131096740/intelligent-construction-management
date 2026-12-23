@@ -298,6 +298,7 @@ const APPROVAL_FLOW_REVIEW_ACTIONS = [
   "approve",
   "reject",
   "reject_previous",
+  "return_to_previous",
   "return_to_applicant",
   "transfer",
   "delegate"
@@ -4999,7 +5000,7 @@ export class FileService {
           where: {
             approvalInstanceId: approval.id,
             actorUserId,
-            action: { in: ["approve", "reject", "reject_previous", "return_to_applicant"] }
+            action: { in: ["approve", "reject", "reject_previous", "return_to_previous", "return_to_applicant"] }
           },
           select: { id: true }
         });
@@ -5836,7 +5837,7 @@ export class FileService {
           where: {
             approvalInstanceId: instance.id,
             actorUserId,
-            action: { in: ["approve", "reject_previous", "return_to_applicant"] }
+            action: { in: ["approve", "reject_previous", "return_to_previous", "return_to_applicant"] }
           }
         });
         if (signed) {
@@ -6262,7 +6263,7 @@ export class FileService {
         where: {
           approvalInstanceId: { in: approvalInstanceIds },
           actorUserId,
-          action: { in: ["approve", "reject_previous", "return_to_applicant"] }
+          action: { in: ["approve", "reject_previous", "return_to_previous", "return_to_applicant"] }
         },
         select: { id: true }
       });

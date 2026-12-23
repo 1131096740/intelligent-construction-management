@@ -1680,7 +1680,7 @@ export class ExpenseClaimService {
             where: {
               approvalInstanceId: { in: siblingApprovalIds },
               actorUserId,
-              action: { in: ["approve", "reject_previous", "return_to_applicant"] }
+              action: { in: ["approve", "reject_previous", "return_to_previous", "return_to_applicant"] }
             },
             select: { approvalInstanceId: true }
           });

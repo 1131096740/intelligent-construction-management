@@ -136,5 +136,8 @@ describe("historical takeover two-step workbench structure", () => {
     expect(page).toContain("合同部主管定向退回");
     expect(page).toContain("<ApprovalProgressPanel");
     expect(page).toContain('business-type="takeover_review"');
+    // 桌面端表格与移动端卡片操作按钮保持 4 步状态文案一致（含出纳与合同主管入口）
+    const actionLabelOccurrences = page.match(/row\.canCashierFill \? "去填期初已付" : row\.canFinanceReview \? "去财务复核" : \(row\.canContractReview \|\| row\.canReview\) \? "去复核归档"/g) ?? [];
+    expect(actionLabelOccurrences).toHaveLength(2);
   });
 });

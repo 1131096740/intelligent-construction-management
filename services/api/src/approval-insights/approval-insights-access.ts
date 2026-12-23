@@ -222,7 +222,7 @@ export async function hasApprovalParticipationHistory(
           OR EXISTS (
             SELECT 1 FROM "ApprovalActionLog" action
             WHERE action."approvalInstanceId" = instance."id"
-              AND action."action" IN ('approve', 'reject', 'reject_previous', 'return_to_applicant', 'transfer', 'delegate')
+              AND action."action" IN ('approve', 'reject', 'reject_previous', 'return_to_previous', 'return_to_applicant', 'transfer', 'delegate')
               AND (action."actorUserId" = ${actorUserId} OR action."representedUserId" = ${actorUserId})
           )
         )

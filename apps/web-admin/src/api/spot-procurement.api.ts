@@ -2049,7 +2049,7 @@ function normalizeSpotProcurementReviewAction(
     input.operationId < 1 ||
     !Number.isInteger(input.expectedNodeIndex) ||
     input.expectedNodeIndex < 0 ||
-    !["approve", "reject", "return_to_applicant"].includes(input.decision) ||
+    !["approve", "reject", "return_to_applicant", "return_to_previous"].includes(input.decision) ||
     (input.decision !== "approve" && !comment)
   ) {
     throw new Error(
@@ -2347,7 +2347,7 @@ function spotProcurementPaymentReviewPayload(
 ): ReviewSpotProcurementPaymentPayload {
   if (
     context.decision !== decision ||
-    (decision === "return_to_applicant" && !context.comment) ||
+    (decision !== "approve" && !context.comment) ||
     (context.requiresSelfReviewConfirmation &&
       (!context.selfReviewReason ||
         !context.confirmationPassword?.trim()))
@@ -2404,9 +2404,8 @@ function normalizeSpotProcurementPaymentReviewAction(
     input.operationId < 1 ||
     (input.paymentForm !== "real_payment" &&
       input.paymentForm !== "legacy") ||
-    (input.decision !== "approve" &&
-      input.decision !== "return_to_applicant") ||
-    (input.decision === "return_to_applicant" && !comment) ||
+    !["approve", "return_to_applicant", "return_to_previous"].includes(input.decision) ||
+    (input.decision !== "approve" && !comment) ||
     (input.paymentForm === "real_payment" &&
       (input.requiresLegacySupplierBalanceAdjustment ||
         input.adjustedSupplierBalanceAmountCents !== undefined)) ||

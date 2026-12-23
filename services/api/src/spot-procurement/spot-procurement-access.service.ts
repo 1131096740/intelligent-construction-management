@@ -76,6 +76,7 @@ const REVIEW_ACTIONS = [
   "approve",
   "reject",
   "reject_previous",
+  "return_to_previous",
   "return_to_applicant",
   "transfer",
   "delegate"

@@ -294,7 +294,7 @@
                 variant="outline"
                 @click="openRecord(row.takeoverId)"
               >
-                {{ row.canFinanceReview ? "去核对期初" : row.canReview ? "去复核" : row.canReviewOpeningPaidCorrection ? "复核已付更正" : row.canEdit ? "继续编辑" : "查看详情" }}
+                {{ row.canCashierFill ? "去填期初已付" : row.canFinanceReview ? "去财务复核" : (row.canContractReview || row.canReview) ? "去复核归档" : row.canReviewOpeningPaidCorrection ? "复核已付更正" : row.canEdit ? "继续编辑" : "查看详情" }}
               </t-button>
               <JgBusinessRecordLink
                 v-if="row.takeoverStatus === 'confirmed'"
