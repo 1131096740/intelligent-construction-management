@@ -246,7 +246,7 @@ const invoiceGalleryItems = computed<InlineFileGalleryItem[]>(() =>
 
 .merged-reimbursement-card__facts {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
   gap: var(--jg-space-sm) var(--jg-space-md);
   margin: 0;
 }
@@ -254,6 +254,7 @@ const invoiceGalleryItems = computed<InlineFileGalleryItem[]>(() =>
 .merged-reimbursement-card__facts > div {
   display: grid;
   gap: 2px;
+  min-width: 0;
 }
 
 .merged-reimbursement-card__facts dt {

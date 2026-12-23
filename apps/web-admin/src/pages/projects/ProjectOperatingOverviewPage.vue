@@ -4946,4 +4946,46 @@ dt,
     grid-column: auto;
   }
 }
+
+@media (max-width: 767px) {
+  .cockpit-header__main {
+    padding: var(--jg-space-md);
+  }
+
+  .cockpit-header__identity,
+  .cockpit-header__actions {
+    width: 100%;
+  }
+
+  .project-picker {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .operating-projection-export-actions {
+    grid-template-columns: minmax(0, 1fr);
+    width: 100%;
+  }
+
+  .overview-grid:not(.overview-metrics),
+  .cockpit-kpi-strip,
+  .summary-strip,
+  .project-entry-grid,
+  .overview-metrics,
+  .expense-create-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .project-operating-tabs {
+    padding: 0 var(--jg-space-md) var(--jg-space-md);
+  }
+
+  .overview-metrics dl div {
+    display: grid;
+  }
+
+  .receipt-description {
+    grid-column: auto;
+  }
+}
 </style>

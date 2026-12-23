@@ -141,9 +141,10 @@ const emit = defineEmits<{ open: [id: string] }>();
 @media (max-width: 767px) {
   .business-mobile-cards { display: grid; gap: var(--jg-space-md); }
   .business-mobile-card { min-width: 0; padding: var(--jg-space-lg); border: var(--jg-border-width-base) solid var(--jg-color-border); border-radius: var(--jg-radius-panel); background: var(--jg-color-bg-surface); }
-  .business-mobile-card__heading { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--jg-space-sm); }
+  .business-mobile-card__heading { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--jg-space-sm); }
   .business-mobile-card__selection { flex: 0 0 auto; padding-top: 2px; }
-  .business-mobile-card__title { flex: 1 1 auto; }
+  .business-mobile-card__title { flex: 1 1 160px; min-width: 0; }
+  .business-mobile-card__heading :deep(.t-tag) { flex: 0 0 auto; max-width: 100%; }
   h3 { margin: 0; min-width: 0; overflow-wrap: anywhere; font-size: var(--jg-font-size-section-title); line-height: var(--jg-line-height-body); cursor: pointer; }
   p { margin: var(--jg-space-xs) 0; color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); overflow-wrap: anywhere; }
   dl { margin: var(--jg-space-md) 0; display: grid; gap: var(--jg-space-sm); }

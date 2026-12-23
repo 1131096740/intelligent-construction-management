@@ -16,6 +16,7 @@ import {
   parseJgBusinessGridClipboardText,
   resolveJgBusinessGridPasteFocus,
   type JgBusinessGridColumn,
+  type JgBusinessGridLiveEdit,
   type JgBusinessGridRow
 } from "./jg-business-grid.config";
 
@@ -72,6 +73,7 @@ const emit = defineEmits<{
   "toggle-focused-row": [rowIndex: number];
   "paste-cells": [paste: { rowIndex: number; colIndex: number; cells: string[][] }];
   "editor-input": [state: { pending: boolean; edited: boolean }];
+  "live-edit": [edit: JgBusinessGridLiveEdit | null];
 }>();
 // RevoGrid's default text editor re-reads editCell.val on every overlay
 // render. Keep the live native input value until this edit is committed.
@@ -87,8 +89,14 @@ class DraftTextEditor extends TextEditor {
       this.inputCellKey = cellKey;
       this.inputValue = undefined;
     }
+    const editRow = typeof cell?.rowIndex === "number" ? cell.rowIndex : cell?.y;
+    const editProp = typeof cell?.prop === "string" ? cell.prop : undefined;
     return h("input", {
-      key: cellKey, type: "text", enterKeyHint: "enter",
+      key: cellKey,
+      type: "text",
+      enterKeyHint: "enter",
+      "data-jg-edit-row": typeof editRow === "number" ? String(editRow) : undefined,
+      "data-jg-edit-prop": editProp,
       value: this.inputValue ?? cell?.val ?? "",
       ref: (input: HTMLInputElement) => { this.editInput = input; },
       onInput: (event: Event) => { this.inputValue = (event.target as HTMLInputElement).value; },
@@ -118,13 +126,84 @@ interface RevoGridElement extends HTMLElement {
 const gridRef = ref<{ $el?: RevoGridElement } | null>(null);
 const focusedCell = ref<{ rowIndex: number; colIndex: number } | null>(null);
 const composing = ref(false);
+const closedEditorInputs = new WeakSet<HTMLInputElement>();
+let activeLiveEdit: JgBusinessGridLiveEdit | null = null;
+let lastCommittedEdit: { rowIndex: number; prop: string; rawVal: string } | null = null;
+
+function emitLiveEdit(next: JgBusinessGridLiveEdit | null) {
+  if (
+    activeLiveEdit?.rowIndex === next?.rowIndex &&
+    activeLiveEdit?.prop === next?.prop &&
+    activeLiveEdit?.value === next?.value
+  ) return;
+  activeLiveEdit = next;
+  emit("live-edit", next);
+}
+
+function resolveEditorTarget(input: HTMLInputElement): { rowIndex: number; colIndex: number; prop: string } | null {
+  const rawRow = input.getAttribute("data-jg-edit-row");
+  const rawProp = input.getAttribute("data-jg-edit-prop");
+  if (rawRow !== null && rawProp) {
+    const rowIndex = Number(rawRow);
+    const colIndex = props.columns.findIndex(column => column.prop === rawProp);
+    if (Number.isInteger(rowIndex) && rowIndex >= 0 && colIndex >= 0) {
+      return { rowIndex, colIndex, prop: rawProp };
+    }
+  }
+  const current = focusedCell.value;
+  if (!current) return null;
+  const column = props.columns[current.colIndex];
+  if (!column || typeof column.prop !== "string") return null;
+  return { rowIndex: current.rowIndex, colIndex: current.colIndex, prop: column.prop };
+}
+
+function commitCellValue(rowIndex: number, colIndex: number, prop: string, val: string) {
+  if (!editable(rowIndex, colIndex)) return;
+  lastCommittedEdit = { rowIndex, prop, rawVal: val };
+  emitLiveEdit(null);
+  updateSource(applyJgBusinessGridEdit(props.source, { rowIndex, prop, val }));
+}
+
 function editorInput(event: Event, edited: boolean) {
   const input = event.target;
   if (!(input instanceof HTMLInputElement) || !input.closest("revogr-edit") || input.closest(".jg-business-grid-select-editor")) return;
+  lastCommittedEdit = null;
   emit("editor-input", { pending: true, edited });
+  if (edited && !composing.value) {
+    const target = resolveEditorTarget(input);
+    if (target && editable(target.rowIndex, target.colIndex)) {
+      emitLiveEdit({ rowIndex: target.rowIndex, prop: target.prop, value: input.value });
+    }
+  }
 }
+
+function onCompositionEnd(event: CompositionEvent) {
+  composing.value = false;
+  const input = event.target;
+  if (!(input instanceof HTMLInputElement) || !input.closest("revogr-edit") || input.closest(".jg-business-grid-select-editor")) return;
+  const target = resolveEditorTarget(input);
+  if (target && editable(target.rowIndex, target.colIndex)) {
+    emitLiveEdit({ rowIndex: target.rowIndex, prop: target.prop, value: input.value });
+  }
+}
+
 function finishEditorInput() {
   emit("editor-input", { pending: false, edited: false });
+}
+
+function onFocusOut(event: FocusEvent) {
+  const input = event.target;
+  if (!(input instanceof HTMLInputElement) || !input.closest("revogr-edit") || input.closest(".jg-business-grid-select-editor")) return;
+  if (closedEditorInputs.has(input)) return;
+  composing.value = false;
+  const target = resolveEditorTarget(input);
+  if (target) {
+    closedEditorInputs.add(input);
+    commitCellValue(target.rowIndex, target.colIndex, target.prop, input.value);
+  } else {
+    emitLiveEdit(null);
+  }
+  finishEditorInput();
 }
 
 function updateSource(value: JgBusinessGridRow[]) {
@@ -135,16 +214,29 @@ const unchangedNativeEdits = new WeakSet<object>();
 function onBeforeEdit(event: CustomEvent<AfterEditEvent>) {
   const detail = event.detail;
   if ("rowIndex" in detail && typeof detail.rowIndex === "number" && typeof detail.prop === "string" &&
-      editable(detail.rowIndex, props.columns.findIndex(column => column.prop === detail.prop)) &&
-      String(props.source[detail.rowIndex]?.[detail.prop] ?? "") === String(detail.val ?? "")) {
-    unchangedNativeEdits.add(detail);
+      editable(detail.rowIndex, props.columns.findIndex(column => column.prop === detail.prop))) {
+    const valText = String(detail.val ?? "");
+    const matchesSource = String(props.source[detail.rowIndex]?.[detail.prop] ?? "") === valText;
+    const matchesCommitted = Boolean(
+      lastCommittedEdit &&
+      lastCommittedEdit.rowIndex === detail.rowIndex &&
+      lastCommittedEdit.prop === detail.prop &&
+      lastCommittedEdit.rawVal === valText
+    );
+    if (matchesSource || matchesCommitted) {
+      unchangedNativeEdits.add(detail);
+      if (matchesCommitted) lastCommittedEdit = null;
+    }
   }
 }
 function onAfterEdit(event: CustomEvent<AfterEditEvent>) {
   const detail = event.detail;
   // Native/custom editors may already mutate RevoGrid's source before this
   // event. The domain still needs the committed edit even when values match.
-  if (!composing.value) void nextTick(finishEditorInput);
+  if (!composing.value) {
+    emitLiveEdit(null);
+    void nextTick(finishEditorInput);
+  }
   if (unchangedNativeEdits.has(detail)) return;
   if ("rowIndex" in detail && typeof detail.rowIndex === "number" && typeof detail.prop === "string") {
     if (!editable(detail.rowIndex, props.columns.findIndex(column => column.prop === detail.prop))) return;
@@ -208,20 +300,21 @@ async function onEditorKeydown(event: KeyboardEvent) {
   }
   if (!(input instanceof HTMLInputElement) || input.closest(".jg-business-grid-select-editor")) return;
   const editor = input.closest<HTMLElement & { cancelChanges(): Promise<void> }>("revogr-edit");
-  const current = focusedCell.value;
-  if (!editor || !current || !["Tab", "Enter", "Escape"].includes(event.key)) return;
+  const target = resolveEditorTarget(input);
+  if (!editor || !target || !["Tab", "Enter", "Escape"].includes(event.key)) return;
   event.preventDefault();
   event.stopPropagation();
-  const column = props.columns[current.colIndex];
-  if (!column || typeof column.prop !== "string") return;
+  closedEditorInputs.add(input);
   if (event.key !== "Escape") {
-    updateSource(applyJgBusinessGridEdit(props.source, { rowIndex: current.rowIndex, prop: column.prop, val: input.value }));
+    commitCellValue(target.rowIndex, target.colIndex, target.prop, input.value);
+  } else {
+    emitLiveEdit(null);
   }
   await editor.cancelChanges();
   await nextTick();
   finishEditorInput();
-  let rowIndex = current.rowIndex;
-  let colIndex = current.colIndex;
+  let rowIndex = target.rowIndex;
+  let colIndex = target.colIndex;
   const direction = event.shiftKey ? -1 : 1;
   if (event.key === "Enter") rowIndex += direction;
   if (event.key === "Tab") {
@@ -232,7 +325,7 @@ async function onEditorKeydown(event: KeyboardEvent) {
     } while (rowIndex >= 0 && rowIndex < props.source.length && !editable(rowIndex, colIndex));
   }
   if (event.key === "Escape" || !editable(rowIndex, colIndex)) {
-    await focusCell(current.rowIndex, column.prop);
+    await focusCell(target.rowIndex, target.prop);
     return;
   }
   const nextProp = props.columns[colIndex]?.prop;
@@ -258,7 +351,12 @@ async function onPaste(event: ClipboardEvent) {
     const editor = target instanceof Element
       ? target.closest<HTMLElement & { cancelChanges(): Promise<void> }>("revogr-edit")
       : null;
-    if (editor) await editor.cancelChanges();
+    if (editor) {
+      const editorInputEl = editor.querySelector<HTMLInputElement>("input");
+      if (editorInputEl) closedEditorInputs.add(editorInputEl);
+      await editor.cancelChanges();
+    }
+    emitLiveEdit(null);
     emit("paste-cells", { ...focus, cells: parsed });
     emit("editor-input", { pending: false, edited: false });
     return;
@@ -361,9 +459,38 @@ async function editCell(rowIndex: number, columnProp: string, expectedClientKey?
   await gridRef.value?.$el?.setCellEdit(rowIndex, columnProp);
   return true;
 }
+async function commitActiveEdit(): Promise<void> {
+  const input = sectionRef.value?.querySelector<HTMLInputElement>("revogr-edit input");
+  if (input && !input.closest(".jg-business-grid-select-editor")) {
+    if (!closedEditorInputs.has(input)) {
+      const target = resolveEditorTarget(input);
+      closedEditorInputs.add(input);
+      if (target) {
+        commitCellValue(target.rowIndex, target.colIndex, target.prop, input.value);
+      } else {
+        emitLiveEdit(null);
+      }
+    }
+    const editor = input.closest<HTMLElement & { cancelChanges(): Promise<void> }>("revogr-edit");
+    if (editor) {
+      try {
+        await editor.cancelChanges();
+      } catch {
+        // Ignore if RevoGrid already disconnected the editor.
+      }
+    }
+    if (document.activeElement === input) input.blur();
+  }
+  composing.value = false;
+  emitLiveEdit(null);
+  finishEditorInput();
+  await nextTick();
+}
+
 defineExpose({
   focusCell,
   editCell,
+  commitActiveEdit,
   clipboardAnchor: () => focusedCell.value
 });
 </script>
@@ -377,8 +504,9 @@ defineExpose({
     @paste.capture="onPaste"
     @keydown.capture="onEditorKeydown"
     @input.capture="editorInput($event, true)"
+    @focusout.capture="onFocusOut"
     @compositionstart.capture="composing = true; editorInput($event, false)"
-    @compositionend.capture="composing = false"
+    @compositionend.capture="onCompositionEnd"
   >
     <Grid
       ref="gridRef"

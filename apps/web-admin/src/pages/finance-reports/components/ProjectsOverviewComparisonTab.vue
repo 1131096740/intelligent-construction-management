@@ -609,6 +609,7 @@ onMounted(() => {
 
 .fr-kpi-card__head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--jg-space-xs);
@@ -723,8 +724,12 @@ onMounted(() => {
 }
 
 @media (max-width: 767px) {
+  .fr-mode-select {
+    width: 100%;
+  }
+
   .fr-kpi-grid--five {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--jg-space-sm);
   }
 

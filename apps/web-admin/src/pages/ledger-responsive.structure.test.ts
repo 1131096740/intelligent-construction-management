@@ -10,10 +10,12 @@ const pages = {
 };
 
 describe("responsive operational ledgers", () => {
-  it("registers all five pages as responsive ledgers without viewport media queries", () => {
+  it("registers all five pages as responsive ledgers with paired mobile fallbacks for @container rules", () => {
     for (const source of Object.values(pages)) {
       expect(source).toContain("jg-responsive-ledger");
-      expect(source).not.toContain("@media (max-width:");
+      if (/@container[^{]*(?:max-width|width\s*<)/u.test(source)) {
+        expect(source).toContain("@media (max-width: 767px)");
+      }
       expect(source).not.toMatch(/overflow-x\s*:\s*(?:auto|scroll)/u);
     }
   });

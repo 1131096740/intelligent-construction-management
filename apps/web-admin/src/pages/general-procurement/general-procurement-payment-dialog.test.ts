@@ -607,6 +607,76 @@ describe("GeneralProcurementPaymentDialog 行为与交互验证", () => {
     expect(html).toContain("取消");
     expect(html).toContain("保存为草稿");
     expect(html).toContain("直接提交付款审批");
+    expect(html).toContain("采购预估金额");
+    expect(html).toContain("已申请金额");
+    expect(html).toContain("剩余参考金额");
+    expect(html).not.toContain("还可申请");
+  });
+
+  it("综合采购付款弹窗展示参考金额摘要，已有有效付款和退回草稿时仅将有效单计入已申请并给出防重提醒", async () => {
+    const detailWithExisting = makeDetail({
+      requestProtocolVersion: 2,
+      estimatedAmount: "1000.00",
+      requestedAmountCents: null,
+      payments: [
+        {
+          id: "claim-active",
+          code: "BX-2026-0901",
+          claimType: "incidental_expense",
+          status: "approval_pending",
+          requestedAmountCents: "100000",
+          fundedAmountCents: "0",
+          canOpen: true,
+          canCancel: false
+        },
+        {
+          id: "claim-draft",
+          code: "BX-2026-0902",
+          claimType: "incidental_expense",
+          status: "draft",
+          requestedAmountCents: "100000",
+          fundedAmountCents: "0",
+          canOpen: true,
+          canCancel: false
+        }
+      ]
+    });
+
+    const app = createSSRApp(GeneralProcurementPaymentDialog, {
+      visible: true,
+      detail: detailWithExisting,
+      paymentSubjectOptions: projectSubjectOptions
+    });
+    app.component("JgMoneyInput", () => h("span", { "data-money-input": "true" }));
+    app.component("TDialog", {
+      props: ["header", "visible"],
+      setup(props: Record<string, unknown>, { slots }: { slots: Slots }) {
+        return () =>
+          h("section", { "data-dialog": "true" }, [
+            h("h3", String(props.header ?? "")),
+            h("div", { class: "body" }, slots.default?.()),
+            h("footer", slots.footer?.())
+          ]);
+      }
+    });
+    for (const name of ["TAlert", "TButton", "TInput", "TSelect", "TTextarea", "TUpload", "TTag", "TPopconfirm"]) {
+      app.component(name, {
+        props: ["message"],
+        setup(props: Record<string, unknown>, { slots }: { slots: Slots }) {
+          return () => h("div", [props.message ? String(props.message) : null, slots.default?.()]);
+        }
+      });
+    }
+
+    const html = await renderToString(app);
+    expect(html).toContain("采购预估金额");
+    expect(html).toContain("¥1,000.00");
+    expect(html).toContain("已申请金额（1 笔）");
+    expect(html).toContain("剩余参考金额");
+    expect(html).toContain("¥0.00（已满额）");
+    expect(html).toContain("谨防重复申请");
+    expect(html).toContain("1 笔未提交或已退回草稿");
+    expect(html).not.toContain("¥2,000.00");
     expect(html).not.toContain("还可申请");
   });
 

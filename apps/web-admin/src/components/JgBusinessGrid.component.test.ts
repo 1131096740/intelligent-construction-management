@@ -80,4 +80,44 @@ describe("JgBusinessGrid editor registry", () => {
     expect(gridSource).toContain(":deep(revogr-attribution)");
     expect(gridSource).toContain('a[href*="rv-grid.com"]');
   });
+
+  it("syncs live edits, commits synchronously on focusout, and wires commitActiveEdit across business forms", () => {
+    const gridSource = readFileSync(new URL("./JgBusinessGrid.vue", import.meta.url), "utf8");
+    expect(gridSource).toContain('@focusout.capture="onFocusOut"');
+    expect(gridSource).toContain('"live-edit"');
+    expect(gridSource).toContain("data-jg-edit-row");
+    expect(gridSource).toContain("data-jg-edit-prop");
+    expect(gridSource).toContain("commitActiveEdit");
+
+    const entryGrid = readFileSync(new URL("./BusinessEntryGrid.vue", import.meta.url), "utf8");
+    expect(entryGrid).toContain('@live-edit="emit(\'live-edit\', $event)"');
+    expect(entryGrid).toContain("defineExpose({ commitActiveEdit })");
+
+    const expenseCreate = readFileSync(
+      new URL("../pages/expense-claims/ExpenseClaimCreatePage.vue", import.meta.url),
+      "utf8"
+    );
+    expect(expenseCreate).toContain("lineEditorRef.value?.commitActiveEdit?.()");
+    expect(expenseCreate).toContain("applyJgBusinessGridLiveEdit");
+
+    const expenseDraft = readFileSync(
+      new URL("../pages/expense-claims/components/ExpenseClaimDraftEditView.vue", import.meta.url),
+      "utf8"
+    );
+    expect(expenseDraft).toContain("申请合计金额（由明细自动汇总）");
+    expect(expenseDraft).toContain("defineExpose({ commitActiveEdit })");
+
+    const expenseDetail = readFileSync(
+      new URL("../pages/expense-claims/ExpenseClaimDetailPage.vue", import.meta.url),
+      "utf8"
+    );
+    expect(expenseDetail).toContain("draftEditViewRef.value?.commitActiveEdit?.()");
+
+    const projectClose = readFileSync(
+      new URL("../pages/projects/components/ProjectCloseProfitPanel.vue", import.meta.url),
+      "utf8"
+    );
+    expect(projectClose).toContain("distributionGridRef.value?.commitActiveEdit?.()");
+    expect(projectClose).toContain('@live-edit="distributionLiveEdit = $event"');
+  });
 });

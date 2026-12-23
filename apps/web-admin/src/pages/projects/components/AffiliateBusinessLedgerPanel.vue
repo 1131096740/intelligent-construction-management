@@ -2192,5 +2192,37 @@ function errorMessage(error: unknown, fallback: string) {
     align-items: stretch;
     flex-direction: column;
   }
+
+  .affiliate-ledger__form {
+    padding: var(--jg-space-md);
+    padding-bottom: var(--jg-space-xl);
+  }
+
+  .affiliate-ledger__form :deep(.t-input.t-input--prefix) {
+    flex-wrap: wrap;
+    height: auto;
+    min-height: var(--jg-layout-control-min-height);
+    padding-block: var(--jg-space-xs);
+    align-items: center;
+  }
+
+  .affiliate-ledger__form :deep(.t-input.t-input--prefix > .t-input__prefix:not(.t-input__prefix-icon)) {
+    flex: 1 0 100%;
+    width: 100%;
+    height: auto;
+    margin-right: 0;
+    margin-bottom: var(--jg-space-xs);
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: var(--jg-line-height-tight);
+    color: var(--jg-color-text-secondary);
+    font-size: var(--jg-font-size-meta);
+  }
+
+  .affiliate-ledger__form :deep(.t-input.t-input--prefix > .t-input__inner) {
+    flex: 1 1 0%;
+    min-width: 0;
+  }
 }
 </style>

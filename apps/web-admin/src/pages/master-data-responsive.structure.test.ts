@@ -27,7 +27,8 @@ describe("responsive master data and organization workspace", () => {
       expect(source).toContain('scroll-mode="viewport"');
       expect(source).not.toContain(':horizontal-scroll-affixed-bottom="true"');
       expect(source).toMatch(/jg-table-region[\s\S]*?<(?:t-table|JgLedgerTable)/u);
-      expect(source).not.toContain("@media (max-width:");
+      expect(source).toContain("@container jg-page");
+      expect(source).toContain("@media (max-width: 767px)");
     }
   });
 

@@ -667,9 +667,10 @@ onMounted(load);
 .fund-receipt-panel__card-head,
 .fund-receipt-panel__card-meta {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--jg-space-sm);
+  gap: var(--jg-space-xs) var(--jg-space-sm);
 }
 
 .fund-receipt-panel__card-gallery {

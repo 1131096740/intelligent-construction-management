@@ -3098,8 +3098,22 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 767px) {
+  .payment-review-facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .payment-review-facts__matter,
+  .payment-review-facts__node {
+    grid-column: 1 / -1;
+  }
+
+  .payment-detail-page--review .detail-navigation {
+    padding-inline: 0;
+  }
+
+  .action-grid,
   .action-fields {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 

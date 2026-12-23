@@ -1611,5 +1611,71 @@ describe("FinanceReportsService", () => {
       await expect(service.getCounterpartiesReport("u-sa")).rejects.toBeInstanceOf(ForbiddenException);
       expect(FINANCE_REPORTS_READ_ROLE_KEYS).not.toContain("super_admin");
     });
+
+    it("deduplicates merged general-procurement reimbursement claims in company overhead report (4B)", async () => {
+      const tx = makeBaseTx(["finance_director"]);
+      const approvedAt = new Date("2026-12-10T04:00:00.000Z");
+      (tx.generalProcurement as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        {
+          id: "gp-1",
+          code: "ZHCG-20261201-001",
+          companyEntityId: null,
+          companyNameSnapshot: "公司统筹",
+          reason: "办公采购1",
+          status: "closed",
+          requestedAmountCents: null,
+          estimatedAmount: new Prisma.Decimal("500.00"),
+          archivedAt: null,
+          closedAt: approvedAt,
+          createdAt: approvedAt,
+          updatedAt: approvedAt
+        },
+        {
+          id: "gp-2",
+          code: "ZHCG-20261201-002",
+          companyEntityId: null,
+          companyNameSnapshot: "公司统筹",
+          reason: "办公采购2",
+          status: "closed",
+          requestedAmountCents: null,
+          estimatedAmount: new Prisma.Decimal("500.00"),
+          archivedAt: null,
+          closedAt: approvedAt,
+          createdAt: approvedAt,
+          updatedAt: approvedAt
+        }
+      ]);
+      (tx.expenseClaim as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        {
+          id: "claim-merged-1",
+          code: "BX-20261210-001",
+          claimType: "reimbursement",
+          generalProcurementId: null,
+          linkedProcurementKind: "general",
+          applicantNameSnapshot: "综合员",
+          reason: "合并报销两笔办公采购",
+          requestedAmountCents: 98_000n,
+          requestedAmountYuan: new Prisma.Decimal("980.0000"),
+          companyEntityId: null,
+          companyEntityNameSnapshot: null,
+          paymentSubjectNameSnapshot: "公共现金",
+          approvedAt,
+          createdAt: approvedAt,
+          updatedAt: approvedAt
+        }
+      ]);
+      (tx.expenseClaimProcurementLink as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        { expenseClaimId: "claim-merged-1", generalProcurementId: "gp-1" },
+        { expenseClaimId: "claim-merged-1", generalProcurementId: "gp-2" }
+      ]);
+      const service = new FinanceReportsService(
+        makePrisma(tx) as never,
+        { getProjectView: jest.fn(), getCompanyView: jest.fn() } as never,
+        { getSummary: jest.fn() } as never
+      );
+      const report = await service.getCompanyOverheadReport("u-actor", { year: "2026", month: "12" }, new Date("2026-12-23T08:00:00.000Z"));
+      expect(report.summary.generalProcurementYuan).toBe("980.00");
+      expect(report.recentItems.filter((item) => item.category === "general_procurement")).toHaveLength(1);
+    });
   });
 });

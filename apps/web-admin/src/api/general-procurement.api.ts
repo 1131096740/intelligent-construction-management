@@ -38,8 +38,30 @@ export interface ProcurementListItem {
   currentHandlerSubtitle?: string | null;
 }
 export interface ProcurementLedgerColumn { key: string; header: string; required: boolean }
+export interface GeneralProcurementSettlementSummary {
+  estimatedAmountCents: string | null;
+  directPaymentCount: number;
+  directPaymentRequestedAmountCents: string;
+  directPaymentPaidAmountCents: string;
+  reimbursementCount: number;
+  reimbursementAmountCents: string;
+  totalOccupiedAmountCents: string;
+  remainingAmountCents?: string | null;
+  draftPaymentCount?: number;
+  draftReimbursementCount?: number;
+  draftTotalCount?: number;
+  draftAmountCents?: string;
+  overEstimated: boolean;
+  inProgressCount: number;
+  hasActiveDirectPayment: boolean;
+  hasActiveReimbursement: boolean;
+}
+
 export interface ProcurementDetail extends ProcurementListItem {
   entryDefinition?: BusinessEntrySceneDefinition; requestProtocolVersion?: number; scope?: "project" | "company_daily"; lines?: GeneralProcurementRequestLine[]; lineSummary?: { knownLineEstimatedSubtotal: string | null; unknownLineCount: number }; reviewDuties?: Array<{ nodeIndex: number; name: string }>; canProcure?: boolean;
+  settlementSummary?: GeneralProcurementSettlementSummary;
+  nextStepLabel?: string | null;
+  nextStepNote?: string | null;
   projectId: string | null; companyEntityId: string | null; companyName: string | null; category: GeneralProcurementCategory; revision: number;
   currentNodeName: string | null; requiresSelfReviewConfirmation: boolean;
   closedAt?: string | null;

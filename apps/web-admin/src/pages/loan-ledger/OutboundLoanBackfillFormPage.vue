@@ -1098,16 +1098,25 @@ onMounted(initPage);
 
 .outbound-loan-backfill-form__file-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--jg-space-sm);
   font-size: var(--jg-font-size-body);
   color: var(--jg-color-text-primary);
+  overflow-wrap: anywhere;
 }
 
 .outbound-loan-backfill-form__actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--jg-space-md);
   margin-top: var(--jg-space-md);
+}
+
+@media (max-width: 767px) {
+  .outbound-loan-backfill-form__source-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 </style>

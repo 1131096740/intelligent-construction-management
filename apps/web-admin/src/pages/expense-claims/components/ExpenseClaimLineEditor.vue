@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import { chinaDateOnly, type BusinessEntryDraftPayload, type BusinessEntrySceneDefinition } from "@jiangkong/shared-domain";
 import { vInputMode } from "../../../lib/input-mode";
 import BusinessEntryGrid from "../../../components/BusinessEntryGrid.vue";
+import type { JgBusinessGridLiveEdit } from "../../../components/jg-business-grid.config";
 
 export interface ExpenseClaimLineDraft extends Record<string, string> {
   expenseCategory: string;
@@ -17,7 +18,11 @@ export interface ExpenseClaimLineDraft extends Record<string, string> {
 }
 
 const props = defineProps<{ definition: BusinessEntrySceneDefinition; modelValue: ExpenseClaimLineDraft[]; readonly?: boolean; amountDerivedFromLines?: boolean }>();
-const emit = defineEmits<{ "update:modelValue": [value: ExpenseClaimLineDraft[]] }>();
+const emit = defineEmits<{
+  "update:modelValue": [value: ExpenseClaimLineDraft[]];
+  "live-edit": [edit: JgBusinessGridLiveEdit | null];
+}>();
+const entryGridRef = ref<{ commitActiveEdit?: () => Promise<void> } | null>(null);
 
 const definition = computed(() => ({ ...props.definition, fields: props.definition.fields.filter((field) => field.scope === "line") }));
 const drafts = computed<BusinessEntryDraftPayload[]>({
@@ -86,7 +91,11 @@ function replaceLines(value: Record<string, string>[]) {
   })));
 }
 
-defineExpose({ emptyLine });
+async function commitActiveEdit() {
+  await entryGridRef.value?.commitActiveEdit?.();
+}
+
+defineExpose({ emptyLine, commitActiveEdit });
 </script>
 
 <template>
@@ -111,9 +120,11 @@ defineExpose({ emptyLine });
     </header>
     <div class="expense-claim-line-editor__desktop">
       <BusinessEntryGrid
+        ref="entryGridRef"
         v-model="drafts"
         :definition="definition"
         :readonly="readonly"
+        @live-edit="emit('live-edit', $event)"
       />
     </div>
     <div
@@ -258,7 +269,7 @@ defineExpose({ emptyLine });
 
 <style scoped>
 .expense-claim-line-editor { display: grid; gap: var(--jg-space-md); min-width: 0; }
-.expense-claim-line-editor > header { display: flex; gap: var(--jg-space-md); align-items: flex-end; justify-content: space-between; }
+.expense-claim-line-editor > header { display: flex; flex-wrap: wrap; gap: var(--jg-space-md); align-items: flex-end; justify-content: space-between; }
 .expense-claim-line-editor h3, .expense-claim-line-editor p { margin: 0; }
 .expense-claim-line-editor h3 { color: var(--jg-color-text-primary); font-size: var(--jg-font-size-section-title); }
 .expense-claim-line-editor p { margin-top: var(--jg-space-xs); color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); }
@@ -274,6 +285,7 @@ defineExpose({ emptyLine });
 }
 .expense-claim-line-editor__card-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--jg-space-sm);
@@ -302,6 +314,7 @@ defineExpose({ emptyLine });
   margin-bottom: var(--jg-space-xs);
 }
 @media (max-width: 767px) {
+  .expense-claim-line-editor > header { flex-direction: column; align-items: stretch; }
   .expense-claim-line-editor__desktop { display: none; }
   .expense-claim-line-editor__mobile { display: grid; }
 }

@@ -107,7 +107,7 @@ const skeletonClass = computed(() => `jg-responsive-${props.skeleton}`);
   gap: var(--jg-space-lg);
   min-width: 0;
   color: var(--jg-color-text-primary);
-  container-name: jg-workbench-shell;
+  container-name: jg-page jg-workbench-shell;
   container-type: inline-size;
 }
 
@@ -128,6 +128,10 @@ const skeletonClass = computed(() => `jg-responsive-${props.skeleton}`);
 }
 
 @media (max-width: 767px) {
+  .jg-workbench-shell {
+    gap: var(--jg-space-md);
+  }
+
   .jg-workbench-shell--with-mobile-sticky {
     padding-bottom: var(--jg-space-lg);
   }

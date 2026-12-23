@@ -473,4 +473,7 @@ onMounted(() => {
 @container jg-page (max-width: 720px) {
   .party-tabs-count { display: none; }
 }
+@media (max-width: 767px) {
+  .party-tabs-count { display: none; }
+}
 </style>

@@ -1090,4 +1090,20 @@ code {
     align-items: stretch;
   }
 }
+
+@media (max-width: 767px) {
+  .form-grid,
+  .split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .split.jg-workspace-scroll__content--compact {
+    min-width: 0;
+  }
+
+  .source-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
 </style>

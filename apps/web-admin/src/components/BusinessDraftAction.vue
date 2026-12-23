@@ -177,7 +177,7 @@ async function executeAction(values: { reason: string; password: string }) {
 
 .business-draft-action__subject div {
   display: grid;
-  grid-template-columns: minmax(96px, auto) 1fr;
+  grid-template-columns: minmax(96px, auto) minmax(0, 1fr);
   gap: var(--jg-space-md);
 }
 
@@ -186,5 +186,12 @@ async function executeAction(values: { reason: string; password: string }) {
   margin: 0;
   color: var(--jg-color-text-primary);
   overflow-wrap: anywhere;
+}
+
+@media (max-width: 767px) {
+  .business-draft-action__subject div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--jg-space-xs);
+  }
 }
 </style>

@@ -1736,4 +1736,22 @@ p {
     min-height: 44px;
   }
 }
+
+@media (max-width: 767px) {
+  .approval-filter-select {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+
+  .approval-mobile-cards {
+    padding: var(--jg-space-sm);
+  }
+
+  .continuous-approval-toggle,
+  .continuous-approval-controls :deep(.t-button),
+  .approval-mobile-card__actions :deep(.t-button),
+  .approval-mobile-card__actions :deep(.jg-business-link) {
+    min-height: 44px;
+  }
+}
 </style>

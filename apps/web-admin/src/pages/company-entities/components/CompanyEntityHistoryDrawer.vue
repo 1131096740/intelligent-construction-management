@@ -146,11 +146,14 @@ function formatDateTime(value: string) {
 <style scoped>
 .company-entity-history-panel {
   padding: var(--jg-space-xl);
+  min-width: 0;
 }
 
 .history-list,
 .history-item {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: var(--jg-space-md);
 }
 
@@ -166,15 +169,24 @@ function formatDateTime(value: string) {
   display: flex;
   justify-content: space-between;
   gap: var(--jg-space-sm);
+  min-width: 0;
+}
+
+.history-item header {
+  flex-wrap: wrap;
+  align-items: flex-start;
 }
 
 .history-item header > div {
   flex-direction: column;
+  flex: 1 1 auto;
 }
 
 .history-item p,
 .history-item dl {
   margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .history-item p,
@@ -185,11 +197,28 @@ function formatDateTime(value: string) {
 
 .history-item dl {
   display: grid;
-  grid-template-columns: minmax(100px, auto) 1fr;
+  grid-template-columns: minmax(100px, auto) minmax(0, 1fr);
   gap: var(--jg-space-xs) var(--jg-space-md);
+}
+
+.history-item dt,
+.history-item dd {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .history-item dd {
   margin: 0;
+}
+
+@media (max-width: 767px) {
+  .company-entity-history-panel {
+    padding: var(--jg-space-md);
+  }
+
+  .history-item dl {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--jg-space-xs);
+  }
 }
 </style>

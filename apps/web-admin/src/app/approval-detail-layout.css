@@ -11,6 +11,8 @@
   max-width: min(100%, var(--jg-layout-detail-max-width));
   min-width: 0;
   color: var(--jg-color-text-primary);
+  container-name: jg-page;
+  container-type: inline-size;
 }
 
 :where(.jg-approval-detail-shell) .detail-navigation {
@@ -51,9 +53,11 @@
 
 :where(.jg-approval-detail-shell) .section-heading {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--jg-space-md);
+  min-width: 0;
   margin-bottom: var(--jg-space-lg);
   padding-bottom: var(--jg-space-md);
   border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
@@ -198,7 +202,7 @@
 
 :where(.jg-approval-detail-shell) .action-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(var(--jg-layout-detail-action-min-width), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(var(--jg-layout-detail-action-min-width), 100%), 1fr));
   gap: var(--jg-space-lg);
   width: 100%;
   max-width: 100%;
@@ -243,7 +247,7 @@
 }
 
 :where(.jg-approval-detail-shell) .action-fields {
-  grid-template-columns: repeat(auto-fit, minmax(var(--jg-layout-detail-action-field-min-width), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(var(--jg-layout-detail-action-field-min-width), 100%), 1fr));
 }
 
 :where(.jg-approval-detail-shell) .action-field--wide {
@@ -487,12 +491,44 @@
 }
 
 @media (max-width: 767px) {
+  :where(.jg-approval-detail-shell) .meta-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  :where(.jg-approval-detail-shell) .content-panel,
+  :where(.jg-approval-detail-shell) .content-panel--plain,
+  :where(.jg-approval-detail-shell) .action-group {
+    padding: var(--jg-space-lg);
+  }
+
+  :where(.jg-approval-detail-shell) .section-heading {
+    flex-wrap: wrap;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--jg-space-sm);
+  }
+
+  :where(.jg-approval-detail-shell) .action-title {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  :where(.jg-approval-detail-shell) .flow-row {
+    grid-template-columns: var(--jg-layout-detail-flow-marker-width) minmax(0, 1fr);
+    align-items: start;
+  }
+
+  :where(.jg-approval-detail-shell) .flow-row > :nth-child(3) {
+    grid-column: 2;
+    justify-self: start;
+  }
+
   :where(.jg-approval-detail-shell) .action-grid {
     grid-template-columns: minmax(0, 1fr);
   }
 
   :where(.jg-approval-detail-shell) .action-fields {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   :where(.jg-approval-detail-shell) .action-field--wide {

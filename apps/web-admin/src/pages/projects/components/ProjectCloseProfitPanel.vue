@@ -208,9 +208,11 @@
         </div>
         <div v-if="canSubmitDistribution" class="distribution-editor">
           <BusinessEntryGrid
+            ref="distributionGridRef"
             v-model="distributionEntryRows"
             :definition="PROJECT_PROFIT_DISTRIBUTION_ENTRY_DEFINITION"
             :options-by-field="distributionEntryOptions"
+            @live-edit="distributionLiveEdit = $event"
           />
           <p>当前填写合计：{{ distributionTotalText }}</p>
         </div>
@@ -299,12 +301,16 @@
 
 <script setup lang="ts">
 import type { BusinessEntryDraftPayload } from "@jiangkong/shared-domain";
-import { computed, ref, watch } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import { useMobileViewport } from "../../../composables/useCompactViewport";
 import { formatBeijingDateTime } from "../../../lib/date-display";
 
 import BusinessEntryForm from "../../../components/BusinessEntryForm.vue";
 import BusinessEntryGrid from "../../../components/BusinessEntryGrid.vue";
+import {
+  normalizeLivePreviewDecimalText,
+  type JgBusinessGridLiveEdit
+} from "../../../components/jg-business-grid.config";
 import SensitiveActionDialog from "../../../components/SensitiveActionDialog.vue";
 import type { SensitiveActionFact } from "../../../components/sensitive-action-dialog.config";
 import { useAuthStore } from "../../../auth/auth.store";
@@ -474,6 +480,8 @@ const temporaryDistributionEntryPayload = computed<BusinessEntryDraftPayload>({
       : "";
   }
 });
+const distributionGridRef = ref<{ commitActiveEdit?: () => Promise<void> } | null>(null);
+const distributionLiveEdit = ref<JgBusinessGridLiveEdit | null>(null);
 const distributionEntryRows = computed<BusinessEntryDraftPayload[]>({
   get: () => (props.workbench?.participatingCompanies ?? []).map((company) => ({
     sceneKey: PROJECT_PROFIT_DISTRIBUTION_ENTRY_DEFINITION.key,
@@ -484,6 +492,7 @@ const distributionEntryRows = computed<BusinessEntryDraftPayload[]>({
     }
   })),
   set: (rows) => {
+    distributionLiveEdit.value = null;
     distributionYuanByParticipant.value = Object.fromEntries(rows.flatMap((row) => {
       const companyId = typeof row.values.companyEntityId === "string"
         ? row.values.companyEntityId
@@ -521,8 +530,16 @@ const needsReconfirmation = computed(() =>
 
 const distributionTotalText = computed(() => {
   try {
-    const cents = Object.values(distributionYuanByParticipant.value)
-      .filter((value) => value.trim() !== "")
+    const companies = props.workbench?.participatingCompanies ?? [];
+    const live = distributionLiveEdit.value;
+    const values = companies.map((company, index) => {
+      const raw = live && live.rowIndex === index && live.prop === "finalShareYuan"
+        ? live.value
+        : (distributionYuanByParticipant.value[company.id] ?? "");
+      return normalizeLivePreviewDecimalText(raw);
+    });
+    const cents = values
+      .filter((value) => value !== "")
       .reduce((sum, value) => sum + BigInt(signedYuanTextToCentsText(value)), 0n);
     return formatCents(cents.toString());
   } catch {
@@ -626,8 +643,13 @@ function closeActionConfirm() {
   pendingCloseAction.value = null;
 }
 
-function openActionConfirm(stageKey: string, action: ProjectCloseAction) {
+async function openActionConfirm(stageKey: string, action: ProjectCloseAction) {
   if (!props.workbench || busyAction.value) return;
+  if (action === "submit_distribution") {
+    await distributionGridRef.value?.commitActiveEdit?.();
+    distributionLiveEdit.value = null;
+    await nextTick();
+  }
   const confirmsSubmittedVersion = action === "confirm_final_profit" || action === "confirm_distribution";
   if (!confirmsSubmittedVersion && !basisSummary.value.trim()) {
     messageTone.value = "danger";

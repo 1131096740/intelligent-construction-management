@@ -871,10 +871,14 @@ async function submit() {
 <style scoped>
 .construction-payment-dialog {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: var(--jg-space-lg);
 }
 .construction-payment-dialog__remittance {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: var(--jg-space-md);
 }
 .construction-payment-dialog__hint {
@@ -936,6 +940,32 @@ async function submit() {
 @media (max-width: 767px) {
   .construction-payment-dialog__form {
     grid-template-columns: 1fr;
+  }
+  .construction-payment-dialog :deep(.t-radio-group--filled) {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    width: 100%;
+    gap: var(--jg-space-xs);
+  }
+  .construction-payment-dialog :deep(.t-radio-group--filled .t-radio-group__bg-block) {
+    display: none;
+  }
+  .construction-payment-dialog :deep(.t-radio-group--filled .t-radio-button) {
+    width: 100%;
+    height: auto;
+    min-height: var(--jg-layout-control-min-height);
+    padding-block: var(--jg-space-xs);
+    white-space: normal;
+    text-align: center;
+  }
+  .construction-payment-dialog :deep(.t-radio-group--filled .t-radio-button::before) {
+    display: none;
+  }
+  .construction-payment-dialog :deep(.t-radio-group--filled .t-radio-button.t-is-checked) {
+    background: var(--jg-color-bg-surface);
+    border-radius: var(--jg-radius-control);
+    color: var(--jg-color-text-primary);
   }
 }
 </style>

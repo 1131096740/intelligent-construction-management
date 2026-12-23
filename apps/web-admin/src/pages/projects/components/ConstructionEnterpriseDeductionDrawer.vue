@@ -517,66 +517,68 @@ async function submitCorrectionConfirmation() {
         </div>
       </section>
 
-      <t-table
-        row-key="id"
-        :data="items"
-        :columns="[
-          { colKey: 'occurredAt', title: '日期', width: 110 },
-          { colKey: 'feeName', title: '费用名称', minWidth: 150 },
-          { colKey: 'amount', title: '金额', width: 130, align: 'right' },
-          { colKey: 'basisType', title: '依据', width: 100 },
-          { colKey: 'status', title: '状态', width: 110 },
-          { colKey: 'actions', title: '操作', width: 130 }
-        ]"
-        :loading="loading"
-        size="small"
-      >
-        <template #occurredAt="{ row }">
-          {{ dateText(row.occurredAt) }}
-        </template>
-        <template #feeName="{ row }">
-          <span>{{ row.feeName || "—" }}</span>
-          <small v-if="row.entryKind !== 'original'">
-            （关联原扣费 {{ row.adjustsFactId?.slice(0, 8) }}）
-          </small>
-        </template>
-        <template #amount="{ row }">
-          <span :class="{ 'construction-deduction-drawer__negative': row.direction === 'decrease' }">
-            {{ row.direction === "decrease" ? "-" : "" }}{{ formatYuan(row.amountCents) }}
-          </span>
-        </template>
-        <template #basisType="{ row }">
-          {{ row.basisType === "written" ? "书面依据" : "口头通知" }}
-          <small v-if="row.evidenceFileId">（已附）</small>
-        </template>
-        <template #status="{ row }">
-          <t-tag
-            :theme="row.status === 'confirmed' ? 'success' : 'warning'"
-            variant="light"
-          >
-            {{ statusLabel(row) }}
-          </t-tag>
-        </template>
-        <template #actions="{ row }">
-          <t-button
-            v-if="canConfirm(row)"
-            size="small"
-            variant="text"
-            @click="openConfirmation(row)"
-          >
-            确认
-          </t-button>
-          <t-button
-            v-else-if="row.correctable && canRequestCorrection()"
-            size="small"
-            variant="text"
-            @click="openCorrection(row)"
-          >
-            更正
-          </t-button>
-          <span v-else>—</span>
-        </template>
-      </t-table>
+      <div class="jg-table-region jg-table-region--standard">
+        <t-table
+          row-key="id"
+          :data="items"
+          :columns="[
+            { colKey: 'occurredAt', title: '日期', width: 110 },
+            { colKey: 'feeName', title: '费用名称', minWidth: 150 },
+            { colKey: 'amount', title: '金额', width: 130, align: 'right' },
+            { colKey: 'basisType', title: '依据', width: 100 },
+            { colKey: 'status', title: '状态', width: 110 },
+            { colKey: 'actions', title: '操作', width: 130 }
+          ]"
+          :loading="loading"
+          size="small"
+        >
+          <template #occurredAt="{ row }">
+            {{ dateText(row.occurredAt) }}
+          </template>
+          <template #feeName="{ row }">
+            <span>{{ row.feeName || "—" }}</span>
+            <small v-if="row.entryKind !== 'original'">
+              （关联原扣费 {{ row.adjustsFactId?.slice(0, 8) }}）
+            </small>
+          </template>
+          <template #amount="{ row }">
+            <span :class="{ 'construction-deduction-drawer__negative': row.direction === 'decrease' }">
+              {{ row.direction === "decrease" ? "-" : "" }}{{ formatYuan(row.amountCents) }}
+            </span>
+          </template>
+          <template #basisType="{ row }">
+            {{ row.basisType === "written" ? "书面依据" : "口头通知" }}
+            <small v-if="row.evidenceFileId">（已附）</small>
+          </template>
+          <template #status="{ row }">
+            <t-tag
+              :theme="row.status === 'confirmed' ? 'success' : 'warning'"
+              variant="light"
+            >
+              {{ statusLabel(row) }}
+            </t-tag>
+          </template>
+          <template #actions="{ row }">
+            <t-button
+              v-if="canConfirm(row)"
+              size="small"
+              variant="text"
+              @click="openConfirmation(row)"
+            >
+              确认
+            </t-button>
+            <t-button
+              v-else-if="row.correctable && canRequestCorrection()"
+              size="small"
+              variant="text"
+              @click="openCorrection(row)"
+            >
+              更正
+            </t-button>
+            <span v-else>—</span>
+          </template>
+        </t-table>
+      </div>
 
       <t-button
         v-if="page?.nextCursor"
@@ -719,8 +721,13 @@ async function submitCorrectionConfirmation() {
 <style scoped>
 .construction-deduction-drawer {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: var(--jg-space-lg);
   padding: var(--jg-space-xl);
+}
+.construction-deduction-drawer > * {
+  min-width: 0;
 }
 .construction-deduction-drawer__summary {
   display: grid;
@@ -771,6 +778,9 @@ async function submitCorrectionConfirmation() {
   gap: 12px;
 }
 @media (max-width: 767px) {
+  .construction-deduction-drawer {
+    padding: var(--jg-space-md);
+  }
   .construction-deduction-drawer__summary {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

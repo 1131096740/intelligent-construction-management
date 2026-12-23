@@ -790,6 +790,7 @@ onMounted(() => {
 }
 .ext-create-header {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: flex-start;
   gap: var(--jg-space-md);
@@ -810,12 +811,12 @@ onMounted(() => {
 }
 .ext-grid-2 {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
   gap: var(--jg-space-md);
 }
 .ext-grid-3 {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
   gap: var(--jg-space-md);
 }
 .ext-party-picker {
@@ -866,16 +867,65 @@ onMounted(() => {
 }
 .ext-file-item {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
+  gap: var(--jg-space-sm);
   padding: var(--jg-space-xs) var(--jg-space-sm);
   background: var(--td-bg-color-container);
   border: 1px solid var(--jg-color-border);
   border-radius: 4px;
 }
+.ext-file-item > span {
+  flex: 1 1 160px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .ext-actions {
   margin-top: var(--jg-space-lg);
   display: flex;
   justify-content: flex-end;
+}
+@media (max-width: 767px) {
+  .ext-grid-2,
+  .ext-grid-3 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ext-create-page :deep(.t-radio-group--filled) {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    width: 100%;
+    height: auto;
+    gap: var(--jg-space-xs);
+  }
+
+  .ext-create-page :deep(.t-radio-group--filled .t-radio-group__bg-block) {
+    display: none;
+  }
+
+  .ext-create-page :deep(.t-radio-group--filled .t-radio-button) {
+    width: 100%;
+    height: auto;
+    min-height: var(--jg-layout-control-min-height);
+    padding-block: var(--jg-space-xs);
+    white-space: normal;
+    line-height: var(--jg-line-height-body);
+    justify-content: flex-start;
+    text-align: left;
+  }
+
+  .ext-create-page :deep(.t-radio-group--filled .t-radio-button__label) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .ext-create-page :deep(.t-radio-group--filled .t-radio-button.t-is-checked) {
+    background: var(--jg-color-bg-panel);
+    color: var(--jg-color-brand);
+    border-radius: var(--jg-radius-control);
+    box-shadow: var(--jg-shadow-card);
+  }
 }
 </style>

@@ -347,4 +347,31 @@ defineExpose({ saveBody, requestGenerate, requestPdf, body, busy });
 .word-paper :deep(.signature-table p) { text-indent: 0; line-height: 24pt; text-align: left; }
 .word-paper :deep(.selectedCell) { outline: 2px solid var(--td-brand-color); outline-offset: -2px; }
 .word-paper :deep(.contract-page-break) { border-top: 1px dashed var(--jg-color-border); margin: var(--jg-space-md) 0; }
+
+@media (max-width: 767px) {
+  .word-desk {
+    padding: var(--jg-space-xs);
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .word-paper :deep(.tableWrapper) {
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .word-paper :deep(table) {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    table-layout: auto;
+  }
+
+  .word-paper :deep(.notion-bill-table th),
+  .word-paper :deep(.notion-bill-table td) {
+    min-width: 64px;
+  }
+}
 </style>
