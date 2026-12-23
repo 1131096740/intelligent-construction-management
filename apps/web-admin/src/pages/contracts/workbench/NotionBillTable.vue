@@ -257,6 +257,7 @@
                 :options="taxPresetOptions"
                 :filterable="false"
                 size="small"
+                @change="(value: unknown) => onDesktopTextInput(rowIndex, columnIndex, String(value ?? ''))"
                 @select="(value: string) => selectTaxPreset(value, rowIndex, columnIndex)"
                 @blur="commitEdit(rowIndex, columnIndex)"
               />
@@ -266,6 +267,7 @@
                 size="small"
                 placeholder=""
                 :align="column.type === 'number' ? 'right' : 'left'"
+                @change="(value: unknown) => onDesktopTextInput(rowIndex, columnIndex, String(value ?? ''))"
                 @blur="commitEdit(rowIndex, columnIndex)"
               />
             </label>
@@ -704,22 +706,47 @@ function focusCell(row: number, column: number, selector: string) {
   });
 }
 
+let editStartRowSnapshot: { rowId: string; row: NotionBillRow } | undefined;
+
 function editCell(row: number, column: number) {
   const field = props.modelValue.columns[column];
   if (props.disabled || !field || isCalculatedColumn(field) || !props.modelValue.rows[row]) return;
   editing.value = { row, column };
   if (isTagColumn(field)) {
+    editStartRowSnapshot = undefined;
     newTag.value = "";
     focusCell(row, column, "button");
     return;
   }
-  entry.value = String(props.modelValue.rows[row].cells[field.id] ?? "");
+  const source = props.modelValue.rows[row];
+  editStartRowSnapshot = {
+    rowId: source.id,
+    row: { ...source, cells: { ...source.cells } }
+  };
+  entry.value = String(source.cells[field.id] ?? "");
   focusCell(row, column, "input");
+}
+
+function onDesktopTextInput(rowIndex: number, columnIndex: number, rawValue: string) {
+  if (editing.value?.row !== rowIndex || editing.value.column !== columnIndex) return;
+  entry.value = rawValue;
+  const row = props.modelValue.rows[rowIndex];
+  const column = props.modelValue.columns[columnIndex];
+  if (!row || !column) return;
+  const isNumericField = column.type === "number" || column.systemKey === "taxRate";
+  if (!isNumericField || isIncompleteDecimalInput(rawValue)) return;
+  const current = row.cells[column.id];
+  const value = billCellValue(column, rawValue);
+  if (current === value || (current === undefined && value === "")) return;
+  const replacement = { ...row, cells: { ...row.cells } };
+  setBillCell(replacement, column, value);
+  changeRow(row, replacement);
 }
 
 function commitEdit(rowIndex: number, columnIndex: number) {
   if (editing.value?.row !== rowIndex || editing.value.column !== columnIndex) return;
   editing.value = undefined;
+  editStartRowSnapshot = undefined;
   const row = props.modelValue.rows[rowIndex];
   const column = props.modelValue.columns[columnIndex];
   const current = row.cells[column.id];
@@ -745,7 +772,15 @@ async function navigate(event: KeyboardEvent, row: number, column: number) {
   const tag = isTagColumn(props.modelValue.columns[column]);
   if (event.key === "Enter" && (tag || editing.value?.row !== row || editing.value.column !== column)) return;
   if (event.key === "Escape") {
+    const snapshot = editStartRowSnapshot;
+    editStartRowSnapshot = undefined;
     editing.value = undefined;
+    if (snapshot) {
+      const currentRow = props.modelValue.rows[row];
+      if (currentRow && currentRow.id === snapshot.rowId) {
+        changeRow(currentRow, { ...snapshot.row, cells: { ...snapshot.row.cells } });
+      }
+    }
     focusCell(row, column, "button");
     return;
   }

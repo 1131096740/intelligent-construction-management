@@ -6,8 +6,13 @@ import { VGridVueTemplate, type ColumnRegular } from "@revolist/vue3-datagrid";
 import { vInputMode } from "../../../lib/input-mode";
 import JgBusinessGridSelectionCell from "../../../components/JgBusinessGridSelectionCell.vue";
 import JgBusinessGridRowActionsCell from "../../../components/JgBusinessGridRowActionsCell.vue";
+import {
+  applyJgBusinessGridLiveEdit,
+  normalizeLivePreviewDecimalText,
+  type JgBusinessGridLiveEdit
+} from "../../../components/jg-business-grid.config";
 const JgBusinessGrid = defineAsyncComponent(() => import("../../../components/JgBusinessGrid.vue").then((m) => m.default));
-type JgBusinessGridHandle = { editCell(rowIndex: number, prop: string): Promise<void>; focusCell(rowIndex: number, prop: string): Promise<void> };
+type JgBusinessGridHandle = { editCell(rowIndex: number, prop: string): Promise<void>; focusCell(rowIndex: number, prop: string): Promise<void>; commitActiveEdit?: () => Promise<void> };
 export interface ProcurementLineDraft extends Record<string, string> {
   materialName: string; specification: string; unit: string; quantity: string; note: string;
 }
@@ -15,6 +20,7 @@ const props = withDefaults(defineProps<{modelValue: ProcurementLineDraft[]; read
 const emit = defineEmits<{"update:modelValue": [value: ProcurementLineDraft[]]; "editor-input": [state: {pending: boolean; edited: boolean}]} >();
 const rootRef = ref<HTMLElement | null>(null);
 const grid = ref<JgBusinessGridHandle>();
+const liveEdit = ref<JgBusinessGridLiveEdit | null>(null);
 const selected = ref<number[]>([]);
 const undo = ref<ProcurementLineDraft[] | null>(null);
 let anchor = 0;
@@ -29,7 +35,12 @@ function formatYuanAmount(raw: string | null): string | null {
   return `¥${integerPart}.${displayFraction}`;
 }
 function amount(row: ProcurementLineDraft) {
-  try { return row.estimatedAmount || calculateBusinessLineAmount(row.quantity || null, row.estimatedUnitPrice || null); }
+  try {
+    const rawAmount = normalizeLivePreviewDecimalText(row.estimatedAmount ?? "");
+    const rawQty = normalizeLivePreviewDecimalText(row.quantity ?? "");
+    const rawPrice = normalizeLivePreviewDecimalText(row.estimatedUnitPrice ?? "");
+    return rawAmount || calculateBusinessLineAmount(rawQty || null, rawPrice || null);
+  }
   catch { return "需修改输入"; }
 }
 function mobileLineAmountLabel(row: ProcurementLineDraft): string {
@@ -77,7 +88,8 @@ function locateError(error: {index: number; key: string}) {
   }
   void grid.value?.editCell(error.index, error.key);
 }
-const estimatedSum = computed(() => {try { return sumBusinessAmounts(props.modelValue.map(amount)); } catch { return "需修改输入"; }});
+const previewLines = computed(() => applyJgBusinessGridLiveEdit(props.modelValue, liveEdit.value));
+const estimatedSum = computed(() => {try { return sumBusinessAmounts(previewLines.value.map(amount)); } catch { return "需修改输入"; }});
 const totalLabel = computed(() => {
   if (estimatedSum.value === null) return "部分预计金额待确定";
   if (estimatedSum.value === "需修改输入") return "预计合计：需修改输入";
@@ -87,7 +99,7 @@ const totalLabel = computed(() => {
 const selectedTotal = computed(() => {
   try {
     if (!selected.value.length) return "所选预计合计：¥0.00";
-    const amounts = selected.value.flatMap(index => {const row = props.modelValue[index]; return row ? [amount(row)] : [];});
+    const amounts = selected.value.flatMap(index => {const row = previewLines.value[index]; return row ? [amount(row)] : [];});
     const known = amounts.filter((value): value is string => value !== null);
     if (amounts.length && !known.length) return "所选预计金额待确定";
     const knownAmount = sumBusinessAmounts(known);
@@ -105,6 +117,7 @@ function toggle(index: number | null, shift: boolean) {
 }
 function replace(value: Record<string, string>[]) {
   if (props.readonly) return;
+  liveEdit.value = null;
   emit("update:modelValue", value.map((row, idx) => ({clientRowKey: row.clientRowKey || fallbackRowKeys.get(idx) || crypto.randomUUID(), materialName: row.materialName ?? "", specification: row.specification ?? "", unit: row.unit ?? "", quantity: row.quantity ?? "", estimatedUnitPrice: row.estimatedUnitPrice ?? "", estimatedAmount: row.estimatedAmount ?? "", note: row.note ?? ""})));
 }
 function updateField(index: number, field: string, value: unknown) {
@@ -113,14 +126,8 @@ function updateField(index: number, field: string, value: unknown) {
   replace(props.modelValue.map((row, rowIndex) => (rowIndex === index ? { ...row, [field]: text } : row)));
 }
 async function commitActiveEdit() {
-  const input = rootRef.value?.querySelector<HTMLInputElement>("revogr-edit input");
-  if (input) {
-    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
-    await nextTick();
-    await Promise.resolve();
-    await nextTick();
-    if (document.activeElement === input) input.blur();
-  }
+  await grid.value?.commitActiveEdit?.();
+  liveEdit.value = null;
   emit("editor-input", { pending: false, edited: false });
 }
 defineExpose({ commitActiveEdit });
@@ -206,6 +213,7 @@ const columns = computed<ColumnRegular[]>(() => [{prop: "__selected", name: "选
         @update:source="replace"
         @toggle-focused-row="index => toggle(index, false)"
         @editor-input="emit('editor-input', $event)"
+        @live-edit="liveEdit = $event"
       />
     </div>
     <div

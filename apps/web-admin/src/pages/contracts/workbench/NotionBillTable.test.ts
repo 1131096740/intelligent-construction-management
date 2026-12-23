@@ -14,6 +14,7 @@ interface BillEditor {
   columnEditor: Ref<{ name: string; type: NotionBillColumn["type"]; options: string }>;
   addRow: (focus?: boolean) => Promise<void>;
   editCell: (row: number, column: number) => void;
+  onDesktopTextInput: (rowIndex: number, columnIndex: number, rawValue: string) => void;
   commitEdit: (row: number, column: number) => void;
   navigate: (event: KeyboardEvent, row: number, column: number) => Promise<void>;
   resetAmount: (row: NotionBillRow) => void;
@@ -206,5 +207,27 @@ describe("NotionBillTable", () => {
     );
     props.modelValue = { ...props.modelValue, rows: nextRows };
     expect(state.mobileTextValue(props.modelValue.rows[0], qtyColumn)).toBe("99");
+  });
+
+  it("updates desktop numeric bill totals live while typing, preserves incomplete decimals, and rolls back on Escape", async () => {
+    const { state, props, cell } = await mount("13");
+    await state.addRow();
+    cell(0, 3, "2");
+    state.editCell(0, 6);
+    state.onDesktopTextInput(0, 6, "50");
+    expect(props.modelValue.totalAmountInclTaxYuan).toBe(100);
+    expect(state.editing.value).toEqual({ row: 0, column: 6 });
+
+    state.onDesktopTextInput(0, 6, "50.");
+    expect(state.entry.value).toBe("50.");
+    expect(props.modelValue.totalAmountInclTaxYuan).toBe(100);
+
+    state.onDesktopTextInput(0, 6, "50.5");
+    expect(props.modelValue.totalAmountInclTaxYuan).toBe(101);
+
+    await state.navigate(key("Escape"), 0, 6);
+    expect(state.editing.value).toBeUndefined();
+    expect(props.modelValue.rows[0].cells.unitPriceInclTax).toBeUndefined();
+    expect(props.modelValue.totalAmountInclTaxYuan).toBe(0);
   });
 });

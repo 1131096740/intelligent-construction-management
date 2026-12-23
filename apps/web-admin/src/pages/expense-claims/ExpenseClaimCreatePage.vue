@@ -42,6 +42,11 @@ import JgBusinessHelp from "../../components/JgBusinessHelp.vue";
 import JgImageCompressToggle from "../../components/JgImageCompressToggle.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import { SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY } from "../../components/file-upload-policy.config";
+import {
+  applyJgBusinessGridLiveEdit,
+  normalizeLivePreviewDecimalText,
+  type JgBusinessGridLiveEdit
+} from "../../components/jg-business-grid.config";
 import LinkedProcurementMultiSelect from "./components/LinkedProcurementMultiSelect.vue";
 import { parseExpenseAmountYuan, validateExpenseQuantity } from "./expense-claim-money";
 import ExpenseClaimLineEditor, { type ExpenseClaimLineDraft } from "./components/ExpenseClaimLineEditor.vue";
@@ -82,6 +87,8 @@ const submittingAfterSave = ref(false);
 const error = ref("");
 const formContainerRef = ref<HTMLElement | null>(null);
 const errorAlertRef = ref<HTMLElement | null>(null);
+const lineEditorRef = ref<{ commitActiveEdit?: () => Promise<void> } | null>(null);
+const lineLiveEdit = ref<JgBusinessGridLiveEdit | null>(null);
 const fieldErrors = reactive({
   reason: "",
   applicantName: "",
@@ -584,11 +591,25 @@ function handleSelectExternalLoanBorrower(selectedValue: string) {
 const payeeNameError = computed(() => incidentalPayeeError() && error.value === incidentalPayeeError() ? error.value : "");
 const reimbursementDefinition = computed(() => options.value?.reimbursementEntryDefinition ?? options.value?.entryDefinition);
 
+const previewLines = computed(() =>
+  applyJgBusinessGridLiveEdit(form.lines, lineLiveEdit.value)
+);
+
+watch(() => form.lines, () => {
+  lineLiveEdit.value = null;
+});
+
 const lineTotalYuan = computed(() => {
-  const nonEmptyAmounts = form.lines.map((line) => line.amountYuan.trim()).filter(Boolean);
+  const nonEmptyAmounts = previewLines.value
+    .map((line) => normalizeLivePreviewDecimalText(line.amountYuan))
+    .filter(Boolean);
   if (!nonEmptyAmounts.length) return null;
   try {
-    return sumBusinessAmounts(form.lines.map((line) => normalizeBusinessAmount(line.amountYuan.trim() || "0")));
+    return sumBusinessAmounts(
+      previewLines.value.map((line) =>
+        normalizeBusinessAmount(normalizeLivePreviewDecimalText(line.amountYuan) || "0")
+      )
+    );
   } catch {
     return null;
   }
@@ -612,6 +633,7 @@ function parseQueryClaimType(raw: unknown): ClaimType | null {
 
 function resetForm(initialType: ClaimType = "reimbursement") {
   error.value = "";
+  lineLiveEdit.value = null;
   excludedQueryProcurementIds.value = [];
   lastAutoProcurementReason.value = "";
   batchBankAutoFillHint.value = "";
@@ -1242,6 +1264,9 @@ async function save(submitImmediately = false) {
     return;
   }
   if (saving.value) return;
+  await lineEditorRef.value?.commitActiveEdit?.();
+  lineLiveEdit.value = null;
+  await nextTick();
   validateCategoryOnBlur();
   validatePaymentSubjectOnBlur();
   validateApplicantUserOnBlur();
@@ -1834,9 +1859,11 @@ onBeforeUnmount(() => {
               </section>
 
               <ExpenseClaimLineEditor
+                ref="lineEditorRef"
                 v-model="form.lines"
                 :definition="reimbursementDefinition ?? options.entryDefinition"
                 amount-derived-from-lines
+                @live-edit="lineLiveEdit = $event"
               />
 
               <div class="expense-claim-create__total-bar">

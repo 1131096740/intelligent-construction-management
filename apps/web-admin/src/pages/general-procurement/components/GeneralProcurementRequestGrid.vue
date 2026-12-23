@@ -1,15 +1,23 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, ref } from "vue";
+import { computed, defineAsyncComponent, ref } from "vue";
 import { calculateBusinessLineAmount, type BusinessEntrySceneDefinition, type GeneralProcurementRequestLine } from "@jiangkong/shared-domain";
 import { VGridVueTemplate } from "@revolist/vue3-datagrid";
 import { vInputMode } from "../../../lib/input-mode";
 import JgBusinessGridRowActionsCell from "../../../components/JgBusinessGridRowActionsCell.vue";
-import type { JgBusinessGridColumn, JgBusinessGridRow } from "../../../components/jg-business-grid.config";
+import {
+  applyJgBusinessGridLiveEdit,
+  normalizeLivePreviewDecimalText,
+  type JgBusinessGridColumn,
+  type JgBusinessGridLiveEdit,
+  type JgBusinessGridRow
+} from "../../../components/jg-business-grid.config";
 import { formatYuanDisplay, sumDecimalYuanTexts } from "../../../lib/money";
 const JgBusinessGrid = defineAsyncComponent(() => import("../../../components/JgBusinessGrid.vue").then((m) => m.default));
 const props = defineProps<{ lines: GeneralProcurementRequestLine[]; definition?: BusinessEntrySceneDefinition; readonly?: boolean }>();
 const emit = defineEmits<{ "update:lines": [lines: GeneralProcurementRequestLine[]]; "editor-input": [state: { pending: boolean; edited: boolean }] }>();
 const rootRef = ref<HTMLElement | null>(null);
+const gridRef = ref<{ commitActiveEdit?: () => Promise<void> } | null>(null);
+const liveEdit = ref<JgBusinessGridLiveEdit | null>(null);
 const widths: Record<string, number> = { name: 180, specification: 160, unit: 80, quantity: 120, unitPrice: 140, estimatedAmount: 140, requiredOn: 140, note: 220 };
 function formatYuan(raw: string | null): string {
   if (!raw) return "待确定";
@@ -21,9 +29,12 @@ function formatYuan(raw: string | null): string {
   return `¥${integerPart}.${displayFraction}`;
 }
 function resolveLineEstimatedRaw(line: GeneralProcurementRequestLine): string | null {
-  if (line.estimatedAmount?.trim()) return line.estimatedAmount.trim();
+  const rawEstimated = normalizeLivePreviewDecimalText(line.estimatedAmount ?? "");
+  if (rawEstimated) return rawEstimated;
   try {
-    return calculateBusinessLineAmount(line.quantity || null, line.unitPrice || null);
+    const rawQty = normalizeLivePreviewDecimalText(line.quantity ?? "");
+    const rawUnitPrice = normalizeLivePreviewDecimalText(line.unitPrice ?? "");
+    return calculateBusinessLineAmount(rawQty || null, rawUnitPrice || null);
   } catch {
     return null;
   }
@@ -65,16 +76,19 @@ const readonlyTableRows = computed(() =>
     note: line.note || "—"
   }))
 );
+const previewLines = computed(() =>
+  applyJgBusinessGridLiveEdit(props.lines, liveEdit.value)
+);
 const linesEstimatedSummary = computed(() => {
-  const lineAmounts = props.lines.map((line) => resolveLineEstimatedRaw(line));
+  const lineAmounts = previewLines.value.map((line) => resolveLineEstimatedRaw(line));
   const pricedCount = lineAmounts.filter((item): item is string => Boolean(item)).length;
   const total = sumDecimalYuanTexts(lineAmounts);
-  const label = pricedCount > 0 && pricedCount < props.lines.length
-    ? `已核价 ${pricedCount}/${props.lines.length} 项小计`
+  const label = pricedCount > 0 && pricedCount < previewLines.value.length
+    ? `已核价 ${pricedCount}/${previewLines.value.length} 项小计`
     : "预计金额合计";
   return {
     pricedCount,
-    itemCount: props.lines.length,
+    itemCount: previewLines.value.length,
     label,
     totalDisplay: total ? formatYuanDisplay(total) : "待采购核价"
   };
@@ -109,14 +123,8 @@ function updateLineField(index: number, field: keyof Omit<GeneralProcurementRequ
   );
 }
 async function commitActiveEdit() {
-  const input = rootRef.value?.querySelector<HTMLInputElement>("revogr-edit input");
-  if (input) {
-    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
-    await nextTick();
-    await Promise.resolve();
-    await nextTick();
-    if (document.activeElement === input) input.blur();
-  }
+  await gridRef.value?.commitActiveEdit?.();
+  liveEdit.value = null;
   emit("editor-input", { pending: false, edited: false });
 }
 defineExpose({ commitActiveEdit });
@@ -140,6 +148,7 @@ const columns = computed<JgBusinessGridColumn[]>(() => [
 ]);
 const source = computed(() => props.lines.map(line => Object.fromEntries(Object.entries(line).map(([key, value]) => [key, value ?? ""]))));
 function update(rows: JgBusinessGridRow[]) {
+  liveEdit.value = null;
   emit("update:lines", rows.map(row => ({ id: row.id || crypto.randomUUID(), name: row.name ?? "", specification: row.specification || null, unit: row.unit || null,
     quantity: row.quantity || null, unitPrice: row.unitPrice || null, estimatedAmount: row.estimatedAmount || null, requiredOn: row.requiredOn || null, note: row.note || null })));
 }
@@ -167,16 +176,26 @@ function update(rows: JgBusinessGridRow[]) {
           </div>
         </template>
       </t-table>
-      <JgBusinessGrid
-        v-else
-        :source="source"
-        :columns="columns"
-        :readonly="readonly"
-        :min-height="280"
-        :expand-paste-rows="true"
-        @update:source="update"
-        @editor-input="emit('editor-input', $event)"
-      />
+      <template v-else>
+        <JgBusinessGrid
+          ref="gridRef"
+          :source="source"
+          :columns="columns"
+          :readonly="readonly"
+          :min-height="280"
+          :expand-paste-rows="true"
+          @update:source="update"
+          @editor-input="emit('editor-input', $event)"
+          @live-edit="liveEdit = $event"
+        />
+        <div
+          v-if="lines.length"
+          class="request-grid__summary request-grid__summary--editable"
+        >
+          <span>共 {{ lines.length }} 项采购需求</span>
+          <strong>{{ linesEstimatedSummary.label }}：{{ linesEstimatedSummary.totalDisplay }}</strong>
+        </div>
+      </template>
     </div>
     <div
       class="request-grid__mobile"
@@ -421,7 +440,9 @@ function update(rows: JgBusinessGridRow[]) {
   color: var(--jg-color-brand);
   font-variant-numeric: tabular-nums;
 }
-.request-grid__summary--mobile {
+.request-grid__summary--mobile,
+.request-grid__summary--editable {
+  margin-top: var(--jg-space-sm);
   padding: var(--jg-space-sm) var(--jg-space-md);
   border: var(--jg-border-width-base) solid var(--jg-color-border);
   border-radius: var(--jg-radius-control);

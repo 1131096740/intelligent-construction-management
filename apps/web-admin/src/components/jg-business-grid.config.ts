@@ -24,6 +24,37 @@ export interface JgBusinessGridFocus {
   colIndex: number;
 }
 
+export interface JgBusinessGridLiveEdit {
+  rowIndex: number;
+  prop: string;
+  value: string;
+}
+
+export function applyJgBusinessGridLiveEdit<T extends object>(
+  rows: readonly T[],
+  liveEdit: JgBusinessGridLiveEdit | null | undefined
+): T[] {
+  if (!liveEdit) return [...rows];
+  if (
+    !Number.isSafeInteger(liveEdit.rowIndex) ||
+    liveEdit.rowIndex < 0 ||
+    liveEdit.rowIndex >= rows.length ||
+    !liveEdit.prop
+  ) {
+    return [...rows];
+  }
+  return rows.map((row, index) =>
+    index === liveEdit.rowIndex ? ({ ...row, [liveEdit.prop]: liveEdit.value } as T) : row
+  );
+}
+
+export function normalizeLivePreviewDecimalText(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  if (/^-?\d+\.$/u.test(trimmed)) return trimmed.slice(0, -1);
+  return trimmed;
+}
+
 function validPasteFocus(focus: JgBusinessGridFocus | null): JgBusinessGridFocus | null {
   return focus
     && Number.isSafeInteger(focus.rowIndex)
