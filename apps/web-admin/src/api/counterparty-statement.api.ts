@@ -1,21 +1,23 @@
 import { apiFetch } from "./api-fetch";
-import { extractResponseRequestId, formatApiErrorMessage } from "./error-message";
+import { extractApiErrorMessage, extractResponseRequestId } from "./error-message";
 
 async function readError(response: Response, fallback: string): Promise<string> {
-  const raw = await response.text();
-  let message = raw;
-  let requestId = extractResponseRequestId(response);
+  let payload: unknown = null;
   try {
-    const parsed = JSON.parse(raw) as { message?: unknown; requestId?: unknown };
-    if (typeof parsed.message === "string") message = parsed.message;
-    else if (Array.isArray(parsed.message)) {
-      message = parsed.message.filter((item): item is string => typeof item === "string").join("；");
+    const raw = await response.clone().text();
+    const trimmed = raw.trim();
+    if (trimmed) {
+      try {
+        payload = JSON.parse(trimmed);
+      } catch {
+        payload = trimmed;
+      }
     }
-    if (typeof parsed.requestId === "string") requestId = parsed.requestId;
   } catch {
-    // Keep raw text fallback
+    payload = null;
   }
-  return formatApiErrorMessage(message, response.status, fallback, requestId);
+  const requestId = extractResponseRequestId(response.headers, payload);
+  return extractApiErrorMessage(payload, response.status, fallback, requestId);
 }
 
 export interface CounterpartyStatementSupplementalItem {

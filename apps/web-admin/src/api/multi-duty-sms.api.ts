@@ -1,5 +1,5 @@
 import { apiFetch } from "./api-fetch";
-import { formatApiErrorMessage } from "./error-message";
+import { extractApiErrorMessage, extractResponseRequestId } from "./error-message";
 import type { DutySmsDeliveryMode, DutySmsStatus } from "./duty-sms.api";
 
 export type { DutySmsDeliveryMode };
@@ -32,10 +32,10 @@ export async function retryMultiDutySms(domain: MultiDutySmsDomain, businessId: 
     body: JSON.stringify({ attemptId })
   });
   if (!response.ok) {
-    const error = await response.json().catch(() => null) as { message?: string } | null;
+    const error = await response.json().catch(() => null);
     const fallback = "重试申请未能确认，请刷新状态";
     throw new Error(response.status >= 500 ? fallback :
-      formatApiErrorMessage(typeof error?.message === "string" ? error.message : "", response.status, fallback));
+      extractApiErrorMessage(error, response.status, fallback, extractResponseRequestId(response.headers, error)));
   }
   return response.json() as Promise<MultiDutySmsNotice>;
 }

@@ -35,6 +35,7 @@ export function extractResponseRequestId(
   source:
     | string
     | Pick<Response, "headers">
+    | { get?(name: string): string | null }
     | { headers?: { get?(name: string): string | null }; requestId?: string | null }
     | null
     | undefined,
@@ -47,13 +48,20 @@ export function extractResponseRequestId(
   if (typeof source === "string") {
     return sanitizeRequestId(source);
   }
-  const direct = source && "requestId" in source ? sanitizeRequestId(source.requestId) : null;
-  if (direct) return direct;
-  const fromHeader =
-    typeof source?.headers?.get === "function"
-      ? sanitizeRequestId(source.headers.get("x-request-id"))
-      : null;
-  return fromHeader;
+  if (source && typeof source === "object") {
+    if ("requestId" in source) {
+      const direct = sanitizeRequestId(source.requestId);
+      if (direct) return direct;
+    }
+    if ("get" in source && typeof source.get === "function") {
+      const directHeader = sanitizeRequestId(source.get("x-request-id"));
+      if (directHeader) return directHeader;
+    }
+    if ("headers" in source && typeof source.headers?.get === "function") {
+      return sanitizeRequestId(source.headers.get("x-request-id"));
+    }
+  }
+  return null;
 }
 
 export function appendRequestIdHint(
@@ -109,6 +117,199 @@ function containsDisallowedTechnicalText(text: string): boolean {
     .replace(ALLOWED_DATE_FORMAT_TOKEN_PATTERN, " ");
 
   return /[A-Za-z_][A-Za-z0-9_]*/.test(stripped);
+}
+
+function normalizeBusinessDetailText(raw: unknown): string | null {
+  const text =
+    typeof raw === "string"
+      ? raw.trim()
+      : raw &&
+          typeof raw === "object" &&
+          "message" in raw &&
+          typeof (raw as { message?: unknown }).message === "string"
+        ? (raw as { message: string }).message.trim()
+        : "";
+  if (!text) return null;
+
+  const insufficientProjectFundingMatch =
+    /^项目可用资金不足，当前最多可实际支付\s*(\d+)\s*分$/u.exec(text);
+  if (insufficientProjectFundingMatch) {
+    const cents = BigInt(insufficientProjectFundingMatch[1]);
+    const yuan = cents / 100n;
+    const fraction = String(cents % 100n).padStart(2, "0");
+    return `项目可用资金不足（当前最多可实际支付 ¥${yuan}.${fraction}），请先录入项目收款/垫资额度，或在「资金账户」完成期初余额登记后勾选已登记账户付款。`;
+  }
+
+  // This fixed business message contains familiar file format names, not server details.
+  if (text === "文件格式不支持，请上传 PDF、Word、Excel 或图片资料") {
+    return text;
+  }
+
+  // Preserve specific B-level missing-attestation business conflict errors in plain Chinese.
+  if (/^B级(?:岗位汇总|证据)缺少独立实名\s*attest[，,](?:禁止激活|不允许直接确认)$/u.test(text)) {
+    return text.replace(/实名\s*attest/iu, "实名核验");
+  }
+
+  if (containsDisallowedTechnicalText(text)) {
+    return null;
+  }
+
+  return text;
+}
+
+function extractDetailMessages(rawList: unknown): string[] {
+  if (!Array.isArray(rawList)) return [];
+  const unique: string[] = [];
+  const seen = new Set<string>();
+  for (const item of rawList) {
+    const cleaned = normalizeBusinessDetailText(item);
+    if (!cleaned || seen.has(cleaned)) continue;
+    seen.add(cleaned);
+    unique.push(cleaned);
+  }
+  return unique;
+}
+
+function combineSummaryAndDetails(summary: string | null, joinedDetails: string): string {
+  if (!joinedDetails) return summary ?? "";
+  if (!summary) return joinedDetails;
+  const trimmedSummary = summary.replace(/[:：]+$/u, "").trim();
+  if (!trimmedSummary) return joinedDetails;
+  if (
+    joinedDetails === summary ||
+    joinedDetails === trimmedSummary ||
+    joinedDetails.includes(trimmedSummary)
+  ) {
+    return joinedDetails;
+  }
+  if (summary.includes(joinedDetails)) {
+    return summary;
+  }
+  return `${trimmedSummary}：${joinedDetails}`;
+}
+
+export function extractApiErrorMessage(
+  payload: unknown,
+  status: number,
+  fallback: string,
+  requestId?: string | null
+): string {
+  const resolvedRequestId =
+    sanitizeRequestId(requestId) ?? extractResponseRequestId(undefined, payload);
+
+  if (payload == null) {
+    return formatApiErrorMessage("", status, fallback, resolvedRequestId);
+  }
+  if (typeof payload === "string") {
+    return formatApiErrorMessage(payload, status, fallback, resolvedRequestId);
+  }
+  if (typeof payload !== "object") {
+    return formatApiErrorMessage("", status, fallback, resolvedRequestId);
+  }
+
+  const record = payload as { message?: unknown; errors?: unknown };
+  const details = extractDetailMessages(record.errors);
+  const joinedDetails = details.join("；");
+
+  if (Array.isArray(record.message)) {
+    const messageItems = extractDetailMessages(record.message);
+    const joinedMessage = messageItems.join("；");
+    if (joinedDetails) {
+      return appendRequestIdHint(
+        combineSummaryAndDetails(joinedMessage || null, joinedDetails),
+        status,
+        resolvedRequestId
+      );
+    }
+    if (joinedMessage) {
+      return appendRequestIdHint(joinedMessage, status, resolvedRequestId);
+    }
+    const rawJoined = record.message
+      .filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+      .map((item) => item.trim())
+      .join("；");
+    return formatApiErrorMessage(rawJoined, status, fallback, resolvedRequestId);
+  }
+
+  if (typeof record.message === "string") {
+    if (joinedDetails) {
+      const cleanSummary = normalizeBusinessDetailText(record.message);
+      return appendRequestIdHint(
+        combineSummaryAndDetails(cleanSummary, joinedDetails),
+        status,
+        resolvedRequestId
+      );
+    }
+    return formatApiErrorMessage(record.message, status, fallback, resolvedRequestId);
+  }
+
+  if (joinedDetails) {
+    return appendRequestIdHint(joinedDetails, status, resolvedRequestId);
+  }
+
+  return formatApiErrorMessage("", status, fallback, resolvedRequestId);
+}
+
+export interface ApiErrorResponseParts {
+  message: string;
+  payload: unknown;
+  requestId: string | null;
+}
+
+export async function readApiErrorResponse(
+  response: Response,
+  fallback: string
+): Promise<ApiErrorResponseParts> {
+  let payload: unknown = null;
+  let target: Response | null = null;
+  if (!response.bodyUsed) {
+    if (typeof response.clone === "function") {
+      try {
+        target = response.clone();
+      } catch {
+        target = null;
+      }
+    } else {
+      target = response;
+    }
+  }
+
+  if (target && typeof target.text === "function") {
+    try {
+      const raw = await target.text();
+      const trimmed = raw.trim();
+      if (trimmed) {
+        try {
+          payload = JSON.parse(trimmed);
+        } catch {
+          payload = trimmed;
+        }
+      }
+    } catch {
+      payload = null;
+    }
+  } else if (target && typeof target.json === "function") {
+    try {
+      payload = await target.json();
+    } catch {
+      payload = null;
+    }
+  }
+
+  const requestId = extractResponseRequestId(response, payload);
+  return {
+    message: extractApiErrorMessage(payload, response.status, fallback, requestId),
+    payload,
+    requestId
+  };
+}
+
+export async function readApiErrorMessageFromResponse(
+  response: Response,
+  fallback: string
+): Promise<string> {
+  const { message } = await readApiErrorResponse(response, fallback);
+  return message;
 }
 
 export function formatApiErrorMessage(

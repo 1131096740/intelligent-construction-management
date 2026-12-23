@@ -1694,3 +1694,26 @@ it("零星采购申请与零星采购付款审批均放行 return_to_previous �
     comment: "退回上一审批节点复核"
   });
 });
+
+it("过滤英文技术校验项且不拼接双冒号", async () => {
+  mockApiFetch.mockReset();
+  mockApiFetch.mockResolvedValueOnce(
+    new Response(
+      JSON.stringify({
+        message: "提交内容格式不正确，请检查后重试",
+        errors: ["expectedDraftRevision 不是允许提交的字段"]
+      }),
+      { status: 400, headers: { "Content-Type": "application/json" } }
+    )
+  );
+  const rejection = createDirectSpotPayment("proc-1", {
+    requestedAmountCents: "10000",
+    paymentType: "company_direct",
+    merchantName: "测试商家",
+    payeeName: "测试商家",
+    paymentMethods: ["wechat"],
+    channels: [{ channelType: "wechat", isPrimary: true, accountName: "测试商家" }]
+  });
+  await expect(rejection).rejects.toThrow("提交内容格式不正确，请检查后重试");
+  await expect(rejection).rejects.not.toThrow("：：");
+});

@@ -2,7 +2,8 @@ import { createApiValidationPipe } from "../../validation/api-validation";
 import {
   GenerateContractDraftPreviewDto,
   SaveContractDraftAggregateDto,
-  SubmitContractDraftDto
+  SubmitContractDraftDto,
+  UploadContractDraftFileDto
 } from "./contract-workbench.dto";
 
 const bodyMetadata = {
@@ -12,7 +13,7 @@ const bodyMetadata = {
 
 function validPayload() {
   return {
-    idempotencyKey: "7ea6e68d-18cd-4ca7-83b8-99e7d1457125",
+    idempotencyKey: "11111111-1111-4111-8111-111111111111",
     saveKind: "manual",
     expectedRevision: 7,
     changedSections: [
@@ -204,11 +205,120 @@ describe("SubmitContractDraftDto", () => {
       createApiValidationPipe().transform(
         {
           expectedRevision: 8,
-          idempotencyKey: "7ea6e68d-18cd-4ca7-83b8-99e7d1457125"
+          idempotencyKey: "11111111-1111-4111-8111-111111111111"
         },
         metadata
       )
     ).resolves.toBeInstanceOf(SubmitContractDraftDto);
+  });
+
+  it("accepts counterpartySignedFileIds as [] or omitted for v2 rich_html_pdf submission (CON-15)", async () => {
+    const basePayload = {
+      expectedRevision: 8,
+      idempotencyKey: "11111111-1111-4111-8111-111111111111",
+      submissionProtocolVersion: 2,
+      documentContentRevision: 3,
+      documentContentFingerprint: "a".repeat(64),
+      bodySource: "rich_html_pdf",
+      richBody: true
+    };
+
+    const withEmptyScans = await createApiValidationPipe().transform(
+      { ...basePayload, counterpartySignedFileIds: [] },
+      metadata
+    );
+    expect(withEmptyScans).toBeInstanceOf(SubmitContractDraftDto);
+    expect((withEmptyScans as SubmitContractDraftDto).counterpartySignedFileIds).toEqual([]);
+
+    const withoutScans = await createApiValidationPipe().transform(basePayload, metadata);
+    expect(withoutScans).toBeInstanceOf(SubmitContractDraftDto);
+    expect((withoutScans as SubmitContractDraftDto).counterpartySignedFileIds).toBeUndefined();
+
+    const withScans = await createApiValidationPipe().transform(
+      { ...basePayload, counterpartySignedFileIds: ["scan-1"] },
+      metadata
+    );
+    expect(withScans).toBeInstanceOf(SubmitContractDraftDto);
+  });
+
+  it("rejects invalid SubmitContractDraftDto fields with pure Chinese messages (no English field names)", async () => {
+    await expect(
+      createApiValidationPipe().transform(
+        {
+          expectedRevision: 8,
+          idempotencyKey: "11111111-1111-4111-8111-111111111111",
+          submissionProtocolVersion: 2,
+          documentContentRevision: 3,
+          documentContentFingerprint: "not-sha256",
+          bodySource: "unknown_source",
+          richBody: "yes",
+          counterpartySignedFileIds: "not-an-array",
+          generatedDocumentId: "not-uuid",
+          sourceSha256: "bad-sha",
+          blanksReviewed: "true"
+        },
+        metadata
+      )
+    ).rejects.toMatchObject({
+      response: expect.objectContaining({
+        statusCode: 400,
+        code: "DRAFT_VALIDATION_FAILED",
+        errors: expect.arrayContaining([
+          "正文内容摘要格式不正确",
+          "合同正文来源不正确",
+          "富文本正文标记必须是布尔值",
+          "乙方盖章扫描件列表必须是数组",
+          "生成文档编号格式不正确",
+          "合同正文校验摘要格式不正确",
+          "正文空位核对标记必须是布尔值"
+        ])
+      })
+    });
+
+    await expect(
+      createApiValidationPipe().transform(
+        {
+          expectedRevision: 8,
+          idempotencyKey: "11111111-1111-4111-8111-111111111111",
+          counterpartySignedFileIds: [123]
+        },
+        metadata
+      )
+    ).rejects.toMatchObject({
+      response: expect.objectContaining({
+        statusCode: 400,
+        errors: expect.arrayContaining(["乙方盖章扫描件编号必须是文字"])
+      })
+    });
+
+    await expect(
+      createApiValidationPipe().transform(
+        {
+          expectedRevision: 8,
+          idempotencyKey: "11111111-1111-4111-8111-111111111111",
+          counterpartySignedFileIds: ["dup-1", "dup-1"]
+        },
+        metadata
+      )
+    ).rejects.toMatchObject({
+      response: expect.objectContaining({
+        statusCode: 400,
+        errors: expect.arrayContaining(["乙方盖章扫描件不能重复"])
+      })
+    });
+  });
+
+  it("rejects invalid UploadContractDraftFileDto slotKey with a pure Chinese message", async () => {
+    await expect(
+      createApiValidationPipe().transform(
+        { slotKey: "invalid_slot" },
+        { type: "body", metatype: UploadContractDraftFileDto }
+      )
+    ).rejects.toMatchObject({
+      response: expect.objectContaining({
+        errors: expect.arrayContaining(["合同草稿附件位置不正确"])
+      })
+    });
   });
 
   it("fails closed with the draft validation code for incomplete submissions", async () => {

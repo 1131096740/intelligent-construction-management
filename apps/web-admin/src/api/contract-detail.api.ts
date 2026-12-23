@@ -1,7 +1,7 @@
 import type { ContractDetailReadModel, NotionBillDocument } from "@jiangkong/shared-domain";
 import { apiFetch } from "./api-fetch";
 import type { SimpleContractTypeKey } from "./simple-contract-workbench.api";
-import { formatApiErrorMessage } from "./error-message";
+import { extractApiErrorMessage, extractResponseRequestId } from "./error-message";
 
 export interface SimpleContractParty {
   name: string;
@@ -56,8 +56,8 @@ export async function fetchSimpleContractFile(versionId: string, fileId: string,
   const path = `/contract-drafts/${encodeURIComponent(versionId)}/simple/files/${encodeURIComponent(fileId)}`;
   const response = await apiFetch(download ? `${path}?download=1` : path);
   if (!response.ok) {
-    const body = await response.json().catch(() => null) as { message?: string } | null;
-    throw new Error(formatApiErrorMessage(body?.message ?? "", response.status, "读取合同附件失败"));
+    const body = await response.json().catch(() => null);
+    throw new Error(extractApiErrorMessage(body, response.status, "读取合同附件失败", extractResponseRequestId(response.headers, body)));
   }
   const blob = await response.blob();
   if (!download && !/^(application\/pdf|image\/(jpeg|png|webp))$/iu.test(blob.type)) {

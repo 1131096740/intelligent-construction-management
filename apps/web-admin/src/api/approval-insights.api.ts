@@ -1,5 +1,5 @@
 import { apiFetch } from "./api-fetch";
-import { formatApiErrorMessage } from "./error-message";
+import { extractApiErrorMessage, extractResponseRequestId } from "./error-message";
 
 export type RiskLevel = "clear" | "warning" | "danger";
 export type MetricTone = "default" | "success" | "warning" | "danger";
@@ -150,14 +150,8 @@ export interface DuplicateRadarQuery {
 async function readInsightJson<T>(response: Response, fallback: string): Promise<T> {
   if (!response.ok) {
     const payload: unknown = await response.json().catch(() => null);
-    const message = payload && typeof payload === "object" && "message" in payload ? payload.message : null;
-    const text =
-      typeof message === "string"
-        ? message
-        : Array.isArray(message)
-          ? message.filter((item): item is string => typeof item === "string").join("；")
-          : "";
-    throw new Error(formatApiErrorMessage(text, response.status, fallback));
+    const requestId = extractResponseRequestId(response.headers, payload);
+    throw new Error(extractApiErrorMessage(payload, response.status, fallback, requestId));
   }
   return response.json() as Promise<T>;
 }

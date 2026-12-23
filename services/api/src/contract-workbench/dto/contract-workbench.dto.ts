@@ -42,7 +42,7 @@ import { CONTRACT_COUNTERPARTY_SCAN_SLOT } from "../../file/contract-rich-body-f
 
 export class UploadContractDraftFileDto extends UploadPrivateFileDto {
   @IsOptional()
-  @IsIn([CONTRACT_COUNTERPARTY_SCAN_SLOT])
+  @IsIn([CONTRACT_COUNTERPARTY_SCAN_SLOT], { message: "合同草稿附件位置不正确" })
   slotKey?: typeof CONTRACT_COUNTERPARTY_SCAN_SLOT;
 }
 
@@ -507,7 +507,7 @@ export class SubmitContractDraftDto {
   idempotencyKey!: string;
 
   @IsOptional()
-  @IsIn([2])
+  @IsIn([2], { message: "合同提交协议版本不正确" })
   submissionProtocolVersion?: 2;
 
   @ValidateIf(o => o.submissionProtocolVersion === 2)
@@ -515,36 +515,35 @@ export class SubmitContractDraftDto {
   documentContentRevision?: number;
 
   @ValidateIf(o => o.submissionProtocolVersion === 2)
-  @Matches(/^[a-f0-9]{64}$/u)
+  @Matches(/^[a-f0-9]{64}$/u, { message: "正文内容摘要格式不正确" })
   documentContentFingerprint?: string;
 
   @IsOptional()
-  @IsIn(["legacy_docx", "rich_html_pdf"])
+  @IsIn(["legacy_docx", "rich_html_pdf"], { message: "合同正文来源不正确" })
   bodySource?: "legacy_docx" | "rich_html_pdf";
 
   @IsOptional()
-  @IsBoolean()
+  @IsBoolean({ message: "富文本正文标记必须是布尔值" })
   richBody?: boolean;
 
   @ValidateIf(o => o.counterpartySignedFileIds !== undefined)
-  @IsArray()
-  @ArrayNotEmpty()
-  @ArrayMaxSize(20)
-  @ArrayUnique()
-  @IsString({ each: true })
-  @MaxLength(128, { each: true })
+  @IsArray({ message: "乙方盖章扫描件列表必须是数组" })
+  @ArrayMaxSize(20, { message: "乙方盖章扫描件最多上传 20 份" })
+  @ArrayUnique({ message: "乙方盖章扫描件不能重复" })
+  @IsString({ each: true, message: "乙方盖章扫描件编号必须是文字" })
+  @MaxLength(128, { each: true, message: "乙方盖章扫描件编号超出长度限制" })
   counterpartySignedFileIds?: string[];
 
   @ValidateIf((_o, value) => value !== undefined)
-  @IsUUID("4")
+  @IsUUID("4", { message: "生成文档编号格式不正确" })
   generatedDocumentId?: string;
 
   @ValidateIf((_o, value) => value !== undefined)
-  @Matches(/^[a-f0-9]{64}$/u)
+  @Matches(/^[a-f0-9]{64}$/u, { message: "合同正文校验摘要格式不正确" })
   sourceSha256?: string;
 
   @ValidateIf((_o, value) => value !== undefined)
-  @IsBoolean()
+  @IsBoolean({ message: "正文空位核对标记必须是布尔值" })
   blanksReviewed?: boolean;
 
 }

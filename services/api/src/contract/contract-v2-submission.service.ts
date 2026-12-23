@@ -470,8 +470,7 @@ export class ContractV2SubmissionService {
     const body = readRichBodyDocument(draft);
     if (!Object.hasOwn(draft, SIMPLE_FORM_KEY) || !body?.html.trim() || body.pdfFileId ||
         version.draftRevision !== input.expectedRevision || body.revision !== input.documentContentRevision ||
-        body.contentSha256 !== input.documentContentFingerprint ||
-        !(input.counterpartySignedFileIds ?? simpleFileIds(draft[SIMPLE_SCAN_FILES_KEY])).length) return;
+        body.contentSha256 !== input.documentContentFingerprint) return;
     // The renderer takes the same mutation lock when publishing. Submit locks again
     // and checks the current form revision and the exact persisted evidence.
     await this.modules!.get(ContractHtmlDocumentService, { strict: false }).generatePdf(id, actor);

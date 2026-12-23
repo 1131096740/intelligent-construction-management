@@ -1,5 +1,5 @@
 import { apiFetch } from "./api-fetch";
-import { extractResponseRequestId, formatApiErrorMessage } from "./error-message";
+import { extractApiErrorMessage, extractResponseRequestId } from "./error-message";
 function saveBlob(blob: Blob, fileName: string): void {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
@@ -95,42 +95,21 @@ function queryString(filters: FundFlowFilters): string {
   return text ? `?${text}` : "";
 }
 
-function parseFundFlowErrorResponse(rawBody: string): {
-  message: string;
-  body: unknown;
-} {
+function parseFundFlowErrorResponse(rawBody: string): unknown {
   const trimmed = rawBody.trim();
-  if (!trimmed) return { message: "", body: undefined };
+  if (!trimmed) return null;
   try {
-    const parsed = JSON.parse(trimmed) as { message?: unknown; errors?: unknown };
-    if (typeof parsed.message === "string" && parsed.message.trim()) {
-      return { message: parsed.message.trim(), body: parsed };
-    }
-    if (Array.isArray(parsed.message)) {
-      const joined = parsed.message
-        .filter((item): item is string => typeof item === "string" && Boolean(item.trim()))
-        .map((item) => item.trim())
-        .join("；");
-      if (joined) return { message: joined, body: parsed };
-    }
-    if (Array.isArray(parsed.errors)) {
-      const joined = parsed.errors
-        .filter((item): item is string => typeof item === "string" && Boolean(item.trim()))
-        .map((item) => item.trim())
-        .join("；");
-      if (joined) return { message: joined, body: parsed };
-    }
-    return { message: "", body: parsed };
+    return JSON.parse(trimmed);
   } catch {
-    return { message: trimmed, body: undefined };
+    return trimmed;
   }
 }
 
 async function throwFundFlowResponseError(response: Response, fallback: string): Promise<never> {
-  const rawBody = await response.text().catch(() => "");
-  const parsed = parseFundFlowErrorResponse(rawBody);
-  const requestId = extractResponseRequestId(response, parsed.body);
-  throw new Error(formatApiErrorMessage(parsed.message, response.status, fallback, requestId));
+  const rawBody = await response.clone().text().catch(() => "");
+  const payload = parseFundFlowErrorResponse(rawBody);
+  const requestId = extractResponseRequestId(response.headers, payload);
+  throw new Error(extractApiErrorMessage(payload, response.status, fallback, requestId));
 }
 
 export async function fetchFundFlows(filters: FundFlowFilters = {}) {

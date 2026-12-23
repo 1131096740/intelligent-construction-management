@@ -518,8 +518,6 @@ export interface CreateContractTakeoverPayload {
   takeoverLevelAdjustmentReason?: string;
   reviewComment?: string;
   acceptanceConclusion?: string;
-  evidenceChecklist?: string;
-  issueSummary?: string;
 }
 
 export interface PrecheckContractTakeoverImportRowPayload extends Record<string, unknown> {
@@ -1898,12 +1896,6 @@ export interface RecordProjectAffiliateSettlementFactPayload {
   adjustsFactId?: string;
   effectDirection?: "increase" | "decrease";
   description?: string;
-  counterpartyContactName?: string;
-  counterpartyContactPhone?: string;
-  confirmImmediately?: boolean;
-  confirmationPassword?: string;
-  selfConfirmReason?: string;
-  confirmationActionId?: string;
 }
 
 export interface RecordProjectAffiliatePaymentFactPayload {
@@ -1922,12 +1914,6 @@ export interface RecordProjectAffiliatePaymentFactPayload {
   adjustsFactId?: string;
   effectDirection?: "increase" | "decrease";
   description?: string;
-  counterpartyContactName?: string;
-  counterpartyContactPhone?: string;
-  confirmImmediately?: boolean;
-  confirmationPassword?: string;
-  selfConfirmReason?: string;
-  confirmationActionId?: string;
 }
 
 export interface ConfirmProjectAffiliateBusinessFactPayload {

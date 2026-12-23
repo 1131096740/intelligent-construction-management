@@ -14,7 +14,7 @@ import {
   type WithdrawPaymentPlanInput
 } from "@jiangkong/shared-domain";
 import { apiFetch } from "./api-fetch";
-import { extractResponseRequestId, formatApiErrorMessage } from "./error-message";
+import { extractApiErrorMessage, extractResponseRequestId } from "./error-message";
 
 export interface DeletePaymentPlanResponse {
   id: string;
@@ -36,14 +36,7 @@ async function ensureOk(response: Response, fallback: string): Promise<void> {
   }
 
   const requestId = extractResponseRequestId(response.headers?.get("x-request-id"), data);
-  const rawMessage = data?.message;
-  const detail = Array.isArray(rawMessage)
-    ? rawMessage.filter((item): item is string => typeof item === "string").join("；")
-    : typeof rawMessage === "string"
-      ? rawMessage
-      : "";
-
-  const message = formatApiErrorMessage(detail, response.status, fallback, requestId);
+  const message = extractApiErrorMessage(data, response.status, fallback, requestId);
   const error = new Error(message) as Error & { status?: number; requestId?: string | null };
   error.status = response.status;
   if (requestId) {

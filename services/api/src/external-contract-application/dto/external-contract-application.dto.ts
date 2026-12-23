@@ -317,7 +317,7 @@ export class UploadExternalContractSignedArchiveDto {
   @IsString({ message: "当前登录密码必须是文字" })
   confirmationPassword?: string;
 
-  @ValidateIf((object, value) => object.confirmImmediately === true || value !== undefined)
+  @IsOptional()
   @IsString({ message: "主管自确认说明必须是文字" })
   selfConfirmReason?: string;
 }

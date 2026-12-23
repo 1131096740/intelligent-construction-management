@@ -6,7 +6,7 @@ import type {
   DetailActionReadModel
 } from "@jiangkong/shared-domain";
 import { apiFetch } from "./api-fetch";
-import { formatApiErrorMessage } from "./error-message";
+import { extractApiErrorMessage, extractResponseRequestId } from "./error-message";
 
 export type ContractTaxFactRevisionKind = "supplement" | "correction";
 export type ContractTaxFactRevisionStatus =
@@ -225,17 +225,12 @@ async function patchJson<T>(path: string, body: unknown): Promise<T> {
 
 async function ensureOk(response: Response, fallback: string) {
   if (response.ok) return;
-  let message = fallback;
+  let data: unknown = null;
   try {
-    const data = (await response.clone().json()) as { message?: unknown };
-    const raw = Array.isArray(data.message)
-      ? data.message.filter((item): item is string => typeof item === "string").join("；")
-      : typeof data.message === "string"
-        ? data.message
-        : "";
-    message = formatApiErrorMessage(raw, response.status, fallback);
+    data = await response.clone().json();
   } catch {
-    message = formatApiErrorMessage("", response.status, fallback);
+    data = null;
   }
-  throw new Error(message);
+  const requestId = extractResponseRequestId(response.headers, data);
+  throw new Error(extractApiErrorMessage(data, response.status, fallback, requestId));
 }

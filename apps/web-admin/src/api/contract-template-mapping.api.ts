@@ -1,5 +1,5 @@
 import { apiFetch } from "./api-fetch";
-import { formatApiErrorMessage } from "./error-message";
+import { extractApiErrorMessage, extractResponseRequestId } from "./error-message";
 
 export interface MaintainedLayout {
   id: string;
@@ -11,9 +11,10 @@ export interface MaintainedLayout {
 async function templateRequest<T>(path: string, method = "GET", body?: unknown): Promise<T> {
   const response = await apiFetch(path, { method, ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }) });
   if (!response.ok) {
-    const error = await response.json().catch(() => ({})) as { message?: unknown };
-    const message = typeof error.message === "string" ? error.message : Array.isArray(error.message) ? error.message.filter(value => typeof value === "string").join("；") : "";
-    throw new Error(formatApiErrorMessage(message, response.status, "模板操作失败，请检查后重试"));
+    const error = await response.json().catch(() => null);
+    throw new Error(
+      extractApiErrorMessage(error, response.status, "模板操作失败，请检查后重试", extractResponseRequestId(response.headers, error))
+    );
   }
   return response.json() as Promise<T>;
 }

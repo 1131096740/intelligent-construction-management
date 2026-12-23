@@ -1,6 +1,6 @@
 import { apiFetch } from "./api-fetch";
 import { CoreFlowApiError } from "./core-flow-http.helpers";
-import { formatApiErrorMessage } from "./error-message";
+import { extractApiErrorMessage, extractResponseRequestId } from "./error-message";
 
 export type InternalBankPositionStatus = "surplus" | "deficit" | "balanced";
 
@@ -139,23 +139,18 @@ async function parseJsonOrThrow<T>(response: Response, fallback: string): Promis
   if (response.ok) {
     return (await response.json()) as T;
   }
-  let message = fallback;
-  let code: string | undefined;
-  try {
-    const body = (await response.json()) as { message?: string | string[]; code?: string };
-    if (Array.isArray(body.message)) {
-      message = body.message.join("；");
-    } else if (typeof body.message === "string" && body.message.trim()) {
-      message = body.message;
-    }
-    code = body.code;
-  } catch {
-    // Keep Chinese fallback message
-  }
+  const body = (await response.json().catch(() => null)) as {
+    message?: unknown;
+    errors?: unknown;
+    code?: unknown;
+    requestId?: unknown;
+  } | null;
+  const code = typeof body?.code === "string" ? body.code : null;
+  const requestId = extractResponseRequestId(response.headers, body);
   throw new CoreFlowApiError(
-    formatApiErrorMessage(message, response.status, fallback),
+    extractApiErrorMessage(body, response.status, fallback, requestId),
     response.status,
-    code ?? null
+    code
   );
 }
 

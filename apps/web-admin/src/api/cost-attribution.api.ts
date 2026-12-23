@@ -1,5 +1,8 @@
 import { apiFetch } from "./api-fetch";
-import { formatApiErrorMessage } from "./error-message";
+import {
+  extractApiErrorMessage,
+  extractResponseRequestId
+} from "./error-message";
 
 export interface CostAttributionCandidate {
   factId: string;
@@ -48,13 +51,9 @@ export interface CostAttributionPage {
 async function readJson<T>(path: string): Promise<T> {
   const response = await apiFetch(path);
   if (!response.ok) {
-    const body = await response.json().catch(() => ({})) as { message?: unknown };
+    const body = await response.json().catch(() => null);
     throw new Error(
-      formatApiErrorMessage(
-        typeof body.message === "string" ? body.message : "读取成本归属失败",
-        response.status,
-        "读取成本归属失败"
-      )
+      extractApiErrorMessage(body, response.status, "读取成本归属失败", extractResponseRequestId(response.headers, body))
     );
   }
   return response.json() as Promise<T>;
@@ -67,13 +66,22 @@ async function postJson<T>(path: string, body: unknown): Promise<T> {
     body: JSON.stringify(body)
   });
   if (!response.ok) {
-    throw new Error(
-      formatApiErrorMessage(
-        await response.text().catch(() => ""),
-        response.status,
-        "提交成本归属失败"
-      )
-    );
+    let payload: unknown = null;
+    try {
+      const raw = await response.clone().text();
+      const trimmed = raw.trim();
+      if (trimmed) {
+        try {
+          payload = JSON.parse(trimmed);
+        } catch {
+          payload = trimmed;
+        }
+      }
+    } catch {
+      payload = null;
+    }
+    const requestId = extractResponseRequestId(response.headers, payload);
+    throw new Error(extractApiErrorMessage(payload, response.status, "提交成本归属失败", requestId));
   }
   return response.json() as Promise<T>;
 }

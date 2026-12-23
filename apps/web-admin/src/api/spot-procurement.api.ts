@@ -12,7 +12,11 @@ import {
   type VatInvoiceType
 } from "@jiangkong/shared-domain";
 import { apiFetch } from "./api-fetch";
-import { extractResponseRequestId, formatApiErrorMessage } from "./error-message";
+import {
+  extractApiErrorMessage,
+  extractResponseRequestId,
+  formatApiErrorMessage
+} from "./error-message";
 
 export class SpotProcurementApiError extends Error {
   readonly status: number;
@@ -984,9 +988,7 @@ export interface SpotProcurementAttachmentPayload {
   category: SpotProcurementAttachmentCategory;
 }
 
-export interface SpotProcurementDraftPayload {
-  expectedDraftRevision?: number;
-  expectedVersionId?: string;
+export interface SpotProcurementDraftBasePayload {
   entryDefinitionVersions?: {
     application: number;
     line: number;
@@ -1001,17 +1003,26 @@ export interface SpotProcurementDraftPayload {
   attachments?: SpotProcurementAttachmentPayload[];
 }
 
+export interface UpdateSpotProcurementDraftPayload
+  extends SpotProcurementDraftBasePayload {
+  expectedDraftRevision?: number;
+  expectedVersionId?: string;
+}
+
+export type SpotProcurementDraftPayload = UpdateSpotProcurementDraftPayload;
+
 export interface SpotProcurementApplicationDefinitionsReadModel {
   application: BusinessEntrySceneDefinition;
   line: BusinessEntrySceneDefinition;
 }
 
 export interface CreateSpotProcurementDraftPayload
-  extends SpotProcurementDraftPayload {
+  extends SpotProcurementDraftBasePayload {
   projectId: string;
 }
 
-export interface CreateSpotProcurementVersionPayload extends SpotProcurementDraftPayload {
+export interface CreateSpotProcurementVersionPayload
+  extends SpotProcurementDraftBasePayload {
   changeReason: string;
 }
 
@@ -1630,11 +1641,10 @@ export async function downloadSpotProcurementLedger(query: SpotProcurementListQu
     `/spot-procurements/ledger-export${search ? `?${search}` : ""}`
   );
   if (!response.ok) {
-    const errorBody = (await response.json().catch(() => ({}))) as { message?: unknown };
+    const errorBody = await response.json().catch(() => null);
+    const requestId = extractResponseRequestId(response.headers, errorBody);
     throw new Error(
-      typeof errorBody.message === "string" && errorBody.message.trim()
-        ? errorBody.message
-        : "导出${fallback.replace('.xlsx','')}失败"
+      extractApiErrorMessage(errorBody, response.status, "导出零星采购台账失败", requestId)
     );
   }
   const blob = await response.blob();
@@ -1926,7 +1936,7 @@ export function createSpotProcurementDraft(
 
 export function updateSpotProcurementDraft(
   procurementId: string,
-  body: SpotProcurementDraftPayload
+  body: UpdateSpotProcurementDraftPayload
 ) {
   return patchJson<SpotProcurementWriteReadModel>(
     `/spot-procurements/${encodeURIComponent(procurementId)}/draft`,
@@ -2578,30 +2588,7 @@ async function ensureOk(response: Response, fallback: string): Promise<void> {
     };
     requestId = extractResponseRequestId(response.headers?.get("x-request-id"), data);
     if (typeof data.code === "string") code = data.code;
-    const detailErrors = Array.isArray(data.errors)
-      ? data.errors.filter((item): item is string => typeof item === "string" && item.trim().length > 0)
-      : [];
-    const rawMessage =
-      typeof data.message === "string"
-        ? data.message
-        : Array.isArray(data.message)
-          ? data.message.filter((item): item is string => typeof item === "string" && item.trim().length > 0).join("；")
-          : "";
-    if (detailErrors.length > 0) {
-      const sanitizedDetails = detailErrors
-        .map((item) => formatApiErrorMessage(item, response.status, "", requestId))
-        .filter((item) => item && item !== `${""}：${response.status}`);
-      const joined = sanitizedDetails.length > 0
-        ? Array.from(new Set(sanitizedDetails)).join("；")
-        : rawMessage;
-      message = rawMessage && joined && joined !== rawMessage && !joined.includes(rawMessage)
-        ? `${formatApiErrorMessage(rawMessage, response.status, fallback, requestId)}：${joined}`
-        : formatApiErrorMessage(joined || rawMessage, response.status, fallback, requestId);
-    } else if (rawMessage) {
-      message = formatApiErrorMessage(rawMessage, response.status, fallback, requestId);
-    } else {
-      message = formatApiErrorMessage("", response.status, fallback, requestId);
-    }
+    message = extractApiErrorMessage(data, response.status, fallback, requestId);
   } catch {
     message = formatApiErrorMessage(message, response.status, fallback, requestId);
   }

@@ -143,4 +143,23 @@ describe("fund-account.api upward remittance company context", () => {
       responseIsCurrent: undefined
     });
   });
+
+  it("filters out English technical error items without discarding readable Chinese details", async () => {
+    apiFetch.mockResolvedValueOnce(
+      Response.json(
+        {
+          code: "DRAFT_VALIDATION_FAILED",
+          message: "提交内容格式不正确，请检查后重试",
+          errors: ["previousRegistrationId 不是允许提交的字段", "请填写真实核对日期"]
+        },
+        { status: 400 }
+      )
+    );
+
+    await expect(fetchUpwardRemittanceCompanyContext("co-1")).rejects.toMatchObject({
+      status: 400,
+      code: "DRAFT_VALIDATION_FAILED",
+      message: "提交内容格式不正确，请检查后重试：请填写真实核对日期"
+    });
+  });
 });

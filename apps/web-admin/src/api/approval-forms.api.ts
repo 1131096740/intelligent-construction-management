@@ -1,5 +1,8 @@
 import { apiFetch } from "./api-fetch";
-import { extractResponseRequestId, formatApiErrorMessage } from "./error-message";
+import {
+  extractApiErrorMessage,
+  extractResponseRequestId
+} from "./error-message";
 
 export interface ApprovalDocumentItem {
   id: string;
@@ -38,14 +41,9 @@ function parsePdfFileName(response: Response, fallback: string): string {
 }
 
 async function readApprovalFormErrorMessage(response: Response, fallback: string): Promise<string> {
-  const payload = await response.json().catch(() => null) as { message?: unknown; requestId?: unknown } | null;
-  const rawMessage = Array.isArray(payload?.message)
-    ? payload.message.filter((item): item is string => typeof item === "string" && item.trim().length > 0).join("；")
-    : typeof payload?.message === "string"
-      ? payload.message
-      : "";
-  const requestId = extractResponseRequestId(response, payload);
-  return formatApiErrorMessage(rawMessage, response.status, fallback, requestId);
+  const payload = await response.json().catch(() => null) as { message?: unknown; errors?: unknown; requestId?: unknown } | null;
+  const requestId = extractResponseRequestId(response.headers, payload);
+  return extractApiErrorMessage(payload, response.status, fallback, requestId);
 }
 
 export async function previewApprovalDocument(item: ApprovalDocumentItem, signal: AbortSignal): Promise<Blob> {
@@ -116,13 +114,13 @@ export async function listApprovalDocuments(
   if (dateTo) params.set("dateTo", dateTo);
   const suffix = params.toString();
   const response = await apiFetch(`/approval-forms${suffix ? `?${suffix}` : ""}`);
-  if (!response.ok) throw new Error(formatApiErrorMessage("审批单清单读取失败，请重试", response.status, "审批单清单读取失败"));
+  if (!response.ok) throw new Error(await readApprovalFormErrorMessage(response, "审批单清单读取失败"));
   return response.json();
 }
 
 export async function approvalDocumentCapability(businessType: string, businessId: string, expectedApprovalInstanceId?: string): Promise<{ available: boolean; incomplete?: boolean }> {
   const query = expectedApprovalInstanceId ? `?expectedApprovalInstanceId=${encodeURIComponent(expectedApprovalInstanceId)}` : "";
   const response = await apiFetch(`/approval-forms/${encodeURIComponent(businessType)}/${encodeURIComponent(businessId)}/capability${query}`);
-  if (!response.ok) throw new Error("审批单下载权限读取失败，请刷新后重试");
+  if (!response.ok) throw new Error(await readApprovalFormErrorMessage(response, "审批单下载权限读取失败"));
   return response.json();
 }

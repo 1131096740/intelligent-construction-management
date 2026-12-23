@@ -1054,3 +1054,149 @@ test("表内新签合同资质与参考附件支持上传 Excel（.xls/.xlsx）�
     ])
   );
 });
+
+it("CON-15 + ModuleRef：未上传乙方扫描件（[] 或省略）且正文 pdfFileId 为空时，提审自动补生成正文 PDF 并成功进入审批", async () => {
+  for (const counterpartySignedFileIds of [[] as string[], undefined]) {
+    const f = fixture();
+    await f.workbench.create(actor, {
+      ...minimal,
+      contractTypeKey: "other",
+      partyB: { name: "临时通道合作方" },
+      amountYuan: 500
+    });
+    const generatedDoc = await f.documents.generate(versionId, actor, {});
+    expect(generatedDoc.document.pdfFileId).toBeNull();
+
+    const generatePdfSpy = jest.spyOn(f.documents, "generatePdf");
+    const moduleRef = {
+      get: jest.fn((token: unknown) => {
+        if (token === ContractHtmlDocumentService) return f.documents;
+        throw new Error(`Unexpected token: ${String(token)}`);
+      })
+    };
+    const prismaMock = {
+      ...f.tx,
+      $transaction: <T>(run: (client: typeof f.tx) => Promise<T>) => run(f.tx)
+    };
+    const routesMock = {
+      freezeNewContractRoute: jest.fn(async () => [{
+        name: "合同部主管",
+        mode: "any",
+        roleKeys: ["contract_director"],
+        executionMode: "parallel",
+        protocolVersion: 1,
+        approvedRoleKeys: []
+      }])
+    };
+    const submissionsWithModuleRef = new ContractV2SubmissionService(
+      prismaMock as never,
+      f.fileService as never,
+      routesMock as never,
+      {} as never,
+      f.audit as never,
+      {} as never,
+      f.notifications as never,
+      moduleRef as never
+    );
+
+    const submitted = await submissionsWithModuleRef.submit(versionId, actor, {
+      bodySource: "rich_html_pdf",
+      richBody: true,
+      submissionProtocolVersion: 2,
+      idempotencyKey: randomUUID(),
+      expectedRevision: f.version.draftRevision,
+      documentContentRevision: generatedDoc.document.revision,
+      documentContentFingerprint: generatedDoc.document.contentSha256,
+      ...(counterpartySignedFileIds !== undefined ? { counterpartySignedFileIds } : {})
+    });
+
+    expect(generatePdfSpy).toHaveBeenCalledTimes(1);
+    expect(generatePdfSpy).toHaveBeenCalledWith(versionId, actor);
+    expect(submitted.status).toBe("in_approval");
+    const snapshot = f.tx.approvalInstance.create.mock.calls[0][0].data.frozenNodes[0].submissionSnapshot;
+    expect(snapshot.counterpartySignedFiles).toEqual([]);
+    expect(snapshot.files).toHaveLength(1);
+  }
+});
+
+it("变更补充协议减项金额按 4 位小数精度严格校验，与提审及前端保持一致", async () => {
+  const setupWithEffectiveAmount = (effectiveAmountYuan: string) => {
+    const f = fixture();
+    const originalContract = {
+      id: "original",
+      projectId,
+      name: "原主体合同",
+      code: "HT-ORIG-4D",
+      temporaryCode: null,
+      companyEntityName: "项目甲方",
+      counterparty: "原乙方",
+      contractTypeKey: "material_purchase",
+      voidedAt: null
+    };
+    const originalVersion = {
+      id: "original-version",
+      contractId: "original",
+      status: "effective",
+      changeType: "original",
+      signingSubjectType: "our_company",
+      pricingNature: "fixed_total",
+      amountLimitType: "capped",
+      numericProtocolVersion: 2,
+      draftData: { contractBasics: { relationship: "inside" } },
+      amountCents: 120000n,
+      amountYuan: new Prisma.Decimal(effectiveAmountYuan)
+    };
+    f.tx.contract.findFirst.mockImplementation((async ({ where }: { where?: { id?: string } }) =>
+      where?.id === "original" ? originalContract : null
+    ) as never);
+    f.tx.contractVersion.findFirst.mockImplementation((async ({ where }: { where?: { contractId?: string } }) =>
+      where?.contractId === "original" ? originalVersion : null
+    ) as never);
+    f.tx.$queryRaw.mockImplementation(async ({ text }: Prisma.Sql) => {
+      if (text.includes("jg_read_effective_contract_change_amount_v1")) {
+        return [{ effectiveAmountYuan: new Prisma.Decimal(effectiveAmountYuan) }];
+      }
+      if (text.includes('FROM "ContractVersion" v JOIN "AuditLog"')) return [{ actorUserId: actor }];
+      if (text.includes('FOR UPDATE OF cv')) return [f.version];
+      if (text.includes('FOR UPDATE OF c')) {
+        return [{ id: f.version.contractId, ownerUserId: actor, source: "system", projectId, voidedAt: null }];
+      }
+      return [];
+    });
+    return f;
+  };
+
+  // 原合同当前有效金额 1200.0000：减项 1200.0001（超出 0.0001）必须拦截，不能按 2 位小数舍入放行
+  const f1 = setupWithEffectiveAmount("1200.0000");
+  await expect(
+    f1.workbench.create(actor, {
+      ...minimal,
+      originalContractId: "original",
+      contractName: "四位小数超额减项",
+      changeDirection: "decrease",
+      amountYuan: 1200.0001
+    })
+  ).rejects.toThrow(/减项金额不能超过原合同当前有效金额（¥1200\.00元）/u);
+
+  // 原合同当前有效金额 1200.0005：减项 1200.0006 拦截，恰好 1200.0005 放行
+  const f2 = setupWithEffectiveAmount("1200.0005");
+  await expect(
+    f2.workbench.create(actor, {
+      ...minimal,
+      originalContractId: "original",
+      contractName: "四位小数超额减项2",
+      changeDirection: "decrease",
+      amountYuan: 1200.0006
+    })
+  ).rejects.toThrow(/减项金额不能超过原合同当前有效金额（¥1200\.00元）/u);
+
+  const exactAllowed = await f2.workbench.create(actor, {
+    ...minimal,
+    originalContractId: "original",
+    contractName: "四位小数边界放行",
+    changeDirection: "decrease",
+    amountYuan: 1200.0005
+  });
+  expect(exactAllowed.form.changeDirection).toBe("decrease");
+  expect(exactAllowed.form.amountYuan).toBe(1200.0005);
+});

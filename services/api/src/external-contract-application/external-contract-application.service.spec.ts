@@ -6,6 +6,8 @@ import type { AuthService } from "../auth/auth.service";
 import type { ApprovalTransitionNotificationService } from "../approval/approval-transition-notification.service";
 import type { OperatingSourceAppendPort } from "../operating-ledger/operating-source-replay.service";
 import { ExternalContractApplicationService } from "./external-contract-application.service";
+import { UploadExternalContractSignedArchiveDto } from "./dto/external-contract-application.dto";
+import { createApiValidationPipe } from "../validation/api-validation";
 
 const VALID_SHA = "a".repeat(64);
 const VALID_SIG_SHA = "b".repeat(64);
@@ -1598,5 +1600,98 @@ describe("ExternalContractApplicationService", () => {
         draftFileIds: ["draft-1"]
       })
     ).rejects.toThrow("对上合同类型不正确");
+  });
+
+  it("allows director confirmImmediately uploadSignedArchive without selfConfirmReason and applies default reason", async () => {
+    const h = createMockHarness();
+    const created = await h.service.create("director-1", {
+      projectId: "proj-1",
+      applicationType: "outside",
+      contractTypeKey: "material_purchase",
+      contractName: "主管免填说明直接归档合同",
+      counterpartyName: "华北建材有限公司",
+      amountNature: "fixed",
+      amountCents: "500000",
+      summary: "材料采购",
+      draftFileIds: ["dir-draft-1"]
+    });
+    await h.service.submit(created.id, "director-1");
+    await h.service.reviewApproval(created.id, "director-1", {
+      decision: "approve",
+      selfReviewReason: "主管直接经办",
+      confirmationPassword: "Password123!"
+    });
+    await h.service.reviewApproval(created.id, "chairman-1", {
+      decision: "approve",
+      comment: "同意",
+      ownerContractRiskConfirmed: true
+    });
+
+    const effective = await h.service.uploadSignedArchive(created.id, "director-1", {
+      signedAt: "2026-12-23",
+      signedFileIds: ["dir-signed-1"],
+      confirmImmediately: true,
+      confirmationPassword: "Password123!"
+    });
+    expect(effective.status).toBe("effective");
+    expect(h.apps.get(created.id)?.archiveSelfConfirmReason).toBe(
+      "合同部主管经办上传并确认双方签章原件"
+    );
+  });
+});
+
+describe("UploadExternalContractSignedArchiveDto via ApiValidationPipe", () => {
+  const pipe = createApiValidationPipe();
+  const metadata = {
+    type: "body" as const,
+    metatype: UploadExternalContractSignedArchiveDto
+  };
+
+  it("accepts confirmImmediately: true when optional selfConfirmReason is omitted", async () => {
+    const validated = await pipe.transform(
+      {
+        signedFileIds: ["signed-file-1"],
+        signedAt: "2026-12-23",
+        confirmImmediately: true,
+        confirmationPassword: "Password123!"
+      },
+      metadata
+    );
+    expect(validated).toBeInstanceOf(UploadExternalContractSignedArchiveDto);
+    expect((validated as UploadExternalContractSignedArchiveDto).selfConfirmReason).toBeUndefined();
+  });
+
+  it("rejects non-string selfConfirmReason and missing confirmationPassword when confirmImmediately is true", async () => {
+    await expect(
+      pipe.transform(
+        {
+          signedFileIds: ["signed-file-1"],
+          signedAt: "2026-12-23",
+          confirmImmediately: true,
+          confirmationPassword: "Password123!",
+          selfConfirmReason: 12345
+        },
+        metadata
+      )
+    ).rejects.toMatchObject({
+      response: expect.objectContaining({
+        errors: expect.arrayContaining(["主管自确认说明必须是文字"])
+      })
+    });
+
+    await expect(
+      pipe.transform(
+        {
+          signedFileIds: ["signed-file-1"],
+          signedAt: "2026-12-23",
+          confirmImmediately: true
+        },
+        metadata
+      )
+    ).rejects.toMatchObject({
+      response: expect.objectContaining({
+        errors: expect.arrayContaining(["当前登录密码必须是文字"])
+      })
+    });
   });
 });

@@ -14,9 +14,12 @@ import {
 const spotPageRuntime = vi.hoisted(() => ({
   route: { params: { procurementId: "procurement-a" } },
   confirmAbnormalTermination: vi.fn(),
+  createVersion: vi.fn(),
+  fetchDefinitions: vi.fn(),
   fetchDetail: vi.fn(),
   requestAbnormalTermination: vi.fn(),
-  submitProcurement: vi.fn()
+  submitProcurement: vi.fn(),
+  updateDraft: vi.fn()
 }));
 
 vi.mock("vue", async (importOriginal) => {
@@ -48,10 +51,14 @@ vi.mock("../../api/spot-procurement.api", async (importOriginal) => {
     ...original,
     confirmSpotProcurementAbnormalTermination:
       spotPageRuntime.confirmAbnormalTermination,
+    createSpotProcurementVersion: spotPageRuntime.createVersion,
+    fetchSpotProcurementApplicationDefinitions:
+      spotPageRuntime.fetchDefinitions,
     fetchSpotProcurementDetail: spotPageRuntime.fetchDetail,
     requestSpotProcurementAbnormalTermination:
       spotPageRuntime.requestAbnormalTermination,
-    submitSpotProcurement: spotPageRuntime.submitProcurement
+    submitSpotProcurement: spotPageRuntime.submitProcurement,
+    updateSpotProcurementDraft: spotPageRuntime.updateDraft
   };
 });
 
@@ -140,12 +147,33 @@ type ProcurementDetailPageBindings = {
   actionMessage: MutableValue<string>;
   confirmAbnormalTerminationAction: () => Promise<unknown>;
   detail: MutableValue<unknown>;
+  editForm: {
+    applicationDepartment: string;
+    applicationName: string;
+    requestedArrivalAt: string;
+    estimatedTotalAmount: string;
+    reason: string;
+    note: string;
+    changeReason: string;
+    lines: Array<{
+      clientRowKey?: string;
+      materialName: string;
+      specification: string;
+      unit: string;
+      quantity: string;
+      estimatedUnitPrice?: string;
+      estimatedAmount?: string;
+      note: string;
+    }>;
+  };
   openAbnormalTerminationConfirm: () => void;
   openAbnormalTerminationRequest: () => void;
+  openEdit: (mode?: "draft" | "version") => Promise<unknown>;
   requestAbnormalTerminationAction: (values: {
     reason: string;
   }) => Promise<unknown>;
   runSubmit: () => Promise<unknown>;
+  saveDraft: (automatic?: boolean) => Promise<unknown>;
   spotProcurementCapability: MutableValue<unknown>;
 };
 
@@ -1337,5 +1365,113 @@ describe("spot procurement web pages", () => {
 
     expect(paymentTab).not.toContain("openRouteInNewTab");
     expect(paymentTab).toContain("router.push(`/零星材料付款/${encodeURIComponent(paymentId)}`)");
+  });
+
+  it("omits expectedDraftRevision and expectedVersionId when creating a procurement version while preserving them for draft updates", async () => {
+    spotPageRuntime.route.params.procurementId = "procurement-a";
+    spotPageRuntime.createVersion.mockReset().mockResolvedValue({
+      procurementId: "procurement-a",
+      versionId: "version-b",
+      draftRevision: 1
+    });
+    spotPageRuntime.updateDraft.mockReset().mockResolvedValue({
+      procurementId: "procurement-a",
+      versionId: "version-a",
+      draftRevision: 4
+    });
+    spotPageRuntime.fetchDefinitions.mockReset().mockResolvedValue({
+      application: { version: 2 },
+      line: { version: 2 }
+    });
+
+    const editableDetail = {
+      procurement: {
+        id: "procurement-a",
+        code: "CG-2026-001",
+        project: { id: "project-1", code: "PRJ-1", name: "测试项目" }
+      },
+      currentVersion: {
+        id: "version-a",
+        draftRevision: 3,
+        requestProtocolVersion: 2,
+        applicationDepartment: "工程部",
+        applicationName: "张三",
+        requestedArrivalAt: "2026-12-30T00:00:00.000Z",
+        estimatedTotalAmount: "500.00",
+        reason: "施工急用",
+        note: "备注"
+      },
+      lines: [
+        {
+          id: "line-1",
+          materialName: "膨胀螺栓",
+          specification: "M12",
+          unit: "套",
+          quantity: "10",
+          estimatedUnitPrice: "50.00",
+          estimatedAmount: "500.00",
+          note: ""
+        }
+      ],
+      attachments: [],
+      availableActions: [
+        { key: "create_version", label: "发起采购版本变更", enabled: true, disabledReason: null },
+        { key: "edit_draft", label: "编辑草稿", enabled: true, disabledReason: null }
+      ]
+    };
+
+    const updatedDetail = {
+      ...editableDetail,
+      currentVersion: { ...editableDetail.currentVersion, draftRevision: 4 }
+    };
+
+    const { bindings, scope } = setupPage<ProcurementDetailPageBindings>(
+      SpotProcurementDetailPage
+    );
+
+    try {
+      // 1) Version creation: must NOT send expectedDraftRevision or expectedVersionId
+      spotPageRuntime.fetchDetail.mockReset().mockResolvedValue(editableDetail);
+      bindings.detail.value = structuredClone(editableDetail);
+      bindings.spotProcurementCapability.value = structuredClone(editableDetail);
+
+      await bindings.openEdit("version");
+      bindings.editForm.changeReason = "现场增量补购";
+      await bindings.saveDraft(false);
+
+      expect(spotPageRuntime.createVersion).toHaveBeenCalledTimes(1);
+      const [versionProcId, versionPayload] = spotPageRuntime.createVersion.mock.calls[0] as [
+        string,
+        Record<string, unknown>
+      ];
+      expect(versionProcId).toBe("procurement-a");
+      expect(versionPayload.changeReason).toBe("现场增量补购");
+      expect("expectedDraftRevision" in versionPayload).toBe(false);
+      expect("expectedVersionId" in versionPayload).toBe(false);
+
+      // 2) Draft update: MUST include expectedDraftRevision and expectedVersionId
+      spotPageRuntime.fetchDetail
+        .mockReset()
+        .mockResolvedValueOnce(structuredClone(editableDetail)) // openEdit fresh fetch
+        .mockResolvedValueOnce(structuredClone(editableDetail)) // updateSpotProcurementDraftWithCapability
+        .mockResolvedValueOnce(structuredClone(updatedDetail))  // confirmed read after save
+        .mockResolvedValueOnce(structuredClone(updatedDetail)); // loadDetail
+      bindings.detail.value = structuredClone(editableDetail);
+      bindings.spotProcurementCapability.value = structuredClone(editableDetail);
+
+      await bindings.openEdit("draft");
+      await bindings.saveDraft(false);
+
+      expect(spotPageRuntime.updateDraft).toHaveBeenCalledTimes(1);
+      const [draftProcId, draftPayload] = spotPageRuntime.updateDraft.mock.calls[0] as [
+        string,
+        Record<string, unknown>
+      ];
+      expect(draftProcId).toBe("procurement-a");
+      expect(draftPayload.expectedDraftRevision).toBe(3);
+      expect(draftPayload.expectedVersionId).toBe("version-a");
+    } finally {
+      scope.stop();
+    }
   });
 });

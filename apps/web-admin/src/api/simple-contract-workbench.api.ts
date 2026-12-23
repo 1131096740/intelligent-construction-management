@@ -3,7 +3,7 @@ import type {
   ContractDraftSubmissionResult, ContractDraftV2SubmissionIntent, ContractHtmlTemplateKey,
   ContractRichBodyDocument, ContractRichBodyPdf, ContractRichBodyRead
 } from "./contract-workbench.api";
-import { formatApiErrorMessage } from "./error-message";
+import { extractApiErrorMessage, extractResponseRequestId } from "./error-message";
 
 import type { CanonicalContractTypeKey, NotionBillDocument } from "@jiangkong/shared-domain";
 export type { NotionBillColumn, NotionBillDocument, NotionBillRow } from "@jiangkong/shared-domain";
@@ -111,9 +111,12 @@ export class SimpleWorkbenchApiError extends Error {
 
 async function ensureOk(response: Response, fallback: string) {
   if (response.ok) return;
-  const body = await response.json().catch(() => null) as { message?: string | string[] } | null;
-  const message = Array.isArray(body?.message) ? body.message.join("；") : body?.message;
-  throw new SimpleWorkbenchApiError(formatApiErrorMessage(message ?? "", response.status, fallback), response.status);
+  const body = await response.json().catch(() => null);
+  const requestId = extractResponseRequestId(response.headers, body);
+  throw new SimpleWorkbenchApiError(
+    extractApiErrorMessage(body, response.status, fallback, requestId),
+    response.status
+  );
 }
 
 async function readJson<T>(response: Response, fallback: string): Promise<T> {

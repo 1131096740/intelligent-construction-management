@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import * as sharedDomain from "@jiangkong/shared-domain";
 import {
   fetchSignedContractChanges,
+  reviewSignedContractChange,
   submitSignedContractChange,
   uploadPrivateFile
 } from "../../api/core-flow-read.api";
@@ -16,6 +17,7 @@ import * as balanceWarningModule from "./signed-change-balance";
 
 const coreFlowReadApi = {
   fetchSignedContractChanges,
+  reviewSignedContractChange,
   submitSignedContractChange,
   uploadPrivateFile
 };
@@ -203,6 +205,130 @@ describe("SignedContractChanges submit reset (P0-23)", () => {
     expect(resetTextareas[1]!.props.modelValue).toBe("");
     const resetUpload = walk(root).find((n) => n.tag === "upload")!;
     expect(resetUpload.props.modelValue).toEqual([]);
+    app.unmount();
+  });
+
+  it("blocks director self-review on the client when self-review reason or password is blank and trims valid inputs", async () => {
+    const pendingChange = {
+      id: "chg-self-1",
+      baseVersionId: "ver-1",
+      sequenceNo: 1,
+      status: "pending_review" as const,
+      summary: "线下已签增补协议",
+      amountDeltaYuan: "12000.0000",
+      effectiveAmountYuan: "112000.0000",
+      paymentAgreementText: null,
+      reviewReason: null,
+      appendixFileId: null,
+      requiresSelfReview: true
+    };
+    const reviewDetail = {
+      baseVersionId: "ver-1",
+      originalAmountYuan: "100000.0000",
+      effectiveAmountYuan: "100000.0000",
+      currentPaymentAgreementText: null,
+      canSubmit: false,
+      canReview: true,
+      canDownloadOriginals: false,
+      changes: [pendingChange]
+    };
+    vi.spyOn(coreFlowReadApi, "fetchSignedContractChanges").mockResolvedValue(reviewDetail as never);
+    const reviewSpy = vi
+      .spyOn(coreFlowReadApi, "reviewSignedContractChange")
+      .mockResolvedValue({ id: "chg-self-1" } as never);
+
+    const root = mk("root");
+    const app = renderer.createApp(SignedContractChanges, { versionId: "ver-1" });
+    app.component("t-button", defineComponent({
+      emits: ["click"],
+      setup(_, { slots, emit }) {
+        return () => h("button", { onClick: () => emit("click") }, slots.default?.());
+      }
+    }));
+    app.component("t-dialog", defineComponent({
+      props: { visible: Boolean },
+      setup(props, { slots }) {
+        return () => (props.visible ? h("div", { class: "dialog" }, slots.default?.()) : null);
+      }
+    }));
+    app.component("t-alert", defineComponent({
+      props: { message: { type: String, default: "" } },
+      setup(props) { return () => h("alert", { message: props.message }, props.message); }
+    }));
+    app.component("t-upload", defineComponent({ setup: () => () => h("upload") }));
+    app.component("t-textarea", defineComponent({
+      props: { modelValue: { type: String, default: "" } },
+      emits: ["update:modelValue"],
+      setup(props, { emit }) {
+        return () => h("textarea", { modelValue: props.modelValue, "onUpdate:modelValue": (v: unknown) => emit("update:modelValue", v) });
+      }
+    }));
+    app.component("t-input", defineComponent({
+      props: { modelValue: { type: String, default: "" }, type: { type: String, default: "text" } },
+      emits: ["update:modelValue"],
+      setup(props, { emit }) {
+        return () => h("input", {
+          modelValue: props.modelValue,
+          type: props.type,
+          "onUpdate:modelValue": (v: unknown) => emit("update:modelValue", v)
+        });
+      }
+    }));
+    app.component("t-select", defineComponent({
+      props: { modelValue: { type: String, default: "approve" } },
+      emits: ["update:modelValue"],
+      setup(props, { emit }) {
+        return () => h("select", { modelValue: props.modelValue, "onUpdate:modelValue": (v: unknown) => emit("update:modelValue", v) });
+      }
+    }));
+    app.component("JgInlineFileGallery", defineComponent({ setup: () => () => h("div") }));
+    app.mount(root);
+
+    // Open dialog
+    const openBtn = walk(root).find((n) => n.tag === "button")!;
+    (openBtn.props.onClick as () => void)();
+    await flush();
+
+    // Click "复核" button for pending change
+    const buttons = walk(root).filter((n) => n.tag === "button");
+    const reviewBtn = buttons.find((n) => walk(n).some((c) => c.text.includes("复核")))!;
+    (reviewBtn.props.onClick as () => void)();
+    await flush();
+
+    const submitReviewForm = async () => {
+      const form = walk(root).find((n) => n.tag === "form")!;
+      await (form.props.onSubmit as (e: { preventDefault(): void }) => Promise<void>)({ preventDefault() {} });
+      await flush();
+    };
+    const currentAlert = () => walk(root).find((n) => n.tag === "alert")?.props.message ?? "";
+
+    // 1) Missing self-review reason -> blocked on client
+    const pwdInput = walk(root).find((n) => n.tag === "input" && n.props.type === "password")!;
+    (pwdInput.props["onUpdate:modelValue"] as (v: string) => void)("secret-pass");
+    await nextTick();
+    await submitReviewForm();
+    expect(reviewSpy).not.toHaveBeenCalled();
+    expect(currentAlert()).toBe("请填写自审原因");
+
+    // 2) Valid self-review reason, blank password -> blocked on client
+    const reasonTextarea = walk(root).find((n) => n.tag === "textarea")!;
+    (reasonTextarea.props["onUpdate:modelValue"] as (v: string) => void)("  合同部主管本人经办自审  ");
+    (pwdInput.props["onUpdate:modelValue"] as (v: string) => void)("   ");
+    await nextTick();
+    await submitReviewForm();
+    expect(reviewSpy).not.toHaveBeenCalled();
+    expect(currentAlert()).toBe("请输入当前登录密码");
+
+    // 3) Both provided -> calls API with trimmed reason and raw password
+    (pwdInput.props["onUpdate:modelValue"] as (v: string) => void)("  secret-pass  ");
+    await nextTick();
+    await submitReviewForm();
+    expect(reviewSpy).toHaveBeenCalledTimes(1);
+    expect(reviewSpy).toHaveBeenCalledWith("ver-1", "chg-self-1", {
+      decision: "approve",
+      selfReviewReason: "合同部主管本人经办自审",
+      confirmationPassword: "  secret-pass  "
+    });
     app.unmount();
   });
 });

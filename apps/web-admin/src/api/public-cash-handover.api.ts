@@ -1,5 +1,5 @@
 import { apiFetch } from "./api-fetch";
-import { formatApiErrorMessage } from "./error-message";
+import { extractApiErrorMessage, extractResponseRequestId } from "./error-message";
 
 interface CashCustodian { id: string; name: string }
 export interface PublicCashHandoverReadModel {
@@ -45,8 +45,8 @@ async function result(response: Response): Promise<unknown> {
   if (response.ok) return response.json();
   const data: unknown = await response.json().catch(() => null);
   const body = data && typeof data === "object" ? data as { message?: unknown; code?: unknown; statusCode?: unknown } : {};
-  throw new PublicCashHandoverError(formatApiErrorMessage(typeof body.message === "string" ? body.message : "",
-    response.status, "现金交接办理失败，请核对原记录"),
+  const requestId = extractResponseRequestId(response.headers, data);
+  throw new PublicCashHandoverError(extractApiErrorMessage(data, response.status, "现金交接办理失败，请核对原记录", requestId),
   response.status === 409 && body.statusCode === 409 && body.code === "PUBLIC_CASH_HANDOVER_SUPERSEDED",
   [400, 401, 403, 404].includes(response.status));
 }

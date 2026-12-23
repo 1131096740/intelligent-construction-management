@@ -1,5 +1,5 @@
 import { apiFetch } from "./api-fetch";
-import { formatApiErrorMessage } from "./error-message";
+import { extractApiErrorMessage, extractResponseRequestId } from "./error-message";
 import type {
   FundReceiptEvidenceFile,
   FundReceiptStatus
@@ -181,14 +181,13 @@ async function parseJsonOrThrow<T>(
   fallback: string
 ): Promise<T> {
   if (response.ok) return response.json() as Promise<T>;
-  const body = (await response.json().catch(() => null)) as {
-    message?: unknown;
-  } | null;
+  const body = await response.json().catch(() => null);
   throw new Error(
-    formatApiErrorMessage(
-      typeof body?.message === "string" ? body.message : "",
+    extractApiErrorMessage(
+      body,
       response.status,
-      fallback
+      fallback,
+      extractResponseRequestId(response.headers, body)
     )
   );
 }

@@ -1,5 +1,9 @@
 import { apiFetch } from "./api-fetch";
-import { formatApiErrorMessage } from "./error-message";
+import {
+  extractApiErrorMessage,
+  extractResponseRequestId,
+  formatApiErrorMessage
+} from "./error-message";
 
 export type ProjectFinancingQuotaStatus =
   | "approval_pending"
@@ -485,22 +489,21 @@ async function responseError(
 ): Promise<ProjectFinancingQuotaApiError> {
   let message = `${fallback}：${response.status}`;
   let code: string | null = null;
+  let requestId = extractResponseRequestId(response.headers);
   try {
     const data = (await response.clone().json()) as {
       code?: unknown;
       message?: unknown;
+      errors?: unknown;
+      requestId?: unknown;
     };
+    requestId = extractResponseRequestId(response.headers, data);
     if (typeof data.code === "string") {
       code = data.code;
     }
-    const detail = Array.isArray(data.message)
-      ? data.message.filter((item): item is string => typeof item === "string").join("；")
-      : typeof data.message === "string"
-        ? data.message
-        : message;
-    message = formatApiErrorMessage(detail, response.status, fallback);
+    message = extractApiErrorMessage(data, response.status, fallback, requestId);
   } catch {
-    message = formatApiErrorMessage(message, response.status, fallback);
+    message = formatApiErrorMessage(message, response.status, fallback, requestId);
   }
   return new ProjectFinancingQuotaApiError(message, response.status, code);
 }

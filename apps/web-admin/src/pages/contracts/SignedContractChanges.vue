@@ -394,9 +394,21 @@ async function submit() {
 async function review() {
   const row = reviewTarget.value;
   if (busy.value || !row || !detail.value?.canReview) return;
-  if (decision.value === "reject" && !reviewReason.value.trim()) {
+  const trimmedRejectReason = reviewReason.value.trim();
+  if (decision.value === "reject" && !trimmedRejectReason) {
     error.value = "请填写驳回原因";
     return;
+  }
+  const trimmedSelfReviewReason = reviewReasonSelf.value.trim();
+  if (row.requiresSelfReview) {
+    if (!trimmedSelfReviewReason) {
+      error.value = "请填写自审原因";
+      return;
+    }
+    if (!password.value.trim()) {
+      error.value = "请输入当前登录密码";
+      return;
+    }
   }
   busy.value = true;
   error.value = "";
@@ -405,11 +417,15 @@ async function review() {
   try {
     await reviewSignedContractChange(row.baseVersionId, row.id, {
       decision: decision.value,
-      ...(decision.value === "reject" ? { reason: reviewReason.value } : {}),
-      ...(row.requiresSelfReview ? { selfReviewReason: reviewReasonSelf.value, confirmationPassword: password.value } : {})
+      ...(decision.value === "reject" ? { reason: trimmedRejectReason } : {}),
+      ...(row.requiresSelfReview
+        ? { selfReviewReason: trimmedSelfReviewReason, confirmationPassword: password.value }
+        : {})
     });
     if (token !== generation) return;
     reviewTarget.value = undefined;
+    reviewReason.value = "";
+    reviewReasonSelf.value = "";
     password.value = "";
     toastSuccess(decision.value === "approve" ? "已复核通过，补充/变更已生效" : "已驳回该补充/变更申请");
     await reload(token, versionId);

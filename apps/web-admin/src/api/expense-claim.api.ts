@@ -1,6 +1,10 @@
 import { apiFetch } from "./api-fetch";
 import type { BusinessEntrySceneDefinition, GeneralProcurementPaymentCategory } from "@jiangkong/shared-domain";
-import { extractResponseRequestId, formatApiErrorMessage } from "./error-message";
+import {
+  extractApiErrorMessage,
+  extractResponseRequestId,
+  formatApiErrorMessage
+} from "./error-message";
 
 export type ExpenseClaimWorkbenchView = "all" | "drafts" | "in_progress" | "pending_funds" | "completed" | "ended";
 export type ExpensePaymentSubjectKind = "company" | "public_cash" | "pending";
@@ -432,37 +436,21 @@ async function ensureOk(response: Response): Promise<void> {
   let message = `读取费用与报销工作台失败：${response.status}`;
   let requestId = extractResponseRequestId(response.headers?.get("x-request-id"));
   try {
-    const data = (await response.clone().json()) as {
-      message?: unknown;
-      errors?: unknown;
-      requestId?: unknown;
-    };
+    const data = await response.clone().json();
     requestId = extractResponseRequestId(response.headers?.get("x-request-id"), data);
-    const detailErrors = Array.isArray(data.errors)
-      ? data.errors.filter((item): item is string => typeof item === "string" && item.trim().length > 0)
-      : [];
-    const rawMessage = typeof data.message === "string"
-      ? data.message
-      : Array.isArray(data.message)
-        ? data.message.filter((item): item is string => typeof item === "string" && item.trim().length > 0).join("；")
-        : "";
-    if (detailErrors.length > 0) {
-      const sanitizedDetails = detailErrors
-        .map((item) => formatApiErrorMessage(item, response.status, "", requestId))
-        .filter((item) => item && item !== `：${response.status}`);
-      const joined = sanitizedDetails.length > 0
-        ? Array.from(new Set(sanitizedDetails)).join("；")
-        : rawMessage;
-      message = rawMessage && joined && joined !== rawMessage && !joined.includes(rawMessage)
-        ? `${formatApiErrorMessage(rawMessage, response.status, "读取费用与报销工作台失败", requestId)}：${joined}`
-        : formatApiErrorMessage(joined || rawMessage, response.status, "读取费用与报销工作台失败", requestId);
-    } else if (rawMessage) {
-      message = formatApiErrorMessage(rawMessage, response.status, "读取费用与报销工作台失败", requestId);
-    } else {
-      message = formatApiErrorMessage("", response.status, "读取费用与报销工作台失败", requestId);
-    }
+    message = extractApiErrorMessage(
+      data,
+      response.status,
+      "读取费用与报销工作台失败",
+      requestId
+    );
   } catch {
-    message = formatApiErrorMessage(message, response.status, "读取费用与报销工作台失败", requestId);
+    message = formatApiErrorMessage(
+      message,
+      response.status,
+      "读取费用与报销工作台失败",
+      requestId
+    );
   }
   throw Object.assign(new Error(message), { status: response.status, requestId });
 }
@@ -569,11 +557,10 @@ export async function downloadExpenseClaimLedger(query: ExpenseClaimLedgerQuery 
     `/expense-claims/ledger-export${search ? `?${search}` : ""}`
   );
   if (!response.ok) {
-    const errorBody = (await response.json().catch(() => ({}))) as { message?: unknown };
+    const errorBody = await response.json().catch(() => null);
+    const requestId = extractResponseRequestId(response.headers, errorBody);
     throw new Error(
-      typeof errorBody.message === "string" && errorBody.message.trim()
-        ? errorBody.message
-        : "导出费用与报销台账失败"
+      extractApiErrorMessage(errorBody, response.status, "导出费用与报销台账失败", requestId)
     );
   }
   const blob = await response.blob();

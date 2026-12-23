@@ -1,5 +1,9 @@
 import { apiFetch } from "./api-fetch";
-import { extractResponseRequestId, formatApiErrorMessage } from "./error-message";
+import {
+  extractApiErrorMessage,
+  extractResponseRequestId,
+  formatApiErrorMessage
+} from "./error-message";
 import type {
   BusinessEntrySceneDefinition,
   ContractClauseDefinition,
@@ -91,13 +95,7 @@ async function ensureOk(
       invalidation = { status: conflictInvalidation.status };
     }
     const requestId = extractResponseRequestId(response.headers?.get("x-request-id"), data);
-    if (typeof data.message === "string") {
-      message = formatApiErrorMessage(data.message, response.status, fallback, requestId);
-    } else if (Array.isArray(data.message)) {
-      message = formatApiErrorMessage(data.message.join("；"), response.status, fallback, requestId);
-    } else {
-      message = formatApiErrorMessage("", response.status, fallback, requestId);
-    }
+    message = extractApiErrorMessage(data, response.status, fallback, requestId);
   } catch {
     // 响应体非 JSON，沿用兜底文案。
     message = formatApiErrorMessage(

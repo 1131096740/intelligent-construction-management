@@ -217,7 +217,7 @@ export function useSimpleContractWorkbench() {
     const origAmount = Number(orig.currentEffectiveAmountYuan);
     const amount = form.value.amountYuan;
     if (!Number.isFinite(origAmount) || amount === null || !Number.isFinite(amount)) return false;
-    return Math.round((origAmount - amount) * 100) < 0;
+    return Math.round((origAmount - amount) * 10000) < 0;
   });
   const hasCoreAmount = computed(() => {
     if (form.value.contractTypeKey === "change_supplement") {

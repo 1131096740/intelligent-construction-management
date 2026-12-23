@@ -149,7 +149,7 @@ export class SpotProcurementDraftDto {
   estimatedTotalAmount?: string | null;
 
   @IsOptional()
-  @ValidateNested()
+  @ValidateNested({ message: "填单定义版本必须是对象" })
   @Type(() => SpotProcurementEntryDefinitionVersionsDto)
   entryDefinitionVersions?: SpotProcurementEntryDefinitionVersionsDto;
 

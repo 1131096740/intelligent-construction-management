@@ -367,4 +367,24 @@ describe("external contract application API normalizers", () => {
     expect(EXTERNAL_CONTRACT_TYPE_LABELS.general_settlement).toBe("其他合同");
     expect(EXTERNAL_CONTRACT_TYPE_LABELS.general_direct_payment).toBe("直接付款合同");
   });
+
+  it("surfaces Chinese validation errors from payload.errors on 400 responses", async () => {
+    mockApiFetch.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          message: "提交内容格式不正确，请检查后重试",
+          errors: ["主管自确认说明必须是文字"]
+        }),
+        { status: 400, headers: { "Content-Type": "application/json" } }
+      )
+    );
+
+    await expect(
+      reviewExternalContractApplication("app-outside-2", {
+        decision: "approve",
+        comment: "同意",
+        expectedNodeIndex: 3
+      })
+    ).rejects.toThrow("提交内容格式不正确，请检查后重试：主管自确认说明必须是文字");
+  });
 });

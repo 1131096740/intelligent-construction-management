@@ -6,7 +6,7 @@ import type {
   BankFeeStatus
 } from "@jiangkong/shared-domain";
 import { apiFetch } from "./api-fetch";
-import { formatApiErrorMessage } from "./error-message";
+import { extractApiErrorMessage, extractResponseRequestId } from "./error-message";
 
 export type {
   BankFeeCategory,
@@ -291,18 +291,11 @@ export class BankFeeApiError extends Error {
 
 async function parseJsonOrThrow<T>(response: Response, fallback: string): Promise<T> {
   if (response.ok) return response.json() as Promise<T>;
-  const body = (await response.json().catch(() => null)) as { message?: unknown } | null;
-  let rawMessage = "";
-  if (typeof body?.message === "string" && body.message.trim()) {
-    rawMessage = body.message.trim();
-  } else if (Array.isArray(body?.message)) {
-    rawMessage = body.message
-      .filter((item): item is string => typeof item === "string" && item.trim().length > 0)
-      .join("；");
-  }
+  const body = await response.json().catch(() => null);
+  const requestId = extractResponseRequestId(response.headers, body);
   const definiteNoWrite = [400, 403, 404].includes(response.status);
   throw new BankFeeApiError(
-    formatApiErrorMessage(rawMessage, response.status, fallback),
+    extractApiErrorMessage(body, response.status, fallback, requestId),
     response.status,
     definiteNoWrite
   );
