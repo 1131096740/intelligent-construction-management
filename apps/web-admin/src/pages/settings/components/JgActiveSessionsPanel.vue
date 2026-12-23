@@ -454,9 +454,49 @@ onMounted(() => {
 }
 
 @media (max-width: 767px) {
+  .jg-sessions-card :deep(.t-card__header) {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--jg-space-sm);
+    padding: var(--jg-space-md);
+  }
+
+  .jg-sessions-card :deep(.t-card__header-wrapper) {
+    min-width: 0;
+  }
+
+  .jg-sessions-card :deep(.t-card__title) {
+    word-break: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .jg-sessions-card :deep(.t-card__actions) {
+    display: flex;
+    flex-wrap: wrap;
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .jg-sessions-card :deep(.t-card__body) {
+    padding: var(--jg-space-md);
+  }
+
   .jg-session-action-btn,
   .jg-session-revoke-others-btn {
     min-height: 44px;
+  }
+
+  .jg-session-revoke-others-btn {
+    width: 100%;
+  }
+
+  .jg-session-cards :deep(dl) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .jg-session-mono {
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 }
 </style>

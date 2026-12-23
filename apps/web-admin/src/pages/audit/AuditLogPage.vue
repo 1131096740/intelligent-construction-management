@@ -1422,6 +1422,17 @@ function downloadActionTagTheme(row: FileDownloadAuditRow) {
   }
 }
 
+@media (max-width: 767px) {
+  .recent-filter-bar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .recent-filter-bar > .filter-actions {
+    margin-left: 0;
+  }
+}
+
 .sr-only {
   position: absolute;
   width: 1px;
@@ -1625,6 +1636,12 @@ function downloadActionTagTheme(row: FileDownloadAuditRow) {
 }
 
 @container jg-page (max-width: 820px) {
+  .download-filter-bar { grid-template-columns: minmax(0, 1fr); }
+  .download-filter-bar .filter-actions { justify-content: flex-start; }
+  .rule-list { left: 0; right: auto; }
+}
+
+@media (max-width: 767px) {
   .download-filter-bar { grid-template-columns: minmax(0, 1fr); }
   .download-filter-bar .filter-actions { justify-content: flex-start; }
   .rule-list { left: 0; right: auto; }
