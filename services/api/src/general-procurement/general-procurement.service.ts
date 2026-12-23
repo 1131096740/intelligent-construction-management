@@ -298,7 +298,7 @@ export class GeneralProcurementService {
         ? this.prisma.expenseClaim.findMany({
             where: {
               generalProcurementId: { in: rows.map((row) => row.id) },
-              status: { notIn: ["rejected", "voided", "withdrawn"] }
+              status: { notIn: ["rejected", "voided", "withdrawn", "abandoned"] }
             },
             orderBy: [{ createdAt: "desc" }, { id: "desc" }],
             select: {
@@ -412,19 +412,25 @@ export class GeneralProcurementService {
     return rows.map((row) => {
       const batch = batchByProcurementId.get(row.id);
       const rowClaims = claimsByProcurementId.get(row.id) ?? [];
-      const mergedLinkClaim = rowClaims.find(
+      // 台账实际请款额与联单笔数排除草稿及无效态，避免退回重开草稿重复计入
+      const effectiveRowClaims = rowClaims.filter(
+        (claim) => !["draft", "rejected", "voided", "withdrawn", "abandoned"].includes(claim.status)
+      );
+      const mergedLinkClaim = effectiveRowClaims.find(
         (claim) => claim.viaProcurementLink && claim.linkedProcurementCount > 1
       );
-      const nonMergedClaims = rowClaims.filter((claim) => claim.linkedProcurementCount <= 1);
+      const nonMergedClaims = effectiveRowClaims.filter((claim) => claim.linkedProcurementCount <= 1);
       const linkedTotalCents = nonMergedClaims.reduce(
         (sum, claim) => sum + claim.requestedAmountCents,
         0n
       );
       const latestClaimPayee =
+        effectiveRowClaims.find((claim) => claim.payeeNameSnapshot)?.payeeNameSnapshot ??
+        effectiveRowClaims.find((claim) => claim.applicantNameSnapshot)?.applicantNameSnapshot ??
         rowClaims.find((claim) => claim.payeeNameSnapshot)?.payeeNameSnapshot ??
         rowClaims.find((claim) => claim.applicantNameSnapshot)?.applicantNameSnapshot ??
         null;
-      const firstReimbursement = rowClaims.find(
+      const firstReimbursement = effectiveRowClaims.find(
         (claim) => claim.viaProcurementLink || claim.claimType === "reimbursement"
       );
       const advanceReimburseEligibleStatus =
@@ -478,7 +484,7 @@ export class GeneralProcurementService {
             : batch
               ? batch.effectiveTotalAmountCents.toString()
               : null,
-        linkedPaymentCount: rowClaims.length,
+        linkedPaymentCount: effectiveRowClaims.length,
         linkedProcurementCount: firstReimbursement?.linkedProcurementCount ?? null,
         canAdvanceReimburse,
         advanceReimburseBlockedReason,
@@ -861,8 +867,15 @@ export class GeneralProcurementService {
         tx,
         payments.map((payment) => ({ id: payment.id, code: payment.code, status: payment.status }))
       );
-      const activePayments = payments.filter(
-        (payment) => !["rejected", "voided", "withdrawn"].includes(payment.status)
+      const nonTerminalPayments = payments.filter(
+        (payment) => !["rejected", "voided", "withdrawn", "abandoned"].includes(payment.status)
+      );
+      // 金额汇总严格排除草稿（含退回/撤回重开的草稿），避免重复计入申请总额
+      const activePayments = nonTerminalPayments.filter(
+        (payment) => payment.status !== "draft"
+      );
+      const draftPayments = nonTerminalPayments.filter(
+        (payment) => payment.status === "draft"
       );
       const singlePayments = activePayments.filter((payment) => payment.linkedProcurementCount <= 1);
       const totalRequestedAmountCents = singlePayments.reduce(
@@ -873,14 +886,57 @@ export class GeneralProcurementService {
         (sum, payment) => sum + payment.fundedAmountCents,
         0n
       );
+      const directActivePayments = activePayments.filter((p) => p.claimType === "incidental_expense");
+      const reimbursementActivePayments = activePayments.filter((p) => p.claimType === "reimbursement");
+      const directPaymentRequestedAmountCents = directActivePayments
+        .filter((p) => p.linkedProcurementCount <= 1)
+        .reduce((sum, p) => sum + p.requestedAmountCents, 0n);
+      const directPaymentPaidAmountCents = directActivePayments
+        .filter((p) => p.linkedProcurementCount <= 1)
+        .reduce((sum, p) => sum + p.fundedAmountCents, 0n);
+      const reimbursementAmountCents = reimbursementActivePayments
+        .filter((p) => p.linkedProcurementCount <= 1)
+        .reduce((sum, p) => sum + p.requestedAmountCents, 0n);
+      const totalOccupiedAmountCents = directPaymentRequestedAmountCents + reimbursementAmountCents;
+      const estimatedAmountCents = row.requestedAmountCents ?? null;
+      const remainingAmountCents =
+        estimatedAmountCents !== null
+          ? (estimatedAmountCents > totalOccupiedAmountCents ? estimatedAmountCents - totalOccupiedAmountCents : 0n)
+          : null;
+      const draftDirectPayments = draftPayments.filter((p) => p.claimType === "incidental_expense");
+      const draftReimbursementPayments = draftPayments.filter((p) => p.claimType === "reimbursement");
+      const draftAmountCents = draftPayments
+        .filter((p) => p.linkedProcurementCount <= 1)
+        .reduce((sum, p) => sum + p.requestedAmountCents, 0n);
+      const inProgressCount = activePayments.filter((p) =>
+        ["approval_pending", "approved_pending_payment", "partially_paid"].includes(p.status)
+      ).length;
+      const settlementSummary = {
+        estimatedAmountCents: estimatedAmountCents !== null ? estimatedAmountCents.toString() : null,
+        remainingAmountCents: remainingAmountCents !== null ? remainingAmountCents.toString() : null,
+        directPaymentCount: directActivePayments.length,
+        directPaymentRequestedAmountCents: directPaymentRequestedAmountCents.toString(),
+        directPaymentPaidAmountCents: directPaymentPaidAmountCents.toString(),
+        reimbursementCount: reimbursementActivePayments.length,
+        reimbursementAmountCents: reimbursementAmountCents.toString(),
+        totalOccupiedAmountCents: totalOccupiedAmountCents.toString(),
+        overEstimated: estimatedAmountCents !== null && totalOccupiedAmountCents > estimatedAmountCents,
+        inProgressCount,
+        hasActiveDirectPayment: directActivePayments.length > 0,
+        hasActiveReimbursement: reimbursementActivePayments.length > 0,
+        draftPaymentCount: draftDirectPayments.length,
+        draftReimbursementCount: draftReimbursementPayments.length,
+        draftTotalCount: draftPayments.length,
+        draftAmountCents: draftAmountCents.toString()
+      };
       const hasPendingApprovalPayments = activePayments.some((payment) => payment.status === "approval_pending");
-      const mergedReimbursementClaim = activePayments.find(
+      const mergedReimbursementClaim = nonTerminalPayments.find(
         (payment) => payment.viaProcurementLink || payment.claimType === "reimbursement"
       );
       const canEdit = row.applicantUserId === actorUserId && ["draft", "returned"].includes(row.status);
       const isSuperAdmin = actor.globalRoleKeys.includes("super_admin");
       const hasSubmittedHistory = Boolean(row.approvalInstanceId) || instances.length > 0 || (Array.isArray(row.submissions) && row.submissions.length > 0);
-      const hasActivePayments = activePayments.length > 0 || Boolean(activeBatch);
+      const hasActivePayments = nonTerminalPayments.length > 0 || Boolean(activeBatch);
       const canAbandon = !hasActivePayments && (
         ((row.status === "returned" || (row.status === "draft" && hasSubmittedHistory)) &&
           (row.applicantUserId === actorUserId || isSuperAdmin)) ||
@@ -948,8 +1004,8 @@ export class GeneralProcurementService {
         ? "当前采购申请状态不可发起垫付报销"
         : activeBatch
           ? "已登记实际采购批次，请走对应批次报销"
-          : activePayments.length > 0
-            ? `已关联费用单 ${activePayments[0].code}，不可重复发起垫付报销`
+          : nonTerminalPayments.length > 0
+            ? `已关联费用单 ${nonTerminalPayments[0].code}，不可重复发起垫付报销`
             : null;
       const canAdvanceReimburse = advanceReimburseBlockedReason === null;
       const canClose =
@@ -998,6 +1054,7 @@ export class GeneralProcurementService {
           reservedAmountCents: totalRequestedAmountCents.toString(),
           availableAmountCents: null
         },
+        settlementSummary,
         canRequestPayment,
         canAdvanceReimburse,
         advanceReimburseBlockedReason,

@@ -5,6 +5,7 @@ import {
   IsBoolean,
   IsIn,
   IsOptional,
+  MaxLength,
   ValidateIf,
   ValidateNested
 } from "class-validator";
@@ -108,4 +109,16 @@ export class CreateDirectSpotPaymentDto {
   @IsOptional()
   @IsBoolean({ message: "是否立即提交审批必须是布尔值" })
   submitImmediately?: boolean;
+
+  @IsOptional()
+  @IsOptionalNonBlankText({
+    typeMessage: "防重请求键必须是文字",
+    blankMessage: "防重请求键不能为空白"
+  })
+  @MaxLength(128, { message: "防重请求键不能超过 128 个字符" })
+  clientRequestKey?: string;
+
+  @IsOptional()
+  @IsBoolean({ message: "重复金额确认标志必须是布尔值" })
+  confirmDuplicateSubmit?: boolean;
 }

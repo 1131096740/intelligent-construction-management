@@ -943,4 +943,173 @@ describe("ApprovalRiskSummaryService", () => {
     expect(restrictedRes.overallRiskLevel).toBe("warning");
     expect(restrictedRes.duplicateRadar).toEqual(dupRadarResult);
   });
+
+  it("reproduces Yang Shuai LXCG-20261221-001 (V2 lines=10965, P001 active + P002 withdrawn + P003 draft + returned sibling) without double counting on procurement or payment risk summaries", async () => {
+    const p001 = {
+      id: "p001",
+      projectId: "proj-caohai",
+      procurementId: "lxcg-ys",
+      status: "approved_pending_payment",
+      invalidatedAt: null,
+      handlerUserId: "u-ys",
+      settlementAmountCents: 1_096_500n,
+      companyPaymentAmountCents: 1_096_500n,
+      paidAmountCents: 0n,
+      merchantNameSnapshot: "云南鸿立鑫有限公司",
+      payeeNameSnapshot: "云南鸿立鑫有限公司",
+      payeeAccountNameSnapshot: "云南鸿立鑫有限公司",
+      payeeBankNameSnapshot: "建设银行",
+      payeeBankAccountSnapshot: "622700001111"
+    };
+    const p002Withdrawn = {
+      ...p001,
+      id: "p002",
+      status: "withdrawn",
+      payeeNameSnapshot: "云南鸿立鑫建材有限公司"
+    };
+    const p003Draft = {
+      ...p001,
+      id: "p003",
+      status: "draft",
+      payeeNameSnapshot: "草稿收款方",
+      payeeAccountNameSnapshot: "草稿收款方",
+      payeeBankNameSnapshot: "工商银行",
+      payeeBankAccountSnapshot: "622200003333"
+    };
+    const p004Returned = {
+      ...p001,
+      id: "p004",
+      status: "returned"
+    };
+    const allById = new Map([p001, p002Withdrawn, p003Draft, p004Returned].map((p) => [p.id, p]));
+    const prisma = {
+      spotProcurementPayment: {
+        findUnique: jest.fn(({ where }: { where: { id: string } }) => Promise.resolve(allById.get(where.id) ?? null)),
+        findMany: jest.fn().mockResolvedValue([p001, p002Withdrawn, p003Draft, p004Returned])
+      },
+      spotProcurement: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "lxcg-ys",
+          projectId: "proj-caohai",
+          code: "LXCG-20261221-001",
+          status: "approved_in_progress",
+          applicantUserId: "u-ys",
+          handlerUserId: "u-ys",
+          supplierNameSnapshot: null,
+          approvedAmountCents: null,
+          currentVersionId: "ver-v2"
+        })
+      },
+      project: { findUnique: jest.fn().mockResolvedValue({ name: "草海西片区排水防洪通道改造工程" }) },
+      spotProcurementVersion: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "ver-v2",
+          applicationNameSnapshot: "杨帅",
+          estimatedTotalAmount: null,
+          reason: "车家壁箱涵使用止水钢板，橡胶止水带"
+        })
+      },
+      spotProcurementLine: {
+        findMany: jest.fn().mockResolvedValue([
+          { estimatedAmount: "8931.0000", quantity: "229", estimatedUnitPrice: "39.0000" },
+          { estimatedAmount: "2034.0000", quantity: "120", estimatedUnitPrice: "16.9500" }
+        ])
+      },
+      spotProcurementAttachment: { findMany: jest.fn().mockResolvedValue([{ id: "att-1" }]) },
+      spotProcurementPaymentInvoice: { findMany: jest.fn().mockResolvedValue([]) },
+      $queryRaw: jest.fn().mockResolvedValue([])
+    };
+    const visibility = {
+      visibleProjectIds: jest.fn().mockResolvedValue(["proj-caohai"]),
+      effectiveRoleScopes: jest.fn().mockResolvedValue({ globalRoleKeys: ["finance_director"], projectRoleKeys: [] })
+    };
+    const duplicateRadar = {
+      check: jest.fn().mockResolvedValue({ hasDuplicates: false, fileHashMatches: [], nearDuplicateMatches: [] })
+    };
+    const service = new ApprovalRiskSummaryService(prisma as never, visibility as never, duplicateRadar as never);
+
+    // 1) Procurement risk summary: V2 line subtotal = 10,965.00; only P001 counted (excludes withdrawn/draft/returned)
+    const procRisk = await service.getRiskSummary("u-ys", "spot_procurement", "lxcg-ys");
+    expect(procRisk.amountCents).toBe("1096500");
+    expect(procRisk.amountLabel).toBe("预估采购金额");
+    expect(procRisk.metrics.find((m) => m.key === "linked_payments")?.valueText).toBe("1 笔");
+    expect(procRisk.metrics.find((m) => m.key === "linked_amount")?.valueCents).toBe("1096500");
+    expect(procRisk.riskFlags.some((f) => f.code === "over_budget")).toBe(false);
+    expect(procRisk.progress).toMatchObject({ currentCents: "1096500", totalCents: "1096500", percent: 100, tone: "default" });
+
+    // 2) Active payment P001 risk summary: exact same 10,965.00, 1 笔
+    const payRisk = await service.getRiskSummary("u-ys", "spot_procurement_payment", "p001");
+    expect(payRisk.amountCents).toBe("1096500");
+    expect(payRisk.metrics.find((m) => m.key === "linked_payments")?.valueText).toBe("1 笔");
+    expect(payRisk.metrics.find((m) => m.key === "linked_amount")?.valueCents).toBe("1096500");
+    expect(payRisk.riskFlags.some((f) => f.code === "over_budget")).toBe(false);
+
+    // 3) Viewing own draft P003 risk summary: still counts only effective P001 (10,965.00, 1 笔), keeps P003 counterparty
+    const draftRisk = await service.getRiskSummary("u-ys", "spot_procurement_payment", "p003");
+    expect(draftRisk.metrics.find((m) => m.key === "linked_payments")?.valueText).toBe("1 笔");
+    expect(draftRisk.metrics.find((m) => m.key === "linked_amount")?.valueCents).toBe("1096500");
+    expect(draftRisk.counterparty?.bankName).toBe("工商银行");
+  });
+
+  it("excludes draft claims and multi-procurement merged reimbursements from buildGeneralProcurementRiskSummary totals", async () => {
+    const prisma = {
+      generalProcurement: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "gp-1",
+          code: "ZHCG-20261223-001",
+          projectId: "proj-1",
+          applicantUserId: "u-app",
+          applicantNameSnapshot: "综合员",
+          companyNameSnapshot: "建工公司",
+          category: "office_supplies",
+          reason: "办公耗材",
+          requestedAmountCents: null,
+          estimatedAmount: null,
+          lines: [
+            { name: "打印纸", estimatedAmount: "600.00" },
+            { name: "硒鼓", estimatedAmount: "400.00" }
+          ],
+          requestProtocolVersion: 2,
+          status: "approved_pending_procurement",
+          archiveFileId: "arch-1"
+        })
+      },
+      project: { findUnique: jest.fn().mockResolvedValue({ name: "示范项目" }) },
+      expenseClaim: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "c-active", status: "approval_pending", requestedAmountCents: 100_000n, fundedAmountCents: 0n },
+          { id: "c-returned-draft", status: "draft", requestedAmountCents: 100_000n, fundedAmountCents: 0n },
+          { id: "c-merged", status: "paid", requestedAmountCents: 300_000n, fundedAmountCents: 300_000n }
+        ])
+      },
+      expenseClaimProcurementLink: {
+        findMany: jest.fn().mockResolvedValue([
+          { expenseClaimId: "c-merged" },
+          { expenseClaimId: "c-merged" }
+        ])
+      }
+    };
+    const visibility = {
+      visibleProjectIds: jest.fn().mockResolvedValue(["proj-1"]),
+      effectiveRoleScopes: jest.fn().mockResolvedValue({ globalRoleKeys: ["finance_director"], projectRoleKeys: [] })
+    };
+    const duplicateRadar = {
+      check: jest.fn().mockResolvedValue({ hasDuplicates: false, fileHashMatches: [], nearDuplicateMatches: [] })
+    };
+    const service = new ApprovalRiskSummaryService(prisma as never, visibility as never, duplicateRadar as never);
+
+    const res = await service.getRiskSummary("u-fin", "general_procurement", "gp-1");
+    expect(res.amountCents).toBe("100000");
+    expect(res.metrics.find((m) => m.key === "linked_claims")?.valueCents).toBe("100000");
+    expect(res.metrics.find((m) => m.key === "linked_funded")?.valueCents).toBe("0");
+    expect(res.metrics.find((m) => m.key === "merged_claims")?.valueText).toContain("1 笔");
+    expect(res.riskFlags.some((f) => f.code === "over_budget")).toBe(false);
+    expect(prisma.expenseClaim.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          status: { notIn: expect.arrayContaining(["draft", "voided", "rejected", "withdrawn", "abandoned"]) }
+        })
+      })
+    );
+  });
 });
