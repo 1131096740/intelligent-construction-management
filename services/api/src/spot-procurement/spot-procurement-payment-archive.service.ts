@@ -136,18 +136,18 @@ export class SpotProcurementPaymentArchiveService {
           {
             fileId: detailFile.id,
             fileRole: "payment_detail_pdf",
-            sortOrder: 0
+            sortOrder: 1
           },
           ...source.files.slice(1),
           {
             fileId: packageFile.id,
             fileRole: "payment_archive_package_pdf",
-            sortOrder: 0
+            sortOrder: 1
           }
-        ].map((file, sortOrder) => ({
+        ].map((file, index) => ({
           ...file,
           archiveId: archive.id,
-          sortOrder
+          sortOrder: index + 1
         }));
         await tx.spotProcurementPaymentArchiveFile.createMany({ data: archiveFiles });
         await this.audit.record(tx, {
@@ -334,11 +334,11 @@ export class SpotProcurementPaymentArchiveService {
       generatedAt: new Date().toISOString()
     };
     const files: ArchiveFile[] = [
-      { fileId: originalApproval.fileId, fileRole: "payment_approval_original_pdf", sortOrder: 0 },
+      { fileId: originalApproval.fileId, fileRole: "payment_approval_original_pdf", sortOrder: 1 },
       ...attachments.map((attachment, index) => ({
         fileId: attachment.fileId,
         fileRole: `payment_supporting_attachment:${attachment.category}`,
-        sortOrder: index
+        sortOrder: index + 1
       })),
       ...executions.flatMap((execution, executionIndex) => {
         const bound = vouchers
@@ -348,7 +348,7 @@ export class SpotProcurementPaymentArchiveService {
             fileRole: execution.voidedAt
               ? `voided_execution_voucher:${executionIndex + 1}`
               : `payment_execution_voucher:${executionIndex + 1}`,
-            sortOrder: voucherIndex
+            sortOrder: voucherIndex + 1
           }));
         return execution.voucherFileId
           ? [
@@ -356,7 +356,7 @@ export class SpotProcurementPaymentArchiveService {
               {
                 fileId: execution.voucherFileId,
                 fileRole: `legacy_payment_execution_voucher:${executionIndex + 1}`,
-                sortOrder: bound.length
+                sortOrder: bound.length + 1
               }
             ]
           : bound;
@@ -367,9 +367,9 @@ export class SpotProcurementPaymentArchiveService {
           invoice.status === "active"
             ? "payment_invoice"
             : "invalidated_payment_invoice",
-        sortOrder: index
+        sortOrder: index + 1
       })),
-      ...(refund ? [{ fileId: refund.voucherFileId, fileRole: "refund_voucher", sortOrder: 0 }] : [])
+      ...(refund ? [{ fileId: refund.voucherFileId, fileRole: "refund_voucher", sortOrder: 1 }] : [])
     ];
     return {
       payment,

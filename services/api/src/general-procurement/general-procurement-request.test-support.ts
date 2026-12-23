@@ -36,6 +36,7 @@ function matches(row: Row, where: Row = {}): boolean {
     if (expected && typeof expected === "object" && !(expected instanceof Date)) {
       const condition = expected as Row;
       if (Array.isArray(condition.in)) return condition.in.includes(row[key]);
+      if (Array.isArray(condition.notIn)) return !condition.notIn.includes(row[key]);
       if ("not" in condition) return row[key] !== condition.not;
       if (condition.lte instanceof Date) return row[key] instanceof Date && row[key] <= condition.lte;
       if (condition.gt instanceof Date) return row[key] instanceof Date && row[key] > condition.gt;

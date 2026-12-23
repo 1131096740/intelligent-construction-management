@@ -4080,4 +4080,140 @@ describe("SpotProcurementReadService advance-reimburse blocking alignment", () =
       payDetail.availableActions.find((a) => a.key === "download_payment_pdf")?.enabled
     ).toBe(true);
   });
+
+  it("reproduces Yang Shuai LXCG-20261221-001 (V2 lines=10965, P001 active + P002 withdrawn + P003 draft) across getProcurement, getPayment, and listPayments amountSummary", async () => {
+    const fixture = buildFixture();
+    const realProc = realProcurementRow({
+      id: "lxcg-ys",
+      code: "LXCG-20261221-001",
+      currentVersionId: "ver-ys-v2",
+      applicantUserId: "handler-1",
+      handlerUserId: "handler-1",
+      approvedAmountCents: null
+    });
+    const realVer = realVersionRow({
+      id: "ver-ys-v2",
+      procurementId: "lxcg-ys",
+      versionNo: 2,
+      requestProtocolVersion: 2,
+      estimatedTotalAmount: null,
+      totalAmountCents: null,
+      reason: "车家壁箱涵使用止水钢板，橡胶止水带"
+    });
+    const ysLines = [
+      canonicalRealApplicationLine({
+        id: "line-1",
+        versionId: "ver-ys-v2",
+        sortOrder: 1,
+        materialName: "止水钢板",
+        quantity: "229" as never,
+        estimatedUnitPrice: "39.0000" as never,
+        estimatedAmount: "8931.0000" as never
+      }),
+      canonicalRealApplicationLine({
+        id: "line-2",
+        versionId: "ver-ys-v2",
+        sortOrder: 2,
+        materialName: "橡胶止水带",
+        quantity: "120" as never,
+        estimatedUnitPrice: "16.9500" as never,
+        estimatedAmount: "2034.0000" as never
+      })
+    ];
+    const p001 = paymentRow({
+      id: "p001",
+      procurementId: "lxcg-ys",
+      procurementVersionId: "ver-ys-v2",
+      code: "LXCG-20261221-001-V2-P001",
+      status: "approved_pending_payment",
+      draftOrigin: "direct_v2",
+      paymentType: "company_direct",
+      settlementAmountCents: 1_096_500n,
+      companyPaymentAmountCents: 1_096_500n,
+      approvalAmountCents: 1_096_500n,
+      paidAmountCents: 0n,
+      invalidatedAt: null
+    });
+    const p002Withdrawn = paymentRow({
+      ...p001,
+      id: "p002",
+      code: "LXCG-20261221-001-V2-P002",
+      status: "withdrawn"
+    });
+    const p003Draft = paymentRow({
+      ...p001,
+      id: "p003",
+      code: "LXCG-20261221-001-V2-P003",
+      status: "draft"
+    });
+    const p004Returned = paymentRow({
+      ...p001,
+      id: "p004",
+      code: "LXCG-20261221-001-V2-P004",
+      status: "returned"
+    });
+    const allPayments = [p001, p002Withdrawn, p003Draft, p004Returned];
+
+    fixture.prisma.spotProcurement.findUnique.mockResolvedValue(realProc);
+    fixture.prisma.spotProcurement.findMany.mockResolvedValue([realProc]);
+    fixture.prisma.spotProcurementVersion.findMany.mockResolvedValue([realVer]);
+    fixture.prisma.spotProcurementVersion.findUnique.mockResolvedValue(realVer);
+    fixture.prisma.spotProcurementLine.findMany.mockResolvedValue(ysLines);
+    fixture.prisma.spotProcurementPayment.findMany.mockResolvedValue(allPayments);
+    fixture.prisma.spotProcurementPayment.findUnique.mockResolvedValue(p001);
+    fixture.prisma.spotProcurementPaymentExecution.findMany.mockResolvedValue([]);
+    fixture.access.resolveProcurementViewAccess.mockResolvedValue("allowed");
+    fixture.access.resolvePaymentViewAccess.mockResolvedValue("allowed");
+    fixture.access.accessiblePaymentIds.mockResolvedValue(new Set(allPayments.map((p) => p.id)));
+    fixture.prisma.userPosition.findMany.mockResolvedValue([
+      { userId: "finance-1", positionId: "pos-fin", projectId: null }
+    ]);
+    fixture.prisma.position.findMany.mockResolvedValue([
+      { id: "pos-fin", key: "finance_staff" }
+    ]);
+
+    const service = new SpotProcurementReadService(
+      fixture.prisma as never,
+      fixture.visibility as never,
+      fixture.access as never,
+      fixture.pilot as never
+    );
+
+    const detail = await service.getProcurement("lxcg-ys", "handler-1");
+    expect(detail.settlementSummary).toMatchObject({
+      estimatedAmountCents: "1096500",
+      remainingAmountCents: "0",
+      directPaymentCount: 1,
+      directPaymentRequestedAmountCents: "1096500",
+      totalOccupiedAmountCents: "1096500",
+      overEstimated: false,
+      inProgressCount: 1,
+      hasActiveDirectPayment: true,
+      draftPaymentCount: 1,
+      draftReimbursementCount: 0,
+      draftTotalCount: 1,
+      draftAmountCents: "1096500"
+    });
+    expect(detail.paymentSummary).toMatchObject({
+      approvalAmountCents: "1096500",
+      actualPaidAmountCents: "0",
+      remainingAmountCents: "1096500"
+    });
+
+    const payDetail = await service.getPayment("p001", "handler-1");
+    expect(payDetail.payment).toMatchObject({
+      approvalAmountCents: "1096500",
+      actualPaidAmountCents: "0",
+      remainingAmountCents: "1096500"
+    });
+
+    const payList = await service.listPayments("finance-1", { view: "all" });
+    expect(payList.amountSummary).toMatchObject({
+      approvalAmountCents: "1096500",
+      actualPaidAmountCents: "0",
+      refundAmountCents: "0",
+      netPaidAmountCents: "0",
+      complete: true
+    });
+  });
 });

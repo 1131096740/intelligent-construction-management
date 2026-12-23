@@ -2576,7 +2576,6 @@ export class FinanceReportsService {
       for (const gp of generalProcurements) {
         const batches = batchesByGpId.get(gp.id) ?? [];
         const linkedClaims = linkedClaimsByGpId.get(gp.id) ?? [];
-        for (const c of linkedClaims) handledClaimIds.add(c.id);
 
         const companyName =
           gp.companyNameSnapshot?.trim() ||
@@ -2584,6 +2583,7 @@ export class FinanceReportsService {
           "公司统筹";
 
         if (batches.length) {
+          for (const c of linkedClaims) handledClaimIds.add(c.id);
           for (const batch of batches) {
             const occurredOn = chinaDateOnly(batch.costConfirmedAt ?? batch.createdAt);
             recordItem({
@@ -2601,6 +2601,9 @@ export class FinanceReportsService {
           }
         } else if (linkedClaims.length) {
           for (const claim of linkedClaims) {
+            // 多张综合采购单合并关联同一张报销单时，按 claim.id 全局去重只计入一次
+            if (handledClaimIds.has(claim.id)) continue;
+            handledClaimIds.add(claim.id);
             const occurredOn = chinaDateOnly(
               claim.approvedAt ?? claim.updatedAt ?? claim.createdAt
             );

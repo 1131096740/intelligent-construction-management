@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   appendRegisteredOperationalPayment,
   readRegisteredOperationalPayment,
@@ -1218,9 +1219,96 @@ export class SpotProcurementPaymentService {
               ? "待付款时确定"
               : payerCompany!.name;
         const payments = await this.lockProcurementPayments(tx, version.procurementId);
+        const submitNow = Boolean(input.submitImmediately);
+        const clientRequestKey = optionalText(input.clientRequestKey);
+        const requestFingerprint = clientRequestKey
+          ? createHash("sha256")
+              .update(
+                JSON.stringify({
+                  actorUserId,
+                  procurementId: version.procurementId,
+                  requestedAmountCents: requestedAmountCents.toString(),
+                  paymentType: input.paymentType,
+                  merchantName,
+                  payeeName,
+                  merchantPayeeMismatchNote,
+                  payerKind,
+                  payerCompanyEntityId: payerCompany?.id ?? null,
+                  paymentNote: optionalText(input.paymentNote),
+                  paymentMethods: input.paymentMethods,
+                  channels,
+                  actualLines,
+                  attachments,
+                  submitImmediately: submitNow
+                })
+              )
+              .digest("hex")
+          : null;
+        if (clientRequestKey && typeof tx.auditLog?.findFirst === "function") {
+          const priorAudit = await tx.auditLog.findFirst({
+            where: {
+              action: {
+                in: [
+                  "spot_procurement.payment.approval.submit",
+                  "spot_procurement.payment.direct_create"
+                ]
+              },
+              businessType: SPOT_PROCUREMENT_BUSINESS_TYPES.payment,
+              metadata: { path: ["clientRequestKey"], equals: clientRequestKey }
+            },
+            orderBy: { createdAt: "desc" },
+            select: { businessId: true, actorUserId: true, metadata: true }
+          });
+          if (priorAudit) {
+            const meta =
+              priorAudit.metadata &&
+              typeof priorAudit.metadata === "object" &&
+              !Array.isArray(priorAudit.metadata)
+                ? (priorAudit.metadata as Record<string, unknown>)
+                : {};
+            if (
+              priorAudit.actorUserId !== actorUserId ||
+              meta.procurementId !== version.procurementId ||
+              meta.requestFingerprint !== requestFingerprint
+            ) {
+              throw new ConflictException({
+                code: "SPOT_PAYMENT_IDEMPOTENCY_CONFLICT",
+                message: "重复提交的付款请求内容不一致，请刷新后核对"
+              });
+            }
+            const existingPayment = payments.find((row) => row.id === priorAudit.businessId);
+            if (!existingPayment) {
+              throw new ConflictException({
+                code: "SPOT_PAYMENT_DRAFT_ALREADY_DELETED",
+                message: "该付款草稿已删除，请刷新页面后重新发起"
+              });
+            }
+            return {
+              payment: this.paymentReadModel(existingPayment),
+              submitted: false
+            };
+          }
+        }
+        if (!input.confirmDuplicateSubmit) {
+          const duplicateActive = payments.find(
+            (row) =>
+              ACTIVE_CAPACITY_STATUSES.has(row.status) &&
+              (row.invalidatedAt ?? null) === null &&
+              ((row.approvalAmountCents > 0n
+                ? row.approvalAmountCents
+                : row.settlementAmountCents) === requestedAmountCents)
+          );
+          if (duplicateActive) {
+            throw new ConflictException({
+              code: "SPOT_PAYMENT_DUPLICATE_CONFIRM_REQUIRED",
+              message: `该采购单已存在相同金额（¥${formatMoneyCentsAsYuan(requestedAmountCents)}）的有效付款申请（${duplicateActive.code}），如确需再次发起同额付款请二次确认`,
+              existingPaymentId: duplicateActive.id,
+              existingPaymentCode: duplicateActive.code
+            });
+          }
+        }
         const code = await this.nextPaymentCode(tx, version, payments);
         const now = new Date();
-        const submitNow = Boolean(input.submitImmediately);
         const approvalNodes = batchPaymentApprovalNodes();
         if (submitNow) {
           await assertProjectApprovalNodesConfigured(tx, version.projectId, approvalNodes, actorUserId);
@@ -1344,6 +1432,7 @@ export class SpotProcurementPaymentService {
             approvalAmountCents: requestedAmountCents.toString(),
             lineCount: actualLines.length,
             attachmentCount: attachments.length,
+            ...(clientRequestKey ? { clientRequestKey, requestFingerprint } : {}),
             ...(approvalInstanceId ? { approvalInstanceId } : {})
           }
         });
