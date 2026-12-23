@@ -91,11 +91,12 @@ const EDITABLE_TAKEOVER_STATUSES = new Set(["draft", "returned", "needs_suppleme
 
 function isPristineSimpleTakeoverDraft(takeover: Pick<
   ContractTakeover,
-  "takeoverStatus" | "submittedAt" | "historicalBalanceConfirmedAt" | "reviewComment" | "activatedAt" | "confirmedAt"
+  "takeoverStatus" | "submittedAt" | "cashierFilledAt" | "historicalBalanceConfirmedAt" | "reviewComment" | "activatedAt" | "confirmedAt"
 >) {
   return (
     takeover.takeoverStatus === "draft" &&
     !takeover.submittedAt &&
+    !takeover.cashierFilledAt &&
     !takeover.historicalBalanceConfirmedAt &&
     !takeover.reviewComment &&
     !takeover.activatedAt &&
@@ -105,8 +106,10 @@ function isPristineSimpleTakeoverDraft(takeover: Pick<
 
 function toSimpleTakeoverStatus(dbStatus: string): SimpleTakeoverStatus {
   if (dbStatus === "needs_supplement") return "returned";
+  if (dbStatus === "pending_finance") return "pending_cashier";
   if (
-    dbStatus === "pending_finance" ||
+    dbStatus === "pending_cashier" ||
+    dbStatus === "pending_finance_review" ||
     dbStatus === "pending_review" ||
     dbStatus === "confirmed" ||
     dbStatus === "returned" ||
@@ -118,8 +121,26 @@ function toSimpleTakeoverStatus(dbStatus: string): SimpleTakeoverStatus {
   return "draft";
 }
 
-function toDbTakeoverStatusFilter(status: string): string {
-  return status === "returned" ? "needs_supplement" : status;
+function toDbTakeoverStatusWhere(status: string): Prisma.ContractTakeoverWhereInput {
+  if (status === "returned") return { takeoverStatus: "needs_supplement" };
+  if (status === "pending_cashier") return { takeoverStatus: { in: ["pending_cashier", "pending_finance"] } };
+  return { takeoverStatus: status };
+}
+
+function isTakeoverChainParticipant(
+  takeover: Pick<
+    ContractTakeover,
+    "createdByUserId" | "submittedByUserId" | "cashierFilledByUserId" | "historicalBalanceConfirmedByUserId" | "confirmedByUserId"
+  >,
+  actor: string
+): boolean {
+  return (
+    takeover.createdByUserId === actor ||
+    takeover.submittedByUserId === actor ||
+    takeover.cashierFilledByUserId === actor ||
+    takeover.historicalBalanceConfirmedByUserId === actor ||
+    takeover.confirmedByUserId === actor
+  );
 }
 
 function codeCollision(error: unknown) {
@@ -407,18 +428,36 @@ function parseSignedDate(dateStr: string): Date {
   return parsed;
 }
 
-function parseOpeningAmounts(body: Record<string, unknown>, fallback?: SimpleTakeoverMetadata) {
+function parseApplicantOpeningAmounts(body: Record<string, unknown>, fallback?: SimpleTakeoverMetadata) {
   try {
     const historicalSettledYuan = body.historicalSettledYuan === undefined
       ? (fallback?.historicalSettledYuan ?? 0)
       : normalizeNonNegativeYuan(body.historicalSettledYuan, "接管前历史已结算金额");
-    const historicalPaidYuan = body.historicalPaidYuan === undefined
-      ? (fallback?.historicalPaidYuan ?? 0)
-      : normalizeNonNegativeYuan(body.historicalPaidYuan, "接管前历史已付金额");
-    return { historicalSettledYuan, historicalPaidYuan };
+    if (body.historicalPaidYuan !== undefined && body.historicalPaidYuan !== null && body.historicalPaidYuan !== "") {
+      const requestedPaid = normalizeNonNegativeYuan(body.historicalPaidYuan, "接管前历史已付/已收金额");
+      if (requestedPaid > 0) {
+        throw new BadRequestException("合同经办人不可填写期初已付/已收金额，提交后将由出纳专岗填写");
+      }
+    }
+    return { historicalSettledYuan, historicalPaidYuan: 0 };
   } catch (error) {
+    if (error instanceof BadRequestException) throw error;
     throw new BadRequestException(error instanceof Error ? error.message : "历史期初金额格式不正确");
   }
+}
+
+function extractConfirmationPassword(body: Record<string, unknown>): string | undefined {
+  if (typeof body.confirmationPassword === "string" && body.confirmationPassword.trim()) {
+    return body.confirmationPassword;
+  }
+  if (typeof body.password === "string" && body.password.trim()) {
+    return body.password;
+  }
+  return typeof body.confirmationPassword === "string"
+    ? body.confirmationPassword
+    : typeof body.password === "string"
+      ? body.password
+      : undefined;
 }
 
 @Injectable()
@@ -451,7 +490,7 @@ export class ContractSimpleTakeoverService {
       ? { takeoverStatus: { notIn: ["abandoned", "voided"] } }
       : statusFilter === "ended" || statusFilter === "abandoned"
         ? { takeoverStatus: { in: ["abandoned", "voided"] } }
-        : { takeoverStatus: toDbTakeoverStatusFilter(statusFilter) };
+        : toDbTakeoverStatusWhere(statusFilter);
     const takeovers = await this.prisma.contractTakeover.findMany({
       where: {
         projectId: { in: projectIds },
@@ -463,6 +502,15 @@ export class ContractSimpleTakeoverService {
 
     const isSuperAdmin = await isActiveSuperAdmin(this.prisma, actor);
 
+    const userIdsToLoad = Array.from(
+      new Set(
+        takeovers.flatMap(item => [
+          item.createdByUserId,
+          ...(item.cashierFilledByUserId ? [item.cashierFilledByUserId] : []),
+          ...(item.historicalBalanceConfirmedByUserId ? [item.historicalBalanceConfirmedByUserId] : [])
+        ])
+      )
+    );
     const [projects, contracts, versions, users, pendingCorrections] = await Promise.all([
       this.prisma.project.findMany({
         where: { id: { in: Array.from(new Set(takeovers.map(item => item.projectId))) } },
@@ -475,7 +523,7 @@ export class ContractSimpleTakeoverService {
         where: { id: { in: takeovers.map(item => item.contractVersionId) } }
       }),
       this.prisma.user.findMany({
-        where: { id: { in: Array.from(new Set(takeovers.map(item => item.createdByUserId))) } },
+        where: { id: { in: userIdsToLoad } },
         select: { id: true, name: true }
       }),
       typeof this.prisma.contractTakeoverCorrection?.findMany === "function"
@@ -520,6 +568,7 @@ export class ContractSimpleTakeoverService {
       }
       if (
         !isSuperAdmin &&
+        !isTakeoverChainParticipant(takeover, actor) &&
         !roles.some(role => (HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS as readonly string[]).includes(role))
       ) {
         continue;
@@ -532,12 +581,17 @@ export class ContractSimpleTakeoverService {
         EDITABLE_TAKEOVER_STATUSES.has(takeover.takeoverStatus) &&
         takeover.createdByUserId === actor &&
         canPerform("contract.create", roles as never);
+      const canCashierFill = !isSuperAdmin &&
+        (takeover.takeoverStatus === "pending_cashier" || takeover.takeoverStatus === "pending_finance") &&
+        canPerform("contract.takeover.cashier.submit", roles as never);
       const canFinanceReview = !isSuperAdmin &&
-        takeover.takeoverStatus === "pending_finance" &&
+        takeover.takeoverStatus === "pending_finance_review" &&
+        Boolean(takeover.cashierFilledAt) &&
         canPerform("contract.takeover.finance_facts.confirm", roles as never);
-      const canReview = !isSuperAdmin &&
+      const canContractReview = !isSuperAdmin &&
         takeover.takeoverStatus === "pending_review" &&
         canPerform("contract.archive.confirm", roles as never);
+      const canReview = canContractReview;
       const pristine = isPristineSimpleTakeoverDraft(takeover);
       const isCreator = !isSuperAdmin && takeover.createdByUserId === actor && canPerform("contract.create", roles as never);
       const canDeleteDraft = pristine && isCreator;
@@ -584,10 +638,18 @@ export class ContractSimpleTakeoverService {
         abandonReason: takeover.abandonReason ?? null,
         abandonedAt: takeover.abandonedAt?.toISOString() ?? null,
         createdByName: userNameById.get(takeover.createdByUserId) ?? "",
+        cashierFilledByName: takeover.cashierFilledByUserId ? (userNameById.get(takeover.cashierFilledByUserId) ?? null) : null,
+        cashierFilledAt: takeover.cashierFilledAt?.toISOString() ?? null,
+        cashierNote: takeover.cashierNote ?? null,
+        financeReviewedByName: takeover.historicalBalanceConfirmedByUserId ? (userNameById.get(takeover.historicalBalanceConfirmedByUserId) ?? null) : null,
+        financeReviewedAt: takeover.historicalBalanceConfirmedAt?.toISOString() ?? null,
+        financeReviewNote: takeover.financeReviewNote ?? null,
         canEdit,
         canDeleteDraft,
         canAbandon,
+        canCashierFill,
         canFinanceReview,
+        canContractReview,
         canReview,
         pendingOpeningPaidCorrectionCount: pendingCorrectionCountByTakeover.get(takeover.id) ?? 0,
         canReviewOpeningPaidCorrection:
@@ -669,7 +731,7 @@ export class ContractSimpleTakeoverService {
     if (!projectId || !simpleText(rawForm.contractName)) {
       throw new BadRequestException("请选择所属项目并填写合同名称");
     }
-    const opening = parseOpeningAmounts(body);
+    const opening = parseApplicantOpeningAmounts(body);
     try {
       return await this.prisma.$transaction(async tx => {
         if (await isActiveSuperAdmin(tx, actor)) {
@@ -798,7 +860,7 @@ export class ContractSimpleTakeoverService {
   async get(takeoverId: string, actor: string) {
     return this.prisma.$transaction(async tx => {
       const scope = await this.loadScope(tx, takeoverId);
-      await this.assertCanRead(scope.takeover.projectId, actor);
+      await this.assertCanRead(scope.takeover.projectId, actor, scope.takeover);
       return this.snapshot(tx, scope, actor);
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   }
@@ -830,7 +892,7 @@ export class ContractSimpleTakeoverService {
         );
         if (body.notionBill !== undefined) syncBillTerms(form, notionBill);
 
-        const opening = parseOpeningAmounts(body, currentMeta);
+        const opening = parseApplicantOpeningAmounts(body, currentMeta);
         const persistedTypeKey = toPersistedTakeoverContractTypeKey(
           rawTypeKey || currentMeta.originalContractTypeKey || form.contractTypeKey,
           form.contractRelationship
@@ -888,8 +950,11 @@ export class ContractSimpleTakeoverService {
           data: {
             signedAt,
             historicalSettledCents: yuanToExactCentsBigInt(opening.historicalSettledYuan),
-            historicalPaidCents: yuanToExactCentsBigInt(opening.historicalPaidYuan),
-            historicalAdvancePaidCents: 0n
+            historicalPaidCents: 0n,
+            historicalAdvancePaidCents: 0n,
+            cashierFilledByUserId: null,
+            cashierFilledAt: null,
+            cashierNote: null
           }
         });
 
@@ -1053,7 +1118,7 @@ export class ContractSimpleTakeoverService {
   async readSignedScan(takeoverId: string, actor: string, fileId: string) {
     const result = await this.prisma.$transaction(async tx => {
       const scope = await this.loadScope(tx, takeoverId);
-      await this.assertCanRead(scope.takeover.projectId, actor);
+      await this.assertCanRead(scope.takeover.projectId, actor, scope.takeover);
       const draft = recordValue(scope.version.draftData);
       const meta = normalizeSimpleTakeoverMetadata(draft[SIMPLE_TAKEOVER_KEY]);
       if (!meta.signedScanIds.includes(fileId)) {
@@ -1269,11 +1334,17 @@ export class ContractSimpleTakeoverService {
       const updatedTakeover = await tx.contractTakeover.update({
         where: { id: scope.takeover.id },
         data: {
-          takeoverStatus: "pending_finance",
+          takeoverStatus: "pending_cashier",
           submittedByUserId: actor,
           submittedAt: now,
+          historicalPaidCents: 0n,
+          historicalAdvancePaidCents: 0n,
+          cashierFilledByUserId: null,
+          cashierFilledAt: null,
+          cashierNote: null,
           historicalBalanceConfirmedByUserId: null,
           historicalBalanceConfirmedAt: null,
+          financeReviewNote: null,
           reviewComment: null
         }
       });
@@ -1287,65 +1358,78 @@ export class ContractSimpleTakeoverService {
           contractId: scope.contract.id,
           contractName: scope.contract.name,
           signedScanCount: snap.signedScans.length,
-          nextStatus: "pending_finance"
+          nextStatus: "pending_cashier"
         }
       });
-      const financeReviewers = await this.loadFinanceReviewers(tx, scope.takeover.projectId);
-      if (this.independentNotices && financeReviewers.length > 0) {
+      const cashierReviewers = await this.loadCashierReviewers(tx, scope.takeover.projectId);
+      if (this.independentNotices && cashierReviewers.length > 0) {
         await this.independentNotices.queueDuty(tx, {
           domain: "fund_ledger",
           reviewKind: "contract_simple_takeover_finance",
           businessId: scope.takeover.id,
-          recipientUserIds: financeReviewers.map(reviewer => reviewer.id),
+          recipientUserIds: cashierReviewers.map(reviewer => reviewer.id),
           actorUserId: actor,
-          eventKey: `submit:${now.toISOString()}`
+          eventKey: `submit:${now.toISOString()}`,
+          stage: "cashier"
         });
       }
       const updatedSnapshot = await this.snapshot(tx, { ...scope, takeover: updatedTakeover }, actor);
-      return { snapshot: updatedSnapshot, financeReviewers };
+      return { snapshot: updatedSnapshot, cashierReviewers };
     });
 
-    if (this.independentNotices && result.financeReviewers.length > 0) {
+    if (this.independentNotices && result.cashierReviewers.length > 0) {
       void this.independentNotices.afterCommit();
     }
     return result.snapshot;
   }
 
-  async financeConfirm(takeoverId: string, actor: string, input: unknown) {
+  async cashierSubmit(takeoverId: string, actor: string, input: unknown) {
     const body = input && typeof input === "object" && !Array.isArray(input) ? recordValue(input) : {};
+    const cashierNote = simpleText(body.note) || null;
+    const confirmationPassword = extractConfirmationPassword(body);
+
     const result = await this.prisma.$transaction(async tx => {
-      const { scope, roles } = await this.lockPendingFinanceForFinanceWithRoles(tx, takeoverId, actor);
+      const { scope, roles } = await this.lockPendingCashierForCashierWithRoles(tx, takeoverId, actor);
+      if (body.historicalSettledYuan !== undefined) {
+        throw new BadRequestException("出纳仅可填写期初已付/已收金额，不可修改历史已结算金额");
+      }
+      if (body.historicalPaidYuan === undefined || body.historicalPaidYuan === null || body.historicalPaidYuan === "") {
+        throw new BadRequestException("请明确填写期初已付/已收金额（如接管前确无历史收付，请填 0）");
+      }
+      let historicalPaidYuan: number;
+      try {
+        historicalPaidYuan = normalizeNonNegativeYuan(body.historicalPaidYuan, "接管前历史已付/已收金额");
+      } catch (error) {
+        throw new BadRequestException(error instanceof Error ? error.message : "期初已付/已收金额格式不正确");
+      }
       const draft = recordValue(scope.version.draftData);
       const meta = normalizeSimpleTakeoverMetadata(draft[SIMPLE_TAKEOVER_KEY]);
       const form = this.readForm(scope.contract, scope.version, draft);
       await this.assertTakeoverRelationshipAllowed(tx, scope.contract.projectId, form.contractRelationship);
-      const opening = parseOpeningAmounts(body, meta);
       const persistedTypeKey = toPersistedTakeoverContractTypeKey(
         meta.originalContractTypeKey || scope.contract.contractTypeKey || form.contractTypeKey,
         form.contractRelationship
       );
+      const frozenSettledYuan = Number(scope.takeover.historicalSettledCents) / 100;
       assertOpeningAmountsValid(
         persistedTypeKey,
         form.amountYuan,
-        opening.historicalSettledYuan,
-        opening.historicalPaidYuan,
+        frozenSettledYuan,
+        historicalPaidYuan,
         form.contractRelationship === "upward"
       );
-      const approvedRoleKey: RoleKey =
-        (["finance_director", "finance_accountant", "finance_staff"] as const).find(role => roles.includes(role)) ??
-        "finance_staff";
       const reviewAuth = await this.verifyConfirmationAuth(tx, {
         actor,
         applicantUserId: scope.takeover.createdByUserId,
         roles,
-        approvedRoleKey,
-        confirmationPassword: body.confirmationPassword,
+        approvedRoleKey: "finance_staff",
+        confirmationPassword,
         selfReviewReason: body.selfReviewReason
       });
       const nextMeta: SimpleTakeoverMetadata = {
         ...meta,
-        historicalSettledYuan: opening.historicalSettledYuan,
-        historicalPaidYuan: opening.historicalPaidYuan
+        historicalSettledYuan: frozenSettledYuan,
+        historicalPaidYuan
       };
       const now = new Date();
       const updatedVersion = await tx.contractVersion.update({
@@ -1358,12 +1442,154 @@ export class ContractSimpleTakeoverService {
       const updatedTakeover = await tx.contractTakeover.update({
         where: { id: scope.takeover.id },
         data: {
-          takeoverStatus: "pending_review",
-          historicalSettledCents: yuanToExactCentsBigInt(opening.historicalSettledYuan),
-          historicalPaidCents: yuanToExactCentsBigInt(opening.historicalPaidYuan),
+          takeoverStatus: "pending_finance_review",
+          historicalPaidCents: yuanToExactCentsBigInt(historicalPaidYuan),
           historicalAdvancePaidCents: 0n,
+          cashierFilledByUserId: actor,
+          cashierFilledAt: now,
+          cashierNote,
+          historicalBalanceConfirmedByUserId: null,
+          historicalBalanceConfirmedAt: null,
+          financeReviewNote: null,
+          reviewComment: null
+        }
+      });
+      await this.audit.record(tx, {
+        actorUserId: actor,
+        action: "contract_takeover.simple.cashier_submit",
+        businessType: "contract_takeover",
+        businessId: scope.takeover.id,
+        metadata: {
+          historicalSettledYuan: frozenSettledYuan,
+          historicalPaidYuan,
+          cashierNote,
+          selfReviewed: reviewAuth.isSelfReview,
+          ...(reviewAuth.isSelfReview ? { selfReviewReason: reviewAuth.metadata.selfReviewReason } : {})
+        }
+      });
+      const financeDirectors = await this.loadFinanceDirectors(tx, scope.takeover.projectId);
+      if (this.independentNotices && financeDirectors.length > 0) {
+        await this.independentNotices.queueDuty(tx, {
+          domain: "fund_ledger",
+          reviewKind: "contract_simple_takeover_finance",
+          businessId: scope.takeover.id,
+          recipientUserIds: financeDirectors.map(director => director.id),
+          actorUserId: actor,
+          eventKey: `cashier_submit:${now.toISOString()}`,
+          stage: "finance_review"
+        });
+      }
+      const updatedSnapshot = await this.snapshot(
+        tx,
+        { ...scope, version: updatedVersion, takeover: updatedTakeover },
+        actor
+      );
+      return { snapshot: updatedSnapshot, financeDirectors };
+    });
+
+    if (this.independentNotices && result.financeDirectors.length > 0) {
+      void this.independentNotices.afterCommit();
+    }
+    return result.snapshot;
+  }
+
+  async cashierReject(takeoverId: string, actor: string, rawReason: unknown) {
+    const reason = simpleText(rawReason);
+    if (!reason) throw new BadRequestException("退回修改时请填写退回原因");
+    const result = await this.prisma.$transaction(async tx => {
+      const { scope } = await this.lockPendingCashierForCashierWithRoles(tx, takeoverId, actor);
+      const now = new Date();
+      const updatedTakeover = await tx.contractTakeover.update({
+        where: { id: scope.takeover.id },
+        data: {
+          takeoverStatus: "needs_supplement",
+          historicalPaidCents: 0n,
+          historicalAdvancePaidCents: 0n,
+          cashierFilledByUserId: null,
+          cashierFilledAt: null,
+          cashierNote: null,
+          historicalBalanceConfirmedByUserId: null,
+          historicalBalanceConfirmedAt: null,
+          financeReviewNote: null,
+          reviewComment: reason
+        }
+      });
+      await this.audit.record(tx, {
+        actorUserId: actor,
+        action: "contract_takeover.simple.cashier_reject",
+        businessType: "contract_takeover",
+        businessId: scope.takeover.id,
+        metadata: { reason, returnTarget: "applicant" }
+      });
+      const recipientId = scope.takeover.submittedByUserId ?? scope.takeover.createdByUserId;
+      let noticeQueued = false;
+      if (this.independentNotices && recipientId) {
+        noticeQueued = await this.independentNotices.queueRejection(tx, {
+          domain: "contract",
+          reviewKind: "contract_simple_takeover_finance",
+          businessId: scope.takeover.id,
+          recipientUserId: recipientId,
+          actorUserId: actor,
+          eventKey: `cashier_reject:${now.toISOString()}`
+        });
+      }
+      return {
+        snapshot: await this.snapshot(tx, { ...scope, takeover: updatedTakeover }, actor),
+        noticeQueued
+      };
+    });
+    if (this.independentNotices && result.noticeQueued) {
+      void this.independentNotices.afterCommit();
+    }
+    return result.snapshot;
+  }
+
+  async financeConfirm(takeoverId: string, actor: string, input: unknown) {
+    const body = input && typeof input === "object" && !Array.isArray(input) ? recordValue(input) : {};
+    const financeReviewNote = simpleText(body.note) || null;
+    const confirmationPassword = extractConfirmationPassword(body);
+
+    const result = await this.prisma.$transaction(async tx => {
+      const { scope, roles } = await this.lockPendingFinanceReviewForDirectorWithRoles(tx, takeoverId, actor);
+      if (body.historicalSettledYuan !== undefined || body.historicalPaidYuan !== undefined) {
+        throw new BadRequestException("财务主管复核不可修改历史结算金额或期初已付/已收金额，如需调整请退回出纳或经办人");
+      }
+      if (!scope.takeover.cashierFilledAt) {
+        throw new ConflictException("出纳尚未填写期初已付/已收金额，财务主管不可直接复核通过");
+      }
+      const draft = recordValue(scope.version.draftData);
+      const meta = normalizeSimpleTakeoverMetadata(draft[SIMPLE_TAKEOVER_KEY]);
+      const form = this.readForm(scope.contract, scope.version, draft);
+      await this.assertTakeoverRelationshipAllowed(tx, scope.contract.projectId, form.contractRelationship);
+      const persistedTypeKey = toPersistedTakeoverContractTypeKey(
+        meta.originalContractTypeKey || scope.contract.contractTypeKey || form.contractTypeKey,
+        form.contractRelationship
+      );
+      const frozenSettledYuan = Number(scope.takeover.historicalSettledCents) / 100;
+      const frozenPaidYuan = totalHistoricalPaidYuanFromTakeover(scope.takeover);
+      assertOpeningAmountsValid(
+        persistedTypeKey,
+        form.amountYuan,
+        frozenSettledYuan,
+        frozenPaidYuan,
+        form.contractRelationship === "upward"
+      );
+      const reviewAuth = await this.verifyConfirmationAuth(tx, {
+        actor,
+        applicantUserId: scope.takeover.createdByUserId,
+        roles,
+        approvedRoleKey: "finance_director",
+        confirmationPassword,
+        selfReviewReason: body.selfReviewReason
+      });
+      const now = new Date();
+      const updatedTakeover = await tx.contractTakeover.update({
+        where: { id: scope.takeover.id },
+        data: {
+          takeoverStatus: "pending_review",
           historicalBalanceConfirmedByUserId: actor,
           historicalBalanceConfirmedAt: now,
+          financeReviewNote,
           reviewComment: null
         }
       });
@@ -1373,8 +1599,11 @@ export class ContractSimpleTakeoverService {
         businessType: "contract_takeover",
         businessId: scope.takeover.id,
         metadata: {
-          historicalSettledYuan: opening.historicalSettledYuan,
-          historicalPaidYuan: opening.historicalPaidYuan,
+          historicalSettledYuan: frozenSettledYuan,
+          historicalPaidYuan: frozenPaidYuan,
+          financeReviewNote,
+          cashierFilledByUserId: scope.takeover.cashierFilledByUserId,
+          cashierFilledAt: scope.takeover.cashierFilledAt.toISOString(),
           selfReviewed: reviewAuth.isSelfReview,
           ...(reviewAuth.isSelfReview ? { selfReviewReason: reviewAuth.metadata.selfReviewReason } : {})
         }
@@ -1392,7 +1621,7 @@ export class ContractSimpleTakeoverService {
       }
       const updatedSnapshot = await this.snapshot(
         tx,
-        { ...scope, version: updatedVersion, takeover: updatedTakeover },
+        { ...scope, takeover: updatedTakeover },
         actor
       );
       return { snapshot: updatedSnapshot, directors };
@@ -1404,61 +1633,214 @@ export class ContractSimpleTakeoverService {
     return result.snapshot;
   }
 
-  async financeReject(takeoverId: string, actor: string, rawReason: unknown) {
-    const reason = simpleText(rawReason);
+  async financeReject(
+    takeoverId: string,
+    actor: string,
+    rawInput: unknown
+  ) {
+    const parsed = typeof rawInput === "string"
+      ? { reason: rawInput, returnTarget: "cashier" as const }
+      : recordValue(rawInput);
+    const reason = simpleText(parsed.reason);
     if (!reason) throw new BadRequestException("退回修改时请填写退回原因");
-    return this.prisma.$transaction(async tx => {
-      const scope = await this.lockPendingFinanceForFinance(tx, takeoverId, actor);
+    const rawTarget = simpleText(parsed.returnTarget);
+    const returnTarget: "cashier" | "applicant" = rawTarget === "applicant" ? "applicant" : "cashier";
+    if (rawTarget && rawTarget !== "cashier" && rawTarget !== "applicant") {
+      throw new BadRequestException("退回目标仅支持退回出纳或退回合同经办人");
+    }
+
+    const result = await this.prisma.$transaction(async tx => {
+      const { scope } = await this.lockPendingFinanceReviewForDirectorWithRoles(tx, takeoverId, actor);
+      const previousCashierId = scope.takeover.cashierFilledByUserId;
+      const now = new Date();
       const updatedTakeover = await tx.contractTakeover.update({
         where: { id: scope.takeover.id },
-        data: {
-          takeoverStatus: "needs_supplement",
-          historicalBalanceConfirmedByUserId: null,
-          historicalBalanceConfirmedAt: null,
-          reviewComment: reason
-        }
+        data: returnTarget === "cashier"
+          ? {
+              takeoverStatus: "pending_cashier",
+              cashierFilledAt: null,
+              historicalBalanceConfirmedByUserId: null,
+              historicalBalanceConfirmedAt: null,
+              financeReviewNote: null,
+              reviewComment: reason
+            }
+          : {
+              takeoverStatus: "needs_supplement",
+              historicalPaidCents: 0n,
+              historicalAdvancePaidCents: 0n,
+              cashierFilledByUserId: null,
+              cashierFilledAt: null,
+              cashierNote: null,
+              historicalBalanceConfirmedByUserId: null,
+              historicalBalanceConfirmedAt: null,
+              financeReviewNote: null,
+              reviewComment: reason
+            }
       });
       await this.audit.record(tx, {
         actorUserId: actor,
         action: "contract_takeover.simple.finance_reject",
         businessType: "contract_takeover",
         businessId: scope.takeover.id,
-        metadata: { reason }
+        metadata: { reason, returnTarget }
       });
-      return this.snapshot(tx, { ...scope, takeover: updatedTakeover }, actor);
+      let noticeQueued = false;
+      if (this.independentNotices) {
+        if (returnTarget === "cashier") {
+          if (previousCashierId) {
+            const rejectedQueued = await this.independentNotices.queueRejection(tx, {
+              domain: "fund_ledger",
+              reviewKind: "contract_simple_takeover_finance",
+              businessId: scope.takeover.id,
+              recipientUserId: previousCashierId,
+              actorUserId: actor,
+              eventKey: `finance_reject_cashier:${now.toISOString()}`
+            });
+            noticeQueued = noticeQueued || rejectedQueued;
+          }
+          const cashiers = await this.loadCashierReviewers(tx, scope.takeover.projectId);
+          if (cashiers.length > 0) {
+            const dutyQueued = await this.independentNotices.queueDuty(tx, {
+              domain: "fund_ledger",
+              reviewKind: "contract_simple_takeover_finance",
+              businessId: scope.takeover.id,
+              recipientUserIds: cashiers.map(c => c.id),
+              actorUserId: actor,
+              eventKey: `finance_return_cashier:${now.toISOString()}`,
+              stage: "cashier"
+            });
+            noticeQueued = noticeQueued || dutyQueued;
+          }
+        } else {
+          const applicantId = scope.takeover.submittedByUserId ?? scope.takeover.createdByUserId;
+          if (applicantId) {
+            noticeQueued = await this.independentNotices.queueRejection(tx, {
+              domain: "contract",
+              reviewKind: "contract_simple_takeover_finance",
+              businessId: scope.takeover.id,
+              recipientUserId: applicantId,
+              actorUserId: actor,
+              eventKey: `finance_reject_applicant:${now.toISOString()}`
+            });
+          }
+        }
+      }
+      return {
+        snapshot: await this.snapshot(tx, { ...scope, takeover: updatedTakeover }, actor),
+        noticeQueued
+      };
     });
+    if (this.independentNotices && result.noticeQueued) {
+      void this.independentNotices.afterCommit();
+    }
+    return result.snapshot;
   }
 
-  async rejectReview(takeoverId: string, actor: string, rawReason: unknown) {
-    const reason = simpleText(rawReason);
+  async rejectReview(takeoverId: string, actor: string, rawInput: unknown) {
+    const parsed = typeof rawInput === "string"
+      ? { reason: rawInput, returnTarget: "applicant" as const }
+      : recordValue(rawInput);
+    const reason = simpleText(parsed.reason);
     if (!reason) throw new BadRequestException("退回修改时请填写退回原因");
-    return this.prisma.$transaction(async tx => {
+    const rawTarget = simpleText(parsed.returnTarget);
+    const returnTarget: "applicant" | "cashier" = rawTarget === "cashier" ? "cashier" : "applicant";
+    if (rawTarget && rawTarget !== "applicant" && rawTarget !== "cashier") {
+      throw new BadRequestException("退回目标仅支持退回合同经办人或退回出纳");
+    }
+
+    const result = await this.prisma.$transaction(async tx => {
       const scope = await this.lockPendingReviewForDirector(tx, takeoverId, actor);
+      const previousCashierId = scope.takeover.cashierFilledByUserId;
+      const now = new Date();
       const updatedTakeover = await tx.contractTakeover.update({
         where: { id: scope.takeover.id },
-        data: {
-          takeoverStatus: "needs_supplement",
-          historicalBalanceConfirmedByUserId: null,
-          historicalBalanceConfirmedAt: null,
-          reviewComment: reason
-        }
+        data: returnTarget === "cashier"
+          ? {
+              takeoverStatus: "pending_cashier",
+              cashierFilledAt: null,
+              historicalBalanceConfirmedByUserId: null,
+              historicalBalanceConfirmedAt: null,
+              financeReviewNote: null,
+              reviewComment: reason
+            }
+          : {
+              takeoverStatus: "needs_supplement",
+              historicalPaidCents: 0n,
+              historicalAdvancePaidCents: 0n,
+              cashierFilledByUserId: null,
+              cashierFilledAt: null,
+              cashierNote: null,
+              historicalBalanceConfirmedByUserId: null,
+              historicalBalanceConfirmedAt: null,
+              financeReviewNote: null,
+              reviewComment: reason
+            }
       });
       await this.audit.record(tx, {
         actorUserId: actor,
         action: "contract_takeover.simple.reject_review",
         businessType: "contract_takeover",
         businessId: scope.takeover.id,
-        metadata: { reason }
+        metadata: { reason, returnTarget }
       });
-      return this.snapshot(tx, { ...scope, takeover: updatedTakeover }, actor);
+      let noticeQueued = false;
+      if (this.independentNotices) {
+        if (returnTarget === "cashier") {
+          if (previousCashierId) {
+            const rejectedQueued = await this.independentNotices.queueRejection(tx, {
+              domain: "fund_ledger",
+              reviewKind: "contract_simple_takeover_review",
+              businessId: scope.takeover.id,
+              recipientUserId: previousCashierId,
+              actorUserId: actor,
+              eventKey: `director_reject_cashier:${now.toISOString()}`
+            });
+            noticeQueued = noticeQueued || rejectedQueued;
+          }
+          const cashiers = await this.loadCashierReviewers(tx, scope.takeover.projectId);
+          if (cashiers.length > 0) {
+            const dutyQueued = await this.independentNotices.queueDuty(tx, {
+              domain: "fund_ledger",
+              reviewKind: "contract_simple_takeover_finance",
+              businessId: scope.takeover.id,
+              recipientUserIds: cashiers.map(c => c.id),
+              actorUserId: actor,
+              eventKey: `director_return_cashier:${now.toISOString()}`,
+              stage: "cashier"
+            });
+            noticeQueued = noticeQueued || dutyQueued;
+          }
+        } else {
+          const applicantId = scope.takeover.submittedByUserId ?? scope.takeover.createdByUserId;
+          if (applicantId) {
+            noticeQueued = await this.independentNotices.queueRejection(tx, {
+              domain: "contract",
+              reviewKind: "contract_simple_takeover_review",
+              businessId: scope.takeover.id,
+              recipientUserId: applicantId,
+              actorUserId: actor,
+              eventKey: `director_reject_applicant:${now.toISOString()}`
+            });
+          }
+        }
+      }
+      return {
+        snapshot: await this.snapshot(tx, { ...scope, takeover: updatedTakeover }, actor),
+        noticeQueued
+      };
     });
+    if (this.independentNotices && result.noticeQueued) {
+      void this.independentNotices.afterCommit();
+    }
+    return result.snapshot;
   }
 
   async approveReview(
     takeoverId: string,
     actor: string,
-    input: { confirmationPassword?: string; selfReviewReason?: string } = {}
+    input: { password?: string; confirmationPassword?: string; selfReviewReason?: string } = {}
   ) {
+    const confirmationPassword = extractConfirmationPassword(recordValue(input));
     let uploadedEvidenceFileId: string | null = null;
     let evidenceFileBound = false;
     if (await isActiveSuperAdmin(this.prisma, actor)) {
@@ -1499,7 +1881,7 @@ export class ContractSimpleTakeoverService {
           applicantUserId: preTakeover.createdByUserId,
           roles: preRoles,
           approvedRoleKey: "contract_director",
-          confirmationPassword: input.confirmationPassword,
+          confirmationPassword,
           selfReviewReason: input.selfReviewReason
         });
         verifiedApplicantId = preTakeover.createdByUserId;
@@ -1608,7 +1990,7 @@ export class ContractSimpleTakeoverService {
                     applicantUserId: scope.takeover.createdByUserId,
                     roles,
                     approvedRoleKey: "contract_director",
-                    confirmationPassword: input.confirmationPassword,
+                    confirmationPassword,
                     selfReviewReason: input.selfReviewReason
                   });
             verifiedAuth = reviewAuth;
@@ -2328,11 +2710,27 @@ export class ContractSimpleTakeoverService {
     return scope;
   }
 
-  private async lockPendingFinanceForFinance(tx: Tx, takeoverId: string, actor: string): Promise<TakeoverScope> {
-    return (await this.lockPendingFinanceForFinanceWithRoles(tx, takeoverId, actor)).scope;
+  private async lockPendingCashierForCashierWithRoles(
+    tx: Tx,
+    takeoverId: string,
+    actor: string
+  ): Promise<{ scope: TakeoverScope; roles: string[] }> {
+    await tx.$queryRaw(Prisma.sql`SELECT 1 FROM "ContractTakeover" WHERE id = ${takeoverId} FOR UPDATE`);
+    const scope = await this.loadScope(tx, takeoverId);
+    if (await isActiveSuperAdmin(tx, actor)) {
+      throw new ForbiddenException("技术管理员账号不得办理或审批历史合同接管");
+    }
+    const roles = await this.visibility.effectiveRoleKeys(actor, scope.takeover.projectId);
+    if (!canPerform("contract.takeover.cashier.submit", roles as never)) {
+      throw new ForbiddenException("只有出纳（财务专员）可以填写历史合同期初已付/已收金额");
+    }
+    if (scope.takeover.takeoverStatus !== "pending_cashier" && scope.takeover.takeoverStatus !== "pending_finance") {
+      throw new ConflictException("当前历史合同不在待出纳填写期初已付状态，请刷新后核对");
+    }
+    return { scope, roles };
   }
 
-  private async lockPendingFinanceForFinanceWithRoles(
+  private async lockPendingFinanceReviewForDirectorWithRoles(
     tx: Tx,
     takeoverId: string,
     actor: string
@@ -2344,10 +2742,10 @@ export class ContractSimpleTakeoverService {
     }
     const roles = await this.visibility.effectiveRoleKeys(actor, scope.takeover.projectId);
     if (!canPerform("contract.takeover.finance_facts.confirm", roles as never)) {
-      throw new ForbiddenException("只有财务专员或财务主管可以核对历史合同期初金额");
+      throw new ForbiddenException("只有财务主管可以审批复核历史合同期初金额");
     }
-    if (scope.takeover.takeoverStatus !== "pending_finance") {
-      throw new ConflictException("当前历史合同不在待财务核对状态，请刷新后核对");
+    if (scope.takeover.takeoverStatus !== "pending_finance_review") {
+      throw new ConflictException("当前历史合同不在待财务主管复核状态，请刷新后核对");
     }
     return { scope, roles };
   }
@@ -2376,7 +2774,17 @@ export class ContractSimpleTakeoverService {
     return (await this.lockPendingReviewForDirectorWithRoles(tx, takeoverId, actor)).scope;
   }
 
-  private async assertCanRead(projectId: string, actor: string) {
+  private async assertCanRead(
+    projectId: string,
+    actor: string,
+    takeover?: Pick<
+      ContractTakeover,
+      "createdByUserId" | "submittedByUserId" | "cashierFilledByUserId" | "historicalBalanceConfirmedByUserId" | "confirmedByUserId"
+    >
+  ) {
+    if (takeover && isTakeoverChainParticipant(takeover, actor)) {
+      return;
+    }
     const [roles, isSuperAdmin] = await Promise.all([
       this.visibility.effectiveRoleKeys(actor, projectId),
       isActiveSuperAdmin(this.prisma, actor)
@@ -2739,10 +3147,9 @@ export class ContractSimpleTakeoverService {
     return `${prefix}${String(max + 1).padStart(3, "0")}`;
   }
 
-  private async loadFinanceReviewers(tx: Tx, projectId: string) {
-    const financeRoleKeys = ["finance_accountant", "finance_staff"];
+  private async loadUsersByRoles(tx: Tx, projectId: string, roleKeys: readonly string[]) {
     const positions = await tx.position.findMany({
-      where: { key: { in: financeRoleKeys } },
+      where: { key: { in: [...roleKeys] } },
       select: { id: true }
     });
     const [assignments, projectMembers] = await Promise.all([
@@ -2757,7 +3164,7 @@ export class ContractSimpleTakeoverService {
         : Promise.resolve([]),
       typeof tx.projectMember?.findMany === "function"
         ? tx.projectMember.findMany({
-            where: { projectId, positionKey: { in: financeRoleKeys } },
+            where: { projectId, positionKey: { in: [...roleKeys] } },
             select: { userId: true }
           })
         : Promise.resolve([])
@@ -2770,6 +3177,14 @@ export class ContractSimpleTakeoverService {
       where: { id: { in: userIds }, isActive: true },
       select: { id: true, name: true, phone: true }
     });
+  }
+
+  private async loadCashierReviewers(tx: Tx, projectId: string) {
+    return this.loadUsersByRoles(tx, projectId, ["finance_staff"]);
+  }
+
+  private async loadFinanceDirectors(tx: Tx, projectId: string) {
+    return this.loadUsersByRoles(tx, projectId, ["finance_director"]);
   }
 
   private async loadContractDirectors(tx: Tx) {
@@ -2791,7 +3206,7 @@ export class ContractSimpleTakeoverService {
     const meta = normalizeSimpleTakeoverMetadata(draft[SIMPLE_TAKEOVER_KEY]);
     const form = this.readForm(contract, version, draft);
     const notionBill = normalizeNotionBill(draft[NOTION_BILL_KEY], form.taxRatePercent);
-    const [files, project, roles, financeConfirmer, isSuperAdmin, pendingOpeningPaidCorrectionCount] = await Promise.all([
+    const [files, project, roles, cashierFiller, financeConfirmer, isSuperAdmin, pendingOpeningPaidCorrectionCount] = await Promise.all([
       meta.signedScanIds.length
         ? tx.fileObject.findMany({
             where: { id: { in: meta.signedScanIds } },
@@ -2800,6 +3215,12 @@ export class ContractSimpleTakeoverService {
         : Promise.resolve([]),
       tx.project.findUnique({ where: { id: takeover.projectId }, select: { id: true, name: true } }),
       this.visibility.effectiveRoleKeys(actor, takeover.projectId),
+      takeover.cashierFilledByUserId
+        ? tx.user.findUnique({
+            where: { id: takeover.cashierFilledByUserId },
+            select: { name: true }
+          })
+        : Promise.resolve(null),
       takeover.historicalBalanceConfirmedByUserId
         ? tx.user.findUnique({
             where: { id: takeover.historicalBalanceConfirmedByUserId },
@@ -2844,12 +3265,17 @@ export class ContractSimpleTakeoverService {
       !takeover.confirmedAt &&
       ((isReturnedOrSubmittedDraft && (isCreator || isSuperAdmin)) ||
         (isSuperAdmin && pristine && !isCreator));
+    const canCashierFill = !isSuperAdmin &&
+      (takeover.takeoverStatus === "pending_cashier" || takeover.takeoverStatus === "pending_finance") &&
+      canPerform("contract.takeover.cashier.submit", roles as never);
     const canFinanceReview = !isSuperAdmin &&
-      takeover.takeoverStatus === "pending_finance" &&
+      takeover.takeoverStatus === "pending_finance_review" &&
+      Boolean(takeover.cashierFilledAt) &&
       canPerform("contract.takeover.finance_facts.confirm", roles as never);
-    const canReview = !isSuperAdmin &&
+    const canContractReview = !isSuperAdmin &&
       takeover.takeoverStatus === "pending_review" &&
       canPerform("contract.archive.confirm", roles as never);
+    const canReview = canContractReview;
 
     const missingCore = [
       [form.contractName, "请填写合同名称"],
@@ -2878,6 +3304,12 @@ export class ContractSimpleTakeoverService {
         abandonedAt: takeover.abandonedAt?.toISOString() ?? null,
         historicalSettledYuan: Number(takeover.historicalSettledCents) / 100,
         historicalPaidYuan: totalHistoricalPaidYuanFromTakeover(takeover),
+        cashierFilledByName: cashierFiller?.name ?? null,
+        cashierFilledAt: takeover.cashierFilledAt?.toISOString() ?? null,
+        cashierNote: takeover.cashierNote ?? null,
+        financeReviewedByName: financeConfirmer?.name ?? null,
+        financeReviewedAt: takeover.historicalBalanceConfirmedAt?.toISOString() ?? null,
+        financeReviewNote: takeover.financeReviewNote ?? null,
         financeConfirmedByName: financeConfirmer?.name ?? null,
         financeConfirmedAt: takeover.historicalBalanceConfirmedAt?.toISOString() ?? null,
         historicalInitialSettlementId: takeover.historicalInitialSettlementId,
@@ -2912,7 +3344,9 @@ export class ContractSimpleTakeoverService {
       canEdit: editable,
       canDeleteDraft,
       canAbandon,
+      canCashierFill,
       canFinanceReview,
+      canContractReview,
       canReview,
       pendingOpeningPaidCorrectionCount,
       canSubmitOpeningPaidCorrection:
@@ -2926,8 +3360,10 @@ export class ContractSimpleTakeoverService {
         takeover.takeoverStatus === "confirmed" &&
         Boolean(takeover.activatedAt) &&
         roles.includes("finance_director"),
+      requiresCashierSelfReview: Boolean(canCashierFill && takeover.createdByUserId === actor),
       requiresFinanceSelfReview: Boolean(canFinanceReview && takeover.createdByUserId === actor),
       requiresReviewSelfReview: Boolean(canReview && takeover.createdByUserId === actor),
+      requiresContractReviewSelfReview: Boolean(canContractReview && takeover.createdByUserId === actor),
       readiness: {
         canSaveDraft: editable && Boolean(form.contractName.trim()),
         canExportBill: true,

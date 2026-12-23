@@ -173,7 +173,7 @@ describe("ProjectAffiliateBusinessService", () => {
   });
 
   it.each([
-    ["finance_accountant", ["supplement_affiliate_evidence"]],
+    ["finance_accountant", []],
     ["finance_director", ["confirm_affiliate_fact", "supplement_affiliate_evidence"]]
   ])("derives oral payment fact capability for %s", async (roleKey, expected) => {
     const tx = {
@@ -256,7 +256,7 @@ describe("ProjectAffiliateBusinessService", () => {
 
     const result = await service.listFacts("project-1", "contract-director-1");
 
-    expect(result.availableActions).toEqual(["record_contract"]);
+    expect(result.availableActions).toEqual(["record_contract", "record_settlement"]);
     expect(result.contracts[0].availableActions).toEqual([
       "supplement_evidence",
       "record_correction",
@@ -523,7 +523,7 @@ describe("ProjectAffiliateBusinessService", () => {
           operatingLedgerEffectiveDate: new Date("2026-08-01T00:00:00.000Z")
         })
       },
-      ...roleTables("finance_accountant"),
+      ...roleTables("finance_director"),
       projectAffiliateContractFact: {
         findMany: jest.fn().mockResolvedValue([contractFact()])
       },
@@ -591,7 +591,7 @@ describe("ProjectAffiliateBusinessService", () => {
       companyEntityVersion: { findFirst: jest.fn().mockResolvedValue(null) },
       $queryRaw: jest.fn().mockResolvedValue([]),
       project: { findFirst: jest.fn().mockResolvedValue({ id: "project-1" }) },
-      ...roleTables("budget_staff"),
+      ...roleTables("contract_staff"),
       projectAffiliateContractFact: {
         findMany: jest.fn().mockResolvedValue([contractFact()])
       },
@@ -620,7 +620,7 @@ describe("ProjectAffiliateBusinessService", () => {
     const service = new ProjectAffiliateBusinessService(prisma as never);
 
     await expect(
-      service.recordSettlementFact("project-1", "budget-1", {
+      service.recordSettlementFact("project-1", "contract-staff-1", {
         contractLedgerId: "company-contract-1",
         affiliateCompanyContractId: "company-contract-1",
         counterpartyName: "材料供应商",
@@ -632,7 +632,7 @@ describe("ProjectAffiliateBusinessService", () => {
       })
     ).resolves.toMatchObject({
       status: "pending_confirm",
-      availableActions: ["confirm", "supplement_evidence"]
+      availableActions: ["supplement_evidence"]
     });
     expect(tx.approvalInstance.create).not.toHaveBeenCalled();
   });
@@ -645,7 +645,7 @@ describe("ProjectAffiliateBusinessService", () => {
       companyEntityVersion: { findFirst: jest.fn().mockResolvedValue(null) },
       $queryRaw: jest.fn().mockResolvedValue([{ id: target.id }]),
       project: { findFirst: jest.fn().mockResolvedValue({ id: "project-1" }) },
-      ...roleTables("budget_staff"),
+      ...roleTables("contract_staff"),
       projectAffiliateContractFact: {
         findMany: jest.fn().mockResolvedValue([contractFact()])
       },
@@ -674,7 +674,7 @@ describe("ProjectAffiliateBusinessService", () => {
     const service = new ProjectAffiliateBusinessService(prisma as never);
 
     await expect(
-      service.recordSettlementFact("project-1", "budget-1", {
+      service.recordSettlementFact("project-1", "contract-staff-1", {
         contractLedgerId: "contract-ledger-1",
         counterpartyName: "材料供应商",
         settledAt: "2026-07-28",
@@ -698,7 +698,7 @@ describe("ProjectAffiliateBusinessService", () => {
       companyEntityVersion: { findFirst: jest.fn().mockResolvedValue(null) },
       $queryRaw: jest.fn().mockResolvedValue([{ id: target.id }]),
       project: { findFirst: jest.fn().mockResolvedValue({ id: "project-1" }) },
-      ...roleTables("budget_staff"),
+      ...roleTables("contract_staff"),
       projectAffiliateContractFact: {
         findMany: jest.fn().mockResolvedValue([contractFact()])
       },
@@ -744,7 +744,7 @@ describe("ProjectAffiliateBusinessService", () => {
     const service = new ProjectAffiliateBusinessService(prisma as never);
 
     await expect(
-      service.recordSettlementFact("project-1", "budget-1", {
+      service.recordSettlementFact("project-1", "contract-staff-1", {
         contractLedgerId: "contract-ledger-1",
         counterpartyName: "材料供应商",
         settledAt: "2026-07-28",
@@ -768,7 +768,7 @@ describe("ProjectAffiliateBusinessService", () => {
       companyEntityVersion: { findFirst: jest.fn().mockResolvedValue(null) },
       $queryRaw: jest.fn().mockResolvedValue([{ id: target.id }]),
       project: { findFirst: jest.fn().mockResolvedValue({ id: "project-1" }) },
-      ...roleTables("budget_staff"),
+      ...roleTables("contract_staff"),
       projectAffiliateContractFact: {
         findMany: jest.fn().mockResolvedValue([contractFact()])
       },
@@ -803,7 +803,7 @@ describe("ProjectAffiliateBusinessService", () => {
     const service = new ProjectAffiliateBusinessService(prisma as never);
 
     await expect(
-      service.recordSettlementFact("project-1", "budget-1", {
+      service.recordSettlementFact("project-1", "contract-staff-1", {
         contractLedgerId: "contract-ledger-1",
         counterpartyName: "材料供应商",
         settledAt: "2026-07-28",
@@ -832,7 +832,7 @@ describe("ProjectAffiliateBusinessService", () => {
           operatingLedgerEffectiveDate: new Date("2026-08-01T00:00:00.000Z")
         })
       },
-      ...roleTables("finance_accountant"),
+      ...roleTables("finance_director"),
       paymentRequest: {
         findFirst: jest.fn().mockResolvedValue({
           id: "payment-request-1",
@@ -909,7 +909,7 @@ describe("ProjectAffiliateBusinessService", () => {
       id: "payment-fact-1",
       paymentSubjectType: "affiliate",
       companyCashExecutionAllowed: false,
-      availableActions: ["supplement_evidence"]
+      availableActions: ["confirm", "supplement_evidence"]
     });
     expect(tx.approvalInstance.create).not.toHaveBeenCalled();
     expect(tx.projectAffiliatePaymentFact.create).toHaveBeenCalledWith({
@@ -1108,7 +1108,7 @@ describe("ProjectAffiliateBusinessService", () => {
             operatingLedgerEffectiveDate: new Date("2026-08-01T00:00:00.000Z")
           })
         },
-        ...roleTables("finance_accountant"),
+        ...roleTables("finance_director"),
         paymentRequest: {
           findFirst: jest.fn().mockResolvedValue({
             id: "payment-request-1",
@@ -1185,7 +1185,7 @@ describe("ProjectAffiliateBusinessService", () => {
       companyEntityVersion: { findFirst: jest.fn().mockResolvedValue(null) },
       $queryRaw: jest.fn().mockResolvedValue([{ id: "contract-fact-1" }]),
       project: { findFirst: jest.fn().mockResolvedValue({ id: "project-1" }) },
-      ...roleTables("finance_accountant"),
+      ...roleTables("finance_director"),
       projectAffiliateContractFact: {
         findMany: jest.fn().mockResolvedValue([contractFact()])
       },
@@ -1265,7 +1265,7 @@ describe("ProjectAffiliateBusinessService", () => {
             storageStatus: "active"
           }
         ]),
-      ...roleTables("budget_staff"),
+      ...roleTables("contract_director"),
       projectAffiliateSettlementFact: {
         findUnique: jest.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(confirmed),
         findFirst: jest.fn().mockResolvedValue(pendingDecrease),
@@ -1317,7 +1317,7 @@ describe("ProjectAffiliateBusinessService", () => {
       service.confirmSettlementFact(
         "project-1",
         "settlement-decrease-1",
-        "budget-1",
+        "contract-director-1",
         {
           confirmationPassword: "current-password",
           confirmationActionId: "settlement-confirm-decrease"
@@ -1430,7 +1430,7 @@ describe("ProjectAffiliateBusinessService", () => {
 
   it.each([
     ["comprehensive_director", ["record_affiliate_payment_fact"]],
-    ["finance_accountant", ["record_affiliate_payment_fact"]],
+    ["finance_accountant", []],
     ["finance_director", ["record_affiliate_payment_fact"]],
     ["finance_staff", []],
     ["contract_staff", []],
@@ -1917,4 +1917,85 @@ it("maps only the enterprise bank event duplicate to the payment conflict", asyn
     status: 409, message: "同一外部付款已登记，不能跨项目或跨业务重复绑定"
   });
   expect(findUnique).toHaveBeenCalledWith({ where: { idempotencyKey: "bank-duplicate-001" } });
+});
+
+it("blocks budget_staff from affiliate settlements, blocks finance_accountant from affiliate payments, and requires selfConfirmReason for contract_director settlement self-confirm", async () => {
+  const budgetTx = {
+    $queryRaw: jest.fn().mockResolvedValue([]),
+    project: { findFirst: jest.fn().mockResolvedValue({ id: "project-1" }) },
+    ...roleTables("budget_staff"),
+    projectAffiliateSettlementFact: { findUnique: jest.fn().mockResolvedValue(null) }
+  };
+  const budgetSvc = new ProjectAffiliateBusinessService({
+    $transaction: jest.fn(async (cb: (tx: typeof budgetTx) => unknown) => cb(budgetTx))
+  } as never);
+  await expect(
+    budgetSvc.recordSettlementFact("project-1", "budget-1", {
+      contractLedgerId: "contract-ledger-1",
+      counterpartyName: "材料供应商",
+      settledAt: "2026-07-28",
+      periodLabel: "2026-07",
+      amountCents: "50000",
+      basisType: "oral",
+      idempotencyKey: "budget-blocked-settlement"
+    })
+  ).rejects.toThrow("只有合同人员或合同部主管可以录入施工企业对下结算事实");
+
+  const accountantTx = {
+    $queryRaw: jest.fn().mockResolvedValue([{ id: "contract-fact-1" }]),
+    project: { findFirst: jest.fn().mockResolvedValue({ id: "project-1" }) },
+    ...roleTables("finance_accountant"),
+    projectAffiliatePaymentFact: { findUnique: jest.fn().mockResolvedValue(null) }
+  };
+  const accountantSvc = new ProjectAffiliateBusinessService({
+    $transaction: jest.fn(async (cb: (tx: typeof accountantTx) => unknown) => cb(accountantTx))
+  } as never);
+  await expect(
+    accountantSvc.recordPaymentFact("project-1", "acct-1", {
+      contractLedgerId: "contract-ledger-1",
+      settlementLedgerId: "settlement-ledger-1",
+      counterpartyName: "材料供应商",
+      paidAt: "2026-07-29",
+      amountCents: "5000",
+      paymentKind: "normal",
+      externalPaymentReference: "BANK-ACCT-BLOCKED",
+      basisType: "oral",
+      idempotencyKey: "acct-blocked-payment"
+    })
+  ).rejects.toThrow("只有综合部主管、财务人员或财务主管可以登记施工企业付款事实");
+
+  const pendingSelfSettlement = settlementFact({
+    id: "settlement-self-1",
+    recordedByUserId: "contract-director-1",
+    recordedByRoleKey: "contract_director",
+    status: "pending_confirm",
+    confirmedByUserId: null,
+    confirmedAt: null,
+    confirmationActionId: null
+  });
+  const selfConfirmTx = {
+    $queryRaw: jest.fn().mockResolvedValue([{ id: "project-1" }]),
+    companyEntityVersion: { findFirst: jest.fn().mockResolvedValue(null) },
+    contractProxyExecution: { findMany: jest.fn().mockResolvedValue([]) },
+    upwardReceiptMatch: { findMany: jest.fn().mockResolvedValue([]) },
+    ...roleTables("contract_director"),
+    projectAffiliateSettlementFact: {
+      findUnique: jest.fn().mockResolvedValue(null),
+      findFirst: jest.fn().mockResolvedValue(pendingSelfSettlement),
+      findMany: jest.fn().mockResolvedValue([{ effectDirection: "increase", amountCents: 100000n }])
+    },
+    projectAffiliatePaymentFact: { findMany: jest.fn().mockResolvedValue([]) },
+    projectUpstreamFundFact: { findMany: jest.fn().mockResolvedValue([]) }
+  };
+  const selfConfirmSvc = new ProjectAffiliateBusinessService(
+    { $transaction: jest.fn(async (cb: (tx: typeof selfConfirmTx) => unknown) => cb(selfConfirmTx)) } as never,
+    undefined,
+    { confirmPassword: jest.fn().mockResolvedValue(undefined) } as never
+  );
+  await expect(
+    selfConfirmSvc.confirmSettlementFact("project-1", "settlement-self-1", "contract-director-1", {
+      confirmationPassword: "pw",
+      confirmationActionId: "self-confirm-no-reason"
+    })
+  ).rejects.toThrow("合同部主管自录自认必须填写自确认说明");
 });

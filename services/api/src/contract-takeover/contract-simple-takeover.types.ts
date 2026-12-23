@@ -16,6 +16,8 @@ export const SIMPLE_TAKEOVER_SIGNED_SCAN_LIMIT = 20;
 
 export type SimpleTakeoverStatus =
   | "draft"
+  | "pending_cashier"
+  | "pending_finance_review"
   | "pending_finance"
   | "pending_review"
   | "returned"

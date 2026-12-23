@@ -104,7 +104,7 @@ describe("HistoryExpenseService.verifyRow _history O(K) growth (#657)", () => {
       $transaction: jest.fn(async (run: (client: typeof tx) => Promise<unknown>) => run(tx))
     };
     const visibility = {
-      effectiveRoleKeys: jest.fn().mockResolvedValue(["finance_accountant"])
+      effectiveRoleKeys: jest.fn().mockResolvedValue(["finance_director"])
     };
     const audit = { record: jest.fn().mockResolvedValue(undefined) };
 
@@ -118,7 +118,7 @@ describe("HistoryExpenseService.verifyRow _history O(K) growth (#657)", () => {
 
     const sizes: number[] = [];
     for (let edit = 1; edit <= 20; edit += 1) {
-      await service.verifyRow("project-1", "batch-1", "row-1", "accountant-1", {
+      await service.verifyRow("project-1", "batch-1", "row-1", "director-1", {
         expectedRevision: rowState.revision,
         reviewOutcome: "pending",
         note: `第${edit}次补充核对说明`,
@@ -154,5 +154,55 @@ describe("HistoryExpenseService.verifyRow _history O(K) growth (#657)", () => {
     const firstDelta = sizes[1]! - sizes[0]!;
     const lastDelta = sizes[19]! - sizes[18]!;
     expect(lastDelta).toBeLessThan(firstDelta * 2);
+  });
+
+  it("allows finance_staff and comprehensive_director to manage while blocking finance_accountant from verifyRow", async () => {
+    const prisma = {
+      project: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "project-1",
+          operatingLedgerEffectiveDate: new Date("2026-08-01T00:00:00.000Z")
+        })
+      },
+      operatingTakeoverRow: {
+        findMany: jest.fn().mockResolvedValue([])
+      }
+    };
+    const audit = { record: jest.fn().mockResolvedValue(undefined) };
+
+    const cashierService = new HistoryExpenseService(
+      prisma as never,
+      { effectiveRoleKeys: jest.fn().mockResolvedValue(["finance_staff"]) } as never,
+      audit as never,
+      {} as never
+    );
+    expect((await cashierService.capability("project-1", "cashier-1")).actions).toEqual({
+      manage: true,
+      verify: false,
+      confirm: false,
+      activate: false,
+      correct: false
+    });
+
+    const accountantService = new HistoryExpenseService(
+      prisma as never,
+      { effectiveRoleKeys: jest.fn().mockResolvedValue(["finance_accountant"]) } as never,
+      audit as never,
+      {} as never
+    );
+    expect((await accountantService.capability("project-1", "accountant-1")).actions).toEqual({
+      manage: false,
+      verify: false,
+      confirm: false,
+      activate: false,
+      correct: false
+    });
+    await expect(
+      accountantService.verifyRow("project-1", "batch-1", "row-1", "accountant-1", {
+        expectedRevision: 1,
+        reviewOutcome: "pending",
+        note: "会计不得写入"
+      })
+    ).rejects.toThrow("当前岗位无权办理历史费用");
   });
 });

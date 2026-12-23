@@ -3,6 +3,7 @@ import {
   Body,
   Controller,
   Get,
+  GoneException,
   Optional,
   Param,
   Patch,
@@ -26,18 +27,15 @@ import { RequireProjectRole } from "../auth/decorators/require-project-role.deco
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { ContractTaxFactsService } from "../contract-tax-facts/contract-tax-facts.service";
 import { UploadPrivateFileDto } from "../file/dto/upload-private-file.dto";
-import { FileService } from "../file/file.service";
 import {
   type DiskOrMemoryUploadedFile,
-  FileInterceptor,
-  uploadMultipartPrivateFile
+  FileInterceptor
 } from "../file/uploaded-file";
 import {
   ReviewContractTaxFactRevisionDto,
   SaveContractTaxFactRevisionDto
 } from "../contract-tax-facts/dto/contract-tax-fact-revision.dto";
 import { ContractTakeoverService } from "./contract-takeover.service";
-import { ContractTakeoverCorrectionService } from "./contract-takeover-correction.service";
 import { ContractTakeoverExcelService } from "./contract-takeover-excel.service";
 import { ContractTakeoverHandoverService } from "./contract-takeover-handover.service";
 import {
@@ -155,9 +153,7 @@ const CONTRACT_TAKEOVER_PROJECT_ACTION_RULES = [
 export class ContractTakeoverController {
   constructor(
     private readonly takeovers: ContractTakeoverService,
-    private readonly corrections: ContractTakeoverCorrectionService,
     private readonly projectVisibility: ProjectVisibilityService,
-    private readonly files: FileService,
     @Optional()
     private readonly excel?: ContractTakeoverExcelService,
     @Optional()
@@ -165,6 +161,13 @@ export class ContractTakeoverController {
     @Optional()
     private readonly handover?: ContractTakeoverHandoverService
   ) {}
+
+  private rejectLegacyWrite(...args: unknown[]): never {
+    void args;
+    throw new GoneException(
+      "旧版历史合同接管写入入口已停用，请改用新版历史合同接管（/contract-takeovers/simple）办理"
+    );
+  }
 
   @Get()
   @RequireScopedPositions(...HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS)
@@ -204,13 +207,7 @@ export class ContractTakeoverController {
     @CurrentUser() user: AuthenticatedUser,
     @Body() body: UploadPrivateFileDto = new UploadPrivateFileDto()
   ) {
-    if (!file) {
-      throw new BadRequestException("请选择要上传的资料文件");
-    }
-    return uploadMultipartPrivateFile(this.files, file, {
-      uploadedByUserId: user.id,
-      ...(body.idempotencyKey === undefined ? {} : { idempotencyKey: body.idempotencyKey })
-    });
+    return this.rejectLegacyWrite(file, user, body);
   }
 
   @Get("import-batches")
@@ -233,7 +230,7 @@ export class ContractTakeoverController {
     @Body() body: ReviewContractTakeoverImportBatchDto,
     @CurrentUser() user: AuthenticatedUser
   ) {
-    return this.takeovers.reviewImportBatch(projectId, batchId, body, user.id);
+    return this.rejectLegacyWrite(projectId, batchId, body, user);
   }
 
   @Post("import-batches/:batchId/draft-abandonment-preview")
@@ -243,7 +240,7 @@ export class ContractTakeoverController {
     @Param("batchId") batchId: string,
     @CurrentUser() user: AuthenticatedUser
   ) {
-    return this.takeovers.previewBatchAbandonment(projectId, batchId, user.id);
+    return this.rejectLegacyWrite(projectId, batchId, user);
   }
 
   @Post("import-batches/:batchId/draft-abandonment-apply")
@@ -254,7 +251,7 @@ export class ContractTakeoverController {
     @Body() body: AbandonContractTakeoverBatchDto,
     @CurrentUser() user: AuthenticatedUser
   ) {
-    return this.takeovers.applyBatchAbandonment(projectId, batchId, body, user.id);
+    return this.rejectLegacyWrite(projectId, batchId, body, user);
   }
 
   @Get("import-template")
@@ -279,7 +276,7 @@ export class ContractTakeoverController {
     @Body() body: PreviewContractTakeoverExcelDto,
     @CurrentUser() user: AuthenticatedUser
   ) {
-    return this.requireExcel().preview(projectId, user.id, body);
+    return this.rejectLegacyWrite(projectId, body, user);
   }
 
   @Post("imports/apply")
@@ -289,7 +286,7 @@ export class ContractTakeoverController {
     @Body() body: ApplyContractTakeoverExcelDto,
     @CurrentUser() user: AuthenticatedUser
   ) {
-    return this.requireExcel().apply(projectId, user.id, body);
+    return this.rejectLegacyWrite(projectId, body, user);
   }
 
   @Get("ledger-export")
@@ -351,7 +348,7 @@ export class ContractTakeoverController {
     @Body() body: SaveContractTaxFactRevisionDto,
     @CurrentUser() user: AuthenticatedUser
   ) {
-    return this.requireTaxFacts().create(projectId, takeoverId, body, user.id);
+    return this.rejectLegacyWrite(projectId, takeoverId, body, user);
   }
 
   @Patch(":takeoverId/tax-fact-revisions/:revisionId")
@@ -363,13 +360,7 @@ export class ContractTakeoverController {
     @Body() body: SaveContractTaxFactRevisionDto,
     @CurrentUser() user: AuthenticatedUser
   ) {
-    return this.requireTaxFacts().update(
-      projectId,
-      takeoverId,
-      revisionId,
-      body,
-      user.id
-    );
+    return this.rejectLegacyWrite(projectId, takeoverId, revisionId, body, user);
   }
 
   @Post(":takeoverId/tax-fact-revisions/:revisionId/finance-review-submission")
@@ -380,12 +371,7 @@ export class ContractTakeoverController {
     @Param("revisionId") revisionId: string,
     @CurrentUser() user: AuthenticatedUser
   ) {
-    return this.requireTaxFacts().submitFinanceReview(
-      projectId,
-      takeoverId,
-      revisionId,
-      user.id
-    );
+    return this.rejectLegacyWrite(projectId, takeoverId, revisionId, user);
   }
 
   @Post(":takeoverId/tax-fact-revisions/:revisionId/finance-review")
@@ -397,13 +383,7 @@ export class ContractTakeoverController {
     @Body() body: ReviewContractTaxFactRevisionDto,
     @CurrentUser() user: AuthenticatedUser
   ) {
-    return this.requireTaxFacts().financeReview(
-      projectId,
-      takeoverId,
-      revisionId,
-      body,
-      user.id
-    );
+    return this.rejectLegacyWrite(projectId, takeoverId, revisionId, body, user);
   }
 
   @Post(":takeoverId/tax-fact-revisions/:revisionId/contract-confirmation")
@@ -415,13 +395,7 @@ export class ContractTakeoverController {
     @Body() body: ReviewContractTaxFactRevisionDto,
     @CurrentUser() user: AuthenticatedUser
   ) {
-    return this.requireTaxFacts().contractConfirmation(
-      projectId,
-      takeoverId,
-      revisionId,
-      body,
-      user.id
-    );
+    return this.rejectLegacyWrite(projectId, takeoverId, revisionId, body, user);
   }
 
   @Post(":takeoverId/tax-fact-revisions/:revisionId/abandonment")
@@ -433,7 +407,7 @@ export class ContractTakeoverController {
     @Body() body: AbandonContractTaxFactRevisionDto,
     @CurrentUser() user: AuthenticatedUser
   ) {
-    return this.requireTaxFacts().abandon(projectId, takeoverId, revisionId, body, user.id);
+    return this.rejectLegacyWrite(projectId, takeoverId, revisionId, body, user);
   }
 
   @Post()
@@ -443,7 +417,7 @@ export class ContractTakeoverController {
     @Body() body: CreateContractTakeoverDto,
     @CurrentUser() user: AuthenticatedUser
   ) {
-    return this.takeovers.create(projectId, body, user.id);
+    return this.rejectLegacyWrite(projectId, body, user);
   }
 
   @Post("import-precheck")
@@ -452,7 +426,7 @@ export class ContractTakeoverController {
     @Param("projectId") projectId: string,
     @Body() body: PrecheckContractTakeoverImportDto
   ) {
-    return this.takeovers.precheckImport(projectId, body);
+    return this.rejectLegacyWrite(projectId, body);
   }
 
   @Post("import-drafts")
@@ -462,7 +436,7 @@ export class ContractTakeoverController {
     @Body() body: CreateContractTakeoverImportDraftsDto,
     @CurrentUser() user: AuthenticatedUser
   ) {
-    return this.takeovers.createDraftsFromImport(projectId, body, user.id);
+    return this.rejectLegacyWrite(projectId, body, user);
   }
 
   @Patch(":takeoverId")
@@ -473,7 +447,7 @@ export class ContractTakeoverController {
     @Body() body: UpdateContractTakeoverDto,
     @CurrentUser() user: AuthenticatedUser
   ) {
-    return this.takeovers.updateDraft(projectId, takeoverId, body, user.id);
+    return this.rejectLegacyWrite(projectId, takeoverId, body, user);
   }
 
   @Put(":takeoverId/contract-side")
@@ -484,7 +458,7 @@ export class ContractTakeoverController {
     @Body() body: SaveContractTakeoverContractFactsDto,
     @CurrentUser() user: AuthenticatedUser
   ) {
-    return this.takeovers.saveContractFacts(projectId, takeoverId, body, user.id);
+    return this.rejectLegacyWrite(projectId, takeoverId, body, user);
   }
 
   @Put(":takeoverId/finance-side")
@@ -495,7 +469,7 @@ export class ContractTakeoverController {
     @Body() body: SaveContractTakeoverFinanceFactsDto,
     @CurrentUser() user: AuthenticatedUser
   ) {
-    return this.takeovers.saveFinanceFacts(projectId, takeoverId, body, user.id);
+    return this.rejectLegacyWrite(projectId, takeoverId, body, user);
   }
 
   @Post(":takeoverId/contract-side/confirmation")
@@ -506,12 +480,7 @@ export class ContractTakeoverController {
     @Body() body: ConfirmContractTakeoverSideDto,
     @CurrentUser() user: AuthenticatedUser
   ) {
-    return this.takeovers.confirmContractSide(
-      projectId,
-      takeoverId,
-      body,
-      user.id
-    );
+    return this.rejectLegacyWrite(projectId, takeoverId, body, user);
   }
 
   @Post(":takeoverId/contract-side/confirmation-withdrawal")
@@ -522,12 +491,7 @@ export class ContractTakeoverController {
     @Body() body: WithdrawContractTakeoverSideConfirmationDto,
     @CurrentUser() user: AuthenticatedUser
   ) {
-    return this.takeovers.withdrawContractSideConfirmation(
-      projectId,
-      takeoverId,
-      body,
-      user.id
-    );
+    return this.rejectLegacyWrite(projectId, takeoverId, body, user);
   }
 
   @Post(":takeoverId/finance-side/confirmation")
@@ -538,12 +502,7 @@ export class ContractTakeoverController {
     @Body() body: ConfirmContractTakeoverSideDto,
     @CurrentUser() user: AuthenticatedUser
   ) {
-    return this.takeovers.confirmFinanceSide(
-      projectId,
-      takeoverId,
-      body,
-      user.id
-    );
+    return this.rejectLegacyWrite(projectId, takeoverId, body, user);
   }
 
   @Post(":takeoverId/finance-side/confirmation-withdrawal")
@@ -554,12 +513,7 @@ export class ContractTakeoverController {
     @Body() body: WithdrawContractTakeoverSideConfirmationDto,
     @CurrentUser() user: AuthenticatedUser
   ) {
-    return this.takeovers.withdrawFinanceSideConfirmation(
-      projectId,
-      takeoverId,
-      body,
-      user.id
-    );
+    return this.rejectLegacyWrite(projectId, takeoverId, body, user);
   }
 
   @Post(":takeoverId/abandonment")
@@ -570,7 +524,7 @@ export class ContractTakeoverController {
     @Body() body: AbandonContractTakeoverDto,
     @CurrentUser() user: AuthenticatedUser
   ) {
-    return this.takeovers.abandonDraft(projectId, takeoverId, body, user.id);
+    return this.rejectLegacyWrite(projectId, takeoverId, body, user);
   }
 
   @Post(":takeoverId/evidence-files")
@@ -581,7 +535,7 @@ export class ContractTakeoverController {
     @Body() body: AttachContractTakeoverEvidenceDto,
     @CurrentUser() user: AuthenticatedUser
   ) {
-    return this.takeovers.attachEvidenceFile(projectId, takeoverId, body, user.id);
+    return this.rejectLegacyWrite(projectId, takeoverId, body, user);
   }
 
   @Post(":takeoverId/payment-evidence-files")
@@ -592,7 +546,7 @@ export class ContractTakeoverController {
     @Body() body: AttachHistoricalPaymentVoucherDto,
     @CurrentUser() user: AuthenticatedUser
   ) {
-    return this.takeovers.attachHistoricalPaymentVoucher(projectId, takeoverId, body, user.id);
+    return this.rejectLegacyWrite(projectId, takeoverId, body, user);
   }
 
   @Post(":takeoverId/corrections")
@@ -603,12 +557,7 @@ export class ContractTakeoverController {
     @Body() body: SubmitContractTakeoverCorrectionDto,
     @CurrentUser() user: AuthenticatedUser
   ) {
-    return this.corrections.submit(
-      projectId,
-      takeoverId,
-      user.id,
-      body
-    );
+    return this.rejectLegacyWrite(projectId, takeoverId, body, user);
   }
 
   @Post(":takeoverId/corrections/:correctionId/review")
@@ -620,13 +569,7 @@ export class ContractTakeoverController {
     @Body() body: ReviewContractTakeoverCorrectionDto,
     @CurrentUser() user: AuthenticatedUser
   ) {
-    return this.corrections.review(
-      projectId,
-      takeoverId,
-      correctionId,
-      user.id,
-      body
-    );
+    return this.rejectLegacyWrite(projectId, takeoverId, correctionId, body, user);
   }
 
   @Post(":takeoverId/company-entity-corrections")
@@ -637,12 +580,7 @@ export class ContractTakeoverController {
     @Body() body: SubmitContractTakeoverCompanyEntityCorrectionDto,
     @CurrentUser() user: AuthenticatedUser
   ) {
-    return this.takeovers.submitCompanyEntityCorrection(
-      projectId,
-      takeoverId,
-      body,
-      user.id
-    );
+    return this.rejectLegacyWrite(projectId, takeoverId, body, user);
   }
 
   @Post(":takeoverId/company-entity-corrections/:correctionId/review")
@@ -654,13 +592,7 @@ export class ContractTakeoverController {
     @Body() body: ReviewContractTakeoverCompanyEntityCorrectionDto,
     @CurrentUser() user: AuthenticatedUser
   ) {
-    return this.takeovers.reviewCompanyEntityCorrection(
-      projectId,
-      takeoverId,
-      correctionId,
-      body,
-      user.id
-    );
+    return this.rejectLegacyWrite(projectId, takeoverId, correctionId, body, user);
   }
 
   @Get(":takeoverId/handover")
@@ -684,10 +616,7 @@ export class ContractTakeoverController {
     @Body() body: SaveContractTakeoverHandoverDto,
     @CurrentUser() user: AuthenticatedUser
   ) {
-    if (!this.handover) {
-      throw new BadRequestException("接管分工服务尚未就绪，请稍后重试");
-    }
-    return this.handover.register(projectId, takeoverId, user.id, body);
+    return this.rejectLegacyWrite(projectId, takeoverId, body, user);
   }
 
   @Post(":takeoverId/review-submission")
@@ -697,7 +626,7 @@ export class ContractTakeoverController {
     @Param("takeoverId") takeoverId: string,
     @CurrentUser() user: AuthenticatedUser
   ) {
-    return this.takeovers.submitReview(projectId, takeoverId, user.id);
+    return this.rejectLegacyWrite(projectId, takeoverId, user);
   }
 
   @Post(":takeoverId/supplement-return")
@@ -708,7 +637,7 @@ export class ContractTakeoverController {
     @CurrentUser() user: AuthenticatedUser,
     @Body() body: ReturnContractTakeoverForSupplementDto
   ) {
-    return this.takeovers.returnForSupplement(projectId, takeoverId, body, user.id);
+    return this.rejectLegacyWrite(projectId, takeoverId, user, body);
   }
 
   @Post(":takeoverId/finance-supplement-return")
@@ -719,12 +648,7 @@ export class ContractTakeoverController {
     @CurrentUser() user: AuthenticatedUser,
     @Body() body: ReturnContractTakeoverForSupplementDto
   ) {
-    return this.takeovers.returnFinanceForSupplement(
-      projectId,
-      takeoverId,
-      body,
-      user.id
-    );
+    return this.rejectLegacyWrite(projectId, takeoverId, user, body);
   }
 
   @Post(":takeoverId/change-baseline-confirmation")
@@ -735,7 +659,7 @@ export class ContractTakeoverController {
     @CurrentUser() user: AuthenticatedUser,
     @Body() body: ConfirmContractChangeBaselineDto
   ) {
-    return this.takeovers.confirmChangeBaseline(projectId, takeoverId, user.id, body);
+    return this.rejectLegacyWrite(projectId, takeoverId, user, body);
   }
 
   private requireExcel() {

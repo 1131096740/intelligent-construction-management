@@ -3931,8 +3931,12 @@ model ContractTakeover {
   submittedAt                           DateTime?
   confirmedByUserId                     String?
   confirmedAt                           DateTime?
+  cashierFilledByUserId                 String?
+  cashierFilledAt                       DateTime?
+  cashierNote                           String?
   historicalBalanceConfirmedByUserId    String?
   historicalBalanceConfirmedAt          DateTime?
+  financeReviewNote                     String?
   activationIdempotencyKey              String?                @unique
   activatedAt                           DateTime?
   activatedByUserId                     String?

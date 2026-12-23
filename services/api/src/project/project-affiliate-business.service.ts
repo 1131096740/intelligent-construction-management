@@ -265,7 +265,7 @@ export class ProjectAffiliateBusinessService {
           ...(roleKeys.includes("contract_staff") || roleKeys.includes("contract_director")
             ? (["record_contract"] as const)
             : []),
-          ...(roleKeys.includes("budget_staff")
+          ...(roleKeys.includes("contract_staff") || roleKeys.includes("contract_director")
             ? (["record_settlement"] as const)
             : []),
           ...(canRecordAffiliatePaymentFact(roleKeys)
@@ -599,7 +599,8 @@ export class ProjectAffiliateBusinessService {
       const originalAllowed =
         (businessType === "contract" &&
           (roleKeys.includes("contract_staff") || roleKeys.includes("contract_director"))) ||
-        (businessType === "settlement" && roleKeys.includes("budget_staff")) ||
+        (businessType === "settlement" &&
+          (roleKeys.includes("contract_staff") || roleKeys.includes("contract_director"))) ||
         (businessType === "payment" && canRecordAffiliatePaymentFact(roleKeys));
       let allowed = entryKind === "original" && originalAllowed;
       if (entryKind !== "original" && adjustsFactId) {
@@ -723,9 +724,12 @@ export class ProjectAffiliateBusinessService {
         }
         await this.requireActiveProject(tx, projectId, true);
         const roleKeys = await loadActorRoleKeys(tx, actorUserId, projectId);
-        if (!roleKeys.includes("budget_staff")) {
-          throw new ForbiddenException("只有项目预算人员可以录入施工企业对下结算事实");
+        if (!roleKeys.includes("contract_staff") && !roleKeys.includes("contract_director")) {
+          throw new ForbiddenException("只有合同人员或合同部主管可以录入施工企业对下结算事实");
         }
+        const recordedByRoleKey = roleKeys.includes("contract_director")
+          ? "contract_director"
+          : "contract_staff";
         const contract = affiliateCompanyContractId
           ? await loadUpwardSettlementContract(tx, projectId, affiliateCompanyContractId, contractLedgerId)
           : await loadActiveContractLedger(tx, projectId, contractLedgerId);
@@ -831,7 +835,7 @@ export class ProjectAffiliateBusinessService {
             idempotencyKey,
             requestFingerprint,
             recordedByUserId: actorUserId,
-            recordedByRoleKey: "budget_staff",
+            recordedByRoleKey,
             status: "pending_confirm"
           }
         });
@@ -1469,7 +1473,10 @@ export class ProjectAffiliateBusinessService {
           }
           const roleKeys = await loadActorRoleKeys(this.prisma as unknown as Prisma.TransactionClient, actorUserId, projectId);
           assertCanConfirm(businessType, fact.basisType, roleKeys);
-          if (businessType === "contract" && fact.recordedByUserId === actorUserId) {
+          if (
+            (businessType === "contract" || businessType === "settlement") &&
+            fact.recordedByUserId === actorUserId
+          ) {
             requiredTrimmed(input.selfConfirmReason, "合同部主管自录自认必须填写自确认说明");
           }
         }
@@ -1556,7 +1563,10 @@ export class ProjectAffiliateBusinessService {
       assertCanConfirm(businessType, fact.basisType, roleKeys);
       const isContractSelfConfirm =
         businessType === "contract" && fact.recordedByUserId === actorUserId;
-      const selfConfirmReason = isContractSelfConfirm
+      const isDirectorSelfConfirm =
+        (businessType === "contract" || businessType === "settlement") &&
+        fact.recordedByUserId === actorUserId;
+      const selfConfirmReason = isDirectorSelfConfirm
         ? requiredTrimmed(
             input.selfConfirmReason,
             "合同部主管自录自认必须填写自确认说明"
@@ -1634,7 +1644,7 @@ export class ProjectAffiliateBusinessService {
           confirmedAt: now.toISOString(),
           externalConfirmation: true,
           companyApprovalCreated: false,
-          ...(isContractSelfConfirm
+          ...(isDirectorSelfConfirm
             ? {
                 selfConfirmed: true,
                 selfConfirmReason,
@@ -2689,10 +2699,9 @@ async function loadActorRoleKeys(
 
 function resolvePaymentRecordRole(
   roleKeys: readonly RoleKey[]
-): "comprehensive_director" | "finance_director" | "finance_accountant" | null {
+): "comprehensive_director" | "finance_director" | null {
   if (roleKeys.includes("comprehensive_director")) return "comprehensive_director";
   if (roleKeys.includes("finance_director")) return "finance_director";
-  if (roleKeys.includes("finance_accountant")) return "finance_accountant";
   return null;
 }
 
@@ -2712,21 +2721,16 @@ function assertCanConfirm(
     return;
   }
   if (businessType === "settlement") {
-    if (!roleKeys.includes("budget_staff")) {
-      throw new ForbiddenException("只有项目预算人员可以确认施工企业对下结算事实");
+    if (!roleKeys.includes("contract_director")) {
+      throw new ForbiddenException("只有合同部主管可以确认施工企业对下结算事实");
     }
     return;
   }
-  const writtenAllowed =
-    roleKeys.includes("finance_accountant") || roleKeys.includes("finance_director");
-  if (
-    (basisType === "written" && !writtenAllowed) ||
-    (basisType === "oral" && !roleKeys.includes("finance_director"))
-  ) {
+  if (!roleKeys.includes("finance_director")) {
     throw new ForbiddenException(
       basisType === "oral"
         ? "口头通知的施工企业付款必须由财务主管确认"
-        : "只有财务人员或财务主管可以确认书面施工企业付款事实"
+        : "只有财务主管可以确认施工企业付款事实"
     );
   }
 }
@@ -2735,14 +2739,11 @@ function requireEvidenceRole(
   roleKeys: readonly RoleKey[],
   businessType: ProjectAffiliateBusinessFactType
 ): string {
-  if (businessType === "contract") {
+  if (businessType === "contract" || businessType === "settlement") {
     if (roleKeys.includes("contract_director")) return "contract_director";
     if (roleKeys.includes("contract_staff")) return "contract_staff";
-  } else if (businessType === "settlement") {
-    if (roleKeys.includes("budget_staff")) return "budget_staff";
   } else {
     if (roleKeys.includes("finance_director")) return "finance_director";
-    if (roleKeys.includes("finance_accountant")) return "finance_accountant";
   }
   throw new ForbiddenException("当前岗位不能为该施工企业外部事实补充依据");
 }
@@ -2792,15 +2793,12 @@ function availableActions(
   if (status === "voided") return [];
   const actions: AffiliateFactAction[] = [];
   const canSupplement =
-    (businessType === "contract" &&
+    ((businessType === "contract" || businessType === "settlement") &&
       (roleKeys.includes("contract_staff") || roleKeys.includes("contract_director"))) ||
-    (businessType === "settlement" && roleKeys.includes("budget_staff")) ||
-    (businessType === "payment" &&
-      (roleKeys.includes("finance_accountant") || roleKeys.includes("finance_director")));
+    (businessType === "payment" && roleKeys.includes("finance_director"));
   const canRecordAdjustment =
-    (businessType === "contract" &&
+    ((businessType === "contract" || businessType === "settlement") &&
       (roleKeys.includes("contract_staff") || roleKeys.includes("contract_director"))) ||
-    (businessType === "settlement" && roleKeys.includes("budget_staff")) ||
     (businessType === "payment" && canRecordAffiliatePaymentFact(roleKeys));
   if (canSupplement) actions.push("supplement_evidence");
   if (status === "pending_confirm") {

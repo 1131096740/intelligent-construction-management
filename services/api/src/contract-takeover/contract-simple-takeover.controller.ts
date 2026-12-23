@@ -15,7 +15,7 @@ import {
   UploadedFile,
   UseInterceptors
 } from "@nestjs/common";
-import { IsIn, IsNotEmpty, IsOptional, IsString, MaxLength } from "class-validator";
+import { IsIn, IsOptional, IsString, MaxLength } from "class-validator";
 import { HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS } from "@jiangkong/shared-domain";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
@@ -35,9 +35,13 @@ import { ContractSimpleTakeoverCorrectionService } from "./contract-simple-takeo
 import { ContractSimpleTakeoverService } from "./contract-simple-takeover.service";
 import { normalizeNotionBill, simpleText } from "./contract-simple-takeover.types";
 import {
+  CashierRejectSimpleTakeoverDto,
+  CashierSubmitSimpleTakeoverDto,
+  ContractReviewRejectSimpleTakeoverDto,
   CreateSimpleTakeoverDto,
   ExportSimpleTakeoverBillDto,
   FinanceConfirmSimpleTakeoverDto,
+  FinanceRejectSimpleTakeoverDto,
   SaveSimpleTakeoverDto
 } from "./dto/contract-simple-takeover.dto";
 import {
@@ -45,12 +49,6 @@ import {
   SubmitSimpleTakeoverOpeningPaidCorrectionDto
 } from "./dto/simple-takeover-opening-paid-correction.dto";
 import { stripUndefinedDtoFields } from "../validation/dto-input-helpers";
-
-class RejectSimpleTakeoverDto {
-  @IsString({ message: "退回原因必须为文本" })
-  @IsNotEmpty({ message: "请填写退回原因" })
-  reason!: string;
-}
 
 class AbandonSimpleTakeoverDto {
   @IsOptional()
@@ -64,6 +62,10 @@ class AbandonSimpleTakeoverDto {
 }
 
 class ApproveSimpleTakeoverDto {
+  @IsOptional()
+  @IsString({ message: "当前登录密码必须为文本" })
+  password?: string;
+
   @IsOptional()
   @IsString({ message: "当前登录密码必须为文本" })
   confirmationPassword?: string;
@@ -213,6 +215,26 @@ export class ContractSimpleTakeoverController {
     return this.simpleTakeovers.submitReview(takeoverId, user.id);
   }
 
+  @Post(":takeoverId/cashier-submit")
+  @RequireProjectRole("contract.takeover.cashier.submit")
+  cashierSubmit(
+    @Param("takeoverId", ParseUUIDPipe) takeoverId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: CashierSubmitSimpleTakeoverDto
+  ) {
+    return this.simpleTakeovers.cashierSubmit(takeoverId, user.id, stripUndefinedDtoFields(body));
+  }
+
+  @Post(":takeoverId/cashier-reject")
+  @RequireProjectRole("contract.takeover.cashier.submit")
+  cashierReject(
+    @Param("takeoverId", ParseUUIDPipe) takeoverId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: CashierRejectSimpleTakeoverDto
+  ) {
+    return this.simpleTakeovers.cashierReject(takeoverId, user.id, body.reason);
+  }
+
   @Post(":takeoverId/finance-confirm")
   @RequireProjectRole("contract.takeover.finance_facts.confirm")
   financeConfirm(
@@ -228,9 +250,9 @@ export class ContractSimpleTakeoverController {
   financeReject(
     @Param("takeoverId", ParseUUIDPipe) takeoverId: string,
     @CurrentUser() user: AuthenticatedUser,
-    @Body() body: RejectSimpleTakeoverDto
+    @Body() body: FinanceRejectSimpleTakeoverDto
   ) {
-    return this.simpleTakeovers.financeReject(takeoverId, user.id, body.reason);
+    return this.simpleTakeovers.financeReject(takeoverId, user.id, stripUndefinedDtoFields(body) as FinanceRejectSimpleTakeoverDto);
   }
 
   @Post(":takeoverId/reject-review")
@@ -238,9 +260,9 @@ export class ContractSimpleTakeoverController {
   rejectReview(
     @Param("takeoverId", ParseUUIDPipe) takeoverId: string,
     @CurrentUser() user: AuthenticatedUser,
-    @Body() body: RejectSimpleTakeoverDto
+    @Body() body: ContractReviewRejectSimpleTakeoverDto
   ) {
-    return this.simpleTakeovers.rejectReview(takeoverId, user.id, body.reason);
+    return this.simpleTakeovers.rejectReview(takeoverId, user.id, stripUndefinedDtoFields(body) as ContractReviewRejectSimpleTakeoverDto);
   }
 
   @Post(":takeoverId/approve-review")
@@ -250,7 +272,7 @@ export class ContractSimpleTakeoverController {
     @CurrentUser() user: AuthenticatedUser,
     @Body() body?: ApproveSimpleTakeoverDto
   ) {
-    return this.simpleTakeovers.approveReview(takeoverId, user.id, body);
+    return this.simpleTakeovers.approveReview(takeoverId, user.id, stripUndefinedDtoFields(body) as ApproveSimpleTakeoverDto);
   }
 
   @Post(":takeoverId/abandonment")
