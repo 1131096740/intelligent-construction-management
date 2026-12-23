@@ -153,6 +153,7 @@ const abandonError = ref("");
 const abandonTarget = ref<{ claimId: string; actorId: string; expectedUpdatedAt: string } | null>(null);
 const draftEditorVisible = ref(false);
 const draftWriteError = ref("");
+const draftEditViewRef = ref<{ commitActiveEdit?: () => Promise<void> } | null>(null);
 const withdrawalTarget = ref<{ claimId: string; actorId: string; approvalInstanceId: string } | null>(null);
 const draftEditTarget = ref<{ claimId: string; actorId: string; expectedUpdatedAt: string; originalLines: string; originalLinkedKeys: string[] } | null>(null);
 const draftSelectableProcurements = ref<SelectableAdvanceProcurement[]>([]);
@@ -1217,6 +1218,8 @@ async function saveReturnedDraft(resubmitAfterSave = false) {
   const target = draftEditTarget.value;
   const row = detail.value;
   if (!target || !row || submitting.value || !matchesExpenseActor(target.claimId, target.actorId)) return;
+  await draftEditViewRef.value?.commitActiveEdit?.();
+  await nextTick();
   if (shouldResubmit && attachmentUploading.value) {
     draftWriteError.value = "附件正在上传中，请等待上传完成后再保存并提交审批";
     return;
@@ -2561,6 +2564,7 @@ watch(
 
           <ExpenseClaimDraftEditView
             v-else-if="actionPage === 'edit-draft'"
+            ref="draftEditViewRef"
             v-model="draftForm"
             :detail="detail"
             :submitting="submitting"

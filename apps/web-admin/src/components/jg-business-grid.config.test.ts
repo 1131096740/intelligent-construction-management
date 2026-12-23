@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   applyJgBusinessGridEdit,
+  applyJgBusinessGridLiveEdit,
   expandJgBusinessGridPaste,
+  normalizeLivePreviewDecimalText,
   parseJgBusinessGridClipboardText,
   resolveJgBusinessGridPasteFocus
 } from "./jg-business-grid.config";
@@ -219,5 +221,29 @@ describe("JgBusinessGrid paste focus resolver", () => {
   it("returns null when neither path nor cache has safe nonnegative indexes", () => {
     expect(resolveJgBusinessGridPasteFocus([], { rowIndex: Number.MAX_SAFE_INTEGER + 1, colIndex: 0 })).toBeNull();
     expect(resolveJgBusinessGridPasteFocus([target("x", "0")], null)).toBeNull();
+  });
+});
+
+describe("JgBusinessGrid live edit preview helpers", () => {
+  it("overlays an active cell value without mutating original rows", () => {
+    const lines = [
+      { amountYuan: "100", purpose: "交通" },
+      { amountYuan: "", purpose: "住宿" }
+    ];
+    expect(applyJgBusinessGridLiveEdit(lines, { rowIndex: 1, prop: "amountYuan", value: "256.80" })).toEqual([
+      { amountYuan: "100", purpose: "交通" },
+      { amountYuan: "256.80", purpose: "住宿" }
+    ]);
+    expect(lines[1]?.amountYuan).toBe("");
+    expect(applyJgBusinessGridLiveEdit(lines, null)).toEqual(lines);
+    expect(applyJgBusinessGridLiveEdit(lines, { rowIndex: 9, prop: "amountYuan", value: "10" })).toEqual(lines);
+  });
+
+  it("normalizes trailing decimal dots for live summary preview without altering normal decimals", () => {
+    expect(normalizeLivePreviewDecimalText("12.")).toBe("12");
+    expect(normalizeLivePreviewDecimalText("-12.")).toBe("-12");
+    expect(normalizeLivePreviewDecimalText(" 256.80 ")).toBe("256.80");
+    expect(normalizeLivePreviewDecimalText("")).toBe("");
+    expect(normalizeLivePreviewDecimalText("abc")).toBe("abc");
   });
 });

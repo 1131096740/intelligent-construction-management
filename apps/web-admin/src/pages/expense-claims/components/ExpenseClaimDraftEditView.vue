@@ -1,10 +1,17 @@
 <script setup lang="ts">
+import { computed, ref } from "vue";
+import { normalizeBusinessAmount, sumBusinessAmounts } from "@jiangkong/shared-domain";
 import type {
   ExpenseClaimDetailReadModel,
   SelectableAdvanceProcurement
 } from "../../../api/expense-claim.api";
 import ApprovalRejectionBanner from "../../../components/ApprovalRejectionBanner.vue";
 import JgMoneyInput from "../../../components/JgMoneyInput.vue";
+import {
+  applyJgBusinessGridLiveEdit,
+  normalizeLivePreviewDecimalText,
+  type JgBusinessGridLiveEdit
+} from "../../../components/jg-business-grid.config";
 import ExpenseClaimLineEditor, { type ExpenseClaimLineDraft } from "./ExpenseClaimLineEditor.vue";
 import LinkedProcurementMultiSelect from "./LinkedProcurementMultiSelect.vue";
 
@@ -44,15 +51,46 @@ const emit = defineEmits<{
   "update:modelValue": [value: ExpenseClaimReturnedDraftForm];
 }>();
 
+const lineEditorRef = ref<{ commitActiveEdit?: () => Promise<void> } | null>(null);
+const lineLiveEdit = ref<JgBusinessGridLiveEdit | null>(null);
+
+const previewLines = computed(() =>
+  applyJgBusinessGridLiveEdit(props.modelValue.lines, lineLiveEdit.value)
+);
+
+const draftLineTotalYuan = computed(() => {
+  const nonEmptyAmounts = previewLines.value
+    .map((line) => normalizeLivePreviewDecimalText(line.amountYuan))
+    .filter(Boolean);
+  if (!nonEmptyAmounts.length) return null;
+  try {
+    return sumBusinessAmounts(
+      previewLines.value.map((line) =>
+        normalizeBusinessAmount(normalizeLivePreviewDecimalText(line.amountYuan) || "0")
+      )
+    );
+  } catch {
+    return null;
+  }
+});
+
 function updateField<K extends keyof ExpenseClaimReturnedDraftForm>(
   key: K,
   value: ExpenseClaimReturnedDraftForm[K]
 ) {
+  if (key === "lines") lineLiveEdit.value = null;
   emit("update:modelValue", {
     ...props.modelValue,
     [key]: value
   });
 }
+
+async function commitActiveEdit() {
+  await lineEditorRef.value?.commitActiveEdit?.();
+  lineLiveEdit.value = null;
+}
+
+defineExpose({ commitActiveEdit });
 </script>
 
 <template>
@@ -253,12 +291,23 @@ function updateField<K extends keyof ExpenseClaimReturnedDraftForm>(
       </t-form>
       <ExpenseClaimLineEditor
         v-if="detail.claimType === 'reimbursement' && detail.returnedDraftEntryDefinition"
+        ref="lineEditorRef"
         :model-value="modelValue.lines"
         :definition="detail.returnedDraftEntryDefinition"
         :readonly="submitting"
         amount-derived-from-lines
         @update:model-value="updateField('lines', $event)"
+        @live-edit="lineLiveEdit = $event"
       />
+      <div
+        v-if="detail.claimType === 'reimbursement'"
+        class="expense-draft-edit-view__total-bar"
+      >
+        <span>申请合计金额（由明细自动汇总）</span>
+        <strong class="jg-money">
+          {{ draftLineTotalYuan ? `¥${draftLineTotalYuan}` : "待填写明细金额" }}
+        </strong>
+      </div>
     </div>
   </section>
 </template>
@@ -281,6 +330,24 @@ function updateField<K extends keyof ExpenseClaimReturnedDraftForm>(
   color: var(--jg-color-text-secondary);
   font-size: var(--jg-font-size-meta);
   line-height: var(--jg-line-height-body);
+}
+
+.expense-draft-edit-view__total-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-md);
+  padding: var(--jg-space-sm) var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-muted);
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-body);
+}
+
+.expense-draft-edit-view__total-bar strong {
+  color: var(--jg-color-brand);
+  font-size: var(--jg-font-size-section-title);
 }
 
 .expense-draft-edit-view :deep(.t-date-picker) {

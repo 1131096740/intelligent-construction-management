@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import { chinaDateOnly, type BusinessEntryDraftPayload, type BusinessEntrySceneDefinition } from "@jiangkong/shared-domain";
 import { vInputMode } from "../../../lib/input-mode";
 import BusinessEntryGrid from "../../../components/BusinessEntryGrid.vue";
+import type { JgBusinessGridLiveEdit } from "../../../components/jg-business-grid.config";
 
 export interface ExpenseClaimLineDraft extends Record<string, string> {
   expenseCategory: string;
@@ -17,7 +18,11 @@ export interface ExpenseClaimLineDraft extends Record<string, string> {
 }
 
 const props = defineProps<{ definition: BusinessEntrySceneDefinition; modelValue: ExpenseClaimLineDraft[]; readonly?: boolean; amountDerivedFromLines?: boolean }>();
-const emit = defineEmits<{ "update:modelValue": [value: ExpenseClaimLineDraft[]] }>();
+const emit = defineEmits<{
+  "update:modelValue": [value: ExpenseClaimLineDraft[]];
+  "live-edit": [edit: JgBusinessGridLiveEdit | null];
+}>();
+const entryGridRef = ref<{ commitActiveEdit?: () => Promise<void> } | null>(null);
 
 const definition = computed(() => ({ ...props.definition, fields: props.definition.fields.filter((field) => field.scope === "line") }));
 const drafts = computed<BusinessEntryDraftPayload[]>({
@@ -86,7 +91,11 @@ function replaceLines(value: Record<string, string>[]) {
   })));
 }
 
-defineExpose({ emptyLine });
+async function commitActiveEdit() {
+  await entryGridRef.value?.commitActiveEdit?.();
+}
+
+defineExpose({ emptyLine, commitActiveEdit });
 </script>
 
 <template>
@@ -111,9 +120,11 @@ defineExpose({ emptyLine });
     </header>
     <div class="expense-claim-line-editor__desktop">
       <BusinessEntryGrid
+        ref="entryGridRef"
         v-model="drafts"
         :definition="definition"
         :readonly="readonly"
+        @live-edit="emit('live-edit', $event)"
       />
     </div>
     <div

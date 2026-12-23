@@ -3,7 +3,7 @@ import type {
   BusinessEntryDraftPayload,
   BusinessEntrySceneDefinition
 } from "@jiangkong/shared-domain";
-import { computed, defineAsyncComponent } from "vue";
+import { computed, defineAsyncComponent, ref } from "vue";
 import { useCompactViewport } from "../composables/useCompactViewport";
 import {
   assertBusinessEntryBulkRowCount,
@@ -19,6 +19,7 @@ import BusinessEntryMobileCards from "./BusinessEntryMobileCards.vue";
 import {
   JG_BUSINESS_SEARCH_SELECT_EDITOR,
   type JgBusinessGridColumn,
+  type JgBusinessGridLiveEdit,
   type JgBusinessGridRow
 } from "./jg-business-grid.config";
 
@@ -33,7 +34,11 @@ const props = withDefaults(defineProps<{
   readonly: false,
   optionsByField: () => ({})
 });
-const emit = defineEmits<{ "update:modelValue": [value: BusinessEntryDraftPayload[]] }>();
+const emit = defineEmits<{
+  "update:modelValue": [value: BusinessEntryDraftPayload[]];
+  "live-edit": [edit: JgBusinessGridLiveEdit | null];
+}>();
+const gridRef = ref<{ commitActiveEdit?: () => Promise<void> } | null>(null);
 const isMobile = useCompactViewport();
 const errorLookup = computed(() => new Map(
   props.errors.map((error) => [`${error.rowIndex}:${error.fieldKey}`, error])
@@ -142,6 +147,12 @@ function updateRows(nextRows: JgBusinessGridRow[]) {
     )];
   }));
 }
+
+async function commitActiveEdit() {
+  await gridRef.value?.commitActiveEdit?.();
+}
+
+defineExpose({ commitActiveEdit });
 </script>
 
 <template>
@@ -172,11 +183,13 @@ function updateRows(nextRows: JgBusinessGridRow[]) {
     />
     <JgBusinessGrid
       v-else
+      ref="gridRef"
       :source="rows"
       :columns="columns"
       :readonly="readonly || hasStaleDraft"
       :min-height="360"
       @update:source="updateRows"
+      @live-edit="emit('live-edit', $event)"
     />
   </section>
 </template>
