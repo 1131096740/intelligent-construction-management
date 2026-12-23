@@ -192,3 +192,10 @@ export class ReturnSignedContractArchiveV2Dto {
   @MaxLength(500, { message: "退回补正原因不能超过500字" })
   reason!: string;
 }
+
+export class WithdrawSignedContractArchiveV2Dto {
+  @IsOptional()
+  @IsString({ message: "撤回原因必须是文字" })
+  @MaxLength(500, { message: "撤回原因不能超过500字" })
+  reason?: string;
+}

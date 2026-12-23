@@ -3,16 +3,21 @@ import { chinaDateOnly } from "@jiangkong/shared-domain";
 import { computed, nextTick, reactive, ref, watch } from "vue";
 import { formatUnknownApiError } from "../../../api/error-message";
 import {
+  abandonPaymentCorrection,
   confirmPaymentCorrection,
   fetchPaymentCorrections,
   fetchPaymentRefundCapability,
   recordPaymentRefund,
   rejectPaymentCorrection,
   requestPaymentCorrection,
+  resubmitPaymentCorrection,
+  updatePaymentCorrectionDraft,
+  withdrawPaymentCorrection,
   type PaymentExecutionCorrectionItem,
   type PaymentRefundCapability,
   type PaymentRefundCapabilityExecution
 } from "../../../api/payment-financial.api";
+import ApprovalWithdrawDialog, { type ApprovalWithdrawFact } from "../../../components/ApprovalWithdrawDialog.vue";
 import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
 import JgMoneyInput from "../../../components/JgMoneyInput.vue";
 import SensitiveActionDialog from "../../../components/SensitiveActionDialog.vue";
@@ -54,9 +59,10 @@ const capability = ref<PaymentRefundCapability | null>(null);
 const corrections = ref<PaymentExecutionCorrectionItem[]>([]);
 let loadSequence = 0;
 
-// Correction request dialog state
+// Correction request / draft edit dialog state
 const requestDialogVisible = ref(false);
 const requestTarget = ref<PaymentRefundCapabilityExecution | null>(null);
+const editingDraftCorrection = ref<PaymentExecutionCorrectionItem | null>(null);
 const requestBusy = ref(false);
 const requestError = ref("");
 const requestInitialAmountYuan = ref("");
@@ -68,6 +74,17 @@ const requestForm = reactive({
   correctionReason: "",
   idempotencyKey: ""
 });
+
+// Initiator withdraw / abandon draft dialog state
+const withdrawDialogVisible = ref(false);
+const withdrawTarget = ref<PaymentExecutionCorrectionItem | null>(null);
+const withdrawBusy = ref(false);
+const withdrawError = ref("");
+const abandonDialogVisible = ref(false);
+const abandonTarget = ref<PaymentExecutionCorrectionItem | null>(null);
+const abandonBusy = ref(false);
+const abandonError = ref("");
+const abandonReason = ref("");
 
 // Director confirmation dialog state
 const confirmDialogVisible = ref(false);
@@ -102,6 +119,21 @@ const refundForm = reactive({
 const pendingCorrections = computed(() =>
   corrections.value.filter((item) => item.status === "pending_confirm")
 );
+
+const draftCorrections = computed(() =>
+  corrections.value.filter((item) => item.status === "draft")
+);
+
+const withdrawDialogFacts = computed<ApprovalWithdrawFact[]>(() => {
+  const target = withdrawTarget.value;
+  if (!target) return [];
+  return [
+    { label: "付款单号", value: target.code || props.paymentCode || target.paymentId },
+    { label: "原有效金额 / 日期", value: `${formatCentsDisplay(target.originalAmountCents)}（${target.originalPaidAt}）` },
+    { label: "拟更正金额 / 日期", value: `${formatCentsDisplay(target.correctedAmountCents)}（${target.correctedPaidAt}）`, emphasis: true },
+    { label: "更正原因", value: target.correctionReason }
+  ];
+});
 
 const executionById = computed(
   () => new Map((capability.value?.executions ?? []).map((exec) => [exec.executionId, exec]))
@@ -228,6 +260,7 @@ watch(
 
 function openRequestDialog(execution: PaymentRefundCapabilityExecution) {
   const initialAmount = centsToPlainYuanInput(execution.effectiveAmountCents);
+  editingDraftCorrection.value = null;
   requestTarget.value = execution;
   requestInitialAmountYuan.value = initialAmount;
   requestInitialPaidAt.value = execution.effectivePaidAt;
@@ -238,6 +271,176 @@ function openRequestDialog(execution: PaymentRefundCapabilityExecution) {
   requestForm.idempotencyKey = crypto.randomUUID();
   requestError.value = "";
   requestDialogVisible.value = true;
+}
+
+function openDraftEditDialog(item: PaymentExecutionCorrectionItem) {
+  const exec = executionById.value.get(item.executionId);
+  if (!exec) return;
+  editingDraftCorrection.value = item;
+  requestTarget.value = exec;
+  requestInitialAmountYuan.value = centsToPlainYuanInput(exec.effectiveAmountCents);
+  requestInitialPaidAt.value = exec.effectivePaidAt;
+  requestDirty.value = true;
+  requestForm.correctedAmountYuan = centsToPlainYuanInput(item.correctedAmountCents);
+  requestForm.correctedPaidAt = item.correctedPaidAt;
+  requestForm.correctionReason = item.correctionReason;
+  requestForm.idempotencyKey = crypto.randomUUID();
+  requestError.value = "";
+  requestDialogVisible.value = true;
+}
+
+function openWithdrawDialog(item: PaymentExecutionCorrectionItem) {
+  withdrawTarget.value = item;
+  withdrawError.value = "";
+  withdrawDialogVisible.value = true;
+}
+
+async function withdrawPaymentCorrectionWithCapability(
+  correctionId: string,
+  payload: Parameters<typeof withdrawPaymentCorrection>[1]
+) {
+  const capability = await fetchPaymentRefundCapability(props.paymentId);
+  const operationAllowed = capability.canCorrect;
+  if (!operationAllowed) throw new Error("当前岗位无权撤回该实付更正");
+  return withdrawPaymentCorrection(correctionId, payload);
+}
+
+async function updatePaymentCorrectionDraftWithCapability(
+  correctionId: string,
+  payload: Parameters<typeof updatePaymentCorrectionDraft>[1]
+) {
+  const capability = await fetchPaymentRefundCapability(props.paymentId);
+  const operationAllowed = capability.canCorrect;
+  if (!operationAllowed) throw new Error("当前岗位无权编辑该实付更正草稿");
+  return updatePaymentCorrectionDraft(correctionId, payload);
+}
+
+async function resubmitPaymentCorrectionWithCapability(
+  correctionId: string,
+  payload: Parameters<typeof resubmitPaymentCorrection>[1]
+) {
+  const capability = await fetchPaymentRefundCapability(props.paymentId);
+  const operationAllowed = capability.canCorrect;
+  if (!operationAllowed) throw new Error("当前岗位无权重新提交该实付更正");
+  return resubmitPaymentCorrection(correctionId, payload);
+}
+
+async function abandonPaymentCorrectionWithCapability(
+  correctionId: string,
+  payload: Parameters<typeof abandonPaymentCorrection>[1]
+) {
+  const capability = await fetchPaymentRefundCapability(props.paymentId);
+  const operationAllowed = capability.canCorrect;
+  if (!operationAllowed) throw new Error("当前岗位无权放弃该实付更正草稿");
+  return abandonPaymentCorrection(correctionId, payload);
+}
+
+async function submitWithdrawCorrection(reasonText: string) {
+  const target = withdrawTarget.value;
+  if (!target) return;
+  withdrawBusy.value = true;
+  withdrawError.value = "";
+  try {
+    await withdrawPaymentCorrectionWithCapability(target.correctionId, reasonText.trim() ? { reason: reasonText.trim() } : {});
+    withdrawDialogVisible.value = false;
+    withdrawTarget.value = null;
+    actionFeedback.value = {
+      tone: "success",
+      message: "已撤回实付更正至草稿状态，您可继续编辑重提或放弃。"
+    };
+    window.dispatchEvent(new CustomEvent("jg-work-items-sync"));
+    await loadData();
+    emit("mutated");
+  } catch (cause) {
+    withdrawError.value = formatUnknownApiError(cause, "撤回实付更正失败，请刷新后重试");
+  } finally {
+    withdrawBusy.value = false;
+  }
+}
+
+async function saveDraftCorrectionOnly() {
+  const draft = editingDraftCorrection.value;
+  const payload = requestPayload.value;
+  if (!draft || !payload) return;
+  requestBusy.value = true;
+  requestError.value = "";
+  try {
+    await updatePaymentCorrectionDraftWithCapability(draft.correctionId, {
+      correctedAmountCents: payload.correctedAmountCents,
+      correctedPaidAt: payload.correctedPaidAt,
+      correctionReason: payload.correctionReason
+    });
+    requestDialogVisible.value = false;
+    editingDraftCorrection.value = null;
+    actionFeedback.value = {
+      tone: "success",
+      message: "实付更正草稿已保存。"
+    };
+    await loadData();
+    emit("mutated");
+  } catch (cause) {
+    requestError.value = formatUnknownApiError(cause, "保存草稿失败，请核对填写后重试");
+  } finally {
+    requestBusy.value = false;
+  }
+}
+
+async function resubmitDraftCorrection() {
+  const draft = editingDraftCorrection.value;
+  const payload = requestPayload.value;
+  if (!draft || !payload) return;
+  requestBusy.value = true;
+  requestError.value = "";
+  try {
+    await resubmitPaymentCorrectionWithCapability(draft.correctionId, {
+      correctedAmountCents: payload.correctedAmountCents,
+      correctedPaidAt: payload.correctedPaidAt,
+      correctionReason: payload.correctionReason
+    });
+    requestDialogVisible.value = false;
+    editingDraftCorrection.value = null;
+    actionFeedback.value = {
+      tone: "success",
+      message: "实付更正草稿已重新提交财务主管复核。"
+    };
+    window.dispatchEvent(new CustomEvent("jg-work-items-sync"));
+    await loadData();
+    emit("mutated");
+  } catch (cause) {
+    requestError.value = formatUnknownApiError(cause, "重新提交实付更正失败，请核对填写后重试");
+  } finally {
+    requestBusy.value = false;
+  }
+}
+
+function openAbandonDialog(item: PaymentExecutionCorrectionItem) {
+  abandonTarget.value = item;
+  abandonReason.value = "";
+  abandonError.value = "";
+  abandonDialogVisible.value = true;
+}
+
+async function submitAbandonCorrection() {
+  const target = abandonTarget.value;
+  if (!target) return;
+  abandonBusy.value = true;
+  abandonError.value = "";
+  try {
+    await abandonPaymentCorrectionWithCapability(target.correctionId, abandonReason.value.trim() ? { reason: abandonReason.value.trim() } : {});
+    abandonDialogVisible.value = false;
+    abandonTarget.value = null;
+    actionFeedback.value = {
+      tone: "success",
+      message: "实付更正草稿已放弃，原实付记录保持不变。"
+    };
+    window.dispatchEvent(new CustomEvent("jg-work-items-sync"));
+    await loadData();
+    emit("mutated");
+  } catch (cause) {
+    abandonError.value = formatUnknownApiError(cause, "放弃草稿失败，请稍后重试");
+  } finally {
+    abandonBusy.value = false;
+  }
 }
 
 watch(
@@ -534,7 +737,7 @@ function submitRefund() {
               </t-tag>
             </div>
             <div
-              v-if="item.canConfirm || item.canReject"
+              v-if="item.canConfirm || item.canReject || item.canWithdraw"
               class="payment-fin-panel__card-actions"
             >
               <t-button
@@ -554,6 +757,15 @@ function submitRefund() {
               >
                 驳回退回
               </t-button>
+              <t-button
+                v-if="item.canWithdraw"
+                size="small"
+                theme="warning"
+                variant="outline"
+                @click="openWithdrawDialog(item)"
+              >
+                撤回至草稿
+              </t-button>
             </div>
           </div>
 
@@ -565,6 +777,68 @@ function submitRefund() {
             <span>变动差额：<strong>{{ formatSignedCentsDelta(BigInt(item.amountDeltaCents)) }}</strong></span>
             <span>发起人：{{ item.requestedByName || '经办人' }}</span>
             <span v-if="item.fundingAccountName">资金账户：{{ item.fundingAccountName }}</span>
+          </div>
+          <p class="payment-fin-panel__reason">
+            更正原因：{{ item.correctionReason }}
+          </p>
+        </article>
+      </section>
+
+      <!-- 草稿状态的实付更正 -->
+      <section
+        v-if="draftCorrections.length"
+        class="payment-fin-panel__block"
+        aria-label="草稿状态的实付更正"
+      >
+        <h3>草稿状态的实付更正</h3>
+        <article
+          v-for="item in draftCorrections"
+          :id="`payment-correction-${item.correctionId}`"
+          :key="`draft-${item.correctionId}`"
+          class="payment-fin-panel__pending-card"
+        >
+          <div class="payment-fin-panel__card-head">
+            <div class="payment-fin-panel__card-title">
+              <strong>
+                {{ executionById.get(item.executionId)?.batchLabel || '实付记录' }}
+              </strong>
+              <t-tag
+                size="small"
+                theme="default"
+                variant="light"
+              >
+                草稿
+              </t-tag>
+            </div>
+            <div
+              v-if="item.canEditDraft || item.canAbandon"
+              class="payment-fin-panel__card-actions"
+            >
+              <t-button
+                v-if="item.canEditDraft"
+                size="small"
+                theme="primary"
+                @click="openDraftEditDialog(item)"
+              >
+                编辑草稿 / 重提
+              </t-button>
+              <t-button
+                v-if="item.canAbandon"
+                size="small"
+                theme="danger"
+                variant="outline"
+                @click="openAbandonDialog(item)"
+              >
+                放弃草稿
+              </t-button>
+            </div>
+          </div>
+          <div class="payment-fin-panel__meta-grid">
+            <span>原有效实付：{{ formatCentsDisplay(item.originalAmountCents) }}（{{ item.originalPaidAt }}）</span>
+            <span>
+              拟更正为：<strong>{{ formatCentsDisplay(item.correctedAmountCents) }}</strong>（{{ item.correctedPaidAt }}）
+            </span>
+            <span>发起人：{{ item.requestedByName || '经办人' }}</span>
           </div>
           <p class="payment-fin-panel__reason">
             更正原因：{{ item.correctionReason }}
@@ -795,16 +1069,14 @@ function submitRefund() {
       </section>
     </template>
 
-    <!-- 发起实付更正弹窗 -->
+    <!-- 发起/编辑实付更正弹窗 -->
     <t-dialog
-      v-if="capability?.canCorrect"
+      v-if="capability?.canCorrect || editingDraftCorrection"
       v-model:visible="requestDialogVisible"
-      header="发起已入账实付更正"
+      :header="editingDraftCorrection ? '编辑实付更正草稿' : '发起已入账实付更正'"
       width="min(640px, 94vw)"
       :close-on-overlay-click="false"
-      :confirm-btn="{ content: '提交财务主管复核', loading: requestBusy, disabled: requestBusy || !requestValidation.ok }"
-      :cancel-btn="{ content: '取消', disabled: requestBusy }"
-      @confirm="submitCorrectionRequest"
+      @close="editingDraftCorrection = null"
     >
       <div
         v-if="requestTarget"
@@ -898,6 +1170,92 @@ function submitRefund() {
           v-if="requestError"
           theme="error"
           :message="requestError"
+        />
+      </div>
+      <template #footer>
+        <t-button
+          variant="outline"
+          :disabled="requestBusy"
+          @click="requestDialogVisible = false; editingDraftCorrection = null"
+        >
+          取消
+        </t-button>
+        <template v-if="editingDraftCorrection">
+          <t-button
+            variant="outline"
+            :loading="requestBusy"
+            :disabled="requestBusy || !requestValidation.ok"
+            @click="saveDraftCorrectionOnly"
+          >
+            仅保存草稿
+          </t-button>
+          <t-button
+            theme="primary"
+            :loading="requestBusy"
+            :disabled="requestBusy || !requestValidation.ok"
+            @click="resubmitDraftCorrection"
+          >
+            保存并重新提交复核
+          </t-button>
+        </template>
+        <t-button
+          v-else-if="capability?.canCorrect"
+          theme="primary"
+          :loading="requestBusy"
+          :disabled="requestBusy || !requestValidation.ok"
+          @click="submitCorrectionRequest"
+        >
+          提交财务主管复核
+        </t-button>
+      </template>
+    </t-dialog>
+
+    <!-- 发起人撤回实付更正弹窗 -->
+    <ApprovalWithdrawDialog
+      v-model:visible="withdrawDialogVisible"
+      title="撤回实付更正申请"
+      :facts="withdrawDialogFacts"
+      extra-hint="撤回后本条实付更正将退回「草稿」状态，原实付记录保持不变，您可编辑后重新提交或放弃。"
+      :loading="withdrawBusy"
+      :error="withdrawError || null"
+      confirm-text="确认撤回"
+      cancel-text="继续待复核"
+      @confirm="submitWithdrawCorrection"
+      @cancel="withdrawError = ''"
+    />
+
+    <!-- 发起人放弃草稿弹窗 -->
+    <t-dialog
+      v-model:visible="abandonDialogVisible"
+      header="放弃实付更正草稿"
+      width="min(480px, 94vw)"
+      :close-on-overlay-click="false"
+      :confirm-btn="{ content: '确认放弃', theme: 'danger', loading: abandonBusy, disabled: abandonBusy }"
+      :cancel-btn="{ content: '取消', disabled: abandonBusy }"
+      @confirm="submitAbandonCorrection"
+    >
+      <div
+        v-if="abandonTarget"
+        class="payment-fin-panel__dialog-body"
+      >
+        <t-alert
+          theme="warning"
+          message="放弃后该实付更正草稿将终止且保留留痕，原实付金额与资金账户不受影响。"
+        />
+        <div class="payment-fin-panel__field">
+          <span>放弃原因（选填）</span>
+          <t-textarea
+            v-model="abandonReason"
+            :maxlength="1000"
+            :autosize="{ minRows: 2, maxRows: 4 }"
+            :disabled="abandonBusy"
+            placeholder="选填：可说明放弃原因"
+          />
+        </div>
+        <t-alert
+          v-if="abandonError"
+          theme="error"
+          :message="abandonError"
         />
       </div>
     </t-dialog>

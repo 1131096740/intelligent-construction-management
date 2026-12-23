@@ -109,7 +109,7 @@ export interface FundAccountLedgerEntry {
   kind: string;
   businessKind: FundAccountLedgerBusinessKind;
   businessKindLabel: string;
-  status: "confirmed" | "pending_review" | "returned" | "withdrawn";
+  status: "confirmed" | "pending_review" | "returned" | "withdrawn" | "draft" | "abandoned" | "cancelled";
   statusLabel: string;
   affectsBalance: boolean;
   includedInOpening: boolean;
@@ -142,6 +142,9 @@ export interface FundAccountLedgerEntry {
   approvalEvidence: FundAccountLedgerApprovalEvidence[];
   canConfirm: boolean;
   canWithdraw: boolean;
+  canEditDraft?: boolean;
+  canResubmit?: boolean;
+  canAbandon?: boolean;
   pendingConfiguration: boolean;
   paymentBatch?: {
     id: string;
@@ -204,7 +207,10 @@ const STATUS_LABELS: Record<string, string> = {
   confirmed: "已生效",
   pending_review: "待财务主管复核",
   returned: "已退回待重登",
-  withdrawn: "已撤回"
+  withdrawn: "已撤回",
+  draft: "草稿",
+  abandoned: "已放弃",
+  cancelled: "已取消"
 };
 
 const BUSINESS_KIND_LABELS: Record<FundAccountLedgerBusinessKind, string> = {
@@ -3217,12 +3223,23 @@ export async function buildFundAccountHistoryDetails(
       if (entry) entriesAsc.push(entry);
     }
 
-    // Add non-effective records (pending_review / returned / withdrawn corrections)
+    // Add non-effective records (draft / pending_review / returned / withdrawn / abandoned / cancelled corrections)
+    const hasPendingReview = nonConfirmedRegs.some(reg => reg.status === "pending_review");
+    const latestConfirmedId = confirmedRegsAsc[confirmedRegsAsc.length - 1]?.id ?? null;
     for (const reg of nonConfirmedRegs) {
       const meta = buildRegistrationMetadata(account, scope, reg, null);
-      const status = (reg.status === "pending_review" || reg.status === "returned" || reg.status === "withdrawn")
+      const status = (
+        reg.status === "draft" ||
+        reg.status === "pending_review" ||
+        reg.status === "returned" ||
+        reg.status === "withdrawn" ||
+        reg.status === "abandoned" ||
+        reg.status === "cancelled"
+      )
         ? reg.status
         : "pending_review";
+      const canOperateCorrection = roles.some(role => role === "finance_staff" || role === "finance_director");
+      const isOwnDraftCorrection = reg.kind === "correction" && status === "draft" && reg.createdByUserId === actorUserId && canOperateCorrection;
       entriesAsc.push({
         id: `reg:${reg.id}`,
         entrySource: "registration",
@@ -3266,7 +3283,10 @@ export async function buildFundAccountHistoryDetails(
         coveredPaymentCount: (reg.coveredExecutionIds ?? []).length,
         approvalEvidence: reg.approvalInstanceId ? (approvalLogsByInstanceId.get(reg.approvalInstanceId) ?? []) : [],
         canConfirm: reviewable.has(reg.id),
-        canWithdraw: validPending.has(reg.id) && reg.createdByUserId === actorUserId && roles.some(role => role === "finance_staff" || role === "finance_director"),
+        canWithdraw: validPending.has(reg.id) && reg.createdByUserId === actorUserId && canOperateCorrection,
+        canEditDraft: isOwnDraftCorrection,
+        canResubmit: isOwnDraftCorrection && !hasPendingReview && latestConfirmedId === reg.previousRegistrationId,
+        canAbandon: isOwnDraftCorrection,
         pendingConfiguration: status === "pending_review" && !reviewerAvailable
       });
     }

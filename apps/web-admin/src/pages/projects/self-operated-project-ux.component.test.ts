@@ -397,11 +397,17 @@ describe("self-operated general contractor project UX components", () => {
             confirmProjectOwnerContract: vi.fn(),
             returnProjectOwnerContract: vi.fn(),
             withdrawProjectOwnerContract: vi.fn(),
+            updateProjectOwnerContractDraft: vi.fn(),
+            resubmitProjectOwnerContract: vi.fn(),
+            abandonProjectOwnerContract: vi.fn(),
             voidProjectOwnerContract: vi.fn(),
             recordProjectOwnerContractSupplement: vi.fn(),
             confirmProjectOwnerContractSupplement: vi.fn(),
             returnProjectOwnerContractSupplement: vi.fn(),
             withdrawProjectOwnerContractSupplement: vi.fn(),
+            updateProjectOwnerContractSupplementDraft: vi.fn(),
+            resubmitProjectOwnerContractSupplement: vi.fn(),
+            abandonProjectOwnerContractSupplement: vi.fn(),
             voidProjectOwnerContractSupplement: vi.fn()
           };
         }
@@ -459,6 +465,9 @@ describe("self-operated general contractor project UX components", () => {
         }
         if (name === "../../../components/SensitiveActionDialog.vue") {
           return { default: defineComponent({ render: () => h("SensitiveActionDialog") }) };
+        }
+        if (name === "../../../components/ApprovalWithdrawDialog.vue") {
+          return { default: defineComponent({ render: () => h("ApprovalWithdrawDialog") }) };
         }
         if (name === "../../../components/JgMobileRecordCard.vue") {
           return {

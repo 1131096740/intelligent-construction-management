@@ -24,7 +24,7 @@ export interface ProjectFundDisputeEntryReadModel {
   evidenceLevel: "A" | "B";
   evidenceFileId: string;
   evidenceSha256: string;
-  status: "draft" | "submitted" | "attested" | "confirmed" | "returned";
+  status: "draft" | "submitted" | "attested" | "confirmed" | "returned" | "abandoned" | "cancelled";
   fingerprint: string;
   preparedByUserId: string;
   handlerName?: string | null;
@@ -35,6 +35,8 @@ export interface ProjectFundDisputeEntryReadModel {
   confirmedAt: string | null;
   returnReason: string | null;
   canDeleteDraft?: boolean;
+  canWithdraw?: boolean;
+  canAbandon?: boolean;
   replacements: Array<{ operatingImpactEntryId: string; amountCents: string }>;
 }
 
@@ -140,5 +142,49 @@ export function deleteProjectFundDisputeDraft(entryId: string, expectedRevision:
   ).then((response) => readResponse<{ id: string; deleted: boolean }>(
     response,
     "删除争议冻结资金草稿失败"
+  ));
+}
+
+export function withdrawProjectFundDisputeEntry(
+  entryId: string,
+  body: {
+    expectedRevision?: number;
+    expectedFingerprint?: string;
+    idempotencyKey?: string;
+    reason?: string;
+  }
+) {
+  return apiFetch(
+    `/project-fund-disputes/entries/${encodeURIComponent(entryId)}/withdraw`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    }
+  ).then((response) => readResponse<ProjectFundDisputeEntryReadModel>(
+    response,
+    "撤回争议冻结资金失败"
+  ));
+}
+
+export function abandonProjectFundDisputeEntry(
+  entryId: string,
+  body: {
+    expectedRevision?: number;
+    expectedFingerprint?: string;
+    idempotencyKey?: string;
+    reason?: string;
+  }
+) {
+  return apiFetch(
+    `/project-fund-disputes/entries/${encodeURIComponent(entryId)}/abandon`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    }
+  ).then((response) => readResponse<ProjectFundDisputeEntryReadModel>(
+    response,
+    "放弃争议冻结资金草稿失败"
   ));
 }

@@ -9,6 +9,7 @@ import {
   fetchContractLegacyDebtOffsetDetail,
   returnContractLegacyDebtOffset,
   reverseContractLegacyDebtOffset,
+  withdrawContractLegacyDebtOffset,
   type ContractLegacyDebtOffsetRecord
 } from "../../api/contract-legacy-debt-offset.api";
 import {
@@ -17,7 +18,11 @@ import {
 } from "../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import type { FundReceiptEvidenceFile } from "../../api/fund-account-advance.api";
+import { broadcastWorkItemsMutated } from "../../app/work-item-sync";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
+import ApprovalWithdrawDialog, {
+  type ApprovalWithdrawFact
+} from "../../components/ApprovalWithdrawDialog.vue";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
@@ -53,12 +58,41 @@ const cancelVisible = ref(false);
 const cancelError = ref("");
 const cancelForm = reactive({ cancelReason: "" });
 
+const withdrawVisible = ref(false);
+const withdrawError = ref<string | null>(null);
+
 const reverseVisible = ref(false);
 const reverseError = ref("");
 const reverseForm = reactive({
   reversalReason: "",
   confirmationPassword: "",
   idempotencyKey: ""
+});
+
+const OFFSET_STATUS_FALLBACK_LABELS: Record<string, string> = {
+  draft: "草稿",
+  pending_review: "待财务主管复核",
+  returned: "已退回待修改",
+  confirmed: "已生效",
+  reversed: "已冲销",
+  cancelled: "已作废放弃"
+};
+
+const statusLabelDisplay = computed(() => {
+  const current = detail.value;
+  if (!current) return "";
+  return OFFSET_STATUS_FALLBACK_LABELS[current.status] ?? current.statusLabel ?? current.status;
+});
+
+const withdrawFacts = computed<ApprovalWithdrawFact[]>(() => {
+  const current = detail.value;
+  if (!current) return [];
+  return [
+    { label: "核销单号", value: current.code },
+    { label: "承载新项目", value: current.project.name },
+    { label: "所抵老项目", value: current.legacyProjectName },
+    { label: "抵扣核销金额", value: `¥${formatLedgerMoney(current.amountYuan)}`, emphasis: true }
+  ];
 });
 
 const statusTone = computed(() => {
@@ -167,6 +201,16 @@ async function reverseContractLegacyDebtOffsetWithCapability(
   return reverseContractLegacyDebtOffset(id, payload);
 }
 
+async function withdrawContractLegacyDebtOffsetWithCapability(
+  id: string,
+  payload?: Parameters<typeof withdrawContractLegacyDebtOffset>[1]
+) {
+  const capability = await fetchContractLegacyDebtOffsetDetail(id);
+  const operationAllowed = capability.canWithdraw;
+  if (!operationAllowed) throw new Error("当前单据状态或岗位无权撤回");
+  return withdrawContractLegacyDebtOffset(id, payload);
+}
+
 async function downloadFile(file: FundReceiptEvidenceFile) {
   actionError.value = "";
   try {
@@ -218,20 +262,55 @@ async function submitReturn() {
   }
 }
 
+function openWithdraw() {
+  withdrawError.value = null;
+  actionError.value = "";
+  withdrawVisible.value = true;
+}
+
+async function submitWithdraw(reason: string) {
+  if (!detail.value) return;
+  busy.value = true;
+  withdrawError.value = null;
+  try {
+    const updated = await withdrawContractLegacyDebtOffsetWithCapability(
+      detail.value.id,
+      { reason: reason || undefined }
+    );
+    detail.value = updated;
+    withdrawVisible.value = false;
+    broadcastWorkItemsMutated(
+      auth.user?.id,
+      `/contract-legacy-debt-offsets/${updated.id}/withdraw`
+    );
+    toastSuccess("已撤回为草稿，可继续编辑、重新提交或放弃");
+  } catch (failure) {
+    withdrawError.value = formatUnknownApiError(failure, "撤回失败，请刷新后重试");
+  } finally {
+    busy.value = false;
+  }
+}
+
 async function submitCancel() {
-  if (!detail.value || !cancelForm.cancelReason.trim()) {
+  if (!detail.value) return;
+  if (detail.value.status === "returned" && !cancelForm.cancelReason.trim()) {
     cancelError.value = "请填写作废放弃原因";
     return;
   }
   busy.value = true;
   cancelError.value = "";
   try {
-    detail.value = await cancelContractLegacyDebtOffsetWithCapability(detail.value.id, {
+    const updated = await cancelContractLegacyDebtOffsetWithCapability(detail.value.id, {
       expectedRevision: detail.value.revision,
-      cancelReason: cancelForm.cancelReason.trim()
+      cancelReason: cancelForm.cancelReason.trim() || undefined
     });
+    detail.value = updated;
     cancelVisible.value = false;
-    toastSuccess("已作废放弃该核销单");
+    broadcastWorkItemsMutated(
+      auth.user?.id,
+      `/contract-legacy-debt-offsets/${updated.id}/cancel`
+    );
+    toastSuccess("已放弃该核销单");
   } catch (failure) {
     cancelError.value = formatUnknownApiError(failure, "作废放弃失败");
   } finally {
@@ -293,7 +372,7 @@ onMounted(() => {
         <t-card :bordered="true" class="detail-card">
           <div class="detail-top-bar">
             <div class="detail-badges">
-              <t-tag :theme="statusTone" variant="light">{{ detail.statusLabel }}</t-tag>
+              <t-tag :theme="statusTone" variant="light">{{ statusLabelDisplay }}</t-tag>
               <t-tag theme="primary" variant="light">{{ detail.sourceKindLabel }}</t-tag>
               <span class="detail-amount">¥{{ formatLedgerMoney(detail.amountYuan) }}</span>
             </div>
@@ -315,7 +394,33 @@ onMounted(() => {
                 退回修改
               </t-button>
               <t-button
-                v-if="detail.canResubmit"
+                v-if="detail.canWithdraw"
+                theme="warning"
+                variant="outline"
+                data-testid="legacy-offset-withdraw-btn"
+                @click="openWithdraw"
+              >
+                撤回
+              </t-button>
+              <t-button
+                v-if="detail.status === 'draft' && detail.canEditDraft"
+                theme="primary"
+                data-testid="legacy-offset-edit-draft-btn"
+                @click="router.push(`/合同管理/老项目旧欠抵扣/${encodeURIComponent(detail.id)}/修改`)"
+              >
+                编辑草稿
+              </t-button>
+              <t-button
+                v-if="detail.status === 'draft' && detail.canResubmit"
+                theme="primary"
+                variant="outline"
+                data-testid="legacy-offset-resubmit-draft-btn"
+                @click="router.push(`/合同管理/老项目旧欠抵扣/${encodeURIComponent(detail.id)}/修改`)"
+              >
+                重新提交
+              </t-button>
+              <t-button
+                v-if="detail.status === 'returned' && detail.canResubmit"
                 theme="primary"
                 @click="router.push(`/合同管理/老项目旧欠抵扣/${encodeURIComponent(detail.id)}/修改`)"
               >
@@ -325,9 +430,10 @@ onMounted(() => {
                 v-if="detail.canCancel"
                 theme="danger"
                 variant="outline"
-                @click="cancelError = ''; cancelVisible = true"
+                data-testid="legacy-offset-cancel-btn"
+                @click="cancelError = ''; cancelForm.cancelReason = ''; cancelVisible = true"
               >
-                作废放弃
+                {{ detail.status === 'draft' ? '放弃' : '作废放弃' }}
               </t-button>
               <t-button
                 v-if="detail.canReverse"
@@ -340,6 +446,12 @@ onMounted(() => {
               </t-button>
             </div>
           </div>
+
+          <t-alert
+            v-if="detail.status === 'draft'"
+            theme="info"
+            message="当前核销单处于草稿状态，尚未提交财务主管复核；您可以点击「编辑草稿」「重新提交」或「放弃」。"
+          />
 
           <t-descriptions :column="isCompact ? 1 : 2" bordered class="detail-descriptions">
             <t-descriptions-item label="核销单号">{{ detail.code }}</t-descriptions-item>
@@ -443,17 +555,27 @@ onMounted(() => {
       </div>
     </t-dialog>
 
+    <ApprovalWithdrawDialog
+      v-model:visible="withdrawVisible"
+      title="确认撤回老项目旧欠抵扣核销"
+      :facts="withdrawFacts"
+      extra-hint="撤回后核销单将回到草稿状态，财务主管将无法继续复核，您可编辑草稿、重新提交或放弃。"
+      :loading="busy"
+      :error="withdrawError"
+      @confirm="submitWithdraw"
+    />
+
     <t-dialog
       v-model:visible="cancelVisible"
-      header="作废放弃该核销单"
-      :confirm-btn="{ content: '确认作废', theme: 'danger', loading: busy }"
+      :header="detail?.status === 'draft' ? '放弃老项目旧欠抵扣草稿' : '作废放弃该核销单'"
+      :confirm-btn="{ content: detail?.status === 'draft' ? '确认放弃' : '确认作废', theme: 'danger', loading: busy }"
       @confirm="submitCancel"
     >
       <div class="dialog-stack">
         <t-alert v-if="cancelError" theme="error" :message="cancelError" />
         <t-textarea
           v-model="cancelForm.cancelReason"
-          placeholder="请填写作废放弃原因"
+          :placeholder="detail?.status === 'draft' ? '选填：可说明放弃原因（留空将自动记录默认说明）' : '请填写作废放弃原因'"
           :autosize="{ minRows: 3, maxRows: 5 }"
         />
       </div>

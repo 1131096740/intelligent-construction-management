@@ -9,6 +9,15 @@ async function ensureOk(response: Response, fallback: string) {
   throw new Error(extractApiErrorMessage(body, response.status, fallback, requestId));
 }
 
+export type ProjectOwnerContractStatus =
+  | "draft"
+  | "pending_confirm"
+  | "effective"
+  | "returned"
+  | "withdrawn"
+  | "voided"
+  | "abandoned";
+
 export interface ProjectOwnerContractSupplementReadModel {
   id: string;
   projectId: string;
@@ -25,7 +34,7 @@ export interface ProjectOwnerContractSupplementReadModel {
   recordedByUserId: string;
   recordedByName?: string;
   recordedByRoleKey: string;
-  status: "pending_confirm" | "effective" | "returned" | "withdrawn" | "voided";
+  status: ProjectOwnerContractStatus;
   confirmedByUserId: string | null;
   confirmedByName?: string | null;
   confirmedAt: string | null;
@@ -82,7 +91,8 @@ export interface ProjectOwnerContractItemReadModel {
   selfConfirmed: boolean;
   selfConfirmReason: string | null;
   requiresSelfConfirmReason: boolean;
-  status: "pending_confirm" | "effective" | "returned" | "withdrawn" | "voided";
+  /** @see ProjectOwnerContractStatus */
+  status: string;
   returnReason: string | null;
   returnedAt: string | null;
   withdrawReason: string | null;
@@ -258,10 +268,76 @@ export async function withdrawProjectOwnerContract(
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ reason })
+      body: JSON.stringify(reason ? { reason } : {})
     }
   );
   await ensureOk(response, "撤回业主主合同失败");
+  return response.json();
+}
+
+export interface UpdateProjectOwnerContractDraftPayload {
+  ownerName?: string;
+  contractName?: string;
+  contractCode?: string;
+  signedAt?: string;
+  amountNature?: "fixed" | "uncapped";
+  amountCents?: string | null;
+  estimatedAmountCents?: string | null;
+  taxRateBps?: number;
+  pricingMethod?: string;
+  paymentTermsSummary?: string;
+  retentionSummary?: string;
+  fileId?: string;
+}
+
+export async function updateProjectOwnerContractDraft(
+  projectId: string,
+  ownerContractId: string,
+  payload: UpdateProjectOwnerContractDraftPayload
+) {
+  const response = await apiFetch(
+    `/projects/${encodeURIComponent(projectId)}/owner-contracts/${encodeURIComponent(ownerContractId)}/draft`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    }
+  );
+  await ensureOk(response, "保存业主主合同草稿失败");
+  return response.json();
+}
+
+export async function resubmitProjectOwnerContract(
+  projectId: string,
+  ownerContractId: string,
+  payload: UpdateProjectOwnerContractDraftPayload = {}
+) {
+  const response = await apiFetch(
+    `/projects/${encodeURIComponent(projectId)}/owner-contracts/${encodeURIComponent(ownerContractId)}/resubmit`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    }
+  );
+  await ensureOk(response, "重新提交业主主合同失败");
+  return response.json();
+}
+
+export async function abandonProjectOwnerContract(
+  projectId: string,
+  ownerContractId: string,
+  reason?: string
+) {
+  const response = await apiFetch(
+    `/projects/${encodeURIComponent(projectId)}/owner-contracts/${encodeURIComponent(ownerContractId)}/abandon`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(reason ? { reason } : {})
+    }
+  );
+  await ensureOk(response, "放弃业主主合同草稿失败");
   return response.json();
 }
 
@@ -357,10 +433,74 @@ export async function withdrawProjectOwnerContractSupplement(
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ reason })
+      body: JSON.stringify(reason ? { reason } : {})
     }
   );
   await ensureOk(response, "撤回业主主合同补充协议失败");
+  return response.json();
+}
+
+export interface UpdateProjectOwnerContractSupplementDraftPayload {
+  supplementCode?: string;
+  supplementName?: string;
+  signedAt?: string;
+  changeDirection?: "increase" | "decrease" | "unchanged";
+  amountDeltaCents?: string | null;
+  summary?: string;
+  fileId?: string;
+}
+
+export async function updateProjectOwnerContractSupplementDraft(
+  projectId: string,
+  ownerContractId: string,
+  supplementId: string,
+  payload: UpdateProjectOwnerContractSupplementDraftPayload
+) {
+  const response = await apiFetch(
+    `/projects/${encodeURIComponent(projectId)}/owner-contracts/${encodeURIComponent(ownerContractId)}/supplements/${encodeURIComponent(supplementId)}/draft`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    }
+  );
+  await ensureOk(response, "保存补充协议草稿失败");
+  return response.json();
+}
+
+export async function resubmitProjectOwnerContractSupplement(
+  projectId: string,
+  ownerContractId: string,
+  supplementId: string,
+  payload: UpdateProjectOwnerContractSupplementDraftPayload = {}
+) {
+  const response = await apiFetch(
+    `/projects/${encodeURIComponent(projectId)}/owner-contracts/${encodeURIComponent(ownerContractId)}/supplements/${encodeURIComponent(supplementId)}/resubmit`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    }
+  );
+  await ensureOk(response, "重新提交补充协议失败");
+  return response.json();
+}
+
+export async function abandonProjectOwnerContractSupplement(
+  projectId: string,
+  ownerContractId: string,
+  supplementId: string,
+  reason?: string
+) {
+  const response = await apiFetch(
+    `/projects/${encodeURIComponent(projectId)}/owner-contracts/${encodeURIComponent(ownerContractId)}/supplements/${encodeURIComponent(supplementId)}/abandon`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(reason ? { reason } : {})
+    }
+  );
+  await ensureOk(response, "放弃补充协议草稿失败");
   return response.json();
 }
 

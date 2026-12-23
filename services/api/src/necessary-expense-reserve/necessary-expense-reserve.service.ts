@@ -73,6 +73,14 @@ export interface NecessaryExpenseReserveTransitionCommand {
   reason?: string;
 }
 
+export interface NecessaryExpenseReserveEntryActionCommand {
+  entryId: string;
+  expectedRevision?: number;
+  expectedFingerprint?: string;
+  idempotencyKey?: string;
+  reason?: string;
+}
+
 export interface NecessaryExpenseReserveEntryReadModel {
   id: string;
   reserveId: string;
@@ -101,6 +109,8 @@ export interface NecessaryExpenseReserveEntryReadModel {
   confirmedAt: string | null;
   returnReason: string | null;
   canDeleteDraft?: boolean;
+  canWithdraw?: boolean;
+  canAbandon?: boolean;
   replacements: Array<{ operatingImpactEntryId: string; amountCents: string }>;
 }
 
@@ -187,7 +197,7 @@ export class NecessaryExpenseReserveService {
           ? tx.projectNecessaryExpenseReserveCommandReceipt.findMany({
               where: {
                 entryId: { in: draftEntryIds },
-                action: { in: ["submit", "attest", "confirm", "return"] }
+                action: { in: ["submit", "attest", "confirm", "return", "withdraw", "abandon", "cancel"] }
               },
               select: { entryId: true }
             })
@@ -615,6 +625,205 @@ export class NecessaryExpenseReserveService {
         entryId: entry.id,
         idempotencyKey: command.idempotencyKey,
         action: command.action,
+        actorUserId: actor.userId,
+        commandFingerprint,
+        result
+      });
+      return result;
+    });
+  }
+
+  async withdrawEntry(
+    command: NecessaryExpenseReserveEntryActionCommand,
+    actor: NecessaryExpenseReserveActor
+  ): Promise<NecessaryExpenseReserveEntryReadModel> {
+    const validated = validateEntryActionCommand(command);
+    const commandFingerprint = sha256Jcs({
+      interface: "NecessaryExpenseReserveModule.withdrawEntry/V1",
+      entryId: validated.entryId,
+      action: "withdraw",
+      expectedRevision: validated.expectedRevision ?? null,
+      expectedFingerprint: validated.expectedFingerprint ?? null,
+      reason: validated.reason ?? null,
+      actorUserId: actor.userId
+    });
+    return this.serializable(async (tx) => {
+      await this.lockCommandIdempotency(tx, validated.idempotencyKey);
+      const locked = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+        SELECT entry."id"
+          FROM "ProjectNecessaryExpenseReserveEntry" entry
+         WHERE entry."id" = ${validated.entryId}
+         FOR UPDATE
+      `);
+      if (!locked[0]) throw new NotFoundException("必要准备分录不存在");
+      const entry = await tx.projectNecessaryExpenseReserveEntry.findUnique({
+        where: { id: validated.entryId },
+        include: { reserve: true, replacements: true }
+      });
+      if (!entry) throw new NotFoundException("必要准备分录不存在");
+      const roles = await this.requireAction(
+        tx,
+        actor.userId,
+        entry.reserve.projectId,
+        "necessary_expense_reserve.prepare"
+      );
+      if (entry.preparedByUserId !== actor.userId) {
+        throw new ForbiddenException("仅原编制人可以撤回该必要准备分录");
+      }
+      const priorReceipt = await tx.projectNecessaryExpenseReserveCommandReceipt.findUnique({
+        where: { idempotencyKey: validated.idempotencyKey }
+      });
+      if (priorReceipt) {
+        if (priorReceipt.commandFingerprint !== commandFingerprint) {
+          throw new ConflictException("该操作编号已用于另一条必要准备操作，请刷新页面后重新提交");
+        }
+        return this.commandReceiptResult(priorReceipt.resultSnapshot);
+      }
+      if (entry.status !== "submitted") {
+        if (entry.status === "attested" || entry.status === "confirmed") {
+          throw new ConflictException("该必要准备分录已进入复核或确认状态，不可撤回");
+        }
+        throw new ConflictException("当前状态不可撤回，请刷新后核对");
+      }
+      if (validated.expectedRevision !== undefined && entry.draftRevision !== validated.expectedRevision) {
+        throw new ConflictException("必要准备草稿修订已变化，请刷新后重试");
+      }
+      if (validated.expectedFingerprint !== undefined && entry.fingerprint !== validated.expectedFingerprint) {
+        throw new ConflictException("必要准备冻结指纹已变化，请刷新后重试");
+      }
+      // pol279_entry_guard 在 OLD.status='submitted' 时冻结 payload 与 draftRevision，
+      // 因此 submitted -> draft 仅改 status 并清空 submittedByUserId/submittedAt。
+      const updated = await tx.projectNecessaryExpenseReserveEntry.update({
+        where: { id: entry.id },
+        data: {
+          status: "draft",
+          submittedByUserId: null,
+          submittedAt: null
+        },
+        include: { reserve: true, replacements: true }
+      });
+      await this.audit.record(tx, {
+        action: "necessary_expense_reserve.withdraw",
+        actorUserId: actor.userId,
+        businessType: "project_necessary_expense_reserve_entry",
+        businessId: entry.id,
+        metadata: {
+          projectId: entry.reserve.projectId,
+          effectiveRoles: roles,
+          entryKind: entry.entryKind,
+          revision: entry.draftRevision,
+          fingerprint: entry.fingerprint,
+          previousStatus: entry.status,
+          nextStatus: "draft",
+          reason: validated.reason ?? null,
+          amountCents: entry.amountCents.toString(),
+          occurredAt: entry.occurredAt.toISOString().slice(0, 10),
+          result: "success"
+        }
+      });
+      const result = this.publicEntry(updated, actor.userId, new Set([entry.id]));
+      await this.createCommandReceipt(tx, {
+        entryId: entry.id,
+        idempotencyKey: validated.idempotencyKey,
+        action: "withdraw",
+        actorUserId: actor.userId,
+        commandFingerprint,
+        result
+      });
+      return result;
+    });
+  }
+
+  async abandonEntry(
+    command: NecessaryExpenseReserveEntryActionCommand,
+    actor: NecessaryExpenseReserveActor
+  ): Promise<NecessaryExpenseReserveEntryReadModel> {
+    const validated = validateEntryActionCommand(command);
+    const commandFingerprint = sha256Jcs({
+      interface: "NecessaryExpenseReserveModule.abandonEntry/V1",
+      entryId: validated.entryId,
+      action: "abandon",
+      expectedRevision: validated.expectedRevision ?? null,
+      expectedFingerprint: validated.expectedFingerprint ?? null,
+      reason: validated.reason ?? null,
+      actorUserId: actor.userId
+    });
+    return this.serializable(async (tx) => {
+      await this.lockCommandIdempotency(tx, validated.idempotencyKey);
+      const locked = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+        SELECT entry."id"
+          FROM "ProjectNecessaryExpenseReserveEntry" entry
+         WHERE entry."id" = ${validated.entryId}
+         FOR UPDATE
+      `);
+      if (!locked[0]) throw new NotFoundException("必要准备分录不存在");
+      const entry = await tx.projectNecessaryExpenseReserveEntry.findUnique({
+        where: { id: validated.entryId },
+        include: { reserve: true, replacements: true }
+      });
+      if (!entry) throw new NotFoundException("必要准备分录不存在");
+      const roles = await this.requireAction(
+        tx,
+        actor.userId,
+        entry.reserve.projectId,
+        "necessary_expense_reserve.prepare"
+      );
+      if (entry.preparedByUserId !== actor.userId) {
+        throw new ForbiddenException("仅原编制人可以放弃该必要准备分录");
+      }
+      const priorReceipt = await tx.projectNecessaryExpenseReserveCommandReceipt.findUnique({
+        where: { idempotencyKey: validated.idempotencyKey }
+      });
+      if (priorReceipt) {
+        if (priorReceipt.commandFingerprint !== commandFingerprint) {
+          throw new ConflictException("该操作编号已用于另一条必要准备操作，请刷新页面后重新提交");
+        }
+        return this.commandReceiptResult(priorReceipt.resultSnapshot);
+      }
+      if (entry.status !== "draft" && entry.status !== "returned") {
+        throw new ConflictException("仅草稿或已退回状态的必要准备分录可以放弃");
+      }
+      if (validated.expectedRevision !== undefined && entry.draftRevision !== validated.expectedRevision) {
+        throw new ConflictException("必要准备草稿修订已变化，请刷新后重试");
+      }
+      if (validated.expectedFingerprint !== undefined && entry.fingerprint !== validated.expectedFingerprint) {
+        throw new ConflictException("必要准备冻结指纹已变化，请刷新后重试");
+      }
+      const updated = await tx.projectNecessaryExpenseReserveEntry.update({
+        where: { id: entry.id },
+        data: {
+          status: "abandoned",
+          attestedByUserId: null,
+          attestedAt: null,
+          confirmedByUserId: null,
+          confirmedAt: null
+        },
+        include: { reserve: true, replacements: true }
+      });
+      await this.audit.record(tx, {
+        action: "necessary_expense_reserve.abandon",
+        actorUserId: actor.userId,
+        businessType: "project_necessary_expense_reserve_entry",
+        businessId: entry.id,
+        metadata: {
+          projectId: entry.reserve.projectId,
+          effectiveRoles: roles,
+          entryKind: entry.entryKind,
+          revision: entry.draftRevision,
+          fingerprint: entry.fingerprint,
+          previousStatus: entry.status,
+          nextStatus: "abandoned",
+          reason: validated.reason ?? null,
+          amountCents: entry.amountCents.toString(),
+          occurredAt: entry.occurredAt.toISOString().slice(0, 10),
+          result: "success"
+        }
+      });
+      const result = this.publicEntry(updated, actor.userId, new Set([entry.id]));
+      await this.createCommandReceipt(tx, {
+        entryId: entry.id,
+        idempotencyKey: validated.idempotencyKey,
+        action: "abandon",
         actorUserId: actor.userId,
         commandFingerprint,
         result
@@ -1459,6 +1668,13 @@ export class NecessaryExpenseReserveService {
         !entry.returnedAt &&
         !nonPristineEntryIds?.has(entry.id)
       : undefined;
+    const canWithdraw = actorUserId
+      ? entry.status === "submitted" && entry.preparedByUserId === actorUserId
+      : undefined;
+    const canAbandon = actorUserId
+      ? (entry.status === "draft" || entry.status === "returned") &&
+        entry.preparedByUserId === actorUserId
+      : undefined;
     const entryCreatedAt = entry.createdAt instanceof Date
       ? entry.createdAt.toISOString()
       : undefined;
@@ -1497,6 +1713,8 @@ export class NecessaryExpenseReserveService {
       confirmedAt: entry.confirmedAt?.toISOString() ?? null,
       returnReason: entry.returnReason,
       ...(canDeleteDraft !== undefined ? { canDeleteDraft } : {}),
+      ...(canWithdraw !== undefined ? { canWithdraw } : {}),
+      ...(canAbandon !== undefined ? { canAbandon } : {}),
       replacements: entry.replacements.map((replacement) => ({
         operatingImpactEntryId: replacement.operatingImpactEntryId,
         amountCents: replacement.amountCents.toString()
@@ -1597,6 +1815,40 @@ function validateTransitionCommand(command: NecessaryExpenseReserveTransitionCom
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(command.idempotencyKey)) {
     throw new BadRequestException("提交防重编号格式无效，请刷新页面后重试");
   }
+}
+
+function validateEntryActionCommand(command: NecessaryExpenseReserveEntryActionCommand): {
+  entryId: string;
+  expectedRevision?: number;
+  expectedFingerprint?: string;
+  idempotencyKey: string;
+  reason?: string;
+} {
+  const entryId = requiredText(command.entryId, "必要准备分录不能为空");
+  if (
+    command.expectedRevision !== undefined &&
+    (!Number.isSafeInteger(command.expectedRevision) || command.expectedRevision < 1)
+  ) {
+    throw new BadRequestException("记录版本号必须为正整数，请刷新页面后重试");
+  }
+  if (
+    command.expectedFingerprint !== undefined &&
+    !/^[0-9a-f]{64}$/u.test(command.expectedFingerprint)
+  ) {
+    throw new BadRequestException("数据校验指纹格式无效，请刷新页面后重试");
+  }
+  const idempotencyKey = command.idempotencyKey?.trim() || randomUUID();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(idempotencyKey)) {
+    throw new BadRequestException("提交防重编号格式无效，请刷新页面后重试");
+  }
+  const reason = command.reason?.trim() || undefined;
+  return {
+    entryId,
+    ...(command.expectedRevision !== undefined ? { expectedRevision: command.expectedRevision } : {}),
+    ...(command.expectedFingerprint !== undefined ? { expectedFingerprint: command.expectedFingerprint } : {}),
+    idempotencyKey,
+    ...(reason ? { reason } : {})
+  };
 }
 
 function requiredText(value: unknown, message: string): string {

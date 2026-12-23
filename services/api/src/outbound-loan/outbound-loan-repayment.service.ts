@@ -31,7 +31,6 @@ import { nextDailySequentialCode } from "../fund-account/fund-account-code";
 import { currentFundCompanyRoles } from "../fund-account/fund-account-duty";
 import {
   assertFundVoucherFileBindable,
-  FUND_RECEIPT_STATUS_LABELS,
   resolvePublicCashCustodianFlag
 } from "../fund-account/fund-receipt-opening-policy";
 import {
@@ -47,6 +46,7 @@ import {
 import {
   OUTBOUND_LOAN_ADD_TREATMENT_LABELS,
   OUTBOUND_LOAN_CHANNEL_LABELS,
+  OUTBOUND_LOAN_DUAL_TRACK_STATUS_LABELS,
   OUTBOUND_LOAN_LEDGER_READ_ROLES,
   OUTBOUND_LOAN_REPAYMENT_WRITE_ROLES,
   OUTBOUND_LOAN_REVERSE_ROLES,
@@ -80,7 +80,9 @@ import type {
   OutboundLoanFiveState,
   ResubmitOutboundLoanRepaymentDto,
   ReturnOutboundLoanRepaymentDto,
-  ReverseOutboundLoanRepaymentDto
+  ReverseOutboundLoanRepaymentDto,
+  SaveOutboundLoanRepaymentDraftDto,
+  WithdrawOutboundLoanRepaymentDto
 } from "./outbound-loan.dto";
 
 type Tx = Prisma.TransactionClient;
@@ -1028,6 +1030,348 @@ export class OutboundLoanRepaymentService {
     );
   }
 
+  async withdraw(
+    actorId: string,
+    recordId: string,
+    input: WithdrawOutboundLoanRepaymentDto
+  ) {
+    const id = requiredTrimmedText(recordId, "请提供有效的收回本金单据编号");
+    const reason = optionalTrimmedText(input?.reason) ?? "发起人主动撤回";
+
+    return withSerializableRetry(
+      this.prisma,
+      async (tx) => {
+        const roles = await this.activeRoles(tx, actorId);
+        if (!roles.some((role) => OUTBOUND_LOAN_REPAYMENT_WRITE_ROLES.includes(role))) {
+          throw new ForbiddenException("当前账号无权撤回收回本金单据");
+        }
+
+        const header = await tx.outboundLoanRepayment.findUnique({
+          where: { id },
+          select: { id: true, counterpartyKey: true }
+        });
+        if (!header) throw new NotFoundException("对外出借收回本金记录不存在");
+
+        await acquireContributorLock(tx, header.counterpartyKey);
+        await tx.$queryRaw(
+          Prisma.sql`SELECT id FROM public."OutboundLoanRepayment" WHERE id = ${id} FOR UPDATE`
+        );
+
+        const existing = await tx.outboundLoanRepayment.findUniqueOrThrow({ where: { id } });
+        if (existing.createdByUserId !== actorId) {
+          throw new ForbiddenException("仅原制单人可撤回待复核的收回本金记录");
+        }
+        if (existing.status === "confirmed") {
+          throw new ConflictException("该收回本金记录已复核生效，不可撤回");
+        }
+        if (existing.status !== "pending_review") {
+          throw new ConflictException("只有待财务主管复核状态的收回本金记录可以撤回");
+        }
+        if (existing.revision !== input.expectedRevision) {
+          throw new ConflictException("单据版本已变化，请刷新后再撤回");
+        }
+
+        await tx.outboundLoanRepayment.update({
+          where: { id: existing.id },
+          data: {
+            status: "draft"
+          }
+        });
+
+        await this.audit.record(tx, {
+          actorUserId: actorId,
+          action: "outbound_loan.repayment.withdraw",
+          businessType: REPAYMENT_BUSINESS_TYPE,
+          businessId: existing.id,
+          metadata: {
+            code: existing.code,
+            revision: existing.revision,
+            previousStatus: existing.status,
+            nextStatus: "draft",
+            reason
+          }
+        });
+
+        const updated = await tx.outboundLoanRepayment.findUniqueOrThrow({
+          where: { id: existing.id },
+          include: REPAYMENT_DETAIL_INCLUDE
+        });
+        const [contexts, snapshot] = await Promise.all([
+          updated.accountId
+            ? this.loadAccountReversalContexts(tx, [updated.accountId], actorId, roles)
+            : Promise.resolve(new Map()),
+          loadSingleOutboundLoanRollingSnapshot(tx, updated.counterpartyKey)
+        ]);
+        return this.formatRowView(
+          updated,
+          actorId,
+          roles,
+          updated.accountId ? contexts.get(updated.accountId) : undefined,
+          snapshot.ledger
+        );
+      },
+      { label: "outbound_loan_repayment.withdraw", rethrowRawOnExhausted: true }
+    );
+  }
+
+  async saveDraft(
+    actorId: string,
+    recordId: string,
+    input: SaveOutboundLoanRepaymentDraftDto
+  ) {
+    const id = requiredTrimmedText(recordId, "请提供有效的收回本金单据编号");
+    const amountYuan = normalizePositiveOutboundLoanAmountYuan(input.amountYuan, "收回金额");
+    const evidenceReference = requiredTrimmedText(input.evidenceReference, "请填写核对文字依据");
+    const evidenceFileId = optionalTrimmedText(input.evidenceFileId);
+    const note = optionalTrimmedText(input.note);
+    const projectId = optionalTrimmedText(input.projectId);
+    const scopeKey = optionalTrimmedText(input.scopeKey);
+    const externalChannelLabel = optionalTrimmedText(input.externalChannelLabel);
+    const expectedRegistrationId = optionalTrimmedText(input.expectedRegistrationId);
+
+    const borrowerInput = normalizeBorrowerSelectionInput({
+      borrowerKind: input.borrowerKind,
+      borrowerBusinessPartyId: input.borrowerBusinessPartyId,
+      borrowerUserId: input.borrowerUserId,
+      borrowerName: input.borrowerName
+    });
+    const thirdPartyPayer = normalizeThirdPartyPayerFields({
+      thirdPartyPayerEnabled: Boolean(input.thirdPartyPayerEnabled),
+      actualPayerName: input.actualPayerName,
+      thirdPartyPayerBasis: input.thirdPartyPayerBasis
+    });
+
+    return withSerializableRetry(
+      this.prisma,
+      async (tx) => {
+        const roles = await this.activeRoles(tx, actorId);
+        if (!roles.some((role) => OUTBOUND_LOAN_REPAYMENT_WRITE_ROLES.includes(role))) {
+          throw new ForbiddenException("当前账号无权编辑收回本金草稿");
+        }
+
+        const header = await tx.outboundLoanRepayment.findUnique({
+          where: { id },
+          select: { id: true, counterpartyKey: true }
+        });
+        if (!header) throw new NotFoundException("对外出借收回本金记录不存在");
+
+        const borrower = await resolveBorrowerIdentity(tx, borrowerInput);
+
+        await acquireContributorLocksInOrder(tx, [
+          header.counterpartyKey,
+          borrower.counterpartyKey
+        ]);
+        await tx.$queryRaw(
+          Prisma.sql`SELECT id FROM public."OutboundLoanRepayment" WHERE id = ${id} FOR UPDATE`
+        );
+
+        const existing = await tx.outboundLoanRepayment.findUniqueOrThrow({ where: { id } });
+        if (existing.createdByUserId !== actorId) {
+          throw new ForbiddenException("仅原制单人可以编辑收回本金草稿");
+        }
+        if (existing.status !== "draft") {
+          throw new ConflictException("只有草稿状态的收回本金记录支持直接保存草稿");
+        }
+        if (existing.revision !== input.expectedRevision) {
+          throw new ConflictException("单据版本已变化，请刷新后再保存");
+        }
+
+        let projectNameSnapshot: string | null = null;
+        if (projectId) {
+          const project = await tx.project.findFirst({
+            where: { id: projectId, isActive: true },
+            select: { id: true, name: true }
+          });
+          if (!project) {
+            throw new BadRequestException("所选关联项目不存在或已停用");
+          }
+          projectNameSnapshot = project.name;
+        }
+
+        let account: {
+          id: string;
+          scopeKey: string;
+          kind: "public_cash" | "company";
+          companyEntityId: string | null;
+          company: { id: string; isActive: boolean; name: string } | null;
+          publicCashCustody: { currentCustodianId: string } | null;
+        } | null = null;
+
+        if (input.receiptChannel !== "external_channel") {
+          if (!scopeKey) {
+            throw new BadRequestException("请选择实际收款的系统资金账户");
+          }
+          const found = await tx.registeredFundAccount.findUnique({
+            where: { scopeKey },
+            include: {
+              company: { select: { id: true, isActive: true, name: true } },
+              publicCashCustody: { select: { currentCustodianId: true } }
+            }
+          });
+          if (!found || (found.kind === "company" && !found.company?.isActive)) {
+            throw new ConflictException("所选系统资金账户不存在或已停用");
+          }
+          await lockFundAccountsInOrder(tx, [found.id]);
+          account = {
+            id: found.id,
+            scopeKey: found.scopeKey,
+            kind: found.kind as "public_cash" | "company",
+            companyEntityId: found.companyEntityId,
+            company: found.company,
+            publicCashCustody: found.publicCashCustody
+          };
+        }
+
+        const isCustodian =
+          account?.kind === "public_cash" &&
+          resolvePublicCashCustodianFlag(
+            roles,
+            account.publicCashCustody?.currentCustodianId,
+            actorId,
+            false
+          );
+        resolveOutboundLoanRepaymentCreateGovernance({
+          receiptChannel: input.receiptChannel,
+          openingTreatment: input.openingTreatment,
+          roles,
+          isCustodian
+        });
+
+        let currentRegistration: RegistrationWithSources | null = null;
+        if (account) {
+          const snapshot = await this.loadAccountSnapshot(tx, account.id);
+          currentRegistration = snapshot.current;
+
+          validateOutboundLoanRepaymentChannelAndDatePolicy({
+            receiptChannel: input.receiptChannel,
+            openingTreatment: input.openingTreatment,
+            receivedOn: input.receivedOn,
+            scopeKey,
+            externalChannelLabel,
+            expectedRegistrationId,
+            systemAccountKind: account.kind,
+            anchorAsOfDate: currentRegistration?.asOfDate ?? null,
+            currentBalanceKnown: currentRegistration?.balanceYuan != null,
+            hasPendingCorrection: snapshot.hasPendingCorrection,
+            isResubmit: true,
+            previousOpeningTreatment:
+              existing.openingTreatment as OutboundLoanAddOpeningTreatment
+          });
+        } else {
+          validateOutboundLoanRepaymentChannelAndDatePolicy({
+            receiptChannel: input.receiptChannel,
+            openingTreatment: input.openingTreatment,
+            receivedOn: input.receivedOn,
+            scopeKey,
+            externalChannelLabel,
+            expectedRegistrationId,
+            isResubmit: true,
+            previousOpeningTreatment:
+              existing.openingTreatment as OutboundLoanAddOpeningTreatment
+          });
+        }
+
+        if (evidenceFileId) {
+          await assertFundVoucherFileBindable({
+            tx,
+            files: this.files,
+            fileId: evidenceFileId,
+            actorUserId: actorId,
+            receiptLabel: "对外出借收回本金",
+            keepExistingFileId: existing.evidenceFileId,
+            excludeSelf: { table: "OutboundLoanRepayment", id: existing.id }
+          });
+        }
+
+        const nextRevision = existing.revision + 1;
+        const payloadFingerprint = sha256Hex({
+          draftOf: existing.id,
+          revision: nextRevision,
+          borrowerInput,
+          projectId,
+          amountYuan,
+          receivedOn: input.receivedOn,
+          receiptChannel: input.receiptChannel,
+          openingTreatment: input.openingTreatment,
+          scopeKey,
+          externalChannelLabel,
+          thirdPartyPayer,
+          evidenceReference,
+          evidenceFileId,
+          note
+        });
+        const accountNameSnapshot = account
+          ? account.kind === "public_cash"
+            ? "公共现金"
+            : (account.company?.name ?? account.scopeKey)
+          : null;
+
+        await tx.outboundLoanRepayment.update({
+          where: { id: existing.id },
+          data: {
+            status: "draft",
+            revision: nextRevision,
+            counterpartyKey: borrower.counterpartyKey,
+            borrowerKind: borrower.borrowerKind,
+            borrowerNameSnapshot: borrower.borrowerNameSnapshot,
+            borrowerBusinessPartyId: borrower.borrowerBusinessPartyId,
+            borrowerUserId: borrower.borrowerUserId,
+            projectId,
+            projectNameSnapshot,
+            amountYuan,
+            receivedOn: input.receivedOn,
+            receiptChannel: input.receiptChannel,
+            openingTreatment: input.openingTreatment,
+            anchorAsOfDate: currentRegistration?.asOfDate ?? null,
+            accountId: account?.id ?? null,
+            scopeKey: account?.scopeKey ?? null,
+            accountNameSnapshot,
+            companyEntityId: account?.companyEntityId ?? null,
+            externalChannelLabel,
+            thirdPartyPayerEnabled: thirdPartyPayer.thirdPartyPayerEnabled,
+            actualPayerName: thirdPartyPayer.actualPayerName,
+            thirdPartyPayerBasis: thirdPartyPayer.thirdPartyPayerBasis,
+            evidenceReference,
+            evidenceFileId,
+            note,
+            payloadFingerprint
+          }
+        });
+
+        await this.audit.record(tx, {
+          actorUserId: actorId,
+          action: "outbound_loan.repayment.draft.save",
+          businessType: REPAYMENT_BUSINESS_TYPE,
+          businessId: existing.id,
+          metadata: {
+            code: existing.code,
+            revision: nextRevision,
+            counterpartyKey: borrower.counterpartyKey
+          }
+        });
+
+        const updated = await tx.outboundLoanRepayment.findUniqueOrThrow({
+          where: { id: existing.id },
+          include: REPAYMENT_DETAIL_INCLUDE
+        });
+        const [contexts, snapshot] = await Promise.all([
+          updated.accountId
+            ? this.loadAccountReversalContexts(tx, [updated.accountId], actorId, roles)
+            : Promise.resolve(new Map()),
+          loadSingleOutboundLoanRollingSnapshot(tx, updated.counterpartyKey)
+        ]);
+        return this.formatRowView(
+          updated,
+          actorId,
+          roles,
+          updated.accountId ? contexts.get(updated.accountId) : undefined,
+          snapshot.ledger
+        );
+      },
+      { label: "outbound_loan_repayment.save_draft", rethrowRawOnExhausted: true }
+    );
+  }
+
   async resubmit(actorId: string, recordId: string, input: ResubmitOutboundLoanRepaymentDto) {
     const id = requiredTrimmedText(recordId, "请提供有效的收回本金单据编号");
     const amountYuan = normalizePositiveOutboundLoanAmountYuan(input.amountYuan, "收回金额");
@@ -1077,11 +1421,11 @@ export class OutboundLoanRepaymentService {
         );
 
         const existing = await tx.outboundLoanRepayment.findUniqueOrThrow({ where: { id } });
-        if (existing.status !== "returned") {
-          throw new ConflictException("只有已退回状态的收回本金记录允许修改重提");
+        if (!["draft", "returned"].includes(existing.status)) {
+          throw new ConflictException("只有草稿或已退回状态的收回本金记录允许修改重提");
         }
         if (existing.createdByUserId !== actorId) {
-          throw new ForbiddenException("仅原制单人可以修改重提被退回的收回本金记录");
+          throw new ForbiddenException("仅原制单人可以修改重提该收回本金记录");
         }
         if (existing.revision !== input.expectedRevision) {
           throw new ConflictException("单据版本已变化，请刷新后重试");
@@ -1259,6 +1603,7 @@ export class OutboundLoanRepaymentService {
           businessId: existing.id,
           metadata: {
             code: existing.code,
+            previousStatus: existing.status,
             revision: nextRevision,
             counterpartyKey: borrower.counterpartyKey
           }
@@ -1288,7 +1633,6 @@ export class OutboundLoanRepaymentService {
 
   async cancel(actorId: string, recordId: string, input: CancelOutboundLoanRepaymentDto) {
     const id = requiredTrimmedText(recordId, "请提供有效的收回本金单据编号");
-    const cancelReason = requiredTrimmedText(input.cancelReason, "请填写作废放弃原因");
 
     return withSerializableRetry(
       this.prisma,
@@ -1310,15 +1654,20 @@ export class OutboundLoanRepaymentService {
         );
 
         const existing = await tx.outboundLoanRepayment.findUniqueOrThrow({ where: { id } });
-        if (existing.status !== "returned") {
-          throw new ConflictException("只有已退回状态的收回本金记录可以作废放弃");
+        if (!["draft", "returned"].includes(existing.status)) {
+          throw new ConflictException("只有草稿或已退回状态的收回本金记录可以作废放弃");
         }
         if (existing.createdByUserId !== actorId) {
-          throw new ForbiddenException("仅原制单人可以作废放弃被退回的收回本金记录");
+          throw new ForbiddenException("仅原制单人可以作废放弃该收回本金记录");
         }
         if (existing.revision !== input.expectedRevision) {
           throw new ConflictException("单据版本已变化，请刷新后重试");
         }
+
+        const cancelReason =
+          existing.status === "draft"
+            ? (optionalTrimmedText(input.cancelReason) ?? "制单人主动放弃草稿")
+            : requiredTrimmedText(input.cancelReason, "请填写作废放弃原因");
 
         await tx.outboundLoanRepayment.update({
           where: { id: existing.id },
@@ -1335,7 +1684,12 @@ export class OutboundLoanRepaymentService {
           action: "outbound_loan.repayment.cancel",
           businessType: REPAYMENT_BUSINESS_TYPE,
           businessId: existing.id,
-          metadata: { code: existing.code, revision: existing.revision, cancelReason }
+          metadata: {
+            code: existing.code,
+            previousStatus: existing.status,
+            revision: existing.revision,
+            cancelReason
+          }
         });
 
         const updated = await tx.outboundLoanRepayment.findUniqueOrThrow({
@@ -1884,7 +2238,7 @@ export class OutboundLoanRepaymentService {
       code: row.code,
       status: row.status,
       statusLabel:
-        FUND_RECEIPT_STATUS_LABELS[row.status as OutboundLoanFiveState] ?? row.status,
+        OUTBOUND_LOAN_DUAL_TRACK_STATUS_LABELS[row.status as OutboundLoanFiveState] ?? row.status,
       revision: row.revision,
       counterpartyKey: row.counterpartyKey,
       borrowerKind: row.borrowerKind,
@@ -1935,8 +2289,10 @@ export class OutboundLoanRepaymentService {
       borrowerRollingSummary: ledger?.summary ?? null,
       canConfirm: row.status === "pending_review" && isFinanceDirector,
       canReturn: row.status === "pending_review" && isFinanceDirector,
-      canResubmit: row.status === "returned" && row.createdByUserId === actorId,
-      canCancel: row.status === "returned" && row.createdByUserId === actorId,
+      canWithdraw: row.status === "pending_review" && row.createdByUserId === actorId,
+      canEditDraft: row.status === "draft" && row.createdByUserId === actorId,
+      canResubmit: ["draft", "returned"].includes(row.status) && row.createdByUserId === actorId,
+      canCancel: ["draft", "returned"].includes(row.status) && row.createdByUserId === actorId,
       canReverse,
       reversalBlockedReason,
       currentAccountRegistrationId: ctx?.currentConfirmed?.id ?? null

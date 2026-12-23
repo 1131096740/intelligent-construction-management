@@ -7,6 +7,8 @@ import type {
   FundReceiptStatus
 } from "./fund-account-advance.api";
 
+export type NonOperatingIncomeStatus = FundReceiptStatus | "draft";
+
 export type NonOperatingIncomeCategory =
   | "scrap_sale"
   | "penalty_income"
@@ -34,7 +36,7 @@ export interface NonOperatingIncomeOptions {
 export interface NonOperatingIncomeRecord {
   id: string;
   code: string;
-  status: FundReceiptStatus;
+  status: NonOperatingIncomeStatus;
   statusLabel: string;
   openingTreatment: FundReceiptOpeningTreatment;
   openingTreatmentLabel: string;
@@ -78,6 +80,8 @@ export interface NonOperatingIncomeRecord {
   reversalReason: string | null;
   canConfirm: boolean;
   canReturn: boolean;
+  canWithdraw: boolean;
+  canEditDraft: boolean;
   canResubmit: boolean;
   canCancel: boolean;
   canReverse: boolean;
@@ -105,8 +109,28 @@ export interface RegisterNonOperatingIncomeInput {
   confirmationPassword?: string;
 }
 
+export interface WithdrawNonOperatingIncomeInput {
+  expectedRevision?: number;
+  reason?: string | null;
+  note?: string | null;
+}
+
+export interface UpdateNonOperatingIncomeDraftInput {
+  expectedRevision?: number;
+  scopeKey: string;
+  openingTreatment?: FundReceiptOpeningTreatment;
+  projectId?: string | null;
+  incomeCategory: NonOperatingIncomeCategory;
+  payerName: string;
+  amountYuan: string;
+  receivedOn: string;
+  evidenceReference: string;
+  evidenceFileId?: string | null;
+  note?: string | null;
+}
+
 export interface ResubmitNonOperatingIncomeInput {
-  expectedRevision: number;
+  expectedRevision?: number;
   scopeKey: string;
   openingTreatment?: FundReceiptOpeningTreatment;
   projectId?: string | null;
@@ -131,8 +155,8 @@ export interface ReturnNonOperatingIncomeInput {
 }
 
 export interface CancelNonOperatingIncomeInput {
-  expectedRevision: number;
-  cancelReason: string;
+  expectedRevision?: number;
+  cancelReason?: string | null;
 }
 
 export interface ReverseNonOperatingIncomeInput {
@@ -145,7 +169,7 @@ export interface ReverseNonOperatingIncomeInput {
 export interface NonOperatingIncomeReceiptResponse {
   id: string;
   code: string;
-  status: FundReceiptStatus;
+  status: NonOperatingIncomeStatus;
   openingTreatment: FundReceiptOpeningTreatment;
   anchorAsOfDate: string;
   revision: number;
@@ -190,7 +214,7 @@ export async function fetchNonOperatingIncomeOptions(): Promise<NonOperatingInco
 export async function fetchNonOperatingIncomes(query?: {
   scopeKey?: string;
   projectId?: string;
-  status?: FundReceiptStatus;
+  status?: NonOperatingIncomeStatus;
   openingTreatment?: FundReceiptOpeningTreatment;
   incomeCategory?: NonOperatingIncomeCategory;
   includeReversed?: boolean;
@@ -281,6 +305,34 @@ export async function returnNonOperatingIncome(
       body: JSON.stringify(input)
     }),
     "营业外收入退回失败，请刷新后重试"
+  );
+}
+
+export async function withdrawNonOperatingIncome(
+  id: string,
+  input: WithdrawNonOperatingIncomeInput = {}
+): Promise<NonOperatingIncomeRecord> {
+  return parseJsonOrThrow<NonOperatingIncomeRecord>(
+    await apiFetch(`/non-operating-incomes/${encodeURIComponent(id)}/withdraw`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input)
+    }),
+    "营业外收入撤回失败，请刷新后重试"
+  );
+}
+
+export async function updateNonOperatingIncomeDraft(
+  id: string,
+  input: UpdateNonOperatingIncomeDraftInput
+): Promise<NonOperatingIncomeRecord> {
+  return parseJsonOrThrow<NonOperatingIncomeRecord>(
+    await apiFetch(`/non-operating-incomes/${encodeURIComponent(id)}/draft`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input)
+    }),
+    "营业外收入草稿保存失败，请核对后重试"
   );
 }
 

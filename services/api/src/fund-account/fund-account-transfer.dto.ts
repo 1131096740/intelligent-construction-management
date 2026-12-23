@@ -26,5 +26,9 @@ export class ActOnFundAccountTransferDto {
   @IsUUID("4") idempotencyKey!: string;
   @IsInt() @Min(1) expectedRevision!: number;
   @IsIn(FUND_ACCOUNT_TRANSFER_ACTIONS) action!: FundAccountTransferAction;
-  @IsString() @MaxLength(1000) evidenceReference!: string;
+  @IsOptional() @IsString() @MaxLength(1000) evidenceReference?: string;
+  @IsOptional() @IsString() transferredOn?: string;
+  @IsOptional() @IsArray() @ArrayNotEmpty() @ArrayMaxSize(100)
+  @ValidateNested({ each: true }) @Type(() => FundAccountTransferLineDto)
+  lines?: FundAccountTransferLineDto[];
 }

@@ -21,13 +21,18 @@ import {
   fetchPrincipalRepaymentBackfillOptions,
   returnPrincipalRepaymentBackfill,
   reversePrincipalRepaymentBackfill,
+  withdrawPrincipalRepaymentBackfill,
   type PrincipalRepaymentBackfillAccountOption,
   type PrincipalRepaymentBackfillRecord,
   type PrincipalRepaymentEvidenceFile
 } from "../../api/principal-repayment-backfill.api";
+import { broadcastWorkItemsMutated } from "../../app/work-item-sync";
 import BusinessStatusSummary from "../../components/BusinessStatusSummary.vue";
 import JgActionButton from "../../components/JgActionButton.vue";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
+import ApprovalWithdrawDialog, {
+  type ApprovalWithdrawFact
+} from "../../components/ApprovalWithdrawDialog.vue";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
@@ -66,11 +71,40 @@ const returnForm = reactive({ returnReason: "" });
 const cancelDialogVisible = ref(false);
 const cancelForm = reactive({ cancelReason: "" });
 
+const withdrawDialogVisible = ref(false);
+const withdrawError = ref<string | null>(null);
+
 const reverseDialogVisible = ref(false);
 const reverseForm = reactive({
   reason: "",
   confirmationPassword: "",
   idempotencyKey: ""
+});
+
+const STATUS_FALLBACK_LABELS: Record<string, string> = {
+  draft: "草稿",
+  pending_review: "待财务主管复核",
+  returned: "已退回待修改",
+  confirmed: "已生效",
+  reversed: "已冲销",
+  cancelled: "已作废放弃"
+};
+
+const statusLabelDisplay = computed(() => {
+  const current = detail.value;
+  if (!current) return "";
+  return STATUS_FALLBACK_LABELS[current.status] ?? current.statusLabel ?? current.status;
+});
+
+const withdrawFacts = computed<ApprovalWithdrawFact[]>(() => {
+  const current = detail.value;
+  if (!current) return [];
+  return [
+    { label: "补录单号", value: current.code },
+    { label: "冲抵原出资方", value: current.contributorNameSnapshot },
+    { label: "付款渠道", value: paymentChannelSummary(current) },
+    { label: "实际归还本金金额", value: formatLedgerMoney(current.amountYuan), emphasis: true }
+  ];
 });
 
 const statusTone = computed(() => {
@@ -213,6 +247,16 @@ async function reversePrincipalBackfillWithCapability(
   const operationAllowed = capability.canReverse;
   if (!operationAllowed) throw new Error("当前单据状态或岗位无权冲销作废");
   return reversePrincipalRepaymentBackfill(id, payload);
+}
+
+async function withdrawPrincipalBackfillWithCapability(
+  id: string,
+  payload?: Parameters<typeof withdrawPrincipalRepaymentBackfill>[1]
+) {
+  const capability = await fetchPrincipalRepaymentBackfillDetail(id);
+  const operationAllowed = capability.canWithdraw;
+  if (!operationAllowed) throw new Error("当前单据状态或岗位无权撤回");
+  return withdrawPrincipalRepaymentBackfill(id, payload);
 }
 
 async function downloadFile(file: PrincipalRepaymentEvidenceFile) {
@@ -375,6 +419,35 @@ async function submitReturn() {
   }
 }
 
+function openWithdrawDialog() {
+  actionError.value = "";
+  withdrawError.value = null;
+  withdrawDialogVisible.value = true;
+}
+
+async function submitWithdraw(reason: string) {
+  if (!detail.value) return;
+  withdrawError.value = null;
+  actionError.value = "";
+  busy.value = true;
+  try {
+    const updated = await withdrawPrincipalBackfillWithCapability(detail.value.id, {
+      reason: reason || undefined
+    });
+    detail.value = updated;
+    withdrawDialogVisible.value = false;
+    broadcastWorkItemsMutated(
+      auth.user?.id,
+      `/principal-repayment-backfills/${updated.id}/withdraw`
+    );
+    toastSuccess("已撤回为草稿，可继续编辑、重新提交或放弃");
+  } catch (failure) {
+    withdrawError.value = formatUnknownApiError(failure, "撤回失败，请刷新后重试");
+  } finally {
+    busy.value = false;
+  }
+}
+
 function openCancelDialog() {
   actionError.value = "";
   cancelForm.cancelReason = "";
@@ -383,19 +456,24 @@ function openCancelDialog() {
 
 async function submitCancel() {
   if (!detail.value) return;
-  if (!cancelForm.cancelReason.trim()) {
+  if (detail.value.status === "returned" && !cancelForm.cancelReason.trim()) {
     actionError.value = "请填写作废放弃原因";
     return;
   }
   busy.value = true;
   actionError.value = "";
   try {
-    detail.value = await cancelPrincipalBackfillWithCapability(detail.value.id, {
+    const updated = await cancelPrincipalBackfillWithCapability(detail.value.id, {
       expectedRevision: detail.value.revision,
-      cancelReason: cancelForm.cancelReason.trim()
+      cancelReason: cancelForm.cancelReason.trim() || undefined
     });
+    detail.value = updated;
     cancelDialogVisible.value = false;
-    toastSuccess("已作废放弃该退回单");
+    broadcastWorkItemsMutated(
+      auth.user?.id,
+      `/principal-repayment-backfills/${updated.id}/cancel`
+    );
+    toastSuccess(updated.status === "cancelled" ? "已放弃该补录单" : "操作已完成");
   } catch (failure) {
     actionError.value = formatUnknownApiError(failure, "作废放弃失败");
   } finally {
@@ -472,7 +550,7 @@ onMounted(load);
               :theme="statusTone"
               variant="light"
             >
-              {{ detail.statusLabel }}
+              {{ statusLabelDisplay }}
             </t-tag>
             <t-tag
               :theme="detail.openingTreatment === 'post_opening_deduct' ? 'primary' : 'default'"
@@ -526,7 +604,36 @@ onMounted(load);
               退回修改
             </t-button>
             <t-button
-              v-if="detail.canResubmit"
+              v-if="detail.canWithdraw"
+              theme="warning"
+              variant="outline"
+              :disabled="busy"
+              data-testid="principal-backfill-withdraw-btn"
+              @click="openWithdrawDialog"
+            >
+              撤回
+            </t-button>
+            <t-button
+              v-if="detail.status === 'draft' && detail.canEditDraft"
+              theme="primary"
+              :disabled="busy"
+              data-testid="principal-backfill-edit-draft-btn"
+              @click="router.push(`/资金账户/已归还本金补录/${encodeURIComponent(detail.id)}/修改`)"
+            >
+              编辑草稿
+            </t-button>
+            <t-button
+              v-if="detail.status === 'draft' && detail.canResubmit"
+              theme="primary"
+              variant="outline"
+              :disabled="busy"
+              data-testid="principal-backfill-resubmit-draft-btn"
+              @click="router.push(`/资金账户/已归还本金补录/${encodeURIComponent(detail.id)}/修改`)"
+            >
+              重新提交
+            </t-button>
+            <t-button
+              v-if="detail.status === 'returned' && detail.canResubmit"
               theme="primary"
               :disabled="busy"
               @click="router.push(`/资金账户/已归还本金补录/${encodeURIComponent(detail.id)}/修改`)"
@@ -538,9 +645,10 @@ onMounted(load);
               theme="danger"
               variant="outline"
               :disabled="busy"
+              data-testid="principal-backfill-cancel-btn"
               @click="openCancelDialog"
             >
-              作废放弃
+              {{ detail.status === 'draft' ? '放弃' : '作废放弃' }}
             </t-button>
             <JgActionButton
               v-if="detail.status === 'confirmed' && (detail.canReverse || detail.reversalBlockedReason)"
@@ -560,6 +668,12 @@ onMounted(load);
             </JgActionButton>
           </div>
         </div>
+
+        <t-alert
+          v-if="detail.status === 'draft'"
+          theme="info"
+          message="当前单据处于草稿状态，尚未提交财务主管复核；您可以点击「编辑草稿」「重新提交」或「放弃」。"
+        />
 
         <t-alert
           v-if="detail.status === 'confirmed' && !detail.canReverse && detail.reversalBlockedReason"
@@ -786,10 +900,20 @@ onMounted(load);
       </div>
     </t-dialog>
 
+    <ApprovalWithdrawDialog
+      v-model:visible="withdrawDialogVisible"
+      title="确认撤回已归还本金补录"
+      :facts="withdrawFacts"
+      extra-hint="撤回后单据将回到草稿状态，财务主管将无法继续复核，您可编辑草稿、重新提交或放弃。"
+      :loading="busy"
+      :error="withdrawError"
+      @confirm="submitWithdraw"
+    />
+
     <t-dialog
       v-model:visible="cancelDialogVisible"
-      header="作废放弃退回单"
-      :confirm-btn="{ content: '确认作废放弃', theme: 'danger', loading: busy }"
+      :header="detail?.status === 'draft' ? '放弃已归还本金补录草稿' : '作废放弃退回单'"
+      :confirm-btn="{ content: detail?.status === 'draft' ? '确认放弃' : '确认作废放弃', theme: 'danger', loading: busy }"
       @confirm="submitCancel"
     >
       <div class="principal-backfill-detail__dialog-body">
@@ -802,7 +926,7 @@ onMounted(load);
         <t-textarea
           v-model="cancelForm.cancelReason"
           :autosize="{ minRows: 2, maxRows: 4 }"
-          placeholder="请填写作废放弃原因（必填）"
+          :placeholder="detail?.status === 'draft' ? '选填：可说明放弃原因（留空将自动记录默认说明）' : '请填写作废放弃原因（必填）'"
         />
       </div>
     </t-dialog>

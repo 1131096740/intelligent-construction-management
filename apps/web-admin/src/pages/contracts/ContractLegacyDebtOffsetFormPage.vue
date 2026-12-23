@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { chinaDateOnly } from "@jiangkong/shared-domain";
-import { computed, onMounted, reactive, ref, watch } from "vue";
+import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import type { UploadFile } from "tdesign-vue-next";
 import {
@@ -8,21 +8,32 @@ import {
   fetchContractLegacyDebtOffsetDetail,
   fetchContractLegacyDebtOffsetOptions,
   resubmitContractLegacyDebtOffset,
+  updateContractLegacyDebtOffsetDraft,
   uploadContractLegacyDebtOffsetEvidence,
   type ContractLegacyDebtOffsetOptions,
-  type ContractLegacyDebtOffsetSourceKind
+  type ContractLegacyDebtOffsetSourceKind,
+  type ContractLegacyDebtOffsetStatus
 } from "../../api/contract-legacy-debt-offset.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import type { FundReceiptEvidenceFile } from "../../api/fund-account-advance.api";
+import { broadcastWorkItemsMutated } from "../../app/work-item-sync";
 import { useAuthStore } from "../../auth/auth.store";
 import DurableFilePicker from "../../components/DurableFilePicker.vue";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
+import JgFormDraftBar from "../../components/JgFormDraftBar.vue";
+import { useServerFormDraft } from "../../composables/useServerFormDraft";
 import { toastSuccess } from "../../lib/feedback-toast";
+import { notifySaveDraftAndStartNextResult } from "../../lib/form-draft-next";
 import { vInputMode } from "../../lib/input-mode";
 import { readSingleRouteQuery } from "../../lib/new-tab-navigation";
 import { formatMoneyInputRmbHint } from "../../lib/rmb-uppercase";
 import { useUnsavedChangesGuard } from "../../lib/use-unsaved-changes-guard";
 import { formatYuanDisplay } from "../../lib/money";
+import {
+  extractDraftAttachmentMeta,
+  formatDraftAmountText,
+  readDraftString
+} from "../../lib/form-draft-helpers";
 
 function formatLedgerMoney(value: string | null | undefined): string {
   return formatYuanDisplay(value, { currencyPrefix: "" });
@@ -42,9 +53,12 @@ const editId = computed(() =>
   typeof route.params.id === "string" ? route.params.id : null
 );
 const isResubmit = computed(() => Boolean(editId.value));
+const editStatus = ref<ContractLegacyDebtOffsetStatus | null>(null);
+const isDraftEdit = computed(() => Boolean(editId.value) && editStatus.value === "draft");
 const loading = ref(true);
 const loadingOptions = ref(false);
 const submitting = ref(false);
+const savingEntityDraft = ref(false);
 const uploading = ref(false);
 const loadError = ref("");
 const submitError = ref("");
@@ -54,6 +68,8 @@ const editCode = ref("");
 const returnReasonBanner = ref("");
 const options = ref<ContractLegacyDebtOffsetOptions | null>(null);
 const evidenceFile = ref<FundReceiptEvidenceFile | null>(null);
+const draftRecheckWarnings = ref<string[]>([]);
+const applyingDraftState = ref(false);
 
 const form = reactive({
   projectId: "",
@@ -162,9 +178,155 @@ const directConfirmRequiresPassword = computed(
 
 const amountRmbHint = computed(() => formatMoneyInputRmbHint(form.amountYuan));
 
+const draftEnabled = computed(() => !isResubmit.value);
+const formDraft = useServerFormDraft({
+  formKey: "contract_legacy_debt_offset",
+  schemaVersion: 1,
+  enabled: draftEnabled,
+  autoRestoreFromRoute: false,
+  isSubmitting: submitting,
+  getSnapshot: () => {
+    const projectName = options.value?.projects.find((p) => p.id === form.projectId)?.name ?? "";
+    const detailLabel = form.legacyProjectName.trim() || form.supplierName.trim();
+    const titleBase = projectName ? `${projectName} · 老项目旧欠抵扣` : "老项目旧欠抵扣";
+    return {
+      title: detailLabel ? `${titleBase}（${detailLabel}）` : titleBase,
+      amountText: formatDraftAmountText(form.amountYuan),
+      projectId: form.projectId || null,
+      payload: {
+        projectId: form.projectId,
+        sourceKind: form.sourceKind,
+        contractId: form.contractId,
+        outsideSelectionKey: form.outsideSelectionKey,
+        linkedCompanyEntityId: form.linkedCompanyEntityId,
+        supplierName: form.supplierName,
+        legacyProjectName: form.legacyProjectName,
+        amountYuan: form.amountYuan,
+        occurredOn: form.occurredOn,
+        evidenceReference: form.evidenceReference,
+        note: form.note
+      },
+      attachments: evidenceFile.value
+        ? [{ slotKey: "evidence", fileId: evidenceFile.value.id }]
+        : []
+    };
+  },
+  applyDraft: async (draft) => {
+    const data = draft.payload ?? {};
+    const warnings: string[] = [];
+    applyingDraftState.value = true;
+    try {
+      const savedProjectId = readDraftString(data, "projectId");
+      if (savedProjectId) {
+        if ((options.value?.projects ?? []).some((p) => p.id === savedProjectId)) {
+          form.projectId = savedProjectId;
+          await loadProjectOptions(savedProjectId);
+        } else {
+          form.projectId = "";
+          warnings.push("原草稿所选新项目已不在当前可选列表，请重新选择所属新项目");
+        }
+      } else {
+        form.projectId = "";
+      }
+
+      const rawSourceKind = readDraftString(data, "sourceKind", "inside_contract");
+      form.sourceKind =
+        rawSourceKind === "outside_contract" ? "outside_contract" : "inside_contract";
+
+      const savedContractId = readDraftString(data, "contractId");
+      const savedOutsideKey = readDraftString(data, "outsideSelectionKey");
+      const savedCompanyId = readDraftString(data, "linkedCompanyEntityId");
+      form.contractId = "";
+      form.outsideSelectionKey = "";
+      form.linkedCompanyEntityId = "";
+
+      if (form.sourceKind === "inside_contract") {
+        if (savedContractId) {
+          if ((options.value?.insideContracts ?? []).some((c) => c.id === savedContractId)) {
+            form.contractId = savedContractId;
+          } else {
+            warnings.push("原草稿所选表内合同已不在当前可抵扣列表，请重新选择关联合同");
+          }
+        }
+        if (savedCompanyId) {
+          if ((options.value?.companies ?? []).some((c) => c.id === savedCompanyId)) {
+            form.linkedCompanyEntityId = savedCompanyId;
+          } else {
+            warnings.push("原草稿所选我方主体公司已不在当前可选列表，请重新确认");
+          }
+        }
+      } else if (savedOutsideKey) {
+        if (
+          (options.value?.outsideContracts ?? []).some((c) => c.selectionKey === savedOutsideKey)
+        ) {
+          form.outsideSelectionKey = savedOutsideKey;
+        } else {
+          warnings.push("原草稿所选表外合同已不在当前可抵扣列表，请重新选择关联合同");
+        }
+      }
+
+      form.supplierName = readDraftString(data, "supplierName");
+      form.legacyProjectName = readDraftString(data, "legacyProjectName");
+      form.amountYuan = readDraftString(data, "amountYuan");
+      form.occurredOn = readDraftString(data, "occurredOn", chinaDateOnly());
+      form.evidenceReference = readDraftString(data, "evidenceReference");
+      form.note = readDraftString(data, "note");
+      form.confirmationPassword = "";
+      evidenceFile.value = extractDraftAttachmentMeta(draft.attachments, "evidence");
+
+      await nextTick();
+      draftRecheckWarnings.value = warnings;
+    } finally {
+      applyingDraftState.value = false;
+    }
+  }
+});
+
+async function handleManualSaveDraft() {
+  const saved = await formDraft.saveDraft();
+  if (saved) {
+    toastSuccess("草稿已保存");
+  }
+}
+
+async function resetFormForNextEntry() {
+  applyingDraftState.value = true;
+  try {
+    form.projectId = "";
+    form.sourceKind = "inside_contract";
+    form.contractId = "";
+    form.outsideSelectionKey = "";
+    form.linkedCompanyEntityId = "";
+    form.supplierName = "";
+    form.legacyProjectName = "";
+    form.amountYuan = "";
+    form.occurredOn = chinaDateOnly();
+    form.evidenceReference = "";
+    form.note = "";
+    form.confirmationPassword = "";
+    form.idempotencyKey = crypto.randomUUID();
+    evidenceFile.value = null;
+    stagedEvidenceFiles.value = [];
+    draftRecheckWarnings.value = [];
+    submitError.value = "";
+    await nextTick();
+  } finally {
+    applyingDraftState.value = false;
+  }
+}
+
+async function handleSaveDraftAndStartNext() {
+  if (submitting.value || uploading.value || formDraft.status.value === "conflict") return;
+  const result = await formDraft.saveDraftAndStartNext(resetFormForNextEntry);
+  notifySaveDraftAndStartNextResult(result, {
+    errorMessage: formDraft.errorMessage.value
+  });
+}
+
 watch(
   () => form.projectId,
   async (nextProjectId, prevProjectId) => {
+    if (applyingDraftState.value) return;
     if (!nextProjectId || nextProjectId === prevProjectId) return;
     await loadProjectOptions(nextProjectId);
   }
@@ -173,6 +335,7 @@ watch(
 watch(
   () => form.contractId,
   () => {
+    if (applyingDraftState.value) return;
     if (form.sourceKind !== "inside_contract") return;
     const hit = selectedInsideContract.value;
     if (!hit) return;
@@ -186,6 +349,7 @@ watch(
 watch(
   () => form.outsideSelectionKey,
   () => {
+    if (applyingDraftState.value) return;
     if (form.sourceKind !== "outside_contract") return;
     const hit = selectedOutsideContract.value;
     if (!hit) return;
@@ -234,6 +398,16 @@ async function resubmitContractLegacyDebtOffsetWithCapability(
   return resubmitContractLegacyDebtOffset(id, payload);
 }
 
+async function updateContractLegacyDebtOffsetDraftWithCapability(
+  id: string,
+  payload: Parameters<typeof updateContractLegacyDebtOffsetDraft>[1]
+) {
+  const capability = await fetchContractLegacyDebtOffsetDetail(id);
+  const operationAllowed = capability.canEditDraft;
+  if (!operationAllowed) throw new Error("当前单据状态或岗位不允许保存草稿");
+  return updateContractLegacyDebtOffsetDraft(id, payload);
+}
+
 async function handleEvidenceFilesChange(files: UploadFile[]) {
   stagedEvidenceFiles.value = files;
   const latest = files[files.length - 1];
@@ -262,11 +436,11 @@ function clearEvidenceFile() {
   stagedEvidenceFiles.value = [];
 }
 
-async function submit() {
+function buildValidatedCommonPayload(requireCreatePassword: boolean) {
   submitError.value = "";
   if (!form.projectId) {
     submitError.value = "请选择所属新项目";
-    return;
+    return null;
   }
   let contractId: string | null = null;
   let affiliateContractFactId: string | null = null;
@@ -274,13 +448,13 @@ async function submit() {
     contractId = form.contractId || null;
     if (!contractId) {
       submitError.value = "请选择关联的表内合同";
-      return;
+      return null;
     }
   } else {
     const sel = form.outsideSelectionKey;
     if (!sel) {
       submitError.value = "请选择关联的表外合同";
-      return;
+      return null;
     }
     if (sel.startsWith("affiliate_fact:")) {
       affiliateContractFactId = sel.slice("affiliate_fact:".length);
@@ -291,41 +465,74 @@ async function submit() {
 
   if (!form.legacyProjectName.trim()) {
     submitError.value = "请填写所抵系统外老项目名称";
-    return;
+    return null;
   }
   if (!form.amountYuan.trim()) {
     submitError.value = "请填写抵扣核销金额";
-    return;
+    return null;
   }
   if (!form.evidenceReference.trim()) {
     submitError.value = "请填写抵扣核对依据说明";
-    return;
+    return null;
   }
-  if (directConfirmRequiresPassword.value && !form.confirmationPassword.trim()) {
+  if (requireCreatePassword && directConfirmRequiresPassword.value && !form.confirmationPassword.trim()) {
     submitError.value = "财务主管本人提交将直接生效，请输入本人登录密码二次确认";
-    return;
+    return null;
   }
+
+  return {
+    projectId: form.projectId,
+    sourceKind: form.sourceKind,
+    contractId,
+    affiliateContractFactId,
+    linkedCompanyEntityId:
+      form.sourceKind === "inside_contract"
+        ? form.linkedCompanyEntityId || null
+        : null,
+    supplierName: form.supplierName.trim() || null,
+    legacyProjectName: form.legacyProjectName.trim(),
+    amountYuan: form.amountYuan.trim(),
+    occurredOn: form.occurredOn,
+    evidenceReference: form.evidenceReference.trim(),
+    evidenceFileId: evidenceFile.value?.id ?? null,
+    note: form.note.trim() || null
+  };
+}
+
+async function saveEntityDraft() {
+  if (!isDraftEdit.value || !editId.value) return;
+  const common = buildValidatedCommonPayload(false);
+  if (!common) return;
+  savingEntityDraft.value = true;
+  try {
+    const updated = await updateContractLegacyDebtOffsetDraftWithCapability(
+      editId.value,
+      {
+        expectedRevision: editRevision.value,
+        ...common
+      }
+    );
+    editRevision.value = updated.revision;
+    editStatus.value = updated.status;
+    initialFormSnapshot.value = serializeFormSnapshot();
+    broadcastWorkItemsMutated(
+      auth.user?.id,
+      `/contract-legacy-debt-offsets/${updated.id}/draft`
+    );
+    toastSuccess("老项目旧欠抵扣草稿已保存");
+  } catch (failure) {
+    submitError.value = formatUnknownApiError(failure, "保存核销草稿失败");
+  } finally {
+    savingEntityDraft.value = false;
+  }
+}
+
+async function submit() {
+  const common = buildValidatedCommonPayload(true);
+  if (!common) return;
 
   submitting.value = true;
   try {
-    const common = {
-      projectId: form.projectId,
-      sourceKind: form.sourceKind,
-      contractId,
-      affiliateContractFactId,
-      linkedCompanyEntityId:
-        form.sourceKind === "inside_contract"
-          ? form.linkedCompanyEntityId || null
-          : null,
-      supplierName: form.supplierName.trim() || null,
-      legacyProjectName: form.legacyProjectName.trim(),
-      amountYuan: form.amountYuan.trim(),
-      occurredOn: form.occurredOn,
-      evidenceReference: form.evidenceReference.trim(),
-      evidenceFileId: evidenceFile.value?.id ?? null,
-      note: form.note.trim() || null
-    };
-
     const result = isResubmit.value && editId.value
       ? await resubmitContractLegacyDebtOffsetWithCapability(editId.value, {
           expectedRevision: editRevision.value,
@@ -337,6 +544,15 @@ async function submit() {
           idempotencyKey: form.idempotencyKey
         });
 
+    if (!isResubmit.value) {
+      form.confirmationPassword = "";
+      await formDraft.consumeDraft();
+    } else {
+      broadcastWorkItemsMutated(
+        auth.user?.id,
+        `/contract-legacy-debt-offsets/${result.id}/resubmit`
+      );
+    }
     unsavedGuard.markSubmitted();
     toastSuccess(
       result.status === "confirmed"
@@ -361,6 +577,7 @@ onMounted(async () => {
       const detail = await fetchContractLegacyDebtOffsetDetail(editId.value);
       editRevision.value = detail.revision;
       editCode.value = detail.code;
+      editStatus.value = detail.status;
       returnReasonBanner.value = detail.returnReason ?? "";
       form.projectId = detail.project.id;
       form.sourceKind = detail.sourceKind;
@@ -383,25 +600,32 @@ onMounted(async () => {
       await loadProjectOptions(detail.project.id);
       initialFormSnapshot.value = serializeFormSnapshot();
     } else {
-      const qProjectId = readSingleRouteQuery(route.query, "projectId");
-      const qContractId = readSingleRouteQuery(route.query, "contractId");
-      const qSourceKind = readSingleRouteQuery(route.query, "sourceKind");
-      if (
-        qSourceKind === "inside_contract" ||
-        qSourceKind === "outside_contract"
-      ) {
-        form.sourceKind = qSourceKind;
-      }
-      await loadProjectOptions(qProjectId || undefined);
-      if (qProjectId) {
-        form.projectId = qProjectId;
-      }
-      if (qContractId) {
-        if (form.sourceKind === "inside_contract") {
-          form.contractId = qContractId;
-        } else {
-          form.outsideSelectionKey = `contract:${qContractId}`;
+      const queryDraftId = readSingleRouteQuery(route.query, "draftId");
+      if (queryDraftId) {
+        await loadProjectOptions();
+        await formDraft.restoreFromDraftId(queryDraftId);
+      } else {
+        const qProjectId = readSingleRouteQuery(route.query, "projectId");
+        const qContractId = readSingleRouteQuery(route.query, "contractId");
+        const qSourceKind = readSingleRouteQuery(route.query, "sourceKind");
+        if (
+          qSourceKind === "inside_contract" ||
+          qSourceKind === "outside_contract"
+        ) {
+          form.sourceKind = qSourceKind;
         }
+        await loadProjectOptions(qProjectId || undefined);
+        if (qProjectId) {
+          form.projectId = qProjectId;
+        }
+        if (qContractId) {
+          if (form.sourceKind === "inside_contract") {
+            form.contractId = qContractId;
+          } else {
+            form.outsideSelectionKey = `contract:${qContractId}`;
+          }
+        }
+        formDraft.markBaseline();
       }
     }
   } catch (failure) {
@@ -410,11 +634,20 @@ onMounted(async () => {
     loading.value = false;
   }
 });
+
+watch(
+  () => readSingleRouteQuery(route.query, "draftId"),
+  (queryDraftId) => {
+    if (loading.value || isResubmit.value || !queryDraftId) return;
+    if (queryDraftId === formDraft.draftId.value) return;
+    void formDraft.restoreFromDraftId(queryDraftId);
+  }
+);
 </script>
 
 <template>
   <JgActionPageShell
-    :title="isResubmit ? `修改重提老项目旧欠抵扣（${editCode}）` : '发起老项目旧欠抵扣核销'"
+    :title="isDraftEdit ? `编辑老项目旧欠抵扣草稿（${editCode}）` : isResubmit ? `修改重提老项目旧欠抵扣（${editCode}）` : '发起老项目旧欠抵扣核销'"
     subtitle="三不改一精准：不修改合同纸面已结/已付，不动银行/现金余额，财务主管复核后精准扣减新项目经营成本。"
     back-label="返回抵扣汇总台账"
     @back="router.push('/合同管理/老项目旧欠抵扣')"
@@ -429,6 +662,19 @@ onMounted(async () => {
     <t-alert v-if="submitError" theme="error" class="section-alert" :message="submitError" />
 
     <t-loading :loading="loading">
+      <JgFormDraftBar
+        v-if="!loading && !loadError && !isResubmit"
+        :draft="formDraft"
+        :disabled="submitting || uploading"
+        class="section-alert"
+      />
+      <t-alert
+        v-if="draftRecheckWarnings.length"
+        theme="warning"
+        class="section-alert"
+        title="草稿恢复后已按最新合同可抵扣列表复检，请确认后再提交"
+        :message="draftRecheckWarnings.join('；')"
+      />
       <t-card :bordered="true">
         <t-form label-align="top" @submit="submit">
           <div class="form-grid">
@@ -588,21 +834,62 @@ onMounted(async () => {
           </t-form-item>
 
           <div class="submit-row">
-            <t-button variant="outline" @click="router.push('/合同管理/老项目旧欠抵扣')">
+            <t-button
+              type="button"
+              variant="outline"
+              :disabled="submitting"
+              @click="router.push('/合同管理/老项目旧欠抵扣')"
+            >
               取消
+            </t-button>
+            <t-button
+              v-if="!isResubmit"
+              type="button"
+              variant="outline"
+              theme="primary"
+              :loading="formDraft.status.value === 'saving'"
+              :disabled="submitting || uploading || formDraft.status.value === 'conflict'"
+              @click="handleManualSaveDraft"
+            >
+              保存草稿
+            </t-button>
+            <t-button
+              v-if="!isResubmit"
+              type="button"
+              variant="outline"
+              :loading="formDraft.status.value === 'saving'"
+              :disabled="submitting || uploading || formDraft.status.value === 'conflict'"
+              @click="handleSaveDraftAndStartNext"
+            >
+              存稿并录下一笔
+            </t-button>
+            <t-button
+              v-if="isDraftEdit"
+              type="button"
+              variant="outline"
+              theme="primary"
+              :loading="savingEntityDraft"
+              :disabled="submitting || uploading"
+              data-testid="legacy-offset-save-draft-btn"
+              @click="saveEntityDraft"
+            >
+              保存草稿
             </t-button>
             <t-button
               theme="primary"
               type="submit"
               :loading="submitting"
+              :disabled="uploading || savingEntityDraft"
               data-testid="legacy-offset-submit-btn"
             >
               {{
-                isResubmit
-                  ? "保存并重新提交复核"
-                  : directConfirmRequiresPassword
-                    ? "密码确认并直接核销生效"
-                    : "提交财务主管复核"
+                isDraftEdit
+                  ? "重新提交"
+                  : isResubmit
+                    ? "保存并重新提交复核"
+                    : directConfirmRequiresPassword
+                      ? "密码确认并直接核销生效"
+                      : "提交财务主管复核"
               }}
             </t-button>
           </div>

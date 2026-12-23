@@ -440,12 +440,12 @@ describe("Wave 2: FundAccountService.withdrawCorrection passwordless & optional 
       idempotencyKey: "idem-corr-1"
     });
 
-    expect(receipt?.status).toBe("withdrawn");
+    expect(receipt?.status).toBe("draft");
     expect(confirmPassword).not.toHaveBeenCalled();
     expect(tx.fundAccountBalanceRegistration.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { id: "reg-2", status: "pending_review" },
-        data: expect.objectContaining({ status: "withdrawn", closeReason: "" })
+        data: expect.objectContaining({ status: "draft", approvalInstanceId: null, closeReason: null })
       })
     );
   });

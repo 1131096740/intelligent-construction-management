@@ -49,6 +49,7 @@ export interface ClearingEventReadModel {
   handlerName?: string | null;
   businessReason?: string | null;
   createdAt: string;
+  canWithdraw?: boolean;
   canDeleteDraft?: boolean;
   versions: ClearingVersionReadModel[];
 }
@@ -228,6 +229,23 @@ export function returnClearingEvent(eventId: string, body: Record<string, unknow
 
 export function reopenClearingEvent(eventId: string, body: Record<string, unknown>) {
   return command(eventId, "reopen", body, "重开清分事件失败");
+}
+
+export function withdrawClearingEvent(
+  eventId: string,
+  body: { expectedRevision?: number; idempotencyKey?: string; reason?: string }
+) {
+  const trimmedReason = typeof body.reason === "string" ? body.reason.trim() : "";
+  return command(
+    eventId,
+    "withdraw",
+    {
+      ...(body.expectedRevision !== undefined ? { expectedRevision: body.expectedRevision } : {}),
+      idempotencyKey: body.idempotencyKey ?? crypto.randomUUID(),
+      ...(trimmedReason ? { reason: trimmedReason } : {})
+    },
+    "撤回清分事件失败"
+  );
 }
 
 export function deleteClearingEventDraft(eventId: string, expectedRevision: number) {

@@ -60,7 +60,8 @@ import type {
   CreateClearingEventDto,
   ReopenClearingEventDto,
   ReturnClearingEventDto,
-  SubmitClearingEventDto
+  SubmitClearingEventDto,
+  WithdrawClearingEventDto
 } from "./clearing.dto";
 
 type Tx = Prisma.TransactionClient;
@@ -249,6 +250,10 @@ export class ClearingService {
                 ...event,
                 handlerName: userNameById.get(event.createdByUserId) ?? null,
                 businessReason: extractEventReason(event.versions),
+                canWithdraw:
+                  event.workflowStatus === "submitted" &&
+                  event.versions?.[0]?.workflowStatus === "submitted" &&
+                  event.versions?.[0]?.createdByUserId === actorUserId,
                 canDeleteDraft:
                   event.workflowStatus === "draft" &&
                   event.currentVersionNo === 1 &&
@@ -323,6 +328,16 @@ export class ClearingService {
               ...event,
               handlerName: userNameById.get(event.createdByUserId) ?? null,
               businessReason: extractLatestReason(event.versions),
+              canWithdraw: (() => {
+                const latest = event.versions?.find((v) => v.versionNo === event.currentVersionNo)
+                  ?? event.versions?.[event.versions.length - 1];
+                return Boolean(
+                  event.workflowStatus === "submitted" &&
+                  latest?.workflowStatus === "submitted" &&
+                  latest.createdByUserId === actorUserId &&
+                  !latest.confirmation
+                );
+              })(),
               canDeleteDraft:
                 event.workflowStatus === "draft" &&
                 event.currentVersionNo === 1 &&
@@ -1235,6 +1250,131 @@ export class ClearingService {
   async reopenEvent(actorUserId: string, eventId: string, input: ReopenClearingEventDto) {
     requiredText(input.reason, "重开原因不能为空");
     return this.workflowCommand(actorUserId, eventId, input, "clearing.reopen", "draft", "clearing.event.reopen");
+  }
+
+  async withdrawEvent(actorUserId: string, eventId: string, input?: WithdrawClearingEventDto) {
+    const rawReason = typeof input?.reason === "string" ? input.reason.trim() : "";
+    if (rawReason.length > 500) {
+      throw new BadRequestException("撤回原因不能超过 500 字");
+    }
+    const reason = rawReason || null;
+    const idempotencyKey = input?.idempotencyKey?.trim() || randomUUID();
+    validateIdempotencyKey(idempotencyKey);
+    const identity = await this.resolveIdentity(
+      actorUserId,
+      input?.delegatorUserId,
+      "clearing.submit",
+      "clearing_event",
+      eventId
+    );
+    const cmdInput = {
+      idempotencyKey,
+      expectedRevision: input?.expectedRevision ?? 0,
+      delegatorUserId: input?.delegatorUserId,
+      reason
+    };
+    const fingerprint = commandFingerprint("clearing.event.withdraw", eventId, cmdInput, identity);
+    return this.serializable(async (tx) => {
+      const replay = await this.replay(tx, idempotencyKey, fingerprint);
+      if (replay) return replay;
+      const event = await this.lockEvent(tx, eventId);
+      if (input?.expectedRevision !== undefined) {
+        assertRevision(event.revision, input.expectedRevision);
+      }
+      if (event.workflowStatus !== "submitted") {
+        throw new ConflictException("只有已提交待确认状态的清算事件可以撤回；已确认或草稿事件不可撤回");
+      }
+      const current = await this.currentVersion(tx, event);
+      if (current.workflowStatus !== "submitted") {
+        throw new ConflictException("当前清算事件版本不是已提交状态，不可撤回");
+      }
+      if (typeof (tx as unknown as { clearingConfirmation?: { findUnique?: unknown } }).clearingConfirmation?.findUnique === "function") {
+        const confirmation = await tx.clearingConfirmation.findUnique({
+          where: { eventVersionId: current.id },
+          select: { id: true }
+        });
+        if (confirmation) {
+          throw new ConflictException("该清算事件已确认生效，不可撤回");
+        }
+      }
+      if (current.createdByUserId !== identity.actualUserId) {
+        throw new ForbiddenException("仅原提交发起人本人可撤回该清算事件");
+      }
+      await this.revalidateIdentity(identity, "clearing.submit", "clearing_event", eventId);
+      const nextVersionNo = event.currentVersionNo + 1;
+      const versionId = randomUUID();
+      const draftActorSet = actorIds(current.actorSetSnapshot);
+      const reconciliationIntent = reconciliationIntentFrom(current.payloadSnapshot);
+      const nextFingerprint = reconciliationIntent
+        ? fingerprintClearingReconciliationEventVersion({
+            clearingCaseId: event.clearingCaseId,
+            eventKind: event.kind as ClearingEventKind,
+            amountCents: current.amountCents.toString(),
+            currencyCode: "CNY",
+            previousVersionId: current.id,
+            actorSetSnapshot: draftActorSet,
+            reconciliationIntent
+          })
+        : fingerprint;
+      await tx.clearingEventVersion.create({
+        data: {
+          id: versionId,
+          clearingEventId: event.id,
+          clearingCaseId: event.clearingCaseId,
+          versionNo: nextVersionNo,
+          workflowStatus: "draft",
+          amountCents: current.amountCents,
+          currencyCode: current.currencyCode,
+          payableRef: current.payableRef,
+          evidenceLevel: current.evidenceLevel,
+          payloadSnapshot: jsonInput(current.payloadSnapshot),
+          actorSetSnapshot: draftActorSet,
+          fingerprint: nextFingerprint,
+          previousVersionId: current.id,
+          createdByUserId: identity.actualUserId
+        }
+      });
+      const updated = await tx.clearingEvent.update({
+        where: { id: event.id },
+        data: {
+          workflowStatus: "draft",
+          revision: { increment: 1 },
+          currentVersionNo: nextVersionNo
+        }
+      });
+      await tx.clearingCase.update({
+        where: { id: event.clearingCaseId },
+        data: { revision: { increment: 1 } }
+      });
+      const result = {
+        id: event.id,
+        versionId,
+        revision: updated.revision,
+        workflowStatus: "draft"
+      };
+      await this.receipt(
+        tx,
+        { idempotencyKey, expectedRevision: event.revision, delegatorUserId: input?.delegatorUserId },
+        "clearing.event.withdraw",
+        event.id,
+        fingerprint,
+        identity,
+        result
+      );
+      await this.audit.record(tx, {
+        actorUserId,
+        action: "clearing.event.withdraw",
+        businessType: "clearing_event",
+        businessId: event.id,
+        metadata: {
+          ...auditMetadata(identity, event.revision),
+          previousVersionId: current.id,
+          versionId,
+          reason
+        }
+      });
+      return result;
+    });
   }
 
   private async workflowCommand(

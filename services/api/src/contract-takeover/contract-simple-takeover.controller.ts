@@ -42,7 +42,8 @@ import {
   ExportSimpleTakeoverBillDto,
   FinanceConfirmSimpleTakeoverDto,
   FinanceRejectSimpleTakeoverDto,
-  SaveSimpleTakeoverDto
+  SaveSimpleTakeoverDto,
+  WithdrawSimpleTakeoverDto
 } from "./dto/contract-simple-takeover.dto";
 import {
   ReviewSimpleTakeoverOpeningPaidCorrectionDto,
@@ -213,6 +214,20 @@ export class ContractSimpleTakeoverController {
   @RequireProjectRole("contract.create")
   submitReview(@Param("takeoverId", ParseUUIDPipe) takeoverId: string, @CurrentUser() user: AuthenticatedUser) {
     return this.simpleTakeovers.submitReview(takeoverId, user.id);
+  }
+
+  @Post(":takeoverId/withdraw")
+  @RequireScopedPositions("contract_staff", "contract_director", "finance_staff", "finance_director")
+  withdraw(
+    @Param("takeoverId", ParseUUIDPipe) takeoverId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body?: WithdrawSimpleTakeoverDto
+  ) {
+    return this.simpleTakeovers.withdraw(
+      takeoverId,
+      user.id,
+      stripUndefinedDtoFields(body) as WithdrawSimpleTakeoverDto | undefined
+    );
   }
 
   @Post(":takeoverId/cashier-submit")

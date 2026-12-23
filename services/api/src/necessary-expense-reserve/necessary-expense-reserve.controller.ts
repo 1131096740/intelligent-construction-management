@@ -6,8 +6,10 @@ import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decora
 import { stripUndefinedDtoFields } from "../validation/dto-input-helpers";
 import {
   DeleteNecessaryExpenseReserveDraftDto,
+  NecessaryExpenseReserveAbandonDto,
   NecessaryExpenseReserveDraftDto,
-  NecessaryExpenseReserveTransitionDto
+  NecessaryExpenseReserveTransitionDto,
+  NecessaryExpenseReserveWithdrawDto
 } from "./dto/necessary-expense-reserve.dto";
 import { NecessaryExpenseReserveService } from "./necessary-expense-reserve.service";
 
@@ -57,6 +59,30 @@ export class NecessaryExpenseReserveController {
   ) {
     return this.reserves.transition(
       { ...stripUndefinedDtoFields(command), entryId },
+      { userId: user.id }
+    );
+  }
+
+  @Post("entries/:entryId/withdraw")
+  withdrawEntry(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("entryId") entryId: string,
+    @Body() body: NecessaryExpenseReserveWithdrawDto
+  ) {
+    return this.reserves.withdrawEntry(
+      { ...stripUndefinedDtoFields(body), entryId },
+      { userId: user.id }
+    );
+  }
+
+  @Post("entries/:entryId/abandon")
+  abandonEntry(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("entryId") entryId: string,
+    @Body() body: NecessaryExpenseReserveAbandonDto
+  ) {
+    return this.reserves.abandonEntry(
+      { ...stripUndefinedDtoFields(body), entryId },
       { userId: user.id }
     );
   }

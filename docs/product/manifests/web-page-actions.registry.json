@@ -2192,8 +2192,8 @@
       ],
       "sourceFile": "apps/web-admin/src/pages/payments/components/PaymentExecutionCorrectionRefundPanel.vue",
       "trigger": {
-        "element": "t-dialog",
-        "event": "confirm",
+        "element": "t-button",
+        "event": "click",
         "handler": "submitCorrectionRequest"
       },
       "semantic": "business_write",
@@ -8678,21 +8678,21 @@
     },
     {
       "id": "fund-account.withdrawFundCorrection",
-      "usage": "page_action",
+      "usage": "background",
       "routePaths": [
         "/资金账户",
         "/资金余额复核/:registrationId"
       ],
       "sourceFile": "apps/web-admin/src/pages/funds/FundAccountsPage.vue",
       "trigger": {
-        "element": "t-dialog",
-        "event": "confirm",
-        "handler": "withdrawBalanceCorrection"
+        "element": "module",
+        "event": "call",
+        "handler": "withdrawFundCorrectionWithCapability"
       },
       "semantic": "business_write",
       "capability": {
         "kind": "server_boolean",
-        "source": "withdrawal.canWithdraw"
+        "source": "capability.canWithdraw"
       },
       "wrappers": [
         {
@@ -11453,7 +11453,7 @@
         },
         {
           "apiFile": "apps/web-admin/src/api/project-owner-contract.api.ts",
-          "name": "withdrawProjectOwnerContract"
+          "name": "abandonProjectOwnerContract"
         },
         {
           "apiFile": "apps/web-admin/src/api/project-owner-contract.api.ts",
@@ -11469,7 +11469,7 @@
         },
         {
           "apiFile": "apps/web-admin/src/api/project-owner-contract.api.ts",
-          "name": "withdrawProjectOwnerContractSupplement"
+          "name": "abandonProjectOwnerContractSupplement"
         },
         {
           "apiFile": "apps/web-admin/src/api/project-owner-contract.api.ts",
@@ -15835,6 +15835,2473 @@
         {
           "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
           "name": "abandonTemporaryContractAdvanceExpenseConversion"
+        }
+      ]
+    },
+    {
+      "id": "contract-bank-verification.withdraw",
+      "usage": "background",
+      "routePaths": [
+        "/合同工作台"
+      ],
+      "sourceFile": "apps/web-admin/src/components/ContractBankVerificationPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "withdrawBankVerificationWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canPrepare"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/contract-bank-verification.api.ts",
+          "name": "withdrawBankVerification"
+        }
+      ]
+    },
+    {
+      "id": "contract-bank-verification.draft.update",
+      "usage": "background",
+      "routePaths": [
+        "/合同工作台"
+      ],
+      "sourceFile": "apps/web-admin/src/components/ContractBankVerificationPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "updateBankVerificationDraftWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canPrepare"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/contract-bank-verification.api.ts",
+          "name": "updateBankVerificationDraft"
+        }
+      ]
+    },
+    {
+      "id": "contract-bank-verification.draft.resubmit",
+      "usage": "background",
+      "routePaths": [
+        "/合同工作台"
+      ],
+      "sourceFile": "apps/web-admin/src/components/ContractBankVerificationPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "resubmitBankVerificationDraftWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canPrepare"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/contract-bank-verification.api.ts",
+          "name": "resubmitBankVerificationDraft"
+        }
+      ]
+    },
+    {
+      "id": "contract-bank-verification.draft.abandon",
+      "usage": "background",
+      "routePaths": [
+        "/合同工作台"
+      ],
+      "sourceFile": "apps/web-admin/src/components/ContractBankVerificationPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "abandonBankVerificationDraftWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canPrepare"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/contract-bank-verification.api.ts",
+          "name": "abandonBankVerificationDraft"
+        }
+      ]
+    },
+    {
+      "id": "contract-economic-review.withdraw",
+      "usage": "background",
+      "routePaths": [
+        "/项目经营"
+      ],
+      "sourceFile": "apps/web-admin/src/components/ContractEconomicReviewPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "withdrawEconomicReviewWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canPrepare"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/contract-economic-review.api.ts",
+          "name": "withdrawEconomicReview"
+        }
+      ]
+    },
+    {
+      "id": "contract-economic-review.draft.update",
+      "usage": "background",
+      "routePaths": [
+        "/项目经营"
+      ],
+      "sourceFile": "apps/web-admin/src/components/ContractEconomicReviewPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "updateEconomicReviewDraftWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canPrepare"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/contract-economic-review.api.ts",
+          "name": "updateEconomicReviewDraft"
+        }
+      ]
+    },
+    {
+      "id": "contract-economic-review.draft.resubmit",
+      "usage": "background",
+      "routePaths": [
+        "/项目经营"
+      ],
+      "sourceFile": "apps/web-admin/src/components/ContractEconomicReviewPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "resubmitEconomicReviewDraftWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canPrepare"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/contract-economic-review.api.ts",
+          "name": "resubmitEconomicReviewDraft"
+        }
+      ]
+    },
+    {
+      "id": "contract-economic-review.draft.abandon",
+      "usage": "background",
+      "routePaths": [
+        "/项目经营"
+      ],
+      "sourceFile": "apps/web-admin/src/components/ContractEconomicReviewPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "abandonEconomicReviewDraftWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canPrepare"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/contract-economic-review.api.ts",
+          "name": "abandonEconomicReviewDraft"
+        }
+      ]
+    },
+    {
+      "id": "contract-proxy-execution.withdraw",
+      "usage": "background",
+      "routePaths": [
+        "/合同工作台"
+      ],
+      "sourceFile": "apps/web-admin/src/components/ContractProxyExecutionPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "withdrawContractProxyExecutionWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canPrepare"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/contract-proxy-execution.api.ts",
+          "name": "withdrawContractProxyExecution"
+        }
+      ]
+    },
+    {
+      "id": "contract-proxy-execution.draft.update",
+      "usage": "background",
+      "routePaths": [
+        "/合同工作台"
+      ],
+      "sourceFile": "apps/web-admin/src/components/ContractProxyExecutionPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "updateContractProxyExecutionDraftWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canPrepare"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/contract-proxy-execution.api.ts",
+          "name": "updateContractProxyExecutionDraft"
+        }
+      ]
+    },
+    {
+      "id": "contract-proxy-execution.draft.resubmit",
+      "usage": "background",
+      "routePaths": [
+        "/合同工作台"
+      ],
+      "sourceFile": "apps/web-admin/src/components/ContractProxyExecutionPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "resubmitContractProxyExecutionDraftWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canPrepare"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/contract-proxy-execution.api.ts",
+          "name": "resubmitContractProxyExecutionDraft"
+        }
+      ]
+    },
+    {
+      "id": "contract-proxy-execution.draft.abandon",
+      "usage": "background",
+      "routePaths": [
+        "/合同工作台"
+      ],
+      "sourceFile": "apps/web-admin/src/components/ContractProxyExecutionPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "abandonContractProxyExecutionDraftWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canPrepare"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/contract-proxy-execution.api.ts",
+          "name": "abandonContractProxyExecutionDraft"
+        }
+      ]
+    },
+    {
+      "id": "upward-contract-amount.withdraw",
+      "usage": "background",
+      "routePaths": [
+        "/项目经营"
+      ],
+      "sourceFile": "apps/web-admin/src/components/UpwardContractAmountPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "withdrawUpwardAmountWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canPrepare"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/upward-contract-amount.api.ts",
+          "name": "withdrawUpwardAmount"
+        }
+      ]
+    },
+    {
+      "id": "upward-contract-amount.draft.update",
+      "usage": "background",
+      "routePaths": [
+        "/项目经营"
+      ],
+      "sourceFile": "apps/web-admin/src/components/UpwardContractAmountPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "updateUpwardAmountDraftWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canPrepare"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/upward-contract-amount.api.ts",
+          "name": "updateUpwardAmountDraft"
+        }
+      ]
+    },
+    {
+      "id": "upward-contract-amount.draft.resubmit",
+      "usage": "background",
+      "routePaths": [
+        "/项目经营"
+      ],
+      "sourceFile": "apps/web-admin/src/components/UpwardContractAmountPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "resubmitUpwardAmountDraftWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canPrepare"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/upward-contract-amount.api.ts",
+          "name": "resubmitUpwardAmountDraft"
+        }
+      ]
+    },
+    {
+      "id": "upward-contract-amount.draft.abandon",
+      "usage": "background",
+      "routePaths": [
+        "/项目经营"
+      ],
+      "sourceFile": "apps/web-admin/src/components/UpwardContractAmountPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "abandonUpwardAmountDraftWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canPrepare"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/upward-contract-amount.api.ts",
+          "name": "abandonUpwardAmountDraft"
+        }
+      ]
+    },
+    {
+      "id": "upward-receipt-match.withdraw",
+      "usage": "background",
+      "routePaths": [
+        "/合同工作台"
+      ],
+      "sourceFile": "apps/web-admin/src/components/UpwardReceiptMatchPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "withdrawReceiptMatchWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canPrepare"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/upward-receipt-match.api.ts",
+          "name": "withdrawReceiptMatch"
+        }
+      ]
+    },
+    {
+      "id": "upward-receipt-match.draft.update",
+      "usage": "background",
+      "routePaths": [
+        "/合同工作台"
+      ],
+      "sourceFile": "apps/web-admin/src/components/UpwardReceiptMatchPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "updateReceiptMatchDraftWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canPrepare"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/upward-receipt-match.api.ts",
+          "name": "updateReceiptMatchDraft"
+        }
+      ]
+    },
+    {
+      "id": "upward-receipt-match.draft.resubmit",
+      "usage": "background",
+      "routePaths": [
+        "/合同工作台"
+      ],
+      "sourceFile": "apps/web-admin/src/components/UpwardReceiptMatchPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "resubmitReceiptMatchDraftWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canPrepare"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/upward-receipt-match.api.ts",
+          "name": "resubmitReceiptMatchDraft"
+        }
+      ]
+    },
+    {
+      "id": "upward-receipt-match.draft.abandon",
+      "usage": "background",
+      "routePaths": [
+        "/合同工作台"
+      ],
+      "sourceFile": "apps/web-admin/src/components/UpwardReceiptMatchPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "abandonReceiptMatchDraftWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canPrepare"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/upward-receipt-match.api.ts",
+          "name": "abandonReceiptMatchDraft"
+        }
+      ]
+    },
+    {
+      "id": "contract-signed-change.withdraw",
+      "usage": "background",
+      "routePaths": [
+        "/合同管理/:contractId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/SignedContractChanges.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "withdrawSignedContractChangeWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canSubmit"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
+          "name": "withdrawSignedContractChange"
+        }
+      ]
+    },
+    {
+      "id": "contract-signed-change.draft.update",
+      "usage": "background",
+      "routePaths": [
+        "/合同管理/:contractId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/SignedContractChanges.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "updateSignedContractChangeDraftWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canSubmit"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
+          "name": "updateSignedContractChangeDraft"
+        }
+      ]
+    },
+    {
+      "id": "contract-signed-change.draft.resubmit",
+      "usage": "background",
+      "routePaths": [
+        "/合同管理/:contractId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/SignedContractChanges.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "resubmitSignedContractChangeDraftWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canSubmit"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
+          "name": "resubmitSignedContractChangeDraft"
+        }
+      ]
+    },
+    {
+      "id": "contract-signed-change.draft.abandon",
+      "usage": "background",
+      "routePaths": [
+        "/合同管理/:contractId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/SignedContractChanges.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "abandonSignedContractChangeDraftWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canSubmit"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
+          "name": "abandonSignedContractChangeDraft"
+        }
+      ]
+    },
+    {
+      "id": "contract-generated-archive.withdraw",
+      "usage": "page_action",
+      "routePaths": [
+        "/合同管理/:contractId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ContractSignedArchiveDualReviewSection.vue",
+      "trigger": {
+        "element": "approval-withdraw-dialog",
+        "event": "confirm",
+        "handler": "submitWithdrawArchive"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "canWithdrawArchive"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
+          "name": "withdrawSignedContractArchiveV2Review"
+        }
+      ]
+    },
+    {
+      "id": "owner-contract.draft.save",
+      "usage": "background",
+      "routePaths": [
+        "/项目经营"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "saveContractDraft"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "data.availableActions",
+        "key": "record_owner_contract"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/project-owner-contract.api.ts",
+          "name": "uploadProjectOwnerContractFile"
+        },
+        {
+          "apiFile": "apps/web-admin/src/api/project-owner-contract.api.ts",
+          "name": "updateProjectOwnerContractDraft"
+        }
+      ]
+    },
+    {
+      "id": "owner-contract.resubmit",
+      "usage": "background",
+      "routePaths": [
+        "/项目经营"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "submitContractResubmit"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "data.availableActions",
+        "key": "record_owner_contract"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/project-owner-contract.api.ts",
+          "name": "uploadProjectOwnerContractFile"
+        },
+        {
+          "apiFile": "apps/web-admin/src/api/project-owner-contract.api.ts",
+          "name": "resubmitProjectOwnerContract"
+        }
+      ]
+    },
+    {
+      "id": "owner-contract.supplement.draft.save",
+      "usage": "background",
+      "routePaths": [
+        "/项目经营"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "saveSupplementDraft"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "data.availableActions",
+        "key": "record_owner_contract"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/project-owner-contract.api.ts",
+          "name": "uploadProjectOwnerContractFile"
+        },
+        {
+          "apiFile": "apps/web-admin/src/api/project-owner-contract.api.ts",
+          "name": "updateProjectOwnerContractSupplementDraft"
+        }
+      ]
+    },
+    {
+      "id": "owner-contract.supplement.resubmit",
+      "usage": "background",
+      "routePaths": [
+        "/项目经营"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "submitSupplementResubmit"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "data.availableActions",
+        "key": "record_owner_contract"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/project-owner-contract.api.ts",
+          "name": "uploadProjectOwnerContractFile"
+        },
+        {
+          "apiFile": "apps/web-admin/src/api/project-owner-contract.api.ts",
+          "name": "resubmitProjectOwnerContractSupplement"
+        }
+      ]
+    },
+    {
+      "id": "owner-contract.withdraw",
+      "usage": "background",
+      "routePaths": [
+        "/项目经营"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "submitWithdraw"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "data.availableActions",
+        "key": "record_owner_contract"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/project-owner-contract.api.ts",
+          "name": "withdrawProjectOwnerContract"
+        },
+        {
+          "apiFile": "apps/web-admin/src/api/project-owner-contract.api.ts",
+          "name": "withdrawProjectOwnerContractSupplement"
+        }
+      ]
+    },
+    {
+      "id": "fund-account.correction.draft.update",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户",
+        "/资金余额复核/:registrationId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/FundAccountsPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "updateFundCorrectionDraftWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canEditDraft"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/fund-account.api.ts",
+          "name": "updateFundCorrectionDraft"
+        }
+      ]
+    },
+    {
+      "id": "fund-account.correction.draft.resubmit",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户",
+        "/资金余额复核/:registrationId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/FundAccountsPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "resubmitFundCorrectionWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canResubmit"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/fund-account.api.ts",
+          "name": "resubmitFundCorrection"
+        }
+      ]
+    },
+    {
+      "id": "fund-account.correction.draft.abandon",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户",
+        "/资金余额复核/:registrationId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/FundAccountsPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "abandonFundCorrectionWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canAbandon"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/fund-account.api.ts",
+          "name": "abandonFundCorrection"
+        }
+      ]
+    },
+    {
+      "id": "payment-financial.correction.withdraw",
+      "usage": "background",
+      "routePaths": [
+        "/付款管理/:paymentId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/payments/components/PaymentExecutionCorrectionRefundPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "withdrawPaymentCorrectionWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canCorrect"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/payment-financial.api.ts",
+          "name": "withdrawPaymentCorrection"
+        }
+      ]
+    },
+    {
+      "id": "payment-financial.correction.draft.update",
+      "usage": "background",
+      "routePaths": [
+        "/付款管理/:paymentId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/payments/components/PaymentExecutionCorrectionRefundPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "updatePaymentCorrectionDraftWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canCorrect"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/payment-financial.api.ts",
+          "name": "updatePaymentCorrectionDraft"
+        }
+      ]
+    },
+    {
+      "id": "payment-financial.correction.draft.resubmit",
+      "usage": "background",
+      "routePaths": [
+        "/付款管理/:paymentId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/payments/components/PaymentExecutionCorrectionRefundPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "resubmitPaymentCorrectionWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canCorrect"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/payment-financial.api.ts",
+          "name": "resubmitPaymentCorrection"
+        }
+      ]
+    },
+    {
+      "id": "payment-financial.correction.draft.abandon",
+      "usage": "background",
+      "routePaths": [
+        "/付款管理/:paymentId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/payments/components/PaymentExecutionCorrectionRefundPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "abandonPaymentCorrectionWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canCorrect"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/payment-financial.api.ts",
+          "name": "abandonPaymentCorrection"
+        }
+      ]
+    },
+    {
+      "id": "clearing.event.withdraw",
+      "usage": "background",
+      "routePaths": [
+        "/清分工作台"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "withdrawClearingEventWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "clearing.submit"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/clearing.api.ts",
+          "name": "withdrawClearingEvent"
+        }
+      ]
+    },
+    {
+      "id": "contract-takeover.simple.withdraw",
+      "usage": "background",
+      "routePaths": [
+        "/历史合同接管"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "withdrawTakeoverWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "latest.canWithdraw"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+          "name": "withdrawSimpleTakeover"
+        }
+      ]
+    },
+    {
+      "id": "public-cash-handover.withdraw",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/PublicCashHandoverPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "withdrawPublicCashHandoverWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canStart"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/public-cash-handover.api.ts",
+          "name": "withdrawPublicCashHandover"
+        }
+      ]
+    },
+    {
+      "id": "fund-movement.withdraw",
+      "usage": "background",
+      "routePaths": [
+        "/资金移动工作台"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/fund-movements/FundMovementPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "withdrawFundMovementWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "target.canWithdraw"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/fund-movement.api.ts",
+          "name": "withdrawFundMovement"
+        }
+      ]
+    },
+    {
+      "id": "fund-movement.submit",
+      "usage": "background",
+      "routePaths": [
+        "/资金移动工作台"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/fund-movements/FundMovementPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "submitFundMovementWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "target.canResubmit"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/fund-movement.api.ts",
+          "name": "submitFundMovement"
+        }
+      ]
+    },
+    {
+      "id": "fund-movement.abandon",
+      "usage": "background",
+      "routePaths": [
+        "/资金移动工作台"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/fund-movements/FundMovementPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "abandonFundMovementWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "target.canAbandon"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/fund-movement.api.ts",
+          "name": "abandonFundMovement"
+        }
+      ]
+    },
+    {
+      "id": "history-expense.batch.withdraw",
+      "usage": "background",
+      "routePaths": [
+        "/历史费用核实入账"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/projects/HistoryExpensePage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "withdrawHistoryExpenseBatchWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canWithdraw"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/history-expense.api.ts",
+          "name": "withdrawHistoryExpenseBatch"
+        }
+      ]
+    },
+    {
+      "id": "history-expense.batch.draft-row.update",
+      "usage": "background",
+      "routePaths": [
+        "/历史费用核实入账"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/projects/HistoryExpensePage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "updateHistoryExpenseDraftRowWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canEditDraft"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/history-expense.api.ts",
+          "name": "updateHistoryExpenseDraftRow"
+        }
+      ]
+    },
+    {
+      "id": "history-expense.batch.resubmit",
+      "usage": "background",
+      "routePaths": [
+        "/历史费用核实入账"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/projects/HistoryExpensePage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "resubmitHistoryExpenseBatchWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canResubmit"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/history-expense.api.ts",
+          "name": "resubmitHistoryExpenseBatch"
+        }
+      ]
+    },
+    {
+      "id": "history-expense.batch.abandon",
+      "usage": "background",
+      "routePaths": [
+        "/历史费用核实入账"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/projects/HistoryExpensePage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "abandonHistoryExpenseBatchWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canAbandon"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/history-expense.api.ts",
+          "name": "abandonHistoryExpenseBatch"
+        }
+      ]
+    },
+    {
+      "id": "operating-takeover.batch.withdraw",
+      "usage": "background",
+      "routePaths": [
+        "/历史经营接管"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/projects/ProjectOperatingTakeoverPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "withdrawOperatingTakeoverBatchWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canWithdraw"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/operating-takeover.api.ts",
+          "name": "withdrawOperatingTakeoverBatch"
+        }
+      ]
+    },
+    {
+      "id": "operating-takeover.batch.resubmit",
+      "usage": "background",
+      "routePaths": [
+        "/历史经营接管"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/projects/ProjectOperatingTakeoverPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "submitOperatingTakeoverBatchWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canResubmit"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/operating-takeover.api.ts",
+          "name": "submitOperatingTakeoverBatch"
+        }
+      ]
+    },
+    {
+      "id": "project-close-profit.submission.withdraw",
+      "usage": "background",
+      "routePaths": [
+        "/项目经营"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/projects/components/ProjectCloseProfitPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "withdrawProjectCloseSubmissionWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canReconcileImpacts"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/project-close-profit.api.ts",
+          "name": "withdrawProjectCloseSubmission"
+        }
+      ]
+    },
+    {
+      "id": "necessary-expense-reserve.entry.withdraw",
+      "usage": "background",
+      "routePaths": [
+        "/必要费用准备"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/necessary-expense-reserves/NecessaryExpenseReserveWorkbenchPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "withdrawNecessaryExpenseReserveEntryWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.prepare"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/necessary-expense-reserve.api.ts",
+          "name": "withdrawNecessaryExpenseReserveEntry"
+        }
+      ]
+    },
+    {
+      "id": "necessary-expense-reserve.entry.abandon",
+      "usage": "background",
+      "routePaths": [
+        "/必要费用准备"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/necessary-expense-reserves/NecessaryExpenseReserveWorkbenchPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "abandonNecessaryExpenseReserveEntryWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.prepare"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/necessary-expense-reserve.api.ts",
+          "name": "abandonNecessaryExpenseReserveEntry"
+        }
+      ]
+    },
+    {
+      "id": "project-fund-dispute.entry.withdraw",
+      "usage": "background",
+      "routePaths": [
+        "/一般争议资金"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/project-fund-disputes/ProjectFundDisputeWorkbenchPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "withdrawProjectFundDisputeEntryWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.prepare"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/project-fund-dispute.api.ts",
+          "name": "withdrawProjectFundDisputeEntry"
+        }
+      ]
+    },
+    {
+      "id": "project-fund-dispute.entry.abandon",
+      "usage": "background",
+      "routePaths": [
+        "/一般争议资金"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/project-fund-disputes/ProjectFundDisputeWorkbenchPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "abandonProjectFundDisputeEntryWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.prepare"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/project-fund-dispute.api.ts",
+          "name": "abandonProjectFundDisputeEntry"
+        }
+      ]
+    },
+    {
+      "id": "cost-attribution.withdraw",
+      "usage": "background",
+      "routePaths": [
+        "/项目经营"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/projects/components/ProjectPublicCashCostAttributionPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "withdrawCostAttributionWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "target.canWithdraw"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/cost-attribution.api.ts",
+          "name": "withdrawCostAttribution"
+        }
+      ]
+    },
+    {
+      "id": "cost-attribution.draft.update",
+      "usage": "background",
+      "routePaths": [
+        "/项目经营"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/projects/components/ProjectPublicCashCostAttributionPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "updateCostAttributionDraftWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "target.canEditDraft"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/cost-attribution.api.ts",
+          "name": "updateCostAttributionDraft"
+        }
+      ]
+    },
+    {
+      "id": "cost-attribution.draft.resubmit",
+      "usage": "background",
+      "routePaths": [
+        "/项目经营"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/projects/components/ProjectPublicCashCostAttributionPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "resubmitCostAttributionWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "target.canResubmit"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/cost-attribution.api.ts",
+          "name": "resubmitCostAttribution"
+        }
+      ]
+    },
+    {
+      "id": "cost-attribution.draft.abandon",
+      "usage": "background",
+      "routePaths": [
+        "/项目经营"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/projects/components/ProjectPublicCashCostAttributionPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "abandonCostAttributionWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "target.canAbandon"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/cost-attribution.api.ts",
+          "name": "abandonCostAttribution"
+        }
+      ]
+    },
+    {
+      "id": "bank-fee.withdraw",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/银行扣费/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/BankFeeDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "withdrawBankFeeWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.availableActions.canWithdraw"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/bank-fee.api.ts",
+          "name": "withdrawBankFee"
+        }
+      ]
+    },
+    {
+      "id": "bank-fee.detail.resubmit",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/银行扣费/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/BankFeeDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "resubmitBankFeeWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.availableActions.canResubmit"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/bank-fee.api.ts",
+          "name": "resubmitBankFee"
+        }
+      ]
+    },
+    {
+      "id": "bank-fee.draft.update",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/银行扣费/新建",
+        "/资金账户/银行扣费/:id/修改"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/BankFeeFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "updateBankFeeDraftWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.availableActions.canEditDraft"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/bank-fee.api.ts",
+          "name": "updateBankFeeDraft"
+        }
+      ]
+    },
+    {
+      "id": "company-pool-receipt.withdraw",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/统筹资金入账/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/CompanyPoolReceiptDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "withdrawCompanyPoolReceiptWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canWithdraw"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/company-pool-receipt.api.ts",
+          "name": "withdrawCompanyPoolReceipt"
+        }
+      ]
+    },
+    {
+      "id": "company-pool-receipt.detail.resubmit",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/统筹资金入账/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/CompanyPoolReceiptDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "resubmitCompanyPoolReceiptWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canResubmit"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/company-pool-receipt.api.ts",
+          "name": "resubmitCompanyPoolReceipt"
+        }
+      ]
+    },
+    {
+      "id": "company-pool-receipt.draft.update",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/统筹资金入账/新建",
+        "/资金账户/统筹资金入账/:id/修改"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/CompanyPoolReceiptFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "updateCompanyPoolReceiptDraftWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canEditDraft"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/company-pool-receipt.api.ts",
+          "name": "updateCompanyPoolReceiptDraft"
+        }
+      ]
+    },
+    {
+      "id": "company-pool-receipt.panel.withdraw",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/CompanyPoolReceiptsPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "withdrawCompanyPoolReceiptWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canWithdraw"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/company-pool-receipt.api.ts",
+          "name": "withdrawCompanyPoolReceipt"
+        }
+      ]
+    },
+    {
+      "id": "company-pool-receipt.panel.resubmit",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/CompanyPoolReceiptsPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "resubmitCompanyPoolReceiptWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canResubmit"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/company-pool-receipt.api.ts",
+          "name": "resubmitCompanyPoolReceipt"
+        }
+      ]
+    },
+    {
+      "id": "company-pool-receipt.panel.cancel",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/CompanyPoolReceiptsPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "cancelCompanyPoolReceiptWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canCancel"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/company-pool-receipt.api.ts",
+          "name": "cancelCompanyPoolReceipt"
+        }
+      ]
+    },
+    {
+      "id": "fund-advance.withdraw",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/垫资借款/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/FundAdvanceDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "withdrawAdvanceWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canWithdraw"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/fund-account-advance.api.ts",
+          "name": "withdrawFundAdvance"
+        }
+      ]
+    },
+    {
+      "id": "fund-advance.detail.resubmit",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/垫资借款/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/FundAdvanceDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "resubmitDraftAdvanceWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canResubmit"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/fund-account-advance.api.ts",
+          "name": "resubmitFundAdvance"
+        }
+      ]
+    },
+    {
+      "id": "fund-advance.draft.update",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/垫资借款/新建",
+        "/资金账户/垫资借款/:id/修改"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/FundAdvanceFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "updateAdvanceDraftWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canEditDraft"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/fund-account-advance.api.ts",
+          "name": "updateFundAdvanceDraft"
+        }
+      ]
+    },
+    {
+      "id": "fund-advance.panel.withdraw",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/FundAdvanceReceiptsPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "withdrawFundAdvanceWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canWithdraw"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/fund-account-advance.api.ts",
+          "name": "withdrawFundAdvance"
+        }
+      ]
+    },
+    {
+      "id": "fund-advance.panel.resubmit",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/FundAdvanceReceiptsPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "resubmitFundAdvanceWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canResubmit"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/fund-account-advance.api.ts",
+          "name": "resubmitFundAdvance"
+        }
+      ]
+    },
+    {
+      "id": "fund-advance.panel.cancel",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/FundAdvanceReceiptsPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "cancelFundAdvanceWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canCancel"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/fund-account-advance.api.ts",
+          "name": "cancelFundAdvance"
+        }
+      ]
+    },
+    {
+      "id": "fund-cash-return.withdraw",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/项目现金回流/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/FundCashReturnDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "withdrawCashReturnWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canWithdraw"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/fund-account-cash-return.api.ts",
+          "name": "withdrawProjectCashReturn"
+        }
+      ]
+    },
+    {
+      "id": "fund-cash-return.detail.resubmit",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/项目现金回流/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/FundCashReturnDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "resubmitDraftCashReturnWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canResubmit"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/fund-account-cash-return.api.ts",
+          "name": "resubmitProjectCashReturn"
+        }
+      ]
+    },
+    {
+      "id": "fund-cash-return.draft.update",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/项目现金回流/新建",
+        "/资金账户/项目现金回流/:id/修改"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/FundCashReturnFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "updateCashReturnDraftWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canEditDraft"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/fund-account-cash-return.api.ts",
+          "name": "updateProjectCashReturnDraft"
+        }
+      ]
+    },
+    {
+      "id": "fund-cash-return.panel.withdraw",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/FundProjectCashReturns.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "withdrawProjectCashReturnWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canWithdraw"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/fund-account-cash-return.api.ts",
+          "name": "withdrawProjectCashReturn"
+        }
+      ]
+    },
+    {
+      "id": "fund-cash-return.panel.resubmit",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/FundProjectCashReturns.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "resubmitProjectCashReturnWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canResubmit"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/fund-account-cash-return.api.ts",
+          "name": "resubmitProjectCashReturn"
+        }
+      ]
+    },
+    {
+      "id": "fund-cash-return.panel.cancel",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/FundProjectCashReturns.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "cancelProjectCashReturnWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canCancel"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/fund-account-cash-return.api.ts",
+          "name": "cancelProjectCashReturn"
+        }
+      ]
+    },
+    {
+      "id": "non-operating-income.withdraw",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/营业外收入/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/NonOperatingIncomeDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "withdrawNonOperatingIncomeWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canWithdraw"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/non-operating-income.api.ts",
+          "name": "withdrawNonOperatingIncome"
+        }
+      ]
+    },
+    {
+      "id": "non-operating-income.detail.resubmit",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/营业外收入/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/NonOperatingIncomeDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "resubmitNonOperatingIncomeWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canResubmit"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/non-operating-income.api.ts",
+          "name": "resubmitNonOperatingIncome"
+        }
+      ]
+    },
+    {
+      "id": "non-operating-income.draft.update",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/营业外收入/新建",
+        "/资金账户/营业外收入/:id/修改"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/NonOperatingIncomeFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "updateNonOperatingIncomeDraftWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canEditDraft"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/non-operating-income.api.ts",
+          "name": "updateNonOperatingIncomeDraft"
+        }
+      ]
+    },
+    {
+      "id": "non-operating-income.panel.withdraw",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/NonOperatingIncomesPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "withdrawNonOperatingIncomeWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canWithdraw"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/non-operating-income.api.ts",
+          "name": "withdrawNonOperatingIncome"
+        }
+      ]
+    },
+    {
+      "id": "non-operating-income.panel.resubmit",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/NonOperatingIncomesPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "resubmitNonOperatingIncomeWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canResubmit"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/non-operating-income.api.ts",
+          "name": "resubmitNonOperatingIncome"
+        }
+      ]
+    },
+    {
+      "id": "non-operating-income.panel.cancel",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/NonOperatingIncomesPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "cancelNonOperatingIncomeWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canCancel"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/non-operating-income.api.ts",
+          "name": "cancelNonOperatingIncome"
+        }
+      ]
+    },
+    {
+      "id": "offline-paid-backfill.draft.update",
+      "usage": "background",
+      "routePaths": [
+        "/线下已付补录/新建",
+        "/线下已付补录/:id/修改"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/OfflinePaidBackfillCreatePage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "updateOfflinePaidBackfillDraftWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canEditDraft"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/offline-paid-backfill.api.ts",
+          "name": "updateOfflinePaidBackfillDraft"
+        }
+      ]
+    },
+    {
+      "id": "offline-paid-backfill.withdraw",
+      "usage": "background",
+      "routePaths": [
+        "/线下已付补录/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/OfflinePaidBackfillDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "withdrawOfflinePaidBackfillWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canWithdraw"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/offline-paid-backfill.api.ts",
+          "name": "withdrawOfflinePaidBackfill"
+        }
+      ]
+    },
+    {
+      "id": "offline-paid-backfill.cancel",
+      "usage": "background",
+      "routePaths": [
+        "/线下已付补录/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/OfflinePaidBackfillDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "cancelOfflinePaidBackfillWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canCancel"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/offline-paid-backfill.api.ts",
+          "name": "cancelOfflinePaidBackfill"
+        }
+      ]
+    },
+    {
+      "id": "principal-repayment-backfill.withdraw",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/已归还本金补录/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/PrincipalRepaymentBackfillDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "withdrawPrincipalBackfillWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canWithdraw"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/principal-repayment-backfill.api.ts",
+          "name": "withdrawPrincipalRepaymentBackfill"
+        }
+      ]
+    },
+    {
+      "id": "principal-repayment-backfill.draft.update",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/已归还本金补录/新建",
+        "/资金账户/已归还本金补录/:id/修改"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/PrincipalRepaymentBackfillFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "updatePrincipalBackfillDraftWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canEditDraft"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/principal-repayment-backfill.api.ts",
+          "name": "updatePrincipalRepaymentBackfillDraft"
+        }
+      ]
+    },
+    {
+      "id": "contract-legacy-debt-offset.withdraw",
+      "usage": "background",
+      "routePaths": [
+        "/合同管理/老项目旧欠抵扣/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ContractLegacyDebtOffsetDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "withdrawContractLegacyDebtOffsetWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canWithdraw"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/contract-legacy-debt-offset.api.ts",
+          "name": "withdrawContractLegacyDebtOffset"
+        }
+      ]
+    },
+    {
+      "id": "contract-legacy-debt-offset.draft.update",
+      "usage": "background",
+      "routePaths": [
+        "/合同管理/老项目旧欠抵扣/新建",
+        "/合同管理/老项目旧欠抵扣/:id/修改"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ContractLegacyDebtOffsetFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "updateContractLegacyDebtOffsetDraftWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canEditDraft"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/contract-legacy-debt-offset.api.ts",
+          "name": "updateContractLegacyDebtOffsetDraft"
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan-backfill.withdraw",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/补录已出借/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanBackfillDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "withdrawOutboundLoanBackfillWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canWithdrawBackfill"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "name": "withdrawOutboundLoanBackfill"
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan-backfill.draft.save",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/补录已出借/新建",
+        "/借款总台账/补录已出借/:id/修改"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanBackfillFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "saveBackfillDraftWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canEditBackfillDraft"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "name": "saveOutboundLoanBackfillDraft"
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan-backfill.draft.cancel",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/补录已出借/新建",
+        "/借款总台账/补录已出借/:id/修改"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanBackfillFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "cancelBackfillDraftWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canCancelBackfill"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "name": "cancelOutboundLoanBackfill"
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan-repayment.withdraw",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/收回本金/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanRepaymentDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "withdrawRepaymentWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canWithdraw"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "name": "withdrawOutboundLoanRepayment"
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan-repayment.draft.save",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/收回本金/新建",
+        "/借款总台账/收回本金/:id/修改"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanRepaymentFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "saveRepaymentDraftWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canEditDraft"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "name": "saveOutboundLoanRepaymentDraft"
+        }
+      ]
+    },
+    {
+      "id": "outbound-loan-repayment.draft.cancel",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/收回本金/新建",
+        "/借款总台账/收回本金/:id/修改"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/OutboundLoanRepaymentFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "cancelRepaymentDraftWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canCancel"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "name": "cancelOutboundLoanRepayment"
+        }
+      ]
+    },
+    {
+      "id": "loan-bilateral-offset.withdraw",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/双向互抵/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/LoanBilateralOffsetDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "withdrawBilateralWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canWithdraw"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "name": "withdrawLoanBilateralOffset"
+        }
+      ]
+    },
+    {
+      "id": "loan-bilateral-offset.draft.save",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/双向互抵/新建",
+        "/借款总台账/双向互抵/:id/修改"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/LoanBilateralOffsetFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "saveBilateralOffsetDraftWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canEditDraft"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "name": "saveLoanBilateralOffsetDraft"
+        }
+      ]
+    },
+    {
+      "id": "loan-bilateral-offset.draft.cancel",
+      "usage": "background",
+      "routePaths": [
+        "/借款总台账/双向互抵/新建",
+        "/借款总台账/双向互抵/:id/修改"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/loan-ledger/LoanBilateralOffsetFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "cancelBilateralOffsetDraftWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canCancel"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/outbound-loan.api.ts",
+          "name": "cancelLoanBilateralOffset"
         }
       ]
     }

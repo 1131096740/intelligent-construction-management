@@ -1,14 +1,33 @@
 import { ConflictException } from "@nestjs/common";
 
-export const FUND_ACCOUNT_TRANSFER_ACTIONS = ["confirm", "reject", "resubmit", "return"] as const;
+export const FUND_ACCOUNT_TRANSFER_ACTIONS = [
+  "confirm",
+  "reject",
+  "resubmit",
+  "return",
+  "withdraw",
+  "edit_draft",
+  "abandon",
+  "cancel"
+] as const;
 export type FundAccountTransferAction = typeof FUND_ACCOUNT_TRANSFER_ACTIONS[number];
-export type FundAccountTransferState = "pending_receipt" | "rejected_held" | "received" | "returned";
+export type FundAccountTransferState =
+  | "draft"
+  | "pending_receipt"
+  | "rejected_held"
+  | "received"
+  | "returned"
+  | "abandoned"
+  | "cancelled";
 
 const transitions: Record<FundAccountTransferState, Partial<Record<FundAccountTransferAction, FundAccountTransferState>>> = {
-  pending_receipt: { confirm: "received", reject: "rejected_held" },
+  draft: { edit_draft: "draft", resubmit: "pending_receipt", abandon: "abandoned", cancel: "cancelled" },
+  pending_receipt: { confirm: "received", reject: "rejected_held", withdraw: "draft" },
   rejected_held: { resubmit: "pending_receipt", return: "returned" },
   received: {},
-  returned: {}
+  returned: {},
+  abandoned: {},
+  cancelled: {}
 };
 
 export const FUND_ACCOUNT_TRANSFER_HELD_STATES = ["pending_receipt", "rejected_held"] as const;

@@ -4,7 +4,11 @@ import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { RequireProjectRole } from "../auth/decorators/require-project-role.decorator";
 import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
-import { AuthorityLifecycleDto, CreateAffiliateClearingAuthorityDto } from "./affiliate-clearing-authority.dto";
+import {
+  AuthorityLifecycleDto,
+  CreateAffiliateClearingAuthorityDto,
+  WithdrawAffiliateClearingAuthorityDto
+} from "./affiliate-clearing-authority.dto";
 import { AffiliateClearingAuthorityService } from "./affiliate-clearing-authority.service";
 
 @Controller("affiliate-clearing-authorities")
@@ -45,6 +49,16 @@ export class AffiliateClearingAuthorityController {
   @RequireProjectRole("clearing.return")
   return(@CurrentUser() user: AuthenticatedUser, @Param("authorityId") authorityId: string, @Body() input: AuthorityLifecycleDto) {
     return this.authorities.returnAuthority(user.id, authorityId, input);
+  }
+
+  @Post(":authorityId/withdraw")
+  @RequireProjectRole("clearing.submit")
+  withdraw(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("authorityId") authorityId: string,
+    @Body() input?: WithdrawAffiliateClearingAuthorityDto
+  ) {
+    return this.authorities.withdrawAuthority(user.id, authorityId, input);
   }
 
 }

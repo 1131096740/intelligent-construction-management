@@ -50,10 +50,10 @@
           </div>
         </li>
       </ol>
-      <p v-if="!canDirectorConfirm && lifecycle.confirmArchiveAction?.reason">
+      <p v-if="!canDirectorConfirm && !canWithdrawArchive && lifecycle.confirmArchiveAction?.reason">
         {{ lifecycle.confirmArchiveAction.reason }}
       </p>
-      <div v-if="canDirectorConfirm || canDirectorReturn" class="dual-review-main-actions">
+      <div v-if="canDirectorConfirm || canDirectorReturn || canWithdrawArchive" class="dual-review-main-actions">
         <t-button v-if="canDirectorConfirm" theme="primary" :loading="busy" :disabled="externalBusy" @click="openDirectorConfirmDialog">
           确认归档并生效
         </t-button>
@@ -66,6 +66,16 @@
           @click="openDirectorReturnDialog"
         >
           退回补正
+        </t-button>
+        <t-button
+          v-if="canWithdrawArchive"
+          :loading="busy"
+          :disabled="externalBusy"
+          variant="outline"
+          theme="warning"
+          @click="openWithdrawDialog"
+        >
+          撤回归档提交
         </t-button>
       </div>
     </template>
@@ -239,6 +249,16 @@
       </form>
     </t-dialog>
 
+    <ApprovalWithdrawDialog
+      v-model:visible="withdrawDialog"
+      title="确认撤回归档提交"
+      :facts="withdrawFacts"
+      extra-hint="撤回后将解锁本次归档提交，您可直接重新上传双方签章 PDF 原件并再次提交合同部主管确认。"
+      :loading="busy"
+      :error="withdrawDialogError"
+      @confirm="submitWithdrawArchive"
+    />
+
     <ApprovalProgressPanel
       v-if="detail.contractVersionId"
       business-type="contract_archive"
@@ -249,8 +269,10 @@
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, ref, watch } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
+import ApprovalWithdrawDialog, { type ApprovalWithdrawFact } from "../../components/ApprovalWithdrawDialog.vue";
+import { broadcastWorkItemsMutated } from "../../app/work-item-sync";
 import type {
   ContractDetailReadModel,
   ContractV2LifecycleReadModel,
@@ -262,7 +284,8 @@ import {
   fetchContractDetail,
   returnSignedContractArchiveV2Review,
   submitSignedContractArchiveV2,
-  uploadPrivateFile
+  uploadPrivateFile,
+  withdrawSignedContractArchiveV2Review
 } from "../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import { PRIVATE_FILE_UPLOAD_MAX_BYTES } from "../../components/file-upload-policy.config";
@@ -270,7 +293,7 @@ import { PRIVATE_FILE_UPLOAD_MAX_BYTES } from "../../components/file-upload-poli
 interface ContractV2DualArchiveCompletion {
   actor: string;
   versionId: string;
-  kind: "archive_submitted" | "archive_confirmed" | "archive_returned";
+  kind: "archive_submitted" | "archive_confirmed" | "archive_returned" | "archive_withdrawn";
 }
 
 type ReadyLifecycle = Extract<ContractV2LifecycleReadModel, { status: "ready" }>;
@@ -320,6 +343,26 @@ const directorMatching = ref(false);
 const directorReturnDialog = ref(false);
 const directorReturnError = ref("");
 const returnReason = ref("");
+const withdrawDialog = ref(false);
+const withdrawDialogError = ref("");
+
+const canWithdrawArchive = computed(() =>
+  Boolean(
+    lifecycle.value &&
+      lifecycle.value.state === "pending_archive_confirm" &&
+      pendingArchiveReview.value &&
+      pendingArchiveReview.value.submittedByUserId === lifecycle.value.actorUserId
+  )
+);
+
+const withdrawFacts = computed<ApprovalWithdrawFact[]>(() => {
+  const review = pendingArchiveReview.value;
+  if (!review) return [];
+  return [
+    { label: "提交经办人", value: review.submittedByName },
+    { label: "已上传原件数", value: `${pendingFiles.value.length} 份 PDF`, emphasis: true }
+  ];
+});
 
 let disposed = false;
 let scopeEpoch = 0;
@@ -562,6 +605,35 @@ async function submitDirectorReturn() {
     notice.value = "已退回双方签章原件，待经办人补正后重新上传";
     emit("completed", { actor, versionId, kind: "archive_returned" });
   }, directorReturnError);
+}
+
+function openWithdrawDialog() {
+  withdrawDialogError.value = "";
+  withdrawDialog.value = true;
+}
+
+async function submitWithdrawArchive(reason: string) {
+  const current = lifecycle.value;
+  const review = pendingArchiveReview.value;
+  if (!canWithdrawArchive.value || !current || !review || !props.actorUserId) return;
+  const epoch = scopeEpoch;
+  const versionId = current.contractVersionId;
+  const reviewId = review.reviewId;
+  const actor = props.actorUserId;
+  await run(async () => {
+    await withdrawSignedContractArchiveV2Review(
+      versionId,
+      reviewId,
+      reason ? { reason } : {},
+      () => !disposed && epoch === scopeEpoch
+    );
+    if (disposed || epoch !== scopeEpoch) return;
+    withdrawDialog.value = false;
+    broadcastWorkItemsMutated(actor, `/contracts/${versionId}/signed-archive-submissions/${reviewId}/withdraw`);
+    notice.value = "已撤回归档提交，可直接重新上传双方签章原件并再次提交";
+    emit("completed", { actor, versionId, kind: "archive_withdrawn" });
+    await reload(props.contractId, versionId);
+  }, withdrawDialogError);
 }
 </script>
 

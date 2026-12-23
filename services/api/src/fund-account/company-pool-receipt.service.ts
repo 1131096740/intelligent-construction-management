@@ -39,12 +39,15 @@ import {
   companyPoolReceiptCategoryLabel,
   type CancelCompanyPoolReceiptDto,
   type CompanyPoolReceiptCategory,
+  type CompanyPoolReceiptStatus,
   type ConfirmCompanyPoolReceiptDto,
   type ListCompanyPoolReceiptsQueryDto,
   type RegisterCompanyPoolReceiptDto,
   type ResubmitCompanyPoolReceiptDto,
   type ReturnCompanyPoolReceiptDto,
-  type ReverseCompanyPoolReceiptDto
+  type ReverseCompanyPoolReceiptDto,
+  type UpdateCompanyPoolReceiptDraftDto,
+  type WithdrawCompanyPoolReceiptDto
 } from "./company-pool-receipt.dto";
 import { nextDailySequentialCode } from "./fund-account-code";
 import {
@@ -776,6 +779,7 @@ export class CompanyPoolReceiptService {
         if (!roles.includes("finance_director")) {
           throw new ForbiddenException("只有财务主管可以复核确认待审的统筹资金入账单据");
         }
+        await this.lockCompanyPoolReceiptRow(tx, id);
         const existing = await tx.companyPoolReceipt.findUnique({
           where: { id }
         });
@@ -894,6 +898,7 @@ export class CompanyPoolReceiptService {
         if (!roles.includes("finance_director")) {
           throw new ForbiddenException("只有财务主管可以退回待复核的统筹资金入账单据");
         }
+        await this.lockCompanyPoolReceiptRow(tx, id);
         const existing = await tx.companyPoolReceipt.findUnique({
           where: { id }
         });
@@ -960,6 +965,264 @@ export class CompanyPoolReceiptService {
     return result;
   }
 
+  async withdraw(
+    actorId: string,
+    recordId: string,
+    input: WithdrawCompanyPoolReceiptDto = {}
+  ) {
+    const id = recordId.trim();
+    if (!id) throw new BadRequestException("请提供有效的统筹资金入账记录编号");
+    const withdrawReason = input.reason?.trim() || input.note?.trim() || null;
+
+    return this.prisma.$transaction(
+      async (tx) => {
+        const roles = await this.activeRoles(tx, actorId);
+        await this.lockCompanyPoolReceiptRow(tx, id);
+        const existing = await tx.companyPoolReceipt.findUnique({
+          where: { id }
+        });
+        if (!existing) throw new NotFoundException("统筹资金入账记录不存在");
+        if (existing.createdByUserId !== actorId) {
+          throw new ForbiddenException(
+            "仅原制单人可以撤回待复核的统筹资金入账记录"
+          );
+        }
+        if (existing.status !== "pending_review") {
+          throw new ConflictException(
+            "只有待财务主管复核状态的统筹资金入账记录可以撤回"
+          );
+        }
+        if (
+          input.expectedRevision !== undefined &&
+          existing.revision !== input.expectedRevision
+        ) {
+          throw new ConflictException("单据版本已变化，请刷新后再处理");
+        }
+
+        await tx.companyPoolReceipt.update({
+          where: { id: existing.id },
+          data: {
+            status: "draft"
+          }
+        });
+
+        await this.audit.record(tx, {
+          actorUserId: actorId,
+          action: "fund_account.company_pool_receipt.withdraw",
+          businessType: "company_pool_receipt",
+          businessId: existing.id,
+          metadata: {
+            code: existing.code,
+            revision: existing.revision,
+            reason: withdrawReason
+          }
+        });
+
+        const updated = await tx.companyPoolReceipt.findUniqueOrThrow({
+          where: { id: existing.id },
+          include: COMPANY_POOL_RECEIPT_DETAIL_INCLUDE
+        });
+        const contextsByAccountId = await this.loadAccountReversalContexts(
+          tx,
+          [updated.accountId],
+          actorId,
+          roles
+        );
+        return this.formatRowView(
+          updated,
+          actorId,
+          roles,
+          contextsByAccountId.get(updated.accountId)
+        );
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
+    );
+  }
+
+  async updateDraft(
+    actorId: string,
+    recordId: string,
+    input: UpdateCompanyPoolReceiptDraftDto
+  ) {
+    const id = recordId.trim();
+    if (!id) throw new BadRequestException("请提供有效的统筹资金入账记录编号");
+    const normalized = this.normalizeResubmitInput(input);
+
+    return this.prisma.$transaction(
+      async (tx) => {
+        const roles = await this.activeRoles(tx, actorId);
+        if (!roles.some((role) => FUND_RECEIPT_WRITE_ROLES.includes(role))) {
+          throw new ForbiddenException("当前账号无权编辑统筹资金入账草稿单据");
+        }
+
+        await this.lockCompanyPoolReceiptRow(tx, id);
+        const existing = await tx.companyPoolReceipt.findUnique({
+          where: { id }
+        });
+        if (!existing) throw new NotFoundException("统筹资金入账记录不存在");
+        if (existing.createdByUserId !== actorId) {
+          throw new ForbiddenException(
+            "仅原制单人可以编辑草稿状态的统筹资金入账记录"
+          );
+        }
+        if (existing.status !== "draft") {
+          throw new ConflictException(
+            "只有草稿状态的统筹资金入账记录允许保存草稿修改"
+          );
+        }
+        if (
+          input.expectedRevision !== undefined &&
+          existing.revision !== input.expectedRevision
+        ) {
+          throw new ConflictException("单据版本已变化，请刷新后重试");
+        }
+
+        const account = await tx.registeredFundAccount.findUnique({
+          where: { scopeKey: normalized.scopeKey },
+          include: {
+            company: { select: { id: true, name: true, isActive: true } },
+            publicCashCustody: { select: { currentCustodianId: true } }
+          }
+        });
+        if (!account) {
+          throw rejectedPoolReceiptWithoutWrite("所选资金账户尚未完成期初登记");
+        }
+        if (account.kind === "company" && !account.company?.isActive) {
+          throw new BadRequestException("所选公司资金账户已停用");
+        }
+
+        const accountKind = account.kind as "public_cash" | "company";
+        const accountNameSnapshot =
+          accountKind === "public_cash"
+            ? "公共现金"
+            : (account.company?.name ?? account.scopeKey);
+        const openingTreatment =
+          normalized.openingTreatment ??
+          (existing.openingTreatment as FundReceiptOpeningTreatment);
+
+        if (
+          accountKind === "public_cash" &&
+          openingTreatment === "post_opening_add"
+        ) {
+          throw new BadRequestException(
+            "公共现金核对日后实收需由在任综合部主管新建一步确认，不支持草稿编辑"
+          );
+        }
+
+        const current = await tx.fundAccountBalanceRegistration.findFirst({
+          where: { accountId: account.id, status: "confirmed" },
+          orderBy: { version: "desc" }
+        });
+        if (!current) {
+          throw rejectedPoolReceiptWithoutWrite("所选资金账户尚未完成期初登记");
+        }
+
+        validateReceiptOpeningDatePolicy({
+          receivedOn: normalized.receivedOn,
+          openingTreatment,
+          anchorAsOfDate: current.asOfDate,
+          currentBalanceKnown: current.balanceYuan !== null,
+          receiptLabel: "统筹资金入账",
+          onBalanceUnknownError: rejectedPoolReceiptWithoutWrite
+        });
+
+        if (normalized.evidenceFileId) {
+          await assertFundVoucherFileBindable({
+            tx,
+            files: this.files,
+            fileId: normalized.evidenceFileId,
+            actorUserId: actorId,
+            receiptLabel: "统筹资金入账",
+            keepExistingFileId: existing.evidenceFileId,
+            excludeSelf: {
+              table: "CompanyPoolReceipt",
+              id: existing.id
+            }
+          });
+        }
+
+        const fingerprint = createHash("sha256")
+          .update(
+            JSON.stringify({
+              draftEditOf: existing.id,
+              revision: existing.revision,
+              scopeKey: normalized.scopeKey,
+              openingTreatment,
+              receiptCategory: normalized.receiptCategory,
+              sourceLabel: normalized.sourceLabel,
+              payerName: normalized.payerName,
+              amountCents: normalized.amountCents.toString(),
+              receivedOn: normalized.receivedOn,
+              evidenceReference: normalized.evidenceReference,
+              evidenceFileId: normalized.evidenceFileId,
+              note: normalized.note
+            })
+          )
+          .digest("hex");
+
+        const isCustodian =
+          accountKind === "public_cash" &&
+          isActivePublicCashCustodian(
+            roles,
+            account.publicCashCustody?.currentCustodianId,
+            actorId
+          );
+
+        await tx.companyPoolReceipt.update({
+          where: { id: existing.id },
+          data: {
+            status: "draft",
+            openingTreatment,
+            anchorAsOfDate: current.asOfDate,
+            accountId: account.id,
+            scopeKey: account.scopeKey,
+            accountKind,
+            accountNameSnapshot,
+            companyEntityId:
+              accountKind === "company" ? account.companyEntityId : null,
+            receiptCategory: normalized.receiptCategory,
+            sourceLabel: normalized.sourceLabel,
+            payerName: normalized.payerName,
+            amountCents: normalized.amountCents,
+            receivedOn: normalized.receivedOn,
+            evidenceReference: normalized.evidenceReference,
+            evidenceFileId: normalized.evidenceFileId,
+            note: normalized.note,
+            custodianUserId:
+              accountKind === "public_cash" && isCustodian ? actorId : null,
+            payloadFingerprint: fingerprint
+          }
+        });
+
+        await this.audit.record(tx, {
+          actorUserId: actorId,
+          action: "fund_account.company_pool_receipt.update_draft",
+          businessType: "company_pool_receipt",
+          businessId: existing.id,
+          metadata: { code: existing.code, revision: existing.revision }
+        });
+
+        const updated = await tx.companyPoolReceipt.findUniqueOrThrow({
+          where: { id: existing.id },
+          include: COMPANY_POOL_RECEIPT_DETAIL_INCLUDE
+        });
+        const contextsByAccountId = await this.loadAccountReversalContexts(
+          tx,
+          [updated.accountId],
+          actorId,
+          roles
+        );
+        return this.formatRowView(
+          updated,
+          actorId,
+          roles,
+          contextsByAccountId.get(updated.accountId)
+        );
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
+    );
+  }
+
   async resubmit(
     actorId: string,
     recordId: string,
@@ -978,17 +1241,21 @@ export class CompanyPoolReceiptService {
           throw new ForbiddenException("当前账号无权修改重提统筹资金入账单据");
         }
 
+        await this.lockCompanyPoolReceiptRow(tx, id);
         const existing = await tx.companyPoolReceipt.findUnique({
           where: { id }
         });
         if (!existing) throw new NotFoundException("统筹资金入账记录不存在");
-        if (existing.status !== "returned") {
-          throw new ConflictException("只有已退回状态的统筹资金入账记录允许修改重提");
-        }
         if (existing.createdByUserId !== actorId) {
-          throw new ForbiddenException("仅原制单人可以修改重提被退回的统筹资金入账记录");
+          throw new ForbiddenException("仅原制单人可以修改重提统筹资金入账记录");
         }
-        if (existing.revision !== input.expectedRevision) {
+        if (existing.status !== "returned" && existing.status !== "draft") {
+          throw new ConflictException("只有草稿或已退回状态的统筹资金入账记录允许修改重提");
+        }
+        if (
+          input.expectedRevision !== undefined &&
+          existing.revision !== input.expectedRevision
+        ) {
           throw new ConflictException("单据版本已变化，请刷新后重试");
         }
 
@@ -1152,12 +1419,11 @@ export class CompanyPoolReceiptService {
   async cancel(
     actorId: string,
     recordId: string,
-    input: CancelCompanyPoolReceiptDto
+    input: CancelCompanyPoolReceiptDto = {}
   ) {
     const id = recordId.trim();
-    const cancelReason = input.cancelReason?.trim() ?? "";
-    if (!id || !cancelReason) {
-      throw new BadRequestException("请填写作废放弃原因");
+    if (!id) {
+      throw new BadRequestException("请提供有效的统筹资金入账记录编号");
     }
 
     return this.prisma.$transaction(
@@ -1167,19 +1433,27 @@ export class CompanyPoolReceiptService {
           throw new ForbiddenException("当前账号无权作废放弃统筹资金入账单据");
         }
 
+        await this.lockCompanyPoolReceiptRow(tx, id);
         const existing = await tx.companyPoolReceipt.findUnique({
           where: { id }
         });
         if (!existing) throw new NotFoundException("统筹资金入账记录不存在");
-        if (existing.status !== "returned") {
-          throw new ConflictException("只有已退回状态的统筹资金入账记录可以作废放弃");
-        }
         if (existing.createdByUserId !== actorId) {
-          throw new ForbiddenException("仅原制单人可以作废放弃被退回的统筹资金入账记录");
+          throw new ForbiddenException("仅原制单人可以作废放弃统筹资金入账记录");
         }
-        if (existing.revision !== input.expectedRevision) {
+        if (existing.status !== "returned" && existing.status !== "draft") {
+          throw new ConflictException("只有草稿或已退回状态的统筹资金入账记录可以作废放弃");
+        }
+        if (
+          input.expectedRevision !== undefined &&
+          existing.revision !== input.expectedRevision
+        ) {
           throw new ConflictException("单据版本已变化，请刷新后再处理");
         }
+
+        const cancelReason =
+          input.cancelReason?.trim() ||
+          (existing.status === "draft" ? "发起人放弃草稿" : "发起人作废放弃");
 
         await tx.companyPoolReceipt.update({
           where: { id: existing.id },
@@ -1198,6 +1472,7 @@ export class CompanyPoolReceiptService {
           businessId: existing.id,
           metadata: {
             code: existing.code,
+            fromStatus: existing.status,
             revision: existing.revision,
             cancelReason
           }
@@ -1256,6 +1531,7 @@ export class CompanyPoolReceiptService {
       this.prisma.$transaction(
         async (tx) => {
           const roles = await this.activeRoles(tx, actorId);
+          await this.lockCompanyPoolReceiptRow(tx, id);
           const existing = await tx.companyPoolReceipt.findUnique({
             where: { id },
             include: {
@@ -1706,16 +1982,25 @@ export class CompanyPoolReceiptService {
     return result;
   }
 
+  private async lockCompanyPoolReceiptRow(tx: Tx, id: string): Promise<void> {
+    if (typeof tx.$queryRaw === "function") {
+      await tx.$queryRaw(Prisma.sql`
+        SELECT id FROM public."CompanyPoolReceipt" WHERE id = ${id} FOR UPDATE
+      `);
+    }
+  }
+
   private formatRowView(
     row: PoolReceiptRowWithRelations,
     actorId: string,
     roles: readonly RoleKey[],
     context?: AccountReversalContext
   ) {
-    const status = row.status as FundReceiptStatus;
+    const status = row.status as CompanyPoolReceiptStatus;
     const openingTreatment = row.openingTreatment as FundReceiptOpeningTreatment;
     const accountKind = row.accountKind as "public_cash" | "company";
     const isFinanceDirector = roles.includes("finance_director");
+    const isCreator = row.createdByUserId === actorId;
     const isCustodian = context?.isCustodian ?? false;
     const hasReverseRole = canActorReverseReceipt({
       accountKind,
@@ -1756,7 +2041,10 @@ export class CompanyPoolReceiptService {
       id: row.id,
       code: row.code,
       status,
-      statusLabel: FUND_RECEIPT_STATUS_LABELS[status] ?? status,
+      statusLabel:
+        status === "draft"
+          ? "草稿"
+          : (FUND_RECEIPT_STATUS_LABELS[status] ?? status),
       revision: row.revision,
       openingTreatment,
       openingTreatmentLabel:
@@ -1798,8 +2086,10 @@ export class CompanyPoolReceiptService {
       reversalReason: row.reversalReason,
       canConfirm: status === "pending_review" && isFinanceDirector,
       canReturn: status === "pending_review" && isFinanceDirector,
-      canResubmit: status === "returned" && row.createdByUserId === actorId,
-      canCancel: status === "returned" && row.createdByUserId === actorId,
+      canWithdraw: status === "pending_review" && isCreator,
+      canEditDraft: status === "draft" && isCreator,
+      canResubmit: (status === "returned" || status === "draft") && isCreator,
+      canCancel: (status === "returned" || status === "draft") && isCreator,
       canReverse: status === "confirmed" && hasReverseRole,
       reversible,
       reverseBlockedReason

@@ -8,16 +8,25 @@ import {
   downloadPrivateFileByTicket,
   getPrivateFileDownloadTicketCapability
 } from "../../api/core-flow-read.api";
-import type { FundReceiptEvidenceFile } from "../../api/fund-account-advance.api";
+import type {
+  FundReceiptEvidenceFile,
+  FundReceiptStatus
+} from "../../api/fund-account-advance.api";
 import {
   cancelProjectCashReturn,
   confirmProjectCashReturn,
   fetchProjectCashReturnDetail,
+  resubmitProjectCashReturn,
   returnProjectCashReturn,
   reverseProjectCashReturn,
+  withdrawProjectCashReturn,
   type ProjectCashReturnRecord
 } from "../../api/fund-account-cash-return.api";
 import { formatUnknownApiError } from "../../api/error-message";
+import { broadcastWorkItemsMutated } from "../../app/work-item-sync";
+import ApprovalWithdrawDialog, {
+  type ApprovalWithdrawFact
+} from "../../components/ApprovalWithdrawDialog.vue";
 import JgActionButton from "../../components/JgActionButton.vue";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
@@ -45,11 +54,40 @@ const returnForm = reactive({ returnReason: "" });
 const cancelDialogVisible = ref(false);
 const cancelForm = reactive({ cancelReason: "" });
 
+const withdrawDialogVisible = ref(false);
+const withdrawError = ref("");
+
 const reverseDialogVisible = ref(false);
 const reverseForm = reactive({
   reason: "",
   confirmationPassword: "",
   idempotencyKey: ""
+});
+
+const STATUS_LABELS: Record<FundReceiptStatus, string> = {
+  draft: "草稿",
+  pending_review: "待财务主管复核",
+  returned: "已退回待修改",
+  confirmed: "已生效",
+  reversed: "已冲销",
+  cancelled: "已作废放弃"
+};
+
+const statusDisplayLabel = computed(() => {
+  const row = detail.value;
+  if (!row) return "";
+  return row.statusLabel || STATUS_LABELS[row.status] || row.status;
+});
+
+const withdrawDialogFacts = computed<ApprovalWithdrawFact[]>(() => {
+  const row = detail.value;
+  if (!row) return [];
+  return [
+    { label: "单据编号", value: row.code },
+    { label: "所属项目", value: row.project ? row.project.name : "多项目混池（公司统筹）" },
+    { label: "实收现金金额", value: formatLedgerMoney(row.netCashReceivedYuan), emphasis: true },
+    { label: "实际到账日期", value: row.receivedOn }
+  ];
 });
 
 const statusTone = computed(() => {
@@ -143,6 +181,26 @@ async function cancelCashReturnWithCapability(
   return cancelProjectCashReturn(id, payload);
 }
 
+async function withdrawCashReturnWithCapability(
+  id: string,
+  payload: Parameters<typeof withdrawProjectCashReturn>[1]
+) {
+  const capability = await fetchProjectCashReturnDetail(id);
+  const operationAllowed = capability.canWithdraw;
+  if (!operationAllowed) throw new Error("当前单据状态或岗位无权撤回");
+  return withdrawProjectCashReturn(id, payload);
+}
+
+async function resubmitDraftCashReturnWithCapability(
+  id: string,
+  payload: Parameters<typeof resubmitProjectCashReturn>[1]
+) {
+  const capability = await fetchProjectCashReturnDetail(id);
+  const operationAllowed = capability.canResubmit;
+  if (!operationAllowed) throw new Error("当前单据状态或岗位不允许重新提交");
+  return resubmitProjectCashReturn(id, payload);
+}
+
 async function reverseCashReturnWithCapability(
   id: string,
   payload: Parameters<typeof reverseProjectCashReturn>[1]
@@ -184,6 +242,7 @@ async function submitConfirm() {
       idempotencyKey: confirmForm.idempotencyKey
     });
     confirmDialogVisible.value = false;
+    broadcastWorkItemsMutated(auth.user?.id, `/project-cash-returns/${detail.value.id}/confirm`);
     toastSuccess("复核确认已生效");
   } catch (failure) {
     actionError.value = formatUnknownApiError(failure, "复核确认失败");
@@ -212,9 +271,79 @@ async function submitReturn() {
       returnReason: returnForm.returnReason.trim()
     });
     returnDialogVisible.value = false;
+    broadcastWorkItemsMutated(auth.user?.id, `/project-cash-returns/${detail.value.id}/return`);
     toastSuccess("已退回经办人修改或作废放弃");
   } catch (failure) {
     actionError.value = formatUnknownApiError(failure, "退回失败");
+  } finally {
+    busy.value = false;
+  }
+}
+
+function openWithdrawDialog() {
+  actionError.value = "";
+  withdrawError.value = "";
+  withdrawDialogVisible.value = true;
+}
+
+async function submitWithdraw(reason: string) {
+  if (!detail.value) return;
+  busy.value = true;
+  actionError.value = "";
+  withdrawError.value = "";
+  try {
+    detail.value = await withdrawCashReturnWithCapability(detail.value.id, {
+      expectedRevision: detail.value.revision,
+      ...(reason ? { reason } : {})
+    });
+    withdrawDialogVisible.value = false;
+    broadcastWorkItemsMutated(auth.user?.id, `/project-cash-returns/${detail.value.id}/withdraw`);
+    toastSuccess("已撤回至草稿，可继续编辑、重新提交或放弃");
+  } catch (failure) {
+    withdrawError.value = formatUnknownApiError(failure, "撤回失败，请刷新后重试");
+  } finally {
+    busy.value = false;
+  }
+}
+
+function formatCentsStringToTwoDecimals(centsStr: string): string {
+  const cents = BigInt(centsStr || "0");
+  const whole = cents / 100n;
+  const frac = (cents % 100n).toString().padStart(2, "0");
+  return frac === "00" ? whole.toString() : `${whole}.${frac}`;
+}
+
+async function submitDraftResubmit() {
+  if (!detail.value) return;
+  busy.value = true;
+  actionError.value = "";
+  try {
+    const current = detail.value;
+    const attributionScope = current.attributionScope ?? (current.project ? "project" : "company_pool");
+    const isCompanyPool = attributionScope === "company_pool";
+    detail.value = await resubmitDraftCashReturnWithCapability(current.id, {
+      expectedRevision: current.revision,
+      openingTreatment: "included_in_opening",
+      attributionScope,
+      projectId: isCompanyPool ? null : (current.project?.id ?? null),
+      sourceKind: isCompanyPool ? "other" : current.sourceKind,
+      contractId: isCompanyPool ? null : current.contractId,
+      affiliateContractFactId: isCompanyPool ? null : current.affiliateContractFactId,
+      linkedCompanyEntityId: !isCompanyPool && current.sourceKind === "inside_contract" ? current.linkedCompanyEntityId : null,
+      counterpartyName: current.counterpartyName,
+      grossReturnedAmountYuan: formatCentsStringToTwoDecimals(current.grossReturnedAmountCents),
+      netCashReceivedYuan: formatCentsStringToTwoDecimals(current.netCashReceivedCents),
+      handlingFeeYuan: formatCentsStringToTwoDecimals(current.handlingFeeAmountCents),
+      receivedOn: current.receivedOn,
+      reduceOriginalCost: isCompanyPool ? false : current.reduceOriginalCost,
+      evidenceReference: current.evidenceReference,
+      evidenceFileId: current.evidenceFile?.id ?? null,
+      note: current.note
+    });
+    broadcastWorkItemsMutated(auth.user?.id, `/project-cash-returns/${detail.value.id}/resubmit`);
+    toastSuccess("已重新提交财务主管复核");
+  } catch (failure) {
+    actionError.value = formatUnknownApiError(failure, "重新提交失败，请先编辑草稿核对内容");
   } finally {
     busy.value = false;
   }
@@ -228,21 +357,24 @@ function openCancelDialog() {
 
 async function submitCancel() {
   if (!detail.value) return;
-  if (!cancelForm.cancelReason.trim()) {
+  const isDraft = detail.value.status === "draft";
+  if (!isDraft && !cancelForm.cancelReason.trim()) {
     actionError.value = "请填写作废放弃原因";
     return;
   }
   busy.value = true;
   actionError.value = "";
   try {
+    const trimmedReason = cancelForm.cancelReason.trim();
     detail.value = await cancelCashReturnWithCapability(detail.value.id, {
       expectedRevision: detail.value.revision,
-      cancelReason: cancelForm.cancelReason.trim()
+      ...(trimmedReason ? { cancelReason: trimmedReason } : {})
     });
     cancelDialogVisible.value = false;
-    toastSuccess("已作废放弃该退回单");
+    broadcastWorkItemsMutated(auth.user?.id, `/project-cash-returns/${detail.value.id}/cancel`);
+    toastSuccess(isDraft ? "已放弃该草稿" : "已作废放弃该退回单");
   } catch (failure) {
-    actionError.value = formatUnknownApiError(failure, "作废放弃失败");
+    actionError.value = formatUnknownApiError(failure, isDraft ? "放弃草稿失败" : "作废放弃失败");
   } finally {
     busy.value = false;
   }
@@ -316,7 +448,7 @@ onMounted(load);
               :theme="statusTone"
               variant="light"
             >
-              {{ detail.statusLabel }}
+              {{ statusDisplayLabel }}
             </t-tag>
             <t-tag
               :theme="detail.openingTreatment === 'included_in_opening' ? 'default' : 'primary'"
@@ -346,7 +478,34 @@ onMounted(load);
               退回修改
             </t-button>
             <t-button
-              v-if="detail.canResubmit"
+              v-if="detail.canWithdraw"
+              theme="warning"
+              variant="outline"
+              :disabled="busy"
+              @click="openWithdrawDialog"
+            >
+              撤回
+            </t-button>
+            <t-button
+              v-if="detail.canEditDraft"
+              theme="primary"
+              variant="outline"
+              :disabled="busy"
+              @click="router.push(`/资金账户/项目现金回流/${encodeURIComponent(detail.id)}/修改`)"
+            >
+              编辑草稿
+            </t-button>
+            <t-button
+              v-if="detail.status === 'draft' && detail.canResubmit"
+              theme="primary"
+              :loading="busy"
+              :disabled="busy"
+              @click="submitDraftResubmit"
+            >
+              重新提交
+            </t-button>
+            <t-button
+              v-if="detail.status !== 'draft' && detail.canResubmit"
               theme="primary"
               :disabled="busy"
               @click="router.push(`/资金账户/项目现金回流/${encodeURIComponent(detail.id)}/修改`)"
@@ -360,7 +519,7 @@ onMounted(load);
               :disabled="busy"
               @click="openCancelDialog"
             >
-              作废放弃
+              {{ detail.status === 'draft' ? '放弃' : '作废放弃' }}
             </t-button>
             <JgActionButton
               v-if="detail.canReverse"
@@ -375,6 +534,11 @@ onMounted(load);
           </div>
         </div>
 
+        <t-alert
+          v-if="detail.status === 'draft'"
+          theme="info"
+          message="当前单据处于草稿状态，可点击「编辑草稿」调整内容、直接「重新提交」财务主管复核，或点击「放弃」归档终止。"
+        />
         <t-alert
           v-if="detail.canReverse && !detail.reversible && detail.reverseBlockedReason"
           theme="warning"
@@ -502,10 +666,20 @@ onMounted(load);
       </div>
     </t-dialog>
 
+    <ApprovalWithdrawDialog
+      v-model:visible="withdrawDialogVisible"
+      title="确认撤回项目现金回流复核"
+      :facts="withdrawDialogFacts"
+      extra-hint="撤回后该单据将回到草稿状态，可继续编辑草稿、重新提交复核或放弃。"
+      :loading="busy"
+      :error="withdrawError || null"
+      @confirm="submitWithdraw"
+    />
+
     <t-dialog
       v-model:visible="cancelDialogVisible"
-      header="作废放弃退回单"
-      :confirm-btn="{ content: '确认作废放弃', theme: 'danger', loading: busy }"
+      :header="detail?.status === 'draft' ? '放弃项目现金回流草稿' : '作废放弃退回单'"
+      :confirm-btn="{ content: detail?.status === 'draft' ? '确认放弃' : '确认作废放弃', theme: 'danger', loading: busy }"
       @confirm="submitCancel"
     >
       <div class="fund-receipt-detail__dialog-body">
@@ -514,11 +688,11 @@ onMounted(load);
           theme="error"
           :message="actionError"
         />
-        <p>作废放弃后本单据仅留痕归档，不可再修改或生效。若该笔实为核对日后到账，作废后可重新新建实时入账单。</p>
+        <p>{{ detail?.status === 'draft' ? '放弃后本草稿将转为已作废放弃并留痕归档，不可再修改或重新提交。' : '作废放弃后本单据仅留痕归档，不可再修改或生效。若该笔实为核对日后到账，作废后可重新新建实时入账单。' }}</p>
         <t-textarea
           v-model="cancelForm.cancelReason"
           :autosize="{ minRows: 2, maxRows: 4 }"
-          placeholder="请填写作废放弃原因（必填）"
+          :placeholder="detail?.status === 'draft' ? '放弃原因（选填，留空将自动记为「发起人放弃草稿」）' : '请填写作废放弃原因（必填）'"
         />
       </div>
     </t-dialog>

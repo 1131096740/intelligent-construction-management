@@ -41,6 +41,10 @@ export interface CostAttributionConfirmation {
   reviewedAt: string | null;
   reviewReason: string | null;
   revision: number;
+  canWithdraw?: boolean;
+  canEditDraft?: boolean;
+  canResubmit?: boolean;
+  canAbandon?: boolean;
 }
 
 export interface CostAttributionPage {
@@ -59,9 +63,14 @@ async function readJson<T>(path: string): Promise<T> {
   return response.json() as Promise<T>;
 }
 
-async function postJson<T>(path: string, body: unknown): Promise<T> {
+async function sendJson<T>(
+  path: string,
+  method: "POST" | "PATCH",
+  body: unknown,
+  fallback: string
+): Promise<T> {
   const response = await apiFetch(path, {
-    method: "POST",
+    method,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body)
   });
@@ -81,7 +90,7 @@ async function postJson<T>(path: string, body: unknown): Promise<T> {
       payload = null;
     }
     const requestId = extractResponseRequestId(response.headers, payload);
-    throw new Error(extractApiErrorMessage(payload, response.status, "提交成本归属失败", requestId));
+    throw new Error(extractApiErrorMessage(payload, response.status, fallback, requestId));
   }
   return response.json() as Promise<T>;
 }
@@ -95,9 +104,11 @@ export function requestCostAttribution(
   factId: string,
   body: { companyEntityId: string; reason: string; idempotencyKey: string; expenseCashCostLinkId?: string }
 ) {
-  return postJson<CostAttributionConfirmation>(
+  return sendJson<CostAttributionConfirmation>(
     `/projects/${projectId}/cost-attributions/${factId}`,
-    body
+    "POST",
+    body,
+    "提交成本归属失败"
   );
 }
 
@@ -111,8 +122,62 @@ export function reviewCostAttribution(
     password?: string;
   }
 ) {
-  return postJson<CostAttributionConfirmation>(
+  return sendJson<CostAttributionConfirmation>(
     `/projects/${projectId}/cost-attributions/${id}/review`,
-    body
+    "POST",
+    body,
+    "提交成本归属复核失败"
+  );
+}
+
+export function withdrawCostAttribution(
+  projectId: string,
+  id: string,
+  body: { revision?: number; reason?: string } = {}
+) {
+  return sendJson<CostAttributionConfirmation>(
+    `/projects/${projectId}/cost-attributions/${id}/withdraw`,
+    "POST",
+    body,
+    "撤回成本归属确认失败"
+  );
+}
+
+export function updateCostAttributionDraft(
+  projectId: string,
+  id: string,
+  body: { companyEntityId: string; reason: string; revision?: number }
+) {
+  return sendJson<CostAttributionConfirmation>(
+    `/projects/${projectId}/cost-attributions/${id}/draft`,
+    "PATCH",
+    body,
+    "保存成本归属草稿失败"
+  );
+}
+
+export function resubmitCostAttribution(
+  projectId: string,
+  id: string,
+  body: { companyEntityId?: string; reason?: string; revision?: number } = {}
+) {
+  return sendJson<CostAttributionConfirmation>(
+    `/projects/${projectId}/cost-attributions/${id}/resubmit`,
+    "POST",
+    body,
+    "重新提交成本归属确认失败"
+  );
+}
+
+export function abandonCostAttribution(
+  projectId: string,
+  id: string,
+  body: { revision?: number; reason?: string } = {}
+) {
+  return sendJson<CostAttributionConfirmation>(
+    `/projects/${projectId}/cost-attributions/${id}/abandon`,
+    "POST",
+    body,
+    "放弃成本归属草稿失败"
   );
 }

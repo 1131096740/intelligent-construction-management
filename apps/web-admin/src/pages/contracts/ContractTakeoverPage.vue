@@ -172,6 +172,16 @@
                   :new-tab="false"
                 />
                 <t-button
+                  v-if="row.canWithdraw"
+                  size="small"
+                  theme="warning"
+                  variant="text"
+                  :disabled="busy"
+                  @click="openWithdrawDialogFromList(row)"
+                >
+                  撤回
+                </t-button>
+                <t-button
                   v-if="row.canDeleteDraft"
                   size="small"
                   theme="danger"
@@ -304,6 +314,16 @@
                 :new-tab="false"
               />
               <t-button
+                v-if="row.canWithdraw"
+                size="small"
+                theme="warning"
+                variant="outline"
+                :disabled="busy"
+                @click="openWithdrawDialogFromList(row)"
+              >
+                撤回
+              </t-button>
+              <t-button
                 v-if="row.canDeleteDraft"
                 size="small"
                 theme="danger"
@@ -361,6 +381,16 @@
             class="save-time"
             role="status"
           >保存于 {{ dateFormat.format(new Date(savedAt)) }}</span>
+          <t-button
+            v-if="snapshot?.canWithdraw"
+            theme="warning"
+            variant="outline"
+            :disabled="busy"
+            :loading="operation === 'withdraw'"
+            @click="openWithdrawDialogFromEditor"
+          >
+            撤回上一步提交
+          </t-button>
           <t-button
             v-if="snapshot?.canDeleteDraft"
             theme="danger"
@@ -997,6 +1027,16 @@
             ← 返回第 1 步查看明细与清单
           </t-button>
           <t-button
+            v-if="snapshot?.canWithdraw"
+            theme="warning"
+            variant="outline"
+            :disabled="busy"
+            :loading="operation === 'withdraw'"
+            @click="openWithdrawDialogFromEditor"
+          >
+            撤回上一步提交
+          </t-button>
+          <t-button
             v-if="snapshot?.canDeleteDraft"
             theme="danger"
             variant="outline"
@@ -1223,6 +1263,18 @@
       @confirm="handleAbandonTakeover"
     />
 
+    <ApprovalWithdrawDialog
+      v-model:visible="withdrawDialogVisible"
+      :title="withdrawDialogTitle"
+      :facts="withdrawDialogFacts"
+      :extra-hint="withdrawDialogHint"
+      :loading="operation === 'withdraw'"
+      :error="withdrawDialogError"
+      confirm-text="确认撤回"
+      cancel-text="暂不撤回"
+      @confirm="handleWithdrawTakeover"
+    />
+
     <t-dialog
       :visible="Boolean(pendingImportFile)"
       header="导入历史合同清单"
@@ -1285,12 +1337,15 @@ import {
   submitSimpleTakeoverCashier,
   submitSimpleTakeoverReview,
   uploadSimpleTakeoverSignedScan,
+  withdrawSimpleTakeover,
   type SimpleTakeoverListItem,
   type SimpleTakeoverReturnTarget,
   type SimpleTakeoverSnapshot,
-  type SimpleTakeoverStatus
+  type SimpleTakeoverStatus,
+  type SimpleTakeoverWithdrawStage
 } from "../../api/simple-contract-takeover.api";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
+import ApprovalWithdrawDialog, { type ApprovalWithdrawFact } from "../../components/ApprovalWithdrawDialog.vue";
 import type { PersonalTableSort } from "../../app/personal-table-preferences";
 import { useTablePreferences, type JgLedgerColumnDefinition } from "../../app/use-table-preferences";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
@@ -1479,6 +1534,15 @@ async function abandonTakeoverWithCapability(id: string, reason: string) {
   return abandonSimpleTakeover(id, { action: "abandon_application", reason });
 }
 
+async function withdrawTakeoverWithCapability(id: string, reason: string) {
+  const latest = await fetchSimpleTakeover(id);
+  const sameTakeover = latest.takeover.id === id;
+  if (!sameTakeover) throw new Error("读取的历史合同接管记录与当前记录不一致");
+  const operationAllowed = latest.canWithdraw;
+  if (!operationAllowed) throw new Error("当前历史合同接管状态已变更或下一环节已办理，不可撤回");
+  return withdrawSimpleTakeover(id, reason);
+}
+
 const route = useRoute();
 const router = useRouter();
 const auth = useAuthStore();
@@ -1490,7 +1554,41 @@ const step = ref(1);
 const listLoading = ref(false);
 const detailLoading = ref(false);
 const error = ref("");
-const operation = ref<"" | "save" | "upload" | "submit" | "cashier_submit" | "cashier_reject" | "finance_confirm" | "finance_reject" | "approve" | "reject" | "abandon" | "import" | "export">("");
+const operation = ref<"" | "save" | "upload" | "submit" | "cashier_submit" | "cashier_reject" | "finance_confirm" | "finance_reject" | "approve" | "reject" | "abandon" | "withdraw" | "import" | "export">("");
+const withdrawDialogVisible = ref(false);
+const withdrawDialogError = ref("");
+const withdrawDialogOrigin = ref<"list" | "editor">("editor");
+const withdrawTarget = ref<{
+  id: string;
+  contractName: string;
+  projectName: string;
+  status: SimpleTakeoverStatus;
+  stage: SimpleTakeoverWithdrawStage | null;
+} | null>(null);
+
+const withdrawDialogTitle = computed(() => {
+  const stage = withdrawTarget.value?.stage;
+  if (stage === "cashier") return "撤回出纳期初核对提交";
+  if (stage === "finance_director") return "撤回财务主管复核提交";
+  return "撤回历史合同接管提交";
+});
+
+const withdrawDialogHint = computed(() => {
+  const stage = withdrawTarget.value?.stage;
+  if (stage === "cashier") return "撤回后将退回「待出纳填写期初已付」状态，您可重新核对并修改期初已付金额。";
+  if (stage === "finance_director") return "撤回后将退回「待财务主管复核」状态，您可重新复核或退回出纳修改。";
+  return "撤回后将回到「草稿」状态，您可继续修改全部合同字段并重新推送财务核对，或放弃申请。";
+});
+
+const withdrawDialogFacts = computed<ApprovalWithdrawFact[]>(() => {
+  const target = withdrawTarget.value;
+  if (!target) return [];
+  return [
+    { label: "合同名称", value: target.contractName || "历史合同接管", emphasis: true },
+    { label: "所属项目", value: target.projectName || "—" },
+    { label: "当前状态", value: statusText(target.status) }
+  ];
+});
 
 const projects = ref<Array<{ label: string; value: string }>>([]);
 const partyAOptions = ref<Array<{ companyId: string; name: string; creditCode?: string | null }>>([]);
@@ -2545,6 +2643,53 @@ async function handleApproveReview(payload: { reason: string; password: string }
     toastSuccess("复核通过，历史合同已归档生效并进入合同台账");
   } catch (failure) {
     approveConfirmError.value = formatUnknownApiError(failure, "复核通过失败");
+  } finally {
+    operation.value = "";
+  }
+}
+
+function openWithdrawDialogFromList(row: SimpleTakeoverListItem) {
+  withdrawTarget.value = {
+    id: row.takeoverId,
+    contractName: row.contractName,
+    projectName: row.projectName,
+    status: row.takeoverStatus,
+    stage: row.withdrawStage ?? null
+  };
+  withdrawDialogOrigin.value = "list";
+  withdrawDialogError.value = "";
+  withdrawDialogVisible.value = true;
+}
+
+function openWithdrawDialogFromEditor() {
+  if (!snapshot.value?.canWithdraw) return;
+  withdrawTarget.value = {
+    id: snapshot.value.takeover.id,
+    contractName: snapshot.value.contract.name || form.value.contractName,
+    projectName: snapshot.value.takeover.projectName,
+    status: snapshot.value.takeover.takeoverStatus,
+    stage: snapshot.value.withdrawStage ?? null
+  };
+  withdrawDialogOrigin.value = "editor";
+  withdrawDialogError.value = "";
+  withdrawDialogVisible.value = true;
+}
+
+async function handleWithdrawTakeover(reason: string) {
+  const target = withdrawTarget.value;
+  if (!target) return;
+  operation.value = "withdraw";
+  withdrawDialogError.value = "";
+  try {
+    const updated = await withdrawTakeoverWithCapability(target.id, reason);
+    withdrawDialogVisible.value = false;
+    toastSuccess("已撤回上一步提交，可继续修改后重新提交");
+    if (withdrawDialogOrigin.value === "editor") {
+      applySnapshot(updated);
+    }
+    await loadList();
+  } catch (failure) {
+    withdrawDialogError.value = formatUnknownApiError(failure, "撤回历史合同接管失败");
   } finally {
     operation.value = "";
   }

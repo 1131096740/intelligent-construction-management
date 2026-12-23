@@ -52,6 +52,8 @@ const emit = defineEmits<{
   "open-evidence": [registrationId: string];
   "open-review": [registrationId: string];
   "open-withdrawal": [registrationId: string];
+  "open-draft-edit": [registrationId: string];
+  "open-draft-abandon": [registrationId: string];
   "open-delegations": [];
   "open-detail": [detailPath: string];
   "open-transfers": [];
@@ -689,6 +691,24 @@ function sourceChangeClass(changeYuan: string, isBaseline: boolean): string {
           >
             撤回本次更正
           </t-button>
+          <t-button
+            v-if="row.canEditDraft && row.registrationId"
+            theme="primary"
+            variant="outline"
+            size="small"
+            @click="emit('open-draft-edit', row.registrationId)"
+          >
+            编辑草稿 / 重提
+          </t-button>
+          <t-button
+            v-if="row.canAbandon && row.registrationId"
+            theme="danger"
+            variant="text"
+            size="small"
+            @click="emit('open-draft-abandon', row.registrationId)"
+          >
+            放弃草稿
+          </t-button>
         </div>
       </template>
 
@@ -706,7 +726,7 @@ function sourceChangeClass(changeYuan: string, isBaseline: boolean): string {
                 <div v-if="row.confirmedByName"><dt>核对 / 复核人</dt><dd>{{ row.confirmedByName }}</dd></div>
                 <div><dt>登记时间（北京）</dt><dd class="jg-mono-code">{{ formatBeijingTime(row.recordedAt) }}</dd></div>
                 <div v-if="row.reviewNote"><dt>复核结论</dt><dd>{{ row.reviewNote }}</dd></div>
-                <div v-if="row.closeReason"><dt>{{ row.status === 'returned' ? '退回' : '撤回' }}原因</dt><dd>{{ row.closeReason }}{{ row.closedByName ? `（处理人：${row.closedByName}）` : '' }}</dd></div>
+                <div v-if="row.closeReason"><dt>{{ row.status === 'returned' ? '退回' : row.status === 'abandoned' ? '放弃' : '撤回' }}原因</dt><dd>{{ row.closeReason }}{{ row.closedByName ? `（处理人：${row.closedByName}）` : '' }}</dd></div>
               </dl>
             </div>
 
@@ -888,6 +908,24 @@ function sourceChangeClass(changeYuan: string, isBaseline: boolean): string {
             @click="emit('open-withdrawal', row.registrationId)"
           >
             撤回本次更正
+          </t-button>
+          <t-button
+            v-if="row.canEditDraft && row.registrationId"
+            theme="primary"
+            variant="outline"
+            size="small"
+            @click="emit('open-draft-edit', row.registrationId)"
+          >
+            编辑草稿 / 重提
+          </t-button>
+          <t-button
+            v-if="row.canAbandon && row.registrationId"
+            theme="danger"
+            variant="text"
+            size="small"
+            @click="emit('open-draft-abandon', row.registrationId)"
+          >
+            放弃草稿
           </t-button>
         </div>
 

@@ -4,14 +4,19 @@ import { useRoute, useRouter } from "vue-router";
 import {
   fetchContractLegacyDebtOffsets,
   type ContractLegacyDebtOffsetListResponse,
-  type ContractLegacyDebtOffsetRecord
+  type ContractLegacyDebtOffsetRecord,
+  type ContractLegacyDebtOffsetStatus
 } from "../../api/contract-legacy-debt-offset.api";
 import { formatUnknownApiError } from "../../api/error-message";
-import type { FundReceiptStatus } from "../../api/fund-account-advance.api";
+import {
+  buildUserFormDraftRoutePath,
+  type UserFormDraftSummary
+} from "../../api/user-form-draft.api";
 import { readSingleRouteQuery } from "../../lib/new-tab-navigation";
 import { formatYuanDisplay } from "../../lib/money";
 import { useCompactViewport } from "../../composables/useCompactViewport";
 import BusinessMobileCards, { type BusinessMobileCard } from "../../components/BusinessMobileCards.vue";
+import JgFormDraftListPanel from "../../components/JgFormDraftListPanel.vue";
 
 function formatLedgerMoney(value: string | null | undefined): string {
   return formatYuanDisplay(value, { currencyPrefix: "" });
@@ -30,12 +35,13 @@ const filters = reactive({
   contractId: "",
   supplierName: "",
   legacyProjectName: "",
-  status: "" as FundReceiptStatus | "",
+  status: "" as ContractLegacyDebtOffsetStatus | "",
   includeReversed: true
 });
 
 const statusOptions = [
   { label: "全部状态", value: "" },
+  { label: "草稿", value: "draft" },
   { label: "待财务主管复核", value: "pending_review" },
   { label: "已退回待修改", value: "returned" },
   { label: "已生效", value: "confirmed" },
@@ -53,7 +59,7 @@ const mobileItems = computed<BusinessMobileCard[]>(() =>
     title: row.project.name,
     code: `${row.code} · ${row.occurredOn}`,
     meta: `${row.sourceKindLabel} · ${row.contractCodeSnapshot || row.contractNameSnapshot || "—"}`,
-    status: row.statusLabel,
+    status: statusLabelText(row),
     tone: statusTheme(row.status),
     amount: `¥${formatLedgerMoney(row.amountYuan)}`,
     facts: [
@@ -69,11 +75,24 @@ const mobileItems = computed<BusinessMobileCard[]>(() =>
 
 const summary = computed(() => data.value?.summary ?? null);
 
-function statusTheme(status: FundReceiptStatus) {
+function statusTheme(status: ContractLegacyDebtOffsetStatus) {
   if (status === "confirmed") return "success" as const;
   if (status === "pending_review") return "warning" as const;
   if (status === "returned" || status === "reversed") return "danger" as const;
   return "default" as const;
+}
+
+const OFFSET_STATUS_LABELS: Record<string, string> = {
+  draft: "草稿",
+  pending_review: "待财务主管复核",
+  returned: "已退回待修改",
+  confirmed: "已生效",
+  reversed: "已冲销",
+  cancelled: "已作废放弃"
+};
+
+function statusLabelText(row: ContractLegacyDebtOffsetRecord): string {
+  return OFFSET_STATUS_LABELS[row.status] ?? row.statusLabel ?? row.status;
 }
 
 async function load() {
@@ -104,6 +123,10 @@ function openCreate() {
   if (filters.contractId) params.set("contractId", filters.contractId);
   const qs = params.toString() ? `?${params.toString()}` : "";
   void router.push(`/合同管理/老项目旧欠抵扣/新建${qs}`);
+}
+
+function resumeFormDraft(draft: UserFormDraftSummary) {
+  void router.push(buildUserFormDraftRoutePath(draft.formKey, draft.id));
 }
 
 function openDetail(id: string) {
@@ -158,6 +181,13 @@ onMounted(() => {
         :message="`当前有 ${summary.pendingCount} 笔老项目旧欠抵扣核销待财务主管复核（合计 ¥${formatLedgerMoney(summary.totalPendingAmountYuan)}）。`"
       />
     </t-card>
+
+    <JgFormDraftListPanel
+      v-if="data?.canCreate"
+      form-key="contract_legacy_debt_offset"
+      title="我的老项目旧欠抵扣草稿"
+      @resume="resumeFormDraft"
+    />
 
     <div v-if="summary" class="legacy-offset-summary-grid">
       <t-card :bordered="true">
@@ -286,7 +316,7 @@ onMounted(() => {
             </template>
             <template #status="{ row }">
               <t-tag :theme="statusTheme(row.status)" variant="light">
-                {{ row.statusLabel }}
+                {{ statusLabelText(row) }}
               </t-tag>
             </template>
             <template #actions="{ row }">

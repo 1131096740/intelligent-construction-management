@@ -20,10 +20,12 @@ export type OfflineBackfillOpeningTreatment =
 export type OfflineBackfillLoanOffsetStatus = "none" | "partial" | "full";
 
 export type OfflineBackfillStatus =
+  | "draft"
   | "pending_review"
   | "returned"
   | "confirmed"
-  | "reversed";
+  | "reversed"
+  | "cancelled";
 
 export interface OfflineBackfillFileMeta {
   id: string;
@@ -102,7 +104,10 @@ export interface OfflineBackfillListItem {
   currentHandlerSubtitle?: string | null;
   canConfirm: boolean;
   canReturn: boolean;
+  canWithdraw?: boolean;
+  canEditDraft?: boolean;
   canResubmit: boolean;
+  canCancel?: boolean;
   canReverse: boolean;
 }
 
@@ -261,6 +266,56 @@ export async function createOfflinePaidBackfill(input: CreateOfflinePaidBackfill
       body: JSON.stringify(input)
     }),
     "补录单据提交失败，请核对内容后重试"
+  );
+}
+
+export type UpdateOfflinePaidBackfillDraftInput = Omit<
+  CreateOfflinePaidBackfillInput,
+  "idempotencyKey"
+> & {
+  expectedRevision?: number;
+  idempotencyKey?: string;
+};
+
+export async function withdrawOfflinePaidBackfill(
+  id: string,
+  input?: { reason?: string; note?: string }
+) {
+  return parseJson<OfflineBackfillDetail>(
+    await apiFetch(`/offline-paid-backfills/${encodeURIComponent(id)}/withdraw`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input ?? {})
+    }),
+    "撤回补录单失败，请刷新后重试"
+  );
+}
+
+export async function updateOfflinePaidBackfillDraft(
+  id: string,
+  input: UpdateOfflinePaidBackfillDraftInput
+) {
+  return parseJson<OfflineBackfillDetail>(
+    await apiFetch(`/offline-paid-backfills/${encodeURIComponent(id)}/draft`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input)
+    }),
+    "保存补录草稿失败，请核对内容后重试"
+  );
+}
+
+export async function cancelOfflinePaidBackfill(
+  id: string,
+  input?: { expectedRevision?: number; cancelReason?: string; reason?: string; note?: string }
+) {
+  return parseJson<OfflineBackfillDetail>(
+    await apiFetch(`/offline-paid-backfills/${encodeURIComponent(id)}/cancel`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input ?? {})
+    }),
+    "放弃补录单失败，请刷新后重试"
   );
 }
 

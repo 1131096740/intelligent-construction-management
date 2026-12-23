@@ -11,16 +11,21 @@ import {
 import type { FundAccount } from "../../api/fund-account.api";
 import type {
   FundReceiptEvidenceFile,
-  FundReceiptOpeningTreatment,
-  FundReceiptStatus
+  FundReceiptOpeningTreatment
 } from "../../api/fund-account-advance.api";
 import {
+  cancelNonOperatingIncome,
+  fetchNonOperatingIncomeDetail,
   fetchNonOperatingIncomes,
   NON_OPERATING_INCOME_CATEGORY_OPTIONS,
+  resubmitNonOperatingIncome,
+  withdrawNonOperatingIncome,
   type NonOperatingIncomeCategory,
-  type NonOperatingIncomeRecord
+  type NonOperatingIncomeRecord,
+  type NonOperatingIncomeStatus
 } from "../../api/non-operating-income.api";
 import { formatUnknownApiError } from "../../api/error-message";
+import { broadcastWorkItemsMutated } from "../../app/work-item-sync";
 import {
   buildUserFormDraftRoutePath,
   type UserFormDraftSummary
@@ -30,6 +35,9 @@ import {
   useTablePreferences,
   type JgLedgerColumnDefinition
 } from "../../app/use-table-preferences";
+import ApprovalWithdrawDialog, {
+  type ApprovalWithdrawFact
+} from "../../components/ApprovalWithdrawDialog.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgFormDraftListPanel from "../../components/JgFormDraftListPanel.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
@@ -37,6 +45,7 @@ import JgLedgerTable from "../../components/JgLedgerTable.vue";
 import { JgLedgerSummaryCell } from "../../components/jg-ledger-table.config";
 import { useCompactViewport } from "../../composables/useCompactViewport";
 import { formatBeijingDateTime } from "../../lib/date-display";
+import { toastSuccess } from "../../lib/feedback-toast";
 import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
 import { formatLedgerMoney } from "./fund-account-ledger.helpers";
 import {
@@ -62,11 +71,21 @@ const records = ref<NonOperatingIncomeRecord[]>([]);
 const previewDialogVisible = ref(false);
 const previewRecord = ref<NonOperatingIncomeRecord | null>(null);
 const expandedEvidenceIds = ref<Record<string, boolean>>({});
+const actionBusy = ref(false);
+
+const withdrawDialogVisible = ref(false);
+const withdrawTarget = ref<NonOperatingIncomeRecord | null>(null);
+const withdrawError = ref("");
+
+const cancelDialogVisible = ref(false);
+const cancelTarget = ref<NonOperatingIncomeRecord | null>(null);
+const cancelReason = ref("");
+const cancelError = ref("");
 
 const filters = reactive({
   scopeKey: "",
   projectId: "",
-  status: "" as FundReceiptStatus | "",
+  status: "" as NonOperatingIncomeStatus | "",
   openingTreatment: "" as FundReceiptOpeningTreatment | "",
   incomeCategory: "" as NonOperatingIncomeCategory | "",
   includeReversed: true
@@ -93,6 +112,7 @@ const projectOptions = computed(() => [
 
 const statusOptions = [
   { label: "全部状态", value: "" },
+  { label: "草稿", value: "draft" },
   { label: "待财务主管复核", value: "pending_review" },
   { label: "已退回待修改", value: "returned" },
   { label: "已生效", value: "confirmed" },
@@ -185,11 +205,160 @@ watch(tablePrefs.storageKey, () => {
   lastEffectiveSort = tablePrefs.sort.value ? { ...tablePrefs.sort.value } : { ...DEFAULT_INCOME_SORT };
 });
 
-function statusTheme(status: FundReceiptStatus): "default" | "primary" | "success" | "warning" | "danger" {
+function statusTheme(status: NonOperatingIncomeStatus): "default" | "primary" | "success" | "warning" | "danger" {
   if (status === "confirmed") return "success";
   if (status === "pending_review") return "warning";
   if (status === "returned" || status === "reversed") return "danger";
   return "default";
+}
+
+function statusDisplayLabel(row: NonOperatingIncomeRecord): string {
+  if (row.status === "draft") return row.statusLabel || "草稿";
+  return row.statusLabel;
+}
+
+const withdrawFacts = computed<ApprovalWithdrawFact[]>(() => {
+  const row = withdrawTarget.value;
+  if (!row) return [];
+  return [
+    { label: "单据编号", value: row.code },
+    { label: "收款账户", value: row.accountName },
+    { label: "收入分类", value: row.incomeCategoryLabel },
+    { label: "实收金额", value: formatLedgerMoney(row.amountYuan), emphasis: true }
+  ];
+});
+
+function formatCentsToPlainYuan(amountCents: string, fallbackYuan: string): string {
+  if (/^\d+$/u.test(amountCents)) {
+    const cents = BigInt(amountCents);
+    return `${cents / 100n}.${(cents % 100n).toString().padStart(2, "0")}`;
+  }
+  return fallbackYuan;
+}
+
+function openWithdrawDialog(row: NonOperatingIncomeRecord) {
+  withdrawTarget.value = row;
+  withdrawError.value = "";
+  withdrawDialogVisible.value = true;
+}
+
+function closeWithdrawDialog() {
+  withdrawDialogVisible.value = false;
+  withdrawTarget.value = null;
+  withdrawError.value = "";
+}
+
+async function withdrawNonOperatingIncomeWithCapability(
+  id: string,
+  payload: Parameters<typeof withdrawNonOperatingIncome>[1]
+) {
+  const capability = await fetchNonOperatingIncomeDetail(id);
+  const operationAllowed = capability.canWithdraw;
+  if (!operationAllowed) throw new Error("当前单据状态或岗位无权撤回");
+  return withdrawNonOperatingIncome(id, payload);
+}
+
+async function resubmitNonOperatingIncomeWithCapability(
+  id: string,
+  payload: Parameters<typeof resubmitNonOperatingIncome>[1]
+) {
+  const capability = await fetchNonOperatingIncomeDetail(id);
+  const operationAllowed = capability.canResubmit;
+  if (!operationAllowed) throw new Error("当前单据状态或岗位无权重新提交");
+  return resubmitNonOperatingIncome(id, payload);
+}
+
+async function cancelNonOperatingIncomeWithCapability(
+  id: string,
+  payload: Parameters<typeof cancelNonOperatingIncome>[1]
+) {
+  const capability = await fetchNonOperatingIncomeDetail(id);
+  const operationAllowed = capability.canCancel;
+  if (!operationAllowed) throw new Error("当前单据状态或岗位无权放弃");
+  return cancelNonOperatingIncome(id, payload);
+}
+
+async function submitWithdraw(reason: string) {
+  const row = withdrawTarget.value;
+  if (!row) return;
+  actionBusy.value = true;
+  withdrawError.value = "";
+  try {
+    await withdrawNonOperatingIncomeWithCapability(row.id, {
+      expectedRevision: row.revision,
+      ...(reason ? { reason } : {})
+    });
+    withdrawDialogVisible.value = false;
+    withdrawTarget.value = null;
+    broadcastWorkItemsMutated(auth.user?.id, `/non-operating-incomes/${row.id}/withdraw`);
+    toastSuccess("已撤回至草稿，可编辑后重新提交或放弃");
+    await load();
+  } catch (failure) {
+    withdrawError.value = formatUnknownApiError(failure, "撤回失败");
+  } finally {
+    actionBusy.value = false;
+  }
+}
+
+async function submitDraftResubmit(row: NonOperatingIncomeRecord) {
+  actionBusy.value = true;
+  error.value = "";
+  try {
+    await resubmitNonOperatingIncomeWithCapability(row.id, {
+      expectedRevision: row.revision,
+      scopeKey: row.scopeKey,
+      openingTreatment: row.openingTreatment,
+      projectId: row.projectId,
+      incomeCategory: row.incomeCategory,
+      payerName: row.payerName,
+      amountYuan: formatCentsToPlainYuan(row.amountCents, row.amountYuan),
+      receivedOn: row.receivedOn,
+      evidenceReference: row.evidenceReference,
+      evidenceFileId: row.evidenceFile?.id ?? null,
+      note: row.note
+    });
+    broadcastWorkItemsMutated(auth.user?.id, `/non-operating-incomes/${row.id}/resubmit`);
+    toastSuccess("已重新提交财务主管复核");
+    await load();
+  } catch (failure) {
+    error.value = formatUnknownApiError(failure, "重新提交失败");
+  } finally {
+    actionBusy.value = false;
+  }
+}
+
+function openCancelDialog(row: NonOperatingIncomeRecord) {
+  cancelTarget.value = row;
+  cancelReason.value = "";
+  cancelError.value = "";
+  cancelDialogVisible.value = true;
+}
+
+async function submitCancel() {
+  const row = cancelTarget.value;
+  if (!row) return;
+  const trimmed = cancelReason.value.trim();
+  if (row.status !== "draft" && !trimmed) {
+    cancelError.value = "请填写作废放弃原因";
+    return;
+  }
+  actionBusy.value = true;
+  cancelError.value = "";
+  try {
+    await cancelNonOperatingIncomeWithCapability(row.id, {
+      expectedRevision: row.revision,
+      ...(trimmed ? { cancelReason: trimmed } : {})
+    });
+    cancelDialogVisible.value = false;
+    cancelTarget.value = null;
+    broadcastWorkItemsMutated(auth.user?.id, `/non-operating-incomes/${row.id}/cancel`);
+    toastSuccess(row.status === "draft" ? "已放弃该草稿单据" : "已作废放弃");
+    await load();
+  } catch (failure) {
+    cancelError.value = formatUnknownApiError(failure, "放弃失败");
+  } finally {
+    actionBusy.value = false;
+  }
 }
 
 async function downloadNonOperatingIncomeEvidenceWithCapability(
@@ -472,7 +641,7 @@ onMounted(load);
             variant="light"
             size="small"
           >
-            {{ row.statusLabel }}
+            {{ statusDisplayLabel(row) }}
           </t-tag>
           <t-tag
             :theme="row.openingTreatment === 'included_in_opening' ? 'default' : 'primary'"
@@ -497,13 +666,53 @@ onMounted(load);
             {{ row.canConfirm ? '去复核' : '详情' }}
           </t-button>
           <t-button
-            v-if="row.canResubmit"
+            v-if="row.canWithdraw"
+            variant="text"
+            theme="warning"
+            size="small"
+            :disabled="actionBusy"
+            @click="openWithdrawDialog(row)"
+          >
+            撤回
+          </t-button>
+          <t-button
+            v-if="row.canEditDraft"
+            variant="text"
+            theme="primary"
+            size="small"
+            :disabled="actionBusy"
+            @click="openResubmit(row.id)"
+          >
+            编辑草稿
+          </t-button>
+          <t-button
+            v-if="row.status === 'draft' && row.canResubmit"
+            variant="text"
+            theme="primary"
+            size="small"
+            :disabled="actionBusy"
+            @click="submitDraftResubmit(row)"
+          >
+            重新提交
+          </t-button>
+          <t-button
+            v-else-if="row.canResubmit"
             variant="text"
             theme="warning"
             size="small"
             @click="openResubmit(row.id)"
           >
             修改重提
+          </t-button>
+          <t-button
+            v-if="row.status === 'draft' && row.canCancel"
+            variant="text"
+            theme="danger"
+            size="small"
+            :disabled="actionBusy"
+            @click="openCancelDialog(row)"
+          >
+            放弃
           </t-button>
           <t-button
             v-if="row.evidenceFile"
@@ -538,7 +747,7 @@ onMounted(load);
             variant="light"
             size="small"
           >
-            {{ row.statusLabel }}
+            {{ statusDisplayLabel(row) }}
           </t-tag>
         </header>
         <div class="fund-receipt-panel__card-meta">
@@ -560,13 +769,52 @@ onMounted(load);
             {{ row.canConfirm ? '去复核' : '查看详情' }}
           </t-button>
           <t-button
-            v-if="row.canResubmit"
+            v-if="row.canWithdraw"
+            theme="warning"
+            variant="outline"
+            size="small"
+            :disabled="actionBusy"
+            @click="openWithdrawDialog(row)"
+          >
+            撤回
+          </t-button>
+          <t-button
+            v-if="row.canEditDraft"
+            theme="primary"
+            variant="outline"
+            size="small"
+            :disabled="actionBusy"
+            @click="openResubmit(row.id)"
+          >
+            编辑草稿
+          </t-button>
+          <t-button
+            v-if="row.status === 'draft' && row.canResubmit"
+            theme="primary"
+            size="small"
+            :disabled="actionBusy"
+            @click="submitDraftResubmit(row)"
+          >
+            重新提交
+          </t-button>
+          <t-button
+            v-else-if="row.canResubmit"
             theme="warning"
             variant="outline"
             size="small"
             @click="openResubmit(row.id)"
           >
             修改重提
+          </t-button>
+          <t-button
+            v-if="row.status === 'draft' && row.canCancel"
+            theme="danger"
+            variant="outline"
+            size="small"
+            :disabled="actionBusy"
+            @click="openCancelDialog(row)"
+          >
+            放弃
           </t-button>
           <t-button
             v-if="row.evidenceFile"
@@ -589,6 +837,41 @@ onMounted(load);
         </div>
       </article>
     </div>
+
+    <ApprovalWithdrawDialog
+      :visible="withdrawDialogVisible"
+      title="确认撤回营业外收入复核申请"
+      :facts="withdrawFacts"
+      extra-hint="撤回后该单据回到草稿状态，可编辑后重新提交财务主管复核或放弃。"
+      :loading="actionBusy"
+      :error="withdrawError"
+      @update:visible="(val) => { if (!val) closeWithdrawDialog(); }"
+      @confirm="submitWithdraw"
+      @cancel="closeWithdrawDialog"
+    />
+
+    <t-dialog
+      v-model:visible="cancelDialogVisible"
+      header="放弃草稿单据"
+      :confirm-btn="{ content: '确认放弃', theme: 'danger', loading: actionBusy }"
+      @confirm="submitCancel"
+    >
+      <div class="fund-receipt-panel__dialog-body">
+        <t-alert
+          v-if="cancelError"
+          theme="error"
+          :message="cancelError"
+        />
+        <p class="fund-receipt-panel__sub">
+          放弃后本草稿将标记为已作废放弃并留痕归档，不可再编辑或重提。
+        </p>
+        <t-textarea
+          v-model="cancelReason"
+          :autosize="{ minRows: 2, maxRows: 4 }"
+          placeholder="放弃原因（选填，不填则默认记为「发起人放弃草稿」）"
+        />
+      </div>
+    </t-dialog>
 
     <t-dialog
       v-model:visible="previewDialogVisible"
@@ -675,5 +958,11 @@ onMounted(load);
 
 .fund-receipt-panel__card-gallery {
   margin-top: var(--jg-space-xs);
+}
+
+.fund-receipt-panel__dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jg-space-md);
 }
 </style>

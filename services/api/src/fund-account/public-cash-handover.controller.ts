@@ -2,7 +2,7 @@ import { Body, Controller, Get, Param, ParseUUIDPipe, Post } from "@nestjs/commo
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { RequireGlobalPositions } from "../auth/decorators/require-positions.decorator";
-import { ClaimInitialPublicCashCustodyDto, ConfirmPublicCashHandoverDto, StartPublicCashHandoverDto } from "./public-cash-handover.dto";
+import { ClaimInitialPublicCashCustodyDto, ConfirmPublicCashHandoverDto, StartPublicCashHandoverDto, WithdrawPublicCashHandoverDto } from "./public-cash-handover.dto";
 import { PublicCashHandoverService } from "./public-cash-handover.service";
 
 @Controller("public-cash-handovers")
@@ -31,5 +31,15 @@ export class PublicCashHandoverController {
   @RequireGlobalPositions("comprehensive_director", "finance_staff", "finance_director")
   confirm(@CurrentUser() user: AuthenticatedUser, @Param("id", new ParseUUIDPipe({ version: "4" })) id: string, @Body() input: ConfirmPublicCashHandoverDto) {
     return this.handovers.confirm(user.id, id, input);
+  }
+
+  @Post(":id/withdraw")
+  @RequireGlobalPositions("comprehensive_director", "finance_staff", "finance_director")
+  withdraw(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("id", new ParseUUIDPipe({ version: "4" })) id: string,
+    @Body() input?: WithdrawPublicCashHandoverDto
+  ) {
+    return this.handovers.withdraw(user.id, id, input);
   }
 }

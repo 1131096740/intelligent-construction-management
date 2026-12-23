@@ -1,11 +1,15 @@
-import { Body, Controller, Get, Param, Post } from "@nestjs/common";
+import { Body, Controller, Get, Param, Patch, Post } from "@nestjs/common";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { RequireScopedPositions } from "../auth/decorators/require-positions.decorator";
 import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import {
+  OperatingCostAttributionAbandonDto,
   OperatingCostAttributionRequestDto,
-  OperatingCostAttributionReviewDto
+  OperatingCostAttributionResubmitDto,
+  OperatingCostAttributionReviewDto,
+  OperatingCostAttributionUpdateDraftDto,
+  OperatingCostAttributionWithdrawDto
 } from "./dto/operating-cost-attribution.dto";
 import { OperatingCostAttributionService } from "./operating-cost-attribution.service";
 
@@ -50,5 +54,61 @@ export class OperatingCostAttributionController {
     @Body() body: OperatingCostAttributionReviewDto
   ) {
     return this.attributions.review(projectId, id, body, user.id);
+  }
+
+  @Post(":id/withdraw")
+  @RequireScopedPositions(
+    "comprehensive_director",
+    "finance_director"
+  )
+  withdraw(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("projectId") projectId: string,
+    @Param("id") id: string,
+    @Body() body: OperatingCostAttributionWithdrawDto
+  ) {
+    return this.attributions.withdraw(projectId, id, body, user.id);
+  }
+
+  @Patch(":id/draft")
+  @RequireScopedPositions(
+    "comprehensive_director",
+    "finance_director"
+  )
+  updateDraft(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("projectId") projectId: string,
+    @Param("id") id: string,
+    @Body() body: OperatingCostAttributionUpdateDraftDto
+  ) {
+    return this.attributions.updateDraft(projectId, id, body, user.id);
+  }
+
+  @Post(":id/resubmit")
+  @RequireScopedPositions(
+    "comprehensive_director",
+    "finance_director"
+  )
+  resubmit(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("projectId") projectId: string,
+    @Param("id") id: string,
+    @Body() body: OperatingCostAttributionResubmitDto
+  ) {
+    return this.attributions.resubmit(projectId, id, body, user.id);
+  }
+
+  @Post(":id/abandon")
+  @RequireScopedPositions(
+    "comprehensive_director",
+    "finance_director"
+  )
+  abandon(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("projectId") projectId: string,
+    @Param("id") id: string,
+    @Body() body: OperatingCostAttributionAbandonDto
+  ) {
+    return this.attributions.abandon(projectId, id, body, user.id);
   }
 }

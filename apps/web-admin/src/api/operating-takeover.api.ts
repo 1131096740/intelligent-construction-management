@@ -56,6 +56,8 @@ export interface OperatingTakeoverConfirmedProfessionReadModel {
 
 export interface OperatingTakeoverDetailReadModel extends OperatingTakeoverBatchReadModel {
   canDeleteDraft?: boolean;
+  canWithdraw?: boolean;
+  canResubmit?: boolean;
   rows: OperatingTakeoverRowReadModel[];
   attachmentGroups?: OperatingTakeoverAttachmentGroupReadModel[];
   confirmations: Array<{ profession: string; revision: number; confirmedAt: string }>;
@@ -225,4 +227,32 @@ export async function deleteOperatingTakeoverDraft(projectId: string, batchId: s
   const current = await fetchOperatingTakeoverDetail(projectId, batchId);
   if (current.id !== batchId || !current.canDeleteDraft || current.revision !== expectedRevision) throw new Error("当前接管草稿不能删除，请刷新后核对");
   return postJson<{ id: string; deleted: boolean }>(`/projects/${encodeURIComponent(projectId)}/operating-takeovers/${encodeURIComponent(batchId)}/draft-deletion`, { expectedRevision }, "删除接管草稿失败，请刷新后重试");
+}
+
+export function withdrawOperatingTakeoverBatch(
+  projectId: string,
+  batchId: string,
+  body: { expectedRevision?: number; reason?: string } = {}
+) {
+  const trimmed = typeof body.reason === "string" ? body.reason.trim() : "";
+  return postJson<OperatingTakeoverDetailReadModel>(
+    path(projectId, `/${encodeURIComponent(batchId)}/withdraw`),
+    {
+      ...(body.expectedRevision !== undefined ? { expectedRevision: body.expectedRevision } : {}),
+      ...(trimmed ? { reason: trimmed } : {})
+    },
+    "撤回历史经营接管批次失败"
+  );
+}
+
+export function submitOperatingTakeoverBatch(
+  projectId: string,
+  batchId: string,
+  body: { expectedRevision?: number } = {}
+) {
+  return postJson<OperatingTakeoverDetailReadModel>(
+    path(projectId, `/${encodeURIComponent(batchId)}/submit`),
+    body,
+    "重新提交历史经营接管批次失败"
+  );
 }

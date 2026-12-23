@@ -5,11 +5,27 @@ import type {
 
 export function projectFundDisputeActions(
   entry: ProjectFundDisputeEntryReadModel,
-  capabilities: ProjectFundDisputeCapabilities
+  capabilities: ProjectFundDisputeCapabilities,
+  currentUserId?: string | null
 ) {
+  const isOwner =
+    currentUserId && entry.preparedByUserId
+      ? entry.preparedByUserId === currentUserId
+      : true;
+  const isEditableStatus = entry.status === "draft" || entry.status === "returned";
   return {
-    edit: capabilities.prepare && (entry.status === "draft" || entry.status === "returned"),
-    submit: capabilities.submit && (entry.status === "draft" || entry.status === "returned"),
+    edit: capabilities.prepare && isEditableStatus && isOwner,
+    submit: capabilities.submit && isEditableStatus,
+    withdraw:
+      entry.status === "submitted" &&
+      (entry.canWithdraw !== undefined
+        ? entry.canWithdraw
+        : (capabilities.prepare || capabilities.submit) && isOwner),
+    abandon:
+      isEditableStatus &&
+      (entry.canAbandon !== undefined
+        ? entry.canAbandon
+        : capabilities.prepare && isOwner),
     attest: capabilities.attest && entry.status === "submitted",
     confirm: capabilities.confirm && entry.status === "attested",
     return: capabilities.return && (entry.status === "submitted" || entry.status === "attested")
@@ -28,5 +44,7 @@ export const projectFundDisputeStatusLabels = {
   submitted: "待独立核对",
   attested: "待财务部主管确认",
   confirmed: "已进入正式账",
-  returned: "已退回"
+  returned: "已退回",
+  abandoned: "已放弃",
+  cancelled: "已取消"
 } as const;

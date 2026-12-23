@@ -34,14 +34,17 @@ export function centsToPlainYuanInput(cents: string | null | undefined): string 
 }
 
 export function correctionStatusLabel(status: PaymentExecutionCorrectionItem["status"]): string {
+  if (status === "draft") return "草稿";
   if (status === "confirmed") return "已确认生效";
   if (status === "rejected") return "已驳回";
+  if (status === "abandoned" || status === "cancelled") return "已放弃";
   return "待财务主管复核";
 }
 
 export function correctionStatusTheme(
   status: PaymentExecutionCorrectionItem["status"]
-): "warning" | "success" | "danger" {
+): "default" | "warning" | "success" | "danger" {
+  if (status === "draft" || status === "abandoned" || status === "cancelled") return "default";
   if (status === "confirmed") return "success";
   if (status === "rejected") return "danger";
   return "warning";

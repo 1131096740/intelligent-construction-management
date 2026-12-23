@@ -203,3 +203,25 @@ export class DeleteClearingEventDraftDto {
   @Min(1, { message: "草稿版本必须是正整数" })
   expectedRevision!: number;
 }
+
+export class WithdrawClearingEventDto {
+  @IsOptional()
+  @IsString({ message: "幂等键必须是文本" })
+  @MaxLength(200, { message: "幂等键超出长度限制" })
+  idempotencyKey?: string;
+
+  @IsOptional()
+  @IsInt({ message: "预期版本必须是整数" })
+  @Min(0, { message: "预期版本不能为负数" })
+  expectedRevision?: number;
+
+  @IsOptional()
+  @IsString({ message: "委托人标识必须是文本" })
+  @MaxLength(128, { message: "委托人标识超出长度限制" })
+  delegatorUserId?: string;
+
+  @IsOptional()
+  @IsString({ message: "撤回原因必须是文本" })
+  @MaxLength(500, { message: "撤回原因不能超过 500 字" })
+  reason?: string;
+}

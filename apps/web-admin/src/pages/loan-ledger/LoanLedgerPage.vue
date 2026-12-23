@@ -19,8 +19,13 @@ import {
   type OutboundLoanEntryMode
 } from "../../api/outbound-loan.api";
 import { useAuthStore } from "../../auth/auth.store";
+import {
+  buildUserFormDraftRoutePath,
+  type UserFormDraftSummary
+} from "../../api/user-form-draft.api";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgFilterBar from "../../components/JgFilterBar.vue";
+import JgFormDraftListPanel from "../../components/JgFormDraftListPanel.vue";
 import JgLedgerCard from "../../components/JgLedgerCard.vue";
 import JgLedgerTable from "../../components/JgLedgerTable.vue";
 import JgPendingHandlerCell from "../../components/JgPendingHandlerCell.vue";
@@ -58,6 +63,10 @@ const userRoleKeys = computed(() => [
   ...(auth.user?.roleKeys ?? [])
 ]);
 const permissions = computed(() => resolveLoanLedgerActionPermissions(userRoleKeys.value));
+
+function resumeFormDraft(draft: UserFormDraftSummary) {
+  void router.push(buildUserFormDraftRoutePath(draft.formKey, draft.id));
+}
 
 function normalizeQueryString(raw: unknown): string {
   if (typeof raw === "string") return raw.trim();
@@ -855,6 +864,33 @@ onMounted(() => {
         </t-alert>
       </section>
     </template>
+
+    <div class="loan-ledger__draft-panels">
+      <JgFormDraftListPanel
+        v-if="permissions.canCreateApprovalLoan"
+        form-key="outbound_loan"
+        title="我的对外出借草稿"
+        @resume="resumeFormDraft"
+      />
+      <JgFormDraftListPanel
+        v-if="permissions.canCreateBackfillLoan"
+        form-key="outbound_loan_backfill"
+        title="我的补录已出借草稿"
+        @resume="resumeFormDraft"
+      />
+      <JgFormDraftListPanel
+        v-if="permissions.canCreateRepayment"
+        form-key="outbound_loan_repayment"
+        title="我的收回本金草稿"
+        @resume="resumeFormDraft"
+      />
+      <JgFormDraftListPanel
+        v-if="permissions.canCreateBilateralOffset"
+        form-key="loan_bilateral_offset"
+        title="我的双向互抵草稿"
+        @resume="resumeFormDraft"
+      />
+    </div>
 
     <JgLedgerCard
       :tabs="ledgerTabs"
@@ -2252,6 +2288,16 @@ onMounted(() => {
   align-items: center;
   justify-content: space-between;
   gap: var(--jg-space-sm);
+}
+
+.loan-ledger__draft-panels {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jg-space-sm);
+}
+
+.loan-ledger__draft-panels:empty {
+  display: none;
 }
 
 .loan-ledger__mobile-actions {

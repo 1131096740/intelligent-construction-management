@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { chinaDateOnly } from "@jiangkong/shared-domain";
-import { computed, onMounted, reactive, ref } from "vue";
+import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import type { UploadFile } from "tdesign-vue-next";
 import {
@@ -9,24 +9,36 @@ import {
   fetchCompanyPoolReceiptOptions,
   registerCompanyPoolReceipt,
   resubmitCompanyPoolReceipt,
+  updateCompanyPoolReceiptDraft,
   uploadCompanyPoolReceiptEvidence,
   type CompanyPoolReceiptCategory,
-  type CompanyPoolReceiptOptions
+  type CompanyPoolReceiptOptions,
+  type CompanyPoolReceiptStatus
 } from "../../api/company-pool-receipt.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import type {
   FundReceiptEvidenceFile,
   FundReceiptOpeningTreatment
 } from "../../api/fund-account-advance.api";
+import { broadcastWorkItemsMutated } from "../../app/work-item-sync";
 import { useAuthStore } from "../../auth/auth.store";
 import DurableFilePicker from "../../components/DurableFilePicker.vue";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
+import JgFormDraftBar from "../../components/JgFormDraftBar.vue";
+import { useServerFormDraft } from "../../composables/useServerFormDraft";
 import { toastSuccess } from "../../lib/feedback-toast";
+import { notifySaveDraftAndStartNextResult } from "../../lib/form-draft-next";
 import { vInputMode } from "../../lib/input-mode";
 import { readSingleRouteQuery } from "../../lib/new-tab-navigation";
 import { formatMoneyInputRmbHint } from "../../lib/rmb-uppercase";
 import { useUnsavedChangesGuard } from "../../lib/use-unsaved-changes-guard";
 import { formatLedgerMoney } from "./fund-account-ledger.helpers";
+import {
+  extractDraftAttachmentMeta,
+  formatDraftAmountText,
+  formatReceiptOpeningTreatmentLabel,
+  readDraftString
+} from "./fund-form-draft.helpers";
 import {
   useFundAccountOpeningTreatment,
   type FundAccountOpeningContext
@@ -54,9 +66,14 @@ const submitError = ref("");
 
 const editRevision = ref(1);
 const editCode = ref("");
+const editStatus = ref<CompanyPoolReceiptStatus>("returned");
+const editCanEditDraft = ref(false);
+const savingEntityDraft = ref(false);
+const isEntityDraft = computed(() => isResubmit.value && editStatus.value === "draft");
 const returnReasonBanner = ref("");
 const options = ref<CompanyPoolReceiptOptions | null>(null);
 const evidenceFile = ref<FundReceiptEvidenceFile | null>(null);
+const draftRecheckWarnings = ref<string[]>([]);
 
 const form = reactive({
   scopeKey: "",
@@ -168,6 +185,141 @@ const willDirectConfirm = computed(() => {
 
 const amountRmbHint = computed(() => formatMoneyInputRmbHint(form.amountYuan));
 
+const draftEnabled = computed(() => !isResubmit.value);
+const formDraft = useServerFormDraft({
+  formKey: "company_pool_receipt",
+  schemaVersion: 1,
+  enabled: draftEnabled,
+  autoRestoreFromRoute: false,
+  isSubmitting: submitting,
+  getSnapshot: () => {
+    const accountName = selectedAccountMeta.value?.name ?? "";
+    const label = form.sourceLabel.trim() || form.payerName.trim();
+    const titleBase = accountName ? `${accountName} · 统筹资金入账` : "统筹资金入账";
+    return {
+      title: label ? `${titleBase}（${label}）` : titleBase,
+      amountText: formatDraftAmountText(form.amountYuan),
+      scopeKey: form.scopeKey || null,
+      payload: {
+        scopeKey: form.scopeKey,
+        receivedOn: form.receivedOn,
+        openingTreatment: form.openingTreatment,
+        receiptCategory: form.receiptCategory,
+        sourceLabel: form.sourceLabel,
+        payerName: form.payerName,
+        amountYuan: form.amountYuan,
+        evidenceReference: form.evidenceReference,
+        note: form.note,
+        savedOpeningTreatment: form.openingTreatment,
+        savedAnchorAsOfDate: selectedAccountMeta.value?.asOfDate ?? null
+      },
+      attachments: evidenceFile.value
+        ? [{ slotKey: "evidence", fileId: evidenceFile.value.id }]
+        : []
+    };
+  },
+  applyDraft: async (draft) => {
+    const data = draft.payload ?? {};
+    const warnings: string[] = [];
+    const accounts = options.value?.accounts ?? [];
+    const savedScopeKey = readDraftString(data, "scopeKey");
+    if (savedScopeKey) {
+      if (accounts.some((acc) => acc.scopeKey === savedScopeKey)) {
+        form.scopeKey = savedScopeKey;
+      } else {
+        form.scopeKey = "";
+        warnings.push("原草稿所选入账资金账户已失效或不在当前可用列表，请重新选择账户");
+      }
+    } else {
+      form.scopeKey = "";
+    }
+
+    const savedCategory = readDraftString(data, "receiptCategory", "legacy_project_collection");
+    if (categoryOptions.value.some((opt) => opt.value === savedCategory)) {
+      form.receiptCategory = savedCategory as CompanyPoolReceiptCategory;
+    } else {
+      form.receiptCategory = "legacy_project_collection";
+      warnings.push("原草稿所选收款类别已调整，请重新确认收款类别");
+    }
+
+    form.receivedOn = readDraftString(data, "receivedOn", chinaDateOnly());
+    form.sourceLabel = readDraftString(data, "sourceLabel");
+    form.payerName = readDraftString(data, "payerName");
+    form.amountYuan = readDraftString(data, "amountYuan");
+    form.evidenceReference = readDraftString(data, "evidenceReference");
+    form.note = readDraftString(data, "note");
+    form.confirmationPassword = "";
+    evidenceFile.value = extractDraftAttachmentMeta(draft.attachments, "evidence");
+
+    const savedTreatment = readDraftString(
+      data,
+      "savedOpeningTreatment",
+      readDraftString(data, "openingTreatment", "post_opening_add")
+    );
+    if (savedTreatment === "included_in_opening" || savedTreatment === "post_opening_add") {
+      form.openingTreatment = savedTreatment;
+    }
+
+    await nextTick();
+
+    const currentAsOfDate = selectedAccountMeta.value?.asOfDate ?? null;
+    const savedAnchorAsOfDate = readDraftString(data, "savedAnchorAsOfDate");
+    if (
+      (savedTreatment === "included_in_opening" || savedTreatment === "post_opening_add") &&
+      form.openingTreatment !== savedTreatment
+    ) {
+      warnings.push(
+        `原草稿保存时的余额口径为「${formatReceiptOpeningTreatmentLabel(savedTreatment)}」，因账户最近余额核对日（${currentAsOfDate ?? "未登记"}）推进或权限变化，已自动调整为「${formatReceiptOpeningTreatmentLabel(form.openingTreatment)}」，请核对后再提交`
+      );
+    } else if (savedAnchorAsOfDate && currentAsOfDate && savedAnchorAsOfDate !== currentAsOfDate) {
+      warnings.push(
+        `入账账户最近余额核对日已由 ${savedAnchorAsOfDate} 更新为 ${currentAsOfDate}，请复核到账日期与余额口径`
+      );
+    }
+    if (openingPolicy.datePolicyError.value) {
+      warnings.push(`当前草稿日期或口径存在限制：${openingPolicy.datePolicyError.value}`);
+    }
+    draftRecheckWarnings.value = warnings;
+  }
+});
+
+async function handleManualSaveDraft() {
+  const saved = await formDraft.saveDraft();
+  if (saved) {
+    toastSuccess("草稿已保存");
+  }
+}
+
+async function resetFormForNextEntry() {
+  const preservedScopeKey = form.scopeKey;
+  form.scopeKey = preservedScopeKey;
+  form.receivedOn = chinaDateOnly();
+  form.openingTreatment = selectedAccount.value?.allowedOpeningTreatments?.includes("post_opening_add")
+    ? "post_opening_add"
+    : "included_in_opening";
+  form.receiptCategory = "legacy_project_collection";
+  form.sourceLabel = "";
+  form.payerName = "";
+  form.amountYuan = "";
+  form.evidenceReference = "";
+  form.note = "";
+  form.confirmationPassword = "";
+  form.idempotencyKey = crypto.randomUUID();
+  evidenceFile.value = null;
+  stagedEvidenceFiles.value = [];
+  draftRecheckWarnings.value = [];
+  submitError.value = "";
+  await nextTick();
+}
+
+async function handleSaveDraftAndStartNext() {
+  if (submitting.value || uploading.value || formDraft.status.value === "conflict") return;
+  const result = await formDraft.saveDraftAndStartNext(resetFormForNextEntry);
+  notifySaveDraftAndStartNextResult(result, {
+    errorMessage: formDraft.errorMessage.value
+  });
+}
+
 async function uploadCompanyPoolReceiptEvidenceWithCapability(
   file: File,
   idempotencyKey: string
@@ -185,6 +337,16 @@ async function registerCompanyPoolReceiptWithCapability(
   const operationAllowed = capability.canCreate;
   if (!operationAllowed) throw new Error("当前岗位无权办理统筹资金入账登记");
   return registerCompanyPoolReceipt(payload);
+}
+
+async function updateCompanyPoolReceiptDraftWithCapability(
+  id: string,
+  payload: Parameters<typeof updateCompanyPoolReceiptDraft>[1]
+) {
+  const capability = await fetchCompanyPoolReceiptDetail(id);
+  const operationAllowed = capability.canEditDraft;
+  if (!operationAllowed) throw new Error("当前单据状态或岗位不允许编辑草稿");
+  return updateCompanyPoolReceiptDraft(id, payload);
 }
 
 async function resubmitCompanyPoolReceiptWithCapability(
@@ -222,6 +384,66 @@ async function handleEvidenceFilesChange(files: UploadFile[]) {
 function clearEvidenceFile() {
   evidenceFile.value = null;
   stagedEvidenceFiles.value = [];
+}
+
+function formatCentsToPlainYuan(amountCents: string, fallbackYuan: string): string {
+  if (/^\d+$/u.test(amountCents)) {
+    const cents = BigInt(amountCents);
+    return `${cents / 100n}.${(cents % 100n).toString().padStart(2, "0")}`;
+  }
+  return fallbackYuan;
+}
+
+async function saveEntityDraft() {
+  if (!isEntityDraft.value || !editId.value) return;
+  submitError.value = "";
+  if (!form.scopeKey) {
+    submitError.value = "请选择入账资金账户";
+    return;
+  }
+  if (!form.sourceLabel.trim()) {
+    submitError.value = "请填写老项目名称或资金说明";
+    return;
+  }
+  if (!form.payerName.trim()) {
+    submitError.value = "请填写付款方名称";
+    return;
+  }
+  if (!form.amountYuan.trim()) {
+    submitError.value = "请填写入账金额";
+    return;
+  }
+  if (!form.evidenceReference.trim()) {
+    submitError.value = "请填写实际到账核对依据说明";
+    return;
+  }
+
+  savingEntityDraft.value = true;
+  try {
+    const updated = await updateCompanyPoolReceiptDraftWithCapability(editId.value, {
+      expectedRevision: editRevision.value,
+      scopeKey: form.scopeKey,
+      openingTreatment: form.openingTreatment,
+      receiptCategory: form.receiptCategory,
+      sourceLabel: form.sourceLabel.trim(),
+      payerName: form.payerName.trim(),
+      amountYuan: form.amountYuan.trim(),
+      receivedOn: form.receivedOn,
+      evidenceReference: form.evidenceReference.trim(),
+      evidenceFileId: evidenceFile.value?.id ?? null,
+      note: form.note.trim() || null
+    });
+    editRevision.value = updated.revision;
+    editStatus.value = updated.status;
+    editCanEditDraft.value = Boolean(updated.canEditDraft);
+    initialFormSnapshot.value = serializeFormSnapshot();
+    broadcastWorkItemsMutated(auth.user?.id, `/company-pool-receipts/${updated.id}/draft`);
+    toastSuccess("草稿已保存");
+  } catch (failure) {
+    submitError.value = formatUnknownApiError(failure, "统筹资金入账草稿保存失败");
+  } finally {
+    savingEntityDraft.value = false;
+  }
 }
 
 async function submit() {
@@ -268,6 +490,7 @@ async function submit() {
         note: form.note.trim() || null
       });
       unsavedGuard.markSubmitted();
+      broadcastWorkItemsMutated(auth.user?.id, `/company-pool-receipts/${updated.id}/resubmit`);
       toastSuccess("已修改并重新提交财务主管复核");
       await router.replace(
         `/资金账户/统筹资金入账/${encodeURIComponent(updated.id)}`
@@ -293,6 +516,8 @@ async function submit() {
       confirmationPassword: form.confirmationPassword.trim() || undefined,
       idempotencyKey: form.idempotencyKey
     });
+    form.confirmationPassword = "";
+    await formDraft.consumeDraft();
     unsavedGuard.markSubmitted();
     toastSuccess(
       res.status === "confirmed"
@@ -318,6 +543,8 @@ onMounted(async () => {
       const detail = await fetchCompanyPoolReceiptDetail(editId.value);
       editRevision.value = detail.revision;
       editCode.value = detail.code;
+      editStatus.value = detail.status;
+      editCanEditDraft.value = Boolean(detail.canEditDraft);
       returnReasonBanner.value = detail.returnReason ?? "";
       form.scopeKey = detail.scopeKey;
       form.receivedOn = detail.receivedOn;
@@ -325,20 +552,26 @@ onMounted(async () => {
       form.receiptCategory = detail.receiptCategory;
       form.sourceLabel = detail.sourceLabel;
       form.payerName = detail.payerName;
-      form.amountYuan = detail.amountYuan;
+      form.amountYuan = formatCentsToPlainYuan(detail.amountCents, detail.amountYuan);
       form.evidenceReference = detail.evidenceReference;
       form.note = detail.note ?? "";
       evidenceFile.value = detail.evidenceFile;
       initialFormSnapshot.value = serializeFormSnapshot();
     } else {
-      const qScope = readSingleRouteQuery(route.query, "scopeKey");
-      if (
-        qScope &&
-        options.value.accounts.some((acc) => acc.scopeKey === qScope)
-      ) {
-        form.scopeKey = qScope;
-      } else if (options.value.accounts.length > 0) {
-        form.scopeKey = options.value.accounts[0].scopeKey;
+      const queryDraftId = readSingleRouteQuery(route.query, "draftId");
+      if (queryDraftId) {
+        await formDraft.restoreFromDraftId(queryDraftId);
+      } else {
+        const qScope = readSingleRouteQuery(route.query, "scopeKey");
+        if (
+          qScope &&
+          options.value.accounts.some((acc) => acc.scopeKey === qScope)
+        ) {
+          form.scopeKey = qScope;
+        } else if (options.value.accounts.length > 0) {
+          form.scopeKey = options.value.accounts[0].scopeKey;
+        }
+        formDraft.markBaseline();
       }
     }
   } catch (failure) {
@@ -350,21 +583,39 @@ onMounted(async () => {
     loading.value = false;
   }
 });
+
+watch(
+  () => readSingleRouteQuery(route.query, "draftId"),
+  (queryDraftId) => {
+    if (loading.value || isResubmit.value || !queryDraftId) return;
+    if (queryDraftId === formDraft.draftId.value) return;
+    void formDraft.restoreFromDraftId(queryDraftId);
+  }
+);
 </script>
 
 <template>
   <JgActionPageShell
     :title="
-      isResubmit
-        ? `修改重提统筹资金入账（${editCode}）`
-        : '系统外老项目回款 / 公司统筹自有资金入账'
+      isEntityDraft
+        ? `编辑统筹资金入账草稿（${editCode}）`
+        : isResubmit
+          ? `修改重提统筹资金入账（${editCode}）`
+          : '系统外老项目回款 / 公司统筹自有资金入账'
     "
     subtitle="核对日后实收实时增加目标账户余额并形成公司统筹资金池批次（全站合同款/报销/零星采购全可用）；绝不产生外部借款待还本金，绝不计入系统内新项目利润。"
     back-label="返回资金账户"
     @back="router.push('/资金账户?tab=company-pool-receipts')"
   >
     <t-alert
-      v-if="returnReasonBanner"
+      v-if="isEntityDraft"
+      theme="info"
+      class="section-alert"
+      title="当前处于草稿编辑状态"
+      message="您可随时点击「保存草稿」暂存本次修改，或确认无误后点击「重新提交复核」提交财务主管复核。"
+    />
+    <t-alert
+      v-if="!isEntityDraft && returnReasonBanner"
       theme="warning"
       class="section-alert"
       :message="`退回原因：${returnReasonBanner}`"
@@ -373,6 +624,19 @@ onMounted(async () => {
     <t-alert v-if="submitError" theme="error" class="section-alert" :message="submitError" />
 
     <t-loading :loading="loading">
+      <JgFormDraftBar
+        v-if="!loading && !loadError && !isResubmit"
+        :draft="formDraft"
+        :disabled="submitting || uploading"
+        class="section-alert"
+      />
+      <t-alert
+        v-if="draftRecheckWarnings.length"
+        theme="warning"
+        class="section-alert"
+        title="草稿恢复后已按最新账户核对日复检，请确认后再提交"
+        :message="draftRecheckWarnings.join('；')"
+      />
       <t-card :bordered="true">
         <t-form label-align="top" @submit="submit">
           <div class="form-grid">
@@ -525,23 +789,60 @@ onMounted(async () => {
 
           <div class="submit-row">
             <t-button
+              type="button"
               variant="outline"
+              :disabled="submitting"
               @click="router.push('/资金账户?tab=company-pool-receipts')"
             >
               取消
             </t-button>
             <t-button
+              v-if="!isResubmit"
+              type="button"
+              variant="outline"
+              theme="primary"
+              :loading="formDraft.status.value === 'saving'"
+              :disabled="submitting || uploading || formDraft.status.value === 'conflict'"
+              @click="handleManualSaveDraft"
+            >
+              保存草稿
+            </t-button>
+            <t-button
+              v-if="!isResubmit"
+              type="button"
+              variant="outline"
+              :loading="formDraft.status.value === 'saving'"
+              :disabled="submitting || uploading || formDraft.status.value === 'conflict'"
+              @click="handleSaveDraftAndStartNext"
+            >
+              存稿并录下一笔
+            </t-button>
+            <t-button
+              v-if="isEntityDraft && editCanEditDraft"
+              type="button"
+              variant="outline"
+              theme="primary"
+              :loading="savingEntityDraft"
+              :disabled="submitting || uploading || savingEntityDraft"
+              @click="saveEntityDraft"
+            >
+              保存草稿
+            </t-button>
+            <t-button
               theme="primary"
               type="submit"
               :loading="submitting"
+              :disabled="submitting || uploading || savingEntityDraft"
               data-testid="company-pool-submit-btn"
             >
               {{
-                isResubmit
-                  ? "保存并重新提交复核"
-                  : willDirectConfirm
-                    ? "密码确认并一步生效入账"
-                    : "提交财务主管复核"
+                isEntityDraft
+                  ? "重新提交复核"
+                  : isResubmit
+                    ? "保存并重新提交复核"
+                    : willDirectConfirm
+                      ? "密码确认并一步生效入账"
+                      : "提交财务主管复核"
               }}
             </t-button>
           </div>

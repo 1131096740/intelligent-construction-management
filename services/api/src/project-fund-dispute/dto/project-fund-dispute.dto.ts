@@ -174,3 +174,47 @@ export class DeleteProjectFundDisputeDraftDto {
   @Min(1, { message: "草稿版本必须是正整数" })
   expectedRevision!: number;
 }
+
+export class ProjectFundDisputeWithdrawDto {
+  @IsOptional()
+  @IsInt({ message: "预期版本必须是整数" })
+  @Min(1, { message: "预期版本必须是正整数" })
+  expectedRevision?: number;
+
+  @IsOptional()
+  @IsString({ message: "预期摘要指纹必须是文本" })
+  @MaxLength(128, { message: "预期摘要指纹超出长度限制" })
+  expectedFingerprint?: string;
+
+  @IsOptional()
+  @IsString({ message: "幂等键必须是文本" })
+  @MaxLength(128, { message: "幂等键超出长度限制" })
+  idempotencyKey?: string;
+
+  @IsOptional()
+  @IsString({ message: "撤回原因必须是文本" })
+  @MaxLength(1000, { message: "撤回原因超出长度限制" })
+  reason?: string;
+}
+
+export class ProjectFundDisputeAbandonDto {
+  @IsOptional()
+  @IsInt({ message: "预期版本必须是整数" })
+  @Min(1, { message: "预期版本必须是正整数" })
+  expectedRevision?: number;
+
+  @IsOptional()
+  @IsString({ message: "预期摘要指纹必须是文本" })
+  @MaxLength(128, { message: "预期摘要指纹超出长度限制" })
+  expectedFingerprint?: string;
+
+  @IsOptional()
+  @IsString({ message: "幂等键必须是文本" })
+  @MaxLength(128, { message: "幂等键超出长度限制" })
+  idempotencyKey?: string;
+
+  @IsOptional()
+  @IsString({ message: "放弃原因必须是文本" })
+  @MaxLength(1000, { message: "放弃原因超出长度限制" })
+  reason?: string;
+}

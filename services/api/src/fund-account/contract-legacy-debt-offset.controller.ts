@@ -3,6 +3,7 @@ import {
   Controller,
   Get,
   Param,
+  Patch,
   Post,
   Query,
   UploadedFile,
@@ -26,7 +27,9 @@ import {
   ListContractLegacyDebtOffsetsQueryDto,
   ResubmitContractLegacyDebtOffsetDto,
   ReturnContractLegacyDebtOffsetDto,
-  ReverseContractLegacyDebtOffsetDto
+  ReverseContractLegacyDebtOffsetDto,
+  UpdateContractLegacyDebtOffsetDraftDto,
+  WithdrawContractLegacyDebtOffsetDto
 } from "./contract-legacy-debt-offset.dto";
 import { ContractLegacyDebtOffsetService } from "./contract-legacy-debt-offset.service";
 
@@ -156,6 +159,40 @@ export class ContractLegacyDebtOffsetController {
     return this.offsets.returnRecord(actor.id, id, body);
   }
 
+  @Post(":id/withdraw")
+  @RequireGlobalPositions(
+    "comprehensive_director",
+    "comprehensive_staff",
+    "contract_director",
+    "contract_staff",
+    "finance_staff",
+    "finance_director"
+  )
+  withdraw(
+    @Param("id") id: string,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Body() body: WithdrawContractLegacyDebtOffsetDto = new WithdrawContractLegacyDebtOffsetDto()
+  ) {
+    return this.offsets.withdraw(actor.id, id, body);
+  }
+
+  @Patch(":id/draft")
+  @RequireGlobalPositions(
+    "comprehensive_director",
+    "comprehensive_staff",
+    "contract_director",
+    "contract_staff",
+    "finance_staff",
+    "finance_director"
+  )
+  updateDraft(
+    @Param("id") id: string,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Body() body: UpdateContractLegacyDebtOffsetDraftDto
+  ) {
+    return this.offsets.updateDraft(actor.id, id, body);
+  }
+
   @Post(":id/resubmit")
   @RequireGlobalPositions(
     "comprehensive_director",
@@ -185,7 +222,7 @@ export class ContractLegacyDebtOffsetController {
   cancel(
     @Param("id") id: string,
     @CurrentUser() actor: AuthenticatedUser,
-    @Body() body: CancelContractLegacyDebtOffsetDto
+    @Body() body: CancelContractLegacyDebtOffsetDto = new CancelContractLegacyDebtOffsetDto()
   ) {
     return this.offsets.cancel(actor.id, id, body);
   }

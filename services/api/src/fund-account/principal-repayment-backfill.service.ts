@@ -78,10 +78,17 @@ import {
   ResubmitPrincipalRepaymentBackfillDto,
   ReturnPrincipalRepaymentBackfillDto,
   ReversePrincipalRepaymentBackfillDto,
+  UpdatePrincipalRepaymentBackfillDraftDto,
+  WithdrawPrincipalRepaymentBackfillDto,
   type PrincipalRepaymentContributorKind,
   type PrincipalRepaymentOpeningTreatment,
   type PrincipalRepaymentPaymentChannel
 } from "./principal-repayment-backfill.dto";
+
+const BACKFILL_STATUS_LABELS: Readonly<Record<string, string>> = {
+  ...PRINCIPAL_REPAYMENT_STATUS_LABELS,
+  draft: "草稿"
+};
 
 type Tx = Prisma.TransactionClient;
 
@@ -1008,6 +1015,332 @@ export class PrincipalRepaymentBackfillService {
     );
   }
 
+  async withdraw(
+    actorId: string,
+    recordId: string,
+    input: WithdrawPrincipalRepaymentBackfillDto = {}
+  ) {
+    const id = recordId.trim();
+    if (!id) throw new BadRequestException("请提供有效的已归还本金补录单据编号");
+
+    return withSerializableRetry(
+      this.prisma,
+      async (tx) => {
+        const roles = await this.activeRoles(tx, actorId);
+        const header = await tx.principalRepaymentBackfillRecord.findUnique({
+          where: { id },
+          select: { id: true, contributorKey: true }
+        });
+        if (!header) throw new NotFoundException("已归还本金补录记录不存在");
+
+        await acquireContributorLock(tx, header.contributorKey);
+        await tx.$queryRaw(
+          Prisma.sql`SELECT id FROM public."PrincipalRepaymentBackfillRecord" WHERE id = ${id} FOR UPDATE`
+        );
+
+        const existing = await tx.principalRepaymentBackfillRecord.findUnique({
+          where: { id }
+        });
+        if (!existing) throw new NotFoundException("已归还本金补录记录不存在");
+        if (existing.createdByUserId !== actorId) {
+          throw new ForbiddenException("仅原提交人可以撤回待复核的已归还本金补录单据");
+        }
+        if (existing.status !== "pending_review") {
+          throw new ConflictException("只有待财务主管复核状态的补录记录允许撤回");
+        }
+
+        const reason = input.reason?.trim() || input.note?.trim() || null;
+
+        await tx.principalRepaymentBackfillRecord.update({
+          where: { id: existing.id },
+          data: {
+            status: "draft"
+          }
+        });
+
+        await this.audit.record(tx, {
+          actorUserId: actorId,
+          action: "fund_account.principal_repayment_backfill.withdraw",
+          businessType: "principal_repayment_backfill_record",
+          businessId: existing.id,
+          metadata: {
+            code: existing.code,
+            revision: existing.revision,
+            reason
+          }
+        });
+
+        const updated = await tx.principalRepaymentBackfillRecord.findUniqueOrThrow({
+          where: { id: existing.id },
+          include: DETAIL_INCLUDE
+        });
+        const [contexts, snapshot] = await Promise.all([
+          updated.accountId
+            ? this.loadAccountReversalContexts(tx, [updated.accountId], actorId, roles)
+            : Promise.resolve(new Map()),
+          loadSingleContributorRollingSnapshot(tx, updated.contributorKey)
+        ]);
+        return this.formatRowView(
+          updated,
+          actorId,
+          roles,
+          updated.accountId ? contexts.get(updated.accountId) : undefined,
+          snapshot.ledger
+        );
+      },
+      { label: "principal_repayment_backfill.withdraw", rethrowRawOnExhausted: true }
+    );
+  }
+
+  async updateDraft(
+    actorId: string,
+    recordId: string,
+    input: UpdatePrincipalRepaymentBackfillDraftDto
+  ) {
+    const id = recordId.trim();
+    if (!id) throw new BadRequestException("请提供有效的已归还本金补录单据编号");
+    const normalized = this.normalizeCommonFields(input);
+
+    return withSerializableRetry(
+      this.prisma,
+      async (tx) => {
+        const roles = await this.activeRoles(tx, actorId);
+        if (!roles.some((role) => PRINCIPAL_REPAYMENT_WRITE_ROLES.includes(role))) {
+          throw new ForbiddenException("当前账号无权编辑已归还本金补录草稿");
+        }
+
+        const header = await tx.principalRepaymentBackfillRecord.findUnique({
+          where: { id },
+          select: { id: true, contributorKey: true }
+        });
+        if (!header) throw new NotFoundException("已归还本金补录记录不存在");
+
+        const contributor = await this.resolveContributor(tx, normalized.contributor);
+        await acquireContributorLocksInOrder(tx, [header.contributorKey, contributor.contributorKey]);
+
+        await tx.$queryRaw(
+          Prisma.sql`SELECT id FROM public."PrincipalRepaymentBackfillRecord" WHERE id = ${id} FOR UPDATE`
+        );
+
+        const existing = await tx.principalRepaymentBackfillRecord.findUnique({
+          where: { id }
+        });
+        if (!existing) throw new NotFoundException("已归还本金补录记录不存在");
+        if (existing.createdByUserId !== actorId) {
+          throw new ForbiddenException("仅原制单人可以编辑已归还本金补录草稿");
+        }
+        if (existing.status !== "draft") {
+          throw new ConflictException("只有草稿状态的补录记录允许编辑保存草稿");
+        }
+        if (input.expectedRevision !== undefined && existing.revision !== input.expectedRevision) {
+          throw new ConflictException("单据版本已变化，请刷新后重试");
+        }
+
+        let account: {
+          id: string;
+          scopeKey: string;
+          kind: "public_cash" | "company";
+          companyEntityId: string | null;
+          company: { id: string; isActive: boolean; name: string } | null;
+          publicCashCustody: { currentCustodianId: string } | null;
+        } | null = null;
+
+        if (normalized.paymentChannel !== "external_channel") {
+          const found = await tx.registeredFundAccount.findUnique({
+            where: { scopeKey: normalized.scopeKey! },
+            include: {
+              company: { select: { id: true, isActive: true, name: true } },
+              publicCashCustody: { select: { currentCustodianId: true } }
+            }
+          });
+          if (!found || (found.kind === "company" && !found.company?.isActive)) {
+            throw new ConflictException("所选系统资金账户不存在或已停用");
+          }
+          await tx.$queryRaw(
+            Prisma.sql`SELECT id FROM public."RegisteredFundAccount" WHERE id = ${found.id} FOR UPDATE`
+          );
+          account = {
+            id: found.id,
+            scopeKey: found.scopeKey,
+            kind: found.kind as "public_cash" | "company",
+            companyEntityId: found.companyEntityId,
+            company: found.company,
+            publicCashCustody: found.publicCashCustody
+          };
+        }
+
+        const isCustodian =
+          account?.kind === "public_cash" &&
+          resolvePublicCashCustodianFlag(
+            roles,
+            account.publicCashCustody?.currentCustodianId,
+            actorId,
+            false
+          );
+
+        resolvePrincipalBackfillCreateGovernance({
+          paymentChannel: normalized.paymentChannel,
+          openingTreatment: normalized.openingTreatment,
+          roles,
+          isCustodian
+        });
+
+        let currentRegistration: Awaited<ReturnType<typeof this.loadAccountSnapshot>>["current"] = null;
+        if (account) {
+          const snapshot = await this.loadAccountSnapshot(tx, account.id);
+          currentRegistration = snapshot.current;
+
+          validatePrincipalBackfillChannelAndDatePolicy({
+            paymentChannel: normalized.paymentChannel,
+            openingTreatment: normalized.openingTreatment,
+            paidOn: normalized.paidOn,
+            scopeKey: normalized.scopeKey,
+            externalChannelLabel: normalized.externalChannelLabel,
+            expectedRegistrationId: normalized.expectedRegistrationId,
+            sourceAllocations: normalized.sourceAllocations,
+            amountYuan: normalized.amountYuan,
+            systemAccountKind: account.kind,
+            anchorAsOfDate: currentRegistration?.asOfDate ?? null,
+            currentBalanceKnown: currentRegistration?.balanceYuan != null,
+            hasPendingCorrection: snapshot.hasPendingCorrection,
+            isResubmit: true,
+            previousOpeningTreatment:
+              existing.openingTreatment as PrincipalRepaymentOpeningTreatment
+          });
+
+          if (normalized.openingTreatment === "post_opening_deduct") {
+            if (!currentRegistration || currentRegistration.id !== normalized.expectedRegistrationId) {
+              throw new ConflictException("所选资金账户余额登记版本已变化，请刷新后重试");
+            }
+            await this.assertSourceAllocationsAvailable(
+              tx,
+              currentRegistration,
+              normalized.amountYuan,
+              normalized.normalizedAllocations
+            );
+          }
+        } else {
+          validatePrincipalBackfillChannelAndDatePolicy({
+            paymentChannel: normalized.paymentChannel,
+            openingTreatment: normalized.openingTreatment,
+            paidOn: normalized.paidOn,
+            scopeKey: normalized.scopeKey,
+            externalChannelLabel: normalized.externalChannelLabel,
+            expectedRegistrationId: normalized.expectedRegistrationId,
+            sourceAllocations: normalized.sourceAllocations,
+            amountYuan: normalized.amountYuan,
+            isResubmit: true,
+            previousOpeningTreatment:
+              existing.openingTreatment as PrincipalRepaymentOpeningTreatment
+          });
+        }
+
+        if (normalized.evidenceFileId) {
+          await assertFundVoucherFileBindable({
+            tx,
+            files: this.files,
+            fileId: normalized.evidenceFileId,
+            actorUserId: actorId,
+            receiptLabel: "已归还本金补录",
+            keepExistingFileId: existing.evidenceFileId,
+            excludeSelf: { table: "PrincipalRepaymentBackfillRecord", id: existing.id }
+          });
+        }
+
+        const payloadFingerprint = this.buildPayloadFingerprint({
+          draftOf: existing.id,
+          revision: existing.revision,
+          ...normalized
+        });
+        const accountNameSnapshot = account
+          ? account.kind === "public_cash"
+            ? "公共现金"
+            : account.company?.name ?? account.scopeKey
+          : null;
+
+        if (typeof tx.principalRepaymentBackfillSourceAllocation?.deleteMany === "function") {
+          await tx.principalRepaymentBackfillSourceAllocation.deleteMany({
+            where: { backfillId: existing.id }
+          });
+        }
+        if (
+          normalized.openingTreatment === "post_opening_deduct" &&
+          normalized.normalizedAllocations.length > 0 &&
+          typeof tx.principalRepaymentBackfillSourceAllocation?.createMany === "function"
+        ) {
+          await tx.principalRepaymentBackfillSourceAllocation.createMany({
+            data: normalized.normalizedAllocations.map((line) => ({
+              id: randomUUID(),
+              backfillId: existing.id,
+              sourceBatchId: line.sourceBatchId,
+              amountYuan: line.amountYuan
+            }))
+          });
+        }
+
+        await tx.principalRepaymentBackfillRecord.update({
+          where: { id: existing.id },
+          data: {
+            status: "draft",
+            contributorKey: contributor.contributorKey,
+            contributorKind: contributor.contributorKind,
+            contributorId: contributor.contributorId,
+            contributorNameSnapshot: contributor.contributorNameSnapshot,
+            amountYuan: normalized.amountYuan,
+            paidOn: normalized.paidOn,
+            paymentChannel: normalized.paymentChannel,
+            openingTreatment: normalized.openingTreatment,
+            anchorAsOfDate: currentRegistration?.asOfDate ?? null,
+            accountId: account?.id ?? null,
+            scopeKey: account?.scopeKey ?? null,
+            accountNameSnapshot,
+            companyEntityId: account?.companyEntityId ?? null,
+            externalChannelLabel: normalized.externalChannelLabel,
+            thirdPartyPayeeEnabled: normalized.thirdPartyPayee.thirdPartyPayeeEnabled,
+            actualPayeeName: normalized.thirdPartyPayee.actualPayeeName,
+            thirdPartyPayeeBasis: normalized.thirdPartyPayee.thirdPartyPayeeBasis,
+            evidenceReference: normalized.evidenceReference,
+            evidenceFileId: normalized.evidenceFileId,
+            note: normalized.note,
+            payloadFingerprint
+          }
+        });
+
+        await this.audit.record(tx, {
+          actorUserId: actorId,
+          action: "fund_account.principal_repayment_backfill.update_draft",
+          businessType: "principal_repayment_backfill_record",
+          businessId: existing.id,
+          metadata: {
+            code: existing.code,
+            revision: existing.revision,
+            contributorKey: contributor.contributorKey,
+            allocationCount: normalized.normalizedAllocations.length
+          }
+        });
+
+        const updated = await tx.principalRepaymentBackfillRecord.findUniqueOrThrow({
+          where: { id: existing.id },
+          include: DETAIL_INCLUDE
+        });
+        const [contexts, snapshot] = await Promise.all([
+          updated.accountId
+            ? this.loadAccountReversalContexts(tx, [updated.accountId], actorId, roles)
+            : Promise.resolve(new Map()),
+          loadSingleContributorRollingSnapshot(tx, updated.contributorKey)
+        ]);
+        return this.formatRowView(
+          updated,
+          actorId,
+          roles,
+          updated.accountId ? contexts.get(updated.accountId) : undefined,
+          snapshot.ledger
+        );
+      },
+      { label: "principal_repayment_backfill.update_draft", rethrowRawOnExhausted: true }
+    );
+  }
+
   async resubmit(actorId: string, recordId: string, input: ResubmitPrincipalRepaymentBackfillDto) {
     const id = recordId.trim();
     if (!id) throw new BadRequestException("请提供有效的已归还本金补录单据编号");
@@ -1039,11 +1372,11 @@ export class PrincipalRepaymentBackfillService {
           where: { id }
         });
         if (!existing) throw new NotFoundException("已归还本金补录记录不存在");
-        if (existing.status !== "returned") {
-          throw new ConflictException("只有已退回状态的补录记录允许修改重提");
-        }
         if (existing.createdByUserId !== actorId) {
-          throw new ForbiddenException("仅原制单人可以修改重提被退回的补录记录");
+          throw new ForbiddenException("仅原制单人可以修改重提补录记录");
+        }
+        if (existing.status !== "returned" && existing.status !== "draft") {
+          throw new ConflictException("只有草稿或已退回状态的补录记录允许修改重提");
         }
         if (existing.revision !== input.expectedRevision) {
           throw new ConflictException("单据版本已变化，请刷新后重试");
@@ -1172,6 +1505,12 @@ export class PrincipalRepaymentBackfillService {
             : account.company?.name ?? account.scopeKey
           : null;
 
+        if (typeof tx.principalRepaymentBackfillSourceAllocation?.deleteMany === "function") {
+          await tx.principalRepaymentBackfillSourceAllocation.deleteMany({
+            where: { backfillId: existing.id }
+          });
+        }
+
         await tx.principalRepaymentBackfillRecord.update({
           where: { id: existing.id },
           data: {
@@ -1238,12 +1577,20 @@ export class PrincipalRepaymentBackfillService {
     );
   }
 
-  async cancel(actorId: string, recordId: string, input: CancelPrincipalRepaymentBackfillDto) {
+  async cancel(
+    actorId: string,
+    recordId: string,
+    input: CancelPrincipalRepaymentBackfillDto = {}
+  ) {
     const id = recordId.trim();
-    const cancelReason = input.cancelReason?.trim() ?? "";
-    if (!id || !cancelReason) {
-      throw new BadRequestException("请提供有效的单据编号和作废放弃原因");
+    if (!id) {
+      throw new BadRequestException("请提供有效的单据编号");
     }
+    const cancelReason =
+      input.cancelReason?.trim() ||
+      input.reason?.trim() ||
+      input.note?.trim() ||
+      "发起人放弃补录草稿";
 
     return withSerializableRetry(
       this.prisma,
@@ -1268,14 +1615,20 @@ export class PrincipalRepaymentBackfillService {
           where: { id }
         });
         if (!existing) throw new NotFoundException("已归还本金补录记录不存在");
-        if (existing.status !== "returned") {
-          throw new ConflictException("只有已退回状态的补录记录可以作废放弃");
-        }
         if (existing.createdByUserId !== actorId) {
-          throw new ForbiddenException("仅原制单人可以作废放弃被退回的补录记录");
+          throw new ForbiddenException("仅原制单人可以作废放弃补录记录");
         }
-        if (existing.revision !== input.expectedRevision) {
+        if (existing.status !== "returned" && existing.status !== "draft") {
+          throw new ConflictException("只有草稿或已退回状态的补录记录可以作废放弃");
+        }
+        if (input.expectedRevision !== undefined && existing.revision !== input.expectedRevision) {
           throw new ConflictException("单据版本已变化，请刷新后重试");
+        }
+
+        if (typeof tx.principalRepaymentBackfillSourceAllocation?.deleteMany === "function") {
+          await tx.principalRepaymentBackfillSourceAllocation.deleteMany({
+            where: { backfillId: existing.id }
+          });
         }
 
         await tx.principalRepaymentBackfillRecord.update({
@@ -2063,9 +2416,7 @@ export class PrincipalRepaymentBackfillService {
       id: row.id,
       code: row.code,
       status,
-      statusLabel:
-        PRINCIPAL_REPAYMENT_STATUS_LABELS[status as keyof typeof PRINCIPAL_REPAYMENT_STATUS_LABELS] ??
-        status,
+      statusLabel: BACKFILL_STATUS_LABELS[status] ?? status,
       revision: row.revision,
       contributorKey: row.contributorKey,
       contributorKind: row.contributorKind,
@@ -2127,8 +2478,10 @@ export class PrincipalRepaymentBackfillService {
       reversalReason: row.reversalReason,
       canConfirm: status === "pending_review" && isFinanceDirector,
       canReturn: status === "pending_review" && isFinanceDirector,
-      canResubmit: status === "returned" && row.createdByUserId === actorId,
-      canCancel: status === "returned" && row.createdByUserId === actorId,
+      canWithdraw: status === "pending_review" && row.createdByUserId === actorId,
+      canEditDraft: status === "draft" && row.createdByUserId === actorId,
+      canResubmit: (status === "returned" || status === "draft") && row.createdByUserId === actorId,
+      canCancel: (status === "returned" || status === "draft") && row.createdByUserId === actorId,
       canReverse,
       reversalBlockedReason,
       currentAccountRegistrationId: accountContext?.currentConfirmed?.id ?? null,

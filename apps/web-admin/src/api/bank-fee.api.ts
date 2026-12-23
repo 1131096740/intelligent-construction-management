@@ -3,17 +3,18 @@ import type {
   BankFeeEntryMode,
   BankFeeOpeningTreatment,
   BankFeeSourceBusinessType,
-  BankFeeStatus
+  BankFeeStatus as SharedBankFeeStatus
 } from "@jiangkong/shared-domain";
 import { apiFetch } from "./api-fetch";
 import { extractApiErrorMessage, extractResponseRequestId } from "./error-message";
+
+export type BankFeeStatus = SharedBankFeeStatus | "draft";
 
 export type {
   BankFeeCategory,
   BankFeeEntryMode,
   BankFeeOpeningTreatment,
-  BankFeeSourceBusinessType,
-  BankFeeStatus
+  BankFeeSourceBusinessType
 };
 
 export interface BankFeeEvidenceFile {
@@ -90,6 +91,8 @@ export interface BankFeeSourceAllocationView {
 export interface BankFeeAvailableActions {
   canConfirm: boolean;
   canReturn: boolean;
+  canWithdraw: boolean;
+  canEditDraft: boolean;
   canResubmit: boolean;
   canCancel: boolean;
   canReverse: boolean;
@@ -242,8 +245,27 @@ export interface RegisterBankFeeInput {
   confirmationPassword?: string;
 }
 
+export interface WithdrawBankFeeInput {
+  expectedRevision?: number;
+  reason?: string | null;
+  note?: string | null;
+}
+
+export interface UpdateBankFeeDraftInput {
+  expectedRevision?: number;
+  scopeKey: string;
+  openingTreatment?: BankFeeOpeningTreatment;
+  feeCategory: BankFeeCategory;
+  amountYuan: string;
+  occurredOn: string;
+  evidenceReference: string;
+  evidenceFileId?: string | null;
+  note?: string | null;
+  feeSourceAllocations?: BankFeeSourceAllocationInput[];
+}
+
 export interface ResubmitBankFeeInput {
-  expectedRevision: number;
+  expectedRevision?: number;
   scopeKey: string;
   openingTreatment?: BankFeeOpeningTreatment;
   feeCategory: BankFeeCategory;
@@ -267,8 +289,8 @@ export interface ReturnBankFeeInput {
 }
 
 export interface CancelBankFeeInput {
-  expectedRevision: number;
-  cancelReason: string;
+  expectedRevision?: number;
+  cancelReason?: string | null;
 }
 
 export interface ReverseBankFeeInput {
@@ -422,6 +444,34 @@ export async function returnBankFee(
       body: JSON.stringify(input)
     }),
     "银行扣费退回失败，请刷新后重试"
+  );
+}
+
+export async function withdrawBankFee(
+  id: string,
+  input: WithdrawBankFeeInput = {}
+): Promise<BankFeeRecord> {
+  return parseJsonOrThrow<BankFeeRecord>(
+    await apiFetch(`/bank-fees/${encodeURIComponent(id)}/withdraw`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input)
+    }),
+    "银行扣费撤回失败，请刷新后重试"
+  );
+}
+
+export async function updateBankFeeDraft(
+  id: string,
+  input: UpdateBankFeeDraftInput
+): Promise<BankFeeRecord> {
+  return parseJsonOrThrow<BankFeeRecord>(
+    await apiFetch(`/bank-fees/${encodeURIComponent(id)}/draft`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input)
+    }),
+    "银行扣费草稿保存失败，请核对后重试"
   );
 }
 

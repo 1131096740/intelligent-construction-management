@@ -1,8 +1,26 @@
 <script setup lang="ts">
-type Action = "edit" | "submit" | "attest" | "confirm" | "return" | "increase";
+type Action =
+  | "edit"
+  | "submit"
+  | "withdraw"
+  | "abandon"
+  | "attest"
+  | "confirm"
+  | "return"
+  | "increase";
+
+export interface CashRestrictionEntryActionFlags {
+  edit: boolean;
+  submit: boolean;
+  withdraw?: boolean;
+  abandon?: boolean;
+  attest: boolean;
+  confirm: boolean;
+  return: boolean;
+}
 
 withDefaults(defineProps<{
-  actions: Record<Exclude<Action, "increase">, boolean>;
+  actions: CashRestrictionEntryActionFlags;
   canAppend: boolean;
   canDeleteDraft?: boolean;
   showViewDetail?: boolean;
@@ -45,6 +63,20 @@ const emit = defineEmits<{ select: [action: Action]; delete: []; "view-detail": 
         删除草稿
       </t-button>
     </t-popconfirm>
+    <t-popconfirm
+      v-if="actions.abandon"
+      theme="warning"
+      content="确认放弃此草稿？放弃后记录将归档为已放弃且不可再提交。"
+      @confirm="emit('select', 'abandon')"
+    >
+      <t-button
+        :size="size"
+        variant="text"
+        theme="danger"
+      >
+        放弃
+      </t-button>
+    </t-popconfirm>
     <t-button
       v-if="actions.submit"
       :size="size"
@@ -52,6 +84,15 @@ const emit = defineEmits<{ select: [action: Action]; delete: []; "view-detail": 
       @click="emit('select', 'submit')"
     >
       提交
+    </t-button>
+    <t-button
+      v-if="actions.withdraw"
+      :size="size"
+      variant="text"
+      theme="warning"
+      @click="emit('select', 'withdraw')"
+    >
+      撤回
     </t-button>
     <t-button
       v-if="actions.attest"

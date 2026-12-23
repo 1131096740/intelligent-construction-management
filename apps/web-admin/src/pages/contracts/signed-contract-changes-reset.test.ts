@@ -6,20 +6,28 @@ import ts from "typescript";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as sharedDomain from "@jiangkong/shared-domain";
 import {
+  abandonSignedContractChangeDraft,
   fetchSignedContractChanges,
+  resubmitSignedContractChangeDraft,
   reviewSignedContractChange,
   submitSignedContractChange,
-  uploadPrivateFile
+  updateSignedContractChangeDraft,
+  uploadPrivateFile,
+  withdrawSignedContractChange
 } from "../../api/core-flow-read.api";
 import * as errorMessageModule from "../../api/error-message";
 import * as moneyModule from "../../lib/money";
 import * as balanceWarningModule from "./signed-change-balance";
 
 const coreFlowReadApi = {
+  abandonSignedContractChangeDraft,
   fetchSignedContractChanges,
+  resubmitSignedContractChangeDraft,
   reviewSignedContractChange,
   submitSignedContractChange,
-  uploadPrivateFile
+  updateSignedContractChangeDraft,
+  uploadPrivateFile,
+  withdrawSignedContractChange
 };
 
 function compileClientSignedChanges(): Vue.Component {
@@ -35,6 +43,9 @@ function compileClientSignedChanges(): Vue.Component {
     "@jiangkong/shared-domain": sharedDomain,
     "../../api/error-message": errorMessageModule,
     "../../components/ApprovalProgressPanel.vue": { default: defineComponent({ setup: () => () => h("div") }) },
+    "../../components/ApprovalWithdrawDialog.vue": { default: defineComponent({ setup: () => () => h("div") }) },
+    "../../app/work-item-sync": { broadcastWorkItemsMutated: vi.fn() },
+    "../../auth/auth.store": { useAuthStore: () => ({ user: { id: "user-1" } }) },
     "../../components/JgInlineFileGallery.vue": { default: defineComponent({ setup: () => () => h("div") }) },
     "../../lib/feedback-toast": { toastSuccess: vi.fn() },
     "../../lib/money": moneyModule,

@@ -41,7 +41,8 @@ import type {
   AuthorityLifecycleDto,
   CreateAffiliateClearingAuthorityDto,
   CreateAssignedWageAuthorityLineDto,
-  CreateGuaranteeObligationVersionDto
+  CreateGuaranteeObligationVersionDto,
+  WithdrawAffiliateClearingAuthorityDto
 } from "./affiliate-clearing-authority.dto";
 
 type AuthorityTx = Prisma.TransactionClient;
@@ -915,6 +916,62 @@ export class AffiliateClearingAuthorityService {
   async returnAuthority(actorUserId: string, authorityId: string, input: AuthorityLifecycleDto) {
     const reason = requiredText(input.reason, "退回原因不能为空");
     return this.transition(actorUserId, authorityId, input, "returned", reason);
+  }
+
+  async withdrawAuthority(
+    actorUserId: string,
+    authorityId: string,
+    input?: WithdrawAffiliateClearingAuthorityDto
+  ) {
+    const rawReason = typeof input?.reason === "string" ? input.reason.trim() : "";
+    if (rawReason.length > 500) {
+      throw new BadRequestException("撤回原因不能超过 500 字");
+    }
+    const reason = rawReason || null;
+    const identity = await this.resolveIdentity(
+      actorUserId,
+      input?.delegatorUserId,
+      "clearing.submit",
+      "clearing_authority",
+      authorityId
+    );
+    return this.serializable(async (tx) => {
+      if (typeof tx.$queryRaw === "function") {
+        await tx.$queryRaw(Prisma.sql`
+          SELECT "id" FROM "AffiliateClearingAuthorityVersion" WHERE "id" = ${authorityId} FOR UPDATE
+        `);
+      }
+      const authority = await tx.affiliateClearingAuthorityVersion.findUnique({ where: { id: authorityId } });
+      if (!authority) throw new NotFoundException("权威版本不存在，请刷新后重试");
+      await assertProjectAllowsClearingAuthority(tx, authority.projectId);
+      if (authority.status !== "submitted") {
+        throw new ConflictException("只有已提交待复核的清算核定版本可以撤回；已确认或草稿版本不可撤回");
+      }
+      const submitterId = authority.submittedByUserId ?? authority.createdByUserId;
+      if (submitterId !== identity.actualUserId) {
+        throw new ForbiddenException("仅原提交发起人本人可撤回该施工企业清算核定版本");
+      }
+      const updated = await tx.affiliateClearingAuthorityVersion.update({
+        where: { id: authority.id },
+        data: {
+          status: "draft",
+          submittedByUserId: null,
+          submittedAt: null,
+          returnReason: reason
+        }
+      });
+      await this.audit.record(tx, {
+        action: `${AUTHORITY_ACTION_PREFIX}.withdraw`,
+        actorUserId: identity.actualUserId,
+        businessType: "affiliate_clearing_authority",
+        businessId: authority.id,
+        metadata: {
+          authoritySnapshotRef: authority.authoritySnapshotRef,
+          reason
+        }
+      });
+      return this.publicAuthority(updated);
+    });
   }
 
   async resolveCaseSelection(

@@ -6,8 +6,10 @@ import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decora
 import { stripUndefinedDtoFields } from "../validation/dto-input-helpers";
 import {
   DeleteProjectFundDisputeDraftDto,
+  ProjectFundDisputeAbandonDto,
   ProjectFundDisputeDraftDto,
-  ProjectFundDisputeTransitionDto
+  ProjectFundDisputeTransitionDto,
+  ProjectFundDisputeWithdrawDto
 } from "./dto/project-fund-dispute.dto";
 import { ProjectFundDisputeService } from "./project-fund-dispute.service";
 
@@ -44,6 +46,30 @@ export class ProjectFundDisputeController {
   ) {
     return this.disputes.transition(
       { ...stripUndefinedDtoFields(command), entryId },
+      { userId: user.id }
+    );
+  }
+
+  @Post("entries/:entryId/withdraw")
+  withdrawEntry(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("entryId") entryId: string,
+    @Body() body: ProjectFundDisputeWithdrawDto
+  ) {
+    return this.disputes.withdrawEntry(
+      { ...stripUndefinedDtoFields(body), entryId },
+      { userId: user.id }
+    );
+  }
+
+  @Post("entries/:entryId/abandon")
+  abandonEntry(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("entryId") entryId: string,
+    @Body() body: ProjectFundDisputeAbandonDto
+  ) {
+    return this.disputes.abandonEntry(
+      { ...stripUndefinedDtoFields(body), entryId },
       { userId: user.id }
     );
   }

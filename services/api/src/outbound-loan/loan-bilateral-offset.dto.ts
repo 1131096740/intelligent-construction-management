@@ -88,11 +88,29 @@ export class ReturnLoanBilateralOffsetDto {
   returnReason!: string;
 }
 
+export class WithdrawLoanBilateralOffsetDto {
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  expectedRevision!: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  reason?: string;
+}
+
 export class ResubmitLoanBilateralOffsetDto {
   @Type(() => Number)
   @IsInt()
   @Min(1)
   expectedRevision!: number;
+
+  @IsOptional()
+  @IsString()
+  @MinLength(3)
+  @MaxLength(200)
+  counterpartyKey?: string;
 
   @IsString()
   @MinLength(1)
@@ -124,16 +142,18 @@ export class ResubmitLoanBilateralOffsetDto {
   keepExistingEvidenceFile?: boolean;
 }
 
+export class SaveLoanBilateralOffsetDraftDto extends ResubmitLoanBilateralOffsetDto {}
+
 export class CancelLoanBilateralOffsetDto {
   @Type(() => Number)
   @IsInt()
   @Min(1)
   expectedRevision!: number;
 
+  @IsOptional()
   @IsString()
-  @MinLength(1)
   @MaxLength(1000)
-  cancelReason!: string;
+  cancelReason?: string;
 }
 
 export class ReverseLoanBilateralOffsetDto {

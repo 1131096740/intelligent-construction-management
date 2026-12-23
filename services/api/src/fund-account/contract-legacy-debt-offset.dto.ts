@@ -10,9 +10,15 @@ import {
   Min
 } from "class-validator";
 import {
-  FUND_RECEIPT_STATUSES,
-  type FundReceiptStatus
+  FUND_RECEIPT_STATUSES
 } from "./fund-receipt-opening-policy";
+
+export const CONTRACT_LEGACY_DEBT_OFFSET_STATUSES = [
+  "draft",
+  ...FUND_RECEIPT_STATUSES
+] as const;
+export type ContractLegacyDebtOffsetStatus =
+  (typeof CONTRACT_LEGACY_DEBT_OFFSET_STATUSES)[number];
 
 export const CONTRACT_LEGACY_DEBT_OFFSET_SOURCE_KINDS = [
   "inside_contract",
@@ -55,8 +61,8 @@ export class ListContractLegacyDebtOffsetsQueryDto {
   legacyProjectName?: string;
 
   @IsOptional()
-  @IsIn(FUND_RECEIPT_STATUSES)
-  status?: FundReceiptStatus;
+  @IsIn(CONTRACT_LEGACY_DEBT_OFFSET_STATUSES)
+  status?: ContractLegacyDebtOffsetStatus;
 
   @IsOptional()
   @IsIn(["true", "false"])
@@ -234,16 +240,105 @@ export class ReturnContractLegacyDebtOffsetDto {
   returnReason!: string;
 }
 
-export class CancelContractLegacyDebtOffsetDto {
+export class WithdrawContractLegacyDebtOffsetDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  reason?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  note?: string;
+}
+
+export class UpdateContractLegacyDebtOffsetDraftDto {
+  @IsOptional()
   @Type(() => Number)
   @IsInt()
   @Min(1)
-  expectedRevision!: number;
+  expectedRevision?: number;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(80)
+  projectId!: string;
+
+  @IsIn(CONTRACT_LEGACY_DEBT_OFFSET_SOURCE_KINDS)
+  sourceKind!: ContractLegacyDebtOffsetSourceKind;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  contractId?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  affiliateContractFactId?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  linkedCompanyEntityId?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  supplierName?: string | null;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(160)
+  legacyProjectName!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(32)
+  amountYuan!: string;
+
+  @Matches(/^\d{4}-\d{2}-\d{2}$/u, {
+    message: "核销发生日期格式需为 YYYY-MM-DD"
+  })
+  occurredOn!: string;
 
   @IsString()
   @IsNotEmpty()
   @MaxLength(500)
-  cancelReason!: string;
+  evidenceReference!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  evidenceFileId?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  note?: string | null;
+}
+
+export class CancelContractLegacyDebtOffsetDto {
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  expectedRevision?: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  cancelReason?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  reason?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  note?: string;
 }
 
 export class ReverseContractLegacyDebtOffsetDto {

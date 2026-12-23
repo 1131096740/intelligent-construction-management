@@ -3,6 +3,7 @@ import {
   Controller,
   Get,
   Param,
+  Patch,
   Post,
   Query,
   UploadedFile,
@@ -21,7 +22,9 @@ import {
   ListPrincipalRepaymentBackfillsQueryDto,
   ResubmitPrincipalRepaymentBackfillDto,
   ReturnPrincipalRepaymentBackfillDto,
-  ReversePrincipalRepaymentBackfillDto
+  ReversePrincipalRepaymentBackfillDto,
+  UpdatePrincipalRepaymentBackfillDraftDto,
+  WithdrawPrincipalRepaymentBackfillDto
 } from "./principal-repayment-backfill.dto";
 import { PrincipalRepaymentBackfillService } from "./principal-repayment-backfill.service";
 
@@ -129,6 +132,26 @@ export class PrincipalRepaymentBackfillController {
     return this.backfills.returnRecord(actor.id, id, body);
   }
 
+  @Post(":id/withdraw")
+  @RequireGlobalPositions("comprehensive_director", "finance_staff", "finance_director")
+  withdraw(
+    @Param("id") id: string,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Body() body: WithdrawPrincipalRepaymentBackfillDto = new WithdrawPrincipalRepaymentBackfillDto()
+  ) {
+    return this.backfills.withdraw(actor.id, id, body);
+  }
+
+  @Patch(":id/draft")
+  @RequireGlobalPositions("comprehensive_director", "finance_staff", "finance_director")
+  updateDraft(
+    @Param("id") id: string,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Body() body: UpdatePrincipalRepaymentBackfillDraftDto
+  ) {
+    return this.backfills.updateDraft(actor.id, id, body);
+  }
+
   @Post(":id/resubmit")
   @RequireGlobalPositions("comprehensive_director", "finance_staff", "finance_director")
   resubmit(
@@ -144,7 +167,7 @@ export class PrincipalRepaymentBackfillController {
   cancel(
     @Param("id") id: string,
     @CurrentUser() actor: AuthenticatedUser,
-    @Body() body: CancelPrincipalRepaymentBackfillDto
+    @Body() body: CancelPrincipalRepaymentBackfillDto = new CancelPrincipalRepaymentBackfillDto()
   ) {
     return this.backfills.cancel(actor.id, id, body);
   }

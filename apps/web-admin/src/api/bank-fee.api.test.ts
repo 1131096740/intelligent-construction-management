@@ -12,7 +12,9 @@ import {
   resubmitBankFee,
   returnBankFee,
   reverseBankFee,
-  uploadBankFeeEvidenceFile
+  updateBankFeeDraft,
+  uploadBankFeeEvidenceFile,
+  withdrawBankFee
 } from "./bank-fee.api";
 
 function jsonResponse(payload: unknown, status = 200) {
@@ -150,6 +152,16 @@ describe("bank-fee.api", () => {
 
     await confirmBankFee("bf-1", { expectedRevision: 1, reviewNote: "核对无误", idempotencyKey: "c-1" });
     await returnBankFee("bf-1", { expectedRevision: 1, returnReason: "摘要不完整" });
+    await withdrawBankFee("bf-1", { expectedRevision: 1, reason: "金额重核" });
+    await updateBankFeeDraft("bf-1", {
+      expectedRevision: 1,
+      scopeKey: "company:co-1",
+      openingTreatment: "included_in_opening",
+      feeCategory: "other",
+      amountYuan: "18.00",
+      occurredOn: "2026-12-01",
+      evidenceReference: "草稿修订"
+    });
     await resubmitBankFee("bf-1", {
       expectedRevision: 1,
       scopeKey: "company:co-1",
@@ -170,10 +182,14 @@ describe("bank-fee.api", () => {
     expect(spy.mock.calls.map((c) => c[0])).toEqual([
       "/bank-fees/bf-1/confirm",
       "/bank-fees/bf-1/return",
+      "/bank-fees/bf-1/withdraw",
+      "/bank-fees/bf-1/draft",
       "/bank-fees/bf-1/resubmit",
       "/bank-fees/bf-1/cancel",
       "/bank-fees/bf-1/reversals"
     ]);
+    expect(spy.mock.calls[2]?.[1]?.method).toBe("POST");
+    expect(spy.mock.calls[3]?.[1]?.method).toBe("PATCH");
   });
 
   it("maps array validation errors into BankFeeApiError with definiteNoWrite flag", async () => {

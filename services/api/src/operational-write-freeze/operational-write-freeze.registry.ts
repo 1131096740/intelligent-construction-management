@@ -173,11 +173,17 @@ export const PROJECT_NON_FINANCE_WRITE_ACTIONS: ReadonlySet<string> = new Set([
   "ProjectController.confirmOwnerContract",
   "ProjectController.returnOwnerContract",
   "ProjectController.withdrawOwnerContract",
+  "ProjectController.updateOwnerContractDraft",
+  "ProjectController.resubmitOwnerContract",
+  "ProjectController.abandonOwnerContract",
   "ProjectController.voidOwnerContract",
   "ProjectController.recordOwnerContractSupplement",
   "ProjectController.confirmOwnerContractSupplement",
   "ProjectController.returnOwnerContractSupplement",
   "ProjectController.withdrawOwnerContractSupplement",
+  "ProjectController.updateOwnerContractSupplementDraft",
+  "ProjectController.resubmitOwnerContractSupplement",
+  "ProjectController.abandonOwnerContractSupplement",
   "ProjectController.voidOwnerContractSupplement"
 ]);
 

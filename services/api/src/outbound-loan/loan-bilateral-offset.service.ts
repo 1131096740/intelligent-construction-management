@@ -28,10 +28,7 @@ import {
 } from "../file/uploaded-file";
 import { nextDailySequentialCode } from "../fund-account/fund-account-code";
 import { currentFundCompanyRoles } from "../fund-account/fund-account-duty";
-import {
-  assertFundVoucherFileBindable,
-  FUND_RECEIPT_STATUS_LABELS
-} from "../fund-account/fund-receipt-opening-policy";
+import { assertFundVoucherFileBindable } from "../fund-account/fund-receipt-opening-policy";
 import { RegisteredBalanceDecimal } from "../payment/registered-payment-funding";
 import {
   loadInboundRollingDataWithBilateralOffsets,
@@ -44,14 +41,18 @@ import {
   ListLoanBilateralOffsetsQueryDto,
   ResubmitLoanBilateralOffsetDto,
   ReturnLoanBilateralOffsetDto,
-  ReverseLoanBilateralOffsetDto
+  ReverseLoanBilateralOffsetDto,
+  SaveLoanBilateralOffsetDraftDto,
+  WithdrawLoanBilateralOffsetDto
 } from "./loan-bilateral-offset.dto";
 import {
   normalizePositiveOutboundLoanAmountYuan,
+  OUTBOUND_LOAN_DUAL_TRACK_STATUS_LABELS,
   OUTBOUND_LOAN_LEDGER_READ_ROLES
 } from "./outbound-loan-policy";
 import {
   acquireContributorLock,
+  acquireContributorLocksInOrder,
   loadAllOutboundLoanRollingData,
   loadSingleOutboundLoanRollingSnapshot
 } from "./outbound-loan-rolling-ledger";
@@ -663,12 +664,13 @@ export class LoanBilateralOffsetService {
     }
   }
 
-  async resubmit(actorId: string, recordId: string, input: ResubmitLoanBilateralOffsetDto) {
+  async withdraw(
+    actorId: string,
+    recordId: string,
+    input: WithdrawLoanBilateralOffsetDto
+  ) {
     const id = requiredTrimmedText(recordId, "请提供有效的双向互抵单据编号");
-    const amountYuan = normalizePositiveOutboundLoanAmountYuan(input.amountYuan, "双向互抵金额");
-    const offsetOn = normalizeOffsetOn(input.offsetOn);
-    const basisText = requiredTrimmedText(input.basisText, "请填写双方往来互抵依据");
-    const note = optionalTrimmedText(input.note);
+    const reason = optionalTrimmedText(input?.reason) ?? "发起人主动撤回";
 
     try {
       return await withSerializableRetry(
@@ -676,7 +678,7 @@ export class LoanBilateralOffsetService {
         async (tx) => {
           const roles = await this.activeRoles(tx, actorId);
           if (!roles.some((role) => LOAN_BILATERAL_OFFSET_WRITE_ROLES.includes(role))) {
-            throw new ForbiddenException("仅财务主管或出纳可修改重提双向互抵单据");
+            throw new ForbiddenException("仅财务主管或出纳可撤回双向显式互抵单据");
           }
 
           const header = await tx.loanBilateralOffsetRecord.findUnique({
@@ -694,23 +696,259 @@ export class LoanBilateralOffsetService {
             where: { id },
             include: DETAIL_INCLUDE
           });
+          if (existing.createdByUserId !== actorId) {
+            throw new ForbiddenException("仅原提交经办人可撤回待复核的双向互抵单据");
+          }
+          if (existing.status === "confirmed") {
+            throw new ConflictException("该双向互抵单据已复核生效，不可撤回");
+          }
+          if (existing.status !== "pending_review") {
+            throw new ConflictException("仅待复核状态的双向互抵单据可以撤回");
+          }
+          if (existing.revision !== input.expectedRevision) {
+            throw new ConflictException("双向互抵单据版本已变化，请刷新后再撤回");
+          }
+
+          const updated = await tx.loanBilateralOffsetRecord.update({
+            where: { id: existing.id },
+            data: {
+              status: "draft"
+            },
+            include: DETAIL_INCLUDE
+          });
+
+          await this.audit.record(tx, {
+            actorUserId: actorId,
+            action: "loan_bilateral_offset.withdraw",
+            businessType: LOAN_BILATERAL_OFFSET_BUSINESS_TYPE,
+            businessId: updated.id,
+            metadata: {
+              code: updated.code,
+              revision: updated.revision,
+              counterpartyKey: updated.counterpartyKey,
+              previousStatus: existing.status,
+              nextStatus: "draft",
+              reason
+            }
+          });
+
+          return this.formatRecordView(updated, actorId, roles);
+        },
+        { label: "loan_bilateral_offset.withdraw", rethrowRawOnExhausted: true }
+      );
+    } catch (error) {
+      translateBilateralConstraintError(error);
+    }
+  }
+
+  async saveDraft(
+    actorId: string,
+    recordId: string,
+    input: SaveLoanBilateralOffsetDraftDto
+  ) {
+    const id = requiredTrimmedText(recordId, "请提供有效的双向互抵单据编号");
+    const amountYuan = normalizePositiveOutboundLoanAmountYuan(input.amountYuan, "双向互抵金额");
+    const offsetOn = normalizeOffsetOn(input.offsetOn);
+    const basisText = requiredTrimmedText(input.basisText, "请填写双方往来互抵依据");
+    const note = optionalTrimmedText(input.note);
+    const requestedCounterpartyKey = optionalTrimmedText(input.counterpartyKey);
+
+    try {
+      return await withSerializableRetry(
+        this.prisma,
+        async (tx) => {
+          const roles = await this.activeRoles(tx, actorId);
+          if (!roles.some((role) => LOAN_BILATERAL_OFFSET_WRITE_ROLES.includes(role))) {
+            throw new ForbiddenException("仅财务主管或出纳可编辑双向互抵草稿");
+          }
+
+          const header = await tx.loanBilateralOffsetRecord.findUnique({
+            where: { id },
+            select: { id: true, counterpartyKey: true }
+          });
+          if (!header) throw new NotFoundException("双向显式互抵单据不存在");
+
+          const nextCounterpartyKey = requestedCounterpartyKey ?? header.counterpartyKey;
+          if (nextCounterpartyKey.startsWith("company:")) {
+            throw new BadRequestException("我方公司间往来不可办理对外双向显式互抵");
+          }
+          let parsedKey: ReturnType<typeof parseOutboundLoanCounterpartyKey>;
+          try {
+            parsedKey = parseOutboundLoanCounterpartyKey(nextCounterpartyKey);
+          } catch (error) {
+            throw new BadRequestException(
+              error instanceof Error ? error.message : "互抵往来对象归集键格式不正确"
+            );
+          }
+
+          // Lock both old and new counterparty keys in strict sorted order to prevent deadlocks
+          await acquireContributorLocksInOrder(tx, [
+            header.counterpartyKey,
+            nextCounterpartyKey
+          ]);
+          await tx.$queryRaw(
+            Prisma.sql`SELECT id FROM public."LoanBilateralOffsetRecord" WHERE id = ${id} FOR UPDATE`
+          );
+
+          const existing = await tx.loanBilateralOffsetRecord.findUniqueOrThrow({
+            where: { id },
+            include: DETAIL_INCLUDE
+          });
+          if (existing.createdByUserId !== actorId) {
+            throw new ForbiddenException("仅原提交经办人可编辑双向互抵草稿");
+          }
+          if (existing.status !== "draft") {
+            throw new ConflictException("仅草稿状态的双向互抵单据支持直接保存草稿");
+          }
+          if (existing.revision !== input.expectedRevision) {
+            throw new ConflictException("双向互抵单据版本已变化，请刷新后再保存");
+          }
+
+          const { counterpartyName, counterpartyId } =
+            await this.assertBilateralCapacityInLock(tx, {
+              counterpartyKey: nextCounterpartyKey,
+              parsedKey,
+              amountYuan,
+              excludeBilateralOffsetId: existing.id
+            });
+
+          const evidenceFileId =
+            input.keepExistingEvidenceFile === true
+              ? existing.evidenceFileId
+              : optionalTrimmedText(input.evidenceFileId);
+          if (evidenceFileId) {
+            await assertFundVoucherFileBindable({
+              tx,
+              files: this.files,
+              fileId: evidenceFileId,
+              actorUserId: actorId,
+              receiptLabel: "双向显式互抵确认单",
+              keepExistingFileId: existing.evidenceFileId,
+              excludeSelf: { table: "LoanBilateralOffsetRecord", id: existing.id }
+            });
+          }
+
+          const nextRevision = existing.revision + 1;
+          const payloadFingerprint = sha256Hex({
+            draftOf: existing.id,
+            revision: nextRevision,
+            counterpartyKey: nextCounterpartyKey,
+            amountYuan,
+            offsetOn,
+            basisText,
+            note,
+            evidenceFileId
+          });
+
+          const updated = await tx.loanBilateralOffsetRecord.update({
+            where: { id: existing.id },
+            data: {
+              status: "draft",
+              revision: nextRevision,
+              counterpartyKey: nextCounterpartyKey,
+              counterpartyKind: parsedKey.borrowerKind,
+              counterpartyId,
+              counterpartyNameSnapshot: counterpartyName,
+              amountYuan,
+              offsetOn,
+              basisText,
+              note,
+              evidenceFileId,
+              payloadFingerprint
+            },
+            include: DETAIL_INCLUDE
+          });
+
+          await this.audit.record(tx, {
+            actorUserId: actorId,
+            action: "loan_bilateral_offset.draft.save",
+            businessType: LOAN_BILATERAL_OFFSET_BUSINESS_TYPE,
+            businessId: updated.id,
+            metadata: {
+              code: updated.code,
+              revision: updated.revision,
+              previousCounterpartyKey: existing.counterpartyKey,
+              counterpartyKey: updated.counterpartyKey,
+              amountYuan,
+              offsetOn
+            }
+          });
+
+          return this.formatRecordView(updated, actorId, roles);
+        },
+        { label: "loan_bilateral_offset.save_draft", rethrowRawOnExhausted: true }
+      );
+    } catch (error) {
+      translateBilateralConstraintError(error);
+    }
+  }
+
+  async resubmit(actorId: string, recordId: string, input: ResubmitLoanBilateralOffsetDto) {
+    const id = requiredTrimmedText(recordId, "请提供有效的双向互抵单据编号");
+    const amountYuan = normalizePositiveOutboundLoanAmountYuan(input.amountYuan, "双向互抵金额");
+    const offsetOn = normalizeOffsetOn(input.offsetOn);
+    const basisText = requiredTrimmedText(input.basisText, "请填写双方往来互抵依据");
+    const note = optionalTrimmedText(input.note);
+    const requestedCounterpartyKey = optionalTrimmedText(input.counterpartyKey);
+
+    try {
+      return await withSerializableRetry(
+        this.prisma,
+        async (tx) => {
+          const roles = await this.activeRoles(tx, actorId);
+          if (!roles.some((role) => LOAN_BILATERAL_OFFSET_WRITE_ROLES.includes(role))) {
+            throw new ForbiddenException("仅财务主管或出纳可修改重提双向互抵单据");
+          }
+
+          const header = await tx.loanBilateralOffsetRecord.findUnique({
+            where: { id },
+            select: { id: true, counterpartyKey: true }
+          });
+          if (!header) throw new NotFoundException("双向显式互抵单据不存在");
+
+          const nextCounterpartyKey = requestedCounterpartyKey ?? header.counterpartyKey;
+          if (nextCounterpartyKey.startsWith("company:")) {
+            throw new BadRequestException("我方公司间往来不可办理对外双向显式互抵");
+          }
+          let parsedKey: ReturnType<typeof parseOutboundLoanCounterpartyKey>;
+          try {
+            parsedKey = parseOutboundLoanCounterpartyKey(nextCounterpartyKey);
+          } catch (error) {
+            throw new BadRequestException(
+              error instanceof Error ? error.message : "互抵往来对象归集键格式不正确"
+            );
+          }
+
+          // Lock both old and new counterparty keys in strict sorted order to prevent deadlocks
+          await acquireContributorLocksInOrder(tx, [
+            header.counterpartyKey,
+            nextCounterpartyKey
+          ]);
+          await tx.$queryRaw(
+            Prisma.sql`SELECT id FROM public."LoanBilateralOffsetRecord" WHERE id = ${id} FOR UPDATE`
+          );
+
+          const existing = await tx.loanBilateralOffsetRecord.findUniqueOrThrow({
+            where: { id },
+            include: DETAIL_INCLUDE
+          });
           if (existing.revision !== input.expectedRevision) {
             throw new ConflictException("双向互抵单据版本已变化，请刷新后再提交");
           }
-          if (existing.status !== "returned") {
-            throw new ConflictException("仅已退回状态的双向互抵单据可以修改重提");
+          if (!["draft", "returned"].includes(existing.status)) {
+            throw new ConflictException("仅草稿或已退回状态的双向互抵单据可以修改重提");
           }
           if (existing.createdByUserId !== actorId) {
-            throw new ForbiddenException("仅原提交经办人可修改重提被退回的双向互抵单据");
+            throw new ForbiddenException("仅原提交经办人可修改重提该双向互抵单据");
           }
 
-          const parsedKey = parseOutboundLoanCounterpartyKey(existing.counterpartyKey);
-          await this.assertBilateralCapacityInLock(tx, {
-            counterpartyKey: existing.counterpartyKey,
-            parsedKey,
-            amountYuan,
-            excludeBilateralOffsetId: existing.id
-          });
+          const { counterpartyName, counterpartyId } =
+            await this.assertBilateralCapacityInLock(tx, {
+              counterpartyKey: nextCounterpartyKey,
+              parsedKey,
+              amountYuan,
+              excludeBilateralOffsetId: existing.id
+            });
 
           const evidenceFileId =
             input.keepExistingEvidenceFile === true
@@ -729,7 +967,7 @@ export class LoanBilateralOffsetService {
           }
 
           const payloadFingerprint = sha256Hex({
-            counterpartyKey: existing.counterpartyKey,
+            counterpartyKey: nextCounterpartyKey,
             amountYuan,
             offsetOn,
             basisText,
@@ -742,6 +980,10 @@ export class LoanBilateralOffsetService {
             data: {
               status: "pending_review",
               revision: existing.revision + 1,
+              counterpartyKey: nextCounterpartyKey,
+              counterpartyKind: parsedKey.borrowerKind,
+              counterpartyId,
+              counterpartyNameSnapshot: counterpartyName,
               amountYuan,
               offsetOn,
               basisText,
@@ -762,7 +1004,9 @@ export class LoanBilateralOffsetService {
             businessId: updated.id,
             metadata: {
               code: updated.code,
+              previousStatus: existing.status,
               revision: updated.revision,
+              previousCounterpartyKey: existing.counterpartyKey,
               counterpartyKey: updated.counterpartyKey,
               amountYuan,
               offsetOn
@@ -780,7 +1024,6 @@ export class LoanBilateralOffsetService {
 
   async cancel(actorId: string, recordId: string, input: CancelLoanBilateralOffsetDto) {
     const id = requiredTrimmedText(recordId, "请提供有效的双向互抵单据编号");
-    const cancelReason = requiredTrimmedText(input.cancelReason, "请填写作废放弃原因");
 
     try {
       return await withSerializableRetry(
@@ -788,7 +1031,7 @@ export class LoanBilateralOffsetService {
         async (tx) => {
           const roles = await this.activeRoles(tx, actorId);
           if (!roles.some((role) => LOAN_BILATERAL_OFFSET_WRITE_ROLES.includes(role))) {
-            throw new ForbiddenException("仅财务主管或出纳可作废放弃已退回的双向互抵单据");
+            throw new ForbiddenException("仅财务主管或出纳可作废放弃双向互抵单据");
           }
 
           const header = await tx.loanBilateralOffsetRecord.findUnique({
@@ -809,12 +1052,21 @@ export class LoanBilateralOffsetService {
           if (existing.revision !== input.expectedRevision) {
             throw new ConflictException("双向互抵单据版本已变化，请刷新后再操作");
           }
-          if (existing.status !== "returned") {
-            throw new ConflictException("仅已退回状态的双向互抵单据可以作废放弃");
+          if (!["draft", "returned"].includes(existing.status)) {
+            throw new ConflictException("仅草稿或已退回状态的双向互抵单据可以作废放弃");
           }
-          if (existing.createdByUserId !== actorId && !roles.includes("finance_director")) {
+          if (existing.status === "draft") {
+            if (existing.createdByUserId !== actorId) {
+              throw new ForbiddenException("仅原经办人可放弃双向互抵草稿");
+            }
+          } else if (existing.createdByUserId !== actorId && !roles.includes("finance_director")) {
             throw new ForbiddenException("仅原经办人或财务主管可作废放弃已退回的双向互抵单据");
           }
+
+          const cancelReason =
+            existing.status === "draft"
+              ? (optionalTrimmedText(input.cancelReason) ?? "制单人主动放弃草稿")
+              : requiredTrimmedText(input.cancelReason, "请填写作废放弃原因");
 
           const updated = await tx.loanBilateralOffsetRecord.update({
             where: { id: existing.id },
@@ -834,6 +1086,7 @@ export class LoanBilateralOffsetService {
             businessId: updated.id,
             metadata: {
               code: updated.code,
+              previousStatus: existing.status,
               counterpartyKey: updated.counterpartyKey,
               cancelReason
             }
@@ -1101,7 +1354,7 @@ export class LoanBilateralOffsetService {
       id: row.id,
       code: row.code,
       status,
-      statusLabel: FUND_RECEIPT_STATUS_LABELS[status] ?? status,
+      statusLabel: OUTBOUND_LOAN_DUAL_TRACK_STATUS_LABELS[status] ?? status,
       revision: row.revision,
       counterpartyKey: row.counterpartyKey,
       counterpartyKind: row.counterpartyKind,
@@ -1131,8 +1384,12 @@ export class LoanBilateralOffsetService {
       updatedAt: row.updatedAt,
       canConfirm: status === "pending_review" && isFinanceDirector,
       canReturn: status === "pending_review" && isFinanceDirector,
-      canResubmit: status === "returned" && isCreator,
-      canCancel: status === "returned" && (isCreator || isFinanceDirector),
+      canWithdraw: status === "pending_review" && isCreator,
+      canEditDraft: status === "draft" && isCreator,
+      canResubmit: (status === "draft" || status === "returned") && isCreator,
+      canCancel:
+        (status === "draft" && isCreator) ||
+        (status === "returned" && (isCreator || isFinanceDirector)),
       canReverse: status === "confirmed" && row.reversedAt === null && isFinanceDirector
     };
   }

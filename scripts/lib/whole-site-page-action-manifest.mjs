@@ -1,4 +1,5 @@
 import { COST_ATTRIBUTION_PAGE_ACTION_IDS, proveCostAttributionPageAction } from "./cost-attribution-page-action-proof.mjs";
+import { WAVE3_ROW_CAPABILITY_ACTION_IDS, proveWave3RowCapabilityAction } from "./wave3-row-capability-action-proof.mjs";
 import { HISTORY_EXPENSE_PAGE_ACTION_IDS, proveHistoryExpensePageAction } from "./history-expense-page-action-proof.mjs";
 import { PUBLIC_CASH_HANDOVER_ACTIONS, provePublicCashHandoverPageAction } from "./public-cash-handover-page-action-proof.mjs";
 import { TEMPORARY_CONTRACT_ADVANCE_PAGE_ACTION_IDS, proveTemporaryContractAdvancePageAction } from "./temporary-contract-advance-page-action-proof.mjs";
@@ -17139,7 +17140,7 @@ const recoveryAllowed = computed(() => {
   if (command.type === "register") return canTransferFrom(command.input.sourceScopeKey);
   const transfer = model.value?.transfers.find(row => row.id === command.transferId);
   if (!transfer) return false;
-  const fromOrigin = command.input.action === "resubmit" || command.input.action === "return";
+  const fromOrigin = command.input.action === "resubmit" || command.input.action === "return" || command.input.action === "withdraw" || command.input.action === "edit_draft" || command.input.action === "abandon" || command.input.action === "cancel";
   return canTransferFrom(fromOrigin ? transfer.sourceScopeKey : transfer.destinationScopeKey);
 });`,
   load: `async function load() {
@@ -17177,12 +17178,18 @@ const recoveryAllowed = computed(() => {
     }
     direction.value = null;
     selectedAction.value = null;
+    editingDraftTransfer.value = null;
+    withdrawTarget.value = null;
+    abandonTarget.value = null;
     if (result.kind === "unknown" || result.kind === "pending") {
       pending.value = result.command;
       return;
     }
     pending.value = null;
-    if (result.kind === "saved") notice.value = statusLabel[result.receipt.status];
+    if (result.kind === "saved") {
+      notice.value = statusLabel[result.receipt.status];
+      window.dispatchEvent(new CustomEvent("jg-work-items-sync"));
+    }
     emit("refreshAccounts");
     await load();
     if (result.kind === "superseded" && actorId.value === actor && viewRevision === openedView + 1 && !error.value) {
@@ -17894,6 +17901,7 @@ function proveBusinessActionPipeline({ action, wrapper, context }) {
   if (FUND_ADVANCE_ACTIONS.has(action.id)) return proveFundAdvancePageAction({ action, wrapper, context });
   if (FUND_TRANSFER_ACTIONS.has(action.id)) return proveFundTransferPageAction({ action, wrapper, context });
   const specializedProof = COST_ATTRIBUTION_PAGE_ACTION_IDS.has(action.id) ? proveCostAttributionPageAction :
+    WAVE3_ROW_CAPABILITY_ACTION_IDS.has(action.id) ? proveWave3RowCapabilityAction :
     HISTORY_EXPENSE_PAGE_ACTION_IDS.has(action.id) ? proveHistoryExpensePageAction :
     PUBLIC_CASH_HANDOVER_ACTIONS.has(action.id) ? provePublicCashHandoverPageAction :
     TEMPORARY_CONTRACT_ADVANCE_PAGE_ACTION_IDS.has(action.id) ? proveTemporaryContractAdvancePageAction :

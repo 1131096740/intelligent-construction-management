@@ -3,6 +3,7 @@ import { computed, onMounted, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import type { TableSort } from "tdesign-vue-next";
 
+import ApprovalWithdrawDialog, { type ApprovalWithdrawFact } from "../../components/ApprovalWithdrawDialog.vue";
 import BusinessMobileCards from "../../components/BusinessMobileCards.vue";
 import { useCompactViewport } from "../../composables/useCompactViewport";
 import JgPageHeader from "../../components/JgPageHeader.vue";
@@ -14,10 +15,14 @@ import JgResultState from "../../components/JgResultState.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
 import { formatUnknownApiError } from "../../api/error-message";
 import {
+  abandonFundMovement,
   fetchFundMovements,
+  submitFundMovement,
+  withdrawFundMovement,
   type FundMovementKind,
   type FundMovementListItem
 } from "../../api/fund-movement.api";
+import { toastSuccess } from "../../lib/feedback-toast";
 import type { PersonalTableSort } from "../../app/personal-table-preferences";
 import {
   useTablePreferences,
@@ -84,6 +89,10 @@ const route = useRoute();
 const rows = ref<FundMovementListItem[]>([]);
 const selectedMovement = ref<FundMovementListItem | null>(null);
 const loading = ref(false);
+const actionLoading = ref(false);
+const withdrawDialogVisible = ref(false);
+const withdrawTarget = ref<FundMovementListItem | null>(null);
+const withdrawError = ref("");
 const isCompact = useCompactViewport();
 const errorMessage = ref("");
 
@@ -174,7 +183,12 @@ function amount(value: string) {
 function kindLabel(kind: string) {
   return kindLabels[kind as FundMovementKind] ?? "资金移动";
 }
-function statusTone(status: string) {
+function statusLabelOf(row: FundMovementListItem): string {
+  if (row.isAbandoned) return "已放弃";
+  return statusLabels[row.status] ?? "待处理";
+}
+function statusTone(status: string, isAbandoned = false) {
+  if (isAbandoned) return "default" as const;
   return status === "confirmed" ? "success" as const : status === "review_returned" ? "warning" as const : "default" as const;
 }
 function dateTime(value: string) {
@@ -320,6 +334,116 @@ const mobileRows = computed(() => filteredAndSortedRows.value.map((row) => ({
   ],
   nextAction: "查看详情"
 })));
+
+const withdrawDialogFacts = computed<ApprovalWithdrawFact[]>(() => {
+  const target = withdrawTarget.value;
+  if (!target) return [];
+  return [
+    { label: "资金用途", value: kindLabel(target.kind), emphasis: true },
+    { label: "来源 / 受益项目", value: projectPairSummary(target) },
+    { label: "移动金额", value: amount(target.paymentAmountCents), emphasis: true }
+  ];
+});
+
+function openWithdrawDialog(row: FundMovementListItem) {
+  if (!row.canWithdraw || actionLoading.value) return;
+  withdrawTarget.value = row;
+  withdrawError.value = "";
+  withdrawDialogVisible.value = true;
+}
+
+async function withdrawFundMovementWithCapability(
+  movementId: string,
+  payload: Parameters<typeof withdrawFundMovement>[1]
+) {
+  const capability = await fetchFundMovements();
+  const target = capability.find((item) => item.id === movementId);
+  const operationAllowed = Boolean(target?.canWithdraw);
+  if (!operationAllowed) throw new Error("当前资金移动状态或岗位无权撤回");
+  return withdrawFundMovement(movementId, payload);
+}
+
+async function submitFundMovementWithCapability(
+  movementId: string,
+  payload: Parameters<typeof submitFundMovement>[1]
+) {
+  const capability = await fetchFundMovements();
+  const target = capability.find((item) => item.id === movementId);
+  const operationAllowed = Boolean(target?.canResubmit);
+  if (!operationAllowed) throw new Error("当前资金移动状态或岗位不允许重新提交");
+  return submitFundMovement(movementId, payload);
+}
+
+async function abandonFundMovementWithCapability(
+  movementId: string,
+  payload: Parameters<typeof abandonFundMovement>[1]
+) {
+  const capability = await fetchFundMovements();
+  const target = capability.find((item) => item.id === movementId);
+  const operationAllowed = Boolean(target?.canAbandon);
+  if (!operationAllowed) throw new Error("当前资金移动状态或岗位不允许放弃草稿");
+  return abandonFundMovement(movementId, payload);
+}
+
+async function handleWithdrawConfirm(reason: string) {
+  const target = withdrawTarget.value;
+  if (!target || actionLoading.value) return;
+  actionLoading.value = true;
+  withdrawError.value = "";
+  try {
+    await withdrawFundMovementWithCapability(target.id, {
+      expectedRevision: target.revision,
+      reason
+    });
+    withdrawDialogVisible.value = false;
+    withdrawTarget.value = null;
+    toastSuccess("已撤回资金移动至草稿，可重新提交或放弃");
+    await load();
+    if (selectedMovement.value?.id === target.id) {
+      selectedMovement.value = rows.value.find((item) => item.id === target.id) ?? null;
+    }
+  } catch (error) {
+    withdrawError.value = formatUnknownApiError(error, "撤回资金移动失败");
+  } finally {
+    actionLoading.value = false;
+  }
+}
+
+async function handleResubmit(row: FundMovementListItem) {
+  if (!row.canResubmit || actionLoading.value) return;
+  actionLoading.value = true;
+  errorMessage.value = "";
+  try {
+    await submitFundMovementWithCapability(row.id, { expectedRevision: row.revision });
+    toastSuccess("资金移动已重新提交待确认");
+    await load();
+    if (selectedMovement.value?.id === row.id) {
+      selectedMovement.value = rows.value.find((item) => item.id === row.id) ?? null;
+    }
+  } catch (error) {
+    errorMessage.value = formatUnknownApiError(error, "重新提交资金移动失败");
+  } finally {
+    actionLoading.value = false;
+  }
+}
+
+async function handleAbandon(row: FundMovementListItem) {
+  if (!row.canAbandon || actionLoading.value) return;
+  actionLoading.value = true;
+  errorMessage.value = "";
+  try {
+    await abandonFundMovementWithCapability(row.id, { expectedRevision: row.revision });
+    toastSuccess("资金移动草稿已放弃");
+    await load();
+    if (selectedMovement.value?.id === row.id) {
+      selectedMovement.value = rows.value.find((item) => item.id === row.id) ?? null;
+    }
+  } catch (error) {
+    errorMessage.value = formatUnknownApiError(error, "放弃资金移动草稿失败");
+  } finally {
+    actionLoading.value = false;
+  }
+}
 
 function openMovement(id: string) {
   selectedMovement.value = rows.value.find((row) => row.id === id) ?? null;
@@ -522,8 +646,8 @@ onMounted(() => void load());
             </template>
             <template #status="{ row }">
               <JgStatusTag
-                :label="statusLabels[row.status] ?? '待处理'"
-                :tone="statusTone(row.status)"
+                :label="statusLabelOf(row)"
+                :tone="statusTone(row.status, row.isAbandoned)"
               />
             </template>
             <template #createdAt="{ row }">
@@ -537,6 +661,40 @@ onMounted(() => void load());
                   label="查看原单"
                   :new-tab="true"
                 />
+                <t-button
+                  v-if="row.canWithdraw"
+                  variant="text"
+                  theme="warning"
+                  size="small"
+                  :disabled="actionLoading"
+                  @click="openWithdrawDialog(row)"
+                >
+                  撤回
+                </t-button>
+                <t-button
+                  v-if="row.canResubmit"
+                  variant="text"
+                  theme="primary"
+                  size="small"
+                  :disabled="actionLoading"
+                  @click="handleResubmit(row)"
+                >
+                  重提
+                </t-button>
+                <t-popconfirm
+                  v-if="row.canAbandon"
+                  content="确认放弃该资金移动草稿吗？放弃后将不可重新提交。"
+                  @confirm="handleAbandon(row)"
+                >
+                  <t-button
+                    variant="text"
+                    theme="danger"
+                    size="small"
+                    :disabled="actionLoading"
+                  >
+                    放弃
+                  </t-button>
+                </t-popconfirm>
                 <t-button
                   variant="text"
                   theme="primary"
@@ -595,7 +753,7 @@ onMounted(() => void load());
             >{{ sourceCodeText(selectedMovement) }}</span>
           </dd>
         </div>
-        <div><dt>状态</dt><dd>{{ statusLabels[selectedMovement.status] ?? "待处理" }}</dd></div>
+        <div><dt>状态</dt><dd>{{ statusLabelOf(selectedMovement) }}</dd></div>
         <div><dt>来源项目</dt><dd>{{ sourceProjectText(selectedMovement) }}</dd></div>
         <div><dt>受益项目</dt><dd>{{ beneficiaryProjectText(selectedMovement) }}</dd></div>
         <div><dt>来源公司</dt><dd>{{ sourceCompanyText(selectedMovement) }}</dd></div>
@@ -619,7 +777,54 @@ onMounted(() => void load());
           label="申请归还"
         />
       </p>
+      <div
+        v-if="selectedMovement.canWithdraw || selectedMovement.canResubmit || selectedMovement.canAbandon"
+        class="movement-dialog-actions"
+      >
+        <t-button
+          v-if="selectedMovement.canWithdraw"
+          theme="warning"
+          variant="outline"
+          :disabled="actionLoading"
+          @click="openWithdrawDialog(selectedMovement)"
+        >
+          撤回至草稿
+        </t-button>
+        <t-button
+          v-if="selectedMovement.canResubmit"
+          theme="primary"
+          :loading="actionLoading"
+          @click="handleResubmit(selectedMovement)"
+        >
+          重新提交确认
+        </t-button>
+        <t-popconfirm
+          v-if="selectedMovement.canAbandon"
+          content="确认放弃该资金移动草稿吗？放弃后将不可重新提交。"
+          @confirm="handleAbandon(selectedMovement)"
+        >
+          <t-button
+            theme="danger"
+            variant="outline"
+            :disabled="actionLoading"
+          >
+            放弃草稿
+          </t-button>
+        </t-popconfirm>
+      </div>
     </t-dialog>
+
+    <ApprovalWithdrawDialog
+      v-model:visible="withdrawDialogVisible"
+      title="撤回资金移动提交"
+      :facts="withdrawDialogFacts"
+      extra-hint="撤回后该笔资金移动将回到草稿状态，可重新提交确认或放弃。"
+      :loading="actionLoading"
+      :error="withdrawError"
+      confirm-text="确认撤回"
+      cancel-text="继续等待确认"
+      @confirm="handleWithdrawConfirm"
+    />
   </section>
 </template>
 
@@ -658,6 +863,7 @@ onMounted(() => void load());
 .movement-repayment { margin: 0; font-size: var(--jg-font-size-meta); }
 .movement-link { color: var(--jg-color-brand); }
 .movement-row-actions { display: inline-flex; align-items: center; gap: var(--jg-space-xs); white-space: nowrap; }
+.movement-dialog-actions { display: flex; flex-wrap: wrap; gap: var(--jg-space-sm); margin-top: var(--jg-space-md); }
 .movement-mobile-wrap { display: none; }
 .fund-movement-page__facts { display: grid; gap: var(--jg-space-sm); margin: 0; }
 .fund-movement-page__facts div { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--jg-space-sm); }

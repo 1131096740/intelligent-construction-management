@@ -187,6 +187,7 @@ const ACTIONS = {
     page: OWNER_PANEL,
     route: "/项目经营",
     handler: "submitRecord",
+    helperHandlers: ["buildContractMutationPayload"],
     capability: { kind: "available_action_string", source: "data.availableActions", key: "record_owner_contract" },
     guardPin: "data.value?.availableActions.includes(\"record_owner_contract\")",
     read: OWNER_LIST_READ,
@@ -199,10 +200,43 @@ const ACTIONS = {
       [PROJ_CONTROLLER, '@Post(":projectId/owner-contracts")']
     ]
   },
+  "owner-contract.draft.save": {
+    page: OWNER_PANEL,
+    route: "/项目经营",
+    handler: "saveContractDraft",
+    helperHandlers: ["buildContractMutationPayload"],
+    capability: { kind: "available_action_string", source: "data.availableActions", key: "record_owner_contract" },
+    guardPin: "if (recordBusy.value || !editingContract.value) return;",
+    read: OWNER_LIST_READ,
+    wrappers: [
+      { apiFile: OWNER_API, name: "uploadProjectOwnerContractFile" },
+      { apiFile: OWNER_API, name: "updateProjectOwnerContractDraft" }
+    ],
+    serverPins: [
+      [PROJ_CONTROLLER, '@Patch(":projectId/owner-contracts/:ownerContractId/draft")']
+    ]
+  },
+  "owner-contract.resubmit": {
+    page: OWNER_PANEL,
+    route: "/项目经营",
+    handler: "submitContractResubmit",
+    helperHandlers: ["buildContractMutationPayload"],
+    capability: { kind: "available_action_string", source: "data.availableActions", key: "record_owner_contract" },
+    guardPin: "if (recordBusy.value || !editingContract.value) return;",
+    read: OWNER_LIST_READ,
+    wrappers: [
+      { apiFile: OWNER_API, name: "uploadProjectOwnerContractFile" },
+      { apiFile: OWNER_API, name: "resubmitProjectOwnerContract" }
+    ],
+    serverPins: [
+      [PROJ_CONTROLLER, '@Post(":projectId/owner-contracts/:ownerContractId/resubmit")']
+    ]
+  },
   "owner-contract.supplement.record": {
     page: OWNER_PANEL,
     route: "/项目经营",
     handler: "submitSupplement",
+    helperHandlers: ["buildSupplementMutationPayload"],
     capability: { kind: "available_action_string", source: "data.availableActions", key: "record_owner_contract" },
     guardPin: "data.value?.availableActions.includes(\"record_owner_contract\")",
     read: OWNER_LIST_READ,
@@ -215,6 +249,54 @@ const ACTIONS = {
       [PROJ_CONTROLLER, '@Post(":projectId/owner-contracts/:ownerContractId/supplements")']
     ]
   },
+  "owner-contract.supplement.draft.save": {
+    page: OWNER_PANEL,
+    route: "/项目经营",
+    handler: "saveSupplementDraft",
+    helperHandlers: ["buildSupplementMutationPayload"],
+    capability: { kind: "available_action_string", source: "data.availableActions", key: "record_owner_contract" },
+    guardPin: "if (supplementBusy.value || !supplementTarget.value || !editingSupplement.value) return;",
+    read: OWNER_LIST_READ,
+    wrappers: [
+      { apiFile: OWNER_API, name: "uploadProjectOwnerContractFile" },
+      { apiFile: OWNER_API, name: "updateProjectOwnerContractSupplementDraft" }
+    ],
+    serverPins: [
+      [PROJ_CONTROLLER, '@Patch(":projectId/owner-contracts/:ownerContractId/supplements/:supplementId/draft")']
+    ]
+  },
+  "owner-contract.supplement.resubmit": {
+    page: OWNER_PANEL,
+    route: "/项目经营",
+    handler: "submitSupplementResubmit",
+    helperHandlers: ["buildSupplementMutationPayload"],
+    capability: { kind: "available_action_string", source: "data.availableActions", key: "record_owner_contract" },
+    guardPin: "if (supplementBusy.value || !supplementTarget.value || !editingSupplement.value) return;",
+    read: OWNER_LIST_READ,
+    wrappers: [
+      { apiFile: OWNER_API, name: "uploadProjectOwnerContractFile" },
+      { apiFile: OWNER_API, name: "resubmitProjectOwnerContractSupplement" }
+    ],
+    serverPins: [
+      [PROJ_CONTROLLER, '@Post(":projectId/owner-contracts/:ownerContractId/supplements/:supplementId/resubmit")']
+    ]
+  },
+  "owner-contract.withdraw": {
+    page: OWNER_PANEL,
+    route: "/项目经营",
+    handler: "submitWithdraw",
+    capability: { kind: "available_action_string", source: "data.availableActions", key: "record_owner_contract" },
+    guardPin: "if (!modal || withdrawBusy.value) return;",
+    read: OWNER_LIST_READ,
+    wrappers: [
+      { apiFile: OWNER_API, name: "withdrawProjectOwnerContract" },
+      { apiFile: OWNER_API, name: "withdrawProjectOwnerContractSupplement" }
+    ],
+    serverPins: [
+      [PROJ_CONTROLLER, '@Post(":projectId/owner-contracts/:ownerContractId/withdraw")'],
+      [PROJ_CONTROLLER, '@Post(":projectId/owner-contracts/:ownerContractId/supplements/:supplementId/withdraw")']
+    ]
+  },
   "owner-contract.lifecycle.action": {
     page: OWNER_PANEL,
     route: "/项目经营",
@@ -225,20 +307,21 @@ const ACTIONS = {
     wrappers: [
       { apiFile: OWNER_API, name: "confirmProjectOwnerContract" },
       { apiFile: OWNER_API, name: "returnProjectOwnerContract" },
-      { apiFile: OWNER_API, name: "withdrawProjectOwnerContract" },
+      { apiFile: OWNER_API, name: "abandonProjectOwnerContract" },
       { apiFile: OWNER_API, name: "voidProjectOwnerContract" },
       { apiFile: OWNER_API, name: "confirmProjectOwnerContractSupplement" },
       { apiFile: OWNER_API, name: "returnProjectOwnerContractSupplement" },
-      { apiFile: OWNER_API, name: "withdrawProjectOwnerContractSupplement" },
+      { apiFile: OWNER_API, name: "abandonProjectOwnerContractSupplement" },
       { apiFile: OWNER_API, name: "voidProjectOwnerContractSupplement" }
     ],
     serverPins: [
       [PROJ_CONTROLLER, '@Post(":projectId/owner-contracts/:ownerContractId/confirmation")'],
       [PROJ_CONTROLLER, '@Post(":projectId/owner-contracts/:ownerContractId/return")'],
-      [PROJ_CONTROLLER, '@Post(":projectId/owner-contracts/:ownerContractId/withdraw")'],
+      [PROJ_CONTROLLER, '@Post(":projectId/owner-contracts/:ownerContractId/abandon")'],
       [PROJ_CONTROLLER, '@Post(":projectId/owner-contracts/:ownerContractId/void")'],
       [PROJ_CONTROLLER, '@Post(":projectId/owner-contracts/:ownerContractId/supplements/:supplementId/confirmation")'],
-      [PROJ_CONTROLLER, '@Post(":projectId/owner-contracts/:ownerContractId/supplements/:supplementId/return")']
+      [PROJ_CONTROLLER, '@Post(":projectId/owner-contracts/:ownerContractId/supplements/:supplementId/return")'],
+      [PROJ_CONTROLLER, '@Post(":projectId/owner-contracts/:ownerContractId/supplements/:supplementId/abandon")']
     ]
   },
   "owner-contract.private-file.download": {
@@ -308,7 +391,14 @@ export function proveExternalOwnerContractPageAction({ action, wrapper, context,
 
   const handlerNode = localDeclaration(context, spec.handler, syntax);
   if (!handlerNode || handlerNode.type !== "FunctionDeclaration") return null;
-  if (syntax.importedWrapperCalls([handlerNode], wrapper, context).length < 1) return null;
+  const searchNodes = [handlerNode];
+  for (const helperName of spec.helperHandlers ?? []) {
+    const helperNode = localDeclaration(context, helperName, syntax);
+    if (helperNode && helperNode.type === "FunctionDeclaration") {
+      searchNodes.push(helperNode);
+    }
+  }
+  if (syntax.importedWrapperCalls(searchNodes, wrapper, context).length < 1) return null;
 
   const pageSource = context.sources?.get(spec.page) ?? readRepoFile(spec.page);
   if (!compact(pageSource).includes(compact(spec.guardPin))) return null;

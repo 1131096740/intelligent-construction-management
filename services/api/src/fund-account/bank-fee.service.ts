@@ -26,7 +26,6 @@ import {
   type BankFeeOpeningTreatment,
   type BankFeePrimaryPaymentDeductionInput,
   type BankFeeSourceBusinessType,
-  type BankFeeStatus,
   type RoleKey
 } from "@jiangkong/shared-domain";
 import { Prisma } from "@prisma/client";
@@ -74,6 +73,7 @@ import {
   validateBankFeeOpeningDatePolicy
 } from "./bank-fee-validation";
 import type {
+  BankFeeRecordStatus,
   BankFeeSummaryQueryDto,
   CancelBankFeeDto,
   ConfirmBankFeeDto,
@@ -81,7 +81,9 @@ import type {
   RegisterBankFeeDto,
   ResubmitBankFeeDto,
   ReturnBankFeeDto,
-  ReverseBankFeeDto
+  ReverseBankFeeDto,
+  UpdateBankFeeDraftDto,
+  WithdrawBankFeeDto
 } from "./bank-fee.dto";
 
 type Tx = Prisma.TransactionClient;
@@ -871,43 +873,113 @@ export class BankFeeService {
     });
   }
 
-  async resubmit(actorId: string, recordId: string, input: ResubmitBankFeeDto) {
+  async withdraw(
+    actorId: string,
+    recordId: string,
+    input: WithdrawBankFeeDto = {}
+  ) {
+    const id = recordId?.trim();
+    if (!id) {
+      throw new BadRequestException("请提供有效的银行手续费单编号");
+    }
+    const withdrawReason = input.reason?.trim() || input.note?.trim() || null;
+
+    return this.withSerializableRetry(async (tx) => {
+      const roles = await this.activeRoles(tx, actorId);
+      const locked = await this.lockBankFeeRow(tx, id);
+      if (locked.createdByUserId !== actorId) {
+        throw new ForbiddenException("仅原制单人可撤回待复核的银行手续费单");
+      }
+      if (locked.status !== "pending_review") {
+        throw new ConflictException(
+          "仅待财务主管复核状态的银行手续费单可以撤回"
+        );
+      }
+      if (
+        input.expectedRevision !== undefined &&
+        locked.revision !== input.expectedRevision
+      ) {
+        throw new ConflictException("该银行手续费单已被修改，请刷新后重试");
+      }
+
+      await tx.bankFeeRegistration.update({
+        where: { id: locked.id },
+        data: {
+          status: "draft"
+        }
+      });
+
+      await this.audit.record(tx, {
+        actorUserId: actorId,
+        action: "fund_account.bank_fee.withdraw",
+        businessType: "bank_fee_registration",
+        businessId: locked.id,
+        metadata: {
+          code: locked.code,
+          revision: locked.revision,
+          reason: withdrawReason
+        }
+      });
+
+      return this.loadFormattedDetail(tx, locked.id, actorId, roles);
+    });
+  }
+
+  async updateDraft(
+    actorId: string,
+    recordId: string,
+    input: UpdateBankFeeDraftDto
+  ) {
     const id = recordId?.trim();
     if (!id) {
       throw new BadRequestException("请提供有效的银行手续费单编号");
     }
     const now = new Date();
-    const normalized = normalizeStandaloneBankFeeInput(
-      {
-        scopeKey: input.scopeKey,
-        openingTreatment: input.openingTreatment ?? "included_in_opening",
-        feeCategory: input.feeCategory,
-        amountYuan: input.amountYuan,
-        occurredOn: input.occurredOn,
-        evidenceReference: input.evidenceReference,
-        evidenceFileId: input.evidenceFileId,
-        note: input.note,
-        feeSourceAllocations: input.feeSourceAllocations
-      },
-      now
-    );
 
     return this.withSerializableRetry(async (tx) => {
       const roles = await this.activeRoles(tx, actorId);
       if (!roles.some((role) => BANK_FEE_WRITE_ROLES.includes(role))) {
-        throw new ForbiddenException("当前账号无权重提银行手续费单");
+        throw new ForbiddenException("当前账号无权编辑银行手续费草稿单");
       }
 
       const locked = await this.lockBankFeeRow(tx, id);
       if (locked.createdByUserId !== actorId) {
-        throw new ForbiddenException("仅原制单人可修改重提被退回的银行手续费单");
+        throw new ForbiddenException("仅原制单人可编辑草稿状态的银行手续费单");
       }
-      if (locked.status !== "returned") {
-        throw new ConflictException("仅已退回待修改状态的银行手续费单可以重提");
+      if (locked.status !== "draft") {
+        throw new ConflictException(
+          "仅草稿状态的银行手续费单可以保存草稿修改"
+        );
       }
-      if (locked.revision !== input.expectedRevision) {
+      if (
+        input.expectedRevision !== undefined &&
+        locked.revision !== input.expectedRevision
+      ) {
         throw new ConflictException("该银行手续费单已被修改，请刷新后重试");
       }
+
+      const openingTreatment = (input.openingTreatment ??
+        locked.openingTreatment) as BankFeeOpeningTreatment;
+      if (openingTreatment !== locked.openingTreatment) {
+        throw new BadRequestException(
+          "草稿编辑不可变更余额口径；如需更换口径，请先放弃草稿后重新登记"
+        );
+      }
+
+      const normalized = normalizeStandaloneBankFeeInput(
+        {
+          scopeKey: input.scopeKey,
+          openingTreatment,
+          feeCategory: input.feeCategory,
+          amountYuan: input.amountYuan,
+          occurredOn: input.occurredOn,
+          evidenceReference: input.evidenceReference,
+          evidenceFileId: input.evidenceFileId,
+          note: input.note,
+          feeSourceAllocations: input.feeSourceAllocations
+        },
+        now
+      );
 
       const account = await this.lockActiveCompanyAccountByScope(
         tx,
@@ -929,7 +1001,7 @@ export class BankFeeService {
           snapshot.current && snapshot.current.balanceYuan !== null
         ),
         hasPendingCorrection: snapshot.hasPendingCorrection,
-        isResubmit: true
+        isResubmit: openingTreatment === "included_in_opening"
       });
 
       if (normalized.evidenceFileId) {
@@ -944,6 +1016,160 @@ export class BankFeeService {
         });
       }
 
+      if (input.feeSourceAllocations !== undefined) {
+        await this.rebuildDraftSourceAllocations(tx, {
+          bankFeeId: locked.id,
+          snapshot,
+          allocations: normalized.manualAllocations ?? []
+        });
+      }
+
+      const fingerprint = buildBankFeePayloadFingerprint({
+        scopeKey: normalized.scopeKey,
+        openingTreatment: locked.openingTreatment,
+        feeCategory: normalized.feeCategory,
+        amountCents: normalized.amountCents.toString(),
+        occurredOn: normalized.occurredOn,
+        evidenceReference: normalized.evidenceReference,
+        evidenceFileId: normalized.evidenceFileId,
+        note: normalized.note,
+        manualAllocations: normalized.manualAllocations ?? null,
+        revision: locked.revision
+      });
+
+      await tx.bankFeeRegistration.update({
+        where: { id: locked.id },
+        data: {
+          status: "draft",
+          feeCategory: normalized.feeCategory,
+          accountId: account.id,
+          scopeKey: account.scopeKey,
+          companyEntityId: account.companyEntityId,
+          accountNameSnapshot: account.companyName,
+          anchorAsOfDate,
+          amountCents: normalized.amountCents,
+          occurredOn: normalized.occurredOn,
+          evidenceReference: normalized.evidenceReference,
+          evidenceFileId: normalized.evidenceFileId,
+          note: normalized.note,
+          payloadFingerprint: fingerprint
+        }
+      });
+
+      await this.audit.record(tx, {
+        actorUserId: actorId,
+        action: "fund_account.bank_fee.update_draft",
+        businessType: "bank_fee_registration",
+        businessId: locked.id,
+        metadata: {
+          code: locked.code,
+          revision: locked.revision,
+          scopeKey: account.scopeKey,
+          amountCents: normalized.amountCents.toString(),
+          occurredOn: normalized.occurredOn,
+          rebuiltAllocations: input.feeSourceAllocations !== undefined
+        }
+      });
+
+      return this.loadFormattedDetail(tx, locked.id, actorId, roles);
+    });
+  }
+
+  async resubmit(actorId: string, recordId: string, input: ResubmitBankFeeDto) {
+    const id = recordId?.trim();
+    if (!id) {
+      throw new BadRequestException("请提供有效的银行手续费单编号");
+    }
+    const now = new Date();
+
+    return this.withSerializableRetry(async (tx) => {
+      const roles = await this.activeRoles(tx, actorId);
+      if (!roles.some((role) => BANK_FEE_WRITE_ROLES.includes(role))) {
+        throw new ForbiddenException("当前账号无权重提银行手续费单");
+      }
+
+      const locked = await this.lockBankFeeRow(tx, id);
+      if (locked.createdByUserId !== actorId) {
+        throw new ForbiddenException("仅原制单人可修改重提银行手续费单");
+      }
+      if (locked.status !== "returned" && locked.status !== "draft") {
+        throw new ConflictException(
+          "仅草稿或已退回待修改状态的银行手续费单可以重提"
+        );
+      }
+      if (
+        input.expectedRevision !== undefined &&
+        locked.revision !== input.expectedRevision
+      ) {
+        throw new ConflictException("该银行手续费单已被修改，请刷新后重试");
+      }
+
+      const openingTreatment = (input.openingTreatment ??
+        locked.openingTreatment) as BankFeeOpeningTreatment;
+      if (openingTreatment !== locked.openingTreatment) {
+        throw new BadRequestException(
+          "重提银行手续费单不可变更余额口径；如需更换口径，请先作废放弃后重新登记"
+        );
+      }
+
+      const normalized = normalizeStandaloneBankFeeInput(
+        {
+          scopeKey: input.scopeKey,
+          openingTreatment,
+          feeCategory: input.feeCategory,
+          amountYuan: input.amountYuan,
+          occurredOn: input.occurredOn,
+          evidenceReference: input.evidenceReference,
+          evidenceFileId: input.evidenceFileId,
+          note: input.note,
+          feeSourceAllocations: input.feeSourceAllocations
+        },
+        now
+      );
+
+      const account = await this.lockActiveCompanyAccountByScope(
+        tx,
+        normalized.scopeKey,
+        false
+      );
+      const snapshot = await this.loadAccountSnapshot(tx, account.id);
+      const anchorAsOfDate =
+        snapshot.current?.asOfDate ??
+        snapshot.latestAsOfDate ??
+        chinaDateOnly(now);
+
+      validateBankFeeOpeningDatePolicy({
+        accountKind: "company",
+        occurredOn: normalized.occurredOn,
+        openingTreatment: normalized.openingTreatment,
+        anchorAsOfDate,
+        currentBalanceKnown: Boolean(
+          snapshot.current && snapshot.current.balanceYuan !== null
+        ),
+        hasPendingCorrection: snapshot.hasPendingCorrection,
+        isResubmit: openingTreatment === "included_in_opening"
+      });
+
+      if (normalized.evidenceFileId) {
+        await assertFundVoucherFileBindable({
+          tx,
+          files: this.files,
+          fileId: normalized.evidenceFileId,
+          actorUserId: actorId,
+          receiptLabel: "银行手续费",
+          keepExistingFileId: locked.evidenceFileId,
+          excludeSelf: { table: "BankFeeRegistration", id: locked.id }
+        });
+      }
+
+      if (input.feeSourceAllocations !== undefined) {
+        await this.rebuildDraftSourceAllocations(tx, {
+          bankFeeId: locked.id,
+          snapshot,
+          allocations: normalized.manualAllocations ?? []
+        });
+      }
+
       const nextRevision = locked.revision + 1;
       const fingerprint = buildBankFeePayloadFingerprint({
         scopeKey: normalized.scopeKey,
@@ -954,6 +1180,7 @@ export class BankFeeService {
         evidenceReference: normalized.evidenceReference,
         evidenceFileId: normalized.evidenceFileId,
         note: normalized.note,
+        manualAllocations: normalized.manualAllocations ?? null,
         revision: nextRevision
       });
 
@@ -987,10 +1214,12 @@ export class BankFeeService {
         businessId: locked.id,
         metadata: {
           code: locked.code,
+          fromStatus: locked.status,
           revision: nextRevision,
           scopeKey: account.scopeKey,
           amountCents: normalized.amountCents.toString(),
-          occurredOn: normalized.occurredOn
+          occurredOn: normalized.occurredOn,
+          rebuiltAllocations: input.feeSourceAllocations !== undefined
         }
       });
 
@@ -998,14 +1227,14 @@ export class BankFeeService {
     });
   }
 
-  async cancel(actorId: string, recordId: string, input: CancelBankFeeDto) {
+  async cancel(
+    actorId: string,
+    recordId: string,
+    input: CancelBankFeeDto = {}
+  ) {
     const id = recordId?.trim();
     if (!id) {
       throw new BadRequestException("请提供有效的银行手续费单编号");
-    }
-    const cancelReason = input.cancelReason?.trim();
-    if (!cancelReason) {
-      throw new BadRequestException("请填写作废放弃原因");
     }
     const now = new Date();
 
@@ -1017,14 +1246,23 @@ export class BankFeeService {
 
       const locked = await this.lockBankFeeRow(tx, id);
       if (locked.createdByUserId !== actorId) {
-        throw new ForbiddenException("仅原制单人可作废放弃被退回的银行手续费单");
+        throw new ForbiddenException("仅原制单人可作废放弃银行手续费单");
       }
-      if (locked.status !== "returned") {
-        throw new ConflictException("仅已退回待修改状态的银行手续费单可以作废放弃");
+      if (locked.status !== "returned" && locked.status !== "draft") {
+        throw new ConflictException(
+          "仅草稿或已退回待修改状态的银行手续费单可以作废放弃"
+        );
       }
-      if (locked.revision !== input.expectedRevision) {
+      if (
+        input.expectedRevision !== undefined &&
+        locked.revision !== input.expectedRevision
+      ) {
         throw new ConflictException("该银行手续费单已被修改，请刷新后重试");
       }
+
+      const cancelReason =
+        input.cancelReason?.trim() ||
+        (locked.status === "draft" ? "发起人放弃草稿" : "发起人作废放弃");
 
       await tx.bankFeeRegistration.update({
         where: { id: locked.id },
@@ -1043,6 +1281,7 @@ export class BankFeeService {
         businessId: locked.id,
         metadata: {
           code: locked.code,
+          fromStatus: locked.status,
           revision: locked.revision,
           cancelReason
         }
@@ -1919,6 +2158,39 @@ export class BankFeeService {
     );
   }
 
+  private async rebuildDraftSourceAllocations(
+    tx: Tx,
+    params: {
+      bankFeeId: string;
+      snapshot: AccountBalanceSnapshot;
+      allocations: ReadonlyArray<{ sourceBatchId: string; amountYuan: string }>;
+    }
+  ): Promise<void> {
+    if (params.allocations.length > 0 && params.snapshot.current?.sources?.length) {
+      const validIds = new Set(params.snapshot.current.sources.map((s) => s.id));
+      for (const line of params.allocations) {
+        if (!validIds.has(line.sourceBatchId)) {
+          throw new BadRequestException(
+            "所选资金来源批次不属于该账户当前确认余额登记，请刷新后重选"
+          );
+        }
+      }
+    }
+    await tx.bankFeeSourceAllocation.deleteMany({
+      where: { bankFeeId: params.bankFeeId }
+    });
+    if (params.allocations.length > 0) {
+      await tx.bankFeeSourceAllocation.createMany({
+        data: params.allocations.map((line) => ({
+          id: randomUUID(),
+          bankFeeId: params.bankFeeId,
+          sourceBatchId: line.sourceBatchId,
+          amountYuan: line.amountYuan
+        }))
+      });
+    }
+  }
+
   private formatRowView(
     row: BankFeeWithDetail,
     actorId: string,
@@ -1926,11 +2198,12 @@ export class BankFeeService {
     context: AccountReversalContext | undefined,
     projectNames: Map<string, string>
   ) {
-    const status = row.status as BankFeeStatus;
+    const status = row.status as BankFeeRecordStatus;
     const entryMode = row.entryMode as BankFeeEntryMode;
     const feeCategory = row.feeCategory as BankFeeCategory;
     const openingTreatment = row.openingTreatment as BankFeeOpeningTreatment;
     const isFinanceDirector = canActorReverseBankFee(roles);
+    const isCreator = row.createdByUserId === actorId;
 
     const reversalEval = evaluateBankFeeReversalEligibility({
       status,
@@ -1954,7 +2227,8 @@ export class BankFeeService {
       id: row.id,
       code: row.code,
       status,
-      statusLabel: BANK_FEE_STATUS_LABELS[status] ?? status,
+      statusLabel:
+        status === "draft" ? "草稿" : (BANK_FEE_STATUS_LABELS[status] ?? status),
       revision: row.revision,
       entryMode,
       entryModeLabel: BANK_FEE_ENTRY_MODE_LABELS[entryMode] ?? entryMode,
@@ -2028,8 +2302,10 @@ export class BankFeeService {
       availableActions: {
         canConfirm: isFinanceDirector && status === "pending_review",
         canReturn: isFinanceDirector && status === "pending_review",
-        canResubmit: row.createdByUserId === actorId && status === "returned",
-        canCancel: row.createdByUserId === actorId && status === "returned",
+        canWithdraw: isCreator && status === "pending_review",
+        canEditDraft: isCreator && status === "draft",
+        canResubmit: isCreator && (status === "returned" || status === "draft"),
+        canCancel: isCreator && (status === "returned" || status === "draft"),
         canReverse:
           isFinanceDirector && status === "confirmed" && reversalEval.reversible,
         reverseBlockedReason:

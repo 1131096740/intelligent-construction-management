@@ -219,6 +219,17 @@ export interface ContractSignedArchiveV2ReturnResult {
   returnReason: string;
 }
 
+export interface ContractSignedArchiveV2WithdrawPayload {
+  reason?: string;
+}
+
+export interface ContractSignedArchiveV2WithdrawResult {
+  reviewId: string;
+  contractVersionId: string;
+  status: "withdrawn";
+  reason: string | null;
+}
+
 export function submitSignedContractArchiveV2(
   versionId: string,
   body: ContractSignedArchiveV2SubmissionPayload,
@@ -252,6 +263,19 @@ export function returnSignedContractArchiveV2Review(
 ) {
   return postJson<ContractSignedArchiveV2ReturnResult>(
     `/contracts/${encodeURIComponent(versionId)}/signed-archive-submissions/${encodeURIComponent(reviewId)}/return`,
+    body,
+    { retryUnauthorized: false, responseIsCurrent }
+  );
+}
+
+export function withdrawSignedContractArchiveV2Review(
+  versionId: string,
+  reviewId: string,
+  body: ContractSignedArchiveV2WithdrawPayload,
+  responseIsCurrent: () => boolean
+) {
+  return postJson<ContractSignedArchiveV2WithdrawResult>(
+    `/contracts/${encodeURIComponent(versionId)}/signed-archive-submissions/${encodeURIComponent(reviewId)}/withdraw`,
     body,
     { retryUnauthorized: false, responseIsCurrent }
   );
@@ -450,7 +474,7 @@ export interface SignedContractChange {
   id: string;
   baseVersionId: string;
   sequenceNo: number;
-  status: "pending_review" | "approved" | "rejected";
+  status: "draft" | "pending_review" | "approved" | "rejected" | "abandoned" | "cancelled";
   summary: string;
   paymentAgreementText: string | null;
   amountDeltaYuan: string;
@@ -459,6 +483,10 @@ export interface SignedContractChange {
   appendixFileId: string;
   requiresSelfReview: boolean;
   reviewReason: string | null;
+  canWithdraw?: boolean;
+  canEditDraft?: boolean;
+  canResubmit?: boolean;
+  canAbandon?: boolean;
 }
 
 export interface SignedContractChanges {
@@ -490,6 +518,26 @@ export function reviewSignedContractChange(versionId: string, changeId: string, 
   decision: "approve" | "reject"; reason?: string; selfReviewReason?: string; confirmationPassword?: string;
 }) {
   return postJson(`/contracts/${encodeURIComponent(versionId)}/signed-changes/${encodeURIComponent(changeId)}/review`, body);
+}
+
+export function withdrawSignedContractChange(versionId: string, changeId: string, body?: { reason?: string }) {
+  return postJson(`/contracts/${encodeURIComponent(versionId)}/signed-changes/${encodeURIComponent(changeId)}/withdraw`, body ?? {});
+}
+
+export function updateSignedContractChangeDraft(versionId: string, changeId: string, body: {
+  fileId?: string; summary?: string; amountDeltaYuan?: string; paymentAgreementText?: string | null;
+}) {
+  return patchJson(`/contracts/${encodeURIComponent(versionId)}/signed-changes/${encodeURIComponent(changeId)}/draft`, body);
+}
+
+export function resubmitSignedContractChangeDraft(versionId: string, changeId: string, body?: {
+  fileId?: string; summary?: string; amountDeltaYuan?: string; paymentAgreementText?: string | null;
+}) {
+  return postJson(`/contracts/${encodeURIComponent(versionId)}/signed-changes/${encodeURIComponent(changeId)}/resubmit`, body ?? {});
+}
+
+export function abandonSignedContractChangeDraft(versionId: string, changeId: string, body?: { reason?: string }) {
+  return postJson(`/contracts/${encodeURIComponent(versionId)}/signed-changes/${encodeURIComponent(changeId)}/abandon`, body ?? {});
 }
 
 export interface EffectiveTaxFacts {

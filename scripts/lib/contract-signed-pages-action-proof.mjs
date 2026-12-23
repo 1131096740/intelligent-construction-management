@@ -49,6 +49,17 @@ const ACTIONS = {
     loaderName: "reload",
     wrapperNames: ["returnSignedContractArchiveV2Review"]
   },
+  "contract-generated-archive.withdraw": {
+    page: DUAL_ARCHIVE_REVIEW_PAGE,
+    route: CONTRACT_ROUTE,
+    element: "approval-withdraw-dialog",
+    event: "confirm",
+    handler: "submitWithdrawArchive",
+    capability: "canWithdrawArchive",
+    readName: "fetchContractDetail",
+    loaderName: "reload",
+    wrapperNames: ["withdrawSignedContractArchiveV2Review"]
+  },
   "contract-work-completion.save-draft": {
     page: WORK_COMPLETION_PAGE,
     route: CONTRACT_ROUTE,

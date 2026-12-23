@@ -4,7 +4,19 @@ import DutySmsStatusPanel from "./DutySmsStatusPanel.vue";
 import ApprovalDocumentDownload from "./approval/ApprovalDocumentDownload.vue";
 import JgFullscreenActionPage from "./JgFullscreenActionPage.vue";
 import { computed,onBeforeUnmount,ref,watch } from "vue";
-import { fetchEconomicReviews,prepareEconomicSettlement,prepareEconomicReview,decideEconomicReview,type EconomicReviewData } from "../api/contract-economic-review.api";
+import ApprovalWithdrawDialog, { type ApprovalWithdrawFact } from "./ApprovalWithdrawDialog.vue";
+import { broadcastWorkItemsMutated } from "../app/work-item-sync";
+import {
+  abandonEconomicReviewDraft,
+  decideEconomicReview,
+  fetchEconomicReviews,
+  prepareEconomicReview,
+  prepareEconomicSettlement,
+  resubmitEconomicReviewDraft,
+  updateEconomicReviewDraft,
+  withdrawEconomicReview,
+  type EconomicReviewData
+} from "../api/contract-economic-review.api";
 import { formatUnknownApiError } from "../api/error-message";
 import { centsTextToYuanText,yuanTextToCentsText } from "../lib/money";
 const auth = useAuthStore();
@@ -21,15 +33,31 @@ const scopeAmounts=ref<Record<string,string>>({});
 const scopeVisible=ref(false);
 async function saveScope(){if(busy.value||!scopeSettlement.value)return;busy.value=true;error.value="";try{await prepareEconomicSettlementWithCapability({projectId:props.projectId,sourceRef:scopeSettlement.value.ref,confirmationPassword:password.value,allocations:Object.entries(scopeAmounts.value).filter(([,v])=>v.trim()).map(([scopeKey,value])=>({scopeKey,amountCents:yuanTextToCentsText(value)}))});scopeVisible.value=false;password.value="";await load();emit("changed");}catch(cause){error.value=formatUnknownApiError(cause,"结算履约范围保存失败");}finally{busy.value=false;}}
 const decision=ref<{id:string;revision:number;decision:"confirm"|"return"}|null>(null);
+const editingDraftId=ref<string|null>(null);
+const withdrawTarget=ref<EconomicReviewData["reviews"][number]|null>(null);
+const withdrawVisible=ref(false);
+const withdrawBusy=ref(false);
+const withdrawError=ref<string|null>(null);
+const withdrawFacts=computed<ApprovalWithdrawFact[]>(()=>withdrawTarget.value?[
+ {label:"左方文书",value:label(withdrawTarget.value.leftSourceRef)},
+ {label:"右方文书",value:label(withdrawTarget.value.rightSourceRef)},
+ {label:"履约关系",value:relations.find(item=>item.value===withdrawTarget.value?.relation)?.label??withdrawTarget.value.relation,emphasis:true}
+]:[]);
 let sequence=0;let alive=true;let key=crypto.randomUUID();
 const relations=[{label:"独立履约",value:"independent"},{label:"补充文书（有部分覆盖）",value:"supplement"},{label:"替代文书",value:"replacement"},{label:"共同依据",value:"shared_evidence"}];
-const statuses:Record<string,string>={pending_review:"待合同专业复核",pending_finance:"待财务核对",confirmed:"已确认统计及结算归属",returned:"已退回"};
+const statuses:Record<string,string>={draft:"草稿（已撤回）",pending_review:"待合同专业复核",pending_finance:"待财务核对",confirmed:"已确认统计及结算归属",returned:"已退回",abandoned:"已放弃",cancelled:"已取消"};
 const options=computed(()=>data.value?.documents.map(d=>({value:d.ref,label:`${d.reference} · ${d.title} · ${d.counterparty}`}))??[]);
 function label(ref:string){return options.value.find(o=>o.value===ref)?.label??"原文书已变更，请核对";}
 async function load(){const current=++sequence;data.value=null;error.value="";busy.value=true;try{const value=await fetchEconomicReviews(props.projectId);if(alive&&current===sequence)data.value=value;}catch(e){if(alive&&current===sequence)error.value=formatUnknownApiError(e,"履约复核读取失败");}finally{if(alive&&current===sequence)busy.value=false;}}
-function start(l="",r="",prior?:string){supersedes.value=prior;targetSource.value="";left.value=l;right.value=r;relation.value="independent";reason.value="";password.value="";lines.value=[];decision.value=null;key=crypto.randomUUID();show.value=true;}
-function review(id:string,revision:number,action:"confirm"|"return"){decision.value={id,revision,decision:action};password.value="";reason.value="";show.value=true;}
-async function save(){if(busy.value)return;busy.value=true;error.value="";try{
+function start(l="",r="",prior?:string){editingDraftId.value=null;supersedes.value=prior;targetSource.value="";left.value=l;right.value=r;relation.value="independent";reason.value="";password.value="";lines.value=[];decision.value=null;key=crypto.randomUUID();show.value=true;}
+function startEditDraft(row:EconomicReviewData["reviews"][number]){editingDraftId.value=row.id;supersedes.value=row.supersedesReviewId??undefined;targetSource.value=row.targetSourceRef??"";left.value=row.leftSourceRef;right.value=row.rightSourceRef;relation.value=row.relation;reason.value=row.reason;password.value="";lines.value=(row.coverage??[]).map(c=>({scope:c.scope,left:centsTextToYuanText(c.leftAmountCents),right:centsTextToYuanText(c.rightAmountCents),owner:c.owner}));decision.value=null;show.value=true;}
+function review(id:string,revision:number,action:"confirm"|"return"){editingDraftId.value=null;decision.value={id,revision,decision:action};password.value="";reason.value="";show.value=true;}
+function openWithdraw(row:EconomicReviewData["reviews"][number]){withdrawTarget.value=row;withdrawError.value=null;withdrawVisible.value=true;}
+async function confirmWithdraw(withdrawReason:string){const row=withdrawTarget.value;if(!row||withdrawBusy.value)return;withdrawBusy.value=true;withdrawError.value=null;try{await withdrawEconomicReviewWithCapability(row.id,withdrawReason?{reason:withdrawReason}:{});withdrawVisible.value=false;withdrawTarget.value=null;broadcastWorkItemsMutated(auth.user?.id,`/contract-economic-reviews/${row.id}/withdraw`);await load();emit("changed");}catch(e){withdrawError.value=formatUnknownApiError(e,"撤回履约复核失败");}finally{withdrawBusy.value=false;}}
+async function saveDraft(resubmit:boolean){if(busy.value||!editingDraftId.value)return;busy.value=true;error.value="";try{const payload={targetSourceRef:targetSource.value||null,supersedesReviewId:supersedes.value??null,leftSourceRef:left.value,rightSourceRef:right.value,relation:relation.value,reason:reason.value,coverage:relation.value==="independent"?[]:lines.value.map(l=>({scope:l.scope,owner:l.owner,leftAmountCents:yuanTextToCentsText(l.left),rightAmountCents:yuanTextToCentsText(l.right)}))};if(resubmit){await resubmitEconomicReviewDraftWithCapability(editingDraftId.value,payload);broadcastWorkItemsMutated(auth.user?.id,`/contract-economic-reviews/${editingDraftId.value}/resubmit`);}else{await updateEconomicReviewDraftWithCapability(editingDraftId.value,payload);}editingDraftId.value=null;show.value=false;await load();emit("changed");}catch(e){error.value=formatUnknownApiError(e,resubmit?"重新提交履约复核失败":"保存履约复核草稿失败");}finally{busy.value=false;}}
+async function resubmitDirect(row:EconomicReviewData["reviews"][number]){if(busy.value)return;busy.value=true;error.value="";try{await resubmitEconomicReviewDraftWithCapability(row.id,{});broadcastWorkItemsMutated(auth.user?.id,`/contract-economic-reviews/${row.id}/resubmit`);await load();emit("changed");}catch(e){error.value=formatUnknownApiError(e,"重新提交履约复核失败");}finally{busy.value=false;}}
+async function abandonDraft(row:EconomicReviewData["reviews"][number]){if(busy.value)return;busy.value=true;error.value="";try{await abandonEconomicReviewDraftWithCapability(row.id,{});await load();emit("changed");}catch(e){error.value=formatUnknownApiError(e,"放弃履约复核草稿失败");}finally{busy.value=false;}}
+async function save(){if(busy.value)return;if(editingDraftId.value){await saveDraft(true);return;}busy.value=true;error.value="";try{
  if(decision.value)await decideEconomicReviewWithCapability(decision.value.id,{revision:decision.value.revision,decision:decision.value.decision,reason:reason.value,confirmationPassword:password.value});
  else await prepareEconomicReviewWithCapability({targetSourceRef:targetSource.value||undefined,supersedesReviewId:supersedes.value,projectId:props.projectId,leftSourceRef:left.value,rightSourceRef:right.value,relation:relation.value,reason:reason.value,confirmationPassword:password.value,idempotencyKey:key,
  coverage:relation.value==="independent"?[]:lines.value.map(l=>({scope:l.scope,owner:l.owner,leftAmountCents:yuanTextToCentsText(l.left),rightAmountCents:yuanTextToCentsText(l.right)}))});
@@ -43,6 +71,30 @@ async function prepareEconomicReviewWithCapability(arg0: Parameters<typeof prepa
   const operationAllowed = capability.canPrepare;
   if (!operationAllowed) throw new Error("当前账号没有本次办理权限，请刷新台账");
   return prepareEconomicReview(arg0);
+}
+async function withdrawEconomicReviewWithCapability(arg0: Parameters<typeof withdrawEconomicReview>[0], arg1?: Parameters<typeof withdrawEconomicReview>[1]) {
+  const capability = await fetchEconomicReviews(props.projectId);
+  const operationAllowed = capability.canPrepare;
+  if (!operationAllowed) throw new Error("当前账号没有本次办理权限，请刷新台账");
+  return withdrawEconomicReview(arg0, arg1);
+}
+async function updateEconomicReviewDraftWithCapability(arg0: Parameters<typeof updateEconomicReviewDraft>[0], arg1: Parameters<typeof updateEconomicReviewDraft>[1]) {
+  const capability = await fetchEconomicReviews(props.projectId);
+  const operationAllowed = capability.canPrepare;
+  if (!operationAllowed) throw new Error("当前账号没有本次办理权限，请刷新台账");
+  return updateEconomicReviewDraft(arg0, arg1);
+}
+async function resubmitEconomicReviewDraftWithCapability(arg0: Parameters<typeof resubmitEconomicReviewDraft>[0], arg1?: Parameters<typeof resubmitEconomicReviewDraft>[1]) {
+  const capability = await fetchEconomicReviews(props.projectId);
+  const operationAllowed = capability.canPrepare;
+  if (!operationAllowed) throw new Error("当前账号没有本次办理权限，请刷新台账");
+  return resubmitEconomicReviewDraft(arg0, arg1);
+}
+async function abandonEconomicReviewDraftWithCapability(arg0: Parameters<typeof abandonEconomicReviewDraft>[0], arg1?: Parameters<typeof abandonEconomicReviewDraft>[1]) {
+  const capability = await fetchEconomicReviews(props.projectId);
+  const operationAllowed = capability.canPrepare;
+  if (!operationAllowed) throw new Error("当前账号没有本次办理权限，请刷新台账");
+  return abandonEconomicReviewDraft(arg0, arg1);
 }
 async function decideEconomicReviewWithCapability(arg0: Parameters<typeof decideEconomicReview>[0], arg1: Parameters<typeof decideEconomicReview>[1]) {
   const capability = await fetchEconomicReviews(props.projectId);
@@ -114,7 +166,7 @@ async function prepareEconomicSettlementWithCapability(arg0: Parameters<typeof p
         追加复核更正
       </t-button>
       <p v-if="r.returnReason">
-        退回原因：{{ r.returnReason }}
+        {{ r.status === 'draft' ? '撤回原因' : r.status === 'abandoned' ? '放弃原因' : '退回原因' }}：{{ r.returnReason }}
       </p>
       <template v-if="r.canContractReview || r.canFinanceReview">
         <t-button @click="review(r.id,r.revision,'confirm')">
@@ -125,6 +177,48 @@ async function prepareEconomicSettlementWithCapability(arg0: Parameters<typeof p
         >
           退回补充
         </t-button>
+      </template>
+      <t-button
+        v-if="r.canWithdraw"
+        variant="outline"
+        theme="warning"
+        :disabled="busy"
+        @click="openWithdraw(r)"
+      >
+        撤回申请
+      </t-button>
+      <template v-if="r.status==='draft' && (r.canEditDraft || r.canResubmit || r.canAbandon)">
+        <t-button
+          v-if="r.canEditDraft"
+          variant="outline"
+          :disabled="busy"
+          @click="startEditDraft(r)"
+        >
+          编辑草稿
+        </t-button>
+        <t-button
+          v-if="r.canResubmit"
+          theme="primary"
+          :disabled="busy"
+          @click="resubmitDirect(r)"
+        >
+          重新提交
+        </t-button>
+        <t-popconfirm
+          v-if="r.canAbandon"
+          content="确认放弃该履约复核草稿？放弃后将保留历史且不可再提交。"
+          :confirm-btn="{ content: '确认放弃', theme: 'danger' }"
+          cancel-btn="取消"
+          @confirm="abandonDraft(r)"
+        >
+          <t-button
+            variant="outline"
+            theme="danger"
+            :disabled="busy"
+          >
+            放弃草稿
+          </t-button>
+        </t-popconfirm>
       </template>
       <DutySmsStatusPanel
         v-if="auth.user?.id && data?.canReview && r.canFinanceReview"
@@ -277,27 +371,50 @@ async function prepareEconomicSettlementWithCapability(arg0: Parameters<typeof p
         <t-form-item :label="decision?.decision==='return'?'退回原因':'范围依据及复核说明'">
           <t-textarea v-model="reason" />
         </t-form-item>
-        <t-form-item label="当前登录密码确认">
+        <t-form-item
+          v-if="!editingDraftId"
+          label="当前登录密码确认"
+        >
           <t-input
             v-model="password"
             type="password"
             autocomplete="current-password"
           />
         </t-form-item>
-        <t-button
-          theme="primary"
-          :loading="busy"
-          @click="save"
-        >
-          {{ decision?'确认本次处理':'提交专业复核' }}
-        </t-button>
+        <div class="economic-review__form-actions">
+          <t-button
+            v-if="editingDraftId"
+            variant="outline"
+            :loading="busy"
+            @click="saveDraft(false)"
+          >
+            保存草稿
+          </t-button>
+          <t-button
+            theme="primary"
+            :loading="busy"
+            @click="save"
+          >
+            {{ decision ? '确认本次处理' : editingDraftId ? '保存并重新提交复核' : '提交专业复核' }}
+          </t-button>
+        </div>
         </t-form>
       </section>
     </JgFullscreenActionPage>
+    <ApprovalWithdrawDialog
+      v-model:visible="withdrawVisible"
+      title="确认撤回履约范围复核"
+      :facts="withdrawFacts"
+      extra-hint="撤回后该履约复核将转为草稿，可修改文书范围与分项后重新提交，也可放弃草稿。"
+      :loading="withdrawBusy"
+      :error="withdrawError"
+      @confirm="confirmWithdraw"
+    />
   </section>
 </template>
 <style scoped>
 .economic-review { margin-block:var(--jg-space-lg); }
 .economic-review__row { padding:var(--jg-space-md); margin-block:var(--jg-space-md); border:1px solid var(--jg-color-border); border-radius:var(--jg-radius-panel); overflow-wrap:anywhere; }
 .economic-review__action { padding:var(--jg-space-xl); display:grid; gap:var(--jg-space-md); }
+.economic-review__form-actions { display:flex; flex-wrap:wrap; gap:var(--jg-space-sm); }
 </style>

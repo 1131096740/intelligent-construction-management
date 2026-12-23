@@ -180,6 +180,7 @@ export function buildNecessaryExpenseReserveRows(
   context: {
     projectName?: string | null;
     profile?: ProjectOperatingProfileReadModel | null;
+    currentUserId?: string | null;
   } = {}
 ): NecessaryExpenseReserveTableRow[] {
   const fallbackProjectName = trimText(context.projectName);
@@ -217,7 +218,7 @@ export function buildNecessaryExpenseReserveRows(
         reasonSummary,
         createdAt,
         updatedAt,
-        actions: necessaryExpenseReserveActions(entry, capabilities)
+        actions: necessaryExpenseReserveActions(entry, capabilities, context.currentUserId)
       };
     })
   );

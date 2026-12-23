@@ -11,8 +11,10 @@ import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { RequireGlobalPositions } from "../auth/decorators/require-positions.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import {
+  AbandonFundMovementDto,
   CreateFundMovementDto,
-  FundMovementCommandDto
+  FundMovementCommandDto,
+  WithdrawFundMovementDto
 } from "./fund-movement.dto";
 import {
   FundMovementService,
@@ -117,6 +119,36 @@ export class FundMovementController {
       movementId,
       expectedRevision: input.expectedRevision,
       idempotencyKey: input.idempotencyKey
+    });
+  }
+
+  @Post(":movementId/withdraw")
+  @RequireGlobalPositions("finance_staff", "finance_director")
+  withdraw(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("movementId") movementId: string,
+    @Body() input?: WithdrawFundMovementDto
+  ) {
+    return this.movements.withdraw(user.id, {
+      movementId,
+      expectedRevision: input?.expectedRevision,
+      idempotencyKey: input?.idempotencyKey,
+      reason: input?.reason
+    });
+  }
+
+  @Post(":movementId/abandon")
+  @RequireGlobalPositions("finance_staff", "finance_director")
+  abandon(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("movementId") movementId: string,
+    @Body() input?: AbandonFundMovementDto
+  ) {
+    return this.movements.abandon(user.id, {
+      movementId,
+      expectedRevision: input?.expectedRevision,
+      idempotencyKey: input?.idempotencyKey,
+      reason: input?.reason
     });
   }
 }

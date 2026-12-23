@@ -5,6 +5,7 @@ import { fetchFundAccountTransfers, type FundTransfer, type FundTransferAction, 
 import type { FundAccount, FundAvailableSource } from "../../api/fund-account.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import BankFeeOptionalField from "../../components/BankFeeOptionalField.vue";
+import ApprovalWithdrawDialog, { type ApprovalWithdrawFact } from "../../components/ApprovalWithdrawDialog.vue";
 import DutySmsStatusPanel from "../../components/DutySmsStatusPanel.vue";
 import { parseOptionalBankFeeYuanToCentsString } from "../../lib/bank-fee-input";
 import { formatYuanDisplay } from "../../lib/money";
@@ -40,15 +41,31 @@ const reference = ref("");
 const bankFeeYuan = ref("");
 const allocations = ref<Record<string, string>>({});
 const selectedAction = ref<{ transfer: FundTransfer; action: FundTransferAction } | null>(null);
+const withdrawTarget = ref<FundTransfer | null>(null);
+const editingDraftTransfer = ref<FundTransfer | null>(null);
+const abandonTarget = ref<FundTransfer | null>(null);
+const abandonReason = ref("");
 const statusLabel: Record<FundTransferStatus, string> = {
-  pending_receipt: "待确认实收", rejected_held: "已驳回，资金仍待核对",
-  received: "已确认实收", returned: "已确认实际退回"
+  draft: "草稿",
+  pending_receipt: "待确认实收",
+  rejected_held: "已驳回，资金仍待核对",
+  received: "已确认实收",
+  returned: "已确认实际退回",
+  abandoned: "已放弃",
+  cancelled: "已取消"
 };
-const actionLabel = {
-  register: "登记转出", confirm: "确认实际收到", reject: "驳回待核对",
-  resubmit: "补充依据并重提", return: "确认资金实际退回"
+const actionLabel: Record<FundTransferAction | "register", string> = {
+  register: "登记转出",
+  confirm: "确认实际收到",
+  reject: "驳回待核对",
+  resubmit: "补充依据并重提",
+  return: "确认资金实际退回",
+  withdraw: "撤回至草稿",
+  edit_draft: "保存草稿",
+  abandon: "放弃转款",
+  cancel: "取消转款"
 };
-const actionPrompt: Record<FundTransferAction, string> = {
+const actionPrompt: Partial<Record<FundTransferAction, string>> = {
   confirm: "请核对实际收到的金额与本笔转款一致，再填写到账依据。",
   reject: "请填写差异或驳回原因。驳回后转出账户的资金仍不可用。",
   resubmit: "填写补充依据并请收款方重新核对，金额和资金来源继续沿用原登记。",
@@ -91,8 +108,23 @@ const recoveryAllowed = computed(() => {
   if (command.type === "register") return canTransferFrom(command.input.sourceScopeKey);
   const transfer = model.value?.transfers.find(row => row.id === command.transferId);
   if (!transfer) return false;
-  const fromOrigin = command.input.action === "resubmit" || command.input.action === "return";
+  const fromOrigin = command.input.action === "resubmit" || command.input.action === "return" || command.input.action === "withdraw" || command.input.action === "edit_draft" || command.input.action === "abandon" || command.input.action === "cancel";
   return canTransferFrom(fromOrigin ? transfer.sourceScopeKey : transfer.destinationScopeKey);
+});
+const draftOriginAccount = computed(() =>
+  editingDraftTransfer.value
+    ? props.accounts.find(account => account.scopeKey === editingDraftTransfer.value!.sourceScopeKey)
+    : undefined
+);
+const draftSourceRows = computed(() => eligibleSources(draftOriginAccount.value));
+const withdrawFacts = computed<ApprovalWithdrawFact[]>(() => {
+  const target = withdrawTarget.value;
+  if (!target) return [];
+  return [
+    { label: "转款方向", value: `${label(target.sourceScopeKey)} → ${label(target.destinationScopeKey)}` },
+    { label: "转款金额", value: formatYuanDisplay(target.amountYuan), emphasis: true },
+    { label: "转出日期", value: target.transferredOn }
+  ];
 });
 const canDraft = computed(() => storageReady.value && !pending.value && !busy.value && !loading.value && !props.accountLoading);
 const disabledRegister = computed(() => !canDraft.value || !cash.value || !companies.value.length);
@@ -159,6 +191,87 @@ function closeForm() {
   if (busy.value) return;
   direction.value = null;
   selectedAction.value = null;
+  editingDraftTransfer.value = null;
+  withdrawTarget.value = null;
+  abandonTarget.value = null;
+}
+function openWithdrawDialog(transfer: FundTransfer) {
+  if (!canOperate.value || !canDraft.value || !transfer.canWithdraw) return;
+  withdrawTarget.value = transfer;
+  error.value = "";
+}
+function confirmWithdrawTransfer(reasonText: string) {
+  const target = withdrawTarget.value;
+  if (!target || !canDraft.value) return;
+  const trimmed = reasonText.trim();
+  void submit({
+    type: "action",
+    transferId: target.id,
+    input: {
+      idempotencyKey: crypto.randomUUID(),
+      expectedRevision: target.revision,
+      action: "withdraw",
+      ...(trimmed ? { evidenceReference: trimmed } : {})
+    }
+  });
+}
+function openDraftEdit(transfer: FundTransfer) {
+  if (!canOperate.value || !canDraft.value || !transfer.canEditDraft) return;
+  editingDraftTransfer.value = transfer;
+  date.value = transfer.transferredOn;
+  reference.value = transfer.evidenceReference;
+  const nextAllocations: Record<string, string> = {};
+  for (const line of transfer.lines ?? []) {
+    nextAllocations[line.sourceBatchId] = line.amountYuan;
+  }
+  allocations.value = nextAllocations;
+  error.value = "";
+}
+function submitDraftEdit(nextAction: "edit_draft" | "resubmit") {
+  const target = editingDraftTransfer.value;
+  if (!target || !canDraft.value) return;
+  const lines = draftSourceRows.value.flatMap(source => {
+    const amountYuan = allocations.value[source.id]?.trim();
+    return amountYuan ? [{ sourceBatchId: source.id, amountYuan }] : [];
+  });
+  if (!reference.value.trim() || !date.value || !lines.length || lines.some(line =>
+    !/^(?:0|[1-9][0-9]*)(?:\.[0-9]{1,4})?$/u.test(line.amountYuan) || !/[1-9]/u.test(line.amountYuan))) {
+    error.value = "请填写转出日期、依据，并为所选来源填写大于零且最多四位小数的金额";
+    return;
+  }
+  void submit({
+    type: "action",
+    transferId: target.id,
+    input: {
+      idempotencyKey: crypto.randomUUID(),
+      expectedRevision: target.revision,
+      action: nextAction,
+      transferredOn: date.value,
+      evidenceReference: reference.value.trim(),
+      lines
+    }
+  });
+}
+function openAbandonDialog(transfer: FundTransfer) {
+  if (!canOperate.value || !canDraft.value || !transfer.canAbandon) return;
+  abandonTarget.value = transfer;
+  abandonReason.value = "";
+  error.value = "";
+}
+function confirmAbandonTransfer() {
+  const target = abandonTarget.value;
+  if (!target || !canDraft.value) return;
+  const trimmed = abandonReason.value.trim();
+  void submit({
+    type: "action",
+    transferId: target.id,
+    input: {
+      idempotencyKey: crypto.randomUUID(),
+      expectedRevision: target.revision,
+      action: "abandon",
+      ...(trimmed ? { evidenceReference: trimmed } : {})
+    }
+  });
 }
 function parseTransferBankFeeCents(
   rawYuan: string,
@@ -238,12 +351,18 @@ async function submit(proposal: FundTransferCommand | null) {
     }
     direction.value = null;
     selectedAction.value = null;
+    editingDraftTransfer.value = null;
+    withdrawTarget.value = null;
+    abandonTarget.value = null;
     if (result.kind === "unknown" || result.kind === "pending") {
       pending.value = result.command;
       return;
     }
     pending.value = null;
-    if (result.kind === "saved") notice.value = statusLabel[result.receipt.status];
+    if (result.kind === "saved") {
+      notice.value = statusLabel[result.receipt.status];
+      window.dispatchEvent(new CustomEvent("jg-work-items-sync"));
+    }
     emit("refreshAccounts");
     await load();
     if (result.kind === "superseded" && actorId.value === actor && viewRevision === openedView + 1 && !error.value) {
@@ -344,7 +463,7 @@ async function submit(proposal: FundTransferCommand | null) {
           :business-id="transfer.id"
         />
         <div
-          v-if="canOperate && (transfer.canReceive || transfer.canResolveRejection)"
+          v-if="canOperate && (transfer.canReceive || transfer.canResolveRejection || transfer.canWithdraw || transfer.canEditDraft || transfer.canAbandon)"
           class="fund-transfers__actions"
         >
           <template v-if="transfer.canReceive">
@@ -360,6 +479,34 @@ async function submit(proposal: FundTransferCommand | null) {
               @click="openAction(transfer, 'reject')"
             >
               驳回待核对
+            </t-button>
+          </template>
+          <t-button
+            v-if="transfer.canWithdraw"
+            variant="outline"
+            theme="warning"
+            :disabled="!canDraft"
+            @click="openWithdrawDialog(transfer)"
+          >
+            撤回至草稿
+          </t-button>
+          <template v-if="transfer.canEditDraft || transfer.canAbandon">
+            <t-button
+              v-if="transfer.canEditDraft"
+              theme="primary"
+              :disabled="!canDraft"
+              @click="openDraftEdit(transfer)"
+            >
+              编辑草稿 / 重提
+            </t-button>
+            <t-button
+              v-if="transfer.canAbandon"
+              variant="outline"
+              theme="danger"
+              :disabled="!canDraft"
+              @click="openAbandonDialog(transfer)"
+            >
+              放弃转款
             </t-button>
           </template>
           <template v-if="transfer.canResolveRejection">
@@ -475,6 +622,119 @@ async function submit(proposal: FundTransferCommand | null) {
             :disabled="busy"
           />
         </label>
+      </div>
+    </t-dialog>
+    <ApprovalWithdrawDialog
+      :visible="Boolean(withdrawTarget)"
+      title="撤回资金转款"
+      :facts="withdrawFacts"
+      extra-hint="撤回后将释放转出账户占用资金并退回「草稿」状态，您可修改金额/来源明细后重新提交或放弃。"
+      :loading="busy"
+      :error="error || null"
+      confirm-text="确认撤回"
+      cancel-text="继续待收"
+      @update:visible="(val) => { if (!val) closeForm(); }"
+      @confirm="confirmWithdrawTransfer"
+      @cancel="closeForm"
+    />
+    <t-dialog
+      v-if="editingDraftTransfer"
+      :visible="true"
+      header="编辑转款草稿"
+      width="min(640px, 94vw)"
+      :close-on-overlay-click="false"
+      @close="closeForm"
+    >
+      <div class="fund-transfers__form">
+        <t-alert
+          v-if="error"
+          theme="error"
+          :message="error"
+        />
+        <p>{{ label(editingDraftTransfer.sourceScopeKey) }} → {{ label(editingDraftTransfer.destinationScopeKey) }}</p>
+        <label>
+          <span class="fund-transfers__field-label">转出日期<span class="fund-transfers__required" aria-hidden="true">*</span></span>
+          <t-date-picker
+            v-model="date"
+            value-type="YYYY-MM-DD"
+            aria-label="转出日期"
+            :disabled="busy"
+          />
+        </label>
+        <label
+          v-for="source in draftSourceRows"
+          :key="source.id"
+        >
+          {{ sourceLabel(source) }}
+          <t-input
+            v-model="allocations[source.id]"
+            :aria-label="`草稿转出金额：${sourceLabel(source)}`"
+            inputmode="decimal"
+            placeholder="未使用的来源留空"
+            :disabled="busy"
+          />
+        </label>
+        <label>
+          <span class="fund-transfers__field-label">转出依据<span class="fund-transfers__required" aria-hidden="true">*</span></span>
+          <t-textarea
+            v-model="reference"
+            aria-label="草稿转出依据"
+            :maxlength="1000"
+            :disabled="busy"
+          />
+        </label>
+      </div>
+      <template #footer>
+        <t-button
+          variant="outline"
+          :disabled="busy"
+          @click="closeForm"
+        >
+          取消
+        </t-button>
+        <t-button
+          variant="outline"
+          :loading="busy"
+          :disabled="!canDraft"
+          @click="submitDraftEdit('edit_draft')"
+        >
+          仅保存草稿
+        </t-button>
+        <t-button
+          theme="primary"
+          :loading="busy"
+          :disabled="!canDraft"
+          @click="submitDraftEdit('resubmit')"
+        >
+          保存并重新提交
+        </t-button>
+      </template>
+    </t-dialog>
+    <t-dialog
+      v-if="abandonTarget"
+      :visible="true"
+      header="放弃资金转款草稿"
+      width="min(520px, 94vw)"
+      :close-on-overlay-click="false"
+      :confirm-btn="{ content: '确认放弃', theme: 'danger', loading: busy, disabled: !canDraft }"
+      :cancel-btn="{ content: '取消', disabled: busy }"
+      @confirm="confirmAbandonTransfer"
+      @close="closeForm"
+    >
+      <div class="fund-transfers__form">
+        <t-alert
+          v-if="error"
+          theme="error"
+          :message="error"
+        />
+        <p>放弃后该转款草稿将终止且不再占用资金，原记录保留留痕。</p>
+        <t-textarea
+          v-model="abandonReason"
+          aria-label="放弃原因（选填）"
+          placeholder="选填：可说明放弃原因"
+          :maxlength="1000"
+          :disabled="busy"
+        />
       </div>
     </t-dialog>
   </section>

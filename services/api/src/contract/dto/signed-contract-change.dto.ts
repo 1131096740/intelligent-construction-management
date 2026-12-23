@@ -42,6 +42,42 @@ export class ReviewSignedContractChangeDto {
   confirmationPassword?: string;
 }
 
+export class WithdrawSignedContractChangeDto {
+  @IsOptional()
+  @IsString({ message: "撤回原因必须是文字" })
+  @Length(0, 500, { message: "撤回原因不能超过 500 个字符" })
+  reason?: string;
+}
+
+export class UpdateSignedContractChangeDraftDto {
+  @IsOptional()
+  @IsString({ message: "补充协议文件编号必须是文字" })
+  @Length(1, 128, { message: "补充协议文件编号格式不正确" })
+  fileId?: string;
+
+  @IsOptional()
+  @IsString({ message: "变更说明必须是文字" })
+  @Length(1, 1000, { message: "变更说明须为 1 至 1000 个字符" })
+  summary?: string;
+
+  @IsOptional()
+  @IsString({ message: "变更金额必须以文字提交" })
+  @Matches(/^-?(?:0|[1-9]\d{0,19})(?:\.\d{1,4})?$/u, { message: "请输入变更金额，最多保留四位小数" })
+  amountDeltaYuan?: string;
+
+  @IsOptional()
+  @IsString({ message: "付款约定必须是文字" })
+  @Length(0, 5000, { message: "付款约定不能超过 5000 个字符" })
+  paymentAgreementText?: string | null;
+}
+
+export class AbandonSignedContractChangeDto {
+  @IsOptional()
+  @IsString({ message: "放弃原因必须是文字" })
+  @Length(0, 500, { message: "放弃原因不能超过 500 个字符" })
+  reason?: string;
+}
+
 export class SubmitContractTaxRevisionDto {
   @IsOptional()
   @IsIn(["vat_general", "vat_special"], { message: "请选择发票类型" })

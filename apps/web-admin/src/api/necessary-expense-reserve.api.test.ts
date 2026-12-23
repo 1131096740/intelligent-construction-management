@@ -4,10 +4,12 @@ vi.mock("./api-fetch", () => ({ apiFetch: vi.fn() }));
 
 import { apiFetch } from "./api-fetch";
 import {
+  abandonNecessaryExpenseReserveEntry,
   fetchNecessaryExpenseReserveCapabilities,
   fetchNecessaryExpenseReserveWorkbench,
   saveNecessaryExpenseReserveDraft,
-  transitionNecessaryExpenseReserve
+  transitionNecessaryExpenseReserve,
+  withdrawNecessaryExpenseReserveEntry
 } from "./necessary-expense-reserve.api";
 
 const mockApiFetch = vi.mocked(apiFetch);
@@ -133,5 +135,34 @@ describe("necessary expense reserve API", () => {
     );
     expect(result.reserves[0]?.entries[0]?.preparedByName).toBe("张会计");
     expect(result.reserves[0]?.custodianCompanyName).toBe("贵州建工一公司");
+  });
+
+  it("calls withdraw and abandon endpoints for reserve entries", async () => {
+    mockApiFetch.mockImplementation(async () => response({ id: "entry-1", status: "draft" }));
+    const withdrawKey = crypto.randomUUID();
+    const abandonKey = crypto.randomUUID();
+
+    await withdrawNecessaryExpenseReserveEntry("entry-1", {
+      expectedRevision: 1,
+      expectedFingerprint: "a".repeat(64),
+      idempotencyKey: withdrawKey,
+      reason: "核对金额"
+    });
+    await abandonNecessaryExpenseReserveEntry("entry-1", {
+      expectedRevision: 1,
+      expectedFingerprint: "a".repeat(64),
+      idempotencyKey: abandonKey
+    });
+
+    expect(mockApiFetch).toHaveBeenNthCalledWith(
+      1,
+      "/necessary-expense-reserves/entries/entry-1/withdraw",
+      expect.objectContaining({ method: "POST" })
+    );
+    expect(mockApiFetch).toHaveBeenNthCalledWith(
+      2,
+      "/necessary-expense-reserves/entries/entry-1/abandon",
+      expect.objectContaining({ method: "POST" })
+    );
   });
 });

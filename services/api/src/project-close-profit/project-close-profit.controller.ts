@@ -12,7 +12,8 @@ import {
   ConfirmProjectCloseDistributionDto,
   ReconcileProjectCloseImpactsDto,
   SubmitFinalProfitDto,
-  SubmitProjectCloseDistributionDto
+  SubmitProjectCloseDistributionDto,
+  WithdrawProjectCloseSubmissionDto
 } from "./dto/project-close-profit.dto";
 import { ProjectCloseProfitService } from "./project-close-profit.service";
 
@@ -131,5 +132,16 @@ export class ProjectCloseProfitController {
     @Body() body: SubmitProjectCloseDistributionDto
   ) {
     return this.closeProfit.submitDistribution(user.id, projectId, body);
+  }
+
+  @Post("submissions/:submissionId/withdraw")
+  @RequireScopedPositions("finance_director")
+  withdrawDecisionSubmission(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("projectId") projectId: string,
+    @Param("submissionId") submissionId: string,
+    @Body() body?: WithdrawProjectCloseSubmissionDto
+  ) {
+    return this.closeProfit.withdrawDecisionSubmission(user.id, projectId, submissionId, body);
   }
 }

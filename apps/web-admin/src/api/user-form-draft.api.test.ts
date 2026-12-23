@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  USER_FORM_DRAFT_FORM_KEYS,
+  USER_FORM_DRAFT_FORM_LABELS,
   USER_FORM_DRAFT_REVISION_CONFLICT_CODE,
+  USER_FORM_DRAFT_TARGET_PATHS,
   UserFormDraftConflictError,
   broadcastUserFormDraftSync,
   buildUserFormDraftRoutePath,
@@ -8,6 +11,7 @@ import {
   deleteUserFormDraft,
   fetchUserFormDraft,
   isUserFormDraftConflictError,
+  isUserFormDraftFormKey,
   listUserFormDrafts,
   stripSensitiveDraftFields,
   updateUserFormDraft,
@@ -203,7 +207,13 @@ describe("user-form-draft API", () => {
     );
   });
 
-  it("builds draft deep-link paths and degrades safely when BroadcastChannel is unavailable", () => {
+  it("builds draft deep-link paths for all 15 formKeys and degrades safely when BroadcastChannel is unavailable", () => {
+    expect(USER_FORM_DRAFT_FORM_KEYS).toHaveLength(15);
+    for (const key of USER_FORM_DRAFT_FORM_KEYS) {
+      expect(isUserFormDraftFormKey(key)).toBe(true);
+      expect(USER_FORM_DRAFT_FORM_LABELS[key]).toBeTruthy();
+      expect(USER_FORM_DRAFT_TARGET_PATHS[key]).toBeTruthy();
+    }
     expect(buildUserFormDraftRoutePath("fund_cash_return", "d-1")).toBe(
       "/资金账户/项目现金回流/新建?draftId=d-1"
     );
@@ -212,6 +222,30 @@ describe("user-form-draft API", () => {
     );
     expect(buildUserFormDraftRoutePath("project_fund_plan", "d-3")).toBe(
       "/项目资金计划/新建?draftId=d-3"
+    );
+    expect(buildUserFormDraftRoutePath("company_pool_receipt", "d-4")).toBe(
+      "/资金账户/统筹资金入账/新建?draftId=d-4"
+    );
+    expect(buildUserFormDraftRoutePath("principal_repayment_backfill", "d-5")).toBe(
+      "/资金账户/已归还本金补录/新建?draftId=d-5"
+    );
+    expect(buildUserFormDraftRoutePath("bank_fee", "d-6")).toBe(
+      "/资金账户/银行扣费/新建?draftId=d-6"
+    );
+    expect(buildUserFormDraftRoutePath("contract_legacy_debt_offset", "d-7")).toBe(
+      "/合同管理/老项目旧欠抵扣/新建?draftId=d-7"
+    );
+    expect(buildUserFormDraftRoutePath("outbound_loan", "d-8")).toBe(
+      "/借款总台账/对外出借/新建?draftId=d-8"
+    );
+    expect(buildUserFormDraftRoutePath("outbound_loan_repayment", "d-9")).toBe(
+      "/借款总台账/收回本金/新建?draftId=d-9"
+    );
+    expect(buildUserFormDraftRoutePath("outbound_loan_backfill", "d-10")).toBe(
+      "/借款总台账/补录已出借/新建?draftId=d-10"
+    );
+    expect(buildUserFormDraftRoutePath("loan_bilateral_offset", "d-11")).toBe(
+      "/借款总台账/双向互抵/新建?draftId=d-11"
     );
 
     vi.stubGlobal("BroadcastChannel", undefined);

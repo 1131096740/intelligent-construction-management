@@ -212,3 +212,45 @@ export class FundMovementCommandDto {
   )
   idempotencyKey!: string;
 }
+
+export class WithdrawFundMovementDto {
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt({ message: "资金移动修订号必须是整数" })
+  @Min(1, { message: "资金移动修订号必须大于零" })
+  expectedRevision?: number;
+
+  @IsOptional()
+  @IsString({ message: "幂等键必须是文字" })
+  @Matches(
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu,
+    { message: "资金移动幂等键必须是 UUIDv4" }
+  )
+  idempotencyKey?: string;
+
+  @IsOptional()
+  @IsString({ message: "撤回原因必须是文字" })
+  @IsMaxUnicodeTextLength({ max: 500, message: "撤回原因不能超过 500 字" })
+  reason?: string;
+}
+
+export class AbandonFundMovementDto {
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt({ message: "资金移动修订号必须是整数" })
+  @Min(1, { message: "资金移动修订号必须大于零" })
+  expectedRevision?: number;
+
+  @IsOptional()
+  @IsString({ message: "幂等键必须是文字" })
+  @Matches(
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu,
+    { message: "资金移动幂等键必须是 UUIDv4" }
+  )
+  idempotencyKey?: string;
+
+  @IsOptional()
+  @IsString({ message: "放弃原因必须是文字" })
+  @IsMaxUnicodeTextLength({ max: 500, message: "放弃原因不能超过 500 字" })
+  reason?: string;
+}

@@ -127,6 +127,47 @@ function toDbTakeoverStatusWhere(status: string): Prisma.ContractTakeoverWhereIn
   return { takeoverStatus: status };
 }
 
+type SimpleTakeoverWithdrawStage = "applicant" | "cashier" | "finance_director";
+
+function resolveSimpleTakeoverWithdrawStage(
+  takeover: Pick<
+    ContractTakeover,
+    | "takeoverStatus"
+    | "createdByUserId"
+    | "submittedByUserId"
+    | "cashierFilledByUserId"
+    | "cashierFilledAt"
+    | "historicalBalanceConfirmedByUserId"
+    | "historicalBalanceConfirmedAt"
+    | "confirmedAt"
+    | "activatedAt"
+  >,
+  actor: string,
+  isSuperAdmin: boolean
+): SimpleTakeoverWithdrawStage | null {
+  if (isSuperAdmin || takeover.confirmedAt || takeover.activatedAt) {
+    return null;
+  }
+  if (
+    (takeover.takeoverStatus === "pending_cashier" ||
+      (takeover.takeoverStatus === "pending_finance" && !takeover.historicalBalanceConfirmedAt)) &&
+    !takeover.cashierFilledAt
+  ) {
+    const applicantId = takeover.submittedByUserId ?? takeover.createdByUserId;
+    return applicantId === actor ? "applicant" : null;
+  }
+  if (
+    takeover.takeoverStatus === "pending_finance_review" &&
+    !takeover.historicalBalanceConfirmedAt
+  ) {
+    return takeover.cashierFilledByUserId === actor ? "cashier" : null;
+  }
+  if (takeover.takeoverStatus === "pending_review") {
+    return takeover.historicalBalanceConfirmedByUserId === actor ? "finance_director" : null;
+  }
+  return null;
+}
+
 function isTakeoverChainParticipant(
   takeover: Pick<
     ContractTakeover,
@@ -592,6 +633,8 @@ export class ContractSimpleTakeoverService {
         takeover.takeoverStatus === "pending_review" &&
         canPerform("contract.archive.confirm", roles as never);
       const canReview = canContractReview;
+      const withdrawStage = resolveSimpleTakeoverWithdrawStage(takeover, actor, isSuperAdmin);
+      const canWithdraw = withdrawStage !== null;
       const pristine = isPristineSimpleTakeoverDraft(takeover);
       const isCreator = !isSuperAdmin && takeover.createdByUserId === actor && canPerform("contract.create", roles as never);
       const canDeleteDraft = pristine && isCreator;
@@ -651,6 +694,8 @@ export class ContractSimpleTakeoverService {
         canFinanceReview,
         canContractReview,
         canReview,
+        canWithdraw,
+        withdrawStage,
         pendingOpeningPaidCorrectionCount: pendingCorrectionCountByTakeover.get(takeover.id) ?? 0,
         canReviewOpeningPaidCorrection:
           !isSuperAdmin &&
@@ -1469,6 +1514,121 @@ export class ContractSimpleTakeoverService {
       void this.independentNotices.afterCommit();
     }
     return result.snapshot;
+  }
+
+  async withdraw(takeoverId: string, actor: string, rawInput?: unknown) {
+    const parsed = rawInput && typeof rawInput === "object" && !Array.isArray(rawInput)
+      ? recordValue(rawInput)
+      : {};
+    const reason = simpleText(parsed.reason) || null;
+    if (reason && reason.length > 500) {
+      throw new BadRequestException("撤回原因不能超过 500 字");
+    }
+
+    return this.prisma.$transaction(async tx => {
+      await tx.$queryRaw(Prisma.sql`SELECT 1 FROM "ContractTakeover" WHERE id = ${takeoverId} FOR UPDATE`);
+      const scope = await this.loadScope(tx, takeoverId);
+      const { takeover } = scope;
+      if (await isActiveSuperAdmin(tx, actor)) {
+        throw new ForbiddenException("技术管理员账号不得撤回历史合同接管");
+      }
+      if (takeover.confirmedAt || takeover.activatedAt || takeover.takeoverStatus === "confirmed") {
+        throw new ConflictException("该历史合同接管已终审归档生效，不可撤回");
+      }
+
+      const applicantId = takeover.submittedByUserId ?? takeover.createdByUserId;
+      const status = takeover.takeoverStatus;
+      let stage: SimpleTakeoverWithdrawStage;
+      let nextStatus: "draft" | "pending_cashier" | "pending_finance_review";
+      let updateData: Prisma.ContractTakeoverUpdateInput;
+
+      if (
+        status === "pending_cashier" ||
+        (status === "pending_finance" && !takeover.historicalBalanceConfirmedAt)
+      ) {
+        if (takeover.cashierFilledAt) {
+          throw new ConflictException("出纳已完成核对提交，不可撤回");
+        }
+        if (applicantId !== actor) {
+          throw new ForbiddenException("仅原提交的合同经办人本人可撤回该历史合同接管");
+        }
+        stage = "applicant";
+        nextStatus = "draft";
+        updateData = {
+          takeoverStatus: "draft",
+          submittedByUserId: null,
+          submittedAt: null,
+          historicalPaidCents: 0n,
+          historicalAdvancePaidCents: 0n,
+          cashierFilledByUserId: null,
+          cashierFilledAt: null,
+          cashierNote: null,
+          historicalBalanceConfirmedByUserId: null,
+          historicalBalanceConfirmedAt: null,
+          financeReviewNote: null,
+          reviewComment: reason
+        };
+      } else if (status === "pending_finance_review") {
+        if (takeover.historicalBalanceConfirmedAt) {
+          throw new ConflictException("财务主管已完成复核提交，出纳不可撤回");
+        }
+        if (takeover.cashierFilledByUserId !== actor) {
+          if (applicantId === actor) {
+            throw new ConflictException("出纳已完成核对并提交财务主管复核，原合同经办人不可撤回");
+          }
+          throw new ForbiddenException("仅原提交核对的出纳本人可撤回至待出纳填写状态");
+        }
+        stage = "cashier";
+        nextStatus = "pending_cashier";
+        updateData = {
+          takeoverStatus: "pending_cashier",
+          cashierFilledByUserId: null,
+          cashierFilledAt: null,
+          historicalBalanceConfirmedByUserId: null,
+          historicalBalanceConfirmedAt: null,
+          financeReviewNote: null,
+          reviewComment: reason
+        };
+      } else if (status === "pending_review") {
+        if (takeover.historicalBalanceConfirmedByUserId !== actor) {
+          if (applicantId === actor || takeover.cashierFilledByUserId === actor) {
+            throw new ConflictException("下一环节已确认推进，原提交人不可撤回");
+          }
+          throw new ForbiddenException("仅原复核提交的财务主管本人可撤回至待财务主管复核状态");
+        }
+        stage = "finance_director";
+        nextStatus = "pending_finance_review";
+        updateData = {
+          takeoverStatus: "pending_finance_review",
+          historicalBalanceConfirmedByUserId: null,
+          historicalBalanceConfirmedAt: null,
+          financeReviewNote: null,
+          reviewComment: reason
+        };
+      } else {
+        throw new ConflictException("当前历史合同接管状态不在可撤回环节，请刷新后核对");
+      }
+
+      const updatedTakeover = await tx.contractTakeover.update({
+        where: { id: takeover.id },
+        data: updateData
+      });
+      await this.audit.record(tx, {
+        actorUserId: actor,
+        action: "contract_takeover.simple.withdraw",
+        businessType: "contract_takeover",
+        businessId: takeover.id,
+        metadata: {
+          projectId: takeover.projectId,
+          contractId: scope.contract.id,
+          stage,
+          fromStatus: status,
+          toStatus: nextStatus,
+          reason
+        }
+      });
+      return this.snapshot(tx, { ...scope, takeover: updatedTakeover }, actor);
+    });
   }
 
   async cashierSubmit(takeoverId: string, actor: string, input: unknown) {
@@ -3364,6 +3524,8 @@ export class ContractSimpleTakeoverService {
       takeover.takeoverStatus === "pending_review" &&
       canPerform("contract.archive.confirm", roles as never);
     const canReview = canContractReview;
+    const withdrawStage = resolveSimpleTakeoverWithdrawStage(takeover, actor, isSuperAdmin);
+    const canWithdraw = withdrawStage !== null;
 
     const missingCore = [
       [form.contractName, "请填写合同名称"],
@@ -3436,6 +3598,8 @@ export class ContractSimpleTakeoverService {
       canFinanceReview,
       canContractReview,
       canReview,
+      canWithdraw,
+      withdrawStage,
       pendingOpeningPaidCorrectionCount,
       canSubmitOpeningPaidCorrection:
         !isSuperAdmin &&

@@ -144,7 +144,8 @@ export function resolveDisputeCustodianCompanyName(
 export function buildProjectFundDisputeRows(
   disputes: readonly ProjectFundDisputeReadModel[],
   capabilities: ProjectFundDisputeCapabilities,
-  profile: ProjectOperatingProfileReadModel | null | undefined
+  profile: ProjectOperatingProfileReadModel | null | undefined,
+  currentUserId?: string | null
 ): ProjectFundDisputeTableRow[] {
   return disputes.flatMap((dispute) =>
     dispute.entries.map((entry) => {
@@ -163,7 +164,7 @@ export function buildProjectFundDisputeRows(
         handlerName,
         createdAt,
         updatedAt,
-        actions: projectFundDisputeActions(entry, capabilities)
+        actions: projectFundDisputeActions(entry, capabilities, currentUserId)
       };
     })
   );

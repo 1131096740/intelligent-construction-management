@@ -1,31 +1,43 @@
 <script setup lang="ts">
 import { chinaDateOnly, normalizeBusinessAmount } from "@jiangkong/shared-domain";
-import { computed, onMounted, reactive, ref } from "vue";
+import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import type { UploadFile } from "tdesign-vue-next";
 import { formatUnknownApiError } from "../../api/error-message";
 import {
+  cancelLoanBilateralOffset,
   createLoanBilateralOffset,
   fetchLoanBilateralOffsetDetail,
   fetchLoanBilateralOffsetOptions,
   resubmitLoanBilateralOffset,
+  saveLoanBilateralOffsetDraft,
   uploadLoanBilateralOffsetEvidenceFile,
   type CreateLoanBilateralOffsetInput,
   type LoanBilateralOffsetCandidate,
   type LoanBilateralOffsetOptionsResponse,
+  type OutboundLoanFiveState,
   type OutboundLoanPrivateFile,
-  type ResubmitLoanBilateralOffsetInput
+  type ResubmitLoanBilateralOffsetInput,
+  type SaveLoanBilateralOffsetDraftInput
 } from "../../api/outbound-loan.api";
 import { useAuthStore } from "../../auth/auth.store";
 import BusinessStatusSummary from "../../components/BusinessStatusSummary.vue";
 import DurableFilePicker from "../../components/DurableFilePicker.vue";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
+import JgFormDraftBar from "../../components/JgFormDraftBar.vue";
 import JgResultState from "../../components/JgResultState.vue";
+import { useServerFormDraft } from "../../composables/useServerFormDraft";
 import { toastSuccess } from "../../lib/feedback-toast";
+import { notifySaveDraftAndStartNextResult } from "../../lib/form-draft-next";
 import { vInputMode } from "../../lib/input-mode";
 import { readSingleRouteQuery } from "../../lib/new-tab-navigation";
 import { formatMoneyInputRmbHint } from "../../lib/rmb-uppercase";
 import { useUnsavedChangesGuard } from "../../lib/use-unsaved-changes-guard";
+import {
+  extractDraftAttachmentMeta,
+  formatDraftAmountText,
+  readDraftString
+} from "../../lib/form-draft-helpers";
 import {
   borrowerKindLabel,
   formatLoanLedgerYuan,
@@ -60,12 +72,15 @@ const queryPreselectWarning = ref("");
 
 const editRevision = ref(1);
 const editCode = ref("");
+const editStatus = ref<OutboundLoanFiveState | null>(null);
+const isEntityDraft = computed(() => isResubmit.value && editStatus.value === "draft");
 const returnReasonBanner = ref("");
 const editCounterpartyName = ref("");
 const editCounterpartyFallbackCandidate = ref<LoanBilateralOffsetCandidate | null>(null);
 const initialEvidenceFileId = ref<string | null>(null);
 const evidenceFile = ref<OutboundLoanPrivateFile | null>(null);
 const options = ref<LoanBilateralOffsetOptionsResponse | null>(null);
+const draftRecheckWarnings = ref<string[]>([]);
 
 const form = reactive({
   counterpartyKey: "",
@@ -91,6 +106,7 @@ function serializeFormState(): string {
 
 const hasUnsavedChanges = computed(
   () =>
+    isResubmit.value &&
     !loading.value &&
     Boolean(initialFormState.value) &&
     serializeFormState() !== initialFormState.value
@@ -106,12 +122,24 @@ const eligibleCandidates = computed(() =>
   )
 );
 
-const candidateSelectOptions = computed(() =>
-  eligibleCandidates.value.map((item) => ({
+const candidateSelectOptions = computed(() => {
+  const base = eligibleCandidates.value.map((item) => ({
     value: item.counterpartyKey,
     label: `${item.counterpartyName}（${borrowerKindLabel(item.counterpartyKind)} · 可互抵上限 ${formatLoanLedgerYuan(item.maxOffsetYuan)}）`
-  }))
-);
+  }));
+  const fallback = editCounterpartyFallbackCandidate.value;
+  if (
+    isResubmit.value &&
+    fallback &&
+    !eligibleCandidates.value.some((item) => item.counterpartyKey === fallback.counterpartyKey)
+  ) {
+    base.unshift({
+      value: fallback.counterpartyKey,
+      label: `${fallback.counterpartyName}（${borrowerKindLabel(fallback.counterpartyKind)} · 原已选对象 · 可互抵上限 ${formatLoanLedgerYuan(fallback.maxOffsetYuan)}）`
+    });
+  }
+  return base;
+});
 
 const selectedCandidate = computed<LoanBilateralOffsetCandidate | null>(() => {
   const key = form.counterpartyKey.trim();
@@ -132,6 +160,107 @@ const canDirectConfirm = computed(
 );
 
 const amountRmbHint = computed(() => formatMoneyInputRmbHint(form.amountYuan));
+
+const hasRouteDraftId = computed(() => Boolean(readSingleRouteQuery(route.query, "draftId")));
+
+const draftEnabled = computed(() => !isResubmit.value);
+const formDraft = useServerFormDraft({
+  formKey: "loan_bilateral_offset",
+  schemaVersion: 1,
+  enabled: draftEnabled,
+  autoRestoreFromRoute: false,
+  isSubmitting: submitting,
+  getSnapshot: () => {
+    const partyName = selectedCandidate.value?.counterpartyName ?? "";
+    const titleBase = "双方欠款互抵";
+    return {
+      title: partyName ? `${titleBase}（${partyName}）` : titleBase,
+      amountText: formatDraftAmountText(form.amountYuan),
+      payload: {
+        counterpartyKey: form.counterpartyKey,
+        offsetOn: form.offsetOn,
+        amountYuan: form.amountYuan,
+        basisText: form.basisText,
+        note: form.note
+      },
+      attachments: evidenceFile.value
+        ? [{ slotKey: "evidence", fileId: evidenceFile.value.id }]
+        : []
+    };
+  },
+  applyDraft: async (draft) => {
+    const data = draft.payload ?? {};
+    const warnings: string[] = [];
+
+    const savedCounterpartyKey = readDraftString(data, "counterpartyKey");
+    if (savedCounterpartyKey) {
+      if (eligibleCandidates.value.some((item) => item.counterpartyKey === savedCounterpartyKey)) {
+        form.counterpartyKey = savedCounterpartyKey;
+      } else {
+        form.counterpartyKey = "";
+        warnings.push(
+          "原草稿所选往来对象当前已不再满足双边同时存在可抵扣余额条件（可能已结清或被在途申请占用），请重新选择往来对象"
+        );
+      }
+    } else {
+      form.counterpartyKey = "";
+    }
+
+    form.offsetOn = readDraftString(
+      data,
+      "offsetOn",
+      options.value?.defaultOffsetOn || chinaDateOnly()
+    );
+    form.amountYuan = readDraftString(data, "amountYuan");
+    form.basisText = readDraftString(data, "basisText");
+    form.note = readDraftString(data, "note");
+    form.confirmationPassword = "";
+    evidenceFile.value = extractDraftAttachmentMeta(draft.attachments, "evidence");
+
+    await nextTick();
+
+    if (postOffsetPreview.value?.exceedsMaxOffset && selectedCandidate.value) {
+      warnings.push(
+        `草稿填写的互抵金额超过当前最新可互抵上限（${formatLoanLedgerYuan(selectedCandidate.value.maxOffsetYuan)}），请核对并调整金额`
+      );
+    }
+    if (isFutureOffsetDate.value) {
+      warnings.push("草稿中的互抵日期晚于今日，请核对真实互抵日期");
+    }
+    draftRecheckWarnings.value = warnings;
+  }
+});
+
+async function handleManualSaveDraft() {
+  const saved = await formDraft.saveDraft();
+  if (saved) {
+    toastSuccess("草稿已保存");
+  }
+}
+
+async function resetFormForNextEntry() {
+  form.counterpartyKey =
+    eligibleCandidates.value.length === 1 ? eligibleCandidates.value[0]!.counterpartyKey : "";
+  form.offsetOn = options.value?.defaultOffsetOn || chinaDateOnly();
+  form.amountYuan = "";
+  form.basisText = "";
+  form.note = "";
+  form.confirmationPassword = "";
+  form.idempotencyKey = crypto.randomUUID();
+  evidenceFile.value = null;
+  stagedEvidenceFiles.value = [];
+  draftRecheckWarnings.value = [];
+  submitError.value = "";
+  await nextTick();
+}
+
+async function handleSaveDraftAndStartNext() {
+  if (submitting.value || uploading.value || formDraft.status.value === "conflict") return;
+  const result = await formDraft.saveDraftAndStartNext(resetFormForNextEntry);
+  notifySaveDraftAndStartNextResult(result, {
+    errorMessage: formDraft.errorMessage.value
+  });
+}
 
 const normalizedPositiveAmount = computed<string | null>(() => {
   const raw = form.amountYuan.trim();
@@ -203,6 +332,26 @@ async function createReviewBilateralOffsetWithCapability(payload: CreateLoanBila
   return createLoanBilateralOffset(payload);
 }
 
+async function saveBilateralOffsetDraftWithCapability(
+  id: string,
+  payload: SaveLoanBilateralOffsetDraftInput
+) {
+  const capability = await fetchLoanBilateralOffsetDetail(id);
+  const operationAllowed = capability.canEditDraft;
+  if (!operationAllowed) throw new Error("当前单据状态或岗位不允许保存草稿");
+  return saveLoanBilateralOffsetDraft(id, payload);
+}
+
+async function cancelBilateralOffsetDraftWithCapability(id: string, expectedRevision: number) {
+  const capability = await fetchLoanBilateralOffsetDetail(id);
+  const operationAllowed = capability.canCancel;
+  if (!operationAllowed) throw new Error("当前单据状态或岗位不允许放弃草稿");
+  return cancelLoanBilateralOffset(id, {
+    expectedRevision,
+    cancelReason: "制单人主动放弃草稿"
+  });
+}
+
 async function resubmitBilateralOffsetWithCapability(
   id: string,
   payload: ResubmitLoanBilateralOffsetInput
@@ -238,36 +387,93 @@ function clearEvidenceFile() {
   evidenceFile.value = null;
 }
 
-async function submit() {
+function validateBilateralFields(): { normalizedAmount: string } | null {
   submitError.value = "";
 
   if (!form.counterpartyKey.trim() || !selectedCandidate.value) {
     submitError.value = "请选择同时存在对外出借与外部垫资借入可抵扣余额的往来对象";
-    return;
+    return null;
   }
   if (!form.offsetOn.trim()) {
     submitError.value = "请选择互抵日期";
-    return;
+    return null;
   }
   if (isFutureOffsetDate.value) {
     submitError.value = "互抵日期不能晚于今日，请核对真实互抵日期";
-    return;
+    return null;
   }
 
   const normalizedAmount = normalizedPositiveAmount.value;
   if (!normalizedAmount) {
     submitError.value = "请填写大于 0 的互抵金额（最多保留四位小数）";
-    return;
+    return null;
   }
   if (postOffsetPreview.value?.exceedsMaxOffset) {
     submitError.value = `互抵金额不能超过本次可互抵上限（${formatLoanLedgerYuan(selectedCandidate.value.maxOffsetYuan)}）`;
-    return;
+    return null;
   }
 
   if (!form.basisText.trim()) {
     submitError.value = "请填写双方往来互抵依据";
-    return;
+    return null;
   }
+  return { normalizedAmount };
+}
+
+async function saveEntityDraft() {
+  if (!isEntityDraft.value || !editId.value) return;
+  const validated = validateBilateralFields();
+  if (!validated) return;
+  submitting.value = true;
+  try {
+    const keepExistingEvidenceFile =
+      Boolean(initialEvidenceFileId.value) &&
+      evidenceFile.value?.id === initialEvidenceFileId.value;
+    const updated = await saveBilateralOffsetDraftWithCapability(editId.value, {
+      expectedRevision: editRevision.value,
+      counterpartyKey: form.counterpartyKey.trim(),
+      amountYuan: validated.normalizedAmount,
+      offsetOn: form.offsetOn,
+      basisText: form.basisText.trim(),
+      note: form.note.trim() || undefined,
+      evidenceFileId: keepExistingEvidenceFile ? undefined : (evidenceFile.value?.id ?? undefined),
+      keepExistingEvidenceFile
+    });
+    editRevision.value = updated.revision;
+    editStatus.value = updated.status;
+    initialEvidenceFileId.value = updated.evidenceFile?.id ?? null;
+    initialFormState.value = serializeFormState();
+    toastSuccess(`双向互抵草稿 ${updated.code} 已保存`);
+  } catch (failure) {
+    submitError.value = formatUnknownApiError(failure, "双向互抵草稿保存失败，请核对后重试");
+  } finally {
+    submitting.value = false;
+  }
+}
+
+async function abandonEntityDraft() {
+  if (!isEntityDraft.value || !editId.value) return;
+  submitting.value = true;
+  submitError.value = "";
+  try {
+    const updated = await cancelBilateralOffsetDraftWithCapability(
+      editId.value,
+      editRevision.value
+    );
+    unsavedGuard.markSubmitted();
+    toastSuccess(`已放弃双向互抵草稿 ${updated.code}`);
+    await router.replace(`/借款总台账/双向互抵/${encodeURIComponent(updated.id)}`);
+  } catch (failure) {
+    submitError.value = formatUnknownApiError(failure, "放弃草稿失败，请刷新后重试");
+  } finally {
+    submitting.value = false;
+  }
+}
+
+async function submit() {
+  const validated = validateBilateralFields();
+  if (!validated) return;
+  const { normalizedAmount } = validated;
 
   if (canDirectConfirm.value && !form.confirmationPassword.trim()) {
     submitError.value = "财务主管直接生效双向互抵必须输入本人当前登录密码二次确认";
@@ -282,6 +488,7 @@ async function submit() {
         evidenceFile.value?.id === initialEvidenceFileId.value;
       const updated = await resubmitBilateralOffsetWithCapability(editId.value, {
         expectedRevision: editRevision.value,
+        counterpartyKey: form.counterpartyKey.trim(),
         amountYuan: normalizedAmount,
         offsetOn: form.offsetOn,
         basisText: form.basisText.trim(),
@@ -312,6 +519,7 @@ async function submit() {
       ? await createDirectBilateralOffsetWithCapability(createPayload)
       : await createReviewBilateralOffsetWithCapability(createPayload);
 
+    await formDraft.consumeDraft();
     unsavedGuard.markSubmitted();
     toastSuccess(
       created.status === "confirmed"
@@ -373,6 +581,7 @@ async function initPage() {
       const detail = await fetchLoanBilateralOffsetDetail(editId.value);
       editRevision.value = detail.revision;
       editCode.value = detail.code;
+      editStatus.value = detail.status;
       returnReasonBanner.value = detail.returnReason ?? "";
       editCounterpartyName.value = detail.counterpartyName;
       editCounterpartyFallbackCandidate.value = buildFallbackCandidateFromDetail(detail);
@@ -385,19 +594,25 @@ async function initPage() {
       initialEvidenceFileId.value = detail.evidenceFile?.id ?? null;
     } else {
       form.offsetOn = options.value.defaultOffsetOn || chinaDateOnly();
-      const queryKey = readSingleRouteQuery(route.query, "counterpartyKey");
-      if (queryKey) {
-        const matched = eligibleCandidates.value.find(
-          (item) => item.counterpartyKey === queryKey
-        );
-        if (matched) {
-          form.counterpartyKey = matched.counterpartyKey;
-        } else {
-          queryPreselectWarning.value =
-            "链接指定的往来对象当前不同时满足「对外出借净待还 > 0」且「借入可抵扣余额 > 0」（可能已被在途正式归还申请占用或已结清），请重新选择可互抵对象。";
+      const queryDraftId = readSingleRouteQuery(route.query, "draftId");
+      if (queryDraftId) {
+        await formDraft.restoreFromDraftId(queryDraftId);
+      } else {
+        const queryKey = readSingleRouteQuery(route.query, "counterpartyKey");
+        if (queryKey) {
+          const matched = eligibleCandidates.value.find(
+            (item) => item.counterpartyKey === queryKey
+          );
+          if (matched) {
+            form.counterpartyKey = matched.counterpartyKey;
+          } else {
+            queryPreselectWarning.value =
+              "链接指定的往来对象当前不同时满足「对外出借净待还 > 0」且「借入可抵扣余额 > 0」（可能已被在途正式归还申请占用或已结清），请重新选择可互抵对象。";
+          }
+        } else if (eligibleCandidates.value.length === 1) {
+          form.counterpartyKey = eligibleCandidates.value[0]!.counterpartyKey;
         }
-      } else if (eligibleCandidates.value.length === 1) {
-        form.counterpartyKey = eligibleCandidates.value[0]!.counterpartyKey;
+        formDraft.markBaseline();
       }
     }
     initialFormState.value = serializeFormState();
@@ -408,12 +623,21 @@ async function initPage() {
   }
 }
 
+watch(
+  () => readSingleRouteQuery(route.query, "draftId"),
+  (queryDraftId) => {
+    if (loading.value || isResubmit.value || !queryDraftId) return;
+    if (queryDraftId === formDraft.draftId.value) return;
+    void formDraft.restoreFromDraftId(queryDraftId);
+  }
+);
+
 onMounted(initPage);
 </script>
 
 <template>
   <JgActionPageShell
-    :title="isResubmit ? '修改并重新提交双方欠款互抵' : '发起双方欠款互抵'"
+    :title="isEntityDraft ? '编辑双方欠款互抵草稿' : isResubmit ? '修改并重新提交双方欠款互抵' : '发起双方欠款互抵'"
     subtitle="同一往来对象既有对外出借又有外部垫资借入时默认分开记账；经双方确认后可不动任何资金账户余额，按借出先后顺序自动对抵。"
     :business-code="editCode"
     back-label="返回借款总台账"
@@ -433,6 +657,13 @@ onMounted(initPage);
     />
 
     <t-alert
+      v-if="isEntityDraft"
+      theme="info"
+      title="当前正在编辑已撤回的双方欠款互抵草稿"
+      message="您可变更互抵往来对象、金额、日期或依据，点击「保存草稿」暂存或直接重新提交财务主管复核，也可放弃本草稿。"
+    />
+
+    <t-alert
       v-if="isResubmit && returnReasonBanner"
       theme="warning"
       :title="`财务主管退回原因：${returnReasonBanner}`"
@@ -440,7 +671,7 @@ onMounted(initPage);
     />
 
     <JgResultState
-      v-if="!loading && !loadError && !isResubmit && eligibleCandidates.length === 0"
+      v-if="!loading && !loadError && !isResubmit && eligibleCandidates.length === 0 && !formDraft.draftId.value && !hasRouteDraftId"
       status="empty"
       title="当前没有可发起双向互抵的往来对象"
       description="需要同一往来对象同时有「未收回的对外出借」和「未结清的可抵扣借入（扣除在途正式归还占额）」两笔余额，才能按借出先后顺序对抵。您可先返回借款总台账登记或核对双方往来。"
@@ -459,15 +690,23 @@ onMounted(initPage);
       v-else-if="!loading && !loadError"
       class="bilateral-form"
     >
+      <JgFormDraftBar
+        v-if="!isResubmit"
+        :draft="formDraft"
+        :disabled="submitting || uploading"
+      />
+      <t-alert
+        v-if="draftRecheckWarnings.length"
+        theme="warning"
+        title="草稿恢复后已按最新双边可互抵额度复检，请确认后再提交"
+        :message="draftRecheckWarnings.join('；')"
+      />
       <t-card
         title="一、选择双边往来对象与实时额度核对"
         :bordered="true"
       >
-        <div
-          v-if="!isResubmit"
-          class="bilateral-form__field"
-        >
-          <label>可互抵往来对象（必填，仅列双边同时存在可抵扣余额的对象）</label>
+        <div class="bilateral-form__field">
+          <label>可互抵往来对象（必填，支持修改并按最新双边可抵扣余额实时核对）</label>
           <t-select
             v-model="form.counterpartyKey"
             :options="candidateSelectOptions"
@@ -475,22 +714,12 @@ onMounted(initPage);
             placeholder="选择存在双向未清往来的个人或外部单位"
             :disabled="submitting"
           />
-        </div>
-        <div
-          v-else
-          class="bilateral-form__field"
-        >
-          <label>往来对象（重提单据不可变更往来对象）</label>
-          <div class="bilateral-form__locked-party">
-            <strong>{{ selectedCandidate?.counterpartyName || editCounterpartyName || form.counterpartyKey }}</strong>
-            <t-tag
-              v-if="selectedCandidate"
-              size="small"
-              variant="light"
-            >
-              {{ borrowerKindLabel(selectedCandidate.counterpartyKind) }}
-            </t-tag>
-          </div>
+          <span
+            v-if="isResubmit && editCounterpartyName && selectedCandidate && selectedCandidate.counterpartyName !== editCounterpartyName"
+            class="bilateral-form__hint"
+          >
+            已由原往来对象「{{ editCounterpartyName }}」切换为「{{ selectedCandidate.counterpartyName }}」，系统将按新对象的双边可互抵额度校验。
+          </span>
         </div>
 
         <div
@@ -573,7 +802,7 @@ onMounted(initPage);
               v-model="form.amountYuan"
               v-input-mode="'decimal'"
               placeholder="例如 20000.00"
-              :disabled="submitting || !selectedCandidate"
+              :disabled="submitting"
             />
             <span
               v-if="amountRmbHint"
@@ -712,6 +941,49 @@ onMounted(initPage);
             @click="handleBack"
           >
             取消返回
+          </t-button>
+          <t-button
+            v-if="isEntityDraft"
+            variant="outline"
+            theme="primary"
+            :loading="submitting"
+            :disabled="!canSubmitForm"
+            @click="saveEntityDraft"
+          >
+            保存草稿
+          </t-button>
+          <t-popconfirm
+            v-if="isEntityDraft"
+            theme="danger"
+            content="确认放弃该双向互抵草稿？放弃后将仅留痕归档，不可再编辑或重提。"
+            @confirm="abandonEntityDraft"
+          >
+            <t-button
+              variant="outline"
+              theme="danger"
+              :disabled="submitting || uploading"
+            >
+              放弃草稿
+            </t-button>
+          </t-popconfirm>
+          <t-button
+            v-if="!isResubmit"
+            variant="outline"
+            theme="primary"
+            :loading="formDraft.status.value === 'saving'"
+            :disabled="submitting || uploading || formDraft.status.value === 'conflict'"
+            @click="handleManualSaveDraft"
+          >
+            保存草稿
+          </t-button>
+          <t-button
+            v-if="!isResubmit"
+            variant="outline"
+            :loading="formDraft.status.value === 'saving'"
+            :disabled="submitting || uploading || formDraft.status.value === 'conflict'"
+            @click="handleSaveDraftAndStartNext"
+          >
+            存稿并录下一笔
           </t-button>
           <t-button
             theme="primary"

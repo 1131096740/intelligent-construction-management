@@ -9,15 +9,21 @@ import {
   getPrivateFileDownloadTicketCapability
 } from "../../api/core-flow-read.api";
 import {
+  cancelOfflinePaidBackfill,
   confirmOfflinePaidBackfill,
   fetchOfflinePaidBackfillDetail,
   returnOfflinePaidBackfill,
   reverseOfflinePaidBackfill,
+  withdrawOfflinePaidBackfill,
   type OfflineBackfillDetail,
   type OfflineBackfillFileMeta
 } from "../../api/offline-paid-backfill.api";
 import { formatUnknownApiError } from "../../api/error-message";
+import { broadcastWorkItemsMutated } from "../../app/work-item-sync";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
+import ApprovalWithdrawDialog, {
+  type ApprovalWithdrawFact
+} from "../../components/ApprovalWithdrawDialog.vue";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
 import FundSourceAutoPoolFieldset from "../../components/FundSourceAutoPoolFieldset.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
@@ -58,6 +64,40 @@ const reverseForm = reactive({
   reason: "",
   confirmationPassword: "",
   idempotencyKey: ""
+});
+
+const withdrawDialogVisible = ref(false);
+const withdrawError = ref<string | null>(null);
+
+const cancelDialogVisible = ref(false);
+const cancelForm = reactive({
+  cancelReason: ""
+});
+
+const OFFLINE_BACKFILL_STATUS_FALLBACK_LABELS: Record<string, string> = {
+  draft: "草稿",
+  pending_review: "待财务主管复核",
+  returned: "已退回待修改",
+  confirmed: "已生效",
+  reversed: "已冲销作废",
+  cancelled: "已放弃"
+};
+
+const statusLabelDisplay = computed(() => {
+  const current = detail.value;
+  if (!current) return "";
+  return OFFLINE_BACKFILL_STATUS_FALLBACK_LABELS[current.status] ?? current.statusLabel ?? current.status;
+});
+
+const withdrawFacts = computed<ApprovalWithdrawFact[]>(() => {
+  const current = detail.value;
+  if (!current) return [];
+  return [
+    { label: "补录编号", value: current.code },
+    { label: "业务类型", value: current.businessTypeLabel },
+    { label: "实际付款账户", value: current.accountName },
+    { label: "实际付款金额", value: formatLedgerMoney(current.paidAmountYuan), emphasis: true }
+  ];
 });
 
 const statusTone = computed(() => {
@@ -204,6 +244,26 @@ async function reverseOfflinePaidBackfillWithCapability(
   return reverseOfflinePaidBackfill(id, payload);
 }
 
+async function withdrawOfflinePaidBackfillWithCapability(
+  id: string,
+  payload?: Parameters<typeof withdrawOfflinePaidBackfill>[1]
+) {
+  const capability = await fetchOfflinePaidBackfillDetail(id);
+  const operationAllowed = capability.canWithdraw;
+  if (!operationAllowed) throw new Error("当前单据状态或岗位无权撤回");
+  return withdrawOfflinePaidBackfill(id, payload);
+}
+
+async function cancelOfflinePaidBackfillWithCapability(
+  id: string,
+  payload?: Parameters<typeof cancelOfflinePaidBackfill>[1]
+) {
+  const capability = await fetchOfflinePaidBackfillDetail(id);
+  const operationAllowed = capability.canCancel;
+  if (!operationAllowed) throw new Error("当前单据状态或岗位无权放弃");
+  return cancelOfflinePaidBackfill(id, payload);
+}
+
 async function downloadFile(file: OfflineBackfillFileMeta) {
   actionError.value = "";
   try {
@@ -326,6 +386,58 @@ async function submitReverse() {
   }
 }
 
+function openWithdrawDialog() {
+  actionError.value = "";
+  withdrawError.value = null;
+  withdrawDialogVisible.value = true;
+}
+
+async function submitWithdraw(reason: string) {
+  if (!detail.value) return;
+  withdrawError.value = null;
+  actionError.value = "";
+  busy.value = true;
+  try {
+    const updated = await withdrawOfflinePaidBackfillWithCapability(detail.value.id, {
+      reason: reason || undefined
+    });
+    detail.value = updated;
+    withdrawDialogVisible.value = false;
+    broadcastWorkItemsMutated(auth.user?.id, `/offline-paid-backfills/${updated.id}/withdraw`);
+    toastSuccess("已撤回为草稿，可继续编辑、重新提交或放弃");
+  } catch (failure) {
+    withdrawError.value = formatUnknownApiError(failure, "撤回失败，请刷新后重试");
+  } finally {
+    busy.value = false;
+  }
+}
+
+function openCancelDialog() {
+  actionError.value = "";
+  cancelForm.cancelReason = "";
+  cancelDialogVisible.value = true;
+}
+
+async function submitCancel() {
+  if (!detail.value) return;
+  actionError.value = "";
+  busy.value = true;
+  try {
+    const updated = await cancelOfflinePaidBackfillWithCapability(detail.value.id, {
+      expectedRevision: detail.value.revision,
+      cancelReason: cancelForm.cancelReason.trim() || undefined
+    });
+    detail.value = updated;
+    cancelDialogVisible.value = false;
+    broadcastWorkItemsMutated(auth.user?.id, `/offline-paid-backfills/${updated.id}/cancel`);
+    toastSuccess("已放弃该线下补录单据");
+  } catch (failure) {
+    actionError.value = formatUnknownApiError(failure, "放弃失败，请刷新后重试");
+  } finally {
+    busy.value = false;
+  }
+}
+
 function loanOffsetLabel(status: string | null): string {
   if (status === "none") return "未冲抵（全额挂账）";
   if (status === "partial") return "部分冲抵 / 部分退回";
@@ -344,7 +456,7 @@ onMounted(load);
   <JgActionPageShell
     :title="detail ? `${detail.businessTypeLabel} · 线下补录详情` : '线下已付补录详情'"
     :business-code="detail?.code ?? ''"
-    :status-label="detail?.statusLabel ?? ''"
+    :status-label="statusLabelDisplay"
     :status-tone="statusTone"
     back-label="返回费用与报销"
     :busy="busy"
@@ -363,12 +475,51 @@ onMounted(load);
           label="查看资金明细账"
         />
         <t-button
-          v-if="detail.canResubmit"
+          v-if="detail.canWithdraw"
+          variant="outline"
+          theme="warning"
+          size="small"
+          data-testid="offline-backfill-withdraw-btn"
+          @click="openWithdrawDialog"
+        >
+          撤回
+        </t-button>
+        <t-button
+          v-if="detail.status === 'draft' && detail.canEditDraft"
+          theme="primary"
+          size="small"
+          data-testid="offline-backfill-edit-draft-btn"
+          @click="router.push(`/线下已付补录/${encodeURIComponent(detail.id)}/修改`)"
+        >
+          编辑草稿
+        </t-button>
+        <t-button
+          v-if="detail.status === 'draft' && detail.canResubmit"
+          variant="outline"
+          theme="primary"
+          size="small"
+          data-testid="offline-backfill-resubmit-draft-btn"
+          @click="router.push(`/线下已付补录/${encodeURIComponent(detail.id)}/修改`)"
+        >
+          重新提交
+        </t-button>
+        <t-button
+          v-if="detail.status === 'returned' && detail.canResubmit"
           theme="primary"
           size="small"
           @click="router.push(`/线下已付补录/${encodeURIComponent(detail.id)}/修改`)"
         >
           修改并重新提交
+        </t-button>
+        <t-button
+          v-if="detail.canCancel"
+          variant="outline"
+          theme="danger"
+          size="small"
+          data-testid="offline-backfill-cancel-btn"
+          @click="openCancelDialog"
+        >
+          放弃
         </t-button>
         <t-button
           v-if="detail.canReturn"
@@ -415,6 +566,16 @@ onMounted(load);
         v-if="!loading && detail"
         class="backfill-detail"
       >
+      <t-alert
+        v-if="detail.status === 'draft'"
+        theme="info"
+        message="当前单据处于草稿状态，尚未提交财务主管复核；您可以点击「编辑草稿」「重新提交」或「放弃」。"
+      />
+      <t-alert
+        v-if="detail.status === 'cancelled'"
+        theme="default"
+        message="该线下补录单据已放弃，仅作留痕归档，不可再修改或生效。"
+      />
       <t-alert
         v-if="detail.status === 'returned' && detail.returnReason"
         theme="warning"
@@ -699,6 +860,46 @@ onMounted(load);
         </t-form-item>
       </t-form>
     </t-dialog>
+    <ApprovalWithdrawDialog
+      v-model:visible="withdrawDialogVisible"
+      title="确认撤回线下已付补录"
+      :facts="withdrawFacts"
+      extra-hint="撤回后单据将回到草稿状态，财务主管将无法继续复核，您可编辑草稿、重新提交或放弃。"
+      :loading="busy"
+      :error="withdrawError"
+      @confirm="submitWithdraw"
+    />
+
+    <t-dialog
+      v-model:visible="cancelDialogVisible"
+      header="放弃线下补录单据"
+      :confirm-btn="{ content: '确认放弃', theme: 'danger', loading: busy }"
+      :cancel-btn="{ content: '取消', disabled: busy }"
+      @confirm="submitCancel"
+    >
+      <t-form
+        label-align="top"
+        :disabled="busy"
+      >
+        <t-alert
+          v-if="actionError"
+          theme="error"
+          class="backfill-dialog-alert"
+          :message="actionError"
+        />
+        <t-alert
+          theme="warning"
+          message="放弃后该补录单据将转为「已放弃」终态并保留审计留痕，不可再修改或提交复核。"
+        />
+        <t-form-item label="放弃原因（选填）">
+          <t-textarea
+            v-model="cancelForm.cancelReason"
+            placeholder="选填：可说明放弃原因（例如：录错账户或改用正式申请流程）"
+          />
+        </t-form-item>
+      </t-form>
+    </t-dialog>
+
     <JgMobileStickyActionBar
       :visible="Boolean(detail && (detail.canConfirm || detail.canReturn))"
       summary-label="线下已付款补录复核"

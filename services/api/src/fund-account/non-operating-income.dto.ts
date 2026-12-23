@@ -1,3 +1,4 @@
+import { Type } from "class-transformer";
 import {
   IsIn,
   IsInt,
@@ -11,9 +12,16 @@ import {
 import {
   FUND_RECEIPT_OPENING_TREATMENTS,
   FUND_RECEIPT_STATUSES,
-  type FundReceiptOpeningTreatment,
-  type FundReceiptStatus
+  type FundReceiptOpeningTreatment
 } from "./fund-receipt-opening-policy";
+
+export const NON_OPERATING_INCOME_STATUSES = [
+  "draft",
+  ...FUND_RECEIPT_STATUSES
+] as const;
+
+export type NonOperatingIncomeStatus =
+  (typeof NON_OPERATING_INCOME_STATUSES)[number];
 
 export const NON_OPERATING_INCOME_CATEGORIES = [
   "scrap_sale",
@@ -105,10 +113,82 @@ export class RegisterNonOperatingIncomeDto {
   confirmationPassword?: string;
 }
 
-export class ResubmitNonOperatingIncomeDto {
+export class WithdrawNonOperatingIncomeDto {
+  @IsOptional()
+  @Type(() => Number)
   @IsInt({ message: "单据版本号异常，请刷新后重试" })
   @Min(1, { message: "单据版本号异常，请刷新后重试" })
-  expectedRevision!: number;
+  expectedRevision?: number;
+
+  @IsOptional()
+  @IsString({ message: "撤回原因请控制在五百字以内" })
+  @MaxLength(500, { message: "撤回原因请控制在五百字以内" })
+  reason?: string | null;
+
+  @IsOptional()
+  @IsString({ message: "撤回备注请控制在五百字以内" })
+  @MaxLength(500, { message: "撤回备注请控制在五百字以内" })
+  note?: string | null;
+}
+
+export class UpdateNonOperatingIncomeDraftDto {
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt({ message: "单据版本号异常，请刷新后重试" })
+  @Min(1, { message: "单据版本号异常，请刷新后重试" })
+  expectedRevision?: number;
+
+  @IsString({ message: "请选择收款资金账户（公共现金或公司资金账户）" })
+  @MaxLength(200, { message: "资金账户选择异常，请刷新后重选" })
+  scopeKey!: string;
+
+  @IsOptional()
+  @IsIn(FUND_RECEIPT_OPENING_TREATMENTS, {
+    message: "请选择是否已含在当前核对余额内"
+  })
+  openingTreatment?: FundReceiptOpeningTreatment;
+
+  @IsOptional()
+  @IsString({ message: "请从列表选择所属项目" })
+  @MaxLength(200, { message: "项目选择异常，请刷新后重选" })
+  projectId?: string | null;
+
+  @IsIn(NON_OPERATING_INCOME_CATEGORIES, { message: "请选择营业外收入分类" })
+  incomeCategory!: NonOperatingIncomeCategory;
+
+  @IsString({ message: "请填写付款方或收入来源名称" })
+  @IsNotEmpty({ message: "请填写付款方或收入来源名称" })
+  @MaxLength(200, { message: "付款方或收入来源名称请控制在二百字以内" })
+  payerName!: string;
+
+  @IsString({ message: "请填写实收金额（元），最多保留两位小数" })
+  amountYuan!: string;
+
+  @Matches(/^\d{4}-\d{2}-\d{2}$/u, { message: "请填写实际到账日期" })
+  receivedOn!: string;
+
+  @IsString({ message: "请填写实际到账核对依据" })
+  @IsNotEmpty({ message: "请填写实际到账核对依据" })
+  @MaxLength(1000, { message: "核对依据请控制在一千字以内" })
+  evidenceReference!: string;
+
+  @IsOptional()
+  @IsString({ message: "凭证附件编号格式不正确" })
+  @MaxLength(200, { message: "凭证附件编号格式不正确" })
+  evidenceFileId?: string | null;
+
+  @IsOptional()
+  @IsString({ message: "备注说明请控制在五百字以内" })
+  @MaxLength(500, { message: "备注说明请控制在五百字以内" })
+  note?: string | null;
+}
+
+export class ResubmitNonOperatingIncomeDto {
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt({ message: "单据版本号异常，请刷新后重试" })
+  @Min(1, { message: "单据版本号异常，请刷新后重试" })
+  expectedRevision?: number;
 
   @IsString({ message: "请选择收款资金账户（公共现金或公司资金账户）" })
   @MaxLength(200, { message: "资金账户选择异常，请刷新后重选" })
@@ -183,14 +263,16 @@ export class ReturnNonOperatingIncomeDto {
 }
 
 export class CancelNonOperatingIncomeDto {
+  @IsOptional()
+  @Type(() => Number)
   @IsInt({ message: "单据版本号异常，请刷新后重试" })
   @Min(1, { message: "单据版本号异常，请刷新后重试" })
-  expectedRevision!: number;
+  expectedRevision?: number;
 
-  @IsString({ message: "请填写作废放弃原因" })
-  @IsNotEmpty({ message: "请填写作废放弃原因" })
+  @IsOptional()
+  @IsString({ message: "作废放弃原因请控制在五百字以内" })
   @MaxLength(500, { message: "作废放弃原因请控制在五百字以内" })
-  cancelReason!: string;
+  cancelReason?: string | null;
 }
 
 export class ReverseNonOperatingIncomeDto {
@@ -227,8 +309,8 @@ export class ListNonOperatingIncomesQueryDto {
   projectId?: string;
 
   @IsOptional()
-  @IsIn(FUND_RECEIPT_STATUSES, { message: "单据状态筛选参数不正确" })
-  status?: FundReceiptStatus;
+  @IsIn(NON_OPERATING_INCOME_STATUSES, { message: "单据状态筛选参数不正确" })
+  status?: NonOperatingIncomeStatus;
 
   @IsOptional()
   @IsIn(FUND_RECEIPT_OPENING_TREATMENTS, { message: "口径筛选参数不正确" })

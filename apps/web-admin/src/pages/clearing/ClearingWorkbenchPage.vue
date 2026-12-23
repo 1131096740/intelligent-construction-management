@@ -19,6 +19,7 @@ import JgFilterBar, { type JgFilterChip } from "../../components/JgFilterBar.vue
 import JgLedgerCard from "../../components/JgLedgerCard.vue";
 import JgLedgerTable from "../../components/JgLedgerTable.vue";
 import { JgLedgerSummaryCell } from "../../components/jg-ledger-table.config";
+import ApprovalWithdrawDialog, { type ApprovalWithdrawFact } from "../../components/ApprovalWithdrawDialog.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import {
   clearRouteQueryKeys,
@@ -42,6 +43,7 @@ import {
   reopenClearingEvent,
   returnClearingEvent,
   submitClearingEvent,
+  withdrawClearingEvent,
   type ClearingCapabilities,
   type ClearingCaseReadModel,
   type ClearingEventReadModel,
@@ -992,6 +994,59 @@ async function deleteClearingEventDraftWithCapability(event: ClearingEventReadMo
   return deleteClearingEventDraft(event.id, event.revision);
 }
 
+const withdrawDialogVisible = ref(false);
+const withdrawTargetEvent = ref<ClearingEventReadModel | null>(null);
+const withdrawDialogError = ref("");
+
+const withdrawDialogFacts = computed<ApprovalWithdrawFact[]>(() => {
+  const event = withdrawTargetEvent.value;
+  if (!event) return [];
+  return [
+    { label: "事件类型", value: clearingKindLabel(event.kind), emphasis: true },
+    { label: "当前金额", value: currentAmount(event), emphasis: true },
+    { label: "业务事由", value: eventBusinessReason(event) || "—" }
+  ];
+});
+
+function openWithdrawEventDialog(event: ClearingEventReadModel) {
+  if (!event.canWithdraw || submitting.value) return;
+  withdrawTargetEvent.value = event;
+  withdrawDialogError.value = "";
+  withdrawDialogVisible.value = true;
+}
+
+async function withdrawClearingEventWithCapability(
+  event: ClearingEventReadModel,
+  reason: string
+) {
+  const capability = await fetchClearingCapabilities();
+  const operationAllowed = capability.availableActions.includes("clearing.submit");
+  if (!operationAllowed) throw new Error("当前用户不可撤回清分事件");
+  return withdrawClearingEvent(event.id, {
+    expectedRevision: event.revision,
+    idempotencyKey: crypto.randomUUID(),
+    reason
+  });
+}
+
+async function handleWithdrawEventConfirm(reason: string) {
+  const event = withdrawTargetEvent.value;
+  if (!event || submitting.value) return;
+  submitting.value = true;
+  withdrawDialogError.value = "";
+  try {
+    await withdrawClearingEventWithCapability(event, reason);
+    withdrawDialogVisible.value = false;
+    withdrawTargetEvent.value = null;
+    await refreshDetail();
+    await toastSuccess("清分事件已撤回至草稿，可修改后重新提交");
+  } catch (error) {
+    withdrawDialogError.value = formatUnknownApiError(error, "撤回清分事件失败");
+  } finally {
+    submitting.value = false;
+  }
+}
+
 async function handleDeleteEventDraft(event: ClearingEventReadModel) {
   if (submitting.value) return;
   submitting.value = true;
@@ -1369,6 +1424,13 @@ function formatCompactDateTime(value: string | null | undefined) {
               >
                 {{ action.label }}
               </t-link>
+              <t-link
+                v-if="row.canWithdraw"
+                theme="warning"
+                @click="openWithdrawEventDialog(row)"
+              >
+                撤回
+              </t-link>
               <t-popconfirm
                 v-if="row.canDeleteDraft"
                 theme="danger"
@@ -1397,7 +1459,7 @@ function formatCompactDateTime(value: string | null | undefined) {
             <div><dt>提交时间</dt><dd>{{ formatCompactDateTime(event.createdAt) }}</dd></div>
             <div><dt>修订</dt><dd>{{ event.revision }}</dd></div>
           </dl>
-          <div v-if="availableEventActions(event).length || event.canDeleteDraft" class="jg-responsive-actions">
+          <div v-if="availableEventActions(event).length || event.canWithdraw || event.canDeleteDraft" class="jg-responsive-actions">
             <t-button
               v-for="action in availableEventActions(event)"
               :key="action.key"
@@ -1406,6 +1468,14 @@ function formatCompactDateTime(value: string | null | undefined) {
               @click="selectEventAction(action.key, event)"
             >
               {{ action.label }}
+            </t-button>
+            <t-button
+              v-if="event.canWithdraw"
+              theme="warning"
+              variant="outline"
+              @click="openWithdrawEventDialog(event)"
+            >
+              撤回
             </t-button>
             <t-popconfirm
               v-if="event.canDeleteDraft"
@@ -1551,6 +1621,18 @@ function formatCompactDateTime(value: string | null | undefined) {
         />
       </div>
     </SensitiveActionDialog>
+
+    <ApprovalWithdrawDialog
+      v-model:visible="withdrawDialogVisible"
+      title="撤回清分事件提交"
+      :facts="withdrawDialogFacts"
+      extra-hint="撤回后将生成新的草稿版本，您可修改金额或依据后重新提交确认。"
+      :loading="submitting"
+      :error="withdrawDialogError"
+      confirm-text="确认撤回"
+      cancel-text="继续等待确认"
+      @confirm="handleWithdrawEventConfirm"
+    />
   </section>
 </template>
 

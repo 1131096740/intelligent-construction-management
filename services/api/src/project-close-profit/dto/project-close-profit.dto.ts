@@ -2,10 +2,12 @@ import { Type } from "class-transformer";
 import {
   ArrayMaxSize,
   IsArray,
+  IsOptional,
   IsString,
   IsUUID,
   Length,
   Matches,
+  MaxLength,
   ValidateNested
 } from "class-validator";
 
@@ -82,3 +84,10 @@ export class SubmitProjectCloseDistributionDto extends CompleteProjectCloseStage
 }
 
 export class ConfirmProjectCloseDistributionDto extends ConfirmProjectCloseDecisionDto {}
+
+export class WithdrawProjectCloseSubmissionDto {
+  @IsOptional()
+  @IsString({ message: "撤回原因必须是文本" })
+  @MaxLength(500, { message: "撤回原因不能超过 500 字" })
+  reason?: string;
+}

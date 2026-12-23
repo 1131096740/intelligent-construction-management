@@ -1,11 +1,17 @@
 import { RetryDutyNotificationDto } from "../approval/retry-duty-notification.dto";
 import { ContractProxyNotificationService } from "./contract-proxy-notification.service";
-import { Body,Controller,Get, Optional, ServiceUnavailableException,Param,Post,Query } from "@nestjs/common";
+import { Body,Controller,Get, Optional, ServiceUnavailableException,Param,Patch,Post,Query } from "@nestjs/common";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { ContractProxyExecutionService } from "./contract-proxy-execution.service";
-import { DecideProxyExecutionDto, PrepareProxyExecutionDto } from "./dto/contract-proxy-execution.dto";
+import {
+  AbandonProxyExecutionDto,
+  DecideProxyExecutionDto,
+  PrepareProxyExecutionDto,
+  UpdateProxyExecutionDraftDto,
+  WithdrawProxyExecutionDto
+} from "./dto/contract-proxy-execution.dto";
 import { stripUndefinedDtoFields } from "../validation/dto-input-helpers";
 @Controller("contract-proxy-executions")
 @ServiceScopedAuth("服务层按分项目角色、待办身份与经办确认分离校验合同代付执行")
@@ -25,4 +31,8 @@ export class ContractProxyExecutionController {
    return this.notifications.retry(id, user.id, body.attemptId);
  }
  @Post(":id/decision") decide(@CurrentUser() user:AuthenticatedUser,@Param("id") id:string,@Body() input:DecideProxyExecutionDto){return this.service.decide(user.id,id,stripUndefinedDtoFields(input));}
+ @Post(":id/withdraw") withdraw(@CurrentUser() user:AuthenticatedUser,@Param("id") id:string,@Body() input:WithdrawProxyExecutionDto){return this.service.withdraw(user.id,id,stripUndefinedDtoFields(input));}
+ @Patch(":id/draft") updateDraft(@CurrentUser() user:AuthenticatedUser,@Param("id") id:string,@Body() input:UpdateProxyExecutionDraftDto){return this.service.updateDraft(user.id,id,stripUndefinedDtoFields(input));}
+ @Post(":id/resubmit") resubmitDraft(@CurrentUser() user:AuthenticatedUser,@Param("id") id:string,@Body() input:UpdateProxyExecutionDraftDto){return this.service.resubmitDraft(user.id,id,stripUndefinedDtoFields(input));}
+ @Post(":id/abandon") abandonDraft(@CurrentUser() user:AuthenticatedUser,@Param("id") id:string,@Body() input:AbandonProxyExecutionDto){return this.service.abandonDraft(user.id,id,stripUndefinedDtoFields(input));}
 }

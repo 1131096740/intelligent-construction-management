@@ -6,7 +6,7 @@ import { AuditService } from "../audit/audit.service";
 import { CompanyRoleResolverService } from "../auth/company-role-resolver.service";
 import { PrismaService } from "../database/prisma.service";
 import { availableRegisteredBalance, RegisteredBalanceDecimal } from "../payment/registered-payment-funding";
-import type { ClaimInitialPublicCashCustodyDto, ConfirmPublicCashHandoverDto, StartPublicCashHandoverDto } from "./public-cash-handover.dto";
+import type { ClaimInitialPublicCashCustodyDto, ConfirmPublicCashHandoverDto, StartPublicCashHandoverDto, WithdrawPublicCashHandoverDto } from "./public-cash-handover.dto";
 
 type Transaction = Prisma.TransactionClient;
 const CASH = "comprehensive_director" satisfies RoleKey;
@@ -38,17 +38,50 @@ export class PublicCashHandoverService {
         include: { fromCustodian: { select: { name: true } }, toCustodian: { select: { name: true } },
           startedBy: { select: { name: true } }, receipt: true }
       });
+      const handoverIds = handovers.map(row => row.id);
+      const withdrawAuditById = new Map<string, { reason: string | null; withdrawnAt: string }>();
+      if (handoverIds.length > 0 && typeof tx.auditLog?.findMany === "function") {
+        const logs = await tx.auditLog.findMany({
+          where: {
+            businessType: "public_cash_handover",
+            action: "fund_account.cash_handover.withdraw",
+            businessId: { in: handoverIds }
+          },
+          orderBy: { createdAt: "desc" },
+          select: { businessId: true, metadata: true, createdAt: true }
+        });
+        for (const log of logs) {
+          if (typeof log.businessId !== "string" || withdrawAuditById.has(log.businessId)) continue;
+          const meta = log.metadata && typeof log.metadata === "object" && !Array.isArray(log.metadata)
+            ? (log.metadata as Record<string, unknown>)
+            : {};
+          withdrawAuditById.set(log.businessId, {
+            reason: typeof meta.reason === "string" && meta.reason.trim() ? meta.reason.trim() : null,
+            withdrawnAt: log.createdAt instanceof Date ? log.createdAt.toISOString() : String(log.createdAt)
+          });
+        }
+      }
       const candidates = canStart ? await this.custodianCandidates(tx, current?.id) : [];
       return { revision: account.writeRevision, currentCustodian: current, candidates, canStart, canClaimInitial: !current && roles.includes(CASH),
         canRecoverInitial: roles.includes(CASH),
         handovers: handovers.map(row => {
           const currentHandover = account.writeRevision === row.startedRevision && current?.id === row.fromCustodianId;
+          const withdrawn = withdrawAuditById.get(row.id) ?? null;
           return {
             ...startedView(row), fromName: row.fromCustodian.name, toName: row.toCustodian.name, startedByName: row.startedBy.name,
             evidenceReference: row.evidenceReference, createdAt: row.createdAt.toISOString(),
-            status: row.receipt ? confirmationView(row, row.receipt).status : currentHandover ? "pending" : "superseded",
+            status: row.receipt
+              ? confirmationView(row, row.receipt).status
+              : currentHandover
+                ? "pending"
+                : withdrawn
+                  ? "withdrawn"
+                  : "superseded",
+            withdrawReason: withdrawn?.reason ?? null,
+            withdrawnAt: withdrawn?.withdrawnAt ?? null,
             confirmation: row.receipt ? confirmationView(row, row.receipt) : null,
             canConfirm: !row.receipt && currentHandover && row.toCustodianId === actorId && roles.includes(CASH),
+            canWithdraw: !row.receipt && currentHandover && row.startedByUserId === actorId,
             canRecoverStart: row.startedByUserId === actorId,
             canRecoverConfirmation: row.toCustodianId === actorId && roles.includes(CASH)
           };
@@ -192,6 +225,67 @@ export class PublicCashHandoverService {
         metadata: { fromCustodianId: handover.fromCustodianId, toCustodianId: actorId, amountReceivedYuan, discrepancyYuan }
       });
       return confirmationView(handover, { amountReceivedYuan, discrepancyYuan });
+    });
+  }
+
+  async withdraw(actorId: string, handoverId: string, input?: WithdrawPublicCashHandoverDto) {
+    const rawReason = typeof input?.reason === "string" ? input.reason.trim() : "";
+    if (rawReason.length > 500) throw new BadRequestException("撤回原因不能超过 500 字");
+    const reason = rawReason || null;
+    return this.command(async tx => {
+      await this.activeRoles(tx, actorId, [CASH, ...FINANCE]);
+      const account = await this.lockAccount(tx);
+      const handover = await tx.publicCashHandover.findUnique({
+        where: { id: handoverId },
+        include: { receipt: true }
+      });
+      if (!handover) throw new NotFoundException("现金交接记录不存在，请刷新");
+      if (handover.startedByUserId !== actorId) {
+        throw new ForbiddenException("仅原交接发起人本人可撤回公共现金交接");
+      }
+      if (handover.receipt) {
+        throw new ConflictException("接收方已完成实点确认，不可撤回");
+      }
+      if (
+        account.id !== handover.accountId ||
+        account.writeRevision !== handover.startedRevision ||
+        account.currentCustodianId !== handover.fromCustodianId
+      ) {
+        throw new ConflictException("该现金交接已失效或已撤回，请刷新后核对");
+      }
+      const nextRevision = account.writeRevision + 1;
+      const changed = await tx.registeredFundAccount.updateMany({
+        where: { id: account.id, writeRevision: handover.startedRevision },
+        data: { writeRevision: { increment: 1 } }
+      });
+      if (changed.count !== 1) throw new ConflictException("公共现金版本已变化，请刷新后重试");
+      await this.audit.record(tx, {
+        actorUserId: actorId,
+        action: "fund_account.cash_handover.withdraw",
+        businessType: "public_cash_handover",
+        businessId: handover.id,
+        metadata: {
+          fromCustodianId: handover.fromCustodianId,
+          toCustodianId: handover.toCustodianId,
+          deliveredYuan: handover.deliveredYuan.toFixed(4),
+          expectedBalanceYuan: handover.expectedBalanceYuan?.toFixed(4) ?? null,
+          evidenceReference: handover.evidenceReference,
+          startedRevision: handover.startedRevision,
+          nextRevision,
+          reason
+        }
+      });
+      return {
+        id: handover.id,
+        status: "draft" as const,
+        revision: nextRevision,
+        draft: {
+          toCustodianId: handover.toCustodianId,
+          deliveredYuan: handover.deliveredYuan.toFixed(4),
+          evidenceReference: handover.evidenceReference
+        },
+        reason
+      };
     });
   }
 

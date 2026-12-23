@@ -12,7 +12,8 @@ import {
   DeleteClearingEventDraftDto,
   ReopenClearingEventDto,
   ReturnClearingEventDto,
-  SubmitClearingEventDto
+  SubmitClearingEventDto,
+  WithdrawClearingEventDto
 } from "./clearing.dto";
 import { stripUndefinedDtoFields } from "../validation/dto-input-helpers";
 import { ClearingService } from "./clearing.service";
@@ -140,6 +141,16 @@ export class ClearingController {
     @Body() input: ReopenClearingEventDto
   ) {
     return this.clearing.reopenEvent(user.id, eventId, stripUndefinedDtoFields(input));
+  }
+
+  @Post("events/:eventId/withdraw")
+  @RequireProjectRole("clearing.submit")
+  withdrawEvent(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("eventId") eventId: string,
+    @Body() input?: WithdrawClearingEventDto
+  ) {
+    return this.clearing.withdrawEvent(user.id, eventId, stripUndefinedDtoFields(input));
   }
 
   @Post("events/:eventId/draft-deletion")

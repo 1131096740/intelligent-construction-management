@@ -59,12 +59,19 @@ export interface CostAttributionReadModel {
   reviewedAt: string | null;
   reviewReason: string | null;
   revision: number;
+  canWithdraw?: boolean;
+  canEditDraft?: boolean;
+  canResubmit?: boolean;
+  canAbandon?: boolean;
 }
 
 const STATUS_LABELS: Record<string, string> = {
+  draft: "草稿",
   pending_review: "待财务主管确认",
   confirmed: "已确认归属",
-  returned: "已退回"
+  returned: "已退回",
+  abandoned: "已放弃",
+  cancelled: "已取消"
 };
 
 const ROLE_KEYS = {
@@ -116,7 +123,7 @@ export class OperatingCostAttributionService {
           where: { projectId },
           orderBy: [{ requestedAt: "desc" }, { id: "asc" }]
         })
-      ).map((row) => this.readModel(row))
+      ).map((row) => this.readModel(row, actor))
     }));
   }
 
@@ -158,7 +165,7 @@ export class OperatingCostAttributionService {
           ) {
             throw new ConflictException("幂等键已用于其他成本归属确认");
           }
-          return this.readModel(existing);
+          return this.readModel(existing, actor);
         }
         if (input.expenseCashCostLinkId) {
           const { evidence, amount } = await lockExpenseCashCostEvidence(tx, projectId, factId, input.expenseCashCostLinkId);
@@ -182,7 +189,7 @@ export class OperatingCostAttributionService {
             metadata: { confirmationId: created.id, companyEntityId: company.companyEntityId,
               expenseCashCostLinkId: evidence.id, attributedAmountCents: amount.toString() }
           });
-          return this.readModel(created);
+          return this.readModel(created, actor);
         }
         const fact = await tx.operatingFact.findFirst({
           where: {
@@ -284,7 +291,7 @@ export class OperatingCostAttributionService {
             sourceDedupKey
           }
         });
-        return this.readModel(created);
+        return this.readModel(created, actor);
       },
       {
         timeout: 20_000,
@@ -333,8 +340,10 @@ export class OperatingCostAttributionService {
           if (row.expenseCashCostLinkId && row.status === "returned" && input.decision === "return" &&
               actor === row.reviewedByUserId && input.revision === row.revision - 1 && input.reason?.trim() === row.reviewReason) {
             shouldCheckSelfReviewPassword = false;
-          } else if (typeof row.status === "string") {
+          } else if (row.status === "returned") {
             throw new ConflictException("该成本归属确认已退回，请重新发起");
+          } else if (typeof row.status === "string") {
+            throw new ConflictException("当前状态不可执行复核操作，请刷新后核对");
           }
         } else if (typeof row.revision === "number" && row.revision !== input.revision) {
           throw new ConflictException("成本归属确认已更新，请刷新后重试");
@@ -371,14 +380,17 @@ export class OperatingCostAttributionService {
               input.revision !== row.revision - 1 || (input.reason?.trim() || null) !== row.reviewReason)) {
             throw new ConflictException("已确认归属的复核凭据与本次提交不同");
           }
-          return this.readModel(row);
+          return this.readModel(row, actor);
         }
         if (row.status !== "pending_review") {
           if (row.expenseCashCostLinkId && row.status === "returned" && input.decision === "return" &&
               actor === row.reviewedByUserId && input.revision === row.revision - 1 && input.reason?.trim() === row.reviewReason) {
-            return this.readModel(row);
+            return this.readModel(row, actor);
           }
-          throw new ConflictException("该成本归属确认已退回，请重新发起");
+          if (row.status === "returned") {
+            throw new ConflictException("该成本归属确认已退回，请重新发起");
+          }
+          throw new ConflictException("当前状态不可执行复核操作，请刷新后核对");
         }
         if (row.revision !== input.revision) {
           throw new ConflictException("成本归属确认已更新，请刷新后重试");
@@ -421,7 +433,7 @@ export class OperatingCostAttributionService {
           const current = await tx.operatingCostAttributionConfirmation.findUniqueOrThrow({
             where: { id: confirmationId }
           });
-          return this.readModel(current);
+          return this.readModel(current, actor);
         }
         if (row.expenseCashCostLinkId) {
           const { amount } = await lockExpenseCashCostEvidence(tx, projectId, row.operatingFactId, row.expenseCashCostLinkId);
@@ -485,7 +497,7 @@ export class OperatingCostAttributionService {
         const current = await tx.operatingCostAttributionConfirmation.findUniqueOrThrow({
           where: { id: confirmationId }
         });
-        return this.readModel(current);
+        return this.readModel(current, actor);
       },
         {
           isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
@@ -499,6 +511,527 @@ export class OperatingCostAttributionService {
         }
         throw error;
       });
+  }
+
+  async withdraw(
+    projectId: string,
+    confirmationId: string,
+    input: { revision?: number; reason?: string },
+    actor: string
+  ) {
+    let linked = false;
+    return this.prisma
+      .$transaction(
+        async (tx) => {
+          linked = false;
+          const roles = await this.requireProject(tx, projectId, actor);
+          if (!canPerform(ROLE_KEYS.request, roles)) {
+            throw new ForbiddenException("仅综合部主管或财务可以撤回成本归属确认");
+          }
+          await this.lockConfirmationRow(tx, projectId, confirmationId);
+          const row = await tx.operatingCostAttributionConfirmation.findFirst({
+            where: { id: confirmationId, projectId }
+          });
+          if (!row) throw new NotFoundException("成本归属确认不存在");
+          linked = Boolean(row.expenseCashCostLinkId);
+          if (row.requestedByUserId !== actor) {
+            throw new ForbiddenException("仅原发起人可以撤回该成本归属确认");
+          }
+          if (row.status !== "pending_review") {
+            if (row.status === "confirmed") {
+              throw new ConflictException("已确认归属的记录不可撤回");
+            }
+            throw new ConflictException("当前状态不可撤回，请刷新后核对");
+          }
+          if (input.revision !== undefined && row.revision !== input.revision) {
+            throw new ConflictException("成本归属确认已更新，请刷新后重试");
+          }
+          // pending_review -> draft：严格只改 status/activeKey/revision，避免触碰核心冻结列。
+          const updated = await tx.operatingCostAttributionConfirmation.updateMany({
+            where: {
+              id: confirmationId,
+              projectId,
+              status: "pending_review",
+              revision: row.revision
+            },
+            data: {
+              status: "draft",
+              activeKey: null,
+              revision: { increment: 1 }
+            }
+          });
+          if (updated.count !== 1) {
+            throw new ConflictException("成本归属确认已更新，请刷新后重试");
+          }
+          await this.audit.record(tx, {
+            actorUserId: actor,
+            action: "operating_cost_attribution.withdrawn",
+            businessType: "operating_fact",
+            businessId: row.operatingFactId,
+            metadata: {
+              confirmationId,
+              previousStatus: "pending_review",
+              nextStatus: "draft",
+              reason: input.reason?.trim() || null
+            }
+          });
+          const current = await tx.operatingCostAttributionConfirmation.findUniqueOrThrow({
+            where: { id: confirmationId }
+          });
+          return this.readModel(current, actor);
+        },
+        {
+          isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+          timeout: 20_000
+        }
+      )
+      .catch((error) => {
+        if (linked) translateExpenseCashCostConflict(error);
+        if (isSerializationConflictError(error)) {
+          throw new ConflictException(DEFAULT_SERIALIZATION_CONFLICT_MESSAGE);
+        }
+        throw error;
+      });
+  }
+
+  async updateDraft(
+    projectId: string,
+    confirmationId: string,
+    input: { companyEntityId: string; reason: string; revision?: number },
+    actor: string
+  ) {
+    const companyEntityId = input.companyEntityId?.trim();
+    if (!companyEntityId) throw new BadRequestException("请选择成本承担公司");
+    const reason = input.reason?.trim();
+    if (!reason) throw new BadRequestException("请填写归属确认原因");
+    let linked = false;
+    return this.prisma
+      .$transaction(
+        async (tx) => {
+          linked = false;
+          const roles = await this.requireProject(tx, projectId, actor);
+          if (!canPerform(ROLE_KEYS.request, roles)) {
+            throw new ForbiddenException("仅综合部主管或财务可以编辑成本归属草稿");
+          }
+          await this.lockConfirmationRow(tx, projectId, confirmationId);
+          const row = await tx.operatingCostAttributionConfirmation.findFirst({
+            where: { id: confirmationId, projectId }
+          });
+          if (!row) throw new NotFoundException("成本归属草稿不存在");
+          linked = Boolean(row.expenseCashCostLinkId);
+          if (row.requestedByUserId !== actor) {
+            throw new ForbiddenException("仅原发起人可以编辑该草稿");
+          }
+          if (row.status !== "draft") {
+            throw new ConflictException("仅草稿状态可以编辑，请刷新后核对");
+          }
+          if (input.revision !== undefined && row.revision !== input.revision) {
+            throw new ConflictException("成本归属草稿已更新，请刷新后重试");
+          }
+          const fact = await tx.operatingFact.findFirst({
+            where: { id: row.operatingFactId, projectId },
+            select: { id: true, occurredAt: true }
+          });
+          if (!fact) {
+            throw new ConflictException("原成本事实不存在，不能继续编辑");
+          }
+          const company = await this.resolveCompanyAtFactDate(
+            tx,
+            projectId,
+            companyEntityId,
+            linked ? expenseCashCostDay(fact.occurredAt) : fact.occurredAt
+          );
+          const updated = await tx.operatingCostAttributionConfirmation.updateMany({
+            where: {
+              id: confirmationId,
+              projectId,
+              status: "draft",
+              revision: row.revision
+            },
+            data: {
+              companyEntityId: company.companyEntityId,
+              companyEntityVersionId: company.companyEntityVersionId,
+              companyNameSnapshot: company.companyNameSnapshot,
+              companyCreditCodeSnapshot: company.companyCreditCodeSnapshot,
+              reason,
+              revision: { increment: 1 }
+            }
+          });
+          if (updated.count !== 1) {
+            throw new ConflictException("成本归属草稿已更新，请刷新后重试");
+          }
+          await this.audit.record(tx, {
+            actorUserId: actor,
+            action: "operating_cost_attribution.draft.updated",
+            businessType: "operating_fact",
+            businessId: row.operatingFactId,
+            metadata: {
+              confirmationId,
+              companyEntityId: company.companyEntityId,
+              reason
+            }
+          });
+          const current = await tx.operatingCostAttributionConfirmation.findUniqueOrThrow({
+            where: { id: confirmationId }
+          });
+          return this.readModel(current, actor);
+        },
+        {
+          isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+          timeout: 20_000
+        }
+      )
+      .catch((error) => {
+        if (linked) translateExpenseCashCostConflict(error);
+        if (isSerializationConflictError(error)) {
+          throw new ConflictException(DEFAULT_SERIALIZATION_CONFLICT_MESSAGE);
+        }
+        throw error;
+      });
+  }
+
+  async resubmit(
+    projectId: string,
+    confirmationId: string,
+    input: { companyEntityId?: string; reason?: string; revision?: number },
+    actor: string
+  ) {
+    let linked = false;
+    return this.prisma
+      .$transaction(
+        async (tx) => {
+          linked = false;
+          const roles = await this.requireProject(tx, projectId, actor);
+          if (!canPerform(ROLE_KEYS.request, roles)) {
+            throw new ForbiddenException("仅综合部主管或财务可以重新提交成本归属确认");
+          }
+          await this.lockConfirmationRow(tx, projectId, confirmationId);
+          const row = await tx.operatingCostAttributionConfirmation.findFirst({
+            where: { id: confirmationId, projectId }
+          });
+          if (!row) throw new NotFoundException("成本归属草稿不存在");
+          linked = Boolean(row.expenseCashCostLinkId);
+          if (row.requestedByUserId !== actor) {
+            throw new ForbiddenException("仅原发起人可以重新提交该草稿");
+          }
+          if (row.status !== "draft") {
+            throw new ConflictException("仅草稿状态可以重新提交，请刷新后核对");
+          }
+          if (input.revision !== undefined && row.revision !== input.revision) {
+            throw new ConflictException("成本归属草稿已更新，请刷新后重试");
+          }
+          const targetCompanyId =
+            input.companyEntityId !== undefined
+              ? input.companyEntityId.trim()
+              : row.companyEntityVersionId;
+          if (!targetCompanyId) {
+            throw new BadRequestException("请选择成本承担公司");
+          }
+          const targetReason =
+            input.reason !== undefined ? input.reason.trim() : row.reason.trim();
+          if (!targetReason) {
+            throw new BadRequestException("请填写归属确认原因");
+          }
+
+          if (row.expenseCashCostLinkId) {
+            const { evidence, amount } = await lockExpenseCashCostEvidence(
+              tx,
+              projectId,
+              row.operatingFactId,
+              row.expenseCashCostLinkId
+            );
+            const company = await this.resolveCompanyAtFactDate(
+              tx,
+              projectId,
+              targetCompanyId,
+              expenseCashCostDay(evidence.costImpact.fact.occurredAt)
+            );
+            const activeKey = `cash:${evidence.id}`;
+            const active = await tx.operatingCostAttributionConfirmation.findFirst({
+              where: {
+                projectId,
+                operatingFactId: row.operatingFactId,
+                activeKey,
+                id: { not: confirmationId }
+              },
+              select: { id: true }
+            });
+            if (active) {
+              throw new ConflictException("这笔原费用现金分摊已有归属确认");
+            }
+            const updated = await tx.operatingCostAttributionConfirmation.updateMany({
+              where: {
+                id: confirmationId,
+                projectId,
+                status: "draft",
+                revision: row.revision
+              },
+              data: {
+                status: "pending_review",
+                activeKey,
+                attributedAmountCents: amount,
+                companyEntityId: company.companyEntityId,
+                companyEntityVersionId: company.companyEntityVersionId,
+                companyNameSnapshot: company.companyNameSnapshot,
+                companyCreditCodeSnapshot: company.companyCreditCodeSnapshot,
+                reason: targetReason,
+                requestedAt: new Date(),
+                reviewedByUserId: null,
+                reviewedAt: null,
+                reviewReason: null,
+                revision: { increment: 1 }
+              }
+            });
+            if (updated.count !== 1) {
+              throw new ConflictException("成本归属草稿已更新，请刷新后重试");
+            }
+            await this.audit.record(tx, {
+              actorUserId: actor,
+              action: "operating_cost_attribution.resubmitted",
+              businessType: "operating_fact",
+              businessId: row.operatingFactId,
+              metadata: {
+                confirmationId,
+                companyEntityId: company.companyEntityId,
+                expenseCashCostLinkId: evidence.id,
+                attributedAmountCents: amount.toString()
+              }
+            });
+            const current = await tx.operatingCostAttributionConfirmation.findUniqueOrThrow({
+              where: { id: confirmationId }
+            });
+            return this.readModel(current, actor);
+          }
+
+          const fact = await tx.operatingFact.findFirst({
+            where: {
+              id: row.operatingFactId,
+              projectId,
+              status: "confirmed",
+              evidenceLevel: { not: "C" },
+              actualPayerSubjectKind: "public_cash",
+              actualPayerSubjectId: "public_cash",
+              costBearingCompanySubjectKind: null,
+              costBearingCompanySubjectId: null
+            },
+            select: {
+              id: true,
+              occurredAt: true,
+              impacts: {
+                where: { impactKind: "confirmed_cost" },
+                select: { amountCents: true, direction: true }
+              }
+            }
+          });
+          if (!fact) {
+            throw new ConflictException(
+              "该事实不是待归属的公共现金成本事实，可能已确认归属或金额资料不完整"
+            );
+          }
+          const cashImpact = await tx.operatingImpactEntry.findFirst({
+            where: {
+              factId: row.operatingFactId,
+              projectId,
+              impactKind: "public_cash_funds_decrease"
+            },
+            select: { id: true }
+          });
+          if (!cashImpact) {
+            throw new ConflictException("该事实缺少公共现金支付分录，不能确认成本归属");
+          }
+          if (!fact.impacts.length) {
+            throw new ConflictException("该事实没有已确认成本，不能确认归属");
+          }
+          const company = await this.resolveCompanyAtFactDate(
+            tx,
+            projectId,
+            targetCompanyId,
+            fact.occurredAt
+          );
+          if (row.sourceDedupKey) {
+            const duplicate = await tx.operatingCostAttributionConfirmation.findFirst({
+              where: {
+                projectId,
+                sourceDedupKey: row.sourceDedupKey,
+                status: "confirmed",
+                operatingFactId: { not: row.operatingFactId }
+              },
+              select: { id: true }
+            });
+            if (duplicate) {
+              throw new ConflictException(
+                "同一合同版本的同一结算期次已确认归属到其他成本事实，请先核对"
+              );
+            }
+          }
+          const active = await tx.operatingCostAttributionConfirmation.findFirst({
+            where: {
+              projectId,
+              operatingFactId: row.operatingFactId,
+              activeKey: "active",
+              id: { not: confirmationId }
+            },
+            select: { id: true }
+          });
+          if (active) {
+            throw new ConflictException("该成本事实已有进行中或已确认的归属记录");
+          }
+          const updated = await tx.operatingCostAttributionConfirmation.updateMany({
+            where: {
+              id: confirmationId,
+              projectId,
+              status: "draft",
+              revision: row.revision
+            },
+            data: {
+              status: "pending_review",
+              activeKey: "active",
+              companyEntityId: company.companyEntityId,
+              companyEntityVersionId: company.companyEntityVersionId,
+              companyNameSnapshot: company.companyNameSnapshot,
+              companyCreditCodeSnapshot: company.companyCreditCodeSnapshot,
+              reason: targetReason,
+              requestedAt: new Date(),
+              reviewedByUserId: null,
+              reviewedAt: null,
+              reviewReason: null,
+              revision: { increment: 1 }
+            }
+          });
+          if (updated.count !== 1) {
+            throw new ConflictException("成本归属草稿已更新，请刷新后重试");
+          }
+          await this.audit.record(tx, {
+            actorUserId: actor,
+            action: "operating_cost_attribution.resubmitted",
+            businessType: "operating_fact",
+            businessId: row.operatingFactId,
+            metadata: {
+              confirmationId,
+              companyEntityId: company.companyEntityId,
+              sourceDedupKey: row.sourceDedupKey
+            }
+          });
+          const current = await tx.operatingCostAttributionConfirmation.findUniqueOrThrow({
+            where: { id: confirmationId }
+          });
+          return this.readModel(current, actor);
+        },
+        {
+          isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+          timeout: 20_000
+        }
+      )
+      .catch((error) => {
+        if (linked) translateExpenseCashCostConflict(error);
+        const target =
+          error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002"
+            ? error.meta?.target
+            : null;
+        if (
+          (Array.isArray(target) &&
+            target.includes("operatingFactId") &&
+            target.includes("activeKey")) ||
+          isSerializationConflictError(error) ||
+          isPostgresSerializationFailure(error)
+        ) {
+          throw new ConflictException(DEFAULT_SERIALIZATION_CONFLICT_MESSAGE);
+        }
+        throw error;
+      });
+  }
+
+  async abandon(
+    projectId: string,
+    confirmationId: string,
+    input: { revision?: number; reason?: string },
+    actor: string
+  ) {
+    let linked = false;
+    return this.prisma
+      .$transaction(
+        async (tx) => {
+          linked = false;
+          const roles = await this.requireProject(tx, projectId, actor);
+          if (!canPerform(ROLE_KEYS.request, roles)) {
+            throw new ForbiddenException("仅综合部主管或财务可以放弃成本归属草稿");
+          }
+          await this.lockConfirmationRow(tx, projectId, confirmationId);
+          const row = await tx.operatingCostAttributionConfirmation.findFirst({
+            where: { id: confirmationId, projectId }
+          });
+          if (!row) throw new NotFoundException("成本归属草稿不存在");
+          linked = Boolean(row.expenseCashCostLinkId);
+          if (row.requestedByUserId !== actor) {
+            throw new ForbiddenException("仅原发起人可以放弃该草稿");
+          }
+          if (row.status !== "draft") {
+            throw new ConflictException("仅草稿状态可以放弃，请刷新后核对");
+          }
+          if (input.revision !== undefined && row.revision !== input.revision) {
+            throw new ConflictException("成本归属草稿已更新，请刷新后重试");
+          }
+          const updated = await tx.operatingCostAttributionConfirmation.updateMany({
+            where: {
+              id: confirmationId,
+              projectId,
+              status: "draft",
+              revision: row.revision
+            },
+            data: {
+              status: "abandoned",
+              activeKey: null,
+              reviewedByUserId: null,
+              reviewedAt: null,
+              revision: { increment: 1 }
+            }
+          });
+          if (updated.count !== 1) {
+            throw new ConflictException("成本归属草稿已更新，请刷新后重试");
+          }
+          await this.audit.record(tx, {
+            actorUserId: actor,
+            action: "operating_cost_attribution.abandoned",
+            businessType: "operating_fact",
+            businessId: row.operatingFactId,
+            metadata: {
+              confirmationId,
+              previousStatus: "draft",
+              nextStatus: "abandoned",
+              reason: input.reason?.trim() || null
+            }
+          });
+          const current = await tx.operatingCostAttributionConfirmation.findUniqueOrThrow({
+            where: { id: confirmationId }
+          });
+          return this.readModel(current, actor);
+        },
+        {
+          isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+          timeout: 20_000
+        }
+      )
+      .catch((error) => {
+        if (linked) translateExpenseCashCostConflict(error);
+        if (isSerializationConflictError(error)) {
+          throw new ConflictException(DEFAULT_SERIALIZATION_CONFLICT_MESSAGE);
+        }
+        throw error;
+      });
+  }
+
+  private async lockConfirmationRow(
+    tx: Prisma.TransactionClient,
+    projectId: string,
+    confirmationId: string
+  ) {
+    if (typeof tx.$queryRaw !== "function") return;
+    await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+      SELECT id
+        FROM public."OperatingCostAttributionConfirmation"
+       WHERE id = ${confirmationId} AND "projectId" = ${projectId}
+       FOR UPDATE
+    `);
   }
 
   private async readCandidates(
@@ -684,7 +1217,8 @@ export class OperatingCostAttributionService {
     reviewReason: string | null;
     revision: number;
     operatingFact?: { sourceBusinessCode: string } | null;
-  }): CostAttributionReadModel {
+  }, actor?: string): CostAttributionReadModel {
+    const isRequester = Boolean(actor && row.requestedByUserId === actor);
     return {
       id: row.id,
       factId: row.operatingFactId,
@@ -703,7 +1237,15 @@ export class OperatingCostAttributionService {
       reviewedByUserId: row.reviewedByUserId,
       reviewedAt: row.reviewedAt?.toISOString() ?? null,
       reviewReason: row.reviewReason,
-      revision: row.revision
+      revision: row.revision,
+      ...(actor !== undefined
+        ? {
+            canWithdraw: row.status === "pending_review" && isRequester,
+            canEditDraft: row.status === "draft" && isRequester,
+            canResubmit: row.status === "draft" && isRequester,
+            canAbandon: row.status === "draft" && isRequester
+          }
+        : {})
     };
   }
 }

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Optional, Param, Post, Query, ServiceUnavailableException } from "@nestjs/common";
+import { Body, Controller, Get, Optional, Param, Patch, Post, Query, ServiceUnavailableException } from "@nestjs/common";
 import { IsNotEmpty, IsString, MaxLength } from "class-validator";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { RequireProjectRole } from "../auth/decorators/require-project-role.decorator";
@@ -6,7 +6,14 @@ import { FUND_REVIEW_ACTION } from "./fund-account-duty";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { RequireGlobalPositions } from "../auth/decorators/require-positions.decorator";
 import { FUND_ACCOUNT_READ_ROLE_KEYS, FUND_HANDLING_WORKBENCH_ROLE_KEYS } from "@jiangkong/shared-domain";
-import { CorrectFundBalanceDto, ConfirmFundBalanceDto, RegisterFundBalanceDto } from "./fund-account.dto";
+import {
+  AbandonFundBalanceCorrectionDto,
+  ConfirmFundBalanceDto,
+  CorrectFundBalanceDto,
+  RegisterFundBalanceDto,
+  ResubmitFundBalanceCorrectionDto,
+  UpdateFundBalanceCorrectionDraftDto
+} from "./fund-account.dto";
 import { QueryUpwardRemittanceCompanyContextDto } from "./upward-remittance-company-context.dto";
 import { RetryDutyNotificationDto } from "../approval/retry-duty-notification.dto";
 import { FundBalanceReviewNotificationService } from "./fund-balance-review-notification.service";
@@ -73,4 +80,13 @@ export class FundAccountController {
   @Post("registrations/:registrationId/withdraw")
   @RequireGlobalPositions("finance_staff", "finance_director")
   withdrawCorrection(@CurrentUser() actor: AuthenticatedUser, @Param("registrationId") id: string, @Body() input: ConfirmFundBalanceDto) { return this.accounts.withdrawCorrection(actor.id, id, input); }
+  @Patch("registrations/:registrationId/draft")
+  @RequireGlobalPositions("finance_staff", "finance_director")
+  updateCorrectionDraft(@CurrentUser() actor: AuthenticatedUser, @Param("registrationId") id: string, @Body() input: UpdateFundBalanceCorrectionDraftDto) { return this.accounts.updateCorrectionDraft(actor.id, id, input); }
+  @Post("registrations/:registrationId/resubmit")
+  @RequireGlobalPositions("finance_staff", "finance_director")
+  resubmitCorrectionDraft(@CurrentUser() actor: AuthenticatedUser, @Param("registrationId") id: string, @Body() input: ResubmitFundBalanceCorrectionDto) { return this.accounts.resubmitCorrectionDraft(actor.id, id, input); }
+  @Post("registrations/:registrationId/abandon")
+  @RequireGlobalPositions("finance_staff", "finance_director")
+  abandonCorrectionDraft(@CurrentUser() actor: AuthenticatedUser, @Param("registrationId") id: string, @Body() input: AbandonFundBalanceCorrectionDto) { return this.accounts.abandonCorrectionDraft(actor.id, id, input); }
 }

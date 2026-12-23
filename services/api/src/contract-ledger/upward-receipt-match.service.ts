@@ -4,7 +4,7 @@ import { requireLegacyOperatingCents } from "../operating-ledger/operating-money
 import { recordIndependentApproval } from "../approval/independent-approval-evidence";
 import { ledgerApprovalFacts } from "../approval/ledger-approval-facts";
 import {businessDay} from "./contract-proxy-bank";
-import {BadRequestException,ConflictException,Injectable,NotFoundException,Optional} from "@nestjs/common";
+import {BadRequestException,ConflictException,ForbiddenException,Injectable,NotFoundException,Optional} from "@nestjs/common";
 import {Prisma} from "@prisma/client";
 import {createHash} from "node:crypto";
 import {PrismaService} from "../database/prisma.service";
@@ -31,7 +31,7 @@ export class UpwardReceiptMatchService {
   const availableReceipts=receipts.filter(r=>!reversedIds.has(r.fundExecutionId));
   const settlements=await tx.projectAffiliateSettlementFact.findMany({where:{projectId,entryKind:"original",status:"confirmed",affiliateCompanyContractId:{not:null}}});
   const matches=await tx.upwardReceiptMatch.findMany({where:{projectId},orderBy:{createdAt:"desc"}});
-  return {canPrepare,canReview:roles.includes("finance_director"),receipts:await Promise.all(availableReceipts.map(async r=>({id:r.id,label:`到账 ${businessDay(r.occurredAt)} · ${requireLegacyOperatingCents(r).toString()} 分`,amountCents:requireLegacyOperatingCents(r).toString(),matchedCents:(await matchedUpwardReceipts(tx,{receiptFactId:r.id})).toString(),occurredAt:r.occurredAt}))),settlements:settlements.map(s=>({id:s.ledgerId,label:`${s.periodLabel} · ${s.counterpartyName}`})),matches:matches.map(r=>({...r,amountCents:r.amountCents.toString(),canConfirm:r.status==="pending_confirm"&&r.recordedByUserId!==actor&&roles.includes("finance_director")}))};
+  return {canPrepare,canReview:roles.includes("finance_director"),receipts:await Promise.all(availableReceipts.map(async r=>({id:r.id,label:`到账 ${businessDay(r.occurredAt)} · ${requireLegacyOperatingCents(r).toString()} 分`,amountCents:requireLegacyOperatingCents(r).toString(),matchedCents:(await matchedUpwardReceipts(tx,{receiptFactId:r.id})).toString(),occurredAt:r.occurredAt}))),settlements:settlements.map(s=>({id:s.ledgerId,label:`${s.periodLabel} · ${s.counterpartyName}`})),matches:matches.map(r=>({...r,amountCents:r.amountCents.toString(),canConfirm:r.status==="pending_confirm"&&r.recordedByUserId!==actor&&roles.includes("finance_director"),canWithdraw:r.status==="pending_confirm"&&r.recordedByUserId===actor,canEditDraft:r.status==="draft"&&r.recordedByUserId===actor,canResubmit:r.status==="draft"&&r.recordedByUserId===actor,canAbandon:r.status==="draft"&&r.recordedByUserId===actor}))};
  });}
  private async context(tx:Prisma.TransactionClient,input:PrepareReceiptMatch,amount:bigint,excludeId?:string){
   const receipt=await tx.operatingFact.findFirst({where:{id:input.receiptFactId,projectId:input.projectId,sourceType:"fund_execution",direction:"inflow",status:"confirmed"},include:{impacts:true}});
@@ -130,5 +130,68 @@ export class UpwardReceiptMatchService {
      roleKey: "finance_director", nodeName: "财务主管", signedAt: confirmedAt, form: await ledgerApprovalFacts(tx, "upward_receipt_match", id) });
    await this.audit.record(tx,{actorUserId:actor,action:`contract.receipt_match.${input.decision}`,businessType:"upward_receipt_match",businessId:id,metadata:{projectId:row.projectId}});return {id,status};
   },{timeout:30000});
+ }
+ async withdraw(actor:string,id:string,input?:{reason?:string}){
+  const reason=input?.reason?.trim()||null;
+  return this.prisma.$transaction(async tx=>{
+   const first=await tx.upwardReceiptMatch.findUnique({where:{id}});if(!first)throw new NotFoundException("核销不存在");
+   await lockEconomicProject(tx,first.projectId);
+   await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "UpwardReceiptMatch" WHERE "id" = ${id} FOR UPDATE`);
+   const row=await tx.upwardReceiptMatch.findUniqueOrThrow({where:{id}});
+   if(row.recordedByUserId!==actor)throw new ForbiddenException("仅原提交人可以撤回待确认的对上到账核销");
+   if(row.status!=="pending_confirm")throw new ConflictException("该到账核销已处理或状态已变化，无法撤回");
+   await tx.upwardReceiptMatch.update({where:{id},data:{status:"draft"}});
+   await this.audit.record(tx,{actorUserId:actor,action:"contract.receipt_match.withdraw",businessType:"upward_receipt_match",businessId:id,metadata:{projectId:row.projectId,reason}});
+   return {id,status:"draft" as const};
+  });
+ }
+ async updateDraft(actor:string,id:string,input:{receiptFactId?:string;settlementLedgerId?:string;originalId?:string|null;amountCents?:string;occurredAt?:string;reason?:string}){
+  return this.saveDraftOrResubmit(actor,id,input,false);
+ }
+ async resubmitDraft(actor:string,id:string,input?:{receiptFactId?:string;settlementLedgerId?:string;originalId?:string|null;amountCents?:string;occurredAt?:string;reason?:string}){
+  const result=await this.saveDraftOrResubmit(actor,id,input??{},true);
+  void this.notifications?.afterCommit();
+  return result;
+ }
+ private async saveDraftOrResubmit(actor:string,id:string,input:{receiptFactId?:string;settlementLedgerId?:string;originalId?:string|null;amountCents?:string;occurredAt?:string;reason?:string},resubmit:boolean){
+  return this.prisma.$transaction(async tx=>{
+   const first=await tx.upwardReceiptMatch.findUnique({where:{id}});if(!first)throw new NotFoundException("核销不存在");
+   await this.authorize(tx,actor,first.projectId);
+   await lockEconomicProject(tx,first.projectId);
+   await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "UpwardReceiptMatch" WHERE "id" = ${id} FOR UPDATE`);
+   const row=await tx.upwardReceiptMatch.findUniqueOrThrow({where:{id}});
+   if(row.recordedByUserId!==actor)throw new ForbiddenException("仅原提交人可以编辑或重提该对上到账核销草稿");
+   if(row.status!=="draft")throw new ConflictException("仅草稿状态的对上到账核销可编辑或重提");
+   const receiptFactId=input.receiptFactId!==undefined?input.receiptFactId.trim():row.receiptFactId;
+   const settlementLedgerId=input.settlementLedgerId!==undefined?input.settlementLedgerId.trim():row.settlementLedgerId;
+   const originalId=input.originalId!==undefined?(input.originalId?.trim()||null):row.originalId;
+   const amount=input.amountCents!==undefined?money(input.amountCents,"核销金额"):row.amountCents;
+   const date=input.occurredAt!==undefined?new Date(input.occurredAt):row.occurredAt;
+   const reason=input.reason!==undefined?input.reason.trim():row.reason;
+   if(!receiptFactId||!settlementLedgerId||!reason||reason.length>2000)throw new BadRequestException("请填写到账、对上结算和核销依据");
+   if(amount<=0n||Number.isNaN(date.getTime())||date>new Date())throw new BadRequestException("金额或核销日期无效");
+   const merged:PrepareReceiptMatch={projectId:row.projectId,receiptFactId,settlementLedgerId,originalId:originalId??undefined,amountCents:amount.toString(),occurredAt:date.toISOString(),reason,confirmationPassword:"",idempotencyKey:row.idempotencyKey};
+   const frozenSource=await this.context(tx,merged,amount,row.id);
+   const fingerprint=createHash("sha256").update(JSON.stringify({...merged,confirmationPassword:undefined,actor})).digest("hex");
+   const nextStatus=resubmit?"pending_confirm":"draft";
+   const updated=await tx.upwardReceiptMatch.update({where:{id},data:{receiptFactId,settlementLedgerId,originalId,amountCents:amount,occurredAt:date,reason,frozenSource,requestFingerprint:fingerprint,status:nextStatus}});
+   await this.audit.record(tx,{actorUserId:actor,action:resubmit?"contract.receipt_match.resubmit":"contract.receipt_match.update_draft",businessType:"upward_receipt_match",businessId:id,metadata:{projectId:row.projectId}});
+   if(resubmit)await this.notifications?.queue(tx,updated);
+   return {id:updated.id,status:updated.status};
+  });
+ }
+ async abandonDraft(actor:string,id:string,input?:{reason?:string}){
+  const reason=input?.reason?.trim()||null;
+  return this.prisma.$transaction(async tx=>{
+   const first=await tx.upwardReceiptMatch.findUnique({where:{id}});if(!first)throw new NotFoundException("核销不存在");
+   await lockEconomicProject(tx,first.projectId);
+   await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "UpwardReceiptMatch" WHERE "id" = ${id} FOR UPDATE`);
+   const row=await tx.upwardReceiptMatch.findUniqueOrThrow({where:{id}});
+   if(row.recordedByUserId!==actor)throw new ForbiddenException("仅原提交人可以放弃该对上到账核销草稿");
+   if(row.status!=="draft")throw new ConflictException("仅草稿状态的对上到账核销可放弃");
+   await tx.upwardReceiptMatch.update({where:{id},data:{status:"abandoned"}});
+   await this.audit.record(tx,{actorUserId:actor,action:"contract.receipt_match.abandon_draft",businessType:"upward_receipt_match",businessId:id,metadata:{projectId:row.projectId,reason}});
+   return {id,status:"abandoned" as const};
+  });
  }
 }

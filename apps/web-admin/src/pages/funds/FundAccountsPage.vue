@@ -2,7 +2,28 @@
 import { chinaDateOnly, chinaDateTimeInput } from "@jiangkong/shared-domain";
 import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { fetchFundReview, fetchFundAccount, fetchFundBalanceRegistration, fetchFundAccounts, fetchFundAccountTabBadges, registerFundOpening, requestFundCorrection, confirmFundCorrection, returnFundCorrection, withdrawFundCorrection, type FundAccount, type FundAccountSource, type FundAccountTabBadges, type FundRegisteredPayment, type FundAccountsReadModel, type FundBalanceRegistration } from "../../api/fund-account.api";
+import {
+  abandonFundCorrection,
+  confirmFundCorrection,
+  fetchFundAccount,
+  fetchFundAccounts,
+  fetchFundAccountTabBadges,
+  fetchFundBalanceRegistration,
+  fetchFundReview,
+  registerFundOpening,
+  requestFundCorrection,
+  resubmitFundCorrection,
+  returnFundCorrection,
+  updateFundCorrectionDraft,
+  withdrawFundCorrection,
+  type FundAccount,
+  type FundAccountsReadModel,
+  type FundAccountSource,
+  type FundAccountTabBadges,
+  type FundBalanceRegistration,
+  type FundRegisteredPayment
+} from "../../api/fund-account.api";
+import ApprovalWithdrawDialog, { type ApprovalWithdrawFact } from "../../components/ApprovalWithdrawDialog.vue";
 import { fetchFundAdvances, type FundAdvanceRecord } from "../../api/fund-account-advance.api";
 import { fetchProjectCashReturns, type ProjectCashReturnRecord } from "../../api/fund-account-cash-return.api";
 import { fetchNonOperatingIncomes, type NonOperatingIncomeRecord } from "../../api/non-operating-income.api";
@@ -192,8 +213,10 @@ const reviewNote = ref("");
 const selfReviewReason = ref("");
 const reviewCommandKey = ref("");
 const withdrawal = ref<FundBalanceRegistration | null>(null);
-const withdrawalReason = ref("");
 const withdrawalCommandKey = ref("");
+const editingDraftRegistration = ref<FundBalanceRegistration | null>(null);
+const abandonTarget = ref<FundBalanceRegistration | null>(null);
+const abandonReason = ref("");
 const evidence = ref<FundBalanceRegistration | null>(null);
 const password = ref("");
 const shownAccounts = computed(() => data.value.accounts.filter(account => activeView.value === "cash" ? account.kind === "public_cash" : account.kind === "company"));
@@ -642,25 +665,48 @@ const openingUnsavedGuard = useUnsavedChangesGuard({
   isDirty: hasUnsavedOpeningChanges,
   message: "期初/余额核对弹窗中有未保存的填写内容，关闭后将丢失，确定要离开吗？"
 });
-async function open(account: FundAccount, kind: "opening" | "correction") {
+async function open(account: FundAccount, kind: "opening" | "correction", draftReg: FundBalanceRegistration | null = null) {
   if (saving.value) return;
+  editingDraftRegistration.value = draftReg;
   const revision = ++selectionRevision;
   try {
     const loadedAccount = await fetchFundAccount(account.scopeKey);
     if (revision !== selectionRevision) return;
     lineageOptions.value = loadedAccount.sources.map((original, no) => ({label: `原来源${no + 1}：${original.sourceName || "出资方待核对"} · ${original.amountYuan ? formatYuanDisplay(original.amountYuan) : "可用分摊待核对"}`, value: original.id!}));
     mode.value = kind; formError.value = ""; success.value = "";
-    Object.assign(form, {
-      balanceYuan: kind === "correction" ? loadedAccount.balanceYuan ?? "" : "",
-      asOfDate: today(),
-      evidenceReference: "",
-      reconciliationNote: "",
-      reason: "",
-      idempotencyKey: crypto.randomUUID(),
-      claimInitialCustody: kind === "opening" && loadedAccount.kind === "public_cash" && Boolean(auth.user?.globalRoleKeys?.includes("comprehensive_director"))
-    });
-    coveredExecutionIds.value = []; coverageConfirmed.value = false;
-    sources.value = kind === "correction" ? loadedAccount.sources.map(source => ({ amountYuan: source.amountYuan ?? "", sourceStatus: source.sourceStatus, sourceName: source.sourceName, projectStatus: source.projectStatus, projectId: source.projectId, previousSourceBatchId: source.id })) : [];
+    if (draftReg) {
+      Object.assign(form, {
+        balanceYuan: draftReg.balanceYuan ?? "",
+        asOfDate: draftReg.asOfDate,
+        evidenceReference: draftReg.evidenceReference,
+        reconciliationNote: draftReg.reconciliationNote,
+        reason: draftReg.reason,
+        idempotencyKey: crypto.randomUUID(),
+        claimInitialCustody: false
+      });
+      coveredExecutionIds.value = [...(draftReg.coveredExecutionIds ?? [])];
+      coverageConfirmed.value = true;
+      sources.value = draftReg.sources.map(source => ({
+        amountYuan: source.amountYuan ?? "",
+        sourceStatus: source.sourceStatus,
+        sourceName: source.sourceName,
+        projectStatus: source.projectStatus,
+        projectId: source.projectId,
+        previousSourceBatchId: source.previousSourceBatchId ?? null
+      }));
+    } else {
+      Object.assign(form, {
+        balanceYuan: kind === "correction" ? loadedAccount.balanceYuan ?? "" : "",
+        asOfDate: today(),
+        evidenceReference: "",
+        reconciliationNote: "",
+        reason: "",
+        idempotencyKey: crypto.randomUUID(),
+        claimInitialCustody: kind === "opening" && loadedAccount.kind === "public_cash" && Boolean(auth.user?.globalRoleKeys?.includes("comprehensive_director"))
+      });
+      coveredExecutionIds.value = []; coverageConfirmed.value = false;
+      sources.value = kind === "correction" ? loadedAccount.sources.map(source => ({ amountYuan: source.amountYuan ?? "", sourceStatus: source.sourceStatus, sourceName: source.sourceName, projectStatus: source.projectStatus, projectId: source.projectId, previousSourceBatchId: source.id })) : [];
+    }
     const permission = await fetchFundAccount(account.scopeKey);
     if (revision !== selectionRevision) return;
     if (permission.scopeKey !== loadedAccount.scopeKey || permission.currentRegistrationId !== loadedAccount.currentRegistrationId) throw new Error("原有效登记已变化，请刷新后重新核对，原依据不会被自动替换");
@@ -755,27 +801,183 @@ async function returnBalanceCorrection() {
   }, failure => { formError.value = formatUnknownApiError(failure, "退回失败，请保留输入后重试"); });
   saving.value = false;
 }
+async function withdrawFundCorrectionWithCapability(
+  registrationId: string,
+  payload: Parameters<typeof withdrawFundCorrection>[1]
+) {
+  const capability = await fetchFundBalanceRegistration(registrationId);
+  const operationAllowed = capability.canWithdraw;
+  if (!operationAllowed) throw new Error("当前余额更正单状态或岗位无权撤回");
+  return withdrawFundCorrection(registrationId, payload);
+}
+async function updateFundCorrectionDraftWithCapability(
+  registrationId: string,
+  payload: Parameters<typeof updateFundCorrectionDraft>[1]
+) {
+  const capability = await fetchFundBalanceRegistration(registrationId);
+  const operationAllowed = capability.canEditDraft;
+  if (!operationAllowed) throw new Error("当前余额更正单状态或岗位不允许编辑草稿");
+  return updateFundCorrectionDraft(registrationId, payload);
+}
+async function resubmitFundCorrectionWithCapability(
+  registrationId: string,
+  payload: Parameters<typeof resubmitFundCorrection>[1]
+) {
+  const capability = await fetchFundBalanceRegistration(registrationId);
+  const operationAllowed = capability.canResubmit;
+  if (!operationAllowed) throw new Error("当前余额更正单状态或岗位不允许重新提交");
+  return resubmitFundCorrection(registrationId, payload);
+}
+async function abandonFundCorrectionWithCapability(
+  registrationId: string,
+  payload: Parameters<typeof abandonFundCorrection>[1]
+) {
+  const capability = await fetchFundBalanceRegistration(registrationId);
+  const operationAllowed = capability.canAbandon;
+  if (!operationAllowed) throw new Error("当前余额更正单状态或岗位不允许放弃草稿");
+  return abandonFundCorrection(registrationId, payload);
+}
+async function openDraftEditById(registrationId: string) {
+  if (saving.value) return;
+  try {
+    const currentReg = await fetchFundBalanceRegistration(registrationId);
+    const ownerAccount = data.value.accounts.find(acc => acc.history.some(h => h.id === registrationId));
+    if (!ownerAccount) throw new Error("未找到对应的资金账户，请刷新后重试");
+    await open(ownerAccount, "correction", currentReg);
+  } catch (failure) {
+    error.value = formatUnknownApiError(failure, "草稿状态已变化，请刷新后重试");
+  }
+}
+async function saveCorrectionDraftOnly() {
+  const draft = editingDraftRegistration.value;
+  if (!draft) return;
+  const validationError = balanceFormValidationError.value;
+  if (validationError) { formError.value = validationError; openingFormErrorTick.value += 1; return; }
+  saving.value = true; formError.value = "";
+  const input = balanceInput.value;
+  try {
+    await updateFundCorrectionDraftWithCapability(draft.id, {
+      balanceYuan: input.balanceYuan,
+      asOfDate: input.asOfDate,
+      evidenceReference: input.evidenceReference,
+      reconciliationNote: input.reconciliationNote,
+      reason: input.reason,
+      sources: input.sources,
+      coveredExecutionIds: [...coveredExecutionIds.value]
+    });
+    editing.value = null;
+    editingDraftRegistration.value = null;
+    openingDialogBaseline.value = "";
+    success.value = "余额核对更正草稿已保存";
+    await load();
+  } catch (failure) {
+    formError.value = formatUnknownApiError(failure, "保存草稿失败，请核对填写内容后重试");
+    openingFormErrorTick.value += 1;
+  } finally {
+    saving.value = false;
+  }
+}
+async function submitCorrectionDraftResubmit() {
+  const draft = editingDraftRegistration.value;
+  if (!draft) return;
+  const validationError = balanceFormValidationError.value;
+  if (validationError) { formError.value = validationError; openingFormErrorTick.value += 1; return; }
+  const coveredPaymentCount = coverageOptions.value.length;
+  const coverageWasConfirmed = coverageConfirmed.value;
+  if (coveredPaymentCount && !coverageWasConfirmed) { formError.value = "请明确本次核对金额已包含的实付清单，并确认未勾选实付继续扣减"; openingFormErrorTick.value += 1; return; }
+  saving.value = true; formError.value = "";
+  const input = balanceInput.value;
+  try {
+    await resubmitFundCorrectionWithCapability(draft.id, {
+      balanceYuan: input.balanceYuan,
+      asOfDate: input.asOfDate,
+      evidenceReference: input.evidenceReference,
+      reconciliationNote: input.reconciliationNote,
+      reason: input.reason,
+      sources: input.sources,
+      coveredExecutionIds: [...coveredExecutionIds.value]
+    });
+    editing.value = null;
+    editingDraftRegistration.value = null;
+    openingDialogBaseline.value = "";
+    success.value = "余额核对更正草稿已重新提交复核，财务主管复核前有效余额保持原登记";
+    window.dispatchEvent(new CustomEvent("jg-work-items-sync"));
+    await load();
+  } catch (failure) {
+    formError.value = formatUnknownApiError(failure, "重新提交复核失败，请核对填写内容后重试");
+    openingFormErrorTick.value += 1;
+  } finally {
+    saving.value = false;
+  }
+}
+async function openAbandonById(registrationId: string) {
+  if (saving.value) return;
+  const revision = ++reviewRevision;
+  try {
+    const current = await fetchFundBalanceRegistration(registrationId);
+    if (revision !== reviewRevision) return;
+    abandonTarget.value = current;
+    abandonReason.value = "";
+    formError.value = "";
+  } catch (failure) {
+    if (revision === reviewRevision) error.value = formatUnknownApiError(failure, "草稿状态已变化，请刷新后重试");
+  }
+}
+function closeAbandon() {
+  if (!saving.value) {
+    abandonTarget.value = null;
+    abandonReason.value = "";
+  }
+}
+async function confirmAbandonCorrection() {
+  const target = abandonTarget.value;
+  if (!target) return;
+  saving.value = true; formError.value = "";
+  try {
+    await abandonFundCorrectionWithCapability(target.id, abandonReason.value.trim() ? { reason: abandonReason.value.trim() } : {});
+    abandonTarget.value = null;
+    abandonReason.value = "";
+    success.value = "余额核对更正草稿已放弃，原有效余额保持不变";
+    window.dispatchEvent(new CustomEvent("jg-work-items-sync"));
+    await refreshAfterReview();
+  } catch (failure) {
+    formError.value = formatUnknownApiError(failure, "放弃草稿失败，请刷新后重试");
+  } finally {
+    saving.value = false;
+  }
+}
 async function openWithdrawal(row: FundBalanceRegistration) {
   if (saving.value) return;
   const revision = ++reviewRevision;
   try {
     const current = await fetchFundBalanceRegistration(row.id);
     if (revision !== reviewRevision) return;
-    withdrawal.value = current; withdrawalReason.value = ""; withdrawalCommandKey.value = crypto.randomUUID(); formError.value = "";
+    withdrawal.value = current; withdrawalCommandKey.value = crypto.randomUUID(); formError.value = "";
   } catch (failure) { if (revision === reviewRevision) error.value = formatUnknownApiError(failure, "撤回权限或状态已变化，请刷新后重试"); }
 }
-const withdrawalInput = computed(() => ({
-  expectedApprovalInstanceId: withdrawal.value!.approvalInstanceId!,
-  idempotencyKey: withdrawalCommandKey.value,
-  ...(withdrawalReason.value.trim() ? { reviewNote: withdrawalReason.value.trim() } : {})
-}));
-async function withdrawBalanceCorrection() {
+const withdrawalFacts = computed<ApprovalWithdrawFact[]>(() => {
+  const current = withdrawal.value;
+  if (!current) return [];
+  return [
+    { label: "核对日期", value: current.asOfDate },
+    { label: "拟核对余额", value: amount(current.balanceYuan), emphasis: true },
+    { label: "更正原因", value: current.reason }
+  ];
+});
+async function withdrawBalanceCorrection(reasonText = "") {
   saving.value = true; formError.value = "";
   const registrationId = withdrawal.value!.id;
-  const request = withdrawFundCorrection(registrationId, withdrawalInput.value);
+  const trimmed = reasonText.trim();
+  const request = withdrawFundCorrectionWithCapability(registrationId, {
+    expectedApprovalInstanceId: withdrawal.value!.approvalInstanceId!,
+    idempotencyKey: withdrawalCommandKey.value,
+    ...(trimmed ? { reviewNote: trimmed } : {})
+  });
   await request.then(async () => {
     if (withdrawal.value?.id === registrationId) { withdrawal.value = null; }
-    success.value = "更正已撤回，原有效余额保持不变；原记录继续留存"; await refreshAfterReview();
+    success.value = "更正已撤回至草稿状态，您可在流水记录中继续编辑重提或放弃；原有效余额保持不变";
+    window.dispatchEvent(new CustomEvent("jg-work-items-sync"));
+    await refreshAfterReview();
   }, failure => { formError.value = formatUnknownApiError(failure, "撤回失败，请保留输入和办理凭据后重试"); });
   saving.value = false;
 }
@@ -1593,6 +1795,12 @@ onMounted(load);
             title="我的线下已付补录草稿"
             @resume="resumeFormDraft"
           />
+          <JgFormDraftListPanel
+            v-if="canOperateFundTabs"
+            form-key="bank_fee"
+            title="我的银行扣费草稿"
+            @resume="resumeFormDraft"
+          />
           <article
             v-for="account in shownAccounts"
             :key="account.scopeKey"
@@ -1756,6 +1964,8 @@ onMounted(load);
           @open-evidence="openEvidenceById"
           @open-review="openReviewById"
           @open-withdrawal="openWithdrawalById"
+          @open-draft-edit="openDraftEditById"
+          @open-draft-abandon="openAbandonById"
           @open-delegations="openRouteInNewTab(router, '/委托台账')"
           @open-detail="openLedgerDetail"
           @open-transfers="activeView = 'transfers'"
@@ -1800,7 +2010,7 @@ onMounted(load);
         message="核对通过后保留原登记。来源明细不计为新增到账或收入。"
       />
       <div
-        v-if="targetReview.canConfirm || targetReview.canWithdraw"
+        v-if="targetReview.canConfirm || targetReview.canWithdraw || targetReview.canEditDraft || targetReview.canAbandon"
         class="fund-accounts__actions"
       >
         <t-button
@@ -1815,6 +2025,22 @@ onMounted(load);
           @click="openWithdrawal(targetReview)"
         >
           撤回本次更正
+        </t-button>
+        <t-button
+          v-if="targetReview.canEditDraft"
+          theme="primary"
+          variant="outline"
+          @click="openDraftEditById(targetReview.id)"
+        >
+          编辑草稿 / 重提
+        </t-button>
+        <t-button
+          v-if="targetReview.canAbandon"
+          theme="danger"
+          variant="outline"
+          @click="openAbandonById(targetReview.id)"
+        >
+          放弃草稿
         </t-button>
       </div>
       <t-card
@@ -2048,6 +2274,21 @@ onMounted(load);
         >
           确认提交
         </t-button>
+        <template v-else-if="editingDraftRegistration">
+          <t-button
+            variant="outline"
+            :loading="saving"
+            @click="saveCorrectionDraftOnly"
+          >
+            仅保存草稿
+          </t-button>
+          <t-button
+            :loading="saving"
+            @click="submitCorrectionDraftResubmit"
+          >
+            保存并重新提交复核
+          </t-button>
+        </template>
         <t-button
           v-else
           :loading="saving"
@@ -2157,22 +2398,35 @@ onMounted(load);
         </t-button>
       </template>
     </t-dialog>
-    <t-dialog
-      v-if="withdrawal?.canWithdraw"
-      :visible="true"
-      header="撤回本人尚未复核的更正"
-      width="min(640px, 94vw)"
-      :close-on-overlay-click="false"
-      :confirm-btn="{ content: '确认撤回', theme: 'warning', loading: saving }"
-      :cancel-btn="{ content: '取消', disabled: saving }"
+    <ApprovalWithdrawDialog
+      :visible="Boolean(withdrawal?.canWithdraw)"
+      title="撤回余额核对更正"
+      :facts="withdrawalFacts"
+      extra-hint="撤回后本次余额更正将退回「草稿」状态，原有效余额保持不变，您可编辑后重新提交或放弃。"
+      :loading="saving"
+      :error="formError || null"
+      confirm-text="确认撤回"
+      cancel-text="继续复核"
+      @update:visible="(val) => { if (!val) closeWithdrawal(); }"
       @confirm="withdrawBalanceCorrection"
-      @close="closeWithdrawal"
+      @cancel="closeWithdrawal"
+    />
+    <t-dialog
+      v-if="abandonTarget"
+      :visible="true"
+      header="放弃余额核对更正草稿"
+      width="min(520px, 94vw)"
+      :close-on-overlay-click="false"
+      :confirm-btn="{ content: '确认放弃', theme: 'danger', loading: saving }"
+      :cancel-btn="{ content: '取消', disabled: saving }"
+      @confirm="confirmAbandonCorrection"
+      @close="closeAbandon"
     >
-      <p>撤回后本次余额更正复核将终止，原有效余额保持不变；原记录继续留存，您可核对后重新发起更正登记。</p>
+      <p>放弃后该草稿将标记为「已放弃」且不可再提交，原有效余额保持不变。</p>
       <t-textarea
-        v-model="withdrawalReason"
-        aria-label="撤回原因（选填）"
-        placeholder="撤回原因（选填）"
+        v-model="abandonReason"
+        aria-label="放弃原因（选填）"
+        placeholder="选填：可说明放弃原因"
       />
       <t-alert
         v-if="formError"

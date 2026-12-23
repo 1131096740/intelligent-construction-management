@@ -81,6 +81,13 @@ export interface FundMovementCommandInput {
   idempotencyKey: string;
 }
 
+export interface FundMovementWithdrawInput {
+  movementId: string;
+  expectedRevision?: number;
+  idempotencyKey?: string;
+  reason?: string;
+}
+
 type MovementLegRow = Prisma.FundMovementLegGetPayload<Prisma.FundMovementLegDefaultArgs>;
 type MovementRow = Prisma.FundMovementGetPayload<Prisma.FundMovementDefaultArgs> & {
   legs?: MovementLegRow[];
@@ -298,7 +305,8 @@ export class FundMovementService {
   ) {}
 
   async list(actorUserId: string) {
-    await this.assertGlobalFinanceReader(actorUserId);
+    const actorRoles = await this.assertGlobalFinanceReader(actorUserId);
+    const isWriter = actorRoles.includes("finance_staff") || actorRoles.includes("finance_director");
     const rows = await this.prisma.fundMovement.findMany({
       orderBy: [{ createdAt: "desc" }, { id: "asc" }],
       take: 100,
@@ -336,22 +344,42 @@ export class FundMovementService {
         }
       }
     });
-    const displayById = await this.enrichMovementDisplayFields(rows);
-    return Promise.all(rows.map(async (row) => ({
-      repaymentBalances:await this.repaymentBalances(row.relationshipEntries ?? []),
-      ...row,
-      ...(displayById.get(row.id) ?? {}),
-      paymentAmountCents: row.paymentAmountCents.toString(),
-      projectFundUsedCents: row.projectFundUsedCents.toString(),
-      companyAdvanceCents: row.companyAdvanceCents.toString(),
-      createdAt: row.createdAt.toISOString(),
-      submittedAt: row.submittedAt?.toISOString() ?? null,
-      confirmedAt: row.confirmedAt?.toISOString() ?? null
-    })));
+    const [displayById, lifecycleById] = await Promise.all([
+      this.enrichMovementDisplayFields(rows),
+      this.loadMovementLifecycleAudits(rows.map((row) => row.id))
+    ]);
+    return Promise.all(rows.map(async (row) => {
+      const lifecycle = lifecycleById.get(row.id);
+      const isAbandoned = Boolean(lifecycle?.abandonedAt);
+      const canWithdraw = isWriter && row.status === "submitted" && row.submittedByUserId === actorUserId;
+      const canResubmit = isWriter && row.status === "draft" && !isAbandoned && row.createdByUserId !== actorUserId;
+      const canAbandon =
+        isWriter &&
+        row.status === "draft" &&
+        !isAbandoned &&
+        (row.createdByUserId === actorUserId || lifecycle?.lastWithdrawnByUserId === actorUserId);
+      return {
+        repaymentBalances:await this.repaymentBalances(row.relationshipEntries ?? []),
+        ...row,
+        ...(displayById.get(row.id) ?? {}),
+        isAbandoned,
+        withdrawReason: lifecycle?.withdrawReason ?? null,
+        canWithdraw,
+        canResubmit,
+        canAbandon,
+        paymentAmountCents: row.paymentAmountCents.toString(),
+        projectFundUsedCents: row.projectFundUsedCents.toString(),
+        companyAdvanceCents: row.companyAdvanceCents.toString(),
+        createdAt: row.createdAt.toISOString(),
+        submittedAt: row.submittedAt?.toISOString() ?? null,
+        confirmedAt: row.confirmedAt?.toISOString() ?? null
+      };
+    }));
   }
 
   async get(actorUserId: string, movementId: string) {
-    await this.assertGlobalFinanceReader(actorUserId);
+    const actorRoles = await this.assertGlobalFinanceReader(actorUserId);
+    const isWriter = actorRoles.includes("finance_staff") || actorRoles.includes("finance_director");
     const row = await this.prisma.fundMovement.findUnique({
       where: { id: requiredText(movementId, "资金移动标识不能为空") },
       include: {
@@ -360,12 +388,74 @@ export class FundMovementService {
       }
     });
     if (!row) throw new NotFoundException("资金移动不存在");
-    const displayById = await this.enrichMovementDisplayFields([row]);
+    const [displayById, lifecycleById] = await Promise.all([
+      this.enrichMovementDisplayFields([row]),
+      this.loadMovementLifecycleAudits([row.id])
+    ]);
+    const lifecycle = lifecycleById.get(row.id);
+    const isAbandoned = Boolean(lifecycle?.abandonedAt);
     return {
       ...this.readModel(row),
       ...(displayById.get(row.id) ?? {}),
+      isAbandoned,
+      withdrawReason: lifecycle?.withdrawReason ?? null,
+      canWithdraw: isWriter && row.status === "submitted" && row.submittedByUserId === actorUserId,
+      canResubmit: isWriter && row.status === "draft" && !isAbandoned && row.createdByUserId !== actorUserId,
+      canAbandon:
+        isWriter &&
+        row.status === "draft" &&
+        !isAbandoned &&
+        (row.createdByUserId === actorUserId || lifecycle?.lastWithdrawnByUserId === actorUserId),
       repaymentBalances: await this.repaymentBalances(row.relationshipEntries.filter(r => r.status === "confirmed" && r.direction === "increase" && !r.adjustsEntryId))
     };
+  }
+
+  private async loadMovementLifecycleAudits(movementIds: string[]) {
+    type LifecycleAudit = {
+      abandonedAt: string | null;
+      lastWithdrawnByUserId: string | null;
+      withdrawReason: string | null;
+    };
+    const map = new Map<string, LifecycleAudit>();
+    if (!movementIds.length) return map;
+    const auditClient = (this.prisma as unknown as {
+      auditLog?: {
+        findMany?: (args: {
+          where: { businessType: string; businessId: { in: string[] }; action: { in: string[] } };
+          orderBy: { createdAt: "desc" };
+          select: { businessId: true; action: true; actorUserId: true; metadata: true; createdAt: true };
+        }) => Promise<Array<{ businessId: string; action: string; actorUserId: string; metadata: unknown; createdAt: Date | string }>>;
+      };
+    }).auditLog;
+    if (typeof auditClient?.findMany !== "function") return map;
+    const logs = await auditClient.findMany({
+      where: {
+        businessType: "fund_movement",
+        businessId: { in: movementIds },
+        action: { in: ["fund_movement.withdraw", "fund_movement.abandon"] }
+      },
+      orderBy: { createdAt: "desc" },
+      select: { businessId: true, action: true, actorUserId: true, metadata: true, createdAt: true }
+    });
+    for (const log of logs) {
+      const entry = map.get(log.businessId) ?? {
+        abandonedAt: null,
+        lastWithdrawnByUserId: null,
+        withdrawReason: null
+      };
+      if (log.action === "fund_movement.abandon" && !entry.abandonedAt) {
+        entry.abandonedAt = log.createdAt instanceof Date ? log.createdAt.toISOString() : String(log.createdAt);
+      }
+      if (log.action === "fund_movement.withdraw" && !entry.lastWithdrawnByUserId) {
+        entry.lastWithdrawnByUserId = log.actorUserId;
+        const meta = log.metadata && typeof log.metadata === "object" && !Array.isArray(log.metadata)
+          ? (log.metadata as Record<string, unknown>)
+          : {};
+        entry.withdrawReason = typeof meta.reason === "string" && meta.reason.trim() ? meta.reason.trim() : null;
+      }
+      map.set(log.businessId, entry);
+    }
+    return map;
   }
 
   private async enrichMovementDisplayFields(
@@ -1066,6 +1156,19 @@ export class FundMovementService {
       if (movement.revision !== input.expectedRevision || movement.status !== "draft") {
         throw new ConflictException("资金移动版本或状态已变化，请刷新后重试");
       }
+      if (typeof (tx as unknown as { auditLog?: { findFirst?: unknown } }).auditLog?.findFirst === "function") {
+        const abandonedLog = await tx.auditLog.findFirst({
+          where: {
+            businessType: "fund_movement",
+            businessId: movement.id,
+            action: "fund_movement.abandon"
+          },
+          select: { id: true }
+        });
+        if (abandonedLog) {
+          throw new ConflictException("该资金移动草稿已放弃，不可重新提交");
+        }
+      }
       if (
         identitySetsOverlap(
           actorIdentityIds,
@@ -1111,6 +1214,180 @@ export class FundMovementService {
             .map((identityId) => fingerprint("delegated_identity", identityId)),
           payloadFingerprint,
           idempotencyKeyFingerprint: fingerprint("idempotency", idempotencyKey)
+        }
+      });
+      return response;
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }));
+  }
+
+  async withdraw(actorUserId: string, input: FundMovementWithdrawInput) {
+    const movementId = requiredText(input.movementId, "资金移动标识不能为空");
+    const rawReason = typeof input.reason === "string" ? input.reason.trim() : "";
+    if (rawReason.length > 500) throw new BadRequestException("撤回原因不能超过 500 字");
+    const reason = rawReason || null;
+    await this.assertGlobalFinanceWriter(actorUserId);
+    const idempotencyKey = input.idempotencyKey ? requiredUuid(input.idempotencyKey) : randomUUID();
+    return this.serializable(() => this.prisma.$transaction(async (tx) => {
+      await this.authorizeFundMovementWriteContext(tx, actorUserId);
+      await this.lockIdempotency(tx, idempotencyKey);
+      const transactionActorRoles = await this.assertGlobalFinanceWriterInTransaction(tx, actorUserId);
+      const payloadFingerprint = fingerprint("fund_movement.withdraw", {
+        actorUserId,
+        movementId,
+        expectedRevision: input.expectedRevision ?? null,
+        reason
+      });
+      const existing = await tx.fundMovementCommandReceipt.findUnique({
+        where: { idempotencyKey },
+        select: { payloadFingerprint: true, responseSnapshot: true }
+      });
+      if (existing) {
+        if (existing.payloadFingerprint !== payloadFingerprint) {
+          throw new ConflictException("幂等键已用于不同资金移动载荷");
+        }
+        return existing.responseSnapshot;
+      }
+      const movement = await this.lockMovement(tx, movementId);
+      if (input.expectedRevision !== undefined && movement.revision !== input.expectedRevision) {
+        throw new ConflictException("资金移动版本已变化，请刷新后重试");
+      }
+      if (movement.status !== "submitted") {
+        throw new ConflictException("只有待确认（已提交）状态的资金移动可以撤回；已确认或草稿状态不可撤回");
+      }
+      if (movement.submittedByUserId !== actorUserId) {
+        throw new ForbiddenException("仅原提交发起人本人可撤回该资金移动");
+      }
+      // Two-step transition satisfies DB guard_fund_movement_lifecycle trigger
+      // (submitted -> review_returned -> draft) atomically within the same lock.
+      await tx.fundMovement.update({
+        where: { id: movement.id },
+        data: { status: "review_returned" }
+      });
+      const updated = await tx.fundMovement.update({
+        where: { id: movement.id },
+        data: {
+          status: "draft",
+          revision: { increment: 1 },
+          submittedByUserId: null,
+          submittedAt: null
+        },
+        select: { id: true, status: true, revision: true }
+      });
+      const response = { movementId: updated.id, status: updated.status, revision: updated.revision };
+      await tx.fundMovementCommandReceipt.create({
+        data: {
+          id: randomUUID(),
+          idempotencyKey,
+          payloadFingerprint,
+          action: "return",
+          movementId: updated.id,
+          responseSnapshot: response
+        }
+      });
+      await this.audit.record(tx, {
+        actorUserId,
+        action: "fund_movement.withdraw",
+        businessType: "fund_movement",
+        businessId: updated.id,
+        metadata: {
+          status: updated.status,
+          revision: updated.revision,
+          previousRevision: movement.revision,
+          roleKeys: transactionActorRoles,
+          reason
+        }
+      });
+      return response;
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }));
+  }
+
+  async abandon(actorUserId: string, input: FundMovementWithdrawInput) {
+    const movementId = requiredText(input.movementId, "资金移动标识不能为空");
+    const rawReason = typeof input.reason === "string" ? input.reason.trim() : "";
+    if (rawReason.length > 500) throw new BadRequestException("放弃原因不能超过 500 字");
+    const reason = rawReason || null;
+    await this.assertGlobalFinanceWriter(actorUserId);
+    const idempotencyKey = input.idempotencyKey ? requiredUuid(input.idempotencyKey) : randomUUID();
+    return this.serializable(() => this.prisma.$transaction(async (tx) => {
+      await this.authorizeFundMovementWriteContext(tx, actorUserId);
+      await this.lockIdempotency(tx, idempotencyKey);
+      const transactionActorRoles = await this.assertGlobalFinanceWriterInTransaction(tx, actorUserId);
+      const payloadFingerprint = fingerprint("fund_movement.abandon", {
+        actorUserId,
+        movementId,
+        expectedRevision: input.expectedRevision ?? null,
+        reason
+      });
+      const existing = await tx.fundMovementCommandReceipt.findUnique({
+        where: { idempotencyKey },
+        select: { payloadFingerprint: true, responseSnapshot: true }
+      });
+      if (existing) {
+        if (existing.payloadFingerprint !== payloadFingerprint) {
+          throw new ConflictException("幂等键已用于不同资金移动载荷");
+        }
+        return existing.responseSnapshot;
+      }
+      const movement = await this.lockMovement(tx, movementId);
+      if (input.expectedRevision !== undefined && movement.revision !== input.expectedRevision) {
+        throw new ConflictException("资金移动版本已变化，请刷新后重试");
+      }
+      if (movement.status !== "draft") {
+        throw new ConflictException("仅草稿状态的资金移动可以放弃");
+      }
+      let lastWithdrawActorId: string | null = null;
+      if (typeof (tx as unknown as { auditLog?: { findFirst?: unknown } }).auditLog?.findFirst === "function") {
+        const alreadyAbandoned = await tx.auditLog.findFirst({
+          where: {
+            businessType: "fund_movement",
+            businessId: movement.id,
+            action: "fund_movement.abandon"
+          },
+          select: { id: true }
+        });
+        if (alreadyAbandoned) {
+          throw new ConflictException("该资金移动草稿已放弃，请勿重复操作");
+        }
+        const latestWithdraw = await tx.auditLog.findFirst({
+          where: {
+            businessType: "fund_movement",
+            businessId: movement.id,
+            action: "fund_movement.withdraw"
+          },
+          orderBy: { createdAt: "desc" },
+          select: { actorUserId: true }
+        });
+        lastWithdrawActorId = latestWithdraw?.actorUserId ?? null;
+      }
+      if (movement.createdByUserId !== actorUserId && lastWithdrawActorId !== actorUserId) {
+        throw new ForbiddenException("仅草稿创建人或原撤回发起人可以放弃该资金移动草稿");
+      }
+      const updated = await tx.fundMovement.update({
+        where: { id: movement.id },
+        data: { revision: { increment: 1 } },
+        select: { id: true, status: true, revision: true }
+      });
+      const response = { movementId: updated.id, status: "abandoned" as const, revision: updated.revision };
+      await tx.fundMovementCommandReceipt.create({
+        data: {
+          id: randomUUID(),
+          idempotencyKey,
+          payloadFingerprint,
+          action: "cancel",
+          movementId: updated.id,
+          responseSnapshot: response
+        }
+      });
+      await this.audit.record(tx, {
+        actorUserId,
+        action: "fund_movement.abandon",
+        businessType: "fund_movement",
+        businessId: updated.id,
+        metadata: {
+          status: "abandoned",
+          revision: updated.revision,
+          roleKeys: transactionActorRoles,
+          reason
         }
       });
       return response;

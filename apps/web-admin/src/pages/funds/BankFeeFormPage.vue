@@ -9,7 +9,7 @@ import {
   type BankFeeCategory,
   type BankFeeOpeningTreatment
 } from "@jiangkong/shared-domain";
-import { computed, onMounted, reactive, ref, watch } from "vue";
+import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import type { UploadFile } from "tdesign-vue-next";
 import {
@@ -17,17 +17,24 @@ import {
   fetchBankFeeOptions,
   registerBankFee,
   resubmitBankFee,
+  updateBankFeeDraft,
   uploadBankFeeEvidenceFile,
   type BankFeeEvidenceFile,
-  type BankFeeOptionsResponse
+  type BankFeeOptionsResponse,
+  type BankFeeStatus
 } from "../../api/bank-fee.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import { fetchFundAccount } from "../../api/fund-account.api";
+import { broadcastWorkItemsMutated } from "../../app/work-item-sync";
 import { useAuthStore } from "../../auth/auth.store";
 import DurableFilePicker from "../../components/DurableFilePicker.vue";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
+import JgFormDraftBar from "../../components/JgFormDraftBar.vue";
+import { useServerFormDraft } from "../../composables/useServerFormDraft";
 import { toastSuccess } from "../../lib/feedback-toast";
+import { notifySaveDraftAndStartNextResult } from "../../lib/form-draft-next";
 import { vInputMode } from "../../lib/input-mode";
+import { readSingleRouteQuery } from "../../lib/new-tab-navigation";
 import { formatMoneyInputRmbHint } from "../../lib/rmb-uppercase";
 import { useUnsavedChangesGuard } from "../../lib/use-unsaved-changes-guard";
 import {
@@ -38,6 +45,13 @@ import {
   formatBankFeeSourceBatchLabel
 } from "./bank-fee.helpers";
 import { formatLedgerMoney } from "./fund-account-ledger.helpers";
+import {
+  extractDraftAttachmentMeta,
+  formatBackfillOpeningTreatmentLabel,
+  formatDraftAmountText,
+  readDraftBoolean,
+  readDraftString
+} from "./fund-form-draft.helpers";
 import {
   useFundAccountOpeningTreatment,
   type FundAccountOpeningContext
@@ -63,11 +77,18 @@ const submitError = ref("");
 
 const editRevision = ref(1);
 const editCode = ref("");
+const editStatus = ref<BankFeeStatus>("returned");
+const editCanEditDraft = ref(false);
+const editOpeningTreatment = ref<BankFeeOpeningTreatment>("included_in_opening");
+const savingEntityDraft = ref(false);
+const isEntityDraft = computed(() => isResubmit.value && editStatus.value === "draft");
 const returnReasonBanner = ref("");
 const options = ref<BankFeeOptionsResponse | null>(null);
 const evidenceFile = ref<BankFeeEvidenceFile | null>(null);
 const manualAdjustOpen = ref(false);
 const manualAllocationInputs = reactive<Record<string, string>>({});
+const draftRecheckWarnings = ref<string[]>([]);
+const applyingDraftState = ref(false);
 
 const form = reactive({
   scopeKey: "",
@@ -97,6 +118,7 @@ function serializeFormState(): string {
 
 const hasUnsavedChanges = computed(
   () =>
+    isResubmit.value &&
     !loading.value &&
     Boolean(initialFormState.value) &&
     serializeFormState() !== initialFormState.value
@@ -258,17 +280,202 @@ function resetManualToAuto() {
 watch(
   () => form.scopeKey,
   () => {
+    if (applyingDraftState.value) return;
     manualAdjustOpen.value = false;
     clearManualInputs();
   }
 );
 
 watch(isPostOpeningDeduct, (deducting) => {
+  if (applyingDraftState.value) return;
   if (!deducting) {
     manualAdjustOpen.value = false;
     clearManualInputs();
   }
 });
+
+const draftEnabled = computed(() => !isResubmit.value);
+const formDraft = useServerFormDraft({
+  formKey: "bank_fee",
+  schemaVersion: 1,
+  enabled: draftEnabled,
+  autoRestoreFromRoute: false,
+  isSubmitting: submitting,
+  getSnapshot: () => {
+    const companyName = selectedAccountMeta.value?.companyName ?? "";
+    const categoryLabel =
+      categoryOptions.value.find((item) => item.value === form.feeCategory)?.label ?? "";
+    const titleBase = companyName ? `${companyName} · 银行扣费` : "银行扣费";
+    const serializedManualAllocations: Record<string, string> = {};
+    if (manualAdjustOpen.value) {
+      for (const [batchId, raw] of Object.entries(manualAllocationInputs)) {
+        if (typeof raw === "string" && raw.trim()) {
+          serializedManualAllocations[batchId] = raw;
+        }
+      }
+    }
+    return {
+      title: categoryLabel ? `${titleBase}（${categoryLabel}）` : titleBase,
+      amountText: formatDraftAmountText(form.amountYuan),
+      scopeKey: form.scopeKey || null,
+      payload: {
+        scopeKey: form.scopeKey,
+        occurredOn: form.occurredOn,
+        openingTreatment: form.openingTreatment,
+        feeCategory: form.feeCategory,
+        amountYuan: form.amountYuan,
+        evidenceReference: form.evidenceReference,
+        note: form.note,
+        manualAdjustOpen: manualAdjustOpen.value,
+        manualAllocationInputs: serializedManualAllocations,
+        savedOpeningTreatment: form.openingTreatment,
+        savedAnchorAsOfDate: selectedAccountMeta.value?.anchorAsOfDate ?? null
+      },
+      attachments: evidenceFile.value
+        ? [{ slotKey: "evidence", fileId: evidenceFile.value.id }]
+        : []
+    };
+  },
+  applyDraft: async (draft) => {
+    const data = draft.payload ?? {};
+    const warnings: string[] = [];
+    applyingDraftState.value = true;
+    try {
+      const accounts = options.value?.accounts ?? [];
+      const savedScopeKey = readDraftString(data, "scopeKey");
+      if (savedScopeKey) {
+        if (accounts.some((acc) => acc.scopeKey === savedScopeKey)) {
+          form.scopeKey = savedScopeKey;
+        } else {
+          form.scopeKey = "";
+          warnings.push("原草稿所选公司对公户已失效或不在当前可用列表，请重新选择账户");
+        }
+      } else {
+        form.scopeKey = "";
+      }
+
+      const savedCategory = readDraftString(data, "feeCategory", "account_management_fee");
+      if (categoryOptions.value.some((item) => item.value === savedCategory)) {
+        form.feeCategory = savedCategory as BankFeeCategory;
+      } else {
+        form.feeCategory = "account_management_fee";
+        warnings.push("原草稿所选银行扣费类别已调整，请重新确认费用类别");
+      }
+
+      form.occurredOn = readDraftString(data, "occurredOn", chinaDateOnly());
+      form.amountYuan = readDraftString(data, "amountYuan");
+      form.evidenceReference = readDraftString(data, "evidenceReference");
+      form.note = readDraftString(data, "note");
+      form.confirmationPassword = "";
+      evidenceFile.value = extractDraftAttachmentMeta(draft.attachments, "evidence");
+
+      const savedTreatment = readDraftString(
+        data,
+        "savedOpeningTreatment",
+        readDraftString(data, "openingTreatment", "post_opening_deduct")
+      );
+      if (savedTreatment === "included_in_opening" || savedTreatment === "post_opening_deduct") {
+        form.openingTreatment = savedTreatment;
+      }
+
+      clearManualInputs();
+      const savedManualOpen = readDraftBoolean(data, "manualAdjustOpen", false);
+      const rawManualInputs = data.manualAllocationInputs;
+      if (
+        savedManualOpen &&
+        form.openingTreatment === "post_opening_deduct" &&
+        rawManualInputs &&
+        typeof rawManualInputs === "object" &&
+        !Array.isArray(rawManualInputs)
+      ) {
+        manualAdjustOpen.value = true;
+        const eligibleIds = new Set(eligibleManualSources.value.map((source) => source.id));
+        let droppedCount = 0;
+        for (const [batchId, rawVal] of Object.entries(rawManualInputs as Record<string, unknown>)) {
+          if (typeof rawVal !== "string" || !rawVal.trim()) continue;
+          if (eligibleIds.has(batchId)) {
+            manualAllocationInputs[batchId] = rawVal;
+          } else {
+            droppedCount += 1;
+          }
+        }
+        if (droppedCount > 0) {
+          warnings.push("原草稿中部分手工微调资金来源批次已失效或余额变动，请重新核对分摊");
+        }
+      } else {
+        manualAdjustOpen.value = false;
+      }
+
+      await nextTick();
+
+      const currentAsOfDate = selectedAccountMeta.value?.anchorAsOfDate ?? null;
+      const savedAnchorAsOfDate = readDraftString(data, "savedAnchorAsOfDate");
+      if (
+        (savedTreatment === "included_in_opening" || savedTreatment === "post_opening_deduct") &&
+        form.openingTreatment !== savedTreatment
+      ) {
+        warnings.push(
+          `原草稿保存时的余额口径为「${formatBackfillOpeningTreatmentLabel(savedTreatment)}」，因账户最近余额核对日（${currentAsOfDate ?? "未登记"}）推进或权限变化，已自动调整为「${formatBackfillOpeningTreatmentLabel(form.openingTreatment)}」，请核对后再提交`
+        );
+      } else if (savedAnchorAsOfDate && currentAsOfDate && savedAnchorAsOfDate !== currentAsOfDate) {
+        warnings.push(
+          `扣费对公户最近余额核对日已由 ${savedAnchorAsOfDate} 更新为 ${currentAsOfDate}，请复核扣费日期与余额口径`
+        );
+      }
+      if (futureDateError.value) {
+        warnings.push(futureDateError.value);
+      }
+      if (openingPolicy.datePolicyError.value) {
+        warnings.push(`当前草稿日期或口径存在限制：${openingPolicy.datePolicyError.value}`);
+      }
+      draftRecheckWarnings.value = warnings;
+    } finally {
+      applyingDraftState.value = false;
+    }
+  }
+});
+
+async function handleManualSaveDraft() {
+  const saved = await formDraft.saveDraft();
+  if (saved) {
+    toastSuccess("草稿已保存");
+  }
+}
+
+async function resetFormForNextEntry() {
+  applyingDraftState.value = true;
+  try {
+    const preservedScopeKey = form.scopeKey;
+    form.scopeKey = preservedScopeKey;
+    form.occurredOn = chinaDateOnly();
+    form.openingTreatment = selectedAccount.value?.allowedOpeningTreatments?.includes("post_opening_deduct")
+      ? "post_opening_deduct"
+      : "included_in_opening";
+    form.feeCategory = "account_management_fee";
+    form.amountYuan = "";
+    form.evidenceReference = "";
+    form.note = "";
+    form.confirmationPassword = "";
+    form.idempotencyKey = crypto.randomUUID();
+    manualAdjustOpen.value = false;
+    clearManualInputs();
+    evidenceFile.value = null;
+    stagedEvidenceFiles.value = [];
+    draftRecheckWarnings.value = [];
+    submitError.value = "";
+    await nextTick();
+  } finally {
+    applyingDraftState.value = false;
+  }
+}
+
+async function handleSaveDraftAndStartNext() {
+  if (submitting.value || uploading.value || formDraft.status.value === "conflict") return;
+  const result = await formDraft.saveDraftAndStartNext(resetFormForNextEntry);
+  notifySaveDraftAndStartNextResult(result, {
+    errorMessage: formDraft.errorMessage.value
+  });
+}
 
 async function uploadBankFeeEvidenceWithCapability(
   scopeKey: string,
@@ -288,6 +495,16 @@ async function registerBankFeeWithCapability(
   const operationAllowed = capability.canRegisterBankFee;
   if (!operationAllowed) throw new Error("当前岗位无权办理该账户银行扣费登记");
   return registerBankFee(payload);
+}
+
+async function updateBankFeeDraftWithCapability(
+  id: string,
+  payload: Parameters<typeof updateBankFeeDraft>[1]
+) {
+  const capability = await fetchBankFeeDetail(id);
+  const operationAllowed = capability.availableActions.canEditDraft;
+  if (!operationAllowed) throw new Error("当前单据状态或岗位不允许编辑草稿");
+  return updateBankFeeDraft(id, payload);
 }
 
 async function resubmitBankFeeWithCapability(
@@ -333,6 +550,9 @@ function clearEvidenceFile() {
 }
 
 const governanceNotice = computed(() => {
+  if (isEntityDraft.value) {
+    return "当前处于草稿编辑状态，可先点击「保存草稿」暂存修改，或点击「重新提交复核」提交财务主管复核。";
+  }
   if (isResubmit.value) {
     return "修改重提后将重新提交财务主管复核（核对日前历史补录，不动当前账户余额）。";
   }
@@ -344,6 +564,85 @@ const governanceNotice = computed(() => {
   }
   return "核对日前历史补录提交后将进入待财务主管复核（不动当前账户余额），退回后可修改重提或作废放弃。";
 });
+
+async function saveEntityDraft() {
+  if (!isEntityDraft.value || !editId.value) return;
+  submitError.value = "";
+  if (!selectedAccountMeta.value) {
+    submitError.value = "请选择我方公司对公资金账户";
+    return;
+  }
+  if (accountMissingOpening.value) {
+    submitError.value = "所选公司对公户尚未建立期初余额，请先完成期初余额登记后再办理银行扣费";
+    return;
+  }
+  if (futureDateError.value) {
+    submitError.value = futureDateError.value;
+    return;
+  }
+  if (openingPolicy.datePolicyError.value) {
+    submitError.value = openingPolicy.datePolicyError.value;
+    return;
+  }
+  if (!form.feeCategory) {
+    submitError.value = "请选择银行扣费费用类别";
+    return;
+  }
+
+  let amountCents: bigint;
+  try {
+    amountCents = parseBankFeeAmountYuanToCents(form.amountYuan, "银行扣费金额");
+  } catch (failure) {
+    submitError.value =
+      failure instanceof Error ? failure.message : "请填写正数银行扣费金额（元），最多保留两位小数";
+    return;
+  }
+
+  if (!form.occurredOn) {
+    submitError.value = "请选择实际扣费日期";
+    return;
+  }
+  if (!form.evidenceReference.trim()) {
+    submitError.value = "请填写银行扣费摘要或核对说明";
+    return;
+  }
+
+  savingEntityDraft.value = true;
+  try {
+    const normalizedYuan = bankFeeCentsToPlainYuan(amountCents);
+    const manualAllocationsPayload =
+      editOpeningTreatment.value === "post_opening_deduct" && manualAdjustOpen.value
+        ? Object.entries(manualAllocationInputs)
+            .filter(([, raw]) => typeof raw === "string" && raw.trim() && Number(raw) > 0)
+            .map(([sourceBatchId, amountYuan]) => ({ sourceBatchId, amountYuan: amountYuan.trim() }))
+        : undefined;
+
+    const updated = await updateBankFeeDraftWithCapability(editId.value, {
+      expectedRevision: editRevision.value,
+      scopeKey: form.scopeKey,
+      openingTreatment: editOpeningTreatment.value,
+      feeCategory: form.feeCategory,
+      amountYuan: normalizedYuan,
+      occurredOn: form.occurredOn,
+      evidenceReference: form.evidenceReference.trim(),
+      evidenceFileId: evidenceFile.value?.id ?? null,
+      note: form.note.trim() || null,
+      ...(manualAllocationsPayload && manualAllocationsPayload.length > 0
+        ? { feeSourceAllocations: manualAllocationsPayload }
+        : {})
+    });
+    editRevision.value = updated.revision;
+    editStatus.value = updated.status;
+    editCanEditDraft.value = Boolean(updated.availableActions?.canEditDraft);
+    initialFormState.value = serializeFormState();
+    broadcastWorkItemsMutated(auth.user?.id, `/bank-fees/${updated.id}/draft`);
+    toastSuccess("草稿已保存");
+  } catch (failure) {
+    submitError.value = formatUnknownApiError(failure, "草稿保存失败，请核对后重试");
+  } finally {
+    savingEntityDraft.value = false;
+  }
+}
 
 async function submit() {
   submitError.value = "";
@@ -398,18 +697,28 @@ async function submit() {
   try {
     const normalizedYuan = bankFeeCentsToPlainYuan(amountCents);
     if (isResubmit.value && editId.value) {
+      const manualAllocationsPayload =
+        editOpeningTreatment.value === "post_opening_deduct" && manualAdjustOpen.value
+          ? Object.entries(manualAllocationInputs)
+              .filter(([, raw]) => typeof raw === "string" && raw.trim() && Number(raw) > 0)
+              .map(([sourceBatchId, amountYuan]) => ({ sourceBatchId, amountYuan: amountYuan.trim() }))
+          : undefined;
       const updated = await resubmitBankFeeWithCapability(editId.value, {
         expectedRevision: editRevision.value,
         scopeKey: form.scopeKey,
-        openingTreatment: "included_in_opening",
+        openingTreatment: editOpeningTreatment.value,
         feeCategory: form.feeCategory,
         amountYuan: normalizedYuan,
         occurredOn: form.occurredOn,
         evidenceReference: form.evidenceReference.trim(),
         evidenceFileId: evidenceFile.value?.id ?? null,
-        note: form.note.trim() || null
+        note: form.note.trim() || null,
+        ...(manualAllocationsPayload && manualAllocationsPayload.length > 0
+          ? { feeSourceAllocations: manualAllocationsPayload }
+          : {})
       });
       unsavedGuard.markSubmitted();
+      broadcastWorkItemsMutated(auth.user?.id, `/bank-fees/${updated.id}/resubmit`);
       toastSuccess("已修改并重新提交财务主管复核");
       await router.replace(`/资金账户/银行扣费/${encodeURIComponent(updated.id)}`);
       return;
@@ -442,6 +751,7 @@ async function submit() {
         : {})
     });
     form.confirmationPassword = "";
+    await formDraft.consumeDraft();
     unsavedGuard.markSubmitted();
     toastSuccess(
       created.status === "pending_review"
@@ -467,22 +777,38 @@ async function initPage() {
       const detail = await fetchBankFeeDetail(editId.value);
       editRevision.value = detail.revision;
       editCode.value = detail.code;
+      editStatus.value = detail.status;
+      editCanEditDraft.value = Boolean(detail.availableActions?.canEditDraft);
+      editOpeningTreatment.value = detail.openingTreatment;
       returnReasonBanner.value = detail.returnReason ?? "";
       form.scopeKey = detail.scopeKey;
       form.occurredOn = detail.occurredOn;
-      form.openingTreatment = "included_in_opening";
+      form.openingTreatment = detail.openingTreatment;
       form.feeCategory = detail.feeCategory;
       form.amountYuan = detail.amountYuan;
       form.evidenceReference = detail.evidenceReference;
       form.note = detail.note ?? "";
       evidenceFile.value = detail.evidenceFile;
+      if (detail.openingTreatment === "post_opening_deduct" && detail.sourceAllocations?.length) {
+        clearManualInputs();
+        for (const alloc of detail.sourceAllocations) {
+          manualAllocationInputs[alloc.sourceBatchId] = alloc.amountYuan;
+        }
+        manualAdjustOpen.value = true;
+      }
     } else {
-      const accounts = options.value.accounts;
-      const queryScope = typeof route.query.account === "string" ? route.query.account : "";
-      if (accounts.some((acc) => acc.scopeKey === queryScope)) {
-        form.scopeKey = queryScope;
-      } else if (accounts.length === 1) {
-        form.scopeKey = accounts[0]!.scopeKey;
+      const queryDraftId = readSingleRouteQuery(route.query, "draftId");
+      if (queryDraftId) {
+        await formDraft.restoreFromDraftId(queryDraftId);
+      } else {
+        const accounts = options.value.accounts;
+        const queryScope = typeof route.query.account === "string" ? route.query.account : "";
+        if (accounts.some((acc) => acc.scopeKey === queryScope)) {
+          form.scopeKey = queryScope;
+        } else if (accounts.length === 1) {
+          form.scopeKey = accounts[0]!.scopeKey;
+        }
+        formDraft.markBaseline();
       }
     }
     initialFormState.value = serializeFormState();
@@ -493,12 +819,21 @@ async function initPage() {
   }
 }
 
+watch(
+  () => readSingleRouteQuery(route.query, "draftId"),
+  (queryDraftId) => {
+    if (loading.value || isResubmit.value || !queryDraftId) return;
+    if (queryDraftId === formDraft.draftId.value) return;
+    void formDraft.restoreFromDraftId(queryDraftId);
+  }
+);
+
 onMounted(initPage);
 </script>
 
 <template>
   <JgActionPageShell
-    :title="isResubmit ? '修改并重新提交银行扣费' : '登记银行扣费'"
+    :title="isEntityDraft ? '编辑银行扣费草稿' : isResubmit ? '修改并重新提交银行扣费' : '登记银行扣费'"
     subtitle="用于记录启用中公司对公户的账户管理月费、网银/U盾年费、短信服务费、电子回单费、转账手续费补录及其他银行直接扣费（不含公共现金）。"
     :business-code="editCode"
     back-to="/资金账户"
@@ -510,7 +845,13 @@ onMounted(initPage);
       :message="loadError"
     />
     <t-alert
-      v-if="isResubmit && returnReasonBanner"
+      v-if="isEntityDraft"
+      theme="info"
+      title="当前处于草稿编辑状态"
+      message="您可随时点击「保存草稿」暂存本次修改，或确认无误后点击「重新提交复核」提交财务主管复核。"
+    />
+    <t-alert
+      v-if="isResubmit && !isEntityDraft && returnReasonBanner"
       theme="warning"
       :title="`财务主管退回原因：${returnReasonBanner}`"
       message="退回单仅支持按「核对日前已含期初（不重复扣余额）」修改重提；若实为核对日后实扣，请返回详情页先点「作废放弃」再新建实时扣费单。"
@@ -520,6 +861,17 @@ onMounted(initPage);
       v-if="!loading && !loadError"
       class="bank-fee-form"
     >
+      <JgFormDraftBar
+        v-if="!isResubmit"
+        :draft="formDraft"
+        :disabled="submitting || uploading"
+      />
+      <t-alert
+        v-if="draftRecheckWarnings.length"
+        theme="warning"
+        title="草稿恢复后已按最新账户核对日复检，请确认后再提交"
+        :message="draftRecheckWarnings.join('；')"
+      />
       <t-alert
         v-if="!accountOptions.length"
         theme="warning"
@@ -887,17 +1239,48 @@ onMounted(initPage);
             取消返回
           </t-button>
           <t-button
+            v-if="!isResubmit"
+            variant="outline"
+            theme="primary"
+            :loading="formDraft.status.value === 'saving'"
+            :disabled="submitting || uploading || formDraft.status.value === 'conflict'"
+            @click="handleManualSaveDraft"
+          >
+            保存草稿
+          </t-button>
+          <t-button
+            v-if="!isResubmit"
+            variant="outline"
+            :loading="formDraft.status.value === 'saving'"
+            :disabled="submitting || uploading || formDraft.status.value === 'conflict'"
+            @click="handleSaveDraftAndStartNext"
+          >
+            存稿并录下一笔
+          </t-button>
+          <t-button
+            v-if="isEntityDraft && editCanEditDraft"
+            variant="outline"
+            theme="primary"
+            :loading="savingEntityDraft"
+            :disabled="submitting || uploading || savingEntityDraft"
+            @click="saveEntityDraft"
+          >
+            保存草稿
+          </t-button>
+          <t-button
             theme="primary"
             :loading="submitting"
-            :disabled="submitting || uploading || accountMissingOpening || !accountOptions.length"
+            :disabled="submitting || uploading || savingEntityDraft || accountMissingOpening || !accountOptions.length"
             @click="submit"
           >
             {{
-              isResubmit
-                ? '保存修改并重提复核'
-                : openingPolicy.willDirectConfirm.value
-                  ? '确认并登记银行扣费'
-                  : '提交财务主管复核'
+              isEntityDraft
+                ? '重新提交复核'
+                : isResubmit
+                  ? '保存修改并重提复核'
+                  : openingPolicy.willDirectConfirm.value
+                    ? '确认并登记银行扣费'
+                    : '提交财务主管复核'
             }}
           </t-button>
         </div>
