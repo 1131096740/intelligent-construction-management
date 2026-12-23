@@ -1783,8 +1783,17 @@ const isEffectiveContract = computed(() =>
   contractDetailMetaView.value.some(item => item.label === "当前状态" && item.value === "已生效")
 );
 const canDraftSupplement = computed(() => canRequestContractChangeEligibility(auth.user?.roleKeys ?? []));
+const isUpstreamContract = computed(() => {
+  const formRel = contractDetail.value?.simpleForm?.contractRelationship;
+  if (formRel === "upward") return true;
+  const label = contractRelationship.value ?? "";
+  return label.includes("对上") || label.includes("业主");
+});
 const canGenerateCounterpartyStatement = computed(
-  () => isEffectiveContract.value && canGenerateCounterpartyStatementEligibility(auth.user?.roleKeys ?? [])
+  () =>
+    isEffectiveContract.value &&
+    !isUpstreamContract.value &&
+    canGenerateCounterpartyStatementEligibility(auth.user?.roleKeys ?? [])
 );
 const canInitiateContractPayment = computed(() =>
   Boolean(

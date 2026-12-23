@@ -36,18 +36,43 @@ export interface CounterpartyStatementSettlementItem {
   amountCents: string;
   amountYuan: string;
   amountDisplay: string;
+  payableAmountCents?: string;
+  payableAmountYuan?: string;
+  payableAmountDisplay?: string;
+  retentionWithheldCents?: string;
+  retentionWithheldYuan?: string;
+  retentionWithheldDisplay?: string;
 }
 
 export interface CounterpartyStatementPaymentItem {
   id: string;
   paidDate: string;
-  paymentRequestCode: string;
   payerCompanyName: string;
+  paymentMethodSummary: string;
   amountCents: string;
   amountYuan: string;
   amountDisplay: string;
-  voucherStatus: "已上传凭证" | "待补凭证";
-  source: "payment_execution" | "project_proxy_payment" | "historical_takeover";
+  source:
+    | "payment_execution"
+    | "project_proxy_payment"
+    | "historical_takeover"
+    | "payment_refund";
+  isRefund?: boolean;
+  cashPaidCents?: string;
+  cashPaidDisplay?: string;
+  offsetAmountCents?: string;
+  offsetAmountDisplay?: string;
+}
+
+export interface CounterpartyStatementInvoiceItem {
+  id: string;
+  issueDate: string;
+  invoiceNumber: string;
+  invoiceTypeLabel: string;
+  taxRateDisplay: string;
+  amountCents: string;
+  amountYuan: string;
+  amountDisplay: string;
 }
 
 export interface CounterpartyStatementReadModel {
@@ -60,9 +85,10 @@ export interface CounterpartyStatementReadModel {
   contractId: string;
   contractCode: string;
   contractName: string;
-  contractRelationship: "upward" | "downstream";
+  contractRelationship: "downstream";
   partyA: string;
   partyB: string;
+  hasRetentionWithheld?: boolean;
   summary: {
     baseContractAmountCents: string;
     baseContractAmountYuan: string;
@@ -86,6 +112,8 @@ export interface CounterpartyStatementReadModel {
     cumulativePaidYuan: string;
     cumulativePaidDisplay: string;
     refundedCents: string;
+    refundedYuan?: string;
+    refundedDisplay?: string;
     receivedInvoiceCents: string;
     receivedInvoiceYuan: string;
     receivedInvoiceDisplay: string;
@@ -93,11 +121,13 @@ export interface CounterpartyStatementReadModel {
     missingInvoiceYuan: string;
     missingInvoiceDisplay: string;
     unbilledSettledCents: string;
+    unbilledSettledYuan?: string;
     unbilledSettledDisplay: string;
     payableUnpaidCents: string;
     payableUnpaidYuan: string;
     payableUnpaidDisplay: string;
     payableUnpaidUppercase: string;
+    isOverpaid?: boolean;
     remainingContractAmountCents: string;
     remainingContractAmountYuan: string;
     remainingContractAmountDisplay: string;
@@ -105,12 +135,18 @@ export interface CounterpartyStatementReadModel {
   supplementalAgreements: CounterpartyStatementSupplementalItem[];
   settlements: CounterpartyStatementSettlementItem[];
   payments: CounterpartyStatementPaymentItem[];
+  invoices?: CounterpartyStatementInvoiceItem[];
   basisNote: string;
+  legalDeclarations?: string[];
 }
 
-function buildStatementQuery(asOfDate?: string): string {
+function buildStatementQuery(asOfDate?: string, includeInvoices?: boolean): string {
+  const params = new URLSearchParams();
   const trimmed = asOfDate?.trim();
-  return trimmed ? `?asOfDate=${encodeURIComponent(trimmed)}` : "";
+  if (trimmed) params.set("asOfDate", trimmed);
+  if (includeInvoices === false) params.set("includeInvoices", "false");
+  const encoded = params.toString();
+  return encoded ? `?${encoded}` : "";
 }
 
 export async function fetchContractCounterpartyStatement(
@@ -130,9 +166,10 @@ export async function fetchContractCounterpartyStatement(
 
 export async function downloadContractCounterpartyStatementPdf(
   contractKey: string,
-  asOfDate?: string
+  asOfDate?: string,
+  options: { includeInvoices?: boolean } = {}
 ): Promise<{ blob: Blob; filename: string }> {
-  const query = buildStatementQuery(asOfDate);
+  const query = buildStatementQuery(asOfDate, options.includeInvoices);
   const response = await apiFetch(
     `/contracts/${encodeURIComponent(contractKey)}/counterparty-statement/pdf${query}`,
     { method: "GET", timeoutMs: 60_000 }

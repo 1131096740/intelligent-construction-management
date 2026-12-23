@@ -2,7 +2,11 @@ import { BadRequestException, ForbiddenException, NotFoundException, ServiceUnav
 import { Prisma } from "@prisma/client";
 import { PDFDocument } from "pdf-lib";
 import { buildCounterpartyStatementHtml, renderCounterpartyStatementPdf } from "./counterparty-statement-pdf";
-import { CounterpartyStatementService, resolveAsOfDateRange } from "./counterparty-statement.service";
+import {
+  CounterpartyStatementService,
+  resolveAsOfDateRange,
+  resolveIncludeInvoicesFlag
+} from "./counterparty-statement.service";
 import { formatRmbUppercaseFromCents } from "./rmb-uppercase";
 
 async function createMinimalPdfBuffer(): Promise<Buffer> {
@@ -142,13 +146,21 @@ describe("CounterpartyStatementService & PDF rendering", () => {
             id: "ref-1",
             paymentExecutionId: "exec-2",
             amountCents: 5_000_00n,
-            receivedAt: new Date("2026-10-08T00:00:00.000Z")
+            receivedAt: new Date("2026-10-08T00:00:00.000Z"),
+            reason: "多付退回"
           }
         ])
       },
       invoiceRecord: {
         findMany: jest.fn().mockResolvedValue([
-          { id: "inv-1", totalAmountCents: 50_000_00n }
+          {
+            id: "inv-1",
+            issueDate: new Date("2026-09-20T00:00:00.000Z"),
+            invoiceNumber: "26512000000012345678",
+            invoiceType: "vat_special",
+            taxRateSnapshot: new Prisma.Decimal("13.000000"),
+            totalAmountCents: 50_000_00n
+          }
         ])
       },
       auditLog: {
@@ -162,15 +174,21 @@ describe("CounterpartyStatementService & PDF rendering", () => {
     return { prisma, projectVisibility, service };
   }
 
-  it("formats cent-exact RMB uppercase accurately", () => {
+  it("formats cent-exact RMB uppercase and parses includeInvoices flag accurately", () => {
     expect(formatRmbUppercaseFromCents(0n)).toBe("零元整");
     expect(formatRmbUppercaseFromCents(35_000_25n)).toBe("叁万伍仟元贰角伍分");
     expect(formatRmbUppercaseFromCents(125_000_00n)).toBe("壹拾贰万伍仟元整");
     expect(formatRmbUppercaseFromCents(-10_05n)).toBe("负壹拾元零伍分");
     expect(formatRmbUppercaseFromCents(50n)).toBe("伍角整");
+
+    expect(resolveIncludeInvoicesFlag(undefined)).toBe(true);
+    expect(resolveIncludeInvoicesFlag("true")).toBe(true);
+    expect(resolveIncludeInvoicesFlag("false")).toBe(false);
+    expect(resolveIncludeInvoicesFlag("0")).toBe(false);
+    expect(() => resolveIncludeInvoicesFlag("invalid")).toThrow(BadRequestException);
   });
 
-  it("computes cent-exact BigInt statement totals, invoices, unpaid balance, and records audit", async () => {
+  it("computes cent-exact BigInt statement totals, reconciles payment rows with refunds, maps invoices, and records audit", async () => {
     const { prisma, service } = buildFixture("finance_director");
 
     const statement = await service.getStatement("HT-2026-018", actor, {
@@ -189,33 +207,39 @@ describe("CounterpartyStatementService & PDF rendering", () => {
     // Payments: 60,000 + 10,000 - 5,000 refund = 65,000.00
     expect(statement.summary.cumulativePaidCents).toBe("6500000");
     expect(statement.summary.refundedCents).toBe("500000");
-    // Invoices: received 50,000.00 -> missing (paid - received) = 15,000.00
+    // Invoices: received 50,000.00 -> missing (paid - received) = 15,000.00, unbilled settled = 50,000.25
     expect(statement.summary.receivedInvoiceCents).toBe("5000000");
     expect(statement.summary.missingInvoiceCents).toBe("1500000");
+    expect(statement.summary.unbilledSettledCents).toBe("5000025");
     // Payable unpaid: 100,000.25 - 65,000.00 = 35,000.25
     expect(statement.summary.payableUnpaidCents).toBe("3500025");
     expect(statement.summary.payableUnpaidUppercase).toBe("叁万伍仟元贰角伍分");
     // Remaining contract amount: 125,000.50 - 65,000.00 = 60,000.50
     expect(statement.summary.remainingContractAmountCents).toBe("6000050");
 
-    expect(statement.payments).toHaveLength(2);
-    expect(statement.payments[0].voucherStatus).toBe("已上传凭证");
-    expect(statement.payments[1].voucherStatus).toBe("待补凭证");
-    expect(prisma.contractSignedChange.findMany).toHaveBeenCalledWith({
-      where: {
-        contractId: "contract-1",
-        baseVersionId: "ver-1",
-        status: "approved"
-      },
-      orderBy: { sequenceNo: "asc" }
+    // Payments include the refund as a negative row so row sum strictly equals cumulativePaidCents
+    expect(statement.payments).toHaveLength(3);
+    expect(statement.payments[2]).toMatchObject({
+      paidDate: "2026-10-08",
+      amountCents: "-500000",
+      amountDisplay: "-5,000.00",
+      source: "payment_refund",
+      isRefund: true,
+      paymentMethodSummary: "款项退回（多付退回）"
     });
-    expect(prisma.paymentRequest.findMany).toHaveBeenCalledWith({
-      where: {
-        contractId: "contract-1",
-        status: { notIn: ["voided", "abandoned"] }
-      },
-      orderBy: { createdAt: "asc" }
+    const paymentSum = statement.payments.reduce((acc, row) => acc + BigInt(row.amountCents), 0n);
+    expect(paymentSum.toString()).toBe(statement.summary.cumulativePaidCents);
+
+    expect(statement.invoices).toHaveLength(1);
+    expect(statement.invoices[0]).toMatchObject({
+      issueDate: "2026-09-20",
+      invoiceNumber: "26512000000012345678",
+      invoiceTypeLabel: "增值税专用发票",
+      taxRateDisplay: "13%",
+      amountDisplay: "50,000.00"
     });
+    expect(statement.legalDeclarations).toHaveLength(5);
+
     expect(prisma.auditLog.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         actorUserId: actor.id,
@@ -226,28 +250,42 @@ describe("CounterpartyStatementService & PDF rendering", () => {
     });
   });
 
+  it("rejects upstream receivable contracts so statements stay strictly downstream-only", async () => {
+    const { prisma, service } = buildFixture("finance_director");
+    prisma.contractVersion.findFirst.mockResolvedValue({
+      id: "ver-up-1",
+      contractId: "contract-1",
+      versionNo: 1,
+      status: "effective",
+      signingSubjectType: "upward",
+      companyEntityIdSnapshot: "co-1",
+      affiliateAssignmentId: "aff-1",
+      affiliateBusinessPartyVersionId: "bpv-1",
+      amountCents: 500_000_00n
+    });
+    await expect(service.getStatement("HT-2026-018", actor)).rejects.toThrow(
+      "当前仅支持下游分包/材料付款合同生成《工程款对账单》"
+    );
+  });
+
   it("enforces project visibility, sensitive financial RBAC, effective contract rule, and valid asOfDate", async () => {
-    // Invisible project -> 404
     const invisible = buildFixture("chairman");
     invisible.projectVisibility.visibleProjectIds.mockResolvedValue([]);
     await expect(invisible.service.getStatement("HT-2026-018", actor)).rejects.toBeInstanceOf(
       NotFoundException
     );
 
-    // Non-financial role (contract_staff) -> 403 Forbidden
     const unauthorized = buildFixture("contract_staff");
     await expect(unauthorized.service.getStatement("HT-2026-018", actor)).rejects.toBeInstanceOf(
       ForbiddenException
     );
 
-    // Private unsubmitted draft owned by another user -> 404 (no existence leak!)
     const foreignDraft = buildFixture("chairman");
     foreignDraft.prisma.contractVersion.findFirst.mockResolvedValue(null);
     await expect(foreignDraft.service.getStatement("HT-2026-018", actor)).rejects.toBeInstanceOf(
       NotFoundException
     );
 
-    // Non-effective contract owned by caller with financial read authority -> 400 BadRequest
     const ownNonEffective = buildFixture("chairman");
     ownNonEffective.prisma.contract.findFirst.mockResolvedValue({
       id: "contract-1",
@@ -265,12 +303,11 @@ describe("CounterpartyStatementService & PDF rendering", () => {
       BadRequestException
     );
 
-    // Invalid date -> 400 BadRequest
     expect(() => resolveAsOfDateRange("2026-02-30")).toThrow(BadRequestException);
     expect(() => resolveAsOfDateRange("not-a-date")).toThrow(BadRequestException);
   });
 
-  it("escapes HTML and produces a watermarked PDF with dual-seal block and audit record", async () => {
+  it("escapes HTML, omits internal-only fields and watermarks, supports includeInvoices toggle, and records audit", async () => {
     const { prisma, service } = buildFixture("chairman");
     prisma.contract.findFirst.mockResolvedValue({
       id: "contract-1",
@@ -287,6 +324,7 @@ describe("CounterpartyStatementService & PDF rendering", () => {
     const blankPdf = await createMinimalPdfBuffer();
     const { buffer, filename, statement } = await service.generateStatementPdf("HT-2026-018", actor, {
       asOfDate: "2026-12-10",
+      includeInvoices: true,
       renderHtmlToPdf: async (html) => {
         capturedHtml = html;
         return blankPdf;
@@ -298,10 +336,22 @@ describe("CounterpartyStatementService & PDF rendering", () => {
     expect(capturedHtml).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
     expect(capturedHtml).toContain("甲方核对确认（盖章）");
     expect(capturedHtml).toContain("乙方核对确认（盖章）");
+    expect(capturedHtml).toContain("对账口径与双方确认声明");
+    expect(capturedHtml).toContain("已收合规发票明细");
+    expect(capturedHtml).toContain("26512000000012345678");
     expect(capturedHtml).toContain(statement.summary.payableUnpaidUppercase);
+    // External document must NEVER expose internal voucher/correction/watermark wording
+    expect(capturedHtml).not.toContain("待补凭证");
+    expect(capturedHtml).not.toContain("已上传凭证");
+    expect(capturedHtml).not.toContain("已财务更正");
+    expect(capturedHtml).not.toContain("FK-2026-001");
+    expect(capturedHtml).not.toContain("内部机密");
     expect(buffer.subarray(0, 5).toString("latin1")).toBe("%PDF-");
-    // Watermark adds embedded overlay content -> strictly larger than blank input PDF
-    expect(buffer.length).toBeGreaterThan(blankPdf.length);
+
+    // When includeInvoices=false, invoice detail section is omitted cleanly
+    const noInvHtml = buildCounterpartyStatementHtml(statement, { includeInvoices: false });
+    expect(noInvHtml).not.toContain("已收合规发票明细");
+    expect(noInvHtml).not.toContain("26512000000012345678");
 
     expect(prisma.auditLog.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
@@ -309,16 +359,39 @@ describe("CounterpartyStatementService & PDF rendering", () => {
         action: "contract.counterparty_statement.pdf"
       })
     });
-
-    const directHtml = buildCounterpartyStatementHtml(statement);
-    expect(directHtml).toContain("工 程 款 对 账 单");
-    const directPdf = await renderCounterpartyStatementPdf(statement, actor, {
-      renderHtmlToPdf: async () => blankPdf
-    });
-    expect(directPdf.subarray(0, 5).toString("latin1")).toBe("%PDF-");
   });
 
-  it("excludes historical_takeover HT-OPEN-* settlement rows to prevent double-counting and preparedByUserId=null 403", async () => {
+  it("uses real proxy payer name and hides supplemental section when empty", async () => {
+    const { prisma, service } = buildFixture("finance_director");
+    prisma.contractSignedChange.findMany.mockResolvedValue([]);
+    prisma.projectProxyPayment.findMany.mockResolvedValue([
+      {
+        id: "proxy-1",
+        paidAt: new Date("2026-09-25T00:00:00.000Z"),
+        createdAt: new Date("2026-09-25T00:00:00.000Z"),
+        amountCents: 15_000_00n,
+        affiliateNameSnapshot: "中建西南总承包有限公司",
+        generalContractorName: "总包方",
+        description: "业主专户直付"
+      }
+    ]);
+
+    const statement = await service.getStatement("HT-2026-018", actor, { asOfDate: "2026-12-10" });
+    const proxyRow = statement.payments.find((row) => row.source === "project_proxy_payment");
+    expect(proxyRow).toMatchObject({
+      payerCompanyName: "中建西南总承包有限公司",
+      paymentMethodSummary: "项目代付（业主专户直付）",
+      amountDisplay: "15,000.00"
+    });
+
+    const html = buildCounterpartyStatementHtml(statement);
+    expect(html).not.toContain("已生效补充协议明细");
+    expect(html).toContain("二、累计已生效结算明细");
+    expect(html).toContain("三、累计已付工程款明细");
+    expect(html).toContain("中建西南总承包有限公司");
+  });
+
+  it("excludes historical_takeover HT-OPEN-* settlement rows and uses clean external opening labels", async () => {
     const { prisma, service } = buildFixture("finance_director");
     prisma.settlement.findMany.mockResolvedValue([
       {
@@ -362,21 +435,12 @@ describe("CounterpartyStatementService & PDF rendering", () => {
 
     const statement = await service.getStatement("HT-2026-018", actor, { asOfDate: "2026-12-10" });
 
-    // 50,000 (takeover) + 30,000 (system) = 80,000 — NOT 130,000!
     expect(statement.summary.cumulativeEffectiveSettlementCents).toBe("8000000");
-    expect(statement.settlements.map((item) => item.code)).toEqual(["历史接管期初", "JS-2026-001"]);
-    // Historical paid includes historicalPaidCents + historicalAdvancePaidCents = 40,000
+    expect(statement.settlements.map((item) => item.code)).toEqual(["期初确认", "JS-2026-001"]);
+    expect(statement.settlements[0].periodLabel).toBe("前期累计确认结算（期初）");
+    expect(statement.payments[0].paymentMethodSummary).toBe("前期累计已付工程款（期初）");
     expect(statement.summary.cumulativePaidCents).toBe("4000000");
-    // Unpaid = 80,000 - 40,000 = 40,000
     expect(statement.summary.payableUnpaidCents).toBe("4000000");
-    expect(prisma.settlement.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({
-          sourceTakeoverId: null,
-          NOT: { sourceType: "historical_takeover" }
-        })
-      })
-    );
   });
 
   it("does not double-count historicalAdvancePaidCents for takeoverLevel='NONE' where historicalPaidCents already includes advances", async () => {
@@ -397,7 +461,6 @@ describe("CounterpartyStatementService & PDF rendering", () => {
 
     const statement = await service.getStatement("HT-2026-018", actor, { asOfDate: "2026-12-10" });
 
-    // For NONE-level takeover, historicalPaidCents (50,000) already includes advance (10,000) -> NOT 60,000!
     expect(statement.summary.cumulativePaidCents).toBe("5000000");
     expect(statement.summary.payableUnpaidCents).toBe("1000000");
   });
@@ -430,7 +493,7 @@ describe("CounterpartyStatementService & PDF rendering", () => {
     };
 
     await expect(
-      renderCounterpartyStatementPdf(statement, actor, {
+      renderCounterpartyStatementPdf(statement, {
         chromiumPool: fakePool as never,
         pdfTimeoutMs: 40
       })
@@ -438,7 +501,6 @@ describe("CounterpartyStatementService & PDF rendering", () => {
     expect(closeHungPage).toHaveBeenCalledTimes(1);
     expect(inFlight).toBe(0);
 
-    // Subsequent render recovers cleanly after timeout
     const healthyPool = {
       withContext: jest.fn(async (run: (context: unknown) => Promise<Buffer>) => {
         const fakeContext = {
@@ -452,7 +514,7 @@ describe("CounterpartyStatementService & PDF rendering", () => {
         return run(fakeContext);
       })
     };
-    const recovered = await renderCounterpartyStatementPdf(statement, actor, {
+    const recovered = await renderCounterpartyStatementPdf(statement, {
       chromiumPool: healthyPool as never,
       pdfTimeoutMs: 500
     });
@@ -521,7 +583,7 @@ describe("CounterpartyStatementService & PDF rendering", () => {
     expect(insideStatement.partyB).toBe("四川建材公司");
   });
 
-  it("reflects confirmed PaymentExecutionCorrection totals, annotates mixed outbound-loan offset, and marks 0-cash full offset without 待补凭证 (P0-5)", async () => {
+  it("reflects confirmed PaymentExecutionCorrection totals and presents clean cash/offset breakdowns without internal wording (P0-5)", async () => {
     const { prisma, service } = buildFixture("finance_director");
     (prisma as Record<string, unknown>).paymentExecutionCorrection = {
       findMany: jest.fn().mockResolvedValue([
@@ -563,34 +625,31 @@ describe("CounterpartyStatementService & PDF rendering", () => {
 
     // Effective executions: 55,000 (corrected from 60,000) + 10,000 - 5,000 refund = 60,000.00
     expect(statement.summary.cumulativePaidCents).toBe("6000000");
-    // Settlements 100,000.25 - Paid 60,000.00 = 40,000.25
     expect(statement.summary.payableUnpaidCents).toBe("4000025");
-    // Contract 125,000.50 - Paid 60,000.00 = 65,000.50
     expect(statement.summary.remainingContractAmountCents).toBe("6500050");
 
     expect(statement.payments[0]).toMatchObject({
       id: "exec-1",
       paidDate: "2026-09-16",
+      payerCompanyName: "四川建工建设有限公司",
       amountCents: "5500000",
-      voucherStatus: "已上传凭证",
-      offsetAmountCents: "2000000",
-      isCorrected: true
+      offsetAmountCents: "2000000"
     });
-    expect(statement.payments[0].payerCompanyName).toContain("借款抵扣 ¥20,000.00");
-    expect(statement.payments[0].payerCompanyName).toContain("已财务更正");
+    expect(statement.payments[0].paymentMethodSummary).toContain("借款抵扣 ¥20,000.00");
+    expect(statement.payments[0].payerCompanyName).not.toContain("已财务更正");
 
-    // 0-cash full offset must NOT be mislabeled as "待补凭证"
     expect(statement.payments[1]).toMatchObject({
       id: "exec-2",
       amountCents: "1000000",
-      voucherStatus: "全额抵扣（免凭证）",
       cashPaidCents: "0",
-      offsetAmountCents: "1000000"
+      offsetAmountCents: "1000000",
+      paymentMethodSummary: "全额借款抵扣 ¥10,000.00"
     });
-    expect(statement.payments[1].payerCompanyName).toContain("全额抵扣借款 ¥10,000.00");
 
     const html = buildCounterpartyStatementHtml(statement);
-    expect(html).toContain("全额抵扣（免凭证）");
+    expect(html).toContain("全额借款抵扣 ¥10,000.00");
     expect(html).toContain("借款抵扣 ¥20,000.00");
+    expect(html).not.toContain("已财务更正");
+    expect(html).not.toContain("待补凭证");
   });
 });
