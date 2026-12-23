@@ -679,6 +679,7 @@ onMounted(() => {
 
 .fr-kpi-card__head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--jg-space-xs);
@@ -795,11 +796,17 @@ onMounted(() => {
 
 .fr-pair-card__line {
   display: flex;
-  align-items: center;
+  flex-wrap: wrap;
+  align-items: baseline;
   justify-content: space-between;
-  gap: var(--jg-space-sm);
+  gap: var(--jg-space-xs) var(--jg-space-sm);
   font-size: var(--jg-font-size-body);
   color: var(--jg-color-text-secondary);
+}
+
+.fr-pair-card__line > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .fr-pair-card__breakdown {

@@ -1182,4 +1182,22 @@ onMounted(load);
   font-size: var(--jg-font-size-body);
   color: var(--jg-color-text-secondary);
 }
+
+@media (max-width: 767px) {
+  .outbound-loan-detail :deep(.t-card__header) {
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: var(--jg-space-sm);
+  }
+
+  .outbound-loan-detail :deep(.t-card__title) {
+    word-break: break-word;
+    overflow-wrap: anywhere;
+  }
+
+  .outbound-loan-detail :deep(.t-card__actions) {
+    flex-wrap: wrap;
+    max-width: 100%;
+  }
+}
 </style>
