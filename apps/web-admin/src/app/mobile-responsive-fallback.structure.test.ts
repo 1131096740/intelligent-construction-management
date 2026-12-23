@@ -1,9 +1,23 @@
 import { readdirSync, readFileSync } from "node:fs";
+import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 function source(relativePath: string) {
   return readFileSync(fileURLToPath(new URL(relativePath, import.meta.url)), "utf8");
+}
+
+function collectFilesRecursively(dir: string, predicate: (filePath: string) => boolean): string[] {
+  const results: string[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const fullPath = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      results.push(...collectFilesRecursively(fullPath, predicate));
+    } else if (predicate(fullPath)) {
+      results.push(fullPath);
+    }
+  }
+  return results.sort();
 }
 
 function extractMobileMediaBlock(css: string): string {
@@ -87,22 +101,34 @@ describe("mobile responsive fallback structure guards", () => {
     expect(mobileBlock).toContain(".jg-copy-text__value.jg-mono-code");
   });
 
-  it("ensures every shared component with @container max-width rules has a paired @media (max-width: 767px) fallback", () => {
-    const componentsDir = fileURLToPath(new URL("../components", import.meta.url));
-    const vueFiles = readdirSync(componentsDir)
-      .filter((name) => name.endsWith(".vue"))
+  it("ensures EVERY .vue file and app/*.css file with narrow @container rules has a paired @media (max-width: ...) fallback", () => {
+    const srcDir = fileURLToPath(new URL("..", import.meta.url));
+    const appDir = fileURLToPath(new URL(".", import.meta.url));
+    const vueFiles = collectFilesRecursively(srcDir, (filePath) => filePath.endsWith(".vue"));
+    const appCssFiles = readdirSync(appDir)
+      .filter((name) => name.endsWith(".css"))
+      .map((name) => join(appDir, name))
       .sort();
+    const targetFiles = [...vueFiles, ...appCssFiles];
 
+    const narrowContainerPattern = /@container[^{]*(?:\(\s*max-width\s*:|\(\s*width\s*<)/u;
+    const mobileMediaPattern = /@media[^{]*\(\s*max-width\s*:/u;
+
+    const filesWithNarrowContainer: string[] = [];
     const missingFallbacks: string[] = [];
-    for (const file of vueFiles) {
-      const content = source(`../components/${file}`);
-      if (/@container\s+[\w-]+\s*\(\s*max-width\s*:/u.test(content)) {
-        if (!/@media\s*\(max-width:\s*767px\)/u.test(content)) {
-          missingFallbacks.push(file);
+
+    for (const filePath of targetFiles) {
+      const content = readFileSync(filePath, "utf8");
+      if (narrowContainerPattern.test(content)) {
+        const rel = relative(srcDir, filePath).replaceAll("\\", "/");
+        filesWithNarrowContainer.push(rel);
+        if (!mobileMediaPattern.test(content)) {
+          missingFallbacks.push(rel);
         }
       }
     }
 
+    expect(filesWithNarrowContainer.length).toBeGreaterThanOrEqual(50);
     expect(missingFallbacks).toEqual([]);
   });
 

@@ -462,6 +462,7 @@ onMounted(() => {
   }
 
   .jg-sessions-card :deep(.t-card__header-wrapper) {
+    flex: 0 1 auto;
     min-width: 0;
   }
 
