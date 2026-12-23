@@ -2615,7 +2615,7 @@ const canReadCostAttribution = computed(() =>
 const canRequestCostAttribution = computed(
   () =>
     auth.user?.roleKeys.some((role) =>
-      ["comprehensive_director", "finance_accountant", "finance_director"].includes(role)
+      ["comprehensive_director", "finance_director"].includes(role)
     ) ?? false
 );
 const canReviewCostAttribution = computed(

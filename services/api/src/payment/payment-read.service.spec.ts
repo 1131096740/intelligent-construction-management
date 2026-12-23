@@ -826,9 +826,11 @@ describe("PaymentReadService", () => {
     expect(detail.baseInfo).toContainEqual({ label: "发票要求", value: "需提供发票" });
     expect(detail.approvalSteps.map((step) => step.label)).toEqual([
       "付款申请",
-      "综合部主管审批",
       "项目经理审批",
-      "财务总监审批",
+      "综合部主管审批",
+      "合同部主管审批",
+      "财务主管审批",
+      "副总经理审批",
       "董事长或总经理任一人审批",
       "审批通过"
     ]);

@@ -171,12 +171,10 @@ it("returns read-only cost attribution data without 403 for chairman while keepi
   expect(Reflect.getMetadata(REQUIRED_POSITIONS_KEY, OperatingCostAttributionController.prototype.list)).toBeUndefined();
   expect(Reflect.getMetadata(REQUIRED_POSITIONS_KEY, OperatingCostAttributionController.prototype.request)).toEqual([
     "comprehensive_director",
-    "finance_accountant",
     "finance_director"
   ]);
   expect(Reflect.getMetadata(REQUIRED_POSITIONS_KEY, OperatingCostAttributionController.prototype.review)).toEqual([
     "comprehensive_director",
-    "finance_accountant",
     "finance_director"
   ]);
 });

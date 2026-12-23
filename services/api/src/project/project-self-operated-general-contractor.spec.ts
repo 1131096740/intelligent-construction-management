@@ -777,7 +777,7 @@ describe("Self-operated general contractor (PR 1 core)", () => {
           .mockResolvedValueOnce([{ amountYuan: "0.0000" }]), // readOwnerSettlementCumulative
         user: { findUnique: jest.fn().mockResolvedValue({ id: "contract-1", isActive: true }) },
         userPosition: { findMany: jest.fn().mockResolvedValue([]) },
-        projectMember: { findMany: jest.fn().mockResolvedValue([{ positionKey: "finance_accountant" }]) },
+        projectMember: { findMany: jest.fn().mockResolvedValue([{ positionKey: "contract_director" }]) },
         position: { findMany: jest.fn().mockResolvedValue([]) },
         projectOwnerSettlementEntry: {
           findUnique: jest.fn().mockResolvedValue(null),

@@ -11,11 +11,10 @@ const COMMON_READ_ROLES = [
   "project_manager"
 ] as const;
 
-/** 敏感业务 11 岗（settlement / payment_request 全局/项目只读口径；project_manager 按项目范围生效，material_director 纳入材料/设备付款全链路只读）。 */
+/** 敏感业务 10 岗（settlement / payment_request 全局/项目只读口径；project_manager 按项目范围生效；material_director 等审批岗位通过 frozenNodes 审批链按单放行）。 */
 export const SENSITIVE_LEDGER_READ_ROLE_KEYS = [
   ...COMMON_READ_ROLES,
-  "contract_director",
-  "material_director"
+  "contract_director"
 ] as const;
 
 const READ_ROLES = {
@@ -97,6 +96,7 @@ export async function sensitiveBusinessReadAllowedBatch(
 
   const pendingIds: string[] = [];
   const pendingSet = new Set<string>();
+  const pendingRolesById = new Map<string, Set<string>>();
 
   for (const item of items) {
     if (
@@ -104,9 +104,19 @@ export async function sensitiveBusinessReadAllowedBatch(
       item.preparedByUserId === actorUserId
     ) {
       allowed.add(item.businessId);
-    } else if (!allowed.has(item.businessId) && !pendingSet.has(item.businessId)) {
-      pendingSet.add(item.businessId);
-      pendingIds.push(item.businessId);
+    } else {
+      if (!allowed.has(item.businessId) && !pendingSet.has(item.businessId)) {
+        pendingSet.add(item.businessId);
+        pendingIds.push(item.businessId);
+      }
+      let roleSet = pendingRolesById.get(item.businessId);
+      if (!roleSet) {
+        roleSet = new Set<string>();
+        pendingRolesById.set(item.businessId, roleSet);
+      }
+      for (const role of item.roleKeys) {
+        if (role && role !== "super_admin") roleSet.add(role);
+      }
     }
   }
 
@@ -118,7 +128,8 @@ export async function sensitiveBusinessReadAllowedBatch(
 
   if (unresolvedIds.length === 1) {
     const singleId = unresolvedIds[0]!;
-    if (await sensitiveBusinessReadAllowed(tx, businessType, singleId, actorUserId, [], null)) {
+    const singleRoles = [...(pendingRolesById.get(singleId) ?? [])];
+    if (await sensitiveBusinessReadAllowed(tx, businessType, singleId, actorUserId, singleRoles, null)) {
       allowed.add(singleId);
     }
     return allowed;
@@ -127,6 +138,23 @@ export async function sensitiveBusinessReadAllowedBatch(
   const unresolvedSet = new Set(unresolvedIds);
   for (let offset = 0; offset < unresolvedIds.length; offset += BATCH_CHUNK_SIZE) {
     const chunk = unresolvedIds.slice(offset, offset + BATCH_CHUNK_SIZE);
+    const chunkRoles = [
+      ...new Set(chunk.flatMap((id) => [...(pendingRolesById.get(id) ?? [])]))
+    ];
+    const roleNodeMatchClause = chunkRoles.length
+      ? Prisma.sql`OR EXISTS (
+          SELECT 1
+          FROM jsonb_array_elements(
+            CASE WHEN jsonb_typeof(instance."frozenNodes") = 'array' THEN instance."frozenNodes" ELSE '[]'::jsonb END
+          ) AS node
+          WHERE (node ? 'roleKeys')
+            AND jsonb_typeof(node->'roleKeys') = 'array'
+            AND EXISTS (
+              SELECT 1 FROM jsonb_array_elements_text(node->'roleKeys') AS rk(role_key)
+              WHERE rk.role_key IN (${Prisma.join(chunkRoles)})
+            )
+        )`
+      : Prisma.empty;
     const rows = await tx.$queryRaw<Array<{ businessId?: string }>>(Prisma.sql`
       SELECT DISTINCT instance."businessId" AS "businessId"
       FROM "ApprovalInstance" instance
@@ -135,6 +163,7 @@ export async function sensitiveBusinessReadAllowedBatch(
         AND (
           instance."applicantUserId" = ${actorUserId}
           OR jsonb_path_exists(instance."frozenNodes", '$.** ? (@ == $uid)', jsonb_build_object('uid', CAST(${actorUserId} AS text)))
+          ${roleNodeMatchClause}
           OR EXISTS (
             SELECT 1 FROM "ApprovalActionLog" action
             WHERE action."approvalInstanceId" = instance."id"

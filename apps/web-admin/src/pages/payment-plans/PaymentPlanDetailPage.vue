@@ -399,7 +399,7 @@ async function handleReject(payload: JgInlineApprovalActionPayload) {
     detail.value = await rejectPaymentPlanWithCapability(plan.value.id, {
       reason: payload.comment,
       expectedApprovalInstanceId: plan.value.currentApprovalInstanceId ?? undefined,
-      ...(isPrevious ? { decision: "return_to_previous", returnTarget: "previous" } : {})
+      ...(isPrevious ? { decision: "return_to_previous" } : {})
     });
     refreshCounter.value += 1;
     continuousApprovalSignal.value += 1;

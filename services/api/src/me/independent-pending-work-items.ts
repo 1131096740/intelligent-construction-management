@@ -2105,10 +2105,10 @@ export async function independentPendingWorkItems(
       }
     },
 
-    // 18. 4 Template publication reviews (status: "submitted" -> global contract_director [+ super_admin for settlement_template])
+    // 18. 4 Template publication reviews (status: "submitted" -> global contract_director only; super_admin excluded)
     async () => {
       const canReviewContractTemplates = hasGlobal("contract_director");
-      const canReviewSettlementTemplates = canReviewContractTemplates || isSuperAdmin;
+      const canReviewSettlementTemplates = canReviewContractTemplates;
       if (mode === "pending" && !canReviewContractTemplates && !canReviewSettlementTemplates) return;
 
       if ((mode === "started" || canReviewContractTemplates) && hasFindMany(prisma, "contractBusinessTemplateVersion")) {

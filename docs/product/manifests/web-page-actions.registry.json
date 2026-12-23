@@ -2804,8 +2804,7 @@
       "wrappers": [
         {
           "apiFile": "apps/web-admin/src/api/spot-procurement.api.ts",
-          "name": "executeSpotProcurementPaymentReviewAction",
-          "variant": "return_to_applicant"
+          "name": "executeSpotProcurementPaymentReviewAction"
         }
       ]
     },
@@ -2856,8 +2855,7 @@
       "wrappers": [
         {
           "apiFile": "apps/web-admin/src/api/spot-procurement.api.ts",
-          "name": "executeSpotProcurementPaymentReviewAction",
-          "variant": "return_to_applicant"
+          "name": "executeSpotProcurementPaymentReviewAction"
         }
       ]
     },
@@ -2983,8 +2981,7 @@
       "wrappers": [
         {
           "apiFile": "apps/web-admin/src/api/spot-procurement.api.ts",
-          "name": "executeSpotProcurementReviewAction",
-          "variant": "reject"
+          "name": "executeSpotProcurementReviewAction"
         }
       ]
     },
@@ -3009,8 +3006,7 @@
       "wrappers": [
         {
           "apiFile": "apps/web-admin/src/api/spot-procurement.api.ts",
-          "name": "executeSpotProcurementReviewAction",
-          "variant": "return_to_applicant"
+          "name": "executeSpotProcurementReviewAction"
         }
       ]
     },
@@ -10009,6 +10005,54 @@
         {
           "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
           "name": "submitSimpleTakeoverReview"
+        }
+      ]
+    },
+    {
+      "id": "contract-takeover.cashier-submit",
+      "usage": "background",
+      "routePaths": [
+        "/历史合同接管"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "submitTakeoverCashierWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "latest.canCashierFill"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+          "name": "submitSimpleTakeoverCashier"
+        }
+      ]
+    },
+    {
+      "id": "contract-takeover.cashier-reject",
+      "usage": "background",
+      "routePaths": [
+        "/历史合同接管"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "rejectTakeoverCashierWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "latest.canCashierFill"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+          "name": "rejectSimpleTakeoverCashier"
         }
       ]
     },

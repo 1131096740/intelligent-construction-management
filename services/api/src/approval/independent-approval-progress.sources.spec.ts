@@ -40,7 +40,7 @@ const source = (kind: string) => SOURCES.find(s => s.kind === kind)!;
 const load = (kind: string, data: Data) => source(kind).load(db(data), "item");
 describe("independent review source eligibility", () => {
   it("registers all independent kinds and uses only existing schema selectors", async () => {
-    expect(SOURCES).toHaveLength(58);
+    expect(SOURCES).toHaveLength(60);
     const client = db({});
     for (const s of SOURCES) {
       await s.listIds(client);
@@ -109,10 +109,10 @@ describe("independent review source eligibility", () => {
   });
   it.each([
     ["affiliate_contract", "projectAffiliateContractFact", "contract_director"],
-    ["affiliate_settlement", "projectAffiliateSettlementFact", "budget_staff"],
-    ["affiliate_payment", "projectAffiliatePaymentFact", "finance_accountant"],
+    ["affiliate_settlement", "projectAffiliateSettlementFact", "contract_director"],
+    ["affiliate_payment", "projectAffiliatePaymentFact", "finance_director"],
     ["affiliate_company_contract", "projectAffiliateCompanyContract", "contract_director"],
-    ["upstream_settlement", "projectUpstreamSettlement", "budget_staff"],
+    ["upstream_settlement", "projectUpstreamSettlement", "contract_director"],
     ["owner_contract", "projectOwnerContract", "contract_director"]
   ])("projects %s pending facts and excludes drafts", async (kind, model, role) => {
     const data = { [model]: [row({ status: "pending_confirm", recordedByUserId: "author" })] };
@@ -223,7 +223,7 @@ describe("independent review source eligibility", () => {
     const data = { [model]: [version], [parent]: [row({ id: "parent" })] };
     const result = await load(kind, data);
     expect(result?.nodes[0].scope).toBe("global");
-    expect(result?.nodes[0].roleKeys.includes("super_admin")).toBe(kind === "settlement_template");
+    expect(result?.nodes[0].roleKeys.includes("super_admin")).toBe(false);
     version.status = "draft";
     expect(await load(kind, data)).toBeNull();
   });
@@ -274,10 +274,10 @@ describe("independent review source eligibility", () => {
     task.handlerUserId = "uploader";
     expect((await load("contract_archive", data))?.nodes[0].excludeUserIds).toEqual([]);
   });
-  it("restricts oral affiliate payments to directors while written facts target finance accountant only",async()=>{
+  it("routes both written and oral affiliate payments to finance director",async()=>{
     const fact=row({status:"pending_confirm",recordedByUserId:"author",basisType:"written"});
     const data={projectAffiliatePaymentFact:[fact]};
-    expect((await load("affiliate_payment",data))?.nodes[0].roleKeys).toEqual(["finance_accountant"]);
+    expect((await load("affiliate_payment",data))?.nodes[0].roleKeys).toEqual(["finance_director"]);
     fact.basisType="oral";expect((await load("affiliate_payment",data))?.nodes[0].roleKeys).toEqual(["finance_director"]);
   });
   it("preserves stopped publication as cancelled even when it previously published",async()=>{
@@ -386,14 +386,15 @@ describe("V2 contract seal/archive, takeover pending_finance, construction payme
     expect(result?.updatedAt).toEqual(reviewAt);
   });
 
-  it("recognizes takeover_review pending_finance stage and two-stage progression to pending_review", async () => {
+  it("recognizes takeover_review pending_finance stage and three-stage progression to pending_review", async () => {
     const takeoverRow = row({ contractId: "contract", takeoverStatus: "pending_finance", createdByUserId: "creator" });
     const data = { contractTakeover: [takeoverRow], contract: [row({ id: "contract", code: "HT-TK" })] };
     const financeStage = await load("takeover_review", data);
     expect(financeStage?.status).toBe("in_progress");
     expect(financeStage?.currentNodeIndex).toBe(0);
     expect(financeStage?.nodes.map(n => ({ roleKeys: n.roleKeys, status: n.status }))).toEqual([
-      { roleKeys: ["finance_director"], status: "处理中" },
+      { roleKeys: ["finance_staff"], status: "处理中" },
+      { roleKeys: ["finance_director"], status: "未开始" },
       { roleKeys: ["contract_director"], status: "未开始" }
     ]);
 
@@ -401,8 +402,8 @@ describe("V2 contract seal/archive, takeover pending_finance, construction payme
     takeoverRow.historicalBalanceConfirmedByUserId = "fin-dir";
     takeoverRow.historicalBalanceConfirmedAt = at;
     const contractStage = await load("takeover_review", data);
-    expect(contractStage?.currentNodeIndex).toBe(1);
-    expect(contractStage?.nodes.map(n => n.status)).toEqual(["已通过", "处理中"]);
+    expect(contractStage?.currentNodeIndex).toBe(2);
+    expect(contractStage?.nodes.map(n => n.status)).toEqual(["已通过", "已通过", "处理中"]);
     expect(contractStage?.participantIds).toContain("fin-dir");
   });
 

@@ -35,7 +35,7 @@ function fact(overrides: Record<string, unknown> = {}) {
     idempotencyKey: "11111111-1111-4111-8111-111111111111",
     requestFingerprint: "b".repeat(64),
     recordedByUserId: ACTOR_ID,
-    recordedByRoleKey: "finance_accountant",
+    recordedByRoleKey: "finance_director",
     status: "pending_confirm",
     confirmedByUserId: null,
     confirmedAt: null,
@@ -80,7 +80,7 @@ function createTx(overrides: Record<string, unknown> = {}) {
       )
     },
     fileObject: { findUnique: jest.fn().mockResolvedValue(null) },
-    ...roleTables("finance_accountant"),
+    ...roleTables("finance_director"),
     ...overrides
   };
 }
@@ -132,7 +132,7 @@ describe("ProjectConstructionEnterpriseDeductionService", () => {
         description: "管理费",
         status: "pending_confirm",
         recordedByUserId: ACTOR_ID,
-        recordedByRoleKey: "finance_accountant"
+        recordedByRoleKey: "finance_director"
       })
     });
     expect(result).toMatchObject({
@@ -244,8 +244,8 @@ describe("ProjectConstructionEnterpriseDeductionService", () => {
     ).rejects.toBeInstanceOf(ConflictException);
   });
 
-  it("rejects roles that cannot record construction enterprise deductions (including finance_staff)", async () => {
-    for (const roleKey of ["contract_staff", "finance_staff"] as const) {
+  it("rejects roles that cannot record construction enterprise deductions (including finance_accountant and finance_staff)", async () => {
+    for (const roleKey of ["contract_staff", "finance_accountant", "finance_staff"] as const) {
       const tx = createTx({
         ...roleTables("contract_staff"),
         projectMember: {

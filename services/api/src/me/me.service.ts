@@ -1380,9 +1380,7 @@ export class MeService {
           }
         ),
         () => this.contractTakeoverWorkItems(
-          scopes
-            .filter((scope) => scope.roleKeys.includes("finance_staff"))
-            .map((scope) => scope.projectId),
+          this.projectIdsFor(scopes, ["contract.takeover.cashier.submit"]),
           ["pending_cashier"],
           projectNameById,
           "出纳填期初已付",
@@ -1392,9 +1390,7 @@ export class MeService {
           { idPrefix: "takeover-cashier" }
         ),
         () => this.contractTakeoverWorkItems(
-          scopes
-            .filter((scope) => scope.roleKeys.includes("finance_director"))
-            .map((scope) => scope.projectId),
+          this.projectIdsFor(scopes, ["contract.takeover.finance_facts.confirm"]),
           ["pending_finance_review", "pending_finance"],
           projectNameById,
           "财务主管复核期初",

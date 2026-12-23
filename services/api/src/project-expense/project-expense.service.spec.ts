@@ -1754,7 +1754,7 @@ describe("ProjectExpenseService", () => {
         update: jest.fn().mockResolvedValue({
           id: "expense-1",
           status: "approved_pending_payment",
-          approvedAmountCents: 45_000n
+          approvedAmountCents: 50_000n
         })
       },
       approvalInstance: {
@@ -1771,8 +1771,7 @@ describe("ProjectExpenseService", () => {
 
     const review = service.reviewApproval("project-1", "expense-1", "chairman-1", {
       decision: "approve",
-      ...reviewCoordinates(3),
-      approvedAmountCents: "45000"
+      ...reviewCoordinates(3)
     });
 
     if (expenseSubtype === "employee_loan") {
@@ -1786,8 +1785,66 @@ describe("ProjectExpenseService", () => {
     expect(approved.status).toBe("approved_pending_payment");
     expect(tx.projectExpenseRequest.update).toHaveBeenCalledWith({
       where: { id: "expense-1" },
-      data: { status: "approved_pending_payment", approvedAmountCents: 45_000n }
+      data: { status: "approved_pending_payment", approvedAmountCents: 50_000n }
     });
+  });
+
+  it("rejects modifying approvedAmountCents during approval with 400", async () => {
+    const tx = {
+      $queryRaw: jest
+        .fn()
+        .mockResolvedValueOnce([
+          {
+            id: "expense-1",
+            projectId: "project-1",
+            code: "BX-2026-009",
+            expenseType: "reimbursement",
+            expenseSubtype: "reimbursement",
+            status: "approval_pending",
+            requestedAmountCents: 50_000n,
+            approvedAmountCents: null,
+            paidAmountCents: 0n,
+            applicantUserId: "handler-1",
+            updatedAt: reviewExpenseUpdatedAt
+          }
+        ])
+        .mockResolvedValueOnce([
+          {
+            id: "approval-instance-1",
+            status: "in_progress",
+            currentNodeIndex: 3,
+            frozenNodes: [
+              { name: "综合部主管", mode: "any", roleKeys: ["comprehensive_director"], approvedRoleKeys: ["comprehensive_director"] },
+              { name: "项目经理", mode: "any", roleKeys: ["project_manager"], approvedRoleKeys: ["project_manager"] },
+              { name: "财务总监", mode: "any", roleKeys: ["finance_director"], approvedRoleKeys: ["finance_director"] },
+              { name: "董事长/总经理", mode: "any", roleKeys: ["chairman", "general_manager"] }
+            ],
+            applicantUserId: "handler-1",
+            updatedAt: reviewApprovalUpdatedAt
+          }
+        ]),
+      projectExpenseRequest: { update: jest.fn() },
+      approvalInstance: { update: jest.fn() },
+      approvalActionLog: { create: jest.fn() },
+      projectExpenseFinancingQuotaUsage: { findMany: jest.fn().mockResolvedValue([]) },
+      auditLog: { create: jest.fn() },
+      ...roleTables("chairman")
+    };
+    attachApprovalSignatureFixture(tx);
+    const prisma = { $transaction: jest.fn(async (callback) => callback(tx)) };
+    const service = new ProjectExpenseService(prisma as never, audit as never, auth as never);
+
+    await expect(
+      service.reviewApproval("project-1", "expense-1", "chairman-1", {
+        decision: "approve",
+        ...reviewCoordinates(3),
+        approvedAmountCents: "45000"
+      })
+    ).rejects.toMatchObject({
+      status: 400,
+      message: "审批中不允许直接修改批准金额，如金额有误请退回申请人修改后重提"
+    });
+    expect(tx.projectExpenseRequest.update).not.toHaveBeenCalled();
   });
 
   it("普通岗位申请人自审仍须原因及密码确认", async () => {
@@ -2081,8 +2138,7 @@ describe("ProjectExpenseService", () => {
 
     await service.reviewApproval("project-1", "expense-1", "chairman-1", {
       decision: "approve",
-      ...reviewCoordinates(3),
-      approvedAmountCents: "45000"
+      ...reviewCoordinates(3)
     });
 
     expect(files.uploadPrivateFile).not.toHaveBeenCalled();
@@ -2168,8 +2224,7 @@ describe("ProjectExpenseService", () => {
 
     const approved = await service.reviewApproval("project-1", "expense-1", "chairman-1", {
       decision: "approve",
-      ...reviewCoordinates(3),
-      approvedAmountCents: "45000"
+      ...reviewCoordinates(3)
     });
 
     expect(approved.status).toBe("approved_pending_payment");

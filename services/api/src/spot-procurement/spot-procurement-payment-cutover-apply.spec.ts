@@ -2,7 +2,6 @@ import { BadRequestException, ConflictException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { createHash } from "node:crypto";
 import { AuditService } from "../audit/audit.service";
-import { paymentApprovalNodes } from "./spot-procurement-approval-nodes";
 import { SpotProcurementPaymentService } from "./spot-procurement-payment.service";
 
 const signatureBytes = Buffer.from(
@@ -11,8 +10,17 @@ const signatureBytes = Buffer.from(
 );
 const signatureSha256 = createHash("sha256").update(signatureBytes).digest("hex");
 
+function legacyPaymentApprovalNodes() {
+  return [
+    { name: "物资主管", mode: "any" as const, roleKeys: ["material_director" as const] },
+    { name: "项目经理", mode: "any" as const, roleKeys: ["project_manager" as const] },
+    { name: "财务主管", mode: "any" as const, roleKeys: ["finance_director" as const] },
+    { name: "董事长/总经理", mode: "any" as const, roleKeys: ["chairman" as const, "general_manager" as const] }
+  ];
+}
+
 function fixture() {
-  const originalNodes = paymentApprovalNodes().map((node, index) => index === 0
+  const originalNodes = legacyPaymentApprovalNodes().map((node, index) => index === 0
     ? { ...node, approvedRoleKeys: ["material_director"] }
     : node);
   const approval = {

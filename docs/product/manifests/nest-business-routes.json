@@ -982,7 +982,8 @@
         "chairman",
         "comprehensive_director",
         "finance_accountant",
-        "finance_director"
+        "finance_director",
+        "finance_staff"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -1005,7 +1006,8 @@
         "chairman",
         "comprehensive_director",
         "finance_accountant",
-        "finance_director"
+        "finance_director",
+        "finance_staff"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -1028,7 +1030,8 @@
         "chairman",
         "comprehensive_director",
         "finance_accountant",
-        "finance_director"
+        "finance_director",
+        "finance_staff"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -1048,7 +1051,8 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
-        "comprehensive_director"
+        "comprehensive_director",
+        "finance_staff"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -1071,7 +1075,8 @@
         "chairman",
         "comprehensive_director",
         "finance_accountant",
-        "finance_director"
+        "finance_director",
+        "finance_staff"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -6962,7 +6967,8 @@
         "chairman",
         "comprehensive_director",
         "finance_accountant",
-        "finance_director"
+        "finance_director",
+        "finance_staff"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -6985,7 +6991,8 @@
         "chairman",
         "comprehensive_director",
         "finance_accountant",
-        "finance_director"
+        "finance_director",
+        "finance_staff"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -7008,7 +7015,8 @@
         "chairman",
         "comprehensive_director",
         "finance_accountant",
-        "finance_director"
+        "finance_director",
+        "finance_staff"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -7876,8 +7884,7 @@
       "isPublic": false,
       "requiredPositions": [
         "chairman",
-        "contract_director",
-        "super_admin"
+        "contract_director"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -7898,8 +7905,7 @@
       "isPublic": false,
       "requiredPositions": [
         "chairman",
-        "contract_director",
-        "super_admin"
+        "contract_director"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -7920,8 +7926,7 @@
       "isPublic": false,
       "requiredPositions": [
         "chairman",
-        "contract_director",
-        "super_admin"
+        "contract_director"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -7942,8 +7947,7 @@
       "isPublic": false,
       "requiredPositions": [
         "chairman",
-        "contract_director",
-        "super_admin"
+        "contract_director"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -7964,8 +7968,7 @@
       "isPublic": false,
       "requiredPositions": [
         "chairman",
-        "contract_director",
-        "super_admin"
+        "contract_director"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -7986,8 +7989,7 @@
       "isPublic": false,
       "requiredPositions": [
         "chairman",
-        "contract_director",
-        "super_admin"
+        "contract_director"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -9079,7 +9081,6 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
-        "finance_accountant",
         "finance_director"
       ],
       "requiredProjectAction": null,
@@ -9487,8 +9488,7 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
-        "contract_director",
-        "super_admin"
+        "contract_director"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -10734,7 +10734,8 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
-        "comprehensive_director"
+        "comprehensive_director",
+        "finance_staff"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -10814,7 +10815,8 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
-        "comprehensive_director"
+        "comprehensive_director",
+        "finance_staff"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -10834,7 +10836,8 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
-        "comprehensive_director"
+        "comprehensive_director",
+        "finance_staff"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -12129,6 +12132,42 @@
       "isPublic": false,
       "requiredPositions": [],
       "requiredProjectAction": "contract.create",
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false
+    },
+    {
+      "method": "POST",
+      "path": "/contract-takeovers/simple/:takeoverId/cashier-reject",
+      "normalizedKey": "POST /contract-takeovers/simple/:param/cashier-reject",
+      "controller": "ContractSimpleTakeoverController",
+      "handler": "cashierReject",
+      "sourceFile": "services/api/src/contract-takeover/contract-simple-takeover.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "project_action",
+      "isPublic": false,
+      "requiredPositions": [],
+      "requiredProjectAction": "contract.takeover.cashier.submit",
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false
+    },
+    {
+      "method": "POST",
+      "path": "/contract-takeovers/simple/:takeoverId/cashier-submit",
+      "normalizedKey": "POST /contract-takeovers/simple/:param/cashier-submit",
+      "controller": "ContractSimpleTakeoverController",
+      "handler": "cashierSubmit",
+      "sourceFile": "services/api/src/contract-takeover/contract-simple-takeover.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "project_action",
+      "isPublic": false,
+      "requiredPositions": [],
+      "requiredProjectAction": "contract.takeover.cashier.submit",
       "authorizationCombination": null,
       "contractCutoverSurface": false,
       "contractCutoverLegacyWrite": false,
@@ -18090,7 +18129,6 @@
       "isPublic": false,
       "requiredPositions": [
         "comprehensive_director",
-        "finance_accountant",
         "finance_director"
       ],
       "requiredProjectAction": null,
@@ -18112,7 +18150,6 @@
       "isPublic": false,
       "requiredPositions": [
         "comprehensive_director",
-        "finance_accountant",
         "finance_director"
       ],
       "requiredProjectAction": null,
@@ -19441,8 +19478,7 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
-        "contract_director",
-        "super_admin"
+        "contract_director"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -19462,8 +19498,7 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
-        "contract_director",
-        "super_admin"
+        "contract_director"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -19503,8 +19538,7 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
-        "contract_director",
-        "super_admin"
+        "contract_director"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -19524,8 +19558,7 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
-        "contract_director",
-        "super_admin"
+        "contract_director"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -19546,8 +19579,7 @@
       "isPublic": false,
       "requiredPositions": [
         "chairman",
-        "contract_director",
-        "super_admin"
+        "contract_director"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -19568,8 +19600,7 @@
       "isPublic": false,
       "requiredPositions": [
         "chairman",
-        "contract_director",
-        "super_admin"
+        "contract_director"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -19589,8 +19620,7 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
-        "contract_director",
-        "super_admin"
+        "contract_director"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -19610,8 +19640,7 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
-        "contract_director",
-        "super_admin"
+        "contract_director"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -19631,8 +19660,7 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
-        "contract_director",
-        "super_admin"
+        "contract_director"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,

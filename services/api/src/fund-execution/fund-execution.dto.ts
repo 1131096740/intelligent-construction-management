@@ -145,10 +145,10 @@ export class ReviewFundExecutionApprovalDto {
   @IsString({message: "确认密码格式不正确"})
   @MaxLength(256, {message: "确认密码长度不正确"})
   confirmationPassword?: string;
-  @IsIn(["approve", "return_to_applicant"], {
+  @IsIn(["approve", "return_to_applicant", "return_to_previous", "reject_previous"], {
     message: "资金执行审批动作无效"
   })
-  action!: "approve" | "return_to_applicant";
+  action!: "approve" | "return_to_applicant" | "return_to_previous" | "reject_previous";
 
   @IsOptional()
   @IsString({ message: "审批意见格式不正确" })

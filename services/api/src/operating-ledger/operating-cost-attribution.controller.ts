@@ -27,7 +27,6 @@ export class OperatingCostAttributionController {
   @Post(":factId")
   @RequireScopedPositions(
     "comprehensive_director",
-    "finance_accountant",
     "finance_director"
   )
   request(
@@ -42,7 +41,6 @@ export class OperatingCostAttributionController {
   @Post(":id/review")
   @RequireScopedPositions(
     "comprehensive_director",
-    "finance_accountant",
     "finance_director"
   )
   review(

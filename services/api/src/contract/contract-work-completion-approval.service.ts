@@ -19,6 +19,11 @@ import type { ReviewContractWorkCompletionDto } from "./dto/contract-work-comple
 const businessType = "contract_work_completion";
 const flowType = "contract.work_completion.approve";
 const duties: { name: string; roleKeys: RoleKey[] }[] = [
+  { name: "项目经理", roleKeys: ["project_manager"] },
+  { name: "合同部主管", roleKeys: ["contract_director"] },
+  { name: "财务主管", roleKeys: ["finance_director"] }
+];
+const legacyDuties: { name: string; roleKeys: RoleKey[] }[] = [
   { name: "合同部主管", roleKeys: ["contract_director"] },
   { name: "项目经理", roleKeys: ["project_manager"] },
   { name: "财务主管", roleKeys: ["finance_director"] }
@@ -134,11 +139,12 @@ export class ContractWorkCompletionApprovalService {
         const identities = entry.status === "in_approval" && validRound
           && this.isOriginalDutySet(frozenNodes) ? activeApprovalNodeIndexes(frozenNodes, currentIdx).flatMap(index => {
             const { mode, roleKeys, approvedRoleKeys, candidateUserIdsByRole } = frozenNodes[index];
+            const duty = this.resolveDutyMeta(frozenNodes[index], index);
             const identity = resolveApprovalReviewIdentity({
-              node: { mode, roleKeys: index === 2 ? duties[2].roleKeys : roleKeys, approvedRoleKeys, candidateUserIdsByRole },
+              node: { mode, roleKeys: index === 2 ? duty.roleKeys : roleKeys, approvedRoleKeys, candidateUserIdsByRole },
               actorUserId: actorId, actorRoleKeys: own, activeDelegators: delegated
             });
-            return identity ? [{ index, name: duties[index].name, selfReview:
+            return identity ? [{ index, name: duty.name, selfReview:
               entry.applicantUserId === actorId, canReview: true }] : [];
           }) : [];
         if (entry.status === "draft" ? !creator || !access.canUpload : !creator && !own.length && !identities.length) return [];
@@ -194,7 +200,7 @@ export class ContractWorkCompletionApprovalService {
         throw new ConflictException("该履约职责已处理或审批轮次已变化");
       }
       const node = frozenArr[input.dutyIndex];
-      const matchingRoles = duties[input.dutyIndex].roleKeys;
+      const matchingRoles = this.resolveDutyMeta(node, input.dutyIndex).roleKeys;
       const currentRoles = (assignments: ProjectApprovalAssignment[]) => assignments.map(row => row.roleKey as RoleKey);
       const ownRoles = currentRoles(await loadEffectiveProjectApprovalAssignments(tx, projectId, matchingRoles, actorId, false));
       const now = new Date();
@@ -209,17 +215,29 @@ export class ContractWorkCompletionApprovalService {
       });
       if (!identity) throw new ForbiddenException("当前账号无权处理该履约职责");
       const comment = input.comment?.trim() || null;
+      const isReturnToPrevious = input.decision === "return_to_previous" || input.decision === "reject_previous";
+      if (isReturnToPrevious) {
+        if (!isSerial || input.dutyIndex < 1) {
+          throw new BadRequestException("当前为首节点或并联审批轮次，不能退回上一审批节点，请选择退回发起人");
+        }
+        if (!comment) throw new BadRequestException("退回上一节点时请填写原因");
+      }
       if (input.decision === "reject" && !comment) throw new BadRequestException("驳回履约登记时请填写原因");
       const selfReview = await confirmApprovalSelfReview({ applicantUserId: round.applicantUserId, actorUserId: actorId,
         actorRoleKeys: ownRoles, ...identity, selfReviewReason: input.selfReviewReason,
         confirmationPassword: input.confirmationPassword, confirmPassword: password => this.auth.confirmPassword(actorId, password, tx) });
-      const nodes = frozenArr.map((entry, index) => input.decision === "approve" && index === input.dutyIndex
-        ? { ...entry, approvedRoleKeys: [identity.approvedRoleKey] } : entry);
-      const nextIndex = isParallel
-        ? (activeApprovalNodeIndexes(nodes, 0)[0] ?? duties.length)
-        : (input.decision === "approve" ? input.dutyIndex + 1 : currentIdx);
+      const normalizedDecision = isReturnToPrevious ? "return_to_previous" : input.decision;
+      const nodes = isReturnToPrevious
+        ? frozenArr.map((entry, index) => index === input.dutyIndex - 1 ? { ...entry, approvedRoleKeys: [] } : entry)
+        : frozenArr.map((entry, index) => normalizedDecision === "approve" && index === input.dutyIndex
+          ? { ...entry, approvedRoleKeys: [identity.approvedRoleKey] } : entry);
+      const nextIndex = isReturnToPrevious
+        ? input.dutyIndex - 1
+        : isParallel
+          ? (activeApprovalNodeIndexes(nodes, 0)[0] ?? duties.length)
+          : (normalizedDecision === "approve" ? input.dutyIndex + 1 : currentIdx);
       const result = await this.call<Result>(tx, "review", versionId, completionId, actorId, {
-        roundId: round.id, decision: input.decision, dutyIndex: input.dutyIndex, ...identity, comment,
+        roundId: round.id, decision: normalizedDecision, dutyIndex: input.dutyIndex, ...identity, comment,
         nodes, nextIndex, metadata: selfReview.metadata
       });
       if (result.status === "in_approval" && isSerial) {
@@ -287,12 +305,29 @@ export class ContractWorkCompletionApprovalService {
     throw new ConflictException("履约确认状态已变化，请按原请求重试");
   }
 
-  private isOriginalDutySet(nodes: readonly Record<string, unknown>[]): boolean {
-    return nodes.length === duties.length && nodes.every((node, index) => {
+  private resolveDutyMeta(node: Record<string, unknown>, index: number): { name: string; roleKeys: RoleKey[] } {
+    const rawRoles = Array.isArray(node.roleKeys) ? (node.roleKeys as string[]) : [];
+    if (rawRoles.includes("project_manager")) return { name: "项目经理", roleKeys: ["project_manager"] };
+    if (rawRoles.includes("contract_director")) return { name: "合同部主管", roleKeys: ["contract_director"] };
+    if (rawRoles.includes("finance_director") || rawRoles.includes("finance_staff")) {
+      return { name: "财务主管", roleKeys: ["finance_director"] };
+    }
+    return duties[index] ?? legacyDuties[index];
+  }
+
+  private matchesDutyOrder(
+    nodes: readonly Record<string, unknown>[],
+    order: readonly { name: string; roleKeys: RoleKey[] }[]
+  ): boolean {
+    return nodes.length === order.length && nodes.every((node, index) => {
       if (node.mode !== "any") return false;
       const actual = JSON.stringify(node.roleKeys);
-      if (actual === JSON.stringify(duties[index].roleKeys)) return true;
+      if (actual === JSON.stringify(order[index].roleKeys)) return true;
       return index === 2 && actual === JSON.stringify(["finance_staff", "finance_director"]);
     });
+  }
+
+  private isOriginalDutySet(nodes: readonly Record<string, unknown>[]): boolean {
+    return this.matchesDutyOrder(nodes, duties) || this.matchesDutyOrder(nodes, legacyDuties);
   }
 }

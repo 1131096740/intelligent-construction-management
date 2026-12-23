@@ -297,10 +297,10 @@ describe("GeneralProcurement direct V2 payment, advance reimbursement, closure, 
       null
     );
     expect(gpNodes.map((n) => [n.name, n.executionMode])).toEqual([
-      ["综合部主管", "parallel"],
-      ["财务主管", "parallel"],
-      ["副总经理", "parallel"],
-      ["董事长/总经理", "parallel"]
+      ["综合部主管", "serial"],
+      ["财务主管", "serial"],
+      ["副总经理", "serial"],
+      ["董事长/总经理", "serial"]
     ]);
 
     const spNodes = await runSubmit(
@@ -322,10 +322,10 @@ describe("GeneralProcurement direct V2 payment, advance reimbursement, closure, 
       { id: "sp-1", status: "approved_in_progress" }
     );
     expect(spNodes.map((n) => [n.name, n.executionMode])).toEqual([
-      ["综合部主管", "parallel"],
-      ["项目经理", "parallel"],
-      ["财务主管", "parallel"],
-      ["董事长/总经理", "parallel"]
+      ["项目经理", "serial"],
+      ["综合部主管", "serial"],
+      ["财务主管", "serial"],
+      ["董事长/总经理", "serial"]
     ]);
   });
 

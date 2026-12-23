@@ -21,7 +21,6 @@ import { SpotProcurementPilotService } from "./spot-procurement-pilot.service";
 import { SpotProcurementPaymentArchiveService } from "./spot-procurement-payment-archive.service";
 
 const FINANCE_APPEND_ROLES = new Set<RoleKey>([
-  "finance_accountant",
   "finance_director"
 ]);
 const INVOICE_APPEND_ROLES = new Set<RoleKey>(
@@ -337,7 +336,7 @@ export class SpotProcurementInvoiceService {
         !roles.includes("material_director") &&
         !roles.some((role) => FINANCE_APPEND_ROLES.has(role)))
     ) {
-      throw new ForbiddenException("只有采购经办人、物资主管或财务会计/主管可以追加发票附件");
+      throw new ForbiddenException("只有采购经办人、物资主管或财务主管可以追加发票附件");
     }
   }
 

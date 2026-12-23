@@ -45,7 +45,7 @@ const ACTIONS = {
       [API, "manage: boolean;"]
     ],
     serverPins: ['@RequireProjectRole("history_expense.manage")'],
-    companyServerPin: '@Post("precheck") @RequireGlobalPositions("comprehensive_director")',
+    companyServerPin: '@Post("precheck") @RequireGlobalPositions("comprehensive_director", "finance_staff")',
     wrappers: [{ apiFile: API, name: "precheckHistoryExpenses" }]
   },
   "history-expense.excel-precheck": {
@@ -60,7 +60,7 @@ const ACTIONS = {
     call: "const imported = await precheckHistoryExpenseExcel(selectedScope.value, file);",
     capabilityPins: [[PAGE, "capability?.actions.manage"], [API, "manage: boolean;"]],
     serverPins: ['@Post("excel-precheck") @RequireProjectRole("history_expense.manage")'],
-    companyServerPin: '@Post("excel-precheck") @RequireGlobalPositions("comprehensive_director")',
+    companyServerPin: '@Post("excel-precheck") @RequireGlobalPositions("comprehensive_director", "finance_staff")',
     wrappers: [{ apiFile: API, name: "precheckHistoryExpenseExcel" }]
   },
   "history-expense.create-batch": {
@@ -78,7 +78,7 @@ const ACTIONS = {
       [API, "manage: boolean;"]
     ],
     serverPins: ['@RequireProjectRole("history_expense.manage")'],
-    companyServerPin: '@Post("batches") @RequireGlobalPositions("comprehensive_director")',
+    companyServerPin: '@Post("batches") @RequireGlobalPositions("comprehensive_director", "finance_staff")',
     wrappers: [{ apiFile: API, name: "createHistoryExpenseBatch" }]
   },
   "history-expense.verify-row": {
@@ -115,7 +115,7 @@ const ACTIONS = {
       [API, "verify: boolean;"]
     ],
     serverPins: ['@RequireProjectRole("history_expense.verify")'],
-    companyServerPin: '@Patch("batches/:batchId/rows/:rowId") @RequireGlobalPositions("finance_accountant", "finance_director")',
+    companyServerPin: '@Patch("batches/:batchId/rows/:rowId") @RequireGlobalPositions("finance_director")',
     wrappers: [{ apiFile: API, name: "verifyHistoryExpenseRow" }]
   },
   "history-expense.correct-row": {

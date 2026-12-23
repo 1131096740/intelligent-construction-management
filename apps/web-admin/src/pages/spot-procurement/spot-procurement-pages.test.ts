@@ -452,7 +452,7 @@ describe("spot procurement web pages", () => {
         source: "spotProcurementPaymentCapability.availableActions",
         handler: "confirmA5PaymentReturn",
         wrapper: "executeSpotProcurementPaymentReviewAction",
-        variant: "return_to_applicant"
+        variant: undefined
       },
       {
         id: "spot-procurement-payment.legacy-review-approve",
@@ -466,7 +466,7 @@ describe("spot procurement web pages", () => {
         source: "spotProcurementPaymentCapability.availableActions",
         handler: "confirmLegacyPaymentReturn",
         wrapper: "executeSpotProcurementPaymentReviewAction",
-        variant: "return_to_applicant"
+        variant: undefined
       }
     ]);
   });
@@ -771,7 +771,7 @@ describe("spot procurement web pages", () => {
     );
 
     expect(procurement).toContain('"return_to_applicant"');
-    expect(procurement).toContain('"return_to_previous"');
+    expect(procurement).toContain("resolveInlineApprovalReturnDecision");
     expect(procurement).toContain("createSpotProcurementVersion");
     expect(procurement).toContain("create_version");
     expect(procurement).toContain(

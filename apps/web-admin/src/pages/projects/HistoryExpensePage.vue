@@ -1301,9 +1301,9 @@ onMounted(loadProjects);
 
     <ApprovalProgressPanel
       v-if="detail?.id"
-      business-type="company_history_expense_batch"
+      :business-type="scopeKind === 'company' ? 'company_history_expense_batch' : 'operating_takeover_batch'"
       :business-id="detail.id"
-      :refresh-key="`${detail.id}:${detail.status}:${detail.revision ?? ''}`"
+      :refresh-key="`${scopeKind}:${detail.id}:${detail.status}:${detail.revision ?? ''}`"
     />
 
     <t-dialog v-model:visible="correctionDialog" header="更正已入账历史费用" :confirm-btn="{ loading: actionLoading }" @confirm="submitCorrection">

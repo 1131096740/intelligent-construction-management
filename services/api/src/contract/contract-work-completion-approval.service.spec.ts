@@ -60,7 +60,7 @@ function fixture(author = "author", financeRoleKeys = ["finance_director"]) {
         } else {
           action({ actorUserId: actor, ...command });
           const final = command.nodes.every((node: { approvedRoleKeys: string[] }) => node.approvedRoleKeys.length);
-          draft.status = command.decision === "reject" ? "draft" : final ? "confirmed" : "in_approval";
+          draft.status = command.decision === "reject" ? "draft" : command.decision === "return_to_previous" ? "in_approval" : final ? "confirmed" : "in_approval";
           if (command.decision === "reject") rejectionReason = command.comment ?? null;
           round = { ...round, frozenNodes: command.nodes };
           if (draft.status === "confirmed") fact(draft.amountYuan);
@@ -108,33 +108,36 @@ describe("其他合同履约的三个并联职责", () => {
     }
   });
 
-  it("履约详情只向原经办人和有权岗位展示待办，不返回冻结人员资料", async () => {
+  it("履约详情只向原经办人和当前串行待办岗位展示待办，不返回冻结人员资料", async () => {
     const { service } = fixture();
     await expect(service.view("version", "manager")).resolves.toMatchObject({ entries: [] });
     await service.submit("version", "report", "author");
     const visible = await service.view("version", "manager");
     expect(visible.entries).toEqual([expect.objectContaining({
       amountYuan: "100.0123", exceedsContractAmount: true, canSubmit: false,
-      duties: [{ index: 1, name: "项目经理", selfReview: false, canReview: true }]
+      duties: [{ index: 0, name: "项目经理", selfReview: false, canReview: true }]
     })]);
     expect(visible.entries[0]).not.toHaveProperty("frozenNodes");
     await expect(service.view("version", "outsider")).resolves.toMatchObject({ entries: [] });
   });
 
-  it("任意顺序确认，三项齐全才写入一次四位履约事实", async () => {
+  it("按项目经理 → 合同部主管 → 财务主管串联确认，三项齐全才写入一次四位履约事实", async () => {
     const { service, fact, submit, ledger, tx } = fixture();
     await expect(service.submit("version", "report", "author")).resolves.toMatchObject({ status: "in_approval", approvalInstanceId: "round" });
     await expect(service.submit("version", "report", "author")).resolves.toMatchObject({ approvalInstanceId: "round" });
     expect(submit).toHaveBeenCalledTimes(1);
-    for (const [actor, dutyIndex] of [["finance", 2], ["contract", 0]] as const) {
+    // 串联模式下后续岗位不能抢签
+    await expect(service.review("version", "report", "contract", { approvalInstanceId: "round", dutyIndex: 1, decision: "approve" }))
+      .rejects.toMatchObject({ status: 409 });
+    for (const [actor, dutyIndex] of [["manager", 0], ["contract", 1]] as const) {
       await expect(service.review("version", "report", actor, { approvalInstanceId: "round", dutyIndex, decision: "approve" }))
         .resolves.toMatchObject({ status: "in_approval" });
     }
     expect(fact).not.toHaveBeenCalled();
     expect(ledger.appendConfirmedSourceInTransaction).not.toHaveBeenCalled();
     expect(tx.$executeRaw).not.toHaveBeenCalled();
-    const confirm = { approvalInstanceId: "round", dutyIndex: 1, decision: "approve" } as const;
-    await expect(service.review("version", "report", "manager", confirm)).resolves.toMatchObject({ status: "confirmed" });
+    const confirm = { approvalInstanceId: "round", dutyIndex: 2, decision: "approve" } as const;
+    await expect(service.review("version", "report", "finance", confirm)).resolves.toMatchObject({ status: "confirmed" });
     expect(fact).toHaveBeenCalledTimes(1);
     expect(fact.mock.calls[0][0].toFixed(4)).toBe("100.0123");
     expect(ledger.appendConfirmedSourceInTransaction).toHaveBeenCalledTimes(1);
@@ -143,16 +146,42 @@ describe("其他合同履约的三个并联职责", () => {
       occurredAt: new Date("2026-11-22T01:02:03.000Z"),
       impacts: [expect.objectContaining({ impactKind: "confirmed_cost", amountYuan: "100.0123",
         subject: { kind: "participating_company", id: "company" }, costCategoryCode: "other_project_cost" })]
-    }), "manager");
+    }), "finance");
     expect(tx.$executeRaw.mock.calls[0]?.[0].join("")).toBe('SET CONSTRAINTS "ContractWorkCompletionFact_cost_posting" IMMEDIATE');
     expect(tx.$executeRaw.mock.invocationCallOrder[0]).toBeGreaterThan(ledger.appendConfirmedSourceInTransaction.mock.invocationCallOrder[0]);
-    await expect(service.review("version", "report", "manager", confirm)).rejects.toMatchObject({ status: 409 });
+    await expect(service.review("version", "report", "finance", confirm)).rejects.toMatchObject({ status: 409 });
     expect(fact).toHaveBeenCalledTimes(1);
+  });
+
+  it("串联模式支持退回上一审批节点（return_to_previous）且首节点禁用", async () => {
+    const { service, action, notifications } = fixture();
+    await service.submit("version", "report", "author");
+    await expect(service.review("version", "report", "manager", {
+      approvalInstanceId: "round", dutyIndex: 0, decision: "return_to_previous", comment: "首节点不可退回上一节点"
+    })).rejects.toMatchObject({ status: 400 });
+
+    await service.review("version", "report", "manager", {
+      approvalInstanceId: "round", dutyIndex: 0, decision: "approve"
+    });
+    await expect(service.review("version", "report", "contract", {
+      approvalInstanceId: "round", dutyIndex: 1, decision: "return_to_previous", comment: "请项目经理重新核对工程量"
+    })).resolves.toMatchObject({ status: "in_approval" });
+    expect(action).toHaveBeenLastCalledWith(expect.objectContaining({
+      decision: "return_to_previous",
+      dutyIndex: 1,
+      nextIndex: 0
+    }));
+    expect(notifications.queueDuty).toHaveBeenCalledTimes(3);
+    // 退回后项目经理重新成为当前可签节点
+    const visible = await service.view("version", "manager");
+    expect(visible.entries[0]?.duties).toEqual([{ index: 0, name: "项目经理", selfReview: false, canReview: true }]);
   });
 
   it("财务主管职责仅允许财务主管确认（出纳不能替代），三项齐全才计一次成本", async () => {
     const { service, fact, action, ledger } = fixture("author", ["finance_staff", "finance_director"]);
     await service.submit("version", "report", "author");
+    await service.review("version", "report", "manager", { approvalInstanceId: "round", dutyIndex: 0, decision: "approve" });
+    await service.review("version", "report", "contract", { approvalInstanceId: "round", dutyIndex: 1, decision: "approve" });
 
     const visible = await service.view("version", "finance");
     expect(visible.entries).toEqual([expect.objectContaining({
@@ -160,17 +189,11 @@ describe("其他合同履约的三个并联职责", () => {
     })]);
 
     const financeApproval = { approvalInstanceId: "round", dutyIndex: 2, decision: "approve" } as const;
-    await expect(service.review("version", "report", "finance", financeApproval)).resolves.toMatchObject({ status: "in_approval" });
+    await expect(service.review("version", "report", "finance", financeApproval)).resolves.toMatchObject({ status: "confirmed" });
     expect(action).toHaveBeenLastCalledWith(expect.objectContaining({
       approvedRoleKey: "finance_director", representedUserId: "finance"
     }));
     await expect(service.review("version", "report", "finance", financeApproval)).rejects.toMatchObject({ status: 409 });
-    expect(action).toHaveBeenCalledTimes(1);
-
-    await service.review("version", "report", "contract", { approvalInstanceId: "round", dutyIndex: 0, decision: "approve" });
-    await expect(service.review("version", "report", "manager", {
-      approvalInstanceId: "round", dutyIndex: 1, decision: "approve"
-    })).resolves.toMatchObject({ status: "confirmed" });
     expect(fact).toHaveBeenCalledTimes(1);
     expect(ledger.appendConfirmedSourceInTransaction).toHaveBeenCalledTimes(1);
   });
@@ -186,31 +209,31 @@ describe("其他合同履约的三个并联职责", () => {
   it("末岗没有写入成本时，具名约束在成功返回前拒绝该事务", async () => {
     const { service, tx } = fixture();
     await service.submit("version", "report", "author");
-    for (const [actor, dutyIndex] of [["finance", 2], ["contract", 0]] as const) {
+    for (const [actor, dutyIndex] of [["manager", 0], ["contract", 1]] as const) {
       await service.review("version", "report", actor, { approvalInstanceId: "round", dutyIndex, decision: "approve" });
     }
     tx.$executeRaw.mockRejectedValueOnce(new Prisma.PrismaClientKnownRequestError("missing cost", {
       code: "P2010", clientVersion: "5.22.0", meta: { code: "23514" }
     }));
-    await expect(service.review("version", "report", "manager", {
-      approvalInstanceId: "round", dutyIndex: 1, decision: "approve"
+    await expect(service.review("version", "report", "finance", {
+      approvalInstanceId: "round", dutyIndex: 2, decision: "approve"
     })).rejects.toMatchObject({ status: 409 });
     expect(tx.$executeRaw).toHaveBeenCalledTimes(1);
   });
 
   it("发起人须二次确认，正常委托留存原岗位身份", async () => {
-    const { service, tx, auth, action, fact } = fixture("contract");
-    await service.submit("version", "report", "contract");
+    const { service, tx, auth, action, fact } = fixture("manager");
+    await service.submit("version", "report", "manager");
     const approval = { approvalInstanceId: "round", dutyIndex: 0, decision: "approve" } as const;
-    await expect(service.review("version", "report", "contract", approval)).rejects.toMatchObject({ status: 400 });
-    await service.review("version", "report", "contract", {
+    await expect(service.review("version", "report", "manager", approval)).rejects.toMatchObject({ status: 400 });
+    await service.review("version", "report", "manager", {
       ...approval, selfReviewReason: "本次复核", confirmationPassword: "synthetic"
     });
     expect(auth.confirmPassword).toHaveBeenCalledTimes(1);
-    tx.approvalDelegation.groupBy.mockResolvedValueOnce([{ fromUserId: "manager" }]);
+    tx.approvalDelegation.groupBy.mockResolvedValueOnce([{ fromUserId: "contract" }]);
     await service.review("version", "report", "delegate", { ...approval, dutyIndex: 1 });
     expect(action).toHaveBeenLastCalledWith(expect.objectContaining({
-      actorUserId: "delegate", representedUserId: "manager", approvedRoleKey: "project_manager"
+      actorUserId: "delegate", representedUserId: "contract", approvedRoleKey: "contract_director"
     }));
     expect(fact).not.toHaveBeenCalled();
   });
@@ -220,7 +243,7 @@ describe("其他合同履约的三个并联职责", () => {
     await service.submit("version", "report", "author");
     expect(notifications.queueDuty).toHaveBeenCalledTimes(1);
     expect(notifications.queueDuty).toHaveBeenCalledWith(tx, "report", "round");
-    const rejection = { approvalInstanceId: "round", dutyIndex: 1, decision: "reject", comment: "需核对" } as const;
+    const rejection = { approvalInstanceId: "round", dutyIndex: 0, decision: "reject", comment: "需核对" } as const;
     await service.review("version", "report", "manager", rejection);
     expect(notifications.queueCorrection).toHaveBeenCalledTimes(1);
     expect(notifications.queueCorrection).toHaveBeenCalledWith(tx, "report", "round");
@@ -253,11 +276,11 @@ describe("其他合同履约的三个并联职责", () => {
       code: "P2010", clientVersion: "5.22.0", meta: { code: sqlState }
     }));
     await expect(service.review("version", "report", "manager", {
-      approvalInstanceId: "round", dutyIndex: 1, decision: "approve"
+      approvalInstanceId: "round", dutyIndex: 0, decision: "approve"
     })).resolves.toMatchObject({ status: "in_approval" });
     expect(action).toHaveBeenCalledTimes(1);
     await expect(service.review("version", "report", "manager", {
-      approvalInstanceId: "round", dutyIndex: 1, decision: "approve"
+      approvalInstanceId: "round", dutyIndex: 0, decision: "approve"
     })).rejects.toMatchObject({ status: 409 });
     expect(action).toHaveBeenCalledTimes(1);
   });
@@ -266,7 +289,7 @@ describe("其他合同履约的三个并联职责", () => {
     const { service } = fixture();
     await service.submit("version", "report", "author");
     await service.review("version", "report", "manager", {
-      approvalInstanceId: "round", dutyIndex: 1, decision: "reject", comment: "请核对工作量"
+      approvalInstanceId: "round", dutyIndex: 0, decision: "reject", comment: "请核对工作量"
     });
     const returned = await service.view("version", "author");
     expect(returned.entries).toEqual([expect.objectContaining({
@@ -277,7 +300,7 @@ describe("其他合同履约的三个并联职责", () => {
   it("任一职责驳回退回原草稿，项目外无法操作", async () => {
     const { service, fact } = fixture();
     await service.submit("version", "report", "author");
-    const rejection = { approvalInstanceId: "round", dutyIndex: 1, decision: "reject", comment: "需核对" } as const;
+    const rejection = { approvalInstanceId: "round", dutyIndex: 0, decision: "reject", comment: "需核对" } as const;
     await expect(service.review("version", "report", "outsider", rejection)).rejects.toMatchObject({ status: 403 });
     await expect(service.review("version", "report", "manager", rejection)).resolves.toMatchObject({ status: "draft" });
     expect(fact).not.toHaveBeenCalled();

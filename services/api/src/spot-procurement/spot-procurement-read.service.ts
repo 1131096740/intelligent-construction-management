@@ -1773,13 +1773,11 @@ export class SpotProcurementReadService {
         [
           "material_staff",
           "material_director",
-          "finance_accountant",
           "finance_director"
         ].includes(role)
       ) &&
       (actorUserId === payment.handlerUserId ||
         roleKeys.includes("material_director") ||
-        roleKeys.includes("finance_accountant") ||
         roleKeys.includes("finance_director"))
     );
     const paymentInvoicesWithActions = paymentInvoiceSummary
@@ -3601,7 +3599,7 @@ export class SpotProcurementReadService {
       abnormalTerminationBaseReady &&
       input.abnormalTermination === null &&
       (input.actorUserId === input.procurement.handlerUserId ||
-        input.roleKeys.includes("finance_accountant"));
+        input.roleKeys.includes("material_director"));
     const canConfirmAbnormalTermination =
       abnormalTerminationBaseReady &&
       input.abnormalTermination?.status === "requested" &&
@@ -3987,7 +3985,6 @@ export class SpotProcurementReadService {
     const actorCanAppend =
       input.actorUserId === input.payment.handlerUserId ||
       input.roleKeys.includes("material_director") ||
-      input.roleKeys.includes("finance_accountant") ||
       input.roleKeys.includes("finance_director");
     const canInvalidate =
       input.pilotEnabled &&

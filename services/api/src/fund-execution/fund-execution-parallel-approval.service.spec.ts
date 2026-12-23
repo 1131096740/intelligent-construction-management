@@ -1,4 +1,4 @@
-import { ConflictException, ForbiddenException } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException } from "@nestjs/common";
 import { readFileSync } from "node:fs";
 import * as path from "node:path";
 import type { RoleKey } from "@jiangkong/shared-domain";
@@ -154,6 +154,34 @@ describe("fund execution 3-way parallel approval (finance_director + deputy_gene
     expect(approval.currentNodeIndex).toBe(1);
     await expect(service.reviewApproval("executive", approve)).resolves.toMatchObject({ status: "approved" });
     expect(approval.currentNodeIndex).toBe(1);
+  });
+
+  it("supports return_to_previous on canonical 2-node serial rounds and rejects it on node 0 or parallel rounds", async () => {
+    const parallel = approvalFixture();
+    await expect(
+      parallel.service.reviewApproval("deputy", { caseId: "fund-case", action: "return_to_previous", comment: "退回上一节点" })
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    const { service, database, approval } = approvalFixture({ serial: true });
+    await expect(
+      service.reviewApproval("finance", { caseId: "fund-case", action: "return_to_previous", comment: "首节点不可退回" })
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    await expect(service.reviewApproval("finance", approve)).resolves.toMatchObject({ status: "in_progress" });
+    expect(approval.currentNodeIndex).toBe(1);
+
+    await expect(
+      service.reviewApproval("executive", { caseId: "fund-case", action: "return_to_previous", comment: "请财务主管复核流水归属" })
+    ).resolves.toMatchObject({ status: "in_progress" });
+    expect(approval.status).toBe("in_progress");
+    expect(approval.currentNodeIndex).toBe(0);
+    expect(database.approvalActionLog.create).toHaveBeenLastCalledWith(expect.objectContaining({
+      data: expect.objectContaining({
+        action: "return_to_previous",
+        approvedRoleKey: "chairman",
+        comment: "请财务主管复核流水归属"
+      })
+    }));
   });
 
   it("locks migration #359 SQL to 3 parallel duties with deputy_general_manager independent from chairman/general_manager", () => {

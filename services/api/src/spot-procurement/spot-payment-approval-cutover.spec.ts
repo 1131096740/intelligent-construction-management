@@ -1,7 +1,15 @@
 import { canActOnFrozenApprovalNode } from "../approval/approval-node-access";
 import { finalApprovalEvidence, type ApprovalEvidenceAction } from "../approval/approval-evidence";
 import { planSpotPaymentApprovalCutover } from "./spot-payment-approval-cutover";
-import { paymentApprovalNodes } from "./spot-procurement-approval-nodes";
+
+function legacyPaymentApprovalNodes() {
+  return [
+    { name: "物资主管", mode: "any" as const, roleKeys: ["material_director" as const] },
+    { name: "项目经理", mode: "any" as const, roleKeys: ["project_manager" as const] },
+    { name: "财务主管", mode: "any" as const, roleKeys: ["finance_director" as const] },
+    { name: "董事长/总经理", mode: "any" as const, roleKeys: ["chairman" as const, "general_manager" as const] }
+  ];
+}
 
 const approval: ApprovalEvidenceAction = {
   id: "signed-action",
@@ -17,7 +25,7 @@ const approval: ApprovalEvidenceAction = {
 const submit = { id: "submission", action: "submit" };
 
 function frozenRound() {
-  return paymentApprovalNodes().map((node, index) => ({
+  return legacyPaymentApprovalNodes().map((node, index) => ({
     ...node,
     ...(index === 0 ? { approvedRoleKeys: ["material_director"] } : {})
   }));
@@ -49,9 +57,9 @@ describe("legacy spot payment approval cutover mapping", () => {
 
   it("still maps a legacy 5-node round that froze deputy_general_manager", () => {
     const legacyNodes = [
-      ...paymentApprovalNodes().slice(0, 3),
+      ...legacyPaymentApprovalNodes().slice(0, 3),
       { name: "副总经理", mode: "any" as const, roleKeys: ["deputy_general_manager" as const] },
-      paymentApprovalNodes()[3]
+      legacyPaymentApprovalNodes()[3]
     ].map((node, index) => ({
       ...node,
       ...(index === 0 ? { approvedRoleKeys: ["material_director"] } : {})
@@ -68,7 +76,7 @@ describe("legacy spot payment approval cutover mapping", () => {
 
   it("maps an unstarted round without adding any signed action", () => {
     expect(planSpotPaymentApprovalCutover({
-      frozenNodes: paymentApprovalNodes(),
+      frozenNodes: legacyPaymentApprovalNodes(),
       currentNodeIndex: 0,
       actionLogs: []
     })).toMatchObject({ status: "mapped", completedActionIds: [], pendingNodeIndexes: [0, 1, 2, 3] });

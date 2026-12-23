@@ -490,7 +490,7 @@ describe("independentPendingWorkItems", () => {
       }
     } as unknown as PrismaService;
 
-    // 1. Accountant alone sees written upstream fund fact, NOT oral-basis or correction
+    // 1. Accountant is read-only and receives no pending write/confirm items; finance_director receives upstream fund fact pending items
     const accountantItems = await independentPendingWorkItems({
       prisma,
       userId: "u-actor",
@@ -500,9 +500,20 @@ describe("independentPendingWorkItems", () => {
       evaluatedAt: NOW,
       mode: "pending"
     });
-    expect(accountantItems.map((i) => i.id)).toEqual(["project-upstream-fund-fact:uff-written"]);
+    expect(accountantItems).toEqual([]);
 
-    // 2. Super admin ONLY sees settlement_template publication review (never business reviews)
+    const financeDirectorItems = await independentPendingWorkItems({
+      prisma,
+      userId: "u-actor",
+      scopes: [{ projectId: "p-1", roleKeys: ["finance_director"] }],
+      globalRoleKeys: [],
+      projectNameById: PROJECT_NAMES,
+      evaluatedAt: NOW,
+      mode: "pending"
+    });
+    expect(financeDirectorItems.map((i) => i.id)).toContain("project-upstream-fund-fact:uff-written");
+
+    // 2. Super admin is completely excluded from all business & template reviews
     const superAdminItems = await independentPendingWorkItems({
       prisma,
       userId: "u-admin",
@@ -512,7 +523,7 @@ describe("independentPendingWorkItems", () => {
       evaluatedAt: NOW,
       mode: "pending"
     });
-    expect(superAdminItems.map((i) => i.businessType)).toEqual(["settlement_template"]);
+    expect(superAdminItems.map((i) => i.businessType)).toEqual([]);
 
     // 3. Full business roles see all 25+ items (and reversal row is skipped to avoid duplicates)
     const allRoles = [

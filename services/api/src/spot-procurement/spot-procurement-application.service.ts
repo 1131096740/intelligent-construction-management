@@ -62,7 +62,7 @@ import { BUSINESS_ENTRY_DEFINITION_REGISTRY } from "../business-entry-definition
 const CREATE_ROLES = new Set<RoleKey>(["material_staff", "material_director"]);
 const VOID_ROLES = new Set<RoleKey>(["project_manager", "finance_director"]);
 const ABNORMAL_TERMINATION_REQUEST_ROLES = new Set<RoleKey>([
-  "finance_accountant"
+  "material_director"
 ]);
 const ABNORMAL_TERMINATION_CONFIRM_ROLES = new Set<RoleKey>([
   "finance_director"
@@ -1240,7 +1240,7 @@ export class SpotProcurementApplicationService {
           )
         ) {
           throw new ForbiddenException(
-            "只有采购经办人或本项目财务人员可以发起异常终止"
+            "只有采购经办人或物资主管可以发起异常终止"
           );
         }
         await this.requireActualPayment(tx, procurement.id);

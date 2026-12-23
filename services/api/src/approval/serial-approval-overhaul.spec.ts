@@ -32,7 +32,8 @@ import {
 } from "../project/project-financing-quota-approval";
 import {
   hasSensitiveLedgerReadRole,
-  SENSITIVE_LEDGER_READ_ROLE_KEYS
+  SENSITIVE_LEDGER_READ_ROLE_KEYS,
+  sensitiveBusinessReadAllowedBatch
 } from "../auth/sensitive-business-read";
 import { computeNavBadgeCounts } from "../me/navigation-badge-counts";
 import { IndependentApprovalProgressService } from "./independent-approval-progress.service";
@@ -286,10 +287,28 @@ describe("Serial approval overhaul & protocol invariants", () => {
   });
 
   describe("visibility, badges, and independent progress sources", () => {
-    it("includes material_director in sensitive business read roles and supports project_fund_plan", () => {
-      expect(SENSITIVE_LEDGER_READ_ROLE_KEYS).toContain("material_director");
-      expect(hasSensitiveLedgerReadRole("payment_request", ["material_director"])).toBe(true);
-      expect(hasSensitiveLedgerReadRole("project_fund_plan", ["material_director"])).toBe(true);
+    it("keeps material_director out of global sensitive ledger read roles while granting frozen-node full-chain read and supporting project_fund_plan", async () => {
+      expect(SENSITIVE_LEDGER_READ_ROLE_KEYS).not.toContain("material_director");
+      expect(hasSensitiveLedgerReadRole("payment_request", ["material_director"])).toBe(false);
+      expect(hasSensitiveLedgerReadRole("project_fund_plan", ["finance_director"])).toBe(true);
+
+      const tx = {
+        $queryRaw: jest.fn().mockResolvedValue([{ businessId: "pay-material-1" }])
+      };
+      const allowed = await sensitiveBusinessReadAllowedBatch(
+        tx as never,
+        "payment_request",
+        "u-material-dir",
+        [
+          { businessId: "pay-material-1", roleKeys: ["material_director"], preparedByUserId: "u-other" },
+          { businessId: "pay-unrelated-2", roleKeys: ["material_director"], preparedByUserId: "u-other" }
+        ]
+      );
+      expect(tx.$queryRaw).toHaveBeenCalledTimes(1);
+      const sqlArg = tx.$queryRaw.mock.calls[0]?.[0];
+      expect(sqlArg?.values).toContain("material_director");
+      expect(allowed.has("pay-material-1")).toBe(true);
+      expect(allowed.has("pay-unrelated-2")).toBe(false);
     });
 
     it("returns strictly mutually exclusive /审批中心 and /首页 badge counts with zero business menu badges", () => {

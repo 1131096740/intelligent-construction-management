@@ -1397,7 +1397,7 @@ async function submitTakeoverCashierWithCapability(
   const latest = await fetchSimpleTakeover(id);
   const sameTakeover = latest.takeover.id === id;
   if (!sameTakeover) throw new Error("读取的历史合同接管记录与当前记录不一致");
-  const operationAllowed = Boolean(latest.canCashierFill);
+  const operationAllowed = latest.canCashierFill;
   if (!operationAllowed) throw new Error("当前账号不能填报该历史合同的期初已付金额");
   return submitSimpleTakeoverCashier(id, payload);
 }
@@ -1406,7 +1406,7 @@ async function rejectTakeoverCashierWithCapability(id: string, reason: string) {
   const latest = await fetchSimpleTakeover(id);
   const sameTakeover = latest.takeover.id === id;
   if (!sameTakeover) throw new Error("读取的历史合同接管记录与当前记录不一致");
-  const operationAllowed = Boolean(latest.canCashierFill);
+  const operationAllowed = latest.canCashierFill;
   if (!operationAllowed) throw new Error("当前账号不能退回该历史合同接管记录");
   return rejectSimpleTakeoverCashier(id, reason);
 }
@@ -1444,7 +1444,7 @@ async function rejectTakeoverReviewWithCapability(
   const latest = await fetchSimpleTakeover(id);
   const sameTakeover = latest.takeover.id === id;
   if (!sameTakeover) throw new Error("读取的历史合同接管记录与当前记录不一致");
-  const operationAllowed = Boolean(latest.canContractReview ?? latest.canReview);
+  const operationAllowed = latest.canReview;
   if (!operationAllowed) throw new Error("当前账号不能退回该历史合同接管记录");
   return rejectSimpleTakeoverReview(id, reason, returnTarget);
 }
@@ -1456,7 +1456,7 @@ async function approveTakeoverReviewWithCapability(
   const latest = await fetchSimpleTakeover(id);
   const sameTakeover = latest.takeover.id === id;
   if (!sameTakeover) throw new Error("读取的历史合同接管记录与当前记录不一致");
-  const operationAllowed = Boolean(latest.canContractReview ?? latest.canReview);
+  const operationAllowed = latest.canReview;
   if (!operationAllowed) throw new Error("当前账号不能复核通过该历史合同接管记录");
   return approveSimpleTakeoverReview(id, payload);
 }

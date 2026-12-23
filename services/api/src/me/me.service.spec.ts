@@ -2036,7 +2036,7 @@ describe("MeService", () => {
       $queryRaw:jest.fn().mockResolvedValue([]),
       userPosition: { findMany: jest.fn().mockResolvedValue([]) },
       projectMember: {
-        findMany: jest.fn().mockResolvedValue([{ projectId: "project-1", positionKey: "finance_accountant" }])
+        findMany: jest.fn().mockResolvedValue([{ projectId: "project-1", positionKey: "finance_director" }])
       },
       project: {
         findMany: jest.fn().mockImplementation(({ where }: { where?: { isActive?: boolean } }) =>

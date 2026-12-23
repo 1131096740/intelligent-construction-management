@@ -1191,7 +1191,8 @@ describe("web admin routes", () => {
       "待补合同暂付款",
       "银行流水认领",
       "统一财务更正",
-      "老项目旧欠抵扣台账"
+      "老项目旧欠抵扣台账",
+      "历史费用核实入账"
     ]);
     expect(
       visibleAdminNavigationGroups(["finance_accountant"])

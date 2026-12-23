@@ -983,6 +983,7 @@ import {
 import { useRoute, useRouter } from "vue-router";
 import { apiFetch } from "../../api/api-fetch";
 import { formatUnknownApiError } from "../../api/error-message";
+import { resolveInlineApprovalReturnDecision } from "../../lib/approval-return-decision";
 import { fetchPaymentPlanDetail } from "../../api/payment-plan.api";
 import {
   createPrivateFileDownloadTicket,
@@ -2336,15 +2337,14 @@ function confirmPaymentApprovalApprove(payload: JgInlineApprovalActionPayload) {
 }
 
 function confirmPaymentApprovalReject(payload: JgInlineApprovalActionPayload) {
-  const decision = payload.returnTarget === "previous" ? "return_to_previous" : "reject";
   return executePaymentApprovalReviewAction({
-    decision,
+    decision: resolveInlineApprovalReturnDecision("reject", payload.returnTarget),
     capture: () =>
-      capturePaymentReviewContext(decision, payload),
+      capturePaymentReviewContext(resolveInlineApprovalReturnDecision("reject", payload.returnTarget), payload),
     preflight: (context) =>
       preparePaymentApprovalReviewAction({
         ...context,
-        decision,
+        decision: resolveInlineApprovalReturnDecision("reject", payload.returnTarget),
         isCurrent: paymentReviewContextIsCurrent
       }),
     current: preparedPaymentReviewIsCurrent,
@@ -2355,15 +2355,14 @@ function confirmPaymentApprovalReject(payload: JgInlineApprovalActionPayload) {
 }
 
 function confirmPaymentApprovalReturn(payload: JgInlineApprovalActionPayload) {
-  const decision = payload.returnTarget === "previous" ? "return_to_previous" : "return_to_applicant";
   return executePaymentApprovalReviewAction({
-    decision,
+    decision: resolveInlineApprovalReturnDecision("return_to_applicant", payload.returnTarget),
     capture: () =>
-      capturePaymentReviewContext(decision, payload),
+      capturePaymentReviewContext(resolveInlineApprovalReturnDecision("return_to_applicant", payload.returnTarget), payload),
     preflight: (context) =>
       preparePaymentApprovalReviewAction({
         ...context,
-        decision,
+        decision: resolveInlineApprovalReturnDecision("return_to_applicant", payload.returnTarget),
         isCurrent: paymentReviewContextIsCurrent
       }),
     current: preparedPaymentReviewIsCurrent,

@@ -36,6 +36,7 @@ import {
 } from "vue";
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from "vue-router";
 import { formatUnknownApiError } from "../../api/error-message";
+import { resolveInlineApprovalReturnDecision } from "../../lib/approval-return-decision";
 import {
   abandonSpotProcurementDraft,
   closeSpotProcurement,
@@ -1395,14 +1396,13 @@ function confirmReviewApprove(payload: JgInlineApprovalActionPayload) {
 }
 
 function confirmReviewReject(payload: JgInlineApprovalActionPayload) {
-  const decision = payload.returnTarget === "previous" ? "return_to_previous" : "reject";
   return executeSpotProcurementReviewAction({
-    decision,
-    capture: () => captureReviewContext(decision, payload),
+    decision: resolveInlineApprovalReturnDecision("reject", payload.returnTarget),
+    capture: () => captureReviewContext(resolveInlineApprovalReturnDecision("reject", payload.returnTarget), payload),
     preflight: (context) =>
       prepareSpotProcurementReviewAction({
         ...context,
-        decision,
+        decision: resolveInlineApprovalReturnDecision("reject", payload.returnTarget),
         isCurrent: reviewContextIsCurrent
       }),
     current: preparedReviewIsCurrent,
@@ -1413,14 +1413,13 @@ function confirmReviewReject(payload: JgInlineApprovalActionPayload) {
 }
 
 function confirmReviewReturn(payload: JgInlineApprovalActionPayload) {
-  const decision = payload.returnTarget === "previous" ? "return_to_previous" : "return_to_applicant";
   return executeSpotProcurementReviewAction({
-    decision,
-    capture: () => captureReviewContext(decision, payload),
+    decision: resolveInlineApprovalReturnDecision("return_to_applicant", payload.returnTarget),
+    capture: () => captureReviewContext(resolveInlineApprovalReturnDecision("return_to_applicant", payload.returnTarget), payload),
     preflight: (context) =>
       prepareSpotProcurementReviewAction({
         ...context,
-        decision,
+        decision: resolveInlineApprovalReturnDecision("return_to_applicant", payload.returnTarget),
         isCurrent: reviewContextIsCurrent
       }),
     current: preparedReviewIsCurrent,

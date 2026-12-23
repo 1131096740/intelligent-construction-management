@@ -237,7 +237,7 @@ export class ProjectConstructionEnterpriseDeductionService {
         const roleKeys = await loadActorRoleKeys(tx, actorUserId, projectId);
         if (!canPerform("project.construction_enterprise_deduction.record", roleKeys)) {
           throw new ForbiddenException(
-            "只有综合部主管、会计或财务主管可以登记施工企业扣费"
+            "只有综合部主管或财务主管可以登记施工企业扣费"
           );
         }
 

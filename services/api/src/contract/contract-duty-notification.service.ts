@@ -295,7 +295,7 @@ export class ContractDutyNotificationService extends DutyNotificationPollingBase
           const rounds=await tx.approvalInstance.findMany({where:{businessType:"contract_version",businessId:version.id,flowType:"contract.approve",status:"in_progress"},select:{id:true},take:2});
           if(rounds.length!==1 || rounds[0].id!==round.id)return null;
         } else {
-          if(!task?.approvedByUserId || !task.approvedAt || activeApprovalNodeIndexes(round.frozenNodes,0).length)return null;
+          if(!task?.approvedByUserId || !task.approvedAt || activeApprovalNodeIndexes(round.frozenNodes,round.currentNodeIndex).length)return null;
           if(stage==="archive" && (version.changeType!=="original" || version.supersedesVersionId || !task.completedByUserId || !task.completedAt))return null;
         }
       }

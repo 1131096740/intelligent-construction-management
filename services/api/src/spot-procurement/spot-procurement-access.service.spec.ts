@@ -2441,7 +2441,7 @@ describe("SpotProcurementAccessService", () => {
     );
   });
 
-  it("allows chairman/general manager only at the active OR node or after a real approval action", async () => {
+  it("allows chairman/general manager read-only access on any frozen node including future OR nodes, while denying non-participants", async () => {
     const base: AccessFixture = {
       payments: [
         {
@@ -2482,6 +2482,15 @@ describe("SpotProcurementAccessService", () => {
       new SpotProcurementAccessService(
         buildPrisma({ ...base, approvals: [approval] }) as never
       ).resolveFileDownloadAccess("file-1", "chairman-1")
+    ).resolves.toBe("allowed");
+    await expect(
+      new SpotProcurementAccessService(
+        buildPrisma({
+          ...base,
+          globalRoleKeys: ["budget_staff"],
+          approvals: [approval]
+        }) as never
+      ).resolveFileDownloadAccess("file-1", "unrelated-1")
     ).resolves.toBe("denied");
     await expect(
       new SpotProcurementAccessService(

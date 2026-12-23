@@ -2348,7 +2348,7 @@ describe("ProjectService", () => {
             mode: "any",
             roleKeys: ["finance_director"],
             protocolVersion: 1,
-            executionMode: "parallel",
+            executionMode: "serial",
             approvedRoleKeys: []
           },
           {
@@ -2356,7 +2356,7 @@ describe("ProjectService", () => {
             mode: "any",
             roleKeys: ["chairman", "general_manager"],
             protocolVersion: 1,
-            executionMode: "parallel",
+            executionMode: "serial",
             approvedRoleKeys: []
           }
         ]

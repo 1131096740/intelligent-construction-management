@@ -21,6 +21,7 @@ import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import JgDetailTabs from "../../components/JgDetailTabs.vue";
 import { formatUnknownApiError } from "../../api/error-message";
+import { resolveInlineApprovalReturnDecision } from "../../lib/approval-return-decision";
 import { formatLedgerStatusToken } from "../../lib/ledger-plain-text";
 import { formatBeijingDate } from "../../lib/date-display";
 import {
@@ -1559,19 +1560,18 @@ function confirmA5PaymentApprove(payload: JgInlineApprovalActionPayload) {
 }
 
 function confirmA5PaymentReturn(payload: JgInlineApprovalActionPayload) {
-  const decision = payload.returnTarget === "previous" ? "return_to_previous" : "return_to_applicant";
   return executeSpotProcurementPaymentReviewAction({
-    decision,
+    decision: resolveInlineApprovalReturnDecision("return_to_applicant", payload.returnTarget),
     capture: () =>
       capturePaymentReviewContext(
-        decision,
+        resolveInlineApprovalReturnDecision("return_to_applicant", payload.returnTarget),
         payload,
         "real_payment"
       ),
     preflight: (context) =>
       prepareSpotProcurementPaymentReviewAction({
         ...context,
-        decision,
+        decision: resolveInlineApprovalReturnDecision("return_to_applicant", payload.returnTarget),
         isCurrent: paymentReviewContextIsCurrent
       }),
     current: preparedPaymentReviewIsCurrent,
@@ -1600,19 +1600,18 @@ function confirmLegacyPaymentApprove(payload: JgInlineApprovalActionPayload) {
 }
 
 function confirmLegacyPaymentReturn(payload: JgInlineApprovalActionPayload) {
-  const decision = payload.returnTarget === "previous" ? "return_to_previous" : "return_to_applicant";
   return executeSpotProcurementPaymentReviewAction({
-    decision,
+    decision: resolveInlineApprovalReturnDecision("return_to_applicant", payload.returnTarget),
     capture: () =>
       capturePaymentReviewContext(
-        decision,
+        resolveInlineApprovalReturnDecision("return_to_applicant", payload.returnTarget),
         payload,
         "legacy"
       ),
     preflight: (context) =>
       prepareSpotProcurementPaymentReviewAction({
         ...context,
-        decision,
+        decision: resolveInlineApprovalReturnDecision("return_to_applicant", payload.returnTarget),
         isCurrent: paymentReviewContextIsCurrent
       }),
     current: preparedPaymentReviewIsCurrent,

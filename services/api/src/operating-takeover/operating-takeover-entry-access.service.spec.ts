@@ -16,7 +16,7 @@ describe("历史经营接管领域授权", () => {
   });
   it.each<[RoleKey, string, boolean]>([
     ["contract_staff", "owner_settlement", true], ["contract_staff", "owner_payment", false],
-    ["finance_accountant", "owner_payment", true], ["finance_accountant", "historical_expense", true],
+    ["finance_accountant", "owner_payment", false], ["finance_accountant", "historical_expense", false],
     ["finance_staff", "owner_payment", false], ["finance_staff", "historical_expense", false],
     ["employee", "owner_settlement", false], ["super_admin", "owner_settlement", false], ["chairman", "owner_settlement", false]
   ])("%s 在 %s 的原专业边界=%s", async (role, sceneKey, allowed) => {

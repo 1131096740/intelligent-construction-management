@@ -76,7 +76,19 @@ export function planSpotPaymentApprovalCutover({
   actionLogs: readonly ApprovalEvidenceAction[];
 }): SpotPaymentApprovalCutoverPlan {
   const current = paymentApprovalNodes();
+  const legacy4 = [
+    { name: "物资主管", mode: "any" as const, roleKeys: ["material_director" as const] },
+    { name: "项目经理", mode: "any" as const, roleKeys: ["project_manager" as const] },
+    { name: "财务主管", mode: "any" as const, roleKeys: ["finance_director" as const] },
+    { name: "董事长/总经理", mode: "any" as const, roleKeys: ["chairman" as const, "general_manager" as const] }
+  ];
   const expectedVariants = [
+    legacy4,
+    [
+      ...legacy4.slice(0, 3),
+      { name: "副总经理", mode: "any" as const, roleKeys: ["deputy_general_manager" as const] },
+      legacy4[3]
+    ],
     current,
     [
       ...current.slice(0, 3),
@@ -85,7 +97,16 @@ export function planSpotPaymentApprovalCutover({
     ]
   ];
   const expected = Array.isArray(frozenNodes)
-    ? expectedVariants.find((variant) => variant.length === frozenNodes.length)
+    ? expectedVariants.find((variant) =>
+        variant.length === frozenNodes.length &&
+        variant.every((step, idx) => {
+          const node = frozenNodes[idx] as { roleKeys?: unknown } | null | undefined;
+          const nodeRoleKeys = node?.roleKeys;
+          return Array.isArray(nodeRoleKeys) &&
+            nodeRoleKeys.length === step.roleKeys.length &&
+            step.roleKeys.every((role) => nodeRoleKeys.includes(role));
+        })
+      )
     : undefined;
   if (!Array.isArray(frozenNodes) || !expected ||
       hasVersionedApprovalNodes(frozenNodes) ||
