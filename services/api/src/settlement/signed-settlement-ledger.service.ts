@@ -48,6 +48,11 @@ const CONTRACT_KIND_LABELS: Record<string, string> = {
   upward: "对上合同"
 };
 
+const SETTLEMENT_CATEGORY_LABELS: Record<string, string> = {
+  progress: "进度结算",
+  final: "最终结算"
+};
+
 export type SignedSettlementLedgerRow = {
   id: string;
   settlementId: string;
@@ -62,7 +67,15 @@ export type SignedSettlementLedgerRow = {
   project: string;
   signingParty: string;
   counterparty: string;
+  settlementCategory: string | null;
+  settlementCategoryLabel: string;
+  grossAmountYuan: string | null;
+  deductionAmountYuan: string;
   amountYuan: string | null;
+  retentionWithheldYuan: string;
+  retentionReleasedYuan: string;
+  payableAmountYuan: string | null;
+  accountingNote: string | null;
   amount: string;
   amountKnown: boolean;
   confirmedAt: string | null;
@@ -89,6 +102,9 @@ export interface SignedSettlementLedgerPage {
     knownAmountRows: number;
     unknownAmountRows: number;
     totalAmountYuan: string | null;
+    totalDeductionYuan: string;
+    totalRetentionWithheldYuan: string;
+    totalPayableYuan: string | null;
     projectCount: number;
     latestConfirmedAt: string | null;
   };
@@ -156,7 +172,8 @@ export class SignedSettlementLedgerService {
       // 未知金额写回业务文案（「待确定」），而不是空值或 0。
       rows: rows.map((row) => ({
         ...row,
-        amountYuan: row.amountYuan ?? row.amount
+        amountYuan: row.amountYuan ?? row.amount,
+        payableAmountYuan: row.payableAmountYuan ?? row.amount
       })),
       totals: { label: "合计", note: "不含待确定金额" },
       print: { landscape: true }
@@ -294,19 +311,30 @@ export class SignedSettlementLedgerService {
     let known = 0;
     let unknown = 0;
     let totalScaled = 0n;
+    let totalDeductionScaled = 0n;
+    let totalRetentionScaled = 0n;
+    let totalPayableScaled = 0n;
     for (const row of rows) {
+      totalDeductionScaled += yuanToScaled(row.deductionAmountYuan);
+      totalRetentionScaled += yuanToScaled(row.retentionWithheldYuan);
       if (row.amountYuan === null) {
         unknown += 1;
         continue;
       }
       known += 1;
       totalScaled += yuanToScaled(row.amountYuan);
+      if (row.payableAmountYuan !== null) {
+        totalPayableScaled += yuanToScaled(row.payableAmountYuan);
+      }
     }
     return {
       total: rows.length,
       knownAmountRows: known,
       unknownAmountRows: unknown,
       totalAmountYuan: known > 0 ? scaledToYuan(totalScaled) : null,
+      totalDeductionYuan: scaledToYuan(totalDeductionScaled),
+      totalRetentionWithheldYuan: scaledToYuan(totalRetentionScaled),
+      totalPayableYuan: known > 0 ? scaledToYuan(totalPayableScaled) : null,
       projectCount: new Set(rows.map((row) => row.projectId)).size,
       latestConfirmedAt: rows.reduce<string | null>(
         (latest, row) =>
@@ -337,6 +365,23 @@ const LEDGER_COLUMNS: LedgerExcelColumn<SignedSettlementLedgerRow>[] = [
   { header: "合同名称", key: "contractName", width: 28 },
   { header: "签约方（甲方）", key: "signingParty", width: 26, required: true },
   { header: "相对方（乙方）", key: "counterparty", width: 26, required: true },
+  { header: "结算分类", key: "settlementCategoryLabel", width: 14 },
+  {
+    header: "扣前金额（元）",
+    key: "grossAmountYuan",
+    width: 18,
+    kind: "number",
+    numFmt: LEDGER_MONEY_FORMAT,
+    total: "sum"
+  },
+  {
+    header: "扣款金额（元）",
+    key: "deductionAmountYuan",
+    width: 16,
+    kind: "number",
+    numFmt: LEDGER_MONEY_FORMAT,
+    total: "sum"
+  },
   {
     header: "结算金额（元）",
     key: "amountYuan",
@@ -346,7 +391,25 @@ const LEDGER_COLUMNS: LedgerExcelColumn<SignedSettlementLedgerRow>[] = [
     total: "sum",
     required: true
   },
+  {
+    header: "质保金扣留（元）",
+    key: "retentionWithheldYuan",
+    width: 16,
+    kind: "number",
+    numFmt: LEDGER_MONEY_FORMAT,
+    total: "sum"
+  },
+  {
+    header: "应付金额（元）",
+    key: "payableAmountYuan",
+    width: 18,
+    kind: "number",
+    numFmt: LEDGER_MONEY_FORMAT,
+    total: "sum",
+    required: true
+  },
   { header: "金额说明", key: "amount", width: 18 },
+  { header: "核算备注", key: "accountingNote", width: 24 },
   { header: "确认序号", key: "confirmationNo", width: 12 },
   { header: "复核状态", key: "statusLabel", width: 14 },
   { header: "复核日期", key: "confirmedDate", width: 14, kind: "date", numFmt: LEDGER_DATE_FORMAT },
@@ -362,6 +425,13 @@ function toLedgerRow(
     contractKind: string;
     number: string | null;
     amountYuan: Prisma.Decimal | null;
+    settlementCategory?: string | null;
+    grossAmountYuan?: Prisma.Decimal | null;
+    deductionAmountYuan?: Prisma.Decimal | null;
+    retentionWithheldYuan?: Prisma.Decimal | null;
+    retentionReleasedYuan?: Prisma.Decimal | null;
+    payableAmountYuan?: Prisma.Decimal | null;
+    accountingNote?: string | null;
     confirmationNo: bigint | null;
     confirmedContractSource: Prisma.JsonValue | null;
     reviewedAt: Date | null;
@@ -374,6 +444,26 @@ function toLedgerRow(
   const source = asRecord(settlement.confirmedContractSource);
   const relationship = typeof source.relationship === "string" ? source.relationship : "unclassified";
   const amountYuan = settlement.amountYuan === null ? null : settlement.amountYuan.toFixed(4);
+  const grossAmountYuan =
+    settlement.grossAmountYuan === null || settlement.grossAmountYuan === undefined
+      ? null
+      : settlement.grossAmountYuan.toFixed(4);
+  const deductionDecimal = settlement.deductionAmountYuan ?? new Prisma.Decimal(0);
+  const retentionWithheldDecimal = settlement.retentionWithheldYuan ?? new Prisma.Decimal(0);
+  const retentionReleasedDecimal = settlement.retentionReleasedYuan ?? new Prisma.Decimal(0);
+  const deductionAmountYuan = deductionDecimal.toFixed(4);
+  const retentionWithheldYuan = retentionWithheldDecimal.toFixed(4);
+  const retentionReleasedYuan = retentionReleasedDecimal.toFixed(4);
+  const payableAmountYuan =
+    settlement.amountYuan === null
+      ? null
+      : settlement.payableAmountYuan !== null && settlement.payableAmountYuan !== undefined
+        ? settlement.payableAmountYuan.toFixed(4)
+        : settlement.amountYuan
+            .minus(retentionWithheldDecimal)
+            .plus(retentionReleasedDecimal)
+            .toFixed(4);
+  const settlementCategory = settlement.settlementCategory ?? null;
   const confirmedAt = (settlement.reviewedAt ?? settlement.updatedAt).toISOString();
   return {
     id: settlement.id,
@@ -392,7 +482,16 @@ function toLedgerRow(
     project,
     signingParty: textOr(source.signingParty, "待确定"),
     counterparty: textOr(source.counterparty, "待确定"),
+    settlementCategory,
+    settlementCategoryLabel:
+      settlementCategory ? (SETTLEMENT_CATEGORY_LABELS[settlementCategory] ?? settlementCategory) : "—",
+    grossAmountYuan,
+    deductionAmountYuan,
     amountYuan,
+    retentionWithheldYuan,
+    retentionReleasedYuan,
+    payableAmountYuan,
+    accountingNote: settlement.accountingNote ?? null,
     amount: amountYuan === null ? "待确定" : `¥${amountYuan}`,
     amountKnown: amountYuan !== null,
     confirmedAt,

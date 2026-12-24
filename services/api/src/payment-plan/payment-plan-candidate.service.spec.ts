@@ -631,4 +631,142 @@ describe("PaymentPlanCandidateService (P0-04)", () => {
     expect(res.balancePreview.affiliateFunds?.retainedFundsCents).toBeNull();
     expect(res.balancePreview.affiliateFunds?.incompleteNotice).toContain("待核实");
   });
+
+  it("deducts unreleased signed-settlement retention from payableAmountCents and maxPayableCents for both system contracts and affiliate facts", async () => {
+    const tx = {
+      project: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "proj-ret",
+          name: "质保金项目",
+          contractingMode: "external_construction_enterprise"
+        })
+      },
+      companyEntity: { findMany: jest.fn().mockResolvedValue([{ id: "co-1" }]) },
+      contract: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "c-ret",
+            code: "HT-RET-1",
+            name: "幕墙合同",
+            contractTypeKey: "professional_subcontract",
+            counterparty: "幕墙公司"
+          }
+        ])
+      },
+      contractVersion: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "cv-ret",
+            contractId: "c-ret",
+            versionNo: 1,
+            signingSubjectType: "our_company",
+            companyEntityIdSnapshot: "co-1",
+            amountCents: 100_000_00n,
+            amountYuan: new Prisma.Decimal("100000.0000"),
+            amountLimitType: "capped",
+            settlementMode: "settlement_required",
+            settlementModeConfirmedAt: new Date("2026-01-01T00:00:00Z"),
+            effectiveAt: new Date("2026-01-01T00:00:00Z")
+          }
+        ])
+      },
+      paymentTermsVersion: { findMany: jest.fn().mockResolvedValue([]) },
+      signedContractSettlement: {
+        findMany: jest.fn().mockImplementation(async (args: { where?: { contractKind?: string } }) => {
+          if (args?.where?.contractKind === "outside_fact") {
+            return [
+              // Affiliate fact signed settlement: 30,000 settled, 1,500 retention (payableAmountYuan=null fallback) -> 28,500 payable
+              {
+                id: "ss-aff-1",
+                contractId: "ledger-aff-ret",
+                number: "JS-AFF-01",
+                amountYuan: new Prisma.Decimal("30000.0000"),
+                retentionWithheldYuan: new Prisma.Decimal("1500.0000"),
+                retentionReleasedYuan: new Prisma.Decimal("0.0000"),
+                payableAmountYuan: null,
+                confirmationNo: 1n,
+                reviewedAt: new Date("2026-12-20T00:00:00Z")
+              }
+            ];
+          }
+          return [
+            // System contract signed settlement: 50,000 settled, 2,500 retention -> 47,500 payable
+            {
+              id: "ss-sys-1",
+              contractId: "c-ret",
+              number: "JS-SYS-01",
+              amountYuan: new Prisma.Decimal("50000.0000"),
+              retentionWithheldYuan: new Prisma.Decimal("2500.0000"),
+              retentionReleasedYuan: new Prisma.Decimal("0.0000"),
+              payableAmountYuan: new Prisma.Decimal("47500.0000"),
+              confirmationNo: 1n,
+              reviewedAt: new Date("2026-12-20T00:00:00Z")
+            }
+          ];
+        })
+      },
+      settlement: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentRequest: { findMany: jest.fn().mockResolvedValue([]) },
+      contractSignedChange: { findMany: jest.fn().mockResolvedValue([]) },
+      contractTakeover: { findMany: jest.fn().mockResolvedValue([]) },
+      projectAffiliateContractFact: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "af-1",
+            ledgerId: "ledger-aff-ret",
+            projectId: "proj-ret",
+            entryKind: "original",
+            effectDirection: "increase",
+            contractType: "material_purchase",
+            externalContractReference: "BW-RET-01",
+            counterpartyName: "供应商乙",
+            amountNature: "fixed",
+            amountCents: 60_000_00n
+          }
+        ])
+      },
+      projectAffiliateSettlementFact: { findMany: jest.fn().mockResolvedValue([]) },
+      projectAffiliatePaymentFact: {
+        findMany: jest.fn().mockResolvedValue([
+          { contractLedgerId: "ledger-aff-ret", amountCents: 10_000_00n, effectDirection: "increase" }
+        ])
+      },
+      position: { findMany: jest.fn().mockResolvedValue([]) },
+      userPosition: { findMany: jest.fn().mockResolvedValue([]) },
+      projectMember: { findMany: jest.fn().mockResolvedValue([]) },
+      user: { findMany: jest.fn().mockResolvedValue([]) }
+    };
+
+    const service = new PaymentPlanCandidateService(
+      { $transaction: jest.fn(async (fn: (c: unknown) => unknown) => fn(tx)) } as never,
+      { effectiveRoleKeys: jest.fn().mockResolvedValue(["finance_director"]) } as never,
+      {
+        listActivePayerAccounts: jest.fn().mockResolvedValue([]),
+        computeBalancePreviewInTx: jest.fn().mockResolvedValue({
+          balanceVisibility: "full",
+          accountBalances: [],
+          affiliateFunds: null
+        })
+      } as never
+    );
+
+    const res = await service.getProjectCandidates({
+      projectId: "proj-ret",
+      actorUserId: "u-fd"
+    });
+
+    expect(res.ourCompanyCandidates[0]).toMatchObject({
+      contractId: "c-ret",
+      settledAmountCents: "5000000",
+      payableAmountCents: "4750000",
+      maxPayableCents: "4750000"
+    });
+    expect(res.affiliateCandidates[0]).toMatchObject({
+      affiliateContractLedgerId: "ledger-aff-ret",
+      settledAmountCents: "3000000",
+      payableAmountCents: "2850000",
+      paidAmountCents: "1000000",
+      maxPayableCents: "1850000"
+    });
+  });
 });

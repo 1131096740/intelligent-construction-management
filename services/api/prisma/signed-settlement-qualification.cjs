@@ -24,7 +24,8 @@ function createSignedSettlementQualification(databaseUrl, { existingReadWitness 
   const readWitness = "public.jg_signed_settlement_attachment_witness_key";
   const db = url.pathname.slice(1);
   const functions = [
-    "jg_save_signed_settlement_draft_v1", "jg_submit_signed_settlement_draft_v1", "jg_review_signed_settlement_draft_v1",
+    "jg_save_signed_settlement_draft_v1", "jg_save_signed_settlement_draft_v2",
+    "jg_submit_signed_settlement_draft_v1", "jg_review_signed_settlement_draft_v1",
     "jg_list_signed_settlements_v1", "jg_signed_settlement_contract_read_v1", "jg_signed_settlement_confirmed_projection_v1",
     "jg_read_signed_settlement_attachment_metadata_v1", "jg_read_signed_settlement_attachment_download_v1",
     "jg_read_effective_contract_change_amount_v1", "jg_project_owner_settlement_voucher_bound(text)",

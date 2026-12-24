@@ -89,6 +89,8 @@ describe("已签结算复核业务", () => {
         .mockResolvedValueOnce([binding]).mockResolvedValueOnce([{result:{contractVersionId:"contract-v2",originalFileId:null,relationship:"inside",name:"设备合同"}}]);
       const result = await svc.overview("project", "director", "downstream", "contract");
       expect(result.confirmedYuan).toBe("70.0001");
+      expect(result.retentionWithheldYuan).toBe("0.0000");
+      expect(result.payableYuan).toBe("70.0001");
       expect(tx.$queryRaw).toHaveBeenNthCalledWith(2, expect.arrayContaining([expect.stringContaining("jg_signed_settlement_confirmed_projection_v1")]),
         "project", "director", "downstream", "contract", "overview", binding.expires, expect.stringMatching(/^[a-f0-9]{64}$/));
       expect(tx.signedContractSettlement.aggregate).not.toHaveBeenCalled();
@@ -427,13 +429,131 @@ describe("受限岗位保存已签结算草稿", () => {
     const draft = { id: "settlement", contractKind: "downstream", contractId: "contract", state: "draft", amountYuan: "1.0001" };
     tx.$queryRaw.mockResolvedValueOnce([binding]).mockResolvedValueOnce([{ draft }]);
     await expect(svc.save("project", "staff", input, "settlement", 2)).resolves.toEqual(draft);
-    expect(tx.$queryRaw).toHaveBeenNthCalledWith(2, expect.arrayContaining([expect.stringContaining("jg_save_signed_settlement_draft_v1")]),
+    expect(tx.$queryRaw).toHaveBeenNthCalledWith(2, expect.arrayContaining([expect.stringContaining("jg_save_signed_settlement_draft_v2")]),
       "project", "staff", "settlement", 2, "downstream", "contract", input.number, "1.0001", '["file"]',
-      binding.expires, expect.stringMatching(/^[a-f0-9]{64}$/));
+      binding.expires, expect.stringMatching(/^[a-f0-9]{64}$/),
+      JSON.stringify({
+        settlementCategory: null,
+        grossAmountYuan: null,
+        deductionAmountYuan: "0.0000",
+        retentionWithheldYuan: "0.0000",
+        accountingNote: null
+      }));
     expect(tx.signedContractSettlement.create).not.toHaveBeenCalled();
     expect(tx.signedContractSettlement.updateMany).not.toHaveBeenCalled();
     expect(tx.fileObject.findMany).not.toHaveBeenCalled();
     expect(visibility.effectiveRoleKeysByProjectInTransaction).not.toHaveBeenCalled();
+  });
+
+  it("正式落库结算分类、扣前金额、扣款、质保金扣留与核算备注，并拦截非法组合", async () => {
+    const { svc, tx } = fixture();
+    const draft = {
+      id: "s-ret",
+      contractKind: "downstream",
+      contractId: "contract",
+      state: "draft",
+      amountYuan: "9500.0000",
+      settlementCategory: "final",
+      grossAmountYuan: "10000.0000",
+      deductionAmountYuan: "500.0000",
+      retentionWithheldYuan: "475.0000",
+      retentionReleasedYuan: "0.0000",
+      payableAmountYuan: "9025.0000",
+      accountingNote: "完工扣款与5%质保金"
+    };
+    tx.$queryRaw.mockResolvedValueOnce([binding]).mockResolvedValueOnce([{ draft }]);
+    await expect(
+      svc.save("project", "staff", {
+        contractKind: "downstream",
+        contractId: "contract",
+        number: "JS-RET-01",
+        amountYuan: "9500",
+        fileIds: ["file"],
+        settlementCategory: "final",
+        grossAmountYuan: "10000",
+        deductionAmountYuan: "500",
+        retentionWithheldYuan: "475",
+        accountingNote: "  完工扣款与5%质保金  "
+      })
+    ).resolves.toEqual(draft);
+    expect(tx.$queryRaw).toHaveBeenNthCalledWith(
+      2,
+      expect.arrayContaining([expect.stringContaining("jg_save_signed_settlement_draft_v2")]),
+      "project",
+      "staff",
+      null,
+      null,
+      "downstream",
+      "contract",
+      "JS-RET-01",
+      "9500.0000",
+      '["file"]',
+      binding.expires,
+      expect.stringMatching(/^[a-f0-9]{64}$/),
+      JSON.stringify({
+        settlementCategory: "final",
+        grossAmountYuan: "10000.0000",
+        deductionAmountYuan: "500.0000",
+        retentionWithheldYuan: "475.0000",
+        accountingNote: "完工扣款与5%质保金"
+      })
+    );
+
+    // gross - deduction !== amount -> 400
+    await expect(
+      svc.save("project", "staff", {
+        contractKind: "downstream",
+        contractId: "contract",
+        number: "JS-BAD-1",
+        amountYuan: "9400",
+        grossAmountYuan: "10000",
+        deductionAmountYuan: "500"
+      })
+    ).rejects.toThrow("扣前金额减去扣款金额必须等于本期审定净额");
+
+    // 负向结算禁填扣款/质保金
+    await expect(
+      svc.save("project", "staff", {
+        contractKind: "downstream",
+        contractId: "contract",
+        number: "JS-BAD-2",
+        amountYuan: "-100",
+        retentionWithheldYuan: "10"
+      })
+    ).rejects.toThrow("负向冲减结算不能填写扣前金额、扣款或质保金扣留");
+
+    // 质保金 > 本期审定净额 -> 400
+    await expect(
+      svc.save("project", "staff", {
+        contractKind: "downstream",
+        contractId: "contract",
+        number: "JS-BAD-3",
+        amountYuan: "100",
+        retentionWithheldYuan: "100.01"
+      })
+    ).rejects.toThrow("质保金扣留金额不能大于本期审定金额");
+
+    // 对上合同禁填质保金
+    await expect(
+      svc.save("project", "staff", {
+        contractKind: "upward",
+        contractId: "upward-contract",
+        number: "JS-BAD-4",
+        amountYuan: "100",
+        retentionWithheldYuan: "5"
+      })
+    ).rejects.toThrow("对上合同结算不能扣留质保金");
+
+    // 负数扣款/质保金 -> 400
+    await expect(
+      svc.save("project", "staff", {
+        contractKind: "downstream",
+        contractId: "contract",
+        number: "JS-BAD-5",
+        amountYuan: "100",
+        deductionAmountYuan: "-5"
+      })
+    ).rejects.toBeInstanceOf(BadRequestException);
   });
 
   it("提交只调用绑定原草稿与修订号的定向入口，并返回正式累计和本单预计累计", async () => {

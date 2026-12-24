@@ -36,7 +36,9 @@ export interface AffiliateContractPaymentCapacitySnapshot {
   confirmedAffiliateSettlementFactsCents: bigint;
   confirmedSignedSettlementsYuan: Prisma.Decimal;
   confirmedSignedSettlementsCents: bigint;
+  confirmedSignedRetentionWithheldCents: bigint;
   totalConfirmedSettledCents: bigint;
+  totalConfirmedPayableCents: bigint;
   /** Cumulative confirmed actual payments by construction enterprise + proxy payments. */
   actualPaidCents: bigint;
   proxyPaidCents: bigint;
@@ -130,6 +132,9 @@ export async function loadAffiliateContractPaymentCapacity(
               id: true,
               number: true,
               amountYuan: true,
+              retentionWithheldYuan: true,
+              retentionReleasedYuan: true,
+              payableAmountYuan: true,
               confirmationNo: true,
               reviewedAt: true
             }
@@ -235,11 +240,27 @@ export async function loadAffiliateContractPaymentCapacity(
     (sum, item) => sum.plus(new decimal(item.amountYuan?.toString() ?? "0")),
     new decimal(0)
   );
+  const confirmedSignedPayableYuan = orderedSigned.reduce((sum, item) => {
+    if (item.payableAmountYuan !== null && item.payableAmountYuan !== undefined) {
+      return sum.plus(new decimal(item.payableAmountYuan.toString()));
+    }
+    const amount = new decimal(item.amountYuan?.toString() ?? "0");
+    const withheld = new decimal(item.retentionWithheldYuan?.toString() ?? "0");
+    const released = new decimal(item.retentionReleasedYuan?.toString() ?? "0");
+    return sum.plus(amount.minus(withheld).plus(released));
+  }, new decimal(0));
   const confirmedSignedSettlementsCents = settlementAmountYuanToCents(
     confirmedSignedSettlementsYuan
   );
+  const confirmedSignedPayableCents = settlementAmountYuanToCents(
+    confirmedSignedPayableYuan
+  );
+  const confirmedSignedRetentionWithheldCents =
+    confirmedSignedSettlementsCents - confirmedSignedPayableCents;
   const totalConfirmedSettledCents =
     confirmedAffiliateSettlementFactsCents + confirmedSignedSettlementsCents;
+  const totalConfirmedPayableCents =
+    confirmedAffiliateSettlementFactsCents + confirmedSignedPayableCents;
 
   const actualPaidCents = paymentFacts.reduce(
     (sum, row) => sum + signedFactAmount(row.amountCents, row.effectDirection),
@@ -271,7 +292,7 @@ export async function loadAffiliateContractPaymentCapacity(
 
   const totalOccupiedCents =
     actualPaidCents + proxyPaidCents + outstandingPaymentRequestCents;
-  const rawSettlementRemaining = totalConfirmedSettledCents - totalOccupiedCents;
+  const rawSettlementRemaining = totalConfirmedPayableCents - totalOccupiedCents;
   const remainingSettlementPayableCents =
     rawSettlementRemaining > 0n ? rawSettlementRemaining : 0n;
 
@@ -311,7 +332,9 @@ export async function loadAffiliateContractPaymentCapacity(
     confirmedAffiliateSettlementFactsCents,
     confirmedSignedSettlementsYuan,
     confirmedSignedSettlementsCents,
+    confirmedSignedRetentionWithheldCents,
     totalConfirmedSettledCents,
+    totalConfirmedPayableCents,
     actualPaidCents,
     proxyPaidCents,
     outstandingPaymentRequestCents,
@@ -333,12 +356,16 @@ export function assertAffiliateSettlementPaymentCapacity(
     );
   }
   if (requestedAmountCents > snapshot.remainingSettlementPayableCents) {
+    const retentionDetail =
+      snapshot.confirmedSignedRetentionWithheldCents > 0n
+        ? `，已扣留质保金 ${formatMoneyCentsAsYuan(snapshot.confirmedSignedRetentionWithheldCents)} 元，累计应付 ${formatMoneyCentsAsYuan(snapshot.totalConfirmedPayableCents)} 元`
+        : "";
     throw new BadRequestException(
       `施工企业付款需求超过当前表外合同累计可付余额，当前最多可${actionVerb} ${formatMoneyCentsAsYuan(
         snapshot.remainingSettlementPayableCents
       )} 元（累计已确认结算 ${formatMoneyCentsAsYuan(
         snapshot.totalConfirmedSettledCents
-      )} 元，已实付及代付 ${formatMoneyCentsAsYuan(
+      )} 元${retentionDetail}，已实付及代付 ${formatMoneyCentsAsYuan(
         snapshot.actualPaidCents + snapshot.proxyPaidCents
       )} 元，在途及已批待付占用 ${formatMoneyCentsAsYuan(
         snapshot.outstandingPaymentRequestCents
@@ -388,6 +415,8 @@ export function serializeAffiliateContractPaymentPreview(
     paymentSubjectType: "affiliate" as const,
     executionNotice: "施工企业直接付款需求（由施工企业对外支付，非我方出纳出款）",
     totalConfirmedSettledCents: moneyCentsToApi(snapshot.totalConfirmedSettledCents),
+    confirmedSignedRetentionWithheldCents: moneyCentsToApi(snapshot.confirmedSignedRetentionWithheldCents),
+    totalConfirmedPayableCents: moneyCentsToApi(snapshot.totalConfirmedPayableCents),
     actualPaidCents: moneyCentsToApi(snapshot.actualPaidCents),
     proxyPaidCents: moneyCentsToApi(snapshot.proxyPaidCents),
     outstandingPaymentRequestCents: moneyCentsToApi(snapshot.outstandingPaymentRequestCents),

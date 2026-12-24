@@ -14,7 +14,7 @@ import {
   readUploadedFileHeader,
   uploadMultipartPrivateFile
 } from "../file/uploaded-file";
-import { SignedContractSettlementService, signedContractKinds, type SignedContractKind } from "./signed-contract-settlement.service";
+import { SignedContractSettlementService, signedContractKinds, signedSettlementCategories, type SignedContractKind, type SignedSettlementCategory } from "./signed-contract-settlement.service";
 
 class SignedContractIdentityDto {
   @IsIn(signedContractKinds, { message: "请选择可登记的合同类别" })
@@ -43,6 +43,30 @@ class SaveSignedSettlementDto extends SignedContractIdentityDto {
   @IsString({ each: true, message: "已签附件编号格式不正确" })
   @MaxLength(128, { each: true, message: "已签附件编号过长" })
   fileIds?: string[];
+
+  @ValidateIf((_object, value) => value !== undefined && value !== null && value !== "")
+  @IsIn(signedSettlementCategories, { message: "结算分类只能是进度结算或最终结算" })
+  settlementCategory?: SignedSettlementCategory | null;
+
+  @ValidateIf((_object, value) => value !== undefined && value !== null)
+  @IsString({ message: "送审/扣前金额格式不正确" })
+  @MaxLength(32, { message: "送审/扣前金额过长" })
+  grossAmountYuan?: string | null;
+
+  @ValidateIf((_object, value) => value !== undefined && value !== null)
+  @IsString({ message: "扣款金额格式不正确" })
+  @MaxLength(32, { message: "扣款金额过长" })
+  deductionAmountYuan?: string | null;
+
+  @ValidateIf((_object, value) => value !== undefined && value !== null)
+  @IsString({ message: "质保金扣留金额格式不正确" })
+  @MaxLength(32, { message: "质保金扣留金额过长" })
+  retentionWithheldYuan?: string | null;
+
+  @ValidateIf((_object, value) => value !== undefined && value !== null)
+  @IsString({ message: "核算备注必须是文字" })
+  @MaxLength(1000, { message: "核算备注不能超过1000个字符" })
+  accountingNote?: string | null;
 }
 
 class UpdateSignedSettlementDto extends SaveSignedSettlementDto {

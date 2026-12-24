@@ -5,7 +5,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const runtime = vi.hoisted(() => ({
   route: { query: {} as Record<string, string> },
   mounted: [] as Array<() => unknown>,
-  fetchProjects: vi.fn()
+  fetchProjects: vi.fn(),
+  saveSignedSettlement: vi.fn(),
+  fetchSignedSettlements: vi.fn()
 }));
 
 vi.mock("vue", async (original) => ({
@@ -26,6 +28,11 @@ vi.mock("../../api/core-flow-read.api", () => ({
   fetchProjects: runtime.fetchProjects,
   saveBlob: vi.fn()
 }));
+vi.mock("../../api/signed-contract-settlement.api", async (original) => ({
+  ...(await original<typeof import("../../api/signed-contract-settlement.api")>()),
+  saveSignedSettlement: runtime.saveSignedSettlement,
+  fetchSignedSettlements: runtime.fetchSignedSettlements
+}));
 
 import SignedContractSettlementPage from "./SignedContractSettlementPage.vue";
 
@@ -37,14 +44,21 @@ const page = readFileSync(
 type Ref<T> = { value: T };
 type SignedSettlementBindings = {
   projectId: Ref<string>;
+  contracts: Ref<Array<{ kind: "downstream" | "outside_fact" | "upward"; id: string; label: string; relationship: "inside" | "outside" | "upward" }>>;
+  number: Ref<string>;
   amount: Ref<string>;
   amountValidationError: Ref<string>;
+  accountingValidationError: Ref<string>;
+  formValidationError: Ref<string>;
+  computedNetFormulaDisplay: Ref<string>;
+  computedPayableDisplay: Ref<string>;
   expectedYuan: Ref<string>;
   contractKey: Ref<string>;
   switchConfirmVisible: Ref<boolean>;
   switchConfirmMode: Ref<"project" | "contract" | null>;
   auxExpanded: Ref<boolean>;
   settlementCategory: Ref<"progress" | "final">;
+  grossAmountYuan: Ref<string>;
   deductionAmountYuan: Ref<string>;
   retentionAmountYuan: Ref<string>;
   auxDetailNote: Ref<string>;
@@ -52,12 +66,14 @@ type SignedSettlementBindings = {
   changeProject: () => unknown;
   handleContractChange: () => unknown;
   confirmPendingSwitch: () => Promise<void>;
+  save: (submit: boolean) => Promise<void>;
   show: (row: Record<string, unknown>) => void;
+  formatSettlementRecordSummary: (row: Record<string, unknown>) => string;
   hasUnsavedSettlementDraft: Ref<boolean>;
   isSavedAttachment: (fileId: string) => boolean;
   attachments: Ref<Array<{ fileId: string; originalName: string; mimeType: string }>>;
   selected: Ref<Record<string, unknown> | undefined>;
-  overview: Ref<{ canRegister: boolean } | undefined>;
+  overview: Ref<{ canRegister: boolean; confirmedYuan?: string; retentionWithheldYuan?: string; payableYuan?: string } | undefined>;
 };
 
 function setupPage() {
@@ -78,6 +94,9 @@ describe("SignedContractSettlementPage UX polish", () => {
     runtime.mounted.length = 0;
     runtime.fetchProjects.mockReset();
     runtime.fetchProjects.mockResolvedValue([]);
+    runtime.saveSignedSettlement.mockReset();
+    runtime.fetchSignedSettlements.mockReset();
+    runtime.fetchSignedSettlements.mockResolvedValue([]);
   });
 
   it("guides users clearly before a project or contract is selected", () => {
@@ -228,15 +247,111 @@ describe("SignedContractSettlementPage UX polish", () => {
     scope.stop();
   });
 
-  it("provides collapsible category/deduction/retention calculation and lightweight invoice slot card", () => {
-    expect(page).toContain("结算分类与扣款/质保金本机试算（仅本地复制，不入库）");
+  it("persists category/gross/deduction/retention/accountingNote formally and removes local-only disclaimer", async () => {
+    expect(page).not.toContain("仅本地复制，不入库");
+    expect(page).toContain("结算分类、扣款与质保金扣留（随结算单正式入库）");
     expect(page).toContain("进度结算");
-    expect(page).toContain("完工结算");
+    expect(page).toContain("最终结算");
+    expect(page).toContain("送审/扣前金额（元，选填）");
     expect(page).toContain("扣款金额（元，选填）");
     expect(page).toContain("质保金扣留（元，选填）");
-    expect(page).toContain("不影响已签结算原本的必填要求。");
-    expect(page).toContain("taxRatePercent: \"\"");
     expect(page).toContain("<JgInvoiceSlotCard");
+
+    const { bindings, scope } = setupPage();
+    bindings.projectId.value = "proj-1";
+    bindings.contracts.value = [
+      { kind: "downstream", id: "con-1", label: "HT-001", relationship: "inside" },
+      { kind: "upward", id: "con-up", label: "HT-UP-001", relationship: "upward" }
+    ];
+    bindings.contractKey.value = "downstream:con-1";
+    bindings.overview.value = { canRegister: true, confirmedYuan: "1000.0000" };
+    bindings.number.value = "JS-2026-09";
+    bindings.settlementCategory.value = "final";
+    // Exact BigInt decimal calculation: 10000.1234 - 500.0234 = 9500.1000; 9500.1000 - 475.0050 = 9025.0950
+    bindings.grossAmountYuan.value = "10000.1234";
+    bindings.deductionAmountYuan.value = "500.0234";
+    await Promise.resolve();
+    expect(bindings.amount.value).toBe("9500.10");
+    bindings.retentionAmountYuan.value = "475.0050";
+    bindings.auxDetailNote.value = "5% 质保金扣留";
+
+    expect(bindings.formValidationError.value).toBe("");
+    expect(bindings.computedNetFormulaDisplay.value).toContain("¥10,000.1234");
+    expect(bindings.computedPayableDisplay.value).toBe("¥9,025.0950");
+
+    runtime.saveSignedSettlement.mockResolvedValueOnce({
+      id: "s-saved",
+      contractKind: "downstream",
+      contractId: "con-1",
+      number: "JS-2026-09",
+      amountYuan: "9500.1000",
+      settlementCategory: "final",
+      grossAmountYuan: "10000.1234",
+      deductionAmountYuan: "500.0234",
+      retentionWithheldYuan: "475.0050",
+      retentionReleasedYuan: "0.0000",
+      payableAmountYuan: "9025.0950",
+      accountingNote: "5% 质保金扣留",
+      state: "draft",
+      revision: 1,
+      reviewReason: null,
+      attachments: [],
+      canUpdate: true,
+      canReview: false,
+      canReadAttachments: true,
+      selfReview: true
+    });
+
+    await bindings.save(false);
+    expect(runtime.saveSignedSettlement).toHaveBeenCalledWith(
+      "proj-1",
+      expect.objectContaining({
+        contractKind: "downstream",
+        contractId: "con-1",
+        number: "JS-2026-09",
+        amountYuan: "9500.10",
+        settlementCategory: "final",
+        grossAmountYuan: "10000.1234",
+        deductionAmountYuan: "500.0234",
+        retentionWithheldYuan: "475.0050",
+        accountingNote: "5% 质保金扣留"
+      }),
+      undefined
+    );
+
+    // Draft echo restores saved accounting fields and expands the section
+    expect(bindings.auxExpanded.value).toBe(true);
+    expect(bindings.settlementCategory.value).toBe("final");
+    expect(bindings.grossAmountYuan.value).toBe("10000.1234");
+    expect(bindings.deductionAmountYuan.value).toBe("500.0234");
+    expect(bindings.retentionAmountYuan.value).toBe("475.0050");
+    expect(bindings.auxDetailNote.value).toBe("5% 质保金扣留");
+    expect(bindings.hasUnsavedSettlementDraft.value).toBe(false);
+
+    // Record summary displays deduction, retention, and payable clearly
+    const summary = bindings.formatSettlementRecordSummary(bindings.selected.value!);
+    expect(summary).toContain("最终结算");
+    expect(summary).toContain("扣款");
+    expect(summary).toContain("质保金");
+    expect(summary).toContain("应付");
+
+    // Validation: retention > amount is blocked; negative settlement forbids retention
+    bindings.retentionAmountYuan.value = "99999.00";
+    expect(bindings.accountingValidationError.value).toContain("质保金扣留金额不能大于本期审定金额");
+
+    bindings.grossAmountYuan.value = "";
+    bindings.deductionAmountYuan.value = "";
+    bindings.retentionAmountYuan.value = "10.00";
+    bindings.amount.value = "-50.00";
+    expect(bindings.accountingValidationError.value).toContain("负向冲减结算不能填写");
+
+    // Upward contract blocks retention
+    bindings.amount.value = "100.00";
+    bindings.contractKey.value = "upward:con-up";
+    bindings.retentionAmountYuan.value = "10.00";
+    expect(bindings.accountingValidationError.value).toContain("对上合同结算不能扣留质保金");
+
+    scope.stop();
   });
 
   it("avoids duplicate reject reason errors and stale info alerts alongside errors", () => {

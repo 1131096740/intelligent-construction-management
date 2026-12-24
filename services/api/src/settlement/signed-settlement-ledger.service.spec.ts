@@ -295,4 +295,91 @@ describe("SignedSettlementLedgerService", () => {
       targetLabel: "已签结算台账（1 行）"
     });
   });
+
+  it("exposes and exports numeric deduction, retention withheld, and payable amount columns with totals", async () => {
+    const richSettlements = [
+      {
+        ...settlements[0]!,
+        settlementCategory: "final",
+        grossAmountYuan: new Prisma.Decimal("110.0000"),
+        deductionAmountYuan: new Prisma.Decimal("10.0000"),
+        amountYuan: new Prisma.Decimal("100.0000"),
+        retentionWithheldYuan: new Prisma.Decimal("5.0000"),
+        retentionReleasedYuan: new Prisma.Decimal("0.0000"),
+        payableAmountYuan: new Prisma.Decimal("95.0000"),
+        accountingNote: "质保期两年"
+      },
+      {
+        // Legacy row: retention=0, payableAmountYuan=null -> payable equals amountYuan
+        ...settlements[1]!,
+        settlementCategory: null,
+        grossAmountYuan: null,
+        deductionAmountYuan: new Prisma.Decimal("0.0000"),
+        retentionWithheldYuan: new Prisma.Decimal("0.0000"),
+        retentionReleasedYuan: new Prisma.Decimal("0.0000"),
+        payableAmountYuan: null,
+        accountingNote: null
+      }
+    ];
+    const prisma = {
+      signedContractSettlement: { findMany: jest.fn().mockResolvedValue(richSettlements) },
+      project: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "project-a", name: "总部综合楼" },
+          { id: "project-b", name: "数据中心" }
+        ])
+      },
+      user: { findMany: jest.fn().mockResolvedValue([{ id: "reviewer-1", name: "合同部主管" }]) }
+    };
+    const visibility = {
+      effectiveRoleKeysByProject: jest.fn().mockResolvedValue(
+        new Map([
+          ["project-a", ["contract_director"]],
+          ["project-b", ["contract_director"]]
+        ])
+      )
+    };
+    const service = new SignedSettlementLedgerService(
+      prisma as never,
+      visibility as never,
+      { record: jest.fn().mockResolvedValue(undefined) } as never
+    );
+
+    const page = await service.list(["project-a", "project-b"], "director");
+    expect(page.rows[0]).toMatchObject({
+      settlementCategory: "final",
+      settlementCategoryLabel: "最终结算",
+      grossAmountYuan: "110.0000",
+      deductionAmountYuan: "10.0000",
+      amountYuan: "100.0000",
+      retentionWithheldYuan: "5.0000",
+      payableAmountYuan: "95.0000",
+      accountingNote: "质保期两年"
+    });
+    expect(page.rows[1]).toMatchObject({
+      deductionAmountYuan: "0.0000",
+      retentionWithheldYuan: "0.0000",
+      payableAmountYuan: "25.5000"
+    });
+    expect(page.summary).toMatchObject({
+      totalAmountYuan: "125.5000",
+      totalDeductionYuan: "10.0000",
+      totalRetentionWithheldYuan: "5.0000",
+      totalPayableYuan: "120.5000"
+    });
+
+    const sheet = await workbookOf(
+      (await service.exportLedger(["project-a", "project-b"], "director")).buffer
+    );
+    const headers = (sheet.getRow(1).values as unknown[]).slice(1);
+    const col = (header: string) => headers.indexOf(header) + 1;
+    expect(sheet.getRow(2).getCell(col("扣款金额（元）")).value).toBe(10);
+    expect(sheet.getRow(2).getCell(col("质保金扣留（元）")).value).toBe(5);
+    expect(sheet.getRow(2).getCell(col("应付金额（元）")).value).toBe(95);
+    expect(sheet.getRow(2).getCell(col("应付金额（元）")).numFmt).toBe("#,##0.0000");
+    // Totals row (row 4)
+    expect(sheet.getRow(4).getCell(col("扣款金额（元）")).value).toBe(10);
+    expect(sheet.getRow(4).getCell(col("质保金扣留（元）")).value).toBe(5);
+    expect(sheet.getRow(4).getCell(col("应付金额（元）")).value).toBe(120.5);
+  });
 });

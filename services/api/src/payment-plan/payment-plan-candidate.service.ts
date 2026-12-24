@@ -224,6 +224,9 @@ export class PaymentPlanCandidateService {
           contractId: true,
           number: true,
           amountYuan: true,
+          retentionWithheldYuan: true,
+          retentionReleasedYuan: true,
+          payableAmountYuan: true,
           confirmationNo: true,
           reviewedAt: true
         }
@@ -574,14 +577,29 @@ export class PaymentPlanCandidateService {
         ordinaryPayableCents += payable;
       }
 
-      let signedSettledCents = 0n;
+      let signedSettledYuan = new Prisma.Decimal(0);
+      let signedPayableYuan = new Prisma.Decimal(0);
       for (const ss of contractSignedSettlements) {
         const code =
           ss.number?.trim() || `YSJS-${ss.confirmationNo?.toString() ?? ss.id.slice(0, 6)}`;
         if (seenSettlementCodes.has(code)) continue;
         seenSettlementCodes.add(code);
-        signedSettledCents += ss.amountYuan ? settlementAmountYuanToCents(ss.amountYuan) : 0n;
+        if (ss.amountYuan !== null && ss.amountYuan !== undefined) {
+          const amount = new Prisma.Decimal(ss.amountYuan.toString());
+          signedSettledYuan = signedSettledYuan.plus(amount);
+          if (ss.payableAmountYuan !== null && ss.payableAmountYuan !== undefined) {
+            signedPayableYuan = signedPayableYuan.plus(
+              new Prisma.Decimal(ss.payableAmountYuan.toString())
+            );
+          } else {
+            const withheld = new Prisma.Decimal(ss.retentionWithheldYuan?.toString() ?? "0");
+            const released = new Prisma.Decimal(ss.retentionReleasedYuan?.toString() ?? "0");
+            signedPayableYuan = signedPayableYuan.plus(amount.minus(withheld).plus(released));
+          }
+        }
       }
+      const signedSettledCents = settlementAmountYuanToCents(signedSettledYuan);
+      const signedPayableCents = settlementAmountYuanToCents(signedPayableYuan);
 
       const openingGrossCents = hasOpeningTakeoverSettlement
         ? openingTakeoverSettlements.reduce(
@@ -594,7 +612,7 @@ export class PaymentPlanCandidateService {
         : historicalSettledCents;
 
       const settledAmountCents = openingGrossCents + ordinaryGrossSettledCents + signedSettledCents;
-      const payableAmountCents = openingPayableCents + ordinaryPayableCents + signedSettledCents;
+      const payableAmountCents = openingPayableCents + ordinaryPayableCents + signedPayableCents;
 
       const paidFromRequestsCents = contractRequests.reduce(
         (sum, pr) => sum + pr.paidAmountCents,
@@ -867,6 +885,9 @@ export class PaymentPlanCandidateService {
             contractId: true,
             number: true,
             amountYuan: true,
+            retentionWithheldYuan: true,
+            retentionReleasedYuan: true,
+            payableAmountYuan: true,
             confirmationNo: true,
             reviewedAt: true
           }
@@ -961,15 +982,32 @@ export class PaymentPlanCandidateService {
       );
       const ledgerSettlementFacts = settlementsByLedger.get(ledgerId) ?? [];
 
-      const signedSettledCents = ledgerSignedSettlements.reduce(
-        (sum, ss) => sum + (ss.amountYuan ? settlementAmountYuanToCents(ss.amountYuan) : 0n),
-        0n
-      );
+      let signedSettledYuan = new Prisma.Decimal(0);
+      let signedPayableYuan = new Prisma.Decimal(0);
+      for (const ss of ledgerSignedSettlements) {
+        if (ss.amountYuan !== null && ss.amountYuan !== undefined) {
+          const amount = new Prisma.Decimal(ss.amountYuan.toString());
+          signedSettledYuan = signedSettledYuan.plus(amount);
+          if (ss.payableAmountYuan !== null && ss.payableAmountYuan !== undefined) {
+            signedPayableYuan = signedPayableYuan.plus(
+              new Prisma.Decimal(ss.payableAmountYuan.toString())
+            );
+          } else {
+            const withheld = new Prisma.Decimal(ss.retentionWithheldYuan?.toString() ?? "0");
+            const released = new Prisma.Decimal(ss.retentionReleasedYuan?.toString() ?? "0");
+            signedPayableYuan = signedPayableYuan.plus(amount.minus(withheld).plus(released));
+          }
+        }
+      }
+      const signedSettledCents = settlementAmountYuanToCents(signedSettledYuan);
+      const signedPayableCents = settlementAmountYuanToCents(signedPayableYuan);
       const factSettledCents = ledgerSettlementFacts.reduce(
         (sum, sf) => sum + (sf.effectDirection === "decrease" ? -sf.amountCents : sf.amountCents),
         0n
       );
-      const settledAmountCents = signedSettledCents + (factSettledCents > 0n ? factSettledCents : 0n);
+      const positiveFactSettledCents = factSettledCents > 0n ? factSettledCents : 0n;
+      const settledAmountCents = signedSettledCents + positiveFactSettledCents;
+      const payableAmountCents = signedPayableCents + positiveFactSettledCents;
 
       const paidAmountCents = paidByLedger.get(ledgerId) ?? 0n;
       const inTransitAmountCents = inTransitByLedger.get(ledgerId) ?? 0n;
@@ -1003,7 +1041,7 @@ export class PaymentPlanCandidateService {
           ? 0n
           : contractAmountCents - paidAmountCents - inTransitAmountCents;
       } else {
-        maxPayableCents = settledAmountCents - paidAmountCents - inTransitAmountCents;
+        maxPayableCents = payableAmountCents - paidAmountCents - inTransitAmountCents;
       }
       if (maxPayableCents < 0n) maxPayableCents = 0n;
 
@@ -1024,7 +1062,7 @@ export class PaymentPlanCandidateService {
         affiliateSettlementFactId,
         contractAmountCents: contractAmountCents.toString(),
         settledAmountCents: settledAmountCents.toString(),
-        payableAmountCents: settledAmountCents.toString(),
+        payableAmountCents: payableAmountCents.toString(),
         paidAmountCents: paidAmountCents.toString(),
         inTransitAmountCents: inTransitAmountCents.toString(),
         maxPayableCents: maxPayableCents.toString(),
