@@ -5,6 +5,7 @@ import {
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import type { AuditService } from "../audit/audit.service";
+import { formatMoneyCentsAsPlainYuan } from "../money/decimal-money";
 
 export const MAX_MERGED_PROCUREMENT_LINKS = 20;
 
@@ -1499,7 +1500,7 @@ export async function loadLinkedProcurementsForClaims(
           ver?.estimatedTotalAmount != null
             ? ver.estimatedTotalAmount.toString()
             : ver?.totalAmountCents != null
-              ? (Number(ver.totalAmountCents) / 100).toFixed(2)
+              ? formatMoneyCentsAsPlainYuan(ver.totalAmountCents)
               : null;
         arr.push({
           linkId: link.id,

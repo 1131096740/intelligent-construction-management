@@ -197,21 +197,26 @@ export class ExpenseClaimApprovalOperatingSourceAdapter
       return positiveSourceAmount(requiredJsonText(line, "amountYuan", "报销费用明细")) !==
         businessAmountFromLegacyCents(requiredJsonMoney(line, "amountCents", "报销费用明细"));
     }) ? exactHeader : null;
+    const effectivePayableCents =
+      claimType === "incidental_expense" && payableCents > amountCents
+        ? amountCents
+        : payableCents;
     if ((exactAmountYuan === null && amountCents <= 0n) ||
       (exactHeader !== null && businessAmountToLegacyCents(exactHeader) !== amountCents.toString()) ||
-      payableCents < 0n || payableCents > amountCents) {
+      payableCents < 0n ||
+      (claimType !== "incidental_expense" && payableCents > amountCents)) {
       throw new BadRequestException("费用确认金额或待付金额不正确");
     }
     const impacts = batchLinked ? []
       : claimType === "reimbursement"
         ? reimbursementCostImpacts(snapshot, source, company, amountCents, exactAmountYuan)
         : incidentalCostImpacts(snapshot, source, company, amountCents);
-    if (payableCents > 0n) {
+    if (effectivePayableCents > 0n) {
       impacts.push({
         idempotencyKey: `${snapshot.sourceType}:${snapshot.sourceBusinessId}:payable`,
         sourceImpactKey: "payable_increase",
         impactKind: "payable_increase",
-        ...expenseOperatingMoney(payableCents, exactAmountYuan ? businessAmountFromLegacyCents(payableCents) : null),
+        ...expenseOperatingMoney(effectivePayableCents, exactAmountYuan ? businessAmountFromLegacyCents(effectivePayableCents) : null),
         direction: "increase",
         subjectRole: "payee",
         subject: payee,
@@ -318,7 +323,11 @@ export class ExpenseClaimApprovalOperatingSourceAdapter
         payeeNameSnapshot: row.payeeNameSnapshot,
         requestedAmountCents: row.requestedAmountCents.toString(),
         ...(row.requestedAmountYuan == null ? {} : { requestedAmountYuan: row.requestedAmountYuan.toFixed(4) }),
-        companyPayableAmountCents: row.companyPayableAmountCents.toString(),
+        // 零星费用/无合同直接付款审批通过时应付等于原批准金额；事后财务更正另行追加 correction 事实，重放原审批事实时应保持原批准口径
+        companyPayableAmountCents:
+          row.claimType === "incidental_expense"
+            ? row.requestedAmountCents.toString()
+            : row.companyPayableAmountCents.toString(),
         approvedAt: row.approvedAt.toISOString(),
         confirmedByUserId: confirmation.actorUserId,
         confirmedAt: confirmation.createdAt.toISOString(),
@@ -356,7 +365,10 @@ export class ExpenseClaimPaymentExecutionOperatingSourceAdapter
     });
     if (!claims.length) return [];
     const rows = await tx.expenseClaimPaymentExecution.findMany({
-      where: { expenseClaimId: { in: claims.map((claim) => claim.id) } },
+      where: {
+        expenseClaimId: { in: claims.map((claim) => claim.id) },
+        status: "confirmed"
+      },
       include: { paymentBatch: { select: { id: true, code: true, voucherFileId: true } } },
       orderBy: [{ paidAt: "asc" }, { id: "asc" }]
     });
@@ -373,7 +385,7 @@ export class ExpenseClaimPaymentExecutionOperatingSourceAdapter
       where: { id: locator.sourceBusinessId },
       include: { paymentBatch: { select: { id: true, code: true, voucherFileId: true } } }
     });
-    if (!row) return null;
+    if (!row || (row.status !== undefined && row.status !== "confirmed")) return null;
     const claim = await tx.expenseClaim.findUnique({
       where: { id: row.expenseClaimId },
       select: expenseClaimPaymentSelect()

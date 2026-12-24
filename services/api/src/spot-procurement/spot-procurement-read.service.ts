@@ -927,10 +927,21 @@ export class SpotProcurementReadService {
                 ? "只有原采购发起人、经办人、物资岗或综合部可以发起关联垫付报销"
                 : null;
     const canAdvanceReimburse = advanceReimburseBlockedReason === null;
-    const mergedReimbursementClaim =
-      visibleActiveAdvanceClaims.find((claim) => claim.viaProcurementLink) ??
-      visibleActiveAdvanceClaims[0] ??
-      null;
+    const mergedReimbursementClaim = selectPrimaryMergedReimbursement(
+      visibleActiveAdvanceClaims
+    );
+    const mergedReimbursements = visibleActiveAdvanceClaims.map((claim) => ({
+      claimId: claim.id,
+      claimCode: claim.code,
+      claimStatus: claim.status,
+      applicantName: claim.applicantNameSnapshot,
+      payeeName: claim.payeeNameSnapshot ?? claim.applicantNameSnapshot,
+      totalAmountCents: claim.requestedAmountCents.toString(),
+      fundedAmountCents: (claim.fundedAmountCents ?? 0n).toString(),
+      linkedProcurementCount: claim.linkedProcurementCount,
+      linkedProcurementCodes: claim.linkedProcurementCodes,
+      isMergedReimbursement: claim.linkedProcurementCount > 1
+    }));
     const accessiblePayments = allPayments.filter((payment) =>
       accessiblePaymentIds.has(payment.id)
     );
@@ -1115,13 +1126,17 @@ export class SpotProcurementReadService {
         )
       : futureUnavailable();
 
+    const refundByPaymentId = sumRefundsByPaymentId(refunds);
     const settlementSummary = summarizeProcurementSettlement({
       estimatedTotalAmount: currentVersion.estimatedTotalAmount,
       approvedAmountCents: procurement.approvedAmountCents,
       lines,
-      payments: accessiblePayments,
+      payments: allPayments,
+      draftPayments: accessiblePayments,
       actualPaidByPaymentId,
-      linkedClaims: visibleAdvanceClaims
+      refundByPaymentId,
+      linkedClaims: linkedAdvanceClaims,
+      draftLinkedClaims: visibleAdvanceClaims
     });
     const detailPurchaseTask = this.purchaseTask(
       procurement.status,
@@ -1240,11 +1255,13 @@ export class SpotProcurementReadService {
               mergedReimbursementClaim.payeeNameSnapshot ??
               mergedReimbursementClaim.applicantNameSnapshot,
             totalAmountCents: mergedReimbursementClaim.requestedAmountCents.toString(),
+            fundedAmountCents: (mergedReimbursementClaim.fundedAmountCents ?? 0n).toString(),
             linkedProcurementCount: mergedReimbursementClaim.linkedProcurementCount,
             linkedProcurementCodes: mergedReimbursementClaim.linkedProcurementCodes,
             isMergedReimbursement: mergedReimbursementClaim.linkedProcurementCount > 1
           }
         : null,
+      mergedReimbursements,
       invoiceAttachments,
       closeAttachments,
       advanceReimbursements: visibleAdvanceClaims.map((claim) => ({
@@ -2478,6 +2495,7 @@ export class SpotProcurementReadService {
         typeof (this.prisma as { expenseClaimProcurementLink?: { findMany?: unknown } }).expenseClaimProcurementLink?.findMany === "function"
           ? this.prisma.expenseClaimProcurementLink.findMany({
               where: { spotProcurementId: { in: procurementIds }, isActive: true },
+              orderBy: [{ createdAt: "asc" }, { id: "asc" }],
               select: {
                 spotProcurementId: true,
                 expenseClaimId: true,
@@ -2489,7 +2507,9 @@ export class SpotProcurementReadService {
                     handledByUserId: true,
                     applicantNameSnapshot: true,
                     payeeNameSnapshot: true,
-                    requestedAmountCents: true
+                    requestedAmountCents: true,
+                    fundedAmountCents: true,
+                    createdAt: true
                   }
                 }
               }
@@ -2502,6 +2522,7 @@ export class SpotProcurementReadService {
                 voidedAt: null,
                 status: { notIn: ["rejected", "voided", "withdrawn"] }
               },
+              orderBy: [{ createdAt: "asc" }, { id: "asc" }],
               select: {
                 id: true,
                 code: true,
@@ -2510,7 +2531,9 @@ export class SpotProcurementReadService {
                 spotProcurementId: true,
                 applicantNameSnapshot: true,
                 payeeNameSnapshot: true,
-                requestedAmountCents: true
+                requestedAmountCents: true,
+                fundedAmountCents: true,
+                createdAt: true
               }
             })
           : Promise.resolve([]),
@@ -2557,57 +2580,67 @@ export class SpotProcurementReadService {
         (listLinkedCountByClaimId.get(s.expenseClaimId) ?? 0) + 1
       );
     }
-    const activeLinkBySpotId = new Map(
-      activeProcurementLinks
-        .filter(
-          (l): l is typeof l & { spotProcurementId: string } =>
-            Boolean(l.spotProcurementId) &&
-            (l.expenseClaim.status !== "draft" || l.expenseClaim.handledByUserId === actorUserId)
-        )
-        .map((l) => [l.spotProcurementId, l])
-    );
-    const activeClaimsBySpotId = new Map<
-      string,
-      Array<{
-        id: string;
-        status: string;
-        handledByUserId?: string;
-        requestedAmountCents: bigint;
-        linkedProcurementCount: number;
-      }>
-    >();
-    const addSpotListClaim = (
-      spotId: string,
-      claim: {
-        id: string;
-        status: string;
-        requestedAmountCents: bigint;
-        linkedProcurementCount: number;
-      }
-    ) => {
-      const bucket = activeClaimsBySpotId.get(spotId) ?? [];
-      if (!bucket.some((item) => item.id === claim.id)) {
-        bucket.push(claim);
-        activeClaimsBySpotId.set(spotId, bucket);
-      }
+    type SpotListClaimRecord = {
+      id: string;
+      code: string;
+      status: string;
+      handledByUserId?: string;
+      applicantNameSnapshot: string;
+      payeeNameSnapshot: string | null;
+      requestedAmountCents: bigint;
+      fundedAmountCents: bigint;
+      linkedProcurementCount: number;
+      viaProcurementLink: boolean;
+      createdAtMs: number;
     };
-    for (const link of activeProcurementLinks) {
-      if (!link.spotProcurementId) continue;
-      addSpotListClaim(link.spotProcurementId, {
-        id: link.expenseClaim.id,
-        status: link.expenseClaim.status,
-        requestedAmountCents: link.expenseClaim.requestedAmountCents,
-        linkedProcurementCount: listLinkedCountByClaimId.get(link.expenseClaim.id) ?? 1
-      });
-    }
+    const activeClaimsBySpotId = new Map<string, SpotListClaimRecord[]>();
+    const addSpotListClaim = (spotId: string, claim: SpotListClaimRecord) => {
+      const bucket = activeClaimsBySpotId.get(spotId) ?? [];
+      const existingIndex = bucket.findIndex((item) => item.id === claim.id);
+      if (existingIndex === -1) {
+        bucket.push(claim);
+      } else if (claim.viaProcurementLink && !bucket[existingIndex]!.viaProcurementLink) {
+        bucket[existingIndex] = claim;
+      }
+      activeClaimsBySpotId.set(spotId, bucket);
+    };
     for (const claim of activeLegacyClaims) {
       if (!claim.spotProcurementId) continue;
       addSpotListClaim(claim.spotProcurementId, {
         id: claim.id,
+        code: claim.code,
         status: claim.status,
+        handledByUserId: claim.handledByUserId,
+        applicantNameSnapshot: claim.applicantNameSnapshot,
+        payeeNameSnapshot: claim.payeeNameSnapshot ?? null,
         requestedAmountCents: claim.requestedAmountCents,
-        linkedProcurementCount: 1
+        fundedAmountCents: claim.fundedAmountCents ?? 0n,
+        linkedProcurementCount: 1,
+        viaProcurementLink: false,
+        createdAtMs: claim.createdAt instanceof Date ? claim.createdAt.getTime() : 0
       });
+    }
+    for (const link of activeProcurementLinks) {
+      if (!link.spotProcurementId) continue;
+      addSpotListClaim(link.spotProcurementId, {
+        id: link.expenseClaim.id,
+        code: link.expenseClaim.code,
+        status: link.expenseClaim.status,
+        handledByUserId: link.expenseClaim.handledByUserId,
+        applicantNameSnapshot: link.expenseClaim.applicantNameSnapshot,
+        payeeNameSnapshot: link.expenseClaim.payeeNameSnapshot ?? null,
+        requestedAmountCents: link.expenseClaim.requestedAmountCents,
+        fundedAmountCents: link.expenseClaim.fundedAmountCents ?? 0n,
+        linkedProcurementCount: listLinkedCountByClaimId.get(link.expenseClaim.id) ?? 1,
+        viaProcurementLink: true,
+        createdAtMs:
+          link.expenseClaim.createdAt instanceof Date
+            ? link.expenseClaim.createdAt.getTime()
+            : 0
+      });
+    }
+    for (const bucket of activeClaimsBySpotId.values()) {
+      bucket.sort((a, b) => a.createdAtMs - b.createdAtMs || a.id.localeCompare(b.id));
     }
     const activeBatchSpotIds = new Set(activeBatches.map((b) => b.procurementId));
     const delegations = receipts.length
@@ -2738,18 +2771,41 @@ export class SpotProcurementReadService {
         : null;
       const receiptResponsibleUserId =
         receipt?.handlerUserId ?? row.handlerUserId;
-      const activeLink = activeLinkBySpotId.get(row.id);
       const hasActiveBatch = activeBatchSpotIds.has(row.id);
-      const rowClaims = (activeClaimsBySpotId.get(row.id) ?? []).filter(
+      const allRowClaims = activeClaimsBySpotId.get(row.id) ?? [];
+      const rowClaims = allRowClaims.filter(
         (claim) => claim.status !== "draft" || claim.handledByUserId === actorUserId
+      );
+      const visibleActiveRowClaims = rowClaims.filter(
+        (claim) => !["rejected", "voided", "withdrawn", "abandoned"].includes(claim.status)
+      );
+      const rowPrimaryMergedClaim = selectPrimaryMergedReimbursement(
+        visibleActiveRowClaims
+      );
+      const rowMergedReimbursements = visibleActiveRowClaims.map((claim) => ({
+        claimId: claim.id,
+        claimCode: claim.code,
+        claimStatus: claim.status,
+        applicantName: claim.applicantNameSnapshot,
+        payeeName: claim.payeeNameSnapshot ?? claim.applicantNameSnapshot,
+        totalAmountCents: claim.requestedAmountCents.toString(),
+        fundedAmountCents: claim.fundedAmountCents.toString(),
+        linkedProcurementCount: claim.linkedProcurementCount,
+        isMergedReimbursement: claim.linkedProcurementCount > 1
+      }));
+      const rowRefundByPaymentId = sumRefundsByPaymentId(
+        refunds.filter((refund) => refund.procurementId === row.id)
       );
       const rowSettlementSummary = summarizeProcurementSettlement({
         estimatedTotalAmount: version.estimatedTotalAmount,
         approvedAmountCents: row.approvedAmountCents,
         lines: rowLines,
-        payments: visiblePayments,
+        payments: allRowPayments,
+        draftPayments: visiblePayments,
         actualPaidByPaymentId,
-        linkedClaims: rowClaims
+        refundByPaymentId: rowRefundByPaymentId,
+        linkedClaims: allRowClaims,
+        draftLinkedClaims: rowClaims
       });
       const rowRoleKeys = purchaseRoles.get(row.projectId) ?? [];
       const rowCanInitiateAdvanceReimburse =
@@ -2788,9 +2844,6 @@ export class SpotProcurementReadService {
         rowRoleKeys,
         rowSettlementSummary
       );
-      const mergedLinkCount = activeLink
-        ? listLinkedCountByClaimId.get(activeLink.expenseClaim.id) ?? 1
-        : null;
       const receiptWorkbench = {
         materialSummary: procurementMaterialSummary(rowLines),
         approvedQuantitySummary: procurementQuantitySummary(rowLines),
@@ -2863,20 +2916,22 @@ export class SpotProcurementReadService {
           receiptWorkbench,
           canAdvanceReimburse: rowAdvanceBlockedReason === null,
           advanceReimburseBlockedReason: rowAdvanceBlockedReason,
-          mergedReimbursement: activeLink
+          mergedReimbursement: rowPrimaryMergedClaim
             ? {
-                claimId: activeLink.expenseClaim.id,
-                claimCode: activeLink.expenseClaim.code,
-                claimStatus: activeLink.expenseClaim.status,
-                applicantName: activeLink.expenseClaim.applicantNameSnapshot,
+                claimId: rowPrimaryMergedClaim.id,
+                claimCode: rowPrimaryMergedClaim.code,
+                claimStatus: rowPrimaryMergedClaim.status,
+                applicantName: rowPrimaryMergedClaim.applicantNameSnapshot,
                 payeeName:
-                  activeLink.expenseClaim.payeeNameSnapshot ??
-                  activeLink.expenseClaim.applicantNameSnapshot,
-                totalAmountCents: activeLink.expenseClaim.requestedAmountCents.toString(),
-                linkedProcurementCount: mergedLinkCount ?? 1,
-                isMergedReimbursement: (mergedLinkCount ?? 1) > 1
+                  rowPrimaryMergedClaim.payeeNameSnapshot ??
+                  rowPrimaryMergedClaim.applicantNameSnapshot,
+                totalAmountCents: rowPrimaryMergedClaim.requestedAmountCents.toString(),
+                fundedAmountCents: rowPrimaryMergedClaim.fundedAmountCents.toString(),
+                linkedProcurementCount: rowPrimaryMergedClaim.linkedProcurementCount,
+                isMergedReimbursement: rowPrimaryMergedClaim.linkedProcurementCount > 1
               }
             : null,
+          mergedReimbursements: rowMergedReimbursements,
           createdAt: row.createdAt.toISOString(),
           updatedAt: row.updatedAt.toISOString(),
           ...(isRealApplication
@@ -4879,15 +4934,16 @@ function summarizeRealPaymentFacts(
         : total,
     0n
   );
+  const netPaidAmountCents = actualPaidAmountCents - refundAmountCents;
   return {
     status: aggregateRealPaymentStatus(captured),
     statusLabel: aggregateRealPaymentStatusLabel(captured),
     approvalAmountCents: approvalAmountCents.toString(),
     actualPaidAmountCents: actualPaidAmountCents.toString(),
     refundAmountCents: refundAmountCents.toString(),
-    netPaidAmountCents: (actualPaidAmountCents - refundAmountCents).toString(),
+    netPaidAmountCents: netPaidAmountCents.toString(),
     remainingAmountCents: nonNegative(
-      approvalAmountCents - actualPaidAmountCents
+      approvalAmountCents - netPaidAmountCents
     ).toString()
   };
 }
@@ -4930,13 +4986,14 @@ function realPaymentFactReadModel(
     0n
   );
   const approvalAmountCents = payment.approvalAmountCents;
+  const netPaidAmountCents = actualPaidAmountCents - refundAmountCents;
   return {
     approvalAmountCents: approvalAmountCents.toString(),
     actualPaidAmountCents: actualPaidAmountCents.toString(),
     refundAmountCents: refundAmountCents.toString(),
-    netPaidAmountCents: (actualPaidAmountCents - refundAmountCents).toString(),
+    netPaidAmountCents: netPaidAmountCents.toString(),
     remainingAmountCents: nonNegative(
-      approvalAmountCents - actualPaidAmountCents
+      approvalAmountCents - netPaidAmountCents
     ).toString()
   };
 }
@@ -5660,15 +5717,57 @@ function sumSpotLineEstimatedCents(
       continue;
     }
     if (line.quantity != null && line.estimatedUnitPrice != null) {
-      const qty = Number(String(line.quantity));
-      const price = Number(String(line.estimatedUnitPrice));
-      if (Number.isFinite(qty) && Number.isFinite(price) && qty > 0 && price >= 0) {
-        total += BigInt(Math.round(qty * price * 100));
-        knownCount += 1;
+      try {
+        const qty = new Prisma.Decimal(String(line.quantity));
+        const price = new Prisma.Decimal(String(line.estimatedUnitPrice));
+        if (qty.isFinite() && price.isFinite() && qty.gt(0) && price.gte(0)) {
+          total += BigInt(
+            qty
+              .mul(price)
+              .mul(100)
+              .toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP)
+              .toFixed(0)
+          );
+          knownCount += 1;
+        }
+      } catch {
+        // Ignore malformed decimal line estimates
       }
     }
   }
   return knownCount > 0 ? total : null;
+}
+
+function sumRefundsByPaymentId(
+  refunds: ReadonlyArray<Pick<SpotProcurementRefund, "paymentId" | "amountCents">>
+): Map<string, bigint> {
+  const byPaymentId = new Map<string, bigint>();
+  for (const refund of refunds) {
+    if (!refund.paymentId) continue;
+    byPaymentId.set(
+      refund.paymentId,
+      (byPaymentId.get(refund.paymentId) ?? 0n) + refund.amountCents
+    );
+  }
+  return byPaymentId;
+}
+
+function selectPrimaryMergedReimbursement<
+  T extends {
+    status: string;
+    linkedProcurementCount: number;
+    viaProcurementLink: boolean;
+  }
+>(claims: readonly T[]): T | null {
+  if (!claims.length) return null;
+  const nonDraft = claims.filter((claim) => claim.status !== "draft");
+  const pool = nonDraft.length ? nonDraft : claims;
+  return (
+    pool.find((claim) => claim.linkedProcurementCount > 1) ??
+    pool.find((claim) => claim.viaProcurementLink) ??
+    pool[0] ??
+    null
+  );
 }
 
 function summarizeProcurementSettlement(input: {
@@ -5678,10 +5777,19 @@ function summarizeProcurementSettlement(input: {
     Pick<SpotProcurementLine, "estimatedAmount" | "quantity" | "estimatedUnitPrice">
   >;
   payments: SpotProcurementPayment[];
+  draftPayments?: SpotProcurementPayment[];
   actualPaidByPaymentId: Map<string, bigint>;
+  refundByPaymentId?: Map<string, bigint>;
   linkedClaims: Array<{
     status: string;
     requestedAmountCents: bigint;
+    fundedAmountCents?: bigint;
+    linkedProcurementCount?: number;
+  }>;
+  draftLinkedClaims?: Array<{
+    status: string;
+    requestedAmountCents: bigint;
+    fundedAmountCents?: bigint;
     linkedProcurementCount?: number;
   }>;
 }) {
@@ -5703,7 +5811,7 @@ function summarizeProcurementSettlement(input: {
       (payment.invalidatedAt ?? null) === null &&
       !isUntouchedSpotPlaceholderPayment(payment)
   );
-  const draftDirectPayments = input.payments.filter(
+  const draftDirectPayments = (input.draftPayments ?? input.payments).filter(
     (payment) =>
       payment.status === "draft" &&
       (payment.invalidatedAt ?? null) === null &&
@@ -5717,12 +5825,16 @@ function summarizeProcurementSettlement(input: {
         : payment.settlementAmountCents),
     0n
   );
+  const refundByPaymentId = input.refundByPaymentId ?? new Map<string, bigint>();
   const directPaymentPaidAmountCents = activeDirectPayments.reduce(
-    (sum, payment) =>
-      sum +
-      (input.actualPaidByPaymentId.get(payment.id) ??
+    (sum, payment) => {
+      const grossPaid =
+        input.actualPaidByPaymentId.get(payment.id) ??
         payment.paidAmountCents ??
-        0n),
+        0n;
+      const refunded = refundByPaymentId.get(payment.id) ?? 0n;
+      return sum + nonNegative(grossPaid - refunded);
+    },
     0n
   );
   const activeClaims = input.linkedClaims.filter(
@@ -5731,14 +5843,29 @@ function summarizeProcurementSettlement(input: {
         claim.status
       )
   );
-  const draftClaims = input.linkedClaims.filter(
+  const draftClaims = (input.draftLinkedClaims ?? input.linkedClaims).filter(
     (claim) => claim.status === "draft"
   );
   const singleLinkedClaims = activeClaims.filter(
     (claim) => (claim.linkedProcurementCount ?? 1) <= 1
   );
+  const mergedLinkedClaims = activeClaims.filter(
+    (claim) => (claim.linkedProcurementCount ?? 1) > 1
+  );
   const reimbursementAmountCents = singleLinkedClaims.reduce(
     (sum, claim) => sum + claim.requestedAmountCents,
+    0n
+  );
+  const reimbursementPaidAmountCents = singleLinkedClaims.reduce(
+    (sum, claim) => sum + (claim.fundedAmountCents ?? 0n),
+    0n
+  );
+  const mergedReimbursementTotalAmountCents = mergedLinkedClaims.reduce(
+    (sum, claim) => sum + claim.requestedAmountCents,
+    0n
+  );
+  const mergedReimbursementPaidAmountCents = mergedLinkedClaims.reduce(
+    (sum, claim) => sum + (claim.fundedAmountCents ?? 0n),
     0n
   );
   const draftPaymentAmountCents = draftDirectPayments.reduce(
@@ -5782,6 +5909,12 @@ function summarizeProcurementSettlement(input: {
     directPaymentPaidAmountCents: directPaymentPaidAmountCents.toString(),
     reimbursementCount: activeClaims.length,
     reimbursementAmountCents: reimbursementAmountCents.toString(),
+    reimbursementPaidAmountCents: reimbursementPaidAmountCents.toString(),
+    mergedReimbursementCount: mergedLinkedClaims.length,
+    mergedReimbursementTotalAmountCents:
+      mergedReimbursementTotalAmountCents.toString(),
+    mergedReimbursementPaidAmountCents:
+      mergedReimbursementPaidAmountCents.toString(),
     totalOccupiedAmountCents: totalOccupiedAmountCents.toString(),
     overEstimated:
       estimatedAmountCents !== null &&

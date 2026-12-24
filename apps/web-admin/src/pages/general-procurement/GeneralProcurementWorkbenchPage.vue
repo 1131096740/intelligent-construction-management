@@ -428,8 +428,15 @@ function estimatedAmountText(row: ProcurementListItem) {
 }
 
 function actualAmountText(row: ProcurementListItem) {
+  const rowWithList = row as ProcurementListItem & {
+    mergedReimbursements?: Array<{ claimId: string }>;
+  };
+  const extraCount =
+    (rowWithList.mergedReimbursements?.length ?? 0) > 1
+      ? `（共${rowWithList.mergedReimbursements!.length}笔报销）`
+      : "";
   if (row.mergedReimbursement && (row.mergedReimbursement.isMergedReimbursement || row.mergedReimbursement.linkedProcurementCount > 1)) {
-    return `合并整单 ¥${centsTextToYuanText(row.mergedReimbursement.totalAmountCents)}（${row.mergedReimbursement.linkedProcurementCount}张）`;
+    return `合并整单 ¥${centsTextToYuanText(row.mergedReimbursement.totalAmountCents)}（${row.mergedReimbursement.linkedProcurementCount}张）${extraCount}`;
   }
   return row.actualAmountCents == null
     ? "待确定"

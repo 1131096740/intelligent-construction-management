@@ -538,7 +538,10 @@ export class ExpenseClaimService {
       .filter((row) => row.status === "approval_pending")
       .map((row) => row.id);
     const projectIdByClaimId = new Map(rows.map((row) => [row.id, row.projectId]));
-    const [projects, latestRejections, activeApprovals, nonApprovalRoleHolders] = await Promise.all([
+    const fundedNonLoanClaimIds = rows
+      .filter((row) => row.claimType !== "loan" && row.fundedAmountCents > 0n)
+      .map((row) => row.id);
+    const [projects, latestRejections, activeApprovals, nonApprovalRoleHolders, refundedByClaimId] = await Promise.all([
       projectIds.length
         ? this.prisma.project.findMany({ where: { id: { in: projectIds } }, select: { id: true, code: true, name: true } })
         : Promise.resolve([]),
@@ -569,7 +572,8 @@ export class ExpenseClaimService {
             scope: isPublicCash ? ("global" as const) : ("any" as const)
           }];
         })
-      )
+      ),
+      this.loadRefundedCentsByClaimIds(fundedNonLoanClaimIds)
     ]);
     const projectsById = new Map(projects.map((project) => [project.id, project]));
     return rows.map((row) => {
@@ -594,9 +598,46 @@ export class ExpenseClaimService {
         numericProtocolVersion: row.requestedAmountYuan == null ? 1 : 2,
         loanOffsetAmountCents: moneyCentsToApi(row.loanOffsetAmountCents),
         companyPayableAmountCents: moneyCentsToApi(row.companyPayableAmountCents),
-        fundedAmountCents: moneyCentsToApi(row.fundedAmountCents)
+        fundedAmountCents: moneyCentsToApi(row.fundedAmountCents),
+        refundedAmountCents: moneyCentsToApi(refundedByClaimId.get(row.id) ?? 0n)
       };
     });
+  }
+
+  private async loadRefundedCentsByClaimIds(
+    claimIds: readonly string[]
+  ): Promise<Map<string, bigint>> {
+    const refundedByClaimId = new Map<string, bigint>();
+    if (
+      !claimIds.length ||
+      typeof this.prisma.expenseClaimPaymentExecution?.findMany !== "function" ||
+      typeof this.prisma.paymentExecutionRefund?.findMany !== "function"
+    ) {
+      return refundedByClaimId;
+    }
+    const executions = await this.prisma.expenseClaimPaymentExecution.findMany({
+      where: { expenseClaimId: { in: [...claimIds] }, status: "confirmed" },
+      select: { id: true, expenseClaimId: true }
+    });
+    if (!executions.length) return refundedByClaimId;
+    const claimIdByExecId = new Map(executions.map((item) => [item.id, item.expenseClaimId]));
+    const refunds = await this.prisma.paymentExecutionRefund.findMany({
+      where: {
+        executionType: "expense_claim_payment_execution",
+        expenseClaimPaymentExecutionId: { in: executions.map((item) => item.id) }
+      },
+      select: { expenseClaimPaymentExecutionId: true, amountCents: true }
+    });
+    for (const refund of refunds) {
+      if (!refund.expenseClaimPaymentExecutionId) continue;
+      const claimId = claimIdByExecId.get(refund.expenseClaimPaymentExecutionId);
+      if (!claimId) continue;
+      refundedByClaimId.set(
+        claimId,
+        (refundedByClaimId.get(claimId) ?? 0n) + refund.amountCents
+      );
+    }
+    return refundedByClaimId;
   }
 
   /**
@@ -683,16 +724,22 @@ export class ExpenseClaimService {
       fileNamePrefix: "费用与报销台账",
       columns: EXPENSE_LEDGER_COLUMNS,
       rows: rows.map((row) => {
+        const refundedCents =
+          row.claimType === "loan" ? 0n : BigInt(row.refundedAmountCents ?? "0");
+        const grossFundedCents = BigInt(row.fundedAmountCents);
+        const netFundedCents =
+          grossFundedCents > refundedCents ? grossFundedCents - refundedCents : 0n;
         const rawOutstandingCents =
           row.claimType === "loan"
-            ? BigInt(row.requestedAmountCents) - BigInt(row.fundedAmountCents)
-            : BigInt(row.companyPayableAmountCents) - BigInt(row.fundedAmountCents);
+            ? BigInt(row.requestedAmountCents) - grossFundedCents
+            : BigInt(row.companyPayableAmountCents) - netFundedCents;
         const outstandingCents = rawOutstandingCents > 0n ? rawOutstandingCents : 0n;
         return {
           ...row,
           projectName: row.projectName,
           settledAmountYuan: formatMoneyCentsAsPlainYuan(
-            BigInt(row.loanOffsetAmountCents) + BigInt(row.fundedAmountCents)
+            BigInt(row.loanOffsetAmountCents) +
+              (row.claimType === "loan" ? grossFundedCents : netFundedCents)
           ),
           outstandingAmountYuan: formatMoneyCentsAsPlainYuan(outstandingCents),
           createdAtIso: row.createdAt,
@@ -765,6 +812,7 @@ export class ExpenseClaimService {
         loanOffsetAmountCents: row.loanOffsetAmountCents,
         companyPayableAmountCents: row.companyPayableAmountCents,
         fundedAmountCents: row.fundedAmountCents,
+        refundedAmountCents: row.refundedAmountCents ?? "0",
         createdAt: rawCreatedAt instanceof Date ? rawCreatedAt.toISOString() : String(rawCreatedAt),
         submittedAt: rawSubmittedAt
           ? (rawSubmittedAt instanceof Date ? rawSubmittedAt.toISOString() : String(rawSubmittedAt))
@@ -832,7 +880,10 @@ export class ExpenseClaimService {
       .filter((row) => row.status === "approval_pending")
       .map((row) => row.id);
     const projectIdByClaimId = new Map(rows.map((row) => [row.id, row.projectId]));
-    const [projects, lines, latestRejections, activeApprovals, nonApprovalRoleHolders] = await Promise.all([
+    const fundedNonLoanClaimIds = rows
+      .filter((row) => row.claimType !== "loan" && row.fundedAmountCents > 0n)
+      .map((row) => row.id);
+    const [projects, lines, latestRejections, activeApprovals, nonApprovalRoleHolders, refundedByClaimId] = await Promise.all([
       projectIds.length
         ? this.prisma.project.findMany({
             where: { id: { in: projectIds } },
@@ -870,7 +921,8 @@ export class ExpenseClaimService {
             scope: isPublicCash ? ("global" as const) : ("any" as const)
           }];
         })
-      )
+      ),
+      this.loadRefundedCentsByClaimIds(fundedNonLoanClaimIds)
     ]);
     const projectById = new Map(projects.map((project) => [project.id, project]));
     const categoryByClaimId = new Map<string, string>();
@@ -925,6 +977,7 @@ export class ExpenseClaimService {
         loanOffsetAmountCents: moneyCentsToApi(row.loanOffsetAmountCents),
         companyPayableAmountCents: moneyCentsToApi(row.companyPayableAmountCents),
         fundedAmountCents: moneyCentsToApi(row.fundedAmountCents),
+        refundedAmountCents: moneyCentsToApi(refundedByClaimId.get(row.id) ?? 0n),
         createdAt: (row.createdAt ?? row.updatedAt).toISOString(),
         submittedAt: row.submittedAt ? row.submittedAt.toISOString() : null,
         updatedAt: row.updatedAt.toISOString()
@@ -4066,7 +4119,10 @@ export class ExpenseClaimService {
             actorUserId,
             reason: "claim_rejected"
           });
-          await tx.expenseClaim.update({ where: { id: claim.id }, data: { status: "rejected" } });
+          await tx.expenseClaim.update({
+            where: { id: claim.id },
+            data: { status: "rejected", loanOffsetAmountCents: 0n, companyPayableAmountCents: 0n }
+          });
           await tx.approvalInstance.update({ where: { id: instance.id }, data: { status: "rejected" } });
         }
         await tx.approvalActionLog.create({
@@ -4911,20 +4967,19 @@ export class ExpenseClaimService {
             });
             if (!existingRevFact) {
               const reversedImpacts: AppendOperatingFactInput["impacts"] = originalFact.impacts.map((imp) => {
-                const reversedKind =
-                  imp.impactKind === "payable_decrease"
-                    ? "payable_increase"
-                    : imp.impactKind === "company_project_funds_decrease"
-                      ? "company_project_funds_increase"
-                      : imp.impactKind === "public_cash_funds_decrease"
-                        ? "public_cash_funds_increase"
-                        : imp.impactKind;
+                // 经营账 reversal 严格要求保留原 sourceImpactKey 与原合法 impactKind（含 public_cash_funds_decrease），仅反转 direction
+                const reversedDirection: "increase" | "decrease" | "notice" =
+                  imp.direction === "decrease"
+                    ? "increase"
+                    : imp.direction === "increase"
+                      ? "decrease"
+                      : "notice";
                 return {
                   idempotencyKey: `${EXPENSE_CLAIM_PAYMENT_EXECUTION_SOURCE_TYPE}:${reversalBusinessId}:${imp.sourceImpactKey}`,
-                  sourceImpactKey: `${imp.sourceImpactKey}:reversal`,
-                  impactKind: reversedKind as AppendOperatingFactInput["impacts"][number]["impactKind"],
+                  sourceImpactKey: imp.sourceImpactKey,
+                  impactKind: imp.impactKind as AppendOperatingFactInput["impacts"][number]["impactKind"],
                   amountCents: imp.amountCents ?? execution.amountCents,
-                  direction: (imp.direction === "decrease" ? "increase" : "decrease") as "increase" | "decrease",
+                  direction: reversedDirection,
                   ...(imp.subjectRole && imp.subjectKind && imp.subjectId
                     ? {
                         subjectRole: imp.subjectRole as AppendOperatingFactInput["impacts"][number]["subjectRole"],
@@ -4934,6 +4989,10 @@ export class ExpenseClaimService {
                         }
                       }
                     : {}),
+                  ...(imp.costCategoryCode
+                    ? { costCategoryCode: imp.costCategoryCode as AppendOperatingFactInput["impacts"][number]["costCategoryCode"] }
+                    : {}),
+                  ...(imp.fundPurpose ? { fundPurpose: imp.fundPurpose } : {}),
                   description: `冲销报销实付（${claim.code}）：${reason}`
                 };
               });
@@ -7584,6 +7643,7 @@ type ExpenseLedgerRow = {
   loanOffsetAmountCents: string;
   companyPayableAmountCents: string;
   fundedAmountCents: string;
+  refundedAmountCents?: string;
   createdAt: string;
   submittedAt: string | null;
   updatedAt: string;

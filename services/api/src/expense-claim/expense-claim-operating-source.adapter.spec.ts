@@ -537,6 +537,161 @@ describe("POL-06 expense operating source adapters", () => {
       })
     ).rejects.toThrow("员工借款分录与费用申请的项目或员工不一致");
   });
+
+  it("filters reversed ExpenseClaimPaymentExecution rows out during project replay and source lookup", async () => {
+    const adapter = new ExpenseClaimPaymentExecutionOperatingSourceAdapter();
+    const findMany = jest.fn().mockResolvedValue([]);
+    const findUnique = jest.fn().mockResolvedValue({
+      id: "exec-reversed-1",
+      expenseClaimId: "claim-1",
+      status: "reversed",
+      amountCents: 15000n,
+      paidAt: new Date("2026-12-10T00:00:00.000Z")
+    });
+    const tx = {
+      expenseClaim: {
+        findMany: jest.fn().mockResolvedValue([{ id: "claim-1" }]),
+        findUnique: jest.fn()
+      },
+      expenseClaimPaymentExecution: { findMany, findUnique }
+    };
+
+    const projectSnaps = await adapter.readProjectSnapshots(tx as never, "project-1");
+    expect(projectSnaps).toEqual([]);
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          expenseClaimId: { in: ["claim-1"] },
+          status: "confirmed"
+        }
+      })
+    );
+
+    const singleSnap = await adapter.readSourceSnapshot(tx as never, {
+      projectId: "project-1",
+      sourceType: "expense_claim_payment_execution",
+      sourceBusinessId: "exec-reversed-1"
+    });
+    expect(singleSnap).toBeNull();
+    expect(tx.expenseClaim.findUnique).not.toHaveBeenCalled();
+  });
+
+  it("replays upward-corrected incidental_expense without throwing BadRequestException and keeps original approved payable", async () => {
+    const adapter = new ExpenseClaimApprovalOperatingSourceAdapter();
+    const tx = {
+      expenseClaim: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "claim-inc-up-1",
+          code: "LXFY-2026-001",
+          claimType: "incidental_expense",
+          incidentalExpenseCategory: "temporary_service",
+          actualPurchaseBatchId: null,
+          projectId: "project-1",
+          companyEntityId: "company-1",
+          costBearingCompanySpecified: false,
+          costBearingCompanyEntityId: null,
+          applicantUserId: "user-1",
+          applicantNameSnapshot: "综合主管",
+          applicantPhoneSnapshot: "13800000001",
+          payeeNameSnapshot: "临时服务商",
+          requestedAmountCents: 1000000n,
+          requestedAmountYuan: null,
+          companyPayableAmountCents: 1200000n,
+          status: "partially_paid",
+          approvedAt: new Date("2026-12-01T00:00:00.000Z")
+        })
+      },
+      expenseClaimLine: { findMany: jest.fn().mockResolvedValue([]) },
+      approvalInstance: { findFirst: jest.fn().mockResolvedValue({ id: "inst-1" }) },
+      approvalActionLog: {
+        findFirst: jest.fn().mockResolvedValue({
+          actorUserId: "gm-1",
+          createdAt: new Date("2026-12-01T01:00:00.000Z")
+        })
+      },
+      project: {
+        findUnique: jest.fn().mockResolvedValue({
+          operatingLedgerEffectiveDate: new Date("2026-01-01T00:00:00.000Z")
+        })
+      },
+      projectAffiliateAssignment: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: "aff-1",
+          businessPartyVersionId: "bpv-1",
+          affiliateNameSnapshot: "施工企业甲",
+          affiliateCreditCodeSnapshot: null
+        })
+      }
+    };
+
+    const dbSnap = await adapter.readSourceSnapshot(tx as never, {
+      projectId: "project-1",
+      sourceType: "expense_claim_approval",
+      sourceBusinessId: "claim-inc-up-1"
+    });
+    expect(dbSnap).not.toBeNull();
+    expect(dbSnap!.sourceSnapshot).toMatchObject({
+      requestedAmountCents: "1000000",
+      companyPayableAmountCents: "1000000"
+    });
+    const mappedFromDb = adapter.toOperatingFactInput(dbSnap!);
+    expect(mappedFromDb.input.impacts).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ impactKind: "confirmed_cost", amountCents: 1000000n }),
+        expect.objectContaining({ impactKind: "payable_increase", amountCents: 1000000n })
+      ])
+    );
+
+    // Also handles a direct snapshot whose companyPayableAmountCents > requestedAmountCents
+    const directMapped = adapter.toOperatingFactInput(
+      snapshot("expense_claim_approval", "claim-inc-up-2", {
+        claimType: "incidental_expense",
+        incidentalExpenseCategory: "temporary_service",
+        companyEntityId: "company-1",
+        applicantUserId: "user-1",
+        applicantNameSnapshot: "综合主管",
+        payeeNameSnapshot: "临时服务商",
+        requestedAmountCents: "1000000",
+        companyPayableAmountCents: "1250000",
+        approvedAt: "2026-12-01T00:00:00.000Z",
+        confirmedAt: "2026-12-01T01:00:00.000Z",
+        confirmedByUserId: "gm-1"
+      })
+    );
+    expect(directMapped.input.impacts).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ impactKind: "confirmed_cost", amountCents: 1000000n }),
+        expect.objectContaining({ impactKind: "payable_increase", amountCents: 1000000n })
+      ])
+    );
+
+    // Still rejects invalid reimbursement where payable > requested
+    expect(() =>
+      adapter.toOperatingFactInput(
+        snapshot("expense_claim_approval", "claim-reimb-bad", {
+          claimType: "reimbursement",
+          companyEntityId: "company-1",
+          applicantUserId: "emp-1",
+          applicantNameSnapshot: "员工",
+          requestedAmountCents: "1000",
+          companyPayableAmountCents: "1500",
+          approvedAt: "2026-12-01T00:00:00.000Z",
+          confirmedAt: "2026-12-01T01:00:00.000Z",
+          confirmedByUserId: "gm-1",
+          reimbursementLines: [
+            {
+              id: "l-1",
+              sortOrder: "1",
+              expenseCategory: "交通费",
+              occurredOn: "2026-12-01T00:00:00.000Z",
+              purpose: "出差",
+              amountCents: "1000"
+            }
+          ]
+        })
+      )
+    ).toThrow("费用确认金额或待付金额不正确");
+  });
 })
 
 function snapshot(
