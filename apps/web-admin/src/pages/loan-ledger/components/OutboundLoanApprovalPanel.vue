@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from "vue";
 import type { RoleKey } from "@jiangkong/shared-domain";
+import type { ApprovalProgress } from "../../../api/approval-progress.api";
 import type { OutboundLoanApprovalDuty } from "../../../api/outbound-loan.api";
 import ApprovalProgressPanel from "../../../components/ApprovalProgressPanel.vue";
 import ApprovalSelfReviewFields from "../../../components/ApprovalSelfReviewFields.vue";
@@ -9,7 +10,7 @@ import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
 import { formatOutboundLoanRoleLabel } from "./OutboundLoanFormHelpers";
 
 export interface OutboundLoanApprovalSubmitPayload {
-  action: "approve" | "reject" | "withdraw";
+  action: "approve" | "reject" | "return_to_previous" | "withdraw";
   nodeIndex?: number;
   reason?: string;
   confirmationPassword?: string;
@@ -49,6 +50,9 @@ const selectedNodeIndex = ref<number | undefined>(undefined);
 const localError = ref("");
 const withdrawDialogVisible = ref(false);
 const rejectDialogVisible = ref(false);
+const returnToPreviousDialogVisible = ref(false);
+const latestApprovalFlow = ref<ApprovalProgress | null>(null);
+const canReturnToPrevious = computed(() => Boolean(latestApprovalFlow.value?.canReturnToPrevious));
 
 const form = reactive({
   reason: "",
@@ -155,6 +159,34 @@ function submitReject() {
   });
 }
 
+function openReturnToPreviousDialog() {
+  localError.value = "";
+  returnToPreviousDialogVisible.value = true;
+}
+
+function submitReturnToPrevious() {
+  localError.value = "";
+  const reason = form.reason.trim();
+  if (!reason) {
+    localError.value = "退回上一审批节点时必须填写原因";
+    return;
+  }
+  if (requiresSelfPassword.value && !form.confirmationPassword.trim()) {
+    localError.value = "本人单据自审操作必须输入当前登录密码二次确认";
+    return;
+  }
+  const password = requiresSelfPassword.value ? form.confirmationPassword : undefined;
+  clearSecrets();
+  returnToPreviousDialogVisible.value = false;
+
+  emit("submit", {
+    action: "return_to_previous",
+    nodeIndex: activeDuty.value?.nodeIndex,
+    reason,
+    ...(password ? { confirmationPassword: password } : {})
+  });
+}
+
 function openWithdrawDialog() {
   localError.value = "";
   form.withdrawReason = "";
@@ -251,6 +283,16 @@ function submitWithdraw() {
             </t-popconfirm>
 
             <JgActionButton
+              v-if="canReturnToPrevious"
+              theme="warning"
+              variant="outline"
+              :disabled="busy"
+              @click="openReturnToPreviousDialog"
+            >
+              退回上一节点
+            </JgActionButton>
+
+            <JgActionButton
               theme="danger"
               variant="outline"
               :disabled="busy"
@@ -287,17 +329,46 @@ function submitWithdraw() {
       </div>
     </t-card>
 
-    <t-card
+    <ApprovalProgressPanel
       v-if="approvalInstanceId || businessId"
-      :bordered="true"
+      :instance-id="approvalInstanceId || undefined"
+      :business-type="approvalInstanceId ? undefined : businessType"
+      :business-id="approvalInstanceId ? undefined : businessId"
+      :refresh-key="refreshKey"
+      @loaded="latestApprovalFlow = $event"
+    />
+
+    <t-dialog
+      v-model:visible="returnToPreviousDialogVisible"
+      header="确认退回上一审批节点重审"
+      :confirm-btn="{ content: '确认退回上一节点', theme: 'warning', loading: busy }"
+      :close-on-esc-keydown="!busy"
+      :close-on-overlay-click="false"
+      destroy-on-close
+      @confirm="submitReturnToPrevious"
+      @closed="() => { if (!returnToPreviousDialogVisible) { form.reason = ''; clearSecrets(); localError = ''; } }"
     >
-      <ApprovalProgressPanel
-        :instance-id="approvalInstanceId || undefined"
-        :business-type="approvalInstanceId ? undefined : businessType"
-        :business-id="approvalInstanceId ? undefined : businessId"
-        :refresh-key="refreshKey"
-      />
-    </t-card>
+      <div class="outbound-loan-approval-panel__dialog">
+        <t-alert
+          v-if="localError"
+          theme="error"
+          :message="localError"
+        />
+        <p>退回后将交由上一审批节点重新核对，不退回草稿，请填写退回原因。</p>
+        <t-textarea
+          v-model="form.reason"
+          :autosize="{ minRows: 2, maxRows: 4 }"
+          placeholder="请输入退回上一节点原因（必填）"
+        />
+        <t-input
+          v-if="requiresSelfPassword"
+          v-model="form.confirmationPassword"
+          type="password"
+          autocomplete="off"
+          placeholder="本人单据自审操作请输入当前登录密码二次确认"
+        />
+      </div>
+    </t-dialog>
 
     <t-dialog
       v-model:visible="rejectDialogVisible"

@@ -117,16 +117,17 @@ describe("payment workbench structure", () => {
     expect(ledger).toContain("付款申请草稿保存在系统草稿箱");
     expect(ledger).toContain("/付款工作台");
     expect(ledger).toContain("<t-pagination");
-    expect(detail).toContain("<BusinessDraftAction");
-    expect(detail).toContain(':actions="paymentOperationalActions"');
-    expect(detail).toContain('action.key !== "abandon_application"');
-    expect(detail).toContain('action?.enabled && action.key !== "abandon_application"');
+    expect(detail).not.toContain("<BusinessDraftAction");
+    expect(detail).not.toContain("<BusinessActionPanel");
+    expect(detail).not.toContain("<BusinessEntryReadonlySnapshot");
     expect(detail).toContain("abandonPaymentRequest");
+    expect(detail).toContain("abandonPaymentRequestWithCapability");
     expect(detail).toContain("lifecycleUpdatedAt");
   });
 
-  it("uses six detail tabs and one sensitive action dialog without browser confirms", () => {
+  it("uses two detail tabs and one sensitive action dialog without browser confirms", () => {
     expect(detail).toContain("paymentDetailTabs");
+    expect(detail).toContain(":skeleton-tab-count=\"2\"");
     expect(detail).toContain("<SensitiveActionDialog");
     expect(detail).toContain('activeTab === \'execution\'');
     expect(detail).not.toContain("confirmSensitiveAction");
@@ -143,10 +144,11 @@ describe("payment workbench structure", () => {
     expect(detail).toContain("action-buttons action-buttons--end");
   });
 
-  it("shows the requested amount in the detail header or the review summary", () => {
-    expect(detail).toContain(':requested-amount="paymentReviewEnabled ? \'\' : paymentRequestedAmountView"');
-    expect(detail).toContain('class="payment-review-facts__amount">{{ paymentRequestedAmountView }}');
-    expect(detail).toContain('["付款编号", "申请金额"].includes(item.label)');
+  it("always shows the requested amount in the detail header and approval panel", () => {
+    expect(detail).toContain(':requested-amount="paymentRequestedAmountView"');
+    expect(detail).toContain('<dd>{{ paymentRequestedAmountView }}</dd>');
+    expect(detail).toContain('paymentProgressBusinessType');
+    expect(detail).toContain('paymentProgressBusinessId');
   });
 
   it("clears stale payment facts and ignores stale responses when the route id changes", () => {

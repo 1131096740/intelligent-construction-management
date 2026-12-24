@@ -88,7 +88,7 @@ describe("JgApprovalRiskSummaryCard", () => {
       amountLabel: "本次付款申请金额",
       metrics: [
         { key: "contract_total", label: "合同总额", valueCents: "50000000" },
-        { key: "cumulative_paid", label: "累计已付", valueCents: "20000000" },
+        { key: "cumulative_paid", label: "累计已付", valueCents: "20000000", sublabel: "含历史期初 ¥15,000.00" } as ApprovalRiskSummary["metrics"][number],
         { key: "remaining_after", label: "批后剩余可付", valueCents: "-2500000", tone: "danger" }
       ],
       progress: {
@@ -168,6 +168,7 @@ describe("JgApprovalRiskSummaryCard", () => {
     const html = await renderToString(app);
     expect(html).toContain("高风险预警");
     expect(html).toContain("¥125,000.00");
+    expect(html).toContain("含历史期初 ¥15,000.00");
     expect(html).toContain("壹拾贰万伍仟元整");
     expect(html).toContain("合同已归档生效");
     expect(html).toContain("暂未关联发票");

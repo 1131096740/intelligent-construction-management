@@ -777,6 +777,26 @@ onMounted(() => {
           @loaded="latestApprovalFlow = $event"
         />
       </div>
+      <div
+        v-if="detail.applicationType === 'upward' && ['approved_pending_seal', 'seal_approved_pending_archive', 'pending_archive_confirm', 'archived', 'effective'].includes(detail.status)"
+        class="ext-section"
+      >
+        <ApprovalProgressPanel
+          business-type="external_contract_seal"
+          :business-id="detail.id"
+          :refresh-key="`seal:${detail.id}:${detail.status}:${detail.sealConfirmedAt ?? ''}`"
+        />
+      </div>
+      <div
+        v-if="['pending_archive_confirm', 'archived', 'effective'].includes(detail.status)"
+        class="ext-section"
+      >
+        <ApprovalProgressPanel
+          business-type="external_contract_archive"
+          :business-id="detail.id"
+          :refresh-key="`archive:${detail.id}:${detail.status}:${detail.archiveConfirmedAt ?? ''}`"
+        />
+      </div>
 
       <!-- Inline approval review panel -->
       <JgInlineApprovalPanel

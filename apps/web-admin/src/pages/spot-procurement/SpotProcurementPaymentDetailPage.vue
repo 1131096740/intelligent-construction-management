@@ -3256,78 +3256,6 @@ function canInvalidateInvoiceRow(row: {
       </div>
 
       <section
-        v-else-if="!workbenchAction && activeTab === 'items'"
-        class="detail-panel"
-      >
-        <header><h2>材料明细</h2><p>展示本次付款申请的材料清单、实际数量、单价、金额与预计发票/凭据条件。</p></header>
-        <div
-          v-if="detail.actualLines?.length"
-          class="jg-table-region jg-table-region--standard"
-        >
-          <t-table
-            row-key="materialName"
-            size="small"
-            :columns="[
-              { colKey: 'materialName', title: '材料名称', width: 180 },
-              { colKey: 'specification', title: '规格型号', width: 140 },
-              { colKey: 'unit', title: '单位', width: 80 },
-              { colKey: 'quantity', title: '实际数量', width: 100 },
-              { colKey: 'unitPrice', title: '实际单价(元)', width: 120 },
-              { colKey: 'amountCents', title: '金额', width: 120 },
-              { colKey: 'note', title: '备注', width: 160 }
-            ]"
-            :data="detail.actualLines"
-            :scroll="{ x: 900 }"
-          >
-            <template #specification="{ row }">
-              {{ row.specification ?? "—" }}
-            </template>
-            <template #unit="{ row }">
-              {{ row.unit ?? "—" }}
-            </template>
-            <template #quantity="{ row }">
-              {{ row.quantity ?? "—" }}
-            </template>
-            <template #unitPrice="{ row }">
-              {{ row.unitPrice ?? "—" }}
-            </template>
-            <template #amountCents="{ row }">
-              <strong>{{ row.amountCents ? money(row.amountCents) : "—" }}</strong>
-            </template>
-            <template #note="{ row }">
-              {{ row.note ?? "—" }}
-            </template>
-          </t-table>
-        </div>
-        <div
-          v-else-if="detail.materials?.length"
-          class="jg-table-region jg-table-region--standard"
-        >
-          <t-table
-            row-key="id"
-            size="small"
-            :columns="materialColumns"
-            :data="detail.materials"
-            :scroll="{ x: 1030 }"
-          >
-            <template #unitPrice="{ row }">
-              {{ row.unitPrice }}
-            </template>
-            <template #amountCents="{ row }">
-              <strong>{{ money(row.amountCents) }}</strong>
-            </template>
-            <template #expectedInvoiceCondition="{ row }">
-              {{ row.expectedInvoiceCondition === "vat_general" ? "普通增值税发票" : row.expectedInvoiceCondition === "vat_special" ? "专用增值税发票" : "无发票" }}{{ row.vatRateLabel ? ` · ${row.vatRateLabel}` : "" }}
-            </template>
-          </t-table>
-        </div>
-        <t-empty
-          v-else
-          description="本次付款按整单金额申请，未单独拆分材料明细"
-        />
-      </section>
-
-      <section
         v-else-if="!workbenchAction && activeTab === 'executions'"
         class="detail-panel"
       >
@@ -3426,12 +3354,6 @@ function canInvalidateInvoiceRow(row: {
         v-else-if="!workbenchAction && activeTab === 'attachments'"
         class="spot-payment-detail__overview-stack"
       >
-        <t-card
-          :title="`付款依据与附件（${detail.evidenceFiles.length} 份）`"
-          :bordered="true"
-        >
-          <EvidenceFileCards :files="detail.evidenceFiles" />
-        </t-card>
         <section class="detail-panel">
           <header>
             <h2>发票资料</h2>

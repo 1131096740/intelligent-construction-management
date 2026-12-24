@@ -477,6 +477,7 @@ export interface ApprovalCenterRow extends Record<string, unknown> {
   id: string;
   source: "work_item" | "progress";
   progressInstanceId?: string;
+  progressBusinessType?: string;
   businessType: string;
   businessId?: string;
   businessTypeLabel: string;
@@ -555,11 +556,21 @@ export function workItemToApprovalCenterRow(item: WorkItemReadModel): ApprovalCe
   const progressInstanceId = item.id.startsWith("approval:")
     ? item.id.slice("approval:".length)
     : undefined;
+  const rawProgressBusinessType = cleanText(
+    (item as WorkItemReadModel & { progressBusinessType?: string | null }).progressBusinessType
+  );
+  const resolvedProgressBusinessType = resolveWorkItemProgressBusinessType({
+    id: item.id,
+    businessType: cleanText(item.businessType),
+    progressBusinessType: rawProgressBusinessType || undefined,
+    currentNode: cleanText(item.currentNode)
+  });
 
   return {
     id: item.id,
     source: "work_item",
     progressInstanceId,
+    progressBusinessType: resolvedProgressBusinessType || undefined,
     businessType: cleanText(item.businessType),
     businessId: cleanText(item.businessId) || undefined,
     businessTypeLabel,
@@ -746,8 +757,12 @@ export function enrichStartedByMeRowsWithWithdraw(
     }
   }
   return rows.map((row) => {
+    const effectiveType = row.progressBusinessType || row.businessType;
     const matched =
       (row.progressInstanceId ? byInstanceId.get(row.progressInstanceId) : undefined) ??
+      (effectiveType && row.businessId
+        ? byBusinessKey.get(`${effectiveType}:${row.businessId}`)
+        : undefined) ??
       (row.businessType && row.businessId
         ? byBusinessKey.get(`${row.businessType}:${row.businessId}`)
         : undefined);
@@ -949,6 +964,43 @@ export function approvalCenterRowFilterOptions(rows: readonly ApprovalCenterRow[
   };
 }
 
+export function resolveWorkItemProgressBusinessType(input: {
+  id?: string | null;
+  businessType?: string | null;
+  progressBusinessType?: string | null;
+  currentNode?: string | null;
+}): string {
+  const explicit = cleanText(input.progressBusinessType);
+  if (explicit) return explicit;
+  const rawId = cleanText(input.id).replace(/^started:/u, "");
+  const currentNode = cleanText(input.currentNode);
+  if (rawId.startsWith("contract-v2-seal:")) {
+    return "contract_seal";
+  }
+  if (rawId.startsWith("contract-archive:")) {
+    return currentNode.includes("用章") || currentNode.includes("盖章")
+      ? "contract_seal"
+      : "contract_archive";
+  }
+  if (rawId.startsWith("settlement-archive:")) {
+    return "settlement_archive";
+  }
+  if (rawId.startsWith("external-contract-seal:")) {
+    return "external_contract_seal";
+  }
+  if (
+    rawId.startsWith("external-contract-archive-upload:") ||
+    rawId.startsWith("external-contract-archive-confirm:")
+  ) {
+    return "external_contract_archive";
+  }
+  const businessType = cleanText(input.businessType);
+  if (businessType === "contract_takeover") {
+    return "takeover_review";
+  }
+  return businessType;
+}
+
 export function resolveApprovalProgressDrawerTarget(row: ApprovalCenterRow | null): {
   hasTarget: boolean;
   instanceId?: string;
@@ -959,8 +1011,17 @@ export function resolveApprovalProgressDrawerTarget(row: ApprovalCenterRow | nul
   if (row.progressInstanceId) {
     return { hasTarget: true, instanceId: row.progressInstanceId };
   }
-  if (row.businessType && row.businessId) {
-    return { hasTarget: true, businessType: row.businessType, businessId: row.businessId };
+  const resolvedBusinessType = resolveWorkItemProgressBusinessType({
+    id: row.id,
+    businessType: row.businessType,
+    progressBusinessType:
+      row.progressBusinessType ??
+      (row.workItem as (WorkItemReadModel & { progressBusinessType?: string | null }) | undefined)
+        ?.progressBusinessType,
+    currentNode: row.currentNode
+  });
+  if (resolvedBusinessType && row.businessId) {
+    return { hasTarget: true, businessType: resolvedBusinessType, businessId: row.businessId };
   }
   return { hasTarget: false };
 }

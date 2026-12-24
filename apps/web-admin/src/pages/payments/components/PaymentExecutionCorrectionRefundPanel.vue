@@ -687,12 +687,6 @@ function submitRefund() {
         </div>
       </dl>
 
-      <t-alert
-        v-if="isReadOnlyViewer"
-        theme="info"
-        message="当前账号对本付款单的实付更正与退款为只读查看权限；如需更正或登记退款，请由对应资金岗位经办，并由财务主管复核确认。"
-      />
-
       <!-- 待财务主管复核的实付更正 -->
       <section
         v-if="pendingCorrections.length"

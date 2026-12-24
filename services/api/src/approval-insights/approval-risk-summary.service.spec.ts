@@ -1217,4 +1217,223 @@ describe("ApprovalRiskSummaryService", () => {
     expect(v1PendingArchive.riskFlags.some((f) => f.code === "archive_pending")).toBe(true);
     expect(v1PendingArchive.completeness.archiveStatus).toBe("pending");
   });
+
+  it("merges historical takeover settled/paid, confirmed signed settlements, proxy payments, and converted temp advances without double-counting takeover mirror settlements", async () => {
+    const prisma = {
+      paymentRequest: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "pay-hist-1",
+          projectId: "proj-1",
+          contractId: "con-hist-1",
+          contractVersionId: "cv-hist-1",
+          settlementId: null,
+          signedSettlementId: "ss-1",
+          affiliateContractFactId: null,
+          code: "FK-2026-4471",
+          status: "approval_pending",
+          sourceType: "signed_settlement",
+          requestedAmountCents: 600_000n,
+          approvedAmountCents: null,
+          paidAmountCents: 0n,
+          remainingWithdrawnCents: null,
+          paymentMatter: "主体钢筋进度款"
+        }),
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "pay-hist-1",
+            status: "approval_pending",
+            requestedAmountCents: 600_000n,
+            approvedAmountCents: null,
+            paidAmountCents: 0n,
+            remainingWithdrawnCents: null
+          },
+          {
+            id: "pay-prev-1",
+            status: "paid",
+            requestedAmountCents: 400_000n,
+            approvedAmountCents: 400_000n,
+            paidAmountCents: 400_000n,
+            remainingWithdrawnCents: null
+          }
+        ])
+      },
+      project: { findUnique: jest.fn().mockResolvedValue({ name: "历史接管项目" }) },
+      contract: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "con-hist-1",
+          code: "HT-HIST-001",
+          name: "钢筋劳务分包合同",
+          counterparty: "瑞恒劳务有限公司"
+        })
+      },
+      contractVersion: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "cv-hist-1",
+          amountCents: 5_000_000n,
+          amountLimitType: "fixed",
+          status: "effective",
+          draftData: null
+        })
+      },
+      settlement: {
+        findMany: jest.fn().mockResolvedValue([
+          // Mirror row from historical_takeover MUST NOT be double-counted alongside takeover.historicalSettledCents
+          {
+            id: "set-mirror-1",
+            amountCents: 1_500_000n,
+            payableAmountCents: 1_500_000n,
+            sourceType: "historical_takeover",
+            sourceTakeoverId: "tk-1"
+          },
+          // Regular system settlement
+          {
+            id: "set-sys-1",
+            amountCents: 500_000n,
+            payableAmountCents: 500_000n,
+            sourceType: "system",
+            sourceTakeoverId: null
+          }
+        ])
+      },
+      signedContractSettlement: {
+        findMany: jest.fn().mockResolvedValue([{ amountYuan: "10000.0000" }]) // 1_000_000n cents
+      },
+      contractTakeover: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: "tk-1",
+          contractId: "con-hist-1",
+          contractVersionId: "cv-hist-1",
+          paymentTermsVersionId: "ptv-1",
+          takeoverLevel: "FULL",
+          takeoverStatus: "confirmed",
+          historicalBalanceConfirmedAt: new Date("2026-01-01T00:00:00.000Z"),
+          historicalSettledCents: 1_500_000n,
+          historicalApprovalPendingPaymentCents: 0n,
+          historicalApprovedPendingPaymentCents: 0n,
+          historicalPaidCents: 1_500_000n,
+          historicalProxyPaidCents: 200_000n,
+          historicalAdvancePaidCents: 100_000n,
+          historicalAdvanceDeductedCents: 0n,
+          historicalRetentionWithheldCents: 0n,
+          historicalRetentionReleasedCents: 0n,
+          otherConfirmedOccupancyCents: 0n
+        })
+      },
+      projectProxyPayment: {
+        findMany: jest.fn().mockResolvedValue([{ amountCents: 150_000n }])
+      },
+      contractProxyExecution: {
+        findMany: jest.fn().mockResolvedValue([])
+      },
+      temporaryContractAdvanceContractConversion: {
+        findMany: jest.fn().mockResolvedValue([{ amountCents: 250_000n }])
+      },
+      invoiceRecord: { findMany: jest.fn().mockResolvedValue([{ id: "inv-1", totalAmountCents: 600_000n }]) },
+      contractPartySnapshot: { findMany: jest.fn().mockResolvedValue([]) },
+      approvalInstance: { findMany: jest.fn().mockResolvedValue([]) }
+    };
+    const visibility = {
+      visibleProjectIds: jest.fn().mockResolvedValue(["proj-1"]),
+      effectiveRoleScopes: jest.fn().mockResolvedValue({
+        globalRoleKeys: ["finance_director"],
+        projectRoleKeys: []
+      })
+    };
+    const duplicateRadar = {
+      check: jest.fn().mockResolvedValue({ hasDuplicates: false, fileHashMatches: [], nearDuplicateMatches: [] })
+    };
+    const service = new ApprovalRiskSummaryService(prisma as never, visibility as never, duplicateRadar as never);
+
+    const result = await service.getRiskSummary("u-fin", "payment_request", "pay-hist-1");
+    // cumulativeSettled = 500_000 (sys) + 1_000_000 (signed) + 1_500_000 (historical) = 3_000_000
+    expect(result.metrics.find((m) => m.key === "cumulative_settled")?.valueCents).toBe("3000000");
+    // historicalPaidTotal = 1_500_000 (paid) + 100_000 (netAdvance) + 200_000 (historicalProxy) = 1_800_000
+    // cumulativePaid = 400_000 (sys) + 1_800_000 (hist) + 150_000 (proxy) + 250_000 (tempAdv) = 2_600_000
+    const paidMetric = result.metrics.find((m) => m.key === "cumulative_paid");
+    expect(paidMetric?.valueCents).toBe("2600000");
+    expect(paidMetric?.sublabel).toBe("含历史期初 ¥18,000.00");
+    // remainingAfter = 3_000_000 - (2_600_000 + 600_000) = -200_000 -> triggers over_budget!
+    expect(result.metrics.find((m) => m.key === "remaining_after")?.valueCents).toBe("-200000");
+    expect(result.riskFlags.some((f) => f.code === "over_budget" && f.level === "danger")).toBe(true);
+    expect(result.overallRiskLevel).toBe("danger");
+  });
+
+  it("includes historical takeover paid sublabel on contract_version risk summary", async () => {
+    const prisma = {
+      contractVersion: {
+        findUnique: jest.fn().mockResolvedValue({ id: "cv-1", contractId: "con-1" }),
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "cv-1",
+            versionNo: 1,
+            status: "effective",
+            firstSubmittedAt: new Date(),
+            amountCents: 4_000_000n,
+            amountLimitType: "fixed",
+            changeType: "initial",
+            taxFactStatus: "confirmed",
+            draftData: null
+          }
+        ])
+      },
+      contract: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "con-1",
+          projectId: "proj-1",
+          ownerUserId: "u-owner",
+          contractTypeKey: "labor",
+          code: "HT-2026-010",
+          temporaryCode: null,
+          name: "劳务合同",
+          counterparty: "顺达劳务"
+        })
+      },
+      project: { findUnique: jest.fn().mockResolvedValue({ name: "一号项目" }) },
+      settlement: { findMany: jest.fn().mockResolvedValue([]) },
+      signedContractSettlement: { findMany: jest.fn().mockResolvedValue([{ amountYuan: "20000.0000" }]) },
+      contractTakeover: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: "tk-1",
+          contractId: "con-1",
+          contractVersionId: "cv-1",
+          paymentTermsVersionId: "ptv-1",
+          takeoverLevel: "NONE",
+          takeoverStatus: "confirmed",
+          historicalBalanceConfirmedAt: new Date("2026-01-01T00:00:00.000Z"),
+          historicalSettledCents: 1_000_000n,
+          historicalApprovalPendingPaymentCents: 0n,
+          historicalApprovedPendingPaymentCents: 0n,
+          historicalPaidCents: 1_500_000n,
+          historicalProxyPaidCents: 0n,
+          historicalAdvancePaidCents: 300_000n,
+          historicalAdvanceDeductedCents: 0n,
+          historicalRetentionWithheldCents: 0n,
+          historicalRetentionReleasedCents: 0n,
+          otherConfirmedOccupancyCents: 0n
+        })
+      },
+      paymentRequest: { findMany: jest.fn().mockResolvedValue([{ id: "p-1", status: "paid", requestedAmountCents: 200_000n, approvedAmountCents: 200_000n, paidAmountCents: 200_000n, remainingWithdrawnCents: null }]) },
+      projectProxyPayment: { findMany: jest.fn().mockResolvedValue([]) },
+      temporaryContractAdvanceContractConversion: { findMany: jest.fn().mockResolvedValue([]) },
+      contractArchiveFile: { findMany: jest.fn().mockResolvedValue([{ status: "confirmed" }]) },
+      contractPartySnapshot: { findMany: jest.fn().mockResolvedValue([]) }
+    };
+    const visibility = {
+      visibleProjectIds: jest.fn().mockResolvedValue(["proj-1"]),
+      effectiveRoleScopes: jest.fn().mockResolvedValue({
+        globalRoleKeys: ["finance_director"],
+        projectRoleKeys: []
+      })
+    };
+    const duplicateRadar = {
+      check: jest.fn().mockResolvedValue({ hasDuplicates: false, fileHashMatches: [], nearDuplicateMatches: [] })
+    };
+    const service = new ApprovalRiskSummaryService(prisma as never, visibility as never, duplicateRadar as never);
+
+    const result = await service.getRiskSummary("u-fin", "contract_version", "cv-1");
+    expect(result.metrics.find((m) => m.key === "cumulative_settled")?.valueCents).toBe("3000000");
+    const paidMetric = result.metrics.find((m) => m.key === "cumulative_paid");
+    expect(paidMetric?.valueCents).toBe("1700000");
+    expect(paidMetric?.sublabel).toBe("含历史期初 ¥15,000.00");
+  });
 });

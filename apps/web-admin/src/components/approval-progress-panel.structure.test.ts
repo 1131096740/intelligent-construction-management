@@ -872,5 +872,35 @@ describe("Issue #504：侧栏截断、审批单 PDF 按钮与并签待办短信�
     expect(collectText(viewerFallback.root)).toContain("你当前只有查看权");
     expect(collectText(viewerFallback.root)).toContain("合同部主管审核");
     viewerFallback.app.unmount();
+
+    // 6. instanceId 分支 404 降级：当 participant 视图返回 404 且默认 fallbackToViewable=true 时，自动重试 viewable 视图
+    const notFoundErr = Object.assign(new Error("审批流程不存在或无权查看"), { status: 404 });
+    fetchApprovalProgress
+      .mockRejectedValueOnce(notFoundErr)
+      .mockResolvedValueOnce({
+        ...baseFlow,
+        id: "inst-plan-viewable",
+        businessType: "project_fund_plan",
+        businessId: "plan-1",
+        viewerOnly: true,
+        nodes: [
+          {
+            name: "财务主管审批",
+            mode: "或签",
+            status: "处理中",
+            participants: [{ id: "u-fin", name: "桂主管" }],
+            pending: [{ id: "u-fin", name: "桂主管" }],
+            legacyRoster: false
+          }
+        ]
+      });
+    const instanceFallback = await mountWithProps({ instanceId: "inst-plan-viewable" });
+    expect(fetchApprovalProgress).toHaveBeenCalledWith("inst-plan-viewable", "participant");
+    expect(fetchApprovalProgress).toHaveBeenCalledWith("inst-plan-viewable", "viewable");
+    const fallbackText = collectText(instanceFallback.root);
+    expect(fallbackText).toContain("你当前只有查看权");
+    expect(fallbackText).toContain("财务主管审批");
+    expect(fallbackText).not.toContain("审批流程不存在或无权查看");
+    instanceFallback.app.unmount();
   });
 });

@@ -7,7 +7,7 @@ import { apiFetch } from "./api-fetch";
 import { extractApiErrorMessage, extractResponseRequestId } from "./error-message";
 
 export type PrincipalSourceKind = "advance_receipt" | "payment_advance" | "proxy_payment";
-export type PrincipalReturnAction = "approve" | "reject" | "withdraw" | "reduce" | "save_draft" | "edit_draft" | "resubmit" | "abandon";
+export type PrincipalReturnAction = "approve" | "reject" | "return_to_previous" | "withdraw" | "reduce" | "save_draft" | "edit_draft" | "resubmit" | "abandon";
 export interface PrincipalReturnPayment {
   id: string;
   amountYuan: string;

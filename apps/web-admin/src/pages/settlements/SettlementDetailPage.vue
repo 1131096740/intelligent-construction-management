@@ -82,7 +82,7 @@
       <JgContinuousApprovalBar :completed-signal="continuousApprovalSignal" />
       <JgApprovalRiskSummaryCard
         business-type="settlement"
-        :business-id="settlementDetail.id"
+        :business-id="settlementDetail.settlementId || settlementDetail.id"
         :refresh-key="`${settlementDetailHeaderView.status}:${continuousApprovalSignal}`"
       />
       <DutySmsStatusPanel
@@ -126,10 +126,51 @@
           <div class="overview-section">
             <header class="section-heading">
               <div>
-                <h2>结算摘要</h2>
+                <h2>结算核心信息</h2>
               </div>
             </header>
             <dl class="info-list">
+              <div v-if="settlementProjectNameView">
+                <dt>所属项目</dt>
+                <dd>{{ settlementProjectNameView }}</dd>
+              </div>
+              <div v-if="settlementContractDisplayView">
+                <dt>关联合同</dt>
+                <dd>
+                  <JgBusinessRecordLink
+                    v-if="settlementContractLinkRoute"
+                    :to="settlementContractLinkRoute"
+                    :label="settlementContractDisplayView"
+                    :new-tab="true"
+                  />
+                  <span v-else>{{ settlementContractDisplayView }}</span>
+                </dd>
+              </div>
+              <div v-if="settlementCounterpartyView">
+                <dt>相对方</dt>
+                <dd>{{ settlementCounterpartyView }}</dd>
+              </div>
+              <div v-if="settlementApplicantNameView">
+                <dt>经办人 / 创建人</dt>
+                <dd>{{ settlementApplicantNameView }}</dd>
+              </div>
+              <div
+                v-for="item in settlementCoreMetaItemsView"
+                :key="item.label"
+              >
+                <dt>{{ item.label }}</dt>
+                <dd>
+                  <t-tag
+                    v-if="item.tone"
+                    size="small"
+                    :theme="tagTheme(item.tone)"
+                    variant="light"
+                  >
+                    {{ item.value }}
+                  </t-tag>
+                  <span v-else>{{ item.value }}</span>
+                </dd>
+              </div>
               <div
                 v-for="item in settlementBaseInfoUniqueView"
                 :key="item.label"
@@ -144,7 +185,6 @@
             <header class="section-heading">
               <div>
                 <h2>生效进度</h2>
-                <p>审批状态与归档生效状态独立核验：审批通过须完成归档确认后方生效。</p>
               </div>
             </header>
             <div
@@ -190,102 +230,13 @@
           </div>
         </section>
 
-        <section class="content-panel content-panel--plain">
-          <header class="section-heading">
-            <div>
-              <h2>结算期间与依据</h2>
-              <p>结算始终追溯创建时绑定的合同与付款约定。</p>
-            </div>
-          </header>
-          <dl class="meta-grid">
-            <div
-              v-for="item in settlementOverviewMetaView"
-              :key="item.label"
-            >
-              <dt>{{ item.label }}</dt>
-              <dd>
-                <t-tag
-                  v-if="item.tone"
-                  size="small"
-                  :theme="tagTheme(item.tone)"
-                  variant="light"
-                >
-                  {{ item.value }}
-                </t-tag>
-                <span v-else>{{ item.value }}</span>
-              </dd>
-            </div>
-          </dl>
-        </section>
-
         <section
-          v-if="settlementLinesView.length"
-          class="content-panel table-panel"
-          aria-label="结算明细概览"
-        >
-          <header class="section-heading">
-            <div>
-              <h2>结算明细（共 {{ settlementLinesView.length }} 项）</h2>
-              <p>金额直接读取提交时记录的含税、不含税和税额明细；人工调整不虚构税额拆分。</p>
-            </div>
-          </header>
-          <t-table
-            row-key="id"
-            size="small"
-            table-layout="fixed"
-            :columns="settlementLineColumns"
-            :data="settlementLinesView"
-            :foot-data="settlementLinesFootData"
-          />
-        </section>
-
-        <section
-          v-if="settlementDetail.businessEntryHistory?.length"
+          v-if="settlementPayableCalculationView.items.length"
           class="content-panel"
-          aria-label="结算提交记录"
         >
-          <details class="detail-snapshot-collapse">
-            <summary>查看提交时原始填单留痕（共 {{ settlementDetail.businessEntryHistory.length }} 条）</summary>
-            <div class="entry-history">
-              <section
-                v-for="snapshot in settlementDetail.businessEntryHistory"
-                :key="`${snapshot.sceneKey}:${snapshot.revision}:${snapshot.frozenAt}`"
-                class="entry-history__item"
-              >
-                <p>{{ snapshot.definition.name }} · {{ formatFrozenAt(snapshot.frozenAt) }}</p>
-                <BusinessEntryGrid
-                  :definition="snapshot.definition"
-                  :model-value="[frozenSnapshotDraft(snapshot)]"
-                  :readonly="true"
-                />
-              </section>
-            </div>
-          </details>
-        </section>
-
-        <section class="content-panel">
-          <header class="section-heading">
-            <div>
-              <h2>开票与税率信息</h2>
-              <p>展示结算提交时锁定的发票类型、税率模式与税率，不跟随合同后续更正变化。</p>
-            </div>
-          </header>
-          <dl class="meta-grid">
-            <div
-              v-for="item in settlementTaxFactSummaryView"
-              :key="item.label"
-            >
-              <dt>{{ item.label }}</dt>
-              <dd>{{ item.value }}</dd>
-            </div>
-          </dl>
-        </section>
-
-        <section class="content-panel">
           <header class="section-heading">
             <div>
               <h2>可付金额关系 <JgBusinessHelp term="可付余额" /></h2>
-              <p>仅展示系统已核定的结算与付款事实，不在本页重新计算额度。</p>
             </div>
           </header>
           <div class="payable-calculation">
@@ -300,95 +251,45 @@
               </strong>
             </div>
           </div>
-          <p class="calculation-note">
+          <p
+            v-if="settlementPayableCalculationView.note"
+            class="calculation-note"
+          >
             {{ settlementPayableCalculationView.note }}
           </p>
         </section>
 
         <section
-          v-if="settlementArchiveFilesView.length"
+          v-if="settlementTaxFactSummaryView.length"
           class="content-panel"
-          aria-label="结算附件与凭证资料"
         >
           <header class="section-heading">
             <div>
-              <h2>结算附件与凭证资料（{{ settlementArchiveFilesView.length }} 份）</h2>
-              <p>上传的结算单据照片、PDF 与盖章件直接展示在此，方便核对审批。</p>
+              <h2>开票与税率信息</h2>
             </div>
           </header>
-          <JgAttachmentPanel :files="settlementArchiveFilesView" />
-        </section>
-
-        <section class="rule-section">
-          <header class="section-heading">
-            <div>
-              <h2>归档办理说明</h2>
-              <p>各岗位办理要求以文字说明为准。</p>
-            </div>
-          </header>
-          <ul class="rule-list">
-            <li
-              v-for="item in settlementArchiveResponsibilitiesView"
-              :key="item"
+          <dl class="meta-grid">
+            <div
+              v-for="item in settlementTaxFactSummaryView"
+              :key="item.label"
             >
-              {{ item }}
-            </li>
-          </ul>
-        </section>
-      </section>
-
-      <section
-        v-else-if="activeTab === 'process'"
-        class="tab-content"
-        aria-label="结算流程办理"
-      >
-        <section class="content-panel">
-          <header class="section-heading">
-            <div>
-              <h2>待办操作</h2>
-              <p>敏感动作先校验当前输入，再通过统一确认对话框提交。</p>
+              <dt>{{ item.label }}</dt>
+              <dd>{{ item.value }}</dd>
             </div>
-          </header>
-
-          <BusinessActionPanel :actions="settlementAvailableActionsView" />
-
-          <t-alert
-            v-if="settlementDetail.disabledReasons.length"
-            theme="info"
-            title="当前不可办理原因"
-            :message="settlementDetail.disabledReasons.join('；')"
-          />
+          </dl>
         </section>
 
         <section
-          v-if="settlementArchiveFilesView.length"
-          class="content-panel"
-          aria-label="审批核对结算附件与凭证"
+          v-if="settlementLinesView.length"
+          class="content-panel table-panel"
+          aria-label="结算明细概览"
         >
           <header class="section-heading">
             <div>
-              <h2>审批核对结算附件与凭证（{{ settlementArchiveFilesView.length }} 份）</h2>
-              <p>上传的结算单据照片、PDF 与盖章件直接展示在此，方便核对后审批。</p>
-            </div>
-          </header>
-          <JgAttachmentPanel :files="settlementArchiveFilesView" />
-        </section>
-      </section>
-
-      <section
-        v-else-if="activeTab === 'lines'"
-        class="tab-content"
-        aria-label="结算明细"
-      >
-        <section class="content-panel table-panel">
-          <header class="section-heading">
-            <div>
-              <h2>结算明细账本</h2>
-              <p>金额直接读取提交时记录的含税、不含税和税额明细；人工调整不虚构税额拆分。</p>
+              <h2>结算明细（共 {{ settlementLinesView.length }} 项）</h2>
             </div>
           </header>
           <t-table
-            v-if="settlementLinesView.length"
             row-key="id"
             size="small"
             table-layout="fixed"
@@ -396,22 +297,12 @@
             :data="settlementLinesView"
             :foot-data="settlementLinesFootData"
           />
-          <JgResultState
-            v-else
-            empty-title="暂无结算明细"
-            empty-description="当前结算详情没有可展示的明细记录，请返回台账确认单据来源。"
-          />
         </section>
-      </section>
 
-      <section
-        v-else-if="activeTab === 'evidence'"
-        class="tab-content"
-        aria-label="结算凭证资料"
-      >
         <section
           v-if="isGovernedSignatureFlow"
           class="content-panel"
+          aria-label="结算附件与凭证资料"
         >
           <SettlementSignatureEvidencePanel
             :files="settlementSignatureEvidenceFilesView"
@@ -429,201 +320,185 @@
           />
         </section>
 
-        <section
-          v-else
-          class="content-panel"
-        >
-          <header class="section-heading">
-            <div>
-              <h2>归档办理</h2>
-              <p>保留现有文件类型、大小限制、权限和归档提交逻辑。</p>
-            </div>
-          </header>
+        <template v-else>
+          <section
+            v-if="hasSettlementArchiveActions"
+            class="content-panel"
+            aria-label="结算归档办理"
+          >
+            <header class="section-heading">
+              <div>
+                <h2>归档办理</h2>
+              </div>
+            </header>
 
-          <div class="action-grid">
-            <div
-              v-if="showSettlementFileActions"
-              class="action-group"
-            >
-              <div class="action-title">
-                <strong>结算文件</strong>
-                <span>草稿、附件模板与归档文件</span>
-              </div>
-              <div class="action-buttons">
-                <t-button
-                  v-if="canDownloadSettlementDraftExcel"
-                  variant="outline"
-                  :loading="archiveActionBusy === 'draftExcel'"
-                  @click="downloadSettlementDraft"
-                >
-                  下载草稿表格
-                </t-button>
-                <t-button
-                  v-if="isSettlementActionEnabled('generate_pdf_archive')"
-                  :theme="buttonTheme('generate_pdf_archive')"
-                  :variant="buttonVariant('generate_pdf_archive')"
-                  :loading="archiveActionBusy === 'pdf'"
-                  @click="submitSettlementPdfGeneration"
-                >
-                  生成归档文件
-                </t-button>
-              </div>
+            <div class="action-grid">
               <div
-                v-if="canRunSettlementAction"
-                class="template-actions"
+                v-if="showSettlementFileActions"
+                class="action-group"
               >
-                <span>附件模板</span>
-                <t-button
-                  v-for="template in settlementAttachmentTemplates"
-                  :key="template.key"
-                  variant="text"
-                  size="small"
-                  :loading="archiveActionBusy === `attachmentTemplate:${template.key}`"
-                  @click="downloadSettlementAttachment(template.key)"
+                <div class="action-title">
+                  <strong>结算文件</strong>
+                  <span>草稿、附件模板与归档文件</span>
+                </div>
+                <div class="action-buttons">
+                  <t-button
+                    v-if="canDownloadSettlementDraftExcel"
+                    variant="outline"
+                    :loading="archiveActionBusy === 'draftExcel'"
+                    @click="downloadSettlementDraft"
+                  >
+                    下载草稿表格
+                  </t-button>
+                  <t-button
+                    v-if="isSettlementActionEnabled('generate_pdf_archive')"
+                    :theme="buttonTheme('generate_pdf_archive')"
+                    :variant="buttonVariant('generate_pdf_archive')"
+                    :loading="archiveActionBusy === 'pdf'"
+                    @click="submitSettlementPdfGeneration"
+                  >
+                    生成归档文件
+                  </t-button>
+                </div>
+                <div
+                  v-if="canRunSettlementAction"
+                  class="template-actions"
                 >
-                  {{ template.label }}
-                </t-button>
+                  <span>附件模板</span>
+                  <t-button
+                    v-for="template in settlementAttachmentTemplates"
+                    :key="template.key"
+                    variant="text"
+                    size="small"
+                    :loading="archiveActionBusy === `attachmentTemplate:${template.key}`"
+                    @click="downloadSettlementAttachment(template.key)"
+                  >
+                    {{ template.label }}
+                  </t-button>
+                </div>
+              </div>
+
+              <div
+                v-if="isSettlementActionEnabled('upload_archive')"
+                class="action-group"
+              >
+                <div class="action-title">
+                  <strong>上传签章结算单</strong>
+                  <span>由具备权限的合同部成员提交</span>
+                </div>
+                <label class="action-field action-field--wide">
+                  <span>签章结算单 <b aria-hidden="true">*</b></span>
+                  <t-upload
+                    v-model="settlementArchiveUploadFiles"
+                    theme="file-input"
+                    :auto-upload="false"
+                    :max="1"
+                    :accept="CORE_ARCHIVE_UPLOAD_POLICY.acceptAttribute"
+                    :size-limit="coreArchiveUploadSizeLimit"
+                    :disabled="archiveActionBusy === 'upload'"
+                    placeholder="选择签章结算单"
+                  />
+                  <small>{{ settlementArchiveFileSummary }}</small>
+                </label>
+                <div class="action-buttons action-buttons--end">
+                  <t-button
+                    :theme="buttonTheme('upload_archive')"
+                    :variant="buttonVariant('upload_archive')"
+                    :loading="archiveActionBusy === 'upload'"
+                    @click="submitSettlementArchiveUpload"
+                  >
+                    提交归档件
+                  </t-button>
+                </div>
+              </div>
+
+              <div
+                v-if="isSettlementActionEnabled('confirm_archive')"
+                class="action-group"
+              >
+                <div class="action-title">
+                  <strong>主管确认归档</strong>
+                  <span>确认后结算生效</span>
+                </div>
+                <label class="action-field action-field--wide">
+                  <span>待确认归档件 <b aria-hidden="true">*</b></span>
+                  <t-select
+                    v-model="settlementArchiveForm.archiveFileId"
+                    :options="settlementArchiveRecordOptions"
+                    placeholder="选择待确认归档件"
+                  />
+                </label>
+                <div class="action-buttons action-buttons--end">
+                  <t-button
+                    :theme="buttonTheme('confirm_archive')"
+                    :variant="buttonVariant('confirm_archive')"
+                    :loading="archiveActionBusy === 'confirm'"
+                    @click="requestSettlementArchiveConfirmation"
+                  >
+                    确认结算归档
+                  </t-button>
+                </div>
+              </div>
+
+              <div
+                v-if="isSettlementActionEnabled('download_archive')"
+                class="action-group"
+              >
+                <div class="action-title">
+                  <strong>结算归档文件下载</strong>
+                </div>
+                <label class="action-field action-field--wide">
+                  <span>结算归档文件</span>
+                  <t-select
+                    v-model="settlementArchiveForm.downloadFileId"
+                    :options="settlementArchiveFileOptions"
+                    placeholder="选择结算归档文件"
+                  />
+                </label>
+                <div class="action-buttons action-buttons--end">
+                  <t-button
+                    variant="outline"
+                    :loading="archiveActionBusy === 'download'"
+                    @click="requestSettlementFileDownload"
+                  >
+                    下载文件
+                  </t-button>
+                </div>
               </div>
             </div>
+          </section>
 
-            <div
-              v-if="isSettlementActionEnabled('upload_archive')"
-              class="action-group"
-            >
-              <div class="action-title">
-                <strong>上传签章结算单</strong>
-                <span>由具备权限的合同部成员提交</span>
+          <section
+            class="content-panel"
+            aria-label="结算附件与凭证资料"
+          >
+            <header class="section-heading">
+              <div>
+                <h2>结算附件与归档资料（{{ settlementArchiveFilesView.length }} 份）</h2>
               </div>
-              <label class="action-field action-field--wide">
-                <span>签章结算单 <b aria-hidden="true">*</b></span>
-                <t-upload
-                  v-model="settlementArchiveUploadFiles"
-                  theme="file-input"
-                  :auto-upload="false"
-                  :max="1"
-                  :accept="CORE_ARCHIVE_UPLOAD_POLICY.acceptAttribute"
-                  :size-limit="coreArchiveUploadSizeLimit"
-                  :disabled="archiveActionBusy === 'upload'"
-                  placeholder="选择签章结算单"
-                />
-                <small>{{ settlementArchiveFileSummary }}</small>
-              </label>
-              <div class="action-buttons action-buttons--end">
-                <t-button
-                  :theme="buttonTheme('upload_archive')"
-                  :variant="buttonVariant('upload_archive')"
-                  :loading="archiveActionBusy === 'upload'"
-                  @click="submitSettlementArchiveUpload"
-                >
-                  提交归档件
-                </t-button>
-              </div>
-            </div>
-
-            <div
-              v-if="isSettlementActionEnabled('confirm_archive')"
-              class="action-group"
-            >
-              <div class="action-title">
-                <strong>主管确认归档</strong>
-                <span>确认后结算生效</span>
-              </div>
-              <label class="action-field action-field--wide">
-                <span>待确认归档件 <b aria-hidden="true">*</b></span>
-                <t-select
-                  v-model="settlementArchiveForm.archiveFileId"
-                  :options="settlementArchiveRecordOptions"
-                  placeholder="选择待确认归档件"
-                />
-              </label>
-              <div class="action-buttons action-buttons--end">
-                <t-button
-                  :theme="buttonTheme('confirm_archive')"
-                  :variant="buttonVariant('confirm_archive')"
-                  :loading="archiveActionBusy === 'confirm'"
-                  @click="requestSettlementArchiveConfirmation"
-                >
-                  确认结算归档
-                </t-button>
-              </div>
-            </div>
-
-            <div
-              v-if="isSettlementActionEnabled('download_archive')"
-              class="action-group"
-            >
-              <div class="action-title">
-                <strong>结算归档文件下载</strong>
-                <span>权限范围内直接下载并自动记录审计</span>
-              </div>
-              <label class="action-field action-field--wide">
-                <span>结算归档文件</span>
-                <t-select
-                  v-model="settlementArchiveForm.downloadFileId"
-                  :options="settlementArchiveFileOptions"
-                  placeholder="选择结算归档文件"
-                />
-              </label>
-              <div class="action-buttons action-buttons--end">
-                <t-button
-                  variant="outline"
-                  :loading="archiveActionBusy === 'download'"
-                  @click="requestSettlementFileDownload"
-                >
-                  下载文件
-                </t-button>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <section
-          v-if="!isGovernedSignatureFlow"
-          class="content-panel"
-        >
-          <header class="section-heading">
-            <div>
-              <h2>归档资料</h2>
-              <p>权限范围内可直接在线预览或下载，自动签发短时链接并记录审计。</p>
-            </div>
-          </header>
-          <JgAttachmentPanel
-            v-if="settlementArchiveFilesView.length"
-            :files="settlementArchiveFilesView"
-          />
-          <JgResultState
-            v-else
-            empty-title="暂无归档资料"
-            empty-description="归档文件上传并关联后，将在此显示文件状态和下载能力。"
-          />
-        </section>
-      </section>
-
-      <section
-        v-else-if="activeTab === 'recovery'"
-        class="tab-content"
-        aria-label="结算回收台账"
-      >
-        <section class="content-panel">
-          <SettlementRecoveryLedgerPanel
-            :settlement-id="settlementDetail.settlementId || settlementDetail.id"
-            :can-record="canRecordSettlementRecovery"
-            :download-busy="archiveActionBusy === 'download'"
-            @download="requestGovernedSettlementFileDownload"
-          />
-        </section>
+            </header>
+            <JgAttachmentPanel
+              v-if="settlementArchiveFilesView.length"
+              :files="settlementArchiveFilesView"
+            />
+            <JgResultState
+              v-else
+              empty-title="暂无归档资料"
+              empty-description="归档文件上传并关联后，将在此显示文件状态和下载能力。"
+            />
+          </section>
+        </template>
       </section>
 
       <section
         v-else
         class="tab-content"
-        aria-label="结算关联与审计"
+        aria-label="关联付款与回收台账"
       >
         <section class="content-panel table-panel">
           <header class="section-heading">
             <div>
               <h2>付款执行规则</h2>
-              <p>付款阶段、比例、账期和发票要求按本结算对应的合同付款约定执行。</p>
             </div>
           </header>
           <t-table
@@ -641,11 +516,23 @@
           />
         </section>
 
+        <section
+          v-if="showRecoveryLedgerPanel"
+          class="content-panel"
+          aria-label="结算回收台账"
+        >
+          <SettlementRecoveryLedgerPanel
+            :settlement-id="settlementDetail.settlementId || settlementDetail.id"
+            :can-record="canRecordSettlementRecovery"
+            :download-busy="archiveActionBusy === 'download'"
+            @download="requestGovernedSettlementFileDownload"
+          />
+        </section>
+
         <section class="content-panel">
           <header class="section-heading">
             <div>
-              <h2>关联记录</h2>
-              <p>从当前结算进入合同、付款、归档和审计台账。</p>
+              <h2>关联业务单据</h2>
             </div>
           </header>
           <div class="chain-links">
@@ -658,12 +545,20 @@
             />
           </div>
         </section>
-
       </section>
+
       <ApprovalProgressPanel
         business-type="settlement"
         :business-id="settlementDetail.settlementId || settlementDetail.id"
         :refresh-key="`${settlementDetail.settlementId || settlementDetail.id}:${settlementDetail.lifecycleUpdatedAt ?? ''}:${settlementDetailHeaderView.status}:${settlementDetail.approvalTimeline.length ?? 0}:${continuousApprovalSignal}`"
+        :fallback-to-viewable="true"
+        @loaded="latestApprovalFlow = $event"
+      />
+      <ApprovalProgressPanel
+        v-if="showSettlementArchiveProgress"
+        business-type="settlement_archive"
+        :business-id="settlementDetail.settlementId || settlementDetail.id"
+        :refresh-key="`${settlementDetail.settlementId || settlementDetail.id}:archive:${settlementDetail.lifecycleUpdatedAt ?? ''}:${settlementDetailHeaderView.status}:${continuousApprovalSignal}`"
         :fallback-to-viewable="true"
       />
     </template>
@@ -697,13 +592,12 @@
 <script setup lang="ts">
 import {
   canPerform,
-  type BusinessEntryDraftPayload,
-  type BusinessEntryFrozenSnapshot,
   type CoreFlowTone,
   type SettlementDetailReadModel
 } from "@jiangkong/shared-domain";
 import ApprovalDocumentDownload from "../../components/approval/ApprovalDocumentDownload.vue";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
+import type { ApprovalProgress } from "../../api/approval-progress.api";
 import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vue";
 import DutySmsStatusPanel from "../../components/DutySmsStatusPanel.vue";
 import JgActionButton from "../../components/JgActionButton.vue";
@@ -713,7 +607,6 @@ import JgApprovalDetailShell from "../../components/JgApprovalDetailShell.vue";
 import JgApprovalRiskSummaryCard from "../../components/JgApprovalRiskSummaryCard.vue";
 import JgContinuousApprovalBar from "../../components/JgContinuousApprovalBar.vue";
 import { formatContractVersionLabel } from "../contracts/contract-labels";
-import { formatBeijingDateTime } from "../../lib/date-display";
 import { formatCentsBigIntYuan, sumDisplayAmounts } from "../../lib/ledger-totals";
 import type { UploadFile } from "tdesign-vue-next";
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
@@ -736,10 +629,8 @@ import {
   uploadSettlementArchivePrivateFile,
   uploadSettlementArchiveFile
 } from "../../api/core-flow-read.api";
-import BusinessActionPanel from "../../components/BusinessActionPanel.vue";
 import JgDetailHeader from "../../components/JgDetailHeader.vue";
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
-import BusinessEntryGrid from "../../components/BusinessEntryGrid.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import JgAttachmentPanel from "../../components/JgAttachmentPanel.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
@@ -757,6 +648,7 @@ import {
   isSettlementDraftExcelAvailable,
   isSettlementNonPayable,
   isSettlementRemainingRequestableExhausted,
+  sanitizeSettlementCodeDisplay,
   settlementNoPayableMessage,
   settlementAttachmentTemplates,
   settlementDetailTabs,
@@ -767,6 +659,16 @@ import {
 } from "./settlement-detail.config";
 import SettlementSignatureEvidencePanel from "./components/SettlementSignatureEvidencePanel.vue";
 import SettlementRecoveryLedgerPanel from "./components/SettlementRecoveryLedgerPanel.vue";
+
+type SettlementDetailWithEnhancedFields = SettlementDetailReadModel & {
+  projectName?: string | null;
+  contractId?: string | null;
+  contractCode?: string | null;
+  contractName?: string | null;
+  counterpartyName?: string | null;
+  applicantName?: string | null;
+  isFinalSettlement?: boolean | null;
+};
 
 type SensitiveActionKind =
   | "approvalFormDownload"
@@ -789,9 +691,10 @@ interface SensitiveActionState {
 
 const route = useRoute();
 const continuousApprovalSignal = ref(0);
+const latestApprovalFlow = ref<ApprovalProgress | null>(null);
 const router = useRouter();
 const auth = useAuthStore();
-const settlementDetail = ref<SettlementDetailReadModel | null>(null);
+const settlementDetail = ref<SettlementDetailWithEnhancedFields | null>(null);
 const detailLoading = ref(false);
 const settlementDetailLoadError = ref("");
 const activeTab = ref("overview");
@@ -820,26 +723,82 @@ const settlementArchiveForm = reactive({
 
 const settlementDetailMetaView = computed(() => settlementDetail.value?.meta ?? []);
 const settlementBaseInfoView = computed(() => settlementDetail.value?.baseInfo ?? []);
-const settlementOverviewMetaView = computed(() => settlementDetailMetaView.value
-  .filter((item) => !["当前状态", "责任部门", "下一步动作", "付款条款版本"].includes(item.label))
-  .map((item) => item.label === "关联合同版本"
-    ? { ...item, label: "依据合同", value: formatContractVersionLabel(item.value) }
-    : item
-  )
+const settlementProjectNameView = computed(() =>
+  settlementDetail.value?.projectName?.trim() ||
+  settlementBaseInfoView.value.find((item) => ["所属项目", "项目", "项目名称"].includes(item.label))?.value?.trim() ||
+  ""
+);
+const settlementContractCodeView = computed(() => {
+  const direct = settlementDetail.value?.contractCode?.trim();
+  if (direct) return direct;
+  const fromBase = settlementBaseInfoView.value.find((item) => item.label === "关联合同")?.value?.trim() ?? "";
+  return fromBase.includes(" · ") ? fromBase.split(" · ")[0].trim() : "";
+});
+const settlementContractDisplayView = computed(() => {
+  const code = settlementDetail.value?.contractCode?.trim() || "";
+  const name = settlementDetail.value?.contractName?.trim() || "";
+  if (code && name) return `${code} · ${name}`;
+  if (name) return name;
+  if (code) return code;
+  return settlementBaseInfoView.value.find((item) => item.label === "关联合同")?.value?.trim() || "";
+});
+const settlementCounterpartyView = computed(() =>
+  settlementDetail.value?.counterpartyName?.trim() ||
+  settlementBaseInfoView.value.find((item) => ["相对方", "合作单位", "乙方"].includes(item.label))?.value?.trim() ||
+  ""
+);
+const settlementApplicantNameView = computed(() => {
+  const direct = settlementDetail.value?.applicantName?.trim();
+  if (direct) return direct;
+  const fromFlow =
+    latestApprovalFlow.value?.applicantName?.trim() ||
+    latestApprovalFlow.value?.handlerName?.trim() ||
+    latestApprovalFlow.value?.applicant?.name?.trim();
+  if (fromFlow) return fromFlow;
+  const fromBase = settlementBaseInfoView.value.find((item) => ["创建人", "经办人", "申请人"].includes(item.label))?.value?.trim() ?? "";
+  if (fromBase && !["项目经理", "合同部"].includes(fromBase)) return fromBase;
+  return fromBase;
+});
+const settlementCoreMetaItemsView = computed(() =>
+  settlementDetailMetaView.value
+    .filter((item) => !["当前状态", "责任部门", "下一步动作", "付款条款版本"].includes(item.label))
+    .map((item) =>
+      item.label === "关联合同版本"
+        ? { ...item, label: "依据合同", value: formatContractVersionLabel(item.value) }
+        : item
+    )
+    .filter((item) => !(item.label === "依据合同" && item.value === "原合同" && settlementContractDisplayView.value))
 );
 const settlementBaseInfoUniqueView = computed(() =>
   settlementOverviewBaseInfo(settlementBaseInfoView.value)
+    .filter((item) => !["所属项目", "项目", "项目名称", "关联合同", "相对方", "合作单位", "乙方", "创建人", "经办人", "申请人"].includes(item.label))
+    .map((item) => {
+      if (item.label === "是否最终结算" && typeof settlementDetail.value?.isFinalSettlement === "boolean") {
+        return { ...item, value: settlementDetail.value.isFinalSettlement ? "是" : "否" };
+      }
+      return {
+        ...item,
+        value: sanitizeSettlementCodeDisplay(item.value, settlementContractCodeView.value, item.value)
+      };
+    })
 );
-function sanitizeDisplayBusinessCode(raw: string | null | undefined, fallback = "—"): string {
-  const trimmed = typeof raw === "string" ? raw.trim() : "";
-  if (!trimmed) return fallback;
-  if (/^seed[-_]/iu.test(trimmed)) return fallback;
-  if (/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/iu.test(trimmed)) return fallback;
-  return trimmed;
-}
+const settlementFlowPendingHandlerNames = computed(() => {
+  const flow = latestApprovalFlow.value;
+  if (!flow) return [];
+  if (["approved", "rejected", "returned", "returned_to_applicant", "withdrawn", "abandoned", "voided"].includes(flow.status)) {
+    return [];
+  }
+  if (flow.currentHandlerNames?.length) {
+    return flow.currentHandlerNames.map((name) => name.trim()).filter(Boolean);
+  }
+  if (flow.pendingRecipients?.length) {
+    return flow.pendingRecipients.map((person) => person.name.trim()).filter(Boolean);
+  }
+  return [];
+});
 
 const settlementDetailHeaderView = computed(() => {
-  const routeCode = sanitizeDisplayBusinessCode(String(route.params.settlementId ?? ""), "—");
+  const routeCode = sanitizeSettlementCodeDisplay(String(route.params.settlementId ?? ""), settlementContractCodeView.value, "—");
   if (!settlementDetail.value) {
     return {
       businessCode: routeCode,
@@ -856,7 +815,13 @@ const settlementDetailHeaderView = computed(() => {
     routeCode,
     settlementDetail.value.title,
     settlementDetailMetaView.value,
-    settlementBaseInfoView.value
+    settlementBaseInfoView.value,
+    {
+      applicantName: settlementApplicantNameView.value || null,
+      currentHandlerNames: settlementFlowPendingHandlerNames.value,
+      currentNodeName: latestApprovalFlow.value?.currentNodeName ?? null,
+      contractCode: settlementContractCodeView.value || null
+    }
   );
   const nextStep =
     (settlementNonPayableState.value !== null || settlementRemainingRequestableExhausted.value) &&
@@ -865,7 +830,7 @@ const settlementDetailHeaderView = computed(() => {
       : header.nextStep;
   return {
     ...header,
-    businessCode: sanitizeDisplayBusinessCode(header.businessCode, "—"),
+    businessCode: sanitizeSettlementCodeDisplay(header.businessCode, settlementContractCodeView.value, "—"),
     nextStep
   };
 });
@@ -888,7 +853,6 @@ const settlementEffectivenessStepsView = computed(() =>
   )
 );
 const settlementTaxFactSummaryView = computed(() => settlementDetail.value?.taxFactSummary ?? []);
-const settlementArchiveResponsibilitiesView = computed(() => settlementDetail.value?.archiveResponsibilities ?? []);
 const settlementPaymentRulesView = computed(() =>
   (settlementDetail.value?.paymentRules ?? []).map((rule) => ({
     ...rule,
@@ -956,6 +920,33 @@ const settlementDualStatusSummary = computed(() => {
   ];
 });
 const settlementDetailChainLinksView = computed(() => settlementDetail.value?.chainLinks ?? []);
+const settlementContractLinkRoute = computed(() => {
+  const fromChain = settlementDetailChainLinksView.value.find(
+    (link) => link.to.startsWith("/contracts/") || link.to.startsWith("/合同管理/")
+  );
+  if (fromChain) return fromChain.to;
+  if (settlementDetail.value?.contractId) {
+    return `/合同管理/${encodeURIComponent(settlementDetail.value.contractId)}`;
+  }
+  return null;
+});
+const showSettlementArchiveProgress = computed(() => {
+  const status = currentSettlementStatusLabel.value;
+  return (
+    status.includes("待归档") ||
+    status.includes("归档确认") ||
+    isSettlementActionEnabled("confirm_archive")
+  );
+});
+const showRecoveryLedgerPanel = computed(() =>
+  settlementNonPayableState.value === "negative" || canRecordSettlementRecovery.value
+);
+const hasSettlementArchiveActions = computed(() =>
+  showSettlementFileActions.value ||
+  isSettlementActionEnabled("upload_archive") ||
+  isSettlementActionEnabled("confirm_archive") ||
+  isSettlementActionEnabled("download_archive")
+);
 const settlementArchiveFilesView = computed(() =>
   (settlementDetail.value?.archiveFiles ?? []).map((file) => ({
     ...file,
@@ -1095,9 +1086,9 @@ function openPrimaryAction() {
     openRouteInNewTab(router, "/付款工作台/新建");
     return;
   }
-  activeTab.value = "evidence";
+  activeTab.value = "overview";
   requestAnimationFrame(() => {
-    document.querySelector(".tab-content")?.scrollIntoView({ block: "start" });
+    document.querySelector('[aria-label="结算归档办理"], [aria-label="结算附件与凭证资料"]')?.scrollIntoView({ block: "start" });
   });
 }
 
@@ -1515,20 +1506,6 @@ function goBackToSettlementList() {
 
 function tagTheme(tone: SettlementDetailTone | CoreFlowTone) {
   return tone;
-}
-
-function frozenSnapshotDraft(snapshot: BusinessEntryFrozenSnapshot): BusinessEntryDraftPayload {
-  return {
-    sceneKey: snapshot.sceneKey,
-    definitionVersion: snapshot.definitionVersion,
-    target: snapshot.target,
-    expectedRevision: snapshot.revision,
-    values: snapshot.values
-  };
-}
-
-function formatFrozenAt(value: string) {
-  return formatBeijingDateTime(value);
 }
 
 onMounted(() => {

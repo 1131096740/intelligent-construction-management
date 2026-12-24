@@ -309,7 +309,58 @@ function resolveExpenseClaimBusinessTypeLabel(row: {
 export class ApprovalProgressService {
   constructor(private readonly prisma: PrismaService, private readonly sms: ApprovalSmsService, @Optional() private readonly independent?: IndependentApprovalProgressService, @Optional() private readonly pilot?: SpotProcurementPilotService, @Optional() private readonly files?: FileService, @Optional() private readonly audit: AuditService = new AuditService(), @Optional() private readonly withdrawalDispatcher?: ApprovalWithdrawalDispatcherService) {}
 
+  private async resolveLookupTarget(
+    businessType?: string,
+    businessId?: string
+  ): Promise<{ businessType?: string; businessId?: string }> {
+    const normalizedType = businessType?.trim();
+    const normalizedId = businessId?.trim();
+    if (!normalizedType || !normalizedId) {
+      return { businessType, businessId };
+    }
+    if (
+      normalizedType === "payment_request" &&
+      typeof this.prisma.paymentRequest?.findFirst === "function"
+    ) {
+      const payment = await this.prisma.paymentRequest.findFirst({
+        where: { OR: [{ id: normalizedId }, { code: normalizedId }] },
+        select: { id: true, paymentPlanId: true }
+      });
+      if (payment) {
+        if (payment.paymentPlanId) {
+          return {
+            businessType: "project_fund_plan",
+            businessId: payment.paymentPlanId
+          };
+        }
+        return {
+          businessType: "payment_request",
+          businessId: payment.id
+        };
+      }
+    }
+    if (
+      normalizedType === "settlement" &&
+      typeof this.prisma.settlement?.findFirst === "function"
+    ) {
+      const settlement = await this.prisma.settlement.findFirst({
+        where: { OR: [{ id: normalizedId }, { code: normalizedId }] },
+        select: { id: true }
+      });
+      if (settlement) {
+        return {
+          businessType: "settlement",
+          businessId: settlement.id
+        };
+      }
+    }
+    return { businessType, businessId };
+  }
+
   async list(actorId: string, cursor?: string, businessType?: string, businessId?: string, view: "participant" | "viewable" = "participant") {
+    const resolved = await this.resolveLookupTarget(businessType, businessId);
+    businessType = resolved.businessType;
+    businessId = resolved.businessId;
     const viewable = view === "viewable";
     if (this.independent && cursor?.startsWith("independent-cursor:")) {
       return this.independent.list(actorId, cursor, businessType, businessId, 30, viewable);
@@ -646,9 +697,24 @@ export class ApprovalProgressService {
 
   async remindBusiness(businessType: string, businessId: string, actorId: string) {
     if (businessType === "payment_request") {
-      const payment = await this.prisma.paymentRequest.findFirst({ where: { OR: [{ id: businessId }, { code: businessId }] }, select: { id: true } });
+      const payment = await this.prisma.paymentRequest.findFirst({
+        where: { OR: [{ id: businessId }, { code: businessId }] },
+        select: { id: true, paymentPlanId: true }
+      });
       if (!payment) throw new NotFoundException("审批流程不存在或无权查看");
-      businessId = payment.id;
+      if (payment.paymentPlanId) {
+        businessType = "project_fund_plan";
+        businessId = payment.paymentPlanId;
+      } else {
+        businessId = payment.id;
+      }
+    } else if (businessType === "settlement" && typeof this.prisma.settlement?.findFirst === "function") {
+      const settlement = await this.prisma.settlement.findFirst({
+        where: { OR: [{ id: businessId }, { code: businessId }] },
+        select: { id: true }
+      });
+      if (!settlement) throw new NotFoundException("审批流程不存在或无权查看");
+      businessId = settlement.id;
     }
     const instance = await this.prisma.approvalInstance.findFirst({ where: { businessType, businessId, status: { in: [...ACTIVE] } }, orderBy: { createdAt: "desc" } });
     if (!instance) throw new NotFoundException("审批流程不存在或无权查看");
@@ -1002,7 +1068,7 @@ export class ApprovalProgressService {
       }
       case "payment_request": {
         const row = await db.paymentRequest.findUnique({ where: { id }, select: {
-          projectId: true, contractId: true, code: true, status: true, paymentMatter: true, amountCalculationExplanation: true, requestedAmountCents: true, createdAt: true
+          projectId: true, contractId: true, affiliateContractFactId: true, code: true, status: true, paymentMatter: true, amountCalculationExplanation: true, requestedAmountCents: true, createdAt: true
         } });
         if (!row) return null;
         const contract =
@@ -1012,16 +1078,31 @@ export class ApprovalProgressService {
                 select: { name: true, counterparty: true }
               })
             : null;
+        const affiliateFact =
+          !contract &&
+          row.affiliateContractFactId &&
+          typeof db.projectAffiliateContractFact?.findUnique === "function"
+            ? await db.projectAffiliateContractFact.findUnique({
+                where: { id: row.affiliateContractFactId },
+                select: { externalContractReference: true, counterpartyName: true }
+              })
+            : null;
         const matter = cleanProgressText(row.paymentMatter) ?? cleanProgressText(row.amountCalculationExplanation);
+        const contractLabel =
+          cleanProgressText(contract?.name) ??
+          cleanProgressText(affiliateFact?.externalContractReference);
+        const payeeName =
+          cleanProgressText(contract?.counterparty) ??
+          cleanProgressText(affiliateFact?.counterpartyName);
         return {
           ...row,
           _meta: {
             summary:
-              [cleanProgressText(contract?.name), matter].filter(Boolean).join(" · ") ||
-              cleanProgressText(contract?.name) ||
+              [contractLabel, matter].filter(Boolean).join(" · ") ||
+              contractLabel ||
               cleanProgressText(row.code),
             amountCents: toOptionalBigInt(row.requestedAmountCents),
-            payeeName: cleanProgressText(contract?.counterparty),
+            payeeName,
             submittedAt: toProgressIso(row.createdAt),
             targetPath: `/付款管理/${encodeURIComponent(id)}`
           } satisfies ApprovalProgressBusinessMeta

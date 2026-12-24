@@ -223,13 +223,15 @@ export function buildContractDetailHeader(
   const businessCode = valueFor(baseInfo, "合同编号", routeCode || "-");
   const status = valueFor(meta, "当前状态", "状态待读取");
   const handler = valueFor(meta, LEDGER_PENDING_HANDLER_COLUMN_TITLE, "-", ["当前处理人"]);
+  const creator = valueFor(baseInfo, "创建人", "-", ["经办人", "发起人"]);
+  const person = handler !== "-" ? handler : creator;
   const department = valueFor(meta, "责任部门", "-");
   return {
     businessCode,
     title: compactContractTitle(title, businessCode),
     status,
     statusTone: meta.find((item) => item.label === "当前状态")?.tone ?? "default",
-    owner: [handler, department].filter((value, index, values) =>
+    owner: [person, department].filter((value, index, values) =>
       value !== "-" && values.indexOf(value) === index
     ).join(" · ") || "-",
     currentNode: status,

@@ -6,6 +6,7 @@ export interface RiskSummaryMetric {
   label: string;
   valueCents?: string | null;
   valueText?: string | null;
+  sublabel?: string | null;
   tone?: MetricTone;
 }
 

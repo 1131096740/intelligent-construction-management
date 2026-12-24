@@ -30,7 +30,7 @@ export type OutboundLoanEntryMode = "approval" | "backfill";
 export type OutboundLoanPreferredChannel = "company" | "public_cash";
 export type OutboundLoanDeductOpeningTreatment = "post_opening_deduct" | "included_in_opening";
 export type OutboundLoanAddOpeningTreatment = "post_opening_add" | "included_in_opening";
-export type OutboundLoanApprovalAction = "approve" | "reject" | "withdraw";
+export type OutboundLoanApprovalAction = "approve" | "reject" | "return_to_previous" | "withdraw";
 export type OutboundLoanFiveState =
   | "draft"
   | "pending_review"
@@ -58,7 +58,7 @@ export type OutboundLoanWriteOffRecordStatus =
   | "rejected"
   | "withdrawn";
 
-export type OutboundLoanWriteOffAction = "approve" | "reject" | "withdraw";
+export type OutboundLoanWriteOffAction = "approve" | "reject" | "return_to_previous" | "withdraw";
 export type OutboundLoanWriteOffLossAttributionScope =
   | "project_and_company_subledger"
   | "project_consolidated_only"

@@ -9,6 +9,7 @@ import {
   isSettlementDraftExcelAvailable,
   isSettlementNonPayable,
   isSettlementRemainingRequestableExhausted,
+  sanitizeSettlementCodeDisplay,
   SETTLEMENT_NON_PAYABLE_NEGATIVE_MESSAGE,
   SETTLEMENT_NON_PAYABLE_ZERO_MESSAGE,
   SETTLEMENT_REMAINING_EXHAUSTED_MESSAGE,
@@ -42,12 +43,37 @@ describe("settlement detail page configuration", () => {
     expect(source).not.toContain("promptSensitiveActionReason");
   });
 
-  it("shows the frozen settlement entry history through the responsive shared grid", () => {
+  it("removes frozen entry history snapshots, fake action panels, and boilerplate responsibility lists while wiring UUID risk summary and archive progress", () => {
     const source = readFileSync(new URL("./SettlementDetailPage.vue", import.meta.url), "utf8");
-    expect(source).toContain("<BusinessEntryGrid");
-    expect(source).toContain("settlementDetail.businessEntryHistory");
-    expect(source).toContain("提交记录");
-    expect(source).toContain(":readonly=\"true\"");
+    expect(source).not.toContain("<BusinessEntryGrid");
+    expect(source).not.toContain("<BusinessActionPanel");
+    expect(source).not.toContain("查看提交时原始填单留痕");
+    expect(source).not.toContain("归档办理说明");
+    expect(source).toContain('business-type="settlement_archive"');
+    expect(source).toContain(':business-id="settlementDetail.settlementId || settlementDetail.id"');
+    expect(
+      sanitizeSettlementCodeDisplay(
+        "HT-OPEN-3448efa2-6867-4e61-82a7-9092fe57bbdc",
+        "HT-2026-001"
+      )
+    ).toBe("HT-2026-001 · 历史期初结算");
+    expect(
+      buildSettlementDetailHeader(
+        "route-code",
+        "HT-OPEN-3448efa2-6867-4e61-82a7-9092fe57bbdc · 结算单",
+        settlementDetailMeta,
+        settlementBaseInfo,
+        {
+          applicantName: "张项目经理",
+          currentHandlerNames: ["陈主管"],
+          currentNodeName: "合同部主管归档确认",
+          contractCode: "HT-2026-001"
+        }
+      )
+    ).toMatchObject({
+      owner: "张项目经理",
+      currentNode: "陈主管（合同部主管归档确认）"
+    });
   });
 
   it("keeps frozen framework overage reasons in the historical lines", () => {
@@ -147,14 +173,10 @@ describe("settlement detail page configuration", () => {
     expect(settlementOverviewBaseInfo(settlementBaseInfo).map((item) => item.label)).not.toContain("结算金额");
   });
 
-  it("organizes settlement detail by business task instead of infinite cards", () => {
+  it("organizes settlement detail into two clean business tabs", () => {
     expect(settlementDetailTabs.map((tab) => tab.label)).toEqual([
-      "概览",
-      "流程办理",
-      "结算明细",
-      "凭证资料",
-      "回收台账",
-      "关联与审计"
+      "结算详情与归档",
+      "关联付款与回收台账"
     ]);
   });
 

@@ -39,6 +39,7 @@ import { sanitizeLedgerDisplayText } from "../../lib/ledger-plain-text";
 import { useAuthStore } from "../../auth/auth.store";
 import ApprovalDocumentDownload from "../../components/approval/ApprovalDocumentDownload.vue";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
+import type { ApprovalProgress } from "../../api/approval-progress.api";
 import JgActionButton from "../../components/JgActionButton.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
@@ -615,7 +616,8 @@ const approveAmountYuan = ref("");
 const approveSelfReason = ref("");
 const approveSelfPassword = ref("");
 const approveSubmitting = ref(false);
-const mainApprovalDialogDecision = ref<"approve" | "return_to_applicant" | "reject" | null>(null);
+const mainCanReturnToPrevious = ref(false);
+const mainApprovalDialogDecision = ref<"approve" | "return_to_applicant" | "return_to_previous" | "reject" | null>(null);
 const mainApprovalDialogError = ref("");
 
 const mainApprovalDialogFacts = computed<SensitiveActionFact[]>(() => {
@@ -644,7 +646,7 @@ const mainApprovalDialogFacts = computed<SensitiveActionFact[]>(() => {
   return facts;
 });
 
-function openMainApprovalConfirm(decision: "approve" | "return_to_applicant" | "reject") {
+function openMainApprovalConfirm(decision: "approve" | "return_to_applicant" | "return_to_previous" | "reject") {
   if (!item.value || !approval.value || !approval.value.canApprove || approveSubmitting.value) return;
   clearFeedback();
   if (decision === "approve" && canAdjustMainApprovedAmount.value && approveAmountYuan.value.trim()) {
@@ -675,8 +677,10 @@ async function submitMainApproval(values: { reason: string; password: string }) 
   const comment = decision === "approve"
     ? approveComment.value.trim()
     : (values.reason.trim() || approveComment.value.trim());
-  if ((decision === "return_to_applicant" || decision === "reject") && !comment) {
-    mainApprovalDialogError.value = "退回修订或驳回时请填写明确的审批意见。";
+  if ((decision === "return_to_applicant" || decision === "return_to_previous" || decision === "reject") && !comment) {
+    mainApprovalDialogError.value = decision === "return_to_previous"
+      ? "退回上一审批节点时请填写明确的审批意见。"
+      : "退回修订或驳回时请填写明确的审批意见。";
     return;
   }
   let approvedAmountCents: string | undefined;
@@ -719,9 +723,11 @@ async function submitMainApproval(values: { reason: string; password: string }) 
     feedbackSuccess.value =
       decision === "approve"
         ? "已办理审批同意。"
-        : decision === "return_to_applicant"
-          ? "已退回经办人修订。"
-          : "已驳回本次申请。";
+        : decision === "return_to_previous"
+          ? "已退回上一审批节点重审。"
+          : decision === "return_to_applicant"
+            ? "已退回经办人修订。"
+            : "已驳回本次申请。";
     await loadDetail();
   } catch (error) {
     mainApprovalDialogError.value = formatUnknownApiError(error, "办理审批失败");
@@ -1284,10 +1290,17 @@ const expenseReviewBusyId = ref("");
 type ExpenseConversionItem = TemporaryContractAdvanceDetailReadModel["expenseConversions"][number];
 type PendingExpenseConversionReview = {
   conv: ExpenseConversionItem;
-  decision: "approve" | "reject";
+  decision: "approve" | "reject" | "return_to_previous";
 };
 const pendingExpenseReview = ref<PendingExpenseConversionReview | null>(null);
 const expenseReviewDialogError = ref("");
+const expenseCanReturnToPreviousById = ref<Record<string, boolean>>({});
+function onExpenseApprovalLoaded(convId: string, progress: ApprovalProgress | null) {
+  expenseCanReturnToPreviousById.value = {
+    ...expenseCanReturnToPreviousById.value,
+    [convId]: Boolean(progress?.canReturnToPrevious)
+  };
+}
 
 function isExpenseApprovalParallel(conv: ExpenseConversionItem): boolean {
   return Boolean(conv.approval?.isParallel);
@@ -1463,7 +1476,7 @@ async function submitExpenseConversionRequest(values: { reason: string }) {
 
 function openExpenseConversionApprovalConfirm(
   conv: TemporaryContractAdvanceDetailReadModel["expenseConversions"][number],
-  decision: "approve" | "reject"
+  decision: "approve" | "reject" | "return_to_previous"
 ) {
   if (!item.value || !conv.approval || !conv.approval.canApprove || expenseReviewBusyId.value) return;
   clearFeedback();
@@ -1487,9 +1500,11 @@ async function submitExpenseConversionApproval(values: { reason: string; passwor
   const targetNodeIndex = selectedDuty?.nodeIndex ?? convApproval.currentNodeIndex;
   const requiresSelfReview = expenseRequiresSelfReview(conv);
   const inlineComment = (expenseReviewComments.value[conv.id] ?? "").trim();
-  const comment = decision === "reject" ? (values.reason.trim() || inlineComment) : inlineComment;
-  if (decision === "reject" && !comment) {
-    expenseReviewDialogError.value = "驳回转无合同费用申请时请填写审批意见。";
+  const comment = decision === "approve" ? inlineComment : (values.reason.trim() || inlineComment);
+  if ((decision === "reject" || decision === "return_to_previous") && !comment) {
+    expenseReviewDialogError.value = decision === "return_to_previous"
+      ? "退回上一审批节点时请填写审批意见。"
+      : "驳回转无合同费用申请时请填写审批意见。";
     return;
   }
   const selfReason = decision === "approve"
@@ -1522,7 +1537,9 @@ async function submitExpenseConversionApproval(values: { reason: string; passwor
     feedbackSuccess.value =
       decision === "approve"
         ? "已办理转无合同费用审批同意。"
-        : "已驳回转无合同费用申请，金额已释放回未核销余额。";
+        : decision === "return_to_previous"
+          ? "已退回上一审批节点重审。"
+          : "已驳回转无合同费用申请，金额已释放回未核销余额。";
     await loadDetail();
   } catch (error) {
     expenseReviewDialogError.value = formatUnknownApiError(error, "办理转费用审批失败");
@@ -1924,6 +1941,7 @@ onMounted(() => {
         business-type="temporary_contract_advance"
         :business-id="item.id"
         :refresh-key="`${item.id}:${item.status}:${item.updatedAt}:${approval?.instanceId ?? ''}:${approval?.updatedAt ?? ''}`"
+        @loaded="mainCanReturnToPrevious = Boolean($event?.canReturnToPrevious)"
       />
 
       <!-- Approval Action Card (nodes & logs are rendered by ApprovalProgressPanel above) -->
@@ -2014,6 +2032,15 @@ onMounted(() => {
                 @click="openMainApprovalConfirm('return_to_applicant')"
               >
                 退回修订
+              </t-button>
+              <t-button
+                v-if="mainCanReturnToPrevious"
+                theme="warning"
+                variant="outline"
+                :loading="approveSubmitting"
+                @click="openMainApprovalConfirm('return_to_previous')"
+              >
+                退回上一审批节点重审
               </t-button>
               <t-button
                 v-if="approval.canReject"
@@ -2494,10 +2521,11 @@ onMounted(() => {
               </div>
 
               <ApprovalProgressPanel
-                v-if="conv.status !== 'draft'"
+                v-if="conv.status !== 'draft' || Boolean(conv.approval)"
                 business-type="temporary_contract_advance_expense_conversion"
                 :business-id="conv.id"
                 :refresh-key="`${conv.id}:${conv.status}:${conv.updatedAt}:${conv.approval?.instanceId ?? ''}:${conv.approval?.updatedAt ?? ''}`"
+                @loaded="onExpenseApprovalLoaded(conv.id, $event)"
               />
 
               <div
@@ -2554,6 +2582,16 @@ onMounted(() => {
                     @click="openExpenseConversionApprovalConfirm(conv, 'approve')"
                   >
                     同意转费用
+                  </t-button>
+                  <t-button
+                    v-if="expenseCanReturnToPreviousById[conv.id]"
+                    theme="warning"
+                    variant="outline"
+                    size="small"
+                    :loading="expenseReviewBusyId === conv.id"
+                    @click="openExpenseConversionApprovalConfirm(conv, 'return_to_previous')"
+                  >
+                    退回上一审批节点重审
                   </t-button>
                   <t-button
                     theme="danger"
@@ -2765,26 +2803,32 @@ onMounted(() => {
       :title="
         mainApprovalDialogDecision === 'approve'
           ? '确认同意通过未签合同急付审批'
-          : mainApprovalDialogDecision === 'return_to_applicant'
-            ? '确认退回经办人修订'
-            : '确认驳回未签合同急付申请'
+          : mainApprovalDialogDecision === 'return_to_previous'
+            ? '确认退回上一审批节点重审'
+            : mainApprovalDialogDecision === 'return_to_applicant'
+              ? '确认退回经办人修订'
+              : '确认驳回未签合同急付申请'
       "
       :description="
         mainApprovalDialogDecision === 'approve'
           ? isMainApprovalParallel
             ? '同意后将完成您当前所选岗位的多人审批，四岗位全部通过后进入待实付状态，请核对申请金额与收款方信息。'
             : '同意后将流转至下一审批节点或进入待实付状态，请核对申请金额与收款方信息。'
-          : mainApprovalDialogDecision === 'return_to_applicant'
-            ? '退回后经办人需按审批意见修改并重新提交四级特批。'
-            : '驳回后本申请将终结，不再进入实付流程。'
+          : mainApprovalDialogDecision === 'return_to_previous'
+            ? '退回后将交由上一审批节点重新核对审批，不退回草稿。'
+            : mainApprovalDialogDecision === 'return_to_applicant'
+              ? '退回后经办人需按审批意见修改并重新提交四级特批。'
+              : '驳回后本申请将终结，不再进入实付流程。'
       "
       :facts="mainApprovalDialogFacts"
       :confirm-text="
         mainApprovalDialogDecision === 'approve'
           ? '确认同意通过'
-          : mainApprovalDialogDecision === 'return_to_applicant'
-            ? '确认退回修订'
-            : '确认驳回申请'
+          : mainApprovalDialogDecision === 'return_to_previous'
+            ? '确认退回上一节点'
+            : mainApprovalDialogDecision === 'return_to_applicant'
+              ? '确认退回修订'
+              : '确认驳回申请'
       "
       :confirm-theme="mainApprovalDialogDecision === 'approve' ? 'primary' : 'danger'"
       :require-reason="
@@ -2798,9 +2842,11 @@ onMounted(() => {
       :reason-label="
         mainApprovalDialogDecision === 'approve'
           ? '自审原因'
-          : mainApprovalDialogDecision === 'return_to_applicant'
-            ? '退回修订原因'
-            : '驳回原因'
+          : mainApprovalDialogDecision === 'return_to_previous'
+            ? '退回上一节点原因'
+            : mainApprovalDialogDecision === 'return_to_applicant'
+              ? '退回修订原因'
+              : '驳回原因'
       "
       :loading="approveSubmitting"
       :error="mainApprovalDialogError"
@@ -2840,27 +2886,47 @@ onMounted(() => {
 
     <SensitiveActionDialog
       :model-value="pendingExpenseReview !== null"
-      :title="pendingExpenseReview?.decision === 'approve' ? '确认同意转为无合同费用' : '确认驳回转无合同费用申请'"
+      :title="
+        pendingExpenseReview?.decision === 'approve'
+          ? '确认同意转为无合同费用'
+          : pendingExpenseReview?.decision === 'return_to_previous'
+            ? '确认退回上一审批节点重审'
+            : '确认驳回转无合同费用申请'
+      "
       :description="
         pendingExpenseReview?.decision === 'approve'
           ? isExpenseApprovalParallel(pendingExpenseReview.conv)
             ? '同意后将完成您当前所选岗位的多人审批，财务主管与董事长/总经理全部同意后正式确认项目无合同成本，请输入当前登录密码确认。'
             : '同意后将按二级审批推进并在终审时正式确认项目无合同成本，请输入当前登录密码确认。'
-          : '驳回后本笔转费用申请将终止，金额释放回未核销余额。'
+          : pendingExpenseReview?.decision === 'return_to_previous'
+            ? '退回后将交由上一审批节点重新核对审批，不终止当前转费用申请。'
+            : '驳回后本笔转费用申请将终止，金额释放回未核销余额。'
       "
       :facts="expenseReviewDialogFacts"
-      :confirm-text="pendingExpenseReview?.decision === 'approve' ? '确认同意转费用' : '确认驳回'"
+      :confirm-text="
+        pendingExpenseReview?.decision === 'approve'
+          ? '确认同意转费用'
+          : pendingExpenseReview?.decision === 'return_to_previous'
+            ? '确认退回上一节点'
+            : '确认驳回'
+      "
       :confirm-theme="pendingExpenseReview?.decision === 'approve' ? 'primary' : 'danger'"
       :require-reason="
         pendingExpenseReview
-          ? pendingExpenseReview.decision === 'reject'
+          ? pendingExpenseReview.decision !== 'approve'
             ? !(expenseReviewComments[pendingExpenseReview.conv.id] ?? '').trim()
             : expenseRequiresSelfReview(pendingExpenseReview.conv) &&
               !(expenseReviewSelfReasons[pendingExpenseReview.conv.id] ?? '').trim()
           : false
       "
       :require-password="pendingExpenseReview?.decision === 'approve'"
-      :reason-label="pendingExpenseReview?.decision === 'reject' ? '驳回原因' : '自审原因'"
+      :reason-label="
+        pendingExpenseReview?.decision === 'return_to_previous'
+          ? '退回上一节点原因'
+          : pendingExpenseReview?.decision === 'reject'
+            ? '驳回原因'
+            : '自审原因'
+      "
       :loading="Boolean(expenseReviewBusyId)"
       :error="expenseReviewDialogError"
       @update:model-value="(visible) => { if (!visible) closeExpenseConversionApprovalConfirm(); }"

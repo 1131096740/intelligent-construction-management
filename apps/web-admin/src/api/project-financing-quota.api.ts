@@ -114,7 +114,7 @@ export interface ProjectFinancingQuotaWorkbenchReadModel {
   rows: ProjectFinancingQuotaRowReadModel[];
 }
 
-export type ProjectFinancingQuotaReviewDecision = "approve" | "reject";
+export type ProjectFinancingQuotaReviewDecision = "approve" | "reject" | "return_to_previous";
 
 export interface ProjectFinancingQuotaReviewReceipt {
   kind: "applied" | "replayed";
@@ -774,7 +774,11 @@ function normalizeReviewSubmission<TContext>(
   if (!isLifecycleToken(lifecycleToken)) {
     throw new Error("审批生命周期标识格式异常，请刷新台账后重试");
   }
-  if (input.decision !== "approve" && input.decision !== "reject") {
+  if (
+    input.decision !== "approve" &&
+    input.decision !== "reject" &&
+    input.decision !== "return_to_previous"
+  ) {
     throw new Error("项目垫资额度审批决定无效");
   }
   if (typeof input.requiresSelfReviewConfirmation !== "boolean") {
@@ -792,6 +796,9 @@ function normalizeReviewSubmission<TContext>(
   }
   const comment = input.comment?.trim() || undefined;
   const selfReviewReason = input.selfReviewReason?.trim() || undefined;
+  if (input.decision === "return_to_previous" && !comment) {
+    throw new Error("退回上一节点时必须填写原因");
+  }
   if (comment && Array.from(comment).length > 500) {
     throw new Error("审批意见不能超过 500 个字符");
   }

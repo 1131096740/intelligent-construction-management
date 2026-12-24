@@ -31,13 +31,16 @@ export interface PaymentDetailHeaderViewModel {
   nextStep: string;
 }
 
+export interface PaymentDetailHeaderEnhancements {
+  applicantName?: string | null;
+  currentHandlerNames?: readonly string[];
+  currentNodeName?: string | null;
+  contractName?: string | null;
+}
+
 export const paymentDetailTabs = [
-  { value: "overview", label: "原单与附件" },
-  { value: "process", label: "流程" },
-  { value: "evidence", label: "凭证资料" },
-  { value: "execution", label: "实付与入账" },
-  { value: "related", label: "关联记录" },
-  { value: "audit", label: "审计" }
+  { value: "overview", label: "付款详情与办理" },
+  { value: "execution", label: "实付与关联记录" }
 ] as const;
 
 export interface PaymentExecutionAllocationRow {
@@ -58,6 +61,49 @@ export interface PaymentExecutionCoverageRow {
   financeRecordedAmount: string;
   unrecordedAmount: string;
   coverageStatus: string;
+}
+
+const HT_OPEN_UUID_PATTERN =
+  /\bHT-OPEN-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/giu;
+const HT_OPEN_GENERIC_PATTERN = /\bHT-OPEN-[A-Za-z0-9_-]+\b/gu;
+const RAW_UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+
+const GENERIC_PAYMENT_TITLES = new Set([
+  "付款申请",
+  "付款详情",
+  "合同累计结算付款申请",
+  "合同预付款申请",
+  "按合同约定直接付款申请",
+  "合同冻结阶段直接付款申请",
+  "施工企业付款需求审批单"
+]);
+
+/**
+ * 屏蔽历史接管虚拟期初编码（HT-OPEN-<uuid>）与裸 UUID，输出业务可读文案。
+ */
+export function sanitizeOpeningSettlementDisplay(
+  raw: string | null | undefined,
+  contractCode?: string | null
+): string {
+  const trimmed = typeof raw === "string" ? raw.trim() : "";
+  if (!trimmed) return "";
+  const openingLabel = contractCode?.trim()
+    ? `${contractCode.trim()} · 历史期初结算`
+    : "历史期初结算";
+  if (HT_OPEN_UUID_PATTERN.test(trimmed) || HT_OPEN_GENERIC_PATTERN.test(trimmed)) {
+    const cleaned = trimmed
+      .replace(HT_OPEN_UUID_PATTERN, openingLabel)
+      .replace(HT_OPEN_GENERIC_PATTERN, openingLabel)
+      .replace(/\s*·\s*历史接管期初(?:结算单?)?/gu, "")
+      .replace(/\s*·\s*结算单$/gu, "")
+      .trim();
+    return cleaned || openingLabel;
+  }
+  if (RAW_UUID_PATTERN.test(trimmed)) {
+    return "—";
+  }
+  return trimmed;
 }
 
 export const paymentDetailTitle = "FK-2026-006 · 5月材料结算付款申请";
@@ -116,7 +162,8 @@ export function buildPaymentDetailHeader(
   businessCode: string,
   title: string,
   meta: readonly PaymentDetailMetaItem[],
-  executionSteps: readonly PaymentDetailStep[]
+  executionSteps: readonly PaymentDetailStep[],
+  enhancements?: PaymentDetailHeaderEnhancements
 ): PaymentDetailHeaderViewModel {
   const paymentStatus = pickMetaItem(meta, "实付状态");
   const approvalStatus = pickMetaItem(meta, "审批状态");
@@ -124,7 +171,7 @@ export function buildPaymentDetailHeader(
     ? approvalStatus
     : paymentStatus;
   const nextStep = pickMetaItem(meta, "下一步动作");
-  const owner = pickMetaItem(meta, "责任部门");
+  const metaOwner = pickMetaItem(meta, "责任部门");
   const isTerminalPaidOrEnded = /^(?:已付款|已实付|已完成|已结束|已作废|已放弃)$/u.test(
     visibleStatus.value.trim()
   );
@@ -136,26 +183,58 @@ export function buildPaymentDetailHeader(
     : executionSteps.find((step) =>
         step.status === "当前状态" || ["warning", "primary"].includes(step.tone)
       );
-  const normalizedTitle = title.startsWith(`${businessCode} · `)
+  let normalizedTitle = title.startsWith(`${businessCode} · `)
     ? title.slice(`${businessCode} · `.length)
     : title;
+  normalizedTitle = sanitizeOpeningSettlementDisplay(normalizedTitle) || "付款详情";
+
+  const contractName = enhancements?.contractName?.trim() ?? "";
+  if (
+    contractName &&
+    !normalizedTitle.includes(contractName) &&
+    (GENERIC_PAYMENT_TITLES.has(normalizedTitle) || normalizedTitle.endsWith("付款申请"))
+  ) {
+    normalizedTitle = `${contractName} · ${normalizedTitle}`;
+  }
+
+  const applicantName = enhancements?.applicantName?.trim() ?? "";
+  const owner = applicantName || metaOwner.value;
+
+  const handlerNames = (enhancements?.currentHandlerNames ?? [])
+    .map((name) => name.trim())
+    .filter(Boolean);
+  const flowNodeName = enhancements?.currentNodeName?.trim() ?? "";
+  let currentNode: string;
+  if (isTerminalPaidOrEnded) {
+    currentNode =
+      completedStep?.label ??
+      (nextStep.value && nextStep.value !== "-" ? nextStep.value : visibleStatus.value);
+  } else if (handlerNames.length > 0) {
+    const joined = handlerNames.join("、");
+    currentNode =
+      flowNodeName && flowNodeName !== "流程已结束" && !flowNodeName.includes(joined)
+        ? `${joined}（${flowNodeName}）`
+        : joined;
+  } else if (flowNodeName && flowNodeName !== "流程已结束") {
+    currentNode = flowNodeName;
+  } else {
+    currentNode = currentStep?.label ?? nextStep.value;
+  }
 
   return {
     businessCode,
     title: normalizedTitle || "付款详情",
     status: visibleStatus.value,
     statusTone: visibleStatus.tone ?? "default",
-    owner: owner.value,
-    currentNode: isTerminalPaidOrEnded
-      ? (completedStep?.label ?? (nextStep.value && nextStep.value !== "-" ? nextStep.value : visibleStatus.value))
-      : (currentStep?.label ?? nextStep.value),
+    owner,
+    currentNode,
     nextStep: nextStep.value
   };
 }
 
 export const paymentExecutionAllocationColumns: PrimaryTableCol<PaymentExecutionAllocationRow>[] = [
   { colKey: "executionCode", title: "实付记录", width: 128 },
-  { colKey: "settlementNo", title: "结算单", width: 128 },
+  { colKey: "settlementNo", title: "结算单", width: 148 },
   { colKey: "stageName", title: "付款阶段", minWidth: 128 },
   { colKey: "allocationType", title: "分摊/抵扣类型", width: 128 },
   { colKey: "amount", title: "分摊金额", width: 112, align: "right" }
@@ -170,17 +249,6 @@ export const paymentExecutionCoverageColumns: PrimaryTableCol<PaymentExecutionCo
   { colKey: "unrecordedAmount", title: "未入账", width: 136, align: "right" },
   { colKey: "coverageStatus", title: "覆盖状态", width: 112 }
 ];
-
-export const paymentTraceRules = [
-  "付款申请来自已生效结算或合同已冻结的付款阶段",
-  "实际付款后自动形成来源分摊台账",
-  "审批通过进入已批待付",
-  "审批通过不等于实际付款完成",
-  "实付登记必须上传付款凭证并写入审计日志"
-];
-
-export const paymentExecutionBlockMessage =
-  "付款审批已通过，但尚未登记实际付款；必须由出纳/财务登记实付金额并上传付款凭证后，才能进入财务入账与付款完成。";
 
 function pickSummaryItem(
   items: readonly PaymentDetailMetaItem[],

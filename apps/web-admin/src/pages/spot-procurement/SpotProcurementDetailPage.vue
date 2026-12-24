@@ -74,10 +74,6 @@ import { smartCompressImage } from "../../lib/image-compression";
 import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
 import JgImageCompressToggle from "../../components/JgImageCompressToggle.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
-import BusinessActionPanel from "../../components/BusinessActionPanel.vue";
-import BusinessDraftAction, {
-  type BusinessDraftActionRequest
-} from "../../components/BusinessDraftAction.vue";
 import JgDetailHeader from "../../components/JgDetailHeader.vue";
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
 import EvidenceFileCards from "../../components/EvidenceFileCards.vue";
@@ -94,7 +90,6 @@ import {
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import type { ProcurementLineDraft } from "./components/ProcurementLineEditor.vue";
 const ProcurementLineEditor = defineAsyncComponent(() => import("./components/ProcurementLineEditor.vue"));
-import SpotProcurementSubmissionHistory from "./components/SpotProcurementSubmissionHistory.vue";
 import {
   activeSpotProcurementAttachmentIds,
   retainedSpotProcurementAttachments
@@ -128,8 +123,6 @@ const activeTab = ref("overview");
 const directPaymentVisible = ref(false);
 const detailTabs = computed(() => [
   { value: "overview", label: "采购申请" },
-  { value: "materials", label: "材料与附件" },
-  { value: "process", label: "审批与动作" },
   { value: "payments", label: "关联付款与报销" }
 ]);
 const editVisible = ref(false);
@@ -429,11 +422,6 @@ const linkedPaymentActionLabel = computed(() => {
   if (!payment) return "";
   return paymentActionLabel(payment);
 });
-const operationalActions = computed(() =>
-  detail.value?.availableActions.filter(
-    (action) => !["delete_pristine_draft", "abandon_application"].includes(action.key)
-  ) ?? []
-);
 const abnormalTerminationRequestAction = computed(() =>
   spotProcurementCapability.value?.procurement.id ===
   abnormalTerminationRequestProcurementId.value
@@ -456,12 +444,24 @@ const abnormalTerminationConfirmDescription = computed(() => {
     ? `确认后采购将异常终止，已形成事实继续保留。发起原因：${reason}`
     : "确认后采购将异常终止，已形成的付款、收货与审计事实继续保留。";
 });
-const draftActionSubject = computed(() => ({
-  businessCode: detail.value?.procurement.code ?? "—",
-  name: detail.value?.currentVersion.reason ?? "零星采购申请",
-  lastSavedAt: dateTime(detail.value?.procurement.updatedAt),
-  impactScope: "结束当前采购草稿；已形成的审批、附件及父子流程事实继续保留"
-}));
+const draftLifecycleDialogVisible = ref(false);
+const draftLifecycleAction = ref<"delete_pristine_draft" | "abandon_application" | null>(null);
+const draftLifecycleError = ref("");
+const draftLifecycleFacts = computed(() => [
+  { label: "申请单号", value: detail.value?.procurement.code ?? "—" },
+  { label: "采购事由", value: detail.value?.currentVersion.reason ?? "零星采购申请" },
+  { label: "最后保存时间", value: dateTime(detail.value?.procurement.updatedAt) }
+]);
+function openDraftLifecycleDialog(action: "delete_pristine_draft" | "abandon_application") {
+  draftLifecycleAction.value = action;
+  draftLifecycleError.value = "";
+  draftLifecycleDialogVisible.value = true;
+}
+function closeDraftLifecycleDialog() {
+  draftLifecycleDialogVisible.value = false;
+  draftLifecycleAction.value = null;
+  draftLifecycleError.value = "";
+}
 const materialFields = computed(() => [
   { colKey: "specification", title: "型号", width: 160 },
   { colKey: "unit", title: "单位", width: 90 },
@@ -1205,16 +1205,26 @@ function runSubmit() {
     .finally(() => finishSubmit(context));
 }
 
-async function executeDraftAction(request: BusinessDraftActionRequest) {
+async function executeDraftAction(values: { reason: string; password: string }) {
   const current = detail.value;
-  if (!current || !["delete_pristine_draft", "abandon_application"].includes(request.action)) return;
-  await abandonSpotProcurementDraftWithCapability(current.procurement.id, {
-    action: request.action as "delete_pristine_draft" | "abandon_application",
-    ...(request.reason.trim() ? { reason: request.reason.trim() } : {})
-  });
-  showSuccess(request.action === "delete_pristine_draft" ? "采购草稿已删除，历史审计仍保留。" : "采购申请已放弃，历史事实仍可追溯。");
-  if (request.action === "delete_pristine_draft") await router.replace("/零星采购工作台");
-  else await loadDetail();
+  const action = draftLifecycleAction.value;
+  if (!current || !action) return;
+  actionBusy.value = true;
+  draftLifecycleError.value = "";
+  try {
+    await abandonSpotProcurementDraftWithCapability(current.procurement.id, {
+      action,
+      ...(values.reason.trim() ? { reason: values.reason.trim() } : {})
+    });
+    closeDraftLifecycleDialog();
+    showSuccess(action === "delete_pristine_draft" ? "采购草稿已删除，历史审计仍保留。" : "采购申请已放弃，历史事实仍可追溯。");
+    if (action === "delete_pristine_draft") await router.replace("/零星采购工作台");
+    else await loadDetail();
+  } catch (error) {
+    draftLifecycleError.value = formatUnknownApiError(error, "操作未完成，请稍后重试");
+  } finally {
+    actionBusy.value = false;
+  }
 }
 
 async function recreatePaymentDraft() {
@@ -2521,12 +2531,82 @@ onBeforeUnmount(() => {
           >
             {{ actionLabel("edit_draft") || "编辑草稿" }}
           </t-button>
-          <BusinessDraftAction
-            v-if="detail.procurement.status === 'draft' && (actionEnabled('delete_pristine_draft') || actionEnabled('abandon_application'))"
-            :actions="detail.availableActions"
-            :subject="draftActionSubject"
-            :execute="executeDraftAction"
-          />
+          <t-button
+            v-if="actionEnabled('delete_pristine_draft')"
+            theme="danger"
+            variant="outline"
+            size="medium"
+            :disabled="actionBusy"
+            @click="openDraftLifecycleDialog('delete_pristine_draft')"
+          >
+            {{ actionLabel("delete_pristine_draft") || "删除草稿" }}
+          </t-button>
+          <t-button
+            v-if="actionEnabled('abandon_application')"
+            theme="danger"
+            variant="outline"
+            size="medium"
+            :disabled="actionBusy"
+            @click="openDraftLifecycleDialog('abandon_application')"
+          >
+            {{ actionLabel("abandon_application") || "放弃申请" }}
+          </t-button>
+          <t-button
+            v-if="withdrawalApprovalEnabled && primaryAction?.key !== 'withdraw_approval'"
+            variant="outline"
+            size="medium"
+            :disabled="actionBusy"
+            @click="openConfirmation('withdraw')"
+          >
+            {{ actionLabel("withdraw_approval") || "撤回审批" }}
+          </t-button>
+          <t-button
+            v-if="actionEnabled('create_version')"
+            variant="outline"
+            size="medium"
+            :disabled="actionBusy"
+            @click="openEdit('version')"
+          >
+            {{ actionLabel("create_version") }}
+          </t-button>
+          <t-button
+            v-if="actionEnabled('download_application_pdf')"
+            variant="outline"
+            size="medium"
+            :disabled="actionBusy"
+            @click="openConfirmation('download')"
+          >
+            {{ actionLabel("download_application_pdf") }}
+          </t-button>
+          <t-button
+            v-if="actionEnabled('void_procurement')"
+            theme="danger"
+            variant="outline"
+            size="medium"
+            :disabled="actionBusy"
+            @click="openConfirmation('void')"
+          >
+            {{ actionLabel("void_procurement") }}
+          </t-button>
+          <t-button
+            v-if="actionEnabled('request_abnormal_termination')"
+            theme="danger"
+            variant="outline"
+            size="medium"
+            :disabled="actionBusy"
+            @click="openAbnormalTerminationRequest"
+          >
+            {{ actionLabel("request_abnormal_termination") }}
+          </t-button>
+          <t-button
+            v-if="actionEnabled('confirm_abnormal_termination')"
+            theme="danger"
+            size="medium"
+            :disabled="actionBusy"
+            @click="openAbnormalTerminationConfirm"
+          >
+            {{ actionLabel("confirm_abnormal_termination") }}
+          </t-button>
         </template>
       </JgDetailHeader>
       <JgContinuousApprovalBar :completed-signal="continuousApprovalSignal" />
@@ -2958,115 +3038,6 @@ onBeforeUnmount(() => {
             description="暂无版本记录"
           />
         </section>
-        <details
-          v-if="(detail.entrySnapshots?.length ?? 0) > 0 || detail.procurement.status === 'draft'"
-          class="detail-risk-collapse"
-        >
-          <summary>查看原始提交留痕（共 {{ detail.entrySnapshots?.length ?? 0 }} 条）</summary>
-          <SpotProcurementSubmissionHistory
-            :snapshots="detail.entrySnapshots ?? []"
-            :is-draft="detail.procurement.status === 'draft'"
-          />
-        </details>
-      </section>
-
-      <section
-        v-else-if="activeTab === 'materials'"
-        class="detail-panel"
-      >
-        <header>
-          <h2>材料摘要与附件资料</h2>
-          <p>
-            本单共 <strong>{{ detail.lines.length }}</strong> 项采购材料，{{ spotLinesEstimatedSummary.label }}：<strong>{{ spotLinesEstimatedSummary.totalDisplay }}</strong>。完整材料明细表已在「采购申请」页签展示，避免重复渲染。
-          </p>
-        </header>
-        <div class="action-buttons">
-          <t-button
-            variant="outline"
-            @click="activeTab = 'overview'"
-          >
-            前往「采购申请」查看完整材料明细
-          </t-button>
-        </div>
-        <section>
-          <h3>申请附件与现场照片（{{ detail.attachments.length }} 份）</h3>
-          <EvidenceFileCards :files="detail.attachments" />
-        </section>
-      </section>
-
-      <section
-        v-else-if="activeTab === 'process'"
-        class="detail-panel"
-      >
-        <header><h2>审批与动作</h2><p>可办理操作按当前审批进度与岗位分工自动展示。</p></header>
-        <BusinessActionPanel :actions="operationalActions" />
-        <BusinessDraftAction
-          v-if="detail.procurement.status !== 'draft' || (!actionEnabled('delete_pristine_draft') && !actionEnabled('abandon_application'))"
-          :actions="detail.availableActions"
-          :subject="draftActionSubject"
-          :execute="executeDraftAction"
-        />
-        <div class="action-buttons">
-          <t-button
-            v-if="actionEnabled('edit_draft')"
-            variant="outline"
-            @click="openEdit()"
-          >
-            {{ actionLabel("edit_draft") }}
-          </t-button>
-          <t-button
-            v-if="submitApprovalAction?.enabled"
-            theme="primary"
-            :loading="actionBusy"
-            @click="runSubmit"
-          >
-            {{ submitApprovalAction.label }}
-          </t-button>
-          <t-button
-            v-if="withdrawalApprovalEnabled && primaryAction?.key !== 'withdraw_approval'"
-            variant="outline"
-            @click="openConfirmation('withdraw')"
-          >
-            {{ actionLabel("withdraw_approval") }}
-          </t-button>
-          <t-button
-            v-if="actionEnabled('create_version')"
-            variant="outline"
-            @click="openEdit('version')"
-          >
-            {{ actionLabel("create_version") }}
-          </t-button>
-          <t-button
-            v-if="actionEnabled('download_application_pdf')"
-            variant="outline"
-            @click="openConfirmation('download')"
-          >
-            {{ actionLabel("download_application_pdf") }}
-          </t-button>
-          <t-button
-            v-if="actionEnabled('void_procurement')"
-            theme="danger"
-            variant="outline"
-            @click="openConfirmation('void')"
-          >
-            {{ actionLabel("void_procurement") }}
-          </t-button>
-          <t-button
-            v-if="actionEnabled('request_abnormal_termination')"
-            theme="danger"
-            variant="outline"
-            @click="openAbnormalTerminationRequest"
-          >
-            {{ actionLabel("request_abnormal_termination") }}
-          </t-button>
-          <t-button
-            v-if="actionEnabled('confirm_abnormal_termination')"
-            theme="danger"
-            @click="openAbnormalTerminationConfirm"
-          >
-            {{ actionLabel("confirm_abnormal_termination") }}
-          </t-button>
-        </div>
       </section>
 
       <section
@@ -3507,6 +3478,21 @@ onBeforeUnmount(() => {
         </div>
       </div>
     </t-dialog>
+    <SensitiveActionDialog
+      v-if="draftLifecycleAction"
+      v-model="draftLifecycleDialogVisible"
+      :title="draftLifecycleAction === 'delete_pristine_draft' ? '确认删除采购草稿' : '确认放弃采购申请'"
+      :description="draftLifecycleAction === 'delete_pristine_draft' ? '删除后草稿将结束，历史审计继续保留。' : '放弃后本采购申请将移出待办，历史审批与附件事实仍可追溯。'"
+      :facts="draftLifecycleFacts"
+      :confirm-text="draftLifecycleAction === 'delete_pristine_draft' ? '确认删除' : '确认放弃'"
+      confirm-theme="danger"
+      :require-reason="draftLifecycleAction === 'abandon_application'"
+      reason-label="放弃原因"
+      :loading="actionBusy"
+      :error="draftLifecycleError"
+      @confirm="executeDraftAction"
+      @cancel="closeDraftLifecycleDialog"
+    />
     <SensitiveActionDialog
       v-if="abnormalTerminationRequestAction?.enabled"
       v-model="abnormalTerminationRequestVisible"

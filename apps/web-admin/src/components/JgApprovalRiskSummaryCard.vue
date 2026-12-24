@@ -128,8 +128,12 @@ const hasDuplicateMatches = computed(() =>
   Boolean(summary.value?.duplicateRadar?.hasDuplicates)
 );
 
-const metrics = computed(() =>
-  Array.isArray(summary.value?.metrics) ? summary.value.metrics : []
+type RiskSummaryMetricView = ApprovalRiskSummary["metrics"][number] & {
+  sublabel?: string | null;
+};
+
+const metrics = computed<RiskSummaryMetricView[]>(() =>
+  Array.isArray(summary.value?.metrics) ? (summary.value.metrics as RiskSummaryMetricView[]) : []
 );
 const riskFlags = computed(() =>
   Array.isArray(summary.value?.riskFlags) ? summary.value.riskFlags : []
@@ -251,6 +255,12 @@ function completenessTheme(status: string): "success" | "warning" | "default" {
             :class="metricValueClass(metric.tone)"
           >
             {{ formatMetricValue(metric) }}
+          </dd>
+          <dd
+            v-if="metric.sublabel"
+            class="risk-metric__sublabel"
+          >
+            {{ metric.sublabel }}
           </dd>
         </div>
       </dl>
@@ -534,6 +544,13 @@ function completenessTheme(status: string): "success" | "warning" | "default" {
   color: var(--jg-color-text-primary);
   font-size: var(--jg-font-size-stat);
   font-weight: var(--jg-font-weight-semibold);
+}
+
+.risk-metric__sublabel {
+  margin: 0;
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-mini);
+  line-height: var(--jg-line-height-body);
 }
 
 .risk-metric__value--danger {

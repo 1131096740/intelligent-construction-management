@@ -171,7 +171,33 @@ async function load() {
   loading.value = true;
   try {
     const result: ReminderAwareFlow[] = [];
-    if (props.instanceId) result.push(await fetchApprovalProgress(props.instanceId, progressView()) as ReminderAwareFlow);
+    if (props.instanceId) {
+      try {
+        result.push(await fetchApprovalProgress(props.instanceId, progressView()) as ReminderAwareFlow);
+      } catch (instanceErr) {
+        const isNotFound =
+          (instanceErr instanceof ApprovalProgressApiError && instanceErr.status === 404) ||
+          (typeof instanceErr === "object" &&
+            instanceErr !== null &&
+            "status" in instanceErr &&
+            (instanceErr as { status?: unknown }).status === 404);
+        if (!props.viewer && props.fallbackToViewable && isNotFound) {
+          try {
+            result.push(await fetchApprovalProgress(props.instanceId, "viewable") as ReminderAwareFlow);
+          } catch (viewableErr) {
+            const viewableNotFound =
+              (viewableErr instanceof ApprovalProgressApiError && viewableErr.status === 404) ||
+              (typeof viewableErr === "object" &&
+                viewableErr !== null &&
+                "status" in viewableErr &&
+                (viewableErr as { status?: unknown }).status === 404);
+            if (!viewableNotFound) throw viewableErr;
+          }
+        } else {
+          throw instanceErr;
+        }
+      }
+    }
     else if (props.businessType && props.businessId) {
       let cursor: string | undefined;
       do {

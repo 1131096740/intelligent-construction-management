@@ -254,6 +254,8 @@ export interface WorkItem {
   projectId?: string;
   businessCode: string;
   businessType?: string;
+  /** 审批进度面板查询专用业务类型（当工作项 businessType 与审批进度引擎类型不一致时提供精确映射）。 */
+  progressBusinessType?: string;
   businessId?: string;
   amountText: string;
   currentNode: string;
@@ -2883,6 +2885,7 @@ export class MeService {
             : {}),
         projectId: takeover.projectId,
         businessType: "contract_takeover",
+        progressBusinessType: "takeover_review",
         businessId: takeover.id,
         contractRelationshipLabel: CONTRACT_RELATIONSHIP_LABELS[downstreamContractRelationship(version ?? {})],
         title: contract?.name ?? "历史合同接管",
@@ -2965,6 +2968,7 @@ export class MeService {
         type: "contract_takeover",
         projectId: takeover.projectId,
         businessType: "contract_takeover",
+        progressBusinessType: "takeover_review",
         businessId: takeover.id,
         contractRelationshipLabel: CONTRACT_RELATIONSHIP_LABELS[downstreamContractRelationship(version ?? {})],
         title: contract?.name ?? "历史合同接管",
@@ -3157,6 +3161,7 @@ export class MeService {
       type: "contract_takeover",
       projectId: takeover.projectId,
       businessType: "contract_takeover",
+      progressBusinessType: "takeover_review",
       businessId: takeover.id,
       contractRelationshipLabel: CONTRACT_RELATIONSHIP_LABELS[downstreamContractRelationship(version ?? {})],
       title: contract?.name ?? "历史合同接管",
@@ -3708,7 +3713,7 @@ export class MeService {
       if (blocked === null) continue;
       const queue = blocked ? result.blocked : result.pending;
       const itemTime = directorConfirm && pendingV2Review ? pendingV2Review.createdAt : version.updatedAt;
-      queue.push({ id: `contract-v2-${seal ? "seal" : directorConfirm ? "archive-confirm" : "archive"}:${version.id}`, type: blocked ? "blocker" : "archive", actionGroup: blocked ? "other" : (seal ? "approval" : directorConfirm ? "review" : "supplement"), businessType: "contract_version", businessId: version.id,
+      queue.push({ id: `contract-v2-${seal ? "seal" : directorConfirm ? "archive-confirm" : "archive"}:${version.id}`, type: blocked ? "blocker" : "archive", actionGroup: blocked ? "other" : (seal ? "approval" : directorConfirm ? "review" : "supplement"), businessType: "contract_version", progressBusinessType: seal ? "contract_seal" : "contract_archive", businessId: version.id,
         title: contract.name, projectName: names.get(contract.projectId) ?? "所属项目", businessCode: code,
         amountText: version.amountYuan === null ? "金额待确定" : `${version.amountYuan.toFixed(4)} 元`,
         currentNode: blocked
@@ -3817,6 +3822,7 @@ export class MeService {
         type: "archive" as const,
         actionGroup: "approval" as const,
         businessType: "contract_version",
+        progressBusinessType: "contract_seal",
         businessId: version.id,
         businessCode: code,
         businessStatus: version.status,
@@ -3969,6 +3975,7 @@ export class MeService {
           type: "archive",
           actionGroup: isConfirm ? "review" : "supplement",
           businessType: "contract_version",
+          progressBusinessType: "contract_archive",
           businessId: version.id,
           projectId: contract.projectId,
           title: contract.name,
@@ -4184,6 +4191,7 @@ export class MeService {
         projectName: projectNameById.get(settlement.projectId) ?? settlement.projectId,
         businessCode: settlement.code,
         businessType: "settlement",
+        progressBusinessType: "settlement_archive",
         businessId: settlement.id,
         amountText: this.amountText(settlement.amountCents),
         currentNode,
@@ -4280,6 +4288,7 @@ export class MeService {
         projectName: projectNameById.get(settlement.projectId) ?? settlement.projectId,
         businessCode: settlement.code,
         businessType: "settlement",
+        progressBusinessType: "settlement_archive",
         businessId: settlement.id,
         amountText: this.amountText(settlement.amountCents),
         currentNode: "最终结算文件生成失败",
@@ -4297,6 +4306,7 @@ export class MeService {
     for (const reminder of reminders) {
       const item = pending.find(candidate => candidate.businessId === reminder.businessId &&
         (candidate.businessType === reminder.kind
+          || candidate.progressBusinessType === reminder.kind
           || (reminder.kind === "settlement_archive" && candidate.id === `settlement-archive:${reminder.businessId}`)
           || (reminder.kind === "contract_archive" && candidate.businessType === "contract_version" &&
             candidate.id === `contract-archive:${reminder.businessId}` && candidate.currentNode === "确认合同归档")

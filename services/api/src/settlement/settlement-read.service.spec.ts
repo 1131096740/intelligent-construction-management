@@ -1721,4 +1721,73 @@ describe("SettlementReadService", () => {
     expect(internals.paymentBlockMessage("effective", exhaustedWithRetention, 200_000n)).toContain("质保金");
     expect(internals.paymentBlockMessage("effective", exhaustedWithRetention, 0n)).not.toContain("质保金");
   });
+
+  it("populates real projectName, counterpartyName, applicantName, isFinalSettlement and masks HT-OPEN-* UUIDs in settlement detail", async () => {
+    const prisma = {
+      settlement: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: "set-open-2",
+          projectId: "proj-1",
+          contractId: "con-1",
+          contractVersionId: "cv-1",
+          paymentTermsVersionId: "ptv-1",
+          code: "HT-OPEN-3448efa2-6867-4e61-82a7-9092fe57bbdc",
+          periodLabel: "历史期初",
+          status: "effective",
+          amountCents: 900_000n,
+          payableAmountCents: 900_000n,
+          paidAmountCents: 0n,
+          sourceType: "historical_takeover",
+          isFinal: true,
+          preparedByUserId: "u-prep",
+          updatedAt: new Date("2026-12-20T00:00:00.000Z")
+        })
+      },
+      contract: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "con-1",
+          code: "HT-2026-088",
+          name: "土方开挖合同",
+          counterparty: "宏远土方有限公司"
+        })
+      },
+      contractVersion: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "cv-1",
+          versionNo: 1,
+          amountCents: 2_000_000n,
+          invoiceType: "vat_special",
+          defaultTaxRatePercent: "9"
+        })
+      },
+      paymentTermsVersion: { findUnique: jest.fn().mockResolvedValue({ id: "ptv-1", versionNo: 1 }) },
+      paymentTermsStage: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentRequest: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        findMany: jest.fn().mockResolvedValue([])
+      },
+      settlementArchiveFile: { findMany: jest.fn().mockResolvedValue([]) },
+      settlementLine: { findMany: jest.fn().mockResolvedValue([]) },
+      settlementLineAttachment: { findMany: jest.fn().mockResolvedValue([]) },
+      businessEntrySubmissionSnapshot: { findMany: jest.fn().mockResolvedValue([]) },
+      approvalInstance: { findMany: jest.fn().mockResolvedValue([]) },
+      project: { findUnique: jest.fn().mockResolvedValue({ name: "星城二期项目" }) },
+      user: { findUnique: jest.fn().mockResolvedValue({ id: "u-prep", name: "李结算" }) }
+    };
+    const service = new SettlementReadService(prisma as never);
+    const detail = await service.getDetail("set-open-2");
+
+    expect(detail.projectName).toBe("星城二期项目");
+    expect(detail.contractCode).toBe("HT-2026-088");
+    expect(detail.contractName).toBe("土方开挖合同");
+    expect(detail.counterpartyName).toBe("宏远土方有限公司");
+    expect(detail.applicantName).toBe("李结算");
+    expect(detail.isFinalSettlement).toBe(true);
+    expect(detail.title).not.toContain("HT-OPEN-");
+    expect(detail.baseInfo).toContainEqual({ label: "结算编号", value: "HT-2026-088 · 历史期初结算" });
+    expect(detail.baseInfo).toContainEqual({ label: "是否最终结算", value: "是" });
+    expect(detail.baseInfo).toContainEqual({ label: "创建人", value: "李结算" });
+    expect(detail.meta).toContainEqual({ label: "经办人", value: "李结算" });
+    expect(detail.meta.some((m) => m.label === "责任部门" && m.value === "合同部")).toBe(false);
+  });
 });
