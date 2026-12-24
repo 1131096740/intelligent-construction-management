@@ -181,6 +181,17 @@
                 通过
               </t-button>
               <t-button
+                v-if="canReturnToPreviousQuota(row)"
+                size="small"
+                theme="warning"
+                variant="text"
+                :loading="reviewOpeningQuotaId === row.id"
+                :disabled="reviewBusy || terminationBusy"
+                @click="openReview(row, 'return_to_previous')"
+              >
+                退回上一节点
+              </t-button>
+              <t-button
                 size="small"
                 theme="danger"
                 variant="text"
@@ -243,6 +254,7 @@
       business-type="project_financing_quota"
       :business-id="activePendingQuota.id"
       :refresh-key="`${activePendingQuota.id}:${activePendingQuota.status}:${activePendingQuota.lifecycleToken}:${activePendingQuota.updatedAt}`"
+      @loaded="onApprovalProgressLoaded(activePendingQuota.id, $event)"
     />
 
     <t-card
@@ -306,7 +318,13 @@
     <t-dialog
       v-if="reviewArmed && selectedFinancingQuotaReviewAction && selectedFinancingQuotaReviewAction.enabled"
       :visible="reviewVisible"
-      :header="reviewContext.decision === 'approve' ? '确认通过垫资额度审批？' : '确认驳回垫资额度审批？'"
+      :header="
+        reviewContext.decision === 'approve'
+          ? '确认通过垫资额度审批？'
+          : reviewContext.decision === 'return_to_previous'
+            ? '确认退回上一审批节点重审？'
+            : '确认驳回垫资额度审批？'
+      "
       width="min(560px, calc(100vw - 32px))"
       :close-btn="!reviewBusy"
       :close-on-esc-keydown="!reviewBusy"
@@ -322,7 +340,9 @@
             ? (reviewContext.isParallel
               ? '通过后将记录本岗位审批意见；财务主管与董事长/总经理全部通过后额度才生效，本操作不会占用额度。'
               : '通过后将推进当前审批流程；只有董事长或总经理终审通过后额度才生效，本操作不会占用额度。')
-            : '驳回后本轮额度审批结束，审批意见和签名将保留在审计历史中。'"
+            : reviewContext.decision === 'return_to_previous'
+              ? '退回后将交由上一审批节点重新核对审批，不退回草稿，请填写退回原因。'
+              : '驳回后本轮额度审批结束，审批意见和签名将保留在审计历史中。'"
         />
         <div
           v-if="reviewContext.pendingDuties.length > 1"
@@ -368,12 +388,12 @@
           </t-space>
         </div>
         <label>
-          <span>审批意见（选填）</span>
+          <span>{{ reviewContext.decision === 'return_to_previous' ? '退回上一节点原因' : '审批意见（选填）' }} <b v-if="reviewContext.decision === 'return_to_previous'" aria-hidden="true">*</b></span>
           <t-textarea
             v-model="reviewForm.comment"
             :disabled="reviewAttempted"
             :autosize="{ minRows: 2, maxRows: 5 }"
-            placeholder="填写审批意见"
+            :placeholder="reviewContext.decision === 'return_to_previous' ? '请填写退回上一节点的原因（必填）' : '填写审批意见'"
           />
         </label>
         <label v-if="reviewContext.requiresSelfReviewConfirmation">
@@ -419,6 +439,15 @@
             @click="submitApproveReview"
           >
             确认通过
+          </t-button>
+          <t-button
+            v-if="reviewContext.decision === 'return_to_previous' && selectedFinancingQuotaReviewAction && selectedFinancingQuotaReviewAction.enabled"
+            theme="warning"
+            :loading="reviewBusy"
+            :disabled="reviewBusy"
+            @click="submitReturnToPreviousReview"
+          >
+            确认退回上一节点
           </t-button>
           <t-button
             v-if="reviewContext.decision === 'reject' && selectedFinancingQuotaReviewAction && selectedFinancingQuotaReviewAction.enabled"
@@ -526,6 +555,7 @@
           business-type="project_financing_quota"
           :business-id="approvalProgressQuota.id"
           :refresh-key="`${approvalProgressQuota.id}:${approvalProgressQuota.status}:${approvalProgressQuota.lifecycleToken}:${approvalProgressQuota.updatedAt}`"
+          @loaded="onApprovalProgressLoaded(approvalProgressQuota.id, $event)"
         />
       </div>
     </t-dialog>
@@ -679,6 +709,7 @@ import {
 } from "../../../app/use-table-preferences";
 import ApprovalDocumentDownload from "../../../components/approval/ApprovalDocumentDownload.vue";
 import ApprovalProgressPanel from "../../../components/ApprovalProgressPanel.vue";
+import type { ApprovalProgress } from "../../../api/approval-progress.api";
 import JgBusinessHelp from "../../../components/JgBusinessHelp.vue";
 import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
 import JgLedgerTable from "../../../components/JgLedgerTable.vue";
@@ -820,6 +851,24 @@ const selectedFinancingQuotaTerminationAction = shallowRef<
 >(null);
 const terminationArmed = ref(false);
 const approvalProgressQuotaId = ref("");
+const canReturnToPreviousByQuotaId = ref<Record<string, boolean>>({});
+function canReturnToPreviousQuota(row: ProjectFinancingQuotaRowReadModel): boolean {
+  if (row.id in canReturnToPreviousByQuotaId.value) {
+    return Boolean(canReturnToPreviousByQuotaId.value[row.id]);
+  }
+  const approval = row.currentApproval;
+  return Boolean(
+    approval &&
+      approval.isParallel !== true &&
+      approval.currentNodeIndex >= 1
+  );
+}
+function onApprovalProgressLoaded(quotaId: string, progress: ApprovalProgress | null) {
+  canReturnToPreviousByQuotaId.value = {
+    ...canReturnToPreviousByQuotaId.value,
+    [quotaId]: Boolean(progress?.canReturnToPrevious)
+  };
+}
 const draftActionBusy = ref(false);
 const draftActionNotice = ref("");
 const draftActionError = ref("");
@@ -1181,6 +1230,22 @@ function submitApproveReview(): Promise<unknown> {
   );
 }
 
+function submitReturnToPreviousReview(): Promise<unknown> {
+  return executeProjectFinancingQuotaReviewAction(
+    {
+      decision: "return_to_previous",
+      attemptState: reviewAttemptState,
+      capture: captureReviewSubmission,
+      current: reviewContextIsCurrent,
+      complete: (context, result) =>
+        completeReview(result.workbench, context),
+      fail: (context, error) => failReview(error, context),
+      finish: finishReview
+    },
+    reviewExecutionState
+  );
+}
+
 function submitRejectReview(): Promise<unknown> {
   return executeProjectFinancingQuotaReviewAction(
     {
@@ -1213,6 +1278,10 @@ function captureReviewSubmission(
   }
   if (!confirmationPassword.trim()) {
     reviewError.value = "请输入当前登录密码";
+    return null;
+  }
+  if (decision === "return_to_previous" && !comment) {
+    reviewError.value = "退回上一节点时必须填写原因";
     return null;
   }
   if (Array.from(comment).length > 500) {
@@ -1320,7 +1389,9 @@ function completeReview(
   clearReviewSelection();
   reviewNotice.value = decision === "approve"
     ? "垫资额度审批已通过当前环节，权威台账已刷新。"
-    : "垫资额度审批已驳回，权威台账已刷新。";
+    : decision === "return_to_previous"
+      ? "垫资额度审批已退回上一审批节点重审，权威台账已刷新。"
+      : "垫资额度审批已驳回，权威台账已刷新。";
   emit("updated", nextWorkbench);
 }
 

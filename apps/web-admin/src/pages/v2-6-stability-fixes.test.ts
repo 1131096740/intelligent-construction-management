@@ -91,11 +91,11 @@ describe("v2.6 stability hotfix regression guards (P0 + P1)", () => {
 
     const paymentDetail = readSrc("pages/payments/PaymentDetailPage.vue");
     expect(paymentDetail).toContain('aria-label="付款依据与凭证附件"');
-    expect(paymentDetail).toContain('aria-label="审批核对凭证与附件"');
+    expect(paymentDetail).toContain("<EvidenceFileCards");
 
     const settlementDetail = readSrc("pages/settlements/SettlementDetailPage.vue");
     expect(settlementDetail).toContain('aria-label="结算附件与凭证资料"');
-    expect(settlementDetail).toContain('aria-label="审批核对结算附件与凭证"');
+    expect(settlementDetail).toContain("<JgAttachmentPanel");
 
     const contractDetail = readSrc("pages/contracts/ContractDetailPage.vue");
     expect(contractDetail).toContain("fileId: file.fileId");
@@ -112,7 +112,7 @@ describe("v2.6 stability hotfix regression guards (P0 + P1)", () => {
     expect(spotDetail).toContain('aria-label="采购材料明细表"');
     expect(spotDetail).toContain("spotLinesEstimatedSummary");
     expect(spotDetail).toContain("spotHeaderAmountDisplay");
-    expect(spotDetail).toContain("查看原始提交留痕");
+    expect(spotDetail).not.toContain("SpotProcurementSubmissionHistory");
 
     const generalDetail = readSrc("pages/general-procurement/GeneralProcurementDetailPage.vue");
     expect(generalDetail).toContain("generalHeaderAmountDisplay");
@@ -126,6 +126,6 @@ describe("v2.6 stability hotfix regression guards (P0 + P1)", () => {
 
     const settlementDetail = readSrc("pages/settlements/SettlementDetailPage.vue");
     expect(settlementDetail).toContain('aria-label="结算明细概览"');
-    expect(settlementDetail).toContain("查看提交时原始填单留痕");
+    expect(settlementDetail).not.toContain("查看提交时原始填单留痕");
   });
 });

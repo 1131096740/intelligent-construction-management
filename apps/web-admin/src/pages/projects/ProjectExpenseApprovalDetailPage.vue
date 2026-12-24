@@ -249,28 +249,48 @@
       />
 
       <t-card
-        v-if="withdrawalEnabled || nonWithdrawalLifecycleActions.length || detail.blockedReasons.length"
+        v-if="withdrawalEnabled || voidActionEnabled"
         class="section-card"
         title="申请处理"
         :bordered="true"
       >
-        <t-button
-          v-if="withdrawalEnabled"
-          theme="warning"
-          variant="outline"
-          :disabled="withdrawalSubmitting"
-          @click="openProjectExpenseWithdrawal"
-        >
-          撤回项目支出申请
-        </t-button>
-        <BusinessDraftAction
-          :actions="nonWithdrawalLifecycleActions"
-          :subject="expenseActionSubject"
-          :blocked-reasons="detail.blockedReasons"
-          :execute="executeLifecycleAction"
-          @completed="loadDetail"
-        />
+        <div class="review-buttons">
+          <t-button
+            v-if="withdrawalEnabled"
+            theme="warning"
+            variant="outline"
+            :disabled="withdrawalSubmitting"
+            @click="openProjectExpenseWithdrawal"
+          >
+            撤回项目支出申请
+          </t-button>
+          <t-button
+            v-if="voidActionEnabled"
+            theme="danger"
+            variant="outline"
+            :disabled="voidSubmitting"
+            @click="openVoidDialog"
+          >
+            作废申请
+          </t-button>
+        </div>
       </t-card>
+
+      <SensitiveActionDialog
+        v-if="voidActionEnabled"
+        v-model="voidDialogVisible"
+        title="确认作废项目支出申请？"
+        description="作废后将保留审批、金额与审计历史，不会删除业务记录。"
+        confirm-text="确认作废"
+        confirm-theme="danger"
+        require-reason
+        reason-label="作废原因"
+        reason-placeholder="请填写作废原因"
+        :loading="voidSubmitting"
+        :error="voidDialogError"
+        @confirm="confirmVoidProjectExpense"
+        @cancel="voidDialogError = ''"
+      />
 
       <ApprovalWithdrawDialog
         v-if="projectExpenseWithdrawalActionEnabled('withdraw') && withdrawalConfirmation.visible"
@@ -425,20 +445,15 @@
       />
 
       <t-card
+        v-if="projectExpenseReviewEnabled || actionMessage"
         class="section-card"
         id="project-expense-review"
         :title="detail.isParallel ? '并签岗位审批办理' : '审批办理'"
         tabindex="-1"
         :bordered="true"
       >
-        <BusinessActionPanel :actions="reviewActionView ? [reviewActionView] : []" />
-        <t-alert
-          v-if="!projectExpenseReviewEnabled"
-          theme="info"
-          :message="reviewActionView?.disabledReason ?? '当前账号暂无审批动作'"
-        />
         <div
-          v-else
+          v-if="projectExpenseReviewEnabled"
           class="review-form"
         >
           <div
@@ -488,7 +503,7 @@
             <span>审批意见</span>
             <t-textarea
               v-model="form.comment"
-              placeholder="审批意见；驳回时必填"
+              placeholder="审批意见；驳回或退回上一节点时必填"
             />
           </label>
           <label
@@ -530,6 +545,17 @@
               审批通过
             </JgActionButton>
             <JgActionButton
+              v-if="canReturnToPrevious && !detail.isParallel"
+              theme="warning"
+              variant="outline"
+              :disabled="reviewSubmitting"
+              :disabled-reason="reviewSubmitting ? '正在提交审批结果，请稍候' : ''"
+              :loading="reviewSubmitting && reviewConfirmation.kind === 'return_to_previous'"
+              @click="requestProjectExpenseReview('return_to_previous')"
+            >
+              退回上一审批节点重审
+            </JgActionButton>
+            <JgActionButton
               theme="danger"
               variant="outline"
               :disabled="reviewSubmitting"
@@ -563,6 +589,20 @@
         @cancel="cancelProjectExpenseReview"
       />
       <SensitiveActionDialog
+        v-if="projectExpenseReviewActionEnabled('review_approval') && reviewConfirmation.kind === 'return_to_previous'"
+        :key="`project-expense-review-return-${reviewConfirmation.dialogGeneration}`"
+        v-model="reviewConfirmation.visible"
+        title="确认退回上一审批节点重审？"
+        description="退回后流程将回到上一审批节点重新审核，退回意见和审批坐标将写入历史。"
+        confirm-text="确认退回上一节点"
+        confirm-theme="danger"
+        :require-password="reviewConfirmation.requiresSelfReviewConfirmation"
+        :loading="reviewSubmitting"
+        :error="reviewConfirmation.error"
+        @confirm="confirmProjectExpenseReviewReturnToPrevious"
+        @cancel="cancelProjectExpenseReview"
+      />
+      <SensitiveActionDialog
         v-if="projectExpenseReviewActionEnabled('review_approval') && reviewConfirmation.kind === 'reject'"
         :key="`project-expense-review-reject-${reviewConfirmation.dialogGeneration}`"
         v-model="reviewConfirmation.visible"
@@ -583,6 +623,7 @@
       business-type="project_expense_request"
       :business-id="String(route.params.expenseRequestId ?? '')"
       :refresh-key="`${detail?.id ?? ''}:${detail?.lifecycleUpdatedAt ?? ''}:${detail?.status ?? ''}:${detail?.approvalTimeline.length ?? 0}`"
+      @loaded="handleApprovalProgressLoaded"
     />
     <template #mobile-sticky>
       <JgMobileStickyActionBar
@@ -623,10 +664,6 @@ import {
 import { useRoute, useRouter } from "vue-router";
 import JgPageHeader from "../../components/JgPageHeader.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
-import BusinessActionPanel from "../../components/BusinessActionPanel.vue";
-import BusinessDraftAction, {
-  type BusinessDraftActionRequest
-} from "../../components/BusinessDraftAction.vue";
 import JgMoneyInput from "../../components/JgMoneyInput.vue";
 import ApprovalWithdrawDialog, {
   type ApprovalWithdrawFact
@@ -815,6 +852,14 @@ const draftSubmitting = ref(false);
 const draftValidationError = ref("");
 const abandonDialogVisible = ref(false);
 const abandonDialogError = ref("");
+const voidSubmitting = ref(false);
+const voidDialogVisible = ref(false);
+const voidDialogError = ref("");
+const canReturnToPrevious = ref(false);
+
+function handleApprovalProgressLoaded(payload: { canReturnToPrevious?: boolean } | null) {
+  canReturnToPrevious.value = Boolean(payload?.canReturnToPrevious);
+}
 const draftForm = reactive({
   paymentSubject: "",
   reason: "",
@@ -897,13 +942,6 @@ const executionVoucherFileSummary = computed(() =>
   )
 );
 
-const expenseActionSubject = computed(() => ({
-  businessCode: detail.value?.code ?? "—",
-  name: detail.value?.paymentSubject ?? "项目支出申请",
-  lastSavedAt: formatDateTime(detail.value?.lifecycleUpdatedAt),
-  impactScope: "撤回或作废后保留审批、金额与审计历史，不会删除业务记录。"
-}));
-
 function projectExpenseReviewActionEnabled(key: "review_approval") {
   return Boolean(
     projectExpenseWithdrawalCapability.value?.availableActions.some(
@@ -912,10 +950,8 @@ function projectExpenseReviewActionEnabled(key: "review_approval") {
   );
 }
 
-const reviewActionView = computed(() =>
-  detail.value?.availableActions.find(
-    (action) => action.key === "review_approval"
-  ) ?? detail.value?.reviewAction ?? null
+const voidActionEnabled = computed(() =>
+  Boolean(detail.value?.availableActions.some((action) => action.key === "void" && action.enabled))
 );
 
 const pendingDuties = computed<ProjectExpensePendingDuty[]>(
@@ -1053,20 +1089,6 @@ const withdrawalEnabled = computed(() => {
   );
 });
 
-const nonWithdrawalLifecycleActions = computed(() =>
-  detail.value?.availableActions.filter(
-    (action) =>
-      action.key !== "withdraw" &&
-      action.key !== "edit_draft" &&
-      action.key !== "resubmit" &&
-      action.key !== "abandon_draft" &&
-      action.key !== "review_approval" &&
-      action.key !== "record_execution" &&
-      action.key !== "record_finance" &&
-      action.key !== "confirm_receipt"
-  ) ?? []
-);
-
 const projectExpenseExecutionEnabled = computed(() => {
   const capability = projectExpenseWithdrawalCapability.value;
   const executionContext = capability?.executionContext;
@@ -1153,6 +1175,7 @@ async function loadDetail(): Promise<boolean> {
   invalidateProjectExpenseFinanceDialog(true);
   projectExpenseCapabilityGeneration += 1;
   projectExpenseWithdrawalCapability.value = null;
+  canReturnToPrevious.value = false;
   if (!projectId || !expenseRequestId) {
     detail.value = null;
     errorMessage.value = "项目支出审批路由参数缺失";
@@ -1267,6 +1290,7 @@ function clearProjectExpenseRouteContext() {
   financeForm.occurredAt = toDatetimePickerValue(new Date());
   projectExpenseCapabilityGeneration += 1;
   projectExpenseWithdrawalCapability.value = null;
+  canReturnToPrevious.value = false;
   detail.value = null;
   loading.value = false;
   errorMessage.value = "";
@@ -1853,14 +1877,20 @@ function requestProjectExpenseReview(
       throw new Error("当前审批正在提交，请等待本次操作完成");
     }
     const comment = form.comment.trim();
-    if (decision === "reject" && !comment) {
-      throw new Error("审批驳回时请填写审批意见");
+    if ((decision === "reject" || decision === "return_to_previous") && !comment) {
+      throw new Error(
+        decision === "return_to_previous"
+          ? "退回上一审批节点时请填写审批意见"
+          : "审批驳回时请填写审批意见"
+      );
     }
-    projectExpenseApprovedAmountCents(
-      selectedDutyCanSetApprovedAmount.value,
-      decision,
-      form.approvedAmountYuan
-    );
+    if (decision !== "return_to_previous") {
+      projectExpenseApprovedAmountCents(
+        selectedDutyCanSetApprovedAmount.value,
+        decision,
+        form.approvedAmountYuan
+      );
+    }
     if (requiresProjectExpenseSelfReviewConfirmation.value) {
       buildApprovalSelfReviewPayload(true, {
         selfReviewReason: form.selfReviewReason,
@@ -2012,14 +2042,21 @@ function captureProjectExpenseReviewContext(
 
   try {
     const comment = form.comment.trim() || undefined;
-    if (decision === "reject" && !comment) {
-      throw new Error("审批驳回时请填写审批意见");
+    if ((decision === "reject" || decision === "return_to_previous") && !comment) {
+      throw new Error(
+        decision === "return_to_previous"
+          ? "退回上一审批节点时请填写审批意见"
+          : "审批驳回时请填写审批意见"
+      );
     }
-    const approvedAmountCents = projectExpenseApprovedAmountCents(
-      selectedDutyCanSetApprovedAmount.value,
-      decision,
-      form.approvedAmountYuan
-    );
+    const approvedAmountCents =
+      decision === "return_to_previous"
+        ? undefined
+        : projectExpenseApprovedAmountCents(
+            selectedDutyCanSetApprovedAmount.value,
+            decision,
+            form.approvedAmountYuan
+          );
     const selfReview = buildApprovalSelfReviewPayload(
       coordinates.requiresSelfReviewConfirmation,
       {
@@ -2108,7 +2145,9 @@ async function completeProjectExpenseReview(
   actionMessage.value =
     context.decision === "approve"
       ? "项目支出审批已通过，详情已刷新。"
-      : "项目支出审批已驳回，详情已刷新。";
+      : context.decision === "return_to_previous"
+        ? "项目支出审批已退回上一审批节点重审，详情已刷新。"
+        : "项目支出审批已驳回，详情已刷新。";
   await loadDetail();
 }
 
@@ -2148,6 +2187,27 @@ function confirmProjectExpenseReviewApprove(values: {
       prepareProjectExpenseApprovalReviewAction({
         ...context,
         decision: "approve",
+        isCurrent: projectExpenseReviewContextIsCurrent
+      }),
+    current: preparedProjectExpenseReviewIsCurrent,
+    complete: completeProjectExpenseReview,
+    fail: failProjectExpenseReview,
+    finish: finishProjectExpenseReview
+  });
+}
+
+function confirmProjectExpenseReviewReturnToPrevious(values: {
+  reason: string;
+  password: string;
+}) {
+  return executeProjectExpenseApprovalReviewAction({
+    decision: "return_to_previous",
+    capture: () =>
+      captureProjectExpenseReviewContext("return_to_previous", values.password),
+    preflight: (context) =>
+      prepareProjectExpenseApprovalReviewAction({
+        ...context,
+        decision: "return_to_previous",
         isCurrent: projectExpenseReviewContextIsCurrent
       }),
     current: preparedProjectExpenseReviewIsCurrent,
@@ -2574,17 +2634,30 @@ async function abandonProjectExpenseDraftWithCapability(
   return abandonProjectExpenseDraft(projectId, expenseRequestId, body);
 }
 
-async function executeLifecycleAction(request: BusinessDraftActionRequest) {
+function openVoidDialog() {
+  if (voidSubmitting.value || !voidActionEnabled.value) return;
+  voidDialogError.value = "";
+  voidDialogVisible.value = true;
+}
+
+async function confirmVoidProjectExpense(payload: { reason: string; password: string }) {
+  if (voidSubmitting.value || !voidActionEnabled.value) return;
   const { projectId, expenseRequestId } = routeIds();
-  if (request.action === "void") {
+  voidSubmitting.value = true;
+  voidDialogError.value = "";
+  try {
     await voidProjectExpenseRequestWithCapability(projectId, expenseRequestId, {
-      reason: request.reason
+      reason: payload.reason
     });
+    voidDialogVisible.value = false;
     actionTone.value = "success";
     actionMessage.value = "项目支出申请已作废，审批和金额历史已保留。";
-    return;
+    await loadDetail();
+  } catch (error) {
+    voidDialogError.value = formatUnknownApiError(error, "作废项目支出申请失败");
+  } finally {
+    voidSubmitting.value = false;
   }
-  throw new Error("当前项目支出不支持该操作，请刷新后重试。");
 }
 
 async function voidProjectExpenseRequestWithCapability(

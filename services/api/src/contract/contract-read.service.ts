@@ -2610,11 +2610,32 @@ export class ContractReadService {
       canPerform("payment.create", roleKeys) &&
       this.isContractPaymentReady(contract, version, detailTakeover);
 
+    const ownerUser =
+      contract.ownerUserId && typeof this.prisma.user?.findUnique === "function"
+        ? await this.prisma.user.findUnique({
+            where: { id: contract.ownerUserId },
+            select: { name: true }
+          })
+        : null;
+    const timelineSubmitter = approvalTimeline.find((entry) =>
+      ["submit", "resubmit"].includes(entry.action)
+    );
+    const contractApplicantName =
+      (typeof ownerUser?.name === "string" && ownerUser.name.trim()
+        ? ownerUser.name.trim()
+        : null) ??
+      (timelineSubmitter?.actorName?.trim() || null);
+    const NOT_CURRENT_APPROVER_REASON = "当前用户不是当前审批节点处理人";
+    const filteredDisabledReasons = disabledActionReasons(availableActions).filter(
+      (reason) => !reason.includes(NOT_CURRENT_APPROVER_REASON)
+    );
+
     return {
       businessEntrySubmissions,
       id: directPending ? contract.id : contractCode,
       contractId: contract.id,
       projectId: contract.projectId,
+      applicantName: contractApplicantName,
       canCreatePayment,
       contractVersionId: version.id,
       title: `${contractCode} · ${contract.name}`,
@@ -2648,7 +2669,7 @@ export class ContractReadService {
             ? "未明确"
             : `${currentTax.defaultTaxRatePercent.toString()}%`
         },
-        { label: "创建人", value: "合同部" }
+        { label: "创建人", value: contractApplicantName ?? "未记录" }
       ],
       effectivenessSteps: directDisplay?.steps ?? this.effectivenessSteps(version.status),
       paymentTermStages: terms ? stages.map((stage) => ({
@@ -2695,7 +2716,7 @@ export class ContractReadService {
       documentContentFingerprint: version.documentContentFingerprint,
       lifecycleUpdatedAt: version.updatedAt?.toISOString() ?? contract.updatedAt?.toISOString() ?? "",
       primaryAction: primaryActionKey(directPending ? [] : availableActions),
-      disabledReasons: disabledActionReasons(availableActions),
+      disabledReasons: filteredDisabledReasons,
       chainLinks: [
         { label: "关联合同台账", to: "/contracts" },
         { label: "关联结算", to: latestSettlement ? `/settlements/${latestSettlement.code}` : "/settlements" },
@@ -3695,14 +3716,6 @@ export class ContractReadService {
             enabled: true
           })]
         : []),
-      detailAction({
-        key: "remind_approval",
-        label: "催办审批",
-        kind: "normal",
-        roleKeys,
-        requiredAction: "contract.submit",
-        enabled: ["in_approval", "approval_pending"].includes(status)
-      }),
       ...(!context?.legacyParallelCutover ? [detailAction({
         key: "transfer_approval",
         label: "转审",

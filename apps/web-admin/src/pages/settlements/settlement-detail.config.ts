@@ -209,13 +209,42 @@ export function settlementSignatureGenerationState(
 }
 
 export const settlementDetailTabs = [
-  { value: "overview", label: "概览" },
-  { value: "process", label: "流程办理" },
-  { value: "lines", label: "结算明细" },
-  { value: "evidence", label: "凭证资料" },
-  { value: "recovery", label: "回收台账" },
-  { value: "audit", label: "关联与审计" }
+  { value: "overview", label: "结算详情与归档" },
+  { value: "related", label: "关联付款与回收台账" }
 ];
+
+const SETTLEMENT_HT_OPEN_UUID_PATTERN =
+  /\bHT-OPEN-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/giu;
+const SETTLEMENT_HT_OPEN_GENERIC_PATTERN = /\bHT-OPEN-[A-Za-z0-9_-]+\b/gu;
+const SETTLEMENT_RAW_UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+
+export function sanitizeSettlementCodeDisplay(
+  raw: string | null | undefined,
+  contractCode?: string | null,
+  fallback = "—"
+): string {
+  const trimmed = typeof raw === "string" ? raw.trim() : "";
+  if (!trimmed) return fallback;
+  if (/^seed[-_]/iu.test(trimmed)) return fallback;
+  if (SETTLEMENT_RAW_UUID_PATTERN.test(trimmed)) return fallback;
+  const openingLabel = contractCode?.trim()
+    ? `${contractCode.trim()} · 历史期初结算`
+    : "历史期初结算";
+  if (
+    SETTLEMENT_HT_OPEN_UUID_PATTERN.test(trimmed) ||
+    SETTLEMENT_HT_OPEN_GENERIC_PATTERN.test(trimmed)
+  ) {
+    const cleaned = trimmed
+      .replace(SETTLEMENT_HT_OPEN_UUID_PATTERN, openingLabel)
+      .replace(SETTLEMENT_HT_OPEN_GENERIC_PATTERN, openingLabel)
+      .replace(/\s*·\s*历史接管期初(?:结算单?)?/gu, "")
+      .replace(/\s*·\s*结算单$/gu, "")
+      .trim();
+    return cleaned || openingLabel;
+  }
+  return trimmed;
+}
 
 export const settlementDetailTitle = "JS-2026-018 · 5月材料结算单";
 
@@ -319,21 +348,42 @@ export function buildSettlementFlowSummary(
   ];
 }
 
+export interface SettlementDetailHeaderEnhancements {
+  applicantName?: string | null;
+  currentHandlerNames?: readonly string[];
+  currentNodeName?: string | null;
+  contractCode?: string | null;
+}
+
 export function buildSettlementDetailHeader(
   routeCode: string,
   title: string,
   meta: readonly SettlementDetailMetaItem[],
-  baseInfo: readonly SettlementDetailMetaItem[]
+  baseInfo: readonly SettlementDetailMetaItem[],
+  enhancements?: SettlementDetailHeaderEnhancements
 ): SettlementDetailHeaderView {
-  const businessCode = valueFor(baseInfo, "结算编号", routeCode || "-");
+  const rawCode = valueFor(baseInfo, "结算编号", routeCode || "-");
+  const businessCode = sanitizeSettlementCodeDisplay(rawCode, enhancements?.contractCode, rawCode || "-");
   const status = valueFor(meta, "当前状态", "状态待读取");
+  const rawTitle = compactSettlementTitle(title, rawCode);
+  const cleanTitle = sanitizeSettlementCodeDisplay(rawTitle, enhancements?.contractCode, rawTitle || "结算详情");
+  const applicantName = enhancements?.applicantName?.trim() ?? "";
+  const handlerNames = (enhancements?.currentHandlerNames ?? [])
+    .map((name) => name.trim())
+    .filter(Boolean);
+  const flowNodeName = enhancements?.currentNodeName?.trim() ?? "";
+  const currentNode = handlerNames.length
+    ? (flowNodeName && flowNodeName !== "流程已结束" && !flowNodeName.includes(handlerNames.join("、"))
+      ? `${handlerNames.join("、")}（${flowNodeName}）`
+      : handlerNames.join("、"))
+    : status;
   return {
     businessCode,
-    title: compactSettlementTitle(title, businessCode),
+    title: cleanTitle,
     status,
     statusTone: meta.find((item) => item.label === "当前状态")?.tone ?? "default",
-    owner: valueFor(meta, "责任部门", "-"),
-    currentNode: status,
+    owner: applicantName || valueFor(meta, "责任部门", "-"),
+    currentNode,
     nextStep: valueFor(meta, "下一步动作", "-"),
     amount: valueFor(baseInfo, "结算金额", "-")
   };

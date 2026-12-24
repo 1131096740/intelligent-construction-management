@@ -11,8 +11,7 @@ import { centsTextToYuanText } from "../../lib/money";
 
 export const spotPaymentDetailTabs = [
   { value: "business", label: "业务信息" },
-  { value: "items", label: "材料明细" },
-  { value: "attachments", label: "附件与发票" },
+  { value: "attachments", label: "发票资料" },
   { value: "executions", label: "实付记录" },
   { value: "archives", label: "单据凭证" }
 ] as const;
@@ -23,6 +22,7 @@ const LEGACY_SPOT_PAYMENT_TAB_MAP: Record<string, SpotPaymentDetailTab> = {
   current: "business",
   application: "business",
   approval: "business",
+  items: "business",
   fulfillment: "attachments"
 };
 

@@ -334,7 +334,7 @@ describe("spot procurement web pages", () => {
     expect(detail).toContain("spotPaymentDetailTabs");
     expect(detail).toContain("resolveSpotPaymentDetailTab(route.query.tab)");
     expect(detail).toContain("router.replace({ query: { ...route.query, tab } })");
-    for (const tab of ["business", "items", "attachments", "executions", "archives"]) {
+    for (const tab of ["business", "attachments", "executions", "archives"]) {
       expect(detail).toContain(`activeTab === '${tab}'`);
     }
     expect(detail).not.toContain("activeTab === 'current'");
@@ -346,7 +346,8 @@ describe("spot procurement web pages", () => {
     expect(detail.match(/<PaymentCompositionCard/gu)).toHaveLength(1);
     expect(detail).not.toContain("<ApprovalTimeline");
     expect(detail.match(/<ApprovalProgressPanel/gu)).toHaveLength(1);
-    expect(detail.match(/<EvidenceFileCards/gu)).toHaveLength(2);
+    expect(detail.match(/<EvidenceFileCards/gu)).toHaveLength(1);
+    expect(detail).not.toContain("activeTab === 'items'");
     expect(detail).not.toContain("<BusinessDetailHeader");
     expect(detail).not.toContain("<t-tag");
     expect(detail).toContain(':status="payment.statusLabel"');
@@ -836,7 +837,10 @@ describe("spot procurement web pages", () => {
     const payment = pageSource("SpotProcurementPaymentDetailPage.vue");
     const paymentWorkbench = pageSource("components/SpotProcurementPaymentTabPanel.vue");
 
-    expect(procurement).toContain("<BusinessDraftAction");
+    expect(procurement).not.toContain("<BusinessDraftAction");
+    expect(procurement).not.toContain("<BusinessActionPanel");
+    expect(procurement).not.toContain("<SpotProcurementSubmissionHistory");
+    expect(procurement).toContain("openDraftLifecycleDialog");
     expect(procurement).toContain("abandonSpotProcurementDraft");
     expect(procurement).toContain('"delete_pristine_draft"');
     expect(procurement).toContain('"abandon_application"');
@@ -1015,9 +1019,9 @@ describe("spot procurement web pages", () => {
       ".then(() => completeSubmit(context))"
     );
     expect(detail).toContain(
-      'v-if="submitApprovalAction?.enabled"'
+      "submitApprovalAction?.enabled"
     );
-    expect(detail).toContain("{{ submitApprovalAction.label }}");
+    expect(detail).toContain("submitApprovalAction.label");
     expect(detail).not.toContain(
       'v-if="actionEnabled(\'submit_approval\')"'
     );
@@ -1340,7 +1344,7 @@ describe("spot procurement web pages", () => {
     expect(combined).toContain("JgPageHeader");
     expect(combined).toContain("JgDetailHeader");
     expect(combined).toContain("JgFilterBar");
-    expect(combined).toContain("BusinessActionPanel");
+    expect(combined).not.toContain("BusinessActionPanel");
     expect(combined).toContain("EvidenceFileCards");
     expect(combined).toContain("SensitiveActionDialog");
     expect(combined).not.toMatch(/element-plus|ant-design-vue|naive-ui/iu);
@@ -1361,7 +1365,7 @@ describe("spot procurement web pages", () => {
     expect(workbench).not.toContain("void persistDraft(true)");
     expect(workbench).toMatch(/function discardCreate\(\)[\s\S]*?recovery\?\.complete\(\)[\s\S]*?resetCreateForm\(\)/u);
 
-    expect(detail).toMatch(/<JgDetailHeader[\s\S]*?<template #actions>[\s\S]*?actionEnabled\('edit_draft'\)[\s\S]*?<BusinessDraftAction/u);
+    expect(detail).toMatch(/<JgDetailHeader[\s\S]*?<template #actions>[\s\S]*?actionEnabled\('edit_draft'\)[\s\S]*?actionEnabled\('delete_pristine_draft'\)/u);
 
     expect(paymentTab).not.toContain("openRouteInNewTab");
     expect(paymentTab).toContain("router.push(`/零星材料付款/${encodeURIComponent(paymentId)}`)");

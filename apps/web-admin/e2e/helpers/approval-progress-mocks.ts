@@ -44,7 +44,7 @@ export async function mockApprovalProgress(
 }
 
 export async function expectApprovalProgressLoaded(page: Page) {
-  const panel = page.getByRole("region", { name: "完整审批进度", exact: true });
+  const panel = page.getByRole("region", { name: "完整审批进度", exact: true }).first();
   await expect(panel.getByRole("heading", { name: /^E2E 审批进度 · /u })).toBeVisible();
   await expect(panel.locator(".approval-progress__nodes")).toContainText("E2E 审批人");
   await expect(panel.locator(".t-alert")).toHaveCount(0);

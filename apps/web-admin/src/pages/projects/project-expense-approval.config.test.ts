@@ -60,7 +60,8 @@ describe("project expense approval interaction", () => {
   );
 
   it("isolates the server-authorized withdrawal from the independent void action", () => {
-    expect(detailPageSource.match(/<BusinessDraftAction\b/g)).toHaveLength(1);
+    expect(detailPageSource).not.toContain("<BusinessDraftAction");
+    expect(detailPageSource).not.toContain("<BusinessActionPanel");
     expect(detailPageSource).toContain("<ApprovalWithdrawDialog");
     expect(detailPageSource).toContain(
       '@confirm="confirmProjectExpenseWithdrawal"'
@@ -74,16 +75,15 @@ describe("project expense approval interaction", () => {
     expect(detailPageSource).toContain("updateProjectExpenseDraft");
     expect(detailPageSource).toContain("resubmitProjectExpenseDraft");
     expect(detailPageSource).toContain("abandonProjectExpenseDraft");
-    expect(detailPageSource).toContain(
-      ':actions="nonWithdrawalLifecycleActions"'
-    );
-    expect(detailPageSource).toContain(':blocked-reasons="detail.blockedReasons"');
+    expect(detailPageSource).toContain("voidActionEnabled");
+    expect(detailPageSource).toContain("confirmVoidProjectExpense");
     expect(detailPageSource).toContain("shallowRef");
     expect(detailPageSource).toContain("structuredClone(serverDetail)");
     expect(detailPageSource).toContain("prepareProjectExpenseWithdrawalAction");
     expect(detailPageSource).toContain("executeProjectExpenseWithdrawalAction");
     expect(detailPageSource).toContain('action: "withdraw"');
     expect(detailPageSource).toContain("voidProjectExpenseRequest");
+    expect(detailPageSource).toContain("return_to_previous");
     expect(detailPageSource).not.toContain("withdrawProjectExpenseApproval");
     expect(detailPageSource).not.toContain("canWithdrawProjectExpense");
     expect(detailPageSource).not.toContain("canVoidProjectExpense");

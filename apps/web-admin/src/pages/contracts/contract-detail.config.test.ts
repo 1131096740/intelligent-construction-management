@@ -54,9 +54,14 @@ describe("contract detail page configuration", () => {
       "utf8"
     );
     expect(source).toContain("<JgDetailHeader");
-    expect(source).toContain("<JgTaskCard");
+    expect(source).not.toContain("<JgTaskCard");
+    expect(source).not.toContain("<BusinessEntryGrid");
+    expect(source).not.toContain("当前不可办理原因");
+    expect(source).not.toContain("结算前置说明");
     expect(source).toContain("<JgDetailTabs");
     expect(source).toContain("<ApprovalProgressPanel");
+    expect(source).toContain('business-type="contract_seal"');
+    expect(source).toContain('business-type="contract_archive"');
     expect(source).not.toContain("<ApprovalTimeline");
     expect(source).toContain("<JgAttachmentPanel");
     expect(source).toContain("<ContractDetailOverviewSection");

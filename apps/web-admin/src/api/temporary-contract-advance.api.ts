@@ -216,7 +216,7 @@ export function withdrawTemporaryContractAdvanceApproval(
 }
 
 export interface ReviewTemporaryContractAdvancePayload {
-  decision: "approve" | "return_to_applicant" | "reject";
+  decision: "approve" | "return_to_applicant" | "return_to_previous" | "reject";
   expectedUpdatedAt: string;
   expectedApprovalInstanceId: string;
   expectedNodeIndex?: number;
@@ -373,7 +373,7 @@ export function requestTemporaryContractAdvanceExpenseConversion(
 }
 
 export interface ReviewTemporaryContractAdvanceExpenseConversionPayload {
-  decision: "approve" | "reject";
+  decision: "approve" | "reject" | "return_to_previous";
   expectedConversionUpdatedAt: string;
   expectedApprovalInstanceId: string;
   expectedNodeIndex?: number;

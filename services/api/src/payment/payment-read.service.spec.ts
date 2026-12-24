@@ -822,7 +822,7 @@ describe("PaymentReadService", () => {
     expect(detail.id).toBe("FK-2026-011");
     expect(detail.title).toBe("FK-2026-011 · 2026-06付款申请");
     expect(detail.baseInfo).toContainEqual({ label: "申请金额", value: "¥493,000.00" });
-    expect(detail.baseInfo).toContainEqual({ label: "已付金额", value: "¥120,000.00" });
+    expect(detail.baseInfo).toContainEqual({ label: "本笔已付金额", value: "¥120,000.00" });
     expect(detail.baseInfo).toContainEqual({ label: "发票要求", value: "需提供发票" });
     expect(detail.approvalSteps.map((step) => step.label)).toEqual([
       "付款申请",
@@ -1321,7 +1321,7 @@ describe("PaymentReadService", () => {
       },
       orderBy: { createdAt: "asc" }
     });
-    expect(detail.title).toBe("FK-YF-2026-001 · 合同预付款申请");
+    expect(detail.title).toBe("FK-YF-2026-001 · 幕墙分包合同 · 合同预付款申请");
     expect(detail.baseInfo).toContainEqual({ label: "付款来源", value: "合同预付款" });
     expect(detail.baseInfo).toContainEqual({ label: "关联合同", value: "HT-2026-009 · 幕墙分包合同" });
     expect(detail.traceRules).toContain("预付款按合同生效日和账期计算，不依赖结算单");
@@ -1467,7 +1467,7 @@ describe("PaymentReadService", () => {
       where: { id: { in: ["settlement-1", "settlement-2"] } },
       select: { id: true, code: true, periodLabel: true }
     });
-    expect(detail.title).toBe("FK-HT-2026-001 · 合同累计结算付款申请");
+    expect(detail.title).toBe("FK-HT-2026-001 · 幕墙分包合同 · 合同累计结算付款申请");
     expect(detail.executionAllocations).toEqual([
       {
         id: "allocation-0",
@@ -4095,5 +4095,176 @@ describe("PaymentReadService", () => {
     const resubmittedDetail = await buildSerialDetailService({ instanceId: "serial-round-2" }).getDetail("payment-serial-1", undefined, "applicant-1");
     expect(resubmittedDetail.withdrawApprovalContext).toEqual({ expectedApprovalInstanceId: "serial-round-2" });
     expect(resubmittedDetail.availableActions.find((a) => a.key === "withdraw_approval")?.enabled).toBe(true);
+  });
+
+  it("exposes paymentId, real payerCompanyName, counterparty bank info, applicantName, masks HT-OPEN-* UUIDs, and omits non-approver noise from blockedReasons", async () => {
+    const createdAt = new Date("2026-12-20T02:00:00.000Z");
+    const prisma = {
+      paymentRequest: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: "pay-uuid-99",
+          code: "FK-2026-9999",
+          projectId: "project-1",
+          settlementId: "set-open-1",
+          signedSettlementId: null,
+          sourceType: "settlement",
+          contractDueBasis: null,
+          contractId: "contract-1",
+          contractVersionId: "cv-1",
+          paymentTermsVersionId: "ptv-1",
+          paymentTermsStageId: null,
+          affiliateContractFactId: null,
+          affiliateSettlementFactId: null,
+          paymentPlanId: null,
+          paymentSubjectType: "our_company",
+          status: "approval_pending",
+          requestedAmountCents: 150_000n,
+          approvedAmountCents: null,
+          paidAmountCents: 0n,
+          remainingWithdrawnCents: null,
+          paymentMatter: "主体结构进度款",
+          amountCalculationExplanation: "按期初结算余款支付",
+          createdAt,
+          updatedAt: createdAt
+        })
+      },
+      project: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "project-1",
+          name: "星城建设一期项目",
+          generalContractorCompanyEntityId: "ent-1"
+        })
+      },
+      contract: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "contract-1",
+          code: "HT-2026-088",
+          name: "主体结构劳务分包合同",
+          counterparty: "鑫达建筑劳务有限公司",
+          companyEntityId: "ent-1",
+          companyEntityName: "中建星城建设集团有限公司"
+        })
+      },
+      contractVersion: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "cv-1",
+          versionNo: 1,
+          status: "effective",
+          amountLimitType: "fixed",
+          companyEntityNameSnapshot: "中建星城建设集团有限公司",
+          draftData: null
+        })
+      },
+      contractPartySnapshot: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            roleKey: "party_a",
+            snapshot: { name: "中建星城建设集团有限公司" }
+          },
+          {
+            roleKey: "party_b",
+            snapshot: {
+              name: "鑫达建筑劳务有限公司",
+              bankAccountName: "鑫达建筑劳务有限公司",
+              bankName: "中国建设银行长沙分行",
+              bankAccount: "43001234567890001122"
+            }
+          }
+        ])
+      },
+      settlement: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "set-open-1",
+          code: "HT-OPEN-3448efa2-6867-4e61-82a7-9092fe57bbdc",
+          periodLabel: "历史接管期初",
+          status: "effective",
+          sourceType: "historical_takeover"
+        }),
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "set-open-1",
+            code: "HT-OPEN-3448efa2-6867-4e61-82a7-9092fe57bbdc",
+            periodLabel: "历史接管期初"
+          }
+        ])
+      },
+      paymentTermsVersion: {
+        findUnique: jest.fn().mockResolvedValue({ id: "ptv-1", versionNo: 1, originalText: "按进度付款" })
+      },
+      paymentTermsStage: { findFirst: jest.fn().mockResolvedValue(null) },
+      paymentExecution: { findMany: jest.fn().mockResolvedValue([]) },
+      financeRecord: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentExecutionAllocation: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "alloc-1",
+            paymentExecutionId: "exec-1",
+            settlementId: "set-open-1",
+            stageName: "进度款",
+            stageType: "progress",
+            allocationType: "settlement_payment",
+            amountCents: 150_000n,
+            allocationOrder: 0
+          }
+        ])
+      },
+      approvalInstance: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: "inst-99",
+          status: "in_progress",
+          currentNodeIndex: 0,
+          applicantUserId: "user-applicant",
+          frozenNodes: [{ name: "项目经理", mode: "any", roleKeys: ["project_manager"], approvedRoleKeys: [] }],
+          createdAt,
+          updatedAt: createdAt
+        }),
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "inst-99",
+            status: "in_progress",
+            currentNodeIndex: 0,
+            applicantUserId: "user-applicant",
+            frozenNodes: [{ name: "项目经理", mode: "any", roleKeys: ["project_manager"], approvedRoleKeys: [] }],
+            createdAt,
+            updatedAt: createdAt
+          }
+        ])
+      },
+      approvalActionLog: { findFirst: jest.fn().mockResolvedValue(null), findMany: jest.fn().mockResolvedValue([]) },
+      user: {
+        findUnique: jest.fn().mockResolvedValue({ id: "user-applicant", name: "张经办" }),
+        findMany: jest.fn().mockResolvedValue([])
+      }
+    };
+    const projectVisibility = {
+      effectiveRoleKeys: jest.fn().mockResolvedValue(["contract_director"])
+    };
+    const service = new PaymentReadService(withSignedAgreementLookup(prisma), projectVisibility as never);
+    const detail = await service.getDetail("FK-2026-9999", undefined, "user-applicant");
+
+    expect(detail.id).toBe("FK-2026-9999");
+    expect(detail.paymentId).toBe("pay-uuid-99");
+    expect(detail.projectName).toBe("星城建设一期项目");
+    expect(detail.contractId).toBe("contract-1");
+    expect(detail.contractCode).toBe("HT-2026-088");
+    expect(detail.contractName).toBe("主体结构劳务分包合同");
+    expect(detail.payerCompanyName).toBe("中建星城建设集团有限公司");
+    expect(detail.payeeName).toBe("鑫达建筑劳务有限公司");
+    expect(detail.payeeAccountName).toBe("鑫达建筑劳务有限公司");
+    expect(detail.payeeBankName).toBe("中国建设银行长沙分行");
+    expect(detail.payeeBankAccount).toBe("43001234567890001122");
+    expect(detail.applicantName).toBe("张经办");
+    expect(detail.submittedAt).toBe(createdAt.toISOString());
+    expect(detail.paymentMatter).toBe("主体结构进度款");
+    expect(detail.amountCalculationExplanation).toBe("按期初结算余款支付");
+    expect(detail.title).toContain("主体结构劳务分包合同");
+    expect(JSON.stringify(detail.baseInfo)).not.toContain("HT-OPEN-");
+    expect(detail.baseInfo).toContainEqual({ label: "关联结算", value: "HT-2026-088 · 历史期初结算" });
+    expect(detail.baseInfo).toContainEqual({ label: "本笔已付金额", value: "¥0.00" });
+    expect(detail.executionAllocations[0]?.settlementNo).toBe("HT-2026-088 · 历史期初结算");
+    expect(JSON.stringify(detail.chainLinks)).not.toContain("HT-OPEN-");
+    expect(detail.blockedReasons).toEqual([]);
+    expect(detail.disabledReasons).toEqual([]);
+    expect(detail.availableActions.some((a) => a.key === "remind_approval")).toBe(false);
   });
 });

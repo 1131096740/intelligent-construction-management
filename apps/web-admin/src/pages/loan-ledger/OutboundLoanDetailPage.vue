@@ -387,9 +387,11 @@ async function handleApprovalSubmit(payload: OutboundLoanApprovalSubmitPayload) 
     toastSuccess(
       payload.action === "approve"
         ? "已同意通过并留存本人手写签名"
-        : payload.action === "reject"
-          ? "已驳回该对外出借申请"
-          : "已撤回该对外出借申请，单据已退回草稿状态"
+        : payload.action === "return_to_previous"
+          ? "已退回上一审批节点重新审核"
+          : payload.action === "reject"
+            ? "已驳回该对外出借申请"
+            : "已撤回该对外出借申请，单据已退回草稿状态"
     );
   } catch (failure) {
     actionError.value = formatUnknownApiError(failure, "审批动作执行失败");

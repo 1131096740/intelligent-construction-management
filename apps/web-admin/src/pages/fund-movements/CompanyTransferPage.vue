@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import ApprovalDocumentDownload from "../../components/approval/ApprovalDocumentDownload.vue";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
+import type { ApprovalProgress } from "../../api/approval-progress.api";
 import BankFeeOptionalField from "../../components/BankFeeOptionalField.vue";
 import DirectorProxyPaymentField from "../../components/DirectorProxyPaymentField.vue";
 import { parseOptionalBankFeeYuanToCentsString } from "../../lib/bank-fee-input";
@@ -557,10 +558,17 @@ const linkedTransfer = computed(() => transferLink.value);
 const hasTransferLink = computed(() => isTransferDetail.value);
 const hasOriginalLink = computed(() => !hasTransferLink.value && linkedSources.value.length > 0);
 const approvalDuty = ref<TransferApprovalDuty | null>(null);
+const canReturnToPreviousById = ref<Record<string, boolean>>({});
+function onApprovalProgressLoaded(transferId: string, progress: ApprovalProgress | null) {
+  canReturnToPreviousById.value = {
+    ...canReturnToPreviousById.value,
+    [transferId]: Boolean(progress?.canReturnToPrevious)
+  };
+}
 function dutyName(duty: TransferApprovalDuty) {
   return duty.roleKeys.flatMap(k => k in roleLabels ? [roleLabels[k as keyof typeof roleLabels]] : []).join("、") || "本次审批职责";
 }
-function startDuty(action: "approve" | "reject", row: TransferRow, duty: TransferApprovalDuty) {
+function startDuty(action: "approve" | "reject" | "return_to_previous", row: TransferRow, duty: TransferApprovalDuty) {
   void start(action, row);
   approvalDuty.value = duty;
 }
@@ -982,7 +990,10 @@ async function save() {
       const payload = await buildDraftOrResubmitPayload();
       await resubmitCompanyTransferWithCapability(selected.value!.id, payload);
       transferLeaveGuard.markSubmitted();
-    } else if (["approve", "reject", "withdraw"].includes(mode.value)) {
+    } else if (["approve", "reject", "return_to_previous", "withdraw"].includes(mode.value)) {
+      if (mode.value === "return_to_previous" && !comment.value.trim()) {
+        throw new Error("退回上一审批节点时请填写原因");
+      }
       if (approvalDuty.value?.requiresSelfPassword && (!comment.value.trim() || !password.value)) {
         throw new Error("请填写自审原因并输入本人密码");
       }
@@ -1128,6 +1139,7 @@ const actionPageTitle = computed(() => {
   }
   if (mode.value === "registered_reverse") return "冲销公司互转实付";
   if (mode.value === "approve") return "公司互转审批通过";
+  if (mode.value === "return_to_previous") return "退回上一审批节点重审";
   if (mode.value === "reject") return "驳回公司互转申请";
   if (mode.value === "withdraw") return "撤回公司互转申请";
   return "公司互转办理";
@@ -1137,6 +1149,7 @@ const submitButtonText = computed(() => {
   if (mode.value === "create") return "提交审批";
   if (mode.value === "edit_draft") return "保存并重新提交审批";
   if (mode.value === "approve") return approvalDuty.value ? "同意本次审批" : "签署并终审通过";
+  if (mode.value === "return_to_previous") return "确认退回上一节点";
   if (mode.value === "reject") return "确认驳回";
   if (mode.value === "withdraw") return "确认撤回";
   if (mode.value === "registered_execute") {
@@ -1486,11 +1499,13 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
         <template v-if="isParallelApprovalRow(r) && (r.approvalDuties?.length ?? 0) > 0">
           <template v-for="duty in r.approvalDuties" :key="duty.nodeIndex">
             <t-button theme="primary" @click="startDuty('approve', r, duty)">同意（{{ dutyName(duty) }}）</t-button>
+            <t-button v-if="canReturnToPreviousById[r.id]" theme="warning" variant="outline" @click="startDuty('return_to_previous', r, duty)">退回上一节点</t-button>
             <t-button variant="outline" @click="startDuty('reject', r, duty)">驳回（{{ dutyName(duty) }}）</t-button>
           </template>
         </template>
         <template v-else>
           <t-button v-if="r.canApprove" @click="start('approve', r)">终审通过</t-button>
+          <t-button v-if="r.canApprove && canReturnToPreviousById[r.id]" theme="warning" variant="outline" @click="start('return_to_previous', r)">退回上一节点</t-button>
           <t-button v-if="r.canApprove" variant="outline" @click="start('reject', r)">退回申请</t-button>
         </template>
         <t-button v-if="r.canWithdraw" theme="warning" variant="outline" @click="openWithdrawDialog(r)">撤回申请</t-button>
@@ -1564,6 +1579,7 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
           business-type="company_transfer"
           :business-id="r.id"
           :refresh-key="`${r.id}:${r.status}:${r.approvalActions?.length ?? 0}`"
+          @loaded="onApprovalProgressLoaded(r.id, $event)"
         />
       </div>
       <section
@@ -1816,9 +1832,9 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
               />
             </t-form-item>
           </template>
-          <template v-else-if="['approve', 'reject', 'withdraw'].includes(mode)">
+          <template v-else-if="['approve', 'reject', 'return_to_previous', 'withdraw'].includes(mode)">
             <p>{{ selected?.kindLabel }} · {{ selected?.code }} · {{ selected?.sourceCompany }} → {{ selected?.destinationCompany }} · {{ formatCentsDisplay(selected?.amountCents ?? '0') }}</p>
-            <t-form-item :label="approvalDuty?.requiresSelfPassword ? '本人审批原因（必填）' : '审批意见或退回、撤回原因'">
+            <t-form-item :label="mode === 'return_to_previous' ? '退回上一节点原因（必填）' : approvalDuty?.requiresSelfPassword ? '本人审批原因（必填）' : '审批意见或退回、撤回原因'">
               <t-textarea v-model="comment" />
             </t-form-item>
             <p v-if="selected?.onBehalfRepayment">第三家公司代还：{{ selected?.sourceCompany }} 代 {{ selected?.repaymentDebtorCompany }} 归还 {{ selected?.destinationCompany }}</p>

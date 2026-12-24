@@ -94,6 +94,7 @@
           前往合同台账查看
         </t-button>
         <JgActionButton
+          v-if="contractDetailChainLinksView.length"
           variant="text"
           :disabled="detailLoading || !contractDetail"
           :disabled-reason="detailLoading ? '正在读取合同详情，请稍候' : !contractDetail ? '合同详情尚未加载' : ''"
@@ -258,10 +259,17 @@
         :active="['draft', 'rejected', 'returned', 'returned_to_applicant'].includes(contractDetailVersionStatus ?? '')"
         :refresh-key="`${contractDetail.contractVersionId}:${contractDetailVersionStatus}`"
       />
+      <MultiDutySmsStatusPanel
+        v-if="auth.user?.id && !contractDetail.historyReadOnly"
+        :key="`${auth.user.id}:${contractDetail.contractVersionId}:${contractDetail.richBodyLifecycle?.status ?? ''}`"
+        :show-empty="Boolean(contractDetail.simpleForm || contractDetail.richBodyLifecycle)"
+        domain="contracts"
+        :business-id="contractDetail.contractVersionId"
+      />
 
       <JgDetailTabs
         v-model="activeTab"
-        :tabs="contractDetailTabs"
+        :tabs="visibleContractDetailTabs"
       />
 
       <section
@@ -316,28 +324,6 @@
             :version-id="contractDetail.contractVersionId"
           />
         </section>
-        <section
-          v-if="contractDetail.businessEntrySubmissions?.length"
-          class="content-panel"
-          aria-label="合同提交记录"
-        >
-          <details class="detail-snapshot-collapse">
-            <summary>查看提交时原始填单留痕（共 {{ contractDetail.businessEntrySubmissions.length }} 条）</summary>
-            <BusinessEntryGrid
-              v-for="entry in contractDetail.businessEntrySubmissions"
-              :key="`${entry.approvalInstanceId}:${entry.snapshot.sceneKey}:${entry.snapshot.target.entityType}:${entry.snapshot.target.entityId}:${entry.snapshot.revision}`"
-              :definition="entry.snapshot.definition"
-              :model-value="[frozenSnapshotDraft(entry.snapshot)]"
-              :readonly="true"
-            />
-          </details>
-        </section>
-
-        <div class="business-boundary">
-          <span aria-hidden="true" />
-          <strong>结算前置说明</strong>
-          <p>{{ contractSettlementBlockMessageView }}</p>
-        </div>
       </section>
 
       <section
@@ -345,19 +331,13 @@
         class="tab-content"
         aria-label="合同流程办理"
       >
-        <section class="content-panel">
+        <section
+          v-if="hasContractProcessActions"
+          class="content-panel"
+        >
           <header class="section-heading">
             <h2>待办操作</h2>
           </header>
-
-          <JgTaskCard :actions="contractTaskCardActions" />
-
-          <t-alert
-            v-if="contractDetail.disabledReasons.length"
-            theme="info"
-            title="当前不可办理原因"
-            :message="contractDetail.disabledReasons.join('；')"
-          />
 
           <div class="action-grid">
             <div
@@ -457,7 +437,7 @@
             >
               <div class="action-title">
                 <strong>审批辅助</strong>
-                <span>撤回、催办、转审和委托分别保留记录</span>
+                <span>撤回、转审和委托分别保留记录</span>
               </div>
               <label
                 v-if="isContractActionEnabled('transfer_approval') || isContractActionEnabled('delegate_approval')"
@@ -516,7 +496,6 @@
             >
               <div class="action-title">
                 <strong>签署材料与归档文件</strong>
-                <span>只执行系统已授权的当前动作</span>
               </div>
               <div class="action-buttons action-buttons--end">
                 <t-button
@@ -541,15 +520,8 @@
             </div>
           </div>
         </section>
-        <MultiDutySmsStatusPanel
-          v-if="auth.user?.id && !contractDetail.historyReadOnly"
-          :key="`${auth.user.id}:${contractDetail.contractVersionId}:${contractDetail.richBodyLifecycle?.status ?? ''}`"
-          :show-empty="Boolean(contractDetail.simpleForm || contractDetail.richBodyLifecycle)"
-          domain="contracts"
-          :business-id="contractDetail.contractVersionId"
-        />
         <section
-          v-if="contractInlineGalleryItems.length"
+          v-if="contractReviewActionEnabled() && contractInlineGalleryItems.length"
           class="content-panel"
           aria-label="审批核对合同文件与附件"
         >
@@ -587,7 +559,6 @@
           <header class="section-heading">
             <div>
               <h2>归档办理</h2>
-              <p>上传、确认和下载沿用现有权限、文件规则、接口与审计逻辑。</p>
             </div>
           </header>
           <div class="action-grid">
@@ -787,7 +758,6 @@
           <header class="section-heading">
             <div>
               <h2>归档资料</h2>
-              <p>下载前校验文件访问权限，签发短时效链接并记录审计。</p>
             </div>
           </header>
           <JgAttachmentPanel
@@ -844,6 +814,18 @@
         :business-id="contractDetail.contractVersionId"
         :refresh-key="`${contractDetail.contractVersionId ?? ''}:${contractDetail.lifecycleUpdatedAt ?? ''}:${contractDetail.draftRevision ?? ''}:${contractDetail.contractLifecycleStage ?? ''}:${contractDetail.approvalTimeline.length ?? 0}`"
         @loaded="latestApprovalFlow = $event"
+      />
+      <ApprovalProgressPanel
+        v-if="showContractSealProgress"
+        business-type="contract_seal"
+        :business-id="contractDetail.contractVersionId"
+        :refresh-key="`seal:${contractDetail.contractVersionId ?? ''}:${contractDetailVersionStatus ?? ''}:${contractDetail.v2Lifecycle?.state ?? ''}:${contractDetail.lifecycleUpdatedAt ?? ''}`"
+      />
+      <ApprovalProgressPanel
+        v-if="showContractArchiveProgress"
+        business-type="contract_archive"
+        :business-id="contractDetail.contractVersionId"
+        :refresh-key="`archive:${contractDetail.contractVersionId ?? ''}:${contractDetailVersionStatus ?? ''}:${contractDetail.lifecycleUpdatedAt ?? ''}`"
       />
     </template>
 
@@ -977,7 +959,7 @@ import ContractWorkCompletionSection from "./ContractWorkCompletionSection.vue";
 import ContractSignedArchiveSection from "./ContractSignedArchiveSection.vue";
 import ContractSignedArchiveDualReviewSection from "./ContractSignedArchiveDualReviewSection.vue";
 import ApprovalDocumentDownload from "../../components/approval/ApprovalDocumentDownload.vue";
-import { CONTRACT_ARCHIVE_FILE_DOWNLOAD_ROLE_KEYS, type BusinessEntryDraftPayload, type BusinessEntryFrozenSnapshot, type ContractDetailReadModel } from "@jiangkong/shared-domain";
+import { CONTRACT_ARCHIVE_FILE_DOWNLOAD_ROLE_KEYS, type ContractDetailReadModel } from "@jiangkong/shared-domain";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import type { ApprovalProgress } from "../../api/approval-progress.api";
 import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vue";
@@ -1043,12 +1025,10 @@ import { ContractSigningMaterialChangeResultUnknownError } from "../../lib/contr
 import { useAuthStore } from "../../auth/auth.store";
 import MultiDutySmsStatusPanel from "../../components/MultiDutySmsStatusPanel.vue";
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
-import BusinessEntryGrid from "../../components/BusinessEntryGrid.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import JgAttachmentPanel from "../../components/JgAttachmentPanel.vue";
 import JgDetailTabs from "../../components/JgDetailTabs.vue";
 import JgDetailHeader from "../../components/JgDetailHeader.vue";
-import JgTaskCard from "../../components/JgTaskCard.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import { buildApprovalSelfReviewPayload } from "../../components/approval-self-review.config";
 import {
@@ -1091,16 +1071,6 @@ import {
 
 function formatLedgerMoney(value: string | null | undefined): string {
   return formatYuanDisplay(value, { currencyPrefix: "" });
-}
-
-function frozenSnapshotDraft(snapshot: BusinessEntryFrozenSnapshot): BusinessEntryDraftPayload {
-  return {
-    sceneKey: snapshot.sceneKey,
-    definitionVersion: snapshot.definitionVersion,
-    target: snapshot.target,
-    expectedRevision: snapshot.revision,
-    values: snapshot.values
-  };
 }
 
 async function downloadContractApprovalFormWithCapability(
@@ -1527,10 +1497,6 @@ async function onDownloadV2PendingArchiveFile(fileId: string) {
   }
 }
 const v2SigningActions = new Set(["confirm_seal_v2", "archive_signed_v2", "submit_archive_v2", "confirm_archive_v2", "return_archive_v2"]);
-const contractTaskCardActions = computed(() => (contractDetail.value?.availableActions ?? []).filter(action =>
-  !retiredContractSealActions.has(action.key) &&
-  (!contractDetail.value?.v2Lifecycle || !legacySigningActions.has(action.key) && !v2SigningActions.has(action.key))
-).map(action => v2LifecycleLocked.value && !action.key.startsWith("download_") ? { ...action, enabled: false, disabledReason: "本次办理结果待核对，请先查询原结果" } : action));
 const signingMaterialChangeDialogVisible = ref(false);
 const signingMaterialChangeDialogError = ref("");
 const signingMaterialChangeDialogContext = ref<
@@ -1682,13 +1648,30 @@ const contractDetailHeaderView = computed(() => {
     header.nextStep,
     contractSettlementBlockMessageView.value
   );
+  const simpleFormAmount = form
+    ? form.contractTypeKey !== "change_supplement" && form.amountNature === "uncapped"
+      ? "无固定总价"
+      : form.amountYuan !== null
+        ? formatContractDetailYuan(Math.round(form.amountYuan * 100) / 100)
+        : header.amount
+    : header.amount;
+  const fallbackPerson =
+    latestApprovalFlow.value?.currentHandlerNames?.filter(Boolean).join("、") ||
+    latestApprovalFlow.value?.handlerName ||
+    latestApprovalFlow.value?.applicantName ||
+    latestApprovalFlow.value?.applicant?.name ||
+    "";
+  const resolvedOwner = header.owner === "-" || /^[\u4e00-\u9fa5]{2,8}(?:部|中心|组)$/u.test(header.owner)
+    ? [fallbackPerson, header.owner !== "-" ? header.owner : ""].filter(Boolean).join(" · ") || header.owner
+    : header.owner;
   return {
     ...header,
     businessCode: form?.contractNo || sanitizeDisplayBusinessCode(header.businessCode, "—"),
     title: form?.contractName || header.title,
     status,
+    owner: resolvedOwner,
     nextStep,
-    amount: form ? "" : header.amount
+    amount: simpleFormAmount
   };
 });
 usePageTitle(
@@ -1962,13 +1945,50 @@ watch(
 );
 const showContractAssistanceActions = computed(
   () => contractWithdrawalActionEnabled() ||
-    isContractActionEnabled("remind_approval") ||
     isContractActionEnabled("transfer_approval") ||
     isContractActionEnabled("delegate_approval")
 );
 const showContractSealActions = computed(
   () => signingMaterialChangeActionEnabled() ||
     isContractActionEnabled("generate_pdf_archive")
+);
+const hasContractProcessActions = computed(
+  () => Boolean(
+    contractReviewActionEnabled() ||
+    (isContractActionEnabled("submit_approval") && !contractDetail.value?.canEditInSimpleWorkbench) ||
+    showContractAssistanceActions.value ||
+    showContractSealActions.value
+  )
+);
+const showContractSealProgress = computed(() => {
+  const detail = contractDetail.value;
+  if (!detail?.contractVersionId) return false;
+  const status = contractDetailVersionStatus.value ?? "";
+  return (
+    ["approved_pending_seal", "in_seal"].includes(status) ||
+    detail.v2Lifecycle?.state === "pending_seal"
+  );
+});
+const showContractArchiveProgress = computed(() => {
+  const detail = contractDetail.value;
+  if (!detail?.contractVersionId || showDualV2SignedArchiveSection.value) return false;
+  const status = contractDetailVersionStatus.value ?? "";
+  return !detail.v2Lifecycle && ["seal_approved_pending_archive", "pending_archive_confirm"].includes(status);
+});
+const visibleContractDetailTabs = computed(() =>
+  contractDetailTabs.filter((tab) => {
+    if (tab.value === "process") return hasContractProcessActions.value;
+    if (tab.value === "audit") return contractDetailChainLinksView.value.length > 0;
+    return true;
+  })
+);
+watch(
+  visibleContractDetailTabs,
+  (tabs) => {
+    if (!tabs.some((tab) => tab.value === activeTab.value)) {
+      activeTab.value = "overview";
+    }
+  }
 );
 const showContractEvidenceActions = computed(
   () => isContractActionEnabled("upload_final_contract") ||

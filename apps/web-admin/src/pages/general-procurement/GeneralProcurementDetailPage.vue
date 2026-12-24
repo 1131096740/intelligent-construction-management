@@ -459,8 +459,6 @@ const money = (value: string | null | undefined) =>
   value == null ? "预计金额待明确" : `${centsTextToYuanText(value)} 元`;
 const date = (value: string) =>
   new Date(value).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false });
-const actionLabel = (value: string) =>
-  ({ approve: "批准", return_to_applicant: "退回补充", withdraw: "撤回" } as Record<string, string>)[value] ?? "处理记录";
 const paymentStatus = (value: string) =>
   ({
     draft: "付款草稿",
@@ -1142,6 +1140,10 @@ onMounted(load);
             <div><dt>所属项目</dt><dd>{{ detail.projectName }}</dd></div>
             <div><dt>成本归属</dt><dd>{{ detail.projectId ? "归属本项目" : (detail.companyName ?? "待明确") }}</dd></div>
             <div><dt>类别</dt><dd>{{ detail.categoryLabel }}</dd></div>
+            <div v-if="detail.createdAt || detail.submissions.length">
+              <dt>{{ detail.submissions.length ? "提交时间" : "申请时间" }}</dt>
+              <dd>{{ date(detail.submissions.at(-1)?.submittedAt ?? detail.createdAt ?? detail.updatedAt) }}</dd>
+            </div>
             <div v-if="detail.currentNodeName">
               <dt>当前待办人</dt><dd>{{ detail.currentNodeName }}</dd>
             </div>
@@ -1347,51 +1349,6 @@ onMounted(load);
           :refresh-key="approvalProgressRefreshKey"
           @loaded="latestApprovalFlow = $event"
         />
-        <t-card class="procurement-panel">
-          <template #title>
-            <h2>审批与提交记录</h2>
-          </template>
-          <p v-if="!detail.approvals.length && !detail.submissions.length">
-            尚未提交审批。
-          </p>
-          <template v-else>
-            <section
-              v-for="(approval, index) in detail.approvals"
-              :key="approval.id"
-              class="procurement-round"
-            >
-              <template v-if="index === detail.approvals.length - 1">
-                <h3>第 {{ index + 1 }} 次提交（最新）</h3>
-                <p v-if="detail.submissions[index]">
-                  {{ detail.submissions[index]!.reason || "用途待明确" }} · {{ detail.submissions[index]!.requestProtocolVersion === 2 ? (detail.submissions[index]!.estimatedAmount == null ? "预计金额待明确" : `${detail.submissions[index]!.estimatedAmount} 元`) : money(detail.submissions[index]!.requestedAmountCents) }} · {{ detail.submissions[index]!.companyNameSnapshot ?? detail.submissions[index]!.companyName ?? "承担公司待明确" }}
-                </p>
-                <p>{{ approval.nodes.map(node => `${node.name}${node.approved ? '（已批准）' : ''}`).join(' → ') }}</p>
-                <p
-                  v-for="(action, actionIndex) in approval.actions"
-                  :key="actionIndex"
-                >
-                  {{ date(action.createdAt) }} {{ action.actorName }}：{{ actionLabel(action.action) }}{{ action.comment ? `；${action.comment}` : '' }}
-                </p>
-              </template>
-              <details
-                v-else
-                class="procurement-round__collapse"
-              >
-                <summary>第 {{ index + 1 }} 次提交（历史记录）</summary>
-                <p v-if="detail.submissions[index]">
-                  {{ detail.submissions[index]!.reason || "用途待明确" }} · {{ detail.submissions[index]!.requestProtocolVersion === 2 ? (detail.submissions[index]!.estimatedAmount == null ? "预计金额待明确" : `${detail.submissions[index]!.estimatedAmount} 元`) : money(detail.submissions[index]!.requestedAmountCents) }} · {{ detail.submissions[index]!.companyNameSnapshot ?? detail.submissions[index]!.companyName ?? "承担公司待明确" }}
-                </p>
-                <p>{{ approval.nodes.map(node => `${node.name}${node.approved ? '（已批准）' : ''}`).join(' → ') }}</p>
-                <p
-                  v-for="(action, actionIndex) in approval.actions"
-                  :key="actionIndex"
-                >
-                  {{ date(action.createdAt) }} {{ action.actorName }}：{{ actionLabel(action.action) }}{{ action.comment ? `；${action.comment}` : '' }}
-                </p>
-              </details>
-            </section>
-          </template>
-        </t-card>
         <ProcurementDraftDrawer
           v-model:visible="editing"
           :detail="detail"

@@ -24,10 +24,12 @@ describe("费用报销附件自动上传与全屏直显体验约束", () => {
     expect(detailPage).toContain(':disabled="attachmentUploading"');
   });
 
-  it("在费用详情主屏和办理费用审批页面均直接展示费用明细与附件直显画廊", () => {
+  it("在费用详情主屏和办理费用审批页面均直接展示费用明细与附件直显画廊，且不重复渲染提交记录快照", () => {
     const detailGalleryMatches = detailPage.match(/<ExpenseClaimAttachmentGallery/gu) ?? [];
     const reviewGalleryMatches = reviewView.match(/<ExpenseClaimAttachmentGallery/gu) ?? [];
-    expect(detailGalleryMatches.length + reviewGalleryMatches.length).toBeGreaterThanOrEqual(3);
+    expect(detailGalleryMatches.length).toBe(1);
+    expect(reviewGalleryMatches.length).toBe(1);
+    expect(detailPage).not.toContain("ExpenseClaimSubmissionHistory");
     expect(detailPage).toContain('v-if="actionPage === \'review\'"');
     expect(detailPage).toContain("<ExpenseClaimReviewView");
     expect(reviewView).toContain('aria-label="审批核对资料"');

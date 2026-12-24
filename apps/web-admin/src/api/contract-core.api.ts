@@ -1341,7 +1341,7 @@ export function submitWorkCompletion(versionId: string, entryId: string) {
 export function reviewWorkCompletion(versionId: string, entryId: string, body: {
   approvalInstanceId: string;
   dutyIndex: number;
-  decision: "approve" | "reject";
+  decision: "approve" | "reject" | "return_to_previous";
   comment?: string;
   selfReviewReason?: string;
   confirmationPassword?: string;

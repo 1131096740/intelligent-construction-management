@@ -208,7 +208,7 @@ export interface ProjectExpenseReviewApprovalCoordinates {
   expectedApprovalUpdatedAt: string;
 }
 
-export type ProjectExpenseApprovalReviewActionDecision = "approve" | "reject";
+export type ProjectExpenseApprovalReviewActionDecision = "approve" | "reject" | "return_to_previous";
 
 export interface ProjectExpenseApprovalReviewActionContext
   extends ProjectExpenseReviewApprovalCoordinates {
@@ -418,7 +418,7 @@ function projectExpenseApprovalReviewActionPayload(
 ): ReviewProjectExpenseApprovalPayload {
   if (
     context.decision !== decision ||
-    (decision === "reject" && !context.comment) ||
+    ((decision === "reject" || decision === "return_to_previous") && !context.comment) ||
     (context.requiresSelfReviewConfirmation &&
       (!context.selfReviewReason || !context.confirmationPassword?.trim()))
   ) {
@@ -485,10 +485,12 @@ function normalizeProjectExpenseApprovalReviewAction(
     input.operationId < 1 ||
     !Number.isInteger(input.expectedNodeIndex) ||
     input.expectedNodeIndex < 0 ||
-    (input.decision !== "approve" && input.decision !== "reject") ||
+    (input.decision !== "approve" &&
+      input.decision !== "reject" &&
+      input.decision !== "return_to_previous") ||
     (approvedAmountCents !== undefined &&
       !/^(?:0|[1-9]\d*)$/.test(approvedAmountCents)) ||
-    (input.decision === "reject" && !comment) ||
+    ((input.decision === "reject" || input.decision === "return_to_previous") && !comment) ||
     (input.requiresSelfReviewConfirmation &&
       (!selfReviewReason || !confirmationPassword?.trim()))
   ) {

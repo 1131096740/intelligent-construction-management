@@ -5210,5 +5210,118 @@ describe("ContractReadService", () => {
         actorUserId: "user-1"
       });
     });
+
+    it("populates real owner applicantName in contract detail, removes remind_approval, and omits non-approver noise from disabledReasons", async () => {
+      const updatedAt = new Date("2026-12-24T04:00:00.000Z");
+      const prisma = {
+        contract: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: "con-real-1",
+            projectId: "proj-1",
+            source: "system",
+            code: "HT-2026-300",
+            temporaryCode: null,
+            name: "消防工程分包合同",
+            counterparty: "安泰消防工程有限公司",
+            ownerUserId: "u-owner-1",
+            contractTypeKey: "subcontract",
+            voidedAt: null,
+            createdAt: updatedAt,
+            updatedAt
+          })
+        },
+        project: {
+          findUnique: jest.fn().mockResolvedValue({ id: "proj-1", name: "星城三期项目" })
+        },
+        contractVersion: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: "cv-real-1",
+              contractId: "con-real-1",
+              versionNo: 1,
+              changeType: "initial",
+              status: "in_approval",
+              amountCents: 1_200_000n,
+              amountLimitType: "fixed",
+              invoiceType: "vat_special",
+              defaultTaxRatePercent: "9",
+              numericProtocolVersion: 1,
+              draftRevision: 1,
+              documentContentRevision: 1,
+              documentContentFingerprint: "fp-1",
+              draftData: null,
+              createdAt: updatedAt,
+              updatedAt
+            }
+          ])
+        },
+        paymentTermsVersion: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: "ptv-1",
+            versionNo: 1,
+            status: "effective",
+            contractId: "con-real-1",
+            contractVersionId: "cv-real-1",
+            originalText: "按进度付款"
+          }),
+          findMany: jest.fn().mockResolvedValue([])
+        },
+        paymentTermsStage: { findMany: jest.fn().mockResolvedValue([]) },
+        settlement: { findMany: jest.fn().mockResolvedValue([]) },
+        signedContractSettlement: { findMany: jest.fn().mockResolvedValue([]) },
+        paymentRequest: { findMany: jest.fn().mockResolvedValue([]) },
+        paymentExecution: { findMany: jest.fn().mockResolvedValue([]) },
+        contractArchiveFile: { findMany: jest.fn().mockResolvedValue([]) },
+        contractFormalFile: { findMany: jest.fn().mockResolvedValue([]) },
+        contractSealTask: { findMany: jest.fn().mockResolvedValue([]) },
+        contractV2ArchiveReview: { findMany: jest.fn().mockResolvedValue([]) },
+        contractDraftSubmissionRequest: { findMany: jest.fn().mockResolvedValue([]) },
+        contractTakeover: { findFirst: jest.fn().mockResolvedValue(null) },
+        approvalInstance: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: "inst-con-1",
+            businessType: "contract_version",
+            businessId: "cv-real-1",
+            flowType: "contract.approve",
+            status: "in_progress",
+            currentNodeIndex: 0,
+            applicantUserId: "u-owner-1",
+            frozenNodes: [{ name: "项目经理", mode: "any", roleKeys: ["project_manager"], approvedRoleKeys: [] }],
+            createdAt: updatedAt,
+            updatedAt
+          }),
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: "inst-con-1",
+              businessType: "contract_version",
+              businessId: "cv-real-1",
+              flowType: "contract.approve",
+              status: "in_progress",
+              currentNodeIndex: 0,
+              applicantUserId: "u-owner-1",
+              frozenNodes: [{ name: "项目经理", mode: "any", roleKeys: ["project_manager"], approvedRoleKeys: [] }],
+              createdAt: updatedAt,
+              updatedAt
+            }
+          ])
+        },
+        approvalActionLog: { findMany: jest.fn().mockResolvedValue([]) },
+        user: {
+          findUnique: jest.fn().mockResolvedValue({ id: "u-owner-1", name: "王合同" }),
+          findMany: jest.fn().mockResolvedValue([{ id: "u-owner-1", name: "王合同" }])
+        }
+      };
+      const visibility = {
+        visibleProjectIds: jest.fn().mockResolvedValue(["proj-1"]),
+        effectiveRoleKeys: jest.fn().mockResolvedValue(["contract_staff"])
+      };
+      const service = new ContractReadService(prisma as never, visibility as never);
+      const detail = await service.getDetail("con-real-1", undefined, "u-owner-1");
+
+      expect(detail.applicantName).toBe("王合同");
+      expect(detail.baseInfo).toContainEqual({ label: "创建人", value: "王合同" });
+      expect(detail.availableActions.some((a) => a.key === "remind_approval")).toBe(false);
+      expect(detail.disabledReasons).toEqual([]);
+    });
   });
 });
