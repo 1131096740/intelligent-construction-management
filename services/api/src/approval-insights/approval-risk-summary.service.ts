@@ -1367,12 +1367,12 @@ export class ApprovalRiskSummaryService {
                 : "pending",
         archiveLabel:
           procurement.status === "closed"
-            ? "采购已办结（审批单自动留档）"
+            ? "采购已完成（单据齐备）"
             : !isV1Legacy
-              ? "新版采购无需另行归档，办结即完成留档"
+              ? "采购办理中（审批单已自动留存）"
               : procurement.archiveFileId
-                ? "采购资料已归档"
-                : "采购资料待归档",
+                ? "采购资料已保存"
+                : "采购资料待补充",
         invoiceStatus: "not_required",
         invoiceLabel: "随关联报销/付款核验"
       },

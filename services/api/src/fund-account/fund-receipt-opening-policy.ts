@@ -30,7 +30,7 @@ export const FUND_RECEIPT_STATUS_LABELS: Readonly<
   returned: "已退回待修改",
   confirmed: "已生效",
   reversed: "已冲销",
-  cancelled: "已作废放弃"
+  cancelled: "已放弃"
 };
 
 export const FUND_RECEIPT_OPENING_TREATMENT_LABELS: Readonly<

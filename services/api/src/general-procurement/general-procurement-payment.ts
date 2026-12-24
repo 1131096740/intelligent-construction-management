@@ -120,10 +120,10 @@ export async function prepareProcurementPayment(
   }
 
   if (source.status === "closed") {
-    throw new ConflictException("原综合采购申请已办结，不能继续发起付款审批");
+    throw new ConflictException("原综合采购申请已完成，不能继续发起付款审批");
   }
   if (source.status !== "archived") {
-    throw new ConflictException("采购申请完成审批并由综合部归档后才能请款");
+    throw new ConflictException("采购申请完成审批并进入待付款/报销状态后才能请款");
   }
   if (source.requestProtocolVersion !== 1 || source.projectId == null) {
     throw new ConflictException("请从实际采购记录办理后续付款");

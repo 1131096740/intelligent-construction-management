@@ -376,9 +376,9 @@ export class PaymentController {
     );
     const operationAllowed = detail.availableActionKeys.includes("archive_pdf");
     if (!operationAllowed) {
-      throw new ForbiddenException("当前付款状态或操作权限不允许上传财务归档");
+      throw new ForbiddenException("当前付款状态或操作权限不允许上传财务入账凭证");
     }
-    if (!file) throw new BadRequestException("请选择要上传的付款归档文件");
+    if (!file) throw new BadRequestException("请选择要上传的付款入账凭证文件");
     if (!this.files) {
       throw new BadRequestException("付款文件服务暂不可用，请稍后重试");
     }

@@ -1170,9 +1170,9 @@ function generalProcurementCurrentNodeLabel(
   if (status === "returned" || (status === "draft" && hasRejection)) return "已退回修改";
   if (status === "draft") return "草稿填写";
   if (status === "approved_pending_procurement") return "综合部采购";
-  if (status === "closed") return "已办结";
-  if (status === "approved_pending_archive") return "待归档";
-  if (status === "archived") return "已归档";
+  if (status === "closed") return "已完成";
+  if (status === "approved_pending_archive") return "待综合部处理";
+  if (status === "archived") return "待付款/报销";
   if (status === "abandoned") return "已结束";
   return "—";
 }

@@ -54,7 +54,7 @@ export async function renderExpenseClaimFinalPaymentPdf(input: ExpenseClaimFinal
     doc.on("error", rejectPromise);
   });
   const width = doc.page.width - margin * 2;
-  doc.fontSize(17).text(input.title ?? "费用报销付讫归档单", margin, 16, { width, align: "center" });
+  doc.fontSize(17).text(input.title ?? "费用报销付讫凭证单", margin, 16, { width, align: "center" });
   let y = 44;
   y = row(doc, margin, y, [76, width - 76], 22, ["使用单位", input.companyName || "按实际放款账户确定"]);
   const hasRegisteredPayers = input.payments.some((payment) => payment.actualPayerName !== undefined);
@@ -116,7 +116,7 @@ export async function renderExpenseClaimFinalPaymentPdf(input: ExpenseClaimFinal
       noteText
     ]);
   }
-  doc.fontSize(7.5).text(input.footerText ?? "付讫归档版：仅在公司补付已全部登记后生成；付款事实、凭证与审批完成版均独立冻结，不得覆盖。", margin, Math.min(y + 5, doc.page.height - 18), { width });
+  doc.fontSize(7.5).text(input.footerText ?? "付讫凭证版：仅在公司补付已全部登记后生成；付款事实、凭证与审批完成版均独立冻结，不得覆盖。", margin, Math.min(y + 5, doc.page.height - 18), { width });
   doc.end();
   return done;
 }

@@ -472,7 +472,7 @@ export class SpotProcurementClosureService {
       data: { status: "closed", closedAt: now }
     });
     if (closed.count !== 1) {
-      throw new ConflictException("零星采购办结状态已变化，请刷新后重试");
+      throw new ConflictException("零星采购完成状态已变化，请刷新后重试");
     }
     const locked = await tx.spotProcurementReceipt.updateMany({
       where: { id: receipt.id, status: "reviewed", lockedAt: null },

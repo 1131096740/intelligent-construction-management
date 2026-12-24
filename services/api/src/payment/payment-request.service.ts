@@ -472,12 +472,12 @@ export class PaymentRequestService {
     input: RecordPaymentPdfArchiveDto
   ) {
     if (!this.prisma) {
-      throw new Error("付款 PDF 归档服务暂不可用，请稍后重试或联系管理员");
+      throw new Error("付款入账凭证 PDF 服务暂不可用，请稍后重试或联系管理员");
     }
 
     const templateKey = input.templateKey?.trim() || "payment_finance_archive";
     if (templateKey !== "payment_finance_archive") {
-      throw new BadRequestException("付款归档模板标识不受支持，请使用标准付款财务归档模板");
+      throw new BadRequestException("付款入账凭证模板标识不受支持，请使用标准财务入账凭证模板");
     }
     const departmentScope = input.departmentScope ?? "finance";
 
@@ -499,7 +499,7 @@ export class PaymentRequestService {
       );
 
       if (payment.paidAmountCents <= 0n || financeRecordedAmountCents < payment.paidAmountCents) {
-        throw new Error("财务入账尚未覆盖全部实付金额，不能归档付款 PDF");
+        throw new Error("财务入账尚未覆盖全部实付金额，不能登记入账凭证 PDF");
       }
 
       const existingPdf = await tx.pdfDocument.findFirst({
@@ -511,16 +511,16 @@ export class PaymentRequestService {
       });
 
       if (existingPdf) {
-        throw new Error("付款 PDF 已归档，不能重复归档");
+        throw new Error("财务入账凭证 PDF 已留存，不能重复登记");
       }
 
       const file = await assertCanBindPrivateFileInTransaction(tx, {
         fileId: input.fileId,
         actorUserId,
-        notFoundError: () => new Error("未找到付款归档文件，请重新上传后再归档"),
-        inactiveError: () => new BadRequestException("付款归档文件当前不可用，请重新上传后再归档"),
-        forbiddenError: () => new ForbiddenException("付款归档文件必须由当前办理人本人上传"),
-        alreadyBoundError: () => new ConflictException("该文件已绑定其他业务记录，不能用于付款归档")
+        notFoundError: () => new Error("未找到付款入账凭证文件，请重新上传后再登记"),
+        inactiveError: () => new BadRequestException("付款入账凭证文件当前不可用，请重新上传后再登记"),
+        forbiddenError: () => new ForbiddenException("付款入账凭证文件必须由当前办理人本人上传"),
+        alreadyBoundError: () => new ConflictException("该文件已绑定其他业务记录，不能用于付款入账凭证")
       });
 
       const pdfDocument = await tx.pdfDocument.create({
@@ -569,12 +569,12 @@ export class PaymentRequestService {
     }
 
     if (!this.files) {
-      throw new Error("付款 PDF 归档文件服务暂不可用，请稍后重试或联系管理员");
+      throw new Error("付款入账凭证文件服务暂不可用，请稍后重试或联系管理员");
     }
 
     const templateKey = input.templateKey?.trim() || "payment_finance_archive";
     if (templateKey !== "payment_finance_archive") {
-      throw new BadRequestException("付款归档模板标识不受支持，请使用标准付款财务归档模板");
+      throw new BadRequestException("付款入账凭证模板标识不受支持，请使用标准财务入账凭证模板");
     }
     const departmentScope = input.departmentScope ?? "finance";
     const source = await this.prisma.$transaction(async (tx) => {
@@ -607,15 +607,15 @@ export class PaymentRequestService {
       });
 
       if (existingPdf) {
-        throw new Error("付款 PDF 已归档，不能重复归档");
+        throw new Error("财务入账凭证 PDF 已留存，不能重复生成");
       }
 
       return { payment, financeRecordedAmountCents };
     });
     const buffer = renderSimplePdf([
-      "付款财务归档单",
+      "财务入账凭证单",
       `付款编号：${source.payment.code}`,
-      `归档模板：${templateKey}`,
+      `凭证模板：${templateKey}`,
       `申请金额：${formatYuan(source.payment.requestedAmountCents)} 元`,
       `批准金额：${formatYuan(source.payment.approvedAmountCents ?? source.payment.requestedAmountCents)} 元`,
       `已实付金额：${formatYuan(source.payment.paidAmountCents)} 元`,

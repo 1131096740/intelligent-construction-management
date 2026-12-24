@@ -24,7 +24,7 @@ export const TEMPORARY_CONTRACT_ADVANCE_STATUS_LABELS: Readonly<
   approved_pending_payment: "已批准待实付",
   partially_paid: "部分实付（待补合同）",
   paid_open: "已实付待补合同",
-  closed: "已核销闭环"
+  closed: "已核销完成"
 });
 
 export const TEMPORARY_ADVANCE_EXPENSE_CATEGORY_OPTIONS = [
