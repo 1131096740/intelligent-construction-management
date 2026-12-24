@@ -472,8 +472,18 @@ onMounted(() => {
 
 @container jg-page (max-width: 720px) {
   .party-tabs-count { display: none; }
+  .party-category-select {
+    flex: 1 1 100%;
+    width: 100%;
+    min-width: 0;
+  }
 }
 @media (max-width: 767px) {
   .party-tabs-count { display: none; }
+  .party-category-select {
+    flex: 1 1 100%;
+    width: 100%;
+    min-width: 0;
+  }
 }
 </style>

@@ -1123,7 +1123,7 @@ onMounted(async () => {
           {{ partyBankAutoFillHint }}
         </p>
 
-        <div class="field-group">
+        <div class="temp-advance-field">
           <span class="jg-field-label">申请急付金额<span class="jg-required-mark" aria-hidden="true">*</span></span>
           <JgMoneyInput
             v-model="formAmountYuan"

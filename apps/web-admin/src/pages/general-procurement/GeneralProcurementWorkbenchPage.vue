@@ -1004,13 +1004,21 @@ onMounted(() => {
 
 .procurement-filters label {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--jg-space-xs);
   flex: 1 1 160px;
+  min-width: 160px;
+}
+
+.procurement-filters label :deep(.t-date-picker),
+.procurement-filters label :deep(.t-select__wrap) {
+  width: 100%;
   min-width: 0;
 }
 
 .procurement-filters .procurement-filters__project {
   flex: 0 1 200px;
+  min-width: 160px;
 }
 
 .procurement-filters .procurement-filters__keyword {
@@ -1058,6 +1066,7 @@ onMounted(() => {
   .procurement-filters .procurement-filters__keyword,
   .procurement-filters label {
     flex-basis: 100%;
+    min-width: 0;
   }
   .procurement-filters__actions {
     margin-left: 0;

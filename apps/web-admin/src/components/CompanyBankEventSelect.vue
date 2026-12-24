@@ -9,27 +9,55 @@ async function load(){const current=++sequence;options.value=[];error.value="";i
 watch(()=>props.projectId,()=>{emit("update:modelValue","");void load();},{immediate:true});onBeforeUnmount(()=>{sequence++;});
 </script>
 <template>
-  <div>
-    <span>已核验银行流水</span><t-select
+  <div class="company-bank-event-select">
+    <span class="company-bank-event-select__label">已核验银行流水</span>
+    <t-select
       :value="modelValue"
       :options="options"
       filterable
       clearable
       placeholder="选择本次实际收付，避免重复登记"
       @change="emit('update:modelValue',String($event??''))"
-    /><JgBusinessRecordLink :new-tab="true"
-      :to="{path:'/资金执行案件',query:{projectId},hash:'#银行流水核验'}"
-      appearance="button-text"
-      label="没有候选？提交银行流水核验"
-    /><t-button
-      variant="text"
-      @click="load"
-    >
-      刷新银行流水
-    </t-button><t-alert
+    />
+    <div class="company-bank-event-select__actions">
+      <JgBusinessRecordLink
+        :new-tab="true"
+        :to="{path:'/资金执行案件',query:{projectId},hash:'#银行流水核验'}"
+        appearance="button-text"
+        label="没有候选？提交银行流水核验"
+      />
+      <t-button
+        variant="text"
+        @click="load"
+      >
+        刷新银行流水
+      </t-button>
+    </div>
+    <t-alert
       v-if="error"
       theme="error"
       :message="error"
     />
   </div>
 </template>
+
+<style scoped>
+.company-bank-event-select {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--jg-space-xs);
+  min-width: 0;
+}
+.company-bank-event-select__label {
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+  font-weight: var(--jg-font-weight-medium);
+}
+.company-bank-event-select__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-sm);
+  min-width: 0;
+}
+</style>

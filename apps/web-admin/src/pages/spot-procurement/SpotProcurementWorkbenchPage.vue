@@ -1910,16 +1910,25 @@ onMounted(() => {
 .filter-field,
 .form-field {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--jg-space-xs);
   min-width: 0;
 }
 
 .filter-field {
   flex: 1 1 160px;
+  min-width: 160px;
+}
+
+.filter-field :deep(.t-date-picker),
+.filter-field :deep(.t-select__wrap) {
+  width: 100%;
+  min-width: 0;
 }
 
 .filter-field--project {
   flex: 0 1 200px;
+  min-width: 160px;
 }
 
 .filter-field--keyword {
@@ -2051,6 +2060,7 @@ onMounted(() => {
   .filter-field--project,
   .filter-field--keyword {
     flex-basis: 100%;
+    min-width: 0;
     max-width: 100%;
   }
   .form-grid {

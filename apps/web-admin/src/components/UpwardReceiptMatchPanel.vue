@@ -86,19 +86,26 @@ async function decideReceiptMatchWithCapability(arg0: Parameters<typeof decideRe
 }
 </script>
 <template>
-  <section aria-label="对上到账匹配与核销">
-    <h3>对上到账匹配与核销</h3><p>先在资金执行登记真实银行到账并归入项目，再匹配对上结算。核销沿用原到账，不重复增加现金、收入或成本。</p>
-    <JgBusinessRecordLink
-      :new-tab="true"
-      :to="{path:'/资金执行案件',query:{projectId}}"
-      appearance="button-outline"
-      label="登记或核对真实到账"
-    /><t-button
-      :disabled="!data?.receipts.length"
-      @click="open()"
-    >
-      匹配对上应收
-    </t-button>
+  <section
+    class="upward-receipt-match"
+    aria-label="对上到账匹配与核销"
+  >
+    <h3>对上到账匹配与核销</h3>
+    <p>先在资金执行登记真实银行到账并归入项目，再匹配对上结算。核销沿用原到账，不重复增加现金、收入或成本。</p>
+    <div class="upward-receipt-match__actions">
+      <JgBusinessRecordLink
+        :new-tab="true"
+        :to="{path:'/资金执行案件',query:{projectId}}"
+        appearance="button-outline"
+        label="登记或核对真实到账"
+      />
+      <t-button
+        :disabled="!data?.receipts.length"
+        @click="open()"
+      >
+        匹配对上应收
+      </t-button>
+    </div>
     <t-alert
       v-if="error"
       theme="error"
@@ -133,7 +140,8 @@ async function decideReceiptMatchWithCapability(arg0: Parameters<typeof decideRe
       </t-form-item>
       <t-form-item label="核销日期">
         <t-date-picker v-model="form.occurredAt" />
-      </t-form-item><t-form-item label="核对依据与原因">
+      </t-form-item>
+      <t-form-item label="核对依据与原因">
         <t-textarea v-model="form.reason" />
       </t-form-item>
       <t-form-item
@@ -146,26 +154,29 @@ async function decideReceiptMatchWithCapability(arg0: Parameters<typeof decideRe
           autocomplete="new-password"
         />
       </t-form-item>
-      <t-button
-        v-if="editingDraftId"
-        variant="outline"
-        :loading="busy"
-        @click="saveDraft(false)"
-      >
-        保存草稿
-      </t-button>
-      <t-button
-        type="submit"
-        theme="primary"
-        :loading="busy"
-      >
-        {{ editingDraftId ? '保存并重新提交复核' : '提交财务复核' }}
-      </t-button><t-button
-        variant="text"
-        @click="visible=false;editingDraftId=null"
-      >
-        取消
-      </t-button>
+      <div class="upward-receipt-match__form-actions">
+        <t-button
+          v-if="editingDraftId"
+          variant="outline"
+          :loading="busy"
+          @click="saveDraft(false)"
+        >
+          保存草稿
+        </t-button>
+        <t-button
+          type="submit"
+          theme="primary"
+          :loading="busy"
+        >
+          {{ editingDraftId ? '保存并重新提交复核' : '提交财务复核' }}
+        </t-button>
+        <t-button
+          variant="text"
+          @click="visible=false;editingDraftId=null"
+        >
+          取消
+        </t-button>
+      </div>
     </t-form>
     <t-input
       v-if="data?.matches.some(r=>r.canConfirm) && !visible"
@@ -177,70 +188,78 @@ async function decideReceiptMatchWithCapability(arg0: Parameters<typeof decideRe
     <article
       v-for="row in data?.matches??[]"
       :key="row.id"
+      class="upward-receipt-match__row"
     >
-      <p>{{ row.originalId?'解除匹配':'对上核销' }} · {{ centsTextToYuanText(row.amountCents) }} 元 · {{ statusLabels[row.status] ?? row.status }} · {{ row.reason }}</p><template v-if="row.canConfirm">
-        <t-button
-          :loading="busy"
-          @click="decide(row.id,'confirm')"
-        >
-          确认核销
-        </t-button><t-button
-          variant="text"
-          :loading="busy"
-          @click="decide(row.id,'return')"
-        >
-          退回
-        </t-button>
-      </template>
-      <t-button
-        v-if="row.canWithdraw"
-        variant="outline"
-        theme="warning"
-        :disabled="busy"
-        @click="openWithdraw(row)"
+      <p>{{ row.originalId?'解除匹配':'对上核销' }} · {{ centsTextToYuanText(row.amountCents) }} 元 · {{ statusLabels[row.status] ?? row.status }} · {{ row.reason }}</p>
+      <div
+        v-if="row.canConfirm || row.canWithdraw || (row.status==='draft' && (row.canEditDraft || row.canResubmit || row.canAbandon)) || (row.status==='confirmed' && !row.originalId)"
+        class="upward-receipt-match__row-actions"
       >
-        撤回申请
-      </t-button>
-      <template v-if="row.status==='draft' && (row.canEditDraft || row.canResubmit || row.canAbandon)">
-        <t-button
-          v-if="row.canEditDraft"
-          variant="outline"
-          :disabled="busy"
-          @click="startEditDraft(row)"
-        >
-          编辑草稿
-        </t-button>
-        <t-button
-          v-if="row.canResubmit"
-          theme="primary"
-          :disabled="busy"
-          @click="resubmitDirect(row)"
-        >
-          重新提交
-        </t-button>
-        <t-popconfirm
-          v-if="row.canAbandon"
-          content="确认放弃该到账核销草稿？放弃后将保留历史且不可再提交。"
-          :confirm-btn="{ content: '确认放弃', theme: 'danger' }"
-          cancel-btn="取消"
-          @confirm="abandonDraft(row)"
-        >
+        <template v-if="row.canConfirm">
           <t-button
-            variant="outline"
-            theme="danger"
-            :disabled="busy"
+            :loading="busy"
+            @click="decide(row.id,'confirm')"
           >
-            放弃草稿
+            确认核销
           </t-button>
-        </t-popconfirm>
-      </template>
-      <t-button
-        v-if="row.status==='confirmed'&&!row.originalId"
-        variant="text"
-        @click="open(row)"
-      >
-        追加解除匹配
-      </t-button>
+          <t-button
+            variant="text"
+            :loading="busy"
+            @click="decide(row.id,'return')"
+          >
+            退回
+          </t-button>
+        </template>
+        <t-button
+          v-if="row.canWithdraw"
+          variant="outline"
+          theme="warning"
+          :disabled="busy"
+          @click="openWithdraw(row)"
+        >
+          撤回申请
+        </t-button>
+        <template v-if="row.status==='draft' && (row.canEditDraft || row.canResubmit || row.canAbandon)">
+          <t-button
+            v-if="row.canEditDraft"
+            variant="outline"
+            :disabled="busy"
+            @click="startEditDraft(row)"
+          >
+            编辑草稿
+          </t-button>
+          <t-button
+            v-if="row.canResubmit"
+            theme="primary"
+            :disabled="busy"
+            @click="resubmitDirect(row)"
+          >
+            重新提交
+          </t-button>
+          <t-popconfirm
+            v-if="row.canAbandon"
+            content="确认放弃该到账核销草稿？放弃后将保留历史且不可再提交。"
+            :confirm-btn="{ content: '确认放弃', theme: 'danger' }"
+            cancel-btn="取消"
+            @confirm="abandonDraft(row)"
+          >
+            <t-button
+              variant="outline"
+              theme="danger"
+              :disabled="busy"
+            >
+              放弃草稿
+            </t-button>
+          </t-popconfirm>
+        </template>
+        <t-button
+          v-if="row.status==='confirmed'&&!row.originalId"
+          variant="text"
+          @click="open(row)"
+        >
+          追加解除匹配
+        </t-button>
+      </div>
       <DutySmsStatusPanel
         v-if="auth.user?.id && data?.canReview && row.canConfirm"
         :key="`${auth.user.id}:${row.id}`"
@@ -264,3 +283,29 @@ async function decideReceiptMatchWithCapability(arg0: Parameters<typeof decideRe
     />
   </section>
 </template>
+
+<style scoped>
+.upward-receipt-match {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--jg-space-sm);
+  min-width: 0;
+}
+.upward-receipt-match__actions,
+.upward-receipt-match__form-actions,
+.upward-receipt-match__row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-sm);
+  min-width: 0;
+}
+.upward-receipt-match__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--jg-space-xs);
+  padding: var(--jg-space-md);
+  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
+  overflow-wrap: anywhere;
+}
+</style>

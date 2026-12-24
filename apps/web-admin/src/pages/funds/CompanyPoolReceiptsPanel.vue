@@ -513,10 +513,13 @@ onMounted(() => {
   gap: var(--jg-space-sm);
 }
 .filter-select {
+  flex: 0 1 190px;
   width: 190px;
+  max-width: 100%;
 }
 .panel-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--jg-space-sm);
 }
 .panel-alert {
@@ -544,5 +547,12 @@ onMounted(() => {
   display: flex;
   flex-direction: column;
   gap: var(--jg-space-md);
+}
+
+@media (max-width: 767px) {
+  .filter-select {
+    flex: 1 1 100%;
+    width: 100%;
+  }
 }
 </style>

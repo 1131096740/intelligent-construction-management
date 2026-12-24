@@ -627,7 +627,7 @@ onMounted(() => void loadDelegations());
 
 .delegation-filter-bar {
   display: grid;
-  grid-template-columns: minmax(180px, 240px) minmax(220px, 1fr) auto;
+  grid-template-columns: minmax(160px, 240px) minmax(180px, 1fr) auto;
   gap: var(--jg-space-sm);
   align-items: center;
 }

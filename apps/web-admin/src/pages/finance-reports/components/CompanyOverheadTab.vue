@@ -336,6 +336,7 @@ onMounted(() => {
         />
         <t-space
           size="small"
+          break-line
           class="fr-quick-chips"
           role="group"
           aria-label="期间快捷筛选"

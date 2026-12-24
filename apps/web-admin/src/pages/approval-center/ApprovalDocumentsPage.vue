@@ -821,6 +821,7 @@ onMounted(() => {
 .document-filter--select { flex: 0 1 180px; min-width: 150px; }
 .document-advanced-field {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--jg-space-xs);
   min-width: 170px;
 }
@@ -932,7 +933,16 @@ onMounted(() => {
   .document-cards { display: none; }
 }
 @container jg-page (width < 620px) {
-  .document-filter--search, .document-filter--select, .document-filter--date { max-inline-size: none; min-width: 0; flex: 1 1 100%; }
+  .document-filter--search,
+  .document-filter--select,
+  .document-filter--date,
+  .document-advanced-field,
+  .document-advanced-field--date {
+    max-inline-size: none;
+    min-width: 0;
+    width: 100%;
+    flex: 1 1 100%;
+  }
   .document-cards { padding: var(--jg-space-sm); }
   .card-heading .preview-link, .card-operation .t-button, .card-operation :deep(.jg-business-link), .document-filter :deep(.t-input) {
     min-height: 44px;
@@ -943,7 +953,16 @@ onMounted(() => {
   }
 }
 @media (max-width: 767px) {
-  .document-filter--search, .document-filter--select, .document-filter--date { max-inline-size: none; min-width: 0; flex: 1 1 100%; }
+  .document-filter--search,
+  .document-filter--select,
+  .document-filter--date,
+  .document-advanced-field,
+  .document-advanced-field--date {
+    max-inline-size: none;
+    min-width: 0;
+    width: 100%;
+    flex: 1 1 100%;
+  }
   .document-cards { padding: var(--jg-space-sm); }
   .card-heading .preview-link, .card-operation .t-button, .card-operation :deep(.jg-business-link), .document-filter :deep(.t-input) {
     min-height: 44px;

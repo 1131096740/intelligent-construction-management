@@ -142,71 +142,78 @@ async function uploadPrivateFileWithCapability(arg0: Parameters<typeof uploadPri
       <p>{{ entry.frozenSource.reference }} · {{ centsTextToYuanText(entry.amountCents) }} 元</p>
       <p>原债务人：{{ entry.frozenSource.debtor.name }}；原代付方：{{ entry.frozenSource.actualPayer.name }}；下游：{{ entry.frozenSource.counterparty }}</p>
       <p>{{ entry.reason }}</p>
-      <template v-if="entry.canConfirm">
-        <t-button @click="decide(entry,'confirm')">
-          财务核对确认
-        </t-button><t-button
-          variant="outline"
-          @click="decide(entry,'return')"
-        >
-          退回补充
-        </t-button>
-      </template>
-      <t-button
-        v-if="entry.canWithdraw"
-        variant="outline"
-        theme="warning"
-        :disabled="busy"
-        @click="openWithdraw(entry)"
+      <div
+        v-if="entry.canConfirm || entry.canWithdraw || (entry.status==='draft' && (entry.canEditDraft || entry.canResubmit || entry.canAbandon)) || (data?.canPrepare && entry.status==='confirmed' && entry.entryKind==='payment')"
+        class="proxy-panel__row-actions"
       >
-        撤回申请
-      </t-button>
-      <template v-if="entry.status==='draft' && (entry.canEditDraft || entry.canResubmit || entry.canAbandon)">
-        <t-button
-          v-if="entry.canEditDraft"
-          variant="outline"
-          :disabled="busy"
-          @click="startEditDraft(entry)"
-        >
-          编辑草稿
-        </t-button>
-        <t-button
-          v-if="entry.canResubmit"
-          theme="primary"
-          :disabled="busy"
-          @click="resubmitDirect(entry)"
-        >
-          重新提交
-        </t-button>
-        <t-popconfirm
-          v-if="entry.canAbandon"
-          content="确认放弃该代付及往来草稿？放弃后将保留历史且不可再提交。"
-          :confirm-btn="{ content: '确认放弃', theme: 'danger' }"
-          cancel-btn="取消"
-          @confirm="abandonDraft(entry)"
-        >
+        <template v-if="entry.canConfirm">
+          <t-button @click="decide(entry,'confirm')">
+            财务核对确认
+          </t-button>
           <t-button
             variant="outline"
-            theme="danger"
-            :disabled="busy"
+            @click="decide(entry,'return')"
           >
-            放弃草稿
+            退回补充
           </t-button>
-        </t-popconfirm>
-      </template>
-      <template v-if="data?.canPrepare && entry.status==='confirmed' && entry.entryKind==='payment'">
+        </template>
         <t-button
-          variant="text"
-          @click="start('refund',entry)"
+          v-if="entry.canWithdraw"
+          variant="outline"
+          theme="warning"
+          :disabled="busy"
+          @click="openWithdraw(entry)"
         >
-          登记原款退款
-        </t-button><t-button
-          variant="text"
-          @click="start('repayment',entry)"
-        >
-          登记归还代付款
+          撤回申请
         </t-button>
-      </template>
+        <template v-if="entry.status==='draft' && (entry.canEditDraft || entry.canResubmit || entry.canAbandon)">
+          <t-button
+            v-if="entry.canEditDraft"
+            variant="outline"
+            :disabled="busy"
+            @click="startEditDraft(entry)"
+          >
+            编辑草稿
+          </t-button>
+          <t-button
+            v-if="entry.canResubmit"
+            theme="primary"
+            :disabled="busy"
+            @click="resubmitDirect(entry)"
+          >
+            重新提交
+          </t-button>
+          <t-popconfirm
+            v-if="entry.canAbandon"
+            content="确认放弃该代付及往来草稿？放弃后将保留历史且不可再提交。"
+            :confirm-btn="{ content: '确认放弃', theme: 'danger' }"
+            cancel-btn="取消"
+            @confirm="abandonDraft(entry)"
+          >
+            <t-button
+              variant="outline"
+              theme="danger"
+              :disabled="busy"
+            >
+              放弃草稿
+            </t-button>
+          </t-popconfirm>
+        </template>
+        <template v-if="data?.canPrepare && entry.status==='confirmed' && entry.entryKind==='payment'">
+          <t-button
+            variant="text"
+            @click="start('refund',entry)"
+          >
+            登记原款退款
+          </t-button>
+          <t-button
+            variant="text"
+            @click="start('repayment',entry)"
+          >
+            登记归还代付款
+          </t-button>
+        </template>
+      </div>
       <DutySmsStatusPanel
         v-if="auth.user?.id && data?.canReview && entry.canConfirm"
         :key="`${auth.user.id}:${entry.id}`"
@@ -390,8 +397,12 @@ async function uploadPrivateFileWithCapability(arg0: Parameters<typeof uploadPri
   </section>
 </template>
 <style scoped>
-.proxy-panel { margin-block:var(--jg-space-lg,16px); }
-.proxy-panel__row { padding:var(--jg-space-md,12px); border-bottom:1px solid var(--jg-color-border); overflow-wrap:anywhere; }
-.proxy-panel__action { padding:var(--jg-space-xl); display:grid; gap:var(--jg-space-md); }
-.proxy-panel__form-actions { display:flex; flex-wrap:wrap; gap:var(--jg-space-sm); }
+.proxy-panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--jg-space-sm); margin-block: var(--jg-space-lg); min-width: 0; }
+.proxy-panel__row { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--jg-space-xs); padding: var(--jg-space-md); border-bottom: var(--jg-border-width-base) solid var(--jg-color-border); overflow-wrap: anywhere; }
+.proxy-panel__row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-sm); min-width: 0; }
+.proxy-panel__allocation { display: flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-sm); margin-bottom: var(--jg-space-sm); min-width: 0; }
+.proxy-panel__allocation :deep(.t-select__wrap),
+.proxy-panel__allocation :deep(.t-input__wrap) { flex: 1 1 180px; min-width: 0; }
+.proxy-panel__action { padding: var(--jg-space-xl); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--jg-space-md); }
+.proxy-panel__form-actions { display: flex; flex-wrap: wrap; gap: var(--jg-space-sm); }
 </style>

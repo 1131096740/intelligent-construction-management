@@ -3221,6 +3221,13 @@ onBeforeUnmount(() => {
   gap: var(--jg-space-sm);
 }
 
+.expense-claim-create__uploader-controls :deep(.t-select__wrap) {
+  flex: 0 1 220px;
+  width: 220px;
+  max-width: 100%;
+  min-width: 0;
+}
+
 .expense-claim-create__failed-attachments {
   display: grid;
   gap: var(--jg-space-sm);
@@ -3244,6 +3251,11 @@ onBeforeUnmount(() => {
 
   .expense-claim-create__type-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .expense-claim-create__uploader-controls :deep(.t-select__wrap) {
+    flex: 1 1 100%;
+    width: 100%;
   }
 }
 </style>

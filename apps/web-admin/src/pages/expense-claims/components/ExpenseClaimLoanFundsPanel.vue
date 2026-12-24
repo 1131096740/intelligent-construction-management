@@ -1337,6 +1337,13 @@ async function generateFinalDisbursementPdf() {
   flex-wrap: wrap;
 }
 
+.loan-funds-panel__row-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-xs);
+}
+
 .loan-funds-panel__note,
 .loan-funds-panel__hint {
   color: var(--jg-color-text-secondary);

@@ -109,7 +109,10 @@ async function uploadPrivateFileWithCapability(arg0: Parameters<typeof uploadPri
 }
 </script>
 <template>
-  <section aria-label="对上合同金额修订">
+  <section
+    class="upward-amount-panel"
+    aria-label="对上合同金额修订"
+  >
     <h3>对上合同金额确认与修订</h3>
     <p>补定金额、变更及更正均保留原记录。填写修订后的完整金额；不重复叠加原额，不影响已确认成本或应收。</p>
     <t-alert
@@ -117,71 +120,82 @@ async function uploadPrivateFileWithCapability(arg0: Parameters<typeof uploadPri
       theme="error"
       :message="error"
     />
-    <t-button
+    <div
       v-if="data?.canPrepare"
-      variant="outline"
-      @click="start"
+      class="upward-amount-panel__actions"
     >
-      追加对上金额确认或修订
-    </t-button>
+      <t-button
+        variant="outline"
+        @click="start"
+      >
+        追加对上金额确认或修订
+      </t-button>
+    </div>
     <div
       v-for="row in data?.revisions ?? []"
       :key="row.id"
+      class="upward-amount-panel__row"
     >
       <p>{{ data?.contracts.find(c=>c.id===row.contractId)?.label }} · {{ row.amountCents===null?'无固定总价':`${centsTextToYuanText(row.amountCents)} 元` }} · {{ statusLabels[row.status] ?? row.status }} · 生效日期 {{ formatBeijingDate(row.effectiveAt) }}</p>
       <p>{{ row.reason }}</p>
-      <template v-if="row.canConfirm">
-        <t-button @click="decide(row.id,'confirm')">
-          核对确认
-        </t-button><t-button
-          variant="text"
-          @click="decide(row.id,'return')"
-        >
-          退回补充
-        </t-button>
-      </template>
-      <t-button
-        v-if="row.canWithdraw"
-        variant="outline"
-        theme="warning"
-        :disabled="busy"
-        @click="openWithdraw(row)"
+      <div
+        v-if="row.canConfirm || row.canWithdraw || (row.status==='draft' && (row.canEditDraft || row.canResubmit || row.canAbandon))"
+        class="upward-amount-panel__row-actions"
       >
-        撤回申请
-      </t-button>
-      <template v-if="row.status==='draft' && (row.canEditDraft || row.canResubmit || row.canAbandon)">
-        <t-button
-          v-if="row.canEditDraft"
-          variant="outline"
-          :disabled="busy"
-          @click="startEditDraft(row)"
-        >
-          编辑草稿
-        </t-button>
-        <t-button
-          v-if="row.canResubmit"
-          theme="primary"
-          :disabled="busy"
-          @click="resubmitDirect(row)"
-        >
-          重新提交
-        </t-button>
-        <t-popconfirm
-          v-if="row.canAbandon"
-          content="确认放弃该对上合同金额修订草稿？放弃后将保留历史且不可再提交。"
-          :confirm-btn="{ content: '确认放弃', theme: 'danger' }"
-          cancel-btn="取消"
-          @confirm="abandonDraft(row)"
-        >
-          <t-button
-            variant="outline"
-            theme="danger"
-            :disabled="busy"
-          >
-            放弃草稿
+        <template v-if="row.canConfirm">
+          <t-button @click="decide(row.id,'confirm')">
+            核对确认
           </t-button>
-        </t-popconfirm>
-      </template>
+          <t-button
+            variant="text"
+            @click="decide(row.id,'return')"
+          >
+            退回补充
+          </t-button>
+        </template>
+        <t-button
+          v-if="row.canWithdraw"
+          variant="outline"
+          theme="warning"
+          :disabled="busy"
+          @click="openWithdraw(row)"
+        >
+          撤回申请
+        </t-button>
+        <template v-if="row.status==='draft' && (row.canEditDraft || row.canResubmit || row.canAbandon)">
+          <t-button
+            v-if="row.canEditDraft"
+            variant="outline"
+            :disabled="busy"
+            @click="startEditDraft(row)"
+          >
+            编辑草稿
+          </t-button>
+          <t-button
+            v-if="row.canResubmit"
+            theme="primary"
+            :disabled="busy"
+            @click="resubmitDirect(row)"
+          >
+            重新提交
+          </t-button>
+          <t-popconfirm
+            v-if="row.canAbandon"
+            content="确认放弃该对上合同金额修订草稿？放弃后将保留历史且不可再提交。"
+            :confirm-btn="{ content: '确认放弃', theme: 'danger' }"
+            cancel-btn="取消"
+            @confirm="abandonDraft(row)"
+          >
+            <t-button
+              variant="outline"
+              theme="danger"
+              :disabled="busy"
+            >
+              放弃草稿
+            </t-button>
+          </t-popconfirm>
+        </template>
+      </div>
       <DutySmsStatusPanel
         v-if="auth.user?.id && data?.canReview && row.canConfirm"
         :key="`${auth.user.id}:${row.id}`"
@@ -299,9 +313,32 @@ async function uploadPrivateFileWithCapability(arg0: Parameters<typeof uploadPri
 </template>
 
 <style scoped>
+.upward-amount-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--jg-space-sm);
+  min-width: 0;
+}
+.upward-amount-panel__actions,
+.upward-amount-panel__row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-sm);
+  min-width: 0;
+}
+.upward-amount-panel__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--jg-space-xs);
+  padding: var(--jg-space-md);
+  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
+  overflow-wrap: anywhere;
+}
 .upward-amount-action-panel {
   padding: var(--jg-space-xl);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--jg-space-md);
 }
 .upward-amount-form-actions {

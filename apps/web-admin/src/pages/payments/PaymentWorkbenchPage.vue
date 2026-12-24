@@ -2564,6 +2564,7 @@ onMounted(async () => {
 
 .create-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: var(--jg-space-sm);

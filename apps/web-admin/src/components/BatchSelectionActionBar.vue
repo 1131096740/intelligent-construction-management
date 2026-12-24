@@ -111,6 +111,7 @@ const emit = defineEmits<{
 
 .jg-batch-selection-bar__actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--jg-space-sm);
 }

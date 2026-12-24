@@ -806,7 +806,10 @@ onMounted(() => {
                 <strong>
                   双向往来提醒：当前有 {{ summary.bilateralMatchCount }} 位往来对象同时存在「对外出借」与「外部垫资借入」未清余额（默认严格独立，不静默自动冲抵）
                 </strong>
-                <t-space size="small">
+                <t-space
+                  size="small"
+                  break-line
+                >
                   <t-button
                     variant="text"
                     size="small"

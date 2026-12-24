@@ -216,7 +216,9 @@ const generationView = computed(() => ({
 
 .signature-evidence-slot__actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
+  gap: var(--jg-space-sm);
   padding-top: var(--jg-space-md);
 }
 

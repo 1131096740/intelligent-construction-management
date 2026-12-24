@@ -387,6 +387,7 @@ function widthPlaceholder(column: LedgerColumnSettingOption): string {
 <style scoped>
 .ledger-column-settings {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--jg-space-sm);
   padding: var(--jg-space-sm) 0;
   border-top: var(--jg-border-width-base) solid var(--jg-color-border);
@@ -443,6 +444,7 @@ function widthPlaceholder(column: LedgerColumnSettingOption): string {
 
 .ledger-column-settings__order {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--jg-space-xs);
   margin: 0;
   padding: 0;

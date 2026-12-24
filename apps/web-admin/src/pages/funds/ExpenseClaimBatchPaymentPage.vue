@@ -1624,6 +1624,7 @@ function goBack() {
 
 .batch-payment__claim-right {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--jg-space-md);
 }
@@ -1683,6 +1684,7 @@ function goBack() {
 
 .batch-payment__allocations-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--jg-space-xs);
 }
@@ -1694,7 +1696,7 @@ function goBack() {
 
 .batch-payment__simple-row {
   display: grid;
-  grid-template-columns: minmax(140px, auto) minmax(140px, 1fr) minmax(200px, 2fr);
+  grid-template-columns: minmax(140px, auto) minmax(0, 1fr) minmax(0, 2fr);
   gap: var(--jg-space-sm);
   padding: var(--jg-space-xs) var(--jg-space-sm);
   background: var(--jg-color-bg-surface);
@@ -1852,11 +1854,13 @@ function goBack() {
   font-variant-numeric: tabular-nums;
 }
 
-@media (max-width: 767px) {
+@media (max-width: 1023px) {
   .batch-payment__simple-row {
     grid-template-columns: minmax(0, 1fr);
   }
+}
 
+@media (max-width: 767px) {
   .batch-payment__confirm-summary {
     grid-template-columns: minmax(0, 1fr);
   }

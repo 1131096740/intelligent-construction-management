@@ -107,27 +107,32 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
 <template>
   <section
     id="银行流水核验"
+    class="bank-verification-panel"
     aria-label="银行流水核验"
   >
-    <h3>银行流水核验</h3><p>财务经办提交银行回单，独立公司财务负责人核对账户开户名称、账号和交易后确认。核验不改变现金余额，办理实际收付时仅能认领一次。</p>
+    <h3>银行流水核验</h3>
+    <p>财务经办提交银行回单，独立公司财务负责人核对账户开户名称、账号和交易后确认。核验不改变现金余额，办理实际收付时仅能认领一次。</p>
     <t-alert
       v-if="error"
       theme="error"
       :message="error"
     />
-    <t-button
-      v-if="data?.canPrepare"
-      variant="outline"
-      @click="start()"
-    >
-      提交银行流水核验
-    </t-button>
-    <t-select
-      v-model="status"
-      :options="[{value:'pending_confirm',label:'待核验'},{value:'draft',label:'草稿'},{value:'confirmed',label:'已核验'},{value:'returned',label:'已退回'},{value:'abandoned',label:'已放弃'},{value:'all',label:'全部状态'}]"
-      aria-label="核验状态"
-      @change="page=1;load()"
-    />
+    <div class="bank-verification-panel__toolbar">
+      <t-button
+        v-if="data?.canPrepare"
+        variant="outline"
+        @click="start()"
+      >
+        提交银行流水核验
+      </t-button>
+      <t-select
+        v-model="status"
+        class="bank-verification-panel__status-select"
+        :options="[{value:'pending_confirm',label:'待核验'},{value:'draft',label:'草稿'},{value:'confirmed',label:'已核验'},{value:'returned',label:'已退回'},{value:'abandoned',label:'已放弃'},{value:'all',label:'全部状态'}]"
+        aria-label="核验状态"
+        @change="page=1;load()"
+      />
+    </div>
     <t-pagination
       v-if="data"
       v-model="page"
@@ -139,66 +144,74 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
     <article
       v-for="r in data?.rows??[]"
       :key="r.id"
+      class="bank-verification-panel__row"
     >
       <p>{{ r.companyName }} · 账号尾号 {{ r.accountLast4 }} · {{ r.direction==='inflow'?'到账':'出款' }} {{ centsTextToYuanText(r.amountCents) }} 元 · {{ new Date(r.occurredAt).toLocaleDateString('zh-CN',{timeZone:'Asia/Shanghai'}) }} · {{ statusLabels[r.status] ?? r.status }}</p>
       <p>银行交易流水号：{{ r.bankReference }} · {{ r.reason }}</p>
-      <template v-if="r.canConfirm">
-        <t-button
-          variant="text"
-          @click="evidence(r)"
-        >
-          查看原银行回单
-        </t-button><t-button @click="start({id:r.id,decision:'confirm'})">
-          核验账户及流水
-        </t-button><t-button
-          variant="outline"
-          @click="start({id:r.id,decision:'return'})"
-        >
-          退回重填
-        </t-button>
-      </template>
-      <t-button
-        v-if="r.canWithdraw"
-        variant="outline"
-        theme="warning"
-        :disabled="busy"
-        @click="openWithdraw(r)"
+      <div
+        v-if="r.canConfirm || r.canWithdraw || (r.status==='draft' && (r.canEditDraft || r.canResubmit || r.canAbandon))"
+        class="bank-verification-panel__row-actions"
       >
-        撤回申请
-      </t-button>
-      <template v-if="r.status==='draft' && (r.canEditDraft || r.canResubmit || r.canAbandon)">
-        <t-button
-          v-if="r.canEditDraft"
-          variant="outline"
-          :disabled="busy"
-          @click="startEditDraft(r)"
-        >
-          编辑草稿
-        </t-button>
-        <t-button
-          v-if="r.canResubmit"
-          theme="primary"
-          :disabled="busy"
-          @click="resubmitDirect(r)"
-        >
-          重新提交
-        </t-button>
-        <t-popconfirm
-          v-if="r.canAbandon"
-          content="确认放弃该银行流水核验草稿？放弃后将保留历史且不可再提交。"
-          :confirm-btn="{ content: '确认放弃', theme: 'danger' }"
-          cancel-btn="取消"
-          @confirm="abandonDraft(r)"
-        >
+        <template v-if="r.canConfirm">
+          <t-button
+            variant="text"
+            @click="evidence(r)"
+          >
+            查看原银行回单
+          </t-button>
+          <t-button @click="start({id:r.id,decision:'confirm'})">
+            核验账户及流水
+          </t-button>
           <t-button
             variant="outline"
-            theme="danger"
-            :disabled="busy"
+            @click="start({id:r.id,decision:'return'})"
           >
-            放弃草稿
+            退回重填
           </t-button>
-        </t-popconfirm>
-      </template>
+        </template>
+        <t-button
+          v-if="r.canWithdraw"
+          variant="outline"
+          theme="warning"
+          :disabled="busy"
+          @click="openWithdraw(r)"
+        >
+          撤回申请
+        </t-button>
+        <template v-if="r.status==='draft' && (r.canEditDraft || r.canResubmit || r.canAbandon)">
+          <t-button
+            v-if="r.canEditDraft"
+            variant="outline"
+            :disabled="busy"
+            @click="startEditDraft(r)"
+          >
+            编辑草稿
+          </t-button>
+          <t-button
+            v-if="r.canResubmit"
+            theme="primary"
+            :disabled="busy"
+            @click="resubmitDirect(r)"
+          >
+            重新提交
+          </t-button>
+          <t-popconfirm
+            v-if="r.canAbandon"
+            content="确认放弃该银行流水核验草稿？放弃后将保留历史且不可再提交。"
+            :confirm-btn="{ content: '确认放弃', theme: 'danger' }"
+            cancel-btn="取消"
+            @confirm="abandonDraft(r)"
+          >
+            <t-button
+              variant="outline"
+              theme="danger"
+              :disabled="busy"
+            >
+              放弃草稿
+            </t-button>
+          </t-popconfirm>
+        </template>
+      </div>
       <DutySmsStatusPanel
         v-if="auth.user?.id && data?.canReview && r.canConfirm && r.status === 'pending_confirm'"
         :key="`${auth.user.id}:${r.id}`"
@@ -334,14 +347,47 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
 </template>
 
 <style scoped>
+.bank-verification-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--jg-space-sm);
+  min-width: 0;
+}
+.bank-verification-panel__toolbar,
+.bank-verification-panel__row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-sm);
+  min-width: 0;
+}
+.bank-verification-panel__toolbar :deep(.t-select__wrap) {
+  flex: 0 1 200px;
+  min-width: 160px;
+}
+.bank-verification-panel__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--jg-space-xs);
+  padding: var(--jg-space-md);
+  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
+  overflow-wrap: anywhere;
+}
 .bank-verification-action-panel {
   padding: var(--jg-space-xl);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--jg-space-md);
 }
 .bank-verification-form-actions {
   display: flex;
   flex-wrap: wrap;
   gap: var(--jg-space-sm);
+}
+@media (max-width: 767px) {
+  .bank-verification-panel__toolbar :deep(.t-select__wrap) {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
 }
 </style>

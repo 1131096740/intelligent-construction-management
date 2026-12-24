@@ -386,6 +386,7 @@ function toggleExpanded() {
 <style scoped>
 .jg-filter-bar {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--jg-space-sm);
   min-width: 0;
   padding: var(--jg-space-md) var(--jg-space-lg);
@@ -400,6 +401,7 @@ function toggleExpanded() {
 
 .jg-filter-bar--standalone :deep(.t-card__body) {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--jg-space-sm);
   padding: var(--jg-space-md) var(--jg-space-lg);
 }
@@ -444,10 +446,30 @@ function toggleExpanded() {
 }
 
 .jg-filter-bar__keyword,
-.jg-filter-bar__filters :deep(.filter-field--keyword) {
+:where(.jg-filter-bar__filters :deep(.filter-field--keyword)) {
   flex: 0 1 var(--jg-layout-filter-keyword-width);
   min-width: 220px;
   max-width: 320px;
+}
+
+:where(.jg-filter-bar__filters :deep(.filter-field)),
+:where(.jg-filter-bar__advanced :deep(.filter-field)) {
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+
+:where(.jg-filter-bar__filters :deep(.filter-field .t-date-picker)),
+:where(.jg-filter-bar__advanced :deep(.filter-field .t-date-picker)),
+:where(.jg-filter-bar__filters :deep(label > .t-date-picker)),
+:where(.jg-filter-bar__advanced :deep(label > .t-date-picker)) {
+  width: 100%;
+  min-width: 0;
+}
+
+:where(.jg-filter-bar__filters :deep(.t-date-picker)),
+:where(.jg-filter-bar__advanced :deep(.t-date-picker)) {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .jg-filter-bar__actions {

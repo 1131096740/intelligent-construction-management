@@ -48,6 +48,8 @@ const passwordModel = computed({
 <style scoped>
 .approval-self-review-fields {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--jg-space-sm);
+  min-width: 0;
 }
 </style>
