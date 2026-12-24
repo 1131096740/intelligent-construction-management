@@ -174,7 +174,25 @@ describe("ExpenseClaimWorkbenchPage 6-tab split & offline backfill routing", () 
           id: "ob-returned",
           code: "XXBL-RET",
           status: "returned",
-          statusLabel: "已退回修改"
+          statusLabel: "已退回修改",
+          createdByUserId: "finance-1",
+          createdByName: "财务主管甲"
+        }),
+        makeOfflineItem({
+          id: "ob-returned-other",
+          code: "XXBL-RET-OTHER",
+          status: "returned",
+          statusLabel: "已退回修改",
+          createdByUserId: "other-user-9",
+          createdByName: "其他同事"
+        }),
+        makeOfflineItem({
+          id: "ob-draft-other",
+          code: "XXBL-DRAFT-OTHER",
+          status: "draft",
+          statusLabel: "草稿",
+          createdByUserId: "other-user-9",
+          createdByName: "其他同事"
         }),
         makeOfflineItem({
           id: "ob-review",
@@ -263,15 +281,17 @@ describe("ExpenseClaimWorkbenchPage 6-tab split & offline backfill routing", () 
     await vm.loadWorkbench(1);
     await flushAll();
 
-    // 当前 (all): only returned + pending_review + open loan; completed & reversed must NOT leak in
+    // 当前 (all): only own returned + pending_review + open loan; others' returned/draft & completed & reversed must NOT leak in
     expect(vm.filteredOfflineRows.value.map((row) => row.code)).toEqual([
       "XXBL-RET",
       "XXBL-REV",
       "XXBL-LOAN-OPEN"
     ]);
+    expect(vm.filteredOfflineRows.value.map((row) => row.code)).not.toContain("XXBL-RET-OTHER");
+    expect(vm.filteredOfflineRows.value.map((row) => row.code)).not.toContain("XXBL-DRAFT-OTHER");
 
     // Summary chips: online(4 active, 1 draft, 1 inProgress, 2 pendingFunds, 3 completed, 1 ended)
-    // + offline(3 active, 1 returned, 1 pending_review, 1 open loan, 2 completed, 1 reversed)
+    // + offline(3 active [excluding other user's returned/draft], 1 own returned, 1 pending_review, 1 open loan, 2 completed, 1 reversed)
     expect(vm.summaryItems.value).toEqual([
       { label: "当前记录", value: "7 条" },
       { label: "草稿", value: "2 条" },
@@ -284,6 +304,8 @@ describe("ExpenseClaimWorkbenchPage 6-tab split & offline backfill routing", () 
     vm.view.value = "drafts";
     await flushAll();
     expect(vm.filteredOfflineRows.value.map((row) => row.code)).toEqual(["XXBL-RET"]);
+    expect(vm.filteredOfflineRows.value.map((row) => row.code)).not.toContain("XXBL-RET-OTHER");
+    expect(vm.filteredOfflineRows.value.map((row) => row.code)).not.toContain("XXBL-DRAFT-OTHER");
 
     vm.view.value = "in_progress";
     await flushAll();

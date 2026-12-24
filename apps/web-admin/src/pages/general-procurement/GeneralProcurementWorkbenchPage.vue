@@ -256,8 +256,6 @@ const statusOptions = [
   { label: "审批中", value: "approval_pending" },
   { label: "待综合部采购", value: "approved_pending_procurement" },
   { label: "已办结", value: "closed" },
-  { label: "历史待归档", value: "approved_pending_archive" },
-  { label: "历史已归档", value: "archived" },
   { label: "已结束（已放弃）", value: "abandoned" }
 ];
 const scopeOptions = [
@@ -374,6 +372,13 @@ const exportFilters = computed(() => {
   return filters;
 });
 
+function statusTagTheme(status: string): "success" | "default" | "danger" | "warning" {
+  if (status === "closed" || status === "archived") return "success";
+  if (status === "abandoned") return "default";
+  if (status === "returned") return "danger";
+  return "warning";
+}
+
 const mobileRows = computed(() =>
   rows.value.map((row) => ({
     id: row.id,
@@ -381,13 +386,7 @@ const mobileRows = computed(() =>
     code: row.code,
     meta: `${row.projectName} · ${row.companyName ?? "待确定"}`,
     status: row.statusLabel,
-    tone: row.status === "archived"
-      ? ("success" as const)
-      : row.status === "abandoned"
-        ? ("default" as const)
-        : row.status === "returned"
-          ? ("danger" as const)
-          : ("warning" as const),
+    tone: statusTagTheme(row.status),
     amount: estimatedAmountText(row),
     facts: [
       ...(row.returnReason && row.returnReason !== "—"
@@ -786,7 +785,7 @@ onMounted(() => {
             <template #statusLabel="{ row }">
               <t-tag
                 size="small"
-                :theme="row.status === 'archived' ? 'success' : row.status === 'abandoned' ? 'default' : row.status === 'returned' ? 'danger' : 'warning'"
+                :theme="statusTagTheme(row.status)"
                 variant="light"
               >
                 {{ sanitizeLedgerDisplayText(row.statusLabel, "—") }}

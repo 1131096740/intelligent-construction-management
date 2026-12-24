@@ -10,6 +10,7 @@ const runtime = vi.hoisted(() => ({
   cancelProcurementPayment: vi.fn(),
   withdrawProcurement: vi.fn(),
   closeProcurement: vi.fn(),
+  uploadProcurementCloseFile: vi.fn(),
   routerPush: vi.fn(),
   routerReplace: vi.fn(),
   routeParams: { procurementId: "gp-v1-1" }
@@ -40,7 +41,8 @@ vi.mock("../../api/general-procurement.api", async (importOriginal) => {
     fetchProcurementDetail: runtime.fetchProcurementDetail,
     cancelProcurementPayment: runtime.cancelProcurementPayment,
     withdrawProcurement: runtime.withdrawProcurement,
-    closeProcurement: runtime.closeProcurement
+    closeProcurement: runtime.closeProcurement,
+    uploadProcurementCloseFile: runtime.uploadProcurementCloseFile
   };
 });
 
@@ -187,6 +189,7 @@ describe("GeneralProcurementDetailPage V1/V2 展示对齐与弹窗报错隔离",
     runtime.cancelProcurementPayment.mockReset();
     runtime.withdrawProcurement.mockReset();
     runtime.closeProcurement.mockReset();
+    runtime.uploadProcurementCloseFile.mockReset();
     runtime.routerPush.mockReset();
     runtime.routerReplace.mockReset();
   });
@@ -446,5 +449,122 @@ describe("GeneralProcurementDetailPage V1/V2 展示对齐与弹窗报错隔离",
     expect(html).toContain("总占用已超预估");
     expect(html).toContain("¥650.00");
     expect(html).toContain("先借备用金");
+  });
+
+  it("已办结单据明确展示「已办结即完成留档」与办结附件，历史 v1 归档只读展示为「历史补充资料」", async () => {
+    const { html } = await renderDetailPageWith(
+      buildLegacyV1Detail({
+        id: "gp-closed-1",
+        status: "closed",
+        statusLabel: "已办结",
+        closedAt: "2026-12-24T02:30:58.000Z",
+        closedByName: "杨颖",
+        closeNote: "已和其他办公用品一同采购",
+        closeAttachments: [
+          {
+            id: "ca-1",
+            fileId: "file-close-1",
+            originalName: "采购小票.jpg",
+            mimeType: "image/jpeg",
+            sizeBytes: "12345",
+            uploadedByUserId: "u-yy",
+            uploadedByName: "杨颖",
+            createdAt: "2026-12-24T02:30:58.000Z"
+          }
+        ],
+        canClose: false,
+        canAdvanceReimburse: false,
+        canRequestPayment: false
+      })
+    );
+
+    expect(html).toContain("已办结即完成留档，无需另行归档；审批单 PDF 可随时下载");
+    expect(html).toContain("办结信息");
+    expect(html).toContain("已和其他办公用品一同采购");
+    expect(html).toContain("采购小票.jpg");
+    expect(html).toContain("历史补充资料");
+    expect(html).not.toContain("<h2>归档资料</h2>");
+  });
+
+  it("标记采购办结支持不传附件直接办结，也支持上传可选附件并传入 closeAttachmentFileIds", async () => {
+    const closable = buildLegacyV1Detail({
+      id: "gp-v2-close",
+      requestProtocolVersion: 2,
+      status: "approved_pending_procurement",
+      statusLabel: "待综合部采购",
+      canClose: true,
+      revision: 4
+    });
+    runtime.routeParams.procurementId = closable.id;
+
+    const setupResult = GeneralProcurementDetailPage.setup!(
+      {},
+      { attrs: {}, slots: {}, emit: () => undefined, expose: () => undefined }
+    ) as unknown as {
+      detail: { value: ProcurementDetail | undefined };
+      closeVisible: { value: boolean };
+      closeReason: { value: string };
+      pendingCloseFiles: { value: Array<{ id: string; file: File; idempotencyKey: string }> };
+      openClose: () => void;
+      handleCloseFilesSelect: (files: Array<{ raw?: File }>) => void;
+      confirmClose: () => Promise<void>;
+    };
+    setupResult.detail.value = closable;
+
+    // 1. 不上传附件也能直接办结
+    runtime.fetchProcurementDetail
+      .mockResolvedValueOnce(closable)
+      .mockResolvedValueOnce(buildLegacyV1Detail({ id: closable.id, status: "closed", canClose: false }));
+    runtime.closeProcurement.mockResolvedValueOnce({ id: closable.id });
+    setupResult.openClose();
+    setupResult.closeReason.value = "线下已采买完毕";
+    await setupResult.confirmClose();
+    expect(runtime.uploadProcurementCloseFile).not.toHaveBeenCalled();
+    expect(runtime.closeProcurement).toHaveBeenCalledWith(closable.id, 4, "线下已采买完毕", undefined);
+    expect(setupResult.closeVisible.value).toBe(false);
+
+    // 2. 选择可选附件后先上传再连同 closeAttachmentFileIds 一起办结
+    setupResult.detail.value = closable;
+    runtime.fetchProcurementDetail
+      .mockResolvedValueOnce(closable)
+      .mockResolvedValueOnce(closable)
+      .mockResolvedValueOnce(buildLegacyV1Detail({ id: closable.id, status: "closed", canClose: false }));
+    runtime.uploadProcurementCloseFile.mockResolvedValueOnce({
+      id: "file-close-uploaded-1",
+      originalName: "验收单.pdf",
+      mimeType: "application/pdf",
+      sizeBytes: "1024"
+    });
+    runtime.closeProcurement.mockResolvedValueOnce({ id: closable.id });
+    setupResult.openClose();
+    const pdfFile = new File(["%PDF-1.4"], "验收单.pdf", { type: "application/pdf" });
+    setupResult.handleCloseFilesSelect([{ raw: pdfFile }]);
+    expect(setupResult.pendingCloseFiles.value).toHaveLength(1);
+    setupResult.closeReason.value = "附验收单";
+    await setupResult.confirmClose();
+    expect(runtime.uploadProcurementCloseFile).toHaveBeenCalledTimes(1);
+    expect(runtime.closeProcurement).toHaveBeenLastCalledWith(
+      closable.id,
+      4,
+      "附验收单",
+      ["file-close-uploaded-1"]
+    );
+  });
+
+  it("先借备用金跳转使用 type=loan 参数名，保证新建报销页自动选中暂支备用金", () => {
+    runtime.routerPush.mockReset();
+    const setupResult = GeneralProcurementDetailPage.setup!(
+      {},
+      { attrs: {}, slots: {}, emit: () => undefined, expose: () => undefined }
+    ) as unknown as {
+      detail: { value: ProcurementDetail | undefined };
+      openBorrowPettyCash: () => void;
+    };
+    setupResult.detail.value = buildLegacyV1Detail({ id: "gp-loan-1", projectId: "proj-loan-1" });
+    setupResult.openBorrowPettyCash();
+    expect(runtime.routerPush).toHaveBeenCalledWith({
+      path: "/费用与报销工作台/新建",
+      query: { type: "loan", projectId: "proj-loan-1" }
+    });
   });
 });

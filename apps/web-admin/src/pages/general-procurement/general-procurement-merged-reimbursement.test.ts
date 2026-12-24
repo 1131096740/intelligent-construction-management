@@ -331,4 +331,37 @@ describe("GeneralProcurement 合并报销台账与详情页", () => {
     expect(html).toContain("BX-MERGED-1");
     expect(html).toContain("合并报销发票.pdf");
   });
+
+  it("综合采购台账将 closed（已办结）标为绿色 success，且筛选下拉不再突出旧归档概念", () => {
+    const scope = effectScope();
+    const setupResult = scope.run(() =>
+      GeneralProcurementWorkbenchPage.setup!(
+        {},
+        { attrs: {}, slots: {}, emit: () => undefined, expose: () => undefined }
+      )
+    ) as unknown as {
+      rows: { value: ProcurementListItem[] };
+      statusOptions: Array<{ label: string; value: string }>;
+      statusTagTheme: (status: string) => string;
+      mobileRows: { value: Array<{ id: string; tone: string }> };
+    };
+
+    setupResult.rows.value = [
+      makeListItem({ id: "gp-closed", status: "closed", statusLabel: "已办结" }),
+      makeListItem({ id: "gp-archived", status: "archived", statusLabel: "已归档" }),
+      makeListItem({ id: "gp-pending", status: "approved_pending_procurement", statusLabel: "待综合部采购" })
+    ];
+
+    expect(setupResult.statusTagTheme("closed")).toBe("success");
+    expect(setupResult.statusTagTheme("archived")).toBe("success");
+    expect(setupResult.statusTagTheme("approved_pending_procurement")).toBe("warning");
+    expect(setupResult.mobileRows.value.find((item) => item.id === "gp-closed")?.tone).toBe("success");
+    expect(setupResult.mobileRows.value.find((item) => item.id === "gp-pending")?.tone).toBe("warning");
+
+    const statusValues = setupResult.statusOptions.map((item) => item.value);
+    expect(statusValues).toContain("closed");
+    expect(statusValues).not.toContain("approved_pending_archive");
+    expect(statusValues).not.toContain("archived");
+    scope.stop();
+  });
 });

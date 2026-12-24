@@ -8,7 +8,7 @@ import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vu
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import type { UploadFile } from "tdesign-vue-next";
-import { abandonProcurement, closeProcurement, deleteProcurementDraft, cancelProcurementPayment, archiveProcurement, fetchProcurementDetail, reviewProcurement, submitProcurement, uploadProcurementArchive, withdrawProcurement, type GeneralProcurementSettlementSummary, type ProcurementDetail } from "../../api/general-procurement.api";
+import { abandonProcurement, closeProcurement, deleteProcurementDraft, cancelProcurementPayment, archiveProcurement, fetchProcurementDetail, reviewProcurement, submitProcurement, uploadProcurementArchive, uploadProcurementCloseFile, withdrawProcurement, type GeneralProcurementSettlementSummary, type ProcurementDetail } from "../../api/general-procurement.api";
 import { fetchActiveCompanyEntities, type CompanyEntityModel } from "../../api/company-entity.api";
 import { downloadPrivateFileByTicket, getPrivateFileDownloadTicketCapability } from "../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../api/error-message";
@@ -68,10 +68,13 @@ const abandonVisible = ref(false);
 const closeVisible = ref(false);
 const archiveVisible = ref(false);
 const paymentVisible = ref(false);
+const MAX_CLOSE_ATTACHMENTS = 10;
 const review = ref({ comment: "", selfReviewReason: "", confirmationPassword: "" });
 const withdrawReason = ref("");
 const abandonReason = ref("");
 const closeReason = ref("");
+const pendingCloseFiles = ref<Array<{ id: string; file: File; idempotencyKey: string; uploadedFileId?: string }>>([]);
+const closeCompressionFeedback = ref("");
 const archiveNote = ref("");
 const archiveFiles = ref<UploadFile[]>([]);
 const archiveCompressionFeedback = ref("");
@@ -88,10 +91,49 @@ const archiveGalleryItems = computed<InlineFileGalleryItem[]>(() => {
     fileName: archive.fileName,
     metaItems: [archive.note, date(archive.archivedAt)].filter(Boolean),
     canDownload,
-    disabledReason: canDownload ? undefined : "当前岗位无权预览或下载该采购归档资料",
+    disabledReason: canDownload ? undefined : "当前岗位无权预览或下载该历史补充资料",
     onDownload: canDownload ? downloadArchive : undefined
   }];
 });
+const closeAttachmentGalleryItems = computed<InlineFileGalleryItem[]>(() => {
+  const items = detail.value?.closeAttachments ?? [];
+  return items.map((item) => ({
+    id: `procurement-close-attachment-${item.id}`,
+    fileId: item.fileId,
+    fileName: item.originalName,
+    mimeType: item.mimeType,
+    sizeBytes: Number(item.sizeBytes) || undefined,
+    metaItems: [
+      item.uploadedByName ? `上传人：${item.uploadedByName}` : "",
+      item.createdAt ? date(item.createdAt) : ""
+    ].filter(Boolean),
+    canDownload: true,
+    onDownload: () => downloadCloseAttachment(item.fileId)
+  }));
+});
+const showCloseInfoCard = computed(() => {
+  const row = detail.value;
+  if (!row || row.status !== "closed") return false;
+  return Boolean(
+    row.closedAt ||
+    row.closedByName ||
+    row.closeNote?.trim() ||
+    (row.closeAttachments?.length ?? 0) > 0
+  );
+});
+const pendingClosePreviewItems = computed<InlineFileGalleryItem[]>(() =>
+  pendingCloseFiles.value.map((item) => ({
+    id: item.id,
+    fileName: item.file.name,
+    mimeType: item.file.type,
+    sizeBytes: item.file.size,
+    localFile: item.file,
+    uploadState: item.uploadedFileId ? "uploaded" : "pending",
+    uploadProgressText: item.uploadedFileId ? "已上传" : "确认办结时上传",
+    canDownload: false,
+    removable: !busy.value
+  }))
+);
 const pendingArchivePreviewItems = computed<InlineFileGalleryItem[]>(() => {
   const raw = archiveFiles.value[0]?.raw;
   if (!(raw instanceof File)) return [];
@@ -370,7 +412,7 @@ function openBorrowPettyCash() {
   openRouteInNewTab(router, {
     path: "/费用与报销工作台/新建",
     query: {
-      claimType: "loan",
+      type: "loan",
       ...(detail.value.projectId ? { projectId: detail.value.projectId } : {})
     }
   });
@@ -386,8 +428,8 @@ const nextStep = computed(() => {
   if (row.status === "closed") {
     const inProgress = generalSettlementSummary.value?.inProgressCount ?? 0;
     return inProgress > 0
-      ? `已办结（待实付/结算中 ${inProgress} 笔）`
-      : "本综合采购已办结，关联付款与报销记录仍可查阅";
+      ? `已办结（待实付/结算中 ${inProgress} 笔），已办结即完成留档，无需另行归档；审批单 PDF 可随时下载`
+      : "已办结即完成留档，无需另行归档；审批单 PDF 可随时下载";
   }
   if (row.status === "approved_pending_procurement") {
     const inProgress = generalSettlementSummary.value?.inProgressCount ?? 0;
@@ -722,14 +764,68 @@ function openClose() {
   error.value = "";
   dialogError.value = "";
   closeReason.value = "";
+  pendingCloseFiles.value = [];
+  closeCompressionFeedback.value = "";
   closeVisible.value = true;
+}
+
+function handleCloseFilesSelect(files: UploadFile[]) {
+  dialogError.value = "";
+  const incoming = files
+    .map((item) => item.raw)
+    .filter((raw): raw is File => raw instanceof File);
+  if (!incoming.length) return;
+  const remainingSlots = MAX_CLOSE_ATTACHMENTS - pendingCloseFiles.value.length;
+  if (remainingSlots <= 0) {
+    dialogError.value = `办结附件最多上传 ${MAX_CLOSE_ATTACHMENTS} 份。`;
+    return;
+  }
+  const accepted = incoming.slice(0, remainingSlots);
+  if (incoming.length > remainingSlots) {
+    dialogError.value = `办结附件最多上传 ${MAX_CLOSE_ATTACHMENTS} 份，已自动保留前 ${remainingSlots} 份。`;
+  }
+  pendingCloseFiles.value = [
+    ...pendingCloseFiles.value,
+    ...accepted.map((file) => ({
+      id: crypto.randomUUID(),
+      file,
+      idempotencyKey: crypto.randomUUID()
+    }))
+  ];
+}
+
+function removePendingCloseFile(id: string) {
+  if (busy.value) return;
+  pendingCloseFiles.value = pendingCloseFiles.value.filter((item) => item.id !== id);
 }
 
 async function confirmClose() {
   await runDialogAction(async () => {
-    await closeProcurementWithCapability(detail.value!.id, detail.value!.revision, closeReason.value);
+    const currentDetail = detail.value!;
+    const closeAttachmentFileIds: string[] = [];
+    for (const item of pendingCloseFiles.value) {
+      if (!item.uploadedFileId) {
+        const compressed = await smartCompressImage(item.file);
+        closeCompressionFeedback.value = compressed.summaryText;
+        const uploaded = await uploadProcurementCloseFileWithCapability(
+          currentDetail.id,
+          compressed.file,
+          item.idempotencyKey
+        );
+        item.uploadedFileId = uploaded.id;
+      }
+      closeAttachmentFileIds.push(item.uploadedFileId);
+    }
+    await closeProcurementWithCapability(
+      currentDetail.id,
+      currentDetail.revision,
+      closeReason.value,
+      closeAttachmentFileIds.length ? closeAttachmentFileIds : undefined
+    );
     closeVisible.value = false;
     closeReason.value = "";
+    pendingCloseFiles.value = [];
+    closeCompressionFeedback.value = "";
     toastSuccess("综合采购已标记办结");
   });
 }
@@ -737,7 +833,15 @@ async function confirmClose() {
 async function downloadArchive() {
   await run(async () => {
     await downloadPrivateFileByTicketWithCapability(detail.value!.archive!.fileId, {
-      downloadReason: "核对综合采购归档资料"
+      downloadReason: "核对综合采购历史补充资料"
+    });
+  });
+}
+
+async function downloadCloseAttachment(fileId: string) {
+  await run(async () => {
+    await downloadPrivateFileByTicketWithCapability(fileId, {
+      downloadReason: "核对综合采购办结附件"
     });
   });
 }
@@ -801,11 +905,23 @@ async function cancelProcurementPaymentWithCapability(id: string, claimId: strin
   return cancelProcurementPayment(id, claimId, reason);
 }
 
-async function closeProcurementWithCapability(id: string, revision: number, reason?: string) {
+async function uploadProcurementCloseFileWithCapability(id: string, file: File, key: string) {
+  const capability = await fetchProcurementDetail(id);
+  const operationAllowed = capability.canClose;
+  if (!operationAllowed) throw new Error("当前综合采购单不可上传办结附件，请刷新后重试");
+  return uploadProcurementCloseFile(id, file, key);
+}
+
+async function closeProcurementWithCapability(
+  id: string,
+  revision: number,
+  reason?: string,
+  closeAttachmentFileIds?: string[]
+) {
   const capability = await fetchProcurementDetail(id);
   const operationAllowed = capability.canClose;
   if (!operationAllowed) throw new Error("当前综合采购单不可标记办结，请刷新后重试");
-  return closeProcurement(id, revision, reason);
+  return closeProcurement(id, revision, reason, closeAttachmentFileIds);
 }
 
 async function downloadPrivateFileByTicketWithCapability(
@@ -1000,7 +1116,7 @@ onMounted(load);
         <t-alert
           v-else-if="detail.status === 'closed'"
           theme="success"
-          :message="`本综合采购已办结${detail.closedByName ? `（办理人：${detail.closedByName}）` : ''}；已生成的付款单仍可继续实付，历史关联付款和发票资料仍可查阅。`"
+          :message="`本综合采购已办结${detail.closedByName ? `（办理人：${detail.closedByName}）` : ''}；已办结即完成留档，无需另行归档；审批单 PDF 可随时下载，已生成的付款单仍可继续实付。`"
         />
         <t-alert
           v-if="error"
@@ -1110,17 +1226,56 @@ onMounted(load);
           />
         </t-card>
         <t-card
+          v-if="showCloseInfoCard"
+          class="procurement-panel"
+        >
+          <template #title>
+            <h2>办结信息</h2>
+          </template>
+          <p class="procurement-panel__description">
+            已办结即完成留档，无需另行归档；审批单 PDF 可随时在页面顶部下载。
+          </p>
+          <dl class="procurement-facts">
+            <div v-if="detail.closedByName">
+              <dt>办结人</dt><dd>{{ detail.closedByName }}</dd>
+            </div>
+            <div v-if="detail.closedAt">
+              <dt>办结时间</dt><dd>{{ date(detail.closedAt) }}</dd>
+            </div>
+            <div
+              v-if="detail.closeNote"
+              class="procurement-facts__wide"
+            >
+              <dt>办结说明</dt><dd>{{ detail.closeNote }}</dd>
+            </div>
+          </dl>
+          <div
+            v-if="closeAttachmentGalleryItems.length"
+            class="procurement-close-attachments"
+          >
+            <h3 class="procurement-close-attachments__title">
+              办结附件（{{ closeAttachmentGalleryItems.length }} 份）
+            </h3>
+            <JgInlineFileGallery
+              :items="closeAttachmentGalleryItems"
+              :busy="busy"
+              preview-reason="综合采购办结附件在线预览"
+              download-reason="核对综合采购办结附件"
+            />
+          </div>
+        </t-card>
+        <t-card
           v-if="detail.archive"
           class="procurement-panel"
         >
           <template #title>
-            <h2>归档资料</h2>
+            <h2>历史补充资料</h2>
           </template>
           <JgInlineFileGallery
             :items="archiveGalleryItems"
             :busy="busy"
-            preview-reason="综合采购归档资料在线预览"
-            download-reason="核对综合采购归档资料"
+            preview-reason="综合采购历史补充资料在线预览"
+            download-reason="核对综合采购历史补充资料"
           />
         </t-card>
         <MergedReimbursementNoticeCard
@@ -1380,7 +1535,7 @@ onMounted(load);
     <t-dialog
       v-model:visible="closeVisible"
       header="标记综合采购办结"
-      width="min(92vw, 560px)"
+      width="min(92vw, 600px)"
       :confirm-btn="{ content: '确认办结', loading: busy }"
       :close-on-esc-keydown="!busy"
       :close-on-overlay-click="false"
@@ -1395,12 +1550,44 @@ onMounted(load);
           theme="error"
           :message="dialogError"
         />
-        <p>标记办结后，本综合采购将退出待办列表并停止新发起付款或报销；已生成的关联付款和报销记录继续正常办理与查阅。</p>
+        <p>已办结即完成留档，无需另行归档；审批单 PDF 可随时下载。本综合采购将退出待办列表并停止新发起付款或报销，已生成的关联付款和报销记录继续正常办理与查阅。</p>
         <t-textarea
           v-model="closeReason"
-          placeholder="填写办结说明（可选）"
+          placeholder="填写办结说明（选填）"
           :maxlength="500"
         />
+        <div class="procurement-close-upload">
+          <div class="procurement-close-upload__head">
+            <span>办结附件（选填，不传也可直接办结，最多 {{ MAX_CLOSE_ATTACHMENTS }} 份）</span>
+            <t-upload
+              :model-value="[]"
+              theme="custom"
+              :auto-upload="false"
+              multiple
+              :disabled="busy || pendingCloseFiles.length >= MAX_CLOSE_ATTACHMENTS"
+              :accept="SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.acceptAttribute"
+              @change="handleCloseFilesSelect"
+            >
+              <t-button
+                size="small"
+                variant="outline"
+                :disabled="busy || pendingCloseFiles.length >= MAX_CLOSE_ATTACHMENTS"
+              >
+                上传办结附件（可选）
+              </t-button>
+            </t-upload>
+          </div>
+          <JgImageCompressToggle
+            :disabled="busy"
+            :feedback="closeCompressionFeedback"
+          />
+          <JgInlineFileGallery
+            v-if="pendingClosePreviewItems.length"
+            :items="pendingClosePreviewItems"
+            :busy="busy"
+            @remove="removePendingCloseFile"
+          />
+        </div>
       </div>
     </t-dialog>
     <JgMobileStickyActionBar
@@ -1469,6 +1656,10 @@ onMounted(load);
 .procurement-facts dt { color: var(--jg-color-text-muted); font-size: 12px; }
 .procurement-facts dd { margin: 0; color: var(--jg-color-text-primary); font-size: 14px; font-weight: 500; overflow-wrap: anywhere; white-space: pre-wrap; line-height: 1.5; }
 .procurement-form label { display: grid; gap: var(--jg-space-xs); }
+.procurement-close-upload { display: grid; gap: var(--jg-space-sm); }
+.procurement-close-upload__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--jg-space-sm); color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); }
+.procurement-close-attachments { display: grid; gap: var(--jg-space-sm); margin-top: var(--jg-space-md); padding-top: var(--jg-space-md); border-top: var(--jg-border-width-base) solid var(--jg-color-border); }
+.procurement-close-attachments__title { margin: 0; color: var(--jg-color-text-primary); font-size: var(--jg-font-size-body); font-weight: var(--jg-font-weight-semibold); }
 .procurement-round, .procurement-payment-row { padding-block: 10px; border-bottom: 1px solid var(--jg-color-border); overflow-wrap: anywhere; }
 .procurement-round:last-child, .procurement-payment-row:last-child { border-bottom: 0; }
 .procurement-round h3 { margin: 0 0 6px; font-size: 14px; font-weight: 600; color: var(--jg-color-text-primary); }

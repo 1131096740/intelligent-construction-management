@@ -612,6 +612,17 @@ export interface SpotProcurementPaymentInvoiceReadModel {
   availableActions: DetailActionReadModel[];
 }
 
+export interface SpotProcurementCloseAttachment {
+  id: string;
+  fileId: string;
+  originalName: string;
+  mimeType: string;
+  sizeBytes: string;
+  uploadedByUserId: string;
+  uploadedByName: string;
+  createdAt: string;
+}
+
 export interface SpotProcurementDetailReadModel {
   purchaseTask?: SpotProcurementPurchaseTask;
   settlementSummary?: SpotProcurementSettlementSummary;
@@ -631,6 +642,8 @@ export interface SpotProcurementDetailReadModel {
     actualCostCents: null;
     actualCost: SpotProcurementFutureUnavailableReadModel;
     closedAt: string | null;
+    closedByName?: string | null;
+    closeNote?: string | null;
     voidedAt: string | null;
     voidReason: string | null;
     abandonedAt?: string | null;
@@ -640,6 +653,7 @@ export interface SpotProcurementDetailReadModel {
     form?: "real_application" | "legacy";
     payment?: SpotProcurementRealPaymentSummaryReadModel;
   };
+  closeAttachments?: SpotProcurementCloseAttachment[];
   currentVersion: SpotProcurementVersionReadModel;
   versions: SpotProcurementVersionReadModel[];
   entrySnapshots: Array<{
@@ -1577,10 +1591,37 @@ export function uploadSpotProcurementDirectPaymentFile(
   );
 }
 
-export function closeSpotProcurement(procurementId: string, reason?: string) {
-  return postJson<{ procurementId: string; status: string; closedAt: string }>(
+export function uploadSpotProcurementCloseFile(
+  procurementId: string,
+  file: Blob,
+  fileName: string,
+  idempotencyKey?: string
+) {
+  return uploadSpotProcurementPrivateFile(
+    `/spot-procurements/${encodeURIComponent(procurementId)}/close-file-uploads`,
+    file,
+    fileName,
+    idempotencyKey
+  );
+}
+
+export function closeSpotProcurement(
+  procurementId: string,
+  reason?: string,
+  closeAttachmentFileIds?: string[]
+) {
+  return postJson<{
+    procurementId: string;
+    status: string;
+    closedAt: string;
+    closeNote?: string | null;
+    closeAttachments?: SpotProcurementCloseAttachment[];
+  }>(
     `/spot-procurements/${encodeURIComponent(procurementId)}/close`,
-    reason?.trim() ? { reason: reason.trim() } : {}
+    {
+      ...(reason?.trim() ? { reason: reason.trim() } : {}),
+      ...(closeAttachmentFileIds?.length ? { closeAttachmentFileIds } : {})
+    }
   );
 }
 
