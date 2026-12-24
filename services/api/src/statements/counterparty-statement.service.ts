@@ -6,13 +6,13 @@ import {
   Optional
 } from "@nestjs/common";
 import {
-  CONTRACT_DRAFT_PRIVATE_READ_ROLES,
   CONTRACT_FULL_VIEW_GLOBAL_ROLE_KEYS,
   CONTRACT_FULL_VIEW_PROJECT_ROLE_KEYS,
   downstreamContractRelationship,
   resolveEffectiveRoleKeys,
   type RoleKey
 } from "@jiangkong/shared-domain";
+import { canReadContractDraftAsDirector } from "../common/draft-visibility";
 import { Prisma } from "@prisma/client";
 import { AuditService } from "../audit/audit.service";
 import type { AuthenticatedUser } from "../auth/auth.types";
@@ -331,7 +331,7 @@ export class CounterpartyStatementService {
     if (!effectiveVersion) {
       const canSeePrivateDraft =
         contract.ownerUserId === actor.id ||
-        roleKeys.some((role) => CONTRACT_DRAFT_PRIVATE_READ_ROLES.has(role));
+        canReadContractDraftAsDirector(roleKeys);
       if (!canSeePrivateDraft) {
         throw new NotFoundException("未找到有权查看的合同");
       }

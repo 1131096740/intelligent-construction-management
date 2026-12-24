@@ -692,7 +692,7 @@ describe("Site-wide draft visibility isolation regressions", () => {
       expect("transfers" in trList ? trList.transfers : []).toEqual([]);
     });
 
-    it("isolates FundMovementService drafts to creator and sets canResubmit only for creator", async () => {
+    it("isolates FundMovementService drafts from non-writers/super_admin while allowing finance writers SoD submission", async () => {
       const draftRow = {
         id: "fm-1",
         kind: "same_project_company_transfer",
@@ -725,15 +725,28 @@ describe("Site-wide draft visibility isolation regressions", () => {
         user: { findMany: jest.fn().mockResolvedValue([]) }
       };
       const roles = {
-        resolveActiveRoleScopes: jest.fn().mockResolvedValue(["finance_staff"])
+        resolveActiveRoleScopes: jest.fn().mockResolvedValue(["finance_accountant"])
       };
       const service = new FundMovementService(prisma as never, roles as never, {} as never, {} as never);
-      expect(await service.list("u-other")).toEqual([]);
-      await expect(service.get("u-other", "fm-1")).rejects.toBeInstanceOf(ForbiddenException);
+      expect(await service.list("u-accountant")).toEqual([]);
+      await expect(service.get("u-accountant", "fm-1")).rejects.toBeInstanceOf(ForbiddenException);
 
+      roles.resolveActiveRoleScopes.mockResolvedValue(["chairman"]);
+      expect(await service.list("u-chairman")).toEqual([]);
+      await expect(service.get("u-chairman", "fm-1")).rejects.toBeInstanceOf(ForbiddenException);
+
+      // Finance writers (finance_staff / finance_director) see drafts for DB-enforced POL-13C 3-person SoD submission
+      roles.resolveActiveRoleScopes.mockResolvedValue(["finance_staff"]);
+      const writerList = await service.list("u-other-writer");
+      expect(writerList).toHaveLength(1);
+      expect(writerList[0]?.canResubmit).toBe(true);
+      const writerDetail = await service.get("u-other-writer", "fm-1");
+      expect(writerDetail.canResubmit).toBe(true);
+
+      // Creator cannot resubmit own draft under POL-13C 3-person SoD
       const ownList = await service.list("u-owner");
       expect(ownList).toHaveLength(1);
-      expect(ownList[0]?.canResubmit).toBe(true);
+      expect(ownList[0]?.canResubmit).toBe(false);
     });
 
     it("blocks non-creator from FundExecutionService.getCase on draft case", async () => {

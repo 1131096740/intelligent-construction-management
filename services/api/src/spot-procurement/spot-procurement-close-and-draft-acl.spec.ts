@@ -6,7 +6,7 @@ describe("SpotProcurement close optional attachments & strict draft ACL", () => 
   describe("close optional attachments", () => {
     const fileId1 = "33333333-3333-4333-8333-333333333333";
 
-    function buildCloseHarness(options?: { uploaderId?: string }) {
+    function buildCloseHarness(options?: { uploaderId?: string; status?: string; roleKey?: string }) {
       const now = new Date("2026-12-24T04:10:00.000Z");
       const closeRows: Array<{ id: string; fileId: string; uploadedByUserId: string; createdAt: Date }> = [];
       const tx = {
@@ -18,10 +18,10 @@ describe("SpotProcurement close optional attachments & strict draft ACL", () => 
             applicantUserId: "applicant-1",
             handlerUserId: "handler-1",
             currentVersionId: "ver-1",
-            status: "approved_in_progress",
-            closedAt: null,
-            closedByUserId: null,
-            closeNote: null,
+            status: options?.status ?? "approved_in_progress",
+            closedAt: options?.status === "closed" ? now : null,
+            closedByUserId: options?.status === "closed" ? "director-1" : null,
+            closeNote: options?.status === "closed" ? "敏感办结说明" : null,
             supplierPartyId: null,
             supplierKey: null,
             supplierNameSnapshot: null,
@@ -33,7 +33,9 @@ describe("SpotProcurement close optional attachments & strict draft ACL", () => 
           }
         ]),
         userPosition: { findMany: jest.fn().mockResolvedValue([]) },
-        projectMember: { findMany: jest.fn().mockResolvedValue([{ positionKey: "material_director" }]) },
+        projectMember: {
+          findMany: jest.fn().mockResolvedValue([{ positionKey: options?.roleKey ?? "material_director" }])
+        },
         spotProcurementPayment: { count: jest.fn().mockResolvedValue(0) },
         expenseClaim: { count: jest.fn().mockResolvedValue(0) },
         expenseClaimProcurementLink: { count: jest.fn().mockResolvedValue(0) },
@@ -153,6 +155,26 @@ describe("SpotProcurement close optional attachments & strict draft ACL", () => 
 
       const tooMany = Array.from({ length: 11 }, (_, idx) => `33333333-3333-4333-8333-3333333333${String(idx).padStart(2, "0")}`);
       expect(() => service.closeProcurement("sp-1", "director-1", "超量附件", tooMany)).toThrow(BadRequestException);
+    });
+
+    it("enforces authorization BEFORE returning idempotent closed metadata (blocks unauthorized callers on already-closed procurements)", async () => {
+      const { service, tx } = buildCloseHarness({
+        status: "closed",
+        roleKey: "employee"
+      });
+      await expect(
+        service.closeProcurement("sp-1", "outsider-1", "越权读取")
+      ).rejects.toThrow(ForbiddenException);
+      expect(tx.spotProcurementCloseAttachment.findMany).not.toHaveBeenCalled();
+
+      // Authorized caller still receives idempotent closed result
+      const authorized = buildCloseHarness({
+        status: "closed",
+        roleKey: "material_director"
+      });
+      const result = await authorized.service.closeProcurement("sp-1", "director-1");
+      expect(result.status).toBe("closed");
+      expect(authorized.tx.spotProcurementCloseAttachment.findMany).toHaveBeenCalledTimes(1);
     });
   });
 

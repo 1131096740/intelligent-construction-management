@@ -983,16 +983,16 @@ describe("FundMovementService", () => {
     })).rejects.toBeInstanceOf(ConflictException);
   });
 
-  it("allows creator to submit own draft and blocks non-creator (even with active delegation)", async () => {
+  it("enforces submit SoD before changing lifecycle", async () => {
     const { service, tx } = createHarness();
-    const ownDraft = {
+    const movement = {
       id: "movement-1",
-      kind: "same_project_company_transfer",
+      kind: "cross_project_payment",
       status: "draft",
       revision: 1,
-      paymentExecutionId: null,
+      paymentExecutionId: "execution-1",
       sourceProjectId: "project-source",
-      beneficiaryProjectId: "project-source",
+      beneficiaryProjectId: "project-beneficiary",
       sourceCompanyEntityId: "company-source",
       beneficiaryCompanyEntityId: "company-beneficiary",
       paymentAmountCents: 100n,
@@ -1003,31 +1003,38 @@ describe("FundMovementService", () => {
       submittedByUserId: null,
       createdAt: new Date("2026-08-29T00:00:00.000Z")
     };
-    tx.fundMovement.findUnique.mockResolvedValueOnce(ownDraft);
-    tx.fundMovement.findUniqueOrThrow.mockResolvedValueOnce(ownDraft);
-    tx.fundMovement.update.mockResolvedValueOnce({
-      id: "movement-1",
-      status: "submitted",
-      revision: 2
-    });
-    const submitted = await service.submit("actor-1", {
+    tx.fundMovement.findUnique.mockResolvedValueOnce(movement);
+    tx.fundMovement.findUniqueOrThrow.mockResolvedValueOnce(movement);
+    await expect(service.submit("actor-1", {
       movementId: "movement-1",
       expectedRevision: 1,
       idempotencyKey: SUBMIT_KEY
-    });
-    expect(submitted).toEqual({
-      movementId: "movement-1",
-      status: "submitted",
-      revision: 2
-    });
-    expect(tx.fundMovement.update).toHaveBeenCalledTimes(1);
+    })).rejects.toBeInstanceOf(ForbiddenException);
+    expect(tx.fundMovement.update).not.toHaveBeenCalled();
+  });
 
-    const othersDraft = {
-      ...ownDraft,
-      createdByUserId: "creator-1"
+  it("enforces submit SoD across an active delegation edge", async () => {
+    const { service, tx } = createHarness();
+    const movement = {
+      id: "movement-1",
+      kind: "cross_project_payment",
+      status: "draft",
+      revision: 1,
+      paymentExecutionId: "execution-1",
+      sourceProjectId: "project-source",
+      beneficiaryProjectId: "project-beneficiary",
+      sourceCompanyEntityId: "company-source",
+      beneficiaryCompanyEntityId: "company-beneficiary",
+      paymentAmountCents: 100n,
+      projectFundUsedCents: 100n,
+      companyAdvanceCents: 0n,
+      profitAuthorizationId: null,
+      createdByUserId: "creator-1",
+      submittedByUserId: null,
+      createdAt: new Date("2026-08-29T00:00:00.000Z")
     };
-    tx.fundMovement.findUnique.mockResolvedValueOnce(othersDraft);
-    tx.fundMovement.findUniqueOrThrow.mockResolvedValueOnce(othersDraft);
+    tx.fundMovement.findUnique.mockResolvedValueOnce(movement);
+    tx.fundMovement.findUniqueOrThrow.mockResolvedValueOnce(movement);
     tx.approvalDelegation.findMany.mockResolvedValueOnce([
       { fromUserId: "creator-1", toUserId: "actor-1" }
     ]);
@@ -1036,7 +1043,7 @@ describe("FundMovementService", () => {
       expectedRevision: 1,
       idempotencyKey: "66666666-6666-4666-8666-666666666666"
     })).rejects.toBeInstanceOf(ForbiddenException);
-    expect(tx.fundMovement.update).toHaveBeenCalledTimes(1);
+    expect(tx.fundMovement.update).not.toHaveBeenCalled();
   });
 
   it("does not allow the creator or submitter to confirm", async () => {

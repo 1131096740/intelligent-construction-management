@@ -313,9 +313,13 @@ export class FundMovementService {
     const actorRoles = await this.assertGlobalFinanceReader(actorUserId);
     const isWriter = actorRoles.includes("finance_staff") || actorRoles.includes("finance_director");
     const rawRows = await this.prisma.fundMovement.findMany({
-      where: draftOwnerOnlyWhere(actorUserId, {
-        ownerFields: ["createdByUserId"]
-      }) as Prisma.FundMovementWhereInput,
+      ...(isWriter
+        ? {}
+        : {
+            where: draftOwnerOnlyWhere(actorUserId, {
+              ownerFields: ["createdByUserId"]
+            }) as Prisma.FundMovementWhereInput
+          }),
       orderBy: [{ createdAt: "desc" }, { id: "asc" }],
       take: 100,
       select: {
@@ -355,7 +359,8 @@ export class FundMovementService {
     const rows = filterVisibleDraftRecords(rawRows, {
       actorUserId,
       getStatus: (row) => row.status,
-      getOwnerUserIds: (row) => [row.createdByUserId]
+      getOwnerUserIds: (row) => [row.createdByUserId],
+      allowOverride: isWriter
     });
     const [displayById, lifecycleById] = await Promise.all([
       this.enrichMovementDisplayFields(rows),
@@ -365,7 +370,7 @@ export class FundMovementService {
       const lifecycle = lifecycleById.get(row.id);
       const isAbandoned = Boolean(lifecycle?.abandonedAt);
       const canWithdraw = isWriter && row.status === "submitted" && row.submittedByUserId === actorUserId;
-      const canResubmit = isWriter && row.status === "draft" && !isAbandoned && row.createdByUserId === actorUserId;
+      const canResubmit = isWriter && row.status === "draft" && !isAbandoned && row.createdByUserId !== actorUserId;
       const canAbandon =
         isWriter &&
         row.status === "draft" &&
@@ -405,7 +410,8 @@ export class FundMovementService {
       !canReadDraftRecord({
         status: row.status,
         actorUserId,
-        ownerUserIds: [row.createdByUserId]
+        ownerUserIds: [row.createdByUserId],
+        allowOverride: isWriter
       })
     ) {
       throw new ForbiddenException("当前账号无权查看他人资金移动草稿");
@@ -422,7 +428,7 @@ export class FundMovementService {
       isAbandoned,
       withdrawReason: lifecycle?.withdrawReason ?? null,
       canWithdraw: isWriter && row.status === "submitted" && row.submittedByUserId === actorUserId,
-      canResubmit: isWriter && row.status === "draft" && !isAbandoned && row.createdByUserId === actorUserId,
+      canResubmit: isWriter && row.status === "draft" && !isAbandoned && row.createdByUserId !== actorUserId,
       canAbandon:
         isWriter &&
         row.status === "draft" &&
@@ -1191,10 +1197,12 @@ export class FundMovementService {
           throw new ConflictException("该资金移动草稿已放弃，不可重新提交");
         }
       }
-      // 草稿期仅创建人本人可见/可提交；双人复核红线统一在 submitted -> confirmed 阶段强制执行。
-      if (movement.createdByUserId !== actorUserId) {
-        throw new ForbiddenException("只有创建人可以提交自己的资金移动草稿");
-      }
+      if (
+        identitySetsOverlap(
+          actorIdentityIds,
+          delegationIdentitySet(movement.createdByUserId, activeDelegations)
+        )
+      ) throw new ForbiddenException("创建人不能提交后确认自己的资金移动");
       assertFundMovementPurpose({
         kind: movement.kind,
         sourceProjectId: movement.sourceProjectId,

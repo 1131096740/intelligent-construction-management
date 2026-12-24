@@ -1239,6 +1239,20 @@ export class SpotProcurementApplicationService {
       this.prisma.$transaction(async (tx) => {
         const procurement = await this.requireLockedProcurement(tx, procurementId);
         this.pilot.assertEnabled(procurement.projectId);
+        const isDirectOwner =
+          actorUserId === procurement.applicantUserId ||
+          actorUserId === procurement.handlerUserId;
+        const roles = isDirectOwner
+          ? []
+          : await this.loadActorRoleKeys(tx, actorUserId, procurement.projectId);
+        const isAllowed =
+          isDirectOwner ||
+          roles.includes("material_director") ||
+          roles.includes("material_staff") ||
+          roles.includes("project_manager");
+        if (!isAllowed) {
+          throw new ForbiddenException("只有采购发起人、项目物资员、物资部主管或项目经理可以标记采购办结");
+        }
         if (procurement.status === "closed") {
           const closeAttachments = await loadSpotProcurementCloseAttachments(tx, procurement.id);
           return {
@@ -1251,16 +1265,6 @@ export class SpotProcurementApplicationService {
         }
         if (procurement.status !== "approved_in_progress") {
           throw new ConflictException("只有审批通过并办理中的零星材料采购可以标记办结");
-        }
-        const roles = await this.loadActorRoleKeys(tx, actorUserId, procurement.projectId);
-        const isAllowed =
-          actorUserId === procurement.applicantUserId ||
-          actorUserId === procurement.handlerUserId ||
-          roles.includes("material_director") ||
-          roles.includes("material_staff") ||
-          roles.includes("project_manager");
-        if (!isAllowed) {
-          throw new ForbiddenException("只有采购发起人、项目物资员、物资部主管或项目经理可以标记采购办结");
         }
         const pendingApprovalPayments = await tx.spotProcurementPayment.count({
           where: { procurementId: procurement.id, status: "approval_pending" }
