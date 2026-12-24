@@ -320,11 +320,16 @@ export class ContractInvoiceReceiptService {
     let total = BigInt(effectiveVersion.amountCents);
     if (typeof tx.contractSignedChange?.findMany === "function") {
       const signedChanges = await tx.contractSignedChange.findMany({
-        where: { contractId, status: "confirmed" },
-        select: { amountDeltaYuan: true }
+        where: { contractId, status: "approved" },
+        orderBy: [{ sequenceNo: "asc" }],
+        select: { effectiveAmountYuan: true, amountDeltaYuan: true }
       });
       for (const change of signedChanges) {
-        total += decimalYuanToCents(change.amountDeltaYuan);
+        if (change.effectiveAmountYuan !== null && change.effectiveAmountYuan !== undefined) {
+          total = decimalYuanToCents(change.effectiveAmountYuan);
+        } else {
+          total += decimalYuanToCents(change.amountDeltaYuan);
+        }
       }
     }
     return total;

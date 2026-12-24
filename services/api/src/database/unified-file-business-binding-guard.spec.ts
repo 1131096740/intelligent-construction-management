@@ -230,7 +230,8 @@ function schemaFileBindings(): string[] {
           binding === "ContractLegacyDebtOffset.evidenceFileId" ||
           binding === "CompanyPoolReceipt.evidenceFileId" ||
           binding === "GeneralProcurementCloseAttachment.fileId" ||
-          binding === "SpotProcurementCloseAttachment.fileId") continue;
+          binding === "SpotProcurementCloseAttachment.fileId" ||
+          binding === "ContractInvoiceReceipt.attachmentFileId") continue;
       bindings.push(binding);
     }
   }

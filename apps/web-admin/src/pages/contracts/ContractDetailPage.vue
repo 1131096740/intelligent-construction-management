@@ -1779,7 +1779,8 @@ const showContractInvoiceReceiptSection = computed(
     Boolean(contractDetail.value) &&
     isEffectiveContract.value &&
     !isUpstreamContract.value &&
-    !contractDetail.value?.historyReadOnly
+    !contractDetail.value?.historyReadOnly &&
+    !isContractFundsSummaryRestricted.value
 );
 const contractCounterpartyName = computed(
   () =>

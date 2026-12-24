@@ -451,6 +451,7 @@ export async function summarizeCompanyEntityInvoiceReceipts(
   if (takeovers.length) {
     const contractIds = Array.from(new Set(takeovers.map((t) => t.contractId)));
     const versionIds = Array.from(new Set(takeovers.map((t) => t.contractVersionId)));
+    const hasContractFinder = typeof client.contract?.findMany === "function";
     const [versions, contracts] = await Promise.all([
       typeof client.contractVersion?.findMany === "function"
         ? client.contractVersion.findMany({
@@ -470,38 +471,40 @@ export async function summarizeCompanyEntityInvoiceReceipts(
             }
           })
         : Promise.resolve([]),
-      typeof client.contract?.findMany === "function"
-        ? client.contract.findMany({
+      hasContractFinder
+        ? client.contract!.findMany!({
             where: { id: { in: contractIds }, voidedAt: null },
             select: { id: true, companyEntityId: true }
           })
         : Promise.resolve([])
     ]);
 
-    const activeContractIds = new Set(contracts.map((c) => c.id));
-    const contractEntityMap = new Map(contracts.map((c) => [c.id, c.companyEntityId]));
-    const effectiveVersionByContract = new Map<string, (typeof versions)[number]>();
-    const versionById = new Map<string, (typeof versions)[number]>();
-    for (const v of versions) {
-      versionById.set(v.id, v);
-      if (v.status === "effective" && !effectiveVersionByContract.has(v.contractId)) {
-        effectiveVersionByContract.set(v.contractId, v);
+    if (!hasContractFinder || contracts.length > 0) {
+      const activeContractIds = new Set(contracts.map((c) => c.id));
+      const contractEntityMap = new Map(contracts.map((c) => [c.id, c.companyEntityId]));
+      const effectiveVersionByContract = new Map<string, (typeof versions)[number]>();
+      const versionById = new Map<string, (typeof versions)[number]>();
+      for (const v of versions) {
+        versionById.set(v.id, v);
+        if (v.status === "effective" && !effectiveVersionByContract.has(v.contractId)) {
+          effectiveVersionByContract.set(v.contractId, v);
+        }
       }
-    }
 
-    for (const takeover of takeovers) {
-      if (contracts.length > 0 && !activeContractIds.has(takeover.contractId)) continue;
-      const version =
-        effectiveVersionByContract.get(takeover.contractId) ??
-        versionById.get(takeover.contractVersionId);
-      if (version && version.signingSubjectType !== "our_company") {
-        continue;
+      for (const takeover of takeovers) {
+        if (hasContractFinder && !activeContractIds.has(takeover.contractId)) continue;
+        const version =
+          effectiveVersionByContract.get(takeover.contractId) ??
+          versionById.get(takeover.contractVersionId);
+        if (version && version.signingSubjectType !== "our_company") {
+          continue;
+        }
+        const companyEntityId =
+          version?.companyEntityIdSnapshot || contractEntityMap.get(takeover.contractId) || null;
+        if (!companyEntityId) continue;
+        const bucket = ensure(companyEntityId);
+        bucket.historicalInvoicedCents += BigInt(takeover.historicalInvoicedCents);
       }
-      const companyEntityId =
-        version?.companyEntityIdSnapshot || contractEntityMap.get(takeover.contractId) || null;
-      if (!companyEntityId) continue;
-      const bucket = ensure(companyEntityId);
-      bucket.historicalInvoicedCents += BigInt(takeover.historicalInvoicedCents);
     }
   }
 

@@ -487,7 +487,8 @@ const POST_INVOICE_EVIDENCE_FILE_BINDING_TABLES = new Set([
   "ContractLegacyDebtOffset",
   "CompanyPoolReceipt",
   "GeneralProcurementCloseAttachment",
-  "SpotProcurementCloseAttachment"
+  "SpotProcurementCloseAttachment",
+  "ContractInvoiceReceipt"
 ]);
 
 const POST_INVOICE_EVIDENCE_FILE_BINDINGS = new Set([

@@ -93,7 +93,20 @@ function createHarness(overrides: {
       findMany: jest.fn(async () => (effectiveVersion ? [effectiveVersion] : []))
     },
     contractSignedChange: {
-      findMany: jest.fn(async () => overrides.signedChanges ?? [])
+      findMany: jest.fn(async ({ where }: { where?: { contractId?: string; status?: string } } = {}) => {
+        const rows = (overrides.signedChanges ?? []).filter((row) => {
+          if (where?.contractId && row.contractId !== undefined && row.contractId !== where.contractId) {
+            return false;
+          }
+          if (where?.status && row.status !== undefined && row.status !== where.status) {
+            return false;
+          }
+          return true;
+        });
+        return [...rows].sort(
+          (a, b) => Number(a.sequenceNo ?? 0) - Number(b.sequenceNo ?? 0)
+        );
+      })
     },
     contractTakeover: {
       findMany: jest.fn(async () => overrides.takeovers ?? [])
@@ -704,5 +717,102 @@ describe("ContractInvoiceReceiptService", () => {
     expect(byCompany.get(COMPANY_ID)?.historicalInvoicedCents).toBe(25000n);
     expect(byCompany.get(COMPANY_ID)?.activeReceiptsNetCents).toBe(45000n);
     expect(byCompany.get(COMPANY_ID)?.totalCents).toBe(70000n);
+  });
+
+  it("queries approved ContractSignedChange rows ordered by sequenceNo asc and applies effectiveAmountYuan / amountDeltaYuan to effective contract amount and excess warning", async () => {
+    const { service, tx } = createHarness({
+      signedChanges: [
+        {
+          contractId: CONTRACT_ID,
+          sequenceNo: 2,
+          status: "approved",
+          effectiveAmountYuan: null,
+          amountDeltaYuan: new Prisma.Decimal("150.0000") // +¥150.00 -> ¥1,450.00
+        },
+        {
+          contractId: CONTRACT_ID,
+          sequenceNo: 1,
+          status: "approved",
+          effectiveAmountYuan: new Prisma.Decimal("1300.0000"), // base ¥1,000 + ¥300 = ¥1,300.00
+          amountDeltaYuan: new Prisma.Decimal("300.0000")
+        },
+        {
+          contractId: CONTRACT_ID,
+          sequenceNo: 3,
+          status: "pending_review",
+          effectiveAmountYuan: new Prisma.Decimal("9999.0000"),
+          amountDeltaYuan: new Prisma.Decimal("8549.0000")
+        },
+        {
+          contractId: CONTRACT_ID,
+          sequenceNo: 4,
+          status: "confirmed",
+          effectiveAmountYuan: new Prisma.Decimal("8888.0000"),
+          amountDeltaYuan: new Prisma.Decimal("7438.0000")
+        }
+      ]
+    });
+
+    const ledger = await service.listByContract(CONTRACT_ID, USER_DIRECTOR);
+    const findManyMock = (tx.contractSignedChange as { findMany: jest.Mock }).findMany;
+    expect(findManyMock).toHaveBeenCalledWith({
+      where: { contractId: CONTRACT_ID, status: "approved" },
+      orderBy: [{ sequenceNo: "asc" }],
+      select: { effectiveAmountYuan: true, amountDeltaYuan: true }
+    });
+    expect(ledger.effectiveContractAmountCents).toBe("145000");
+
+    // Within increased effective amount (¥1,400.00 <= ¥1,450.00): no excess warning
+    const withinRes = await service.create(CONTRACT_ID, USER_ACCOUNTANT, {
+      invoiceDate: "2026-12-24",
+      amountCents: "140000"
+    });
+    expect(withinRes.warnings.map((w) => w.code)).not.toContain(
+      "EXCEEDS_EFFECTIVE_CONTRACT_AMOUNT"
+    );
+
+    // Exceeding increased effective amount (¥1,400.00 + ¥60.00 = ¥1,460.00 > ¥1,450.00): emits warning
+    const exceedRes = await service.create(CONTRACT_ID, USER_ACCOUNTANT, {
+      invoiceDate: "2026-12-24",
+      amountCents: "6000"
+    });
+    expect(exceedRes.warnings.map((w) => w.code)).toContain(
+      "EXCEEDS_EFFECTIVE_CONTRACT_AMOUNT"
+    );
+  });
+
+  it("skips takeover historical invoiced aggregation in summarizeCompanyEntityInvoiceReceipts when all linked takeover contracts are voided", async () => {
+    const client = {
+      contractTakeover: {
+        findMany: jest.fn(async () => [
+          {
+            id: TAKEOVER_ID,
+            contractId: CONTRACT_ID,
+            contractVersionId: VERSION_ID,
+            historicalInvoicedCents: 25000n
+          }
+        ])
+      },
+      contractInvoiceReceipt: {
+        findMany: jest.fn(async () => [])
+      },
+      contractVersion: {
+        findMany: jest.fn(async () => [
+          {
+            id: VERSION_ID,
+            contractId: CONTRACT_ID,
+            status: "effective",
+            signingSubjectType: "our_company",
+            companyEntityIdSnapshot: COMPANY_ID
+          }
+        ])
+      },
+      contract: {
+        findMany: jest.fn(async () => []) // All linked contracts were voided
+      }
+    };
+
+    const byCompany = await summarizeCompanyEntityInvoiceReceipts(client as never);
+    expect(byCompany.size).toBe(0);
   });
 });
