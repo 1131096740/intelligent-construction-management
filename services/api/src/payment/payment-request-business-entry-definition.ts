@@ -1,4 +1,8 @@
-import type { BusinessEntryFieldDefinition, BusinessEntrySceneDefinition } from "@jiangkong/shared-domain";
+import {
+  ACTION_REQUIRED_ROLES,
+  type BusinessEntryFieldDefinition,
+  type BusinessEntrySceneDefinition
+} from "@jiangkong/shared-domain";
 import { formatMoneyCentsAsPlainYuan } from "../money/decimal-money";
 
 type PaymentRequestFacts = {
@@ -9,7 +13,8 @@ type PaymentRequestFacts = {
   requestedAmountCents: bigint | string;
 };
 
-const permissions = { view: ["contract_staff", "contract_director", "project_manager"], edit: ["contract_staff", "contract_director", "project_manager"] } as const;
+const paymentCreateRoles = ACTION_REQUIRED_ROLES["payment.create"];
+const permissions = { view: paymentCreateRoles, edit: paymentCreateRoles } as const;
 function field(key: string, label: string, type: BusinessEntryFieldDefinition["type"], order: number,
   required = false, options?: BusinessEntryFieldDefinition["options"]): BusinessEntryFieldDefinition {
   return {

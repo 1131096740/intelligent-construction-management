@@ -50,6 +50,7 @@ import {
   CONTRACT_RELATIONSHIP_LABELS,
   canPerform,
   downstreamContractRelationship,
+  hasNavigationEntryAccess,
   isApprovalOverdue,
   resolveEffectiveRoleKeys,
   type BusinessAction,
@@ -1049,12 +1050,24 @@ export class MeService {
     }
 
     if (paymentBlockedCount !== null) {
+      const globalRoleKeys = this.globalRoleKeysFromScopes(scopes);
+      const effectiveRoles = Array.from(
+        new Set<RoleKey>([
+          ...resolveEffectiveRoleKeys(globalRoleKeys, []),
+          ...scopes.flatMap((scope) => scope.roleKeys)
+        ])
+      );
+      const canOpenPaymentLedger = hasNavigationEntryAccess(
+        "ledger_payment",
+        effectiveRoles,
+        globalRoleKeys
+      );
       cards.push({
         id: "payment_blocked",
         title: "付款阻断风险",
         count: paymentBlockedCount,
         description: "历史接管或余额未确认的合同，发起付款会被后端拦截。",
-        targetPath: "/付款管理",
+        targetPath: canOpenPaymentLedger ? "/付款管理" : "/付款工作台",
         actionText: "看付款",
         tone: "danger"
       });

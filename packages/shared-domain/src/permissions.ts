@@ -396,7 +396,10 @@ export const ACTION_REQUIRED_ROLES: Record<BusinessAction, readonly RoleKey[]> =
     "contract_director",
     "project_manager",
     "comprehensive_director",
-    "comprehensive_staff"
+    "comprehensive_staff",
+    "material_staff",
+    "material_director",
+    "engineering_director"
   ],
   "payment.approve": [
     "comprehensive_director",
