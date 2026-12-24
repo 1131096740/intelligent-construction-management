@@ -16,13 +16,20 @@ describe("历史经营接管领域授权", () => {
   });
   it.each<[RoleKey, string, boolean]>([
     ["contract_staff", "owner_settlement", true], ["contract_staff", "owner_payment", false],
-    ["finance_accountant", "owner_payment", false], ["finance_accountant", "historical_expense", false],
+    ["finance_director", "owner_settlement", true], ["finance_director", "owner_payment", true], ["finance_director", "historical_expense", true],
+    ["finance_accountant", "owner_settlement", false], ["finance_accountant", "owner_payment", false], ["finance_accountant", "historical_expense", false],
     ["finance_staff", "owner_payment", false], ["finance_staff", "historical_expense", false],
     ["employee", "owner_settlement", false], ["super_admin", "owner_settlement", false], ["chairman", "owner_settlement", false]
   ])("%s 在 %s 的原专业边界=%s", async (role, sceneKey, allowed) => {
-    const call = fixture([role]).service.assertAuthorized({ ...context, sceneKey });
-    if (allowed) await expect(call).resolves.toBeUndefined();
-    else await expect(call).rejects.toThrow("当前岗位无权");
+    const importCall = fixture([role]).service.assertAuthorized({ ...context, sceneKey, operation: "import" });
+    const editCall = fixture([role]).service.assertAuthorized({ ...context, sceneKey, operation: "edit" });
+    if (allowed) {
+      await expect(importCall).resolves.toBeUndefined();
+      await expect(editCall).resolves.toBeUndefined();
+    } else {
+      await expect(importCall).rejects.toThrow("当前岗位无权");
+      await expect(editCall).rejects.toThrow("当前岗位无权");
+    }
   });
   it("跨项目、缺失目标、未知场景和停用项目保持拒绝", async () => {
     const { service, prisma } = fixture(["contract_director"]);
