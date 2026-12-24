@@ -66,7 +66,7 @@ const emit = defineEmits<{ select: [action: Action]; delete: []; "view-detail": 
     <t-popconfirm
       v-if="actions.abandon"
       theme="warning"
-      content="确认放弃此草稿？放弃后记录将归档为已放弃且不可再提交。"
+      content="确认放弃后，本单据状态将变更为「已放弃」，不可再编辑或提交，操作记录将留痕备查。"
       @confirm="emit('select', 'abandon')"
     >
       <t-button

@@ -3455,10 +3455,10 @@ export class ExpenseClaimService {
           const procurement = await tx.generalProcurement.findUnique({ where: { id: claim.generalProcurementId } });
           if (procurement?.requestProtocolVersion === 2) {
             if (procurement.status !== "approved_pending_procurement") {
-              throw new ConflictException("原综合采购申请已办结或状态已变化，不能修改关联付款或报销草稿");
+              throw new ConflictException("原综合采购申请已完成或状态已变化，不能修改关联付款或报销草稿");
             }
           } else if (!procurement || procurement.requestProtocolVersion !== 1 || procurement.status !== "archived") {
-            throw new ConflictException("原综合采购申请已办结或状态已变化，不能修改关联付款或报销草稿");
+            throw new ConflictException("原综合采购申请已完成或状态已变化，不能修改关联付款或报销草稿");
           }
         }
       }
@@ -3468,7 +3468,7 @@ export class ExpenseClaimService {
           select: { id: true, status: true }
         });
         if (!spot || spot.status !== "approved_in_progress") {
-          throw new ConflictException("关联的零星材料采购申请已办结或状态已变化，不能修改报销草稿");
+          throw new ConflictException("关联的零星材料采购申请已完成或状态已变化，不能修改报销草稿");
         }
       }
 
@@ -3843,7 +3843,7 @@ export class ExpenseClaimService {
         if (!gp) throw new ConflictException("关联的综合采购申请不存在");
         const expectedStatus = gp.requestProtocolVersion === 2 ? "approved_pending_procurement" : "archived";
         if (![1, 2].includes(gp.requestProtocolVersion) || gp.status !== expectedStatus) {
-          throw new ConflictException("原综合采购申请已办结或状态已变化，不能提交审批");
+          throw new ConflictException("原综合采购申请已完成或状态已变化，不能提交审批");
         }
         if (claim.claimType === "reimbursement") {
           if (claim.applicantUserId !== actorUserId) {
@@ -3871,7 +3871,7 @@ export class ExpenseClaimService {
           select: { id: true, status: true }
         });
         if (!sp || sp.status !== "approved_in_progress") {
-          throw new ConflictException("关联的零星材料采购申请已办结或状态已变化，不能提交报销");
+          throw new ConflictException("关联的零星材料采购申请已完成或状态已变化，不能提交报销");
         }
         if (claim.applicantUserId !== actorUserId) {
           throw new ForbiddenException("关联零星材料采购的员工垫付报销只能由垫付人本人提交");
@@ -5091,7 +5091,7 @@ export class ExpenseClaimService {
   }
 
   private async ensureReimbursementFinalPaymentPdf(claimId: string, actorUserId: string) {
-    if (!this.files) throw new ServiceUnavailableException("费用付讫归档文件服务暂不可用，请稍后重试");
+    if (!this.files) throw new ServiceUnavailableException("费用付讫凭证文件服务暂不可用，请稍后重试");
     const [claim, existingPdf, payments, linkedProcurements] = await Promise.all([
       this.prisma.expenseClaim.findUnique({
         where: { id: claimId },
@@ -5140,7 +5140,7 @@ export class ExpenseClaimService {
       capacity.netPaidCents !== claim.companyPayableAmountCents ||
       executionNetPaidCents !== claim.companyPayableAmountCents
     ) {
-      throw new BadRequestException("公司补付全部完成后才能生成付讫归档 PDF");
+      throw new BadRequestException("公司补付全部完成后才能生成付讫凭证 PDF");
     }
     const project = claim.projectId
       ? await this.prisma.project.findUnique({ where: { id: claim.projectId }, select: { code: true, name: true } })
@@ -5574,7 +5574,7 @@ export class ExpenseClaimService {
 
   private async ensureLoanFinalDisbursementPdf(claimId: string, actorUserId: string) {
     if (!this.files) {
-      throw new ServiceUnavailableException("暂支放款归档文件服务暂不可用，请稍后重试");
+      throw new ServiceUnavailableException("暂支放款凭证文件服务暂不可用，请稍后重试");
     }
     const [claim, existingPdf, disbursements] = await Promise.all([
       this.prisma.expenseClaim.findUnique({
@@ -5626,7 +5626,7 @@ export class ExpenseClaimService {
       claim.fundedAmountCents !== claim.requestedAmountCents ||
       totalDisbursed !== claim.requestedAmountCents
     ) {
-      throw new BadRequestException("暂支放款全部完成后才能生成放款归档 PDF");
+      throw new BadRequestException("暂支放款全部完成后才能生成放款凭证 PDF");
     }
     const accountIds = [...new Set(disbursements.flatMap((entry) => entry.fundAccountId ? [entry.fundAccountId] : []))];
     const [project, accounts] = await Promise.all([
@@ -5648,8 +5648,8 @@ export class ExpenseClaimService {
     );
     const buffer = await renderExpenseClaimFinalPaymentPdf({
       claimType: "loan",
-      title: "暂支备用金放款归档单",
-      footerText: "放款归档版：仅在暂支备用金全部放款登记完成后生成；放款事实、凭证与审批单均独立冻结，不得覆盖。",
+      title: "暂支备用金放款凭证单",
+      footerText: "放款凭证版：仅在暂支备用金全部放款登记完成后生成；放款事实、凭证与审批单均独立冻结，不得覆盖。",
       offsetLabel: "放款渠道",
       offsetValueText: claim.loanFundingChannel === "public_cash" ? "公共现金（现金放款）" : "公司账户（财务放款）",
       payableLabel: "批准放款",
@@ -7887,7 +7887,7 @@ function expenseCurrentNodeLabel(
   if (status === "approved_pending_disbursement" || status === "partially_disbursed") {
     return loanFundingChannel === "public_cash" ? "待现金放款" : "待公司放款";
   }
-  if (status === "disbursed" || status === "offset_completed" || status === "paid") return "已办结";
+  if (status === "disbursed" || status === "offset_completed" || status === "paid") return "已完成";
   if (status === "rejected") return "已驳回";
   if (status === "voided" || status === "withdrawn") return "已结束";
   return "—";

@@ -1349,7 +1349,7 @@ async function submit(submitImmediately: boolean) {
 }
 .line-row {
   display: grid;
-  grid-template-columns: 1.5fr 1fr 0.7fr 0.8fr 0.9fr auto;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 0.7fr) minmax(0, 0.8fr) minmax(0, 0.9fr) auto;
   gap: var(--jg-space-xs);
   align-items: center;
 }
@@ -1406,11 +1406,7 @@ async function submit(submitImmediately: boolean) {
   color: var(--jg-color-text-secondary);
   font-size: var(--jg-font-size-meta);
 }
-@media (max-width: 767px) {
-  .direct-payment-summary,
-  .form-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
+@media (max-width: 1023px) {
   .line-row--head {
     display: none;
   }
@@ -1430,6 +1426,13 @@ async function submit(submitImmediately: boolean) {
   .line-row__remove {
     grid-column: 1 / -1;
     justify-self: end;
+  }
+}
+
+@media (max-width: 767px) {
+  .direct-payment-summary,
+  .form-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
   .dialog-actions {
     flex-wrap: wrap;

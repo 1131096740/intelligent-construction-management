@@ -134,7 +134,7 @@ const PROCUREMENT_STATUS_LABELS: Record<string, string> = {
   draft: "草稿",
   approval_pending: "采购审批中",
   approved_in_progress: "采购已批，办理中",
-  closed: "已办结",
+  closed: "已完成",
   abnormally_terminated: "异常终止",
   voided: "已撤销",
   abandoned: "已放弃"
@@ -2370,11 +2370,11 @@ export class SpotProcurementReadService {
       return {
         pending: false,
         canHandle: false,
-        label: inProgressCount > 0 ? `已办结（待实付 ${inProgressCount} 笔）` : "已办结",
+        label: inProgressCount > 0 ? `已完成（待实付 ${inProgressCount} 笔）` : "已完成",
         requiresReceipt: false,
         note:
           inProgressCount > 0
-            ? "采购已办结（不再新增付款或报销）；已生成的待付款单仍由出纳正常实付。"
+            ? "采购已完成（不再新增付款或报销）；已生成的待付款单仍由出纳正常实付。"
             : null
       };
     }
@@ -2395,16 +2395,16 @@ export class SpotProcurementReadService {
         canHandle: canHandleRole,
         label: `采购结算中（进行中 ${inProgressCount} 笔）`,
         requiresReceipt: false,
-        note: "已有在途直付或报销单办理中，可继续分批发起直接付款或垫付报销；买完后可标记采购办结（不影响已生成付款单的出纳实付）。"
+        note: "已有在途直付或报销单办理中，可继续分批发起直接付款或垫付报销；买完后可标记采购完成（不影响已生成付款单的出纳实付）。"
       };
     }
     if (hasSettledRecords) {
       return {
         pending: true,
         canHandle: canHandleRole,
-        label: "已申付待办结",
+        label: "付款处理中",
         requiresReceipt: false,
-        note: "当前关联付款/报销已完成办理，如无后续采购可标记采购办结。"
+        note: "当前关联付款/报销已完成办理，如无后续采购可标记采购完成。"
       };
     }
     return {
@@ -3822,16 +3822,16 @@ export class SpotProcurementReadService {
       }),
       detailAction({
         key: "close_procurement",
-        label: "标记采购办结",
+        label: "标记采购完成",
         kind: "normal",
         roleKeys: input.roleKeys,
         skipRoleCheck: true,
         enabled: canCloseProcurement,
         disabledReason: hasPendingApprovalPayment
-          ? "存在审批中的付款申请，请待审批结束后再办结"
+          ? "存在审批中的付款申请，请待审批结束后再标记完成"
           : hasPendingApprovalReimbursement
-            ? "存在审批中的员工垫付报销，请待审批结束后再办结"
-            : "只有办理中的采购可由发起人、物资岗或项目经理标记办结"
+            ? "存在审批中的员工垫付报销，请待审批结束后再标记完成"
+            : "只有办理中的采购可由发起人、物资岗或项目经理标记完成"
       }),
       detailAction({
         key: "create_payment_draft",
@@ -3862,7 +3862,7 @@ export class SpotProcurementReadService {
         roleKeys: input.roleKeys,
         requiredAction: "spot_procurement.void",
         enabled: canVoid,
-        disabledReason: "办结、已付款或仍有活动付款时不能撤销",
+        disabledReason: "已完成、已付款或仍有活动付款时不能撤销",
         requiresComment: true
       }),
       detailAction({
@@ -4137,7 +4137,7 @@ export class SpotProcurementReadService {
           input.invoice.status !== "active"
             ? "该付款发票附件已经作废"
             : input.procurement.status !== "approved_in_progress"
-              ? "采购办结或异常终止后不能作废既有附件"
+              ? "采购完成或异常终止后不能作废既有附件"
               : "只有采购经办人或本项目财务人员可作废已冻结付款的发票附件",
         requiresComment: true
       })
@@ -5111,7 +5111,7 @@ function receiptStatusLabel(status: string) {
     returned: "历史收货已退回",
     approved: "收货已复核",
     review_revoked: "收货复核已撤销",
-    closed: "已办结"
+    closed: "已完成"
   };
   return labels[status] ?? "收货状态未读取";
 }
@@ -5160,16 +5160,16 @@ function discrepancyStatusLabel(status: string) {
 
 function archiveTriggerLabel(trigger: string): string {
   const labels: Record<string, string> = {
-    "payment.approval.completed": "付款审批通过自动归档",
-    "payment.approve": "付款审批通过自动归档",
-    "payment.execution.record": "登记实际付款更新归档",
-    "payment.invoice.append": "补传发票更新归档",
-    "payment.invoice.invalidate": "发票作废更新归档",
-    "procurement.abnormal_termination.confirmed": "采购异常终止更新归档",
-    "expense_claim.approval.auto_close": "关联报销审批办结自动归档",
+    "payment.approval.completed": "审批通过自动生成",
+    "payment.approve": "审批通过自动生成",
+    "payment.execution.record": "登记实付后自动更新",
+    "payment.invoice.append": "补传发票后自动更新",
+    "payment.invoice.invalidate": "发票作废后自动更新",
+    "procurement.abnormal_termination.confirmed": "采购异常终止后自动更新",
+    "expense_claim.approval.auto_close": "关联报销完成后自动更新",
     "receipt.review.approved": "收货复核通过生成"
   };
-  return labels[trigger] ?? (/[\u4e00-\u9fff]/u.test(trigger) ? trigger : "系统自动归档");
+  return labels[trigger] ?? (/[\u4e00-\u9fff]/u.test(trigger) ? trigger : "业务变更自动更新");
 }
 
 function archiveReadModels(
@@ -5200,7 +5200,7 @@ function archiveStatusReadModel(
   if (!payment.factsFrozenAt) {
     return {
       status: "not_ready",
-      label: "付款审批完成后生成归档包",
+      label: "付款审批完成后生成凭证包",
       canRetry: false,
       latestVersionNo: null
     };
@@ -5208,7 +5208,7 @@ function archiveStatusReadModel(
   if (!approvalOriginal) {
     return {
       status: "waiting_approval_original",
-      label: "待生成不可变付款审批原件",
+      label: "付款审批单待生成",
       canRetry: false,
       latestVersionNo: null
     };
@@ -5216,14 +5216,14 @@ function archiveStatusReadModel(
   if (!latestArchive) {
     return {
       status: "pending_generation",
-      label: "待生成付款归档包",
+      label: "待生成付款凭证包",
       canRetry: true,
       latestVersionNo: null
     };
   }
   return {
     status: latestArchive.status,
-    label: latestArchive.status === "generated" ? "归档包已生成" : "归档包待重试",
+    label: latestArchive.status === "generated" ? "凭证包已生成" : "凭证包待重新生成",
     canRetry: latestArchive.status !== "generated",
     latestVersionNo: latestArchive.versionNo,
     latestGeneratedAt: latestArchive.createdAt.toISOString()

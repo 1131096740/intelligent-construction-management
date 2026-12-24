@@ -3319,7 +3319,7 @@ export async function buildFundAccountHistoryDetails(
       const recordedAt = toIso(op.createdAt ?? op.paidAt);
       const openingNote = op.openingReason?.trim()
         ? `已含在当前核对余额内：${op.openingReason.trim()}`
-        : "已含在当前核对余额内（仅核销原单与归档凭证，不重复扣减余额）";
+        : "已含在当前核对余额内（仅核销原单与留存凭证，不重复扣减余额）";
       if (op.expenseExecutionId) {
         const exec = expExecById.get(op.expenseExecutionId);
         const claim = exec ? expClaimById.get(exec.expenseClaimId) : undefined;
@@ -3505,7 +3505,7 @@ export async function buildFundAccountHistoryDetails(
         evidenceReference: cleanEvidenceReference(entry.openingEvidence, code),
         reconciliationNote: entry.openingReason?.trim()
           ? `已含在当前核对余额内：${entry.openingReason.trim()}`
-          : "已含在当前核对余额内（仅挂账员工暂支余额与归档凭证，不重复扣减余额）",
+          : "已含在当前核对余额内（仅挂账员工暂支余额与留存凭证，不重复扣减余额）",
         actorName: resolveUserName(entry.createdByUserId),
         confirmedByName: resolveUserName(entry.createdByUserId),
         confirmedAt: recordedAt,
@@ -3570,7 +3570,7 @@ export async function buildFundAccountHistoryDetails(
         payeeName: resolveOfflineBackfillPayeeDisplay(rec),
         reason: rec.reason,
         evidenceReference: rec.offlineDocumentNo || rec.code,
-        reconciliationNote: "历史支出已含在当前核对余额内，仅补录归档与台账，不重复扣减当前余额",
+        reconciliationNote: "历史支出已含在当前核对余额内，仅补录凭证与台账，不重复扣减当前余额",
         actorName: resolveUserName(rec.createdByUserId),
         confirmedByName: rec.confirmedByUserId ? resolveUserName(rec.confirmedByUserId) : null,
         confirmedAt: rec.confirmedAt ? toIso(rec.confirmedAt) : null,
@@ -3636,7 +3636,7 @@ export async function buildFundAccountHistoryDetails(
         payeeName: scope.name,
         reason,
         evidenceReference: rec.evidenceReference,
-        reconciliationNote: "历史回流已含在当前核对余额内，仅补录归档与项目成本调整，不重复增加当前余额",
+        reconciliationNote: "历史回流已含在当前核对余额内，仅补录凭证与项目成本调整，不重复增加当前余额",
         actorName: resolveUserName(rec.createdByUserId),
         confirmedByName: rec.confirmedByUserId ? resolveUserName(rec.confirmedByUserId) : null,
         confirmedAt: rec.confirmedAt ? toIso(rec.confirmedAt) : null,
@@ -3761,7 +3761,7 @@ export async function buildFundAccountHistoryDetails(
         payeeName: scope.name,
         reason: rec.note?.trim() || rec.evidenceReference,
         evidenceReference: rec.evidenceReference,
-        reconciliationNote: "历史营业外收入已含在当前核对余额内，仅补录归档与项目盈亏台账，不重复增加当前余额",
+        reconciliationNote: "历史营业外收入已含在当前核对余额内，仅补录凭证与项目盈亏台账，不重复增加当前余额",
         actorName: resolveUserName(rec.createdByUserId),
         confirmedByName: rec.confirmedByUserId ? resolveUserName(rec.confirmedByUserId) : null,
         confirmedAt: rec.confirmedAt ? toIso(rec.confirmedAt) : null,

@@ -278,7 +278,7 @@ function backfillStatusLabel(status: string): string {
     returned: "已退回待修改",
     confirmed: "已生效",
     reversed: "已冲销",
-    cancelled: "已作废放弃"
+    cancelled: "已放弃"
   };
   return map[status] ?? "状态待核对";
 }
@@ -1228,7 +1228,7 @@ async function submitReversePayment() {
       <t-alert
         v-else-if="selected?.kind === 'act' && selected.action === 'abandon'"
         theme="warning"
-        message="放弃后该垫资本金归还草稿将转为「已放弃」并留痕归档，不可再编辑或重新提交审批。"
+        message="确认放弃后，本单据状态将变更为「已放弃」，不可再编辑或提交，操作记录将留痕备查。"
       />
       <t-form
         v-if="selected"

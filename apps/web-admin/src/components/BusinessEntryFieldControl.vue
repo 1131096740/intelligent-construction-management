@@ -154,6 +154,7 @@ const resolvedPlaceholder = computed(() => {
 <style scoped>
 .business-entry-field {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
   gap: var(--jg-space-xs);
 }

@@ -562,6 +562,7 @@ onBeforeUnmount(() => { alive = false; generation += 1; });
 }
 .relationship-ledger {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--jg-space-md);
   padding: var(--jg-space-md);
   background: var(--jg-color-bg-surface);
@@ -603,7 +604,8 @@ onBeforeUnmount(() => { alive = false; generation += 1; });
   gap: var(--jg-space-xs);
   margin-inline-start: auto;
 }
-.relationship-ledger__filters > :deep(.t-select__wrap) { width: 200px; max-width: 100%; }
+.relationship-ledger__filters > :deep(.t-select__wrap),
+.relationship-ledger__filters > :deep(.t-date-picker) { width: 200px; max-width: 100%; min-width: 0; }
 .relationship-ledger__totals {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
@@ -636,6 +638,7 @@ onBeforeUnmount(() => { alive = false; generation += 1; });
   .relationship-ledger__desktop { display: none; }
   .relationship-ledger__mobile { display: block; }
   .relationship-ledger__mobile article { border-bottom: var(--jg-border-width-base) solid var(--jg-color-border); padding-block: var(--jg-space-sm); overflow-wrap: anywhere; }
-  .relationship-ledger__filters > :deep(.t-select__wrap) { width: 100%; }
+  .relationship-ledger__filters > :deep(.t-select__wrap),
+  .relationship-ledger__filters > :deep(.t-date-picker) { width: 100%; }
 }
 </style>

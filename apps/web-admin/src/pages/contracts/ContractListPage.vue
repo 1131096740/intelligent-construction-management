@@ -1703,7 +1703,8 @@ onBeforeUnmount(() => {
 
 .filter-field {
   display: grid;
-  gap: 4px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--jg-space-xs);
   min-width: 170px;
 }
 
@@ -1733,6 +1734,7 @@ onBeforeUnmount(() => {
 
 .contract-advanced-field {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--jg-space-xs);
   min-width: 170px;
 }

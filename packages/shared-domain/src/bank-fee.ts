@@ -13,7 +13,7 @@ export const BANK_FEE_STATUS_LABELS: Readonly<Record<BankFeeStatus, string>> = {
   returned: "已退回待修改",
   confirmed: "已生效",
   reversed: "已冲销",
-  cancelled: "已作废放弃"
+  cancelled: "已放弃"
 };
 
 export const BANK_FEE_ENTRY_MODES = [

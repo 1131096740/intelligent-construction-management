@@ -6257,7 +6257,7 @@ describe("ContractTakeoverService", () => {
       select: { confirmedContractSource: true }
     });
     expect(row.postConfirmationVerification).toEqual({
-      statusLabel: "已形成闭环",
+      statusLabel: "核验已完成",
       summaryText:
         "已看到接管后的新结算、付款申请、实付凭证和财务入账，可作为试运行核验证据继续抽查审计记录。",
       newSettlementCount: 2,

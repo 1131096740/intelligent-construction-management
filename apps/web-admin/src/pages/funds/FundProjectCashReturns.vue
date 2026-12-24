@@ -112,7 +112,7 @@ const STATUS_LABELS: Record<FundReceiptStatus, string> = {
   returned: "已退回待修改",
   confirmed: "已生效",
   reversed: "已冲销",
-  cancelled: "已作废放弃"
+  cancelled: "已放弃"
 };
 
 function statusLabelText(row: ProjectCashReturnRecord): string {
@@ -126,7 +126,7 @@ const statusOptions = [
   { label: "已退回待修改", value: "returned" },
   { label: "已生效", value: "confirmed" },
   { label: "已冲销", value: "reversed" },
-  { label: "已作废放弃", value: "cancelled" }
+  { label: "已放弃", value: "cancelled" }
 ];
 
 const treatmentOptions = [
@@ -858,7 +858,7 @@ onMounted(() => {
           theme="error"
           :message="cancelError"
         />
-        <p>放弃后草稿将转为已作废放弃并留痕归档，不可再修改或重新提交。</p>
+        <p>确认放弃后，本单据状态将变更为「已放弃」，不可再编辑或提交，操作记录将留痕备查。</p>
         <t-textarea
           v-model="cancelReason"
           :autosize="{ minRows: 2, maxRows: 4 }"
@@ -915,7 +915,9 @@ onMounted(() => {
 }
 
 .fund-cash-return-list__filter {
-  width: 170px;
+  flex: 0 1 172px;
+  width: 172px;
+  max-width: 100%;
 }
 
 .fund-cash-return-list__cell {
@@ -968,5 +970,12 @@ onMounted(() => {
   display: flex;
   flex-direction: column;
   gap: var(--jg-space-md);
+}
+
+@media (max-width: 767px) {
+  .fund-cash-return-list__filter {
+    flex: 1 1 100%;
+    width: 100%;
+  }
 }
 </style>

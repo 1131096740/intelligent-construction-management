@@ -212,7 +212,7 @@ export const approvalFlowRules: ApprovalFlowRule[] = [
     guardrails: [
       "任何启用角色均可为本人发起申请",
       "董事长/总经理为任一人审批终审，任一人审批通过即可",
-      "审批通过后由综合部归档，归档后才能请款"
+      "审批通过后进入待采购阶段，可直接发起对公付款或员工垫付报销，流程结束后标记采购完成。"
     ]
   },
   {
@@ -228,7 +228,7 @@ export const approvalFlowRules: ApprovalFlowRule[] = [
       { name: "董事长/总经理", mode: "any", roleKeys: ["chairman", "general_manager"] }
     ],
     guardrails: [
-      "综合采购归档后的请款保留副总经理审批节点",
+      "综合采购发起对公付款时保留副总经理审批节点",
       "有项目单据按所属项目确定项目经理，董事长/总经理为任一人审批终审"
     ]
   },

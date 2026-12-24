@@ -8,6 +8,7 @@ import type {
   BusinessEntryFieldDefinition,
   BusinessEntrySceneDefinition
 } from "./business-entry-definition";
+import { ACTION_REQUIRED_ROLES } from "./permissions";
 import type { RoleKey } from "./roles";
 
 export const OPERATING_TAKEOVER_SCENE_KEYS = Object.freeze([
@@ -43,16 +44,16 @@ export interface OperatingTakeoverSceneDefinition extends BusinessEntrySceneDefi
   defaultFactKind: OperatingFactKind;
 }
 
-const entryRoles = [
-  "contract_staff",
-  "contract_director",
-  "finance_accountant",
-  "finance_director"
-] as const satisfies readonly RoleKey[];
-const professionRoles: Readonly<Record<OperatingTakeoverProfession, readonly RoleKey[]>> = {
-  contract: ["contract_staff", "contract_director"],
-  finance: ["finance_accountant", "finance_director"]
+const OPERATING_TAKEOVER_READ_ROLES = ACTION_REQUIRED_ROLES["operating_takeover.read"];
+const OPERATING_TAKEOVER_MANAGE_ROLES = ACTION_REQUIRED_ROLES["operating_takeover.manage"];
+const PROFESSION_ROLE_KEYS: Readonly<Record<OperatingTakeoverProfession, ReadonlySet<RoleKey>>> = {
+  contract: new Set<RoleKey>(["contract_staff", "contract_director"]),
+  finance: new Set<RoleKey>(["finance_accountant", "finance_director"])
 };
+const ALL_PROFESSION_ROLE_KEYS = new Set<RoleKey>([
+  ...PROFESSION_ROLE_KEYS.contract,
+  ...PROFESSION_ROLE_KEYS.finance
+]);
 
 const options = <const T extends readonly { value: string; label: string }[]>(items: T) => items;
 const paymentStatusOptions = options([
@@ -99,7 +100,12 @@ function field(
     unit: type === "money" ? "元" : type === "date" ? "日" : "",
     precision: type === "money" ? 2 : 0,
     required: false,
-    permissions: { view: entryRoles, edit: entryRoles, import: entryRoles, export: entryRoles },
+    permissions: {
+      view: OPERATING_TAKEOVER_READ_ROLES,
+      edit: OPERATING_TAKEOVER_MANAGE_ROLES,
+      import: OPERATING_TAKEOVER_MANAGE_ROLES,
+      export: OPERATING_TAKEOVER_READ_ROLES
+    },
     bulk: { enabled: true, maxRows: 500, strategy: "append" },
     excel: { column: label, paste: "multi", errorLocation: "cell" },
     display: {
@@ -235,7 +241,14 @@ const SCENE_METADATA: Readonly<Record<OperatingTakeoverSceneKey, {
 function sceneDefinition(key: OperatingTakeoverSceneKey): OperatingTakeoverSceneDefinition {
   const metadata = SCENE_METADATA[key];
   const required = new Set(metadata.requiredFields ?? []);
-  const sceneRoles = [...new Set(metadata.requiredProfessions.flatMap((profession) => professionRoles[profession]))];
+  const viewRoles = OPERATING_TAKEOVER_READ_ROLES.filter(
+    (role) =>
+      !ALL_PROFESSION_ROLE_KEYS.has(role) ||
+      metadata.requiredProfessions.some((profession) => PROFESSION_ROLE_KEYS[profession].has(role))
+  );
+  const manageRoles = OPERATING_TAKEOVER_MANAGE_ROLES.filter((role) =>
+    metadata.requiredProfessions.some((profession) => PROFESSION_ROLE_KEYS[profession].has(role))
+  );
   return {
     key,
     entityType: "operating_takeover_row",
@@ -249,14 +262,14 @@ function sceneDefinition(key: OperatingTakeoverSceneKey): OperatingTakeoverScene
       required: definition.required || required.has(definition.key),
       permissions: {
         ...definition.permissions,
-        view: sceneRoles,
-        edit: sceneRoles,
-        import: sceneRoles,
-        export: sceneRoles
+        view: viewRoles,
+        edit: manageRoles,
+        import: manageRoles,
+        export: viewRoles
       }
     })),
     rules: [],
-    permissions: { view: sceneRoles, edit: sceneRoles, import: sceneRoles, export: sceneRoles }
+    permissions: { view: viewRoles, edit: manageRoles, import: manageRoles, export: viewRoles }
   };
 }
 

@@ -202,7 +202,9 @@ function confirm() {
 .sensitive-action-dialog,
 .sensitive-action-dialog label {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--jg-space-sm);
+  min-width: 0;
 }
 
 .sensitive-action-dialog {

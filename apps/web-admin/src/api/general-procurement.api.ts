@@ -210,7 +210,7 @@ export const deleteProcurementDraft = (id: string, revision: number) => mutate(i
 export const abandonProcurement = (id: string, revision: number, reason: string) => mutate(id, "canAbandon", "abandonment", { revision, reason });
 export async function uploadProcurementCloseFile(id: string, file: File, idempotencyKey?: string) {
   const capability = await fetchProcurementDetail(id);
-  if (capability.id !== id || !capability.canClose) throw new Error("当前综合采购单不可上传办结附件");
+  if (capability.id !== id || !capability.canClose) throw new Error("当前综合采购单不可上传完成附件");
   const form = new FormData();
   form.append("file", file);
   if (idempotencyKey?.trim()) form.append("idempotencyKey", idempotencyKey.trim());

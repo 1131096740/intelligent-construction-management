@@ -353,9 +353,10 @@ describe("GeneralProcurement 合并报销台账与详情页", () => {
     ];
 
     expect(setupResult.statusTagTheme("closed")).toBe("success");
-    expect(setupResult.statusTagTheme("archived")).toBe("success");
+    expect(setupResult.statusTagTheme("archived")).toBe("warning");
     expect(setupResult.statusTagTheme("approved_pending_procurement")).toBe("warning");
     expect(setupResult.mobileRows.value.find((item) => item.id === "gp-closed")?.tone).toBe("success");
+    expect(setupResult.mobileRows.value.find((item) => item.id === "gp-archived")?.tone).toBe("warning");
     expect(setupResult.mobileRows.value.find((item) => item.id === "gp-pending")?.tone).toBe("warning");
 
     const statusValues = setupResult.statusOptions.map((item) => item.value);

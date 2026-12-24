@@ -439,6 +439,7 @@ export function isPaymentArchiveRow(
 ): boolean {
   return (
     row.documentType === "付款凭证" ||
+    row.documentType === "付款凭证 PDF" ||
     row.documentType === "付款PDF留档" ||
     row.id.startsWith("voucher-") ||
     Boolean(row.targetPath?.startsWith("/付款管理/"))

@@ -15,7 +15,7 @@ export const GENERAL_PROCUREMENT_CATEGORIES = [
 ] as const;
 export type GeneralProcurementCategory = (typeof GENERAL_PROCUREMENT_CATEGORIES)[number]["key"];
 export const GENERAL_PROCUREMENT_STATUS_LABELS: Readonly<Record<string, string>> = {
-  approved_pending_procurement: "待综合部采购", closed: "已办结", draft: "草稿", approval_pending: "审批中", returned: "待修改", approved_pending_archive: "待综合部归档", archived: "已归档", abandoned: "已放弃"
+  approved_pending_procurement: "待综合部采购", closed: "已完成", draft: "草稿", approval_pending: "审批中", returned: "待修改", approved_pending_archive: "待综合部处理", archived: "待付款/报销", abandoned: "已放弃"
 };
 
 export type GeneralProcurementPaymentCategory = `procurement_${GeneralProcurementCategory}`;

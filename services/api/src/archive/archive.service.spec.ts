@@ -268,9 +268,9 @@ describe("ArchiveService", () => {
       orderBy: { createdAt: "desc" }
     });
     expect(result.rows.map((row) => row.documentType)).toEqual([
-      "零星采购PDF留档",
-      "报销PDF留档",
-      "付款PDF留档",
+      "零星采购凭证 PDF",
+      "报销凭证 PDF",
+      "付款凭证 PDF",
       "付款凭证",
       "合同归档件"
     ]);

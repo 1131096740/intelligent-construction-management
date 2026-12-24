@@ -1635,7 +1635,7 @@ onMounted(initPage);
           <t-popconfirm
             v-if="isEntityDraft"
             theme="danger"
-            content="确认放弃该收回本金草稿？放弃后将仅留痕归档，不可再编辑或重提。"
+            content="确认放弃后，本单据状态将变更为「已放弃」，不可再编辑或提交，操作记录将留痕备查。"
             @confirm="abandonEntityDraft"
           >
             <t-button

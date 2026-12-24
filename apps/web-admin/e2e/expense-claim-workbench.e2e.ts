@@ -711,7 +711,7 @@ test("历史借款保留余额与资金记录，旧客户端权限也不再显�
   await login(page);
   await page.goto("/费用与报销/loan-funds-1");
   await expect(page.getByRole("heading", { name: "借款申请" })).toBeVisible();
-  for (const name of ["登记实际放款", "登记员工还款", "生成放款归档 PDF"]) {
+  for (const name of ["登记实际放款", "登记员工还款", "生成放款凭证 PDF"]) {
     await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
   }
   await page.getByText("资金结果", { exact: true }).click();

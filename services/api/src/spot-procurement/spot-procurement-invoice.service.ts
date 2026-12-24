@@ -167,7 +167,7 @@ export class SpotProcurementInvoiceService {
         const { procurement, payment } = await this.lockContext(tx, paymentId);
         await this.requireAppendAccess(tx, procurement, payment, actorUserId);
         if (procurement.status !== "approved_in_progress") {
-          throw new ConflictException("采购办结或异常终止后只能追加发票，不能作废既有附件");
+          throw new ConflictException("采购完成或异常终止后只能追加发票，不能作废既有附件");
         }
         const invoice = await tx.spotProcurementPaymentInvoice.findFirst({
           where: { id: invoiceId, paymentId: payment.id }

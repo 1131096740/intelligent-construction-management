@@ -1020,7 +1020,7 @@ export async function autoCloseLinkedProcurementsOnApproval(
 }> {
   const links = await readActiveProcurementLinksForClaim(tx, params.claimId);
   if (links.length === 0) {
-    throw new ConflictException("合并报销单缺少有效的关联采购单记录，无法完成审批办结");
+    throw new ConflictException("合并报销单缺少有效的关联采购单记录，无法自动完成关联采购");
   }
 
   const now = new Date();
@@ -1096,7 +1096,7 @@ export async function autoCloseLinkedProcurementsOnApproval(
         continue;
       }
       throw new ConflictException(
-        `综合采购申请 ${gp.code} 当前状态 ${gp.status} 不支持自动办结`
+        `综合采购申请 ${gp.code} 当前状态 ${gp.status} 不支持自动完成`
       );
     }
     return { closedIds, alreadyClosedIds, invalidatedPlaceholderIds };
@@ -1187,7 +1187,7 @@ export async function autoCloseLinkedProcurementsOnApproval(
     }
     if (sp.status !== "approved_in_progress" || sp.closedAt != null) {
       throw new ConflictException(
-        `零星材料采购申请 ${sp.code} 当前状态 ${sp.status} 不支持自动办结`
+        `零星材料采购申请 ${sp.code} 当前状态 ${sp.status} 不支持自动完成`
       );
     }
 
@@ -1197,7 +1197,7 @@ export async function autoCloseLinkedProcurementsOnApproval(
         // 拍板 C：采购办结不阻断或互斥已生成的有效直付单（出纳待办与实付仍可正常执行）
         continue;
       }
-      const invalidateReason = `已关联合并采购报销单 ${params.claimCode} 审批通过自动办结`;
+      const invalidateReason = `已关联合并采购报销单 ${params.claimCode} 审批通过自动完成`;
       const invalidated = await tx.spotProcurementPayment.updateMany({
         where: {
           id: payment.id,
@@ -1247,7 +1247,7 @@ export async function autoCloseLinkedProcurementsOnApproval(
     });
     if (closedSp.count !== 1) {
       throw new ConflictException(
-        `零星材料采购申请 ${sp.code} 办结状态已变化，请刷新后重试`
+        `零星材料采购申请 ${sp.code} 完成状态已变化，请刷新后重试`
       );
     }
     const receipt = receiptBySpId.get(sp.id);

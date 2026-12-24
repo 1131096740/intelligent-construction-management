@@ -71,7 +71,7 @@ function handleTabChange(nextValue: string | number) {
 <template>
   <JgWorkbenchShell
     title="财务报表中心"
-    subtitle="四大核心财务决策总表闭环：点击任意汇总指标卡片即可穿透核查对应台账与明细。"
+    subtitle="四大核心财务决策总表：点击任意汇总指标卡片即可穿透核查对应台账与明细。"
     skeleton="ledger"
   >
     <template #actions>

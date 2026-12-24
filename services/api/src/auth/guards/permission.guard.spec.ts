@@ -2880,6 +2880,111 @@ describe("PermissionGuard", () => {
     ).rejects.toThrow(ForbiddenException);
   });
 
+  it.each(["material_staff", "engineering_director"] as const)(
+    "limits %s payment.create strictly to their assigned project and ignores erroneous global assignment",
+    async (projectScopedRole) => {
+      const prisma = {
+        userPosition: {
+          findMany: jest.fn(({ where }: { where: { projectId: string | null } }) =>
+            Promise.resolve(
+              where.projectId === null
+                ? [{ positionId: `pos-${projectScopedRole}`, projectId: null }]
+                : []
+            )
+          )
+        },
+        projectMember: {
+          findMany: jest.fn(({ where }: { where: { projectId?: string } }) =>
+            Promise.resolve(
+              where.projectId === "project-own" ? [{ positionKey: projectScopedRole }] : []
+            )
+          )
+        },
+        position: {
+          findMany: jest.fn().mockResolvedValue([
+            { id: `pos-${projectScopedRole}`, key: projectScopedRole }
+          ])
+        }
+      };
+      const makeGuard = () =>
+        new PermissionGuard(
+          {
+            getAllAndOverride: jest
+              .fn()
+              .mockReturnValueOnce(undefined)
+              .mockReturnValueOnce("payment.create")
+          } as never,
+          prisma as never
+        );
+
+      await expect(
+        makeGuard().canActivate(
+          contextWithRequest({
+            user: { id: `${projectScopedRole}-1` },
+            query: { projectId: "project-own" }
+          })
+        )
+      ).resolves.toBe(true);
+
+      await expect(
+        makeGuard().canActivate(
+          contextWithRequest({
+            user: { id: `${projectScopedRole}-1` },
+            query: { projectId: "project-other" }
+          })
+        )
+      ).rejects.toThrow(ForbiddenException);
+    }
+  );
+
+  it("allows global material_director payment.create across projects while rejecting unauthorized roles", async () => {
+    const allowedGuard = new PermissionGuard(
+      {
+        getAllAndOverride: jest
+          .fn()
+          .mockReturnValueOnce(undefined)
+          .mockReturnValueOnce("payment.create")
+      } as never,
+      buildPrisma("material_director") as never
+    );
+
+    await expect(
+      allowedGuard.canActivate(
+        contextWithRequest({
+          user: { id: "mat-dir-1" },
+          query: { projectId: "project-any" }
+        })
+      )
+    ).resolves.toBe(true);
+
+    for (const deniedRole of [
+      "employee",
+      "finance_staff",
+      "finance_accountant",
+      "finance_director",
+      "budget_staff",
+      "super_admin"
+    ] as const) {
+      const deniedGuard = new PermissionGuard(
+        {
+          getAllAndOverride: jest
+            .fn()
+            .mockReturnValueOnce(undefined)
+            .mockReturnValueOnce("payment.create")
+        } as never,
+        buildPrisma(deniedRole) as never
+      );
+      await expect(
+        deniedGuard.canActivate(
+          contextWithRequest({
+            user: { id: `user-${deniedRole}` },
+            query: { projectId: "project-any" }
+          })
+        )
+      ).rejects.toThrow(ForbiddenException);
+    }
+  });
+
   it("explains clearly why a dual-role super_admin + chairman account cannot handle business approval", async () => {
     const prisma = {
       userPosition: {

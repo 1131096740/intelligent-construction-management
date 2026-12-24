@@ -1251,7 +1251,9 @@ defineExpose({ clearReceiptVoucherPicker });
 }
 
 .expense-filter-select {
-  width: var(--jg-layout-form-field-min-width-wide);
+  flex: 0 1 176px;
+  min-width: 152px;
+  width: auto;
 }
 
 .expense-action-panel {
@@ -1312,6 +1314,12 @@ defineExpose({ clearReceiptVoucherPicker });
 }
 
 @container jg-page (max-width: 620px) {
+  .expense-filter-select {
+    flex: 1 1 100%;
+    width: 100%;
+    min-width: 0;
+  }
+
   .expense-action-fields {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1324,6 +1332,12 @@ defineExpose({ clearReceiptVoucherPicker });
 }
 
 @media (max-width: 767px) {
+  .expense-filter-select {
+    flex: 1 1 100%;
+    width: 100%;
+    min-width: 0;
+  }
+
   .expense-action-fields {
     grid-template-columns: minmax(0, 1fr);
   }

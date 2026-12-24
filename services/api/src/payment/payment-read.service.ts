@@ -421,7 +421,7 @@ export class PaymentReadService {
             mimeType: file.mimeType,
             sizeBytes: file.sizeBytes,
             status: "archived",
-            statusLabel: "已归档",
+            statusLabel: "已入账留存",
             uploadedByName: userById.get(file.uploadedByUserId)?.name ?? "上传人未读取",
             uploadedAt: document.createdAt.toISOString(),
             confirmedByName: null,
@@ -4094,7 +4094,7 @@ export class PaymentReadService {
       actions.push(
         detailAction({
           key: "archive_pdf",
-          label: "生成归档 PDF",
+          label: "生成入账凭证",
           kind: "normal",
           roleKeys,
           requiredAction: "payment.pdf_archive",
@@ -4148,7 +4148,7 @@ export class PaymentReadService {
 
   private paymentPdfPurposeLabel(templateKey: string) {
     if (templateKey === "payment_finance_archive") {
-      return "付款财务归档 PDF";
+      return "财务入账凭证 PDF";
     }
     if (templateKey === "approval_form") {
       return "付款审批单 PDF";
@@ -4160,7 +4160,7 @@ export class PaymentReadService {
       return "零星采购审批单 PDF";
     }
 
-    return "付款归档 PDF";
+    return "财务入账凭证 PDF";
   }
 
   private allocationTypeLabel(allocationType: string) {
@@ -4215,7 +4215,7 @@ export class PaymentReadService {
 
   private nextActionLabel(status: string, complete: boolean): string {
     if (complete) {
-      return "财务入账归档";
+      return "财务入账";
     }
 
     if (status === "approved_pending_payment") {
@@ -4339,7 +4339,7 @@ export class PaymentReadService {
 
   private executionBlockMessage(status: string, complete: boolean): string {
     if (complete) {
-      return "实际付款已登记并上传付款凭证，后续由财务完成入账与归档。";
+      return "实际付款已登记并上传付款凭证，后续由财务完成入账并留存凭证。";
     }
 
     if (status === "partially_paid") {

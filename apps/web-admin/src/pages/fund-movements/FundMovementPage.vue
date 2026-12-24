@@ -467,11 +467,11 @@ onMounted(() => void load());
 
 <template>
   <section class="fund-movement-page jg-responsive-ledger">
-    <JgPageHeader title="资金移动（历史只读归档）" />
+    <JgPageHeader title="历史资金移动（只读）" />
 
     <t-alert
       theme="warning"
-      title="本页面为历史资金移动只读归档台账"
+      title="本页面为历史资金移动只读台账"
     >
       <template #message>
         <div class="movement-archive-banner">

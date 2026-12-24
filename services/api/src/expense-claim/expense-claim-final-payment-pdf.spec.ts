@@ -94,7 +94,7 @@ describe("renderExpenseClaimFinalPaymentPdf", () => {
 
     const loanPdf = await renderExpenseClaimFinalPaymentPdf({
       claimType: "loan",
-      title: "暂支备用金放款归档单",
+      title: "暂支备用金放款凭证单",
       offsetLabel: "放款渠道",
       offsetValueText: "公共现金（现金放款）",
       payableLabel: "批准放款",

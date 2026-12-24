@@ -498,13 +498,13 @@ describe("legacy spot procurement V1 unlock (#679)", () => {
     const overviewHtml = await renderPageWithDetail(v1Detail, "overview");
     expect(actionButtonsHtml(overviewHtml)).toContain("发起零星材料付款审批");
     expect(actionButtonsHtml(overviewHtml)).toContain("员工垫付报销");
-    expect(actionButtonsHtml(overviewHtml)).toContain("标记采购办结");
+    expect(actionButtonsHtml(overviewHtml)).toContain("标记采购完成");
     expect(overviewHtml).toContain("不限原申请金额/数量");
 
     const paymentsHtml = await renderPageWithDetail(v1Detail, "payments");
     expect(actionButtonsHtml(paymentsHtml)).toContain("发起零星材料付款审批");
     expect(actionButtonsHtml(paymentsHtml)).toContain("员工垫付报销");
-    expect(actionButtonsHtml(paymentsHtml)).toContain("标记采购办结");
+    expect(actionButtonsHtml(paymentsHtml)).toContain("标记采购完成");
     expect(paymentsHtml).toContain("关联付款审批记录");
     expect(paymentsHtml).toContain("LXCG-V1-001-V1-P001");
     expect(paymentsHtml).toContain("LXCG-V1-001-V1-P002");
@@ -516,7 +516,7 @@ describe("legacy spot procurement V1 unlock (#679)", () => {
     });
     const blockedOverviewHtml = await renderPageWithDetail(blockedDetail, "overview");
     expect(actionButtonsHtml(blockedOverviewHtml)).not.toContain("发起零星材料付款审批");
-    expect(actionButtonsHtml(blockedOverviewHtml)).not.toContain("标记采购办结");
+    expect(actionButtonsHtml(blockedOverviewHtml)).not.toContain("标记采购完成");
     expect(actionButtonsHtml(blockedOverviewHtml)).toContain("员工垫付报销");
 
     const legacySummaryDetail = makeV1Detail({

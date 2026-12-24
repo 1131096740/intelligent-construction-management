@@ -2365,7 +2365,7 @@ onBeforeUnmount(() => {
                     :loading="selectableBatchLoading"
                   />
                   <p class="expense-claim-create__hint">
-                    {{ selectableBatchMessage || "员工垫付报销可关联原采购单：综合采购含副总经理审批环节；零星材料采购走 4 岗多人审批。支持合并同项目（或同为公司日常）且同类型的多张未办结采购单（最多 20 张）。" }}
+                    {{ selectableBatchMessage || "员工垫付报销可关联原采购单：综合采购含副总经理审批环节；零星材料采购走 4 岗多人审批。支持合并同项目（或同为公司日常）且同类型的多张未完成采购单（最多 20 张）。" }}
                   </p>
                   <t-alert
                     v-if="excludedQueryProcurementIds.length > 0"
@@ -2719,10 +2719,10 @@ onBeforeUnmount(() => {
                 </ul>
                 <div class="expense-claim-create__procurement-close-option">
                   <t-checkbox v-model="form.closeProcurementOnApprove">
-                    已买完，审批通过后自动标记采购办结
+                    审批通过后自动将关联采购单标记为「已完成」
                   </t-checkbox>
                   <span class="expense-claim-create__option-hint">
-                    默认不自动办结（可继续混用直付或分批报销）；勾选后不影响已发起付款单的出纳实付。
+                    默认不自动标记完成（可继续混用直付或分批报销）；勾选后不影响已发起付款单的出纳实付。
                   </span>
                 </div>
               </section>
@@ -3221,6 +3221,13 @@ onBeforeUnmount(() => {
   gap: var(--jg-space-sm);
 }
 
+.expense-claim-create__uploader-controls :deep(.t-select__wrap) {
+  flex: 0 1 220px;
+  width: 220px;
+  max-width: 100%;
+  min-width: 0;
+}
+
 .expense-claim-create__failed-attachments {
   display: grid;
   gap: var(--jg-space-sm);
@@ -3244,6 +3251,11 @@ onBeforeUnmount(() => {
 
   .expense-claim-create__type-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .expense-claim-create__uploader-controls :deep(.t-select__wrap) {
+    flex: 1 1 100%;
+    width: 100%;
   }
 }
 </style>

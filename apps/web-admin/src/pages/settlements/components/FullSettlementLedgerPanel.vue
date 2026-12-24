@@ -968,26 +968,30 @@ onMounted(() => {
 
 .filter-field {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--jg-space-xs);
-  min-width: 148px;
+  min-width: 152px;
 }
 
 .filter-field--select {
-  flex: 0 1 152px;
-  min-width: 140px;
-  width: 152px;
+  flex: 0 1 168px;
+  min-width: 152px;
+  width: auto;
 }
 
 .filter-field--keyword {
-  min-width: min(100%, 190px);
-  max-width: 240px;
-  flex: 1 1 200px;
+  min-width: min(100%, 200px);
+  max-width: 260px;
+  flex: 1 1 220px;
 }
 
 @media (max-width: 767px) {
-  .filter-field--select {
+  .filter-field,
+  .filter-field--select,
+  .filter-field--keyword {
     flex: 1 1 100%;
     width: 100%;
+    max-width: none;
     min-width: 0;
   }
 }

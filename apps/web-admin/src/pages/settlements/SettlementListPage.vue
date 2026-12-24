@@ -851,6 +851,7 @@ onMounted(() => {
 
 .settlement-advanced-field {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--jg-space-xs);
   min-width: 180px;
 }
@@ -974,11 +975,22 @@ onMounted(() => {
   font-size: var(--jg-font-size-meta);
 }
 
+@container jg-page (max-width: 620px) {
+  .settlement-filter-select--project,
+  .settlement-filter-select--status,
+  .settlement-advanced-field {
+    width: 100%;
+    min-width: 0;
+    flex: 1 1 100%;
+  }
+}
+
 @media (max-width: 767px) {
   .settlement-filter-select--project,
   .settlement-filter-select--status,
   .settlement-advanced-field {
     width: 100%;
+    min-width: 0;
     flex: 1 1 100%;
   }
 }

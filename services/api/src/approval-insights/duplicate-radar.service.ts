@@ -1,4 +1,5 @@
 import { ForbiddenException, Injectable, Optional } from "@nestjs/common";
+import { GENERAL_PROCUREMENT_STATUS_LABELS } from "@jiangkong/shared-domain";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { PrismaService } from "../database/prisma.service";
 import { formatMoneyCentsAsYuan } from "../money/decimal-money";
@@ -53,10 +54,10 @@ const STATUS_LABELS: Record<string, string> = {
   effective: "已生效",
   confirmed: "已确认",
   reviewed: "复核通过",
-  locked: "已办结锁定",
+  locked: "已完成（已锁定）",
   archived: "已归档",
   completed: "已完成",
-  closed: "已办结",
+  closed: "已完成",
   returned: "已退回",
   returned_to_applicant: "已退回",
   returned_for_revision: "退回待修改",
@@ -1498,7 +1499,7 @@ export class DuplicateRadarService {
         businessCode: gp.code,
         counterpartyName: peerParty,
         amountCents: amountCents.toString(),
-        statusLabel: statusLabelOf(gp.status),
+        statusLabel: GENERAL_PROCUREMENT_STATUS_LABELS[gp.status] ?? statusLabelOf(gp.status),
         occurredAt: gp.createdAt.toISOString(),
         daysApart,
         reason: `近 30 天内同项目、同申请方（${peerParty}）存在同金额（¥${amountYuanText}）综合采购单 ${gp.code}`

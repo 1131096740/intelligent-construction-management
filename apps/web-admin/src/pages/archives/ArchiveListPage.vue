@@ -1144,7 +1144,8 @@ function statusTagTheme(tone: ArchiveTone) {
 
 .filter-field {
   display: grid;
-  gap: 4px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--jg-space-xs);
   min-width: 0;
   flex: 0 1 200px;
 }
@@ -1268,11 +1269,23 @@ function statusTagTheme(tone: ArchiveTone) {
 }
 
 @container jg-page (max-width: 620px) {
-  .archive-kpi-strip { gap: 8px 16px; }
+  .archive-filter-select,
+  .filter-field {
+    flex: 1 1 100%;
+    width: 100%;
+    min-width: 0;
+  }
+  .archive-kpi-strip { gap: var(--jg-space-sm) var(--jg-space-lg); }
   .archive-rules-toggle { margin-inline-start: 0; width: 100%; }
   .archive-rules-body { left: 0; right: auto; }
 }
 @media (max-width: 767px) {
+  .archive-filter-select,
+  .filter-field {
+    flex: 1 1 100%;
+    width: 100%;
+    min-width: 0;
+  }
   .archive-kpi-strip { gap: var(--jg-space-sm) var(--jg-space-lg); }
   .archive-rules-toggle { margin-inline-start: 0; width: 100%; }
   .archive-rules-body { left: 0; right: auto; }

@@ -190,9 +190,15 @@ async function handleUploadChange(files: UploadFile[]) {
 
 .expense-uploader__controls {
   display: grid;
-  grid-template-columns: minmax(180px, 240px) minmax(180px, 1fr) auto;
+  grid-template-columns: minmax(0, 220px) minmax(0, 1fr) auto;
   gap: var(--jg-space-sm);
   align-items: center;
+}
+
+.expense-uploader__controls :deep(.t-select__wrap),
+.expense-uploader__controls :deep(.t-input__wrap) {
+  min-width: 0;
+  width: 100%;
 }
 
 .expense-uploader__hint {

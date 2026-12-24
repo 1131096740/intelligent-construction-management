@@ -993,19 +993,27 @@ function sourceChangeClass(changeYuan: string, isBaseline: boolean): string {
 }
 
 .fund-ledger__filter-account {
-  width: 170px;
+  flex: 0 1 176px;
+  width: 176px;
+  max-width: 100%;
 }
 
 .fund-ledger__filter-date {
-  width: 142px;
+  flex: 0 1 164px;
+  width: 164px;
+  max-width: 100%;
 }
 
 .fund-ledger__filter-direction {
-  width: 138px;
+  flex: 0 1 152px;
+  width: 152px;
+  max-width: 100%;
 }
 
 .fund-ledger__filter-kind {
+  flex: 0 1 186px;
   width: 186px;
+  max-width: 100%;
 }
 
 .fund-ledger__filter-keyword {
@@ -1015,6 +1023,7 @@ function sourceChangeClass(changeYuan: string, isBaseline: boolean): string {
 
 .fund-ledger__filter-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--jg-space-xs);
   margin-inline-start: auto;
@@ -1300,5 +1309,22 @@ function sourceChangeClass(changeYuan: string, isBaseline: boolean): string {
   margin: 0;
   font-size: var(--jg-font-size-meta);
   color: var(--jg-color-text-secondary);
+}
+
+@media (max-width: 767px) {
+  .fund-ledger__filter-account,
+  .fund-ledger__filter-date,
+  .fund-ledger__filter-direction,
+  .fund-ledger__filter-kind,
+  .fund-ledger__filter-keyword {
+    flex: 1 1 100%;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .fund-ledger__filter-actions {
+    width: 100%;
+    margin-inline-start: 0;
+  }
 }
 </style>

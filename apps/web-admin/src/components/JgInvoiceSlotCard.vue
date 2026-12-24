@@ -536,6 +536,7 @@ onMounted(() => {
 <style scoped>
 .jg-invoice-slot {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--jg-space-sm);
   padding: var(--jg-space-md);
   border: var(--jg-border-width-base) solid var(--jg-color-border);
@@ -577,6 +578,7 @@ onMounted(() => {
 
 .jg-invoice-slot__body {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--jg-space-md);
   padding-top: var(--jg-space-xs);
   border-top: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
@@ -590,6 +592,7 @@ onMounted(() => {
 
 .jg-invoice-slot__field {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: var(--jg-space-xs);
   min-width: 0;

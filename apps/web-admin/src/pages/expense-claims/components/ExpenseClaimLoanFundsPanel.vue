@@ -114,7 +114,7 @@ const reverseSubmitting = ref(false);
 const reverseTarget = ref<ExpenseClaimDetailReadModel["loanRepayments"][number] | null>(null);
 const reverseForm = ref({ reason: "", confirmationPassword: "" });
 
-// 5. 生成放款归档 PDF
+// 5. 生成放款凭证 PDF
 const pdfGenerating = ref(false);
 
 const effectiveChannel = computed<"public_cash" | "company">(() =>
@@ -463,7 +463,7 @@ async function generateLoanFinalDisbursementPdfWithCapability(claimId: string) {
   const matchesRequestedClaim = capability.claimId === claimId;
   if (!matchesRequestedClaim) throw new Error("暂支申请已变化，请刷新后重试");
   const operationAllowed = capability.availableActions.includes("generate_expense_claim_loan_final_disbursement_pdf");
-  if (!operationAllowed) throw new Error("当前暂支单不能生成放款归档 PDF，请刷新后核对");
+  if (!operationAllowed) throw new Error("当前暂支单不能生成放款凭证 PDF，请刷新后核对");
   return generateExpenseClaimLoanFinalDisbursementPdf(claimId);
 }
 
@@ -737,10 +737,10 @@ async function generateFinalDisbursementPdf() {
   error.value = "";
   try {
     await generateLoanFinalDisbursementPdfWithCapability(props.detail.id);
-    toastSuccess("放款归档 PDF 已生成");
+    toastSuccess("放款凭证 PDF 已生成");
     emit("updated");
   } catch (cause) {
-    error.value = formatUnknownApiError(cause, "生成放款归档 PDF 失败");
+    error.value = formatUnknownApiError(cause, "生成放款凭证 PDF 失败");
   } finally {
     pdfGenerating.value = false;
   }
@@ -777,7 +777,7 @@ async function generateFinalDisbursementPdf() {
       :loading="pdfGenerating"
       @click="generateFinalDisbursementPdf"
     >
-      生成放款归档 PDF
+      生成放款凭证 PDF
     </t-button>
   </template>
 
@@ -911,19 +911,19 @@ async function generateFinalDisbursementPdf() {
         </div>
         <span v-else>尚无余款退回记录</span>
       </t-descriptions-item>
-      <t-descriptions-item label="放款归档 PDF">
+      <t-descriptions-item label="放款凭证 PDF">
         <div
           v-if="detail.finalPaymentPdf"
           class="loan-funds-panel__row"
         >
-          <span>已归档（{{ formatDate(detail.finalPaymentPdf.createdAt) }}）</span>
+          <span>已生成（{{ formatDate(detail.finalPaymentPdf.createdAt) }}）</span>
           <t-button
             size="small"
             theme="primary"
             variant="text"
-            @click="emit('downloadFile', detail.finalPaymentPdf.fileId, '下载暂支放款归档 PDF')"
+            @click="emit('downloadFile', detail.finalPaymentPdf.fileId, '下载暂支放款凭证 PDF')"
           >
-            下载归档 PDF
+            下载凭证 PDF
           </t-button>
         </div>
         <span v-else>待全部放款完成后自动生成</span>
@@ -1335,6 +1335,13 @@ async function generateFinalDisbursementPdf() {
   justify-content: space-between;
   gap: var(--jg-space-sm);
   flex-wrap: wrap;
+}
+
+.loan-funds-panel__row-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-xs);
 }
 
 .loan-funds-panel__note,

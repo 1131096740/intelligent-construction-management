@@ -1565,6 +1565,13 @@ onMounted(() => {
   gap: var(--jg-space-sm);
 }
 
+.plan-form__batch-account :deep(.t-select__wrap) {
+  flex: 0 1 220px;
+  width: 220px;
+  max-width: 100%;
+  min-width: 0;
+}
+
 .plan-form__picker-hint {
   color: var(--jg-color-text-secondary);
   font-size: var(--jg-font-size-meta);
@@ -1706,6 +1713,11 @@ onMounted(() => {
   .plan-form__header-grid,
   .plan-form__lines {
     padding: var(--jg-space-md);
+  }
+
+  .plan-form__batch-account :deep(.t-select__wrap) {
+    flex: 1 1 100%;
+    width: 100%;
   }
 
   .plan-form__section > .jg-panel-header {

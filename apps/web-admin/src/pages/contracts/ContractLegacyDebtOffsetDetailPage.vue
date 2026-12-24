@@ -75,7 +75,7 @@ const OFFSET_STATUS_FALLBACK_LABELS: Record<string, string> = {
   returned: "已退回待修改",
   confirmed: "已生效",
   reversed: "已冲销",
-  cancelled: "已作废放弃"
+  cancelled: "已放弃"
 };
 
 const statusLabelDisplay = computed(() => {
@@ -187,7 +187,7 @@ async function cancelContractLegacyDebtOffsetWithCapability(
 ) {
   const capability = await fetchContractLegacyDebtOffsetDetail(id);
   const operationAllowed = capability.canCancel;
-  if (!operationAllowed) throw new Error("当前单据状态或岗位无权作废放弃");
+  if (!operationAllowed) throw new Error("当前单据状态或岗位无权放弃");
   return cancelContractLegacyDebtOffset(id, payload);
 }
 
@@ -294,7 +294,7 @@ async function submitWithdraw(reason: string) {
 async function submitCancel() {
   if (!detail.value) return;
   if (detail.value.status === "returned" && !cancelForm.cancelReason.trim()) {
-    cancelError.value = "请填写作废放弃原因";
+    cancelError.value = "请填写放弃原因";
     return;
   }
   busy.value = true;
@@ -312,7 +312,7 @@ async function submitCancel() {
     );
     toastSuccess("已放弃该核销单");
   } catch (failure) {
-    cancelError.value = formatUnknownApiError(failure, "作废放弃失败");
+    cancelError.value = formatUnknownApiError(failure, "放弃失败");
   } finally {
     busy.value = false;
   }
@@ -433,7 +433,7 @@ onMounted(() => {
                 data-testid="legacy-offset-cancel-btn"
                 @click="cancelError = ''; cancelForm.cancelReason = ''; cancelVisible = true"
               >
-                {{ detail.status === 'draft' ? '放弃' : '作废放弃' }}
+                {{ detail.status === 'draft' ? '放弃' : '放弃退回单' }}
               </t-button>
               <t-button
                 v-if="detail.canReverse"
@@ -567,7 +567,7 @@ onMounted(() => {
 
     <t-dialog
       v-model:visible="cancelVisible"
-      :header="detail?.status === 'draft' ? '放弃老项目旧欠抵扣草稿' : '作废放弃该核销单'"
+      :header="detail?.status === 'draft' ? '放弃老项目旧欠抵扣草稿' : '放弃退回单'"
       :confirm-btn="{ content: detail?.status === 'draft' ? '确认放弃' : '确认作废', theme: 'danger', loading: busy }"
       @confirm="submitCancel"
     >
@@ -575,7 +575,7 @@ onMounted(() => {
         <t-alert v-if="cancelError" theme="error" :message="cancelError" />
         <t-textarea
           v-model="cancelForm.cancelReason"
-          :placeholder="detail?.status === 'draft' ? '选填：可说明放弃原因（留空将自动记录默认说明）' : '请填写作废放弃原因'"
+          :placeholder="detail?.status === 'draft' ? '选填：可说明放弃原因（留空将自动记录默认说明）' : '请填写放弃原因'"
           :autosize="{ minRows: 3, maxRows: 5 }"
         />
       </div>

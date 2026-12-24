@@ -251,11 +251,11 @@ const exporting = ref(false);
 const exportError = ref("");
 
 const statusOptions = [
-  { label: "进行中与已办结", value: "all" },
+  { label: "进行中与已完成", value: "all" },
   { label: "草稿／待修改", value: "drafts" },
   { label: "审批中", value: "approval_pending" },
   { label: "待综合部采购", value: "approved_pending_procurement" },
-  { label: "已办结", value: "closed" },
+  { label: "已完成", value: "closed" },
   { label: "已结束（已放弃）", value: "abandoned" }
 ];
 const scopeOptions = [
@@ -373,7 +373,7 @@ const exportFilters = computed(() => {
 });
 
 function statusTagTheme(status: string): "success" | "default" | "danger" | "warning" {
-  if (status === "closed" || status === "archived") return "success";
+  if (status === "closed") return "success";
   if (status === "abandoned") return "default";
   if (status === "returned") return "danger";
   return "warning";
@@ -1011,13 +1011,21 @@ onMounted(() => {
 
 .procurement-filters label {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--jg-space-xs);
   flex: 1 1 160px;
+  min-width: 160px;
+}
+
+.procurement-filters label :deep(.t-date-picker),
+.procurement-filters label :deep(.t-select__wrap) {
+  width: 100%;
   min-width: 0;
 }
 
 .procurement-filters .procurement-filters__project {
   flex: 0 1 200px;
+  min-width: 160px;
 }
 
 .procurement-filters .procurement-filters__keyword {
@@ -1065,6 +1073,7 @@ onMounted(() => {
   .procurement-filters .procurement-filters__keyword,
   .procurement-filters label {
     flex-basis: 100%;
+    min-width: 0;
   }
   .procurement-filters__actions {
     margin-left: 0;

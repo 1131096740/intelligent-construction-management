@@ -9845,7 +9845,7 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
       paymentService.recordPdfArchive("FK-2026-012", "finance-1", {
         fileId: "file-1"
       })
-    ).rejects.toThrow("付款 PDF 归档服务暂不可用，请稍后重试或联系管理员");
+    ).rejects.toThrow("付款入账凭证 PDF 服务暂不可用，请稍后重试或联系管理员");
   });
 
   it("generates a payment PDF file and records its archive", async () => {
@@ -9919,7 +9919,7 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
     const uploadedBuffer = files.uploadPrivateFile.mock.calls[0][0].buffer as Buffer;
     const pdfText = uploadedBuffer.toString("ascii");
     expect(pdfText.slice(0, 8)).toBe("%PDF-1.4");
-    expect(pdfText).toContain(pdfHexText("付款财务归档单"));
+    expect(pdfText).toContain(pdfHexText("财务入账凭证单"));
     expect(pdfText).toContain(pdfHexText("财务入账金额：500.00 元"));
     expect(pdfText).not.toContain("Payment Finance Archive");
     expect(pdfText).not.toContain("Finance Recorded Amount");
@@ -9944,7 +9944,7 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
 
     await expect(
       paymentService.generatePdfArchive("FK-2026-012", "finance-1")
-    ).rejects.toThrow("付款 PDF 归档文件服务暂不可用，请稍后重试或联系管理员");
+    ).rejects.toThrow("付款入账凭证文件服务暂不可用，请稍后重试或联系管理员");
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
@@ -9989,7 +9989,7 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
 
     await expect(
       paymentService.generatePdfArchive("FK-2026-012", "finance-1")
-    ).rejects.toThrow("付款 PDF 已归档，不能重复归档");
+    ).rejects.toThrow("财务入账凭证 PDF 已留存，不能重复生成");
     expect(files.uploadPrivateFile).not.toHaveBeenCalled();
   });
 
@@ -10083,7 +10083,7 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
       paymentService.recordPdfArchive("FK-2026-012", "finance-1", {
         fileId: "file-1"
       })
-    ).rejects.toThrow("财务入账尚未覆盖全部实付金额，不能归档付款 PDF");
+    ).rejects.toThrow("财务入账尚未覆盖全部实付金额，不能登记入账凭证 PDF");
     expect(tx.pdfDocument.create).not.toHaveBeenCalled();
     expect(tx.archiveRecord.create).not.toHaveBeenCalled();
   });
@@ -10149,7 +10149,7 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
       paymentService.recordPdfArchive("FK-2026-012", "finance-1", {
         fileId: "missing-file"
       })
-    ).rejects.toThrow("未找到付款归档文件，请重新上传后再归档");
+    ).rejects.toThrow("未找到付款入账凭证文件，请重新上传后再登记");
     expect(tx.pdfDocument.create).not.toHaveBeenCalled();
     expect(tx.archiveRecord.create).not.toHaveBeenCalled();
   });
@@ -10201,7 +10201,7 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
       paymentService.recordPdfArchive("FK-2026-012", "finance-1", {
         fileId: "file-1"
       })
-    ).rejects.toThrow("付款 PDF 已归档，不能重复归档");
+    ).rejects.toThrow("财务入账凭证 PDF 已留存，不能重复登记");
     expect(tx.pdfDocument.create).not.toHaveBeenCalled();
     expect(tx.archiveRecord.create).not.toHaveBeenCalled();
   });

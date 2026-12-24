@@ -950,7 +950,7 @@ onMounted(async () => {
       <div class="jg-ledger-card__toolbar expense-ledger-toolbar">
         <div class="expense-claim-workbench__toolbar-row">
           <div class="expense-claim-workbench__quick-filters">
-            <label class="expense-claim-workbench__filter-field">
+            <label class="expense-claim-workbench__filter-field expense-claim-workbench__filter-field--type">
               <span class="sr-only">业务类型</span>
               <t-select
                 v-model="claimType"
@@ -1332,8 +1332,14 @@ onMounted(async () => {
   min-width: 0;
 }
 
+.expense-claim-workbench__filter-field--type {
+  flex: 0 1 168px;
+  min-width: 152px;
+}
+
 .expense-claim-workbench__filter-field--project {
   flex: 0 1 220px;
+  min-width: 168px;
 }
 
 .expense-claim-workbench__filter-field--keyword {
@@ -1352,10 +1358,17 @@ onMounted(async () => {
 
 .expense-claim-workbench__filter-field {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
   gap: var(--jg-space-xs);
   color: var(--jg-color-text-tertiary);
   font-size: var(--jg-font-size-meta);
+}
+
+.expense-claim-workbench__filter-field :deep(.t-date-picker),
+.expense-claim-workbench__filter-field :deep(.t-select__wrap) {
+  width: 100%;
+  min-width: 0;
 }
 
 .expense-claim-workbench__filter-actions {
@@ -1456,9 +1469,12 @@ onMounted(async () => {
   .expense-metrics-inline {
     display: none;
   }
+  .expense-claim-workbench__filter-field,
+  .expense-claim-workbench__filter-field--type,
   .expense-claim-workbench__filter-field--project,
   .expense-claim-workbench__filter-field--keyword {
     flex-basis: 100%;
+    min-width: 0;
   }
 }
 </style>

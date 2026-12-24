@@ -217,4 +217,18 @@ describe("payment workbench structure", () => {
     expect(workbench).toContain("存稿并录下一笔");
     expect(workbench).toContain("formDraft.saveDraftAndStartNext(");
   });
+
+  it("gates payment ledger return actions by ledger_payment access in workbench and detail pages", () => {
+    expect(workbench).toContain("const canOpenPaymentLedger = computed(");
+    expect(workbench).toContain('"ledger_payment"');
+    expect(workbench).toContain('v-if="canOpenPaymentLedger"');
+    expect(workbench).toContain(":action-label=\"canOpenPaymentLedger ? '前往付款台账' : undefined\"");
+    expect(workbench).toContain('router.push(canOpenPaymentLedger.value ? "/付款管理" : "/首页")');
+
+    expect(detail).toContain("const canOpenPaymentLedger = computed(");
+    expect(detail).toContain("const canOpenPaymentWorkbench = computed(");
+    expect(detail).toContain("const paymentDetailBackTarget = computed");
+    expect(detail).toContain('v-if="paymentDetailBackTarget"');
+    expect(detail).toContain("← 返回付款工作台");
+  });
 });

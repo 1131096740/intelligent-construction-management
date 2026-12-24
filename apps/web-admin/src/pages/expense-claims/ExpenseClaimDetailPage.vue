@@ -883,7 +883,7 @@ async function generateExpenseClaimFinalPaymentPdfWithCapability(claimId: string
   const matchesRequestedClaim = capability.claimId === claimId;
   if (!matchesRequestedClaim) throw new Error("费用申请已变化，请刷新后重试");
   const operationAllowed = capability.availableActions.includes("generate_expense_claim_final_payment_pdf");
-  if (!operationAllowed) throw new Error("当前费用申请不能生成付讫归档 PDF");
+  if (!operationAllowed) throw new Error("当前费用申请不能生成付讫凭证 PDF");
   return generateExpenseClaimFinalPaymentPdf(claimId);
 }
 async function uploadExpenseClaimDraftAttachmentWithCapability(claimId: string, file: File) {
@@ -1837,7 +1837,7 @@ async function generateFinalPdf() {
     await generateExpenseClaimFinalPaymentPdfWithCapability(detail.value.id);
     await loadDetail();
   }
-  catch (error) { actionError.value = formatUnknownApiError(error, "生成付讫归档 PDF 失败"); }
+  catch (error) { actionError.value = formatUnknownApiError(error, "生成付讫凭证 PDF 失败"); }
   finally { finalPdfGenerating.value = false; }
 }
 async function adjustPaymentSubject() {
@@ -2871,7 +2871,7 @@ watch(
               :loading="finalPdfGenerating"
               @click="generateFinalPdf"
             >
-              生成付讫归档 PDF
+              生成付讫凭证 PDF
             </t-button>
           </template>
         </JgDetailHeader>

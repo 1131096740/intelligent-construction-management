@@ -227,8 +227,8 @@ defineExpose({ saveBody, requestGenerate, requestPdf, body, busy });
   gap: var(--jg-space-xs);
 }
 
-.word-actions :deep(.t-select) { width: min(100%, 12rem); }
-.word-toolbar :deep(.t-select) { width: 6.5rem; }
+.word-actions :deep(.t-select__wrap) { width: min(100%, 12rem); min-width: 0; }
+.word-toolbar :deep(.t-select__wrap) { width: 7.5rem; min-width: 0; }
 
 .word-status {
   margin: 0;

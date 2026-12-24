@@ -134,7 +134,7 @@ const pendingClosePreviewItems = computed<InlineFileGalleryItem[]>(() =>
     sizeBytes: item.file.size,
     localFile: item.file,
     uploadState: item.uploadedFileId ? "uploaded" : "pending",
-    uploadProgressText: item.uploadedFileId ? "已上传" : "确认办结时上传",
+    uploadProgressText: item.uploadedFileId ? "已上传" : "确认完成时上传",
     canDownload: false,
     removable: !busy.value
   }))
@@ -275,9 +275,9 @@ function openEmployeeAdvanceReimbursement() {
 const statusTone = computed<"default" | "primary" | "warning" | "danger" | "success">(() => {
   const status = detail.value?.status;
   if (!status) return "default";
-  if (status === "archived" || status === "closed" || status === "paid") return "success";
+  if (status === "closed" || status === "paid") return "success";
   if (status === "approval_pending") return "warning";
-  if (status === "approved_pending_procurement" || status === "approved_pending_archive") return "primary";
+  if (status === "approved_pending_procurement" || status === "approved_pending_archive" || status === "archived") return "primary";
   if (status === "returned" || status === "rejected") return "danger";
   if (status === "voided" || status === "abandoned") return "default";
   return "default";
@@ -491,18 +491,18 @@ const nextStep = computed(() => {
   if (row.status === "closed") {
     const inProgress = generalSettlementSummary.value?.inProgressCount ?? 0;
     return inProgress > 0
-      ? `已办结（待实付/结算中 ${inProgress} 笔），已办结即完成留档，无需另行归档；审批单 PDF 可随时下载`
-      : "已办结即完成留档，无需另行归档；审批单 PDF 可随时下载";
+      ? `已完成（待实付/结算中 ${inProgress} 笔），审批单及关联凭证可随时查阅下载`
+      : "采购已完成，审批单及关联凭证可随时查阅下载";
   }
   if (row.status === "approved_pending_procurement") {
     const inProgress = generalSettlementSummary.value?.inProgressCount ?? 0;
     if (inProgress > 0) return `采购结算中（进行中 ${inProgress} 笔）`;
-    return "已通过申请审批，可直接发起付款审批或由垫付员工关联报销；采购全部完成后可标记办结";
+    return "已通过申请审批，可直接发起付款审批或由垫付员工关联报销；采购全部完成后可标记完成";
   }
   if (row.status === "archived") {
     const inProgress = generalSettlementSummary.value?.inProgressCount ?? 0;
     if (inProgress > 0) return `采购结算中（进行中 ${inProgress} 笔）`;
-    return "已完成审批并归档，可直接发起付款审批或由垫付员工关联报销；采购全部完成后可标记办结";
+    return "已通过申请审批，可直接发起付款审批或由垫付员工关联报销；采购全部完成后可标记完成";
   }
   if (row.status === "approved_pending_archive") {
     return "综合部上传资料并归档";
@@ -840,12 +840,12 @@ function handleCloseFilesSelect(files: UploadFile[]) {
   if (!incoming.length) return;
   const remainingSlots = MAX_CLOSE_ATTACHMENTS - pendingCloseFiles.value.length;
   if (remainingSlots <= 0) {
-    dialogError.value = `办结附件最多上传 ${MAX_CLOSE_ATTACHMENTS} 份。`;
+    dialogError.value = `完成附件最多上传 ${MAX_CLOSE_ATTACHMENTS} 份。`;
     return;
   }
   const accepted = incoming.slice(0, remainingSlots);
   if (incoming.length > remainingSlots) {
-    dialogError.value = `办结附件最多上传 ${MAX_CLOSE_ATTACHMENTS} 份，已自动保留前 ${remainingSlots} 份。`;
+    dialogError.value = `完成附件最多上传 ${MAX_CLOSE_ATTACHMENTS} 份，已自动保留前 ${remainingSlots} 份。`;
   }
   pendingCloseFiles.value = [
     ...pendingCloseFiles.value,
@@ -889,7 +889,7 @@ async function confirmClose() {
     closeReason.value = "";
     pendingCloseFiles.value = [];
     closeCompressionFeedback.value = "";
-    toastSuccess("综合采购已标记办结");
+    toastSuccess("综合采购已标记完成");
   });
 }
 
@@ -904,7 +904,7 @@ async function downloadArchive() {
 async function downloadCloseAttachment(fileId: string) {
   await run(async () => {
     await downloadPrivateFileByTicketWithCapability(fileId, {
-      downloadReason: "核对综合采购办结附件"
+      downloadReason: "核对综合采购完成附件"
     });
   });
 }
@@ -971,7 +971,7 @@ async function cancelProcurementPaymentWithCapability(id: string, claimId: strin
 async function uploadProcurementCloseFileWithCapability(id: string, file: File, key: string) {
   const capability = await fetchProcurementDetail(id);
   const operationAllowed = capability.canClose;
-  if (!operationAllowed) throw new Error("当前综合采购单不可上传办结附件，请刷新后重试");
+  if (!operationAllowed) throw new Error("当前综合采购单不可上传完成附件，请刷新后重试");
   return uploadProcurementCloseFile(id, file, key);
 }
 
@@ -983,7 +983,7 @@ async function closeProcurementWithCapability(
 ) {
   const capability = await fetchProcurementDetail(id);
   const operationAllowed = capability.canClose;
-  if (!operationAllowed) throw new Error("当前综合采购单不可标记办结，请刷新后重试");
+  if (!operationAllowed) throw new Error("当前综合采购单不可标记完成，请刷新后重试");
   return closeProcurement(id, revision, reason, closeAttachmentFileIds);
 }
 
@@ -1137,7 +1137,7 @@ onMounted(load);
                 :disabled="busy"
                 @click="openClose"
               >
-                标记采购办结
+                标记采购完成
               </t-button>
             </t-space>
           </template>
@@ -1174,12 +1174,12 @@ onMounted(load);
         <t-alert
           v-else-if="detail.status === 'approved_pending_procurement' || detail.status === 'archived'"
           theme="info"
-          :message="detailWithSettlement?.nextStepNote || '审批已通过，支持同一采购单自由混用分批结算：可发起对公付款审批、员工垫付或备用金报销，全部买完后可标记采购办结（不阻断已发起付款单的出纳实付）。'"
+          :message="detailWithSettlement?.nextStepNote || '审批已通过，支持同一采购单自由混用分批结算：可发起对公付款审批、员工垫付或备用金报销，全部买完后可标记采购完成（不阻断已发起付款单的出纳实付）。'"
         />
         <t-alert
           v-else-if="detail.status === 'closed'"
-          theme="success"
-          :message="`本综合采购已办结${detail.closedByName ? `（办理人：${detail.closedByName}）` : ''}；已办结即完成留档，无需另行归档；审批单 PDF 可随时下载，已生成的付款单仍可继续实付。`"
+          theme="success" title="采购已完成"
+          :message="`${detail.closedByName ? `本采购申请已由 ${detail.closedByName} 确认完成` : '本采购申请已确认完成'}，不再受理新增付款或报销申请；已生成的付款单可正常推进实付，审批单及关联凭证可随时查阅下载。`"
         />
         <t-alert
           v-if="error"
@@ -1293,23 +1293,23 @@ onMounted(load);
           class="procurement-panel"
         >
           <template #title>
-            <h2>办结信息</h2>
+            <h2>完成信息</h2>
           </template>
           <p class="procurement-panel__description">
-            已办结即完成留档，无需另行归档；审批单 PDF 可随时在页面顶部下载。
+            记录本次采购完成经办信息与留存附件
           </p>
           <dl class="procurement-facts">
             <div v-if="detail.closedByName">
-              <dt>办结人</dt><dd>{{ detail.closedByName }}</dd>
+              <dt>完成人</dt><dd>{{ detail.closedByName }}</dd>
             </div>
             <div v-if="detail.closedAt">
-              <dt>办结时间</dt><dd>{{ date(detail.closedAt) }}</dd>
+              <dt>完成时间</dt><dd>{{ date(detail.closedAt) }}</dd>
             </div>
             <div
               v-if="detail.closeNote"
               class="procurement-facts__wide"
             >
-              <dt>办结说明</dt><dd>{{ detail.closeNote }}</dd>
+              <dt>完成说明</dt><dd>{{ detail.closeNote }}</dd>
             </div>
           </dl>
           <div
@@ -1317,13 +1317,13 @@ onMounted(load);
             class="procurement-close-attachments"
           >
             <h3 class="procurement-close-attachments__title">
-              办结附件（{{ closeAttachmentGalleryItems.length }} 份）
+              完成附件（{{ closeAttachmentGalleryItems.length }} 份）
             </h3>
             <JgInlineFileGallery
               :items="closeAttachmentGalleryItems"
               :busy="busy"
-              preview-reason="综合采购办结附件在线预览"
-              download-reason="核对综合采购办结附件"
+              preview-reason="综合采购完成附件在线预览"
+              download-reason="核对综合采购完成附件"
             />
           </div>
         </t-card>
@@ -1602,9 +1602,9 @@ onMounted(load);
     </t-dialog>
     <t-dialog
       v-model:visible="closeVisible"
-      header="标记综合采购办结"
+      header="标记综合采购完成"
       width="min(92vw, 600px)"
-      :confirm-btn="{ content: '确认办结', loading: busy }"
+      :confirm-btn="{ content: '确认完成', loading: busy }"
       :close-on-esc-keydown="!busy"
       :close-on-overlay-click="false"
       destroy-on-close
@@ -1618,15 +1618,15 @@ onMounted(load);
           theme="error"
           :message="dialogError"
         />
-        <p>已办结即完成留档，无需另行归档；审批单 PDF 可随时下载。本综合采购将退出待办列表并停止新发起付款或报销，已生成的关联付款和报销记录继续正常办理与查阅。</p>
+        <p>确认完成后，本采购申请将转为「已完成」并退出待办清单，不再新增付款或报销；已生成的付款单及后续补传发票不受影响。</p>
         <t-textarea
           v-model="closeReason"
-          placeholder="填写办结说明（选填）"
+          placeholder="完成说明（选填）"
           :maxlength="500"
         />
         <div class="procurement-close-upload">
           <div class="procurement-close-upload__head">
-            <span>办结附件（选填，不传也可直接办结，最多 {{ MAX_CLOSE_ATTACHMENTS }} 份）</span>
+            <span>完成附件（选填，最多 {{ MAX_CLOSE_ATTACHMENTS }} 份）</span>
             <t-upload
               :model-value="[]"
               theme="custom"
@@ -1641,7 +1641,7 @@ onMounted(load);
                 variant="outline"
                 :disabled="busy || pendingCloseFiles.length >= MAX_CLOSE_ATTACHMENTS"
               >
-                上传办结附件（可选）
+                上传完成附件（可选）
               </t-button>
             </t-upload>
           </div>

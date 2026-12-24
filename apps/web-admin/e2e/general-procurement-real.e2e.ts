@@ -107,7 +107,7 @@ test("新申请保留元估价和重复保存身份，历史申请按顺序审�
   await archive.locator('input[type="file"]').setInputFiles({ name: "浏览器采购依据.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Zl1sAAAAASUVORK5CYII=", "base64") });
   await archive.getByPlaceholder("说明已核实的采购内容和凭证").fill("已核实办公用品和供应商依据");
   await archive.getByRole("button", { name: "确认归档", exact: true }).click();
-  await expect(page.getByText("已归档", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("待付款/报销", { exact: true }).first()).toBeVisible();
   await page.getByRole("button", { name: "发起付款审批", exact: true }).click();
   const payment = page.locator(".t-dialog").filter({ hasText: "发起综合采购付款审批" });
   const fullAmount = testInfo.project.name === "mobile";

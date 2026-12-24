@@ -667,7 +667,7 @@ onMounted(initPage);
       v-if="isResubmit && returnReasonBanner"
       theme="warning"
       :title="`财务主管退回原因：${returnReasonBanner}`"
-      message="请核对互抵金额、日期与双方确认依据后重新提交财务主管复核；如不再办理可返回详情页点击「作废放弃」。"
+      message="请核对互抵金额、日期与双方确认依据后重新提交财务主管复核；如不再办理可返回详情页点击「放弃退回单」。"
     />
 
     <JgResultState
@@ -955,7 +955,7 @@ onMounted(initPage);
           <t-popconfirm
             v-if="isEntityDraft"
             theme="danger"
-            content="确认放弃该双向互抵草稿？放弃后将仅留痕归档，不可再编辑或重提。"
+            content="确认放弃后，本单据状态将变更为「已放弃」，不可再编辑或提交，操作记录将留痕备查。"
             @confirm="abandonEntityDraft"
           >
             <t-button

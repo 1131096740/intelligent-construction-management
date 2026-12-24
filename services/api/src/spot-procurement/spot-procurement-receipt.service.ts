@@ -822,7 +822,7 @@ export class SpotProcurementReceiptService {
           context.receipt.status !== "locked"
         ) {
           throw new ConflictException(
-            "只有复核通过或已办结的历史收货记录可以重试生成正式 PDF"
+            "只有复核通过或已完成的历史收货记录可以重试生成正式 PDF"
           );
         }
         if (

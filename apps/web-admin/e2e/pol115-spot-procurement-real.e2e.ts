@@ -399,7 +399,7 @@ test("付款详情登记退款并回读，桌面与390窄屏保持隔离", async
   expect((await refundResponse).status()).toBe(201);
   const receipt = page.locator(".payment-refund-receipt");
   await expect(receipt.getByText("¥200.00", { exact: true })).toBeVisible();
-  await expect(receipt.getByText("已办结", { exact: true })).toBeVisible();
+  await expect(receipt.getByText("已处理完成", { exact: true })).toBeVisible();
   await page.reload();
   await expect(page.locator(".payment-refund-receipt").getByText("¥200.00", { exact: true })).toBeVisible();
   await gotoWithSingleWebKitInternalErrorRetry(page, "/零星材料付款工作台");

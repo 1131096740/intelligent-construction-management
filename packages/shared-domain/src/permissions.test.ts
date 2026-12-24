@@ -622,14 +622,37 @@ describe("role-specific gates", () => {
     expect(canPerform("temporary_contract_advance.execute", ["finance_accountant"])).toBe(false);
   });
 
-  it("requires contract, project or comprehensive roles to create payment requests", () => {
-    expect(canPerform("payment.create", ["contract_staff"])).toBe(true);
-    expect(canPerform("payment.create", ["contract_director"])).toBe(true);
-    expect(canPerform("payment.create", ["project_manager"])).toBe(true);
-    expect(canPerform("payment.create", ["comprehensive_director"])).toBe(true);
-    expect(canPerform("payment.create", ["comprehensive_staff"])).toBe(true);
-    expect(canPerform("payment.create", ["finance_staff"])).toBe(false);
-    expect(canPerform("payment.create", ["employee"])).toBe(false);
+  it("allows the exact 8 approved roles to create payment requests and rejects all others", () => {
+    const allowedPaymentCreators = [
+      "contract_staff",
+      "contract_director",
+      "project_manager",
+      "comprehensive_director",
+      "comprehensive_staff",
+      "material_staff",
+      "material_director",
+      "engineering_director"
+    ] as const satisfies readonly RoleKey[];
+
+    expect(ACTION_REQUIRED_ROLES["payment.create"]).toEqual(allowedPaymentCreators);
+    expect([...ACTION_REQUIRED_ROLES["payment.create"]].sort()).toEqual(
+      [...ACTION_REQUIRED_ROLES["temporary_contract_advance.create"]].sort()
+    );
+
+    const allowedSet = new Set<RoleKey>(allowedPaymentCreators);
+    for (const role of ROLE_KEYS) {
+      expect(canPerform("payment.create", [role])).toBe(allowedSet.has(role));
+    }
+    for (const denied of [
+      "employee",
+      "finance_staff",
+      "finance_accountant",
+      "finance_director",
+      "budget_staff",
+      "super_admin"
+    ] as const) {
+      expect(canPerform("payment.create", [denied])).toBe(false);
+    }
   });
 
   it("enforces project fund plan creation SoD (excluding finance_staff and finance_accountant) and 8-role approval", () => {
@@ -654,7 +677,9 @@ describe("role-specific gates", () => {
       expect(canPerform(action, ["finance_staff"])).toBe(false);
       expect(canPerform(action, ["finance_accountant"])).toBe(false);
       expect(canPerform(action, ["super_admin"])).toBe(false);
+      expect(canPerform(action, ["material_staff"])).toBe(false);
       expect(canPerform(action, ["material_director"])).toBe(false);
+      expect(canPerform(action, ["engineering_director"])).toBe(false);
       expect(canPerform(action, ["employee"])).toBe(false);
     }
 

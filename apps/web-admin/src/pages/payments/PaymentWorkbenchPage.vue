@@ -12,6 +12,7 @@
           label="打包报批：项目资金计划"
         />
         <t-button
+          v-if="canOpenPaymentLedger"
           variant="outline"
           @click="requestBackToLedger"
         >
@@ -25,8 +26,8 @@
       state="info"
       title="当前岗位无需新建付款申请"
       description="当前岗位仅支持查阅与审批付款，无需在此新建付款申请。"
-      action-label="前往付款台账"
-      @action="router.push('/付款管理')"
+      :action-label="canOpenPaymentLedger ? '前往付款台账' : undefined"
+      @action="requestBackToLedger"
     />
 
     <template v-else>
@@ -689,6 +690,14 @@ const canCreatePayment = computed(() => {
     ...(authStore.user.roleKeys ?? []),
     ...(authStore.user.globalRoleKeys ?? [])
   ]);
+});
+const canOpenPaymentLedger = computed(() => {
+  if (!authStore?.user) return false;
+  return hasNavigationEntryAccess(
+    "ledger_payment",
+    authStore.user.roleKeys,
+    authStore.user.globalRoleKeys
+  );
 });
 const canOpenPaymentPlans = computed(() => {
   if (!authStore?.user) return false;
@@ -2259,7 +2268,7 @@ async function executeCreatePayment() {
 }
 
 function requestBackToLedger() {
-  void router.push("/付款管理");
+  void router.push(canOpenPaymentLedger.value ? "/付款管理" : "/首页");
 }
 
 function goToTemporaryContractAdvances() {
@@ -2564,6 +2573,7 @@ onMounted(async () => {
 
 .create-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: var(--jg-space-sm);

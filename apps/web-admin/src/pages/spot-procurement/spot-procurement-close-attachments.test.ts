@@ -210,8 +210,9 @@ describe("SpotProcurementDetailPage 采购办结可选附件与已办结留档�
     }
 
     const html = await renderToString(ssrApp);
-    expect(html).toContain("已办结即完成留档，无需另行归档；审批单 PDF 可随时下载");
-    expect(html).toContain("办结信息");
+    expect(html).toContain("采购已完成");
+    expect(html).toContain("记录本次采购完成经办信息与留存附件");
+    expect(html).toContain("完成信息");
     expect(html).toContain("现场零星采购已全部买齐");
     expect(html).toContain("零星采购验收照片.jpg");
   });
