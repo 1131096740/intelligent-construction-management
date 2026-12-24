@@ -993,7 +993,7 @@ export class ApprovalProgressService {
           ...row,
           _meta: {
             summary: `${row.title}（${row.itemCount}笔）`,
-            amountCents: row.ourCompanyTotalCents > 0n ? row.ourCompanyTotalCents : row.affiliateTotalCents,
+            amountCents: row.ourCompanyTotalCents + row.affiliateTotalCents,
             handlerUserId: cleanProgressText(row.submittedByUserId ?? row.createdByUserId),
             submittedAt: toProgressIso(row.submittedAt ?? row.createdAt),
             targetPath: `/项目资金计划/${encodeURIComponent(id)}`

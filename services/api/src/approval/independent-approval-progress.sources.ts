@@ -104,7 +104,7 @@ const extractRowAmountCents = (row: Row): bigint | null => {
     if (typeof value === "number" && Number.isInteger(value)) return BigInt(value);
     if (typeof value === "string" && /^-?\d+$/u.test(value.trim())) return BigInt(value.trim());
   }
-  for (const key of ["amountYuan", "requestedYuan", "balanceYuan", "confirmedYuan"]) {
+  for (const key of ["amountYuan", "amountDeltaYuan", "requestedYuan", "balanceYuan", "confirmedYuan"]) {
     const value = row[key];
     if (value !== null && value !== undefined) {
       try {
@@ -862,6 +862,7 @@ const contractSignedChange = source("contract_signed_change", "已签合同补�
     applicant: str(row, "submittedByUserId"),
     handlers: people(str(contract, "ownerUserId")),
     code: str(contract, "code") || str(contract, "name") || "补充协议",
+    amountCents: extractRowAmountCents({ amountDeltaYuan: row.amountDeltaYuan }),
     roles: ["contract_director"],
     scope: "global_or_project",
     pending: state === "pending_review",

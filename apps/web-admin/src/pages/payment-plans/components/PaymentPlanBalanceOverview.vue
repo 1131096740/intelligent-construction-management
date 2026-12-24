@@ -73,6 +73,10 @@ const riskSummaryAlerts = computed(() => {
     alerts.push(
       `施工企业留存资金扣本期表外计划后不足 ${formatPlanMoney(affiliateOverview.value.afterCurrentPlanCents)}`
     );
+  } else if (affiliateOverview.value?.comprehensiveInsufficient) {
+    alerts.push(
+      `施工企业留存资金扣除冻结及在途表外付款后预计不足 ${formatPlanMoney(affiliateOverview.value.comprehensiveAvailableCents)}`
+    );
   }
   return alerts;
 });
@@ -355,7 +359,9 @@ const showDetailPanels = computed(() => {
               {{
                 affiliateOverview.retainedFundsCents !== null
                   ? formatPlanMoney(affiliateOverview.retainedFundsCents)
-                  : "待补充"
+                  : affiliateOverview.isDataIncomplete
+                    ? "待核实"
+                    : "待补充"
               }}
             </dd>
           </div>
@@ -366,8 +372,17 @@ const showDetailPanels = computed(() => {
             </dd>
           </div>
           <div class="account-card__metric">
-            <dt>冻结 / 预留 / 争议金额</dt>
-            <dd class="jg-money">
+            <dt>施工企业冻结 / 项目级预留 / 项目级争议</dt>
+            <dd
+              v-if="affiliateOverview.isDataIncomplete && affiliateOverview.retainedFundsCents === null"
+              class="account-card__unknown"
+            >
+              待核实
+            </dd>
+            <dd
+              v-else
+              class="jg-money"
+            >
               {{ formatPlanMoney(affiliateOverview.frozenFundsCents, "¥0.00") }}
               / {{ formatPlanMoney(affiliateOverview.necessaryExpenseReserveCents, "¥0.00") }}
               / {{ formatPlanMoney(affiliateOverview.disputedFundsCents, "¥0.00") }}

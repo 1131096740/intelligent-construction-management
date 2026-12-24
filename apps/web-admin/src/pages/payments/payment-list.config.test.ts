@@ -208,6 +208,16 @@ describe("payment ledger page configuration", () => {
     ).toEqual(["payment-1"]);
   });
 
+  it("normalizes canonical English status drill-down tokens from finance reports", async () => {
+    const { normalizePaymentStatusQuery } = await import("./payment-list.config");
+    expect(normalizePaymentStatusQuery("paid")).toBe("已付款");
+    expect(normalizePaymentStatusQuery("partially_paid")).toBe("部分付款");
+    expect(normalizePaymentStatusQuery("approved_pending_payment")).toBe("已批待付");
+    expect(normalizePaymentStatusQuery("approval_pending")).toBe("审批中");
+    expect(normalizePaymentStatusQuery("已付款")).toBe("已付款");
+    expect(normalizePaymentStatusQuery("")).toBe("");
+  });
+
   it("derives stable select options from the returned ledger facts", () => {
     const options = paymentLedgerFilterOptions([
       paymentRow({ projectId: "project-b", project: "项目乙", settlementNo: "JS-002", approvalStatus: "审批中", paymentStatus: "未付款" }),

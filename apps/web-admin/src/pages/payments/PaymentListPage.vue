@@ -542,6 +542,7 @@ import {
   PAYMENT_LEDGER_COLUMN_DEFINITIONS,
   emptyPaymentLedgerFilters,
   formatPaymentDateTime,
+  normalizePaymentStatusQuery,
   paymentLedgerFilterOptions,
   paymentPaginationBlockReason,
   paymentRules,
@@ -639,11 +640,19 @@ const paymentTablePrefs = useTablePreferences<PaymentLedgerRow>({
 let lastAppliedPaymentSort: PersonalTableSort | null = paymentTablePrefs.sort.value
   ? { ...paymentTablePrefs.sort.value }
   : { ...DEFAULT_PAYMENT_LEDGER_SORT };
-const ledgerSummary = ref({
+const ledgerSummary = ref<{
+  formalRequestedAmountCents: string;
+  formalPaidAmountCents: string;
+  pendingApproval: number;
+  pendingPayment: number;
+  partiallyPaid?: number;
+  paid: number;
+}>({
   formalRequestedAmountCents: "0",
   formalPaidAmountCents: "0",
   pendingApproval: 0,
   pendingPayment: 0,
+  partiallyPaid: 0,
   paid: 0
 });
 const lifecycleSummary = ref({
@@ -1065,12 +1074,22 @@ watch(
   }
 );
 watch(
-  () => [route.query.projectId, route.query.project] as const,
-  ([projectIdQuery, legacyProjectQuery]) => {
+  () => [route.query.projectId, route.query.project, route.query.status, route.query.q] as const,
+  ([projectIdQuery, legacyProjectQuery, statusQuery, keywordQuery]) => {
     if (typeof projectIdQuery === "string" && projectIdQuery.trim()) {
       paymentFilters.projectId = projectIdQuery.trim();
     } else {
       applyRouteProjectFilter(legacyProjectQuery);
+    }
+    const normalizedStatus = normalizePaymentStatusQuery(
+      Array.isArray(statusQuery) ? statusQuery[0] : statusQuery
+    );
+    if (normalizedStatus && paymentFilters.status !== normalizedStatus) {
+      paymentFilters.status = normalizedStatus;
+    }
+    const rawKeyword = Array.isArray(keywordQuery) ? keywordQuery[0] : keywordQuery;
+    if (typeof rawKeyword === "string" && rawKeyword.trim() && paymentFilters.keyword !== rawKeyword.trim()) {
+      paymentFilters.keyword = rawKeyword.trim();
     }
   },
   { immediate: true }
@@ -1098,10 +1117,22 @@ onMounted(async () => {
       ? { ...returnPosition.sort }
       : { ...DEFAULT_PAYMENT_LEDGER_SORT };
     lifecycleMeta.value.page = returnPosition.page;
-  } else if (typeof route.query.projectId === "string" && route.query.projectId.trim()) {
-    paymentFilters.projectId = route.query.projectId.trim();
   } else {
-    applyRouteProjectFilter(route.query.project);
+    if (typeof route.query.projectId === "string" && route.query.projectId.trim()) {
+      paymentFilters.projectId = route.query.projectId.trim();
+    } else {
+      applyRouteProjectFilter(route.query.project);
+    }
+    const normalizedStatus = normalizePaymentStatusQuery(
+      Array.isArray(route.query.status) ? route.query.status[0] : route.query.status
+    );
+    if (normalizedStatus) {
+      paymentFilters.status = normalizedStatus;
+    }
+    const rawQ = Array.isArray(route.query.q) ? route.query.q[0] : route.query.q;
+    if (typeof rawQ === "string" && rawQ.trim()) {
+      paymentFilters.keyword = rawQ.trim();
+    }
   }
   void loadPaymentLedger();
 });

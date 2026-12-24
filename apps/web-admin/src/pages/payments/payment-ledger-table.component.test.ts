@@ -551,5 +551,22 @@ describe("PaymentListPage & RegisteredPaymentExecutionPanel table refactor", () 
     );
     expect(legacy.router.currentRoute.value.query.projectId).toBe("proj-1");
     expect(legacy.html).toContain("project=proj-1");
+
+    // Finance-report drill-down with ?status=paid&q=混凝土
+    await renderComponent(
+      PaymentListPage,
+      ["finance_director"],
+      "/付款管理?projectId=proj-1&status=paid&q=混凝土"
+    );
+    expect(mocks.fetchPaymentLifecycleLedger).toHaveBeenLastCalledWith(
+      "formal_ledger",
+      1,
+      20,
+      expect.objectContaining({
+        projectId: "proj-1",
+        status: "已付款",
+        keyword: "混凝土"
+      })
+    );
   });
 });

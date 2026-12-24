@@ -897,4 +897,109 @@ describe("PaymentCorrectionService capacity enforcement (#511)", () => {
       })
     ).rejects.toThrow("已存在在途或已完成的公司间归还互转");
   });
+
+  it("does not wrongly reduce company advance when downward correction reverses an outbound-loan offset and net cash increases, and only reduces by net cash decrease when cash actually drops", async () => {
+    const paymentFinancialFunding = await import("./payment-financial-funding");
+    const appendFundingSpy = jest
+      .spyOn(paymentFinancialFunding, "appendPaymentFinancialFunding")
+      .mockResolvedValue({ registrationId: "reg-corr-1" } as never);
+
+    try {
+      const buildMixedOffsetFixture = () => {
+        const createdAdjustments: Array<Record<string, unknown>> = [];
+        const f = createFixture({
+          payment: { approvedAmountCents: 10_000_000n, paidAmountCents: 10_000_000n },
+          execution: { amountCents: 10_000_000n } // 2,000,000 cash + 8,000,000 outbound-loan offset
+        });
+        // Enable non-opening registered funding so effectiveCashDeltaCents is computed from cashPaidCents
+        (f.tx as Record<string, unknown>).registeredPaymentFunding = {
+          findUnique: jest.fn().mockResolvedValue({
+            accountId: "acc-1",
+            openingTreatment: "post_opening",
+            balanceRegistrationId: "reg-1",
+            actualPayerKind: "participating_company",
+            actualPayerSnapshot: { name: "甲公司" }
+          })
+        };
+        // Confirmed outbound-loan offset record: 2,000,000 cash + 8,000,000 offset
+        (f.tx as Record<string, unknown>).paymentExecutionOutboundLoanOffset = {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "offset-1",
+            code: "OFS-001",
+            counterpartyKey: "cp-1",
+            paymentExecutionId: "exec-1",
+            status: "confirmed",
+            cashPaidCents: 2_000_000n,
+            offsetAmountCents: 8_000_000n
+          }),
+          update: jest.fn().mockResolvedValue({ id: "offset-1", status: "reversed" })
+        };
+        (f.tx as Record<string, unknown>).registeredPaymentProjectAdvance = {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "adv-1",
+            executionId: "exec-1",
+            projectId: "proj-1",
+            creditorCompanyId: "comp-creditor",
+            amountCents: 2_000_000n
+          })
+        };
+        (f.tx as Record<string, unknown>).registeredPaymentProjectAdvanceAdjustment = {
+          aggregate: jest.fn().mockResolvedValue({ _sum: { amountCents: 0n } }),
+          create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
+            createdAdjustments.push(data);
+            return data;
+          })
+        };
+        (f.tx as Record<string, unknown>).interEntityRelationshipEntry = {
+          findFirst: jest.fn().mockResolvedValue(null),
+          findMany: jest.fn().mockResolvedValue([]),
+          aggregate: jest.fn().mockResolvedValue({ _sum: { amountCents: 0n } })
+        };
+        (f.tx as Record<string, unknown>).registeredPrincipalReturnApplication = {
+          findMany: jest.fn().mockResolvedValue([])
+        };
+
+        return { f, createdAdjustments };
+      };
+
+      // Case 1: Correct 100k -> 60k (amountDelta = -40k), offset 80k reversed => cash increases from 20k to 60k (effectiveCashDelta = +40k >= 0)
+      // MUST NOT reduce company advance!
+      const case1 = buildMixedOffsetFixture();
+      const req1 = await case1.f.service.request("pay-1", "exec-1", "staff-1", {
+        correctedAmountCents: "6000000",
+        correctedPaidAt: "2026-11-02",
+        correctionReason: "冲销抵扣后调减至6万",
+        idempotencyKey: "req-offset-inc-cash"
+      });
+      const conf1 = await case1.f.service.confirm(req1.correctionId, "dir-1", {
+        confirmationPassword: "ok",
+        idempotencyKey: "conf-offset-inc-cash"
+      });
+      expect(conf1.status).toBe("confirmed");
+      expect(case1.createdAdjustments).toHaveLength(0);
+
+      // Case 2: Correct 100k -> 10k (amountDelta = -90k), offset 80k reversed => cash decreases from 20k to 10k (effectiveCashDelta = -10k < 0)
+      // MUST reduce company advance by ONLY 10k (1,000,000 cents), NOT 90k!
+      const case2 = buildMixedOffsetFixture();
+      const req2 = await case2.f.service.request("pay-1", "exec-1", "staff-1", {
+        correctedAmountCents: "1000000",
+        correctedPaidAt: "2026-11-02",
+        correctionReason: "冲销抵扣后调减至1万",
+        idempotencyKey: "req-offset-dec-cash"
+      });
+      const conf2 = await case2.f.service.confirm(req2.correctionId, "dir-1", {
+        confirmationPassword: "ok",
+        idempotencyKey: "conf-offset-dec-cash"
+      });
+      expect(conf2.status).toBe("confirmed");
+      expect(case2.createdAdjustments).toHaveLength(1);
+      expect(case2.createdAdjustments[0]).toMatchObject({
+        executionId: "exec-1",
+        sourceType: "payment_correction",
+        amountCents: 1_000_000n
+      });
+    } finally {
+      appendFundingSpy.mockRestore();
+    }
+  });
 });

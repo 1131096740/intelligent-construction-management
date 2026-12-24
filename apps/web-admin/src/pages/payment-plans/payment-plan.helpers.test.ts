@@ -374,5 +374,60 @@ describe("payment-plan.helpers", () => {
       status: "ok",
       blocking: false
     });
+
+    // Uncapped contract_advance is NOT bypassed; when maxPayableCents is 0 it must block to match backend
+    const uncappedAdvance = createEditableLineFromOurCompanyCandidate({
+      contractId: "c-adv-open",
+      contractVersionId: "cv-adv-open",
+      code: "HT-OPEN-ADV",
+      name: "敞口材料合同",
+      contractTypeKey: "material_purchase",
+      payeeName: "材料商",
+      defaultSourceType: "contract_advance",
+      allowedSourceTypes: ["contract_advance"],
+      defaultPayerAccountScopeKey: "company:co-1",
+      contractAmountCents: "0",
+      settledAmountCents: "0",
+      paidAmountCents: "0",
+      inTransitAmountCents: "0",
+      maxPayableCents: "0",
+      isUncapped: true,
+      advance30PercentLimitCents: null,
+      latestSettlementSummary: null,
+      paymentAgreementText: null,
+      requiresMatterAndExplanation: true,
+      ineligibleReason: null
+    });
+    uncappedAdvance.requestedAmountCents = "10000";
+    expect(evaluateEditableLineCapacity(uncappedAdvance)).toMatchObject({
+      status: "ineligible_or_zero",
+      blocking: true
+    });
+
+    // Affiliate comprehensive available deducts only construction-enterprise restrictions (frozen + approved pending + other plans), not project-level reserve/disputed
+    const affMetrics = computeAffiliateOverviewMetrics(
+      {
+        balanceVisibility: "affiliate_only",
+        accountBalances: null,
+        affiliateFunds: {
+          constructionEnterpriseName: "合作施工企业",
+          retainedFundsCents: "100000",
+          frozenFundsCents: "30000",
+          necessaryExpenseReserveCents: "40000",
+          disputedFundsCents: "20000",
+          existingApprovedPendingCents: "25000",
+          otherInApprovalPlansCents: "10000",
+          isDataIncomplete: false,
+          incompleteNotice: null
+        }
+      },
+      false,
+      "40000",
+      1
+    );
+    // 100,000 - 40,000(plan) - 30,000(frozen) - 25,000(existing) - 10,000(other) = -5,000
+    expect(affMetrics?.comprehensiveAvailableCents).toBe("-5000");
+    expect(affMetrics?.comprehensiveInsufficient).toBe(true);
+    expect(affMetrics?.projectLockedFundsCents).toBe("60000");
   });
 });

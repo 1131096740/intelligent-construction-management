@@ -1726,5 +1726,177 @@ describe("PaymentPlan core rules, SoD, balance redaction, and lifecycle", () => 
         )
       ).rejects.toThrow("目标项目不存在或已停用");
     });
+
+    it("checks each settlementId independently when a plan references two settlements on the same contract, and scopes sumOwnPendingCentsForContract by sourceType", async () => {
+      const validSha256 = "a".repeat(64);
+      const tx = {
+        paymentPlan: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "plan-multi-s",
+            code: "ZJJH-20261224-001",
+            projectId,
+            status: "in_approval",
+            currentApprovalInstanceId: "inst-multi-s",
+            project: { id: projectId, name: "测试项目", contractingMode: "self_operated" },
+            items: [
+              {
+                id: "item-1",
+                lineNo: 1,
+                paymentSubjectType: "our_company",
+                sourceType: "settlement",
+                contractId: "c-1",
+                contractVersionId: "cv-1",
+                settlementId: "s-1",
+                contractNameSnapshot: "分包合同",
+                plannedPayerAccountScopeKey: `company:${companyAId}`,
+                requestedAmountCents: 100_000n,
+                paymentRequestId: "pr-s1"
+              },
+              {
+                id: "item-2",
+                lineNo: 2,
+                paymentSubjectType: "our_company",
+                sourceType: "settlement",
+                contractId: "c-1",
+                contractVersionId: "cv-1",
+                settlementId: "s-2",
+                contractNameSnapshot: "分包合同",
+                plannedPayerAccountScopeKey: `company:${companyAId}`,
+                requestedAmountCents: 200_000n,
+                paymentRequestId: "pr-s2"
+              }
+            ]
+          }),
+          update: jest.fn()
+        },
+        approvalInstance: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: "inst-multi-s",
+            businessType: "project_fund_plan",
+            businessId: "plan-multi-s",
+            flowType: "payment_plan.approve",
+            status: "in_progress",
+            currentNodeIndex: 0,
+            frozenNodes: [
+              {
+                name: "董事长/总经理终审",
+                mode: "any",
+                roleKeys: ["chairman", "general_manager"],
+                protocolVersion: 1,
+                executionMode: "serial",
+                candidatePolicy: "current_role_scope",
+                candidateUserIds: ["u-ch"],
+                candidateUserIdsByRole: { chairman: ["u-ch"] },
+                approvedRoleKeys: []
+              }
+            ],
+            applicantUserId: "u-applicant"
+          }),
+          update: jest.fn()
+        },
+        approvalDelegation: { findMany: jest.fn().mockResolvedValue([]) },
+        userPosition: {
+          findMany: jest.fn().mockResolvedValue([{ positionId: "pos-ch", projectId: null }])
+        },
+        position: {
+          findMany: jest.fn().mockResolvedValue([{ id: "pos-ch", key: "chairman" }])
+        },
+        projectMember: { findMany: jest.fn().mockResolvedValue([]) },
+        user: {
+          findMany: jest.fn().mockResolvedValue([{ id: "u-ch", isActive: true }]),
+          findUnique: jest.fn().mockResolvedValue({ id: "u-ch", name: "董事长" })
+        },
+        approvalActionLog: { create: jest.fn(), findMany: jest.fn().mockResolvedValue([]) },
+        project: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: projectId,
+            name: "测试项目",
+            contractingMode: "self_operated",
+            isActive: true
+          })
+        },
+        companyEntity: {
+          findMany: jest.fn().mockResolvedValue([{ id: companyAId, name: "建工总公司", isActive: true }])
+        },
+        contract: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "c-1",
+            projectId,
+            name: "分包合同",
+            contractTypeKey: "labor_subcontract",
+            voidedAt: null
+          })
+        },
+        contractVersion: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: "cv-1",
+            contractId: "c-1",
+            status: "effective",
+            signingSubjectType: "our_company",
+            companyEntityIdSnapshot: companyAId,
+            amountCents: 500_000n,
+            amountLimitType: "capped"
+          })
+        },
+        contractTakeover: { findFirst: jest.fn().mockResolvedValue(null), findUnique: jest.fn().mockResolvedValue(null) },
+        paymentTermsVersion: { findFirst: jest.fn().mockResolvedValue({ id: "ptv-1", status: "effective" }) },
+        settlement: {
+          findUnique: jest.fn().mockImplementation(async ({ where }: { where: { id: string } }) => {
+            if (where.id === "s-1") {
+              return { id: "s-1", contractId: "c-1", status: "effective", payableAmountCents: 300_000n, paidAmountCents: 0n };
+            }
+            // s-2 only has 50,000 remaining, while item-2 requests 200,000!
+            return { id: "s-2", contractId: "c-1", status: "effective", payableAmountCents: 150_000n, paidAmountCents: 100_000n };
+          })
+        },
+        paymentRequest: { findMany: jest.fn().mockResolvedValue([]), update: jest.fn() },
+        projectProxyPayment: { findMany: jest.fn().mockResolvedValue([]) },
+        contractProxyExecution: { findMany: jest.fn().mockResolvedValue([]) },
+        paymentExecutionAllocation: { findMany: jest.fn().mockResolvedValue([]) },
+        $queryRaw: jest.fn().mockImplementation((sqlObj: { strings?: string[] }) => {
+          const text = (sqlObj?.strings ?? []).join("");
+          if (text.includes('FROM "User"')) return Promise.resolve([{ id: "u-ch", isActive: true, name: "董事长" }]);
+          if (text.includes('FROM "HandwrittenSignatureVersion"')) return Promise.resolve([{ id: "sig-v1", fileId: "sig-f1", contentSha256: validSha256 }]);
+          if (text.includes('FROM "FileObject"')) return Promise.resolve([{ id: "sig-f1", contentSha256: validSha256, storageStatus: "active" }]);
+          return Promise.resolve([]);
+        })
+      };
+
+      const prisma = { $transaction: jest.fn(async (cb: (client: unknown) => Promise<unknown>) => cb(tx)) };
+      const balanceService = new PaymentPlanBalanceService(prisma as never);
+      const service = new PaymentPlanService(
+        prisma as never,
+        { effectiveRoleKeys: jest.fn().mockResolvedValue(["chairman"]) } as never,
+        { allocateDaily: jest.fn() } as never,
+        { record: jest.fn() } as never,
+        { confirmPassword: jest.fn() } as never,
+        balanceService
+      );
+
+      await expect(service.approve("plan-multi-s", {}, "u-ch")).rejects.toThrow("第 2 行（分包合同）超过结算可付余额");
+
+      // Also verify sumOwnPendingCentsForContract isolates by sourceType
+      const ownPending = (
+        service as unknown as {
+          sumOwnPendingCentsForContract: (
+            t: unknown,
+            ids: ReadonlySet<string>,
+            items: Array<{ contractId: string; sourceType: string; paymentRequestId: string; requestedAmountCents: bigint }>,
+            contractId: string,
+            sourceType?: string
+          ) => bigint;
+        }
+      ).sumOwnPendingCentsForContract(
+        tx,
+        new Set(["pr-adv", "pr-ss"]),
+        [
+          { contractId: "c-1", sourceType: "contract_advance", paymentRequestId: "pr-adv", requestedAmountCents: 100_000n },
+          { contractId: "c-1", sourceType: "signed_settlement", paymentRequestId: "pr-ss", requestedAmountCents: 50_000n }
+        ],
+        "c-1",
+        "signed_settlement"
+      );
+      expect(ownPending).toBe(50_000n);
+    });
   });
 });

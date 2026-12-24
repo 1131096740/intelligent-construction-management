@@ -44,6 +44,7 @@ import {
   type NormalizedLedgerExportQuery
 } from "../core-flow/ledger-export-query";
 import { contractProxyPaidForContract } from "../contract-ledger/contract-proxy-capacity";
+import { loadConvertedTemporaryAdvanceForContract } from "../temporary-contract-advance/temporary-contract-advance-capacity";
 import { resolveContractPaymentAgreementText } from "../contract/contract-payment-agreement";
 import {
   chinaDateOnly,
@@ -595,6 +596,7 @@ export class PaymentReadService {
           historicalInitialSettlementId: string | null;
           historicalPaidCents?: bigint | null;
           historicalAdvancePaidCents?: bigint | null;
+          historicalAdvanceDeductedCents?: bigint | null;
           historicalProxyPaidCents?: bigint | null;
           activatedAt: Date | null;
           createdAt?: Date;
@@ -647,6 +649,7 @@ export class PaymentReadService {
             historicalInitialSettlementId: true,
             historicalPaidCents: true,
             historicalAdvancePaidCents: true,
+            historicalAdvanceDeductedCents: true,
             historicalProxyPaidCents: true,
             activatedAt: true,
             createdAt: true
@@ -1357,8 +1360,11 @@ export class PaymentReadService {
         return [];
       }
       const paidCents = BigInt(takeover.historicalPaidCents ?? 0n);
-      const advancePaidCents =
-        takeover.takeoverLevel === "NONE" ? 0n : BigInt(takeover.historicalAdvancePaidCents ?? 0n);
+      const advancePaidCents = historicalAdvancePaymentBasis({
+        takeoverLevel: takeover.takeoverLevel,
+        historicalAdvancePaidCents: BigInt(takeover.historicalAdvancePaidCents ?? 0n),
+        historicalAdvanceDeductedCents: BigInt(takeover.historicalAdvanceDeductedCents ?? 0n)
+      }).advanceOutsidePaidTotalCents;
       const proxyPaidCents = BigInt(takeover.historicalProxyPaidCents ?? 0n);
       const totalOpeningPaidCents = paidCents + advancePaidCents + proxyPaidCents;
       if (totalOpeningPaidCents <= 0n) return [];
@@ -1486,6 +1492,7 @@ export class PaymentReadService {
         ),
         pendingApproval: formalRows.filter((row) => row.approvalStatus === "审批中").length,
         pendingPayment: formalRows.filter((row) => row.paymentStatus === "已批待付").length,
+        partiallyPaid: formalRows.filter((row) => row.paymentStatus === "部分付款").length,
         paid: formalRows.filter((row) => row.paymentStatus === "已付款").length
       },
       filters: {
@@ -1572,6 +1579,22 @@ export class PaymentReadService {
       all: true,
       actorUserId
     });
+    const statusAliases: Record<string, string> = {
+      paid: "已付款",
+      partially_paid: "部分付款",
+      approved_pending_payment: "已批待付",
+      pending_payment: "已批待付",
+      approval_pending: "审批中",
+      pending_approval: "审批中",
+      in_approval: "审批中",
+      returned: "已退回",
+      returned_for_revision: "已退回",
+      rejected: "已退回"
+    };
+    const effectiveQuery =
+      query.status && statusAliases[query.status.trim().toLowerCase()]
+        ? { ...query, status: statusAliases[query.status.trim().toLowerCase()] }
+        : query;
     const rows = ledger.rows.filter((row) =>
       matchesLedgerExportQuery(
         {
@@ -1596,7 +1619,7 @@ export class PaymentReadService {
             "sourceLabel" in row ? row.sourceLabel : undefined
           ]
         },
-        query
+        effectiveQuery
       )
     );
     const effectiveSortField = query.sortField ?? "createdAt";
@@ -2854,7 +2877,8 @@ export class PaymentReadService {
       settlementArchiveFiles,
       paymentRequests,
       projectProxyPayments,
-      settlementContractVersions
+      settlementContractVersions,
+      convertedTemporaryAdvanceCents
     ] = await Promise.all([
       !textAgreement && paymentTermsVersionIds.length
         ? this.prisma.paymentTermsStage.findMany({
@@ -2930,7 +2954,11 @@ export class PaymentReadService {
             },
             select: { id: true, amountCents: true }
           })
-        : Promise.resolve([])
+        : Promise.resolve([]),
+      loadConvertedTemporaryAdvanceForContract(
+        this.prisma as unknown as Prisma.TransactionClient,
+        contract.id
+      )
     ]);
     const contractAmountCentsByVersionId = new Map(
       settlementContractVersions.map((version) => [
@@ -2986,6 +3014,7 @@ export class PaymentReadService {
       settlementArchiveFiles,
       paymentRequests: settlementPaymentRequests,
       proxyPaidAmountCents: proxyPaidCents,
+      convertedTemporaryAdvanceCents,
       contractAmountCents: dbMoneyToBigInt(contractVersion.amountCents, "合同金额"),
       contractAmountCentsByPaymentTermsVersionId,
       advancePaymentRequests,
@@ -3021,7 +3050,9 @@ export class PaymentReadService {
       stages: eligibleStages,
       paymentRequests,
       externalOccupancyCents:
-        proxyPaidCents + this.historicalConservativeOccupancyCents(historicalBalance)
+        proxyPaidCents +
+        convertedTemporaryAdvanceCents +
+        this.historicalConservativeOccupancyCents(historicalBalance)
     });
     const genericContractRemainingCents = directContractAmountCents - genericStageCapacity.contractOccupiedCents;
     const settlementById = new Map(settlements.map((settlement) => [settlement.id, settlement]));

@@ -498,7 +498,7 @@ export class ContractDiffService {
           changed: latest.beforeAmountYuan !== latest.afterAmountYuan,
           deltaText:
             Number(latest.deltaAmountYuan) !== 0
-              ? `${Number(latest.deltaAmountYuan) > 0 ? "+" : ""}¥${latest.deltaAmountYuan}${
+              ? `${Number(latest.deltaAmountYuan) > 0 ? "+" : "-"}¥${latest.deltaAmountYuan.replace(/^[+-]/, "")}${
                   latest.deltaPercent !== null
                     ? ` (${latest.deltaPercent > 0 ? "+" : ""}${latest.deltaPercent.toFixed(2)}%)`
                     : ""

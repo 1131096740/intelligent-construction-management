@@ -11,6 +11,7 @@ import {
 } from "@jiangkong/shared-domain";
 import { PrismaService } from "../database/prisma.service";
 import { runReadOnlyTransaction } from "../database/serializable-transaction";
+import { formatMoneyCentsAsYuan } from "../money/decimal-money";
 import { availableRegisteredBalance } from "../payment/registered-payment-funding";
 import { OperatingProjectionService } from "../operating-projection/operating-projection.service";
 
@@ -20,6 +21,16 @@ function decimalYuanToCents(value: Prisma.Decimal | null | undefined): string | 
     .mul(100)
     .toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP)
     .toFixed(0);
+}
+
+function decimalYuanToCentsBigInt(value: Prisma.Decimal | null | undefined): bigint {
+  if (value === null || value === undefined) return 0n;
+  return BigInt(
+    value
+      .mul(100)
+      .toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP)
+      .toFixed(0)
+  );
 }
 
 @Injectable()
@@ -156,7 +167,17 @@ export class PaymentPlanBalanceService {
     const payerAccounts = await this.listActivePayerAccounts(tx);
     const scopeKeys = payerAccounts.map((a) => a.scopeKey);
 
-    const [registeredAccounts, pendingPayments, otherInApprovalItems] = await Promise.all([
+    const [
+      registeredAccounts,
+      pendingPayments,
+      otherInApprovalItems,
+      pendingSpotPayments,
+      pendingExpenseClaims,
+      pendingPrincipalReturns,
+      pendingOutboundLoans,
+      pendingCompanyTransfers,
+      pendingRegisteredTransfers
+    ] = await Promise.all([
       tx.registeredFundAccount.findMany({
         where: { scopeKey: { in: scopeKeys } },
         include: {
@@ -196,7 +217,110 @@ export class PaymentPlanBalanceService {
           plannedPayerAccountScopeKey: true,
           requestedAmountCents: true
         }
-      })
+      }),
+      typeof tx.spotProcurementPayment?.findMany === "function"
+        ? tx.spotProcurementPayment.findMany({
+            where: {
+              invalidatedAt: null,
+              status: { in: ["approved_pending_payment", "partially_paid"] }
+            },
+            select: {
+              payerAccountKind: true,
+              payerCompanyEntityId: true,
+              companyPaymentAmountCents: true,
+              canceledCompanyPaymentAmountCents: true,
+              paidAmountCents: true
+            }
+          })
+        : Promise.resolve([]),
+      typeof tx.expenseClaim?.findMany === "function"
+        ? tx.expenseClaim.findMany({
+            where: {
+              voidedAt: null,
+              OR: [
+                {
+                  claimType: { in: ["reimbursement", "incidental_expense"] },
+                  status: { in: ["approved_pending_payment", "partially_paid"] }
+                },
+                {
+                  claimType: "loan",
+                  status: { in: ["approved_pending_disbursement", "partially_disbursed"] }
+                }
+              ]
+            },
+            select: {
+              claimType: true,
+              paymentSubject: true,
+              loanFundingChannel: true,
+              paymentSubjectCompanyEntityId: true,
+              companyEntityId: true,
+              requestedAmountCents: true,
+              companyPayableAmountCents: true,
+              fundedAmountCents: true
+            }
+          })
+        : Promise.resolve([]),
+      typeof tx.registeredPrincipalReturnApplication?.findMany === "function"
+        ? tx.registeredPrincipalReturnApplication.findMany({
+            where: {
+              status: { in: ["approved", "partially_paid"] }
+            },
+            select: {
+              requestedYuan: true,
+              approvedYuan: true,
+              paidYuan: true,
+              payments: {
+                where: { status: "confirmed", reversedAt: null },
+                orderBy: { createdAt: "desc" },
+                take: 1,
+                select: { scopeKey: true }
+              }
+            }
+          })
+        : Promise.resolve([]),
+      typeof tx.outboundLoan?.findMany === "function"
+        ? tx.outboundLoan.findMany({
+            where: {
+              status: { in: ["approved_pending_disbursement", "partially_disbursed"] }
+            },
+            select: {
+              scopeKey: true,
+              fundingChannel: true,
+              preferredFundingChannel: true,
+              companyEntityId: true,
+              amountYuan: true,
+              disbursedYuan: true
+            }
+          })
+        : Promise.resolve([]),
+      typeof tx.companyTransfer?.findMany === "function"
+        ? tx.companyTransfer.findMany({
+            where: {
+              status: "approved"
+            },
+            select: {
+              sourceCompanyId: true,
+              amountCents: true,
+              registeredExecutions: {
+                where: { status: "confirmed", reversedAt: null },
+                select: { amountCents: true }
+              }
+            }
+          })
+        : Promise.resolve([]),
+      typeof tx.registeredFundTransfer?.findMany === "function"
+        ? tx.registeredFundTransfer.findMany({
+            where: {
+              status: "pending"
+            },
+            select: {
+              amountYuan: true,
+              sourceAccount: {
+                select: { scopeKey: true }
+              }
+            }
+          })
+        : Promise.resolve([])
     ]);
 
     const standaloneVersionIds = [
@@ -220,6 +344,21 @@ export class PaymentPlanBalanceService {
 
     const existingApprovedPendingByScope = new Map<string, bigint>();
     const standaloneAttributedScopes = new Set<string>();
+    const nonContractAttributedScopes = new Set<string>();
+    let unattributedNonContractPendingCents = 0n;
+
+    const addNonContractPending = (scopeKey: string | null, remaining: bigint) => {
+      if (remaining <= 0n) return;
+      if (!scopeKey) {
+        unattributedNonContractPendingCents += remaining;
+        return;
+      }
+      nonContractAttributedScopes.add(scopeKey);
+      existingApprovedPendingByScope.set(
+        scopeKey,
+        (existingApprovedPendingByScope.get(scopeKey) ?? 0n) + remaining
+      );
+    };
 
     for (const payment of pendingPayments) {
       const target = payment.approvedAmountCents ?? payment.requestedAmountCents;
@@ -239,6 +378,75 @@ export class PaymentPlanBalanceService {
         scopeKey,
         (existingApprovedPendingByScope.get(scopeKey) ?? 0n) + remaining
       );
+    }
+
+    for (const spot of pendingSpotPayments) {
+      const remaining =
+        spot.companyPaymentAmountCents -
+        spot.canceledCompanyPaymentAmountCents -
+        spot.paidAmountCents;
+      const scopeKey =
+        spot.payerAccountKind === "public_cash"
+          ? "public_cash"
+          : spot.payerCompanyEntityId
+            ? `company:${spot.payerCompanyEntityId}`
+            : null;
+      addNonContractPending(scopeKey, remaining);
+    }
+
+    for (const claim of pendingExpenseClaims) {
+      const target =
+        claim.claimType === "loan" ? claim.requestedAmountCents : claim.companyPayableAmountCents;
+      const remaining = target - claim.fundedAmountCents;
+      const isPublicCash =
+        claim.claimType === "loan"
+          ? claim.loanFundingChannel === "public_cash"
+          : claim.paymentSubject === "public_cash";
+      const companyId = claim.paymentSubjectCompanyEntityId ?? claim.companyEntityId;
+      const scopeKey = isPublicCash
+        ? "public_cash"
+        : companyId
+          ? `company:${companyId}`
+          : null;
+      addNonContractPending(scopeKey, remaining);
+    }
+
+    for (const app of pendingPrincipalReturns) {
+      const target = decimalYuanToCentsBigInt(app.approvedYuan ?? app.requestedYuan);
+      const paid = decimalYuanToCentsBigInt(app.paidYuan);
+      const remaining = target - paid;
+      const scopeKey = app.payments?.[0]?.scopeKey ?? null;
+      addNonContractPending(scopeKey, remaining);
+    }
+
+    for (const loan of pendingOutboundLoans) {
+      const remaining =
+        decimalYuanToCentsBigInt(loan.amountYuan) - decimalYuanToCentsBigInt(loan.disbursedYuan);
+      const channel = loan.fundingChannel ?? loan.preferredFundingChannel;
+      const scopeKey =
+        loan.scopeKey ||
+        (channel === "public_cash"
+          ? "public_cash"
+          : loan.companyEntityId
+            ? `company:${loan.companyEntityId}`
+            : null);
+      addNonContractPending(scopeKey, remaining);
+    }
+
+    for (const transfer of pendingCompanyTransfers) {
+      const executed = (transfer.registeredExecutions ?? []).reduce(
+        (sum, ex) => sum + ex.amountCents,
+        0n
+      );
+      const remaining = transfer.amountCents - executed;
+      const scopeKey = transfer.sourceCompanyId ? `company:${transfer.sourceCompanyId}` : null;
+      addNonContractPending(scopeKey, remaining);
+    }
+
+    for (const transfer of pendingRegisteredTransfers) {
+      const remaining = decimalYuanToCentsBigInt(transfer.amountYuan);
+      const scopeKey = transfer.sourceAccount?.scopeKey ?? null;
+      addNonContractPending(scopeKey, remaining);
     }
 
     const otherInApprovalByScope = new Map<string, bigint>();
@@ -282,6 +490,14 @@ export class PaymentPlanBalanceService {
       const caliberNotes: string[] = [];
       if (standaloneAttributedScopes.has(option.scopeKey)) {
         caliberNotes.push("含单笔已批待付按签约我方公司归集口径");
+      }
+      if (nonContractAttributedScopes.has(option.scopeKey)) {
+        caliberNotes.push("含零采/报销/员工借款/还本/出借/互转已批待付");
+      }
+      if (unattributedNonContractPendingCents > 0n) {
+        caliberNotes.push(
+          `另有未指定出款账户的非合同已批待付 ¥${formatMoneyCentsAsYuan(unattributedNonContractPendingCents)}`
+        );
       }
       if (hasPendingReview) {
         caliberNotes.push("存在待财务主管复核的余额更正记录");
@@ -387,6 +603,7 @@ export class PaymentPlanBalanceService {
     let necessaryExpenseReserveCents = "0";
     let disputedFundsCents = "0";
     let isDataIncomplete = false;
+    let projectionFailed = false;
 
     if (this.operatingProjection) {
       try {
@@ -402,6 +619,7 @@ export class PaymentPlanBalanceService {
           (agg.evidence?.gapFactCount ?? 0) > 0 || (agg.integrity?.notices?.length ?? 0) > 0;
       } catch {
         isDataIncomplete = true;
+        projectionFailed = true;
       }
     } else {
       isDataIncomplete = true;
@@ -416,7 +634,11 @@ export class PaymentPlanBalanceService {
       existingApprovedPendingCents: existingApprovedPendingCents.toString(),
       otherInApprovalPlansCents: otherInApprovalPlansCents.toString(),
       isDataIncomplete,
-      incompleteNotice: isDataIncomplete ? "资料待补充，仅含已确认口径" : null
+      incompleteNotice: projectionFailed
+        ? "留存及锁死资金暂未读取，待核实"
+        : isDataIncomplete
+          ? "资料待补充，仅含已确认口径"
+          : null
     };
   }
 }

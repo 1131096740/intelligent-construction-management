@@ -4096,4 +4096,151 @@ describe("PaymentReadService", () => {
     expect(resubmittedDetail.withdrawApprovalContext).toEqual({ expectedApprovalInstanceId: "serial-round-2" });
     expect(resubmittedDetail.availableActions.find((a) => a.key === "withdraw_approval")?.enabled).toBe(true);
   });
+
+  it("deducts historicalAdvanceDeductedCents in simpleOpeningPaidRows, returns statistics.partiallyPaid, resolves English status alias, and deducts convertedTemporaryAdvanceCents in getContractApplication", async () => {
+    const activatedAt = new Date("2026-12-01T00:00:00.000Z");
+    const prisma = {
+      paymentRequest: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "pr-part-1",
+            projectId: "proj-1",
+            contractId: "c-1",
+            contractVersionId: "cv-1",
+            settlementId: null,
+            signedSettlementId: null,
+            paymentTermsVersionId: "ptv-1",
+            paymentPlanId: null,
+            sourceType: "contract_due",
+            code: "FK-PART-001",
+            status: "partially_paid",
+            requestedAmountCents: 100_000n,
+            approvedAmountCents: 100_000n,
+            paidAmountCents: 40_000n,
+            paymentMatter: "进度款",
+            createdAt: activatedAt,
+            updatedAt: activatedAt
+          }
+        ])
+      },
+      contractTakeover: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "tk-open-1",
+            projectId: "proj-1",
+            contractId: "c-1",
+            contractVersionId: "cv-1",
+            takeoverStatus: "confirmed",
+            takeoverLevel: "A",
+            historicalInitialSettlementId: null,
+            historicalPaidCents: 50_000n,
+            historicalAdvancePaidCents: 40_000n,
+            historicalAdvanceDeductedCents: 30_000n,
+            historicalProxyPaidCents: 5_000n,
+            activatedAt,
+            createdAt: activatedAt
+          }
+        ]),
+        findFirst: jest.fn().mockResolvedValue(null)
+      },
+      contractTakeoverHistoricalPayment: { findMany: jest.fn().mockResolvedValue([]) },
+      contractTakeoverHistoricalPaymentVoucher: { findMany: jest.fn().mockResolvedValue([]) },
+      project: {
+        findMany: jest.fn().mockResolvedValue([{ id: "proj-1", name: "测试项目" }]),
+        findUnique: jest.fn().mockResolvedValue({ id: "proj-1", name: "测试项目" })
+      },
+      contract: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "c-1",
+            projectId: "proj-1",
+            code: "HT-001",
+            name: "测试合同",
+            counterparty: "测试乙方",
+            companyEntityName: "测试甲方",
+            voidedAt: null
+          }
+        ]),
+        findUnique: jest.fn().mockResolvedValue({
+          id: "c-1",
+          projectId: "proj-1",
+          code: "HT-001",
+          temporaryCode: null,
+          name: "测试合同",
+          contractTypeKey: "generic_contract"
+        })
+      },
+      contractVersion: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "cv-1",
+            contractId: "c-1",
+            signingSubjectType: "our_company",
+            companyEntityNameSnapshot: "测试甲方",
+            affiliateNameSnapshot: null,
+            draftData: null
+          }
+        ]),
+        findUnique: jest.fn().mockResolvedValue({
+          id: "cv-1",
+          contractId: "c-1",
+          versionNo: 1,
+          status: "effective",
+          amountCents: 100_000n,
+          amountLimitType: "capped",
+          effectiveAt: activatedAt,
+          settlementMode: "direct_payment",
+          settlementModeConfirmedAt: activatedAt
+        })
+      },
+      settlement: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentExecution: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentExecutionRefund: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentExecutionCorrection: { findMany: jest.fn().mockResolvedValue([]) },
+      user: { findMany: jest.fn().mockResolvedValue([]) },
+      approvalInstance: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentPlan: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentPlanItem: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentTermsVersion: {
+        findMany: jest.fn().mockResolvedValue([{ id: "ptv-1", originalText: "按约定直接付款" }])
+      },
+      paymentTermsStage: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        findMany: jest.fn().mockResolvedValue([])
+      },
+      projectProxyPayment: { findMany: jest.fn().mockResolvedValue([]) },
+      contractProxyExecution: { findMany: jest.fn().mockResolvedValue([]) },
+      temporaryContractAdvanceContractConversion: {
+        findMany: jest.fn().mockResolvedValue([{ amountCents: 35_000n }])
+      },
+      contractSignedChange: { findMany: jest.fn().mockResolvedValue([]) },
+      contractPartySnapshot: { findMany: jest.fn().mockResolvedValue([]) }
+    };
+    const visibility = {
+      effectiveRoleKeys: jest.fn().mockResolvedValue(["finance_director"]),
+      visibleProjectIds: jest.fn().mockResolvedValue(["proj-1"])
+    };
+    const service = new PaymentReadService(withSignedAgreementLookup(prisma), visibility as never);
+
+    // 1. simpleOpeningPaidRows: 50,000 + (40,000 - 30,000) + 5,000 = 65,000 (not 95,000!)
+    const ledger = await service.listLedger({ view: "formal_ledger" }, ["proj-1"], "u-fin");
+    const openingRow = ledger.rows.find((row) => row.id === "simple-opening-paid:tk-open-1");
+    expect(openingRow?.requestedAmountCents).toBe("65000");
+    expect(openingRow?.paidAmountCents).toBe("65000");
+    expect(ledger.statistics.partiallyPaid).toBe(1);
+
+    // 2. English status alias "paid" filters to "已付款" rows (matches openingRow, excludes partially_paid)
+    const paidOnly = await service.listLedger(
+      { view: "formal_ledger", status: "paid" },
+      ["proj-1"],
+      "u-fin"
+    );
+    expect(paidOnly.rows.map((r) => r.id)).toEqual(["simple-opening-paid:tk-open-1"]);
+
+    // 3. getContractApplication deducts convertedTemporaryAdvanceCents (35,000)
+    prisma.paymentRequest.findMany.mockResolvedValueOnce([]);
+    const appPreview = await service.getContractApplication("cv-1", "2026-12-05");
+    expect(appPreview.genericContractCapacity?.contractOccupiedCents).toBe("35000");
+    expect(appPreview.genericContractCapacity?.contractRemainingCents).toBe("65000");
+  });
 });

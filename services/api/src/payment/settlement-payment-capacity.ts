@@ -328,6 +328,7 @@ export function calculateContractDuePaymentCapacity(input: {
   settlementArchiveFiles: readonly ContractDueSettlementArchiveFile[];
   paymentRequests: readonly ContractDuePaymentRequest[];
   proxyPaidAmountCents?: bigint;
+  convertedTemporaryAdvanceCents?: bigint;
   contractAmountCents?: bigint;
   contractAmountCentsByPaymentTermsVersionId?: Readonly<Record<string, bigint>>;
   advancePaymentRequests?: readonly ContractAdvancePaymentRequest[];
@@ -343,6 +344,7 @@ export function calculateContractDuePaymentCapacityBigInt(input: {
   settlementArchiveFiles: readonly ContractDueSettlementArchiveFile[];
   paymentRequests: readonly ContractDuePaymentRequest[];
   proxyPaidAmountCents?: bigint;
+  convertedTemporaryAdvanceCents?: bigint;
   contractAmountCents?: bigint;
   contractAmountCentsByPaymentTermsVersionId?: Readonly<Record<string, bigint>>;
   advancePaymentRequests?: readonly ContractAdvancePaymentRequest[];
@@ -455,6 +457,7 @@ export function calculateContractDuePaymentCapacityBigInt(input: {
   const occupiedCents =
     actualPaidAmountCents +
     dbMoneyToBigInt(input.proxyPaidAmountCents ?? 0n, "项目代付金额") +
+    dbMoneyToBigInt(input.convertedTemporaryAdvanceCents ?? 0n, "已转正暂付款金额") +
     outstandingPaymentCents +
     historicalOccupiedCents(capacityHistoricalBalance, input.paymentTermsStages);
   const remainingCents = duePayableCents - occupiedCents - advanceDeductionCents;
@@ -488,6 +491,7 @@ export function buildContractPaymentApplicationPreview(input: {
   settlementArchiveFiles: readonly ContractDueSettlementArchiveFile[];
   paymentRequests: readonly ContractDuePaymentRequest[];
   proxyPaidAmountCents?: bigint;
+  convertedTemporaryAdvanceCents?: bigint;
   contractAmountCents?: bigint;
   contractAmountCentsByPaymentTermsVersionId?: Readonly<Record<string, bigint>>;
   advancePaymentRequests?: readonly ContractAdvancePaymentRequest[];
@@ -841,8 +845,12 @@ export function calculateContractAdvancePaymentCapacityBigInt(input: {
     (total, payment) => total + outstandingPaymentRequestCents(payment),
     0n
   );
+  const netHistoricalAdvanceCents = maxBigInt(
+    historicalBalance.advancePaidCents - historicalBalance.advanceDeductedCents,
+    0n
+  );
   const historicalAdvanceOccupancyCents =
-    historicalBalance.advancePaidCents +
+    netHistoricalAdvanceCents +
     historicalBalance.approvalPendingPaymentCents +
     historicalBalance.approvedPendingPaymentCents +
     historicalBalance.otherConfirmedOccupancyCents;

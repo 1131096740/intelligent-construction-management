@@ -1566,5 +1566,33 @@ describe('驳回/退回节点与未审批候选人展示口径', () => {
       submittedAt: submittedAt.toISOString(),
       resultLabel: '已驳回'
     });
+
+    // 项目资金计划：审批流金额必须合并我方与施工企业总额（不丢弃 affiliateTotalCents）
+    instance.businessType = 'project_fund_plan';
+    instance.businessId = 'plan-both-1';
+    instance.status = 'in_progress';
+    (db as Record<string, unknown>).paymentPlan = {
+      findUnique: jest.fn(async () => ({
+        projectId: 'project-1',
+        code: 'ZJJH-2026-01',
+        status: 'in_approval',
+        currentApprovalInstanceId: 'flow',
+        title: '双板块资金计划',
+        periodStartDate: '2026-12-01',
+        periodEndDate: '2026-12-07',
+        ourCompanyTotalCents: 120_000n,
+        affiliateTotalCents: 80_000n,
+        itemCount: 3,
+        createdByUserId: 'owner',
+        submittedByUserId: 'owner',
+        submittedAt,
+        createdAt: submittedAt
+      }))
+    };
+    const planDetail = await service.detail('flow', 'owner');
+    expect(planDetail).toMatchObject({
+      amountCents: '200000',
+      amountText: '¥2,000.00'
+    });
   });
 });

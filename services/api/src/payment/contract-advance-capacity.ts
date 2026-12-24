@@ -57,7 +57,12 @@ export function readUncappedContractAdvanceLimitCents(
         ? draft.advanceLimitYuan
         : null;
   if (rawLimit !== null && Number.isFinite(rawLimit) && rawLimit > 0) {
-    return BigInt(Math.round(rawLimit * 100));
+    return BigInt(
+      new Prisma.Decimal(String(rawLimit))
+        .mul(100)
+        .toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP)
+        .toFixed(0)
+    );
   }
   return 0n;
 }

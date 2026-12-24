@@ -746,4 +746,16 @@ describe("审批中心统一清单行模型：状态精准化、代填区分、�
     expect(enriched[1]?.canWithdraw).toBe(false);
     expect(enriched[1]?.progressInstanceId).toBe("inst-blocked-2");
   });
+
+  it("ignores non-monetary text such as '共 15 条' and '第 2 次修订' in parseApprovalAmountSortValue", async () => {
+    const { parseApprovalAmountSortValue } = await import("./approval-center-view");
+    expect(parseApprovalAmountSortValue(null, "共 15 条")).toBeNull();
+    expect(parseApprovalAmountSortValue(null, "第 2 次修订")).toBeNull();
+    expect(parseApprovalAmountSortValue(null, "3 笔")).toBeNull();
+    expect(parseApprovalAmountSortValue(null, "¥1,200.50")).toBe(1200.5);
+    expect(parseApprovalAmountSortValue(null, "-¥100.00")).toBe(-100);
+    expect(parseApprovalAmountSortValue(null, "500元")).toBe(500);
+    expect(parseApprovalAmountSortValue(null, "2万元")).toBe(20000);
+    expect(parseApprovalAmountSortValue("25050", "共 15 条")).toBe(250.5);
+  });
 });

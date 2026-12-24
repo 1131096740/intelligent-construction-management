@@ -4539,7 +4539,7 @@ name: "签批人甲",
         expect.objectContaining({
           where: expect.objectContaining({
             contractId: "contract-1",
-            sourceType: { in: ["settlement", "contract_due"] }
+            sourceType: { in: ["settlement", "contract_due", "signed_settlement"] }
           })
         })
       );
@@ -11802,6 +11802,136 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
           amountCalculationExplanation: "计算说明"
         })
       ).rejects.toMatchObject({ status: 400 });
+    });
+
+    it("deducts legacy settlement-only projectProxyPayment in assertDirectPaymentApplicationCapacity and enforces total capacity on structured-stage contract_advance", async () => {
+      const { assertDirectPaymentApplicationCapacity } = await import("./payment-request-capacity");
+      const directTx = {
+        settlement: {
+          findMany: jest.fn().mockResolvedValue([{ id: "legacy-s-1" }])
+        },
+        paymentRequest: {
+          findMany: jest.fn().mockResolvedValue([])
+        },
+        projectProxyPayment: {
+          findMany: jest.fn().mockResolvedValue([{ amountCents: 80_000n }])
+        },
+        contractProxyExecution: {
+          findMany: jest.fn().mockResolvedValue([])
+        },
+        temporaryContractAdvanceContractConversion: {
+          findMany: jest.fn().mockResolvedValue([])
+        },
+        contractTakeover: {
+          findFirst: jest.fn().mockResolvedValue(null)
+        },
+        $queryRaw: jest.fn().mockResolvedValue([])
+      };
+
+      await expect(
+        assertDirectPaymentApplicationCapacity(
+          directTx as never,
+          {
+            id: "cv-1",
+            contractId: "c-1",
+            amountCents: 100_000n,
+            amountLimitType: "capped",
+            effectiveAt: new Date("2026-01-01T00:00:00.000Z")
+          },
+          null,
+          30_000n,
+          100_000n
+        )
+      ).rejects.toThrow("当前最多可申请 200.00 元");
+
+      expect(directTx.projectProxyPayment.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            OR: expect.arrayContaining([
+              { contractId: "c-1" },
+              { settlementId: { in: ["legacy-s-1"] } }
+            ])
+          })
+        })
+      );
+
+      // Structured-stage contract_advance must ALSO enforce total contract capacity (including converted temporary advances)
+      const stageAdvanceTx = {
+        contractVersion: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "cv-adv-1",
+            contractId: "c-adv-1",
+            status: "effective",
+            amountCents: 100_000n,
+            amountYuan: new Prisma.Decimal("1000.00"),
+            amountLimitType: "capped",
+            effectiveAt: new Date("2026-01-01T00:00:00.000Z"),
+            settlementMode: "settlement_required",
+            numericProtocolVersion: 2,
+            signingSubjectType: "our_company",
+            draftData: {}
+          })
+        },
+        contract: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "c-adv-1",
+            projectId: "proj-1",
+            contractTypeKey: "material_purchase",
+            voidedAt: null
+          })
+        },
+        contractTakeover: {
+          findUnique: jest.fn().mockResolvedValue(null),
+          findFirst: jest.fn().mockResolvedValue(null)
+        },
+        paymentTermsVersion: {
+          findFirst: jest.fn().mockResolvedValue({ id: "ptv-adv-1", status: "effective" })
+        },
+        paymentTermsStage: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              paymentTermsVersionId: "ptv-adv-1",
+              stageType: "advance",
+              basis: "contract_amount",
+              ratioBps: 5000,
+              fixedAmountCents: null,
+              triggerAnchor: "contract_effective",
+              dueDays: 0
+            }
+          ])
+        },
+        paymentRequest: {
+          findMany: jest.fn().mockResolvedValue([])
+        },
+        projectProxyPayment: {
+          findMany: jest.fn().mockResolvedValue([])
+        },
+        settlement: {
+          findMany: jest.fn().mockResolvedValue([])
+        },
+        contractProxyExecution: {
+          findMany: jest.fn().mockResolvedValue([])
+        },
+        temporaryContractAdvanceContractConversion: {
+          findMany: jest.fn().mockResolvedValue([{ amountCents: 90_000n }])
+        },
+        contractSignedChange: {
+          findMany: jest.fn().mockResolvedValue([])
+        },
+        $queryRaw: jest.fn().mockResolvedValue([])
+      };
+
+      const stageAdvService = new PaymentRequestService(new PaymentAmountService(), {
+        $transaction: jest.fn(async (cb) => cb(stageAdvanceTx))
+      } as never);
+      await expect(
+        stageAdvService.create({
+          sourceType: "contract_advance",
+          contractVersionId: "cv-adv-1",
+          code: "FK-ADV-STAGE-CAP",
+          requestedAmountCents: "20000"
+        })
+      ).rejects.toThrow("合同预付款超过有效合同可申请总额，当前最多可申请 100.00 元");
     });
   });
 });

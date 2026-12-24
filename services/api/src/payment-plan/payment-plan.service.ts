@@ -1960,7 +1960,10 @@ export class PaymentPlanService {
     const affiliateAggByLedger = new Map<string, { total: bigint; lineNos: number[] }>();
     for (const item of items) {
       if (item.contractId) {
-        const key = `${item.contractId}:${item.sourceType}`;
+        const key =
+          item.sourceType === "settlement"
+            ? `${item.contractId}:${item.sourceType}:${item.settlementId ?? ""}`
+            : `${item.contractId}:${item.sourceType}`;
         const entry = systemContractAgg.get(key) ?? { total: 0n, lineNos: [] };
         entry.total += item.requestedAmountCents;
         entry.lineNos.push(item.lineNo);
@@ -2079,7 +2082,10 @@ export class PaymentPlanService {
           );
         }
 
-        const groupKey = `${contract.id}:${item.sourceType}`;
+        const groupKey =
+          item.sourceType === "settlement"
+            ? `${contract.id}:${item.sourceType}:${item.settlementId ?? ""}`
+            : `${contract.id}:${item.sourceType}`;
         const groupInfo = systemContractAgg.get(groupKey)!;
         const proposedGroupTotal = groupInfo.total;
         const linesTag =
@@ -2093,9 +2099,11 @@ export class PaymentPlanService {
             tx,
             planPendingRequestIds,
             items,
-            contract.id
+            contract.id,
+            "signed_settlement"
           );
-          const effectiveRemaining = basis.remainingCents + ownExcluded;
+          const effectiveRemaining =
+            (basis.rawRemainingCents ?? basis.remainingCents) + ownExcluded;
           if (!checkedContractGroups.has(groupKey)) {
             checkedContractGroups.add(groupKey);
             if (proposedGroupTotal > effectiveRemaining) {
@@ -2191,14 +2199,21 @@ export class PaymentPlanService {
             | undefined;
           if (!checkedContractGroups.has(groupKey)) {
             checkedContractGroups.add(groupKey);
+            const netProposedAdvance =
+              proposedGroupTotal -
+              this.sumOwnPendingCentsForContract(
+                tx,
+                planPendingRequestIds,
+                items,
+                contract.id,
+                "contract_advance"
+              );
             try {
               const { warning } = await assertContractAdvanceTotalCapacity(tx, {
                 contractId: contract.id,
                 projectId: project.id,
                 contractVersion: version,
-                proposedAmountCents:
-                  proposedGroupTotal -
-                  this.sumOwnPendingCentsForContract(tx, planPendingRequestIds, items, contract.id)
+                proposedAmountCents: netProposedAdvance > 0n ? netProposedAdvance : 0n
               });
               advanceWarning = {
                 exceedsThreshold: warning.exceedsThreshold,
@@ -2241,7 +2256,13 @@ export class PaymentPlanService {
             const effectiveLimit = await readDirectPaymentContractLimit(tx, version, project.id);
             const netProposed =
               proposedGroupTotal -
-              this.sumOwnPendingCentsForContract(tx, planPendingRequestIds, items, contract.id);
+              this.sumOwnPendingCentsForContract(
+                tx,
+                planPendingRequestIds,
+                items,
+                contract.id,
+                "contract_due"
+              );
             try {
               await assertDirectPaymentApplicationCapacity(
                 tx,
@@ -2423,13 +2444,15 @@ export class PaymentPlanService {
     _tx: Prisma.TransactionClient,
     planPendingRequestIds: ReadonlySet<string>,
     items: readonly PaymentPlanItem[],
-    contractId: string
+    contractId: string,
+    sourceType?: string
   ): bigint {
     if (planPendingRequestIds.size === 0) return 0n;
     return items
       .filter(
         (i) =>
           i.contractId === contractId &&
+          (sourceType === undefined || i.sourceType === sourceType) &&
           i.paymentRequestId &&
           planPendingRequestIds.has(i.paymentRequestId)
       )

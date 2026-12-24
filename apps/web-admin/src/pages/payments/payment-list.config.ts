@@ -468,6 +468,26 @@ export function paymentLedgerFilterOptions(rows: readonly PaymentLedgerRow[]) {
   };
 }
 
+const PAYMENT_STATUS_QUERY_ALIASES: Record<string, string> = {
+  paid: "已付款",
+  partially_paid: "部分付款",
+  approved_pending_payment: "已批待付",
+  pending_payment: "已批待付",
+  approval_pending: "审批中",
+  pending_approval: "审批中",
+  in_approval: "审批中",
+  returned: "已退回",
+  returned_for_revision: "已退回",
+  rejected: "已退回",
+  approved: "已通过"
+};
+
+export function normalizePaymentStatusQuery(raw: unknown): string {
+  const value = typeof raw === "string" ? raw.trim() : "";
+  if (!value) return "";
+  return PAYMENT_STATUS_QUERY_ALIASES[value.toLowerCase()] ?? value;
+}
+
 export function emptyPaymentLedgerFilters(): PaymentLedgerFilters {
   return {
     projectId: "",
