@@ -172,26 +172,23 @@ async function load() {
   try {
     const result: ReminderAwareFlow[] = [];
     if (props.instanceId) {
+      const isFallbackStatus = (cause: unknown): boolean => {
+        const status =
+          cause instanceof ApprovalProgressApiError
+            ? cause.status
+            : typeof cause === "object" && cause !== null && "status" in cause
+              ? (cause as { status?: unknown }).status
+              : undefined;
+        return status === 404 || status === 403;
+      };
       try {
         result.push(await fetchApprovalProgress(props.instanceId, progressView()) as ReminderAwareFlow);
       } catch (instanceErr) {
-        const isNotFound =
-          (instanceErr instanceof ApprovalProgressApiError && instanceErr.status === 404) ||
-          (typeof instanceErr === "object" &&
-            instanceErr !== null &&
-            "status" in instanceErr &&
-            (instanceErr as { status?: unknown }).status === 404);
-        if (!props.viewer && props.fallbackToViewable && isNotFound) {
+        if (!props.viewer && props.fallbackToViewable && isFallbackStatus(instanceErr)) {
           try {
             result.push(await fetchApprovalProgress(props.instanceId, "viewable") as ReminderAwareFlow);
           } catch (viewableErr) {
-            const viewableNotFound =
-              (viewableErr instanceof ApprovalProgressApiError && viewableErr.status === 404) ||
-              (typeof viewableErr === "object" &&
-                viewableErr !== null &&
-                "status" in viewableErr &&
-                (viewableErr as { status?: unknown }).status === 404);
-            if (!viewableNotFound) throw viewableErr;
+            if (!isFallbackStatus(viewableErr)) throw viewableErr;
           }
         } else {
           throw instanceErr;

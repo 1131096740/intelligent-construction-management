@@ -1280,6 +1280,10 @@ function captureReviewSubmission(
     reviewError.value = "请输入当前登录密码";
     return null;
   }
+  if (decision === "return_to_previous" && !comment) {
+    reviewError.value = "退回上一节点时必须填写原因";
+    return null;
+  }
   if (Array.from(comment).length > 500) {
     reviewError.value = "审批意见不能超过 500 个字符";
     return null;

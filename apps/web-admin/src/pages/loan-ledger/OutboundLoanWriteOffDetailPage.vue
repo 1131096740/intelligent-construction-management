@@ -443,9 +443,11 @@ async function handleApprovalSubmit(payload: OutboundLoanApprovalSubmitPayload) 
     toastSuccess(
       payload.action === "approve"
         ? "坏账核销审批已通过并留存本人手写签名"
-        : payload.action === "reject"
-          ? "已驳回该坏账核销申请"
-          : "已撤回该坏账核销申请，单据已退回草稿状态并释放核销占额"
+        : payload.action === "return_to_previous"
+          ? "已退回上一审批节点重新审核"
+          : payload.action === "reject"
+            ? "已驳回该坏账核销申请"
+            : "已撤回该坏账核销申请，单据已退回草稿状态并释放核销占额"
     );
   } catch (failure) {
     actionError.value = formatUnknownApiError(failure, "坏账核销审批执行失败");
