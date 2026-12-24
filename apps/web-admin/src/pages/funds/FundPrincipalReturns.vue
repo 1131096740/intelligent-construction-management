@@ -39,7 +39,7 @@ import { formatYuanDisplay } from "../../lib/money";
 import { formatLedgerMoney } from "./fund-account-ledger.helpers";
 import { readPrincipalReturnCommand, runPrincipalReturnCommand } from "./principal-return-command";
 
-const props = defineProps<{ accounts?: FundAccount[]; accountLoading?: boolean; applicationId?: string }>();
+const props = defineProps<{ accounts?: FundAccount[]; accountLoading?: boolean; applicationId?: string; canReturnToPrevious?: boolean }>();
 const emit = defineEmits<{ refreshAccounts: [] }>();
 const router = useRouter();
 const auth = useAuthStore();
@@ -141,6 +141,7 @@ const statusNames = {
 const actionNames = {
   approve: "同意",
   reject: "驳回",
+  return_to_previous: "退回上一审批节点重审",
   withdraw: "确认撤回本金归还申请",
   edit_draft: "编辑草稿",
   save_draft: "保存草稿",
@@ -216,6 +217,7 @@ const dialogConfirmLabel = computed(() => {
     return resolvePaymentSubmitLabel(dialogTitle.value, isDirectorProxy.value);
   }
   if (selected.value?.kind === "act") {
+    if (selected.value.action === "return_to_previous") return "确认退回上一节点";
     if (selected.value.action === "withdraw") return "确认撤回";
     if (selected.value.action === "abandon") return "确认放弃";
     if (selected.value.action === "edit_draft" || selected.value.action === "save_draft") return "保存草稿";
@@ -911,6 +913,15 @@ async function submitReversePayment() {
                       同意（{{ dutyName(duty.roleKeys) }}）
                     </t-button>
                     <t-button
+                      v-if="props.canReturnToPrevious"
+                      theme="warning"
+                      variant="outline"
+                      :disabled="!storageReady || busy || !!pending"
+                      @click="open({ kind: 'act', application, action: 'return_to_previous', nodeIndex: duty.nodeIndex, requiresSelfPassword: duty.requiresSelfPassword })"
+                    >
+                      退回上一节点
+                    </t-button>
+                    <t-button
                       variant="outline"
                       :disabled="!storageReady || busy || !!pending"
                       @click="open({ kind: 'act', application, action: 'reject', nodeIndex: duty.nodeIndex, requiresSelfPassword: duty.requiresSelfPassword })"
@@ -1140,6 +1151,15 @@ async function submitReversePayment() {
               同意（{{ dutyName(duty.roleKeys) }}）
             </t-button>
             <t-button
+              v-if="props.canReturnToPrevious"
+              theme="warning"
+              variant="outline"
+              :disabled="!storageReady || busy || !!pending"
+              @click="open({ kind: 'act', application, action: 'return_to_previous', nodeIndex: duty.nodeIndex, requiresSelfPassword: duty.requiresSelfPassword })"
+            >
+              退回上一节点
+            </t-button>
+            <t-button
               variant="outline"
               :disabled="!storageReady || busy || !!pending"
               @click="open({ kind: 'act', application, action: 'reject', nodeIndex: duty.nodeIndex, requiresSelfPassword: duty.requiresSelfPassword })"
@@ -1289,11 +1309,13 @@ async function submitReversePayment() {
           :label="
             selected.kind === 'pay'
               ? '实付凭据'
-              : selected.kind === 'act' && selected.action === 'withdraw'
-                ? '撤回原因（选填）'
-                : selected.kind === 'act' && selected.action === 'abandon'
-                  ? '放弃原因（选填）'
-                  : '办理说明'
+              : selected.kind === 'act' && selected.action === 'return_to_previous'
+                ? '退回上一节点原因（必填）'
+                : selected.kind === 'act' && selected.action === 'withdraw'
+                  ? '撤回原因（选填）'
+                  : selected.kind === 'act' && selected.action === 'abandon'
+                    ? '放弃原因（选填）'
+                    : '办理说明'
           "
         >
           <t-textarea

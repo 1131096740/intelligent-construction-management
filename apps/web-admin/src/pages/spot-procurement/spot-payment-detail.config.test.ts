@@ -67,11 +67,10 @@ describe("spot payment detail configuration", () => {
       }]
     }).amountYuan).toBe("4400.00");
   });
-  it("fixes the five detail tabs in business order aligned with ExpenseClaimDetailPage", () => {
+  it("fixes the streamlined detail tabs in business order without duplicating materials/evidence", () => {
     expect(spotPaymentDetailTabs).toEqual([
       { value: "business", label: "业务信息" },
-      { value: "items", label: "材料明细" },
-      { value: "attachments", label: "附件与发票" },
+      { value: "attachments", label: "发票资料" },
       { value: "executions", label: "实付记录" },
       { value: "archives", label: "单据凭证" }
     ]);
@@ -84,9 +83,9 @@ describe("spot payment detail configuration", () => {
     ["current", "business"],
     ["application", "business"],
     ["approval", "business"],
+    ["items", "business"],
     ["fulfillment", "attachments"],
     ["business", "business"],
-    ["items", "items"],
     ["attachments", "attachments"],
     ["executions", "executions"],
     ["archives", "archives"]

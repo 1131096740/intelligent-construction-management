@@ -142,7 +142,9 @@ async function routeCoreDetailMocks(page: Page, enableSettlementArchive = false,
   );
   await mockApprovalProgress(page, [
     { businessType: "contract_version", businessId: "contract-version-e2e" },
+    { businessType: "contract_archive", businessId: "contract-version-e2e" },
     { businessType: "settlement", businessId: "settlement-e2e" },
+    { businessType: "settlement_archive", businessId: "settlement-e2e" },
     { businessType: "payment_request", businessId: "FK-E2E-001" }
   ]);
   await page.route("**/api/me/work-items", (route) =>
@@ -649,38 +651,32 @@ test("core detail pages expose flow summaries, actions, files, and timelines", a
   await expectApprovalProgressLoaded(page);
   await expect(page.locator(".business-detail-header")).toContainText("¥1,200,000.00");
   await expect(page.locator(".business-detail-header")).toContainText("确认归档");
-  await page.locator(".detail-navigation").getByText("流程办理", { exact: true }).click();
-  await expect(page.getByText("当前账号在此单据暂无可办理动作。")).toBeVisible();
-  await expect(page.getByText("当前不可办理原因")).toBeVisible();
+  await expect(page.locator(".detail-navigation").getByText("流程办理", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("当前不可办理原因")).toHaveCount(0);
   await page.locator(".detail-navigation").getByText("凭证资料", { exact: true }).click();
   await expect(page.locator(".evidence-main").getByText("E2E-盖章合同.pdf", { exact: true })).toBeVisible();
   await expect(page.getByRole("region", { name: "内联文件画廊" }).getByText("E2E-盖章合同.pdf", { exact: true })).toBeVisible();
-  await page.locator(".detail-navigation").getByText("关联与审计", { exact: true }).click();
-  await expect(page.getByRole("heading", { name: "关联记录" })).toBeVisible();
 
   await page.goto("/settlements/JS-E2E-001");
   await expect(page.getByRole("heading", { name: "E2E 结算单" })).toBeVisible();
   await expectApprovalProgressLoaded(page);
   await expect(page.locator(".business-detail-header").filter({ hasText: "主管确认归档" })).toBeVisible();
   await expect(page.getByText("剩余可申请")).toBeVisible();
-  await page.locator(".detail-navigation").getByText("流程办理", { exact: true }).click();
-  await expect(page.getByText("当前账号在此单据暂无可办理动作。")).toBeVisible();
-  await page.locator(".detail-navigation").getByText("凭证资料", { exact: true }).click();
-  await expect(page.locator(".evidence-main").getByText("E2E-结算签认件.pdf", { exact: true })).toBeVisible();
+  await expect(page.locator(".detail-navigation").getByText("结算详情与归档", { exact: true })).toBeVisible();
+  await expect(page.locator(".detail-navigation").getByText("关联付款与回收台账", { exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "结算附件与凭证资料" }).getByText("E2E-结算签认件.pdf", { exact: true }).first()).toBeVisible();
   await expect(page.getByRole("region", { name: "内联文件画廊" }).getByText("E2E-结算签认件.pdf", { exact: true })).toBeVisible();
 
   await page.goto("/payments/FK-E2E-001");
   await expect(page.getByRole("heading", { name: "E2E 付款申请" })).toBeVisible();
   await expectApprovalProgressLoaded(page);
   await expect(page.locator(".business-detail-header").filter({ hasText: "出纳付款登记" })).toBeVisible();
-  await expect(page.getByText("审批通过不等于实际付款完成")).toBeVisible();
-  await page.locator(".detail-navigation").getByText("流程", { exact: true }).click();
-  await expect(page.getByText("需要出纳操作")).toBeVisible();
-  await page.locator(".detail-navigation").getByText("凭证资料", { exact: true }).click();
-  await expect(page.locator(".evidence-main").getByText("E2E-付款审批单.pdf", { exact: true })).toBeVisible();
+  await expect(page.locator(".detail-navigation").getByText("付款详情与办理", { exact: true })).toBeVisible();
+  await expect(page.locator(".detail-navigation").getByText("实付与关联记录", { exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "付款依据与凭证附件" }).getByText("E2E-付款审批单.pdf", { exact: true }).first()).toBeVisible();
   await expect(page.getByRole("region", { name: "内联文件画廊" }).getByText("E2E-付款审批单.pdf", { exact: true })).toBeVisible();
-  await page.locator(".detail-navigation").getByText("审计", { exact: true }).click();
-  await expect(page.getByRole("heading", { name: "安全审计记录" })).toBeVisible();
+  await page.locator(".detail-navigation").getByText("实付与关联记录", { exact: true }).click();
+  await expect(page.getByRole("region", { name: "关联单据与审计" })).toBeVisible();
 });
 
 test("RC-06 mocked contract detail remains operable on the configured mobile project", async ({
@@ -709,8 +705,8 @@ test("RC-06 mocked contract detail remains operable on the configured mobile pro
   await expect(page.locator("#main-content")).not.toBeEmpty();
   await expect(page.getByRole("heading", { name: "E2E 钢材采购合同" })).toBeVisible();
   await expect(page.locator(".business-detail-header")).toContainText("确认归档");
-  await page.locator(".detail-navigation").getByText("流程办理", { exact: true }).click();
-  await expect(page.getByText("当前账号在此单据暂无可办理动作。")).toBeVisible();
+  await page.locator(".detail-navigation").getByText("凭证资料", { exact: true }).click();
+  await expect(page.locator(".evidence-main").getByText("E2E-盖章合同.pdf", { exact: true })).toBeVisible();
   await expectApprovalProgressLoaded(page);
   expect(consoleErrors).toEqual([]);
   expect(pageErrors).toEqual([]);
@@ -1128,7 +1124,6 @@ test("contract detail retries one current duty while preserving the other notice
   await loginWithMockedAuth(page, ["contract_staff"]);
   await expect(page.getByRole("heading", { name: "工作台" })).toBeVisible();
   await page.goto("/合同管理/HT-E2E-001");
-  await page.locator(".detail-navigation").getByText("流程办理", { exact: true }).click();
   const panel = page.getByRole("region", { name: "合同待办短信" });
   await expect(panel.getByRole("listitem")).toHaveCount(4);
   await expect(panel.getByRole("button", { name: "重新发送" })).toHaveCount(1);
@@ -1179,7 +1174,6 @@ test("contract detail shows clear workday digest SMS copy without retry button o
   await loginWithMockedAuth(page, ["contract_staff"]);
   await expect(page.getByRole("heading", { name: "工作台" })).toBeVisible();
   await page.goto("/合同管理/HT-E2E-001");
-  await page.locator(".detail-navigation").getByText("流程办理", { exact: true }).click();
   const panel = page.getByRole("region", { name: "合同待办短信" });
   const digestItem = panel.getByRole("listitem").filter({ hasText: "合同部主管审批" });
   await expect(digestItem).toContainText("已加入工作日 09:30 / 14:30 定时汇总提醒，急件可点短信催办（下一次汇总：12月7日 09:30）");

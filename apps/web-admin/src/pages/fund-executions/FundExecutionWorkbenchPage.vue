@@ -148,7 +148,7 @@ import {
 } from "./fund-execution.state";
 
 type CreateMode = "quarantine" | "reversal";
-type PendingAction = Exclude<FundExecutionCaseActionKey, "update_case">;
+type PendingAction = Exclude<FundExecutionCaseActionKey, "update_case"> | "return_to_previous";
 
 const route = useRoute();
 const router = useRouter();
@@ -180,9 +180,13 @@ const approvalComment = ref("");
 const actionDialogVisible = ref(false);
 const pendingAction = ref<PendingAction | null>(null);
 const pendingActionCase = ref<FundExecutionCaseListItem | null>(null);
+const selectedCaseCanReturnToPrevious = ref(false);
 const selfReviewReason = ref("");
 const confirmationPassword = ref("");
-const requiresSelfReviewConfirmation = computed(() => pendingActionCase.value?.actions.some(action => action.key === pendingAction.value && action.enabled && action.requiresSelfReviewConfirmation) ?? false);
+const requiresSelfReviewConfirmation = computed(() => {
+  const key = pendingAction.value === "return_to_previous" ? "return_approval" : pendingAction.value;
+  return pendingActionCase.value?.actions.some(action => action.key === key && action.enabled && action.requiresSelfReviewConfirmation) ?? false;
+});
 watch(actionDialogVisible, visible => { if (!visible) { selfReviewReason.value = ""; confirmationPassword.value = ""; } });
 function selfReviewPayload(required: boolean) {
   return buildApprovalSelfReviewPayload(required, { selfReviewReason: selfReviewReason.value, confirmationPassword: confirmationPassword.value });
@@ -462,6 +466,14 @@ const pendingActionConfig = computed(() => {
         requireReason: false,
         confirmTheme: "primary" as const
       };
+    case "return_to_previous":
+      return {
+        title: "确认退回上一审批节点重审？",
+        description: "退回后将交由上一审批节点重新核对审批，不退回草稿。",
+        confirmText: "退回上一节点",
+        requireReason: true,
+        confirmTheme: "danger" as const
+      };
     default:
       return {
         title: "确认退回审批？",
@@ -640,6 +652,7 @@ function clearCreateForm() {
 
 async function openCase(row: FundExecutionCaseListItem) {
   selectedCase.value = row;
+  selectedCaseCanReturnToPrevious.value = false;
   draftReason.value = row.reason;
   approvalComment.value = "";
   classificationPlans.value = [];
@@ -679,6 +692,7 @@ watch(routeRecordId, (nextRecordId) => {
 function closeCaseDrawer() {
   caseDrawerVisible.value = false;
   selectedCase.value = null;
+  selectedCaseCanReturnToPrevious.value = false;
   selectedEntrySnapshots.value = [];
   classificationPlans.value = [];
   selectedPlanIndex.value = "";
@@ -947,8 +961,26 @@ async function returnFundExecutionApprovalWithCapability(
   });
 }
 
+async function returnFundExecutionToPreviousWithCapability(
+  caseRef: string,
+  comment: string
+) {
+  const freshCase = await fetchFundExecutionCaseActions(caseRef);
+  const operationAllowed = freshCase.actions.some(
+    (action) => action.key === "return_approval" && action.enabled
+  );
+  if (!operationAllowed) throw new Error("系统已撤销流水认领审批退回权限");
+  const selfReview = selfReviewPayload(freshCase.actions.some(action => action.key === "return_approval" && !!action.requiresSelfReviewConfirmation));
+  return reviewFundExecutionCase(caseRef, {
+    action: "return_to_previous",
+    selfReviewReason: selfReview.selfReviewReason, confirmationPassword: selfReview.confirmationPassword,
+    comment
+  });
+}
+
 function requestAction(action: PendingAction, row: FundExecutionCaseListItem) {
-  if (!actionEnabled(row, action)) return;
+  const gateKey = action === "return_to_previous" ? "return_approval" : action;
+  if (!actionEnabled(row, gateKey)) return;
   pendingAction.value = action;
   pendingActionCase.value = row;
   pendingApprovalComment.value = approvalComment.value.trim();
@@ -960,7 +992,8 @@ async function executePendingAction(values: { reason: string; password: string }
   const action = pendingAction.value;
   const row = pendingActionCase.value;
   if (!action || !row || submitting.value) return;
-  if (!actionEnabled(row, action)) return;
+  const gateKey = action === "return_to_previous" ? "return_approval" : action;
+  if (!actionEnabled(row, gateKey)) return;
   submitting.value = true;
   actionError.value = "";
   try {
@@ -1002,6 +1035,9 @@ async function executePendingAction(values: { reason: string; password: string }
     }
     if (action === "return_approval") {
       await returnFundExecutionApprovalWithCapability(row.caseRef, values.reason);
+    }
+    if (action === "return_to_previous") {
+      await returnFundExecutionToPreviousWithCapability(row.caseRef, values.reason);
     }
     actionDialogVisible.value = false;
     pendingAction.value = null;
@@ -1474,6 +1510,7 @@ function caseHasApprovalHistory(row: FundExecutionCaseListItem) {
           business-type="fund_execution_case"
           :business-id="selectedCase.caseRef"
           :refresh-key="`${selectedCase.caseRef}:${selectedCase.revision}:${selectedCase.status}:${selectedCase.approvalStatusLabel ?? ''}:${selectedCase.updatedAt}`"
+          @loaded="selectedCaseCanReturnToPrevious = Boolean($event?.canReturnToPrevious)"
         />
 
         <t-alert
@@ -1618,6 +1655,14 @@ function caseHasApprovalHistory(row: FundExecutionCaseListItem) {
               @click="openWithdrawDialog(selectedCase)"
             >
               撤回审批
+            </t-button>
+            <t-button
+              v-if="actionEnabled(selectedCase, 'return_approval') && selectedCaseCanReturnToPrevious"
+              theme="warning"
+              variant="outline"
+              @click="requestAction('return_to_previous', selectedCase)"
+            >
+              退回上一节点
             </t-button>
             <t-button
               v-if="actionEnabled(selectedCase, 'return_approval')"

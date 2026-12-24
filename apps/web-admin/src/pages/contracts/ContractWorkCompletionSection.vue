@@ -104,6 +104,13 @@
           </t-button>
         </template>
       </div>
+      <ApprovalProgressPanel
+        v-if="entry.approvalInstanceId || entry.status !== 'draft'"
+        business-type="contract_work_completion"
+        :business-id="entry.id"
+        :refresh-key="`${entry.id}:${entry.status}:${entry.approvalInstanceId ?? ''}`"
+        @loaded="onApprovalProgressLoaded(entry.id, $event)"
+      />
     </article>
     <t-dialog
       v-model:visible="reviewVisible"
@@ -121,7 +128,7 @@
           theme="warning"
           message="履约金额超过合同金额上限。"
         />
-        <label>审批意见（驳回时必填）<t-textarea
+        <label>审批意见（驳回或退回上一节点时必填）<t-textarea
           v-model="comment"
           :maxlength="1000"
         /></label>
@@ -147,6 +154,15 @@
             :loading="busy"
           >
             通过确认
+          </t-button>
+          <t-button
+            v-if="canReturnToPreviousForReviewTarget"
+            theme="warning"
+            variant="outline"
+            :disabled="busy"
+            @click="review('return_to_previous')"
+          >
+            退回上一节点
           </t-button>
           <t-button
             theme="danger"
@@ -236,8 +252,10 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { normalizeBusinessAmount } from "@jiangkong/shared-domain";
+import type { ApprovalProgress } from "../../api/approval-progress.api";
+import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import { fetchWorkCompletions, reviewWorkCompletion, reviseWorkCompletionDraft, saveWorkCompletionDraft,
   submitWorkCompletion, withdrawWorkCompletion, type WorkCompletionEntry } from "../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../api/error-message";
@@ -262,6 +280,16 @@ const reviseTarget = ref<WorkCompletionEntry | null>(null);
 const reviseWork = ref("");
 const reviseAmount = ref("");
 const reviewTarget = ref<{ entry: WorkCompletionEntry; duty: WorkCompletionEntry["duties"][number] } | null>(null);
+const canReturnToPreviousByEntryId = ref<Record<string, boolean>>({});
+const canReturnToPreviousForReviewTarget = computed(() =>
+  Boolean(reviewTarget.value && canReturnToPreviousByEntryId.value[reviewTarget.value.entry.id])
+);
+function onApprovalProgressLoaded(entryId: string, progress: ApprovalProgress | null) {
+  canReturnToPreviousByEntryId.value = {
+    ...canReturnToPreviousByEntryId.value,
+    [entryId]: Boolean(progress?.canReturnToPrevious)
+  };
+}
 const comment = ref("");
 const selfReviewReason = ref("");
 const password = ref("");
@@ -390,11 +418,11 @@ function openReview(entry: WorkCompletionEntry, duty: WorkCompletionEntry["dutie
   reviewVisible.value = true;
 }
 
-async function review(decision: "approve" | "reject") {
+async function review(decision: "approve" | "reject" | "return_to_previous") {
   const target = reviewTarget.value;
   if (!target?.duty.canReview || !target.entry.approvalInstanceId) return;
-  if (decision === "reject" && !comment.value.trim()) {
-    error.value = "请填写驳回原因";
+  if ((decision === "reject" || decision === "return_to_previous") && !comment.value.trim()) {
+    error.value = decision === "return_to_previous" ? "请填写退回上一节点的原因" : "请填写驳回原因";
     return;
   }
   const approvalInstanceId = target.entry.approvalInstanceId;
@@ -405,8 +433,11 @@ async function review(decision: "approve" | "reject") {
     });
     password.value = "";
     reviewVisible.value = false;
-    notice.value = decision === "reject" ? "已驳回并退回原草稿" :
-      result.status === "confirmed" ? "三个职责已全部确认" : "本职责已确认，等待其他职责";
+    notice.value = decision === "return_to_previous"
+      ? "已退回上一审批节点重新核对"
+      : decision === "reject"
+        ? "已驳回并退回原草稿"
+        : result.status === "confirmed" ? "三个职责已全部确认" : "本职责已确认，等待其他职责";
   });
 }
 </script>

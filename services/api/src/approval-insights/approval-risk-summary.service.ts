@@ -5,8 +5,16 @@ import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { contractProxyPaidForContract } from "../contract-ledger/contract-proxy-capacity";
 import { PrismaService } from "../database/prisma.service";
 import { formatMoneyCentsAsYuan } from "../money/decimal-money";
-import { historicalAdvancePaymentBasis } from "../payment/contract-takeover-balance";
-import { settlementAmountYuanToCents } from "../payment/signed-settlement-payment-capacity";
+import {
+  CONTRACT_TAKEOVER_BALANCE_SELECT,
+  historicalAdvancePaymentBasis,
+  toHistoricalContractPaymentBalance,
+  type ContractTakeoverBalanceRow
+} from "../payment/contract-takeover-balance";
+import {
+  SIGNED_SETTLEMENT_PAYMENT_CONTRACT_KIND,
+  settlementAmountYuanToCents
+} from "../payment/signed-settlement-payment-capacity";
 import { SpotProcurementAccessService } from "../spot-procurement/spot-procurement-access.service";
 import { loadConvertedTemporaryAdvanceForContract } from "../temporary-contract-advance/temporary-contract-advance-capacity";
 import {
@@ -345,180 +353,218 @@ export class ApprovalRiskSummaryService {
     return total > 0n ? total : 0n;
   }
 
-  private async loadAuthoritativeContractExtraFacts(
-    contractId: string | null | undefined,
-    legacySettlements: ReadonlyArray<{
-      id?: string;
-      code?: string | null;
-      sourceType?: string | null;
-      sourceTakeoverId?: string | null;
-    }>
+  private async loadContractFinancialTotals(
+    contractId: string,
+    options: {
+      excludePaymentRequestId?: string;
+      excludeSettlementId?: string;
+      excludeHistoricalSettled?: boolean;
+    } = {}
   ): Promise<{
-    extraSettledCents: bigint;
-    extraPayableCents: bigint;
-    extraPaidCents: bigint;
+    cumulativeSettledCents: bigint;
+    cumulativePayableCents: bigint;
+    retentionWithheldCents: bigint;
+    cumulativePaidCents: bigint;
+    historicalPaidTotalCents: bigint;
+    inFlightCents: bigint;
   }> {
-    if (!contractId) {
-      return { extraSettledCents: 0n, extraPayableCents: 0n, extraPaidCents: 0n };
-    }
-    const db = this.prisma as unknown as {
-      signedContractSettlement?: {
-        findMany?: (args: {
-          where: { contractId: string; state: string };
-          select: { id: true; number: true; confirmationNo: true; amountYuan: true };
-        }) => Promise<
-          Array<{
-            id: string;
-            number: string | null;
-            confirmationNo: bigint | null;
-            amountYuan: Prisma.Decimal | string | null;
-          }>
-        >;
-      };
-      projectProxyPayment?: {
-        findMany?: (args: {
-          where: {
-            voidedAt: null;
-            OR: Array<{ contractId: string } | { settlementId: { in: string[] } }>;
-          };
-          select: { amountCents: true };
-        }) => Promise<Array<{ amountCents: bigint }>>;
-      };
-      contractTakeover?: {
-        findFirst?: (args: {
-          where: {
-            contractId: string;
-            takeoverStatus: string;
-            historicalBalanceConfirmedAt: { not: null };
-          };
-          select: {
-            takeoverLevel: true;
-            historicalSettledCents: true;
-            historicalPaidCents: true;
-            historicalProxyPaidCents: true;
-            historicalAdvancePaidCents: true;
-            historicalAdvanceDeductedCents: true;
-          };
-        }) => Promise<{
-          takeoverLevel?: string | null;
-          historicalSettledCents?: bigint | null;
-          historicalPaidCents?: bigint | null;
-          historicalProxyPaidCents?: bigint | null;
-          historicalAdvancePaidCents?: bigint | null;
-          historicalAdvanceDeductedCents?: bigint | null;
-        } | null>;
-      };
-      settlement?: { findMany?: unknown };
-      contractProxyExecution?: { findMany?: unknown };
-    };
+    const [
+      settlements,
+      signedSettlements,
+      takeover,
+      siblingPayments,
+      proxyBySource,
+      convertedTempAdvanceCents
+    ] = await Promise.all([
+      typeof this.prisma.settlement?.findMany === "function"
+        ? this.prisma.settlement.findMany({
+            where: {
+              contractId,
+              status: { in: [...EFFECTIVE_SETTLEMENT_STATUSES] },
+              ...(options.excludeSettlementId ? { id: { not: options.excludeSettlementId } } : {})
+            },
+            select: {
+              id: true,
+              code: true,
+              amountCents: true,
+              payableAmountCents: true,
+              sourceType: true,
+              sourceTakeoverId: true
+            }
+          })
+        : Promise.resolve([]),
+      typeof this.prisma.signedContractSettlement?.findMany === "function"
+        ? this.prisma.signedContractSettlement.findMany({
+            where: {
+              contractKind: SIGNED_SETTLEMENT_PAYMENT_CONTRACT_KIND,
+              contractId,
+              state: "confirmed"
+            },
+            select: { id: true, number: true, confirmationNo: true, amountYuan: true }
+          })
+        : Promise.resolve([]),
+      typeof this.prisma.contractTakeover?.findFirst === "function"
+        ? this.prisma.contractTakeover.findFirst({
+            where: {
+              contractId,
+              takeoverStatus: "confirmed",
+              historicalBalanceConfirmedAt: { not: null }
+            },
+            select: { ...CONTRACT_TAKEOVER_BALANCE_SELECT, takeoverLevel: true }
+          })
+        : Promise.resolve(null),
+      typeof this.prisma.paymentRequest?.findMany === "function"
+        ? this.prisma.paymentRequest.findMany({
+            where: {
+              contractId,
+              abandonedAt: null,
+              status: { notIn: ["voided", "abandoned", "rejected", "draft"] }
+            },
+            select: {
+              id: true,
+              status: true,
+              requestedAmountCents: true,
+              approvedAmountCents: true,
+              paidAmountCents: true,
+              remainingWithdrawnCents: true
+            }
+          })
+        : Promise.resolve([]),
+      typeof this.prisma.settlement?.findMany === "function" &&
+      typeof this.prisma.contractProxyExecution?.findMany === "function"
+        ? contractProxyPaidForContract(
+            this.prisma as unknown as Prisma.TransactionClient,
+            contractId
+          )
+        : Promise.resolve(0n),
+      loadConvertedTemporaryAdvanceForContract(this.prisma, contractId)
+    ]);
 
-    const settlementIds = legacySettlements
-      .map((s) => s.id)
+    const settlementIds = settlements
+      .map((row) => row.id)
       .filter((id): id is string => Boolean(id));
-    const hasNewProxyClients =
-      typeof db.settlement?.findMany === "function" &&
-      typeof db.contractProxyExecution?.findMany === "function";
+    const proxyRows =
+      typeof this.prisma.projectProxyPayment?.findMany === "function"
+        ? await this.prisma.projectProxyPayment.findMany({
+            where: {
+              voidedAt: null,
+              OR: [
+                { contractId },
+                ...(settlementIds.length > 0 ? [{ settlementId: { in: settlementIds } }] : [])
+              ]
+            },
+            select: { amountCents: true }
+          })
+        : [];
 
-    const [signedSettlements, legacyProxyRows, newProxyCents, takeover, convertedTempAdvanceCents] =
-      await Promise.all([
-        typeof db.signedContractSettlement?.findMany === "function"
-          ? db.signedContractSettlement.findMany({
-              where: { contractId, state: "confirmed" },
-              select: { id: true, number: true, confirmationNo: true, amountYuan: true }
-            })
-          : Promise.resolve([]),
-        typeof db.projectProxyPayment?.findMany === "function"
-          ? db.projectProxyPayment.findMany({
-              where: {
-                voidedAt: null,
-                OR: [
-                  { contractId },
-                  ...(settlementIds.length > 0 ? [{ settlementId: { in: settlementIds } }] : [])
-                ]
-              },
-              select: { amountCents: true }
-            })
-          : Promise.resolve([]),
-        hasNewProxyClients
-          ? contractProxyPaidForContract(
-              this.prisma as unknown as Prisma.TransactionClient,
-              contractId
-            )
-          : Promise.resolve(0n),
-        typeof db.contractTakeover?.findFirst === "function"
-          ? db.contractTakeover.findFirst({
-              where: {
-                contractId,
-                takeoverStatus: "confirmed",
-                historicalBalanceConfirmedAt: { not: null }
-              },
-              select: {
-                takeoverLevel: true,
-                historicalSettledCents: true,
-                historicalPaidCents: true,
-                historicalProxyPaidCents: true,
-                historicalAdvancePaidCents: true,
-                historicalAdvanceDeductedCents: true
-              }
-            })
-          : Promise.resolve(null),
-        loadConvertedTemporaryAdvanceForContract(
-          this.prisma as unknown as Prisma.TransactionClient,
-          contractId
-        )
-      ]);
-
+    const historicalBalance = toHistoricalContractPaymentBalance(
+      takeover as ContractTakeoverBalanceRow | null
+    );
+    const nonTakeoverSettlements = settlements.filter(
+      (row) =>
+        row.sourceType !== "historical_takeover" &&
+        (row.sourceTakeoverId ?? null) === null &&
+        !row.code?.trim().startsWith("HT-OPEN-")
+    );
     const seenSettlementCodes = new Set<string>();
-    let hasOpeningTakeoverSettlement = false;
-    for (const s of legacySettlements) {
-      const code = s.code?.trim();
+    for (const row of nonTakeoverSettlements) {
+      const code = row.code?.trim();
       if (code) seenSettlementCodes.add(code);
-      if (
-        s.sourceType === "historical_takeover" ||
-        s.sourceTakeoverId != null ||
-        (code && code.startsWith("HT-OPEN-"))
-      ) {
-        hasOpeningTakeoverSettlement = true;
-      }
     }
+    const legacySettledCents = nonTakeoverSettlements.reduce(
+      (sum, row) => sum + row.amountCents,
+      0n
+    );
+    const legacyPayableCents = nonTakeoverSettlements.reduce(
+      (sum, row) => sum + (row.payableAmountCents ?? row.amountCents),
+      0n
+    );
+    const legacyRetentionWithheldCents =
+      legacySettledCents > legacyPayableCents ? legacySettledCents - legacyPayableCents : 0n;
 
-    let signedSettledCents = 0n;
-    for (const ss of signedSettlements) {
+    let signedSettledYuan = new Prisma.Decimal(0);
+    for (const row of signedSettlements) {
       const code =
-        ss.number?.trim() || `YSJS-${ss.confirmationNo?.toString() ?? ss.id.slice(0, 6)}`;
-      if (seenSettlementCodes.has(code)) continue;
-      seenSettlementCodes.add(code);
-      if (ss.amountYuan !== null && ss.amountYuan !== undefined) {
-        const dec =
-          ss.amountYuan instanceof Prisma.Decimal
-            ? ss.amountYuan
-            : new Prisma.Decimal(String(ss.amountYuan));
-        signedSettledCents += settlementAmountYuanToCents(dec);
+        row.number?.trim() ||
+        (row.confirmationNo != null
+          ? `YSJS-${row.confirmationNo.toString()}`
+          : row.id
+            ? `YSJS-${row.id.slice(0, 6)}`
+            : null);
+      if (code && seenSettlementCodes.has(code)) continue;
+      if (code) seenSettlementCodes.add(code);
+      signedSettledYuan = signedSettledYuan.plus(
+        new Prisma.Decimal(row.amountYuan == null ? 0 : row.amountYuan.toString())
+      );
+    }
+    const signedSettledCents = settlementAmountYuanToCents(signedSettledYuan);
+    const historicalSettledCents = options.excludeHistoricalSettled
+      ? 0n
+      : (historicalBalance?.settledCents ?? 0n);
+    const cumulativeSettledCents =
+      legacySettledCents + signedSettledCents + historicalSettledCents;
+
+    const historicalRetentionNetCents =
+      (historicalBalance?.retentionWithheldCents ?? 0n) -
+      (historicalBalance?.retentionReleasedCents ?? 0n);
+    const historicalRetentionWithheldCents =
+      historicalRetentionNetCents > 0n ? historicalRetentionNetCents : 0n;
+    const retentionWithheldCents =
+      legacyRetentionWithheldCents + historicalRetentionWithheldCents;
+    const cumulativePayableCents = cumulativeSettledCents - retentionWithheldCents;
+
+    const historicalAdvance = historicalAdvancePaymentBasis(
+      historicalBalance ? (takeover as ContractTakeoverBalanceRow | null) : null
+    );
+    const historicalPaidDirectCents =
+      (historicalBalance?.paidCents ?? 0n) + historicalAdvance.advanceOutsidePaidTotalCents;
+    const historicalProxyPaidCents = historicalBalance?.proxyPaidCents ?? 0n;
+    const historicalPaidTotalCents = historicalPaidDirectCents + historicalProxyPaidCents;
+
+    let systemPaidCents = 0n;
+    let inFlightCents = 0n;
+    for (const row of siblingPayments) {
+      systemPaidCents += row.paidAmountCents;
+      if (
+        options.excludePaymentRequestId &&
+        row.id !== options.excludePaymentRequestId &&
+        row.remainingWithdrawnCents == null
+      ) {
+        const occupied = row.approvedAmountCents ?? row.requestedAmountCents;
+        const unpaid = occupied > row.paidAmountCents ? occupied - row.paidAmountCents : 0n;
+        if (
+          ["approval_pending", "in_approval", "approved_pending_payment", "partially_paid"].includes(
+            row.status
+          )
+        ) {
+          inFlightCents += unpaid;
+        }
       }
     }
 
-    const historicalSettledCents =
-      takeover && !hasOpeningTakeoverSettlement ? (takeover.historicalSettledCents ?? 0n) : 0n;
-    const historicalAdvanceOutside = takeover
-      ? historicalAdvancePaymentBasis({
-          takeoverLevel: takeover.takeoverLevel,
-          historicalAdvancePaidCents: takeover.historicalAdvancePaidCents ?? 0n,
-          historicalAdvanceDeductedCents: takeover.historicalAdvanceDeductedCents ?? 0n
-        }).advanceOutsidePaidTotalCents
-      : 0n;
-    const historicalPaidCents = takeover
-      ? (takeover.historicalPaidCents ?? 0n) +
-        (takeover.historicalProxyPaidCents ?? 0n) +
-        historicalAdvanceOutside
-      : 0n;
-    const proxyPaidCents =
-      legacyProxyRows.reduce((sum, row) => sum + row.amountCents, 0n) + newProxyCents;
+    const historicalInFlightCents =
+      (historicalBalance?.approvalPendingPaymentCents ?? 0n) +
+      (historicalBalance?.approvedPendingPaymentCents ?? 0n) +
+      (historicalBalance?.otherConfirmedOccupancyCents ?? 0n);
+    if (options.excludePaymentRequestId) {
+      inFlightCents += historicalInFlightCents;
+    }
 
-    const extraSettledCents = signedSettledCents + historicalSettledCents;
+    const systemProxyPaidCents =
+      proxyRows.reduce((sum, row) => sum + row.amountCents, 0n) + proxyBySource;
+    const cumulativePaidCents =
+      systemPaidCents +
+      historicalPaidTotalCents +
+      systemProxyPaidCents +
+      convertedTempAdvanceCents;
+
     return {
-      extraSettledCents,
-      extraPayableCents: extraSettledCents,
-      extraPaidCents: proxyPaidCents + historicalPaidCents + convertedTempAdvanceCents
+      cumulativeSettledCents,
+      cumulativePayableCents,
+      retentionWithheldCents,
+      cumulativePaidCents,
+      historicalPaidTotalCents,
+      inFlightCents
     };
   }
 
@@ -534,12 +580,14 @@ export class ApprovalRiskSummaryService {
       contractVersionId: true,
       settlementId: true,
       signedSettlementId: true,
+      affiliateContractFactId: true,
       code: true,
       status: true,
       sourceType: true,
       requestedAmountCents: true,
       approvedAmountCents: true,
       paidAmountCents: true,
+      remainingWithdrawnCents: true,
       paymentMatter: true
     } as const;
     const payment =
@@ -580,7 +628,15 @@ export class ApprovalRiskSummaryService {
       (visibleProjectSet.has(payment.projectId) &&
         scopes.effectiveRoleKeys.some((role) => PAYMENT_CONTRACT_OVERVIEW_ROLES.has(role)));
 
-    const [project, contract, contractVersion, settlements, siblingPayments, invoices, duplicateRadar] = await Promise.all([
+    const [
+      project,
+      contract,
+      contractVersion,
+      affiliateContractFact,
+      contractTotals,
+      invoices,
+      duplicateRadar
+    ] = await Promise.all([
       this.prisma.project.findUnique({ where: { id: payment.projectId }, select: { name: true } }),
       payment.contractId
         ? this.prisma.contract.findUnique({
@@ -594,32 +650,26 @@ export class ApprovalRiskSummaryService {
             select: { id: true, amountCents: true, amountLimitType: true, status: true, draftData: true }
           })
         : Promise.resolve(null),
-      hasContractWideOverviewAccess && payment.contractId
-        ? this.prisma.settlement.findMany({
-            where: {
-              contractId: payment.contractId,
-              status: { in: [...EFFECTIVE_SETTLEMENT_STATUSES] }
-            },
+      !payment.contractId &&
+      payment.affiliateContractFactId &&
+      typeof this.prisma.projectAffiliateContractFact?.findUnique === "function"
+        ? this.prisma.projectAffiliateContractFact.findUnique({
+            where: { id: payment.affiliateContractFactId },
             select: {
-              id: true,
-              code: true,
+              externalContractReference: true,
+              counterpartyName: true,
+              counterpartyVersionId: true,
               amountCents: true,
-              payableAmountCents: true,
-              sourceType: true,
-              sourceTakeoverId: true
+              amountNature: true,
+              affiliateNameSnapshot: true
             }
           })
-        : Promise.resolve([]),
+        : Promise.resolve(null),
       hasContractWideOverviewAccess && payment.contractId
-        ? this.prisma.paymentRequest.findMany({
-            where: {
-              contractId: payment.contractId,
-              abandonedAt: null,
-              status: { notIn: ["voided", "abandoned", "rejected", "draft"] }
-            },
-            select: { id: true, status: true, requestedAmountCents: true, approvedAmountCents: true, paidAmountCents: true }
+        ? this.loadContractFinancialTotals(payment.contractId, {
+            excludePaymentRequestId: payment.id
           })
-        : Promise.resolve([]),
+        : Promise.resolve(null),
       this.prisma.invoiceRecord.findMany({
         where: { sourceBusinessId: payment.id, status: "active" },
         select: { id: true, totalAmountCents: true }
@@ -630,13 +680,27 @@ export class ApprovalRiskSummaryService {
       })
     ]);
 
-    const partySnapshots = hasContractWideOverviewAccess && payment.contractVersionId
-      ? await this.prisma.contractPartySnapshot.findMany({
-          where: { contractVersionId: payment.contractVersionId },
-          select: { roleKey: true, snapshot: true }
-        })
-      : [];
+    const [partySnapshots, affiliateCounterpartyVersion] = await Promise.all([
+      hasContractWideOverviewAccess && payment.contractVersionId
+        ? this.prisma.contractPartySnapshot.findMany({
+            where: { contractVersionId: payment.contractVersionId },
+            select: { roleKey: true, snapshot: true }
+          })
+        : Promise.resolve([]),
+      affiliateContractFact?.counterpartyVersionId &&
+      typeof this.prisma.businessPartyVersion?.findUnique === "function"
+        ? this.prisma.businessPartyVersion.findUnique({
+            where: { id: affiliateContractFact.counterpartyVersionId },
+            select: { snapshot: true }
+          })
+        : Promise.resolve(null)
+    ]);
 
+    const resolvedTitle =
+      payment.paymentMatter ||
+      contract?.name ||
+      affiliateContractFact?.externalContractReference ||
+      "付款申请";
     const effectiveRequestCents = payment.approvedAmountCents ?? payment.requestedAmountCents;
     if (!hasContractWideOverviewAccess) {
       const restrictedFlags: RiskSummaryFlag[] = [];
@@ -652,7 +716,7 @@ export class ApprovalRiskSummaryService {
         businessType: "payment_request",
         businessId: payment.id,
         businessCode: payment.code,
-        title: payment.paymentMatter || contract?.name || "付款申请",
+        title: resolvedTitle,
         projectName: project?.name ?? null,
         amountCents: effectiveRequestCents.toString(),
         amountLabel: "本次付款申请金额",
@@ -676,7 +740,7 @@ export class ApprovalRiskSummaryService {
           invoiceLabel: invoices.length > 0 ? `已关联 ${invoices.length} 张发票` : "暂未关联发票"
         },
         counterparty: buildCounterparty({
-          name: contract?.counterparty ?? null,
+          name: contract?.counterparty ?? affiliateContractFact?.counterpartyName ?? null,
           accountName: null,
           bankName: null,
           bankAccount: null
@@ -686,42 +750,23 @@ export class ApprovalRiskSummaryService {
         duplicateRadar
       };
     }
-    const isUnlimited = contractVersion?.amountLimitType === "unlimited";
-    const [contractTotalCents, authoritativeExtra] = await Promise.all([
-      isUnlimited
-        ? Promise.resolve(contractVersion?.amountCents ?? null)
-        : this.loadEffectiveContractAmountCents(
-            payment.contractId,
-            contractVersion?.amountCents ?? null
-          ),
-      this.loadAuthoritativeContractExtraFacts(payment.contractId, settlements)
-    ]);
-    const cumulativeSettledCents =
-      settlements.reduce((sum, s) => sum + s.amountCents, 0n) +
-      authoritativeExtra.extraSettledCents;
-    const cumulativePayableCents =
-      settlements.reduce((sum, s) => sum + (s.payableAmountCents ?? s.amountCents), 0n) +
-      authoritativeExtra.extraPayableCents;
-    const retentionWithheldCents =
-      cumulativeSettledCents > cumulativePayableCents
-        ? cumulativeSettledCents - cumulativePayableCents
-        : 0n;
-
-    let cumulativePaidCents = authoritativeExtra.extraPaidCents;
-    let inFlightCents = 0n;
-    for (const row of siblingPayments) {
-      cumulativePaidCents += row.paidAmountCents;
-      if (row.id !== payment.id) {
-        const occupied = row.approvedAmountCents ?? row.requestedAmountCents;
-        const unpaid = occupied > row.paidAmountCents ? occupied - row.paidAmountCents : 0n;
-        if (["approval_pending", "in_approval", "approved_pending_payment", "partially_paid"].includes(row.status)) {
-          inFlightCents += unpaid;
-        }
-      }
-    }
+    const isUnlimited =
+      contractVersion?.amountLimitType === "unlimited" ||
+      affiliateContractFact?.amountNature === "open_amount";
+    const baseContractTotalCents =
+      contractVersion?.amountCents ?? affiliateContractFact?.amountCents ?? null;
+    const contractTotalCents = isUnlimited
+      ? baseContractTotalCents
+      : await this.loadEffectiveContractAmountCents(payment.contractId, baseContractTotalCents);
+    const cumulativeSettledCents = contractTotals?.cumulativeSettledCents ?? 0n;
+    const cumulativePayableCents = contractTotals?.cumulativePayableCents ?? 0n;
+    const retentionWithheldCents = contractTotals?.retentionWithheldCents ?? 0n;
+    const cumulativePaidCents = contractTotals?.cumulativePaidCents ?? payment.paidAmountCents;
+    const historicalPaidTotalCents = contractTotals?.historicalPaidTotalCents ?? 0n;
+    const inFlightCents = contractTotals?.inFlightCents ?? 0n;
 
     const currentUnpaidCents =
-      payment.status === "paid"
+      payment.status === "paid" || payment.remainingWithdrawnCents != null
         ? 0n
         : effectiveRequestCents > payment.paidAmountCents
           ? effectiveRequestCents - payment.paidAmountCents
@@ -735,13 +780,27 @@ export class ApprovalRiskSummaryService {
     // Extract counterparty bank info
     const partySnap = partySnapshots.find((s) => ["party_b", "counterparty", "supplier", "subcontractor", "payee"].includes(s.roleKey));
     const snapObj = recordObj(partySnap?.snapshot);
+    const affiliatePartySnapObj = recordObj(affiliateCounterpartyVersion?.snapshot);
     const draftObj = recordObj(contractVersion?.draftData);
     const simpleForm = recordObj(draftObj.simpleForm);
     const counterparty = buildCounterparty({
-      name: contract?.counterparty ?? readString(snapObj, "name", "partyName"),
-      accountName: readString(snapObj, "bankAccountName", "accountName") ?? readString(simpleForm, "partyBAccountName", "payeeAccountName"),
-      bankName: readString(snapObj, "bankName", "openBankName") ?? readString(simpleForm, "partyBBankName", "payeeBankName"),
-      bankAccount: readString(snapObj, "bankAccount", "accountNo") ?? readString(simpleForm, "partyBBankAccount", "payeeBankAccount")
+      name:
+        contract?.counterparty ??
+        affiliateContractFact?.counterpartyName ??
+        readString(snapObj, "name", "partyName") ??
+        readString(affiliatePartySnapObj, "name", "partyName"),
+      accountName:
+        readString(snapObj, "bankAccountName", "accountName") ??
+        readString(affiliatePartySnapObj, "bankAccountName", "accountName") ??
+        readString(simpleForm, "partyBAccountName", "payeeAccountName"),
+      bankName:
+        readString(snapObj, "bankName", "openBankName") ??
+        readString(affiliatePartySnapObj, "bankName", "openBankName") ??
+        readString(simpleForm, "partyBBankName", "payeeBankName"),
+      bankAccount:
+        readString(snapObj, "bankAccount", "accountNo") ??
+        readString(affiliatePartySnapObj, "bankAccount", "accountNo") ??
+        readString(simpleForm, "partyBBankAccount", "payeeBankAccount")
     });
 
     const flags: RiskSummaryFlag[] = [];
@@ -819,7 +878,10 @@ export class ApprovalRiskSummaryService {
       {
         key: "cumulative_paid",
         label: "累计已付",
-        valueCents: cumulativePaidCents.toString()
+        valueCents: cumulativePaidCents.toString(),
+        ...(historicalPaidTotalCents > 0n
+          ? { sublabel: `含历史期初 ¥${formatMoneyCentsAsYuan(historicalPaidTotalCents)}` }
+          : {})
       },
       {
         key: "in_flight",
@@ -844,7 +906,7 @@ export class ApprovalRiskSummaryService {
       businessType: "payment_request",
       businessId: payment.id,
       businessCode: payment.code,
-      title: payment.paymentMatter || contract?.name || "付款申请",
+      title: resolvedTitle,
       projectName: project?.name ?? null,
       amountCents: effectiveRequestCents.toString(),
       amountLabel: "本次付款申请金额",
@@ -864,8 +926,18 @@ export class ApprovalRiskSummaryService {
           }
         : null,
       completeness: {
-        archiveStatus: contractVersion?.status === "effective" ? "complete" : "pending",
-        archiveLabel: contractVersion?.status === "effective" ? "合同已归档生效" : "合同归档待完成",
+        archiveStatus:
+          contractVersion?.status === "effective"
+            ? "complete"
+            : affiliateContractFact
+              ? "not_required"
+              : "pending",
+        archiveLabel:
+          contractVersion?.status === "effective"
+            ? "合同已归档生效"
+            : affiliateContractFact
+              ? "表外合同已登记确认"
+              : "合同归档待完成",
         invoiceStatus: invoices.length > 0 ? "complete" : "missing",
         invoiceLabel: invoices.length > 0 ? `已关联 ${invoices.length} 张发票` : "暂未关联发票"
       },
@@ -956,25 +1028,9 @@ export class ApprovalRiskSummaryService {
       throw new NotFoundException("未找到该合同的有效版本");
     }
 
-    const [project, settlements, payments] = await Promise.all([
+    const [project, contractTotals] = await Promise.all([
       this.prisma.project.findUnique({ where: { id: contract.projectId }, select: { name: true } }),
-      this.prisma.settlement.findMany({
-        where: {
-          contractId: contract.id,
-          status: { in: [...EFFECTIVE_SETTLEMENT_STATUSES] }
-        },
-        select: {
-          id: true,
-          code: true,
-          amountCents: true,
-          sourceType: true,
-          sourceTakeoverId: true
-        }
-      }),
-      this.prisma.paymentRequest.findMany({
-        where: { contractId: contract.id, abandonedAt: null, status: { notIn: ["voided", "abandoned", "rejected"] } },
-        select: { paidAmountCents: true }
-      })
+      this.loadContractFinancialTotals(contract.id)
     ]);
 
     const [archiveFiles, partySnapshots] = await Promise.all([
@@ -989,19 +1045,13 @@ export class ApprovalRiskSummaryService {
     ]);
 
     const isUnlimited = currentVersion.amountLimitType === "unlimited";
-    const [effectiveContractAmountCents, authoritativeExtra] = await Promise.all([
-      isUnlimited
-        ? Promise.resolve(currentVersion.amountCents)
-        : this.loadEffectiveContractAmountCents(contract.id, currentVersion.amountCents),
-      this.loadAuthoritativeContractExtraFacts(contract.id, settlements)
-    ]);
+    const effectiveContractAmountCents = isUnlimited
+      ? currentVersion.amountCents
+      : await this.loadEffectiveContractAmountCents(contract.id, currentVersion.amountCents);
     const contractEffectiveCents = effectiveContractAmountCents ?? currentVersion.amountCents;
-    const cumulativeSettledCents =
-      settlements.reduce((sum, s) => sum + s.amountCents, 0n) +
-      authoritativeExtra.extraSettledCents;
-    const cumulativePaidCents =
-      payments.reduce((sum, p) => sum + p.paidAmountCents, 0n) +
-      authoritativeExtra.extraPaidCents;
+    const cumulativeSettledCents = contractTotals.cumulativeSettledCents;
+    const cumulativePaidCents = contractTotals.cumulativePaidCents;
+    const historicalPaidTotalCents = contractTotals.historicalPaidTotalCents;
     const prevVersion = readableVersions.find((v) => v.versionNo < currentVersion.versionNo);
     const versionDeltaCents = prevVersion ? currentVersion.amountCents - prevVersion.amountCents : null;
 
@@ -1057,7 +1107,14 @@ export class ApprovalRiskSummaryService {
     const metrics: RiskSummaryMetric[] = [
       { key: "version_no", label: "当前版本", valueText: `V${currentVersion.versionNo}` },
       { key: "cumulative_settled", label: "累计生效结算", valueCents: cumulativeSettledCents.toString() },
-      { key: "cumulative_paid", label: "累计已付金额", valueCents: cumulativePaidCents.toString() },
+      {
+        key: "cumulative_paid",
+        label: "累计已付金额",
+        valueCents: cumulativePaidCents.toString(),
+        ...(historicalPaidTotalCents > 0n
+          ? { sublabel: `含历史期初 ¥${formatMoneyCentsAsYuan(historicalPaidTotalCents)}` }
+          : {})
+      },
       ...(versionDeltaCents !== null
         ? [{
             key: "version_delta",
@@ -1117,7 +1174,9 @@ export class ApprovalRiskSummaryService {
       status: true,
       amountCents: true,
       payableAmountCents: true,
-      paidAmountCents: true
+      paidAmountCents: true,
+      sourceType: true,
+      sourceTakeoverId: true
     } as const;
     const settlement =
       (await this.prisma.settlement.findUnique({
@@ -1142,26 +1201,19 @@ export class ApprovalRiskSummaryService {
       throw new ForbiddenException("当前账号无权查看该结算单的风控摘要");
     }
 
-    const [project, contract, version, priorSettlements, signedDocs] = await Promise.all([
+    const [project, contract, version, contractTotals, signedDocs] = await Promise.all([
       this.prisma.project.findUnique({ where: { id: settlement.projectId }, select: { name: true } }),
       this.prisma.contract.findUnique({ where: { id: settlement.contractId }, select: { code: true, name: true, counterparty: true } }),
       this.prisma.contractVersion.findUnique({
         where: { id: settlement.contractVersionId },
         select: { amountCents: true, amountLimitType: true }
       }),
-      this.prisma.settlement.findMany({
-        where: {
-          contractId: settlement.contractId,
-          status: { in: [...EFFECTIVE_SETTLEMENT_STATUSES] },
-          id: { not: settlement.id }
-        },
-        select: {
-          id: true,
-          code: true,
-          amountCents: true,
-          sourceType: true,
-          sourceTakeoverId: true
-        }
+      this.loadContractFinancialTotals(settlement.contractId, {
+        excludeSettlementId: settlement.id,
+        excludeHistoricalSettled:
+          settlement.sourceType === "historical_takeover" ||
+          (settlement.sourceTakeoverId ?? null) !== null ||
+          settlement.code.startsWith("HT-OPEN-")
       }),
       this.prisma.settlementSignedDocument.findMany({
         where: { settlementId: settlement.id, status: "active" },
@@ -1170,18 +1222,13 @@ export class ApprovalRiskSummaryService {
     ]);
 
     const isUnlimited = version?.amountLimitType === "unlimited";
-    const [effectiveContractTotalCents, authoritativeExtra] = await Promise.all([
-      isUnlimited
-        ? Promise.resolve(version?.amountCents ?? 0n)
-        : this.loadEffectiveContractAmountCents(
-            settlement.contractId,
-            version?.amountCents ?? 0n
-          ),
-      this.loadAuthoritativeContractExtraFacts(settlement.contractId, priorSettlements)
-    ]);
-    const priorTotalCents =
-      priorSettlements.reduce((sum, s) => sum + s.amountCents, 0n) +
-      authoritativeExtra.extraSettledCents;
+    const effectiveContractTotalCents = isUnlimited
+      ? (version?.amountCents ?? 0n)
+      : await this.loadEffectiveContractAmountCents(
+          settlement.contractId,
+          version?.amountCents ?? 0n
+        );
+    const priorTotalCents = contractTotals.cumulativeSettledCents;
     const projectedTotalCents = priorTotalCents + settlement.amountCents;
     const contractTotalCents = effectiveContractTotalCents ?? 0n;
     const archived =

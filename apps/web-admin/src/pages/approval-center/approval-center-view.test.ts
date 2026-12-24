@@ -758,4 +758,94 @@ describe("审批中心统一清单行模型：状态精准化、代填区分、�
     expect(parseApprovalAmountSortValue(null, "2万元")).toBe(20000);
     expect(parseApprovalAmountSortValue("25050", "共 15 条")).toBe(250.5);
   });
+
+  it("maps drawer progressBusinessType for contract takeover, seal, contract archive, and settlement archive work items", () => {
+    const takeoverRow = workItemToApprovalCenterRow(
+      item({
+        id: "takeover-review:tk-1",
+        type: "contract_takeover",
+        businessType: "contract_takeover",
+        businessId: "tk-1"
+      })
+    );
+    expect(resolveApprovalProgressDrawerTarget(takeoverRow)).toEqual({
+      hasTarget: true,
+      businessType: "takeover_review",
+      businessId: "tk-1"
+    });
+
+    const explicitBackendRow = workItemToApprovalCenterRow(
+      item({
+        id: "custom:1",
+        businessType: "contract_takeover",
+        businessId: "tk-2",
+        progressBusinessType: "takeover_review"
+      } as WorkItemReadModel & { progressBusinessType: string })
+    );
+    expect(resolveApprovalProgressDrawerTarget(explicitBackendRow)).toEqual({
+      hasTarget: true,
+      businessType: "takeover_review",
+      businessId: "tk-2"
+    });
+
+    const v2SealRow = workItemToApprovalCenterRow(
+      item({
+        id: "contract-v2-seal:cv-1",
+        type: "archive",
+        businessType: "contract_version",
+        businessId: "cv-1",
+        currentNode: "待用印确认"
+      })
+    );
+    expect(resolveApprovalProgressDrawerTarget(v2SealRow)).toEqual({
+      hasTarget: true,
+      businessType: "contract_seal",
+      businessId: "cv-1"
+    });
+
+    const contractArchiveRow = workItemToApprovalCenterRow(
+      item({
+        id: "started:contract-archive:cv-2",
+        type: "archive",
+        businessType: "contract_version",
+        businessId: "cv-2",
+        currentNode: "确认合同归档"
+      })
+    );
+    expect(resolveApprovalProgressDrawerTarget(contractArchiveRow)).toEqual({
+      hasTarget: true,
+      businessType: "contract_archive",
+      businessId: "cv-2"
+    });
+
+    const contractSealViaArchiveId = workItemToApprovalCenterRow(
+      item({
+        id: "contract-archive:cv-3",
+        type: "archive",
+        businessType: "contract_version",
+        businessId: "cv-3",
+        currentNode: "待确认用章"
+      })
+    );
+    expect(resolveApprovalProgressDrawerTarget(contractSealViaArchiveId)).toEqual({
+      hasTarget: true,
+      businessType: "contract_seal",
+      businessId: "cv-3"
+    });
+
+    const settlementArchiveRow = workItemToApprovalCenterRow(
+      item({
+        id: "settlement-archive:s-9",
+        type: "archive",
+        businessType: "settlement",
+        businessId: "s-9",
+        currentNode: "待归档确认"
+      })
+    );
+    expect(resolveApprovalProgressDrawerTarget(settlementArchiveRow)).toEqual({
+      hasTarget: true,
+      businessType: "settlement_archive",
+      businessId: "s-9"
+    });
+  });
 });

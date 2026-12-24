@@ -10,7 +10,7 @@ import {
   paymentExecutionCoverageColumns,
   paymentExecutionSteps,
   paymentDetailTabs,
-  paymentTraceRules
+  sanitizeOpeningSettlementDisplay
 } from "./payment-detail.config";
 
 describe("payment detail page configuration", () => {
@@ -81,14 +81,22 @@ describe("payment detail page configuration", () => {
     ]);
   });
 
-  it("states the traceability rules for payment detail", () => {
-    expect(paymentTraceRules).toEqual([
-      "付款申请来自已生效结算或合同已冻结的付款阶段",
-      "实际付款后自动形成来源分摊台账",
-      "审批通过进入已批待付",
-      "审批通过不等于实际付款完成",
-      "实付登记必须上传付款凭证并写入审计日志"
-    ]);
+  it("sanitizes raw HT-OPEN-<uuid> opening settlement codes and bare UUIDs", () => {
+    expect(
+      sanitizeOpeningSettlementDisplay(
+        "HT-OPEN-3448efa2-6867-4e61-82a7-9092fe57bbdc · 历史接管期初结算单",
+        "HT-2026-018"
+      )
+    ).toBe("HT-2026-018 · 历史期初结算");
+    expect(
+      sanitizeOpeningSettlementDisplay("HT-OPEN-3448efa2-6867-4e61-82a7-9092fe57bbdc")
+    ).toBe("历史期初结算");
+    expect(
+      sanitizeOpeningSettlementDisplay("3448efa2-6867-4e61-82a7-9092fe57bbdc")
+    ).toBe("—");
+    expect(
+      sanitizeOpeningSettlementDisplay("JS-2026-018 · 5月材料结算单")
+    ).toBe("JS-2026-018 · 5月材料结算单");
   });
 
   it("builds the payment flow summary from existing detail fields", () => {
@@ -111,7 +119,7 @@ describe("payment detail page configuration", () => {
     ]);
   });
 
-  it("builds the standard detail header from existing backend facts", () => {
+  it("builds the standard detail header and upgrades owner, pending handlers, and contract name when available", () => {
     expect(
       buildPaymentDetailHeader(
         "FK-2026-006",
@@ -128,16 +136,40 @@ describe("payment detail page configuration", () => {
       currentNode: "已批待付",
       nextStep: "出纳付款登记"
     });
+
+    expect(
+      buildPaymentDetailHeader(
+        "FK-2026-099",
+        "FK-2026-099 · 合同累计结算付款申请",
+        [
+          { label: "审批状态", value: "审批中", tone: "primary" },
+          { label: "实付状态", value: "未付款", tone: "default" },
+          { label: "责任部门", value: "财务部" },
+          { label: "下一步动作", value: "等待付款审批" }
+        ],
+        [],
+        {
+          applicantName: "李经办",
+          currentHandlerNames: ["桂丽"],
+          currentNodeName: "财务主管审批",
+          contractName: "钢材采购合同"
+        }
+      )
+    ).toEqual({
+      businessCode: "FK-2026-099",
+      title: "钢材采购合同 · 合同累计结算付款申请",
+      status: "审批中",
+      statusTone: "primary",
+      owner: "李经办",
+      currentNode: "桂丽（财务主管审批）",
+      nextStep: "等待付款审批"
+    });
   });
 
-  it("organizes the long detail into the six requested business sections", () => {
+  it("organizes the overhauled payment detail into two clean business tabs", () => {
     expect(paymentDetailTabs.map((tab) => tab.label)).toEqual([
-      "原单与附件",
-      "流程",
-      "凭证资料",
-      "实付与入账",
-      "关联记录",
-      "审计"
+      "付款详情与办理",
+      "实付与关联记录"
     ]);
   });
 
@@ -149,15 +181,22 @@ describe("payment detail page configuration", () => {
     expect(executionCodeCol?.width).toBeGreaterThanOrEqual(164);
   });
 
-  it("verifies download streams before showing success, deduplicates evidence downloads and blocked notices", () => {
+  it("removes fake action cards, misleading blocked alerts, frozen snapshots, and wires plan/UUID approval progress cleanly", () => {
     const detailPage = readFileSync(new URL("./PaymentDetailPage.vue", import.meta.url), "utf8");
     expect(detailPage).toContain("apiFetch(ticket.downloadUrl, { maxRetries: 0 })");
     expect(detailPage).toContain("saveBlob(blob, ticket.fileName || \"付款凭证\")");
     expect(detailPage).not.toContain("openUrlInNewTab(apiDownloadUrl");
     expect(detailPage).toContain("payment-evidence-cards");
-    expect(detailPage).toContain("UNIFIED_EXECUTION_READONLY_NOTICE");
-    expect(detailPage).toContain("paymentUniqueDisabledReasons");
-    expect(detailPage).toContain("paymentUniqueBlockedReasons");
+    expect(detailPage).not.toContain("<BusinessActionPanel");
+    expect(detailPage).not.toContain("<BusinessDraftAction");
+    expect(detailPage).not.toContain("<BusinessEntryReadonlySnapshot");
+    expect(detailPage).not.toContain("UNIFIED_EXECUTION_READONLY_NOTICE");
+    expect(detailPage).not.toContain('isPaymentActionEnabled("remind_approval")');
+    expect(detailPage).toContain("paymentProgressBusinessType");
+    expect(detailPage).toContain("paymentProgressBusinessId");
+    expect(detailPage).toContain('paymentDetail.value?.paymentPlanId ? "project_fund_plan" : "payment_request"');
+    expect(detailPage).toContain("paymentDetail.value?.paymentId");
+    expect(detailPage).toContain("sanitizeOpeningSettlementDisplay");
   });
 
   it("advances currentNode away from 已批待付 when the payment reaches a terminal paid state", () => {

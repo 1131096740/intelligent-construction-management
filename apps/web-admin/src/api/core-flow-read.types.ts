@@ -2143,7 +2143,7 @@ export interface CreateProjectExpenseRequestPayload {
 }
 
 export interface ReviewProjectExpenseApprovalPayload {
-  decision: "approve" | "reject";
+  decision: "approve" | "reject" | "return_to_previous";
   approvedAmountCents?: string;
   comment?: string;
   selfReviewReason?: string;

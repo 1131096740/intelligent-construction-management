@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import { useRoute } from "vue-router";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
@@ -7,6 +7,7 @@ import FundPrincipalReturns from "./FundPrincipalReturns.vue";
 
 const route = useRoute();
 const applicationId = computed(() => String(route.params.applicationId));
+const canReturnToPrevious = ref(false);
 </script>
 
 <template>
@@ -19,11 +20,13 @@ const applicationId = computed(() => String(route.params.applicationId));
     <FundPrincipalReturns
       :key="applicationId"
       :application-id="applicationId"
+      :can-return-to-previous="canReturnToPrevious"
     />
     <ApprovalProgressPanel
       v-if="applicationId"
       business-type="registered_principal_return"
       :business-id="applicationId"
+      @loaded="canReturnToPrevious = Boolean($event?.canReturnToPrevious)"
     />
   </JgWorkbenchShell>
 </template>

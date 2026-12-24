@@ -35,11 +35,10 @@ describe("Jg detail component compatibility layer", () => {
     expect(source("JgStatusTag")).toContain("<t-tag");
   });
 
-  it("uses every detail component in the contract detail page without changing its read APIs", () => {
+  it("uses core detail components in the contract detail page without fake task cards or raw fetch", () => {
     const source = contractDetailSource();
     for (const component of [
       "JgDetailHeader",
-      "JgTaskCard",
       "JgDetailTabs",
       "ApprovalProgressPanel",
       "JgAttachmentPanel"
@@ -47,6 +46,7 @@ describe("Jg detail component compatibility layer", () => {
       expect(source).toContain(`<${component}`);
       expect(source).toContain(`import ${component}`);
     }
+    expect(source).not.toContain("<JgTaskCard");
     expect(source).toContain("fetchContractDetail");
     expect(source).not.toContain("fetch(");
   });

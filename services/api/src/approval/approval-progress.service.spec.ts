@@ -1595,4 +1595,124 @@ describe('驳回/退回节点与未审批候选人展示口径', () => {
       amountText: '¥2,000.00'
     });
   });
+
+  it('resolves payment_request businessCode to UUID and maps PaymentPlan child payments to project_fund_plan in list()', async () => {
+    const now = new Date('2026-12-24T08:00:00.000Z');
+    const directInstance = {
+      id: 'inst-pay-1',
+      businessType: 'payment_request',
+      businessId: 'pay-uuid-1',
+      flowType: 'payment.approve',
+      status: 'in_progress',
+      currentNodeIndex: 0,
+      applicantUserId: 'owner',
+      frozenNodes: [{ name: '项目经理', mode: 'any', roleKeys: ['project_manager'], approvedRoleKeys: [] }],
+      createdAt: now,
+      updatedAt: now
+    };
+    const planInstance = {
+      id: 'inst-plan-1',
+      businessType: 'project_fund_plan',
+      businessId: 'plan-uuid-1',
+      flowType: 'payment_plan.approve',
+      status: 'in_progress',
+      currentNodeIndex: 0,
+      applicantUserId: 'owner',
+      frozenNodes: [{ name: '项目经理', mode: 'any', roleKeys: ['project_manager'], approvedRoleKeys: [] }],
+      createdAt: now,
+      updatedAt: now
+    };
+    const db = {
+      approvalInstance: {
+        findMany: jest.fn(async (args?: { where?: { businessType?: string; businessId?: string } }) => {
+          if (args?.where?.businessType === 'payment_request' && args?.where?.businessId === 'pay-uuid-1') {
+            return [directInstance];
+          }
+          if (args?.where?.businessType === 'project_fund_plan' && args?.where?.businessId === 'plan-uuid-1') {
+            return [planInstance];
+          }
+          return [];
+        }),
+        findUnique: jest.fn(async ({ where }: { where: { id: string } }) =>
+          where.id === 'inst-pay-1' ? directInstance : where.id === 'inst-plan-1' ? planInstance : null
+        )
+      },
+      paymentRequest: {
+        findFirst: jest.fn(async ({ where }: { where: { OR: Array<{ id?: string; code?: string }> } }) => {
+          const val = where.OR[0]?.id ?? where.OR[1]?.code;
+          if (val === 'FK-2026-4471' || val === 'pay-uuid-1') {
+            return { id: 'pay-uuid-1', paymentPlanId: null };
+          }
+          if (val === 'FK-2026-PLAN-1' || val === 'pay-plan-child-1') {
+            return { id: 'pay-plan-child-1', paymentPlanId: 'plan-uuid-1' };
+          }
+          return null;
+        }),
+        findUnique: jest.fn(async () => ({
+          projectId: 'proj-1',
+          contractId: null,
+          affiliateContractFactId: 'aff-fact-1',
+          code: 'FK-2026-4471',
+          status: 'approval_pending',
+          paymentMatter: '表外劳务付款',
+          amountCalculationExplanation: null,
+          requestedAmountCents: 120000n,
+          createdAt: now
+        }))
+      },
+      projectAffiliateContractFact: {
+        findUnique: jest.fn(async () => ({
+          externalContractReference: 'BW-HT-001',
+          counterpartyName: '表外分包商乙'
+        }))
+      },
+      paymentPlan: {
+        findUnique: jest.fn(async () => ({
+          projectId: 'proj-1',
+          code: 'ZJJH-2026-001',
+          status: 'in_approval',
+          currentApprovalInstanceId: 'inst-plan-1',
+          title: '12月资金计划',
+          periodStartDate: now,
+          periodEndDate: now,
+          ourCompanyTotalCents: 500000n,
+          affiliateTotalCents: 0n,
+          itemCount: 3,
+          createdByUserId: 'owner',
+          submittedByUserId: 'owner',
+          submittedAt: now,
+          createdAt: now
+        }))
+      },
+      project: { findUnique: jest.fn(async () => ({ name: '一号项目', isActive: true })) },
+      user: { findMany: jest.fn(async () => [{ id: 'owner', name: '申请人甲', phone: '13800000001', isActive: true }]) },
+      position: { findMany: jest.fn(async () => [{ id: 'pos-pm', key: 'project_manager' }]) },
+      userPosition: { findMany: jest.fn(async () => []) },
+      projectMember: { findMany: jest.fn(async () => []) },
+      approvalActionLog: { findMany: jest.fn(async () => []) },
+      approvalDelegation: { findMany: jest.fn(async () => []) }
+    };
+    const sms = { available: () => false };
+    const service = new ApprovalProgressService(db as never, sms as never);
+
+    // 1. Lookup by business code FK-2026-4471 resolves to UUID and loads affiliate payeeName
+    const byCode = await service.list('owner', undefined, 'payment_request', 'FK-2026-4471');
+    expect(byCode.items).toHaveLength(1);
+    expect(byCode.items[0]).toMatchObject({
+      id: 'inst-pay-1',
+      businessType: 'payment_request',
+      businessId: 'pay-uuid-1',
+      payeeName: '表外分包商乙',
+      summary: 'BW-HT-001 · 表外劳务付款'
+    });
+
+    // 2. Lookup for a PaymentPlan child payment redirects to parent project_fund_plan ApprovalInstance
+    const byPlanChild = await service.list('owner', undefined, 'payment_request', 'FK-2026-PLAN-1');
+    expect(byPlanChild.items).toHaveLength(1);
+    expect(byPlanChild.items[0]).toMatchObject({
+      id: 'inst-plan-1',
+      businessType: 'project_fund_plan',
+      businessId: 'plan-uuid-1'
+    });
+  });
 });

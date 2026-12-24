@@ -4626,4 +4626,135 @@ describe("MeService takeover handover continuation", () => {
       })
     ]);
   });
+
+  it("attaches accurate progressBusinessType for contract takeover, seal, archive, and settlement archive work items", async () => {
+    const now = new Date("2026-12-24T05:00:00.000Z");
+    const prisma = {
+      contractTakeover: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "tk-101",
+            projectId: "proj-1",
+            contractId: "con-1",
+            contractVersionId: "cv-1",
+            takeoverStatus: "pending_review",
+            createdByUserId: "u-creator",
+            historicalBalanceConfirmedAt: now,
+            updatedAt: now
+          }
+        ])
+      },
+      contract: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "con-1",
+            projectId: "proj-1",
+            code: "HT-2026-101",
+            temporaryCode: null,
+            name: "桩基分包合同",
+            counterparty: "中建基础",
+            ownerUserId: "u-creator"
+          }
+        ])
+      },
+      contractVersion: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "cv-1",
+            contractId: "con-1",
+            status: "approved_pending_seal",
+            amountCents: 800_000n,
+            numericProtocolVersion: 1,
+            contractGovernanceVersion: null,
+            updatedAt: now
+          }
+        ])
+      },
+      contractSealTask: {
+        findMany: jest.fn().mockResolvedValue([
+          { contractVersionId: "cv-1", status: "pending_approval", handlerUserId: "u-creator" }
+        ])
+      },
+      settlement: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "set-101",
+            projectId: "proj-1",
+            contractId: "con-1",
+            code: "JS-2026-101",
+            periodLabel: "2026-12",
+            amountCents: 300_000n,
+            preparedByUserId: "u-creator",
+            updatedAt: now
+          }
+        ])
+      },
+      user: {
+        findMany: jest.fn().mockResolvedValue([{ id: "u-creator", name: "经办人甲" }])
+      }
+    };
+    const service = new MeService(prisma as never, {} as never);
+    const internals = service as unknown as {
+      contractTakeoverWorkItems: (
+        projectIds: string[],
+        statuses: string[],
+        projectNameById: ReadonlyMap<string, string>,
+        currentNode: string,
+        nextAction: string,
+        tone: "warning" | "danger",
+        options?: { idPrefix?: string }
+      ) => Promise<Array<{ businessType?: string; progressBusinessType?: string; targetPath: string }>>;
+      contractV1SealWorkItems: (
+        scopes: Array<{ projectId: string; roleKeys: string[]; projectRoleKeys?: string[] }>,
+        projectNameById: ReadonlyMap<string, string>
+      ) => Promise<Array<{ businessType?: string; progressBusinessType?: string; targetPath: string }>>;
+      settlementArchiveWorkItems: (
+        projectIds: string[],
+        statuses: string[],
+        projectNameById: ReadonlyMap<string, string>,
+        currentNode: string,
+        nextAction: string,
+        tone: "warning"
+      ) => Promise<Array<{ businessType?: string; progressBusinessType?: string; targetPath: string }>>;
+    };
+    const projectNames = new Map([["proj-1", "测试项目"]]);
+
+    const takeovers = await internals.contractTakeoverWorkItems(
+      ["proj-1"],
+      ["pending_review"],
+      projectNames,
+      "待合同部主管复核",
+      "复核历史合同接管",
+      "warning"
+    );
+    expect(takeovers[0]).toMatchObject({
+      businessType: "contract_takeover",
+      progressBusinessType: "takeover_review",
+      targetPath: "/历史合同接管?takeoverId=tk-101"
+    });
+
+    const seals = await internals.contractV1SealWorkItems(
+      [{ projectId: "proj-1", roleKeys: ["comprehensive_director"], projectRoleKeys: [] }],
+      projectNames
+    );
+    expect(seals[0]).toMatchObject({
+      businessType: "contract_version",
+      progressBusinessType: "contract_seal",
+      targetPath: "/合同管理/HT-2026-101"
+    });
+
+    const settlementArchives = await internals.settlementArchiveWorkItems(
+      ["proj-1"],
+      ["pending_archive_confirm"],
+      projectNames,
+      "待合同部主管确认归档",
+      "确认结算归档",
+      "warning"
+    );
+    expect(settlementArchives[0]).toMatchObject({
+      businessType: "settlement",
+      progressBusinessType: "settlement_archive",
+      targetPath: "/结算管理/JS-2026-101"
+    });
+  });
 });

@@ -777,7 +777,8 @@ describe("legacy spot procurement V1 unlock (#679)", () => {
     expect(spotDetailSource).toContain("总占用已超预估");
     expect(spotDetailSource).toContain("采购申请单只读留档；预计数量与金额供核对参考");
     expect(spotDetailSource).toContain('<div class="detail-grid__wide">\n            <dt>项目名称</dt>');
-    expect(spotDetailSource).toContain("完整材料明细表已在「采购申请」页签展示，避免重复渲染。");
+    expect(spotDetailSource).not.toContain("activeTab === 'materials'");
+    expect(spotDetailSource).not.toContain("activeTab === 'process'");
     expect((spotDetailSource.match(/class="jg-table-region jg-table-region--standard/gu) ?? []).length).toBeGreaterThanOrEqual(4);
   });
 });

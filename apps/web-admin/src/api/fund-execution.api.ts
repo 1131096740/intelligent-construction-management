@@ -282,7 +282,7 @@ export function confirmFundExecutionCase(
 
 export function reviewFundExecutionCase(
   caseRef: string,
-  input: { action: "approve" | "return_to_applicant"; comment?: string; selfReviewReason?: string; confirmationPassword?: string }
+  input: { action: "approve" | "return_to_applicant" | "return_to_previous"; comment?: string; selfReviewReason?: string; confirmationPassword?: string }
 ) {
   const comment = input.comment?.trim();
   return post(

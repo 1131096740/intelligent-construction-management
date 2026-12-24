@@ -194,8 +194,14 @@ const isCompact = useCompactViewport();
 
 const activeType = ref<SignedRecordType>(normalizeType(route.query.type));
 const selectedProjectId = ref(queryText(route.query.projectId));
+const deepLinkRecord = ref<{ type: SignedRecordType; id: string } | null>(
+  (() => {
+    const id = queryText(route.query.recordId) || queryText(route.query.businessId) || queryText(route.query.factId);
+    return id ? { type: normalizeType(route.query.type), id } : null;
+  })()
+);
 const deepLinkRecordId = computed(() =>
-  queryText(route.query.recordId) || queryText(route.query.businessId) || queryText(route.query.factId)
+  deepLinkRecord.value && deepLinkRecord.value.type === activeType.value ? deepLinkRecord.value.id : ""
 );
 const signedRecordProgressBusinessType = computed(() => {
   if (activeType.value === "upward") return "affiliate_company_contract";
@@ -224,6 +230,9 @@ async function syncProjectContractingMode(projectId: string) {
     isSelfOperatedProject.value = selfOperated;
     if (selfOperated && activeType.value !== "owner") {
       activeType.value = "owner";
+      if (deepLinkRecord.value && deepLinkRecord.value.type !== "owner") {
+        deepLinkRecord.value = null;
+      }
       autoOpenTab.value = "";
       syncQuery();
     }
@@ -271,13 +280,18 @@ function syncQuery() {
 }
 
 function handleProjectChange() {
+  deepLinkRecord.value = null;
   autoOpenTab.value = "";
   syncQuery();
 }
 
 function handleTypeChange(value: string | number) {
   const next = normalizeType(String(value));
-  activeType.value = isSelfOperatedProject.value ? "owner" : next;
+  const effective = isSelfOperatedProject.value ? "owner" : next;
+  if (deepLinkRecord.value && deepLinkRecord.value.type !== effective) {
+    deepLinkRecord.value = null;
+  }
+  activeType.value = effective;
   autoOpenTab.value = "";
   syncQuery();
 }
@@ -291,13 +305,15 @@ watch(
 );
 
 watch(
-  () => [route.query.type, route.query.projectId] as const,
-  ([nextType, nextProjectId]) => {
+  () => [route.query.type, route.query.projectId, route.query.recordId, route.query.businessId, route.query.factId] as const,
+  ([nextType, nextProjectId, nextRecordId, nextBusinessId, nextFactId]) => {
     const normalized = normalizeType(nextType);
     const effective = isSelfOperatedProject.value ? "owner" : normalized;
     if (activeType.value !== effective) {
       activeType.value = effective;
     }
+    const nextDeepLinkId = queryText(nextRecordId) || queryText(nextBusinessId) || queryText(nextFactId);
+    deepLinkRecord.value = nextDeepLinkId ? { type: effective, id: nextDeepLinkId } : null;
     const projectStr = queryText(nextProjectId);
     if (projectStr && selectedProjectId.value !== projectStr) {
       selectedProjectId.value = projectStr;

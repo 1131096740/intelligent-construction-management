@@ -289,6 +289,7 @@ export class PaymentReadService {
           applicantUserId: string;
           currentNodeIndex?: number;
           frozenNodes?: unknown;
+          createdAt?: Date;
         } | null>;
       };
     }).approvalInstance;
@@ -1749,6 +1750,8 @@ export class PaymentReadService {
       terms,
       affiliateContractFact,
       affiliateSettlementFact,
+      projectRow,
+      partySnapshots,
       activity
     ] = await Promise.all([
       payment.settlementId
@@ -1757,7 +1760,7 @@ export class PaymentReadService {
       payment.signedSettlementId
         ? this.prisma.signedContractSettlement.findUnique({ where: { id: payment.signedSettlementId } })
         : Promise.resolve(null),
-      payment.contractId && (isContractLevelPayment || isSignedSettlementPayment)
+      payment.contractId && typeof this.prisma.contract?.findUnique === "function"
         ? this.prisma.contract.findUnique({ where: { id: payment.contractId } })
         : Promise.resolve(null),
       payment.contractVersionId
@@ -1778,6 +1781,18 @@ export class PaymentReadService {
             where: { id: payment.affiliateSettlementFactId }
           })
         : Promise.resolve(null),
+      typeof this.prisma.project?.findUnique === "function"
+        ? this.prisma.project.findUnique({
+            where: { id: payment.projectId },
+            select: { id: true, name: true, generalContractorCompanyEntityId: true }
+          })
+        : Promise.resolve(null),
+      payment.contractVersionId && typeof this.prisma.contractPartySnapshot?.findMany === "function"
+        ? this.prisma.contractPartySnapshot.findMany({
+            where: { contractVersionId: payment.contractVersionId },
+            select: { roleKey: true, snapshot: true }
+          })
+        : Promise.resolve([]),
       !isAffiliateFactPayment
         ? this.prisma.$queryRaw<PaymentDetailActivity[]>`
             SELECT * FROM public.jg_read_payment_detail_activity_v1(${payment.id}::text, ${payment.projectId}::text, ${payment.contractId}::text)
@@ -2277,7 +2292,11 @@ export class PaymentReadService {
       : returnedForRevision
       ? (withdrawnForRevision ? "申请已撤回，可修改后重新提交" : "审批退回待修改，查看审批历史")
       : this.returnReason(payment.status);
-    const blockedReasons = disabledActionReasons(availableActions);
+    const NOT_CURRENT_APPROVER_REASON = "当前用户不是当前审批节点处理人";
+    const filteredDisabledReasons = disabledActionReasons(availableActions).filter(
+      (reason) => !reason.includes(NOT_CURRENT_APPROVER_REASON)
+    );
+    const blockedReasons = [...filteredDisabledReasons];
     if (
       currentSignedSettlementBasis?.suspended &&
       remainingWithdrawnCents === null &&
@@ -2328,25 +2347,174 @@ export class PaymentReadService {
       definition: snapshot.definitionSnapshot as unknown as BusinessEntrySceneDefinition,
       values: snapshot.valuesSnapshot as unknown as Record<string, unknown>, frozenAt: snapshot.frozenAt.toISOString()
     }));
+    const asRecord = (value: unknown): Record<string, unknown> =>
+      value && typeof value === "object" && !Array.isArray(value)
+        ? (value as Record<string, unknown>)
+        : {};
+    const firstNonEmpty = (...values: unknown[]): string | null => {
+      for (const value of values) {
+        if (typeof value === "string" && value.trim()) return value.trim();
+      }
+      return null;
+    };
+    const isOpeningSettlementRow = (row: { code?: string | null } | null | undefined) =>
+      Boolean(row?.code?.startsWith("HT-OPEN-"));
+    const readableOpeningSettlementLabel = (contractCodeText: string | null | undefined) =>
+      contractCodeText ? `${contractCodeText} · 历史期初结算` : "历史期初结算";
+    const resolvedContractCode =
+      firstNonEmpty(
+        contract?.code,
+        contract?.temporaryCode,
+        affiliateContractFact?.externalContractReference
+      );
+    const resolvedContractName =
+      firstNonEmpty(
+        contract?.name,
+        affiliateContractFact?.externalContractReference
+      );
+    const partyASnap = asRecord(
+      partySnapshots.find((s) => s.roleKey === "party_a")?.snapshot
+    );
+    const partyBSnap = asRecord(
+      partySnapshots.find((s) =>
+        ["party_b", "counterparty", "supplier", "subcontractor", "payee"].includes(s.roleKey)
+      )?.snapshot
+    );
+    const draftObj = asRecord(contractVersion?.draftData);
+    const simpleForm = asRecord(draftObj.simpleForm);
+    const affiliateCounterpartyVersion =
+      affiliateContractFact?.counterpartyVersionId &&
+      typeof this.prisma.businessPartyVersion?.findUnique === "function"
+        ? await this.prisma.businessPartyVersion.findUnique({
+            where: { id: affiliateContractFact.counterpartyVersionId },
+            select: { snapshot: true }
+          })
+        : null;
+    const affiliatePartySnap = asRecord(affiliateCounterpartyVersion?.snapshot);
+    let payerCompanyName: string | null =
+      payment.paymentSubjectType === "affiliate" || Boolean(affiliateContractFact)
+        ? firstNonEmpty(affiliateContractFact?.affiliateNameSnapshot)
+        : firstNonEmpty(
+            partyASnap.name,
+            partyASnap.partyName,
+            contractVersion?.companyEntityNameSnapshot,
+            contract?.companyEntityName,
+            simpleForm.partyAName
+          );
+    if (!payerCompanyName && payment.paymentSubjectType !== "affiliate" && !affiliateContractFact) {
+      const candidateEntityId =
+        contract?.companyEntityId ?? projectRow?.generalContractorCompanyEntityId ?? null;
+      if (candidateEntityId && typeof this.prisma.companyEntity?.findUnique === "function") {
+        const entity = await this.prisma.companyEntity.findUnique({
+          where: { id: candidateEntityId },
+          select: { name: true }
+        });
+        payerCompanyName = firstNonEmpty(entity?.name);
+      }
+    }
+    const payeeName = firstNonEmpty(
+      contract?.counterparty,
+      affiliateContractFact?.counterpartyName,
+      partyBSnap.name,
+      partyBSnap.partyName,
+      affiliatePartySnap.name,
+      affiliatePartySnap.partyName,
+      simpleForm.partyBName
+    );
+    const payeeAccountName = firstNonEmpty(
+      partyBSnap.bankAccountName,
+      partyBSnap.accountName,
+      affiliatePartySnap.bankAccountName,
+      affiliatePartySnap.accountName,
+      simpleForm.partyBAccountName,
+      simpleForm.payeeAccountName
+    );
+    const payeeBankName = firstNonEmpty(
+      partyBSnap.bankName,
+      partyBSnap.openBankName,
+      affiliatePartySnap.bankName,
+      affiliatePartySnap.openBankName,
+      simpleForm.partyBBankName,
+      simpleForm.payeeBankName
+    );
+    const payeeBankAccount = firstNonEmpty(
+      partyBSnap.bankAccount,
+      partyBSnap.accountNo,
+      affiliatePartySnap.bankAccount,
+      affiliatePartySnap.accountNo,
+      simpleForm.partyBBankAccount,
+      simpleForm.payeeBankAccount
+    );
+    let applicantUserId: string | null = latestApproval?.applicantUserId ?? null;
+    if (!applicantUserId && typeof this.prisma.auditLog?.findFirst === "function") {
+      const createdAudit = await this.prisma.auditLog.findFirst({
+        where: {
+          businessType: "payment_request",
+          businessId: payment.id,
+          action: {
+            in: ["payment.request.create", "payment.request.revise_and_submit", "payment.request.save_draft"]
+          }
+        },
+        orderBy: { createdAt: "asc" },
+        select: { actorUserId: true }
+      });
+      applicantUserId = createdAudit?.actorUserId ?? null;
+    }
+    const applicantUser =
+      applicantUserId && typeof this.prisma.user?.findUnique === "function"
+        ? await this.prisma.user.findUnique({
+            where: { id: applicantUserId },
+            select: { name: true }
+          })
+        : null;
+    const timelineSubmitter = approvalTimeline.find((entry) =>
+      ["submit", "resubmit"].includes(entry.action)
+    );
+    const applicantName = firstNonEmpty(applicantUser?.name, timelineSubmitter?.actorName);
+    const submittedAt = (
+      latestApproval?.createdAt instanceof Date
+        ? latestApproval.createdAt
+        : payment.createdAt instanceof Date
+          ? payment.createdAt
+          : null
+    )?.toISOString() ?? null;
+    const titleContractPrefix = contract?.name ? `${contract.name} · ` : "";
+    const settlementPeriodTitle = isOpeningSettlementRow(settlement)
+      ? "历史期初结算"
+      : (settlement?.periodLabel ?? "");
     return {
       projectId:payment.projectId,
+      projectName: projectRow?.name ?? null,
       id: payment.code,
+      paymentId: payment.id,
+      contractId: payment.contractId ?? null,
+      contractCode: resolvedContractCode,
+      contractName: resolvedContractName,
+      payerCompanyName,
+      payeeName,
+      payeeAccountName,
+      payeeBankName,
+      payeeBankAccount,
+      applicantName,
+      submittedAt,
+      paymentMatter: payment.paymentMatter ?? null,
+      amountCalculationExplanation: payment.amountCalculationExplanation ?? null,
       businessEntryHistory,
       financeEntry: { definition: PAYMENT_FINANCE_ENTRY_DEFINITION, history: financeHistory },
       title:
         payment.paymentSubjectType === "affiliate"
-          ? `${payment.code} · 施工企业付款需求审批单`
+          ? `${payment.code} · ${resolvedContractName ? `${resolvedContractName} · ` : ""}施工企业付款需求审批单`
           : isContractAdvance
-            ? `${payment.code} · 合同预付款申请`
+            ? `${payment.code} · ${titleContractPrefix}合同预付款申请`
             : payment.sourceType === "contract_due"
               ? payment.paymentTermsStageId
-                ? `${payment.code} · 合同冻结阶段直接付款申请`
+                ? `${payment.code} · ${titleContractPrefix}合同冻结阶段直接付款申请`
                 : payment.contractDueBasis === PAYMENT_TEXT_AGREEMENT_BASIS
-                  ? `${payment.code} · 按合同约定直接付款申请`
-                  : `${payment.code} · 合同累计结算付款申请`
+                  ? `${payment.code} · ${titleContractPrefix}按合同约定直接付款申请`
+                  : `${payment.code} · ${titleContractPrefix}合同累计结算付款申请`
             : isSignedSettlementPayment
-              ? `${payment.code} · ${signedSettlement?.number ?? "已签结算"}付款申请`
-              : `${payment.code} · ${settlement?.periodLabel}付款申请`,
+              ? `${payment.code} · ${titleContractPrefix}${signedSettlement?.number ?? "已签结算"}付款申请`
+              : `${payment.code} · ${titleContractPrefix}${settlementPeriodTitle}付款申请`,
       meta: [
         { label: "审批状态", value: approval.label, tone: approval.tone },
         { label: "实付状态", value: execution.label, tone: execution.tone },
@@ -2501,9 +2669,14 @@ export class PaymentReadService {
               }
             ]
           : [
+              ...(contract
+                ? [{ label: "关联合同", value: `${contract.code ?? contract.temporaryCode ?? contract.id} · ${contract.name}` }]
+                : []),
               {
                 label: "关联结算",
-                value: `${settlement?.code ?? payment.settlementId} · ${settlement?.periodLabel ?? ""}结算单`
+                value: isOpeningSettlementRow(settlement)
+                  ? readableOpeningSettlementLabel(contract?.code ?? contract?.temporaryCode)
+                  : `${settlement?.code ?? payment.settlementId} · ${settlement?.periodLabel ?? ""}结算单`
               },
               { label: "结算状态", value: this.settlementStatusLabel(settlement?.status ?? "") }
             ]),
@@ -2567,7 +2740,7 @@ export class PaymentReadService {
               }
             ]
           : []),
-        { label: "已付金额", value: this.formatMoney(paidAmountCents) },
+        { label: "本笔已付金额", value: this.formatMoney(paidAmountCents) },
         ...(remainingWithdrawnCents === null ? [] : [
           { label: "已撤回余款", value: this.formatMoney(remainingWithdrawnCents) }
         ]),
@@ -2601,7 +2774,9 @@ export class PaymentReadService {
             executionBatchById.get(allocation.paymentExecutionId) ?? allocation.allocationOrder + 1
           }笔`,
           settlementNo: allocationSettlement
-            ? `${allocationSettlement.code} · ${allocationSettlement.periodLabel}`
+            ? isOpeningSettlementRow(allocationSettlement)
+              ? readableOpeningSettlementLabel(contract?.code ?? contract?.temporaryCode)
+              : `${allocationSettlement.code} · ${allocationSettlement.periodLabel}`
             : (allocation.settlementId ?? "-"),
           stageName: allocation.stageType === null
             ? "付款申请批准金额" : allocation.stageName ?? allocation.stageType,
@@ -2631,7 +2806,7 @@ export class PaymentReadService {
       currentOwner,
       returnReason,
       primaryAction: primaryActionKey(availableActions),
-      disabledReasons: disabledActionReasons(availableActions),
+      disabledReasons: filteredDisabledReasons,
       blockedReasons,
       lifecycleUpdatedAt: payment.updatedAt instanceof Date ? payment.updatedAt.toISOString() : null,
       executionCoverages: this.executionCoverages(payment.code, executions, financeRecords, evidenceFiles, correctionRows),
@@ -2707,7 +2882,9 @@ export class PaymentReadService {
               }
             : isContractLevelPayment
               ? { label: "关联合同", to: `/contracts/${contract?.code ?? payment.contractId}?versionId=${encodeURIComponent(payment.contractVersionId ?? "")}&sourceDocument=1` }
-              : { label: "关联结算", to: `/settlements/${settlement?.code ?? payment.settlementId}` },
+              : isOpeningSettlementRow(settlement)
+                ? { label: "关联合同", to: `/contracts/${contract?.code ?? payment.contractId}?versionId=${encodeURIComponent(payment.contractVersionId ?? "")}&sourceDocument=1` }
+                : { label: "关联结算", to: `/settlements/${settlement?.code ?? payment.settlementId}` },
         { label: "付款凭证", to: "/archives" },
         { label: "审计日志", to: "/audit" }
       ]
@@ -3981,14 +4158,6 @@ export class PaymentReadService {
         roleKeys,
         requiredAction: "payment.create",
         enabled: status === "approval_pending" && canWithdrawApproval
-      }),
-      detailAction({
-        key: "remind_approval",
-        label: "催办审批",
-        kind: "normal",
-        roleKeys,
-        requiredAction: "payment.create",
-        enabled: status === "approval_pending"
       }),
       detailAction({
         key: "transfer_approval",

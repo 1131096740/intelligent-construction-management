@@ -529,7 +529,7 @@ describe("Issue #504：侧栏截断、审批单 PDF 按钮与并签待办短信�
       name,
       props: ["confirmBtn", "value", "options", "disabled", "loading", "theme", "variant", "placement", "message"],
       setup(props, { slots }) {
-        return () => h(name, props, [slots.content?.(), slots.default?.()]);
+        return () => h(name, props, [name === "TAlert" && props.message ? String(props.message) : null, slots.content?.(), slots.default?.()]);
       }
     });
 
@@ -872,5 +872,74 @@ describe("Issue #504：侧栏截断、审批单 PDF 按钮与并签待办短信�
     expect(collectText(viewerFallback.root)).toContain("你当前只有查看权");
     expect(collectText(viewerFallback.root)).toContain("合同部主管审核");
     viewerFallback.app.unmount();
+
+    // 6. instanceId 分支 404 降级：当 participant 视图返回 404 且默认 fallbackToViewable=true 时，自动重试 viewable 视图
+    const notFoundErr = Object.assign(new Error("审批流程不存在或无权查看"), { status: 404 });
+    fetchApprovalProgress
+      .mockRejectedValueOnce(notFoundErr)
+      .mockResolvedValueOnce({
+        ...baseFlow,
+        id: "inst-plan-viewable",
+        businessType: "project_fund_plan",
+        businessId: "plan-1",
+        viewerOnly: true,
+        nodes: [
+          {
+            name: "财务主管审批",
+            mode: "或签",
+            status: "处理中",
+            participants: [{ id: "u-fin", name: "桂主管" }],
+            pending: [{ id: "u-fin", name: "桂主管" }],
+            legacyRoster: false
+          }
+        ]
+      });
+    const instanceFallback = await mountWithProps({ instanceId: "inst-plan-viewable" });
+    expect(fetchApprovalProgress).toHaveBeenCalledWith("inst-plan-viewable", "participant");
+    expect(fetchApprovalProgress).toHaveBeenCalledWith("inst-plan-viewable", "viewable");
+    const fallbackText = collectText(instanceFallback.root);
+    expect(fallbackText).toContain("你当前只有查看权");
+    expect(fallbackText).toContain("财务主管审批");
+    expect(fallbackText).not.toContain("审批流程不存在或无权查看");
+    instanceFallback.app.unmount();
+
+    // 7. instanceId 分支 403 降级：participant 视图返回 403 时同样自动降级 viewable 视图
+    const forbiddenErr = Object.assign(new Error("无权以参与者身份查看"), { status: 403 });
+    fetchApprovalProgress
+      .mockRejectedValueOnce(forbiddenErr)
+      .mockResolvedValueOnce({
+        ...baseFlow,
+        id: "inst-plan-403-viewable",
+        businessType: "project_fund_plan",
+        businessId: "plan-2",
+        viewerOnly: true,
+        nodes: [
+          {
+            name: "财务主管审批",
+            mode: "或签",
+            status: "处理中",
+            participants: [{ id: "u-fin", name: "桂主管" }],
+            pending: [{ id: "u-fin", name: "桂主管" }],
+            legacyRoster: false
+          }
+        ]
+      });
+    const instanceForbiddenFallback = await mountWithProps({ instanceId: "inst-plan-403-viewable" });
+    expect(fetchApprovalProgress).toHaveBeenCalledWith("inst-plan-403-viewable", "participant");
+    expect(fetchApprovalProgress).toHaveBeenCalledWith("inst-plan-403-viewable", "viewable");
+    expect(collectText(instanceForbiddenFallback.root)).toContain("你当前只有查看权");
+    instanceForbiddenFallback.app.unmount();
+
+    // 8. instanceId 分支 500 错误绝不吞掉，不降级 viewable 且直接展示错误告警
+    fetchApprovalProgress.mockClear();
+    const serverErr = Object.assign(new Error("审批服务内部异常"), { status: 500 });
+    fetchApprovalProgress.mockRejectedValueOnce(serverErr);
+    const instanceServerErr = await mountWithProps({ instanceId: "inst-plan-500" });
+    expect(fetchApprovalProgress).toHaveBeenCalledTimes(1);
+    expect(fetchApprovalProgress).toHaveBeenCalledWith("inst-plan-500", "participant");
+    const errorAlerts = findNodes(instanceServerErr.root, (item) => item.tag === "TAlert" && item.props.theme === "error");
+    expect(errorAlerts).toHaveLength(1);
+    expect(collectText(errorAlerts[0])).toContain("审批服务内部异常");
+    instanceServerErr.app.unmount();
   });
 });

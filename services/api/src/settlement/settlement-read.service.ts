@@ -1524,7 +1524,8 @@ export class SettlementReadService {
       settlementLines,
       generationClaim,
       historicalAdvanceDeductionCents,
-      preparedByUser
+      projectRow,
+      preparerUser
     ] = await Promise.all([
       this.prisma.contract.findUnique({ where: { id: settlement.contractId } }),
       this.prisma.contractVersion.findUnique({ where: { id: settlement.contractVersionId } }),
@@ -1545,6 +1546,12 @@ export class SettlementReadService {
           }) ?? Promise.resolve(null)
         : Promise.resolve(null),
       this.historicalAdvanceDeductionCents(settlement.id),
+      typeof this.prisma.project?.findUnique === "function"
+        ? this.prisma.project.findUnique({
+            where: { id: settlement.projectId },
+            select: { name: true }
+          })
+        : Promise.resolve(null),
       settlement.preparedByUserId && typeof this.prisma.user?.findUnique === "function"
         ? this.prisma.user.findUnique({
             where: { id: settlement.preparedByUserId },
@@ -1635,18 +1642,45 @@ export class SettlementReadService {
       values: snapshot.valuesSnapshot as unknown as Record<string, unknown>, frozenAt: snapshot.frozenAt.toISOString()
     }));
 
+    const isOpeningSettlement = settlement.code.startsWith("HT-OPEN-");
+    const resolvedContractCode = contract.code ?? contract.temporaryCode ?? null;
+    const displaySettlementCode = isOpeningSettlement
+      ? (resolvedContractCode ? `${resolvedContractCode} · 历史期初结算` : "历史期初结算")
+      : settlement.code;
+    const timelineSubmitter = approvalTimeline.find((entry) =>
+      ["submit", "resubmit"].includes(entry.action)
+    );
+    const applicantName =
+      (typeof preparerUser?.name === "string" && preparerUser.name.trim()
+        ? preparerUser.name.trim()
+        : null) ??
+      (timelineSubmitter?.actorName?.trim() || null);
+    const isFinalSettlement = Boolean(settlement.isFinal);
+    const NOT_CURRENT_APPROVER_REASON = "当前用户不是当前审批节点处理人";
+    const filteredDisabledReasons = disabledActionReasons(availableActions).filter(
+      (reason) => !reason.includes(NOT_CURRENT_APPROVER_REASON)
+    );
+
     return {
       id: settlement.code,
       businessEntryHistory,
       settlementId: settlement.id,
-      title: `${settlement.code} · ${settlement.periodLabel}结算单`,
+      projectName: projectRow?.name ?? null,
+      contractCode: resolvedContractCode,
+      contractName: contract.name ?? null,
+      counterpartyName: contract.counterparty ?? null,
+      applicantName,
+      isFinalSettlement,
+      title: isOpeningSettlement
+        ? `${displaySettlementCode}（${contract.name}）`
+        : `${settlement.code} · ${settlement.periodLabel}结算单`,
       meta: [
         { label: "当前状态", value: status.label, tone: status.tone },
         { label: "关联合同版本", value: `合同 v${contractVersion.versionNo}` },
         { label: "合同分类", value: CONTRACT_RELATIONSHIP_LABELS[downstreamContractRelationship(contractVersion)] },
         { label: "付款条款版本", value: `v${terms.versionNo} 随合同生效` },
         { label: "结算期间", value: settlement.periodLabel },
-        { label: "责任部门", value: "合同部" },
+        ...(applicantName ? [{ label: "经办人", value: applicantName }] : []),
         {
           label: "下一步动作",
           value: this.nextActionLabel(settlement.status, generationFailed, payableState),
@@ -1654,12 +1688,14 @@ export class SettlementReadService {
         }
       ],
       baseInfo: [
-        { label: "结算编号", value: settlement.code },
-        { label: "关联合同", value: `${contract.code} · ${contract.name}` },
+        { label: "结算编号", value: displaySettlementCode },
+        ...(projectRow?.name ? [{ label: "所属项目", value: projectRow.name }] : []),
+        { label: "关联合同", value: `${resolvedContractCode ?? contract.id} · ${contract.name}` },
+        ...(contract.counterparty ? [{ label: "相对方", value: contract.counterparty }] : []),
         { label: "结算性质", value: this.settlementSourceLabel(settlement.sourceType) },
-        { label: "是否最终结算", value: settlement.isFinal ? "是" : "否" },
+        { label: "是否最终结算", value: isFinalSettlement ? "是" : "否" },
         { label: "结算金额", value: this.formatMoney(settlement.amountCents) },
-        { label: "创建人", value: preparedByUser?.name?.trim() || "项目经理" }
+        { label: "创建人", value: applicantName ?? "未记录" }
       ],
       taxFactSummary,
       effectivenessSteps: this.effectivenessSteps(settlement.status, generationFailed),
@@ -1713,7 +1749,7 @@ export class SettlementReadService {
       primaryAction: primaryActionKey(availableActions),
       disabledReasons: ["in_approval", "approval_pending"].includes(settlement.status)
         ? ["旧结算审批已停止办理，历史记录可查"]
-        : disabledActionReasons(availableActions),
+        : filteredDisabledReasons,
       chainLinks: [
         { label: "关联合同", to: `/contracts/${contract.code}?versionId=${encodeURIComponent(settlement.contractVersionId)}&sourceDocument=1` },
         { label: "付款申请", to: paymentRequest ? `/payments/${paymentRequest.code}` : "/payments" },

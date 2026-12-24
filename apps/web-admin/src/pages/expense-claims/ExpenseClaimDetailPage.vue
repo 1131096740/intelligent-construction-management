@@ -77,7 +77,6 @@ import JgInlineApprovalPanel, {
 import JgResultState from "../../components/JgResultState.vue";
 import LinkedProcurementsSummaryCard from "./components/LinkedProcurementsSummaryCard.vue";
 import { displayExpenseAmount, parseExpenseAmountYuan, validateExpenseQuantity } from "./expense-claim-money";
-import ExpenseClaimSubmissionHistory from "./components/ExpenseClaimSubmissionHistory.vue";
 import type { ExpenseClaimLineDraft } from "./components/ExpenseClaimLineEditor.vue";
 import ExpenseClaimLinesCards from "./components/ExpenseClaimLinesCards.vue";
 import ExpenseClaimNonLoanFundsCard from "./components/ExpenseClaimNonLoanFundsCard.vue";
@@ -561,16 +560,10 @@ const tabs = computed(() =>
   isMobile.value
     ? [
         { value: "business", label: "业务" },
-        { value: "lines", label: "明细" },
-        { value: "attachments", label: activeAttachmentCount.value > 0 ? `附件(${activeAttachmentCount.value})` : "附件" },
-        { value: "history", label: "记录" },
         { value: "funds", label: "资金" }
       ]
     : [
         { value: "business", label: "业务信息" },
-        { value: "lines", label: "费用明细" },
-        { value: "attachments", label: activeAttachmentCount.value > 0 ? `附件与证据 (${activeAttachmentCount.value})` : "附件与证据" },
-        { value: "history", label: "提交记录" },
         { value: "funds", label: "资金结果" }
       ]
 );
@@ -3212,14 +3205,15 @@ watch(
           />
 
           <t-card
-            v-if="detail.claimType === 'reimbursement' && detail.lines.length"
+            v-if="detail.lines.length"
             :title="`费用明细（${detail.lines.length} 项）`"
             class="jg-table-region jg-table-region--wide"
             :bordered="true"
           >
             <ExpenseClaimLinesCards
               :lines="detail.lines"
-              mobile-aria-label="费用明细概览"
+              mobile-aria-label="费用明细"
+              :detailed-mobile="true"
             />
           </t-card>
 
@@ -3319,52 +3313,6 @@ watch(
             </JgInlineApprovalPanel>
           </div>
         </div>
-        <t-card
-          v-else-if="!workbenchAction && !actionPage && tab === 'lines'"
-          class="jg-table-region jg-table-region--wide"
-          :bordered="true"
-        >
-          <ExpenseClaimLinesCards
-            :lines="detail.lines"
-            mobile-aria-label="费用明细"
-            :detailed-mobile="true"
-          />
-        </t-card>
-        <t-card
-          v-else-if="!workbenchAction && !actionPage && tab === 'attachments'"
-          class="expense-claim-detail__attachment-panel"
-          :bordered="true"
-        >
-          <div class="expense-claim-detail__attachments">
-            <t-alert
-              theme="info"
-              message="附件属于整张费用申请。选完文件即自动上传并直接展示；草稿阶段可移除，提交后审批稿冻结，后续追加将以新版本留痕。"
-            />
-            <ExpenseClaimAttachmentUploader
-              v-if="canManageAttachments"
-              v-model:category="attachmentCategory"
-              v-model:expense-category="attachmentExpenseCategory"
-              :uploading="attachmentUploading"
-              :upload-progress="attachmentUploadProgress"
-              :failed-files="failedAttachmentFiles"
-              :is-draft="detail.status === 'draft'"
-              @select-files="(files) => uploadAttachments(files)"
-              @retry-failed="retryFailedAttachments"
-              @clear-failed="clearFailedAttachments"
-            />
-            <ExpenseClaimAttachmentGallery
-              :attachments="detail.attachments"
-              :can-remove-draft="detail.status === 'draft'"
-              :busy="attachmentUploading"
-              :empty-message="canManageAttachments ? '暂未上传附件，点击上方按钮选择照片或 PDF 后将自动上传并直接展示在此处。' : '当前费用申请未上传附件凭证。'"
-              @remove="removeAttachment"
-            />
-          </div>
-        </t-card>
-        <ExpenseClaimSubmissionHistory
-          v-else-if="!workbenchAction && !actionPage && tab === 'history'"
-          :snapshots="detail.entrySnapshots ?? []"
-        />
         <t-card
           v-else-if="!workbenchAction && !actionPage"
           :bordered="true"
