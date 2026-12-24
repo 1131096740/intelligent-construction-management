@@ -34,6 +34,7 @@ import { formatMoneyCentsAsPlainYuan } from "../money/decimal-money";
 import { OperatingProjectionService } from "../operating-projection/operating-projection.service";
 import { loadInboundRollingDataWithBilateralOffsets } from "../outbound-loan/inbound-bilateral-rolling-ledger";
 import { loadAllOutboundLoanRollingData } from "../outbound-loan/outbound-loan-rolling-ledger";
+import { historicalAdvancePaymentBasis } from "../payment/contract-takeover-balance";
 import { resolveCorrectionState } from "../payment/payment-correction.service";
 import { DownloadAnomalyMonitorService } from "../security/download-anomaly-monitor.service";
 import {
@@ -91,6 +92,8 @@ export interface CounterpartySummaryRow {
   paidLoanOffsetYuan: string;
   paidTotalYuan: string;
   unpaidPayableYuan: string;
+  tempAdvanceOpenYuan: string;
+  procurementUnpaidYuan: string;
   legacyDebtOffsetYuan: string;
   spotSupplierBalanceYuan: string;
   outboundLoanReceivableYuan: string;
@@ -104,16 +107,22 @@ export interface CounterpartiesReportResponse {
   generatedAt: string;
   summary: {
     counterpartyCount: number;
+    totalProjectCount?: number;
     totalContractAmountYuan: string;
     totalSettledYuan: string;
     totalPayableYuan?: string;
     totalRetentionWithheldYuan?: string;
+    totalPaidCashYuan?: string;
+    totalPaidLoanOffsetYuan?: string;
     totalPaidYuan: string;
     totalUnpaidPayableYuan: string;
+    totalTempAdvanceOpenYuan: string;
+    totalProcurementUnpaidYuan: string;
     totalLegacyDebtOffsetYuan: string;
     totalSpotBalanceYuan: string;
     totalOutboundLoanReceivableYuan: string;
     totalInboundAdvancePayableYuan: string;
+    totalInvoicedYuan: string;
     totalUninvoicedYuan: string;
   };
   rows: CounterpartySummaryRow[];
@@ -138,10 +147,52 @@ export interface CounterpartyDetailContractItem {
   legacyDebtOffsetYuan: string;
 }
 
+export interface CounterpartyDetailConvertedTempAdvanceItem {
+  id: string;
+  temporaryAdvanceId: string;
+  code: string;
+  projectId: string;
+  projectName: string;
+  contractId: string;
+  contractCode: string;
+  contractName: string;
+  amountYuan: string;
+  convertedAt: string;
+  note: string;
+}
+
+export interface CounterpartyDetailOpenTempAdvanceItem {
+  id: string;
+  code: string;
+  projectId: string;
+  projectName: string;
+  expectedContractSummary: string;
+  paidAmountYuan: string;
+  openBalanceYuan: string;
+  expectedSignDate: string;
+  status: string;
+}
+
+export interface CounterpartyDetailProcurementUnpaidItem {
+  id: string;
+  kind: "spot_material" | "general";
+  code: string;
+  procurementId: string;
+  projectId: string | null;
+  projectName: string;
+  confirmedAmountYuan: string;
+  paidAmountYuan: string;
+  unpaidAmountYuan: string;
+  note: string;
+}
+
 export interface CounterpartyDetailResponse {
   counterpartyKey: string;
   counterpartyName: string;
   contracts: CounterpartyDetailContractItem[];
+  convertedTempAdvances: CounterpartyDetailConvertedTempAdvanceItem[];
+  openTempAdvances: CounterpartyDetailOpenTempAdvanceItem[];
+  procurementUnpaids: CounterpartyDetailProcurementUnpaidItem[];
   legacyDebtOffsets: Array<{
     id: string;
     code: string;
@@ -162,6 +213,7 @@ export interface CounterpartyDetailResponse {
     code: string;
     projectName: string;
     remainingPrincipalYuan: string;
+    entryMode?: "approval" | "backfill";
   }>;
   inboundAdvances: Array<{
     id: string;
@@ -175,22 +227,28 @@ export interface ProjectOverviewReportRow {
   projectId: string;
   projectCode: string;
   projectName: string;
+  isActive?: boolean;
   executionMode: string;
   executionModeLabel: string;
   ownerContractAmountYuan: string | null;
   ownerSettledIncomeYuan: string;
   nonOperatingIncomeYuan: string;
-  confirmedCostYuan: string;
+  confirmedCostYuan: string | null;
   legacyDebtOffsetYuan: string;
-  operatingProfitYuan: string;
+  operatingProfitYuan: string | null;
   grossMarginPercent: string | null;
   ownerReceivedYuan: string;
   affiliateRetainedYuan: string;
   externalPaidYuan: string;
-  unpaidPayableYuan: string;
+  unpaidPayableYuan: string | null;
+  internalBankOpeningAttributedYuan: string;
   internalBankInflowYuan: string;
   internalBankOutflowYuan: string;
   internalBankNetPositionYuan: string;
+  necessaryExpenseReserveYuan: string;
+  projectDisputedFundsYuan: string;
+  constructionEnterpriseFrozenYuan: string;
+  totalLockedFundsYuan: string;
   dataIncomplete: boolean;
 }
 
@@ -198,15 +256,28 @@ export interface ProjectsOverviewReportResponse {
   generatedAt: string;
   summary: {
     projectCount: number;
+    incompleteProjectCount: number;
+    costIncompleteCount: number;
+    profitIncompleteCount: number;
+    payableIncompleteCount: number;
+    totalOwnerContractAmountYuan: string | null;
     totalOwnerIncomeYuan: string;
     totalNonOperatingIncomeYuan: string;
     totalConfirmedCostYuan: string;
+    totalLegacyDebtOffsetYuan: string;
     totalOperatingProfitYuan: string;
     totalOwnerReceivedYuan: string;
     totalAffiliateRetainedYuan: string;
     totalExternalPaidYuan: string;
     totalUnpaidPayableYuan: string;
+    totalInternalBankOpeningAttributedYuan: string;
+    totalInternalBankInflowYuan: string;
+    totalInternalBankOutflowYuan: string;
     totalInternalBankNetPositionYuan: string;
+    totalNecessaryExpenseReserveYuan: string;
+    totalProjectDisputedFundsYuan: string;
+    totalConstructionEnterpriseFrozenYuan: string;
+    totalLockedFundsYuan: string;
   };
   rows: ProjectOverviewReportRow[];
 }
@@ -214,15 +285,18 @@ export interface ProjectsOverviewReportResponse {
 export interface CompanySubledgerRow {
   companyId: string;
   companyName: string;
+  isActive?: boolean;
   registeredBalanceYuan: string | null;
   asOfDate: string | null;
   confirmedRevenueYuan: string;
-  confirmedCostYuan: string;
-  operatingProfitYuan: string;
-  unpaidPayableYuan: string;
+  nonOperatingIncomeYuan: string;
+  confirmedCostYuan: string | null;
+  operatingProfitYuan: string | null;
+  unpaidPayableYuan: string | null;
   invoicedYuan: string;
-  uninvoicedYuan: string;
+  uninvoicedYuan: string | null;
   netInterCompanyReceivableYuan: string;
+  dataIncomplete: boolean;
 }
 
 export interface InterCompanyMatrixEdge {
@@ -233,6 +307,7 @@ export interface InterCompanyMatrixEdge {
   transferLoanYuan: string;
   proxyPaymentYuan: string;
   outboundLoanOffsetYuan: string;
+  companyAdvanceYuan?: string;
   totalDebtYuan: string;
 }
 
@@ -259,6 +334,8 @@ export interface CompaniesMatrixReportResponse {
 
 export interface CompanyOverheadPeriodRow {
   reimbursementExpenseYuan: string;
+  employeeReimbursementOnlyYuan?: string;
+  companyHistoryAndBackfillYuan?: string;
   generalProcurementYuan: string;
   bankFeeYuan: string;
   cashReturnFeeYuan: string;
@@ -291,6 +368,8 @@ export interface CompanyOverheadReportResponse {
   summary: CompanyOverheadPeriodRow;
   monthlyRows: CompanyOverheadMonthlyRow[];
   recentItems: CompanyOverheadItem[];
+  totalItemCount?: number;
+  recentItemsTruncated?: boolean;
 }
 
 // ============================================================================
@@ -418,12 +497,17 @@ interface MutableCounterpartyBucket {
   payableCents: bigint;
   paidCashCents: bigint;
   paidLoanOffsetCents: bigint;
+  tempAdvanceOpenCents: bigint;
+  procurementUnpaidCents: bigint;
   legacyDebtOffsetCents: bigint;
   spotSupplierBalanceCents: bigint;
   outboundLoanReceivableCents: bigint;
   inboundAdvancePayableCents: bigint;
   invoicedCents: bigint;
   contracts: CounterpartyDetailContractItem[];
+  convertedTempAdvances: CounterpartyDetailConvertedTempAdvanceItem[];
+  openTempAdvances: CounterpartyDetailOpenTempAdvanceItem[];
+  procurementUnpaids: CounterpartyDetailProcurementUnpaidItem[];
   legacyDebtOffsets: CounterpartyDetailResponse["legacyDebtOffsets"];
   spotBalances: CounterpartyDetailResponse["spotBalances"];
   outboundLoans: CounterpartyDetailResponse["outboundLoans"];
@@ -433,6 +517,8 @@ interface MutableCounterpartyBucket {
 interface MutableOverheadMonth {
   month: string;
   reimbursementExpenseCents: bigint;
+  employeeReimbursementOnlyCents: bigint;
+  companyHistoryAndBackfillCents: bigint;
   generalProcurementCents: bigint;
   bankFeeCents: bigint;
   cashReturnFeeCents: bigint;
@@ -446,6 +532,7 @@ interface MutableMatrixEdge {
   transferLoanCents: bigint;
   proxyPaymentCents: bigint;
   outboundLoanOffsetCents: bigint;
+  companyAdvanceCents: bigint;
 }
 
 // ============================================================================
@@ -477,18 +564,25 @@ export class FinanceReportsService {
   ): Promise<CounterpartiesReportResponse> {
     const keyword = (query.keyword ?? "").trim().toLowerCase();
     const onlyWithBalance = parseOptionalBoolean(query.onlyWithBalance, "仅看有余额");
-    const buckets = await this.loadCounterpartyBuckets(actorUserId);
+    const projectIdFilter = (query.projectId ?? "").trim() || null;
+    const buckets = await this.loadCounterpartyBuckets(actorUserId, projectIdFilter);
 
     const rows: CounterpartySummaryRow[] = [];
+    const totalProjectIds = new Set<string>();
     let totalContractAmountCents = 0n;
     let totalSettledCents = 0n;
     let totalPayableCents = 0n;
+    let totalPaidCashCents = 0n;
+    let totalPaidLoanOffsetCents = 0n;
     let totalPaidCents = 0n;
     let totalUnpaidPayableCents = 0n;
+    let totalTempAdvanceOpenCents = 0n;
+    let totalProcurementUnpaidCents = 0n;
     let totalLegacyDebtOffsetCents = 0n;
     let totalSpotBalanceCents = 0n;
     let totalOutboundLoanReceivableCents = 0n;
     let totalInboundAdvancePayableCents = 0n;
+    let totalInvoicedCents = 0n;
     let totalUninvoicedCents = 0n;
 
     const sortedBuckets = [...buckets.values()].sort((a, b) => {
@@ -496,11 +590,15 @@ export class FinanceReportsService {
       const bPaidTotal = b.paidCashCents + b.paidLoanOffsetCents;
       const aScore =
         absBigInt(a.payableCents - aPaidTotal) +
+        absBigInt(a.tempAdvanceOpenCents) +
+        absBigInt(a.procurementUnpaidCents) +
         absBigInt(a.outboundLoanReceivableCents) +
         absBigInt(a.inboundAdvancePayableCents) +
         absBigInt(a.spotSupplierBalanceCents);
       const bScore =
         absBigInt(b.payableCents - bPaidTotal) +
+        absBigInt(b.tempAdvanceOpenCents) +
+        absBigInt(b.procurementUnpaidCents) +
         absBigInt(b.outboundLoanReceivableCents) +
         absBigInt(b.inboundAdvancePayableCents) +
         absBigInt(b.spotSupplierBalanceCents);
@@ -524,6 +622,8 @@ export class FinanceReportsService {
 
       const hasAnyBalance =
         unpaidPayableCents !== 0n ||
+        bucket.tempAdvanceOpenCents !== 0n ||
+        bucket.procurementUnpaidCents !== 0n ||
         bucket.spotSupplierBalanceCents !== 0n ||
         bucket.outboundLoanReceivableCents !== 0n ||
         bucket.inboundAdvancePayableCents !== 0n ||
@@ -542,15 +642,23 @@ export class FinanceReportsService {
         bucket.paidLoanOffsetCents > 0n ||
         bucket.legacyDebtOffsetCents > 0n;
 
+      for (const pid of bucket.projectIds) {
+        totalProjectIds.add(pid);
+      }
       totalContractAmountCents += bucket.contractAmountCents;
       totalSettledCents += bucket.settledCents;
       totalPayableCents += bucket.payableCents;
+      totalPaidCashCents += bucket.paidCashCents;
+      totalPaidLoanOffsetCents += bucket.paidLoanOffsetCents;
       totalPaidCents += paidTotalCents;
       totalUnpaidPayableCents += unpaidPayableCents;
+      totalTempAdvanceOpenCents += bucket.tempAdvanceOpenCents;
+      totalProcurementUnpaidCents += bucket.procurementUnpaidCents;
       totalLegacyDebtOffsetCents += bucket.legacyDebtOffsetCents;
       totalSpotBalanceCents += bucket.spotSupplierBalanceCents;
       totalOutboundLoanReceivableCents += bucket.outboundLoanReceivableCents;
       totalInboundAdvancePayableCents += bucket.inboundAdvancePayableCents;
+      totalInvoicedCents += bucket.invoicedCents;
       totalUninvoicedCents += uninvoicedCents;
 
       rows.push({
@@ -566,6 +674,8 @@ export class FinanceReportsService {
         paidLoanOffsetYuan: centsToYuan(bucket.paidLoanOffsetCents),
         paidTotalYuan: centsToYuan(paidTotalCents),
         unpaidPayableYuan: centsToYuan(unpaidPayableCents),
+        tempAdvanceOpenYuan: centsToYuan(bucket.tempAdvanceOpenCents),
+        procurementUnpaidYuan: centsToYuan(bucket.procurementUnpaidCents),
         legacyDebtOffsetYuan: centsToYuan(bucket.legacyDebtOffsetCents),
         spotSupplierBalanceYuan: centsToYuan(bucket.spotSupplierBalanceCents),
         outboundLoanReceivableYuan: centsToYuan(bucket.outboundLoanReceivableCents),
@@ -580,16 +690,22 @@ export class FinanceReportsService {
       generatedAt: now.toISOString(),
       summary: {
         counterpartyCount: rows.length,
+        totalProjectCount: totalProjectIds.size,
         totalContractAmountYuan: centsToYuan(totalContractAmountCents),
         totalSettledYuan: centsToYuan(totalSettledCents),
         totalPayableYuan: centsToYuan(totalPayableCents),
         totalRetentionWithheldYuan: centsToYuan(totalSettledCents - totalPayableCents),
+        totalPaidCashYuan: centsToYuan(totalPaidCashCents),
+        totalPaidLoanOffsetYuan: centsToYuan(totalPaidLoanOffsetCents),
         totalPaidYuan: centsToYuan(totalPaidCents),
         totalUnpaidPayableYuan: centsToYuan(totalUnpaidPayableCents),
+        totalTempAdvanceOpenYuan: centsToYuan(totalTempAdvanceOpenCents),
+        totalProcurementUnpaidYuan: centsToYuan(totalProcurementUnpaidCents),
         totalLegacyDebtOffsetYuan: centsToYuan(totalLegacyDebtOffsetCents),
         totalSpotBalanceYuan: centsToYuan(totalSpotBalanceCents),
         totalOutboundLoanReceivableYuan: centsToYuan(totalOutboundLoanReceivableCents),
         totalInboundAdvancePayableYuan: centsToYuan(totalInboundAdvancePayableCents),
+        totalInvoicedYuan: centsToYuan(totalInvoicedCents),
         totalUninvoicedYuan: centsToYuan(totalUninvoicedCents)
       },
       rows
@@ -604,7 +720,8 @@ export class FinanceReportsService {
     if (!key) {
       throw new BadRequestException("请提供有效的往来单位标识（counterpartyKey）");
     }
-    const buckets = await this.loadCounterpartyBuckets(actorUserId);
+    const projectIdFilter = (query.projectId ?? "").trim() || null;
+    const buckets = await this.loadCounterpartyBuckets(actorUserId, projectIdFilter);
     const bucket = buckets.get(key);
     if (!bucket) {
       throw new NotFoundException("未找到对应往来单位的对账明细");
@@ -613,6 +730,9 @@ export class FinanceReportsService {
       counterpartyKey: bucket.counterpartyKey,
       counterpartyName: bucket.counterpartyName,
       contracts: bucket.contracts,
+      convertedTempAdvances: bucket.convertedTempAdvances,
+      openTempAdvances: bucket.openTempAdvances,
+      procurementUnpaids: bucket.procurementUnpaids,
       legacyDebtOffsets: bucket.legacyDebtOffsets,
       spotBalances: bucket.spotBalances,
       outboundLoans: bucket.outboundLoans,
@@ -636,6 +756,7 @@ export class FinanceReportsService {
         targetLabel: `供应商往来全局对账总账（${report.rows.length} 家单位）`,
         metadata: {
           keyword: query.keyword?.trim() || null,
+          projectId: query.projectId?.trim() || null,
           onlyWithBalance: parseOptionalBoolean(query.onlyWithBalance, "仅看有余额"),
           counterpartyCount: report.summary.counterpartyCount,
           totalUnpaidPayableYuan: report.summary.totalUnpaidPayableYuan
@@ -646,42 +767,121 @@ export class FinanceReportsService {
   }
 
   private async loadCounterpartyBuckets(
-    actorUserId: string
+    actorUserId: string,
+    projectIdFilter: string | null = null
   ): Promise<Map<string, MutableCounterpartyBucket>> {
     return runReadOnlyTransaction(this.prisma, async (tx) => {
       await this.authorizeRead(tx, actorUserId);
 
       const [
         projects,
+        activeOwnCompanies,
         businessParties,
         contracts,
         legacyDebtOffsets,
         spotAccounts,
+        tempAdvances,
+        costConfirmedBatches,
+        standaloneSpotPayments,
         outboundLoanData,
         inboundAdvanceData
       ] = await Promise.all([
         tx.project.findMany({ select: { id: true, name: true, code: true } }),
+        typeof tx.companyEntity?.findMany === "function"
+          ? tx.companyEntity.findMany({
+              where: { isActive: true },
+              select: { id: true, isActive: true }
+            })
+          : Promise.resolve([]),
         typeof tx.businessParty?.findMany === "function"
           ? tx.businessParty.findMany({ select: { id: true, name: true } })
           : Promise.resolve([]),
         tx.contract.findMany({
-          where: { voidedAt: null },
+          where: {
+            voidedAt: null,
+            ...(projectIdFilter ? { projectId: projectIdFilter } : {})
+          },
           orderBy: [{ createdAt: "asc" }, { id: "asc" }]
         }),
         typeof tx.contractLegacyDebtOffset?.findMany === "function"
           ? tx.contractLegacyDebtOffset.findMany({
-              where: { status: "confirmed", reversedAt: null },
+              where: {
+                status: "confirmed",
+                reversedAt: null,
+                ...(projectIdFilter ? { projectId: projectIdFilter } : {})
+              },
               orderBy: [{ occurredOn: "desc" }, { createdAt: "desc" }]
             })
           : Promise.resolve([]),
         typeof tx.supplierBalanceAccount?.findMany === "function"
-          ? tx.supplierBalanceAccount.findMany({ orderBy: [{ updatedAt: "desc" }, { id: "asc" }] })
+          ? tx.supplierBalanceAccount.findMany({
+              where: projectIdFilter ? { projectId: projectIdFilter } : undefined,
+              orderBy: [{ updatedAt: "desc" }, { id: "asc" }]
+            })
+          : Promise.resolve([]),
+        typeof tx.temporaryContractAdvance?.findMany === "function"
+          ? tx.temporaryContractAdvance.findMany({
+              where: {
+                status: { notIn: ["draft", "rejected", "cancelled", "voided"] },
+                paidAmountCents: { gt: 0n },
+                ...(projectIdFilter ? { projectId: projectIdFilter } : {})
+              },
+              orderBy: [{ expectedSignDate: "asc" }, { createdAt: "desc" }]
+            })
+          : Promise.resolve([]),
+        typeof tx.actualPurchaseBatch?.findMany === "function"
+          ? tx.actualPurchaseBatch.findMany({
+              where: {
+                status: "cost_confirmed",
+                kind: { in: ["spot_material", "general"] },
+                ...(projectIdFilter ? { projectId: projectIdFilter } : {})
+              },
+              select: {
+                id: true,
+                kind: true,
+                procurementId: true,
+                projectId: true,
+                supplierName: true,
+                effectiveTotalAmountCents: true,
+                status: true,
+                note: true
+              }
+            })
+          : Promise.resolve([]),
+        typeof tx.spotProcurementPayment?.findMany === "function"
+          ? tx.spotProcurementPayment.findMany({
+              where: {
+                actualPurchaseBatchId: null,
+                invalidatedAt: null,
+                status: { in: ["approved_pending_payment", "partially_paid"] },
+                ...(projectIdFilter ? { projectId: projectIdFilter } : {})
+              },
+              select: {
+                id: true,
+                code: true,
+                projectId: true,
+                procurementId: true,
+                status: true,
+                companyPaymentAmountCents: true,
+                canceledCompanyPaymentAmountCents: true,
+                paidAmountCents: true,
+                payeePartyId: true,
+                merchantNameSnapshot: true,
+                payeeNameSnapshot: true,
+                paymentNote: true
+              }
+            })
           : Promise.resolve([]),
         loadAllOutboundLoanRollingData(tx),
         loadInboundRollingDataWithBilateralOffsets(tx)
       ]);
 
       const projectNameById = new Map(projects.map((p) => [p.id, p.name]));
+      const activeOwnCompanyIdSet = new Set(
+        activeOwnCompanies
+          .filter((company) => (company as { isActive?: boolean }).isActive !== false)
+          .map((company) => company.id)
+      );
       const partyNameById = new Map<string, string>();
       const partyIdByNormName = new Map<string, string>();
       for (const party of businessParties) {
@@ -737,12 +937,17 @@ export class FinanceReportsService {
             payableCents: 0n,
             paidCashCents: 0n,
             paidLoanOffsetCents: 0n,
+            tempAdvanceOpenCents: 0n,
+            procurementUnpaidCents: 0n,
             legacyDebtOffsetCents: 0n,
             spotSupplierBalanceCents: 0n,
             outboundLoanReceivableCents: 0n,
             inboundAdvancePayableCents: 0n,
             invoicedCents: 0n,
             contracts: [],
+            convertedTempAdvances: [],
+            openTempAdvances: [],
+            procurementUnpaids: [],
             legacyDebtOffsets: [],
             spotBalances: [],
             outboundLoans: [],
@@ -754,14 +959,18 @@ export class FinanceReportsService {
       };
 
       // ---- 1A. Load contract children in batches ----
-      const contractIds = contracts.map((c) => c.id);
+      const filteredContracts = projectIdFilter
+        ? contracts.filter((c) => c.projectId === projectIdFilter)
+        : contracts;
+      const contractIds = filteredContracts.map((c) => c.id);
       const [
         effectiveVersions,
         signedChanges,
         settlements,
         signedSettlements,
         paymentRequests,
-        takeovers
+        takeovers,
+        convertedTempAdvances
       ] = contractIds.length
         ? await Promise.all([
             tx.contractVersion.findMany({
@@ -809,12 +1018,31 @@ export class FinanceReportsService {
                     historicalSettledCents: true,
                     historicalPaidCents: true,
                     historicalAdvancePaidCents: true,
+                    historicalAdvanceDeductedCents: true,
+                    historicalRetentionWithheldCents: true,
+                    historicalRetentionReleasedCents: true,
                     historicalProxyPaidCents: true
+                  }
+                })
+              : Promise.resolve([]),
+            typeof tx.temporaryContractAdvanceContractConversion?.findMany === "function"
+              ? tx.temporaryContractAdvanceContractConversion.findMany({
+                  where: { contractId: { in: contractIds } },
+                  orderBy: [{ convertedAt: "desc" }, { id: "desc" }],
+                  include: {
+                    advance: {
+                      select: {
+                        id: true,
+                        code: true,
+                        projectId: true,
+                        payeeNameSnapshot: true
+                      }
+                    }
                   }
                 })
               : Promise.resolve([])
           ])
-        : [[], [], [], [], [], []];
+        : [[], [], [], [], [], [], []];
 
       const effectiveVersionByContractId = new Map<string, (typeof effectiveVersions)[number]>();
       for (const version of effectiveVersions) {
@@ -836,6 +1064,13 @@ export class FinanceReportsService {
         if (!takeoverByContractId.has(takeover.contractId)) {
           takeoverByContractId.set(takeover.contractId, takeover);
         }
+      }
+
+      const convertedTempAdvancesByContractId = new Map<string, typeof convertedTempAdvances>();
+      for (const conv of convertedTempAdvances) {
+        const list = convertedTempAdvancesByContractId.get(conv.contractId) ?? [];
+        list.push(conv);
+        convertedTempAdvancesByContractId.set(conv.contractId, list);
       }
 
       const settlementsByContractId = new Map<string, typeof settlements>();
@@ -878,9 +1113,20 @@ export class FinanceReportsService {
               orderBy: [{ paidAt: "asc" }, { createdAt: "asc" }]
             })
           : Promise.resolve([]),
-        uniqueSettlementIds.length && typeof tx.projectProxyPayment?.findMany === "function"
+        (uniqueSettlementIds.length || contractIds.length) &&
+        typeof tx.projectProxyPayment?.findMany === "function"
           ? tx.projectProxyPayment.findMany({
-              where: { settlementId: { in: uniqueSettlementIds }, voidedAt: null }
+              where: {
+                voidedAt: null,
+                OR: [
+                  ...(uniqueSettlementIds.length
+                    ? [{ settlementId: { in: uniqueSettlementIds } }]
+                    : []),
+                  ...(contractIds.length
+                    ? [{ contractId: { in: contractIds }, settlementId: null }]
+                    : [])
+                ]
+              }
             })
           : Promise.resolve([])
       ]);
@@ -932,6 +1178,8 @@ export class FinanceReportsService {
               select: {
                 id: true,
                 sourceBusinessId: true,
+                sourceBusinessType: true,
+                direction: true,
                 totalAmountCents: true
               }
             })
@@ -946,11 +1194,17 @@ export class FinanceReportsService {
       }
 
       const proxyPaymentsBySettlementId = new Map<string, typeof proxyPayments>();
+      const directProxyPaymentsByContractId = new Map<string, typeof proxyPayments>();
       for (const proxy of proxyPayments) {
-        if (!proxy.settlementId) continue;
-        const list = proxyPaymentsBySettlementId.get(proxy.settlementId) ?? [];
-        list.push(proxy);
-        proxyPaymentsBySettlementId.set(proxy.settlementId, list);
+        if (proxy.settlementId) {
+          const list = proxyPaymentsBySettlementId.get(proxy.settlementId) ?? [];
+          list.push(proxy);
+          proxyPaymentsBySettlementId.set(proxy.settlementId, list);
+        } else if (proxy.contractId) {
+          const list = directProxyPaymentsByContractId.get(proxy.contractId) ?? [];
+          list.push(proxy);
+          directProxyPaymentsByContractId.set(proxy.contractId, list);
+        }
       }
 
       const refundsByExecId = new Map<string, bigint>();
@@ -973,16 +1227,28 @@ export class FinanceReportsService {
         confirmedOffsets.map((row) => [row.paymentExecutionId, row])
       );
 
-      const invoicesBySourceId = new Map<string, Array<{ id: string; totalAmountCents: bigint }>>();
+      const invoicesBySourceId = new Map<
+        string,
+        Array<{
+          id: string;
+          sourceBusinessType?: string | null;
+          direction?: string | null;
+          totalAmountCents: bigint;
+        }>
+      >();
       for (const inv of invoices) {
+        if (inv.direction === "outbound") continue;
         const list = invoicesBySourceId.get(inv.sourceBusinessId) ?? [];
         list.push(inv);
         invoicesBySourceId.set(inv.sourceBusinessId, list);
       }
 
       // Group legacy debt offsets by contractId for contract-level display
+      const filteredLegacyDebtOffsets = projectIdFilter
+        ? legacyDebtOffsets.filter((row) => row.projectId === projectIdFilter)
+        : legacyDebtOffsets;
       const legacyOffsetCentsByContractId = new Map<string, bigint>();
-      for (const row of legacyDebtOffsets) {
+      for (const row of filteredLegacyDebtOffsets) {
         if (row.contractId) {
           legacyOffsetCentsByContractId.set(
             row.contractId,
@@ -991,10 +1257,10 @@ export class FinanceReportsService {
         }
       }
 
-      const contractById = new Map(contracts.map((c) => [c.id, c]));
+      const contractById = new Map(filteredContracts.map((c) => [c.id, c]));
 
       // ---- 1B. Aggregate contracts into counterparty buckets ----
-      for (const contract of contracts) {
+      for (const contract of filteredContracts) {
         const effectiveVersion = effectiveVersionByContractId.get(contract.id);
         if (!effectiveVersion) continue;
 
@@ -1006,7 +1272,14 @@ export class FinanceReportsService {
           affiliateBusinessPartyVersionId: effectiveVersion.affiliateBusinessPartyVersionId,
           draftData: effectiveVersion.draftData
         });
-        if (relationship === "upward") continue;
+        // 排除全部对上合同（含残缺对上合同 signingSubjectType === "upward"）
+        if (
+          effectiveVersion.signingSubjectType === "upward" ||
+          relationship === "upward" ||
+          relationship === "owner"
+        ) {
+          continue;
+        }
 
         const { key, displayName } = resolveCanonicalKeyAndName({
           name: contract.counterparty,
@@ -1028,17 +1301,32 @@ export class FinanceReportsService {
         const contractSettlements = settlementsByContractId.get(contract.id) ?? [];
         const contractSignedSettlements = signedSettlementsByContractId.get(contract.id) ?? [];
         const contractPaymentRequests = paymentRequestsByContractId.get(contract.id) ?? [];
+        const contractTempConversions = convertedTempAdvancesByContractId.get(contract.id) ?? [];
 
         let settledCents = 0n;
         let payableCents = 0n;
         const seenSettlementCodes = new Set<string>();
-        if (takeover && takeover.historicalSettledCents > 0n) {
-          settledCents += takeover.historicalSettledCents;
-          payableCents += takeover.historicalSettledCents;
+        if (takeover) {
+          const histSettled = takeover.historicalSettledCents > 0n ? takeover.historicalSettledCents : 0n;
+          const histRetentionUnreleased = maxZero(
+            (takeover.historicalRetentionWithheldCents ?? 0n) -
+              (takeover.historicalRetentionReleasedCents ?? 0n)
+          );
+          settledCents += histSettled;
+          payableCents += histSettled - histRetentionUnreleased;
         }
         for (const s of contractSettlements) {
           settledCents += s.amountCents;
-          payableCents += s.payableAmountCents ?? s.amountCents;
+          // 负结算（amountCents < 0n）若历史库 payableAmountCents=0n，按 amountCents 冲减应付款，避免扭曲质保金为负
+          const rowPayableCents =
+            s.amountCents < 0n
+              ? s.payableAmountCents !== null &&
+                s.payableAmountCents !== undefined &&
+                s.payableAmountCents < 0n
+                ? s.payableAmountCents
+                : s.amountCents
+              : (s.payableAmountCents ?? s.amountCents);
+          payableCents += rowPayableCents;
           seenSettlementCodes.add(s.code);
         }
         for (const ss of contractSignedSettlements) {
@@ -1055,8 +1343,11 @@ export class FinanceReportsService {
         let paidLoanOffsetCents = 0n;
 
         if (takeover) {
-          const advanceOutsidePaid =
-            takeover.takeoverLevel === "NONE" ? 0n : (takeover.historicalAdvancePaidCents ?? 0n);
+          const advanceOutsidePaid = historicalAdvancePaymentBasis({
+            takeoverLevel: takeover.takeoverLevel,
+            historicalAdvancePaidCents: takeover.historicalAdvancePaidCents,
+            historicalAdvanceDeductedCents: takeover.historicalAdvanceDeductedCents
+          }).advanceOutsidePaidTotalCents;
           paidCashCents +=
             takeover.historicalPaidCents +
             advanceOutsidePaid +
@@ -1087,6 +1378,31 @@ export class FinanceReportsService {
           }
         }
 
+        const contractCode =
+          contract.code?.trim() || contract.temporaryCode?.trim() || contract.id.slice(0, 8);
+        const contractProjectName = projectNameById.get(contract.projectId) ?? "未命名项目";
+
+        // 已补签合同转挂的暂付款计入合同实付现金（自动扣减应付未付）
+        for (const conv of contractTempConversions) {
+          if (conv.amountCents <= 0n) continue;
+          paidCashCents += conv.amountCents;
+          bucket.convertedTempAdvances.push({
+            id: conv.id,
+            temporaryAdvanceId: conv.temporaryAdvanceId,
+            code: conv.advance?.code?.trim() || conv.temporaryAdvanceId.slice(0, 8),
+            projectId: conv.advance?.projectId ?? contract.projectId,
+            projectName:
+              projectNameById.get(conv.advance?.projectId ?? contract.projectId) ??
+              contractProjectName,
+            contractId: contract.id,
+            contractCode,
+            contractName: contract.name,
+            amountYuan: centsToYuan(conv.amountCents),
+            convertedAt: chinaDateOnly(conv.convertedAt),
+            note: conv.note?.trim() || "补签合同转挂预付款"
+          });
+        }
+
         const contractSettlementIds = [
           ...new Set(
             [
@@ -1095,10 +1411,19 @@ export class FinanceReportsService {
             ].filter((id): id is string => Boolean(id))
           )
         ];
+        const seenProxyIds = new Set<string>();
         for (const sid of contractSettlementIds) {
           for (const proxy of proxyPaymentsBySettlementId.get(sid) ?? []) {
+            if (seenProxyIds.has(proxy.id)) continue;
+            seenProxyIds.add(proxy.id);
             paidCashCents += proxy.amountCents;
           }
+        }
+        // 补算无 settlementId、直挂 contractId 的项目代付
+        for (const proxy of directProxyPaymentsByContractId.get(contract.id) ?? []) {
+          if (seenProxyIds.has(proxy.id)) continue;
+          seenProxyIds.add(proxy.id);
+          paidCashCents += proxy.amountCents;
         }
 
         const seenInvoiceIds = new Set<string>();
@@ -1112,7 +1437,10 @@ export class FinanceReportsService {
           for (const inv of invoicesBySourceId.get(srcId) ?? []) {
             if (seenInvoiceIds.has(inv.id)) continue;
             seenInvoiceIds.add(inv.id);
-            contractInvoicedCents += inv.totalAmountCents;
+            const isRedInvoice = inv.sourceBusinessType === "global_clearing_invoice_red";
+            contractInvoicedCents += isRedInvoice
+              ? -absBigInt(inv.totalAmountCents)
+              : inv.totalAmountCents;
           }
         }
 
@@ -1140,10 +1468,9 @@ export class FinanceReportsService {
 
         bucket.contracts.push({
           projectId: contract.projectId,
-          projectName: projectNameById.get(contract.projectId) ?? "未命名项目",
+          projectName: contractProjectName,
           contractId: contract.id,
-          contractCode:
-            contract.code?.trim() || contract.temporaryCode?.trim() || contract.id.slice(0, 8),
+          contractCode,
           contractName: contract.name,
           categoryLabel: contractCategoryLabel(contract.contractTypeKey),
           companyName,
@@ -1159,8 +1486,338 @@ export class FinanceReportsService {
         });
       }
 
+      // ---- 1B-2. Aggregate Open Temporary Contract Advances (未转挂待补合同暂付款) ----
+      const filteredTempAdvances = projectIdFilter
+        ? tempAdvances.filter((row) => row.projectId === projectIdFilter)
+        : tempAdvances;
+      for (const adv of filteredTempAdvances) {
+        if (["draft", "rejected", "cancelled", "voided"].includes(adv.status)) continue;
+        const settledOrClosed =
+          (adv.convertedAmountCents ?? 0n) +
+          (adv.refundedAmountCents ?? 0n) +
+          (adv.expenseConvertedAmountCents ?? 0n);
+        const openBalanceCents = maxZero((adv.paidAmountCents ?? 0n) - settledOrClosed);
+        if (openBalanceCents <= 0n) continue;
+
+        const { key, displayName } = resolveCanonicalKeyAndName({
+          partyId: adv.payeeBusinessPartyId,
+          name: adv.payeeNameSnapshot,
+          fallbackKey: `temp_advance:${adv.id}`
+        });
+        const bucket = ensureBucket(key, displayName);
+        bucket.projectIds.add(adv.projectId);
+        bucket.tempAdvanceOpenCents += openBalanceCents;
+        bucket.openTempAdvances.push({
+          id: adv.id,
+          code: adv.code,
+          projectId: adv.projectId,
+          projectName: projectNameById.get(adv.projectId) ?? "未命名项目",
+          expectedContractSummary: adv.expectedContractSummary,
+          paidAmountYuan: centsToYuan(adv.paidAmountCents),
+          openBalanceYuan: centsToYuan(openBalanceCents),
+          expectedSignDate:
+            adv.expectedSignDate instanceof Date
+              ? adv.expectedSignDate.toISOString().slice(0, 10)
+              : String(adv.expectedSignDate ?? ""),
+          status: adv.status
+        });
+      }
+
+      // ---- 1B-3. Aggregate Confirmed Direct Procurement Unpaid Payables (零星/综合采购应付未付) ----
+      const activeConfirmedBatches = costConfirmedBatches.filter((batch) => {
+        if (batch.status !== undefined && batch.status !== "cost_confirmed") return false;
+        if (projectIdFilter && batch.projectId !== projectIdFilter) return false;
+        return batch.effectiveTotalAmountCents > 0n;
+      });
+      const batchIds = activeConfirmedBatches.map((b) => b.id);
+      const filteredStandaloneSpotPayments = standaloneSpotPayments.filter((p) => {
+        if (projectIdFilter && p.projectId !== projectIdFilter) return false;
+        return p.status === "approved_pending_payment" || p.status === "partially_paid";
+      });
+
+      const spotProcIdsToCheck = [
+        ...new Set([
+          ...activeConfirmedBatches
+            .filter((b) => b.kind === "spot_material")
+            .map((b) => b.procurementId),
+          ...filteredStandaloneSpotPayments.map((p) => p.procurementId)
+        ])
+      ];
+      const gpIdsToCheck = [
+        ...new Set(
+          activeConfirmedBatches.filter((b) => b.kind === "general").map((b) => b.procurementId)
+        )
+      ];
+
+      const [
+        batchSpotPayments,
+        batchExpenseClaims,
+        spotProcsMeta,
+        generalProcsMeta
+      ] = await Promise.all([
+        batchIds.length && typeof tx.spotProcurementPayment?.findMany === "function"
+          ? tx.spotProcurementPayment.findMany({
+              where: { actualPurchaseBatchId: { in: batchIds }, invalidatedAt: null },
+              select: {
+                id: true,
+                actualPurchaseBatchId: true,
+                paidAmountCents: true,
+                executedSupplierBalanceAmountCents: true,
+                payeePartyId: true
+              }
+            })
+          : Promise.resolve([]),
+        batchIds.length && typeof tx.expenseClaim?.findMany === "function"
+          ? tx.expenseClaim.findMany({
+              where: {
+                actualPurchaseBatchId: { in: batchIds },
+                status: { in: [...CONFIRMED_EXPENSE_CLAIM_STATUSES] },
+                voidedAt: null
+              },
+              select: {
+                id: true,
+                actualPurchaseBatchId: true,
+                claimType: true,
+                status: true,
+                requestedAmountCents: true,
+                requestedAmountYuan: true,
+                fundedAmountCents: true
+              }
+            })
+          : Promise.resolve([]),
+        spotProcIdsToCheck.length && typeof tx.spotProcurement?.findMany === "function"
+          ? tx.spotProcurement.findMany({
+              where: { id: { in: spotProcIdsToCheck } },
+              select: {
+                id: true,
+                code: true,
+                status: true,
+                supplierPartyId: true,
+                supplierNameSnapshot: true,
+                voidedAt: true,
+                abandonedAt: true
+              }
+            })
+          : Promise.resolve([]),
+        gpIdsToCheck.length && typeof tx.generalProcurement?.findMany === "function"
+          ? tx.generalProcurement.findMany({
+              where: { id: { in: gpIdsToCheck } },
+              select: { id: true, code: true, status: true }
+            })
+          : Promise.resolve([])
+      ]);
+
+      const allSpotPaymentIdsForRefunds = [
+        ...new Set([
+          ...batchSpotPayments.map((p) => p.id),
+          ...filteredStandaloneSpotPayments.map((p) => p.id)
+        ])
+      ];
+      const batchClaimIds = batchExpenseClaims.map((c) => c.id);
+
+      const [spotPaymentExecs, spotDiscrepancyRefunds, batchClaimExecs] = await Promise.all([
+        allSpotPaymentIdsForRefunds.length &&
+        typeof tx.spotProcurementPaymentExecution?.findMany === "function"
+          ? tx.spotProcurementPaymentExecution.findMany({
+              where: { paymentId: { in: allSpotPaymentIdsForRefunds }, voidedAt: null },
+              select: { id: true, paymentId: true }
+            })
+          : Promise.resolve([]),
+        allSpotPaymentIdsForRefunds.length &&
+        typeof tx.spotProcurementRefund?.findMany === "function"
+          ? tx.spotProcurementRefund.findMany({
+              where: { paymentId: { in: allSpotPaymentIdsForRefunds } },
+              select: { paymentId: true, amountCents: true }
+            })
+          : Promise.resolve([]),
+        batchClaimIds.length && typeof tx.expenseClaimPaymentExecution?.findMany === "function"
+          ? tx.expenseClaimPaymentExecution.findMany({
+              where: { expenseClaimId: { in: batchClaimIds }, status: "confirmed" },
+              select: { id: true, expenseClaimId: true }
+            })
+          : Promise.resolve([])
+      ]);
+
+      const spotExecIds = spotPaymentExecs.map((e) => e.id);
+      const batchClaimExecIds = batchClaimExecs.map((e) => e.id);
+      const [spotExecRefunds, batchClaimRefunds] = await Promise.all([
+        spotExecIds.length && typeof tx.paymentExecutionRefund?.findMany === "function"
+          ? tx.paymentExecutionRefund.findMany({
+              where: { spotProcurementPaymentExecutionId: { in: spotExecIds } },
+              select: { spotProcurementPaymentExecutionId: true, amountCents: true }
+            })
+          : Promise.resolve([]),
+        batchClaimExecIds.length && typeof tx.paymentExecutionRefund?.findMany === "function"
+          ? tx.paymentExecutionRefund.findMany({
+              where: { expenseClaimPaymentExecutionId: { in: batchClaimExecIds } },
+              select: { expenseClaimPaymentExecutionId: true, amountCents: true }
+            })
+          : Promise.resolve([])
+      ]);
+
+      const spotPaymentIdByExecId = new Map(spotPaymentExecs.map((e) => [e.id, e.paymentId]));
+      const spotExecRefundByPaymentId = new Map<string, bigint>();
+      for (const ref of spotExecRefunds) {
+        const pid = ref.spotProcurementPaymentExecutionId
+          ? spotPaymentIdByExecId.get(ref.spotProcurementPaymentExecutionId)
+          : undefined;
+        if (!pid) continue;
+        spotExecRefundByPaymentId.set(
+          pid,
+          (spotExecRefundByPaymentId.get(pid) ?? 0n) + ref.amountCents
+        );
+      }
+
+      const spotDiscrepancyRefundByPaymentId = new Map<string, bigint>();
+      for (const ref of spotDiscrepancyRefunds) {
+        if (!ref.paymentId) continue;
+        spotDiscrepancyRefundByPaymentId.set(
+          ref.paymentId,
+          (spotDiscrepancyRefundByPaymentId.get(ref.paymentId) ?? 0n) + ref.amountCents
+        );
+      }
+
+      const batchClaimIdByExecId = new Map(batchClaimExecs.map((e) => [e.id, e.expenseClaimId]));
+      const batchClaimRefundByClaimId = new Map<string, bigint>();
+      for (const ref of batchClaimRefunds) {
+        const cid = ref.expenseClaimPaymentExecutionId
+          ? batchClaimIdByExecId.get(ref.expenseClaimPaymentExecutionId)
+          : undefined;
+        if (!cid) continue;
+        batchClaimRefundByClaimId.set(
+          cid,
+          (batchClaimRefundByClaimId.get(cid) ?? 0n) + ref.amountCents
+        );
+      }
+
+      const spotProcById = new Map(spotProcsMeta.map((p) => [p.id, p]));
+      const gpMetaById = new Map(generalProcsMeta.map((g) => [g.id, g]));
+      const batchSpotPaymentsByBatchId = new Map<string, typeof batchSpotPayments>();
+      for (const p of batchSpotPayments) {
+        if (!p.actualPurchaseBatchId) continue;
+        const list = batchSpotPaymentsByBatchId.get(p.actualPurchaseBatchId) ?? [];
+        list.push(p);
+        batchSpotPaymentsByBatchId.set(p.actualPurchaseBatchId, list);
+      }
+      const batchClaimsByBatchId = new Map<string, typeof batchExpenseClaims>();
+      for (const c of batchExpenseClaims) {
+        if (!c.actualPurchaseBatchId) continue;
+        const list = batchClaimsByBatchId.get(c.actualPurchaseBatchId) ?? [];
+        list.push(c);
+        batchClaimsByBatchId.set(c.actualPurchaseBatchId, list);
+      }
+
+      for (const batch of activeConfirmedBatches) {
+        if (batch.kind === "spot_material") {
+          const sp = spotProcById.get(batch.procurementId);
+          if (sp && (sp.voidedAt !== null || sp.abandonedAt !== null)) continue;
+        }
+        const linkedSpotPayments = batchSpotPaymentsByBatchId.get(batch.id) ?? [];
+        const linkedClaims = batchClaimsByBatchId.get(batch.id) ?? [];
+
+        let settledAgainstBatchCents = 0n;
+        let firstPartyId: string | null = null;
+        for (const spPay of linkedSpotPayments) {
+          if (!firstPartyId && spPay.payeePartyId) firstPartyId = spPay.payeePartyId;
+          const grossPaid =
+            (spPay.paidAmountCents ?? 0n) + (spPay.executedSupplierBalanceAmountCents ?? 0n);
+          const execRefund = spotExecRefundByPaymentId.get(spPay.id) ?? 0n;
+          const discrepancyRefund = spotDiscrepancyRefundByPaymentId.get(spPay.id) ?? 0n;
+          // 银行退款减少净已付，验收差异退款冲减采购应付，合并净抵扣：
+          settledAgainstBatchCents += maxZero(grossPaid - execRefund) + discrepancyRefund;
+        }
+        for (const claim of linkedClaims) {
+          const claimRefund = batchClaimRefundByClaimId.get(claim.id) ?? 0n;
+          if (claim.claimType === "reimbursement") {
+            const grossClaim =
+              claim.requestedAmountYuan !== null && claim.requestedAmountYuan !== undefined
+                ? decimalOrStringToCents(claim.requestedAmountYuan)
+                : claim.requestedAmountCents;
+            settledAgainstBatchCents += maxZero(grossClaim - claimRefund);
+          } else {
+            const paidClaim =
+              claim.status === "paid" || claim.status === "offset_completed"
+                ? claim.requestedAmountYuan !== null && claim.requestedAmountYuan !== undefined
+                  ? decimalOrStringToCents(claim.requestedAmountYuan)
+                  : claim.requestedAmountCents
+                : (claim.fundedAmountCents ?? 0n);
+            settledAgainstBatchCents += maxZero(paidClaim - claimRefund);
+          }
+        }
+
+        const unpaidCents = maxZero(batch.effectiveTotalAmountCents - settledAgainstBatchCents);
+        if (unpaidCents <= 0n) continue;
+
+        const spMeta = batch.kind === "spot_material" ? spotProcById.get(batch.procurementId) : undefined;
+        const gpMeta = batch.kind === "general" ? gpMetaById.get(batch.procurementId) : undefined;
+        const { key, displayName } = resolveCanonicalKeyAndName({
+          partyId: firstPartyId ?? spMeta?.supplierPartyId,
+          name: batch.supplierName,
+          fallbackKey: `proc_batch:${batch.id}`
+        });
+        const bucket = ensureBucket(key, displayName);
+        if (batch.projectId) bucket.projectIds.add(batch.projectId);
+        bucket.procurementUnpaidCents += unpaidCents;
+        bucket.procurementUnpaids.push({
+          id: batch.id,
+          kind: batch.kind === "general" ? "general" : "spot_material",
+          code:
+            spMeta?.code ??
+            gpMeta?.code ??
+            `${batch.kind === "general" ? "ZHCG" : "LXCG"}-${batch.procurementId.slice(0, 8)}`,
+          procurementId: batch.procurementId,
+          projectId: batch.projectId,
+          projectName: batch.projectId
+            ? projectNameById.get(batch.projectId) ?? "未命名项目"
+            : "公司统筹",
+          confirmedAmountYuan: centsToYuan(batch.effectiveTotalAmountCents),
+          paidAmountYuan: centsToYuan(settledAgainstBatchCents),
+          unpaidAmountYuan: centsToYuan(unpaidCents),
+          note:
+            batch.note?.trim() ||
+            (batch.kind === "general" ? "综合采购实采批次未付" : "零星采购实采批次未付")
+        });
+      }
+
+      for (const spPay of filteredStandaloneSpotPayments) {
+        const spMeta = spotProcById.get(spPay.procurementId);
+        if (spMeta && (spMeta.voidedAt !== null || spMeta.abandonedAt !== null)) continue;
+        const effectiveCompanyPayable = maxZero(
+          (spPay.companyPaymentAmountCents ?? 0n) - (spPay.canceledCompanyPaymentAmountCents ?? 0n)
+        );
+        const execRefund = spotExecRefundByPaymentId.get(spPay.id) ?? 0n;
+        const discrepancyRefund = spotDiscrepancyRefundByPaymentId.get(spPay.id) ?? 0n;
+        const netPaid = maxZero((spPay.paidAmountCents ?? 0n) - execRefund) + discrepancyRefund;
+        const unpaidCents = maxZero(effectiveCompanyPayable - netPaid);
+        if (unpaidCents <= 0n) continue;
+
+        const { key, displayName } = resolveCanonicalKeyAndName({
+          partyId: spPay.payeePartyId ?? spMeta?.supplierPartyId,
+          name:
+            spPay.merchantNameSnapshot ??
+            spPay.payeeNameSnapshot ??
+            spMeta?.supplierNameSnapshot,
+          fallbackKey: `spot_pay:${spPay.id}`
+        });
+        const bucket = ensureBucket(key, displayName);
+        bucket.projectIds.add(spPay.projectId);
+        bucket.procurementUnpaidCents += unpaidCents;
+        bucket.procurementUnpaids.push({
+          id: spPay.id,
+          kind: "spot_material",
+          code: spPay.code,
+          procurementId: spPay.procurementId,
+          projectId: spPay.projectId,
+          projectName: projectNameById.get(spPay.projectId) ?? "未命名项目",
+          confirmedAmountYuan: centsToYuan(effectiveCompanyPayable),
+          paidAmountYuan: centsToYuan(netPaid),
+          unpaidAmountYuan: centsToYuan(unpaidCents),
+          note: spPay.paymentNote?.trim() || "零星采购直付审批未付"
+        });
+      }
+
       // ---- 1C. Aggregate Legacy Debt Offsets ----
-      for (const offset of legacyDebtOffsets) {
+      for (const offset of filteredLegacyDebtOffsets) {
         const linkedContract = offset.contractId ? contractById.get(offset.contractId) : undefined;
         const { key, displayName } = resolveCanonicalKeyAndName({
           name: linkedContract?.counterparty ?? offset.supplierName,
@@ -1179,8 +1836,11 @@ export class FinanceReportsService {
         });
       }
 
-      // ---- 1D. Aggregate Spot Procurement Supplier Balances ----
-      const spotAccountIds = spotAccounts.map((a) => a.id);
+      // ---- 1D. Aggregate Supplier Prepayment Balances (供应商多付预存余额，严格扣除占用额) ----
+      const filteredSpotAccounts = projectIdFilter
+        ? spotAccounts.filter((a) => a.projectId === projectIdFilter)
+        : spotAccounts;
+      const spotAccountIds = filteredSpotAccounts.map((a) => a.id);
       const spotEntries =
         spotAccountIds.length && typeof tx.supplierBalanceEntry?.findMany === "function"
           ? await tx.supplierBalanceEntry.findMany({
@@ -1195,7 +1855,10 @@ export class FinanceReportsService {
         spotEntriesByAccountId.set(entry.accountId, list);
       }
 
-      for (const account of spotAccounts) {
+      for (const account of filteredSpotAccounts) {
+        const netPredepositCents = maxZero(
+          account.availableAmountCents - (account.reservedAmountCents ?? 0n)
+        );
         const { key, displayName } = resolveCanonicalKeyAndName({
           partyId: account.supplierPartyId,
           name: account.supplierNameSnapshot,
@@ -1203,7 +1866,7 @@ export class FinanceReportsService {
         });
         const bucket = ensureBucket(key, displayName);
         bucket.projectIds.add(account.projectId);
-        bucket.spotSupplierBalanceCents += account.availableAmountCents;
+        bucket.spotSupplierBalanceCents += netPredepositCents;
 
         const projName = projectNameById.get(account.projectId) ?? "未命名项目";
         const entries = spotEntriesByAccountId.get(account.id) ?? [];
@@ -1217,12 +1880,12 @@ export class FinanceReportsService {
               occurredOn: chinaDateOnly(entry.createdAt)
             });
           }
-        } else if (account.availableAmountCents !== 0n) {
+        } else if (netPredepositCents > 0n) {
           bucket.spotBalances.push({
             id: account.id,
             projectName: projName,
-            amountYuan: centsToYuan(account.availableAmountCents),
-            note: "零星供应商账户余额",
+            amountYuan: centsToYuan(netPredepositCents),
+            note: "供应商多付预存余额",
             occurredOn: chinaDateOnly(account.updatedAt)
           });
         }
@@ -1231,8 +1894,16 @@ export class FinanceReportsService {
       // ---- 1E. Aggregate Outbound Loans (Authoritative Rolling Ledger) ----
       for (const [loanCpKey, ledger] of outboundLoanData.ledgersByCounterpartyKey.entries()) {
         const meta = outboundLoanData.metaByCounterpartyKey.get(loanCpKey);
-        const remainingTotalCents = decimalOrStringToCents(ledger.summary.netRemainingPrincipalYuan);
-        if (remainingTotalCents === 0n && ledger.origins.length === 0) continue;
+        const scopedOrigins = projectIdFilter
+          ? ledger.origins.filter((o) => o.projectId === projectIdFilter)
+          : ledger.origins;
+        const remainingTotalCents = projectIdFilter
+          ? scopedOrigins.reduce(
+              (sum, o) => sum + decimalOrStringToCents(o.remainingPrincipalYuan),
+              0n
+            )
+          : decimalOrStringToCents(ledger.summary.netRemainingPrincipalYuan);
+        if (remainingTotalCents === 0n && scopedOrigins.length === 0) continue;
 
         const { key, displayName } = resolveCanonicalKeyAndName({
           partyId: meta?.borrowerBusinessPartyId,
@@ -1242,7 +1913,7 @@ export class FinanceReportsService {
         const bucket = ensureBucket(key, displayName);
         bucket.outboundLoanReceivableCents += remainingTotalCents;
 
-        for (const origin of ledger.origins) {
+        for (const origin of scopedOrigins) {
           if (origin.projectId) bucket.projectIds.add(origin.projectId);
           const remCents = decimalOrStringToCents(origin.remainingPrincipalYuan);
           if (remCents === 0n) continue;
@@ -1252,7 +1923,8 @@ export class FinanceReportsService {
             projectName:
               origin.projectName ??
               (origin.projectId ? projectNameById.get(origin.projectId) ?? "未命名项目" : "公司级出借"),
-            remainingPrincipalYuan: centsToYuan(remCents)
+            remainingPrincipalYuan: centsToYuan(remCents),
+            entryMode: origin.originKind === "backfill_loan" ? "backfill" : "approval"
           });
         }
       }
@@ -1260,10 +1932,29 @@ export class FinanceReportsService {
       // ---- 1F. Aggregate Inbound Advances (Authoritative Rolling Ledger + Bilateral Offsets) ----
       for (const [contribKey, ledger] of inboundAdvanceData.ledgersByContributorKey.entries()) {
         const meta = inboundAdvanceData.contributorMetaByKey.get(contribKey);
-        // 仅汇总外部垫资借入（排除我方公司内部垫资）
-        if (meta?.contributorKind === "company" || contribKey.startsWith("company:")) continue;
-        const remainingTotalCents = decimalOrStringToCents(ledger.summary.netRemainingPrincipalYuan);
-        if (remainingTotalCents === 0n && ledger.origins.length === 0) continue;
+        const contributorKind =
+          meta?.contributorKind ?? (contribKey.startsWith("company:") ? "company" : undefined);
+        const contributorId =
+          meta?.contributorId ??
+          (contribKey.startsWith("company:") ? contribKey.slice("company:".length) : null);
+        // 对齐 loan-ledger.service.ts：仅排除启用中我方公司垫资与 payment_advance；停用我方公司按外部垫资归类
+        const isInternalCompanyAdvance =
+          ledger.origins.some((o) => o.sourceKind === "payment_advance") ||
+          (contributorKind === "company" &&
+            contributorId !== null &&
+            activeOwnCompanyIdSet.has(contributorId));
+        if (isInternalCompanyAdvance) continue;
+
+        const scopedOrigins = projectIdFilter
+          ? ledger.origins.filter((o) => o.projectId === projectIdFilter)
+          : ledger.origins;
+        const remainingTotalCents = projectIdFilter
+          ? scopedOrigins.reduce(
+              (sum, o) => sum + decimalOrStringToCents(o.remainingPrincipalYuan),
+              0n
+            )
+          : decimalOrStringToCents(ledger.summary.netRemainingPrincipalYuan);
+        if (remainingTotalCents === 0n && scopedOrigins.length === 0) continue;
 
         const { key, displayName } = resolveCanonicalKeyAndName({
           partyId:
@@ -1274,7 +1965,7 @@ export class FinanceReportsService {
         const bucket = ensureBucket(key, displayName);
         bucket.inboundAdvancePayableCents += remainingTotalCents;
 
-        for (const origin of ledger.origins) {
+        for (const origin of scopedOrigins) {
           if (origin.projectId) bucket.projectIds.add(origin.projectId);
           const remCents = decimalOrStringToCents(origin.remainingPrincipalYuan);
           if (remCents === 0n) continue;
@@ -1325,17 +2016,17 @@ export class FinanceReportsService {
       await this.authorizeRead(tx, actorUserId);
 
       const allProjects = await tx.project.findMany({
-        where: { isActive: true },
         select: {
           id: true,
           code: true,
           name: true,
-          contractingMode: true
+          contractingMode: true,
+          isActive: true
         },
         orderBy: [{ code: "asc" }, { name: "asc" }]
       });
 
-      const filteredProjects = allProjects.filter((project) => {
+      const modeAndKeywordProjects = allProjects.filter((project) => {
         const { executionMode } = normalizeExecutionMode(project.contractingMode);
         if (normalizedModeFilter !== "all" && executionMode !== normalizedModeFilter) {
           return false;
@@ -1350,8 +2041,8 @@ export class FinanceReportsService {
         return true;
       });
 
-      const projectIds = filteredProjects.map((p) => p.id);
-      const [ownerContracts, ownerSupplements, legacyOffsets] = projectIds.length
+      const projectIds = modeAndKeywordProjects.map((p) => p.id);
+      const [ownerContracts, ownerSupplements, legacyOffsets, ownerPaymentFacts] = projectIds.length
         ? await Promise.all([
             typeof tx.projectOwnerContract?.findMany === "function"
               ? tx.projectOwnerContract.findMany({
@@ -1392,12 +2083,106 @@ export class FinanceReportsService {
                   },
                   select: { projectId: true, amountCents: true }
                 })
+              : Promise.resolve([]),
+            typeof tx.operatingFact?.findMany === "function"
+              ? tx.operatingFact.findMany({
+                  where: {
+                    projectId: { in: projectIds },
+                    status: "confirmed",
+                    evidenceLevel: { in: ["A", "B"] },
+                    factKind: "owner_payment",
+                    actualPayerSubjectKind: "owner"
+                  },
+                  select: {
+                    id: true,
+                    projectId: true,
+                    factKind: true,
+                    actualPayerSubjectKind: true,
+                    impacts: {
+                      where: {
+                        impactKind: {
+                          in: [
+                            "company_project_funds_increase",
+                            "construction_enterprise_funds_increase"
+                          ]
+                        },
+                        direction: { in: ["increase", "decrease"] }
+                      },
+                      select: {
+                        impactKind: true,
+                        direction: true,
+                        numericProtocolVersion: true,
+                        amountCents: true,
+                        amountYuan: true
+                      }
+                    }
+                  }
+                })
               : Promise.resolve([])
           ])
-        : [[], [], []];
+        : [[], [], [], []];
 
-      return { filteredProjects, ownerContracts, ownerSupplements, legacyOffsets };
+      return {
+        modeAndKeywordProjects,
+        ownerContracts,
+        ownerSupplements,
+        legacyOffsets,
+        ownerPaymentFacts
+      };
     });
+
+    // Reuse InternalBankLedgerService authoritative positions (incl. inactive projects with positions)
+    const internalBankSummary = await this.internalBankLedger.getSummary(actorUserId, {});
+    const internalBankByProjectId = new Map(
+      internalBankSummary.projects.map((p) => [p.projectId, p])
+    );
+
+    const hasInternalBankPosition = (projectId: string): boolean => {
+      const ib = internalBankByProjectId.get(projectId);
+      if (!ib) return false;
+      return (
+        decimalOrStringToCents(ib.openingAttributedYuan ?? "0.00") !== 0n ||
+        decimalOrStringToCents(ib.inflowYuan ?? "0.00") !== 0n ||
+        decimalOrStringToCents(ib.outflowYuan ?? "0.00") !== 0n ||
+        decimalOrStringToCents(ib.netPositionYuan ?? "0.00") !== 0n ||
+        decimalOrStringToCents(ib.comprehensivePositionYuan ?? "0.00") !== 0n
+      );
+    };
+
+    const filteredProjects = baseData.modeAndKeywordProjects.filter((project) => {
+      const active = (project as { isActive?: boolean }).isActive !== false;
+      return active || hasInternalBankPosition(project.id);
+    });
+
+    const projectModeById = new Map(
+      filteredProjects.map((p) => [p.id, p.contractingMode])
+    );
+
+    // 真实业主回款（对齐 project-owner-balance.ts：仅 factKind === "owner_payment"，严禁混入退款与营业外收入）
+    const ownerReceivedCentsByProjectId = new Map<string, bigint>();
+    for (const fact of baseData.ownerPaymentFacts) {
+      if (fact.factKind !== "owner_payment" || fact.actualPayerSubjectKind !== "owner") {
+        continue;
+      }
+      const mode = projectModeById.get(fact.projectId);
+      const expectedImpactKind =
+        mode === "self_operated"
+          ? "company_project_funds_increase"
+          : "construction_enterprise_funds_increase";
+      for (const imp of fact.impacts ?? []) {
+        if (imp.impactKind !== expectedImpactKind) continue;
+        if (imp.direction !== "increase" && imp.direction !== "decrease") continue;
+        const mag =
+          imp.numericProtocolVersion === 2
+            ? decimalOrStringToCents(imp.amountYuan)
+            : (imp.amountCents ?? 0n);
+        const signed = imp.direction === "decrease" ? -mag : mag;
+        ownerReceivedCentsByProjectId.set(
+          fact.projectId,
+          (ownerReceivedCentsByProjectId.get(fact.projectId) ?? 0n) + signed
+        );
+      }
+    }
 
     const supplementsByContractId = new Map<
       string,
@@ -1409,14 +2194,19 @@ export class FinanceReportsService {
       supplementsByContractId.set(sup.ownerContractId, list);
     }
 
+    // 多份业主合同中只要存在任一无固定/暂估总价（null），整个项目业主合同额保持 null，绝不被后续合同覆盖
     const ownerContractCentsByProjectId = new Map<string, bigint | null>();
+    const ownerContractNullProjects = new Set<string>();
     for (const oc of baseData.ownerContracts) {
+      if (ownerContractNullProjects.has(oc.projectId)) {
+        ownerContractCentsByProjectId.set(oc.projectId, null);
+        continue;
+      }
       const baseAmount =
         oc.amountNature === "fixed" ? oc.amountCents : oc.estimatedAmountCents;
-      if (baseAmount === null) {
-        if (!ownerContractCentsByProjectId.has(oc.projectId)) {
-          ownerContractCentsByProjectId.set(oc.projectId, null);
-        }
+      if (baseAmount === null || baseAmount === undefined) {
+        ownerContractNullProjects.add(oc.projectId);
+        ownerContractCentsByProjectId.set(oc.projectId, null);
         continue;
       }
       let delta = 0n;
@@ -1428,7 +2218,7 @@ export class FinanceReportsService {
       const prev = ownerContractCentsByProjectId.get(oc.projectId);
       ownerContractCentsByProjectId.set(
         oc.projectId,
-        prev === null || prev === undefined ? effectiveCents : prev + effectiveCents
+        prev === undefined || prev === null ? effectiveCents : prev + effectiveCents
       );
     }
 
@@ -1440,25 +2230,33 @@ export class FinanceReportsService {
       );
     }
 
-    // Reuse InternalBankLedgerService authoritative positions
-    const internalBankSummary = await this.internalBankLedger.getSummary(actorUserId, {});
-    const internalBankByProjectId = new Map(
-      internalBankSummary.projects.map((p) => [p.projectId, p])
-    );
-
     const rows: ProjectOverviewReportRow[] = [];
+    let incompleteProjectCount = 0;
+    let costIncompleteCount = 0;
+    let profitIncompleteCount = 0;
+    let payableIncompleteCount = 0;
+    let totalOwnerContractCents = 0n;
+    let hasKnownOwnerContract = false;
     let totalOwnerIncomeCents = 0n;
     let totalNonOperatingIncomeCents = 0n;
     let totalConfirmedCostCents = 0n;
+    let totalLegacyDebtOffsetCents = 0n;
     let totalOperatingProfitCents = 0n;
     let totalOwnerReceivedCents = 0n;
     let totalAffiliateRetainedCents = 0n;
     let totalExternalPaidCents = 0n;
     let totalUnpaidPayableCents = 0n;
+    let totalInternalBankOpeningAttributedCents = 0n;
+    let totalInternalBankInflowCents = 0n;
+    let totalInternalBankOutflowCents = 0n;
     let totalInternalBankNetPositionCents = 0n;
+    let totalNecessaryExpenseReserveCents = 0n;
+    let totalProjectDisputedFundsCents = 0n;
+    let totalConstructionEnterpriseFrozenCents = 0n;
+    let totalLockedFundsCents = 0n;
 
     // Sequential calls keep concurrency <= 1 against OperatingProjectionReadLimiter (max 2)
-    for (const project of baseData.filteredProjects) {
+    for (const project of filteredProjects) {
       const { executionMode, executionModeLabel } = normalizeExecutionMode(
         project.contractingMode
       );
@@ -1474,69 +2272,116 @@ export class FinanceReportsService {
       const confirmedCostCents =
         view.operating.confirmedCostYuan !== null
           ? decimalOrStringToCents(view.operating.confirmedCostYuan)
-          : 0n;
+          : null;
       const operatingProfitCents =
         view.profitAndLoss.currentOperatingProfitYuan !== null
           ? decimalOrStringToCents(view.profitAndLoss.currentOperatingProfitYuan)
-          : 0n;
-      const ownerReceivedCents = BigInt(view.actualFunds.confirmedProjectInflowsCents);
+          : null;
+      const ownerReceivedCents = ownerReceivedCentsByProjectId.get(project.id) ?? 0n;
       const affiliateRetainedCents = BigInt(view.actualFunds.constructionEnterpriseFundsCents);
       const externalPaidCents = BigInt(view.actualFunds.projectExternalPaidCents);
       const unpaidPayableCents =
-        view.operating.payableCents !== null ? BigInt(view.operating.payableCents) : 0n;
+        view.operating.payableCents !== null ? BigInt(view.operating.payableCents) : null;
       const legacyDebtOffsetCents = legacyOffsetByProjectId.get(project.id) ?? 0n;
+
+      const necessaryExpenseReserveCents = BigInt(
+        view.restrictions?.necessaryExpenseReserveCents ?? "0"
+      );
+      const projectDisputedFundsCents = BigInt(
+        view.restrictions?.projectDisputedFundsCents ?? "0"
+      );
+      const constructionEnterpriseFrozenCents = BigInt(
+        view.restrictions?.constructionEnterpriseFrozenFundsCents ?? "0"
+      );
+      const lockedFundsCents =
+        necessaryExpenseReserveCents +
+        projectDisputedFundsCents +
+        constructionEnterpriseFrozenCents;
 
       const dataIncomplete =
         !view.integrity.moneyComplete ||
-        view.operating.confirmedCostYuan === null ||
-        view.profitAndLoss.currentOperatingProfitYuan === null ||
-        view.operating.payableCents === null;
+        confirmedCostCents === null ||
+        operatingProfitCents === null ||
+        unpaidPayableCents === null;
 
+      if (dataIncomplete) incompleteProjectCount += 1;
+      if (confirmedCostCents === null) costIncompleteCount += 1;
+      if (operatingProfitCents === null) profitIncompleteCount += 1;
+      if (unpaidPayableCents === null) payableIncompleteCount += 1;
+
+      // 毛利率分子分母严格同口径：(业主已结收入 − 已确认成本) / 业主已结收入（剔除营业外收入）
       const grossMarginPercent =
-        view.profitAndLoss.currentOperatingProfitYuan === null
+        confirmedCostCents === null
           ? null
-          : formatGrossMarginPercent(operatingProfitCents, ownerSettledIncomeCents);
+          : formatGrossMarginPercent(
+              ownerSettledIncomeCents - confirmedCostCents,
+              ownerSettledIncomeCents
+            );
 
       const ib = internalBankByProjectId.get(project.id);
+      const internalBankOpeningAttributedCents = decimalOrStringToCents(
+        ib?.openingAttributedYuan ?? "0.00"
+      );
       const internalBankInflowCents = decimalOrStringToCents(ib?.inflowYuan ?? "0.00");
       const internalBankOutflowCents = decimalOrStringToCents(ib?.outflowYuan ?? "0.00");
       const internalBankNetPositionCents = decimalOrStringToCents(
         ib?.comprehensivePositionYuan ?? ib?.netPositionYuan ?? "0.00"
       );
 
+      const ownerContractCents = ownerContractCentsByProjectId.get(project.id) ?? null;
+      if (ownerContractCents !== null) {
+        hasKnownOwnerContract = true;
+        totalOwnerContractCents += ownerContractCents;
+      }
+
       totalOwnerIncomeCents += ownerSettledIncomeCents;
       totalNonOperatingIncomeCents += nonOperatingIncomeCents;
-      totalConfirmedCostCents += confirmedCostCents;
-      totalOperatingProfitCents += operatingProfitCents;
+      if (confirmedCostCents !== null) totalConfirmedCostCents += confirmedCostCents;
+      totalLegacyDebtOffsetCents += legacyDebtOffsetCents;
+      if (operatingProfitCents !== null) totalOperatingProfitCents += operatingProfitCents;
       totalOwnerReceivedCents += ownerReceivedCents;
       totalAffiliateRetainedCents += affiliateRetainedCents;
       totalExternalPaidCents += externalPaidCents;
-      totalUnpaidPayableCents += unpaidPayableCents;
+      if (unpaidPayableCents !== null) totalUnpaidPayableCents += unpaidPayableCents;
+      totalInternalBankOpeningAttributedCents += internalBankOpeningAttributedCents;
+      totalInternalBankInflowCents += internalBankInflowCents;
+      totalInternalBankOutflowCents += internalBankOutflowCents;
       totalInternalBankNetPositionCents += internalBankNetPositionCents;
-
-      const ownerContractCents = ownerContractCentsByProjectId.get(project.id) ?? null;
+      totalNecessaryExpenseReserveCents += necessaryExpenseReserveCents;
+      totalProjectDisputedFundsCents += projectDisputedFundsCents;
+      totalConstructionEnterpriseFrozenCents += constructionEnterpriseFrozenCents;
+      totalLockedFundsCents += lockedFundsCents;
 
       rows.push({
         projectId: project.id,
         projectCode: project.code ?? "",
         projectName: project.name,
+        isActive: (project as { isActive?: boolean }).isActive !== false,
         executionMode,
         executionModeLabel,
         ownerContractAmountYuan:
           ownerContractCents !== null ? centsToYuan(ownerContractCents) : null,
         ownerSettledIncomeYuan: centsToYuan(ownerSettledIncomeCents),
         nonOperatingIncomeYuan: centsToYuan(nonOperatingIncomeCents),
-        confirmedCostYuan: centsToYuan(confirmedCostCents),
+        confirmedCostYuan:
+          confirmedCostCents !== null ? centsToYuan(confirmedCostCents) : null,
         legacyDebtOffsetYuan: centsToYuan(legacyDebtOffsetCents),
-        operatingProfitYuan: centsToYuan(operatingProfitCents),
+        operatingProfitYuan:
+          operatingProfitCents !== null ? centsToYuan(operatingProfitCents) : null,
         grossMarginPercent,
         ownerReceivedYuan: centsToYuan(ownerReceivedCents),
         affiliateRetainedYuan: centsToYuan(affiliateRetainedCents),
         externalPaidYuan: centsToYuan(externalPaidCents),
-        unpaidPayableYuan: centsToYuan(unpaidPayableCents),
+        unpaidPayableYuan:
+          unpaidPayableCents !== null ? centsToYuan(unpaidPayableCents) : null,
+        internalBankOpeningAttributedYuan: centsToYuan(internalBankOpeningAttributedCents),
         internalBankInflowYuan: centsToYuan(internalBankInflowCents),
         internalBankOutflowYuan: centsToYuan(internalBankOutflowCents),
         internalBankNetPositionYuan: centsToYuan(internalBankNetPositionCents),
+        necessaryExpenseReserveYuan: centsToYuan(necessaryExpenseReserveCents),
+        projectDisputedFundsYuan: centsToYuan(projectDisputedFundsCents),
+        constructionEnterpriseFrozenYuan: centsToYuan(constructionEnterpriseFrozenCents),
+        totalLockedFundsYuan: centsToYuan(lockedFundsCents),
         dataIncomplete
       });
     }
@@ -1545,15 +2390,32 @@ export class FinanceReportsService {
       generatedAt: now.toISOString(),
       summary: {
         projectCount: rows.length,
+        incompleteProjectCount,
+        costIncompleteCount,
+        profitIncompleteCount,
+        payableIncompleteCount,
+        totalOwnerContractAmountYuan: hasKnownOwnerContract
+          ? centsToYuan(totalOwnerContractCents)
+          : null,
         totalOwnerIncomeYuan: centsToYuan(totalOwnerIncomeCents),
         totalNonOperatingIncomeYuan: centsToYuan(totalNonOperatingIncomeCents),
         totalConfirmedCostYuan: centsToYuan(totalConfirmedCostCents),
+        totalLegacyDebtOffsetYuan: centsToYuan(totalLegacyDebtOffsetCents),
         totalOperatingProfitYuan: centsToYuan(totalOperatingProfitCents),
         totalOwnerReceivedYuan: centsToYuan(totalOwnerReceivedCents),
         totalAffiliateRetainedYuan: centsToYuan(totalAffiliateRetainedCents),
         totalExternalPaidYuan: centsToYuan(totalExternalPaidCents),
         totalUnpaidPayableYuan: centsToYuan(totalUnpaidPayableCents),
-        totalInternalBankNetPositionYuan: centsToYuan(totalInternalBankNetPositionCents)
+        totalInternalBankOpeningAttributedYuan: centsToYuan(
+          totalInternalBankOpeningAttributedCents
+        ),
+        totalInternalBankInflowYuan: centsToYuan(totalInternalBankInflowCents),
+        totalInternalBankOutflowYuan: centsToYuan(totalInternalBankOutflowCents),
+        totalInternalBankNetPositionYuan: centsToYuan(totalInternalBankNetPositionCents),
+        totalNecessaryExpenseReserveYuan: centsToYuan(totalNecessaryExpenseReserveCents),
+        totalProjectDisputedFundsYuan: centsToYuan(totalProjectDisputedFundsCents),
+        totalConstructionEnterpriseFrozenYuan: centsToYuan(totalConstructionEnterpriseFrozenCents),
+        totalLockedFundsYuan: centsToYuan(totalLockedFundsCents)
       },
       rows
     };
@@ -1596,21 +2458,23 @@ export class FinanceReportsService {
       await this.authorizeRead(tx, actorUserId);
 
       const [
-        activeCompanies,
         allCompanies,
         transfers,
+        debtCorrections,
         interEntityEntries,
         operationalPayments,
         proxyExecutions,
         fundMovements,
+        companyAdvanceReceipts,
+        paymentProjectAdvances,
+        principalReturnPayments,
+        principalRepaymentBackfills,
         companyInvoices
       ] = await Promise.all([
         tx.companyEntity.findMany({
-          where: { isActive: true },
-          select: { id: true, name: true },
+          select: { id: true, name: true, isActive: true },
           orderBy: { name: "asc" }
         }),
-        tx.companyEntity.findMany({ select: { id: true, name: true } }),
         typeof tx.companyTransfer?.findMany === "function"
           ? tx.companyTransfer.findMany({
               select: {
@@ -1628,6 +2492,17 @@ export class FinanceReportsService {
               }
             })
           : Promise.resolve([]),
+        typeof tx.companyTransferOriginalDebtCorrection?.findMany === "function"
+          ? tx.companyTransferOriginalDebtCorrection.findMany({
+              where: { status: "confirmed" },
+              select: {
+                id: true,
+                outgoingEventId: true,
+                originalSource: true,
+                targetOriginalSource: true
+              }
+            })
+          : Promise.resolve([]),
         typeof tx.interEntityRelationshipEntry?.findMany === "function"
           ? tx.interEntityRelationshipEntry.findMany({
               where: { status: "confirmed" },
@@ -1638,7 +2513,10 @@ export class FinanceReportsService {
                 adjustsEntryId: true,
                 originalDebtorCompanyId: true,
                 creditorCompanyId: true,
-                amountCents: true
+                amountCents: true,
+                paymentExecutionId: true,
+                sourceType: true,
+                sourceAggregateId: true
               }
             })
           : Promise.resolve([]),
@@ -1681,6 +2559,80 @@ export class FinanceReportsService {
               }
             })
           : Promise.resolve([]),
+        typeof tx.registeredFundAdvanceReceipt?.findMany === "function"
+          ? tx.registeredFundAdvanceReceipt.findMany({
+              where: {
+                status: "confirmed",
+                reversedAt: null,
+                historicalRepaymentStatus: { not: "full" },
+                companyOwned: null,
+                OR: [
+                  { contributorKind: "company" },
+                  { contributorKey: { startsWith: "company:" } }
+                ]
+              },
+              select: {
+                id: true,
+                contributorKind: true,
+                contributorKey: true,
+                contributorId: true,
+                amountYuan: true,
+                historicalRepaidYuan: true,
+                receivedOn: true,
+                createdAt: true,
+                account: {
+                  select: { kind: true, companyEntityId: true }
+                }
+              }
+            })
+          : Promise.resolve([]),
+        typeof tx.registeredPaymentProjectAdvance?.findMany === "function"
+          ? tx.registeredPaymentProjectAdvance.findMany({
+              select: {
+                executionId: true,
+                creditorCompanyId: true,
+                amountCents: true,
+                createdAt: true,
+                account: { select: { companyEntityId: true } },
+                execution: { select: { id: true, companyEntityIdSnapshot: true } },
+                adjustments: { select: { amountCents: true } }
+              }
+            })
+          : Promise.resolve([]),
+        typeof tx.registeredPrincipalReturnPayment?.findMany === "function"
+          ? tx.registeredPrincipalReturnPayment.findMany({
+              where: { status: "confirmed", reversedAt: null },
+              select: {
+                id: true,
+                amountYuan: true,
+                application: { select: { sourceKind: true, sourceId: true } }
+              }
+            })
+          : Promise.resolve([]),
+        typeof tx.principalRepaymentBackfillRecord?.findMany === "function"
+          ? tx.principalRepaymentBackfillRecord.findMany({
+              where: {
+                status: "confirmed",
+                reversedAt: null,
+                OR: [
+                  { contributorKind: "company" },
+                  { contributorKey: { startsWith: "company:" } }
+                ]
+              },
+              select: {
+                id: true,
+                contributorKind: true,
+                contributorKey: true,
+                contributorId: true,
+                companyEntityId: true,
+                amountYuan: true,
+                paidOn: true,
+                createdAt: true,
+                account: { select: { companyEntityId: true } }
+              },
+              orderBy: [{ paidOn: "asc" }, { createdAt: "asc" }]
+            })
+          : Promise.resolve([]),
         typeof tx.invoiceRecord?.findMany === "function"
           ? tx.invoiceRecord.findMany({
               where: {
@@ -1690,7 +2642,9 @@ export class FinanceReportsService {
               },
               select: {
                 owningCompanyEntityId: true,
+                projectId: true,
                 direction: true,
+                sourceBusinessType: true,
                 totalAmountCents: true
               }
             })
@@ -1704,9 +2658,11 @@ export class FinanceReportsService {
               ? tx.companyTransferEvent.findMany({
                   where: { transferId: { in: transferIds } },
                   select: {
+                    id: true,
                     transferId: true,
                     kind: true,
                     amountCents: true,
+                    outgoingEventId: true,
                     returnedIncomingEventId: true
                   }
                 })
@@ -1729,15 +2685,19 @@ export class FinanceReportsService {
         : [[], []];
 
       return {
-        activeCompanies,
         allCompanies,
         transfers,
+        debtCorrections,
         transferEvents,
         registeredExecutions,
         interEntityEntries,
         operationalPayments,
         proxyExecutions,
         fundMovements,
+        companyAdvanceReceipts,
+        paymentProjectAdvances,
+        principalReturnPayments,
+        principalRepaymentBackfills,
         companyInvoices
       };
     });
@@ -1770,6 +2730,35 @@ export class FinanceReportsService {
     const repaidByOriginalProxyId = new Map<string, bigint>();
     const repaidByOriginalFundMovementId = new Map<string, bigint>();
 
+    const applyOriginalSourceRepaidDelta = (sourceKey: string, deltaCents: bigint) => {
+      if (deltaCents === 0n) return;
+      if (sourceKey.startsWith("loan:")) {
+        const id = sourceKey.slice("loan:".length);
+        repaidByOriginalTransferId.set(id, (repaidByOriginalTransferId.get(id) ?? 0n) + deltaCents);
+      } else if (sourceKey.startsWith("inter_entity:")) {
+        const id = sourceKey.slice("inter_entity:".length);
+        repaidByOriginalInterEntityId.set(
+          id,
+          (repaidByOriginalInterEntityId.get(id) ?? 0n) + deltaCents
+        );
+      } else if (sourceKey.startsWith("operational:")) {
+        const id = sourceKey.slice("operational:".length);
+        repaidByOriginalOperationalId.set(
+          id,
+          (repaidByOriginalOperationalId.get(id) ?? 0n) + deltaCents
+        );
+      } else if (sourceKey.startsWith("proxy:")) {
+        const id = sourceKey.slice("proxy:".length);
+        repaidByOriginalProxyId.set(id, (repaidByOriginalProxyId.get(id) ?? 0n) + deltaCents);
+      } else if (sourceKey.startsWith("movement:")) {
+        const id = sourceKey.slice("movement:".length);
+        repaidByOriginalFundMovementId.set(
+          id,
+          (repaidByOriginalFundMovementId.get(id) ?? 0n) + deltaCents
+        );
+      }
+    };
+
     const edgeMap = new Map<string, MutableMatrixEdge>();
     const ensureEdge = (debtorId: string, creditorId: string): MutableMatrixEdge | null => {
       if (!debtorId || !creditorId || debtorId === creditorId) return null;
@@ -1781,7 +2770,8 @@ export class FinanceReportsService {
           creditorCompanyId: creditorId,
           transferLoanCents: 0n,
           proxyPaymentCents: 0n,
-          outboundLoanOffsetCents: 0n
+          outboundLoanOffsetCents: 0n,
+          companyAdvanceCents: 0n
         };
         edgeMap.set(key, edge);
       }
@@ -1828,6 +2818,22 @@ export class FinanceReportsService {
       }
     }
 
+    // Pass 1B: Apply confirmed CompanyTransferOriginalDebtCorrection (aligned with company-transfer-legacy.ts)
+    for (const corr of raw.debtCorrections) {
+      if (!corr.outgoingEventId || !corr.originalSource || !corr.targetOriginalSource) continue;
+      if (corr.originalSource === corr.targetOriginalSource) continue;
+      const receivedForOutgoing = raw.transferEvents
+        .filter((ev) => ev.outgoingEventId === corr.outgoingEventId)
+        .reduce((sum, ev) => {
+          if (ev.kind === "incoming") return sum + ev.amountCents;
+          if (ev.returnedIncomingEventId) return sum - ev.amountCents;
+          return sum;
+        }, 0n);
+      if (receivedForOutgoing <= 0n) continue;
+      applyOriginalSourceRepaidDelta(corr.originalSource, -receivedForOutgoing);
+      applyOriginalSourceRepaidDelta(corr.targetOriginalSource, receivedForOutgoing);
+    }
+
     // Pass 2: CompanyTransfer loans (source lends to destination => destination owes source)
     for (const t of raw.transfers) {
       if (t.kind !== "loan") continue;
@@ -1842,12 +2848,19 @@ export class FinanceReportsService {
 
     // Pass 3: InterEntityRelationshipEntry (proxy_payment & outbound_loan_offset, strictly netting decrease/reversal)
     const interEntityDecreaseByRootId = new Map<string, bigint>();
+    const interEntityExecutionIds = new Set<string>();
     for (const entry of raw.interEntityEntries) {
       if (entry.direction === "decrease" && entry.adjustsEntryId) {
         interEntityDecreaseByRootId.set(
           entry.adjustsEntryId,
           (interEntityDecreaseByRootId.get(entry.adjustsEntryId) ?? 0n) + entry.amountCents
         );
+      }
+      if (entry.direction === "increase" && entry.adjustsEntryId === null) {
+        if (entry.paymentExecutionId) interEntityExecutionIds.add(entry.paymentExecutionId);
+        if (entry.sourceType === "registered_payment_execution" && entry.sourceAggregateId) {
+          interEntityExecutionIds.add(entry.sourceAggregateId);
+        }
       }
     }
     for (const entry of raw.interEntityEntries) {
@@ -1937,15 +2950,118 @@ export class FinanceReportsService {
       if (edge) edge.proxyPaymentCents += remaining;
     }
 
+    // Pass 7: Inter-company Fund Advances & Principal Returns
+    // (RegisteredFundAdvanceReceipt(company:*), RegisteredPaymentProjectAdvance, RegisteredPrincipalReturnPayment, PrincipalRepaymentBackfillRecord)
+    const formalReturnedBySourceKey = new Map<string, bigint>();
+    for (const ret of raw.principalReturnPayments) {
+      const srcKind = ret.application?.sourceKind;
+      const srcId = ret.application?.sourceId;
+      if (!srcKind || !srcId) continue;
+      const key = `${srcKind}:${srcId}`;
+      formalReturnedBySourceKey.set(
+        key,
+        (formalReturnedBySourceKey.get(key) ?? 0n) + decimalOrStringToCents(ret.amountYuan)
+      );
+    }
+
+    interface OpenCompanyAdvanceOrigin {
+      sortKey: string;
+      debtorCompanyId: string;
+      creditorCompanyId: string;
+      remainingCents: bigint;
+    }
+    const companyAdvanceOrigins: OpenCompanyAdvanceOrigin[] = [];
+
+    for (const adv of raw.companyAdvanceReceipts) {
+      const creditorCompanyId =
+        adv.contributorId ||
+        (adv.contributorKey?.startsWith("company:")
+          ? adv.contributorKey.slice("company:".length)
+          : null);
+      const debtorCompanyId = adv.account?.companyEntityId ?? null;
+      if (!debtorCompanyId || !creditorCompanyId || debtorCompanyId === creditorCompanyId) {
+        continue;
+      }
+      const basePrincipal = maxZero(
+        decimalOrStringToCents(adv.amountYuan) - decimalOrStringToCents(adv.historicalRepaidYuan)
+      );
+      const formalReturned = formalReturnedBySourceKey.get(`advance_receipt:${adv.id}`) ?? 0n;
+      const remainingCents = maxZero(basePrincipal - formalReturned);
+      if (remainingCents <= 0n) continue;
+      companyAdvanceOrigins.push({
+        sortKey: `${adv.receivedOn ?? ""}|${adv.createdAt?.toISOString?.() ?? ""}|${adv.id}`,
+        debtorCompanyId,
+        creditorCompanyId,
+        remainingCents
+      });
+    }
+
+    for (const padv of raw.paymentProjectAdvances) {
+      if (interEntityExecutionIds.has(padv.executionId)) continue;
+      const creditorCompanyId = padv.creditorCompanyId;
+      const debtorCompanyId =
+        padv.execution?.companyEntityIdSnapshot ?? padv.account?.companyEntityId ?? null;
+      if (!debtorCompanyId || !creditorCompanyId || debtorCompanyId === creditorCompanyId) {
+        continue;
+      }
+      const adjustedCents = (padv.adjustments ?? []).reduce((s, a) => s + a.amountCents, 0n);
+      const basePrincipal = maxZero(padv.amountCents - adjustedCents);
+      const formalReturned =
+        formalReturnedBySourceKey.get(`payment_advance:${padv.executionId}`) ?? 0n;
+      const remainingCents = maxZero(basePrincipal - formalReturned);
+      if (remainingCents <= 0n) continue;
+      companyAdvanceOrigins.push({
+        sortKey: `${padv.createdAt?.toISOString?.() ?? ""}|${padv.executionId}`,
+        debtorCompanyId,
+        creditorCompanyId,
+        remainingCents
+      });
+    }
+
+    companyAdvanceOrigins.sort((a, b) => a.sortKey.localeCompare(b.sortKey));
+
+    for (const bf of raw.principalRepaymentBackfills) {
+      const creditorCompanyId =
+        bf.contributorId ||
+        (bf.contributorKey?.startsWith("company:")
+          ? bf.contributorKey.slice("company:".length)
+          : null);
+      if (!creditorCompanyId) continue;
+      const debtorCompanyId = bf.companyEntityId ?? bf.account?.companyEntityId ?? null;
+      let toAllocate = decimalOrStringToCents(bf.amountYuan);
+      if (toAllocate <= 0n) continue;
+      for (const origin of companyAdvanceOrigins) {
+        if (toAllocate <= 0n) break;
+        if (origin.creditorCompanyId !== creditorCompanyId) continue;
+        if (debtorCompanyId && origin.debtorCompanyId !== debtorCompanyId) continue;
+        if (origin.remainingCents <= 0n) continue;
+        const applied = origin.remainingCents >= toAllocate ? toAllocate : origin.remainingCents;
+        origin.remainingCents -= applied;
+        toAllocate -= applied;
+      }
+    }
+
+    for (const origin of companyAdvanceOrigins) {
+      if (origin.remainingCents <= 0n) continue;
+      const edge = ensureEdge(origin.debtorCompanyId, origin.creditorCompanyId);
+      if (edge) edge.companyAdvanceCents += origin.remainingCents;
+    }
+
     // Build matrix rows & net inter-company receivable per company
     const matrix: InterCompanyMatrixEdge[] = [];
     const totalDebtByPairKey = new Map<string, bigint>();
     const netInterCompanyReceivableByCompanyId = new Map<string, bigint>();
+    const companiesWithOpenDebt = new Set<string>();
 
     for (const edge of edgeMap.values()) {
       const totalCents =
-        edge.transferLoanCents + edge.proxyPaymentCents + edge.outboundLoanOffsetCents;
+        edge.transferLoanCents +
+        edge.proxyPaymentCents +
+        edge.outboundLoanOffsetCents +
+        edge.companyAdvanceCents;
       if (totalCents <= 0n) continue;
+      companiesWithOpenDebt.add(edge.debtorCompanyId);
+      companiesWithOpenDebt.add(edge.creditorCompanyId);
       totalDebtByPairKey.set(`${edge.debtorCompanyId}=>${edge.creditorCompanyId}`, totalCents);
       netInterCompanyReceivableByCompanyId.set(
         edge.creditorCompanyId,
@@ -1964,6 +3080,7 @@ export class FinanceReportsService {
         transferLoanYuan: centsToYuan(edge.transferLoanCents),
         proxyPaymentYuan: centsToYuan(edge.proxyPaymentCents),
         outboundLoanOffsetYuan: centsToYuan(edge.outboundLoanOffsetCents),
+        companyAdvanceYuan: centsToYuan(edge.companyAdvanceCents),
         totalDebtYuan: centsToYuan(totalCents)
       });
     }
@@ -1973,12 +3090,17 @@ export class FinanceReportsService {
       return d !== 0 ? d : a.creditorCompanyName.localeCompare(b.creditorCompanyName, "zh");
     });
 
-    // ---- 3B. Build netPairs across all active companies ----
+    // 保留全部启用公司 + 有未结往来的停用公司进矩阵与汇总
+    const includedCompanies = raw.allCompanies.filter(
+      (c) => (c as { isActive?: boolean }).isActive !== false || companiesWithOpenDebt.has(c.id)
+    );
+
+    // ---- 3B. Build netPairs across all included companies ----
     const netPairs: InterCompanyNetPair[] = [];
-    for (let i = 0; i < raw.activeCompanies.length; i += 1) {
-      for (let j = i + 1; j < raw.activeCompanies.length; j += 1) {
-        const companyA = raw.activeCompanies[i]!;
-        const companyB = raw.activeCompanies[j]!;
+    for (let i = 0; i < includedCompanies.length; i += 1) {
+      for (let j = i + 1; j < includedCompanies.length; j += 1) {
+        const companyA = includedCompanies[i]!;
+        const companyB = includedCompanies[j]!;
         const aOwesBCents = totalDebtByPairKey.get(`${companyA.id}=>${companyB.id}`) ?? 0n;
         const bOwesACents = totalDebtByPairKey.get(`${companyB.id}=>${companyA.id}`) ?? 0n;
 
@@ -2018,7 +3140,7 @@ export class FinanceReportsService {
       }
     }
 
-    // ---- 3C. Build company subledger rows (physical balance + operating projection + invoices) ----
+    // ---- 3C. Build company subledger rows (physical balance + operating projection + project inbound invoices) ----
     const internalBankSummary = await this.internalBankLedger.getSummary(actorUserId, {});
     const physicalAccountByCompanyId = new Map(
       internalBankSummary.physicalAccounts
@@ -2026,18 +3148,22 @@ export class FinanceReportsService {
         .map((acc) => [acc.companyEntityId!, acc])
     );
 
+    // 仅扣项目进项票（排除无项目日常票与销项票），红字发票取负冲减
     const invoicedByCompanyId = new Map<string, bigint>();
     for (const inv of raw.companyInvoices) {
       if (!inv.owningCompanyEntityId) continue;
       if (inv.direction === "outbound") continue;
+      if (!inv.projectId) continue;
+      const isRed = inv.sourceBusinessType === "global_clearing_invoice_red";
+      const signedCents = isRed ? -absBigInt(inv.totalAmountCents) : inv.totalAmountCents;
       invoicedByCompanyId.set(
         inv.owningCompanyEntityId,
-        (invoicedByCompanyId.get(inv.owningCompanyEntityId) ?? 0n) + inv.totalAmountCents
+        (invoicedByCompanyId.get(inv.owningCompanyEntityId) ?? 0n) + signedCents
       );
     }
 
     const companies: CompanySubledgerRow[] = [];
-    for (const company of raw.activeCompanies) {
+    for (const company of includedCompanies) {
       const physical = physicalAccountByCompanyId.get(company.id);
       const view = await this.operatingProjection.getCompanyView(actorUserId, {
         companyEntityId: company.id,
@@ -2045,36 +3171,52 @@ export class FinanceReportsService {
       });
 
       const confirmedRevenueCents = decimalOrStringToCents(view.operating.confirmedIncomeYuan);
+      const nonOperatingIncomeCents = decimalOrStringToCents(
+        view.operating.nonOperatingIncomeYuan
+      );
       const confirmedCostCents =
         view.operating.confirmedCostYuan !== null
           ? decimalOrStringToCents(view.operating.confirmedCostYuan)
-          : 0n;
+          : null;
       const operatingProfitCents =
         view.profitAndLoss.currentOperatingProfitYuan !== null
           ? decimalOrStringToCents(view.profitAndLoss.currentOperatingProfitYuan)
-          : 0n;
+          : null;
       const unpaidPayableCents =
-        view.operating.payableCents !== null ? BigInt(view.operating.payableCents) : 0n;
+        view.operating.payableCents !== null ? BigInt(view.operating.payableCents) : null;
       const invoicedCents = invoicedByCompanyId.get(company.id) ?? 0n;
-      const uninvoicedCents = maxZero(confirmedCostCents - invoicedCents);
+      const uninvoicedCents =
+        confirmedCostCents !== null ? maxZero(confirmedCostCents - invoicedCents) : null;
       const netInterCompanyReceivableCents =
         netInterCompanyReceivableByCompanyId.get(company.id) ?? 0n;
+      const dataIncomplete =
+        !view.integrity.moneyComplete ||
+        confirmedCostCents === null ||
+        operatingProfitCents === null ||
+        unpaidPayableCents === null;
 
       companies.push({
         companyId: company.id,
         companyName: company.name,
+        isActive: (company as { isActive?: boolean }).isActive !== false,
         registeredBalanceYuan:
           physical && physical.confirmedBalanceYuan !== null
             ? centsToYuan(decimalOrStringToCents(physical.confirmedBalanceYuan))
             : null,
         asOfDate: physical?.asOfDate ?? null,
         confirmedRevenueYuan: centsToYuan(confirmedRevenueCents),
-        confirmedCostYuan: centsToYuan(confirmedCostCents),
-        operatingProfitYuan: centsToYuan(operatingProfitCents),
-        unpaidPayableYuan: centsToYuan(unpaidPayableCents),
+        nonOperatingIncomeYuan: centsToYuan(nonOperatingIncomeCents),
+        confirmedCostYuan:
+          confirmedCostCents !== null ? centsToYuan(confirmedCostCents) : null,
+        operatingProfitYuan:
+          operatingProfitCents !== null ? centsToYuan(operatingProfitCents) : null,
+        unpaidPayableYuan:
+          unpaidPayableCents !== null ? centsToYuan(unpaidPayableCents) : null,
         invoicedYuan: centsToYuan(invoicedCents),
-        uninvoicedYuan: centsToYuan(uninvoicedCents),
-        netInterCompanyReceivableYuan: centsToYuan(netInterCompanyReceivableCents)
+        uninvoicedYuan:
+          uninvoicedCents !== null ? centsToYuan(uninvoicedCents) : null,
+        netInterCompanyReceivableYuan: centsToYuan(netInterCompanyReceivableCents),
+        dataIncomplete
       });
     }
 
@@ -2118,6 +3260,15 @@ export class FinanceReportsService {
     query: QueryCompanyOverheadReportDto = new QueryCompanyOverheadReportDto(),
     now = new Date()
   ): Promise<CompanyOverheadReportResponse> {
+    const { report } = await this.computeCompanyOverheadReport(actorUserId, query, now);
+    return report;
+  }
+
+  private async computeCompanyOverheadReport(
+    actorUserId: string,
+    query: QueryCompanyOverheadReportDto = new QueryCompanyOverheadReportDto(),
+    now = new Date()
+  ): Promise<{ report: CompanyOverheadReportResponse; allItems: CompanyOverheadItem[] }> {
     const { year, month } = parseOverheadPeriod(query, now);
 
     return runReadOnlyTransaction(this.prisma, async (tx) => {
@@ -2147,7 +3298,9 @@ export class FinanceReportsService {
                 id: true,
                 code: true,
                 claimType: true,
+                actualPurchaseBatchId: true,
                 generalProcurementId: true,
+                spotProcurementId: true,
                 linkedProcurementKind: true,
                 companyEntityId: true,
                 companyEntityNameSnapshot: true,
@@ -2172,6 +3325,7 @@ export class FinanceReportsService {
                 id: true,
                 code: true,
                 status: true,
+                requestProtocolVersion: true,
                 category: true,
                 reason: true,
                 companyEntityId: true,
@@ -2308,7 +3462,7 @@ export class FinanceReportsService {
 
       const companyNameById = new Map(companies.map((c) => [c.id, c.name]));
 
-      // Load procurement links, actual purchase batches, and expense payment refunds to prevent double counting
+      // Load procurement links, actual purchase batches (ONLY status="cost_confirmed"), and expense payment refunds
       const claimIds = expenseClaims.map((c) => c.id);
       const gpIds = generalProcurements.map((g) => g.id);
 
@@ -2334,11 +3488,12 @@ export class FinanceReportsService {
               where: {
                 kind: "general",
                 procurementId: { in: gpIds },
-                status: { not: "voided" }
+                status: "cost_confirmed"
               },
               select: {
                 id: true,
                 procurementId: true,
+                status: true,
                 supplierName: true,
                 effectiveTotalAmountCents: true,
                 costConfirmedAt: true,
@@ -2396,8 +3551,10 @@ export class FinanceReportsService {
         }
       }
 
+      // 仅保留 status === "cost_confirmed" 的实采批次（排除未确认的 recorded / voided）
       const batchesByGpId = new Map<string, typeof gpBatches>();
       for (const batch of gpBatches) {
+        if (batch.status !== undefined && batch.status !== "cost_confirmed") continue;
         const list = batchesByGpId.get(batch.procurementId) ?? [];
         list.push(batch);
         batchesByGpId.set(batch.procurementId, list);
@@ -2421,6 +3578,8 @@ export class FinanceReportsService {
         monthBuckets.set(key, {
           month: key,
           reimbursementExpenseCents: 0n,
+          employeeReimbursementOnlyCents: 0n,
+          companyHistoryAndBackfillCents: 0n,
           generalProcurementCents: 0n,
           bankFeeCents: 0n,
           cashReturnFeeCents: 0n,
@@ -2441,6 +3600,7 @@ export class FinanceReportsService {
           | "cashReturnFeeCents"
           | "badDebtLossCents"
           | "nonOperatingIncomeCents";
+        subField?: "employeeReimbursementOnlyCents" | "companyHistoryAndBackfillCents";
         category: string;
         categoryLabel: string;
         companyOrAccountName: string;
@@ -2455,6 +3615,9 @@ export class FinanceReportsService {
         const bucket = monthBuckets.get(monthKey);
         if (!bucket) return;
         bucket[input.field] += input.amountCents;
+        if (input.subField) {
+          bucket[input.subField] += input.amountCents;
+        }
         allItems.push({
           id: input.id,
           occurredOn: input.occurredOn,
@@ -2468,9 +3631,14 @@ export class FinanceReportsService {
         });
       };
 
-      // 4A. 无项目员工报销（排除已关联综合采购的报销，防止与综合采购重复计算）
+      // 4A. 无项目员工报销（严格排除已关联实采批次或综合采购的报销，彻底根治双算！）
       const handledClaimIds = new Set<string>();
       for (const claim of expenseClaims) {
+        if (claim.actualPurchaseBatchId) {
+          // 绑定实际采购批次的垫付报销成本只按批次确认计入，绝不在报销流重复计入
+          handledClaimIds.add(claim.id);
+          continue;
+        }
         const isGeneralProcurementLinked =
           Boolean(claim.generalProcurementId) ||
           claim.linkedProcurementKind === "general" ||
@@ -2488,6 +3656,7 @@ export class FinanceReportsService {
           id: claim.id,
           occurredOn,
           field: "reimbursementExpenseCents",
+          subField: "employeeReimbursementOnlyCents",
           category: "reimbursement_expense",
           categoryLabel:
             claim.claimType === "incidental_expense" ? "公司直接费用付款" : "无项目员工报销",
@@ -2524,6 +3693,7 @@ export class FinanceReportsService {
           id: fact.id,
           occurredOn,
           field: "reimbursementExpenseCents",
+          subField: "companyHistoryAndBackfillCents",
           category: "company_history_expense",
           categoryLabel: "公司历史日常费用",
           companyOrAccountName: companyName,
@@ -2562,6 +3732,7 @@ export class FinanceReportsService {
           id: backfill.id,
           occurredOn: backfill.paidOn,
           field: "reimbursementExpenseCents",
+          subField: "companyHistoryAndBackfillCents",
           category: "offline_paid_backfill_expense",
           categoryLabel,
           companyOrAccountName: companyName,
@@ -2572,10 +3743,13 @@ export class FinanceReportsService {
         });
       }
 
-      // 4B. 无项目综合采购（批次实采 > 关联报销实额 > V1 归档额，严防双算）
+      // 4B. 无项目综合采购（cost_confirmed 批次实采 > 关联报销实额 > V1 归档额；空办结 V2 不按估算额虚增）
+      const gpIdSet = new Set(gpIds);
       for (const gp of generalProcurements) {
         const batches = batchesByGpId.get(gp.id) ?? [];
-        const linkedClaims = linkedClaimsByGpId.get(gp.id) ?? [];
+        const linkedClaims = (linkedClaimsByGpId.get(gp.id) ?? []).filter(
+          (c) => !c.actualPurchaseBatchId
+        );
 
         const companyName =
           gp.companyNameSnapshot?.trim() ||
@@ -2620,7 +3794,8 @@ export class FinanceReportsService {
               detailPath: `/费用与报销/${encodeURIComponent(claim.id)}`
             });
           }
-        } else if (gp.status === "archived" || gp.status === "closed") {
+        } else if (gp.status === "archived" && (gp.requestProtocolVersion ?? 1) < 2) {
+          // 仅历史 V1 archived 单据按归档金额兜底；无批次且无关联报销的 V2 空办结（closed）绝不按 estimatedAmount 虚增
           const amountCents =
             gp.requestedAmountCents ?? decimalOrStringToCents(gp.estimatedAmount);
           const occurredOn = chinaDateOnly(
@@ -2641,9 +3816,48 @@ export class FinanceReportsService {
         }
       }
 
-      // Orphan general-procurement-linked expense claims whose GP was not in the above list
-      for (const claim of expenseClaims) {
-        if (handledClaimIds.has(claim.id)) continue;
+      // Orphan general-procurement-linked expense claims:
+      // 严禁把跨项目（projectId !== null）或未确认状态（非 CONFIRMED_GENERAL_PROCUREMENT_STATUSES）的综合采购误算进公司日常综合采购
+      const orphanClaims = expenseClaims.filter(
+        (claim) => !handledClaimIds.has(claim.id) && !claim.actualPurchaseBatchId
+      );
+      const orphanMissingGpIds = [
+        ...new Set(
+          orphanClaims.flatMap((claim) => {
+            const ids = [...(gpIdsByClaimId.get(claim.id) ?? [])];
+            if (claim.generalProcurementId) ids.push(claim.generalProcurementId);
+            return ids.filter((id) => !gpIdSet.has(id));
+          })
+        )
+      ];
+      const orphanGps =
+        orphanMissingGpIds.length && typeof tx.generalProcurement?.findMany === "function"
+          ? await tx.generalProcurement.findMany({
+              where: { id: { in: orphanMissingGpIds } },
+              select: { id: true, projectId: true, status: true }
+            })
+          : [];
+      const orphanGpById = new Map(orphanGps.map((g) => [g.id, g]));
+
+      for (const claim of orphanClaims) {
+        const linkedGpIds = [
+          ...new Set([
+            ...(gpIdsByClaimId.get(claim.id) ?? []),
+            ...(claim.generalProcurementId ? [claim.generalProcurementId] : [])
+          ])
+        ];
+        if (linkedGpIds.length > 0) {
+          // 若关联采购单属于具体项目或尚未进入已确认采购状态，则排除出公司级日常综合采购
+          const hasDisqualifyingGp = linkedGpIds.some((id) => {
+            const gpRow = orphanGpById.get(id);
+            if (!gpRow) return true;
+            if (gpRow.projectId !== null) return true;
+            return !(CONFIRMED_GENERAL_PROCUREMENT_STATUSES as readonly string[]).includes(
+              gpRow.status
+            );
+          });
+          if (hasDisqualifyingGp) continue;
+        }
         const amountCents = claimNetCents(claim);
         const occurredOn = chinaDateOnly(claim.approvedAt ?? claim.updatedAt ?? claim.createdAt);
         const companyName =
@@ -2742,6 +3956,8 @@ export class FinanceReportsService {
 
       // Finalize monthlyRows and summary (strictly using bigint cents)
       let sumReimbursement = 0n;
+      let sumEmployeeReimbursementOnly = 0n;
+      let sumCompanyHistoryAndBackfill = 0n;
       let sumGeneralProcurement = 0n;
       let sumBankFee = 0n;
       let sumCashReturnFee = 0n;
@@ -2759,6 +3975,8 @@ export class FinanceReportsService {
         const netOverhead = totalExpense - bucket.nonOperatingIncomeCents;
 
         sumReimbursement += bucket.reimbursementExpenseCents;
+        sumEmployeeReimbursementOnly += bucket.employeeReimbursementOnlyCents;
+        sumCompanyHistoryAndBackfill += bucket.companyHistoryAndBackfillCents;
         sumGeneralProcurement += bucket.generalProcurementCents;
         sumBankFee += bucket.bankFeeCents;
         sumCashReturnFee += bucket.cashReturnFeeCents;
@@ -2768,6 +3986,8 @@ export class FinanceReportsService {
         monthlyRows.push({
           month: bucket.month,
           reimbursementExpenseYuan: centsToYuan(bucket.reimbursementExpenseCents),
+          employeeReimbursementOnlyYuan: centsToYuan(bucket.employeeReimbursementOnlyCents),
+          companyHistoryAndBackfillYuan: centsToYuan(bucket.companyHistoryAndBackfillCents),
           generalProcurementYuan: centsToYuan(bucket.generalProcurementCents),
           bankFeeYuan: centsToYuan(bucket.bankFeeCents),
           cashReturnFeeYuan: centsToYuan(bucket.cashReturnFeeCents),
@@ -2793,12 +4013,14 @@ export class FinanceReportsService {
         return a.id < b.id ? 1 : -1;
       });
 
-      return {
+      const report: CompanyOverheadReportResponse = {
         generatedAt: now.toISOString(),
         year,
         month,
         summary: {
           reimbursementExpenseYuan: centsToYuan(sumReimbursement),
+          employeeReimbursementOnlyYuan: centsToYuan(sumEmployeeReimbursementOnly),
+          companyHistoryAndBackfillYuan: centsToYuan(sumCompanyHistoryAndBackfill),
           generalProcurementYuan: centsToYuan(sumGeneralProcurement),
           bankFeeYuan: centsToYuan(sumBankFee),
           cashReturnFeeYuan: centsToYuan(sumCashReturnFee),
@@ -2808,8 +4030,12 @@ export class FinanceReportsService {
           netCompanyOverheadYuan: centsToYuan(netCompanyOverhead)
         },
         monthlyRows,
-        recentItems: allItems.slice(0, MAX_OVERHEAD_RECENT_ITEMS)
+        recentItems: allItems.slice(0, MAX_OVERHEAD_RECENT_ITEMS),
+        totalItemCount: allItems.length,
+        recentItemsTruncated: allItems.length > MAX_OVERHEAD_RECENT_ITEMS
       };
+
+      return { report, allItems };
     });
   }
 
@@ -2819,10 +4045,15 @@ export class FinanceReportsService {
     options?: { watermarkActor?: WatermarkActor; now?: Date }
   ): Promise<BuiltFinanceReportWorkbook> {
     const now = options?.now ?? new Date();
-    const report = await this.getCompanyOverheadReport(actorUserId, query, now);
+    const { report, allItems } = await this.computeCompanyOverheadReport(actorUserId, query, now);
+    // Excel Sheet 2 导出全量明细（不截断 200 条），确保 Sheet 2 求和 ≡ Sheet 1 合计
+    const fullExportReport: CompanyOverheadReportResponse = {
+      ...report,
+      recentItems: allItems
+    };
     return this.finalizeExcelExport(
       actorUserId,
-      () => buildCompanyOverheadWorkbookBuffer(report, now),
+      () => buildCompanyOverheadWorkbookBuffer(fullExportReport, now),
       {
         auditAction: "finance_reports.company_overhead.export",
         businessType: "finance_report_company_overhead",
@@ -2831,7 +4062,8 @@ export class FinanceReportsService {
           year: report.year,
           month: report.month,
           totalOverheadExpenseYuan: report.summary.totalOverheadExpenseYuan,
-          netCompanyOverheadYuan: report.summary.netCompanyOverheadYuan
+          netCompanyOverheadYuan: report.summary.netCompanyOverheadYuan,
+          totalItemCount: allItems.length
         }
       },
       options?.watermarkActor

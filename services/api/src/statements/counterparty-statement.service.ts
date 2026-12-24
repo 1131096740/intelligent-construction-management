@@ -24,6 +24,7 @@ import {
 import { CONTRACT_BALANCE_SETTLED_STATUSES } from "../contract/contract-balance-warning";
 import { PrismaService } from "../database/prisma.service";
 import { formatMoneyCentsAsPlainYuan, formatMoneyCentsAsYuan } from "../money/decimal-money";
+import { historicalAdvancePaymentBasis } from "../payment/contract-takeover-balance";
 import { resolveCorrectionState } from "../payment/payment-correction.service";
 import {
   COUNTERPARTY_STATEMENT_LEGAL_DECLARATIONS,
@@ -87,6 +88,7 @@ export interface CounterpartyStatementPaymentItem {
   source:
     | "payment_execution"
     | "project_proxy_payment"
+    | "temporary_advance_conversion"
     | "historical_takeover"
     | "payment_refund";
   isRefund?: boolean;
@@ -237,6 +239,14 @@ function formatSignedDisplayMoney(cents: bigint): string {
   return formatMoneyCentsAsYuan(cents);
 }
 
+function absBigInt(value: bigint): bigint {
+  return value < 0n ? -value : value;
+}
+
+function maxZeroBigInt(value: bigint): bigint {
+  return value > 0n ? value : 0n;
+}
+
 function formatInvoiceTypeLabel(rawType?: string | null): string {
   const normalized = rawType?.trim().toLowerCase() ?? "";
   if (!normalized) return "增值税发票";
@@ -282,6 +292,8 @@ interface RawContractInvoice {
   externalIdentifier?: string | null;
   invoiceCode?: string | null;
   invoiceType?: string | null;
+  direction?: string | null;
+  sourceBusinessType?: string | null;
   taxRateSnapshot?: Prisma.Decimal | string | number | null;
   totalAmountCents: bigint;
 }
@@ -365,7 +377,11 @@ export class CounterpartyStatementService {
       affiliateBusinessPartyVersionId: effectiveVersion.affiliateBusinessPartyVersionId,
       draftData: effectiveVersion.draftData
     });
-    if (resolvedRelationship === "upward" || resolvedRelationship === "owner") {
+    if (
+      effectiveVersion.signingSubjectType === "upward" ||
+      resolvedRelationship === "upward" ||
+      resolvedRelationship === "owner"
+    ) {
       throw new BadRequestException("当前仅支持下游分包/材料付款合同生成《工程款对账单》");
     }
 
@@ -427,6 +443,9 @@ export class CounterpartyStatementService {
               historicalSettledCents: true,
               historicalPaidCents: true,
               historicalAdvancePaidCents: true,
+              historicalAdvanceDeductedCents: true,
+              historicalRetentionWithheldCents: true,
+              historicalRetentionReleasedCents: true,
               historicalProxyPaidCents: true,
               historicalBalanceConfirmedAt: true
             }
@@ -479,17 +498,43 @@ export class CounterpartyStatementService {
       )
     ];
 
-    const [executions, proxyPayments] = await Promise.all([
+    const tempConversionClient = (this.prisma as unknown as {
+      temporaryContractAdvanceContractConversion?: {
+        findMany?: PrismaService["temporaryContractAdvanceContractConversion"]["findMany"];
+      };
+    }).temporaryContractAdvanceContractConversion;
+    const [executions, proxyPayments, convertedTempAdvances] = await Promise.all([
       paymentRequestIds.length
         ? this.prisma.paymentExecution.findMany({
             where: { paymentRequestId: { in: paymentRequestIds } },
             orderBy: [{ paidAt: "asc" }, { createdAt: "asc" }]
           })
         : Promise.resolve([]),
-      settlementIds.length && typeof this.prisma.projectProxyPayment?.findMany === "function"
+      typeof this.prisma.projectProxyPayment?.findMany === "function"
         ? this.prisma.projectProxyPayment.findMany({
-            where: { settlementId: { in: settlementIds }, voidedAt: null },
+            where: {
+              voidedAt: null,
+              OR: [
+                ...(settlementIds.length ? [{ settlementId: { in: settlementIds } }] : []),
+                { contractId: contract.id, settlementId: null }
+              ]
+            },
             orderBy: { createdAt: "asc" }
+          })
+        : Promise.resolve([]),
+      typeof tempConversionClient?.findMany === "function"
+        ? tempConversionClient.findMany({
+            where: { contractId: contract.id },
+            orderBy: [{ convertedAt: "asc" }, { id: "asc" }],
+            include: {
+              advance: {
+                select: {
+                  id: true,
+                  code: true,
+                  payerCompanyNameSnapshot: true
+                }
+              }
+            }
           })
         : Promise.resolve([])
     ]);
@@ -580,11 +625,18 @@ export class CounterpartyStatementService {
     let cumulativeEffectiveSettlementCents = 0n;
     let cumulativePayableCents = 0n;
 
-    if (takeover && takeover.historicalSettledCents > 0n) {
+    if (takeover) {
+      const histSettledCents =
+        takeover.historicalSettledCents > 0n ? takeover.historicalSettledCents : 0n;
+      const histRetentionUnreleasedCents = maxZeroBigInt(
+        (takeover.historicalRetentionWithheldCents ?? 0n) -
+          (takeover.historicalRetentionReleasedCents ?? 0n)
+      );
       const takeoverAt = takeover.historicalBalanceConfirmedAt ?? cutoffEnd;
-      if (takeoverAt <= cutoffEnd) {
-        cumulativeEffectiveSettlementCents += takeover.historicalSettledCents;
-        cumulativePayableCents += takeover.historicalSettledCents;
+      if ((histSettledCents > 0n || histRetentionUnreleasedCents > 0n) && takeoverAt <= cutoffEnd) {
+        const histPayableCents = histSettledCents - histRetentionUnreleasedCents;
+        cumulativeEffectiveSettlementCents += histSettledCents;
+        cumulativePayableCents += histPayableCents;
         settlementItems.push({
           id: `takeover-settled-${takeover.id}`,
           code: "期初确认",
@@ -593,15 +645,15 @@ export class CounterpartyStatementService {
           effectiveDate: takeover.historicalBalanceConfirmedAt
             ? shanghaiDateOnly(takeover.historicalBalanceConfirmedAt)
             : null,
-          amountCents: takeover.historicalSettledCents.toString(),
-          amountYuan: formatMoneyCentsAsPlainYuan(takeover.historicalSettledCents),
-          amountDisplay: formatDisplayMoney(takeover.historicalSettledCents),
-          payableAmountCents: takeover.historicalSettledCents.toString(),
-          payableAmountYuan: formatMoneyCentsAsPlainYuan(takeover.historicalSettledCents),
-          payableAmountDisplay: formatDisplayMoney(takeover.historicalSettledCents),
-          retentionWithheldCents: "0",
-          retentionWithheldYuan: "0.00",
-          retentionWithheldDisplay: formatDisplayMoney(0n)
+          amountCents: histSettledCents.toString(),
+          amountYuan: formatMoneyCentsAsPlainYuan(histSettledCents),
+          amountDisplay: formatDisplayMoney(histSettledCents),
+          payableAmountCents: histPayableCents.toString(),
+          payableAmountYuan: formatMoneyCentsAsPlainYuan(histPayableCents),
+          payableAmountDisplay: formatDisplayMoney(histPayableCents),
+          retentionWithheldCents: histRetentionUnreleasedCents.toString(),
+          retentionWithheldYuan: formatMoneyCentsAsPlainYuan(histRetentionUnreleasedCents),
+          retentionWithheldDisplay: formatDisplayMoney(histRetentionUnreleasedCents)
         });
       }
     }
@@ -609,7 +661,15 @@ export class CounterpartyStatementService {
     for (const row of systemSettlements) {
       const refDate = row.periodEnd ?? row.updatedAt ?? row.createdAt;
       if (refDate > cutoffEnd) continue;
-      const rowPayableCents = row.payableAmountCents ?? row.amountCents;
+      // 修复旧负结算 payableAmountCents=0n 扭曲质保金：负结算按 amountCents 冲减应付款
+      const rowPayableCents =
+        row.amountCents < 0n
+          ? row.payableAmountCents !== null &&
+            row.payableAmountCents !== undefined &&
+            row.payableAmountCents < 0n
+            ? row.payableAmountCents
+            : row.amountCents
+          : (row.payableAmountCents ?? row.amountCents);
       const rowRetentionCents =
         row.amountCents > rowPayableCents ? row.amountCents - rowPayableCents : 0n;
       cumulativeEffectiveSettlementCents += row.amountCents;
@@ -668,9 +728,13 @@ export class CounterpartyStatementService {
     let grossPaidCents = 0n;
 
     if (takeover) {
-      // 无等级接管（takeoverLevel === "NONE"）的 historicalPaidCents 已包含逐笔划分的预付款，绝不可再加 historicalAdvancePaidCents。
-      const advanceOutsidePaidCents =
-        takeover.takeoverLevel === "NONE" ? 0n : (takeover.historicalAdvancePaidCents ?? 0n);
+      // 统一复用 historicalAdvancePaymentBasis 扣减 historicalAdvanceDeductedCents，
+      // 且无等级接管（takeoverLevel === "NONE"）不重复叠加预付款。
+      const advanceOutsidePaidCents = historicalAdvancePaymentBasis({
+        takeoverLevel: takeover.takeoverLevel,
+        historicalAdvancePaidCents: takeover.historicalAdvancePaidCents,
+        historicalAdvanceDeductedCents: takeover.historicalAdvanceDeductedCents
+      }).advanceOutsidePaidTotalCents;
       const historicalPaidTotal =
         takeover.historicalPaidCents +
         advanceOutsidePaidCents +
@@ -784,6 +848,38 @@ export class CounterpartyStatementService {
       });
     }
 
+    for (const converted of convertedTempAdvances) {
+      const convRecord = converted as {
+        id: string;
+        amountCents: bigint;
+        convertedAt?: Date;
+        createdAt?: Date;
+        note?: string | null;
+        advance?: { code?: string | null; payerCompanyNameSnapshot?: string | null } | null;
+      };
+      const convDate = convRecord.convertedAt ?? convRecord.createdAt ?? cutoffEnd;
+      if (convDate > cutoffEnd) continue;
+      if (convRecord.amountCents <= 0n) continue;
+      grossPaidCents += convRecord.amountCents;
+      const advCode = convRecord.advance?.code?.trim();
+      sortablePayments.push({
+        sortBucket: 1,
+        order: paymentOrder++,
+        item: {
+          id: `temp-adv-conv-${convRecord.id}`,
+          paidDate: shanghaiDateOnly(convDate),
+          payerCompanyName: convRecord.advance?.payerCompanyNameSnapshot?.trim() || ourCompanyName,
+          paymentMethodSummary: advCode
+            ? `待补合同暂付转挂（${advCode}）`
+            : "待补合同暂付转挂（预付款）",
+          amountCents: convRecord.amountCents.toString(),
+          amountYuan: formatMoneyCentsAsPlainYuan(convRecord.amountCents),
+          amountDisplay: formatDisplayMoney(convRecord.amountCents),
+          source: "temporary_advance_conversion"
+        }
+      });
+    }
+
     let refundedCents = 0n;
     for (const refund of refunds) {
       if (refund.receivedAt > cutoffEnd) continue;
@@ -825,23 +921,32 @@ export class CounterpartyStatementService {
     });
     const paymentItems = sortablePayments.map((entry) => entry.item);
 
-    const invoiceItems: CounterpartyStatementInvoiceItem[] = rawInvoices.map((row) => ({
-      id: row.id,
-      issueDate: row.issueDate ? shanghaiDateOnly(row.issueDate) : "—",
-      invoiceNumber:
-        row.invoiceNumber?.trim() ||
-        row.externalIdentifier?.trim() ||
-        row.invoiceCode?.trim() ||
-        "—",
-      invoiceTypeLabel: formatInvoiceTypeLabel(row.invoiceType),
-      taxRateDisplay: formatTaxRateDisplay(row.taxRateSnapshot),
-      amountCents: row.totalAmountCents.toString(),
-      amountYuan: formatMoneyCentsAsPlainYuan(row.totalAmountCents),
-      amountDisplay: formatDisplayMoney(row.totalAmountCents)
-    }));
+    const inboundInvoices = rawInvoices.filter((row) => row.direction !== "outbound");
+    const invoiceItems: CounterpartyStatementInvoiceItem[] = inboundInvoices.map((row) => {
+      const isRed = row.sourceBusinessType === "global_clearing_invoice_red";
+      const signedCents = isRed ? -absBigInt(row.totalAmountCents) : row.totalAmountCents;
+      const baseTypeLabel = formatInvoiceTypeLabel(row.invoiceType);
+      return {
+        id: row.id,
+        issueDate: row.issueDate ? shanghaiDateOnly(row.issueDate) : "—",
+        invoiceNumber:
+          row.invoiceNumber?.trim() ||
+          row.externalIdentifier?.trim() ||
+          row.invoiceCode?.trim() ||
+          "—",
+        invoiceTypeLabel: isRed ? `${baseTypeLabel}（红字冲减）` : baseTypeLabel,
+        taxRateDisplay: formatTaxRateDisplay(row.taxRateSnapshot),
+        amountCents: signedCents.toString(),
+        amountYuan: formatMoneyCentsAsPlainYuan(signedCents),
+        amountDisplay: formatDisplayMoney(signedCents)
+      };
+    });
 
     const cumulativePaidCents = grossPaidCents - refundedCents;
-    const receivedInvoiceCents = rawInvoices.reduce((sum, row) => sum + row.totalAmountCents, 0n);
+    const receivedInvoiceCents = inboundInvoices.reduce((sum, row) => {
+      const isRed = row.sourceBusinessType === "global_clearing_invoice_red";
+      return sum + (isRed ? -absBigInt(row.totalAmountCents) : row.totalAmountCents);
+    }, 0n);
     const missingInvoiceCents =
       cumulativePaidCents > receivedInvoiceCents ? cumulativePaidCents - receivedInvoiceCents : 0n;
     const unbilledSettledCents =
@@ -1021,6 +1126,8 @@ export class CounterpartyStatementService {
         externalIdentifier: true,
         invoiceCode: true,
         invoiceType: true,
+        direction: true,
+        sourceBusinessType: true,
         taxRateSnapshot: true,
         totalAmountCents: true
       }

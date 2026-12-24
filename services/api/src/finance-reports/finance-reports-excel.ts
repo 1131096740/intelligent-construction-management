@@ -303,8 +303,10 @@ export async function buildCounterpartiesWorkbookBuffer(
     { key: "paidLoanOffsetYuan", header: "抵扣对外出借（元）", kind: "money", align: "right", minW: 18, maxW: 24 },
     { key: "paidTotalYuan", header: "累计已付合计（元）", kind: "money", align: "right", minW: 18, maxW: 24 },
     { key: "unpaidPayableYuan", header: "应付未付（元）", kind: "money", align: "right", minW: 18, maxW: 24 },
+    { key: "tempAdvanceOpenYuan", header: "待补合同暂付款（元）", kind: "money", align: "right", minW: 20, maxW: 24 },
+    { key: "procurementUnpaidYuan", header: "采购应付未付（元）", kind: "money", align: "right", minW: 20, maxW: 24 },
     { key: "legacyDebtOffsetYuan", header: "抵扣老项目旧欠（元）", kind: "money", align: "right", minW: 20, maxW: 24 },
-    { key: "spotSupplierBalanceYuan", header: "零星供应商余额（元）", kind: "money", align: "right", minW: 20, maxW: 24 },
+    { key: "spotSupplierBalanceYuan", header: "供应商多付预存余额（元）", kind: "money", align: "right", minW: 22, maxW: 26 },
     { key: "outboundLoanReceivableYuan", header: "对外出借待收（元）", kind: "money", align: "right", minW: 18, maxW: 24 },
     { key: "inboundAdvancePayableYuan", header: "外部垫资待还（元）", kind: "money", align: "right", minW: 18, maxW: 24 },
     { key: "invoicedYuan", header: "累计已收票（元）", kind: "money", align: "right", minW: 18, maxW: 24 },
@@ -332,6 +334,8 @@ export async function buildCounterpartiesWorkbookBuffer(
       paidLoanOffsetYuan: row.paidLoanOffsetYuan,
       paidTotalYuan: row.paidTotalYuan,
       unpaidPayableYuan: row.unpaidPayableYuan,
+      tempAdvanceOpenYuan: row.tempAdvanceOpenYuan ?? "0.00",
+      procurementUnpaidYuan: row.procurementUnpaidYuan ?? "0.00",
       legacyDebtOffsetYuan: row.legacyDebtOffsetYuan,
       spotSupplierBalanceYuan: row.spotSupplierBalanceYuan,
       outboundLoanReceivableYuan: row.outboundLoanReceivableYuan,
@@ -357,6 +361,24 @@ export async function buildCounterpartiesWorkbookBuffer(
     report.summary.totalRetentionWithheldYuan !== null
       ? report.summary.totalRetentionWithheldYuan
       : subtractDecimalStrings(report.summary.totalSettledYuan, totalPayableYuan);
+  const totalProjectCount =
+    report.summary.totalProjectCount ??
+    report.rows.reduce((sum, item) => sum + item.projectCount, 0);
+  const totalPaidCashYuan =
+    report.summary.totalPaidCashYuan ??
+    sumDecimalStrings(report.rows.map((item) => item.paidCashYuan));
+  const totalPaidLoanOffsetYuan =
+    report.summary.totalPaidLoanOffsetYuan ??
+    sumDecimalStrings(report.rows.map((item) => item.paidLoanOffsetYuan));
+  const totalTempAdvanceOpenYuan =
+    report.summary.totalTempAdvanceOpenYuan ??
+    sumDecimalStrings(report.rows.map((item) => item.tempAdvanceOpenYuan ?? "0.00"));
+  const totalProcurementUnpaidYuan =
+    report.summary.totalProcurementUnpaidYuan ??
+    sumDecimalStrings(report.rows.map((item) => item.procurementUnpaidYuan ?? "0.00"));
+  const totalInvoicedYuan =
+    report.summary.totalInvoicedYuan ??
+    sumDecimalStrings(report.rows.map((item) => item.invoicedYuan));
 
   appendTableRow(
     sheet,
@@ -364,21 +386,23 @@ export async function buildCounterpartiesWorkbookBuffer(
     widths,
     {
       counterpartyName: `合计（共 ${report.summary.counterpartyCount} 家单位）`,
-      projectCount: null,
+      projectCount: totalProjectCount,
       contractCount: report.rows.reduce((sum, item) => sum + item.contractCount, 0),
       contractAmountYuan: report.summary.totalContractAmountYuan,
       settledYuan: report.summary.totalSettledYuan,
       retentionWithheldYuan: totalRetentionWithheldYuan,
       payableYuan: totalPayableYuan,
-      paidCashYuan: null,
-      paidLoanOffsetYuan: null,
+      paidCashYuan: totalPaidCashYuan,
+      paidLoanOffsetYuan: totalPaidLoanOffsetYuan,
       paidTotalYuan: report.summary.totalPaidYuan,
       unpaidPayableYuan: report.summary.totalUnpaidPayableYuan,
+      tempAdvanceOpenYuan: totalTempAdvanceOpenYuan,
+      procurementUnpaidYuan: totalProcurementUnpaidYuan,
       legacyDebtOffsetYuan: report.summary.totalLegacyDebtOffsetYuan,
       spotSupplierBalanceYuan: report.summary.totalSpotBalanceYuan,
       outboundLoanReceivableYuan: report.summary.totalOutboundLoanReceivableYuan,
       inboundAdvancePayableYuan: report.summary.totalInboundAdvancePayableYuan,
-      invoicedYuan: null,
+      invoicedYuan: totalInvoicedYuan,
       uninvoicedYuan: report.summary.totalUninvoicedYuan,
       hasBilateralActivity: "—"
     },
@@ -418,6 +442,8 @@ export async function buildProjectsOverviewWorkbookBuffer(
     { key: "affiliateRetainedYuan", header: "施工企业滞留资金（元）", kind: "money", align: "right", minW: 20, maxW: 24 },
     { key: "externalPaidYuan", header: "项目对外实付（元）", kind: "money", align: "right", minW: 18, maxW: 24 },
     { key: "unpaidPayableYuan", header: "应付未付（元）", kind: "money", align: "right", minW: 18, maxW: 24 },
+    { key: "totalLockedFundsYuan", header: "锁定/受限资金（元）", kind: "money", align: "right", minW: 20, maxW: 24 },
+    { key: "internalBankOpeningAttributedYuan", header: "内部银行期初归属（元）", kind: "money", align: "right", minW: 20, maxW: 24 },
     { key: "internalBankInflowYuan", header: "内部银行实收进池（元）", kind: "money", align: "right", minW: 20, maxW: 24 },
     { key: "internalBankOutflowYuan", header: "内部银行从池实付（元）", kind: "money", align: "right", minW: 20, maxW: 24 },
     { key: "internalBankNetPositionYuan", header: "内部银行净头寸（元）", kind: "money", align: "right", minW: 20, maxW: 24 },
@@ -442,12 +468,37 @@ export async function buildProjectsOverviewWorkbookBuffer(
       affiliateRetainedYuan: row.affiliateRetainedYuan,
       externalPaidYuan: row.externalPaidYuan,
       unpaidPayableYuan: row.unpaidPayableYuan,
+      totalLockedFundsYuan: row.totalLockedFundsYuan ?? "0.00",
+      internalBankOpeningAttributedYuan: row.internalBankOpeningAttributedYuan ?? "0.00",
       internalBankInflowYuan: row.internalBankInflowYuan,
       internalBankOutflowYuan: row.internalBankOutflowYuan,
       internalBankNetPositionYuan: row.internalBankNetPositionYuan,
       dataIncomplete: row.dataIncomplete ? "存在未明口径" : "完整"
     });
   }
+
+  const knownContractRows = report.rows.filter((r) => r.ownerContractAmountYuan !== null);
+  const totalOwnerContractAmountYuan =
+    report.summary.totalOwnerContractAmountYuan !== undefined
+      ? report.summary.totalOwnerContractAmountYuan
+      : knownContractRows.length > 0
+        ? sumDecimalStrings(knownContractRows.map((r) => r.ownerContractAmountYuan))
+        : null;
+  const totalLegacyDebtOffsetYuan =
+    report.summary.totalLegacyDebtOffsetYuan ??
+    sumDecimalStrings(report.rows.map((r) => r.legacyDebtOffsetYuan));
+  const totalLockedFundsYuan =
+    report.summary.totalLockedFundsYuan ??
+    sumDecimalStrings(report.rows.map((r) => r.totalLockedFundsYuan ?? "0.00"));
+  const totalInternalBankOpeningAttributedYuan =
+    report.summary.totalInternalBankOpeningAttributedYuan ??
+    sumDecimalStrings(report.rows.map((r) => r.internalBankOpeningAttributedYuan ?? "0.00"));
+  const totalInternalBankInflowYuan =
+    report.summary.totalInternalBankInflowYuan ??
+    sumDecimalStrings(report.rows.map((r) => r.internalBankInflowYuan));
+  const totalInternalBankOutflowYuan =
+    report.summary.totalInternalBankOutflowYuan ??
+    sumDecimalStrings(report.rows.map((r) => r.internalBankOutflowYuan));
 
   appendTableRow(
     sheet,
@@ -457,21 +508,26 @@ export async function buildProjectsOverviewWorkbookBuffer(
       projectCode: "合计",
       projectName: `共 ${report.summary.projectCount} 个项目`,
       executionModeLabel: "—",
-      ownerContractAmountYuan: null,
+      ownerContractAmountYuan: totalOwnerContractAmountYuan,
       ownerSettledIncomeYuan: report.summary.totalOwnerIncomeYuan,
       nonOperatingIncomeYuan: report.summary.totalNonOperatingIncomeYuan,
       confirmedCostYuan: report.summary.totalConfirmedCostYuan,
-      legacyDebtOffsetYuan: null,
+      legacyDebtOffsetYuan: totalLegacyDebtOffsetYuan,
       operatingProfitYuan: report.summary.totalOperatingProfitYuan,
       grossMarginPercent: "—",
       ownerReceivedYuan: report.summary.totalOwnerReceivedYuan,
       affiliateRetainedYuan: report.summary.totalAffiliateRetainedYuan,
       externalPaidYuan: report.summary.totalExternalPaidYuan,
       unpaidPayableYuan: report.summary.totalUnpaidPayableYuan,
-      internalBankInflowYuan: null,
-      internalBankOutflowYuan: null,
+      totalLockedFundsYuan,
+      internalBankOpeningAttributedYuan: totalInternalBankOpeningAttributedYuan,
+      internalBankInflowYuan: totalInternalBankInflowYuan,
+      internalBankOutflowYuan: totalInternalBankOutflowYuan,
       internalBankNetPositionYuan: report.summary.totalInternalBankNetPositionYuan,
-      dataIncomplete: "—"
+      dataIncomplete:
+        (report.summary.incompleteProjectCount ?? 0) > 0
+          ? `含 ${report.summary.incompleteProjectCount} 项未明口径`
+          : "完整"
     },
     { bold: true, fillArgb: "FFFFF7E6", height: 24 }
   );
@@ -501,12 +557,14 @@ export async function buildCompaniesMatrixWorkbookBuffer(
     { key: "registeredBalanceYuan", header: "对公户核对可用余额（元）", kind: "money", align: "right", minW: 22, maxW: 26 },
     { key: "asOfDate", header: "最近核对日期", kind: "text", align: "center", minW: 14, maxW: 18 },
     { key: "confirmedRevenueYuan", header: "已确认经营收入（元）", kind: "money", align: "right", minW: 20, maxW: 24 },
+    { key: "nonOperatingIncomeYuan", header: "营业外收入（元）", kind: "money", align: "right", minW: 18, maxW: 24 },
     { key: "confirmedCostYuan", header: "已确认经营成本（元）", kind: "money", align: "right", minW: 20, maxW: 24 },
     { key: "operatingProfitYuan", header: "经营盈亏（元）", kind: "money", align: "right", minW: 18, maxW: 24 },
     { key: "unpaidPayableYuan", header: "应付未付（元）", kind: "money", align: "right", minW: 18, maxW: 24 },
-    { key: "invoicedYuan", header: "已收进项发票（元）", kind: "money", align: "right", minW: 18, maxW: 24 },
+    { key: "invoicedYuan", header: "已收项目进项发票（元）", kind: "money", align: "right", minW: 20, maxW: 24 },
     { key: "uninvoicedYuan", header: "成本缺票金额（元）", kind: "money", align: "right", minW: 18, maxW: 24 },
-    { key: "netInterCompanyReceivableYuan", header: "法人间净应收（元）", kind: "money", align: "right", minW: 20, maxW: 24 }
+    { key: "netInterCompanyReceivableYuan", header: "法人间净应收（元）", kind: "money", align: "right", minW: 20, maxW: 24 },
+    { key: "dataIncomplete", header: "数据完整性", kind: "text", align: "center", minW: 14, maxW: 18 }
   ];
 
   const { sheet: subledgerSheet, widths: subledgerWidths } = initTableSheet(
@@ -521,12 +579,14 @@ export async function buildCompaniesMatrixWorkbookBuffer(
       registeredBalanceYuan: company.registeredBalanceYuan,
       asOfDate: company.asOfDate ?? "—",
       confirmedRevenueYuan: company.confirmedRevenueYuan,
+      nonOperatingIncomeYuan: company.nonOperatingIncomeYuan ?? "0.00",
       confirmedCostYuan: company.confirmedCostYuan,
       operatingProfitYuan: company.operatingProfitYuan,
       unpaidPayableYuan: company.unpaidPayableYuan,
       invoicedYuan: company.invoicedYuan,
       uninvoicedYuan: company.uninvoicedYuan,
-      netInterCompanyReceivableYuan: company.netInterCompanyReceivableYuan
+      netInterCompanyReceivableYuan: company.netInterCompanyReceivableYuan,
+      dataIncomplete: company.dataIncomplete ? "存在未明口径" : "完整"
     });
   }
   finalizeColumnWidths(subledgerSheet, companyColumns, subledgerWidths);
@@ -539,6 +599,7 @@ export async function buildCompaniesMatrixWorkbookBuffer(
     { key: "transferLoanYuan", header: "公司互转未还本金（元）", kind: "money", align: "right", minW: 22, maxW: 26 },
     { key: "proxyPaymentYuan", header: "跨公司代付净额（元）", kind: "money", align: "right", minW: 20, maxW: 24 },
     { key: "outboundLoanOffsetYuan", header: "跨公司抵扣出借净额（元）", kind: "money", align: "right", minW: 22, maxW: 26 },
+    { key: "companyAdvanceYuan", header: "公司间垫资未还（元）", kind: "money", align: "right", minW: 20, maxW: 24 },
     { key: "totalDebtYuan", header: "合计欠款 / 轧差净额（元）", kind: "money", align: "right", minW: 22, maxW: 26 }
   ];
 
@@ -557,6 +618,7 @@ export async function buildCompaniesMatrixWorkbookBuffer(
       transferLoanYuan: edge.transferLoanYuan,
       proxyPaymentYuan: edge.proxyPaymentYuan,
       outboundLoanOffsetYuan: edge.outboundLoanOffsetYuan,
+      companyAdvanceYuan: edge.companyAdvanceYuan ?? "0.00",
       totalDebtYuan: edge.totalDebtYuan
     });
   }
@@ -573,6 +635,7 @@ export async function buildCompaniesMatrixWorkbookBuffer(
         transferLoanYuan: null,
         proxyPaymentYuan: null,
         outboundLoanOffsetYuan: null,
+        companyAdvanceYuan: null,
         totalDebtYuan: pair.netAmountYuan
       },
       { bold: true, fillArgb: "FFE8F3FF" }
@@ -602,7 +665,7 @@ export async function buildCompanyOverheadWorkbookBuffer(
   // Sheet 1: 月度汇总
   const monthlyColumns: readonly TableColumnSpec[] = [
     { key: "month", header: "月份", kind: "text", align: "center", minW: 14, maxW: 18 },
-    { key: "reimbursementExpenseYuan", header: "无项目员工报销（元）", kind: "money", align: "right", minW: 20, maxW: 24 },
+    { key: "reimbursementExpenseYuan", header: "日常报销及历史/补录费用（元）", kind: "money", align: "right", minW: 24, maxW: 28 },
     { key: "generalProcurementYuan", header: "无项目综合采购（元）", kind: "money", align: "right", minW: 20, maxW: 24 },
     { key: "bankFeeYuan", header: "公司银行手续费（元）", kind: "money", align: "right", minW: 20, maxW: 24 },
     { key: "cashReturnFeeYuan", header: "混池回流手续费（元）", kind: "money", align: "right", minW: 20, maxW: 24 },

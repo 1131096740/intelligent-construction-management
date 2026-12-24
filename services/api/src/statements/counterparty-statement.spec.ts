@@ -652,4 +652,134 @@ describe("CounterpartyStatementService & PDF rendering", () => {
     expect(html).not.toContain("已财务更正");
     expect(html).not.toContain("待补凭证");
   });
+
+  it("applies historicalAdvanceDeductedCents, historicalRetentionWithheld/Released, negative settlement payableAmountCents=0n, direct contract proxy payment, and red/outbound invoices accurately", async () => {
+    const { prisma, service } = buildFixture("finance_director");
+    prisma.signedContractSettlement.findMany.mockResolvedValue([]);
+    prisma.paymentRequest.findMany.mockResolvedValue([]);
+    prisma.paymentExecution.findMany.mockResolvedValue([]);
+    prisma.paymentExecutionRefund.findMany.mockResolvedValue([]);
+    prisma.contractTakeover.findFirst.mockResolvedValue({
+      id: "tk-full",
+      takeoverLevel: "FULL",
+      historicalInitialSettlementId: null,
+      historicalSettledCents: 100_000_00n,
+      historicalPaidCents: 40_000_00n,
+      historicalAdvancePaidCents: 20_000_00n,
+      historicalAdvanceDeductedCents: 15_000_00n, // net outside advance = 5,000
+      historicalRetentionWithheldCents: 10_000_00n,
+      historicalRetentionReleasedCents: 3_000_00n, // net unreleased retention = 7,000
+      historicalProxyPaidCents: 2_000_00n,
+      historicalBalanceConfirmedAt: new Date("2026-06-01T00:00:00.000Z")
+    });
+    prisma.settlement.findMany.mockResolvedValue([
+      {
+        id: "set-neg",
+        code: "JS-NEG-001",
+        periodLabel: "扣减核调结算",
+        status: "effective",
+        amountCents: -10_000_00n,
+        payableAmountCents: 0n, // legacy negative settlement stored 0n
+        preparedByUserId: "user-other",
+        periodEnd: new Date("2026-08-01T00:00:00.000Z"),
+        createdAt: new Date("2026-08-01T00:00:00.000Z"),
+        updatedAt: new Date("2026-08-01T00:00:00.000Z")
+      }
+    ]);
+    prisma.projectProxyPayment.findMany.mockResolvedValue([
+      {
+        id: "proxy-direct",
+        contractId: "contract-1",
+        settlementId: null,
+        paidAt: new Date("2026-09-01T00:00:00.000Z"),
+        createdAt: new Date("2026-09-01T00:00:00.000Z"),
+        amountCents: 8_000_00n,
+        affiliateNameSnapshot: "总包直付公司",
+        description: "合同直挂代付"
+      }
+    ]);
+    (prisma as Record<string, unknown>).temporaryContractAdvanceContractConversion = {
+      findMany: jest.fn().mockResolvedValue([
+        {
+          id: "conv-1",
+          amountCents: 5_000_00n,
+          convertedAt: new Date("2026-09-05T00:00:00.000Z"),
+          note: "补签转挂",
+          advance: {
+            id: "tca-1",
+            code: "ZFK-2026-001",
+            payerCompanyNameSnapshot: "四川建工建设有限公司"
+          }
+        }
+      ])
+    };
+    prisma.invoiceRecord.findMany.mockResolvedValue([
+      {
+        id: "inv-blue",
+        issueDate: new Date("2026-09-20T00:00:00.000Z"),
+        invoiceNumber: "BLUE-001",
+        invoiceType: "vat_special",
+        direction: "inbound",
+        sourceBusinessType: "global_clearing_invoice",
+        taxRateSnapshot: new Prisma.Decimal("13.000000"),
+        totalAmountCents: 50_000_00n
+      },
+      {
+        id: "inv-red",
+        issueDate: new Date("2026-09-25T00:00:00.000Z"),
+        invoiceNumber: "RED-001",
+        invoiceType: "vat_special",
+        direction: "inbound",
+        sourceBusinessType: "global_clearing_invoice_red",
+        taxRateSnapshot: new Prisma.Decimal("13.000000"),
+        totalAmountCents: 12_000_00n
+      },
+      {
+        id: "inv-out",
+        issueDate: new Date("2026-09-26T00:00:00.000Z"),
+        invoiceNumber: "OUT-001",
+        invoiceType: "vat_special",
+        direction: "outbound",
+        sourceBusinessType: "global_clearing_invoice",
+        taxRateSnapshot: new Prisma.Decimal("13.000000"),
+        totalAmountCents: 99_000_00n
+      }
+    ]);
+
+    const statement = await service.getStatement("HT-2026-018", actor, { asOfDate: "2026-12-10" });
+    // Settled: 100,000 - 10,000 = 90,000
+    expect(statement.summary.cumulativeEffectiveSettlementCents).toBe("9000000");
+    // Retention: 7,000 (historical) + 0 (negative settlement did NOT distort retention!) = 7,000
+    expect(statement.summary.retentionWithheldCents).toBe("700000");
+    // Payable: (100,000 - 7,000) + (-10,000) = 83,000
+    expect(statement.summary.cumulativePayableCents).toBe("8300000");
+    // Paid: historical(40,000 + 5,000 net advance + 2,000 proxy = 47,000) + direct proxy(8,000) + temp advance conv(5,000) = 60,000
+    expect(statement.summary.cumulativePaidCents).toBe("6000000");
+    // Unpaid payable: 83,000 - 60,000 = 23,000
+    expect(statement.summary.payableUnpaidCents).toBe("2300000");
+    // Received invoices: 50,000 - 12,000 (red) = 38,000 (outbound 99,000 ignored)
+    expect(statement.summary.receivedInvoiceCents).toBe("3800000");
+    expect(statement.summary.missingInvoiceCents).toBe("2200000"); // 60,000 - 38,000
+    expect(statement.invoices).toHaveLength(2);
+    expect(statement.invoices[1]).toMatchObject({
+      invoiceNumber: "RED-001",
+      invoiceTypeLabel: "增值税专用发票（红字冲减）",
+      amountCents: "-1200000"
+    });
+  });
+
+  it("rejects incomplete upward contracts even when downstreamContractRelationship classifies them as unclassified", async () => {
+    const { prisma, service } = buildFixture("finance_director");
+    prisma.contractVersion.findFirst.mockResolvedValue({
+      id: "ver-up-incomplete",
+      contractId: "contract-1",
+      versionNo: 1,
+      status: "effective",
+      signingSubjectType: "upward",
+      amountCents: 100_000_00n
+    });
+    await expect(service.getStatement("HT-2026-018", actor)).rejects.toThrow(
+      "当前仅支持下游分包/材料付款合同生成《工程款对账单》"
+    );
+  });
 });

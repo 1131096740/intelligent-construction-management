@@ -153,6 +153,10 @@ const summaryCards = computed<OverheadKpiCard[]>(() => {
     dateFrom: periodRange.dateFrom,
     dateTo: periodRange.dateTo
   });
+  const hasHistoryOrBackfill = isNonZeroYuan(s.companyHistoryAndBackfillYuan);
+  const reimbursementMeta = hasHistoryOrBackfill
+    ? `员工报销 ${formatReportYuan(s.employeeReimbursementOnlyYuan ?? "0.00")} + 历史费用/线下补录 ${formatReportYuan(s.companyHistoryAndBackfillYuan)}`
+    : "含无项目员工报销、公司历史费用与零采线下补录";
   const rawCards: Array<{
     label: string;
     value: string;
@@ -162,9 +166,9 @@ const summaryCards = computed<OverheadKpiCard[]>(() => {
     to: RouteLocationRaw;
   }> = [
     {
-      label: "公司日常员工报销",
+      label: "日常报销与历史/补录费用",
       value: formatReportYuan(s.reimbursementExpenseYuan),
-      meta: "无项目员工报销已确认 / 已实付",
+      meta: reimbursementMeta,
       tone: "fr-amount--neutral",
       hint: "查看报销台账",
       to: { path: "/费用与报销工作台", query: periodQuery }
@@ -230,7 +234,7 @@ const summaryCards = computed<OverheadKpiCard[]>(() => {
 
 const monthlyColumns: PrimaryTableCol<CompanyOverheadMonthlyRow>[] = [
   { colKey: "month", title: "月份", width: 112, align: "center" },
-  { colKey: "reimbursementExpenseYuan", title: "日常报销", width: 164, align: "right" },
+  { colKey: "reimbursementExpenseYuan", title: "报销及历史/补录", width: 168, align: "right" },
   { colKey: "generalProcurementYuan", title: "综合采购", width: 164, align: "right" },
   { colKey: "bankFeeYuan", title: "银行手续费", width: 164, align: "right" },
   { colKey: "cashReturnFeeYuan", title: "回流手续费", width: 164, align: "right" },
@@ -249,6 +253,14 @@ const recentItemColumns: PrimaryTableCol<CompanyOverheadRecentItem>[] = [
   { colKey: "amountYuan", title: "金额", width: 164, align: "right" },
   { colKey: "detailPath", title: "原单直达", width: 108, align: "center" }
 ];
+
+const recentItemsDescription = computed(() => {
+  const totalCount = report.value?.totalItemCount ?? report.value?.recentItems.length ?? 0;
+  if (report.value?.recentItemsTruncated) {
+    return `页面仅展示最近 200 条（共 ${totalCount} 条），一键导出 Excel 的明细页包含全量记录且与月度汇总严格一致。点击「查看原单」可直达原单据。`;
+  }
+  return `当前共 ${totalCount} 条记录（页面最多展示最近 200 条，一键导出 Excel 含全量明细且与月度汇总严格一致）；点击「查看原单」可直达对应单据。`;
+});
 
 function safeDetailPath(item: CompanyOverheadRecentItem): string | null {
   if (!item.detailPath?.trim()) return null;
@@ -539,7 +551,7 @@ onMounted(() => {
 
       <JgLedgerCard
         title="近期公司级费用与营业外收支明细"
-        description="点击「查看原单」可直达对应报销单、综合采购单、银行扣费或营业外收入单据核查依据。"
+        :description="recentItemsDescription"
       >
         <div
           v-if="compactRecords"
