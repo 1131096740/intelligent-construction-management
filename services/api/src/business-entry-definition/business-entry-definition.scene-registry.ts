@@ -1,5 +1,6 @@
 import {
   ACTION_REQUIRED_ROLES,
+  OWNER_SETTLEMENT_PAYMENT_READ_ROLE_KEYS,
   PAYMENT_PLAN_HEADER_ENTRY_SCENE_KEY,
   PAYMENT_PLAN_LINE_ENTRY_SCENE_KEY,
   PAYMENT_PLAN_PERIOD_TYPE_LABELS,
@@ -32,6 +33,13 @@ import {
 } from "./business-entry-scene-access";
 
 const projectFinanceRoles = ["finance_accountant", "finance_director"] as const;
+const upstreamFundFactRecordRoles = ACTION_REQUIRED_ROLES["project.upstream_fund_fact.record"];
+const upstreamFundFactViewRoles = OWNER_SETTLEMENT_PAYMENT_READ_ROLE_KEYS;
+const upstreamFundFactPermissions = {
+  view: upstreamFundFactViewRoles,
+  edit: upstreamFundFactRecordRoles,
+  import: upstreamFundFactRecordRoles
+} as const;
 const projectMaintenanceRoles = MASTER_DATA_MAINTAINER_ROLES;
 const organizationRoles = ORGANIZATION_ENTRY_MANAGER_ROLE_KEYS;
 const companyRoles = MASTER_DATA_MAINTAINER_ROLES;
@@ -39,8 +47,8 @@ const contractTemplateRoles = ["contract_director"] as const;
 const businessPartyCreateRoles = ACTION_REQUIRED_ROLES["business_party.create"];
 const settlementTemplateRoles = ["contract_director", "super_admin"] as const;
 const authenticatedSelf = ["authenticated_self"] as unknown as readonly RoleKey[];
-const spotProcurementCreateRoles = ["material_staff"] as const;
-const spotProcurementRequestRoles = ["material_staff", "material_director"] as const;
+const spotProcurementCreateRoles = ACTION_REQUIRED_ROLES["spot_procurement.create"];
+const spotProcurementRequestRoles = ACTION_REQUIRED_ROLES["spot_procurement.create"];
 const paymentPlanCreateRoles = ACTION_REQUIRED_ROLES["payment_plan.create"];
 const upstreamFundFactTypes = [
   { value: "owner_payment_to_affiliate", label: "业主向施工企业付款" },
@@ -235,42 +243,58 @@ export const PROJECT_UPSTREAM_FUND_FACT_DEFINITION: BusinessEntrySceneDefinition
   description: "业主向施工企业付款、业主向我方总包公司直接付款、施工企业向我方拨款、施工企业扣款及待核对到账差额共用的统一填写定义。",
   version: 1,
   fields: [
-    textField("factType", "事实类型", projectFinanceRoles, {
+    textField("factType", "事实类型", upstreamFundFactRecordRoles, {
+      permissions: upstreamFundFactPermissions,
       type: "single_select", required: true, options: upstreamFundFactTypes
     }),
-    textField("basisType", "依据类型", projectFinanceRoles, {
+    textField("basisType", "依据类型", upstreamFundFactRecordRoles, {
+      permissions: upstreamFundFactPermissions,
       type: "single_select", required: true, options: upstreamFundBasisTypes
     }),
-    textField("occurredAt", "发生日期", projectFinanceRoles, {
+    textField("occurredAt", "发生日期", upstreamFundFactRecordRoles, {
+      permissions: upstreamFundFactPermissions,
       type: "date", required: true
     }),
-    textField("amountYuan", "金额", projectFinanceRoles, {
+    textField("amountYuan", "金额", upstreamFundFactRecordRoles, {
+      permissions: upstreamFundFactPermissions,
       type: "money", unit: "元", precision: 2, required: true
     }),
-    textField("counterpartyName", "交易对方", projectFinanceRoles, { required: true }),
-    textField("companyEntityId", "收款我方公司", projectFinanceRoles, {
+    textField("counterpartyName", "交易对方", upstreamFundFactRecordRoles, {
+      permissions: upstreamFundFactPermissions,
+      required: true
+    }),
+    textField("companyEntityId", "收款我方公司", upstreamFundFactRecordRoles, {
+      permissions: upstreamFundFactPermissions,
       type: "company", required: true, visibleWhen: companyReceiptOnly
     }),
-    textField("affiliateCompanyContractId", "施工企业—我方合同", projectFinanceRoles, {
+    textField("affiliateCompanyContractId", "施工企业—我方合同", upstreamFundFactRecordRoles, {
+      permissions: upstreamFundFactPermissions,
       type: "contract", required: true, visibleWhen: remittanceOnly
     }),
-    textField("affiliateSettlementFactId", "施工企业—我方结算", projectFinanceRoles, {
+    textField("affiliateSettlementFactId", "施工企业—我方结算", upstreamFundFactRecordRoles, {
+      permissions: upstreamFundFactPermissions,
       type: "settlement", visibleWhen: remittanceOnly
     }),
-    textField("invoiceRecordId", "我方开具发票", projectFinanceRoles, {
+    textField("invoiceRecordId", "我方开具发票", upstreamFundFactRecordRoles, {
+      permissions: upstreamFundFactPermissions,
       type: "invoice", visibleWhen: remittanceOnly
     }),
-    textField("upstreamSettlementId", "对应业主结算", projectFinanceRoles, {
+    textField("upstreamSettlementId", "对应业主结算", upstreamFundFactRecordRoles, {
+      permissions: upstreamFundFactPermissions,
       type: "settlement",
       visibleWhen: ownerPaymentOnly
     }),
-    textField("deductionCategory", "扣款类型", projectFinanceRoles, {
+    textField("deductionCategory", "扣款类型", upstreamFundFactRecordRoles, {
+      permissions: upstreamFundFactPermissions,
       type: "single_select",
       required: true,
       options: upstreamFundDeductionCategories,
       visibleWhen: { fieldKey: "factType", operator: "eq", value: "affiliate_deduction" }
     }),
-    textField("description", "事实说明", projectFinanceRoles, { type: "long_text" })
+    textField("description", "事实说明", upstreamFundFactRecordRoles, {
+      permissions: upstreamFundFactPermissions,
+      type: "long_text"
+    })
   ],
   rules: []
 };

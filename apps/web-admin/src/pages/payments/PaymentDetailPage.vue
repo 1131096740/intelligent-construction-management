@@ -8,13 +8,16 @@
     :skeleton-tab-count="6"
   >
     <template #header>
-      <div class="detail-back-bar">
+      <div
+        v-if="paymentDetailBackTarget"
+        class="detail-back-bar"
+      >
         <t-button
           variant="text"
           size="small"
           @click="goBackToPaymentLedger"
         >
-          ← 返回付款台账
+          {{ paymentDetailBackTarget.label }}
         </t-button>
       </div>
       <JgDetailHeader
@@ -965,6 +968,7 @@
 import {
   canPerform,
   chinaDateTimeInput,
+  hasNavigationEntryAccess,
   PAYMENT_PLAN_APPROVAL_BUSINESS_TYPE,
   requiredPastChinaDate
 } from "@jiangkong/shared-domain";
@@ -1176,17 +1180,42 @@ function mobileAllocationFacts(row: {
     { key: "allocationType", label: "分摊类型", value: row.allocationType || "—" }
   ];
 }
+const canOpenPaymentLedger = computed(() =>
+  hasNavigationEntryAccess(
+    "ledger_payment",
+    auth.user?.roleKeys,
+    auth.user?.globalRoleKeys
+  )
+);
+const canOpenPaymentWorkbench = computed(() =>
+  hasNavigationEntryAccess(
+    "payment_workbench",
+    auth.user?.roleKeys,
+    auth.user?.globalRoleKeys
+  )
+);
+const paymentDetailBackTarget = computed<null | { label: string; path: "/付款管理" | "/付款工作台" }>(() => {
+  if (canOpenPaymentLedger.value) {
+    return { label: "← 返回付款台账", path: "/付款管理" };
+  }
+  if (canOpenPaymentWorkbench.value) {
+    return { label: "← 返回付款工作台", path: "/付款工作台" };
+  }
+  return null;
+});
 const openedFromPaymentLedger = computed(() => {
   const state = window.history.state;
   return state?.paymentLedgerOrigin === routePaymentId() &&
     typeof state.back === "string" && state.back.split("?")[0] === "/付款管理";
 });
 function goBackToPaymentLedger() {
-  if (openedFromPaymentLedger.value) {
+  if (openedFromPaymentLedger.value && canOpenPaymentLedger.value) {
     router.back();
     return;
   }
-  void router.push("/付款管理");
+  const target = paymentDetailBackTarget.value;
+  if (!target) return;
+  void router.push(target.path);
 }
 const currentPaymentRouteId = computed(routePaymentId);
 const paymentDetail = ref<PaymentLifecycleDetailReadModel | null>(null);
@@ -1890,7 +1919,9 @@ async function reloadPaymentDetail() {
   paymentApprovalCapability.value = null;
   if (!paymentId) {
     paymentDetail.value = null;
-    paymentDetailLoadError.value = "缺少付款编号，无法定位单据。请返回付款台账重新进入。";
+    paymentDetailLoadError.value = canOpenPaymentLedger.value
+      ? "缺少付款编号，无法定位单据。请返回付款台账重新进入。"
+      : "缺少付款编号，无法定位单据。请返回重新进入。";
     detailLoading.value = false;
     return false;
   }
