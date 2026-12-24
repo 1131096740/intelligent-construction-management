@@ -407,6 +407,11 @@ export async function canReadExpenseClaimRecord(
   scopeCache?: Map<string, ActorRoleScopes>
 ): Promise<boolean> {
   const scopes = await loadActorRoleScopes(visibility, actorUserId, claim.projectId, scopeCache);
+  const draftOwnerId = claim.handledByUserId ?? claim.applicantUserId;
+  if (claim.status === "draft") {
+    return draftOwnerId === actorUserId;
+  }
+
   const isOwner = claim.applicantUserId === actorUserId || claim.handledByUserId === actorUserId;
 
   if (claim.projectId && !visibleProjectSet.has(claim.projectId) && !scopes.isGlobalSuperAdmin && !isOwner) {
@@ -415,11 +420,6 @@ export async function canReadExpenseClaimRecord(
 
   if (isOwner || scopes.isGlobalSuperAdmin) {
     return true;
-  }
-
-  // Private unsubmitted drafts are strictly restricted to owner / global super_admin.
-  if (claim.status === "draft") {
-    return false;
   }
 
   const hasGlobalOversight = scopes.globalRoleKeys.some(
@@ -471,17 +471,17 @@ export async function canReadGeneralProcurementRecord(
   const scopes = await loadActorRoleScopes(visibility, actorUserId, procurement.projectId, scopeCache);
   const isOwner = procurement.applicantUserId === actorUserId;
 
+  // Private drafts and returned editable drafts are strictly restricted to the owner (no super_admin bypass).
+  if (procurement.status === "draft" || procurement.status === "returned") {
+    return isOwner;
+  }
+
   if (procurement.projectId && !visibleProjectSet.has(procurement.projectId) && !scopes.isGlobalSuperAdmin && !isOwner) {
     return false;
   }
 
   if (isOwner || scopes.isGlobalSuperAdmin) {
     return true;
-  }
-
-  // Private drafts cannot be inspected by colleagues or unrelated roles.
-  if (procurement.status === "draft") {
-    return false;
   }
 
   const actor = {
@@ -493,7 +493,7 @@ export async function canReadGeneralProcurementRecord(
   };
 
   if (procurement.requestProtocolVersion === 2) {
-    if (generalRequestCanRead({ applicantUserId: procurement.applicantUserId }, actor)) {
+    if (generalRequestCanRead({ applicantUserId: procurement.applicantUserId, status: procurement.status }, actor)) {
       return true;
     }
   } else if (canReadGeneralProcurement({ applicantUserId: procurement.applicantUserId, status: procurement.status }, actor)) {

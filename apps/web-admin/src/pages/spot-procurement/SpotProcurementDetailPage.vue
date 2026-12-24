@@ -1375,11 +1375,7 @@ async function downloadSpotCloseAttachment(fileId: string) {
   if (actionBusy.value) return;
   actionBusy.value = true;
   try {
-    const capability = await getPrivateFileDownloadTicketCapability(fileId);
-    if (!capability.availableActions.includes("create_private_file_download_ticket")) {
-      throw new Error("当前账号不能下载该办结附件");
-    }
-    await downloadPrivateFileByTicket(fileId, {
+    await downloadPrivateFileByTicketWithCapability(fileId, {
       downloadReason: "核对零星采购办结附件"
     });
   } catch (error) {
@@ -2055,7 +2051,8 @@ async function uploadSpotProcurementCloseFileWithCapability(
   idempotencyKey?: string
 ) {
   const capability = await fetchSpotProcurementDetail(procurementId);
-  if (capability.procurement.id !== procurementId) {
+  const matchesRequestedProcurement = capability.procurement.id === procurementId;
+  if (!matchesRequestedProcurement) {
     throw new Error("零星采购坐标已变化，请刷新详情后重试");
   }
   const operationAllowed = capability.availableActions.some(
@@ -2063,6 +2060,16 @@ async function uploadSpotProcurementCloseFileWithCapability(
   );
   if (!operationAllowed) throw new Error("当前零星采购不可上传办结附件，请刷新后重试");
   return uploadSpotProcurementCloseFile(procurementId, file, file.name, idempotencyKey);
+}
+
+async function downloadPrivateFileByTicketWithCapability(
+  fileId: string,
+  body: Parameters<typeof downloadPrivateFileByTicket>[1]
+) {
+  const capability = await getPrivateFileDownloadTicketCapability(fileId);
+  const operationAllowed = capability.availableActions.includes("create_private_file_download_ticket");
+  if (!operationAllowed) throw new Error("当前账号不能下载该办结附件");
+  return downloadPrivateFileByTicket(fileId, body);
 }
 
 async function closeSpotProcurementWithCapability(

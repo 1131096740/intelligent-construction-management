@@ -30,6 +30,7 @@ describe("FundExecutionService read model", () => {
           lastApprovalActorUserId: null,
           classificationLineCount: 0,
           returnReason: null,
+          createdByUserId: "finance-director",
           createdAt
         }
       ]);

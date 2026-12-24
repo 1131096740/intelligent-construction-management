@@ -114,7 +114,13 @@ const signedContractFileBindingState = Prisma.sql`
   ) AS "contractLegacyDebtOffsetFileBindings",
   (
     pg_catalog.to_regclass('public."CompanyPoolReceipt"') IS NOT NULL
-  ) AS "companyPoolReceiptFileBindings"
+  ) AS "companyPoolReceiptFileBindings",
+  (
+    pg_catalog.to_regclass('public."GeneralProcurementCloseAttachment"') IS NOT NULL
+  ) AS "generalProcurementCloseAttachmentFileBindings",
+  (
+    pg_catalog.to_regclass('public."SpotProcurementCloseAttachment"') IS NOT NULL
+  ) AS "spotProcurementCloseAttachmentFileBindings"
 `;
 
 /** Recognize the atomic registered-payment installation on the caller’s transaction. */
@@ -143,6 +149,8 @@ export async function readFileBindingCatalog(
     loanBilateralOffsetFileBindings?: boolean;
     contractLegacyDebtOffsetFileBindings?: boolean;
     companyPoolReceiptFileBindings?: boolean;
+    generalProcurementCloseAttachmentFileBindings?: boolean;
+    spotProcurementCloseAttachmentFileBindings?: boolean;
   }>>(Prisma.sql`
     /* registered_payment_voucher_catalog */
     WITH scope AS (
@@ -298,7 +306,9 @@ export async function readFileBindingCatalog(
             outboundLoanWriteOffFileBindings: row.outboundLoanWriteOffFileBindings === true,
             loanBilateralOffsetFileBindings: row.loanBilateralOffsetFileBindings === true,
             contractLegacyDebtOffsetFileBindings: row.contractLegacyDebtOffsetFileBindings === true,
-            companyPoolReceiptFileBindings: row.companyPoolReceiptFileBindings === true
+            companyPoolReceiptFileBindings: row.companyPoolReceiptFileBindings === true,
+            generalProcurementCloseAttachmentFileBindings: row.generalProcurementCloseAttachmentFileBindings === true,
+            spotProcurementCloseAttachmentFileBindings: row.spotProcurementCloseAttachmentFileBindings === true
           }
         : {})
     };

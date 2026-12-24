@@ -314,16 +314,54 @@ describe("ApprovalRiskSummaryService", () => {
     await expect(service.getRiskSummary("u-fake-sa", "general_procurement", "gp-colleague")).rejects.toThrow(ForbiddenException);
 
     // Even oversight roles cannot view another user's private draft expense claim or general procurement
+    const baseClaim = await prisma.expenseClaim.findUnique();
+    const baseGp = await prisma.generalProcurement.findUnique();
     prisma.expenseClaim.findUnique.mockResolvedValueOnce({
-      ...(await prisma.expenseClaim.findUnique()),
+      ...baseClaim,
       status: "draft"
     });
     prisma.generalProcurement.findUnique.mockResolvedValueOnce({
-      ...(await prisma.generalProcurement.findUnique()),
+      ...baseGp,
       status: "draft"
     });
     visibility.effectiveRoleScopes.mockResolvedValue({ globalRoleKeys: ["finance_director"], projectRoleKeys: [] });
     await expect(service.getRiskSummary("u-fin", "expense_claim", "bx-colleague")).rejects.toThrow(ForbiddenException);
+    await expect(service.getRiskSummary("u-fin", "general_procurement", "gp-colleague")).rejects.toThrow(ForbiddenException);
+
+    // Global super_admin is also blocked on private drafts and returned general procurement drafts
+    prisma.expenseClaim.findUnique.mockResolvedValueOnce({
+      ...baseClaim,
+      status: "draft"
+    });
+    prisma.generalProcurement.findUnique.mockResolvedValueOnce({
+      ...baseGp,
+      status: "draft"
+    });
+    prisma.generalProcurement.findUnique.mockResolvedValueOnce({
+      ...baseGp,
+      status: "returned"
+    });
+    visibility.effectiveRoleScopes.mockResolvedValue({ globalRoleKeys: ["super_admin"], projectRoleKeys: [] });
+    await expect(service.getRiskSummary("u-global-sa", "expense_claim", "bx-colleague")).rejects.toThrow(ForbiddenException);
+    await expect(service.getRiskSummary("u-global-sa", "general_procurement", "gp-colleague")).rejects.toThrow(ForbiddenException);
+    await expect(service.getRiskSummary("u-global-sa", "general_procurement", "gp-colleague")).rejects.toThrow(ForbiddenException);
+
+    // Proxy-filled expense draft is visible only to handledByUserId before submission, not applicantUserId
+    prisma.expenseClaim.findUnique.mockResolvedValueOnce({
+      ...baseClaim,
+      status: "draft",
+      applicantUserId: "u-colleague",
+      handledByUserId: "u-comp-handler"
+    });
+    visibility.effectiveRoleScopes.mockResolvedValue({ globalRoleKeys: [], projectRoleKeys: ["employee"] });
+    await expect(service.getRiskSummary("u-colleague", "expense_claim", "bx-colleague")).rejects.toThrow(ForbiddenException);
+
+    // Returned v2 general procurement draft is also blocked for finance oversight
+    prisma.generalProcurement.findUnique.mockResolvedValueOnce({
+      ...baseGp,
+      status: "returned"
+    });
+    visibility.effectiveRoleScopes.mockResolvedValue({ globalRoleKeys: ["finance_director"], projectRoleKeys: [] });
     await expect(service.getRiskSummary("u-fin", "general_procurement", "gp-colleague")).rejects.toThrow(ForbiddenException);
   });
 
