@@ -1376,8 +1376,13 @@ function downloadActionTagTheme(row: FileDownloadAuditRow) {
 }
 
 .recent-filter-bar > * {
-  flex: 1 1 156px;
-  min-width: 140px;
+  flex: 1 1 168px;
+  min-width: 152px;
+}
+
+.recent-filter-bar > :deep(.t-date-picker) {
+  flex: 1 1 168px;
+  min-width: 156px;
 }
 
 .recent-filter-bar > .recent-filter-bar__keyword {
@@ -1587,10 +1592,26 @@ function downloadActionTagTheme(row: FileDownloadAuditRow) {
 }
 
 .download-filter-bar {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(120px, 1fr)) repeat(2, minmax(130px, 150px)) minmax(160px, 1fr) auto;
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--jg-space-sm);
   align-items: center;
+}
+
+.download-filter-bar > * {
+  flex: 1 1 168px;
+  min-width: 152px;
+}
+
+.download-filter-bar > :deep(.t-date-picker) {
+  flex: 1 1 168px;
+  min-width: 156px;
+}
+
+.download-filter-bar > .filter-actions {
+  flex: 0 0 auto;
+  min-width: auto;
+  margin-left: auto;
 }
 
 .filter-actions {
@@ -1625,25 +1646,27 @@ function downloadActionTagTheme(row: FileDownloadAuditRow) {
 
 .audit-cards { display: grid; gap: 10px; min-width: 0; padding: 12px; }
 
-@container jg-page (max-width: 1120px) {
-  .download-filter-bar {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-
-  .download-filter-bar .filter-actions {
-    justify-content: flex-end;
-  }
-}
-
 @container jg-page (max-width: 820px) {
-  .download-filter-bar { grid-template-columns: minmax(0, 1fr); }
-  .download-filter-bar .filter-actions { justify-content: flex-start; }
+  .download-filter-bar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .download-filter-bar > .filter-actions {
+    margin-left: 0;
+    justify-content: flex-start;
+  }
   .rule-list { left: 0; right: auto; }
 }
 
 @media (max-width: 767px) {
-  .download-filter-bar { grid-template-columns: minmax(0, 1fr); }
-  .download-filter-bar .filter-actions { justify-content: flex-start; }
+  .download-filter-bar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .download-filter-bar > .filter-actions {
+    margin-left: 0;
+    justify-content: flex-start;
+  }
   .rule-list { left: 0; right: auto; }
 }
 </style>

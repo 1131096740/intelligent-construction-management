@@ -3949,7 +3949,61 @@ small {
   font-variant-numeric: tabular-nums;
 }
 
+.payment-refund-form .form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--jg-space-md);
+  margin-block: var(--jg-space-md);
+}
+
+.payment-refund-form .form-grid label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--jg-space-xs);
+  min-width: 0;
+}
+
+.payment-refund-form .form-grid label > span {
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+  font-weight: var(--jg-font-weight-medium);
+}
+
+.payment-refund-form .form-grid :deep(.t-date-picker) {
+  width: 100%;
+  min-width: 0;
+}
+
+.payment-refund-receipt .fact-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
+  gap: var(--jg-space-sm) var(--jg-space-md);
+  margin: 0;
+}
+
+.payment-refund-receipt .fact-list > div {
+  display: grid;
+  gap: var(--jg-space-xs);
+  min-width: 0;
+}
+
+.payment-refund-receipt .fact-list dt {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+}
+
+.payment-refund-receipt .fact-list dd {
+  margin: 0;
+  color: var(--jg-color-text-primary);
+  font-size: var(--jg-font-size-body);
+  font-weight: var(--jg-font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+}
+
 @media (max-width: 767px) {
+  .payment-refund-form .form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .spot-payment-detail__business-fields {
     grid-template-columns: minmax(0, 1fr);
   }

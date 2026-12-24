@@ -3164,6 +3164,17 @@ onBeforeUnmount(() => {
   gap: var(--jg-space-md);
 }
 
+.action-fields :deep(.t-date-picker),
+.action-fields :deep(.t-select__wrap) {
+  width: 100%;
+  min-width: 0;
+}
+
+.action-field {
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+
 @media (max-width: 767px) {
   .payment-review-facts {
     grid-template-columns: minmax(0, 1fr);

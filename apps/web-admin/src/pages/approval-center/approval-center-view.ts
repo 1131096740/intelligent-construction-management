@@ -775,7 +775,7 @@ export const APPROVAL_CENTER_COLUMNS: readonly JgLedgerColumnDefinition<Approval
   { key: "currentNode", label: LEDGER_PENDING_HANDLER_COLUMN_TITLE, defaultWidth: 168, minWidth: 132, cellRole: "full-name" },
   { key: "applicantName", label: "申请人 / 报销人", defaultVisible: false, defaultWidth: 128, minWidth: 104, cellRole: "short" },
   { key: "updatedAt", label: "最近更新时间", defaultVisible: false, defaultWidth: 164, minWidth: 148, cellRole: "time", sortable: true },
-  { key: "operation", label: "操作", required: true, fixed: "right", defaultWidth: 168, minWidth: 160, cellRole: "actions", align: "right", resizable: false }
+  { key: "operation", label: "操作", required: true, fixed: "right", defaultWidth: 228, minWidth: 216, cellRole: "actions", align: "right", resizable: false }
 ];
 
 export function defaultApprovalCenterSort(tab: ApprovalCenterTabKey): PersonalTableSort {

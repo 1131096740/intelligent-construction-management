@@ -6,6 +6,8 @@ body { background: var(--jg-color-bg-page); color: var(--jg-color-text-primary);
 .content .t-table td { vertical-align: top; }
 .t-form__label { line-height: var(--jg-line-height-body); }
 .t-input, .t-select, .t-textarea { max-width: 100%; }
+.t-input__wrap:not(.t-input--auto-width) > .t-input > .t-input__inner { width: 100%; }
+.t-select__wrap, .t-input__wrap:not(.t-input--auto-width), .t-date-picker, .t-date-range-picker { min-width: 0; max-width: 100%; }
 .t-input__inner, .t-textarea__inner { font-variant-numeric: tabular-nums; }
 .jg-business-help-content { max-width: min(340px, calc(100vw - 32px)); white-space: normal; padding: var(--jg-space-md) var(--jg-space-lg); font-size: var(--jg-font-size-body); line-height: var(--jg-line-height-body); overflow-wrap: anywhere; }
 .jg-core-business-nav { display: flex; flex-wrap: wrap; gap: var(--jg-space-sm); }

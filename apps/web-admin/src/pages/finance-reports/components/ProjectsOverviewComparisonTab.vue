@@ -703,7 +703,7 @@ onMounted(() => {
 
 @media (max-width: 1280px) {
   .fr-kpi-grid--five {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: var(--jg-space-sm);
   }
 

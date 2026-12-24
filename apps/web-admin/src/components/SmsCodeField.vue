@@ -73,7 +73,7 @@ async function sendAdminPhoneChangeWithCapability(id: string, phone: string) {
 }
 </script>
 <style scoped>
-.sms-field { display: grid; gap: var(--jg-space-sm); min-width: 0; }
+.sms-field { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--jg-space-sm); min-width: 0; }
 .sms-input-row { display: flex; flex-wrap: wrap; gap: var(--jg-space-sm); align-items: center; min-width: 0; }
 .sms-input-row :deep(.t-input__wrap) { flex: 1 1 160px; min-width: 0; }
 .sms-input-row :deep(.t-button) { flex: 0 0 auto; max-width: 100%; }

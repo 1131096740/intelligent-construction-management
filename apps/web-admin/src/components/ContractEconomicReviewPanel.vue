@@ -168,58 +168,64 @@ async function prepareEconomicSettlementWithCapability(arg0: Parameters<typeof p
       <p v-if="r.returnReason">
         {{ r.status === 'draft' ? '撤回原因' : r.status === 'abandoned' ? '放弃原因' : '退回原因' }}：{{ r.returnReason }}
       </p>
-      <template v-if="r.canContractReview || r.canFinanceReview">
-        <t-button @click="review(r.id,r.revision,'confirm')">
-          {{ r.canFinanceReview?'财务核对确认':'合同专业确认' }}
-        </t-button><t-button
-          variant="outline"
-          @click="review(r.id,r.revision,'return')"
-        >
-          退回补充
-        </t-button>
-      </template>
-      <t-button
-        v-if="r.canWithdraw"
-        variant="outline"
-        theme="warning"
-        :disabled="busy"
-        @click="openWithdraw(r)"
+      <div
+        v-if="r.canContractReview || r.canFinanceReview || r.canWithdraw || (r.status==='draft' && (r.canEditDraft || r.canResubmit || r.canAbandon))"
+        class="economic-review__row-actions"
       >
-        撤回申请
-      </t-button>
-      <template v-if="r.status==='draft' && (r.canEditDraft || r.canResubmit || r.canAbandon)">
-        <t-button
-          v-if="r.canEditDraft"
-          variant="outline"
-          :disabled="busy"
-          @click="startEditDraft(r)"
-        >
-          编辑草稿
-        </t-button>
-        <t-button
-          v-if="r.canResubmit"
-          theme="primary"
-          :disabled="busy"
-          @click="resubmitDirect(r)"
-        >
-          重新提交
-        </t-button>
-        <t-popconfirm
-          v-if="r.canAbandon"
-          content="确认放弃该履约复核草稿？放弃后将保留历史且不可再提交。"
-          :confirm-btn="{ content: '确认放弃', theme: 'danger' }"
-          cancel-btn="取消"
-          @confirm="abandonDraft(r)"
-        >
+        <template v-if="r.canContractReview || r.canFinanceReview">
+          <t-button @click="review(r.id,r.revision,'confirm')">
+            {{ r.canFinanceReview?'财务核对确认':'合同专业确认' }}
+          </t-button>
           <t-button
             variant="outline"
-            theme="danger"
-            :disabled="busy"
+            @click="review(r.id,r.revision,'return')"
           >
-            放弃草稿
+            退回补充
           </t-button>
-        </t-popconfirm>
-      </template>
+        </template>
+        <t-button
+          v-if="r.canWithdraw"
+          variant="outline"
+          theme="warning"
+          :disabled="busy"
+          @click="openWithdraw(r)"
+        >
+          撤回申请
+        </t-button>
+        <template v-if="r.status==='draft' && (r.canEditDraft || r.canResubmit || r.canAbandon)">
+          <t-button
+            v-if="r.canEditDraft"
+            variant="outline"
+            :disabled="busy"
+            @click="startEditDraft(r)"
+          >
+            编辑草稿
+          </t-button>
+          <t-button
+            v-if="r.canResubmit"
+            theme="primary"
+            :disabled="busy"
+            @click="resubmitDirect(r)"
+          >
+            重新提交
+          </t-button>
+          <t-popconfirm
+            v-if="r.canAbandon"
+            content="确认放弃该履约复核草稿？放弃后将保留历史且不可再提交。"
+            :confirm-btn="{ content: '确认放弃', theme: 'danger' }"
+            cancel-btn="取消"
+            @confirm="abandonDraft(r)"
+          >
+            <t-button
+              variant="outline"
+              theme="danger"
+              :disabled="busy"
+            >
+              放弃草稿
+            </t-button>
+          </t-popconfirm>
+        </template>
+      </div>
       <DutySmsStatusPanel
         v-if="auth.user?.id && data?.canReview && r.canFinanceReview"
         :key="`${auth.user.id}:${r.id}:${r.revision}`"
@@ -413,8 +419,9 @@ async function prepareEconomicSettlementWithCapability(arg0: Parameters<typeof p
   </section>
 </template>
 <style scoped>
-.economic-review { margin-block:var(--jg-space-lg); }
-.economic-review__row { padding:var(--jg-space-md); margin-block:var(--jg-space-md); border:1px solid var(--jg-color-border); border-radius:var(--jg-radius-panel); overflow-wrap:anywhere; }
-.economic-review__action { padding:var(--jg-space-xl); display:grid; gap:var(--jg-space-md); }
-.economic-review__form-actions { display:flex; flex-wrap:wrap; gap:var(--jg-space-sm); }
+.economic-review { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--jg-space-sm); margin-block: var(--jg-space-lg); min-width: 0; }
+.economic-review__row { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--jg-space-xs); padding: var(--jg-space-md); margin-block: var(--jg-space-md); border: var(--jg-border-width-base) solid var(--jg-color-border); border-radius: var(--jg-radius-panel); overflow-wrap: anywhere; }
+.economic-review__row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-sm); min-width: 0; }
+.economic-review__action { padding: var(--jg-space-xl); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--jg-space-md); }
+.economic-review__form-actions { display: flex; flex-wrap: wrap; gap: var(--jg-space-sm); }
 </style>

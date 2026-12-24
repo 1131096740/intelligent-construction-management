@@ -2055,6 +2055,10 @@ defineExpose({
 }
 
 @media (max-width: 767px) {
+  .owner-ledger-toolbar__select {
+    width: 100%;
+  }
+
   .owner-entry-form__row {
     grid-template-columns: minmax(0, 1fr);
   }

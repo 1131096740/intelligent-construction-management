@@ -915,7 +915,9 @@ onMounted(() => {
 }
 
 .fund-cash-return-list__filter {
-  width: 170px;
+  flex: 0 1 172px;
+  width: 172px;
+  max-width: 100%;
 }
 
 .fund-cash-return-list__cell {
@@ -968,5 +970,12 @@ onMounted(() => {
   display: flex;
   flex-direction: column;
   gap: var(--jg-space-md);
+}
+
+@media (max-width: 767px) {
+  .fund-cash-return-list__filter {
+    flex: 1 1 100%;
+    width: 100%;
+  }
 }
 </style>

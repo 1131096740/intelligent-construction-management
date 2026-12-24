@@ -1267,7 +1267,10 @@ function caseHasApprovalHistory(row: FundExecutionCaseListItem) {
               <span class="jg-mono-code">{{ dateTime(submittedAtValue(row)) }}</span>
             </template>
             <template #actions="{ row }">
-              <t-space size="small">
+              <t-space
+                size="small"
+                break-line
+              >
                 <JgBusinessRecordLink
                   :new-tab="true"
                   business-type="fund_execution"
@@ -1799,8 +1802,14 @@ function caseHasApprovalHistory(row: FundExecutionCaseListItem) {
 }
 
 .fund-execution-filter-field {
-  flex: 0 1 160px;
-  min-width: 140px;
+  flex: 0 1 180px;
+  min-width: 160px;
+}
+
+.fund-execution-filter-field :deep(.t-date-picker),
+.fund-execution-filter-field :deep(.t-select__wrap) {
+  width: 100%;
+  min-width: 0;
 }
 
 .fund-execution-workbench__create {
@@ -1833,6 +1842,12 @@ function caseHasApprovalHistory(row: FundExecutionCaseListItem) {
 }
 
 @media (max-width: 767px) {
+  .fund-execution-filter-field {
+    flex: 1 1 100%;
+    min-width: 0;
+    width: 100%;
+  }
+
   .fund-execution-mobile-wrap {
     display: block;
     padding: var(--jg-space-sm);

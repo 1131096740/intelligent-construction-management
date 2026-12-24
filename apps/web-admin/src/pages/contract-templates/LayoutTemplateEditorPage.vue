@@ -989,7 +989,7 @@ function translateInspectionList(value: string) {
 
 .form-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(var(--jg-layout-form-field-min-width-compact), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
   gap: var(--jg-space-md);
   align-items: end;
 }
@@ -998,6 +998,7 @@ function translateInspectionList(value: string) {
 .source-row,
 .preview-summary {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--jg-space-sm);
 }

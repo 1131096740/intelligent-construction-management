@@ -198,6 +198,7 @@ function handleBlur() {
 <style scoped>
 .jg-money-input {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--jg-space-xs);
   min-width: 0;
   width: 100%;

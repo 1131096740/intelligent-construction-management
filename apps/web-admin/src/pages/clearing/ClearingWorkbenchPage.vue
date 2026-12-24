@@ -1757,6 +1757,10 @@ function formatCompactDateTime(value: string | null | undefined) {
   width: 280px;
   max-width: 100%;
 }
+.clearing-filter-status {
+  width: 180px;
+  max-width: 100%;
+}
 .clearing-mobile-case-picker {
   display: none;
   gap: var(--jg-space-xs);
@@ -1802,6 +1806,7 @@ dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
   .case-facts { grid-template-columns: 1fr; }
   .desktop-tables { display: none; }
   .clearing-filter-project,
+  .clearing-filter-status,
   .clearing-mobile-case-picker { width: 100%; }
   .clearing-mobile-case-picker { display: grid; }
   .clearing-toolbar-hint { display: none; }

@@ -113,5 +113,5 @@ async function resetEmployeePasswordWithCapability(id: string, kind: "users" | "
 }
 </script>
 <style scoped>
-.credential-content { display: grid; gap: var(--jg-space-md); overflow-wrap: anywhere; }
+.credential-content { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--jg-space-md); min-width: 0; overflow-wrap: anywhere; }
 </style>

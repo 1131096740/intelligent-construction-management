@@ -1408,6 +1408,11 @@ async function sha256File(file: File) {
   max-width: 100%;
 }
 
+.status-filter {
+  width: 180px;
+  max-width: 100%;
+}
+
 .restriction-summary {
   color: var(--jg-color-text-tertiary);
   font-size: var(--jg-font-size-meta);
@@ -1468,10 +1473,12 @@ async function sha256File(file: File) {
   gap: var(--jg-space-sm);
 }
 @media (max-width: 767px) {
-  .project-filter { width: 100%; }
+  .project-filter,
+  .status-filter { width: 100%; }
   .desktop-table { display: none; }
   .restriction-mobile-wrap { display: block; padding: var(--jg-space-sm); }
   .mobile-entry-detail { display: grid; gap: var(--jg-space-sm); margin-top: var(--jg-space-md); }
+  .mobile-entry-detail dl { grid-template-columns: minmax(0, 1fr); }
   .draft-form { grid-template-columns: minmax(0, 1fr); }
 }
 </style>

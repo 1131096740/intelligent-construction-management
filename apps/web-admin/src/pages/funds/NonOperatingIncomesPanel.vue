@@ -916,7 +916,9 @@ onMounted(load);
 }
 
 .fund-receipt-panel__filter {
-  width: 165px;
+  flex: 0 1 172px;
+  width: 172px;
+  max-width: 100%;
 }
 
 .fund-receipt-panel__cell {
@@ -964,5 +966,12 @@ onMounted(load);
   display: flex;
   flex-direction: column;
   gap: var(--jg-space-md);
+}
+
+@media (max-width: 767px) {
+  .fund-receipt-panel__filter {
+    flex: 1 1 100%;
+    width: 100%;
+  }
 }
 </style>

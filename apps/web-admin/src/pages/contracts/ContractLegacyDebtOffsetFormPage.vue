@@ -924,6 +924,7 @@ watch(
 .submit-row {
   margin-top: var(--jg-space-lg);
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--jg-space-sm);
 }

@@ -2093,7 +2093,9 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
 .transfer-ledger h3 { font-size: var(--jg-font-size-body); font-weight: var(--jg-font-weight-semibold); color: var(--jg-color-text-primary); }
 .transfer-balances + .transfer-balances { margin-top: var(--jg-space-md); }
 .transfer-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--jg-space-md); }
-.transfer-filters label { display: grid; gap: var(--jg-space-xs); width: 220px; max-width: 100%; min-width: 0; color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); }
+.transfer-filters label { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--jg-space-xs); width: 220px; max-width: 100%; min-width: 0; color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); }
+.transfer-filters label :deep(.t-date-picker),
+.transfer-filters label :deep(.t-select__wrap) { width: 100%; min-width: 0; }
 .transfer-bank-card { display: grid; min-width: 0; }
 .transfer-bank-card h3 { margin: 0; font-size: var(--jg-font-size-section-title); font-weight: var(--jg-font-weight-semibold); color: var(--jg-color-text-primary); }
 .transfer-bank-card__body { padding: var(--jg-space-md); display: grid; gap: var(--jg-space-md); }
