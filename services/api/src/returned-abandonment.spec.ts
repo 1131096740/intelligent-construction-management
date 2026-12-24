@@ -328,8 +328,19 @@ describe("Batch 2: site-wide returned document abandonment & ended views", () =>
   });
 
   describe("Contract lifecycle views, payment abandonment & spot payment voiding", () => {
-    it("exposes returned_for_revision to super_admin and ended to ordinary readers", () => {
-      const returnedViews = projectContractDraftLifecycleViews(
+    it("exposes returned_for_revision to contract_director (not super_admin) and ended to ordinary readers", () => {
+      const directorReturnedViews = projectContractDraftLifecycleViews(
+        { ownerUserId: "owner-1", voidedAt: null },
+        [{ id: "v-1", status: "draft" }],
+        new Map([
+          ["v-1", { contractLifecycleStage: "returned_editable" } as never]
+        ]),
+        "director-1",
+        ["contract_director"]
+      );
+      expect(directorReturnedViews.matches.returned_for_revision).toBe(true);
+
+      const superAdminReturnedViews = projectContractDraftLifecycleViews(
         { ownerUserId: "owner-1", voidedAt: null },
         [{ id: "v-1", status: "draft" }],
         new Map([
@@ -338,7 +349,7 @@ describe("Batch 2: site-wide returned document abandonment & ended views", () =>
         "admin-1",
         ["super_admin"]
       );
-      expect(returnedViews.matches.returned_for_revision).toBe(true);
+      expect(superAdminReturnedViews.matches.returned_for_revision).toBe(false);
 
       const endedViews = projectContractDraftLifecycleViews(
         { ownerUserId: "owner-1", voidedAt: null },

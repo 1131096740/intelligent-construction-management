@@ -3371,7 +3371,6 @@ export class FileService {
         UNION ALL SELECT 1 FROM "PaymentExecution" WHERE "voucherFileId" = ${fileId}
         ${registeredVoucher}
         UNION ALL SELECT 1 FROM "SpotProcurementAttachment" WHERE "fileId" = ${fileId}
-        UNION ALL SELECT 1 FROM "SpotProcurementCloseAttachment" WHERE "fileId" = ${fileId}
         UNION ALL SELECT 1 FROM "SpotProcurementPayment" WHERE "supportingAttachmentFileId" = ${fileId} OR "merchantPaymentProofFileId" = ${fileId}
         UNION ALL SELECT 1 FROM "SpotProcurementPaymentExecution" WHERE "voucherFileId" = ${fileId}
         UNION ALL SELECT 1 FROM "SpotProcurementPaymentAttachment" WHERE "fileId" = ${fileId}
@@ -3386,7 +3385,6 @@ export class FileService {
         UNION ALL SELECT 1 FROM "InvoiceExceptionConfirmation" WHERE "proofFileId" = ${fileId}
         UNION ALL SELECT 1 FROM "ProjectExpenseRequest" WHERE "attachmentFileId" = ${fileId}
         UNION ALL SELECT 1 FROM "GeneralProcurement" WHERE "archiveFileId" = ${fileId}
-        UNION ALL SELECT 1 FROM "GeneralProcurementCloseAttachment" WHERE "fileId" = ${fileId}
         UNION ALL SELECT 1 FROM "ExpenseClaimAttachment" WHERE "fileId" = ${fileId}
         UNION ALL SELECT 1 FROM "ProjectExpenseExecution" WHERE "voucherFileId" = ${fileId}
         UNION ALL SELECT 1 FROM "ProjectReceipt" WHERE "voucherFileId" = ${fileId}
@@ -3420,8 +3418,18 @@ export class FileService {
       expenseClaimPaymentBatch?: { findFirst?: Prisma.TransactionClient["expenseClaimPaymentBatch"]["findFirst"] };
       registeredCompanyTransferExecution?: { findFirst?: Prisma.TransactionClient["registeredCompanyTransferExecution"]["findFirst"] };
       bankFeeRegistration?: { findFirst?: Prisma.TransactionClient["bankFeeRegistration"]["findFirst"] };
+      generalProcurementCloseAttachment?: { findFirst?: Prisma.TransactionClient["generalProcurementCloseAttachment"]["findFirst"] };
+      spotProcurementCloseAttachment?: { findFirst?: Prisma.TransactionClient["spotProcurementCloseAttachment"]["findFirst"] };
     };
     try {
+      if (typeof tempClient.generalProcurementCloseAttachment?.findFirst === "function") {
+        const hit = await tempClient.generalProcurementCloseAttachment.findFirst({ where: { fileId }, select: { id: true } });
+        if (hit) return true;
+      }
+      if (typeof tempClient.spotProcurementCloseAttachment?.findFirst === "function") {
+        const hit = await tempClient.spotProcurementCloseAttachment.findFirst({ where: { fileId }, select: { id: true } });
+        if (hit) return true;
+      }
       if (typeof tempClient.expenseClaimPaymentExecution?.findFirst === "function") {
         const hit = await tempClient.expenseClaimPaymentExecution.findFirst({ where: { voucherFileId: fileId }, select: { id: true } });
         if (hit) return true;

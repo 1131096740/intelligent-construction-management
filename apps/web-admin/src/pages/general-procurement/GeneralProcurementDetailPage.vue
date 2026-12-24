@@ -96,20 +96,25 @@ const archiveGalleryItems = computed<InlineFileGalleryItem[]>(() => {
   }];
 });
 const closeAttachmentGalleryItems = computed<InlineFileGalleryItem[]>(() => {
-  const items = detail.value?.closeAttachments ?? [];
-  return items.map((item) => ({
-    id: `procurement-close-attachment-${item.id}`,
-    fileId: item.fileId,
-    fileName: item.originalName,
-    mimeType: item.mimeType,
-    sizeBytes: Number(item.sizeBytes) || undefined,
-    metaItems: [
-      item.uploadedByName ? `上传人：${item.uploadedByName}` : "",
-      item.createdAt ? date(item.createdAt) : ""
-    ].filter(Boolean),
-    canDownload: true,
-    onDownload: () => downloadCloseAttachment(item.fileId)
-  }));
+  const row = detail.value;
+  const items = row?.closeAttachments ?? [];
+  return items.map((item) => {
+    const serverCanDownload = (item as { canDownload?: boolean }).canDownload;
+    const canDownload = typeof serverCanDownload === "boolean" ? serverCanDownload : Boolean(row);
+    return {
+      id: `procurement-close-attachment-${item.id}`,
+      fileId: item.fileId,
+      fileName: item.originalName,
+      mimeType: item.mimeType,
+      sizeBytes: Number(item.sizeBytes) || undefined,
+      metaItems: [
+        item.uploadedByName ? `上传人：${item.uploadedByName}` : "",
+        item.createdAt ? date(item.createdAt) : ""
+      ].filter(Boolean),
+      canDownload,
+      onDownload: canDownload ? () => downloadCloseAttachment(item.fileId) : undefined
+    };
+  });
 });
 const showCloseInfoCard = computed(() => {
   const row = detail.value;
