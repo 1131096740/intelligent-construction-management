@@ -6,6 +6,7 @@ import { formatUnknownApiError } from "../../../api/error-message";
 import {
   exportFundAccountLedgerExcel,
   type FundAccount,
+  type FundAccountLedgerBusinessKindFilter,
   type FundAccountLedgerEntry
 } from "../../../api/fund-account.api";
 import type { PersonalTableSort } from "../../../app/personal-table-preferences";
@@ -259,7 +260,7 @@ async function exportExcel() {
       dateFrom: localFilters.dateFrom,
       dateTo: localFilters.dateTo,
       direction: localFilters.direction,
-      businessKindGroup: localFilters.businessKindGroup,
+      businessKindGroup: localFilters.businessKindGroup as FundAccountLedgerBusinessKindFilter,
       keyword: localFilters.keyword,
       includeNonEffective: props.includeNonEffective,
       includeOpeningIncluded: localFilters.includeOpeningIncluded

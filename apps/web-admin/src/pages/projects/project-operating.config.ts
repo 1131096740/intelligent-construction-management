@@ -41,8 +41,11 @@ export interface ExecutiveProjectOverviewSummary {
   knownContractAmountYuan?: string;
   unknownContractCount?: number;
   confirmedIncomeCents?: MoneyCents | null;
+  confirmedIncomeYuan?: string | null;
   confirmedCostCents?: MoneyCents | null;
+  confirmedCostYuan?: string | null;
   currentOperatingProfitCents?: MoneyCents | null;
+  currentOperatingProfitYuan?: string | null;
   netProjectCashPositionCents?: MoneyCents | null;
   settlementAmountCents: MoneyCents | null;
   payableAmountCents: MoneyCents | null;
@@ -461,8 +464,16 @@ export function buildExecutiveProjectOverview(
   const profitAndLoss = "profitAndLoss" in projection ? projection.profitAndLoss : undefined;
   const payableAmountCents = operating ? operating.payableCents : null;
   const confirmedIncomeCents = operating ? operating.confirmedIncomeCents : null;
+  const confirmedIncomeYuan =
+    operating && "confirmedIncomeYuan" in operating ? operating.confirmedIncomeYuan : undefined;
   const confirmedCostCents = operating ? operating.confirmedCostCents : null;
+  const confirmedCostYuan =
+    operating && "confirmedCostYuan" in operating ? operating.confirmedCostYuan : undefined;
   const currentOperatingProfitCents = profitAndLoss ? profitAndLoss.currentOperatingProfitCents : null;
+  const currentOperatingProfitYuan =
+    profitAndLoss && "currentOperatingProfitYuan" in profitAndLoss
+      ? profitAndLoss.currentOperatingProfitYuan
+      : undefined;
   const netProjectCashPositionCents = projection.actualFunds.netProjectCashPositionCents ?? null;
 
   return {
@@ -471,8 +482,11 @@ export function buildExecutiveProjectOverview(
       projectCount: projection.scope.projectCount,
       ...commitmentSummary,
       confirmedIncomeCents,
+      ...(confirmedIncomeYuan !== undefined ? { confirmedIncomeYuan } : {}),
       confirmedCostCents,
+      ...(confirmedCostYuan !== undefined ? { confirmedCostYuan } : {}),
       currentOperatingProfitCents,
+      ...(currentOperatingProfitYuan !== undefined ? { currentOperatingProfitYuan } : {}),
       netProjectCashPositionCents,
       settlementAmountCents: null,
       payableAmountCents,

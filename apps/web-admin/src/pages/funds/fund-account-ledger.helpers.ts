@@ -8,7 +8,11 @@ import type {
   FundAccountLedgerEntry
 } from "../../api/fund-account.api";
 
-export type LedgerBusinessKindFilter = FundAccountLedgerBusinessKindFilter;
+export type LedgerBusinessKindFilter =
+  | FundAccountLedgerBusinessKindFilter
+  | "temporary_contract_advance"
+  | "temporary_contract_advance_payment"
+  | "temporary_contract_advance_refund";
 
 export interface FundAccountLedgerFilters {
   scopeKey: string;
@@ -44,6 +48,9 @@ export const LEDGER_BUSINESS_KIND_OPTIONS: Array<{ label: string; value: LedgerB
   { label: "无合同直接付款", value: "incidental_expense" },
   { label: "零星材料付款", value: "spot_procurement_payment" },
   { label: "合同付款", value: "contract_payment" },
+  { label: "待补合同暂付款（实付/退款）", value: "temporary_contract_advance" },
+  { label: "待补合同暂付款实付", value: "temporary_contract_advance_payment" },
+  { label: "待补合同暂付款退款", value: "temporary_contract_advance_refund" },
   { label: "员工暂支（放款/退回/冲销）", value: "employee_loan" },
   { label: "项目现金回流（登记/冲销）", value: "cash_return" },
   { label: "资金转款（转入/转出）", value: "transfer" },
@@ -111,7 +118,9 @@ const LEGACY_KIND_LABELS: Record<string, string> = {
   outbound_loan_disbursement: "对外出借放款",
   outbound_loan_disbursement_reversal: "对外出借冲销回补",
   outbound_loan_repayment: "对外出借收回本金",
-  outbound_loan_repayment_reversal: "对外出借收回本金冲销"
+  outbound_loan_repayment_reversal: "对外出借收回本金冲销",
+  temporary_contract_advance_payment: "待补合同暂付款实付",
+  temporary_contract_advance_refund: "待补合同暂付款退款"
 };
 
 export const COMPANY_TRANSFER_BUSINESS_KINDS: ReadonlySet<FundAccountLedgerBusinessKind> = new Set([
@@ -348,6 +357,12 @@ function mapLegacyKindToBusinessKind(kind: string, changeUnits: bigint | null): 
   if (kind === "outbound_loan_disbursement_reversal") return "outbound_loan_disbursement_reversal";
   if (kind === "outbound_loan_repayment") return "outbound_loan_repayment";
   if (kind === "outbound_loan_repayment_reversal") return "outbound_loan_repayment_reversal";
+  if (kind === "temporary_contract_advance_payment") {
+    return "temporary_contract_advance_payment" as FundAccountLedgerBusinessKind;
+  }
+  if (kind === "temporary_contract_advance_refund") {
+    return "temporary_contract_advance_refund" as FundAccountLedgerBusinessKind;
+  }
   return "expense_reimbursement";
 }
 
@@ -526,10 +541,16 @@ function matchesBusinessKindGroup(kind: FundAccountLedgerBusinessKind, group: Le
   if (group === "offline_backfill") {
     return kind === "offline_backfill_payment" || kind === "offline_backfill_reversal";
   }
+  if (group === "temporary_contract_advance") {
+    return (
+      (kind as string) === "temporary_contract_advance_payment" ||
+      (kind as string) === "temporary_contract_advance_refund"
+    );
+  }
   if (group === "opening_and_correction") {
     return kind === "opening" || kind === "correction";
   }
-  return kind === group;
+  return (kind as string) === group;
 }
 
 export function filterLedgerEntries(
@@ -659,7 +680,8 @@ export function isLedgerReceiptEntry(entry: Pick<FundAccountLedgerEntry, "direct
     entry.businessKind === "employee_loan_repayment" ||
     entry.businessKind === "outbound_loan_repayment" ||
     entry.businessKind === "outbound_loan_disbursement_reversal" ||
-    entry.businessKind === "payment_refund"
+    entry.businessKind === "payment_refund" ||
+    (entry.businessKind as string) === "temporary_contract_advance_refund"
   );
 }
 

@@ -577,4 +577,26 @@ describe("projectCashReturnProjectionFacts & OperatingProjection integration", (
     expect(summarizeProjectCashReturnPublicCashInflow([poolReturn], undefined)).toBe(0n);
     expect(summarizeProjectCashReturnExternalPaidOffset([poolReturn], undefined)).toBe(0n);
   });
+
+  it("skips included_in_opening cash returns in summarizeProjectCashReturnExternalPaidOffset symmetrically with publicCashInflow", () => {
+    const openingReturn: ActiveProjectCashReturnRow = {
+      id: "cr-opening-1",
+      code: "XJHL-20261215-OPEN",
+      projectId: project.id,
+      sourceKind: "inside_contract",
+      linkedCompanyEntityId: xiongchengId,
+      linkedCompanyNameSnapshot: "云南雄程商贸有限公司",
+      contractCodeSnapshot: "HT-001",
+      counterpartyName: "历史回流单位",
+      grossReturnedAmountCents: 10_000_000n,
+      handlingFeeAmountCents: 200_000n,
+      netCashReceivedCents: 9_800_000n,
+      receivedOn: "2026-10-01",
+      reduceOriginalCost: true,
+      openingTreatment: "included_in_opening",
+      confirmedAt: new Date("2026-10-02T06:00:00.000Z")
+    };
+    expect(summarizeProjectCashReturnPublicCashInflow([openingReturn], undefined)).toBe(0n);
+    expect(summarizeProjectCashReturnExternalPaidOffset([openingReturn], undefined)).toBe(0n);
+  });
 });

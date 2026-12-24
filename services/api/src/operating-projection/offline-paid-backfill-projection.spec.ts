@@ -64,9 +64,10 @@ describe("offlinePaidBackfillProjectionFacts", () => {
     });
     // 1200 + 3000 = 4200 元 = 420000 分
     expect(view.operating.confirmedCostCents).toBe("420000");
-    // 公共现金补录实际付款主体为 public_cash，正确计入 publicCashCostCents 与 confirmedProjectOutflowsCents
+    // 公共现金补录实际付款主体为 public_cash，正确计入 publicCashCostCents、confirmedProjectOutflowsCents 与 projectExternalPaidCents
     expect(view.costAttribution.publicCashCostCents).toBe("420000");
     expect(view.actualFunds.confirmedProjectOutflowsCents).toBe("620000");
+    expect(view.actualFunds.projectExternalPaidCents).toBe("620000");
   });
 
   it("P0-7c: post_opening_deduct 发出资金扣减且公司补录使用真实公司名称而非银行账户名", () => {
@@ -153,9 +154,10 @@ describe("offlinePaidBackfillProjectionFacts", () => {
     });
     expect(view.integrity.moneyComplete).toBe(true);
     expect(view.operating.confirmedCostCents).toBe("350000");
-    // Only post_opening_deduct (250000) reduces company project funds; included_in_opening (100000) does not!
+    // Only post_opening_deduct (250000) reduces company project funds and enters projectExternalPaidCents; included_in_opening (100000) does not!
     expect(view.actualFunds.companyProjectFundsCents).toBe("750000");
     expect(view.actualFunds.confirmedProjectOutflowsCents).toBe("250000");
+    expect(view.actualFunds.projectExternalPaidCents).toBe("250000");
     expect(view.distribution.cashCeilingCents).toBe("750000");
     expect(view.costAttribution.byBearingCompany).toEqual([
       expect.objectContaining({

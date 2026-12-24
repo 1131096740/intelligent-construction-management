@@ -619,11 +619,7 @@ export class FundFlowService {
           "flowType",
           "amountCents" AS "amountCentsNum",
           "amountCents"::text AS "amountCents",
-          SUM(CASE WHEN "direction" = 'in' THEN "amountCents" ELSE -"amountCents" END)
-            OVER (
-              PARTITION BY "holderKind", "holderId"
-              ORDER BY "occurredAt" ASC, "factId" COLLATE "C" ASC, "impactId" COLLATE "C" ASC
-            )::text AS "balanceAfterCents",
+          "balanceAfterCents",
           "sourceType",
           "sourceBusinessId",
           "paymentExecutionId",
@@ -1126,25 +1122,42 @@ export class FundFlowService {
   }) {
     const { projectIds, filters } = resolved;
     const dateFromSql = filters.from
-      ? Prisma.sql`AND f."occurredAt" >= ${this.dayStart(filters.from)}`
+      ? Prisma.sql`AND "occurredAt" >= ${this.dayStart(filters.from)}`
       : Prisma.empty;
     const dateToSql = filters.to
-      ? Prisma.sql`AND f."occurredAt" < ${this.dayEnd(filters.to)}`
+      ? Prisma.sql`AND "occurredAt" < ${this.dayEnd(filters.to)}`
       : Prisma.empty;
     const companyFilterSql = filters.companyEntityId
       ? Prisma.sql`AND i."subjectKind" = 'participating_company' AND i."subjectId" = ${filters.companyEntityId}`
       : Prisma.empty;
     const typeFilterSql = filters.type
-      ? Prisma.sql`WHERE "flowType" = ${filters.type}`
+      ? Prisma.sql`AND "flowType" = ${filters.type}`
       : Prisma.empty;
 
     return Prisma.sql`
-      WITH classified AS (
+      WITH latest_payment_correction AS (
+        SELECT DISTINCT ON (c."paymentExecutionId")
+          c."paymentExecutionId",
+          c."correctedAmountCents",
+          c."originalPaidAt",
+          c."correctedPaidAt",
+          (c."correctedPaidAt"::timestamp AT TIME ZONE 'UTC') AS "correctedOccurredAt"
+        FROM "PaymentExecutionCorrection" c
+        WHERE c."projectId" IN (${Prisma.join(projectIds)})
+          AND c."status" = 'confirmed'
+        ORDER BY c."paymentExecutionId", c."confirmedAt" DESC NULLS LAST, c."createdAt" DESC, c."id" DESC
+      ),
+      classified AS (
         SELECT
           f."id" AS "factId",
           i."id" AS "impactId",
           f."projectId" AS "projectId",
-          f."occurredAt" AS "occurredAt",
+          CASE
+            WHEN lpc."paymentExecutionId" IS NOT NULL
+              AND lpc."correctedPaidAt" IS DISTINCT FROM lpc."originalPaidAt"
+              THEN lpc."correctedOccurredAt"
+            ELSE f."occurredAt"
+          END AS "occurredAt",
           f."createdAt" AS "createdAt",
           f."recordedByUserId" AS "recordedByUserId",
           f."confirmedByUserId" AS "confirmedByUserId",
@@ -1160,7 +1173,14 @@ export class FundFlowService {
               THEN CASE WHEN i."direction" = 'increase' THEN 'transfer_in' ELSE 'transfer_out' END
             ELSE CASE WHEN i."direction" = 'increase' THEN 'receipt' ELSE 'payment' END
           END AS "flowType",
-          COALESCE(i."amountCents", 0)::bigint AS "amountCents",
+          CASE
+            WHEN lpc."paymentExecutionId" IS NOT NULL
+              AND f."sourceType" = 'payment_execution'
+              AND i."direction" = 'decrease'
+              AND i."impactKind" IN ('company_project_funds_decrease', 'construction_enterprise_funds_decrease', 'public_cash_funds_decrease')
+              THEN lpc."correctedAmountCents"::bigint
+            ELSE COALESCE(i."amountCents", 0)::bigint
+          END AS "amountCents",
           f."sourceType" AS "sourceType",
           f."sourceBusinessId" AS "sourceBusinessId",
           f."paymentExecutionId" AS "paymentExecutionId",
@@ -1170,20 +1190,43 @@ export class FundFlowService {
           i."description" AS "description"
         FROM "OperatingImpactEntry" i
         INNER JOIN "OperatingFact" f ON f."id" = i."factId"
+        LEFT JOIN latest_payment_correction lpc
+          ON f."sourceType" = 'payment_execution'
+         AND lpc."paymentExecutionId" = COALESCE(NULLIF(f."paymentExecutionId", ''), NULLIF(f."sourceBusinessId", ''))
         WHERE f."projectId" IN (${Prisma.join(projectIds)})
           AND f."status" = 'confirmed'
           AND f."evidenceLevel" <> 'C'
           AND i."impactKind" IN (${Prisma.join([...CASH_IMPACT_KINDS])})
           AND NULLIF(i."subjectKind", '') IS NOT NULL
           AND NULLIF(i."subjectId", '') IS NOT NULL
-          AND COALESCE(i."amountCents", 0) <> 0
-          ${dateFromSql}
-          ${dateToSql}
+          AND (
+            CASE
+              WHEN lpc."paymentExecutionId" IS NOT NULL
+                AND f."sourceType" = 'payment_execution'
+                AND i."direction" = 'decrease'
+                AND i."impactKind" IN ('company_project_funds_decrease', 'construction_enterprise_funds_decrease', 'public_cash_funds_decrease')
+                THEN lpc."correctedAmountCents"::bigint
+              ELSE COALESCE(i."amountCents", 0)::bigint
+            END
+          ) <> 0
           ${companyFilterSql}
       ),
+      windowed_full AS (
+        SELECT
+          *,
+          SUM(CASE WHEN "direction" = 'in' THEN "amountCents" ELSE -"amountCents" END)
+            OVER (
+              PARTITION BY "holderKind", "holderId"
+              ORDER BY "occurredAt" ASC, "factId" COLLATE "C" ASC, "impactId" COLLATE "C" ASC
+            )::text AS "balanceAfterCents"
+        FROM classified
+      ),
       filtered AS (
-        SELECT * FROM classified
-        ${typeFilterSql}
+        SELECT * FROM windowed_full
+        WHERE TRUE
+          ${dateFromSql}
+          ${dateToSql}
+          ${typeFilterSql}
       )
     `;
   }
@@ -1389,15 +1432,7 @@ export class FundFlowService {
         evidenceLevel: { not: "C" },
         impacts: {
           some: { impactKind: { in: [...CASH_IMPACT_KINDS] } }
-        },
-        ...(filters.from || filters.to
-          ? {
-              occurredAt: {
-                ...(filters.from ? { gte: this.dayStart(filters.from) } : {}),
-                ...(filters.to ? { lt: this.dayEnd(filters.to) } : {})
-              }
-            }
-          : {})
+        }
       },
       select: {
         id: true,
@@ -1539,10 +1574,30 @@ export class FundFlowService {
       clearingEventVersion?: { findMany?: (args: { where: { id: { in: string[] } }; select: { id: true; clearingCaseId: true } }) => Promise<Array<{ id: string; clearingCaseId: string }>> };
       projectFundDisputeEntry?: { findMany?: (args: { where: { id: { in: string[] } }; select: { id: true; disputeId: true } }) => Promise<Array<{ id: string; disputeId: string }>> };
       user?: { findMany?: (args: { where: { id: { in: string[] } }; select: { id: true; name: true } }) => Promise<Array<{ id: string; name: string }>> };
+      paymentExecutionCorrection?: {
+        findMany?: (args: {
+          where: { paymentExecutionId: { in: string[] }; status: string };
+          orderBy: Array<Record<string, "asc" | "desc">>;
+          select: {
+            paymentExecutionId: true;
+            originalPaidAt: true;
+            correctedPaidAt: true;
+            correctedAmountCents: true;
+          };
+        }) => Promise<
+          Array<{
+            paymentExecutionId: string;
+            originalPaidAt: Date;
+            correctedPaidAt: Date;
+            correctedAmountCents: bigint;
+          }>
+        >;
+      };
     };
 
     const [
       paymentExecutions,
+      paymentCorrections,
       expenseExecutions,
       employeeLoanEntries,
       spotExecutions,
@@ -1558,6 +1613,18 @@ export class FundFlowService {
         ? this.prisma.paymentExecution.findMany({
             where: { id: { in: paymentExecutionIds } },
             select: { id: true, paymentRequestId: true }
+          })
+        : Promise.resolve([]),
+      paymentExecutionIds.length && typeof prismaOptional.paymentExecutionCorrection?.findMany === "function"
+        ? prismaOptional.paymentExecutionCorrection.findMany({
+            where: { paymentExecutionId: { in: paymentExecutionIds }, status: "confirmed" },
+            orderBy: [{ confirmedAt: "desc" }, { createdAt: "desc" }, { id: "desc" }],
+            select: {
+              paymentExecutionId: true,
+              originalPaidAt: true,
+              correctedPaidAt: true,
+              correctedAmountCents: true
+            }
           })
         : Promise.resolve([]),
       expenseExecutionIds.length && typeof prismaOptional.expenseClaimPaymentExecution?.findMany === "function"
@@ -1692,14 +1759,39 @@ export class FundFlowService {
         .map((user) => [user.id, user.name.trim()])
     );
 
+    const latestCorrectionByExecutionId = new Map<
+      string,
+      { originalPaidAt: Date; correctedPaidAt: Date; correctedAmountCents: bigint }
+    >();
+    for (const correction of paymentCorrections) {
+      if (!latestCorrectionByExecutionId.has(correction.paymentExecutionId)) {
+        latestCorrectionByExecutionId.set(correction.paymentExecutionId, correction);
+      }
+    }
+
     const balances = new Map<string, bigint>();
     const rows: FundFlowRow[] = [];
-    const orderedFacts = [...facts].sort(
+    const dateFromBound = filters.from ? this.dayStart(filters.from) : null;
+    const dateToBound = filters.to ? this.dayEnd(filters.to) : null;
+    const effectiveFacts = facts.map((fact) => {
+      const execId =
+        fact.sourceType === "payment_execution"
+          ? text(fact.paymentExecutionId) ?? text(fact.sourceBusinessId)
+          : null;
+      const correction = execId ? latestCorrectionByExecutionId.get(execId) : undefined;
+      const effectiveOccurredAt =
+        correction &&
+        correction.correctedPaidAt.getTime() !== correction.originalPaidAt.getTime()
+          ? correction.correctedPaidAt
+          : fact.occurredAt;
+      return { fact, correction, effectiveOccurredAt };
+    });
+    const orderedFacts = effectiveFacts.sort(
       (left, right) =>
-        left.occurredAt.getTime() - right.occurredAt.getTime() ||
-        compareCodePoints(left.id, right.id)
+        left.effectiveOccurredAt.getTime() - right.effectiveOccurredAt.getTime() ||
+        compareCodePoints(left.fact.id, right.fact.id)
     );
-    for (const fact of orderedFacts) {
+    for (const { fact, correction, effectiveOccurredAt } of orderedFacts) {
       const project = projectById.get(fact.projectId);
       const orderedImpacts = [...fact.impacts].sort((left, right) =>
         compareCodePoints(left.id, right.id)
@@ -1718,15 +1810,26 @@ export class FundFlowService {
           continue;
         }
         const increase = impact.direction === "increase";
-        const amount = impact.amountCents ?? 0n;
+        const isCorrectedPaymentCashOutflow =
+          Boolean(correction) &&
+          fact.sourceType === "payment_execution" &&
+          impact.direction === "decrease" &&
+          (impact.impactKind === "company_project_funds_decrease" ||
+            impact.impactKind === "construction_enterprise_funds_decrease" ||
+            impact.impactKind === "public_cash_funds_decrease");
+        const amount = isCorrectedPaymentCashOutflow
+          ? correction!.correctedAmountCents
+          : (impact.amountCents ?? 0n);
         if (amount === 0n) continue;
         const direction: "in" | "out" = increase ? "in" : "out";
         const type = classify(fact, direction);
-        if (filters.type && filters.type !== type) continue;
         const holderKey = `${kind}\u0000${holderId}`;
         const balance =
           (balances.get(holderKey) ?? 0n) + (increase ? amount : -amount);
         balances.set(holderKey, balance);
+        if (dateFromBound && effectiveOccurredAt < dateFromBound) continue;
+        if (dateToBound && effectiveOccurredAt >= dateToBound) continue;
+        if (filters.type && filters.type !== type) continue;
         const executionLookupId = text(fact.paymentExecutionId) ?? text(fact.sourceBusinessId);
         const refundRecord = fact.sourceBusinessId ? refundById.get(fact.sourceBusinessId) : undefined;
         const paymentRequestId = resolveFundFlowPaymentRequestId(
@@ -1800,7 +1903,7 @@ export class FundFlowService {
           text(record(fact.sourceSnapshot).handlerName) ??
           text(record(fact.sourceSnapshot).applicantName) ??
           null;
-        const occurredAtIso = fact.occurredAt.toISOString();
+        const occurredAtIso = effectiveOccurredAt.toISOString();
         const createdAtIso = fact.createdAt ? fact.createdAt.toISOString() : occurredAtIso;
         rows.push({
           id: `${fact.id}:${impact.id}`,

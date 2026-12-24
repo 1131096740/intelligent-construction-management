@@ -21,7 +21,8 @@ export const OPERATING_FACT_KINDS = Object.freeze([
   "profit_distribution",
   "project_cash_restriction",
   "historical_gap",
-  "non_operating_income"
+  "non_operating_income",
+  "outbound_loan_write_off"
 ] as const);
 
 export type OperatingFactKind = (typeof OPERATING_FACT_KINDS)[number];
@@ -42,7 +43,8 @@ export const OPERATING_FACT_KIND_LABELS = Object.freeze({
   profit_distribution: "项目盈亏分配",
   project_cash_restriction: "项目现金使用限制",
   historical_gap: "历史资料缺口",
-  non_operating_income: "营业外收入"
+  non_operating_income: "营业外收入",
+  outbound_loan_write_off: "对外出借坏账核销"
 } as const satisfies Readonly<Record<OperatingFactKind, string>>);
 
 export const OPERATING_IMPACT_KINDS = Object.freeze([

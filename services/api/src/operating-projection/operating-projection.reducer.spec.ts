@@ -2442,3 +2442,305 @@ describe("P0-7a 施工企业冻结资金跨模块统一与争议/预留替代校
     expect(result.distribution.cashCeilingCents).toBe("1200");
   });
 });
+
+describe("P0 修复：V2 cashCeilingCents 负值不截断虚增 + 零采/暂付款退款扣回 externalPaid + 公共现金冲销", () => {
+  it("V2 存在负现金缺口且应付变动时不得将截断后的 0 作为基数虚增可分配利润上限", () => {
+    const receipt = fact({
+      id: "v2-neg-receipt",
+      sourceType: "project_receipt",
+      sourceBusinessId: "rec-neg-1",
+      factKind: "owner_payment",
+      amountCents: 1000n,
+      direction: "inflow",
+      impacts: [{
+        id: "imp-v2-neg-rec",
+        impactKind: "company_project_funds_increase",
+        amountCents: 1000n,
+        direction: "increase",
+        subjectRole: "fund_holder",
+        subjectKind: "participating_company",
+        subjectId: "company-a"
+      }]
+    });
+    const legacyPayable = fact({
+      id: "v2-neg-payable",
+      sourceType: "settlement",
+      sourceBusinessId: "set-neg-1",
+      factKind: "downstream_settlement",
+      amountCents: 5000n,
+      direction: "outflow",
+      impacts: [
+        {
+          id: "imp-v2-neg-cost",
+          impactKind: "confirmed_cost",
+          amountCents: 5000n,
+          direction: "increase"
+        },
+        {
+          id: "imp-v2-neg-pay",
+          impactKind: "payable_increase",
+          amountCents: 5000n,
+          direction: "increase"
+        }
+      ]
+    });
+    // V2 signed settlement reduces payable by 2000 (from 5000 -> 3000), while usable cash is only 1000.
+    // Real raw cash ceiling is 1000 - 3000 = -2000 -> clamped to 0!
+    // Old buggy formula computed nonNegative(0 - 3000 + 5000) = 2000!
+    const v2NegativeSignedSettlement = {
+      id: "v2-neg-signed-set",
+      numericProtocolVersion: 2 as const,
+      projectId: "project-1",
+      projectCode: "XM-001",
+      projectName: "测试项目",
+      sourceType: "signed_contract_settlement",
+      sourceBusinessId: "signed-set-neg-1",
+      sourceVersion: 1,
+      sourceBusinessCode: "JS-NEG-01",
+      occurredAt: "2026-09-10T00:00:00.000Z",
+      confirmedAt: "2026-09-10T00:00:00.000Z",
+      affiliateBusinessPartyVersionId: "aff-1",
+      affiliateNameSnapshot: "施工企业甲",
+      factKind: "downstream_settlement",
+      operatingLevel: "project",
+      evidenceLevel: "A",
+      amountCents: null,
+      amountYuan: "20.0000",
+      direction: "neutral",
+      entryKind: "original",
+      sourceSnapshot: {
+        contractRelationship: "outside",
+        formalStatus: "confirmed",
+        signedAmountYuan: "-20.0000",
+        operatingNumericFacts: { protocolVersion: 2, payableDeltaCents: "-2000" }
+      },
+      impacts: [
+        {
+          id: "imp-v2-neg-signed-cost",
+          numericProtocolVersion: 2 as const,
+          impactKind: "confirmed_cost",
+          amountCents: null,
+          amountYuan: "20.0000",
+          direction: "decrease"
+        },
+        {
+          id: "imp-v2-neg-signed-pay",
+          numericProtocolVersion: 2 as const,
+          impactKind: "payable_decrease",
+          amountCents: null,
+          amountYuan: "20.0000",
+          direction: "decrease"
+        }
+      ]
+    };
+    // Also include a V2 exact reimbursement with negative-gap cash so reimbursementPayableCents shifts payable
+    const v2Reimbursement = {
+      id: "v2-neg-reimb",
+      numericProtocolVersion: 2 as const,
+      projectId: "project-1",
+      projectCode: "XM-001",
+      projectName: "测试项目",
+      sourceType: "expense_claim_approval",
+      sourceBusinessId: "claim-neg-1",
+      sourceVersion: 1,
+      sourceBusinessCode: "BX-NEG-01",
+      occurredAt: "2026-09-10T01:00:00.000Z",
+      confirmedAt: "2026-09-10T01:00:00.000Z",
+      affiliateBusinessPartyVersionId: "aff-1",
+      affiliateNameSnapshot: "施工企业甲",
+      factKind: "expense",
+      operatingLevel: "project",
+      evidenceLevel: "A",
+      amountCents: null,
+      amountYuan: "1.0000",
+      direction: "outflow",
+      entryKind: "original",
+      sourceSnapshot: {
+        contractRelationship: "non_contract",
+        claimType: "reimbursement",
+        requestedAmountYuan: "1.0000",
+        companyPayableAmountCents: "100",
+        reimbursementLines: [{ id: "line-1", amountYuan: "1.0000" }]
+      },
+      impacts: [
+        {
+          id: "imp-v2-reimb-cost",
+          numericProtocolVersion: 2 as const,
+          impactKind: "confirmed_cost",
+          amountCents: null,
+          amountYuan: "1.0000",
+          direction: "increase",
+          costCategoryCode: "project_daily_expense",
+          impactSnapshot: { lineId: "line-1" }
+        },
+        {
+          id: "imp-v2-reimb-pay",
+          numericProtocolVersion: 2 as const,
+          impactKind: "payable_increase",
+          amountCents: null,
+          amountYuan: "1.0000",
+          direction: "increase",
+          subjectRole: "payee"
+        }
+      ]
+    };
+
+    const view = reduceOperatingProjection({
+      numericProtocolVersion: 2,
+      scope: { kind: "project", projectIds: ["project-1"], projectId: "project-1" },
+      readAt: "2026-09-11T00:00:00.000Z",
+      cutoffAt: "2026-09-11T00:00:00.000Z",
+      facts: [receipt, legacyPayable, v2NegativeSignedSettlement, v2Reimbursement],
+      riskByProject: []
+    });
+    expect(view.operating.payableCents).toBe("3100");
+    expect(view.distribution.cashCeilingCents).toBe("0");
+    expect(view.distribution.currentDistributableProfitCents).toBe("0");
+  });
+
+  it("零采退款、待补合同暂付款退款与报销公共现金冲销正确扣回 projectExternalPaidCents 且流式与直读一致", () => {
+    const spotPay = fact({
+      id: "spot-pay-1",
+      sourceType: "spot_procurement_payment_execution",
+      sourceBusinessId: "spot-exec-1",
+      factKind: "downstream_payment",
+      amountCents: 10000n,
+      direction: "outflow",
+      impacts: [{
+        id: "imp-spot-pay",
+        impactKind: "company_project_funds_decrease",
+        amountCents: 10000n,
+        direction: "decrease",
+        subjectKind: "participating_company",
+        subjectId: "company-a"
+      }]
+    });
+    const spotRefund = fact({
+      id: "spot-refund-1",
+      sourceType: "spot_procurement_refund",
+      sourceBusinessId: "spot-ref-1",
+      factKind: "fund_movement",
+      amountCents: 2500n,
+      direction: "inflow",
+      impacts: [{
+        id: "imp-spot-ref",
+        impactKind: "company_project_funds_increase",
+        amountCents: 2500n,
+        direction: "increase",
+        subjectKind: "participating_company",
+        subjectId: "company-a"
+      }]
+    });
+    const tempAdvanceExec = fact({
+      id: "tca-exec-1",
+      sourceType: "temporary_contract_advance_event",
+      sourceBusinessId: "tca-e-1",
+      factKind: "downstream_payment",
+      amountCents: 6000n,
+      direction: "outflow",
+      sourceSnapshot: { contractRelationship: "non_contract", eventKind: "execution" },
+      impacts: [{
+        id: "imp-tca-exec",
+        impactKind: "company_project_funds_decrease",
+        amountCents: 6000n,
+        direction: "decrease",
+        subjectKind: "participating_company",
+        subjectId: "company-a"
+      }]
+    });
+    const tempAdvanceRefund = fact({
+      id: "tca-ref-1",
+      sourceType: "temporary_contract_advance_event",
+      sourceBusinessId: "tca-r-1",
+      factKind: "fund_movement",
+      amountCents: 1500n,
+      direction: "inflow",
+      sourceSnapshot: { contractRelationship: "non_contract", eventKind: "refund" },
+      impacts: [{
+        id: "imp-tca-ref",
+        impactKind: "company_project_funds_increase",
+        amountCents: 1500n,
+        direction: "increase",
+        subjectKind: "participating_company",
+        subjectId: "company-a"
+      }]
+    });
+    const publicCashClaimPay = fact({
+      id: "claim-pub-pay",
+      sourceType: "expense_claim_payment_execution",
+      sourceBusinessId: "claim-exec-1",
+      factKind: "downstream_payment",
+      amountCents: 4000n,
+      direction: "outflow",
+      impacts: [{
+        id: "imp-claim-pub-pay",
+        impactKind: "public_cash_funds_decrease",
+        amountCents: 4000n,
+        direction: "decrease",
+        subjectKind: "public_cash",
+        subjectId: "public_cash"
+      }]
+    });
+    const publicCashClaimReversal = fact({
+      id: "claim-pub-rev",
+      sourceType: "expense_claim_payment_execution",
+      sourceBusinessId: "claim-exec-1:reversal",
+      factKind: "downstream_payment",
+      amountCents: 4000n,
+      direction: "inflow",
+      impacts: [{
+        id: "imp-claim-pub-rev",
+        impactKind: "public_cash_funds_increase",
+        amountCents: 4000n,
+        direction: "increase",
+        subjectKind: "public_cash",
+        subjectId: "public_cash"
+      }]
+    });
+
+    const facts = [spotPay, spotRefund, tempAdvanceExec, tempAdvanceRefund, publicCashClaimPay, publicCashClaimReversal];
+    const scope = { kind: "project" as const, projectIds: ["project-1"], projectId: "project-1" };
+    const direct = reduceOperatingProjection({
+      scope,
+      readAt: "2026-09-11T00:00:00.000Z",
+      cutoffAt: "2026-09-11T00:00:00.000Z",
+      facts,
+      riskByProject: []
+    });
+    // 10000 - 2500 + 6000 - 1500 + 4000 - 4000 = 12000
+    expect(direct.integrity.moneyComplete).toBe(true);
+    expect(direct.actualFunds.projectExternalPaidCents).toBe("12000");
+    // public_cash net = -4000 + 4000 = 0; company net = -10000 + 2500 - 6000 + 1500 = -12000
+    expect(direct.actualFunds.netProjectCashPositionCents).toBe("-12000");
+
+    const stream = new OperatingProjectionStreamAccumulator({
+      scope,
+      cutoffAt: "2026-09-11T00:00:00.000Z"
+    });
+    for (const row of facts) {
+      stream.startFacts([{ ...row, impacts: [] }]);
+      stream.addImpacts(row.impacts.map((imp) => ({ ...imp, factId: row.id })));
+      stream.finishFacts();
+    }
+    const paged = reduceOperatingProjection({
+      scope,
+      readAt: "2026-09-11T00:00:00.000Z",
+      cutoffAt: "2026-09-11T00:00:00.000Z",
+      facts: [],
+      riskByProject: [],
+      aggregateSeed: stream.result().aggregateSeed
+    });
+    expect(paged.actualFunds).toEqual(direct.actualFunds);
+
+    // Company subledger excludes public_cash_funds_increase too
+    const companyView = reduceOperatingProjection({
+      scope: { kind: "company", projectIds: ["project-1"], companyEntityId: "company-a", filters: { companyEntityId: "company-a" } },
+      readAt: "2026-09-11T00:00:00.000Z",
+      cutoffAt: "2026-09-11T00:00:00.000Z",
+      facts,
+      riskByProject: []
+    });
+    expect(companyView.actualFunds.confirmedProjectInflowsCents).toBe("4000"); // 2500 + 1500 (NOT +4000 public cash)
+    expect(companyView.actualFunds.projectExternalPaidCents).toBe("12000");
+  });
+});

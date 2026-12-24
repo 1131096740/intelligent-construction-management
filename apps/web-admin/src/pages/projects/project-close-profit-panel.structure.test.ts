@@ -56,6 +56,14 @@ describe("project close profit panel structure", () => {
     expect(panel).toContain("projection?.view.operating.confirmedIncomeCents");
     expect(panel).toContain("projection?.view.operating.nonOperatingIncomeCents");
     expect(panel).toContain("projection?.view.operating.confirmedCostCents");
+    expect(panel).toContain("projection?.view.actualFunds?.nonNegativeUsableCashStartCents");
+    expect(panel).toContain("projection?.view.operating?.payableCents");
+    expect(panel).toContain("projection?.view.restrictions?.necessaryExpenseReserveCents");
+    expect(panel).toContain("projection?.view.restrictions?.projectDisputedFundsCents");
+    expect(panel).toContain("projection?.view.restrictions?.constructionEnterpriseFrozenFundsCents");
+    expect(panel).toContain("projection?.view.restrictions?.openUncoveredReconciliationCents");
+    expect(panel).toContain("projection?.view.actualFunds?.companyAdvanceForProjectCents");
+    expect(panel).toContain("projection?.view.restrictions?.temporaryProfitDistributionCents");
     expect(panel).not.toContain("fetchProjectOperatingOverview");
   });
 });

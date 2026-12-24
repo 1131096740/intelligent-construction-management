@@ -27,6 +27,10 @@ import { PrismaService } from "../database/prisma.service";
 import { ProjectFundingAvailabilityService } from "../project-funding/project-funding-availability.service";
 import { derivePayableSettlementBalance } from "../payable-registry/payable-registry.domain";
 import {
+  loadPayableSettlementAllocationTotals,
+  payableSettlementAllocationTotalsFor
+} from "../payable-registry/payable-settlement-balance-authority";
+import {
   deriveEffectiveWagePayableAmount,
   payableSourceAdapterRegistry
 } from "../payable-registry/wage-payable-source.adapter";
@@ -2416,7 +2420,8 @@ export class FundMovementService {
         beneficiaryProjectId: true,
         sourceSnapshot: true,
         confirmedAmountCents: true,
-        amountCents: true
+        amountCents: true,
+        direction: true
       }
     });
     if (!allocations.length) {
@@ -2514,6 +2519,11 @@ export class FundMovementService {
       throw new ConflictException("应付引用不存在、已更正或与核销快照不一致");
     }
 
+    const settledTotalsByRef = await loadPayableSettlementAllocationTotals(
+      tx,
+      payableRefs,
+      { excludeSettlementCaseId: settlementCase.id }
+    );
     for (const payableRef of payableRefs) {
       const ref = wageRefById.get(payableRef);
       const registered = registeredByRef.get(payableRef);
@@ -2527,20 +2537,15 @@ export class FundMovementService {
           amountCents: BigInt(adjustment.amountCents)
         }))
       );
-      const settled = await tx.payableSettlementAllocation.aggregate({
-        where: {
-          payableRef,
-          settlementCase: {
-            id: { not: settlementCase.id },
-            status: "confirmed"
-          }
-        },
-        _sum: { amountCents: true }
-      });
+      const settledTotals = payableSettlementAllocationTotalsFor(settledTotalsByRef, payableRef);
       const currentCaseAmountCents = allocations
         .filter((allocation) => allocation.payableRef === payableRef)
-        .reduce((total, allocation) => total + BigInt(allocation.amountCents), 0n);
-      const validSettledAmountCents = BigInt(settled._sum.amountCents ?? 0n) + currentCaseAmountCents;
+        .reduce(
+          (total, allocation) =>
+            total + (allocation.direction === "reverse" ? -BigInt(allocation.amountCents) : BigInt(allocation.amountCents)),
+          0n
+        );
+      const validSettledAmountCents = settledTotals.confirmedAmountCents + currentCaseAmountCents;
       const balance = derivePayableSettlementBalance({
         effectiveAmountCents,
         validSettledAmountCents

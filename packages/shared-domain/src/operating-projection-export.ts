@@ -37,13 +37,14 @@ export const OPERATING_SOURCE_TYPES = Object.freeze([
   "expense_claim", "expense_claim_execution", "history_expense_batch", "history_expense_correction", "wage_statement_version", "fund_movement", "fund_execution",
   "clearing_event_version", "project_necessary_expense_reserve_entry",
   "project_fund_dispute_entry", "operating_takeover",
-  "temporary_contract_advance_event"
+  "temporary_contract_advance_event", "outbound_loan_write_off"
 ] as const);
 export type OperatingSourceType = (typeof OPERATING_SOURCE_TYPES)[number];
 export const OPERATING_PROJECTION_RISK_IMPACTS = Object.freeze([
   "clearing_open_reconciliation_risk", "clearing_continued_withheld_risk"
 ] as const);
 export const OPERATING_PROJECTION_REFUND_IMPACTS = Object.freeze([
+  "public_cash_funds_increase",
   "payment_refund_company_inflow", "payment_refund_public_cash_inflow",
   "cash_return_public_cash_inflow",
   "payment_correction_company_cash", "payment_correction_enterprise_cash", "payment_correction_public_cash", "payment_correction_opening_basis"
@@ -77,14 +78,14 @@ export const OPERATING_EXPORT_SOURCE_KINDS = Object.freeze({
   expense_claim: none, expense_claim_execution: none, history_expense_batch: history, history_expense_correction: history, wage_statement_version: none,
   fund_movement: none, fund_execution: none, clearing_event_version: none, project_necessary_expense_reserve_entry: none,
   project_fund_dispute_entry: none, operating_takeover: history,
-  temporary_contract_advance_event: none
+  temporary_contract_advance_event: none, outbound_loan_write_off: none
 } satisfies Readonly<Record<OperatingSourceType, readonly OperatingProjectionExportKind[]>>);
 export const OPERATING_EXPORT_FACT_KINDS = Object.freeze({
   owner_settlement: none, owner_payment: none, downstream_contract: none,
   downstream_settlement: none, downstream_payment: none, expense: none, employee_loan: none,
   project_wage: none, construction_enterprise_deduction: Object.freeze([enterprise]),
   invoice: none, fund_movement: none, company_transfer:none, profit_distribution: none, project_cash_restriction: none,
-  historical_gap: none, non_operating_income: none, clearing_reconciliation_risk: none
+  historical_gap: none, non_operating_income: none, outbound_loan_write_off: none, clearing_reconciliation_risk: none
 } satisfies Readonly<Record<ExportFactKind, readonly OperatingProjectionExportKind[]>>);
 export const OPERATING_EXPORT_IMPACT_KINDS = Object.freeze({
   confirmed_income: all, non_operating_income: all, confirmed_cost: all, contract_commitment_reference: all,
@@ -94,7 +95,7 @@ export const OPERATING_EXPORT_IMPACT_KINDS = Object.freeze({
   payable_increase: flow, payable_decrease: flow, construction_enterprise_funds_increase: ceCash,
   construction_enterprise_funds_decrease: ceCash, construction_enterprise_funds_freeze: ce,
   construction_enterprise_funds_release: ce, company_project_funds_increase: coCash,
-  public_cash_funds_decrease: flow, payment_refund_public_cash_inflow: flow, payment_refund_company_inflow: coCash,
+  public_cash_funds_increase: flow, public_cash_funds_decrease: flow, payment_refund_public_cash_inflow: flow, payment_refund_company_inflow: coCash,
   cash_return_public_cash_inflow: flow,
   payment_correction_company_cash: coCash, payment_correction_enterprise_cash: ceCash, payment_correction_public_cash: flow,
   payment_correction_opening_basis: all,

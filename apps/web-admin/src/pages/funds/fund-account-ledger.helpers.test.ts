@@ -1368,4 +1368,152 @@ describe("fund-account-ledger.helpers", () => {
     expect(formatFundRegistrationStatusLabel("pending_review")).toBe("待财务主管复核");
     expect(formatFundRegistrationStatusLabel("unknown_status_token")).toBe("状态待核对");
   });
+
+  it("完整支持待补合同暂付款（实付/退款）筛选项、标签映射、回退推导与收款判定", () => {
+    const optionValues = LEDGER_BUSINESS_KIND_OPTIONS.map((item) => item.value);
+    expect(optionValues).toContain("temporary_contract_advance");
+    expect(optionValues).toContain("temporary_contract_advance_payment");
+    expect(optionValues).toContain("temporary_contract_advance_refund");
+
+    expect(formatFundRegistrationKindLabel("temporary_contract_advance_payment")).toBe("待补合同暂付款实付");
+    expect(formatFundRegistrationKindLabel("temporary_contract_advance_refund")).toBe("待补合同暂付款退款");
+
+    const payEntry = makeEntry({
+      id: "reg:tca-pay",
+      scopeKey: "company:co-1",
+      kind: "temporary_contract_advance_payment",
+      businessKind: "temporary_contract_advance_payment" as unknown as FundAccountLedgerEntry["businessKind"],
+      businessKindLabel: "",
+      direction: "outflow",
+      changeYuan: "-50000.0000",
+      originalAmountYuan: "50000.0000",
+      sequenceOrder: 20
+    });
+    const refundEntry = makeEntry({
+      id: "reg:tca-ref",
+      scopeKey: "company:co-1",
+      kind: "temporary_contract_advance_refund",
+      businessKind: "temporary_contract_advance_refund" as unknown as FundAccountLedgerEntry["businessKind"],
+      businessKindLabel: "temporary_contract_advance_refund",
+      direction: "inflow",
+      changeYuan: "+15000.0000",
+      originalAmountYuan: "15000.0000",
+      sequenceOrder: 21
+    });
+    const otherEntry = makeEntry({
+      id: "reg:other",
+      scopeKey: "company:co-1",
+      kind: "contract_payment",
+      businessKind: "contract_payment",
+      direction: "outflow",
+      changeYuan: "-10000.0000",
+      sequenceOrder: 22
+    });
+
+    expect(resolveLedgerBusinessKindLabel(payEntry)).toBe("待补合同暂付款实付");
+    expect(resolveLedgerBusinessKindLabel(refundEntry)).toBe("待补合同暂付款退款");
+    expect(isLedgerReceiptEntry({ direction: "none", businessKind: refundEntry.businessKind, entrySource: "registration" })).toBe(true);
+    expect(isLedgerReceiptEntry({ direction: "outflow", businessKind: payEntry.businessKind, entrySource: "registration" })).toBe(false);
+
+    const groupFiltered = filterLedgerEntries([payEntry, refundEntry, otherEntry], {
+      scopeKey: "company:co-1",
+      dateFrom: "",
+      dateTo: "",
+      direction: "",
+      businessKindGroup: "temporary_contract_advance",
+      keyword: "",
+      includeNonEffective: false,
+      includeOpeningIncluded: false
+    });
+    expect(groupFiltered.map((row) => row.id)).toEqual(["reg:tca-ref", "reg:tca-pay"]);
+
+    const refundOnly = filterLedgerEntries([payEntry, refundEntry, otherEntry], {
+      scopeKey: "company:co-1",
+      dateFrom: "",
+      dateTo: "",
+      direction: "",
+      businessKindGroup: "temporary_contract_advance_refund",
+      keyword: "",
+      includeNonEffective: false,
+      includeOpeningIncluded: false
+    });
+    expect(refundOnly.map((row) => row.id)).toEqual(["reg:tca-ref"]);
+
+    const legacyCollected = collectAccountLedgerEntries(
+      [
+        {
+          scopeKey: "company:co-1",
+          name: "甲公司",
+          kind: "company",
+          active: true,
+          companyEntityId: "co-1",
+          balanceYuan: "65000.0000",
+          currentRegistrationId: "r-tca-2",
+          asOfDate: "2026-12-12",
+          custodianLabel: "出纳",
+          sources: [],
+          projectBalances: [],
+          canRegisterBalance: true,
+          canRegisterOpening: true,
+          canRequestCorrection: true,
+          canReview: true,
+          history: [
+            {
+              id: "r-tca-0",
+              approvalInstanceId: null,
+              version: 1,
+              kind: "opening",
+              status: "confirmed",
+              previousRegistrationId: null,
+              balanceYuan: "100000.0000",
+              asOfDate: "2026-12-01",
+              evidenceReference: "",
+              reconciliationNote: "",
+              reason: "期初",
+              reviewNote: null,
+              sources: []
+            },
+            {
+              id: "r-tca-1",
+              approvalInstanceId: null,
+              version: 2,
+              kind: "temporary_contract_advance_payment" as never,
+              status: "confirmed",
+              previousRegistrationId: "r-tca-0",
+              balanceYuan: "50000.0000",
+              asOfDate: "2026-12-10",
+              evidenceReference: "ZFK-1",
+              reconciliationNote: "",
+              reason: "急付暂付款",
+              reviewNote: null,
+              sources: []
+            },
+            {
+              id: "r-tca-2",
+              approvalInstanceId: null,
+              version: 3,
+              kind: "temporary_contract_advance_refund" as never,
+              status: "confirmed",
+              previousRegistrationId: "r-tca-1",
+              balanceYuan: "65000.0000",
+              asOfDate: "2026-12-12",
+              evidenceReference: "ZFK-1-TK",
+              reconciliationNote: "",
+              reason: "暂付款退款",
+              reviewNote: null,
+              sources: []
+            }
+          ]
+        }
+      ],
+      []
+    );
+    expect(legacyCollected.map((row) => row.businessKind)).toEqual([
+      "opening",
+      "temporary_contract_advance_payment",
+      "temporary_contract_advance_refund"
+    ]);
+    expect(legacyCollected[1]?.businessKindLabel).toBe("待补合同暂付款实付");
+    expect(legacyCollected[2]?.businessKindLabel).toBe("待补合同暂付款退款");
+  });
 });

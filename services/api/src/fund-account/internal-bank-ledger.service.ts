@@ -395,11 +395,17 @@ function classifyLedgerEntry(
     return { kind: "outbound_lending", side: "repaid" };
   }
   if (
-    (entry.businessKind === "offline_backfill_payment" ||
-      entry.businessKind === "offline_backfill_reversal") &&
-    entry.summary.includes("员工暂支")
+    entry.businessKind === "offline_backfill_payment" ||
+    entry.businessKind === "offline_backfill_reversal"
   ) {
-    return { kind: "outbound_lending", side: "disbursed" };
+    const isEmployeeLoanBackfill =
+      entry.offlineBackfillBusinessType !== undefined
+        ? entry.offlineBackfillBusinessType === "employee_loan"
+        : entry.summary.startsWith("员工暂支放款（线下补录）") ||
+          entry.summary.startsWith("冲销作废 · 员工暂支放款（线下补录）");
+    if (isEmployeeLoanBackfill) {
+      return { kind: "outbound_lending", side: "disbursed" };
+    }
   }
 
   // 7. Bank fees always belong to company daily expenses

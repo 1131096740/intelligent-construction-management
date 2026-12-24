@@ -522,7 +522,15 @@ const projectionFactItems = computed(() => {
     { label: "已确认收入", value: formatCents(projection?.view.operating.confirmedIncomeCents) },
     { label: "营业外收入", value: formatCents(projection?.view.operating.nonOperatingIncomeCents ?? "0") },
     { label: "已确认成本", value: formatCents(projection?.view.operating.confirmedCostCents) },
-    { label: "预计待清算费用", value: formatCents(projection?.view.profitAndLoss.estimatedClearingExpenseCents) }
+    { label: "可用现金起点", value: formatCents(projection?.view.actualFunds?.nonNegativeUsableCashStartCents ?? "0") },
+    { label: "下游应付扣减", value: formatCents(projection?.view.operating?.payableCents ?? "0") },
+    { label: "预计待清算费用", value: formatCents(projection?.view.profitAndLoss.estimatedClearingExpenseCents) },
+    { label: "必要费用准备", value: formatCents(projection?.view.restrictions?.necessaryExpenseReserveCents ?? "0") },
+    { label: "一般争议资金", value: formatCents(projection?.view.restrictions?.projectDisputedFundsCents ?? "0") },
+    { label: "施工企业冻结资金", value: formatCents(projection?.view.restrictions?.constructionEnterpriseFrozenFundsCents ?? "0") },
+    { label: "待核对未覆盖差额", value: formatCents(projection?.view.restrictions?.openUncoveredReconciliationCents ?? "0") },
+    { label: "公司为项目垫资", value: formatCents(projection?.view.actualFunds?.companyAdvanceForProjectCents ?? "0") },
+    { label: "已暂分利润", value: formatCents(projection?.view.restrictions?.temporaryProfitDistributionCents ?? "0") }
   ];
 });
 

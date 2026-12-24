@@ -51,6 +51,11 @@ describe("operating projection export contract", () => {
     expect(operatingProjectionExportMatches("project_operating_ledger_detail", "contract_legacy_debt_offset", "expense", "confirmed_cost", "A")).toBe(true);
     expect(operatingProjectionExportMatches("company_project_funds_subledger", "contract_legacy_debt_offset", "expense", "confirmed_cost", "A")).toBe(false);
     expect(operatingProjectionExportMatches("receivable_payable_cashflow_detail", "contract_legacy_debt_offset", "expense", "confirmed_cost", "A")).toBe(false);
+    expect(operatingProjectionExportMatches("project_operating_ledger_detail", "outbound_loan_write_off", "outbound_loan_write_off", "confirmed_cost", "A")).toBe(true);
+    expect(operatingProjectionExportMatches("company_project_funds_subledger", "outbound_loan_write_off", "outbound_loan_write_off", "confirmed_cost", "A")).toBe(false);
+    expect(operatingProjectionExportMatches("project_operating_ledger_detail", "expense_claim_payment_execution", "downstream_payment", "public_cash_funds_increase", "A")).toBe(true);
+    expect(operatingProjectionExportMatches("receivable_payable_cashflow_detail", "expense_claim_payment_execution", "downstream_payment", "public_cash_funds_increase", "A")).toBe(true);
+    expect(operatingProjectionExportMatches("company_project_funds_subledger", "expense_claim_payment_execution", "downstream_payment", "public_cash_funds_increase", "A")).toBe(false);
   });
   it("does not silently accept unknown values or inherited property names", () => {
     for (const value of ["new_kind", "constructor", "__proto__"]) {

@@ -34,7 +34,7 @@ export function summarizeCompanyTransfers(rows: SummaryTransfer[], events: Summa
       if (debtor) { debtor.payableCents += netReceived; debtor.onBehalfPayableCents += netReceived; }
       if (source) { source.receivableCents += netReceived; source.onBehalfReceivableCents += netReceived; }
     }
-    if (r.kind === "loan") { if (source) source.receivableCents += t.received; if (dest) dest.payableCents += t.received; }
+    if (r.kind === "loan") { if (source) source.receivableCents += netReceived; if (dest) dest.payableCents += netReceived; }
     if (r.kind === "repayment" && r.originalTransferId) { if (debtor) debtor.payableCents -= netReceived; if (dest) dest.receivableCents -= netReceived; }
   }
   return [...balances.values()].map(({ onBehalfReceivableCents, onBehalfPayableCents, ...b }) => ({ ...b, cashChangeCents: String(b.cashChangeCents), inTransitCents: String(b.inTransitCents), receivableCents: String(b.receivableCents), payableCents: String(b.payableCents), ...(onBehalfReceivableCents ? { onBehalfReceivableCents: String(onBehalfReceivableCents) } : {}), ...(onBehalfPayableCents ? { onBehalfPayableCents: String(onBehalfPayableCents) } : {}) }));
