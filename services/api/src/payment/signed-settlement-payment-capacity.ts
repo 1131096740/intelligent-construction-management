@@ -23,6 +23,9 @@ export interface ConfirmedSignedSettlementRow {
   id: string;
   number: string | null;
   amountYuan: Prisma.Decimal | string | null;
+  retentionWithheldYuan?: Prisma.Decimal | string | null;
+  retentionReleasedYuan?: Prisma.Decimal | string | null;
+  payableAmountYuan?: Prisma.Decimal | string | null;
   confirmationNo: bigint | null;
   reviewedAt: Date | null;
 }
@@ -30,6 +33,8 @@ export interface ConfirmedSignedSettlementRow {
 export interface SignedSettlementCapacityFacts {
   /** 合同支付口径累计结算（已签 + 旧结算 + 历史起点），整数分。 */
   confirmedCents: bigint;
+  /** 已签结算未释放质保金扣留，整数分（默认 0n）。 */
+  retentionWithheldCents?: bigint;
   /** 已登记实付（含预付款实付与历史已付），整数分。 */
   paidCents: bigint;
   /** paidCents 中属于合同预付款的部分，用于区分未结算预付与异常超付。 */
@@ -42,6 +47,8 @@ export interface SignedSettlementCapacityFacts {
 
 export interface SignedSettlementPaymentCapacity {
   confirmedCents: bigint;
+  retentionWithheldCents: bigint;
+  payableCents: bigint;
   netPaidCents: bigint;
   occupiedCents: bigint;
   outstandingCents: bigint;
@@ -60,7 +67,10 @@ export interface SignedSettlementPaymentCapacity {
 export interface SignedSettlementPaymentBasis extends SignedSettlementPaymentCapacity {
   latestConfirmed: ConfirmedSignedSettlementRow & { amountYuan: Prisma.Decimal };
   confirmedContractYuan: Prisma.Decimal;
+  payableContractYuan: Prisma.Decimal;
   signedConfirmedYuan: Prisma.Decimal;
+  signedRetentionWithheldYuan: Prisma.Decimal;
+  signedPayableYuan: Prisma.Decimal;
   legacyConfirmedCents: bigint;
   historicalConfirmedCents: bigint;
 }
@@ -80,20 +90,24 @@ export function settlementAmountYuanToCents(value: Prisma.Decimal): bigint {
 export function calculateSignedSettlementPaymentCapacity(
   facts: SignedSettlementCapacityFacts
 ): SignedSettlementPaymentCapacity {
+  const retentionWithheldCents = facts.retentionWithheldCents ?? 0n;
+  const payableCents = facts.confirmedCents - retentionWithheldCents;
   const advancePaidCents = facts.advancePaidCents > facts.paidCents ? facts.paidCents : facts.advancePaidCents;
   const netPaidCents = facts.paidCents + facts.proxyPaidCents;
   const occupiedCents =
     netPaidCents + facts.outstandingCents + facts.historicalOutstandingCents;
-  const overpayCents = netPaidCents > facts.confirmedCents ? netPaidCents - facts.confirmedCents : 0n;
+  const overpayCents = netPaidCents > payableCents ? netPaidCents - payableCents : 0n;
   const advanceExcessCents =
-    advancePaidCents > facts.confirmedCents ? advancePaidCents - facts.confirmedCents : 0n;
+    advancePaidCents > payableCents ? advancePaidCents - payableCents : 0n;
   const unsettledAdvanceCents = advanceExcessCents < overpayCents ? advanceExcessCents : overpayCents;
   const abnormalOverpayCents = overpayCents - unsettledAdvanceCents;
-  const rawRemainingCents = facts.confirmedCents - occupiedCents;
+  const rawRemainingCents = payableCents - occupiedCents;
   const capacityShortfallCents = rawRemainingCents < 0n ? -rawRemainingCents : 0n;
 
   return {
     confirmedCents: facts.confirmedCents,
+    retentionWithheldCents,
+    payableCents,
     netPaidCents,
     occupiedCents,
     outstandingCents: facts.outstandingCents,
@@ -184,6 +198,9 @@ export async function loadSignedSettlementPaymentBasis(
       id: true,
       number: true,
       amountYuan: true,
+      retentionWithheldYuan: true,
+      retentionReleasedYuan: true,
+      payableAmountYuan: true,
       confirmationNo: true,
       reviewedAt: true
     }
@@ -263,9 +280,31 @@ export async function loadSignedSettlementPaymentBasis(
     (total, row) => total.plus(amountYuan(row.amountYuan)),
     new decimal(0)
   );
+  const signedRetentionWithheldYuan = signedRows.reduce((total, row) => {
+    const netRetention = amountYuan(row.retentionWithheldYuan).minus(
+      amountYuan(row.retentionReleasedYuan)
+    );
+    return total.plus(netRetention.gt(0) ? netRetention : 0);
+  }, new decimal(0));
+  const signedPayableYuan = signedRows.reduce((total, row) => {
+    if (row.payableAmountYuan !== null && row.payableAmountYuan !== undefined) {
+      return total.plus(amountYuan(row.payableAmountYuan));
+    }
+    return total.plus(
+      amountYuan(row.amountYuan)
+        .minus(amountYuan(row.retentionWithheldYuan))
+        .plus(amountYuan(row.retentionReleasedYuan))
+    );
+  }, new decimal(0));
   const confirmedContractYuan = signedConfirmedYuan
     .plus(new decimal(legacyConfirmedCents.toString()).div(100))
     .plus(new decimal(historicalConfirmedCents.toString()).div(100));
+  const payableContractYuan = signedPayableYuan
+    .plus(new decimal(legacyConfirmedCents.toString()).div(100))
+    .plus(new decimal(historicalConfirmedCents.toString()).div(100));
+  const confirmedCents = settlementAmountYuanToCents(confirmedContractYuan);
+  const payableBeforeHistoricalCents = settlementAmountYuanToCents(payableContractYuan);
+  const signedRetentionWithheldCents = confirmedCents - payableBeforeHistoricalCents;
   const outstandingCents = requests.reduce(
     (total, request) => total + paymentRequestOutstandingCents(request),
     0n
@@ -286,7 +325,8 @@ export async function loadSignedSettlementPaymentBasis(
       0n
     ) + convertedTempAdvanceCents;
   const capacity = calculateSignedSettlementPaymentCapacity({
-    confirmedCents: settlementAmountYuanToCents(confirmedContractYuan),
+    confirmedCents,
+    retentionWithheldCents: signedRetentionWithheldCents,
     paidCents: recordedPaidCents,
     advancePaidCents: systemAdvancePaidCents + historicalAdvance.netAdvanceCents,
     outstandingCents,
@@ -302,7 +342,10 @@ export async function loadSignedSettlementPaymentBasis(
     ...capacity,
     latestConfirmed: { ...latestConfirmed, amountYuan: amountYuan(latestConfirmed.amountYuan) },
     confirmedContractYuan,
+    payableContractYuan,
     signedConfirmedYuan,
+    signedRetentionWithheldYuan,
+    signedPayableYuan,
     legacyConfirmedCents,
     historicalConfirmedCents
   };

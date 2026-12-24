@@ -25,6 +25,7 @@ export const OPERATIONAL_WRITE_CONTROLLER_MODULES: Readonly<
   CompanyEntityController: "master_data",
   ContractBillController: "contract",
   ContractEconomicReviewController: "contract",
+  ContractInvoiceReceiptController: "finance",
   ContractProxyExecutionController: "finance",
   ContractBankVerificationController: "finance",
   UpwardContractAmountController: "contract",

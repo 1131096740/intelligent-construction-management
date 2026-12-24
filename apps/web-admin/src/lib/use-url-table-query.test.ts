@@ -249,14 +249,13 @@ describe("use-url-table-query", () => {
     scope.stop();
   });
 
-  it("is wired into ContractListPage, SettlementListPage, ApprovalCenterPage, and finance-reports tabs", () => {
+  it("is wired into ContractListPage, SettlementListPage, ApprovalCenterPage, and filterable finance-reports tabs", () => {
     const targets = [
       "pages/contracts/ContractListPage.vue",
       "pages/settlements/SettlementListPage.vue",
       "pages/approval-center/ApprovalCenterPage.vue",
       "pages/finance-reports/components/CounterpartyGlobalLedgerTab.vue",
       "pages/finance-reports/components/ProjectsOverviewComparisonTab.vue",
-      "pages/finance-reports/components/CompaniesMatrixTab.vue",
       "pages/finance-reports/components/CompanyOverheadTab.vue"
     ];
     for (const relPath of targets) {

@@ -814,16 +814,55 @@ function resolveContractRowRelationshipLabel(row: ContractLedgerRow & ContractLi
 
 const contractPageFootData = computed(() => {
   if (!displayedRows.value.length) return [];
-  const { totalTenThousandths, count } = sumDisplayAmountsScaled(
-    displayedRows.value.map((row) => formatContractRowAmount(row.amount))
-  );
   const firstColKey = String(contractTablePrefs.resolvedColumns.value[0]?.colKey ?? "contractNo");
-  return [
-    {
-      [firstColKey]: `本页合计（${displayedRows.value.length} 笔）`,
-      amount: count > 0 ? formatTenThousandthsBigIntYuan(totalTenThousandths) : "—"
-    }
-  ];
+  const groups = new Map<string, { label: string; amounts: string[]; count: number }>();
+  for (const row of displayedRows.value) {
+    const relLabel = resolveContractRowRelationshipLabel(row);
+    const bucketKey = relLabel.includes("业主")
+      ? "owner"
+      : relLabel.includes("对上")
+        ? "upward"
+        : relLabel.includes("表外")
+          ? "outside"
+          : relLabel.includes("表内")
+            ? "inside"
+            : "other";
+    const bucketLabel =
+      bucketKey === "owner"
+        ? "业主主合同"
+        : bucketKey === "upward"
+          ? "对上合同"
+          : bucketKey === "outside"
+            ? "表外合同"
+            : bucketKey === "inside"
+              ? "表内合同"
+              : "其他/待确认分类";
+    const bucket = groups.get(bucketKey) ?? { label: bucketLabel, amounts: [], count: 0 };
+    bucket.count += 1;
+    bucket.amounts.push(formatContractRowAmount(row.amount));
+    groups.set(bucketKey, bucket);
+  }
+  if (groups.size === 1) {
+    const [only] = groups.values();
+    const { totalTenThousandths, count } = sumDisplayAmountsScaled(only.amounts);
+    return [
+      {
+        [firstColKey]: `本页合计·${only.label}（${only.count} 笔）`,
+        amount: count > 0 ? formatTenThousandthsBigIntYuan(totalTenThousandths) : "—"
+      }
+    ];
+  }
+  const order = ["inside", "outside", "upward", "owner", "other"];
+  return order
+    .filter((key) => groups.has(key))
+    .map((key) => {
+      const bucket = groups.get(key)!;
+      const { totalTenThousandths, count } = sumDisplayAmountsScaled(bucket.amounts);
+      return {
+        [firstColKey]: `本页小计·${bucket.label}（${bucket.count} 笔，不同分类不混加）`,
+        amount: count > 0 ? formatTenThousandthsBigIntYuan(totalTenThousandths) : "—"
+      };
+    });
 });
 const syncedKeyword = computed({
   get: () => serverFilters.keyword,

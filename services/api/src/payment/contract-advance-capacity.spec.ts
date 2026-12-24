@@ -297,5 +297,26 @@ describe("contract-advance-capacity (#559)", () => {
         })
       ).rejects.toThrow("无固定总价合同预付款超过合同约定的固定预付款上限，当前最多可申请 70,000.00 元");
     });
+
+    it("converts advanceLimitYuan to cents using exact decimal rounding without float multiplication drift", async () => {
+      const { readUncappedContractAdvanceLimitCents } = await import("./contract-advance-capacity");
+      // 19.99 * 100 in IEEE-754 is 1998.9999999999998; 100.005 -> 10001 with ROUND_HALF_UP
+      expect(
+        readUncappedContractAdvanceLimitCents({
+          amountLimitType: "unlimited",
+          amountYuan: null,
+          numericProtocolVersion: 2,
+          draftData: { simpleForm: { advanceLimitYuan: 19.99 } }
+        })
+      ).toBe(1999n);
+      expect(
+        readUncappedContractAdvanceLimitCents({
+          amountLimitType: "unlimited",
+          amountYuan: null,
+          numericProtocolVersion: 2,
+          draftData: { simpleForm: { advanceLimitYuan: 100.005 } }
+        })
+      ).toBe(10001n);
+    });
   });
 });

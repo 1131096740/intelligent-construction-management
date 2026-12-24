@@ -38,8 +38,6 @@ vi.mock("../../api/core-flow-read.api", () => ({
   uploadSettlementRecoveryPrivateFile: vi.fn(),
   fetchSettlementWorkbenchLedger: mocks.fetchSettlementWorkbenchLedger,
   downloadSettlementLedgerExport: vi.fn(),
-  fetchSignedSettlementLedger: vi.fn(),
-  downloadSignedSettlementLedgerExport: vi.fn(),
   fetchProjects: mocks.fetchProjects,
   saveBlob: vi.fn()
 }));

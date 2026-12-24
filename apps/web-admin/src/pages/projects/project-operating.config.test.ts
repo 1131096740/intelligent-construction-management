@@ -246,6 +246,50 @@ describe("project-operating proxy payment helpers", () => {
     expect(overview.summary.knownContractAmountYuan).toBe("150000.0000");
     expect(overview.summary.unknownContractCount).toBe(0);
   });
+
+  it("preserves V2 *Yuan fields on executive overview when *Cents are null for 4-decimal projects", () => {
+    const v2Projection = {
+      schema: "operating_projection/V2",
+      numericProtocolVersion: 2,
+      scope: { kind: "projects", projectCount: 2, projectIds: ["p1", "p2"] },
+      asOf: { businessDate: "2026-12-20" },
+      integrity: { statusLabel: "完整", notices: [] },
+      commitments: {
+        contractCommitmentCents: null,
+        contractCommitmentYuan: "500000.1234",
+        knownContractCommitmentYuan: "500000.1234",
+        unknownContractCommitmentCount: 0
+      },
+      operating: {
+        confirmedIncomeCents: null,
+        confirmedIncomeYuan: "123456.7890",
+        confirmedCostCents: null,
+        confirmedCostYuan: "80000.2500",
+        payableCents: "1500000"
+      },
+      profitAndLoss: {
+        currentOperatingProfitCents: null,
+        currentOperatingProfitYuan: "43456.5390"
+      },
+      actualFunds: {
+        confirmedProjectInflowsCents: "10000000",
+        confirmedProjectOutflowsCents: "6000000",
+        netProjectCashPositionCents: "4000000"
+      },
+      distribution: { cashCeilingCents: "2500000" },
+      evidence: { gapFactCount: 0 }
+    } as unknown as Parameters<typeof buildExecutiveProjectOverview>[0];
+
+    const overview = buildExecutiveProjectOverview(v2Projection, [
+      { id: "p1", code: "P-1", name: "项目一" }
+    ]);
+    expect(overview.summary.confirmedIncomeCents).toBeNull();
+    expect(overview.summary.confirmedIncomeYuan).toBe("123456.7890");
+    expect(overview.summary.confirmedCostCents).toBeNull();
+    expect(overview.summary.confirmedCostYuan).toBe("80000.2500");
+    expect(overview.summary.currentOperatingProfitCents).toBeNull();
+    expect(overview.summary.currentOperatingProfitYuan).toBe("43456.5390");
+  });
 });
 
 describe("project-operating V2 dashboard formatters and drilldown helpers", () => {

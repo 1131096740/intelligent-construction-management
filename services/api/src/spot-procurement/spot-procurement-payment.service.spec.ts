@@ -20,6 +20,7 @@ import { ReviewSpotProcurementPaymentDto } from "./dto/review-spot-procurement-p
 import { UpdateSpotProcurementPaymentDraftDto } from "./dto/update-spot-procurement-payment-draft.dto";
 import { SpotProcurementPaymentController } from "./spot-procurement-payment.controller";
 import { SpotProcurementPaymentService } from "./spot-procurement-payment.service";
+import { SPOT_PROCUREMENT_PAYMENT_APPROVAL_SOURCE_TYPE } from "./spot-procurement-operating-source.adapter";
 import { paymentApprovalNodes } from "./spot-procurement-approval-nodes";
 
 const version = {
@@ -5924,5 +5925,165 @@ describe("Spot procurement payment super_admin isolation and parallel expectedNo
     expect(authWithCrypto.preparePasswordConfirmation).not.toHaveBeenCalled();
     expect(authWithCrypto.confirmPassword).not.toHaveBeenCalled();
     expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it("appends SPOT_PROCUREMENT_PAYMENT_APPROVAL_SOURCE_TYPE confirmed cost on serial final approval of non-batch direct_v2 payment", async () => {
+    const current = harness();
+    const operatingSources = {
+      appendConfirmedSourceIfEnabledInTransaction: jest
+        .fn()
+        .mockResolvedValue({ id: "fact-spot-pay-1" })
+    };
+    const actualBatches = {
+      assertSpotPaymentCommitInTransaction: jest.fn().mockResolvedValue(undefined),
+      confirmCostForSpotPaymentInTransaction: jest.fn().mockResolvedValue(undefined)
+    };
+    Reflect.set(current.service, "operatingSources", operatingSources);
+    Reflect.set(current.service, "actualBatches", actualBatches);
+
+    const serialNodes = paymentApprovalNodes().map((node, index, arr) =>
+      index < arr.length - 1
+        ? { ...node, approvedRoleKeys: [node.roleKeys[0]!] }
+        : { ...node }
+    );
+    const finalNodeIndex = serialNodes.length - 1;
+    const directV2Payment = {
+      ...draftPayment,
+      status: "approval_pending",
+      draftOrigin: "direct_v2",
+      actualPurchaseBatchId: null,
+      paymentType: "company_direct",
+      approvalAmountCents: 10_000n,
+      submittedAt: new Date("2026-12-23T08:00:00.000Z")
+    };
+    current.tx.$queryRaw
+      .mockResolvedValueOnce([{ ...version, requestProtocolVersion: 2 }])
+      .mockResolvedValueOnce([directV2Payment])
+      .mockResolvedValueOnce([
+        {
+          id: "approval-serial-1",
+          status: "approval_pending",
+          currentNodeIndex: finalNodeIndex,
+          applicantUserId: "material-1",
+          frozenNodes: serialNodes
+        }
+      ])
+      .mockResolvedValueOnce([{ id: "gm-1", isActive: true, name: "总经理" }])
+      .mockResolvedValueOnce([
+        { id: "sig-ver-1", fileId: "sig-file-1", contentSha256: "a".repeat(64) }
+      ])
+      .mockResolvedValueOnce([
+        { id: "sig-file-1", contentSha256: "a".repeat(64), storageStatus: "active" }
+      ]);
+    roles(current.tx, { global: ["general_manager"], project: [] });
+    current.tx.user.findUnique.mockResolvedValue({
+      id: "gm-1",
+      name: "总经理",
+      isActive: true,
+      handwrittenSignatureFileId: "sig-gm-1"
+    });
+    current.tx.spotProcurementPayment.update.mockResolvedValue({
+      ...directV2Payment,
+      status: "approved_pending_payment",
+      approvedAt: new Date("2026-12-24T08:00:00.000Z")
+    });
+
+    const result = await current.service.review("payment-1", "gm-1", {
+      decision: "approve",
+      comment: "同意串联终审"
+    });
+
+    expect(result.status).toBe("approved_pending_payment");
+    expect(
+      operatingSources.appendConfirmedSourceIfEnabledInTransaction
+    ).toHaveBeenCalledTimes(1);
+    expect(
+      operatingSources.appendConfirmedSourceIfEnabledInTransaction
+    ).toHaveBeenCalledWith(
+      current.tx,
+      {
+        projectId: "project-1",
+        sourceType: SPOT_PROCUREMENT_PAYMENT_APPROVAL_SOURCE_TYPE,
+        sourceBusinessId: "payment-1"
+      },
+      "gm-1"
+    );
+    expect(
+      actualBatches.confirmCostForSpotPaymentInTransaction
+    ).not.toHaveBeenCalled();
+  });
+
+  it("uses actualBatches cost confirmation instead of direct_v2 approval source on serial final approval of batch-linked payment", async () => {
+    const current = harness();
+    const operatingSources = {
+      appendConfirmedSourceIfEnabledInTransaction: jest
+        .fn()
+        .mockResolvedValue({ id: "fact-should-not-call" })
+    };
+    const actualBatches = {
+      assertSpotPaymentCommitInTransaction: jest.fn().mockResolvedValue(undefined),
+      confirmCostForSpotPaymentInTransaction: jest.fn().mockResolvedValue(undefined)
+    };
+    Reflect.set(current.service, "operatingSources", operatingSources);
+    Reflect.set(current.service, "actualBatches", actualBatches);
+
+    const serialNodes = paymentApprovalNodes().map((node, index, arr) =>
+      index < arr.length - 1
+        ? { ...node, approvedRoleKeys: [node.roleKeys[0]!] }
+        : { ...node }
+    );
+    const finalNodeIndex = serialNodes.length - 1;
+    const batchPayment = {
+      ...draftPayment,
+      status: "approval_pending",
+      draftOrigin: "direct_v2",
+      actualPurchaseBatchId: "batch-1",
+      paymentType: "company_direct",
+      approvalAmountCents: 10_000n,
+      submittedAt: new Date("2026-12-23T08:00:00.000Z")
+    };
+    current.tx.$queryRaw
+      .mockResolvedValueOnce([{ ...version, requestProtocolVersion: 2 }])
+      .mockResolvedValueOnce([batchPayment])
+      .mockResolvedValueOnce([
+        {
+          id: "approval-serial-2",
+          status: "approval_pending",
+          currentNodeIndex: finalNodeIndex,
+          applicantUserId: "material-1",
+          frozenNodes: serialNodes
+        }
+      ])
+      .mockResolvedValueOnce([{ id: "gm-1", isActive: true, name: "总经理" }])
+      .mockResolvedValueOnce([
+        { id: "sig-ver-2", fileId: "sig-file-2", contentSha256: "b".repeat(64) }
+      ])
+      .mockResolvedValueOnce([
+        { id: "sig-file-2", contentSha256: "b".repeat(64), storageStatus: "active" }
+      ]);
+    roles(current.tx, { global: ["general_manager"], project: [] });
+    current.tx.user.findUnique.mockResolvedValue({
+      id: "gm-1",
+      name: "总经理",
+      isActive: true,
+      handwrittenSignatureFileId: "sig-gm-1"
+    });
+    current.tx.spotProcurementPayment.update.mockResolvedValue({
+      ...batchPayment,
+      status: "approved_pending_payment",
+      approvedAt: new Date("2026-12-24T08:00:00.000Z")
+    });
+
+    await current.service.review("payment-1", "gm-1", {
+      decision: "approve",
+      comment: "批次付款终审"
+    });
+
+    expect(
+      actualBatches.confirmCostForSpotPaymentInTransaction
+    ).toHaveBeenCalledWith(current.tx, "payment-1", "gm-1", expect.any(Date));
+    expect(
+      operatingSources.appendConfirmedSourceIfEnabledInTransaction
+    ).not.toHaveBeenCalled();
   });
 });

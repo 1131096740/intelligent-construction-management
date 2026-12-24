@@ -245,6 +245,22 @@ export function buildSummaryItems(
   ];
 }
 
+function computeCashCeilingLockedCents(
+  proj: ProjectOperatingMetricsSource["operatingProjection"] | null | undefined
+): bigint {
+  if (!proj) return 0n;
+  return (
+    parsePositiveCentsBigInt(proj.restrictions?.necessaryExpenseReserveCents) +
+    parsePositiveCentsBigInt(proj.restrictions?.projectDisputedFundsCents) +
+    parsePositiveCentsBigInt(proj.restrictions?.estimatedClearingExpenseCents) +
+    parsePositiveCentsBigInt(proj.restrictions?.constructionEnterpriseFrozenFundsCents) +
+    parsePositiveCentsBigInt(proj.restrictions?.openUncoveredReconciliationCents) +
+    parsePositiveCentsBigInt(proj.actualFunds?.companyAdvanceForProjectCents) +
+    parsePositiveCentsBigInt(proj.operating?.payableCents) +
+    parsePositiveCentsBigInt(proj.restrictions?.temporaryProfitDistributionCents)
+  );
+}
+
 export function buildCockpitHeroKpis(
   overview: ProjectOperatingMetricsSource | null
 ): CockpitHeroKpi[] {
@@ -252,11 +268,7 @@ export function buildCockpitHeroKpis(
   const cash = overview.cash;
   const business = overview.business;
   const proj = overview.operatingProjection;
-  const lockedCents = (
-    parsePositiveCentsBigInt(proj.restrictions.necessaryExpenseReserveCents) +
-    parsePositiveCentsBigInt(proj.restrictions.projectDisputedFundsCents) +
-    parsePositiveCentsBigInt(proj.restrictions.estimatedClearingExpenseCents)
-  ).toString();
+  const lockedCents = computeCashCeilingLockedCents(proj).toString();
   const grossProfitText = business.grossProfitYuan
     ? formatOperatingYuan(business.grossProfitYuan)
     : formatOperatingCents(business.grossProfitCents ?? null);
@@ -317,10 +329,7 @@ export function buildCashWaterfall(
     };
   }
   const paid = parsePositiveCentsBigInt(overview.cash.actualPaidCents);
-  const locked =
-    parsePositiveCentsBigInt(overview.operatingProjection.restrictions.necessaryExpenseReserveCents) +
-    parsePositiveCentsBigInt(overview.operatingProjection.restrictions.projectDisputedFundsCents) +
-    parsePositiveCentsBigInt(overview.operatingProjection.restrictions.estimatedClearingExpenseCents);
+  const locked = computeCashCeilingLockedCents(overview.operatingProjection);
   const free = parsePositiveCentsBigInt(overview.cash.availableFundsCents);
   const sum = paid + locked + free;
   if (sum <= 0n) {
@@ -665,6 +674,14 @@ export function buildEvidenceItems(
   ];
 }
 
+function formatExecutiveMoney(
+  yuan: string | null | undefined,
+  cents: string | null | undefined
+): string {
+  if (yuan !== undefined && yuan !== null) return formatOperatingYuan(yuan);
+  return formatExecutiveMoneyCents(cents ?? null);
+}
+
 export function buildExecutiveSummaryItems(
   executiveOverview: ExecutiveProjectOverview | null
 ): OperatingMetricItem[] {
@@ -681,11 +698,20 @@ export function buildExecutiveSummaryItems(
         emptyText: "—"
       })
     },
-    { label: "已确认收入", value: formatExecutiveMoneyCents(summary?.confirmedIncomeCents ?? null) },
-    { label: "已确认成本", value: formatExecutiveMoneyCents(summary?.confirmedCostCents ?? null) },
+    {
+      label: "已确认收入",
+      value: formatExecutiveMoney(summary?.confirmedIncomeYuan, summary?.confirmedIncomeCents)
+    },
+    {
+      label: "已确认成本",
+      value: formatExecutiveMoney(summary?.confirmedCostYuan, summary?.confirmedCostCents)
+    },
     {
       label: "当前经营盈亏",
-      value: formatExecutiveMoneyCents(summary?.currentOperatingProfitCents ?? null)
+      value: formatExecutiveMoney(
+        summary?.currentOperatingProfitYuan,
+        summary?.currentOperatingProfitCents
+      )
     },
     { label: "应付余额", value: formatExecutiveMoneyCents(summary?.payableAmountCents ?? null) },
     { label: "实际收款", value: formatExecutiveMoneyCents(summary?.actualReceiptsCents ?? null) },

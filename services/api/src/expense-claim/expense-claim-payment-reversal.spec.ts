@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException } from "@nestjs/common";
+import { OPERATING_IMPACT_KINDS } from "@jiangkong/shared-domain";
 import { Prisma } from "@prisma/client";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -203,13 +204,19 @@ function buildExpenseReversalFixture(options?: {
                 subjectId: "emp-1"
               },
               {
-                sourceImpactKey: "company_project_funds_decrease",
-                impactKind: "company_project_funds_decrease",
+                sourceImpactKey:
+                  accountKind === "public_cash"
+                    ? "public_cash_funds_decrease"
+                    : "company_project_funds_decrease",
+                impactKind:
+                  accountKind === "public_cash"
+                    ? "public_cash_funds_decrease"
+                    : "company_project_funds_decrease",
                 amountCents: execAmountCents,
                 direction: "decrease",
                 subjectRole: "actual_payer",
-                subjectKind: "participating_company",
-                subjectId: "co-a"
+                subjectKind: accountKind === "public_cash" ? "public_cash" : "participating_company",
+                subjectId: accountKind === "public_cash" ? "public_cash" : "co-a"
               }
             ]
           };
@@ -309,7 +316,21 @@ describe("ExpenseClaimService - reversePaymentExecution", () => {
       expect.objectContaining({
         adjustsFactId: "fact-orig-1",
         direction: "inflow",
-        amountCents: 15000n
+        amountCents: 15000n,
+        impacts: [
+          expect.objectContaining({
+            sourceImpactKey: "payable:claim-1",
+            impactKind: "payable_decrease",
+            amountCents: 15000n,
+            direction: "increase"
+          }),
+          expect.objectContaining({
+            sourceImpactKey: "company_project_funds_decrease",
+            impactKind: "company_project_funds_decrease",
+            amountCents: 15000n,
+            direction: "increase"
+          })
+        ]
       }),
       "u-fd",
       "reversal"
@@ -385,6 +406,50 @@ describe("ExpenseClaimService - reversePaymentExecution", () => {
 
     expect(result.reversalRegistrationId).toBe("reg-exp-rev-1");
     expect(fixture.getCreatedRegs()[0]).toMatchObject({ kind: "expense_payment_reversal" });
+  });
+
+  it("emits valid canonical impactKind public_cash_funds_decrease with inverted direction (never undefined public_cash_funds_increase) on public_cash operating reversal", async () => {
+    const fixture = buildExpenseReversalFixture({
+      actorRoles: ["comprehensive_director"],
+      accountKind: "public_cash",
+      custodianId: "u-comp",
+      existingOperatingFact: true
+    });
+
+    await fixture.service.reversePaymentExecution("claim-1", "exec-1", "u-comp", {
+      reason: "公共现金实付冲销校验",
+      confirmationPassword: "secret",
+      expectedRegistrationId: "reg-3",
+      idempotencyKey: "44444444-4444-4444-8444-444444444445"
+    });
+
+    expect(fixture.operatingLedger.appendConfirmedSourceInTransaction).toHaveBeenCalledTimes(1);
+    const [, reversalInput, , entryKind] =
+      fixture.operatingLedger.appendConfirmedSourceInTransaction.mock.calls[0];
+    expect(entryKind).toBe("reversal");
+    expect(reversalInput.impacts).toEqual([
+      expect.objectContaining({
+        sourceImpactKey: "payable:claim-1",
+        impactKind: "payable_decrease",
+        amountCents: 15000n,
+        direction: "increase",
+        subjectRole: "payee",
+        subject: { kind: "employee", id: "emp-1" }
+      }),
+      expect.objectContaining({
+        sourceImpactKey: "public_cash_funds_decrease",
+        impactKind: "public_cash_funds_decrease",
+        amountCents: 15000n,
+        direction: "increase",
+        subjectRole: "actual_payer",
+        subject: { kind: "public_cash", id: "public_cash" }
+      })
+    ]);
+    const validKinds = new Set<string>(OPERATING_IMPACT_KINDS);
+    for (const impact of reversalInput.impacts) {
+      expect(validKinds.has(impact.impactKind)).toBe(true);
+      expect(impact.impactKind).not.toBe("public_cash_funds_increase");
+    }
   });
 
   it("enforces strict account boundary: blocks finance_director on public_cash and blocks comprehensive_director on company account", async () => {

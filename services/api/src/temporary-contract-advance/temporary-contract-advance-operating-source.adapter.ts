@@ -86,7 +86,11 @@ export class TemporaryContractAdvanceOperatingSourceAdapter implements Operating
       }),
       client.temporaryContractAdvanceRefund.findMany({
         where: { advance: { projectId } },
-        include: { advance: true },
+        include: {
+          advance: true,
+          account: { select: { companyEntityId: true } },
+          execution: { select: { companyEntityIdSnapshot: true } }
+        },
         orderBy: [{ receivedAt: "asc" }, { createdAt: "asc" }, { id: "asc" }]
       }),
       client.temporaryContractAdvanceExpenseConversion.findMany({
@@ -141,7 +145,11 @@ export class TemporaryContractAdvanceOperatingSourceAdapter implements Operating
       const id = locator.sourceBusinessId.slice(7);
       const row = await client.temporaryContractAdvanceRefund?.findFirst({
         where: { id, advance: { projectId: locator.projectId } },
-        include: { advance: true }
+        include: {
+          advance: true,
+          account: { select: { companyEntityId: true } },
+          execution: { select: { companyEntityIdSnapshot: true } }
+        }
       });
       return row ? this.buildRefundSnapshot(tx, effectiveDate, row) : null;
     }
@@ -478,6 +486,8 @@ export class TemporaryContractAdvanceOperatingSourceAdapter implements Operating
       voucherFileId: string;
       recordedByUserId: string;
       createdAt: Date;
+      account?: { companyEntityId: string | null } | null;
+      execution?: { companyEntityIdSnapshot: string } | null;
       advance: {
         id: string;
         code: string;
@@ -492,6 +502,10 @@ export class TemporaryContractAdvanceOperatingSourceAdapter implements Operating
       projectId: row.advance.projectId,
       occurredAt: row.receivedAt
     });
+    const companyEntityId =
+      row.account?.companyEntityId ??
+      row.execution?.companyEntityIdSnapshot ??
+      row.advance.payerCompanyEntityId;
     return {
       projectId: row.advance.projectId,
       sourceType: this.sourceType,
@@ -505,7 +519,7 @@ export class TemporaryContractAdvanceOperatingSourceAdapter implements Operating
         temporaryAdvanceId: row.advance.id,
         refundId: row.id,
         executionId: row.executionId,
-        companyEntityId: row.advance.payerCompanyEntityId,
+        companyEntityId,
         counterpartySubjectId: this.counterpartySubjectId(row.advance),
         payeeNameSnapshot: row.advance.payeeNameSnapshot,
         voucherFileId: row.voucherFileId,

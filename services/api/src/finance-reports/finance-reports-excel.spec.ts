@@ -33,16 +33,22 @@ describe("finance-reports-excel", () => {
       generatedAt: fixedNow.toISOString(),
       summary: {
         counterpartyCount: 1,
+        totalProjectCount: 2,
         totalContractAmountYuan: "120000.00",
         totalSettledYuan: "80000.50",
         totalRetentionWithheldYuan: "4000.00",
         totalPayableYuan: "76000.50",
+        totalPaidCashYuan: "40000.25",
+        totalPaidLoanOffsetYuan: "10000.00",
         totalPaidYuan: "50000.25",
         totalUnpaidPayableYuan: "26000.25",
+        totalTempAdvanceOpenYuan: "3000.00",
+        totalProcurementUnpaidYuan: "4500.00",
         totalLegacyDebtOffsetYuan: "5000.00",
         totalSpotBalanceYuan: "1200.00",
         totalOutboundLoanReceivableYuan: "10000.00",
         totalInboundAdvancePayableYuan: "0.00",
+        totalInvoicedYuan: "30000.00",
         totalUninvoicedYuan: "20000.25"
       },
       rows: [
@@ -59,6 +65,8 @@ describe("finance-reports-excel", () => {
           paidLoanOffsetYuan: "10000.00",
           paidTotalYuan: "50000.25",
           unpaidPayableYuan: "26000.25",
+          tempAdvanceOpenYuan: "3000.00",
+          procurementUnpaidYuan: "4500.00",
           legacyDebtOffsetYuan: "5000.00",
           spotSupplierBalanceYuan: "1200.00",
           outboundLoanReceivableYuan: "10000.00",
@@ -89,6 +97,9 @@ describe("finance-reports-excel", () => {
     expect(sheet!.getRow(1).getCell(7).value).toBe("应付款总额（元）");
     expect(sheet!.getRow(1).getCell(10).value).toBe("累计已付合计（元）");
     expect(sheet!.getRow(1).getCell(11).value).toBe("应付未付（元）");
+    expect(sheet!.getRow(1).getCell(12).value).toBe("待补合同暂付款（元）");
+    expect(sheet!.getRow(1).getCell(13).value).toBe("采购应付未付（元）");
+    expect(sheet!.getRow(1).getCell(15).value).toBe("供应商多付预存余额（元）");
 
     // Money cells stored as real numeric with #,##0.00
     const settledCell = sheet!.getRow(2).getCell(5);
@@ -98,15 +109,23 @@ describe("finance-reports-excel", () => {
     expect(sheet!.getRow(2).getCell(7).value).toBe(76000.5);
     expect(sheet!.getRow(2).getCell(10).value).toBe(50000.25);
     expect(sheet!.getRow(2).getCell(11).value).toBe(26000.25);
+    expect(sheet!.getRow(2).getCell(12).value).toBe(3000);
+    expect(sheet!.getRow(2).getCell(13).value).toBe(4500);
 
-    // Summary row reconciles: settled - retention = payable; payable - paid = unpaid
+    // Summary row fills ALL previously blank columns (projectCount, paidCash, paidLoanOffset, invoiced) + new columns
     const totalRow = sheet!.getRow(3);
     expect(totalRow.getCell(1).value).toBe("合计（共 1 家单位）");
+    expect(totalRow.getCell(2).value).toBe(2);
     expect(totalRow.getCell(5).value).toBe(80000.5);
     expect(totalRow.getCell(6).value).toBe(4000);
     expect(totalRow.getCell(7).value).toBe(76000.5);
+    expect(totalRow.getCell(8).value).toBe(40000.25);
+    expect(totalRow.getCell(9).value).toBe(10000);
     expect(totalRow.getCell(10).value).toBe(50000.25);
     expect(totalRow.getCell(11).value).toBe(26000.25);
+    expect(totalRow.getCell(12).value).toBe(3000);
+    expect(totalRow.getCell(13).value).toBe(4500);
+    expect(totalRow.getCell(18).value).toBe(30000);
   });
 
   it("derives retention and payable columns accurately when optional fields are omitted", async () => {
@@ -118,10 +137,13 @@ describe("finance-reports-excel", () => {
         totalSettledYuan: "150000.00",
         totalPaidYuan: "100000.00",
         totalUnpaidPayableYuan: "42000.00",
+        totalTempAdvanceOpenYuan: "0.00",
+        totalProcurementUnpaidYuan: "0.00",
         totalLegacyDebtOffsetYuan: "0.00",
         totalSpotBalanceYuan: "0.00",
         totalOutboundLoanReceivableYuan: "0.00",
         totalInboundAdvancePayableYuan: "0.00",
+        totalInvoicedYuan: "100000.00",
         totalUninvoicedYuan: "0.00"
       },
       rows: [
@@ -137,6 +159,8 @@ describe("finance-reports-excel", () => {
           paidLoanOffsetYuan: "0.00",
           paidTotalYuan: "60000.00",
           unpaidPayableYuan: "32000.00",
+          tempAdvanceOpenYuan: "0.00",
+          procurementUnpaidYuan: "0.00",
           legacyDebtOffsetYuan: "0.00",
           spotSupplierBalanceYuan: "0.00",
           outboundLoanReceivableYuan: "0.00",
@@ -156,6 +180,8 @@ describe("finance-reports-excel", () => {
           paidLoanOffsetYuan: "0.00",
           paidTotalYuan: "40000.00",
           unpaidPayableYuan: "10000.00",
+          tempAdvanceOpenYuan: "0.00",
+          procurementUnpaidYuan: "0.00",
           legacyDebtOffsetYuan: "0.00",
           spotSupplierBalanceYuan: "0.00",
           outboundLoanReceivableYuan: "0.00",
@@ -179,20 +205,33 @@ describe("finance-reports-excel", () => {
     expect(sheet.getRow(4).getCell(7).value).toBe(142000);
   });
 
-  it("builds projects-overview workbook with frozen header and numeric amounts", async () => {
+  it("builds projects-overview workbook with frozen header, numeric amounts, and complete totals row", async () => {
     const report: ProjectsOverviewReportResponse = {
       generatedAt: fixedNow.toISOString(),
       summary: {
         projectCount: 1,
+        incompleteProjectCount: 0,
+        costIncompleteCount: 0,
+        profitIncompleteCount: 0,
+        payableIncompleteCount: 0,
+        totalOwnerContractAmountYuan: "1000000.00",
         totalOwnerIncomeYuan: "500000.00",
         totalNonOperatingIncomeYuan: "3000.00",
         totalConfirmedCostYuan: "410000.00",
+        totalLegacyDebtOffsetYuan: "12000.00",
         totalOperatingProfitYuan: "93000.00",
         totalOwnerReceivedYuan: "450000.00",
         totalAffiliateRetainedYuan: "20000.00",
         totalExternalPaidYuan: "380000.00",
         totalUnpaidPayableYuan: "30000.00",
-        totalInternalBankNetPositionYuan: "50000.00"
+        totalInternalBankOpeningAttributedYuan: "0.00",
+        totalInternalBankInflowYuan: "430000.00",
+        totalInternalBankOutflowYuan: "380000.00",
+        totalInternalBankNetPositionYuan: "50000.00",
+        totalNecessaryExpenseReserveYuan: "5000.00",
+        totalProjectDisputedFundsYuan: "0.00",
+        totalConstructionEnterpriseFrozenYuan: "0.00",
+        totalLockedFundsYuan: "5000.00"
       },
       rows: [
         {
@@ -207,14 +246,19 @@ describe("finance-reports-excel", () => {
           confirmedCostYuan: "410000.00",
           legacyDebtOffsetYuan: "12000.00",
           operatingProfitYuan: "93000.00",
-          grossMarginPercent: "18.60%",
+          grossMarginPercent: "18.00%",
           ownerReceivedYuan: "450000.00",
           affiliateRetainedYuan: "20000.00",
           externalPaidYuan: "380000.00",
           unpaidPayableYuan: "30000.00",
+          internalBankOpeningAttributedYuan: "0.00",
           internalBankInflowYuan: "430000.00",
           internalBankOutflowYuan: "380000.00",
           internalBankNetPositionYuan: "50000.00",
+          necessaryExpenseReserveYuan: "5000.00",
+          projectDisputedFundsYuan: "0.00",
+          constructionEnterpriseFrozenYuan: "0.00",
+          totalLockedFundsYuan: "5000.00",
           dataIncomplete: false
         }
       ]
@@ -230,7 +274,16 @@ describe("finance-reports-excel", () => {
     expect(sheet!.getRow(2).getCell(1).value).toBe("'+CMD|PROJ1");
     expect(sheet!.getRow(2).getCell(9).value).toBe(93000);
     expect(sheet!.getRow(2).getCell(9).numFmt).toBe(FUND_ACCOUNT_LEDGER_MONEY_FORMAT);
-    expect(sheet!.getRow(3).getCell(9).value).toBe(93000);
+    // Totals row fills previously blank columns (ownerContract, legacyDebtOffset, lockedFunds, opening, inflow, outflow)
+    const totalRow = sheet!.getRow(3);
+    expect(totalRow.getCell(4).value).toBe(1000000);
+    expect(totalRow.getCell(8).value).toBe(12000);
+    expect(totalRow.getCell(9).value).toBe(93000);
+    expect(totalRow.getCell(15).value).toBe(5000);
+    expect(totalRow.getCell(16).value).toBe(0);
+    expect(totalRow.getCell(17).value).toBe(430000);
+    expect(totalRow.getCell(18).value).toBe(380000);
+    expect(totalRow.getCell(19).value).toBe(50000);
   });
 
   it("builds companies-matrix workbook with TWO worksheets (主体分账汇总 + 法人往来矩阵)", async () => {
@@ -243,12 +296,14 @@ describe("finance-reports-excel", () => {
           registeredBalanceYuan: "250000.00",
           asOfDate: "2026-12-17",
           confirmedRevenueYuan: "600000.00",
+          nonOperatingIncomeYuan: "1000.00",
           confirmedCostYuan: "480000.00",
-          operatingProfitYuan: "120000.00",
+          operatingProfitYuan: "121000.00",
           unpaidPayableYuan: "40000.00",
           invoicedYuan: "450000.00",
           uninvoicedYuan: "30000.00",
-          netInterCompanyReceivableYuan: "15000.00"
+          netInterCompanyReceivableYuan: "15000.00",
+          dataIncomplete: false
         },
         {
           companyId: "c2",
@@ -256,12 +311,14 @@ describe("finance-reports-excel", () => {
           registeredBalanceYuan: null,
           asOfDate: null,
           confirmedRevenueYuan: "0.00",
+          nonOperatingIncomeYuan: "0.00",
           confirmedCostYuan: "100000.00",
           operatingProfitYuan: "-100000.00",
           unpaidPayableYuan: "20000.00",
           invoicedYuan: "80000.00",
           uninvoicedYuan: "20000.00",
-          netInterCompanyReceivableYuan: "-15000.00"
+          netInterCompanyReceivableYuan: "-15000.00",
+          dataIncomplete: false
         }
       ],
       matrix: [
@@ -273,6 +330,7 @@ describe("finance-reports-excel", () => {
           transferLoanYuan: "10000.00",
           proxyPaymentYuan: "3000.00",
           outboundLoanOffsetYuan: "2000.00",
+          companyAdvanceYuan: "0.00",
           totalDebtYuan: "15000.00"
         }
       ],
@@ -305,13 +363,14 @@ describe("finance-reports-excel", () => {
     expect(s1.getRow(2).getCell(1).value).toBe("'@甲公司");
     expect(s1.getRow(2).getCell(2).value).toBe(250000);
     expect(s1.getRow(2).getCell(2).numFmt).toBe(FUND_ACCOUNT_LEDGER_MONEY_FORMAT);
+    expect(s1.getRow(2).getCell(5).value).toBe(1000); // nonOperatingIncomeYuan
     expect(s1.getRow(3).getCell(2).value).toBeNull();
 
     const s2 = wb.getWorksheet(COMPANIES_MATRIX_SHEET_NAME)!;
     expect(s2.views[0]).toMatchObject({ state: "frozen", ySplit: 1 });
-    expect(s2.getRow(2).getCell(7).value).toBe(15000);
+    expect(s2.getRow(2).getCell(8).value).toBe(15000);
     expect(s2.getRow(3).getCell(1).value).toBe("两两轧差净欠");
-    expect(s2.getRow(3).getCell(7).value).toBe(15000);
+    expect(s2.getRow(3).getCell(8).value).toBe(15000);
   });
 
   it("builds company-overhead workbook with monthly summary and item detail sheets", async () => {

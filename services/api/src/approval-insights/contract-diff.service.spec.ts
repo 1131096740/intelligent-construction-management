@@ -192,6 +192,26 @@ describe("ContractDiffService", () => {
     expect(diff.amountDeltaPercent).toBe(10);
     expect(diff.signedChangeDiffs).toHaveLength(1);
     expect(diff.fieldDiffs.find((f) => f.key === "paymentTerms")?.changed).toBe(true);
+
+    // Negative signed-change delta must format as "-¥100.00" (not "¥-100.00")
+    prisma.contractSignedChange.findMany.mockResolvedValueOnce([
+      {
+        id: "sc-neg-1",
+        sequenceNo: 2,
+        status: "approved",
+        summary: "线下补充核减 100 元",
+        paymentAgreementText: "月结 75%",
+        amountDeltaYuan: { toString: () => "-100.00" },
+        precedingAmountYuan: { toString: () => "550000.00" },
+        effectiveAmountYuan: { toString: () => "549900.00" },
+        baseVersionId: "v-1",
+        createdAt: new Date("2026-11-16T00:00:00Z")
+      }
+    ]);
+    const negDiff = await service.getContractDiff("user-1", "c-2");
+    const amountField = negDiff.fieldDiffs.find((f) => f.key === "amount");
+    expect(amountField?.deltaText).toMatch(/^-¥100\.00/);
+    expect(amountField?.deltaText).not.toContain("¥-");
   });
 
   it("rejects unauthorized project access and ordinary project members without full contract read RBAC", async () => {

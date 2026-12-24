@@ -885,11 +885,30 @@ export function parseStayedMinutes(value: string | null | undefined): number {
 
 export function parseAmountRiskValue(value: string | null | undefined): number | null {
   if (!value) return null;
-  const cleaned = value.replace(/,/g, "");
-  const match = /-?\d+(?:\.\d+)?/u.exec(cleaned);
-  if (!match) return null;
-  const amount = Number(match[0]);
-  return Number.isFinite(amount) ? amount : null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  const cleaned = trimmed.replace(/,/g, "");
+  // 仅解析带明确货币符号（¥/￥）、货币单位（元/万元）或纯货币数字格式，严禁把「共 15 条」「第 2 次修订」等计数文本误判为金额。
+  const symbolMatch = /([+-]?)\s*[¥￥]\s*([+-]?\d+(?:\.\d+)?)\s*(万(?:元)?)?/u.exec(cleaned);
+  if (symbolMatch) {
+    const signPrefix = symbolMatch[1] === "-" && !symbolMatch[2].startsWith("-") ? -1 : 1;
+    const base = Number(symbolMatch[2]);
+    if (!Number.isFinite(base)) return null;
+    const multiplier = symbolMatch[3] ? 10000 : 1;
+    return signPrefix * base * multiplier;
+  }
+  const unitMatch = /([+-]?\d+(?:\.\d+)?)\s*(万元|万|元)/u.exec(cleaned);
+  if (unitMatch) {
+    const base = Number(unitMatch[1]);
+    if (!Number.isFinite(base)) return null;
+    const multiplier = unitMatch[2].startsWith("万") ? 10000 : 1;
+    return base * multiplier;
+  }
+  if (/^[+-]?\d+(?:\.\d{1,4})?$/u.test(cleaned)) {
+    const amount = Number(cleaned);
+    return Number.isFinite(amount) ? amount : null;
+  }
+  return null;
 }
 
 function undatedUrgencyRank(row: HomeWorkItemRow): number {

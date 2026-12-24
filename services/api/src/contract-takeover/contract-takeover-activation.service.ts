@@ -383,17 +383,25 @@ export class ContractTakeoverActivationService {
       });
     }
 
+    const historicalAdvancePaidCents =
+      excessTreatment === "historical_advance" && !upwardDraft
+        ? allocation.excessAllocatedCents
+        : 0n;
+    // NONE 级完整接管的 historicalPaidCents 包含逐笔划分的预付款（与 historicalAdvancePaymentBasis 一致）；
+    // A/B/C 级接管与简易接管统一将 historicalPaidCents 与 historicalAdvancePaidCents 分列，避免读端双计预付款。
+    const historicalPaidCents =
+      takeover.takeoverLevel === "NONE"
+        ? allocation.totalPaidCents
+        : allocation.totalPaidCents - historicalAdvancePaidCents;
+
     const activated = await tx.contractTakeover.updateMany({
       where: { id: takeoverId, activatedAt: null },
       data: {
         takeoverStatus: "confirmed",
         confirmedByUserId: actorUserId,
         confirmedAt: activatedAt,
-        historicalPaidCents: allocation.totalPaidCents,
-        historicalAdvancePaidCents:
-          excessTreatment === "historical_advance" && !upwardDraft
-            ? allocation.excessAllocatedCents
-            : 0n,
+        historicalPaidCents,
+        historicalAdvancePaidCents,
         historicalBalanceConfirmedByUserId: actorUserId,
         historicalBalanceConfirmedAt: activatedAt,
         activationIdempotencyKey: idempotencyKey,

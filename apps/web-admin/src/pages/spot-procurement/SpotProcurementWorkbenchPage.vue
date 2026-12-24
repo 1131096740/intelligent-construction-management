@@ -1171,6 +1171,13 @@ watch(
 watch(tablePrefs.storageKey, () => {
   lastEffectiveSort = tableSort.value ? { ...tableSort.value } : { ...DEFAULT_SPOT_SORT };
 });
+function spotMergedReimbursementCount(row: SpotProcurementListItemReadModel): number {
+  const extended = row as SpotProcurementListItemReadModel & {
+    mergedReimbursements?: unknown[];
+  };
+  return extended.mergedReimbursements?.length ?? 0;
+}
+
 onMounted(() => {
   void Promise.all([loadReferenceData(), loadWorkbench(listMeta.value.page)]);
 });
@@ -1436,10 +1443,10 @@ onMounted(() => {
             <template #fulfillment="{ row }">
               <div class="two-line-cell">
                 <span v-if="row.mergedReimbursement && (row.mergedReimbursement.isMergedReimbursement || row.mergedReimbursement.linkedProcurementCount > 1)">
-                  合并整单 ¥{{ centsTextToYuanText(row.mergedReimbursement.totalAmountCents) }}（{{ row.mergedReimbursement.linkedProcurementCount }}张）
+                  合并整单 ¥{{ centsTextToYuanText(row.mergedReimbursement.totalAmountCents) }}（{{ row.mergedReimbursement.linkedProcurementCount }}张）{{ spotMergedReimbursementCount(row) > 1 ? ` · 共${spotMergedReimbursementCount(row)}笔报销` : "" }}
                 </span>
                 <span v-else-if="row.mergedReimbursement">
-                  已关联报销 {{ row.mergedReimbursement.claimCode }}
+                  已关联报销 {{ row.mergedReimbursement.claimCode }}{{ spotMergedReimbursementCount(row) > 1 ? ` 等${spotMergedReimbursementCount(row)}笔` : "" }}
                 </span>
                 <span v-else-if="row.requestProtocolVersion === 2 && row.status === 'approved_in_progress'">
                   {{ row.purchaseTask?.canHandle ? "已批待付款/办理" : "审批已通过，办理中" }}

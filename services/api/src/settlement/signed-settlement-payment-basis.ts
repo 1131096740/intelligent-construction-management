@@ -14,6 +14,13 @@ export interface ConfirmedPaymentSettlement {
   id: string;
   number: string;
   amountYuan: string;
+  settlementCategory?: string | null;
+  grossAmountYuan?: string | null;
+  deductionAmountYuan?: string | null;
+  retentionWithheldYuan?: string | null;
+  retentionReleasedYuan?: string | null;
+  payableAmountYuan?: string | null;
+  accountingNote?: string | null;
   confirmedAt: Date;
   confirmationNo: string | null;
   source: "signed_registration" | "legacy";
@@ -36,6 +43,8 @@ export function orderConfirmedPaymentSettlements(rows: ConfirmedPaymentSettlemen
 
 export function signedSettlementPaymentBalance(input: {
   confirmedYuan: string;
+  retentionWithheldYuan?: string;
+  payableYuan?: string;
   recordedPaidCents: bigint;
   proxyPaidCents: bigint;
   historicalOutstandingCents: bigint;
@@ -64,8 +73,23 @@ export function signedSettlementPaymentBalance(input: {
     ) +
     (input.convertedTempAdvanceCents ?? 0n) +
     historicalAdvance.netAdvanceCents;
+  const confirmedDecimal = new decimal(input.confirmedYuan);
+  const retentionDecimal =
+    input.retentionWithheldYuan !== undefined
+      ? new decimal(input.retentionWithheldYuan)
+      : input.payableYuan !== undefined
+        ? confirmedDecimal.minus(new decimal(input.payableYuan))
+        : new decimal(0);
+  const payableDecimal =
+    input.payableYuan !== undefined
+      ? new decimal(input.payableYuan)
+      : confirmedDecimal.minus(retentionDecimal);
+  const confirmedCents = settlementAmountYuanToCents(confirmedDecimal);
+  const payableCents = settlementAmountYuanToCents(payableDecimal);
+  const retentionWithheldCents = confirmedCents - payableCents;
   const capacity = calculateSignedSettlementPaymentCapacity({
-    confirmedCents: settlementAmountYuanToCents(new decimal(input.confirmedYuan)),
+    confirmedCents,
+    retentionWithheldCents,
     paidCents: input.recordedPaidCents + historicalAdvance.advanceOutsidePaidTotalCents,
     advancePaidCents,
     outstandingCents: centsCapacity.outstandingPaymentCents,
@@ -73,12 +97,14 @@ export function signedSettlementPaymentBalance(input: {
     historicalOutstandingCents: input.historicalOutstandingCents
   });
   const settledAtPaymentPrecision = capacity.netPaidCents > 0n
-    && capacity.netPaidCents === capacity.confirmedCents
+    && capacity.netPaidCents === capacity.payableCents
     && capacity.rawRemainingCents === 0n;
   const unoccupiedYuan = settledAtPaymentPrecision
     ? "0.0000"
-    : new decimal(input.confirmedYuan).minus(new decimal(capacity.occupiedCents.toString()).div(100)).toFixed(4);
+    : payableDecimal.minus(new decimal(capacity.occupiedCents.toString()).div(100)).toFixed(4);
   return {
+    retentionWithheldYuan: retentionDecimal.toFixed(4),
+    payableYuan: payableDecimal.toFixed(4),
     recordedPaidYuan: new decimal(capacity.netPaidCents.toString()).div(100).toFixed(4),
     outstandingYuan: new decimal((capacity.outstandingCents + input.historicalOutstandingCents).toString()).div(100).toFixed(4),
     unoccupiedYuan,
@@ -92,14 +118,35 @@ export function signedSettlementPaymentBalance(input: {
   };
 }
 
-export async function loadDownstreamPaymentBasis(tx: Prisma.TransactionClient, projectId: string, contractId: string, contractVersionId: string, confirmedYuan: string, includeAttachments: boolean) {
+export async function loadDownstreamPaymentBasis(
+  tx: Prisma.TransactionClient,
+  projectId: string,
+  contractId: string,
+  contractVersionId: string,
+  confirmedYuan: string,
+  includeAttachments: boolean,
+  projectionRetention?: { retentionWithheldYuan?: string; payableYuan?: string }
+) {
   const [legacy, archive, requests, history, version, terms] = await Promise.all([
     tx.settlement.findMany({ where: { projectId, contractId, status: { in: [...CONTRACT_DUE_PAYMENT_SETTLEMENT_STATUSES] } },
       select: { id: true, code: true, amountCents: true, sourceType: true, sourceTakeoverId: true } }),
     includeAttachments ? tx.contractArchiveFile.findFirst({ where: { contractVersionId, status: "confirmed", confirmedAt: { not: null } },
       orderBy: [{ confirmedAt: "desc" }, { id: "desc" }], select: { id: true, fileId: true } }) : null,
-    tx.paymentRequest.findMany({ where: { projectId, contractId },
-      select: { sourceType: true, status: true, requestedAmountCents: true, approvedAmountCents: true, paidAmountCents: true } }),
+    tx.paymentRequest.findMany({
+      where: {
+        projectId,
+        contractId,
+        status: { notIn: ["rejected", "withdrawn", "voided", "abandoned"] }
+      },
+      select: {
+        sourceType: true,
+        status: true,
+        requestedAmountCents: true,
+        approvedAmountCents: true,
+        paidAmountCents: true,
+        remainingWithdrawnCents: true
+      }
+    }),
     tx.contractTakeover.findMany({ where: { projectId, contractId, takeoverStatus: "confirmed", historicalBalanceConfirmedAt: { not: null } }, take: 2,
       select: { takeoverLevel: true, historicalPaidCents: true, historicalProxyPaidCents: true,
         historicalAdvancePaidCents: true, historicalAdvanceDeductedCents: true,
@@ -147,14 +194,31 @@ export async function loadDownstreamPaymentBasis(tx: Prisma.TransactionClient, p
     convertedTempAdvanceCents +
     (opening?.historicalPaidCents ?? 0n);
   const proxyPaidCents = (priorProxy._sum.amountCents ?? 0n) + proxyBySource + (opening?.historicalProxyPaidCents ?? 0n);
+  const hasProjectionRetention =
+    projectionRetention?.retentionWithheldYuan !== undefined ||
+    projectionRetention?.payableYuan !== undefined;
   const withheld = (opening?.historicalRetentionWithheldCents ?? 0n) - (opening?.historicalRetentionReleasedCents ?? 0n);
+  // When projectionRetention is provided from jg_signed_settlement_confirmed_projection_v1,
+  // historical takeover retention is already folded into retentionWithheldYuan/payableYuan;
+  // avoid deducting it a second time inside historicalOutstandingCents.
+  const historicalRetentionOccupancyCents = hasProjectionRetention ? 0n : (withheld > 0n ? withheld : 0n);
   const historicalOutstandingCents = (opening?.historicalApprovalPendingPaymentCents ?? 0n) +
-    (opening?.historicalApprovedPendingPaymentCents ?? 0n) + (withheld > 0n ? withheld : 0n) +
+    (opening?.historicalApprovedPendingPaymentCents ?? 0n) + historicalRetentionOccupancyCents +
     (opening?.otherConfirmedOccupancyCents ?? 0n);
   return {
     legacyConfirmed,
     contractAttachmentIds: contractEvidence.length ? contractEvidence.map(row => row.fileId) : archive?.fileId ? [archive.fileId] : [],
     paymentAgreementText: resolveContractPaymentAgreementText(version, terms) ?? terms?.originalText ?? null,
-    capacity: signedSettlementPaymentBalance({ confirmedYuan, recordedPaidCents, proxyPaidCents, historicalOutstandingCents, requests, opening, convertedTempAdvanceCents })
+    capacity: signedSettlementPaymentBalance({
+      confirmedYuan,
+      retentionWithheldYuan: projectionRetention?.retentionWithheldYuan,
+      payableYuan: projectionRetention?.payableYuan,
+      recordedPaidCents,
+      proxyPaidCents,
+      historicalOutstandingCents,
+      requests,
+      opening,
+      convertedTempAdvanceCents
+    })
   };
 }

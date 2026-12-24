@@ -1582,7 +1582,12 @@ onMounted(() => {
                     <span>{{ origin.occurredOn }} · {{ origin.projectName || "公司层面" }} · {{ origin.accountName || "资金账户" }}</span>
                   </div>
                   <div class="loan-ledger__expanded-numbers">
-                    <span class="jg-money">原借入 {{ formatLoanLedgerYuan(origin.principalYuan) }}</span>
+                    <span class="jg-money">
+                      原借入 {{ formatLoanLedgerYuan(origin.effectivePrincipalYuan) }}
+                      <template v-if="isPositiveYuan(origin.historicalRepaidYuan)">
+                        （原额 {{ formatLoanLedgerYuan(origin.originalAmountYuan) }} · 期初已还 {{ formatLoanLedgerYuan(origin.historicalRepaidYuan) }}）
+                      </template>
+                    </span>
                     <span class="jg-money">剩余 {{ formatLoanLedgerYuan(origin.remainingPrincipalYuan) }}</span>
                     <JgBusinessRecordLink
                       :to="origin.detailRoute"
@@ -1785,7 +1790,12 @@ onMounted(() => {
                         <span>{{ origin.occurredOn }} · {{ origin.projectName || "公司层面" }} · {{ origin.accountName || "资金账户" }}</span>
                       </div>
                       <div class="loan-ledger__expanded-numbers">
-                        <span class="jg-money">原垫资 {{ formatLoanLedgerYuan(origin.principalYuan) }}</span>
+                        <span class="jg-money">
+                          原垫资 {{ formatLoanLedgerYuan(origin.effectivePrincipalYuan) }}
+                          <template v-if="isPositiveYuan(origin.historicalRepaidYuan)">
+                            （原额 {{ formatLoanLedgerYuan(origin.originalAmountYuan) }} · 期初已还 {{ formatLoanLedgerYuan(origin.historicalRepaidYuan) }}）
+                          </template>
+                        </span>
                         <span class="jg-money">剩余 {{ formatLoanLedgerYuan(origin.remainingPrincipalYuan) }}</span>
                         <JgBusinessRecordLink
                           :to="origin.detailRoute"

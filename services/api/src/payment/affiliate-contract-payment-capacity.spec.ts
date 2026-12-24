@@ -279,4 +279,51 @@ describe("affiliate-contract-payment-capacity", () => {
       })
     ).rejects.toThrow(NotFoundException);
   });
+
+  it("deducts unreleased retention on outside_fact signed settlements from affiliate payment capacity", async () => {
+    const tx = createMockTx({
+      contractFacts: [
+        {
+          id: "fact-ret-1",
+          ledgerId: "ledger-ret-1",
+          projectId: "proj-1",
+          entryKind: "original",
+          effectDirection: "increase",
+          contractType: "material_purchase",
+          externalContractReference: "BW-RET-001",
+          counterpartyName: "建材供应商",
+          affiliateNameSnapshot: "施工企业甲",
+          sourceMode: "approved_new_contract",
+          approvalApplicationId: "app-1",
+          amountNature: "fixed",
+          amountCents: 100_000_00n
+        }
+      ],
+      signedSettlements: [
+        {
+          id: "ss-ret-1",
+          number: "JS-OUT-RET-01",
+          amountYuan: new Prisma.Decimal("50000.0000"),
+          retentionWithheldYuan: new Prisma.Decimal("2500.0000"),
+          retentionReleasedYuan: new Prisma.Decimal("500.0000"),
+          payableAmountYuan: null,
+          confirmationNo: 1n,
+          reviewedAt: new Date("2026-12-20T00:00:00Z")
+        }
+      ],
+      paymentFacts: [{ amountCents: 10_000_00n, effectDirection: "increase" }]
+    });
+
+    const snapshot = await loadAffiliateContractPaymentCapacity(tx, {
+      projectId: "proj-1",
+      affiliateContractLedgerId: "ledger-ret-1"
+    });
+    // Gross settled = 50,000; net retention = 2,000; payable = 48,000; paid = 10,000 => remaining = 38,000
+    expect(snapshot.totalConfirmedSettledCents).toBe(50_000_00n);
+    expect(snapshot.confirmedSignedRetentionWithheldCents).toBe(2_000_00n);
+    expect(snapshot.totalConfirmedPayableCents).toBe(48_000_00n);
+    expect(snapshot.remainingSettlementPayableCents).toBe(38_000_00n);
+    expect(() => assertAffiliateSettlementPaymentCapacity(snapshot, 38_000_00n)).not.toThrow();
+    expect(() => assertAffiliateSettlementPaymentCapacity(snapshot, 38_000_01n)).toThrow("已扣留质保金");
+  });
 });

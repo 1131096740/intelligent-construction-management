@@ -186,6 +186,52 @@ describe("project-operating-metrics pure calculations", () => {
     expect(waterfall.paidPct + waterfall.lockedPct + waterfall.freePct).toBe(100);
   });
 
+  it("includes all 8 cash-ceiling locked deductions in buildCashWaterfall and buildCockpitHeroKpis", () => {
+    const overview = {
+      cash: {
+        actualPaidCents: "20000",
+        availableFundsCents: "10000",
+        actualReceiptsCents: "100000"
+      },
+      business: {
+        grossProfitCents: "50000",
+        operatingIncomeCents: "100000",
+        operatingCostCents: "50000"
+      },
+      operatingProjection: {
+        operating: {
+          payableCents: "15000",
+          nonOperatingIncomeCents: "0"
+        },
+        actualFunds: {
+          companyAdvanceForProjectCents: "10000"
+        },
+        restrictions: {
+          necessaryExpenseReserveCents: "10000",
+          projectDisputedFundsCents: "5000",
+          estimatedClearingExpenseCents: "5000",
+          constructionEnterpriseFrozenFundsCents: "12000",
+          openUncoveredReconciliationCents: "8000",
+          temporaryProfitDistributionCents: "5000"
+        },
+        distribution: {
+          currentDistributableProfitCents: "10000"
+        }
+      }
+    } as unknown as ProjectOperatingOverviewReadModel;
+
+    // Locked = 10000 + 5000 + 5000 + 12000 + 8000 + 10000 + 15000 + 5000 = 70000 (¥700.00)
+    const waterfall = buildCashWaterfall(overview);
+    expect(waterfall.lockedLabel).toBe("¥700.00");
+    expect(waterfall.total).toBe(100000);
+    expect(waterfall.paidPct).toBe(20);
+    expect(waterfall.lockedPct).toBe(70);
+    expect(waterfall.freePct).toBe(10);
+
+    const kpis = buildCockpitHeroKpis(overview);
+    expect(kpis[2]?.meta).toContain("¥700.00");
+  });
+
   it("builds evidence and executive summary items cleanly", () => {
     const overview = {
       operatingProjection: {
@@ -227,6 +273,36 @@ describe("project-operating-metrics pure calculations", () => {
     expect(execItems).toContainEqual({ label: "当前经营盈亏", value: "¥800.00" });
     expect(execItems).toContainEqual({ label: "项目净现金头寸", value: "¥550.00" });
     expect(execItems).toContainEqual({ label: "数据缺口", value: "1 项" });
+
+    // V2 decimal project: *Cents are null, *Yuan carry exact values -> must NOT render "—"
+    const v2ExecItems = buildExecutiveSummaryItems({
+      rows: [],
+      summary: {
+        projectCount: 1,
+        contractAmountCents: null,
+        contractAmountYuan: "500000.1234",
+        knownContractAmountYuan: "500000.1234",
+        unknownContractCount: 0,
+        confirmedIncomeCents: null,
+        confirmedIncomeYuan: "123456.7890",
+        confirmedCostCents: null,
+        confirmedCostYuan: "80000.2500",
+        currentOperatingProfitCents: null,
+        currentOperatingProfitYuan: "43456.5390",
+        netProjectCashPositionCents: "4000000",
+        settlementAmountCents: null,
+        payableAmountCents: "1500000",
+        actualReceiptsCents: "10000000",
+        supplierRefundsCents: null,
+        actualPaidCents: "6000000",
+        approvedPendingPaymentCents: null,
+        availableFundsCents: "2500000",
+        dataGapCount: 0
+      }
+    });
+    expect(v2ExecItems).toContainEqual({ label: "已确认收入", value: "¥123,456.7890" });
+    expect(v2ExecItems).toContainEqual({ label: "已确认成本", value: "¥80,000.25" });
+    expect(v2ExecItems).toContainEqual({ label: "当前经营盈亏", value: "¥43,456.5390" });
   });
 
   it("validates yuan parsing, upstream status labels, and expense confirm facts", () => {

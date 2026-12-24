@@ -283,8 +283,15 @@ const statusTone = computed<"default" | "primary" | "warning" | "danger" | "succ
   return "default";
 });
 
+type GeneralProcurementSettlementSummaryExtended = GeneralProcurementSettlementSummary & {
+  reimbursementPaidAmountCents?: string;
+  mergedReimbursementCount?: number;
+  mergedReimbursementTotalAmountCents?: string;
+  mergedReimbursementPaidAmountCents?: string;
+};
+
 type GeneralProcurementDetailWithSettlement = ProcurementDetail & {
-  settlementSummary?: GeneralProcurementSettlementSummary;
+  settlementSummary?: GeneralProcurementSettlementSummaryExtended;
   nextStepLabel?: string | null;
   nextStepNote?: string | null;
 };
@@ -302,7 +309,7 @@ const detailWithSettlement = computed<GeneralProcurementDetailWithSettlement | u
   detail.value as GeneralProcurementDetailWithSettlement | undefined
 );
 
-const generalSettlementSummary = computed<GeneralProcurementSettlementSummary | null>(() => {
+const generalSettlementSummary = computed<GeneralProcurementSettlementSummaryExtended | null>(() => {
   const row = detailWithSettlement.value;
   if (!row) return null;
 
@@ -311,14 +318,36 @@ const generalSettlementSummary = computed<GeneralProcurementSettlementSummary | 
   let fallbackDraftReimbursementCount = 0;
   let fallbackDraftAmount = 0n;
   for (const item of draftPayments) {
+    const isMerged = Boolean(item.isMergedReimbursement) || (item.linkedProcurementCount ?? 1) > 1;
     if (item.claimType === "reimbursement") {
       fallbackDraftReimbursementCount += 1;
     } else {
       fallbackDraftPaymentCount += 1;
     }
-    fallbackDraftAmount += parseGeneralSafeCents(item.requestedAmountCents);
+    if (!isMerged) {
+      fallbackDraftAmount += parseGeneralSafeCents(item.requestedAmountCents);
+    }
   }
   const fallbackDraftTotalCount = fallbackDraftPaymentCount + fallbackDraftReimbursementCount;
+
+  const activePayments = (row.payments ?? []).filter(
+    (item) => !["draft", "rejected", "voided", "withdrawn", "returned", "abandoned"].includes(item.status)
+  );
+  let fallbackSingleReimbPaid = 0n;
+  let fallbackMergedReimbCount = 0;
+  let fallbackMergedReimbTotal = 0n;
+  let fallbackMergedReimbPaid = 0n;
+  for (const item of activePayments) {
+    if (item.claimType !== "reimbursement") continue;
+    const isMerged = Boolean(item.isMergedReimbursement) || (item.linkedProcurementCount ?? 1) > 1;
+    if (isMerged) {
+      fallbackMergedReimbCount += 1;
+      fallbackMergedReimbTotal += parseGeneralSafeCents(item.requestedAmountCents);
+      fallbackMergedReimbPaid += parseGeneralSafeCents(item.fundedAmountCents);
+    } else {
+      fallbackSingleReimbPaid += parseGeneralSafeCents(item.fundedAmountCents);
+    }
+  }
 
   if (row.settlementSummary) {
     const server = row.settlementSummary;
@@ -338,6 +367,14 @@ const generalSettlementSummary = computed<GeneralProcurementSettlementSummary | 
     const draftAmountCents = server.draftAmountCents ?? fallbackDraftAmount.toString();
     return {
       ...server,
+      reimbursementPaidAmountCents:
+        server.reimbursementPaidAmountCents ?? fallbackSingleReimbPaid.toString(),
+      mergedReimbursementCount:
+        server.mergedReimbursementCount ?? fallbackMergedReimbCount,
+      mergedReimbursementTotalAmountCents:
+        server.mergedReimbursementTotalAmountCents ?? fallbackMergedReimbTotal.toString(),
+      mergedReimbursementPaidAmountCents:
+        server.mergedReimbursementPaidAmountCents ?? fallbackMergedReimbPaid.toString(),
       remainingAmountCents,
       draftPaymentCount,
       draftReimbursementCount,
@@ -346,9 +383,6 @@ const generalSettlementSummary = computed<GeneralProcurementSettlementSummary | 
     };
   }
 
-  const activePayments = (row.payments ?? []).filter(
-    (item) => !["draft", "rejected", "voided", "withdrawn", "returned", "abandoned"].includes(item.status)
-  );
   let directCount = 0;
   let directReq = 0n;
   let directPaid = 0n;
@@ -358,13 +392,18 @@ const generalSettlementSummary = computed<GeneralProcurementSettlementSummary | 
   for (const item of activePayments) {
     const req = parseGeneralSafeCents(item.requestedAmountCents);
     const paid = parseGeneralSafeCents(item.fundedAmountCents);
+    const isMerged = Boolean(item.isMergedReimbursement) || (item.linkedProcurementCount ?? 1) > 1;
     if (item.claimType === "reimbursement") {
       reimbCount += 1;
-      reimbAmount += req;
+      if (!isMerged) {
+        reimbAmount += req;
+      }
     } else {
       directCount += 1;
-      directReq += req;
-      directPaid += paid;
+      if (!isMerged) {
+        directReq += req;
+        directPaid += paid;
+      }
     }
     if (["approval_pending", "approved_pending_payment", "partially_paid", "approved_pending_disbursement", "partially_disbursed"].includes(item.status)) {
       inProgress += 1;
@@ -399,6 +438,10 @@ const generalSettlementSummary = computed<GeneralProcurementSettlementSummary | 
     directPaymentPaidAmountCents: directPaid.toString(),
     reimbursementCount: reimbCount,
     reimbursementAmountCents: reimbAmount.toString(),
+    reimbursementPaidAmountCents: fallbackSingleReimbPaid.toString(),
+    mergedReimbursementCount: fallbackMergedReimbCount,
+    mergedReimbursementTotalAmountCents: fallbackMergedReimbTotal.toString(),
+    mergedReimbursementPaidAmountCents: fallbackMergedReimbPaid.toString(),
     totalOccupiedAmountCents: totalOccupied.toString(),
     remainingAmountCents,
     draftPaymentCount: fallbackDraftPaymentCount,
@@ -410,6 +453,21 @@ const generalSettlementSummary = computed<GeneralProcurementSettlementSummary | 
     hasActiveDirectPayment: directCount > 0,
     hasActiveReimbursement: reimbCount > 0
   };
+});
+
+const generalReimbursementSummaryText = computed(() => {
+  const s = generalSettlementSummary.value;
+  if (!s) return formatCentsDisplay("0");
+  const singleCents = parseGeneralSafeCents(s.reimbursementAmountCents);
+  const mergedCount = s.mergedReimbursementCount ?? 0;
+  const mergedTotalText = formatCentsDisplay(s.mergedReimbursementTotalAmountCents ?? "0");
+  if (mergedCount > 0 && singleCents === 0n) {
+    return `多单合并报销（整单合计 ${mergedTotalText}，未拆单）`;
+  }
+  if (mergedCount > 0) {
+    return `${formatCentsDisplay(s.reimbursementAmountCents)}（另含 ${mergedCount} 笔合并整单 ${mergedTotalText}，未拆单）`;
+  }
+  return formatCentsDisplay(s.reimbursementAmountCents ?? "0");
 });
 
 function openBorrowPettyCash() {
@@ -1311,7 +1369,12 @@ onMounted(load);
           <dl class="procurement-facts procurement-facts--summary">
             <div><dt>预估金额</dt><dd class="jg-money">{{ generalSettlementSummary?.estimatedAmountCents != null ? formatCentsDisplay(generalSettlementSummary.estimatedAmountCents) : "待明确" }}</dd></div>
             <div><dt>累计直付（{{ generalSettlementSummary?.directPaymentCount ?? 0 }} 笔）</dt><dd class="jg-money">{{ formatCentsDisplay(generalSettlementSummary?.directPaymentRequestedAmountCents ?? "0") }}</dd></div>
-            <div><dt>累计报销（{{ generalSettlementSummary?.reimbursementCount ?? 0 }} 笔）</dt><dd class="jg-money">{{ formatCentsDisplay(generalSettlementSummary?.reimbursementAmountCents ?? "0") }}</dd></div>
+            <div>
+              <dt>累计报销（{{ generalSettlementSummary?.reimbursementCount ?? 0 }} 笔）</dt>
+              <dd class="jg-money">
+                {{ generalReimbursementSummaryText }}
+              </dd>
+            </div>
             <div :class="{ 'procurement-facts__warning': generalSettlementSummary?.overEstimated }"><dt>总占用额（直付 + 报销）</dt><dd class="jg-money">{{ formatCentsDisplay(generalSettlementSummary?.totalOccupiedAmountCents ?? detail.paymentSummary?.totalRequestedAmountCents ?? detail.paymentSummary?.reservedAmountCents ?? "0") }}</dd></div>
             <div><dt>累计已实付</dt><dd class="jg-money">{{ money(detail.paymentSummary?.totalPaidAmountCents ?? generalSettlementSummary?.directPaymentPaidAmountCents ?? "0") }}</dd></div>
           </dl>

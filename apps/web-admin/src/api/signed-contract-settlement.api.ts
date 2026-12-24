@@ -3,6 +3,7 @@ import type { CreatePrivateFileDownloadTicketPayload, PrivateFileDownloadTicketR
 import { extractApiErrorMessage, extractResponseRequestId } from "./error-message";
 
 export type SignedContractKind = "downstream" | "outside_fact" | "upward";
+export type SignedSettlementCategory = "progress" | "final";
 export interface SignedContractOption {
   kind: SignedContractKind;
   id: string;
@@ -16,6 +17,13 @@ export interface SignedSettlementRow {
   contractKind: SignedContractKind;
   number: string | null;
   amountYuan: string | null;
+  settlementCategory?: SignedSettlementCategory | null;
+  grossAmountYuan?: string | null;
+  deductionAmountYuan?: string | null;
+  retentionWithheldYuan?: string | null;
+  retentionReleasedYuan?: string | null;
+  payableAmountYuan?: string | null;
+  accountingNote?: string | null;
   state: "draft" | "pending_review" | "returned" | "confirmed";
   revision: number;
   reviewReason: string | null;
@@ -33,6 +41,12 @@ export interface SignedSettlementDraft {
   number: string;
   amountYuan: string;
   fileIds: string[];
+  settlementCategory?: SignedSettlementCategory | null;
+  grossAmountYuan?: string | null;
+  deductionAmountYuan?: string | null;
+  retentionWithheldYuan?: string | null;
+  accountingNote?: string | null;
+  targetProjectId?: string;
 }
 
 const endpoint = (projectId: string) => `/projects/${encodeURIComponent(projectId)}/signed-contract-settlements`;
@@ -64,7 +78,15 @@ export const fetchSignedSettlements = (projectId: string) => readSettlementJson<
 export const fetchSignedSettlementContracts = (projectId: string) => readSettlementJson<SignedContractOption[]>(`${endpoint(projectId)}/contracts`);
 export const fetchSignedSettlementOverview = (projectId: string, option: SignedContractOption) => {
   const query = new URLSearchParams({ contractKind: option.kind, contractId: option.id });
-  return readSettlementJson<{ name: string; party: string; counterparty: string; confirmedYuan: string; canRegister: boolean }>(`${endpoint(projectId)}/contract-overview?${query}`);
+  return readSettlementJson<{
+    name: string;
+    party: string;
+    counterparty: string;
+    confirmedYuan: string;
+    retentionWithheldYuan?: string;
+    payableYuan?: string;
+    canRegister: boolean;
+  }>(`${endpoint(projectId)}/contract-overview?${query}`);
 };
 
 export function uploadSignedSettlementFile(projectId: string, file: File) {
@@ -148,6 +170,13 @@ export interface ConfirmedPaymentSettlement {
   id: string;
   number: string;
   amountYuan: string;
+  settlementCategory?: SignedSettlementCategory | null;
+  grossAmountYuan?: string | null;
+  deductionAmountYuan?: string | null;
+  retentionWithheldYuan?: string | null;
+  retentionReleasedYuan?: string | null;
+  payableAmountYuan?: string | null;
+  accountingNote?: string | null;
   confirmedAt: string;
   source: "legacy" | "signed_registration";
   attachmentFileIds: string[];
@@ -161,8 +190,12 @@ export function fetchSignedSettlementPaymentBasis(projectId: string, contractId:
     contractAttachmentIds: string[];
     canReadSignedAttachments: boolean;
     confirmedYuan: string;
+    retentionWithheldYuan?: string;
+    payableYuan?: string;
     paymentAgreementText: string | null;
     downstreamCapacity: {
+      retentionWithheldYuan?: string;
+      payableYuan?: string;
       recordedPaidYuan: string;
       outstandingYuan: string;
       unoccupiedYuan: string;

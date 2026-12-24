@@ -428,4 +428,100 @@ describe("SignedSettlementOperatingSourceAdapter upward/outside projection", () 
       ])
     );
   });
+
+  it("V1: separates confirmed_cost from payable_increase when retention is withheld and skips payable impact when 100% retained", async () => {
+    const { tx } = fixture();
+    // 1000.00 settled with 50.00 retention -> cost 1000.00, payable 950.00
+    tx.signedContractSettlement.findUnique.mockResolvedValueOnce(
+      signedSettlement({
+        amountYuan: new Prisma.Decimal("1000.0000"),
+        retentionWithheldYuan: new Prisma.Decimal("50.0000"),
+        retentionReleasedYuan: new Prisma.Decimal("0.0000"),
+        payableAmountYuan: new Prisma.Decimal("950.0000")
+      })
+    );
+    const adapter = new SignedSettlementOperatingSourceAdapter();
+    const snapshot = await adapter.readSourceSnapshot(tx as never, {
+      projectId: "project-1",
+      sourceType: SIGNED_SETTLEMENT_OPERATING_SOURCE_TYPE,
+      sourceBusinessId: "signed-settlement-1"
+    });
+    const { input } = adapter.toOperatingFactInput(snapshot!);
+    expect(input.amountCents).toBe(100_000n);
+    expect(input.impacts).toHaveLength(2);
+    expect(input.impacts).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ impactKind: "confirmed_cost", amountCents: 100_000n, direction: "increase" }),
+        expect.objectContaining({ impactKind: "payable_increase", amountCents: 95_000n, direction: "increase" })
+      ])
+    );
+
+    // 100% retained -> cost 100.00, zero payable impact
+    tx.signedContractSettlement.findUnique.mockResolvedValueOnce(
+      signedSettlement({
+        id: "signed-full-ret",
+        amountYuan: new Prisma.Decimal("100.0000"),
+        retentionWithheldYuan: new Prisma.Decimal("100.0000"),
+        retentionReleasedYuan: new Prisma.Decimal("0.0000"),
+        payableAmountYuan: new Prisma.Decimal("0.0000")
+      })
+    );
+    const fullRetSnapshot = await adapter.readSourceSnapshot(tx as never, {
+      projectId: "project-1",
+      sourceType: SIGNED_SETTLEMENT_OPERATING_SOURCE_TYPE,
+      sourceBusinessId: "signed-full-ret"
+    });
+    const { input: fullRetInput } = adapter.toOperatingFactInput(fullRetSnapshot!);
+    expect(fullRetInput.impacts).toHaveLength(1);
+    expect(fullRetInput.impacts[0]).toMatchObject({
+      impactKind: "confirmed_cost",
+      amountCents: 10_000n,
+      direction: "increase"
+    });
+  });
+
+  it("V2: supports whole-cent amountYuan with 4-decimal retention using 6-key operatingNumericFacts", async () => {
+    const { tx } = fixture();
+    const row = signedSettlement();
+    const operatingNumericFacts = {
+      protocolVersion: 2,
+      cumulativeBeforeYuan: "0.0000",
+      cumulativeAfterYuan: "200.0000",
+      payableCumulativeBeforeYuan: "0.0000",
+      payableCumulativeAfterYuan: "189.9960",
+      payableDeltaCents: "19000"
+    };
+    tx.signedContractSettlement.findUnique.mockResolvedValueOnce(
+      signedSettlement({
+        amountYuan: new Prisma.Decimal("200.0000"),
+        retentionWithheldYuan: new Prisma.Decimal("10.0040"),
+        retentionReleasedYuan: new Prisma.Decimal("0.0000"),
+        payableAmountYuan: new Prisma.Decimal("189.9960"),
+        confirmedContractSource: { ...row.confirmedContractSource, operatingNumericFacts }
+      })
+    );
+    const adapter = new SignedSettlementOperatingSourceAdapter();
+    const snapshot = await adapter.readSourceSnapshot(tx as never, {
+      projectId: "project-1",
+      sourceType: SIGNED_SETTLEMENT_OPERATING_SOURCE_TYPE,
+      sourceBusinessId: row.id
+    });
+    const { input } = adapter.toOperatingFactInput(snapshot!);
+    expect(input).toMatchObject({
+      numericProtocolVersion: 2,
+      amountCents: null,
+      amountYuan: "200.0000"
+    });
+    expect(input.impacts).toHaveLength(2);
+    expect(input.impacts[0]).toMatchObject({
+      impactKind: "confirmed_cost",
+      amountYuan: "200.0000",
+      direction: "increase"
+    });
+    expect(input.impacts[1]).toMatchObject({
+      impactKind: "payable_increase",
+      amountYuan: "190.0000",
+      direction: "increase"
+    });
+  });
 });

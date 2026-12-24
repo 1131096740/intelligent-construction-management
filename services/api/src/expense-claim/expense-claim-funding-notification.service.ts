@@ -380,7 +380,29 @@ export class ExpenseClaimFundingNotificationService extends DutyNotificationPoll
     if (!id || typeof recipientId !== "string") return null;
     const claim = await tx.expenseClaim.findUnique({ where: { id } });
     if (!claim || claim.voidedAt) return null;
-    const duty = expenseClaimFundingDuty(claim, true);
+    let refundedAmountCents = 0n;
+    if (
+      claim.claimType !== "loan" &&
+      claim.fundedAmountCents > 0n &&
+      typeof tx.expenseClaimPaymentExecution?.findMany === "function" &&
+      typeof tx.paymentExecutionRefund?.aggregate === "function"
+    ) {
+      const executions = await tx.expenseClaimPaymentExecution.findMany({
+        where: { expenseClaimId: claim.id, status: "confirmed" },
+        select: { id: true }
+      });
+      if (executions.length) {
+        const refunded = await tx.paymentExecutionRefund.aggregate({
+          where: {
+            executionType: "expense_claim_payment_execution",
+            expenseClaimPaymentExecutionId: { in: executions.map((item) => item.id) }
+          },
+          _sum: { amountCents: true }
+        });
+        refundedAmountCents = refunded._sum.amountCents ?? 0n;
+      }
+    }
+    const duty = expenseClaimFundingDuty({ ...claim, refundedAmountCents }, true);
     if (!duty || duty.duty !== data?.duty) return null;
     const isPublicCashDuty = duty.duty === "loan_public_cash_disbursement" || duty.duty === "payment_public_cash";
     const project = claim.projectId

@@ -25,7 +25,12 @@ import {
   spotProcurementQuotationFileError
 } from "../../../components/file-upload-policy.config";
 import { useAuthStore } from "../../../auth/auth.store";
-import { formatCentsDisplay, yuanTextToCentsText } from "../../../lib/money";
+import {
+  calculateSpotProcurementLineAmountCents,
+  formatCentsDisplay,
+  sumDecimalYuanTexts,
+  yuanTextToCentsText
+} from "../../../lib/money";
 
 interface EditableLine {
   materialName: string;
@@ -235,11 +240,42 @@ function centsTextToPlainYuan(value: string | null | undefined): string {
   return `${yuan}.${fraction}`;
 }
 
+const POSITIVE_DECIMAL_PATTERN = /^(?:0|[1-9]\d*)(?:\.(\d+))?$/u;
+
 function isPositiveDecimalText(value: string | null | undefined): boolean {
-  const trimmed = value?.trim();
+  const trimmed = value?.trim().replace(/,/gu, "");
   if (!trimmed) return false;
-  const num = Number(trimmed.replace(/,/gu, ""));
-  return Number.isFinite(num) && num > 0;
+  const match = POSITIVE_DECIMAL_PATTERN.exec(trimmed);
+  if (!match) return false;
+  const digits = `${trimmed.split(".")[0]}${match[1] ?? ""}`;
+  return BigInt(digits) > 0n;
+}
+
+function computeLineAmountYuanExact(
+  quantityText: string,
+  unitPriceText: string
+): string | null {
+  const qty = quantityText.trim().replace(/,/gu, "");
+  const price = unitPriceText.trim().replace(/,/gu, "");
+  if (!qty || !price) return null;
+  try {
+    const cents = calculateSpotProcurementLineAmountCents(qty, price);
+    return BigInt(cents) > 0n ? centsTextToPlainYuan(cents) : null;
+  } catch {
+    const qtyMatch = POSITIVE_DECIMAL_PATTERN.exec(qty);
+    const priceMatch = POSITIVE_DECIMAL_PATTERN.exec(price);
+    if (!qtyMatch || !priceMatch) return null;
+    const qtyFrac = qtyMatch[1] ?? "";
+    const priceFrac = priceMatch[1] ?? "";
+    const qtyUnscaled = BigInt(`${qty.split(".")[0]}${qtyFrac}`);
+    const priceUnscaled = BigInt(`${price.split(".")[0]}${priceFrac}`);
+    if (qtyUnscaled <= 0n || priceUnscaled <= 0n) return null;
+    const divisor = 10n ** BigInt(qtyFrac.length + priceFrac.length);
+    const scaledCents = qtyUnscaled * priceUnscaled * 100n;
+    const remainder = scaledCents % divisor;
+    const cents = scaledCents / divisor + (remainder * 2n >= divisor ? 1n : 0n);
+    return cents > 0n ? centsTextToPlainYuan(cents.toString()) : null;
+  }
 }
 
 function prefillLineFromProcurement(line: SpotProcurementLineReadModel): EditableLine {
@@ -252,11 +288,7 @@ function prefillLineFromProcurement(line: SpotProcurementLineReadModel): Editabl
   let amountYuan =
     line.estimatedAmount?.trim() || centsTextToPlainYuan(line.amountCents);
   if (!amountYuan && quantity && unitPrice) {
-    const qty = Number(quantity);
-    const price = Number(unitPrice);
-    if (Number.isFinite(qty) && qty > 0 && Number.isFinite(price) && price > 0) {
-      amountYuan = (qty * price).toFixed(2);
-    }
+    amountYuan = computeLineAmountYuanExact(quantity, unitPrice) ?? "";
   }
   return {
     materialName: line.materialName,
@@ -549,26 +581,36 @@ function removeLine(index: number) {
 }
 
 function onLineMetricChange(line: EditableLine) {
-  const qty = Number(line.quantity.trim().replace(/,/gu, ""));
-  const price = Number(line.unitPrice.trim().replace(/,/gu, ""));
-  if (Number.isFinite(qty) && qty > 0 && Number.isFinite(price) && price > 0) {
-    line.amountYuan = (qty * price).toFixed(2);
+  const computedYuan = computeLineAmountYuanExact(line.quantity, line.unitPrice);
+  if (computedYuan) {
+    line.amountYuan = computedYuan;
   }
   recomputeTotalFromLines();
 }
 
 function recomputeTotalFromLines() {
   if (amountManuallyEdited.value) return;
-  let sum = 0;
-  let hasAny = false;
+  const positiveAmounts: string[] = [];
   for (const line of form.actualLines) {
-    const val = Number(normalizeYuanText(line.amountYuan));
-    if (Number.isFinite(val) && val > 0) {
-      sum += val;
-      hasAny = true;
+    const normalized = normalizeYuanText(line.amountYuan);
+    if (isPositiveDecimalText(normalized)) {
+      positiveAmounts.push(normalized);
     }
   }
-  form.requestedAmountYuan = hasAny ? sum.toFixed(2) : "";
+  const summed = sumDecimalYuanTexts(positiveAmounts);
+  if (!summed) {
+    form.requestedAmountYuan = "";
+    return;
+  }
+  const [intPart, rawFrac = ""] = summed.split(".");
+  if (rawFrac.length <= 2) {
+    form.requestedAmountYuan = `${intPart}.${rawFrac.padEnd(2, "0")}`;
+    return;
+  }
+  const unscaled = BigInt(`${intPart}${rawFrac}`);
+  const divisor = 10n ** BigInt(rawFrac.length - 2);
+  const roundedCents = unscaled / divisor + ((unscaled % divisor) * 2n >= divisor ? 1n : 0n);
+  form.requestedAmountYuan = centsTextToPlainYuan(roundedCents.toString());
 }
 
 async function uploadSpotProcurementDirectPaymentFileWithCapability(

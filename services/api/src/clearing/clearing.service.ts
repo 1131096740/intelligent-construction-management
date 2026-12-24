@@ -545,8 +545,19 @@ export class ClearingService {
       if (!target || !target.confirmation || target.clearingCaseId !== lockedCase.id || !["withheld", "final_confirmed", "supplemental"].includes(target.clearingEvent.kind)) {
         throw new ConflictException("补偿目标不存在、未确认或不属于当前清算事项");
       }
-      const used = await tx.clearingAllocation.aggregate({ where: { sourceEventVersionId: target.id }, _sum: { amountCents: true } });
-      const sourceRemainingCents = target.amountCents - (used._sum.amountCents ?? 0n);
+      const [forwardUsed, reversedUsed] = await Promise.all([
+        tx.clearingAllocation.aggregate({
+          where: { sourceEventVersionId: target.id, reversesAllocationId: null },
+          _sum: { amountCents: true }
+        }),
+        tx.clearingAllocation.aggregate({
+          where: { sourceEventVersionId: target.id, reversesAllocationId: { not: null } },
+          _sum: { amountCents: true }
+        })
+      ]);
+      const netUsedCents =
+        (forwardUsed._sum.amountCents ?? 0n) - (reversedUsed._sum.amountCents ?? 0n);
+      const sourceRemainingCents = target.amountCents - (netUsedCents > 0n ? netUsedCents : 0n);
       if (amountCents > sourceRemainingCents) throw new ConflictException("补偿金额超过原清分影响剩余容量");
       const sourceKind = target.clearingEvent.kind as ClearingAllocationInput["sourceKind"];
       allocations = [{ sourceEventVersionId: target.id, sourceKind, amountCents, sourceRemainingCents }];
@@ -2683,12 +2694,42 @@ export class ClearingService {
 
   private async confirmedAgainstCap(tx: Tx, caseId: string): Promise<bigint> {
     const rows = await tx.$queryRaw<Array<{ total: bigint }>>(Prisma.sql`
-      SELECT COALESCE(SUM(v."amountCents"), 0)::bigint AS total
-      FROM "ClearingEvent" e
-      JOIN "ClearingEventVersion" v ON v."clearingEventId" = e.id
-      JOIN "ClearingConfirmation" c ON c."eventVersionId" = v.id
-      WHERE e."clearingCaseId" = ${caseId}
-        AND e.kind IN ('final_confirmed', 'supplemental')
+      SELECT GREATEST(0, (
+        COALESCE((
+          SELECT SUM(v."amountCents")
+          FROM "ClearingEvent" e
+          JOIN "ClearingEventVersion" v ON v."clearingEventId" = e.id
+          JOIN "ClearingConfirmation" c ON c."eventVersionId" = v.id
+          WHERE e."clearingCaseId" = ${caseId}
+            AND e.kind IN ('final_confirmed', 'supplemental')
+        ), 0) -
+        COALESCE((
+          SELECT SUM(
+            CASE WHEN a."reversesAllocationId" IS NULL
+              THEN a."amountCents" ELSE -a."amountCents" END
+          )
+          FROM "ClearingAllocation" a
+          JOIN "ClearingEventVersion" allocVersion ON allocVersion.id = a."eventVersionId"
+          JOIN "ClearingEvent" allocEvent ON allocEvent.id = allocVersion."clearingEventId"
+          JOIN "ClearingConfirmation" allocConfirm ON allocConfirm."eventVersionId" = allocVersion.id
+          JOIN "ClearingEventVersion" source ON source.id = a."sourceEventVersionId"
+          JOIN "ClearingEvent" sourceEvent ON sourceEvent.id = source."clearingEventId"
+          WHERE sourceEvent."clearingCaseId" = ${caseId}
+            AND sourceEvent.kind IN ('final_confirmed', 'supplemental')
+            AND allocEvent.kind IN ('returned', 'technical_reversal')
+        ), 0) -
+        COALESCE((
+          SELECT SUM(a."amountCents")
+          FROM "ClearingAllocation" a
+          JOIN "ClearingEventVersion" allocVersion ON allocVersion.id = a."eventVersionId"
+          JOIN "ClearingEvent" allocEvent ON allocEvent.id = allocVersion."clearingEventId"
+          JOIN "ClearingConfirmation" allocConfirm ON allocConfirm."eventVersionId" = allocVersion.id
+          WHERE allocEvent."clearingCaseId" = ${caseId}
+            AND allocEvent.kind = 'technical_reversal'
+            AND a."sourceKind" = 'authority_cap'
+            AND a."reversesAllocationId" IS NOT NULL
+        ), 0)
+      ))::bigint AS total
     `);
     return rows[0]?.total ?? 0n;
   }
@@ -2704,7 +2745,10 @@ export class ClearingService {
           WHERE e."clearingCaseId" = ${caseId} AND e.kind = 'withheld'
         ), 0) -
         COALESCE((
-          SELECT SUM(a."amountCents")
+          SELECT SUM(
+            CASE WHEN a."reversesAllocationId" IS NULL
+              THEN a."amountCents" ELSE -a."amountCents" END
+          )
           FROM "ClearingAllocation" a
           JOIN "ClearingEventVersion" source ON source.id = a."sourceEventVersionId"
           JOIN "ClearingEvent" sourceEvent ON sourceEvent.id = source."clearingEventId"

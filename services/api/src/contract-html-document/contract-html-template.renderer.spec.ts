@@ -132,4 +132,35 @@ describe("合同正文模板", () => {
     expect(html).toContain("发票类型：无票");
     expect(html).toContain("适用税率：0%");
   });
+
+  it("四位小数大写正确补「零」，负数不变号，且简易金额计算无浮点漂移", () => {
+    const formZeroLi = formFixture();
+    formZeroLi.version.amountYuan = new Prisma.Decimal("100.0050");
+    expect(renderContractHtmlTemplate(formZeroLi).html).toContain("¥100.005元，（大写）人民币壹佰元零伍厘");
+
+    const formZeroHao = formFixture();
+    formZeroHao.version.amountYuan = new Prisma.Decimal("100.0005");
+    expect(renderContractHtmlTemplate(formZeroHao).html).toContain("¥100.0005元，（大写）人民币壹佰元零伍毫");
+
+    const formJiaoZeroHao = formFixture();
+    formJiaoZeroHao.version.amountYuan = new Prisma.Decimal("100.5005");
+    expect(renderContractHtmlTemplate(formJiaoZeroHao).html).toContain("¥100.5005元，（大写）人民币壹佰元伍角零伍毫");
+
+    const formNegative = formFixture();
+    formNegative.version.amountYuan = new Prisma.Decimal("-100.5000");
+    const negHtml = renderContractHtmlTemplate(formNegative).html;
+    expect(negHtml).toContain("¥-100.50元");
+    expect(negHtml).not.toContain("-99.50");
+    expect(negHtml).toContain("负人民币壹佰元伍角");
+
+    const formFloat = formFixture();
+    formFloat.simple = {
+      form: normalizeSimpleForm({
+        contractName: "精度测试", partyA: { name: "甲" }, partyB: { name: "乙" },
+        amountYuan: 1.005, taxRatePercent: "0", invoiceType: "无票"
+      }),
+      notionBill: defaultNotionBillDocument()
+    };
+    expect(renderContractHtmlTemplate(formFloat).html).toContain("¥1.01元");
+  });
 });

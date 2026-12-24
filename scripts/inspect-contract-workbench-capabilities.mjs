@@ -846,7 +846,7 @@ async function collectNestRuntimeRoutes(root) {
     app = await NestFactory.create(AppModule, { logger: false });
     await app.init();
     const instance = app.getHttpAdapter().getInstance();
-    const stack = instance._router?.stack;
+    const stack = instance?._router?.stack ?? instance?.router?.stack;
     if (!Array.isArray(stack)) {
       throw new Error("Nest Express route stack is unavailable");
     }

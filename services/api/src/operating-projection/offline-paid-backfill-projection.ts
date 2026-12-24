@@ -247,7 +247,12 @@ export function offlinePaidBackfillProjectionFacts(
       confirmedAt: row.confirmedAt.toISOString(),
       affiliateBusinessPartyVersionId: "",
       affiliateNameSnapshot: "",
-      factKind: row.businessType === "employee_loan" && costAmountCents <= 0n ? "employee_loan" : "expense",
+      factKind:
+        row.businessType === "employee_loan" && costAmountCents <= 0n
+          ? "employee_loan"
+          : fundsOutflowCents > 0n
+            ? "downstream_payment"
+            : "expense",
       operatingLevel: companySubject ? "participating_company" : "project",
       evidenceLevel: "A",
       amountCents: factAmountCents,

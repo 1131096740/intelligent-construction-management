@@ -119,7 +119,8 @@ describe("ContractRelationshipLedgerController full-scope contract ledger export
     expect(sheet.getRow(2).getCell(sourceCol).value).toBe("新签送审");
     expect(sheet.getRow(2).getCell(amountCol).value).toBe("无固定总价");
     expect(sheet.getRow(3).getCell(sourceCol).value).toBe("已签补录");
-    expect(sheet.getRow(3).getCell(amountCol).value).toBe("5,000,000.00");
+    expect(sheet.getRow(3).getCell(amountCol).value).toBe(5000000);
+    expect(sheet.getRow(3).getCell(amountCol).numFmt).toBe("#,##0.00");
   });
 
   it("exports full-scope settlement ledger with settlement source labels and NO cross-relationship total row", async () => {

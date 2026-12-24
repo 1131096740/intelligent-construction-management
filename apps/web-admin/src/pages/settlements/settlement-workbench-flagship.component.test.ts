@@ -9,8 +9,6 @@ import { webAdminRoutes } from "../../routes/route-records";
 const mocks = vi.hoisted(() => ({
   fetchSettlementWorkbenchLedger: vi.fn(),
   downloadSettlementLedgerExport: vi.fn(),
-  fetchSignedSettlementLedger: vi.fn(),
-  downloadSignedSettlementLedgerExport: vi.fn(),
   fetchProjects: vi.fn(),
   fetchContractRelationshipLedger: vi.fn(),
   exportContractRelationshipLedger: vi.fn(),
@@ -20,8 +18,6 @@ const mocks = vi.hoisted(() => ({
 vi.mock("../../api/core-flow-read.api", () => ({
   fetchSettlementWorkbenchLedger: mocks.fetchSettlementWorkbenchLedger,
   downloadSettlementLedgerExport: mocks.downloadSettlementLedgerExport,
-  fetchSignedSettlementLedger: mocks.fetchSignedSettlementLedger,
-  downloadSignedSettlementLedgerExport: mocks.downloadSignedSettlementLedgerExport,
   fetchProjects: mocks.fetchProjects,
   saveBlob: mocks.saveBlob
 }));
@@ -367,5 +363,33 @@ describe("PR-P0-4 flagship SettlementListPage & FullSettlementLedgerPanel behavi
       section: "settlements",
       sort: "occurredAt:asc"
     });
+  });
+
+  it("exports from settlement workbench ledger even on the effective tab without silently switching to SignedContractSettlement", async () => {
+    mocks.fetchSettlementWorkbenchLedger.mockResolvedValue({
+      rows: [],
+      meta: { page: 1, pageSize: 20, total: 0, totalPages: 0 },
+      summary: { pending_action: 0, my_drafts: 0, in_approval: 0, pending_archive: 0, effective: 1, all: 1 }
+    });
+    mocks.fetchProjects.mockResolvedValue([]);
+    mocks.downloadSettlementLedgerExport.mockResolvedValue(undefined);
+
+    const { captured } = await renderWithCapture(SettlementListPage);
+    const tabs = captured.find((item) => item.name === "TTabs");
+    expect(tabs).toBeDefined();
+    (tabs!.attrs.onChange as (tab: string) => void)("effective");
+    await flushPromises();
+
+    const exportBtn = captured.find(
+      (item) =>
+        item.name === "TButton" &&
+        item.attrs.variant === "outline" &&
+        typeof item.attrs.onClick === "function" &&
+        item.attrs.size === "medium"
+    );
+    expect(exportBtn).toBeDefined();
+    await (exportBtn!.attrs.onClick as () => Promise<void>)();
+
+    expect(mocks.downloadSettlementLedgerExport).toHaveBeenCalledTimes(1);
   });
 });

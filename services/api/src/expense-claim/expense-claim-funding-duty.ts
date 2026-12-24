@@ -3,7 +3,11 @@ import type { ExpenseClaim } from "@prisma/client";
 type FundingClaim = Pick<
   ExpenseClaim,
   "claimType" | "status" | "requestedAmountCents" | "companyPayableAmountCents" | "fundedAmountCents"
-> & { loanFundingChannel?: string | null; paymentSubject?: string | null };
+> & {
+  loanFundingChannel?: string | null;
+  paymentSubject?: string | null;
+  refundedAmountCents?: bigint;
+};
 
 export const expenseFundingFacets = [
   {
@@ -62,6 +66,8 @@ export function expenseClaimFundingDuty(claim: FundingClaim, includePartial: boo
   if (!facet) return null;
   const targetAmount =
     claim.claimType === "loan" ? claim.requestedAmountCents : claim.companyPayableAmountCents;
-  const remaining = targetAmount - claim.fundedAmountCents;
+  const refunded = claim.claimType === "loan" ? 0n : (claim.refundedAmountCents ?? 0n);
+  const netFunded = claim.fundedAmountCents > refunded ? claim.fundedAmountCents - refunded : 0n;
+  const remaining = targetAmount - netFunded;
   return remaining > 0n ? { ...facet, remaining } : null;
 }

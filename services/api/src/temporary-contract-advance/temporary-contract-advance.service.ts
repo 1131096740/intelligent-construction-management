@@ -137,6 +137,7 @@ const LIST_VIEWS = [
   "pending_approval",
   "pending_payment",
   "open",
+  "open_unsettled",
   "overdue",
   "closed"
 ] as const;
@@ -659,7 +660,7 @@ export class TemporaryContractAdvanceService {
         if (item.status !== "approved_pending_payment" && item.status !== "partially_paid") {
           return false;
         }
-      } else if (view === "open") {
+      } else if (view === "open" || view === "open_unsettled") {
         if (BigInt(item.openBalanceCents) <= 0n) return false;
       } else if (view === "overdue") {
         if (!item.isOverdue) return false;
@@ -1052,7 +1053,11 @@ export class TemporaryContractAdvanceService {
       companyExecutionCapability.canExecute;
 
     const bindableContracts = canBindContract
-      ? await this.loadBindableContractsForAdvance(row.projectId, row.payerCompanyEntityId)
+      ? await this.loadBindableContractsForAdvance(row.projectId, row.payerCompanyEntityId, {
+          payeeBusinessPartyId: row.payeeBusinessPartyId,
+          payeeCreditCodeSnapshot: row.payeeCreditCodeSnapshot,
+          payeeNormalizedName: row.payeeNormalizedName
+        })
       : [];
 
     const sameProjectOverdueItems = sameProjectOpenRows
@@ -2627,6 +2632,15 @@ export class TemporaryContractAdvanceService {
           }
         }
 
+        const actualPayerCompany =
+          fundAccount && fundAccount.kind === "company" ? fundAccount.company : null;
+        const executionCompanyIdSnapshot =
+          actualPayerCompany?.id || current.payerCompanyEntityId;
+        const executionCompanyNameSnapshot =
+          actualPayerCompany?.name || current.payerCompanyNameSnapshot;
+        const executionCompanyCreditCodeSnapshot =
+          actualPayerCompany?.unifiedSocialCreditCode || current.payerCompanyCreditCodeSnapshot;
+
         const execution = await tx.temporaryContractAdvanceExecution.create({
           data: {
             id: executionId,
@@ -2636,9 +2650,9 @@ export class TemporaryContractAdvanceService {
             paidAt,
             voucherFileId: input.voucherFileId.trim(),
             executedByUserId: actorUserId,
-            companyEntityIdSnapshot: current.payerCompanyEntityId,
-            companyEntityNameSnapshot: current.payerCompanyNameSnapshot,
-            companyEntityCreditCodeSnapshot: current.payerCompanyCreditCodeSnapshot,
+            companyEntityIdSnapshot: executionCompanyIdSnapshot,
+            companyEntityNameSnapshot: executionCompanyNameSnapshot,
+            companyEntityCreditCodeSnapshot: executionCompanyCreditCodeSnapshot,
             ...(linkedAccountId ? { accountId: linkedAccountId } : {}),
             ...(linkedFundRegistrationId ? { fundRegistrationId: linkedFundRegistrationId } : {}),
             ...(resolvedOpeningTreatment ? { openingTreatment: resolvedOpeningTreatment } : {}),
@@ -2816,6 +2830,52 @@ export class TemporaryContractAdvanceService {
           version.companyEntityIdSnapshot !== current.payerCompanyEntityId
         ) {
           throw new BadRequestException("目标合同的签约公司与原暂付款付款主体不一致，请核对后转挂");
+        }
+
+        const partyBSnapshot =
+          typeof (tx as unknown as { contractPartySnapshot?: { findFirst?: unknown } })
+            .contractPartySnapshot?.findFirst === "function"
+            ? await tx.contractPartySnapshot.findFirst({
+                where: { contractVersionId: version.id, roleKey: "party_b" },
+                orderBy: [{ displayOrder: "asc" }],
+                select: {
+                  businessPartyVersionId: true,
+                  snapshot: true
+                }
+              })
+            : null;
+        const partyBVersion =
+          partyBSnapshot?.businessPartyVersionId &&
+          typeof (tx as unknown as { businessPartyVersion?: { findUnique?: unknown } })
+            .businessPartyVersion?.findUnique === "function"
+            ? await tx.businessPartyVersion.findUnique({
+                where: { id: partyBSnapshot.businessPartyVersionId },
+                select: { businessPartyId: true }
+              })
+            : null;
+        const partyBRecord =
+          partyBSnapshot?.snapshot &&
+          typeof partyBSnapshot.snapshot === "object" &&
+          !Array.isArray(partyBSnapshot.snapshot)
+            ? (partyBSnapshot.snapshot as Record<string, unknown>)
+            : null;
+        const contractPartyTarget = {
+          payeeBusinessPartyId: partyBVersion?.businessPartyId ?? null,
+          payeeCreditCodeSnapshot:
+            (typeof partyBRecord?.unifiedSocialCreditCode === "string"
+              ? partyBRecord.unifiedSocialCreditCode
+              : typeof partyBRecord?.creditCode === "string"
+                ? partyBRecord.creditCode
+                : null),
+          payeeNormalizedName: normalizeTemporaryAdvanceCounterpartyName(
+            (typeof partyBRecord?.name === "string" && partyBRecord.name.trim()) ||
+              contract.counterparty
+          )
+        };
+        if (!matchesCounterpartyIdentity(contractPartyTarget, current)) {
+          throw new BadRequestException(
+            "目标正式合同的收款方（相对方）与原暂付款收款方不一致，禁止跨收款方转挂"
+          );
         }
 
         // 复核有效合同总额上限并计算超 30% 预警（无缝沿用一期 #559 口径）
@@ -4255,7 +4315,12 @@ export class TemporaryContractAdvanceService {
 
   private async loadBindableContractsForAdvance(
     projectId: string,
-    payerCompanyEntityId: string
+    payerCompanyEntityId: string,
+    counterparty?: {
+      payeeBusinessPartyId?: string | null;
+      payeeCreditCodeSnapshot?: string | null;
+      payeeNormalizedName: string;
+    }
   ): Promise<TemporaryContractAdvanceBindableContractOptionReadModel[]> {
     const contracts = await this.prisma.contract.findMany({
       where: { projectId, voidedAt: null },
@@ -4297,10 +4362,77 @@ export class TemporaryContractAdvanceService {
       }
     }
 
+    const latestVersionIds = [...latestVersionByContractId.values()].map((v) => v.id);
+    const partyBSnapshots =
+      counterparty &&
+      latestVersionIds.length &&
+      typeof (this.prisma as unknown as { contractPartySnapshot?: { findMany?: unknown } })
+        .contractPartySnapshot?.findMany === "function"
+        ? await this.prisma.contractPartySnapshot.findMany({
+            where: { contractVersionId: { in: latestVersionIds }, roleKey: "party_b" },
+            orderBy: [{ displayOrder: "asc" }],
+            select: {
+              contractVersionId: true,
+              businessPartyVersionId: true,
+              snapshot: true
+            }
+          })
+        : [];
+    const partyBByVersionId = new Map<string, (typeof partyBSnapshots)[number]>();
+    for (const snapshot of partyBSnapshots) {
+      if (!partyBByVersionId.has(snapshot.contractVersionId)) {
+        partyBByVersionId.set(snapshot.contractVersionId, snapshot);
+      }
+    }
+    const partyBVersionIds = [
+      ...new Set(
+        [...partyBByVersionId.values()]
+          .map((item) => item.businessPartyVersionId)
+          .filter((id): id is string => typeof id === "string" && id.length > 0)
+      )
+    ];
+    const businessPartyVersions =
+      partyBVersionIds.length &&
+      typeof (this.prisma as unknown as { businessPartyVersion?: { findMany?: unknown } })
+        .businessPartyVersion?.findMany === "function"
+        ? await this.prisma.businessPartyVersion.findMany({
+            where: { id: { in: partyBVersionIds } },
+            select: { id: true, businessPartyId: true }
+          })
+        : [];
+    const businessPartyIdByVersionId = new Map(
+      businessPartyVersions.map((row) => [row.id, row.businessPartyId])
+    );
+
     const result: TemporaryContractAdvanceBindableContractOptionReadModel[] = [];
     for (const contract of contracts) {
       const version = latestVersionByContractId.get(contract.id);
       if (!version) continue;
+      if (counterparty) {
+        const partyB = partyBByVersionId.get(version.id);
+        const partyBRecord =
+          partyB?.snapshot && typeof partyB.snapshot === "object" && !Array.isArray(partyB.snapshot)
+            ? (partyB.snapshot as Record<string, unknown>)
+            : null;
+        const contractPartyTarget = {
+          payeeBusinessPartyId: partyB?.businessPartyVersionId
+            ? (businessPartyIdByVersionId.get(partyB.businessPartyVersionId) ?? null)
+            : null,
+          payeeCreditCodeSnapshot:
+            (typeof partyBRecord?.unifiedSocialCreditCode === "string"
+              ? partyBRecord.unifiedSocialCreditCode
+              : typeof partyBRecord?.creditCode === "string"
+                ? partyBRecord.creditCode
+                : null),
+          payeeNormalizedName: normalizeTemporaryAdvanceCounterpartyName(
+            (typeof partyBRecord?.name === "string" && partyBRecord.name.trim()) ||
+              contract.counterparty
+          )
+        };
+        if (!matchesCounterpartyIdentity(contractPartyTarget, counterparty)) {
+          continue;
+        }
+      }
       const snapshot = await loadContractAdvanceCapacitySnapshot(this.prisma, {
         contractId: contract.id,
         projectId,

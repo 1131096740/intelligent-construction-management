@@ -24,6 +24,8 @@ import { AuditService } from "../audit/audit.service";
 
 export const signedContractKinds = ["downstream", "outside_fact", "upward"] as const;
 export type SignedContractKind = typeof signedContractKinds[number];
+export const signedSettlementCategories = ["progress", "final"] as const;
+export type SignedSettlementCategory = typeof signedSettlementCategories[number];
 
 const money = Prisma.Decimal.clone({ precision: 50 });
 type Tx = Prisma.TransactionClient;
@@ -46,6 +48,11 @@ export interface SaveSignedSettlementInput {
   amountYuan?: string;
   fileIds?: string[];
   targetProjectId?: string;
+  settlementCategory?: SignedSettlementCategory | null;
+  grossAmountYuan?: string | null;
+  deductionAmountYuan?: string | null;
+  retentionWithheldYuan?: string | null;
+  accountingNote?: string | null;
 }
 
 @Injectable()
@@ -144,16 +151,29 @@ export class SignedContractSettlementService {
     return this.prisma.$transaction(async (tx) => {
       const access = await this.authorize(tx, projectId, actor);
       await this.assertNotHistoricalUpwardAsDownstream(tx, contractKind, contractId);
-      const { confirmedYuan } = await this.confirmedProjection(tx, projectId, actor, contractKind, contractId, "overview");
+      const projection = await this.confirmedProjection(tx, projectId, actor, contractKind, contractId, "overview");
+      const retentionWithheldYuan = projection.retentionWithheldYuan ?? "0.0000";
+      const payableYuan = projection.payableYuan ?? projection.confirmedYuan;
       const contract = await this.contractRead<SignedSettlementContractDetail>(tx, projectId, actor, "overview", contractKind, contractId);
-      return { ...contract, confirmedYuan, canRegister: access.staff || access.director };
+      return {
+        ...contract,
+        confirmedYuan: projection.confirmedYuan,
+        retentionWithheldYuan,
+        payableYuan,
+        canRegister: access.staff || access.director
+      };
     });
   }
 
   async paymentBasis(projectId: string, actor: string, contractKind: SignedContractKind, contractId: string) {
     return this.prisma.$transaction(async (tx) => {
       await this.assertNotHistoricalUpwardAsDownstream(tx, contractKind, contractId);
-      const { confirmedYuan, canReadSignedAttachments, rows } = await this.confirmedProjection(tx, projectId, actor, contractKind, contractId, "payment");
+      const projection = await this.confirmedProjection(tx, projectId, actor, contractKind, contractId, "payment");
+      const { confirmedYuan, canReadSignedAttachments, rows } = projection;
+      const retentionWithheldYuan = projection.retentionWithheldYuan ?? "0.0000";
+      const payableYuan = projection.payableYuan ?? confirmedYuan;
+      const hasProjectionRetention =
+        projection.retentionWithheldYuan !== undefined || projection.payableYuan !== undefined;
       const contract = await this.contractRead<SignedSettlementContractDetail>(tx, projectId, actor, "payment", contractKind, contractId);
       const entries: ConfirmedPaymentSettlement[] = rows.map(row => ({
         ...row, confirmedAt: new Date(row.confirmedAt), source: "signed_registration",
@@ -163,7 +183,17 @@ export class SignedContractSettlementService {
       let downstreamCapacity: Awaited<ReturnType<typeof loadDownstreamPaymentBasis>>["capacity"] | null = null;
       let paymentAgreementText: string | null = null;
       if (contract.contractVersionId && contractKind !== "upward") {
-        const basis = await loadDownstreamPaymentBasis(tx, projectId, contractId, contract.contractVersionId, confirmedYuan, canReadSignedAttachments);
+        const basis = await loadDownstreamPaymentBasis(
+          tx,
+          projectId,
+          contractId,
+          contract.contractVersionId,
+          confirmedYuan,
+          canReadSignedAttachments,
+          hasProjectionRetention
+            ? { retentionWithheldYuan, payableYuan }
+            : undefined
+        );
         entries.push(...basis.legacyConfirmed);
         contractAttachmentIds = basis.contractAttachmentIds;
         downstreamCapacity = basis.capacity;
@@ -182,7 +212,17 @@ export class SignedContractSettlementService {
         contractAttachmentIds = canReadSignedAttachments && contract.originalFileId ? [contract.originalFileId] : [];
       }
       const [latestConfirmed = null, ...confirmedHistory] = orderConfirmedPaymentSettlements(entries);
-      return { latestConfirmed, confirmedHistory, contractAttachmentIds, canReadSignedAttachments, confirmedYuan, downstreamCapacity, paymentAgreementText };
+      return {
+        latestConfirmed,
+        confirmedHistory,
+        contractAttachmentIds,
+        canReadSignedAttachments,
+        confirmedYuan,
+        retentionWithheldYuan,
+        payableYuan,
+        downstreamCapacity,
+        paymentAgreementText
+      };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   }
 
@@ -192,6 +232,7 @@ export class SignedContractSettlementService {
     if (normalizedAmount !== null) {
       assertValidSignedSettlementAmount(normalizedAmount);
     }
+    const accounting = normalizeAccountingInput(input, normalizedAmount);
     const amountYuan = normalizedAmount?.toFixed(4) ?? null;
     const fileIds = input.fileIds ?? [];
     if (new Set(fileIds).size !== fileIds.length) throw new BadRequestException("已签附件不能重复");
@@ -245,15 +286,16 @@ export class SignedContractSettlementService {
         }
 
         const files = JSON.stringify(effectiveFileIds);
+        const accountingJson = JSON.stringify(accounting);
         const { database, role, xid, backend, expires } = await fundBalanceWitnessBinding(tx);
         const proof = signFundBalanceWitness(key, [
-          "signed_settlement_draft_save_v1", database, role, xid, backend, expires, effectiveProjectId, actor,
-          settlementId, expectedRevision?.toString() ?? null, contractKind, contractId, number, amountYuan, files
+          "signed_settlement_draft_save_v2", database, role, xid, backend, expires, effectiveProjectId, actor,
+          settlementId, expectedRevision?.toString() ?? null, contractKind, contractId, number, amountYuan, files, accountingJson
         ]);
         const [saved] = await tx.$queryRaw<Array<{ draft: Prisma.JsonObject }>>`
-          SELECT public.jg_save_signed_settlement_draft_v1(
+          SELECT public.jg_save_signed_settlement_draft_v2(
             ${effectiveProjectId},${actor},${settlementId},${expectedRevision}::integer,${contractKind},${contractId},
-            ${number},${amountYuan},${files},${expires},${proof}
+            ${number},${amountYuan},${files},${expires},${proof},${accountingJson}
           ) AS draft
         `;
         if (!saved?.draft) throw new ServiceUnavailableException("已签结算草稿保存暂不可用");
@@ -375,6 +417,13 @@ export class SignedContractSettlementService {
             ownerUserId: true,
             number: true,
             amountYuan: true,
+            settlementCategory: true,
+            grossAmountYuan: true,
+            deductionAmountYuan: true,
+            retentionWithheldYuan: true,
+            retentionReleasedYuan: true,
+            payableAmountYuan: true,
+            accountingNote: true,
             state: true,
             revision: true
           }
@@ -439,6 +488,13 @@ export class SignedContractSettlementService {
             ownerUserId: true,
             number: true,
             amountYuan: true,
+            settlementCategory: true,
+            grossAmountYuan: true,
+            deductionAmountYuan: true,
+            retentionWithheldYuan: true,
+            retentionReleasedYuan: true,
+            payableAmountYuan: true,
+            accountingNote: true,
             state: true,
             revision: true,
             confirmationNo: true,
@@ -519,6 +575,13 @@ export class SignedContractSettlementService {
               : typeof row.amountYuan.toFixed === "function"
                 ? row.amountYuan.toFixed(4)
                 : row.amountYuan.toString(),
+          settlementCategory: row.settlementCategory ?? null,
+          grossAmountYuan: formatOptionalDecimal4(row.grossAmountYuan),
+          deductionAmountYuan: formatDecimal4OrZero(row.deductionAmountYuan),
+          retentionWithheldYuan: formatDecimal4OrZero(row.retentionWithheldYuan),
+          retentionReleasedYuan: formatDecimal4OrZero(row.retentionReleasedYuan),
+          payableAmountYuan: computeWithdrawnPayableYuan(row),
+          accountingNote: row.accountingNote ?? null,
           state: "draft" as const,
           revision: nextRevision,
           confirmationNo: row.confirmationNo != null ? row.confirmationNo.toString() : null,
@@ -869,6 +932,8 @@ export class SignedContractSettlementService {
     try {
       const [result] = await tx.$queryRaw<Array<{ projection: {
         confirmedYuan: string;
+        retentionWithheldYuan?: string;
+        payableYuan?: string;
         canReadSignedAttachments: boolean;
         rows: Array<Omit<ConfirmedPaymentSettlement, "source" | "confirmedAt"> & { confirmedAt: string }>;
       } }>>`
@@ -955,4 +1020,97 @@ function normalizeAmount(value: string | undefined) {
   } catch {
     throw new BadRequestException("本期金额格式不正确，最多支持四位小数");
   }
+}
+
+function normalizeNonNegativeAmount(value: string | null | undefined, label: string): Prisma.Decimal | null {
+  if (value === undefined || value === null || !value.trim()) return null;
+  let normalized: string | null;
+  try {
+    normalized = normalizeBusinessAmount(value, { allowNegative: false });
+  } catch {
+    throw new BadRequestException(`${label}格式不正确，仅支持非负数且最多四位小数`);
+  }
+  if (normalized === null) return null;
+  const parsed = new Prisma.Decimal(normalized);
+  if (parsed.isNegative()) {
+    throw new BadRequestException(`${label}不能为负数`);
+  }
+  return parsed;
+}
+
+function normalizeAccountingInput(
+  input: SaveSignedSettlementInput,
+  normalizedAmount: Prisma.Decimal | null
+) {
+  const rawCategory = input.settlementCategory;
+  let settlementCategory: SignedSettlementCategory | null = null;
+  if (rawCategory !== undefined && rawCategory !== null && String(rawCategory).trim() !== "") {
+    if (!signedSettlementCategories.includes(rawCategory)) {
+      throw new BadRequestException("结算分类只能是进度结算或最终结算");
+    }
+    settlementCategory = rawCategory;
+  }
+
+  const gross = normalizeNonNegativeAmount(input.grossAmountYuan, "送审/扣前金额");
+  const deduction = normalizeNonNegativeAmount(input.deductionAmountYuan, "扣款金额") ?? new Prisma.Decimal(0);
+  const retention = normalizeNonNegativeAmount(input.retentionWithheldYuan, "质保金扣留金额") ?? new Prisma.Decimal(0);
+  const rawNote = input.accountingNote;
+  const accountingNote = typeof rawNote === "string" && rawNote.trim().length > 0 ? rawNote.trim() : null;
+  if (accountingNote !== null && accountingNote.length > 1000) {
+    throw new BadRequestException("核算备注不能超过1000个字符");
+  }
+
+  if (gross !== null && gross.lt(deduction)) {
+    throw new BadRequestException("扣款金额不能大于送审/扣前金额");
+  }
+  if (gross !== null && normalizedAmount !== null && !gross.minus(deduction).equals(normalizedAmount)) {
+    throw new BadRequestException("扣前金额减去扣款金额必须等于本期审定净额");
+  }
+  if (
+    normalizedAmount !== null &&
+    normalizedAmount.lte(0) &&
+    (!deduction.isZero() || !retention.isZero() || gross !== null)
+  ) {
+    throw new BadRequestException("负向冲减结算不能填写扣前金额、扣款或质保金扣留");
+  }
+  if (input.contractKind === "upward" && !retention.isZero()) {
+    throw new BadRequestException("对上合同结算不能扣留质保金");
+  }
+  if (normalizedAmount !== null && normalizedAmount.gte(0) && retention.gt(normalizedAmount)) {
+    throw new BadRequestException("质保金扣留金额不能大于本期审定金额");
+  }
+
+  return {
+    settlementCategory,
+    grossAmountYuan: gross?.toFixed(4) ?? null,
+    deductionAmountYuan: deduction.toFixed(4),
+    retentionWithheldYuan: retention.toFixed(4),
+    accountingNote
+  };
+}
+
+function formatOptionalDecimal4(value: Prisma.Decimal | string | null | undefined): string | null {
+  if (value === null || value === undefined) return null;
+  return new Prisma.Decimal(value.toString()).toFixed(4);
+}
+
+function formatDecimal4OrZero(value: Prisma.Decimal | string | null | undefined): string {
+  if (value === null || value === undefined) return "0.0000";
+  return new Prisma.Decimal(value.toString()).toFixed(4);
+}
+
+function computeWithdrawnPayableYuan(row: {
+  amountYuan: Prisma.Decimal | string | null;
+  retentionWithheldYuan?: Prisma.Decimal | string | null;
+  retentionReleasedYuan?: Prisma.Decimal | string | null;
+  payableAmountYuan?: Prisma.Decimal | string | null;
+}): string | null {
+  if (row.payableAmountYuan !== null && row.payableAmountYuan !== undefined) {
+    return new Prisma.Decimal(row.payableAmountYuan.toString()).toFixed(4);
+  }
+  if (row.amountYuan === null || row.amountYuan === undefined) return null;
+  const amount = new Prisma.Decimal(row.amountYuan.toString());
+  const withheld = new Prisma.Decimal(row.retentionWithheldYuan?.toString() ?? "0");
+  const released = new Prisma.Decimal(row.retentionReleasedYuan?.toString() ?? "0");
+  return amount.minus(withheld).plus(released).toFixed(4);
 }

@@ -269,16 +269,27 @@ export class SignedSettlementOperatingSourceAdapter
     }
     const signedYuan = new Prisma.Decimal(row.amountYuan);
     const signedAmountYuan = signedYuan.toFixed(4);
+    const retentionWithheld = new Prisma.Decimal(row.retentionWithheldYuan ?? 0);
+    const retentionReleased = new Prisma.Decimal(row.retentionReleasedYuan ?? 0);
+    const payableYuan =
+      row.payableAmountYuan !== null && row.payableAmountYuan !== undefined
+        ? new Prisma.Decimal(row.payableAmountYuan)
+        : signedYuan.minus(retentionWithheld).plus(retentionReleased);
+    const payableAmountYuan = payableYuan.toFixed(4);
     let moneySnapshot: Prisma.InputJsonObject;
     if (frozen.operatingNumericFacts === undefined) {
       const signedCents = signedYuan.times(100).toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP);
       if (signedCents.isZero()) {
         throw new BadRequestException("已签结算金额不足 ¥0.01，无法登记经营金额");
       }
-      moneySnapshot = { amountCents: signedCents.toFixed(0), payableAmountCents: signedCents.toFixed(0) };
+      const payableCents = payableYuan.times(100).toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP);
+      moneySnapshot = { amountCents: signedCents.toFixed(0), payableAmountCents: payableCents.toFixed(0) };
     } else {
       const numericBasis = readSignedSettlementOperatingNumericFacts(
-        frozen.operatingNumericFacts, signedAmountYuan, row.contractKind === "upward"
+        frozen.operatingNumericFacts,
+        signedAmountYuan,
+        row.contractKind === "upward",
+        payableAmountYuan
       );
       moneySnapshot = {
         signedAmountYuan,
@@ -356,6 +367,9 @@ interface SignedSettlementRow {
   state: string;
   number: string | null;
   amountYuan: Prisma.Decimal | string | null;
+  retentionWithheldYuan?: Prisma.Decimal | string | null;
+  retentionReleasedYuan?: Prisma.Decimal | string | null;
+  payableAmountYuan?: Prisma.Decimal | string | null;
   confirmationNo: bigint | null;
   reviewedAt: Date | null;
   reviewedByUserId: string | null;

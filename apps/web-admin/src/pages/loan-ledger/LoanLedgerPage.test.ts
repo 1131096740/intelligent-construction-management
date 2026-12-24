@@ -425,5 +425,12 @@ describe("LoanLedgerPage", () => {
     expect(source).toContain("/借款总台账/收回本金/新建");
     expect(source).toContain("/借款总台账/双向互抵/新建");
     expect(source).not.toMatch(/\bfetch\s*\(/);
+    // Tab 3 (原借入) and Tab 4 (原垫资) expanded origin rows bind effectivePrincipalYuan (and originalAmountYuan/historicalRepaidYuan), never undefined principalYuan
+    expect(source).toContain("原借入 {{ formatLoanLedgerYuan(origin.effectivePrincipalYuan) }}");
+    expect(source).toContain("原垫资 {{ formatLoanLedgerYuan(origin.effectivePrincipalYuan) }}");
+    expect(source).not.toContain("原借入 {{ formatLoanLedgerYuan(origin.principalYuan) }}");
+    expect(source).not.toContain("原垫资 {{ formatLoanLedgerYuan(origin.principalYuan) }}");
+    expect(source).toContain("origin.historicalRepaidYuan");
+    expect(source).toContain("origin.originalAmountYuan");
   });
 });

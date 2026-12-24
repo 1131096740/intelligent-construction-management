@@ -438,10 +438,26 @@ export function parseApprovalAmountSortValue(
   }
   const text = cleanText(amountText);
   if (!text) return null;
-  const match = /-?\d[\d,]*(?:\.\d+)?/u.exec(text);
-  if (!match) return null;
-  const parsed = Number(match[0].replaceAll(",", ""));
-  return Number.isFinite(parsed) ? parsed : null;
+  const cleaned = text.replaceAll(",", "");
+  // 仅解析含货币符号（¥/￥）、货币单位（元/万元）或纯货币数字的文本，不把「共 15 条」「第 2 次修订」解析为金额。
+  const symbolMatch = /([+-]?)\s*[¥￥]\s*([+-]?\d+(?:\.\d+)?)\s*(万(?:元)?)?/u.exec(cleaned);
+  if (symbolMatch) {
+    const signPrefix = symbolMatch[1] === "-" && !symbolMatch[2].startsWith("-") ? -1 : 1;
+    const base = Number(symbolMatch[2]);
+    if (!Number.isFinite(base)) return null;
+    return signPrefix * base * (symbolMatch[3] ? 10000 : 1);
+  }
+  const unitMatch = /([+-]?\d+(?:\.\d+)?)\s*(万元|万|元)/u.exec(cleaned);
+  if (unitMatch) {
+    const base = Number(unitMatch[1]);
+    if (!Number.isFinite(base)) return null;
+    return base * (unitMatch[2].startsWith("万") ? 10000 : 1);
+  }
+  if (/^[+-]?\d+(?:\.\d{1,4})?$/u.test(cleaned)) {
+    const parsed = Number(cleaned);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
 }
 
 function parseTimestampMs(value?: string | null): number | null {

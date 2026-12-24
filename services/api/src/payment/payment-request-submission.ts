@@ -1519,6 +1519,19 @@ async function createContractAdvancePaymentRequest(
         )} 元`
       );
     }
+
+    const { warning } = await assertContractAdvanceTotalCapacity(tx, {
+      contractId: contractVersion.contractId,
+      projectId: contract.projectId,
+      contractVersion,
+      proposedAmountCents: input.requestedAmountCents,
+      excludePaymentRequestId: revision?.draft.id
+    });
+    extraAuditMetadata = {
+      advanceWarningExceeded: warning.exceedsThreshold,
+      advanceCumulativeRatioBps: warning.cumulativeRatioBps,
+      advanceContractAmountCents: warning.contractAmountCents
+    };
   } else {
     // 第一期轻量版合同预付款（#559）：面向无结构化分期表的结算类合同，
     // 按有效合同总额（含已签补充协议）校验硬上限，并记录 30% 重点关注预警。

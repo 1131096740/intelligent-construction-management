@@ -37,6 +37,16 @@ function makeSqlAndJsParityHarness(
     spotExecutions?: Array<{ id: string; paymentId: string }>;
     tempAdvanceExecutions?: Array<{ id: string; temporaryAdvanceId: string }>;
     fundExecutionCases?: Array<{ id: string; caseKey: string }>;
+    paymentCorrections?: Array<{
+      id: string;
+      paymentExecutionId: string;
+      status: string;
+      originalPaidAt: Date;
+      correctedPaidAt: Date;
+      correctedAmountCents: bigint;
+      confirmedAt: Date | null;
+      createdAt: Date;
+    }>;
   } = {}
 ) {
   const projects = new Map([
@@ -63,10 +73,10 @@ function makeSqlAndJsParityHarness(
     executedSqlValues.push(...query.values);
     const values = query.values;
     // Filter rows using the same predicates passed to buildSqlPushdownBaseCtes
-    const dateFromIdx = query.strings.findIndex((s) => s.includes('f."occurredAt" >='));
-    const dateToIdx = query.strings.findIndex((s) => s.includes('f."occurredAt" <'));
+    const dateFromIdx = query.strings.findIndex((s) => s.includes('AND "occurredAt" >='));
+    const dateToIdx = query.strings.findIndex((s) => s.includes('AND "occurredAt" <'));
     const companyIdx = query.strings.findIndex((s) => s.includes('i."subjectId" ='));
-    const typeIdx = query.strings.findIndex((s) => s.includes('WHERE "flowType" ='));
+    const typeIdx = query.strings.findIndex((s) => s.includes('AND "flowType" ='));
     const keywordIdx = query.strings.findIndex((s) => s.includes('COALESCE(p."name", \'\') ILIKE'));
     const dateFrom = dateFromIdx >= 0 ? (values[dateFromIdx] as Date) : null;
     const dateTo = dateToIdx >= 0 ? (values[dateToIdx] as Date) : null;
@@ -77,13 +87,44 @@ function makeSqlAndJsParityHarness(
       ? keywordPattern.replace(/^%|%$/g, "").replace(/\\([%_\\])/g, "$1").toLowerCase()
       : null;
 
+    const latestCorrectionByExecId = new Map<
+      string,
+      NonNullable<typeof extras.paymentCorrections>[number]
+    >();
+    const confirmedCorrections = [...(extras.paymentCorrections ?? [])]
+      .filter((c) => c.status === "confirmed")
+      .sort(
+        (a, b) =>
+          (b.confirmedAt?.getTime() ?? -1) - (a.confirmedAt?.getTime() ?? -1) ||
+          b.createdAt.getTime() - a.createdAt.getTime() ||
+          (b.id < a.id ? -1 : b.id > a.id ? 1 : 0)
+      );
+    for (const c of confirmedCorrections) {
+      if (!latestCorrectionByExecId.has(c.paymentExecutionId)) {
+        latestCorrectionByExecId.set(c.paymentExecutionId, c);
+      }
+    }
+
     const classified = facts.flatMap((fact) => {
-      if (dateFrom && fact.occurredAt < dateFrom) return [];
-      if (dateTo && fact.occurredAt >= dateTo) return [];
+      const execId =
+        fact.sourceType === "payment_execution"
+          ? fact.paymentExecutionId ?? fact.sourceBusinessId ?? null
+          : null;
+      const correction = execId ? latestCorrectionByExecId.get(execId) : undefined;
+      const effectiveOccurredAt =
+        correction &&
+        correction.correctedPaidAt.getTime() !== correction.originalPaidAt.getTime()
+          ? correction.correctedPaidAt
+          : fact.occurredAt;
       return fact.impacts
-        .filter((imp) => imp.amountCents !== 0n)
         .filter((imp) => !companyId || (imp.subjectKind === "participating_company" && imp.subjectId === companyId))
         .map((imp) => {
+          const isCorrectedOutflow =
+            Boolean(correction) &&
+            fact.sourceType === "payment_execution" &&
+            imp.direction === "decrease" &&
+            ["company_project_funds_decrease", "construction_enterprise_funds_decrease", "public_cash_funds_decrease"].includes(imp.impactKind);
+          const effectiveAmount = isCorrectedOutflow ? correction!.correctedAmountCents : imp.amountCents;
           const direction = imp.direction === "increase" ? ("in" as const) : ("out" as const);
           let flowType: "receipt" | "payment" | "transfer_in" | "transfer_out" | "refund";
           if (fact.sourceType.includes("refund") || fact.factKind.includes("refund")) {
@@ -103,15 +144,15 @@ function makeSqlAndJsParityHarness(
             projectId: fact.projectId,
             projectCode: projects.get(fact.projectId)?.code ?? "",
             projectName: projects.get(fact.projectId)?.name ?? "项目资料待核对",
-            occurredAt: fact.occurredAt,
-            createdAt: fact.createdAt ?? fact.occurredAt,
+            occurredAt: effectiveOccurredAt,
+            createdAt: fact.createdAt ?? effectiveOccurredAt,
             holderKind: imp.subjectKind,
             holderId: imp.subjectId,
             affiliateNameSnapshot: fact.affiliateNameSnapshot,
             subjectSnapshot: fact.subjectSnapshot,
             direction,
             flowType,
-            amountCents: imp.amountCents,
+            amountCents: effectiveAmount,
             sourceType: fact.sourceType,
             sourceBusinessId: fact.sourceBusinessId ?? null,
             paymentExecutionId: fact.paymentExecutionId ?? null,
@@ -140,23 +181,20 @@ function makeSqlAndJsParityHarness(
             sourceBusinessCode: fact.sourceBusinessCode,
             description: imp.description
           };
-        });
+        })
+        .filter((row) => row.amountCents !== 0n);
     });
 
-    const filtered = flowTypeFilter
-      ? classified.filter((row) => row.flowType === flowTypeFilter)
-      : classified;
-
-    // Exact SQL window order: occurredAt ASC, factId COLLATE "C" ASC, impactId COLLATE "C" ASC
+    // Exact SQL window order over FULL timeline BEFORE dateFrom/dateTo/flowType filtering
     const cmpC = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
-    const asc = [...filtered].sort(
+    const asc = [...classified].sort(
       (a, b) =>
         a.occurredAt.getTime() - b.occurredAt.getTime() ||
         cmpC(a.factId, b.factId) ||
         cmpC(a.impactId, b.impactId)
     );
     const running = new Map<string, bigint>();
-    const windowed = asc.map((row) => {
+    const windowedFull = asc.map((row) => {
       const key = `${row.holderKind}\0${row.holderId}`;
       const next = (running.get(key) ?? 0n) + (row.direction === "in" ? row.amountCents : -row.amountCents);
       running.set(key, next);
@@ -166,6 +204,13 @@ function makeSqlAndJsParityHarness(
         amountCents: row.amountCents.toString(),
         balanceAfterCents: next.toString()
       };
+    });
+
+    const windowed = windowedFull.filter((row) => {
+      if (dateFrom && row.occurredAt < dateFrom) return false;
+      if (dateTo && row.occurredAt >= dateTo) return false;
+      if (flowTypeFilter && row.flowType !== flowTypeFilter) return false;
+      return true;
     });
 
     const matched = keywordLower
@@ -280,6 +325,20 @@ function makeSqlAndJsParityHarness(
       findMany: jest.fn(async (args: { where?: { id?: { in?: string[] } } }) => {
         const ids = new Set(args.where?.id?.in ?? []);
         return paymentExecutions.filter((execution) => ids.has(execution.id));
+      })
+    },
+    paymentExecutionCorrection: {
+      findMany: jest.fn(async (args: { where?: { paymentExecutionId?: { in?: string[] }; status?: string } }) => {
+        const ids = new Set(args.where?.paymentExecutionId?.in ?? []);
+        const status = args.where?.status;
+        return [...(extras.paymentCorrections ?? [])]
+          .filter((c) => ids.has(c.paymentExecutionId) && (!status || c.status === status))
+          .sort(
+            (a, b) =>
+              (b.confirmedAt?.getTime() ?? -1) - (a.confirmedAt?.getTime() ?? -1) ||
+              b.createdAt.getTime() - a.createdAt.getTime() ||
+              (b.id < a.id ? -1 : b.id > a.id ? 1 : 0)
+          );
       })
     },
     expenseClaimPaymentExecution: {
@@ -810,5 +869,98 @@ describe("Wave 3A (#663): FundFlowService SQL window pushdown tie-break, parity 
         amountCents: "3000"
       })
     ]);
+  });
+
+  it("preserves true holder running balance across dateFrom/dateTo and type filters instead of restarting from 0", async () => {
+    const harness = makeSqlAndJsParityHarness(sampleFacts);
+
+    // Filter starting 2026-12-09: prior balance for co1 on 2026-12-08 is +100000 - 150000 = -50000.
+    // Adding f2 (+20000 refund) MUST show balanceAfterCents = -30000, NOT +20000!
+    const sqlWindowed = await harness.sqlService.list(null, "u-1", {
+      dateFrom: "2026-12-09",
+      dateTo: "2026-12-09"
+    });
+    const jsWindowed = await harness.jsService.list(null, "u-1", {
+      dateFrom: "2026-12-09",
+      dateTo: "2026-12-09"
+    });
+    expect(sqlWindowed).toEqual(jsWindowed);
+    expect(sqlWindowed.rows).toHaveLength(1);
+    expect(sqlWindowed.rows[0]).toMatchObject({
+      factId: "f2",
+      amountCents: "20000",
+      balanceAfterCents: "-30000"
+    });
+
+    // Filter by type=refund: f2 MUST keep true holder running balance -30000 (not +20000)!
+    const sqlRefundOnly = await harness.sqlService.list(null, "u-1", { type: "refund" });
+    const jsRefundOnly = await harness.jsService.list(null, "u-1", { type: "refund" });
+    expect(sqlRefundOnly).toEqual(jsRefundOnly);
+    expect(sqlRefundOnly.rows[0]).toMatchObject({
+      factId: "f2",
+      balanceAfterCents: "-30000"
+    });
+
+    // Filter by type=payment: f10 MUST keep true holder running balance -50000 (100000 - 150000), not -150000!
+    const sqlPayOnly = await harness.sqlService.list(null, "u-1", { type: "payment" });
+    const jsPayOnly = await harness.jsService.list(null, "u-1", { type: "payment" });
+    expect(sqlPayOnly).toEqual(jsPayOnly);
+    expect(sqlPayOnly.rows[0]).toMatchObject({
+      factId: "f10",
+      balanceAfterCents: "-50000"
+    });
+  });
+
+  it("applies latest confirmed PaymentExecutionCorrection (amount + paidAt) identically in SQL pushdown and JS read", async () => {
+    const harness = makeSqlAndJsParityHarness(sampleFacts, [{ id: "exec-10", paymentRequestId: "req-10" }], {
+      paymentCorrections: [
+        {
+          id: "corr-1",
+          paymentExecutionId: "exec-10",
+          status: "confirmed",
+          originalPaidAt: new Date("2026-12-08T00:00:00.000Z"),
+          correctedPaidAt: new Date("2026-12-08T00:00:00.000Z"),
+          correctedAmountCents: 120_000n,
+          confirmedAt: new Date("2026-12-09T01:00:00.000Z"),
+          createdAt: new Date("2026-12-09T00:00:00.000Z")
+        },
+        {
+          id: "corr-2-latest",
+          paymentExecutionId: "exec-10",
+          status: "confirmed",
+          originalPaidAt: new Date("2026-12-08T00:00:00.000Z"),
+          correctedPaidAt: new Date("2026-12-10T00:00:00.000Z"),
+          correctedAmountCents: 80_000n,
+          confirmedAt: new Date("2026-12-11T01:00:00.000Z"),
+          createdAt: new Date("2026-12-11T00:00:00.000Z")
+        },
+        {
+          id: "corr-3-pending-ignored",
+          paymentExecutionId: "exec-10",
+          status: "pending_confirm",
+          originalPaidAt: new Date("2026-12-10T00:00:00.000Z"),
+          correctedPaidAt: new Date("2026-12-12T00:00:00.000Z"),
+          correctedAmountCents: 10_000n,
+          confirmedAt: null,
+          createdAt: new Date("2026-12-12T00:00:00.000Z")
+        }
+      ]
+    });
+
+    const sqlPage = await harness.sqlService.list(null, "u-1", { companyEntityId: "co1" });
+    const jsPage = await harness.jsService.list(null, "u-1", { companyEntityId: "co1" });
+    expect(sqlPage).toEqual(jsPage);
+    // Timeline for co1 after moving f10 from 12-08 to 12-10 with correctedAmount 80_000:
+    // 12-08 f1 (+100_000) -> balance 100_000
+    // 12-09 f2 (+20_000)  -> balance 120_000
+    // 12-10 f10 (-80_000) -> balance 40_000
+    expect(
+      sqlPage.rows.map((r) => [r.factId, r.occurredAt, r.amountCents, r.balanceAfterCents])
+    ).toEqual([
+      ["f10", "2026-12-10T00:00:00.000Z", "80000", "40000"],
+      ["f2", "2026-12-09T06:00:00.000Z", "20000", "120000"],
+      ["f1", "2026-12-08T04:00:00.000Z", "100000", "100000"]
+    ]);
+    expect(harness.executedSqls.some((s) => s.includes('"PaymentExecutionCorrection"'))).toBe(true);
   });
 });

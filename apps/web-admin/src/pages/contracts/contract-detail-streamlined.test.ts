@@ -377,4 +377,19 @@ describe("streamlined contract detail", () => {
       `/contract-drafts/${encodeURIComponent(versionId)}/simple/files/qual-xlsx-1?download=1`
     );
   });
+
+  it("displays post-supplement 4-decimal effective contract amount and original amount for simpleForm contracts", async () => {
+    const data = detail("effective");
+    data.baseInfo = [
+      { label: "合同编号", value: "HT-2026-031" },
+      { label: "项目", value: "滨江工程" },
+      { label: "合同金额", value: "¥12500.0050" },
+      { label: "原版本合同金额", value: "¥10050.0600" }
+    ];
+    const { html } = await renderDetail(data);
+    expect(html).toContain("¥12,500.0050");
+    expect(html).toContain("原合同金额");
+    expect(html).toContain("¥10,050.0600");
+    expect(html).toContain("人民币壹万贰仟伍佰元零伍厘");
+  });
 });

@@ -79,7 +79,7 @@ export class GeneralProcurementService {
       skip: (query.page - 1) * query.pageSize,
       take: query.pageSize
     });
-    const items = await this.toLedgerItems(rows);
+    const items = await this.toLedgerItems(rows, actorUserId);
     return {
       items,
       total: await this.prisma.generalProcurement.count({ where }),
@@ -123,7 +123,7 @@ export class GeneralProcurementService {
       where,
       orderBy: this.ledgerOrderBy(normalized)
     });
-    const items = await this.toLedgerItems(rows);
+    const items = await this.toLedgerItems(rows, actorUserId);
     return exportBusinessLedger({
       prisma: this.prisma,
       audit: this.audit,
@@ -135,19 +135,26 @@ export class GeneralProcurementService {
       sheetName: "综合采购台账",
       fileNamePrefix: "综合采购台账",
       columns: GENERAL_PROCUREMENT_LEDGER_COLUMNS,
-      rows: items.map((item) => ({
-        ...item,
-        projectName: item.projectName,
-        estimatedAmountYuan: generalLedgerAmountYuan(item),
-        actualAmountYuan:
-          item.mergedReimbursement && item.mergedReimbursement.linkedProcurementCount > 1
-            ? `合并报销（共${item.mergedReimbursement.linkedProcurementCount}单合计¥${formatMoneyCentsAsPlainYuan(BigInt(item.mergedReimbursement.totalAmountCents))}，单号${item.mergedReimbursement.claimCode}）`
-            : item.actualAmountCents === null
+      rows: items.map((item) => {
+        const mergedNotes = (item.mergedReimbursements ?? [])
+          .filter((entry) => entry.linkedProcurementCount > 1)
+          .map(
+            (entry) =>
+              `合并报销（共${entry.linkedProcurementCount}单合计¥${formatMoneyCentsAsPlainYuan(BigInt(entry.totalAmountCents))}，单号${entry.claimCode}）`
+          );
+        return {
+          ...item,
+          projectName: item.projectName,
+          estimatedAmountYuan: generalLedgerAmountYuan(item),
+          actualAmountYuan:
+            item.actualAmountCents === null
               ? null
               : formatMoneyCentsAsPlainYuan(BigInt(item.actualAmountCents)),
-        updatedAtIso: item.updatedAt,
-        createdAtIso: item.createdAt
-      })),
+          mergedReimbursementNote: mergedNotes.length ? mergedNotes.join("；") : "—",
+          updatedAtIso: item.updatedAt,
+          createdAtIso: item.createdAt
+        };
+      }),
       totals: { label: "合计", note: "不含待确定金额及合并报销整单金额" },
       columnKeys: normalized.columnKeys,
       filters: normalized,
@@ -333,7 +340,8 @@ export class GeneralProcurementService {
               payeeNameSnapshot: true,
               applicantNameSnapshot: true,
               requestedAmountCents: true,
-              fundedAmountCents: true
+              fundedAmountCents: true,
+              createdAt: true
             }
           })
         : Promise.resolve([]),
@@ -343,7 +351,7 @@ export class GeneralProcurementService {
               generalProcurementId: { in: rows.map((row) => row.id) },
               isActive: true
             },
-            orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+            orderBy: [{ createdAt: "asc" }, { id: "asc" }],
             select: {
               generalProcurementId: true,
               expenseClaimId: true,
@@ -357,7 +365,8 @@ export class GeneralProcurementService {
                   payeeNameSnapshot: true,
                   applicantNameSnapshot: true,
                   requestedAmountCents: true,
-                  fundedAmountCents: true
+                  fundedAmountCents: true,
+                  createdAt: true
                 }
               }
             }
@@ -415,22 +424,38 @@ export class GeneralProcurementService {
       fundedAmountCents: bigint;
       linkedProcurementCount: number;
       viaProcurementLink: boolean;
+      createdAtMs: number;
     }>>();
     for (const claim of linkedClaims) {
       if (!claim.generalProcurementId) continue;
       const bucket = claimsByProcurementId.get(claim.generalProcurementId) ?? [];
-      bucket.push({ ...claim, linkedProcurementCount: 1, viaProcurementLink: false });
+      bucket.push({
+        ...claim,
+        fundedAmountCents: claim.fundedAmountCents ?? 0n,
+        linkedProcurementCount: 1,
+        viaProcurementLink: false,
+        createdAtMs: claim.createdAt instanceof Date ? claim.createdAt.getTime() : 0
+      });
       claimsByProcurementId.set(claim.generalProcurementId, bucket);
     }
     for (const link of linkedProcurementLinks) {
       if (!link.generalProcurementId) continue;
       const bucket = claimsByProcurementId.get(link.generalProcurementId) ?? [];
-      if (!bucket.some((c) => c.id === link.expenseClaim.id)) {
-        bucket.push({
-          ...link.expenseClaim,
-          linkedProcurementCount: linkedCountByClaimId.get(link.expenseClaim.id) ?? 1,
-          viaProcurementLink: true
-        });
+      const existingIdx = bucket.findIndex((c) => c.id === link.expenseClaim.id);
+      const item = {
+        ...link.expenseClaim,
+        fundedAmountCents: link.expenseClaim.fundedAmountCents ?? 0n,
+        linkedProcurementCount: linkedCountByClaimId.get(link.expenseClaim.id) ?? 1,
+        viaProcurementLink: true,
+        createdAtMs:
+          link.expenseClaim.createdAt instanceof Date
+            ? link.expenseClaim.createdAt.getTime()
+            : 0
+      };
+      if (existingIdx === -1) {
+        bucket.push(item);
+      } else {
+        bucket[existingIdx] = item;
       }
       claimsByProcurementId.set(link.generalProcurementId, bucket);
     }
@@ -443,22 +468,42 @@ export class GeneralProcurementService {
       const effectiveRowClaims = rowClaims.filter(
         (claim) => !["draft", "rejected", "voided", "withdrawn", "abandoned"].includes(claim.status)
       );
-      const mergedLinkClaim = effectiveRowClaims.find(
-        (claim) => claim.viaProcurementLink && claim.linkedProcurementCount > 1
-      );
+      const orderedReimbursementClaims = effectiveRowClaims
+        .filter((claim) => claim.viaProcurementLink || claim.claimType === "reimbursement")
+        .sort((a, b) => a.createdAtMs - b.createdAtMs || a.id.localeCompare(b.id));
       const nonMergedClaims = effectiveRowClaims.filter((claim) => claim.linkedProcurementCount <= 1);
       const linkedTotalCents = nonMergedClaims.reduce(
         (sum, claim) => sum + claim.requestedAmountCents,
         0n
       );
+      const newestEffectiveClaims = [...effectiveRowClaims].sort(
+        (a, b) => b.createdAtMs - a.createdAtMs || b.id.localeCompare(a.id)
+      );
+      const newestRowClaims = [...rowClaims].sort(
+        (a, b) => b.createdAtMs - a.createdAtMs || b.id.localeCompare(a.id)
+      );
       const latestClaimPayee =
-        effectiveRowClaims.find((claim) => claim.payeeNameSnapshot)?.payeeNameSnapshot ??
-        effectiveRowClaims.find((claim) => claim.applicantNameSnapshot)?.applicantNameSnapshot ??
-        rowClaims.find((claim) => claim.payeeNameSnapshot)?.payeeNameSnapshot ??
-        rowClaims.find((claim) => claim.applicantNameSnapshot)?.applicantNameSnapshot ??
+        newestEffectiveClaims.find((claim) => claim.payeeNameSnapshot)?.payeeNameSnapshot ??
+        newestEffectiveClaims.find((claim) => claim.applicantNameSnapshot)?.applicantNameSnapshot ??
+        newestRowClaims.find((claim) => claim.payeeNameSnapshot)?.payeeNameSnapshot ??
+        newestRowClaims.find((claim) => claim.applicantNameSnapshot)?.applicantNameSnapshot ??
         null;
-      const firstReimbursement = effectiveRowClaims.find(
-        (claim) => claim.viaProcurementLink || claim.claimType === "reimbursement"
+      const primaryReimbursement = selectPrimaryGeneralReimbursement(
+        orderedReimbursementClaims
+      );
+      const mergedReimbursements = orderedReimbursementClaims.map((claim) => ({
+        claimId: claim.id,
+        claimCode: claim.code,
+        claimStatus: claim.status,
+        applicantName: claim.applicantNameSnapshot,
+        payeeName: claim.payeeNameSnapshot ?? claim.applicantNameSnapshot,
+        totalAmountCents: claim.requestedAmountCents.toString(),
+        fundedAmountCents: claim.fundedAmountCents.toString(),
+        linkedProcurementCount: claim.linkedProcurementCount,
+        isMergedReimbursement: claim.linkedProcurementCount > 1
+      }));
+      const mergedLinkClaim = orderedReimbursementClaims.find(
+        (claim) => claim.viaProcurementLink && claim.linkedProcurementCount > 1
       );
       const advanceReimburseEligibleStatus =
         (row.requestProtocolVersion === 2 && row.status === "approved_pending_procurement") ||
@@ -502,31 +547,33 @@ export class GeneralProcurementService {
         estimatedAmount: generalRequestEstimateText(row.estimatedAmount),
         requestedAmountCents: row.requestedAmountCents?.toString() ?? null,
         supplierName: latestClaimPayee ?? batch?.supplierName ?? "待确定",
-        actualAmountCents: mergedLinkClaim
-          ? null
-          : nonMergedClaims.length
-            ? linkedTotalCents.toString()
+        actualAmountCents: nonMergedClaims.length
+          ? linkedTotalCents.toString()
+          : mergedLinkClaim
+            ? null
             : batch
               ? batch.effectiveTotalAmountCents.toString()
               : null,
         linkedPaymentCount: effectiveRowClaims.length,
-        linkedProcurementCount: firstReimbursement?.linkedProcurementCount ?? null,
+        linkedProcurementCount: primaryReimbursement?.linkedProcurementCount ?? null,
         canAdvanceReimburse,
         advanceReimburseBlockedReason,
-        mergedReimbursement: firstReimbursement
+        mergedReimbursement: primaryReimbursement
           ? {
-              claimId: firstReimbursement.id,
-              claimCode: firstReimbursement.code,
-              claimStatus: firstReimbursement.status,
-              applicantName: firstReimbursement.applicantNameSnapshot,
+              claimId: primaryReimbursement.id,
+              claimCode: primaryReimbursement.code,
+              claimStatus: primaryReimbursement.status,
+              applicantName: primaryReimbursement.applicantNameSnapshot,
               payeeName:
-                firstReimbursement.payeeNameSnapshot ??
-                firstReimbursement.applicantNameSnapshot,
-              totalAmountCents: firstReimbursement.requestedAmountCents.toString(),
-              linkedProcurementCount: firstReimbursement.linkedProcurementCount,
-              isMergedReimbursement: firstReimbursement.linkedProcurementCount > 1
+                primaryReimbursement.payeeNameSnapshot ??
+                primaryReimbursement.applicantNameSnapshot,
+              totalAmountCents: primaryReimbursement.requestedAmountCents.toString(),
+              fundedAmountCents: primaryReimbursement.fundedAmountCents.toString(),
+              linkedProcurementCount: primaryReimbursement.linkedProcurementCount,
+              isMergedReimbursement: primaryReimbursement.linkedProcurementCount > 1
             }
           : null,
+        mergedReimbursements,
         status: row.status,
         statusLabel: GENERAL_PROCUREMENT_STATUS_LABELS[row.status],
         currentNodeName,
@@ -931,9 +978,28 @@ export class GeneralProcurementService {
       const directPaymentPaidAmountCents = directActivePayments
         .filter((p) => p.linkedProcurementCount <= 1)
         .reduce((sum, p) => sum + p.fundedAmountCents, 0n);
-      const reimbursementAmountCents = reimbursementActivePayments
-        .filter((p) => p.linkedProcurementCount <= 1)
-        .reduce((sum, p) => sum + p.requestedAmountCents, 0n);
+      const singleReimbursementActivePayments = reimbursementActivePayments.filter(
+        (p) => p.linkedProcurementCount <= 1
+      );
+      const mergedReimbursementActivePayments = reimbursementActivePayments.filter(
+        (p) => p.linkedProcurementCount > 1
+      );
+      const reimbursementAmountCents = singleReimbursementActivePayments.reduce(
+        (sum, p) => sum + p.requestedAmountCents,
+        0n
+      );
+      const reimbursementPaidAmountCents = singleReimbursementActivePayments.reduce(
+        (sum, p) => sum + p.fundedAmountCents,
+        0n
+      );
+      const mergedReimbursementTotalAmountCents = mergedReimbursementActivePayments.reduce(
+        (sum, p) => sum + p.requestedAmountCents,
+        0n
+      );
+      const mergedReimbursementPaidAmountCents = mergedReimbursementActivePayments.reduce(
+        (sum, p) => sum + p.fundedAmountCents,
+        0n
+      );
       const totalOccupiedAmountCents = directPaymentRequestedAmountCents + reimbursementAmountCents;
       const estimatedAmountCents = row.requestedAmountCents ?? null;
       const remainingAmountCents =
@@ -956,6 +1022,10 @@ export class GeneralProcurementService {
         directPaymentPaidAmountCents: directPaymentPaidAmountCents.toString(),
         reimbursementCount: reimbursementActivePayments.length,
         reimbursementAmountCents: reimbursementAmountCents.toString(),
+        reimbursementPaidAmountCents: reimbursementPaidAmountCents.toString(),
+        mergedReimbursementCount: mergedReimbursementActivePayments.length,
+        mergedReimbursementTotalAmountCents: mergedReimbursementTotalAmountCents.toString(),
+        mergedReimbursementPaidAmountCents: mergedReimbursementPaidAmountCents.toString(),
         totalOccupiedAmountCents: totalOccupiedAmountCents.toString(),
         overEstimated: estimatedAmountCents !== null && totalOccupiedAmountCents > estimatedAmountCents,
         inProgressCount,
@@ -967,8 +1037,11 @@ export class GeneralProcurementService {
         draftAmountCents: draftAmountCents.toString()
       };
       const hasPendingApprovalPayments = activePayments.some((payment) => payment.status === "approval_pending");
-      const mergedReimbursementClaim = visibleNonTerminalPayments.find(
+      const visibleReimbursementPayments = visibleNonTerminalPayments.filter(
         (payment) => payment.viaProcurementLink || payment.claimType === "reimbursement"
+      );
+      const mergedReimbursementClaim = selectPrimaryGeneralReimbursement(
+        visibleReimbursementPayments
       );
       const canEdit = row.applicantUserId === actorUserId && ["draft", "returned"].includes(row.status);
       const isSuperAdmin = actor.globalRoleKeys.includes("super_admin");
@@ -1075,6 +1148,7 @@ export class GeneralProcurementService {
                 mergedReimbursementClaim.payeeNameSnapshot ??
                 mergedReimbursementClaim.applicantNameSnapshot,
               totalAmountCents: mergedReimbursementClaim.requestedAmountCents.toString(),
+              fundedAmountCents: mergedReimbursementClaim.fundedAmountCents.toString(),
               linkedProcurementCount: mergedReimbursementClaim.linkedProcurementCount,
               linkedProcurementCodes: mergedReimbursementClaim.linkedProcurementCodes,
               isMergedReimbursement: mergedReimbursementClaim.linkedProcurementCount > 1,
@@ -1086,6 +1160,24 @@ export class GeneralProcurementService {
                     mergedReimbursementClaim.applicantUserId === actorUserId
             }
           : null,
+        mergedReimbursements: visibleReimbursementPayments.map((claim) => ({
+          claimId: claim.id,
+          claimCode: claim.code,
+          claimStatus: claim.status,
+          applicantName: claim.applicantNameSnapshot,
+          payeeName: claim.payeeNameSnapshot ?? claim.applicantNameSnapshot,
+          totalAmountCents: claim.requestedAmountCents.toString(),
+          fundedAmountCents: claim.fundedAmountCents.toString(),
+          linkedProcurementCount: claim.linkedProcurementCount,
+          linkedProcurementCodes: claim.linkedProcurementCodes,
+          isMergedReimbursement: claim.linkedProcurementCount > 1,
+          canOpen:
+            claim.status === "draft"
+              ? claim.handledByUserId === actorUserId
+              : canOpenAnyLinkedClaim ||
+                claim.handledByUserId === actorUserId ||
+                claim.applicantUserId === actorUserId
+        })),
         invoiceAttachments,
         paymentSummary: {
           paymentCount: activePayments.length,
@@ -1154,12 +1246,31 @@ const GENERAL_PROCUREMENT_LEDGER_COLUMNS: LedgerExcelColumn<Record<string, unkno
     align: "right",
     total: "sum"
   },
+  { header: "合并报销说明", key: "mergedReimbursementNote", width: 34 },
   { header: "状态", key: "statusLabel", width: 16 },
   { header: "当前节点", key: "currentNodeName", width: 18 },
   { header: "当前处理人", key: "pendingApproverNames", width: 16 },
   { header: "退回原因", key: "returnReason", width: 28 },
   { header: "更新时间", key: "updatedAtIso", width: 16, kind: "date", numFmt: LEDGER_DATE_FORMAT }
 ];
+
+function selectPrimaryGeneralReimbursement<
+  T extends {
+    status: string;
+    linkedProcurementCount: number;
+    viaProcurementLink: boolean;
+  }
+>(claims: readonly T[]): T | null {
+  if (!claims.length) return null;
+  const nonDraft = claims.filter((claim) => claim.status !== "draft");
+  const pool = nonDraft.length ? nonDraft : claims;
+  return (
+    pool.find((claim) => claim.linkedProcurementCount > 1) ??
+    pool.find((claim) => claim.viaProcurementLink) ??
+    pool[0] ??
+    null
+  );
+}
 
 function generalProcurementCurrentNodeLabel(
   status: string,

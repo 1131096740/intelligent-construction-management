@@ -2682,12 +2682,24 @@ export class SpotProcurementPaymentService {
             approvedAt: now
           }
         });
-        await this.actualBatches?.confirmCostForSpotPaymentInTransaction(
-          tx,
-          payment.id,
-          actorUserId,
-          now
-        );
+        if (payment.actualPurchaseBatchId) {
+          await this.actualBatches?.confirmCostForSpotPaymentInTransaction(
+            tx,
+            payment.id,
+            actorUserId,
+            now
+          );
+        } else if (payment.draftOrigin === "direct_v2") {
+          await this.operatingSources.appendConfirmedSourceIfEnabledInTransaction(
+            tx,
+            {
+              projectId: payment.projectId,
+              sourceType: SPOT_PROCUREMENT_PAYMENT_APPROVAL_SOURCE_TYPE,
+              sourceBusinessId: payment.id
+            },
+            actorUserId
+          );
+        }
         await this.recordReviewAudit(
           tx,
           actorUserId,

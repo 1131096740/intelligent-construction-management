@@ -96,7 +96,7 @@
             row-key="id"
             size="small"
             table-layout="fixed"
-            :columns="contractSettlementLedgerColumns"
+            :columns="settlementTableColumns"
             :data="settlementRows"
           >
             <template #operation="{ row }">
@@ -176,6 +176,8 @@
 </template>
 
 <script setup lang="ts">
+import { computed } from "vue";
+import type { PrimaryTableCol } from "tdesign-vue-next";
 import JgResultState from "../../../components/JgResultState.vue";
 import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
 import JgMobileRecordCard, { type JgMobileRecordFact } from "../../../components/JgMobileRecordCard.vue";
@@ -211,6 +213,22 @@ function mobileSettlementFacts(row: ContractSettlementLedgerRow): JgMobileRecord
   return [
     { key: "settlementDate", label: "结算日期", value: row.settlementDate || "—", mono: true },
     { key: "settlementMethod", label: "结算方式", value: row.settlementMethod || "—" },
+    ...(row.deductionAmount
+      ? [{ key: "deductionAmount", label: "结算扣款", value: row.deductionAmount, mono: true }]
+      : []),
+    ...(row.retentionWithheldAmount
+      ? [
+          {
+            key: "retentionWithheldAmount",
+            label: "质保金扣留",
+            value: row.retentionWithheldAmount,
+            mono: true
+          }
+        ]
+      : []),
+    ...(row.payableAmount
+      ? [{ key: "payableAmount", label: "当期应付", value: row.payableAmount, mono: true }]
+      : []),
     { key: "cumulativeBeforeAmount", label: "期前累计", value: row.cumulativeBeforeAmount || "—", mono: true },
     { key: "cumulativeAfterAmount", label: "期后累计", value: row.cumulativeAfterAmount || "—", mono: true },
     { key: "approvalStatus", label: "审批状态", value: row.approvalStatus || "—" },
@@ -228,13 +246,41 @@ function mobilePaymentFacts(row: ContractPaymentLedgerRow): JgMobileRecordFact[]
   ];
 }
 
-defineProps<{
+const props = defineProps<{
   summary: DetailMetaItem[];
   calculationNote: string;
   fundTimeline: ContractFundTimelineItem[];
   settlementRows: ContractSettlementLedgerRow[];
   paymentRows: ContractPaymentLedgerRow[];
 }>();
+
+const settlementTableColumns = computed<PrimaryTableCol<ContractSettlementLedgerRow>[]>(() => {
+  const hasDeduction = props.settlementRows.some((row) => Boolean(row.deductionAmount));
+  const hasRetention = props.settlementRows.some((row) => Boolean(row.retentionWithheldAmount));
+  if (!hasDeduction && !hasRetention) {
+    return contractSettlementLedgerColumns;
+  }
+  const extra: PrimaryTableCol<ContractSettlementLedgerRow>[] = [
+    ...(hasDeduction
+      ? [{ colKey: "deductionAmount", title: "结算扣款", width: 120, align: "right" as const }]
+      : []),
+    ...(hasRetention
+      ? [
+          { colKey: "retentionWithheldAmount", title: "质保金扣留", width: 120, align: "right" as const },
+          { colKey: "payableAmount", title: "当期应付", width: 128, align: "right" as const }
+        ]
+      : [])
+  ];
+  const insertIdx = contractSettlementLedgerColumns.findIndex(
+    (col) => col.colKey === "currentAmount"
+  );
+  if (insertIdx < 0) return [...contractSettlementLedgerColumns, ...extra];
+  return [
+    ...contractSettlementLedgerColumns.slice(0, insertIdx + 1),
+    ...extra,
+    ...contractSettlementLedgerColumns.slice(insertIdx + 1)
+  ];
+});
 
 defineEmits<{
   "open-chain-link": [to: string];

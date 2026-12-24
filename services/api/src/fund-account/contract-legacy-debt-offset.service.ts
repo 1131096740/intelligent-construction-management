@@ -1486,6 +1486,7 @@ export class ContractLegacyDebtOffsetService {
           );
         }
 
+        await this.lockOffsetRecord(tx, id);
         const existing = await tx.contractLegacyDebtOffset.findUnique({
           where: { id },
           include: OFFSET_DETAIL_INCLUDE
@@ -1601,9 +1602,17 @@ export class ContractLegacyDebtOffsetService {
           ? txOptional.settlement.findMany({
               where: {
                 contractId: target.contractId,
-                status: { in: EFFECTIVE_SETTLEMENT_STATUSES }
+                status: { in: EFFECTIVE_SETTLEMENT_STATUSES },
+                sourceType: { not: "historical_takeover" },
+                sourceTakeoverId: null
               },
-              select: { amountCents: true }
+              select: {
+                code: true,
+                periodLabel: true,
+                sourceType: true,
+                sourceTakeoverId: true,
+                amountCents: true
+              }
             })
           : Promise.resolve([]),
         typeof txOptional.signedContractSettlement?.findMany === "function"
@@ -1612,7 +1621,7 @@ export class ContractLegacyDebtOffsetService {
                 contractId: target.contractId,
                 state: "confirmed"
               },
-              select: { amountYuan: true }
+              select: { number: true, amountYuan: true }
             })
           : Promise.resolve([]),
         typeof txOptional.contractTakeover?.findMany === "function"
@@ -1627,9 +1636,30 @@ export class ContractLegacyDebtOffsetService {
           : Promise.resolve([])
       ]);
 
-      for (const row of settlements) confirmedSettledCents += row.amountCents;
+      const normalizeSettlementKey = (value: string | null | undefined): string | null => {
+        if (typeof value !== "string") return null;
+        const normalized = value.normalize("NFKC").replace(/\s+/gu, "").toUpperCase();
+        return normalized.length > 0 ? normalized : null;
+      };
+      const seenSignedKeys = new Set<string>();
       for (const row of signedSettlements) {
+        const key = normalizeSettlementKey(row.number);
+        if (key) seenSignedKeys.add(key);
         confirmedSettledCents += signedDecimalYuanToCents(row.amountYuan);
+      }
+      for (const row of settlements) {
+        if (row.sourceType === "historical_takeover" || row.sourceTakeoverId != null) {
+          continue;
+        }
+        const codeKey = normalizeSettlementKey(row.code);
+        const periodKey = normalizeSettlementKey(row.periodLabel);
+        if (
+          (codeKey && seenSignedKeys.has(codeKey)) ||
+          (periodKey && seenSignedKeys.has(periodKey))
+        ) {
+          continue;
+        }
+        confirmedSettledCents += row.amountCents;
       }
       for (const row of takeovers) {
         confirmedSettledCents += row.historicalSettledCents;

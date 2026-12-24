@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import { getActivePinia } from "pinia";
-import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from "vue-router";
+import { RouterLink, useRouter, type RouteLocationRaw } from "vue-router";
 import { type PrimaryTableCol } from "tdesign-vue-next";
 import { useAuthStore } from "../../../auth/auth.store";
 import { toastError, toastSuccess } from "../../../lib/feedback-toast";
@@ -18,10 +18,8 @@ import JgLedgerTable from "../../../components/JgLedgerTable.vue";
 import JgMobileRecordCard, { type JgMobileRecordFact } from "../../../components/JgMobileRecordCard.vue";
 import JgResultState from "../../../components/JgResultState.vue";
 import { useCompactViewport } from "../../../composables/useCompactViewport";
-import { useUrlTableQuery } from "../../../lib/use-url-table-query";
 import {
   buildCompanyMatrixGridRows,
-  buildReportDrilldownQuery,
   findPairDirectedBreakdown,
   formatNetPairHeadline,
   formatReportYuan,
@@ -48,11 +46,31 @@ function mobileCompanyFacts(row: CompanySubledgerSummaryRow): JgMobileRecordFact
           : "待核对"
     },
     { key: "confirmedRevenue", label: "已确认收入", amount: row.confirmedRevenueYuan },
-    { key: "confirmedCost", label: "已确认成本", amount: row.confirmedCostYuan },
-    { key: "operatingProfit", label: "经营毛利", amount: row.operatingProfitYuan, amountTone: "auto" },
-    { key: "unpaidPayable", label: "应付未付", amount: row.unpaidPayableYuan },
-    { key: "invoiced", label: "已收发票", amount: row.invoicedYuan },
-    { key: "uninvoiced", label: "欠票金额", amount: row.uninvoicedYuan }
+    { key: "nonOperatingIncome", label: "营业外收入", amount: row.nonOperatingIncomeYuan ?? "0.00" },
+    {
+      key: "confirmedCost",
+      label: "已确认成本",
+      value: row.confirmedCostYuan !== null ? formatReportYuan(row.confirmedCostYuan) : "待核定"
+    },
+    {
+      key: "operatingProfit",
+      label: "经营毛利",
+      value:
+        row.operatingProfitYuan !== null
+          ? formatReportYuan(row.operatingProfitYuan, { signed: true })
+          : "待核定"
+    },
+    {
+      key: "unpaidPayable",
+      label: "应付未付",
+      value: row.unpaidPayableYuan !== null ? formatReportYuan(row.unpaidPayableYuan) : "待核定"
+    },
+    { key: "invoiced", label: "已收项目进项票", amount: row.invoicedYuan },
+    {
+      key: "uninvoiced",
+      label: "欠票金额",
+      value: row.uninvoicedYuan !== null ? formatReportYuan(row.uninvoicedYuan) : "待核定"
+    }
   ];
 }
 
@@ -65,7 +83,7 @@ function mobileMatrixRowFacts(row: CompanyMatrixGridRow): JgMobileRecordFact[] {
       return {
         key: company.companyId,
         label: `欠 ${company.companyName}`,
-        value: `${formatReportYuan(cell.totalDebtYuan)}（互转 ${formatReportYuan(cell.transferLoanYuan)} / 代付 ${formatReportYuan(cell.proxyPaymentYuan)} / 抵扣 ${formatReportYuan(cell.outboundLoanOffsetYuan)}）`,
+        value: `${formatReportYuan(cell.totalDebtYuan)}（互转 ${formatReportYuan(cell.transferLoanYuan)} / 代付 ${formatReportYuan(cell.proxyPaymentYuan)} / 抵扣 ${formatReportYuan(cell.outboundLoanOffsetYuan)} / 垫资 ${formatReportYuan(cell.companyAdvanceYuan ?? "0.00")}）`,
         fullWidth: true
       };
     });
@@ -75,22 +93,12 @@ function mobileMatrixDetailFacts(row: InterCompanyMatrixDetailRow): JgMobileReco
   return [
     { key: "transferLoan", label: "互转未还本金", amount: row.transferLoanYuan },
     { key: "proxyPayment", label: "跨公司代付净额", amount: row.proxyPaymentYuan },
-    { key: "outboundLoanOffset", label: "抵扣出借净额", amount: row.outboundLoanOffsetYuan, fullWidth: true }
+    { key: "outboundLoanOffset", label: "抵扣出借净额", amount: row.outboundLoanOffsetYuan },
+    { key: "companyAdvance", label: "公司间垫资未还", amount: row.companyAdvanceYuan ?? "0.00" }
   ];
 }
 
-const route = useRoute();
 const router = useRouter();
-const projectIdFilter = ref("");
-
-useUrlTableQuery({
-  route,
-  router,
-  projectId: projectIdFilter,
-  onExternalSync: () => {
-    void loadReport();
-  }
-});
 
 const loading = ref(false);
 const exporting = ref(false);
@@ -109,12 +117,15 @@ interface CompanyKpiCard {
 const summaryCards = computed<CompanyKpiCard[]>(() => {
   if (!report.value) return [];
   const companies = report.value.companies;
-  const projectQuery = buildReportDrilldownQuery({ projectId: projectIdFilter.value });
   const balanceSummary = summarizeRegisteredBalances(
     companies.map((item) => item.registeredBalanceYuan)
   );
-  const totalProfit = sumReportYuanStrings(companies.map((item) => item.operatingProfitYuan));
-  const totalUnpaid = sumReportYuanStrings(companies.map((item) => item.unpaidPayableYuan));
+  const profitSummary = summarizeRegisteredBalances(
+    companies.map((item) => item.operatingProfitYuan)
+  );
+  const unpaidSummary = summarizeRegisteredBalances(
+    companies.map((item) => item.unpaidPayableYuan)
+  );
   const totalNetDebt = sumReportYuanStrings(report.value.netPairs.map((pair) => pair.netAmountYuan));
   const rawCards: Array<{
     label: string;
@@ -130,28 +141,48 @@ const summaryCards = computed<CompanyKpiCard[]>(() => {
       meta: balanceSummary.statusNote ?? undefined,
       tone: balanceSummary.totalYuan === null ? "fr-amount--muted" : "fr-amount--brand",
       hint: "查看内部银行",
-      to: { path: "/资金账户/内部银行总表", query: projectQuery }
+      to: { path: "/资金账户/内部银行总表" }
     },
     {
       label: "各公司经营毛利合计",
-      value: formatReportYuan(totalProfit, { signed: true }),
-      tone: reportAmountToneClass(totalProfit),
+      value:
+        profitSummary.totalYuan === null
+          ? "待核定"
+          : formatReportYuan(profitSummary.totalYuan, { signed: true }),
+      meta:
+        profitSummary.pendingCount > 0
+          ? `含 ${profitSummary.pendingCount} 家待核定公司`
+          : undefined,
+      tone:
+        profitSummary.totalYuan === null
+          ? "fr-amount--muted"
+          : reportAmountToneClass(profitSummary.totalYuan),
       hint: "多项目经营对比",
-      to: { path: "/财务报表中心", query: { tab: "projects", ...projectQuery } }
+      to: { path: "/财务报表中心", query: { tab: "projects" } }
     },
     {
       label: "应付未付合计",
-      value: formatReportYuan(totalUnpaid),
-      tone: reportAmountToneClass(totalUnpaid, { invert: true }),
+      value:
+        unpaidSummary.totalYuan === null
+          ? "待核定"
+          : formatReportYuan(unpaidSummary.totalYuan),
+      meta:
+        unpaidSummary.pendingCount > 0
+          ? `含 ${unpaidSummary.pendingCount} 家待核定公司`
+          : undefined,
+      tone:
+        unpaidSummary.totalYuan === null
+          ? "fr-amount--muted"
+          : reportAmountToneClass(unpaidSummary.totalYuan, { invert: true }),
       hint: "钻取付款台账",
-      to: { path: "/付款管理", query: projectQuery }
+      to: { path: "/付款管理" }
     },
     {
       label: "法人间待轧差总额",
       value: formatReportYuan(totalNetDebt),
       tone: isNonZeroYuan(totalNetDebt) ? "fr-amount--negative" : "fr-amount--neutral",
       hint: "查看公司互转",
-      to: { path: "/公司互转台账", query: projectQuery }
+      to: { path: "/公司互转台账" }
     }
   ];
   return rawCards.map((card) => {
@@ -173,13 +204,14 @@ const summaryCards = computed<CompanyKpiCard[]>(() => {
 });
 
 const companyColumns: PrimaryTableCol<CompanySubledgerSummaryRow>[] = [
-  { colKey: "companyName", title: "我方公司主体", minWidth: 196, fixed: "left" },
+  { colKey: "companyName", title: "我方公司主体", minWidth: 210, fixed: "left" },
   { colKey: "registeredBalanceYuan", title: "银行实盘余额", width: 176, align: "right" },
   { colKey: "confirmedRevenueYuan", title: "已确认收入", width: 164, align: "right" },
+  { colKey: "nonOperatingIncomeYuan", title: "营业外收入", width: 164, align: "right" },
   { colKey: "confirmedCostYuan", title: "已确认成本", width: 164, align: "right" },
   { colKey: "operatingProfitYuan", title: "经营毛利", width: 164, align: "right" },
   { colKey: "unpaidPayableYuan", title: "应付未付", width: 164, align: "right" },
-  { colKey: "invoicedYuan", title: "已收发票", width: 164, align: "right" },
+  { colKey: "invoicedYuan", title: "已收项目进项票", width: 164, align: "right" },
   { colKey: "uninvoicedYuan", title: "欠票金额", width: 164, align: "right" },
   { colKey: "netInterCompanyReceivableYuan", title: "净内部应收 / 应付", width: 200, align: "right" }
 ];
@@ -219,7 +251,8 @@ const activeMatrixRows = computed<InterCompanyMatrixDetailRow[]>(() =>
         isNonZeroYuan(row.totalDebtYuan) ||
         isNonZeroYuan(row.transferLoanYuan) ||
         isNonZeroYuan(row.proxyPaymentYuan) ||
-        isNonZeroYuan(row.outboundLoanOffsetYuan)
+        isNonZeroYuan(row.outboundLoanOffsetYuan) ||
+        isNonZeroYuan(row.companyAdvanceYuan)
     )
     .map((row) => ({
       ...row,
@@ -233,6 +266,7 @@ const matrixDetailColumns: PrimaryTableCol<InterCompanyMatrixDetailRow>[] = [
   { colKey: "transferLoanYuan", title: "公司互转未还本金", width: 168, align: "right" },
   { colKey: "proxyPaymentYuan", title: "跨公司代付净额", width: 164, align: "right" },
   { colKey: "outboundLoanOffsetYuan", title: "跨公司抵扣出借净额", width: 176, align: "right" },
+  { colKey: "companyAdvanceYuan", title: "公司间垫资未还", width: 164, align: "right" },
   { colKey: "totalDebtYuan", title: "欠款合计", width: 164, align: "right" }
 ];
 
@@ -270,7 +304,7 @@ onMounted(() => {
   <div class="fr-tab-panel">
     <div class="fr-action-strip">
       <p class="fr-action-strip__note">
-        自动汇总全部启用中我方公司独立分账经营情况，以及公司互转未还本金、跨公司代付、跨公司抵扣对外出借三项法人往来。
+        自动汇总全部启用中我方公司及仍有未结往来的停用公司独立分账经营情况，以及公司互转未还本金、跨公司代付、跨公司抵扣对外出借、公司间垫资四项法人往来。
       </p>
       <t-button
         theme="primary"
@@ -364,7 +398,7 @@ onMounted(() => {
 
       <JgLedgerCard
         title="一、各公司主体独立分账汇总"
-        description="净内部应收 / 应付为正表示其他我方公司净欠本公司，为负表示本公司净欠其他我方公司。"
+        description="净内部应收 / 应付为正表示其他我方公司净欠本公司，为负表示本公司净欠其他我方公司；已收项目进项票已合并期初已收票、合同收票登记及历史项目进项票（已扣红冲）。"
       >
         <div
           v-if="compactRecords"
@@ -401,7 +435,25 @@ onMounted(() => {
             empty="暂无启用中的我方公司主体"
           >
           <template #companyName="{ row }">
-            <span class="fr-company-name">{{ row.companyName }}</span>
+            <div class="fr-company-name-cell">
+              <span class="fr-company-name">{{ row.companyName }}</span>
+              <t-tag
+                v-if="row.isActive === false"
+                size="small"
+                variant="light"
+                theme="default"
+              >
+                已停用
+              </t-tag>
+              <t-tag
+                v-if="row.dataIncomplete"
+                size="small"
+                variant="light"
+                theme="warning"
+              >
+                数据待补充
+              </t-tag>
+            </div>
           </template>
           <template #registeredBalanceYuan="{ row }">
             <div class="fr-balance-cell">
@@ -423,30 +475,55 @@ onMounted(() => {
           <template #confirmedRevenueYuan="{ row }">
             <span class="fr-mono">{{ formatReportYuan(row.confirmedRevenueYuan) }}</span>
           </template>
+          <template #nonOperatingIncomeYuan="{ row }">
+            <span class="fr-mono">{{ formatReportYuan(row.nonOperatingIncomeYuan ?? "0.00") }}</span>
+          </template>
           <template #confirmedCostYuan="{ row }">
-            <span class="fr-mono">{{ formatReportYuan(row.confirmedCostYuan) }}</span>
+            <span
+              class="fr-mono"
+              :class="row.confirmedCostYuan === null ? 'fr-muted' : ''"
+            >
+              {{ row.confirmedCostYuan !== null ? formatReportYuan(row.confirmedCostYuan) : "待核定" }}
+            </span>
           </template>
           <template #operatingProfitYuan="{ row }">
             <span
               class="fr-mono fr-amount-strong"
-              :class="reportAmountToneClass(row.operatingProfitYuan)"
+              :class="
+                row.operatingProfitYuan === null
+                  ? 'fr-muted'
+                  : reportAmountToneClass(row.operatingProfitYuan)
+              "
             >
-              {{ formatReportYuan(row.operatingProfitYuan, { signed: true }) }}
+              {{
+                row.operatingProfitYuan !== null
+                  ? formatReportYuan(row.operatingProfitYuan, { signed: true })
+                  : "待核定"
+              }}
             </span>
           </template>
           <template #unpaidPayableYuan="{ row }">
             <span
               class="fr-mono"
-              :class="reportAmountToneClass(row.unpaidPayableYuan, { invert: true })"
+              :class="
+                row.unpaidPayableYuan === null
+                  ? 'fr-muted'
+                  : reportAmountToneClass(row.unpaidPayableYuan, { invert: true })
+              "
             >
-              {{ formatReportYuan(row.unpaidPayableYuan) }}
+              {{ row.unpaidPayableYuan !== null ? formatReportYuan(row.unpaidPayableYuan) : "待核定" }}
             </span>
           </template>
           <template #invoicedYuan="{ row }">
             <span class="fr-mono">{{ formatReportYuan(row.invoicedYuan) }}</span>
           </template>
           <template #uninvoicedYuan="{ row }">
-            <span class="fr-mono">{{ formatReportYuan(row.uninvoicedYuan) }}</span>
+            <span
+              class="fr-mono"
+              :class="row.uninvoicedYuan === null ? 'fr-muted' : ''"
+            >
+              {{ row.uninvoicedYuan !== null ? formatReportYuan(row.uninvoicedYuan) : "待核定" }}
+            </span>
           </template>
           <template #netInterCompanyReceivableYuan="{ row }">
             <span
@@ -496,6 +573,7 @@ onMounted(() => {
                 互转 {{ formatReportYuan(findPairDirectedBreakdown(pair, report?.matrix ?? []).aToB?.transferLoanYuan) }}
                 · 代付 {{ formatReportYuan(findPairDirectedBreakdown(pair, report?.matrix ?? []).aToB?.proxyPaymentYuan) }}
                 · 抵扣 {{ formatReportYuan(findPairDirectedBreakdown(pair, report?.matrix ?? []).aToB?.outboundLoanOffsetYuan) }}
+                · 垫资 {{ formatReportYuan(findPairDirectedBreakdown(pair, report?.matrix ?? []).aToB?.companyAdvanceYuan ?? "0.00") }}
               </div>
               <div class="fr-pair-card__line">
                 <span>{{ pair.companyBName }} 欠 {{ pair.companyAName }}</span>
@@ -508,6 +586,7 @@ onMounted(() => {
                 互转 {{ formatReportYuan(findPairDirectedBreakdown(pair, report?.matrix ?? []).bToA?.transferLoanYuan) }}
                 · 代付 {{ formatReportYuan(findPairDirectedBreakdown(pair, report?.matrix ?? []).bToA?.proxyPaymentYuan) }}
                 · 抵扣 {{ formatReportYuan(findPairDirectedBreakdown(pair, report?.matrix ?? []).bToA?.outboundLoanOffsetYuan) }}
+                · 垫资 {{ formatReportYuan(findPairDirectedBreakdown(pair, report?.matrix ?? []).bToA?.companyAdvanceYuan ?? "0.00") }}
               </div>
             </div>
           </t-card>
@@ -576,6 +655,7 @@ onMounted(() => {
                 互转 {{ formatReportYuan(row.cells[company.companyId]?.transferLoanYuan) }}
                 / 代付 {{ formatReportYuan(row.cells[company.companyId]?.proxyPaymentYuan) }}
                 / 抵扣 {{ formatReportYuan(row.cells[company.companyId]?.outboundLoanOffsetYuan) }}
+                / 垫资 {{ formatReportYuan(row.cells[company.companyId]?.companyAdvanceYuan ?? "0.00") }}
               </span>
             </div>
             <span
@@ -590,8 +670,8 @@ onMounted(() => {
 
       <JgLedgerCard
         v-if="activeMatrixRows.length > 0"
-        title="四、法人间往来三项来源明细"
-        description="仅列出存在往来余额的定向欠款记录，便于财务逐项核对。"
+        title="四、法人间往来四项来源明细"
+        description="仅列出存在往来余额的定向欠款记录，涵盖互转、代付、抵扣出借与公司间垫资，便于财务逐项核对。"
       >
         <div
           v-if="compactRecords"
@@ -625,6 +705,9 @@ onMounted(() => {
           </template>
           <template #outboundLoanOffsetYuan="{ row }">
             <span class="fr-mono">{{ formatReportYuan(row.outboundLoanOffsetYuan) }}</span>
+          </template>
+          <template #companyAdvanceYuan="{ row }">
+            <span class="fr-mono">{{ formatReportYuan(row.companyAdvanceYuan ?? "0.00") }}</span>
           </template>
           <template #totalDebtYuan="{ row }">
             <span class="fr-mono fr-amount-strong fr-amount--negative">
@@ -749,6 +832,13 @@ onMounted(() => {
   margin: 0;
   color: var(--jg-color-text-secondary);
   font-size: var(--jg-font-size-body);
+}
+
+.fr-company-name-cell {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-xs);
 }
 
 .fr-company-name {

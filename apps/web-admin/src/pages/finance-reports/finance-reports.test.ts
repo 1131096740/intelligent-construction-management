@@ -265,9 +265,11 @@ describe("FinanceReportsHubPage and 4 report tabs structure & UI governance", ()
     );
   });
 
-  it("wires useUrlTableQuery and clickable RouterLink KPI drill-downs across all 4 tabs", () => {
-    for (const tabSource of [counterpartiesSource, projectsSource, companiesSource, overheadSource]) {
+  it("wires useUrlTableQuery on filterable tabs and clickable RouterLink KPI drill-downs across all 4 tabs", () => {
+    for (const tabSource of [counterpartiesSource, projectsSource, overheadSource]) {
       expect(tabSource).toContain("useUrlTableQuery");
+    }
+    for (const tabSource of [counterpartiesSource, projectsSource, companiesSource, overheadSource]) {
       expect(tabSource).toContain("<RouterLink");
       expect(tabSource).toContain("fr-kpi-card--interactive");
       expect(tabSource).toContain("fr-kpi-card__arrow");
@@ -278,6 +280,41 @@ describe("FinanceReportsHubPage and 4 report tabs structure & UI governance", ()
     expect(projectsSource).toContain("applyModePreset");
     expect(overheadSource).toContain("本月");
     expect(overheadSource).toContain("重置筛选");
+  });
+
+  it("enforces Owner Decisions 1 & 4 and Tab1-Tab4 UI reconciliation rules", () => {
+    // Owner Decision 1: remove redundant "应付款总额" KPI card and display explicit formula on "应付未付合计"
+    const summaryCardsBlock = counterpartiesSource.slice(
+      counterpartiesSource.indexOf("const summaryCards"),
+      counterpartiesSource.indexOf("const ledgerColumns")
+    );
+    expect(summaryCardsBlock).not.toContain('label: "应付款总额"');
+    expect(summaryCardsBlock).toContain("= 累计结算 − 质保金扣留 − 累计已付");
+
+    // Owner Decision 4: open temp advances, procurement unpaid, renamed supplier pre-deposit, cumulative invoiced
+    expect(counterpartiesSource).toContain('label: "待补合同暂付款（未转挂）"');
+    expect(counterpartiesSource).toContain('label: "采购应付未付"');
+    expect(counterpartiesSource).toContain('label: "供应商多付预存余额"');
+    expect(counterpartiesSource).not.toContain('label: "零星采购余额"');
+    expect(counterpartiesSource).toContain('label: "累计已收票"');
+    expect(counterpartiesSource).toContain("/借款总台账/补录已出借/");
+    expect(counterpartiesSource).toContain("projectId: projectIdFilter.value.trim() || undefined");
+
+    // Tab2: OPS-13/14 null rendering, internal bank opening attributed, locked funds, corrected drilldowns
+    expect(projectsSource).toContain("待核定");
+    expect(projectsSource).toContain("internalBankOpeningAttributedYuan");
+    expect(projectsSource).toContain("totalLockedFundsYuan");
+
+    // Tab3: no fake projectId pass-through, exposes nonOperatingIncomeYuan & companyAdvanceYuan
+    expect(companiesSource).not.toContain("projectIdFilter");
+    expect(companiesSource).not.toContain("projectId:");
+    expect(companiesSource).toContain("nonOperatingIncomeYuan");
+    expect(companiesSource).toContain("companyAdvanceYuan");
+
+    // Tab4: clarifies reimbursement vs history/backfill and explains 200-item UI vs full Excel export
+    expect(overheadSource).toContain("日常报销与历史/补录费用");
+    expect(overheadSource).toContain("最近 200 条");
+    expect(overheadSource).toContain("全量");
   });
 
   it("exposes payable and retention columns in counterparty ledger & guards drilldowns by role", () => {
@@ -403,5 +440,15 @@ describe("FinanceReportsHubPage and 4 report tabs structure & UI governance", ()
     const globalInvoicePage = readLocal("../clearing/GlobalInvoiceWorkbenchPage.vue");
     expect(globalInvoicePage).toContain("useUrlQuerySync");
     expect(globalInvoicePage).toContain('q: { type: "string", state: keyword }');
+  });
+
+  it("integrates Wave 2 invoice receipt guidance and contract detail drawer invoiced/uninvoiced/retention columns", () => {
+    expect(counterpartiesSource).toContain("期初已收票 + 合同收票登记 + 历史发票");
+    expect(counterpartiesSource).toContain("点击合同查看或登记收票");
+    expect(counterpartiesSource).toContain('{ colKey: "invoicedYuan", title: "已收票"');
+    expect(counterpartiesSource).toContain('{ colKey: "uninvoicedYuan", title: "欠票"');
+    expect(counterpartiesSource).toContain('{ colKey: "retentionWithheldYuan", title: "质保金扣留"');
+    expect(counterpartiesSource).toContain("?tab=funds");
+    expect(companiesSource).toContain("期初已收票、合同收票登记及历史项目进项票");
   });
 });

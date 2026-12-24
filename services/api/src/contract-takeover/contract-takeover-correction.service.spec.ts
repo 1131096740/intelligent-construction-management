@@ -910,4 +910,56 @@ describe("ContractTakeoverCorrectionService", () => {
       "correction"
     );
   });
+
+  it("updates only historicalAdvancePaidCents (not historicalPaidCents) when correcting historical_advance on an A-level takeover", async () => {
+    const advanceCorrection = correction({
+      correctionScope: "historical_advance",
+      correctionOperation: "correction",
+      beforeSnapshot: { balanceCents: "5000" },
+      deltaSnapshot: { amountCents: "-2000" },
+      afterSnapshot: { balanceCents: "3000" }
+    });
+    const { service, tx } = createContext({
+      correction: advanceCorrection,
+      rawRows: [
+        [advanceCorrection],
+        [
+          {
+            id: "takeover-1",
+            projectId: "project-1",
+            contractId: "contract-1",
+            takeoverLevel: "A",
+            activatedAt: new Date("2026-07-28T09:00:00.000Z"),
+            historicalInitialSettlementId: null,
+            historicalPaidCents: 0n,
+            historicalAdvancePaidCents: 5000n,
+            historicalAdvanceDeductedCents: 0n
+          }
+        ],
+        [
+          {
+            id: "balance-adv-1",
+            takeoverId: "takeover-1",
+            balanceType: "historical_advance",
+            openingCents: 5000n,
+            balanceCents: 5000n,
+            revision: 2
+          }
+        ]
+      ]
+    });
+
+    await service.review("project-1", "takeover-1", "correction-1", "finance-director-1", {
+      decision: "apply",
+      reviewComment: "纯预付合同调整期初预付余额",
+      currentPassword: "not-a-real-password"
+    });
+
+    expect(tx.contractTakeover.updateMany).toHaveBeenCalledWith({
+      where: { id: "takeover-1" },
+      data: {
+        historicalAdvancePaidCents: { increment: -2000n }
+      }
+    });
+  });
 });

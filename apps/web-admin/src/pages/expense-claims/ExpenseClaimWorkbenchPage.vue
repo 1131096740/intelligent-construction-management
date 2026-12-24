@@ -61,6 +61,7 @@ interface ExpenseLedgerPosition {
 }
 
 interface UnifiedExpenseWorkbenchRow extends ExpenseClaimLedgerRow {
+  refundedAmountCents?: string;
   isOfflineBackfill?: boolean;
   offlineBackfillId?: string;
   offlineRemainingLoanCents?: string;
@@ -639,7 +640,10 @@ function settledAmount(row: UnifiedExpenseWorkbenchRow) {
   if (row.isOfflineBackfill) {
     return `¥${centsTextToYuanText(row.fundedAmountCents)}`;
   }
-  return `¥${centsTextToYuanText((BigInt(row.loanOffsetAmountCents) + BigInt(row.fundedAmountCents)).toString())}`;
+  const funded = BigInt(row.fundedAmountCents);
+  const refunded = row.claimType === "loan" ? 0n : BigInt(row.refundedAmountCents ?? "0");
+  const netFunded = funded > refunded ? funded - refunded : 0n;
+  return `¥${centsTextToYuanText((BigInt(row.loanOffsetAmountCents) + netFunded).toString())}`;
 }
 
 function outstandingAmount(row: UnifiedExpenseWorkbenchRow) {
@@ -653,7 +657,10 @@ function outstandingAmount(row: UnifiedExpenseWorkbenchRow) {
     const remaining = BigInt(row.requestedAmountCents) - BigInt(row.fundedAmountCents);
     return `¥${centsTextToYuanText((remaining > 0n ? remaining : 0n).toString())}`;
   }
-  const remaining = BigInt(row.companyPayableAmountCents) - BigInt(row.fundedAmountCents);
+  const funded = BigInt(row.fundedAmountCents);
+  const refunded = BigInt(row.refundedAmountCents ?? "0");
+  const cappedRefund = refunded > funded ? funded : refunded;
+  const remaining = BigInt(row.companyPayableAmountCents) - BigInt(row.fundedAmountCents) + cappedRefund;
   return `¥${centsTextToYuanText((remaining > 0n ? remaining : 0n).toString())}`;
 }
 

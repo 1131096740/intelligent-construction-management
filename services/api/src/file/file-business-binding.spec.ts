@@ -39,7 +39,7 @@ describe("non-receipt file binding registry", () => {
       ({ table, columns }) =>
         columns.map((column) => `${table}.${column}`)
     );
-    expect(registered).toHaveLength(127);
+    expect(registered).toHaveLength(128);
     expect(registered).toContain("ExpenseClaimPaymentBatch.voucherFileId");
     expect(registered).toContain("RegisteredCompanyTransferExecution.voucherFileId");
     expect(registered).toContain("GeneralProcurement.archiveFileId");
@@ -66,6 +66,7 @@ describe("non-receipt file binding registry", () => {
     expect(registered).toContain("CompanyPoolReceipt.evidenceFileId");
     expect(registered).toContain("GeneralProcurementCloseAttachment.fileId");
     expect(registered).toContain("SpotProcurementCloseAttachment.fileId");
+    expect(registered).toContain("ContractInvoiceReceipt.attachmentFileId");
     expect(registered).toContain(
       "InvoiceEvidenceRepairResolution.replacementFileId"
     );

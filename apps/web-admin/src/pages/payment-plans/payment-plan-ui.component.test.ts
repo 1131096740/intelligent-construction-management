@@ -490,6 +490,39 @@ describe("PaymentPlanBalanceOverview tiered masking & 375px accordion", () => {
     expect(findByTestId(container, "plan-balance-full-grid")).toBeDefined();
     unmount();
   });
+
+  it("shows '待核实' instead of fake ¥0.00 when affiliate projection data is incomplete and retainedFundsCents is null", () => {
+    const { container, unmount } = mountComponent(PaymentPlanBalanceOverviewClient, {
+      balancePreview: {
+        balanceVisibility: "affiliate_only",
+        accountBalances: null,
+        affiliateFunds: {
+          constructionEnterpriseName: "施工企业甲",
+          retainedFundsCents: null,
+          frozenFundsCents: "0",
+          necessaryExpenseReserveCents: "0",
+          disputedFundsCents: "0",
+          existingApprovedPendingCents: "0",
+          otherInApprovalPlansCents: "0",
+          isDataIncomplete: true,
+          incompleteNotice: "留存及锁死资金暂未读取，待核实"
+        }
+      },
+      accountSubtotals: sampleSubtotals,
+      ourCompanyTotalCents: "62000",
+      ourCompanyItemCount: 3,
+      affiliateTotalCents: "25000",
+      affiliateItemCount: 1,
+      hideAffiliateSection: false
+    });
+
+    const card = findByTestId(container, "plan-affiliate-funds-card")!;
+    const cardText = textOf(card);
+    expect(cardText).toContain("施工企业冻结 / 项目级预留 / 项目级争议");
+    expect(cardText).toContain("待核实");
+    expect(cardText).not.toContain("¥0.00 / ¥0.00 / ¥0.00");
+    unmount();
+  });
 });
 
 describe("PaymentPlanCandidateDialog batch picker", () => {

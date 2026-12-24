@@ -54,3 +54,24 @@ it("到账后部分退款恢复原借款并冲减代还新债，在途金额不�
   expect(result.find(row => row.companyId === "b")).toMatchObject({ receivableCents: "300", cashChangeCents: "-300" });
   expect(result.find(row => row.companyId === "c")).toMatchObject({ receivableCents: "500", cashChangeCents: "-500", inTransitCents: "0" });
 });
+
+it("V1 借款发生到账后退回（settled_return）时，应收/应付按 netReceived 净额扣减，不虚高往来", () => {
+  const legs = [
+    { transferId: "loan", kind: "outgoing", amountCents: 10000n },
+    { transferId: "loan", kind: "incoming", amountCents: 10000n },
+    { transferId: "loan", kind: "returned", returnedIncomingEventId: "inc-1", amountCents: 3500n }
+  ] as CompanyTransferEvent[];
+  const result = summarizeCompanyTransfers([loan], legs, { includeOwn: true });
+  expect(result.find(row => row.companyId === "a")).toMatchObject({
+    cashChangeCents: "-6500",
+    inTransitCents: "0",
+    receivableCents: "6500",
+    payableCents: "0"
+  });
+  expect(result.find(row => row.companyId === "b")).toMatchObject({
+    cashChangeCents: "6500",
+    inTransitCents: "0",
+    receivableCents: "0",
+    payableCents: "6500"
+  });
+});

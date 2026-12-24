@@ -153,8 +153,24 @@ export function compatibleBillCents(amountYuan: string | null): bigint | null {
 }
 
 export function sumContractBillBusinessAmounts(bills: ReadonlyArray<{ amountRole: string; pricingMode?: string; numericProtocolVersion?: number; taxInclusiveAmountYuan?: Prisma.Decimal | null; taxExclusiveAmountYuan?: Prisma.Decimal | null; taxInclusiveAmountCents: bigint }>): string | null {
-  return sumBillDecimals(bills.filter(bill => bill.amountRole === "included" || bill.amountRole === "provisional")
-    .map(bill => bill.numericProtocolVersion === 2 ? (bill.pricingMode === "tax_exclusive" ? bill.taxExclusiveAmountYuan : bill.taxInclusiveAmountYuan)?.toFixed(4) ?? null : businessAmountFromLegacyCents(bill.taxInclusiveAmountCents)));
+  const pricedBills = bills.filter(bill => bill.amountRole === "included" || bill.amountRole === "provisional");
+  const pricingModes = new Set(
+    pricedBills.map((bill) =>
+      bill.numericProtocolVersion === 2 && bill.pricingMode === "tax_exclusive"
+        ? "tax_exclusive"
+        : "tax_inclusive"
+    )
+  );
+  if (pricingModes.size > 1) {
+    throw new BadRequestException("同一合同版本不可混用含税与不含税计价清单，请统一计价口径后再汇总");
+  }
+  return sumBillDecimals(
+    pricedBills.map(bill =>
+      bill.numericProtocolVersion === 2
+        ? (bill.pricingMode === "tax_exclusive" ? bill.taxExclusiveAmountYuan : bill.taxInclusiveAmountYuan)?.toFixed(4) ?? null
+        : businessAmountFromLegacyCents(bill.taxInclusiveAmountCents)
+    )
+  );
 }
 
 function sumBillDecimals(values: readonly (string | null)[]) {

@@ -1046,4 +1046,17 @@ describe("home workbench ledger table columns, proxy handler display, sorting an
     prefs.resetPreferences();
     expect(prefs.resolvedColumns.value).toHaveLength(12);
   });
+
+  it("ignores non-monetary text such as '共 15 条' and '第 2 次修订' when parsing amount risk values", async () => {
+    const { parseAmountRiskValue } = await import("./home.config");
+    expect(parseAmountRiskValue("共 15 条")).toBeNull();
+    expect(parseAmountRiskValue("第 2 次修订")).toBeNull();
+    expect(parseAmountRiskValue("V3")).toBeNull();
+    expect(parseAmountRiskValue("2026-12-24")).toBeNull();
+    expect(parseAmountRiskValue("¥12,345.67")).toBe(12345.67);
+    expect(parseAmountRiskValue("-¥100.00")).toBe(-100);
+    expect(parseAmountRiskValue("500元")).toBe(500);
+    expect(parseAmountRiskValue("2.5万元")).toBe(25000);
+    expect(parseAmountRiskValue("1200.50")).toBe(1200.5);
+  });
 });

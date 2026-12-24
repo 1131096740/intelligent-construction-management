@@ -2790,4 +2790,66 @@ describe("simple takeover historical paid capacity combinations (P0-6)", () => {
       })
     ]);
   });
+
+  it("deducts historicalBalance.advanceDeductedCents in calculateContractAdvancePaymentCapacityBigInt and convertedTemporaryAdvanceCents in calculateContractDuePaymentCapacityBigInt", () => {
+    const advanceCap = settlementPaymentCapacity.calculateContractAdvancePaymentCapacityBigInt({
+      asOf: new Date("2026-07-01T00:00:00.000Z"),
+      contractAmountCents: 1_000_000n,
+      contractEffectiveAt: new Date("2026-06-01T00:00:00.000Z"),
+      paymentTermsStages: [
+        {
+          paymentTermsVersionId: "terms-1",
+          stageType: "advance",
+          basis: "contract_amount",
+          ratioBps: 3000,
+          fixedAmountCents: null,
+          triggerAnchor: "contract_effective",
+          dueDays: 0
+        }
+      ],
+      paymentRequests: [],
+      historicalBalance: {
+        takeoverId: "tk-1",
+        paymentTermsVersionId: "terms-1",
+        balanceConfirmedAt: new Date("2026-06-15T00:00:00.000Z"),
+        settledCents: 0n,
+        approvalPendingPaymentCents: 0n,
+        approvedPendingPaymentCents: 0n,
+        paidCents: 0n,
+        proxyPaidCents: 0n,
+        advancePaidCents: 200_000n,
+        advanceDeductedCents: 150_000n,
+        retentionWithheldCents: 0n,
+        retentionReleasedCents: 0n,
+        otherConfirmedOccupancyCents: 0n
+      }
+    });
+    // Due payable = 300,000; net undeducted historical advance = 200,000 - 150,000 = 50,000 => remaining = 250,000
+    expect(advanceCap.duePayableCents).toBe(300_000n);
+    expect(advanceCap.occupiedCents).toBe(50_000n);
+    expect(advanceCap.remainingCents).toBe(250_000n);
+
+    const dueCap = settlementPaymentCapacity.calculateContractDuePaymentCapacityBigInt({
+      asOf: new Date("2026-07-01T00:00:00.000Z"),
+      settlements: [
+        {
+          id: "s-1",
+          status: "effective",
+          amountCents: 500_000n,
+          paidAmountCents: 0n,
+          paymentTermsVersionId: "terms-1"
+        }
+      ],
+      paymentTermsStages: [],
+      settlementArchiveFiles: [
+        { settlementId: "s-1", confirmedAt: new Date("2026-06-20T00:00:00.000Z") }
+      ],
+      paymentRequests: [],
+      proxyPaidAmountCents: 20_000n,
+      convertedTemporaryAdvanceCents: 80_000n
+    });
+    expect(dueCap.duePayableCents).toBe(500_000n);
+    expect(dueCap.occupiedCents).toBe(100_000n);
+    expect(dueCap.remainingCents).toBe(400_000n);
+  });
 });

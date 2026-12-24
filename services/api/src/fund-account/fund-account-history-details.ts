@@ -152,6 +152,7 @@ export interface FundAccountLedgerEntry {
     claimCount: number;
     totalAmountYuan: string;
   } | null;
+  offlineBackfillBusinessType?: string | null;
 }
 
 type PersistedRegistration = Prisma.FundAccountBalanceRegistrationGetPayload<{ include: { sources: true } }>;
@@ -1793,6 +1794,7 @@ export async function buildFundAccountHistoryDetails(
       claimCount: number;
       totalAmountYuan: string;
     } | null;
+    offlineBackfillBusinessType?: string | null;
   } => {
     if (!rec) {
       return { detailPath: "/资金账户", detailActionLabel: null };
@@ -2006,6 +2008,7 @@ export async function buildFundAccountHistoryDetails(
       claimCount: number;
       totalAmountYuan: string;
     } | null;
+    offlineBackfillBusinessType?: string | null;
   } => {
     const accountName = scope.name;
     const defaultDate = row.asOfDate;
@@ -2645,7 +2648,8 @@ export async function buildFundAccountHistoryDetails(
         reason: isReversal ? (rec?.reversalReason || row.reason) : (rec?.reason || row.reason),
         evidenceReference: rec?.offlineDocumentNo || code || row.evidenceReference,
         detailPath: rec ? `/线下已付补录/${encodeURIComponent(rec.id)}` : null,
-        detailActionLabel: rec ? "查看原单" : null
+        detailActionLabel: rec ? "查看原单" : null,
+        offlineBackfillBusinessType: rec?.businessType ?? null
       };
     }
 
@@ -3180,6 +3184,9 @@ export async function buildFundAccountHistoryDetails(
         detailPath: meta.detailPath,
         detailActionLabel: meta.detailActionLabel,
         ...(meta.paymentBatch ? { paymentBatch: meta.paymentBatch } : {}),
+        ...(meta.offlineBackfillBusinessType !== undefined
+          ? { offlineBackfillBusinessType: meta.offlineBackfillBusinessType }
+          : {}),
         sourceChanges: computeRegistrationSourceChanges(reg, prevConfirmedReg, projectNameById),
         coveredPaymentCount: (reg.coveredExecutionIds ?? []).length,
         approvalEvidence: reg.approvalInstanceId ? (approvalLogsByInstanceId.get(reg.approvalInstanceId) ?? []) : [],
@@ -3543,6 +3550,7 @@ export async function buildFundAccountHistoryDetails(
         kind: "offline_backfill_payment",
         businessKind: "offline_backfill_payment",
         businessKindLabel: BUSINESS_KIND_LABELS.offline_backfill_payment,
+        offlineBackfillBusinessType: rec.businessType,
         status: "confirmed",
         statusLabel: "已含核对余额（不重复扣减）",
         affectsBalance: false,

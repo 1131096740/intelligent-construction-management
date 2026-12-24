@@ -61,6 +61,7 @@ import {
   type SpotProcurementCreateProjectOptionReadModel,
   type SpotProcurementReviewActionContext,
   type SpotProcurementReviewActionDecision,
+  type SpotProcurementSettlementSummary,
   type SpotProcurementWithdrawalActionContext,
   type SpotProcurementDetailReadModel
 } from "../../api/spot-procurement.api";
@@ -590,7 +591,14 @@ function spotPaymentRowAmountDisplay(
   return cents !== null ? formatCentsDisplay(cents) : "待确定";
 }
 
-const spotSettlementSummary = computed(() => {
+type SpotProcurementSettlementSummaryExtended = SpotProcurementSettlementSummary & {
+  reimbursementPaidAmountCents?: string;
+  mergedReimbursementCount?: number;
+  mergedReimbursementTotalAmountCents?: string;
+  mergedReimbursementPaidAmountCents?: string;
+};
+
+const spotSettlementSummary = computed<SpotProcurementSettlementSummaryExtended | null>(() => {
   const current = detail.value;
   if (!current) return null;
 
@@ -604,11 +612,32 @@ const spotSettlementSummary = computed(() => {
     fallbackDraftAmount += parseSafeCents(spotPaymentRowAmountCents(p));
   }
   for (const c of draftClaims) {
-    fallbackDraftAmount += parseSafeCents(c.requestedAmountCents);
+    const isMerged = Boolean(c.isMergedReimbursement) || (c.linkedProcurementCount ?? 1) > 1;
+    if (!isMerged) {
+      fallbackDraftAmount += parseSafeCents(c.requestedAmountCents);
+    }
+  }
+
+  const activeClaims = (current.advanceReimbursements ?? []).filter(
+    (c) => !["draft", "rejected", "voided", "withdrawn", "returned", "abandoned"].includes(c.status)
+  );
+  let fallbackSingleReimbPaid = 0n;
+  let fallbackMergedReimbCount = 0;
+  let fallbackMergedReimbTotal = 0n;
+  let fallbackMergedReimbPaid = 0n;
+  for (const c of activeClaims) {
+    const isMerged = Boolean(c.isMergedReimbursement) || (c.linkedProcurementCount ?? 1) > 1;
+    if (isMerged) {
+      fallbackMergedReimbCount += 1;
+      fallbackMergedReimbTotal += parseSafeCents(c.requestedAmountCents);
+      fallbackMergedReimbPaid += parseSafeCents(c.fundedAmountCents);
+    } else {
+      fallbackSingleReimbPaid += parseSafeCents(c.fundedAmountCents);
+    }
   }
 
   if (current.settlementSummary) {
-    const server = current.settlementSummary;
+    const server = current.settlementSummary as SpotProcurementSettlementSummaryExtended;
     const est = server.estimatedAmountCents !== null && server.estimatedAmountCents !== undefined
       ? parseSafeCents(server.estimatedAmountCents)
       : null;
@@ -625,6 +654,14 @@ const spotSettlementSummary = computed(() => {
     const draftAmountCents = server.draftAmountCents ?? fallbackDraftAmount.toString();
     return {
       ...server,
+      reimbursementPaidAmountCents:
+        server.reimbursementPaidAmountCents ?? fallbackSingleReimbPaid.toString(),
+      mergedReimbursementCount:
+        server.mergedReimbursementCount ?? fallbackMergedReimbCount,
+      mergedReimbursementTotalAmountCents:
+        server.mergedReimbursementTotalAmountCents ?? fallbackMergedReimbTotal.toString(),
+      mergedReimbursementPaidAmountCents:
+        server.mergedReimbursementPaidAmountCents ?? fallbackMergedReimbPaid.toString(),
       remainingAmountCents,
       draftPaymentCount,
       draftReimbursementCount,
@@ -635,9 +672,6 @@ const spotSettlementSummary = computed(() => {
 
   const activePayments = (current.payments ?? []).filter(
     (p) => !["draft", "voided", "invalidated", "rejected", "withdrawn", "returned", "abandoned"].includes(p.status)
-  );
-  const activeClaims = (current.advanceReimbursements ?? []).filter(
-    (c) => !["draft", "rejected", "voided", "withdrawn", "returned", "abandoned"].includes(c.status)
   );
   let directRequested = 0n;
   let directPaid = 0n;
@@ -653,7 +687,10 @@ const spotSettlementSummary = computed(() => {
   }
   let reimbAmount = 0n;
   for (const c of activeClaims) {
-    reimbAmount += parseSafeCents(c.requestedAmountCents);
+    const isMerged = Boolean(c.isMergedReimbursement) || (c.linkedProcurementCount ?? 1) > 1;
+    if (!isMerged) {
+      reimbAmount += parseSafeCents(c.requestedAmountCents);
+    }
     if (["approval_pending", "approved_pending_payment", "partially_paid", "approved_pending_disbursement", "partially_disbursed"].includes(c.status)) {
       inProgress += 1;
     }
@@ -679,6 +716,10 @@ const spotSettlementSummary = computed(() => {
     directPaymentPaidAmountCents: directPaid.toString(),
     reimbursementCount: activeClaims.length,
     reimbursementAmountCents: reimbAmount.toString(),
+    reimbursementPaidAmountCents: fallbackSingleReimbPaid.toString(),
+    mergedReimbursementCount: fallbackMergedReimbCount,
+    mergedReimbursementTotalAmountCents: fallbackMergedReimbTotal.toString(),
+    mergedReimbursementPaidAmountCents: fallbackMergedReimbPaid.toString(),
     totalOccupiedAmountCents: totalOccupied.toString(),
     remainingAmountCents,
     draftPaymentCount: fallbackDraftPaymentCount,
@@ -689,6 +730,36 @@ const spotSettlementSummary = computed(() => {
     inProgressCount: inProgress,
     hasActiveDirectPayment: activePayments.length > 0,
     hasActiveReimbursement: activeClaims.length > 0
+  };
+});
+
+const spotReimbursementSummaryDisplay = computed(() => {
+  const s = spotSettlementSummary.value;
+  if (!s) return { value: formatCentsDisplay("0"), meta: "" };
+  const singleCents = parseSafeCents(s.reimbursementAmountCents);
+  const singlePaidCents = parseSafeCents(s.reimbursementPaidAmountCents);
+  const mergedCount = s.mergedReimbursementCount ?? 0;
+  const mergedTotalText = formatCentsDisplay(s.mergedReimbursementTotalAmountCents ?? "0");
+  const mergedPaidCents = parseSafeCents(s.mergedReimbursementPaidAmountCents);
+  if (mergedCount > 0 && singleCents === 0n) {
+    return {
+      value: `多单合并报销（整单合计 ${mergedTotalText}，未拆单）`,
+      meta: mergedPaidCents > 0n
+        ? `整单已实付 ${formatCentsDisplay(mergedPaidCents.toString())}`
+        : "不计入单张占用"
+    };
+  }
+  if (mergedCount > 0) {
+    return {
+      value: formatCentsDisplay(s.reimbursementAmountCents),
+      meta: `已实付 ${formatCentsDisplay(singlePaidCents.toString())} · 另含 ${mergedCount} 笔合并整单 ${mergedTotalText}（未拆单）`
+    };
+  }
+  return {
+    value: formatCentsDisplay(s.reimbursementAmountCents),
+    meta: s.reimbursementCount > 0
+      ? `已实付 ${formatCentsDisplay(singlePaidCents.toString())}`
+      : ""
   };
 });
 
@@ -2747,8 +2818,14 @@ onBeforeUnmount(() => {
             <div class="spot-settlement-kpi">
               <span class="spot-settlement-kpi__label">累计报销（{{ spotSettlementSummary.reimbursementCount }} 笔）</span>
               <strong class="spot-settlement-kpi__value jg-money">
-                {{ formatCentsDisplay(spotSettlementSummary.reimbursementAmountCents) }}
+                {{ spotReimbursementSummaryDisplay.value }}
               </strong>
+              <span
+                v-if="spotReimbursementSummaryDisplay.meta"
+                class="spot-settlement-kpi__meta"
+              >
+                {{ spotReimbursementSummaryDisplay.meta }}
+              </span>
             </div>
             <div
               class="spot-settlement-kpi"

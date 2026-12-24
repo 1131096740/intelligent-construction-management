@@ -575,9 +575,20 @@ export class GeneralProcurementRequestService {
       const hasPendingApprovalPayments = activeLinkedClaims.some(
         claim => claim.status === "approval_pending"
       );
-      const mergedReimbursementClaim = visibleNonTerminalLinkedClaims.find(
+      const visibleReimbursementClaims = visibleNonTerminalLinkedClaims.filter(
         claim => claim.viaProcurementLink || claim.claimType === "reimbursement"
       );
+      const nonDraftVisibleReimbursements = visibleReimbursementClaims.filter(
+        claim => claim.status !== "draft"
+      );
+      const primaryPool = nonDraftVisibleReimbursements.length
+        ? nonDraftVisibleReimbursements
+        : visibleReimbursementClaims;
+      const mergedReimbursementClaim =
+        primaryPool.find(claim => claim.linkedProcurementCount > 1) ??
+        primaryPool.find(claim => claim.viaProcurementLink) ??
+        primaryPool[0] ??
+        null;
       const canEdit = row.applicantUserId === actorUserId && ["draft", "returned"].includes(row.status);
       const isSuperAdmin = actor.globalRoleKeys.includes("super_admin");
       const hasSubmittedHistory = Boolean(row.approvalInstanceId) || (Array.isArray(row.submissions) && row.submissions.length > 0);
@@ -605,9 +616,13 @@ export class GeneralProcurementRequestService {
       const draftReimbursementClaims = draftLinkedClaims.filter(claim => claim.claimType === "reimbursement");
       const singleDirectClaims = directClaims.filter(claim => claim.linkedProcurementCount <= 1);
       const singleReimbursementClaims = reimbursementClaims.filter(claim => claim.linkedProcurementCount <= 1);
+      const mergedReimbursementClaims = reimbursementClaims.filter(claim => claim.linkedProcurementCount > 1);
       const directPaymentRequestedAmountCents = singleDirectClaims.reduce((sum, claim) => sum + claim.requestedAmountCents, 0n);
       const directPaymentPaidAmountCents = singleDirectClaims.reduce((sum, claim) => sum + claim.fundedAmountCents, 0n);
       const reimbursementAmountCents = singleReimbursementClaims.reduce((sum, claim) => sum + claim.requestedAmountCents, 0n);
+      const reimbursementPaidAmountCents = singleReimbursementClaims.reduce((sum, claim) => sum + claim.fundedAmountCents, 0n);
+      const mergedReimbursementTotalAmountCents = mergedReimbursementClaims.reduce((sum, claim) => sum + claim.requestedAmountCents, 0n);
+      const mergedReimbursementPaidAmountCents = mergedReimbursementClaims.reduce((sum, claim) => sum + claim.fundedAmountCents, 0n);
       const draftAmountCents = draftLinkedClaims
         .filter(claim => claim.linkedProcurementCount <= 1)
         .reduce((sum, claim) => sum + claim.requestedAmountCents, 0n);
@@ -635,6 +650,10 @@ export class GeneralProcurementRequestService {
         directPaymentPaidAmountCents: directPaymentPaidAmountCents.toString(),
         reimbursementCount: reimbursementClaims.length,
         reimbursementAmountCents: reimbursementAmountCents.toString(),
+        reimbursementPaidAmountCents: reimbursementPaidAmountCents.toString(),
+        mergedReimbursementCount: mergedReimbursementClaims.length,
+        mergedReimbursementTotalAmountCents: mergedReimbursementTotalAmountCents.toString(),
+        mergedReimbursementPaidAmountCents: mergedReimbursementPaidAmountCents.toString(),
         totalOccupiedAmountCents: totalOccupiedAmountCents.toString(),
         overEstimated: estimatedAmountCents !== null && totalOccupiedAmountCents > estimatedAmountCents,
         inProgressCount,
@@ -722,6 +741,7 @@ export class GeneralProcurementRequestService {
               applicantName: mergedReimbursementClaim.applicantNameSnapshot,
               payeeName: mergedReimbursementClaim.payeeNameSnapshot ?? mergedReimbursementClaim.applicantNameSnapshot,
               totalAmountCents: mergedReimbursementClaim.requestedAmountCents.toString(),
+              fundedAmountCents: mergedReimbursementClaim.fundedAmountCents.toString(),
               linkedProcurementCount: mergedReimbursementClaim.linkedProcurementCount,
               linkedProcurementCodes: mergedReimbursementClaim.linkedProcurementCodes,
               isMergedReimbursement: mergedReimbursementClaim.linkedProcurementCount > 1,
@@ -733,6 +753,24 @@ export class GeneralProcurementRequestService {
                     mergedReimbursementClaim.applicantUserId === actorUserId
             }
           : null,
+        mergedReimbursements: visibleReimbursementClaims.map(claim => ({
+          claimId: claim.id,
+          claimCode: claim.code,
+          claimStatus: claim.status,
+          applicantName: claim.applicantNameSnapshot,
+          payeeName: claim.payeeNameSnapshot ?? claim.applicantNameSnapshot,
+          totalAmountCents: claim.requestedAmountCents.toString(),
+          fundedAmountCents: claim.fundedAmountCents.toString(),
+          linkedProcurementCount: claim.linkedProcurementCount,
+          linkedProcurementCodes: claim.linkedProcurementCodes,
+          isMergedReimbursement: claim.linkedProcurementCount > 1,
+          canOpen:
+            claim.status === "draft"
+              ? claim.handledByUserId === actorUserId
+              : canOpenAnyLinkedClaim ||
+                claim.handledByUserId === actorUserId ||
+                claim.applicantUserId === actorUserId
+        })),
         invoiceAttachments,
         payments: visibleLinkedClaims.map(claim => ({
           id: claim.id,

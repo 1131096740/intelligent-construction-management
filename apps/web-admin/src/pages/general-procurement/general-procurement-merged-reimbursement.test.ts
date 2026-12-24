@@ -365,4 +365,115 @@ describe("GeneralProcurement 合并报销台账与详情页", () => {
     expect(statusValues).not.toContain("archived");
     scope.stop();
   });
+
+  it("GeneralProcurementDetailPage 在兜底汇总中不把合并报销总额双算入总占用，且展示清晰合并报销提示而非误导性 ¥0.00", async () => {
+    const pageComponent = GeneralProcurementDetailPage as Component & {
+      setup?: NonNullable<typeof GeneralProcurementDetailPage.setup>;
+      ssrRender?: unknown;
+    };
+    const detailData: ProcurementDetail = {
+      ...makeListItem(),
+      projectId: "proj-1",
+      companyEntityId: null,
+      companyName: null,
+      category: "office_supplies",
+      revision: 2,
+      currentNodeName: null,
+      requiresSelfReviewConfirmation: false,
+      canCancelPayment: false,
+      canEdit: false,
+      canSubmit: false,
+      canReview: false,
+      canWithdraw: false,
+      canArchive: false,
+      canRequestPayment: false,
+      canAdvanceReimburse: false,
+      advanceReimburseBlockedReason: null,
+      archive: null,
+      approvals: [],
+      submissions: [],
+      payments: [
+        {
+          id: "claim-merged-1",
+          code: "BX-MERGED-1",
+          claimType: "reimbursement",
+          status: "paid",
+          payeeName: "张三",
+          applicantName: "张三",
+          requestedAmountCents: "30000",
+          fundedAmountCents: "30000",
+          createdAt: "2026-12-11T01:00:00.000Z",
+          canOpen: true,
+          canCancel: false,
+          linkedProcurementCount: 2,
+          linkedProcurementCodes: ["ZHCG-20261211-001", "ZHCG-20261211-002"],
+          isMergedReimbursement: true
+        }
+      ],
+      paymentSummary: {
+        paymentCount: 1,
+        totalRequestedAmountCents: "0",
+        totalPaidAmountCents: "0",
+        reservedAmountCents: "0",
+        availableAmountCents: null
+      },
+      mergedReimbursement: {
+        claimId: "claim-merged-1",
+        claimCode: "BX-MERGED-1",
+        claimStatus: "paid",
+        applicantName: "张三",
+        payeeName: "张三",
+        totalAmountCents: "30000",
+        linkedProcurementCount: 2,
+        linkedProcurementCodes: ["ZHCG-20261211-001", "ZHCG-20261211-002"],
+        isMergedReimbursement: true,
+        canOpen: true
+      },
+      invoiceAttachments: []
+    };
+
+    let capturedSummary: Record<string, unknown> | null = null;
+    const Page = defineComponent({
+      setup() {
+        const res = pageComponent.setup!(
+          {},
+          { attrs: {}, slots: {}, emit: () => undefined, expose: () => undefined }
+        ) as Record<string, { value: unknown }>;
+        res.loading.value = false;
+        res.detail.value = detailData;
+        capturedSummary = res.generalSettlementSummary.value as Record<string, unknown>;
+        return res;
+      }
+    });
+    Object.assign(Page, { ssrRender: pageComponent.ssrRender });
+    const app = createSSRApp(Page);
+    app.use(createPinia());
+    for (const name of [
+      "RouterLink", "TButton", "TSpace", "TCard", "TAlert", "TDialog", "TTextarea", "TInput",
+      "TSelect", "TUpload", "TPopconfirm", "TTag", "TRadio", "TRadioGroup", "TLoading", "TLink"
+    ]) {
+      app.component(name, {
+        props: ["message", "header", "visible"],
+        setup(props: Record<string, unknown>, { slots }: { slots: Slots }) {
+          return () => h("div", [
+            props.message ? String(props.message) : null,
+            props.header ? String(props.header) : null,
+            slots.title?.(),
+            slots.default?.(),
+            slots.footer?.()
+          ]);
+        }
+      });
+    }
+    const html = await renderToString(app);
+    expect(capturedSummary).toMatchObject({
+      reimbursementCount: 1,
+      reimbursementAmountCents: "0",
+      totalOccupiedAmountCents: "0",
+      mergedReimbursementCount: 1,
+      mergedReimbursementTotalAmountCents: "30000",
+      mergedReimbursementPaidAmountCents: "30000"
+    });
+    expect(html).toContain("多单合并报销（整单合计 ¥300.00，未拆单）");
+  });
 });

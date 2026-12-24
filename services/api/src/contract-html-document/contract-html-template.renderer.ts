@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { Contract, ContractBill, ContractBillRow, ContractPartySnapshot, ContractVersion, PaymentTermsStage } from "@prisma/client";
+import { Prisma, type Contract, type ContractBill, type ContractBillRow, type ContractPartySnapshot, type ContractVersion, type PaymentTermsStage } from "@prisma/client";
 import {
   contractInvoiceTypeLabel, formatNotionBillCell, formatNotionBillMoney, notionBillTaxBreakdown,
   notionBillTaxRates, notionBillTotalFields, readBillTaxRate
@@ -141,25 +141,74 @@ export function recommendedContractHtmlTemplate(form: Pick<ContractHtmlForm, "co
   return resolveContractHtmlTemplateKey(businessType);
 }
 
+function parseExactYuanToUnits4(exact: string): bigint {
+  const trimmed = exact.trim();
+  const negative = trimmed.startsWith("-");
+  const unsigned = negative ? trimmed.slice(1) : trimmed;
+  const [whole = "0", fraction = ""] = unsigned.split(".");
+  const units = BigInt(whole || "0") * 10_000n + BigInt(fraction.padEnd(4, "0").slice(0, 4));
+  return negative ? -units : units;
+}
+
+function decimalToCentsBigInt(value: Prisma.Decimal.Value): bigint {
+  return BigInt(
+    new Prisma.Decimal(value)
+      .mul(100)
+      .toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP)
+      .toFixed(0)
+  );
+}
+
 function displayAmount(cents: bigint | null, exact?: string) {
   if (exact === undefined) return cents === null ? "" : formatMoneyCents(cents);
-  const [whole, fraction = ""] = exact.split(".");
-  const base = formatMoneyCents(BigInt(whole) * 100n + BigInt(fraction.padEnd(2, "0").slice(0, 2)));
-  const remainder = fraction.slice(2).replace(/0+$/u, "");
+  const units = parseExactYuanToUnits4(exact);
+  const negative = units < 0n;
+  const abs = negative ? -units : units;
+  const base = `${negative ? "-" : ""}${formatMoneyCents(abs / 100n)}`;
+  const remainder = (abs % 100n).toString().padStart(2, "0").replace(/0+$/u, "");
   return base + remainder;
 }
 
 function uppercaseAmount(cents: bigint, exact?: string) {
-  if (exact === undefined) return formatChineseUppercaseMoney(cents);
-  const [whole, fraction = ""] = exact.split(".");
-  const amount = BigInt(whole) * 10_000n + BigInt(fraction.padEnd(4, "0"));
-  const base = formatChineseUppercaseMoney(amount / 100n);
-  const low = Number(amount % 100n);
-  if (!low) return base;
+  if (exact === undefined) {
+    if (cents < 0n) {
+      return `负${formatChineseUppercaseMoney(-cents)}`;
+    }
+    return formatChineseUppercaseMoney(cents);
+  }
+  const units = parseExactYuanToUnits4(exact);
+  const negative = units < 0n;
+  const abs = negative ? -units : units;
+  const centsPart = abs / 100n;
+  const low = Number(abs % 100n);
+  const prefix = negative ? "负" : "";
+  if (!low) {
+    return `${prefix}${formatChineseUppercaseMoney(centsPart)}`;
+  }
+  const yuan = centsPart / 100n;
+  const jiao = Number((centsPart / 10n) % 10n);
+  const fen = Number(centsPart % 10n);
+  const li = Math.floor(low / 10);
+  const hao = low % 10;
   const digits = "零壹贰叁肆伍陆柒捌玖";
-  const suffix = [Math.floor(low / 10), low % 10].map((digit, index) =>
-    digit ? digits[digit] + (index === 0 ? "厘" : "毫") : "").join("");
-  return base.replace(/整$/u, "") + suffix;
+  const base = formatChineseUppercaseMoney(centsPart).replace(/整$/u, "");
+  const fractionDigits = [jiao, fen, li, hao];
+  let previous = -1;
+  for (let index = 0; index < 2; index += 1) {
+    if (fractionDigits[index]! > 0) previous = index;
+  }
+  let suffix = "";
+  const extraUnits = ["厘", "毫"];
+  for (let index = 2; index < 4; index += 1) {
+    const digit = fractionDigits[index]!;
+    if (digit === 0) continue;
+    if ((previous < 0 && yuan > 0n) || (previous >= 0 && index > previous + 1)) {
+      suffix += digits[0];
+    }
+    suffix += `${digits[digit]}${extraUnits[index - 2]}`;
+    previous = index;
+  }
+  return `${prefix}${base}${suffix}`;
 }
 
 function invoiceLabel(code: unknown) {
@@ -286,7 +335,7 @@ export function renderContractHtmlTemplate(
   const simple = form.simple?.form;
   if (simple) {
     const simpleUncapped = simple.contractTypeKey !== "change_supplement" && simple.amountNature === "uncapped";
-    const cents = BigInt(Math.round((simple.amountYuan ?? 0) * 100));
+    const cents = simple.amountYuan == null ? 0n : decimalToCentsBigInt(simple.amountYuan.toString());
     Object.assign(normalized, {
       name: simple.contractName, code: simple.contractNo, signDate: simple.signDate,
       change: undefined, notes: "", clauses: [], stages: [], uncapped: simpleUncapped,
@@ -338,15 +387,14 @@ export function renderContractHtmlTemplate(
     if (orig?.isUnlimited) {
       parts.push(paragraph("原合同当前有效金额：无固定总价。"));
     } else if (orig?.currentEffectiveAmountYuan) {
-      const origNum = Number(orig.currentEffectiveAmountYuan);
-      if (Number.isFinite(origNum) && origNum >= 0) {
-        const origCents = BigInt(Math.round(origNum * 100));
+      const origDecimal = new Prisma.Decimal(orig.currentEffectiveAmountYuan);
+      if (origDecimal.isFinite() && origDecimal.gte(0)) {
+        const origCents = decimalToCentsBigInt(origDecimal);
         parts.push(paragraph(`原合同当前有效金额：人民币（小写）¥${displayAmount(origCents)}元。`));
         if (simpleDeltaYuan !== null) {
-          const deltaNum = Number(simpleDeltaYuan);
-          const afterNum = origNum + deltaNum;
-          if (Number.isFinite(afterNum) && afterNum >= 0) {
-            const afterCents = BigInt(Math.round(afterNum * 100));
+          const afterDecimal = origDecimal.add(new Prisma.Decimal(simpleDeltaYuan));
+          if (afterDecimal.isFinite() && afterDecimal.gte(0)) {
+            const afterCents = decimalToCentsBigInt(afterDecimal);
             parts.push(paragraph(
               `变更后合同金额：人民币（小写）¥${displayAmount(afterCents)}元，（大写）${uppercaseAmount(afterCents)}。`
             ));
@@ -358,7 +406,7 @@ export function renderContractHtmlTemplate(
   }
   const amount = normalized.uncapped
     ? simple?.advanceLimitYuan && simple.advanceLimitYuan > 0
-      ? `无固定总价（按实结算；合同约定固定预付款上限：人民币（小写）¥${displayAmount(BigInt(Math.round(simple.advanceLimitYuan * 100)))}元）。`
+      ? `无固定总价（按实结算；合同约定固定预付款上限：人民币（小写）¥${displayAmount(decimalToCentsBigInt(simple.advanceLimitYuan.toString()))}元）。`
       : "无固定总价（按实结算）。"
     : normalized.amount ? `${simple ? "合同总金额（含税）：" : normalized.pricing + "金额"}人民币（小写）¥${normalized.amount}元，（大写）${normalized.uppercase}。` : "合同金额待填写。";
   const bill = form.simple?.notionBill;

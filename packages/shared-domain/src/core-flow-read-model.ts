@@ -60,6 +60,9 @@ export interface ContractSettlementLedgerRowReadModel {
   settlementDate: string;
   settlementMethod: string;
   currentAmount: string;
+  deductionAmount?: string;
+  retentionWithheldAmount?: string;
+  payableAmount?: string;
   cumulativeBeforeAmount: string;
   cumulativeAfterAmount: string;
   approvalStatus: string;
@@ -86,6 +89,9 @@ export interface ContractSettlementPaymentReadModel {
   settlementRows: ContractSettlementLedgerRowReadModel[];
   paymentRows: ContractPaymentLedgerRowReadModel[];
   calculationNote: string;
+  paidTotalCents?: string;
+  settledTotalCents?: string;
+  invoicedTotalCents?: string;
 }
 
 export interface ContractArchiveFileReadModel {
@@ -317,6 +323,7 @@ export interface ContractDetailReadModel {
   id: string;
   contractId?: string;
   projectId?: string;
+  counterpartyName?: string;
   applicantName?: string | null;
   canCreatePayment?: boolean;
   contractVersionId: string;

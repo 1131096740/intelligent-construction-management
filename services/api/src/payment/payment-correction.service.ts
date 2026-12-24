@@ -656,13 +656,21 @@ export class PaymentCorrectionService {
         fundRegistrationId = result.registrationId;
       }
 
+      const effectiveCashReductionCents = reversedOutboundLoanOffset
+        ? effectiveCashDeltaCents < 0n
+          ? -effectiveCashDeltaCents
+          : 0n
+        : correction.amountDeltaCents < 0n
+          ? -correction.amountDeltaCents
+          : 0n;
+
       const linkedLiabilityReduction =
-        correction.amountDeltaCents < 0n
+        effectiveCashReductionCents > 0n
           ? await applyExecutionLinkedLiabilityReduction(tx, {
               executionId: execution.id,
               sourceType: "payment_correction",
               sourceAggregateId: correction.id,
-              reductionCents: -correction.amountDeltaCents,
+              reductionCents: effectiveCashReductionCents,
               newNetEffectiveCashCents:
                 correction.correctedAmountCents > (refunds._sum.amountCents ?? 0n)
                   ? correction.correctedAmountCents - (refunds._sum.amountCents ?? 0n)

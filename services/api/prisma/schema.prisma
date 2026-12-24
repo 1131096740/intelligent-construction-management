@@ -3617,6 +3617,7 @@ model Contract {
   projectCashReturns        ProjectCashReturnRegistration[]
   contractLegacyDebtOffsets ContractLegacyDebtOffset[]
   signedChanges             ContractSignedChange[]
+  invoiceReceipts           ContractInvoiceReceipt[]
   registeredHistoryRevision RegisteredContractHistoryRevision?
   id                        String                             @id @default(uuid())
   projectId                 String
@@ -3919,6 +3920,7 @@ model ContractTakeover {
   historicalAdvanceDeductedCents        BigInt                 @default(0)
   historicalRetentionWithheldCents      BigInt                 @default(0)
   historicalRetentionReleasedCents      BigInt                 @default(0)
+  historicalInvoicedCents               BigInt                 @default(0)
   otherConfirmedOccupancyCents          BigInt                 @default(0)
   balanceSourceSummary                  String?
   evidenceSummary                       String?
@@ -4513,6 +4515,13 @@ model SignedContractSettlement {
   ownerUserId             String
   number                  String?
   amountYuan              Decimal?                             @db.Decimal(24, 4)
+  settlementCategory      String?
+  grossAmountYuan         Decimal?                             @db.Decimal(24, 4)
+  deductionAmountYuan     Decimal                              @default(0) @db.Decimal(24, 4)
+  retentionWithheldYuan   Decimal                              @default(0) @db.Decimal(24, 4)
+  retentionReleasedYuan   Decimal                              @default(0) @db.Decimal(24, 4)
+  payableAmountYuan       Decimal?                             @db.Decimal(24, 4)
+  accountingNote          String?
   state                   String                               @default("draft")
   revision                Int                                  @default(1)
   submittedAt             DateTime?
@@ -9981,4 +9990,39 @@ model UserFormDraftAttachment {
 
   @@unique([draftId, slotKey, fileId], map: "UserFormDraftAttachment_draftId_slotKey_fileId_key")
   @@index([fileId], map: "UserFormDraftAttachment_fileId_idx")
+}
+
+/// 轻量化合同收票与红冲登记记录（迁移 #421：不可删除、业务字段不可改，仅允许 active -> voided 单向作废）。
+model ContractInvoiceReceipt {
+  id                String                   @id @default(uuid())
+  projectId         String
+  contractId        String
+  companyEntityId   String?
+  entryKind         String                   @default("receipt")
+  invoiceType       String                   @default("vat_special")
+  invoiceNumber     String?
+  invoiceDate       DateTime                 @db.Date
+  amountCents       BigInt
+  taxRateBps        Int?
+  taxAmountCents    BigInt?
+  sellerName        String?
+  note              String?
+  attachmentFileId  String?
+  reversesReceiptId String?
+  status            String                   @default("active")
+  createdByUserId   String
+  voidedAt          DateTime?
+  voidedByUserId    String?
+  voidReason        String?
+  createdAt         DateTime                 @default(now())
+  updatedAt         DateTime                 @updatedAt
+  contract          Contract                 @relation(fields: [contractId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  reversesReceipt   ContractInvoiceReceipt?  @relation("ContractInvoiceReceiptReversal", fields: [reversesReceiptId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  reversedBy        ContractInvoiceReceipt[] @relation("ContractInvoiceReceiptReversal")
+
+  @@index([projectId, contractId, status], map: "ContractInvoiceReceipt_projectId_contractId_status_idx")
+  @@index([contractId, status, invoiceDate], map: "ContractInvoiceReceipt_contractId_status_invoiceDate_idx")
+  @@index([companyEntityId, status], map: "ContractInvoiceReceipt_companyEntityId_status_idx")
+  @@index([reversesReceiptId], map: "ContractInvoiceReceipt_reversesReceiptId_idx")
+  @@index([attachmentFileId], map: "ContractInvoiceReceipt_attachmentFileId_idx")
 }

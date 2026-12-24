@@ -36,7 +36,10 @@ import { ensureDownstreamBusinessPartyInTransaction } from "../business-party/bu
 import { isActiveSuperAdmin } from "../auth/super-admin-check";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { assertFormalContractCodeNotTombstoned } from "../contract-workbench/contract-formal-code-tombstone";
+import { summarizeContractInvoiceReceiptsByContractIds } from "../contract-invoice-receipt/contract-invoice-receipt.summary";
 import { normalizePaymentAgreementText } from "../contract/contract-payment-agreement";
+import { parseMoneyCentsInput, yuanTextToCents } from "../money/decimal-money";
+import { isWithinPostgresBigIntRange } from "../money/money-storage-range";
 import { recordValue } from "../contract-html-document/contract-html-document.types";
 import {
   NOTION_BILL_KEY,
@@ -307,6 +310,37 @@ function assertValidTaxRatesAndBillNumbers(
       parseStrictTaxRate(row.cells[normalizedTaxColId], "清单行税率");
     }
   }
+}
+
+function parseOptionalNonNegativeInvoicedCents(
+  rawYuan: unknown,
+  rawCents?: unknown
+): bigint | undefined {
+  if (rawCents !== undefined && rawCents !== null && String(rawCents).trim() !== "") {
+    return parseMoneyCentsInput(
+      String(rawCents).trim(),
+      "期初已收票金额",
+      "期初已收票金额（分）必须为非负整数"
+    );
+  }
+  if (rawYuan === undefined || rawYuan === null) {
+    return undefined;
+  }
+  const text =
+    typeof rawYuan === "number"
+      ? (Number.isFinite(rawYuan) ? new Prisma.Decimal(rawYuan).toFixed() : "NaN")
+      : String(rawYuan).replaceAll(",", "").trim();
+  if (!text) return undefined;
+  let cents: bigint;
+  try {
+    cents = yuanTextToCents(text, "期初已收票金额");
+  } catch {
+    throw new BadRequestException("期初已收票金额必须为大于或等于 0 的数字，最多保留两位小数");
+  }
+  if (cents < 0n || !isWithinPostgresBigIntRange(cents)) {
+    throw new BadRequestException("期初已收票金额必须大于或等于 0 且不超过系统可保存范围");
+  }
+  return cents;
 }
 
 export function yuanToExactCentsBigInt(value: number | string | null | undefined): bigint {
@@ -686,6 +720,8 @@ export class ContractSimpleTakeoverService {
           : (version.amountYuan ? Number(version.amountYuan) : Number(version.amountCents) / 100),
         historicalSettledYuan: Number(takeover.historicalSettledCents) / 100,
         historicalPaidYuan: totalHistoricalPaidYuanFromTakeover(takeover),
+        historicalInvoicedCents: (takeover.historicalInvoicedCents ?? 0n).toString(),
+        historicalInvoicedYuan: Number(takeover.historicalInvoicedCents ?? 0n) / 100,
         signedScanCount: normalizedMeta.signedScanIds.length,
         takeoverStatus: toSimpleTakeoverStatus(takeover.takeoverStatus),
         reviewComment: takeover.reviewComment,
@@ -1807,6 +1843,10 @@ export class ContractSimpleTakeoverService {
     const body = input && typeof input === "object" && !Array.isArray(input) ? recordValue(input) : {};
     const financeReviewNote = simpleText(body.note) || null;
     const confirmationPassword = extractConfirmationPassword(body);
+    const parsedHistoricalInvoicedCents = parseOptionalNonNegativeInvoicedCents(
+      body.historicalInvoicedYuan,
+      body.historicalInvoicedCents
+    );
 
     const result = await this.prisma.$transaction(async tx => {
       const { scope, roles } = await this.lockPendingFinanceReviewForDirectorWithRoles(tx, takeoverId, actor);
@@ -1819,6 +1859,13 @@ export class ContractSimpleTakeoverService {
       const draft = recordValue(scope.version.draftData);
       const meta = normalizeSimpleTakeoverMetadata(draft[SIMPLE_TAKEOVER_KEY]);
       const form = this.readForm(scope.contract, scope.version, draft);
+      if (
+        form.contractRelationship === "upward" &&
+        parsedHistoricalInvoicedCents !== undefined &&
+        parsedHistoricalInvoicedCents > 0n
+      ) {
+        throw new BadRequestException("对上合同不支持录入期初已收票金额");
+      }
       await this.assertTakeoverRelationshipAllowed(tx, scope.contract.projectId, form.contractRelationship);
       const persistedTypeKey = toPersistedTakeoverContractTypeKey(
         meta.originalContractTypeKey || scope.contract.contractTypeKey || form.contractTypeKey,
@@ -1842,6 +1889,10 @@ export class ContractSimpleTakeoverService {
         selfReviewReason: body.selfReviewReason
       });
       const now = new Date();
+      const nextHistoricalInvoicedCents =
+        parsedHistoricalInvoicedCents !== undefined
+          ? parsedHistoricalInvoicedCents
+          : (scope.takeover.historicalInvoicedCents ?? 0n);
       const updatedTakeover = await tx.contractTakeover.update({
         where: { id: scope.takeover.id },
         data: {
@@ -1849,7 +1900,10 @@ export class ContractSimpleTakeoverService {
           historicalBalanceConfirmedByUserId: actor,
           historicalBalanceConfirmedAt: now,
           financeReviewNote,
-          reviewComment: null
+          reviewComment: null,
+          ...(parsedHistoricalInvoicedCents !== undefined
+            ? { historicalInvoicedCents: parsedHistoricalInvoicedCents }
+            : {})
         }
       });
       await this.audit.record(tx, {
@@ -1860,6 +1914,8 @@ export class ContractSimpleTakeoverService {
         metadata: {
           historicalSettledYuan: frozenSettledYuan,
           historicalPaidYuan: frozenPaidYuan,
+          historicalInvoicedCents: nextHistoricalInvoicedCents.toString(),
+          historicalInvoicedYuan: Number(nextHistoricalInvoicedCents) / 100,
           financeReviewNote,
           cashierFilledByUserId: scope.takeover.cashierFilledByUserId,
           cashierFilledAt: scope.takeover.cashierFilledAt.toISOString(),
@@ -1890,6 +1946,135 @@ export class ContractSimpleTakeoverService {
       void this.independentNotices.afterCommit();
     }
     return result.snapshot;
+  }
+
+  /**
+   * 已确认历史合同接管的「期初已收票金额」补录或更正（仅 `finance_accountant` / `finance_director`）。
+   * 绝不触动经营成本、现金池、历史结算/已付金额或付款上限。
+   */
+  async updateHistoricalInvoiced(
+    takeoverId: string,
+    actor: string,
+    input: {
+      historicalInvoicedCents?: string;
+      historicalInvoicedYuan?: number | string | null;
+      reason?: string;
+    }
+  ) {
+    const reason = simpleText(input?.reason);
+    if (!reason) {
+      throw new BadRequestException("请填写期初已收票补录或修改原因");
+    }
+    if (reason.length > 500) {
+      throw new BadRequestException("补录/修改原因不能超过 500 字");
+    }
+    const nextCents = parseOptionalNonNegativeInvoicedCents(
+      input?.historicalInvoicedYuan,
+      input?.historicalInvoicedCents
+    );
+    if (nextCents === undefined) {
+      throw new BadRequestException("请填写期初已收票金额");
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      const takeover = await tx.contractTakeover.findUnique({ where: { id: takeoverId } });
+      if (!takeover) {
+        throw new NotFoundException("未找到该历史合同接管记录");
+      }
+      if (typeof tx.$queryRaw === "function") {
+        await tx.$queryRaw(
+          Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`contract-invoice:${takeover.contractId}`}, 0))::text AS "lockResult"`
+        );
+      }
+
+      const [lockedTakeover, contract, version] = await Promise.all([
+        tx.contractTakeover.findUnique({ where: { id: takeover.id } }),
+        tx.contract.findUnique({ where: { id: takeover.contractId } }),
+        tx.contractVersion.findUnique({ where: { id: takeover.contractVersionId } })
+      ]);
+      if (!lockedTakeover || !contract || !version) {
+        throw new NotFoundException("未找到该历史合同接管记录");
+      }
+
+      const [visibleProjectIds, roleScopes, isSuperAdmin] = await Promise.all([
+        this.visibility.visibleProjectIdsInTransaction(tx, actor),
+        this.visibility.effectiveRoleScopesInTransaction(tx, actor, lockedTakeover.projectId),
+        isActiveSuperAdmin(tx, actor)
+      ]);
+      const effectiveRoles = Array.from(
+        new Set<RoleKey>([...roleScopes.globalRoleKeys, ...roleScopes.projectRoleKeys])
+      );
+      const nonAdminRoles = effectiveRoles.filter((role) => role !== "super_admin");
+      const isSuperAdminOnly = isSuperAdmin && nonAdminRoles.length === 0;
+      const canEdit =
+        visibleProjectIds.includes(lockedTakeover.projectId) &&
+        !isSuperAdminOnly &&
+        effectiveRoles.some(
+          (role) => role === "finance_accountant" || role === "finance_director"
+        );
+      if (!canEdit) {
+        throw new ForbiddenException("仅会计或财务主管可补录或修改历史接管期初已收票金额");
+      }
+
+      if (lockedTakeover.takeoverStatus !== "confirmed") {
+        throw new ConflictException("仅已确认归档的历史合同接管支持补录期初已收票金额");
+      }
+      if (contract.voidedAt) {
+        throw new ConflictException("合同已作废，不可修改期初已收票金额");
+      }
+      const draft = recordValue(version.draftData);
+      const form = this.readForm(contract, version, draft);
+      if (version.signingSubjectType === "upward" || form.contractRelationship === "upward") {
+        throw new BadRequestException("对上合同不支持补录期初已收票金额");
+      }
+
+      const beforeCents = BigInt(lockedTakeover.historicalInvoicedCents ?? 0n);
+      if (nextCents < beforeCents) {
+        const summaryMap = await summarizeContractInvoiceReceiptsByContractIds(tx, [contract.id]);
+        const currentSummary = summaryMap.get(contract.id);
+        if (currentSummary) {
+          const projectedNetCents = currentSummary.totalInvoicedCents - beforeCents + nextCents;
+          if (projectedNetCents < 0n) {
+            throw new ConflictException(
+              "调整期初已收票金额后合同累计净收票金额将小于 0，请先作废相关红冲记录"
+            );
+          }
+        }
+      }
+
+      const updated = await tx.contractTakeover.update({
+        where: { id: lockedTakeover.id },
+        data: {
+          historicalInvoicedCents: nextCents
+        }
+      });
+
+      await this.audit.record(tx, {
+        actorUserId: actor,
+        action: "contract_takeover.historical_invoiced.updated",
+        businessType: "contract_takeover",
+        businessId: lockedTakeover.id,
+        metadata: {
+          projectId: lockedTakeover.projectId,
+          contractId: lockedTakeover.contractId,
+          contractCode: contract.code ?? contract.temporaryCode,
+          beforeHistoricalInvoicedCents: beforeCents.toString(),
+          afterHistoricalInvoicedCents: nextCents.toString(),
+          deltaCents: (nextCents - beforeCents).toString(),
+          reason
+        }
+      });
+
+      return {
+        takeoverId: updated.id,
+        contractId: updated.contractId,
+        projectId: updated.projectId,
+        beforeHistoricalInvoicedCents: beforeCents.toString(),
+        historicalInvoicedCents: updated.historicalInvoicedCents.toString(),
+        historicalInvoicedYuan: Number(updated.historicalInvoicedCents) / 100,
+        updatedAt: updated.updatedAt.toISOString()
+      };
+    });
   }
 
   async financeReject(
@@ -3227,7 +3412,10 @@ export class ContractSimpleTakeoverService {
 
     const parsedRate = parseStrictTaxRate(form.taxRatePercent, "合同税率");
     const isUncapped = form.amountNature === "uncapped";
-    const cents = isUncapped || form.amountYuan == null ? 0 : Math.round(form.amountYuan * 100);
+    const amountCents =
+      isUncapped || form.amountYuan == null
+        ? 0n
+        : yuanToExactCentsBigInt(form.amountYuan);
     return {
       contractValues: {
         name: form.contractName,
@@ -3246,8 +3434,11 @@ export class ContractSimpleTakeoverService {
         numericProtocolVersion: 2,
         amountLimitType: isUncapped ? "unlimited" : "capped",
         pricingNature: isUncapped ? "framework" : "fixed_total",
-        amountCents: BigInt(cents),
-        amountYuan: isUncapped || form.amountYuan === null ? null : new Prisma.Decimal(cents).div(100),
+        amountCents,
+        amountYuan:
+          isUncapped || form.amountYuan === null
+            ? null
+            : new Prisma.Decimal(amountCents.toString()).div(100),
         defaultTaxRatePercent: parsedRate !== undefined ? new Prisma.Decimal(parsedRate) : null,
         invoiceType: mapInvoiceType(form.invoiceType),
         paymentAgreementText: normalizePaymentAgreementText(form.paymentTermsText) ?? "按合同约定付款"
@@ -3575,6 +3766,8 @@ export class ContractSimpleTakeoverService {
         abandonedAt: takeover.abandonedAt?.toISOString() ?? null,
         historicalSettledYuan: Number(takeover.historicalSettledCents) / 100,
         historicalPaidYuan: totalHistoricalPaidYuanFromTakeover(takeover),
+        historicalInvoicedCents: (takeover.historicalInvoicedCents ?? 0n).toString(),
+        historicalInvoicedYuan: Number(takeover.historicalInvoicedCents ?? 0n) / 100,
         cashierFilledByName: cashierFiller?.name ?? null,
         cashierFilledAt: takeover.cashierFilledAt?.toISOString() ?? null,
         cashierNote: takeover.cashierNote ?? null,
@@ -3633,6 +3826,11 @@ export class ContractSimpleTakeoverService {
         takeover.takeoverStatus === "confirmed" &&
         Boolean(takeover.activatedAt) &&
         roles.includes("finance_director"),
+      canEditHistoricalInvoiced:
+        !isSuperAdmin &&
+        takeover.takeoverStatus === "confirmed" &&
+        form.contractRelationship !== "upward" &&
+        (roles.includes("finance_accountant") || roles.includes("finance_director")),
       requiresCashierSelfReview: Boolean(canCashierFill && takeover.createdByUserId === actor),
       requiresFinanceSelfReview: Boolean(canFinanceReview && takeover.createdByUserId === actor),
       requiresReviewSelfReview: Boolean(canReview && takeover.createdByUserId === actor),

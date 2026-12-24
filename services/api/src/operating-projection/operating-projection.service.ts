@@ -4389,9 +4389,14 @@ function jsonRecord(value: unknown): Record<string, unknown> {
 
 type ProjectionCsvCell = string | { exactYuan: string };
 
+const PURE_NEGATIVE_DECIMAL = /^-(?:0|[1-9]\d*)(?:\.\d+)?$/u;
+
 function csvCell(value: ProjectionCsvCell): string {
   if (typeof value !== "string") return `"${value.exactYuan}"`;
-  const formulaSafe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+  const formulaSafe =
+    /^[=+\-@\t\r]/.test(value) && !PURE_NEGATIVE_DECIMAL.test(value)
+      ? `'${value}`
+      : value;
   return `"${formulaSafe.replaceAll('"', '""')}"`;
 }
 
@@ -4507,12 +4512,22 @@ function projectionExportCsvRow(
   ];
 }
 
+const EXTRA_EXPORT_COST_CATEGORY_LABELS: Readonly<Record<string, string>> = {
+  bad_debt_loss: "坏账核销损失"
+};
+
 function projectionExportCostLabel(value: unknown): string {
   if (value === null || value === undefined || value === "") return "";
-  if (typeof value !== "string" || !Object.hasOwn(PRIMARY_COST_CATEGORY_LABELS, value)) {
+  if (typeof value !== "string") {
     throw new ConflictException("经营汇总存在未识别的成本分类，已拒绝导出");
   }
-  return PRIMARY_COST_CATEGORY_LABELS[value as keyof typeof PRIMARY_COST_CATEGORY_LABELS];
+  if (Object.hasOwn(PRIMARY_COST_CATEGORY_LABELS, value)) {
+    return PRIMARY_COST_CATEGORY_LABELS[value as keyof typeof PRIMARY_COST_CATEGORY_LABELS];
+  }
+  if (Object.hasOwn(EXTRA_EXPORT_COST_CATEGORY_LABELS, value)) {
+    return EXTRA_EXPORT_COST_CATEGORY_LABELS[value];
+  }
+  throw new ConflictException("经营汇总存在未识别的成本分类，已拒绝导出");
 }
 
 

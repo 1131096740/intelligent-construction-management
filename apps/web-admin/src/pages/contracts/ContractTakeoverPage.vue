@@ -811,6 +811,14 @@
             </div>
           </dl>
           <div class="opening-fields">
+            <label v-if="!isUpwardContract">期初已收票金额（元，选填）
+              <t-input
+                v-model="historicalInvoicedYuanText"
+                :disabled="busy"
+                placeholder="选填接管前累计已收到发票金额（如无或暂不填可留空，归档后仍可补录）"
+                data-testid="takeover-finance-historical-invoiced-input"
+              />
+            </label>
             <label>财务主管复核备注（选填）
               <t-input
                 v-model="financeReviewNote"
@@ -881,6 +889,12 @@
                   v-if="snapshot?.takeover.financeConfirmedByName"
                   class="finance-badge"
                 >（财务 {{ snapshot.takeover.financeConfirmedByName }} 已确认）</span>
+              </dd>
+            </div>
+            <div v-if="!isUpwardContract && historicalInvoicedYuan > 0">
+              <dt>接管前期初已收票金额</dt>
+              <dd class="amount-num">
+                ¥ {{ formatMoney(historicalInvoicedYuan) }}
               </dd>
             </div>
             <div>
@@ -1171,7 +1185,7 @@
       title="确认期初金额并转合同部主管"
       :description="isUpwardContract
         ? `确认核对无误：历史已结算 ¥${formatMoney(historicalSettledYuan)}、出纳填报历史已收 ¥${formatMoney(historicalPaidYuan)}？确认后将流转至合同部主管复核并归档入对上正式台账。`
-        : `确认核对无误：历史已结算 ¥${formatMoney(historicalSettledYuan)}、出纳填报历史已付 ¥${formatMoney(historicalPaidYuan)}？确认后将流转至合同部主管复核并归档入账。`"
+        : `确认核对无误：历史已结算 ¥${formatMoney(historicalSettledYuan)}、出纳填报历史已付 ¥${formatMoney(historicalPaidYuan)}${historicalInvoicedYuanText.trim() ? `、期初已收票 ¥${historicalInvoicedYuanText.trim()}` : ''}？确认后将流转至合同部主管复核并归档入账。`"
       confirm-text="确认并转合同部主管"
       confirm-theme="primary"
       require-password
@@ -1318,6 +1332,7 @@ import {
   type SimpleContractForm
 } from "../../api/simple-contract-workbench.api";
 import { fetchContractCreateCapabilities } from "../../api/contract-workbench.api";
+import { yuanTextToCentsText } from "../../lib/money";
 import {
   abandonSimpleTakeover,
   approveSimpleTakeoverReview,
@@ -1608,6 +1623,8 @@ const signedScans = ref<SimpleContractFile[]>([]);
 const pendingScans = ref<Array<{ id: string; file: File }>>([]);
 const historicalSettledYuan = ref(0);
 const historicalPaidYuan = ref(0);
+const historicalInvoicedYuan = ref(0);
+const historicalInvoicedYuanText = ref("");
 const cashierNote = ref("");
 const financeReviewNote = ref("");
 const savedAt = ref("");
@@ -2057,6 +2074,11 @@ function applySnapshot(next: SimpleTakeoverSnapshot) {
   signedScans.value = next.signedScans;
   historicalSettledYuan.value = next.takeover.historicalSettledYuan;
   historicalPaidYuan.value = next.takeover.historicalPaidYuan;
+  const openingInvoicedYuan =
+    (next.takeover as { historicalInvoicedYuan?: number }).historicalInvoicedYuan ?? 0;
+  historicalInvoicedYuan.value = openingInvoicedYuan;
+  historicalInvoicedYuanText.value =
+    openingInvoicedYuan > 0 ? openingInvoicedYuan.toFixed(2) : "";
   cashierNote.value = next.takeover.cashierNote ?? "";
   financeReviewNote.value = next.takeover.financeReviewNote ?? "";
   savedAt.value = next.takeover.updatedAt;
@@ -2211,6 +2233,8 @@ function startCreate(initialRelationship?: SimpleContractForm["contractRelations
   pendingScans.value = [];
   historicalSettledYuan.value = 0;
   historicalPaidYuan.value = 0;
+  historicalInvoicedYuan.value = 0;
+  historicalInvoicedYuanText.value = "";
   savedAt.value = "";
   step.value = 1;
   mode.value = "editor";
@@ -2570,6 +2594,17 @@ function openFinanceRejectDialog() {
 
 async function handleFinanceConfirm(payload: { reason: string; password: string }) {
   if (!takeoverId.value) return;
+  let trimmedInvoicedYuan: string | undefined;
+  if (!isUpwardContract.value && historicalInvoicedYuanText.value.trim()) {
+    const candidate = historicalInvoicedYuanText.value.trim();
+    try {
+      yuanTextToCentsText(candidate);
+    } catch {
+      financeConfirmError.value = "期初已收票金额必须是非负数字，最多保留两位小数";
+      return;
+    }
+    trimmedInvoicedYuan = candidate;
+  }
   operation.value = "finance_confirm";
   financeConfirmError.value = "";
   try {
@@ -2577,7 +2612,8 @@ async function handleFinanceConfirm(payload: { reason: string; password: string 
       note: financeReviewNote.value.trim() || undefined,
       password: payload.password,
       confirmationPassword: payload.password,
-      ...(payload.reason ? { selfReviewReason: payload.reason } : {})
+      ...(payload.reason ? { selfReviewReason: payload.reason } : {}),
+      ...(trimmedInvoicedYuan !== undefined ? { historicalInvoicedYuan: trimmedInvoicedYuan } : {})
     });
     applySnapshot(updated);
     financeConfirmVisible.value = false;

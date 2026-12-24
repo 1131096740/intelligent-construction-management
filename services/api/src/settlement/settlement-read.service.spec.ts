@@ -1722,6 +1722,129 @@ describe("SettlementReadService", () => {
     expect(internals.paymentBlockMessage("effective", exhaustedWithRetention, 0n)).not.toContain("质保金");
   });
 
+  it("handles 100% retention withholding, real isFinal/creator labels, withdrawn/refund/correction netting, and numeric Excel export", async () => {
+    jest.useRealTimers();
+    const prisma = {
+      settlement: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: "set-ret-100",
+          projectId: "proj-1",
+          contractId: "c-1",
+          contractVersionId: "cv-1",
+          paymentTermsVersionId: "ptv-1",
+          code: "JS-RET-100",
+          periodLabel: "终期结算",
+          status: "effective",
+          amountCents: 100_000n,
+          payableAmountCents: 0n,
+          paidAmountCents: 0n,
+          isFinal: true,
+          sourceType: "system",
+          preparedByUserId: "user-creator-1",
+          governanceVersion: 2,
+          updatedAt: new Date("2026-08-01T00:00:00.000Z")
+        })
+      },
+      contract: { findUnique: jest.fn().mockResolvedValue({ id: "c-1", code: "HT-1", name: "测试合同" }) },
+      contractVersion: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "cv-1",
+          versionNo: 1,
+          signingSubjectType: "our_company",
+          invoiceType: "vat_special",
+          taxMode: "single_rate",
+          defaultTaxRatePercent: { toString: () => "13" }
+        })
+      },
+      paymentTermsVersion: { findUnique: jest.fn().mockResolvedValue({ id: "ptv-1", versionNo: 1 }) },
+      paymentTermsStage: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentRequest: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "pr-1",
+            status: "partially_paid",
+            paymentTermsStageId: null,
+            requestedAmountCents: 50_000n,
+            paidAmountCents: 30_000n,
+            remainingWithdrawnCents: 20_000n
+          }
+        ])
+      },
+      paymentExecution: {
+        findMany: jest.fn().mockResolvedValue([{ id: "exec-1", amountCents: 30_000n }])
+      },
+      paymentExecutionRefund: {
+        findMany: jest.fn().mockResolvedValue([{ paymentExecutionId: "exec-1", amountCents: 5_000n }])
+      },
+      paymentExecutionCorrection: {
+        findMany: jest.fn().mockResolvedValue([{ paymentExecutionId: "exec-1", amountDeltaCents: -2_000n }])
+      },
+      settlementArchiveFile: { findMany: jest.fn().mockResolvedValue([]) },
+      settlementLine: { findMany: jest.fn().mockResolvedValue([]) },
+      settlementLineAttachment: { findMany: jest.fn().mockResolvedValue([]) },
+      approvalInstance: { findFirst: jest.fn().mockResolvedValue(null) },
+      businessEntrySubmissionSnapshot: { findMany: jest.fn().mockResolvedValue([]) },
+      contractTakeoverBalanceEntry: { findMany: jest.fn().mockResolvedValue([]) },
+      user: { findUnique: jest.fn().mockResolvedValue({ name: "张总工" }) }
+    };
+
+    const service = new SettlementReadService(prisma as never);
+    const detail = await service.getDetail("JS-RET-100");
+    expect(detail.baseInfo).toContainEqual({ label: "是否最终结算", value: "是" });
+    expect(detail.baseInfo).toContainEqual({ label: "创建人", value: "张总工" });
+    // 100% retention withheld: amountCents(100_000) - payableAmountCents(0) = 100_000 => retention message shown
+    expect(detail.paymentBlockMessage).toContain("质保金");
+
+    // Check paymentActivity netting (requested = 50k - 20k withdrawn = 30k; paid = 30k - 5k refund - 2k correction = 23k)
+    const activity = await (
+      service as unknown as {
+        paymentActivityForSettlement: (id: string) => Promise<{
+          requestedAmountCents: bigint;
+          paidAmountCents: bigint;
+        }>;
+      }
+    ).paymentActivityForSettlement("set-ret-100");
+    expect(activity.requestedAmountCents).toBe(30_000n);
+    expect(activity.paidAmountCents).toBe(23_000n);
+
+    // Export ledger produces numeric Excel cells for 结算金额
+    const audit = { record: jest.fn().mockResolvedValue({ id: "a-1" }) };
+    const exportService = new SettlementReadService({} as never, undefined, audit as never);
+    jest.spyOn(exportService, "listRecent").mockResolvedValue({
+      rows: [
+        {
+          id: "JS-1",
+          settlementNo: "JS-1",
+          contractNo: "HT-1",
+          contractName: "测试合同",
+          counterparty: "测试供应商",
+          initiatorName: "张总工",
+          project: "项目一",
+          period: "2026-07",
+          amount: "¥12,345.67",
+          paymentTermsVersion: "v1",
+          currentNode: "已生效",
+          nodeTone: "success",
+          ownerDepartment: "合同部",
+          pendingOwner: "合同部",
+          stalledFor: "-",
+          returnReason: "-",
+          nextAction: "-",
+          createdAt: "2026-07-08T00:00:00.000Z",
+          updatedAt: "2026/7/8 08:00:00"
+        }
+      ],
+      summary: { total: 1, inApproval: 0, pendingArchive: 0, effective: 1, payable: 1 }
+    });
+    const exported = await exportService.exportLedger(["proj-1"], "u-1");
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(exported.buffer as unknown as ExcelJS.Buffer);
+    const amountCell = workbook.getWorksheet("结算台账")?.getRow(2).getCell(6);
+    expect(typeof amountCell?.value).toBe("number");
+    expect(amountCell?.value).toBe(12345.67);
+  });
+
   it("populates real projectName, counterpartyName, applicantName, isFinalSettlement and masks HT-OPEN-* UUIDs in settlement detail", async () => {
     const prisma = {
       settlement: {

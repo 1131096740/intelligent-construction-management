@@ -493,10 +493,18 @@ describe("V2 contract seal/archive, takeover pending_finance, construction payme
 
   it("projects contract_signed_change and signed_contract_settlement", async () => {
     const signedChange = await load("contract_signed_change", {
-      contractSignedChange: [row({ contractId: "c-1", status: "pending_review", submittedByUserId: "staff" })],
+      contractSignedChange: [
+        row({
+          contractId: "c-1",
+          status: "pending_review",
+          submittedByUserId: "staff",
+          amountDeltaYuan: "-1250.50"
+        })
+      ],
       contract: [row({ id: "c-1", projectId: "p-1", code: "HT-01", ownerUserId: "owner" })]
     });
     expect(signedChange?.projectId).toBe("p-1");
+    expect(signedChange?.amountCents).toBe(-125_050n);
     expect(signedChange?.nodes[0]).toMatchObject({ roleKeys: ["contract_director"], status: "处理中" });
 
     const settlementRow = row({ state: "pending_review", ownerUserId: "staff", number: "JS-S-01" });

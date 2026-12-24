@@ -84,7 +84,6 @@ export function isUncappedDirectPaymentSource(
   return Boolean(
     isUncapped &&
       (sourceType === "contract_due" ||
-        sourceType === "contract_advance" ||
         sourceType === "affiliate_direct_payment")
   );
 }
@@ -122,6 +121,11 @@ export interface PaymentPlanAffiliateOverviewMetrics {
   otherInApprovalPlansCents: string;
   afterCurrentPlanCents: string | null;
   afterCurrentInsufficient: boolean;
+  /** 仅扣施工企业主体口径（本期计划 + 施工企业冻结 + 表外既有已批待付 + 他表在审）后的预计余量 */
+  comprehensiveAvailableCents: string | null;
+  comprehensiveInsufficient: boolean;
+  /** 项目级锁死资金（必要支出预留 + 项目争议），仅作风险提示、不直接混扣施工企业主体余额 */
+  projectLockedFundsCents: string;
   isDataIncomplete: boolean;
   incompleteNotice: string | null;
 }
@@ -567,7 +571,15 @@ export function computeAffiliateOverviewMetrics(
 
   const planned = safeBigInt(affiliateTotalCents);
   const retained = funds.retainedFundsCents !== null ? safeBigInt(funds.retainedFundsCents) : null;
+  const frozen = safeBigInt(funds.frozenFundsCents);
+  const reserve = safeBigInt(funds.necessaryExpenseReserveCents);
+  const disputed = safeBigInt(funds.disputedFundsCents);
+  const existingApproved = safeBigInt(funds.existingApprovedPendingCents);
+  const otherInApproval = safeBigInt(funds.otherInApprovalPlansCents);
   const afterCurrent = retained !== null ? retained - planned : null;
+  const comprehensiveAvailable =
+    retained !== null ? retained - planned - frozen - existingApproved - otherInApproval : null;
+  const projectLockedFunds = reserve + disputed;
 
   return {
     constructionEnterpriseName: funds.constructionEnterpriseName,
@@ -581,6 +593,10 @@ export function computeAffiliateOverviewMetrics(
     otherInApprovalPlansCents: funds.otherInApprovalPlansCents,
     afterCurrentPlanCents: afterCurrent !== null ? afterCurrent.toString() : null,
     afterCurrentInsufficient: afterCurrent !== null && afterCurrent < 0n,
+    comprehensiveAvailableCents:
+      comprehensiveAvailable !== null ? comprehensiveAvailable.toString() : null,
+    comprehensiveInsufficient: comprehensiveAvailable !== null && comprehensiveAvailable < 0n,
+    projectLockedFundsCents: projectLockedFunds.toString(),
     isDataIncomplete: funds.isDataIncomplete,
     incompleteNotice: funds.incompleteNotice
   };

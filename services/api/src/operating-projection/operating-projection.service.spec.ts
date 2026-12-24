@@ -800,7 +800,7 @@ describe("OperatingProjectionService", () => {
     }
     if (repeatSigned) {
       const correctionRow = csv.split("\n").find((line) => line.includes('"SIGNED-CORRECTION"'));
-      expect(correctionRow).toContain(`"'-0.50"`);
+      expect(correctionRow).toContain(`"-0.50"`);
     }
     const pendingSettlementRows = csv.split("\n").filter(line => line.includes("同一期次多来源结算待核对"));
     expect(pendingSettlementRows).toHaveLength(ambiguous ? 4 : 0);
@@ -2961,5 +2961,74 @@ describe("退款经营投影按实际账户收付", () => {
     expect(csv).toContain("BL-20261209-001");
     expect(csv).toContain("线下已付补录");
     expect(csv).toContain("云南雄程商贸有限公司");
+    // Pure negative amount is NOT prefixed with single quote so Excel SUM works
+    expect(csv).toContain(`"-1500.00"`);
+    expect(csv).not.toContain(`"'-1500.00"`);
+  });
+
+  it("exports outbound_loan_write_off projects without 409 and guards non-numeric formula injection while leaving pure negative amounts numeric", async () => {
+    const readAt = new Date("2026-12-16T02:00:00Z");
+    const writeOffFact = {
+      id: "fact-wo-1",
+      projectId: project.id,
+      sourceType: "outbound_loan_write_off",
+      sourceBusinessId: "wo-1",
+      sourceVersion: 1,
+      sourceBusinessCode: "-SUM(A1:A2)",
+      occurredAt: new Date("2026-12-15T04:00:00Z"),
+      confirmedAt: new Date("2026-12-15T04:00:00Z"),
+      affiliateBusinessPartyVersionId: "aff-1",
+      affiliateNameSnapshot: "施工企业甲",
+      factKind: "outbound_loan_write_off",
+      operatingLevel: "project",
+      evidenceLevel: "A",
+      amountCents: 250000n,
+      numericProtocolVersion: 1,
+      direction: "neutral",
+      entryKind: "original",
+      sourceSnapshot: { contractRelationship: "non_contract" },
+      subjectSnapshot: {}
+    };
+    const writeOffImpact = {
+      id: "imp-wo-1",
+      factId: writeOffFact.id,
+      projectId: project.id,
+      sourceType: "outbound_loan_write_off",
+      sourceBusinessId: "wo-1",
+      impactKind: "confirmed_cost",
+      amountCents: 250000n,
+      numericProtocolVersion: 1,
+      direction: "increase",
+      costCategoryCode: "bad_debt_loss",
+      fundPurpose: "=1+1",
+      fact: writeOffFact
+    };
+    const tx = emptyProjectionTx(readAt, [project]);
+    mockNoRefundCandidates(tx);
+    tx.operatingFact.findMany.mockResolvedValue([writeOffFact]);
+    tx.operatingImpactEntry.findMany.mockResolvedValue([writeOffImpact]);
+    const visibility = overviewVisibility([project.id]);
+    visibility.effectiveRoleKeysByProjectInTransaction.mockResolvedValue(new Map([[project.id, ["finance_director"]]]));
+    const service = new OperatingProjectionService(
+      { $transaction: jest.fn((work) => work(tx)) } as never,
+      visibility as never,
+      zeroRiskReader() as never,
+      { record: jest.fn() } as never,
+      { confirmPassword: jest.fn() } as never
+    );
+
+    const exported = await service.exportView(
+      "finance",
+      { scopeKind: "project", projectId: project.id },
+      "password",
+      "project_operating_ledger_detail"
+    );
+    const csv = await readUtf8Stream(exported.stream);
+    expect(csv).toContain("对外出借坏账核销");
+    expect(csv).toContain("坏账核销损失");
+    expect(csv).toContain(`"2500.00"`);
+    // Formula strings starting with '-' or '=' MUST still be escaped with leading single quote!
+    expect(csv).toContain(`"'-SUM(A1:A2)"`);
+    expect(csv).toContain(`"'=1+1"`);
   });
 });

@@ -4,16 +4,22 @@ import { extractApiErrorMessage, extractResponseRequestId } from "./error-messag
 
 export interface CounterpartyGlobalLedgerSummary {
   counterpartyCount: number;
+  totalProjectCount?: number;
   totalContractAmountYuan: string;
   totalSettledYuan: string;
+  totalPaidCashYuan?: string;
+  totalPaidLoanOffsetYuan?: string;
   totalPaidYuan: string;
   totalPayableYuan?: string;
   totalRetentionWithheldYuan?: string;
   totalUnpaidPayableYuan: string;
+  totalTempAdvanceOpenYuan: string;
+  totalProcurementUnpaidYuan: string;
   totalLegacyDebtOffsetYuan: string;
   totalSpotBalanceYuan: string;
   totalOutboundLoanReceivableYuan: string;
   totalInboundAdvancePayableYuan: string;
+  totalInvoicedYuan: string;
   totalUninvoicedYuan: string;
 }
 
@@ -30,6 +36,8 @@ export interface CounterpartyGlobalLedgerRow {
   payableYuan?: string;
   retentionWithheldYuan?: string;
   unpaidPayableYuan: string;
+  tempAdvanceOpenYuan: string;
+  procurementUnpaidYuan: string;
   legacyDebtOffsetYuan: string;
   spotSupplierBalanceYuan: string;
   outboundLoanReceivableYuan: string;
@@ -62,6 +70,8 @@ export interface CounterpartyDetailContractItem {
   retentionWithheldYuan?: string;
   unpaidPayableYuan: string;
   legacyDebtOffsetYuan: string;
+  invoicedYuan?: string;
+  uninvoicedYuan?: string;
 }
 
 export interface CounterpartyDetailLegacyDebtOffsetItem {
@@ -81,17 +91,60 @@ export interface CounterpartyDetailSpotBalanceItem {
   occurredOn: string;
 }
 
+export interface CounterpartyDetailConvertedTempAdvanceItem {
+  id: string;
+  temporaryAdvanceId: string;
+  code: string;
+  projectId: string;
+  projectName: string;
+  contractId: string;
+  contractCode: string;
+  contractName: string;
+  amountYuan: string;
+  convertedAt: string;
+  note: string;
+}
+
+export interface CounterpartyDetailOpenTempAdvanceItem {
+  id: string;
+  code: string;
+  projectId: string;
+  projectName: string;
+  expectedContractSummary: string;
+  paidAmountYuan: string;
+  openBalanceYuan: string;
+  expectedSignDate: string;
+  status: string;
+}
+
+export interface CounterpartyDetailProcurementUnpaidItem {
+  id: string;
+  kind: "spot_material" | "general";
+  code: string;
+  procurementId: string;
+  projectId: string | null;
+  projectName: string;
+  confirmedAmountYuan: string;
+  paidAmountYuan: string;
+  unpaidAmountYuan: string;
+  note: string;
+}
+
 export interface CounterpartyDetailLoanItem {
   id: string;
   code: string;
   projectName: string;
   remainingPrincipalYuan: string;
+  entryMode?: "approval" | "backfill";
 }
 
 export interface CounterpartyGlobalDetailResponse {
   counterpartyKey: string;
   counterpartyName: string;
   contracts: CounterpartyDetailContractItem[];
+  convertedTempAdvances: CounterpartyDetailConvertedTempAdvanceItem[];
+  openTempAdvances: CounterpartyDetailOpenTempAdvanceItem[];
+  procurementUnpaids: CounterpartyDetailProcurementUnpaidItem[];
   legacyDebtOffsets: CounterpartyDetailLegacyDebtOffsetItem[];
   spotBalances: CounterpartyDetailSpotBalanceItem[];
   outboundLoans: CounterpartyDetailLoanItem[];
@@ -101,6 +154,7 @@ export interface CounterpartyGlobalDetailResponse {
 export interface CounterpartyGlobalLedgerQuery {
   keyword?: string;
   onlyWithBalance?: boolean;
+  projectId?: string;
 }
 
 export type ProjectsOverviewModeFilter =
@@ -110,37 +164,56 @@ export type ProjectsOverviewModeFilter =
 
 export interface ProjectsOverviewComparisonSummary {
   projectCount: number;
+  incompleteProjectCount?: number;
+  costIncompleteCount?: number;
+  profitIncompleteCount?: number;
+  payableIncompleteCount?: number;
+  totalOwnerContractAmountYuan?: string | null;
   totalOwnerIncomeYuan: string;
   totalNonOperatingIncomeYuan: string;
   totalConfirmedCostYuan: string;
+  totalLegacyDebtOffsetYuan?: string;
   totalOperatingProfitYuan: string;
   totalOwnerReceivedYuan: string;
   totalAffiliateRetainedYuan: string;
   totalExternalPaidYuan: string;
   totalUnpaidPayableYuan: string;
+  totalInternalBankOpeningAttributedYuan?: string;
+  totalInternalBankInflowYuan?: string;
+  totalInternalBankOutflowYuan?: string;
   totalInternalBankNetPositionYuan: string;
+  totalNecessaryExpenseReserveYuan?: string;
+  totalProjectDisputedFundsYuan?: string;
+  totalConstructionEnterpriseFrozenYuan?: string;
+  totalLockedFundsYuan?: string;
 }
 
 export interface ProjectsOverviewComparisonRow {
   projectId: string;
   projectCode: string;
   projectName: string;
+  isActive?: boolean;
   executionMode: string;
   executionModeLabel: string;
   ownerContractAmountYuan: string | null;
   ownerSettledIncomeYuan: string;
   nonOperatingIncomeYuan: string;
-  confirmedCostYuan: string;
+  confirmedCostYuan: string | null;
   legacyDebtOffsetYuan: string;
-  operatingProfitYuan: string;
+  operatingProfitYuan: string | null;
   grossMarginPercent: string | null;
   ownerReceivedYuan: string;
   affiliateRetainedYuan: string;
   externalPaidYuan: string;
-  unpaidPayableYuan: string;
+  unpaidPayableYuan: string | null;
+  internalBankOpeningAttributedYuan?: string;
   internalBankInflowYuan: string;
   internalBankOutflowYuan: string;
   internalBankNetPositionYuan: string;
+  necessaryExpenseReserveYuan?: string;
+  projectDisputedFundsYuan?: string;
+  constructionEnterpriseFrozenYuan?: string;
+  totalLockedFundsYuan?: string;
   dataIncomplete: boolean;
 }
 
@@ -158,15 +231,18 @@ export interface ProjectsOverviewComparisonQuery {
 export interface CompanySubledgerSummaryRow {
   companyId: string;
   companyName: string;
+  isActive?: boolean;
   registeredBalanceYuan: string | null;
   asOfDate: string | null;
   confirmedRevenueYuan: string;
-  confirmedCostYuan: string;
-  operatingProfitYuan: string;
-  unpaidPayableYuan: string;
+  nonOperatingIncomeYuan?: string;
+  confirmedCostYuan: string | null;
+  operatingProfitYuan: string | null;
+  unpaidPayableYuan: string | null;
   invoicedYuan: string;
-  uninvoicedYuan: string;
+  uninvoicedYuan: string | null;
   netInterCompanyReceivableYuan: string;
+  dataIncomplete?: boolean;
 }
 
 export interface InterCompanyMatrixRow {
@@ -177,6 +253,7 @@ export interface InterCompanyMatrixRow {
   transferLoanYuan: string;
   proxyPaymentYuan: string;
   outboundLoanOffsetYuan: string;
+  companyAdvanceYuan?: string;
   totalDebtYuan: string;
 }
 
@@ -203,6 +280,8 @@ export interface CompaniesMatrixResponse {
 
 export interface CompanyOverheadSummary {
   reimbursementExpenseYuan: string;
+  employeeReimbursementOnlyYuan?: string;
+  companyHistoryAndBackfillYuan?: string;
   generalProcurementYuan: string;
   bankFeeYuan: string;
   cashReturnFeeYuan: string;
@@ -215,6 +294,8 @@ export interface CompanyOverheadSummary {
 export interface CompanyOverheadMonthlyRow {
   month: string;
   reimbursementExpenseYuan: string;
+  employeeReimbursementOnlyYuan?: string;
+  companyHistoryAndBackfillYuan?: string;
   generalProcurementYuan: string;
   bankFeeYuan: string;
   cashReturnFeeYuan: string;
@@ -243,6 +324,8 @@ export interface CompanyOverheadReportResponse {
   summary: CompanyOverheadSummary;
   monthlyRows: CompanyOverheadMonthlyRow[];
   recentItems: CompanyOverheadRecentItem[];
+  totalItemCount?: number;
+  recentItemsTruncated?: boolean;
 }
 
 export interface CompanyOverheadReportQuery {
@@ -320,6 +403,9 @@ function buildCounterpartyQueryString(query: CounterpartyGlobalLedgerQuery = {})
   if (query.onlyWithBalance !== undefined) {
     search.set("onlyWithBalance", String(Boolean(query.onlyWithBalance)));
   }
+  if (query.projectId?.trim()) {
+    search.set("projectId", query.projectId.trim());
+  }
   return search.size ? `?${search.toString()}` : "";
 }
 
@@ -361,9 +447,13 @@ export async function fetchCounterpartyGlobalLedger(
 }
 
 export async function fetchCounterpartyGlobalDetail(
-  counterpartyKey: string
+  counterpartyKey: string,
+  projectId?: string
 ): Promise<CounterpartyGlobalDetailResponse> {
   const search = new URLSearchParams({ counterpartyKey: counterpartyKey.trim() });
+  if (projectId?.trim()) {
+    search.set("projectId", projectId.trim());
+  }
   const response = await apiFetch(`/finance-reports/counterparties/detail?${search.toString()}`, {
     cache: "no-store"
   });

@@ -58,4 +58,22 @@ describe("notion-bill domain validation", () => {
     expect(cleaned.rows[0].cells.taxRate).toBeUndefined();
     expect(cleaned.totalAmountInclTaxYuan).toBe(0);
   });
+
+  it("avoids binary floating-point rounding drift in row pricing and totals", () => {
+    // 1.005 * 100 === 100.49999999999999 in IEEE-754 float, must round half-up to 1.01
+    const bill = priceNotionBill({
+      ...defaultNotionBillDocument(),
+      rows: [
+        { id: "r1", cells: { name: "项一", quantity: 1, unitPriceInclTax: 1.005, taxRate: 0 } },
+        { id: "r2", cells: { name: "项二", quantity: 3, unitPriceInclTax: 19.99, taxRate: 13 } },
+        { id: "r3", cells: { name: "项三", quantity: 1, unitPriceInclTax: 0.1, taxRate: 0 } },
+        { id: "r4", cells: { name: "项四", quantity: 1, unitPriceInclTax: 0.2, taxRate: 0 } }
+      ]
+    });
+    expect(bill.rows[0].cells.amountInclTax).toBe(1.01);
+    expect(bill.rows[1].cells.amountInclTax).toBe(59.97);
+    expect(bill.rows[1].cells.amountExclTax).toBe(53.07);
+    expect(bill.rows[1].cells.taxAmount).toBe(6.9);
+    expect(bill.totalAmountInclTaxYuan).toBe(61.28);
+  });
 });

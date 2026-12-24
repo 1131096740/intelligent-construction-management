@@ -270,6 +270,7 @@ export function summarizeProjectCashReturnExternalPaidOffset(
   let total = 0n;
   for (const row of rows) {
     if (!row.projectId || row.attributionScope === "company_pool") continue;
+    if (row.openingTreatment === "included_in_opening") continue;
     if (!row.reduceOriginalCost || row.netCashReceivedCents <= 0n) continue;
     if (
       filters?.contractRelationship &&

@@ -2057,12 +2057,15 @@ describe("ContractSimpleTakeoverService unit tests", () => {
 
       const afterFinance = await finDirSvc.financeConfirm("tk-serial-1", "fin-dir-1", {
         note: "期初已付 0 元核对无误",
+        historicalInvoicedYuan: "12345.67",
         password: "pw"
       });
       expect(afterFinance.takeover.takeoverStatus).toBe("pending_review");
       expect(afterFinance.takeover.financeReviewedByName).toBe("财务主管李");
       expect(afterFinance.takeover.financeReviewedAt).not.toBeNull();
       expect(afterFinance.takeover.financeReviewNote).toBe("期初已付 0 元核对无误");
+      expect(afterFinance.takeover.historicalInvoicedCents).toBe("1234567");
+      expect(afterFinance.takeover.historicalInvoicedYuan).toBe(12345.67);
 
       // financeConfirm fails if cashierFilledAt is missing (corrupted state guard)
       const { tx: noCashierTx } = makeSerialTx({

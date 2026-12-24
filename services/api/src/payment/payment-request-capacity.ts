@@ -345,8 +345,25 @@ export async function assertDirectPaymentApplicationCapacity(
     (total, request) => total + requestOccupiedCents(request),
     0n
   );
+  const settlementClient = (tx as unknown as {
+    settlement?: {
+      findMany?: (args: {
+        where: { contractId: string };
+        select: { id: true };
+      }) => Promise<Array<{ id: string }>>;
+    };
+  }).settlement;
+  const contractSettlementIds =
+    typeof settlementClient?.findMany === "function"
+      ? (
+          await settlementClient.findMany({
+            where: { contractId: contractVersion.contractId },
+            select: { id: true }
+          })
+        ).map((row) => row.id)
+      : [];
   const [proxyPaidCents, convertedTempAdvanceCents, historicalBalance] = await Promise.all([
-    sumProjectProxyPaymentCentsForContract(tx, contractVersion.contractId, []),
+    sumProjectProxyPaymentCentsForContract(tx, contractVersion.contractId, contractSettlementIds),
     loadConvertedTemporaryAdvanceForContract(tx, contractVersion.contractId),
     confirmedHistoricalBalanceForContract(tx, contractVersion.contractId)
   ]);
@@ -541,7 +558,13 @@ async function assertContractDuePaymentCapacityForContract(
     throw new BadRequestException("合同应付款当前可申请金额不足，当前最多可申请 0.00 元");
   }
 
-  const [paymentTermsStages, settlementArchiveFiles, contractPaymentRequests, proxyPaidAmountCents] =
+  const [
+    paymentTermsStages,
+    settlementArchiveFiles,
+    contractPaymentRequests,
+    proxyPaidAmountCents,
+    convertedTemporaryAdvanceCents
+  ] =
     await Promise.all([
       paymentTermsStageClient.paymentTermsStage.findMany({
         where: {
@@ -565,7 +588,7 @@ async function assertContractDuePaymentCapacityForContract(
       tx.paymentRequest.findMany({
         where: {
           contractId,
-          sourceType: { in: ["settlement", "contract_due"] },
+          sourceType: { in: ["settlement", "contract_due", "signed_settlement"] },
           status: { in: [...SETTLEMENT_CAPACITY_PAYMENT_STATUSES, "paid"] }
         },
         select: {
@@ -578,7 +601,8 @@ async function assertContractDuePaymentCapacityForContract(
           remainingWithdrawnCents: true
         }
       }),
-      sumProjectProxyPaymentCentsForContract(tx, contractId, settlementIds)
+      sumProjectProxyPaymentCentsForContract(tx, contractId, settlementIds),
+      loadConvertedTemporaryAdvanceForContract(tx, contractId)
     ]);
   const advancePaymentRequests = await tx.paymentRequest.findMany({
     where: {
@@ -608,6 +632,7 @@ async function assertContractDuePaymentCapacityForContract(
     settlementArchiveFiles,
     paymentRequests: contractPaymentRequests,
     proxyPaidAmountCents,
+    convertedTemporaryAdvanceCents,
     contractAmountCents: paymentTermsVersionId
       ? contractAmountCentsByPaymentTermsVersionId[paymentTermsVersionId]
       : undefined,
@@ -1011,7 +1036,10 @@ async function sumProjectProxyPaymentCentsForContract(
   const payments = await projectProxyPaymentClient.findMany({
     where: {
       voidedAt: null,
-      OR: [{ contractId }, { settlementId: { in: settlementIds } }]
+      OR: [
+        { contractId },
+        ...(settlementIds.length > 0 ? [{ settlementId: { in: settlementIds } }] : [])
+      ]
     },
     select: { amountCents: true }
   });

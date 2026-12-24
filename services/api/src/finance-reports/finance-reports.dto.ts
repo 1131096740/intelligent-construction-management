@@ -24,6 +24,12 @@ export class QueryCounterpartiesReportDto {
   @IsOptional()
   @IsStringOrBoolean({ message: "仅看有余额参数格式不正确" })
   onlyWithBalance?: string | boolean;
+
+  @IsOptional()
+  @Transform(trimOptionalText)
+  @IsString({ message: "项目标识必须是文本" })
+  @MaxLength(120, { message: "项目标识过长" })
+  projectId?: string;
 }
 
 export class QueryCounterpartyDetailDto {
@@ -32,6 +38,12 @@ export class QueryCounterpartyDetailDto {
   @IsString({ message: "往来单位标识必须是文本" })
   @MaxLength(300, { message: "往来单位标识过长" })
   counterpartyKey?: string;
+
+  @IsOptional()
+  @Transform(trimOptionalText)
+  @IsString({ message: "项目标识必须是文本" })
+  @MaxLength(120, { message: "项目标识过长" })
+  projectId?: string;
 }
 
 export class QueryProjectsOverviewReportDto {

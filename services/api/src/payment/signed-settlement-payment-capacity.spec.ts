@@ -165,4 +165,61 @@ describe("signed settlement payment capacity (PAY-03/PAY-04/PAY-07/PAY-08)", () 
       });
     }
   );
+
+  it("deducts unreleased retentionWithheldYuan on signed settlements while keeping confirmedContractYuan intact", async () => {
+    const tx = {
+      signedContractSettlement: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "signed-ret-1",
+            number: "JS-RET-001",
+            amountYuan: new Prisma.Decimal("1000.0000"),
+            retentionWithheldYuan: new Prisma.Decimal("50.0000"),
+            retentionReleasedYuan: new Prisma.Decimal("0.0000"),
+            payableAmountYuan: new Prisma.Decimal("950.0000"),
+            confirmationNo: 1n,
+            reviewedAt: new Date("2026-12-20T00:00:00Z")
+          },
+          {
+            // Legacy row: retention=0, payableAmountYuan=null -> zero-distortion compatibility
+            id: "signed-legacy-2",
+            number: "JS-LEG-002",
+            amountYuan: new Prisma.Decimal("200.0000"),
+            retentionWithheldYuan: new Prisma.Decimal("0.0000"),
+            retentionReleasedYuan: new Prisma.Decimal("0.0000"),
+            payableAmountYuan: null,
+            confirmationNo: 2n,
+            reviewedAt: new Date("2026-12-21T00:00:00Z")
+          }
+        ])
+      },
+      settlement: { findMany: jest.fn().mockResolvedValue([]) },
+      contractTakeover: { findFirst: jest.fn().mockResolvedValue(null) },
+      paymentRequest: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            sourceType: "signed_settlement",
+            status: "paid",
+            requestedAmountCents: 30_000n,
+            approvedAmountCents: 30_000n,
+            paidAmountCents: 30_000n,
+            remainingWithdrawnCents: null
+          }
+        ])
+      },
+      projectProxyPayment: { findMany: jest.fn().mockResolvedValue([]) }
+    };
+
+    const basis = await loadSignedSettlementPaymentBasis(tx as never, "contract");
+    // Gross confirmed = 1200.00, retention = 50.00, payable = 1150.00, paid = 300.00 => remaining = 850.00 (85000 cents)
+    expect(basis.confirmedContractYuan.toFixed(4)).toBe("1200.0000");
+    expect(basis.payableContractYuan.toFixed(4)).toBe("1150.0000");
+    expect(basis.signedRetentionWithheldYuan.toFixed(4)).toBe("50.0000");
+    expect(basis.signedPayableYuan.toFixed(4)).toBe("1150.0000");
+    expect(basis.confirmedCents).toBe(120_000n);
+    expect(basis.retentionWithheldCents).toBe(5_000n);
+    expect(basis.payableCents).toBe(115_000n);
+    expect(basis.remainingCents).toBe(85_000n);
+    expect(basis.suspended).toBe(false);
+  });
 });

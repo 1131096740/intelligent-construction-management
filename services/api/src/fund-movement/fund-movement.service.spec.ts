@@ -628,6 +628,19 @@ function prepareCrossProjectConfirmation(
     confirmedAmountCents: 100n,
     amountCents: 100n
   }]);
+  tx.$queryRaw.mockImplementation((sql: { strings?: readonly string[] }) => {
+    const text = sql?.strings?.join("") ?? "";
+    if (text.includes('AS "confirmedAmountCents"') && text.includes('"PayableSettlementAllocation"')) {
+      return Promise.resolve([
+        {
+          payableRef: "wage-ref-1",
+          confirmedAmountCents: options.confirmedSettledAmountCents ?? 0n,
+          activeAmountCents: options.confirmedSettledAmountCents ?? 0n
+        }
+      ]);
+    }
+    return Promise.resolve([{ id: "movement-1" }]);
+  });
   tx.payableSettlementAllocation.aggregate.mockImplementation(({ where }: { where: { settlementCase?: { status?: string | { in: string[] } } } }) => {
     const status = where.settlementCase?.status;
     if (status === "confirmed") {
@@ -1337,6 +1350,31 @@ describe("FundMovementService", () => {
     })).rejects.toThrow("超额核销");
     expect(harness.tx.fundMovement.update).not.toHaveBeenCalled();
     expect(harness.ledger.appendConfirmedSourceInTransaction).not.toHaveBeenCalled();
+  });
+
+  it("uses authoritative payable settlement balance query (direction=reverse, settlementCaseId IS DISTINCT FROM, shared/claimed allocations) to block over-settlement", async () => {
+    const harness = createHarness(["finance_director"]);
+    // Effective payable is 100n, current case settles 100n, AND another shared/claimed allocation already settled 10n -> total 110n > 100n!
+    prepareCrossProjectConfirmation(harness, {
+      confirmedSettledAmountCents: 10n,
+      sourcePayerParticipatesInBeneficiaryProject: true
+    });
+
+    await expect(harness.service.confirm("confirmer-1", {
+      movementId: "movement-1",
+      expectedRevision: 2,
+      idempotencyKey: "66666666-6666-4666-8666-666666666666"
+    })).rejects.toThrow("超额核销");
+
+    const authorityQuery = harness.tx.$queryRaw.mock.calls
+      .map(([sql]) => (sql as { strings?: readonly string[] })?.strings?.join("") ?? "")
+      .find((text) => text.includes('AS "confirmedAmountCents"') && text.includes('"PayableSettlementAllocation"'));
+    expect(authorityQuery).toBeDefined();
+    expect(authorityQuery).toContain("CASE allocation.\"direction\" WHEN 'reverse'");
+    expect(authorityQuery).toContain('allocation."settlementCaseId" IS DISTINCT FROM');
+    expect(authorityQuery).toContain('"BankTransactionClaim"');
+    expect(authorityQuery).toContain('"FundExecutionCase"');
+    expect(harness.tx.payableSettlementAllocation.aggregate).not.toHaveBeenCalled();
   });
 
   it("enriches list rows with resolved project/company names, handlerName, reasonSummary, sourceDocumentCode, and targetPath", async () => {
