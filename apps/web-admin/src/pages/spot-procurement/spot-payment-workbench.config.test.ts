@@ -14,7 +14,7 @@ describe("spot payment workbench configuration", () => {
     expect(spotPaymentWorkbenchViews).toEqual([
       { value: "mine", label: "待我办理" },
       { value: "all", label: "全部申请" },
-      { value: "closed", label: "已办结" }
+      { value: "closed", label: "已完成" }
     ]);
     expect(spotPaymentLedgerGroups.map((group) => group.label)).toEqual([
       "付款申请",

@@ -31,8 +31,8 @@ test("桌面和手机读取历史借款资金，财务岗位不再办理放款�
     await expect(page.getByText(/合成历史银行转账/)).toBeVisible();
     await expect(page.locator(".expense-claim-detail__repayment-row")).toContainText("合成历史现金");
     await expect(page.locator(".expense-claim-detail__repayment-row")).toContainText("待确认");
-    await expect(page.getByText(/已归档/)).toBeVisible();
-    for (const name of ["登记实际放款", "登记员工还款", "确认入账", "更正", "生成放款归档 PDF"]) {
+    await expect(page.getByText(/已生成（/)).toBeVisible();
+    for (const name of ["登记实际放款", "登记员工还款", "确认入账", "更正", "生成放款凭证 PDF"]) {
       await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
     }
     await expect(page.locator("body")).not.toContainText(claimId);

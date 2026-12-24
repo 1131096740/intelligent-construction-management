@@ -197,7 +197,7 @@ async function cancelCompanyPoolReceiptWithCapability(
 ) {
   const capability = await fetchCompanyPoolReceiptDetail(id);
   const operationAllowed = capability.canCancel;
-  if (!operationAllowed) throw new Error("当前单据状态或岗位无权作废放弃");
+  if (!operationAllowed) throw new Error("当前单据状态或岗位无权放弃");
   return cancelCompanyPoolReceipt(id, payload);
 }
 
@@ -330,7 +330,7 @@ async function submitCancel() {
   if (!detail.value) return;
   const trimmedReason = cancelForm.cancelReason.trim();
   if (!isDraftStatus.value && !trimmedReason) {
-    actionError.value = "请填写作废放弃原因";
+    actionError.value = "请填写放弃原因";
     return;
   }
   busy.value = true;
@@ -344,9 +344,9 @@ async function submitCancel() {
     });
     cancelVisible.value = false;
     broadcastWorkItemsMutated(auth.user?.id, `/company-pool-receipts/${id}/cancel`);
-    toastSuccess(wasDraft ? "已放弃该草稿单据" : "已作废放弃");
+    toastSuccess(wasDraft ? "已放弃该草稿单据" : "已放弃");
   } catch (failure) {
-    actionError.value = formatUnknownApiError(failure, "作废放弃失败");
+    actionError.value = formatUnknownApiError(failure, "放弃失败");
   } finally {
     busy.value = false;
   }
@@ -472,7 +472,7 @@ onMounted(() => {
                 variant="outline"
                 @click="actionError = ''; cancelForm.cancelReason = ''; cancelVisible = true"
               >
-                {{ isDraftStatus ? '放弃草稿' : '作废放弃' }}
+                {{ isDraftStatus ? '放弃草稿' : '放弃退回单' }}
               </t-button>
               <t-button
                 v-if="detail.canReverse"
@@ -640,7 +640,7 @@ onMounted(() => {
 
     <t-dialog
       v-model:visible="cancelVisible"
-      :header="isDraftStatus ? '放弃统筹资金入账草稿' : '作废放弃统筹资金入账单'"
+      :header="isDraftStatus ? '放弃统筹资金入账草稿' : '放弃统筹资金入账单'"
       :confirm-btn="{ content: isDraftStatus ? '确认放弃' : '确认作废', theme: 'danger', loading: busy }"
       @confirm="submitCancel"
     >
@@ -652,7 +652,7 @@ onMounted(() => {
         />
         <t-textarea
           v-model="cancelForm.cancelReason"
-          :placeholder="isDraftStatus ? '放弃原因（选填，不填则默认记为「发起人放弃草稿」）' : '请填写作废放弃原因'"
+          :placeholder="isDraftStatus ? '放弃原因（选填，不填则默认记为「发起人放弃草稿」）' : '请填写放弃原因'"
           :autosize="{ minRows: 3, maxRows: 5 }"
         />
       </div>

@@ -457,7 +457,7 @@ describe("ExpenseClaim Batch 2 fixes & Scheme A", () => {
     );
 
     const pdf = await renderExpenseClaimFinalPaymentPdf({
-      title: "暂支备用金放款归档单",
+      title: "暂支备用金放款凭证单",
       offsetLabel: "放款渠道",
       offsetValueText: "公司账户（财务放款）",
       payableLabel: "批准放款",

@@ -113,7 +113,7 @@ const EXACT_STATUS_TOKEN_LABELS: Readonly<Record<string, string>> = Object.freez
   discarded: "已丢弃",
   deleting: "删除中",
   reversed: "已红冲",
-  closed: "已办结",
+  closed: "已完成",
   completed: "已完成",
   suspended: "已暂停",
   terminated: "已终止",

@@ -1122,7 +1122,7 @@ onMounted(load);
           theme="error"
           :message="actionError"
         />
-        <p>放弃后该对外出借草稿将转为「已放弃」并留痕归档，不可再编辑或重新提交审批。</p>
+        <p>确认放弃后，本单据状态将变更为「已放弃」，不可再编辑或提交，操作记录将留痕备查。</p>
         <t-textarea
           v-model="abandonReason"
           :autosize="{ minRows: 2, maxRows: 4 }"

@@ -126,7 +126,7 @@ describe("SpotProcurementPaymentArchiveService", () => {
     expect(detailPdf.getPage(0).getHeight()).toBeCloseTo(841.89, 1);
     const firstDetailText = extractPdfText(detailUpload!.buffer).replace(/\s+/gu, "");
     expect(firstDetailText).toContain("当前状态公司付款已付");
-    expect(firstDetailText).toContain("归档触发登记实际付款更新归档");
+    expect(firstDetailText).toContain("更新触发登记实付后自动更新");
     expect(firstDetailText).not.toContain("payment.execution.record");
 
     expect(files.uploadPrivateFile).toHaveBeenCalledWith(
@@ -272,7 +272,7 @@ describe("SpotProcurementPaymentArchiveService", () => {
       const compact = extractPdfText(detailBuf).replace(/\s+/gu, "");
       expect(compact).toContain("经办人物资经办员周");
       expect(compact).toContain("当前状态已批待付");
-      expect(compact).toContain("归档触发付款审批通过自动归档");
+      expect(compact).toContain("更新触发审批通过自动生成");
       expect(compact).toContain(`付款主体${expectedLabel}`);
       expect(compact).toContain(`拟付款方式${expectedLabel}`);
       expect(compact).toContain(`1.${expectedLabel}（主渠道）`);

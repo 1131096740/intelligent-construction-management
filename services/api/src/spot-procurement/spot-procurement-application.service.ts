@@ -1233,7 +1233,7 @@ export class SpotProcurementApplicationService {
       )
     ];
     if (closeAttachmentFileIds.length > 10) {
-      throw new BadRequestException("单次办结最多上传十份附件");
+      throw new BadRequestException("单次完成最多上传十份附件");
     }
     return this.runWrite(() =>
       this.prisma.$transaction(async (tx) => {
@@ -1251,7 +1251,7 @@ export class SpotProcurementApplicationService {
           roles.includes("material_staff") ||
           roles.includes("project_manager");
         if (!isAllowed) {
-          throw new ForbiddenException("只有采购发起人、项目物资员、物资部主管或项目经理可以标记采购办结");
+          throw new ForbiddenException("只有采购发起人、项目物资员、物资部主管或项目经理可以标记采购完成");
         }
         if (procurement.status === "closed") {
           const closeAttachments = await loadSpotProcurementCloseAttachments(tx, procurement.id);
@@ -1264,7 +1264,7 @@ export class SpotProcurementApplicationService {
           };
         }
         if (procurement.status !== "approved_in_progress") {
-          throw new ConflictException("只有审批通过并办理中的零星材料采购可以标记办结");
+          throw new ConflictException("只有审批通过并办理中的零星材料采购可以标记完成");
         }
         const pendingApprovalPayments = await tx.spotProcurementPayment.count({
           where: { procurementId: procurement.id, status: "approval_pending" }
@@ -1286,17 +1286,17 @@ export class SpotProcurementApplicationService {
               })
             : 0;
         if (pendingApprovalPayments > 0 || pendingApprovalReimbursements > 0 || pendingLinkedReimbursements > 0) {
-          throw new ConflictException("当前仍有审批中的零星材料付款或垫付报销，请等待审批结束后再标记办结");
+          throw new ConflictException("当前仍有审批中的零星材料付款或垫付报销，请等待审批结束后再标记完成");
         }
         for (const fileId of closeAttachmentFileIds) {
           const file = this.files
             ? await this.files.assertFileHasNoBusinessBinding(tx, fileId)
             : await tx.fileObject.findUnique({ where: { id: fileId } });
           if (!file) {
-            throw new NotFoundException("上传的办结附件不存在或已失效");
+            throw new NotFoundException("上传的完成附件不存在或已失效");
           }
           if (file.uploadedByUserId !== actorUserId) {
-            throw new ForbiddenException("请使用本人上传的办结附件");
+            throw new ForbiddenException("请使用本人上传的完成附件");
           }
         }
         const now = new Date();
@@ -2498,7 +2498,7 @@ export class SpotProcurementApplicationService {
 
   private assertAbnormalTerminationAllowed(procurement: ProcurementLockRow) {
     if (procurement.status === "closed") {
-      throw new ConflictException("零星采购已经正常办结，不能异常终止");
+      throw new ConflictException("零星采购已经正常完成，不能异常终止");
     }
     if (procurement.status === "abnormally_terminated") {
       throw new ConflictException("零星采购已经异常终止");

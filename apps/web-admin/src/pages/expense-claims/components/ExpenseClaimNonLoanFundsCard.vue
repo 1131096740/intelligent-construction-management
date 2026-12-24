@@ -112,19 +112,19 @@
       </div>
       <span v-else>{{ detail.claimType === 'reimbursement' ? '尚未登记实际补付' : '尚未登记实际付款' }}</span>
     </t-descriptions-item>
-    <t-descriptions-item label="付讫归档 PDF">
+    <t-descriptions-item label="付讫凭证 PDF">
       <div
         v-if="detail.finalPaymentPdf"
         class="expense-claim-detail__payment-row"
       >
-        <span>已归档（{{ formatDate(detail.finalPaymentPdf.createdAt) }}）</span>
+        <span>已生成（{{ formatDate(detail.finalPaymentPdf.createdAt) }}）</span>
         <t-button
           size="small"
           theme="primary"
           variant="text"
-          @click="emit('downloadFile', detail.finalPaymentPdf.fileId, '下载费用付讫归档 PDF')"
+          @click="emit('downloadFile', detail.finalPaymentPdf.fileId, '下载费用付讫凭证 PDF')"
         >
-          下载归档 PDF
+          下载凭证 PDF
         </t-button>
       </div>
       <span v-else>

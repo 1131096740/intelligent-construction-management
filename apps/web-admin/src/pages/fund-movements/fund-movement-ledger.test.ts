@@ -74,7 +74,7 @@ describe("FundMovementPage Batch 3 JgLedgerTable & real business fields", () => 
     expect(source).toContain("schemaVersion: 2");
     expect(source).toContain("JgLedgerSummaryCell");
     expect(source).toContain("<JgBusinessRecordLink");
-    expect(source).toContain("本页面为历史资金移动只读归档台账");
+    expect(source).toContain("本页面为历史资金移动只读台账");
     expect(source).toContain("/公司互转台账");
     expect(source).toContain("/资金账户/内部银行总表");
     expect(source).not.toContain("来源项目与受益项目已冻结");

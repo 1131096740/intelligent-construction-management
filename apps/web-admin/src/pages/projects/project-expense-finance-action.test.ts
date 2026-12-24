@@ -567,7 +567,7 @@ describe("project expense finance action", () => {
       "权威状态可能已变化，已刷新，请重新确认"
     );
     expect(detailSource).toContain(
-      "支出全额实付且入账完整覆盖后会生成财务归档"
+      "支出全额实付且入账完整覆盖后会生成财务入账凭证"
     );
     expect(detailSource).not.toMatch(/\bfetch\s*\(/u);
     expect(overviewSource).not.toContain(

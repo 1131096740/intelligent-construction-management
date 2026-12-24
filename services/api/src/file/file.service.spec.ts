@@ -10630,7 +10630,7 @@ describe("FileService", () => {
       const outsiderClose = makeCloseAttTx(["employee"]);
       await expect(
         outsiderClose.svc.assertCanDownloadFile(outsiderClose.tx as never, "gp-close-file-1", "reader-1")
-      ).rejects.toThrow("当前账号无权下载该采购办结附件");
+      ).rejects.toThrow("当前账号无权下载该采购完成附件");
     });
   });
 });

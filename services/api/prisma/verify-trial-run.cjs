@@ -1140,7 +1140,7 @@ async function assertPaymentPdfArchiveVisibleInArchiveLedger(fileId, paymentCode
   assert(Array.isArray(archiveLedger.rows), "资料库台账未返回资料行");
   const row = archiveLedger.rows.find((item) => item.fileId === fileId);
   assert(row, "资料库台账未展示刚归档的付款 PDF");
-  assertEqual(row.documentType, "付款PDF留档", "资料库付款 PDF 资料类型");
+  assertEqual(row.documentType, "付款凭证 PDF", "资料库付款 PDF 资料类型");
   assert(
     String(row.businessRef ?? "").includes(paymentCode),
     `资料库付款 PDF 关联业务不正确：${row.businessRef}`
@@ -1772,7 +1772,7 @@ async function main() {
   const paymentClosure = await recordPaymentExecutionFinanceAndArchive(payment, tokens);
   await assertTakeoverVerification(takeover.id, tokens.contractStaff, {
     label: "实付入账后的核验摘要状态",
-    statusLabel: "已形成闭环",
+    statusLabel: "核验已完成",
     minimumCounts: {
       newSettlementCount: 1,
       paymentRequestCount: 1,

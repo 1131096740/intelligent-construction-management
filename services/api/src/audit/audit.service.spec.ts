@@ -699,7 +699,7 @@ describe("AuditService", () => {
     expect(recentLogs.rows[0].action).toBe("生成合同归档 PDF");
     expect(recentLogs.rows[0].summary).toContain("生成合同归档 PDF");
     expect(recentLogs.rows[1].action).toBe("生成结算归档 PDF");
-    expect(recentLogs.rows[2].action).toBe("生成项目费用财务归档 PDF");
+    expect(recentLogs.rows[2].action).toBe("生成项目费用财务入账凭证 PDF");
     expect(recentLogs.rows[2].businessType).toBe("项目费用申请");
   });
 

@@ -61,8 +61,8 @@ export class GeneralProcurementController {
   @UseInterceptors(FileInterceptor("file", { limits: { fileSize: Number(process.env.FILE_UPLOAD_MAX_BYTES ?? 104_857_600) } }))
   async uploadCloseAttachment(@Param("id") id: string, @CurrentUser() user: AuthenticatedUser, @UploadedFile() file: DiskOrMemoryUploadedFile | undefined, @Body() body: UploadAttachmentIdempotencyDto = new UploadAttachmentIdempotencyDto()) {
     const detail = await this.procurements.detail(id, user.id);
-    if (!detail.canClose) throw new ForbiddenException("当前账号不能为此申请上传办结附件");
-    if (!file) throw new BadRequestException("请选择要上传的办结附件");
+    if (!detail.canClose) throw new ForbiddenException("当前账号不能为此申请上传完成附件");
+    if (!file) throw new BadRequestException("请选择要上传的完成附件");
     return uploadMultipartPrivateFile(this.files, file, {
       uploadedByUserId: user.id,
       ...(body.idempotencyKey === undefined ? {} : { idempotencyKey: body.idempotencyKey })

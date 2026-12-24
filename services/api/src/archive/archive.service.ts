@@ -641,7 +641,7 @@ export class ArchiveService {
               fileSource: this.fileName(fileById, row.fileId),
               archiveStatus:
                 receipt.status === "locked"
-                  ? "采购已办结"
+                  ? "采购已完成"
                   : "收货复核已通过",
               statusTone: "success" as ArchiveTone,
               uploadDepartment: "物资部",
@@ -1923,11 +1923,11 @@ export class ArchiveService {
   private archiveType(businessType: string, expense?: { expenseType: string } | null) {
     if (businessType === "contract_version") return "合同PDF留档";
     if (businessType === "settlement") return "结算PDF留档";
-    if (businessType === "payment_request") return "付款PDF留档";
+    if (businessType === "payment_request") return "付款凭证 PDF";
     if (businessType === "project_expense_request") {
-      if (expense?.expenseType === "reimbursement") return "报销PDF留档";
-      if (expense?.expenseType === "spot_purchase") return "零星采购PDF留档";
-      return "项目支出PDF留档";
+      if (expense?.expenseType === "reimbursement") return "报销凭证 PDF";
+      if (expense?.expenseType === "spot_purchase") return "零星采购凭证 PDF";
+      return "项目支出凭证 PDF";
     }
     if (businessType === "contract_takeover") return "历史接管资料";
     return "PDF留档";

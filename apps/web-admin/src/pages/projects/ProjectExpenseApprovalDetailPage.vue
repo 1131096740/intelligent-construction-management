@@ -414,7 +414,7 @@
         :key="`project-expense-finance-${financeConfirmation.dialogGeneration}`"
         v-model="financeConfirmation.visible"
         title="确认项目支出财务入账？"
-        description="提交后将记录本次入账金额、时间和经办人；支出全额实付且入账完整覆盖后会生成财务归档。"
+        description="提交后将记录本次入账金额、时间和经办人；支出全额实付且入账完整覆盖后会生成财务入账凭证。"
         confirm-text="确认财务入账"
         confirm-theme="primary"
         require-password

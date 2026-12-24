@@ -304,7 +304,7 @@ export class SpotProcurementController {
       user.id,
       file,
       body.idempotencyKey,
-      "办结附件"
+      "完成附件"
     );
   }
 

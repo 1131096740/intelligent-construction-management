@@ -3167,7 +3167,7 @@ export class ProjectExpenseService {
         );
       } catch {
         throw new ServiceUnavailableException(
-          "财务入账已保存，但财务归档生成未完成；请使用同一操作直接重试"
+          "财务入账已保存，但财务入账凭证生成未完成；请使用同一操作直接重试"
         );
       }
     }
@@ -3622,7 +3622,7 @@ export class ProjectExpenseService {
     );
     const paidAmountCents = dbMoneyToBigInt(expense.paidAmountCents, "项目支出实付金额");
     if (paidAmountCents <= 0n || financeRecordedAmountCents < paidAmountCents) {
-      throw new BadRequestException("项目支出财务入账完成后才能生成归档 PDF");
+      throw new BadRequestException("项目支出财务入账完成后才能生成财务入账凭证 PDF");
     }
 
     const existingPdf = await this.prisma.pdfDocument.findFirst({
@@ -4338,9 +4338,9 @@ function formatCents(amountCents: bigint) {
 }
 
 function projectExpenseFinancePdfTitle(expenseType: string) {
-  if (expenseType === "reimbursement") return "报销财务归档单";
-  if (expenseType === "spot_purchase") return "零星采购财务归档单";
-  return "项目支出财务归档单";
+  if (expenseType === "reimbursement") return "报销财务入账凭证单";
+  if (expenseType === "spot_purchase") return "零星采购财务入账凭证单";
+  return "项目支出财务入账凭证单";
 }
 
 function projectExpenseTypeLabel(expenseType: string) {

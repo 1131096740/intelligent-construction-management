@@ -2825,7 +2825,7 @@ describe("第一批：公共现金作为拟付款主体与项目成本归属", (
         expectedUpdatedAt: updatedAt.toISOString(),
         reason: "办结后不应允许编辑草稿"
       })
-    ).rejects.toThrow(new ConflictException("关联的零星材料采购申请已办结或状态已变化，不能修改报销草稿"));
+    ).rejects.toThrow(new ConflictException("关联的零星材料采购申请已完成或状态已变化，不能修改报销草稿"));
     expect(editLocks).toEqual(["SpotProcurement", "ExpenseClaim"]);
 
     // Verify submit() locks GeneralProcurement BEFORE ExpenseClaim to match close()/editReturnedDraft() lock order

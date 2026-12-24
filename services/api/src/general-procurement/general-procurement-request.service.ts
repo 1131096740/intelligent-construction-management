@@ -377,7 +377,7 @@ export class GeneralProcurementRequestService {
       )
     ];
     if (closeAttachmentFileIds.length > 10) {
-      throw new BadRequestException("单次办结最多上传十份附件");
+      throw new BadRequestException("单次完成最多上传十份附件");
     }
     return this.prisma.$transaction(async tx => {
       await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "GeneralProcurement" WHERE "id" = ${id} FOR UPDATE`);
@@ -391,7 +391,7 @@ export class GeneralProcurementRequestService {
         actor.globalRoleKeys.some(role => ["comprehensive_director", "comprehensive_staff"].includes(role)) ||
         actor.projectRoleKeys.some(role => ["comprehensive_director", "comprehensive_staff", "project_manager"].includes(role));
       if (!isAllowed) {
-        throw new ForbiddenException("只有综合部（综合主管/综合员）、原申请发起人或项目经理可以标记综合采购办结");
+        throw new ForbiddenException("只有综合部（综合主管/综合员）、原申请发起人或项目经理可以标记综合采购完成");
       }
       if (row.status === "closed") {
         const closeAttachments = await loadGeneralProcurementCloseAttachments(tx, row.id);
@@ -411,8 +411,8 @@ export class GeneralProcurementRequestService {
       if (row.status !== expectedStatus) {
         throw new ConflictException(
           row.requestProtocolVersion === 2
-            ? "只有审批通过并待采购办理的综合采购申请可以标记办结"
-            : "只有已归档的综合采购申请可以标记办结"
+            ? "只有审批通过并待采购办理的综合采购申请可以标记完成"
+            : "只有待付款/报销的综合采购申请可以标记完成"
         );
       }
       const [pendingDirectClaims, pendingLinkedClaims] = await Promise.all([
@@ -430,7 +430,7 @@ export class GeneralProcurementRequestService {
           : Promise.resolve(0)
       ]);
       if (pendingDirectClaims + pendingLinkedClaims > 0) {
-        throw new ConflictException("当前仍有审批中的关联付款或报销，请待审批完成后再标记办结");
+        throw new ConflictException("当前仍有审批中的关联付款或报销，请待审批完成后再标记完成");
       }
       for (const fileId of closeAttachmentFileIds) {
         const file = this.files
@@ -449,10 +449,10 @@ export class GeneralProcurementRequestService {
             )
           : await tx.fileObject.findUnique({ where: { id: fileId } });
         if (!file) {
-          throw new NotFoundException("上传的办结附件不存在或已失效");
+          throw new NotFoundException("上传的完成附件不存在或已失效");
         }
         if (file.uploadedByUserId !== actorUserId) {
-          throw new ForbiddenException("请使用本人上传的办结附件");
+          throw new ForbiddenException("请使用本人上传的完成附件");
         }
       }
       const now = new Date();
@@ -650,20 +650,20 @@ export class GeneralProcurementRequestService {
           ? inProgressCount > 0
             ? `采购结算中（进行中 ${inProgressCount} 笔）`
             : activeLinkedClaims.length > 0
-              ? "已申付待办结"
+              ? "付款处理中"
               : "待采购"
           : row.status === "closed"
             ? inProgressCount > 0
-              ? `已办结（待实付 ${inProgressCount} 笔）`
-              : "已办结"
+              ? `已完成（待实付 ${inProgressCount} 笔）`
+              : "已完成"
             : null;
       const nextStepNote =
         row.status === "approved_pending_procurement" && inProgressCount > 0
-          ? "已有在途付款或报销办理中，可继续分批发起直接付款或垫付报销；买完后可标记采购办结（不影响已生成单据实付）。"
+          ? "已有在途付款或报销办理中，可继续分批发起直接付款或垫付报销；买完后可标记采购完成（不影响已生成单据实付）。"
           : row.status === "approved_pending_procurement" && activeLinkedClaims.length > 0
-            ? "当前关联付款/报销已完成办理，如无后续采购可标记采购办结。"
+            ? "当前关联付款/报销已完成办理，如无后续采购可标记采购完成。"
             : row.status === "closed" && inProgressCount > 0
-              ? "采购已办结（不再新增付款或报销）；已生成的待付款单仍由出纳正常实付。"
+              ? "采购已完成（不再新增付款或报销）；已生成的待付款单仍由出纳正常实付。"
               : null;
       const canClose =
         row.status === "approved_pending_procurement" &&

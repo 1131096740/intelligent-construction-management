@@ -2157,7 +2157,7 @@ onMounted(() => {
       <t-card
         v-if="hasPaidAmount"
         :bordered="true"
-        title="暂付款核销闭环（三出口：补签合同转挂 / 对方退款 / 审批转无合同费用）"
+        title="暂付款核销处理（支持补签合同转挂、对方退款、审批转无合同费用）"
       >
         <div
           v-if="hasOpenClosureBalance && (capabilities?.canBindContract || capabilities?.canRefund || capabilities?.canRequestExpenseConversion)"
@@ -2750,7 +2750,7 @@ onMounted(() => {
     <SensitiveActionDialog
       v-model="abandonDialogVisible"
       title="确认放弃未签合同急付申请"
-      description="放弃后本申请将终结归档，不可再继续提交或付款。"
+      description="确认放弃后，本单据状态将变更为「已放弃」，不可再编辑或提交，操作记录将留痕备查。"
       confirm-text="确认放弃"
       confirm-theme="danger"
       require-reason

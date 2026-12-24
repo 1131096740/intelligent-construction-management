@@ -262,7 +262,7 @@ describe("web admin routes", () => {
 
   it("aligns meta.title with sidebar labels for unified naming routes", () => {
     expect(childRoute("更正中心")?.meta?.title).toBe("统一财务更正");
-    expect(childRoute("资金移动工作台")?.meta?.title).toBe("资金移动（历史只读归档）");
+    expect(childRoute("资金移动工作台")?.meta?.title).toBe("历史资金移动（只读）");
   });
 
   it("normalizes an encoded Chinese route during initial navigation", () => {
@@ -968,7 +968,7 @@ describe("web admin routes", () => {
       { label: "老项目旧欠抵扣台账", path: "/合同管理/老项目旧欠抵扣" },
       { label: "历史费用核实入账", path: "/历史费用核实入账" },
       { label: "历史全局发票记录", path: "/全局发票与清分分配" },
-      { label: "资金移动（历史只读归档）", path: "/资金移动工作台" },
+      { label: "历史资金移动（只读）", path: "/资金移动工作台" },
       { label: "项目经营", path: "/项目经营" },
       { label: "业主结算与收款", path: "/业主结算与收款" },
       { label: "费用与报销工作台", path: "/费用与报销工作台" },
@@ -1027,7 +1027,7 @@ describe("web admin routes", () => {
       "老项目旧欠抵扣台账",
       "历史费用核实入账",
       "历史全局发票记录",
-      "资金移动（历史只读归档）"
+      "历史资金移动（只读）"
     ]);
 
     expect(
@@ -1217,7 +1217,7 @@ describe("web admin routes", () => {
       "老项目旧欠抵扣台账",
       "历史费用核实入账",
       "历史全局发票记录",
-      "资金移动（历史只读归档）"
+      "历史资金移动（只读）"
     ]);
     const shellChildren = webAdminRoutes.find((route) => route.path === "/")?.children ?? [];
     expect(shellChildren.some((route) => route.path === "工资承担工作台")).toBe(false);

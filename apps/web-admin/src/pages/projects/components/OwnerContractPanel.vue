@@ -304,7 +304,7 @@ const actionDialogMeta = computed(() => {
     case "abandon_contract":
       return {
         title: "放弃业主主合同草稿",
-        description: "放弃后该业主主合同将归档为「已放弃」状态，不再可编辑或重新提交，原记录与审计日志完整保留。",
+        description: "确认放弃后，本单据状态将变更为「已放弃」，不可再编辑或提交，操作记录将留痕备查。",
         confirmText: "确认放弃",
         confirmTheme: "danger" as const,
         requirePassword: false,
@@ -346,7 +346,7 @@ const actionDialogMeta = computed(() => {
     case "abandon_supplement":
       return {
         title: "放弃补充协议草稿",
-        description: "放弃后该补充协议将归档为「已放弃」状态，不再可编辑或重新提交，原记录与审计日志完整保留。",
+        description: "确认放弃后，本单据状态将变更为「已放弃」，不可再编辑或提交，操作记录将留痕备查。",
         confirmText: "确认放弃",
         confirmTheme: "danger" as const,
         requirePassword: false,

@@ -1628,7 +1628,7 @@ export class SpotProcurementPaymentService {
         );
         this.pilot.assertEnabled(version.projectId);
         if (version.rootStatus !== "approved_in_progress") {
-          throw new ConflictException("付款申请关联的采购单已办结，不能再编辑付款草稿");
+          throw new ConflictException("付款申请关联的采购单已完成，不能再编辑付款草稿");
         }
         const payments = await this.lockProcurementPayments(
           tx,
@@ -2041,7 +2041,7 @@ export class SpotProcurementPaymentService {
         );
         this.pilot.assertEnabled(version.projectId);
         if (version.rootStatus !== "approved_in_progress") {
-          throw new ConflictException("付款申请关联的采购单已办结，不能再提交付款审批");
+          throw new ConflictException("付款申请关联的采购单已完成，不能再提交付款审批");
         }
         const payments = await this.lockProcurementPayments(
           tx,
@@ -4930,7 +4930,7 @@ export class SpotProcurementPaymentService {
         const version = await this.requireLockedVersionForPayment(tx, paymentId);
         this.pilot.assertEnabled(version.projectId);
         if (version.rootStatus !== "approved_in_progress") {
-          throw new ConflictException("付款申请关联的采购单已办结，不能再提交付款审批");
+          throw new ConflictException("付款申请关联的采购单已完成，不能再提交付款审批");
         }
         const payment = await tx.spotProcurementPayment.findUnique({
           where: { id: paymentId }
