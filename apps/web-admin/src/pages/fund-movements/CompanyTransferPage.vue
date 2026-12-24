@@ -2057,7 +2057,7 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
           theme="error"
           :message="abandonError"
         />
-        <p>放弃后该公司互转草稿将转为「已放弃」并留痕归档，不可再编辑或重新提交审批。</p>
+        <p>确认放弃后，本单据状态将变更为「已放弃」，不可再编辑或提交，操作记录将留痕备查。</p>
         <t-textarea
           v-model="abandonReason"
           :autosize="{ minRows: 2, maxRows: 4 }"

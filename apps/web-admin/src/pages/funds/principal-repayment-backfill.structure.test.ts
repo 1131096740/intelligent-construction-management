@@ -50,7 +50,7 @@ describe("已归还本金补录与出资方滚动待还本金（#786）前端结
     expect(detailPage).toContain("复核确认生效");
     expect(detailPage).toContain("退回修改");
     expect(detailPage).toContain("修改并重新提交");
-    expect(detailPage).toContain("作废放弃");
+    expect(detailPage).toContain("放弃退回单");
     expect(detailPage).toContain("冲销作废");
     expect(detailPage).toContain("reversalBlockedReason");
     expect(detailPage).toContain("confirmNeedsDeduction");

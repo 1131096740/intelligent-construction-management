@@ -29,7 +29,7 @@ export interface SpotPaymentTaskPresentation {
 export const spotPaymentWorkbenchViews = [
   { value: "mine", label: "待我办理" },
   { value: "all", label: "全部申请" },
-  { value: "closed", label: "已办结" }
+  { value: "closed", label: "已完成" }
 ] as const;
 
 export const spotPaymentLedgerGroups = [

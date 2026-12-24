@@ -251,11 +251,11 @@ const exporting = ref(false);
 const exportError = ref("");
 
 const statusOptions = [
-  { label: "进行中与已办结", value: "all" },
+  { label: "进行中与已完成", value: "all" },
   { label: "草稿／待修改", value: "drafts" },
   { label: "审批中", value: "approval_pending" },
   { label: "待综合部采购", value: "approved_pending_procurement" },
-  { label: "已办结", value: "closed" },
+  { label: "已完成", value: "closed" },
   { label: "已结束（已放弃）", value: "abandoned" }
 ];
 const scopeOptions = [
@@ -373,7 +373,7 @@ const exportFilters = computed(() => {
 });
 
 function statusTagTheme(status: string): "success" | "default" | "danger" | "warning" {
-  if (status === "closed" || status === "archived") return "success";
+  if (status === "closed") return "success";
   if (status === "abandoned") return "default";
   if (status === "returned") return "danger";
   return "warning";

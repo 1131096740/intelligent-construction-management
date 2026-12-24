@@ -91,7 +91,7 @@ const activePolicyWarning = computed(() => {
           value="included_in_opening"
           :disabled="disabled || policy.includedInOpeningDisabled"
         >
-          已含在当前核对余额内（仅核销本单并归档实付凭证，不扣减当前余额）
+          已含在当前核对余额内（仅核销本单并留存实付凭证，不扣减当前余额）
         </t-radio>
         <t-radio
           value="not_included"
@@ -105,7 +105,7 @@ const activePolicyWarning = computed(() => {
     <t-alert
       v-if="policy.dateZone === 'before'"
       theme="info"
-      :message="`实际${actionLabel}日期（${policy.paidDay}）早于核对日（${policy.anchorAsOfDate}），已自动锁定为「已含在当前核对余额内」：本单核销并归档凭证后，当前账户余额与项目资金流 0 变动，项目成本不重复计算。`"
+      :message="`实际${actionLabel}日期（${policy.paidDay}）早于核对日（${policy.anchorAsOfDate}），已自动锁定为「已含在当前核对余额内」：本单核销并留存凭证后，当前账户余额与项目资金流 0 变动，项目成本不重复计算。`"
     />
     <t-alert
       v-else-if="policy.sameDayReminder"

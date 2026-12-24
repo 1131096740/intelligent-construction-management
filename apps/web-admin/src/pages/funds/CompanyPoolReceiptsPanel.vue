@@ -78,7 +78,7 @@ const statusOptions = [
   { label: "已退回待修改", value: "returned" },
   { label: "已生效", value: "confirmed" },
   { label: "已冲销", value: "reversed" },
-  { label: "已作废放弃", value: "cancelled" }
+  { label: "已放弃", value: "cancelled" }
 ];
 
 function statusTheme(status: CompanyPoolReceiptStatus) {
@@ -215,7 +215,7 @@ async function submitCancel() {
   if (!row) return;
   const trimmed = cancelReason.value.trim();
   if (row.status !== "draft" && !trimmed) {
-    cancelError.value = "请填写作废放弃原因";
+    cancelError.value = "请填写放弃原因";
     return;
   }
   actionBusy.value = true;
@@ -228,7 +228,7 @@ async function submitCancel() {
     cancelDialogVisible.value = false;
     cancelTarget.value = null;
     broadcastWorkItemsMutated(auth.user?.id, `/company-pool-receipts/${row.id}/cancel`);
-    toastSuccess(row.status === "draft" ? "已放弃该草稿单据" : "已作废放弃");
+    toastSuccess(row.status === "draft" ? "已放弃该草稿单据" : "已放弃");
     await load();
   } catch (failure) {
     cancelError.value = formatUnknownApiError(failure, "放弃失败");
@@ -468,7 +468,7 @@ onMounted(() => {
       <div class="dialog-stack">
         <t-alert v-if="cancelError" theme="error" :message="cancelError" />
         <p class="cell-secondary">
-          放弃后本草稿将标记为已作废放弃并留痕归档，不可再编辑或重提。
+          确认放弃后，本单据状态将变更为「已放弃」，不可再编辑或提交，操作记录将留痕备查。
         </p>
         <t-textarea
           v-model="cancelReason"

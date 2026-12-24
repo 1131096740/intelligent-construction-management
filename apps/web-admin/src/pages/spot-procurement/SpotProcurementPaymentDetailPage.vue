@@ -416,7 +416,7 @@ async function appendSpotPaymentInvoiceWithCapability(
     },
     complete: async () => {
       invoiceUploadFiles.value = [];
-      showSuccess(`发票资料「${file.name}」已上传并归档。`);
+      showSuccess(`发票资料「${file.name}」已上传留存。`);
       await loadDetail();
     },
     completionFail: (_context, error) => {
@@ -812,10 +812,10 @@ function refundDateText(value: string | null | undefined) {
 }
 
 const ARCHIVE_TRIGGER_LABELS: Readonly<Record<string, string>> = Object.freeze({
-  "payment.execution.record": "登记实际付款",
-  "payment.approval.completed": "付款审批通过",
-  "payment.approve": "付款审批通过",
-  "payment.invoice.append": "补传发票资料",
+  "payment.execution.record": "登记实付后自动更新",
+  "payment.approval.completed": "审批通过自动生成",
+  "payment.approve": "审批通过自动生成",
+  "payment.invoice.append": "补传发票后自动更新",
   "payment.invoice.invalidate": "作废发票资料",
   "procurement.abnormal_termination.confirmed": "采购异常终止确认",
   "discrepancy.changed": "差异处理变更",
@@ -834,8 +834,8 @@ const ARCHIVE_STATUS_LABELS: Readonly<Record<string, string>> = Object.freeze({
 
 function formatArchiveTriggerLabel(raw: string | null | undefined): string {
   const key = typeof raw === "string" ? raw.trim() : "";
-  if (!key) return "业务变动自动归档";
-  return ARCHIVE_TRIGGER_LABELS[key] ?? formatLedgerStatusToken(key, "业务变动自动归档");
+  if (!key) return "业务变更自动更新";
+  return ARCHIVE_TRIGGER_LABELS[key] ?? formatLedgerStatusToken(key, "业务变更自动更新");
 }
 
 function formatArchiveStatusLabel(statusLabel: string | null | undefined, status: string | null | undefined): string {
@@ -2598,7 +2598,7 @@ function canInvalidateInvoiceRow(row: {
       v-if="loading && !detail"
       state="loading"
       title="正在读取付款申请"
-      description="系统正在读取付款申请、审批、实付和归档记录。"
+      description="系统正在读取付款申请、审批、实付与凭证记录。"
     />
     <BusinessFeedback
       v-else-if="loadError"
@@ -2730,7 +2730,7 @@ function canInvalidateInvoiceRow(row: {
           <p v-if="registeredFundingMode">
             原拟付款主体：{{ detail.originalDebtorCompanyName ?? payment.payerCompanyName ?? "待付款时确定" }}<br>
             实际付款账户：{{ executionAttempt?.actualPayerName ?? fundingAccount?.name ?? "待选择" }}<br>
-            核对口径：{{ (executionAttempt?.registeredFunding?.openingTreatment ?? fundingOpeningTreatment) === "included_in_opening" ? "已含在当前核对余额内（仅核销本单并归档凭证，不扣减当前余额）" : "核对后实付（扣减当前账户余额）" }}
+            核对口径：{{ (executionAttempt?.registeredFunding?.openingTreatment ?? fundingOpeningTreatment) === "included_in_opening" ? "已含在当前核对余额内（仅核销本单并留存凭证，不扣减当前余额）" : "核对后实付（扣减当前账户余额）" }}
           </p>
           <p v-if="isDirectorProxyExecution && (executionAttempt?.directorProxyReason || directorProxyReason.trim())">
             财务主管代办原因：{{ executionAttempt?.directorProxyReason ?? directorProxyReason.trim() }}
@@ -3230,7 +3230,7 @@ function canInvalidateInvoiceRow(row: {
           <dl class="fact-list">
             <div><dt>退款金额</dt><dd>{{ money(refundCompletedReceipt?.amountCents ?? detail.discrepancy?.refund?.amountCents) }}</dd></div>
             <div><dt>到账日期</dt><dd>{{ refundDateText(refundCompletedReceipt?.receivedAt ?? detail.discrepancy?.refund?.receivedAt) }}</dd></div>
-            <div><dt>当前状态</dt><dd>{{ refundCompletedReceipt?.status === 'resolved' ? '已办结' : (detail.discrepancy?.statusLabel ?? '已办结') }}</dd></div>
+            <div><dt>当前状态</dt><dd>{{ refundCompletedReceipt?.status === 'resolved' ? '已处理完成' : (detail.discrepancy?.statusLabel ?? '已处理完成') }}</dd></div>
             <div><dt>净实付</dt><dd>{{ refundCompletedReceipt && !refundDetailRefreshed ? '刷新后读取' : money(detail.payment.netPaidAmountCents) }}</dd></div>
           </dl>
         </t-card>
@@ -3435,7 +3435,7 @@ function canInvalidateInvoiceRow(row: {
         <section class="detail-panel">
           <header>
             <h2>发票资料</h2>
-            <p>付款完成后可随时补传发票照片或 PDF 电子发票，自动关联本张付款申请并归档留痕。</p>
+            <p>付款完成后可随时补传发票照片或 PDF 电子发票，自动关联本张付款申请并留存备查。</p>
           </header>
           <t-alert
             v-if="invoiceError"
@@ -3533,7 +3533,7 @@ function canInvalidateInvoiceRow(row: {
         v-else-if="!workbenchAction && activeTab === 'archives'"
         class="detail-panel"
       >
-        <header><h2>归档资料</h2><p>展示付款审批文件、关联采购原单、PDF 与补充归档材料。</p></header>
+        <header><h2>单据凭证</h2><p>展示付款审批文件、关联采购原单、PDF 与补充凭证材料。</p></header>
         <section>
           <header><h3>关联采购原单</h3><p>以采购申请提交时内容和材料为准，不与付款材料、价格或票据条件混合。</p></header>
           <dl class="detail-grid">
@@ -3602,13 +3602,13 @@ function canInvalidateInvoiceRow(row: {
           <div>
             <dt>付款审批文件</dt><dd>
               <JgStatusTag
-                :label="detail.approvalOriginal ? `已留档于 ${dateTime(detail.approvalOriginal.createdAt)}` : '付款审批完成后生成'"
+                :label="detail.approvalOriginal ? `已生成于 ${dateTime(detail.approvalOriginal.createdAt)}` : '付款审批完成后生成'"
                 :tone="detail.approvalOriginal ? 'success' : 'default'"
               />
             </dd>
           </div>
           <div>
-            <dt>付款归档包</dt><dd>
+            <dt>付款凭证包</dt><dd>
               <JgStatusTag
                 :label="detail.archiveStatus?.label ?? '待付款审批完成后生成'"
                 :tone="detail.archiveStatus?.status === 'generated' ? 'success' : 'default'"
@@ -3631,7 +3631,7 @@ function canInvalidateInvoiceRow(row: {
             row-key="id"
             size="small"
             :data="detail.archives"
-            :columns="[{colKey:'versionNo',title:'归档版本'},{colKey:'trigger',title:'生成原因'},{colKey:'status',title:'状态'},{colKey:'files',title:'关联资料'},{colKey:'createdAt',title:'生成时间'}]"
+            :columns="[{colKey:'versionNo',title:'版本记录'},{colKey:'trigger',title:'生成原因'},{colKey:'status',title:'状态'},{colKey:'files',title:'关联资料'},{colKey:'createdAt',title:'生成时间'}]"
           >
             <template #versionNo="{row}">
               V{{ row.versionNo }}
@@ -3651,7 +3651,7 @@ function canInvalidateInvoiceRow(row: {
         </div>
         <t-empty
           v-else
-          description="暂无付款归档文件"
+          description="暂无付款凭证文件"
         />
       </section>
 

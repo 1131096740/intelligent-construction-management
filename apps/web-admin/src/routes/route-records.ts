@@ -879,7 +879,7 @@ export const webAdminRoutes: RouteRecordRaw[] = [
       {
         path: "资金移动工作台",
         component: () => import("../pages/fund-movements/FundMovementPage.vue"),
-        meta: { accessMode: "role_scoped", requiredGlobalRoleKeys: fundMovementRoleKeys, title: "资金移动（历史只读归档）" }
+        meta: { accessMode: "role_scoped", requiredGlobalRoleKeys: fundMovementRoleKeys, title: "历史资金移动（只读）" }
       },
       {
         path: "资金执行案件",

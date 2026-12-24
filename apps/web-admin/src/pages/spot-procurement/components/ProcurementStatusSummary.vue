@@ -25,7 +25,7 @@ const items = computed(() => [
     tone: "primary" as const
   },
   {
-    label: "已办结",
+    label: "已完成",
     value: metric(props.closed),
     tone: "success" as const
   }

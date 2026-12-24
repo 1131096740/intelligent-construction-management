@@ -199,6 +199,12 @@ describe("resolveBusinessRecordRoute", () => {
     ).toBe("/付款管理/FK-2026-007");
     expect(
       resolveArchiveBusinessRecordRoute({
+        documentType: "付款凭证 PDF",
+        businessRef: "FK-2026-008"
+      })
+    ).toBe("/付款管理/FK-2026-008");
+    expect(
+      resolveArchiveBusinessRecordRoute({
         documentType: "PDF留档",
         businessRef: "DOC-001"
       })
@@ -250,6 +256,24 @@ describe("resolveBusinessRecordRoute", () => {
       resolveArchiveBusinessRecordRoute({
         documentType: "项目支出PDF留档",
         businessRef: "ZC-2026-003"
+      })
+    ).toBe("/项目经营");
+    expect(
+      resolveArchiveBusinessRecordRoute({
+        documentType: "报销凭证 PDF",
+        businessRef: "ZC-2026-004"
+      })
+    ).toBe("/项目经营");
+    expect(
+      resolveArchiveBusinessRecordRoute({
+        documentType: "零星采购凭证 PDF",
+        businessRef: "ZC-2026-005"
+      })
+    ).toBe("/项目经营");
+    expect(
+      resolveArchiveBusinessRecordRoute({
+        documentType: "项目支出凭证 PDF",
+        businessRef: "ZC-2026-006"
       })
     ).toBe("/项目经营");
     expect(

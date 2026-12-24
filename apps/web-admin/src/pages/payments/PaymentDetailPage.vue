@@ -547,11 +547,11 @@
               class="action-group"
             >
               <div class="action-title">
-                <strong>归档文件</strong>
-                <span>上传或生成财务归档件</span>
+                <strong>入账凭证</strong>
+                <span>上传或生成财务入账凭证</span>
               </div>
               <div class="action-field">
-                <span>财务归档 PDF</span>
+                <span>财务入账凭证 PDF</span>
                 <t-upload
                   v-model="paymentPdfArchiveFiles"
                   theme="file-input"
@@ -560,7 +560,7 @@
                   :accept="PDF_ARCHIVE_UPLOAD_POLICY.acceptAttribute"
                   :size-limit="pdfArchiveUploadSizeLimit"
                   :disabled="actionBusy === 'pdfArchive'"
-                  placeholder="选择财务归档 PDF"
+                  placeholder="选择财务入账凭证 PDF"
                 />
                 <small>{{ paymentPdfArchiveFileSummary }}</small>
               </div>
@@ -571,14 +571,14 @@
                   :loading="actionBusy === 'pdfArchive'"
                   @click="requestPdfArchive"
                 >
-                  登记归档
+                  登记入账凭证
                 </t-button>
                 <t-button
                   variant="outline"
                   :loading="actionBusy === 'pdfGenerate'"
                   @click="requestGeneratedPdfArchive"
                 >
-                  生成归档文件
+                  生成入账凭证
                 </t-button>
               </div>
             </div>
@@ -720,7 +720,7 @@
         <section class="content-panel">
           <header class="section-heading">
             <div>
-              <h2>凭证与归档资料</h2>
+              <h2>凭证与入账资料</h2>
               <p>按当前单据可见权限在线预览或下载，系统自动记录访问审计。</p>
             </div>
           </header>
@@ -2674,20 +2674,20 @@ function requestFinance() {
 
 function requestPdfArchive() {
   if (!selectedPaymentPdfArchiveFile.value) {
-    setActionError(new Error("财务归档 PDF 不能为空"), "归档文件不完整，请重试。");
+    setActionError(new Error("财务入账凭证 PDF 不能为空"), "入账凭证文件不完整，请重试。");
     return;
   }
   openSensitiveAction("pdfArchive", {
-    title: "确认登记财务归档？",
+    title: "确认登记财务入账凭证？",
     description: "系统将上传所选 PDF 并把文件关联到当前付款记录。",
-    confirmText: "确认登记归档"
+    confirmText: "确认登记入账凭证"
   });
 }
 
 function requestGeneratedPdfArchive() {
   openSensitiveAction("pdfGenerate", {
-    title: "确认生成付款归档文件？",
-    description: "系统将基于当前付款事实生成归档文件，不修改付款业务状态。",
+    title: "确认生成付款入账凭证？",
+    description: "系统将基于当前付款事实生成入账凭证，不修改付款业务状态。",
     confirmText: "确认生成"
   });
 }
@@ -2923,7 +2923,7 @@ async function generatePaymentPdfArchiveWithCapability(paymentId: string) {
   const matchesRequestedPayment = capability.paymentId === paymentId;
   if (!matchesRequestedPayment) throw new Error("付款申请已变化，请刷新详情后重试");
   const operationAllowed = capability.availableActions.includes("archive_pdf");
-  if (!operationAllowed) throw new Error("当前用户不能生成该付款 PDF 归档");
+  if (!operationAllowed) throw new Error("当前用户不能生成该付款入账凭证 PDF");
   return generatePaymentPdfArchive(paymentId);
 }
 
@@ -2947,7 +2947,7 @@ async function recordPaymentPdfArchiveWithCapability(
   const matchesRequestedPayment = capability.paymentId === paymentId;
   if (!matchesRequestedPayment) throw new Error("付款申请已变化，请刷新详情后重试");
   const operationAllowed = capability.availableActions.includes("archive_pdf");
-  if (!operationAllowed) throw new Error("当前用户不能登记该付款财务归档");
+  if (!operationAllowed) throw new Error("当前用户不能登记该付款财务入账凭证");
   const uploadedFile = await uploadPaymentPdfArchivePrivateFile(
     paymentId,
     file,
@@ -3012,7 +3012,7 @@ function performFinance(password: string) {
 
 function performPdfArchive() {
   const file = selectedPaymentPdfArchiveFile.value;
-  if (!file) throw new Error("财务归档 PDF 不能为空");
+  if (!file) throw new Error("财务入账凭证 PDF 不能为空");
   return runPaymentAction("pdfArchive", async () => {
     const result = await recordPaymentPdfArchiveWithCapability(currentPaymentId(), file);
     paymentPdfArchiveFiles.value = [];

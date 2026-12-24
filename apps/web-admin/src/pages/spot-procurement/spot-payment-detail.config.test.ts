@@ -73,7 +73,7 @@ describe("spot payment detail configuration", () => {
       { value: "items", label: "材料明细" },
       { value: "attachments", label: "附件与发票" },
       { value: "executions", label: "实付记录" },
-      { value: "archives", label: "归档资料" }
+      { value: "archives", label: "单据凭证" }
     ]);
   });
 
