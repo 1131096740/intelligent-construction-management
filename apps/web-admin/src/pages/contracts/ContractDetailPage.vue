@@ -802,15 +802,25 @@
         </section>
       </section>
 
-      <ContractDetailFundsTab
-        v-else-if="activeTab === 'funds'"
-        :summary="contractSettlementPaymentView.summary"
-        :calculation-note="contractSettlementPaymentView.calculationNote"
-        :fund-timeline="contractFundTimelineView"
-        :settlement-rows="contractSettlementPaymentView.settlementRows"
-        :payment-rows="contractSettlementPaymentView.paymentRows"
-        @open-chain-link="openChainLink"
-      />
+      <template v-else-if="activeTab === 'funds'">
+        <ContractDetailFundsTab
+          :summary="contractSettlementPaymentView.summary"
+          :calculation-note="contractSettlementPaymentView.calculationNote"
+          :fund-timeline="contractFundTimelineView"
+          :settlement-rows="contractSettlementPaymentView.settlementRows"
+          :payment-rows="contractSettlementPaymentView.paymentRows"
+          @open-chain-link="openChainLink"
+        />
+        <ContractInvoiceReceiptSection
+          v-if="showContractInvoiceReceiptSection"
+          :contract-id="contractDetail.contractId || contractDetail.id"
+          :paid-total-cents="contractSettlementPaymentView.paidTotalCents ?? null"
+          :settled-total-cents="contractSettlementPaymentView.settledTotalCents ?? null"
+          :counterparty-name="contractCounterpartyName"
+          :user-role-keys="auth.user?.roleKeys"
+          @changed="reloadContractDetail"
+        />
+      </template>
 
       <section
         v-else
@@ -967,6 +977,7 @@
 import type { ContractSigningCompletion } from "./use-contract-signed-archive";
 import ContractDetailFundsTab from "./components/ContractDetailFundsTab.vue";
 import ContractCounterpartyStatementDialog from "./components/ContractCounterpartyStatementDialog.vue";
+import ContractInvoiceReceiptSection from "./components/ContractInvoiceReceiptSection.vue";
 import ContractDetailOverviewSection, {
   type ContractOverviewDocument
 } from "./components/ContractDetailOverviewSection.vue";
@@ -1368,7 +1379,12 @@ const contractLifecycleAvailableActions = shallowRef<
 const contractLifecycleAvailableActionKeys = shallowRef<string[] | null>(null);
 const detailLoading = ref(false);
 const contractDetailError = ref("");
-const activeTab = ref("overview");
+const VALID_CONTRACT_DETAIL_TABS = new Set(contractDetailTabs.map((item) => item.value));
+function resolveInitialContractDetailTab(): string {
+  const raw = Array.isArray(route.query?.tab) ? route.query.tab[0] : route.query?.tab;
+  return typeof raw === "string" && VALID_CONTRACT_DETAIL_TABS.has(raw) ? raw : "overview";
+}
+const activeTab = ref(resolveInitialContractDetailTab());
 const normalizedChangeVersions = ref<NonNullable<ReturnType<typeof normalizeContractChangeVersions>>>([]);
 let detailRequestId = 0;
 let signingMaterialChangeSubmissionToken = 0;
@@ -1757,6 +1773,19 @@ const canGenerateCounterpartyStatement = computed(
     isEffectiveContract.value &&
     !isUpstreamContract.value &&
     canGenerateCounterpartyStatementEligibility(auth.user?.roleKeys ?? [])
+);
+const showContractInvoiceReceiptSection = computed(
+  () =>
+    Boolean(contractDetail.value) &&
+    isEffectiveContract.value &&
+    !isUpstreamContract.value &&
+    !contractDetail.value?.historyReadOnly
+);
+const contractCounterpartyName = computed(
+  () =>
+    contractDetail.value?.counterpartyName ||
+    contractBaseInfoView.value.find((item) => item.label === "相对方")?.value ||
+    null
 );
 const canInitiateContractPayment = computed(() =>
   Boolean(
@@ -2365,7 +2394,7 @@ watch(
   (next, previous) => {
     if (next.every((value, index) => value === previous[index])) return;
     clearContractActionTransientState();
-    activeTab.value = "overview";
+    activeTab.value = resolveInitialContractDetailTab();
     contractDetail.value = null;
     normalizedChangeVersions.value = [];
     void reloadContractDetail();

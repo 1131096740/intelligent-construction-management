@@ -11,6 +11,7 @@ import { readContractV2LifecycleContext } from "./contract-v2-lifecycle-context"
 import { readQualifiedGeneratedUpwardReference } from "./contract-generated-upward-operating";
 import { isBridgedChangeSupplementCarrier } from "./contract-supplement-convergence";
 import { isHistoricalUpwardDraft } from "../contract-takeover/historical-upward-authority";
+import { summarizeContractInvoiceReceiptsByContractIds } from "../contract-invoice-receipt/contract-invoice-receipt.summary";
 import { ContractEffectiveTaxService } from "./contract-effective-tax.service";
 import { paymentExecutionVoucherFileId } from "../payment/payment-execution-voucher";
 import {
@@ -2313,6 +2314,12 @@ export class ContractReadService {
               id: true,
               number: true,
               amountYuan: true,
+              settlementCategory: true,
+              grossAmountYuan: true,
+              deductionAmountYuan: true,
+              retentionWithheldYuan: true,
+              retentionReleasedYuan: true,
+              payableAmountYuan: true,
               confirmationNo: true,
               reviewedAt: true,
               createdAt: true,
@@ -2616,6 +2623,16 @@ export class ContractReadService {
     const convertedTempAdvances = precisionDraft || directEnded
       ? []
       : await loadConvertedTemporaryAdvancesForContractDetail(this.prisma, contract.id);
+    const contractInvoiceSummary =
+      !precisionDraft && !directEnded && canReadSignedSettlements
+        ? (
+            await summarizeContractInvoiceReceiptsByContractIds(this.prisma, [contract.id], {
+              sourceBusinessIdsByContractId: new Map([
+                [contract.id, [contract.id, ...settlementIds, ...paymentIds, ...executionIds]]
+              ])
+            })
+          ).get(contract.id)
+        : undefined;
     const financialReadModel = precisionDraft || directEnded ? {
       summary: [], settlementRows: [], paymentRows: [],
       calculationNote: directEnded
@@ -2627,11 +2644,15 @@ export class ContractReadService {
         contractCode,
         signedSettlements: confirmedSignedSettlements,
         paymentExecutionRefunds,
-        paymentExecutionCorrections
+        paymentExecutionCorrections,
+        invoicedTotalCents: contractInvoiceSummary?.totalInvoicedCents
       });
     if (!precisionDraft && !directEnded && actorUserId && (!hasSensitiveLedgerReadRole("settlement", roleKeys) || !hasSensitiveLedgerReadRole("payment_request", roleKeys))) {
       financialReadModel.summary = [];
       financialReadModel.calculationNote = "仅展示本人发起或参与的结算及付款记录；因资料权限范围有限，不展示汇总余额，请由有权岗位核对。";
+      delete financialReadModel.paidTotalCents;
+      delete financialReadModel.settledTotalCents;
+      delete financialReadModel.invoicedTotalCents;
     }
     const richBody = readRichBodyDocument(version.draftData);
     let richBodyLifecycle: ContractDetailReadModel["richBodyLifecycle"];
@@ -2680,6 +2701,7 @@ export class ContractReadService {
       id: directPending ? contract.id : contractCode,
       contractId: contract.id,
       projectId: contract.projectId,
+      counterpartyName: contract.counterparty,
       canCreatePayment,
       contractVersionId: version.id,
       title: `${contractCode} · ${contract.name}`,
@@ -2954,6 +2976,12 @@ export class ContractReadService {
         id: string;
         number: string | null;
         amountYuan: Prisma.Decimal | null;
+        settlementCategory?: string | null;
+        grossAmountYuan?: Prisma.Decimal | null;
+        deductionAmountYuan?: Prisma.Decimal | null;
+        retentionWithheldYuan?: Prisma.Decimal | null;
+        retentionReleasedYuan?: Prisma.Decimal | null;
+        payableAmountYuan?: Prisma.Decimal | null;
         confirmationNo: bigint | null;
         reviewedAt: Date | null;
         createdAt: Date;
@@ -2969,6 +2997,7 @@ export class ContractReadService {
         paymentRequestId: string;
         amountDeltaCents: bigint;
       }>;
+      invoicedTotalCents?: bigint;
     }
   ): ContractSettlementPaymentReadModel {
     const historicalSettledCents = this.toBigIntCents(historicalBalance?.settledCents ?? 0n);
@@ -3048,7 +3077,11 @@ export class ContractReadService {
 
     let cumulativeEffectiveSettlementCents = 0n;
     let cumulativeEffectivePayableCents = 0n;
+    let cumulativeSystemRetentionCents = 0n;
     let cumulativeSignedSettlementCents = 0n;
+    let cumulativeSignedPayableCents = 0n;
+    let cumulativeSignedRetentionCents = 0n;
+    let cumulativeSignedDeductionCents = 0n;
     let runningCumulativeSettlementCents = 0n;
     const systemSettlements = settlements.filter(
       (settlement) =>
@@ -3090,11 +3123,16 @@ export class ContractReadService {
     for (const settlement of systemSettlements) {
       const archiveFile = archiveFileBySettlementId.get(settlement.id);
       const before = runningCumulativeSettlementCents;
+      let rowRetentionCents = 0n;
+      let rowPayableCents: bigint | null = null;
       if (this.isEffectiveSettlementStatus(settlement.status)) {
         const amount = dbMoneyToBigInt(settlement.amountCents, "结算金额");
         const payable = dbMoneyToBigInt(settlement.payableAmountCents, "结算应付金额");
+        rowPayableCents = payable;
+        rowRetentionCents = amount > payable ? amount - payable : 0n;
         cumulativeEffectiveSettlementCents += amount;
         cumulativeEffectivePayableCents += payable;
+        cumulativeSystemRetentionCents += rowRetentionCents;
         runningCumulativeSettlementCents += amount;
       }
       seenSettlementCodes.add(settlement.code);
@@ -3105,6 +3143,12 @@ export class ContractReadService {
         settlementDate: this.date(settlement.updatedAt),
         settlementMethod: "待补充",
         currentAmount: this.formatMoney(settlement.amountCents),
+        ...(rowRetentionCents > 0n
+          ? {
+              retentionWithheldAmount: this.formatMoney(rowRetentionCents),
+              payableAmount: this.formatMoney(rowPayableCents ?? settlement.payableAmountCents)
+            }
+          : {}),
         cumulativeBeforeAmount: this.formatMoney(before),
         cumulativeAfterAmount: this.formatMoney(runningCumulativeSettlementCents),
         approvalStatus: this.settlementApprovalStatusLabel(settlement.status),
@@ -3122,17 +3166,46 @@ export class ContractReadService {
       if (seenSettlementCodes.has(code)) continue;
       seenSettlementCodes.add(code);
       const signedCents = this.decimalYuanToCents(signed.amountYuan);
+      const signedPayableCents =
+        signed.payableAmountYuan !== null && signed.payableAmountYuan !== undefined
+          ? this.decimalYuanToCents(signed.payableAmountYuan)
+          : this.decimalYuanToCents(
+              new Prisma.Decimal(signed.amountYuan ?? 0)
+                .sub(new Prisma.Decimal(signed.retentionWithheldYuan ?? 0))
+                .add(new Prisma.Decimal(signed.retentionReleasedYuan ?? 0))
+            );
+      const signedRetentionCents =
+        signedCents > signedPayableCents ? signedCents - signedPayableCents : 0n;
+      const signedDeductionCents = this.decimalYuanToCents(signed.deductionAmountYuan);
       const before = runningCumulativeSettlementCents;
       cumulativeSignedSettlementCents += signedCents;
+      cumulativeSignedPayableCents += signedPayableCents;
+      cumulativeSignedRetentionCents += signedRetentionCents;
+      cumulativeSignedDeductionCents += signedDeductionCents;
       runningCumulativeSettlementCents += signedCents;
       const refDate = signed.reviewedAt ?? signed.updatedAt ?? signed.createdAt;
+      const periodLabel =
+        signed.settlementCategory === "final"
+          ? "已签最终结算"
+          : signed.settlementCategory === "progress"
+            ? "已签进度结算"
+            : "已签结算登记";
       settlementRows.push({
         id: signed.id,
         settlementNo: code,
-        period: "已签结算登记",
+        period: periodLabel,
         settlementDate: this.date(refDate),
         settlementMethod: "已签结算登记",
         currentAmount: signed.amountYuan === null ? "待确定" : this.formatMoney(signedCents),
+        ...(signedDeductionCents > 0n
+          ? { deductionAmount: this.formatMoney(signedDeductionCents) }
+          : {}),
+        ...(signedRetentionCents > 0n
+          ? { retentionWithheldAmount: this.formatMoney(signedRetentionCents) }
+          : {}),
+        ...(signed.amountYuan !== null
+          ? { payableAmount: this.formatMoney(signedPayableCents) }
+          : {}),
         cumulativeBeforeAmount: this.formatMoney(before),
         cumulativeAfterAmount: this.formatMoney(runningCumulativeSettlementCents),
         approvalStatus: "主管已复核",
@@ -3270,7 +3343,7 @@ export class ContractReadService {
       systemAndSignedEffectiveSettlementCents + historicalSettledCents;
     const totalEffectivePayableCents =
       cumulativeEffectivePayableCents +
-      cumulativeSignedSettlementCents +
+      cumulativeSignedPayableCents +
       historicalSettledCents;
     const totalApprovalPendingCents = approvalPendingCents + historicalApprovalPendingCents;
     const totalApprovedPendingCents = approvedPendingCents + historicalApprovedPendingCents;
@@ -3288,6 +3361,12 @@ export class ContractReadService {
       historicalRetentionWithheldCents > historicalRetentionReleasedCents
         ? historicalRetentionWithheldCents - historicalRetentionReleasedCents
         : 0n;
+    const totalRetentionWithheldCents =
+      cumulativeSystemRetentionCents +
+      cumulativeSignedRetentionCents +
+      historicalRetentionUnreleasedCents;
+    const netEffectivePayableCents =
+      totalEffectivePayableCents - historicalRetentionUnreleasedCents;
     const conservativeAvailableCents =
       totalEffectivePayableCents -
       cumulativePaidCents -
@@ -3299,6 +3378,38 @@ export class ContractReadService {
       dbMoneyToBigInt(contractAmountCents, "合同金额") - totalEffectiveSettlementCents;
     const summary: ContractSettlementPaymentReadModel["summary"] = [
       { label: "累计生效结算", value: this.formatMoney(totalEffectiveSettlementCents), tone: "success" },
+      ...(totalRetentionWithheldCents > 0n
+        ? [
+            {
+              label: "质保金扣留",
+              value: this.formatMoney(totalRetentionWithheldCents),
+              tone: "warning" as const
+            },
+            {
+              label: "应付款总额",
+              value: this.formatMoney(netEffectivePayableCents),
+              tone: "default" as const
+            }
+          ]
+        : []),
+      ...(cumulativeSignedDeductionCents > 0n
+        ? [
+            {
+              label: "结算扣款",
+              value: this.formatMoney(cumulativeSignedDeductionCents),
+              tone: "default" as const
+            }
+          ]
+        : []),
+      ...(detailContext?.invoicedTotalCents !== undefined && detailContext.invoicedTotalCents > 0n
+        ? [
+            {
+              label: "累计已收票",
+              value: this.formatMoney(detailContext.invoicedTotalCents),
+              tone: "default" as const
+            }
+          ]
+        : []),
       ...(hasHistoricalBalance
         ? [
             {
@@ -3408,8 +3519,13 @@ export class ContractReadService {
       summary,
       settlementRows,
       paymentRows,
+      paidTotalCents: cumulativePaidCents.toString(),
+      settledTotalCents: totalEffectiveSettlementCents.toString(),
+      ...(detailContext?.invoicedTotalCents !== undefined
+        ? { invoicedTotalCents: detailContext.invoicedTotalCents.toString() }
+        : {}),
       calculationNote:
-        "合同详情为金额摘要，系统内金额与历史接管余额分列；精确可申请额以付款申请预览的到账期、预付款扣回、总包代付和历史余额硬扣减口径为准。"
+        "合同详情为金额摘要，系统内金额与历史接管余额分列；精确可申请额以付款申请预览的到账期、质保金扣留、预付款扣回、总包代付和历史余额硬扣减口径为准。"
     };
   }
 

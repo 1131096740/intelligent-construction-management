@@ -441,4 +441,14 @@ describe("FinanceReportsHubPage and 4 report tabs structure & UI governance", ()
     expect(globalInvoicePage).toContain("useUrlQuerySync");
     expect(globalInvoicePage).toContain('q: { type: "string", state: keyword }');
   });
+
+  it("integrates Wave 2 invoice receipt guidance and contract detail drawer invoiced/uninvoiced/retention columns", () => {
+    expect(counterpartiesSource).toContain("期初已收票 + 合同收票登记 + 历史发票");
+    expect(counterpartiesSource).toContain("点击合同查看或登记收票");
+    expect(counterpartiesSource).toContain('{ colKey: "invoicedYuan", title: "已收票"');
+    expect(counterpartiesSource).toContain('{ colKey: "uninvoicedYuan", title: "欠票"');
+    expect(counterpartiesSource).toContain('{ colKey: "retentionWithheldYuan", title: "质保金扣留"');
+    expect(counterpartiesSource).toContain("?tab=funds");
+    expect(companiesSource).toContain("期初已收票、合同收票登记及历史项目进项票");
+  });
 });

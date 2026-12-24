@@ -4855,6 +4855,128 @@ describe("ContractReadService", () => {
         expect(paymentRow.settlementNo).toBe("HT-2026-108 · 历史期初");
       }
     });
+
+    it("applies SignedContractSettlement retention/deductions to payable summary and exposes invoice totals & counterpartyName for Wave 2", async () => {
+      const reviewedAt = new Date("2026-09-15T00:00:00.000Z");
+      const prisma = {
+        contractDraftSubmissionRequest: { findMany: jest.fn().mockResolvedValue([]) },
+        contract: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: "c-w2-detail",
+            projectId: "proj-1",
+            code: "HT-2026-W2",
+            name: "幕墙专业分包合同",
+            counterparty: "成都幕墙工程有限公司",
+            source: "normal"
+          })
+        },
+        project: { findUnique: jest.fn().mockResolvedValue({ id: "proj-1", name: "示范项目" }) },
+        contractVersion: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: "ver-w2",
+              contractId: "c-w2-detail",
+              versionNo: 1,
+              changeType: "original",
+              status: "effective",
+              amountCents: 200_000_00n,
+              updatedAt: reviewedAt
+            }
+          ])
+        },
+        paymentTermsVersion: {
+          findFirst: jest.fn().mockResolvedValue({ id: "terms-w2", versionNo: 1, status: "effective" })
+        },
+        paymentTermsStage: { findMany: jest.fn().mockResolvedValue([]) },
+        settlement: { findMany: jest.fn().mockResolvedValue([]) },
+        signedContractSettlement: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: "scs-w2",
+              number: "YSJS-2026-W2",
+              settlementCategory: "final",
+              grossAmountYuan: new Prisma.Decimal("105000.0000"),
+              deductionAmountYuan: new Prisma.Decimal("5000.0000"),
+              amountYuan: new Prisma.Decimal("100000.0000"),
+              retentionWithheldYuan: new Prisma.Decimal("8000.0000"),
+              retentionReleasedYuan: new Prisma.Decimal("0.0000"),
+              payableAmountYuan: new Prisma.Decimal("92000.0000"),
+              confirmationNo: 1n,
+              reviewedAt,
+              createdAt: reviewedAt,
+              updatedAt: reviewedAt
+            }
+          ])
+        },
+        settlementArchiveFile: { findMany: jest.fn().mockResolvedValue([]) },
+        paymentRequest: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: "pr-w2",
+              code: "FK-2026-W2",
+              settlementId: null,
+              sourceType: "signed_settlement",
+              status: "paid",
+              requestedAmountCents: 50_000_00n,
+              approvedAmountCents: 50_000_00n,
+              paidAmountCents: 50_000_00n,
+              updatedAt: reviewedAt
+            }
+          ])
+        },
+        paymentExecution: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: "exec-w2",
+              paymentRequestId: "pr-w2",
+              amountCents: 50_000_00n,
+              paidAt: reviewedAt,
+              voucherFileId: null
+            }
+          ])
+        },
+        registeredPaymentVoucher: { findUnique: jest.fn().mockResolvedValue(null) },
+        contractTakeover: {
+          findFirst: jest.fn().mockResolvedValue(null),
+          findMany: jest.fn().mockResolvedValue([
+            { id: "tk-w2", contractId: "c-w2-detail", historicalInvoicedCents: 15_000_00n }
+          ])
+        },
+        contractInvoiceReceipt: {
+          findMany: jest.fn().mockResolvedValue([
+            { contractId: "c-w2-detail", entryKind: "receipt", amountCents: 30_000_00n }
+          ])
+        },
+        invoiceRecord: { findMany: jest.fn().mockResolvedValue([]) }
+      };
+
+      const detail = await new ContractReadService(prisma as never).getDetail("HT-2026-W2");
+      expect(detail.counterpartyName).toBe("成都幕墙工程有限公司");
+      expect(detail.settlementPayment.settledTotalCents).toBe("10000000");
+      expect(detail.settlementPayment.paidTotalCents).toBe("5000000");
+      expect(detail.settlementPayment.invoicedTotalCents).toBe("4500000");
+      expect(detail.settlementPayment.settlementRows).toEqual([
+        expect.objectContaining({
+          settlementNo: "YSJS-2026-W2",
+          period: "已签最终结算",
+          currentAmount: "¥100,000.00",
+          deductionAmount: "¥5,000.00",
+          retentionWithheldAmount: "¥8,000.00",
+          payableAmount: "¥92,000.00"
+        })
+      ]);
+      // 保守可申请余额 = 92,000 (deducting 8,000 retention!) - 50,000 paid = 42,000.00
+      expect(detail.settlementPayment.summary).toEqual(
+        expect.arrayContaining([
+          { label: "累计生效结算", value: "¥100,000.00", tone: "success" },
+          { label: "质保金扣留", value: "¥8,000.00", tone: "warning" },
+          { label: "应付款总额", value: "¥92,000.00", tone: "default" },
+          { label: "结算扣款", value: "¥5,000.00", tone: "default" },
+          { label: "累计已收票", value: "¥45,000.00", tone: "default" },
+          { label: "保守可申请余额", value: "¥42,000.00", tone: "warning" }
+        ])
+      );
+    });
   });
 
   describe("lifecycleLedger 4-view server-side filtering", () => {

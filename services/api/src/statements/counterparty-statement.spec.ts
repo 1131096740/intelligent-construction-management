@@ -782,4 +782,129 @@ describe("CounterpartyStatementService & PDF rendering", () => {
       "当前仅支持下游分包/材料付款合同生成《工程款对账单》"
     );
   });
+
+  it("integrates Wave 2 contract invoice receipts, opening historicalInvoicedCents, and SignedContractSettlement retention/deductions into statement & HTML", async () => {
+    const { prisma, service } = buildFixture("finance_director");
+    prisma.settlement.findMany.mockResolvedValue([]);
+    prisma.signedContractSettlement.findMany.mockResolvedValue([
+      {
+        id: "sset-w2",
+        number: "YSJS-2026-W2",
+        settlementCategory: "final",
+        grossAmountYuan: new Prisma.Decimal("105000.0000"),
+        deductionAmountYuan: new Prisma.Decimal("5000.0000"),
+        amountYuan: new Prisma.Decimal("100000.0000"),
+        retentionWithheldYuan: new Prisma.Decimal("5000.0000"),
+        retentionReleasedYuan: new Prisma.Decimal("0.0000"),
+        payableAmountYuan: new Prisma.Decimal("95000.0000"),
+        state: "confirmed",
+        confirmationNo: 2n,
+        reviewedAt: new Date("2026-09-10T00:00:00.000Z"),
+        createdAt: new Date("2026-09-09T00:00:00.000Z")
+      }
+    ]);
+    prisma.paymentExecution.findMany.mockResolvedValue([
+      {
+        id: "exec-w2",
+        paymentRequestId: "pay-1",
+        companyEntityNameSnapshot: "四川建工建设有限公司",
+        amountCents: 80_000_00n,
+        paidAt: new Date("2026-09-20T02:00:00.000Z"),
+        voucherFileId: "file-v",
+        createdAt: new Date("2026-09-20T02:00:00.000Z")
+      }
+    ]);
+    prisma.paymentExecutionRefund.findMany.mockResolvedValue([]);
+    (prisma.contractTakeover as Record<string, jest.Mock>).findMany = jest.fn().mockResolvedValue([
+      {
+        id: "tk-w2",
+        contractId: "contract-1",
+        historicalInvoicedCents: 20_000_00n
+      }
+    ]);
+    prisma.contractTakeover.findFirst.mockResolvedValue({
+      id: "tk-w2",
+      takeoverLevel: "NONE",
+      historicalInitialSettlementId: null,
+      historicalSettledCents: 0n,
+      historicalPaidCents: 0n,
+      historicalAdvancePaidCents: 0n,
+      historicalAdvanceDeductedCents: 0n,
+      historicalRetentionWithheldCents: 0n,
+      historicalRetentionReleasedCents: 0n,
+      historicalProxyPaidCents: 0n,
+      historicalInvoicedCents: 20_000_00n,
+      historicalBalanceConfirmedAt: new Date("2026-05-01T00:00:00.000Z")
+    });
+    (prisma as Record<string, unknown>).contractInvoiceReceipt = {
+      findMany: jest.fn().mockResolvedValue([
+        {
+          id: "rcpt-1",
+          contractId: "contract-1",
+          entryKind: "receipt",
+          invoiceType: "vat_special",
+          invoiceNumber: "FP-W2-001",
+          invoiceDate: new Date("2026-09-22T00:00:00.000Z"),
+          amountCents: 45_000_00n,
+          taxRateBps: 1300
+        },
+        {
+          id: "rcpt-2",
+          contractId: "contract-1",
+          entryKind: "red_offset",
+          invoiceType: "vat_special",
+          invoiceNumber: "FP-W2-RED",
+          invoiceDate: new Date("2026-09-25T00:00:00.000Z"),
+          amountCents: -5_000_00n,
+          taxRateBps: 1300
+        }
+      ])
+    };
+    prisma.invoiceRecord.findMany.mockResolvedValue([
+      {
+        id: "inv-legacy-1",
+        sourceBusinessId: "contract-1",
+        issueDate: new Date("2026-09-18T00:00:00.000Z"),
+        invoiceNumber: "LEG-001",
+        invoiceType: "vat_general",
+        direction: "inbound",
+        sourceBusinessType: "global_clearing_invoice",
+        taxRateSnapshot: new Prisma.Decimal("3.000000"),
+        totalAmountCents: 10_000_00n
+      }
+    ]);
+
+    const statement = await service.getStatement("HT-2026-018", actor, { asOfDate: "2026-12-10" });
+
+    // Decision 3: SignedContractSettlement retention & payable reflected in row & summary
+    expect(statement.hasRetentionWithheld).toBe(true);
+    expect(statement.settlements).toHaveLength(1);
+    expect(statement.settlements[0]).toMatchObject({
+      code: "YSJS-2026-W2",
+      periodLabel: "双方签认结算单（最终结算）",
+      amountCents: "10000000",
+      payableAmountCents: "9500000",
+      retentionWithheldCents: "500000",
+      deductionAmountCents: "500000"
+    });
+    expect(statement.summary.cumulativeEffectiveSettlementCents).toBe("10000000");
+    expect(statement.summary.retentionWithheldCents).toBe("500000");
+    expect(statement.summary.cumulativePayableCents).toBe("9500000");
+    expect(statement.summary.payableUnpaidCents).toBe("1500000"); // 95,000 - 80,000
+
+    // Decision 2: opening (20k) + receipts (45k - 5k = 40k) + legacy (10k) = 70k
+    expect(statement.summary.receivedInvoiceCents).toBe("7000000");
+    expect(statement.summary.missingInvoiceCents).toBe("1000000"); // 80k paid - 70k invoiced
+    expect(statement.summary.unbilledSettledCents).toBe("3000000"); // 100k settled - 70k invoiced
+    expect(statement.invoices).toHaveLength(4);
+    const invoiceSum = statement.invoices.reduce((acc, row) => acc + BigInt(row.amountCents), 0n);
+    expect(invoiceSum.toString()).toBe(statement.summary.receivedInvoiceCents);
+
+    const html = buildCounterpartyStatementHtml(statement);
+    expect(html).toContain("扣留质保金（元）");
+    expect(html).toContain("5,000.00");
+    expect(html).toContain("95,000.00");
+    expect(html).toContain("FP-W2-001");
+    expect(html).toContain("前期累计已收发票（期初）");
+  });
 });

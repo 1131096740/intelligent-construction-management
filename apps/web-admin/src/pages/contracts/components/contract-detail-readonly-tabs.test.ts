@@ -1,4 +1,5 @@
 /* eslint-disable vue/one-component-per-file */
+import { readFileSync } from "node:fs";
 import { createSSRApp, defineComponent, h, type Component } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { describe, expect, it } from "vitest";
@@ -142,5 +143,51 @@ describe("contract detail extracted read-only tabs", () => {
     expect(html).toContain('href="/付款管理/FK-2026-001"');
     expect(html).toContain('target="_blank"');
     expect(html).toContain('rel="noopener noreferrer"');
+  });
+
+  it("renders deduction, retention withheld, and payable columns in ContractDetailFundsTab and mounts ContractInvoiceReceiptSection in ContractDetailPage", async () => {
+    const { html } = await renderWithStubs(ContractDetailFundsTab, {
+      summary: [
+        { label: "累计生效结算", value: "¥100,000.00", tone: "success" },
+        { label: "质保金扣留", value: "¥8,000.00", tone: "warning" },
+        { label: "应付款总额", value: "¥92,000.00", tone: "default" }
+      ],
+      calculationNote: "以生效结算为准。",
+      fundTimeline: [],
+      settlementRows: [
+        {
+          id: "scs-1",
+          settlementNo: "YSJS-2026-001",
+          period: "已签最终结算",
+          settlementDate: "2026-12-20",
+          settlementMethod: "已签结算登记",
+          currentAmount: "¥100,000.00",
+          deductionAmount: "¥5,000.00",
+          retentionWithheldAmount: "¥8,000.00",
+          payableAmount: "¥92,000.00",
+          cumulativeBeforeAmount: "¥0.00",
+          cumulativeAfterAmount: "¥100,000.00",
+          approvalStatus: "主管已复核",
+          archiveStatus: "已签原件归档"
+        }
+      ],
+      paymentRows: []
+    });
+
+    expect(html).toContain("¥5,000.00");
+    expect(html).toContain("¥8,000.00");
+    expect(html).toContain("¥92,000.00");
+
+    const detailPageSource = readFileSync(
+      new URL("../ContractDetailPage.vue", import.meta.url),
+      "utf8"
+    );
+    expect(detailPageSource).toContain("ContractInvoiceReceiptSection");
+    expect(detailPageSource).toContain("showContractInvoiceReceiptSection");
+    expect(detailPageSource).toContain(":paid-total-cents=");
+    expect(detailPageSource).toContain(":settled-total-cents=");
+    expect(detailPageSource).toContain(":counterparty-name=");
+    expect(detailPageSource).toContain(":user-role-keys=");
+    expect(detailPageSource).toContain('@changed="reloadContractDetail"');
   });
 });

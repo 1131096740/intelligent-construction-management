@@ -250,7 +250,11 @@ export async function loadLegacyContractInvoicesByContractIds(
   for (const row of rows) {
     // 排除出项发票，保留 direction 为 inbound 或 null 的历史进项发票
     if (row.direction === "outbound") continue;
-    const matchedContracts = sourceIdToContracts.get(row.sourceBusinessId) ?? [];
+    const matchedContracts =
+      sourceIdToContracts.get(row.sourceBusinessId) ??
+      (contractIds.length === 1 && (row.sourceBusinessId === undefined || row.sourceBusinessId === null)
+        ? [contractIds[0]!]
+        : []);
     const isRedInvoice = row.sourceBusinessType === "global_clearing_invoice_red";
     const signedAmountCents = isRedInvoice
       ? -absBigInt(row.totalAmountCents)

@@ -22,6 +22,12 @@ import {
   sensitiveBusinessReadAllowedBatch
 } from "../auth/sensitive-business-read";
 import { CONTRACT_BALANCE_SETTLED_STATUSES } from "../contract/contract-balance-warning";
+import {
+  formatUtcDateOnly,
+  loadLegacyContractInvoicesByContractIds,
+  summarizeContractInvoiceReceiptsByContractIds,
+  toShanghaiDateOnlyUtc
+} from "../contract-invoice-receipt/contract-invoice-receipt.summary";
 import { PrismaService } from "../database/prisma.service";
 import { formatMoneyCentsAsPlainYuan, formatMoneyCentsAsYuan } from "../money/decimal-money";
 import { historicalAdvancePaymentBasis } from "../payment/contract-takeover-balance";
@@ -75,6 +81,9 @@ export interface CounterpartyStatementSettlementItem {
   retentionWithheldCents?: string;
   retentionWithheldYuan?: string;
   retentionWithheldDisplay?: string;
+  deductionAmountCents?: string;
+  deductionAmountYuan?: string;
+  deductionAmountDisplay?: string;
 }
 
 export interface CounterpartyStatementPaymentItem {
@@ -239,10 +248,6 @@ function formatSignedDisplayMoney(cents: bigint): string {
   return formatMoneyCentsAsYuan(cents);
 }
 
-function absBigInt(value: bigint): bigint {
-  return value < 0n ? -value : value;
-}
-
 function maxZeroBigInt(value: bigint): bigint {
   return value > 0n ? value : 0n;
 }
@@ -267,6 +272,7 @@ function formatInvoiceTypeLabel(rawType?: string | null): string {
       return "数电普票";
     case "receipt":
       return "合规收据";
+    case "other_receipt":
     case "other":
       return "其他合规票据";
     default:
@@ -283,19 +289,6 @@ function formatTaxRateDisplay(raw?: Prisma.Decimal | string | number | null): st
   const percent = num > 0 && num < 1 ? num * 100 : num;
   const formatted = Number(percent.toFixed(4)).toString();
   return `${formatted}%`;
-}
-
-interface RawContractInvoice {
-  id: string;
-  issueDate?: Date | null;
-  invoiceNumber?: string | null;
-  externalIdentifier?: string | null;
-  invoiceCode?: string | null;
-  invoiceType?: string | null;
-  direction?: string | null;
-  sourceBusinessType?: string | null;
-  taxRateSnapshot?: Prisma.Decimal | string | number | null;
-  totalAmountCents: bigint;
 }
 
 @Injectable()
@@ -419,7 +412,21 @@ export class CounterpartyStatementService {
       typeof this.prisma.signedContractSettlement?.findMany === "function"
         ? this.prisma.signedContractSettlement.findMany({
             where: { contractId: contract.id, state: "confirmed" },
-            orderBy: [{ reviewedAt: "asc" }, { createdAt: "asc" }]
+            orderBy: [{ reviewedAt: "asc" }, { createdAt: "asc" }],
+            select: {
+              id: true,
+              number: true,
+              amountYuan: true,
+              settlementCategory: true,
+              grossAmountYuan: true,
+              deductionAmountYuan: true,
+              retentionWithheldYuan: true,
+              retentionReleasedYuan: true,
+              payableAmountYuan: true,
+              confirmationNo: true,
+              reviewedAt: true,
+              createdAt: true
+            }
           })
         : Promise.resolve([]),
       this.prisma.paymentRequest.findMany({
@@ -447,6 +454,7 @@ export class CounterpartyStatementService {
               historicalRetentionWithheldCents: true,
               historicalRetentionReleasedCents: true,
               historicalProxyPaidCents: true,
+              historicalInvoicedCents: true,
               historicalBalanceConfirmedAt: true
             }
           })
@@ -550,7 +558,23 @@ export class CounterpartyStatementService {
         findMany?: PrismaService["paymentExecutionOutboundLoanOffset"]["findMany"];
       };
     }).paymentExecutionOutboundLoanOffset;
-    const [refunds, confirmedCorrections, confirmedOffsets, rawInvoices] = await Promise.all([
+    const sourceBusinessIdsByContractId = new Map<string, string[]>([
+      [contract.id, [contract.id, ...settlementIds, ...paymentRequestIds, ...executionIds]]
+    ]);
+    const cutoffDateOnly = toShanghaiDateOnlyUtc(cutoffEnd);
+    const invoiceReceiptClient = (this.prisma as unknown as {
+      contractInvoiceReceipt?: {
+        findMany?: PrismaService["contractInvoiceReceipt"]["findMany"];
+      };
+    }).contractInvoiceReceipt;
+    const [
+      refunds,
+      confirmedCorrections,
+      confirmedOffsets,
+      invoiceSummaryMap,
+      activeInvoiceReceipts,
+      legacyInvoiceMap
+    ] = await Promise.all([
       executionIds.length && typeof this.prisma.paymentExecutionRefund?.findMany === "function"
         ? this.prisma.paymentExecutionRefund.findMany({
             where: { paymentExecutionId: { in: executionIds } },
@@ -575,7 +599,33 @@ export class CounterpartyStatementService {
             }
           })
         : Promise.resolve([]),
-      this.loadContractInvoices(contract.id, settlementIds, paymentRequestIds, executionIds, cutoffEnd)
+      summarizeContractInvoiceReceiptsByContractIds(this.prisma, [contract.id], {
+        cutoffEnd,
+        sourceBusinessIdsByContractId
+      }),
+      typeof invoiceReceiptClient?.findMany === "function"
+        ? invoiceReceiptClient.findMany({
+            where: {
+              contractId: contract.id,
+              status: "active",
+              invoiceDate: { lte: cutoffDateOnly }
+            },
+            orderBy: [{ invoiceDate: "asc" }, { createdAt: "asc" }],
+            select: {
+              id: true,
+              entryKind: true,
+              invoiceType: true,
+              invoiceNumber: true,
+              invoiceDate: true,
+              amountCents: true,
+              taxRateBps: true
+            }
+          })
+        : Promise.resolve([]),
+      loadLegacyContractInvoicesByContractIds(this.prisma, [contract.id], {
+        cutoffEnd,
+        sourceBusinessIdsByContractId
+      })
     ]);
 
     const isAffiliateContract =
@@ -699,23 +749,47 @@ export class CounterpartyStatementService {
       const code = row.number?.trim() || `YSJS-${row.confirmationNo?.toString() ?? row.id.slice(0, 6)}`;
       if (legacySettlementCodes.has(code)) continue;
       const amountCents = decimalYuanToCents(row.amountYuan);
+      const rowPayableCents =
+        row.payableAmountYuan !== null && row.payableAmountYuan !== undefined
+          ? decimalYuanToCents(row.payableAmountYuan)
+          : decimalYuanToCents(
+              new Prisma.Decimal(row.amountYuan ?? 0)
+                .sub(new Prisma.Decimal(row.retentionWithheldYuan ?? 0))
+                .add(new Prisma.Decimal(row.retentionReleasedYuan ?? 0))
+            );
+      const rowRetentionCents =
+        amountCents > rowPayableCents ? amountCents - rowPayableCents : 0n;
+      const rowDeductionCents = decimalYuanToCents(row.deductionAmountYuan);
       cumulativeEffectiveSettlementCents += amountCents;
-      cumulativePayableCents += amountCents;
+      cumulativePayableCents += rowPayableCents;
+      const periodLabel =
+        row.settlementCategory === "final"
+          ? "双方签认结算单（最终结算）"
+          : row.settlementCategory === "progress"
+            ? "双方签认结算单（进度结算）"
+            : "双方签认结算单";
       settlementItems.push({
         id: row.id,
         code,
-        periodLabel: "双方签认结算单",
+        periodLabel,
         source: "signed_settlement",
         effectiveDate: shanghaiDateOnly(refDate),
         amountCents: amountCents.toString(),
         amountYuan: formatMoneyCentsAsPlainYuan(amountCents),
         amountDisplay: formatDisplayMoney(amountCents),
-        payableAmountCents: amountCents.toString(),
-        payableAmountYuan: formatMoneyCentsAsPlainYuan(amountCents),
-        payableAmountDisplay: formatDisplayMoney(amountCents),
-        retentionWithheldCents: "0",
-        retentionWithheldYuan: "0.00",
-        retentionWithheldDisplay: formatDisplayMoney(0n)
+        payableAmountCents: rowPayableCents.toString(),
+        payableAmountYuan: formatMoneyCentsAsPlainYuan(rowPayableCents),
+        payableAmountDisplay: formatDisplayMoney(rowPayableCents),
+        retentionWithheldCents: rowRetentionCents.toString(),
+        retentionWithheldYuan: formatMoneyCentsAsPlainYuan(rowRetentionCents),
+        retentionWithheldDisplay: formatDisplayMoney(rowRetentionCents),
+        ...(rowDeductionCents > 0n
+          ? {
+              deductionAmountCents: rowDeductionCents.toString(),
+              deductionAmountYuan: formatMoneyCentsAsPlainYuan(rowDeductionCents),
+              deductionAmountDisplay: formatDisplayMoney(rowDeductionCents)
+            }
+          : {})
       });
     }
 
@@ -921,12 +995,58 @@ export class CounterpartyStatementService {
     });
     const paymentItems = sortablePayments.map((entry) => entry.item);
 
-    const inboundInvoices = rawInvoices.filter((row) => row.direction !== "outbound");
-    const invoiceItems: CounterpartyStatementInvoiceItem[] = inboundInvoices.map((row) => {
-      const isRed = row.sourceBusinessType === "global_clearing_invoice_red";
-      const signedCents = isRed ? -absBigInt(row.totalAmountCents) : row.totalAmountCents;
+    const invoiceSummary = invoiceSummaryMap.get(contract.id);
+    const fallbackHistoricalInvoicedCents =
+      invoiceSummary &&
+      invoiceSummary.historicalInvoicedCents === 0n &&
+      !invoiceSummary.confirmedTakeoverId &&
+      typeof (this.prisma.contractTakeover as { findMany?: unknown } | undefined)?.findMany !==
+        "function"
+        ? BigInt(takeover?.historicalInvoicedCents ?? 0n)
+        : 0n;
+    const effectiveHistoricalInvoicedCents =
+      (invoiceSummary?.historicalInvoicedCents ?? 0n) + fallbackHistoricalInvoicedCents;
+
+    const invoiceItems: CounterpartyStatementInvoiceItem[] = [];
+    if (effectiveHistoricalInvoicedCents > 0n) {
+      invoiceItems.push({
+        id: `takeover-invoiced-${invoiceSummary?.confirmedTakeoverId ?? takeover?.id ?? contract.id}`,
+        issueDate: takeover?.historicalBalanceConfirmedAt
+          ? shanghaiDateOnly(takeover.historicalBalanceConfirmedAt)
+          : "期初",
+        invoiceNumber: "期初确认",
+        invoiceTypeLabel: "前期累计已收发票（期初）",
+        taxRateDisplay: "—",
+        amountCents: effectiveHistoricalInvoicedCents.toString(),
+        amountYuan: formatMoneyCentsAsPlainYuan(effectiveHistoricalInvoicedCents),
+        amountDisplay: formatDisplayMoney(effectiveHistoricalInvoicedCents)
+      });
+    }
+
+    for (const row of activeInvoiceReceipts) {
+      const amountCents = BigInt(row.amountCents);
+      const isRed = row.entryKind === "red_offset" || amountCents < 0n;
       const baseTypeLabel = formatInvoiceTypeLabel(row.invoiceType);
-      return {
+      const taxRateDisplay =
+        row.taxRateBps !== null && row.taxRateBps !== undefined
+          ? `${Number((row.taxRateBps / 100).toFixed(2))}%`
+          : "—";
+      invoiceItems.push({
+        id: `receipt-${row.id}`,
+        issueDate: formatUtcDateOnly(row.invoiceDate),
+        invoiceNumber: row.invoiceNumber?.trim() || "未填票号",
+        invoiceTypeLabel: isRed ? `${baseTypeLabel}（红字冲减）` : baseTypeLabel,
+        taxRateDisplay,
+        amountCents: amountCents.toString(),
+        amountYuan: formatMoneyCentsAsPlainYuan(amountCents),
+        amountDisplay: formatDisplayMoney(amountCents)
+      });
+    }
+
+    const legacyInvoiceRows = legacyInvoiceMap.get(contract.id) ?? [];
+    for (const row of legacyInvoiceRows) {
+      const baseTypeLabel = formatInvoiceTypeLabel(row.invoiceType);
+      invoiceItems.push({
         id: row.id,
         issueDate: row.issueDate ? shanghaiDateOnly(row.issueDate) : "—",
         invoiceNumber:
@@ -934,19 +1054,17 @@ export class CounterpartyStatementService {
           row.externalIdentifier?.trim() ||
           row.invoiceCode?.trim() ||
           "—",
-        invoiceTypeLabel: isRed ? `${baseTypeLabel}（红字冲减）` : baseTypeLabel,
+        invoiceTypeLabel: row.isRedInvoice ? `${baseTypeLabel}（红字冲减）` : baseTypeLabel,
         taxRateDisplay: formatTaxRateDisplay(row.taxRateSnapshot),
-        amountCents: signedCents.toString(),
-        amountYuan: formatMoneyCentsAsPlainYuan(signedCents),
-        amountDisplay: formatDisplayMoney(signedCents)
-      };
-    });
+        amountCents: row.signedAmountCents.toString(),
+        amountYuan: formatMoneyCentsAsPlainYuan(row.signedAmountCents),
+        amountDisplay: formatDisplayMoney(row.signedAmountCents)
+      });
+    }
 
     const cumulativePaidCents = grossPaidCents - refundedCents;
-    const receivedInvoiceCents = inboundInvoices.reduce((sum, row) => {
-      const isRed = row.sourceBusinessType === "global_clearing_invoice_red";
-      return sum + (isRed ? -absBigInt(row.totalAmountCents) : row.totalAmountCents);
-    }, 0n);
+    const receivedInvoiceCents =
+      (invoiceSummary?.totalInvoicedCents ?? 0n) + fallbackHistoricalInvoicedCents;
     const missingInvoiceCents =
       cumulativePaidCents > receivedInvoiceCents ? cumulativePaidCents - receivedInvoiceCents : 0n;
     const unbilledSettledCents =
@@ -1096,42 +1214,5 @@ export class CounterpartyStatementService {
       ...projectMembers.map((member) => member.positionKey as RoleKey)
     ];
     return resolveEffectiveRoleKeys(globalRoleKeys, projectRoleKeys);
-  }
-
-  private async loadContractInvoices(
-    contractId: string,
-    settlementIds: string[],
-    paymentRequestIds: string[],
-    executionIds: string[],
-    cutoffEnd: Date
-  ): Promise<RawContractInvoice[]> {
-    if (typeof this.prisma.invoiceRecord?.findMany !== "function") {
-      return [];
-    }
-    const sourceIds = Array.from(
-      new Set([contractId, ...settlementIds, ...paymentRequestIds, ...executionIds])
-    );
-    const rows = await this.prisma.invoiceRecord.findMany({
-      where: {
-        status: "active",
-        invalidatedAt: null,
-        sourceBusinessId: { in: sourceIds },
-        issueDate: { lte: cutoffEnd }
-      },
-      orderBy: [{ issueDate: "asc" }, { createdAt: "asc" }],
-      select: {
-        id: true,
-        issueDate: true,
-        invoiceNumber: true,
-        externalIdentifier: true,
-        invoiceCode: true,
-        invoiceType: true,
-        direction: true,
-        sourceBusinessType: true,
-        taxRateSnapshot: true,
-        totalAmountCents: true
-      }
-    });
-    return rows;
   }
 }

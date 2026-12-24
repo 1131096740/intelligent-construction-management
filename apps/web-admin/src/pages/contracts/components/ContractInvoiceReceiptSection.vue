@@ -511,6 +511,7 @@ import {
   type ContractInvoiceReceiptWarning
 } from "../../../api/contract-invoice-receipt.api";
 import { updateSimpleTakeoverHistoricalInvoiced } from "../../../api/contract-takeover.api";
+import { formatUnknownApiError } from "../../../api/error-message";
 import {
   centsTextToInputYuanText,
   formatCentsDisplay,
@@ -685,7 +686,7 @@ function todayShanghaiDate(): string {
 }
 
 function extractErrorText(error: unknown, fallback: string): string {
-  return error instanceof Error && error.message.trim() ? error.message.trim() : fallback;
+  return formatUnknownApiError(error, fallback);
 }
 
 async function reload() {
@@ -765,12 +766,59 @@ function openCreateDialog(
   createDialogVisible.value = true;
 }
 
+async function uploadInvoiceReceiptFileWithCapability(contractId: string, file: File) {
+  const latest = await fetchContractInvoiceReceipts(contractId);
+  const sameContract = latest.contractId === contractId;
+  if (!sameContract) throw new Error("读取的合同收票台账与当前合同不一致");
+  const operationAllowed = latest.canCreate;
+  if (!operationAllowed) throw new Error("当前账号无权上传该合同的发票附件");
+  return uploadContractInvoiceReceiptFile(contractId, file);
+}
+
+async function createInvoiceReceiptWithCapability(
+  contractId: string,
+  payload: Parameters<typeof createContractInvoiceReceipt>[1]
+) {
+  const latest = await fetchContractInvoiceReceipts(contractId);
+  const sameContract = latest.contractId === contractId;
+  if (!sameContract) throw new Error("读取的合同收票台账与当前合同不一致");
+  const operationAllowed = latest.canCreate;
+  if (!operationAllowed) throw new Error("当前账号无权登记或红冲该合同收票");
+  return createContractInvoiceReceipt(contractId, payload);
+}
+
+async function voidInvoiceReceiptWithCapability(
+  contractId: string,
+  receiptId: string,
+  payload: Parameters<typeof voidContractInvoiceReceipt>[2]
+) {
+  const latest = await fetchContractInvoiceReceipts(contractId);
+  const sameContract = latest.contractId === contractId;
+  if (!sameContract) throw new Error("读取的合同收票台账与当前合同不一致");
+  const operationAllowed = latest.canVoid;
+  if (!operationAllowed) throw new Error("当前账号无权作废该合同的收票记录");
+  return voidContractInvoiceReceipt(contractId, receiptId, payload);
+}
+
+async function updateHistoricalInvoicedWithCapability(
+  contractId: string,
+  takeoverId: string,
+  payload: Parameters<typeof updateSimpleTakeoverHistoricalInvoiced>[1]
+) {
+  const latest = await fetchContractInvoiceReceipts(contractId);
+  const sameContract = latest.contractId === contractId;
+  if (!sameContract) throw new Error("读取的合同收票台账与当前合同不一致");
+  const operationAllowed = latest.canEditHistoricalInvoiced;
+  if (!operationAllowed) throw new Error("当前账号无权补录或调整该合同期初已收票金额");
+  return updateSimpleTakeoverHistoricalInvoiced(takeoverId, payload);
+}
+
 async function handleAttachmentUpload(file: { raw?: File }) {
   if (!file.raw) {
     return { status: "fail", error: "未读取到待上传文件" };
   }
   try {
-    const uploaded = await uploadContractInvoiceReceiptFile(props.contractId, file.raw);
+    const uploaded = await uploadInvoiceReceiptFileWithCapability(props.contractId, file.raw);
     createForm.attachmentFileId = uploaded.fileId;
     return { status: "success", response: { url: uploaded.fileId } };
   } catch (error) {
@@ -832,7 +880,7 @@ async function handleSubmitCreate() {
 
   submittingCreate.value = true;
   try {
-    const result = await createContractInvoiceReceipt(props.contractId, {
+    const result = await createInvoiceReceiptWithCapability(props.contractId, {
       entryKind: createForm.entryKind,
       invoiceType: createForm.invoiceType,
       invoiceDate: createForm.invoiceDate.trim(),
@@ -885,7 +933,7 @@ async function handleSubmitVoid() {
   voidError.value = "";
   submittingVoid.value = true;
   try {
-    await voidContractInvoiceReceipt(props.contractId, voidTarget.value.id, {
+    await voidInvoiceReceiptWithCapability(props.contractId, voidTarget.value.id, {
       voidReason: trimmedReason
     });
     voidDialogVisible.value = false;
@@ -937,7 +985,7 @@ async function handleSubmitHistorical() {
   historicalError.value = "";
   submittingHistorical.value = true;
   try {
-    await updateSimpleTakeoverHistoricalInvoiced(takeoverId, {
+    await updateHistoricalInvoicedWithCapability(props.contractId, takeoverId, {
       historicalInvoicedCents: centsText,
       reason: trimmedReason
     });

@@ -7,14 +7,14 @@
     "nestRouteManifest": "docs/product/manifests/nest-business-routes.json"
   },
   "summary": {
-    "apiModuleCount": 85,
-    "exportedFunctionCount": 1077,
-    "transportWrapperCount": 1052,
+    "apiModuleCount": 86,
+    "exportedFunctionCount": 1083,
+    "transportWrapperCount": 1058,
     "pureExportCount": 25,
-    "mainRequestBindingCount": 1138,
+    "mainRequestBindingCount": 1144,
     "ticketFollowupCount": 4,
-    "requestEdgeCount": 1078,
-    "productionConsumerCount": 938,
+    "requestEdgeCount": 1084,
+    "productionConsumerCount": 944,
     "orphanWrapperCount": 0,
     "testOnlyWrapperCount": 0,
     "unreferencedWrapperCount": 0,
@@ -22,8 +22,8 @@
     "authTransportExceptionCount": 8
   },
   "evidence": {
-    "productionModuleCount": 615,
-    "reachableProductionModuleCount": 600
+    "productionModuleCount": 617,
+    "reachableProductionModuleCount": 602
   },
   "wrappers": [
     {
@@ -4924,6 +4924,141 @@
       "unreachableConsumers": []
     },
     {
+      "name": "createContractInvoiceReceipt",
+      "apiFile": "apps/web-admin/src/api/contract-invoice-receipt.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 177,
+          "method": "POST",
+          "path": "/contracts/:param/invoice-receipts",
+          "normalizedPath": "/contracts/:param/invoice-receipts",
+          "normalizedKey": "POST /contracts/:param/invoice-receipts",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "createContractInvoiceReceipt"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/components/ContractInvoiceReceiptSection.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchContractInvoiceReceiptAttachmentBlob",
+      "apiFile": "apps/web-admin/src/api/contract-invoice-receipt.api.ts",
+      "kind": "transport",
+      "returnProvenance": "unverified",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 222,
+          "method": "GET",
+          "path": "/contracts/:param/invoice-receipts/:param/attachment",
+          "normalizedPath": "/contracts/:param/invoice-receipts/:param/attachment",
+          "normalizedKey": "GET /contracts/:param/invoice-receipts/:param/attachment",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchContractInvoiceReceiptAttachmentBlob"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/components/ContractInvoiceReceiptSection.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchContractInvoiceReceipts",
+      "apiFile": "apps/web-admin/src/api/contract-invoice-receipt.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 168,
+          "method": "GET",
+          "path": "/contracts/:param/invoice-receipts",
+          "normalizedPath": "/contracts/:param/invoice-receipts",
+          "normalizedKey": "GET /contracts/:param/invoice-receipts",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchContractInvoiceReceipts"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/components/ContractInvoiceReceiptSection.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "uploadContractInvoiceReceiptFile",
+      "apiFile": "apps/web-admin/src/api/contract-invoice-receipt.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 209,
+          "method": "POST",
+          "path": "/contracts/:param/invoice-receipts/files",
+          "normalizedPath": "/contracts/:param/invoice-receipts/files",
+          "normalizedKey": "POST /contracts/:param/invoice-receipts/files",
+          "bodyKind": "form_data",
+          "localCallChains": [
+            [
+              "uploadContractInvoiceReceiptFile"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/components/ContractInvoiceReceiptSection.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "voidContractInvoiceReceipt",
+      "apiFile": "apps/web-admin/src/api/contract-invoice-receipt.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 191,
+          "method": "POST",
+          "path": "/contracts/:param/invoice-receipts/:param/void",
+          "normalizedPath": "/contracts/:param/invoice-receipts/:param/void",
+          "normalizedKey": "POST /contracts/:param/invoice-receipts/:param/void",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "voidContractInvoiceReceipt"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/components/ContractInvoiceReceiptSection.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
       "name": "cancelContractLegacyDebtOffset",
       "apiFile": "apps/web-admin/src/api/contract-legacy-debt-offset.api.ts",
       "kind": "transport",
@@ -6687,6 +6822,34 @@
         "apps/web-admin/src/api/core-flow-read.api.test.ts"
       ],
       "productionConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "updateSimpleTakeoverHistoricalInvoiced",
+      "apiFile": "apps/web-admin/src/api/contract-takeover.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 89,
+          "method": "PATCH",
+          "path": "/contract-takeovers/simple/:param/historical-invoiced",
+          "normalizedPath": "/contract-takeovers/simple/:param/historical-invoiced",
+          "normalizedKey": "PATCH /contract-takeovers/simple/:param/historical-invoiced",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "updateSimpleTakeoverHistoricalInvoiced",
+              "patchJson"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/components/ContractInvoiceReceiptSection.vue"
+      ],
+      "testConsumers": [],
       "unreachableConsumers": []
     },
     {
@@ -9157,7 +9320,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 175,
+          "sourceLine": 179,
           "method": "GET",
           "path": "/contracts/:param/counterparty-statement/pdf",
           "normalizedPath": "/contracts/:param/counterparty-statement/pdf",
@@ -9184,7 +9347,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 159,
+          "sourceLine": 163,
           "method": "GET",
           "path": "/contracts/:param/counterparty-statement",
           "normalizedPath": "/contracts/:param/counterparty-statement",
@@ -11597,7 +11760,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 386,
+          "sourceLine": 388,
           "method": "GET",
           "path": "/finance-reports/companies-matrix/export.xlsx",
           "normalizedPath": "/finance-reports/companies-matrix/export.xlsx",
@@ -11627,7 +11790,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 386,
+          "sourceLine": 388,
           "method": "GET",
           "path": "/finance-reports/company-overhead/export.xlsx",
           "normalizedPath": "/finance-reports/company-overhead/export.xlsx",
@@ -11657,7 +11820,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 386,
+          "sourceLine": 388,
           "method": "GET",
           "path": "/finance-reports/counterparties/export.xlsx",
           "normalizedPath": "/finance-reports/counterparties/export.xlsx",
@@ -11687,7 +11850,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 386,
+          "sourceLine": 388,
           "method": "GET",
           "path": "/finance-reports/projects-overview/export.xlsx",
           "normalizedPath": "/finance-reports/projects-overview/export.xlsx",
@@ -11717,7 +11880,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 500,
+          "sourceLine": 502,
           "method": "GET",
           "path": "/finance-reports/companies-matrix",
           "normalizedPath": "/finance-reports/companies-matrix",
@@ -11746,7 +11909,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 521,
+          "sourceLine": 523,
           "method": "GET",
           "path": "/finance-reports/company-overhead",
           "normalizedPath": "/finance-reports/company-overhead",
@@ -11775,7 +11938,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 455,
+          "sourceLine": 457,
           "method": "GET",
           "path": "/finance-reports/counterparties/detail?:param",
           "normalizedPath": "/finance-reports/counterparties/detail",
@@ -11804,7 +11967,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 438,
+          "sourceLine": 440,
           "method": "GET",
           "path": "/finance-reports/counterparties",
           "normalizedPath": "/finance-reports/counterparties",
@@ -11833,7 +11996,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 479,
+          "sourceLine": 481,
           "method": "GET",
           "path": "/finance-reports/projects-overview",
           "normalizedPath": "/finance-reports/projects-overview",
@@ -27939,7 +28102,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 54,
+          "sourceLine": 68,
           "method": "DELETE",
           "path": "/projects/:param/signed-contract-settlements/:param?revision=:param",
           "normalizedPath": "/projects/:param/signed-contract-settlements/:param",
@@ -27967,7 +28130,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 48,
+          "sourceLine": 62,
           "method": "GET",
           "path": "/projects/:param/signed-contract-settlements/contracts",
           "normalizedPath": "/projects/:param/signed-contract-settlements/contracts",
@@ -27995,7 +28158,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 48,
+          "sourceLine": 62,
           "method": "GET",
           "path": "/projects/:param/signed-contract-settlements/contract-overview?:param",
           "normalizedPath": "/projects/:param/signed-contract-settlements/contract-overview",
@@ -28023,7 +28186,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 48,
+          "sourceLine": 62,
           "method": "GET",
           "path": "/projects/:param/signed-contract-settlements/payment-basis?:param",
           "normalizedPath": "/projects/:param/signed-contract-settlements/payment-basis",
@@ -28052,7 +28215,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 48,
+          "sourceLine": 62,
           "method": "GET",
           "path": "/projects/:param/signed-contract-settlements",
           "normalizedPath": "/projects/:param/signed-contract-settlements",
@@ -28080,7 +28243,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 54,
+          "sourceLine": 68,
           "method": "GET",
           "path": "/projects/:param/signed-contract-settlements/:param/attachments/:param",
           "normalizedPath": "/projects/:param/signed-contract-settlements/:param/attachments/:param",
@@ -28095,7 +28258,7 @@
         },
         {
           "kind": "main",
-          "sourceLine": 54,
+          "sourceLine": 68,
           "method": "POST",
           "path": "/projects/:param/signed-contract-settlements/:param/attachments/:param/download-ticket",
           "normalizedPath": "/projects/:param/signed-contract-settlements/:param/attachments/:param/download-ticket",
@@ -28110,7 +28273,7 @@
         },
         {
           "kind": "ticket_followup",
-          "sourceLine": 138,
+          "sourceLine": 160,
           "method": "GET",
           "ticketField": "downloadUrl",
           "bodyKind": "none",
@@ -28136,7 +28299,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 54,
+          "sourceLine": 68,
           "method": "POST",
           "path": "/projects/:param/signed-contract-settlements/:param/review",
           "normalizedPath": "/projects/:param/signed-contract-settlements/:param/review",
@@ -28164,7 +28327,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 54,
+          "sourceLine": 68,
           "method": "PATCH",
           "path": "/projects/:param/signed-contract-settlements/:param",
           "normalizedPath": "/projects/:param/signed-contract-settlements/:param",
@@ -28179,7 +28342,7 @@
         },
         {
           "kind": "main",
-          "sourceLine": 54,
+          "sourceLine": 68,
           "method": "POST",
           "path": "/projects/:param/signed-contract-settlements",
           "normalizedPath": "/projects/:param/signed-contract-settlements",
@@ -28207,7 +28370,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 54,
+          "sourceLine": 68,
           "method": "POST",
           "path": "/projects/:param/signed-contract-settlements/:param/submission",
           "normalizedPath": "/projects/:param/signed-contract-settlements/:param/submission",
@@ -28235,7 +28398,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 54,
+          "sourceLine": 68,
           "method": "POST",
           "path": "/projects/:param/signed-contract-settlements/files",
           "normalizedPath": "/projects/:param/signed-contract-settlements/files",
@@ -28263,7 +28426,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 54,
+          "sourceLine": 68,
           "method": "POST",
           "path": "/projects/:param/signed-contract-settlements/:param/withdrawal",
           "normalizedPath": "/projects/:param/signed-contract-settlements/:param/withdrawal",
@@ -28291,7 +28454,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 577,
+          "sourceLine": 583,
           "method": "POST",
           "path": "/contract-takeovers/simple/:param/abandonment",
           "normalizedPath": "/contract-takeovers/simple/:param/abandonment",
@@ -28318,7 +28481,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 408,
+          "sourceLine": 414,
           "method": "POST",
           "path": "/contract-takeovers/simple/:param/approve-review",
           "normalizedPath": "/contract-takeovers/simple/:param/approve-review",
@@ -28345,7 +28508,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 357,
+          "sourceLine": 358,
           "method": "POST",
           "path": "/contract-takeovers/simple/:param/finance-confirm",
           "normalizedPath": "/contract-takeovers/simple/:param/finance-confirm",
@@ -28453,7 +28616,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 559,
+          "sourceLine": 565,
           "method": "GET",
           "path": "/contract-takeovers/simple/:param/opening-paid-corrections/:param/attachment",
           "normalizedPath": "/contract-takeovers/simple/:param/opening-paid-corrections/:param/attachment",
@@ -28480,7 +28643,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 488,
+          "sourceLine": 494,
           "method": "GET",
           "path": "/contract-takeovers/simple/:param/opening-paid-corrections",
           "normalizedPath": "/contract-takeovers/simple/:param/opening-paid-corrections",
@@ -28642,7 +28805,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 378,
+          "sourceLine": 384,
           "method": "POST",
           "path": "/contract-takeovers/simple/:param/finance-reject",
           "normalizedPath": "/contract-takeovers/simple/:param/finance-reject",
@@ -28669,7 +28832,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 393,
+          "sourceLine": 399,
           "method": "POST",
           "path": "/contract-takeovers/simple/:param/reject-review",
           "normalizedPath": "/contract-takeovers/simple/:param/reject-review",
@@ -28723,7 +28886,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 541,
+          "sourceLine": 547,
           "method": "POST",
           "path": "/contract-takeovers/simple/:param/opening-paid-corrections/:param/review",
           "normalizedPath": "/contract-takeovers/simple/:param/opening-paid-corrections/:param/review",
@@ -28804,7 +28967,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 521,
+          "sourceLine": 527,
           "method": "POST",
           "path": "/contract-takeovers/simple/:param/opening-paid-corrections",
           "normalizedPath": "/contract-takeovers/simple/:param/opening-paid-corrections",
@@ -28858,7 +29021,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 500,
+          "sourceLine": 506,
           "method": "POST",
           "path": "/contract-takeovers/simple/:param/opening-paid-corrections/files",
           "normalizedPath": "/contract-takeovers/simple/:param/opening-paid-corrections/files",
@@ -28912,7 +29075,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 589,
+          "sourceLine": 595,
           "method": "POST",
           "path": "/contract-takeovers/simple/:param/withdraw",
           "normalizedPath": "/contract-takeovers/simple/:param/withdraw",

@@ -6,9 +6,9 @@
 
 | 证据 | 状态 |
 | --- | --- |
-| Controller 源码路由 | 已扫描 374 条 |
-| Web API 请求 | 已扫描 166 条 |
-| 实际 Nest route manifest | 已通过 `app.init()` 读取，共 1161 条；源码缺运行时 0 条，运行时缺源码 0 条 |
+| Controller 源码路由 | 已扫描 380 条 |
+| Web API 请求 | 已扫描 167 条 |
+| 实际 Nest route manifest | 已通过 `app.init()` 读取，共 1167 条；源码缺运行时 0 条，运行时缺源码 0 条 |
 | 生产或生产等价旧路由命中 | 缺失；不得据静态矩阵执行删除 |
 | route-usage 候选退出 | 已读取 10 条合同专项候选；物理删除授权固定为否 |
 
@@ -16,9 +16,9 @@
 
 | 分类 | 数量 |
 | --- | ---: |
-| matched | 89 |
+| matched | 90 |
 | frontend_without_backend | 0 |
-| backend_without_frontend | 275 |
+| backend_without_frontend | 280 |
 | backend_internal_only | 0 |
 | legacy_candidate | 0 |
 | exit_candidate | 10 |
@@ -190,6 +190,7 @@
 | GET | `/contract-takeovers/simple/:param/files/:param` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/contract-takeovers/simple/:param/finance-confirm` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/contract-takeovers/simple/:param/finance-reject` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| PATCH | `/contract-takeovers/simple/:param/historical-invoiced` | updateSimpleTakeoverHistoricalInvoiced | apps/web-admin/src/pages/contracts/components/ContractInvoiceReceiptSection.vue | matched | 保留 | 否 | — |
 | GET | `/contract-takeovers/simple/:param/opening-paid-corrections` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/contract-takeovers/simple/:param/opening-paid-corrections` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/contract-takeovers/simple/:param/opening-paid-corrections/:param/attachment` | — |  | backend_without_frontend | 补入口 | 否 | — |
@@ -238,6 +239,11 @@
 | POST | `/contracts/:param/formal-files/final` | uploadMutuallySignedContract | apps/web-admin/src/pages/contracts/ContractDetailPage.vue | matched | 保留 | 否 | — |
 | POST | `/contracts/:param/formal-files/final/confirmation` | confirmMutuallySignedContract | apps/web-admin/src/pages/contracts/ContractDetailPage.vue | matched | 保留 | 否 | — |
 | POST | `/contracts/:param/formal-files/final/return` | returnMutuallySignedContractForCorrection | apps/web-admin/src/pages/contracts/ContractDetailPage.vue | matched | 保留 | 否 | — |
+| GET | `/contracts/:param/invoice-receipts` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/contracts/:param/invoice-receipts` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| GET | `/contracts/:param/invoice-receipts/:param/attachment` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/contracts/:param/invoice-receipts/:param/void` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/contracts/:param/invoice-receipts/files` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/contracts/:param/pdf-generation` | generateContractPdfArchive | apps/web-admin/src/pages/contracts/ContractDetailPage.vue | matched | 保留 | 否 | — |
 | POST | `/contracts/:param/readiness` | checkContractSubmissionReadiness |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/contracts/:param/seal-confirmation` | confirmContractSealV2 | apps/web-admin/src/pages/contracts/use-contract-signed-archive.ts | matched | 保留 | 否 | — |

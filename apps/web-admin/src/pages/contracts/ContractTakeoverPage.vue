@@ -1332,7 +1332,6 @@ import {
   type SimpleContractForm
 } from "../../api/simple-contract-workbench.api";
 import { fetchContractCreateCapabilities } from "../../api/contract-workbench.api";
-import { confirmSimpleTakeoverFinanceWithOpeningInvoiced } from "../../api/contract-takeover.api";
 import { yuanTextToCentsText } from "../../lib/money";
 import {
   abandonSimpleTakeover,
@@ -1484,18 +1483,13 @@ async function rejectTakeoverCashierWithCapability(id: string, reason: string) {
 
 async function confirmTakeoverFinanceWithCapability(
   id: string,
-  payload: Parameters<typeof confirmSimpleTakeoverFinance>[1] & {
-    historicalInvoicedYuan?: string;
-  }
+  payload: Parameters<typeof confirmSimpleTakeoverFinance>[1]
 ) {
   const latest = await fetchSimpleTakeover(id);
   const sameTakeover = latest.takeover.id === id;
   if (!sameTakeover) throw new Error("读取的历史合同接管记录与当前记录不一致");
   const operationAllowed = latest.canFinanceReview;
   if (!operationAllowed) throw new Error("当前账号不能确认该历史合同的财务期初金额");
-  if (payload.historicalInvoicedYuan !== undefined) {
-    return confirmSimpleTakeoverFinanceWithOpeningInvoiced<SimpleTakeoverSnapshot>(id, payload);
-  }
   return confirmSimpleTakeoverFinance(id, payload);
 }
 

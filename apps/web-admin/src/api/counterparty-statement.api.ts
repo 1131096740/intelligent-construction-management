@@ -44,6 +44,9 @@ export interface CounterpartyStatementSettlementItem {
   retentionWithheldCents?: string;
   retentionWithheldYuan?: string;
   retentionWithheldDisplay?: string;
+  deductionAmountCents?: string;
+  deductionAmountYuan?: string;
+  deductionAmountDisplay?: string;
 }
 
 export interface CounterpartyStatementPaymentItem {
@@ -57,6 +60,7 @@ export interface CounterpartyStatementPaymentItem {
   source:
     | "payment_execution"
     | "project_proxy_payment"
+    | "temporary_advance_conversion"
     | "historical_takeover"
     | "payment_refund";
   isRefund?: boolean;

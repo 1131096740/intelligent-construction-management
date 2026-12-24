@@ -198,6 +198,13 @@ function mobileDetailContractFacts(row: CounterpartyDetailContractItem): JgMobil
     { key: "payable", label: "应付款总额", amount: payableYuan },
     { key: "paidCash", label: "实付现金", amount: row.paidCashYuan },
     { key: "paidLoanOffset", label: "借款抵扣", amount: row.paidLoanOffsetYuan },
+    { key: "invoiced", label: "已收票", amount: row.invoicedYuan ?? "0.00" },
+    {
+      key: "uninvoiced",
+      label: "欠票",
+      amount: row.uninvoicedYuan ?? "0.00",
+      amountTone: isNonZeroYuan(row.uninvoicedYuan) ? "risk" : "neutral"
+    },
     { key: "legacyDebtOffset", label: "旧欠抵扣", amount: row.legacyDebtOffsetYuan }
   ];
 }
@@ -344,22 +351,22 @@ const summaryCards = computed<ReportKpiCard[]>(() => {
     {
       label: "累计已收票",
       value: formatReportYuan(totalInvoicedYuan),
-      meta: "合同进项合规发票净额（已扣红字冲减）",
+      meta: "含期初已收票 + 合同收票登记 + 历史发票（已扣红字冲减）",
       tone: "fr-amount--neutral",
-      hint: "核查发票记录",
-      to: { path: "/全局发票与清分分配", query: baseQuery },
+      hint: "点击合同查看或登记收票",
+      to: { path: "/合同台账", query: baseQuery },
       fallbackTo: null,
-      readonlyHint: "点击下方单位行核对收票明细"
+      readonlyHint: "点击下方单位进入合同详情查看/登记收票"
     },
     {
       label: "欠票合计",
       value: formatReportYuan(s.totalUninvoicedYuan),
-      meta: "= max(0, 累计已付 − 累计已收票)（已扣红字冲减）",
+      meta: "= max(0, 累计已付 − 累计已收票)（含期初已收票 + 合同收票登记 + 历史发票）",
       tone: "fr-amount--warning",
-      hint: "核查发票记录",
-      to: { path: "/全局发票与清分分配", query: baseQuery },
+      hint: "点击合同查看或登记收票",
+      to: { path: "/合同台账", query: baseQuery },
       fallbackTo: null,
-      readonlyHint: "点击下方单位行核对欠票明细"
+      readonlyHint: "点击下方单位进入合同详情登记收票"
     }
   ];
   return rawCards.map((card) => {
@@ -416,6 +423,8 @@ const detailContractColumns: PrimaryTableCol<CounterpartyDetailContractItem>[] =
   { colKey: "paidCashYuan", title: "实付现金", width: 164, align: "right" },
   { colKey: "paidLoanOffsetYuan", title: "借款抵扣", width: 164, align: "right" },
   { colKey: "unpaidPayableYuan", title: "应付未付", width: 164, align: "right" },
+  { colKey: "invoicedYuan", title: "已收票", width: 164, align: "right" },
+  { colKey: "uninvoicedYuan", title: "欠票", width: 164, align: "right" },
   { colKey: "legacyDebtOffsetYuan", title: "旧欠抵扣", width: 164, align: "right" }
 ];
 
@@ -938,8 +947,8 @@ onMounted(() => {
                   amount-label="应付未付"
                   :amount-tone="isNonZeroYuan(row.unpaidPayableYuan) ? 'risk' : 'neutral'"
                   :facts="mobileDetailContractFacts(row)"
-                  primary-action-label="查看合同"
-                  :primary-action-to="`/合同管理/${encodeURIComponent(row.contractId)}`"
+                  primary-action-label="查看合同/收票"
+                  :primary-action-to="`/合同管理/${encodeURIComponent(row.contractId)}?tab=funds`"
                   :primary-action-new-tab="false"
                 />
               </template>
@@ -967,7 +976,7 @@ onMounted(() => {
               </template>
               <template #contractName="{ row }">
                 <JgBusinessRecordLink
-                  :to="`/合同管理/${encodeURIComponent(row.contractId)}`"
+                  :to="`/合同管理/${encodeURIComponent(row.contractId)}?tab=funds`"
                   :label="`${row.contractCode} · ${row.contractName}`"
                   :new-tab="true"
                 />
@@ -996,6 +1005,17 @@ onMounted(() => {
                   :class="reportAmountToneClass(row.unpaidPayableYuan, { invert: true })"
                 >
                   {{ formatReportYuan(row.unpaidPayableYuan) }}
+                </span>
+              </template>
+              <template #invoicedYuan="{ row }">
+                <span class="fr-mono">{{ formatReportYuan(row.invoicedYuan ?? "0.00") }}</span>
+              </template>
+              <template #uninvoicedYuan="{ row }">
+                <span
+                  class="fr-mono"
+                  :class="reportAmountToneClass(row.uninvoicedYuan ?? '0.00', { invert: true })"
+                >
+                  {{ formatReportYuan(row.uninvoicedYuan ?? "0.00") }}
                 </span>
               </template>
               <template #legacyDebtOffsetYuan="{ row }">
@@ -1047,7 +1067,7 @@ onMounted(() => {
               </template>
               <template #contractName="{ row }">
                 <JgBusinessRecordLink
-                  :to="`/合同管理/${encodeURIComponent(row.contractId)}`"
+                  :to="`/合同管理/${encodeURIComponent(row.contractId)}?tab=funds`"
                   :label="`${row.contractCode} · ${row.contractName}`"
                   :new-tab="true"
                 />

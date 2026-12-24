@@ -18378,6 +18378,102 @@
           "name": "cancelLoanBilateralOffset"
         }
       ]
+    },
+    {
+      "id": "contract-invoice-receipt.create",
+      "usage": "background",
+      "routePaths": [
+        "/合同管理/:contractId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/components/ContractInvoiceReceiptSection.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "createInvoiceReceiptWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "latest.canCreate"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/contract-invoice-receipt.api.ts",
+          "name": "createContractInvoiceReceipt"
+        }
+      ]
+    },
+    {
+      "id": "contract-invoice-receipt.attachment.upload",
+      "usage": "background",
+      "routePaths": [
+        "/合同管理/:contractId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/components/ContractInvoiceReceiptSection.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadInvoiceReceiptFileWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "latest.canCreate"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/contract-invoice-receipt.api.ts",
+          "name": "uploadContractInvoiceReceiptFile"
+        }
+      ]
+    },
+    {
+      "id": "contract-invoice-receipt.void",
+      "usage": "background",
+      "routePaths": [
+        "/合同管理/:contractId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/components/ContractInvoiceReceiptSection.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "voidInvoiceReceiptWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "latest.canVoid"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/contract-invoice-receipt.api.ts",
+          "name": "voidContractInvoiceReceipt"
+        }
+      ]
+    },
+    {
+      "id": "contract-takeover.historical-invoiced.update",
+      "usage": "background",
+      "routePaths": [
+        "/合同管理/:contractId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/components/ContractInvoiceReceiptSection.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "updateHistoricalInvoicedWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "latest.canEditHistoricalInvoiced"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/contract-takeover.api.ts",
+          "name": "updateSimpleTakeoverHistoricalInvoiced"
+        }
+      ]
     }
   ]
 }

@@ -26,6 +26,10 @@ import {
   transferTotals
 } from "../company-transfer/company-transfer.domain";
 import { CONTRACT_BALANCE_SETTLED_STATUSES } from "../contract/contract-balance-warning";
+import {
+  summarizeCompanyEntityInvoiceReceipts,
+  summarizeContractInvoiceReceiptsByContractIds
+} from "../contract-invoice-receipt/contract-invoice-receipt.summary";
 import { PrismaService } from "../database/prisma.service";
 import { runReadOnlyTransaction } from "../database/serializable-transaction";
 import { InternalBankLedgerService } from "../fund-account/internal-bank-ledger.service";
@@ -145,6 +149,8 @@ export interface CounterpartyDetailContractItem {
   paidTotalYuan: string;
   unpaidPayableYuan: string;
   legacyDebtOffsetYuan: string;
+  invoicedYuan?: string;
+  uninvoicedYuan?: string;
 }
 
 export interface CounterpartyDetailConvertedTempAdvanceItem {
@@ -993,7 +999,17 @@ export class FinanceReportsService {
             }),
             typeof tx.signedContractSettlement?.findMany === "function"
               ? tx.signedContractSettlement.findMany({
-                  where: { contractId: { in: contractIds }, state: "confirmed" }
+                  where: { contractId: { in: contractIds }, state: "confirmed" },
+                  select: {
+                    id: true,
+                    contractId: true,
+                    number: true,
+                    confirmationNo: true,
+                    amountYuan: true,
+                    retentionWithheldYuan: true,
+                    retentionReleasedYuan: true,
+                    payableAmountYuan: true
+                  }
                 })
               : Promise.resolve([]),
             tx.paymentRequest.findMany({
@@ -1131,67 +1147,72 @@ export class FinanceReportsService {
           : Promise.resolve([])
       ]);
 
-      const executionIds = executions.map((e) => e.id);
-      const [refunds, confirmedCorrections, confirmedOffsets, invoices] = await Promise.all([
-        executionIds.length && typeof tx.paymentExecutionRefund?.findMany === "function"
-          ? tx.paymentExecutionRefund.findMany({
-              where: { paymentExecutionId: { in: executionIds } }
-            })
-          : Promise.resolve([]),
-        executionIds.length && typeof tx.paymentExecutionCorrection?.findMany === "function"
-          ? tx.paymentExecutionCorrection.findMany({
-              where: { paymentExecutionId: { in: executionIds }, status: "confirmed" },
-              orderBy: [{ confirmedAt: "asc" }, { createdAt: "asc" }]
-            })
-          : Promise.resolve([]),
-        executionIds.length &&
-        typeof tx.paymentExecutionOutboundLoanOffset?.findMany === "function"
-          ? tx.paymentExecutionOutboundLoanOffset.findMany({
-              where: {
-                paymentExecutionId: { in: executionIds },
-                status: "confirmed",
-                reversedAt: null
-              },
-              select: {
-                paymentExecutionId: true,
-                cashPaidCents: true,
-                offsetAmountCents: true
-              }
-            })
-          : Promise.resolve([]),
-        contractIds.length && typeof tx.invoiceRecord?.findMany === "function"
-          ? tx.invoiceRecord.findMany({
-              where: {
-                status: "active",
-                invalidatedAt: null,
-                sourceBusinessId: {
-                  in: [
-                    ...new Set([
-                      ...contractIds,
-                      ...uniqueSettlementIds,
-                      ...allPaymentRequestIds,
-                      ...executionIds
-                    ])
-                  ]
-                }
-              },
-              select: {
-                id: true,
-                sourceBusinessId: true,
-                sourceBusinessType: true,
-                direction: true,
-                totalAmountCents: true
-              }
-            })
-          : Promise.resolve([])
-      ]);
-
       const executionsByRequestId = new Map<string, typeof executions>();
       for (const exec of executions) {
         const list = executionsByRequestId.get(exec.paymentRequestId) ?? [];
         list.push(exec);
         executionsByRequestId.set(exec.paymentRequestId, list);
       }
+
+      const sourceBusinessIdsByContractId = new Map<string, string[]>();
+      for (const c of filteredContracts) {
+        const cSettlements = settlementsByContractId.get(c.id) ?? [];
+        const cTakeover = takeoverByContractId.get(c.id);
+        const cSettlementIds = [
+          ...new Set(
+            [
+              ...cSettlements.map((s) => s.id),
+              cTakeover?.historicalInitialSettlementId ?? null
+            ].filter((id): id is string => Boolean(id))
+          )
+        ];
+        const cPaymentRequests = paymentRequestsByContractId.get(c.id) ?? [];
+        const cExecIds = cPaymentRequests.flatMap((pr) =>
+          (executionsByRequestId.get(pr.id) ?? []).map((e) => e.id)
+        );
+        sourceBusinessIdsByContractId.set(c.id, [
+          c.id,
+          ...cSettlementIds,
+          ...cPaymentRequests.map((p) => p.id),
+          ...cExecIds
+        ]);
+      }
+
+      const executionIds = executions.map((e) => e.id);
+      const [refunds, confirmedCorrections, confirmedOffsets, invoiceSummariesByContractId] =
+        await Promise.all([
+          executionIds.length && typeof tx.paymentExecutionRefund?.findMany === "function"
+            ? tx.paymentExecutionRefund.findMany({
+                where: { paymentExecutionId: { in: executionIds } }
+              })
+            : Promise.resolve([]),
+          executionIds.length && typeof tx.paymentExecutionCorrection?.findMany === "function"
+            ? tx.paymentExecutionCorrection.findMany({
+                where: { paymentExecutionId: { in: executionIds }, status: "confirmed" },
+                orderBy: [{ confirmedAt: "asc" }, { createdAt: "asc" }]
+              })
+            : Promise.resolve([]),
+          executionIds.length &&
+          typeof tx.paymentExecutionOutboundLoanOffset?.findMany === "function"
+            ? tx.paymentExecutionOutboundLoanOffset.findMany({
+                where: {
+                  paymentExecutionId: { in: executionIds },
+                  status: "confirmed",
+                  reversedAt: null
+                },
+                select: {
+                  paymentExecutionId: true,
+                  cashPaidCents: true,
+                  offsetAmountCents: true
+                }
+              })
+            : Promise.resolve([]),
+          contractIds.length
+            ? summarizeContractInvoiceReceiptsByContractIds(tx, contractIds, {
+                sourceBusinessIdsByContractId
+              })
+            : Promise.resolve(new Map())
+        ]);
 
       const proxyPaymentsBySettlementId = new Map<string, typeof proxyPayments>();
       const directProxyPaymentsByContractId = new Map<string, typeof proxyPayments>();
@@ -1226,22 +1247,6 @@ export class FinanceReportsService {
       const offsetByExecId = new Map(
         confirmedOffsets.map((row) => [row.paymentExecutionId, row])
       );
-
-      const invoicesBySourceId = new Map<
-        string,
-        Array<{
-          id: string;
-          sourceBusinessType?: string | null;
-          direction?: string | null;
-          totalAmountCents: bigint;
-        }>
-      >();
-      for (const inv of invoices) {
-        if (inv.direction === "outbound") continue;
-        const list = invoicesBySourceId.get(inv.sourceBusinessId) ?? [];
-        list.push(inv);
-        invoicesBySourceId.set(inv.sourceBusinessId, list);
-      }
 
       // Group legacy debt offsets by contractId for contract-level display
       const filteredLegacyDebtOffsets = projectIdFilter
@@ -1335,8 +1340,16 @@ export class FinanceReportsService {
           if (seenSettlementCodes.has(code)) continue;
           seenSettlementCodes.add(code);
           const signedCents = decimalOrStringToCents(ss.amountYuan);
+          const signedPayableCents =
+            ss.payableAmountYuan !== null && ss.payableAmountYuan !== undefined
+              ? decimalOrStringToCents(ss.payableAmountYuan)
+              : decimalOrStringToCents(
+                  new Prisma.Decimal(ss.amountYuan ?? 0)
+                    .sub(new Prisma.Decimal(ss.retentionWithheldYuan ?? 0))
+                    .add(new Prisma.Decimal(ss.retentionReleasedYuan ?? 0))
+                );
           settledCents += signedCents;
-          payableCents += signedCents;
+          payableCents += signedPayableCents;
         }
 
         let paidCashCents = 0n;
@@ -1426,27 +1439,13 @@ export class FinanceReportsService {
           paidCashCents += proxy.amountCents;
         }
 
-        const seenInvoiceIds = new Set<string>();
-        let contractInvoicedCents = 0n;
-        for (const srcId of [
-          contract.id,
-          ...contractSettlementIds,
-          ...contractPaymentRequests.map((p) => p.id),
-          ...contractExecIds
-        ]) {
-          for (const inv of invoicesBySourceId.get(srcId) ?? []) {
-            if (seenInvoiceIds.has(inv.id)) continue;
-            seenInvoiceIds.add(inv.id);
-            const isRedInvoice = inv.sourceBusinessType === "global_clearing_invoice_red";
-            contractInvoicedCents += isRedInvoice
-              ? -absBigInt(inv.totalAmountCents)
-              : inv.totalAmountCents;
-          }
-        }
+        const contractInvoicedCents =
+          invoiceSummariesByContractId.get(contract.id)?.totalInvoicedCents ?? 0n;
 
         const paidTotalCents = paidCashCents + paidLoanOffsetCents;
         const unpaidPayableCents = payableCents - paidTotalCents;
         const retentionWithheldCents = settledCents - payableCents;
+        const contractUninvoicedCents = maxZero(paidTotalCents - contractInvoicedCents);
         const contractLegacyOffsetCents = legacyOffsetCentsByContractId.get(contract.id) ?? 0n;
 
         bucket.contractAmountCents += contractAmountCents;
@@ -1482,7 +1481,9 @@ export class FinanceReportsService {
           paidLoanOffsetYuan: centsToYuan(paidLoanOffsetCents),
           paidTotalYuan: centsToYuan(paidTotalCents),
           unpaidPayableYuan: centsToYuan(unpaidPayableCents),
-          legacyDebtOffsetYuan: centsToYuan(contractLegacyOffsetCents)
+          legacyDebtOffsetYuan: centsToYuan(contractLegacyOffsetCents),
+          invoicedYuan: centsToYuan(contractInvoicedCents),
+          uninvoicedYuan: centsToYuan(contractUninvoicedCents)
         });
       }
 
@@ -2469,7 +2470,8 @@ export class FinanceReportsService {
         paymentProjectAdvances,
         principalReturnPayments,
         principalRepaymentBackfills,
-        companyInvoices
+        companyInvoices,
+        companyInvoiceReceipts
       ] = await Promise.all([
         tx.companyEntity.findMany({
           select: { id: true, name: true, isActive: true },
@@ -2648,7 +2650,8 @@ export class FinanceReportsService {
                 totalAmountCents: true
               }
             })
-          : Promise.resolve([])
+          : Promise.resolve([]),
+        summarizeCompanyEntityInvoiceReceipts(tx)
       ]);
 
       const transferIds = transfers.map((t) => t.id);
@@ -2698,7 +2701,8 @@ export class FinanceReportsService {
         paymentProjectAdvances,
         principalReturnPayments,
         principalRepaymentBackfills,
-        companyInvoices
+        companyInvoices,
+        companyInvoiceReceipts
       };
     });
 
@@ -3148,7 +3152,8 @@ export class FinanceReportsService {
         .map((acc) => [acc.companyEntityId!, acc])
     );
 
-    // 仅扣项目进项票（排除无项目日常票与销项票），红字发票取负冲减
+    // 仅扣项目进项票（排除无项目日常票与销项票），红字发票取负冲减，
+    // 并叠加我方签约主体的轻量合同收票净额与已确认接管期初已收票额（与历史 InvoiceRecord 不重不漏）
     const invoicedByCompanyId = new Map<string, bigint>();
     for (const inv of raw.companyInvoices) {
       if (!inv.owningCompanyEntityId) continue;
@@ -3159,6 +3164,13 @@ export class FinanceReportsService {
       invoicedByCompanyId.set(
         inv.owningCompanyEntityId,
         (invoicedByCompanyId.get(inv.owningCompanyEntityId) ?? 0n) + signedCents
+      );
+    }
+    for (const [companyId, receiptSummary] of raw.companyInvoiceReceipts.entries()) {
+      if (receiptSummary.totalCents === 0n) continue;
+      invoicedByCompanyId.set(
+        companyId,
+        (invoicedByCompanyId.get(companyId) ?? 0n) + receiptSummary.totalCents
       );
     }
 

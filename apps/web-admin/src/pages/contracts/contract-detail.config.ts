@@ -47,6 +47,9 @@ export interface ContractSettlementLedgerRow {
   settlementDate: string;
   settlementMethod: string;
   currentAmount: string;
+  deductionAmount?: string;
+  retentionWithheldAmount?: string;
+  payableAmount?: string;
   cumulativeBeforeAmount: string;
   cumulativeAfterAmount: string;
   approvalStatus: string;

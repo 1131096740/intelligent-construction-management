@@ -70,6 +70,8 @@ export interface CounterpartyDetailContractItem {
   retentionWithheldYuan?: string;
   unpaidPayableYuan: string;
   legacyDebtOffsetYuan: string;
+  invoicedYuan?: string;
+  uninvoicedYuan?: string;
 }
 
 export interface CounterpartyDetailLegacyDebtOffsetItem {

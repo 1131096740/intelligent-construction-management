@@ -660,31 +660,3 @@ export function updateSimpleTakeoverHistoricalInvoiced(
     body
   );
 }
-
-export interface ConfirmSimpleTakeoverFinanceWithOpeningInvoicedPayload {
-  note?: string;
-  password?: string;
-  confirmationPassword?: string;
-  selfReviewReason?: string;
-  historicalInvoicedYuan?: string | number | null;
-}
-
-export function confirmSimpleTakeoverFinanceWithOpeningInvoiced<TResponse = unknown>(
-  takeoverId: string,
-  payload: ConfirmSimpleTakeoverFinanceWithOpeningInvoicedPayload
-) {
-  const pwd = payload.password ?? payload.confirmationPassword;
-  return postJson<TResponse>(
-    `/contract-takeovers/simple/${encodeURIComponent(takeoverId)}/finance-confirm`,
-    {
-      ...(payload.note?.trim() ? { note: payload.note.trim() } : {}),
-      ...(pwd ? { password: pwd, confirmationPassword: pwd } : {}),
-      ...(payload.selfReviewReason ? { selfReviewReason: payload.selfReviewReason } : {}),
-      ...(payload.historicalInvoicedYuan !== undefined &&
-      payload.historicalInvoicedYuan !== null &&
-      String(payload.historicalInvoicedYuan).trim() !== ""
-        ? { historicalInvoicedYuan: payload.historicalInvoicedYuan }
-        : {})
-    }
-  );
-}

@@ -350,6 +350,7 @@ export async function confirmSimpleTakeoverFinance(
     selfReviewReason?: string;
     historicalSettledYuan?: number;
     historicalPaidYuan?: number;
+    historicalInvoicedYuan?: string | number | null;
   }
 ) {
   const pwd = payload.password ?? payload.confirmationPassword;
@@ -362,7 +363,12 @@ export async function confirmSimpleTakeoverFinance(
         ...(pwd ? { password: pwd, confirmationPassword: pwd } : {}),
         ...(payload.selfReviewReason ? { selfReviewReason: payload.selfReviewReason } : {}),
         ...(payload.historicalSettledYuan !== undefined ? { historicalSettledYuan: payload.historicalSettledYuan } : {}),
-        ...(payload.historicalPaidYuan !== undefined ? { historicalPaidYuan: payload.historicalPaidYuan } : {})
+        ...(payload.historicalPaidYuan !== undefined ? { historicalPaidYuan: payload.historicalPaidYuan } : {}),
+        ...(payload.historicalInvoicedYuan !== undefined &&
+        payload.historicalInvoicedYuan !== null &&
+        String(payload.historicalInvoicedYuan).trim() !== ""
+          ? { historicalInvoicedYuan: payload.historicalInvoicedYuan }
+          : {})
       })
     }),
     "财务主管复核确认期初金额失败"

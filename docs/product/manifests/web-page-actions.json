@@ -9,27 +9,27 @@
     "authorizationScope": "ui_capability_binding_only"
   },
   "summary": {
-    "registeredActionCount": 735,
+    "registeredActionCount": 739,
     "pageActionCount": 106,
-    "backgroundActionCount": 629,
-    "reachableVueFileCount": 332,
+    "backgroundActionCount": 633,
+    "reachableVueFileCount": 333,
     "routeRootCount": 131,
-    "totalVueFileCount": 335,
-    "parsedVueFileCount": 335,
-    "reachableProductionModuleCount": 600,
-    "templateEventDirectiveCount": 3039,
+    "totalVueFileCount": 336,
+    "parsedVueFileCount": 336,
+    "reachableProductionModuleCount": 602,
+    "templateEventDirectiveCount": 3051,
     "propCallbackDirectiveCount": 5,
-    "coveredProductionMutationConsumerCount": 729,
-    "candidateProductionMutationConsumerCount": 729,
-    "acceptedProductionMutationConsumerCount": 729,
-    "productionMutationConsumerPairCount": 729,
+    "coveredProductionMutationConsumerCount": 733,
+    "candidateProductionMutationConsumerCount": 733,
+    "acceptedProductionMutationConsumerCount": 733,
+    "productionMutationConsumerPairCount": 733,
     "blockerCount": 0
   },
   "evidence": {
-    "totalProductionModuleCount": 615,
-    "reachableProductionModuleCount": 600,
-    "totalVueFileCount": 335,
-    "parsedVueFileCount": 335
+    "totalProductionModuleCount": 617,
+    "reachableProductionModuleCount": 602,
+    "totalVueFileCount": 336,
+    "parsedVueFileCount": 336
   },
   "actions": [
     {
@@ -5158,7 +5158,7 @@
         "event": "call",
         "handler": "delegateContractApprovalWithCapability",
         "kind": "background_call",
-        "sourceLine": 1133,
+        "sourceLine": 1144,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -5223,7 +5223,7 @@
         "event": "call",
         "handler": "downloadContractApprovalFormWithCapability",
         "kind": "background_call",
-        "sourceLine": 1106,
+        "sourceLine": 1117,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -5426,7 +5426,7 @@
         "event": "call",
         "handler": "transferContractApprovalWithCapability",
         "kind": "background_call",
-        "sourceLine": 1120,
+        "sourceLine": 1131,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -5491,7 +5491,7 @@
         "event": "confirm",
         "handler": "confirmContractWithdrawal",
         "kind": "event",
-        "sourceLine": 859,
+        "sourceLine": 869,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -5558,7 +5558,7 @@
         "event": "call",
         "handler": "associateContractArchiveFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 1160,
+        "sourceLine": 1171,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -5623,7 +5623,7 @@
         "event": "call",
         "handler": "confirmContractArchiveWithCapability",
         "kind": "background_call",
-        "sourceLine": 1173,
+        "sourceLine": 1184,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -5688,7 +5688,7 @@
         "event": "call",
         "handler": "generateContractPdfArchiveWithCapability",
         "kind": "background_call",
-        "sourceLine": 1186,
+        "sourceLine": 1197,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -5753,7 +5753,7 @@
         "event": "call",
         "handler": "uploadContractArchivePrivateFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 1146,
+        "sourceLine": 1157,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -6442,7 +6442,7 @@
         "event": "call",
         "handler": "downloadArchiveBundleWithCapability",
         "kind": "background_call",
-        "sourceLine": 2394,
+        "sourceLine": 2423,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -7937,7 +7937,7 @@
         "event": "call",
         "handler": "downloadContractPrivateFileByTicket",
         "kind": "background_call",
-        "sourceLine": 1285,
+        "sourceLine": 1296,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -8062,7 +8062,7 @@
         "event": "call",
         "handler": "associateContractFinalFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 1224,
+        "sourceLine": 1235,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -8127,7 +8127,7 @@
         "event": "call",
         "handler": "confirmContractFinalFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 1269,
+        "sourceLine": 1280,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -8192,7 +8192,7 @@
         "event": "call",
         "handler": "returnContractFinalFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 1256,
+        "sourceLine": 1267,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -8257,7 +8257,7 @@
         "event": "call",
         "handler": "uploadContractFinalPrivateFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 1198,
+        "sourceLine": 1209,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -8775,6 +8775,206 @@
             "localCallChain": [
               "submitWithdrawArchive",
               "withdrawSignedContractArchiveV2Review"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "contract-invoice-receipt.attachment.upload",
+      "usage": "background",
+      "routePaths": [
+        "/合同管理/:contractId"
+      ],
+      "ownerRoutePaths": [
+        "/合同管理/:contractId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/components/ContractInvoiceReceiptSection.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadInvoiceReceiptFileWithCapability",
+        "kind": "background_call",
+        "sourceLine": 769,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "latest.canCreate",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/contract-invoice-receipt.api.ts",
+          "wrapper": "uploadContractInvoiceReceiptFile",
+          "method": "POST",
+          "path": "/contracts/:param/invoice-receipts/files",
+          "normalizedKey": "POST /contracts/:param/invoice-receipts/files",
+          "bodyKind": "form_data",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/contracts/:contractId/invoice-receipts/files",
+            "normalizedKey": "POST /contracts/:param/invoice-receipts/files",
+            "controller": "ContractInvoiceReceiptController",
+            "handler": "uploadAttachment",
+            "sourceFile": "services/api/src/contract-invoice-receipt/contract-invoice-receipt.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "finance_accountant",
+              "finance_director"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/components/ContractInvoiceReceiptSection.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/contracts/components/ContractInvoiceReceiptSection.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "uploadInvoiceReceiptFileWithCapability",
+              "uploadContractInvoiceReceiptFile"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "contract-invoice-receipt.create",
+      "usage": "background",
+      "routePaths": [
+        "/合同管理/:contractId"
+      ],
+      "ownerRoutePaths": [
+        "/合同管理/:contractId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/components/ContractInvoiceReceiptSection.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "createInvoiceReceiptWithCapability",
+        "kind": "background_call",
+        "sourceLine": 778,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "latest.canCreate",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/contract-invoice-receipt.api.ts",
+          "wrapper": "createContractInvoiceReceipt",
+          "method": "POST",
+          "path": "/contracts/:param/invoice-receipts",
+          "normalizedKey": "POST /contracts/:param/invoice-receipts",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/contracts/:contractId/invoice-receipts",
+            "normalizedKey": "POST /contracts/:param/invoice-receipts",
+            "controller": "ContractInvoiceReceiptController",
+            "handler": "create",
+            "sourceFile": "services/api/src/contract-invoice-receipt/contract-invoice-receipt.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "finance_accountant",
+              "finance_director"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/components/ContractInvoiceReceiptSection.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/contracts/components/ContractInvoiceReceiptSection.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "createInvoiceReceiptWithCapability",
+              "createContractInvoiceReceipt"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "contract-invoice-receipt.void",
+      "usage": "background",
+      "routePaths": [
+        "/合同管理/:contractId"
+      ],
+      "ownerRoutePaths": [
+        "/合同管理/:contractId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/components/ContractInvoiceReceiptSection.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "voidInvoiceReceiptWithCapability",
+        "kind": "background_call",
+        "sourceLine": 790,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "latest.canVoid",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/contract-invoice-receipt.api.ts",
+          "wrapper": "voidContractInvoiceReceipt",
+          "method": "POST",
+          "path": "/contracts/:param/invoice-receipts/:param/void",
+          "normalizedKey": "POST /contracts/:param/invoice-receipts/:param/void",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/contracts/:contractId/invoice-receipts/:receiptId/void",
+            "normalizedKey": "POST /contracts/:param/invoice-receipts/:param/void",
+            "controller": "ContractInvoiceReceiptController",
+            "handler": "voidReceipt",
+            "sourceFile": "services/api/src/contract-invoice-receipt/contract-invoice-receipt.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "finance_director"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/components/ContractInvoiceReceiptSection.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/contracts/components/ContractInvoiceReceiptSection.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "voidInvoiceReceiptWithCapability",
+              "voidContractInvoiceReceipt"
             ]
           },
           "ticketFollowups": []
@@ -10975,7 +11175,7 @@
         "event": "call",
         "handler": "abandonTakeoverWithCapability",
         "kind": "background_call",
-        "sourceLine": 1528,
+        "sourceLine": 1543,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11043,7 +11243,7 @@
         "event": "call",
         "handler": "approveTakeoverReviewWithCapability",
         "kind": "background_call",
-        "sourceLine": 1507,
+        "sourceLine": 1522,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11107,7 +11307,7 @@
         "event": "call",
         "handler": "rejectTakeoverCashierWithCapability",
         "kind": "background_call",
-        "sourceLine": 1460,
+        "sourceLine": 1475,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11171,7 +11371,7 @@
         "event": "call",
         "handler": "submitTakeoverCashierWithCapability",
         "kind": "background_call",
-        "sourceLine": 1448,
+        "sourceLine": 1463,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11235,7 +11435,7 @@
         "event": "call",
         "handler": "createTakeoverWithCapability",
         "kind": "background_call",
-        "sourceLine": 1385,
+        "sourceLine": 1400,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11300,7 +11500,7 @@
         "event": "call",
         "handler": "deleteTakeoverDraftWithCapability",
         "kind": "background_call",
-        "sourceLine": 1519,
+        "sourceLine": 1534,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11368,7 +11568,7 @@
         "event": "call",
         "handler": "exportTakeoverBillWithCapability",
         "kind": "background_call",
-        "sourceLine": 1430,
+        "sourceLine": 1445,
         "sourceColumn": 0
       },
       "semantic": "technical_write",
@@ -11441,7 +11641,7 @@
         "event": "call",
         "handler": "confirmTakeoverFinanceWithCapability",
         "kind": "background_call",
-        "sourceLine": 1469,
+        "sourceLine": 1484,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11505,7 +11705,7 @@
         "event": "call",
         "handler": "rejectTakeoverFinanceWithCapability",
         "kind": "background_call",
-        "sourceLine": 1481,
+        "sourceLine": 1496,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11555,6 +11755,73 @@
       ]
     },
     {
+      "id": "contract-takeover.historical-invoiced.update",
+      "usage": "background",
+      "routePaths": [
+        "/合同管理/:contractId"
+      ],
+      "ownerRoutePaths": [
+        "/合同管理/:contractId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/components/ContractInvoiceReceiptSection.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "updateHistoricalInvoicedWithCapability",
+        "kind": "background_call",
+        "sourceLine": 803,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "latest.canEditHistoricalInvoiced",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/contract-takeover.api.ts",
+          "wrapper": "updateSimpleTakeoverHistoricalInvoiced",
+          "method": "PATCH",
+          "path": "/contract-takeovers/simple/:param/historical-invoiced",
+          "normalizedKey": "PATCH /contract-takeovers/simple/:param/historical-invoiced",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "PATCH",
+            "path": "/contract-takeovers/simple/:takeoverId/historical-invoiced",
+            "normalizedKey": "PATCH /contract-takeovers/simple/:param/historical-invoiced",
+            "controller": "ContractSimpleTakeoverController",
+            "handler": "updateHistoricalInvoiced",
+            "sourceFile": "services/api/src/contract-takeover/contract-simple-takeover.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "finance_accountant",
+              "finance_director"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/components/ContractInvoiceReceiptSection.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/contracts/components/ContractInvoiceReceiptSection.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "updateHistoricalInvoicedWithCapability",
+              "updateSimpleTakeoverHistoricalInvoiced"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
       "id": "contract-takeover.import-bill",
       "usage": "background",
       "routePaths": [
@@ -11569,7 +11836,7 @@
         "event": "call",
         "handler": "importTakeoverBillWithCapability",
         "kind": "background_call",
-        "sourceLine": 1421,
+        "sourceLine": 1436,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11833,7 +12100,7 @@
         "event": "call",
         "handler": "rejectTakeoverReviewWithCapability",
         "kind": "background_call",
-        "sourceLine": 1494,
+        "sourceLine": 1509,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11897,7 +12164,7 @@
         "event": "call",
         "handler": "removeSignedScanWithCapability",
         "kind": "background_call",
-        "sourceLine": 1412,
+        "sourceLine": 1427,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11961,7 +12228,7 @@
         "event": "call",
         "handler": "saveTakeoverWithCapability",
         "kind": "background_call",
-        "sourceLine": 1394,
+        "sourceLine": 1409,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -12025,7 +12292,7 @@
         "event": "call",
         "handler": "withdrawTakeoverWithCapability",
         "kind": "background_call",
-        "sourceLine": 1537,
+        "sourceLine": 1552,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -12094,7 +12361,7 @@
         "event": "call",
         "handler": "submitTakeoverReviewWithCapability",
         "kind": "background_call",
-        "sourceLine": 1439,
+        "sourceLine": 1454,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -12158,7 +12425,7 @@
         "event": "call",
         "handler": "uploadSignedScanWithCapability",
         "kind": "background_call",
-        "sourceLine": 1403,
+        "sourceLine": 1418,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -12737,7 +13004,7 @@
         "event": "confirm",
         "handler": "confirmSigningMaterialChange",
         "kind": "event",
-        "sourceLine": 948,
+        "sourceLine": 958,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -36305,7 +36572,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 138,
+              "sourceLine": 160,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -36349,7 +36616,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 138,
+              "sourceLine": 160,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -48139,7 +48406,7 @@
         "event": "download",
         "handler": "accessAttachment",
         "kind": "event",
-        "sourceLine": 225,
+        "sourceLine": 254,
         "sourceColumn": 14
       },
       "semantic": "business_write",
@@ -48187,7 +48454,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 138,
+              "sourceLine": 160,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -48231,7 +48498,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 138,
+              "sourceLine": 160,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -48255,7 +48522,7 @@
         "event": "confirm",
         "handler": "removeDraft",
         "kind": "event",
-        "sourceLine": 267,
+        "sourceLine": 296,
         "sourceColumn": 14
       },
       "semantic": "business_write",
@@ -48319,7 +48586,7 @@
         "event": "confirm",
         "handler": "confirmReview",
         "kind": "event",
-        "sourceLine": 403,
+        "sourceLine": 432,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -48383,7 +48650,7 @@
         "event": "click",
         "handler": "save",
         "kind": "event",
-        "sourceLine": 250,
+        "sourceLine": 279,
         "sourceColumn": 14
       },
       "semantic": "business_write",
@@ -48519,7 +48786,7 @@
         "event": "change",
         "handler": "addFiles",
         "kind": "event",
-        "sourceLine": 202,
+        "sourceLine": 231,
         "sourceColumn": 16
       },
       "semantic": "business_write",
@@ -48583,7 +48850,7 @@
         "event": "confirm",
         "handler": "withdrawPending",
         "kind": "event",
-        "sourceLine": 295,
+        "sourceLine": 324,
         "sourceColumn": 10
       },
       "semantic": "business_write",
