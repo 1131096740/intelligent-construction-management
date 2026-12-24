@@ -8,13 +8,13 @@
   },
   "summary": {
     "apiModuleCount": 85,
-    "exportedFunctionCount": 1079,
-    "transportWrapperCount": 1054,
+    "exportedFunctionCount": 1077,
+    "transportWrapperCount": 1052,
     "pureExportCount": 25,
-    "mainRequestBindingCount": 1140,
+    "mainRequestBindingCount": 1138,
     "ticketFollowupCount": 4,
-    "requestEdgeCount": 1080,
-    "productionConsumerCount": 940,
+    "requestEdgeCount": 1078,
+    "productionConsumerCount": 938,
     "orphanWrapperCount": 0,
     "testOnlyWrapperCount": 0,
     "unreferencedWrapperCount": 0,
@@ -11597,7 +11597,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 305,
+          "sourceLine": 386,
           "method": "GET",
           "path": "/finance-reports/companies-matrix/export.xlsx",
           "normalizedPath": "/finance-reports/companies-matrix/export.xlsx",
@@ -11627,7 +11627,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 305,
+          "sourceLine": 386,
           "method": "GET",
           "path": "/finance-reports/company-overhead/export.xlsx",
           "normalizedPath": "/finance-reports/company-overhead/export.xlsx",
@@ -11657,7 +11657,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 305,
+          "sourceLine": 386,
           "method": "GET",
           "path": "/finance-reports/counterparties/export.xlsx",
           "normalizedPath": "/finance-reports/counterparties/export.xlsx",
@@ -11687,7 +11687,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 305,
+          "sourceLine": 386,
           "method": "GET",
           "path": "/finance-reports/projects-overview/export.xlsx",
           "normalizedPath": "/finance-reports/projects-overview/export.xlsx",
@@ -11717,7 +11717,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 412,
+          "sourceLine": 500,
           "method": "GET",
           "path": "/finance-reports/companies-matrix",
           "normalizedPath": "/finance-reports/companies-matrix",
@@ -11746,7 +11746,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 433,
+          "sourceLine": 521,
           "method": "GET",
           "path": "/finance-reports/company-overhead",
           "normalizedPath": "/finance-reports/company-overhead",
@@ -11775,7 +11775,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 367,
+          "sourceLine": 455,
           "method": "GET",
           "path": "/finance-reports/counterparties/detail?:param",
           "normalizedPath": "/finance-reports/counterparties/detail",
@@ -11804,7 +11804,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 354,
+          "sourceLine": 438,
           "method": "GET",
           "path": "/finance-reports/counterparties",
           "normalizedPath": "/finance-reports/counterparties",
@@ -11833,7 +11833,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 391,
+          "sourceLine": 479,
           "method": "GET",
           "path": "/finance-reports/projects-overview",
           "normalizedPath": "/finance-reports/projects-overview",
@@ -26518,7 +26518,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 67,
+          "sourceLine": 66,
           "method": "POST",
           "path": "/settlements/:param/archive-confirmation",
           "normalizedPath": "/settlements/:param/archive-confirmation",
@@ -26548,7 +26548,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 424,
+          "sourceLine": 331,
           "method": "GET",
           "path": "/settlements/:param/attachment-templates/:param/download",
           "normalizedPath": "/settlements/:param/attachment-templates/:param/download",
@@ -26577,7 +26577,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 411,
+          "sourceLine": 318,
           "method": "GET",
           "path": "/settlements/:param/draft-excel",
           "normalizedPath": "/settlements/:param/draft-excel",
@@ -26606,7 +26606,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 444,
+          "sourceLine": 351,
           "method": "POST",
           "path": "/settlements/:param/approval-pdf/latest",
           "normalizedPath": "/settlements/:param/approval-pdf/latest",
@@ -26635,7 +26635,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 100,
+          "sourceLine": 99,
           "method": "GET",
           "path": "/settlements/ledger-export",
           "normalizedPath": "/settlements/ledger-export",
@@ -26658,34 +26658,6 @@
       "unreachableConsumers": []
     },
     {
-      "name": "downloadSignedSettlementLedgerExport",
-      "apiFile": "apps/web-admin/src/api/settlement-core.api.ts",
-      "kind": "transport",
-      "returnProvenance": "none",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 100,
-          "method": "GET",
-          "path": "/settlements/signed-ledger-export?:param",
-          "normalizedPath": "/settlements/signed-ledger-export",
-          "normalizedKey": "GET /settlements/signed-ledger-export",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "downloadSignedSettlementLedgerExport",
-              "downloadWorkbook"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/settlements/SettlementListPage.vue"
-      ],
-      "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
       "name": "fetchSettlementActionCapability",
       "apiFile": "apps/web-admin/src/api/settlement-core.api.ts",
       "kind": "transport",
@@ -26693,7 +26665,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 61,
+          "sourceLine": 60,
           "method": "GET",
           "path": "/settlements/:param/capability",
           "normalizedPath": "/settlements/:param/capability",
@@ -26722,7 +26694,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 61,
+          "sourceLine": 60,
           "method": "GET",
           "path": "/contracts/settlement-create-options?projectId=:param",
           "normalizedPath": "/contracts/settlement-create-options",
@@ -26750,7 +26722,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 61,
+          "sourceLine": 60,
           "method": "GET",
           "path": "/settlements/:param",
           "normalizedPath": "/settlements/:param",
@@ -26780,7 +26752,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 61,
+          "sourceLine": 60,
           "method": "GET",
           "path": "/settlements",
           "normalizedPath": "/settlements",
@@ -26811,7 +26783,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 61,
+          "sourceLine": 60,
           "method": "GET",
           "path": "/settlements/lifecycle-ledger?:param",
           "normalizedPath": "/settlements/lifecycle-ledger",
@@ -26839,7 +26811,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 61,
+          "sourceLine": 60,
           "method": "GET",
           "path": "/settlements/workbench?:param",
           "normalizedPath": "/settlements/workbench",
@@ -26862,34 +26834,6 @@
       "unreachableConsumers": []
     },
     {
-      "name": "fetchSignedSettlementLedger",
-      "apiFile": "apps/web-admin/src/api/settlement-core.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 61,
-          "method": "GET",
-          "path": "/settlements/signed-ledger",
-          "normalizedPath": "/settlements/signed-ledger",
-          "normalizedKey": "GET /settlements/signed-ledger",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "fetchSignedSettlementLedger",
-              "readJson"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/settlements/SettlementListPage.vue"
-      ],
-      "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
       "name": "generateSettlementPdfArchive",
       "apiFile": "apps/web-admin/src/api/settlement-core.api.ts",
       "kind": "transport",
@@ -26897,7 +26841,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 67,
+          "sourceLine": 66,
           "method": "POST",
           "path": "/settlements/:param/pdf-generation",
           "normalizedPath": "/settlements/:param/pdf-generation",
@@ -26927,7 +26871,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 67,
+          "sourceLine": 66,
           "method": "POST",
           "path": "/settlements/:param/signed-document-regeneration",
           "normalizedPath": "/settlements/:param/signed-document-regeneration",
@@ -26957,7 +26901,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 67,
+          "sourceLine": 66,
           "method": "POST",
           "path": "/settlements/:param/signed-document-generation-retry",
           "normalizedPath": "/settlements/:param/signed-document-generation-retry",
@@ -26987,7 +26931,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 67,
+          "sourceLine": 66,
           "method": "POST",
           "path": "/settlements/:param/archive-files",
           "normalizedPath": "/settlements/:param/archive-files",
@@ -27017,7 +26961,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 78,
+          "sourceLine": 77,
           "method": "POST",
           "path": "/settlements/:param/archive-file-uploads",
           "normalizedPath": "/settlements/:param/archive-file-uploads",
@@ -27046,7 +26990,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 78,
+          "sourceLine": 77,
           "method": "POST",
           "path": "/settlements/:param/recovery-file-uploads",
           "normalizedPath": "/settlements/:param/recovery-file-uploads",

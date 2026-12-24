@@ -2743,4 +2743,156 @@ describe("P0 修复：V2 cashCeilingCents 负值不截断虚增 + 零采/暂付�
     expect(companyView.actualFunds.confirmedProjectInflowsCents).toBe("4000"); // 2500 + 1500 (NOT +4000 public cash)
     expect(companyView.actualFunds.projectExternalPaidCents).toBe("12000");
   });
+
+  it("reduces confirmedProjectOutflowsCents (not inflating inflows) when expense_claim_payment_execution reversals invert public_cash_funds_decrease and company_project_funds_decrease", () => {
+    const publicCashPay = fact({
+      id: "claim-pub-orig",
+      sourceType: "expense_claim_payment_execution",
+      sourceBusinessId: "claim-exec-pub-1",
+      entryKind: "original",
+      factKind: "downstream_payment",
+      amountCents: 4000n,
+      direction: "outflow",
+      impacts: [{
+        id: "imp-claim-pub-orig",
+        impactKind: "public_cash_funds_decrease",
+        amountCents: 4000n,
+        direction: "decrease",
+        subjectKind: "public_cash",
+        subjectId: "public_cash"
+      }]
+    });
+    const publicCashReversal = fact({
+      id: "claim-pub-reversal",
+      sourceType: "expense_claim_payment_execution",
+      sourceBusinessId: "claim-exec-pub-1:reversal",
+      entryKind: "reversal",
+      factKind: "downstream_payment",
+      amountCents: 4000n,
+      direction: "inflow",
+      impacts: [{
+        id: "imp-claim-pub-reversal",
+        impactKind: "public_cash_funds_decrease",
+        amountCents: 4000n,
+        direction: "increase",
+        subjectKind: "public_cash",
+        subjectId: "public_cash"
+      }]
+    });
+    const companyPay = fact({
+      id: "claim-co-orig",
+      sourceType: "expense_claim_payment_execution",
+      sourceBusinessId: "claim-exec-co-1",
+      entryKind: "original",
+      factKind: "downstream_payment",
+      amountCents: 7500n,
+      direction: "outflow",
+      impacts: [{
+        id: "imp-claim-co-orig",
+        impactKind: "company_project_funds_decrease",
+        amountCents: 7500n,
+        direction: "decrease",
+        subjectKind: "participating_company",
+        subjectId: "company-a"
+      }]
+    });
+    const companyReversal = fact({
+      id: "claim-co-reversal",
+      sourceType: "expense_claim_payment_execution",
+      sourceBusinessId: "claim-exec-co-1:reversal",
+      entryKind: "reversal",
+      factKind: "downstream_payment",
+      amountCents: 7500n,
+      direction: "inflow",
+      impacts: [{
+        id: "imp-claim-co-reversal",
+        impactKind: "company_project_funds_decrease",
+        amountCents: 7500n,
+        direction: "increase",
+        subjectKind: "participating_company",
+        subjectId: "company-a"
+      }]
+    });
+
+    const facts = [publicCashPay, publicCashReversal, companyPay, companyReversal];
+    const scope = { kind: "project" as const, projectIds: ["project-1"], projectId: "project-1" };
+    const direct = reduceOperatingProjection({
+      scope,
+      readAt: "2026-09-11T00:00:00.000Z",
+      cutoffAt: "2026-09-11T00:00:00.000Z",
+      facts,
+      riskByProject: []
+    });
+    expect(direct.integrity.moneyComplete).toBe(true);
+    expect(direct.actualFunds.confirmedProjectInflowsCents).toBe("0");
+    expect(direct.actualFunds.confirmedProjectOutflowsCents).toBe("0");
+    expect(direct.actualFunds.projectExternalPaidCents).toBe("0");
+    expect(direct.actualFunds.netProjectCashPositionCents).toBe("0");
+
+    const stream = new OperatingProjectionStreamAccumulator({
+      scope,
+      cutoffAt: "2026-09-11T00:00:00.000Z"
+    });
+    for (const row of facts) {
+      stream.startFacts([{ ...row, impacts: [] }]);
+      stream.addImpacts(row.impacts.map((imp) => ({ ...imp, factId: row.id })));
+      stream.finishFacts();
+    }
+    const paged = reduceOperatingProjection({
+      scope,
+      readAt: "2026-09-11T00:00:00.000Z",
+      cutoffAt: "2026-09-11T00:00:00.000Z",
+      facts: [],
+      riskByProject: [],
+      aggregateSeed: stream.result().aggregateSeed
+    });
+    expect(paged.actualFunds.confirmedProjectInflowsCents).toBe("0");
+    expect(paged.actualFunds.confirmedProjectOutflowsCents).toBe("0");
+    expect(paged.actualFunds).toEqual(direct.actualFunds);
+
+    // Also verify inflow reversal deducts confirmedProjectInflowsCents rather than inflating outflows
+    const inflowOrig = fact({
+      id: "inflow-orig",
+      sourceType: "owner_payment",
+      sourceBusinessId: "op-1",
+      entryKind: "original",
+      factKind: "owner_payment",
+      amountCents: 9000n,
+      direction: "inflow",
+      impacts: [{
+        id: "imp-inflow-orig",
+        impactKind: "company_project_funds_increase",
+        amountCents: 9000n,
+        direction: "increase",
+        subjectKind: "participating_company",
+        subjectId: "company-a"
+      }]
+    });
+    const inflowRev = fact({
+      id: "inflow-rev",
+      sourceType: "owner_payment",
+      sourceBusinessId: "op-1:reversal",
+      entryKind: "reversal",
+      factKind: "owner_payment",
+      amountCents: 9000n,
+      direction: "outflow",
+      impacts: [{
+        id: "imp-inflow-rev",
+        impactKind: "company_project_funds_increase",
+        amountCents: 9000n,
+        direction: "decrease",
+        subjectKind: "participating_company",
+        subjectId: "company-a"
+      }]
+    });
+    const directInflowRev = reduceOperatingProjection({
+      scope,
+      readAt: "2026-09-11T00:00:00.000Z",
+      cutoffAt: "2026-09-11T00:00:00.000Z",
+      facts: [inflowOrig, inflowRev],
+      riskByProject: []
+    });
+    expect(directInflowRev.actualFunds.confirmedProjectInflowsCents).toBe("0");
+    expect(directInflowRev.actualFunds.confirmedProjectOutflowsCents).toBe("0");
+  });
 });

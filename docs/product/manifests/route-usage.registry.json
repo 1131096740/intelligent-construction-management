@@ -4,24 +4,24 @@
   "exitCandidateSemantics": "candidate_only_no_deletion_authorization",
   "expectations": {
     "routeCount": 1161,
-    "classificationOverrideCount": 214,
-    "derivedProductionPageCount": 947,
-    "classificationOverrideSha256": "68edc428e037e506d0d5497831e751b2dd6113eb50984fca3cbc49d55818b509",
+    "classificationOverrideCount": 216,
+    "derivedProductionPageCount": 945,
+    "classificationOverrideSha256": "d60d2d4618fcd27399cb0680ffb2e0f5b020152ba5ff1aee0dd2a6c7ee2c74b1",
     "consumerSurfaceOverrideSha256": "094c305a99d637e856fe0f6cd9b5ba3b5cff845460ace1cea9d68fc064893fb4",
     "usageCounts": {
-      "page": 966,
+      "page": 964,
       "external_takeover": 74,
-      "exit_candidate": 13,
+      "exit_candidate": 15,
       "internal_task": 108,
       "unclassified": 0
     },
     "consumerSurfaceCounts": {
-      "web_api_wrapper": 977,
+      "web_api_wrapper": 975,
       "auth_store": 8,
       "signed_ticket_delivery": 2,
       "machine_probe": 2,
       "operator_endpoint": 106,
-      "none": 66
+      "none": 68
     }
   },
   "overrides": [
@@ -204,6 +204,18 @@
       "path": "/settlements/lifecycle-ledger",
       "usage": "exit_candidate",
       "reason": "legacy_lifecycle_ledger_candidate_only_no_deletion_authorization"
+    },
+    {
+      "method": "GET",
+      "path": "/settlements/signed-ledger",
+      "usage": "exit_candidate",
+      "reason": "superseded_by_full_contract_relationship_settlement_ledger_candidate_only_no_deletion_authorization"
+    },
+    {
+      "method": "GET",
+      "path": "/settlements/signed-ledger-export",
+      "usage": "exit_candidate",
+      "reason": "superseded_by_full_contract_relationship_settlement_ledger_candidate_only_no_deletion_authorization"
     },
     {
       "method": "GET",

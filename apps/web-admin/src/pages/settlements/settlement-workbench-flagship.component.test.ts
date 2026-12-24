@@ -9,8 +9,6 @@ import { webAdminRoutes } from "../../routes/route-records";
 const mocks = vi.hoisted(() => ({
   fetchSettlementWorkbenchLedger: vi.fn(),
   downloadSettlementLedgerExport: vi.fn(),
-  fetchSignedSettlementLedger: vi.fn(),
-  downloadSignedSettlementLedgerExport: vi.fn(),
   fetchProjects: vi.fn(),
   fetchContractRelationshipLedger: vi.fn(),
   exportContractRelationshipLedger: vi.fn(),
@@ -20,8 +18,6 @@ const mocks = vi.hoisted(() => ({
 vi.mock("../../api/core-flow-read.api", () => ({
   fetchSettlementWorkbenchLedger: mocks.fetchSettlementWorkbenchLedger,
   downloadSettlementLedgerExport: mocks.downloadSettlementLedgerExport,
-  fetchSignedSettlementLedger: mocks.fetchSignedSettlementLedger,
-  downloadSignedSettlementLedgerExport: mocks.downloadSignedSettlementLedgerExport,
   fetchProjects: mocks.fetchProjects,
   saveBlob: mocks.saveBlob
 }));
@@ -395,7 +391,5 @@ describe("PR-P0-4 flagship SettlementListPage & FullSettlementLedgerPanel behavi
     await (exportBtn!.attrs.onClick as () => Promise<void>)();
 
     expect(mocks.downloadSettlementLedgerExport).toHaveBeenCalledTimes(1);
-    expect(mocks.downloadSignedSettlementLedgerExport).not.toHaveBeenCalled();
-    expect(mocks.fetchSignedSettlementLedger).not.toHaveBeenCalled();
   });
 });

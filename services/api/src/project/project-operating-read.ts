@@ -577,8 +577,10 @@ export async function getOperatingFundsOverview(deps: Pick<ProjectDependencies, 
                         id: true,
                         contractId: true,
                         contractVersionId: true,
+                        takeoverLevel: true,
                         historicalSettledCents: true,
                         historicalPaidCents: true,
+                        historicalProxyPaidCents: true,
                         historicalAdvancePaidCents: true,
                         historicalAdvanceDeductedCents: true
                       }
@@ -801,9 +803,13 @@ export async function getOperatingFundsOverview(deps: Pick<ProjectDependencies, 
                 : null,
               confirmedTakeover: matchedTakeover
                 ? {
+                    takeoverLevel: matchedTakeover.takeoverLevel ?? null,
                     historicalSettledCents: matchedTakeover.historicalSettledCents,
                     historicalPaidCents: matchedTakeover.historicalPaidCents,
+                    historicalProxyPaidCents: matchedTakeover.historicalProxyPaidCents ?? 0n,
                     historicalAdvancePaidCents: matchedTakeover.historicalAdvancePaidCents,
+                    historicalAdvanceDeductedCents:
+                      matchedTakeover.historicalAdvanceDeductedCents ?? 0n,
                     advanceBalanceCents:
                       accountBalance !== undefined
                         ? accountBalance > 0n

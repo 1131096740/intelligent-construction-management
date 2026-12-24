@@ -146,7 +146,9 @@ function outboundLoanDetailPath(row: CounterpartyDetailLoanItem): string {
 
 function procurementUnpaidDetailPath(row: CounterpartyDetailProcurementUnpaidItem): RouteLocationRaw {
   return row.kind === "general"
-    ? "/综合采购申请"
+    ? row.procurementId
+      ? `/综合采购申请/${encodeURIComponent(row.procurementId)}`
+      : "/综合采购申请"
     : `/零星采购/${encodeURIComponent(row.procurementId)}`;
 }
 

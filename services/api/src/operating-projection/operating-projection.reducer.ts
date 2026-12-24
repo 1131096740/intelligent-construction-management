@@ -971,6 +971,22 @@ function nonNegative(value: bigint): bigint {
   return value > 0n ? value : 0n;
 }
 
+function signedCashFlowDelta(
+  netCents: bigint,
+  entryKind: string
+): { inflowCents: bigint; outflowCents: bigint } {
+  if (entryKind === "reversal") {
+    return {
+      inflowCents: -nonNegative(-netCents),
+      outflowCents: -nonNegative(netCents)
+    };
+  }
+  return {
+    inflowCents: nonNegative(netCents),
+    outflowCents: nonNegative(-netCents)
+  };
+}
+
 function signedAmount(impact: ProjectionImpactInput): bigint | null {
   if (impact.amountCents < 0n) return null;
   if (impact.direction === "increase") return impact.amountCents;
@@ -2107,10 +2123,12 @@ export class OperatingProjectionStreamAccumulator {
           group.signedImpactCents += state.matchingSignedImpactCents;
           this.sourceGroups.set(fact.sourceType, group);
         }
+        const cashDelta = signedCashFlowDelta(state.cashNetCents, fact.entryKind);
+        const publicCashDelta = signedCashFlowDelta(state.publicCashNetCents, fact.entryKind);
         this.confirmedProjectInflowsCents +=
-          nonNegative(state.cashNetCents) + nonNegative(state.publicCashNetCents);
+          cashDelta.inflowCents + publicCashDelta.inflowCents;
         this.confirmedProjectOutflowsCents +=
-          nonNegative(-state.cashNetCents) + nonNegative(-state.publicCashNetCents);
+          cashDelta.outflowCents + publicCashDelta.outflowCents;
         if (fact.factKind !== "construction_enterprise_deduction") {
           this.constructionEnterprisePaidCents += nonNegative(-state.constructionEnterpriseFundsNetCents);
         }
@@ -3406,13 +3424,26 @@ function reduceLegacyOperatingProjection(
   const nonNegativeUsableCashStart = Array.from(
     selectedHolderCashBalances.values()
   ).reduce((sum, balance) => sum + nonNegative(balance), 0n) + nonNegative(publicCashNetFunds);
-  const confirmedProjectInflows = (input.aggregateSeed?.confirmedProjectInflowsCents ??
-    (Array.from(cashNetByFact.values()).reduce((sum, value) => sum + nonNegative(value), 0n) +
-      Array.from(publicCashNetByFact.values()).reduce((sum, value) => sum + nonNegative(value), 0n))) +
+  let directCashInflows = 0n;
+  let directCashOutflows = 0n;
+  if (!input.aggregateSeed) {
+    const factEntryKindById = new Map(input.facts.map((row) => [row.id, row.entryKind]));
+    for (const [factId, value] of cashNetByFact.entries()) {
+      const delta = signedCashFlowDelta(value, factEntryKindById.get(factId) ?? "original");
+      directCashInflows += delta.inflowCents;
+      directCashOutflows += delta.outflowCents;
+    }
+    for (const [factId, value] of publicCashNetByFact.entries()) {
+      const delta = signedCashFlowDelta(value, factEntryKindById.get(factId) ?? "original");
+      directCashInflows += delta.inflowCents;
+      directCashOutflows += delta.outflowCents;
+    }
+  }
+  const confirmedProjectInflows =
+    (input.aggregateSeed?.confirmedProjectInflowsCents ?? directCashInflows) +
     (input.publicCashRefundInflowCents ?? 0n);
-  const confirmedProjectOutflows = input.aggregateSeed?.confirmedProjectOutflowsCents ??
-    (Array.from(cashNetByFact.values()).reduce((sum, value) => sum + nonNegative(-value), 0n) +
-      Array.from(publicCashNetByFact.values()).reduce((sum, value) => sum + nonNegative(-value), 0n));
+  const confirmedProjectOutflows =
+    input.aggregateSeed?.confirmedProjectOutflowsCents ?? directCashOutflows;
   const constructionEnterprisePaid = input.aggregateSeed?.constructionEnterprisePaidCents ??
     Array.from(constructionEnterpriseFundsNetByFact.entries())
       .reduce((sum, [factId, value]) => {
