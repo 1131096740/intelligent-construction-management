@@ -157,6 +157,8 @@ const protectedTables = Object.freeze({
   LoanBilateralOffsetRecord: "同人借入借出双向显式互抵记录",
   ContractLegacyDebtOffset: "合同冲抵系统外老项目旧欠核销记录",
   CompanyPoolReceipt: "系统外老项目回款与公司统筹自有资金入账记录",
+  GeneralProcurementCloseAttachment: "综合采购办结留档附件绑定",
+  SpotProcurementCloseAttachment: "零星材料采购办结留档附件绑定",
   FundExecutionCase: "资金执行案件",
   FundExecutionEntrySnapshot: "资金执行录入快照",
   FundExecutionCaseAxisSelection: "资金执行案件轴选择",

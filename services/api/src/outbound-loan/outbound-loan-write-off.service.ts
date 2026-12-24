@@ -1,4 +1,9 @@
 import {
+  canReadDraftRecord,
+  filterVisibleDraftRecords,
+  withDraftOwnerOnlyWhere
+} from "../common/draft-visibility";
+import {
   chinaDateOnly,
   type OutboundLoanFundingChannel,
   type OutboundLoanOriginKind,
@@ -380,11 +385,20 @@ export class OutboundLoanWriteOffService {
         where.AND = [...(Array.isArray(where.AND) ? where.AND : []), { OR: scopeOr }];
       }
 
-      const rows = await tx.outboundLoanWriteOff.findMany({
-        where,
+      const rawRows = await tx.outboundLoanWriteOff.findMany({
+        where: withDraftOwnerOnlyWhere(
+          where as Record<string, unknown>,
+          actorId,
+          { ownerFields: ["requestedByUserId"] }
+        ) as Prisma.OutboundLoanWriteOffWhereInput,
         include: WRITE_OFF_DETAIL_INCLUDE,
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         take: 200
+      });
+      const rows = filterVisibleDraftRecords(rawRows, {
+        actorUserId: actorId,
+        getStatus: (row) => row.status,
+        getOwnerUserIds: (row) => [row.requestedByUserId]
       });
 
       const items = await Promise.all(
@@ -1644,6 +1658,15 @@ export class OutboundLoanWriteOffService {
     roles: readonly RoleKey[],
     row: WriteOffWithDetail
   ): Promise<void> {
+    if (
+      !canReadDraftRecord({
+        status: row.status,
+        actorUserId: actorId,
+        ownerUserIds: [row.requestedByUserId]
+      })
+    ) {
+      throw new ForbiddenException("当前账号无权查看他人坏账核销草稿");
+    }
     if (roles.some((role) => OUTBOUND_LOAN_LEDGER_READ_ROLES.includes(role))) return;
     if (row.requestedByUserId === actorId) return;
     if (row.projectId) {

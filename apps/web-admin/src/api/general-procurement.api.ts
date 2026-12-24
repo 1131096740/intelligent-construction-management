@@ -57,6 +57,17 @@ export interface GeneralProcurementSettlementSummary {
   hasActiveReimbursement: boolean;
 }
 
+export interface ProcurementCloseAttachment {
+  id: string;
+  fileId: string;
+  originalName: string;
+  mimeType: string;
+  sizeBytes: string;
+  uploadedByUserId: string;
+  uploadedByName: string;
+  createdAt: string;
+}
+
 export interface ProcurementDetail extends ProcurementListItem {
   entryDefinition?: BusinessEntrySceneDefinition; requestProtocolVersion?: number; scope?: "project" | "company_daily"; lines?: GeneralProcurementRequestLine[]; lineSummary?: { knownLineEstimatedSubtotal: string | null; unknownLineCount: number }; reviewDuties?: Array<{ nodeIndex: number; name: string }>; canProcure?: boolean;
   settlementSummary?: GeneralProcurementSettlementSummary;
@@ -66,6 +77,8 @@ export interface ProcurementDetail extends ProcurementListItem {
   currentNodeName: string | null; requiresSelfReviewConfirmation: boolean;
   closedAt?: string | null;
   closedByName?: string | null;
+  closeNote?: string | null;
+  closeAttachments?: ProcurementCloseAttachment[];
   canDeleteDraft?: boolean;
   canAbandon?: boolean;
   canAdvanceReimburse?: boolean;
@@ -195,4 +208,25 @@ export async function cancelProcurementPayment(id: string, claimId: string, reas
 
 export const deleteProcurementDraft = (id: string, revision: number) => mutate(id, "canDeleteDraft", "draft-deletion", { revision });
 export const abandonProcurement = (id: string, revision: number, reason: string) => mutate(id, "canAbandon", "abandonment", { revision, reason });
-export const closeProcurement = (id: string, revision: number, reason?: string) => mutate(id, "canClose", "close", { revision, ...(reason?.trim() ? { reason: reason.trim() } : {}) });
+export async function uploadProcurementCloseFile(id: string, file: File, idempotencyKey?: string) {
+  const capability = await fetchProcurementDetail(id);
+  if (capability.id !== id || !capability.canClose) throw new Error("当前综合采购单不可上传办结附件");
+  const form = new FormData();
+  form.append("file", file);
+  if (idempotencyKey?.trim()) form.append("idempotencyKey", idempotencyKey.trim());
+  return read<{ id: string; originalName: string; mimeType: string; sizeBytes: string }>(
+    `${detailPath(id)}/close-file-uploads`,
+    { method: "POST", body: form }
+  );
+}
+export const closeProcurement = (
+  id: string,
+  revision: number,
+  reason?: string,
+  closeAttachmentFileIds?: string[]
+) =>
+  mutate(id, "canClose", "close", {
+    revision,
+    ...(reason?.trim() ? { reason: reason.trim() } : {}),
+    ...(closeAttachmentFileIds?.length ? { closeAttachmentFileIds } : {})
+  });

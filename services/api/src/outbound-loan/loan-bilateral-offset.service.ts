@@ -1,4 +1,9 @@
 import {
+  canReadDraftRecord,
+  filterVisibleDraftRecords,
+  withDraftOwnerOnlyWhere
+} from "../common/draft-visibility";
+import {
   chinaDateOnly,
   parseOutboundLoanCounterpartyKey,
   requiredPastChinaDate,
@@ -284,11 +289,20 @@ export class LoanBilateralOffsetService {
           : {})
       };
 
-      const rows = await tx.loanBilateralOffsetRecord.findMany({
-        where,
+      const rawRows = await tx.loanBilateralOffsetRecord.findMany({
+        where: withDraftOwnerOnlyWhere(
+          where as Record<string, unknown>,
+          actorId,
+          { ownerFields: ["createdByUserId"] }
+        ) as Prisma.LoanBilateralOffsetRecordWhereInput,
         include: DETAIL_INCLUDE,
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         take: 200
+      });
+      const rows = filterVisibleDraftRecords(rawRows, {
+        actorUserId: actorId,
+        getStatus: (row) => row.status,
+        getOwnerUserIds: (row) => [row.createdByUserId]
       });
 
       const items = rows.map((row) => this.formatRecordView(row, actorId, roles));
@@ -309,6 +323,15 @@ export class LoanBilateralOffsetService {
         include: DETAIL_INCLUDE
       });
       if (!row) throw new NotFoundException("双向显式互抵单据不存在");
+      if (
+        !canReadDraftRecord({
+          status: row.status,
+          actorUserId: actorId,
+          ownerUserIds: [row.createdByUserId]
+        })
+      ) {
+        throw new ForbiddenException("当前账号无权查看他人双向显式互抵草稿");
+      }
 
       const [outboundSnapshot, inboundSnapshot] = await Promise.all([
         loadSingleOutboundLoanRollingSnapshot(tx, row.counterpartyKey),

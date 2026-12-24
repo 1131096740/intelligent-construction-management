@@ -54,6 +54,79 @@ import {
 } from "./spot-procurement-approval-nodes";
 import { SpotProcurementPilotService } from "./spot-procurement-pilot.service";
 import { SpotProcurementPaymentArchiveService } from "./spot-procurement-payment-archive.service";
+import { FileService } from "../file/file.service";
+
+export interface SpotProcurementCloseAttachmentReadModel {
+  id: string;
+  fileId: string;
+  originalName: string;
+  mimeType: string;
+  sizeBytes: string;
+  uploadedByUserId: string;
+  uploadedByName: string;
+  createdAt: string;
+}
+
+export async function loadSpotProcurementCloseAttachments(
+  client: PrismaService | Prisma.TransactionClient,
+  procurementId: string
+): Promise<SpotProcurementCloseAttachmentReadModel[]> {
+  const typed = client as unknown as {
+    spotProcurementCloseAttachment?: {
+      findMany?: (args: {
+        where: { procurementId: string };
+        orderBy: Array<{ sortOrder?: "asc" | "desc"; createdAt?: "asc" | "desc" }>;
+      }) => Promise<
+        Array<{
+          id: string;
+          fileId: string;
+          uploadedByUserId: string;
+          createdAt: Date;
+        }>
+      >;
+    };
+  };
+  if (typeof typed.spotProcurementCloseAttachment?.findMany !== "function") {
+    return [];
+  }
+  const rows = await typed.spotProcurementCloseAttachment.findMany({
+    where: { procurementId },
+    orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }]
+  });
+  if (!rows.length) return [];
+  const fileIds = [...new Set(rows.map((item) => item.fileId))];
+  const uploaderIds = [...new Set(rows.map((item) => item.uploadedByUserId))];
+  const [files, users] = await Promise.all([
+    typeof client.fileObject?.findMany === "function"
+      ? client.fileObject.findMany({
+          where: { id: { in: fileIds } },
+          select: { id: true, originalName: true, mimeType: true, sizeBytes: true }
+        })
+      : Promise.resolve([]),
+    typeof client.user?.findMany === "function"
+      ? client.user.findMany({
+          where: { id: { in: uploaderIds } },
+          select: { id: true, name: true }
+        })
+      : Promise.resolve([])
+  ]);
+  const fileById = new Map(files.map((item) => [item.id, item]));
+  const userNameById = new Map(users.map((item) => [item.id, item.name]));
+  return rows.flatMap((row) => {
+    const file = fileById.get(row.fileId);
+    if (!file) return [];
+    return [{
+      id: row.id,
+      fileId: row.fileId,
+      originalName: file.originalName,
+      mimeType: file.mimeType,
+      sizeBytes: file.sizeBytes.toString(),
+      uploadedByUserId: row.uploadedByUserId,
+      uploadedByName: userNameById.get(row.uploadedByUserId) ?? "经办人",
+      createdAt: row.createdAt.toISOString()
+    }];
+  });
+}
 import { SpotProcurementBalanceService } from "./spot-procurement-balance.service";
 import { SPOT_PROCUREMENT_BUSINESS_TYPES } from "./spot-procurement.constants";
 import { BusinessEntryTransactionService } from "../business-entry-definition/business-entry-transaction.service";
@@ -78,6 +151,8 @@ type ProcurementLockRow = {
   currentVersionId: string | null;
   status: string;
   closedAt: Date | null;
+  closedByUserId?: string | null;
+  closeNote?: string | null;
   supplierPartyId: string | null;
   supplierKey: string | null;
   supplierNameSnapshot: string | null;
@@ -227,7 +302,8 @@ export class SpotProcurementApplicationService {
     private readonly entryTransactions?: BusinessEntryTransactionService,
     private readonly entryDefinitions?: BusinessEntryDefinitionService,
     @Optional() private readonly notifications?: SpotProcurementApprovalNotificationService,
-    @Optional() private readonly auth?: AuthService
+    @Optional() private readonly auth?: AuthService,
+    @Optional() private readonly files?: FileService
   ) {}
 
   getCreateEntryDefinitions(actorUserId: string, projectId: string) {
@@ -1142,31 +1218,53 @@ export class SpotProcurementApplicationService {
     );
   }
 
-  closeProcurement(procurementId: string, actorUserId: string, reasonInput?: string) {
+  closeProcurement(
+    procurementId: string,
+    actorUserId: string,
+    reasonInput?: string,
+    closeAttachmentFileIdsInput?: string[]
+  ) {
     const reason = reasonInput?.trim() || null;
+    const closeAttachmentFileIds = [
+      ...new Set(
+        (closeAttachmentFileIdsInput ?? [])
+          .map((item) => item?.trim())
+          .filter((item): item is string => Boolean(item))
+      )
+    ];
+    if (closeAttachmentFileIds.length > 10) {
+      throw new BadRequestException("单次办结最多上传十份附件");
+    }
     return this.runWrite(() =>
       this.prisma.$transaction(async (tx) => {
         const procurement = await this.requireLockedProcurement(tx, procurementId);
         this.pilot.assertEnabled(procurement.projectId);
-        if (procurement.status === "closed") {
-          return {
-            procurementId: procurement.id,
-            status: "closed",
-            closedAt: procurement.closedAt
-          };
-        }
-        if (procurement.status !== "approved_in_progress") {
-          throw new ConflictException("只有审批通过并办理中的零星材料采购可以标记办结");
-        }
-        const roles = await this.loadActorRoleKeys(tx, actorUserId, procurement.projectId);
-        const isAllowed =
+        const isDirectOwner =
           actorUserId === procurement.applicantUserId ||
-          actorUserId === procurement.handlerUserId ||
+          actorUserId === procurement.handlerUserId;
+        const roles = isDirectOwner
+          ? []
+          : await this.loadActorRoleKeys(tx, actorUserId, procurement.projectId);
+        const isAllowed =
+          isDirectOwner ||
           roles.includes("material_director") ||
           roles.includes("material_staff") ||
           roles.includes("project_manager");
         if (!isAllowed) {
           throw new ForbiddenException("只有采购发起人、项目物资员、物资部主管或项目经理可以标记采购办结");
+        }
+        if (procurement.status === "closed") {
+          const closeAttachments = await loadSpotProcurementCloseAttachments(tx, procurement.id);
+          return {
+            procurementId: procurement.id,
+            status: "closed",
+            closedAt: procurement.closedAt,
+            closeNote: procurement.closeNote ?? null,
+            closeAttachments
+          };
+        }
+        if (procurement.status !== "approved_in_progress") {
+          throw new ConflictException("只有审批通过并办理中的零星材料采购可以标记办结");
         }
         const pendingApprovalPayments = await tx.spotProcurementPayment.count({
           where: { procurementId: procurement.id, status: "approval_pending" }
@@ -1190,11 +1288,36 @@ export class SpotProcurementApplicationService {
         if (pendingApprovalPayments > 0 || pendingApprovalReimbursements > 0 || pendingLinkedReimbursements > 0) {
           throw new ConflictException("当前仍有审批中的零星材料付款或垫付报销，请等待审批结束后再标记办结");
         }
+        for (const fileId of closeAttachmentFileIds) {
+          const file = this.files
+            ? await this.files.assertFileHasNoBusinessBinding(tx, fileId)
+            : await tx.fileObject.findUnique({ where: { id: fileId } });
+          if (!file) {
+            throw new NotFoundException("上传的办结附件不存在或已失效");
+          }
+          if (file.uploadedByUserId !== actorUserId) {
+            throw new ForbiddenException("请使用本人上传的办结附件");
+          }
+        }
         const now = new Date();
         await tx.spotProcurement.update({
           where: { id: procurement.id },
-          data: { status: "closed", closedAt: now }
+          data: { status: "closed", closedAt: now, closedByUserId: actorUserId, closeNote: reason }
         });
+        if (
+          closeAttachmentFileIds.length > 0 &&
+          typeof (tx as unknown as { spotProcurementCloseAttachment?: { createMany?: unknown } }).spotProcurementCloseAttachment?.createMany === "function"
+        ) {
+          await tx.spotProcurementCloseAttachment.createMany({
+            data: closeAttachmentFileIds.map((fileId, index) => ({
+              procurementId: procurement.id,
+              fileId,
+              uploadedByUserId: actorUserId,
+              sortOrder: index + 1
+            }))
+          });
+        }
+        const closeAttachments = await loadSpotProcurementCloseAttachments(tx, procurement.id);
         await this.audit.record(tx, {
           actorUserId,
           action: "spot_procurement.application.close",
@@ -1203,13 +1326,16 @@ export class SpotProcurementApplicationService {
           metadata: {
             projectId: procurement.projectId,
             currentVersionId: procurement.currentVersionId,
-            reason
+            reason,
+            closeAttachmentFileIds
           }
         });
         return {
           procurementId: procurement.id,
           status: "closed",
-          closedAt: now
+          closedAt: now,
+          closeNote: reason,
+          closeAttachments
         };
       })
     );
@@ -2361,6 +2487,7 @@ export class SpotProcurementApplicationService {
   private async requireLockedProcurement(tx: Prisma.TransactionClient, procurementId: string) {
     const rows = await tx.$queryRaw<Array<ProcurementLockRow>>(Prisma.sql`
       SELECT "id", "projectId", "code", "applicantUserId", "handlerUserId", "currentVersionId", "status", "closedAt",
+        "closedByUserId", "closeNote",
         "supplierPartyId", "supplierKey", "supplierNameSnapshot", "approvedAmountCents", "actualCostCents",
         "abandonedAt", "abandonedByUserId", "abandonReason"
       FROM "SpotProcurement" WHERE "id" = ${procurementId} LIMIT 1 FOR UPDATE

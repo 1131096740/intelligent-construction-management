@@ -5,6 +5,10 @@ import { companyRepaymentApprovals } from "./company-transfer-repayment-approval
 import { approvalEvidenceMetadata } from "../approval/approval-evidence";
 import { appendLegacyProxyBalances } from "./company-transfer-legacy-balances";
 import {
+  draftOwnerOnlyWhere,
+  filterVisibleDraftRecords
+} from "../common/draft-visibility";
+import {
   INTER_ENTITY_TRANSFER_DEBT_ENTRY_KINDS,
   isInterEntityTransferDebtEntryKind,
   readLegacyTransferDebt,
@@ -90,9 +94,12 @@ return this.prisma.$transaction(async tx => {
       const dateFilter: Prisma.CompanyTransferWhereInput[] = detailOnly
         ? []
         : [{ OR: [{ createdAt: { lte: until } }, ...(occurred.length ? [{ id: { in: occurred.map(e => e.transferId) } }] : [])] }];
-      const rows = await tx.companyTransfer.findMany({
+      const rawRows = await tx.companyTransfer.findMany({
         where: {
           AND: [
+            draftOwnerOnlyWhere(actor, {
+              ownerFields: ["applicantUserId"]
+            }) as Prisma.CompanyTransferWhereInput,
             ...matchingTransfers,
             ...(query.transferId ? [{ id: query.transferId }] : []),
             ...dateFilter,
@@ -102,6 +109,11 @@ return this.prisma.$transaction(async tx => {
           ]
         },
         orderBy: [{ createdAt: "desc" }, { id: "asc" }]
+      });
+      const rows = filterVisibleDraftRecords(rawRows, {
+        actorUserId: actor,
+        getStatus: (row) => row.status,
+        getOwnerUserIds: (row) => [row.applicantUserId]
       });
       if (detailOnly && rows.length === 0) {
         return {

@@ -228,7 +228,9 @@ function schemaFileBindings(): string[] {
           binding === "ExpenseClaimPaymentBatch.voucherFileId" ||
           binding === "UserFormDraftAttachment.fileId" ||
           binding === "ContractLegacyDebtOffset.evidenceFileId" ||
-          binding === "CompanyPoolReceipt.evidenceFileId") continue;
+          binding === "CompanyPoolReceipt.evidenceFileId" ||
+          binding === "GeneralProcurementCloseAttachment.fileId" ||
+          binding === "SpotProcurementCloseAttachment.fileId") continue;
       bindings.push(binding);
     }
   }

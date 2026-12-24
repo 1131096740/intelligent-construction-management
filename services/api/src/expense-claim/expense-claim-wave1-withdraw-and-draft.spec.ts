@@ -311,9 +311,7 @@ describe("Wave 1 ExpenseClaim withdrawal and full-field draft edit", () => {
       };
       tx.expenseClaim.findFirst.mockResolvedValue(draftAfterWithdraw);
 
-      const applicantView = await service.getMine("claim-serial-1", "employee-1");
-      expect(applicantView.canEditReturnedDraft).toBe(false);
-      expect(applicantView.canWithdrawApproval).toBe(false);
+      await expect(service.getMine("claim-serial-1", "employee-1")).rejects.toThrow("费用申请不存在或当前账号无权读取");
 
       const handlerView = await service.getMine("claim-serial-1", "handler-1");
       expect(handlerView.canEditReturnedDraft).toBe(true);

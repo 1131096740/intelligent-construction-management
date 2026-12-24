@@ -314,16 +314,54 @@ describe("ApprovalRiskSummaryService", () => {
     await expect(service.getRiskSummary("u-fake-sa", "general_procurement", "gp-colleague")).rejects.toThrow(ForbiddenException);
 
     // Even oversight roles cannot view another user's private draft expense claim or general procurement
+    const baseClaim = await prisma.expenseClaim.findUnique();
+    const baseGp = await prisma.generalProcurement.findUnique();
     prisma.expenseClaim.findUnique.mockResolvedValueOnce({
-      ...(await prisma.expenseClaim.findUnique()),
+      ...baseClaim,
       status: "draft"
     });
     prisma.generalProcurement.findUnique.mockResolvedValueOnce({
-      ...(await prisma.generalProcurement.findUnique()),
+      ...baseGp,
       status: "draft"
     });
     visibility.effectiveRoleScopes.mockResolvedValue({ globalRoleKeys: ["finance_director"], projectRoleKeys: [] });
     await expect(service.getRiskSummary("u-fin", "expense_claim", "bx-colleague")).rejects.toThrow(ForbiddenException);
+    await expect(service.getRiskSummary("u-fin", "general_procurement", "gp-colleague")).rejects.toThrow(ForbiddenException);
+
+    // Global super_admin is also blocked on private drafts and returned general procurement drafts
+    prisma.expenseClaim.findUnique.mockResolvedValueOnce({
+      ...baseClaim,
+      status: "draft"
+    });
+    prisma.generalProcurement.findUnique.mockResolvedValueOnce({
+      ...baseGp,
+      status: "draft"
+    });
+    prisma.generalProcurement.findUnique.mockResolvedValueOnce({
+      ...baseGp,
+      status: "returned"
+    });
+    visibility.effectiveRoleScopes.mockResolvedValue({ globalRoleKeys: ["super_admin"], projectRoleKeys: [] });
+    await expect(service.getRiskSummary("u-global-sa", "expense_claim", "bx-colleague")).rejects.toThrow(ForbiddenException);
+    await expect(service.getRiskSummary("u-global-sa", "general_procurement", "gp-colleague")).rejects.toThrow(ForbiddenException);
+    await expect(service.getRiskSummary("u-global-sa", "general_procurement", "gp-colleague")).rejects.toThrow(ForbiddenException);
+
+    // Proxy-filled expense draft is visible only to handledByUserId before submission, not applicantUserId
+    prisma.expenseClaim.findUnique.mockResolvedValueOnce({
+      ...baseClaim,
+      status: "draft",
+      applicantUserId: "u-colleague",
+      handledByUserId: "u-comp-handler"
+    });
+    visibility.effectiveRoleScopes.mockResolvedValue({ globalRoleKeys: [], projectRoleKeys: ["employee"] });
+    await expect(service.getRiskSummary("u-colleague", "expense_claim", "bx-colleague")).rejects.toThrow(ForbiddenException);
+
+    // Returned v2 general procurement draft is also blocked for finance oversight
+    prisma.generalProcurement.findUnique.mockResolvedValueOnce({
+      ...baseGp,
+      status: "returned"
+    });
+    visibility.effectiveRoleScopes.mockResolvedValue({ globalRoleKeys: ["finance_director"], projectRoleKeys: [] });
     await expect(service.getRiskSummary("u-fin", "general_procurement", "gp-colleague")).rejects.toThrow(ForbiddenException);
   });
 
@@ -1111,5 +1149,72 @@ describe("ApprovalRiskSummaryService", () => {
         })
       })
     );
+  });
+
+  it("never reports archive_pending on v2 general_procurement (pending or closed) while keeping v1 approved_pending_archive warning", async () => {
+    const makeGpService = (gp: Record<string, unknown>) => {
+      const prisma = {
+        generalProcurement: { findUnique: jest.fn().mockResolvedValue(gp) },
+        project: { findUnique: jest.fn().mockResolvedValue({ name: "老旧小区项目" }) },
+        expenseClaim: { findMany: jest.fn().mockResolvedValue([]) },
+        expenseClaimProcurementLink: { findMany: jest.fn().mockResolvedValue([]) },
+        userPosition: {
+          findMany: jest.fn().mockResolvedValue([{ projectId: null, position: { key: "finance_director" } }])
+        },
+        projectMember: { findMany: jest.fn().mockResolvedValue([]) }
+      };
+      const visibility = {
+        visibleProjectIds: jest.fn().mockResolvedValue(["proj-1"]),
+        effectiveRoleScopes: jest.fn().mockResolvedValue({
+          globalRoleKeys: ["finance_director"],
+          projectRoleKeys: []
+        })
+      };
+      const duplicateRadar = {
+        check: jest.fn().mockResolvedValue({ hasDuplicates: false, fileHashMatches: [], nearDuplicateMatches: [] })
+      };
+      return new ApprovalRiskSummaryService(prisma as never, visibility as never, duplicateRadar as never);
+    };
+
+    const baseGp = {
+      id: "gp-v2",
+      code: "ZHCG-20261210-001",
+      projectId: "proj-1",
+      applicantUserId: "u-app",
+      applicantNameSnapshot: "程全航",
+      companyNameSnapshot: null,
+      category: "office_supplies",
+      reason: "公牛排插",
+      requestedAmountCents: null,
+      estimatedAmount: "60.00",
+      lines: [],
+      archiveFileId: null
+    };
+
+    const v2Pending = await makeGpService({
+      ...baseGp,
+      requestProtocolVersion: 2,
+      status: "approved_pending_procurement"
+    }).getRiskSummary("u-fin", "general_procurement", "gp-v2");
+    expect(v2Pending.riskFlags.some((f) => f.code === "archive_pending")).toBe(false);
+    expect(v2Pending.completeness.archiveStatus).toBe("not_required");
+    expect(v2Pending.completeness.archiveLabel).not.toContain("待归档");
+
+    const v2Closed = await makeGpService({
+      ...baseGp,
+      requestProtocolVersion: 2,
+      status: "closed"
+    }).getRiskSummary("u-fin", "general_procurement", "gp-v2");
+    expect(v2Closed.riskFlags.some((f) => f.code === "archive_pending")).toBe(false);
+    expect(v2Closed.completeness.archiveStatus).toBe("complete");
+    expect(v2Closed.completeness.archiveLabel).toContain("已办结");
+
+    const v1PendingArchive = await makeGpService({
+      ...baseGp,
+      requestProtocolVersion: 1,
+      status: "approved_pending_archive"
+    }).getRiskSummary("u-app", "general_procurement", "gp-v2");
+    expect(v1PendingArchive.riskFlags.some((f) => f.code === "archive_pending")).toBe(true);
+    expect(v1PendingArchive.completeness.archiveStatus).toBe("pending");
   });
 });

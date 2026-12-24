@@ -13,7 +13,6 @@ import {
   readActiveProcurementLinksForClaim,
   releaseActiveProcurementLinksInTransaction,
   syncDraftProcurementLinksInTransaction,
-  UNTOUCHED_SPOT_PLACEHOLDER_SQL,
   userHasAnyComprehensiveProxyRole,
   validateEligibleProcurementsForReimbursement,
   type ProcurementLinkKind
@@ -520,7 +519,12 @@ export class ExpenseClaimService {
     }
     const rows = await this.prisma.expenseClaim.findMany({
       where: {
-        OR: [{ applicantUserId: actorUserId }, { handledByUserId: actorUserId }, ...(relatedIds.length ? [{ id: { in: relatedIds }, status: { not: "draft" } }] : [])],
+        // 草稿严格仅经办人本人可见（代填报销草稿在提交前实际报销人不可见）；提交后报销人正常可见
+        OR: [
+          { handledByUserId: actorUserId },
+          { applicantUserId: actorUserId, status: { not: "draft" } },
+          ...(relatedIds.length ? [{ id: { in: relatedIds }, status: { not: "draft" } }] : [])
+        ],
         ...(options.statusFilter ? { status: options.statusFilter } : {})
       },
       orderBy: [{ createdAt: "desc" }, { code: "asc" }],
@@ -782,18 +786,13 @@ export class ExpenseClaimService {
               { projectId: null }
             ]
           },
-          // 草稿留在办理工作台；跨项目查账只读已提交记录与本人草稿（系统管理员可见退回/停滞草稿用于清理）。
-          ...(isSuperAdmin
-            ? []
-            : [
-                {
-                  OR: [
-                    { status: { not: "draft" } },
-                    { applicantUserId: actorUserId },
-                    { handledByUserId: actorUserId }
-                  ]
-                }
-              ])
+          // 草稿留在办理工作台，严格仅经办人本人可见（移除 super_admin 豁免；代填报销提交前仅经办人可见）。
+          {
+            OR: [
+              { status: { not: "draft" } },
+              { handledByUserId: actorUserId }
+            ]
+          }
         ]
       },
       orderBy: [{ createdAt: "desc" }, { code: "asc" }],
@@ -1390,7 +1389,9 @@ export class ExpenseClaimService {
     const reviewBlockedReason = isGlobalSuperAdmin && currentNode
       ? "当前账号兼任系统管理员，按安全规则系统管理员账号不可办理业务审批，请使用纯业务岗位账号办理。"
       : undefined;
-    const isOwner = claim.applicantUserId === actorUserId || claim.handledByUserId === actorUserId;
+    const isOwner =
+      claim.handledByUserId === actorUserId ||
+      (claim.status !== "draft" && claim.applicantUserId === actorUserId);
     const canReadExistingExpenseEvidence =
       !["draft", "rejected"].includes(claim.status) &&
       (claim.status !== "offset_completed" || claim.requestedAmountCents === 0n) &&
@@ -1427,10 +1428,10 @@ export class ExpenseClaimService {
           claim.projectId
         )
       : null;
-    const canReadProcurementPayment = (
-      Boolean(claim.generalProcurementId) ||
-      (claim.linkedProcurementKind === "general" && claim.status !== "draft")
-    ) && procurementActor && (
+    const canReadProcurementPayment =
+      claim.status !== "draft" &&
+      (Boolean(claim.generalProcurementId) || claim.linkedProcurementKind === "general") &&
+      procurementActor && (
       procurementActor.globalRoleKeys.some((role) => [
         "chairman",
         "general_manager",
@@ -1467,7 +1468,7 @@ export class ExpenseClaimService {
       ? await hasComprehensiveProxyRole(this.prisma, actorUserId, claim.projectId)
       : false;
     const isSuperAdmin = await isActiveSuperAdmin(this.prisma, actorUserId);
-    const existingDetailAccess = isOwner || isSuperAdmin || duties.length > 0 || canReadExistingExpenseEvidence || canReadByOversightRole || Boolean(canReadProcurementPayment) || canReadLinkedSpotOrGeneralStakeholder;
+    const existingDetailAccess = isOwner || (isSuperAdmin && claim.status !== "draft") || duties.length > 0 || canReadExistingExpenseEvidence || canReadByOversightRole || Boolean(canReadProcurementPayment) || canReadLinkedSpotOrGeneralStakeholder;
     if (!existingDetailAccess && !(claim.status !== "draft" && await this.approvalProgress?.canViewBusiness("expense_claim", claim.id, actorUserId))) throw new NotFoundException("费用申请不存在或当前账号无权读取");
     const canEditReturnedDraft = claim.handledByUserId === actorUserId && isEditableExpenseDraft(claim);
     const canPayClaim = ["reimbursement", "incidental_expense"].includes(claim.claimType) &&
@@ -6514,34 +6515,19 @@ export class ExpenseClaimService {
               (gp."requestProtocolVersion" = 2 AND gp."status" = 'approved_pending_procurement')
               OR (gp."requestProtocolVersion" = 1 AND gp."status" = 'archived')
             )
-            AND (
-              EXISTS (
-                SELECT 1 FROM "ActualPurchaseBatch" b
-                WHERE b."kind" = 'general' AND b."procurementId" = gp."id" AND b."status" <> 'voided'
-                  AND (
-                    b."status" = 'cost_confirmed'
-                    OR EXISTS (
-                      SELECT 1 FROM "ExpenseClaim" bec
-                      WHERE bec."actualPurchaseBatchId" = b."id"
-                        AND bec."voidedAt" IS NULL
-                        AND bec."status" NOT IN ('voided', 'rejected', 'withdrawn')
-                        AND (${excludeClaimId}::text IS NULL OR bec."id" <> ${excludeClaimId})
-                    )
+            AND EXISTS (
+              SELECT 1 FROM "ActualPurchaseBatch" b
+              WHERE b."kind" = 'general' AND b."procurementId" = gp."id" AND b."status" <> 'voided'
+                AND (
+                  b."status" = 'cost_confirmed'
+                  OR EXISTS (
+                    SELECT 1 FROM "ExpenseClaim" bec
+                    WHERE bec."actualPurchaseBatchId" = b."id"
+                      AND bec."voidedAt" IS NULL
+                      AND bec."status" NOT IN ('voided', 'rejected', 'withdrawn')
+                      AND (${excludeClaimId}::text IS NULL OR bec."id" <> ${excludeClaimId})
                   )
-              )
-              OR EXISTS (
-                SELECT 1 FROM "ExpenseClaim" ec
-                WHERE ec."generalProcurementId" = gp."id"
-                  AND ec."voidedAt" IS NULL
-                  AND ec."status" NOT IN ('voided', 'rejected', 'withdrawn')
-                  AND (${excludeClaimId}::text IS NULL OR ec."id" <> ${excludeClaimId})
-              )
-              OR EXISTS (
-                SELECT 1 FROM "ExpenseClaimProcurementLink" l
-                WHERE l."generalProcurementId" = gp."id"
-                  AND l."isActive" = true
-                  AND (${excludeClaimId}::text IS NULL OR l."expenseClaimId" <> ${excludeClaimId})
-              )
+                )
             )
           `)
         : Promise.resolve([]),
@@ -6569,25 +6555,6 @@ export class ExpenseClaimService {
                           AND bsp."status" NOT IN ('voided', 'invalidated', 'rejected', 'withdrawn', 'returned')
                       )
                     )
-                )
-                OR EXISTS (
-                  SELECT 1 FROM "ExpenseClaim" ec
-                  WHERE ec."spotProcurementId" = sp."id"
-                    AND ec."voidedAt" IS NULL
-                    AND ec."status" NOT IN ('voided', 'rejected', 'withdrawn')
-                    AND (${excludeClaimId}::text IS NULL OR ec."id" <> ${excludeClaimId})
-                )
-                OR EXISTS (
-                  SELECT 1 FROM "ExpenseClaimProcurementLink" l
-                  WHERE l."spotProcurementId" = sp."id"
-                    AND l."isActive" = true
-                    AND (${excludeClaimId}::text IS NULL OR l."expenseClaimId" <> ${excludeClaimId})
-                )
-                OR EXISTS (
-                  SELECT 1 FROM "SpotProcurementPayment" spp
-                  WHERE spp."procurementId" = sp."id"
-                    AND spp."status" NOT IN ('voided', 'invalidated', 'rejected', 'withdrawn', 'returned')
-                    AND NOT ${UNTOUCHED_SPOT_PLACEHOLDER_SQL}
                 )
                 OR EXISTS (
                   SELECT 1 FROM "SpotProcurementVersion" spv

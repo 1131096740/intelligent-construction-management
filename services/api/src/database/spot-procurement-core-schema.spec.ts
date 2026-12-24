@@ -79,6 +79,8 @@ const EXPECTED_PRISMA_MODELS: Record<string, PrismaModelExpectation> = {
       "approvedAmountCents BigInt? // legacy: approval amount is now frozen on the payment application",
       "actualCostCents BigInt?",
       "closedAt DateTime?",
+      "closedByUserId String?",
+      "closeNote String?",
       "voidedAt DateTime?",
       "voidedByUserId String?",
       "voidReason String?",
@@ -87,7 +89,8 @@ const EXPECTED_PRISMA_MODELS: Record<string, PrismaModelExpectation> = {
       "abandonReason String?",
       "createdAt DateTime @default(now())",
       "updatedAt DateTime @updatedAt",
-      "expenseClaimLinks ExpenseClaimProcurementLink[]"
+      "expenseClaimLinks ExpenseClaimProcurementLink[]",
+      "closeAttachments SpotProcurementCloseAttachment[]"
     ],
     [
       "@@unique([projectId, id])",
@@ -380,6 +383,9 @@ const CORE_MIGRATION_FORWARD_FIELDS = new Set([
   "SpotProcurement.abandonedAt",
   "SpotProcurement.abandonedByUserId",
   "SpotProcurement.abandonReason",
+  "SpotProcurement.closedByUserId",
+  "SpotProcurement.closeNote",
+  "SpotProcurement.closeAttachments",
   "SpotProcurementVersion.applicationDepartmentSnapshot",
   "SpotProcurementVersion.applicationNameSnapshot",
   "SpotProcurementVersion.purchaserNameSnapshot",
@@ -479,7 +485,9 @@ const POST_INVOICE_EVIDENCE_FILE_BINDING_TABLES = new Set([
   "OutboundLoanWriteOff",
   "LoanBilateralOffsetRecord",
   "ContractLegacyDebtOffset",
-  "CompanyPoolReceipt"
+  "CompanyPoolReceipt",
+  "GeneralProcurementCloseAttachment",
+  "SpotProcurementCloseAttachment"
 ]);
 
 const POST_INVOICE_EVIDENCE_FILE_BINDINGS = new Set([

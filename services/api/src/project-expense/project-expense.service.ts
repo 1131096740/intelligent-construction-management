@@ -14,6 +14,7 @@ import {
   ServiceUnavailableException
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
+import { canReadDraftRecord, withDraftOwnerOnlyWhere } from "../common/draft-visibility";
 import {
   GLOBAL_BUSINESS_ROLE_KEYS,
   canPerform,
@@ -345,9 +346,14 @@ export class ProjectExpenseService {
       scopedOr.push({ expenseType: "spot_purchase" });
     }
 
-    const baseWhere: Prisma.ProjectExpenseRequestWhereInput = canReadAll
+    const scopedWhere: Prisma.ProjectExpenseRequestWhereInput = canReadAll
       ? { projectId }
       : { projectId, OR: scopedOr };
+    const baseWhere: Prisma.ProjectExpenseRequestWhereInput = withDraftOwnerOnlyWhere(
+      scopedWhere as Record<string, unknown>,
+      actorUserId,
+      { ownerFields: ["applicantUserId", "handlerUserId"] }
+    ) as Prisma.ProjectExpenseRequestWhereInput;
     const rowSelect = {
       id: true,
       code: true,
@@ -853,6 +859,15 @@ export class ProjectExpenseService {
       financeRoleAccess.actorActive &&
       financeRoleAccess.canRecordExecution;
     if (
+      !canReadDraftRecord({
+        status: expense.status,
+        actorUserId,
+        ownerUserIds: [expense.applicantUserId, expense.handlerUserId]
+      })
+    ) {
+      throw new ForbiddenException("无权查看该项目支出审批详情");
+    }
+    if (
       !isDraftOwner &&
       !canPerform("project_expense.approve", actorRoleKeys) &&
       !canReadAsExpenseExecutor &&
@@ -1213,6 +1228,7 @@ export class ProjectExpenseService {
         expenseSubtype: true,
         status: true,
         applicantUserId: true,
+        handlerUserId: true,
         attachmentFileId: true,
         purchaseExecutedAt: true,
         receiptConfirmedAt: true,
@@ -1221,6 +1237,15 @@ export class ProjectExpenseService {
       }
     });
     if (!expense) throw new NotFoundException("项目支出申请不存在");
+    if (
+      !canReadDraftRecord({
+        status: expense.status,
+        actorUserId,
+        ownerUserIds: [expense.applicantUserId, expense.handlerUserId]
+      })
+    ) {
+      throw new ForbiddenException("无权查看该项目支出申请");
+    }
     const roleKeys = await this.loadActorRoleKeys(this.prisma, actorUserId, projectId);
     const canReadAll = roleKeys.some((role) => PROJECT_EXPENSE_READ_ROLES.includes(role));
     const canReadGeneral = expense.applicantUserId === actorUserId || canReadAll;

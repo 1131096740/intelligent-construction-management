@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createDebouncedRecoverySaver, localBusinessForm } from "./local-business-form";
+import {
+  createDebouncedRecoverySaver,
+  isLocalBusinessFormConflictError,
+  LocalBusinessFormConflictError,
+  localBusinessForm
+} from "./local-business-form";
 function memoryStorage() {
   const map = new Map<string, string>();
   return {
@@ -60,8 +65,53 @@ describe("local business form recovery", () => {
     const b = localBusinessForm(storage, "owner", "form");
     a.restore(); b.restore();
     a.save({ reason: "先保存的内容" });
-    expect(() => b.save({ reason: "旧页面内容" })).toThrow("另一页面");
+    expect(() => b.save({ reason: "旧页面内容" })).toThrow(LocalBusinessFormConflictError);
     expect(localBusinessForm(storage, "owner", "form").restore()).toEqual({ reason: "先保存的内容" });
+  });
+  it("syncs revision with a completed tombstone and supports explicit takeover after a two-tab conflict", async () => {
+    vi.stubGlobal("navigator", {
+      locks: { request: (_key: string, task: () => Promise<unknown>) => task() }
+    });
+    const storage = memoryStorage();
+    const first = localBusinessForm<{ reason: string }>(storage, "owner", "expense-create");
+    first.restore();
+    first.save({ reason: "第一单" });
+    first.complete({ reason: "第一单" });
+
+    // Contextual launch syncs revision against tombstone without restoring payload
+    const contextual = localBusinessForm<{ reason: string }>(storage, "owner", "expense-create");
+    expect(contextual.syncRevision()).toBeTruthy();
+    expect(() => contextual.save({ reason: "带参发起新单" })).not.toThrow();
+
+    // True two-tab conflict throws recognizable LocalBusinessFormConflictError
+    const tabA = localBusinessForm<{ reason: string }>(storage, "owner", "expense-create");
+    const tabB = localBusinessForm<{ reason: string }>(storage, "owner", "expense-create");
+    tabA.restore();
+    tabB.restore();
+    tabA.save({ reason: "A标签页更新" });
+
+    let caughtSave: unknown;
+    try {
+      tabB.save({ reason: "B标签页内容" });
+    } catch (err) {
+      caughtSave = err;
+    }
+    expect(isLocalBusinessFormConflictError(caughtSave)).toBe(true);
+
+    let caughtSubmit: unknown;
+    try {
+      await tabB.submit(async () => "ok");
+    } catch (err) {
+      caughtSubmit = err;
+    }
+    expect(isLocalBusinessFormConflictError(caughtSubmit)).toBe(true);
+
+    // Explicit takeover adopts latest revision and allows saving & submitting
+    tabB.takeover({ reason: "B标签页确认接管" });
+    await expect(tabB.submit(async () => "submitted")).resolves.toBe("submitted");
+    expect(localBusinessForm<{ reason: string }>(storage, "owner", "expense-create").restore()).toEqual({
+      reason: "B标签页确认接管"
+    });
   });
   it("does not replay confirmed business submissions, persist credentials, or retain draft payload after complete()", () => {
     const storage = memoryStorage();

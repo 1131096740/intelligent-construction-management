@@ -281,6 +281,33 @@ export class SpotProcurementController {
     return this.payments.createDirectPayment(procurementId, user.id, body);
   }
 
+  @Post(":procurementId/close-file-uploads")
+  @ServiceScopedAuth("服务层按目标项目办结权限及单据状态校验零采办结附件上传权限")
+  @UseInterceptors(
+    FileInterceptor("file", {
+      limits: { fileSize: Number(process.env.FILE_UPLOAD_MAX_BYTES ?? 104_857_600) }
+    })
+  )
+  uploadCloseFile(
+    @Param("procurementId") procurementId: string,
+    @UploadedFile() file: DiskOrMemoryUploadedFile | undefined,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: UploadAttachmentIdempotencyDto = new UploadAttachmentIdempotencyDto()
+  ) {
+    return this.uploadPrivateFile(
+      () =>
+        this.reads.assertProcurementActionAvailable(
+          procurementId,
+          user.id,
+          "close_procurement"
+        ),
+      user.id,
+      file,
+      body.idempotencyKey,
+      "办结附件"
+    );
+  }
+
   @Post(":procurementId/close")
   @ServiceScopedAuth("服务层按目标项目关闭权限及单据状态校验关闭零采")
   closeProcurement(
@@ -288,7 +315,12 @@ export class SpotProcurementController {
     @CurrentUser() user: AuthenticatedUser,
     @Body() body: CloseSpotProcurementDto = {}
   ) {
-    return this.applications.closeProcurement(procurementId, user.id, body.reason);
+    return this.applications.closeProcurement(
+      procurementId,
+      user.id,
+      body.reason,
+      body.closeAttachmentFileIds
+    );
   }
 
   @Post(":procurementId/approval")

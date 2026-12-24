@@ -1,4 +1,9 @@
 import {
+  canReadDraftRecord,
+  filterVisibleDraftRecords,
+  withDraftOwnerOnlyWhere
+} from "../common/draft-visibility";
+import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
@@ -402,20 +407,29 @@ export class CompanyPoolReceiptService {
           ? undefined
           : { not: "reversed" };
 
-      const rows = await tx.companyPoolReceipt.findMany({
-        where: {
-          ...(accountIdFilter ? { accountId: accountIdFilter } : {}),
-          ...(statusWhere !== undefined ? { status: statusWhere } : {}),
-          ...(query.openingTreatment
-            ? { openingTreatment: query.openingTreatment }
-            : {}),
-          ...(query.receiptCategory
-            ? { receiptCategory: query.receiptCategory }
-            : {})
-        },
+      const rawRows = await tx.companyPoolReceipt.findMany({
+        where: withDraftOwnerOnlyWhere(
+          {
+            ...(accountIdFilter ? { accountId: accountIdFilter } : {}),
+            ...(statusWhere !== undefined ? { status: statusWhere } : {}),
+            ...(query.openingTreatment
+              ? { openingTreatment: query.openingTreatment }
+              : {}),
+            ...(query.receiptCategory
+              ? { receiptCategory: query.receiptCategory }
+              : {})
+          },
+          actorId,
+          { ownerFields: ["createdByUserId"] }
+        ) as Prisma.CompanyPoolReceiptWhereInput,
         include: COMPANY_POOL_RECEIPT_DETAIL_INCLUDE,
         orderBy: [{ receivedOn: "desc" }, { createdAt: "desc" }],
         take: 200
+      });
+      const rows = filterVisibleDraftRecords(rawRows, {
+        actorUserId: actorId,
+        getStatus: (row) => row.status,
+        getOwnerUserIds: (row) => [row.createdByUserId]
       });
 
       const accountIds = [...new Set(rows.map((row) => row.accountId))];
@@ -453,6 +467,15 @@ export class CompanyPoolReceiptService {
         include: COMPANY_POOL_RECEIPT_DETAIL_INCLUDE
       });
       if (!row) throw new NotFoundException("统筹资金入账记录不存在");
+      if (
+        !canReadDraftRecord({
+          status: row.status,
+          actorUserId: actorId,
+          ownerUserIds: [row.createdByUserId]
+        })
+      ) {
+        throw new ForbiddenException("当前账号无权查看他人统筹资金入账草稿");
+      }
 
       const contextsByAccountId = await this.loadAccountReversalContexts(
         tx,

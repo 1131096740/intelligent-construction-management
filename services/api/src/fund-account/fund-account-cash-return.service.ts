@@ -1,4 +1,9 @@
 import {
+  canReadDraftRecord,
+  filterVisibleDraftRecords,
+  withDraftOwnerOnlyWhere
+} from "../common/draft-visibility";
+import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
@@ -501,16 +506,25 @@ export class FundAccountCashReturnService {
           : projectFilter
             ? { projectId: projectFilter }
             : {};
-      const rows = await tx.projectCashReturnRegistration.findMany({
-        where: {
-          ...projectWhere,
-          ...(query.attributionScope ? { attributionScope: query.attributionScope } : {}),
-          ...(statusWhere !== undefined ? { status: statusWhere } : {}),
-          ...(query.openingTreatment ? { openingTreatment: query.openingTreatment } : {})
-        },
+      const rawRows = await tx.projectCashReturnRegistration.findMany({
+        where: withDraftOwnerOnlyWhere(
+          {
+            ...projectWhere,
+            ...(query.attributionScope ? { attributionScope: query.attributionScope } : {}),
+            ...(statusWhere !== undefined ? { status: statusWhere } : {}),
+            ...(query.openingTreatment ? { openingTreatment: query.openingTreatment } : {})
+          },
+          actorId,
+          { ownerFields: ["createdByUserId"] }
+        ) as Prisma.ProjectCashReturnRegistrationWhereInput,
         include: CASH_RETURN_DETAIL_INCLUDE,
         orderBy: [{ receivedOn: "desc" }, { createdAt: "desc" }],
         take: 200
+      });
+      const rows = filterVisibleDraftRecords(rawRows, {
+        actorUserId: actorId,
+        getStatus: (row) => row.status,
+        getOwnerUserIds: (row) => [row.createdByUserId]
       });
 
       const treatmentFlags = context.currentConfirmed
@@ -559,6 +573,15 @@ export class FundAccountCashReturnService {
         include: CASH_RETURN_DETAIL_INCLUDE
       });
       if (!row) throw new NotFoundException("项目现金回流记录不存在");
+      if (
+        !canReadDraftRecord({
+          status: row.status,
+          actorUserId: actorId,
+          ownerUserIds: [row.createdByUserId]
+        })
+      ) {
+        throw new ForbiddenException("当前账号无权查看他人项目现金回流草稿");
+      }
       const context = await this.loadPublicCashContext(tx, actorId, roles);
       return this.formatRowView(row, actorId, roles, context);
     });

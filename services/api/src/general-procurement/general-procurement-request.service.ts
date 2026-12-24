@@ -10,7 +10,7 @@ import {
   canWithdrawBeforeFirstApprovalFromLoaded
 } from "../approval/approval-withdrawal-guard";
 import { generalRequestActor, generalRequestCanRead, generalRequestDutyIdentity } from "./general-procurement-request-access";
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional } from "@nestjs/common";
 import { Prisma, type GeneralProcurement } from "@prisma/client";
 import { createHash } from "node:crypto";
 import { GENERAL_PROCUREMENT_CATEGORIES, GENERAL_PROCUREMENT_STATUS_LABELS, normalizeBusinessAmount, normalizeBusinessQuantity, type GeneralProcurementCategory, type GeneralProcurementRequestLine } from "@jiangkong/shared-domain";
@@ -18,6 +18,7 @@ import { PrismaService } from "../database/prisma.service";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { BusinessNumberingService } from "../business-number/business-numbering.service";
 import { AuditService } from "../audit/audit.service";
+import { FileService } from "../file/file.service";
 import { lockMasterDataRow } from "../master-data/master-data-lifecycle";
 import {
   loadGeneralProcurementLinkedClaims,
@@ -25,10 +26,83 @@ import {
 } from "../expense-claim/expense-claim-procurement-links";
 import type { CreateGeneralProcurementDto, GeneralProcurementDraftDto, ReviewGeneralProcurementDto } from "./general-procurement.dto";
 
+export interface ProcurementCloseAttachmentReadModel {
+  id: string;
+  fileId: string;
+  originalName: string;
+  mimeType: string;
+  sizeBytes: string;
+  uploadedByUserId: string;
+  uploadedByName: string;
+  createdAt: string;
+}
+
+export async function loadGeneralProcurementCloseAttachments(
+  tx: Prisma.TransactionClient,
+  procurementId: string
+): Promise<ProcurementCloseAttachmentReadModel[]> {
+  const client = tx as unknown as {
+    generalProcurementCloseAttachment?: {
+      findMany?: (args: {
+        where: { procurementId: string };
+        orderBy: Array<{ sortOrder?: "asc" | "desc"; createdAt?: "asc" | "desc" }>;
+      }) => Promise<
+        Array<{
+          id: string;
+          fileId: string;
+          uploadedByUserId: string;
+          createdAt: Date;
+        }>
+      >;
+    };
+  };
+  if (typeof client.generalProcurementCloseAttachment?.findMany !== "function") {
+    return [];
+  }
+  const rows = await client.generalProcurementCloseAttachment.findMany({
+    where: { procurementId },
+    orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }]
+  });
+  if (!rows.length) return [];
+  const fileIds = [...new Set(rows.map((item) => item.fileId))];
+  const uploaderIds = [...new Set(rows.map((item) => item.uploadedByUserId))];
+  const [files, users] = await Promise.all([
+    typeof tx.fileObject?.findMany === "function"
+      ? tx.fileObject.findMany({
+          where: { id: { in: fileIds } },
+          select: { id: true, originalName: true, mimeType: true, sizeBytes: true }
+        })
+      : Promise.resolve([]),
+    typeof tx.user?.findMany === "function"
+      ? tx.user.findMany({
+          where: { id: { in: uploaderIds } },
+          select: { id: true, name: true }
+        })
+      : Promise.resolve([])
+  ]);
+  const fileById = new Map(files.map((item) => [item.id, item]));
+  const userNameById = new Map(users.map((item) => [item.id, item.name]));
+  return rows.flatMap((row) => {
+    const file = fileById.get(row.fileId);
+    if (!file) return [];
+    return [{
+      id: row.id,
+      fileId: row.fileId,
+      originalName: file.originalName,
+      mimeType: file.mimeType,
+      sizeBytes: file.sizeBytes.toString(),
+      uploadedByUserId: row.uploadedByUserId,
+      uploadedByName: userNameById.get(row.uploadedByUserId) ?? "经办人",
+      createdAt: row.createdAt.toISOString()
+    }];
+  });
+}
+
 @Injectable()
 export class GeneralProcurementRequestService {
   constructor(private readonly prisma: PrismaService, private readonly visibility: ProjectVisibilityService,
-    private readonly numbering: BusinessNumberingService, private readonly audit: AuditService, private readonly auth: AuthService, private readonly notifications: GeneralProcurementRequestNotificationService) {}
+    private readonly numbering: BusinessNumberingService, private readonly audit: AuditService, private readonly auth: AuthService, private readonly notifications: GeneralProcurementRequestNotificationService,
+    @Optional() private readonly files?: FileService) {}
 
   private payload(input: GeneralProcurementDraftDto) {
     if (!input.scope || !["project", "company_daily"].includes(input.scope)) throw new BadRequestException("请选择项目采购或公司日常采购");
@@ -293,8 +367,18 @@ export class GeneralProcurementRequestService {
     return result;
   }
 
-  async close(id: string, actorUserId: string, input: { revision: number; reason?: string }) {
+  async close(id: string, actorUserId: string, input: { revision: number; reason?: string; closeAttachmentFileIds?: string[] }) {
     const reason = input.reason?.trim() || null;
+    const closeAttachmentFileIds = [
+      ...new Set(
+        (input.closeAttachmentFileIds ?? [])
+          .map((item) => item?.trim())
+          .filter((item): item is string => Boolean(item))
+      )
+    ];
+    if (closeAttachmentFileIds.length > 10) {
+      throw new BadRequestException("单次办结最多上传十份附件");
+    }
     return this.prisma.$transaction(async tx => {
       await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "GeneralProcurement" WHERE "id" = ${id} FOR UPDATE`);
       const row = await tx.generalProcurement.findUnique({ where: { id } });
@@ -310,7 +394,15 @@ export class GeneralProcurementRequestService {
         throw new ForbiddenException("只有综合部（综合主管/综合员）、原申请发起人或项目经理可以标记综合采购办结");
       }
       if (row.status === "closed") {
-        return { id: row.id, status: "closed", revision: row.revision, closedAt: row.closedAt };
+        const closeAttachments = await loadGeneralProcurementCloseAttachments(tx, row.id);
+        return {
+          id: row.id,
+          status: "closed",
+          revision: row.revision,
+          closedAt: row.closedAt,
+          closeNote: row.closeNote ?? null,
+          closeAttachments
+        };
       }
       if (row.revision !== input.revision) {
         throw new ConflictException("申请已被更新，请刷新页面后重试");
@@ -340,19 +432,63 @@ export class GeneralProcurementRequestService {
       if (pendingDirectClaims + pendingLinkedClaims > 0) {
         throw new ConflictException("当前仍有审批中的关联付款或报销，请待审批完成后再标记办结");
       }
+      for (const fileId of closeAttachmentFileIds) {
+        const file = this.files
+          ? await this.files.assertFileHasNoBusinessBinding(
+              tx,
+              fileId,
+              undefined,
+              row.projectId
+                ? {
+                    procurementId: row.id,
+                    projectId: row.projectId,
+                    actorUserId,
+                    revision: row.revision
+                  }
+                : undefined
+            )
+          : await tx.fileObject.findUnique({ where: { id: fileId } });
+        if (!file) {
+          throw new NotFoundException("上传的办结附件不存在或已失效");
+        }
+        if (file.uploadedByUserId !== actorUserId) {
+          throw new ForbiddenException("请使用本人上传的办结附件");
+        }
+      }
       const now = new Date();
       const updated = await tx.generalProcurement.update({
         where: { id: row.id },
-        data: { status: "closed", closedAt: now, closedByUserId: actorUserId, revision: { increment: 1 } }
+        data: { status: "closed", closedAt: now, closedByUserId: actorUserId, closeNote: reason, revision: { increment: 1 } }
       });
+      if (
+        closeAttachmentFileIds.length > 0 &&
+        typeof (tx as unknown as { generalProcurementCloseAttachment?: { createMany?: unknown } }).generalProcurementCloseAttachment?.createMany === "function"
+      ) {
+        await tx.generalProcurementCloseAttachment.createMany({
+          data: closeAttachmentFileIds.map((fileId, index) => ({
+            procurementId: row.id,
+            fileId,
+            uploadedByUserId: actorUserId,
+            sortOrder: index + 1
+          }))
+        });
+      }
+      const closeAttachments = await loadGeneralProcurementCloseAttachments(tx, row.id);
       await this.audit.record(tx, {
         actorUserId,
         action: "general_procurement.close",
         businessType: "general_procurement",
         businessId: row.id,
-        metadata: { code: row.code, reason, revision: updated.revision }
+        metadata: { code: row.code, reason, closeAttachmentFileIds, revision: updated.revision }
       });
-      return { id: updated.id, status: updated.status, revision: updated.revision, closedAt: updated.closedAt };
+      return {
+        id: updated.id,
+        status: updated.status,
+        revision: updated.revision,
+        closedAt: updated.closedAt,
+        closeNote: updated.closeNote ?? reason,
+        closeAttachments
+      };
     });
   }
 
@@ -394,27 +530,35 @@ export class GeneralProcurementRequestService {
         : [];
       const userNameById = new Map(actionUsers.map(user => [user.id, user.name]));
       const project = row.projectId ? await tx.project.findUnique({ where: { id: row.projectId }, select: { name: true } }) : null;
-      const [{ claims: linkedClaims }, activeBatch] = await Promise.all([
+      const [{ claims: linkedClaims }, activeBatch, closeAttachments] = await Promise.all([
         loadGeneralProcurementLinkedClaims(tx, row.id),
         typeof tx.actualPurchaseBatch?.findFirst === "function"
           ? tx.actualPurchaseBatch.findFirst({
               where: { kind: "general", procurementId: row.id, status: { not: "voided" } },
               select: { id: true }
             })
-          : Promise.resolve(null)
+          : Promise.resolve(null),
+        loadGeneralProcurementCloseAttachments(tx, row.id)
       ]);
+      const visibleLinkedClaims = linkedClaims.filter(
+        claim => claim.status !== "draft" || claim.handledByUserId === actorUserId
+      );
       const invoiceAttachments = await loadProcurementInvoiceAttachmentsForClaims(
         tx,
-        linkedClaims.map((claim) => ({ id: claim.id, code: claim.code, status: claim.status }))
+        visibleLinkedClaims.map((claim) => ({ id: claim.id, code: claim.code, status: claim.status }))
       );
       const nonTerminalLinkedClaims = linkedClaims.filter(
+        claim => !["rejected", "voided", "withdrawn", "abandoned"].includes(claim.status)
+      );
+      const visibleNonTerminalLinkedClaims = visibleLinkedClaims.filter(
         claim => !["rejected", "voided", "withdrawn", "abandoned"].includes(claim.status)
       );
       // 金额占用汇总严格排除草稿（含退回/撤回重开的草稿），避免再次发起付款时重复累计
       const activeLinkedClaims = nonTerminalLinkedClaims.filter(
         claim => claim.status !== "draft"
       );
-      const draftLinkedClaims = nonTerminalLinkedClaims.filter(
+      // 草稿汇总仅计入当前登录人本人经办的草稿，隔离他人草稿
+      const draftLinkedClaims = visibleNonTerminalLinkedClaims.filter(
         claim => claim.status === "draft"
       );
       const singleLinkedClaims = activeLinkedClaims.filter(
@@ -431,7 +575,7 @@ export class GeneralProcurementRequestService {
       const hasPendingApprovalPayments = activeLinkedClaims.some(
         claim => claim.status === "approval_pending"
       );
-      const mergedReimbursementClaim = nonTerminalLinkedClaims.find(
+      const mergedReimbursementClaim = visibleNonTerminalLinkedClaims.find(
         claim => claim.viaProcurementLink || claim.claimType === "reimbursement"
       );
       const canEdit = row.applicantUserId === actorUserId && ["draft", "returned"].includes(row.status);
@@ -556,6 +700,8 @@ export class GeneralProcurementRequestService {
         statusLabel: GENERAL_PROCUREMENT_STATUS_LABELS[row.status], revision: row.revision,
         closedAt: row.closedAt ?? null,
         closedByName: row.closedByUserId ? userNameById.get(row.closedByUserId) ?? null : null,
+        closeNote: row.closeNote ?? null,
+        closeAttachments,
         canEdit, canSubmit: canEdit,
         canDeleteDraft: row.status === "draft" && row.applicantUserId === actorUserId && !row.approvalInstanceId,
         canAbandon,
@@ -580,13 +726,15 @@ export class GeneralProcurementRequestService {
               linkedProcurementCodes: mergedReimbursementClaim.linkedProcurementCodes,
               isMergedReimbursement: mergedReimbursementClaim.linkedProcurementCount > 1,
               canOpen:
-                canOpenAnyLinkedClaim ||
-                mergedReimbursementClaim.handledByUserId === actorUserId ||
-                mergedReimbursementClaim.applicantUserId === actorUserId
+                mergedReimbursementClaim.status === "draft"
+                  ? mergedReimbursementClaim.handledByUserId === actorUserId
+                  : canOpenAnyLinkedClaim ||
+                    mergedReimbursementClaim.handledByUserId === actorUserId ||
+                    mergedReimbursementClaim.applicantUserId === actorUserId
             }
           : null,
         invoiceAttachments,
-        payments: linkedClaims.map(claim => ({
+        payments: visibleLinkedClaims.map(claim => ({
           id: claim.id,
           code: claim.code,
           claimType: claim.claimType,
@@ -600,9 +748,11 @@ export class GeneralProcurementRequestService {
           isMergedReimbursement: claim.linkedProcurementCount > 1,
           createdAt: claim.createdAt,
           canOpen:
-            canOpenAnyLinkedClaim ||
-            claim.handledByUserId === actorUserId ||
-            claim.applicantUserId === actorUserId,
+            claim.status === "draft"
+              ? claim.handledByUserId === actorUserId
+              : canOpenAnyLinkedClaim ||
+                claim.handledByUserId === actorUserId ||
+                claim.applicantUserId === actorUserId,
           canCancel: false
         })),
         paymentSummary: {

@@ -1,5 +1,5 @@
 import { generalRequestEstimateText } from "./general-procurement-request-facts";
-import { GeneralProcurementRequestService } from "./general-procurement-request.service";
+import { GeneralProcurementRequestService, loadGeneralProcurementCloseAttachments } from "./general-procurement-request.service";
 import { GENERAL_PROCUREMENT_ENTRY_DEFINITION, GENERAL_PROCUREMENT_REQUEST_ENTRY_DEFINITION } from "./general-procurement-entry.definition";
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional } from "@nestjs/common";
 import { Prisma, type GeneralProcurement } from "@prisma/client";
@@ -171,6 +171,13 @@ export class GeneralProcurementService {
       ...(financeGlobal ? [{ requestProtocolVersion: 2 }] : financeProjects.length ? [{ requestProtocolVersion: 2, projectId: { in: financeProjects } }] : []),
       { status: { in: ["archived", "closed"] }, ...(financeGlobal ? {} : { projectId: { in: financeProjects } }) }
     ] };
+    // 草稿与退回草稿严格仅创建人本人可见（含 super_admin 在内无豁免）
+    const draftOwnerGuard: Prisma.GeneralProcurementWhereInput = {
+      OR: [
+        { status: { notIn: ["draft", "returned"] } },
+        { applicantUserId: actorUserId }
+      ]
+    };
     const search = normalized.keyword?.trim() ?? query.search?.trim();
     const [matchedProjects, matchedPayeeClaims, matchedLinkClaims] = search
       ? await Promise.all([
@@ -179,11 +186,16 @@ export class GeneralProcurementService {
             ? this.prisma.expenseClaim.findMany({
                 where: {
                   generalProcurementId: { not: null },
-                  OR: [
-                    { code: { contains: search, mode: "insensitive" } },
-                    { payeeNameSnapshot: { contains: search, mode: "insensitive" } },
-                    { applicantNameSnapshot: { contains: search, mode: "insensitive" } },
-                    { handledByNameSnapshot: { contains: search, mode: "insensitive" } }
+                  AND: [
+                    { OR: [{ status: { not: "draft" } }, { handledByUserId: actorUserId }] },
+                    {
+                      OR: [
+                        { code: { contains: search, mode: "insensitive" } },
+                        { payeeNameSnapshot: { contains: search, mode: "insensitive" } },
+                        { applicantNameSnapshot: { contains: search, mode: "insensitive" } },
+                        { handledByNameSnapshot: { contains: search, mode: "insensitive" } }
+                      ]
+                    }
                   ]
                 },
                 select: { generalProcurementId: true }
@@ -195,11 +207,16 @@ export class GeneralProcurementService {
                   generalProcurementId: { not: null },
                   isActive: true,
                   expenseClaim: {
-                    OR: [
-                      { code: { contains: search, mode: "insensitive" } },
-                      { payeeNameSnapshot: { contains: search, mode: "insensitive" } },
-                      { applicantNameSnapshot: { contains: search, mode: "insensitive" } },
-                      { handledByNameSnapshot: { contains: search, mode: "insensitive" } }
+                    AND: [
+                      { OR: [{ status: { not: "draft" } }, { handledByUserId: actorUserId }] },
+                      {
+                        OR: [
+                          { code: { contains: search, mode: "insensitive" } },
+                          { payeeNameSnapshot: { contains: search, mode: "insensitive" } },
+                          { applicantNameSnapshot: { contains: search, mode: "insensitive" } },
+                          { handledByNameSnapshot: { contains: search, mode: "insensitive" } }
+                        ]
+                      }
                     ]
                   }
                 },
@@ -226,6 +243,7 @@ export class GeneralProcurementService {
     return {
       AND: [
         access,
+        draftOwnerGuard,
         ...(scopeFilter ? [{ scope: scopeFilter }] : []),
         ...(normalized.projectId ? [{ projectId: normalized.projectId }] : []),
         ...statusClause,
@@ -310,6 +328,7 @@ export class GeneralProcurementService {
               code: true,
               claimType: true,
               status: true,
+              handledByUserId: true,
               generalProcurementId: true,
               payeeNameSnapshot: true,
               applicantNameSnapshot: true,
@@ -334,6 +353,7 @@ export class GeneralProcurementService {
                   code: true,
                   claimType: true,
                   status: true,
+                  handledByUserId: true,
                   payeeNameSnapshot: true,
                   applicantNameSnapshot: true,
                   requestedAmountCents: true,
@@ -388,6 +408,7 @@ export class GeneralProcurementService {
       code: string;
       claimType: string;
       status: string;
+      handledByUserId?: string;
       payeeNameSnapshot: string | null;
       applicantNameSnapshot: string;
       requestedAmountCents: bigint;
@@ -415,7 +436,9 @@ export class GeneralProcurementService {
     }
     return rows.map((row) => {
       const batch = batchByProcurementId.get(row.id);
-      const rowClaims = claimsByProcurementId.get(row.id) ?? [];
+      const rowClaims = (claimsByProcurementId.get(row.id) ?? []).filter(
+        (claim) => claim.status !== "draft" || claim.handledByUserId === actorUserId
+      );
       // 台账实际请款额与联单笔数排除草稿及无效态，避免退回重开草稿重复计入
       const effectiveRowClaims = rowClaims.filter(
         (claim) => !["draft", "rejected", "voided", "withdrawn", "abandoned"].includes(claim.status)
@@ -444,9 +467,7 @@ export class GeneralProcurementService {
         ? "当前采购申请状态不可发起垫付报销"
         : batch
           ? "已登记实际采购批次，请走对应批次报销"
-          : rowClaims.length > 0
-            ? `已关联费用单 ${rowClaims[0].code}，不可重复发起垫付报销`
-            : null;
+          : null;
       const canAdvanceReimburse = advanceReimburseBlockedReason === null;
       const activeApproval = activeApprovals.get(row.id) ?? null;
       const latestRejection = latestRejections.get(row.id) ?? null;
@@ -862,27 +883,35 @@ export class GeneralProcurementService {
       const node = nodes?.[current!.currentNodeIndex];
       const identity = node && resolveApprovalReviewIdentity({ node, actorUserId, actorRoleKeys: [...actor.globalRoleKeys, ...actor.projectRoleKeys], actorRoleScopes: actor });
       const archiveFile = row.archiveFileId ? await tx.fileObject.findUnique({ where: { id: row.archiveFileId }, select: { id: true, originalName: true } }) : null;
-      const [{ claims: payments }, activeBatch] = await Promise.all([
+      const [{ claims: payments }, activeBatch, closeAttachments] = await Promise.all([
         loadGeneralProcurementLinkedClaims(tx, id),
         typeof tx.actualPurchaseBatch?.findFirst === "function"
           ? tx.actualPurchaseBatch.findFirst({
               where: { kind: "general", procurementId: id, status: { not: "voided" } },
               select: { id: true }
             })
-          : Promise.resolve(null)
+          : Promise.resolve(null),
+        loadGeneralProcurementCloseAttachments(tx, row.id)
       ]);
+      const visiblePayments = payments.filter(
+        (payment) => payment.status !== "draft" || payment.handledByUserId === actorUserId
+      );
       const invoiceAttachments = await loadProcurementInvoiceAttachmentsForClaims(
         tx,
-        payments.map((payment) => ({ id: payment.id, code: payment.code, status: payment.status }))
+        visiblePayments.map((payment) => ({ id: payment.id, code: payment.code, status: payment.status }))
       );
       const nonTerminalPayments = payments.filter(
+        (payment) => !["rejected", "voided", "withdrawn", "abandoned"].includes(payment.status)
+      );
+      const visibleNonTerminalPayments = visiblePayments.filter(
         (payment) => !["rejected", "voided", "withdrawn", "abandoned"].includes(payment.status)
       );
       // 金额汇总严格排除草稿（含退回/撤回重开的草稿），避免重复计入申请总额
       const activePayments = nonTerminalPayments.filter(
         (payment) => payment.status !== "draft"
       );
-      const draftPayments = nonTerminalPayments.filter(
+      // 草稿汇总仅计入当前登录人本人经办的草稿，隔离他人草稿
+      const draftPayments = visibleNonTerminalPayments.filter(
         (payment) => payment.status === "draft"
       );
       const singlePayments = activePayments.filter((payment) => payment.linkedProcurementCount <= 1);
@@ -938,7 +967,7 @@ export class GeneralProcurementService {
         draftAmountCents: draftAmountCents.toString()
       };
       const hasPendingApprovalPayments = activePayments.some((payment) => payment.status === "approval_pending");
-      const mergedReimbursementClaim = nonTerminalPayments.find(
+      const mergedReimbursementClaim = visibleNonTerminalPayments.find(
         (payment) => payment.viaProcurementLink || payment.claimType === "reimbursement"
       );
       const canEdit = row.applicantUserId === actorUserId && ["draft", "returned"].includes(row.status);
@@ -979,7 +1008,7 @@ export class GeneralProcurementService {
             "finance_director"
           ].includes(role)
         );
-      const mappedPayments = payments.map((payment) => ({
+      const mappedPayments = visiblePayments.map((payment) => ({
         id: payment.id,
         code: payment.code,
         claimType: payment.claimType,
@@ -990,9 +1019,11 @@ export class GeneralProcurementService {
         fundedAmountCents: payment.fundedAmountCents.toString(),
         createdAt: payment.createdAt,
         canOpen:
-          canOpenAnyLinkedClaim ||
-          payment.handledByUserId === actorUserId ||
-          payment.applicantUserId === actorUserId,
+          payment.status === "draft"
+            ? payment.handledByUserId === actorUserId
+            : canOpenAnyLinkedClaim ||
+              payment.handledByUserId === actorUserId ||
+              payment.applicantUserId === actorUserId,
         canCancel:
           !payment.viaProcurementLink &&
           payment.claimType === "incidental_expense" &&
@@ -1006,15 +1037,12 @@ export class GeneralProcurementService {
       }));
       const canRequestPayment =
         row.status === "archived" &&
-        !mergedReimbursementClaim &&
         (row.applicantUserId === actorUserId || isComprehensiveActor);
       const advanceReimburseBlockedReason = row.status !== "archived"
         ? "当前采购申请状态不可发起垫付报销"
         : activeBatch
           ? "已登记实际采购批次，请走对应批次报销"
-          : nonTerminalPayments.length > 0
-            ? `已关联费用单 ${nonTerminalPayments[0].code}，不可重复发起垫付报销`
-            : null;
+          : null;
       const canAdvanceReimburse = advanceReimburseBlockedReason === null;
       const canClose =
         row.status === "archived" &&
@@ -1029,6 +1057,8 @@ export class GeneralProcurementService {
         statusLabel: GENERAL_PROCUREMENT_STATUS_LABELS[row.status], revision: row.revision,
         closedAt: row.closedAt ?? null,
         closedByName: row.closedByUserId ? names.get(row.closedByUserId) ?? null : null,
+        closeNote: row.closeNote ?? null,
+        closeAttachments,
         archive: archiveFile ? { fileId: archiveFile.id, fileName: archiveFile.originalName, note: row.archiveNote, archivedAt: row.archivedAt } : null,
         canDeleteDraft: canEdit && row.status === "draft" && !row.approvalInstanceId && instances.length === 0 && Array.isArray(row.submissions) && row.submissions.length === 0,
         canAbandon,
@@ -1049,9 +1079,11 @@ export class GeneralProcurementService {
               linkedProcurementCodes: mergedReimbursementClaim.linkedProcurementCodes,
               isMergedReimbursement: mergedReimbursementClaim.linkedProcurementCount > 1,
               canOpen:
-                canOpenAnyLinkedClaim ||
-                mergedReimbursementClaim.handledByUserId === actorUserId ||
-                mergedReimbursementClaim.applicantUserId === actorUserId
+                mergedReimbursementClaim.status === "draft"
+                  ? mergedReimbursementClaim.handledByUserId === actorUserId
+                  : canOpenAnyLinkedClaim ||
+                    mergedReimbursementClaim.handledByUserId === actorUserId ||
+                    mergedReimbursementClaim.applicantUserId === actorUserId
             }
           : null,
         invoiceAttachments,

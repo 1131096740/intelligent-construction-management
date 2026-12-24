@@ -18,6 +18,7 @@ import {
   type RoleKey
 } from "@jiangkong/shared-domain";
 import { AuditService } from "../audit/audit.service";
+import { canReadDraftRecord, filterVisibleDraftRecords } from "../common/draft-visibility";
 import { AuthService } from "../auth/auth.service";
 import { prepareDeferredOutOfTxPasswordCheck } from "../auth/password-crypto";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
@@ -177,10 +178,18 @@ export class ProjectOwnerContractService {
           : null;
       const visibleContracts = isSummaryOnly
         ? contracts.filter((contract) => contract.status === "effective" && !contract.voidedAt)
-        : contracts;
+        : filterVisibleDraftRecords(contracts, {
+            actorUserId,
+            getStatus: (contract) => contract.status,
+            getOwnerUserIds: (contract) => [contract.recordedByUserId]
+          });
       const visibleSupplements = isSummaryOnly
         ? supplements.filter((supp) => supp.status === "effective" && !supp.voidedAt)
-        : supplements;
+        : filterVisibleDraftRecords(supplements, {
+            actorUserId,
+            getStatus: (supp) => supp.status,
+            getOwnerUserIds: (supp) => [supp.recordedByUserId]
+          });
       const userIds = collectUserIds(visibleContracts, visibleSupplements);
       const users = userIds.length
         ? await tx.user.findMany({
@@ -319,6 +328,15 @@ export class ProjectOwnerContractService {
     let hasAnyFullReadContract = false;
     let hasAnySummaryOnlyContract = false;
     for (const contract of contracts) {
+      if (
+        !canReadDraftRecord({
+          status: contract.status,
+          actorUserId,
+          ownerUserIds: [contract.recordedByUserId]
+        })
+      ) {
+        continue;
+      }
       const roles = roleMap.get(contract.projectId) ?? [];
       const isFull = hasOwnerContractFullReadRole(roles);
       if (isFull) {
@@ -355,7 +373,11 @@ export class ProjectOwnerContractService {
       const rawSupps = supplementsByContractId.get(contract.id) ?? [];
       const visibleSupps = summaryOnly
         ? rawSupps.filter((s) => s.status === "effective" && !s.voidedAt)
-        : rawSupps;
+        : filterVisibleDraftRecords(rawSupps, {
+            actorUserId,
+            getStatus: (s) => s.status,
+            getOwnerUserIds: (s) => [s.recordedByUserId]
+          });
       return formatOwnerContractItem(
         contract,
         visibleSupps,
@@ -454,6 +476,15 @@ export class ProjectOwnerContractService {
       if (!contract) {
         throw new NotFoundException("业主主合同不存在");
       }
+      if (
+        !canReadDraftRecord({
+          status: contract.status,
+          actorUserId,
+          ownerUserIds: [contract.recordedByUserId]
+        })
+      ) {
+        throw new ForbiddenException("当前账号无权查看该业主主合同");
+      }
       const contractingMode: ProjectContractingMode =
         project.contractingMode === "self_operated" ||
         project.contractingMode === "external_construction_enterprise" ||
@@ -471,7 +502,11 @@ export class ProjectOwnerContractService {
       }
       const visibleSupplements = isSummaryOnly
         ? supplements.filter((s) => s.status === "effective" && !s.voidedAt)
-        : supplements;
+        : filterVisibleDraftRecords(supplements, {
+            actorUserId,
+            getStatus: (s) => s.status,
+            getOwnerUserIds: (s) => [s.recordedByUserId]
+          });
       const userIds = collectUserIds([contract], visibleSupplements);
       const users = userIds.length
         ? await tx.user.findMany({

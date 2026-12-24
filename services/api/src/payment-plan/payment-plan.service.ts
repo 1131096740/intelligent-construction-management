@@ -8,6 +8,7 @@ import {
   Optional
 } from "@nestjs/common";
 import { Prisma, type PaymentPlan, type PaymentPlanItem, type PaymentRequest } from "@prisma/client";
+import { canReadDraftRecord, withDraftOwnerOnlyWhere } from "../common/draft-visibility";
 import {
   canPerform,
   chinaDateOnly,
@@ -316,7 +317,7 @@ export class PaymentPlanService {
     const keyword = optionalTrimmed(query.keyword);
     const mineOnly = query.mineOnly === "true";
 
-    const where: Prisma.PaymentPlanWhereInput = {
+    const baseWhere: Prisma.PaymentPlanWhereInput = {
       ...(requestedProjectId
         ? { projectId: requestedProjectId }
         : visibleProjectIds !== null
@@ -337,6 +338,11 @@ export class PaymentPlanService {
           }
         : {})
     };
+    const where = withDraftOwnerOnlyWhere(
+      baseWhere as Record<string, unknown>,
+      actorUserId,
+      { ownerFields: ["createdByUserId", "submittedByUserId"] }
+    ) as Prisma.PaymentPlanWhereInput;
 
     const [total, rows] = await Promise.all([
       this.prisma.paymentPlan.count({ where }),
@@ -411,6 +417,16 @@ export class PaymentPlanService {
       visibleProjectIds === null || visibleProjectIds.includes(plan.projectId);
     const isCreatorOrSubmitter =
       plan.createdByUserId === actorUserId || plan.submittedByUserId === actorUserId;
+
+    if (
+      !canReadDraftRecord({
+        status: plan.status,
+        actorUserId,
+        ownerUserIds: [plan.createdByUserId, plan.submittedByUserId]
+      })
+    ) {
+      throw new ForbiddenException("当前账号无权查看该项目资金计划表");
+    }
 
     if (
       !isCreatorOrSubmitter &&

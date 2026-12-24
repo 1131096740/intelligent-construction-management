@@ -1,4 +1,9 @@
 import {
+  canReadDraftRecord,
+  filterVisibleDraftRecords,
+  withDraftOwnerOnlyWhere
+} from "../common/draft-visibility";
+import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
@@ -296,21 +301,30 @@ export class NonOperatingIncomeService {
             ? { projectId: projectFilter }
             : {};
 
-      const rows = await tx.nonOperatingIncomeRegistration.findMany({
-        where: {
-          ...(accountIdFilter ? { accountId: accountIdFilter } : {}),
-          ...projectWhere,
-          ...(statusWhere !== undefined ? { status: statusWhere } : {}),
-          ...(query.openingTreatment
-            ? { openingTreatment: query.openingTreatment }
-            : {}),
-          ...(query.incomeCategory
-            ? { incomeCategory: query.incomeCategory }
-            : {})
-        },
+      const rawRows = await tx.nonOperatingIncomeRegistration.findMany({
+        where: withDraftOwnerOnlyWhere(
+          {
+            ...(accountIdFilter ? { accountId: accountIdFilter } : {}),
+            ...projectWhere,
+            ...(statusWhere !== undefined ? { status: statusWhere } : {}),
+            ...(query.openingTreatment
+              ? { openingTreatment: query.openingTreatment }
+              : {}),
+            ...(query.incomeCategory
+              ? { incomeCategory: query.incomeCategory }
+              : {})
+          },
+          actorId,
+          { ownerFields: ["createdByUserId"] }
+        ) as Prisma.NonOperatingIncomeRegistrationWhereInput,
         include: NON_OPERATING_INCOME_DETAIL_INCLUDE,
         orderBy: [{ receivedOn: "desc" }, { createdAt: "desc" }],
         take: 200
+      });
+      const rows = filterVisibleDraftRecords(rawRows, {
+        actorUserId: actorId,
+        getStatus: (row) => row.status,
+        getOwnerUserIds: (row) => [row.createdByUserId]
       });
 
       const accountIds = [...new Set(rows.map((row) => row.accountId))];
@@ -348,6 +362,15 @@ export class NonOperatingIncomeService {
         include: NON_OPERATING_INCOME_DETAIL_INCLUDE
       });
       if (!row) throw new NotFoundException("营业外收入记录不存在");
+      if (
+        !canReadDraftRecord({
+          status: row.status,
+          actorUserId: actorId,
+          ownerUserIds: [row.createdByUserId]
+        })
+      ) {
+        throw new ForbiddenException("当前账号无权查看他人营业外收入草稿");
+      }
 
       const contextsByAccountId = await this.loadAccountReversalContexts(
         tx,

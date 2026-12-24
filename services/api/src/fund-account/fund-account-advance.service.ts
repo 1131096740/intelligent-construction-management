@@ -1,4 +1,9 @@
 import {
+  canReadDraftRecord,
+  filterVisibleDraftRecords,
+  withDraftOwnerOnlyWhere
+} from "../common/draft-visibility";
+import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
@@ -262,17 +267,26 @@ export class FundAccountAdvanceService {
             : query.status)
         : (includeReversed ? undefined : { not: "reversed" });
 
-      const rows = await tx.registeredFundAdvanceReceipt.findMany({
-        where: {
-          ...(accountIdFilter ? { accountId: accountIdFilter } : {}),
-          ...(query.projectId?.trim() ? { projectId: query.projectId.trim() } : {}),
-          ...(statusWhere !== undefined ? { status: statusWhere } : {}),
-          ...(query.openingTreatment ? { openingTreatment: query.openingTreatment } : {}),
-          ...(includeCompanyOwned ? {} : { companyOwned: null })
-        },
+      const rawRows = await tx.registeredFundAdvanceReceipt.findMany({
+        where: withDraftOwnerOnlyWhere(
+          {
+            ...(accountIdFilter ? { accountId: accountIdFilter } : {}),
+            ...(query.projectId?.trim() ? { projectId: query.projectId.trim() } : {}),
+            ...(statusWhere !== undefined ? { status: statusWhere } : {}),
+            ...(query.openingTreatment ? { openingTreatment: query.openingTreatment } : {}),
+            ...(includeCompanyOwned ? {} : { companyOwned: null })
+          },
+          actorId,
+          { ownerFields: ["createdByUserId"] }
+        ) as Prisma.RegisteredFundAdvanceReceiptWhereInput,
         include: ADVANCE_DETAIL_INCLUDE,
         orderBy: [{ receivedOn: "desc" }, { createdAt: "desc" }],
         take: 200
+      });
+      const rows = filterVisibleDraftRecords(rawRows, {
+        actorUserId: actorId,
+        getStatus: (row) => row.status,
+        getOwnerUserIds: (row) => [row.createdByUserId]
       });
 
       const accountIds = [...new Set(rows.map(row => row.accountId))];
@@ -309,6 +323,15 @@ export class FundAccountAdvanceService {
         include: ADVANCE_DETAIL_INCLUDE
       });
       if (!row) throw new NotFoundException("垫资/借款记录不存在");
+      if (
+        !canReadDraftRecord({
+          status: row.status,
+          actorUserId: actorId,
+          ownerUserIds: [row.createdByUserId]
+        })
+      ) {
+        throw new ForbiddenException("当前账号无权查看他人垫资/借款草稿");
+      }
 
       const [contextsByAccountId, activeReturnSourceIds] = await Promise.all([
         this.loadAccountReversalContexts(tx, [row.accountId], actorId, roles),

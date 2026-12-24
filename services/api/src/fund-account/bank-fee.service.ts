@@ -1,4 +1,9 @@
 import {
+  canReadDraftRecord,
+  filterVisibleDraftRecords,
+  withDraftOwnerOnlyWhere
+} from "../common/draft-visibility";
+import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
@@ -394,11 +399,20 @@ export class BankFeeService {
           : {})
       };
 
-      const rows = await tx.bankFeeRegistration.findMany({
-        where,
+      const rawRows = await tx.bankFeeRegistration.findMany({
+        where: withDraftOwnerOnlyWhere(
+          where as Record<string, unknown>,
+          actorId,
+          { ownerFields: ["createdByUserId"] }
+        ) as Prisma.BankFeeRegistrationWhereInput,
         include: BANK_FEE_DETAIL_INCLUDE,
         orderBy: [{ occurredOn: "desc" }, { createdAt: "desc" }],
         take: 500
+      });
+      const rows = filterVisibleDraftRecords(rawRows, {
+        actorUserId: actorId,
+        getStatus: (row) => row.status,
+        getOwnerUserIds: (row) => [row.createdByUserId]
       });
 
       const contexts = await this.loadAccountReversalContexts(
@@ -514,7 +528,9 @@ export class BankFeeService {
         throw new ForbiddenException("当前账号无权查看公司银行手续费详情");
       }
 
-      return this.loadFormattedDetail(tx, id, actorId, roles);
+      return this.loadFormattedDetail(tx, id, actorId, roles, {
+        enforceDraftOwnerOnly: true
+      });
     });
   }
 
@@ -2136,7 +2152,8 @@ export class BankFeeService {
     tx: Tx,
     id: string,
     actorId: string,
-    roles: readonly RoleKey[]
+    roles: readonly RoleKey[],
+    options?: { enforceDraftOwnerOnly?: boolean }
   ) {
     const row = await tx.bankFeeRegistration.findUnique({
       where: { id },
@@ -2144,6 +2161,16 @@ export class BankFeeService {
     });
     if (!row) {
       throw new NotFoundException("所选银行手续费记录不存在");
+    }
+    if (
+      options?.enforceDraftOwnerOnly &&
+      !canReadDraftRecord({
+        status: row.status,
+        actorUserId: actorId,
+        ownerUserIds: [row.createdByUserId]
+      })
+    ) {
+      throw new ForbiddenException("当前账号无权查看他人银行手续费草稿");
     }
     const [contexts, projectNames] = await Promise.all([
       this.loadAccountReversalContexts(tx, [row.accountId]),

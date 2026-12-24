@@ -1,4 +1,9 @@
 import {
+  canReadDraftRecord,
+  filterVisibleDraftRecords,
+  withDraftOwnerOnlyWhere
+} from "../common/draft-visibility";
+import {
   buildContributorKey,
   chinaDateOnly,
   normalizeBusinessAmount,
@@ -415,10 +420,19 @@ export class PrincipalRepaymentBackfillService {
           : {})
       };
 
-      const rows = await tx.principalRepaymentBackfillRecord.findMany({
-        where,
+      const rawRows = await tx.principalRepaymentBackfillRecord.findMany({
+        where: withDraftOwnerOnlyWhere(
+          where as Record<string, unknown>,
+          actorId,
+          { ownerFields: ["createdByUserId"] }
+        ) as Prisma.PrincipalRepaymentBackfillRecordWhereInput,
         include: DETAIL_INCLUDE,
         orderBy: [{ createdAt: "desc" }]
+      });
+      const rows = filterVisibleDraftRecords(rawRows, {
+        actorUserId: actorId,
+        getStatus: (row) => row.status,
+        getOwnerUserIds: (row) => [row.createdByUserId]
       });
 
       const accountIds = [...new Set(rows.flatMap((row) => (row.accountId ? [row.accountId] : [])))];
@@ -457,6 +471,15 @@ export class PrincipalRepaymentBackfillService {
         include: DETAIL_INCLUDE
       });
       if (!row) throw new NotFoundException("已归还本金补录记录不存在");
+      if (
+        !canReadDraftRecord({
+          status: row.status,
+          actorUserId: actorId,
+          ownerUserIds: [row.createdByUserId]
+        })
+      ) {
+        throw new ForbiddenException("当前账号无权查看他人已归还本金补录草稿");
+      }
 
       const [contextsByAccountId, snapshot] = await Promise.all([
         row.accountId ? this.loadAccountReversalContexts(tx, [row.accountId], actorId, roles) : Promise.resolve(new Map()),

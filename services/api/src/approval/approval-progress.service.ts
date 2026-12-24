@@ -1819,7 +1819,8 @@ export class ApprovalProgressService {
     if ("handledByUserId" in business && typeof business.handledByUserId === "string") participants.add(business.handledByUserId);
     if (actorId !== null && parallelGeneral && "applicantUserId" in business && typeof business.applicantUserId === "string") {
       const actor = await generalRequestActor(db as Prisma.TransactionClient, new ProjectVisibilityService(this.prisma), actorId, projectId);
-      if (generalRequestCanRead({ applicantUserId: business.applicantUserId }, actor)) participants.add(actorId);
+      const businessStatus = "status" in business && typeof business.status === "string" ? business.status : undefined;
+      if (generalRequestCanRead({ applicantUserId: business.applicantUserId, status: businessStatus }, actor)) participants.add(actorId);
     }
     const isGlobalRemindLeader =
       actorId !== null &&

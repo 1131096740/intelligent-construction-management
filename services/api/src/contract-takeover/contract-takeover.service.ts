@@ -10,6 +10,11 @@ import {
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import {
+  canReadDraftRecord,
+  filterVisibleDraftRecords,
+  withDraftOwnerOnlyWhere
+} from "../common/draft-visibility";
+import {
   CONTRACT_TAKEOVER_PERFORMANCE_STATUSES,
   chinaDateOnly,
   normalizeTaxRatePercent
@@ -2860,10 +2865,26 @@ export class ContractTakeoverService {
   }
 
   async list(projectId: string, actorUserId?: string) {
-    const takeovers = await this.prisma.contractTakeover.findMany({
-      where: { projectId, takeoverStatus: { not: "abandoned" } },
+    const baseWhere: Prisma.ContractTakeoverWhereInput = {
+      projectId,
+      takeoverStatus: { not: "abandoned" }
+    };
+    const rawTakeovers = await this.prisma.contractTakeover.findMany({
+      where: actorUserId
+        ? (withDraftOwnerOnlyWhere(baseWhere as Record<string, unknown>, actorUserId, {
+            statusField: "takeoverStatus",
+            ownerFields: ["createdByUserId"]
+          }) as Prisma.ContractTakeoverWhereInput)
+        : baseWhere,
       orderBy: { createdAt: "desc" }
     });
+    const takeovers = actorUserId
+      ? filterVisibleDraftRecords(rawTakeovers, {
+          actorUserId,
+          getStatus: (row) => row.takeoverStatus,
+          getOwnerUserIds: (row) => [row.createdByUserId]
+        })
+      : rawTakeovers;
 
     return this.toReadModels(this.prisma, takeovers, actorUserId);
   }
@@ -3036,6 +3057,16 @@ export class ContractTakeoverService {
 
   async detail(projectId: string, takeoverId: string, actorUserId?: string) {
     const takeover = await this.getProjectTakeover(this.prisma, projectId, takeoverId);
+    if (
+      actorUserId &&
+      !canReadDraftRecord({
+        status: takeover.takeoverStatus,
+        actorUserId,
+        ownerUserIds: [takeover.createdByUserId]
+      })
+    ) {
+      throw new ForbiddenException("当前账号无权查看他人历史合同接管草稿");
+    }
     return this.toReadModelFromDatabase(this.prisma, takeover, actorUserId);
   }
 

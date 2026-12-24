@@ -2,6 +2,11 @@ import { PAYMENT_TEXT_AGREEMENT_BASIS } from "../payment/payment-text-agreement"
 import {readLegacyTransferDebt,transferRepaymentUsage} from "../company-transfer/company-transfer-legacy";
 import { lockMasterDataRow } from "../master-data/master-data-lifecycle";
 import { createHash, randomUUID } from "node:crypto";
+import {
+  canReadDraftRecord,
+  draftOwnerOnlyWhere,
+  filterVisibleDraftRecords
+} from "../common/draft-visibility";
 
 import {
   BadRequestException,
@@ -307,7 +312,14 @@ export class FundMovementService {
   async list(actorUserId: string) {
     const actorRoles = await this.assertGlobalFinanceReader(actorUserId);
     const isWriter = actorRoles.includes("finance_staff") || actorRoles.includes("finance_director");
-    const rows = await this.prisma.fundMovement.findMany({
+    const rawRows = await this.prisma.fundMovement.findMany({
+      ...(isWriter
+        ? {}
+        : {
+            where: draftOwnerOnlyWhere(actorUserId, {
+              ownerFields: ["createdByUserId"]
+            }) as Prisma.FundMovementWhereInput
+          }),
       orderBy: [{ createdAt: "desc" }, { id: "asc" }],
       take: 100,
       select: {
@@ -343,6 +355,12 @@ export class FundMovementService {
           }
         }
       }
+    });
+    const rows = filterVisibleDraftRecords(rawRows, {
+      actorUserId,
+      getStatus: (row) => row.status,
+      getOwnerUserIds: (row) => [row.createdByUserId],
+      allowOverride: isWriter
     });
     const [displayById, lifecycleById] = await Promise.all([
       this.enrichMovementDisplayFields(rows),
@@ -388,6 +406,16 @@ export class FundMovementService {
       }
     });
     if (!row) throw new NotFoundException("资金移动不存在");
+    if (
+      !canReadDraftRecord({
+        status: row.status,
+        actorUserId,
+        ownerUserIds: [row.createdByUserId],
+        allowOverride: isWriter
+      })
+    ) {
+      throw new ForbiddenException("当前账号无权查看他人资金移动草稿");
+    }
     const [displayById, lifecycleById] = await Promise.all([
       this.enrichMovementDisplayFields([row]),
       this.loadMovementLifecycleAudits([row.id])

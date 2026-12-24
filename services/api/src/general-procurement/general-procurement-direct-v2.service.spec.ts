@@ -804,7 +804,22 @@ describe("GeneralProcurement direct V2 payment, advance reimbursement, closure, 
       {} as never
     );
 
-    const detail = await service.detail("gp-v1-cancel", "dir-1");
+    // 严格草稿隔离：综合部主管看不到他人（emp-1）未提交的关联草稿
+    const directorDetail = await service.detail("gp-v1-cancel", "dir-1");
+    expect(directorDetail.payments).toEqual([]);
+    expect(directorDetail.canCancelPayment).toBe(false);
+
+    // 草稿经办人本人（emp-1）可见自己的关联草稿，且仅直付草稿允许撤销、报销草稿不允许
+    (detailPrisma.user as { findUnique: jest.Mock }).findUnique.mockResolvedValue({
+      id: "emp-1",
+      name: "张员工",
+      isActive: true
+    });
+    visibility.effectiveRoleScopesInTransaction.mockResolvedValue({
+      globalRoleKeys: ["comprehensive_staff"],
+      projectRoleKeys: []
+    });
+    const detail = await service.detail("gp-v1-cancel", "emp-1");
     expect(detail.payments).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ id: "claim-reimb-1", claimType: "reimbursement", canCancel: false }),
@@ -815,10 +830,14 @@ describe("GeneralProcurement direct V2 payment, advance reimbursement, closure, 
 
     // When only reimbursement draft exists, canCancelPayment is false
     (detailPrisma.expenseClaim as { findMany: jest.Mock }).findMany.mockResolvedValueOnce([reimbursementClaim]);
-    const detailReimbOnly = await service.detail("gp-v1-cancel", "dir-1");
+    const detailReimbOnly = await service.detail("gp-v1-cancel", "emp-1");
     expect(detailReimbOnly.canCancelPayment).toBe(false);
 
     // Direct call to cancelPayment on a reimbursement draft is rejected with ConflictException
+    visibility.effectiveRoleScopesInTransaction.mockResolvedValue({
+      globalRoleKeys: ["comprehensive_director"],
+      projectRoleKeys: []
+    });
     const tx = {
       $queryRaw: jest.fn().mockResolvedValue([{ id: "locked" }]),
       generalProcurement: { findUnique: jest.fn().mockResolvedValue(baseRow) },

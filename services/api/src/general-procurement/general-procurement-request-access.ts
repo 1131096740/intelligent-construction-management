@@ -29,7 +29,10 @@ export async function generalRequestActor(tx: Prisma.TransactionClient, visibili
     projectRoleKeys: isSuperAdmin ? ([] as RoleKey[]) : scopes.projectRoleKeys
   };
 }
-export function generalRequestCanRead(row: Pick<GeneralProcurement, "applicantUserId">, actor: Awaited<ReturnType<typeof generalRequestActor>>) {
+export function generalRequestCanRead(row: Pick<GeneralProcurement, "applicantUserId"> & { status?: string }, actor: Awaited<ReturnType<typeof generalRequestActor>>) {
+  if (row.status && ["draft", "returned"].includes(row.status)) {
+    return row.applicantUserId === actor.id;
+  }
   return row.applicantUserId === actor.id ||
     actor.globalRoleKeys.some(role => [
       "chairman",

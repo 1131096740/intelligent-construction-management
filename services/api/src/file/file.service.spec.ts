@@ -10486,5 +10486,151 @@ describe("FileService", () => {
         makeSvc(missingClaimTx).assertCanDownloadApprovalFormByBusiness("expense_claim", "biz-missing", "u-comprehensive_staff")
       ).rejects.toThrow("当前账号无权下载该报销审批单");
     });
+
+    it("restricts draft expense claim attachments strictly to handledByUserId (blocking proxy applicant, finance, chairman, and former approvers) and allows GeneralProcurementCloseAttachment downloads for authorized readers", async () => {
+      const makeDraftAttachmentTx = (options: {
+        claimStatus: string;
+        actorGlobalRoles?: string[];
+        participated?: boolean;
+      }) => {
+        const tx: Record<string, unknown> = {
+          fileObject: {
+            findUnique: jest.fn().mockResolvedValue({
+              id: "draft-att-file-1",
+              uploadedByUserId: "comp-handler",
+              storageStatus: "active",
+              mimeType: "image/jpeg"
+            })
+          },
+          expenseClaimAttachment: {
+            findFirst: jest.fn().mockResolvedValue({
+              id: "att-1",
+              expenseClaimId: "claim-proxy-1",
+              attachedByUserId: "comp-handler",
+              fileId: "draft-att-file-1"
+            })
+          },
+          expenseClaim: {
+            findUnique: jest.fn().mockResolvedValue({
+              id: "claim-proxy-1",
+              status: options.claimStatus,
+              linkedProcurementKind: null,
+              projectId: "proj-1",
+              applicantUserId: "emp-applicant",
+              handledByUserId: "comp-handler",
+              approvalInstanceId: "inst-1"
+            })
+          },
+          approvalActionLog: {
+            findFirst: jest.fn().mockResolvedValue(options.participated ? { id: "act-1" } : null)
+          },
+          userPosition: {
+            findMany: jest.fn().mockResolvedValue(
+              (options.actorGlobalRoles ?? []).map((key) => ({ positionId: `pos-${key}` }))
+            )
+          },
+          position: {
+            findMany: jest.fn().mockResolvedValue(
+              (options.actorGlobalRoles ?? []).map((key) => ({ id: `pos-${key}`, key }))
+            )
+          },
+          projectMember: { findMany: jest.fn().mockResolvedValue([]) },
+          contractGeneratedDocument: { findMany: jest.fn().mockResolvedValue([]) },
+          expenseAttachmentBinding: () => [{ expenseClaimId: "claim-proxy-1", attachedByUserId: "comp-handler", removedAt: null }],
+          $queryRaw: jest.fn().mockResolvedValue([])
+        };
+        const svc = new FileService(
+          { $transaction: jest.fn(async (cb: (client: unknown) => unknown) => cb(legacyFileTransaction(tx))) } as unknown as PrismaService,
+          audit as never,
+          storage as never
+        );
+        return { svc, tx: legacyFileTransaction(tx) };
+      };
+
+      // Draft proxy claim: ONLY handledByUserId ("comp-handler") can download
+      const handlerHarness = makeDraftAttachmentTx({ claimStatus: "draft" });
+      await expect(
+        handlerHarness.svc.assertCanDownloadFile(handlerHarness.tx as never, "draft-att-file-1", "comp-handler")
+      ).resolves.toBeDefined();
+
+      // Draft proxy claim: actual applicant ("emp-applicant") denied before submit
+      const applicantDraftHarness = makeDraftAttachmentTx({ claimStatus: "draft" });
+      await expect(
+        applicantDraftHarness.svc.assertCanDownloadFile(applicantDraftHarness.tx as never, "draft-att-file-1", "emp-applicant")
+      ).rejects.toThrow("当前账号无权下载该费用附件");
+
+      // Draft claim: finance_director & former approver denied
+      const financeDraftHarness = makeDraftAttachmentTx({
+        claimStatus: "draft",
+        actorGlobalRoles: ["finance_director"],
+        participated: true
+      });
+      await expect(
+        financeDraftHarness.svc.assertCanDownloadFile(financeDraftHarness.tx as never, "draft-att-file-1", "fin-dir")
+      ).rejects.toThrow("当前账号无权下载该费用附件");
+
+      // Submitted claim: actual applicant CAN download
+      const applicantSubmittedHarness = makeDraftAttachmentTx({ claimStatus: "approval_pending" });
+      await expect(
+        applicantSubmittedHarness.svc.assertCanDownloadFile(applicantSubmittedHarness.tx as never, "draft-att-file-1", "emp-applicant")
+      ).resolves.toBeDefined();
+
+      // GeneralProcurementCloseAttachment download: authorized V2 reader allowed, outsider denied
+      const makeCloseAttTx = (globalRoles: string[]) => {
+        const tx: Record<string, unknown> = {
+          fileObject: {
+            findUnique: jest.fn().mockResolvedValue({
+              id: "gp-close-file-1",
+              uploadedByUserId: "comp-dir",
+              storageStatus: "active",
+              mimeType: "image/jpeg"
+            })
+          },
+          generalProcurementCloseAttachment: {
+            findFirst: jest.fn().mockResolvedValue({
+              procurementId: "gp-v2-closed",
+              uploadedByUserId: "comp-dir"
+            })
+          },
+          generalProcurement: {
+            findFirst: jest.fn().mockResolvedValue(null),
+            findUnique: jest.fn().mockResolvedValue({
+              id: "gp-v2-closed",
+              projectId: null,
+              applicantUserId: "gp-applicant",
+              requestProtocolVersion: 2,
+              status: "closed"
+            })
+          },
+          user: {
+            findUnique: jest.fn().mockResolvedValue({ id: "reader-1", name: "读者", isActive: true })
+          },
+          userPosition: {
+            findMany: jest.fn().mockResolvedValue(globalRoles.map((key) => ({ positionId: `pos-${key}` })))
+          },
+          position: {
+            findMany: jest.fn().mockResolvedValue(globalRoles.map((key) => ({ id: `pos-${key}`, key })))
+          },
+          contractGeneratedDocument: { findMany: jest.fn().mockResolvedValue([]) },
+          $queryRaw: jest.fn().mockResolvedValue([])
+        };
+        const svc = new FileService(
+          { $transaction: jest.fn(async (cb: (client: unknown) => unknown) => cb(legacyFileTransaction(tx))) } as unknown as PrismaService,
+          audit as never,
+          storage as never
+        );
+        return { svc, tx: legacyFileTransaction(tx) };
+      };
+
+      const financeClose = makeCloseAttTx(["finance_director"]);
+      await expect(
+        financeClose.svc.assertCanDownloadFile(financeClose.tx as never, "gp-close-file-1", "reader-1")
+      ).resolves.toBeDefined();
+
+      const outsiderClose = makeCloseAttTx(["employee"]);
+      await expect(
+        outsiderClose.svc.assertCanDownloadFile(outsiderClose.tx as never, "gp-close-file-1", "reader-1")
+      ).rejects.toThrow("当前账号无权下载该采购办结附件");
+    });
   });
 });

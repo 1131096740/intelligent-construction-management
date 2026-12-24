@@ -214,6 +214,12 @@ export class SpotProcurementAccessService {
         })
       : [];
 
+    const procurementById = new Map(
+      procurements.map((procurement) => [procurement.id, procurement])
+    );
+    const isDraftProcurementStatus = (status: string | null | undefined) =>
+      status === "draft";
+
     const allowedIds = new Set<string>();
     for (const procurement of procurements) {
       if (
@@ -224,7 +230,14 @@ export class SpotProcurementAccessService {
       }
     }
     for (const version of versions) {
-      if (version.handlerUserId === actorUserId) {
+      const procurement = procurementById.get(version.procurementId);
+      if (
+        version.handlerUserId === actorUserId &&
+        procurement &&
+        (!isDraftProcurementStatus(procurement.status) ||
+          procurement.applicantUserId === actorUserId ||
+          procurement.handlerUserId === actorUserId)
+      ) {
         allowedIds.add(version.procurementId);
       }
     }
@@ -238,7 +251,10 @@ export class SpotProcurementAccessService {
       const procurementId = approval
         ? procurementIdByVersionId.get(approval.businessId)
         : undefined;
-      if (procurementId) allowedIds.add(procurementId);
+      const procurement = procurementId ? procurementById.get(procurementId) : undefined;
+      if (procurement && !isDraftProcurementStatus(procurement.status)) {
+        allowedIds.add(procurement.id);
+      }
     }
 
     const requiredRolesByProcurementId = new Map<string, Set<RoleKey>>();
@@ -266,7 +282,8 @@ export class SpotProcurementAccessService {
     );
     for (const [projectId, roles] of effectiveRolesByProjectId) effectiveRolesByProjectId.set(projectId, await currentSpotMaterialRoleKeys(client, actorUserId, roles));
     for (const procurement of procurements) {
-      const isNonDraft = Boolean(procurement.status) && procurement.status !== "draft";
+      const isDraft = isDraftProcurementStatus(procurement.status);
+      const isNonDraft = Boolean(procurement.status) && !isDraft;
       const effectiveRoles = effectiveRolesByProjectId.get(procurement.projectId) ?? [];
       const projectScopedRoles = projectRolesByProjectId.get(procurement.projectId) ?? [];
       if (isNonDraft && hasGlobalProcurementOversight) {
@@ -287,6 +304,7 @@ export class SpotProcurementAccessService {
         effectiveRoles.some(role => role === "material_staff" || role === "material_director")) allowedIds.add(procurement.id);
       const requiredRoles = requiredRolesByProcurementId.get(procurement.id);
       if (
+        !isDraft &&
         requiredRoles?.size &&
         effectiveRoles.some((roleKey) =>
           requiredRoles.has(roleKey)
@@ -462,50 +480,70 @@ export class SpotProcurementAccessService {
         })
       : [];
 
+    const paymentById = new Map(
+      validPayments.map((payment) => [payment.id, payment])
+    );
+    const isDraftPaymentStatus = (status: string | null | undefined) =>
+      status === "draft";
+
     const allowedIds = new Set<string>();
     for (const payment of validPayments) {
       const procurement = procurementById.get(payment.procurementId)!;
+      const isDraft = isDraftPaymentStatus(payment.status);
       if (
-        procurement.applicantUserId === actorUserId ||
-        procurement.handlerUserId === actorUserId ||
         payment.handlerUserId === actorUserId ||
-        payment.invalidatedByUserId === actorUserId
+        (!isDraft && (
+          procurement.applicantUserId === actorUserId ||
+          procurement.handlerUserId === actorUserId ||
+          payment.invalidatedByUserId === actorUserId
+        ))
       ) {
         allowedIds.add(payment.id);
       }
     }
     for (const execution of executions) {
+      const payment = paymentById.get(execution.paymentId);
       if (
-        execution.executedByUserId === actorUserId ||
-        execution.voidedByUserId === actorUserId
+        payment &&
+        !isDraftPaymentStatus(payment.status) &&
+        (execution.executedByUserId === actorUserId ||
+          execution.voidedByUserId === actorUserId)
       ) {
         allowedIds.add(execution.paymentId);
       }
     }
     for (const reservation of reservations) {
+      const payment = paymentById.get(reservation.paymentId);
       if (
-        reservation.reservedByUserId === actorUserId ||
-        reservation.executedByUserId === actorUserId ||
-        reservation.releasedByUserId === actorUserId
+        payment &&
+        !isDraftPaymentStatus(payment.status) &&
+        (reservation.reservedByUserId === actorUserId ||
+          reservation.executedByUserId === actorUserId ||
+          reservation.releasedByUserId === actorUserId)
       ) {
         allowedIds.add(reservation.paymentId);
       }
     }
     for (const entry of balanceEntries) {
-      if (entry.paymentId && entry.actorUserId === actorUserId) {
-        allowedIds.add(entry.paymentId);
+      const payment = entry.paymentId ? paymentById.get(entry.paymentId) : undefined;
+      if (payment && !isDraftPaymentStatus(payment.status) && entry.actorUserId === actorUserId) {
+        allowedIds.add(payment.id);
       }
     }
     for (const refund of refunds) {
-      if (refund.paymentId && refund.recordedByUserId === actorUserId) {
-        allowedIds.add(refund.paymentId);
+      const payment = refund.paymentId ? paymentById.get(refund.paymentId) : undefined;
+      if (payment && !isDraftPaymentStatus(payment.status) && refund.recordedByUserId === actorUserId) {
+        allowedIds.add(payment.id);
       }
     }
 
     const approvalById = new Map(approvals.map((approval) => [approval.id, approval]));
     for (const action of actions) {
       const approval = approvalById.get(action.approvalInstanceId);
-      if (approval) allowedIds.add(approval.businessId);
+      const payment = approval ? paymentById.get(approval.businessId) : undefined;
+      if (payment && !isDraftPaymentStatus(payment.status)) {
+        allowedIds.add(payment.id);
+      }
     }
 
     const requiredRolesByPaymentId = new Map<string, Set<RoleKey>>();
@@ -557,7 +595,8 @@ export class SpotProcurementAccessService {
     );
     const hasGlobalFinanceStaff = globalRoleKeys.includes("finance_staff");
     for (const payment of validPayments) {
-      const isNonDraft = Boolean(payment.status) && payment.status !== "draft";
+      const isDraft = isDraftPaymentStatus(payment.status);
+      const isNonDraft = Boolean(payment.status) && !isDraft;
       const effectiveRoles = effectiveRolesByProjectId.get(payment.projectId) ?? [];
       const projectScopedRoles = projectRolesByProjectId.get(payment.projectId) ?? [];
       if (isNonDraft && hasGlobalPaymentOversight) {
@@ -572,6 +611,7 @@ export class SpotProcurementAccessService {
         allowedIds.add(payment.id);
       }
       if (
+        !isDraft &&
         payment.draftOrigin === "direct_v2" &&
         (effectiveRoles.includes("material_director") ||
           projectScopedRoles.includes("material_staff"))
@@ -580,6 +620,7 @@ export class SpotProcurementAccessService {
       }
       const requiredRoles = requiredRolesByPaymentId.get(payment.id);
       if (
+        !isDraft &&
         requiredRoles?.size &&
         effectiveRoles.some((roleKey) =>
           requiredRoles.has(roleKey)
@@ -596,11 +637,11 @@ export class SpotProcurementAccessService {
         allowedIds.add(payment.id);
       }
       const latestApproval = latestApprovalByBusinessId.get(payment.id);
+      // 草稿期严格仅经办人本人可见；出纳付款方式核定在提交进入待审（node 0）后开放
       const payerTaskStageIsOpen =
-        payment.status === "draft" ||
-        (payment.status === "approval_pending" &&
-          latestApproval?.status === "approval_pending" &&
-          latestApproval.currentNodeIndex === 0);
+        payment.status === "approval_pending" &&
+        latestApproval?.status === "approval_pending" &&
+        latestApproval.currentNodeIndex === 0;
       if (
         canFinanceStaffAct &&
         payerTaskStageIsOpen &&
@@ -611,7 +652,7 @@ export class SpotProcurementAccessService {
       ) {
         allowedIds.add(payment.id);
       }
-      if (canFinanceStaffAct && refundOwnerPaymentIds.has(payment.id)) {
+      if (!isDraft && canFinanceStaffAct && refundOwnerPaymentIds.has(payment.id)) {
         allowedIds.add(payment.id);
       }
     }
@@ -1009,6 +1050,21 @@ export class SpotProcurementAccessService {
             select: { paymentId: true }
           })
         : [];
+    const closeAttachmentModel = client as unknown as {
+      spotProcurementCloseAttachment?: {
+        findMany?: (input: {
+          where: { fileId: string };
+          select: { procurementId: true; uploadedByUserId: true };
+        }) => Promise<Array<{ procurementId: string; uploadedByUserId: string }>>;
+      };
+    };
+    const closeAttachmentBindings =
+      typeof closeAttachmentModel.spotProcurementCloseAttachment?.findMany === "function"
+        ? await closeAttachmentModel.spotProcurementCloseAttachment.findMany({
+            where: { fileId },
+            select: { procurementId: true, uploadedByUserId: true }
+          })
+        : [];
     const executionVoucherExecutions = executionVoucherIds.length
       ? await client.spotProcurementPaymentExecution.findMany({
           where: { id: { in: executionVoucherIds } },
@@ -1049,6 +1105,7 @@ export class SpotProcurementAccessService {
 
     const bound =
       attachmentBindings.length > 0 ||
+      closeAttachmentBindings.length > 0 ||
       directPaymentBindings.length > 0 ||
       paymentAttachmentBindings.length > 0 ||
       voucherBindings.length > 0 ||
@@ -1103,6 +1160,7 @@ export class SpotProcurementAccessService {
     if (evidenceBindings.length > 0) {
       const hasOtherSpotBinding =
         attachmentBindings.length > 0 ||
+        closeAttachmentBindings.length > 0 ||
         directPaymentBindings.length > 0 ||
         paymentAttachmentBindings.length > 0 ||
         voucherBindings.length > 0 ||
@@ -1144,6 +1202,7 @@ export class SpotProcurementAccessService {
 
     const hasNonPdfBusinessBinding =
       attachmentBindings.length > 0 ||
+      closeAttachmentBindings.length > 0 ||
       directPaymentBindings.length > 0 ||
       paymentAttachmentBindings.length > 0 ||
       voucherBindings.length > 0 ||
@@ -1171,6 +1230,35 @@ export class SpotProcurementAccessService {
         actorUserId,
         receiptPdfBindings[0]
       );
+    }
+
+    if (closeAttachmentBindings.length > 0) {
+      if (
+        closeAttachmentBindings.length !== 1 ||
+        attachmentBindings.length > 0 ||
+        directPaymentBindings.length > 0 ||
+        paymentAttachmentBindings.length > 0 ||
+        voucherBindings.length > 0 ||
+        paymentInvoiceBindings.length > 0 ||
+        archivePaymentBindings.length > 0 ||
+        refundBindings.length > 0 ||
+        pdfBindings.length > 0 ||
+        receiptPhotoBindings.length > 0
+      ) {
+        return "denied";
+      }
+      const closeBinding = closeAttachmentBindings[0];
+      if (closeBinding.uploadedByUserId === actorUserId) {
+        return "allowed";
+      }
+      const accessibleProcurementIds = await this.accessibleProcurementIds(
+        [closeBinding.procurementId],
+        actorUserId,
+        client
+      );
+      return accessibleProcurementIds.has(closeBinding.procurementId)
+        ? "allowed"
+        : "denied";
     }
 
     if (refundBindings.length > 0) {

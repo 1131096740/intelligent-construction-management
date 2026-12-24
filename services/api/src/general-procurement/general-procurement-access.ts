@@ -13,6 +13,9 @@ export function canReadGeneralProcurement(
   row: { applicantUserId: string; status: string },
   actor: { id: string; globalRoleKeys: RoleKey[]; projectRoleKeys: RoleKey[] }
 ) {
+  if (["draft", "returned"].includes(row.status)) {
+    return row.applicantUserId === actor.id;
+  }
   return row.applicantUserId === actor.id ||
     actor.globalRoleKeys.some((role) => ["chairman", "general_manager", "deputy_general_manager", "comprehensive_director", "comprehensive_staff", "super_admin"].includes(role)) ||
     actor.projectRoleKeys.some((role) => ["project_manager", "comprehensive_director", "comprehensive_staff"].includes(role)) ||

@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { filterVisibleDraftRecords } from "../common/draft-visibility";
 
 import {
   BadRequestException,
@@ -196,7 +197,7 @@ export class ClearingService {
 
   async list(actorUserId: string, projectId?: string) {
     await this.assertDirectAction(actorUserId, "clearing.read");
-    const rows = await this.prisma.clearingCase.findMany({
+    const rawRows = await this.prisma.clearingCase.findMany({
       where: projectId ? { projectId: requiredText(projectId, "项目不能为空") } : undefined,
       orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
       include: {
@@ -212,6 +213,28 @@ export class ClearingService {
         }
       }
     });
+    const rows = rawRows
+      .map((row) => {
+        if (!Array.isArray(row.events)) {
+          return { row, hadEventsBeforeFilter: false };
+        }
+        const visibleEvents = filterVisibleDraftRecords(row.events, {
+          actorUserId,
+          getStatus: (event) => event.workflowStatus,
+          getOwnerUserIds: (event) => [event.createdByUserId]
+        });
+        return {
+          row: { ...row, events: visibleEvents },
+          hadEventsBeforeFilter: row.events.length > 0
+        };
+      })
+      .filter(
+        ({ row, hadEventsBeforeFilter }) =>
+          !hadEventsBeforeFilter ||
+          (Array.isArray(row.events) && row.events.length > 0) ||
+          row.createdByUserId === actorUserId
+      )
+      .map(({ row }) => row);
     const userIds = [
       ...new Set(
         rows.flatMap((row) => [
@@ -291,11 +314,28 @@ export class ClearingService {
       }
     });
     if (!row) throw new NotFoundException("清算事项不存在，请刷新后重试");
+    const visibleEvents = Array.isArray(row.events)
+      ? filterVisibleDraftRecords(row.events, {
+          actorUserId,
+          getStatus: (event) => event.workflowStatus,
+          getOwnerUserIds: (event) => [event.createdByUserId]
+        })
+      : row.events;
+    if (
+      Array.isArray(row.events) &&
+      row.events.length > 0 &&
+      Array.isArray(visibleEvents) &&
+      visibleEvents.length === 0 &&
+      row.createdByUserId !== actorUserId
+    ) {
+      throw new ForbiddenException("当前账号无权查看他人清算事项草稿");
+    }
+    const scopedRow = Array.isArray(row.events) ? { ...row, events: visibleEvents } : row;
     const userIds = [
       ...new Set(
         [
-          row.createdByUserId,
-          ...(Array.isArray(row.events) ? row.events.map((event) => event.createdByUserId) : [])
+          scopedRow.createdByUserId,
+          ...(Array.isArray(scopedRow.events) ? scopedRow.events.map((event) => event.createdByUserId) : [])
         ].filter((id): id is string => typeof id === "string" && id.length > 0)
       )
     ];
@@ -320,11 +360,11 @@ export class ClearingService {
       return null;
     };
     return jsonSafe(
-      Array.isArray(row.events)
+      Array.isArray(scopedRow.events)
         ? {
-            ...row,
-            handlerName: userNameById.get(row.createdByUserId) ?? null,
-            events: row.events.map((event) => ({
+            ...scopedRow,
+            handlerName: userNameById.get(scopedRow.createdByUserId) ?? null,
+            events: scopedRow.events.map((event) => ({
               ...event,
               handlerName: userNameById.get(event.createdByUserId) ?? null,
               businessReason: extractLatestReason(event.versions),

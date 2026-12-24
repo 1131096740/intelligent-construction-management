@@ -1,6 +1,10 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional, ServiceUnavailableException } from "@nestjs/common";
 import { normalizeBusinessAmount, requiredPastChinaDate, sumBusinessAmounts, type RoleKey } from "@jiangkong/shared-domain";
 import { Prisma } from "@prisma/client";
+import {
+  draftOwnerOnlyWhere,
+  filterVisibleDraftRecords
+} from "../common/draft-visibility";
 import { createHash } from "node:crypto";
 import { AuditService } from "../audit/audit.service";
 import { CompanyRoleResolverService } from "../auth/company-role-resolver.service";
@@ -33,9 +37,17 @@ export class FundAccountTransferService {
   async list(actorId: string) {
     return this.transaction(async tx => {
       const roles = await this.authorize(tx, actorId, [...CASH, ...FINANCE, "finance_accountant", "chairman", "general_manager", "deputy_general_manager"]);
-      const rows = await tx.registeredFundTransfer.findMany({
+      const rawRows = await tx.registeredFundTransfer.findMany({
+        where: draftOwnerOnlyWhere(actorId, {
+          ownerFields: ["createdByUserId"]
+        }) as Prisma.RegisteredFundTransferWhereInput,
         include: { sourceAccount: true, destinationAccount: true, lines: true, actions: { orderBy: { revision: "asc" } } },
         orderBy: { createdAt: "desc" }
+      });
+      const rows = filterVisibleDraftRecords(rawRows, {
+        actorUserId: actorId,
+        getStatus: (row) => row.status,
+        getOwnerUserIds: (row) => [row.createdByUserId]
       });
       const cashAccount = await tx.registeredFundAccount.findUnique({ where: { scopeKey: "public_cash" }, select: { id: true } });
       const cashAccess = await fundTransferCashAccess(tx, actorId, cashAccount?.id ?? null);

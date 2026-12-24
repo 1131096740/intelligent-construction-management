@@ -1,4 +1,9 @@
 import {
+  canReadDraftRecord,
+  filterVisibleDraftRecords,
+  withDraftOwnerOnlyWhere
+} from "../common/draft-visibility";
+import {
   buildEmployeeLoanBorrowerKey,
   chinaDateOnly,
   normalizeExternalLoanBorrowerName,
@@ -2415,14 +2420,25 @@ export class OfflinePaidBackfillService {
         throw new ForbiddenException("当前岗位无权查看线下已付补录单据");
       }
 
-      const rows = await tx.offlinePaidBackfillRecord.findMany({
-        where: {
-          ...(query.status ? { status: query.status } : {}),
-          ...(query.scopeKey ? { scopeKey: query.scopeKey } : {}),
-          ...(query.projectId ? { projectId: query.projectId } : {}),
-          ...(query.businessType ? { businessType: query.businessType } : {})
-        },
+      const draftStatuses = ["draft", "returned"] as const;
+      const rawRows = await tx.offlinePaidBackfillRecord.findMany({
+        where: withDraftOwnerOnlyWhere(
+          {
+            ...(query.status ? { status: query.status } : {}),
+            ...(query.scopeKey ? { scopeKey: query.scopeKey } : {}),
+            ...(query.projectId ? { projectId: query.projectId } : {}),
+            ...(query.businessType ? { businessType: query.businessType } : {})
+          },
+          actorUserId,
+          { draftStatuses, ownerFields: ["createdByUserId"] }
+        ) as Prisma.OfflinePaidBackfillRecordWhereInput,
         orderBy: [{ createdAt: "desc" }]
+      });
+      const rows = filterVisibleDraftRecords(rawRows, {
+        actorUserId,
+        getStatus: (row) => row.status,
+        getOwnerUserIds: (row) => [row.createdByUserId],
+        draftStatuses
       });
 
       const keyword = query.keyword?.trim().toLowerCase() ?? "";
@@ -2509,7 +2525,9 @@ export class OfflinePaidBackfillService {
       if (!actorRoles.some(role => OFFLINE_BACKFILL_READ_ROLES.includes(role))) {
         throw new ForbiddenException("当前岗位无权查看线下已付补录单据");
       }
-      return this.loadDetailView(tx, id, actorUserId, actorRoles);
+      return this.loadDetailView(tx, id, actorUserId, actorRoles, {
+        enforceDraftOwnerOnly: true
+      });
     });
   }
 
@@ -2517,13 +2535,25 @@ export class OfflinePaidBackfillService {
     tx: Prisma.TransactionClient,
     id: string,
     actorUserId: string,
-    actorRoles: readonly RoleKey[]
+    actorRoles: readonly RoleKey[],
+    options?: { enforceDraftOwnerOnly?: boolean }
   ) {
     const row = await tx.offlinePaidBackfillRecord.findUnique({
       where: { id },
       include: { allocations: true }
     });
     if (!row) throw new NotFoundException("线下补录单据不存在");
+    if (
+      options?.enforceDraftOwnerOnly &&
+      !canReadDraftRecord({
+        status: row.status,
+        actorUserId,
+        ownerUserIds: [row.createdByUserId],
+        draftStatuses: ["draft", "returned"]
+      })
+    ) {
+      throw new ForbiddenException("当前账号无权查看他人线下补录草稿或退回单据");
+    }
 
     const fileIds = [row.approvalProofFileId, row.paymentVoucherFileId, row.invoiceFileId, row.repaymentVoucherFileId]
       .filter((fid): fid is string => Boolean(fid));

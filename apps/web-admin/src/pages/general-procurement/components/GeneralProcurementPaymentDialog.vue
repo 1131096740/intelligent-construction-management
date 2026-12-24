@@ -202,7 +202,7 @@ const existingDraftReminder = computed(() => {
     parseSafeCents(refSummary.draftAmountCents) > 0n
       ? `（草稿金额合计 ${formatCentsDisplay(refSummary.draftAmountCents)}，不计入已申请总额）`
       : "";
-  return `本综合采购单下当前有 ${refSummary.draftTotalCount} 笔未提交或已退回草稿${draftAmountPart}，建议先核对或编辑已有草稿，避免重复发起。`;
+  return `您在本综合采购单下当前有 ${refSummary.draftTotalCount} 笔未提交或已退回草稿${draftAmountPart}，建议先核对或编辑已有草稿，避免重复发起。`;
 });
 
 function resolveDefaultPaymentSubjectChoice(detail: Pick<ProcurementDetail, "projectId">): string {

@@ -9,6 +9,11 @@ import {
 import { createHash, randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import {
+  canReadDraftRecord,
+  filterVisibleDraftRecords,
+  withDraftOwnerOnlyWhere
+} from "../common/draft-visibility";
+import {
   canPerform,
   chinaDateOnly,
   normalizeTemporaryAdvanceCounterpartyName,
@@ -467,8 +472,13 @@ export class TemporaryContractAdvanceService {
 
     const targetProjectIds = projectFilter ? [projectFilter] : readableProjectIds;
     const orderBy = temporaryAdvanceListOrderBy(query.sort);
-    const rows = await this.prisma.temporaryContractAdvance.findMany({
-      where: { projectId: { in: targetProjectIds } },
+    const draftStatuses = ["draft", "returned_for_revision"] as const;
+    const rawRows = await this.prisma.temporaryContractAdvance.findMany({
+      where: withDraftOwnerOnlyWhere(
+        { projectId: { in: targetProjectIds } },
+        actorUserId,
+        { draftStatuses, ownerFields: ["applicantUserId"] }
+      ) as Prisma.TemporaryContractAdvanceWhereInput,
       include: {
         expenseConversions: {
           where: { status: "approval_pending" },
@@ -477,6 +487,12 @@ export class TemporaryContractAdvanceService {
       },
       orderBy,
       take
+    });
+    const rows = filterVisibleDraftRecords(rawRows, {
+      actorUserId,
+      getStatus: (item) => item.status,
+      getOwnerUserIds: (item) => [item.applicantUserId],
+      draftStatuses
     });
 
     const projectIds = [...new Set(rows.map((row) => row.projectId))];
@@ -711,6 +727,21 @@ export class TemporaryContractAdvanceService {
     if (!canPerform("temporary_contract_advance.read", actorRoles)) {
       throw new ForbiddenException("当前账号没有查看该待补合同暂付款单据的权限");
     }
+    if (
+      !canReadDraftRecord({
+        status: row.status,
+        actorUserId,
+        ownerUserIds: [row.applicantUserId],
+        draftStatuses: ["draft", "returned_for_revision"]
+      })
+    ) {
+      throw new ForbiddenException("当前账号没有查看该待补合同暂付款单据的权限");
+    }
+    row.expenseConversions = filterVisibleDraftRecords(row.expenseConversions, {
+      actorUserId,
+      getStatus: (conv) => conv.status,
+      getOwnerUserIds: (conv) => [conv.requestedByUserId]
+    });
 
     const fileIds = Array.from(
       new Set([

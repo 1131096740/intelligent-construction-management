@@ -7,7 +7,12 @@ import { toastError, toastSuccess, toastWarning } from "../../lib/feedback-toast
 import { useAuthStore } from "../../auth/auth.store";
 import { formatUnknownApiError } from "../../api/error-message";
 import { APPROVAL_SUBMIT_SMS_DIGEST_HINT } from "../../lib/duty-sms-status";
-import { createDebouncedRecoverySaver, localBusinessForm } from "../../lib/local-business-form";
+import {
+  createDebouncedRecoverySaver,
+  isLocalBusinessFormConflictError,
+  LocalBusinessFormConflictError,
+  localBusinessForm
+} from "../../lib/local-business-form";
 import {
   attachExpenseClaimAttachment,
   createExpenseClaim,
@@ -493,6 +498,7 @@ function removeUploadedAttachment(fileId: string) {
 }
 
 const recoveryMessage = ref("");
+const recoveryConflict = ref(false);
 const submissionUncertain = ref(false);
 let recovery: ReturnType<typeof localBusinessForm<{ form: typeof form; submissionUncertain: boolean }>> | undefined;
 let recoveryReady = false;
@@ -500,6 +506,25 @@ let creationRequestStarted = false;
 let recoveryOwner = "";
 let optionsLoadGeneration = 0;
 let hydratingOptions = false;
+
+function resolveExpenseCreateRecoveryScene(params: {
+  generalIds: string[];
+  spotIds: string[];
+  batchId: string;
+}): string {
+  if (params.generalIds.length > 0) {
+    const normalized = [...new Set(params.generalIds)].sort().join(",");
+    return `expense-create:gp:${normalized}`;
+  }
+  if (params.spotIds.length > 0) {
+    const normalized = [...new Set(params.spotIds)].sort().join(",");
+    return `expense-create:sp:${normalized}`;
+  }
+  if (params.batchId) {
+    return `expense-create:batch:${params.batchId}`;
+  }
+  return "expense-create";
+}
 
 function formDigest() {
   return JSON.stringify(form);
@@ -514,12 +539,38 @@ function writeRecoveryNow() {
   if (!recoveryReady || !recovery) return false;
   try {
     recovery.save({ form, submissionUncertain: submissionUncertain.value });
+    recoveryConflict.value = false;
     recoveryMessage.value = "填写已按当前账号自动暂存在本机，尚未提交审批。";
     return true;
-  } catch {
-    recoveryMessage.value = "本机暂存未成功，请保留当前页面并检查浏览器存储。";
+  } catch (saveError) {
+    if (isLocalBusinessFormConflictError(saveError)) {
+      recoveryConflict.value = true;
+      recoveryMessage.value =
+        "检测到另一页面已更新过本机暂存，当前填写与已上传附件均保留完好。请核对原页面，或点击下方按钮确认以当前页面继续保存。";
+    } else {
+      recoveryMessage.value = "本机暂存未成功，请保留当前页面并检查浏览器存储。";
+    }
     return false;
   }
+}
+
+function adoptCurrentRecovery() {
+  if (!recovery || saving.value) return;
+  try {
+    recovery.takeover({ form, submissionUncertain: submissionUncertain.value });
+    recoveryConflict.value = false;
+    error.value = "";
+    recoveryMessage.value = "已忽略旧暂存并以当前页面继续暂存，现在可以正常保存或提交。";
+  } catch {
+    recoveryMessage.value = "本机暂存未成功，请保留当前页面并检查浏览器存储。";
+  }
+}
+
+function unlockUncertainSubmission() {
+  if (saving.value) return;
+  submissionUncertain.value = false;
+  error.value = "";
+  persistRecovery();
 }
 
 const recoverySaver = createDebouncedRecoverySaver(writeRecoveryNow, 350);
@@ -1053,7 +1104,7 @@ async function loadOptions() {
       initialFormDigest = formDigest();
       return;
     }
-    const queryClaimType = parseQueryClaimType(route.query.type);
+    const queryClaimType = parseQueryClaimType(route.query.type ?? route.query.claimType);
     resetForm(queryClaimType ?? "reimbursement");
     const queryProjectId = typeof route.query.projectId === "string" ? route.query.projectId.trim() : "";
     const queryScope = typeof route.query.scope === "string" ? route.query.scope.trim() : "";
@@ -1074,9 +1125,15 @@ async function loadOptions() {
       form.paymentSubjectChoice = "pending";
     }
     recoveryMessage.value = "";
+    recoveryConflict.value = false;
     submissionUncertain.value = false;
+    const recoveryScene = resolveExpenseCreateRecoveryScene({
+      generalIds: queryGeneralIds,
+      spotIds: querySpotIds,
+      batchId: queryBatchId
+    });
     if (owner && !launchedFromContext) {
-      recovery = localBusinessForm(localStorage, owner, "expense-create");
+      recovery = localBusinessForm(localStorage, owner, recoveryScene);
       try {
         const saved = recovery.restore();
         if (saved) {
@@ -1156,7 +1213,12 @@ async function loadOptions() {
         recoveryMessage.value = "无法读取本机暂存，请保留原页面并检查浏览器存储。";
       }
     } else if (owner) {
-      recovery = localBusinessForm(localStorage, owner, "expense-create");
+      recovery = localBusinessForm(localStorage, owner, recoveryScene);
+      try {
+        recovery.syncRevision();
+      } catch {
+        recoveryMessage.value = "无法读取本机暂存，请保留原页面并检查浏览器存储。";
+      }
     }
     await nextTick();
     hydratingOptions = false;
@@ -1970,6 +2032,11 @@ async function save(submitImmediately = false) {
       submissionUncertain.value = true;
       if (!persistRecovery()) {
         submissionUncertain.value = false;
+        if (recoveryConflict.value) {
+          throw new LocalBusinessFormConflictError(
+            "另一页面已更新这份草稿，当前没有重复提交。请核对原页面，或点击上方「忽略旧暂存，以当前页面继续保存」后再试。"
+          );
+        }
         throw new Error("本机暂存失败，本次尚未提交。请保留当前页面并检查浏览器存储。");
       }
       const result = await createExpenseClaimWithCapability(payload());
@@ -2006,10 +2073,21 @@ async function save(submitImmediately = false) {
     bypassLeaveGuard = true;
     await router.replace(`/费用与报销/${encodeURIComponent(claim.id)}`);
   } catch (requestError) {
-    const status = (requestError as { status?: number }).status;
-    if (!creationRequestStarted || (status && status >= 400 && status < 500)) {
+    if (isLocalBusinessFormConflictError(requestError)) {
+      recoveryConflict.value = true;
       submissionUncertain.value = false;
-      persistRecovery();
+    } else {
+      const status = (requestError as { status?: number }).status;
+      const isExplicitServerRejection =
+        typeof status === "number" &&
+        status >= 400 &&
+        status !== 502 &&
+        status !== 503 &&
+        status !== 504;
+      if (!creationRequestStarted || isExplicitServerRejection) {
+        submissionUncertain.value = false;
+        persistRecovery();
+      }
     }
     const apiMessage = formatUnknownApiError(requestError, "创建费用申请失败");
     scrollToValidationError(apiMessage, "error");
@@ -2134,20 +2212,68 @@ onBeforeUnmount(() => {
       >
         {{ recoveryMessage }}
       </p>
-      <t-alert
-        v-if="!isEditMode && submissionUncertain && !saving"
-        theme="warning"
-        message="上次保存结果待核对。请先返回工作台，在“我的草稿”查找这次申请，确认前不要重复创建。"
-      />
-      <t-popconfirm
-        v-if="!isEditMode && submissionUncertain && !saving"
-        content="确认已核对系统中的草稿？结束本次填写不会撤回或删除系统记录；下一份申请需要重新填写。"
-        @confirm="finishRecovery"
+      <div
+        v-if="!isEditMode && recoveryConflict && !saving"
+        class="expense-claim-create__recovery-actions"
       >
-        <t-button variant="outline">
-          已核对记录，结束本次填写
-        </t-button>
-      </t-popconfirm>
+        <t-alert
+          theme="warning"
+          message="另一页面更新了本机暂存，当前表单填写和已上传附件仍完整保留。确认无需保留旧暂存后，可以当前页面继续保存。"
+        />
+        <t-popconfirm
+          content="确认忽略旧的本机暂存，以当前页面的填写内容和附件继续保存？此操作不会影响已提交到系统的单据。"
+          :confirm-btn="{ content: '确认以当前页面继续', theme: 'primary' }"
+          cancel-btn="取消"
+          @confirm="adoptCurrentRecovery"
+        >
+          <t-button
+            size="small"
+            theme="warning"
+            variant="outline"
+          >
+            忽略旧暂存，以当前页面继续保存
+          </t-button>
+        </t-popconfirm>
+      </div>
+      <div
+        v-if="!isEditMode && submissionUncertain && !saving"
+        class="expense-claim-create__recovery-actions"
+      >
+        <t-alert
+          theme="warning"
+          message="上次保存因网络或网关响应超时暂未确认结果。请先在“费用与报销工作台 → 我的草稿”核对是否已生成单据；如确认未生成，可点击解锁继续提交。"
+        />
+        <t-space
+          size="small"
+          break-line
+        >
+          <t-popconfirm
+            content="确认已在工作台核对未生成重复单据，解锁当前页面并继续保存或提交？"
+            :confirm-btn="{ content: '确认解锁继续', theme: 'primary' }"
+            cancel-btn="暂不解锁"
+            @confirm="unlockUncertainSubmission"
+          >
+            <t-button
+              size="small"
+              theme="primary"
+              variant="outline"
+            >
+              已核对未重复建单，解锁继续提交
+            </t-button>
+          </t-popconfirm>
+          <t-popconfirm
+            content="确认已核对系统中的草稿？结束本次填写不会撤回或删除系统记录；下一份申请需要重新填写。"
+            @confirm="finishRecovery"
+          >
+            <t-button
+              size="small"
+              variant="outline"
+            >
+              已核对记录，结束本次填写
+            </t-button>
+          </t-popconfirm>
+        </t-space>
+      </div>
       <div
         v-if="error"
         ref="errorAlertRef"
@@ -2889,6 +3015,12 @@ onBeforeUnmount(() => {
   border: var(--jg-border-width-base) solid var(--jg-color-border);
   border-radius: var(--jg-radius-panel);
   background: var(--jg-color-bg-surface);
+}
+
+.expense-claim-create__recovery-actions {
+  display: grid;
+  justify-items: start;
+  gap: var(--jg-space-sm);
 }
 
 .expense-claim-create__card-title {

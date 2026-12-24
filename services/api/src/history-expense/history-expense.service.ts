@@ -6,6 +6,11 @@ import {
   NotFoundException
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
+import {
+  canReadDraftRecord,
+  filterVisibleDraftRecords,
+  withDraftOwnerOnlyWhere
+} from "../common/draft-visibility";
 import { randomUUID } from "node:crypto";
 import { canPerform, chinaDateOnly, chinaDateTimeInput, type BusinessAction } from "@jiangkong/shared-domain";
 import { AuditService } from "../audit/audit.service";
@@ -346,10 +351,19 @@ export class HistoryExpenseService {
 
   async list(projectId: string, actorUserId: string) {
     await this.roles(projectId, actorUserId);
-    const batches = await this.prisma.operatingTakeoverBatch.findMany({
-      where: { projectId, sceneKeys: { array_contains: [HISTORY_EXPENSE_SCENE_KEY] } },
+    const rawBatches = await this.prisma.operatingTakeoverBatch.findMany({
+      where: withDraftOwnerOnlyWhere(
+        { projectId, sceneKeys: { array_contains: [HISTORY_EXPENSE_SCENE_KEY] } },
+        actorUserId,
+        { ownerFields: ["createdByUserId"] }
+      ) as Prisma.OperatingTakeoverBatchWhereInput,
       orderBy: { createdAt: "desc" },
       include: { rows: { select: { reviewStatus: true, generatedFactId: true } }, activation: true }
+    });
+    const batches = filterVisibleDraftRecords(rawBatches, {
+      actorUserId,
+      getStatus: (batch) => batch.status,
+      getOwnerUserIds: (batch) => [batch.createdByUserId]
     });
     return batches.map((batch) => ({
       id: batch.id,
@@ -376,6 +390,15 @@ export class HistoryExpenseService {
       }
     });
     if (!batch) throw new NotFoundException("历史费用批次不存在，请刷新后重试");
+    if (
+      !canReadDraftRecord({
+        status: batch.status,
+        actorUserId,
+        ownerUserIds: [batch.createdByUserId]
+      })
+    ) {
+      throw new ForbiddenException("当前账号无权查看他人历史费用草稿批次");
+    }
     const rows = batch.rows.map((row) => this.serializeRow(row));
     const summary = summarizeHistoryExpenseRows(
       rows.map((row) => ({

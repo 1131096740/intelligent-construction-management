@@ -10,6 +10,7 @@ import {
   NotFoundException
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
+import { filterVisibleDraftRecords } from "../common/draft-visibility";
 import {
   ACTION_REQUIRED_ROLES,
   PROJECT_FUND_DISPUTE_TRANSITION_ACTIONS,
@@ -143,7 +144,7 @@ export class ProjectFundDisputeService {
         projectId,
         "project_fund_dispute.read"
       );
-      const disputes = await tx.projectFundDispute.findMany({
+      const rawDisputes = await tx.projectFundDispute.findMany({
         where: {
           projectId,
           ...(query.disputeId ? { id: query.disputeId } : {})
@@ -156,6 +157,25 @@ export class ProjectFundDisputeService {
         },
         orderBy: [{ updatedAt: "desc" }, { id: "desc" }]
       });
+      const disputes = rawDisputes
+        .map((dispute) => {
+          const visibleEntries = filterVisibleDraftRecords(dispute.entries, {
+            actorUserId: actor.userId,
+            getStatus: (entry) => entry.status,
+            getOwnerUserIds: (entry) => [entry.preparedByUserId]
+          });
+          return {
+            ...dispute,
+            hadEntriesBeforeFilter: dispute.entries.length > 0,
+            entries: visibleEntries
+          };
+        })
+        .filter(
+          (dispute) =>
+            !dispute.hadEntriesBeforeFilter ||
+            dispute.entries.length > 0 ||
+            dispute.createdByUserId === actor.userId
+        );
       const draftEntryIds = disputes.flatMap((dispute) =>
         dispute.entries
           .filter((entry) => entry.status === "draft" && entry.preparedByUserId === actor.userId)

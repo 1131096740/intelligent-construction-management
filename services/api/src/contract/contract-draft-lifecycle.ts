@@ -4,14 +4,12 @@ import type {
   ContractLifecycleCapabilities,
   ContractLifecycleStage
 } from "@jiangkong/shared-domain";
-import {
-  CONTRACT_DRAFT_PRIVATE_READ_ROLES
-} from "@jiangkong/shared-domain";
 import type {
   ContractVersionStatus,
   DraftLedgerView,
   RoleKey
 } from "@jiangkong/shared-domain";
+import { canReadContractDraftAsDirector } from "../common/draft-visibility";
 
 export type ContractDraftLifecycleStatus =
   | ContractVersionStatus
@@ -617,11 +615,10 @@ export function projectContractDraftLifecycleViews<
   const latestDraftLifecycle = latestVisible
     ? lifecycleByVersion.get(latestVisible.id)
     : undefined;
-  // Unsubmitted drafts are private to the owner; contract directors and
-  // super admins may inspect any of them through the my_drafts view.
-  const canReadOthersUnsubmittedDraft = actorRoleKeys.some((roleKey) =>
-    CONTRACT_DRAFT_PRIVATE_READ_ROLES.has(roleKey)
-  );
+  // Drafts (both unsubmitted and returned editable) are private to the owner;
+  // only contract_director may inspect them for supervision (never super_admin).
+  const canReadOthersContractDraft =
+    canReadContractDraftAsDirector(actorRoleKeys);
   const matches: Record<DraftLedgerView, boolean> = {
     formal_ledger: Boolean(latest && !contract.voidedAt && latestFormal),
     my_drafts: Boolean(
@@ -630,7 +627,7 @@ export function projectContractDraftLifecycleViews<
       latestDraftLifecycle?.contractLifecycleStage === "unsubmitted_draft" &&
       (
         contract.ownerUserId === actorUserId ||
-        (contract.ownerUserId != null && canReadOthersUnsubmittedDraft)
+        (contract.ownerUserId != null && canReadOthersContractDraft)
       )
     ),
     returned_for_revision: Boolean(
@@ -638,7 +635,10 @@ export function projectContractDraftLifecycleViews<
       latestVisible &&
       latestVisible.status === "draft" &&
       latestDraftLifecycle?.contractLifecycleStage === "returned_editable" &&
-      (contract.ownerUserId === actorUserId || actorRoleKeys.includes("super_admin"))
+      (
+        contract.ownerUserId === actorUserId ||
+        (contract.ownerUserId != null && canReadOthersContractDraft)
+      )
     ),
     ended: Boolean(
       latest && (

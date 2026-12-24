@@ -9,6 +9,7 @@ import {
   ServiceUnavailableException
 } from "@nestjs/common";
 import { Prisma, type Contract, type ContractTakeover, type ContractVersion } from "@prisma/client";
+import { canReadDraftRecord } from "../common/draft-visibility";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { open, rm } from "node:fs/promises";
@@ -601,6 +602,16 @@ export class ContractSimpleTakeoverService {
       const draft = recordValue(version.draftData);
       const meta = recordValue(draft[SIMPLE_TAKEOVER_KEY]);
       if (meta.entry !== "simple_takeover") continue;
+
+      if (
+        !canReadDraftRecord({
+          status: takeover.takeoverStatus,
+          actorUserId: actor,
+          ownerUserIds: [takeover.createdByUserId]
+        })
+      ) {
+        continue;
+      }
 
       let roles = rolesByProject.get(takeover.projectId);
       if (!roles) {
@@ -3027,9 +3038,19 @@ export class ContractSimpleTakeoverService {
     actor: string,
     takeover?: Pick<
       ContractTakeover,
-      "createdByUserId" | "submittedByUserId" | "cashierFilledByUserId" | "historicalBalanceConfirmedByUserId" | "confirmedByUserId"
+      "takeoverStatus" | "createdByUserId" | "submittedByUserId" | "cashierFilledByUserId" | "historicalBalanceConfirmedByUserId" | "confirmedByUserId"
     >
   ) {
+    if (
+      takeover &&
+      !canReadDraftRecord({
+        status: takeover.takeoverStatus,
+        actorUserId: actor,
+        ownerUserIds: [takeover.createdByUserId]
+      })
+    ) {
+      throw new ForbiddenException("当前账号无权查看他人历史合同接管草稿");
+    }
     if (takeover && isTakeoverChainParticipant(takeover, actor)) {
       return;
     }

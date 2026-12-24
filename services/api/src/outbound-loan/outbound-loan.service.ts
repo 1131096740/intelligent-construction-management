@@ -1,4 +1,9 @@
 import {
+  canReadDraftRecord,
+  draftOwnerOnlyWhere,
+  filterVisibleDraftRecords
+} from "../common/draft-visibility";
+import {
   chinaDateOnly,
   evaluateOutboundLoanOverdue,
   parseOutboundLoanCounterpartyKey,
@@ -609,13 +614,21 @@ export class OutboundLoanService {
         });
       }
 
+      whereConditions.push(
+        draftOwnerOnlyWhere(actorId, { ownerFields: ["createdByUserId"] }) as Prisma.OutboundLoanWhereInput
+      );
       const where: Prisma.OutboundLoanWhereInput =
         whereConditions.length > 0 ? { AND: whereConditions } : {};
 
-      const rows = await tx.outboundLoan.findMany({
+      const rawRows = await tx.outboundLoan.findMany({
         where,
         include: LOAN_DETAIL_INCLUDE,
         orderBy: [{ createdAt: "desc" }]
+      });
+      const rows = filterVisibleDraftRecords(rawRows, {
+        actorUserId: actorId,
+        getStatus: (row) => row.status,
+        getOwnerUserIds: (row) => [row.createdByUserId]
       });
 
       const accountIds = [
@@ -4605,6 +4618,15 @@ export class OutboundLoanService {
     roles: readonly RoleKey[],
     managedProjectIds: readonly string[]
   ): Promise<void> {
+    if (
+      !canReadDraftRecord({
+        status: row.status,
+        actorUserId: actorId,
+        ownerUserIds: [row.createdByUserId]
+      })
+    ) {
+      throw new ForbiddenException("当前账号无权查看他人对外出借草稿");
+    }
     if (roles.some((role) => OUTBOUND_LOAN_LEDGER_READ_ROLES.includes(role))) {
       return;
     }

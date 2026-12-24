@@ -59,6 +59,11 @@
    - **新对外出借审批申请发起权**：全局放行 `comprehensive_director`、`comprehensive_staff`、`finance_director`、`finance_staff`（可发起挂项目或公司级出借）；`project_manager` **仅限**发起关联本人当前有效管辖项目的出借（严禁发起无项目公司级出借）；`employee`（普通员工）严格禁止发起。
    - **全站第 7 类正式实付权限（对外出借放款）**：统一走 `assertPaymentExecutionAuthority`——公司对公户由 `finance_staff` 直接办理、`finance_director` 填 2–500 字代办原因 + 登录密码兜底代办；公共现金严格仅限在任 `comprehensive_director` 办理（任何财务角色一律 `403`）。
    - **坏账核销、跨名合同实付抵扣与同人双向显式互抵把关**：坏账核销仅限 `finance_director`、`finance_staff`、`comprehensive_director` 发起并必经 3–4 岗并联审批；同人双向显式互抵仅限 `finance_director`（密码确认一步生效）与 `finance_staff`（提交进 `pending_review` 待 `finance_director` 复核/退回），冲销仅限 `finance_director` 密码确认；合同实付跨名抵扣对外出借必填跨名扣款依据、选传书面确认单，且**仅限 `finance_director` 本人登录密码二次确认办理**（出纳端拦截不可直接提交跨名抵扣）。
+5. **全站业务草稿可见范围红线（`2026-12-24` 全站收口）**：
+   - **默认严格仅创建人/经办人可见（移除 `super_admin` 业务台账草稿豁免）**：全站所有业务台账草稿（含未提交草稿与撤回/退回待修改草稿，覆盖采购、报销、付款、资金计划、资金账户/流转/执行、历史接管、历史费用、对外出借/核销/收款/互抵、预留/争议/清算以及审批风险洞察与私密附件下载）在列表、统计汇总、详情与附件下载全链路严格限制**仅创建人/经办人本人可见**；**彻底移除 `super_admin` 对业务台账草稿的读取豁免**（技术管理员仅限系统配置与日志排障）。注：资金移动（`FundMovement`）因数据库硬触发器强制执行 POL-13C 三人分离（创建人≠提交人≠确认人），仅财务写入岗（`finance_staff`/`finance_director`）为完成跨人提交可见待提交草稿，其余只读高管/会计及 `super_admin` 一律隔离。
+   - **老板拍板明确保留的两项业务边界**：
+     1. **合同部督办例外**：普通合同草稿（含未提交与退回待修改草稿）与简易已签结算草稿保留 **`contract_director`（合同部主管）** 督办可见，仍不含 `super_admin` 或其他无关角色；
+     2. **综合部代填报销边界**：综合部代填的费用报销单在草稿态（提交前）**仅代填经办人（`handledByUserId`）本人可见**（含草稿附件下载），实际报销人不可见；正式提交后，实际报销人（`applicantUserId`）与有权角色按正常审批及查看范围可见。
 
 ---
 

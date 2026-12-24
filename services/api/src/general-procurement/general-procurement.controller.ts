@@ -57,6 +57,17 @@ export class GeneralProcurementController {
   }
 
   @Post(":id/close") close(@Param("id") id: string, @CurrentUser() user: AuthenticatedUser, @Body() body: CloseGeneralProcurementDto) { return this.procurements.close(id, user.id, body); }
+  @Post(":id/close-file-uploads")
+  @UseInterceptors(FileInterceptor("file", { limits: { fileSize: Number(process.env.FILE_UPLOAD_MAX_BYTES ?? 104_857_600) } }))
+  async uploadCloseAttachment(@Param("id") id: string, @CurrentUser() user: AuthenticatedUser, @UploadedFile() file: DiskOrMemoryUploadedFile | undefined, @Body() body: UploadAttachmentIdempotencyDto = new UploadAttachmentIdempotencyDto()) {
+    const detail = await this.procurements.detail(id, user.id);
+    if (!detail.canClose) throw new ForbiddenException("当前账号不能为此申请上传办结附件");
+    if (!file) throw new BadRequestException("请选择要上传的办结附件");
+    return uploadMultipartPrivateFile(this.files, file, {
+      uploadedByUserId: user.id,
+      ...(body.idempotencyKey === undefined ? {} : { idempotencyKey: body.idempotencyKey })
+    });
+  }
   @Post(":id/archive") archive(@Param("id") id: string, @CurrentUser() user: AuthenticatedUser, @Body() body: ArchiveGeneralProcurementDto) { return this.procurements.archive(id, user.id, body); }
   @Post(":id/archive-file-uploads")
   @UseInterceptors(FileInterceptor("file", { limits: { fileSize: Number(process.env.FILE_UPLOAD_MAX_BYTES ?? 104_857_600) } }))

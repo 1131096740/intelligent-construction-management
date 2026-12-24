@@ -5592,6 +5592,8 @@ model SpotProcurement {
   approvedAmountCents  BigInt? // legacy: approval amount is now frozen on the payment application
   actualCostCents      BigInt?
   closedAt             DateTime?
+  closedByUserId       String?
+  closeNote            String?
   voidedAt             DateTime?
   voidedByUserId       String?
   voidReason           String?
@@ -5601,11 +5603,26 @@ model SpotProcurement {
   createdAt            DateTime  @default(now())
   updatedAt            DateTime  @updatedAt
   expenseClaimLinks    ExpenseClaimProcurementLink[]
+  closeAttachments     SpotProcurementCloseAttachment[]
 
   @@unique([projectId, id])
   @@index([projectId, status])
   @@index([projectId, supplierKey])
   @@index([status, updatedAt])
+}
+
+model SpotProcurementCloseAttachment {
+  id               String          @id @default(uuid())
+  procurementId    String
+  fileId           String
+  uploadedByUserId String
+  sortOrder        Int             @default(1)
+  createdAt        DateTime        @default(now())
+  procurement      SpotProcurement @relation(fields: [procurementId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([procurementId, fileId], map: "SpotProcurementCloseAttachment_proc_file_uniq")
+  @@index([fileId], map: "SpotProcurementCloseAttachment_fileId_idx")
+  @@index([procurementId, sortOrder], map: "SpotProcurementCloseAttachment_proc_sort_idx")
 }
 
 model SpotProcurementVersion {
@@ -8953,13 +8970,29 @@ model GeneralProcurement {
   archiveNote            String?
   closedAt               DateTime?
   closedByUserId         String?
+  closeNote              String?
   createdAt              DateTime  @default(now())
   updatedAt              DateTime  @updatedAt
   expenseClaimLinks      ExpenseClaimProcurementLink[]
+  closeAttachments       GeneralProcurementCloseAttachment[]
 
   @@index([projectId, status])
   @@index([applicantUserId, updatedAt])
   @@index([archiveFileId])
+}
+
+model GeneralProcurementCloseAttachment {
+  id               String             @id @default(uuid())
+  procurementId    String
+  fileId           String
+  uploadedByUserId String
+  sortOrder        Int                @default(1)
+  createdAt        DateTime           @default(now())
+  procurement      GeneralProcurement @relation(fields: [procurementId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([procurementId, fileId], map: "GeneralProcurementCloseAttachment_proc_file_uniq")
+  @@index([fileId], map: "GeneralProcurementCloseAttachment_fileId_idx")
+  @@index([procurementId, sortOrder], map: "GeneralProcurementCloseAttachment_proc_sort_idx")
 }
 
 // #403 实际采购批次：采购需求与实际采购分开，批次记录供应商、实际明细、

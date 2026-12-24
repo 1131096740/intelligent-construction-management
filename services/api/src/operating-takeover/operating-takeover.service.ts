@@ -10,6 +10,11 @@ import {
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import {
+  canReadDraftRecord,
+  filterVisibleDraftRecords,
+  withDraftOwnerOnlyWhere
+} from "../common/draft-visibility";
+import {
   canPerform,
   chinaDateTimeInput,
   OPERATING_FACT_KINDS,
@@ -325,9 +330,18 @@ export class OperatingTakeoverService {
 
   async list(projectId: string, actorUserId: string) {
     await this.assertProjectAction(projectId, actorUserId, "operating_takeover.read");
-    const batches = await this.prisma.operatingTakeoverBatch.findMany({
-      where: { projectId },
+    const rawBatches = await this.prisma.operatingTakeoverBatch.findMany({
+      where: withDraftOwnerOnlyWhere(
+        { projectId },
+        actorUserId,
+        { ownerFields: ["createdByUserId"] }
+      ) as Prisma.OperatingTakeoverBatchWhereInput,
       orderBy: { createdAt: "desc" }
+    });
+    const batches = filterVisibleDraftRecords(rawBatches, {
+      actorUserId,
+      getStatus: (batch) => batch.status,
+      getOwnerUserIds: (batch) => [batch.createdByUserId]
     });
     return batches.map((batch) => this.serializeBatch(batch));
   }
@@ -345,6 +359,15 @@ export class OperatingTakeoverService {
       }
     });
     if (!batch) throw new NotFoundException("历史接管批次不存在，请刷新后重试");
+    if (
+      !canReadDraftRecord({
+        status: batch.status,
+        actorUserId,
+        ownerUserIds: [batch.createdByUserId]
+      })
+    ) {
+      throw new ForbiddenException("当前账号无权查看他人历史接管草稿批次");
+    }
     const requiredProfessions = requiredTakeoverProfessions(batch.rows);
     const currentSnapshot = batchRowsSnapshot(batch.rows);
     const matchedByProfession = new Map<

@@ -165,6 +165,22 @@ function isOfflineEnded(item: OfflineBackfillListItem): boolean {
   return item.status === "reversed";
 }
 
+function isOwnOfflineDraftOrReturned(item: OfflineBackfillListItem): boolean {
+  const currentUserId = auth.user?.id?.trim();
+  if (!currentUserId) return false;
+  return (
+    (item.status === "draft" || item.status === "returned") &&
+    item.createdByUserId === currentUserId
+  );
+}
+
+function isOfflineActiveForCurrentUser(item: OfflineBackfillListItem): boolean {
+  if (item.status === "draft" || item.status === "returned") {
+    return isOwnOfflineDraftOrReturned(item);
+  }
+  return !isOfflineCompleted(item) && !isOfflineEnded(item) && item.status !== "cancelled";
+}
+
 const scopedOfflineBackfillItems = computed<OfflineBackfillListItem[]>(() => {
   return offlineBackfillItems.value.filter((item) => {
     if (claimType.value === "reimbursement" && item.businessType !== "expense_reimbursement") return false;
@@ -184,8 +200,8 @@ const filteredOfflineRows = computed<UnifiedExpenseWorkbenchRow[]>(() => {
       if (view.value === "ended") return isOfflineEnded(item);
       if (view.value === "pending_funds") return isOfflineLoanPendingOffset(item);
       if (view.value === "in_progress") return item.status === "pending_review";
-      if (view.value === "drafts") return item.status === "returned";
-      return !isOfflineCompleted(item) && !isOfflineEnded(item);
+      if (view.value === "drafts") return isOwnOfflineDraftOrReturned(item);
+      return isOfflineActiveForCurrentUser(item);
     })
     .map((item): UnifiedExpenseWorkbenchRow => {
       const mappedClaimType = item.businessType === "employee_loan"
@@ -303,11 +319,11 @@ const displayTotal = computed(() => total.value + filteredOfflineRows.value.leng
 const summaryItems = computed(() => {
   const items = scopedOfflineBackfillItems.value;
   const offlinePendingReview = items.filter((item) => item.status === "pending_review").length;
-  const offlineReturned = items.filter((item) => item.status === "returned").length;
+  const offlineReturned = items.filter((item) => isOwnOfflineDraftOrReturned(item)).length;
   const offlinePendingLoan = items.filter((item) => isOfflineLoanPendingOffset(item)).length;
   const offlineCompleted = items.filter((item) => isOfflineCompleted(item)).length;
   const offlineEnded = items.filter((item) => isOfflineEnded(item)).length;
-  const offlineActive = items.filter((item) => !isOfflineCompleted(item) && !isOfflineEnded(item)).length;
+  const offlineActive = items.filter((item) => isOfflineActiveForCurrentUser(item)).length;
   return [
     { label: "当前记录", value: `${summary.value.total + offlineActive} 条` },
     { label: "草稿", value: `${summary.value.drafts + offlineReturned} 条` },

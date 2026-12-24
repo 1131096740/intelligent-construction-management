@@ -11,7 +11,12 @@ import { sanitizeLedgerDisplayText } from "../../lib/ledger-plain-text";
 import { useUrlQuerySync } from "../../lib/url-query-sync";
 import { createPinyinSelectFilter } from "../../lib/pinyin-match";
 import { useAuthStore } from "../../auth/auth.store";
-import { createDebouncedRecoverySaver, localBusinessForm } from "../../lib/local-business-form";
+import {
+  createDebouncedRecoverySaver,
+  isLocalBusinessFormConflictError,
+  LocalBusinessFormConflictError,
+  localBusinessForm
+} from "../../lib/local-business-form";
 import { useCompactViewport } from "../../composables/useCompactViewport";
 import { centsTextToYuanText } from "../../lib/money";
 import { formatBeijingDate, formatBeijingDateTime } from "../../lib/date-display";
@@ -363,17 +368,45 @@ const createForm = reactive({
   lines: [blankLine()] as ProcurementLineDraft[]
 });
 const recoveryReady = ref(false);
+const recoveryConflict = ref(false);
 let recoveryOwner = "";
 let recovery: ReturnType<typeof localBusinessForm<{ form: typeof createForm; id: string; uncertain: boolean; serverDraft?: SavedRequestDraft }>> | undefined;
 function writeRecoveryNow() {
   if (!recoveryReady.value || !recovery) return false;
   try {
     recovery.save({ form: createForm, id: localDraftId.value, uncertain: submissionUncertain.value, serverDraft: savedRequestDraft.value });
+    recoveryConflict.value = false;
     recoveryMessage.value = hasUnsavedCreate.value
       ? "填写已暂存本机，保存草稿后才能在其他设备继续。"
       : "";
     return true;
-  } catch { recoveryMessage.value = "本机暂存失败，请保留当前页面并检查浏览器存储或其他已打开页面。"; return false; }
+  } catch (saveError) {
+    if (isLocalBusinessFormConflictError(saveError)) {
+      recoveryConflict.value = true;
+      recoveryMessage.value =
+        "检测到另一页面已更新过本机暂存，当前填写未被覆盖。请核对原页面，或确认以当前页面继续保存。";
+    } else {
+      recoveryMessage.value = "本机暂存失败，请保留当前页面并检查浏览器存储。";
+    }
+    return false;
+  }
+}
+
+function adoptCurrentRecovery() {
+  if (!recovery || createBusy.value) return;
+  try {
+    recovery.takeover({
+      form: createForm,
+      id: localDraftId.value,
+      uncertain: submissionUncertain.value,
+      serverDraft: savedRequestDraft.value
+    });
+    recoveryConflict.value = false;
+    createError.value = "";
+    recoveryMessage.value = "已忽略旧暂存并以当前页面继续暂存，现在可以正常保存草稿。";
+  } catch {
+    recoveryMessage.value = "本机暂存失败，请保留当前页面并检查浏览器存储。";
+  }
 }
 const recoverySaver = createDebouncedRecoverySaver(writeRecoveryNow, 350);
 function persistRecovery() {
@@ -762,6 +795,7 @@ async function openCreate() {
   resetCreateForm();
   localDraftId.value = crypto.randomUUID();
   submissionUncertain.value = false;
+  recoveryConflict.value = false;
   recoveryMessage.value = "";
   createError.value = "";
   createVisible.value = true;
@@ -918,7 +952,15 @@ async function persistDraft(automatic: boolean, redirectToSubmit = false) {
       attachments.push({ fileId: uploaded.id, category: "reference_photo" });
     }
     submissionUncertain.value = true;
-    if (!persistRecovery()) { submissionUncertain.value = false; throw new Error("本机暂存失败，本次尚未提交。请保留当前页面并检查浏览器存储。"); }
+    if (!persistRecovery()) {
+      submissionUncertain.value = false;
+      if (recoveryConflict.value) {
+        throw new LocalBusinessFormConflictError(
+          "另一页面已更新这份草稿，当前没有重复提交。请核对原页面，或点击上方「忽略旧暂存，以当前页面继续保存」后再试。"
+        );
+      }
+      throw new Error("本机暂存失败，本次尚未提交。请保留当前页面并检查浏览器存储。");
+    }
     const body = {
       entryDefinitionVersions: entryDefinitions.value
         ? {
@@ -977,11 +1019,16 @@ async function persistDraft(automatic: boolean, redirectToSubmit = false) {
     await router.push(`/零星采购/${encodeURIComponent(result.procurementId)}`);
     });
   } catch (error) {
-    const status = (error as { status?: number }).status;
-    if (!creationRequestStarted || (status && status >= 400 && status < 500)) { submissionUncertain.value = false; persistRecovery(); }
+    if (isLocalBusinessFormConflictError(error)) {
+      recoveryConflict.value = true;
+      submissionUncertain.value = false;
+    } else {
+      const status = (error as { status?: number }).status;
+      if (!creationRequestStarted || (status && status >= 400 && status < 500)) { submissionUncertain.value = false; persistRecovery(); }
+      if (creationRequestStarted && (status === 409 || !status || status >= 500)) {submissionUncertain.value = true; createSaveStatus.value = "保存结果待核对，请保留当前填写并核对服务器最新内容"; persistRecovery();}
+    }
     createError.value = formatUnknownApiError(error, "零星采购草稿保存失败");
     createSaveStatus.value = "保存失败，当前填写保留";
-    if (creationRequestStarted && (status === 409 || !status || status >= 500)) {submissionUncertain.value = true; createSaveStatus.value = "保存结果待核对，请保留当前填写并核对服务器最新内容"; persistRecovery();}
   } finally {
     createBusy.value = false;
     createRedirectToSubmit.value = false;
@@ -1553,6 +1600,29 @@ onMounted(() => {
         >
           {{ recoveryMessage }}
         </p>
+        <div
+          v-if="recoveryConflict && !createBusy"
+          class="spot-create-recovery-conflict"
+        >
+          <t-alert
+            theme="warning"
+            message="另一页面已更新本机暂存，当前表单填写未被覆盖。确认无需保留旧暂存后，可以当前页面继续保存。"
+          />
+          <t-popconfirm
+            content="确认忽略旧的本机暂存，以当前页面的填写内容继续保存？此操作不会影响已保存到系统的草稿。"
+            :confirm-btn="{ content: '确认以当前页面继续', theme: 'primary' }"
+            cancel-btn="取消"
+            @confirm="adoptCurrentRecovery"
+          >
+            <t-button
+              size="small"
+              theme="warning"
+              variant="outline"
+            >
+              忽略旧暂存，以当前页面继续保存
+            </t-button>
+          </t-popconfirm>
+        </div>
         <t-popconfirm
           v-if="submissionUncertain && !createBusy"
           content="确认已核对采购台账？结束本次填写不会撤回或删除系统记录；下一份申请需要重新填写。"
@@ -1874,6 +1944,12 @@ onMounted(() => {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--jg-space-md);
+}
+
+.spot-create-recovery-conflict {
+  display: grid;
+  justify-items: start;
+  gap: var(--jg-space-sm);
 }
 
 .form-field--wide {

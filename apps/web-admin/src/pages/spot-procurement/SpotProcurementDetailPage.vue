@@ -52,6 +52,7 @@ import {
   requestSpotProcurementAbnormalTermination,
   recreateSpotProcurementPaymentDraft,
   submitSpotProcurement,
+  uploadSpotProcurementCloseFile,
   uploadSpotProcurementDraftFile,
   updateSpotProcurementDraft,
   voidSpotProcurement,
@@ -63,8 +64,16 @@ import {
   type SpotProcurementWithdrawalActionContext,
   type SpotProcurementDetailReadModel
 } from "../../api/spot-procurement.api";
-import { downloadApprovalForm } from "../../api/core-flow-read.api";
+import {
+  downloadApprovalForm,
+  downloadPrivateFileByTicket,
+  getPrivateFileDownloadTicketCapability
+} from "../../api/core-flow-read.api";
 import { buildRecordPageTitle, usePageTitle } from "../../lib/use-page-title";
+import { smartCompressImage } from "../../lib/image-compression";
+import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
+import JgImageCompressToggle from "../../components/JgImageCompressToggle.vue";
+import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import BusinessActionPanel from "../../components/BusinessActionPanel.vue";
 import BusinessDraftAction, {
   type BusinessDraftActionRequest
@@ -1225,9 +1234,164 @@ async function recreatePaymentDraft() {
   }
 }
 
+const MAX_CLOSE_ATTACHMENTS = 10;
+const closeDialogVisible = ref(false);
+const closeDialogProcurementId = ref("");
+const closeDialogReason = ref("");
+const closeDialogError = ref("");
+const closeCompressionFeedback = ref("");
+const pendingCloseFiles = ref<Array<{ id: string; file: File; idempotencyKey: string; uploadedFileId?: string }>>([]);
+
+const pendingClosePreviewItems = computed<InlineFileGalleryItem[]>(() =>
+  pendingCloseFiles.value.map((item) => ({
+    id: item.id,
+    fileName: item.file.name,
+    mimeType: item.file.type,
+    sizeBytes: item.file.size,
+    localFile: item.file,
+    uploadState: item.uploadedFileId ? "uploaded" : "pending",
+    uploadProgressText: item.uploadedFileId ? "已上传" : "确认办结时上传",
+    canDownload: false,
+    removable: !actionBusy.value
+  }))
+);
+
+const spotCloseAttachmentGalleryItems = computed<InlineFileGalleryItem[]>(() => {
+  const items = detail.value?.closeAttachments ?? [];
+  return items.map((item) => ({
+    id: `spot-close-attachment-${item.id}`,
+    fileId: item.fileId,
+    fileName: item.originalName,
+    mimeType: item.mimeType,
+    sizeBytes: Number(item.sizeBytes) || undefined,
+    metaItems: [
+      item.uploadedByName ? `上传人：${item.uploadedByName}` : "",
+      item.createdAt ? dateTime(item.createdAt) : ""
+    ].filter(Boolean),
+    canDownload: true,
+    onDownload: () => downloadSpotCloseAttachment(item.fileId)
+  }));
+});
+
+const showSpotCloseInfoCard = computed(() => {
+  const current = detail.value;
+  if (!current || current.procurement.status !== "closed") return false;
+  return Boolean(
+    current.procurement.closedAt ||
+    current.procurement.closedByName ||
+    current.procurement.closeNote?.trim() ||
+    (current.closeAttachments?.length ?? 0) > 0
+  );
+});
+
+function openCloseDialog(procurementId: string) {
+  invalidateWithdrawalDialog(false);
+  closeDialogProcurementId.value = procurementId;
+  closeDialogReason.value = "";
+  closeDialogError.value = "";
+  closeCompressionFeedback.value = "";
+  pendingCloseFiles.value = [];
+  closeDialogVisible.value = true;
+}
+
+function handleSpotCloseFilesSelect(files: UploadFile[]) {
+  closeDialogError.value = "";
+  const incoming = files
+    .map((item) => item.raw)
+    .filter((raw): raw is File => raw instanceof File);
+  if (!incoming.length) return;
+  const remainingSlots = MAX_CLOSE_ATTACHMENTS - pendingCloseFiles.value.length;
+  if (remainingSlots <= 0) {
+    closeDialogError.value = `办结附件最多上传 ${MAX_CLOSE_ATTACHMENTS} 份。`;
+    return;
+  }
+  const accepted = incoming.slice(0, remainingSlots);
+  if (incoming.length > remainingSlots) {
+    closeDialogError.value = `办结附件最多上传 ${MAX_CLOSE_ATTACHMENTS} 份，已自动保留前 ${remainingSlots} 份。`;
+  }
+  pendingCloseFiles.value = [
+    ...pendingCloseFiles.value,
+    ...accepted.map((file) => ({
+      id: crypto.randomUUID(),
+      file,
+      idempotencyKey: crypto.randomUUID()
+    }))
+  ];
+}
+
+function removeSpotPendingCloseFile(id: string) {
+  if (actionBusy.value) return;
+  pendingCloseFiles.value = pendingCloseFiles.value.filter((item) => item.id !== id);
+}
+
+async function confirmSpotClose() {
+  const current = detail.value;
+  if (
+    !current ||
+    !closeDialogProcurementId.value ||
+    current.procurement.id !== closeDialogProcurementId.value
+  ) {
+    closeDialogVisible.value = false;
+    showError(new Error("采购记录已切换，本次确认未执行"), "操作失败");
+    return;
+  }
+  if (actionBusy.value) return;
+  actionBusy.value = true;
+  closeDialogError.value = "";
+  try {
+    const closeAttachmentFileIds: string[] = [];
+    for (const item of pendingCloseFiles.value) {
+      if (!item.uploadedFileId) {
+        const compressed = await smartCompressImage(item.file);
+        closeCompressionFeedback.value = compressed.summaryText;
+        const uploaded = await uploadSpotProcurementCloseFileWithCapability(
+          current.procurement.id,
+          compressed.file,
+          item.idempotencyKey
+        );
+        item.uploadedFileId = uploaded.id;
+      }
+      closeAttachmentFileIds.push(item.uploadedFileId);
+    }
+    await closeSpotProcurementWithCapability(
+      current.procurement.id,
+      closeDialogReason.value,
+      closeAttachmentFileIds.length ? closeAttachmentFileIds : undefined
+    );
+    closeDialogVisible.value = false;
+    closeDialogReason.value = "";
+    pendingCloseFiles.value = [];
+    closeCompressionFeedback.value = "";
+    showSuccess("零星采购已标记办结。");
+    await loadDetail();
+  } catch (error) {
+    closeDialogError.value = formatUnknownApiError(error, "标记零星采购办结失败");
+  } finally {
+    actionBusy.value = false;
+  }
+}
+
+async function downloadSpotCloseAttachment(fileId: string) {
+  if (actionBusy.value) return;
+  actionBusy.value = true;
+  try {
+    await downloadPrivateFileByTicketWithCapability(fileId, {
+      downloadReason: "核对零星采购办结附件"
+    });
+  } catch (error) {
+    showError(error, "办结附件下载失败");
+  } finally {
+    actionBusy.value = false;
+  }
+}
+
 function openConfirmation(kind: ActionKind) {
   const current = detail.value;
   if (!current) return;
+  if (kind === "close") {
+    openCloseDialog(current.procurement.id);
+    return;
+  }
   if (kind === "download") {
     void (async () => {
       if (actionBusy.value) return;
@@ -1881,9 +2045,37 @@ async function recreateSpotProcurementPaymentDraftWithCapability(
   return recreateSpotProcurementPaymentDraft(procurementId);
 }
 
+async function uploadSpotProcurementCloseFileWithCapability(
+  procurementId: string,
+  file: File,
+  idempotencyKey?: string
+) {
+  const capability = await fetchSpotProcurementDetail(procurementId);
+  const matchesRequestedProcurement = capability.procurement.id === procurementId;
+  if (!matchesRequestedProcurement) {
+    throw new Error("零星采购坐标已变化，请刷新详情后重试");
+  }
+  const operationAllowed = capability.availableActions.some(
+    (action) => action.key === "close_procurement" && action.enabled
+  );
+  if (!operationAllowed) throw new Error("当前零星采购不可上传办结附件，请刷新后重试");
+  return uploadSpotProcurementCloseFile(procurementId, file, file.name, idempotencyKey);
+}
+
+async function downloadPrivateFileByTicketWithCapability(
+  fileId: string,
+  body: Parameters<typeof downloadPrivateFileByTicket>[1]
+) {
+  const capability = await getPrivateFileDownloadTicketCapability(fileId);
+  const operationAllowed = capability.availableActions.includes("create_private_file_download_ticket");
+  if (!operationAllowed) throw new Error("当前账号不能下载该办结附件");
+  return downloadPrivateFileByTicket(fileId, body);
+}
+
 async function closeSpotProcurementWithCapability(
   procurementId: string,
-  reason?: string
+  reason?: string,
+  closeAttachmentFileIds?: string[]
 ) {
   const capability = await fetchSpotProcurementDetail(procurementId);
   const matchesRequestedProcurement = capability.procurement.id === procurementId;
@@ -1894,7 +2086,7 @@ async function closeSpotProcurementWithCapability(
     (action) => action.key === "close_procurement" && action.enabled
   );
   if (!operationAllowed) throw new Error("当前零星采购不可标记办结，请刷新后重试");
-  return closeSpotProcurement(procurementId, reason);
+  return closeSpotProcurement(procurementId, reason, closeAttachmentFileIds);
 }
 
 async function voidSpotProcurementWithCapability(
@@ -2174,7 +2366,7 @@ function openBorrowPettyCash() {
   openRouteInNewTab(router, {
     path: "/费用与报销工作台/新建",
     query: {
-      claimType: "loan",
+      type: "loan",
       projectId: detail.value.procurement.project.id
     }
   });
@@ -2555,8 +2747,43 @@ onBeforeUnmount(() => {
           v-if="detail.procurement.status === 'closed'"
           theme="success"
           title="采购已办结"
-          message="本零星采购申请已办结，不再新增直付或报销；已生成的付款单仍可由出纳继续实付，发票资料可在付款详情页继续补传。"
+          :message="`本零星采购申请已办结${detail.procurement.closedByName ? `（办理人：${detail.procurement.closedByName}）` : ''}，已办结即完成留档，无需另行归档；审批单 PDF 可随时下载。不再新增直付或报销，已生成的付款单仍可由出纳继续实付，发票资料可在付款详情页继续补传。`"
         />
+        <section
+          v-if="showSpotCloseInfoCard"
+          class="spot-close-info-card"
+        >
+          <header class="spot-close-info-card__head">
+            <h3>办结信息</h3>
+            <span>已办结即完成留档，无需另行归档；审批单 PDF 可随时下载</span>
+          </header>
+          <dl class="detail-grid">
+            <div v-if="detail.procurement.closedByName">
+              <dt>办结人</dt><dd>{{ detail.procurement.closedByName }}</dd>
+            </div>
+            <div v-if="detail.procurement.closedAt">
+              <dt>办结时间</dt><dd>{{ dateTime(detail.procurement.closedAt) }}</dd>
+            </div>
+            <div
+              v-if="detail.procurement.closeNote"
+              class="detail-grid__wide"
+            >
+              <dt>办结说明</dt><dd>{{ detail.procurement.closeNote }}</dd>
+            </div>
+          </dl>
+          <div
+            v-if="spotCloseAttachmentGalleryItems.length"
+            class="spot-close-info-card__attachments"
+          >
+            <h4>办结附件（{{ spotCloseAttachmentGalleryItems.length }} 份）</h4>
+            <JgInlineFileGallery
+              :items="spotCloseAttachmentGalleryItems"
+              :busy="actionBusy"
+              preview-reason="零星采购办结附件在线预览"
+              download-reason="核对零星采购办结附件"
+            />
+          </div>
+        </section>
         <header class="spot-detail-section-head">
           <h2>
             零星/小额材料采购申请表
@@ -3220,6 +3447,66 @@ onBeforeUnmount(() => {
       :error="confirmation.error"
       @confirm="confirmAction"
     />
+    <t-dialog
+      v-model:visible="closeDialogVisible"
+      header="标记零星采购办结"
+      width="min(92vw, 600px)"
+      :confirm-btn="{ content: '确认办结', loading: actionBusy }"
+      :close-on-esc-keydown="!actionBusy"
+      :close-on-overlay-click="false"
+      destroy-on-close
+      @cancel="closeDialogError = ''"
+      @close="closeDialogError = ''"
+      @confirm="confirmSpotClose"
+    >
+      <div class="spot-close-dialog">
+        <t-alert
+          v-if="closeDialogError"
+          theme="error"
+          :message="closeDialogError"
+        />
+        <p class="spot-close-dialog__desc">
+          已办结即完成留档，无需另行归档；审批单 PDF 可随时下载。本采购申请将退出待采购办理列表，已生成的付款记录和后续补传发票不受影响。
+        </p>
+        <t-textarea
+          v-model="closeDialogReason"
+          placeholder="填写办结说明（选填）"
+          :maxlength="500"
+        />
+        <div class="spot-close-dialog__upload">
+          <div class="spot-close-dialog__upload-head">
+            <span>办结附件（选填，不传也可直接办结，最多 {{ MAX_CLOSE_ATTACHMENTS }} 份）</span>
+            <t-upload
+              :model-value="[]"
+              theme="custom"
+              :auto-upload="false"
+              multiple
+              :disabled="actionBusy || pendingCloseFiles.length >= MAX_CLOSE_ATTACHMENTS"
+              :accept="SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.acceptAttribute"
+              @change="handleSpotCloseFilesSelect"
+            >
+              <t-button
+                size="small"
+                variant="outline"
+                :disabled="actionBusy || pendingCloseFiles.length >= MAX_CLOSE_ATTACHMENTS"
+              >
+                上传办结附件（可选）
+              </t-button>
+            </t-upload>
+          </div>
+          <JgImageCompressToggle
+            :disabled="actionBusy"
+            :feedback="closeCompressionFeedback"
+          />
+          <JgInlineFileGallery
+            v-if="pendingClosePreviewItems.length"
+            :items="pendingClosePreviewItems"
+            :busy="actionBusy"
+            @remove="removeSpotPendingCloseFile"
+          />
+        </div>
+      </div>
+    </t-dialog>
     <SensitiveActionDialog
       v-if="abnormalTerminationRequestAction?.enabled"
       v-model="abnormalTerminationRequestVisible"
@@ -3365,6 +3652,65 @@ onBeforeUnmount(() => {
   border: var(--jg-border-width-base) solid var(--jg-color-border);
   border-radius: var(--jg-radius-panel);
   background: var(--jg-color-bg-surface);
+}
+.spot-close-info-card {
+  display: grid;
+  gap: var(--jg-space-sm);
+  padding: var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-panel);
+  background: var(--jg-color-bg-surface);
+}
+.spot-close-info-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--jg-space-xs) var(--jg-space-sm);
+}
+.spot-close-info-card__head h3 {
+  margin: 0;
+  color: var(--jg-color-text-primary);
+  font-size: var(--jg-font-size-body);
+  font-weight: var(--jg-font-weight-semibold);
+}
+.spot-close-info-card__head span {
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+}
+.spot-close-info-card__attachments {
+  display: grid;
+  gap: var(--jg-space-sm);
+  padding-top: var(--jg-space-sm);
+  border-top: var(--jg-border-width-base) solid var(--jg-color-border);
+}
+.spot-close-info-card__attachments h4 {
+  margin: 0;
+  color: var(--jg-color-text-primary);
+  font-size: var(--jg-font-size-body);
+  font-weight: var(--jg-font-weight-medium);
+}
+.spot-close-dialog {
+  display: grid;
+  gap: var(--jg-space-md);
+}
+.spot-close-dialog__desc {
+  margin: 0;
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-body);
+}
+.spot-close-dialog__upload {
+  display: grid;
+  gap: var(--jg-space-sm);
+}
+.spot-close-dialog__upload-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-sm);
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
 }
 .spot-settlement-summary-card__head {
   display: flex;

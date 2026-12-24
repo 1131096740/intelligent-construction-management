@@ -1,4 +1,9 @@
 import {
+  canReadDraftRecord,
+  filterVisibleDraftRecords,
+  withDraftOwnerOnlyWhere
+} from "../common/draft-visibility";
+import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
@@ -472,29 +477,38 @@ export class ContractLegacyDebtOffsetService {
       const supplierFilter = query.supplierName?.trim();
       const legacyProjectFilter = query.legacyProjectName?.trim();
 
-      const rows = await tx.contractLegacyDebtOffset.findMany({
-        where: {
-          ...(query.projectId?.trim() ? { projectId: query.projectId.trim() } : {}),
-          ...(query.contractId?.trim() ? { contractId: query.contractId.trim() } : {}),
-          ...(query.affiliateContractFactId?.trim()
-            ? { affiliateContractFactId: query.affiliateContractFactId.trim() }
-            : {}),
-          ...(supplierFilter
-            ? { supplierName: { contains: supplierFilter, mode: "insensitive" } }
-            : {}),
-          ...(legacyProjectFilter
-            ? {
-                legacyProjectName: {
-                  contains: legacyProjectFilter,
-                  mode: "insensitive"
+      const rawRows = await tx.contractLegacyDebtOffset.findMany({
+        where: withDraftOwnerOnlyWhere(
+          {
+            ...(query.projectId?.trim() ? { projectId: query.projectId.trim() } : {}),
+            ...(query.contractId?.trim() ? { contractId: query.contractId.trim() } : {}),
+            ...(query.affiliateContractFactId?.trim()
+              ? { affiliateContractFactId: query.affiliateContractFactId.trim() }
+              : {}),
+            ...(supplierFilter
+              ? { supplierName: { contains: supplierFilter, mode: "insensitive" } }
+              : {}),
+            ...(legacyProjectFilter
+              ? {
+                  legacyProjectName: {
+                    contains: legacyProjectFilter,
+                    mode: "insensitive"
+                  }
                 }
-              }
-            : {}),
-          ...(statusWhere !== undefined ? { status: statusWhere } : {})
-        },
+              : {}),
+            ...(statusWhere !== undefined ? { status: statusWhere } : {})
+          },
+          actorId,
+          { ownerFields: ["createdByUserId"] }
+        ) as Prisma.ContractLegacyDebtOffsetWhereInput,
         include: OFFSET_DETAIL_INCLUDE,
         orderBy: [{ occurredOn: "desc" }, { createdAt: "desc" }],
         take: 300
+      });
+      const rows = filterVisibleDraftRecords(rawRows, {
+        actorUserId: actorId,
+        getStatus: (row) => row.status,
+        getOwnerUserIds: (row) => [row.createdByUserId]
       });
 
       const items = rows.map((row) => this.formatRowView(row, actorId, roles));
@@ -591,18 +605,27 @@ export class ContractLegacyDebtOffsetService {
 
     return runReadOnlyTransaction(this.prisma, async (tx) => {
       const roles = await this.requireReadRole(tx, actorId);
-      const [position, rows] = await Promise.all([
+      const [position, rawRows] = await Promise.all([
         this.computeContractCostPosition(tx, {
           contractId,
           affiliateContractFactId
         }),
         tx.contractLegacyDebtOffset.findMany({
-          where: contractId ? { contractId } : { affiliateContractFactId },
+          where: withDraftOwnerOnlyWhere(
+            contractId ? { contractId } : { affiliateContractFactId },
+            actorId,
+            { ownerFields: ["createdByUserId"] }
+          ) as Prisma.ContractLegacyDebtOffsetWhereInput,
           include: OFFSET_DETAIL_INCLUDE,
           orderBy: [{ occurredOn: "desc" }, { createdAt: "desc" }],
           take: 100
         })
       ]);
+      const rows = filterVisibleDraftRecords(rawRows, {
+        actorUserId: actorId,
+        getStatus: (row) => row.status,
+        getOwnerUserIds: (row) => [row.createdByUserId]
+      });
 
       const realProjectCostCents =
         position.confirmedSettledCents - position.confirmedOffsetCents;
@@ -642,6 +665,15 @@ export class ContractLegacyDebtOffsetService {
         include: OFFSET_DETAIL_INCLUDE
       });
       if (!row) throw new NotFoundException("老项目旧欠抵扣核销记录不存在");
+      if (
+        !canReadDraftRecord({
+          status: row.status,
+          actorUserId: actorId,
+          ownerUserIds: [row.createdByUserId]
+        })
+      ) {
+        throw new ForbiddenException("当前账号无权查看他人老项目旧欠抵扣草稿");
+      }
       const position = await this.computeContractCostPosition(tx, {
         contractId: row.contractId,
         affiliateContractFactId: row.affiliateContractFactId
