@@ -21,6 +21,7 @@ import { ContractTemplateModule } from "./contract-template/contract-template.mo
 import { ContractTakeoverModule } from "./contract-takeover/contract-takeover.module";
 import { ExternalContractApplicationModule } from "./external-contract-application/external-contract-application.module";
 import { ContractHtmlDocumentModule } from "./contract-html-document/contract-html-document.module";
+import { ContractInvoiceReceiptModule } from "./contract-invoice-receipt/contract-invoice-receipt.module";
 import { ContractWorkbenchModule } from "./contract-workbench/contract-workbench.module";
 import { DatabaseModule } from "./database/database.module";
 import { FileModule } from "./file/file.module";
@@ -78,6 +79,7 @@ import { UserFormDraftModule } from "./user-form-draft/user-form-draft.module";
     ContractDocumentWorkerModule,
     ContractWorkbenchModule,
     ContractHtmlDocumentModule,
+    ContractInvoiceReceiptModule,
     ContractTemplateModule,
     ContractTakeoverModule,
     ExternalContractApplicationModule,

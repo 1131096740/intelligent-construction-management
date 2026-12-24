@@ -7,6 +7,7 @@ import {
   Optional,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
   Put,
   Query,
@@ -43,6 +44,7 @@ import {
   FinanceConfirmSimpleTakeoverDto,
   FinanceRejectSimpleTakeoverDto,
   SaveSimpleTakeoverDto,
+  UpdateSimpleTakeoverHistoricalInvoicedDto,
   WithdrawSimpleTakeoverDto
 } from "./dto/contract-simple-takeover.dto";
 import {
@@ -258,6 +260,20 @@ export class ContractSimpleTakeoverController {
     @Body() body?: FinanceConfirmSimpleTakeoverDto
   ) {
     return this.simpleTakeovers.financeConfirm(takeoverId, user.id, stripUndefinedDtoFields(body));
+  }
+
+  @Patch(":takeoverId/historical-invoiced")
+  @RequireScopedPositions("finance_accountant", "finance_director")
+  updateHistoricalInvoiced(
+    @Param("takeoverId", ParseUUIDPipe) takeoverId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: UpdateSimpleTakeoverHistoricalInvoicedDto
+  ) {
+    return this.simpleTakeovers.updateHistoricalInvoiced(
+      takeoverId,
+      user.id,
+      stripUndefinedDtoFields(body) as UpdateSimpleTakeoverHistoricalInvoicedDto
+    );
   }
 
   @Post(":takeoverId/finance-reject")

@@ -98,6 +98,10 @@ export class FinanceConfirmSimpleTakeoverDto {
   historicalPaidYuan?: number | string | null;
 
   @IsOptional()
+  @IsStringOrNumber({ message: "期初已收票金额格式不正确" })
+  historicalInvoicedYuan?: number | string | null;
+
+  @IsOptional()
   @IsString({ message: "财务主管复核备注必须是文本" })
   @MaxLength(500, { message: "财务主管复核备注不能超过 500 字" })
   note?: string;
@@ -145,4 +149,19 @@ export class WithdrawSimpleTakeoverDto {
   @IsString({ message: "撤回原因必须为文本" })
   @MaxLength(500, { message: "撤回原因不能超过 500 字" })
   reason?: string;
+}
+
+export class UpdateSimpleTakeoverHistoricalInvoicedDto {
+  @IsOptional()
+  @IsString({ message: "期初已收票金额（分）必须为整数字符串" })
+  historicalInvoicedCents?: string;
+
+  @IsOptional()
+  @IsStringOrNumber({ message: "期初已收票金额（元）格式不正确" })
+  historicalInvoicedYuan?: number | string | null;
+
+  @IsString({ message: "补录/修改原因必须为文本" })
+  @IsNotEmpty({ message: "请填写期初已收票补录或修改原因" })
+  @MaxLength(500, { message: "补录/修改原因不能超过 500 字" })
+  reason!: string;
 }
