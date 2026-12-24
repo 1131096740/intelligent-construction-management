@@ -536,7 +536,7 @@ acceptance(
       );
       expect([400, 409]).toContain(editPlaceholderRes.status);
 
-      // Selectable procurements excludes occupied gpV2, gpV1, spV2, spV1
+      // Decision C (#420): open procurements remain selectable for additional employee reimbursements even after existing reimbursement links
       const selectableAfter = await request(
         `/expense-claims/selectable-procurements?projectId=${project.id}`,
         "GET",
@@ -545,10 +545,10 @@ acceptance(
       );
       expect(selectableAfter.status).toBe(200);
       const selectableIds = ((selectableAfter.body.items as Array<{ id: string }>) ?? []).map((i) => i.id);
-      expect(selectableIds).not.toContain(gpV2.id);
-      expect(selectableIds).not.toContain(gpV1.id);
-      expect(selectableIds).not.toContain(spV2.id);
-      expect(selectableIds).not.toContain(spV1.id);
+      expect(selectableIds).toContain(gpV2.id);
+      expect(selectableIds).toContain(gpV1.id);
+      expect(selectableIds).toContain(spV2.id);
+      expect(selectableIds).toContain(spV1.id);
 
       // Submit GP merged claim (by proxy comprehensive_staff) -> verify deputy_general_manager IS included
       const submitGp = await request(`/expense-claims/${gpClaimId}/submission`, "POST", {}, users.comprehensive_staff.token);
@@ -1031,7 +1031,8 @@ acceptance(
       expect(lcGpDraft.status).toBe(201);
       const lcGpId = String(lcGpDraft.body.id);
 
-      // GP -> Direct payment (incidental_expense) blocked 409; GP -> ActualPurchaseBatch blocked 409
+      // Decision C (#420): GP -> Direct payment (incidental_expense) succeeds (201) alongside active reimbursement;
+      // GP -> ActualPurchaseBatch remains blocked (409).
       expect(
         (
           await request(
@@ -1046,13 +1047,13 @@ acceptance(
               companyEntityId: company.id,
               incidentalExpenseCategory: "procurement_office_supplies",
               payeeName: "供应商A",
-              reason: "互斥直付",
+              reason: "混用直付（拍板C）",
               requestedAmountCents: "10000"
             },
             users.comprehensive_staff.token
           )
         ).status
-      ).toBe(409);
+      ).toBe(201);
 
       expect(
         (
@@ -1073,9 +1074,7 @@ acceptance(
         ).status
       ).toBe(409);
 
-      // Direct payment on gpDirectTarget succeeds (201). Note: Wave D (Owner Decision C) removed
-      // the app-level mutual-exclusion check in validateEligibleProcurementsForReimbursement, while
-      // the legacy 20261211120000 DB trigger still guards ExpenseClaimProcurementLink inserts.
+      // Decision C (#420): direct payment + multiple employee reimbursements on the same open GP all succeed end-to-end in PG16!
       const directGpRes = await request(
         "/expense-claims",
         "POST",
@@ -1094,6 +1093,60 @@ acceptance(
         users.comprehensive_staff.token
       );
       expect(directGpRes.status).toBe(201);
+
+      const mixedReimb1 = await request(
+        "/expense-claims",
+        "POST",
+        {
+          claimType: "reimbursement",
+          projectId: project.id,
+          paymentSubjectKind: "company",
+          companyEntityId: company.id,
+          generalProcurementIds: [gpDirectTarget.id],
+          reason: "直付后追加第一笔员工垫付报销",
+          requestedAmountCents: "3000",
+          lines: [{ ...baseLine, amountCents: "3000" }]
+        },
+        users.employee.token
+      );
+      expect(mixedReimb1.status).toBe(201);
+
+      const mixedReimb2 = await request(
+        "/expense-claims",
+        "POST",
+        {
+          claimType: "reimbursement",
+          projectId: project.id,
+          paymentSubjectKind: "company",
+          companyEntityId: company.id,
+          generalProcurementIds: [gpDirectTarget.id],
+          reason: "直付后追加第二笔员工垫付报销",
+          requestedAmountCents: "2000",
+          lines: [{ ...baseLine, amountCents: "2000" }]
+        },
+        users.employee.token
+      );
+      expect(mixedReimb2.status).toBe(201);
+
+      // Direct payment AFTER active reimbursements also succeeds under Decision C (#420)
+      const directAfterReimb = await request(
+        "/expense-claims",
+        "POST",
+        {
+          claimType: "incidental_expense",
+          generalProcurementId: gpDirectTarget.id,
+          generalProcurementRequestKey: randomUUID(),
+          projectId: project.id,
+          paymentSubjectKind: "company",
+          companyEntityId: company.id,
+          incidentalExpenseCategory: "procurement_office_supplies",
+          payeeName: "办公供应商2",
+          reason: "报销后再发起对公直付",
+          requestedAmountCents: "4000"
+        },
+        users.comprehensive_staff.token
+      );
+      expect(directAfterReimb.status).toBe(201);
 
       // Submit lcGpId -> Withdraw -> immediately releases procurement occupation (Wave 1 Requirement 4)!
       const subLcGp1 = await request(`/expense-claims/${lcGpId}/submission`, "POST", {}, users.employee.token);
@@ -1181,7 +1234,7 @@ acceptance(
       expect(releasedGp2.releasedAt).not.toBeNull();
       expect(releasedGp2.releaseReason).toBe("draft_removed");
 
-      // gpLc2 is selectable again!
+      // Decision C (#420): both open gpLc2 and gpLc1 remain selectable
       const selAfterRemove = await request(
         `/expense-claims/selectable-procurements?projectId=${project.id}&kind=general`,
         "GET",
@@ -1190,7 +1243,7 @@ acceptance(
       );
       const selAfterRemoveIds = ((selAfterRemove.body.items as Array<{ id: string }>) ?? []).map((i) => i.id);
       expect(selAfterRemoveIds).toContain(gpLc2.id);
-      expect(selAfterRemoveIds).not.toContain(gpLc1.id);
+      expect(selAfterRemoveIds).toContain(gpLc1.id);
 
       // Abandon returned claim -> releases gpLc1!
       const detAfterEdit = await request(`/expense-claims/${lcGpId}`, "GET", undefined, users.employee.token);

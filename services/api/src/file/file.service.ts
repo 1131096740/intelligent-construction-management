@@ -3371,6 +3371,7 @@ export class FileService {
         UNION ALL SELECT 1 FROM "PaymentExecution" WHERE "voucherFileId" = ${fileId}
         ${registeredVoucher}
         UNION ALL SELECT 1 FROM "SpotProcurementAttachment" WHERE "fileId" = ${fileId}
+        UNION ALL SELECT 1 FROM "SpotProcurementCloseAttachment" WHERE "fileId" = ${fileId}
         UNION ALL SELECT 1 FROM "SpotProcurementPayment" WHERE "supportingAttachmentFileId" = ${fileId} OR "merchantPaymentProofFileId" = ${fileId}
         UNION ALL SELECT 1 FROM "SpotProcurementPaymentExecution" WHERE "voucherFileId" = ${fileId}
         UNION ALL SELECT 1 FROM "SpotProcurementPaymentAttachment" WHERE "fileId" = ${fileId}
@@ -3385,6 +3386,7 @@ export class FileService {
         UNION ALL SELECT 1 FROM "InvoiceExceptionConfirmation" WHERE "proofFileId" = ${fileId}
         UNION ALL SELECT 1 FROM "ProjectExpenseRequest" WHERE "attachmentFileId" = ${fileId}
         UNION ALL SELECT 1 FROM "GeneralProcurement" WHERE "archiveFileId" = ${fileId}
+        UNION ALL SELECT 1 FROM "GeneralProcurementCloseAttachment" WHERE "fileId" = ${fileId}
         UNION ALL SELECT 1 FROM "ExpenseClaimAttachment" WHERE "fileId" = ${fileId}
         UNION ALL SELECT 1 FROM "ProjectExpenseExecution" WHERE "voucherFileId" = ${fileId}
         UNION ALL SELECT 1 FROM "ProjectReceipt" WHERE "voucherFileId" = ${fileId}
@@ -3951,9 +3953,12 @@ export class FileService {
       if (businessType === "general_procurement") {
         const gp = await tx.generalProcurement.findUnique({
           where: { id: businessId },
-          select: { applicantUserId: true, projectId: true }
+          select: { applicantUserId: true, projectId: true, status: true }
         });
         if (gp?.applicantUserId === actorUserId) return;
+        if (gp && ["draft", "returned"].includes(gp.status)) {
+          throw new ForbiddenException("当前账号无权下载该采购审批单");
+        }
         if (
           await this.hasGlobalRole(tx, actorUserId, [
             "chairman",
@@ -5124,6 +5129,44 @@ export class FileService {
       throw new ForbiddenException("当前账号无权下载该采购归档资料");
     }
 
+    const generalCloseAttachmentClient = (tx as unknown as {
+      generalProcurementCloseAttachment?: {
+        findFirst?: (args: {
+          where: { fileId: string };
+          select: { procurementId: true; uploadedByUserId: true };
+        }) => Promise<{ procurementId: string; uploadedByUserId: string } | null>;
+      };
+    }).generalProcurementCloseAttachment;
+    const generalCloseAttachment =
+      typeof generalCloseAttachmentClient?.findFirst === "function"
+        ? await generalCloseAttachmentClient.findFirst({
+            where: { fileId: file.id },
+            select: { procurementId: true, uploadedByUserId: true }
+          })
+        : null;
+    if (generalCloseAttachment) {
+      if (generalCloseAttachment.uploadedByUserId === actorUserId) return;
+      const closedProcurement = tx.generalProcurement?.findUnique
+        ? await tx.generalProcurement.findUnique({
+            where: { id: generalCloseAttachment.procurementId }
+          })
+        : null;
+      if (!closedProcurement) {
+        throw new ForbiddenException("当前账号无权下载该采购办结附件");
+      }
+      if (closedProcurement.requestProtocolVersion === 2) {
+        const actor = await generalRequestActor(tx, new ProjectVisibilityService(this.prisma), actorUserId, closedProcurement.projectId);
+        if (generalRequestCanRead(closedProcurement, actor)) return;
+        throw new ForbiddenException("当前账号无权下载该采购办结附件");
+      }
+      if (!closedProcurement.projectId) {
+        throw new ForbiddenException("当前账号无权下载该采购办结附件");
+      }
+      const actor = await generalProcurementActor(tx, new ProjectVisibilityService(this.prisma), actorUserId, closedProcurement.projectId);
+      if (canReadGeneralProcurement(closedProcurement, actor)) return;
+      throw new ForbiddenException("当前账号无权下载该采购办结附件");
+    }
+
     const expenseAttachmentAccess = await this.resolveExpenseClaimAttachmentAccess(
       tx,
       file.id,
@@ -6146,12 +6189,14 @@ export class FileService {
         findUnique?: (args: {
           where: { id: string };
           select: {
+            status?: true;
             projectId: true;
             applicantUserId: true;
             handledByUserId: true;
             approvalInstanceId: true;
           };
         }) => Promise<{
+          status?: string;
           projectId: string | null;
           applicantUserId: string | null;
           handledByUserId: string;
@@ -6170,7 +6215,7 @@ export class FileService {
       const claim = typeof typedTx.expenseClaim?.findUnique === "function"
         ? await typedTx.expenseClaim.findUnique({
             where: { id: paymentExecution.expenseClaimId },
-            select: { projectId: true, applicantUserId: true, handledByUserId: true, approvalInstanceId: true }
+            select: { status: true, projectId: true, applicantUserId: true, handledByUserId: true, approvalInstanceId: true }
           })
         : null;
       if (!claim) return paymentExecution.recordedByUserId === actorUserId;
@@ -6201,7 +6246,7 @@ export class FileService {
       if (loanEntry.sourceExpenseClaimId && typeof typedTx.expenseClaim?.findUnique === "function") {
         const claim = await typedTx.expenseClaim.findUnique({
           where: { id: loanEntry.sourceExpenseClaimId },
-          select: { projectId: true, applicantUserId: true, handledByUserId: true, approvalInstanceId: true }
+          select: { status: true, projectId: true, applicantUserId: true, handledByUserId: true, approvalInstanceId: true }
         });
         if (claim) {
           return this.canActorReadExpenseClaimFile(tx, claim, actorUserId, loanEntry.createdByUserId);
@@ -6401,6 +6446,10 @@ export class FileService {
     attachmentFileId?: string,
     forApprovalForm = false
   ): Promise<boolean> {
+    // 草稿态附件严格仅经办人本人可下载（代填报销提交前实际报销人及其他岗位均不可下载）
+    if (claim.status === "draft") {
+      return claim.handledByUserId === actorUserId;
+    }
     if (
       claim.applicantUserId === actorUserId ||
       claim.handledByUserId === actorUserId ||

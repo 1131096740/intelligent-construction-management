@@ -141,7 +141,12 @@ describe("SpotProcurement direct V2 payment, closure, snapshots, and oversight",
     expect(result.status).toBe("closed");
     expect(ok.tx.spotProcurement.update).toHaveBeenCalledWith({
       where: { id: "proc-1" },
-      data: { status: "closed", closedAt: expect.any(Date) }
+      data: {
+        status: "closed",
+        closedAt: expect.any(Date),
+        closedByUserId: "director-1",
+        closeNote: "全部采购完结"
+      }
     });
     expect(ok.audit.record).toHaveBeenCalledWith(
       ok.tx,

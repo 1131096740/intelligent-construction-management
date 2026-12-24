@@ -1317,7 +1317,8 @@ export class ApprovalRiskSummaryService {
         detail: `关联请款 ¥${formatMoneyCentsAsYuan(linkedClaimTotalCents)} 超出申请额 ¥${formatMoneyCentsAsYuan(amountCents)}`
       });
     }
-    if (!procurement.archiveFileId && ["approved_pending_archive", "approved_pending_procurement"].includes(procurement.status)) {
+    const isV1Legacy = procurement.requestProtocolVersion === 1;
+    if (isV1Legacy && !procurement.archiveFileId && procurement.status === "approved_pending_archive") {
       flags.push({
         code: "archive_pending",
         level: "warning",
@@ -1356,8 +1357,22 @@ export class ApprovalRiskSummaryService {
           }
         : null,
       completeness: {
-        archiveStatus: procurement.archiveFileId ? "complete" : "pending",
-        archiveLabel: procurement.archiveFileId ? "采购资料已归档" : "采购资料待归档",
+        archiveStatus:
+          procurement.status === "closed"
+            ? "complete"
+            : !isV1Legacy
+              ? "not_required"
+              : procurement.archiveFileId
+                ? "complete"
+                : "pending",
+        archiveLabel:
+          procurement.status === "closed"
+            ? "采购已办结（审批单自动留档）"
+            : !isV1Legacy
+              ? "新版采购无需另行归档，办结即完成留档"
+              : procurement.archiveFileId
+                ? "采购资料已归档"
+                : "采购资料待归档",
         invoiceStatus: "not_required",
         invoiceLabel: "随关联报销/付款核验"
       },

@@ -1717,7 +1717,10 @@ describe("SpotProcurementAccessService", () => {
         ["payment-draft", "payment-pending"],
         "finance-a"
       )
-    ).resolves.toEqual(new Set(["payment-draft", "payment-pending"]));
+    ).resolves.toEqual(new Set(["payment-pending"]));
+    await expect(
+      service.resolvePaymentViewAccess("payment-draft", "finance-a")
+    ).resolves.toBe("denied");
     await expect(
       service.resolvePaymentViewAccess("payment-pending", "finance-b")
     ).resolves.toBe("allowed");

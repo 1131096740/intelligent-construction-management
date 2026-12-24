@@ -84,6 +84,7 @@ import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { PrismaService } from "../database/prisma.service";
 import { InvoiceLedgerService } from "../invoice-ledger/invoice-ledger.service";
 import { SpotProcurementAccessService } from "./spot-procurement-access.service";
+import { loadSpotProcurementCloseAttachments } from "./spot-procurement-application.service";
 import { executionHasActiveVoucher } from "./spot-payment-voucher";
 import { SpotProcurementInvoiceService } from "./spot-procurement-invoice.service";
 import { SPOT_PROCUREMENT_APPROVAL_ORIGINAL_TEMPLATE_KEY } from "./spot-procurement-form-renderer";
@@ -855,7 +856,7 @@ export class SpotProcurementReadService {
       : null;
 
 
-    const [approvalInstances, accessiblePaymentIds, linkedAdvanceClaims, activeBatch] = await Promise.all([
+    const [approvalInstances, accessiblePaymentIds, linkedAdvanceClaims, activeBatch, closeAttachments] = await Promise.all([
       this.prisma.approvalInstance.findMany({
         where: {
           businessType: SPOT_PROCUREMENT_BUSINESS_TYPES.application,
@@ -873,13 +874,20 @@ export class SpotProcurementReadService {
             where: { kind: "spot_material", procurementId: procurement.id, status: { not: "voided" } },
             select: { id: true }
           })
-        : Promise.resolve(null)
+        : Promise.resolve(null),
+      loadSpotProcurementCloseAttachments(this.prisma, procurement.id)
     ]);
+    const visibleAdvanceClaims = linkedAdvanceClaims.filter(
+      (claim) => claim.status !== "draft" || claim.handledByUserId === actorUserId
+    );
     const invoiceAttachments = await loadProcurementInvoiceAttachmentsForClaims(
       this.prisma,
-      linkedAdvanceClaims.map((claim) => ({ id: claim.id, code: claim.code, status: claim.status }))
+      visibleAdvanceClaims.map((claim) => ({ id: claim.id, code: claim.code, status: claim.status }))
     );
     const activeAdvanceClaims = linkedAdvanceClaims.filter(
+      (claim) => !["rejected", "voided", "withdrawn"].includes(claim.status)
+    );
+    const visibleActiveAdvanceClaims = visibleAdvanceClaims.filter(
       (claim) => !["rejected", "voided", "withdrawn"].includes(claim.status)
     );
     const hasPendingRevisionVersion = versions.some(
@@ -920,8 +928,8 @@ export class SpotProcurementReadService {
                 : null;
     const canAdvanceReimburse = advanceReimburseBlockedReason === null;
     const mergedReimbursementClaim =
-      activeAdvanceClaims.find((claim) => claim.viaProcurementLink) ??
-      activeAdvanceClaims[0] ??
+      visibleActiveAdvanceClaims.find((claim) => claim.viaProcurementLink) ??
+      visibleActiveAdvanceClaims[0] ??
       null;
     const accessiblePayments = allPayments.filter((payment) =>
       accessiblePaymentIds.has(payment.id)
@@ -962,6 +970,7 @@ export class SpotProcurementReadService {
     const userIds = new Set<string>([
       procurement.applicantUserId,
       procurement.handlerUserId,
+      ...(procurement.closedByUserId ? [procurement.closedByUserId] : []),
       ...versions.map((version) => version.createdByUserId),
       ...attachments.map((attachment) => attachment.uploadedByUserId),
       ...accessiblePayments.map((payment) => payment.handlerUserId)
@@ -1110,9 +1119,9 @@ export class SpotProcurementReadService {
       estimatedTotalAmount: currentVersion.estimatedTotalAmount,
       approvedAmountCents: procurement.approvedAmountCents,
       lines,
-      payments: allPayments,
+      payments: accessiblePayments,
       actualPaidByPaymentId,
-      linkedClaims: linkedAdvanceClaims
+      linkedClaims: visibleAdvanceClaims
     });
     const detailPurchaseTask = this.purchaseTask(
       procurement.status,
@@ -1139,6 +1148,10 @@ export class SpotProcurementReadService {
         status: procurement.status,
         statusLabel: procurementStatusLabel(procurement.status),
         closedAt: isoOrNull(procurement.closedAt),
+        closedByName: procurement.closedByUserId
+          ? userById.get(procurement.closedByUserId)?.name ?? null
+          : null,
+        closeNote: procurement.closeNote ?? null,
         voidedAt: isoOrNull(procurement.voidedAt),
         voidReason: procurement.voidReason,
         abandonedAt: isoOrNull(procurement.abandonedAt),
@@ -1233,7 +1246,8 @@ export class SpotProcurementReadService {
           }
         : null,
       invoiceAttachments,
-      advanceReimbursements: linkedAdvanceClaims.map((claim) => ({
+      closeAttachments,
+      advanceReimbursements: visibleAdvanceClaims.map((claim) => ({
         id: claim.id,
         code: claim.code,
         status: claim.status,
@@ -2472,6 +2486,7 @@ export class SpotProcurementReadService {
                     id: true,
                     code: true,
                     status: true,
+                    handledByUserId: true,
                     applicantNameSnapshot: true,
                     payeeNameSnapshot: true,
                     requestedAmountCents: true
@@ -2491,6 +2506,7 @@ export class SpotProcurementReadService {
                 id: true,
                 code: true,
                 status: true,
+                handledByUserId: true,
                 spotProcurementId: true,
                 applicantNameSnapshot: true,
                 payeeNameSnapshot: true,
@@ -2543,7 +2559,11 @@ export class SpotProcurementReadService {
     }
     const activeLinkBySpotId = new Map(
       activeProcurementLinks
-        .filter((l): l is typeof l & { spotProcurementId: string } => Boolean(l.spotProcurementId))
+        .filter(
+          (l): l is typeof l & { spotProcurementId: string } =>
+            Boolean(l.spotProcurementId) &&
+            (l.expenseClaim.status !== "draft" || l.expenseClaim.handledByUserId === actorUserId)
+        )
         .map((l) => [l.spotProcurementId, l])
     );
     const activeClaimsBySpotId = new Map<
@@ -2551,6 +2571,7 @@ export class SpotProcurementReadService {
       Array<{
         id: string;
         status: string;
+        handledByUserId?: string;
         requestedAmountCents: bigint;
         linkedProcurementCount: number;
       }>
@@ -2719,12 +2740,14 @@ export class SpotProcurementReadService {
         receipt?.handlerUserId ?? row.handlerUserId;
       const activeLink = activeLinkBySpotId.get(row.id);
       const hasActiveBatch = activeBatchSpotIds.has(row.id);
-      const rowClaims = activeClaimsBySpotId.get(row.id) ?? [];
+      const rowClaims = (activeClaimsBySpotId.get(row.id) ?? []).filter(
+        (claim) => claim.status !== "draft" || claim.handledByUserId === actorUserId
+      );
       const rowSettlementSummary = summarizeProcurementSettlement({
         estimatedTotalAmount: version.estimatedTotalAmount,
         approvedAmountCents: row.approvedAmountCents,
         lines: rowLines,
-        payments: allRowPayments,
+        payments: visiblePayments,
         actualPaidByPaymentId,
         linkedClaims: rowClaims
       });
