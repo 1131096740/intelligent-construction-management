@@ -769,4 +769,176 @@ describe("TemporaryContractAdvanceService registered fund account linkage (P0-4)
       fundRegistrationId: allowed.createdRegistrations[0].id
     });
   });
+
+  it("supports open_unsettled view alias, rejects cross-counterparty contract binding, and records actual paying company snapshot", async () => {
+    // 1. Cross-company execution records actual fundAccount.company snapshot
+    const crossFixture = createFundLinkageFixture({
+      asOfDate: "2026-12-10",
+      balanceYuan: "1000.0000"
+    });
+    crossFixture.tx.registeredFundAccount.findUnique.mockResolvedValue({
+      id: "acc-comp-2",
+      scopeKey: "company:company-2",
+      kind: "company",
+      companyEntityId: "company-2",
+      writeRevision: 1,
+      company: {
+        id: "company-2",
+        name: "实际扣款关联公司",
+        unifiedSocialCreditCode: "913100000000000099",
+        isActive: true
+      }
+    });
+    await crossFixture.service.recordExecution("adv-1", "actor-1", {
+      idempotencyKey: "99999999-9999-4999-8999-999999999999",
+      amountCents: "50000",
+      paidAt: "2026-12-11",
+      accountScopeKey: "company:company-2",
+      voucherFileId: "file-voucher-1",
+      expectedUpdatedAt: crossFixture.now.toISOString(),
+      confirmationPassword: "Password123!"
+    } as never);
+    expect(crossFixture.createdExecutions[0]).toMatchObject({
+      companyEntityIdSnapshot: "company-2",
+      companyEntityNameSnapshot: "实际扣款关联公司",
+      companyEntityCreditCodeSnapshot: "913100000000000099"
+    });
+
+    // 2. bindToContract blocks binding advance for Payee A to contract with Counterparty B
+    const bindFixture = createFundLinkageFixture({
+      advanceStatus: "paid_open",
+      paidAmountCents: 80000n,
+      globalRoleKeys: ["contract_director"]
+    });
+    const baseAdvance = await bindFixture.tx.temporaryContractAdvance.findUnique();
+    const advanceWithPayee = {
+      ...baseAdvance,
+      payeeNormalizedName: "顺达机械租赁部",
+      payeeBusinessPartyId: "bp-shunda",
+      payeeCreditCodeSnapshot: "91000000000000000A"
+    };
+    bindFixture.tx.temporaryContractAdvance.findUnique.mockResolvedValue(advanceWithPayee);
+    bindFixture.tx.temporaryContractAdvance.findUniqueOrThrow.mockResolvedValue(advanceWithPayee);
+    Object.assign(bindFixture.tx, {
+      $executeRaw: jest.fn().mockResolvedValue(1),
+      contract: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "c-other",
+          projectId: "proj-1",
+          code: "HT-OTHER",
+          name: "乙供应商合同",
+          counterparty: "另一家完全不同的供应商",
+          voidedAt: null
+        })
+      },
+      contractVersion: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "cv-other",
+          contractId: "c-other",
+          status: "effective",
+          signingSubjectType: "our_company",
+          companyEntityIdSnapshot: "comp-1",
+          amountCents: 500_000n,
+          amountLimitType: "capped"
+        })
+      },
+      contractPartySnapshot: {
+        findFirst: jest.fn().mockResolvedValue({
+          businessPartyVersionId: "bpv-other",
+          snapshot: { name: "另一家完全不同的供应商", unifiedSocialCreditCode: "91000000000000000B" }
+        })
+      },
+      businessPartyVersion: {
+        findUnique: jest.fn().mockResolvedValue({ businessPartyId: "bp-other" })
+      },
+      temporaryContractAdvanceContractConversion: {
+        findUnique: jest.fn().mockResolvedValue(null),
+        create: jest.fn()
+      },
+      temporaryContractAdvanceExpenseConversion: {
+        findMany: jest.fn().mockResolvedValue([]),
+        aggregate: jest.fn().mockResolvedValue({ _sum: { amountCents: 0n } })
+      }
+    });
+    await expect(
+      bindFixture.service.bindToContract("adv-1", "actor-1", {
+        idempotencyKey: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        contractId: "c-other",
+        contractVersionId: "cv-other",
+        amountCents: "50000",
+        note: "尝试错挂",
+        expectedUpdatedAt: bindFixture.now.toISOString()
+      } as never)
+    ).rejects.toThrow("收款方（相对方）与原暂付款收款方不一致");
+
+    // 3. list() treats open_unsettled identically to open
+    const listPrisma = {
+      project: { findMany: jest.fn().mockResolvedValue([{ id: "proj-1", code: "P1", name: "项目一" }]) },
+      temporaryContractAdvance: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "adv-open",
+            code: "ZFK-OPEN",
+            projectId: "proj-1",
+            status: "paid_pending_closure",
+            requestedAmountCents: 10_000n,
+            approvedAmountCents: 10_000n,
+            paidAmountCents: 10_000n,
+            convertedAmountCents: 0n,
+            refundedAmountCents: 0n,
+            expenseConvertedAmountCents: 0n,
+            payeeNameSnapshot: "甲供应商",
+            payerCompanyEntityId: "company-1",
+            payerCompanyNameSnapshot: "我方公司",
+            expectedContractSummary: "待补签",
+            expectedSignDate: new Date("2026-12-30T00:00:00.000Z"),
+            applicantUserId: "u-1",
+            expenseConversions: [],
+            createdAt: new Date("2026-12-01T00:00:00.000Z"),
+            updatedAt: new Date("2026-12-01T00:00:00.000Z")
+          },
+          {
+            id: "adv-closed",
+            code: "ZFK-CLOSED",
+            projectId: "proj-1",
+            status: "closed",
+            requestedAmountCents: 10_000n,
+            approvedAmountCents: 10_000n,
+            paidAmountCents: 10_000n,
+            convertedAmountCents: 10_000n,
+            refundedAmountCents: 0n,
+            expenseConvertedAmountCents: 0n,
+            payeeNameSnapshot: "甲供应商",
+            payerCompanyEntityId: "company-1",
+            payerCompanyNameSnapshot: "我方公司",
+            expectedContractSummary: "已闭环",
+            expectedSignDate: new Date("2026-12-30T00:00:00.000Z"),
+            applicantUserId: "u-1",
+            expenseConversions: [],
+            createdAt: new Date("2026-12-01T00:00:00.000Z"),
+            updatedAt: new Date("2026-12-01T00:00:00.000Z")
+          }
+        ])
+      },
+      temporaryContractAdvanceExpenseConversion: {
+        groupBy: jest.fn().mockResolvedValue([])
+      },
+      user: { findMany: jest.fn().mockResolvedValue([{ id: "u-1", name: "经办人" }]) }
+    };
+    const listVisibility = {
+      visibleProjectIds: jest.fn().mockResolvedValue(["proj-1"]),
+      effectiveRoleKeysByProject: jest.fn().mockResolvedValue(new Map([["proj-1", ["contract_director"]]]))
+    };
+    const listService = new TemporaryContractAdvanceService(
+      listPrisma as never,
+      { record: jest.fn() } as never,
+      {} as never,
+      {} as never,
+      listVisibility as never,
+      {} as never,
+      {} as never
+    );
+    const openResult = await listService.list("u-1", { view: "open_unsettled" });
+    expect(openResult.items.map((item) => item.id)).toEqual(["adv-open"]);
+  });
 });

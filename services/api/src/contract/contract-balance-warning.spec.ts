@@ -109,4 +109,53 @@ describe("contract balance warning", () => {
     expect(formatContractBalanceYuan(100_012n)).toBe("1000.1200");
     expect(formatContractBalanceYuan(0n)).toBe("0.0000");
   });
+
+  it("includes confirmed SignedContractSettlement, converted temporary advances, and nets execution refunds/corrections", async () => {
+    const tx = {
+      settlement: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "set-1", code: "JS-001", sourceType: "system", sourceTakeoverId: null, amountCents: 100_000n }
+        ])
+      },
+      signedContractSettlement: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "scs-1", number: "YSJS-001", amountYuan: "250.5000" },
+          { id: "scs-dup", number: "JS-001", amountYuan: "1000.0000" }
+        ])
+      },
+      paymentRequest: { findMany: jest.fn().mockResolvedValue([{ id: "pr-1" }]) },
+      paymentExecution: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "exec-1", amountCents: 50_000n },
+          { id: "exec-2", amountCents: 30_000n }
+        ])
+      },
+      paymentExecutionRefund: {
+        findMany: jest.fn().mockResolvedValue([
+          { paymentExecutionId: "exec-1", amountCents: 10_000n }
+        ])
+      },
+      paymentExecutionCorrection: {
+        findMany: jest.fn().mockResolvedValue([
+          { paymentExecutionId: "exec-2", amountDeltaCents: -5_000n }
+        ])
+      },
+      temporaryContractAdvanceContractConversion: {
+        findMany: jest.fn().mockResolvedValue([{ amountCents: 12_000n }])
+      },
+      projectProxyPayment: { findMany: jest.fn().mockResolvedValue([]) },
+      contractTakeover: { findFirst: jest.fn().mockResolvedValue(null) }
+    };
+
+    const position = await readContractBalancePosition(tx as never, "contract-1");
+    // totalEffectiveSettlementCents = 100_000 + 25_050 (deduped JS-001) = 125_050
+    // systemPaid = (50_000 - 10_000) + (30_000 - 5_000) = 65_000
+    // convertedTempAdvance = 12_000 => settledPaidCents = 77_000
+    expect(position).toEqual({
+      totalEffectiveSettlementCents: 125_050n,
+      settledPaidCents: 77_000n,
+      historicalAdvancePaidCents: 0n,
+      cumulativePaidCents: 77_000n
+    });
+  });
 });

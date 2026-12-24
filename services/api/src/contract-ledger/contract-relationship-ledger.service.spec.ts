@@ -824,4 +824,92 @@ describe("跨页面统一签约关系台账", () => {
     expect(companyFiltered.rows).toHaveLength(2);
   });
 
+  it("includes convertedTempAdvances, nets refunds/corrections, and applies NONE/deducted/proxy rules on simple opening paid", async () => {
+    const { service, tx } = harness();
+    const activatedAt = new Date("2026-10-18T00:00:00.000Z");
+    const paidAt = new Date("2026-10-19T00:00:00.000Z");
+    tx.contract.findMany.mockResolvedValue([
+      { id: "c-none", projectId: "p", code: "HT-NONE", name: "无等级简易", counterparty: "乙A", source: "historical_takeover" },
+      { id: "c-a", projectId: "p", code: "HT-A", name: "A级简易", counterparty: "乙B", source: "historical_takeover" }
+    ]);
+    tx.contractVersion.findMany.mockResolvedValue([
+      {
+        id: "v-none", contractId: "c-none", versionNo: 1, effectiveAt: date,
+        signingSubjectType: "our_company", companyEntityIdSnapshot: "company", companyEntityVersionId: "cv", companyEntityNameSnapshot: "我方甲",
+        amountCents: 1000000n, amountLimitType: "capped",
+        draftData: { simpleTakeover: { entry: "simple_takeover" } }
+      },
+      {
+        id: "v-a", contractId: "c-a", versionNo: 1, effectiveAt: date,
+        signingSubjectType: "our_company", companyEntityIdSnapshot: "company", companyEntityVersionId: "cv", companyEntityNameSnapshot: "我方甲",
+        amountCents: 2000000n, amountLimitType: "capped",
+        draftData: { simpleTakeover: { entry: "simple_takeover" } }
+      }
+    ]);
+    tx.contractTakeover.findMany.mockResolvedValue([
+      {
+        id: "tk-none", contractId: "c-none", contractVersionId: "v-none",
+        takeoverLevel: "NONE", takeoverStatus: "confirmed",
+        historicalPaidCents: 500000n, historicalAdvancePaidCents: 200000n, historicalAdvanceDeductedCents: 0n,
+        historicalProxyPaidCents: 50000n, activatedAt
+      },
+      {
+        id: "tk-a", contractId: "c-a", contractVersionId: "v-a",
+        takeoverLevel: "A", takeoverStatus: "confirmed",
+        historicalPaidCents: 400000n, historicalAdvancePaidCents: 150000n, historicalAdvanceDeductedCents: 50000n,
+        historicalProxyPaidCents: 30000n, activatedAt
+      }
+    ]);
+    tx.paymentRequest.findMany.mockResolvedValue([
+      { id: "pr-1", code: "FK-001", projectId: "p", contractId: "c-a", contractVersionId: "v-a" }
+    ]);
+    tx.paymentExecution.findMany.mockResolvedValue([
+      {
+        id: "exec-1", paymentRequestId: "pr-1", amountCents: 100000n, paidAt,
+        companyEntityIdSnapshot: "company", companyEntityNameSnapshot: "我方甲",
+        paymentSubjectType: "our_company", payerAttestation: null
+      }
+    ]);
+    Object.assign(tx, {
+      paymentExecutionRefund: {
+        findMany: jest.fn().mockResolvedValue([{ paymentExecutionId: "exec-1", amountCents: 25000n }])
+      },
+      paymentExecutionCorrection: {
+        findMany: jest.fn().mockResolvedValue([{ paymentExecutionId: "exec-1", amountDeltaCents: -10000n }])
+      },
+      temporaryContractAdvanceContractConversion: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "conv-1", temporaryAdvanceId: "adv-1", contractId: "c-a", contractVersionId: "v-a",
+            amountCents: 80000n, convertedAt: paidAt, convertedByUserId: "u-1",
+            advance: {
+              id: "adv-1", code: "ZFK-001", payerCompanyEntityId: "company",
+              payerCompanyNameSnapshot: "我方甲", applicantUserId: "u-1",
+              executions: [{ paidAt }]
+            }
+          }
+        ])
+      }
+    });
+
+    const result = await service.list("actor", { section: "payments", asOf: "2026-10-20" });
+    // NONE level: 500000 paid (already includes 200000 advance) + 50000 proxy = 550000
+    expect(result.rows.find((r) => r.id === "simple-opening-paid:tk-none")).toMatchObject({
+      amountCents: "550000"
+    });
+    // A level: 400000 paid + (150000 - 50000) net advance + 30000 proxy = 530000
+    expect(result.rows.find((r) => r.id === "simple-opening-paid:tk-a")).toMatchObject({
+      amountCents: "530000"
+    });
+    // execution net: 100000 - 25000 refund - 10000 correction = 65000
+    expect(result.rows.find((r) => r.id === "exec-1")).toMatchObject({
+      amountCents: "65000"
+    });
+    // converted temp advance included
+    expect(result.rows.find((r) => r.id === "temp-advance-conversion:conv-1")).toMatchObject({
+      reference: "ZFK-001",
+      amountCents: "80000"
+    });
+  });
+
 });

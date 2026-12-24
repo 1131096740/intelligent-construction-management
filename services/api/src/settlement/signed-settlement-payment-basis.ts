@@ -98,8 +98,21 @@ export async function loadDownstreamPaymentBasis(tx: Prisma.TransactionClient, p
       select: { id: true, code: true, amountCents: true, sourceType: true, sourceTakeoverId: true } }),
     includeAttachments ? tx.contractArchiveFile.findFirst({ where: { contractVersionId, status: "confirmed", confirmedAt: { not: null } },
       orderBy: [{ confirmedAt: "desc" }, { id: "desc" }], select: { id: true, fileId: true } }) : null,
-    tx.paymentRequest.findMany({ where: { projectId, contractId },
-      select: { sourceType: true, status: true, requestedAmountCents: true, approvedAmountCents: true, paidAmountCents: true } }),
+    tx.paymentRequest.findMany({
+      where: {
+        projectId,
+        contractId,
+        status: { notIn: ["rejected", "withdrawn", "voided", "abandoned"] }
+      },
+      select: {
+        sourceType: true,
+        status: true,
+        requestedAmountCents: true,
+        approvedAmountCents: true,
+        paidAmountCents: true,
+        remainingWithdrawnCents: true
+      }
+    }),
     tx.contractTakeover.findMany({ where: { projectId, contractId, takeoverStatus: "confirmed", historicalBalanceConfirmedAt: { not: null } }, take: 2,
       select: { takeoverLevel: true, historicalPaidCents: true, historicalProxyPaidCents: true,
         historicalAdvancePaidCents: true, historicalAdvanceDeductedCents: true,

@@ -125,7 +125,6 @@ function assertValidSimpleRawInput(rawForm: Record<string, unknown>, rawBill: un
   if (billError) throw new BadRequestException(billError);
 }
 
-const round4 = (value: number) => Math.round((value + Number.EPSILON) * 10000) / 10000;
 
 function syncBillTerms(form: SimpleContractForm, bill: NotionBillDocument) {
   if (form.amountNature === "uncapped" && form.contractTypeKey !== "change_supplement") {
@@ -800,7 +799,15 @@ export class ContractSimpleWorkbenchService {
       delete form.advanceLimitYuan;
     }
     const isUncapped = form.contractTypeKey !== "change_supplement" && form.amountNature === "uncapped";
-    const cents = isUncapped || form.amountYuan == null ? 0 : Math.round(form.amountYuan * 100);
+    const amountCents =
+      isUncapped || form.amountYuan == null
+        ? 0n
+        : BigInt(
+            new Prisma.Decimal(form.amountYuan.toString())
+              .mul(100)
+              .toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP)
+              .toFixed(0)
+          );
     return {
       dbContractTypeKey,
       invoiceType,
@@ -811,8 +818,8 @@ export class ContractSimpleWorkbenchService {
         numericProtocolVersion: 2,
         amountLimitType: isUncapped ? "unlimited" : "capped",
         pricingNature: isUncapped ? "framework" : "fixed_total",
-        amountCents: BigInt(cents),
-        amountYuan: isUncapped || form.amountYuan === null ? null : new Prisma.Decimal(cents).div(100),
+        amountCents,
+        amountYuan: isUncapped || form.amountYuan === null ? null : new Prisma.Decimal(amountCents.toString()).div(100),
         taxMode: isMultiRate ? "multiple_rate" : "single_rate",
         defaultTaxRatePercent: resolvedTaxRate !== undefined ? new Prisma.Decimal(resolvedTaxRate) : null,
         invoiceType,
@@ -910,29 +917,53 @@ export class ContractSimpleWorkbenchService {
       const exclPriceNum = readNotionBillNumber(row.cells[colByKey.get("unitPriceExclTax") ?? "unitPriceExclTax"]);
       const rowRateNum = readBillTaxRate(row.cells[colByKey.get("taxRate") ?? "taxRate"]);
       const effectiveRate = rowRateNum ?? defaultTaxRate;
-      const rateFactor = 1 + (effectiveRate ?? 0) / 100;
+      const rateFactor = new Prisma.Decimal(1).add(
+        new Prisma.Decimal((effectiveRate ?? 0).toString()).div(100)
+      );
       const inclAmountNum = readNotionBillNumber(row.cells[colByKey.get("amountInclTax") ?? "amountInclTax"]);
       const exclAmountNum = readNotionBillNumber(row.cells[colByKey.get("amountExclTax") ?? "amountExclTax"]);
 
       const hasPricing = inclAmountNum !== undefined && isSafeNotionBillAmount(inclAmountNum);
-      const taxInclusiveAmountCents = hasPricing ? BigInt(Math.round(inclAmountNum * 100)) : null;
-      const resolvedExclAmount = hasPricing
-        ? (exclAmountNum !== undefined && isSafeNotionBillAmount(exclAmountNum)
-          ? exclAmountNum
-          : Math.round((inclAmountNum / rateFactor) * 100) / 100)
-        : undefined;
-      const taxExclusiveAmountCents = resolvedExclAmount !== undefined ? BigInt(Math.round(resolvedExclAmount * 100)) : null;
+      const taxInclusiveAmountCents = hasPricing
+        ? BigInt(
+            new Prisma.Decimal(inclAmountNum.toString())
+              .mul(100)
+              .toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP)
+              .toFixed(0)
+          )
+        : null;
+      const taxExclusiveAmountCents =
+        hasPricing && taxInclusiveAmountCents !== null
+          ? exclAmountNum !== undefined && isSafeNotionBillAmount(exclAmountNum)
+            ? BigInt(
+                new Prisma.Decimal(exclAmountNum.toString())
+                  .mul(100)
+                  .toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP)
+                  .toFixed(0)
+              )
+            : BigInt(
+                new Prisma.Decimal(taxInclusiveAmountCents.toString())
+                  .div(rateFactor)
+                  .toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP)
+                  .toFixed(0)
+              )
+          : null;
       const taxAmountCents = taxInclusiveAmountCents !== null && taxExclusiveAmountCents !== null
         ? taxInclusiveAmountCents - taxExclusiveAmountCents
         : null;
 
-      const resolvedUnitPrice = inclPriceNum !== undefined && isSafeNotionBillAmount(inclPriceNum)
-        ? round4(inclPriceNum)
-        : (exclPriceNum !== undefined && isSafeNotionBillAmount(exclPriceNum)
-          ? round4(exclPriceNum * rateFactor) : undefined);
-      const resolvedExclPrice = exclPriceNum !== undefined && isSafeNotionBillAmount(exclPriceNum)
-        ? round4(exclPriceNum)
-        : (resolvedUnitPrice !== undefined ? round4(resolvedUnitPrice / rateFactor) : undefined);
+      const resolvedUnitPrice =
+        inclPriceNum !== undefined && isSafeNotionBillAmount(inclPriceNum)
+          ? new Prisma.Decimal(inclPriceNum.toString()).toDecimalPlaces(4, Prisma.Decimal.ROUND_HALF_UP)
+          : exclPriceNum !== undefined && isSafeNotionBillAmount(exclPriceNum)
+            ? new Prisma.Decimal(exclPriceNum.toString()).mul(rateFactor).toDecimalPlaces(4, Prisma.Decimal.ROUND_HALF_UP)
+            : undefined;
+      const resolvedExclPrice =
+        exclPriceNum !== undefined && isSafeNotionBillAmount(exclPriceNum)
+          ? new Prisma.Decimal(exclPriceNum.toString()).toDecimalPlaces(4, Prisma.Decimal.ROUND_HALF_UP)
+          : resolvedUnitPrice !== undefined
+            ? resolvedUnitPrice.div(rateFactor).toDecimalPlaces(4, Prisma.Decimal.ROUND_HALF_UP)
+            : undefined;
       const confirmedPricing = resolvedUnitPrice !== undefined && effectiveRate !== undefined;
 
       return {
@@ -942,10 +973,14 @@ export class ContractSimpleWorkbenchService {
         itemName,
         specification,
         unit,
-        quantity: qtyNum !== undefined && qtyNum >= 0 ? new Prisma.Decimal(round4(qtyNum).toFixed(4)) : null,
+        quantity: qtyNum !== undefined && qtyNum >= 0
+          ? new Prisma.Decimal(qtyNum.toString()).toDecimalPlaces(4, Prisma.Decimal.ROUND_HALF_UP)
+          : null,
         unitPrice: resolvedUnitPrice !== undefined ? new Prisma.Decimal(resolvedUnitPrice.toFixed(4)) : null,
         taxExclusiveUnitPrice: resolvedExclPrice !== undefined ? new Prisma.Decimal(resolvedExclPrice.toFixed(4)) : null,
-        taxRate: effectiveRate !== undefined ? new Prisma.Decimal(round4(effectiveRate)) : null,
+        taxRate: effectiveRate !== undefined
+          ? new Prisma.Decimal(effectiveRate.toString()).toDecimalPlaces(4, Prisma.Decimal.ROUND_HALF_UP)
+          : null,
         taxRateSource: rowRateNum !== undefined && defaultTaxRate !== undefined && rowRateNum !== defaultTaxRate
           ? "row_override"
           : "version_default",

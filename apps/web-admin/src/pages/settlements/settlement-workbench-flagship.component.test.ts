@@ -368,4 +368,34 @@ describe("PR-P0-4 flagship SettlementListPage & FullSettlementLedgerPanel behavi
       sort: "occurredAt:asc"
     });
   });
+
+  it("exports from settlement workbench ledger even on the effective tab without silently switching to SignedContractSettlement", async () => {
+    mocks.fetchSettlementWorkbenchLedger.mockResolvedValue({
+      rows: [],
+      meta: { page: 1, pageSize: 20, total: 0, totalPages: 0 },
+      summary: { pending_action: 0, my_drafts: 0, in_approval: 0, pending_archive: 0, effective: 1, all: 1 }
+    });
+    mocks.fetchProjects.mockResolvedValue([]);
+    mocks.downloadSettlementLedgerExport.mockResolvedValue(undefined);
+
+    const { captured } = await renderWithCapture(SettlementListPage);
+    const tabs = captured.find((item) => item.name === "TTabs");
+    expect(tabs).toBeDefined();
+    (tabs!.attrs.onChange as (tab: string) => void)("effective");
+    await flushPromises();
+
+    const exportBtn = captured.find(
+      (item) =>
+        item.name === "TButton" &&
+        item.attrs.variant === "outline" &&
+        typeof item.attrs.onClick === "function" &&
+        item.attrs.size === "medium"
+    );
+    expect(exportBtn).toBeDefined();
+    await (exportBtn!.attrs.onClick as () => Promise<void>)();
+
+    expect(mocks.downloadSettlementLedgerExport).toHaveBeenCalledTimes(1);
+    expect(mocks.downloadSignedSettlementLedgerExport).not.toHaveBeenCalled();
+    expect(mocks.fetchSignedSettlementLedger).not.toHaveBeenCalled();
+  });
 });

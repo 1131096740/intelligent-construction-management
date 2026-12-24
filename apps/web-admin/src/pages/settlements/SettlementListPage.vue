@@ -334,10 +334,8 @@ import { computed, onMounted, reactive, ref, toRef, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import {
   downloadSettlementLedgerExport,
-  downloadSignedSettlementLedgerExport,
   fetchProjects,
   fetchSettlementWorkbenchLedger,
-  fetchSignedSettlementLedger,
   type SettlementLifecycleLedgerRow
 } from "../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../api/error-message";
@@ -796,25 +794,8 @@ function changeLifecyclePageSize(pageSize: number) {
 async function exportSettlementLedger() {
   exportLoading.value = true;
   try {
-    if (activeView.value === "effective") {
-      const exportQuery = {
-        ...(settlementFilters.projectId ? { projectId: settlementFilters.projectId } : {}),
-        ...(settlementFilters.keyword.trim()
-          ? { keyword: settlementFilters.keyword.trim() }
-          : {})
-      };
-      const page = await fetchSignedSettlementLedger({
-        ...exportQuery,
-        page: 1,
-        pageSize: 1
-      });
-      await downloadSignedSettlementLedgerExport(exportQuery);
-      const checkedRows = page.summary.knownAmountRows + page.summary.unknownAmountRows;
-      toastSuccess(`已导出 ${checkedRows} 笔已复核结算，内容仅包含当前账号可见范围。`);
-    } else {
-      await downloadSettlementLedgerExport();
-      toastSuccess("结算台账已导出，内容仅包含当前账号可见范围。");
-    }
+    await downloadSettlementLedgerExport();
+    toastSuccess("结算台账已导出，内容仅包含当前账号可见范围。");
   } catch (error) {
     toastError(formatUnknownApiError(error, "结算台账导出失败，请检查网络与权限后重试。"));
   } finally {

@@ -74,12 +74,59 @@ export function notionBillTaxRates(bill: NotionBillDocument) {
     .sort((left, right) => left - right);
 }
 
-const round2 = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
-const round4 = (value: number) => Math.round((value + Number.EPSILON) * 10000) / 10000;
+function parseDecimalNumberScaled(value: number, scale: number): bigint {
+  if (!Number.isFinite(value)) return 0n;
+  const raw = value.toString().trim().toLowerCase();
+  const negative = raw.startsWith("-");
+  const unsigned = negative ? raw.slice(1) : raw;
+  const [mantissa, expPart] = unsigned.split("e");
+  const exponent = expPart ? Number(expPart) : 0;
+  const [intPart = "0", fracPart = ""] = mantissa.split(".");
+  const digits = `${intPart}${fracPart}`.replace(/^0+(?=\d)/u, "") || "0";
+  const shift = exponent - fracPart.length + scale;
+  let scaled: bigint;
+  if (shift >= 0) {
+    scaled = BigInt(digits) * 10n ** BigInt(shift);
+  } else {
+    const divisor = 10n ** BigInt(-shift);
+    const num = BigInt(digits);
+    const quotient = num / divisor;
+    const remainder = num % divisor;
+    scaled = remainder * 2n >= divisor ? quotient + 1n : quotient;
+  }
+  return negative ? -scaled : scaled;
+}
+
+function scaledBigIntToNumber(units: bigint, scale: number): number {
+  const negative = units < 0n;
+  const abs = negative ? -units : units;
+  const base = 10n ** BigInt(scale);
+  const whole = (abs / base).toString();
+  const frac = (abs % base).toString().padStart(scale, "0");
+  return Number(`${negative ? "-" : ""}${whole}.${frac}`);
+}
+
+const round2 = (value: number) => scaledBigIntToNumber(parseDecimalNumberScaled(value, 2), 2);
+
+function divideRoundHalfUp(numerator: bigint, denominator: bigint): bigint {
+  const negative = (numerator < 0n) !== (denominator < 0n);
+  const absNum = numerator < 0n ? -numerator : numerator;
+  const absDen = denominator < 0n ? -denominator : denominator;
+  const quotient = (absNum + absDen / 2n) / absDen;
+  return negative ? -quotient : quotient;
+}
 
 export function notionBillTaxBreakdown(amountInclTax: number, rate: number) {
-  const amountExclTax = round2(amountInclTax / (1 + rate / 100));
-  return { amountExclTax, taxAmount: round2(amountInclTax - amountExclTax), amountInclTax };
+  const grossCents = parseDecimalNumberScaled(amountInclTax, 2);
+  const rateScaled4 = parseDecimalNumberScaled(rate, 4);
+  const denominator = 1_000_000n + rateScaled4;
+  const netCents = divideRoundHalfUp(grossCents * 1_000_000n, denominator);
+  const taxCents = grossCents - netCents;
+  return {
+    amountExclTax: scaledBigIntToNumber(netCents, 2),
+    taxAmount: scaledBigIntToNumber(taxCents, 2),
+    amountInclTax: scaledBigIntToNumber(grossCents, 2)
+  };
 }
 
 export function priceNotionBillRow(row: NotionBillRow): NotionBillRow {
@@ -91,7 +138,8 @@ export function priceNotionBillRow(row: NotionBillRow): NotionBillRow {
     else cells.taxRate = parsedRate;
   }
   const rate = parsedRate ?? 0;
-  const factor = 1 + rate / 100;
+  const rateScaled4 = parseDecimalNumberScaled(rate, 4);
+  const rateFactorNum = 1_000_000n + rateScaled4;
   const incl = priceInputMode === "incl";
   const priceKey = incl ? "unitPriceInclTax" : "unitPriceExclTax";
   const derivedPriceKey = incl ? "unitPriceExclTax" : "unitPriceInclTax";
@@ -106,16 +154,42 @@ export function priceNotionBillRow(row: NotionBillRow): NotionBillRow {
   delete cells[derivedPriceKey];
   for (const key of Object.keys(notionBillTotalFields)) delete cells[key];
   if (price !== undefined) {
-    const derivedPrice = round4(incl ? price / factor : price * factor);
+    const priceScaled4 = parseDecimalNumberScaled(price, 4);
+    const derivedScaled4 = incl
+      ? divideRoundHalfUp(priceScaled4 * 1_000_000n, rateFactorNum)
+      : divideRoundHalfUp(priceScaled4 * rateFactorNum, 1_000_000n);
+    const derivedPrice = scaledBigIntToNumber(derivedScaled4, 4);
     if (isSafeNotionBillAmount(derivedPrice)) cells[derivedPriceKey] = derivedPrice;
   }
-  const lineAmount = price !== undefined && quantity !== undefined ? round2(quantity * price) : undefined;
-  const amount = manualAmount === undefined ? lineAmount : round2(manualAmount);
-  if (amount !== undefined && isSafeNotionBillAmount(amount)) {
-    const gross = incl || manualAmount !== undefined ? amount : round2(amount * factor);
+  const lineAmountCents =
+    price !== undefined && quantity !== undefined
+      ? divideRoundHalfUp(
+          parseDecimalNumberScaled(quantity, 4) * parseDecimalNumberScaled(price, 4),
+          1_000_000n
+        )
+      : undefined;
+  const amountCents =
+    manualAmount === undefined
+      ? lineAmountCents
+      : parseDecimalNumberScaled(manualAmount, 2);
+  const amount = amountCents === undefined ? undefined : scaledBigIntToNumber(amountCents, 2);
+  if (amount !== undefined && amountCents !== undefined && isSafeNotionBillAmount(amount)) {
+    const grossCents =
+      incl || manualAmount !== undefined
+        ? amountCents
+        : divideRoundHalfUp(amountCents * rateFactorNum, 1_000_000n);
+    const gross = scaledBigIntToNumber(grossCents, 2);
     if (isSafeNotionBillAmount(gross)) {
-      Object.assign(cells, incl || manualAmount !== undefined ? notionBillTaxBreakdown(gross, rate)
-        : { amountExclTax: amount, taxAmount: round2(gross - amount), amountInclTax: gross });
+      Object.assign(
+        cells,
+        incl || manualAmount !== undefined
+          ? notionBillTaxBreakdown(gross, rate)
+          : {
+              amountExclTax: amount,
+              taxAmount: scaledBigIntToNumber(grossCents - amountCents, 2),
+              amountInclTax: gross
+            }
+      );
     }
   }
   return { id: row.id, cells, priceInputMode, ...(manualAmount !== undefined ? { amountManual: true } : {}) };
@@ -126,17 +200,18 @@ export function priceNotionBill(bill: NotionBillDocument): NotionBillDocument {
   const cents = { amountExclTax: 0n, taxAmount: 0n, amountInclTax: 0n };
   for (const { cells } of rows) {
     if (typeof cells.amountExclTax === "number" && isSafeNotionBillAmount(cells.amountExclTax)) {
-      cents.amountExclTax += BigInt(Math.round(cells.amountExclTax * 100));
+      cents.amountExclTax += parseDecimalNumberScaled(cells.amountExclTax, 2);
     }
     if (typeof cells.taxAmount === "number" && isSafeNotionBillAmount(cells.taxAmount)) {
-      cents.taxAmount += BigInt(Math.round(cells.taxAmount * 100));
+      cents.taxAmount += parseDecimalNumberScaled(cells.taxAmount, 2);
     }
     if (typeof cells.amountInclTax === "number" && isSafeNotionBillAmount(cells.amountInclTax)) {
-      cents.amountInclTax += BigInt(Math.round(cells.amountInclTax * 100));
+      cents.amountInclTax += parseDecimalNumberScaled(cells.amountInclTax, 2);
     }
   }
   const maxCents = BigInt(NOTION_BILL_MAX_SAFE_YUAN) * 100n;
-  const safeYuan = (value: bigint) => value >= 0n && value <= maxCents ? round2(Number(value) / 100) : 0;
+  const safeYuan = (value: bigint) =>
+    value >= 0n && value <= maxCents ? scaledBigIntToNumber(value, 2) : 0;
   const totalAmountInclTaxYuan = safeYuan(cents.amountInclTax);
   return {
     ...bill, rows,

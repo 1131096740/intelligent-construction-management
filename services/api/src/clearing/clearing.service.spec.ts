@@ -2147,4 +2147,24 @@ describe("ClearingService", () => {
       })
     ).rejects.toThrow("委托人缺少执行该清分动作所需的公司级岗位");
   });
+
+  it("nets reversal allocations in confirmedAgainstCap and confirmedGuaranteeWithheld SQL", async () => {
+    const queryRaw = jest.fn().mockResolvedValue([{ total: 500n }]);
+    const service = new ClearingService({} as never, {} as never, {} as never, {} as never);
+    const internals = service as unknown as {
+      confirmedAgainstCap: (tx: unknown, caseId: string) => Promise<bigint>;
+      confirmedGuaranteeWithheld: (tx: unknown, caseId: string) => Promise<bigint>;
+    };
+
+    await expect(internals.confirmedAgainstCap({ $queryRaw: queryRaw }, "case-1")).resolves.toBe(500n);
+    const capSql = queryRaw.mock.calls[0][0].strings.join(" ");
+    expect(capSql).toContain("returned");
+    expect(capSql).toContain("technical_reversal");
+    expect(capSql).toContain("reversesAllocationId");
+
+    await expect(internals.confirmedGuaranteeWithheld({ $queryRaw: queryRaw }, "case-1")).resolves.toBe(500n);
+    const withheldSql = queryRaw.mock.calls[1][0].strings.join(" ");
+    expect(withheldSql).toContain("reversesAllocationId");
+    expect(withheldSql).toContain("-a.\"amountCents\"");
+  });
 });

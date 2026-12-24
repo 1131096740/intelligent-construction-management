@@ -268,6 +268,111 @@ describe("ContractTakeoverActivationService POL-09 operating projection", () => 
       operatingSources.appendConfirmedSourceIfEnabledInTransaction
     ).toHaveBeenCalledTimes(2);
   });
+
+  it("writes historicalPaidCents excluding excess advance for A-level takeover while keeping totalPaidCents for NONE-level takeover", async () => {
+    const audit = { record: jest.fn().mockResolvedValue(undefined) } as unknown as AuditService;
+    const operatingSources = {
+      appendConfirmedSourceIfEnabledInTransaction: jest.fn().mockResolvedValue({ created: true })
+    } as unknown as OperatingSourceReplayService;
+    const service = new ContractTakeoverActivationService(audit, operatingSources);
+
+    const txA = activationTx();
+    txA.contractTakeoverExcessEvidence.count.mockResolvedValue(1);
+    txA.contractTakeoverBalanceAccount.create.mockResolvedValue({ id: "bal-a" });
+    await service.executePreparedActivation(
+      txA as never,
+      {
+        takeover: {
+          id: "tk-a",
+          projectId: "project-1",
+          contractId: "contract-1",
+          contractVersionId: "cv-1",
+          paymentTermsVersionId: "terms-1",
+          takeoverLevel: "A"
+        },
+        contractFacts: {
+          signedAt: new Date("2026-01-01"),
+          historicalSettledCents: 60_000n,
+          zeroSettlementDeclared: false
+        },
+        financeFacts: { zeroPaymentDeclared: false, excessTreatment: "historical_advance" },
+        payments: [{ id: "hp-a", amountCents: 70_000n, status: "draft" }],
+        vouchers: [{ historicalPaymentId: "hp-a" }],
+        contract: {
+          counterparty: "历史相对方",
+          contractTypeKey: "material_purchase",
+          companyEntityId: null,
+          companyEntityIsActive: null,
+          companyEntityDataStatus: null,
+          companyEntityVersionId: null,
+          companyEntityVersionName: null,
+          companyEntityCreditCode: null,
+          companyEntityRegisteredAddress: null
+        },
+        contractVersion: { draftData: null, amountCents: 1_000_000n, amountLimitType: "capped" }
+      },
+      "finance-director-1",
+      "activate-a-excess"
+    );
+    expect(txA.contractTakeover.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          historicalPaidCents: 60_000n,
+          historicalAdvancePaidCents: 10_000n
+        })
+      })
+    );
+
+    const txNone = activationTx();
+    txNone.contractTakeoverExcessEvidence.count.mockResolvedValue(1);
+    txNone.contractTakeoverBalanceAccount.create.mockResolvedValue({ id: "bal-none" });
+    txNone.contractTakeoverConfirmationEvent.findFirst.mockResolvedValue({
+      responseSnapshot: { revision: 1, assignments: { contract: "staff", finance: "finance", supervisor: "director" } }
+    });
+    await service.executePreparedActivation(
+      txNone as never,
+      {
+        takeover: {
+          id: "tk-none",
+          projectId: "project-1",
+          contractId: "contract-1",
+          contractVersionId: "cv-1",
+          paymentTermsVersionId: "terms-1",
+          takeoverLevel: "NONE"
+        },
+        contractFacts: {
+          signedAt: new Date("2026-01-01"),
+          historicalSettledCents: 60_000n,
+          zeroSettlementDeclared: false
+        },
+        financeFacts: { zeroPaymentDeclared: false, excessTreatment: "historical_advance" },
+        payments: [{ id: "hp-none", amountCents: 70_000n, status: "draft" }],
+        vouchers: [{ historicalPaymentId: "hp-none" }],
+        contract: {
+          counterparty: "历史相对方",
+          contractTypeKey: "material_purchase",
+          companyEntityId: null,
+          companyEntityIsActive: null,
+          companyEntityDataStatus: null,
+          companyEntityVersionId: null,
+          companyEntityVersionName: null,
+          companyEntityCreditCode: null,
+          companyEntityRegisteredAddress: null
+        },
+        contractVersion: { draftData: null, amountCents: 1_000_000n, amountLimitType: "capped" }
+      },
+      "finance-director-1",
+      "activate-none-excess"
+    );
+    expect(txNone.contractTakeover.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          historicalPaidCents: 70_000n,
+          historicalAdvancePaidCents: 10_000n
+        })
+      })
+    );
+  });
 });
 
 function activationTx() {

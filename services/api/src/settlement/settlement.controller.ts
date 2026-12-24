@@ -138,12 +138,24 @@ export class SettlementController {
   async exportLedger(
     @CurrentUser() user: AuthenticatedUser,
     @Res({ passthrough: true })
-    response: { set: (headers: Record<string, string>) => void }
+    response: { set: (headers: Record<string, string>) => void },
+    @Query("view") rawView?: string,
+    @Query("keyword") keyword?: string,
+    @Query("projectId") projectId?: string,
+    @Query("status") status?: string,
+    @Query("archiveStatus") archiveStatus?: string,
+    @Query("sort") sort?: string
   ) {
-    const result = await this.settlementRead.exportLedger(
-      await this.exportableProjectIds(user.id),
-      user.id
-    );
+    const view =
+      rawView && SETTLEMENT_WORKBENCH_VIEWS.includes(rawView as SettlementWorkbenchView)
+        ? (rawView as SettlementWorkbenchView)
+        : undefined;
+    const filters = { view, keyword, projectId, status, archiveStatus, sort };
+    const hasFilters = Object.values(filters).some((value) => value !== undefined);
+    const exportableIds = await this.exportableProjectIds(user.id);
+    const result = hasFilters
+      ? await this.settlementRead.exportLedger(exportableIds, user.id, filters)
+      : await this.settlementRead.exportLedger(exportableIds, user.id);
     response.set({
       "Content-Type": XLSX_MIME,
       "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(result.fileName)}`,

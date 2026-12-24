@@ -1223,6 +1223,7 @@ export class ContractReadService {
         pendingVersionIds
       );
       if (!version) return false;
+      if (isBridgedChangeSupplementCarrier(contract, version)) return false;
       const draftLifecycle = lifecycleByVersion.get(version.id);
       if (!draftLifecycle) return false;
       const projectRoleKeys = roleKeysByProject.get(contract.projectId) ?? [];
@@ -1676,10 +1677,29 @@ export class ContractReadService {
       typeof this.prisma.paymentRequest?.findMany === "function"
         ? this.prisma.paymentRequest.findMany({
             where: { projectId, contractId: { in: contractIds } },
-            select: { settlementId: true, status: true, requestedAmountCents: true }
+            select: {
+              settlementId: true,
+              status: true,
+              requestedAmountCents: true,
+              remainingWithdrawnCents: true
+            }
           })
         : Promise.resolve([])
     ]);
+
+    const settlementIdsForProxy = settlements.map((settlement) => settlement.id);
+    const settlementProxyPayments = settlementIdsForProxy.length
+      ? await this.findProjectProxyPayments(settlementIdsForProxy)
+      : [];
+    const proxyPaidBySettlementId = new Map<string, bigint>();
+    for (const proxy of settlementProxyPayments) {
+      if (!proxy?.settlementId) continue;
+      const prev = proxyPaidBySettlementId.get(proxy.settlementId) ?? 0n;
+      proxyPaidBySettlementId.set(
+        proxy.settlementId,
+        prev + BigInt(proxy.amountCents ?? 0n)
+      );
+    }
 
     const latestVersionByContractId = new Map<string, (typeof versions)[number]>();
     const effectiveVersionByContractId = new Map<string, (typeof versions)[number]>();
@@ -1709,8 +1729,13 @@ export class ContractReadService {
       if (!req?.settlementId || ["rejected", "withdrawn", "voided", "abandoned"].includes(req.status)) {
         continue;
       }
+      const rawRequested = BigInt(req.requestedAmountCents ?? 0n);
+      const withdrawn = BigInt(
+        (req as { remainingWithdrawnCents?: bigint | null }).remainingWithdrawnCents ?? 0n
+      );
+      const effectiveRequested = rawRequested > withdrawn ? rawRequested - withdrawn : 0n;
       const prev = requestedBySettlementId.get(req.settlementId) ?? 0n;
-      requestedBySettlementId.set(req.settlementId, prev + BigInt(req.requestedAmountCents ?? 0n));
+      requestedBySettlementId.set(req.settlementId, prev + effectiveRequested);
     }
 
     const systemOptions: ContractBusinessOptionReadModel[] = contractIds.length
@@ -1833,12 +1858,13 @@ export class ContractReadService {
         settlements: contractSettlements.map((settlement) => {
           const statusAllowsPayment = canCreatePaymentFromSettlementStatus(settlement.status as SettlementStatus);
           const requestedCents = requestedBySettlementId.get(settlement.id) ?? 0n;
+          const proxyPaidCents = proxyPaidBySettlementId.get(settlement.id) ?? 0n;
           const payableCents = BigInt(settlement.payableAmountCents ?? 0n);
-          const remainingRequestable = payableCents - requestedCents;
+          const remainingRequestable = payableCents - requestedCents - proxyPaidCents;
           const exhaustedByRequests =
             statusAllowsPayment &&
             settlement.payableAmountCents != null &&
-            requestedCents > 0n &&
+            requestedCents + proxyPaidCents > 0n &&
             remainingRequestable <= 0n;
           const hasRetention =
             settlement.payableAmountCents != null &&
@@ -2228,6 +2254,43 @@ export class ContractReadService {
         : Promise.resolve([]),
       settlementIds.length ? this.findProjectProxyPayments(settlementIds) : Promise.resolve([])
     ]);
+    const executionIds = paymentExecutions
+      .map((execution) => (execution as { id?: string }).id)
+      .filter((id): id is string => typeof id === "string" && id.length > 0);
+    const [paymentExecutionRefunds, paymentExecutionCorrections] = await Promise.all([
+      executionIds.length &&
+      typeof (this.prisma as unknown as {
+        paymentExecutionRefund?: { findMany?: unknown };
+      }).paymentExecutionRefund?.findMany === "function"
+        ? this.prisma.paymentExecutionRefund.findMany({
+            where: {
+              paymentExecutionId: { in: executionIds },
+              executionType: "payment_execution"
+            },
+            select: {
+              paymentExecutionId: true,
+              paymentRequestId: true,
+              amountCents: true
+            }
+          })
+        : Promise.resolve([]),
+      executionIds.length &&
+      typeof (this.prisma as unknown as {
+        paymentExecutionCorrection?: { findMany?: unknown };
+      }).paymentExecutionCorrection?.findMany === "function"
+        ? this.prisma.paymentExecutionCorrection.findMany({
+            where: {
+              paymentExecutionId: { in: executionIds },
+              status: "confirmed"
+            },
+            select: {
+              paymentExecutionId: true,
+              paymentRequestId: true,
+              amountDeltaCents: true
+            }
+          })
+        : Promise.resolve([])
+    ]);
     const historicalBalance = await this.confirmedHistoricalBalanceForContract(contract.id);
     const canReadSignedSettlements =
       !actorUserId ||
@@ -2562,7 +2625,9 @@ export class ContractReadService {
       paymentRequests, executionVoucherViews, projectProxyPayments, historicalBalance, effectiveAmount, convertedTempAdvances, {
         projectId: contract.projectId,
         contractCode,
-        signedSettlements: confirmedSignedSettlements
+        signedSettlements: confirmedSignedSettlements,
+        paymentExecutionRefunds,
+        paymentExecutionCorrections
       });
     if (!precisionDraft && !directEnded && actorUserId && (!hasSensitiveLedgerReadRole("settlement", roleKeys) || !hasSensitiveLedgerReadRole("payment_request", roleKeys))) {
       financialReadModel.summary = [];
@@ -2865,9 +2930,11 @@ export class ContractReadService {
       requestedAmountCents: bigint;
       approvedAmountCents: bigint | null;
       paidAmountCents: bigint;
+      remainingWithdrawnCents?: bigint | null;
       updatedAt: Date;
     }>,
     paymentExecutions: Array<{
+      id?: string;
       paymentRequestId: string;
       amountCents: bigint;
       paidAt: Date;
@@ -2891,6 +2958,16 @@ export class ContractReadService {
         reviewedAt: Date | null;
         createdAt: Date;
         updatedAt: Date;
+      }>;
+      paymentExecutionRefunds?: ReadonlyArray<{
+        paymentExecutionId: string | null;
+        paymentRequestId: string | null;
+        amountCents: bigint;
+      }>;
+      paymentExecutionCorrections?: ReadonlyArray<{
+        paymentExecutionId: string;
+        paymentRequestId: string;
+        amountDeltaCents: bigint;
       }>;
     }
   ): ContractSettlementPaymentReadModel {
@@ -2928,6 +3005,23 @@ export class ContractReadService {
         archiveFileBySettlementId.set(archiveFile.settlementId, archiveFile);
       }
     }
+    const refundByExecutionId = new Map<string, bigint>();
+    for (const refund of detailContext?.paymentExecutionRefunds ?? []) {
+      if (!refund.paymentExecutionId) continue;
+      refundByExecutionId.set(
+        refund.paymentExecutionId,
+        (refundByExecutionId.get(refund.paymentExecutionId) ?? 0n) +
+          dbMoneyToBigInt(refund.amountCents, "付款退款金额")
+      );
+    }
+    const correctionDeltaByExecutionId = new Map<string, bigint>();
+    for (const correction of detailContext?.paymentExecutionCorrections ?? []) {
+      correctionDeltaByExecutionId.set(
+        correction.paymentExecutionId,
+        (correctionDeltaByExecutionId.get(correction.paymentExecutionId) ?? 0n) +
+          dbMoneyToBigInt(correction.amountDeltaCents, "付款更正差额")
+      );
+    }
     const paidByPaymentId = new Map<
       string,
       { amountCents: bigint; paidAt: Date | null; hasVoucher: boolean }
@@ -2938,9 +3032,12 @@ export class ContractReadService {
         paidAt: null,
         hasVoucher: false
       };
+      const rawExecCents = dbMoneyToBigInt(execution.amountCents, "付款执行金额");
+      const correctionDelta = execution.id ? (correctionDeltaByExecutionId.get(execution.id) ?? 0n) : 0n;
+      const refundCents = execution.id ? (refundByExecutionId.get(execution.id) ?? 0n) : 0n;
+      const netExecCents = rawExecCents + correctionDelta - refundCents;
       paidByPaymentId.set(execution.paymentRequestId, {
-        amountCents:
-          current.amountCents + dbMoneyToBigInt(execution.amountCents, "付款执行金额"),
+        amountCents: current.amountCents + (netExecCents > 0n ? netExecCents : 0n),
         paidAt:
           !current.paidAt || execution.paidAt.getTime() > current.paidAt.getTime()
             ? execution.paidAt
@@ -3087,10 +3184,11 @@ export class ContractReadService {
             "付款批准金额"
           )
         : 0n;
-      const remainingApprovedCents = approvedCents - paidCents;
+      const withdrawnCents = dbMoneyToBigInt(payment.remainingWithdrawnCents ?? 0n, "撤回余款金额");
+      const remainingApprovedCents = approvedCents - paidCents - withdrawnCents;
       actualPaidCents += paidCents;
       if (["approval_pending", "in_approval"].includes(payment.status)) {
-        const pendingBalance = payment.requestedAmountCents - payment.paidAmountCents;
+        const pendingBalance = payment.requestedAmountCents - paidCents - withdrawnCents;
         approvalPendingCents += pendingBalance > 0n ? pendingBalance : 0n;
       }
       if (["approved_pending_payment", "partially_paid"].includes(payment.status)) {
@@ -3115,9 +3213,14 @@ export class ContractReadService {
         detailPath: `/付款管理/${encodeURIComponent(payment.code)}`
       };
     });
+    const historicalAdvanceOutsidePaidCents = historicalAdvancePaymentBasis({
+      takeoverLevel: historicalBalance?.takeoverLevel,
+      historicalAdvancePaidCents,
+      historicalAdvanceDeductedCents
+    }).advanceOutsidePaidTotalCents;
     const historicalDisplayedPaidCents =
       historicalPaidCents +
-      (historicalBalance?.takeoverLevel === "NONE" ? 0n : historicalAdvancePaidCents) +
+      historicalAdvanceOutsidePaidCents +
       historicalProxyPaidCents;
     if (historicalDisplayedPaidCents > 0n) {
       paymentRows.unshift({
@@ -3173,12 +3276,8 @@ export class ContractReadService {
     const totalApprovedPendingCents = approvedPendingCents + historicalApprovedPendingCents;
     const totalActualPaidCents = actualPaidCents + historicalPaidCents;
     const totalProxyPaidCents = proxyPaidCents + historicalProxyPaidCents;
-    const cumulativePaidCents = totalActualPaidCents + totalProxyPaidCents;
-    const historicalAdvanceOutsidePaidCents = historicalAdvancePaymentBasis({
-      takeoverLevel: historicalBalance?.takeoverLevel,
-      historicalAdvancePaidCents,
-      historicalAdvanceDeductedCents
-    }).advanceOutsidePaidTotalCents;
+    const cumulativePaidCents =
+      totalActualPaidCents + totalProxyPaidCents + historicalAdvanceOutsidePaidCents;
     const historicalRetentionWithheldCents = this.toBigIntCents(
       historicalBalance?.retentionWithheldCents ?? 0n
     );
@@ -3194,7 +3293,6 @@ export class ContractReadService {
       cumulativePaidCents -
       totalApprovalPendingCents -
       totalApprovedPendingCents -
-      historicalAdvanceOutsidePaidCents -
       historicalRetentionUnreleasedCents -
       historicalOtherConfirmedOccupancyCents;
     const remainingContractCents =
@@ -5007,7 +5105,10 @@ export class ContractReadService {
     draftData?: unknown;
   }, numericProtocol?: string, effectiveChangeAmount?: { effectiveAmountYuan: { toFixed(scale: number): string } | null }): string | null {
     assertContractDraftNumericProtocol(version, numericProtocol);
-    if (version.amountLimitType === "unlimited" && version.pricingNature === "framework") {
+    if (
+      version.amountLimitType === "unlimited" ||
+      version.amountLimitType === "uncapped"
+    ) {
       return null;
     }
     if (effectiveChangeAmount !== undefined) {

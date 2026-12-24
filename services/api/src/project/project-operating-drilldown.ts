@@ -42,9 +42,12 @@ export interface ContractDrilldownContractInput {
     signedChangeDeltaUnits?: bigint;
   } | null;
   confirmedTakeover?: {
+    takeoverLevel?: string | null;
     historicalSettledCents: bigint;
     historicalPaidCents: bigint;
+    historicalProxyPaidCents?: bigint;
     historicalAdvancePaidCents: bigint;
+    historicalAdvanceDeductedCents?: bigint;
     advanceBalanceCents?: bigint;
   } | null;
   extraUpwardSettledCents?: bigint;
@@ -347,8 +350,19 @@ export function mergeContractDrilldown(input: {
         const advancePaidCents = nonNegativeBigInt(
           takeover?.historicalAdvancePaidCents ?? 0n
         );
+        const advanceDeductedCents = nonNegativeBigInt(
+          takeover?.historicalAdvanceDeductedCents ?? 0n
+        );
+        const netAdvancePaidCents = nonNegativeBigInt(
+          advancePaidCents - advanceDeductedCents
+        );
+        const advanceOutsidePaidCents =
+          takeover?.takeoverLevel === "NONE" ? 0n : netAdvancePaidCents;
+        const historicalProxyPaidCents = nonNegativeBigInt(
+          takeover?.historicalProxyPaidCents ?? 0n
+        );
         const advanceBalanceCents = nonNegativeBigInt(
-          takeover?.advanceBalanceCents ?? advancePaidCents
+          takeover?.advanceBalanceCents ?? netAdvancePaidCents
         );
 
         let settledCents: string | null = projection ? projection.settledCents : "0";
@@ -363,24 +377,39 @@ export function mergeContractDrilldown(input: {
           );
           const upwardReceived = nonNegativeBigInt(
             (takeover?.historicalPaidCents ?? 0n) +
-              (takeover?.historicalAdvancePaidCents ?? 0n) +
+              advanceOutsidePaidCents +
               (contract.extraUpwardReceivedCents ?? 0n)
           );
           settledCents = upwardSettled.toString();
           paidCents = upwardReceived.toString();
           unpaidCents = nonNegativeBigInt(upwardSettled - upwardReceived).toString();
         } else if (!isSettlementContract && takeover) {
+          // 通用类合同：NONE 级 historicalPaidCents 已含历史预付款，严禁再次叠加 historicalAdvancePaidCents 导致双倍已付；
+          // 同时补加历史代付，并保持与已结算差额（未付）一致。
           const genericPaid = nonNegativeBigInt(
-            takeover.historicalPaidCents + takeover.historicalAdvancePaidCents
+            takeover.historicalPaidCents +
+              advanceOutsidePaidCents +
+              historicalProxyPaidCents
           );
           const basePaid = BigInt(paidCents);
-          paidCents = (basePaid + genericPaid).toString();
+          const nextPaid = basePaid + genericPaid;
+          paidCents = nextPaid.toString();
+          if (settledCents !== null) {
+            unpaidCents = nonNegativeBigInt(BigInt(settledCents) - nextPaid).toString();
+          }
           historicalDirectCostCents = genericPaid.toString();
         } else {
+          // 结算类合同：经营投影 paidCents 仅聚合结算应付核销（payable_decrease），不含历史未扣回预付和历史代付；
+          // 叠加后同步重算 unpaidCents，保证同屏 settled - paid === unpaid（下限为 0）。
           const effectiveAdvancePaid =
-            advancePaidCents > 0n ? advancePaidCents : advanceBalanceCents;
-          if (effectiveAdvancePaid > 0n) {
-            paidCents = (BigInt(paidCents) + effectiveAdvancePaid).toString();
+            advancePaidCents > 0n ? netAdvancePaidCents : advanceBalanceCents;
+          const extraPaidCents = effectiveAdvancePaid + historicalProxyPaidCents;
+          if (extraPaidCents > 0n) {
+            const nextPaid = BigInt(paidCents) + extraPaidCents;
+            paidCents = nextPaid.toString();
+            if (settledCents !== null) {
+              unpaidCents = nonNegativeBigInt(BigInt(settledCents) - nextPaid).toString();
+            }
           }
         }
 

@@ -123,4 +123,48 @@ describe("signed settlement payment basis", () => {
       )
     ).resolves.toMatchObject({ paymentAgreementText: "回退条款约定" });
   });
+
+  it("selects remainingWithdrawnCents and excludes terminal inactive paymentRequest statuses", async () => {
+    const paymentRequestFindMany = jest.fn().mockResolvedValue([
+      {
+        sourceType: "signed_settlement",
+        status: "partially_paid",
+        requestedAmountCents: 10_000n,
+        approvedAmountCents: 10_000n,
+        paidAmountCents: 4_000n,
+        remainingWithdrawnCents: 6_000n
+      }
+    ]);
+    const tx = {
+      settlement: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentRequest: { findMany: paymentRequestFindMany },
+      paymentTermsVersion: { findFirst: jest.fn().mockResolvedValue(null) },
+      projectProxyPayment: { aggregate: jest.fn().mockResolvedValue({ _sum: { amountCents: null } }) },
+      contractTakeover: { findMany: jest.fn().mockResolvedValue([]) }
+    };
+
+    const basis = await loadDownstreamPaymentBasis(
+      tx as never,
+      "project",
+      "contract",
+      "version",
+      "100.0000",
+      false
+    );
+
+    expect(paymentRequestFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          status: { notIn: ["rejected", "withdrawn", "voided", "abandoned"] }
+        }),
+        select: expect.objectContaining({ remainingWithdrawnCents: true })
+      })
+    );
+    expect(basis.capacity).toMatchObject({
+      recordedPaidYuan: "40.0000",
+      outstandingYuan: "0.0000",
+      unoccupiedYuan: "60.0000",
+      wholeCentLimit: "6000"
+    });
+  });
 });

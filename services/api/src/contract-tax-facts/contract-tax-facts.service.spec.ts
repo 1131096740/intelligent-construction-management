@@ -934,4 +934,104 @@ describe("ContractTaxFactsService", () => {
       )
     ).rejects.toThrow(/内容哈希已发生变化/);
   });
+
+  it("passes bill pricingMode (tax_exclusive) and numericProtocolVersion during contractConfirmation recalculation", async () => {
+    const { prisma, tx } = createPrisma();
+    const draftVersion = {
+      ...version,
+      status: "draft",
+      amountSource: "bill_sum",
+      pricingNature: "fixed_total",
+      amountLimitType: "capped",
+      invoiceType: "vat_special",
+      taxMode: "single_rate",
+      defaultTaxRatePercent: null
+    };
+    tx.contractVersion.findUnique.mockResolvedValue(draftVersion);
+    tx.contractVersion.update.mockResolvedValue(draftVersion);
+    tx.contractBill.findMany.mockResolvedValue([
+      {
+        id: "bill-excl",
+        contractVersionId: "version-1",
+        billKey: "main",
+        name: "不含税清单",
+        amountRole: "included",
+        pricingMode: "tax_exclusive",
+        numericProtocolVersion: 2,
+        taxInclusiveAmountCents: 0n,
+        taxExclusiveAmountCents: 0n,
+        taxAmountCents: 0n
+      }
+    ]);
+    tx.contractBillRow.findMany.mockResolvedValue([
+      {
+        id: "row-1",
+        contractBillId: "bill-excl",
+        rowKey: "r1",
+        sortOrder: 1,
+        itemName: "钢材",
+        quantity: new Prisma.Decimal("10"),
+        unitPrice: new Prisma.Decimal("100"),
+        taxRate: null,
+        taxRateSource: "version_default",
+        pricingFactStatus: "unconfirmed",
+        precisionPolicy: "two_decimal",
+        taxInclusiveAmountCents: null,
+        taxExclusiveAmountCents: null,
+        taxAmountCents: null,
+        taxExclusiveUnitPrice: null
+      }
+    ]);
+    tx.contractTaxFactRevision.findUnique.mockResolvedValue(
+      revision({
+        status: "pending_contract_confirmation",
+        invoiceType: "vat_special",
+        taxMode: "single_rate",
+        defaultTaxRatePercent: new Prisma.Decimal("13"),
+        evidenceFileId: null,
+        confirmationExplanation: "核对不含税合同税率",
+        financeReviewedByUserId: "finance-director-1"
+      })
+    );
+    await recordIndependentApproval(tx as never, {
+      businessType: "contract_tax_fact_revision",
+      businessId: "revision-1",
+      applicantUserId: "contract-staff-1",
+      actorUserId: "finance-director-1",
+      roleKey: "finance_director",
+      nodeName: "财务主管",
+      signedAt: new Date("2026-10-20T01:00:00Z"),
+      nodes: [
+        { name: "财务主管", mode: "any", roleKeys: ["finance_director"] },
+        { name: "合同部主管", mode: "any", roleKeys: ["contract_director"] }
+      ],
+      form: { title: "历史税务事实审批单", code: "税务修订 1", projectId: "project-1", companyName: "", summary: [] }
+    });
+    const taxService = new ContractTaxFactsService(prisma as never);
+    await taxService.contractConfirmation(
+      "project-1",
+      "takeover-1",
+      "revision-1",
+      { decision: "approve" },
+      "contract-director-1"
+    );
+
+    // 10 * 100 = 1000 excl (100_000 cents), 13% tax = 130 (13_000 cents), incl = 1130 (113_000 cents)
+    expect(tx.contractBillRow.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: "row-1" },
+        data: expect.objectContaining({
+          taxExclusiveAmountCents: 100_000n,
+          taxAmountCents: 13_000n,
+          taxInclusiveAmountCents: 113_000n
+        })
+      })
+    );
+    expect(tx.contractBill.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: "bill-excl" },
+        data: expect.objectContaining({ numericProtocolVersion: 2 })
+      })
+    );
+  });
 });

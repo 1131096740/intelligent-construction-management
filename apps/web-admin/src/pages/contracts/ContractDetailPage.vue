@@ -1682,13 +1682,16 @@ const contractDetailHeaderView = computed(() => {
     header.nextStep,
     contractSettlementBlockMessageView.value
   );
+  const hasSupplementEffectiveAmount = contractBaseInfoView.value.some(
+    (item) => item.label === "原版本合同金额"
+  );
   return {
     ...header,
     businessCode: form?.contractNo || sanitizeDisplayBusinessCode(header.businessCode, "—"),
     title: form?.contractName || header.title,
     status,
     nextStep,
-    amount: form ? "" : header.amount
+    amount: form && !hasSupplementEffectiveAmount ? "" : header.amount
   };
 });
 usePageTitle(
@@ -1726,7 +1729,10 @@ const billTotals = computed(() => {
 });
 const contractSummary = computed(() => {
   if (!contractDetail.value?.simpleForm) return null;
-  const summary = simpleContractSummary(contractDetail.value.simpleForm);
+  const summary = simpleContractSummary(
+    contractDetail.value.simpleForm,
+    contractBaseInfoView.value
+  );
   return { ...summary, terms: [...summary.terms, ...billTotals.value] };
 });
 const contractDetailVersionStatus = computed(() => {

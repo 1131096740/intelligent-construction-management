@@ -47,6 +47,7 @@ interface LockedTakeover {
   id: string;
   projectId: string;
   contractId: string;
+  takeoverLevel?: string | null;
   activatedAt: Date | null;
   historicalInitialSettlementId: string | null;
   historicalPaidCents: bigint;
@@ -1007,11 +1008,17 @@ export class ContractTakeoverCorrectionService {
       );
     }
     const amountCents = absolute(deltaCents);
+    const advanceSeparateFromPaid = Boolean(
+      takeover.takeoverLevel && takeover.takeoverLevel !== "NONE"
+    );
+    const updatesHistoricalPaid =
+      balanceType !== "historical_advance" || !advanceSeparateFromPaid;
     const historicalPaidCents = dbMoneyToBigInt(
       takeover.historicalPaidCents,
       "历史累计已付"
     );
     if (
+      updatesHistoricalPaid &&
       checkedAdd(
         historicalPaidCents,
         deltaCents,
@@ -1064,10 +1071,10 @@ export class ContractTakeoverCorrectionService {
         "历史余额并发变化，更正应用已中止"
       );
     }
-    const parentData: Prisma.ContractTakeoverUpdateManyMutationInput =
-      {
-        historicalPaidCents: { increment: deltaCents }
-      };
+    const parentData: Prisma.ContractTakeoverUpdateManyMutationInput = {};
+    if (updatesHistoricalPaid) {
+      parentData.historicalPaidCents = { increment: deltaCents };
+    }
     if (balanceType === "historical_advance") {
       parentData.historicalAdvancePaidCents = {
         increment: deltaCents
@@ -1620,6 +1627,9 @@ export class ContractTakeoverCorrectionService {
         "历史余额并发变化，重分类应用已中止"
       );
     }
+    const advanceSeparateFromPaid = Boolean(
+      takeover.takeoverLevel && takeover.takeoverLevel !== "NONE"
+    );
     const advanceDelta =
       targetType === "historical_advance"
         ? amountCents
@@ -1638,12 +1648,30 @@ export class ContractTakeoverCorrectionService {
         "重分类后历史预付款已付不能小于 0"
       );
     }
+    if (
+      advanceSeparateFromPaid &&
+      checkedAdd(
+        dbMoneyToBigInt(
+          takeover.historicalPaidCents,
+          "历史累计已付"
+        ),
+        -advanceDelta,
+        "重分类后历史累计已付"
+      ) < 0n
+    ) {
+      throw new BadRequestException(
+        "重分类后历史累计已付不能小于 0"
+      );
+    }
     const parentUpdated = await tx.contractTakeover.updateMany({
       where: { id: takeover.id },
       data: {
         historicalAdvancePaidCents: {
           increment: advanceDelta
-        }
+        },
+        ...(advanceSeparateFromPaid
+          ? { historicalPaidCents: { increment: -advanceDelta } }
+          : {})
       }
     });
     if (parentUpdated.count !== 1) {
@@ -1664,6 +1692,7 @@ export class ContractTakeoverCorrectionService {
           "id",
           "projectId",
           "contractId",
+          "takeoverLevel",
           "activatedAt",
           "historicalInitialSettlementId",
           "historicalPaidCents",

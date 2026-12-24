@@ -605,6 +605,7 @@ export class SettlementReadService {
             paymentTermsStageId: true;
             requestedAmountCents: true;
             paidAmountCents: true;
+            remainingWithdrawnCents: true;
           };
         }): Promise<
           Array<{
@@ -613,14 +614,27 @@ export class SettlementReadService {
             paymentTermsStageId?: string | null;
             requestedAmountCents: bigint;
             paidAmountCents: bigint;
+            remainingWithdrawnCents?: bigint | null;
           }>
         >;
       };
       paymentExecution?: {
         findMany(args: {
           where: { paymentRequestId: { in: string[] } };
-          select: { amountCents: true };
-        }): Promise<Array<{ amountCents: bigint }>>;
+          select: { id: true; amountCents: true };
+        }): Promise<Array<{ id?: string; amountCents: bigint }>>;
+      };
+      paymentExecutionRefund?: {
+        findMany(args: {
+          where: { paymentExecutionId: { in: string[] }; executionType: string };
+          select: { paymentExecutionId: true; amountCents: true };
+        }): Promise<Array<{ paymentExecutionId: string | null; amountCents: bigint }>>;
+      };
+      paymentExecutionCorrection?: {
+        findMany(args: {
+          where: { paymentExecutionId: { in: string[] }; status: string };
+          select: { paymentExecutionId: true; amountDeltaCents: true };
+        }): Promise<Array<{ paymentExecutionId: string; amountDeltaCents: bigint }>>;
       };
     };
 
@@ -635,14 +649,21 @@ export class SettlementReadService {
         status: true,
         paymentTermsStageId: true,
         requestedAmountCents: true,
-        paidAmountCents: true
+        paidAmountCents: true,
+        remainingWithdrawnCents: true
       }
     });
     const activeRequests = requests.filter(
       (request) => !["rejected", "withdrawn", "voided", "abandoned"].includes(request.status)
     );
     const requestedAmountCents = sumDbMoneyToBigInt(
-      activeRequests.map((request) => request.requestedAmountCents),
+      activeRequests.map((request) => {
+        const raw = dbMoneyToBigInt(request.requestedAmountCents, "付款申请金额");
+        const withdrawn = request.remainingWithdrawnCents != null
+          ? dbMoneyToBigInt(request.remainingWithdrawnCents, "撤回余款金额")
+          : 0n;
+        return raw > withdrawn ? raw - withdrawn : 0n;
+      }),
       "付款申请金额"
     );
     if (!activeRequests.length) {
@@ -663,14 +684,52 @@ export class SettlementReadService {
 
     const executions = await client.paymentExecution.findMany({
       where: { paymentRequestId: { in: activeRequests.map((request) => request.id) } },
-      select: { amountCents: true }
+      select: { id: true, amountCents: true }
+    });
+    const executionIds = executions
+      .map((execution) => execution.id)
+      .filter((id): id is string => typeof id === "string" && id.length > 0);
+    const [refunds, corrections] = await Promise.all([
+      executionIds.length && typeof client.paymentExecutionRefund?.findMany === "function"
+        ? client.paymentExecutionRefund.findMany({
+            where: { paymentExecutionId: { in: executionIds }, executionType: "payment_execution" },
+            select: { paymentExecutionId: true, amountCents: true }
+          })
+        : Promise.resolve([]),
+      executionIds.length && typeof client.paymentExecutionCorrection?.findMany === "function"
+        ? client.paymentExecutionCorrection.findMany({
+            where: { paymentExecutionId: { in: executionIds }, status: "confirmed" },
+            select: { paymentExecutionId: true, amountDeltaCents: true }
+          })
+        : Promise.resolve([])
+    ]);
+    const refundByExecutionId = new Map<string, bigint>();
+    for (const refund of refunds) {
+      if (!refund.paymentExecutionId) continue;
+      refundByExecutionId.set(
+        refund.paymentExecutionId,
+        (refundByExecutionId.get(refund.paymentExecutionId) ?? 0n) +
+          dbMoneyToBigInt(refund.amountCents, "付款退款金额")
+      );
+    }
+    const correctionDeltaByExecutionId = new Map<string, bigint>();
+    for (const correction of corrections) {
+      correctionDeltaByExecutionId.set(
+        correction.paymentExecutionId,
+        (correctionDeltaByExecutionId.get(correction.paymentExecutionId) ?? 0n) +
+          dbMoneyToBigInt(correction.amountDeltaCents, "付款更正差额")
+      );
+    }
+    const netExecutionAmounts = executions.map((execution) => {
+      const raw = dbMoneyToBigInt(execution.amountCents, "付款实付金额");
+      const delta = execution.id ? (correctionDeltaByExecutionId.get(execution.id) ?? 0n) : 0n;
+      const refund = execution.id ? (refundByExecutionId.get(execution.id) ?? 0n) : 0n;
+      const net = raw + delta - refund;
+      return net > 0n ? net : 0n;
     });
     return {
       requestedAmountCents,
-      paidAmountCents: sumDbMoneyToBigInt(
-        executions.map((execution) => execution.amountCents),
-        "付款实付金额"
-      ),
+      paidAmountCents: sumDbMoneyToBigInt(netExecutionAmounts, "付款实付金额"),
       activeRequestCount: activeRequests.length,
       activeRequests
     };
@@ -685,12 +744,18 @@ export class SettlementReadService {
       paymentRequest?: {
         findMany(args: {
           where: { settlementId: { in: string[] } };
-          select: { settlementId: true; status: true; requestedAmountCents: true };
+          select: {
+            settlementId: true;
+            status: true;
+            requestedAmountCents: true;
+            remainingWithdrawnCents: true;
+          };
         }): Promise<
           Array<{
             settlementId?: string | null;
             status: string;
             requestedAmountCents: bigint;
+            remainingWithdrawnCents?: bigint | null;
           }>
         >;
       };
@@ -698,14 +763,24 @@ export class SettlementReadService {
     if (typeof client.paymentRequest?.findMany !== "function") return result;
     const rows = await client.paymentRequest.findMany({
       where: { settlementId: { in: [...settlementIds] } },
-      select: { settlementId: true, status: true, requestedAmountCents: true }
+      select: {
+        settlementId: true,
+        status: true,
+        requestedAmountCents: true,
+        remainingWithdrawnCents: true
+      }
     });
     for (const row of rows) {
       if (!row?.settlementId || ["rejected", "withdrawn", "voided", "abandoned"].includes(row.status)) {
         continue;
       }
+      const raw = dbMoneyToBigInt(row.requestedAmountCents, "付款申请金额");
+      const withdrawn = row.remainingWithdrawnCents != null
+        ? dbMoneyToBigInt(row.remainingWithdrawnCents, "撤回余款金额")
+        : 0n;
+      const effectiveRequested = raw > withdrawn ? raw - withdrawn : 0n;
       const prev = result.get(row.settlementId) ?? 0n;
-      result.set(row.settlementId, prev + dbMoneyToBigInt(row.requestedAmountCents, "付款申请金额"));
+      result.set(row.settlementId, prev + effectiveRequested);
     }
     return result;
   }
@@ -1314,18 +1389,44 @@ export class SettlementReadService {
     return allowed;
   }
 
-  async exportLedger(visibleProjectIds: string[], actorUserId: string) {
+  async exportLedger(
+    visibleProjectIds: string[],
+    actorUserId: string,
+    rawFilters?: SettlementWorkbenchQueryInput & { view?: SettlementWorkbenchView }
+  ) {
     const exportableProjectIds = await this.filterExportableProjectIds(
       visibleProjectIds,
       actorUserId
     );
-    const ledger = await this.listRecent(undefined, exportableProjectIds, {
-      unbounded: true, actorUserId
-    });
-    const rows = ledger.rows.map((row) => ({
+    const hasFilters = Boolean(
+      rawFilters &&
+      Object.values(rawFilters).some((value) => typeof value === "string" && value.trim().length > 0)
+    );
+    let sourceRows: ReadonlyArray<Record<string, unknown>>;
+    if (hasFilters && rawFilters) {
+      const targetView = rawFilters.view ?? "all";
+      const page = await this.workbenchLedger(
+        targetView,
+        1,
+        10_000,
+        exportableProjectIds,
+        actorUserId,
+        rawFilters
+      );
+      sourceRows = page.rows;
+    } else {
+      const ledger = await this.listRecent(undefined, exportableProjectIds, {
+        unbounded: true, actorUserId
+      });
+      sourceRows = ledger.rows as unknown as ReadonlyArray<Record<string, unknown>>;
+    }
+    const rows = sourceRows.map((row) => ({
       settlementNo: row.settlementNo,
       contractNo: row.contractNo,
-      contractRelationshipLabel: "contractRelationshipLabel" in row ? row.contractRelationshipLabel : "待确认分类",
+      contractRelationshipLabel:
+        typeof row.contractRelationshipLabel === "string" && row.contractRelationshipLabel
+          ? row.contractRelationshipLabel
+          : "待确认分类",
       project: row.project,
       period: row.period,
       amount: row.amount,
@@ -1345,7 +1446,7 @@ export class SettlementReadService {
         { header: "合同分类", key: "contractRelationshipLabel", width: 24 },
         { header: "项目", key: "project", width: 24 },
         { header: "结算期间", key: "period", width: 14 },
-        { header: "结算金额", key: "amount", width: 18 },
+        { header: "结算金额", key: "amount", width: 18, kind: "number", numFmt: "#,##0.00", total: "sum" },
         { header: "付款条款版本", key: "paymentTermsVersion", width: 16 },
         { header: "当前节点", key: "currentNode", width: 18 },
         { header: "当前责任人", key: "pendingOwner", width: 18 },
@@ -1422,7 +1523,8 @@ export class SettlementReadService {
       paymentActivity,
       settlementLines,
       generationClaim,
-      historicalAdvanceDeductionCents
+      historicalAdvanceDeductionCents,
+      preparedByUser
     ] = await Promise.all([
       this.prisma.contract.findUnique({ where: { id: settlement.contractId } }),
       this.prisma.contractVersion.findUnique({ where: { id: settlement.contractVersionId } }),
@@ -1442,7 +1544,13 @@ export class SettlementReadService {
             where: { settlementId: settlement.id }
           }) ?? Promise.resolve(null)
         : Promise.resolve(null),
-      this.historicalAdvanceDeductionCents(settlement.id)
+      this.historicalAdvanceDeductionCents(settlement.id),
+      settlement.preparedByUserId && typeof this.prisma.user?.findUnique === "function"
+        ? this.prisma.user.findUnique({
+            where: { id: settlement.preparedByUserId },
+            select: { name: true }
+          })
+        : Promise.resolve(null)
     ]);
 
     if (!contract) {
@@ -1480,7 +1588,7 @@ export class SettlementReadService {
       payableAmountCents !== null ? dbMoneyToBigInt(payableAmountCents, "本期可付金额") : null;
     const retentionWithheldCents =
       payableAmountBigInt !== null &&
-      payableAmountBigInt > 0n &&
+      payableAmountBigInt >= 0n &&
       dbMoneyToBigInt(settlement.amountCents, "结算金额") > payableAmountBigInt
         ? dbMoneyToBigInt(settlement.amountCents, "结算金额") - payableAmountBigInt
         : 0n;
@@ -1549,9 +1657,9 @@ export class SettlementReadService {
         { label: "结算编号", value: settlement.code },
         { label: "关联合同", value: `${contract.code} · ${contract.name}` },
         { label: "结算性质", value: this.settlementSourceLabel(settlement.sourceType) },
-        { label: "是否最终结算", value: "否" },
+        { label: "是否最终结算", value: settlement.isFinal ? "是" : "否" },
         { label: "结算金额", value: this.formatMoney(settlement.amountCents) },
-        { label: "创建人", value: "项目经理" }
+        { label: "创建人", value: preparedByUser?.name?.trim() || "项目经理" }
       ],
       taxFactSummary,
       effectivenessSteps: this.effectivenessSteps(settlement.status, generationFailed),
@@ -2379,7 +2487,9 @@ export class SettlementReadService {
         return "本结算为负数/追回款结算，无正向可付金额，暂不可发起付款申请；请按结算退款或抵扣流程办理。";
       }
       if (payableState === "non_payable_zero") {
-        return "本期可付金额为 ¥0.00，无正向可付余额，暂不可发起付款申请。";
+        return retentionWithheldCents > 0n
+          ? "本期结算金额已全额扣留为质保金，本期可付金额为 ¥0.00，待质保期满后按约定办理。"
+          : "本期可付金额为 ¥0.00，无正向可付余额，暂不可发起付款申请。";
       }
       if (payableState === "exhausted") {
         return retentionWithheldCents > 0n

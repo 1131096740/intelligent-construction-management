@@ -271,9 +271,95 @@ function uppercaseContractAmount(cents: number) {
   return formatted ? `人民币${formatted}` : "—";
 }
 
-export function simpleContractSummary(form: SimpleContractForm) {
+function parseDisplayYuan4Units(raw: string): bigint | null {
+  const cleaned = raw
+    .trim()
+    .replace(/[,，\s]/gu, "")
+    .replace(/^([+-]?)[¥￥]/u, "$1")
+    .replace(/元$/u, "");
+  const match = /^(-?\d+)(?:\.(\d{1,4}))?$/u.exec(cleaned);
+  if (!match) return null;
+  const [, rawWhole, rawFrac = ""] = match;
+  const negative = rawWhole.startsWith("-");
+  const whole = BigInt(negative ? rawWhole.slice(1) : rawWhole);
+  const frac = BigInt(rawFrac.padEnd(4, "0"));
+  const total = whole * 10_000n + frac;
+  return negative ? -total : total;
+}
+
+function formatYuan4Display(units: bigint): string {
+  const negative = units < 0n;
+  const abs = negative ? -units : units;
+  const whole = (abs / 10_000n).toString().replace(/\B(?=(\d{3})+(?!\d))/gu, ",");
+  const frac = (abs % 10_000n).toString().padStart(4, "0");
+  return `${negative ? "-" : ""}¥${whole}.${frac}`;
+}
+
+function uppercaseFromYuan4Units(units: bigint): string {
+  if (units < 0n) return "—";
+  const cents = units / 100n;
+  const low = Number(units % 100n);
+  const base = formatRmbUppercaseFromCents(Number(cents));
+  if (!base) return "—";
+  if (low === 0) return `人民币${base}`;
+  const digits = "零壹贰叁肆伍陆柒捌玖";
+  const li = Math.floor(low / 10);
+  const hao = low % 10;
+  const hadFen = (cents % 10n) !== 0n;
+  const hadJiao = ((cents / 10n) % 10n) !== 0n;
+  const hadWhole = cents >= 100n;
+  let suffix = "";
+  if (li > 0) {
+    if (!hadFen && (hadWhole || hadJiao)) suffix += "零";
+    suffix += `${digits[li]}厘`;
+  }
+  if (hao > 0) {
+    if ((li === 0 && !hadFen && (hadWhole || hadJiao)) || (li === 0 && hadFen)) suffix += "零";
+    suffix += `${digits[hao]}毫`;
+  }
+  return `人民币${base.replace(/整$/u, "")}${suffix}`;
+}
+
+export function simpleContractSummary(
+  form: SimpleContractForm,
+  baseInfo?: readonly DetailMetaItem[]
+) {
   const isUncapped = form.contractTypeKey !== "change_supplement" && form.amountNature === "uncapped";
-  const amountCents = isUncapped || form.amountYuan === null ? null : Math.round(form.amountYuan * 100);
+  const originalVersionAmountItem = baseInfo?.find((item) => item.label === "原版本合同金额");
+  const effectiveBaseAmountItem = originalVersionAmountItem
+    ? baseInfo?.find((item) => item.label === "合同金额")
+    : undefined;
+  const effectiveUnits =
+    effectiveBaseAmountItem && !isUncapped
+      ? parseDisplayYuan4Units(effectiveBaseAmountItem.value)
+      : null;
+
+  let contractAmountDisplay: string;
+  let contractAmountUppercase: string;
+  let originalContractAmountDisplay: string | null = null;
+
+  if (effectiveBaseAmountItem) {
+    if (isUncapped || effectiveBaseAmountItem.value === "无固定总价") {
+      contractAmountDisplay = "无固定总价";
+      contractAmountUppercase = "—";
+    } else if (effectiveUnits !== null) {
+      contractAmountDisplay = formatYuan4Display(effectiveUnits);
+      contractAmountUppercase = uppercaseFromYuan4Units(effectiveUnits);
+    } else {
+      contractAmountDisplay = effectiveBaseAmountItem.value || "待确定";
+      contractAmountUppercase = "—";
+    }
+    const origVal = originalVersionAmountItem?.value?.trim();
+    if (origVal) {
+      const origUnits = parseDisplayYuan4Units(origVal);
+      originalContractAmountDisplay = origUnits !== null ? formatYuan4Display(origUnits) : origVal;
+    }
+  } else {
+    const amountCents = isUncapped || form.amountYuan === null ? null : Math.round(form.amountYuan * 100);
+    contractAmountDisplay = isUncapped ? "无固定总价" : amountCents === null ? "待确定" : formatContractDetailYuan(amountCents / 100);
+    contractAmountUppercase = isUncapped || amountCents === null ? "—" : uppercaseContractAmount(amountCents);
+  }
+
   const partyFacts = (party: SimpleContractParty) => [
     { label: "名称", value: party.name || "—" },
     { label: "联系人", value: party.contactName },
@@ -285,8 +371,11 @@ export function simpleContractSummary(form: SimpleContractForm) {
   return {
     parties: [{ label: "甲方", facts: partyFacts(form.partyA) }, { label: "乙方", facts: partyFacts(form.partyB) }],
     terms: [
-      { label: "合同金额", value: isUncapped ? "无固定总价" : amountCents === null ? "待确定" : formatContractDetailYuan(amountCents / 100) },
-      { label: "金额大写", value: isUncapped || amountCents === null ? "—" : uppercaseContractAmount(amountCents) },
+      { label: "合同金额", value: contractAmountDisplay },
+      ...(originalContractAmountDisplay
+        ? [{ label: "原合同金额", value: originalContractAmountDisplay }]
+        : []),
+      { label: "金额大写", value: contractAmountUppercase },
       ...(isUncapped && form.advanceLimitYuan && form.advanceLimitYuan > 0
         ? [{ label: "约定预付款上限", value: formatContractDetailYuan(form.advanceLimitYuan) }]
         : []),

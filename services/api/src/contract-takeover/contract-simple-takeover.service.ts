@@ -3227,7 +3227,10 @@ export class ContractSimpleTakeoverService {
 
     const parsedRate = parseStrictTaxRate(form.taxRatePercent, "合同税率");
     const isUncapped = form.amountNature === "uncapped";
-    const cents = isUncapped || form.amountYuan == null ? 0 : Math.round(form.amountYuan * 100);
+    const amountCents =
+      isUncapped || form.amountYuan == null
+        ? 0n
+        : yuanToExactCentsBigInt(form.amountYuan);
     return {
       contractValues: {
         name: form.contractName,
@@ -3246,8 +3249,11 @@ export class ContractSimpleTakeoverService {
         numericProtocolVersion: 2,
         amountLimitType: isUncapped ? "unlimited" : "capped",
         pricingNature: isUncapped ? "framework" : "fixed_total",
-        amountCents: BigInt(cents),
-        amountYuan: isUncapped || form.amountYuan === null ? null : new Prisma.Decimal(cents).div(100),
+        amountCents,
+        amountYuan:
+          isUncapped || form.amountYuan === null
+            ? null
+            : new Prisma.Decimal(amountCents.toString()).div(100),
         defaultTaxRatePercent: parsedRate !== undefined ? new Prisma.Decimal(parsedRate) : null,
         invoiceType: mapInvoiceType(form.invoiceType),
         paymentAgreementText: normalizePaymentAgreementText(form.paymentTermsText) ?? "按合同约定付款"

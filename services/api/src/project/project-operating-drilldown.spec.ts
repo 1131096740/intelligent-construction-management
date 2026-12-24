@@ -533,4 +533,87 @@ describe("#668 全量在履约合同钻取 (includeAllEffectiveContracts: true)"
       unpaidCents: "75000"
     });
   });
+
+  it("通用类 NONE 级接管不双倍计算已付，结算类叠加净预付和历史代付后同步重算未付（settled - paid === unpaid）", () => {
+    const rows = mergeContractDrilldown({
+      includeAllEffectiveContracts: true,
+      projectId: "proj-1",
+      projectionRows: [
+        {
+          contractKey: "c-settlement-net",
+          settledCents: "20000",
+          paidCents: "8000",
+          unpaidCents: "12000"
+        }
+      ],
+      contracts: [
+        {
+          id: "c-generic-none",
+          code: "HT-GEN-NONE",
+          name: "通用类无等级历史合同",
+          counterparty: "设计单位",
+          source: "historical_takeover",
+          contractTypeKey: "general_direct_payment",
+          effectiveVersion: {
+            signingSubjectType: "our_company",
+            settlementMode: "direct_payment",
+            amountLimitType: "capped",
+            numericProtocolVersion: 2,
+            amountCents: 30000n,
+            amountYuan: "300.0000"
+          },
+          confirmedTakeover: {
+            takeoverLevel: "NONE",
+            historicalSettledCents: 0n,
+            historicalPaidCents: 10000n,
+            historicalAdvancePaidCents: 10000n,
+            historicalProxyPaidCents: 500n
+          }
+        },
+        {
+          id: "c-settlement-net",
+          code: "HT-SET-NET",
+          name: "结算类含预付扣回与历史代付",
+          counterparty: "施工分包",
+          source: "historical_takeover",
+          contractTypeKey: "labor_subcontract",
+          effectiveVersion: {
+            signingSubjectType: "our_company",
+            settlementMode: "settlement_required",
+            amountLimitType: "capped",
+            numericProtocolVersion: 2,
+            amountCents: 50000n,
+            amountYuan: "500.0000"
+          },
+          confirmedTakeover: {
+            takeoverLevel: "A",
+            historicalSettledCents: 10000n,
+            historicalPaidCents: 8000n,
+            historicalAdvancePaidCents: 5000n,
+            historicalAdvanceDeductedCents: 2000n,
+            historicalProxyPaidCents: 1500n,
+            advanceBalanceCents: 3000n
+          }
+        }
+      ],
+      affiliateContracts: [],
+      companyContracts: [],
+      paymentRequests: []
+    });
+
+    // 通用类 NONE 级：historicalPaidCents(10000) 已含 historicalAdvancePaidCents(10000)，只加历史代付(500) = 10500
+    expect(rows.find((r) => r.contractKey === "c-generic-none")).toMatchObject({
+      paidCents: "10500",
+      historicalDirectCostCents: "10500",
+      unpaidCents: "0"
+    });
+
+    // 结算类：projection.paidCents(8000) + netAdvance(5000 - 2000 = 3000) + historicalProxyPaid(1500) = 12500
+    // 同屏 unpaidCents 同步重算 = 20000 - 12500 = 7500
+    expect(rows.find((r) => r.contractKey === "c-settlement-net")).toMatchObject({
+      settledCents: "20000",
+      paidCents: "12500",
+      unpaidCents: "7500"
+    });
+  });
 });

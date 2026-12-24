@@ -6,6 +6,7 @@ import { PrismaService } from "../database/prisma.service";
 import { ContractBillLineageService } from "./contract-bill-lineage.service";
 import { SaveContractBillRowDto } from "./dto/contract-bill.dto";
 import { ContractBillService } from "./contract-bill.service";
+import { sumContractBillBusinessAmounts } from "./contract-bill-totals";
 
 describe("ContractBillService", () => {
   const audit = { record: jest.fn().mockResolvedValue({}) };
@@ -1153,5 +1154,28 @@ describe("ContractBillService", () => {
     for (const m of ["addRow","updateRow","deleteRow","reorderRows"]) {
       expect(m in ContractBillService.prototype).toBe(false);
     }
+  });
+
+  it("rejects mixing tax_inclusive and tax_exclusive V2 bills in sumContractBillBusinessAmounts", () => {
+    expect(() =>
+      sumContractBillBusinessAmounts([
+        {
+          amountRole: "included",
+          numericProtocolVersion: 2,
+          pricingMode: "tax_inclusive",
+          taxInclusiveAmountYuan: new Prisma.Decimal("100.0000"),
+          taxExclusiveAmountYuan: new Prisma.Decimal("88.4956"),
+          taxInclusiveAmountCents: 10_000n
+        },
+        {
+          amountRole: "included",
+          numericProtocolVersion: 2,
+          pricingMode: "tax_exclusive",
+          taxInclusiveAmountYuan: null,
+          taxExclusiveAmountYuan: new Prisma.Decimal("50.0000"),
+          taxInclusiveAmountCents: 0n
+        }
+      ])
+    ).toThrow("不可混用含税与不含税计价清单");
   });
 });

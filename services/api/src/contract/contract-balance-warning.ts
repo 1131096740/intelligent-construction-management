@@ -1,13 +1,14 @@
 import type { Prisma } from "@prisma/client";
-import { businessAmountFromLegacyCents } from "@jiangkong/shared-domain";
+import { businessAmountFromLegacyCents, businessAmountToLegacyCents } from "@jiangkong/shared-domain";
 import { historicalAdvancePaymentBasis } from "../payment/contract-takeover-balance";
+import { loadConvertedTemporaryAdvanceForContract } from "../temporary-contract-advance/temporary-contract-advance-capacity";
 
 /** Same settled-status set used by the contract detail financial summary. */
 export const CONTRACT_BALANCE_SETTLED_STATUSES = ["effective", "partially_paid", "paid"] as const;
 
 export interface ContractBalancePosition {
   totalEffectiveSettlementCents: bigint;
-  /** Settled-basis paid total: system executions + proxy payments + takeover historical paid & proxy paid (excludes advance paid). */
+  /** Settled-basis paid total: system executions (net of refunds/corrections) + converted temp advances + proxy payments + takeover historical paid & proxy paid (excludes advance paid). */
   settledPaidCents: bigint;
   /** Un-deducted historical advance paid outside settled paid (0n for takeoverLevel === "NONE"). */
   historicalAdvancePaidCents: bigint;
@@ -37,9 +38,10 @@ function isHistoricalOpeningSettlement(row: {
  * Read the contract-level settled/paid position used by the contract detail
  * warning. The query set deliberately mirrors `ContractReadService.settlementPayment`
  * (excluding synthetic HT-OPEN-* / historical_takeover settlements so they do
- * not double-count with `takeover.historicalSettledCents`, and adding outside
- * historical advance payments via `historicalAdvancePaymentBasis`) so
- * registration and post-review warnings agree.
+ * not double-count with `takeover.historicalSettledCents`, including confirmed
+ * `SignedContractSettlement`, converted temporary contract advances, payment
+ * execution refunds/corrections, and adding outside historical advance payments
+ * via `historicalAdvancePaymentBasis`) so registration and post-review warnings agree.
  */
 export async function readContractBalancePosition(
   tx: Prisma.TransactionClient,
@@ -51,16 +53,21 @@ export async function readContractBalancePosition(
   });
   const systemSettlements = settlements.filter((row) => !isHistoricalOpeningSettlement(row));
   const settlementIds = settlements.map((row) => row.id);
+  const seenSettlementCodes = new Set(
+    systemSettlements
+      .map((row) => row.code?.trim())
+      .filter((code): code is string => Boolean(code))
+  );
   const paymentRequests = await tx.paymentRequest.findMany({
     where: { contractId },
     select: { id: true }
   });
   const paymentRequestIds = paymentRequests.map(row => row.id);
-  const [executions, takeover] = await Promise.all([
+  const [executions, takeover, signedSettlements, convertedTempAdvanceCents] = await Promise.all([
     paymentRequestIds.length
       ? tx.paymentExecution.findMany({
           where: { paymentRequestId: { in: paymentRequestIds } },
-          select: { amountCents: true }
+          select: { id: true, amountCents: true }
         })
       : Promise.resolve([]),
     tx.contractTakeover.findFirst({
@@ -74,7 +81,36 @@ export async function readContractBalancePosition(
         historicalAdvanceDeductedCents: true,
         historicalProxyPaidCents: true
       }
-    })
+    }),
+    typeof (tx as unknown as { signedContractSettlement?: { findMany?: unknown } })
+      .signedContractSettlement?.findMany === "function"
+      ? tx.signedContractSettlement.findMany({
+          where: { contractId, state: "confirmed" },
+          select: { id: true, number: true, amountYuan: true }
+        })
+      : Promise.resolve([]),
+    loadConvertedTemporaryAdvanceForContract(tx, contractId)
+  ]);
+  const executionIds = executions
+    .map((row) => (row as { id?: string }).id)
+    .filter((id): id is string => typeof id === "string" && id.length > 0);
+  const [executionRefunds, executionCorrections] = await Promise.all([
+    executionIds.length &&
+    typeof (tx as unknown as { paymentExecutionRefund?: { findMany?: unknown } })
+      .paymentExecutionRefund?.findMany === "function"
+      ? tx.paymentExecutionRefund.findMany({
+          where: { paymentExecutionId: { in: executionIds }, executionType: "payment_execution" },
+          select: { paymentExecutionId: true, amountCents: true }
+        })
+      : Promise.resolve([]),
+    executionIds.length &&
+    typeof (tx as unknown as { paymentExecutionCorrection?: { findMany?: unknown } })
+      .paymentExecutionCorrection?.findMany === "function"
+      ? tx.paymentExecutionCorrection.findMany({
+          where: { paymentExecutionId: { in: executionIds }, status: "confirmed" },
+          select: { paymentExecutionId: true, amountDeltaCents: true }
+        })
+      : Promise.resolve([])
   ]);
   const proxySettlementIds = [
     ...new Set([
@@ -89,16 +125,54 @@ export async function readContractBalancePosition(
       })
     : [];
   const systemSettledCents = systemSettlements.reduce((total, row) => total + row.amountCents, 0n);
-  const systemPaidCents = executions.reduce((total, row) => total + row.amountCents, 0n);
+  let signedSettledCents = 0n;
+  for (const row of signedSettlements) {
+    const number = row.number?.trim();
+    if (number && seenSettlementCodes.has(number)) continue;
+    if (number) seenSettlementCodes.add(number);
+    if (row.amountYuan == null) continue;
+    const rawYuan =
+      typeof row.amountYuan === "string"
+        ? row.amountYuan
+        : typeof row.amountYuan.toFixed === "function"
+          ? row.amountYuan.toFixed(4)
+          : String(row.amountYuan);
+    const cents = businessAmountToLegacyCents(rawYuan);
+    if (cents !== null) signedSettledCents += BigInt(cents);
+  }
+  const refundByExecutionId = new Map<string, bigint>();
+  for (const refund of executionRefunds) {
+    if (!refund.paymentExecutionId) continue;
+    refundByExecutionId.set(
+      refund.paymentExecutionId,
+      (refundByExecutionId.get(refund.paymentExecutionId) ?? 0n) + refund.amountCents
+    );
+  }
+  const correctionDeltaByExecutionId = new Map<string, bigint>();
+  for (const correction of executionCorrections) {
+    correctionDeltaByExecutionId.set(
+      correction.paymentExecutionId,
+      (correctionDeltaByExecutionId.get(correction.paymentExecutionId) ?? 0n) + correction.amountDeltaCents
+    );
+  }
+  const systemPaidCents = executions.reduce((total, row) => {
+    const execId = (row as { id?: string }).id;
+    const delta = execId ? (correctionDeltaByExecutionId.get(execId) ?? 0n) : 0n;
+    const refund = execId ? (refundByExecutionId.get(execId) ?? 0n) : 0n;
+    const net = row.amountCents + delta - refund;
+    return total + (net > 0n ? net : 0n);
+  }, 0n);
   const proxyPaidCents = proxyPayments.reduce((total, row) => total + row.amountCents, 0n);
   const settledPaidCents =
     systemPaidCents +
+    convertedTempAdvanceCents +
     proxyPaidCents +
     (takeover?.historicalPaidCents ?? 0n) +
     (takeover?.historicalProxyPaidCents ?? 0n);
   const historicalAdvancePaidCents = historicalAdvancePaymentBasis(takeover).advanceOutsidePaidTotalCents;
   return {
-    totalEffectiveSettlementCents: systemSettledCents + (takeover?.historicalSettledCents ?? 0n),
+    totalEffectiveSettlementCents:
+      systemSettledCents + signedSettledCents + (takeover?.historicalSettledCents ?? 0n),
     settledPaidCents,
     historicalAdvancePaidCents,
     cumulativePaidCents: settledPaidCents + historicalAdvancePaidCents

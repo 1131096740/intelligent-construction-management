@@ -1,5 +1,6 @@
 import { isBridgedChangeSupplementCarrier } from "../contract/contract-supplement-convergence";
 import { isHistoricalUpwardDraft } from "../contract-takeover/historical-upward-authority";
+import { historicalAdvancePaymentBasis } from "../payment/contract-takeover-balance";
 import { fundBalanceWitnessBinding, signFundBalanceWitness } from "../fund-account/fund-balance-witness-signing";
 import { signedReadWitnessKey } from "../settlement/signed-settlement-read-key";
 import { readSignedSettlementContractSource } from "../settlement/signed-settlement-contract-source";
@@ -484,9 +485,12 @@ export class ContractRelationshipLedgerService {
             id: true,
             contractId: true,
             contractVersionId: true,
+            takeoverLevel: true,
             takeoverStatus: true,
             historicalPaidCents: true,
+            historicalProxyPaidCents: true,
             historicalAdvancePaidCents: true,
+            historicalAdvanceDeductedCents: true,
             activatedAt: true,
             createdAt: true
           },
@@ -508,8 +512,13 @@ export class ContractRelationshipLedgerService {
           const version = versionById.get(takeover.contractVersionId);
           if (!version || !isSimpleTakeoverDraft(version.draftData)) continue;
           const paidCents = BigInt(takeover.historicalPaidCents ?? 0n);
-          const advancePaidCents = BigInt(takeover.historicalAdvancePaidCents ?? 0n);
-          const totalPaidCents = paidCents + advancePaidCents;
+          const proxyPaidCents = BigInt(takeover.historicalProxyPaidCents ?? 0n);
+          const advanceOutsidePaidCents = historicalAdvancePaymentBasis({
+            takeoverLevel: takeover.takeoverLevel,
+            historicalAdvancePaidCents: BigInt(takeover.historicalAdvancePaidCents ?? 0n),
+            historicalAdvanceDeductedCents: BigInt(takeover.historicalAdvanceDeductedCents ?? 0n)
+          }).advanceOutsidePaidTotalCents;
+          const totalPaidCents = paidCents + advanceOutsidePaidCents + proxyPaidCents;
           if (totalPaidCents <= 0n || !takeover.activatedAt) continue;
           const row = normal(takeover.contractId, takeover.contractVersionId, `simple-opening-paid:${takeover.id}`);
           if (!row || row.relationship === "upward") continue;
@@ -520,22 +529,113 @@ export class ContractRelationshipLedgerService {
             occurredAt: takeover.activatedAt.toISOString(),
             createdAt: toIsoTimestamp(takeover.createdAt) ?? takeover.activatedAt.toISOString(),
             accountingEffect:
-              advancePaidCents > 0n
+              advanceOutsidePaidCents > 0n
                 ? "历史合同接管期初已付（含历史预付余额；核销期初应付/历史已付成本，不扣减当前可用资金）"
                 : "历史合同接管期初已付（核销期初应付/历史已付成本，不扣减当前可用资金）",
             detailPath: `/历史合同接管?projectId=${encodeURIComponent(row.projectId)}&takeoverId=${encodeURIComponent(takeover.id)}`
           }, contractById.get(takeover.contractId)?.ownerUserId);
         }
-        const [executions, payments] = await Promise.all([
+        const contractIdsInScope = [...contractById.keys()];
+        const [executions, payments, convertedTempAdvances] = await Promise.all([
           tx.paymentExecution.findMany({ where: { paymentRequestId: { in: requests.map((r) => r.id) } }, include: { payerAttestation: true }, take: MAX_ROWS + 1 }),
-          tx.projectAffiliatePaymentFact.findMany({ where: { ...scope, status: "confirmed" }, take: MAX_ROWS + 1 })
-        ]); assertBounded(executions, payments);
+          tx.projectAffiliatePaymentFact.findMany({ where: { ...scope, status: "confirmed" }, take: MAX_ROWS + 1 }),
+          contractIdsInScope.length &&
+          typeof (tx as unknown as { temporaryContractAdvanceContractConversion?: { findMany?: unknown } })
+            .temporaryContractAdvanceContractConversion?.findMany === "function"
+            ? tx.temporaryContractAdvanceContractConversion.findMany({
+                where: { contractId: { in: contractIdsInScope }, convertedAt: { lte: cutoff } },
+                include: {
+                  advance: {
+                    select: {
+                      id: true,
+                      code: true,
+                      payerCompanyEntityId: true,
+                      payerCompanyNameSnapshot: true,
+                      applicantUserId: true,
+                      executions: {
+                        orderBy: [{ paidAt: "asc" }, { createdAt: "asc" }],
+                        take: 1,
+                        select: { paidAt: true }
+                      }
+                    }
+                  }
+                },
+                take: MAX_ROWS + 1
+              })
+            : Promise.resolve([])
+        ]); assertBounded(executions, payments, convertedTempAdvances);
+        const executionIds = executions.map((e) => e.id).filter((id): id is string => typeof id === "string" && id.length > 0);
+        const [executionRefunds, executionCorrections] = await Promise.all([
+          executionIds.length &&
+          typeof (tx as unknown as { paymentExecutionRefund?: { findMany?: unknown } })
+            .paymentExecutionRefund?.findMany === "function"
+            ? tx.paymentExecutionRefund.findMany({
+                where: {
+                  paymentExecutionId: { in: executionIds },
+                  executionType: "payment_execution",
+                  receivedAt: { lte: cutoff }
+                },
+                select: { paymentExecutionId: true, amountCents: true }
+              })
+            : Promise.resolve([]),
+          executionIds.length &&
+          typeof (tx as unknown as { paymentExecutionCorrection?: { findMany?: unknown } })
+            .paymentExecutionCorrection?.findMany === "function"
+            ? tx.paymentExecutionCorrection.findMany({
+                where: {
+                  paymentExecutionId: { in: executionIds },
+                  status: "confirmed",
+                  confirmedAt: { lte: cutoff }
+                },
+                select: { paymentExecutionId: true, amountDeltaCents: true }
+              })
+            : Promise.resolve([])
+        ]);
+        const refundByExecutionId = new Map<string, bigint>();
+        for (const refund of executionRefunds) {
+          if (!refund.paymentExecutionId) continue;
+          refundByExecutionId.set(
+            refund.paymentExecutionId,
+            (refundByExecutionId.get(refund.paymentExecutionId) ?? 0n) + refund.amountCents
+          );
+        }
+        const correctionDeltaByExecutionId = new Map<string, bigint>();
+        for (const correction of executionCorrections) {
+          correctionDeltaByExecutionId.set(
+            correction.paymentExecutionId,
+            (correctionDeltaByExecutionId.get(correction.paymentExecutionId) ?? 0n) + correction.amountDeltaCents
+          );
+        }
         for (const e of executions) { const r = requestById.get(e.paymentRequestId); if (!r || !r.contractId || !r.contractVersionId) continue;
           const row = normal(r.contractId, r.contractVersionId, e.id); if (!row) continue;
+          const netCents =
+            e.amountCents +
+            (correctionDeltaByExecutionId.get(e.id) ?? 0n) -
+            (refundByExecutionId.get(e.id) ?? 0n);
+          const effectiveAmountCents = netCents > 0n ? netCents : 0n;
           const payerCompanyId=e.payerAttestation?.holderCompanyEntityId??e.companyEntityIdSnapshot,payerCompanyName=e.payerAttestation?.holderNameSnapshot??e.companyEntityNameSnapshot;
           if(payerCompanyId&&payerCompanyName)involvedCompanies.set(payerCompanyId,payerCompanyName);
-          pushRow({ ...row, reference: r.code, involvedCompanyIds:[row.companyEntityId,e.payerAttestation?.holderCompanyEntityId??e.companyEntityIdSnapshot].filter((id):id is string=>!!id), actualPayer: e.payerAttestation?.holderNameSnapshot ?? (e.paymentSubjectType === "affiliate" ? frozenBySource.get(`payment_execution:${e.id}`)?.affiliateNameSnapshot ?? versionById.get(r.contractVersionId)?.affiliateNameSnapshot ?? "待核对施工企业" : e.companyEntityNameSnapshot), amountCents: e.amountCents.toString(),
+          pushRow({ ...row, reference: r.code, involvedCompanyIds:[row.companyEntityId,e.payerAttestation?.holderCompanyEntityId??e.companyEntityIdSnapshot].filter((id):id is string=>!!id), actualPayer: e.payerAttestation?.holderNameSnapshot ?? (e.paymentSubjectType === "affiliate" ? frozenBySource.get(`payment_execution:${e.id}`)?.affiliateNameSnapshot ?? versionById.get(r.contractVersionId)?.affiliateNameSnapshot ?? "待核对施工企业" : e.companyEntityNameSnapshot), amountCents: effectiveAmountCents.toString(),
             occurredAt: e.paidAt.toISOString(), createdAt: toIsoTimestamp(e.createdAt) ?? e.paidAt.toISOString(), accountingEffect: "实际资金流出及核销；不再次确认成本", detailPath: `/付款管理/${encodeURIComponent(r.id)}` }, e.executedByUserId); }
+        for (const conversion of convertedTempAdvances) {
+          const row = normal(conversion.contractId, conversion.contractVersionId, `temp-advance-conversion:${conversion.id}`);
+          if (!row) continue;
+          const payerCompanyId = conversion.advance.payerCompanyEntityId;
+          const payerCompanyName = conversion.advance.payerCompanyNameSnapshot;
+          if (payerCompanyId && payerCompanyName) involvedCompanies.set(payerCompanyId, payerCompanyName);
+          const paidAt = conversion.advance.executions[0]?.paidAt ?? conversion.convertedAt;
+          pushRow({
+            ...row,
+            reference: conversion.advance.code,
+            involvedCompanyIds: [row.companyEntityId, payerCompanyId].filter((id): id is string => !!id),
+            actualPayer: payerCompanyName || row.signingParty,
+            amountCents: conversion.amountCents.toString(),
+            occurredAt: paidAt.toISOString(),
+            createdAt: toIsoTimestamp(conversion.convertedAt) ?? paidAt.toISOString(),
+            accountingEffect: "待补合同暂付款转挂（预付款）；不再次确认成本",
+            detailPath: `/待补合同暂付款/${encodeURIComponent(conversion.temporaryAdvanceId)}`
+          }, conversion.advance.applicantUserId ?? conversion.convertedByUserId);
+        }
         for (const s of payments) pushRow({ ...base(s.projectId, s.id, legacyInternal.has(s.contractLedgerId) ? "unclassified" : "outside"),
           reference: s.externalPaymentReference ?? externalByLedger.get(s.contractLedgerId)?.externalContractReference ?? "施工企业付款",
           signingParty: s.affiliateNameSnapshot, counterparty: s.counterpartyName, actualPayer: s.affiliateNameSnapshot,

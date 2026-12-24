@@ -749,13 +749,15 @@ export class ContractTaxFactsService {
             "合同已生效或存在下游结算付款业务，未税计价清单调整税率会影响含税总额，请走正式合同变更审批"
           );
         }
+        const pricingMode =
+          bill?.pricingMode === "tax_exclusive" ? "tax_exclusive" : "tax_inclusive";
         const amounts =
           row.quantity !== null && unitPrice !== null && taxRate !== null
             ? calculateBillRow({
                 quantity: row.quantity.toString(),
                 unitPrice,
                 taxRatePercent: taxRate,
-                pricingMode: "tax_inclusive"
+                pricingMode
               })
             : {
                 taxInclusiveAmountCents: null,
@@ -804,9 +806,19 @@ export class ContractTaxFactsService {
         }
       });
       for (const billId of affectedBillIds) {
+        const bill = billById.get(billId);
         await recalculateBillAndContractAmount(
           tx,
-          { id: billId, contractVersionId: context.version.id },
+          {
+            id: billId,
+            contractVersionId: context.version.id,
+            ...(bill?.numericProtocolVersion !== undefined
+              ? { numericProtocolVersion: bill.numericProtocolVersion }
+              : {}),
+            ...(bill?.pricingMode !== undefined
+              ? { pricingMode: bill.pricingMode }
+              : {})
+          },
           version,
           { updateContractVersionAmount: !priceLockedReason }
         );
