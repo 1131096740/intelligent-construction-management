@@ -208,7 +208,7 @@ function paymentDetail() {
     materials: [{ id: "payment-line-1", procurementLineId: "line-1", sortOrder: 1, materialName: "免烧砖", specification: "240×115×53", unit: "块", approvedQuantity: "1000", paymentQuantity: "1000", unitPrice: "4.4", amountCents: "440000", expectedInvoiceCondition: "vat_general", vatRateOptionId: "vat-13", vatRateLabel: "13%" }],
     procurementMaterials: [{ id: "line-1", sortOrder: 1, materialName: "免烧砖", specification: "240×115×53", unit: "块", approvedQuantity: "1000", note: "免烧砖" }],
     paymentMethods: [{ value: "bank_transfer", label: "银行转账" }], paymentChannels: [{ id: "channel-1", sortOrder: 1, channelType: "bank_transfer", channelTypeLabel: "银行转账", accountName: "利民建材店", bankName: "建设银行", accountNumberLast4: "1234", note: null, primary: true }],
-    discrepancy: { status: "none", nextStep: null, refund: null }, approvalOriginal: { documentId: "payment-original", fileId: "a5-original", templateKey: "spot_procurement_payment_approval_original_v1", createdAt: now, immutable: true }, archives: [], archiveStatus: { status: "generated", label: "归档包已生成", canRetry: false, latestVersionNo: 1 },
+    discrepancy: { status: "none", nextStep: null, refund: null }, approvalOriginal: { documentId: "payment-original", fileId: "a5-original", templateKey: "spot_procurement_payment_approval_original_v1", createdAt: now, immutable: true }, archives: [], archiveStatus: { status: "generated", label: "凭证包已生成", canRetry: false, latestVersionNo: 1 },
     invoice: { status: "pending", statusLabel: "待补发票", activeCount: 0, invoices: [] },
     paymentPdf: { available: true, businessType: "spot_procurement_payment", businessId: "payment-1", disabledReason: null },
     currentTask: { key: "complete_payment_draft", label: "完善付款草稿", hint: "补齐付款信息", priority: 300, scope: "personal", enabled: true, disabledReason: null },
@@ -1280,7 +1280,7 @@ test("opens the enabled refund form on the payment and preserves frozen archive 
   await page.locator(".t-tabs").getByText("审批进度", { exact: true }).click();
   await expect(page.locator(".detail-panel > .business-status-text--success")).toBeVisible();
 
-  await page.locator(".t-tabs").getByText("归档资料", { exact: true }).click();
+  await page.locator(".t-tabs").getByText("单据凭证", { exact: true }).click();
   await expect(page.getByText("LXCG-E2E-001 / V1", { exact: true })).toBeVisible();
   await expect(page.getByText("付款审批完成", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "查看当前采购单、审批与 PDF 可用性", exact: true })).toBeVisible();
@@ -2084,7 +2084,7 @@ test("keeps only the latest payment workbench request when views resolve out of 
 
   await page.getByRole("button", { name: "待我办理 1", exact: true }).click();
   await expect.poll(() => pendingRequests.length).toBe(3);
-  await page.getByRole("button", { name: "已办结 1", exact: true }).click();
+  await page.getByRole("button", { name: "已完成 1", exact: true }).click();
   await expect.poll(() => pendingRequests.length).toBe(4);
   expect(pendingRequests[2]!.view).toBe("mine");
   expect(pendingRequests[3]!.view).toBe("closed");
