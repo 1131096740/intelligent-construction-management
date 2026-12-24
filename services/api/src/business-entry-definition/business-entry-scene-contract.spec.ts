@@ -1,5 +1,14 @@
-import { BUSINESS_ENTRY_SCENE_ACCESS_POLICIES, BUSINESS_ENTRY_SCENE_DEFINITIONS } from "./business-entry-definition.scene-registry";
-import { BUSINESS_ENTRY_ACCESS_REGISTRY } from "./business-entry-definition.scene-registry";
+import {
+  ACTION_REQUIRED_ROLES,
+  OWNER_SETTLEMENT_PAYMENT_READ_ROLE_KEYS,
+  type RoleKey
+} from "@jiangkong/shared-domain";
+import {
+  BUSINESS_ENTRY_ACCESS_REGISTRY,
+  BUSINESS_ENTRY_DEFINITION_REGISTRY,
+  BUSINESS_ENTRY_SCENE_ACCESS_POLICIES,
+  BUSINESS_ENTRY_SCENE_DEFINITIONS
+} from "./business-entry-definition.scene-registry";
 import { BUSINESS_ENTRY_TRANSACTION_SCENE_POLICIES } from "./business-entry-transaction-scene-registry";
 
 const POL19P3_SCENES = [
@@ -80,6 +89,70 @@ describe("POL-19P3 explicit scene contract", () => {
       });
   });
 
+  it("syncs project_upstream_fund_fact field permissions with ACTION_REQUIRED_ROLES and keeps finance_accountant read-only", () => {
+    const recordRoles = ACTION_REQUIRED_ROLES["project.upstream_fund_fact.record"];
+    const definition = BUSINESS_ENTRY_DEFINITION_REGISTRY.getSceneDefinition("project_upstream_fund_fact");
+
+    expect(recordRoles).toHaveLength(8);
+    expect(recordRoles).not.toContain("finance_accountant");
+    for (const field of definition.fields) {
+      expect(field.permissions.view).toEqual(OWNER_SETTLEMENT_PAYMENT_READ_ROLE_KEYS);
+      expect(field.permissions.edit).toEqual(recordRoles);
+      expect(field.permissions.import).toEqual(recordRoles);
+    }
+
+    const validDraft = {
+      sceneKey: "project_upstream_fund_fact",
+      definitionVersion: 1,
+      target: { entityType: "project_upstream_fund_fact", entityId: "proj-1" },
+      values: {
+        factType: "owner_payment_to_affiliate",
+        basisType: "written",
+        occurredAt: "2026-10-01",
+        amountYuan: "1000.00",
+        counterpartyName: "建设单位甲"
+      }
+    };
+
+    for (const role of recordRoles) {
+      expect(
+        BUSINESS_ENTRY_DEFINITION_REGISTRY.getSceneDefinitionForRoles("project_upstream_fund_fact", [role], "view").fields
+      ).toHaveLength(definition.fields.length);
+      expect(
+        BUSINESS_ENTRY_DEFINITION_REGISTRY.getSceneDefinitionForRoles("project_upstream_fund_fact", [role], "edit").fields
+      ).toHaveLength(definition.fields.length);
+      expect(
+        BUSINESS_ENTRY_DEFINITION_REGISTRY.validateDraft(validDraft, [role], "edit").valid
+      ).toBe(true);
+    }
+
+    for (const readOnlyRole of ["finance_accountant", "chairman", "project_manager"] as readonly RoleKey[]) {
+      expect(
+        BUSINESS_ENTRY_DEFINITION_REGISTRY.getSceneDefinitionForRoles("project_upstream_fund_fact", [readOnlyRole], "view").fields
+      ).toHaveLength(definition.fields.length);
+      expect(() =>
+        BUSINESS_ENTRY_DEFINITION_REGISTRY.getSceneDefinitionForRoles("project_upstream_fund_fact", [readOnlyRole], "edit")
+      ).toThrow("当前岗位无权查看该业务场景");
+      expect(() =>
+        BUSINESS_ENTRY_DEFINITION_REGISTRY.getSceneDefinitionForRoles("project_upstream_fund_fact", [readOnlyRole], "import")
+      ).toThrow("当前岗位无权查看该业务场景");
+      const draftCheck = BUSINESS_ENTRY_DEFINITION_REGISTRY.validateDraft(validDraft, [readOnlyRole], "edit");
+      expect(draftCheck.valid).toBe(false);
+      expect(draftCheck.errors).toEqual(
+        expect.arrayContaining([expect.objectContaining({ code: "permission_denied" })])
+      );
+    }
+
+    for (const deniedRole of ["super_admin", "employee"] as readonly RoleKey[]) {
+      expect(() =>
+        BUSINESS_ENTRY_DEFINITION_REGISTRY.getSceneDefinitionForRoles("project_upstream_fund_fact", [deniedRole], "view")
+      ).toThrow("当前岗位无权查看该业务场景");
+      expect(() =>
+        BUSINESS_ENTRY_DEFINITION_REGISTRY.getSceneDefinitionForRoles("project_upstream_fund_fact", [deniedRole], "edit")
+      ).toThrow("当前岗位无权查看该业务场景");
+    }
+  });
+
   it("discovers project creation and participant deactivation with explicit project policies", () => {
     for (const [sceneKey, entityType, keys] of [
       ["project_create", "project", ["code", "name"]],
@@ -122,6 +195,32 @@ describe("POL-19P3 explicit scene contract", () => {
         targetKind: "project_owned_entity",
         action: "spot_procurement.create"
       });
+    }
+
+    const createRoles = ACTION_REQUIRED_ROLES["spot_procurement.create"];
+    expect(createRoles).toEqual(["material_staff", "material_director"]);
+    for (const sceneKey of [
+      "spot_procurement.application",
+      "spot_procurement.application_line",
+      "spot_procurement.request_v2",
+      "spot_procurement.request_line_v2"
+    ]) {
+      const scene = BUSINESS_ENTRY_DEFINITION_REGISTRY.getSceneDefinition(sceneKey);
+      for (const field of scene.fields) {
+        expect(field.permissions.view).toEqual(createRoles);
+        expect(field.permissions.edit).toEqual(createRoles);
+        expect(field.permissions.import).toEqual(createRoles);
+      }
+      for (const role of createRoles) {
+        expect(
+          BUSINESS_ENTRY_DEFINITION_REGISTRY.getSceneDefinitionForRoles(sceneKey, [role], "edit").fields
+        ).toHaveLength(scene.fields.length);
+      }
+      for (const deniedRole of ["finance_accountant", "project_manager", "employee", "super_admin"] as readonly RoleKey[]) {
+        expect(() =>
+          BUSINESS_ENTRY_DEFINITION_REGISTRY.getSceneDefinitionForRoles(sceneKey, [deniedRole], "edit")
+        ).toThrow("当前岗位无权查看该业务场景");
+      }
     }
   });
 

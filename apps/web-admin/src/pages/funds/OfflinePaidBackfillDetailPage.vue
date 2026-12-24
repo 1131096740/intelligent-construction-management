@@ -574,7 +574,7 @@ onMounted(load);
       <t-alert
         v-if="detail.status === 'cancelled'"
         theme="default"
-        message="该线下补录单据已放弃，仅作留痕归档，不可再修改或生效。"
+        message="该线下补录单据已放弃，不可再修改或生效，操作记录已留痕备查。"
       />
       <t-alert
         v-if="detail.status === 'returned' && detail.returnReason"

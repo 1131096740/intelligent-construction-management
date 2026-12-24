@@ -244,7 +244,7 @@ describe("SpotProcurementInvoiceService", () => {
         reason: "办结后不应作废"
       })
     ).rejects.toEqual(
-      new ConflictException("采购办结或异常终止后只能追加发票，不能作废既有附件")
+      new ConflictException("采购完成或异常终止后只能追加发票，不能作废既有附件")
     );
   });
 });

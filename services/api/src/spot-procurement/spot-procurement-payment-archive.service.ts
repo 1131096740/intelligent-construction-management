@@ -69,7 +69,7 @@ export class SpotProcurementPaymentArchiveService {
             trigger,
             retryable: true,
             errorType: safeErrorType(error),
-            errorSummary: "付款归档版本生成失败，可稍后重试"
+            errorSummary: "付款凭证包生成失败，可稍后重试"
           }
         })
         .catch(() => undefined);
@@ -97,7 +97,7 @@ export class SpotProcurementPaymentArchiveService {
       );
       packageFile = await this.files.uploadPrivateFile({
         buffer: packageBuffer,
-        originalName: `项目零星付款归档包-${source.payment.code}.pdf`,
+        originalName: `项目零星付款凭证包-${source.payment.code}.pdf`,
         mimeType: "application/pdf",
         sizeBytes: packageBuffer.length,
         uploadedByUserId: actorUserId
@@ -498,7 +498,7 @@ async function renderPaymentArchiveDetail(input: {
     ["剩余金额", yuan(input.snapshot.remainingAmountCents)],
     ["当前状态", paymentStatusLabel(input.snapshot.paymentStatus)],
     ["拟付款方式", input.methods.map(paymentMethodLabel).join("、") || "未读取"],
-    ["归档触发", archiveTriggerLabel(input.snapshot.trigger)]
+    ["更新触发", archiveTriggerLabel(input.snapshot.trigger)]
   ];
   for (const [label, value] of rows) {
     y = drawPairRow(doc, y, label, value, width);
@@ -563,7 +563,7 @@ async function renderPaymentArchiveDetail(input: {
     );
   }
   doc.fontSize(8).fillColor("#555555").text(
-    "本附页为付款归档版本明细；A5 审批原件及附件、付款凭证、发票以关联文件形式永久保存。",
+    "本附页为付款凭证包明细；A5 审批原件及附件、付款凭证、发票以关联文件形式永久保存。",
     38,
     Math.min(y + 12, doc.page.height - 56),
     { width }
@@ -638,16 +638,16 @@ function paymentStatusLabel(value: string) {
 
 function archiveTriggerLabel(value: string) {
   const labels: Record<string, string> = {
-    "payment.approval.completed": "付款审批通过自动归档",
-    "payment.approve": "付款审批通过自动归档",
-    "payment.execution.record": "登记实际付款更新归档",
-    "payment.invoice.append": "补传发票更新归档",
-    "payment.invoice.invalidate": "发票作废更新归档",
-    "procurement.abnormal_termination.confirmed": "采购异常终止更新归档",
-    "expense_claim.approval.auto_close": "关联报销审批办结自动归档",
+    "payment.approval.completed": "审批通过自动生成",
+    "payment.approve": "审批通过自动生成",
+    "payment.execution.record": "登记实付后自动更新",
+    "payment.invoice.append": "补传发票后自动更新",
+    "payment.invoice.invalidate": "发票作废后自动更新",
+    "procurement.abnormal_termination.confirmed": "采购异常终止后自动更新",
+    "expense_claim.approval.auto_close": "关联报销完成后自动更新",
     "receipt.review.approved": "收货复核通过生成"
   };
-  return labels[value] ?? (/[\u4e00-\u9fff]/u.test(value) ? value : "系统自动归档");
+  return labels[value] ?? (/[\u4e00-\u9fff]/u.test(value) ? value : "业务变更自动更新");
 }
 
 function paymentMethodLabel(value: string) {

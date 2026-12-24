@@ -150,7 +150,7 @@ describe("PaymentReadService", () => {
     expect(ledger.rows[1]).toMatchObject({
       paymentNo: "FK-2026-012",
       paymentStatus: "已付款",
-      currentNode: "财务入账归档"
+      currentNode: "财务入账"
     });
     expect(ledger.summary).toEqual({
       total: 2,
@@ -866,11 +866,11 @@ describe("PaymentReadService", () => {
         recordId: "pdf-document-1",
         fileId: "file-pdf-1",
         fileName: "FK-2026-011-财务归档.pdf",
-        purpose: "付款财务归档 PDF",
+        purpose: "财务入账凭证 PDF",
         mimeType: "application/pdf",
         sizeBytes: 2048,
         status: "archived",
-        statusLabel: "已归档",
+        statusLabel: "已入账留存",
         uploadedByName: "财务",
         uploadedAt: "2026-07-01T10:00:00.000Z",
         confirmedByName: null,
@@ -3992,7 +3992,7 @@ describe("PaymentReadService", () => {
     expect(labelInternals.allocationTypeLabel("historical_advance")).toBe("历史预付款抵扣");
     expect(labelInternals.allocationTypeLabel("abnormal_overpay")).toBe("超额付款待核对");
     expect(labelInternals.allocationTypeLabel("unknown_alloc")).toBe("其他分摊/抵扣");
-    expect(labelInternals.paymentPdfPurposeLabel("custom_internal_template")).toBe("付款归档 PDF");
+    expect(labelInternals.paymentPdfPurposeLabel("custom_internal_template")).toBe("财务入账凭证 PDF");
   });
 
   it("exposes serialV1 withdrawApprovalContext only to applicant before first approval, hides it from non-applicants and after approval, and re-exposes on resubmitted round", async () => {

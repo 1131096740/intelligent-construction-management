@@ -645,7 +645,7 @@ describe("PaymentController authorization wiring", () => {
         file,
         { id: "finance-1" } as never
       )
-    ).rejects.toThrow("当前付款状态或操作权限不允许上传财务归档");
+    ).rejects.toThrow("当前付款状态或操作权限不允许上传财务入账凭证");
     expect(files.uploadPrivateFile).not.toHaveBeenCalled();
   });
 

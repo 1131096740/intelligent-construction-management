@@ -1207,7 +1207,7 @@ describe("ApprovalRiskSummaryService", () => {
     }).getRiskSummary("u-fin", "general_procurement", "gp-v2");
     expect(v2Closed.riskFlags.some((f) => f.code === "archive_pending")).toBe(false);
     expect(v2Closed.completeness.archiveStatus).toBe("complete");
-    expect(v2Closed.completeness.archiveLabel).toContain("已办结");
+    expect(v2Closed.completeness.archiveLabel).toBe("采购已完成（单据齐备）");
 
     const v1PendingArchive = await makeGpService({
       ...baseGp,

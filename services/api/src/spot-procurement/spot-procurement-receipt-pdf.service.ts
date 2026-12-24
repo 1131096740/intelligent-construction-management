@@ -1425,7 +1425,7 @@ function receiptStatusLabel(status: string): string {
     draft: "草稿",
     submitted: "待物资主管复核",
     reviewed: "复核通过",
-    locked: "已办结锁定",
+    locked: "已完成（已锁定）",
     returned: "已退回",
     review_revoked: "复核已撤销",
     invalidated: "已失效"

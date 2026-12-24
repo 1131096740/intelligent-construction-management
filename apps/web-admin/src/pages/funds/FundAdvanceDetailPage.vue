@@ -68,7 +68,7 @@ const STATUS_LABELS: Record<FundReceiptStatus, string> = {
   returned: "已退回待修改",
   confirmed: "已生效",
   reversed: "已冲销",
-  cancelled: "已作废放弃"
+  cancelled: "已放弃"
 };
 
 const statusDisplayLabel = computed(() => {
@@ -193,7 +193,7 @@ async function cancelAdvanceWithCapability(
 ) {
   const capability = await fetchFundAdvanceDetail(id);
   const operationAllowed = capability.canCancel;
-  if (!operationAllowed) throw new Error("当前单据状态或岗位无权作废放弃");
+  if (!operationAllowed) throw new Error("当前单据状态或岗位无权放弃");
   return cancelFundAdvance(id, payload);
 }
 
@@ -288,7 +288,7 @@ async function submitReturn() {
     });
     returnDialogVisible.value = false;
     broadcastWorkItemsMutated(auth.user?.id, `/fund-account-advance-receipts/${detail.value.id}/return`);
-    toastSuccess("已退回经办人修改或作废放弃");
+    toastSuccess("已退回经办人修改或放弃");
   } catch (failure) {
     actionError.value = formatUnknownApiError(failure, "退回失败");
   } finally {
@@ -365,7 +365,7 @@ async function submitCancel() {
   if (!detail.value) return;
   const isDraft = detail.value.status === "draft";
   if (!isDraft && !cancelForm.cancelReason.trim()) {
-    actionError.value = "请填写作废放弃原因";
+    actionError.value = "请填写放弃原因";
     return;
   }
   busy.value = true;
@@ -378,9 +378,9 @@ async function submitCancel() {
     });
     cancelDialogVisible.value = false;
     broadcastWorkItemsMutated(auth.user?.id, `/fund-account-advance-receipts/${detail.value.id}/cancel`);
-    toastSuccess(isDraft ? "已放弃该草稿" : "已作废放弃该退回单");
+    toastSuccess(isDraft ? "已放弃该草稿" : "已放弃该退回单");
   } catch (failure) {
-    actionError.value = formatUnknownApiError(failure, isDraft ? "放弃草稿失败" : "作废放弃失败");
+    actionError.value = formatUnknownApiError(failure, isDraft ? "放弃草稿失败" : "放弃失败");
   } finally {
     busy.value = false;
   }
@@ -532,14 +532,14 @@ onMounted(load);
               :disabled="busy"
               @click="openCancelDialog"
             >
-              {{ detail.status === 'draft' ? '放弃' : '作废放弃' }}
+              {{ detail.status === 'draft' ? '放弃' : '放弃退回单' }}
             </t-button>
             <JgActionButton
               v-if="detail.canReverse"
               theme="danger"
               variant="outline"
               :disabled="busy || !detail.reversible"
-              :disabled-reason="busy ? '正在提交操作，请稍候' : !detail.reversible ? (detail.reverseBlockedReason || '当前记录受闭环保护，暂不可冲销作废') : ''"
+              :disabled-reason="busy ? '正在提交操作，请稍候' : !detail.reversible ? (detail.reverseBlockedReason || '当前记录已通过核算锁定，暂不可冲销作废') : ''"
               @click="openReverseDialog"
             >
               冲销作废
@@ -550,12 +550,12 @@ onMounted(load);
         <t-alert
           v-if="detail.status === 'draft'"
           theme="info"
-          message="当前单据处于草稿状态，可点击「编辑草稿」调整内容、直接「重新提交」财务主管复核，或点击「放弃」归档终止。"
+          message="当前单据处于草稿状态，可点击「编辑草稿」调整内容、直接「重新提交」财务主管复核，或点击「放弃」终止。"
         />
         <t-alert
           v-if="detail.isCompanyOwned"
           theme="info"
-          message="该记录为经银行流水核验的公司自有本金，受闭环保护不可修改或冲销。"
+          message="该记录为经银行流水核验的公司自有本金，已通过银行核验锁定，不可修改或冲销。"
         />
         <t-alert
           v-else-if="detail.canReverse && !detail.reversible && detail.reverseBlockedReason"
@@ -608,7 +608,7 @@ onMounted(load);
             <dd>{{ detail.returnedByName || '—' }} · {{ formatTime(detail.returnedAt) }}（{{ detail.returnReason }}）</dd>
           </div>
           <div v-if="detail.cancelledAt">
-            <dt>作废放弃记录</dt>
+            <dt>放弃记录</dt>
             <dd>{{ detail.cancelledByName || '—' }} · {{ formatTime(detail.cancelledAt) }}（{{ detail.cancelReason }}）</dd>
           </div>
           <div v-if="detail.reversedAt">
@@ -673,8 +673,8 @@ onMounted(load);
 
     <t-dialog
       v-model:visible="cancelDialogVisible"
-      :header="detail?.status === 'draft' ? '放弃垫资/借款草稿' : '作废放弃退回单'"
-      :confirm-btn="{ content: detail?.status === 'draft' ? '确认放弃' : '确认作废放弃', theme: 'danger', loading: busy }"
+      :header="detail?.status === 'draft' ? '放弃垫资/借款草稿' : '放弃退回单'"
+      :confirm-btn="{ content: '确认放弃', theme: 'danger', loading: busy }"
       @confirm="submitCancel"
     >
       <div class="fund-receipt-detail__dialog-body">
@@ -683,11 +683,11 @@ onMounted(load);
           theme="error"
           :message="actionError"
         />
-        <p>{{ detail?.status === 'draft' ? '放弃后本草稿将转为已作废放弃并留痕归档，不可再修改或重新提交。' : '作废放弃后本单据仅留痕归档，不可再修改或生效。' }}</p>
+        <p>确认放弃后，本单据状态将变更为「已放弃」，不可再编辑或提交，操作记录将留痕备查。</p>
         <t-textarea
           v-model="cancelForm.cancelReason"
           :autosize="{ minRows: 2, maxRows: 4 }"
-          :placeholder="detail?.status === 'draft' ? '放弃原因（选填，留空将自动记为「发起人放弃草稿」）' : '请填写作废放弃原因（必填）'"
+          :placeholder="detail?.status === 'draft' ? '放弃原因（选填，留空将自动记为「发起人放弃草稿」）' : '请填写放弃原因（必填）'"
         />
       </div>
     </t-dialog>

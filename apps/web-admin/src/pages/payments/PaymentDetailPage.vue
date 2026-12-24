@@ -8,13 +8,16 @@
     :skeleton-tab-count="2"
   >
     <template #header>
-      <div class="detail-back-bar">
+      <div
+        v-if="paymentDetailBackTarget"
+        class="detail-back-bar"
+      >
         <t-button
           variant="text"
           size="small"
           @click="goBackToPaymentLedger"
         >
-          ← 返回付款台账
+          {{ paymentDetailBackTarget.label }}
         </t-button>
       </div>
       <JgDetailHeader
@@ -549,11 +552,11 @@
               class="action-group"
             >
               <div class="action-title">
-                <strong>归档文件</strong>
-                <span>上传或生成财务归档件</span>
+                <strong>入账凭证</strong>
+                <span>上传或生成财务入账凭证</span>
               </div>
               <div class="action-field">
-                <span>财务归档 PDF</span>
+                <span>财务入账凭证 PDF</span>
                 <t-upload
                   v-model="paymentPdfArchiveFiles"
                   theme="file-input"
@@ -562,7 +565,7 @@
                   :accept="PDF_ARCHIVE_UPLOAD_POLICY.acceptAttribute"
                   :size-limit="pdfArchiveUploadSizeLimit"
                   :disabled="actionBusy === 'pdfArchive'"
-                  placeholder="选择财务归档 PDF"
+                  placeholder="选择财务入账凭证 PDF"
                 />
                 <small>{{ paymentPdfArchiveFileSummary }}</small>
               </div>
@@ -573,14 +576,14 @@
                   :loading="actionBusy === 'pdfArchive'"
                   @click="requestPdfArchive"
                 >
-                  登记归档
+                  登记入账凭证
                 </t-button>
                 <t-button
                   variant="outline"
                   :loading="actionBusy === 'pdfGenerate'"
                   @click="requestGeneratedPdfArchive"
                 >
-                  生成归档文件
+                  生成入账凭证
                 </t-button>
               </div>
             </div>
@@ -887,6 +890,7 @@
 import {
   canPerform,
   chinaDateTimeInput,
+  hasNavigationEntryAccess,
   PAYMENT_PLAN_APPROVAL_BUSINESS_TYPE,
   requiredPastChinaDate
 } from "@jiangkong/shared-domain";
@@ -1094,17 +1098,42 @@ function mobileAllocationFacts(row: {
     { key: "allocationType", label: "分摊类型", value: row.allocationType || "—" }
   ];
 }
+const canOpenPaymentLedger = computed(() =>
+  hasNavigationEntryAccess(
+    "ledger_payment",
+    auth.user?.roleKeys,
+    auth.user?.globalRoleKeys
+  )
+);
+const canOpenPaymentWorkbench = computed(() =>
+  hasNavigationEntryAccess(
+    "payment_workbench",
+    auth.user?.roleKeys,
+    auth.user?.globalRoleKeys
+  )
+);
+const paymentDetailBackTarget = computed<null | { label: string; path: "/付款管理" | "/付款工作台" }>(() => {
+  if (canOpenPaymentLedger.value) {
+    return { label: "← 返回付款台账", path: "/付款管理" };
+  }
+  if (canOpenPaymentWorkbench.value) {
+    return { label: "← 返回付款工作台", path: "/付款工作台" };
+  }
+  return null;
+});
 const openedFromPaymentLedger = computed(() => {
   const state = window.history.state;
   return state?.paymentLedgerOrigin === routePaymentId() &&
     typeof state.back === "string" && state.back.split("?")[0] === "/付款管理";
 });
 function goBackToPaymentLedger() {
-  if (openedFromPaymentLedger.value) {
+  if (openedFromPaymentLedger.value && canOpenPaymentLedger.value) {
     router.back();
     return;
   }
-  void router.push("/付款管理");
+  const target = paymentDetailBackTarget.value;
+  if (!target) return;
+  void router.push(target.path);
 }
 const currentPaymentRouteId = computed(routePaymentId);
 const paymentDetail = ref<PaymentLifecycleDetailReadModel | null>(null);
@@ -1824,7 +1853,9 @@ async function reloadPaymentDetail() {
   paymentApprovalCapability.value = null;
   if (!paymentId) {
     paymentDetail.value = null;
-    paymentDetailLoadError.value = "缺少付款编号，无法定位单据。请返回付款台账重新进入。";
+    paymentDetailLoadError.value = canOpenPaymentLedger.value
+      ? "缺少付款编号，无法定位单据。请返回付款台账重新进入。"
+      : "缺少付款编号，无法定位单据。请返回重新进入。";
     detailLoading.value = false;
     return false;
   }
@@ -2577,20 +2608,20 @@ function requestFinance() {
 
 function requestPdfArchive() {
   if (!selectedPaymentPdfArchiveFile.value) {
-    setActionError(new Error("财务归档 PDF 不能为空"), "归档文件不完整，请重试。");
+    setActionError(new Error("财务入账凭证 PDF 不能为空"), "入账凭证文件不完整，请重试。");
     return;
   }
   openSensitiveAction("pdfArchive", {
-    title: "确认登记财务归档？",
+    title: "确认登记财务入账凭证？",
     description: "系统将上传所选 PDF 并把文件关联到当前付款记录。",
-    confirmText: "确认登记归档"
+    confirmText: "确认登记入账凭证"
   });
 }
 
 function requestGeneratedPdfArchive() {
   openSensitiveAction("pdfGenerate", {
-    title: "确认生成付款归档文件？",
-    description: "系统将基于当前付款事实生成归档文件，不修改付款业务状态。",
+    title: "确认生成付款入账凭证？",
+    description: "系统将基于当前付款事实生成入账凭证，不修改付款业务状态。",
     confirmText: "确认生成"
   });
 }
@@ -2829,7 +2860,7 @@ async function generatePaymentPdfArchiveWithCapability(paymentId: string) {
   const matchesRequestedPayment = capability.paymentId === paymentId;
   if (!matchesRequestedPayment) throw new Error("付款申请已变化，请刷新详情后重试");
   const operationAllowed = capability.availableActions.includes("archive_pdf");
-  if (!operationAllowed) throw new Error("当前用户不能生成该付款 PDF 归档");
+  if (!operationAllowed) throw new Error("当前用户不能生成该付款入账凭证 PDF");
   return generatePaymentPdfArchive(paymentId);
 }
 
@@ -2853,7 +2884,7 @@ async function recordPaymentPdfArchiveWithCapability(
   const matchesRequestedPayment = capability.paymentId === paymentId;
   if (!matchesRequestedPayment) throw new Error("付款申请已变化，请刷新详情后重试");
   const operationAllowed = capability.availableActions.includes("archive_pdf");
-  if (!operationAllowed) throw new Error("当前用户不能登记该付款财务归档");
+  if (!operationAllowed) throw new Error("当前用户不能登记该付款财务入账凭证");
   const uploadedFile = await uploadPaymentPdfArchivePrivateFile(
     paymentId,
     file,
@@ -2918,7 +2949,7 @@ function performFinance(password: string) {
 
 function performPdfArchive() {
   const file = selectedPaymentPdfArchiveFile.value;
-  if (!file) throw new Error("财务归档 PDF 不能为空");
+  if (!file) throw new Error("财务入账凭证 PDF 不能为空");
   return runPaymentAction("pdfArchive", async () => {
     const result = await recordPaymentPdfArchiveWithCapability(currentPaymentId(), file);
     paymentPdfArchiveFiles.value = [];

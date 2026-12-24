@@ -46,7 +46,7 @@ const statusOptions = [
   { label: "已退回待修改", value: "returned" },
   { label: "已生效", value: "confirmed" },
   { label: "已冲销", value: "reversed" },
-  { label: "已作废放弃", value: "cancelled" }
+  { label: "已放弃", value: "cancelled" }
 ];
 
 const items = computed<ContractLegacyDebtOffsetRecord[]>(
@@ -88,7 +88,7 @@ const OFFSET_STATUS_LABELS: Record<string, string> = {
   returned: "已退回待修改",
   confirmed: "已生效",
   reversed: "已冲销",
-  cancelled: "已作废放弃"
+  cancelled: "已放弃"
 };
 
 function statusLabelText(row: ContractLegacyDebtOffsetRecord): string {

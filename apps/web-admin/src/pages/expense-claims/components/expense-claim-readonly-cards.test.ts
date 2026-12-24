@@ -128,6 +128,6 @@ describe("expense claim extracted read-only cards", () => {
     expect(html).toContain("查看公司代付归还");
     expect(html).toContain('target="_blank"');
     expect(html).toContain('rel="noopener noreferrer"');
-    expect(html).toContain("已归档");
+    expect(html).toContain("已生成");
   });
 });

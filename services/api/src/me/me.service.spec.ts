@@ -2356,7 +2356,7 @@ describe("MeService", () => {
       },
       spotProcurementPayment: { findMany: jest.fn().mockResolvedValue([]) },
       approvalDelegation: { findMany: jest.fn() },
-      contractTakeover: { count: jest.fn() }
+      contractTakeover: { count: jest.fn().mockResolvedValue(0) }
     };
     const service = new MeService(prisma as never, {} as never);
 
@@ -2368,6 +2368,11 @@ describe("MeService", () => {
         count: 1,
         description: "合同 0 · 结算 0 · 付款 0 · 支出 0 · 零星采购 1 · 零星付款 0",
         targetPath: "/零星采购工作台"
+      }),
+      expect.objectContaining({
+        id: "payment_blocked",
+        count: 0,
+        targetPath: "/付款工作台"
       })
     ]);
     expect(prisma.approvalDelegation.findMany).not.toHaveBeenCalled();

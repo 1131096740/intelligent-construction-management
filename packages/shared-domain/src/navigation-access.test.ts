@@ -394,9 +394,51 @@ describe("navigation entry access matrix", () => {
       "budget_director",
       "engineering_tech",
       "engineering_foreman",
+      "engineering_director",
       "material_staff"
     ] as const) {
       expect(visible(denied).has("project_fund_plan"), `${denied} 不应可见项目资金计划`).toBe(false);
+    }
+  });
+
+  it("付款工作台向全部 8 个付款发起岗开放，但新增物资/工程岗不获得敏感付款台账权限", () => {
+    const paymentCreators: readonly RoleKey[] = [
+      "contract_staff",
+      "contract_director",
+      "project_manager",
+      "comprehensive_director",
+      "comprehensive_staff",
+      "material_staff",
+      "material_director",
+      "engineering_director"
+    ];
+    for (const role of paymentCreators) {
+      expect(visible(role).has("payment_workbench"), `${role} 应可见 payment_workbench`).toBe(true);
+    }
+    for (const nonLedgerCreator of [
+      "contract_staff",
+      "material_staff",
+      "material_director",
+      "engineering_director"
+    ] as const) {
+      expect(
+        visible(nonLedgerCreator).has("ledger_payment"),
+        `${nonLedgerCreator} 不应获得敏感付款台账 ledger_payment`
+      ).toBe(false);
+      expect(
+        visible(nonLedgerCreator).has("ledger_settlement"),
+        `${nonLedgerCreator} 不应获得敏感结算台账 ledger_settlement`
+      ).toBe(false);
+    }
+    for (const denied of [
+      "employee",
+      "budget_staff",
+      "budget_director",
+      "engineering_tech",
+      "engineering_foreman",
+      "super_admin"
+    ] as const) {
+      expect(visible(denied).has("payment_workbench"), `${denied} 不应可见 payment_workbench`).toBe(false);
     }
   });
 });

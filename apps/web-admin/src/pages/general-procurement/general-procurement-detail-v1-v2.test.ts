@@ -202,7 +202,7 @@ describe("GeneralProcurementDetailPage V1/V2 展示对齐与弹窗报错隔离",
     expect(html).not.toContain("还可申请");
     expect(html).toContain("发起付款审批");
     expect(html).toContain("员工垫付报销");
-    expect(html).toContain("标记采购办结");
+    expect(html).toContain("标记采购完成");
     expect(html).toContain("已发起申请合计");
     expect(html).toContain("80.50 元");
     expect(html).toContain("累计已实付");
@@ -242,12 +242,12 @@ describe("GeneralProcurementDetailPage V1/V2 展示对齐与弹窗报错隔离",
       })
     );
 
-    expect(html).toContain("本综合采购已办结（办理人：张综合）");
+    expect(html).toContain("本采购申请已由 张综合 确认完成");
     expect(html).toContain("关联付款与报销（1 笔）");
     expect(html).toContain("累计已实付");
     expect(html).not.toContain("发起付款审批");
     expect(html).not.toContain("员工垫付报销");
-    expect(html).not.toContain("标记采购办结");
+    expect(html).not.toContain("标记采购完成");
   });
 
   it("V2 单据继续展示「整单独立预计金额」并保留采购需求清单", async () => {
@@ -478,8 +478,9 @@ describe("GeneralProcurementDetailPage V1/V2 展示对齐与弹窗报错隔离",
       })
     );
 
-    expect(html).toContain("已办结即完成留档，无需另行归档；审批单 PDF 可随时下载");
-    expect(html).toContain("办结信息");
+    expect(html).toContain("采购已完成");
+    expect(html).toContain("记录本次采购完成经办信息与留存附件");
+    expect(html).toContain("完成信息");
     expect(html).toContain("已和其他办公用品一同采购");
     expect(html).toContain("采购小票.jpg");
     expect(html).toContain("历史补充资料");

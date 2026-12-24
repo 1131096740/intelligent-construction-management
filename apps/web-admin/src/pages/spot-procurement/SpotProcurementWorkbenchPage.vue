@@ -526,7 +526,7 @@ const statusOptions = [
   { label: "草稿", value: "draft" },
   { label: "审批中", value: "approval_pending" },
   { label: "办理中", value: "approved_in_progress" },
-  { label: "已办结", value: "closed" },
+  { label: "已完成", value: "closed" },
   { label: "异常终止", value: "abnormally_terminated" },
   { label: "已放弃", value: "abandoned" },
   { label: "已撤销", value: "voided" }
@@ -1445,7 +1445,7 @@ onMounted(() => {
                   {{ row.purchaseTask?.canHandle ? "已批待付款/办理" : "审批已通过，办理中" }}
                 </span>
                 <span v-else-if="row.requestProtocolVersion === 2 && row.status === 'closed'">
-                  已办结
+                  已完成
                 </span>
                 <span v-else-if="row.requestProtocolVersion === 2">
                   申请预计金额：{{ row.estimatedTotalAmount ?? "待确定" }}

@@ -246,7 +246,7 @@ export class SpotProcurementSettlementService {
           }
           if (context.receipt.status === "locked") {
             throw new ConflictException(
-              "零星采购已经办结，不能再发起收货差异处理"
+              "零星采购已经完成，不能再发起收货差异处理"
             );
           }
           await this.requireCurrentHandler(
@@ -423,7 +423,7 @@ export class SpotProcurementSettlementService {
         }
         if (context.procurement.status === "closed") {
           throw new ConflictException(
-            "零星采购已经办结，不能再确认新的收货差异事实"
+            "零星采购已经完成，不能再确认新的收货差异事实"
           );
         }
         if (
@@ -697,7 +697,7 @@ export class SpotProcurementSettlementService {
         }
         if (context.procurement.status === "closed") {
           throw new ConflictException(
-            "零星采购已经办结，不能新增供应商退款到账事实"
+            "零星采购已经完成，不能新增供应商退款到账事实"
           );
         }
         this.assertDiscrepancyCoordinates(

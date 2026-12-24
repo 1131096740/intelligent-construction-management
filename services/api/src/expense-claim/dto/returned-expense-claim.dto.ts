@@ -148,6 +148,6 @@ export class EditReturnedExpenseClaimDto {
   allowGeneralLoanOffset?: boolean;
 
   @IsOptional()
-  @IsBoolean({ message: "是否审批通过后自动办结采购单必须是布尔值" })
+  @IsBoolean({ message: "是否审批通过后自动完成采购单必须是布尔值" })
   closeProcurementOnApprove?: boolean;
 }

@@ -88,7 +88,7 @@ const viewTabs: ReadonlyArray<{ label: string; value: TemporaryContractAdvanceWo
   { label: "待财务实付", value: "pending_payment" },
   { label: "待补合同核销", value: "open_unsettled" },
   { label: "超期红警催办", value: "overdue" },
-  { label: "已核销闭环", value: "closed" }
+  { label: "已核销完成", value: "closed" }
 ];
 
 const tablePrefs = useTablePreferences<TemporaryContractAdvanceListItemWithHandlers>({
@@ -699,7 +699,7 @@ onMounted(async () => {
           待补合同暂付款
         </h1>
         <p class="temp-advance-header__subtitle">
-          合同未及签订时的受控急付特批台账：实付暂不确认项目成本，须通过「补签合同转挂 / 对方退款 / 审批转无合同费用」三出口核销闭环。
+          合同未及签订时的受控急付特批台账：实付暂不确认项目成本，须通过「补签合同转挂 / 对方退款 / 审批转无合同费用」三种方式核销完成。
         </p>
       </div>
       <div class="temp-advance-header__actions">
@@ -717,7 +717,7 @@ onMounted(async () => {
       v-if="listData.summary.overdueCount > 0"
       theme="error"
       title="超期未补签红警提醒"
-      :message="`当前有 ${listData.summary.overdueCount} 笔暂付款超过预计补签日期仍未核销闭环，超期未核销总额 ${formatCentsDisplay(listData.summary.overdueBalanceTotalCents)}。同一项目对同一收款方在超期单据核销前将自动拦截新增未签合同急付。`"
+      :message="`当前有 ${listData.summary.overdueCount} 笔暂付款超过预计补签日期仍未核销完成，超期未核销总额 ${formatCentsDisplay(listData.summary.overdueBalanceTotalCents)}。同一项目对同一收款方在超期单据核销前将自动拦截新增未签合同急付。`"
     />
 
     <JgFormDraftListPanel
@@ -801,7 +801,7 @@ onMounted(async () => {
         class="temp-advance-kpi"
       >
         <div class="temp-advance-kpi__label">
-          已核销闭环
+          已核销完成
         </div>
         <div class="temp-advance-kpi__value">
           {{ listData.summary.closedCount }} 笔

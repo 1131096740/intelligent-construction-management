@@ -1,12 +1,13 @@
 import { BadRequestException, Injectable } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
+import { ACTION_REQUIRED_ROLES } from "@jiangkong/shared-domain";
 
 import { AuditService } from "../audit/audit.service";
 import { BUSINESS_ENTRY_DEFINITION_REGISTRY as registry } from "../business-entry-definition/business-entry-definition.scene-registry";
 import { formatMoneyCentsAsPlainYuan } from "../money/decimal-money";
 
 const definition = registry.getSceneDefinition("project_upstream_fund_fact");
-const financeRoles = ["finance_accountant", "finance_director"] as const;
+const upstreamFundFactRecordRoles = ACTION_REQUIRED_ROLES["project.upstream_fund_fact.record"];
 
 export interface ProjectUpstreamFundEntryFact {
   id: string;
@@ -74,9 +75,9 @@ export class ProjectUpstreamFundBusinessEntryService {
       target: { entityType: definition.entityType, entityId: fact.id },
       values
     } as const;
-    const validation = registry.validateDraft(payload, financeRoles);
+    const validation = registry.validateDraft(payload, upstreamFundFactRecordRoles);
     if (!validation.valid) throw new BadRequestException(validation);
-    const snapshot = registry.freezeSubmissionSnapshot(payload, financeRoles);
+    const snapshot = registry.freezeSubmissionSnapshot(payload, upstreamFundFactRecordRoles);
     const stored = await tx.businessEntrySubmissionSnapshot.create({
       data: {
         projectId: fact.projectId,

@@ -467,7 +467,7 @@ async function handleAbandon(values: { reason: string }) {
   try {
     await abandonExternalContractApplication(detail.value.id, values.reason.trim());
     abandonDialogVisible.value = false;
-    toastSuccess("申请已作废放弃");
+    toastSuccess("申请已放弃");
     await loadDetail();
   } catch (err) {
     abandonDialogError.value = formatUnknownApiError(err, "放弃申请失败");

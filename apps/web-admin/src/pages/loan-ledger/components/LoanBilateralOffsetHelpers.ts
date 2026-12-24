@@ -160,11 +160,11 @@ export function buildFiveStateAuditTimeline(record: {
   if (record.cancelledAt) {
     steps.push({
       key: "cancelled",
-      label: "作废放弃",
+      label: "已放弃",
       tone: "default",
       actorName: record.cancelledBy?.name ?? "经办人",
       timestamp: record.cancelledAt,
-      detail: record.cancelReason ? `作废原因：${record.cancelReason}` : "已作废放弃"
+      detail: record.cancelReason ? `放弃原因：${record.cancelReason}` : "已放弃"
     });
   }
 

@@ -3752,7 +3752,7 @@ describe("ProjectExpenseService", () => {
         }
       )
     ).rejects.toThrow(
-      "财务入账已保存，但财务归档生成未完成；请使用同一操作直接重试"
+      "财务入账已保存，但财务入账凭证生成未完成；请使用同一操作直接重试"
     );
 
     expect(tx.financeRecord.create).toHaveBeenCalledTimes(1);
@@ -3955,7 +3955,7 @@ describe("ProjectExpenseService", () => {
       buffer: expect.any(Buffer)
     });
     const financePdfText = files.uploadPrivateFile.mock.calls[0][0].buffer.toString("ascii");
-    expect(financePdfText).toContain(pdfHexText("报销财务归档单"));
+    expect(financePdfText).toContain(pdfHexText("报销财务入账凭证单"));
     expect(financePdfText).toContain(pdfHexText("财务入账金额：500.00 元"));
     expect(financePdfText).not.toContain("Finance Recorded Amount");
     expect(financePdfText).not.toContain("Generated At");

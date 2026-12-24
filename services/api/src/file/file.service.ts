@@ -5160,19 +5160,19 @@ export class FileService {
           })
         : null;
       if (!closedProcurement) {
-        throw new ForbiddenException("当前账号无权下载该采购办结附件");
+        throw new ForbiddenException("当前账号无权下载该采购完成附件");
       }
       if (closedProcurement.requestProtocolVersion === 2) {
         const actor = await generalRequestActor(tx, new ProjectVisibilityService(this.prisma), actorUserId, closedProcurement.projectId);
         if (generalRequestCanRead(closedProcurement, actor)) return;
-        throw new ForbiddenException("当前账号无权下载该采购办结附件");
+        throw new ForbiddenException("当前账号无权下载该采购完成附件");
       }
       if (!closedProcurement.projectId) {
-        throw new ForbiddenException("当前账号无权下载该采购办结附件");
+        throw new ForbiddenException("当前账号无权下载该采购完成附件");
       }
       const actor = await generalProcurementActor(tx, new ProjectVisibilityService(this.prisma), actorUserId, closedProcurement.projectId);
       if (canReadGeneralProcurement(closedProcurement, actor)) return;
-      throw new ForbiddenException("当前账号无权下载该采购办结附件");
+      throw new ForbiddenException("当前账号无权下载该采购完成附件");
     }
 
     const expenseAttachmentAccess = await this.resolveExpenseClaimAttachmentAccess(

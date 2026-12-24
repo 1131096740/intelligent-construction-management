@@ -34,9 +34,9 @@ describe("第二批：费用报销单屏新建、台账修正、完整卡号复�
     expect(detailPage).toContain('v-if="detail.canAbandonReturnedDraft"');
     expect(detailPage).not.toContain("detail.claimType !== 'loan' && detail.canAbandonReturnedDraft");
     expect(nonLoanCard).toContain("下载凭证");
-    expect(nonLoanCard).toContain("下载归档 PDF");
+    expect(nonLoanCard).toContain("下载凭证 PDF");
     expect(loanPanel).toContain("下载凭证");
-    expect(loanPanel).toContain("下载归档 PDF");
+    expect(loanPanel).toContain("下载凭证 PDF");
   });
 
   it("费用台账修正待付金额扣除已付金额，支持三类业务筛选并正确映射导出列，同时修复 API 导出兜底文案", () => {

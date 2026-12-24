@@ -915,7 +915,7 @@ describe("spot procurement web pages", () => {
     expect(detail).toContain("DirectSpotPaymentDialog");
     expect(detail).toContain("发起零星材料付款审批");
     expect(detail).toContain("员工垫付报销");
-    expect(detail).toContain("标记采购办结");
+    expect(detail).toContain("标记采购完成");
     expect(detail).not.toContain("ActualPurchaseBatchPanel");
     expect(directDialog).toContain("createDirectSpotPayment");
     expect(directDialog).toContain("submitImmediately");

@@ -745,7 +745,7 @@ const spotPostApprovalGuidance = computed(() => {
     : "支持同一采购单自由混用、分批结算（不限原申请金额/数量，未提交旧付款草稿不影响新发起）：①「直接付款给商家」由公司直付；②「员工垫付报销」适用于自己垫钱或用备用金采购（自动冲抵备用金）。";
   return {
     title: "审批已通过，请选择采后付款或报销方式",
-    message: blockedReason ? `${baseText} 提示：${blockedReason}` : `${baseText} 全部买完后可点击「标记采购办结」（不阻断已发起付款单的出纳实付）。`
+    message: blockedReason ? `${baseText} 提示：${blockedReason}` : `${baseText} 全部买完后可点击「标记采购完成」（不阻断已发起付款单的出纳实付）。`
   };
 });
 
@@ -1260,7 +1260,7 @@ const pendingClosePreviewItems = computed<InlineFileGalleryItem[]>(() =>
     sizeBytes: item.file.size,
     localFile: item.file,
     uploadState: item.uploadedFileId ? "uploaded" : "pending",
-    uploadProgressText: item.uploadedFileId ? "已上传" : "确认办结时上传",
+    uploadProgressText: item.uploadedFileId ? "已上传" : "确认完成时上传",
     canDownload: false,
     removable: !actionBusy.value
   }))
@@ -1312,12 +1312,12 @@ function handleSpotCloseFilesSelect(files: UploadFile[]) {
   if (!incoming.length) return;
   const remainingSlots = MAX_CLOSE_ATTACHMENTS - pendingCloseFiles.value.length;
   if (remainingSlots <= 0) {
-    closeDialogError.value = `办结附件最多上传 ${MAX_CLOSE_ATTACHMENTS} 份。`;
+    closeDialogError.value = `完成附件最多上传 ${MAX_CLOSE_ATTACHMENTS} 份。`;
     return;
   }
   const accepted = incoming.slice(0, remainingSlots);
   if (incoming.length > remainingSlots) {
-    closeDialogError.value = `办结附件最多上传 ${MAX_CLOSE_ATTACHMENTS} 份，已自动保留前 ${remainingSlots} 份。`;
+    closeDialogError.value = `完成附件最多上传 ${MAX_CLOSE_ATTACHMENTS} 份，已自动保留前 ${remainingSlots} 份。`;
   }
   pendingCloseFiles.value = [
     ...pendingCloseFiles.value,
@@ -1372,10 +1372,10 @@ async function confirmSpotClose() {
     closeDialogReason.value = "";
     pendingCloseFiles.value = [];
     closeCompressionFeedback.value = "";
-    showSuccess("零星采购已标记办结。");
+    showSuccess("零星采购已标记完成。");
     await loadDetail();
   } catch (error) {
-    closeDialogError.value = formatUnknownApiError(error, "标记零星采购办结失败");
+    closeDialogError.value = formatUnknownApiError(error, "标记零星采购完成失败");
   } finally {
     actionBusy.value = false;
   }
@@ -1386,10 +1386,10 @@ async function downloadSpotCloseAttachment(fileId: string) {
   actionBusy.value = true;
   try {
     await downloadPrivateFileByTicketWithCapability(fileId, {
-      downloadReason: "核对零星采购办结附件"
+      downloadReason: "核对零星采购完成附件"
     });
   } catch (error) {
-    showError(error, "办结附件下载失败");
+    showError(error, "完成附件下载失败");
   } finally {
     actionBusy.value = false;
   }
@@ -1464,17 +1464,17 @@ function openConfirmation(kind: ActionKind) {
       reasonLabel: "撤回说明"
     },
     close: {
-      title: "标记零星采购办结",
-      description: "标记办结后，本采购申请将退出待采购办理列表；已生成的付款记录和后续补传发票不受影响。",
-      confirmText: "确认办结",
+      title: "标记采购完成",
+      description: "确认完成后，本采购申请将转为「已完成」并退出待办清单，不再新增付款或报销；已生成的付款单及后续补传发票不受影响。",
+      confirmText: "确认完成",
       confirmTheme: "primary",
       requireReason: false,
       requirePassword: false,
-      reasonLabel: "办结说明（可选）"
+      reasonLabel: "完成说明（选填）"
     },
     void: {
       title: "撤销零星采购",
-      description: "采购正式办结前可以撤销；撤销会保留完整审计历史。",
+      description: "采购正式完成前可以撤销；撤销会保留完整审计历史。",
       confirmText: "确认撤销",
       confirmTheme: "danger",
       requireReason: true,
@@ -1937,7 +1937,7 @@ async function confirmAction(values: { reason: string; password: string }) {
   try {
     if (confirmation.kind === "close") {
       await closeSpotProcurementWithCapability(current.procurement.id, values.reason);
-      showSuccess("零星采购已标记办结。");
+      showSuccess("零星采购已标记完成。");
     } else if (confirmation.kind === "void") {
       await voidSpotProcurementWithCapability(current.procurement.id, {
         reason: values.reason
@@ -2068,7 +2068,7 @@ async function uploadSpotProcurementCloseFileWithCapability(
   const operationAllowed = capability.availableActions.some(
     (action) => action.key === "close_procurement" && action.enabled
   );
-  if (!operationAllowed) throw new Error("当前零星采购不可上传办结附件，请刷新后重试");
+  if (!operationAllowed) throw new Error("当前零星采购不可上传完成附件，请刷新后重试");
   return uploadSpotProcurementCloseFile(procurementId, file, file.name, idempotencyKey);
 }
 
@@ -2078,7 +2078,7 @@ async function downloadPrivateFileByTicketWithCapability(
 ) {
   const capability = await getPrivateFileDownloadTicketCapability(fileId);
   const operationAllowed = capability.availableActions.includes("create_private_file_download_ticket");
-  if (!operationAllowed) throw new Error("当前账号不能下载该办结附件");
+  if (!operationAllowed) throw new Error("当前账号不能下载该完成附件");
   return downloadPrivateFileByTicket(fileId, body);
 }
 
@@ -2095,7 +2095,7 @@ async function closeSpotProcurementWithCapability(
   const operationAllowed = capability.availableActions.some(
     (action) => action.key === "close_procurement" && action.enabled
   );
-  if (!operationAllowed) throw new Error("当前零星采购不可标记办结，请刷新后重试");
+  if (!operationAllowed) throw new Error("当前零星采购不可标记完成，请刷新后重试");
   return closeSpotProcurement(procurementId, reason, closeAttachmentFileIds);
 }
 
@@ -2693,7 +2693,7 @@ onBeforeUnmount(() => {
             variant="outline"
             @click="openConfirmation('close')"
           >
-            标记采购办结
+            标记采购完成
           </t-button>
         </div>
         <section
@@ -2826,41 +2826,41 @@ onBeforeUnmount(() => {
         <t-alert
           v-if="detail.procurement.status === 'closed'"
           theme="success"
-          title="采购已办结"
-          :message="`本零星采购申请已办结${detail.procurement.closedByName ? `（办理人：${detail.procurement.closedByName}）` : ''}，已办结即完成留档，无需另行归档；审批单 PDF 可随时下载。不再新增直付或报销，已生成的付款单仍可由出纳继续实付，发票资料可在付款详情页继续补传。`"
+          title="采购已完成"
+          :message="`${detail.procurement.closedByName ? `本采购申请已由 ${detail.procurement.closedByName} 确认完成` : '本采购申请已确认完成'}，不再受理新增付款或报销申请；已生成的付款单可正常推进实付，审批单及关联凭证可随时查阅下载。发票资料可在付款详情页继续补传。`"
         />
         <section
           v-if="showSpotCloseInfoCard"
           class="spot-close-info-card"
         >
           <header class="spot-close-info-card__head">
-            <h3>办结信息</h3>
-            <span>已办结即完成留档，无需另行归档；审批单 PDF 可随时下载</span>
+            <h3>完成信息</h3>
+            <span>记录本次采购完成经办信息与留存附件</span>
           </header>
           <dl class="detail-grid">
             <div v-if="detail.procurement.closedByName">
-              <dt>办结人</dt><dd>{{ detail.procurement.closedByName }}</dd>
+              <dt>完成人</dt><dd>{{ detail.procurement.closedByName }}</dd>
             </div>
             <div v-if="detail.procurement.closedAt">
-              <dt>办结时间</dt><dd>{{ dateTime(detail.procurement.closedAt) }}</dd>
+              <dt>完成时间</dt><dd>{{ dateTime(detail.procurement.closedAt) }}</dd>
             </div>
             <div
               v-if="detail.procurement.closeNote"
               class="detail-grid__wide"
             >
-              <dt>办结说明</dt><dd>{{ detail.procurement.closeNote }}</dd>
+              <dt>完成说明</dt><dd>{{ detail.procurement.closeNote }}</dd>
             </div>
           </dl>
           <div
             v-if="spotCloseAttachmentGalleryItems.length"
             class="spot-close-info-card__attachments"
           >
-            <h4>办结附件（{{ spotCloseAttachmentGalleryItems.length }} 份）</h4>
+            <h4>完成附件（{{ spotCloseAttachmentGalleryItems.length }} 份）</h4>
             <JgInlineFileGallery
               :items="spotCloseAttachmentGalleryItems"
               :busy="actionBusy"
-              preview-reason="零星采购办结附件在线预览"
-              download-reason="核对零星采购办结附件"
+              preview-reason="零星采购完成附件在线预览"
+              download-reason="核对零星采购完成附件"
             />
           </div>
         </section>
@@ -3071,7 +3071,7 @@ onBeforeUnmount(() => {
             variant="outline"
             @click="openConfirmation('close')"
           >
-            标记采购办结
+            标记采购完成
           </t-button>
         </div>
         <t-alert
@@ -3420,9 +3420,9 @@ onBeforeUnmount(() => {
     />
     <t-dialog
       v-model:visible="closeDialogVisible"
-      header="标记零星采购办结"
+      header="标记零星采购完成"
       width="min(92vw, 600px)"
-      :confirm-btn="{ content: '确认办结', loading: actionBusy }"
+      :confirm-btn="{ content: '确认完成', loading: actionBusy }"
       :close-on-esc-keydown="!actionBusy"
       :close-on-overlay-click="false"
       destroy-on-close
@@ -3437,16 +3437,16 @@ onBeforeUnmount(() => {
           :message="closeDialogError"
         />
         <p class="spot-close-dialog__desc">
-          已办结即完成留档，无需另行归档；审批单 PDF 可随时下载。本采购申请将退出待采购办理列表，已生成的付款记录和后续补传发票不受影响。
+          确认完成后，本采购申请将转为「已完成」并退出待办清单，不再新增付款或报销；已生成的付款单及后续补传发票不受影响。
         </p>
         <t-textarea
           v-model="closeDialogReason"
-          placeholder="填写办结说明（选填）"
+          placeholder="完成说明（选填）"
           :maxlength="500"
         />
         <div class="spot-close-dialog__upload">
           <div class="spot-close-dialog__upload-head">
-            <span>办结附件（选填，不传也可直接办结，最多 {{ MAX_CLOSE_ATTACHMENTS }} 份）</span>
+            <span>完成附件（选填，最多 {{ MAX_CLOSE_ATTACHMENTS }} 份）</span>
             <t-upload
               :model-value="[]"
               theme="custom"
@@ -3461,7 +3461,7 @@ onBeforeUnmount(() => {
                 variant="outline"
                 :disabled="actionBusy || pendingCloseFiles.length >= MAX_CLOSE_ATTACHMENTS"
               >
-                上传办结附件（可选）
+                上传完成附件（可选）
               </t-button>
             </t-upload>
           </div>

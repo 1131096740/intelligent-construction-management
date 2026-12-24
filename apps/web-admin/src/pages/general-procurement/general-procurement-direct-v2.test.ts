@@ -17,7 +17,7 @@ describe("Batch 1 & #680 综合采购直连付款、新旧对齐、办结与报�
     expect(detail).toContain('v-if="detail.canAdvanceReimburse"');
     expect(detail).toContain('v-if="detail.canClose"');
     expect(detail).toContain("员工垫付报销");
-    expect(detail).toContain("标记采购办结");
+    expect(detail).toContain("标记采购完成");
     expect(detail).toContain("closeProcurement");
     expect(detail).toContain("downloadPrivateFileByTicketWithCapability");
     expect(detail).not.toContain("ActualPurchaseBatchPanel");
@@ -45,7 +45,7 @@ describe("Batch 1 & #680 综合采购直连付款、新旧对齐、办结与报�
 
     expect(workbench).toContain("company_daily");
     expect(workbench).toContain("closed");
-    expect(workbench).toContain("已办结");
+    expect(workbench).toContain("已完成");
 
     expect(api).toContain("export const closeProcurement");
     expect(api).not.toContain('"${fallback}"');

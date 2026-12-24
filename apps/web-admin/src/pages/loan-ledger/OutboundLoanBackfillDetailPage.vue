@@ -262,7 +262,7 @@ async function cancelOutboundLoanBackfillWithCapability(
 ) {
   const capability = await fetchOutboundLoanDetail(id);
   const operationAllowed = capability.canCancelBackfill;
-  if (!operationAllowed) throw new Error("当前单据状态或岗位无权作废放弃");
+  if (!operationAllowed) throw new Error("当前单据状态或岗位无权放弃");
   return cancelOutboundLoanBackfill(id, payload);
 }
 
@@ -471,7 +471,7 @@ async function submitReturn() {
       returnReason: returnForm.returnReason.trim()
     });
     returnDialogVisible.value = false;
-    toastSuccess("已退回原提单出纳修改或作废放弃");
+    toastSuccess("已退回原提单出纳修改或放弃");
   } catch (failure) {
     actionError.value = formatUnknownApiError(failure, "退回失败");
   } finally {
@@ -517,7 +517,7 @@ async function submitCancel() {
   if (!detail.value) return;
   const isDraft = detail.value.status === "draft";
   if (!isDraft && !cancelForm.cancelReason.trim()) {
-    actionError.value = "请填写作废放弃原因";
+    actionError.value = "请填写放弃原因";
     return;
   }
   busy.value = true;
@@ -528,12 +528,12 @@ async function submitCancel() {
       ...(cancelForm.cancelReason.trim() ? { cancelReason: cancelForm.cancelReason.trim() } : {})
     });
     cancelDialogVisible.value = false;
-    toastSuccess(isDraft ? "已放弃该补录草稿" : "已作废放弃该退回单");
+    toastSuccess(isDraft ? "已放弃该补录草稿" : "已放弃该退回单");
     if (typeof window !== "undefined") {
       window.dispatchEvent(new CustomEvent("jg-work-items-sync"));
     }
   } catch (failure) {
-    actionError.value = formatUnknownApiError(failure, isDraft ? "放弃草稿失败" : "作废放弃失败");
+    actionError.value = formatUnknownApiError(failure, isDraft ? "放弃草稿失败" : "放弃失败");
   } finally {
     busy.value = false;
   }
@@ -714,7 +714,7 @@ onMounted(load);
               :disabled="busy"
               @click="openCancelDialog"
             >
-              {{ detail.status === "draft" ? "放弃草稿" : "作废放弃" }}
+              {{ detail.status === "draft" ? "放弃草稿" : "放弃退回单" }}
             </t-button>
             <t-button
               v-if="canOpenWriteOffModal"
@@ -927,7 +927,7 @@ onMounted(load);
             <dd>{{ detail.returnedBy?.name || "—" }} · {{ formatTime(detail.returnedAt) }}（{{ detail.returnReason }}）</dd>
           </div>
           <div v-if="detail.cancelledAt">
-            <dt>作废放弃记录</dt>
+            <dt>放弃记录</dt>
             <dd>{{ detail.cancelledBy?.name || "—" }} · {{ formatTime(detail.cancelledAt) }}（{{ detail.cancelReason }}）</dd>
           </div>
           <div v-if="detail.reversedAt">
@@ -1051,8 +1051,8 @@ onMounted(load);
 
     <t-dialog
       v-model:visible="cancelDialogVisible"
-      :header="detail?.status === 'draft' ? '确认放弃补录草稿' : '作废放弃退回单'"
-      :confirm-btn="{ content: detail?.status === 'draft' ? '确认放弃草稿' : '确认作废放弃', theme: 'danger', loading: busy }"
+      :header="detail?.status === 'draft' ? '确认放弃补录草稿' : '放弃退回单'"
+      :confirm-btn="{ content: detail?.status === 'draft' ? '确认放弃草稿' : '确认放弃', theme: 'danger', loading: busy }"
       :close-on-esc-keydown="!busy"
       :close-on-overlay-click="false"
       destroy-on-close
@@ -1065,11 +1065,11 @@ onMounted(load);
           theme="error"
           :message="actionError"
         />
-        <p>{{ detail?.status === 'draft' ? '放弃后本草稿仅留痕归档，不可再编辑或提交。' : '作废放弃后本单据仅留痕归档，不可再修改或生效。' }}</p>
+        <p>确认放弃后，本单据状态将变更为「已放弃」，不可再编辑或提交，操作记录将留痕备查。</p>
         <t-textarea
           v-model="cancelForm.cancelReason"
           :autosize="{ minRows: 2, maxRows: 4 }"
-          :placeholder="detail?.status === 'draft' ? '可填写放弃草稿原因（选填）' : '请填写作废放弃原因（必填）'"
+          :placeholder="detail?.status === 'draft' ? '可填写放弃草稿原因（选填）' : '请填写放弃原因（必填）'"
         />
       </div>
     </t-dialog>

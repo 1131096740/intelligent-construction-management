@@ -542,7 +542,7 @@ export class FundAccountAdvanceService {
       });
       if (!existing) throw new NotFoundException("垫资/借款记录不存在");
       if (existing.companyOwned) {
-        throw new ConflictException("公司自有本金记录受银行核验闭环保护，不可撤回");
+        throw new ConflictException("公司自有本金记录已通过银行核验锁定，不可撤回");
       }
       if (existing.createdByUserId !== actorId) {
         throw new ForbiddenException("仅原提交人可以撤回待复核的垫资/借款记录");
@@ -1072,7 +1072,7 @@ export class FundAccountAdvanceService {
       });
       if (!existing) throw new NotFoundException("垫资/借款记录不存在");
       if (existing.companyOwned) {
-        throw new ConflictException("公司自有本金记录受银行核验闭环保护，不可修改或冲销");
+        throw new ConflictException("公司自有本金记录已通过银行核验锁定，不可修改或冲销");
       }
       if (existing.status === "reversed" || existing.reversedAt !== null) {
         throw new ConflictException("该笔垫资/借款记录已冲销，请勿重复操作");
@@ -1796,7 +1796,7 @@ export class FundAccountAdvanceService {
     let reversible = false;
     let reverseBlockedReason: string | null = null;
     if (isCompanyOwned) {
-      reverseBlockedReason = "公司自有本金记录受银行核验闭环保护，不可修改或冲销";
+      reverseBlockedReason = "公司自有本金记录已通过银行核验锁定，不可修改或冲销";
     } else if (status === "reversed") {
       reverseBlockedReason = "该笔记录已冲销";
     } else if (status !== "confirmed") {
