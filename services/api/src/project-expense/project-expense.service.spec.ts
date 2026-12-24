@@ -1015,7 +1015,18 @@ describe("ProjectExpenseService", () => {
     expect(legacyResult.rows[0]).not.toHaveProperty("invoiceCoverage");
     expect(legacyResult.rows[0]).not.toHaveProperty("supplierBalance");
     expect(prisma.projectExpenseRequest.findMany).toHaveBeenCalledWith({
-      where: { projectId: "project-1" },
+      where: {
+        projectId: "project-1",
+        AND: [
+          {
+            OR: [
+              { status: { not: "draft" } },
+              { applicantUserId: "manager-1" },
+              { handlerUserId: "manager-1" }
+            ]
+          }
+        ]
+      },
       orderBy: [{ createdAt: "desc" }, { code: "asc" }],
       take: 100,
       select: expect.any(Object)
@@ -1271,6 +1282,15 @@ describe("ProjectExpenseService", () => {
           { applicantUserId: "material-staff-1" },
           { handlerUserId: "material-staff-1" },
           { expenseType: "spot_purchase" }
+        ],
+        AND: [
+          {
+            OR: [
+              { status: { not: "draft" } },
+              { applicantUserId: "material-staff-1" },
+              { handlerUserId: "material-staff-1" }
+            ]
+          }
         ]
       },
       orderBy: [{ createdAt: "desc" }, { code: "asc" }],

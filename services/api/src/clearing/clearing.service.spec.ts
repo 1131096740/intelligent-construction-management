@@ -1921,16 +1921,31 @@ describe("ClearingService", () => {
             events: [
               {
                 id: "ev-1",
-                workflowStatus: "draft",
+                workflowStatus: "submitted",
                 currentVersionNo: 1,
                 createdByUserId: "u-event",
                 createdAt: new Date("2026-12-15T02:00:00.000Z"),
                 versions: [
                   {
                     versionNo: 1,
-                    workflowStatus: "draft",
+                    workflowStatus: "submitted",
                     attestation: null,
                     payloadSnapshot: { businessReason: "劳务分包管理费暂扣清分" }
+                  }
+                ]
+              },
+              {
+                id: "ev-draft-other",
+                workflowStatus: "draft",
+                currentVersionNo: 1,
+                createdByUserId: "u-event",
+                createdAt: new Date("2026-12-15T02:30:00.000Z"),
+                versions: [
+                  {
+                    versionNo: 1,
+                    workflowStatus: "draft",
+                    attestation: null,
+                    payloadSnapshot: { businessReason: "他人未提交草稿" }
                   }
                 ]
               }

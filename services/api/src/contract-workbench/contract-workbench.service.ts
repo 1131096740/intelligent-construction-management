@@ -2301,7 +2301,7 @@ export class ContractWorkbenchService {
   ) {
     if (
       ownerUserId !== actorUserId &&
-      !(await this.hasGlobalContractDraftCleanupRole(client, actorUserId))
+      !(await this.hasGlobalContractDirector(client, actorUserId))
     ) {
       throw new ForbiddenException("当前账号无权查看该合同草稿");
     }

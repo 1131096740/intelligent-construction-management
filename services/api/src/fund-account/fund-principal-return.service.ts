@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional, ServiceUnavailableException } from "@nestjs/common";
+import { filterVisibleDraftRecords, withDraftOwnerOnlyWhere } from "../common/draft-visibility";
 import {
   buildPaymentAdvanceContributorKey,
   findRollingPrincipalOrigin,
@@ -826,7 +827,21 @@ export class FundPrincipalReturnService {
             }
           }
         }),
-        tx.registeredPrincipalReturnApplication.findMany({where:scoped,include:{payments:{include:{allocations:true,registration:{select:{version:true}}}}},orderBy:{createdAt:"desc"}}),
+        tx.registeredPrincipalReturnApplication.findMany({
+          where: withDraftOwnerOnlyWhere(
+            scoped as Record<string, unknown>,
+            actor,
+            { ownerFields: ["createdByUserId"] }
+          ) as Prisma.RegisteredPrincipalReturnApplicationWhereInput,
+          include: { payments: { include: { allocations: true, registration: { select: { version: true } } } } },
+          orderBy: { createdAt: "desc" }
+        }).then((rows) =>
+          filterVisibleDraftRecords(rows, {
+            actorUserId: actor,
+            getStatus: (row) => row.status,
+            getOwnerUserIds: (row) => [row.createdByUserId]
+          })
+        ),
         principalReturnPayableScopeSplit(tx,actor,globalRoles),
         loadInboundRollingDataWithBilateralOffsets(tx)
       ]);

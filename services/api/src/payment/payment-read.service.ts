@@ -20,7 +20,7 @@ import {
   hasSensitiveLedgerReadRole
 } from "../auth/sensitive-business-read";
 import { loadPositionsByIdsCached } from "../auth/position-catalog-cache";
-import { isActiveSuperAdmin } from "../auth/super-admin-check";
+import { canReadDraftRecord, filterVisibleDraftRecords } from "../common/draft-visibility";
 import type { Prisma } from "@prisma/client";
 import {
   resolvePendingHandlersForInstances,
@@ -1020,9 +1020,6 @@ export class PaymentReadService {
         if (!(error instanceof ConflictException)) throw error;
       }
     }
-    const isSuperAdminActor = options?.actorUserId
-      ? await isActiveSuperAdmin(this.prisma, options.actorUserId)
-      : false;
     const activePaymentApprovalInstances = payments.flatMap((payment) => {
       if (payment.status !== "approval_pending") return [];
       const latestApproval = latestApprovalByPaymentId.get(payment.id);
@@ -1055,7 +1052,14 @@ export class PaymentReadService {
         )
       )
     ]);
-    const requestRows = payments.map((payment) => {
+    const visiblePayments = options?.actorUserId
+      ? filterVisibleDraftRecords(payments, {
+          actorUserId: options.actorUserId,
+          getStatus: (payment) => payment.status,
+          getOwnerUserIds: (payment) => [latestApprovalByPaymentId.get(payment.id)?.applicantUserId]
+        })
+      : payments;
+    const requestRows = visiblePayments.map((payment) => {
       const latestApproval = latestApprovalByPaymentId.get(payment.id);
       const returnedForRevision = payment.status === "draft" &&
         Boolean(latestApproval && editableRoundIds.has(latestApproval.id));
@@ -1228,15 +1232,14 @@ export class PaymentReadService {
           !payment.paymentPlanId &&
           returnedForRevision &&
           options?.actorUserId &&
-          (latestApproval?.applicantUserId === options.actorUserId || isSuperAdminActor)
+          latestApproval?.applicantUserId === options.actorUserId
             ? ["abandon_application"]
             : [],
         blockedReasons:
           !payment.paymentPlanId &&
           returnedForRevision &&
           options?.actorUserId &&
-          latestApproval?.applicantUserId !== options.actorUserId &&
-          !isSuperAdminActor
+          latestApproval?.applicantUserId !== options.actorUserId
             ? ["只有原申请人可以结束退回待修改的付款申请"]
             : [],
         ...(payment.paymentPlanId
@@ -1669,6 +1672,18 @@ export class PaymentReadService {
 
     if (!payment) {
       throw new NotFoundException("未找到付款申请，请刷新付款台账后重试");
+    }
+    if (actorUserId && payment.status === "draft") {
+      const latestDraftApproval = await this.latestPaymentApproval(payment.id);
+      if (
+        !canReadDraftRecord({
+          status: payment.status,
+          actorUserId,
+          ownerUserIds: [latestDraftApproval?.applicantUserId]
+        })
+      ) {
+        throw new NotFoundException("未找到付款申请，请刷新付款台账后重试");
+      }
     }
     const roleKeys = await this.actorRoleKeys(actorUserId, payment.projectId);
     const currentApprovalReview = await this.canReviewCurrentApproval(
@@ -2192,7 +2207,7 @@ export class PaymentReadService {
       !payment.paymentPlanId &&
       returnedForRevision &&
       actorUserId &&
-      (latestApproval?.applicantUserId === actorUserId || roleKeys.includes("super_admin")) &&
+      latestApproval?.applicantUserId === actorUserId &&
       payment.updatedAt instanceof Date
     ) {
       availableActions.push(detailAction({

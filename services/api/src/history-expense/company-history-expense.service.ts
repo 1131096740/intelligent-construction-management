@@ -7,6 +7,7 @@ import { AuditService } from "../audit/audit.service";
 import { CompanyRoleResolverService } from "../auth/company-role-resolver.service";
 import { CompanyEntityAccess } from "../company-entity/company-entity-access";
 import { PrismaService } from "../database/prisma.service";
+import { canReadDraftRecord } from "../common/draft-visibility";
 import type {
   AbandonHistoryExpenseBatchDto,
   ActivateHistoryExpenseDto,
@@ -134,7 +135,16 @@ export class CompanyHistoryExpenseService {
       include: { rows: { select: { reviewStatus: true } } }
     });
     const lifecycleById = await this.loadLifecycleStates(this.prisma, batches.map(batch => batch.id));
-    return batches.map(batch => batchView(batch, lifecycleById.get(batch.id)?.override ?? null));
+    return batches
+      .map(batch => ({ batch, view: batchView(batch, lifecycleById.get(batch.id)?.override ?? null) }))
+      .filter(({ batch, view }) =>
+        canReadDraftRecord({
+          status: view.status,
+          actorUserId,
+          ownerUserIds: [batch.createdByUserId]
+        })
+      )
+      .map(({ view }) => view);
   }
 
   async detail(companyEntityId: string, batchId: string, actorUserId: string): Promise<CompanyBatchView> {
@@ -158,6 +168,15 @@ export class CompanyHistoryExpenseService {
       };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
     const view = batchView(batch, lifecycle.override);
+    if (
+      !canReadDraftRecord({
+        status: view.status,
+        actorUserId,
+        ownerUserIds: [batch.createdByUserId]
+      })
+    ) {
+      throw new ForbiddenException("当前账号无权查看他人公司历史费用草稿批次");
+    }
     const correctedIds = new Set(batch.rows.flatMap(row => row.correctedRowId ? [row.correctedRowId] : []));
     const factByRow = new Map(activated.map(fact => [fact.rowId, fact.id]));
     const rows = batch.rows.map(row => serializeRow(row, factByRow.get(row.id) ?? null, correctedIds.has(row.id)));

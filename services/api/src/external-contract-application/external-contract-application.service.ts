@@ -9,6 +9,7 @@ import {
   Optional
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
+import { canReadDraftRecord, withDraftOwnerOnlyWhere } from "../common/draft-visibility";
 import { createHash, randomUUID } from "node:crypto";
 import {
   CONTRACT_FULL_VIEW_GLOBAL_ROLE_KEYS,
@@ -206,7 +207,11 @@ export class ExternalContractApplicationService {
     };
 
     const rows = await this.prisma.externalContractApplication.findMany({
-      where,
+      where: withDraftOwnerOnlyWhere(
+        where as Record<string, unknown>,
+        actorUserId,
+        { ownerFields: ["applicantUserId"] }
+      ) as Prisma.ExternalContractApplicationWhereInput,
       include: { files: { select: { fileRole: true } } },
       orderBy: [{ createdAt: "desc" }]
     });
@@ -238,6 +243,15 @@ export class ExternalContractApplicationService {
 
     const visibleEntries: Array<{ row: (typeof rows)[number]; summaryOnly: boolean }> = [];
     for (const row of rows) {
+      if (
+        !canReadDraftRecord({
+          status: row.status,
+          actorUserId,
+          ownerUserIds: [row.applicantUserId]
+        })
+      ) {
+        continue;
+      }
       const roles = roleMap.get(row.projectId) ?? [];
       const isFull = hasFullContractReadRole(roles) || row.applicantUserId === actorUserId;
       if (isFull) {
@@ -342,6 +356,15 @@ export class ExternalContractApplicationService {
       actorScopes.globalRoleKeys,
       actorScopes.projectRoleKeys
     );
+    if (
+      !canReadDraftRecord({
+        status: app.status,
+        actorUserId,
+        ownerUserIds: [app.applicantUserId]
+      })
+    ) {
+      throw new ForbiddenException("当前账号无权查看该合同申请");
+    }
     const isFullRead = hasFullContractReadRole(actorRoles) || app.applicantUserId === actorUserId;
     const isSummaryOnly = !isFullRead && hasSummaryContractReadRole(actorRoles);
     if (!isFullRead && !isSummaryOnly) {

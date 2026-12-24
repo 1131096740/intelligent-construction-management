@@ -14,6 +14,7 @@ import { CONTRACT_SIGNED_CHANGE_SOURCE_TYPE } from "../operating-ledger/contract
 import { OperatingSourceReplayService } from "../operating-ledger/operating-source-replay.service";
 import { ContractSignedChangeNotificationService } from "./contract-signed-change-notification.service";
 import { acquireFileBusinessBindingTransactionLock, hasNonReceiptBusinessFileBinding } from "../file/file-business-binding";
+import { filterVisibleDraftRecords } from "../common/draft-visibility";
 import type {
   AbandonSignedContractChangeDto,
   ReviewSignedContractChangeDto,
@@ -56,6 +57,11 @@ export class ContractSignedChangeService {
       const effectiveAmountYuan = latest ? latest.effectiveAmountYuan?.toFixed(4) ?? null : originalAmountYuan;
       const balance = await readContractBalancePosition(tx, contract.id);
       const balanceAssessment = assessContractBalance(effectiveAmountYuan, balance);
+      const visibleChanges = filterVisibleDraftRecords(changes, {
+        actorUserId,
+        getStatus: (row) => row.status,
+        getOwnerUserIds: (row) => [row.submittedByUserId]
+      });
       return {
         baseVersionId: version.id,
         originalAmountYuan,
@@ -68,7 +74,7 @@ export class ContractSignedChangeService {
         canSubmit: access.canUpload,
         canReview: access.canConfirm,
         canDownloadOriginals: access.canUpload || access.canConfirm,
-        changes: changes.map(row => ({
+        changes: visibleChanges.map(row => ({
           ...this.readRow(row),
           appendixFileId: row.appendixFileId,
           requiresSelfReview: row.submittedByUserId === actorUserId,

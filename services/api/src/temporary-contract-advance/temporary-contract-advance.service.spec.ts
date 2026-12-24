@@ -66,7 +66,17 @@ describe("TemporaryContractAdvanceService RBAC & pagination (P1-9)", () => {
 
     expect(prisma.temporaryContractAdvance.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { projectId: { in: ["project-a"] } },
+        where: {
+          projectId: { in: ["project-a"] },
+          AND: [
+            {
+              OR: [
+                { status: { notIn: ["draft", "returned_for_revision"] } },
+                { applicantUserId: "staff-1" }
+              ]
+            }
+          ]
+        },
         take: 200
       })
     );
@@ -74,7 +84,17 @@ describe("TemporaryContractAdvanceService RBAC & pagination (P1-9)", () => {
     await service.list("staff-1", { limit: "25" });
     expect(prisma.temporaryContractAdvance.findMany).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        where: { projectId: { in: ["project-a"] } },
+        where: {
+          projectId: { in: ["project-a"] },
+          AND: [
+            {
+              OR: [
+                { status: { notIn: ["draft", "returned_for_revision"] } },
+                { applicantUserId: "staff-1" }
+              ]
+            }
+          ]
+        },
         take: 25
       })
     );

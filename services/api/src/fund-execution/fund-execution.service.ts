@@ -1,6 +1,7 @@
 import { ApprovalTransitionNotificationService } from "../approval/approval-transition-notification.service";
 import {AuthService} from "../auth/auth.service";
 import {confirmApprovalSelfReview} from "../approval/approval-self-review";
+import { canReadDraftRecord } from "../common/draft-visibility";
 import {
   BadRequestException,
   ConflictException,
@@ -435,9 +436,14 @@ export class FundExecutionService {
       const visibleRows = rows
         .filter(
           (row) =>
-            actorCanReadAll ||
-            delegatedAllCases ||
-            delegatedCaseIds.has(row.caseId)
+            canReadDraftRecord({
+              status: row.status,
+              actorUserId,
+              ownerUserIds: [row.createdByUserId]
+            }) &&
+            (actorCanReadAll ||
+              delegatedAllCases ||
+              delegatedCaseIds.has(row.caseId))
         )
         .sort(
           (left, right) =>
@@ -864,6 +870,15 @@ export class FundExecutionService {
         LIMIT 1
       `);
       if (!row) throw new NotFoundException("资金执行案件不存在");
+      if (
+        !canReadDraftRecord({
+          status: row.status,
+          actorUserId,
+          ownerUserIds: [row.createdByUserId]
+        })
+      ) {
+        throw new ForbiddenException("当前账号无权查看他人资金执行草稿");
+      }
       const selections = await tx.fundExecutionCaseAxisSelection.findMany({
         where: { fundExecutionCaseId: row.internalCaseId },
         orderBy: [{ allocationLineNo: "asc" }, { axis: "asc" }]

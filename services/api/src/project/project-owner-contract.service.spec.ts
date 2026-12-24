@@ -777,7 +777,7 @@ describe("ProjectOwnerContractService", () => {
       const byId = new Map(res.contracts.map((c) => [c.id, c]));
       expect(byId.get("oc-draft")?.availableActions).toEqual(["edit_draft", "resubmit", "abandon"]);
       expect(byId.get("oc-withdrawn")?.availableActions).toEqual(["resubmit", "abandon"]);
-      expect(byId.get("oc-other-draft")?.availableActions).toEqual([]);
+      expect(byId.get("oc-other-draft")).toBeUndefined();
       expect(byId.get("oc-abandoned")?.availableActions).toEqual([]);
 
       const suppById = new Map((byId.get("oc-draft")?.supplements ?? []).map((s) => [s.id, s]));

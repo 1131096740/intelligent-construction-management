@@ -44,8 +44,8 @@ import {
   ServiceUnavailableException
 } from "@nestjs/common";
 import { DownloadAnomalyMonitorService } from "../security/download-anomaly-monitor.service";
+import { canReadContractDraftAsDirector } from "../common/draft-visibility";
 import {
-  CONTRACT_DRAFT_PRIVATE_READ_ROLES,
   CONTRACT_FULL_VIEW_GLOBAL_ROLE_KEYS,
   CONTRACT_FULL_VIEW_PROJECT_ROLE_KEYS,
   CONTRACT_INVOICE_TYPES,
@@ -228,7 +228,12 @@ export class ContractReadService {
     if (!lifecycle || lifecycle.contractLifecycleStage === "deleting" || !this.canReadContractVersionDraft(version, contract.ownerUserId, actorUserId, roles)) throw denied();
     const retainedHistory = lifecycle.contractLifecycleStage === "ended_retained";
     if (retainedHistory && this.getContractVisibilityLevel(roles) !== "full") throw denied();
-    if (lifecycle.contractLifecycleStage === "unsubmitted_draft" && contract.ownerUserId !== actorUserId && !roles.some(role => CONTRACT_DRAFT_PRIVATE_READ_ROLES.has(role))) throw denied();
+    if (
+      (lifecycle.contractLifecycleStage === "unsubmitted_draft" ||
+        lifecycle.contractLifecycleStage === "returned_editable") &&
+      contract.ownerUserId !== actorUserId &&
+      !canReadContractDraftAsDirector(roles)
+    ) throw denied();
     const review = retainedHistory ? emptyCurrentContractApprovalReview() : await this.canReviewCurrentApproval("contract_version", version.id, contract.projectId, roles, actorUserId, actor.roleScopes, tx);
     if (!review.access.canAct) {
       const versions = await tx.contractVersion.findMany({ where: { contractId: contract.id, status: { not: "deleting" } }, orderBy: { versionNo: "desc" } });
@@ -2264,9 +2269,10 @@ export class ContractReadService {
     );
     if (
       actorUserId &&
-      draftLifecycle.contractLifecycleStage === "unsubmitted_draft" &&
+      (draftLifecycle.contractLifecycleStage === "unsubmitted_draft" ||
+        draftLifecycle.contractLifecycleStage === "returned_editable") &&
       contract.ownerUserId !== actorUserId &&
-      !roleKeys.some((roleKey) => roleKey !== "super_admin" && CONTRACT_DRAFT_PRIVATE_READ_ROLES.has(roleKey))
+      !canReadContractDraftAsDirector(roleKeys)
     ) {
       throw new NotFoundException("未找到合同，请刷新合同台账后重试");
     }
@@ -3361,11 +3367,10 @@ export class ContractReadService {
     actorUserId: string | undefined,
     projectRoleKeys: readonly RoleKey[]
   ) {
-    if (!actorUserId || version.status !== "draft" || version.firstSubmittedAt) {
+    if (!actorUserId || version.status !== "draft") {
       return true;
     }
-    return ownerUserId === actorUserId ||
-      projectRoleKeys.some((roleKey) => roleKey !== "super_admin" && CONTRACT_DRAFT_PRIVATE_READ_ROLES.has(roleKey));
+    return ownerUserId === actorUserId || canReadContractDraftAsDirector(projectRoleKeys);
   }
 
   private async canReviewCurrentApproval(
@@ -5125,9 +5130,10 @@ export class ContractReadService {
     if (!draftLifecycle.capabilities.canView) return false;
     if (draftLifecycle.contractLifecycleStage === "ended_retained") return false;
     if (
-      draftLifecycle.contractLifecycleStage === "unsubmitted_draft" &&
+      (draftLifecycle.contractLifecycleStage === "unsubmitted_draft" ||
+        draftLifecycle.contractLifecycleStage === "returned_editable") &&
       ownerUserId !== actorUserId &&
-      !projectRoleKeys.some((roleKey) => CONTRACT_DRAFT_PRIVATE_READ_ROLES.has(roleKey))
+      !canReadContractDraftAsDirector(projectRoleKeys)
     ) {
       return false;
     }

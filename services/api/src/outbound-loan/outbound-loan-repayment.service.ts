@@ -1,4 +1,9 @@
 import {
+  canReadDraftRecord,
+  filterVisibleDraftRecords,
+  withDraftOwnerOnlyWhere
+} from "../common/draft-visibility";
+import {
   chinaDateOnly,
   parseOutboundLoanCounterpartyKey,
   type OutboundLoanFundingChannel,
@@ -407,10 +412,19 @@ export class OutboundLoanRepaymentService {
           : {})
       };
 
-      const rows = await tx.outboundLoanRepayment.findMany({
-        where,
+      const rawRows = await tx.outboundLoanRepayment.findMany({
+        where: withDraftOwnerOnlyWhere(
+          where as Record<string, unknown>,
+          actorId,
+          { ownerFields: ["createdByUserId"] }
+        ) as Prisma.OutboundLoanRepaymentWhereInput,
         include: REPAYMENT_DETAIL_INCLUDE,
         orderBy: [{ createdAt: "desc" }]
+      });
+      const rows = filterVisibleDraftRecords(rawRows, {
+        actorUserId: actorId,
+        getStatus: (row) => row.status,
+        getOwnerUserIds: (row) => [row.createdByUserId]
       });
 
       const accountIds = [...new Set(rows.flatMap((row) => (row.accountId ? [row.accountId] : [])))];
@@ -447,6 +461,15 @@ export class OutboundLoanRepaymentService {
         include: REPAYMENT_DETAIL_INCLUDE
       });
       if (!row) throw new NotFoundException("对外出借收回本金记录不存在");
+      if (
+        !canReadDraftRecord({
+          status: row.status,
+          actorUserId: actorId,
+          ownerUserIds: [row.createdByUserId]
+        })
+      ) {
+        throw new ForbiddenException("当前账号无权查看他人收回本金草稿");
+      }
 
       const [contextsByAccountId, snapshot] = await Promise.all([
         row.accountId

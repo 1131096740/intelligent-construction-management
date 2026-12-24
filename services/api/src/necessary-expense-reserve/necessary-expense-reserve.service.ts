@@ -10,6 +10,7 @@ import {
   NotFoundException
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
+import { filterVisibleDraftRecords } from "../common/draft-visibility";
 import {
   ACTION_REQUIRED_ROLES,
   NECESSARY_EXPENSE_RESERVE_SOURCE_TYPE,
@@ -156,7 +157,7 @@ export class NecessaryExpenseReserveService {
         "necessary_expense_reserve.read"
       );
       const parsedSort = parseNecessaryExpenseReserveSort(query.sort);
-      const reserves = await tx.projectNecessaryExpenseReserve.findMany({
+      const rawReserves = await tx.projectNecessaryExpenseReserve.findMany({
         where: {
           projectId,
           ...(query.reserveId ? { id: query.reserveId } : {})
@@ -169,6 +170,25 @@ export class NecessaryExpenseReserveService {
         },
         orderBy: [{ createdAt: "desc" }, { id: "desc" }]
       });
+      const reserves = rawReserves
+        .map((reserve) => {
+          const visibleEntries = filterVisibleDraftRecords(reserve.entries, {
+            actorUserId: actor.userId,
+            getStatus: (entry) => entry.status,
+            getOwnerUserIds: (entry) => [entry.preparedByUserId]
+          });
+          return {
+            ...reserve,
+            hadEntriesBeforeFilter: reserve.entries.length > 0,
+            entries: visibleEntries
+          };
+        })
+        .filter(
+          (reserve) =>
+            !reserve.hadEntriesBeforeFilter ||
+            reserve.entries.length > 0 ||
+            reserve.createdByUserId === actor.userId
+        );
       const draftEntryIds = reserves.flatMap((reserve) =>
         reserve.entries
           .filter((entry) => entry.status === "draft" && entry.preparedByUserId === actor.userId)
