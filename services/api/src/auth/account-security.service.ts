@@ -7,7 +7,7 @@ import { recordPersonnelFact } from "../organization/personnel-fact";
 import { createOneTimeTemporaryPassword } from "../organization/initial-user-temporary-password";
 import { employeeManagerRoles, employeeTargetNeedsChairman } from "../organization/employee-management-policy";
 import { RECOVERY_ESCAPE_TTL_SECONDS, signRecoveryEscapeToken } from "./auth-cookies";
-import { recoveryEscapeActiveKey } from "./auth-session-markers";
+import { recoveryEscapeActiveMarker } from "./auth-session-markers";
 import { AuthService } from "./auth.service";
 import type { AdminChangePhoneDto, AdminResetPasswordDto, RecoveryCodeResetDto, SendSmsDto, SmsPasswordResetDto } from "./dto/account-security.dto";
 import { bcryptCompareAsync, prepareDeferredOutOfTxPasswordCheck } from "./password-crypto";
@@ -262,12 +262,25 @@ export class AccountSecurityService {
       if (changed.count !== 1) throw new UnauthorizedException("恢复码已失效，请重新核对");
       await this.revokeAndAudit(tx, user.id, user.id, "auth.password.recovery_code");
       const nextSessionVersion = (user.sessionVersion ?? 0) + 1;
-      if (typeof tx.authRateLimit?.upsert === "function") {
-        const escapeKey = recoveryEscapeActiveKey(user.id, nonce);
-        await tx.authRateLimit.upsert({
-          where: { key: escapeKey },
-          create: { key: escapeKey, hits: 1, expiresAt: escapeExpiresAt },
-          update: { hits: 1, expiresAt: escapeExpiresAt }
+      if (typeof tx.authSecurityMarker?.upsert === "function") {
+        const escapeMarker = recoveryEscapeActiveMarker(user.id, nonce);
+        await tx.authSecurityMarker.upsert({
+          where: { key: escapeMarker.key },
+          create: {
+            key: escapeMarker.key,
+            markerType: escapeMarker.markerType,
+            userId: escapeMarker.userId,
+            subjectId: escapeMarker.subjectId,
+            expiresAt: escapeExpiresAt,
+            invalidatedAt: null
+          },
+          update: {
+            markerType: escapeMarker.markerType,
+            userId: escapeMarker.userId,
+            subjectId: escapeMarker.subjectId,
+            expiresAt: escapeExpiresAt,
+            invalidatedAt: null
+          }
         });
       }
       return { userId: user.id, sessionVersion: nextSessionVersion };

@@ -431,10 +431,42 @@ describe("AuthService", () => {
         revokedAt: null as Date | null
       }
     ];
-    const markers = new Map<string, { key: string; hits: number; expiresAt: Date }>([
-      ["session-rotated:sid-old", { key: "session-rotated:sid-old", hits: 1, expiresAt: new Date(Date.now() + 20_000) }],
-      ["session-rotated:sid-active", { key: "session-rotated:sid-active", hits: 1, expiresAt: new Date(Date.now() + 20_000) }]
+    const markers = new Map<
+      string,
+      {
+        key: string;
+        markerType: string;
+        userId: string | null;
+        subjectId: string;
+        expiresAt: Date;
+        invalidatedAt: Date | null;
+      }
+    >([
+      [
+        "session-rotated:sid-old",
+        {
+          key: "session-rotated:sid-old",
+          markerType: "session_rotated",
+          userId: "user-1",
+          subjectId: "sid-old",
+          expiresAt: new Date(Date.now() + 20_000),
+          invalidatedAt: null
+        }
+      ],
+      [
+        "session-rotated:sid-active",
+        {
+          key: "session-rotated:sid-active",
+          markerType: "session_rotated",
+          userId: "user-1",
+          subjectId: "sid-active",
+          expiresAt: new Date(Date.now() + 20_000),
+          invalidatedAt: null
+        }
+      ]
     ]);
+    const rateLimitUpsertSpy = jest.fn();
+    const rateLimitDeleteSpy = jest.fn();
     const committedAudits: Array<Record<string, unknown>> = [];
     const txDb = {
       refreshToken: {
@@ -466,14 +498,33 @@ describe("AuthService", () => {
         })
       },
       authRateLimit: {
-        deleteMany: jest.fn(async ({ where }: { where: { key: string } }) => ({
-          count: markers.delete(where.key) ? 1 : 0
-        })),
+        deleteMany: rateLimitDeleteSpy,
+        upsert: rateLimitUpsertSpy
+      },
+      authSecurityMarker: {
+        updateMany: jest.fn(async ({ where, data }: {
+          where: { key: string; invalidatedAt?: null };
+          data: { invalidatedAt: Date };
+        }) => {
+          const existing = markers.get(where.key);
+          if (!existing || (where.invalidatedAt === null && existing.invalidatedAt !== null)) {
+            return { count: 0 };
+          }
+          markers.set(where.key, { ...existing, invalidatedAt: data.invalidatedAt });
+          return { count: 1 };
+        }),
         upsert: jest.fn(async ({ where, create }: {
           where: { key: string };
-          create: { key: string; hits: number; expiresAt: Date };
+          create: {
+            key: string;
+            markerType: string;
+            userId: string | null;
+            subjectId: string;
+            expiresAt: Date;
+            invalidatedAt: Date | null;
+          };
         }) => {
-          markers.set(where.key, create);
+          markers.set(where.key, { ...create });
           return create;
         })
       },
@@ -511,10 +562,22 @@ describe("AuthService", () => {
 
     expect(rows.find((row) => row.id === "sid-active")?.revokedAt).toBeInstanceOf(Date);
     expect(rows.find((row) => row.id === "sid-other-device")?.revokedAt).toBeNull();
-    expect(markers.has("session-rotated:sid-old")).toBe(false);
-    expect(markers.has("session-rotated:sid-active")).toBe(false);
-    expect(markers.has("session-revoked:sid-old")).toBe(true);
-    expect(markers.has("session-revoked:sid-active")).toBe(true);
+    expect(markers.get("session-rotated:sid-old")?.invalidatedAt).toBeInstanceOf(Date);
+    expect(markers.get("session-rotated:sid-active")?.invalidatedAt).toBeInstanceOf(Date);
+    expect(markers.get("session-revoked:sid-old")).toMatchObject({
+      markerType: "session_revoked",
+      userId: "user-1",
+      subjectId: "sid-old",
+      invalidatedAt: null
+    });
+    expect(markers.get("session-revoked:sid-active")).toMatchObject({
+      markerType: "session_revoked",
+      userId: "user-1",
+      subjectId: "sid-active",
+      invalidatedAt: null
+    });
+    expect(rateLimitUpsertSpy).not.toHaveBeenCalled();
+    expect(rateLimitDeleteSpy).not.toHaveBeenCalled();
     expect(committedAudits).toHaveLength(1);
     expect(committedAudits[0]).toMatchObject({
       actorUserId: "user-1",

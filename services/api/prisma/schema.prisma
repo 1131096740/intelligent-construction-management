@@ -201,17 +201,33 @@ model AuthRateLimit {
   @@index([expiresAt])
 }
 
+model AuthSecurityMarker {
+  key           String    @id
+  markerType    String
+  userId        String?
+  subjectId     String
+  expiresAt     DateTime
+  invalidatedAt DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([markerType, expiresAt])
+  @@index([userId, markerType])
+  @@index([expiresAt])
+}
+
 model SmsChallenge {
-  id         String    @id @default(uuid())
-  phone      String
-  purpose    String
-  binding    String
-  codeHash   String
-  attempts   Int       @default(0)
-  delivered  Boolean   @default(false)
-  consumedAt DateTime?
-  expiresAt  DateTime
-  createdAt  DateTime  @default(now())
+  id             String    @id @default(uuid())
+  phone          String
+  purpose        String
+  binding        String
+  codeHash       String
+  attempts       Int       @default(0)
+  delivered      Boolean   @default(false)
+  deliveryStatus String    @default("sending")
+  consumedAt     DateTime?
+  expiresAt      DateTime
+  createdAt      DateTime  @default(now())
 
   @@unique([phone, purpose])
   @@index([expiresAt])

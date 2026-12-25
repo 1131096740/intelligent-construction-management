@@ -35,6 +35,9 @@ describe("AccountSecurityService.recover timing-safe recoveryCodeHash verificati
       },
       authRateLimit: {
         upsert: jest.fn().mockResolvedValue({})
+      },
+      authSecurityMarker: {
+        upsert: jest.fn().mockResolvedValue({})
       }
     };
     const prisma = {
@@ -74,6 +77,22 @@ describe("AccountSecurityService.recover timing-safe recoveryCodeHash verificati
         where: { id: "chairman-1", isActive: true, recoveryCodeHash: digest }
       })
     );
+    expect(okHarness.tx.authSecurityMarker.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { key: expect.stringMatching(/^recovery-escape-active:chairman-1:/) },
+        create: expect.objectContaining({
+          markerType: "recovery_escape_active",
+          userId: "chairman-1",
+          invalidatedAt: null
+        }),
+        update: expect.objectContaining({
+          markerType: "recovery_escape_active",
+          userId: "chairman-1",
+          invalidatedAt: null
+        })
+      })
+    );
+    expect(okHarness.tx.authRateLimit.upsert).not.toHaveBeenCalled();
 
     const wrongHarness = makeHarness(digest);
     await expect(

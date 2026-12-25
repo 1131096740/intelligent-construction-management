@@ -17,6 +17,7 @@ const protectedTables = Object.freeze({
   PersonnelChange: "人员办理事实及原命令结果，仅追加且永久保护",
   AuthRateLimit: "账号认证限流记录",
   SmsChallenge: "短信验证码安全记录",
+  AuthSecurityMarker: "登录会话、可信设备与应急恢复安全标记",
   ContractEndedApplicationRetentionPolicy: "合同结束申请保留策略",
   ContractEndedApplicationPurgeReceipt: "合同结束申请清理审计",
   ContractPristineDraftDeletionReceipt: "原始合同草稿删除审计",

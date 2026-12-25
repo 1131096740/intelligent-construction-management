@@ -28,18 +28,24 @@ import {
   verifyTwoFactorChallengeToken
 } from "./auth-cookies";
 import {
+  type AuthSecurityMarkerDescriptor,
   recoveryEscapeActiveKey,
   SESSION_REVOKED_TTL_MS,
   SESSION_ROTATED_TTL_MS,
-  sessionRevokedKey,
+  sessionRevokedMarker,
   sessionRotatedKey,
+  sessionRotatedMarker,
   TRUSTED_DEVICE_TTL_MS,
   trustedDeviceActiveKey,
+  trustedDeviceActiveMarker,
   trustedDeviceExemptKey,
+  trustedDeviceExemptMarker,
   trustedDeviceRevokedBeforeKey,
+  trustedDeviceRevokedBeforeMarker,
   trustedDeviceRevokedKey,
+  trustedDeviceRevokedMarker,
   USER_REVOKE_OTHERS_TTL_MS,
-  userRevokeOthersKey
+  userRevokeOthersMarker
 } from "./auth-session-markers";
 import type { ChangePasswordDto } from "./dto/change-password.dto";
 import type { LoginDto } from "./dto/login.dto";
@@ -232,9 +238,9 @@ export class AuthService implements OnApplicationShutdown {
       deviceId,
       nowSeconds
     });
-    await this.setRateLimitMarker(
+    await this.setSecurityMarker(
       this.prisma,
-      trustedDeviceActiveKey(user.id, deviceId),
+      trustedDeviceActiveMarker(user.id, deviceId),
       new Date(nowMs + TRUSTED_DEVICE_TTL_MS)
     );
     const result = await this.completeAuthenticatedLogin(user, roleScopes, "auth.login.2fa_verified", {
@@ -529,9 +535,9 @@ export class AuthService implements OnApplicationShutdown {
         return { status: "invalid" as const };
       }
 
-      await this.setRateLimitMarker(
+      await this.setSecurityMarker(
         tx,
-        sessionRotatedKey(stored.id),
+        sessionRotatedMarker(stored.id, user.id),
         new Date(now.getTime() + SESSION_ROTATED_TTL_MS)
       );
 
@@ -840,9 +846,9 @@ export class AuthService implements OnApplicationShutdown {
       if (otherSessionIds.length > 0) {
         await this.markSessionsExplicitlyRevoked(tx, user.id, otherSessionIds, now);
       }
-      await this.setRateLimitMarker(
+      await this.setSecurityMarker(
         tx,
-        userRevokeOthersKey(user.id),
+        userRevokeOthersMarker(user.id),
         new Date(now.getTime() + USER_REVOKE_OTHERS_TTL_MS)
       );
 
@@ -869,15 +875,15 @@ export class AuthService implements OnApplicationShutdown {
       await this.revokeTrustedDeviceIds(tx, user.id, otherDids, now);
 
       const trustedCutoffExpiresAt = new Date(now.getTime() + TRUSTED_DEVICE_TTL_MS);
-      await this.setRateLimitMarker(
+      await this.setSecurityMarker(
         tx,
-        trustedDeviceRevokedBeforeKey(user.id),
+        trustedDeviceRevokedBeforeMarker(user.id),
         trustedCutoffExpiresAt
       );
       if (keptDid) {
-        await this.setRateLimitMarker(
+        await this.setSecurityMarker(
           tx,
-          trustedDeviceExemptKey(user.id, keptDid),
+          trustedDeviceExemptMarker(user.id, keptDid),
           trustedCutoffExpiresAt
         );
       }
@@ -1237,39 +1243,66 @@ export class AuthService implements OnApplicationShutdown {
     }
   }
 
-  private async setRateLimitMarker(
+  private async setSecurityMarker(
     client: Prisma.TransactionClient | PrismaService,
-    key: string,
+    marker: AuthSecurityMarkerDescriptor,
     expiresAt: Date
   ): Promise<void> {
-    if (typeof client.authRateLimit?.upsert !== "function") return;
-    await client.authRateLimit.upsert({
-      where: { key },
-      create: { key, hits: 1, expiresAt },
-      update: { hits: 1, expiresAt }
+    if (typeof client.authSecurityMarker?.upsert !== "function") return;
+    await client.authSecurityMarker.upsert({
+      where: { key: marker.key },
+      create: {
+        key: marker.key,
+        markerType: marker.markerType,
+        userId: marker.userId,
+        subjectId: marker.subjectId,
+        expiresAt,
+        invalidatedAt: null
+      },
+      update: {
+        markerType: marker.markerType,
+        userId: marker.userId,
+        subjectId: marker.subjectId,
+        expiresAt,
+        invalidatedAt: null
+      }
     });
   }
 
-  private async clearRateLimitMarker(
+  private async invalidateSecurityMarker(
     client: Prisma.TransactionClient | PrismaService,
-    key: string
+    key: string,
+    now: Date
   ): Promise<void> {
-    if (typeof client.authRateLimit?.deleteMany !== "function") return;
-    await client.authRateLimit.deleteMany({ where: { key } });
+    if (typeof client.authSecurityMarker?.updateMany !== "function") return;
+    await client.authSecurityMarker.updateMany({
+      where: { key, invalidatedAt: null },
+      data: { invalidatedAt: now }
+    });
   }
 
-  private async findRateLimitMarkers(
+  private async findActiveSecurityMarkers(
     keys: string[],
+    now: Date,
     client: Prisma.TransactionClient | PrismaService = this.prisma
-  ): Promise<Array<{ key: string; expiresAt: Date }> | null> {
-    const repo = client.authRateLimit;
+  ): Promise<Array<{ key: string; expiresAt: Date; invalidatedAt?: Date | null }> | null> {
+    const repo = client.authSecurityMarker;
     if (!repo) return null;
     if (typeof repo.findMany === "function") {
-      return repo.findMany({ where: { key: { in: keys } } });
+      const rows = await repo.findMany({
+        where: {
+          key: { in: keys },
+          invalidatedAt: null,
+          expiresAt: { gt: now }
+        }
+      });
+      return rows.filter((row) => !row.invalidatedAt && row.expiresAt > now);
     }
     if (typeof repo.findUnique === "function") {
       const results = await Promise.all(keys.map((key) => repo.findUnique({ where: { key } })));
-      return results.filter((row): row is { key: string; hits: number; expiresAt: Date } => Boolean(row));
+      return results.filter(
+        (row): row is NonNullable<typeof row> => Boolean(row && !row.invalidatedAt && row.expiresAt > now)
+      );
     }
     return null;
   }
@@ -1288,7 +1321,10 @@ export class AuthService implements OnApplicationShutdown {
     const revokedBeforeKey = trustedDeviceRevokedBeforeKey(userId);
     const exemptKey = trustedDeviceExemptKey(userId, parsed.did);
 
-    const rows = await this.findRateLimitMarkers([activeKey, revokedKey, revokedBeforeKey, exemptKey]);
+    const rows = await this.findActiveSecurityMarkers(
+      [activeKey, revokedKey, revokedBeforeKey, exemptKey],
+      now
+    );
     if (!rows) {
       return null;
     }
@@ -1337,15 +1373,19 @@ export class AuthService implements OnApplicationShutdown {
       throw new UnauthorizedException("应急逃生凭证无效或已失效，请重新使用恢复码或短信二次验证");
     }
 
-    const repo = this.prisma.authRateLimit;
-    if (typeof repo?.deleteMany !== "function") {
+    const repo = this.prisma.authSecurityMarker;
+    if (typeof repo?.updateMany !== "function") {
       throw new UnauthorizedException("应急逃生凭证无效或已失效，请重新使用恢复码或短信二次验证");
     }
 
-    const consumed = await repo.deleteMany({
+    const consumed = await repo.updateMany({
       where: {
         key: recoveryEscapeActiveKey(user.id, parsed.nonce),
+        invalidatedAt: null,
         expiresAt: { gt: now }
+      },
+      data: {
+        invalidatedAt: now
       }
     });
     if (consumed.count !== 1) {
@@ -1392,8 +1432,8 @@ export class AuthService implements OnApplicationShutdown {
 
     const revokedExpiresAt = new Date(now.getTime() + SESSION_REVOKED_TTL_MS);
     for (const id of allIds) {
-      await this.clearRateLimitMarker(tx, sessionRotatedKey(id));
-      await this.setRateLimitMarker(tx, sessionRevokedKey(id), revokedExpiresAt);
+      await this.invalidateSecurityMarker(tx, sessionRotatedKey(id), now);
+      await this.setSecurityMarker(tx, sessionRevokedMarker(id, userId), revokedExpiresAt);
     }
   }
 
@@ -1540,9 +1580,9 @@ export class AuthService implements OnApplicationShutdown {
     if (uniqueIds.length === 0) return;
     const revokedExpiresAt = new Date(now.getTime() + TRUSTED_DEVICE_TTL_MS);
     for (const did of uniqueIds) {
-      await this.clearRateLimitMarker(tx, trustedDeviceActiveKey(userId, did));
-      await this.clearRateLimitMarker(tx, trustedDeviceExemptKey(userId, did));
-      await this.setRateLimitMarker(tx, trustedDeviceRevokedKey(userId, did), revokedExpiresAt);
+      await this.invalidateSecurityMarker(tx, trustedDeviceActiveKey(userId, did), now);
+      await this.invalidateSecurityMarker(tx, trustedDeviceExemptKey(userId, did), now);
+      await this.setSecurityMarker(tx, trustedDeviceRevokedMarker(userId, did), revokedExpiresAt);
     }
   }
 

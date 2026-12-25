@@ -29,6 +29,17 @@ type Upsert = Filter & { create: Row; update: Row };
 function memoryPersistence() {
   const users: Row[] = [], challenges: Row[] = [], refresh: Row[] = [], applications: Row[] = [], audits: Row[] = [];
   const rateLimits = new Map<string, { key: string; hits: number; expiresAt: Date }>();
+  const securityMarkers = new Map<
+    string,
+    {
+      key: string;
+      markerType: string;
+      userId: string | null;
+      subjectId: string;
+      expiresAt: Date;
+      invalidatedAt: Date | null;
+    }
+  >();
   const pendingPhones = new Set<string>();
   let lockConflict = false;
   const roles = new Map<string, string[]>();
@@ -120,6 +131,89 @@ function memoryPersistence() {
         return { ...created };
       }
     },
+    authSecurityMarker: {
+      findUnique: async ({ where }: { where: { key: string } }) => {
+        const row = securityMarkers.get(where.key);
+        return row ? { ...row } : null;
+      },
+      findMany: async ({
+        where
+      }: {
+        where?: { key?: { in?: string[] }; invalidatedAt?: null; expiresAt?: { gt?: Date } };
+      }) => {
+        const allowed = where?.key?.in ? new Set(where.key.in) : null;
+        return [...securityMarkers.values()]
+          .filter((row) => {
+            const keyOk = !allowed || allowed.has(row.key);
+            const activeOk = where?.invalidatedAt === null ? row.invalidatedAt === null : true;
+            const gtOk = !where?.expiresAt?.gt || row.expiresAt > where.expiresAt.gt;
+            return keyOk && activeOk && gtOk;
+          })
+          .map((row) => ({ ...row }));
+      },
+      upsert: async ({
+        where,
+        create,
+        update: updateData
+      }: {
+        where: { key: string };
+        create: {
+          key: string;
+          markerType: string;
+          userId?: string | null;
+          subjectId: string;
+          expiresAt: Date;
+          invalidatedAt?: Date | null;
+        };
+        update: {
+          markerType?: string;
+          userId?: string | null;
+          subjectId?: string;
+          expiresAt?: Date;
+          invalidatedAt?: Date | null;
+        };
+      }) => {
+        const existing = securityMarkers.get(where.key);
+        const next = existing
+          ? {
+              ...existing,
+              ...(updateData.markerType !== undefined ? { markerType: updateData.markerType } : {}),
+              ...(updateData.userId !== undefined ? { userId: updateData.userId } : {}),
+              ...(updateData.subjectId !== undefined ? { subjectId: updateData.subjectId } : {}),
+              ...(updateData.expiresAt !== undefined ? { expiresAt: updateData.expiresAt } : {}),
+              ...(updateData.invalidatedAt !== undefined ? { invalidatedAt: updateData.invalidatedAt } : {})
+            }
+          : {
+              key: create.key,
+              markerType: create.markerType,
+              userId: create.userId ?? null,
+              subjectId: create.subjectId,
+              expiresAt: create.expiresAt,
+              invalidatedAt: create.invalidatedAt ?? null
+            };
+        securityMarkers.set(where.key, next);
+        return { ...next };
+      },
+      updateMany: async ({
+        where,
+        data
+      }: {
+        where: { key?: string; invalidatedAt?: null; expiresAt?: { gt?: Date } };
+        data: { invalidatedAt: Date | null };
+      }) => {
+        let count = 0;
+        for (const [k, row] of securityMarkers.entries()) {
+          const keyOk = !where.key || row.key === where.key;
+          const activeOk = where.invalidatedAt === null ? row.invalidatedAt === null : true;
+          const gtOk = !where.expiresAt?.gt || row.expiresAt > where.expiresAt.gt;
+          if (keyOk && activeOk && gtOk) {
+            securityMarkers.set(k, { ...row, invalidatedAt: data.invalidatedAt });
+            count++;
+          }
+        }
+        return { count };
+      }
+    },
     employeeRegistration: {
       findFirst: async ({ where }: Filter) => applications.find(row => matches(row, where)) ?? (pendingPhones.has(String(where.phone)) ? { id: "pending", userId: null } : null),
       findUnique: async ({ where }: Filter) => { const row = applications.find(row => matches(row, where)); return row ? { ...row } : null; },
@@ -146,7 +240,7 @@ function memoryPersistence() {
     $queryRaw: async () => []
   };
   const db = { ...operations, $transaction: async <T>(callback: (tx: typeof operations) => Promise<T>) => callback(operations) };
-  return { db: db as unknown as PrismaService, audits, failNextPhoneLock() { lockConflict = true; }, reservePhone(phone: string) { pendingPhones.add(phone); },
+  return { db: db as unknown as PrismaService, audits, rateLimits, securityMarkers, clearRateLimits() { rateLimits.clear(); }, failNextPhoneLock() { lockConflict = true; }, reservePhone(phone: string) { pendingPhones.add(phone); },
     async addApplication(id: string, phone: string) {
       applications.push({ id, phone, name: "合成申请人", passwordHash: await bcrypt.hash("synthetic-current-password", 4),
         status: "pending", mustChangePassword: true, credentialVersion: 0, revision: 0, temporaryPasswordExpiresAt: null, createdAt: new Date() });
@@ -553,16 +647,65 @@ describe("任务04公开账号安全接口（内存持久层、模拟短信，�
     expect((await request("/auth/logout", { refreshToken: s1.body.tokens.refreshToken })).status).toBe(201);
     expect((await request("/auth/sessions", undefined, s1.body.tokens.accessToken, "GET")).status).toBe(401);
 
+    // Wiping AuthRateLimit completely MUST leave revoked session 100% rejected
+    state.clearRateLimits();
+    expect((await request("/auth/sessions", undefined, s1.body.tokens.accessToken, "GET")).status).toBe(401);
+
     // Refresh allows old access token within 20s grace window, then rejects after 20s
     jest.useFakeTimers({ doNotFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "setImmediate", "clearImmediate", "nextTick", "queueMicrotask", "performance", "hrtime"] });
     const refreshed = await request("/auth/refresh", { refreshToken: s2.body.tokens.refreshToken });
     expect(refreshed.status).toBe(201);
+    state.clearRateLimits();
     expect((await request("/auth/sessions", undefined, s2.body.tokens.accessToken, "GET")).status).toBe(200);
     expect((await request("/auth/sessions", undefined, refreshed.body.tokens.accessToken, "GET")).status).toBe(200);
 
     jest.setSystemTime(Date.now() + 21_000);
     expect((await request("/auth/sessions", undefined, s2.body.tokens.accessToken, "GET")).status).toBe(401);
     expect((await request("/auth/sessions", undefined, refreshed.body.tokens.accessToken, "GET")).status).toBe(200);
+  });
+
+  it("清空 AuthRateLimit 表后，已吊销会话与已消费董事长应急逃生凭证依然 100% 拒绝", async () => {
+    process.env.AUTH_TOP_ROLE_2FA_ENABLED = "true";
+    process.env.SMS_ENABLED = "false";
+    const recoveryCode = "chairman-clear-rl-recovery-".repeat(2);
+    await state.add("clear-rl-chairman", "13800000029", "chairman", false, true, recoveryCode);
+
+    const recovered = await request("/account-security/recover", {
+      phone: "13800000029",
+      recoveryCode,
+      newPassword: "Recovered-Chairman-RL-2026"
+    });
+    expect(recovered.status).toBe(201);
+
+    // Clear AuthRateLimit BEFORE consuming recovery escape: token must still work because it lives in AuthSecurityMarker
+    state.clearRateLimits();
+    const escapedLogin = await request("/auth/login", {
+      phone: "13800000029",
+      password: "Recovered-Chairman-RL-2026",
+      emergencyEscapeToken: recovered.body.emergencyEscapeToken
+    });
+    expect(escapedLogin.status).toBe(201);
+
+    // Clear AuthRateLimit AFTER consuming recovery escape: replay must remain 401
+    state.clearRateLimits();
+    expect(
+      (
+        await request("/auth/login", {
+          phone: "13800000029",
+          password: "Recovered-Chairman-RL-2026",
+          emergencyEscapeToken: recovered.body.emergencyEscapeToken
+        })
+      ).status
+    ).toBe(401);
+
+    // Logout and clear AuthRateLimit: revoked session stays 401
+    expect(
+      (await request("/auth/logout", { refreshToken: escapedLogin.body.tokens.refreshToken })).status
+    ).toBe(201);
+    state.clearRateLimits();
+    expect(
+      (await request("/auth/sessions", undefined, escapedLogin.body.tokens.accessToken, "GET")).status
+    ).toBe(401);
   });
 
   it("changeUserPhone 与 createRecoveryCode 权限前置拦截在密码校验之前生效，越权请求零 bcrypt", async () => {

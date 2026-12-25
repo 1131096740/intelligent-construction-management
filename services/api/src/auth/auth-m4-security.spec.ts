@@ -22,6 +22,7 @@ import {
 import { AuthRateLimitService } from "./auth-rate-limit.service";
 import {
   recoveryEscapeActiveKey,
+  recoveryEscapeActiveMarker,
   sessionRevokedKey,
   sessionRotatedKey,
   trustedDeviceActiveKey,
@@ -30,6 +31,7 @@ import {
 } from "./auth-session-markers";
 import { AuthService } from "./auth.service";
 import { AccountRateLimitGuard } from "./guards/account-rate-limit.guard";
+import { JwtAuthGuard } from "./guards/jwt-auth.guard";
 import { JwtTokenService } from "./jwt-token.service";
 import { SmsVerificationService } from "./sms-verification.service";
 
@@ -84,8 +86,30 @@ describe("M4 Auth Security (Active Sessions, Top-Role 2FA, HttpOnly Cookies, Scr
       findMany: jest.Mock;
       upsert: jest.Mock;
     };
+    authSecurityMarker: {
+      findUnique: jest.Mock;
+      findMany: jest.Mock;
+      upsert: jest.Mock;
+      updateMany: jest.Mock;
+    };
   };
   let rateLimitRows: Map<string, { key: string; hits: number; expiresAt: Date }>;
+  let securityMarkerRows: Map<
+    string,
+    {
+      key: string;
+      markerType: string;
+      userId: string | null;
+      subjectId: string;
+      expiresAt: Date;
+      invalidatedAt: Date | null;
+    }
+  >;
+
+  const hasActiveSecurityMarker = (key: string) => {
+    const row = securityMarkerRows.get(key);
+    return Boolean(row && row.invalidatedAt === null);
+  };
 
   let tokens: JwtTokenService;
   let smsGateway: { send: jest.Mock };
@@ -127,6 +151,7 @@ describe("M4 Auth Security (Active Sessions, Top-Role 2FA, HttpOnly Cookies, Scr
     storedSmsRow = null;
     lastSentSmsCode = null;
     rateLimitRows = new Map();
+    securityMarkerRows = new Map();
 
     prisma = {
       $transaction: jest.fn(),
@@ -224,6 +249,95 @@ describe("M4 Auth Security (Active Sessions, Top-Role 2FA, HttpOnly Cookies, Scr
           rateLimitRows.set(where.key, created);
           return { ...created };
         })
+      },
+      authSecurityMarker: {
+        findUnique: jest.fn(async ({ where }: { where: { key: string } }) => {
+          const row = securityMarkerRows.get(where.key);
+          return row ? { ...row } : null;
+        }),
+        findMany: jest.fn(
+          async ({
+            where
+          }: {
+            where?: { key?: { in?: string[] }; invalidatedAt?: null; expiresAt?: { gt?: Date } };
+          }) => {
+            const allowed = where?.key?.in ? new Set(where.key.in) : null;
+            return [...securityMarkerRows.values()]
+              .filter((row) => {
+                const keyOk = !allowed || allowed.has(row.key);
+                const activeOk = where?.invalidatedAt === null ? row.invalidatedAt === null : true;
+                const gtOk = !where?.expiresAt?.gt || row.expiresAt > where.expiresAt.gt;
+                return keyOk && activeOk && gtOk;
+              })
+              .map((row) => ({ ...row }));
+          }
+        ),
+        upsert: jest.fn(
+          async ({
+            where,
+            create,
+            update
+          }: {
+            where: { key: string };
+            create: {
+              key: string;
+              markerType: string;
+              userId?: string | null;
+              subjectId: string;
+              expiresAt: Date;
+              invalidatedAt?: Date | null;
+            };
+            update: {
+              markerType?: string;
+              userId?: string | null;
+              subjectId?: string;
+              expiresAt?: Date;
+              invalidatedAt?: Date | null;
+            };
+          }) => {
+            const existing = securityMarkerRows.get(where.key);
+            const next = existing
+              ? {
+                  ...existing,
+                  ...(update.markerType !== undefined ? { markerType: update.markerType } : {}),
+                  ...(update.userId !== undefined ? { userId: update.userId } : {}),
+                  ...(update.subjectId !== undefined ? { subjectId: update.subjectId } : {}),
+                  ...(update.expiresAt !== undefined ? { expiresAt: update.expiresAt } : {}),
+                  ...(update.invalidatedAt !== undefined ? { invalidatedAt: update.invalidatedAt } : {})
+                }
+              : {
+                  key: create.key,
+                  markerType: create.markerType,
+                  userId: create.userId ?? null,
+                  subjectId: create.subjectId,
+                  expiresAt: create.expiresAt,
+                  invalidatedAt: create.invalidatedAt ?? null
+                };
+            securityMarkerRows.set(where.key, next);
+            return { ...next };
+          }
+        ),
+        updateMany: jest.fn(
+          async ({
+            where,
+            data
+          }: {
+            where?: { key?: string; invalidatedAt?: null; expiresAt?: { gt?: Date } };
+            data: { invalidatedAt: Date | null };
+          }) => {
+            let count = 0;
+            for (const [k, row] of securityMarkerRows.entries()) {
+              const keyOk = !where?.key || row.key === where.key;
+              const activeOk = where?.invalidatedAt === null ? row.invalidatedAt === null : true;
+              const gtOk = !where?.expiresAt?.gt || row.expiresAt > where.expiresAt.gt;
+              if (keyOk && activeOk && gtOk) {
+                securityMarkerRows.set(k, { ...row, invalidatedAt: data.invalidatedAt });
+                count++;
+              }
+            }
+            return { count };
+          }
+        )
       }
     };
     prisma.$transaction.mockImplementation(async (callback) => callback(prisma));
@@ -651,7 +765,8 @@ describe("M4 Auth Security (Active Sessions, Top-Role 2FA, HttpOnly Cookies, Scr
       const trustedTokenA = decodeURIComponent(trustedCookieA.split(";")[0].split("=")[1]);
       const payloadA = verifyTrustedDeviceToken(trustedTokenA, { userId: "exec-1", sessionVersion: 2 })!;
       expect(payloadA.iat).toEqual(expect.any(Number));
-      expect(rateLimitRows.has(trustedDeviceActiveKey("exec-1", payloadA.did))).toBe(true);
+      expect(hasActiveSecurityMarker(trustedDeviceActiveKey("exec-1", payloadA.did))).toBe(true);
+      expect(rateLimitRows.has(trustedDeviceActiveKey("exec-1", payloadA.did))).toBe(false);
 
       // Logout clears jg_trusted_device cookie AND revokes trusted device server-side
       const refreshCookieA = (verifyResA.headers.get("Set-Cookie") ?? []).find((c) =>
@@ -679,9 +794,11 @@ describe("M4 Auth Security (Active Sessions, Top-Role 2FA, HttpOnly Cookies, Scr
       const logoutCookies = logoutRes.headers.get("Set-Cookie") ?? [];
       expect(logoutCookies.some((c) => c.startsWith(`${REFRESH_TOKEN_COOKIE_NAME}=`) && c.includes("Max-Age=0"))).toBe(true);
       expect(logoutCookies.some((c) => c.startsWith(`${TRUSTED_DEVICE_COOKIE_NAME}=`) && c.includes("Max-Age=0"))).toBe(true);
-      expect(rateLimitRows.has(trustedDeviceActiveKey("exec-1", payloadA.did))).toBe(false);
-      expect(rateLimitRows.has(trustedDeviceRevokedKey("exec-1", payloadA.did))).toBe(true);
-      expect(rateLimitRows.has(sessionRevokedKey(sessionIdA))).toBe(true);
+      expect(hasActiveSecurityMarker(trustedDeviceActiveKey("exec-1", payloadA.did))).toBe(false);
+      expect(hasActiveSecurityMarker(trustedDeviceRevokedKey("exec-1", payloadA.did))).toBe(true);
+      expect(hasActiveSecurityMarker(sessionRevokedKey(sessionIdA))).toBe(true);
+      expect(rateLimitRows.has(trustedDeviceRevokedKey("exec-1", payloadA.did))).toBe(false);
+      expect(rateLimitRows.has(sessionRevokedKey(sessionIdA))).toBe(false);
 
       // Replaying old trusted cookie A after logout MUST still challenge 2FA!
       jest.setSystemTime(Date.now() + 61_000);
@@ -744,8 +861,10 @@ describe("M4 Auth Security (Active Sessions, Top-Role 2FA, HttpOnly Cookies, Scr
         },
         {}
       );
-      expect(rateLimitRows.has(sessionRevokedKey(sessionIdC))).toBe(true);
-      expect(rateLimitRows.has(userRevokeOthersKey("exec-1"))).toBe(true);
+      expect(hasActiveSecurityMarker(sessionRevokedKey(sessionIdC))).toBe(true);
+      expect(hasActiveSecurityMarker(userRevokeOthersKey("exec-1"))).toBe(true);
+      expect(rateLimitRows.has(sessionRevokedKey(sessionIdC))).toBe(false);
+      expect(rateLimitRows.has(userRevokeOthersKey("exec-1"))).toBe(false);
 
       // Device B still skips 2FA, while Device C is challenged again
       const loginB = await controller.login(
@@ -788,8 +907,221 @@ describe("M4 Auth Security (Active Sessions, Top-Role 2FA, HttpOnly Cookies, Scr
           (c) => c.startsWith(`${TRUSTED_DEVICE_COOKIE_NAME}=`) && c.includes("Max-Age=0")
         )
       ).toBe(true);
-      expect(rateLimitRows.has(trustedDeviceRevokedKey("exec-1", payloadB.did))).toBe(true);
+      expect(hasActiveSecurityMarker(trustedDeviceRevokedKey("exec-1", payloadB.did))).toBe(true);
+      expect(rateLimitRows.has(trustedDeviceRevokedKey("exec-1", payloadB.did))).toBe(false);
       expect(payloadC.did).not.toBe(payloadB.did);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it("keeps all revoked sessions, revoked trusted devices, and consumed recovery escapes 100% rejected when AuthRateLimit is completely cleared", async () => {
+      jest.useFakeTimers({ doNotFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "setImmediate", "clearImmediate", "nextTick", "queueMicrotask", "performance", "hrtime"] });
+      try {
+        process.env.AUTH_TOP_ROLE_2FA_ENABLED = "true";
+        await seedTopRoleUser("chairman");
+
+        // 1) Device A logs in via 2FA and then logs out -> session A + device A revoked
+        const step1A = await controller.login(
+          { phone: "13800138000", password: "Jgzg@2026Strong" },
+          { headers: {}, socket: { remoteAddress: "127.0.0.1" } },
+          createMockResponse()
+        );
+        const verifyResA = createMockResponse();
+        await controller.verifyTwoFactor(
+          { challengeToken: (step1A as { challengeToken: string }).challengeToken, code: lastSentSmsCode! },
+          { headers: {}, socket: { remoteAddress: "127.0.0.1" } },
+          verifyResA
+        );
+        const trustedTokenA = decodeURIComponent(
+          (verifyResA.headers.get("Set-Cookie") ?? [])
+            .find((c) => c.startsWith(`${TRUSTED_DEVICE_COOKIE_NAME}=`))!
+            .split(";")[0]
+            .split("=")[1]
+        );
+        const refreshTokenA = decodeURIComponent(
+          (verifyResA.headers.get("Set-Cookie") ?? [])
+            .find((c) => c.startsWith(`${REFRESH_TOKEN_COOKIE_NAME}=`))!
+            .split(";")[0]
+            .split("=")[1]
+        );
+        const sessionIdA = prisma.refreshToken.create.mock.calls[0][0].data.id as string;
+        const revokedAtA = new Date();
+        prisma.refreshToken.findUnique.mockResolvedValueOnce({
+          id: sessionIdA,
+          userId: "exec-1",
+          tokenHash: tokens.hashToken(refreshTokenA),
+          expiresAt: new Date(Date.now() + 60_000),
+          revokedAt: null
+        });
+        await controller.logout(
+          {},
+          {
+            headers: {
+              cookie: `${REFRESH_TOKEN_COOKIE_NAME}=${encodeURIComponent(refreshTokenA)}; ${TRUSTED_DEVICE_COOKIE_NAME}=${encodeURIComponent(trustedTokenA)}`
+            }
+          },
+          createMockResponse()
+        );
+
+        // 2) Device B & C complete 2FA; B revokes other sessions -> C revoked, B kept exempt
+        jest.setSystemTime(Date.now() + 61_000);
+        storedSmsRow = null;
+        const step1B = await controller.login(
+          { phone: "13800138000", password: "Jgzg@2026Strong" },
+          { headers: {}, socket: { remoteAddress: "127.0.0.1" } },
+          createMockResponse()
+        );
+        const verifyResB = createMockResponse();
+        await controller.verifyTwoFactor(
+          { challengeToken: (step1B as { challengeToken: string }).challengeToken, code: lastSentSmsCode! },
+          { headers: {}, socket: { remoteAddress: "127.0.0.1" } },
+          verifyResB
+        );
+        const trustedTokenB = decodeURIComponent(
+          (verifyResB.headers.get("Set-Cookie") ?? [])
+            .find((c) => c.startsWith(`${TRUSTED_DEVICE_COOKIE_NAME}=`))!
+            .split(";")[0]
+            .split("=")[1]
+        );
+        const sessionIdB = prisma.refreshToken.create.mock.calls[1][0].data.id as string;
+
+        jest.setSystemTime(Date.now() + 61_000);
+        storedSmsRow = null;
+        const step1C = await controller.login(
+          { phone: "13800138000", password: "Jgzg@2026Strong" },
+          { headers: {}, socket: { remoteAddress: "127.0.0.1" } },
+          createMockResponse()
+        );
+        const verifyResC = createMockResponse();
+        await controller.verifyTwoFactor(
+          { challengeToken: (step1C as { challengeToken: string }).challengeToken, code: lastSentSmsCode! },
+          { headers: {}, socket: { remoteAddress: "127.0.0.1" } },
+          verifyResC
+        );
+        const trustedTokenC = decodeURIComponent(
+          (verifyResC.headers.get("Set-Cookie") ?? [])
+            .find((c) => c.startsWith(`${TRUSTED_DEVICE_COOKIE_NAME}=`))!
+            .split(";")[0]
+            .split("=")[1]
+        );
+        const sessionIdC = prisma.refreshToken.create.mock.calls[2][0].data.id as string;
+        const revokedAtC = new Date();
+
+        prisma.refreshToken.findFirst.mockResolvedValueOnce({ id: sessionIdB });
+        prisma.refreshToken.findMany.mockResolvedValueOnce([{ id: sessionIdC }]);
+        prisma.refreshToken.updateMany.mockResolvedValueOnce({ count: 1 });
+        await controller.revokeOtherSessions(
+          {
+            user: { id: "exec-1", name: "杨总", phone: "13800138000", sessionId: sessionIdB, sessionVersion: 2 },
+            headers: { cookie: `${TRUSTED_DEVICE_COOKIE_NAME}=${encodeURIComponent(trustedTokenB)}` }
+          },
+          {}
+        );
+
+        // 3) Consume a one-time recovery escape token
+        const escape = signRecoveryEscapeToken({ userId: "exec-1", sessionVersion: 2 });
+        const escapeDesc = recoveryEscapeActiveMarker("exec-1", escape.nonce);
+        securityMarkerRows.set(escapeDesc.key, {
+          ...escapeDesc,
+          expiresAt: new Date(Date.now() + 300_000),
+          invalidatedAt: null
+        });
+        const escapeLogin = await controller.login(
+          { phone: "13800138000", password: "Jgzg@2026Strong", emergencyEscapeToken: escape.token },
+          { headers: {}, socket: { remoteAddress: "127.0.0.1" } },
+          createMockResponse()
+        );
+        expect("tokens" in escapeLogin).toBe(true);
+
+        // Verify ZERO security markers were ever written to AuthRateLimit
+        for (const key of rateLimitRows.keys()) {
+          expect(key).not.toMatch(/^(session-rotated|session-revoked|user-revoke-others|trusted-device-|recovery-escape-active):/);
+        }
+
+        // 4) WIPE AuthRateLimit completely (simulates TRUNCATE "AuthRateLimit" / operational rate-limit reset)
+        rateLimitRows.clear();
+        expect(rateLimitRows.size).toBe(0);
+
+        // Revoked trusted device A MUST still be rejected (challenges 2FA)
+        jest.setSystemTime(Date.now() + 61_000);
+        storedSmsRow = null;
+        const replayA = await controller.login(
+          { phone: "13800138000", password: "Jgzg@2026Strong" },
+          {
+            headers: { cookie: `${TRUSTED_DEVICE_COOKIE_NAME}=${encodeURIComponent(trustedTokenA)}` },
+            socket: { remoteAddress: "127.0.0.1" }
+          },
+          createMockResponse()
+        );
+        expect(replayA).toMatchObject({ requiresTwoFactor: true });
+
+        // Revoked trusted device C MUST still be rejected (challenges 2FA)
+        jest.setSystemTime(Date.now() + 61_000);
+        storedSmsRow = null;
+        const replayC = await controller.login(
+          { phone: "13800138000", password: "Jgzg@2026Strong" },
+          {
+            headers: { cookie: `${TRUSTED_DEVICE_COOKIE_NAME}=${encodeURIComponent(trustedTokenC)}` },
+            socket: { remoteAddress: "127.0.0.1" }
+          },
+          createMockResponse()
+        );
+        expect(replayC).toMatchObject({ requiresTwoFactor: true });
+
+        // Active & exempt trusted device B MUST still skip 2FA
+        const loginB = await controller.login(
+          { phone: "13800138000", password: "Jgzg@2026Strong" },
+          {
+            headers: { cookie: `${TRUSTED_DEVICE_COOKIE_NAME}=${encodeURIComponent(trustedTokenB)}` },
+            socket: { remoteAddress: "127.0.0.1" }
+          },
+          createMockResponse()
+        );
+        expect("tokens" in loginB).toBe(true);
+
+        // Consumed recovery escape token MUST still fail with 401
+        await expect(
+          controller.login(
+            { phone: "13800138000", password: "Jgzg@2026Strong", emergencyEscapeToken: escape.token },
+            { headers: {}, socket: { remoteAddress: "127.0.0.1" } },
+            createMockResponse()
+          )
+        ).rejects.toBeInstanceOf(UnauthorizedException);
+
+        // JwtAuthGuard MUST still reject revoked sessions A and C even if they also had a rotation timestamp within grace
+        const guard = new JwtAuthGuard(
+          { getAllAndOverride: jest.fn().mockReturnValue(false) } as never,
+          tokens,
+          prisma as never
+        );
+        for (const [sid, revokedAt] of [
+          [sessionIdA, revokedAtA],
+          [sessionIdC, revokedAtC]
+        ] as const) {
+          const accessToken = tokens.signAccessToken({
+            id: "exec-1",
+            name: "杨总",
+            phone: "13800138000",
+            sessionVersion: 2,
+            sessionId: sid
+          });
+          prisma.refreshToken.findUnique.mockResolvedValueOnce({
+            id: sid,
+            userId: "exec-1",
+            expiresAt: new Date(Date.now() + 60_000),
+            revokedAt
+          });
+          await expect(
+            guard.canActivate({
+              getHandler: () => ({}),
+              getClass: () => ({}),
+              switchToHttp: () => ({
+                getRequest: () => ({ headers: { authorization: `Bearer ${accessToken}` } })
+              })
+            } as never)
+          ).rejects.toThrow("登录会话已失效");
+        }
       } finally {
         jest.useRealTimers();
       }
@@ -808,10 +1140,11 @@ describe("M4 Auth Security (Active Sessions, Top-Role 2FA, HttpOnly Cookies, Scr
         verifyRecoveryEscapeToken(escape.token, { userId: "exec-1", sessionVersion: 2 })
       ).toMatchObject({ sub: "exec-1", ver: 2, type: "chairman_recovery_escape" });
 
-      rateLimitRows.set(recoveryEscapeActiveKey("exec-1", escape.nonce), {
-        key: recoveryEscapeActiveKey("exec-1", escape.nonce),
-        hits: 1,
-        expiresAt: new Date(Date.now() + 300_000)
+      const escape1Desc = recoveryEscapeActiveMarker("exec-1", escape.nonce);
+      securityMarkerRows.set(escape1Desc.key, {
+        ...escape1Desc,
+        expiresAt: new Date(Date.now() + 300_000),
+        invalidatedAt: null
       });
 
       const escapeRes = createMockResponse();
@@ -835,7 +1168,8 @@ describe("M4 Auth Security (Active Sessions, Top-Role 2FA, HttpOnly Cookies, Scr
           action: "auth.login.recovery_escape"
         })
       });
-      expect(rateLimitRows.has(recoveryEscapeActiveKey("exec-1", escape.nonce))).toBe(false);
+      expect(hasActiveSecurityMarker(recoveryEscapeActiveKey("exec-1", escape.nonce))).toBe(false);
+      expect(securityMarkerRows.get(recoveryEscapeActiveKey("exec-1", escape.nonce))?.invalidatedAt).toBeInstanceOf(Date);
 
       // Replay MUST fail with 401
       await expect(
@@ -850,10 +1184,11 @@ describe("M4 Auth Security (Active Sessions, Top-Role 2FA, HttpOnly Cookies, Scr
       process.env.SMS_ENABLED = "true";
       smsGateway.send.mockRejectedValueOnce(new Error("SMS gateway down"));
       const escape2 = signRecoveryEscapeToken({ userId: "exec-1", sessionVersion: 2 });
-      rateLimitRows.set(recoveryEscapeActiveKey("exec-1", escape2.nonce), {
-        key: recoveryEscapeActiveKey("exec-1", escape2.nonce),
-        hits: 1,
-        expiresAt: new Date(Date.now() + 300_000)
+      const escape2Desc = recoveryEscapeActiveMarker("exec-1", escape2.nonce);
+      securityMarkerRows.set(escape2Desc.key, {
+        ...escape2Desc,
+        expiresAt: new Date(Date.now() + 300_000),
+        invalidatedAt: null
       });
       const loginResult2 = await controller.login(
         { phone: "13800138000", password: "Jgzg@2026Strong", emergencyEscapeToken: escape2.token },
@@ -866,10 +1201,11 @@ describe("M4 Auth Security (Active Sessions, Top-Role 2FA, HttpOnly Cookies, Scr
       // Non-chairman (e.g. general_manager) CANNOT use escape token
       await seedTopRoleUser("general_manager");
       const nonChairEscape = signRecoveryEscapeToken({ userId: "exec-1", sessionVersion: 2 });
-      rateLimitRows.set(recoveryEscapeActiveKey("exec-1", nonChairEscape.nonce), {
-        key: recoveryEscapeActiveKey("exec-1", nonChairEscape.nonce),
-        hits: 1,
-        expiresAt: new Date(Date.now() + 300_000)
+      const nonChairDesc = recoveryEscapeActiveMarker("exec-1", nonChairEscape.nonce);
+      securityMarkerRows.set(nonChairDesc.key, {
+        ...nonChairDesc,
+        expiresAt: new Date(Date.now() + 300_000),
+        invalidatedAt: null
       });
       await expect(
         controller.login(
@@ -915,7 +1251,8 @@ describe("M4 Auth Security (Active Sessions, Top-Role 2FA, HttpOnly Cookies, Scr
       expect(refreshed.tokens.accessToken).toEqual(expect.any(String));
       expect(refreshRes.headers.get("Set-Cookie")?.[0]).toContain(`${REFRESH_TOKEN_COOKIE_NAME}=`);
       const rotatedId = (await prisma.refreshToken.findUnique.mock.results[0].value).id as string;
-      expect(rateLimitRows.has(sessionRotatedKey(rotatedId))).toBe(true);
+      expect(hasActiveSecurityMarker(sessionRotatedKey(rotatedId))).toBe(true);
+      expect(rateLimitRows.has(sessionRotatedKey(rotatedId))).toBe(false);
 
       const logoutRes = createMockResponse();
       const loggedOut = await controller.logout(
@@ -925,8 +1262,9 @@ describe("M4 Auth Security (Active Sessions, Top-Role 2FA, HttpOnly Cookies, Scr
       );
       expect(loggedOut).toEqual({ ok: true });
       expect(logoutRes.headers.get("Set-Cookie")?.[0]).toContain("Max-Age=0");
-      expect(rateLimitRows.has(sessionRotatedKey(rotatedId))).toBe(false);
-      expect(rateLimitRows.has(sessionRevokedKey(rotatedId))).toBe(true);
+      expect(hasActiveSecurityMarker(sessionRotatedKey(rotatedId))).toBe(false);
+      expect(hasActiveSecurityMarker(sessionRevokedKey(rotatedId))).toBe(true);
+      expect(rateLimitRows.has(sessionRevokedKey(rotatedId))).toBe(false);
     });
 
     it("omits refreshToken from JSON body when AUTH_COOKIE_REFRESH_ONLY=true while setting HttpOnly cookie", async () => {
@@ -1193,7 +1531,8 @@ describe("M4 Auth Security (Active Sessions, Top-Role 2FA, HttpOnly Cookies, Scr
       expect(firstRefresh.tokens.accessToken).toEqual(expect.any(String));
       expect(storedRows).toHaveLength(2);
       const childId = storedRows[1].id;
-      expect(rateLimitRows.has(sessionRotatedKey("sid-1"))).toBe(true);
+      expect(hasActiveSecurityMarker(sessionRotatedKey("sid-1"))).toBe(true);
+      expect(rateLimitRows.has(sessionRotatedKey("sid-1"))).toBe(false);
 
       await expect(
         controller.refresh(
@@ -1204,9 +1543,11 @@ describe("M4 Auth Security (Active Sessions, Top-Role 2FA, HttpOnly Cookies, Scr
       ).rejects.toBeInstanceOf(UnauthorizedException);
 
       expect(storedRows[1].revokedAt).toBeInstanceOf(Date);
-      expect(rateLimitRows.has(sessionRotatedKey("sid-1"))).toBe(false);
-      expect(rateLimitRows.has(sessionRevokedKey("sid-1"))).toBe(true);
-      expect(rateLimitRows.has(sessionRevokedKey(childId))).toBe(true);
+      expect(hasActiveSecurityMarker(sessionRotatedKey("sid-1"))).toBe(false);
+      expect(hasActiveSecurityMarker(sessionRevokedKey("sid-1"))).toBe(true);
+      expect(hasActiveSecurityMarker(sessionRevokedKey(childId))).toBe(true);
+      expect(rateLimitRows.has(sessionRevokedKey("sid-1"))).toBe(false);
+      expect(rateLimitRows.has(sessionRevokedKey(childId))).toBe(false);
       expect(prisma.auditLog.create).toHaveBeenCalledWith({
         data: expect.objectContaining({
           actorUserId: "user-1",

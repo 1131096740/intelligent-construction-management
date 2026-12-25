@@ -192,13 +192,25 @@ describe("JwtAuthGuard", () => {
 
     function makeGuard(options: {
       session: Record<string, unknown> | null;
-      markers?: Array<{ key: string; expiresAt: Date }>;
+      markers?: Array<{ key: string; expiresAt: Date; invalidatedAt?: Date | null }>;
+      rateLimitMarkers?: Array<{ key: string; expiresAt: Date }>;
+      omitSecurityMarkerRepo?: boolean;
       sid?: string;
     }) {
-      const markerList = options.markers ?? [];
+      const markerList = (options.markers ?? []).map((row) => ({
+        invalidatedAt: null,
+        ...row
+      }));
+      const rateLimitList = options.rateLimitMarkers ?? [];
       const request: Record<string, unknown> = {
         headers: { authorization: "Bearer access-token" },
         route: { path: "/contracts" }
+      };
+      const authRateLimit = {
+        findMany: jest.fn().mockResolvedValue(rateLimitList),
+        findUnique: jest.fn().mockImplementation(async ({ where }: { where: { key: string } }) =>
+          rateLimitList.find((row) => row.key === where.key) ?? null
+        )
       };
       const guard = new JwtAuthGuard(
         { getAllAndOverride: jest.fn().mockReturnValue(false) } as never,
@@ -212,15 +224,32 @@ describe("JwtAuthGuard", () => {
         {
           user: { findUnique: jest.fn().mockResolvedValue(activeUser) },
           refreshToken: { findUnique: jest.fn().mockResolvedValue(options.session) },
-          authRateLimit: {
-            findMany: jest.fn().mockResolvedValue(markerList),
-            findUnique: jest.fn().mockImplementation(async ({ where }: { where: { key: string } }) =>
-              markerList.find((row) => row.key === where.key) ?? null
-            )
-          }
+          authRateLimit,
+          ...(options.omitSecurityMarkerRepo
+            ? {}
+            : {
+                authSecurityMarker: {
+                  findMany: jest.fn().mockImplementation(
+                    async ({
+                      where
+                    }: {
+                      where?: { key?: { in?: string[] }; invalidatedAt?: null; expiresAt?: { gt?: Date } };
+                    }) =>
+                      markerList.filter((row) => {
+                        const keyOk = !where?.key?.in || where.key.in.includes(row.key);
+                        const activeOk = where?.invalidatedAt === null ? row.invalidatedAt === null : true;
+                        const expOk = !where?.expiresAt?.gt || row.expiresAt > where.expiresAt.gt;
+                        return keyOk && activeOk && expOk;
+                      })
+                  ),
+                  findUnique: jest.fn().mockImplementation(async ({ where }: { where: { key: string } }) =>
+                    markerList.find((row) => row.key === where.key) ?? null
+                  )
+                }
+              })
         } as never
       );
-      return { guard, request };
+      return { guard, request, authRateLimit };
     }
 
     it("allows active non-revoked session", async () => {
@@ -253,7 +282,7 @@ describe("JwtAuthGuard", () => {
 
     it("allows in-flight request within 20s only when session-rotated marker is active and no revocation marker exists", async () => {
       const now = Date.now();
-      const { guard, request } = makeGuard({
+      const { guard, request, authRateLimit } = makeGuard({
         session: {
           id: "sid-1",
           userId: "user-1",
@@ -263,6 +292,8 @@ describe("JwtAuthGuard", () => {
         markers: [{ key: "session-rotated:sid-1", expiresAt: new Date(now + 25_000) }]
       });
       await expect(guard.canActivate(contextWithRequest(request))).resolves.toBe(true);
+      expect(authRateLimit.findMany).not.toHaveBeenCalled();
+      expect(authRateLimit.findUnique).not.toHaveBeenCalled();
     });
 
     it("rejects rotated session immediately once 20s grace window has elapsed", async () => {
@@ -325,6 +356,43 @@ describe("JwtAuthGuard", () => {
         ]
       });
       await expect(guard.canActivate(contextWithRequest(request))).rejects.toThrow("登录会话已失效");
+    });
+
+    it("rejects when session-rotated marker is invalidated via invalidatedAt (zero-DELETE lifecycle)", async () => {
+      const now = Date.now();
+      const { guard, request } = makeGuard({
+        session: {
+          id: "sid-1",
+          userId: "user-1",
+          expiresAt: new Date(now + 60_000),
+          revokedAt: new Date(now - 2_000)
+        },
+        markers: [
+          {
+            key: "session-rotated:sid-1",
+            expiresAt: new Date(now + 25_000),
+            invalidatedAt: new Date(now - 1_000)
+          }
+        ]
+      });
+      await expect(guard.canActivate(contextWithRequest(request))).rejects.toThrow("登录会话已失效");
+    });
+
+    it("fails closed when authSecurityMarker delegate is absent and ignores AuthRateLimit completely", async () => {
+      const now = Date.now();
+      const { guard, request, authRateLimit } = makeGuard({
+        session: {
+          id: "sid-1",
+          userId: "user-1",
+          expiresAt: new Date(now + 60_000),
+          revokedAt: new Date(now - 2_000)
+        },
+        omitSecurityMarkerRepo: true,
+        rateLimitMarkers: [{ key: "session-rotated:sid-1", expiresAt: new Date(now + 25_000) }]
+      });
+      await expect(guard.canActivate(contextWithRequest(request))).rejects.toThrow("登录会话已失效");
+      expect(authRateLimit.findMany).not.toHaveBeenCalled();
+      expect(authRateLimit.findUnique).not.toHaveBeenCalled();
     });
   });
 });
