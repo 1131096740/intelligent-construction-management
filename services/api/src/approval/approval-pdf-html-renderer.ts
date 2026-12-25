@@ -502,11 +502,8 @@ export function buildApprovalFormV3Html(doc: ApprovalPdfV3Document, fontFaceCss 
     .actor-time { font-size: ${isA5 ? "7.5pt" : "8pt"}; color: #64748b; margin-top: 1px; }
     .sig-comment { padding: ${isA5 ? "3px 6px" : "5px 8px"}; color: #1e293b; line-height: 1.25; height: ${sigMinHeight}; }
     .sig-comment-inner {
-      display: -webkit-box;
-      -webkit-box-orient: vertical;
-      -webkit-line-clamp: ${isA5 ? "2" : "3"};
-      overflow: hidden;
-      max-height: ${isA5 ? "2.5em" : "3.8em"};
+      word-break: break-word;
+      overflow-wrap: anywhere;
     }
     .sig-image-cell { padding: 2px 4px; text-align: center; height: ${sigMinHeight}; }
     .sig-img { max-height: ${sigImgHeight}; max-width: 92%; object-fit: contain; display: block; margin: 0 auto; }

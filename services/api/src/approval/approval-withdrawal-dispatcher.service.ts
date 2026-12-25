@@ -56,7 +56,10 @@ export const SUPPORTED_WITHDRAW_BUSINESS_TYPES: ReadonlySet<string> = new Set([
 /** 全部 21 类审批已接通统一撤回分发；保留空集合以兼容外部引用。 */
 export const RESERVED_WITHDRAW_BUSINESS_TYPES: ReadonlySet<string> = new Set();
 
-export function resolveApprovalWithdrawHint(businessType: string): string | null {
+export function resolveApprovalWithdrawHint(
+  businessType: string,
+  business?: Record<string, unknown> | null
+): string | null {
   switch (businessType) {
     case "expense_claim":
       return "撤回后原关联的采购单和暂支冲账预留将立即释放（如需关联请在草稿中重新勾选）。";
@@ -64,8 +67,26 @@ export function resolveApprovalWithdrawHint(businessType: string): string | null
       return "撤回后本次付款申请占用的可付额度将立即释放。";
     case "project_expense_request":
       return "撤回后本次项目支出占用的融资/资金额度将立即释放。";
-    case "spot_procurement_payment":
-      return "撤回后本次零采付款占用的供应商余额预留将立即释放。";
+    case "spot_procurement_payment": {
+      const rawBalance = business?.supplierBalanceAmountCents;
+      const usesSupplierBalance =
+        typeof rawBalance === "bigint"
+          ? rawBalance > 0n
+          : typeof rawBalance === "number"
+            ? rawBalance > 0
+            : typeof rawBalance === "string"
+              ? (() => {
+                  try {
+                    return BigInt(rawBalance.trim() || "0") > 0n;
+                  } catch {
+                    return false;
+                  }
+                })()
+              : false;
+      return usesSupplierBalance
+        ? "撤回后本次零采付款占用的供应商余额预留将立即释放。"
+        : "撤回后本次零采付款申请将回到草稿，可修改后重新提交。";
+    }
     default:
       return null;
   }

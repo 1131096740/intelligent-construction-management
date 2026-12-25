@@ -1014,7 +1014,7 @@ export class ApprovalFormService implements OnModuleDestroy {
           summary?.handlerName ??
           (instance.businessType === "expense_claim" ? submitterName : null);
         const title = instance.businessType === "settlement"
-          ? "历史结算单"
+          ? "结算单"
           : BUSINESS_TYPE_LABELS[instance.businessType];
         const approvedAt = logs.at(-1)?.createdAt ?? instance.updatedAt;
 
@@ -3705,9 +3705,7 @@ export class ApprovalFormService implements OnModuleDestroy {
                 settlementFacts.refund.receivedAt
               )}；${paymentMethodLabel(
                 settlementFacts.refund.refundMethod
-              )}；凭证 ${
-                settlementFacts.refund.voucherFileId
-              }`
+              )}${settlementFacts.refund.voucherFileId ? "；已上传退款凭证" : ""}`
             : "0.00 元"
         },
         {
@@ -3723,7 +3721,7 @@ export class ApprovalFormService implements OnModuleDestroy {
       executions.forEach((execution, index) => {
         rows.push({
           label: `实际付款明细 ${index + 1}`,
-          value: `${formatYuan(execution.amountCents)}；${formatDate(execution.paidAt)}；${paymentMethodLabel(execution.paymentMethod)}；凭证 ${execution.voucherFileId}`
+          value: `${formatYuan(execution.amountCents)}；${formatDate(execution.paidAt)}；${paymentMethodLabel(execution.paymentMethod)}${execution.voucherFileId ? "；已上传付款凭证" : ""}`
         });
       });
       return rows;

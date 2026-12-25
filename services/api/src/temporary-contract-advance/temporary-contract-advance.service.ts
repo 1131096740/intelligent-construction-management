@@ -565,7 +565,11 @@ export class TemporaryContractAdvanceService {
           currentHandlerMode: cashiers.length > 1 ? "any" : "single",
           currentHandlerSubtitle: row.status === "partially_paid" ? "待出纳继续付款" : "待出纳付款"
         };
-      } else if (row.status === "returned" || row.status === "rejected") {
+      } else if (
+        row.status === "returned_for_revision" ||
+        row.status === "returned" ||
+        row.status === "rejected"
+      ) {
         handlerFields = {
           currentHandlerNames: userById.get(row.applicantUserId) ? [applicantName] : [],
           currentHandlerMode: "single",
@@ -995,7 +999,8 @@ export class TemporaryContractAdvanceService {
                   : ("pending" as const)
             : instance.status === "approved"
               ? ("approved" as const)
-              : instance.status === "rejected" && index === instance.currentNodeIndex
+              : (instance.status === "rejected" || instance.status === "returned") &&
+                  index === instance.currentNodeIndex
                 ? ("rejected" as const)
                 : index < instance.currentNodeIndex
                   ? ("approved" as const)

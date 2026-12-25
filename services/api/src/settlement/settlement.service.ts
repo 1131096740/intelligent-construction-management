@@ -3126,10 +3126,10 @@ function assertSettlementDocumentTaxFacts(invoiceType: string | null, taxMode: s
     invoiceType !== "vat_special" &&
     invoiceType !== "none"
   ) {
-    throw new BadRequestException("结算单税务事实不完整，不能生成业务制品");
+    throw new BadRequestException("结算单发票或税率信息不完整，暂无法生成文件");
   }
   if (taxMode !== null && taxMode !== "single_rate" && taxMode !== "multiple_rate") {
-    throw new BadRequestException("结算单税务事实不完整，不能生成业务制品");
+    throw new BadRequestException("结算单发票或税率信息不完整，暂无法生成文件");
   }
 }
 

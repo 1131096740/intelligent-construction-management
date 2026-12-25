@@ -1301,7 +1301,7 @@ export class ApprovalProgressService {
       case "spot_procurement_payment": {
         const row = await db.spotProcurementPayment.findUnique({ where: { id }, select: {
           projectId: true, code: true, status: true, handlerUserId: true, createdByUserId: true,
-          settlementAmountCents: true, payeeNameSnapshot: true, merchantNameSnapshot: true,
+          settlementAmountCents: true, supplierBalanceAmountCents: true, payeeNameSnapshot: true, merchantNameSnapshot: true,
           paymentNote: true, submittedAt: true, createdAt: true
         } });
         if (!row) return null;
@@ -2248,7 +2248,11 @@ export class ApprovalProgressService {
       });
     } else if (rejectionSummary) {
       progressHandlerMode = "single";
-      progressHandlerSubtitle = `${rejectionSummary.nodeName ? `${rejectionSummary.nodeName}` : "审批"}已驳回`;
+      const isReturned =
+        rejectionSummary.action === "return_to_applicant" ||
+        instance.status === "returned" ||
+        instance.status === "returned_to_applicant";
+      progressHandlerSubtitle = `${rejectionSummary.nodeName ? `${rejectionSummary.nodeName}` : "审批"}${isReturned ? "已退回申请人修改" : "已驳回"}`;
     }
     return {
       id: instance.id, businessType: instance.businessType, businessId: instance.businessId,
@@ -2287,12 +2291,18 @@ export class ApprovalProgressService {
           comment: roundRejectionLog.comment?.trim() || null,
           actedAt: roundRejectionLog.createdAt.toISOString()
         } : null;
-        // 以实际职责动作判断已驳回/已通过，已结束且未审节点统一展示「未审批」并保留原定候选人。
+        // 以实际职责动作区分已退回/已驳回/已通过，已结束且未审节点统一展示「未审批」并保留原定候选人。
+        const isReturnedStatus =
+          instance.status === "returned" || instance.status === "returned_to_applicant";
+        const rejectStatusLabel =
+          nodeRejection?.action === "return_to_applicant" || isReturnedStatus
+            ? "已退回"
+            : "已驳回";
         const status = parallel
-          ? (nodeRejection ? "已驳回" : isApprovalDutyComplete(node as unknown as Record<string, unknown>) ? "已通过" : !active ? "未审批" : nodeIds[index].length ? (pendingByDuty[index].length ? "处理中" : "待其他有权人员") : "待配置")
-          : nodeRejection ? "已驳回"
+          ? (nodeRejection ? rejectStatusLabel : isApprovalDutyComplete(node as unknown as Record<string, unknown>) ? "已通过" : !active ? "未审批" : nodeIds[index].length ? (pendingByDuty[index].length ? "处理中" : "待其他有权人员") : "待配置")
+          : nodeRejection ? rejectStatusLabel
             : (signatures.length > 0 && (index < instance.currentNodeIndex || (!active && instance.status === "approved"))) ? "已通过"
-              : index === instance.currentNodeIndex ? (active ? (nodeIds[index].length ? (pendingByDuty[index].length ? "处理中" : "待其他有权人员") : "待配置") : ["rejected", "returned", "returned_to_applicant"].includes(instance.status) ? "已驳回" : "未审批")
+              : index === instance.currentNodeIndex ? (active ? (nodeIds[index].length ? (pendingByDuty[index].length ? "处理中" : "待其他有权人员") : "待配置") : ["rejected", "returned", "returned_to_applicant"].includes(instance.status) ? (isReturnedStatus ? "已退回" : "已驳回") : "未审批")
                 : (active ? "未开始" : "未审批");
         const displayIds = nodeRejection
           ? [nodeRejection.actor.id]
@@ -2322,7 +2332,7 @@ export class ApprovalProgressService {
               };
             }
             return { id, name: actorName };
-          }), legacyRoster: !parallel && !isGovernedFrozenApprovalNode(node),
+          }), legacyRoster: false,
           pending: pendingByDuty[index].map(u => person(u.id))
         };
       }),
@@ -2347,7 +2357,12 @@ export class ApprovalProgressService {
           canWithdrawBeforeFirstApprovalFromLoaded(instance, logs);
         return {
           canWithdraw,
-          withdrawHint: canWithdraw ? resolveApprovalWithdrawHint(instance.businessType) : null
+          withdrawHint: canWithdraw
+            ? resolveApprovalWithdrawHint(
+                instance.businessType,
+                business as Record<string, unknown> | null
+              )
+            : null
         };
       })(),
       remindableRecipients,

@@ -23,6 +23,7 @@ import { ApprovalProgressController } from "./approval-progress.controller";
 import { ApprovalProgressService } from "./approval-progress.service";
 import {
   ApprovalWithdrawalDispatcherService,
+  resolveApprovalWithdrawHint,
   SUPPORTED_WITHDRAW_BUSINESS_TYPES
 } from "./approval-withdrawal-dispatcher.service";
 
@@ -658,5 +659,17 @@ describe("ApprovalProgressService canWithdraw & unified withdraw", () => {
 
     const detail = await service.detail(instance.id, "handler-1");
     expect(detail.canWithdraw).toBe(false);
+  });
+
+  it("shows supplier balance release hint for spot_procurement_payment only when supplierBalanceAmountCents > 0", () => {
+    expect(
+      resolveApprovalWithdrawHint("spot_procurement_payment", { supplierBalanceAmountCents: 500n })
+    ).toContain("供应商余额预留将立即释放");
+    expect(
+      resolveApprovalWithdrawHint("spot_procurement_payment", { supplierBalanceAmountCents: 0n })
+    ).toBe("撤回后本次零采付款申请将回到草稿，可修改后重新提交。");
+    expect(resolveApprovalWithdrawHint("spot_procurement_payment", null)).toBe(
+      "撤回后本次零采付款申请将回到草稿，可修改后重新提交。"
+    );
   });
 });

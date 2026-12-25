@@ -701,7 +701,7 @@ export class IndependentApprovalProgressService {
       rejection,
       nodes: subject.nodes.map((node, index) => ({
         name: node.name, mode: node.mode === 'all' ? '会签' : '或签', status: node.status,
-        participants: nodeIds[index].map(person), legacyRoster: node.selectedUserIds === undefined,
+        participants: nodeIds[index].map(person), legacyRoster: false,
         pending: pendingByNode[index].map(person), signatures: signaturesForNode(node, index),
         rejection: index === rejectedNodeIndex && rejectionEvent && rejection
           ? { id: `${id}:rejection:${index}`, actor: rejection.actor, role: '', action: rejection.action, comment: rejection.comment, actedAt: rejection.actedAt }

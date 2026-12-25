@@ -3,10 +3,15 @@ import { resolveCompanyExecutionCapability } from "../payment/payment-execution-
 import { currentSpotMaterialRoleKeys } from "./spot-procurement-material-role-scope";
 import {
   hasInvalidLegacySerialCutoverMarker,
+  isLegacySerialCutoverRound,
   pendingSpotPaymentPayerApprovalRoles
 } from "./spot-payment-approval-cutover";
 import {scopedSpotDutyNodeIndexes} from "../approval/spot-approval-duty-access";
-import { activeApprovalNodeIndexes, isParallelApprovalRound } from "../approval/parallel-approval-protocol";
+import {
+  activeApprovalNodeIndexes,
+  isParallelApprovalRound,
+  isSerialApprovalRound
+} from "../approval/parallel-approval-protocol";
 import {
   formatApprovalNodeName,
   resolvePendingHandlersForInstances,
@@ -274,12 +279,19 @@ export function deriveSpotPaymentCurrentTask(input: {
         input.approval.currentNodeIndex
       )
     : [];
+  const isModernPayerRound = Boolean(
+    input.approval &&
+      (isParallelApprovalRound(input.approval.frozenNodes) ||
+        isSerialApprovalRound(input.approval.frozenNodes)) &&
+      !isLegacySerialCutoverRound(input.approval.frozenNodes)
+  );
   const canCompletePayerAtCurrentStage =
     input.payment.status === "draft" ||
     (input.payment.status === "approval_pending" &&
       input.approval?.status === "approval_pending" &&
       !hasInvalidLegacySerialCutoverMarker(input.approval.frozenNodes) &&
-      (input.approval.currentNodeIndex === 0 ||
+      (isModernPayerRound ||
+        input.approval.currentNodeIndex === 0 ||
         (input.roleKeys.includes("finance_director") &&
           pendingApprovalRoleKeys.includes("finance_director"))));
   const payerTaskComplete = isSpotPaymentPayerTaskComplete(
@@ -5279,19 +5291,23 @@ function payerManagementReadModel(input: {
       requiresReapproval: false
     };
   }
-  if (isParallelApprovalRound(input.approval.frozenNodes)) {
-    return {
-      visible: true,
-      enabled: true,
-      disabledReason: null,
-      requiresReapproval: false
-    };
-  }
   if (hasInvalidLegacySerialCutoverMarker(input.approval.frozenNodes)) {
     return {
       visible: true,
       enabled: false,
       disabledReason: "历史付款审批轮次需要核对后才能调整付款主体",
+      requiresReapproval: false
+    };
+  }
+  if (
+    (isParallelApprovalRound(input.approval.frozenNodes) ||
+      isSerialApprovalRound(input.approval.frozenNodes)) &&
+    !isLegacySerialCutoverRound(input.approval.frozenNodes)
+  ) {
+    return {
+      visible: true,
+      enabled: true,
+      disabledReason: null,
       requiresReapproval: false
     };
   }
@@ -5485,7 +5501,7 @@ function futureUnavailable() {
   return {
     available: false,
     status: "not_available",
-    label: "代码阶段 B 完成后开放"
+    label: "当前单据暂无此项记录"
   } as const;
 }
 

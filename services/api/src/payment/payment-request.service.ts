@@ -615,7 +615,7 @@ export class PaymentRequestService {
     const buffer = renderSimplePdf([
       "财务入账凭证单",
       `付款编号：${source.payment.code}`,
-      `凭证模板：${templateKey}`,
+      "凭证类型：财务入账凭证",
       `申请金额：${formatYuan(source.payment.requestedAmountCents)} 元`,
       `批准金额：${formatYuan(source.payment.approvedAmountCents ?? source.payment.requestedAmountCents)} 元`,
       `已实付金额：${formatYuan(source.payment.paidAmountCents)} 元`,

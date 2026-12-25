@@ -480,8 +480,8 @@ const takeover = source("takeover_review", "历史合同接管复核", "contract
   const hasFinanceStage = isNew4Step || state === "pending_finance" || Boolean(financeConfirmedAt);
   const pendingStates = ["pending_cashier", "pending_finance_review", "pending_finance", "pending_review"];
   const currentRoles: RoleKey[] =
-    state === "pending_cashier" ? ["finance_staff"]
-      : ["pending_finance_review", "pending_finance"].includes(state) ? ["finance_director"]
+    ["pending_cashier", "pending_finance"].includes(state) ? ["finance_staff"]
+      : state === "pending_finance_review" ? ["finance_director"]
       : ["contract_director"];
   const result = one(row, identity, {
     projectId: str(row, "projectId"), applicant: str(row, "submittedByUserId") || str(row, "createdByUserId"), handlers: people(str(row, "responsibleUserId"), str(row, "createdByUserId"), contract ? str(contract, "ownerUserId") : undefined), code: contract ? (str(contract, "code") || str(contract, "name")) : "历史接管",
@@ -531,7 +531,7 @@ const takeover = source("takeover_review", "历史合同接管复核", "contract
       },
       {
         name: "财务主管复核", roleKeys: ["finance_director"], scope: "global",
-        status: financeDone ? "已通过" : state === "pending_finance" ? "未开始" : state === "needs_supplement" ? "已驳回" : "未执行"
+        status: financeDone ? "已通过" : state === "pending_finance" ? "未开始" : "未执行"
       },
       {
         name: "合同部主管复核并归档", roleKeys: ["contract_director"], scope: "global_or_project",

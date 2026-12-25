@@ -84,6 +84,25 @@ describe("OperatingTakeoverExcelService", () => {
     expect(parsed.rows).toHaveLength(2);
   });
 
+  it("extracts text from Excel richText and hyperlink cell values instead of [object Object]", async () => {
+    const service = new OperatingTakeoverExcelService();
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet("无合同项目费用");
+    sheet.addRow(["业务整理编号", "发生日期", "金额", "相对方", "一级成本分类", "资料来源"]);
+    const row = sheet.addRow(["", "2026-08-01", "100.05", "", "material", ""]);
+    row.getCell(1).value = { richText: [{ text: "历史-" }, { text: "富文本001" }] };
+    row.getCell(4).value = { text: "供应商甲", hyperlink: "https://example.com/supplier" };
+    row.getCell(6).value = { text: { richText: [{ text: "银行" }, { text: "回单" }] } as never, hyperlink: "https://example.com/proof" };
+
+    const parsed = await service.parse(Buffer.from(await workbook.xlsx.writeBuffer()), "historical_expense");
+    expect(parsed.rows[0]?.values).toMatchObject({
+      businessRef: "历史-富文本001",
+      counterpartyName: "供应商甲",
+      sourceDescription: "银行回单"
+    });
+    expect(JSON.stringify(parsed.rows[0]?.values)).not.toContain("[object Object]");
+  });
+
   it("rejects ZIP-bomb XLSX payloads before invoking ExcelJS (#657)", async () => {
     const { buildXlsxZipBomb } = await import("../file/bounded-xlsx.test-support");
     const service = new OperatingTakeoverExcelService();
