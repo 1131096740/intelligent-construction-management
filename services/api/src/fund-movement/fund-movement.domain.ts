@@ -14,6 +14,64 @@ export type FundMovementKind = (typeof FUND_MOVEMENT_KINDS)[number];
 export type FundMovementDirection = "increase" | "decrease" | "neutral";
 export type FundMovementLegRole = "source" | "beneficiary";
 
+export const FUND_MOVEMENT_STATUSES = Object.freeze([
+  "draft",
+  "submitted",
+  "review_returned",
+  "confirmed",
+  "abandoned"
+] as const);
+
+export type FundMovementStatus = (typeof FUND_MOVEMENT_STATUSES)[number];
+
+export const FUND_MOVEMENT_TRANSITIONS: Readonly<
+  Record<FundMovementStatus, readonly FundMovementStatus[]>
+> = Object.freeze({
+  draft: Object.freeze(["submitted", "abandoned"] as const),
+  submitted: Object.freeze(["confirmed", "review_returned", "draft"] as const),
+  review_returned: Object.freeze(["draft"] as const),
+  confirmed: Object.freeze([] as const),
+  abandoned: Object.freeze([] as const)
+});
+
+export function isFundMovementStatus(status: string): status is FundMovementStatus {
+  return (FUND_MOVEMENT_STATUSES as readonly string[]).includes(status);
+}
+
+export function isFundMovementTerminalStatus(status: string): boolean {
+  return status === "confirmed" || status === "abandoned";
+}
+
+export function canTransitionFundMovementStatus(
+  from: string,
+  to: FundMovementStatus
+): boolean {
+  if (!isFundMovementStatus(from)) return false;
+  return FUND_MOVEMENT_TRANSITIONS[from].includes(to);
+}
+
+export function assertFundMovementStatusTransition(
+  from: string,
+  to: FundMovementStatus,
+  customMessage?: string
+): void {
+  if (from === "abandoned") {
+    if (to === "abandoned") {
+      throw new ConflictException("该资金移动草稿已放弃，请勿重复操作");
+    }
+    if (to === "submitted") {
+      throw new ConflictException("该资金移动草稿已放弃，不可重新提交");
+    }
+    throw new ConflictException(customMessage ?? "该资金移动草稿已放弃，不可继续办理");
+  }
+  if (from === "confirmed") {
+    throw new ConflictException(customMessage ?? "已确认的资金移动不可再变更状态");
+  }
+  if (!canTransitionFundMovementStatus(from, to)) {
+    throw new ConflictException(customMessage ?? "资金移动状态不允许当前操作，请刷新后重试");
+  }
+}
+
 export type ProfitDistributionAuthorizationEvidence = Readonly<{
   issueKey: "#109";
   authorizationId: string;

@@ -5,9 +5,14 @@ import {
   assertFundMovementFundingComposition,
   assertFundMovementLegSet,
   assertFundMovementPurpose,
+  assertFundMovementStatusTransition,
+  canTransitionFundMovementStatus,
   deriveFundMovementProjection,
   deriveFundMovementLegProjection,
-  type FundMovementKind
+  FUND_MOVEMENT_STATUSES,
+  isFundMovementTerminalStatus,
+  type FundMovementKind,
+  type FundMovementStatus
 } from "./fund-movement.domain";
 
 describe("fund movement domain", () => {
@@ -309,5 +314,61 @@ describe("fund movement domain", () => {
         }
       ]
     })).not.toThrow();
+  });
+
+  it("enforces the explicit FundMovement status transition table and terminal states", () => {
+    expect(FUND_MOVEMENT_STATUSES).toEqual([
+      "draft",
+      "submitted",
+      "review_returned",
+      "confirmed",
+      "abandoned"
+    ]);
+    expect(isFundMovementTerminalStatus("confirmed")).toBe(true);
+    expect(isFundMovementTerminalStatus("abandoned")).toBe(true);
+    expect(isFundMovementTerminalStatus("draft")).toBe(false);
+    expect(isFundMovementTerminalStatus("submitted")).toBe(false);
+    expect(isFundMovementTerminalStatus("review_returned")).toBe(false);
+
+    const allowed: Array<[FundMovementStatus, FundMovementStatus]> = [
+      ["draft", "submitted"],
+      ["draft", "abandoned"],
+      ["submitted", "confirmed"],
+      ["submitted", "review_returned"],
+      ["submitted", "draft"],
+      ["review_returned", "draft"]
+    ];
+    for (const [from, to] of allowed) {
+      expect(canTransitionFundMovementStatus(from, to)).toBe(true);
+      expect(() => assertFundMovementStatusTransition(from, to)).not.toThrow();
+    }
+
+    const forbidden: Array<[string, FundMovementStatus]> = [
+      ["draft", "confirmed"],
+      ["draft", "review_returned"],
+      ["submitted", "abandoned"],
+      ["review_returned", "submitted"],
+      ["review_returned", "confirmed"],
+      ["review_returned", "abandoned"],
+      ["confirmed", "draft"],
+      ["confirmed", "submitted"],
+      ["confirmed", "abandoned"],
+      ["abandoned", "draft"],
+      ["abandoned", "submitted"],
+      ["abandoned", "confirmed"],
+      ["abandoned", "abandoned"],
+      ["unknown_status", "draft"]
+    ];
+    for (const [from, to] of forbidden) {
+      expect(canTransitionFundMovementStatus(from, to)).toBe(false);
+      expect(() => assertFundMovementStatusTransition(from, to)).toThrow(ConflictException);
+    }
+
+    expect(() => assertFundMovementStatusTransition("abandoned", "submitted")).toThrow(
+      "该资金移动草稿已放弃，不可重新提交"
+    );
+    expect(() => assertFundMovementStatusTransition("abandoned", "abandoned")).toThrow(
+      "该资金移动草稿已放弃，请勿重复操作"
+    );
   });
 });

@@ -124,6 +124,7 @@ describe("independentPendingWorkItems", () => {
         findMany: jest.fn().mockResolvedValue([
           {
             id: "pch-1",
+            status: "pending",
             fromCustodianId: "u-old-custodian",
             toCustodianId: "u-actor",
             startedByUserId: "u-old-custodian",
@@ -379,7 +380,7 @@ describe("independentPendingWorkItems", () => {
       },
       projectCloseDecisionSubmission: {
         findMany: jest.fn().mockResolvedValue([
-          { id: "pcds-1", projectId: "p-1", decisionKind: "final_profit", revision: 1, submittedByUserId: "u-staff", submittedAt: T1, profitConfirmation: null, distribution: null }
+          { id: "pcds-1", projectId: "p-1", decisionKind: "final_profit", revision: 1, status: "submitted", submittedByUserId: "u-staff", submittedAt: T1, profitConfirmation: null, distribution: null }
         ])
       },
       clearingEvent: {
@@ -429,7 +430,7 @@ describe("independentPendingWorkItems", () => {
       },
       companyHistoryExpenseBatch: {
         findMany: jest.fn().mockResolvedValue([
-          { id: "cheb-1", batchNo: "HE-01", revision: 1, confirmedRevision: null, activatedAt: null, createdByUserId: "u-staff", createdAt: T1, company: { name: "我方公司A" }, rows: [{ id: "r-1" }] }
+          { id: "cheb-1", batchNo: "HE-01", status: "under_review", revision: 1, confirmedRevision: null, activatedAt: null, createdByUserId: "u-staff", createdAt: T1, company: { name: "我方公司A" }, rows: [{ id: "r-1" }] }
         ])
       },
       spotProcurementReceipt: {
@@ -771,21 +772,61 @@ describe("independentPendingWorkItems", () => {
     ]);
   });
 
-  it("excludes withdrawn publicCashHandover, projectCloseDecisionSubmission, and companyHistoryExpenseBatch from pending work items", async () => {
+  it("excludes non-pending publicCashHandover, projectCloseDecisionSubmission, and companyHistoryExpenseBatch using explicit status columns with empty AuditLog", async () => {
     const prisma = {
       publicCashHandover: {
         findMany: jest.fn().mockResolvedValue([
           {
             id: "pch-withdrawn",
+            status: "withdrawn",
             fromCustodianId: "u-old",
             toCustodianId: "u-reviewer",
             startedByUserId: "u-old",
             startedRevision: 3,
             deliveredYuan: "5000.0000",
-            evidenceReference: "HO-W3",
+            evidenceReference: "HO-W3-1",
+            createdAt: T1,
+            receipt: null,
+            account: { writeRevision: 3, publicCashCustody: { currentCustodianId: "u-old" } }
+          },
+          {
+            id: "pch-superseded",
+            status: "superseded",
+            fromCustodianId: "u-old",
+            toCustodianId: "u-reviewer",
+            startedByUserId: "u-old",
+            startedRevision: 3,
+            deliveredYuan: "5000.0000",
+            evidenceReference: "HO-W3-2",
             createdAt: T1,
             receipt: null,
             account: { writeRevision: 4, publicCashCustody: { currentCustodianId: "u-old" } }
+          },
+          {
+            id: "pch-confirmed",
+            status: "confirmed",
+            fromCustodianId: "u-old",
+            toCustodianId: "u-reviewer",
+            startedByUserId: "u-old",
+            startedRevision: 3,
+            deliveredYuan: "5000.0000",
+            evidenceReference: "HO-W3-3",
+            createdAt: T1,
+            receipt: null,
+            account: { writeRevision: 3, publicCashCustody: { currentCustodianId: "u-old" } }
+          },
+          {
+            id: "pch-awaiting-recon",
+            status: "awaiting_reconciliation",
+            fromCustodianId: "u-old",
+            toCustodianId: "u-reviewer",
+            startedByUserId: "u-old",
+            startedRevision: 3,
+            deliveredYuan: "5000.0000",
+            evidenceReference: "HO-W3-4",
+            createdAt: T1,
+            receipt: null,
+            account: { writeRevision: 3, publicCashCustody: { currentCustodianId: "u-old" } }
           }
         ])
       },
@@ -796,6 +837,18 @@ describe("independentPendingWorkItems", () => {
             projectId: "p-1",
             decisionKind: "final_profit",
             revision: 1,
+            status: "withdrawn",
+            submittedByUserId: "u-fin",
+            submittedAt: T1,
+            profitConfirmation: null,
+            distribution: null
+          },
+          {
+            id: "pcs-confirmed",
+            projectId: "p-1",
+            decisionKind: "distribution",
+            revision: 2,
+            status: "confirmed",
             submittedByUserId: "u-fin",
             submittedAt: T1,
             profitConfirmation: null,
@@ -808,6 +861,7 @@ describe("independentPendingWorkItems", () => {
           {
             id: "che-draft",
             batchNo: "HE-DRAFT-1",
+            status: "draft",
             revision: 1,
             confirmedRevision: null,
             activatedAt: null,
@@ -819,6 +873,7 @@ describe("independentPendingWorkItems", () => {
           {
             id: "che-abandoned",
             batchNo: "HE-ABANDON-1",
+            status: "abandoned",
             revision: 1,
             confirmedRevision: null,
             activatedAt: null,
@@ -826,22 +881,23 @@ describe("independentPendingWorkItems", () => {
             createdAt: T1,
             company: { name: "甲公司" },
             rows: [{ id: "r-2" }]
+          },
+          {
+            id: "che-activated",
+            batchNo: "HE-ACT-1",
+            status: "activated",
+            revision: 2,
+            confirmedRevision: 1,
+            activatedAt: T1,
+            createdByUserId: "u-staff",
+            createdAt: T1,
+            company: { name: "甲公司" },
+            rows: [{ id: "r-3" }]
           }
         ])
       },
       auditLog: {
-        findMany: jest.fn().mockImplementation(async ({ where }: { where: { businessType: string } }) => {
-          if (where.businessType === "project_close_decision_submission") {
-            return [{ businessId: "pcs-withdrawn" }];
-          }
-          if (where.businessType === "company_history_expense_batch") {
-            return [
-              { businessId: "che-draft", action: "company_history_expense.withdraw" },
-              { businessId: "che-abandoned", action: "company_history_expense.abandon" }
-            ];
-          }
-          return [];
-        })
+        findMany: jest.fn().mockResolvedValue([])
       },
       user: { findMany: jest.fn().mockResolvedValue([]) }
     };
@@ -856,11 +912,57 @@ describe("independentPendingWorkItems", () => {
       mode: "pending"
     });
     expect(items).toEqual([]);
+    expect(prisma.auditLog.findMany).not.toHaveBeenCalled();
+    expect(prisma.publicCashHandover.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ status: "pending", receipt: null })
+      })
+    );
+    expect(prisma.projectCloseDecisionSubmission.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ status: "submitted" })
+      })
+    );
+    expect(prisma.companyHistoryExpenseBatch.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ status: { in: ["under_review", "partially_activated"] } })
+      })
+    );
   });
 
-  it("shows ProjectCloseDecisionSubmission with decisionKind='distribution' when pending and hides it after withdraw; resolves same-ms CompanyHistoryExpenseBatch ties deterministically", async () => {
+  it("produces exact pending counts from explicit status columns when AuditLog is empty (including distribution submissions and partially_activated batches)", async () => {
     const sameMs = new Date("2026-12-23T12:00:00.555Z");
     const prisma = {
+      publicCashHandover: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "pch-pending",
+            status: "pending",
+            fromCustodianId: "u-old",
+            toCustodianId: "u-reviewer",
+            startedByUserId: "u-old",
+            startedRevision: 3,
+            deliveredYuan: "5000.0000",
+            evidenceReference: "HO-ACTIVE",
+            createdAt: sameMs,
+            receipt: null,
+            account: { writeRevision: 3, publicCashCustody: { currentCustodianId: "u-old" } }
+          },
+          {
+            id: "pch-withdrawn",
+            status: "withdrawn",
+            fromCustodianId: "u-old",
+            toCustodianId: "u-reviewer",
+            startedByUserId: "u-old",
+            startedRevision: 3,
+            deliveredYuan: "5000.0000",
+            evidenceReference: "HO-WITHDRAWN",
+            createdAt: sameMs,
+            receipt: null,
+            account: { writeRevision: 3, publicCashCustody: { currentCustodianId: "u-old" } }
+          }
+        ])
+      },
       projectCloseDecisionSubmission: {
         findMany: jest.fn().mockResolvedValue([
           {
@@ -868,6 +970,7 @@ describe("independentPendingWorkItems", () => {
             projectId: "p-1",
             decisionKind: "distribution",
             revision: 1,
+            status: "submitted",
             submittedByUserId: "u-fin",
             submittedAt: sameMs,
             profitConfirmation: null,
@@ -878,6 +981,7 @@ describe("independentPendingWorkItems", () => {
             projectId: "p-1",
             decisionKind: "distribution",
             revision: 2,
+            status: "withdrawn",
             submittedByUserId: "u-fin",
             submittedAt: sameMs,
             profitConfirmation: null,
@@ -888,8 +992,9 @@ describe("independentPendingWorkItems", () => {
       companyHistoryExpenseBatch: {
         findMany: jest.fn().mockResolvedValue([
           {
-            id: "che-resubmitted-same-ms",
-            batchNo: "HE-SAME-MS-1",
+            id: "che-resubmitted",
+            batchNo: "HE-RESUB-1",
+            status: "under_review",
             revision: 3,
             confirmedRevision: null,
             activatedAt: null,
@@ -899,34 +1004,45 @@ describe("independentPendingWorkItems", () => {
             rows: [{ id: "r-1" }]
           },
           {
-            id: "che-abandoned-same-ms",
-            batchNo: "HE-SAME-MS-2",
+            id: "che-partial-pending-confirm",
+            batchNo: "HE-PARTIAL-1",
+            status: "partially_activated",
+            revision: 4,
+            confirmedRevision: 2,
+            activatedAt: sameMs,
+            createdByUserId: "u-staff",
+            createdAt: sameMs,
+            company: { name: "甲公司" },
+            rows: [{ id: "r-2" }]
+          },
+          {
+            id: "che-partial-no-verified",
+            batchNo: "HE-PARTIAL-2",
+            status: "partially_activated",
+            revision: 3,
+            confirmedRevision: 2,
+            activatedAt: sameMs,
+            createdByUserId: "u-staff",
+            createdAt: sameMs,
+            company: { name: "甲公司" },
+            rows: []
+          },
+          {
+            id: "che-abandoned",
+            batchNo: "HE-ABANDON-2",
+            status: "abandoned",
             revision: 3,
             confirmedRevision: null,
             activatedAt: null,
             createdByUserId: "u-staff",
             createdAt: sameMs,
             company: { name: "甲公司" },
-            rows: [{ id: "r-2" }]
+            rows: [{ id: "r-3" }]
           }
         ])
       },
       auditLog: {
-        findMany: jest.fn().mockImplementation(async ({ where }: { where: { businessType: string } }) => {
-          if (where.businessType === "project_close_decision_submission") {
-            return [{ businessId: "pcs-dist-withdrawn" }];
-          }
-          if (where.businessType === "company_history_expense_batch") {
-            // Deliberately put older withdraw (previousRevision: 1) BEFORE newer resubmit/abandon (previousRevision: 2) at the exact same millisecond
-            return [
-              { businessId: "che-resubmitted-same-ms", action: "company_history_expense.withdraw", createdAt: sameMs, metadata: { previousRevision: 1 } },
-              { businessId: "che-resubmitted-same-ms", action: "company_history_expense.resubmit", createdAt: sameMs, metadata: { previousRevision: 2 } },
-              { businessId: "che-abandoned-same-ms", action: "company_history_expense.withdraw", createdAt: sameMs, metadata: { previousRevision: 1 } },
-              { businessId: "che-abandoned-same-ms", action: "company_history_expense.abandon", createdAt: sameMs, metadata: { previousRevision: 2 } }
-            ];
-          }
-          return [];
-        })
+        findMany: jest.fn().mockResolvedValue([])
       },
       user: { findMany: jest.fn().mockResolvedValue([]) }
     };
@@ -935,16 +1051,19 @@ describe("independentPendingWorkItems", () => {
       prisma: prisma as never,
       userId: "u-reviewer",
       scopes: [{ projectId: "p-1", roleKeys: ["chairman", "finance_director"] }],
-      globalRoleKeys: ["finance_director", "chairman"],
+      globalRoleKeys: ["comprehensive_director", "finance_director", "chairman"],
       projectNameById: new Map([["p-1", "测试项目"]]),
       evaluatedAt: sameMs,
       mode: "pending"
     });
 
     expect(items.map((item) => item.businessId).sort()).toEqual([
-      "che-resubmitted-same-ms",
+      "che-partial-pending-confirm",
+      "che-resubmitted",
+      "pch-pending",
       "pcs-dist-active"
     ]);
+    expect(prisma.auditLog.findMany).not.toHaveBeenCalled();
     const distItem = items.find((item) => item.businessId === "pcs-dist-active");
     expect(distItem?.businessCode).toBe("项目利润分配确认");
   });

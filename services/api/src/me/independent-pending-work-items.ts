@@ -509,18 +509,19 @@ export async function independentPendingWorkItems(
       }
     },
 
-    // 6. PublicCashHandover (unreceipted current handover -> target toCustodianId with global comprehensive_director)
+    // 6. PublicCashHandover (pending current handover -> target toCustodianId with global comprehensive_director)
     async () => {
       if (!hasFindMany(prisma, "publicCashHandover")) return;
       if (mode === "pending" && !hasGlobal("comprehensive_director")) return;
       const rows = await prisma.publicCashHandover.findMany({
         where:
           mode === "pending"
-            ? { toCustodianId: userId, receipt: null }
-            : { startedByUserId: userId, receipt: null },
+            ? { toCustodianId: userId, status: "pending", receipt: null }
+            : { startedByUserId: userId, status: "pending", receipt: null },
         orderBy: { createdAt: "desc" },
         select: {
           id: true,
+          status: true,
           fromCustodianId: true,
           toCustodianId: true,
           startedByUserId: true,
@@ -533,6 +534,7 @@ export async function independentPendingWorkItems(
         }
       });
       for (const row of rows) {
+        if (row.status !== "pending") continue;
         if (row.receipt) continue;
         if (
           typeof row.account?.writeRevision === "number" &&
@@ -1198,6 +1200,7 @@ export async function independentPendingWorkItems(
           mode === "pending"
             ? {
                 projectId: { in: leaderProjects },
+                status: "submitted",
                 nextSubmissions: { none: {} },
                 OR: [
                   { decisionKind: "final_profit", profitConfirmation: null },
@@ -1207,6 +1210,7 @@ export async function independentPendingWorkItems(
             : {
                 projectId: { in: visibleProjectIds },
                 submittedByUserId: userId,
+                status: "submitted",
                 nextSubmissions: { none: {} },
                 OR: [
                   { decisionKind: "final_profit", profitConfirmation: null },
@@ -1219,28 +1223,15 @@ export async function independentPendingWorkItems(
           projectId: true,
           decisionKind: true,
           revision: true,
+          status: true,
           submittedByUserId: true,
           submittedAt: true,
           profitConfirmation: { select: { id: true } },
           distribution: { select: { id: true } }
         }
       });
-      const withdrawnSubmissionIds = new Set<string>();
-      if (rows.length && hasFindMany(prisma, "auditLog")) {
-        const withdrawLogs = await prisma.auditLog.findMany({
-          where: {
-            businessType: "project_close_decision_submission",
-            action: "project_close.submission.withdraw",
-            businessId: { in: rows.map((row) => row.id) }
-          },
-          select: { businessId: true }
-        });
-        for (const log of withdrawLogs) {
-          if (typeof log.businessId === "string") withdrawnSubmissionIds.add(log.businessId);
-        }
-      }
       for (const row of rows) {
-        if (withdrawnSubmissionIds.has(row.id)) continue;
+        if (row.status !== "submitted") continue;
         const isProfit = row.decisionKind === "final_profit";
         const isDistribution =
           row.decisionKind === "distribution" || row.decisionKind === "profit_distribution";
@@ -1809,19 +1800,20 @@ export async function independentPendingWorkItems(
       }
     },
 
-    // 16b. CompanyHistoryExpenseBatch (unconfirmed -> global finance_director)
+    // 16b. CompanyHistoryExpenseBatch (under_review / partially_activated unconfirmed -> global finance_director)
     async () => {
       if (!hasFindMany(prisma, "companyHistoryExpenseBatch")) return;
       if (mode === "pending" && !canPerform("history_expense.confirm", effectiveGlobalRoles)) return;
       const rows = await prisma.companyHistoryExpenseBatch.findMany({
         where:
           mode === "pending"
-            ? { activatedAt: null }
-            : { activatedAt: null, createdByUserId: userId },
+            ? { status: { in: ["under_review", "partially_activated"] } }
+            : { status: { in: ["under_review", "partially_activated"] }, createdByUserId: userId },
         orderBy: { createdAt: "desc" },
         select: {
           id: true,
           batchNo: true,
+          status: true,
           revision: true,
           confirmedRevision: true,
           activatedAt: true,
@@ -1831,59 +1823,9 @@ export async function independentPendingWorkItems(
           rows: { where: { reviewStatus: "verified" }, take: 1, select: { id: true } }
         }
       });
-      const batchLifecycleById = new Map<string, string>();
-      if (rows.length && hasFindMany(prisma, "auditLog")) {
-        const lifecycleLogs = await prisma.auditLog.findMany({
-          where: {
-            businessType: "company_history_expense_batch",
-            businessId: { in: rows.map((row) => row.id) },
-            action: {
-              in: [
-                "company_history_expense.withdraw",
-                "company_history_expense.resubmit",
-                "company_history_expense.abandon"
-              ]
-            }
-          },
-          orderBy: { createdAt: "desc" },
-          select: { businessId: true, action: true, createdAt: true, metadata: true }
-        });
-        const actionPriority: Record<string, number> = {
-          "company_history_expense.withdraw": 1,
-          "company_history_expense.resubmit": 2,
-          "company_history_expense.abandon": 3
-        };
-        const readPrevRevision = (metadata: unknown): number => {
-          if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) return -1;
-          const raw = (metadata as Record<string, unknown>).previousRevision;
-          if (raw === null || raw === undefined || raw === "") return -1;
-          const parsed = Number(raw);
-          return Number.isFinite(parsed) ? parsed : -1;
-        };
-        const sortedLifecycleLogs = [...lifecycleLogs].sort((a, b) => {
-          const timeA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
-          const timeB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
-          if (timeA !== timeB) return timeB - timeA;
-          const revDiff = readPrevRevision(b.metadata) - readPrevRevision(a.metadata);
-          if (revDiff !== 0) return revDiff;
-          return (actionPriority[b.action] ?? 0) - (actionPriority[a.action] ?? 0);
-        });
-        for (const log of sortedLifecycleLogs) {
-          if (typeof log.businessId === "string" && !batchLifecycleById.has(log.businessId)) {
-            batchLifecycleById.set(log.businessId, log.action);
-          }
-        }
-      }
       for (const row of rows) {
-        if (row.activatedAt) continue;
+        if (row.status !== "under_review" && row.status !== "partially_activated") continue;
         if (row.confirmedRevision !== null && row.confirmedRevision >= row.revision) continue;
-        const latestLifecycleAction = batchLifecycleById.get(row.id);
-        if (
-          latestLifecycleAction === "company_history_expense.withdraw" ||
-          latestLifecycleAction === "company_history_expense.abandon"
-        ) {
-          continue;
-        }
         if (Array.isArray(row.rows) && row.rows.length === 0) continue;
         pushItem(
           {
