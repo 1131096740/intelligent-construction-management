@@ -14,6 +14,7 @@ import { filterVisibleDraftRecords } from "../common/draft-visibility";
 import {
   ACTION_REQUIRED_ROLES,
   NECESSARY_EXPENSE_RESERVE_SOURCE_TYPE,
+  ROLE_LABELS,
   canPerform,
   resolveEffectiveRoleKeys,
   type BusinessAction,
@@ -1518,7 +1519,8 @@ export class NecessaryExpenseReserveService {
     ];
     const roles = resolveEffectiveRoleKeys(globalRoles, projectRoles);
     if (!canPerform(action, roles)) {
-      throw new ForbiddenException(`当前账号缺少必要准备动作权限：${ACTION_REQUIRED_ROLES[action].join("、")}`);
+      const roleLabels = ACTION_REQUIRED_ROLES[action].map((role) => ROLE_LABELS[role] ?? role);
+      throw new ForbiddenException(`当前账号缺少必要准备动作权限（需具备岗位：${roleLabels.join("、")}）`);
     }
     return roles;
   }

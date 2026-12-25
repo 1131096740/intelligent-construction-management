@@ -51,7 +51,7 @@ export async function executeFundExecutionReceiptFirst<TResponse>(
       existing.action !== input.action ||
       existing.payloadFingerprint !== input.payloadFingerprint
     ) {
-      throw new ConflictException("幂等键已被其他资金执行命令占用");
+      throw new ConflictException("该操作编号已用于其他资金执行请求，请刷新页面后重新提交");
     }
     return existing.responseSnapshot;
   }

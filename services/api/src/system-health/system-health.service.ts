@@ -190,7 +190,7 @@ export class SystemHealthService {
         value: database.latencyMs !== null ? `延迟 ${database.latencyMs} ms` : "暂不可达",
         detail:
           database.appliedMigrationCount !== null
-            ? `已应用 ${database.appliedMigrationCount} 项结构升级${database.latestMigrationName ? `（最新：${database.latestMigrationName.slice(0, 32)}）` : ""}`
+            ? `已应用 ${database.appliedMigrationCount} 项数据结构升级`
             : "未能读取结构升级基线"
       },
       {
@@ -446,12 +446,12 @@ export class SystemHealthService {
     const parts: string[] = [];
     if (lastBackupStatus) {
       const sizeText = formatSizeReadable(lastBackupSizeBytes);
-      parts.push(`备份状态：${lastBackupStatus}${sizeText ? `（${sizeText}）` : ""}`);
+      parts.push(`备份状态：${formatBackupOrDrillStatusLabel(lastBackupStatus)}${sizeText ? `（${sizeText}）` : ""}`);
     }
     if (lastRestoreDrillSummary) {
       parts.push(lastRestoreDrillSummary);
     } else if (lastRestoreDrillStatus) {
-      parts.push(`月度还原演练：${lastRestoreDrillStatus}`);
+      parts.push(`月度还原演练：${formatBackupOrDrillStatusLabel(lastRestoreDrillStatus)}`);
     }
 
     return {
@@ -567,4 +567,26 @@ function formatReceiptBeijingMinute(value: string): string {
     return `${approvalDateTime(parsed).slice(0, 16)} 北京时间`;
   }
   return value.slice(0, 16).replace("T", " ");
+}
+
+function formatBackupOrDrillStatusLabel(raw: string): string {
+  const normalized = raw.trim().toLowerCase();
+  const labels: Record<string, string> = {
+    ok: "正常通过",
+    success: "正常通过",
+    succeeded: "正常通过",
+    passed: "演练通过",
+    healthy: "状态正常",
+    warning: "需关注",
+    degraded: "需关注",
+    dry_run: "预演模式",
+    failed: "异常失败",
+    error: "异常失败",
+    critical: "严重异常",
+    pending: "待执行",
+    running: "执行中",
+    skipped: "已跳过"
+  };
+  if (labels[normalized]) return labels[normalized];
+  return /[\u4e00-\u9fff]/u.test(raw) ? raw.trim() : "状态待核对";
 }

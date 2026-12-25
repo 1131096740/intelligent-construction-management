@@ -1068,7 +1068,7 @@ export class MeService {
         id: "payment_blocked",
         title: "付款阻断风险",
         count: paymentBlockedCount,
-        description: "历史接管或余额未确认的合同，发起付款会被后端拦截。",
+        description: "历史接管或余额未确认的合同暂无法发起付款，请先完成核对确认。",
         targetPath: canOpenPaymentLedger ? "/付款管理" : "/付款工作台",
         actionText: "看付款",
         tone: "danger"

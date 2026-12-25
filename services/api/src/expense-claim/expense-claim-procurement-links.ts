@@ -623,7 +623,7 @@ export async function validateEligibleProcurementsForReimbursement(
     if (activeBatch) {
       const gp = rowById.get(activeBatch.procurementId);
       throw new ConflictException(
-        `综合采购申请 ${gp?.code ?? activeBatch.procurementId} 已登记实际采购批次，不能重复报销`
+        `综合采购申请${gp?.code ? ` ${gp.code} ` : ""}已登记实际采购批次，不能重复报销`
       );
     }
 
@@ -818,7 +818,7 @@ export async function validateEligibleProcurementsForReimbursement(
   if (activeBatch) {
     const sp = rowById.get(activeBatch.procurementId);
     throw new ConflictException(
-      `零星材料采购申请 ${sp?.code ?? activeBatch.procurementId} 已登记实际采购批次，不能重复报销`
+      `零星材料采购申请${sp?.code ? ` ${sp.code} ` : ""}已登记实际采购批次，不能重复报销`
     );
   }
 
@@ -1467,7 +1467,7 @@ export async function loadLinkedProcurementsForClaims(
           companyEntityId: gp.companyEntityId,
           companyName: gp.companyNameSnapshot,
           category: gp.category,
-          categoryLabel: GENERAL_PROCUREMENT_CATEGORY_LABELS[gp.category] ?? gp.category,
+          categoryLabel: GENERAL_PROCUREMENT_CATEGORY_LABELS[gp.category] ?? "其他物资或服务",
           reason: gp.reason,
           estimatedAmount: gp.estimatedAmount ? gp.estimatedAmount.toString() : null,
           applicantUserId: gp.applicantUserId,

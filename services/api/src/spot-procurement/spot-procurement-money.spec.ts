@@ -375,7 +375,7 @@ describe("spot procurement runtime DTO validation", () => {
     }, CreateSpotProcurementDto);
 
     expect(partial.errors).toContain("明细定义版本必须是整数");
-    expect(forged.errors).toContain("target 不是允许提交的字段");
+    expect(forged.errors).toContain("提交内容包含系统暂不支持的字段，请刷新页面后重试");
   });
 
   it("lets draft updates reuse draft content and accept optional projectId while rejecting blank projectId or code", async () => {
@@ -397,7 +397,7 @@ describe("spot procurement runtime DTO validation", () => {
     );
 
     expect(blankProjectResponse.errors).toContain("采购项目编号不能为空白");
-    expect(codeResponse.errors).toContain("code 不是允许提交的字段");
+    expect(codeResponse.errors).toContain("提交内容包含系统暂不支持的字段，请刷新页面后重试");
   });
 
   it("rejects unknown top-level and nested fields", async () => {
@@ -418,8 +418,8 @@ describe("spot procurement runtime DTO validation", () => {
       CreateSpotProcurementDto
     );
 
-    expect(topLevel.errors).toContain("internalSecret 不是允许提交的字段");
-    expect(nested.errors).toContain("lines[0].internalSecret 不是允许提交的字段");
+    expect(topLevel.errors).toContain("提交内容包含系统暂不支持的字段，请刷新页面后重试");
+    expect(nested.errors).toContain("提交内容包含系统暂不支持的字段，请刷新页面后重试");
   });
 
   it("rejects a nested line that is not an object", async () => {
@@ -432,7 +432,7 @@ describe("spot procurement runtime DTO validation", () => {
       CreateSpotProcurementDto
     );
 
-    expect(response.errors).toContain("lines[0] 填写不正确");
+    expect(response.errors).toContain("部分填写项格式不正确，请检查后重试");
   });
 
   it("rejects supplier, price, amount, and invoice facts from an A4 application", async () => {
@@ -453,10 +453,7 @@ describe("spot procurement runtime DTO validation", () => {
       CreateSpotProcurementDto
     );
 
-    expect(response.errors).toContain("supplierName 不是允许提交的字段");
-    expect(response.errors).toContain("totalAmountCents 不是允许提交的字段");
-    expect(response.errors).toContain("lines[0].unitPrice 不是允许提交的字段");
-    expect(response.errors).toContain("lines[0].invoiceType 不是允许提交的字段");
+    expect(response.errors).toContain("提交内容包含系统暂不支持的字段，请刷新页面后重试");
   });
 
   it("validates CreateSpotProcurementVersionDto and rejects expectedDraftRevision/expectedVersionId via forbidNonWhitelisted", async () => {
@@ -481,8 +478,7 @@ describe("spot procurement runtime DTO validation", () => {
     );
     expect(rejected.errors).toEqual(
       expect.arrayContaining([
-        "expectedDraftRevision 不是允许提交的字段",
-        "expectedVersionId 不是允许提交的字段"
+        "提交内容包含系统暂不支持的字段，请刷新页面后重试"
       ])
     );
 

@@ -29,9 +29,10 @@ export class OperatingTakeoverExcelService {
       worksheet.columns = fields.map((field) => ({ header: field.label, key: field.key, width: Math.max(14, Math.min(30, field.label.length * 2 + 8)) }));
       worksheet.addRow(fields.map(() => ""));
     }
+    const sceneLabel = sceneKey ? definitions[0]!.name.replace(/[\\/:*?"<>|\s]+/gu, "-") : null;
     return {
       buffer: Buffer.from(await workbook.xlsx.writeBuffer()),
-      fileName: sceneKey ? `历史经营接管-${sceneKey}-导入模板.xlsx` : "历史经营接管-组合导入模板.xlsx"
+      fileName: sceneLabel ? `历史经营接管-${sceneLabel}-导入模板.xlsx` : "历史经营接管-组合导入模板.xlsx"
     };
   }
 

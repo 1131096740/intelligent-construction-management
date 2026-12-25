@@ -333,8 +333,8 @@ export class ContractReadService {
       const effectiveConfirmerId = confirmedReviewerByArchiveId.get(parent.id) ?? parent.confirmedByUserId;
       return [{ archiveRecordId: parent.id, ...(child ? { archiveProtocolVersion: 2 as const, evidenceId: child.id, displayOrder: child.displayOrder } : {}),
         fileId: file.id, fileName: file.originalName, mimeType: file.mimeType, sizeBytes: file.sizeBytes, status: parent.status,
-        statusLabel: child ? "已归档" : this.settlementArchiveFileStatusLabel(parent), uploadedByName: names.get(parent.uploadedByUserId) ?? "上传人未读取", createdAt: parent.createdAt.toISOString(),
-        confirmedByName: effectiveConfirmerId ? (names.get(effectiveConfirmerId) ?? "确认人未读取") : null, confirmedAt: parent.confirmedAt?.toISOString() ?? null,
+        statusLabel: child ? "已归档" : this.contractArchiveFileStatusLabel(parent), uploadedByName: names.get(parent.uploadedByUserId) ?? "上传人待补充", createdAt: parent.createdAt.toISOString(),
+        confirmedByName: effectiveConfirmerId ? (names.get(effectiveConfirmerId) ?? "确认人待补充") : null, confirmedAt: parent.confirmedAt?.toISOString() ?? null,
         canDownload, disabledReason: !isConfirmed ? "归档确认后开放下载" : !roleAllowed ? "当前角色无归档原件下载权限" : null }];
     });
   }
@@ -4488,13 +4488,23 @@ export class ContractReadService {
     return ["effective", "partially_paid", "paid"].includes(status);
   }
 
+  private contractArchiveFileStatusLabel(archiveFile: {
+    status: string;
+    confirmedAt: Date | null;
+  }): string {
+    if (archiveFile.confirmedAt || archiveFile.status === "confirmed") return "已归档确认";
+    if (archiveFile.status === "pending_confirm") return "待确认归档";
+    if (archiveFile.status === "rejected" || archiveFile.status === "returned") return "已退回";
+    return "合同归档状态待核对";
+  }
+
   private settlementArchiveFileStatusLabel(archiveFile: {
     status: string;
     confirmedAt: Date | null;
   }): string {
     if (archiveFile.confirmedAt || archiveFile.status === "confirmed") return "已归档确认";
     if (archiveFile.status === "pending_confirm") return "待确认归档";
-    return "结算归档状态未读取";
+    return "结算归档状态待核对";
   }
 
   private paymentApprovalStatusLabel(status: string): string {

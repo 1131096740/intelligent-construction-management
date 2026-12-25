@@ -5,6 +5,8 @@ describe("OperatingTakeoverExcelService", () => {
   it("exports Chinese-only scene sheets without attachment filename columns and parses a row", async () => {
     const service = new OperatingTakeoverExcelService();
     const template = await service.exportTemplate("historical_expense");
+    expect(template.fileName).toContain("无合同项目费用");
+    expect(template.fileName).not.toContain("historical_expense");
     const workbook = new ExcelJS.Workbook();
     // @ts-expect-error ExcelJS 4.4 uses the pre-generic Node Buffer type.
     await workbook.xlsx.load(template.buffer);

@@ -529,6 +529,10 @@ describe("ContractReadService", () => {
       takeoverStatusLabel(status: string): string;
       termsStatusLabel(status: string): string;
       settlementApprovalStatusLabel(status: string): string;
+      contractArchiveFileStatusLabel(archiveFile: {
+        status: string;
+        confirmedAt: Date | null;
+      }): string;
       settlementArchiveFileStatusLabel(archiveFile: {
         status: string;
         confirmedAt: Date | null;
@@ -543,11 +547,17 @@ describe("ContractReadService", () => {
       "结算审批状态未读取"
     );
     expect(
+      service.contractArchiveFileStatusLabel({
+        status: "internal_archive_status",
+        confirmedAt: null
+      })
+    ).toBe("合同归档状态待核对");
+    expect(
       service.settlementArchiveFileStatusLabel({
         status: "internal_archive_status",
         confirmedAt: null
       })
-    ).toBe("结算归档状态未读取");
+    ).toBe("结算归档状态待核对");
     expect(service.paymentApprovalStatusLabel("internal_payment_status")).toBe(
       "付款审批状态未读取"
     );
@@ -2226,8 +2236,8 @@ describe("ContractReadService", () => {
     ).contractArchiveFilesForVersion("contract-version-1");
 
     expect(archiveFiles[0]).toMatchObject({
-      uploadedByName: "上传人未读取",
-      confirmedByName: "确认人未读取"
+      uploadedByName: "上传人待补充",
+      confirmedByName: "确认人待补充"
     });
   });
 

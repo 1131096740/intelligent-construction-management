@@ -192,11 +192,7 @@ describe("OrganizationController", () => {
       temporaryPassword: "TOP-SECRET-TEMPORARY"
     });
     expect(response.errors).toEqual([
-      "isActive 不是允许提交的字段",
-      "mustChangePassword 不是允许提交的字段",
-      "roleKeys 不是允许提交的字段",
-      "passwordHash 不是允许提交的字段",
-      "temporaryPassword 不是允许提交的字段"
+      "提交内容包含系统暂不支持的字段，请刷新页面后重试"
     ]);
     expect(JSON.stringify(response)).not.toContain("TOP-SECRET");
     expect(JSON.stringify(response)).not.toContain("client-hash");
@@ -322,10 +318,7 @@ describe("OrganizationController", () => {
       roles: ["finance_director"]
     });
     expect(unknown.errors).toEqual([
-      "assignmentId 不是允许提交的字段",
-      "actorUserId 不是允许提交的字段",
-      "auditMetadata 不是允许提交的字段",
-      "roles 不是允许提交的字段"
+      "提交内容包含系统暂不支持的字段，请刷新页面后重试"
     ]);
     expect(JSON.stringify(unknown)).not.toContain("TOP-SECRET");
   });
@@ -418,10 +411,7 @@ describe("OrganizationController", () => {
     });
 
     expect(response.errors).toEqual([
-      "confirmationPassword 不是允许提交的字段",
-      "actorUserId 不是允许提交的字段",
-      "snapshotHash 不是允许提交的字段",
-      "assignmentId 不是允许提交的字段"
+      "提交内容包含系统暂不支持的字段，请刷新页面后重试"
     ]);
     expect(JSON.stringify(response)).not.toContain("TOP-SECRET-PASSWORD");
     expect(JSON.stringify(response)).not.toContain("spoofed-");
@@ -494,9 +484,7 @@ describe("OrganizationController", () => {
       auditMetadata: { secret: "client-audit" }
     });
     expect(response.errors).toEqual([
-      "assignmentId 不是允许提交的字段",
-      "actorUserId 不是允许提交的字段",
-      "auditMetadata 不是允许提交的字段"
+      "提交内容包含系统暂不支持的字段，请刷新页面后重试"
     ]);
     expect(JSON.stringify(response)).not.toContain("TOP-SECRET-PASSWORD");
     expect(JSON.stringify(response)).not.toContain("client-");
@@ -579,7 +567,7 @@ describe("OrganizationController", () => {
       internalSecret: "TOP-SECRET-VALUE"
     });
 
-    expect(response.errors).toEqual(["internalSecret 不是允许提交的字段"]);
+    expect(response.errors).toEqual(["提交内容包含系统暂不支持的字段，请刷新页面后重试"]);
     expect(JSON.stringify(response)).not.toContain("TOP-SECRET-PASSWORD");
     expect(JSON.stringify(response)).not.toContain("TOP-SECRET-VALUE");
   });

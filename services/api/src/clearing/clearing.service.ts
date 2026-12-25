@@ -422,7 +422,7 @@ export class ClearingService {
         identity
       );
       if (transactionFingerprint !== fingerprint) {
-        throw new ConflictException("authority selectionRef 在事务内解析结果已变化，拒绝写入");
+        throw new ConflictException("清算权威来源在办理过程中已变化，请刷新后重新选择");
       }
       await assertProjectAllowsClearing(tx, transactionInput.projectId);
       const assignment = await tx.projectAffiliateAssignment.findFirst({
@@ -478,7 +478,7 @@ export class ClearingService {
    * OperatingLedger projection in the caller's single Serializable transaction.
    */
   async planHistoricalImport(tx: Tx, input: HistoricalClearingImportInput) {
-    if (!this.authorities) throw new ConflictException("#214 权威来源服务未注册，必须失败关闭");
+    if (!this.authorities) throw new ConflictException("清算权威来源校验服务未启用，暂无法办理，请联系管理员");
     if (input.authority.category !== input.category) throw new ConflictException("历史行与清分类别不一致");
     if (!Number.isSafeInteger(input.sourceVersion) || input.sourceVersion < 1) throw new ConflictException("历史来源版本必须是正整数");
     const authority = await this.authorities.revalidateResolvedAuthority(tx, input.authority);
@@ -508,7 +508,7 @@ export class ClearingService {
         }
       }
     });
-    if (!clearingCase) throw new ConflictException("清算事项无法建立，必须失败关闭");
+    if (!clearingCase) throw new ConflictException("清算事项未能建立，请刷新后重试");
     const lockedCase = await this.lockCase(tx, clearingCase.id);
     if (
       lockedCase.authoritySnapshotRef !== authority.authoritySnapshotRef ||
@@ -516,7 +516,7 @@ export class ClearingService {
       lockedCase.sourceDiscriminator !== authority.sourceDiscriminator ||
       lockedCase.authoritativeGrossCapCents !== authority.authoritativeGrossCapCents
     ) {
-      throw new ConflictException("既有清算事项权威快照不一致，必须失败关闭");
+      throw new ConflictException("既有清算事项的权威来源记录不一致，请核对后重试");
     }
 
     const entryKind = input.entryKind ?? "original";
@@ -684,8 +684,8 @@ export class ClearingService {
         authoritativeGrossCapCents: requiredText(input.authoritativeGrossCapCents, "权威上限不能为空")
       };
     }
-    if (!this.authorities) throw new ConflictException("#214 权威来源服务未注册，必须失败关闭");
-    const selectionRef = requiredText(input.authoritySelectionRef, "#214 清算必须使用服务端 authority selectionRef");
+    if (!this.authorities) throw new ConflictException("清算权威来源校验服务未启用，暂无法办理，请联系管理员");
+    const selectionRef = requiredText(input.authoritySelectionRef, "清算必须选择系统提供的权威来源记录");
     const resolved = await this.authorities.resolveCaseSelection(actorUserId, {
       idempotencyKey: input.idempotencyKey,
       expectedRevision: input.expectedRevision,
@@ -1132,7 +1132,7 @@ export class ClearingService {
         });
         if (!attestation) {
           throw new BadRequestException(
-            "B级证据缺少独立实名 attest，不允许直接确认"
+            "B级证据缺少独立实名复核声明，不允许直接确认"
           );
         }
         if (
@@ -1510,7 +1510,7 @@ export class ClearingService {
           frozen.sourceEventVersionId !== allocation.sourceEventVersionId ||
           positiveCents(frozen.amountCents) !== allocation.amountCents)
       ) {
-        throw new ConflictException("V1 冻结 allocation plan 与确认计划已漂移");
+        throw new ConflictException("已锁定的清算分配方案与当前确认内容不一致，请刷新后重试");
       }
       await tx.clearingAllocation.create({
         data: {
@@ -1530,7 +1530,7 @@ export class ClearingService {
       reconciliationIntent &&
       frozenAllocationPlans.length !== plan.allocations.length
     ) {
-      throw new ConflictException("V1 冻结 allocation plan 存在遗漏或额外行");
+      throw new ConflictException("已锁定的清算分配方案明细不完整或包含多余条目，请刷新后重试");
     }
     if (
       event.kind === "technical_reversal" &&
@@ -1617,7 +1617,7 @@ export class ClearingService {
       const frozen = frozenAllocationPlans[index];
       const reversesAllocationId = allocation.reversesAllocationId;
       if (!frozen || !reversesAllocationId) {
-        throw new ConflictException("技术反向缺少 exact original allocation");
+        throw new ConflictException("冲销记录缺少对应的原清算分配明细");
       }
       const originalLine = await tx.clearingReconciliationResolutionLine.findUnique({
         where: { clearingAllocationId: reversesAllocationId },
@@ -1636,7 +1636,7 @@ export class ClearingService {
         originalLine.clearingCaseId !== clearingCase.id ||
         originalLine.resolution.entryKind !== "resolution"
       ) {
-        throw new ConflictException("技术反向 allocation 未绑定同案原解决行");
+        throw new ConflictException("冲销分配明细未关联同事项的原核销记录");
       }
       const originalKind = originalLine.resolution.decisionEventVersion
         .clearingEvent.kind as ClearingEventKind;
@@ -1689,7 +1689,7 @@ export class ClearingService {
         ? `return-${originalAllocationNo}:`
         : "original:";
       if (originalKind === "returned" && !originalAllocationNo) {
-        throw new ConflictException("技术反向无法定位原真实退回 allocation ordinal");
+        throw new ConflictException("冲销记录无法定位原退回分配顺序");
       }
       const reversesImpactIds = Object.fromEntries(
         reversePlan.impacts.map((impact) => {
@@ -1697,7 +1697,7 @@ export class ClearingService {
             (link) => link.sourceImpactKey === `${sourcePrefix}${impact.sourceImpactKey}`
           );
           if (!source) {
-            throw new ConflictException("技术反向缺少 exact original impact");
+            throw new ConflictException("冲销记录缺少对应的原资金影响明细");
           }
           return [impact.sourceImpactKey, source.id];
         })
@@ -1841,7 +1841,7 @@ export class ClearingService {
         ? sourceSnapshot.affiliateBusinessPartyVersionId
         : null;
       if (!expectedAffiliateBusinessPartyVersionId) {
-        throw new ConflictException("既有 legacy 经营事实缺少施工企业档案版本快照，必须失败关闭");
+        throw new ConflictException("历史经营记录缺少施工企业档案版本信息，无法继续，请先核对历史数据");
       }
       if (
         !linkedFact ||
@@ -1856,7 +1856,7 @@ export class ClearingService {
         linkedFact.affiliateAssignmentId !== clearingCase.constructionEnterpriseAssignmentId ||
         linkedFact.affiliateBusinessPartyVersionId !== expectedAffiliateBusinessPartyVersionId
       ) {
-        throw new ConflictException("既有 legacy 经营事实与权威清算来源不一致，必须失败关闭");
+        throw new ConflictException("历史经营记录与清算权威来源不一致，无法继续，请先核对数据");
       }
       const consumedImpactIds = new Set<string>();
       for (const impact of impacts) {
@@ -1866,7 +1866,7 @@ export class ClearingService {
           candidate.amountCents === impact.amountCents &&
           candidate.direction === impact.direction
         );
-        if (candidates.length > 1) throw new ConflictException("既有 legacy 经营影响链不唯一，必须失败关闭");
+        if (candidates.length > 1) throw new ConflictException("历史经营记录存在多条关联流水，无法自动衔接，请先人工核对");
         const candidate = candidates[0];
         if (candidate) {
           consumedImpactIds.add(candidate.id);
@@ -2199,7 +2199,7 @@ export class ClearingService {
       }
       const sourceEventVersionId = requiredText(
         plan.sourceEventVersionId,
-        "V1 冻结分配缺少来源事件版本"
+        "已锁定的清算分配缺少来源事件版本记录"
       );
       const source = await tx.clearingEventVersion.findUnique({
         where: { id: sourceEventVersionId },
@@ -2232,7 +2232,7 @@ export class ClearingService {
       if (frozenSource.kind === "prior_economic_event") {
         const sourceClearingAllocationId = requiredText(
           frozenSource.sourceClearingAllocationId,
-          "V1 冻结既有经济 allocation 坐标损坏"
+          "已锁定的历史经济事件分配记录损坏，请核对数据"
         );
         const capacity = await this.lockPriorEconomicAllocationCapacity(
           tx,
@@ -2307,7 +2307,7 @@ export class ClearingService {
       reconciliationIntent.coverages.map((entry) =>
         requiredText(
           asRecord(entry).reconciliationRevisionId,
-          "V1 冻结补充覆盖缺少目标 revision"
+          "已锁定的补充覆盖方案缺少目标版本记录"
         )
       )
     );
@@ -2351,7 +2351,7 @@ export class ClearingService {
         ) AS "hasLaterEffective"
     `);
     if (state?.reversed || state?.hasLaterEffective) {
-      throw new ConflictException("只能给当前有效 revision 补充覆盖");
+      throw new ConflictException("只能给当前有效版本补充覆盖");
     }
   }
 
@@ -2463,7 +2463,7 @@ export class ClearingService {
       WHERE original.id = ${sourceClearingAllocationId}
     `);
     if (!capacity || capacity.remaining < 0n) {
-      throw new ConflictException("既有经济事件原 allocation 占用已损坏");
+      throw new ConflictException("历史经济事件的原分配占用记录损坏，请核对数据");
     }
     return capacity;
   }
@@ -2576,8 +2576,8 @@ export class ClearingService {
     if (conflict?.incompatible) {
       throw new ConflictException(
         mode === "v1"
-          ? "既有经济事件已有无法精确映射 allocation 的旧退回，必须失败关闭"
-          : "既有经济事件已进入精确 allocation 退回链，旧退回不得混用"
+          ? "历史经济事件已有无法精确映射分摊记录的旧退回，暂不支持自动冲销"
+          : "历史经济事件已按逐笔明细退回，不能与旧退回方式混用"
       );
     }
   }
@@ -2636,7 +2636,7 @@ export class ClearingService {
       original.sourceKind !== sourceKind ||
       original.sourceEventVersionId !== sourceEventVersionId
     ) {
-      throw new ConflictException("技术反向未精确引用同案原 allocation");
+      throw new ConflictException("冲销记录未精确对应同事项的原分配明细");
     }
     const reversed = await tx.clearingAllocation.aggregate({
       where: { reversesAllocationId: original.id },
@@ -2676,7 +2676,7 @@ export class ClearingService {
         (reversed._sum.amountCents ?? 0n) -
         (priorReturns?.total ?? 0n)
     ) {
-      throw new ConflictException("技术反向超过原 allocation 剩余效果");
+      throw new ConflictException("冲销金额超过原分配明细的可冲销余额");
     }
     return original;
   }
@@ -2993,7 +2993,7 @@ function validateCaseInput(input: CreateClearingCaseDto) {
   }
   if (!isClearingCategory(input.category)) throw new BadRequestException("清分分类不正确");
   if (isAuthorityClearingCategory(input.category)) {
-    requiredText(input.authoritySelectionRef, "#214 清算必须使用服务端 authority selectionRef");
+    requiredText(input.authoritySelectionRef, "清算必须选择系统提供的权威来源记录");
     if (
       input.projectId !== undefined ||
       input.constructionEnterpriseAssignmentId !== undefined ||
@@ -3080,11 +3080,11 @@ function authorityEventInput(
     clearingCase.sourceDiscriminator !== "construction_enterprise_assigned_wage" &&
     clearingCase.sourceDiscriminator !== "construction_enterprise_guarantee"
   ) {
-    throw new ConflictException("清算事项来源判别器不受支持，必须失败关闭");
+    throw new ConflictException("清算事项来源类型不受支持，无法继续办理");
   }
-  if (input.payableRef?.trim()) throw new BadRequestException("#214 不接受客户端应付或付款引用");
-  if (input.payload && Object.keys(input.payload).length) throw new BadRequestException("#214 不接受客户端冻结业务 JSON");
-  const businessReason = requiredText(input.businessReason, "#214 清算事件必须填写业务原因");
+  if (input.payableRef?.trim()) throw new BadRequestException("不允许手动指定应付或付款关联，请由系统自动关联");
+  if (input.payload && Object.keys(input.payload).length) throw new BadRequestException("不允许手动提交受保护的业务快照数据");
+  const businessReason = requiredText(input.businessReason, "清算事件必须填写业务原因");
   const evidenceRef = optionalText(input.evidenceRef);
   const cap = BigInt(clearingCase.authoritativeGrossCapCents);
   const amount = input.reconciliationIntent
@@ -3092,7 +3092,7 @@ function authorityEventInput(
     : clearingCase.sourceDiscriminator === "construction_enterprise_assigned_wage"
       ? cap
       : positiveCents(input.amountCents);
-  if (amount > cap) throw new ConflictException("#214 清算事件金额超过服务端权威上限");
+  if (amount > cap) throw new ConflictException("清算事件金额超过系统核定的权威上限");
   return {
     amountCents: amount.toString(),
     payableRef: null,
@@ -3177,7 +3177,7 @@ function validateVersionBoundConfirmation(input: ConfirmClearingEventDto): void 
   ) {
     throw new BadRequestException("确认操作不接受额外修改关联或分配内容，请刷新页面后重试");
   }
-  requiredText(input.eventVersionId, "V1 确认必须引用 exact eventVersionId");
+  requiredText(input.eventVersionId, "确认操作必须对应当前最新事件版本，请刷新后重试");
   if (
     typeof input.expectedFingerprint !== "string" ||
     !/^[0-9a-f]{64}$/.test(input.expectedFingerprint)
@@ -3194,7 +3194,7 @@ function validateVersionBoundConfirmation(input: ConfirmClearingEventDto): void 
     throw new BadRequestException("请勾选并确认核对结果后再提交");
   }
   if (input.attestationId !== undefined) {
-    requiredText(input.attestationId, "V1 attest 引用不能为空");
+    requiredText(input.attestationId, "实名复核声明编号不能为空");
   }
 }
 
@@ -3208,12 +3208,12 @@ function assertExactVersionCommand(
     input.expectedFingerprint !== fingerprint
   ) {
     throw new ConflictException(
-      "V1 命令必须绑定当前 exact eventVersionId + fingerprint"
+      "当前操作必须绑定最新的事件版本与数据校验信息，请刷新页面后重试"
     );
   }
   if (!/^[0-9a-f]{64}$/.test(input.expectedFingerprint)) {
     throw new BadRequestException(
-      "V1 命令必须引用 lowercase SHA-256 fingerprint"
+      "数据校验摘要格式无效，请刷新页面后重试"
     );
   }
 }
@@ -3224,7 +3224,7 @@ function reconciliationIntentFrom(value: Prisma.JsonValue): Record<string, unkno
   if (!Object.hasOwn(payload, "reconciliationIntent")) return null;
   const intent = asRecord(payload.reconciliationIntent);
   if (intent.schema !== "clearing_reconciliation_intent/V1") {
-    throw new ConflictException("清算关系 intent schema 损坏，请停止操作并复核数据");
+    throw new ConflictException("清算核对方案数据结构异常，请停止操作并联系管理员复核");
   }
   return intent;
 }
@@ -3294,7 +3294,7 @@ function reconciliationEventAllocations(intent: Record<string, unknown>): Array<
       "sourceEventVersionId",
       "amountCents",
       "frozenSource"
-    ], "V1 冻结 allocation plan");
+    ], "已锁定的清算分配方案");
     if (
       !Number.isSafeInteger(plan.allocationNo) ||
       Number(plan.allocationNo) !== index + 1 ||
@@ -3319,7 +3319,7 @@ function reconciliationEventAllocations(intent: Record<string, unknown>): Array<
         "kind",
         "sourceEventVersionId",
         "sourceEventVersionFingerprint"
-      ], "V1 冻结 withheld allocation 来源");
+      ], "已锁定的暂扣分配来源");
       if (frozenSource.kind !== "withheld") {
       throw new ConflictException("冻结的暂扣来源类型异常，请联系管理员核查");
       }
@@ -3329,7 +3329,7 @@ function reconciliationEventAllocations(intent: Record<string, unknown>): Array<
         "authorityVersionId",
         "authoritySnapshotRef",
         "sourceDiscriminator"
-      ], "V1 冻结 authority allocation 来源");
+      ], "已锁定的权威额度分配来源");
       if (frozenSource.kind !== "authority_cap") {
       throw new ConflictException("冻结的额度来源类型异常，请联系管理员核查");
       }
@@ -3340,7 +3340,7 @@ function reconciliationEventAllocations(intent: Record<string, unknown>): Array<
         "sourceEventVersionFingerprint",
         "sourceClearingAllocationId",
         "sourceImpactIds"
-      ], "V1 冻结 prior-event allocation 来源");
+      ], "已锁定的历史事件分配来源");
       if (frozenSource.kind !== "prior_economic_event") {
       throw new ConflictException("冻结的历史来源类型异常，请联系管理员核查");
       }
@@ -3379,7 +3379,7 @@ function priorEconomicSourceImpactIds(
     new Set(frozenSource.sourceImpactIds).size !== 2
   ) {
     throw new ConflictException(
-      "V1 冻结既有经济 impact 集合损坏，请停止操作并复核数据"
+      "已锁定的历史经济影响记录异常，请停止操作并复核数据"
     );
   }
   return frozenSource.sourceImpactIds as [string, string];
@@ -3405,10 +3405,10 @@ function reversedResolutionLineIdFromIntent(
 ): string | null {
   if (intent.operation !== "reverse_resolution") return null;
   if (plan.purpose !== "reconciliation_line" || !plan.resolutionLineId) {
-    throw new ConflictException("技术反向 allocation 未绑定 resolution line");
+    throw new ConflictException("冲销分配明细未关联原核销条目");
   }
   if (!Array.isArray(intent.resolutions)) {
-    throw new ConflictException("技术反向冻结 resolution plan 损坏");
+    throw new ConflictException("已锁定的冲销核销方案数据异常，请核对数据");
   }
   for (const rawResolution of intent.resolutions) {
     const resolution = asRecord(rawResolution);
@@ -3421,15 +3421,15 @@ function reversedResolutionLineIdFromIntent(
         line.plannedClearingAllocationId !== plan.clearingAllocationId ||
         line.amountCents !== plan.amountCents
       ) {
-        throw new ConflictException("技术反向 allocation 与冻结解决行不一致");
+        throw new ConflictException("冲销分配明细与已锁定的原核销记录不一致");
       }
       return requiredText(
         line.reversesResolutionLineId,
-        "技术反向解决行缺少 exact original line"
+        "冲销核销记录缺少对应的原明细条目"
       );
     }
   }
-  throw new ConflictException("技术反向 allocation 找不到冻结解决行");
+  throw new ConflictException("冲销分配明细找不到对应的原核销记录");
 }
 
 function allocationConsumesFrozenCoverage(

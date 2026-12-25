@@ -170,7 +170,7 @@ describe("fund movement domain", () => {
       beneficiaryProjectId: "project-a",
       sourceCompanyId: "company-a",
       beneficiaryCompanyId: "company-a"
-    })).toThrow("利润分配执行必须引用 #109 生效授权");
+    })).toThrow("利润分配执行必须关联已生效的利润分配授权");
 
     expect(() => assertFundMovementPurpose({
       kind: "quarantine" as FundMovementKind,
@@ -178,7 +178,7 @@ describe("fund movement domain", () => {
       beneficiaryProjectId: "project-b",
       sourceCompanyId: "company-a",
       beneficiaryCompanyId: "company-b"
-    })).toThrow("待核对用途不属于 #222 资金移动交付范围");
+    })).toThrow("待核对用途暂不支持通过资金调拨办理");
   });
 
   it("does not change project consolidated balances for same-project holding transfer", () => {
@@ -224,7 +224,7 @@ describe("fund movement domain", () => {
         status: "effective",
         remainingAmountCents: 100n
       }
-    })).toThrow("利润分配执行超过 #109 授权剩余额度");
+    })).toThrow("利润分配执行金额超过授权剩余额度");
   });
 
   it("keeps cross-project movement as two explicit legs with opposite internal relationship deltas", () => {

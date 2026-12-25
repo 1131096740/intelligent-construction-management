@@ -230,7 +230,7 @@ export function resolveIncludeInvoicesFlag(raw?: string | boolean): boolean {
   const normalized = raw.trim().toLowerCase();
   if (normalized === "false" || normalized === "0" || normalized === "no") return false;
   if (normalized === "true" || normalized === "1" || normalized === "yes") return true;
-  throw new BadRequestException("是否附发票明细参数不正确，请传 true 或 false");
+  throw new BadRequestException("是否附发票明细参数不正确，请重新选择是或否");
 }
 
 function decimalYuanToCents(value: Prisma.Decimal | string | number | null | undefined): bigint {

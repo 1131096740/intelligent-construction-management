@@ -170,6 +170,11 @@ describe("SystemHealthController & SystemHealthService", () => {
       expect(overview.backupAndDrill.status).toBe("ok");
       expect(overview.backupAndDrill.diskUsedPercent).toBe(36);
       expect(overview.backupAndDrill.certDaysRemaining).toBe(62);
+      expect(overview.backupAndDrill.summary).toContain("备份状态：正常通过");
+      expect(overview.backupAndDrill.summary).not.toContain("备份状态：ok");
+      const dbIndicator = overview.indicators.find((i) => i.key === "database");
+      expect(dbIndicator?.detail).toContain("385");
+      expect(dbIndicator?.detail).not.toContain("20261210_baseline");
 
       const serialized = JSON.stringify(overview);
       expect(serialized).not.toContain("local-redacted-dsn-marker");

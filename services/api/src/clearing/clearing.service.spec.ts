@@ -81,7 +81,7 @@ describe("ClearingService", () => {
       idempotencyKey: COMMAND_ID,
       expectedRevision: 0,
       category: "deposit"
-    })).rejects.toThrow("#214 清算必须使用服务端 authority selectionRef");
+    })).rejects.toThrow("清算必须选择系统提供的权威来源记录");
   });
 
   it("derives #214 case coordinates and cap from the authority service", async () => {
@@ -246,7 +246,7 @@ describe("ClearingService", () => {
       payableRef: "payable-must-not-be-accepted",
       payload: { authoritativeGrossCapCents: 100 },
       businessReason: "测试"
-    })).rejects.toThrow("#214 不接受客户端应付或付款引用");
+    })).rejects.toThrow("不允许手动指定应付或付款关联，请由系统自动关联");
   });
 
   it("requires revision zero when creating a new case", async () => {
@@ -554,7 +554,7 @@ describe("ClearingService", () => {
           { sourceKind: "authority_cap", amountCents: "100" }
         ]
       })
-    ).rejects.toThrow("B级证据缺少独立实名 attest");
+    ).rejects.toThrow("B级证据缺少独立实名复核声明");
   });
 
   it("records one named B-level attest and advances the event revision atomically", async () => {
@@ -1406,7 +1406,7 @@ describe("ClearingService", () => {
       expectedRevision: 1,
       eventVersionId: "version-1",
       expectedFingerprint: "b".repeat(64)
-    })).rejects.toThrow("exact eventVersionId + fingerprint");
+    })).rejects.toThrow("当前操作必须绑定最新的事件版本与数据校验信息，请刷新页面后重试");
   });
 
   it("refuses to attest a V1 submission through a stale event version", async () => {
@@ -1442,7 +1442,7 @@ describe("ClearingService", () => {
       expectedRevision: 2,
       eventVersionId: "version-1",
       expectedFingerprint: "a".repeat(64)
-    })).rejects.toThrow("exact eventVersionId + fingerprint");
+    })).rejects.toThrow("当前操作必须绑定最新的事件版本与数据校验信息，请刷新页面后重试");
   });
 
   it("freezes an independent pending item with server planned IDs during prepare", async () => {

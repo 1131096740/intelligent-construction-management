@@ -362,7 +362,7 @@ export class ContractVersionActivationService {
         message: `旧版结算 ${settlementCode} 已提交或正在办理；请先使其生效或正式作废后，再确认新合同版本。`
       });
     }
-    const reason = `CSW-VER-003：合同版本 ${version.id} 生效前使旧版未提交结算草稿失效`;
+    const reason = "新合同版本生效前，自动作废旧版未提交的结算草稿";
     for (const process of processes) {
       const ended = await store.contractSettlementProcess.updateMany({
         where: { id: process.id, status: "open", settlementId: null },

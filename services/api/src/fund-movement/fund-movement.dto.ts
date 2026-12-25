@@ -191,10 +191,10 @@ export class CreateFundMovementDto {
   @Type(() => FundMovementLegDto)
   legs!: FundMovementLegDto[];
 
-  @IsString({ message: "幂等键必须是文字" })
+  @IsString({ message: "提交防重编号格式无效" })
   @Matches(
     /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu,
-    { message: "资金移动幂等键必须是 UUIDv4" }
+    { message: "提交防重编号格式无效，请刷新页面后重试" }
   )
   idempotencyKey!: string;
 }
@@ -205,10 +205,10 @@ export class FundMovementCommandDto {
   @Min(1, { message: "资金移动修订号必须大于零" })
   expectedRevision!: number;
 
-  @IsString({ message: "幂等键必须是文字" })
+  @IsString({ message: "提交防重编号格式无效" })
   @Matches(
     /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu,
-    { message: "资金移动幂等键必须是 UUIDv4" }
+    { message: "提交防重编号格式无效，请刷新页面后重试" }
   )
   idempotencyKey!: string;
 }
@@ -221,10 +221,10 @@ export class WithdrawFundMovementDto {
   expectedRevision?: number;
 
   @IsOptional()
-  @IsString({ message: "幂等键必须是文字" })
+  @IsString({ message: "提交防重编号格式无效" })
   @Matches(
     /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu,
-    { message: "资金移动幂等键必须是 UUIDv4" }
+    { message: "提交防重编号格式无效，请刷新页面后重试" }
   )
   idempotencyKey?: string;
 
@@ -242,10 +242,10 @@ export class AbandonFundMovementDto {
   expectedRevision?: number;
 
   @IsOptional()
-  @IsString({ message: "幂等键必须是文字" })
+  @IsString({ message: "提交防重编号格式无效" })
   @Matches(
     /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu,
-    { message: "资金移动幂等键必须是 UUIDv4" }
+    { message: "提交防重编号格式无效，请刷新页面后重试" }
   )
   idempotencyKey?: string;
 

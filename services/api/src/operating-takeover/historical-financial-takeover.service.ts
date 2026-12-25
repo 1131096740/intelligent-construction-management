@@ -62,11 +62,11 @@ export class HistoricalFinancialTakeoverService {
     input: PrepareHistoricalFinancialTakeoverDto
   ): Promise<HistoricalFinancialPrepareResult> {
     assertHistoricalFinancialTakeoverWriteAllowed("prepare");
-    if (input.expectedRevision !== 0) throw new ConflictException("新建历史应付与资金 manifest 的 expectedRevision 必须为 0");
-    if (!input.rows.length) throw new ConflictException("历史应付与资金 manifest 至少需要一行");
+    if (input.expectedRevision !== 0) throw new ConflictException("新建历史应付与资金接管清单的起始版本号必须为 0，请刷新后重试");
+    if (!input.rows.length) throw new ConflictException("历史应付与资金接管清单至少需要包含一行数据");
     const roles = await this.authorize(projectId, actorUserId, "operating_takeover.manage");
     if (!roles.includes("contract_director") && !roles.includes("finance_director")) {
-      throw new ForbiddenException("只有合同部负责人或财务负责人可以创建历史应付与资金 manifest");
+      throw new ForbiddenException("只有合同部负责人或财务负责人可以创建历史应付与资金接管清单");
     }
     const asOfDate = dateOnly(input.asOfDate);
     const candidateBaselineSha = exactCandidateSha();
@@ -205,7 +205,7 @@ export class HistoricalFinancialTakeoverService {
       toRevision: 3,
       auditAction: "operating_takeover.historical_financial.attest",
       assertActor: (batch) => {
-        if (batch.appliedByUserId === actorUserId) throw new ConflictException("inactive apply 与财务复核必须由不同人员完成");
+        if (batch.appliedByUserId === actorUserId) throw new ConflictException("预入账办理与财务复核必须由不同人员完成");
       },
       update: { attestedByUserId: actorUserId, attestedAt: new Date() }
     });
@@ -519,7 +519,7 @@ export class HistoricalFinancialTakeoverService {
     } else if (input.evidenceLevel === "C") {
       row = common;
     } else {
-      if (!input.targetRef?.trim()) throw new ConflictException("A 级逐笔历史行必须选择服务端正式 target");
+      if (!input.targetRef?.trim()) throw new ConflictException("A 级逐笔历史明细必须关联系统已确认的正式记录");
       const target = await this.loadCanonicalTarget(tx, projectId, input.kind, input.targetRef.trim());
       targetReadSet = target.readSet;
       row = { ...common, ...target.row };
@@ -550,10 +550,10 @@ export class HistoricalFinancialTakeoverService {
           companyEntityIdSnapshot: true
         }
       });
-      if (!payment) throw new NotFoundException("既有 PaymentExecution 不存在");
+      if (!payment) throw new NotFoundException("所选历史实付记录不存在");
       const request = await tx.paymentRequest.findUnique({ where: { id: payment.paymentRequestId }, select: { projectId: true, status: true } });
       if (!request || request.projectId !== projectId || !["paid", "partially_paid"].includes(request.status)) {
-        throw new ConflictException("PaymentExecution 不属于当前项目或付款请求状态不具备正式权威");
+        throw new ConflictException("所选历史实付记录不属于当前项目，或关联付款单尚未生效");
       }
       const voucherFileId = await paymentExecutionVoucherFileId(tx,payment);
       if (!voucherFileId) throw new ConflictException("既有付款凭证待补充，不能作为已具备完整证据的历史实付复用");
@@ -578,12 +578,12 @@ export class HistoricalFinancialTakeoverService {
       });
       if (!payable) {
         const prohibited = await tx.historicalWageSummaryPayableRef.findUnique({ where: { id: targetRef }, select: { usageScope: true, newPaymentAllowed: true } });
-        if (prohibited) throw new ConflictException("HistoricalWageSummaryPayableRef 仅限 historical_reconciliation_only，不得成为新付款或核销来源");
-        throw new NotFoundException("封闭应付注册表中不存在该 payable ref");
+        if (prohibited) throw new ConflictException("历史工资汇总应付记录仅用于历史对账，不得作为新付款或核销来源");
+        throw new NotFoundException("未找到对应的历史应付登记记录");
       }
       if (payable.projectId !== projectId || payable.confirmedVersion.status !== "confirmed" ||
           !payable.creditorBreakdown.creditorSubjectType || !payable.creditorBreakdown.creditorSubjectIdentityKey) {
-        throw new ConflictException("payable ref 不属于当前项目或其工资版本尚未确认");
+        throw new ConflictException("该历史应付记录不属于当前项目，或其工资版本尚未确认");
       }
       const target: HistoricalPayableTarget = {
         payableRef: payable.id,
@@ -627,7 +627,7 @@ export class HistoricalFinancialTakeoverService {
       if (!allocation || !allocation.settlementCase || allocation.settlementCase.status !== "confirmed" ||
           !allocation.paymentExecution || !paymentRequest || paymentRequest.projectId !== projectId ||
           allocation.beneficiaryProjectId !== projectId || !["paid", "partially_paid"].includes(paymentRequest.status)) {
-        throw new ConflictException("当前项目不存在已确认且绑定既有 PaymentExecution 的正式核销分配");
+        throw new ConflictException("当前项目不存在已确认且关联历史实付记录的正式核销明细");
       }
       const paymentVoucherFileId = await paymentExecutionVoucherFileId(tx,allocation.paymentExecution);
       if (!paymentVoucherFileId) throw new ConflictException("既有实付凭证待补充，不能作为完整证据的历史核销复用");
@@ -698,7 +698,7 @@ export class HistoricalFinancialTakeoverService {
       });
       if (!movementRelationship || movementRelationship.status !== "confirmed" ||
           (movementRelationship.sourceProjectId !== projectId && movementRelationship.beneficiaryProjectId !== projectId)) {
-        throw new NotFoundException("当前项目不存在已确认的正式往来 target");
+        throw new NotFoundException("当前项目不存在已确认的正式往来记录");
       }
       const target: HistoricalRelationshipTarget = {
         id: movementRelationship.id,
@@ -727,7 +727,7 @@ export class HistoricalFinancialTakeoverService {
         }
       });
       if (!movement || movement.status !== "confirmed" || (movement.sourceProjectId !== projectId && movement.beneficiaryProjectId !== projectId)) {
-        throw new NotFoundException("当前项目不存在已确认的 fund movement target");
+        throw new NotFoundException("当前项目不存在已确认的资金调拨记录");
       }
       const target: HistoricalFundMovementTarget = {
         id: movement.id,
@@ -748,7 +748,7 @@ export class HistoricalFinancialTakeoverService {
       }
       return { row: { fundMovement: target, ...(paymentExecution ? { paymentExecution } : {}) }, readSet: { movement, paymentReadSet } };
     }
-    throw new ConflictException("A 级逐笔事实不能使用 opening_balance kind");
+    throw new ConflictException("A 级逐笔历史记录不能按期初余额方式录入");
   }
 
   private async legacyDedupeSnapshots(tx: Tx, projectId: string, input: HistoricalFinancialTakeoverRowInput) {
@@ -765,10 +765,10 @@ export class HistoricalFinancialTakeoverService {
         })
       : null;
     if (input.legacyProjectProxyPaymentId && (!proxy || proxy.projectId !== projectId)) {
-      throw new ConflictException("ProjectProxyPayment 去重来源不存在或不属于当前项目");
+      throw new ConflictException("所选历史代付去重来源不存在或不属于当前项目");
     }
     if (input.legacyProjectAffiliatePaymentFactId && (!affiliate || affiliate.projectId !== projectId)) {
-      throw new ConflictException("ProjectAffiliatePaymentFact 去重来源不存在或不属于当前项目");
+      throw new ConflictException("所选历史施工企业付款去重来源不存在或不属于当前项目");
     }
     return { proxy, affiliate };
   }
@@ -810,13 +810,13 @@ export class HistoricalFinancialTakeoverService {
         accepted.push(mapping);
         return mapping.decision;
       }
-      throw new ConflictException("历史来源、银行交易、应付或 movement duplicate group 存在关键冲突，整组阻断");
+      throw new ConflictException("历史来源、银行流水、应付或资金调拨记录存在重复冲突，已整组阻断");
     });
   }
 
   private async revalidate(tx: Tx, batch: Awaited<ReturnType<HistoricalFinancialTakeoverService["lockBatch"]>>) {
     if (batch.candidateBaselineSha.toLowerCase() !== exactCandidateSha().toLowerCase()) {
-      throw new ConflictException("运行候选 SHA 已变化，历史接管 manifest 必须重新生成");
+      throw new ConflictException("系统运行版本已更新，请重新生成历史接管清单");
     }
     const resolved: ResolvedMapping[] = [];
     for (const row of batch.rows) {
@@ -849,12 +849,12 @@ export class HistoricalFinancialTakeoverService {
       };
       const current = await this.resolveRow(tx, batch.projectId, batch.asOfDate, input);
       if (current.mapping.mappingFingerprint !== row.mappingFingerprint || current.readSetFingerprint !== row.readSetFingerprint) {
-        throw new ConflictException(`第 ${row.rowNo} 行权威 read-set 已漂移，拒绝继续`);
+        throw new ConflictException(`第 ${row.rowNo} 行关联的系统数据已发生变化，请重新核对`);
       }
       resolved.push(current);
     }
     const readSetFingerprint = fingerprint(resolved.map((item) => item.readSetFingerprint));
-    if (readSetFingerprint !== batch.readSetFingerprint) throw new ConflictException("历史接管 read-set fingerprint 已漂移");
+    if (readSetFingerprint !== batch.readSetFingerprint) throw new ConflictException("历史接管清单关联的系统数据已发生变化，请重新核对");
     return readSetFingerprint;
   }
 
@@ -893,14 +893,14 @@ export class HistoricalFinancialTakeoverService {
       throw new ConflictException("批次状态或版本已变化，请刷新后重试");
     }
     if (input.manifestFingerprint !== batch.manifestFingerprint) {
-      throw new ConflictException("dry-run manifest fingerprint 已漂移，拒绝继续");
+      throw new ConflictException("预演校验清单内容已发生变化，请重新预演后再继续");
     }
   }
 
   private async replay<T>(tx: Tx, idempotencyKey: string, commandFingerprint: string): Promise<T | null> {
     const receipt = await tx.historicalFinancialTakeoverCommandReceipt.findUnique({ where: { idempotencyKey } });
     if (!receipt) return null;
-    if (receipt.fingerprint !== commandFingerprint) throw new ConflictException("幂等键已用于不同历史接管命令");
+    if (receipt.fingerprint !== commandFingerprint) throw new ConflictException("该操作编号已用于其他历史接管请求，请刷新页面后重新提交");
     return receipt.resultSnapshot as T;
   }
 
@@ -957,16 +957,29 @@ export class HistoricalFinancialTakeoverService {
 
 function exactCandidateSha(): string {
   const value = process.env.BUILD_COMMIT_SHA ?? process.env.GIT_COMMIT_SHA;
-  if (!value || !/^[0-9a-f]{40}$/i.test(value)) throw new ConflictException("历史接管缺少精确候选 SHA，必须失败关闭");
+  if (!value || !/^[0-9a-f]{40}$/i.test(value)) throw new ConflictException("历史接管缺少有效的系统版本校验信息，暂无法办理");
   return value;
 }
+
+const HISTORICAL_TAKEOVER_WRITE_ACTION_LABELS: Record<
+  "prepare" | "apply_inactive" | "attest" | "activate" | "compensate",
+  string
+> = {
+  prepare: "预备校验",
+  apply_inactive: "预入账",
+  attest: "实名复核",
+  activate: "激活入账",
+  compensate: "异常补偿"
+};
 
 export function assertHistoricalFinancialTakeoverWriteAllowed(
   action: "prepare" | "apply_inactive" | "attest" | "activate" | "compensate",
   environment = process.env.NODE_ENV
 ) {
   if (environment === "production") {
-    throw new ForbiddenException(`POL-224 ${action} 未获独立生产授权，生产写命令默认关闭`);
+    throw new ForbiddenException(
+      `历史应付与资金接管（${HISTORICAL_TAKEOVER_WRITE_ACTION_LABELS[action]}）未获独立生产授权，当前禁止执行`
+    );
   }
 }
 

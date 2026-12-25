@@ -153,7 +153,7 @@ export function planReverseExecutionAxisEffects(
           !consequence.consequenceFingerprint.trim() ||
           consequence.amountCents <= 0n
         ) {
-          throw new Error("原效果轴缺少完整有序的 canonical 后果");
+          throw new Error("原分类维度缺少完整有序的业务结果记录");
         }
         return total + consequence.amountCents;
       },
@@ -190,7 +190,7 @@ export function planReverseExecutionAxisEffects(
         : [];
     }).map((consequence, index) => ({ ...consequence, sequence: index + 1 }));
     if (remaining !== 0n || consequences.length === 0) {
-      throw new Error("反向 canonical 后果切片不完整");
+      throw new Error("冲销分类结果明细不完整");
     }
     return {
       originalAxisEffectId: effect.id,
