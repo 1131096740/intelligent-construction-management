@@ -197,7 +197,7 @@ describe("SettlementDetailPage continuous approval regression", () => {
       expect(runtime.notifyActionCompleted).toHaveBeenCalledWith(
         expect.objectContaining({
           action: "confirm_archive",
-          businessType: "archive",
+          businessType: "settlement",
           businessId: "settlement-1"
         }),
         { userId: "user-director-1" }
@@ -264,7 +264,7 @@ describe("Wave 2 A-group 12 core detail pages continuous approval invariants", (
 
     const plan = readPage("../payment-plans/PaymentPlanDetailPage.vue");
     expect(plan).toContain(':key="planId"');
-    expect(plan).toContain(':reset-key="planId"');
+    expect(plan).toContain(':reset-key="`${planId}:${refreshCounter}`"');
 
     const spot = readPage("../spot-procurement/SpotProcurementDetailPage.vue");
     expect(spot).toContain("confirm_abnormal_termination");

@@ -113,6 +113,8 @@ const selectedProjectId = ref(readSingleRouteQuery(route.query, "projectId"));
 const keyword = ref("");
 const statusFilter = ref("");
 const routeRecordId = computed(() => readSingleRouteQuery(route.query, "recordId"));
+const routeProjectId = computed(() => readSingleRouteQuery(route.query, "projectId"));
+const routeAuthorityId = computed(() => readSingleRouteQuery(route.query, "authorityId"));
 const capabilities = ref<ClearingCapabilities>({ ...emptyCapabilities });
 const selectedProjectProfile = ref<ProjectOperatingProfileReadModel | null>(null);
 const isSelfOperatedProject = computed(
@@ -583,6 +585,23 @@ watch(routeRecordId, (nextRecordId) => {
   selectedEvent.value = null;
   if (detail.value?.id === nextRecordId) return;
   void openCase(nextRecordId, { force: true });
+});
+
+watch([routeProjectId, routeAuthorityId], ([nextProjectId, nextAuthorityId]) => {
+  if (!nextAuthorityId || routeRecordId.value) return;
+  actionDialogVisible.value = false;
+  eventDialogVisible.value = false;
+  caseDialogVisible.value = false;
+  withdrawDialogVisible.value = false;
+  actionDialogError.value = "";
+  pendingAction.value = null;
+  selectedEvent.value = null;
+  detail.value = null;
+  allocationOptions.value = [];
+  if (nextProjectId && nextProjectId !== selectedProjectId.value) {
+    selectedProjectId.value = nextProjectId;
+    void changeProject();
+  }
 });
 
 function closeDetail() {

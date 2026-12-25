@@ -93,9 +93,16 @@ function compileSfc(
   return exports.default;
 }
 
+const continuousApprovalSignalState = Vue.reactive({ sameRecordNextStepSignal: 0 });
 const ApprovalSelfReviewFieldsClient = compileSfc("./ApprovalSelfReviewFields.vue");
 const JgActionButtonClient = compileSfc("./JgActionButton.vue");
 const JgInlineApprovalPanelClient = compileSfc("./JgInlineApprovalPanel.vue", (name: string) => {
+  if (name === "pinia") {
+    return { getActivePinia: () => ({}) };
+  }
+  if (name === "../stores/continuous-approval.store") {
+    return { useContinuousApprovalStore: () => continuousApprovalSignalState };
+  }
   if (name === "vue-router") {
     return vueRouter;
   }
@@ -850,6 +857,12 @@ describe("JgInlineApprovalPanel", () => {
     // 3. Exposed reset() method resets all fields
     await fillSensitiveFields();
     panelRef.value?.reset();
+    await nextTick();
+    expectAllCleared();
+
+    // 4. Continuous approval sameRecordNextStepSignal resets all sensitive fields even when route & resetKey stay unchanged
+    await fillSensitiveFields();
+    continuousApprovalSignalState.sameRecordNextStepSignal += 1;
     await nextTick();
     expectAllCleared();
 

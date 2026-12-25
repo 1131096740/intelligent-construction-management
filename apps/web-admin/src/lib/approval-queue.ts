@@ -1,5 +1,5 @@
 import type { LocationQuery, RouteLocationRaw } from "vue-router";
-import type { WorkItemReadModel } from "../api/core-flow-read.types";
+import type { WorkItemActionGroupKey, WorkItemReadModel } from "../api/core-flow-read.types";
 
 export const APPROVAL_QUEUE_QUERY_KEY = "approvalQueue";
 export const LEGACY_CONTINUOUS_MODE_PREF_KEY = "jg_continuous_approval_enabled";
@@ -32,6 +32,7 @@ export interface ApprovalQueueEntry {
   currentNode?: string;
   dutyStepKey?: string;
   nodeIndex?: number;
+  actionGroup?: WorkItemActionGroupKey;
   status?: ApprovalQueueEntryStatus;
 }
 
@@ -257,6 +258,7 @@ export function workItemToQueueEntry(item: WorkItemReadModel): ApprovalQueueEntr
     currentNode: item.currentNode?.trim() || undefined,
     dutyStepKey: item.dutyStepKey?.trim() || undefined,
     nodeIndex: typeof item.nodeIndex === "number" ? item.nodeIndex : undefined,
+    actionGroup: item.actionGroup,
     status: "pending"
   };
 }
@@ -400,15 +402,21 @@ export function readApprovalQueueEntries(userId?: string | null): ApprovalQueueE
 /**
  * 判定兼岗/多步骤留本单：
  * 1) 同 workItem.id 仍在最新待办中（含 dutyStepKey / nodeIndex / currentNode 推进，或并行多职责）；
- * 2) 同 (businessType, businessId) 的审批/用章/归档复核环节仍轮到本人办理。
+ * 2) 同 (businessType, businessId) 的待办仍轮到本人办理：若当前批次条目带 actionGroup，
+ *    仅匹配同 actionGroup 或已在本批队列中的条目，避免跨审批中心筛选条件（如仅待审批 vs 待复核）拉单。
  */
 export function findSameRecordNextWorkItem(
   currentEntry: Pick<
     ApprovalQueueEntry,
-    "id" | "dutyStepKey" | "nodeIndex" | "businessType" | "businessId" | "canonicalPath"
+    "id" | "dutyStepKey" | "nodeIndex" | "businessType" | "businessId" | "canonicalPath" | "actionGroup"
   > | null | undefined,
   freshEligibleItems: readonly WorkItemReadModel[],
-  hint?: { workItemId?: string; businessType?: string; businessId?: string }
+  hint?: {
+    workItemId?: string;
+    businessType?: string;
+    businessId?: string;
+    batchEntryIds?: ReadonlySet<string>;
+  }
 ): WorkItemReadModel | null {
   const targetId = hint?.workItemId?.trim() || currentEntry?.id?.trim() || "";
   if (targetId) {
@@ -420,13 +428,30 @@ export function findSameRecordNextWorkItem(
   const businessType = hint?.businessType?.trim() || currentEntry?.businessType?.trim() || "";
   const businessId = hint?.businessId?.trim() || currentEntry?.businessId?.trim() || "";
   if (businessType && businessId) {
-    const sameBusiness = freshEligibleItems.find(
+    const sameBusinessCandidates = freshEligibleItems.filter(
       (item) =>
         item.businessType?.trim() === businessType &&
         item.businessId?.trim() === businessId
     );
-    if (sameBusiness) {
-      return sameBusiness;
+    if (!sameBusinessCandidates.length) {
+      return null;
+    }
+    const expectedActionGroup = currentEntry?.actionGroup;
+    if (!expectedActionGroup) {
+      return sameBusinessCandidates[0] ?? null;
+    }
+    // 优先命中同 actionGroup，其次命中已在本批队列中的同单条目，不跨筛选条件拉入队列外不同分组待办
+    const sameGroup = sameBusinessCandidates.find(
+      (item) => !item.actionGroup || item.actionGroup === expectedActionGroup
+    );
+    if (sameGroup) {
+      return sameGroup;
+    }
+    if (hint?.batchEntryIds?.size) {
+      const inCurrentBatch = sameBusinessCandidates.find((item) => hint.batchEntryIds!.has(item.id));
+      if (inCurrentBatch) {
+        return inCurrentBatch;
+      }
     }
   }
   return null;

@@ -573,4 +573,118 @@ describe("useContinuousApprovalStore", () => {
     expect(readContinuousApprovalSession("user-1")).toBeNull();
     expect(local.getItem(LEGACY_CONTINUOUS_MODE_PREF_KEY)).toBeNull();
   });
+
+  it("P0-2: switches to existing parallel/multi-duty queue slot without duplicating entry IDs or false external skip", async () => {
+    const store = useContinuousApprovalStore();
+    const router = createMockRouter();
+    store.bindRouter(router, scrollResetSpy);
+
+    const duty0 = makeItem({
+      id: "company_transfer:ct-1:0",
+      businessType: "company_transfer",
+      businessId: "ct-1",
+      actionGroup: "approval",
+      nodeIndex: 0,
+      dutyStepKey: "company_transfer:ct-1:0:pending_approval",
+      currentNode: "财务主管审批",
+      targetPath: "/公司互转台账?transferId=ct-1"
+    });
+    const duty1 = makeItem({
+      id: "company_transfer:ct-1:1",
+      businessType: "company_transfer",
+      businessId: "ct-1",
+      actionGroup: "approval",
+      nodeIndex: 1,
+      dutyStepKey: "company_transfer:ct-1:1:pending_approval",
+      currentNode: "总经理审批",
+      targetPath: "/公司互转台账?transferId=ct-1"
+    });
+    const nextOther = makeItem({
+      id: "wi-other",
+      businessType: "payment_request",
+      businessId: "pr-other",
+      actionGroup: "approval",
+      targetPath: "/付款管理/pr-other"
+    });
+
+    await store.startBatch({ items: [duty0, duty1, nextOther], userId: "user-1", router });
+
+    // Approve duty0 -> duty1 already exists in entries[1]: mark duty0 completed, move currentId to duty1, zero duplicate IDs
+    mockFetchWorkItems.mockResolvedValueOnce(workItemsResponse([duty1, nextOther]));
+    await store.notifyActionCompleted({
+      workItemId: "company_transfer:ct-1:0",
+      businessType: "company_transfer",
+      businessId: "ct-1"
+    });
+
+    expect(store.phase).toBe("same_record_next");
+    expect(store.currentId).toBe("company_transfer:ct-1:1");
+    const ids = store.entries.map((entry) => entry.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(store.entries.find((entry) => entry.id === "company_transfer:ct-1:0")?.status).toBe("completed");
+    expect(store.entries.find((entry) => entry.id === "company_transfer:ct-1:1")?.status).toBe("pending");
+
+    // Approve duty1 -> transitions cleanly to wi-other with ZERO false skipped_external
+    mockFetchWorkItems.mockResolvedValueOnce(workItemsResponse([nextOther]));
+    await store.notifyActionCompleted({
+      workItemId: "company_transfer:ct-1:1",
+      businessType: "company_transfer",
+      businessId: "ct-1"
+    });
+
+    expect(store.phase).toBe("countdown");
+    expect(store.countdownTarget?.id).toBe("wi-other");
+    expect(store.autoSkippedCount).toBe(0);
+    expect(store.entries.filter((entry) => entry.status === "skipped_external")).toHaveLength(0);
+  });
+
+  it("P1-2: does not pull an out-of-batch different actionGroup item on same (businessType, businessId)", async () => {
+    const store = useContinuousApprovalStore();
+    const router = createMockRouter();
+    store.bindRouter(router, scrollResetSpy);
+
+    const approvalItem = makeItem({
+      id: "approval:ap-c1",
+      businessType: "contract_version",
+      businessId: "cv-1",
+      actionGroup: "approval",
+      currentNode: "合同主管审批",
+      targetPath: "/合同管理/HT-001"
+    });
+    const nextApprovalItem = makeItem({
+      id: "approval:ap-c2",
+      businessType: "contract_version",
+      businessId: "cv-2",
+      actionGroup: "approval",
+      targetPath: "/合同管理/HT-002"
+    });
+    const outOfFilterReviewItem = makeItem({
+      id: "contract-archive:cv-1",
+      businessType: "contract_version",
+      businessId: "cv-1",
+      actionGroup: "review",
+      currentNode: "合同主管归档确认",
+      targetPath: "/合同管理/HT-001"
+    });
+
+    await store.startBatch({
+      items: [approvalItem, nextApprovalItem],
+      userId: "user-1",
+      filterSummary: "仅待审批",
+      router
+    });
+
+    mockFetchWorkItems.mockResolvedValueOnce(
+      workItemsResponse([outOfFilterReviewItem, nextApprovalItem])
+    );
+    await store.notifyActionCompleted({
+      workItemId: "approval:ap-c1",
+      businessType: "contract_version",
+      businessId: "cv-1"
+    });
+
+    // Must advance to nextApprovalItem rather than pulling out-of-filter review item
+    expect(store.phase).toBe("countdown");
+    expect(store.countdownTarget?.id).toBe("approval:ap-c2");
+  });
 });

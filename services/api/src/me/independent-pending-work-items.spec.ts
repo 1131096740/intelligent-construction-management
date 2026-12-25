@@ -588,7 +588,7 @@ describe("independentPendingWorkItems", () => {
       "/清分工作台?recordId=cc-1"
     );
     expect(allItems.find((i) => i.businessType === "affiliate_clearing_authority")?.targetPath).toBe(
-      "/清分工作台?recordId=acav-1"
+      "/清分工作台?projectId=p-1&authorityId=acav-1"
     );
     expect(allItems.find((i) => i.businessType === "necessary_expense_reserve")?.targetPath).toBe(
       "/必要费用准备?projectId=p-1&recordId=ner-1"

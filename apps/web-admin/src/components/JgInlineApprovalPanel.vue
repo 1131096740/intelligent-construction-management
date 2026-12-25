@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { getActivePinia } from "pinia";
 import { routeLocationKey } from "vue-router";
 import { registerApprovalDraftHandler } from "../lib/use-unsaved-changes-guard";
+import { useContinuousApprovalStore } from "../stores/continuous-approval.store";
 import ApprovalSelfReviewFields from "./ApprovalSelfReviewFields.vue";
 import JgActionButton from "./JgActionButton.vue";
 import { buildApprovalSelfReviewPayload } from "./approval-self-review.config";
@@ -145,6 +147,16 @@ watch(
     }
   }
 );
+
+const sameRecordNextStepSignal = computed(() =>
+  getActivePinia() ? useContinuousApprovalStore().sameRecordNextStepSignal : 0
+);
+
+watch(sameRecordNextStepSignal, (nextSignal, prevSignal) => {
+  if (nextSignal > 0 && nextSignal !== prevSignal) {
+    reset();
+  }
+});
 
 let unregisterDraftHandler: (() => void) | null = null;
 onMounted(() => {

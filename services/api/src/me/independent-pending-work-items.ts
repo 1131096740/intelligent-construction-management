@@ -1382,7 +1382,7 @@ export async function independentPendingWorkItems(
             amountText: "详见权威依据",
             currentNode: "财务主管确认权威依据",
             nextAction: mode === "started" ? "等待财务主管确认" : "核对权威依据原件并确认",
-            targetPath: `/清分工作台?recordId=${encodeURIComponent(row.id)}`,
+            targetPath: `/清分工作台?projectId=${encodeURIComponent(row.projectId)}&authorityId=${encodeURIComponent(row.id)}`,
             stayedAt: row.submittedAt ?? row.updatedAt
           },
           row.submittedByUserId ?? row.createdByUserId

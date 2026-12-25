@@ -549,6 +549,7 @@ export const useContinuousApprovalStore = defineStore("continuous-approval", {
           entry.targetPath = live.targetPath.trim() || entry.targetPath;
           entry.canonicalPath = normalizeQueuePath(entry.targetPath);
           entry.amountText = live.amountText?.trim() || entry.amountText;
+          entry.actionGroup = live.actionGroup ?? entry.actionGroup;
         }
       }
       return skippedCount;
@@ -802,13 +803,40 @@ export const useContinuousApprovalStore = defineStore("continuous-approval", {
         null;
 
       // 1) 兼岗/本单下一环节判定：命中则留本单不跳走
+      const batchEntryIds = new Set(this.entries.map((entry) => entry.id));
       const sameRecordNext = findSameRecordNextWorkItem(currentEntry, freshPending, {
         workItemId: context.workItemId,
         businessType: context.businessType,
-        businessId: context.businessId
+        businessId: context.businessId,
+        batchEntryIds
       });
       if (sameRecordNext) {
-        if (currentEntry) {
+        const existingOtherEntry = this.entries.find(
+          (entry) => entry.id === sameRecordNext.id && entry !== currentEntry
+        );
+        if (existingOtherEntry) {
+          if (
+            currentEntry &&
+            (currentEntry.status === "pending" || currentEntry.status === "deferred")
+          ) {
+            currentEntry.status = "completed";
+          }
+          existingOtherEntry.title =
+            sameRecordNext.summary?.trim() || sameRecordNext.title?.trim() || existingOtherEntry.title;
+          existingOtherEntry.targetPath =
+            sameRecordNext.targetPath.trim() || existingOtherEntry.targetPath;
+          existingOtherEntry.canonicalPath = normalizeQueuePath(existingOtherEntry.targetPath);
+          existingOtherEntry.currentNode =
+            sameRecordNext.currentNode?.trim() || existingOtherEntry.currentNode;
+          existingOtherEntry.dutyStepKey = sameRecordNext.dutyStepKey?.trim() || undefined;
+          existingOtherEntry.nodeIndex =
+            typeof sameRecordNext.nodeIndex === "number" ? sameRecordNext.nodeIndex : undefined;
+          existingOtherEntry.amountText =
+            sameRecordNext.amountText?.trim() || existingOtherEntry.amountText;
+          existingOtherEntry.actionGroup =
+            sameRecordNext.actionGroup ?? existingOtherEntry.actionGroup;
+          existingOtherEntry.status = "pending";
+        } else if (currentEntry) {
           currentEntry.id = sameRecordNext.id;
           currentEntry.title =
             sameRecordNext.summary?.trim() || sameRecordNext.title?.trim() || currentEntry.title;
@@ -819,6 +847,7 @@ export const useContinuousApprovalStore = defineStore("continuous-approval", {
           currentEntry.nodeIndex =
             typeof sameRecordNext.nodeIndex === "number" ? sameRecordNext.nodeIndex : undefined;
           currentEntry.amountText = sameRecordNext.amountText?.trim() || currentEntry.amountText;
+          currentEntry.actionGroup = sameRecordNext.actionGroup ?? currentEntry.actionGroup;
           currentEntry.status = "pending";
         }
         this.currentId = sameRecordNext.id;
@@ -1160,10 +1189,12 @@ export const useContinuousApprovalStore = defineStore("continuous-approval", {
         isEligibleForContinuousApproval
       );
       const currentEntry = this.currentEntry;
+      const batchEntryIds = new Set(this.entries.map((entry) => entry.id));
       const stillMine = findSameRecordNextWorkItem(currentEntry, freshPending, {
         workItemId: context.workItemId,
         businessType: context.businessType,
-        businessId: context.businessId
+        businessId: context.businessId,
+        batchEntryIds
       });
 
       if (stillMine) {

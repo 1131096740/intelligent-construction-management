@@ -27,6 +27,7 @@ interface ActiveRouteGuardEntry {
 export interface ApprovalDraftHandler {
   isDirty: () => boolean;
   discard: () => void;
+  releaseBypass?: () => void;
 }
 
 const activeRouteGuards = new Set<ActiveRouteGuardEntry>();
@@ -101,6 +102,9 @@ export async function confirmAndPrepareContinuousApprovalNavigation(options: {
     releaseBypass: () => {
       for (const guard of bypassed) {
         guard.clearAllowNextNavigation();
+      }
+      for (const handler of dirtyDraftHandlers) {
+        handler.releaseBypass?.();
       }
     }
   };

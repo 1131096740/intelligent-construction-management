@@ -2413,13 +2413,14 @@ async function completeAbnormalTerminationConfirm(
   ) {
     return;
   }
+  const terminationId = detail.value?.abnormalTermination?.id || "";
   abnormalTerminationConfirmVisible.value = false;
   showSuccess("零星采购已异常终止，历史事实继续保留。");
   await loadDetail();
   await notifySpotProcurementContinuousApprovalCompleted({
     action: "confirm_abnormal_termination",
     businessType: "spot_procurement_abnormal_termination",
-    businessId: context.procurementId || procurementId.value
+    businessId: terminationId || detail.value?.abnormalTermination?.id || context.procurementId || procurementId.value
   });
 }
 
@@ -2441,7 +2442,7 @@ async function failAbnormalTerminationConfirm(
     {
       action: "confirm_abnormal_termination",
       businessType: "spot_procurement_abnormal_termination",
-      businessId: context.procurementId || procurementId.value
+      businessId: detail.value?.abnormalTermination?.id || context.procurementId || procurementId.value
     }
   );
   if (

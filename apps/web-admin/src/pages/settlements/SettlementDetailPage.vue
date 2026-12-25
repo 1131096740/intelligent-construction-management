@@ -712,7 +712,7 @@ async function notifySettlementContinuousApprovalCompleted(
   if (!store) return;
   await store.notifyActionCompleted(
     {
-      businessType: "archive",
+      businessType: "settlement",
       businessId: settlementDetail.value?.settlementId || settlementDetail.value?.id || routeSettlementId(),
       routeFullPath: route.fullPath,
       ...context
@@ -730,7 +730,7 @@ async function checkSettlementActionStolenError(
     return { handledAsStolen: false, errorMessage: formatUnknownApiError(error, "操作失败") };
   }
   return store.handleActionErrorAndCheckStolen(error, {
-    businessType: "archive",
+    businessType: "settlement",
     businessId: settlementDetail.value?.settlementId || settlementDetail.value?.id || routeSettlementId(),
     routeFullPath: route.fullPath,
     ...context
@@ -1505,7 +1505,7 @@ async function executeSensitiveAction(values: { reason: string; password: string
           {
             checkStolenContext: {
               action: "confirm_archive",
-              businessType: "archive"
+              businessType: "settlement"
             }
           }
         );
@@ -1541,7 +1541,7 @@ async function executeSensitiveAction(values: { reason: string; password: string
     if (actionKind === "archiveConfirm") {
       await notifySettlementContinuousApprovalCompleted({
         action: "confirm_archive",
-        businessType: "archive"
+        businessType: "settlement"
       });
     }
     return;

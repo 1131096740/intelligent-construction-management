@@ -196,12 +196,18 @@ describe("unsaved changes guard", () => {
 
   it("coordinates continuous-approval navigation with registered approval drafts", async () => {
     let draftDirty = false;
+    let bypassFlag = false;
     const discard = vi.fn(() => {
+      bypassFlag = true;
       draftDirty = false;
+    });
+    const releaseBypassHook = vi.fn(() => {
+      bypassFlag = false;
     });
     const unregister = registerApprovalDraftHandler({
       isDirty: () => draftDirty,
-      discard
+      discard,
+      releaseBypass: releaseBypassHook
     });
 
     // Clean state -> allows immediately without confirmation dialog
@@ -219,14 +225,17 @@ describe("unsaved changes guard", () => {
     expect(discard).not.toHaveBeenCalled();
     expect(draftDirty).toBe(true);
 
-    // Dirty state + confirm -> discards draft and allows navigation
+    // Dirty state + confirm -> discards draft, sets bypass, and releaseBypass resets bypass cleanly
     const confirmResult = await confirmAndPrepareContinuousApprovalNavigation({
       confirmLeave: async () => true
     });
     expect(confirmResult.allowed).toBe(true);
     expect(discard).toHaveBeenCalledTimes(1);
     expect(draftDirty).toBe(false);
+    expect(bypassFlag).toBe(true);
     confirmResult.releaseBypass();
+    expect(releaseBypassHook).toHaveBeenCalledTimes(1);
+    expect(bypassFlag).toBe(false);
 
     unregister();
   });

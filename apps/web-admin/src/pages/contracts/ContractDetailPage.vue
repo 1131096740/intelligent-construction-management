@@ -1528,7 +1528,7 @@ async function onV2SigningCompleted(completion: ContractSigningCompletion) {
   await reloadContractDetail();
   await notifyContractContinuousApprovalCompleted({
     action: completion.kind,
-    businessType: completion.kind === "archive" ? "archive" : "contract_version",
+    businessType: "contract_version",
     businessId: completion.versionId
   });
 }
@@ -1552,7 +1552,7 @@ async function onV2DualArchiveCompleted() {
   await reloadContractDetail();
   await notifyContractContinuousApprovalCompleted({
     action: "v2_dual_archive",
-    businessType: "archive",
+    businessType: "contract_version",
     businessId: versionId
   });
 }
@@ -3195,7 +3195,7 @@ async function confirmContractArchiveAction(values: { password: string }) {
     if (completed) {
       await notifyContractContinuousApprovalCompleted({
         action: "confirm_archive",
-        businessType: "archive",
+        businessType: "contract_version",
         businessId: versionId
       });
     }
@@ -3203,7 +3203,7 @@ async function confirmContractArchiveAction(values: { password: string }) {
   } catch (error) {
     const stolenCheck = await checkContractActionStolenError(error, {
       action: "confirm_archive",
-      businessType: "archive",
+      businessType: "contract_version",
       businessId: sensitiveAction.targetContractVersionId
     });
     if (stolenCheck.handledAsStolen) {
@@ -3309,7 +3309,7 @@ async function confirmFinalContractReturn(values: { reason: string }) {
     if (completed) {
       await notifyContractContinuousApprovalCompleted({
         action: "return_final_contract",
-        businessType: "archive",
+        businessType: "contract_version",
         businessId: versionId
       });
     }
@@ -3317,7 +3317,7 @@ async function confirmFinalContractReturn(values: { reason: string }) {
   } catch (error) {
     const stolenCheck = await checkContractActionStolenError(error, {
       action: "return_final_contract",
-      businessType: "archive",
+      businessType: "contract_version",
       businessId: sensitiveAction.targetContractVersionId
     });
     if (stolenCheck.handledAsStolen) {
@@ -3354,7 +3354,7 @@ async function confirmFinalContractConfirmation() {
     if (completed) {
       await notifyContractContinuousApprovalCompleted({
         action: "confirm_final_contract",
-        businessType: "archive",
+        businessType: "contract_version",
         businessId: versionId
       });
     }
@@ -3362,7 +3362,7 @@ async function confirmFinalContractConfirmation() {
   } catch (error) {
     const stolenCheck = await checkContractActionStolenError(error, {
       action: "confirm_final_contract",
-      businessType: "archive",
+      businessType: "contract_version",
       businessId: sensitiveAction.targetContractVersionId
     });
     if (stolenCheck.handledAsStolen) {

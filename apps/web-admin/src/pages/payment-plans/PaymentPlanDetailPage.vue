@@ -1091,7 +1091,7 @@ onBeforeUnmount(() => {
       >
         <JgInlineApprovalPanel
           :key="planId"
-          :reset-key="planId"
+          :reset-key="`${planId}:${refreshCounter}`"
           title="项目资金计划多人审批"
           node-label="当前待办岗位"
           next-step-hint="表内与表外明细已核对；同意将冻结您的手写签名，任意岗位驳回将整体退回制单人修改后重提。"

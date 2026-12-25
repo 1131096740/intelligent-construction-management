@@ -2209,6 +2209,9 @@ onMounted(() => {
       leaveActionConfirmVisible.value = false;
       pendingActionLeaveTarget.value = null;
       reviewForm.value = { decision: "approve", comment: "", selfReviewReason: "", confirmationPassword: "" };
+    },
+    releaseBypass: () => {
+      bypassActionLeaveGuard = false;
     }
   });
   window.addEventListener("beforeunload", handleActionBeforeUnload);
