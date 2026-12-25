@@ -109,6 +109,14 @@ const SETTLEMENT_ARCHIVED_STATUSES = new Set<string>([
   "partially_paid",
   "paid"
 ]);
+const INACTIVE_PAYMENT_REQUEST_STATUSES = new Set<string>([
+  "draft",
+  "rejected",
+  "approval_rejected",
+  "withdrawn",
+  "voided",
+  "abandoned"
+]);
 
 function normalizeOptionalQueryString(value: unknown, errorMessage: string): string | undefined {
   if (value === undefined) return undefined;
@@ -654,7 +662,7 @@ export class SettlementReadService {
       }
     });
     const activeRequests = requests.filter(
-      (request) => !["rejected", "withdrawn", "voided", "abandoned"].includes(request.status)
+      (request) => !INACTIVE_PAYMENT_REQUEST_STATUSES.has(request.status)
     );
     const requestedAmountCents = sumDbMoneyToBigInt(
       activeRequests.map((request) => {
@@ -771,7 +779,7 @@ export class SettlementReadService {
       }
     });
     for (const row of rows) {
-      if (!row?.settlementId || ["rejected", "withdrawn", "voided", "abandoned"].includes(row.status)) {
+      if (!row?.settlementId || INACTIVE_PAYMENT_REQUEST_STATUSES.has(row.status)) {
         continue;
       }
       const raw = dbMoneyToBigInt(row.requestedAmountCents, "付款申请金额");
@@ -2201,7 +2209,7 @@ export class SettlementReadService {
       ];
     }
 
-    if (status === "archive_pending" || status === "pending_archive_confirm") {
+    if (status === "pending_archive_confirm") {
       return [
         detailAction({
           key: "confirm_archive",

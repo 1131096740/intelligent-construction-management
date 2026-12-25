@@ -285,7 +285,7 @@ describe("PaymentCorrectionService capacity enforcement (#511)", () => {
   });
 
   it("still allows downward and date-only corrections when remainder was withdrawn", async () => {
-    const { service } = createFixture({
+    const { service, payment } = createFixture({
       payment: {
         approvedAmountCents: 10_000_000n,
         paidAmountCents: 6_000_000n,
@@ -304,6 +304,7 @@ describe("PaymentCorrectionService capacity enforcement (#511)", () => {
       idempotencyKey: "confirm-withdrawn-date"
     });
     expect(dateConfirmed.netPaidCents).toBe("6000000");
+    expect(payment.status).toBe("partially_paid");
 
     const down = await service.request("pay-1", "exec-1", "staff-1", {
       correctedAmountCents: "5000000",
@@ -316,8 +317,23 @@ describe("PaymentCorrectionService capacity enforcement (#511)", () => {
       idempotencyKey: "confirm-withdrawn-down"
     });
     expect(downConfirmed.netPaidCents).toBe("5000000");
+    expect(payment.status).toBe("partially_paid");
 
-    // Can restore back up to the effective ceiling (6,000,000), but NOT 6,000,001
+    // Can restore back up to the effective ceiling (6,000,000) while keeping status partially_paid,
+    // but NOT 6,000,001
+    const restore = await service.request("pay-1", "exec-1", "staff-1", {
+      correctedAmountCents: "6000000",
+      correctedPaidAt: "2026-11-02",
+      correctionReason: "恢复至撤回后上限",
+      idempotencyKey: "req-withdrawn-restore"
+    });
+    const restoreConfirmed = await service.confirm(restore.correctionId, "director-1", {
+      confirmationPassword: "secret",
+      idempotencyKey: "confirm-withdrawn-restore"
+    });
+    expect(restoreConfirmed.netPaidCents).toBe("6000000");
+    expect(payment.status).toBe("partially_paid");
+
     await expect(
       service.request("pay-1", "exec-1", "staff-1", {
         correctedAmountCents: "6000001",

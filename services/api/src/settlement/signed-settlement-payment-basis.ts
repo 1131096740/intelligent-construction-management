@@ -10,6 +10,15 @@ import { calculateSignedSettlementPaymentCapacity, settlementAmountYuanToCents }
 
 const decimal = Prisma.Decimal.clone({ precision: 50 });
 
+const INACTIVE_PAYMENT_REQUEST_STATUSES = [
+  "draft",
+  "rejected",
+  "approval_rejected",
+  "withdrawn",
+  "voided",
+  "abandoned"
+] as const;
+
 export interface ConfirmedPaymentSettlement {
   id: string;
   number: string;
@@ -136,7 +145,7 @@ export async function loadDownstreamPaymentBasis(
       where: {
         projectId,
         contractId,
-        status: { notIn: ["rejected", "withdrawn", "voided", "abandoned"] }
+        status: { notIn: [...INACTIVE_PAYMENT_REQUEST_STATUSES] }
       },
       select: {
         sourceType: true,

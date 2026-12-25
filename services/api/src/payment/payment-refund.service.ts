@@ -555,7 +555,11 @@ export class PaymentRefundService {
         const newPaidCents = netPaidAfterRefund(currentPayment.paidAmountCents, amountCents);
         if (newPaidCents < 0n) throw new BadRequestException("退款金额超过当前净已付，请刷新后重试");
         const approvedCents = currentPayment.approvedAmountCents ?? currentPayment.requestedAmountCents;
-        const newStatus = paymentStatusForNetPaid(newPaidCents, approvedCents);
+        const newStatus = paymentStatusForNetPaid(
+          newPaidCents,
+          approvedCents,
+          currentPayment.remainingWithdrawnCents
+        );
 
         let settlement: { id: string; payableAmountCents: bigint; paidAmountCents: bigint } | null = null;
         if (currentPayment.settlementId) {

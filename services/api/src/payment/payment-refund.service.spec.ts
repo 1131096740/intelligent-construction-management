@@ -26,6 +26,9 @@ function buildRefundFixture(overrides: {
     status: string;
   } | null;
   paymentPaidCents?: bigint;
+  paymentApprovedCents?: bigint;
+  paymentStatus?: string;
+  remainingWithdrawnCents?: bigint | null;
   executionAmountCents?: bigint;
   effectiveAmountCents?: bigint;
   refundedCents?: bigint;
@@ -36,6 +39,9 @@ function buildRefundFixture(overrides: {
   const executionId = "22222222-2222-4222-8222-222222222222";
   const paymentPaidCents = overrides.paymentPaidCents ?? 100_000n;
   const executionAmountCents = overrides.executionAmountCents ?? 100_000n;
+  const paymentApprovedCents = overrides.paymentApprovedCents ?? executionAmountCents;
+  const paymentStatus = overrides.paymentStatus ?? "paid";
+  const remainingWithdrawnCents = overrides.remainingWithdrawnCents ?? null;
   const effectiveAmountCents = overrides.effectiveAmountCents ?? executionAmountCents;
   const refundedCents = overrides.refundedCents ?? 0n;
 
@@ -102,20 +108,22 @@ function buildRefundFixture(overrides: {
         contractId: "con-1",
         contractVersionId: "ver-1",
         settlementId: null,
-        status: "paid",
-        requestedAmountCents: executionAmountCents,
-        approvedAmountCents: executionAmountCents,
-        paidAmountCents: paymentPaidCents
+        status: paymentStatus,
+        requestedAmountCents: paymentApprovedCents,
+        approvedAmountCents: paymentApprovedCents,
+        paidAmountCents: paymentPaidCents,
+        remainingWithdrawnCents
       }),
       findUniqueOrThrow: jest.fn().mockResolvedValue({
         id: "pay-1",
         code: "FK-001",
         projectId: "proj-1",
         settlementId: null,
-        status: "paid",
-        requestedAmountCents: executionAmountCents,
-        approvedAmountCents: executionAmountCents,
-        paidAmountCents: paymentPaidCents
+        status: paymentStatus,
+        requestedAmountCents: paymentApprovedCents,
+        approvedAmountCents: paymentApprovedCents,
+        paidAmountCents: paymentPaidCents,
+        remainingWithdrawnCents
       }),
       update: jest.fn().mockResolvedValue({})
     },
@@ -518,5 +526,45 @@ describe("PaymentRefundService authority, offset cash cap & capability", () => {
         idempotencyKey: "refund-linked-blocked-1"
       })
     ).rejects.toThrow("低于已占用本金归还额度");
+  });
+
+  it("sets partially_paid on partial refund and approved_pending_payment on full refund when remainingWithdrawnCents > 0", async () => {
+    const partialFixture = buildRefundFixture({
+      roles: ["finance_staff"],
+      paymentApprovedCents: 100_000n,
+      paymentPaidCents: 40_000n,
+      paymentStatus: "partially_paid",
+      remainingWithdrawnCents: 60_000n,
+      executionAmountCents: 40_000n
+    });
+    await partialFixture.service.recordRefund("pay-1", partialFixture.executionId, "actor-1", {
+      amountCents: "10000",
+      receivedAt: "2026-11-15",
+      reason: "余款撤回后部分退款",
+      idempotencyKey: "refund-p1"
+    });
+    expect(partialFixture.tx.paymentRequest.update).toHaveBeenCalledWith({
+      where: { id: "pay-1" },
+      data: { paidAmountCents: 30_000n, status: "partially_paid" }
+    });
+
+    const fullFixture = buildRefundFixture({
+      roles: ["finance_staff"],
+      paymentApprovedCents: 100_000n,
+      paymentPaidCents: 40_000n,
+      paymentStatus: "partially_paid",
+      remainingWithdrawnCents: 60_000n,
+      executionAmountCents: 40_000n
+    });
+    await fullFixture.service.recordRefund("pay-1", fullFixture.executionId, "actor-1", {
+      amountCents: "40000",
+      receivedAt: "2026-11-15",
+      reason: "余款撤回后全额退款",
+      idempotencyKey: "refund-p2"
+    });
+    expect(fullFixture.tx.paymentRequest.update).toHaveBeenCalledWith({
+      where: { id: "pay-1" },
+      data: { paidAmountCents: 0n, status: "approved_pending_payment" }
+    });
   });
 });

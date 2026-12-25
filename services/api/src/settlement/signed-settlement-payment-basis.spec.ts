@@ -155,7 +155,16 @@ describe("signed settlement payment basis", () => {
     expect(paymentRequestFindMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
-          status: { notIn: ["rejected", "withdrawn", "voided", "abandoned"] }
+          status: {
+            notIn: [
+              "draft",
+              "rejected",
+              "approval_rejected",
+              "withdrawn",
+              "voided",
+              "abandoned"
+            ]
+          }
         }),
         select: expect.objectContaining({ remainingWithdrawnCents: true })
       })
@@ -221,6 +230,39 @@ describe("signed settlement payment basis", () => {
       outstandingYuan: "0.0000",
       unoccupiedYuan: "700.0000",
       wholeCentLimit: "70000",
+      suspended: false
+    });
+  });
+
+  it("never counts approval_rejected or draft payment requests as outstanding occupancy", () => {
+    const result = signedSettlementPaymentBalance({
+      confirmedYuan: "100.0000",
+      recordedPaidCents: 0n,
+      proxyPaidCents: 0n,
+      historicalOutstandingCents: 0n,
+      requests: [
+        {
+          sourceType: "signed_settlement",
+          status: "approval_rejected",
+          requestedAmountCents: 10_000n,
+          approvedAmountCents: null,
+          paidAmountCents: 0n
+        },
+        {
+          sourceType: "signed_settlement",
+          status: "draft",
+          requestedAmountCents: 5_000n,
+          approvedAmountCents: null,
+          paidAmountCents: 0n
+        }
+      ]
+    });
+
+    expect(result).toMatchObject({
+      recordedPaidYuan: "0.0000",
+      outstandingYuan: "0.0000",
+      unoccupiedYuan: "100.0000",
+      wholeCentLimit: "10000",
       suspended: false
     });
   });

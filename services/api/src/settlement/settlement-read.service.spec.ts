@@ -1913,4 +1913,131 @@ describe("SettlementReadService", () => {
     expect(detail.meta).toContainEqual({ label: "经办人", value: "李结算" });
     expect(detail.meta.some((m) => m.label === "责任部门" && m.value === "合同部")).toBe(false);
   });
+
+  it("excludes approval_rejected and draft payment requests from settlement requested occupancy and payableBalanceState", async () => {
+    const prisma = {
+      paymentRequest: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "pr-rejected",
+            settlementId: "set-1",
+            status: "approval_rejected",
+            paymentTermsStageId: null,
+            requestedAmountCents: 100_000n,
+            paidAmountCents: 0n,
+            remainingWithdrawnCents: null
+          },
+          {
+            id: "pr-draft",
+            settlementId: "set-1",
+            status: "draft",
+            paymentTermsStageId: null,
+            requestedAmountCents: 50_000n,
+            paidAmountCents: 0n,
+            remainingWithdrawnCents: null
+          },
+          {
+            id: "pr-legacy-rejected",
+            settlementId: "set-1",
+            status: "rejected",
+            paymentTermsStageId: null,
+            requestedAmountCents: 20_000n,
+            paidAmountCents: 0n,
+            remainingWithdrawnCents: null
+          },
+          {
+            id: "pr-withdrawn",
+            settlementId: "set-1",
+            status: "withdrawn",
+            paymentTermsStageId: null,
+            requestedAmountCents: 20_000n,
+            paidAmountCents: 0n,
+            remainingWithdrawnCents: null
+          },
+          {
+            id: "pr-voided",
+            settlementId: "set-1",
+            status: "voided",
+            paymentTermsStageId: null,
+            requestedAmountCents: 20_000n,
+            paidAmountCents: 0n,
+            remainingWithdrawnCents: null
+          },
+          {
+            id: "pr-abandoned",
+            settlementId: "set-1",
+            status: "abandoned",
+            paymentTermsStageId: null,
+            requestedAmountCents: 20_000n,
+            paidAmountCents: 0n,
+            remainingWithdrawnCents: null
+          },
+          {
+            id: "pr-active",
+            settlementId: "set-1",
+            status: "approval_pending",
+            paymentTermsStageId: null,
+            requestedAmountCents: 30_000n,
+            paidAmountCents: 0n,
+            remainingWithdrawnCents: null
+          }
+        ])
+      }
+    };
+    const service = new SettlementReadService(prisma as never) as unknown as {
+      paymentActivityForSettlement(settlementId: string): Promise<{
+        requestedAmountCents: bigint;
+        paidAmountCents: bigint;
+        activeRequestCount: number;
+        activeRequests: Array<{ id: string; status: string }>;
+      }>;
+      requestedAmountBySettlementIds(settlementIds: readonly string[]): Promise<Map<string, bigint>>;
+      payableBalanceState(
+        settlement: { status: string; payableAmountCents?: bigint | null },
+        requestedAmountCents?: bigint
+      ): string;
+    };
+
+    const summary = await service.paymentActivityForSettlement("set-1");
+    expect(summary.requestedAmountCents).toBe(30_000n);
+    expect(summary.activeRequestCount).toBe(1);
+    expect(summary.activeRequests.map((r) => r.id)).toEqual(["pr-active"]);
+
+    const bySettlement = await service.requestedAmountBySettlementIds(["set-1"]);
+    expect(bySettlement.get("set-1")).toBe(30_000n);
+    expect(
+      service.payableBalanceState(
+        { status: "effective", payableAmountCents: 100_000n },
+        bySettlement.get("set-1")
+      )
+    ).toBe("available");
+  });
+
+  it("exposes confirm_archive only for pending_archive_confirm and never for dead legacy archive_pending", () => {
+    const service = new SettlementReadService({} as never) as unknown as {
+      settlementActions(
+        status: string,
+        roleKeys: string[],
+        archiveFiles: []
+      ): Array<{ key: string; enabled: boolean }>;
+    };
+
+    const pendingConfirmActions = service.settlementActions(
+      "pending_archive_confirm",
+      ["contract_director"],
+      []
+    );
+    expect(
+      pendingConfirmActions.find((action) => action.key === "confirm_archive")?.enabled
+    ).toBe(true);
+
+    const legacyArchivePendingActions = service.settlementActions(
+      "archive_pending",
+      ["contract_director"],
+      []
+    );
+    expect(
+      legacyArchivePendingActions.find((action) => action.key === "confirm_archive")
+    ).toBeUndefined();
+  });
 });
