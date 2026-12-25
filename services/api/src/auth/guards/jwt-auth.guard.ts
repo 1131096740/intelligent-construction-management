@@ -128,7 +128,7 @@ export class JwtAuthGuard implements CanActivate {
       return false;
     }
 
-    const repo = this.prisma.authRateLimit;
+    const repo = this.prisma.authSecurityMarker;
     if (!repo) {
       return false;
     }
@@ -138,9 +138,15 @@ export class JwtAuthGuard implements CanActivate {
     const revokeOthersKey = userRevokeOthersKey(userId);
     const keys = [rotatedKey, revokedKey, revokeOthersKey];
 
-    let rows: Array<{ key: string; expiresAt: Date }> = [];
+    let rows: Array<{ key: string; expiresAt: Date; invalidatedAt?: Date | null }> = [];
     if (typeof repo.findMany === "function") {
-      rows = await repo.findMany({ where: { key: { in: keys } } });
+      rows = await repo.findMany({
+        where: {
+          key: { in: keys },
+          invalidatedAt: null,
+          expiresAt: { gt: now }
+        }
+      });
     } else if (typeof repo.findUnique === "function") {
       const results = await Promise.all(keys.map((key) => repo.findUnique({ where: { key } })));
       rows = results.filter((row): row is NonNullable<typeof row> => Boolean(row));
@@ -148,14 +154,15 @@ export class JwtAuthGuard implements CanActivate {
       return false;
     }
 
-    const byKey = new Map(rows.map((row) => [row.key, row]));
+    const activeRows = rows.filter((row) => !row.invalidatedAt && row.expiresAt > now);
+    const byKey = new Map(activeRows.map((row) => [row.key, row]));
     const revokedRow = byKey.get(revokedKey);
-    if (revokedRow && revokedRow.expiresAt > now) {
+    if (revokedRow) {
       return false;
     }
 
     const revokeOthersRow = byKey.get(revokeOthersKey);
-    if (revokeOthersRow && revokeOthersRow.expiresAt > now) {
+    if (revokeOthersRow) {
       const revokedOthersAtMs = revokeOthersRow.expiresAt.getTime() - USER_REVOKE_OTHERS_TTL_MS;
       if (revokedAt.getTime() <= revokedOthersAtMs) {
         return false;
@@ -163,7 +170,7 @@ export class JwtAuthGuard implements CanActivate {
     }
 
     const rotatedRow = byKey.get(rotatedKey);
-    return Boolean(rotatedRow && rotatedRow.expiresAt > now);
+    return Boolean(rotatedRow);
   }
 
   private extractToken(request: AuthenticatedRequest) {
