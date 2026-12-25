@@ -147,9 +147,10 @@ describe("responsive layout foundation", () => {
     expect(takeover).toContain(
       "top: calc(var(--jg-layout-header-height) + var(--jg-layout-continuous-bar-offset, 0px)); z-index: var(--jg-z-summary-bar);"
     );
-    for (const page of [auditPage, orgPage, companyPage]) {
+    for (const page of [auditPage, companyPage]) {
       expect(page).toContain("z-index: var(--jg-z-summary-bar);");
     }
+    expect(orgPage).toMatch(/<t-popup[\s\S]*?入职与安全说明[\s\S]*?<\/t-popup>/u);
 
     // Counterparty statement dialog attaches to body and exposes visible class for print stylesheet
     expect(statementDialog).toContain('attach="body"');

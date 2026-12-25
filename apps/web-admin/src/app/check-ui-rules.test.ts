@@ -121,7 +121,7 @@ describe("check-ui-rules.mjs 硬门禁与存量棘轮验证", () => {
     fs.mkdirSync(path.join(srcDir, "components"), { recursive: true });
     fs.writeFileSync(
       path.join(srcDir, "app/AdminLayout.vue"),
-      '<template><t-drawer :visible="true" /></template>',
+      '<template><t-drawer attach="body" :visible="true" /></template>',
       "utf8"
     );
     fs.writeFileSync(
