@@ -2481,8 +2481,7 @@ function buildValidatedDraftPayload() {
   try {
     cents = yuanTextToCentsText(draftForm.requestedAmountYuan.trim());
   } catch (error) {
-    draftValidationError.value =
-      error instanceof Error ? error.message : "请输入有效的申请金额";
+    draftValidationError.value = formatUnknownApiError(error, "请输入有效的申请金额");
     return null;
   }
   if (!cents || BigInt(cents) <= 0n) {

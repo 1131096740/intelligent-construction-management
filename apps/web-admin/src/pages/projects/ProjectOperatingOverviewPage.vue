@@ -2305,8 +2305,7 @@ function openOwnerSettlementConfirm() {
         allowNegative: true
       });
     } catch (error) {
-      ownerSettlementError.value =
-        error instanceof Error ? error.message : "请填写正确的非零结算金额。";
+      ownerSettlementError.value = formatUnknownApiError(error, "请填写正确的非零结算金额。");
       return;
     }
     if (!ownerName || !settledAt || !file || !amountYuan || amountYuan === "0.0000") {
