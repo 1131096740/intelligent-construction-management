@@ -26,10 +26,10 @@ import {
   type ConfirmedRegistrationSnapshot,
   type LineageBatchEdge
 } from "../fund-account/fund-source-batch-occupancy";
+import type { SixStateReviewStatus } from "../common/six-state-review-lifecycle";
 import type {
   OutboundLoanAddOpeningTreatment,
   OutboundLoanDeductOpeningTreatment,
-  OutboundLoanFiveState,
   OutboundLoanSourceAllocationDto,
   OutboundLoanStatus
 } from "./outbound-loan.dto";
@@ -64,7 +64,7 @@ export const OUTBOUND_LOAN_REVERSE_ROLES: readonly RoleKey[] = [
 ];
 
 export const OUTBOUND_LOAN_DUAL_TRACK_STATUS_LABELS: Readonly<
-  Record<OutboundLoanFiveState, string>
+  Record<SixStateReviewStatus, string>
 > = {
   draft: "草稿",
   ...FUND_RECEIPT_STATUS_LABELS

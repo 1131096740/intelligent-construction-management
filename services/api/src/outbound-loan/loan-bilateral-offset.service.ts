@@ -4,6 +4,13 @@ import {
   withDraftOwnerOnlyWhere
 } from "../common/draft-visibility";
 import {
+  CLEARED_SIX_STATE_RETURN_FIELDS,
+  canSixStateReviewTransition,
+  initialSixStateReviewStatus,
+  isSixStateReviewStatus,
+  sixStateReviewStateAfterAction
+} from "../common/six-state-review-lifecycle";
+import {
   chinaDateOnly,
   parseOutboundLoanCounterpartyKey,
   requiredPastChinaDate,
@@ -61,7 +68,6 @@ import {
   loadAllOutboundLoanRollingData,
   loadSingleOutboundLoanRollingSnapshot
 } from "./outbound-loan-rolling-ledger";
-import type { OutboundLoanFiveState } from "./outbound-loan.dto";
 
 type Tx = Prisma.TransactionClient;
 
@@ -448,7 +454,7 @@ export class LoanBilateralOffsetService {
             data: {
               id,
               code,
-              status: isFinanceDirector ? "confirmed" : "pending_review",
+              status: initialSixStateReviewStatus({ directConfirm: isFinanceDirector }),
               revision: 1,
               counterpartyKey,
               counterpartyKind: parsedKey.borrowerKind,
@@ -558,9 +564,11 @@ export class LoanBilateralOffsetService {
           if (existing.revision !== input.expectedRevision) {
             throw new ConflictException("双向互抵单据版本已变化，请刷新后再复核");
           }
-          if (existing.status !== "pending_review") {
-            throw new ConflictException("仅待复核状态的双向互抵单据可以复核确认");
-          }
+          const nextStatus = sixStateReviewStateAfterAction(
+            existing.status,
+            "confirm",
+            "仅待复核状态的双向互抵单据可以复核确认"
+          );
 
           await this.auth.confirmPassword(actorId, confirmationPassword, tx);
 
@@ -576,7 +584,7 @@ export class LoanBilateralOffsetService {
           const updated = await tx.loanBilateralOffsetRecord.update({
             where: { id: existing.id },
             data: {
-              status: "confirmed",
+              status: nextStatus,
               confirmedAt: now,
               confirmedByUserId: actorId,
               reviewNote
@@ -651,14 +659,16 @@ export class LoanBilateralOffsetService {
           if (existing.revision !== input.expectedRevision) {
             throw new ConflictException("双向互抵单据版本已变化，请刷新后再操作");
           }
-          if (existing.status !== "pending_review") {
-            throw new ConflictException("仅待复核状态的双向互抵单据可以退回修改");
-          }
+          const nextStatus = sixStateReviewStateAfterAction(
+            existing.status,
+            "return",
+            "仅待复核状态的双向互抵单据可以退回修改"
+          );
 
           const updated = await tx.loanBilateralOffsetRecord.update({
             where: { id: existing.id },
             data: {
-              status: "returned",
+              status: nextStatus,
               returnedAt: new Date(),
               returnedByUserId: actorId,
               returnReason
@@ -722,12 +732,11 @@ export class LoanBilateralOffsetService {
           if (existing.createdByUserId !== actorId) {
             throw new ForbiddenException("仅原提交经办人可撤回待复核的双向互抵单据");
           }
-          if (existing.status === "confirmed") {
-            throw new ConflictException("该双向互抵单据已复核生效，不可撤回");
-          }
-          if (existing.status !== "pending_review") {
-            throw new ConflictException("仅待复核状态的双向互抵单据可以撤回");
-          }
+          const nextStatus = sixStateReviewStateAfterAction(existing.status, "withdraw", (state) =>
+            state === "confirmed"
+              ? "该双向互抵单据已复核生效，不可撤回"
+              : "仅待复核状态的双向互抵单据可以撤回"
+          );
           if (existing.revision !== input.expectedRevision) {
             throw new ConflictException("双向互抵单据版本已变化，请刷新后再撤回");
           }
@@ -735,7 +744,7 @@ export class LoanBilateralOffsetService {
           const updated = await tx.loanBilateralOffsetRecord.update({
             where: { id: existing.id },
             data: {
-              status: "draft"
+              status: nextStatus
             },
             include: DETAIL_INCLUDE
           });
@@ -750,7 +759,7 @@ export class LoanBilateralOffsetService {
               revision: updated.revision,
               counterpartyKey: updated.counterpartyKey,
               previousStatus: existing.status,
-              nextStatus: "draft",
+              nextStatus,
               reason
             }
           });
@@ -820,9 +829,11 @@ export class LoanBilateralOffsetService {
           if (existing.createdByUserId !== actorId) {
             throw new ForbiddenException("仅原提交经办人可编辑双向互抵草稿");
           }
-          if (existing.status !== "draft") {
-            throw new ConflictException("仅草稿状态的双向互抵单据支持直接保存草稿");
-          }
+          const nextStatus = sixStateReviewStateAfterAction(
+            existing.status,
+            "edit_draft",
+            "仅草稿状态的双向互抵单据支持直接保存草稿"
+          );
           if (existing.revision !== input.expectedRevision) {
             throw new ConflictException("双向互抵单据版本已变化，请刷新后再保存");
           }
@@ -866,7 +877,7 @@ export class LoanBilateralOffsetService {
           const updated = await tx.loanBilateralOffsetRecord.update({
             where: { id: existing.id },
             data: {
-              status: "draft",
+              status: nextStatus,
               revision: nextRevision,
               counterpartyKey: nextCounterpartyKey,
               counterpartyKind: parsedKey.borrowerKind,
@@ -958,9 +969,11 @@ export class LoanBilateralOffsetService {
           if (existing.revision !== input.expectedRevision) {
             throw new ConflictException("双向互抵单据版本已变化，请刷新后再提交");
           }
-          if (!["draft", "returned"].includes(existing.status)) {
-            throw new ConflictException("仅草稿或已退回状态的双向互抵单据可以修改重提");
-          }
+          const nextStatus = sixStateReviewStateAfterAction(
+            existing.status,
+            "resubmit",
+            "仅草稿或已退回状态的双向互抵单据可以修改重提"
+          );
           if (existing.createdByUserId !== actorId) {
             throw new ForbiddenException("仅原提交经办人可修改重提该双向互抵单据");
           }
@@ -1001,7 +1014,7 @@ export class LoanBilateralOffsetService {
           const updated = await tx.loanBilateralOffsetRecord.update({
             where: { id: existing.id },
             data: {
-              status: "pending_review",
+              status: nextStatus,
               revision: existing.revision + 1,
               counterpartyKey: nextCounterpartyKey,
               counterpartyKind: parsedKey.borrowerKind,
@@ -1012,9 +1025,7 @@ export class LoanBilateralOffsetService {
               basisText,
               note,
               evidenceFileId,
-              returnedAt: null,
-              returnedByUserId: null,
-              returnReason: null,
+              ...CLEARED_SIX_STATE_RETURN_FIELDS,
               payloadFingerprint
             },
             include: DETAIL_INCLUDE
@@ -1075,9 +1086,11 @@ export class LoanBilateralOffsetService {
           if (existing.revision !== input.expectedRevision) {
             throw new ConflictException("双向互抵单据版本已变化，请刷新后再操作");
           }
-          if (!["draft", "returned"].includes(existing.status)) {
-            throw new ConflictException("仅草稿或已退回状态的双向互抵单据可以作废放弃");
-          }
+          const nextStatus = sixStateReviewStateAfterAction(
+            existing.status,
+            "cancel",
+            "仅草稿或已退回状态的双向互抵单据可以作废放弃"
+          );
           if (existing.status === "draft") {
             if (existing.createdByUserId !== actorId) {
               throw new ForbiddenException("仅原经办人可放弃双向互抵草稿");
@@ -1094,7 +1107,7 @@ export class LoanBilateralOffsetService {
           const updated = await tx.loanBilateralOffsetRecord.update({
             where: { id: existing.id },
             data: {
-              status: "cancelled",
+              status: nextStatus,
               cancelledAt: new Date(),
               cancelledByUserId: actorId,
               cancelReason
@@ -1184,12 +1197,14 @@ export class LoanBilateralOffsetService {
             where: { id },
             include: DETAIL_INCLUDE
           });
-          if (existing.status === "reversed" || existing.reversedAt !== null) {
+          if (existing.reversedAt !== null) {
             throw new ConflictException("该笔双向互抵记录已冲销，请勿重复操作");
           }
-          if (existing.status !== "confirmed") {
-            throw new ConflictException("仅已生效状态的双向互抵记录可以冲销");
-          }
+          const nextStatus = sixStateReviewStateAfterAction(existing.status, "reverse", (state) =>
+            state === "reversed"
+              ? "该笔双向互抵记录已冲销，请勿重复操作"
+              : "仅已生效状态的双向互抵记录可以冲销"
+          );
           if (existing.revision !== input.expectedRevision) {
             throw new ConflictException("双向互抵单据版本已变化，请刷新后再冲销");
           }
@@ -1238,7 +1253,7 @@ export class LoanBilateralOffsetService {
           const updated = await tx.loanBilateralOffsetRecord.update({
             where: { id: existing.id },
             data: {
-              status: "reversed",
+              status: nextStatus,
               reversedAt: new Date(),
               reversedByUserId: actorId,
               reversalReason: reason,
@@ -1369,7 +1384,7 @@ export class LoanBilateralOffsetService {
     actorId: string,
     roles: readonly RoleKey[]
   ) {
-    const status = row.status as OutboundLoanFiveState;
+    const status = row.status;
     const isFinanceDirector = roles.includes("finance_director");
     const isCreator = row.createdByUserId === actorId;
 
@@ -1377,7 +1392,9 @@ export class LoanBilateralOffsetService {
       id: row.id,
       code: row.code,
       status,
-      statusLabel: OUTBOUND_LOAN_DUAL_TRACK_STATUS_LABELS[status] ?? status,
+      statusLabel: isSixStateReviewStatus(status)
+        ? OUTBOUND_LOAN_DUAL_TRACK_STATUS_LABELS[status]
+        : status,
       revision: row.revision,
       counterpartyKey: row.counterpartyKey,
       counterpartyKind: row.counterpartyKind,
@@ -1405,15 +1422,19 @@ export class LoanBilateralOffsetService {
       reversalReason: row.reversalReason,
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
-      canConfirm: status === "pending_review" && isFinanceDirector,
-      canReturn: status === "pending_review" && isFinanceDirector,
-      canWithdraw: status === "pending_review" && isCreator,
-      canEditDraft: status === "draft" && isCreator,
-      canResubmit: (status === "draft" || status === "returned") && isCreator,
+      canConfirm: canSixStateReviewTransition(status, "confirm") && isFinanceDirector,
+      canReturn: canSixStateReviewTransition(status, "return") && isFinanceDirector,
+      canWithdraw: canSixStateReviewTransition(status, "withdraw") && isCreator,
+      canEditDraft: canSixStateReviewTransition(status, "edit_draft") && isCreator,
+      canResubmit: canSixStateReviewTransition(status, "resubmit") && isCreator,
       canCancel:
-        (status === "draft" && isCreator) ||
-        (status === "returned" && (isCreator || isFinanceDirector)),
-      canReverse: status === "confirmed" && row.reversedAt === null && isFinanceDirector
+        canSixStateReviewTransition(status, "cancel") &&
+        ((status === "draft" && isCreator) ||
+          (status === "returned" && (isCreator || isFinanceDirector))),
+      canReverse:
+        canSixStateReviewTransition(status, "reverse") &&
+        row.reversedAt === null &&
+        isFinanceDirector
     };
   }
 }

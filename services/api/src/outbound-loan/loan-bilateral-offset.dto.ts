@@ -11,9 +11,9 @@ import {
   MinLength
 } from "class-validator";
 import {
-  OUTBOUND_LOAN_FIVE_STATE_LIST,
-  type OutboundLoanFiveState
-} from "./outbound-loan.dto";
+  SIX_STATE_REVIEW_STATUSES,
+  type SixStateReviewStatus
+} from "../common/six-state-review-lifecycle";
 
 const UUID_OR_ID_MAX = 128;
 
@@ -180,8 +180,8 @@ export class ReverseLoanBilateralOffsetDto {
 
 export class ListLoanBilateralOffsetsQueryDto {
   @IsOptional()
-  @IsIn(OUTBOUND_LOAN_FIVE_STATE_LIST)
-  status?: OutboundLoanFiveState;
+  @IsIn(SIX_STATE_REVIEW_STATUSES)
+  status?: SixStateReviewStatus;
 
   @IsOptional()
   @IsString()
