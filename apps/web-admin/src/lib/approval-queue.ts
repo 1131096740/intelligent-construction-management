@@ -112,10 +112,25 @@ export function notifyApprovalSessionExpired(): void {
   }
 }
 
+export const APPROVAL_DOWNLOAD_ACTIVITY_EVENT = "jg-approval-download-activity";
+
 export function onApprovalDownloadActivity(listener: () => void): () => void {
   downloadActivityListeners.add(listener);
+  const onWindowEvent = () => {
+    try {
+      listener();
+    } catch {
+      // Keep download helpers isolated from UI listeners.
+    }
+  };
+  if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+    window.addEventListener(APPROVAL_DOWNLOAD_ACTIVITY_EVENT, onWindowEvent);
+  }
   return () => {
     downloadActivityListeners.delete(listener);
+    if (typeof window !== "undefined" && typeof window.removeEventListener === "function") {
+      window.removeEventListener(APPROVAL_DOWNLOAD_ACTIVITY_EVENT, onWindowEvent);
+    }
   };
 }
 

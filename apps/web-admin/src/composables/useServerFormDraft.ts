@@ -41,14 +41,13 @@ export { stripSensitiveDraftFields };
 
 async function createUserFormDraftWithCapability(
   input: CreateUserFormDraftInput,
-  shouldAbort?: () => boolean
+  shouldAbort: () => boolean
 ): Promise<UserFormDraftDetail | null> {
-  if (shouldAbort?.()) return null;
   const capability = await listUserFormDrafts({ formKey: input.formKey });
-  if (shouldAbort?.()) return null;
   const operationAllowed = capability.availableActions.includes("create_draft");
   if (!operationAllowed) throw new Error("当前账号无权保存草稿");
-  if (shouldAbort?.()) return null;
+  const saveAborted = shouldAbort();
+  if (saveAborted) return null;
   return createUserFormDraft(input);
 }
 
@@ -56,14 +55,13 @@ async function updateUserFormDraftWithCapability(
   formKey: UserFormDraftFormKey,
   id: string,
   input: UpdateUserFormDraftInput,
-  shouldAbort?: () => boolean
+  shouldAbort: () => boolean
 ): Promise<UserFormDraftDetail | null> {
-  if (shouldAbort?.()) return null;
   const capability = await listUserFormDrafts({ formKey });
-  if (shouldAbort?.()) return null;
   const operationAllowed = capability.availableActions.includes("update_draft");
   if (!operationAllowed) throw new Error("当前账号无权更新草稿");
-  if (shouldAbort?.()) return null;
+  const saveAborted = shouldAbort();
+  if (saveAborted) return null;
   return updateUserFormDraft(id, input);
 }
 
