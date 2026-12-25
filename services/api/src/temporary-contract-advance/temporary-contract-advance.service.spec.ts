@@ -941,4 +941,351 @@ describe("TemporaryContractAdvanceService registered fund account linkage (P0-4)
     const openResult = await listService.list("u-1", { view: "open_unsettled" });
     expect(openResult.items.map((item) => item.id)).toEqual(["adv-open"]);
   });
+
+  it("rejects binding temporary advance to #682 Option A upward, v2 changed historical upward, and bridged change_supplement carrier", async () => {
+    const buildBindFixture = (input: {
+      contract: Record<string, unknown>;
+      version: Record<string, unknown>;
+      takeovers?: Array<{ contractId: string; contractVersionId: string }>;
+      rootVersions?: Array<{ id: string; draftData: unknown }>;
+    }) => {
+      const fixture = createFundLinkageFixture({
+        advanceStatus: "paid_open",
+        paidAmountCents: 80_000n,
+        globalRoleKeys: ["contract_director"]
+      });
+      const baseAdvance = {
+        id: "adv-1",
+        code: "ZFK-2026-001",
+        projectId: "proj-1",
+        status: "paid_open",
+        requestedAmountCents: 80_000n,
+        approvedAmountCents: 80_000n,
+        paidAmountCents: 80_000n,
+        convertedAmountCents: 0n,
+        refundedAmountCents: 0n,
+        expenseConvertedAmountCents: 0n,
+        payerCompanyEntityId: "comp-1",
+        payerCompanyNameSnapshot: "甲建工公司",
+        payeeBusinessPartyId: "bp-1",
+        payeeCreditCodeSnapshot: "910000000000000001",
+        payeeNameSnapshot: "宏达建材有限公司",
+        payeeNormalizedName: "宏达建材有限公司",
+        expectedSignDate: new Date("2026-12-30T00:00:00.000Z"),
+        updatedAt: fixture.now
+      };
+      fixture.tx.temporaryContractAdvance.findUnique.mockResolvedValue(baseAdvance);
+      fixture.tx.temporaryContractAdvance.findUniqueOrThrow.mockResolvedValue(baseAdvance);
+      Object.assign(fixture.tx, {
+        $executeRaw: jest.fn().mockResolvedValue(1),
+        contract: { findUnique: jest.fn().mockResolvedValue(input.contract) },
+        contractVersion: {
+          findUnique: jest.fn().mockResolvedValue(input.version),
+          findMany: jest.fn().mockResolvedValue(input.rootVersions ?? [])
+        },
+        contractTakeover: {
+          findMany: jest.fn().mockResolvedValue(input.takeovers ?? [])
+        },
+        temporaryContractAdvanceContractConversion: {
+          findUnique: jest.fn().mockResolvedValue(null),
+          create: jest.fn()
+        },
+        temporaryContractAdvanceExpenseConversion: {
+          findMany: jest.fn().mockResolvedValue([]),
+          aggregate: jest.fn().mockResolvedValue({ _sum: { amountCents: 0n } })
+        }
+      });
+      return fixture;
+    };
+
+    // 1. #682 Option A historical upward contract
+    const optAFixture = buildBindFixture({
+      contract: {
+        id: "c-up-a",
+        projectId: "proj-1",
+        code: "HT-UP-A",
+        name: "历史对上总包合同",
+        counterparty: "宏达建材有限公司",
+        contractTypeKey: "construction_general",
+        voidedAt: null
+      },
+      version: {
+        id: "cv-up-a",
+        contractId: "c-up-a",
+        status: "effective",
+        signingSubjectType: "our_company",
+        companyEntityIdSnapshot: "comp-1",
+        draftData: {
+          historicalTakeover: true,
+          relationship: "upward",
+          historicalUpwardAuthority: { companyEntityId: "comp-1" }
+        }
+      }
+    });
+    await expect(
+      optAFixture.service.bindToContract("adv-1", "actor-1", {
+        idempotencyKey: "11111111-1111-4111-8111-111111111111",
+        contractId: "c-up-a",
+        contractVersionId: "cv-up-a",
+        amountCents: "50000",
+        expectedUpdatedAt: optAFixture.now.toISOString()
+      } as never)
+    ).rejects.toThrow("对上合同");
+
+    // 2. v2 changed historical upward contract (wiped draftData on v2, upward flag on v1 takeover root)
+    const v2Fixture = buildBindFixture({
+      contract: {
+        id: "c-up-v2",
+        projectId: "proj-1",
+        code: "HT-UP-V2",
+        name: "变更后历史对上合同",
+        counterparty: "宏达建材有限公司",
+        contractTypeKey: "construction_general",
+        voidedAt: null
+      },
+      version: {
+        id: "cv-up-v2",
+        contractId: "c-up-v2",
+        versionNo: 2,
+        status: "effective",
+        signingSubjectType: "our_company",
+        companyEntityIdSnapshot: "comp-1",
+        draftData: {}
+      },
+      takeovers: [{ contractId: "c-up-v2", contractVersionId: "cv-up-v1" }],
+      rootVersions: [
+        {
+          id: "cv-up-v1",
+          draftData: {
+            historicalTakeover: true,
+            relationship: "upward",
+            historicalUpwardAuthority: { companyEntityId: "comp-1" }
+          }
+        }
+      ]
+    });
+    await expect(
+      v2Fixture.service.bindToContract("adv-1", "actor-1", {
+        idempotencyKey: "22222222-2222-4222-8222-222222222222",
+        contractId: "c-up-v2",
+        contractVersionId: "cv-up-v2",
+        amountCents: "50000",
+        expectedUpdatedAt: v2Fixture.now.toISOString()
+      } as never)
+    ).rejects.toThrow("对上合同");
+
+    // 3. Bridged change_supplement carrier
+    const bridgedFixture = buildBindFixture({
+      contract: {
+        id: "c-bridged",
+        projectId: "proj-1",
+        code: "HT-BC-1",
+        name: "已并入原合同补充协议",
+        counterparty: "宏达建材有限公司",
+        contractTypeKey: "change_supplement",
+        voidedAt: null
+      },
+      version: {
+        id: "cv-bridged",
+        contractId: "c-bridged",
+        status: "effective",
+        signingSubjectType: "our_company",
+        companyEntityIdSnapshot: "comp-1",
+        draftData: {
+          simpleOriginalContractConvergence: {
+            originalContractId: "c-valid",
+            originalVersionId: "cv-valid",
+            signedChangeId: "chg-1"
+          }
+        }
+      }
+    });
+    await expect(
+      bridgedFixture.service.bindToContract("adv-1", "actor-1", {
+        idempotencyKey: "33333333-3333-4333-8333-333333333333",
+        contractId: "c-bridged",
+        contractVersionId: "cv-bridged",
+        amountCents: "50000",
+        expectedUpdatedAt: bridgedFixture.now.toISOString()
+      } as never)
+    ).rejects.toThrow("变更补充协议载体");
+  });
+
+  it("filters out #682 Option A upward, v2 changed historical upward, and bridged change_supplement carrier from bindable contract candidates", async () => {
+    const versionFindMany = jest.fn(async (args: { where?: { id?: { in?: string[] } } }) => {
+      if (args?.where?.id?.in) {
+        return [
+          {
+            id: "cv-up-v1",
+            draftData: {
+              historicalTakeover: true,
+              relationship: "upward",
+              historicalUpwardAuthority: { companyEntityId: "comp-1" }
+            }
+          }
+        ];
+      }
+      return [
+        {
+          id: "cv-valid",
+          contractId: "c-valid",
+          versionNo: 1,
+          status: "effective",
+          signingSubjectType: "our_company",
+          draftData: {},
+          changeType: null,
+          templateSnapshot: null,
+          amountCents: 200_000_00n,
+          amountYuan: null,
+          amountLimitType: "capped",
+          settlementMode: "progress",
+          companyEntityIdSnapshot: "comp-1",
+          companyEntityNameSnapshot: "甲建工公司"
+        },
+        {
+          id: "cv-up-a",
+          contractId: "c-up-a",
+          versionNo: 1,
+          status: "effective",
+          signingSubjectType: "our_company",
+          draftData: {
+            historicalTakeover: true,
+            relationship: "upward",
+            historicalUpwardAuthority: { companyEntityId: "comp-1" }
+          },
+          changeType: null,
+          templateSnapshot: null,
+          amountCents: 300_000_00n,
+          amountYuan: null,
+          amountLimitType: "capped",
+          settlementMode: "progress",
+          companyEntityIdSnapshot: "comp-1",
+          companyEntityNameSnapshot: "甲建工公司"
+        },
+        {
+          id: "cv-up-v2",
+          contractId: "c-up-v2",
+          versionNo: 2,
+          status: "effective",
+          signingSubjectType: "our_company",
+          draftData: {},
+          changeType: "major_change",
+          templateSnapshot: null,
+          amountCents: 350_000_00n,
+          amountYuan: null,
+          amountLimitType: "capped",
+          settlementMode: "progress",
+          companyEntityIdSnapshot: "comp-1",
+          companyEntityNameSnapshot: "甲建工公司"
+        },
+        {
+          id: "cv-bridged",
+          contractId: "c-bridged",
+          versionNo: 1,
+          status: "effective",
+          signingSubjectType: "our_company",
+          draftData: {
+            simpleOriginalContractConvergence: {
+              originalContractId: "c-valid",
+              originalVersionId: "cv-valid",
+              signedChangeId: "chg-1"
+            }
+          },
+          changeType: null,
+          templateSnapshot: null,
+          amountCents: 50_000_00n,
+          amountYuan: null,
+          amountLimitType: "capped",
+          settlementMode: "progress",
+          companyEntityIdSnapshot: "comp-1",
+          companyEntityNameSnapshot: "甲建工公司"
+        }
+      ];
+    });
+
+    const prisma = {
+      contract: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "c-valid",
+            code: "HT-VALID",
+            name: "正常下游分包合同",
+            counterparty: "宏达建材有限公司",
+            contractTypeKey: "labor_subcontract"
+          },
+          {
+            id: "c-up-a",
+            code: "HT-UP-A",
+            name: "历史对上总包合同",
+            counterparty: "宏达建材有限公司",
+            contractTypeKey: "construction_general"
+          },
+          {
+            id: "c-up-v2",
+            code: "HT-UP-V2",
+            name: "变更后历史对上合同",
+            counterparty: "宏达建材有限公司",
+            contractTypeKey: "construction_general"
+          },
+          {
+            id: "c-bridged",
+            code: "HT-BC-1",
+            name: "已并入补充协议载体",
+            counterparty: "宏达建材有限公司",
+            contractTypeKey: "change_supplement"
+          }
+        ])
+      },
+      contractVersion: { findMany: versionFindMany },
+      contractTakeover: {
+        findMany: jest
+          .fn()
+          .mockResolvedValue([{ contractId: "c-up-v2", contractVersionId: "cv-up-v1" }]),
+        findFirst: jest.fn().mockResolvedValue(null)
+      },
+      contractPartySnapshot: { findMany: jest.fn().mockResolvedValue([]) },
+      businessPartyVersion: { findMany: jest.fn().mockResolvedValue([]) },
+      contractSignedChange: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentRequest: { findMany: jest.fn().mockResolvedValue([]) },
+      projectProxyPayment: { findMany: jest.fn().mockResolvedValue([]) },
+      temporaryContractAdvanceContractConversion: { findMany: jest.fn().mockResolvedValue([]) }
+    };
+
+    const service = new TemporaryContractAdvanceService(
+      prisma as never,
+      { record: jest.fn() } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never
+    );
+
+    const candidates = await (
+      service as unknown as {
+        loadBindableContractsForAdvance: (
+          projectId: string,
+          payerCompanyEntityId: string,
+          counterparty?: {
+            payeeBusinessPartyId?: string | null;
+            payeeCreditCodeSnapshot?: string | null;
+            payeeNormalizedName: string;
+          }
+        ) => Promise<Array<{ contractId: string; contractVersionId: string }>>;
+      }
+    ).loadBindableContractsForAdvance("proj-1", "comp-1", {
+      payeeNormalizedName: "宏达建材有限公司"
+    });
+
+    expect(candidates.map((item) => item.contractId)).toEqual(["c-valid"]);
+    expect(versionFindMany.mock.calls[0]?.[0]).toMatchObject({
+      select: expect.objectContaining({
+        draftData: true,
+        changeType: true,
+        templateSnapshot: true,
+        signingSubjectType: true,
+        status: true
+      })
+    });
+  });
 });

@@ -907,4 +907,90 @@ describe("CounterpartyStatementService & PDF rendering", () => {
     expect(html).toContain("FP-W2-001");
     expect(html).toContain("前期累计已收发票（期初）");
   });
+
+  it("rejects #682 Option A historical upward, v2 changed historical upward (via takeover root), and bridged change_supplement carrier", async () => {
+    // 1. #682 Option A historical upward contract
+    const optA = buildFixture("finance_director");
+    optA.prisma.contractVersion.findFirst.mockResolvedValue({
+      id: "ver-up-opt-a",
+      contractId: "contract-1",
+      versionNo: 1,
+      status: "effective",
+      signingSubjectType: "our_company",
+      companyEntityIdSnapshot: "co-a",
+      amountCents: 100_000_00n,
+      draftData: {
+        historicalTakeover: true,
+        relationship: "upward",
+        historicalUpwardAuthority: { companyEntityId: "co-a" }
+      }
+    });
+    await expect(optA.service.getStatement("HT-2026-018", actor)).rejects.toThrow(
+      "当前仅支持下游分包/材料付款合同生成《工程款对账单》"
+    );
+
+    // 2. v2 changed historical upward contract (v2 draftData wiped; root v1 carries upward flag)
+    const v2Upward = buildFixture("finance_director");
+    v2Upward.prisma.contractVersion.findFirst.mockResolvedValue({
+      id: "ver-up-v2",
+      contractId: "contract-1",
+      versionNo: 2,
+      status: "effective",
+      signingSubjectType: "our_company",
+      companyEntityIdSnapshot: "co-a",
+      amountCents: 120_000_00n,
+      draftData: {}
+    });
+    (v2Upward.prisma.contractTakeover as Record<string, jest.Mock>).findMany = jest
+      .fn()
+      .mockResolvedValue([{ contractId: "contract-1", contractVersionId: "ver-up-v1-root" }]);
+    (v2Upward.prisma.contractVersion as Record<string, jest.Mock>).findMany = jest
+      .fn()
+      .mockResolvedValue([
+        {
+          id: "ver-up-v1-root",
+          draftData: {
+            historicalTakeover: true,
+            relationship: "upward",
+            historicalUpwardAuthority: { companyEntityId: "co-a" }
+          }
+        }
+      ]);
+    await expect(v2Upward.service.getStatement("HT-2026-018", actor)).rejects.toThrow(
+      "当前仅支持下游分包/材料付款合同生成《工程款对账单》"
+    );
+
+    // 3. Bridged change_supplement carrier
+    const bridged = buildFixture("finance_director");
+    bridged.prisma.contract.findFirst.mockResolvedValue({
+      id: "contract-bridged",
+      projectId: "proj-1",
+      ownerUserId: "user-contract-owner",
+      code: "HT-BC-2026-001",
+      name: "已并入补充协议载体",
+      counterparty: "四川华兴建材有限公司",
+      companyEntityName: "四川建工建设有限公司",
+      contractTypeKey: "change_supplement",
+      voidedAt: null
+    });
+    bridged.prisma.contractVersion.findFirst.mockResolvedValue({
+      id: "ver-bridged",
+      contractId: "contract-bridged",
+      versionNo: 1,
+      status: "effective",
+      signingSubjectType: "our_company",
+      companyEntityIdSnapshot: "co-a",
+      amountCents: 20_000_00n,
+      draftData: {
+        simpleOriginalContractConvergence: {
+          originalContractId: "contract-1",
+          originalVersionId: "ver-1",
+          signedChangeId: "chg-1"
+        }
+      }
+    });
+    await expect(bridged.service.getStatement("HT-BC-2026-001", actor)).rejects.toThrow(
+      "变更补充协议载体"
+    );
+  });
 });

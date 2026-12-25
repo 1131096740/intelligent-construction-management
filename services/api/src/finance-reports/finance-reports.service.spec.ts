@@ -2890,4 +2890,241 @@ describe("FinanceReportsService", () => {
       expect(exported.exportedRows).toBe(206);
     });
   });
+
+  describe("Upward contract & bridged supplement carrier isolation (Tab 2 & Tab 3)", () => {
+    it("excludes #682 Option A upward, v2 changed historical upward (via takeover root), and bridged change_supplement carrier from Tab 2 counterparty ledger", async () => {
+      const tx = makeBaseTx(["chairman"]);
+      (tx.project as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        { id: "p-1", name: "成都示范项目", code: "XM-001" }
+      ]);
+      (tx.businessParty as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        { id: "bp-1", name: "宏达建材有限公司" },
+        { id: "bp-up", name: "某施工总包企业" }
+      ]);
+      (tx.contract as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        {
+          id: "c-down",
+          projectId: "p-1",
+          code: "HT-DOWN-1",
+          name: "正常下游材料合同",
+          counterparty: "宏达建材有限公司",
+          contractTypeKey: "material_purchase",
+          companyEntityName: "甲建工公司",
+          voidedAt: null
+        },
+        {
+          id: "c-up-opt-a",
+          projectId: "p-1",
+          code: "HT-UP-OPT-A",
+          name: "历史对上总包合同",
+          counterparty: "某施工总包企业",
+          contractTypeKey: "construction_general",
+          companyEntityName: "甲建工公司",
+          voidedAt: null
+        },
+        {
+          id: "c-up-v2",
+          projectId: "p-1",
+          code: "HT-UP-V2",
+          name: "变更后历史对上合同",
+          counterparty: "某施工总包企业",
+          contractTypeKey: "construction_general",
+          companyEntityName: "甲建工公司",
+          voidedAt: null
+        },
+        {
+          id: "c-bridged",
+          projectId: "p-1",
+          code: "HT-BRIDGED-1",
+          name: "已并入补充协议载体",
+          counterparty: "宏达建材有限公司",
+          contractTypeKey: "change_supplement",
+          companyEntityName: "甲建工公司",
+          voidedAt: null
+        }
+      ]);
+
+      (tx.contractVersion as Record<string, jest.Mock>).findMany.mockImplementation(
+        async (args?: { where?: { id?: { in?: string[] } } }) => {
+          if (args?.where?.id?.in) {
+            return [
+              {
+                id: "cv-up-v1-root",
+                draftData: {
+                  historicalTakeover: true,
+                  relationship: "upward",
+                  historicalUpwardAuthority: { companyEntityId: "co-a" }
+                }
+              }
+            ];
+          }
+          return [
+            {
+              id: "cv-down",
+              contractId: "c-down",
+              versionNo: 1,
+              status: "effective",
+              signingSubjectType: "our_company",
+              companyEntityIdSnapshot: "co-a",
+              companyEntityNameSnapshot: "甲建工公司",
+              amountCents: 100_000_00n,
+              draftData: {}
+            },
+            {
+              id: "cv-up-opt-a",
+              contractId: "c-up-opt-a",
+              versionNo: 1,
+              status: "effective",
+              signingSubjectType: "our_company",
+              companyEntityIdSnapshot: "co-a",
+              companyEntityNameSnapshot: "甲建工公司",
+              amountCents: 800_000_00n,
+              draftData: {
+                historicalTakeover: true,
+                relationship: "upward",
+                historicalUpwardAuthority: { companyEntityId: "co-a" }
+              }
+            },
+            {
+              id: "cv-up-v2",
+              contractId: "c-up-v2",
+              versionNo: 2,
+              status: "effective",
+              signingSubjectType: "our_company",
+              companyEntityIdSnapshot: "co-a",
+              companyEntityNameSnapshot: "甲建工公司",
+              amountCents: 900_000_00n,
+              draftData: {}
+            },
+            {
+              id: "cv-bridged",
+              contractId: "c-bridged",
+              versionNo: 1,
+              status: "effective",
+              signingSubjectType: "our_company",
+              companyEntityIdSnapshot: "co-a",
+              companyEntityNameSnapshot: "甲建工公司",
+              amountCents: 25_000_00n,
+              draftData: {
+                simpleOriginalContractConvergence: {
+                  originalContractId: "c-down",
+                  originalVersionId: "cv-down",
+                  signedChangeId: "chg-1"
+                }
+              }
+            }
+          ];
+        }
+      );
+
+      (tx.contractTakeover as Record<string, jest.Mock>).findMany.mockImplementation(
+        async (args?: { select?: Record<string, unknown> }) => {
+          if (args?.select && "contractVersionId" in args.select) {
+            return [{ contractId: "c-up-v2", contractVersionId: "cv-up-v1-root" }];
+          }
+          return [];
+        }
+      );
+
+      const service = new FinanceReportsService(
+        makePrisma(tx) as never,
+        { getProjectView: jest.fn(), getCompanyView: jest.fn() } as never,
+        { getSummary: jest.fn() } as never
+      );
+
+      const report = await service.getCounterpartiesReport("u-boss", {}, fixedNow);
+      expect(report.rows).toHaveLength(1);
+      expect(report.rows[0]!.counterpartyName).toBe("宏达建材有限公司");
+      expect(report.rows[0]!.contractCount).toBe(1);
+      expect(report.rows[0]!.contractAmountYuan).toBe("100000.00");
+    });
+
+    it("excludes #682 Option A and v2 historical upward takeover opening invoices from Tab 3 company-entity invoiced summary", async () => {
+      const tx = makeBaseTx(["finance_director"]);
+      (tx.companyEntity as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        { id: "co-a", name: "甲建工公司", isActive: true }
+      ]);
+      (tx.contractTakeover as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        { contractId: "c-down", contractVersionId: "cv-down", historicalInvoicedCents: 15_000_00n },
+        { contractId: "c-up-a", contractVersionId: "cv-up-a", historicalInvoicedCents: 88_000_00n },
+        { contractId: "c-up-v2", contractVersionId: "cv-up-v1", historicalInvoicedCents: 99_000_00n }
+      ]);
+      (tx.contractVersion as Record<string, jest.Mock>).findMany.mockImplementation(
+        async (args?: { where?: { id?: { in?: string[] } } }) => {
+          const all = [
+            {
+              id: "cv-down",
+              contractId: "c-down",
+              status: "effective",
+              signingSubjectType: "our_company",
+              draftData: { historicalTakeover: true },
+              companyEntityIdSnapshot: "co-a"
+            },
+            {
+              id: "cv-up-a",
+              contractId: "c-up-a",
+              status: "effective",
+              signingSubjectType: "our_company",
+              draftData: {
+                historicalTakeover: true,
+                relationship: "upward",
+                historicalUpwardAuthority: { companyEntityId: "co-a" }
+              },
+              companyEntityIdSnapshot: "co-a"
+            },
+            {
+              id: "cv-up-v2",
+              contractId: "c-up-v2",
+              status: "effective",
+              signingSubjectType: "our_company",
+              draftData: {},
+              companyEntityIdSnapshot: "co-a"
+            },
+            {
+              id: "cv-up-v1",
+              contractId: "c-up-v2",
+              status: "superseded",
+              signingSubjectType: "our_company",
+              draftData: {
+                historicalTakeover: true,
+                relationship: "upward",
+                historicalUpwardAuthority: { companyEntityId: "co-a" }
+              },
+              companyEntityIdSnapshot: "co-a"
+            }
+          ];
+          if (args?.where?.id?.in) {
+            const set = new Set(args.where.id.in);
+            return all.filter((v) => set.has(v.id));
+          }
+          return all;
+        }
+      );
+      (tx.contract as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        { id: "c-down", companyEntityId: "co-a", contractTypeKey: "labor_subcontract" },
+        { id: "c-up-a", companyEntityId: "co-a", contractTypeKey: "construction_general" },
+        { id: "c-up-v2", companyEntityId: "co-a", contractTypeKey: "construction_general" }
+      ]);
+
+      const service = new FinanceReportsService(
+        makePrisma(tx) as never,
+        {
+          getProjectView: jest.fn(),
+          getCompanyView: jest.fn().mockResolvedValue(
+            makeProjectionView({
+              confirmedIncomeYuan: "100000.0000",
+              confirmedCostYuan: "50000.0000",
+              currentOperatingProfitYuan: "50000.0000"
+            })
+          )
+        } as never,
+        { getSummary: jest.fn().mockResolvedValue({ physicalAccounts: [], projects: [] }) } as never
+      );
+
+      const report = await service.getCompaniesMatrixReport("u-fd", fixedNow);
+      const coA = report.companies.find((row) => row.companyId === "co-a");
+      expect(coA).toBeDefined();
+      expect(coA?.invoicedYuan).toBe("15000.00");
+    });
+  });
 });

@@ -23,6 +23,11 @@ import {
 } from "../auth/sensitive-business-read";
 import { CONTRACT_BALANCE_SETTLED_STATUSES } from "../contract/contract-balance-warning";
 import {
+  isUpwardContractVersion,
+  loadTakeoverRootDraftDataForContract
+} from "../contract/contract-subject-guard";
+import { isBridgedChangeSupplementCarrier } from "../contract/contract-supplement-convergence";
+import {
   formatUtcDateOnly,
   loadLegacyContractInvoicesByContractIds,
   summarizeContractInvoiceReceiptsByContractIds,
@@ -362,16 +367,30 @@ export class CounterpartyStatementService {
       throw new ForbiddenException("当前账号无权生成该合同的《工程款对账单》");
     }
 
-    const resolvedRelationship = downstreamContractRelationship({
-      signingSubjectType: effectiveVersion.signingSubjectType,
-      companyEntityIdSnapshot: effectiveVersion.companyEntityIdSnapshot,
-      companyEntityVersionId: effectiveVersion.companyEntityVersionId,
-      affiliateAssignmentId: effectiveVersion.affiliateAssignmentId,
-      affiliateBusinessPartyVersionId: effectiveVersion.affiliateBusinessPartyVersionId,
-      draftData: effectiveVersion.draftData
-    });
+    if (isBridgedChangeSupplementCarrier(contract, effectiveVersion)) {
+      throw new BadRequestException(
+        "已并入原合同的变更补充协议载体不支持单独生成《工程款对账单》，请使用原主合同生成"
+      );
+    }
+
+    const takeoverRootDraftData = await loadTakeoverRootDraftDataForContract(
+      this.prisma,
+      contract.id
+    );
+    const resolvedRelationship = downstreamContractRelationship(
+      {
+        signingSubjectType: effectiveVersion.signingSubjectType,
+        companyEntityIdSnapshot: effectiveVersion.companyEntityIdSnapshot,
+        companyEntityVersionId: effectiveVersion.companyEntityVersionId,
+        affiliateAssignmentId: effectiveVersion.affiliateAssignmentId,
+        affiliateBusinessPartyVersionId: effectiveVersion.affiliateBusinessPartyVersionId,
+        draftData: effectiveVersion.draftData,
+        takeoverRootDraftData
+      },
+      takeoverRootDraftData
+    );
     if (
-      effectiveVersion.signingSubjectType === "upward" ||
+      isUpwardContractVersion(effectiveVersion, takeoverRootDraftData) ||
       resolvedRelationship === "upward" ||
       resolvedRelationship === "owner"
     ) {

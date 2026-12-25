@@ -76,6 +76,12 @@ import { AuthService } from "../auth/auth.service";
 import { prepareDeferredOutOfTxPasswordCheck } from "../auth/password-crypto";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { BusinessNumberingService } from "../business-number/business-numbering.service";
+import {
+  assertContractNotUpward,
+  isEffectiveInsideDownstreamContract,
+  loadTakeoverRootDraftDataByContractIds,
+  loadTakeoverRootDraftDataForContract
+} from "../contract/contract-subject-guard";
 import { PrismaService } from "../database/prisma.service";
 import { withSerializableRetry } from "../database/serializable-transaction";
 import { FileService } from "../file/file.service";
@@ -2827,8 +2833,18 @@ export class TemporaryContractAdvanceService {
         ) {
           throw new BadRequestException("目标合同版本尚未归档生效，须先完成签章归档后再转挂");
         }
-        if (version.signingSubjectType !== "our_company") {
-          throw new BadRequestException("待补合同暂付款只能转挂到我方签约合同");
+        const takeoverRootDraftData = await loadTakeoverRootDraftDataForContract(tx, contract.id);
+        assertContractNotUpward(version, takeoverRootDraftData);
+        if (
+          !isEffectiveInsideDownstreamContract({
+            contract,
+            version,
+            takeoverRootDraftData
+          })
+        ) {
+          throw new BadRequestException(
+            "待补合同暂付款只能转挂到我方签约的有效下游主合同，不支持表外合同或已并入的变更补充协议载体"
+          );
         }
         if (
           version.companyEntityIdSnapshot &&
@@ -4352,6 +4368,11 @@ export class TemporaryContractAdvanceService {
         id: true,
         contractId: true,
         versionNo: true,
+        status: true,
+        signingSubjectType: true,
+        draftData: true,
+        changeType: true,
+        templateSnapshot: true,
         amountCents: true,
         amountYuan: true,
         amountLimitType: true,
@@ -4364,6 +4385,25 @@ export class TemporaryContractAdvanceService {
     for (const version of versions) {
       if (!latestVersionByContractId.has(version.contractId)) {
         latestVersionByContractId.set(version.contractId, version);
+      }
+    }
+
+    const contractById = new Map(contracts.map((c) => [c.id, c]));
+    const takeoverRootDraftDataByContractId = await loadTakeoverRootDraftDataByContractIds(
+      this.prisma,
+      [...latestVersionByContractId.keys()]
+    );
+    for (const [contractId, version] of latestVersionByContractId.entries()) {
+      const contract = contractById.get(contractId);
+      if (
+        !contract ||
+        !isEffectiveInsideDownstreamContract({
+          contract,
+          version,
+          takeoverRootDraftData: takeoverRootDraftDataByContractId.get(contractId)
+        })
+      ) {
+        latestVersionByContractId.delete(contractId);
       }
     }
 

@@ -27,6 +27,11 @@ import {
 } from "../company-transfer/company-transfer.domain";
 import { CONTRACT_BALANCE_SETTLED_STATUSES } from "../contract/contract-balance-warning";
 import {
+  isUpwardContractVersion,
+  loadTakeoverRootDraftDataByContractIds
+} from "../contract/contract-subject-guard";
+import { isBridgedChangeSupplementCarrier } from "../contract/contract-supplement-convergence";
+import {
   summarizeCompanyEntityInvoiceReceipts,
   summarizeContractInvoiceReceiptsByContractIds
 } from "../contract-invoice-receipt/contract-invoice-receipt.summary";
@@ -990,7 +995,8 @@ export class FinanceReportsService {
         signedSettlements,
         paymentRequests,
         takeovers,
-        convertedTempAdvances
+        convertedTempAdvances,
+        takeoverRootDraftDataByContractId
       ] = contractIds.length
         ? await Promise.all([
             tx.contractVersion.findMany({
@@ -1070,9 +1076,10 @@ export class FinanceReportsService {
                     }
                   }
                 })
-              : Promise.resolve([])
+              : Promise.resolve([]),
+            loadTakeoverRootDraftDataByContractIds(tx, contractIds)
           ])
-        : [[], [], [], [], [], [], []];
+        : [[], [], [], [], [], [], [], new Map<string, unknown>()];
 
       const effectiveVersionByContractId = new Map<string, (typeof effectiveVersions)[number]>();
       for (const version of effectiveVersions) {
@@ -1282,18 +1289,26 @@ export class FinanceReportsService {
       for (const contract of filteredContracts) {
         const effectiveVersion = effectiveVersionByContractId.get(contract.id);
         if (!effectiveVersion) continue;
+        if (isBridgedChangeSupplementCarrier(contract, effectiveVersion)) {
+          continue;
+        }
 
-        const relationship = downstreamContractRelationship({
-          signingSubjectType: effectiveVersion.signingSubjectType,
-          companyEntityIdSnapshot: effectiveVersion.companyEntityIdSnapshot,
-          companyEntityVersionId: effectiveVersion.companyEntityVersionId,
-          affiliateAssignmentId: effectiveVersion.affiliateAssignmentId,
-          affiliateBusinessPartyVersionId: effectiveVersion.affiliateBusinessPartyVersionId,
-          draftData: effectiveVersion.draftData
-        });
-        // 排除全部对上合同（含残缺对上合同 signingSubjectType === "upward"）
+        const takeoverRootDraftData = takeoverRootDraftDataByContractId.get(contract.id);
+        const relationship = downstreamContractRelationship(
+          {
+            signingSubjectType: effectiveVersion.signingSubjectType,
+            companyEntityIdSnapshot: effectiveVersion.companyEntityIdSnapshot,
+            companyEntityVersionId: effectiveVersion.companyEntityVersionId,
+            affiliateAssignmentId: effectiveVersion.affiliateAssignmentId,
+            affiliateBusinessPartyVersionId: effectiveVersion.affiliateBusinessPartyVersionId,
+            draftData: effectiveVersion.draftData,
+            takeoverRootDraftData
+          },
+          takeoverRootDraftData
+        );
+        // 排除全部对上合同（含残缺对上合同、#682 Option A 及变更 v2 历史对上合同）与已并入变更补充协议载体
         if (
-          effectiveVersion.signingSubjectType === "upward" ||
+          isUpwardContractVersion(effectiveVersion, takeoverRootDraftData) ||
           relationship === "upward" ||
           relationship === "owner"
         ) {
