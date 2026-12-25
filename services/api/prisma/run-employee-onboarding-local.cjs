@@ -69,7 +69,7 @@ async function verify() {
       public."Project", public."ProjectMember", public."ProjectRosterMember", public."RefreshToken", public."AuditLog",
       public."ApprovalInstance", public."ProjectExpenseRequest", public."Contract", public."ContractVersion", public."ApprovalDelegation" TO ${runtime};
     GRANT INSERT ON TABLE public."ApprovalActionLog" TO ${runtime};
-    GRANT INSERT, UPDATE ON TABLE public."FileObject", public."HandwrittenSignatureVersion", public."PdfDocument", public."ApprovalFormGenerationClaim" TO ${runtime};
+    GRANT INSERT, UPDATE ON TABLE public."FileObject", public."HandwrittenSignatureVersion", public."PdfDocument", public."ApprovalFormGenerationClaim", public."AuthSecurityMarker" TO ${runtime};
     GRANT INSERT ON TABLE public."ExpenseClaimEntrySnapshot" TO ${runtime};
     GRANT INSERT, UPDATE ON TABLE public."CompanyEntity", public."ExpenseClaim", public."BusinessDailySequence" TO ${runtime};
     GRANT UPDATE ON TABLE public."ExpenseClaimAttachment" TO ${runtime};
