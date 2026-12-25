@@ -313,6 +313,222 @@ describe("ContractService change draft version lineage", () => {
     expect(JSON.stringify(audit.record.mock.calls[0][1].metadata)).not.toContain("历史乙方");
   });
 
+  it("preserves upward historical takeover identity fields when synthesizing v2 change draftData without copying scan file IDs", async () => {
+    const upwardAuthority = {
+      affiliate: {
+        assignmentId: "aff-1",
+        businessPartyVersionId: "bpv-1",
+        name: "施工企业甲",
+        creditCode: "91530100MA12345678"
+      },
+      companyEntityId: "company-1",
+      companyEntityVersionId: "company-v1",
+      companyName: "我方建设公司"
+    };
+    const tx = makeChangeTx({
+      contract: {
+        source: "historical_takeover",
+        companyEntityName: "我方建设公司",
+        counterparty: "施工企业甲"
+      },
+      latestVersionNo: 1,
+      latest: {
+        changeType: "historical_takeover",
+        signingSubjectType: "our_company",
+        originalBaseAmountCents: 1_000_000n,
+        draftData: {
+          historicalTakeover: true,
+          relationship: "upward",
+          historicalUpwardAuthority: upwardAuthority,
+          simpleForm: {
+            contractRelationship: "upward",
+            contractName: "对上专业分包合同"
+          },
+          contractBasics: {
+            relationship: "upward",
+            businessType: "professional_subcontract"
+          },
+          simpleTakeover: {
+            entry: "simple_takeover",
+            historicalSettledYuan: 50000,
+            historicalPaidYuan: 20000,
+            signedScanIds: ["private-scan-file-1"],
+            originalContractTypeKey: "professional_subcontract"
+          }
+        },
+        templateSnapshot: {
+          historicalTakeover: true,
+          entry: "simple_takeover"
+        }
+      },
+      parties: []
+    });
+    const prisma = {
+      $transaction: jest.fn(async (callback: (client: typeof tx) => Promise<unknown>) => callback(tx))
+    };
+    const service = new ContractService(prisma as never, { record: jest.fn() } as never);
+
+    await service.createChangeDraft("v1", {
+      changeType: "change",
+      changeReason: "对上合同增项变更",
+      changeDirection: "increase",
+      changeAmountCents: "200000"
+    }, "owner-1");
+
+    const versionData = tx.contractVersion.create.mock.calls[0][0].data;
+    expect(versionData.draftData).toEqual({
+      historicalTakeover: true,
+      relationship: "upward",
+      historicalUpwardAuthority: upwardAuthority,
+      simpleForm: { contractRelationship: "upward" },
+      contractBasics: {
+        relationship: "upward",
+        businessType: "professional_subcontract"
+      },
+      simpleTakeover: {
+        entry: "simple_takeover",
+        historicalSettledYuan: 50000,
+        historicalPaidYuan: 20000,
+        originalContractTypeKey: "professional_subcontract"
+      }
+    });
+    expect(JSON.stringify(versionData.draftData)).not.toContain("private-scan-file-1");
+  });
+
+  it("keeps non-upward simple historical takeover changes classified as non-upward", async () => {
+    const tx = makeChangeTx({
+      contract: {
+        source: "historical_takeover",
+        companyEntityName: "我方建设公司",
+        counterparty: "下游材料商"
+      },
+      latestVersionNo: 1,
+      latest: {
+        changeType: "historical_takeover",
+        signingSubjectType: "our_company",
+        originalBaseAmountCents: 1_000_000n,
+        draftData: {
+          historicalTakeover: true,
+          relationship: "inside",
+          simpleForm: { contractRelationship: "in_ledger" },
+          contractBasics: { relationship: "inside", businessType: "material_purchase" },
+          simpleTakeover: { entry: "simple_takeover", signedScanIds: ["scan-inside-1"] }
+        },
+        templateSnapshot: { historicalTakeover: true, entry: "simple_takeover" }
+      },
+      parties: []
+    });
+    const prisma = {
+      $transaction: jest.fn(async (callback: (client: typeof tx) => Promise<unknown>) => callback(tx))
+    };
+    const service = new ContractService(prisma as never, { record: jest.fn() } as never);
+
+    await service.createChangeDraft("v1", {
+      changeType: "change",
+      changeReason: "表内历史合同增项",
+      changeDirection: "increase",
+      changeAmountCents: "100000"
+    }, "owner-1");
+
+    const versionData = tx.contractVersion.create.mock.calls[0][0].data;
+    expect(versionData.draftData).toEqual({
+      historicalTakeover: true,
+      relationship: "inside",
+      simpleForm: { contractRelationship: "in_ledger" },
+      contractBasics: { relationship: "inside", businessType: "material_purchase" },
+      simpleTakeover: { entry: "simple_takeover" }
+    });
+    expect(JSON.stringify(versionData.draftData)).not.toContain("scan-inside-1");
+  });
+
+  it("recovers upward identity from ContractTakeover root version when creating v3 from a legacy wiped v2", async () => {
+    const upwardRootDraft = {
+      historicalTakeover: true,
+      relationship: "upward",
+      historicalUpwardAuthority: {
+        affiliate: {
+          assignmentId: "aff-1",
+          businessPartyVersionId: "bpv-1",
+          name: "施工企业甲"
+        },
+        companyEntityId: "company-1",
+        companyEntityVersionId: "company-v1",
+        companyName: "我方建设公司"
+      },
+      simpleForm: { contractRelationship: "upward" },
+      contractBasics: { relationship: "upward" },
+      simpleTakeover: { entry: "simple_takeover" }
+    };
+    const rootV1 = {
+      ...latestEffective,
+      id: "v1-root",
+      versionNo: 1,
+      status: "superseded",
+      changeType: "historical_takeover",
+      originalBaseAmountCents: 1_000_000n,
+      signingSubjectType: "our_company",
+      draftData: upwardRootDraft,
+      templateSnapshot: { historicalTakeover: true }
+    };
+    const wipedV2 = {
+      ...latestEffective,
+      id: "v2",
+      versionNo: 2,
+      status: "effective",
+      changeType: "change",
+      baseVersionId: "v1-root",
+      originalBaseAmountCents: 1_000_000n,
+      signingSubjectType: "our_company",
+      draftData: { historicalTakeover: true },
+      templateSnapshot: {
+        fieldSchema: [],
+        billSchema: [],
+        clauseSchema: [],
+        attachmentSchema: [],
+        validationSchema: []
+      }
+    };
+    const tx = {
+      ...makeChangeTx({
+        contract: {
+          source: "historical_takeover",
+          companyEntityName: "我方建设公司",
+          counterparty: "施工企业甲"
+        },
+        latest: wipedV2,
+        latestVersionNo: 2
+      }),
+      contractTakeover: {
+        findMany: jest.fn().mockResolvedValue([
+          { contractId: "contract-1", contractVersionId: "v1-root" }
+        ])
+      }
+    };
+    tx.contractVersion.findUnique = jest.fn().mockResolvedValue({ id: "v2", contractId: "contract-1" });
+    tx.contractVersion.findMany = jest.fn().mockImplementation(
+      (args: { where?: { id?: { in?: string[] } } }) => {
+        if (args?.where?.id?.in) {
+          return Promise.resolve([{ id: "v1-root", draftData: upwardRootDraft }]);
+        }
+        return Promise.resolve([rootV1, wipedV2]);
+      }
+    );
+    const prisma = {
+      $transaction: jest.fn(async (callback: (client: typeof tx) => Promise<unknown>) => callback(tx))
+    };
+    const service = new ContractService(prisma as never, { record: jest.fn() } as never);
+
+    await service.createChangeDraft("v2", {
+      changeType: "change",
+      changeReason: "再次调整金额",
+      changeDirection: "increase",
+      changeAmountCents: "50000"
+    }, "owner-1");
+
+    const versionData = tx.contractVersion.create.mock.calls[0][0].data;
+    expect(versionData.draftData).toEqual(upwardRootDraft);
+  });
+
   it("blocks incomplete historical subject facts before creating any draft", async () => {
     const tx = makeChangeTx({
       contract: {
