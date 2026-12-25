@@ -21,7 +21,7 @@ test("全局管理员安全创建待本人确认人员并在成功后清空确�
       })
     })
   );
-  await page.route("**/api/me/work-items", (route) =>
+  await page.route((url) => url.pathname === "/api/me/work-items", (route) =>
     route.fulfill({
       contentType: "application/json",
       body: JSON.stringify({

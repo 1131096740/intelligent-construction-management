@@ -104,7 +104,7 @@ export async function installSettlementWithdrawalSession(
       expiresIn: 900
     }
   }));
-  await page.route("**/api/me/work-items", (route) => fulfillJson(route, {
+  await page.route((url) => url.pathname === "/api/me/work-items", (route) => fulfillJson(route, {
     generatedAt: fixtureTimestamp,
     visibleProjectCount: 1,
     queues: { pending: [], blocked: [], started: [] },

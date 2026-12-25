@@ -198,7 +198,7 @@ test("captures the contract P1.2 ledger and detail states", async ({ page }) => 
       tokens: { accessToken: "ui-p1-access", refreshToken: "ui-p1-refresh", expiresIn: 900 }
     })
   }));
-  await page.route("**/api/me/work-items", (route) => route.fulfill({
+  await page.route((url) => url.pathname === "/api/me/work-items", (route) => route.fulfill({
     contentType: "application/json",
     body: JSON.stringify({
       generatedAt: "2026-07-14T08:00:00.000Z",

@@ -86,7 +86,7 @@ async function installFundExecutionHarness(
       }
     })
   }));
-  await page.route("**/api/me/work-items", (route) => route.fulfill({
+  await page.route((url) => url.pathname === "/api/me/work-items", (route) => route.fulfill({
     contentType: "application/json",
     body: JSON.stringify({
       generatedAt: "2026-09-01T06:00:00.000Z",

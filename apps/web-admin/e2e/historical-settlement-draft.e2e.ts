@@ -11,7 +11,7 @@ test("旧结算草稿链接只读保留明细与历史文件", async ({ page }, 
     },
     tokens: { accessToken: "local-access-token", refreshToken: "local-refresh-token", expiresIn: 900 }
   } }));
-  await page.route("**/api/me/work-items", route => route.fulfill({ json: {
+  await page.route((url) => url.pathname === "/api/me/work-items", route => route.fulfill({ json: {
     generatedAt: new Date().toISOString(), visibleProjectCount: 1,
     queues: { pending: [], blocked: [], started: [] },
     approvalCenter: { pendingApproval: [], startedByMe: [], handledByMe: [], delegatedToMe: [], overdueReminder: [] }

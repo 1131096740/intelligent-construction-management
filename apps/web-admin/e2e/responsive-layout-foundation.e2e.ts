@@ -35,7 +35,7 @@ test("keeps navigation, page content, and confirmation controls usable across de
       })
     })
   );
-  await page.route("**/api/me/work-items", (route) =>
+  await page.route((url) => url.pathname === "/api/me/work-items", (route) =>
     route.fulfill({
       contentType: "application/json",
       body: JSON.stringify({

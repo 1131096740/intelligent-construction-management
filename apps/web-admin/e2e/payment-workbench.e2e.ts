@@ -134,7 +134,7 @@ async function mockPaymentApprovalShell(page: Page, role = "general_manager") {
       })
     })
   );
-  await page.route("**/api/me/work-items", (route) =>
+  await page.route((url) => url.pathname === "/api/me/work-items", (route) =>
     route.fulfill({
       contentType: "application/json",
       body: JSON.stringify({
@@ -269,7 +269,7 @@ async function mockPaymentExecutionShell(page: Page) {
       })
     })
   );
-  await page.route("**/api/me/work-items", (route) =>
+  await page.route((url) => url.pathname === "/api/me/work-items", (route) =>
     route.fulfill({
       contentType: "application/json",
       body: JSON.stringify({
@@ -659,7 +659,7 @@ test("separates the payment ledger from the contract-linked creation workbench",
       })
     })
   );
-  await page.route("**/api/me/work-items", (route) =>
+  await page.route((url) => url.pathname === "/api/me/work-items", (route) =>
     route.fulfill({
       contentType: "application/json",
       body: JSON.stringify({
@@ -988,7 +988,7 @@ test("手机待办核对两份来源文件后批准同一付款单，财务台�
     { businessType: "settlement", businessId: "JS-445" },
     { businessType: "contract_version", businessId: "contract-version-445" }
   ]);
-  await page.route("**/api/me/work-items", (route) => route.fulfill({
+  await page.route((url) => url.pathname === "/api/me/work-items", (route) => route.fulfill({
     json: {
       generatedAt: "2026-11-25T01:00:00.000Z",
       visibleProjectCount: 1,

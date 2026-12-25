@@ -23,7 +23,7 @@ test("岗位撤销先展示阻断，放行后原样提交影响版本校验码�
       })
     })
   );
-  await page.route("**/api/me/work-items", (route) =>
+  await page.route((url) => url.pathname === "/api/me/work-items", (route) =>
     route.fulfill({
       contentType: "application/json",
       body: JSON.stringify({

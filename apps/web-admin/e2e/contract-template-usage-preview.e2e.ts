@@ -76,7 +76,7 @@ test("合同员可预览已发布模板并从原链接前往新建合同", async
       })
     })
   );
-  await page.route("**/api/me/work-items", (route) =>
+  await page.route((url) => url.pathname === "/api/me/work-items", (route) =>
     route.fulfill({
       contentType: "application/json",
       body: JSON.stringify({

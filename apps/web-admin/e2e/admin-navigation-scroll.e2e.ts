@@ -170,7 +170,7 @@ async function installRoutes(page: Page) {
       }
     })
   );
-  await page.route("**/api/me/work-items", (route) =>
+  await page.route((url) => url.pathname === "/api/me/work-items", (route) =>
     fulfillJson(route, {
       generatedAt: "2026-07-25T00:00:00.000Z",
       visibleProjectCount: 1,

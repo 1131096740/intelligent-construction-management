@@ -21,7 +21,7 @@ test("批量撤岗只手动预览累计阻断且切换目标清空结果", async
       })
     })
   );
-  await page.route("**/api/me/work-items", (route) =>
+  await page.route((url) => url.pathname === "/api/me/work-items", (route) =>
     route.fulfill({
       contentType: "application/json",
       body: JSON.stringify({

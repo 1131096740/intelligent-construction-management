@@ -147,7 +147,7 @@ async function routeCoreDetailMocks(page: Page, enableSettlementArchive = false,
     { businessType: "settlement_archive", businessId: "settlement-e2e" },
     { businessType: "payment_request", businessId: "FK-E2E-001" }
   ]);
-  await page.route("**/api/me/work-items", (route) =>
+  await page.route((url) => url.pathname === "/api/me/work-items", (route) =>
     route.fulfill({
       contentType: "application/json",
       body: JSON.stringify({
@@ -513,7 +513,7 @@ test("opens the workbench shell and historical takeover entry", async ({ page })
     }
   };
 
-  await page.route("**/api/me/work-items", (route) =>
+  await page.route((url) => url.pathname === "/api/me/work-items", (route) =>
     route.fulfill({
       contentType: "application/json",
       body: JSON.stringify({
@@ -765,7 +765,7 @@ test("current work notifications stay unread-independent and open the authorized
   let recentNotices = [item];
   const context = page.context();
   await context.route(/^https?:\/\/[^/]+\/api\//u, route => route.fulfill({ json: {} }));
-  await context.route("**/api/me/work-items", route => {
+  await context.route((url) => url.pathname === "/api/me/work-items", route => {
     const offset = Math.min(Number(route.request().headers()["x-work-item-notices"] ?? 0),
       Math.floor(Math.max(0, pending.length - 1) / 30) * 30);
     const items = pending.slice(offset, offset + 30);
@@ -895,7 +895,7 @@ test("versioned work notices report bursts and old assignments across pages", as
   let detailRequests = 0;
   let workItemsAuthorization: string | undefined;
   await page.route(/^https?:\/\/[^/]+\/api\//u, route => route.fulfill({ json: {} }));
-  await page.route("**/api/me/work-items", route => {
+  await page.route((url) => url.pathname === "/api/me/work-items", route => {
     workItemsAuthorization = route.request().headers().authorization;
     const offset = Number(route.request().headers()["x-work-item-notices"] ?? 0);
     const items = pending.slice(offset, offset + 30);

@@ -495,7 +495,7 @@ async function installLoginRoutes(page: Page, roleKeys: string[], contractVersio
       tokens: { accessToken: "governance-access", refreshToken: "governance-refresh", expiresIn: 900 }
     })
   }));
-  await page.route("**/api/me/work-items", (route) => route.fulfill({
+  await page.route((url) => url.pathname === "/api/me/work-items", (route) => route.fulfill({
     contentType: "application/json",
     body: JSON.stringify({
       generatedAt: "2026-07-17T00:00:00.000Z", visibleProjectCount: 1,

@@ -430,7 +430,7 @@ test("captures the UI P0 enterprise sample and reproducible states", async ({ pa
       })
     })
   );
-  await page.route("**/api/me/work-items", (route) =>
+  await page.route((url) => url.pathname === "/api/me/work-items", (route) =>
     route.fulfill({
       contentType: "application/json",
       body: JSON.stringify(normalWorkItems)

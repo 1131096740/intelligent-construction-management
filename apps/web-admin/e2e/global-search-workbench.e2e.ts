@@ -76,7 +76,7 @@ async function mockSearchSession(page: Page, shouldFailContracts: () => boolean 
       tokens: { accessToken: "access-token", refreshToken: "refresh-token", expiresIn: 900 }
     })
   }));
-  await page.route("**/api/me/work-items", (route) => route.fulfill({
+  await page.route((url) => url.pathname === "/api/me/work-items", (route) => route.fulfill({
     contentType: "application/json",
     body: JSON.stringify({
       generatedAt: "2026-07-23T00:00:00.000Z",
