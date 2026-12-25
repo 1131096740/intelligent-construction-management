@@ -39,6 +39,7 @@ import { useUnsavedChangesGuard } from "../../lib/use-unsaved-changes-guard";
 import PaymentPlanBalanceOverview from "./components/PaymentPlanBalanceOverview.vue";
 import PaymentPlanCandidateDialog from "./components/PaymentPlanCandidateDialog.vue";
 import {
+  MISSING_CANDIDATE_CONTRACT_INELIGIBLE_REASON,
   buildDefaultPaymentPlanTitle,
   buildLiveApprovalRoleLabels,
   computeOurCompanyAccountSubtotals,
@@ -355,6 +356,43 @@ async function loadCandidatesForProject(targetProjectId: string) {
     );
     if (candidates.value.project.hideAffiliateSection) {
       lines.value = lines.value.filter((line) => line.paymentSubjectType !== "affiliate");
+    }
+    if (lines.value.length > 0) {
+      const ourByContractId = new Map(
+        candidates.value.ourCompanyCandidates.map((c) => [c.contractId, c])
+      );
+      const affByKey = new Map(
+        candidates.value.affiliateCandidates.map((c) => [resolveAffiliateCandidateKey(c), c])
+      );
+      lines.value = lines.value.map((line) => {
+        if (line.paymentSubjectType === "our_company") {
+          if (!line.contractId?.trim()) return line;
+          const matched = ourByContractId.get(line.contractId);
+          return matched
+            ? {
+                ...line,
+                maxPayableCents: matched.maxPayableCents,
+                ineligibleReason: matched.ineligibleReason
+              }
+            : {
+                ...line,
+                ineligibleReason: MISSING_CANDIDATE_CONTRACT_INELIGIBLE_REASON
+              };
+        }
+        const affKey = resolveAffiliateCandidateKey(line);
+        if (!affKey) return line;
+        const matched = affByKey.get(affKey);
+        return matched
+          ? {
+              ...line,
+              maxPayableCents: matched.maxPayableCents,
+              ineligibleReason: matched.ineligibleReason
+            }
+          : {
+              ...line,
+              ineligibleReason: MISSING_CANDIDATE_CONTRACT_INELIGIBLE_REASON
+            };
+      });
     }
   } catch (error) {
     toastError(formatUnknownApiError(error, "加载项目可付款合同候选失败"));

@@ -1899,4 +1899,621 @@ describe("PaymentPlan core rules, SoD, balance redaction, and lifecycle", () => 
       expect(ownPending).toBe(50_000n);
     });
   });
+
+  describe("upward contract & bridged supplement carrier isolation (create / submit / approve / detail)", () => {
+    it("blocks #682 Option A upward, v2-changed historical upward, V2 upward, and bridged supplement carriers on create while allowing valid inside/affiliate contracts", async () => {
+      const contractsById = new Map<
+        string,
+        { id: string; name: string; contractTypeKey: string; counterparty: string }
+      >([
+        [
+          "c-up-682",
+          {
+            id: "c-up-682",
+            name: "历史接管对上总包合同",
+            contractTypeKey: "general_contract",
+            counterparty: "施工总包单位"
+          }
+        ],
+        [
+          "c-up-v2-chg",
+          {
+            id: "c-up-v2-chg",
+            name: "历史对上变更v2合同",
+            contractTypeKey: "general_contract",
+            counterparty: "施工总包单位"
+          }
+        ],
+        [
+          "c-up-v2",
+          {
+            id: "c-up-v2",
+            name: "V2原生对上合同",
+            contractTypeKey: "general_contract",
+            counterparty: "业主单位"
+          }
+        ],
+        [
+          "c-bridged",
+          {
+            id: "c-bridged",
+            name: "已并入补充协议",
+            contractTypeKey: "change_supplement",
+            counterparty: "供应商甲"
+          }
+        ],
+        [
+          "c-inside-ok",
+          {
+            id: "c-inside-ok",
+            name: "真表内材料合同",
+            contractTypeKey: "material_purchase",
+            counterparty: "钢材公司"
+          }
+        ],
+        [
+          "c-aff-ok",
+          {
+            id: "c-aff-ok",
+            name: "真表外商混合同",
+            contractTypeKey: "material_purchase",
+            counterparty: "商混公司"
+          }
+        ]
+      ]);
+
+      const effectiveVersionsByContractId = new Map<
+        string,
+        {
+          id: string;
+          contractId: string;
+          status: string;
+          signingSubjectType: string;
+          companyEntityIdSnapshot: string | null;
+          draftData: unknown;
+        }
+      >([
+        [
+          "c-up-682",
+          {
+            id: "cv-up-682",
+            contractId: "c-up-682",
+            status: "effective",
+            signingSubjectType: "our_company",
+            companyEntityIdSnapshot: companyAId,
+            draftData: { historicalTakeover: true, relationship: "upward" }
+          }
+        ],
+        [
+          "c-up-v2-chg",
+          {
+            id: "cv-up-v2-chg-v2",
+            contractId: "c-up-v2-chg",
+            status: "effective",
+            signingSubjectType: "our_company",
+            companyEntityIdSnapshot: companyAId,
+            draftData: { historicalTakeover: true }
+          }
+        ],
+        [
+          "c-up-v2",
+          {
+            id: "cv-up-v2",
+            contractId: "c-up-v2",
+            status: "effective",
+            signingSubjectType: "upward",
+            companyEntityIdSnapshot: companyAId,
+            draftData: {}
+          }
+        ],
+        [
+          "c-bridged",
+          {
+            id: "cv-bridged",
+            contractId: "c-bridged",
+            status: "effective",
+            signingSubjectType: "our_company",
+            companyEntityIdSnapshot: companyAId,
+            draftData: {
+              simpleOriginalContractConvergence: {
+                originalContractId: "c-inside-ok",
+                signedChangeId: "sc-1"
+              }
+            }
+          }
+        ],
+        [
+          "c-inside-ok",
+          {
+            id: "cv-inside-ok",
+            contractId: "c-inside-ok",
+            status: "effective",
+            signingSubjectType: "our_company",
+            companyEntityIdSnapshot: companyAId,
+            draftData: { historicalTakeover: true }
+          }
+        ],
+        [
+          "c-aff-ok",
+          {
+            id: "cv-aff-ok",
+            contractId: "c-aff-ok",
+            status: "effective",
+            signingSubjectType: "affiliate",
+            companyEntityIdSnapshot: null,
+            draftData: {}
+          }
+        ]
+      ]);
+
+      const tx = {
+        project: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: projectId,
+            name: "隔离项目",
+            contractingMode: "external_construction_enterprise"
+          })
+        },
+        companyEntity: {
+          findMany: jest.fn().mockResolvedValue([{ id: companyAId, name: "建工一公司", isActive: true }])
+        },
+        contract: {
+          findMany: jest.fn(async ({ where }: { where: { id: { in: string[] } } }) =>
+            where.id.in.map((id) => contractsById.get(id)).filter(Boolean)
+          )
+        },
+        contractVersion: {
+          findMany: jest.fn(
+            async ({ where }: { where: { id?: { in: string[] }; contractId?: { in: string[] } } }) => {
+              if (where.id?.in) {
+                const rootMap: Record<string, unknown> = {
+                  "cv-up-v2-chg-root": { historicalTakeover: true, relationship: "upward" },
+                  "cv-inside-ok-root": { historicalTakeover: true, relationship: "downstream" }
+                };
+                return where.id.in
+                  .filter((id) => id in rootMap)
+                  .map((id) => ({ id, draftData: rootMap[id] }));
+              }
+              return (where.contractId?.in ?? [])
+                .map((id) => effectiveVersionsByContractId.get(id))
+                .filter(Boolean);
+            }
+          )
+        },
+        contractTakeover: {
+          findMany: jest.fn(async ({ where }: { where: { contractId: { in: string[] } } }) => {
+            const rows = [
+              { contractId: "c-up-v2-chg", contractVersionId: "cv-up-v2-chg-root" },
+              { contractId: "c-inside-ok", contractVersionId: "cv-inside-ok-root" }
+            ];
+            return rows.filter((r) => where.contractId.in.includes(r.contractId));
+          })
+        },
+        projectAffiliateContractFact: { findMany: jest.fn().mockResolvedValue([]) },
+        paymentPlan: {
+          create: jest.fn().mockResolvedValue({ id: "plan-ok", code: "ZJJH-20261225-001" })
+        }
+      };
+
+      const prisma = {
+        $transaction: jest.fn(async (cb: (client: unknown) => Promise<unknown>) => cb(tx))
+      };
+      const service = new PaymentPlanService(
+        prisma as never,
+        { effectiveRoleKeys: jest.fn().mockResolvedValue(["contract_director"]) } as never,
+        { allocateDaily: jest.fn().mockResolvedValue("ZJJH-20261225-001") } as never,
+        { record: jest.fn() } as never,
+        { confirmPassword: jest.fn() } as never,
+        new PaymentPlanBalanceService(prisma as never)
+      );
+      jest.spyOn(service, "detail").mockResolvedValue({ plan: { id: "plan-ok" } } as never);
+
+      const baseInput = {
+        projectId,
+        periodType: "weekly" as const,
+        periodStartDate: "2026-12-21",
+        periodEndDate: "2026-12-27"
+      };
+
+      // 1. #682 Option A historical upward rejected
+      await expect(
+        service.create(
+          {
+            ...baseInput,
+            items: [
+              {
+                paymentSubjectType: "our_company",
+                sourceType: "signed_settlement",
+                contractId: "c-up-682",
+                plannedPayerAccountScopeKey: scopeCompanyA,
+                requestedAmountCents: "10000"
+              }
+            ]
+          },
+          "u-cd"
+        )
+      ).rejects.toThrow(BadRequestException);
+
+      // 2. v2-changed historical upward (detected via takeover root version) rejected
+      await expect(
+        service.create(
+          {
+            ...baseInput,
+            items: [
+              {
+                paymentSubjectType: "our_company",
+                sourceType: "signed_settlement",
+                contractId: "c-up-v2-chg",
+                plannedPayerAccountScopeKey: scopeCompanyA,
+                requestedAmountCents: "10000"
+              }
+            ]
+          },
+          "u-cd"
+        )
+      ).rejects.toThrow("对上合同不支持纳入项目资金计划付款");
+
+      // 3. V2 native upward rejected
+      await expect(
+        service.create(
+          {
+            ...baseInput,
+            items: [
+              {
+                paymentSubjectType: "our_company",
+                sourceType: "signed_settlement",
+                contractId: "c-up-v2",
+                plannedPayerAccountScopeKey: scopeCompanyA,
+                requestedAmountCents: "10000"
+              }
+            ]
+          },
+          "u-cd"
+        )
+      ).rejects.toThrow("对上合同不支持纳入项目资金计划付款");
+
+      // 4. Bridged change supplement carrier rejected
+      await expect(
+        service.create(
+          {
+            ...baseInput,
+            items: [
+              {
+                paymentSubjectType: "our_company",
+                sourceType: "signed_settlement",
+                contractId: "c-bridged",
+                plannedPayerAccountScopeKey: scopeCompanyA,
+                requestedAmountCents: "10000"
+              }
+            ]
+          },
+          "u-cd"
+        )
+      ).rejects.toThrow("该补充协议已并入原合同");
+
+      expect(tx.paymentPlan.create).not.toHaveBeenCalled();
+
+      // 5. Real inside & real affiliate downstream contracts still succeed
+      await service.create(
+        {
+          ...baseInput,
+          items: [
+            {
+              paymentSubjectType: "our_company",
+              sourceType: "signed_settlement",
+              contractId: "c-inside-ok",
+              plannedPayerAccountScopeKey: scopeCompanyA,
+              requestedAmountCents: "10000"
+            },
+            {
+              paymentSubjectType: "affiliate",
+              sourceType: "settlement",
+              contractId: "c-aff-ok",
+              settlementId: "s-aff-1",
+              requestedAmountCents: "20000"
+            }
+          ]
+        },
+        "u-cd"
+      );
+      expect(tx.paymentPlan.create).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      {
+        label: "#682 Option A historical upward",
+        contract: {
+          id: "c-up-682",
+          projectId,
+          name: "历史对上总包合同",
+          contractTypeKey: "general_contract",
+          voidedAt: null
+        },
+        version: {
+          id: "cv-up-682",
+          contractId: "c-up-682",
+          status: "effective",
+          signingSubjectType: "our_company",
+          companyEntityIdSnapshot: companyAId,
+          draftData: { historicalTakeover: true, relationship: "upward" }
+        },
+        takeoverRows: [],
+        rootVersionRows: [],
+        expectedMessage: "为对上合同，不支持纳入项目资金计划付款"
+      },
+      {
+        label: "v2-changed historical upward (via takeover root draftData)",
+        contract: {
+          id: "c-up-v2-chg",
+          projectId,
+          name: "历史对上变更v2合同",
+          contractTypeKey: "general_contract",
+          voidedAt: null
+        },
+        version: {
+          id: "cv-up-v2-chg-v2",
+          contractId: "c-up-v2-chg",
+          status: "effective",
+          signingSubjectType: "our_company",
+          companyEntityIdSnapshot: companyAId,
+          draftData: { historicalTakeover: true }
+        },
+        takeoverRows: [{ contractId: "c-up-v2-chg", contractVersionId: "cv-up-v2-chg-root" }],
+        rootVersionRows: [
+          { id: "cv-up-v2-chg-root", draftData: { historicalTakeover: true, relationship: "upward" } }
+        ],
+        expectedMessage: "为对上合同，不支持纳入项目资金计划付款"
+      },
+      {
+        label: "V2 native upward",
+        contract: {
+          id: "c-up-v2",
+          projectId,
+          name: "V2原生对上合同",
+          contractTypeKey: "general_contract",
+          voidedAt: null
+        },
+        version: {
+          id: "cv-up-v2",
+          contractId: "c-up-v2",
+          status: "effective",
+          signingSubjectType: "upward",
+          companyEntityIdSnapshot: companyAId,
+          draftData: {}
+        },
+        takeoverRows: [],
+        rootVersionRows: [],
+        expectedMessage: "为对上合同，不支持纳入项目资金计划付款"
+      },
+      {
+        label: "bridged change supplement carrier",
+        contract: {
+          id: "c-bridged",
+          projectId,
+          name: "已并入补充协议",
+          contractTypeKey: "change_supplement",
+          voidedAt: null
+        },
+        version: {
+          id: "cv-bridged",
+          contractId: "c-bridged",
+          status: "effective",
+          signingSubjectType: "our_company",
+          companyEntityIdSnapshot: companyAId,
+          draftData: {
+            simpleOriginalContractConvergence: {
+              originalContractId: "c-inside-ok",
+              signedChangeId: "sc-1"
+            }
+          }
+        },
+        takeoverRows: [],
+        rootVersionRows: [],
+        expectedMessage: "为已并入原合同的补充协议，不支持单独纳入项目资金计划付款"
+      }
+    ])(
+      "blocks submit of legacy draft containing $label and never creates a child PaymentRequest",
+      async ({ contract, version, takeoverRows, rootVersionRows, expectedMessage }) => {
+        const updatedAt = new Date("2026-12-25T08:00:00.000Z");
+        const prCreate = jest.fn();
+        const tx = {
+          paymentPlan: {
+            findUnique: jest.fn().mockResolvedValue({
+              id: "plan-legacy-upward",
+              code: "ZJJH-20261225-002",
+              projectId,
+              title: "历史草稿资金计划",
+              periodType: "weekly",
+              periodStartDate: "2026-12-21",
+              periodEndDate: "2026-12-27",
+              remark: null,
+              status: "draft",
+              submissionCount: 0,
+              updatedAt,
+              project: { id: projectId, name: "隔离项目", contractingMode: "self_operated" },
+              items: [
+                {
+                  id: "item-up-1",
+                  lineNo: 1,
+                  paymentSubjectType: "our_company",
+                  sourceType: "signed_settlement",
+                  contractId: contract.id,
+                  contractVersionId: version.id,
+                  affiliateContractLedgerId: null,
+                  affiliateContractFactId: null,
+                  settlementId: null,
+                  signedSettlementId: "ss-1",
+                  affiliateSettlementFactId: null,
+                  contractTypeKeySnapshot: contract.contractTypeKey,
+                  contractNameSnapshot: contract.name,
+                  payeeNameSnapshot: "对方单位",
+                  plannedPayerAccountScopeKey: scopeCompanyA,
+                  plannedPayerAccountNameSnapshot: "建工一公司",
+                  requestedAmountCents: 100000n,
+                  paymentMatter: null,
+                  amountCalculationExplanation: null,
+                  remark: null,
+                  paymentRequestId: null,
+                  lastPaymentRequestId: null
+                }
+              ]
+            })
+          },
+          companyEntity: {
+            findMany: jest.fn().mockResolvedValue([{ id: companyAId, name: "建工一公司", isActive: true }])
+          },
+          contract: { findUnique: jest.fn().mockResolvedValue(contract) },
+          contractVersion: {
+            findFirst: jest.fn().mockResolvedValue(version),
+            findMany: jest.fn().mockResolvedValue(rootVersionRows)
+          },
+          contractTakeover: {
+            findMany: jest.fn().mockResolvedValue(takeoverRows),
+            findFirst: jest.fn().mockResolvedValue(null),
+            findUnique: jest.fn().mockResolvedValue(null)
+          },
+          paymentRequest: { create: prCreate, findMany: jest.fn().mockResolvedValue([]) },
+          $queryRaw: jest.fn().mockResolvedValue([])
+        };
+
+        const prisma = {
+          $transaction: jest.fn(async (cb: (client: unknown) => Promise<unknown>) => cb(tx))
+        };
+        const service = new PaymentPlanService(
+          prisma as never,
+          { effectiveRoleKeys: jest.fn().mockResolvedValue(["contract_director"]) } as never,
+          { allocateDaily: jest.fn() } as never,
+          { record: jest.fn() } as never,
+          { confirmPassword: jest.fn() } as never,
+          new PaymentPlanBalanceService(prisma as never)
+        );
+
+        await expect(
+          service.submit("plan-legacy-upward", { expectedUpdatedAt: updatedAt.toISOString() }, "u-cd")
+        ).rejects.toThrow(BadRequestException);
+        await expect(
+          service.submit("plan-legacy-upward", { expectedUpdatedAt: updatedAt.toISOString() }, "u-cd")
+        ).rejects.toThrow(expectedMessage);
+        expect(prCreate).not.toHaveBeenCalled();
+      }
+    );
+
+    it("marks legacy draft upward contract items as maxPayableCents='0' and disables canSubmit in detail response", async () => {
+      const now = new Date("2026-12-25T08:00:00.000Z");
+      const prisma = {
+        paymentPlan: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "plan-detail-upward",
+            code: "ZJJH-20261225-003",
+            projectId,
+            title: "历史对上草稿详情",
+            periodType: "weekly",
+            periodStartDate: "2026-12-21",
+            periodEndDate: "2026-12-27",
+            remark: null,
+            status: "draft",
+            ourCompanyTotalCents: 100000n,
+            affiliateTotalCents: 0n,
+            itemCount: 1,
+            submissionCount: 0,
+            createdByUserId: "u-cd",
+            submittedByUserId: null,
+            submittedAt: null,
+            approvedAt: null,
+            currentApprovalInstanceId: null,
+            voidedAt: null,
+            voidedByUserId: null,
+            voidReason: null,
+            createdAt: now,
+            updatedAt: now,
+            project: { id: projectId, name: "隔离项目", contractingMode: "self_operated" },
+            items: [
+              {
+                id: "item-up-detail",
+                lineNo: 1,
+                paymentSubjectType: "our_company",
+                sourceType: "signed_settlement",
+                contractId: "c-up-v2-chg",
+                contractVersionId: "cv-up-v2-chg-v2",
+                affiliateContractLedgerId: null,
+                affiliateContractFactId: null,
+                settlementId: null,
+                signedSettlementId: "ss-1",
+                affiliateSettlementFactId: null,
+                contractTypeKeySnapshot: "general_contract",
+                contractNameSnapshot: "历史对上变更v2合同",
+                payeeNameSnapshot: "施工总包单位",
+                plannedPayerAccountScopeKey: scopeCompanyA,
+                plannedPayerAccountNameSnapshot: "建工一公司",
+                requestedAmountCents: 100000n,
+                paymentMatter: null,
+                amountCalculationExplanation: null,
+                remark: null,
+                paymentRequestId: null,
+                lastPaymentRequestId: null,
+                paymentRequest: null
+              }
+            ]
+          })
+        },
+        user: { findUnique: jest.fn().mockResolvedValue({ name: "合同主管" }) },
+        contract: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: "c-up-v2-chg",
+              projectId,
+              contractTypeKey: "general_contract",
+              voidedAt: null
+            }
+          ])
+        },
+        contractVersion: {
+          findMany: jest.fn().mockImplementation(async ({ where }: { where: { id?: { in: string[] } } }) => {
+            if (where.id?.in) {
+              return [
+                {
+                  id: "cv-up-v2-chg-root",
+                  draftData: { historicalTakeover: true, relationship: "upward" }
+                }
+              ];
+            }
+            return [
+              {
+                id: "cv-up-v2-chg-v2",
+                contractId: "c-up-v2-chg",
+                status: "effective",
+                signingSubjectType: "our_company",
+                draftData: { historicalTakeover: true }
+              }
+            ];
+          })
+        },
+        contractTakeover: {
+          findMany: jest
+            .fn()
+            .mockResolvedValue([{ contractId: "c-up-v2-chg", contractVersionId: "cv-up-v2-chg-root" }])
+        }
+      };
+
+      const service = new PaymentPlanService(
+        prisma as never,
+        { effectiveRoleKeys: jest.fn().mockResolvedValue(["contract_director"]) } as never,
+        { allocateDaily: jest.fn() } as never,
+        { record: jest.fn() } as never,
+        { confirmPassword: jest.fn() } as never,
+        {
+          getBalancePreview: jest.fn().mockResolvedValue({
+            balanceVisibility: "hidden",
+            accountBalances: null,
+            affiliateFunds: null
+          })
+        } as never
+      );
+
+      const detail = await service.detail("plan-detail-upward", [projectId], "u-cd");
+      expect(detail.ourCompanyItems[0]?.maxPayableCents).toBe("0");
+      expect(detail.availableActions.canEdit).toBe(true);
+      expect(detail.availableActions.canSubmit).toBe(false);
+    });
+  });
 });

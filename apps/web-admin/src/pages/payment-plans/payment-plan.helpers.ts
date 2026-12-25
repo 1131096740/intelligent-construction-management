@@ -695,11 +695,26 @@ export function createEditableLineFromAffiliateCandidate(
   };
 }
 
+export const MISSING_CANDIDATE_CONTRACT_INELIGIBLE_REASON =
+  "该合同当前不在本项目可付款候选范围内（可能为对上合同或已失效），请移出后再提交";
+
 export function createEditableLineFromDetailItem(
   item: PaymentPlanItemDetail,
   ourCandidate?: PaymentPlanOurCompanyCandidate,
   affiliateCandidate?: PaymentPlanAffiliateCandidate
 ): PaymentPlanEditableLine {
+  const matchedCandidate =
+    item.paymentSubjectType === "our_company" ? ourCandidate : affiliateCandidate;
+  const hasContractReference =
+    item.paymentSubjectType === "our_company"
+      ? Boolean(item.contractId?.trim())
+      : Boolean(item.contractId?.trim() || item.affiliateContractLedgerId?.trim());
+  const ineligibleReason = matchedCandidate
+    ? matchedCandidate.ineligibleReason
+    : hasContractReference
+      ? MISSING_CANDIDATE_CONTRACT_INELIGIBLE_REASON
+      : null;
+
   const liveMaxPayable =
     item.paymentSubjectType === "our_company"
       ? (ourCandidate?.maxPayableCents ?? item.maxPayableCents)
@@ -774,7 +789,7 @@ export function createEditableLineFromDetailItem(
       affiliateCandidate?.latestSettlementSummary?.confirmedAt ??
       null,
     isUncapped: Boolean(ourCandidate?.isUncapped ?? affiliateCandidate?.isUncapped ?? false),
-    ineligibleReason: ourCandidate?.ineligibleReason ?? affiliateCandidate?.ineligibleReason ?? null
+    ineligibleReason
   };
 }
 
@@ -788,7 +803,9 @@ export function evaluateEditableLineCapacity(
     return {
       status: "ineligible_or_zero",
       blocking: true,
-      message: `当前合同不可付款：${line.ineligibleReason}，请移出本表`,
+      message: line.ineligibleReason.includes("请移出")
+        ? `当前合同不可付款：${line.ineligibleReason}`
+        : `当前合同不可付款：${line.ineligibleReason}，请移出本表`,
       maxPayableCents: line.maxPayableCents
     };
   }

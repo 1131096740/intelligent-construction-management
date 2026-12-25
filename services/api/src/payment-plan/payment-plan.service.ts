@@ -112,6 +112,13 @@ import {
   buildPaymentPlanFrozenNodes,
   type PaymentPlanFrozenApprovalNode
 } from "./payment-plan-approval-nodes";
+import {
+  assertContractNotUpward,
+  isUpwardContractVersion,
+  loadTakeoverRootDraftDataByContractIds,
+  resolveDownstreamPaymentSubject
+} from "../contract/contract-subject-guard";
+import { isBridgedChangeSupplementCarrier } from "../contract/contract-supplement-convergence";
 import type {
   ApprovePaymentPlanDto,
   CreatePaymentPlanDto,
@@ -1697,7 +1704,7 @@ export class PaymentPlanService {
       )
     ];
 
-    const [contracts, versions, affiliateFacts] = await Promise.all([
+    const [contracts, versions, affiliateFacts, takeoverRootDraftByContractId] = await Promise.all([
       contractIds.length > 0
         ? tx.contract.findMany({
             where: { id: { in: contractIds }, projectId: project.id, voidedAt: null },
@@ -1711,8 +1718,10 @@ export class PaymentPlanService {
             select: {
               id: true,
               contractId: true,
+              status: true,
               signingSubjectType: true,
-              companyEntityIdSnapshot: true
+              companyEntityIdSnapshot: true,
+              draftData: true
             }
           })
         : Promise.resolve([]),
@@ -1722,10 +1731,14 @@ export class PaymentPlanService {
               projectId: project.id,
               ledgerId: { in: affiliateLedgerIds },
               status: "confirmed",
+              voidedAt: null,
               entryKind: "original"
             }
           })
-        : Promise.resolve([])
+        : Promise.resolve([]),
+      contractIds.length > 0
+        ? loadTakeoverRootDraftDataByContractIds(tx, contractIds)
+        : Promise.resolve(new Map<string, unknown>())
     ]);
 
     const contractById = new Map(contracts.map((c) => [c.id, c]));
@@ -1790,7 +1803,32 @@ export class PaymentPlanService {
         }
         const contract = contractById.get(contractId);
         const version = latestVersionByContractId.get(contractId);
-        if (!contract || !version || version.signingSubjectType !== "our_company") {
+        if (!contract || !version) {
+          throw new BadRequestException(`第 ${lineNo} 行：所选表内合同不存在、已作废或尚未归档生效`);
+        }
+        const takeoverRootDraftData = takeoverRootDraftByContractId.get(contract.id);
+        assertContractNotUpward(
+          version,
+          takeoverRootDraftData,
+          `第 ${lineNo} 行（${contract.name}）：对上合同不支持纳入项目资金计划付款`
+        );
+        if (
+          isBridgedChangeSupplementCarrier(contract, {
+            draftData: version.draftData,
+            status: version.status
+          })
+        ) {
+          throw new BadRequestException(
+            `第 ${lineNo} 行（${contract.name}）：该补充协议已并入原合同，不支持单独纳入项目资金计划付款`
+          );
+        }
+        if (
+          resolveDownstreamPaymentSubject({
+            contract,
+            version,
+            takeoverRootDraftData
+          }) !== "our_company"
+        ) {
           throw new BadRequestException(`第 ${lineNo} 行：所选表内合同不存在、已作废或尚未归档生效`);
         }
 
@@ -1847,7 +1885,32 @@ export class PaymentPlanService {
           }
           const contract = contractById.get(systemContractId);
           const version = latestVersionByContractId.get(systemContractId);
-          if (!contract || !version || version.signingSubjectType !== "affiliate") {
+          if (!contract || !version) {
+            throw new BadRequestException(`第 ${lineNo} 行：所选表外合同不存在、已作废或尚未归档生效`);
+          }
+          const takeoverRootDraftData = takeoverRootDraftByContractId.get(contract.id);
+          assertContractNotUpward(
+            version,
+            takeoverRootDraftData,
+            `第 ${lineNo} 行（${contract.name}）：对上合同不支持纳入项目资金计划付款`
+          );
+          if (
+            isBridgedChangeSupplementCarrier(contract, {
+              draftData: version.draftData,
+              status: version.status
+            })
+          ) {
+            throw new BadRequestException(
+              `第 ${lineNo} 行（${contract.name}）：该补充协议已并入原合同，不支持单独纳入项目资金计划付款`
+            );
+          }
+          if (
+            resolveDownstreamPaymentSubject({
+              contract,
+              version,
+              takeoverRootDraftData
+            }) !== "affiliate"
+          ) {
             throw new BadRequestException(`第 ${lineNo} 行：所选表外合同不存在、已作废或尚未归档生效`);
           }
           normalized.push({
@@ -1946,6 +2009,13 @@ export class PaymentPlanService {
       select: { id: true }
     });
     const activeCompanyIds = new Set(activeCompanies.map((c) => c.id));
+    const itemContractIds = [
+      ...new Set(items.map((i) => i.contractId).filter((id): id is string => Boolean(id)))
+    ];
+    const takeoverRootDraftByContractId =
+      itemContractIds.length > 0
+        ? await loadTakeoverRootDraftDataByContractIds(tx, itemContractIds)
+        : new Map<string, unknown>();
 
     const planPendingRequestIds = options.excludePlanPendingRequests
       ? new Set(
@@ -2041,8 +2111,35 @@ export class PaymentPlanService {
           },
           orderBy: { versionNo: "desc" }
         });
+        if (!version) {
+          throw new ConflictException(
+            `${options.phaseLabel}失败：第 ${item.lineNo} 行（${contract.name}）合同版本尚未归档生效`
+          );
+        }
+        const takeoverRootDraftData = takeoverRootDraftByContractId.get(contract.id);
+        assertContractNotUpward(
+          version,
+          takeoverRootDraftData,
+          `${options.phaseLabel}失败：第 ${item.lineNo} 行（${contract.name}）为对上合同，不支持纳入项目资金计划付款`
+        );
+        if (
+          isBridgedChangeSupplementCarrier(contract, {
+            draftData: version.draftData,
+            status: version.status
+          })
+        ) {
+          throw new BadRequestException(
+            `${options.phaseLabel}失败：第 ${item.lineNo} 行（${contract.name}）为已并入原合同的补充协议，不支持单独纳入项目资金计划付款`
+          );
+        }
         const expectedSubject = isOurCompany ? "our_company" : "affiliate";
-        if (!version || version.signingSubjectType !== expectedSubject) {
+        if (
+          resolveDownstreamPaymentSubject({
+            contract,
+            version,
+            takeoverRootDraftData
+          }) !== expectedSubject
+        ) {
           throw new ConflictException(
             `${options.phaseLabel}失败：第 ${item.lineNo} 行（${contract.name}）合同版本尚未归档生效`
           );
@@ -2628,6 +2725,77 @@ export class PaymentPlanService {
     ]);
 
     const hideAffiliateSection = plan.project.contractingMode === "self_operated";
+    const isEditable = isPaymentPlanEditableStatus(plan.status);
+
+    // For editable plans (draft / rejected / withdrawn), detect historical items pointing to
+    // upward contracts, bridged change supplement carriers, or voided/mismatched contracts so
+    // detail reflects zero payable capacity and disables blind one-click submit.
+    const ineligibleItemIds = new Set<string>();
+    const detailContractIds = isEditable
+      ? [
+          ...new Set(
+            plan.items.map((item) => item.contractId).filter((id): id is string => Boolean(id))
+          )
+        ]
+      : [];
+    if (
+      detailContractIds.length > 0 &&
+      typeof this.prisma.contract?.findMany === "function" &&
+      typeof this.prisma.contractVersion?.findMany === "function"
+    ) {
+      const [detailContracts, detailVersions, detailTakeoverRoots] = await Promise.all([
+        this.prisma.contract.findMany({
+          where: { id: { in: detailContractIds } },
+          select: { id: true, projectId: true, contractTypeKey: true, voidedAt: true }
+        }),
+        this.prisma.contractVersion.findMany({
+          where: { contractId: { in: detailContractIds }, status: "effective" },
+          orderBy: [{ contractId: "asc" }, { versionNo: "desc" }],
+          select: {
+            id: true,
+            contractId: true,
+            status: true,
+            signingSubjectType: true,
+            draftData: true
+          }
+        }),
+        loadTakeoverRootDraftDataByContractIds(this.prisma, detailContractIds)
+      ]);
+      const contractById = new Map(detailContracts.map((c) => [c.id, c]));
+      const versionById = new Map(detailVersions.map((v) => [v.id, v]));
+      const latestVersionByContractId = new Map<string, (typeof detailVersions)[number]>();
+      for (const v of detailVersions) {
+        if (!latestVersionByContractId.has(v.contractId)) {
+          latestVersionByContractId.set(v.contractId, v);
+        }
+      }
+      for (const item of plan.items) {
+        if (!item.contractId) continue;
+        const contract = contractById.get(item.contractId);
+        const version =
+          (item.contractVersionId ? versionById.get(item.contractVersionId) : undefined) ??
+          latestVersionByContractId.get(item.contractId);
+        const rootDraft = detailTakeoverRoots.get(item.contractId);
+        if (
+          !contract ||
+          contract.projectId !== plan.projectId ||
+          contract.voidedAt !== null ||
+          !version ||
+          isUpwardContractVersion(version, rootDraft) ||
+          isBridgedChangeSupplementCarrier(contract, {
+            draftData: version.draftData,
+            status: version.status
+          }) ||
+          resolveDownstreamPaymentSubject({
+            contract,
+            version,
+            takeoverRootDraftData: rootDraft
+          }) !== item.paymentSubjectType
+        ) {
+          ineligibleItemIds.add(item.id);
+        }
+      }
+    }
 
     const toItemDetail = (
       item: (typeof plan.items)[number]
@@ -2660,7 +2828,7 @@ export class PaymentPlanService {
         ? item.paymentRequest.remainingWithdrawnCents.toString()
         : null,
       lastPaymentRequestId: item.lastPaymentRequestId,
-      maxPayableCents: null
+      maxPayableCents: ineligibleItemIds.has(item.id) ? "0" : null
     });
 
     const ourCompanyItems = plan.items
@@ -2794,7 +2962,6 @@ export class PaymentPlanService {
       };
     }
 
-    const isEditable = isPaymentPlanEditableStatus(plan.status);
     const hasCreateRight = canPerform("payment_plan.create", effectiveRoleKeys);
     const hasSubmitRight = canPerform("payment_plan.submit", effectiveRoleKeys);
     const hasWithdrawRight = canPerform("payment_plan.withdraw", effectiveRoleKeys);
@@ -2808,7 +2975,7 @@ export class PaymentPlanService {
     const availableActions: PaymentPlanAvailableActions = {
       canEdit: isEditable && hasCreateRight,
       canDeleteOrVoid: isEditable && hasCreateRight,
-      canSubmit: isEditable && hasSubmitRight && plan.items.length > 0,
+      canSubmit: isEditable && hasSubmitRight && plan.items.length > 0 && ineligibleItemIds.size === 0,
       canWithdraw:
         plan.status === "in_approval" &&
         hasWithdrawRight &&
