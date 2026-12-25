@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from "vue";
-import { getActivePinia } from "pinia";
+import { getActiveStoreRegistry } from "../../stores/reactive-store";
 import { FUND_ACCOUNT_READ_ROLE_KEYS } from "@jiangkong/shared-domain";
 import { type PrimaryTableCol } from "tdesign-vue-next";
 import { useAuthStore } from "../../auth/auth.store";
@@ -33,7 +33,7 @@ import {
 } from "./internal-bank-ledger.helpers";
 
 const isCompact = useCompactViewport();
-const auth = getActivePinia() ? useAuthStore() : null;
+const auth = getActiveStoreRegistry() ? useAuthStore() : null;
 const canAccessFundAccounts = computed(() => {
   const user = auth?.user;
   if (!user) return false;

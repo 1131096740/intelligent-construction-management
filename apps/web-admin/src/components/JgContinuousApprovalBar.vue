@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, inject, watch } from "vue";
-import { getActivePinia } from "pinia";
+import { getActiveStoreRegistry } from "../stores/reactive-store";
 import { routeLocationKey } from "vue-router";
 import { useAuthStore } from "../auth/auth.store";
 import { useContinuousApprovalStore } from "../stores/continuous-approval.store";
@@ -22,13 +22,13 @@ const props = withDefaults(
 );
 
 const injectedRoute = inject(routeLocationKey, null);
-const currentUserId = computed(() => (getActivePinia() ? (useAuthStore().user?.id ?? "") : ""));
+const currentUserId = computed(() => (getActiveStoreRegistry() ? (useAuthStore().user?.id ?? "") : ""));
 
 watch(
   () => props.completedSignal,
   async (signal, prev) => {
     if (!signal || signal === prev) return;
-    if (!getActivePinia()) return;
+    if (!getActiveStoreRegistry()) return;
     const store = useContinuousApprovalStore();
     await store.notifyActionCompleted(
       {

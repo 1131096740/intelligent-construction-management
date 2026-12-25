@@ -4,7 +4,7 @@ import {createRenderer, defineComponent, h, nextTick} from "vue";
 import {parse, compileScript} from "vue/compiler-sfc";
 import {readFileSync} from "node:fs";
 import ts from "typescript";
-import {createPinia, setActivePinia} from "pinia";
+import { createStoreRegistry, setActiveStoreRegistry } from "../../stores/reactive-store";
 import {afterEach, beforeEach, expect, it, vi} from "vitest";
 import { listApprovalDelegations, fetchApprovalDelegationDutyOptions, fetchApprovalDelegationDutyCapability, fetchApprovalDelegationRevokeCapability, fetchApprovalDelegationUserOptions, createApprovalDelegation, revokeApprovalDelegation } from "../../api/core-flow-read.api";
 const api = { listApprovalDelegations, fetchApprovalDelegationDutyOptions, fetchApprovalDelegationDutyCapability, fetchApprovalDelegationRevokeCapability, fetchApprovalDelegationUserOptions, createApprovalDelegation, revokeApprovalDelegation };
@@ -106,7 +106,7 @@ function mount() {
 function all(root:Node):Node[]{return [root,...root.children.flatMap(all)];}
 function text(root:Node):string{return all(root).map(value=>value.text+String(value.props.message??"")+String(value.props.header??"")).join("");}
 async function flush(){await nextTick();await new Promise(resolve=>setTimeout(resolve,0));await nextTick();}
-beforeEach(()=>{setActivePinia(createPinia());useAuthStore().$patch({accessToken:"synthetic-access",refreshToken:"synthetic-refresh",user:{id:"manager",name:"项目经理",phone:"13800000001",roleKeys:["project_manager"],globalRoleKeys:[],mustChangePassword:false}});});
+beforeEach(()=>{setActiveStoreRegistry(createStoreRegistry());useAuthStore().$patch({accessToken:"synthetic-access",refreshToken:"synthetic-refresh",user:{id:"manager",name:"项目经理",phone:"13800000001",roleKeys:["project_manager"],globalRoleKeys:[],mustChangePassword:false}});});
 afterEach(()=>{cleanup.splice(0).forEach(fn=>fn());vi.unstubAllGlobals();});
 it("从委托台账选择具体职责、受托人及期限后只提交该范围",async()=>{
  const posted: unknown[]=[];

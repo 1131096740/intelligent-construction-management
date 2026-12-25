@@ -1,4 +1,4 @@
-import { createPinia, setActivePinia } from "pinia";
+import { createStoreRegistry, setActiveStoreRegistry } from "../stores/reactive-store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useAuthStore } from "../auth/auth.store";
 import {
@@ -17,7 +17,7 @@ const response = (status = 200) => new Response(JSON.stringify(
 ), { status, headers: { "content-type": "application/json" } });
 
 describe("operating projection page request concurrency", () => {
-  beforeEach(() => { setActivePinia(createPinia()); });
+  beforeEach(() => { setActiveStoreRegistry(createStoreRegistry()); });
   afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
   it("keeps overview, executive and classification reads within the real two-read actor limit", async () => {

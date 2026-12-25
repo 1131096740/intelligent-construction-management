@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { createPinia, setActivePinia } from "pinia";
+import { createStoreRegistry, setActiveStoreRegistry } from "../../../stores/reactive-store";
 import { createSSRApp, defineComponent, h, type Slots } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { describe, expect, it, vi } from "vitest";
@@ -89,8 +89,8 @@ function makeLoanDetail(
 }
 
 async function renderLoanPanel(detail: ExpenseClaimDetailReadModel) {
-  const pinia = createPinia();
-  setActivePinia(pinia);
+  const storeRegistry = createStoreRegistry();
+  setActiveStoreRegistry(storeRegistry);
   const app = createSSRApp(
     defineComponent({
       render() {
@@ -98,7 +98,7 @@ async function renderLoanPanel(detail: ExpenseClaimDetailReadModel) {
       }
     })
   );
-  app.use(pinia);
+  app.use(storeRegistry);
   for (const name of [
     "TDialog",
     "TLoading",

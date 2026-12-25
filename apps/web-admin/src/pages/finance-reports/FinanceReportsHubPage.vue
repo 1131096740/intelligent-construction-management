@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { getActivePinia } from "pinia";
+import { getActiveStoreRegistry } from "../../stores/reactive-store";
 import { useRoute, useRouter } from "vue-router";
 import { useAuthStore } from "../../auth/auth.store";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
@@ -20,7 +20,7 @@ import {
 
 const route = useRoute();
 const router = useRouter();
-const auth = getActivePinia() ? useAuthStore() : null;
+const auth = getActiveStoreRegistry() ? useAuthStore() : null;
 const isCompact = useCompactViewport();
 
 const activeTab = ref<FinanceReportTabKey>(normalizeFinanceReportTab(route.query.tab));

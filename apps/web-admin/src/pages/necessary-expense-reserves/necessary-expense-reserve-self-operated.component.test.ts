@@ -1,5 +1,5 @@
 import { effectScope, nextTick, reactive, type Ref } from "vue";
-import { createPinia, setActivePinia } from "pinia";
+import { createStoreRegistry, setActiveStoreRegistry } from "../../stores/reactive-store";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import NecessaryExpenseReserveWorkbenchPage from "./NecessaryExpenseReserveWorkbenchPage.vue";
 
@@ -89,7 +89,7 @@ describe("NecessaryExpenseReserveWorkbenchPage self-operated project support", (
     vi.clearAllMocks();
     mountedHooks.length = 0;
     route.query = {};
-    setActivePinia(createPinia());
+    setActiveStoreRegistry(createStoreRegistry());
     mocks.fetchProjects.mockResolvedValue([
       { id: "proj-self-1", code: "ZY-001", name: "自营示范总包项目" }
     ]);

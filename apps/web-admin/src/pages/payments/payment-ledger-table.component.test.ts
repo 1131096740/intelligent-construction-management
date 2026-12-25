@@ -1,4 +1,4 @@
-import { createPinia, setActivePinia } from "pinia";
+import { createStoreRegistry, setActiveStoreRegistry } from "../../stores/reactive-store";
 import { createSSRApp, defineComponent, h, nextTick, onServerPrefetch } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { createMemoryHistory, createRouter } from "vue-router";
@@ -113,8 +113,8 @@ async function renderComponent(
   initialRoute = "/付款管理"
 ) {
   const captured: CapturedCall[] = [];
-  const pinia = createPinia();
-  setActivePinia(pinia);
+  const storeRegistry = createStoreRegistry();
+  setActiveStoreRegistry(storeRegistry);
   const auth = useAuthStore();
   auth.user = {
     id: "user-finance-1",
@@ -207,7 +207,7 @@ async function renderComponent(
       return () => h(component);
     }
   });
-  app.use(pinia);
+  app.use(storeRegistry);
   app.use(router);
   app.component("TTable", tableStub);
   app.component("TLink", linkStub);

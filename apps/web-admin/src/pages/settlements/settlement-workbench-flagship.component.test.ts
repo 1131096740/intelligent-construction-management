@@ -1,4 +1,4 @@
-import { createPinia, setActivePinia } from "pinia";
+import { createStoreRegistry, setActiveStoreRegistry } from "../../stores/reactive-store";
 import { createSSRApp, defineComponent, h, nextTick, type Component } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { createMemoryHistory, createRouter } from "vue-router";
@@ -57,8 +57,8 @@ async function renderWithCapture(
   roleKeys: string[] = ["contract_staff", "contract_director"]
 ) {
   const captured: CapturedCall[] = [];
-  const pinia = createPinia();
-  setActivePinia(pinia);
+  const storeRegistry = createStoreRegistry();
+  setActiveStoreRegistry(storeRegistry);
   const auth = useAuthStore();
   auth.user = {
     id: "user-contract-staff",
@@ -123,7 +123,7 @@ async function renderWithCapture(
   const app = createSSRApp({
     render: () => h(component, props)
   });
-  app.use(pinia);
+  app.use(storeRegistry);
   app.use(router);
   app.component("TTable", tableStub);
   for (const name of [

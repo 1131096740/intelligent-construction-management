@@ -482,8 +482,8 @@ describe("self-operated general contractor project UX components", () => {
         if (name === "../../../composables/useCompactViewport") {
           return { useCompactViewport: () => ref(false) };
         }
-        if (name === "pinia") {
-          return { getActivePinia: () => null };
+        if (name === "../../../stores/reactive-store") {
+          return { getActiveStoreRegistry: () => null };
         }
         if (name === "../../../auth/auth.store") {
           return { useAuthStore: () => ({ user: null }) };
@@ -654,7 +654,7 @@ describe("self-operated general contractor project UX components", () => {
         if (name === "@jiangkong/shared-domain") {
           return { HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS: ["contract_director", "chairman"] };
         }
-        if (name === "pinia") return { getActivePinia: () => null };
+        if (name === "../../../stores/reactive-store") return { getActiveStoreRegistry: () => null };
         if (name === "../../../auth/auth.store") return { useAuthStore: () => ({ user: null }) };
         if (name === "../../../app/use-table-preferences") {
           return {

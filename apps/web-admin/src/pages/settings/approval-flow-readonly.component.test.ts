@@ -4,7 +4,7 @@ import {createRenderer, defineComponent, h, nextTick} from "vue";
 import {parse, compileScript} from "vue/compiler-sfc";
 import {readFileSync} from "node:fs";
 import ts from "typescript";
-import {createPinia, setActivePinia} from "pinia";
+import { createStoreRegistry, setActiveStoreRegistry } from "../../stores/reactive-store";
 import {afterEach, expect, it, vi} from "vitest";
 import { fetchApprovalRuleAssignments } from "../../api/core-flow-read.api";
 const api = { fetchApprovalRuleAssignments };
@@ -39,7 +39,7 @@ const page=compile("./ApprovalFlowReadonlyPanel.vue",{"./approval-flow-readonly.
 let dispose=()=>{};
 afterEach(()=>{dispose();vi.unstubAllGlobals();});
 it("固定规则实际渲染当前人员与缺岗，并明确全站串行审批与项目经理第1棒规则",async()=>{
- setActivePinia(createPinia());useAuthStore().$patch({accessToken:"synthetic-access"});
+ setActiveStoreRegistry(createStoreRegistry());useAuthStore().$patch({accessToken:"synthetic-access"});
  vi.stubGlobal("fetch",async()=>new Response(JSON.stringify({projects:[{id:"p1",name:"一号项目"}],projectId:"p1",roles:[{roleKey:"project_manager",people:[{id:"manager",name:"当前经理甲"}],missing:false},{roleKey:"material_director",people:[],missing:true}]}),{status:200}));
  const root=node("root");const app=renderer.createApp(page);
  for(const [name,tag]of [["TCard","card"],["TSelect","select"],["TAlert","alert"]])app.component(name,defineComponent({inheritAttrs:false,setup:(_p,{attrs,slots})=>()=>h(tag,attrs,slots.default?.())}));

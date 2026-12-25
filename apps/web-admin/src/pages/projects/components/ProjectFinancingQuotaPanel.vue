@@ -698,7 +698,7 @@
 
 <script setup lang="ts">
 import type { TableSort } from "tdesign-vue-next";
-import { getActivePinia } from "pinia";
+import { getActiveStoreRegistry } from "../../../stores/reactive-store";
 import type { RouteLocationRaw } from "vue-router";
 import { useAuthStore } from "../../../auth/auth.store";
 import { formatUnknownApiError } from "../../../api/error-message";
@@ -994,7 +994,7 @@ const usageColumns: readonly JgLedgerColumnDefinition<UsageTableRow>[] = [
   { key: "occurredAt", label: "发生时间", defaultWidth: 168, minWidth: 140, cellRole: "time", sortable: true }
 ];
 
-const auth = getActivePinia() ? useAuthStore() : null;
+const auth = getActiveStoreRegistry() ? useAuthStore() : null;
 const quotaTablePrefs = useTablePreferences<ProjectFinancingQuotaRowReadModel>({
   pageId: "project-financing-quota-ledger",
   schemaVersion: 2,

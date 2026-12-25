@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { createPinia, setActivePinia } from "pinia";
+import { createStoreRegistry, setActiveStoreRegistry } from "../stores/reactive-store";
 import { createSSRApp, defineComponent, h } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -94,7 +94,7 @@ function mountForSsr(component: object, props: Record<string, unknown>) {
   const app = createSSRApp({
     render: () => h(component, props)
   });
-  app.use(createPinia());
+  app.use(createStoreRegistry());
   for (const [name, stub] of Object.entries(stubs)) {
     app.component(name, stub);
   }
@@ -102,7 +102,7 @@ function mountForSsr(component: object, props: Record<string, unknown>) {
 }
 
 beforeEach(() => {
-  setActivePinia(createPinia());
+  setActiveStoreRegistry(createStoreRegistry());
 });
 
 describe("M4 Governance & Statement UI components", () => {

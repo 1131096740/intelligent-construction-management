@@ -208,7 +208,7 @@
 import type { DropdownOption, TableSort } from "tdesign-vue-next";
 import { computed, onMounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
-import { getActivePinia } from "pinia";
+import { getActiveStoreRegistry } from "../../../stores/reactive-store";
 import {
   HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS,
   hasNavigationEntryAccess
@@ -255,7 +255,7 @@ const emit = defineEmits<{
 }>();
 
 const router = useRouter();
-const auth = getActivePinia() ? useAuthStore() : null;
+const auth = getActiveStoreRegistry() ? useAuthStore() : null;
 const canManageContracts = computed(() =>
   canManageContractRecords(auth?.user?.roleKeys ?? [])
 );

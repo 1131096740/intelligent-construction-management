@@ -72,12 +72,12 @@ import {
   readSingleRouteQuery
 } from "../../lib/new-tab-navigation";
 import { FUND_EXECUTION_READ_ROLE_KEYS } from "@jiangkong/shared-domain";
-import { getActivePinia } from "pinia";
+import { getActiveStoreRegistry } from "../../stores/reactive-store";
 import { useAuthStore } from "../../auth/auth.store";
 import { useContinuousApprovalStore } from "../../stores/continuous-approval.store";
 
 function resolveOptionalAuthUserId(): string | null {
-  if (!getActivePinia()) return null;
+  if (!getActiveStoreRegistry()) return null;
   try {
     return useAuthStore().user?.id ?? null;
   } catch {
@@ -86,7 +86,7 @@ function resolveOptionalAuthUserId(): string | null {
 }
 
 function resolveOptionalGlobalRoleKeys(): string[] {
-  if (!getActivePinia()) return [];
+  if (!getActiveStoreRegistry()) return [];
   try {
     return useAuthStore().user?.globalRoleKeys ?? [];
   } catch {

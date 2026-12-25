@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { getActivePinia } from "pinia";
+import { getActiveStoreRegistry } from "../../../stores/reactive-store";
 import type { PrimaryTableCol, UploadFile } from "tdesign-vue-next";
 import { useAuthStore } from "../../../auth/auth.store";
 import {
@@ -79,7 +79,7 @@ const OWNER_CONTRACT_FILE_READ_ROLES = new Set([
   "comprehensive_staff"
 ]);
 const canReadOwnerContractFiles = computed(() => {
-  const activeUser = getActivePinia() ? useAuthStore().user : null;
+  const activeUser = getActiveStoreRegistry() ? useAuthStore().user : null;
   if (!activeUser) return true;
   const roles = [...(activeUser.roleKeys ?? []), ...(activeUser.globalRoleKeys ?? [])];
   return roles.some((role) => OWNER_CONTRACT_FILE_READ_ROLES.has(role));

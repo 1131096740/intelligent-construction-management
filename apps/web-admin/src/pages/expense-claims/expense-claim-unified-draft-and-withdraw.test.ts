@@ -1,4 +1,4 @@
-import { createPinia, setActivePinia } from "pinia";
+import { createStoreRegistry, setActiveStoreRegistry } from "../../stores/reactive-store";
 import { createSSRApp, defineComponent, effectScope, h, nextTick, type Component, type Slots } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -343,7 +343,7 @@ function makeDetail(overrides: Partial<ExpenseClaimDetailReadModel> = {}): Expen
 describe("Wave 1：费用草稿合页全字段编辑、切类型/切项目二次确认与撤回审批弹窗", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    setActivePinia(createPinia());
+    setActiveStoreRegistry(createStoreRegistry());
     runtime.query = {};
     runtime.params = { claimId: "claim-edit-1" };
     runtime.authUser = {
@@ -753,7 +753,7 @@ describe("Wave 1：费用草稿合页全字段编辑、切类型/切项目二次
     });
     Object.assign(DetailRender, { ssrRender: pageComponent.ssrRender });
     const app = createSSRApp(DetailRender);
-    app.use(createPinia());
+    app.use(createStoreRegistry());
     for (const name of [
       "RouterLink", "TButton", "TCard", "TAlert", "TDialog", "TTextarea", "TInput", "TSelect",
       "TUpload", "TPopconfirm", "TTag", "TRadio", "TRadioGroup", "TLoading", "TForm", "TFormItem",

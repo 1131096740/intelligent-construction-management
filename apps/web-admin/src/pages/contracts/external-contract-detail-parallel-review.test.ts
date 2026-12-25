@@ -1,7 +1,7 @@
 /* eslint-disable vue/one-component-per-file */
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { createPinia, setActivePinia } from "pinia";
+import { createStoreRegistry, setActiveStoreRegistry } from "../../stores/reactive-store";
 import * as Vue from "vue";
 import { createRenderer, defineComponent, h, nextTick, ssrContextKey } from "vue";
 import { compileScript, compileTemplate, parse } from "vue/compiler-sfc";
@@ -204,7 +204,7 @@ const cleanup: Array<() => void> = [];
 function mountPage() {
   const root = createNode("root");
   const app = renderer.createApp({ render: () => h(ExternalContractDetailPage) });
-  app.use(createPinia());
+  app.use(createStoreRegistry());
   app.provide(ssrContextKey, { modules: new Set<string>() });
 
   const stubNames: Array<[string, string]> = [
@@ -364,7 +364,7 @@ function makeDetail(overrides: Partial<ExternalContractApplicationDetail> = {}):
 
 describe("ExternalContractDetailPage visual flowchart & parallel multi-duty review", () => {
   beforeEach(() => {
-    setActivePinia(createPinia());
+    setActiveStoreRegistry(createStoreRegistry());
     mocks.getExternalContractApplicationDetail.mockReset();
     mocks.reviewExternalContractApplication.mockReset();
     mocks.toastWarning.mockReset();

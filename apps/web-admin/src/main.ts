@@ -1,5 +1,5 @@
 import { createApp } from "vue";
-import { createPinia } from "pinia";
+import { createStoreRegistry } from "./stores/reactive-store";
 import "tdesign-vue-next/es/style/index.css";
 import "./app/design-tokens.css";
 import "./app/responsive-layout.css";
@@ -20,10 +20,10 @@ installVitePreloadErrorHandler();
 window.addEventListener("unhandledrejection", createUnhandledRejectionHandler());
 
 const app = createApp(App);
-const pinia = createPinia();
+const storeRegistry = createStoreRegistry();
 
 app.use(globalErrorHandlerPlugin);
-app.use(pinia);
+app.use(storeRegistry);
 useAuthStore().restore();
 
 app.use(router).mount("#app");

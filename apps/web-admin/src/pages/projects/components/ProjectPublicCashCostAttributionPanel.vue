@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from "vue";
-import { getActivePinia } from "pinia";
+import { getActiveStoreRegistry } from "../../../stores/reactive-store";
 import type { TableSort } from "tdesign-vue-next";
 import type { RouteLocationRaw } from "vue-router";
 import type { PersonalTableSort } from "../../../app/personal-table-preferences";
@@ -50,7 +50,7 @@ const emit = defineEmits<{
   changed: [page: CostAttributionPage | null];
 }>();
 
-const auth = getActivePinia() ? useAuthStore() : null;
+const auth = getActiveStoreRegistry() ? useAuthStore() : null;
 
 const localCostAttribution = ref<CostAttributionPage | null>(null);
 const localError = ref("");

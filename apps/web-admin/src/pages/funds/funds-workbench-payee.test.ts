@@ -1,4 +1,4 @@
-import { createPinia, setActivePinia } from "pinia";
+import { createStoreRegistry, setActiveStoreRegistry } from "../../stores/reactive-store";
 import { createSSRApp, defineComponent, effectScope, h, ref, type Component, type Ref, type Slots } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -89,8 +89,8 @@ function makeRow(overrides: Partial<FundsWorkbenchItem>): FundsWorkbenchItem {
 
 async function renderFundsPage(items: FundsWorkbenchItem[], compact: boolean) {
   runtime.isCompact = compact;
-  const pinia = createPinia();
-  setActivePinia(pinia);
+  const storeRegistry = createStoreRegistry();
+  setActiveStoreRegistry(storeRegistry);
   const pageComponent = FundsWorkbenchPage as Component & {
     setup?: NonNullable<typeof FundsWorkbenchPage.setup>;
     ssrRender?: unknown;
@@ -109,7 +109,7 @@ async function renderFundsPage(items: FundsWorkbenchItem[], compact: boolean) {
   Object.assign(Wrapper, { ssrRender: pageComponent.ssrRender });
 
   const app = createSSRApp(Wrapper);
-  app.use(pinia);
+  app.use(storeRegistry);
   app.component("TTable", {
     props: ["data", "columns"],
     setup(props: { data?: FundsWorkbenchItem[] }, { slots }: { slots: Slots }) {
@@ -149,7 +149,7 @@ function stripVueComments(html: string): string {
 
 describe("FundsWorkbenchPage 收款对象列统一兜底展示", () => {
   beforeEach(() => {
-    setActivePinia(createPinia());
+    setActiveStoreRegistry(createStoreRegistry());
     vi.clearAllMocks();
   });
 

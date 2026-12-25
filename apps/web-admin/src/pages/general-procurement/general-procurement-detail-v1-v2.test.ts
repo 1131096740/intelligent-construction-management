@@ -1,4 +1,4 @@
-import { createPinia, setActivePinia } from "pinia";
+import { createStoreRegistry, setActiveStoreRegistry } from "../../stores/reactive-store";
 import { createSSRApp, defineComponent, h, nextTick, type Component, type Slots } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -132,8 +132,8 @@ function buildLegacyV1Detail(overrides: Partial<ProcurementDetail> = {}): Procur
 }
 
 async function renderDetailPageWith(detailData: ProcurementDetail) {
-  const pinia = createPinia();
-  setActivePinia(pinia);
+  const storeRegistry = createStoreRegistry();
+  setActiveStoreRegistry(storeRegistry);
 
   const pageComponent = GeneralProcurementDetailPage as Component & {
     setup?: NonNullable<typeof GeneralProcurementDetailPage.setup>;
@@ -154,7 +154,7 @@ async function renderDetailPageWith(detailData: ProcurementDetail) {
   Object.assign(PageWithPreloadedDetail, { ssrRender: pageComponent.ssrRender });
 
   const ssrApp = createSSRApp(PageWithPreloadedDetail);
-  ssrApp.use(pinia);
+  ssrApp.use(storeRegistry);
   ssrApp.component("RouterLink", {
     props: ["to"],
     setup(props: Record<string, unknown>, { slots }: { slots: Slots }) {
@@ -183,7 +183,7 @@ async function renderDetailPageWith(detailData: ProcurementDetail) {
 
 describe("GeneralProcurementDetailPage V1/V2 展示对齐与弹窗报错隔离", () => {
   beforeEach(() => {
-    setActivePinia(createPinia());
+    setActiveStoreRegistry(createStoreRegistry());
     runtime.fetchProcurementDetail.mockReset();
     runtime.fetchActiveCompanyEntities.mockReset();
     runtime.cancelProcurementPayment.mockReset();

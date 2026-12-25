@@ -19,11 +19,11 @@ vi.mock("vue", async (importOriginal) => {
   };
 });
 
-vi.mock("pinia", async (importOriginal) => {
-  const original = await importOriginal<typeof import("pinia")>();
+vi.mock("../../../stores/reactive-store", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../../../stores/reactive-store")>();
   return {
     ...original,
-    getActivePinia: () => null
+    getActiveStoreRegistry: () => null
   };
 });
 

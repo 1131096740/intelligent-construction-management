@@ -1,4 +1,4 @@
-import { createPinia, setActivePinia } from "pinia";
+import { createStoreRegistry, setActiveStoreRegistry } from "../../stores/reactive-store";
 import { effectScope, nextTick, reactive, type Ref } from "vue";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PersonalTableSort } from "../../app/personal-table-preferences";
@@ -65,7 +65,7 @@ import SpotProcurementWorkbenchPage from "./SpotProcurementWorkbenchPage.vue";
 
 describe("SpotProcurementWorkbenchPage JgLedgerTable & sorting", () => {
   beforeEach(() => {
-    setActivePinia(createPinia());
+    setActiveStoreRegistry(createStoreRegistry());
     vi.clearAllMocks();
     reactiveRoute.query = {};
     Object.defineProperty(globalThis, "window", {

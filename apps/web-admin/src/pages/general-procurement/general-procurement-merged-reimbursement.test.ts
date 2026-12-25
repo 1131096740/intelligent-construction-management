@@ -1,4 +1,4 @@
-import { createPinia, setActivePinia } from "pinia";
+import { createStoreRegistry, setActiveStoreRegistry } from "../../stores/reactive-store";
 import { createSSRApp, defineComponent, effectScope, h, type Component, type Slots } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -77,7 +77,7 @@ function makeListItem(overrides: Partial<ProcurementListItem> = {}): Procurement
 describe("GeneralProcurement 合并报销台账与详情页", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    setActivePinia(createPinia());
+    setActiveStoreRegistry(createStoreRegistry());
   });
 
   it("台账勾选支持同项目多选锁定、跨页保留与筛选清空，跳转携带复数 generalProcurementIds", () => {
@@ -307,7 +307,7 @@ describe("GeneralProcurement 合并报销台账与详情页", () => {
     });
     Object.assign(Page, { ssrRender: pageComponent.ssrRender });
     const app = createSSRApp(Page);
-    app.use(createPinia());
+    app.use(createStoreRegistry());
     for (const name of [
       "RouterLink", "TButton", "TSpace", "TCard", "TAlert", "TDialog", "TTextarea", "TInput",
       "TSelect", "TUpload", "TPopconfirm", "TTag", "TRadio", "TRadioGroup", "TLoading", "TLink"
@@ -447,7 +447,7 @@ describe("GeneralProcurement 合并报销台账与详情页", () => {
     });
     Object.assign(Page, { ssrRender: pageComponent.ssrRender });
     const app = createSSRApp(Page);
-    app.use(createPinia());
+    app.use(createStoreRegistry());
     for (const name of [
       "RouterLink", "TButton", "TSpace", "TCard", "TAlert", "TDialog", "TTextarea", "TInput",
       "TSelect", "TUpload", "TPopconfirm", "TTag", "TRadio", "TRadioGroup", "TLoading", "TLink"

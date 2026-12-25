@@ -4,7 +4,7 @@ import { createRenderer, defineComponent, h, nextTick } from "vue";
 import { compileScript, parse } from "vue/compiler-sfc";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
-import { createPinia, setActivePinia } from "pinia";
+import { createStoreRegistry, setActiveStoreRegistry } from "../stores/reactive-store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as authStoreModule from "../auth/auth.store";
 import * as errorMessageModule from "../api/error-message";
@@ -136,7 +136,7 @@ async function submitForm(root: StubNode) {
 
 describe("JgIdleLockDialog", () => {
   beforeEach(() => {
-    setActivePinia(createPinia());
+    setActiveStoreRegistry(createStoreRegistry());
     const auth = useAuthStore();
     auth.$patch({
       accessToken: null,

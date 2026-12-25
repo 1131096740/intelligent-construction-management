@@ -1,4 +1,4 @@
-import { createPinia, setActivePinia } from "pinia";
+import { createStoreRegistry, setActiveStoreRegistry } from "../../stores/reactive-store";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -24,7 +24,7 @@ describe("Phase 3 principal return & expense payment reversal frontend", () => {
   });
 
   it("fund-principal-return.api.ts posts to /fund-accounts/principal-returns/applications/:id/payments/:paymentId/reverse", async () => {
-    setActivePinia(createPinia());
+    setActiveStoreRegistry(createStoreRegistry());
     const fetchMock = vi.fn().mockResolvedValue(
       new Response(
         JSON.stringify({

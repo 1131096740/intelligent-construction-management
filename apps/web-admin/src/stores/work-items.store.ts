@@ -1,4 +1,4 @@
-import { defineStore } from "pinia";
+import { defineReactiveStore } from "./reactive-store";
 import type { FetchWorkItemsOptions, WorkItemsReadModel } from "../api/core-flow-read.api";
 import { onApiMutation, onApiReadCacheClear } from "../api/read-cache";
 
@@ -51,7 +51,7 @@ function combinedVersion(bucket: WorkItemsBucket): number {
   return globalMutationVersion + bucket.localVersion;
 }
 
-export const useWorkItemsStore = defineStore("work-items", {
+export const useWorkItemsStore = defineReactiveStore("work-items", {
   state: () => ({
     fullData: null as WorkItemsReadModel | null,
     noticeData: null as WorkItemsReadModel | null,

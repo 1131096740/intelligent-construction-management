@@ -1,4 +1,4 @@
-import { createPinia, setActivePinia } from "pinia";
+import { createStoreRegistry, setActiveStoreRegistry } from "../stores/reactive-store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as apiTransport from "./api-fetch";
 import { createApiFetch } from "./http";
@@ -184,7 +184,7 @@ import { ContractSigningMaterialChangeResultUnknownError } from "../lib/contract
 
 describe("core flow read API client", () => {
   beforeEach(() => {
-    setActivePinia(createPinia());
+    setActiveStoreRegistry(createStoreRegistry());
   });
 
   afterEach(() => {

@@ -1,4 +1,4 @@
-import { createPinia, setActivePinia } from "pinia";
+import { createStoreRegistry, setActiveStoreRegistry } from "../../stores/reactive-store";
 import { createSSRApp, defineComponent, h, type Component, type Slots } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -131,7 +131,7 @@ function buildSpotDetail(overrides: Partial<SpotProcurementDetailReadModel> = {}
 
 describe("SpotProcurementDetailPage 采购办结可选附件与已办结留档展示", () => {
   beforeEach(() => {
-    setActivePinia(createPinia());
+    setActiveStoreRegistry(createStoreRegistry());
     vi.clearAllMocks();
     runtime.routeParams.procurementId = "sp-close-1";
   });
@@ -161,8 +161,8 @@ describe("SpotProcurementDetailPage 采购办结可选附件与已办结留档�
       availableActions: []
     });
 
-    const pinia = createPinia();
-    setActivePinia(pinia);
+    const storeRegistry = createStoreRegistry();
+    setActiveStoreRegistry(storeRegistry);
     const pageComponent = SpotProcurementDetailPage as Component & {
       setup?: NonNullable<typeof SpotProcurementDetailPage.setup>;
       ssrRender?: unknown;
@@ -181,7 +181,7 @@ describe("SpotProcurementDetailPage 采购办结可选附件与已办结留档�
     Object.assign(PageWrapper, { ssrRender: pageComponent.ssrRender });
 
     const ssrApp = createSSRApp(PageWrapper);
-    ssrApp.use(pinia);
+    ssrApp.use(storeRegistry);
     ssrApp.component("RouterLink", {
       props: ["to"],
       setup(props: Record<string, unknown>, { slots }: { slots: Slots }) {

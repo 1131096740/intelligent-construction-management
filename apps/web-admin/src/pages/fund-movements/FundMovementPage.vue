@@ -30,11 +30,11 @@ import {
 import { formatCentsDisplay } from "../../lib/money";
 import { formatBeijingDateTime } from "../../lib/date-display";
 import { isSafeInternalHref } from "../../lib/new-tab-navigation";
-import { getActivePinia } from "pinia";
+import { getActiveStoreRegistry } from "../../stores/reactive-store";
 import { useAuthStore } from "../../auth/auth.store";
 
 function resolveOptionalAuthUserId(): string | null {
-  if (!getActivePinia()) return null;
+  if (!getActiveStoreRegistry()) return null;
   try {
     return useAuthStore().user?.id ?? null;
   } catch {

@@ -1,4 +1,4 @@
-import { createPinia, setActivePinia } from "pinia";
+import { createStoreRegistry, setActiveStoreRegistry } from "../../stores/reactive-store";
 import { createSSRApp, defineComponent, effectScope, h, type Component, type Slots } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -41,7 +41,7 @@ import SpotProcurementDetailPage from "./SpotProcurementDetailPage.vue";
 describe("SpotProcurement 前端精度与合并报销展示修复", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    setActivePinia(createPinia());
+    setActiveStoreRegistry(createStoreRegistry());
   });
 
   it("DirectSpotPaymentDialog 使用精确十进制计算行金额与合计（消除 0.1+0.2 及 35.855*100 浮点误差）", () => {
@@ -269,7 +269,7 @@ describe("SpotProcurement 前端精度与合并报销展示修复", () => {
     });
     Object.assign(Page, { ssrRender: pageComponent.ssrRender });
     const app = createSSRApp(Page);
-    app.use(createPinia());
+    app.use(createStoreRegistry());
     for (const name of [
       "RouterLink", "TButton", "TSpace", "TCard", "TAlert", "TDialog", "TTextarea", "TInput",
       "TSelect", "TUpload", "TPopconfirm", "TTag", "TRadio", "TRadioGroup", "TLoading", "TLink", "TTabs", "TTabPanel"

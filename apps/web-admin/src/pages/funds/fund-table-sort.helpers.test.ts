@@ -1,4 +1,4 @@
-import { createPinia, setActivePinia } from "pinia";
+import { createStoreRegistry, setActiveStoreRegistry } from "../../stores/reactive-store";
 import { effectScope, type Component, type Ref } from "vue";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { FundAdvanceRecord } from "../../api/fund-account-advance.api";
@@ -75,7 +75,7 @@ describe("fund-table-sort.helpers", () => {
 
 describe("资金账户三类收款面板 JgLedgerTable 排序与新字段回退", () => {
   beforeEach(() => {
-    setActivePinia(createPinia());
+    setActiveStoreRegistry(createStoreRegistry());
   });
 
   it("FundAdvanceReceiptsPanel 支持 createdAt 顺滑排序并优先读取 handlerName 与 summary", () => {

@@ -1,4 +1,4 @@
-import { createPinia, setActivePinia } from "pinia";
+import { createStoreRegistry, setActiveStoreRegistry } from "../../stores/reactive-store";
 import { effectScope, nextTick, reactive } from "vue";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -424,7 +424,7 @@ describe("spot procurement withdrawal page ownership", () => {
 });
 
 function setupWithdrawalPage() {
-  setActivePinia(createPinia());
+  setActiveStoreRegistry(createStoreRegistry());
   const scope = effectScope();
   const bindings = scope.run(() =>
     (

@@ -1,7 +1,7 @@
 /// <reference path="../../src/env.d.ts" />
 // Local browser regression fixture; not imported by the production app.
 import { createApp, h } from "vue";
-import { createPinia } from "pinia";
+import { createStoreRegistry } from "../../src/stores/reactive-store";
 import { createMemoryHistory, createRouter, RouterView } from "vue-router";
 import TDesign from "tdesign-vue-next";
 import "tdesign-vue-next/es/style/index.css";
@@ -16,4 +16,4 @@ const router = createRouter({ history: createMemoryHistory(), routes: [
   { path: "/综合采购申请", component: { render: () => h("div", "已返回采购列表") } }
 ] });
 await router.push(kind === "expense" ? "/expense/claim-1" : kind === "procurement" ? "/procurement/procurement-1" : `/${kind}`);
-createApp({ render: () => h(RouterView) }).use(createPinia()).use(router).use(TDesign).mount("#app");
+createApp({ render: () => h(RouterView) }).use(createStoreRegistry()).use(router).use(TDesign).mount("#app");
