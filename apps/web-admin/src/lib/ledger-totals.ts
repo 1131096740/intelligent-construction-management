@@ -1,11 +1,18 @@
 import { centsTextToYuanText, formatYuanDisplay } from "./money";
 
-/** 独立全页台账视口内统一滚动默认最大高度（单滚动容器 + 原生 CSS sticky 表头） */
-export const LEDGER_VIEWPORT_MAX_HEIGHT = "clamp(380px, calc(100vh - 280px), 760px)" as const;
+/** 独立全页台账视口内统一滚动默认最大高度（单滚动容器 + 原生 CSS sticky 表头，移动端随 --jg-visible-height 自适应） */
+export const LEDGER_VIEWPORT_MAX_HEIGHT =
+  "clamp(260px, calc(var(--jg-visible-height, 100dvh) - 280px), 760px)" as const;
 
-/** 顶栏 52px 下方的表头吸顶配置（历史兼容导出；新台账请优先使用 JgLedgerTable scrollMode="viewport"）。 */
+/** 桌面顶栏 52px 下方的表头吸顶配置（历史兼容导出；新台账请优先使用 JgLedgerTable scrollMode="viewport"）。 */
 export const LEDGER_STICKY_HEADER_AFFIX = Object.freeze({
   offsetTop: 52,
+  zIndex: 8
+});
+
+/** 移动端顶栏 56px 对应的表头吸顶配置（仅用于需要显式吸顶的场景）。 */
+export const LEDGER_STICKY_HEADER_AFFIX_MOBILE = Object.freeze({
+  offsetTop: 56,
   zIndex: 8
 });
 
@@ -14,8 +21,16 @@ export const VIRTUAL_SCROLL_THRESHOLD = 60;
 /**
  * 在同时启用虚拟滚动 (max-height + threshold: 60) 的表格上，
  * 达到虚拟滚动阈值时由 TDesign 内部固定表头接管；未达阈值时使用页面级 headerAffixedTop 吸顶。
+ * 移动端（isCompact = true）下页面滚动容器在 .content 内，默认关闭窗口级吸顶以避免偏移错位。
  */
-export function resolveStickyHeaderAffix(rowCount: number, hasVirtualScroll = false) {
+export function resolveStickyHeaderAffix(
+  rowCount: number,
+  hasVirtualScroll = false,
+  isCompact = false
+) {
+  if (isCompact) {
+    return false as const;
+  }
   if (hasVirtualScroll && rowCount >= VIRTUAL_SCROLL_THRESHOLD) {
     return false as const;
   }

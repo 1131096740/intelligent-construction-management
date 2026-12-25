@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, getCurrentInstance } from "vue";
+import { computed, defineAsyncComponent, getCurrentInstance, provide } from "vue";
 import { openBlobInNewTab } from "../../lib/new-tab-navigation";
 import { printPdfBlob } from "../../lib/pdf-print";
 
 const ContinuousPdfPreview = defineAsyncComponent(() => import("./ContinuousPdfPreview.vue"));
+provide("jg-pdf-preview-fullscreen", true);
 
 const props = withDefaults(
   defineProps<{
@@ -101,6 +102,7 @@ function handleDownload() {
   <t-dialog
     :visible="visible"
     mode="full-screen"
+    attach="body"
     class="jg-pdf-preview-dialog"
     dialog-class-name="jg-pdf-preview-viewer"
     :header="false"
@@ -191,6 +193,7 @@ function handleDownload() {
             v-if="url"
             :url="url"
             :blob="blob"
+            :fullscreen="true"
             :show-open-in-new-tab="!showOpenInNewTab"
             :context-label="contextLabel"
             :allow-download="false"
@@ -204,11 +207,16 @@ function handleDownload() {
 
 <style scoped>
 :global(.t-dialog__ctx.jg-pdf-preview-dialog .t-dialog__wrap) {
+  top: var(--jg-visible-top, 0px);
+  bottom: auto;
+  height: var(--jg-visible-height, 100dvh);
   padding: 0;
 }
 
-:global(.t-dialog__ctx.jg-pdf-preview-dialog .t-dialog__position) {
+:global(.t-dialog__ctx.jg-pdf-preview-dialog .t-dialog__position),
+:global(.t-dialog__ctx.jg-pdf-preview-dialog .t-dialog__position_fullscreen) {
   padding: 0;
+  height: var(--jg-visible-height, 100dvh);
 }
 
 :global(.t-dialog__ctx .t-dialog.jg-pdf-preview-viewer) {
@@ -249,7 +257,11 @@ function handleDownload() {
   justify-content: space-between;
   gap: var(--jg-space-sm) var(--jg-space-md);
   min-width: 0;
-  padding: var(--jg-space-md) var(--jg-space-lg);
+  padding:
+    max(var(--jg-space-md), env(safe-area-inset-top))
+    max(var(--jg-space-lg), env(safe-area-inset-right))
+    var(--jg-space-md)
+    max(var(--jg-space-lg), env(safe-area-inset-left));
   border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
   background: var(--jg-color-bg-surface);
 }
@@ -281,7 +293,22 @@ function handleDownload() {
   min-height: 0;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
-  padding: var(--jg-space-md);
+  padding:
+    var(--jg-space-md)
+    max(var(--jg-space-md), env(safe-area-inset-right))
+    max(var(--jg-space-md), env(safe-area-inset-bottom))
+    max(var(--jg-space-md), env(safe-area-inset-left));
+}
+
+.jg-pdf-preview__content:has(.jg-continuous-pdf--fullscreen) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.jg-pdf-preview__content:has(.jg-continuous-pdf--fullscreen) :deep(.jg-continuous-pdf--fullscreen) {
+  flex: 1 1 0%;
+  min-height: 0;
 }
 
 .jg-pdf-preview__feedback {
@@ -293,7 +320,11 @@ function handleDownload() {
 
 @media (max-width: 767px) {
   .jg-pdf-preview__bar {
-    padding: var(--jg-space-sm) var(--jg-space-md);
+    padding:
+      max(var(--jg-space-sm), env(safe-area-inset-top))
+      max(var(--jg-space-md), env(safe-area-inset-right))
+      var(--jg-space-sm)
+      max(var(--jg-space-md), env(safe-area-inset-left));
   }
 
   .jg-pdf-preview__actions {
@@ -306,7 +337,11 @@ function handleDownload() {
   }
 
   .jg-pdf-preview__content {
-    padding: var(--jg-space-sm);
+    padding:
+      var(--jg-space-sm)
+      max(var(--jg-space-sm), env(safe-area-inset-right))
+      max(var(--jg-space-sm), env(safe-area-inset-bottom))
+      max(var(--jg-space-sm), env(safe-area-inset-left));
   }
 }
 </style>

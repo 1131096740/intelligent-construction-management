@@ -238,7 +238,7 @@ function handleDiscardDialogClose() {
     :close-on-esc-keydown="true"
     destroy-on-close
     attach="body"
-    :z-index="2800"
+    :z-index="2560"
     @confirm="confirmDiscardAndClose"
     @cancel="cancelDiscard"
     @close="handleDiscardDialogClose"

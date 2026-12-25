@@ -39,8 +39,12 @@
   --jg-z-batch-bar: 38;
   --jg-z-sticky-bar: 39;
   --jg-z-header: 40;
+  --jg-z-fullscreen-page: 1200;
   --jg-z-drawer: 1500;
+  --jg-z-skip-link: 2000;
   --jg-z-dialog: 2500;
+  --jg-z-image-viewer: 2550;
+  --jg-z-dialog-confirm: 2560;
   --jg-z-watermark: 2600;
   --jg-z-lock: 2700;
   --jg-z-progress: 3000;

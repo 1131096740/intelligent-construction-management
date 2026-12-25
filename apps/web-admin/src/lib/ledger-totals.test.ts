@@ -4,6 +4,8 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
   LEDGER_STICKY_HEADER_AFFIX,
+  LEDGER_STICKY_HEADER_AFFIX_MOBILE,
+  LEDGER_VIEWPORT_MAX_HEIGHT,
   VIRTUAL_SCROLL_THRESHOLD,
   formatCentsBigIntYuan,
   formatTenThousandthsBigIntYuan,
@@ -20,8 +22,12 @@ const srcRoot = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
 
 describe("ledger sticky headers and exact BigInt totals (#675 M3)", () => {
   it("coordinates sticky header affix cleanly with #662 virtual scroll threshold", () => {
+    expect(LEDGER_VIEWPORT_MAX_HEIGHT).toContain("var(--jg-visible-height, 100dvh)");
+    expect(LEDGER_VIEWPORT_MAX_HEIGHT).not.toContain("100vh");
+    expect(LEDGER_STICKY_HEADER_AFFIX_MOBILE).toEqual({ offsetTop: 56, zIndex: 8 });
     expect(resolveStickyHeaderAffix(20, false)).toEqual(LEDGER_STICKY_HEADER_AFFIX);
     expect(resolveStickyHeaderAffix(59, true)).toEqual(LEDGER_STICKY_HEADER_AFFIX);
+    expect(resolveStickyHeaderAffix(20, false, true)).toBe(false);
     expect(resolveStickyHeaderAffix(VIRTUAL_SCROLL_THRESHOLD, true)).toBe(false);
     expect(resolveStickyHeaderAffix(120, true)).toBe(false);
   });

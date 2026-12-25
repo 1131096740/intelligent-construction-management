@@ -315,7 +315,7 @@ onBeforeUnmount(() => {
     :close-on-esc-keydown="true"
     destroy-on-close
     attach="body"
-    :z-index="2800"
+    :z-index="2560"
     @confirm="confirmDiscardAndClose"
     @cancel="cancelDiscard"
     @close="handleDiscardDialogClose"
@@ -326,7 +326,7 @@ onBeforeUnmount(() => {
 .jg-fullscreen-page {
   position: fixed;
   inset: 0;
-  z-index: 1200;
+  z-index: var(--jg-z-fullscreen-page);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -340,7 +340,11 @@ onBeforeUnmount(() => {
   overflow-y: auto;
   overscroll-behavior-y: contain;
   -webkit-overflow-scrolling: touch;
-  padding: var(--jg-layout-content-padding);
+  padding:
+    max(var(--jg-layout-content-padding), env(safe-area-inset-top))
+    max(var(--jg-layout-content-padding), env(safe-area-inset-right))
+    max(var(--jg-layout-content-padding), env(safe-area-inset-bottom))
+    max(var(--jg-layout-content-padding), env(safe-area-inset-left));
   container-name: jg-content;
   container-type: inline-size;
 }
@@ -366,7 +370,11 @@ onBeforeUnmount(() => {
   }
 
   .jg-fullscreen-page__scroll {
-    padding: var(--jg-space-section) var(--jg-layout-content-padding-compact);
+    padding:
+      max(var(--jg-space-section), env(safe-area-inset-top))
+      max(var(--jg-layout-content-padding-compact), env(safe-area-inset-right))
+      max(var(--jg-space-xl), env(safe-area-inset-bottom))
+      max(var(--jg-layout-content-padding-compact), env(safe-area-inset-left));
   }
 }
 </style>

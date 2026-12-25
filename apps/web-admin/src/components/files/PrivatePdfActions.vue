@@ -35,6 +35,7 @@
       v-if="previewVisible && previewUrl"
       :url="previewUrl"
       :blob="previewBlob"
+      :fullscreen="true"
       context-label="版式样张"
       :allow-download="true"
       download-label="下载 PDF"

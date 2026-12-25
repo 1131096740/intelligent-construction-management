@@ -31,6 +31,13 @@ body {
   max-height: 100dvh;
 }
 
+.t-dialog__ctx .t-dialog__position.t-dialog__position_fullscreen {
+  padding: 0;
+  width: 100%;
+  height: var(--jg-visible-height, 100dvh);
+  max-height: var(--jg-visible-height, 100dvh);
+}
+
 .t-dialog__ctx .t-dialog__wrap .t-dialog__position.t-dialog--top {
   padding-top: min(12vh, var(--jg-space-xxl));
 }
@@ -43,10 +50,18 @@ body {
   border-radius: var(--jg-radius-overlay);
 }
 
-.t-dialog:not(.t-dialog--full-screen),
-.t-dialog--default:not(.t-dialog--full-screen) {
+.t-dialog:not(.t-dialog__fullscreen),
+.t-dialog--default:not(.t-dialog__fullscreen) {
   max-width: calc(100vw - var(--jg-space-xxl));
   max-height: calc(100dvh - var(--jg-space-xxl));
+}
+
+.t-dialog.t-dialog__fullscreen {
+  width: 100%;
+  max-width: 100vw;
+  height: var(--jg-visible-height, 100dvh);
+  max-height: var(--jg-visible-height, 100dvh);
+  border-radius: 0;
 }
 
 .t-dialog__body,
@@ -505,6 +520,11 @@ body {
     -webkit-overflow-scrolling: touch;
   }
 
+  .jg-ledger-table--viewport .t-table__content {
+    max-height: none !important;
+    overflow-y: visible;
+  }
+
   .t-table .t-affix:has(> .t-table__scrollbar--obvious),
   .t-table .t-table__scrollbar--obvious,
   .t-table .t-affix:has(> .t-table__scrollbar--obvious) + div {
@@ -537,8 +557,10 @@ body {
     padding-top: var(--jg-space-sm);
   }
 
-  .t-dialog__ctx .t-dialog__position:has(.t-dialog--full-screen) {
+  .t-dialog__ctx .t-dialog__position.t-dialog__position_fullscreen,
+  .t-dialog__ctx .t-dialog__position:has(.t-dialog__fullscreen) {
     padding: 0;
+    height: var(--jg-visible-height, 100dvh);
   }
 
   .t-dialog__ctx .t-dialog {
@@ -551,11 +573,20 @@ body {
     padding: var(--jg-space-lg);
   }
 
-  .t-dialog__ctx .t-dialog.t-dialog--full-screen {
+  .t-dialog__ctx .t-dialog.t-dialog__fullscreen {
     max-width: 100vw;
+    height: var(--jg-visible-height, 100dvh);
     max-height: var(--jg-visible-height, 100dvh);
     padding: 0;
     border-radius: 0;
+  }
+
+  .t-dialog__ctx .t-dialog.t-dialog__fullscreen > .t-dialog__header {
+    padding: max(var(--jg-space-md), env(safe-area-inset-top)) var(--jg-space-lg) var(--jg-space-md);
+  }
+
+  .t-dialog__ctx .t-dialog.t-dialog__fullscreen > .t-dialog__footer {
+    padding: var(--jg-space-md) var(--jg-space-lg) max(var(--jg-space-md), env(safe-area-inset-bottom));
   }
 
   .t-dialog__body {
@@ -761,6 +792,10 @@ body {
   .t-drawer__header,
   .t-drawer__footer {
     flex: 0 0 auto;
+  }
+
+  .t-drawer__header {
+    padding-top: max(var(--jg-space-md), env(safe-area-inset-top));
   }
 
   .t-drawer__body {

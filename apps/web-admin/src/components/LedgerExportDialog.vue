@@ -41,6 +41,7 @@ const hasFilters = computed(() => props.filters.length > 0);
 <template>
   <t-dialog
     :visible="visible"
+    attach="body"
     :header="title"
     width="min(640px, 94vw)"
     :close-on-overlay-click="!busy"

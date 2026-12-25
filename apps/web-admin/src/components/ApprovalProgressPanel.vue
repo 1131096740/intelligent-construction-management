@@ -951,9 +951,10 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
 }
 .approval-progress__node-footer {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--jg-space-sm);
+  gap: var(--jg-space-xs) var(--jg-space-sm);
   margin-top: var(--jg-space-xs);
 }
 .approval-progress__node-footer .approval-progress__signed-time {

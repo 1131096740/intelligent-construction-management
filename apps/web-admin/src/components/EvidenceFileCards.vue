@@ -145,6 +145,8 @@ function formatTime(value: string) {
 .evidence-main {
   display: grid;
   gap: var(--jg-space-xs);
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .evidence-main strong {
@@ -172,5 +174,11 @@ function formatTime(value: string) {
 
 .evidence-blocked-reason {
   color: var(--jg-color-warning);
+}
+
+@media (max-width: 767px) {
+  .evidence-list {
+    padding: var(--jg-space-md);
+  }
 }
 </style>

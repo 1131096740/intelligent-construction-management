@@ -537,6 +537,7 @@ function completenessTheme(status: string): "success" | "warning" | "default" {
 .risk-metric {
   display: grid;
   gap: var(--jg-space-xs);
+  min-width: 0;
   padding: var(--jg-space-sm) var(--jg-space-md);
   border: var(--jg-border-width-base) solid var(--jg-color-border);
   border-radius: var(--jg-radius-control);
@@ -544,11 +545,14 @@ function completenessTheme(status: string): "success" | "warning" | "default" {
 }
 
 .risk-metric__label {
+  min-width: 0;
   color: var(--jg-color-text-secondary);
   font-size: var(--jg-font-size-meta);
+  overflow-wrap: anywhere;
 }
 
 .risk-metric__value {
+  min-width: 0;
   margin: 0;
   color: var(--jg-color-text-primary);
   font-size: var(--jg-font-size-stat);
@@ -556,10 +560,12 @@ function completenessTheme(status: string): "success" | "warning" | "default" {
 }
 
 .risk-metric__sublabel {
+  min-width: 0;
   margin: 0;
   color: var(--jg-color-text-tertiary);
   font-size: var(--jg-font-size-mini);
   line-height: var(--jg-line-height-body);
+  overflow-wrap: anywhere;
 }
 
 .risk-metric__value--danger {
@@ -707,6 +713,32 @@ function completenessTheme(status: string): "success" | "warning" | "default" {
 }
 
 @media (max-width: 767px) {
+  .jg-risk-card__header,
+  .jg-risk-card__body {
+    padding: var(--jg-space-md);
+  }
+
+  .jg-risk-card__hero-amount {
+    min-width: 0;
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .jg-risk-card__metrics {
+    gap: var(--jg-space-sm);
+  }
+
+  .risk-metric {
+    padding: var(--jg-space-sm);
+  }
+
+  .risk-metric__value {
+    font-size: var(--jg-font-size-body);
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
   .jg-risk-card__metrics > .risk-metric:last-child:nth-child(odd) {
     grid-column: 1 / -1;
   }

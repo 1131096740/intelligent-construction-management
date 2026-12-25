@@ -77,10 +77,21 @@ describe("responsive layout foundation", () => {
     expect(tokens).toContain("--jg-z-table-sticky: 34;");
     expect(tokens).toContain("--jg-z-table-sticky-fixed: 36;");
     expect(tokens).toContain("--jg-z-header: 40;");
+    expect(tokens).toContain("--jg-z-fullscreen-page: 1200;");
+    expect(tokens).toContain("--jg-z-skip-link: 2000;");
+    expect(tokens).toContain("--jg-z-image-viewer: 2550;");
+    expect(tokens).toContain("--jg-z-dialog-confirm: 2560;");
     expect(tokens).toContain("--jg-z-popup: 5500;");
     expect(tokens).toContain("--jg-layout-mobile-bottom-nav-height: 60px;");
     expect(layout).toContain("z-index: var(--jg-z-table-sticky);");
     expect(layout).toContain("z-index: var(--jg-z-table-sticky-fixed);");
+  });
+
+  it("targets real TDesign fullscreen dialog classes (.t-dialog__fullscreen / .t-dialog__position_fullscreen) with zero dead selectors", () => {
+    expect(layout).toContain(".t-dialog__position.t-dialog__position_fullscreen");
+    expect(layout).toContain(".t-dialog:not(.t-dialog__fullscreen)");
+    expect(layout).toContain(".t-dialog.t-dialog__fullscreen");
+    expect(layout).not.toContain(".t-dialog--full-screen");
   });
 
   it("caps TDesign table/loading/affix layers below summary/batch/sticky/header and fixes overflow/safe-area regressions", () => {
@@ -105,10 +116,18 @@ describe("responsive layout foundation", () => {
     expect(layout).toContain(".t-table .t-affix");
     expect(layout).toContain(".jg-fullscreen-page .t-table .t-affix:has(> .t-table__scrollbar--obvious)");
 
-    // Never isolate .content (189 dialogs render in-place without attach="body")
+    // Keep .content free of isolation/z-index stacking contexts as defense-in-depth alongside attach="body"
     const contentBlock = adminLayout.match(/\.content\s*\{([^}]*)\}/u)?.[1] ?? "";
     expect(contentBlock).not.toContain("isolation:");
     expect(contentBlock).not.toMatch(/\bz-index\s*:/u);
+
+    // Discard-confirmation dialogs must stay below watermark (2600) and lock screen (2700)
+    const fullscreenPage = source("../components/JgFullscreenActionPage.vue");
+    expect(modalDialog).toContain(':z-index="2560"');
+    expect(modalDialog).not.toContain(':z-index="2800"');
+    expect(fullscreenPage).toContain(':z-index="2560"');
+    expect(fullscreenPage).not.toContain(':z-index="2800"');
+    expect(fullscreenPage).toContain("z-index: var(--jg-z-fullscreen-page);");
 
     // Header height token aligned across desktop (52px), mobile (56px), and scroll-padding-bottom moved to .content
     expect(tokens).toContain("--jg-layout-header-height: 56px;");

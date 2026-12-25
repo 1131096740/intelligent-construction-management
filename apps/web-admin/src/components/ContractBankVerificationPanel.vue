@@ -389,5 +389,8 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
     flex: 1 1 100%;
     min-width: 0;
   }
+  .bank-verification-action-panel {
+    padding: var(--jg-space-md);
+  }
 }
 </style>

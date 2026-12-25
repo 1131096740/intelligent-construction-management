@@ -26,6 +26,9 @@ describe("JgSignaturePanel", () => {
   it("attaches the full-screen signature dialog to body so ancestor backdrop-filter cannot clip it", () => {
     expect(source).toContain('mode="full-screen"');
     expect(source).toContain('attach="body"');
+    expect(source).toContain("var(--jg-visible-height, 100dvh)");
+    expect(source).not.toContain("calc(var(--jg-space-xxl) * 2)");
+    expect(source).toContain("minmax(112px, max-content)");
   });
 
   it("keeps QR handoff unfolded with countdown, regenerate button, copy link, and matching guide copy", () => {

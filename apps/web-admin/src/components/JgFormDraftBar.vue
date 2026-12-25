@@ -241,6 +241,7 @@ async function handleSaveAndLeave() {
 
     <t-dialog
       :visible="leaveDialogVisible"
+      attach="body"
       header="离开前是否保存草稿？"
       :close-btn="!leaveActionPending"
       :close-on-overlay-click="false"

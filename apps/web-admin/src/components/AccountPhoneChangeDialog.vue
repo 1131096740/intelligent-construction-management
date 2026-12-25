@@ -1,6 +1,7 @@
 <template>
   <t-dialog
     visible
+    attach="body"
     header="更换人员手机号"
     :footer="false"
     :close-on-overlay-click="false"

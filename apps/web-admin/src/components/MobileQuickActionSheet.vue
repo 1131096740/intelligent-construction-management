@@ -139,8 +139,9 @@ function handleSelect(action: MobileQuickAction) {
 <template>
   <t-dialog
     :visible="visible"
+    attach="body"
     header="快速发起业务"
-    placement="bottom"
+    placement="center"
     class="mobile-quick-action-sheet"
     :footer="false"
     :close-on-overlay-click="true"

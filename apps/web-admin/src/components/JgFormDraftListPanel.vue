@@ -304,6 +304,7 @@ defineExpose({
 
     <t-dialog
       v-model:visible="deleteDialogVisible"
+      attach="body"
       header="确认删除草稿？"
       :close-btn="!deleting"
       :close-on-overlay-click="false"
