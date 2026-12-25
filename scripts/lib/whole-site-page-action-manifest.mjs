@@ -17184,7 +17184,7 @@ const recoveryAllowed = computed(() => {
     const result = await submitFundTransferCommand(actor, proposal, isCurrent, expectedPending);
     if (!isCurrent()) return;
     if (result.kind === "rejected") {
-      if (reviewAction && getActivePinia()) {
+      if (reviewAction && getActiveStoreRegistry()) {
         const stolen = await useContinuousApprovalStore().handleActionErrorAndCheckStolen(
           result.error,
           {
@@ -17221,7 +17221,7 @@ const recoveryAllowed = computed(() => {
     }
     emit("refreshAccounts");
     await load();
-    if (result.kind === "saved" && reviewAction && getActivePinia()) {
+    if (result.kind === "saved" && reviewAction && getActiveStoreRegistry()) {
       await useContinuousApprovalStore().notifyActionCompleted(
         {
           action: reviewAction.action,
