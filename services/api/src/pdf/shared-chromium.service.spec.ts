@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Logger, ServiceUnavailableException } from "@nestjs/common";
 import { PDFDocument } from "pdf-lib";
-import type { Browser, BrowserContext } from "playwright-core";
 import sharpModule = require("sharp");
 import { ContractHtmlPdfService } from "../contract-html-document/contract-html-pdf.service";
 import {
@@ -20,6 +19,8 @@ import {
   resolveChromiumRenderTimeoutMs,
   SharedChromiumPool,
   SharedChromiumService,
+  type SharedChromiumBrowser,
+  type SharedChromiumContext,
   type SharedChromiumLauncher
 } from "./shared-chromium.service";
 
@@ -35,7 +36,7 @@ function createFakeBrowser() {
   const newContext = jest.fn(async () => ({
     close: contextClose,
     newPage: jest.fn()
-  }) as unknown as BrowserContext);
+  }) as unknown as SharedChromiumContext);
 
   const browser = Object.assign(emitter, {
     isConnected: () => connected,
@@ -46,7 +47,7 @@ function createFakeBrowser() {
       emitter.emit("disconnected");
     }
   });
-  return { browser: browser as unknown as Browser & { disconnect(): void }, close, newContext, contextClose };
+  return { browser: browser as unknown as SharedChromiumBrowser & { disconnect(): void }, close, newContext, contextClose };
 }
 
 describe("SharedChromiumPool and pdf-lib image appendix fast path", () => {
@@ -200,7 +201,7 @@ describe("SharedChromiumPool and pdf-lib image appendix fast path", () => {
         newPage: newPageSpy,
         close: jest.fn().mockResolvedValue(undefined)
       })
-    } as unknown as Browser;
+    } as unknown as SharedChromiumBrowser;
 
     const pool = new SharedChromiumPool({
       launcher: {
@@ -242,7 +243,7 @@ describe("SharedChromiumPool and pdf-lib image appendix fast path", () => {
   it("allows lazy re-launch after non-permanent close/app.close(), seals on permanent signal shutdown, and closes mid-launch browser on shutdown", async () => {
     const first = createFakeBrowser();
     const second = createFakeBrowser();
-    let resolveMidLaunch!: (browser: Browser) => void;
+    let resolveMidLaunch!: (browser: SharedChromiumBrowser) => void;
     let markMidLaunchStarted!: () => void;
     const midLaunchStarted = new Promise<void>((resolve) => {
       markMidLaunchStarted = resolve;
@@ -254,7 +255,7 @@ describe("SharedChromiumPool and pdf-lib image appendix fast path", () => {
       .mockResolvedValueOnce(second.browser)
       .mockImplementationOnce(
         () =>
-          new Promise<Browser>((resolve) => {
+          new Promise<SharedChromiumBrowser>((resolve) => {
             resolveMidLaunch = resolve;
             markMidLaunchStarted();
           })
