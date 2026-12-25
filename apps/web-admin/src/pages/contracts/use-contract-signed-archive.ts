@@ -14,7 +14,7 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{1
 const fingerprint = /^[0-9a-f]{64}$/u;
 interface SealIntent { schemaVersion: 1; actor: string; versionId: string; body: ContractSealConfirmationV2Payload }
 interface SignedFile { localId: string; name: string; file?: File; fileId: string | null; contentSha256: string; error: string }
-interface ArchiveIntent { schemaVersion: 1; actor: string; versionId: string; body: ContractSignedArchiveV2Payload; requestSha256: string; files: Array<{ fileId: string; name: string }> }
+interface ArchiveIntent { schemaVersion: 1; actor: string; versionId: string; body: ContractSignedArchiveV2Payload; requestSha256: string; files: Array<{ fileId: string; name: string }>; resettable?: boolean }
 function object(value: unknown): value is Record<string, unknown> { return !!value && typeof value === "object" && !Array.isArray(value); }
 function sameStrings(a: unknown, b: readonly string[]) { return Array.isArray(a) && a.length === b.length && a.every((value, index) => value === b[index]); }
 function validCoordinates(body: unknown): body is ContractSealConfirmationV2Payload {
@@ -103,13 +103,17 @@ export function useContractSignedArchive(input: {
         if (archiveRaw.length > 32_768) throw new Error();
         const saved = JSON.parse(archiveRaw) as ArchiveIntent;
         if (saved.schemaVersion !== 1 || saved.actor !== input.actor.value || saved.versionId !== input.detail.value.contractVersionId || !validArchiveBody(saved.body) ||
-          !fingerprint.test(saved.requestSha256) || !Array.isArray(saved.files) || saved.files.length !== saved.body.fileIds.length || saved.files.some((file, index) => !object(file) || file.fileId !== saved.body.fileIds[index] || typeof file.name !== "string" || !file.name || file.name.length > 1024)) throw new Error();
+          !fingerprint.test(saved.requestSha256) || !Array.isArray(saved.files) || saved.files.length !== saved.body.fileIds.length || saved.files.some((file, index) => !object(file) || file.fileId !== saved.body.fileIds[index] || typeof file.name !== "string" || !file.name || file.name.length > 1024) ||
+          (saved.resettable !== undefined && typeof saved.resettable !== "boolean")) throw new Error();
         const expected = await archiveRequestSha(saved);
         if (!current(started) || sequence !== hydrateSequence) return;
         if (saved.requestSha256 !== expected) throw new Error();
         archiveIntent.value = saved;
+        archiveResettable.value = saved.resettable === true;
         files.value = saved.files.map(file => ({ localId: file.fileId, name: file.name, fileId: file.fileId, contentSha256: "", error: "" }));
-        message.value = "归档结果待核对，请保留本次原请求并查询结果";
+        message.value = saved.resettable === true
+          ? "上次归档请求未通过校验，请核对后重新选择签章 PDF 或查询结果"
+          : "归档结果待核对，请保留本次原请求并查询结果";
       }
     } catch { if (current(started) && sequence === hydrateSequence) { storageBlocked.value = true; message.value = "本机办理记录无法核对，已停止发起新操作"; } }
     finally { if (current(started) && sequence === hydrateSequence) hydrating.value = false; }
@@ -124,6 +128,28 @@ export function useContractSignedArchive(input: {
   function persist(kind: "seal" | "archive", value: SealIntent | ArchiveIntent) {
     if (localStorage.getItem(storageKey(kind))) { storageBlocked.value = true; throw new Error(); }
     localStorage.setItem(storageKey(kind), JSON.stringify(value));
+  }
+  function syncSavedArchiveResettable(intent: ArchiveIntent, resettable: boolean) {
+    const nextIntent: ArchiveIntent = resettable
+      ? { ...intent, resettable: true }
+      : {
+        schemaVersion: intent.schemaVersion,
+        actor: intent.actor,
+        versionId: intent.versionId,
+        body: intent.body,
+        requestSha256: intent.requestSha256,
+        files: intent.files
+      };
+    const raw = localStorage.getItem(storageKey("archive"));
+    if (raw) {
+      const saved = JSON.parse(raw) as ArchiveIntent;
+      const matches = "requestSha256" in saved && saved.requestSha256 === intent.requestSha256 &&
+        "idempotencyKey" in saved.body && saved.body.idempotencyKey === intent.body.idempotencyKey;
+      if (!matches) { storageBlocked.value = true; throw new Error(); }
+      localStorage.setItem(storageKey("archive"), JSON.stringify(nextIntent));
+    }
+    archiveIntent.value = nextIntent;
+    archiveResettable.value = resettable;
   }
   function removeSaved(kind: "seal" | "archive", intent: SealIntent | ArchiveIntent) {
     const raw = localStorage.getItem(storageKey(kind));
@@ -221,13 +247,16 @@ export function useContractSignedArchive(input: {
   }
   async function sendArchive(intent: ArchiveIntent, started: OperationScope) {
     if (!current(started)) return;
+    if (archiveResettable.value || intent.resettable) {
+      syncSavedArchiveResettable(intent, false);
+    }
     let submitError: unknown;
     try { await archiveSignedContractV2(intent.versionId, intent.body, () => current(started)); } catch (error) { submitError = error; }
     if (!current(started)) return;
     const outcome = await readArchive(intent, started);
     if (!current(started)) return;
     if (outcome === "unknown" && submitError instanceof CoreFlowApiError && [400, 409].includes(submitError.status)) {
-      archiveResettable.value = true;
+      syncSavedArchiveResettable(intent, true);
       message.value = submitError.message || "归档请求未通过校验，请核对后重新选择签章 PDF";
     }
   }

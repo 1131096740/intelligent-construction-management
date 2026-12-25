@@ -39,21 +39,31 @@ import { readSingleRouteQuery } from "../lib/new-tab-navigation";
 
 export { stripSensitiveDraftFields };
 
-async function createUserFormDraftWithCapability(input: CreateUserFormDraftInput) {
+async function createUserFormDraftWithCapability(
+  input: CreateUserFormDraftInput,
+  shouldAbort?: () => boolean
+): Promise<UserFormDraftDetail | null> {
+  if (shouldAbort?.()) return null;
   const capability = await listUserFormDrafts({ formKey: input.formKey });
+  if (shouldAbort?.()) return null;
   const operationAllowed = capability.availableActions.includes("create_draft");
   if (!operationAllowed) throw new Error("当前账号无权保存草稿");
+  if (shouldAbort?.()) return null;
   return createUserFormDraft(input);
 }
 
 async function updateUserFormDraftWithCapability(
   formKey: UserFormDraftFormKey,
   id: string,
-  input: UpdateUserFormDraftInput
-) {
+  input: UpdateUserFormDraftInput,
+  shouldAbort?: () => boolean
+): Promise<UserFormDraftDetail | null> {
+  if (shouldAbort?.()) return null;
   const capability = await listUserFormDrafts({ formKey });
+  if (shouldAbort?.()) return null;
   const operationAllowed = capability.availableActions.includes("update_draft");
   if (!operationAllowed) throw new Error("当前账号无权更新草稿");
+  if (shouldAbort?.()) return null;
   return updateUserFormDraft(id, input);
 }
 
@@ -273,10 +283,15 @@ export function useServerFormDraft(options: UseServerFormDraftOptions): UseServe
 
   const isConsumed = ref(false);
   const isApplyingDraft = ref(false);
+  let applyingDraftDepth = 0;
   let lastConsumedDraftId: string | null = null;
   let autosaveTimer: ReturnType<typeof setTimeout> | null = null;
   let inFlightSave: Promise<UserFormDraftDetail | null> | null = null;
+  let pendingLeavePromise: Promise<boolean> | null = null;
   let pendingLeaveResolve: ((allow: boolean) => void) | null = null;
+  let lifecycleGeneration = 0;
+  let consumeGeneration = 0;
+  let restoreSequence = 0;
   let disposed = false;
 
   const preparedSnapshot = computed<PreparedSnapshot>(() => {
@@ -324,9 +339,20 @@ export function useServerFormDraft(options: UseServerFormDraftOptions): UseServe
   function resolvePendingLeave(allow: boolean): void {
     const resolver = pendingLeaveResolve;
     pendingLeaveResolve = null;
+    pendingLeavePromise = null;
     leaveDialogVisible.value = false;
     leaveActionPending.value = false;
     resolver?.(allow);
+  }
+
+  function enterApplyingDraft(): void {
+    applyingDraftDepth += 1;
+    isApplyingDraft.value = true;
+  }
+
+  function leaveApplyingDraft(): void {
+    applyingDraftDepth = Math.max(0, applyingDraftDepth - 1);
+    isApplyingDraft.value = applyingDraftDepth > 0;
   }
 
   async function syncDraftIdInUrl(nextId: string | null): Promise<void> {
@@ -412,6 +438,7 @@ export function useServerFormDraft(options: UseServerFormDraftOptions): UseServe
 
     if (message.type === "deleted") {
       clearAutosaveTimer();
+      lifecycleGeneration += 1;
       const deletedId = draftId.value;
       draftId.value = null;
       revision.value = null;
@@ -468,8 +495,16 @@ export function useServerFormDraft(options: UseServerFormDraftOptions): UseServe
     overrideExpectedRevision?: number,
     saveOptions: SaveServerFormDraftOptions = {}
   ): Promise<UserFormDraftDetail | null> {
-    if (disposed || !isEnabled.value) return null;
+    if (disposed || !isEnabled.value || isConsumed.value) return null;
     clearAutosaveTimer();
+
+    const saveLifecycleGeneration = lifecycleGeneration;
+    const saveConsumeGeneration = consumeGeneration;
+    const isStaleSave = () =>
+      disposed ||
+      !isEnabled.value ||
+      isConsumed.value ||
+      lifecycleGeneration !== saveLifecycleGeneration;
 
     const snap = preparedSnapshot.value;
     const title = snap.title || "未命名草稿";
@@ -479,34 +514,60 @@ export function useServerFormDraft(options: UseServerFormDraftOptions): UseServe
     errorMessage.value = "";
 
     try {
-      let saved: UserFormDraftDetail;
+      let saved: UserFormDraftDetail | null;
       if (!targetDraftId) {
-        saved = await createUserFormDraftWithCapability({
-          formKey: options.formKey,
-          schemaVersion: expectedSchemaVersion,
-          title,
-          amountText: snap.amountText,
-          projectId: snap.projectId,
-          scopeKey: snap.scopeKey,
-          payload: snap.payload,
-          attachments: snap.attachments
-        });
+        saved = await createUserFormDraftWithCapability(
+          {
+            formKey: options.formKey,
+            schemaVersion: expectedSchemaVersion,
+            title,
+            amountText: snap.amountText,
+            projectId: snap.projectId,
+            scopeKey: snap.scopeKey,
+            payload: snap.payload,
+            attachments: snap.attachments
+          },
+          isStaleSave
+        );
       } else {
         const expectedRev = overrideExpectedRevision ?? revision.value ?? 1;
-        saved = await updateUserFormDraftWithCapability(options.formKey, targetDraftId, {
-          expectedRevision: expectedRev,
-          schemaVersion: expectedSchemaVersion,
-          title,
-          amountText: snap.amountText,
-          projectId: snap.projectId,
-          scopeKey: snap.scopeKey,
-          payload: snap.payload,
-          attachments: snap.attachments
-        });
+        saved = await updateUserFormDraftWithCapability(
+          options.formKey,
+          targetDraftId,
+          {
+            expectedRevision: expectedRev,
+            schemaVersion: expectedSchemaVersion,
+            title,
+            amountText: snap.amountText,
+            projectId: snap.projectId,
+            scopeKey: snap.scopeKey,
+            payload: snap.payload,
+            attachments: snap.attachments
+          },
+          isStaleSave
+        );
       }
 
-      if (disposed || !isEnabled.value || isConsumed.value) {
-        return saved;
+      if (!saved) {
+        return null;
+      }
+
+      if (isStaleSave()) {
+        // 如果新建草稿的 HTTP 请求在 consumeDraft() 之后才返回，会产生服务端孤儿草稿；尽最大努力清理且不回写本地状态。
+        if (!targetDraftId && consumeGeneration !== saveConsumeGeneration) {
+          postSyncMessage({
+            type: "deleted",
+            draftId: saved.id,
+            formKey: options.formKey,
+            revision: saved.revision + 1
+          });
+          try {
+            await deleteUserFormDraftWithCapability(options.formKey, saved.id);
+          } catch (cleanupError) {
+            console.warn("[useServerFormDraft] orphan draft cleanup failed:", cleanupError);
+          }
+        }
+        return null;
       }
 
       draftId.value = saved.id;
@@ -522,6 +583,9 @@ export function useServerFormDraft(options: UseServerFormDraftOptions): UseServe
       if (!saveOptions.skipUrlSync) {
         await syncDraftIdInUrl(saved.id);
       }
+      if (isStaleSave()) {
+        return null;
+      }
       postSyncMessage({
         type: "updated",
         draftId: saved.id,
@@ -536,7 +600,7 @@ export function useServerFormDraft(options: UseServerFormDraftOptions): UseServe
 
       return saved;
     } catch (error) {
-      if (disposed) return null;
+      if (isStaleSave()) return null;
       if (isUserFormDraftConflictError(error)) {
         clearAutosaveTimer();
         status.value = "conflict";
@@ -554,13 +618,18 @@ export function useServerFormDraft(options: UseServerFormDraftOptions): UseServe
     saveOptions: SaveServerFormDraftOptions = {}
   ): Promise<UserFormDraftDetail | null> {
     void saveOptions.silent;
-    if (disposed || !isEnabled.value) return null;
-    if (inFlightSave) {
-      const previous = await inFlightSave;
-      if (!hasUnsavedChanges.value || status.value === "conflict") {
+    if (disposed || !isEnabled.value || isConsumed.value) return null;
+
+    let previous: UserFormDraftDetail | null = null;
+    while (inFlightSave) {
+      previous = await inFlightSave;
+      if (disposed || !isEnabled.value || isConsumed.value) return null;
+      if (!inFlightSave && (!hasUnsavedChanges.value || status.value === "conflict")) {
         return previous;
       }
     }
+
+    if (disposed || !isEnabled.value || isConsumed.value) return null;
     const promise = executeSave(undefined, saveOptions);
     inFlightSave = promise;
     try {
@@ -601,7 +670,10 @@ export function useServerFormDraft(options: UseServerFormDraftOptions): UseServe
     }
 
     clearAutosaveTimer();
-    isApplyingDraft.value = true;
+    lifecycleGeneration += 1;
+    restoreSequence += 1;
+    restoring.value = false;
+    enterApplyingDraft();
     try {
       await syncDraftIdInUrl(null);
       if (pendingLeaveResolve) {
@@ -621,7 +693,7 @@ export function useServerFormDraft(options: UseServerFormDraftOptions): UseServe
       await nextTick();
       baselineSignature.value = preparedSnapshot.value.signature;
     } finally {
-      isApplyingDraft.value = false;
+      leaveApplyingDraft();
     }
 
     return {
@@ -630,7 +702,14 @@ export function useServerFormDraft(options: UseServerFormDraftOptions): UseServe
     };
   }
 
-  async function applyLoadedDraft(draft: UserFormDraftDetail): Promise<UserFormDraftDetail> {
+  async function applyLoadedDraft(
+    draft: UserFormDraftDetail,
+    expectedRestoreSeq: number
+  ): Promise<UserFormDraftDetail | null> {
+    if (disposed || !isEnabled.value || expectedRestoreSeq !== restoreSequence) {
+      return null;
+    }
+
     const context: ApplyServerFormDraftContext = {
       schemaVersionMismatch: draft.schemaVersion !== expectedSchemaVersion,
       expectedSchemaVersion,
@@ -645,10 +724,14 @@ export function useServerFormDraft(options: UseServerFormDraftOptions): UseServe
       schemaVersionWarning.value = "";
     }
 
-    isApplyingDraft.value = true;
+    enterApplyingDraft();
     try {
       await options.applyDraft(draft, context);
       await nextTick();
+      if (disposed || !isEnabled.value || expectedRestoreSeq !== restoreSequence) {
+        return null;
+      }
+      lifecycleGeneration += 1;
       draftId.value = draft.id;
       revision.value = draft.revision;
       lastSavedAt.value = draft.updatedAt || new Date().toISOString();
@@ -659,9 +742,12 @@ export function useServerFormDraft(options: UseServerFormDraftOptions): UseServe
       baselineSignature.value = preparedSnapshot.value.signature;
       status.value = "saved";
       await syncDraftIdInUrl(draft.id);
+      if (disposed || !isEnabled.value || expectedRestoreSeq !== restoreSequence) {
+        return null;
+      }
       return draft;
     } finally {
-      isApplyingDraft.value = false;
+      leaveApplyingDraft();
     }
   }
 
@@ -670,12 +756,14 @@ export function useServerFormDraft(options: UseServerFormDraftOptions): UseServe
     if (disposed || !isEnabled.value || !trimmed) return null;
 
     clearAutosaveTimer();
+    const seq = ++restoreSequence;
+    lifecycleGeneration += 1;
     restoring.value = true;
     errorMessage.value = "";
 
     try {
       const draft = await fetchUserFormDraft(trimmed);
-      if (disposed || !isEnabled.value) return null;
+      if (disposed || !isEnabled.value || seq !== restoreSequence) return null;
 
       if (draft.formKey !== options.formKey) {
         status.value = "error";
@@ -683,14 +771,16 @@ export function useServerFormDraft(options: UseServerFormDraftOptions): UseServe
         return null;
       }
 
-      return await applyLoadedDraft(draft);
+      return await applyLoadedDraft(draft, seq);
     } catch (error) {
-      if (disposed) return null;
+      if (disposed || !isEnabled.value || seq !== restoreSequence) return null;
       status.value = "error";
       errorMessage.value = formatUnknownApiError(error, "加载草稿失败，请刷新或重试。");
       return null;
     } finally {
-      restoring.value = false;
+      if (seq === restoreSequence) {
+        restoring.value = false;
+      }
     }
   }
 
@@ -700,24 +790,32 @@ export function useServerFormDraft(options: UseServerFormDraftOptions): UseServe
   }
 
   async function overwriteWithCurrent(): Promise<UserFormDraftDetail | null> {
-    if (disposed || !isEnabled.value || !draftId.value) return null;
+    if (disposed || !isEnabled.value || isConsumed.value || !draftId.value) return null;
     clearAutosaveTimer();
+
+    while (inFlightSave) {
+      await inFlightSave;
+      if (disposed || !isEnabled.value || isConsumed.value || !draftId.value) return null;
+    }
 
     let targetRevision = conflictLatestDraft.value?.revision ?? null;
     if (targetRevision === null) {
       try {
         const latest = await fetchUserFormDraft(draftId.value);
+        if (disposed || !isEnabled.value || isConsumed.value || !draftId.value) return null;
         targetRevision = latest.revision;
         conflictLatestDraft.value = latest;
       } catch (error) {
+        if (disposed || !isEnabled.value || isConsumed.value) return null;
         status.value = "error";
         errorMessage.value = formatUnknownApiError(error, "读取最新草稿版本失败，请重试。");
         return null;
       }
     }
 
-    if (inFlightSave) {
+    while (inFlightSave) {
       await inFlightSave;
+      if (disposed || !isEnabled.value || isConsumed.value || !draftId.value) return null;
     }
     const promise = executeSave(targetRevision);
     inFlightSave = promise;
@@ -732,6 +830,10 @@ export function useServerFormDraft(options: UseServerFormDraftOptions): UseServe
 
   async function consumeDraft(): Promise<boolean> {
     clearAutosaveTimer();
+    lifecycleGeneration += 1;
+    consumeGeneration += 1;
+    restoreSequence += 1;
+    restoring.value = false;
     isConsumed.value = true;
     if (pendingLeaveResolve) {
       resolvePendingLeave(true);
@@ -781,6 +883,9 @@ export function useServerFormDraft(options: UseServerFormDraftOptions): UseServe
 
     try {
       await deleteUserFormDraftWithCapability(options.formKey, idToDelete);
+      lifecycleGeneration += 1;
+      restoreSequence += 1;
+      restoring.value = false;
       draftId.value = null;
       revision.value = null;
       lastSavedAt.value = null;
@@ -810,6 +915,9 @@ export function useServerFormDraft(options: UseServerFormDraftOptions): UseServe
 
   function resetDraftState(): void {
     clearAutosaveTimer();
+    lifecycleGeneration += 1;
+    restoreSequence += 1;
+    restoring.value = false;
     if (pendingLeaveResolve) {
       resolvePendingLeave(false);
     }
@@ -831,18 +939,21 @@ export function useServerFormDraft(options: UseServerFormDraftOptions): UseServe
       disposed ||
       !isEnabled.value ||
       isConsumed.value ||
-      isSubmittingNow.value ||
-      !hasUnsavedChanges.value
+      isSubmittingNow.value
     ) {
       return Promise.resolve(true);
     }
-    if (pendingLeaveResolve) {
-      return Promise.resolve(false);
+    if (pendingLeavePromise) {
+      return pendingLeavePromise;
+    }
+    if (!hasUnsavedChanges.value) {
+      return Promise.resolve(true);
     }
     leaveDialogVisible.value = true;
-    return new Promise<boolean>((resolve) => {
+    pendingLeavePromise = new Promise<boolean>((resolve) => {
       pendingLeaveResolve = resolve;
     });
+    return pendingLeavePromise;
   }
 
   async function confirmSaveAndLeave(): Promise<void> {
@@ -879,6 +990,12 @@ export function useServerFormDraft(options: UseServerFormDraftOptions): UseServe
   watch(isEnabled, (nextEnabled) => {
     if (!nextEnabled) {
       clearAutosaveTimer();
+      lifecycleGeneration += 1;
+      restoreSequence += 1;
+      restoring.value = false;
+      if (status.value === "saving") {
+        status.value = "idle";
+      }
       if (pendingLeaveResolve) {
         resolvePendingLeave(true);
       }
@@ -922,6 +1039,9 @@ export function useServerFormDraft(options: UseServerFormDraftOptions): UseServe
   if (getCurrentScope()) {
     onScopeDispose(() => {
       disposed = true;
+      lifecycleGeneration += 1;
+      restoreSequence += 1;
+      restoring.value = false;
       clearAutosaveTimer();
       if (pendingLeaveResolve) {
         resolvePendingLeave(true);
