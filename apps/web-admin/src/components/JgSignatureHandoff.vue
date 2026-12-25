@@ -204,7 +204,7 @@ function createAuthorizedCanvasSignatureHandoff() {
       message.value = "";
       const targetUrl = new URL(`/手写签名?handoff=${encodeURIComponent(token)}`, window.location.origin).toString();
       handoffUrl.value = targetUrl;
-      qrCodeUrl.value = renderQrSvgDataUrl(targetUrl, { margin: 1, width: 240 });
+      qrCodeUrl.value = renderQrSvgDataUrl(targetUrl, { margin: 4, width: 240 });
       const parsedExpires = Date.parse(handoff.expiresAt);
       expiresAtMs.value = Number.isFinite(parsedExpires) ? parsedExpires : Date.now() + 5 * 60_000;
       nowMs.value = Date.now();

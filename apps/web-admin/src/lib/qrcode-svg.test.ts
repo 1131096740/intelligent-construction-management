@@ -456,7 +456,7 @@ describe("qrcode-svg (ISO/IEC 18004 zero-dependency encoder)", () => {
     expect(verifyAndDecodeQrMatrix(v7Matrix).decodedText).toBe("x".repeat(122));
   });
 
-  it("renders a crisp single-path SVG data URL whose path geometry matches the encoded matrix exactly", () => {
+  it("renders a single-path SVG data URL without crispEdges whose path geometry matches the encoded matrix exactly", () => {
     const url = "https://jgzg.example.com/%E6%89%8B%E5%86%99%E7%AD%BE%E5%90%8D?handoff=token-2026";
     const matrix = encodeQrMatrix(url);
     const dataUrl = renderQrSvgDataUrl(url, { margin: 1, width: 240 });
@@ -468,7 +468,11 @@ describe("qrcode-svg (ISO/IEC 18004 zero-dependency encoder)", () => {
     expect(svg).toContain('xmlns="http://www.w3.org/2000/svg"');
     expect(svg).toContain('width="240" height="240"');
     expect(svg).toContain(`viewBox="0 0 ${expectedViewBox} ${expectedViewBox}"`);
-    expect(svg).toContain('shape-rendering="crispEdges"');
+    // Regression: forbid shape-rendering="crispEdges". WebKit/CoreGraphics disables antialiasing
+    // for crispEdges, bloating dark paths and collapsing 1-module light gaps on 1x DPR displays
+    // under fractional px/module scaling, causing Apple Vision / CoreImage decode failures.
+    expect(svg).not.toContain("crispEdges");
+    expect(svg).not.toContain("shape-rendering=");
     expect(svg).toContain('<rect width="100%" height="100%" fill="#ffffff"/>');
 
     // Reconstruct the bitmap directly from the SVG path runs and compare with matrix.modules
