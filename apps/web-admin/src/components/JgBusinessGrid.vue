@@ -72,6 +72,7 @@ const activeCell = ref<JgBusinessGridFocus | null>(null);
 const selectionEnd = ref<JgBusinessGridFocus | null>(null);
 const editingCell = ref<JgBusinessGridFocus | null>(null);
 const editingDraft = ref("");
+const editorSyncTick = ref(0);
 const selectEditingDraft = ref("");
 const editingInitialValue = ref("");
 const editorDirty = ref(false);
@@ -448,6 +449,9 @@ function focusProxyInput() {
 
 function clearProxyInputDom() {
   editingDraft.value = "";
+  if (!composing.value) {
+    editorSyncTick.value += 1;
+  }
   const input = getTextEditorInput();
   if (input && input.value !== "") {
     input.value = "";
@@ -483,10 +487,13 @@ function beginEdit(
   setActiveCell(rowIndex, colIndex, false);
   editingCell.value = { rowIndex, colIndex };
   editingInitialValue.value = initialVal;
-  composing.value = false;
+  if (!options.preserveDomInput) {
+    composing.value = false;
+  }
   skipNextBlurCommit = false;
 
   if (column.editor === JG_BUSINESS_SEARCH_SELECT_EDITOR) {
+    composing.value = false;
     selectEditingDraft.value = initialVal;
     clearProxyInputDom();
     editorDirty.value = false;
@@ -494,19 +501,23 @@ function beginEdit(
   }
 
   if (options.clearValue) {
-    editingDraft.value = "";
     editorDirty.value = Boolean(options.fromTyping);
-    const input = getTextEditorInput();
-    if (input && !options.preserveDomInput) {
-      input.value = "";
+    if (!options.preserveDomInput) {
+      editingDraft.value = "";
+      editorSyncTick.value += 1;
+      const input = getTextEditorInput();
+      if (input) {
+        input.value = "";
+      }
     }
     return true;
   }
 
   editingDraft.value = initialVal;
+  editorSyncTick.value += 1;
   editorDirty.value = false;
   void nextTick(() => {
-    if (!isEditingText.value) return;
+    if (!isEditingText.value || composing.value) return;
     const input = getTextEditorInput();
     if (!input) return;
     if (input.value !== editingDraft.value) {
@@ -725,7 +736,7 @@ function onEditorCompositionStart() {
     const { rowIndex, colIndex } = activeCell.value;
     const col = props.columns[colIndex];
     if (col && col.editor !== JG_BUSINESS_SEARCH_SELECT_EDITOR && isCellEditable(rowIndex, colIndex)) {
-      beginEdit(rowIndex, colIndex, { clearValue: true, fromTyping: true });
+      beginEdit(rowIndex, colIndex, { clearValue: true, fromTyping: true, preserveDomInput: true });
       composing.value = true;
     }
   }
@@ -751,6 +762,10 @@ function onEditorCompositionEnd(event: CompositionEvent) {
 function onEditorDomInput(event: Event) {
   const input = event.target instanceof HTMLInputElement ? event.target : getTextEditorInput();
   if (!input) return;
+  const inputEvent = event as InputEvent;
+  const isComposingEvent = composing.value
+    || Boolean(inputEvent.isComposing)
+    || inputEvent.inputType === "insertCompositionText";
   const value = input.value;
 
   if (!editingCell.value && activeCell.value) {
@@ -758,16 +773,19 @@ function onEditorDomInput(event: Event) {
     const col = props.columns[colIndex];
     if (col && col.editor !== JG_BUSINESS_SEARCH_SELECT_EDITOR && isCellEditable(rowIndex, colIndex)) {
       beginEdit(rowIndex, colIndex, { clearValue: true, fromTyping: true, preserveDomInput: true });
+      if (isComposingEvent) {
+        composing.value = true;
+      }
     }
   }
 
   if (!isEditingText.value || !editingCell.value) return;
-  editingDraft.value = value;
   editorDirty.value = true;
-  if (composing.value) {
+  if (isComposingEvent) {
     emit("editor-input", { pending: true, edited: false });
     return;
   }
+  editingDraft.value = value;
   const col = props.columns[editingCell.value.colIndex];
   if (col && isCellEditable(editingCell.value.rowIndex, editingCell.value.colIndex)) {
     emit("editor-input", { pending: true, edited: true });
@@ -776,15 +794,11 @@ function onEditorDomInput(event: Event) {
 }
 
 function onTInputChange(value: string | number) {
-  if (!isEditingText.value || !editingCell.value) return;
+  if (!isEditingText.value || !editingCell.value || composing.value) return;
   const text = String(value ?? "");
   if (text === editingDraft.value && editorDirty.value) return;
   editingDraft.value = text;
   editorDirty.value = true;
-  if (composing.value) {
-    emit("editor-input", { pending: true, edited: false });
-    return;
-  }
   const col = props.columns[editingCell.value.colIndex];
   if (col && isCellEditable(editingCell.value.rowIndex, editingCell.value.colIndex)) {
     emit("editor-input", { pending: true, edited: true });
@@ -793,14 +807,14 @@ function onTInputChange(value: string | number) {
 }
 
 function onEditorFocusOut(event: FocusEvent) {
+  const nextTarget = event.relatedTarget;
+  if (nextTarget instanceof Node && editorHostRef.value?.contains(nextTarget)) return;
+  composing.value = false;
   if (skipNextBlurCommit) {
     skipNextBlurCommit = false;
     return;
   }
   if (!isEditingText.value || !editingCell.value) return;
-  const nextTarget = event.relatedTarget;
-  if (nextTarget instanceof Node && editorHostRef.value?.contains(nextTarget)) return;
-  composing.value = false;
   const { rowIndex, colIndex } = editingCell.value;
   const input = getTextEditorInput();
   const value = input ? input.value : editingDraft.value;
@@ -824,15 +838,15 @@ function handleNavigationKeydown(event: KeyboardEvent) {
   // Undo / Redo in navigation mode (respects native input undo while editing!)
   if (mod && !event.altKey) {
     const lower = key.toLowerCase();
-    if (lower === "z" && !event.shiftKey) {
-      if (performUndo()) {
+    const isUndo = lower === "z" && !event.shiftKey;
+    const isRedo = lower === "y" || (lower === "z" && event.shiftKey);
+    if (isUndo || isRedo) {
+      if (current) {
         event.preventDefault();
         event.stopPropagation();
       }
-      return;
-    }
-    if (lower === "y" || (lower === "z" && event.shiftKey)) {
-      if (performRedo()) {
+      const applied = isUndo ? performUndo() : performRedo();
+      if (applied && !current) {
         event.preventDefault();
         event.stopPropagation();
       }
@@ -940,7 +954,11 @@ function handleNavigationKeydown(event: KeyboardEvent) {
       beginEdit(current.rowIndex, current.colIndex, { clearValue: false });
       return;
     }
-    beginEdit(current.rowIndex, current.colIndex, { clearValue: true, fromTyping: true });
+    beginEdit(current.rowIndex, current.colIndex, {
+      clearValue: true,
+      fromTyping: true,
+      preserveDomInput: isImeTrigger
+    });
     if (isImeTrigger) {
       composing.value = true;
       emit("editor-input", { pending: true, edited: false });
@@ -1495,13 +1513,14 @@ defineExpose({
           @keydown.capture="onProxyOrEditorKeydown"
           @input.capture="onEditorDomInput"
           @compositionstart.capture="onEditorCompositionStart"
-          @compositionend="onEditorCompositionEnd"
+          @compositionend.capture="onEditorCompositionEnd"
           @focusout="onEditorFocusOut"
           @mousedown.stop="stopOverlayPointerPropagation"
           @dblclick.stop="stopOverlayPointerPropagation"
         >
           <TInput
             ref="textEditorRef"
+            v-memo="[editingDraft, editorSyncTick]"
             class="jg-business-grid__text-input"
             aria-label="表格单元格输入"
             borderless
@@ -1578,8 +1597,9 @@ defineExpose({
   position: sticky;
   top: 0;
   z-index: 3;
+  box-sizing: border-box;
+  height: 40px;
   background: var(--jg-color-bg-muted);
-  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
 }
 
 .jg-business-grid__body {
@@ -1587,6 +1607,7 @@ defineExpose({
 }
 
 .jg-business-grid__row {
+  box-sizing: border-box;
   display: flex;
   align-items: stretch;
   height: 40px;
@@ -1596,7 +1617,7 @@ defineExpose({
 }
 
 .jg-business-grid__row--header {
-  border-bottom: 0;
+  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
   background: var(--jg-color-bg-muted);
 }
 

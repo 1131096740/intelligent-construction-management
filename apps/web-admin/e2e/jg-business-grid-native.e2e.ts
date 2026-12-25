@@ -260,3 +260,128 @@ test("native JgBusinessGrid delivers Excel desktop editing, Chinese IME, live to
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
   expect(pageErrors).toEqual([]);
 });
+
+test("real Chromium CDP Chinese pinyin IME, RFC-4180 Excel quoted TSV paste, empty-stack undo/redo guard, header 0px alignment, and 4-digit row index no-wrap", async ({
+  page,
+  browserName
+}) => {
+  test.skip(browserName !== "chromium", "CDP Input.imeSetComposition is Chromium-specific");
+
+  const pageErrors: Error[] = [];
+  page.on("pageerror", (err) => pageErrors.push(err));
+  await mockSpotProcurementSession(page);
+  await page.setViewportSize({ width: 1366, height: 900 });
+
+  const grid = await openSpotGrid(page);
+  const editorHost = grid.locator('[data-jg-editor="true"]');
+  const editorInput = editorHost.locator("input");
+  const nameCell0 = grid.locator('[data-jg-row="0"][data-jg-prop="materialName"]');
+  const specCell0 = grid.locator('[data-jg-row="0"][data-jg-prop="specification"]');
+  const cdp = await page.context().newCDPSession(page);
+
+  // Seed initial value to verify replacement vs append semantics
+  await nameCell0.dblclick();
+  await editorInput.fill("旧钢管");
+  await editorInput.press("Enter");
+  await expect(nameCell0).toHaveText("旧钢管");
+
+  // 1. Single-click selected cell -> directly type Chinese pinyin via real CDP IME (replaces old value)
+  await nameCell0.click();
+  await expect(editorInput).toHaveCount(0);
+  await cdp.send("Input.imeSetComposition", { text: "g", selectionStart: 1, selectionEnd: 1 });
+  await expect(editorInput).toBeVisible();
+  await expect(editorInput).toHaveValue("g");
+  await cdp.send("Input.imeSetComposition", { text: "gang", selectionStart: 4, selectionEnd: 4 });
+  await expect(editorInput).toHaveValue("gang");
+  await cdp.send("Input.imeSetComposition", { text: "gangjin", selectionStart: 7, selectionEnd: 7 });
+  await expect(editorInput).toHaveValue("gangjin");
+  await cdp.send("Input.insertText", { text: "热轧带肋钢筋" });
+  await expect(editorInput).toHaveValue("热轧带肋钢筋");
+
+  // Enter commits and exits cleanly (composing was properly cleared)
+  await editorInput.press("Enter");
+  await expect(editorInput).toHaveCount(0);
+  await expect(nameCell0).toHaveText("热轧带肋钢筋");
+
+  // 2. Double-click existing cell -> append Chinese pinyin via real CDP IME -> Tab commits & advances
+  await nameCell0.dblclick();
+  await expect(editorInput).toBeVisible();
+  await expect(editorInput).toHaveValue("热轧带肋钢筋");
+  await cdp.send("Input.imeSetComposition", { text: "g", selectionStart: 1, selectionEnd: 1 });
+  await expect(editorInput).toHaveValue("热轧带肋钢筋g");
+  await cdp.send("Input.imeSetComposition", { text: "gui", selectionStart: 3, selectionEnd: 3 });
+  await expect(editorInput).toHaveValue("热轧带肋钢筋gui");
+  await cdp.send("Input.insertText", { text: "主材" });
+  await expect(editorInput).toHaveValue("热轧带肋钢筋主材");
+  await editorInput.press("Tab");
+  await expect(nameCell0).toHaveText("热轧带肋钢筋主材");
+  await expect(editorInput).toBeFocused();
+
+  // Verify Escape works cleanly right after real CDP IME composition
+  await cdp.send("Input.imeSetComposition", { text: "ce", selectionStart: 2, selectionEnd: 2 });
+  await expect(editorInput).toHaveValue("ce");
+  await cdp.send("Input.insertText", { text: "测试取消" });
+  await expect(editorInput).toHaveValue("测试取消");
+  await editorInput.press("Escape");
+  await expect(editorInput).toHaveCount(0);
+  await expect(specCell0).toHaveText("");
+
+  // 3. Header height matches JG_BUSINESS_GRID_HEADER_HEIGHT (40px) and editor overlay aligns 0px vertically
+  const headerBox = (await grid.locator(".jg-business-grid__header").boundingBox())!;
+  expect(Math.round(headerBox.height)).toBe(40);
+  const cellBox = (await nameCell0.boundingBox())!;
+  await nameCell0.dblclick();
+  const overlayBox = (await editorHost.boundingBox())!;
+  expect(Math.abs(overlayBox.y - cellBox.y)).toBeLessThanOrEqual(0.5);
+  await editorInput.press("Escape");
+
+  // 4. RFC-4180 Excel quoted TSV paste with embedded newline and escaped quotes ("")
+  await nameCell0.click();
+  const quotedExcelTsv = '镀锌钢管\t"DN25\n热浸镀锌"\t米\t10\t25\n"6""阀门"\t"含""引号""规格"\t个\t2\t50';
+  await page.evaluate((tsv) => {
+    const dt = new DataTransfer();
+    dt.setData("text/plain", tsv);
+    document.activeElement?.dispatchEvent(
+      new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true })
+    );
+  }, quotedExcelTsv);
+  await expect(grid.locator('[role="row"][data-jg-row]')).toHaveCount(2);
+  await expect(grid.locator('[data-jg-row="0"][data-jg-prop="materialName"]')).toHaveText("镀锌钢管");
+  await expect(grid.locator('[data-jg-row="0"][data-jg-prop="specification"]')).toHaveText("DN25\n热浸镀锌");
+  await expect(grid.locator('[data-jg-row="0"][data-jg-prop="unit"]')).toHaveText("米");
+  await expect(grid.locator('[data-jg-row="1"][data-jg-prop="materialName"]')).toHaveText('6"阀门');
+  await expect(grid.locator('[data-jg-row="1"][data-jg-prop="specification"]')).toHaveText('含"引号"规格');
+  await expect(grid.locator('[data-jg-row="1"][data-jg-prop="unit"]')).toHaveText("个");
+
+  // 5. Extra Ctrl/Cmd+Z past empty undo stack must NOT leak into proxy input or break Redo
+  await nameCell0.click();
+  for (let i = 0; i < 6; i += 1) {
+    await page.keyboard.press("ControlOrMeta+z");
+  }
+  await expect(editorInput).toHaveCount(0);
+  await page.keyboard.press("ControlOrMeta+y");
+  await page.keyboard.press("ControlOrMeta+Shift+z");
+  await page.keyboard.press("ControlOrMeta+y");
+  await page.keyboard.press("ControlOrMeta+y");
+  await expect(grid.locator('[data-jg-row="1"][data-jg-prop="materialName"]')).toHaveText('6"阀门');
+
+  // 6. 2,000-row virtualized grid keeps 4-digit row index (2000) on a single line without wrapping
+  const twoThousandRows = Array.from({ length: 2000 }, (_, i) => `材料${i + 1}\t规格${i + 1}\t个\t1`).join("\n");
+  await nameCell0.click();
+  await page.evaluate((tsv) => {
+    const dt = new DataTransfer();
+    dt.setData("text/plain", tsv);
+    document.activeElement?.dispatchEvent(
+      new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true })
+    );
+  }, twoThousandRows);
+  await grid.locator('[role="grid"]').evaluate((el) => {
+    el.scrollTop = 1999 * 40;
+    el.dispatchEvent(new Event("scroll"));
+  });
+  const row2000Index = grid.locator('[data-jg-row="1999"] .grid-selection__index');
+  await expect(row2000Index).toHaveText("2000");
+  const indexBox = (await row2000Index.boundingBox())!;
+  expect(indexBox.height).toBeLessThanOrEqual(24);
+  expect(pageErrors).toEqual([]);
+});
