@@ -5,9 +5,9 @@
   "scripts": {
     "verify:approval-progress:local": "pnpm build && node prisma/run-approval-progress-local.cjs",
     "predev": "node ../../scripts/pnpm-workspace.mjs --filter @jiangkong/shared-domain build",
-    "dev": "nest start --watch",
+    "dev": "node scripts/dev-watch.cjs",
     "prebuild": "node ../../scripts/pnpm-workspace.mjs --filter @jiangkong/shared-domain build",
-    "build": "nest build",
+    "build": "tsc -p tsconfig.build.json",
     "postbuild": "node -e \"const fs=require('fs');const p='dist/app.module.js';if(fs.existsSync(p)){const t=new Date();fs.utimesSync(p,t,t);}\"",
     "prisma": "prisma",
     "preseed": "node ../../scripts/pnpm-workspace.mjs --filter @jiangkong/api build",
@@ -104,14 +104,12 @@
     "playwright-core": "1.64.0",
     "reflect-metadata": "^0.2.0",
     "rxjs": "^7.8.0",
-    "sharp": "^0.35.4",
-    "tencentcloud-sdk-nodejs-sms": "4.1.306"
+    "sharp": "^0.35.4"
   },
   "prisma": {
     "seed": "node prisma/seed.cjs"
   },
   "devDependencies": {
-    "@nestjs/cli": "^11.0.24",
     "@nestjs/testing": "^11.2.12",
     "@swc/core": "^1.16.30",
     "@swc/jest": "^0.2.39",
@@ -124,7 +122,6 @@
     "fast-check": "^4.11.0",
     "jest": "^29.7.0",
     "prisma": "^5.16.0",
-    "ts-jest": "^29.2.0",
     "typescript": "^5.5.0"
   }
 }
