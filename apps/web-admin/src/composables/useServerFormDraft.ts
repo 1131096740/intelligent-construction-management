@@ -39,16 +39,19 @@ import { readSingleRouteQuery } from "../lib/new-tab-navigation";
 
 export { stripSensitiveDraftFields };
 
+interface DraftSaveAbortSignal {
+  readonly aborted: boolean;
+}
+
 async function createUserFormDraftWithCapability(
   input: CreateUserFormDraftInput,
-  shouldAbort?: () => boolean
+  signal: DraftSaveAbortSignal
 ): Promise<UserFormDraftDetail | null> {
-  if (shouldAbort?.()) return null;
   const capability = await listUserFormDrafts({ formKey: input.formKey });
-  if (shouldAbort?.()) return null;
   const operationAllowed = capability.availableActions.includes("create_draft");
   if (!operationAllowed) throw new Error("当前账号无权保存草稿");
-  if (shouldAbort?.()) return null;
+  const saveAborted = signal.aborted;
+  if (saveAborted) return null;
   return createUserFormDraft(input);
 }
 
@@ -56,14 +59,13 @@ async function updateUserFormDraftWithCapability(
   formKey: UserFormDraftFormKey,
   id: string,
   input: UpdateUserFormDraftInput,
-  shouldAbort?: () => boolean
+  signal: DraftSaveAbortSignal
 ): Promise<UserFormDraftDetail | null> {
-  if (shouldAbort?.()) return null;
   const capability = await listUserFormDrafts({ formKey });
-  if (shouldAbort?.()) return null;
   const operationAllowed = capability.availableActions.includes("update_draft");
   if (!operationAllowed) throw new Error("当前账号无权更新草稿");
-  if (shouldAbort?.()) return null;
+  const saveAborted = signal.aborted;
+  if (saveAborted) return null;
   return updateUserFormDraft(id, input);
 }
 
@@ -514,6 +516,14 @@ export function useServerFormDraft(options: UseServerFormDraftOptions): UseServe
     errorMessage.value = "";
 
     try {
+      if (isStaleSave()) {
+        return null;
+      }
+      const saveAbortSignal: DraftSaveAbortSignal = {
+        get aborted() {
+          return isStaleSave();
+        }
+      };
       let saved: UserFormDraftDetail | null;
       if (!targetDraftId) {
         saved = await createUserFormDraftWithCapability(
@@ -527,7 +537,7 @@ export function useServerFormDraft(options: UseServerFormDraftOptions): UseServe
             payload: snap.payload,
             attachments: snap.attachments
           },
-          isStaleSave
+          saveAbortSignal
         );
       } else {
         const expectedRev = overrideExpectedRevision ?? revision.value ?? 1;
@@ -544,7 +554,7 @@ export function useServerFormDraft(options: UseServerFormDraftOptions): UseServe
             payload: snap.payload,
             attachments: snap.attachments
           },
-          isStaleSave
+          saveAbortSignal
         );
       }
 

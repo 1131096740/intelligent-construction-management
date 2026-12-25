@@ -243,7 +243,7 @@ async function loadDetail() {
   loading.value = true;
   loadError.value = "";
   try {
-    const data = await fetchTemporaryContractAdvanceDetail(requestedAdvanceId);
+    const data = await fetchTemporaryContractAdvanceDetail(advanceId.value);
     if (requestSeq !== detailRequestSeq || requestedAdvanceId !== advanceId.value) return;
     detail.value = data;
     syncFormDefaults(data);

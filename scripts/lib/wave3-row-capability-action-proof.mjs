@@ -84,16 +84,6 @@ const ACTIONS = {
     wrappers: [{ apiFile: FUND_MOVEMENT_API, name: "withdrawFundMovement" }],
     serverPins: [[FUND_MOVEMENT_CONTROLLER, '@Post(":movementId/withdraw")']]
   },
-  "fund-movement.submit": {
-    page: FUND_MOVEMENT_PAGE,
-    route: "/资金移动工作台",
-    handler: "submitFundMovementWithCapability",
-    capability: { kind: "server_boolean", source: "target.canResubmit" },
-    guardPin: "const operationAllowed = Boolean(target?.canResubmit);",
-    read: FUND_MOVEMENT_READ,
-    wrappers: [{ apiFile: FUND_MOVEMENT_API, name: "submitFundMovement" }],
-    serverPins: [[FUND_MOVEMENT_CONTROLLER, '@Post(":movementId/submit")']]
-  },
   "fund-movement.abandon": {
     page: FUND_MOVEMENT_PAGE,
     route: "/资金移动工作台",

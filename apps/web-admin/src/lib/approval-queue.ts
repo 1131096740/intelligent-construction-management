@@ -112,7 +112,26 @@ export function notifyApprovalSessionExpired(): void {
   }
 }
 
+export const APPROVAL_DOWNLOAD_ACTIVITY_EVENT = "jg:approval-download-activity";
+
+let installedDownloadWindowTarget: unknown = null;
+
+function ensureDownloadWindowBridgeInstalled(): void {
+  if (
+    typeof window === "undefined" ||
+    typeof window.addEventListener !== "function" ||
+    installedDownloadWindowTarget === window
+  ) {
+    return;
+  }
+  installedDownloadWindowTarget = window;
+  window.addEventListener(APPROVAL_DOWNLOAD_ACTIVITY_EVENT, () => {
+    notifyApprovalDownloadActivity();
+  });
+}
+
 export function onApprovalDownloadActivity(listener: () => void): () => void {
+  ensureDownloadWindowBridgeInstalled();
   downloadActivityListeners.add(listener);
   return () => {
     downloadActivityListeners.delete(listener);

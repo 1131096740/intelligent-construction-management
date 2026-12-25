@@ -94,24 +94,6 @@ export async function withdrawFundMovement(
   throw new Error(await errorMessage(response, "撤回资金移动失败"));
 }
 
-export async function submitFundMovement(
-  movementId: string,
-  payload: { expectedRevision: number; idempotencyKey?: string }
-) {
-  const response = await apiFetch(`/fund-movements/${encodeURIComponent(movementId)}/submit`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      expectedRevision: payload.expectedRevision,
-      idempotencyKey: payload.idempotencyKey ?? crypto.randomUUID()
-    })
-  });
-  if (response.ok) {
-    return response.json() as Promise<{ movementId: string; status: string; revision: number }>;
-  }
-  throw new Error(await errorMessage(response, "重新提交资金移动失败"));
-}
-
 export async function abandonFundMovement(
   movementId: string,
   payload: { expectedRevision?: number; idempotencyKey?: string; reason?: string } = {}

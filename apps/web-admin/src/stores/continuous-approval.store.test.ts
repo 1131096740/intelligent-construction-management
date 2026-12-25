@@ -5,6 +5,7 @@ import type { WorkItemReadModel, WorkItemsReadModel } from "../api/core-flow-rea
 import { CoreFlowApiError } from "../api/core-flow-http.helpers";
 import { useAuthStore } from "../auth/auth.store";
 import {
+  APPROVAL_DOWNLOAD_ACTIVITY_EVENT,
   LEGACY_CONTINUOUS_MODE_PREF_KEY,
   notifyApprovalDownloadActivity,
   readContinuousApprovalSession
@@ -686,5 +687,53 @@ describe("useContinuousApprovalStore", () => {
     // Must advance to nextApprovalItem rather than pulling out-of-filter review item
     expect(store.phase).toBe("countdown");
     expect(store.countdownTarget?.id).toBe("approval:ap-c2");
+  });
+
+  it("cancels active countdown when saveBlob dispatches APPROVAL_DOWNLOAD_ACTIVITY_EVENT on window", async () => {
+    const store = useContinuousApprovalStore();
+    const router = createMockRouter();
+    store.bindRouter(router, scrollResetSpy);
+
+    const listeners: Array<() => void> = [];
+    const fakeWindow = {
+      addEventListener: (_event: string, listener: () => void) => {
+        listeners.push(listener);
+      },
+      dispatchEvent: (event: { type?: string }) => {
+        if (event.type === APPROVAL_DOWNLOAD_ACTIVITY_EVENT) {
+          for (const listener of listeners) listener();
+        }
+        return true;
+      }
+    };
+    const prevWindow = (globalThis as { window?: unknown }).window;
+    Object.defineProperty(globalThis, "window", {
+      value: fakeWindow,
+      configurable: true,
+      writable: true
+    });
+    try {
+      const item1 = makeItem({ id: "wi-dl-1", targetPath: "/付款管理/pr-dl-1" });
+      const item2 = makeItem({ id: "wi-dl-2", targetPath: "/付款管理/pr-dl-2" });
+      await store.startBatch({ items: [item1, item2], userId: "user-1", router });
+      mockFetchWorkItems.mockResolvedValueOnce(workItemsResponse([item2]));
+      await store.notifyActionCompleted({ workItemId: "wi-dl-1" });
+      expect(store.phase).toBe("countdown");
+
+      // Re-subscribe through window bridge (in case bridge wasn't installed prior to fakeWindow)
+      const { onApprovalDownloadActivity } = await import("../lib/approval-queue");
+      const unsub = onApprovalDownloadActivity(() => store.handleDownloadTriggered());
+      fakeWindow.dispatchEvent({ type: APPROVAL_DOWNLOAD_ACTIVITY_EVENT });
+      unsub();
+
+      expect(store.phase).toBe("reviewing");
+      expect(store.statusMessage).toContain("下载");
+    } finally {
+      Object.defineProperty(globalThis, "window", {
+        value: prevWindow,
+        configurable: true,
+        writable: true
+      });
+    }
   });
 });

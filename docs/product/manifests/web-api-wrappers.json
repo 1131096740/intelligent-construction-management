@@ -8,13 +8,13 @@
   },
   "summary": {
     "apiModuleCount": 86,
-    "exportedFunctionCount": 1083,
-    "transportWrapperCount": 1058,
+    "exportedFunctionCount": 1082,
+    "transportWrapperCount": 1057,
     "pureExportCount": 25,
-    "mainRequestBindingCount": 1144,
+    "mainRequestBindingCount": 1143,
     "ticketFollowupCount": 4,
-    "requestEdgeCount": 1084,
-    "productionConsumerCount": 944,
+    "requestEdgeCount": 1083,
+    "productionConsumerCount": 943,
     "orphanWrapperCount": 0,
     "testOnlyWrapperCount": 0,
     "unreferencedWrapperCount": 0,
@@ -22,8 +22,8 @@
     "authTransportExceptionCount": 8
   },
   "evidence": {
-    "productionModuleCount": 617,
-    "reachableProductionModuleCount": 596
+    "productionModuleCount": 619,
+    "reachableProductionModuleCount": 597
   },
   "wrappers": [
     {
@@ -13853,7 +13853,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 120,
+          "sourceLine": 102,
           "method": "POST",
           "path": "/fund-movements/:param/abandon",
           "normalizedPath": "/fund-movements/:param/abandon",
@@ -13897,35 +13897,6 @@
       ],
       "testConsumers": [
         "apps/web-admin/src/api/fund-movement.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/fund-movements/FundMovementPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "submitFundMovement",
-      "apiFile": "apps/web-admin/src/api/fund-movement.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 101,
-          "method": "POST",
-          "path": "/fund-movements/:param/submit",
-          "normalizedPath": "/fund-movements/:param/submit",
-          "normalizedKey": "POST /fund-movements/:param/submit",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "submitFundMovement"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/wave3-nomig-withdraw.api.test.ts"
       ],
       "productionConsumers": [
         "apps/web-admin/src/pages/fund-movements/FundMovementPage.vue"
@@ -32371,7 +32342,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 51,
+          "sourceLine": 55,
           "method": "GET",
           "path": "/archives",
           "normalizedPath": "/archives",
@@ -32402,7 +32373,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 51,
+          "sourceLine": 55,
           "method": "GET",
           "path": "/audit-logs",
           "normalizedPath": "/audit-logs",
@@ -32432,7 +32403,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 51,
+          "sourceLine": 55,
           "method": "GET",
           "path": "/draft-retention/preview",
           "normalizedPath": "/draft-retention/preview",
@@ -32462,7 +32433,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 51,
+          "sourceLine": 55,
           "method": "GET",
           "path": "/audit-logs/file-downloads",
           "normalizedPath": "/audit-logs/file-downloads",
@@ -32492,7 +32463,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 51,
+          "sourceLine": 55,
           "method": "GET",
           "path": "/me/work-item-notice-details?:param",
           "normalizedPath": "/me/work-item-notice-details",
@@ -32520,7 +32491,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 51,
+          "sourceLine": 55,
           "method": "GET",
           "path": "/me/work-item-notice-keys?:param",
           "normalizedPath": "/me/work-item-notice-keys",
@@ -32544,11 +32515,11 @@
       "name": "fetchWorkItems",
       "apiFile": "apps/web-admin/src/api/workbench-audit.api.ts",
       "kind": "transport",
-      "returnProvenance": "unverified",
+      "returnProvenance": "transparent_main_response",
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 51,
+          "sourceLine": 55,
           "method": "GET",
           "path": "/me/work-items",
           "normalizedPath": "/me/work-items",
@@ -32567,9 +32538,9 @@
       ],
       "productionConsumers": [
         "apps/web-admin/src/app/AdminLayout.vue",
-        "apps/web-admin/src/components/JgContinuousApprovalBar.vue",
         "apps/web-admin/src/pages/approval-center/ApprovalCenterPage.vue",
-        "apps/web-admin/src/pages/home/HomePage.vue"
+        "apps/web-admin/src/pages/home/HomePage.vue",
+        "apps/web-admin/src/stores/continuous-approval.store.ts"
       ],
       "unreachableConsumers": []
     },
@@ -32581,7 +32552,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 51,
+          "sourceLine": 55,
           "method": "GET",
           "path": "/me/workbench-summary",
           "normalizedPath": "/me/workbench-summary",

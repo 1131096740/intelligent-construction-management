@@ -10,7 +10,6 @@ import { withdrawPublicCashHandover } from "./public-cash-handover.api";
 import { withdrawClearingEvent } from "./clearing.api";
 import {
   abandonFundMovement,
-  submitFundMovement,
   withdrawFundMovement
 } from "./fund-movement.api";
 import {
@@ -45,7 +44,6 @@ describe("Wave 3 zero-migration review flows withdraw APIs & ApprovalWithdrawDia
     await withdrawPublicCashHandover("handover-1", "重新盘点");
     await withdrawClearingEvent("event-1", { expectedRevision: 2, idempotencyKey: "k-1", reason: "修改扣款" });
     await withdrawFundMovement("move-1", { expectedRevision: 2, idempotencyKey: "k-3", reason: "调整金额" });
-    await submitFundMovement("move-1", { expectedRevision: 3, idempotencyKey: "k-4" });
     await abandonFundMovement("move-1", { expectedRevision: 3, idempotencyKey: "k-5", reason: "不再调拨" });
     await withdrawHistoryExpenseBatch({ companyEntityId: "co-1" }, "batch-1", { expectedRevision: 1, reason: "修正明细" });
     await updateHistoryExpenseDraftRow({ companyEntityId: "co-1" }, "batch-1", "row-1", { expectedRevision: 1, values: { amountYuan: "800.00" } });
@@ -60,7 +58,6 @@ describe("Wave 3 zero-migration review flows withdraw APIs & ApprovalWithdrawDia
       ["/public-cash-handovers/handover-1/withdraw", "POST"],
       ["/clearing-cases/events/event-1/withdraw", "POST"],
       ["/fund-movements/move-1/withdraw", "POST"],
-      ["/fund-movements/move-1/submit", "POST"],
       ["/fund-movements/move-1/abandon", "POST"],
       ["/company-entities/co-1/history-expenses/batches/batch-1/withdraw", "POST"],
       ["/company-entities/co-1/history-expenses/batches/batch-1/draft-rows/row-1", "PATCH"],
