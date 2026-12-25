@@ -174,9 +174,13 @@ describe("JgBusinessGrid expanding paste adapter", () => {
     expect(expandJgBusinessGridPaste(blank, [
       { ...columns[0]!, readonly: () => false }
     ], { rowIndex: 0, colIndex: 0 }, [["x"], ["y"]])).toBeNull();
+    expect(expandJgBusinessGridPaste(blank, [
+      { ...columns[0]!, readonly: true },
+      columns[1]!
+    ], { rowIndex: 0, colIndex: 0 }, [["x", "1"], ["y", "2"]])).toBeNull();
   });
 
-  it("leaves an in-bounds paste to RevoGrid native handling", () => {
+  it("returns null for an in-bounds paste handled by in-place paste", () => {
     expect(expandJgBusinessGridPaste([
       blank[0]!,
       { ...blank[0]! }
