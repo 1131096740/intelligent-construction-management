@@ -198,6 +198,7 @@ export function expandJgBusinessGridPaste(
     return null;
   }
   const readonlyBoundary = targetedColumns.findIndex((column) => column.readonly === true);
+  if (readonlyBoundary === 0) return null;
 
   const rowShape = buildBlankRowShape(rows, columns);
   const result = cloneJgBusinessGridRows(rows);

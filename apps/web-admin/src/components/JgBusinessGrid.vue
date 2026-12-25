@@ -71,6 +71,7 @@ const activeCell = ref<JgBusinessGridFocus | null>(null);
 const selectionEnd = ref<JgBusinessGridFocus | null>(null);
 const editingCell = ref<JgBusinessGridFocus | null>(null);
 const editingDraft = ref("");
+const selectEditingDraft = ref("");
 const editingInitialValue = ref("");
 const editorDirty = ref(false);
 const composing = ref(false);
@@ -472,7 +473,7 @@ function setActiveCell(rowIndex: number, colIndex: number, extendSelection = fal
 function beginEdit(
   rowIndex: number,
   colIndex: number,
-  options: { clearValue?: boolean; fromTyping?: boolean } = {}
+  options: { clearValue?: boolean; fromTyping?: boolean; preserveDomInput?: boolean } = {}
 ): boolean {
   if (!isCellEditable(rowIndex, colIndex)) return false;
   const column = props.columns[colIndex]!;
@@ -485,7 +486,8 @@ function beginEdit(
   skipNextBlurCommit = false;
 
   if (column.editor === JG_BUSINESS_SEARCH_SELECT_EDITOR) {
-    editingDraft.value = initialVal;
+    selectEditingDraft.value = initialVal;
+    clearProxyInputDom();
     editorDirty.value = false;
     return true;
   }
@@ -494,7 +496,7 @@ function beginEdit(
     editingDraft.value = "";
     editorDirty.value = Boolean(options.fromTyping);
     const input = getTextEditorInput();
-    if (input && !options.fromTyping) {
+    if (input && !options.preserveDomInput) {
       input.value = "";
     }
     return true;
@@ -534,6 +536,7 @@ function commitCellEditValue(rowIndex: number, colIndex: number, rawVal: string)
 
 function closeEditorAndRestoreProxy(refocusProxy = true) {
   editingCell.value = null;
+  selectEditingDraft.value = "";
   composing.value = false;
   editorDirty.value = false;
   emitLiveEdit(null);
@@ -593,9 +596,11 @@ function onSelectEditorSave(value: unknown) {
 function onSelectEditorClose(focusNext = true) {
   const current = editingCell.value;
   editingCell.value = null;
+  selectEditingDraft.value = "";
   composing.value = false;
   editorDirty.value = false;
   emitLiveEdit(null);
+  clearProxyInputDom();
   finishEditorInput();
   if (focusNext && current) {
     const nextCell = findNextEditableJgBusinessGridCell(
@@ -751,7 +756,7 @@ function onEditorDomInput(event: Event) {
     const { rowIndex, colIndex } = activeCell.value;
     const col = props.columns[colIndex];
     if (col && col.editor !== JG_BUSINESS_SEARCH_SELECT_EDITOR && isCellEditable(rowIndex, colIndex)) {
-      beginEdit(rowIndex, colIndex, { clearValue: true, fromTyping: true });
+      beginEdit(rowIndex, colIndex, { clearValue: true, fromTyping: true, preserveDomInput: true });
     }
   }
 
@@ -1040,11 +1045,14 @@ function handlePasteEvent(event: ClipboardEvent) {
   // While actively typing inside a text input, allow native single-cell paste into the input text.
   if (isEditingText.value && !isMultiCell) return;
 
-  const focus = activeCell.value
-    ?? resolveJgBusinessGridPasteFocus(
-      typeof event.composedPath === "function" ? event.composedPath() : [],
-      activeCell.value
-    );
+  const sel = normalizedSelection.value;
+  const focus = sel
+    ? { rowIndex: sel.minRow, colIndex: sel.minCol }
+    : (activeCell.value
+      ?? resolveJgBusinessGridPasteFocus(
+        typeof event.composedPath === "function" ? event.composedPath() : [],
+        activeCell.value
+      ));
   if (!focus) return;
 
   handledPasteEvents.add(event);
@@ -1097,6 +1105,18 @@ function onDocumentPaste(event: ClipboardEvent) {
   const active = document.activeElement;
   if (!active || !sectionRef.value?.contains(active)) return;
   handlePasteEvent(event);
+}
+
+function onDocumentMouseDown(event: MouseEvent) {
+  if (!isEditingSelect.value) return;
+  const target = event.target as { closest?: (selector: string) => unknown } | null;
+  if (typeof target?.closest === "function") {
+    if (target.closest(".jg-business-grid__editor--select, .t-popup, .t-select__dropdown, .t-select-option")) {
+      return;
+    }
+  }
+  selectEditingDraft.value = "";
+  cancelEditAndRestoreProxy(false);
 }
 
 // Column width drag resizing
@@ -1188,6 +1208,7 @@ onMounted(() => {
   window.addEventListener("resize", revealActiveEditor);
   window.visualViewport?.addEventListener("resize", revealActiveEditor);
   document.addEventListener("paste", onDocumentPaste);
+  document.addEventListener("mousedown", onDocumentMouseDown, true);
   if (typeof ResizeObserver !== "undefined" && scrollRef.value) {
     resizeObserver = new ResizeObserver(() => syncScrollState());
     resizeObserver.observe(scrollRef.value);
@@ -1202,6 +1223,7 @@ onBeforeUnmount(() => {
   window.removeEventListener("resize", revealActiveEditor);
   window.visualViewport?.removeEventListener("resize", revealActiveEditor);
   document.removeEventListener("paste", onDocumentPaste);
+  document.removeEventListener("mousedown", onDocumentMouseDown, true);
   resizeObserver?.disconnect();
   resizeObserver = null;
   if (revealFrame !== null) cancelAnimationFrame(revealFrame);
@@ -1449,7 +1471,6 @@ defineExpose({
           :data-jg-editor="isEditingText ? 'true' : undefined"
           :data-jg-edit-row="isEditingText && editingCell ? editingCell.rowIndex : undefined"
           :data-jg-edit-prop="isEditingText && editingColumn ? editingColumn.prop : undefined"
-          :aria-hidden="!isEditingText"
           @keydown.capture="onProxyOrEditorKeydown"
           @input.capture="onEditorDomInput"
           @compositionstart.capture="onEditorCompositionStart"
@@ -1461,6 +1482,7 @@ defineExpose({
           <TInput
             ref="textEditorRef"
             class="jg-business-grid__text-input"
+            aria-label="表格单元格输入"
             borderless
             size="small"
             :value="editingDraft"
@@ -1480,7 +1502,7 @@ defineExpose({
           @dblclick.stop
         >
           <JgBusinessGridSelectEditor
-            :val="editingDraft"
+            :val="selectEditingDraft"
             :column="editingColumn"
             :save="onSelectEditorSave"
             :close="onSelectEditorClose"

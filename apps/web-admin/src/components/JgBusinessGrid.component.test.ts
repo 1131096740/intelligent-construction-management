@@ -273,6 +273,10 @@ function emitWindowEvent(type: string, event: unknown) {
   for (const fn of windowListeners.get(type) ?? []) fn(event);
 }
 
+function emitDocumentEvent(type: string, event: unknown) {
+  for (const fn of documentListeners.get(type) ?? []) fn(event);
+}
+
 beforeEach(() => {
   fakeActiveElement.current = null;
   windowListeners.clear();
@@ -961,6 +965,101 @@ describe("JgBusinessGrid flagship Excel interactions", () => {
     expect(textContent(large.cell(1500, 0))).toBe("大表材料-1501");
     expect(large.editorHost().props["data-jg-edit-row"]).toBe(1500);
     large.unmount();
+  });
+
+  it("prevents stale select label from leaking into next typed cell, dismisses single-select on outside click, avoids aria-hidden on focused proxy, and handles readonly/reverse paste cleanly", async () => {
+    const columns: JgBusinessGridColumn[] = [
+      { prop: "locked", name: "选择", size: 60, readonly: true },
+      {
+        prop: "companyId",
+        name: "承担公司",
+        size: 160,
+        editor: JG_BUSINESS_SEARCH_SELECT_EDITOR,
+        businessSelectOptions: [
+          { label: "我方一公司", value: "c1" },
+          { label: "我方二公司", value: "c2" }
+        ]
+      },
+      { prop: "qty", name: "数量", size: 100 },
+      { prop: "note", name: "备注", size: 120 }
+    ];
+
+    const g = mountGrid({
+      source: [
+        { locked: "1", companyId: "我方一公司", qty: "10", note: "A" },
+        { locked: "2", companyId: "我方二公司", qty: "20", note: "B" }
+      ],
+      columns,
+      expandPasteRows: true
+    });
+
+    // Regression #3: proxy container must NOT set aria-hidden="true" while hosting focused proxy input
+    invokeHandler(g.cell(0, 2), "onMousedown", makeEvent({ button: 0, target: g.cell(0, 2) }));
+    emitWindowEvent("mouseup", makeEvent({}));
+    await nextTick();
+    expect(g.editorHost().props["aria-hidden"]).toBeUndefined();
+
+    // Regression #1: select-pick -> auto-advance to next text cell -> direct typing "5" must yield "5", NOT "我方一公司5"
+    expect(await g.gridApi().editCell(0, "companyId")).toBe(true);
+    await nextTick();
+    expect(g.editorInput().value).toBe("");
+    const selectStub = findFirst(g.root, (n) => String(n.props.class ?? "").includes("t-select-stub"))!;
+    invokeHandler(selectStub, "onSelectOption", "c2");
+    await nextTick();
+    expect(g.source.value[0]?.companyId).toBe("我方二公司");
+    expect(g.gridApi().clipboardAnchor()).toEqual({ rowIndex: 0, colIndex: 2 });
+    expect(g.editorInput().value).toBe("");
+
+    // Direct type "5" on the auto-advanced text cell
+    invokeHandler(g.editorHost(), "onKeydownCapture", makeEvent({ key: "5", ctrlKey: false, metaKey: false, altKey: false }));
+    await nextTick();
+    expect(g.editorInput().value).toBe("");
+    g.editorInput().value = `${g.editorInput().value}5`;
+    invokeHandler(g.editorHost(), "onInputCapture", makeEvent({ target: g.editorInput() }));
+    await g.gridApi().commitActiveEdit();
+    expect(g.source.value[0]?.qty).toBe("5");
+
+    // Regression #2: single-select stays open on popup mousedown, closes cleanly on outside document mousedown
+    expect(await g.gridApi().editCell(0, "companyId")).toBe(true);
+    await nextTick();
+    expect(findFirst(g.root, (n) => String(n.props.class ?? "").includes("t-select-stub"))).not.toBeNull();
+    const popupTarget = makeNode("div");
+    popupTarget.props.class = "t-popup";
+    emitDocumentEvent("mousedown", makeEvent({ target: popupTarget }));
+    await nextTick();
+    expect(findFirst(g.root, (n) => String(n.props.class ?? "").includes("t-select-stub"))).not.toBeNull();
+
+    const outsideTarget = makeNode("div");
+    outsideTarget.props.class = "outside-panel";
+    emitDocumentEvent("mousedown", makeEvent({ target: outsideTarget }));
+    await nextTick();
+    expect(findFirst(g.root, (n) => String(n.props.class ?? "").includes("t-select-stub"))).toBeNull();
+
+    // Regression #4a: pasting multi-row TSV when focused on readonly col 0 must NOT append blank rows
+    invokeHandler(g.cell(0, 0), "onMousedown", makeEvent({ button: 0, target: g.cell(0, 0) }));
+    emitWindowEvent("mouseup", makeEvent({}));
+    await nextTick();
+    const section = findFirst(g.root, (n) => n.tag === "section")!;
+    invokeHandler(section, "onPasteCapture", makeEvent({
+      clipboardData: { getData: () => "X\tY\nZ\tW\nP\tQ" }
+    }));
+    await nextTick();
+    expect(g.source.value).toHaveLength(2);
+    expect(g.source.value[0]?.locked).toBe("1");
+
+    // Regression #4b: reverse-dragged selection (1, 3) up-left to (0, 2) anchors multi-cell paste at top-left (0, 2)
+    invokeHandler(g.cell(1, 3), "onMousedown", makeEvent({ button: 0, target: g.cell(1, 3) }));
+    invokeHandler(g.cell(0, 2), "onMouseenter", makeEvent({}));
+    emitWindowEvent("mouseup", makeEvent({}));
+    await nextTick();
+    invokeHandler(section, "onPasteCapture", makeEvent({
+      clipboardData: { getData: () => "11\tN1\n22\tN2" }
+    }));
+    await nextTick();
+    expect(g.source.value[0]).toMatchObject({ qty: "11", note: "N1" });
+    expect(g.source.value[1]).toMatchObject({ qty: "22", note: "N2" });
+
+    g.unmount();
   });
 });
 
