@@ -18,6 +18,11 @@ describe("ledger-plain-text", () => {
       expect(label).not.toMatch(/[a-z_]/u);
       expect(formatLedgerRoleLabel(roleKey)).toBe(label);
     }
+    expect(LEDGER_ROLE_LABELS.engineering_foreman).toBe("施工员");
+    expect(LEDGER_ROLE_LABELS.engineering_tech).toBe("技术负责人");
+    expect(LEDGER_ROLE_LABELS.engineering_director).not.toBe(
+      LEDGER_ROLE_LABELS.engineering_department_director
+    );
   });
 
   it("replaces raw English role keys in single and compound strings", () => {
@@ -26,6 +31,9 @@ describe("ledger-plain-text", () => {
     expect(
       sanitizeLedgerDisplayText("engineering_department_director、comprehensive_director")
     ).toBe("工程部主管、综合部主管");
+    expect(sanitizeLedgerDisplayText("engineering_foreman / engineering_tech")).toBe(
+      "施工员 / 技术负责人"
+    );
     expect(sanitizeLedgerDisplayText("budget_staff / material_staff / finance_accountant")).toBe(
       "预算专员 / 材料专员 / 会计"
     );

@@ -1,3 +1,5 @@
+import { ROLE_KEYS } from "@jiangkong/shared-domain";
+import { APPROVAL_PDF_ROLE_LABELS, approvalPdfRoleLabel } from "./approval-pdf-labels";
 import {
   approvalRoleLabel,
   formatApprovalNodeName,
@@ -16,6 +18,18 @@ describe("pending-handler-display", () => {
       expect(approvalRoleLabel("chairman")).toBe("董事长");
       expect(approvalRoleLabel("general_manager")).toBe("总经理");
       expect(approvalRoleLabel("finance_director")).toBe("财务主管");
+      expect(approvalRoleLabel("engineering_foreman")).toBe("施工员");
+      expect(approvalRoleLabel("engineering_tech")).toBe("技术负责人");
+      expect(approvalPdfRoleLabel("engineering_foreman")).toBe("施工员");
+      expect(approvalPdfRoleLabel("engineering_tech")).toBe("技术负责人");
+      expect(APPROVAL_PDF_ROLE_LABELS.engineering_director).toBe("项目总工");
+      expect(APPROVAL_PDF_ROLE_LABELS.engineering_department_director).toBe("公司工程技术部部长");
+      expect(APPROVAL_PDF_ROLE_LABELS.engineering_director).not.toBe(
+        APPROVAL_PDF_ROLE_LABELS.engineering_department_director
+      );
+      for (const roleKey of ROLE_KEYS) {
+        expect(APPROVAL_PDF_ROLE_LABELS[roleKey]).toBeTruthy();
+      }
       expect(approvalRoleLabel("unknown_internal_role")).toBe("审批岗位");
 
       const cleaned = sanitizeApprovalDisplayText("general_manager / chairman");

@@ -322,6 +322,115 @@ describe("continuous approval queue helpers & JgContinuousApprovalBar", () => {
     app.unmount();
   });
 
+  it("shows explicit loadError with retry instead of false completion when fetchWorkItems fails", async () => {
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    const auth = useAuthStore();
+    auth.user = {
+      id: "user-a",
+      name: "张董事长",
+      phone: "13800000001",
+      mustChangePassword: false,
+      roleKeys: ["chairman"],
+      globalRoleKeys: ["chairman"]
+    };
+
+    mockFetchWorkItems.mockRejectedValueOnce(new Error("网络异常"));
+
+    const signal = ref(0);
+    const barRef = ref<{
+      completionReady: boolean;
+      loadError: boolean;
+      remainingCount: number;
+      nextItem: { id: string; title: string } | null;
+      loadingNext: boolean;
+      refreshNextPendingItem: () => Promise<void>;
+    } | null>(null);
+    const clickedButtons: Array<{ label: string; click: () => void }> = [];
+
+    const Host = defineComponent({
+      setup() {
+        return () => h(JgContinuousApprovalBar, { ref: barRef, completedSignal: signal.value });
+      }
+    });
+
+    const renderer = createNoopRenderer();
+    const app = renderer.createApp(Host);
+    app.use(pinia);
+    app.provide(ssrContextKey, { modules: new Set<string>() });
+    app.component("TTag", defineComponent({ setup(_, { slots }) { return () => h("span", slots.default?.()); } }));
+    app.component(
+      "TButton",
+      defineComponent({
+        emits: ["click"],
+        setup(_, { slots, emit }) {
+          return () => {
+            const vnodes = slots.default?.() ?? [];
+            const label = vnodes
+              .map((v) => (typeof v.children === "string" ? v.children.trim() : ""))
+              .join("");
+            if (label) {
+              clickedButtons.push({ label, click: () => emit("click") });
+            }
+            return h("span", vnodes);
+          };
+        }
+      })
+    );
+    app.component(
+      "TAlert",
+      defineComponent({
+        props: { title: { type: String, default: "" }, message: { type: String, default: "" } },
+        setup(props, { slots }) {
+          return () => h("div", [props.title, props.message, slots.operation?.()]);
+        }
+      })
+    );
+    const root: TextCaptureNode = { tag: "root", children: [] };
+    app.mount(root);
+
+    const flushMicrotasks = async () => {
+      for (let i = 0; i < 6; i += 1) {
+        await Promise.resolve();
+        await nextTick();
+      }
+    };
+
+    signal.value = 1;
+    await flushMicrotasks();
+
+    expect(barRef.value?.loadError).toBe(true);
+    expect(barRef.value?.completionReady).toBe(false);
+    expect(barRef.value?.nextItem).toBeNull();
+
+    // Template renders failure prompt with retry action instead of false completion
+    const barSource = readFileSync(new URL("./JgContinuousApprovalBar.vue", import.meta.url), "utf8");
+    expect(barSource).toContain('v-if="loadError"');
+    expect(barSource).toContain("审批已提交，但待办队列刷新失败，请点击重试或返回审批中心查看");
+    expect(barSource).toContain('@click="refreshNextPendingItem"');
+    expect(barSource).toContain('v-else-if="completionReady && remainingCount === 0"');
+
+    // Retry succeeds and transitions cleanly into next pending item state
+    mockFetchWorkItems.mockResolvedValueOnce({
+      approvalCenter: {
+        pendingApproval: [
+          makeWorkItem({ id: "wi-2", title: "混凝土结算付款", targetPath: "/payments/pr-2", canHandle: true })
+        ],
+        startedByMe: []
+      }
+    } as unknown as WorkItemsReadModel);
+
+    await barRef.value!.refreshNextPendingItem();
+    await flushMicrotasks();
+
+    expect(barRef.value?.loadError).toBe(false);
+    expect(barRef.value?.completionReady).toBe(true);
+    expect(barRef.value?.remainingCount).toBe(1);
+    expect(barRef.value?.nextItem?.id).toBe("wi-2");
+    expect(barRef.value?.nextItem?.title).toBe("混凝土结算付款");
+    app.unmount();
+  });
+
   it("enforces mobile 44px tap targets and clears ExpenseClaimDetailPage review leave guard in continuous queue mode", () => {
     const barSource = readFileSync(new URL("./JgContinuousApprovalBar.vue", import.meta.url), "utf8");
     const centerSource = readFileSync(

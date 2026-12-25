@@ -693,7 +693,6 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
             <p v-if="node.rejection?.comment" class="approval-progress__rejection-comment">
               驳回意见：{{ node.rejection.comment }}
             </p>
-            <small v-if="node.legacyRoster">此历史节点未保存人员名单，以上为当前岗位人员；实际处理人以处理记录为准。</small>
             <DutySmsStatusPanel
               v-if="flow.businessType === 'expense_claim' && isOwnPendingDuty(flow, node)"
               domain="expense-claim-approvals"
@@ -976,6 +975,9 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
   color: color-mix(in srgb, var(--jg-color-success) 65%, var(--jg-color-text-primary));
 }
 [data-status="已驳回"] .approval-progress__node-status { color: var(--jg-color-danger); }
+[data-status="已退回"] .approval-progress__node-status {
+  color: color-mix(in srgb, var(--jg-color-warning) 46%, var(--jg-color-text-primary));
+}
 .approval-progress__parallel-caption,
 .approval-progress__serial-caption {
   display: flex;
@@ -1092,6 +1094,9 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
 .approval-progress__nodes--diagram > li[data-status="已驳回"] {
   border-color: var(--jg-color-danger);
 }
+.approval-progress__nodes--diagram > li[data-status="已退回"] {
+  border-color: var(--jg-color-warning);
+}
 .approval-progress__rejection-comment {
   grid-column: 1 / -1;
   margin: var(--jg-space-xs) 0 0;
@@ -1108,6 +1113,7 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
 .approval-progress__nodes--diagram > li[data-status="处理中"] .approval-progress__node-status { background: var(--jg-color-bg-brand-soft); }
 .approval-progress__nodes--diagram:not(.approval-progress__nodes--parallel) > li[data-status="处理中"] .approval-progress__node-status { background: var(--jg-color-bg-surface); }
 .approval-progress__nodes--diagram > li[data-status="已驳回"] .approval-progress__node-status { background: var(--jg-color-bg-danger-soft); }
+.approval-progress__nodes--diagram > li[data-status="已退回"] .approval-progress__node-status { background: var(--jg-color-bg-warning-soft); }
 .approval-progress__nodes--diagram > li[data-status="未审批"] .approval-progress__node-status {
   background: var(--jg-color-bg-muted);
   color: var(--jg-color-text-tertiary);

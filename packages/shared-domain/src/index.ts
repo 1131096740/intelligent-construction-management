@@ -4,7 +4,9 @@ export {
   GLOBAL_PROJECT_VISIBILITY_ROLE_KEYS,
   GLOBAL_USER_POSITION_ROLE_KEYS,
   DUAL_SCOPE_ROLE_KEYS,
-  ROLE_KEYS
+  ROLE_KEYS,
+  ROLE_LABELS,
+  roleLabel
 } from "./roles";
 export * from "./roles";
 export * from "./statuses";

@@ -11,7 +11,9 @@ import {
   GLOBAL_USER_POSITION_ROLE_KEYS,
   DUAL_SCOPE_ROLE_KEYS,
   HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS,
-  ROLE_KEYS
+  ROLE_KEYS,
+  ROLE_LABELS,
+  roleLabel
 } from "./roles";
 
 describe("role constants", () => {
@@ -164,5 +166,25 @@ describe("role constants", () => {
       ])
     );
     expect(new Set(CONTRACT_FULL_VIEW_PROJECT_ROLE_KEYS).size).toBe(9);
+  });
+
+  it("exports unique Chinese ROLE_LABELS for all 22 roles with canonical foreman/tech labels", () => {
+    expect(Object.keys(ROLE_LABELS).sort()).toEqual([...ROLE_KEYS].sort());
+    expect(ROLE_LABELS.engineering_foreman).toBe("施工员");
+    expect(ROLE_LABELS.engineering_tech).toBe("技术负责人");
+    expect(ROLE_LABELS.engineering_director).not.toBe(ROLE_LABELS.engineering_department_director);
+
+    const values = Object.values(ROLE_LABELS);
+    for (const label of values) {
+      expect(label).toBeTruthy();
+      expect(label).not.toMatch(/[a-z_]/u);
+    }
+    expect(new Set(values).size).toBe(ROLE_KEYS.length);
+
+    expect(roleLabel("engineering_foreman")).toBe("施工员");
+    expect(roleLabel(" engineering_tech ")).toBe("技术负责人");
+    expect(roleLabel("unknown_role")).toBe("其他岗位");
+    expect(roleLabel("toString")).toBe("其他岗位");
+    expect(roleLabel("", "未知")).toBe("未知");
   });
 });
