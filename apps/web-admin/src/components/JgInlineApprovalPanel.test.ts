@@ -97,8 +97,8 @@ const continuousApprovalSignalState = Vue.reactive({ sameRecordNextStepSignal: 0
 const ApprovalSelfReviewFieldsClient = compileSfc("./ApprovalSelfReviewFields.vue");
 const JgActionButtonClient = compileSfc("./JgActionButton.vue");
 const JgInlineApprovalPanelClient = compileSfc("./JgInlineApprovalPanel.vue", (name: string) => {
-  if (name === "pinia") {
-    return { getActivePinia: () => ({}) };
+  if (name === "../stores/reactive-store") {
+    return { getActiveStoreRegistry: () => ({}) };
   }
   if (name === "../stores/continuous-approval.store") {
     return { useContinuousApprovalStore: () => continuousApprovalSignalState };

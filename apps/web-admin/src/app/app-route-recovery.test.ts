@@ -1,6 +1,6 @@
 import { createRenderer, h, nextTick, ref, ssrContextKey } from "vue";
 import { readFileSync } from "node:fs";
-import { createPinia } from "pinia";
+import { createStoreRegistry } from "../stores/reactive-store";
 import { createMemoryHistory, createRouter } from "vue-router";
 import { describe, expect, it, vi } from "vitest";
 import App from "./App.vue";
@@ -42,7 +42,7 @@ function createNoopRenderer() {
 describe("App.vue route load recovery", () => {
   it("sets a visible recovery message when chunk loading fails without auto-reload and clears it on next successful navigation", async () => {
     const { createApp } = createNoopRenderer();
-    const pinia = createPinia();
+    const storeRegistry = createStoreRegistry();
     const chunkFailure = new TypeError(
       "Failed to fetch dynamically imported module: /assets/OwnerContractPanel-DxvzhTXR.js"
     );
@@ -67,7 +67,7 @@ describe("App.vue route load recovery", () => {
     try {
       const app = createApp({ render: () => h(App, { ref: appRef }) });
       app.provide(ssrContextKey, { modules: new Set() });
-      app.use(pinia);
+      app.use(storeRegistry);
       app.use(router);
       app.mount(root);
 
@@ -104,7 +104,7 @@ describe("App.vue route load recovery", () => {
   it("shows top route progress bar only after 150ms delay and finishes cleanly without flashing on fast navigations", async () => {
     vi.useFakeTimers();
     const { createApp } = createNoopRenderer();
-    const pinia = createPinia();
+    const storeRegistry = createStoreRegistry();
     let resolveSlowComponent!: (component: { render: () => ReturnType<typeof h> }) => void;
     const slowComponentPromise = new Promise<{ render: () => ReturnType<typeof h> }>((resolve) => {
       resolveSlowComponent = resolve;
@@ -126,7 +126,7 @@ describe("App.vue route load recovery", () => {
     try {
       const app = createApp({ render: () => h(App, { ref: appRef }) });
       app.provide(ssrContextKey, { modules: new Set() });
-      app.use(pinia);
+      app.use(storeRegistry);
       app.use(router);
       app.mount(root);
 

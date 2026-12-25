@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { getActivePinia } from "pinia";
+import { getActiveStoreRegistry } from "../../stores/reactive-store";
 import type { PrimaryTableCol, UploadFile } from "tdesign-vue-next";
 import {
   PROJECT_OVERVIEW_READ_ROLE_KEYS,
@@ -66,7 +66,7 @@ const POSITIVE_YUAN_2DP_PATTERN = /^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/u;
 
 const route = useRoute();
 const router = useRouter();
-const auth = getActivePinia() ? useAuthStore() : null;
+const auth = getActiveStoreRegistry() ? useAuthStore() : null;
 const isCompact = useCompactViewport();
 const canViewProjectOverview = computed(() => {
   const user = auth?.user;

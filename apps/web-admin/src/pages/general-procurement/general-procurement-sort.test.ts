@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { createPinia, setActivePinia } from "pinia";
+import { createStoreRegistry, setActiveStoreRegistry } from "../../stores/reactive-store";
 import { createSSRApp, defineComponent, effectScope, h, nextTick, type Component, type Ref, type Slots } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -86,7 +86,7 @@ async function flushAll() {
 describe("GeneralProcurementWorkbenchPage sorting and createdAt column", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    setActivePinia(createPinia());
+    setActiveStoreRegistry(createStoreRegistry());
     Object.defineProperty(globalThis, "window", {
       value: {
         matchMedia: () => ({
@@ -248,7 +248,7 @@ describe("GeneralProcurementWorkbenchPage sorting and createdAt column", () => {
     Object.assign(Page, { ssrRender: pageComponent.ssrRender });
 
     const app = createSSRApp(Page);
-    app.use(createPinia());
+    app.use(createStoreRegistry());
     app.component("TTable", {
       props: ["data"],
       setup(props: { data?: ProcurementListItem[] }, { slots }: { slots: Slots }) {

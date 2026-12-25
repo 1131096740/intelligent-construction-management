@@ -1,12 +1,12 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { createPinia, setActivePinia } from "pinia";
+import { createStoreRegistry, setActiveStoreRegistry } from "../stores/reactive-store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PRIVATE_FILE_PREVIEW_TIMEOUT_MS, downloadPrivateFileByTicket } from "./private-file.api";
 
 describe("private-file.api P0-NEW-1 blob XSS protections", () => {
   beforeEach(() => {
-    setActivePinia(createPinia());
+    setActiveStoreRegistry(createStoreRegistry());
   });
 
   afterEach(() => {

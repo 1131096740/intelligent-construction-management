@@ -677,7 +677,7 @@
 
 <script setup lang="ts">
 import { useRoute } from "vue-router";
-import { getActivePinia } from "pinia";
+import { getActiveStoreRegistry } from "../../stores/reactive-store";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import ApprovalWithdrawDialog, { type ApprovalWithdrawFact } from "../../components/ApprovalWithdrawDialog.vue";
 import ContractRelationshipLedger from "../../components/ContractRelationshipLedger.vue";
@@ -1007,7 +1007,7 @@ const attachedGroups = computed(() => {
   );
   return [...batchGroups, ...rowGroups];
 });
-const auth = getActivePinia() ? useAuthStore() : null;
+const auth = getActiveStoreRegistry() ? useAuthStore() : null;
 
 interface DraftTableRow {
   _draftKey: string;

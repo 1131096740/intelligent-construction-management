@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { effectScope, nextTick, reactive, type Ref } from "vue";
-import { createPinia, setActivePinia } from "pinia";
+import { createStoreRegistry, setActiveStoreRegistry } from "../../stores/reactive-store";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import ClearingWorkbenchPage from "./ClearingWorkbenchPage.vue";
 
@@ -99,7 +99,7 @@ describe("ClearingWorkbenchPage self-operated project friendly guard", () => {
     vi.clearAllMocks();
     mountedHooks.length = 0;
     route.query = {};
-    setActivePinia(createPinia());
+    setActiveStoreRegistry(createStoreRegistry());
     mocks.fetchClearingCapabilities.mockResolvedValue({
       availableActions: ["clearing.read", "clearing.prepare"],
       read: true,

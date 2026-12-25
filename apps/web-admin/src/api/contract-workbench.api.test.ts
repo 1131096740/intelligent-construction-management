@@ -1,4 +1,4 @@
-import { createPinia, setActivePinia } from "pinia";
+import { createStoreRegistry, setActiveStoreRegistry } from "../stores/reactive-store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   abandonContractDraft,
@@ -283,7 +283,7 @@ describe("contract workbench API client", () => {
     expect((await fetchContractDraftBody("version-1")).laborSignatureRecovery).toBeUndefined();
   });
   beforeEach(() => {
-    setActivePinia(createPinia());
+    setActiveStoreRegistry(createStoreRegistry());
     vi.clearAllMocks();
   });
 

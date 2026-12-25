@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { getActivePinia } from "pinia";
+import { getActiveStoreRegistry } from "../../stores/reactive-store";
 import type { TableSort, UploadFile } from "tdesign-vue-next";
 import type { PersonalTableSort } from "../../app/personal-table-preferences";
 import {
@@ -70,7 +70,7 @@ import {
 const route = useRoute();
 const router = useRouter();
 const routeRecordId = computed(() => readSingleRouteQuery(route.query, "recordId"));
-const auth = getActivePinia() ? useAuthStore() : null;
+const auth = getActiveStoreRegistry() ? useAuthStore() : null;
 const canSeeCompanyHistory = computed(() => auth?.user?.globalRoleKeys.some(role =>
   role === "comprehensive_director" || role === "finance_accountant" || role === "finance_director") ?? false);
 const projects = ref<ProjectOptionReadModel[]>([]);
@@ -1113,7 +1113,7 @@ async function submitConfirm(values: { reason: string }) {
     historyActionMode.value = null;
     toastSuccess("主管复核已记录");
     await openBatch(batchId);
-    if (getActivePinia()) {
+    if (getActiveStoreRegistry()) {
       await useContinuousApprovalStore().notifyActionCompleted(
         {
           action: "confirm",
@@ -1125,7 +1125,7 @@ async function submitConfirm(values: { reason: string }) {
       );
     }
   } catch (error) {
-    if (getActivePinia()) {
+    if (getActiveStoreRegistry()) {
       const stolen = await useContinuousApprovalStore().handleActionErrorAndCheckStolen(error, {
         action: "confirm",
         businessType: "company_history_expense_batch",
@@ -1166,7 +1166,7 @@ async function submitActivate(values: { password: string }) {
       await loadProject();
       await openBatch(batchId);
     }
-    if (getActivePinia()) {
+    if (getActiveStoreRegistry()) {
       await useContinuousApprovalStore().notifyActionCompleted(
         {
           action: "activate",
@@ -1178,7 +1178,7 @@ async function submitActivate(values: { password: string }) {
       );
     }
   } catch (error) {
-    if (getActivePinia()) {
+    if (getActiveStoreRegistry()) {
       const stolen = await useContinuousApprovalStore().handleActionErrorAndCheckStolen(error, {
         action: "activate",
         businessType: "company_history_expense_batch",

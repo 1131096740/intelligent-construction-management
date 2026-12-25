@@ -4,7 +4,7 @@ import { createRenderer, defineComponent, h, nextTick } from "vue";
 import { compileScript, parse } from "vue/compiler-sfc";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
-import { createPinia, setActivePinia } from "pinia";
+import { createStoreRegistry, setActiveStoreRegistry } from "../../stores/reactive-store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   clearApplicationSession,
@@ -209,7 +209,7 @@ function memoryStorage(): Storage {
 
 describe("Chairman 2FA emergency escape UI (LoginPage & ForgotPasswordPage)", () => {
   beforeEach(() => {
-    setActivePinia(createPinia());
+    setActiveStoreRegistry(createStoreRegistry());
     globalThis.localStorage = memoryStorage();
     globalThis.sessionStorage = memoryStorage();
     routerReplaceSpy.mockClear();

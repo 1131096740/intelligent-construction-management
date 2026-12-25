@@ -1,7 +1,7 @@
 /* eslint-disable vue/one-component-per-file */
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { createPinia, setActivePinia } from "pinia";
+import { createStoreRegistry, setActiveStoreRegistry } from "../stores/reactive-store";
 import * as Vue from "vue";
 import { createRenderer, defineComponent, h, nextTick, ref, ssrContextKey } from "vue";
 import { compileScript, compileTemplate, parse } from "vue/compiler-sfc";
@@ -359,7 +359,7 @@ function mountComponent(component: object, props: Record<string, unknown> = {}) 
   const app = renderer.createApp({
     render: () => h(component, props)
   });
-  app.use(activePinia);
+  app.use(activeStoreRegistry);
   app.provide(ssrContextKey, { modules: new Set<string>() });
 
   const stubSpecs: Array<[string, string]> = [
@@ -449,7 +449,7 @@ function mountComponent(component: object, props: Record<string, unknown> = {}) 
   return root;
 }
 
-let activePinia = createPinia();
+let activeStoreRegistry = createStoreRegistry();
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -460,8 +460,8 @@ beforeEach(() => {
     removeItem: (key: string) => { storageMap.delete(key); },
     clear: () => { storageMap.clear(); }
   });
-  activePinia = createPinia();
-  setActivePinia(activePinia);
+  activeStoreRegistry = createStoreRegistry();
+  setActiveStoreRegistry(activeStoreRegistry);
   const auth = useAuthStore();
   auth.$patch({
     accessToken: "synthetic-access",

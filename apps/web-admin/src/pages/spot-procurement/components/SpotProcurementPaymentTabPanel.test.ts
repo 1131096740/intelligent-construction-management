@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { createPinia, setActivePinia } from "pinia";
+import { createStoreRegistry, setActiveStoreRegistry } from "../../../stores/reactive-store";
 import { createSSRApp, defineComponent, effectScope, h, nextTick, ref, type Component, type Ref, type Slots } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -101,7 +101,7 @@ function makePaymentRow(
 }
 
 async function renderTabPanel(items: SpotProcurementPaymentListItemReadModel[], compact: boolean) {
-  setActivePinia(createPinia());
+  setActiveStoreRegistry(createStoreRegistry());
   runtime.isCompact = compact;
   const panelComponent = SpotProcurementPaymentTabPanel as Component & {
     setup?: NonNullable<typeof SpotProcurementPaymentTabPanel.setup>;
@@ -121,7 +121,7 @@ async function renderTabPanel(items: SpotProcurementPaymentListItemReadModel[], 
   Object.assign(Wrapper, { ssrRender: panelComponent.ssrRender });
 
   const app = createSSRApp(Wrapper);
-  app.use(createPinia());
+  app.use(createStoreRegistry());
   app.component("TTable", {
     props: ["data", "columns"],
     setup(props: { data?: SpotProcurementPaymentListItemReadModel[] }, { slots }: { slots: Slots }) {
@@ -156,7 +156,7 @@ async function renderTabPanel(items: SpotProcurementPaymentListItemReadModel[], 
 
 describe("SpotProcurementPaymentTabPanel 商户与异名收款对象展示及 JgLedgerTable 改造", () => {
   beforeEach(() => {
-    setActivePinia(createPinia());
+    setActiveStoreRegistry(createStoreRegistry());
     vi.clearAllMocks();
     runtime.fetchSpotProcurementPayments.mockResolvedValue({
       view: "mine",

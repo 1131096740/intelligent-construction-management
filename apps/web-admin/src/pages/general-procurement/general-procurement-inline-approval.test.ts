@@ -1,4 +1,4 @@
-import { createPinia, setActivePinia } from "pinia";
+import { createStoreRegistry, setActiveStoreRegistry } from "../../stores/reactive-store";
 import { createSSRApp, defineComponent, effectScope, h, nextTick, reactive, type Component, type Slots } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -127,8 +127,8 @@ function makeV2ReviewableDetail(overrides: Partial<ProcurementDetail> = {}): Pro
 }
 
 async function renderPage(detailData: ProcurementDetail) {
-  const pinia = createPinia();
-  setActivePinia(pinia);
+  const storeRegistry = createStoreRegistry();
+  setActiveStoreRegistry(storeRegistry);
   const pageComponent = GeneralProcurementDetailPage as Component & {
     setup?: NonNullable<typeof GeneralProcurementDetailPage.setup>;
     ssrRender?: unknown;
@@ -146,7 +146,7 @@ async function renderPage(detailData: ProcurementDetail) {
   });
   Object.assign(Wrapper, { ssrRender: pageComponent.ssrRender });
   const app = createSSRApp(Wrapper);
-  app.use(pinia);
+  app.use(storeRegistry);
   app.component("RouterLink", {
     props: ["to"],
     setup(props: Record<string, unknown>, { slots }: { slots: Slots }) {
@@ -177,7 +177,7 @@ async function renderPage(detailData: ProcurementDetail) {
 
 describe("GeneralProcurementDetailPage 页内直批 (JgInlineApprovalPanel)", () => {
   beforeEach(() => {
-    setActivePinia(createPinia());
+    setActiveStoreRegistry(createStoreRegistry());
     runtime.fetchProcurementDetail.mockReset();
     runtime.reviewProcurement.mockReset();
     runtime.routerPush.mockReset();

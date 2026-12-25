@@ -19,7 +19,7 @@ import {
   shallowRef,
   watch
 } from "vue";
-import { getActivePinia } from "pinia";
+import { getActiveStoreRegistry } from "../../../stores/reactive-store";
 import { useAuthStore } from "../../../auth/auth.store";
 import type { PersonalTableSort } from "../../../app/personal-table-preferences";
 import {
@@ -146,7 +146,7 @@ const confirmError = ref("");
 const isSelfConfirmTarget = computed(() => {
   const target = confirmTarget.value;
   if (!target) return false;
-  const uid = getActivePinia() ? useAuthStore().user?.id ?? null : null;
+  const uid = getActiveStoreRegistry() ? useAuthStore().user?.id ?? null : null;
   return Boolean(uid && target.recordedByUserId === uid);
 });
 let projectGeneration = 0;
@@ -159,7 +159,7 @@ let recordAttemptState: ProjectAffiliateCompanyContractRecordAttemptState =
   createProjectAffiliateCompanyContractRecordAttemptState();
 let componentAlive = true;
 
-const auth = getActivePinia() ? useAuthStore() : null;
+const auth = getActiveStoreRegistry() ? useAuthStore() : null;
 const isCompact = useCompactViewport();
 
 const DEFAULT_AFFILIATE_COMPANY_CONTRACT_SORT: PersonalTableSort = {

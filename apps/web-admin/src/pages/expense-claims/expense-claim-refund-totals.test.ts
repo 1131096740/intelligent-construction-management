@@ -1,4 +1,4 @@
-import { createPinia, setActivePinia } from "pinia";
+import { createStoreRegistry, setActiveStoreRegistry } from "../../stores/reactive-store";
 import { effectScope, reactive } from "vue";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -45,7 +45,7 @@ describe("ExpenseClaimWorkbenchPage 退款后已付/待付与本页合计口径"
   beforeEach(() => {
     vi.clearAllMocks();
     vi.stubGlobal("window", { history: { state: {} } });
-    setActivePinia(createPinia());
+    setActiveStoreRegistry(createStoreRegistry());
   });
 
   it("退款后从已付扣减退款并加回待付，同时正确更新本页合计", () => {

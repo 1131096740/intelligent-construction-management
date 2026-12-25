@@ -1,4 +1,4 @@
-import { createPinia, setActivePinia } from "pinia";
+import { createStoreRegistry, setActiveStoreRegistry } from "../../stores/reactive-store";
 import { createSSRApp, defineComponent, effectScope, h, nextTick, reactive, type Component } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -360,7 +360,7 @@ function setupDirectDialog(props: {
   lines?: SpotProcurementLineReadModel[];
   settlementSummary?: SpotProcurementSettlementSummary | null;
 }) {
-  setActivePinia(createPinia());
+  setActiveStoreRegistry(createStoreRegistry());
   const emitted: Array<{ event: string; args: unknown[] }> = [];
   const reactiveProps = reactive({
     visible: props.visible ?? true,
@@ -483,7 +483,7 @@ describe("采购付款防重与金额口径去重回归测试", () => {
       expect(bindings.requestedAmountPlaceholder.value).toContain("已达采购参考总额");
 
       // SSR 验证顶部参考金额条与警告文案渲染
-      setActivePinia(createPinia());
+      setActiveStoreRegistry(createStoreRegistry());
       const app = createSSRApp(DirectSpotPaymentDialog, {
         visible: true,
         procurementId: "proc-yangshuai",
@@ -619,7 +619,7 @@ describe("采购付款防重与金额口径去重回归测试", () => {
 
   it("零星采购详情页兜底汇总严格排除 draft / withdrawn / returned，且关联付款与报销表展示单笔金额列", async () => {
     const detail = makeSpotDetailWithMixedPayments();
-    setActivePinia(createPinia());
+    setActiveStoreRegistry(createStoreRegistry());
 
     const originalSetup = (
       SpotProcurementDetailPage as unknown as {
@@ -719,7 +719,7 @@ describe("采购付款防重与金额口径去重回归测试", () => {
   });
 
   it("综合采购详情页兜底汇总严格排除 draft / withdrawn / returned 草稿与无效单", () => {
-    setActivePinia(createPinia());
+    setActiveStoreRegistry(createStoreRegistry());
     const gpDetail: ProcurementDetail = {
       id: "gp-dedup-1",
       code: "ZCG-2026-0099",

@@ -167,7 +167,7 @@ function compileFundAccountsPage(mocks: {
         })
       };
     }
-    if (name === "pinia") return { getActivePinia: () => null };
+    if (name === "../../stores/reactive-store") return { getActiveStoreRegistry: () => null };
     if (name === "../../stores/continuous-approval.store") {
       return {
         useContinuousApprovalStore: () => ({

@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createPinia, setActivePinia } from "pinia";
+import { createStoreRegistry, setActiveStoreRegistry } from "../stores/reactive-store";
 import { fetchRelatedApprovals, remindApprovalBySms } from "./approval-progress.api";
 
-beforeEach(() => { setActivePinia(createPinia()); });
+beforeEach(() => { setActiveStoreRegistry(createStoreRegistry()); });
 afterEach(() => { vi.unstubAllGlobals(); });
 const reminderToken = "a".repeat(64);
 describe("统一审批进度接口", () => {

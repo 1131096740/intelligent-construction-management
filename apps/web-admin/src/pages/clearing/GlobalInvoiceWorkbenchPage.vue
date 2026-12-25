@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { getActivePinia } from "pinia";
+import { getActiveStoreRegistry } from "../../stores/reactive-store";
 import type { TableSort } from "tdesign-vue-next";
 import { useAuthStore } from "../../auth/auth.store";
 import {
@@ -32,7 +32,7 @@ import {
   type GlobalInvoiceTableRow
 } from "./clearing-workbench-table.config";
 
-const auth = getActivePinia() ? useAuthStore() : null;
+const auth = getActiveStoreRegistry() ? useAuthStore() : null;
 const route = useRoute();
 const router = useRouter();
 const loading = ref(true);

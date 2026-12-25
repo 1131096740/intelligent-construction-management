@@ -1,4 +1,4 @@
-import { createPinia, setActivePinia } from "pinia";
+import { createStoreRegistry, setActiveStoreRegistry } from "../stores/reactive-store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AUTH_STORAGE_KEY, useAuthStore } from "./auth.store";
 import { AUTH_REFRESH_LOCK_NAME } from "./refresh-lock";
@@ -52,7 +52,7 @@ async function seedSession() {
 }
 
 beforeEach(() => {
-  setActivePinia(createPinia());
+  setActiveStoreRegistry(createStoreRegistry());
   globalThis.localStorage = memoryStorage();
   globalThis.sessionStorage = memoryStorage();
 });
@@ -524,8 +524,8 @@ describe("useAuthStore", () => {
     );
     vi.stubGlobal("navigator", { locks: { request: lockRequestSpy } });
 
-    const piniaA = createPinia();
-    const piniaB = createPinia();
+    const registryA = createStoreRegistry();
+    const registryB = createStoreRegistry();
     const seedPayload = {
       user: {
         id: "u1",
@@ -538,12 +538,12 @@ describe("useAuthStore", () => {
       tokens: { accessToken: "access-1", refreshToken: "refresh-1", expiresIn: 900 }
     };
 
-    setActivePinia(piniaA);
+    setActiveStoreRegistry(registryA);
     const tabA = useAuthStore();
     globalThis.fetch = vi.fn(async () => new Response(JSON.stringify(seedPayload), { status: 200 })) as never;
     await tabA.login("13800000001", "Jgzg@2026");
 
-    setActivePinia(piniaB);
+    setActiveStoreRegistry(registryB);
     const tabB = useAuthStore();
     tabB.restore();
 
@@ -582,8 +582,8 @@ describe("useAuthStore", () => {
     globalThis.localStorage = sharedStorage;
     vi.stubGlobal("navigator", {});
 
-    const piniaA = createPinia();
-    const piniaB = createPinia();
+    const registryA = createStoreRegistry();
+    const registryB = createStoreRegistry();
     const seedPayload = {
       user: {
         id: "u1",
@@ -596,12 +596,12 @@ describe("useAuthStore", () => {
       tokens: { accessToken: "access-1", refreshToken: "refresh-1", expiresIn: 900 }
     };
 
-    setActivePinia(piniaA);
+    setActiveStoreRegistry(registryA);
     const tabA = useAuthStore();
     globalThis.fetch = vi.fn(async () => new Response(JSON.stringify(seedPayload), { status: 200 })) as never;
     await tabA.login("13800000002", "Jgzg@2026");
 
-    setActivePinia(piniaB);
+    setActiveStoreRegistry(registryB);
     const tabB = useAuthStore();
     tabB.restore();
 

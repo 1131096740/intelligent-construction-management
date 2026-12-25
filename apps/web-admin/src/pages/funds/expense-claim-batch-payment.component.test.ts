@@ -1,4 +1,4 @@
-import { createPinia, setActivePinia } from "pinia";
+import { createStoreRegistry, setActiveStoreRegistry } from "../../stores/reactive-store";
 import { effectScope, nextTick, type Component } from "vue";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type {
@@ -269,7 +269,7 @@ async function flushAll() {
 
 describe("ExpenseClaimBatchPaymentPage & FundsWorkbenchPage runtime behavior", () => {
   beforeEach(() => {
-    setActivePinia(createPinia());
+    setActiveStoreRegistry(createStoreRegistry());
     vi.clearAllMocks();
     Object.defineProperty(globalThis, "sessionStorage", {
       value: createMemoryStorage(),

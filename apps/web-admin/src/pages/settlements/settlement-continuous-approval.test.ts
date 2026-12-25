@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { createPinia, setActivePinia } from "pinia";
+import { createStoreRegistry, setActiveStoreRegistry } from "../../stores/reactive-store";
 import { effectScope, reactive } from "vue";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import SettlementDetailPage from "./SettlementDetailPage.vue";
@@ -102,7 +102,7 @@ function makeSettlementDetail() {
 
 describe("SettlementDetailPage continuous approval regression", () => {
   beforeEach(() => {
-    setActivePinia(createPinia());
+    setActiveStoreRegistry(createStoreRegistry());
     runtime.route.params.settlementId = "settlement-1";
     runtime.fetchDetail.mockReset();
     runtime.fetchCapability.mockReset();

@@ -171,7 +171,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
-import { getActivePinia } from "pinia";
+import { getActiveStoreRegistry } from "../../stores/reactive-store";
 import type { TableSort } from "tdesign-vue-next";
 import type { PersonalTableSort } from "../../app/personal-table-preferences";
 import {
@@ -203,7 +203,7 @@ type RosterTableRow = ProjectRosterRowReadModel & {
 
 const props = defineProps<{ initialProjectId?: string }>();
 const mobile = usePersonnelMobile();
-const auth = getActivePinia() ? useAuthStore() : null;
+const auth = getActiveStoreRegistry() ? useAuthStore() : null;
 const canManage = computed(() => auth?.user?.globalRoleKeys.some((role) => role === "chairman" || role === "comprehensive_director") ?? false);
 
 const DEFAULT_ROSTER_SORT: PersonalTableSort = {

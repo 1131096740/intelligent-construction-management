@@ -7,7 +7,7 @@ import {
   type RoleKey
 } from "@jiangkong/shared-domain";
 import { computed, onMounted, reactive, ref, watch } from "vue";
-import { getActivePinia } from "pinia";
+import { getActiveStoreRegistry } from "../../stores/reactive-store";
 import { useRoute, useRouter } from "vue-router";
 import { toastSuccess } from "../../lib/feedback-toast";
 import { formatUnknownApiError } from "../../api/error-message";
@@ -446,7 +446,7 @@ async function submitConfirm() {
     });
     confirmDialogVisible.value = false;
     toastSuccess("补录已出借复核确认已生效，借款人滚动往来本金已同步更新");
-    if (getActivePinia()) {
+    if (getActiveStoreRegistry()) {
       await useContinuousApprovalStore().notifyActionCompleted(
         {
           action: "confirm",
@@ -458,7 +458,7 @@ async function submitConfirm() {
       );
     }
   } catch (failure) {
-    if (getActivePinia()) {
+    if (getActiveStoreRegistry()) {
       const stolen = await useContinuousApprovalStore().handleActionErrorAndCheckStolen(failure, {
         action: "confirm",
         businessType: "outbound_loan_backfill",
@@ -498,7 +498,7 @@ async function submitReturn() {
     });
     returnDialogVisible.value = false;
     toastSuccess("已退回原提单出纳修改或放弃");
-    if (getActivePinia()) {
+    if (getActiveStoreRegistry()) {
       await useContinuousApprovalStore().notifyActionCompleted(
         {
           action: "return",
@@ -510,7 +510,7 @@ async function submitReturn() {
       );
     }
   } catch (failure) {
-    if (getActivePinia()) {
+    if (getActiveStoreRegistry()) {
       const stolen = await useContinuousApprovalStore().handleActionErrorAndCheckStolen(failure, {
         action: "return",
         businessType: "outbound_loan_backfill",

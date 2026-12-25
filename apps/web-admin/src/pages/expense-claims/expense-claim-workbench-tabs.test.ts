@@ -1,4 +1,4 @@
-import { createPinia, setActivePinia } from "pinia";
+import { createStoreRegistry, setActiveStoreRegistry } from "../../stores/reactive-store";
 import { effectScope, nextTick, reactive, type Component, type Ref } from "vue";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ExpenseClaimLedgerPage, ExpenseClaimWorkbenchView } from "../../api/expense-claim.api";
@@ -151,7 +151,7 @@ async function flushAll() {
 
 describe("ExpenseClaimWorkbenchPage 6-tab split & offline backfill routing", () => {
   beforeEach(() => {
-    setActivePinia(createPinia());
+    setActiveStoreRegistry(createStoreRegistry());
     vi.clearAllMocks();
     reactiveRoute.query = {};
     Object.defineProperty(globalThis, "window", {

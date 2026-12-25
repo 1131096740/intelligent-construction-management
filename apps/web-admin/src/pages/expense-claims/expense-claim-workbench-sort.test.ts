@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { createPinia, setActivePinia } from "pinia";
+import { createStoreRegistry, setActiveStoreRegistry } from "../../stores/reactive-store";
 import { createSSRApp, defineComponent, effectScope, h, nextTick, reactive, type Component, type Ref, type Slots } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -181,7 +181,7 @@ async function flushAll() {
 
 describe("ExpenseClaimWorkbenchPage merged offline backfill sorting", () => {
   beforeEach(() => {
-    setActivePinia(createPinia());
+    setActiveStoreRegistry(createStoreRegistry());
     vi.clearAllMocks();
     reactiveRoute.query = {};
     Object.defineProperty(globalThis, "window", {
@@ -455,7 +455,7 @@ describe("ExpenseClaimWorkbenchPage merged offline backfill sorting", () => {
     Object.assign(Page, { ssrRender: pageComponent.ssrRender });
 
     const app = createSSRApp(Page);
-    app.use(createPinia());
+    app.use(createStoreRegistry());
     app.component("TTable", {
       props: ["data"],
       setup(props: { data?: ExpenseClaimLedgerRow[] }, { slots }: { slots: Slots }) {

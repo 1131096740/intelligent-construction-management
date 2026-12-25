@@ -2,7 +2,7 @@
 import { chinaDateTimeInput, LOAN_LEDGER_READ_ROLE_KEYS } from "@jiangkong/shared-domain";
 import { useAuthStore } from "../../auth/auth.store";
 import { computed, onMounted, reactive, ref, watch } from "vue";
-import { getActivePinia } from "pinia";
+import { getActiveStoreRegistry } from "../../stores/reactive-store";
 import { useRoute, useRouter } from "vue-router";
 import { useContinuousApprovalStore } from "../../stores/continuous-approval.store";
 import { toastSuccess } from "../../lib/feedback-toast";
@@ -272,7 +272,7 @@ async function submitConfirm() {
     });
     confirmDialogVisible.value = false;
     toastSuccess("复核确认已生效");
-    if (getActivePinia()) {
+    if (getActiveStoreRegistry()) {
       await useContinuousApprovalStore().notifyActionCompleted(
         {
           action: "confirm",
@@ -284,7 +284,7 @@ async function submitConfirm() {
       );
     }
   } catch (failure) {
-    if (getActivePinia()) {
+    if (getActiveStoreRegistry()) {
       const stolen = await useContinuousApprovalStore().handleActionErrorAndCheckStolen(failure, {
         action: "confirm",
         businessType: "non_operating_income",
@@ -324,7 +324,7 @@ async function submitReturn() {
     });
     returnDialogVisible.value = false;
     toastSuccess("已退回经办人修改或放弃");
-    if (getActivePinia()) {
+    if (getActiveStoreRegistry()) {
       await useContinuousApprovalStore().notifyActionCompleted(
         {
           action: "return",
@@ -336,7 +336,7 @@ async function submitReturn() {
       );
     }
   } catch (failure) {
-    if (getActivePinia()) {
+    if (getActiveStoreRegistry()) {
       const stolen = await useContinuousApprovalStore().handleActionErrorAndCheckStolen(failure, {
         action: "return",
         businessType: "non_operating_income",

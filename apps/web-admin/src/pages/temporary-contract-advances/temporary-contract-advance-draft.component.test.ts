@@ -1,5 +1,5 @@
 import { effectScope, nextTick, reactive } from "vue";
-import { createPinia, setActivePinia } from "pinia";
+import { createStoreRegistry, setActiveStoreRegistry } from "../../stores/reactive-store";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { UserFormDraftDetail } from "../../api/user-form-draft.api";
 
@@ -108,7 +108,7 @@ function setupAdvancePage() {
 
 describe("TemporaryContractAdvanceListPage unified draft integration", () => {
   beforeEach(() => {
-    setActivePinia(createPinia());
+    setActiveStoreRegistry(createStoreRegistry());
     runtime.route = reactive({
       path: "/待补合同暂付款",
       query: {},

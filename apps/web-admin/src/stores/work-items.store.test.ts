@@ -1,4 +1,4 @@
-import { createPinia, setActivePinia } from "pinia";
+import { createStoreRegistry, setActiveStoreRegistry } from "./reactive-store";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkItemsReadModel } from "../api/core-flow-read.api";
 import { clearAllApiReadCaches, createReadCacheFetch } from "../api/read-cache";
@@ -27,7 +27,7 @@ function sampleWorkItems(visibleProjectCount: number): WorkItemsReadModel {
 
 describe("useWorkItemsStore", () => {
   beforeEach(() => {
-    setActivePinia(createPinia());
+    setActiveStoreRegistry(createStoreRegistry());
   });
 
   it("deduplicates concurrent loads and serves SWR cache within TTL across callers", async () => {

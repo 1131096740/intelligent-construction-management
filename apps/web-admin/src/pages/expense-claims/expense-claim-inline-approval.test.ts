@@ -1,4 +1,4 @@
-import { createPinia, setActivePinia } from "pinia";
+import { createStoreRegistry, setActiveStoreRegistry } from "../../stores/reactive-store";
 import { createSSRApp, defineComponent, effectScope, h, nextTick, type Component, type Slots } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -160,8 +160,8 @@ function makeClaimDetail(overrides: Partial<ExpenseClaimDetailReadModel> = {}): 
 }
 
 async function renderDetailPage(detailData: ExpenseClaimDetailReadModel, pageProps: Record<string, unknown> = {}) {
-  const pinia = createPinia();
-  setActivePinia(pinia);
+  const storeRegistry = createStoreRegistry();
+  setActiveStoreRegistry(storeRegistry);
   const pageComponent = ExpenseClaimDetailPage as Component & {
     setup?: NonNullable<typeof ExpenseClaimDetailPage.setup>;
     ssrRender?: unknown;
@@ -182,7 +182,7 @@ async function renderDetailPage(detailData: ExpenseClaimDetailReadModel, pagePro
   Object.assign(Wrapper, { ssrRender: pageComponent.ssrRender });
 
   const app = createSSRApp(Wrapper, pageProps);
-  app.use(pinia);
+  app.use(storeRegistry);
   for (const name of [
     "RouterLink", "TButton", "TCard", "TAlert", "TDialog", "TTextarea", "TInput", "TSelect",
     "TUpload", "TPopconfirm", "TTag", "TRadio", "TRadioGroup", "TLoading", "TForm", "TFormItem",
@@ -208,7 +208,7 @@ async function renderDetailPage(detailData: ExpenseClaimDetailReadModel, pagePro
 
 describe("ExpenseClaimDetailPage 页内直批 (JgInlineApprovalPanel)", () => {
   beforeEach(() => {
-    setActivePinia(createPinia());
+    setActiveStoreRegistry(createStoreRegistry());
     runtime.fetchDetail.mockReset();
     runtime.fetchCapability.mockReset();
     runtime.reviewExpenseClaim.mockReset();

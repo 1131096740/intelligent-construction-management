@@ -1,4 +1,4 @@
-import { defineStore, getActivePinia } from "pinia";
+import { defineReactiveStore, getActiveStoreRegistry } from "./reactive-store";
 import {
   isNavigationFailure,
   NavigationFailureType,
@@ -76,7 +76,7 @@ function ensureGlobalBridgeInstalled(): void {
   if (globalBridgeInstalled) return;
   globalBridgeInstalled = true;
   onApprovalQueueCleared(() => {
-    if (!getActivePinia()) return;
+    if (!getActiveStoreRegistry()) return;
     try {
       useContinuousApprovalStore().resetSession({ clearStorage: false });
     } catch {
@@ -84,7 +84,7 @@ function ensureGlobalBridgeInstalled(): void {
     }
   });
   onApprovalSessionExpired(() => {
-    if (!getActivePinia()) return;
+    if (!getActiveStoreRegistry()) return;
     try {
       useContinuousApprovalStore().handleScreenLockOrSessionExpired();
     } catch {
@@ -92,7 +92,7 @@ function ensureGlobalBridgeInstalled(): void {
     }
   });
   onApprovalDownloadActivity(() => {
-    if (!getActivePinia()) return;
+    if (!getActiveStoreRegistry()) return;
     try {
       useContinuousApprovalStore().handleDownloadTriggered();
     } catch {
@@ -174,7 +174,7 @@ function isBlockingNavigationFailure(failure: unknown): boolean {
   return true;
 }
 
-export const useContinuousApprovalStore = defineStore("continuous-approval", {
+export const useContinuousApprovalStore = defineReactiveStore("continuous-approval", {
   state: () => ({
     active: false,
     batchId: "",
@@ -522,7 +522,7 @@ export const useContinuousApprovalStore = defineStore("continuous-approval", {
     },
 
     async fetchFreshWorkItems(userId: string): Promise<WorkItemsReadModel> {
-      if (getActivePinia()) {
+      if (getActiveStoreRegistry()) {
         return useWorkItemsStore().load(userId, fetchWorkItems, { force: true, fresh: true });
       }
       return fetchWorkItems({ fresh: true });

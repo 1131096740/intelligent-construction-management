@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createPinia, setActivePinia } from "pinia";
+import { createStoreRegistry, setActiveStoreRegistry } from "../stores/reactive-store";
 import { apiFetch, configureApiFetchNavigation } from "./api-fetch";
 import { subscribeApiRequestFailure } from "./api-request-failure";
 import { useAuthStore } from "../auth/auth.store";
@@ -8,7 +8,7 @@ describe("apiFetch navigation decoupling and 401 in-place unlock", () => {
   const originalFetch = globalThis.fetch;
 
   beforeEach(() => {
-    setActivePinia(createPinia());
+    setActiveStoreRegistry(createStoreRegistry());
   });
 
   afterEach(() => {

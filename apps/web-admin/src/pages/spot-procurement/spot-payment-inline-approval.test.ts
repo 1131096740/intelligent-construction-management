@@ -1,4 +1,4 @@
-import { createPinia, setActivePinia } from "pinia";
+import { createStoreRegistry, setActiveStoreRegistry } from "../../stores/reactive-store";
 import { effectScope, nextTick, reactive } from "vue";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import SpotProcurementPaymentDetailPage from "./SpotProcurementPaymentDetailPage.vue";
@@ -193,7 +193,7 @@ function stripIsCurrent(input: PrepareInput): ReviewContext {
 }
 
 function setupPaymentPage(overrides: Parameters<typeof makePaymentDetail>[0] = {}) {
-  setActivePinia(createPinia());
+  setActiveStoreRegistry(createStoreRegistry());
   const detail = makePaymentDetail(overrides);
   paymentReviewRuntime.fetchDetail.mockResolvedValue(detail);
   const scope = effectScope();

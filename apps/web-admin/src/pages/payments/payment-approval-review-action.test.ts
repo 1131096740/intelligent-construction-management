@@ -1,4 +1,4 @@
-import { createPinia, setActivePinia } from "pinia";
+import { createStoreRegistry, setActiveStoreRegistry } from "../../stores/reactive-store";
 import { effectScope, reactive } from "vue";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import PaymentDetailPage from "./PaymentDetailPage.vue";
@@ -457,7 +457,7 @@ function setupReviewPage(
 }
 
 function setupPage() {
-  setActivePinia(createPinia());
+  setActiveStoreRegistry(createStoreRegistry());
   const scope = effectScope();
   const bindings = scope.run(() =>
     (

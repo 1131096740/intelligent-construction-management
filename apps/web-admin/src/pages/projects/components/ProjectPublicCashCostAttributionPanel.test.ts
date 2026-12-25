@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { effectScope, nextTick, type Ref } from "vue";
-import { createPinia, setActivePinia } from "pinia";
+import { createStoreRegistry, setActiveStoreRegistry } from "../../../stores/reactive-store";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useAuthStore } from "../../../auth/auth.store";
 import ProjectPublicCashCostAttributionPanel from "./ProjectPublicCashCostAttributionPanel.vue";
@@ -96,7 +96,7 @@ interface PanelBindings {
 describe("cost-attribution API & ProjectPublicCashCostAttributionPanel Wave 3 lifecycle", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    setActivePinia(createPinia());
+    setActiveStoreRegistry(createStoreRegistry());
     const auth = useAuthStore();
     auth.user = {
       id: "user-requester",

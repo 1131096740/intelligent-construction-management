@@ -1,4 +1,4 @@
-import { createPinia, setActivePinia } from "pinia";
+import { createStoreRegistry, setActiveStoreRegistry } from "../../stores/reactive-store";
 import { createSSRApp, defineComponent, effectScope, h, type Component, type Slots } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -234,7 +234,7 @@ function makeSpotDetail(overrides: Partial<SpotProcurementDetailReadModel> = {})
 describe("SpotProcurement 合并报销台账与详情页", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    setActivePinia(createPinia());
+    setActiveStoreRegistry(createStoreRegistry());
     runtime.routeQuery = {};
   });
 
@@ -305,7 +305,7 @@ describe("SpotProcurement 合并报销台账与详情页", () => {
     });
     Object.assign(Page, { ssrRender: pageComponent.ssrRender });
     const app = createSSRApp(Page);
-    app.use(createPinia());
+    app.use(createStoreRegistry());
     for (const name of [
       "RouterLink", "TButton", "TCard", "TAlert", "TDialog", "TTextarea", "TInput", "TSelect",
       "TUpload", "TPopconfirm", "TTag", "TRadio", "TRadioGroup", "TLoading", "TTable", "TEmpty", "TLink", "TDatePicker", "TCheckboxGroup", "TCheckbox"

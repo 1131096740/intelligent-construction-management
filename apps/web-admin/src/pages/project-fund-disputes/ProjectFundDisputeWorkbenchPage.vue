@@ -7,7 +7,7 @@ import {
   downloadPrivateFileByTicket,
   getPrivateFileDownloadTicketCapability
 } from "../../api/private-file.api";
-import { getActivePinia } from "pinia";
+import { getActiveStoreRegistry } from "../../stores/reactive-store";
 
 import { useAuthStore } from "../../auth/auth.store";
 import { useContinuousApprovalStore } from "../../stores/continuous-approval.store";
@@ -81,7 +81,7 @@ const emptyCapabilities: ProjectFundDisputeCapabilities = {
 };
 const route = useRoute();
 const router = useRouter();
-const auth = getActivePinia() ? useAuthStore() : null;
+const auth = getActiveStoreRegistry() ? useAuthStore() : null;
 const routeRecordId = computed(() => readSingleRouteQuery(route.query, "recordId"));
 const loading = ref(false);
 const isCompact = useCompactViewport();
@@ -824,7 +824,7 @@ async function executeAction(values: { reason: string }) {
     actionVisible.value = false;
     await loadWorkbench();
     await toastSuccess(`${actionTitle.value}已完成`);
-    if (isReviewAction && getActivePinia()) {
+    if (isReviewAction && getActiveStoreRegistry()) {
       await useContinuousApprovalStore().notifyActionCompleted(
         {
           action: executedAction,
@@ -836,7 +836,7 @@ async function executeAction(values: { reason: string }) {
       );
     }
   } catch (error) {
-    if (isReviewAction && getActivePinia()) {
+    if (isReviewAction && getActiveStoreRegistry()) {
       const stolen = await useContinuousApprovalStore().handleActionErrorAndCheckStolen(error, {
         action: executedAction,
         businessType: "project_fund_dispute",

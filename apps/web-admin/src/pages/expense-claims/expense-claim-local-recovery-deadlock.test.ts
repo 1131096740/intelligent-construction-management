@@ -1,4 +1,4 @@
-import { createPinia, setActivePinia } from "pinia";
+import { createStoreRegistry, setActiveStoreRegistry } from "../../stores/reactive-store";
 import { effectScope, nextTick } from "vue";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SelectableAdvanceProcurement } from "../../api/expense-claim.api";
@@ -106,7 +106,7 @@ describe("ExpenseClaimCreatePage 本机暂存墓碑死锁根治、跨页签冲�
 
   beforeEach(() => {
     vi.clearAllMocks();
-    setActivePinia(createPinia());
+    setActiveStoreRegistry(createStoreRegistry());
     runtime.query = {};
     runtime.params = {};
     localStorageMap = new Map<string, string>();

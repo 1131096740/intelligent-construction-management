@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { createPinia, setActivePinia } from "pinia";
+import { createStoreRegistry, setActiveStoreRegistry } from "../stores/reactive-store";
 import { createRenderer, createSSRApp, defineComponent, h, nextTick, reactive, ref, ssrContextKey } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { routeLocationKey } from "vue-router";
@@ -131,7 +131,7 @@ function collectText(node: TextCaptureNode): string {
 
 describe("continuous approval queue helpers, bridge & JgGlobalContinuousApprovalBar", () => {
   beforeEach(() => {
-    setActivePinia(createPinia());
+    setActiveStoreRegistry(createStoreRegistry());
     const local = memoryStorage();
     const session = memoryStorage();
     vi.stubGlobal("localStorage", local);
@@ -229,8 +229,8 @@ describe("continuous approval queue helpers, bridge & JgGlobalContinuousApproval
   });
 
   it("bridges legacy <JgContinuousApprovalBar :completed-signal> to global store without rendering duplicate UI", async () => {
-    const pinia = createPinia();
-    setActivePinia(pinia);
+    const registry = createStoreRegistry();
+    setActiveStoreRegistry(registry);
     const auth = useAuthStore();
     auth.user = {
       id: "user-a",
@@ -268,7 +268,7 @@ describe("continuous approval queue helpers, bridge & JgGlobalContinuousApproval
 
     const renderer = createNoopRenderer();
     const app = renderer.createApp(Host);
-    app.use(pinia);
+    app.use(registry);
     app.provide(routeLocationKey, mockRoute as never);
     app.provide(ssrContextKey, { modules: new Set<string>() });
     const root: TextCaptureNode = { tag: "root", children: [] };
@@ -290,8 +290,8 @@ describe("continuous approval queue helpers, bridge & JgGlobalContinuousApproval
   });
 
   it("renders minimal 3-block JgGlobalContinuousApprovalBar and error/retry state without fake green completion", async () => {
-    const pinia = createPinia();
-    setActivePinia(pinia);
+    const registry = createStoreRegistry();
+    setActiveStoreRegistry(registry);
     const store = useContinuousApprovalStore();
     await store.startBatch({
       items: [
@@ -305,7 +305,7 @@ describe("continuous approval queue helpers, bridge & JgGlobalContinuousApproval
 
     const renderBar = async () => {
       const app = createSSRApp(JgGlobalContinuousApprovalBar);
-      app.use(pinia);
+      app.use(registry);
       app.component("TTag", defineComponent({ setup(_, { slots }) { return () => h("span", slots.default?.()); } }));
       app.component("TButton", defineComponent({ setup(_, { slots }) { return () => h("span", slots.default?.()); } }));
       return renderToString(app);

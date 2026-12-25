@@ -1,4 +1,4 @@
-import { defineStore } from "pinia";
+import { defineReactiveStore } from "../stores/reactive-store";
 import type { RoleKey } from "@jiangkong/shared-domain";
 import {
   extractResponseRequestId,
@@ -238,7 +238,7 @@ function parsePersistedSession(raw: string | null | undefined): PersistedSession
   return null;
 }
 
-export const useAuthStore = defineStore("auth", {
+export const useAuthStore = defineReactiveStore("auth", {
   state: (): AuthState => ({
     accessToken: null,
     refreshToken: null,

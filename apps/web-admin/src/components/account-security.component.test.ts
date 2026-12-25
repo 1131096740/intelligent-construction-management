@@ -4,7 +4,7 @@ import { createRenderer, defineComponent, h, nextTick } from "vue";
 import { parse, compileScript } from "vue/compiler-sfc";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
-import { createPinia, setActivePinia } from "pinia";
+import { createStoreRegistry, setActiveStoreRegistry } from "../stores/reactive-store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetEmployeePassword, generateRecoveryCode, fetchAccountOptions, sendAccountSms, sendPhoneChangeSms, sendAdminPhoneChangeSms, changeUserPhone } from "../api/employee-onboarding.api";
 import { fetchOrganizationManagementCapabilities } from "../api/organization.api";
@@ -68,7 +68,7 @@ async function flush() { await nextTick(); await new Promise(resolve => setTimeo
 function text(root: Node): string { return all(root).map(value => value.text + String(value.props.message ?? "")).join(""); }
 
 beforeEach(() => {
-  setActivePinia(createPinia());
+  setActiveStoreRegistry(createStoreRegistry());
   useAuthStore().$patch({ accessToken: "synthetic-access", refreshToken: "synthetic-refresh", user: {
     id: "manager", name: "合成管理员", phone: "13800000002", roleKeys: ["chairman"], globalRoleKeys: ["chairman"], mustChangePassword: false
   } });

@@ -57,8 +57,7 @@ test("main CI workflow defines change-aware fast gates and preserves all core sa
     "@prisma/engines",
     "@swc/core",
     "esbuild",
-    "prisma",
-    "vue-demi"
+    "prisma"
   ]);
   const npmrc = await readFile(join(root, ".npmrc"), "utf8");
   assert.match(npmrc, /^prefer-frozen-lockfile=true$/mu);

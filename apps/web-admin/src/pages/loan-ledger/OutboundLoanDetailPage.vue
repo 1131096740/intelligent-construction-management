@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { chinaDateTimeInput, LOAN_LEDGER_READ_ROLE_KEYS, type RoleKey } from "@jiangkong/shared-domain";
 import { computed, onMounted, reactive, ref, watch } from "vue";
-import { getActivePinia } from "pinia";
+import { getActiveStoreRegistry } from "../../stores/reactive-store";
 import { useRoute, useRouter } from "vue-router";
 import type { UploadFile } from "tdesign-vue-next";
 import { toastSuccess } from "../../lib/feedback-toast";
@@ -395,7 +395,7 @@ async function handleApprovalSubmit(payload: OutboundLoanApprovalSubmitPayload) 
             ? "已驳回该对外出借申请"
             : "已撤回该对外出借申请，单据已退回草稿状态"
     );
-    if (payload.action !== "withdraw" && getActivePinia()) {
+    if (payload.action !== "withdraw" && getActiveStoreRegistry()) {
       await useContinuousApprovalStore().notifyActionCompleted(
         {
           action: payload.action,
@@ -407,7 +407,7 @@ async function handleApprovalSubmit(payload: OutboundLoanApprovalSubmitPayload) 
       );
     }
   } catch (failure) {
-    if (payload.action !== "withdraw" && getActivePinia()) {
+    if (payload.action !== "withdraw" && getActiveStoreRegistry()) {
       const stolen = await useContinuousApprovalStore().handleActionErrorAndCheckStolen(failure, {
         action: payload.action,
         businessType: "outbound_loan",

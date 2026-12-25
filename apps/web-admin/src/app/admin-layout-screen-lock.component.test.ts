@@ -4,7 +4,7 @@ import { createRenderer, defineComponent, h, nextTick } from "vue";
 import { compileScript, parse } from "vue/compiler-sfc";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
-import { createPinia, setActivePinia } from "pinia";
+import { createStoreRegistry, setActiveStoreRegistry } from "../stores/reactive-store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as authStoreModule from "../auth/auth.store";
 import * as errorMessageModule from "../api/error-message";
@@ -370,7 +370,7 @@ function seedAuthenticatedUser(id = "user-1") {
 
 describe("AdminLayout real screen lock & cross-tab enforcement", () => {
   beforeEach(() => {
-    setActivePinia(createPinia());
+    setActiveStoreRegistry(createStoreRegistry());
     FakeBroadcastChannel.channels.clear();
     fetchWorkItemsSpy.mockClear();
     routerReplaceSpy.mockClear();
@@ -406,7 +406,7 @@ describe("AdminLayout real screen lock & cross-tab enforcement", () => {
 
     // Simulate F5 reload: reset Pinia store, restore auth from persisted storage, and mount a brand new AdminLayout
     cleanup.splice(0).forEach((fn) => fn());
-    setActivePinia(createPinia());
+    setActiveStoreRegistry(createStoreRegistry());
     const remountedAuth = seedAuthenticatedUser("user-1");
     const remountedVerifySpy = vi
       .spyOn(remountedAuth, "verifyUnlockPassword")

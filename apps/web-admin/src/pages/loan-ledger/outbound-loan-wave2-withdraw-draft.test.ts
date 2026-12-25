@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { createSSRApp, defineComponent, h } from "vue";
-import { createPinia } from "pinia";
+import { createStoreRegistry } from "../../stores/reactive-store";
 import { renderToString } from "vue/server-renderer";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import OutboundLoanApprovalPanel from "./components/OutboundLoanApprovalPanel.vue";
@@ -43,7 +43,7 @@ describe("Wave 2: OutboundLoan & OutboundLoanWriteOff withdraw/draft/abandon fro
         }
       })
     );
-    app.use(createPinia());
+    app.use(createStoreRegistry());
     app.component("ApprovalProgressPanel", Passthrough);
     app.component("ApprovalSelfReviewFields", Passthrough);
     app.component("JgBusinessRecordLink", Passthrough);

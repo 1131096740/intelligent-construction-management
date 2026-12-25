@@ -1,4 +1,4 @@
-import { createPinia, setActivePinia } from "pinia";
+import { createStoreRegistry, setActiveStoreRegistry } from "../stores/reactive-store";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   AUTH_STORAGE_KEY,
@@ -25,7 +25,7 @@ function memoryStorage(): Storage {
 }
 
 beforeEach(() => {
-  setActivePinia(createPinia());
+  setActiveStoreRegistry(createStoreRegistry());
   globalThis.localStorage = memoryStorage();
 });
 
@@ -126,7 +126,7 @@ describe("useAuthStore M4 2FA & HttpOnly refresh-cookie mode", () => {
     expect(localStorage.getItem(AUTH_STORAGE_KEY)).not.toContain("refreshToken");
 
     // Restore on a fresh store keeps cookieMode
-    setActivePinia(createPinia());
+    setActiveStoreRegistry(createStoreRegistry());
     const restoredStore = useAuthStore();
     restoredStore.restore();
     expect(restoredStore.isAuthenticated).toBe(true);

@@ -1,10 +1,10 @@
-import { getActivePinia } from "pinia";
+import { getActiveStoreRegistry } from "../../stores/reactive-store";
 import type { TableSort } from "tdesign-vue-next";
 import type { PersonalTableSort } from "../../app/personal-table-preferences";
 import { useAuthStore } from "../../auth/auth.store";
 
 export function resolveOptionalAuthUserId(): string | null {
-  if (!getActivePinia()) return null;
+  if (!getActiveStoreRegistry()) return null;
   try {
     return useAuthStore().user?.id ?? null;
   } catch {

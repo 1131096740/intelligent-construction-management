@@ -1,5 +1,5 @@
 import { hasNavigationEntryAccess, type RoleKey } from "@jiangkong/shared-domain";
-import { createPinia, setActivePinia } from "pinia";
+import { createStoreRegistry, setActiveStoreRegistry } from "../../stores/reactive-store";
 import { createSSRApp, defineComponent, effectScope, h, reactive } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -56,8 +56,8 @@ function passthroughStub(name: string, tag = "div") {
 }
 
 function setAuthenticatedRoles(roleKeys: RoleKey[], globalRoleKeys: RoleKey[] = []) {
-  const pinia = createPinia();
-  setActivePinia(pinia);
+  const storeRegistry = createStoreRegistry();
+  setActiveStoreRegistry(storeRegistry);
   const authStore = useAuthStore();
   authStore.user = {
     id: "user-1",
@@ -66,15 +66,15 @@ function setAuthenticatedRoles(roleKeys: RoleKey[], globalRoleKeys: RoleKey[] = 
     roleKeys,
     globalRoleKeys
   } as typeof authStore.user;
-  return pinia;
+  return storeRegistry;
 }
 
 async function renderWorkbenchHtml(roleKeys: RoleKey[], globalRoleKeys: RoleKey[] = []) {
-  const pinia = setAuthenticatedRoles(roleKeys, globalRoleKeys);
+  const storeRegistry = setAuthenticatedRoles(roleKeys, globalRoleKeys);
   const app = createSSRApp({
     render: () => h(PaymentWorkbenchPage)
   });
-  app.use(pinia);
+  app.use(storeRegistry);
   for (const name of [
     "TAlert",
     "TButton",

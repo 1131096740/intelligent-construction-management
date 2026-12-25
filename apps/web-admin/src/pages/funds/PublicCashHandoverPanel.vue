@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, inject, ref, watch } from "vue";
-import { getActivePinia } from "pinia";
+import { getActiveStoreRegistry } from "../../stores/reactive-store";
 import { routeLocationKey } from "vue-router";
 import { chinaDateTimeInput } from "@jiangkong/shared-domain";
 import { useAuthStore } from "../../auth/auth.store";
@@ -134,7 +134,7 @@ async function run(proposal?: PublicCashHandoverCommand) {
         success.value = command.type === "claim" ? "已登记本人为首任保管人。"
           : command.type === "start" ? "交接已登记，等待指定的新保管人确认。" : "已记录实点并完成交接，请核对结果。";
         await load();
-        if (command.type === "confirm" && getActivePinia()) {
+        if (command.type === "confirm" && getActiveStoreRegistry()) {
           await useContinuousApprovalStore().notifyActionCompleted(
             {
               action: "confirm",
@@ -152,7 +152,7 @@ async function run(proposal?: PublicCashHandoverCommand) {
         if (rejected) {
           pending.value = null;
           selected.value = null;
-          if (command.type === "confirm" && getActivePinia()) {
+          if (command.type === "confirm" && getActiveStoreRegistry()) {
             const stolen = await useContinuousApprovalStore().handleActionErrorAndCheckStolen(
               failure,
               {

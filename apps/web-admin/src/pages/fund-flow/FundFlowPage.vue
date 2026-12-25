@@ -39,11 +39,11 @@ import {
 import { sanitizeLedgerDisplayText } from "../../lib/ledger-plain-text";
 import { useUrlQuerySync } from "../../lib/url-query-sync";
 import { useCompactViewport } from "../../composables/useCompactViewport";
-import { getActivePinia } from "pinia";
+import { getActiveStoreRegistry } from "../../stores/reactive-store";
 import { useAuthStore } from "../../auth/auth.store";
 
 function resolveOptionalAuthUserId(): string | null {
-  if (!getActivePinia()) return null;
+  if (!getActiveStoreRegistry()) return null;
   try {
     return useAuthStore().user?.id ?? null;
   } catch {

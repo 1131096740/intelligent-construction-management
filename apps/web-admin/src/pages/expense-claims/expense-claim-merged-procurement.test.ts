@@ -1,4 +1,4 @@
-import { createPinia, setActivePinia } from "pinia";
+import { createStoreRegistry, setActiveStoreRegistry } from "../../stores/reactive-store";
 import { createSSRApp, defineComponent, effectScope, h, nextTick, type Component, type Slots } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -256,7 +256,7 @@ describe("M2 多采购单合并报销前端完整链路", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    setActivePinia(createPinia());
+    setActiveStoreRegistry(createStoreRegistry());
     runtime.query = {};
     runtime.params = { claimId: "claim-1" };
     localStorageMap = new Map<string, string>();
@@ -603,7 +603,7 @@ describe("M2 多采购单合并报销前端完整链路", () => {
     });
     Object.assign(ReviewPage, { ssrRender: pageComponent.ssrRender });
     const app = createSSRApp(ReviewPage);
-    app.use(createPinia());
+    app.use(createStoreRegistry());
     for (const name of [
       "RouterLink", "TButton", "TCard", "TAlert", "TDialog", "TTextarea", "TInput", "TSelect",
       "TUpload", "TPopconfirm", "TTag", "TRadio", "TRadioGroup", "TLoading", "TForm", "TFormItem", "TCheckbox", "TLink"

@@ -2,7 +2,7 @@
 import { chinaDateTimeInput, LOAN_LEDGER_READ_ROLE_KEYS } from "@jiangkong/shared-domain";
 import { useAuthStore } from "../../auth/auth.store";
 import { computed, onMounted, reactive, ref, watch } from "vue";
-import { getActivePinia } from "pinia";
+import { getActiveStoreRegistry } from "../../stores/reactive-store";
 import { useRoute, useRouter } from "vue-router";
 import { useContinuousApprovalStore } from "../../stores/continuous-approval.store";
 import { toastSuccess } from "../../lib/feedback-toast";
@@ -268,7 +268,7 @@ async function submitConfirm() {
     });
     confirmDialogVisible.value = false;
     toastSuccess("双向显式互抵已复核生效，双边台账已同步冲抵");
-    if (getActivePinia()) {
+    if (getActiveStoreRegistry()) {
       await useContinuousApprovalStore().notifyActionCompleted(
         {
           action: "confirm",
@@ -280,7 +280,7 @@ async function submitConfirm() {
       );
     }
   } catch (failure) {
-    if (getActivePinia()) {
+    if (getActiveStoreRegistry()) {
       const stolen = await useContinuousApprovalStore().handleActionErrorAndCheckStolen(failure, {
         action: "confirm",
         businessType: "loan_bilateral_offset",
@@ -324,7 +324,7 @@ async function submitReturn() {
     };
     returnDialogVisible.value = false;
     toastSuccess("已退回原制单人修改或放弃");
-    if (getActivePinia()) {
+    if (getActiveStoreRegistry()) {
       await useContinuousApprovalStore().notifyActionCompleted(
         {
           action: "return",
@@ -336,7 +336,7 @@ async function submitReturn() {
       );
     }
   } catch (failure) {
-    if (getActivePinia()) {
+    if (getActiveStoreRegistry()) {
       const stolen = await useContinuousApprovalStore().handleActionErrorAndCheckStolen(failure, {
         action: "return",
         businessType: "loan_bilateral_offset",

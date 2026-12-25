@@ -612,7 +612,7 @@ import {
   isDirectPaymentContract,
   type ContractBusinessOptionReadModel
 } from "@jiangkong/shared-domain";
-import { getActivePinia } from "pinia";
+import { getActiveStoreRegistry } from "../../stores/reactive-store";
 import { toastSuccess } from "../../lib/feedback-toast";
 import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
@@ -683,7 +683,7 @@ import {
 
 const router = useRouter();
 const route = useRoute();
-const authStore = getActivePinia() ? useAuthStore() : null;
+const authStore = getActiveStoreRegistry() ? useAuthStore() : null;
 const canCreatePayment = computed(() => {
   if (!authStore?.user) return true;
   return canPerform("payment.create", [

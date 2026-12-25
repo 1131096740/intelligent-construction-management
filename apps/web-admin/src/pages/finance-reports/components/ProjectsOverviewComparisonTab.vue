@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, toRef } from "vue";
-import { getActivePinia } from "pinia";
+import { getActiveStoreRegistry } from "../../../stores/reactive-store";
 import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from "vue-router";
 import { type PrimaryTableCol } from "tdesign-vue-next";
 import { useAuthStore } from "../../../auth/auth.store";
@@ -31,7 +31,7 @@ import {
 } from "../finance-reports.helpers";
 
 const compactRecords = useCompactViewport();
-const auth = getActivePinia() ? useAuthStore() : null;
+const auth = getActiveStoreRegistry() ? useAuthStore() : null;
 
 function mobileProjectFacts(row: ProjectsOverviewComparisonRow): JgMobileRecordFact[] {
   return [

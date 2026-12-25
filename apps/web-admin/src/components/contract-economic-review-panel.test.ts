@@ -1,4 +1,4 @@
-import { createPinia, setActivePinia } from "pinia";
+import { createStoreRegistry, setActiveStoreRegistry } from "../stores/reactive-store";
 import { createSSRApp, defineComponent, h, type Component, type Ref } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -31,7 +31,7 @@ interface PanelBindings {
 
 describe("ContractEconomicReviewPanel payload compatibility", () => {
   beforeEach(() => {
-    setActivePinia(createPinia());
+    setActiveStoreRegistry(createStoreRegistry());
     vi.resetAllMocks();
     runtime.fetchEconomicReviews.mockResolvedValue({
       canPrepare: true,

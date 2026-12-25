@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { effectScope, nextTick, reactive, ref, type Ref } from "vue";
-import { createPinia, setActivePinia } from "pinia";
+import { createStoreRegistry, setActiveStoreRegistry } from "../../stores/reactive-store";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import SimpleContractStep1Form from "./workbench/SimpleContractStep1Form.vue";
 import ExternalContractCreatePage from "./ExternalContractCreatePage.vue";
@@ -155,7 +155,7 @@ describe("self-operated guards across contract workbenches, cash return, home co
     mountedHooks.length = 0;
     route.params = {};
     route.query = {};
-    setActivePinia(createPinia());
+    setActiveStoreRegistry(createStoreRegistry());
     mocks.fetchProjectOperatingProfile.mockResolvedValue({
       projectId: "proj-self-1",
       contractingMode: "self_operated",

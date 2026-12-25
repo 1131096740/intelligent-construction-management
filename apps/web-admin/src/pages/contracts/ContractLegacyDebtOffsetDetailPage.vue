@@ -2,7 +2,7 @@
 import { chinaDateTimeInput, navigationEntryRoleKeys } from "@jiangkong/shared-domain";
 import { useAuthStore } from "../../auth/auth.store";
 import { computed, onMounted, reactive, ref, watch } from "vue";
-import { getActivePinia } from "pinia";
+import { getActiveStoreRegistry } from "../../stores/reactive-store";
 import { useRoute, useRouter } from "vue-router";
 import { useContinuousApprovalStore } from "../../stores/continuous-approval.store";
 import {
@@ -267,7 +267,7 @@ async function submitConfirm() {
     });
     confirmVisible.value = false;
     toastSuccess("已复核确认生效，项目经营成本已扣减");
-    if (getActivePinia()) {
+    if (getActiveStoreRegistry()) {
       await useContinuousApprovalStore().notifyActionCompleted(
         {
           action: "confirm",
@@ -279,7 +279,7 @@ async function submitConfirm() {
       );
     }
   } catch (failure) {
-    if (getActivePinia()) {
+    if (getActiveStoreRegistry()) {
       const stolen = await useContinuousApprovalStore().handleActionErrorAndCheckStolen(failure, {
         action: "confirm",
         businessType: "contract_legacy_debt_offset",
@@ -312,7 +312,7 @@ async function submitReturn() {
     });
     returnVisible.value = false;
     toastSuccess("已退回给提交人修改");
-    if (getActivePinia()) {
+    if (getActiveStoreRegistry()) {
       await useContinuousApprovalStore().notifyActionCompleted(
         {
           action: "return",
@@ -324,7 +324,7 @@ async function submitReturn() {
       );
     }
   } catch (failure) {
-    if (getActivePinia()) {
+    if (getActiveStoreRegistry()) {
       const stolen = await useContinuousApprovalStore().handleActionErrorAndCheckStolen(failure, {
         action: "return",
         businessType: "contract_legacy_debt_offset",

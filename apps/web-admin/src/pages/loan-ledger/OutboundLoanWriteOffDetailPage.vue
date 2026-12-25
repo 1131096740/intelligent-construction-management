@@ -2,7 +2,7 @@
 import { chinaDateTimeInput, LOAN_LEDGER_READ_ROLE_KEYS, normalizeBusinessAmount } from "@jiangkong/shared-domain";
 import { useAuthStore } from "../../auth/auth.store";
 import { computed, onMounted, reactive, ref, watch } from "vue";
-import { getActivePinia } from "pinia";
+import { getActiveStoreRegistry } from "../../stores/reactive-store";
 import { useRoute } from "vue-router";
 import { useContinuousApprovalStore } from "../../stores/continuous-approval.store";
 import type { UploadFile } from "tdesign-vue-next";
@@ -451,7 +451,7 @@ async function handleApprovalSubmit(payload: OutboundLoanApprovalSubmitPayload) 
             ? "已驳回该坏账核销申请"
             : "已撤回该坏账核销申请，单据已退回草稿状态并释放核销占额"
     );
-    if (payload.action !== "withdraw" && getActivePinia()) {
+    if (payload.action !== "withdraw" && getActiveStoreRegistry()) {
       await useContinuousApprovalStore().notifyActionCompleted(
         {
           action: payload.action,
@@ -463,7 +463,7 @@ async function handleApprovalSubmit(payload: OutboundLoanApprovalSubmitPayload) 
       );
     }
   } catch (failure) {
-    if (payload.action !== "withdraw" && getActivePinia()) {
+    if (payload.action !== "withdraw" && getActiveStoreRegistry()) {
       const stolen = await useContinuousApprovalStore().handleActionErrorAndCheckStolen(failure, {
         action: payload.action,
         businessType: "outbound_loan_write_off",

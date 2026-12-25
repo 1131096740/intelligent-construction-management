@@ -1,11 +1,80 @@
 import { Extension, Mark, Node, type Editor } from "@tiptap/vue-3";
 import { StarterKit } from "@tiptap/starter-kit";
-import { Underline } from "@tiptap/extension-underline";
-import { TextAlign } from "@tiptap/extension-text-align";
-import { Table } from "@tiptap/extension-table";
-import { TableCell } from "@tiptap/extension-table-cell";
-import { TableHeader } from "@tiptap/extension-table-header";
-import { TableRow } from "@tiptap/extension-table-row";
+import { Table, TableCell, TableHeader, TableRow } from "@tiptap/extension-table";
+
+export interface ContractTextAlignOptions {
+  types: string[];
+  alignments: string[];
+  defaultAlignment: string | null;
+}
+
+declare module "@tiptap/vue-3" {
+  interface Commands<ReturnType> {
+    contractTextAlign: {
+      setTextAlign: (alignment: string) => ReturnType;
+      unsetTextAlign: () => ReturnType;
+      toggleTextAlign: (alignment: string) => ReturnType;
+    };
+  }
+}
+
+export const ContractTextAlign = Extension.create<ContractTextAlignOptions>({
+  name: "contractTextAlign",
+  addOptions() {
+    return {
+      types: ["heading", "paragraph", "tableCell", "tableHeader"],
+      alignments: ["left", "center", "right", "justify"],
+      defaultAlignment: null
+    };
+  },
+  addGlobalAttributes() {
+    return [
+      {
+        types: this.options.types,
+        attributes: {
+          textAlign: {
+            default: this.options.defaultAlignment,
+            parseHTML: (element: HTMLElement) => {
+              const alignment = element.style.textAlign.trim().toLowerCase();
+              return this.options.alignments.includes(alignment) ? alignment : this.options.defaultAlignment;
+            },
+            renderHTML: (attributes: Record<string, unknown>) => {
+              const alignment = typeof attributes.textAlign === "string" ? attributes.textAlign.trim().toLowerCase() : "";
+              if (!alignment || !this.options.alignments.includes(alignment)) return {};
+              return { style: `text-align: ${alignment}` };
+            }
+          }
+        }
+      }
+    ];
+  },
+  addCommands() {
+    return {
+      setTextAlign: (alignment: string) => ({ commands }) => {
+        const normalized = alignment.trim().toLowerCase();
+        if (!this.options.alignments.includes(normalized)) return false;
+        return this.options.types.map((type) => commands.updateAttributes(type, { textAlign: normalized })).some(Boolean);
+      },
+      unsetTextAlign: () => ({ commands }) => {
+        return this.options.types.map((type) => commands.resetAttributes(type, "textAlign")).some(Boolean);
+      },
+      toggleTextAlign: (alignment: string) => ({ editor, commands }) => {
+        const normalized = alignment.trim().toLowerCase();
+        if (!this.options.alignments.includes(normalized)) return false;
+        if (editor.isActive({ textAlign: normalized })) return commands.unsetTextAlign();
+        return commands.setTextAlign(normalized);
+      }
+    };
+  },
+  addKeyboardShortcuts() {
+    return {
+      "Mod-Shift-l": () => this.editor.commands.setTextAlign("left"),
+      "Mod-Shift-e": () => this.editor.commands.setTextAlign("center"),
+      "Mod-Shift-r": () => this.editor.commands.setTextAlign("right"),
+      "Mod-Shift-j": () => this.editor.commands.setTextAlign("justify")
+    };
+  }
+});
 
 const layoutClasses = ["signature-table", "info-table", "bill-table", "notion-bill-table", "contract-title", "contract-meta", "num-col", "center-col"];
 const layoutStyles = {
@@ -66,8 +135,8 @@ const ContractPageBreak = Node.create({
 });
 
 export const contractWordExtensions = () => [
-  StarterKit.configure({ link: false, underline: false, code: false, codeBlock: false, heading: { levels: [1, 2, 3, 4] } }),
-  Underline, TextAlign.configure({ types: ["heading", "paragraph", "tableCell", "tableHeader"] }),
+  StarterKit.configure({ link: false, code: false, codeBlock: false, heading: { levels: [1, 2, 3, 4] } }),
+  ContractTextAlign,
   Table.configure({ resizable: false }), TableRow, TableHeader, TableCell,
   ContractLayout, ContractSpan, ContractPageBreak
 ];

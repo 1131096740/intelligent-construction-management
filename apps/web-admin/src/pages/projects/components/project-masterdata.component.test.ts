@@ -4,7 +4,7 @@ import {createRenderer, defineComponent, h, nextTick} from "vue";
 import {parse, compileScript} from "vue/compiler-sfc";
 import {readFileSync} from "node:fs";
 import ts from "typescript";
-import {createPinia, setActivePinia} from "pinia";
+import { createStoreRegistry, setActiveStoreRegistry } from "../../../stores/reactive-store";
 import type { RouteLocationRaw } from "vue-router";
 import {afterEach, expect, it, vi} from "vitest";
 import { fetchProjectRoster, fetchProjectCreateCapability, fetchProjectUpdateCapability, validateProjectCreation } from "../../../api/core-flow-read.api";
@@ -89,7 +89,7 @@ function compile(file: string, dependencies: Record<string, unknown>): Vue.Compo
 let dispose=()=>{};
 afterEach(()=>{dispose();vi.unstubAllGlobals();});
 it("项目人员实际显示当前经理与物资员，只跳统一人员岗位入口且不提供调入调出",async()=>{
- setActivePinia(createPinia());useAuthStore().$patch({accessToken:"synthetic-access"});
+ setActiveStoreRegistry(createStoreRegistry());useAuthStore().$patch({accessToken:"synthetic-access"});
  vi.stubGlobal("fetch",async()=>new Response(JSON.stringify([{projectId:"p1",userId:"u1",name:"当前经理甲",projectPositionNames:["项目经理"]},{projectId:"p1",userId:"u2",name:"物资员乙",projectPositionNames:["物资员"]},{projectId:"p2",userId:"u3",name:"另一项目人员",projectPositionNames:["合同员"]}]),{status:200}));
  const page=compile("./ProjectPersonnelPanel.vue",{"../../../api/core-flow-read.api":api,"../../../api/error-message":errors});
  const root=node("root");const app=renderer.createApp(page,{projectId:"p1"});
@@ -102,7 +102,7 @@ it("项目人员实际显示当前经理与物资员，只跳统一人员岗位�
 });
 
 it("同名预检提示实际显示，仍可保存同名项目；现档选择控件可搜索且保留版本ID", async () => {
- setActivePinia(createPinia());useAuthStore().$patch({accessToken:"synthetic-access"});
+ setActiveStoreRegistry(createStoreRegistry());useAuthStore().$patch({accessToken:"synthetic-access"});
  const adapters = await import("../../../lib/business-entry-adapters");
  const unsavedGuardModule = await import("../../../lib/use-unsaved-changes-guard");
  const help = defineComponent({ props: ["label", "text"], render: () => null });
@@ -129,7 +129,7 @@ it("同名预检提示实际显示，仍可保存同名项目；现档选择控�
 }, 15_000);
 
 it("项目改名先显示同名核对，继续保存前重读当前修改能力，失权时不提交",async()=>{
- setActivePinia(createPinia());useAuthStore().$patch({accessToken:"synthetic-access"});
+ setActiveStoreRegistry(createStoreRegistry());useAuthStore().$patch({accessToken:"synthetic-access"});
  const adapters=await import("../../../lib/business-entry-adapters");
  const unsavedGuardModule=await import("../../../lib/use-unsaved-changes-guard");
  const help=defineComponent({props:["label","text"],render:()=>null});
@@ -259,7 +259,7 @@ function collectText(value: Node): string {
 }
 
 it("项目设置页在旧 3-scene mock 下默认保持外部施工企业模式并支持绑定与只读锁定展示", async () => {
-  setActivePinia(createPinia());
+  setActiveStoreRegistry(createStoreRegistry());
   useAuthStore().$patch({ accessToken: "synthetic-access" });
   const stubs = createOperatingProfileTestStubs();
   const panel = compile("./ProjectOperatingProfilePanel.vue", {
@@ -415,7 +415,7 @@ it("项目设置页在旧 3-scene mock 下默认保持外部施工企业模式�
 });
 
 it("项目设置页支持切换绑定我方自营总包、锁定只读展示并保护总包参与公司不被停用或删除", async () => {
-  setActivePinia(createPinia());
+  setActiveStoreRegistry(createStoreRegistry());
   useAuthStore().$patch({ accessToken: "synthetic-access" });
   const stubs = createOperatingProfileTestStubs();
   const panel = compile("./ProjectOperatingProfilePanel.vue", {
@@ -621,7 +621,7 @@ it("项目设置页支持切换绑定我方自营总包、锁定只读展示并�
 });
 
 it("已绑定外部施工企业支持在项目设置中向前调早生效日并拒绝同日或更晚日期", async () => {
-  setActivePinia(createPinia());
+  setActiveStoreRegistry(createStoreRegistry());
   useAuthStore().$patch({ accessToken: "synthetic-access" });
   const stubs = createOperatingProfileTestStubs();
   const panel = compile("./ProjectOperatingProfilePanel.vue", {

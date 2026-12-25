@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { createPinia, setActivePinia } from "pinia";
+import { createStoreRegistry, setActiveStoreRegistry } from "../../stores/reactive-store";
 import { createSSRApp, defineComponent, effectScope, h, nextTick, reactive, type Component } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -348,7 +348,7 @@ function setupDirectDialog(props: {
   projectName?: string;
   lines: SpotProcurementLineReadModel[];
 }) {
-  setActivePinia(createPinia());
+  setActiveStoreRegistry(createStoreRegistry());
   const emitted: Array<{ event: string; args: unknown[] }> = [];
   const reactiveProps = reactive({
     visible: props.visible,
@@ -409,7 +409,7 @@ describe("legacy spot procurement V1 unlock (#679)", () => {
       detail: SpotProcurementDetailReadModel,
       tab: "overview" | "payments"
     ) => {
-      setActivePinia(createPinia());
+      setActiveStoreRegistry(createStoreRegistry());
       const originalSetup = (
         SpotProcurementDetailPage as unknown as {
           setup: (props: Record<string, never>, ctx: unknown) => Record<string, unknown>;

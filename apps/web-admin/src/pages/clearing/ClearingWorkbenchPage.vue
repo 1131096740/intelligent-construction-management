@@ -2,7 +2,7 @@
 import { useRoute, useRouter } from "vue-router";
 import type { BusinessEntryDraftPayload, BusinessEntrySceneDefinition } from "@jiangkong/shared-domain";
 import { computed, onMounted, reactive, ref, watch } from "vue";
-import { getActivePinia } from "pinia";
+import { getActiveStoreRegistry } from "../../stores/reactive-store";
 import { type TableSort } from "tdesign-vue-next";
 import { toastError, toastSuccess } from "../../lib/feedback-toast";
 
@@ -107,7 +107,7 @@ let inFlightProjectLoadPromise: Promise<void> | null = null;
 const projects = ref<ProjectOptionReadModel[]>([]);
 const route = useRoute();
 const router = useRouter();
-const auth = getActivePinia() ? useAuthStore() : null;
+const auth = getActiveStoreRegistry() ? useAuthStore() : null;
 const isCompact = useCompactViewport();
 const selectedProjectId = ref(readSingleRouteQuery(route.query, "projectId"));
 const keyword = ref("");
@@ -923,7 +923,7 @@ async function executeAction(values: { reason: string }) {
     actionDialogVisible.value = false;
     await refreshDetail();
     await toastSuccess("清分状态已更新");
-    if ((action === "attest" || action === "confirm" || action === "return") && getActivePinia()) {
+    if ((action === "attest" || action === "confirm" || action === "return") && getActiveStoreRegistry()) {
       await useContinuousApprovalStore().notifyActionCompleted(
         {
           action,
@@ -935,7 +935,7 @@ async function executeAction(values: { reason: string }) {
       );
     }
   } catch (error) {
-    if ((action === "attest" || action === "confirm" || action === "return") && getActivePinia()) {
+    if ((action === "attest" || action === "confirm" || action === "return") && getActiveStoreRegistry()) {
       const stolen = await useContinuousApprovalStore().handleActionErrorAndCheckStolen(error, {
         action,
         businessType: isAuthorityCase.value ? "affiliate_clearing_authority" : "clearing_event",

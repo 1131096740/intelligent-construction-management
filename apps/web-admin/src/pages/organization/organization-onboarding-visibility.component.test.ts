@@ -4,7 +4,7 @@ import { createRenderer, defineComponent, h, nextTick, ref } from "vue";
 import { compileScript, parse } from "vue/compiler-sfc";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
-import { createPinia, setActivePinia } from "pinia";
+import { createStoreRegistry, setActiveStoreRegistry } from "../../stores/reactive-store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as sharedDomain from "@jiangkong/shared-domain";
 import * as errorMessage from "../../api/error-message";
@@ -175,7 +175,7 @@ const capabilities = {
 };
 
 beforeEach(() => {
-  setActivePinia(createPinia());
+  setActiveStoreRegistry(createStoreRegistry());
   useAuthStore().$patch({
     accessToken: "token",
     refreshToken: "refresh",

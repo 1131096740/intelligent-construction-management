@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { getActivePinia } from "pinia";
+import { getActiveStoreRegistry } from "../../../stores/reactive-store";
 import {
   canonicalContractTypeLabel,
   isDirectPaymentContract
@@ -119,7 +119,7 @@ function onManualCounterpartyInput(val: unknown) {
 const isContractSelfConfirm = computed(() => {
   const target = confirmTarget.value;
   if (!target || target.businessType !== "contract") return false;
-  const uid = getActivePinia() ? useAuthStore().user?.id ?? null : null;
+  const uid = getActiveStoreRegistry() ? useAuthStore().user?.id ?? null : null;
   return Boolean(uid && target.fact.recordedByUserId === uid);
 });
 const voidDialogFacts = computed(() => {
@@ -161,7 +161,7 @@ const effectDirectionOptions = [
   { label: "减少", value: "decrease" }
 ];
 
-const auth = getActivePinia() ? useAuthStore() : null;
+const auth = getActiveStoreRegistry() ? useAuthStore() : null;
 const isCompact = useCompactViewport();
 const DEFAULT_AFFILIATE_CONTRACT_SORT: PersonalTableSort = {
   key: "signedAt",
@@ -428,7 +428,7 @@ async function load() {
   if (!props.projectId) return;
   loading.value = true;
   loadError.value = "";
-  const activeUser = getActivePinia() ? useAuthStore().user : null;
+  const activeUser = getActiveStoreRegistry() ? useAuthStore().user : null;
   const userRoles = [...(activeUser?.roleKeys ?? []), ...(activeUser?.globalRoleKeys ?? [])];
   const shouldLoadCounterparties =
     !activeUser || userRoles.some((role) => ECONOMIC_COUNTERPARTY_READER_ROLES.has(role));

@@ -30,7 +30,7 @@ export default defineConfig({
           const packageId = normalizedId.split("/node_modules/").pop() ?? "";
           if (packageId === normalizedId) return;
 
-          if (/^(?:vue|vue-router|vue-demi|pinia|@vue\/[^/]+)\//.test(packageId)) {
+          if (/^(?:vue|vue-router|@vue\/[^/]+)\//.test(packageId)) {
             return "vendor-vue";
           }
           const tdesignChunk = resolveTDesignManualChunk(packageId);
