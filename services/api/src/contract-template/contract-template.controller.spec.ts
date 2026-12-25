@@ -147,7 +147,7 @@ describe("ContractTemplateController authorization wiring", () => {
       );
 
       expect(service).not.toHaveBeenCalled();
-      expect(response.errors).toEqual(["internalSecret 不是允许提交的字段"]);
+      expect(response.errors).toEqual(["提交内容包含系统暂不支持的字段，请刷新页面后重试"]);
       expect(JSON.stringify(response)).not.toContain("TOP-SECRET");
     }
   );
@@ -162,7 +162,7 @@ describe("ContractTemplateController authorization wiring", () => {
   it.each([
     [null, "提交内容必须是对象"],
     [[], "提交内容必须是对象"],
-    [{ unknownNamespace: {} }, "unknownNamespace 不是允许提交的字段"],
+    [{ unknownNamespace: {} }, "提交内容包含系统暂不支持的字段，请刷新页面后重试"],
     [{ contract: null }, "预览命名空间 contract 必须是 JSON 对象"],
     [{ bill: [] }, "预览命名空间 bill 必须是 JSON 对象"]
   ])("rejects an invalid direct preview body: %p", async (value, message) => {

@@ -182,7 +182,7 @@ describe("SettlementWorkbenchService", () => {
           userId: "foreman-1",
           name: "工长甲",
           roleKey: "engineering_foreman",
-          roleLabel: "工长"
+          roleLabel: "施工员"
         }]
       });
   });

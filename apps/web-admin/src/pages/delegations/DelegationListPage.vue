@@ -37,7 +37,9 @@
         <t-tabs v-model="statusFilter" aria-label="委托状态筛选">
           <t-tab-panel value="all" :label="`全部委托 ${rows.length}`" />
           <t-tab-panel value="active" :label="`生效中 ${activeCount}`" />
-          <t-tab-panel value="revoked" :label="`已撤销 ${rows.length - activeCount}`" />
+          <t-tab-panel value="upcoming" :label="`未生效 ${upcomingCount}`" />
+          <t-tab-panel value="expired" :label="`已过期 ${expiredCount}`" />
+          <t-tab-panel value="revoked" :label="`已撤销 ${revokedCount}`" />
         </t-tabs>
         <h2 id="delegation-records-title" class="sr-only">
           我的委托
@@ -89,18 +91,18 @@
           :key="row.id"
           class="delegation-record-row"
           :title="row.summary || row.scopeLabel"
-          :context="[row.projectName, row.businessCode, row.actingLabel, `${row.fromUserName || row.fromUserId} → ${row.toUserName || row.toUserId}`].filter(Boolean).join(' · ')"
+          :context="[row.projectName, row.businessCode, row.actingLabel, `${formatDelegationUserName(row.fromUserName)} → ${formatDelegationUserName(row.toUserName)}`].filter(Boolean).join(' · ')"
         >
           <template #status>
             <t-tag
               size="small"
-              :theme="row.enabled ? 'success' : 'default'"
+              :theme="row.statusTone"
               variant="light"
             >
-              {{ row.enabled ? "生效中" : "已撤销" }}
+              {{ row.statusLabel }}
             </t-tag>
             <t-tag
-              v-if="row.enabled"
+              v-if="row.lifecycleStatus === 'active'"
               size="small"
               :theme="row.deadlineTone"
               variant="light"
@@ -113,8 +115,8 @@
               <dt>委托单号</dt><dd>{{ row.businessCode || "—" }}</dd>
               <dt>项目名称</dt><dd>{{ row.projectName || "—" }}</dd>
               <dt>委托范围</dt><dd>{{ row.scopeLabel }}</dd>
-              <dt>委托人</dt><dd>{{ row.fromUserName || row.fromUserId }}</dd>
-              <dt>受托人</dt><dd>{{ row.toUserName || row.toUserId }}</dd>
+              <dt>委托人</dt><dd>{{ formatDelegationUserName(row.fromUserName) }}</dd>
+              <dt>受托人</dt><dd>{{ formatDelegationUserName(row.toUserName) }}</dd>
               <dt>生效时间</dt><dd>{{ formatDelegationTime(row.startsAt) }}</dd>
               <dt>失效时间</dt><dd>{{ formatDelegationTime(row.endsAt) }}</dd>
               <dt>创建时间</dt><dd>{{ formatDelegationTime(row.createdAt) }}</dd>
@@ -180,10 +182,10 @@
             <JgLedgerSummaryCell :text="row.summary || row.scopeLabel" />
           </template>
           <template #fromUserName="{ row }">
-            {{ row.fromUserName || row.fromUserId }}
+            {{ formatDelegationUserName(row.fromUserName) }}
           </template>
           <template #toUserName="{ row }">
-            {{ row.toUserName || row.toUserId }}
+            {{ formatDelegationUserName(row.toUserName) }}
           </template>
           <template #startsAt="{ row }">
             {{ formatDelegationTime(row.startsAt) }}
@@ -206,10 +208,10 @@
           <template #enabled="{ row }">
             <t-tag
               size="small"
-              :theme="row.enabled ? 'success' : 'default'"
+              :theme="row.statusTone"
               variant="light"
             >
-              {{ row.enabled ? "生效中" : "已撤销" }}
+              {{ row.statusLabel }}
             </t-tag>
           </template>
           <template #actions="{ row }">
@@ -371,10 +373,12 @@ import {
   DELEGATION_LEDGER_DEFAULT_SORT,
   emptyDelegationLedgerFilters,
   filterDelegationLedgerRows,
+  formatDelegationUserName,
   mapDelegationLedgerRows,
   resolveNextDelegationTableSort,
   sortDelegationLedgerRows,
   type ApprovalDelegationExtendedReadModel,
+  type DelegationLifecycleStatus,
   type DelegationLedgerRow
 } from "./delegation-list.config";
 
@@ -384,13 +388,16 @@ const isCompact = useCompactContainer(pageRef, 840);
 const rawRows = ref<ApprovalDelegationExtendedReadModel[]>([]);
 const rows = computed(() => mapDelegationLedgerRows(rawRows.value, auth.user?.id));
 const filters = reactive(emptyDelegationLedgerFilters());
-const statusFilter = computed<"all" | "active" | "revoked">({
+const statusFilter = computed<"all" | DelegationLifecycleStatus>({
   get: () => filters.status,
   set: (value) => {
     filters.status = value;
   }
 });
-const activeCount = computed(() => rows.value.filter((row) => row.enabled).length);
+const activeCount = computed(() => rows.value.filter((row) => row.lifecycleStatus === "active").length);
+const upcomingCount = computed(() => rows.value.filter((row) => row.lifecycleStatus === "upcoming").length);
+const expiredCount = computed(() => rows.value.filter((row) => row.lifecycleStatus === "expired").length);
+const revokedCount = computed(() => rows.value.filter((row) => row.lifecycleStatus === "revoked").length);
 const personOptions = computed(() => buildDelegationPersonOptions(rows.value));
 const hasActiveFilters = computed(() =>
   Boolean(filters.person.trim() || filters.keyword.trim() || filters.status !== "all")
@@ -461,7 +468,7 @@ const revokeFacts = computed<SensitiveActionFact[]>(() => {
   if (!target) return [];
   return [
     { label: "委托职责", value: target.scopeLabel || "临时审批委托" },
-    { label: "受托人", value: target.toUserName || target.toUserId, emphasis: true },
+    { label: "受托人", value: formatDelegationUserName(target.toUserName), emphasis: true },
     { label: "生效期限", value: `${formatDelegationTime(target.startsAt)} 至 ${formatDelegationTime(target.endsAt)}` }
   ];
 });

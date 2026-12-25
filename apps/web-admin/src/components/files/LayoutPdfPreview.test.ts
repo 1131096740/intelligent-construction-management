@@ -134,14 +134,15 @@ describe("样张预览关闭与文件切换", () => {
       standardFontDataUrl: "/pdfjs/standard_fonts/"
     });
     expect(invalidRes.theme).toBe("warning");
-    expect(invalidRes.text).toContain("历史占位存根");
+    expect(invalidRes.text).toContain("文件格式异常或已损坏");
+    expect(invalidRes.text).not.toContain("历史占位存根");
 
     const pwdErr = new Error("Need password");
     pwdErr.name = "PasswordException";
     const pwdRes = await mountWithError(pwdErr, "加密样张.pdf");
     expect(pwdRes.theme).toBe("warning");
     expect(pwdRes.text).toContain("已加密");
-    expect(pwdRes.text).toContain("（诊断码：PDF_PASSWORD）");
+    expect(pwdRes.text).not.toContain("诊断码");
     expect(String((pdf.GlobalWorkerOptions as Record<string, unknown>).workerSrc)).toContain(
       "pdfjs-dist/legacy/build/pdf.worker.min.mjs"
     );
@@ -205,7 +206,8 @@ describe("样张预览关闭与文件切换", () => {
     });
 
     const alert = walkNodes(root).find((n) => n.props.class === "pdf-alert")!;
-    expect(alert.text + alert.children.map((c) => c.text).join("")).toContain("（诊断码：PDF_NETWORK_STREAM）");
+    expect(alert.text + alert.children.map((c) => c.text).join("")).toContain("网络波动或下载受阻");
+    expect(alert.text + alert.children.map((c) => c.text).join("")).not.toContain("诊断码");
     expect(errSpy).toHaveBeenCalledWith("[pdf-preview]", {
       stage: "load",
       code: "PDF_NETWORK_STREAM",

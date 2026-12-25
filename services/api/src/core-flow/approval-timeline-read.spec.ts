@@ -185,4 +185,77 @@ describe("approvalTimelineForBusiness", () => {
     const timeline = await approvalTimelineForBusiness(prisma, "spot_procurement_version", "ver-1");
     expect(timeline.map((item) => item.id)).toEqual(["approve-log"]);
   });
+
+  it("maps submit, return_to_previous, and canonical shared-domain engineering/comprehensive roles", async () => {
+    const prisma = {
+      approvalInstance: { findFirst: jest.fn().mockResolvedValue({ id: "inst-canonical-1" }) },
+      approvalActionLog: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "log-submit",
+            action: "submit",
+            actorUserId: "u-1",
+            comment: null,
+            metadata: { nodeName: "发起提交" },
+            approvedRoleKey: "engineering_foreman",
+            createdAt: new Date("2026-12-24T01:00:00.000Z")
+          },
+          {
+            id: "log-return-prev",
+            action: "return_to_previous",
+            actorUserId: "u-2",
+            comment: "请补充明细",
+            metadata: { nodeName: "技术审核" },
+            approvedRoleKey: "engineering_tech",
+            createdAt: new Date("2026-12-24T01:05:00.000Z")
+          },
+          {
+            id: "log-dept-dir",
+            action: "approve",
+            actorUserId: "u-3",
+            comment: "同意",
+            metadata: { nodeName: "公司工程技术部审核" },
+            approvedRoleKey: "engineering_department_director",
+            createdAt: new Date("2026-12-24T01:10:00.000Z")
+          },
+          {
+            id: "log-proj-eng",
+            action: "approve",
+            actorUserId: "u-4",
+            comment: "同意",
+            metadata: { nodeName: "项目总工审核" },
+            approvedRoleKey: "engineering_director",
+            createdAt: new Date("2026-12-24T01:15:00.000Z")
+          },
+          {
+            id: "log-comp-staff",
+            action: "approve",
+            actorUserId: "u-5",
+            comment: "同意",
+            metadata: { nodeName: "综合部审核" },
+            approvedRoleKey: "comprehensive_staff",
+            createdAt: new Date("2026-12-24T01:20:00.000Z")
+          }
+        ])
+      },
+      user: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "u-1", name: "甲" },
+          { id: "u-2", name: "乙" },
+          { id: "u-3", name: "丙" },
+          { id: "u-4", name: "丁" },
+          { id: "u-5", name: "戊" }
+        ])
+      }
+    };
+
+    const timeline = await approvalTimelineForBusiness(prisma, "settlement", "set-1");
+    expect(timeline.map((item) => [item.actionLabel, item.roleName])).toEqual([
+      ["提交审批", "施工员"],
+      ["退回上一节点", "技术负责人"],
+      ["同意", "公司工程技术部部长"],
+      ["同意", "项目总工"],
+      ["同意", "综合部综合员"]
+    ]);
+  });
 });

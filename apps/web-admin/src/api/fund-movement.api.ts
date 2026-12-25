@@ -60,7 +60,7 @@ function errorMessage(response: Response, fallback: string) {
     })
     .catch(() =>
       formatApiErrorMessage(
-        `${fallback}：${response.status}`,
+        "",
         response.status,
         fallback,
         extractResponseRequestId(response.headers)

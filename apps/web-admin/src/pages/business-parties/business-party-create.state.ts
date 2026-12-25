@@ -354,7 +354,7 @@ export function classifyBusinessPartyCreateFailure(
 ): BusinessPartyCreateFailure {
   const text = errorText(error);
   if (stage === "capability" || /无权|权限|禁止|岗位/u.test(text)) {
-    return { kind: "capability", message: "当前账号无权创建合作单位，请使用合同部岗位账号。" };
+    return { kind: "capability", message: "当前账号无权创建合作单位，请联系综合部主管、综合部综合员或董事长办理。" };
   }
   if (stage === "probe" && /令牌|过期|失效|冻结/u.test(text)) {
     return { kind: "probe_expired", message: "页面规则校验已过期，请刷新页面后重试。" };

@@ -178,7 +178,7 @@ function formatDateTime(value?: string | null) {
 async function loadDetail() {
   const templateId = String(route.params.templateId ?? "");
   if (!templateId || templateId === "new") {
-    message.value = "首次上线期间不开放新建合同模板。";
+    message.value = "当前页面仅支持查看，新建或修改请联系合同部主管。";
     return;
   }
   loading.value = true;

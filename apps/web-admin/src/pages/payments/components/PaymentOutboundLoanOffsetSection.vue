@@ -351,7 +351,7 @@ import type {
   PaymentOutboundLoanOffsetOptionsReadModel
 } from "../../../api/registered-payment-execution.api";
 import { CORE_ARCHIVE_UPLOAD_POLICY } from "../../../components/file-upload-policy.config";
-import { centsTextToYuanText } from "../../../lib/money";
+import { centsTextToYuanText, formatYuanDisplay, yuanTextToCentsText } from "../../../lib/money";
 import {
   CROSS_COMPANY_INTER_ENTITY_NOTICE,
   CROSS_PARTY_DIRECTOR_ONLY_NOTICE,
@@ -457,30 +457,44 @@ const crossCompanyDetailMessage = computed(() => {
   return `所选借款人原出借资金含 ${creditors}；由 ${debtor} 合同付款抵扣后，系统将按出借时间顺序自动生成对应公司间往来记录。`;
 });
 
+function safeBigInt(value: string | null | undefined): bigint {
+  const trimmed = (value ?? "").trim();
+  return /^-?\d+$/u.test(trimmed) ? BigInt(trimmed) : 0n;
+}
+
 const suggestedMaxOffsetYuan = computed(() => {
   if (!selectedCandidate.value) return "";
-  const remaining = BigInt(props.remainingPayableCents || "0");
+  const remaining = safeBigInt(props.remainingPayableCents);
   const cash = breakdown.value.cashPaidCents ?? 0n;
   const availableForOffset = remaining > cash ? remaining - cash : 0n;
-  const borrowerMax = BigInt(selectedCandidate.value.maxOffsetCents);
+  const borrowerMax = safeBigInt(selectedCandidate.value.maxOffsetCents);
   const capped = availableForOffset < borrowerMax ? availableForOffset : borrowerMax;
   return capped > 0n ? centsBigIntToPlainYuan(capped) : "";
 });
 
 const overdueCentsText = computed(() => {
-  const raw = selectedCandidate.value?.overdueAmountYuan ?? "0";
-  const num = Number(raw);
-  if (!Number.isFinite(num) || num <= 0) return "0";
-  return String(Math.round(num * 100));
+  const raw = (selectedCandidate.value?.overdueAmountYuan ?? "").trim().replaceAll(",", "");
+  if (!raw) return "0";
+  const match = /^(\d+)(?:\.(\d+))?$/u.exec(raw);
+  if (!match) return "0";
+  const intPart = match[1]!;
+  const fracPart = match[2] ?? "";
+  if (fracPart.length <= 2) {
+    try {
+      const cents = yuanTextToCentsText(fracPart ? `${intPart}.${fracPart}` : intPart);
+      return BigInt(cents) > 0n ? cents : "0";
+    } catch {
+      return "0";
+    }
+  }
+  const baseCents = BigInt(`${intPart}${fracPart.slice(0, 2)}`);
+  const nextDigit = Number(fracPart[2] ?? "0");
+  const rounded = nextDigit >= 5 ? baseCents + 1n : baseCents;
+  return rounded > 0n ? rounded.toString() : "0";
 });
 
 function formatYuan4(raw: string): string {
-  const num = Number(raw);
-  if (!Number.isFinite(num)) return "0.00";
-  return num.toLocaleString("zh-CN", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2
-  });
+  return formatYuanDisplay(raw, { currencyPrefix: "", emptyText: "0.00" });
 }
 
 function onToggle(value: unknown) {

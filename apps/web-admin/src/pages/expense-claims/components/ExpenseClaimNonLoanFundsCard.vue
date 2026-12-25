@@ -175,12 +175,15 @@ function formatDate(value: string | null) {
 }
 
 function formatPaymentMethod(value: string | null | undefined) {
-  if (!value) return "待办理";
-  if (value === "bank_transfer") return "银行转账";
-  if (value === "cash") return "现金";
-  if (value === "wechat") return "微信";
-  if (value === "alipay") return "支付宝";
-  return value;
+  const trimmed = (value ?? "").trim();
+  if (!trimmed) return "待办理";
+  if (trimmed === "bank_transfer") return "银行转账";
+  if (trimmed === "cash") return "现金";
+  if (trimmed === "wechat") return "微信";
+  if (trimmed === "alipay") return "支付宝";
+  if (trimmed === "check") return "支票";
+  if (trimmed === "other") return "其他付款方式";
+  return /^[a-z0-9_.-]+$/iu.test(trimmed) ? "其他付款方式" : trimmed;
 }
 </script>
 

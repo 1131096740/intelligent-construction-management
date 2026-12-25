@@ -1004,7 +1004,7 @@
           <t-alert
             theme="info"
             class="tax-facts-alert"
-            message="如需调整已归档历史合同的发票类型或税率，请前往合同详情页发起正式变更或已签补充协议；当前工作台支持完整查阅税务口径与修订留痕，避免重复 409 提示。"
+            message="如需调整已归档历史合同的发票类型或税率，请前往合同详情页发起变更或补充协议。"
           >
             <template #operation>
               <JgBusinessRecordLink

@@ -643,8 +643,7 @@ describe("Spot procurement settlement contracts", () => {
     ).rejects.toMatchObject({
       response: {
         errors: expect.arrayContaining([
-          "shortageAmountCents 不是允许提交的字段",
-          "overpaidAmountCents 不是允许提交的字段"
+          "提交内容包含系统暂不支持的字段，请刷新页面后重试"
         ])
       }
     });

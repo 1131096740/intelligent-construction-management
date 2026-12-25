@@ -71,14 +71,14 @@ export async function fetchFundsWorkbench(query: { view?: FundsWorkbenchView; so
   if (query.sort) parameters.set("sort", query.sort);
   const response = await apiFetch(`/funds-workbench${parameters.size ? `?${parameters.toString()}` : ""}`);
   if (response.ok) return response.json() as Promise<FundsWorkbenchReadModel>;
-  let message = `读取统一资金工作台失败：${response.status}`;
+  let message = "";
   let requestId = extractResponseRequestId(response.headers);
   try {
     const body = await response.clone().json();
     requestId = extractResponseRequestId(response.headers, body);
     message = extractApiErrorMessage(body, response.status, "读取统一资金工作台失败", requestId);
   } catch {
-    message = formatApiErrorMessage(message, response.status, "读取统一资金工作台失败", requestId);
+    message = formatApiErrorMessage("", response.status, "读取统一资金工作台失败", requestId);
   }
   throw new Error(message);
 }

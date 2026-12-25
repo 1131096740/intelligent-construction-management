@@ -280,7 +280,7 @@ describe("resolveApprovalReviewIdentity", () => {
   it("rejects an inactive transfer or delegation recipient", async () => {
     const tx = { user: { findUnique: jest.fn().mockResolvedValue({ isActive: false }) } };
     await expect(assertActiveApprovalRecipient(tx, "inactive-1"))
-      .rejects.toThrow("审批接收人不存在或已停用");
+      .rejects.toMatchObject({ status: 400, message: "审批接收人不存在或已停用，请重新选择" });
   });
 });
 

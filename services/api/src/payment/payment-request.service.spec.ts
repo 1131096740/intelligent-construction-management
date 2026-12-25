@@ -9920,6 +9920,8 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
     const pdfText = uploadedBuffer.toString("ascii");
     expect(pdfText.slice(0, 8)).toBe("%PDF-1.4");
     expect(pdfText).toContain(pdfHexText("财务入账凭证单"));
+    expect(pdfText).toContain(pdfHexText("凭证类型：财务入账凭证"));
+    expect(pdfText).not.toContain(pdfHexText("payment_finance_archive"));
     expect(pdfText).toContain(pdfHexText("财务入账金额：500.00 元"));
     expect(pdfText).not.toContain("Payment Finance Archive");
     expect(pdfText).not.toContain("Finance Recorded Amount");

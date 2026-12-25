@@ -62,7 +62,9 @@ describe("organization API client", () => {
   it("uses a Chinese fallback when permission integrity cannot be read", async () => {
     mockApiFetch.mockReturnValue(Promise.resolve(new Response("upstream unavailable", { status: 502 })));
 
-    await expect(fetchPermissionIntegrity()).rejects.toThrow("读取权限完整性预检失败：502");
+    await expect(fetchPermissionIntegrity()).rejects.toThrow(
+      "系统服务暂时繁忙，请稍后重试；如持续失败请联系管理员。"
+    );
   });
 
   it("previews one role removal without sending password, hash or unknown fields", async () => {

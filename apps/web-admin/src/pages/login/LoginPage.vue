@@ -37,7 +37,7 @@
         class="two-factor-escape"
       >
         <router-link class="account-link" to="/forgot-password">
-          短信验证不可用？董事长可前往使用恢复码应急逃生
+          短信验证不可用？董事长可前往使用恢复码紧急找回密码
         </router-link>
       </div>
       <div class="account-actions">
@@ -107,7 +107,7 @@
       </div>
       <div class="two-factor-escape">
         <router-link class="account-link" to="/forgot-password">
-          短信收不到或验证不可用？董事长前往使用恢复码应急逃生
+          短信收不到或验证不可用？董事长前往使用恢复码紧急找回密码
         </router-link>
       </div>
     </form>
@@ -231,7 +231,9 @@ async function submitLogin() {
         const session = await loginApplicationWithCapability();
         auth.clearSession(); saveApplicationSession(session); form.password = "";
         await router.replace("/registration-status");
-      } catch (applicationError) { errorMessage.value = formatUnknownApiError(applicationError, "登录失败，请核对手机号和密码后重试"); }
+      } catch {
+        errorMessage.value = formatUnknownApiError(error, "登录失败，请核对手机号和密码后重试");
+      }
     } else errorMessage.value = formatUnknownApiError(error, "登录失败，请核对手机号和密码后重试");
   } finally {
     submitting.value = false;

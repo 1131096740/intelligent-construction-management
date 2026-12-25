@@ -310,7 +310,11 @@ describe("archive ledger page configuration", () => {
       "已确认"
     );
     expect(statusOptions.map((item) => item.value)).toContain("待确认");
-    expect(statusOptions.map((item) => item.value)).toContain("已入账");
+    expect(statusOptions.map((item) => item.value)).toContain("已入库");
+    expect(statusOptions.map((item) => item.value)).toContain("已复核归档");
+    expect(statusOptions.map((item) => item.value)).toContain("审批已完成");
+    expect(statusOptions.map((item) => item.value)).toContain("有效发票");
+    expect(statusOptions.map((item) => item.value)).not.toContain("已入账");
   });
 
   it("aligns payment voucher download/preview roles with backend (allowing contract_director/finance/management/project_manager, blocking non-privileged roles), gates audit log link, and aligns desktop checkboxes to top", () => {

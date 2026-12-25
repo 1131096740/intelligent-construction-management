@@ -1,3 +1,4 @@
+import { BadRequestException } from "@nestjs/common";
 import { historicalAdvancePaymentBasis } from "./contract-takeover-balance";
 import {
   dbMoneyToBigInt,
@@ -222,7 +223,7 @@ export function allocateHistoricalTakeoverPayments(input: {
       ? null
       : dbMoneyToBigInt(input.capacityCents, "历史实付可承接金额");
   if (remainingCapacity !== null && remainingCapacity < 0n) {
-    throw new Error("历史实付可承接金额不能为负数");
+    throw new BadRequestException("历史实付可承接金额不能为负数");
   }
 
   let totalPaidCents = 0n;
@@ -231,7 +232,7 @@ export function allocateHistoricalTakeoverPayments(input: {
   const payments = input.payments.map((payment) => {
     const amountCents = dbMoneyToBigInt(payment.amountCents, "历史实付金额");
     if (amountCents <= 0n) {
-      throw new Error("历史实付金额必须大于 0");
+      throw new BadRequestException("历史实付金额必须大于 0");
     }
     totalPaidCents += amountCents;
     const allocations: HistoricalTakeoverPaymentAllocation["allocations"] = [];
@@ -256,7 +257,7 @@ export function allocateHistoricalTakeoverPayments(input: {
     const excessAmountCents = amountCents - normalAmountCents;
     if (excessAmountCents > 0n) {
       if (!input.excessTreatment) {
-        throw new Error("历史实付超出可承接金额，必须先确认超额款项性质");
+        throw new BadRequestException("历史实付超出可承接金额，必须先确认超额款项性质");
       }
       allocations.push({
         allocationType: input.excessTreatment,
@@ -728,7 +729,7 @@ export function allocateContractDuePaymentExecution(input: {
 }): ContractDuePaymentExecutionAllocation[] {
   const executionAmountCents = dbMoneyToBigInt(input.amountCents, "登记实付金额");
   if (executionAmountCents <= 0n) {
-    throw new Error("登记实付金额必须大于 0，不能分摊零金额或负数付款。");
+    throw new BadRequestException("登记实付金额必须大于 0，不能分摊零金额或负数付款。");
   }
 
   const allocatedCentsByRow = new Map<string, bigint>();
@@ -789,7 +790,7 @@ export function allocateContractDuePaymentExecution(input: {
   }
 
   if (remainingToAllocate > 0n) {
-    throw new Error(
+    throw new BadRequestException(
       `登记实付金额超过当前可分摊的到期应付款，当前最多可分摊 ${formatMoneyCentsAsYuan(
         totalAvailable
       )} 元。`
@@ -1140,15 +1141,15 @@ function calculateAdvanceDeductionCents(input: {
     const mode = stage.advanceDeductionMode ?? "none";
     if (mode === "none") return totals;
     if (mode !== "per_settlement_ratio" && mode !== "after_cumulative_settlement_ratio") {
-      throw new Error(`预付款扣回方式不受支持：${mode}。请检查合同付款条款后再发起付款。`);
+      throw new BadRequestException("预付款扣回方式不受支持，请检查合同付款条款后再发起付款。");
     }
 
     if (stage.advanceDeductionRatioBps === null || stage.advanceDeductionRatioBps === undefined) {
-      throw new Error("预付款扣回比例未填写，不能计算本次可付款金额。请先补齐合同付款条款。");
+      throw new BadRequestException("预付款扣回比例未填写，不能计算本次可付款金额。请先补齐合同付款条款。");
     }
     const ratioBps = stage.advanceDeductionRatioBps;
     if (ratioBps <= 0) {
-      throw new Error("预付款扣回比例必须大于 0，不能计算本次可付款金额。");
+      throw new BadRequestException("预付款扣回比例必须大于 0，不能计算本次可付款金额。");
     }
 
     const paidAdvanceCents = input.paidAdvanceCentsByTerms.get(stage.paymentTermsVersionId) ?? 0n;
@@ -1163,7 +1164,7 @@ function calculateAdvanceDeductionCents(input: {
         stage.advanceDeductionStartRatioBps === null ||
         stage.advanceDeductionStartRatioBps === undefined
       ) {
-        throw new Error("预付款条件扣回缺少起扣比例，不能计算本次可付款金额。请先补齐合同付款条款。");
+        throw new BadRequestException("预付款条件扣回缺少起扣比例，不能计算本次可付款金额。请先补齐合同付款条款。");
       }
       const startRatioBps = stage.advanceDeductionStartRatioBps;
       const startAmountCents =

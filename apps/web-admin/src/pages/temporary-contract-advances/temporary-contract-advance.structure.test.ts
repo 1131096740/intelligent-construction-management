@@ -64,16 +64,19 @@ describe("TemporaryContractAdvance web-admin pages (#560)", () => {
     expect(detailPage).toContain("conv.status !== 'draft'");
   });
 
-  it("supports parallel approval duty selection and avoids hardcoded serial wording for new submissions", () => {
-    expect(listPage).not.toContain("串行");
-    expect(listPage).toContain("多人特批");
+  it("uses plain-Chinese serial approval sequence for new submissions while preserving legacy parallel duty selection", () => {
+    expect(listPage).toContain("项目经理 → 合同部主管 → 财务主管 → 董事长/总经理（任一人审批）");
+    expect(listPage).not.toContain("多人特批");
+    expect(listPage).not.toContain("提交四级特批");
+    expect(detailPage).toContain("财务主管 → 董事长/总经理（任一人审批）");
+    expect(detailPage).not.toContain("双岗位多人审批");
     expect(detailPage).toContain("<t-radio-group");
     expect(detailPage).toContain("v-model=\"selectedMainDutyNodeIndex\"");
     expect(detailPage).toContain("v-model=\"selectedExpenseDutyNodeIndexes[conv.id]\"");
     expect(detailPage).toContain("v-if=\"canAdjustMainApprovedAmount\"");
     expect(detailPage).toContain("v-if=\"mainRequiresSelfReview\"");
     expect(detailPage).toContain("v-if=\"expenseRequiresSelfReview(conv)\"");
-    expect(detailPage).toContain("多人审批");
+    expect(detailPage).toContain("isMainApprovalParallel");
   });
 
   it("upgrades attachments, payment vouchers, and refund receipts to JgInlineFileGallery with audit reasons", () => {

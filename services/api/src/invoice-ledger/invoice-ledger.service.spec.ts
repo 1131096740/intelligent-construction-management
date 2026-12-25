@@ -512,7 +512,7 @@ describe("InvoiceLedgerService retained read models", () => {
     const crossResult = await crossHarness.service.coverageForPaymentIds(["payment-1"]);
     expect(crossResult.get("payment-1")).toMatchObject({
       status: "inconsistent",
-      label: "付款票据归属坐标异常，需核对",
+      label: "付款关联票据异常，需核对",
       paymentAttribution: {
         normalInvoiceCents: "0",
         attributedCents: "0",

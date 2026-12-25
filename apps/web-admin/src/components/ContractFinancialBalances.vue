@@ -22,6 +22,15 @@ watch(() => [props.projectId,props.companyEntityId,props.asOf],load,{immediate:t
 onBeforeUnmount(() => { generation++; });
 async function exportTransfers(){try{await exportCompanyTransfers({projectsOnly:"true",...props.projectId?{projectId:props.projectId}:{},...props.companyEntityId?{companyId:props.companyEntityId}:{},...props.asOf?{asOf:props.asOf}:{}});}catch(e){error.value=formatUnknownApiError(e,"互转余额导出失败");}}
 function amount(value: string) { return centsTextToYuanText(value); }
+function isNonZeroCents(value: string | null | undefined): boolean {
+  if (value == null) return false;
+  const trimmed = value.trim();
+  if (!/^-?\d+$/u.test(trimmed)) return false;
+  return BigInt(trimmed) !== 0n;
+}
+function hasLegacyTransferBalance(item: { legacyReceivableCents?: string | null; legacyPayableCents?: string | null }): boolean {
+  return isNonZeroCents(item.legacyReceivableCents) || isNonZeroCents(item.legacyPayableCents);
+}
 function checkedAmount(cents: string | null, yuan?: string | null) {
   if (yuan !== undefined) {
     return yuan === null ? "待核对" : `${formatYuanDisplay(yuan, { currencyPrefix: "" })} 元`;
@@ -92,7 +101,7 @@ function checkedAmount(cents: string | null, yuan?: string | null) {
             v-if="!companyEntityId"
             class="financial-balances__kpi"
           >
-            <span>对上内部应收：</span><strong>{{ checkedAmount(data.operating.internalReceivableCents === undefined ? '0' : data.operating.internalReceivableCents, data.operating.internalReceivableYuan) }}</strong><small>（项目合并单列）</small>
+            <span>对上内部应收：</span><strong>{{ checkedAmount(data.operating.internalReceivableCents ?? null, data.operating.internalReceivableYuan) }}</strong><small>（项目合并单列）</small>
           </p>
           <p class="financial-balances__kpi">
             <span>{{ companyEntityId ? '该公司项目资金：' : '我方公司项目资金合计：' }}</span><strong class="financial-balances__amount">{{ amount(data.actualFunds.companyProjectFundsCents) }} 元</strong><small>；代垫：<span class="financial-balances__amount">{{ amount(data.actualFunds.companyAdvanceForProjectCents) }} 元</span></small>
@@ -151,7 +160,7 @@ function checkedAmount(cents: string | null, yuan?: string | null) {
               class="financial-balances__transfer-item"
             >
               <strong>{{ b.companyName }} · {{ b.projectName ?? "项目资金" }}</strong>
-              <span>借款应收 {{ amount(b.receivableCents) }} · 借款应还 {{ amount(b.payableCents) }} · 旧代付应收 {{ amount(b.legacyReceivableCents ?? "0") }} · 旧代付应还 {{ amount(b.legacyPayableCents ?? "0") }} · 在途 {{ amount(b.inTransitCents) }}</span>
+              <span>借款应收 {{ amount(b.receivableCents) }} 元 · 借款应还 {{ amount(b.payableCents) }} 元<template v-if="hasLegacyTransferBalance(b)"> · 旧代付应收 {{ amount(b.legacyReceivableCents ?? "0") }} 元 · 旧代付应还 {{ amount(b.legacyPayableCents ?? "0") }} 元</template> · 在途 {{ amount(b.inTransitCents) }} 元</span>
             </div>
           </div>
         </section>

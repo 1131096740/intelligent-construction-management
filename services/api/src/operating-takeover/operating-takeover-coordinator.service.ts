@@ -59,8 +59,8 @@ export class OperatingTakeoverCoordinatorService {
     actorUserId: string,
     input: CreateConstructionEnterpriseTakeoverManifestDto
   ) {
-    if (input.expectedRevision !== 0) throw new ConflictException("新建接管 manifest 的 expectedRevision 必须为 0");
-    if (!input.rows.length) throw new ConflictException("接管 manifest 至少需要一行");
+    if (input.expectedRevision !== 0) throw new ConflictException("新建历史接管清单的起始版本号必须为 0，请刷新后重试");
+    if (!input.rows.length) throw new ConflictException("历史接管清单至少需要包含一行数据");
     const identity = await this.resolveIdentity(actorUserId, input.delegatorUserId, "clearing.prepare", projectId, projectId);
     const commandFingerprint = fingerprint({ action: "manifest.create", projectId, input, actorIds: identity.actorIds });
     return this.serializable(async (tx) => {
@@ -68,7 +68,7 @@ export class OperatingTakeoverCoordinatorService {
       if (replay) return replay;
       const mappings = await this.resolveMappings(tx, projectId, identity, input.rows);
       const candidateBaselineSha = process.env.BUILD_COMMIT_SHA ?? process.env.GIT_COMMIT_SHA;
-      if (!candidateBaselineSha || !/^[0-9a-f]{40}$/i.test(candidateBaselineSha)) throw new ConflictException("接管 manifest 缺少精确候选基线 SHA，必须失败关闭");
+      if (!candidateBaselineSha || !/^[0-9a-f]{40}$/i.test(candidateBaselineSha)) throw new ConflictException("历史接管清单缺少有效的基线校验信息，暂无法创建");
       const manifestFingerprint = fingerprint(mappings.map((mapping) => mapping.mappingFingerprint));
       const readSetFingerprint = fingerprint(mappings.map((mapping) => ({
         mappingFingerprint: mapping.mappingFingerprint,
@@ -172,7 +172,7 @@ export class OperatingTakeoverCoordinatorService {
       if (replay) return replay;
       const attest = await tx.operatingTakeoverCommandReceipt.findFirst({ where: { manifestVersionId: manifest.id, action: "manifest.attest", status: "attested" }, orderBy: { createdAt: "desc" } });
       const formalRows = manifest.rows.filter((row) => row.mappingDecision === "FORMAL");
-      if (formalRows.some((row) => row.coverageKind === "ROLE_SUMMARY") && !attest) throw new ConflictException("B级岗位汇总缺少独立实名 attest，禁止激活");
+      if (formalRows.some((row) => row.coverageKind === "ROLE_SUMMARY") && !attest) throw new ConflictException("B级岗位汇总缺少独立实名复核声明，暂无法激活");
       if (attest) assertClearingActorsDisjoint(jsonActorIds(attest.actorSetSnapshot), identity.actorIds);
       const preparers = await tx.operatingTakeoverCommandReceipt.findMany({ where: { manifestVersionId: manifest.id, action: { in: ["manifest.create", "manifest.inactive_applied"] } } });
       for (const preparer of preparers) assertClearingActorsDisjoint(jsonActorIds(preparer.actorSetSnapshot), identity.actorIds);
@@ -199,13 +199,13 @@ export class OperatingTakeoverCoordinatorService {
           legacySource.sourceSnapshot.deductionCategory !== (authority.category === "assigned_management_salary" ? "management_fee" : "deposit") ||
           legacySource.sourceSnapshot.effectDirection !== "increase"
         )) {
-          throw new ConflictException("legacy 来源与服务端权威身份、类别或方向不一致，必须失败关闭");
+          throw new ConflictException("历史来源记录与系统权威档案、类别或收支方向不一致，请先核对");
         }
         const existing = await tx.operatingTakeoverLegacySourceBridge.findFirst({ where: { projectId: manifest.projectId, sourceType: row.sourceType, sourceBusinessId: row.sourceBusinessId, sourceVersion: row.sourceVersion } });
         if (existing && (
           existing.sourceFingerprint !== row.sourceFingerprint ||
           existing.targetFingerprint !== fingerprint({ targetKind: existing.targetKind, targetRef: existing.targetRef, sourceFingerprint: row.sourceFingerprint })
-        )) throw new ConflictException("legacy source 或目标指纹变化，整批拒绝写入");
+        )) throw new ConflictException("历史来源或目标记录已发生变化，整批拒绝入账，请重新核对");
         if (existing) {
           lines.push(row);
           targetRefs.set(row.id, { targetKind: existing.targetKind, targetRef: existing.targetRef, decision: "LINK" });
@@ -216,7 +216,7 @@ export class OperatingTakeoverCoordinatorService {
         let targetRef = row.id;
         let decision = row.mappingDecision;
         if (row.mappingDecision === "FORMAL") {
-          if (!authority) throw new ConflictException("正式 mapping 缺少服务端权威快照");
+          if (!authority) throw new ConflictException("正式映射记录缺少系统权威来源信息");
           let existingOperatingFactId: string | undefined;
           if (legacySource) {
             let legacyFact = await tx.operatingFact.findUnique({
@@ -234,7 +234,7 @@ export class OperatingTakeoverCoordinatorService {
                 include: { clearingImpactLinks: true }
               });
             }
-            if (!legacyFact) throw new ConflictException("已确认 legacy 来源尚未形成正式经营事实，必须失败关闭");
+            if (!legacyFact) throw new ConflictException("已确认的历史来源尚未形成正式经营记录，无法继续衔接");
             if (
               legacyFact.projectId !== manifest.projectId ||
               legacyFact.sourceType !== legacySource.sourceType ||
@@ -247,11 +247,11 @@ export class OperatingTakeoverCoordinatorService {
               legacyFact.affiliateAssignmentId !== authority.constructionEnterpriseAssignmentId ||
               legacyFact.affiliateBusinessPartyVersionId !== legacySource.sourceSnapshot.affiliateBusinessPartyVersionId
             ) {
-              throw new ConflictException("既有 legacy 经营事实与权威清算来源不一致，必须失败关闭");
+              throw new ConflictException("历史经营记录与清算权威来源不一致，无法继续衔接");
             }
             if (legacyFact.clearingImpactLinks.length) {
               const linkedEventVersionIds = new Set(legacyFact.clearingImpactLinks.map((link) => link.eventVersionId));
-              if (linkedEventVersionIds.size !== 1) throw new ConflictException("legacy 来源已有多条清分影响链，必须失败关闭");
+              if (linkedEventVersionIds.size !== 1) throw new ConflictException("历史来源已关联多条清分流水，无法自动衔接，请先人工核对");
               const legacyLink = await tx.clearingImpactLink.findUnique({
                 where: { id: legacyFact.clearingImpactLinks[0]!.id },
                 include: { eventVersion: { include: { clearingEvent: true, confirmation: true } }, operatingImpact: true }
@@ -268,7 +268,7 @@ export class OperatingTakeoverCoordinatorService {
                 legacyLink.eventVersion.amountCents !== legacyFact.amountCents ||
                 legacyLink.operatingImpact.amountCents !== legacyLink.amountCents
               ) {
-                throw new ConflictException("legacy 来源已有不完整或不一致的正式清分影响链，必须失败关闭");
+                throw new ConflictException("历史来源关联的正式清分流水不完整或不一致，请先人工核对");
               }
               const linkedCase = await tx.clearingCase.findUnique({ where: { id: legacyLink.eventVersion.clearingCaseId } });
               if (
@@ -280,7 +280,7 @@ export class OperatingTakeoverCoordinatorService {
                 linkedCase.authorityVersionId !== authority.authorityVersionId ||
                 linkedCase.authoritySnapshotRef !== authority.authoritySnapshotRef
               ) {
-                throw new ConflictException("legacy 来源已关联其他清分权威事项，必须失败关闭");
+                throw new ConflictException("历史来源已关联其他清分事项，无法重复衔接");
               }
               targetKind = "clearing_event_version";
               targetRef = legacyLink.eventVersionId;
@@ -327,7 +327,7 @@ export class OperatingTakeoverCoordinatorService {
           await tx.operatingTakeoverLegacySourceBridge.create({ data: { id: cryptoRandomId(), projectId: manifest.projectId, rowMappingId: row.id, sourceType: row.sourceType, sourceBusinessId: row.sourceBusinessId, sourceVersion: row.sourceVersion, sourceFingerprint: row.sourceFingerprint, targetKind, targetRef, targetFingerprint: fingerprint({ targetKind, targetRef, sourceFingerprint: row.sourceFingerprint }), mappingDecision: decision, createdByUserId: identity.actualUserId } });
         } catch (error) {
           if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
-            throw new ConflictException("legacy 来源或正式目标已被其他接管事务占用，必须失败关闭");
+            throw new ConflictException("历史来源或目标记录已被其他接管批次占用，请刷新后核对");
           }
           throw error;
         }
@@ -346,7 +346,7 @@ export class OperatingTakeoverCoordinatorService {
     return this.serializable(async (tx) => {
       const manifest = await this.loadAndRevalidate(tx, projectId, manifestId, identity, "clearing.confirm");
       const activation = await tx.operatingTakeoverCommandReceipt.findUnique({ where: { id: input.activationReceiptId }, include: { lines: true } });
-      if (!activation || activation.manifestVersionId !== manifest.id || activation.action !== "manifest.activate" || activation.status !== "activated") throw new ConflictException("激活回执不存在或不属于当前 manifest");
+      if (!activation || activation.manifestVersionId !== manifest.id || activation.action !== "manifest.activate" || activation.status !== "activated") throw new ConflictException("激活回执不存在或不属于当前接管清单");
       const fp = fingerprint({ action: "manifest.compensate", manifestId, activationReceiptId: activation.id, expectedRevision: input.expectedRevision, actorIds: identity.actorIds });
       const replay = await this.replay(tx, input.idempotencyKey, fp);
       if (replay) return replay;
@@ -357,7 +357,7 @@ export class OperatingTakeoverCoordinatorService {
       for (const line of [...activation.lines].sort((left, right) => right.causalOrdinal - left.causalOrdinal)) {
         if (line.decision !== "FORMAL" || !line.targetRef) continue;
         const row = rowsById.get(line.rowMappingId);
-        if (!row) throw new ConflictException("激活回执缺少映射行，补偿必须失败关闭");
+        if (!row) throw new ConflictException("激活回执缺少对应映射明细，无法执行补偿");
         const authority = authorityFromMapping(row);
         const result = await this.clearing.planHistoricalImport(tx, {
           manifestId: manifest.id,
@@ -396,7 +396,7 @@ export class OperatingTakeoverCoordinatorService {
       const replay = await this.replay(tx, input.idempotencyKey, fp);
       if (replay) return replay;
       const activated = await tx.operatingTakeoverCommandReceipt.findFirst({ where: { manifestVersionId: manifest.id, action: "manifest.activate", status: "activated" } });
-      if (activated) throw new ConflictException("manifest 已激活，不能执行激活前 abandoned");
+      if (activated) throw new ConflictException("当前接管清单已激活，不能执行作废操作");
       const result = { manifestId: manifest.id, status, formalFactCount: 0, ledgerMutation: false };
       await this.writeReceipt(tx, manifest.projectId, manifest.id, input.idempotencyKey, `manifest.${status}`, "clearing.prepare", input.expectedRevision, identity, fp, status, result, manifest.rows);
       return result;
@@ -434,7 +434,7 @@ export class OperatingTakeoverCoordinatorService {
         normalizedRowHash: legacySource?.normalizedRowHash ?? fingerprint({ kind: row.kind, amountCents: amountCents.toString(), period: authority.periodStart?.toISOString().slice(0, 10) ?? null, businessReason: row.businessReason, evidenceRef: row.evidenceRef ?? null })
       } satisfies ConstructionEnterpriseHistoricalRow;
       const mapped = this.adapter.map({ ...serverSource, authority: authority as unknown as ResolvedClearingAuthorityForTakeover });
-      if (row.kind === "assigned_wage" && wageGroups.has(mapped.conflictGroupKey)) throw new ConflictException("同一人员或岗位同月工资在 manifest 内重复，必须整组阻断");
+      if (row.kind === "assigned_wage" && wageGroups.has(mapped.conflictGroupKey)) throw new ConflictException("同一人员或岗位同月工资在当前接管清单内重复，已整组阻断");
       if (row.kind === "assigned_wage") wageGroups.add(mapped.conflictGroupKey);
       mappings.push({
         ...mapped,
@@ -456,11 +456,11 @@ export class OperatingTakeoverCoordinatorService {
     const personKey = authority.personAuthorityKey;
     if (personKey) {
       const existing = await tx.wagePersonLine.findFirst({ where: { employeeId: personKey, projectAllocations: { some: { projectId: authority.projectId } }, statementVersion: { sourceVersion: { wageMonth: month } } }, select: { id: true } });
-      if (existing) throw new ConflictException("同人同月跨 #104/#105 工资来源冲突，必须整组阻断");
+      if (existing) throw new ConflictException("同一人员同月在多个工资来源中存在工资来源冲突，已整组阻断");
       return;
     }
     const existing = await tx.wagePersonLine.findFirst({ where: { projectAllocations: { some: { projectId: authority.projectId } }, statementVersion: { sourceVersion: { wageMonth: month } } }, select: { id: true } });
-    if (existing) throw new ConflictException("B级岗位汇总与同项目同月 #105 工资来源重叠，必须整组阻断");
+    if (existing) throw new ConflictException("B级岗位汇总工资与同项目同月实名工资来源重叠，已整组阻断");
   }
 
   private async revalidateLegacySource(tx: Tx, row: StoredMapping) {
@@ -478,32 +478,32 @@ export class OperatingTakeoverCoordinatorService {
       source.documentVersion !== row.sourceVersion ||
       source.amountCents !== row.amountCents
     ) {
-      throw new ConflictException("legacy affiliate_deduction 来源已变化、未确认或金额不一致，必须失败关闭");
+      throw new ConflictException("历史施工企业扣款来源已变化、未确认或金额不一致，请刷新后核对");
     }
     const resolved = resolveAffiliateDeductionSource(source);
     if (resolved.sourceFingerprint !== row.sourceFingerprint || resolved.normalizedRowHash !== row.normalizedRowHash) {
-      throw new ConflictException("legacy affiliate_deduction 来源指纹漂移，必须失败关闭");
+      throw new ConflictException("历史施工企业扣款来源数据已发生变化，请刷新后重新核对");
     }
     return resolved;
   }
 
   private async loadAndRevalidate(tx: Tx, projectId: string, manifestId: string, identity: TakeoverIdentity, action: BusinessAction) {
     const manifest = await tx.operatingTakeoverManifestVersion.findUnique({ where: { id: manifestId }, include: { rows: { orderBy: { rowNo: "asc" } } } });
-    if (!manifest) throw new NotFoundException("接管 manifest 不存在");
-    if (manifest.projectId !== projectId) throw new NotFoundException("接管 manifest 不属于当前项目");
+    if (!manifest) throw new NotFoundException("历史接管清单不存在");
+    if (manifest.projectId !== projectId) throw new NotFoundException("历史接管清单不属于当前项目");
     const refreshed = await this.resolveIdentity(identity.actualUserId, identity.delegatorUserId ?? undefined, action, manifestId, manifest.projectId);
     if (refreshed.actorIds.join("|") !== identity.actorIds.join("|") || refreshed.roles.join("|") !== identity.roles.join("|")) {
-      throw new ConflictException("权限或委托在接管事务内发生变化，必须失败关闭");
+      throw new ConflictException("操作权限或委托授权在办理过程中发生变化，请刷新后重试");
     }
-    if (!/^[0-9a-f]{64}$/i.test(manifest.permissionSnapshotFingerprint)) throw new ConflictException("manifest 权限快照损坏，必须失败关闭");
+    if (!/^[0-9a-f]{64}$/i.test(manifest.permissionSnapshotFingerprint)) throw new ConflictException("历史接管清单的权限记录异常，请刷新后重试");
     for (const row of manifest.rows) {
       if (row.mappingDecision !== "FORMAL") continue;
       const authority = authorityFromMapping(row);
       const current = await this.authorities.revalidateResolvedAuthority(tx, authority);
-      if (current.authorityFingerprint !== row.authorityFingerprint || current.governedSubjectKey !== row.governedSubjectKey || current.authoritativeGrossCapCents !== row.authoritativeGrossCapCents) throw new ConflictException("manifest authority read-set 已变化，必须失败关闭");
+      if (current.authorityFingerprint !== row.authorityFingerprint || current.governedSubjectKey !== row.governedSubjectKey || current.authoritativeGrossCapCents !== row.authoritativeGrossCapCents) throw new ConflictException("历史接管清单关联的权威数据已发生变化，请重新生成后再提交");
     }
     const readSet = fingerprint(manifest.rows.map((row) => ({ mappingFingerprint: row.mappingFingerprint, authorityFingerprint: row.authorityFingerprint, sourceFingerprint: row.sourceFingerprint })));
-    if (readSet !== manifest.readSetFingerprint) throw new ConflictException("manifest read-set 指纹已变化，必须失败关闭");
+    if (readSet !== manifest.readSetFingerprint) throw new ConflictException("历史接管清单的数据校验内容已发生变化，请重新核对后再提交");
     return manifest;
   }
 
@@ -519,7 +519,7 @@ export class OperatingTakeoverCoordinatorService {
   private async replay(tx: Tx, idempotencyKey: string, fp: string) {
     const receipt = await tx.operatingTakeoverCommandReceipt.findUnique({ where: { idempotencyKey } });
     if (!receipt) return null;
-    if (receipt.fingerprint !== fp) throw new ConflictException("同一幂等键不能用于不同接管请求");
+    if (receipt.fingerprint !== fp) throw new ConflictException("该操作编号已用于其他接管请求，请刷新页面后重新提交");
     return receipt.resultSnapshot;
   }
 
@@ -543,19 +543,19 @@ export class OperatingTakeoverCoordinatorService {
 }
 
 function authorityFromMapping(row: StoredMapping): ResolvedAffiliateClearingAuthority {
-  if (!row.authorityCategory || !row.authoritySnapshotRef || !row.authorityFingerprint || !row.authorityVersionId || !row.sourceDiscriminator || !row.governedSubjectKey || !row.coverageKind || !row.coverageKey || row.authoritativeGrossCapCents === null || !row.currencyCode) throw new ConflictException("manifest 缺少完整服务端权威快照");
+  if (!row.authorityCategory || !row.authoritySnapshotRef || !row.authorityFingerprint || !row.authorityVersionId || !row.sourceDiscriminator || !row.governedSubjectKey || !row.coverageKind || !row.coverageKey || row.authoritativeGrossCapCents === null || !row.currencyCode) throw new ConflictException("历史接管清单缺少完整的系统权威来源信息");
   if (
     (row.authorityCategory === "assigned_management_salary" && row.sourceDiscriminator !== "construction_enterprise_assigned_wage") ||
     (row.authorityCategory === "deposit" && row.sourceDiscriminator !== "construction_enterprise_guarantee") ||
     !["assigned_management_salary", "deposit"].includes(row.authorityCategory)
   ) {
-    throw new ConflictException("manifest 权威类别与来源判别器不一致");
+    throw new ConflictException("历史接管清单的权威类别与来源类型不一致");
   }
   if (row.authorityCategory === "assigned_management_salary" && (!row.authorityLineId || !row.authorityLineFingerprint)) {
-    throw new ConflictException("manifest 工资权威缺少不可变行坐标或指纹");
+    throw new ConflictException("历史接管清单的工资明细缺少完整的校验信息");
   }
   if (row.authorityCategory === "deposit" && !row.obligationId) {
-    throw new ConflictException("manifest 保证金权威缺少 obligation 坐标");
+    throw new ConflictException("历史接管清单的保证金记录缺少对应的义务关联信息");
   }
   return {
     projectId: row.projectId,

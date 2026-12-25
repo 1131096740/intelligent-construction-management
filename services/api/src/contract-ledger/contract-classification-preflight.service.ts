@@ -126,7 +126,7 @@ export class ContractClassificationPreflightService {
    ];
    const present=new Set(facts.map(f=>`${f.sourceType}:${f.sourceBusinessId}`));
    const unprojectedFormalSources=formalSources.filter(f=>!present.has(`${f.type}:${f.id}`)).length;
-   return {...(hasV2?{numericProtocolVersion:2 as const}:{}),projectId,readAt:new Date().toISOString(),readOnly:true,unprojectedFormalSources,checkedFacts:facts.length,unclassifiedExternalDocuments:unclassified,pendingEconomicReviews:unsettledReviews,differences,notice:"只读预检，不改历史数据、不生成经营记录。相同来源重新汇总也不等于完成历史更正；正式转换与部署须单独确认。"};
+   return {...(hasV2?{numericProtocolVersion:2 as const}:{}),projectId,readAt:new Date().toISOString(),readOnly:true,unprojectedFormalSources,checkedFacts:facts.length,unclassifiedExternalDocuments:unclassified,pendingEconomicReviews:unsettledReviews,differences,notice:"当前为只读预检，不改历史数据、不生成经营记录。相同来源重新汇总也不等同于完成历史更正，正式确认入账前须单独确认。"};
   },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead,timeout:60000});
  }
 }

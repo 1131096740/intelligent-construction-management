@@ -122,6 +122,13 @@ describe("Issue #504：侧栏截断、审批单 PDF 按钮与并签待办短信�
       /\.approval-progress__map--row\s+\.approval-progress__nodes--parallel\s*>\s*li\s*\{[^}]*align-content:\s*start;/s
     );
     expect(panel).toContain("only-on-error");
+    // 方案 B：不再渲染误导性的「此历史节点未保存人员名单」旧技术提示文案
+    expect(panel).not.toContain("此历史节点未保存人员名单");
+    expect(panel).not.toContain("以上为当前岗位人员；实际处理人以处理记录为准");
+    // 退回节点具备独立警示边框与状态胶囊样式（与已驳回并存、不退化为灰态）
+    expect(panel).toMatch(/li\[data-status="已退回"\]\s*\{[^}]*border-color:\s*var\(--jg-color-warning\);/s);
+    expect(panel).toMatch(/\[data-status="已退回"\]\s+\.approval-progress__node-status\s*\{[^}]*color:/s);
+    expect(panel).toMatch(/li\[data-status="已退回"\]\s+\.approval-progress__node-status\s*\{[^}]*background:\s*var\(--jg-color-bg-warning-soft\);/s);
 
     const smsPanel = readSrc("components/DutySmsStatusPanel.vue");
     expect(smsPanel).toContain("onlyOnError?: boolean");
@@ -230,7 +237,20 @@ describe("Issue #504：侧栏截断、审批单 PDF 按钮与并签待办短信�
     await flush();
     expect(retryDutySms).toHaveBeenCalledTimes(1);
     expect(findNodes(failedRoot, (item) => item.tag === "section")).toHaveLength(1);
-    expect(collectText(failedRoot)).toContain("供应商已受理，送达待确认");
+    expect(collectText(failedRoot)).toContain("短信已发出，待对方接收确认");
+
+    // 3. 手动刷新短信状态失败时保留原状态并给出友好提示，不静默隐藏面板
+    fetchDutySms.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    const refreshButton = findNodes(
+      failedRoot,
+      (item) => item.tag === "button" && collectText(item).includes("刷新短信状态")
+    )[0];
+    expect(refreshButton).toBeDefined();
+    (refreshButton.props.onClick as () => void)();
+    await flush();
+    expect(findNodes(failedRoot, (item) => item.tag === "section")).toHaveLength(1);
+    expect(collectText(failedRoot)).toContain("短信已发出，待对方接收确认");
+    expect(collectText(failedRoot)).toContain("网络连接失败，请检查网络后重试。");
     failedApp.unmount();
   });
 
@@ -941,5 +961,74 @@ describe("Issue #504：侧栏截断、审批单 PDF 按钮与并签待办短信�
     expect(errorAlerts).toHaveLength(1);
     expect(collectText(errorAlerts[0])).toContain("审批服务内部异常");
     instanceServerErr.app.unmount();
+
+    // 9. 即使后端节点返回 legacyRoster=true，前端也不展示误导性旧技术文案
+    fetchApprovalProgress.mockResolvedValueOnce({
+      ...baseFlow,
+      id: "inst-legacy-roster",
+      nodes: [
+        {
+          name: "财务主管审批",
+          mode: "或签",
+          status: "处理中",
+          participants: [{ id: "u-fin", name: "桂主管" }],
+          pending: [{ id: "u-fin", name: "桂主管" }],
+          legacyRoster: true
+        }
+      ]
+    });
+    const legacyRosterMount = await mountWithProps({ instanceId: "inst-legacy-roster" });
+    const legacyText = collectText(legacyRosterMount.root);
+    expect(legacyText).toContain("财务主管审批");
+    expect(legacyText).toContain("桂主管");
+    expect(legacyText).not.toContain("此历史节点未保存人员名单");
+    expect(legacyText).not.toContain("以上为当前岗位人员");
+    legacyRosterMount.app.unmount();
+
+    // 10. 已结束串行流程不显示「当前：」前缀，未知英文审批动作兜底「流程处理」，非法时间不显示 Invalid Date
+    fetchApprovalProgress.mockResolvedValueOnce({
+      ...baseFlow,
+      id: "inst-finished-serial",
+      status: "approved",
+      currentNodeName: "审批已通过",
+      createdAt: "not-a-valid-date",
+      pendingRecipients: [],
+      history: [
+        {
+          id: "h-transfer",
+          action: "transfer_approval",
+          actor: { id: "u-1", name: "张经理" },
+          comment: "转交复核",
+          createdAt: "invalid-date"
+        },
+        {
+          id: "h-unknown",
+          action: "CUSTOM_SYSTEM_STEP",
+          actor: { id: "u-2", name: "李主管" },
+          comment: null,
+          createdAt: "2026-12-20T08:00:00.000Z"
+        }
+      ],
+      nodes: [
+        {
+          name: "财务主管审批",
+          mode: "或签",
+          status: "已通过",
+          participants: [{ id: "u-fin", name: "桂主管" }],
+          pending: [],
+          signatures: [{ id: "u-fin", name: "桂主管", signedAt: "bad-time" }],
+          legacyRoster: false
+        }
+      ]
+    });
+    const finishedMount = await mountWithProps({ instanceId: "inst-finished-serial" });
+    const finishedText = collectText(finishedMount.root);
+    expect(finishedText).toContain("审批已通过");
+    expect(finishedText).not.toContain("当前：审批已通过");
+    expect(finishedText).toContain("转办审批");
+    expect(finishedText).toContain("流程处理");
+    expect(finishedText).not.toContain("CUSTOM_SYSTEM_STEP");
+    expect(finishedText).not.toContain("Invalid Date");
+    finishedMount.app.unmount();
   });
 });

@@ -542,7 +542,7 @@ export class OperatingTakeoverService {
     const result = await withSerializableRetry(this.prisma, async (tx) => {
       const idempotent = await tx.operatingTakeoverConfirmation.findUnique({ where: { idempotencyKey: input.idempotencyKey } });
       if (idempotent) {
-        if (idempotent.batchId !== batchId) throw new ConflictException("确认幂等键已用于其他接管批次");
+        if (idempotent.batchId !== batchId) throw new ConflictException("该确认编号已用于其他接管批次，请刷新页面后重试");
         return idempotent;
       }
       const batch = await tx.operatingTakeoverBatch.findFirst({ where: { id: batchId, projectId }, include: { rows: { orderBy: [{ rowNo: "asc" }, { id: "asc" }] } } });
@@ -570,7 +570,7 @@ export class OperatingTakeoverService {
     const result = await withSerializableRetry(this.prisma, async (tx) => {
       const existingActivation = await tx.operatingTakeoverActivation.findUnique({ where: { idempotencyKey } });
       if (existingActivation) {
-        if (existingActivation.batchId !== batchId) throw new ConflictException("激活幂等键已用于其他接管批次");
+        if (existingActivation.batchId !== batchId) throw new ConflictException("该激活编号已用于其他接管批次，请刷新页面后重试");
         return existingActivation;
       }
       const batch = await tx.operatingTakeoverBatch.findFirst({
@@ -664,7 +664,7 @@ export class OperatingTakeoverService {
         throw new ConflictException("批次已激活，不可撤回");
       }
       if (batch.status !== "under_review") {
-        throw new ConflictException("仅待复核（under_review）状态的接管批次可以撤回至草稿");
+        throw new ConflictException("仅待复核状态的接管批次可以撤回至草稿");
       }
       if (batch.confirmations.length > 0) {
         throw new ConflictException("已有专业确认记录，不可撤回");

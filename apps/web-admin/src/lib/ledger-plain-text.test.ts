@@ -18,6 +18,11 @@ describe("ledger-plain-text", () => {
       expect(label).not.toMatch(/[a-z_]/u);
       expect(formatLedgerRoleLabel(roleKey)).toBe(label);
     }
+    expect(LEDGER_ROLE_LABELS.engineering_foreman).toBe("施工员");
+    expect(LEDGER_ROLE_LABELS.engineering_tech).toBe("技术负责人");
+    expect(LEDGER_ROLE_LABELS.engineering_director).not.toBe(
+      LEDGER_ROLE_LABELS.engineering_department_director
+    );
   });
 
   it("replaces raw English role keys in single and compound strings", () => {
@@ -26,6 +31,9 @@ describe("ledger-plain-text", () => {
     expect(
       sanitizeLedgerDisplayText("engineering_department_director、comprehensive_director")
     ).toBe("工程部主管、综合部主管");
+    expect(sanitizeLedgerDisplayText("engineering_foreman / engineering_tech")).toBe(
+      "施工员 / 技术负责人"
+    );
     expect(sanitizeLedgerDisplayText("budget_staff / material_staff / finance_accountant")).toBe(
       "预算专员 / 材料专员 / 会计"
     );
@@ -66,6 +74,11 @@ describe("ledger-plain-text", () => {
     expect(formatLedgerStatusToken("vat_general")).toBe("增值税普通发票");
     expect(formatLedgerStatusToken("payment.execution.record", "处理中")).toBe("处理中");
     expect(formatLedgerStatusToken("unknown_raw_status", "处理中")).toBe("处理中");
+    expect(formatLedgerStatusToken("UNKNOWN_RAW_STATUS", "处理中")).toBe("处理中");
+    expect(formatLedgerStatusToken("pendingReviewV2", "处理中")).toBe("处理中");
+    expect(formatLedgerStatusToken("UnknownRawStatus", "处理中")).toBe("处理中");
+    expect(formatLedgerStatusToken("Q235B", "处理中")).toBe("Q235B");
+    expect(formatLedgerStatusToken("M12X50", "处理中")).toBe("M12X50");
     expect(formatLedgerStatusToken("unknown_raw_status")).toBe("—");
     expect(formatLedgerStatusToken(null)).toBe("—");
   });

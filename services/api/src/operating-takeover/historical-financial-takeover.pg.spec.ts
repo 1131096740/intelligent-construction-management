@@ -484,7 +484,7 @@ describePostgres("POL-224 historical financial takeover PostgreSQL 16 boundary",
       idempotencyKey: randomUUID(),
       expectedRevision: 1,
       manifestFingerprint: "e".repeat(64)
-    })).rejects.toThrow("manifest fingerprint 已漂移");
+    })).rejects.toThrow("预演校验清单内容已发生变化");
 
     const row = await prisma.historicalFinancialTakeoverRowMapping.findFirstOrThrow({ where: { batchId: prepared.batchId } });
     await expect(prisma.historicalFinancialTakeoverRowMapping.update({
@@ -522,7 +522,7 @@ describePostgres("POL-224 historical financial takeover PostgreSQL 16 boundary",
       idempotencyKey: randomUUID(),
       expectedRevision: 1,
       manifestFingerprint: prepared.manifestFingerprint
-    })).rejects.toThrow("权威 read-set 已漂移");
+    })).rejects.toThrow("关联的系统数据已发生变化");
 
     const batchCount = await prisma.historicalFinancialTakeoverBatch.count();
     await expect(service.prepare(PROJECT_ID, PREPARER_ID, {
@@ -569,7 +569,7 @@ describePostgres("POL-224 historical financial takeover PostgreSQL 16 boundary",
           }
         }
       ]
-    })).rejects.toThrow("duplicate group 存在关键冲突");
+    })).rejects.toThrow("存在重复冲突，已整组阻断");
     await expect(prisma.historicalFinancialTakeoverBatch.count()).resolves.toBe(batchCount);
   });
 

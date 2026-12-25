@@ -15,6 +15,7 @@ import {
   ACTION_REQUIRED_ROLES,
   PROJECT_FUND_DISPUTE_TRANSITION_ACTIONS,
   PROJECT_FUND_DISPUTE_SOURCE_TYPE,
+  ROLE_LABELS,
   canPerform,
   resolveEffectiveRoleKeys,
   type BusinessAction,
@@ -1556,7 +1557,8 @@ export class ProjectFundDisputeService {
     }
     const roles = resolveEffectiveRoleKeys(globalRoles, projectRoles);
     if (!canPerform(action, roles)) {
-      throw new ForbiddenException(`当前账号缺少争议资金动作权限：${ACTION_REQUIRED_ROLES[action].join("、")}`);
+      const roleLabels = ACTION_REQUIRED_ROLES[action].map((role) => ROLE_LABELS[role] ?? role);
+      throw new ForbiddenException(`当前账号缺少争议资金动作权限（需具备岗位：${roleLabels.join("、")}）`);
     }
     return roles;
   }

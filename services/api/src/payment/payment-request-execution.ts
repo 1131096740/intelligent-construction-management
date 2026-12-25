@@ -44,6 +44,7 @@ import {
   ForbiddenException,
   GoneException,
   HttpException,
+  NotFoundException,
   ServiceUnavailableException
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
@@ -274,10 +275,10 @@ export async function executePayment(
   registered?: RecordRegisteredPaymentExecutionDto
 ) {
   if (!deps.prisma) {
-    throw new Error("付款实付登记服务暂不可用，请稍后重试或联系管理员");
+    throw new ServiceUnavailableException("付款实付登记服务暂不可用，请稍后重试或联系管理员");
   }
   if (!registered && (!deps.files || !deps.projectFunding)) {
-    throw new Error("付款实付登记依赖服务暂不可用，请稍后重试或联系管理员");
+    throw new ServiceUnavailableException("付款实付登记依赖服务暂不可用，请稍后重试或联系管理员");
   }
 
   const amountCents = positiveMoneyCents(input.amountCents, "实付金额必须大于 0");
@@ -296,7 +297,7 @@ export async function executePayment(
     );
   }
   if (observationSelectionRef && !deps.sharedAllocations) {
-    throw new Error("付款执行共享分配服务暂不可用，请稍后重试");
+    throw new ServiceUnavailableException("付款执行共享分配服务暂不可用，请稍后重试");
   }
   const wageBindingTotalCents = wagePayableBindings.reduce(
     (total, binding) => total + binding.amountCents,
@@ -336,11 +337,11 @@ export async function executePayment(
     ? null
     : rawVoucherFileId || null;
   if (!registered && cashPaidCents > 0n && !voucherFileId) {
-    throw new Error("登记实付必须上传付款凭证");
+    throw new BadRequestException("登记实付必须上传付款凭证");
   }
 
   if (!input.confirmationPassword?.trim()) {
-    throw new Error("登记实付需要当前登录密码确认");
+    throw new BadRequestException("登记实付需要当前登录密码确认");
   }
 
   let paidAt: Date;
@@ -348,7 +349,7 @@ export async function executePayment(
   catch (error) { throw new BadRequestException(error instanceof Error ? error.message : "实付日期格式不正确，请核对实际日期"); }
 
   if (!deps.auth) {
-    throw new Error("登记实付确认服务暂不可用，请稍后重试或联系管理员");
+    throw new ServiceUnavailableException("登记实付确认服务暂不可用，请稍后重试或联系管理员");
   }
 
   const files = deps.files;
@@ -389,7 +390,7 @@ export async function executePayment(
         }
       });
       if (prePayment === null) {
-        throw new Error("未找到付款申请，请刷新付款台账后重试");
+        throw new NotFoundException("未找到付款申请，请刷新付款台账后重试");
       }
       if (prePayment) {
         const preCheckDirectorProxyReason =
@@ -440,7 +441,7 @@ export async function executePayment(
           typeof prePayment.status === "string" &&
           !(registered ? ["approved_pending_payment", "partially_paid", "paid"] : ["approved_pending_payment", "partially_paid"]).includes(prePayment.status)
         ) {
-          throw new Error(paymentExecutionBlockedMessage(prePayment.status));
+          throw new ConflictException(paymentExecutionBlockedMessage(prePayment.status));
         }
       }
     }
@@ -548,7 +549,7 @@ export async function executePayment(
         }
       });
       if (!fundingScope) {
-        throw new Error("未找到付款申请，请刷新付款台账后重试");
+        throw new NotFoundException("未找到付款申请，请刷新付款台账后重试");
       }
       if (!registered && cashPaidCents > 0n) {
         await projectFunding!.lockFundingContext(tx, fundingScope.projectId);
@@ -557,7 +558,7 @@ export async function executePayment(
       const payment = await lockPaymentRequestForUpdate(tx, paymentId);
 
       if (!payment) {
-        throw new Error("未找到付款申请，请刷新付款台账后重试");
+        throw new NotFoundException("未找到付款申请，请刷新付款台账后重试");
       }
       if (
         fundingScope.id !== payment.id ||
@@ -643,7 +644,7 @@ export async function executePayment(
         throw new ConflictException("原付款申请的未付金额已撤回");
       }
       if (!["approved_pending_payment", "partially_paid"].includes(payment.status)) {
-        throw new Error(paymentExecutionBlockedMessage(payment.status));
+        throw new ConflictException(paymentExecutionBlockedMessage(payment.status));
       }
       const textAgreementPayment = payment.contractDueBasis === PAYMENT_TEXT_AGREEMENT_BASIS;
       if ((registered || textAgreementPayment) && !(await currentRegisteredPaymentApproval(tx, payment.id))) {
@@ -678,8 +679,7 @@ export async function executePayment(
       const remainingAmountCents = approvedAmountCents - payment.paidAmountCents;
       if (amountCents > remainingAmountCents) {
         const message = `实付金额超过付款申请剩余可实付金额，当前最多可实付 ${formatYuan(remainingAmountCents > 0n ? remainingAmountCents : 0n)} 元`;
-        if (registered) throw new BadRequestException(message);
-        throw new Error(message);
+        throw new BadRequestException(message);
       }
 
       if (payment.sourceType === "signed_settlement") {
@@ -723,10 +723,10 @@ export async function executePayment(
         });
 
         if (!settlement) {
-          throw new Error("未找到关联结算，请先核对结算归档记录");
+          throw new NotFoundException("未找到关联结算，请先核对结算归档记录");
         }
         if (!canCreatePaymentFromSettlementStatus(settlement.status as SettlementStatus)) {
-          throw new Error(
+          throw new ConflictException(
             "当前结算不是已归档可付款状态，不能登记实付；请先核对结算归档或更正记录"
           );
         }
@@ -747,7 +747,7 @@ export async function executePayment(
           proxyPaidCents -
           contractDueAllocatedCents;
         if (amountCents > settlementExecutionRemainingCents) {
-          throw new Error(
+          throw new BadRequestException(
             `实付金额超过结算剩余可付金额，当前最多可实付 ${formatYuan(
               settlementExecutionRemainingCents > 0n
                 ? settlementExecutionRemainingCents

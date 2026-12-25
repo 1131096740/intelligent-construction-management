@@ -22,6 +22,9 @@ import {
   planBankFeeSourceAllocations,
   planContractPaymentOutboundLoanOffsetSlices,
   PRIMARY_COST_CATEGORY_CODES,
+  ROLE_KEYS,
+  ROLE_LABELS,
+  roleLabel,
   projectContributorRollingPrincipal,
   projectOutboundLoanRollingLedger
 } from "./index";
@@ -103,5 +106,11 @@ describe("shared-domain public entry", () => {
     expect(isSettlementRequiredContract("other", "settlement_required")).toBe(true);
     expect(normalizeContractTypeKey("general_settlement")).toBe("other");
     expect(canonicalContractTypeLabel("general_direct_payment")).toBe("直接付款合同");
+  });
+
+  it("exports canonical ROLE_LABELS and roleLabel from the public package entry", () => {
+    expect(Object.keys(ROLE_LABELS)).toHaveLength(ROLE_KEYS.length);
+    expect(roleLabel("engineering_foreman")).toBe("施工员");
+    expect(roleLabel("engineering_tech")).toBe("技术负责人");
   });
 });

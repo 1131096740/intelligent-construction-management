@@ -766,10 +766,11 @@ describe("legacy spot procurement V1 unlock (#679)", () => {
     expect(spotDetailSource).toMatch(/<template #actions>[\s\S]*?<ApprovalDocumentDownload[\s\S]*?business-type="spot_procurement_version"/u);
     expect(paymentDetailSource).toMatch(/<template #actions>[\s\S]*?<ApprovalDocumentDownload[\s\S]*?business-type="spot_procurement_payment"/u);
 
-    // 直付弹窗下线经办人垫付报回选项并提示 5 岗多人审批
+    // 直付弹窗下线经办人垫付报回选项并提示真实 5 岗串行审批顺序
     expect(directDialogSource).not.toContain('<t-radio value="handler_reimbursement">');
     expect(directDialogSource).toContain("自己垫钱或用备用金采购请走员工垫付报销");
-    expect(directDialogSource).toContain("5 岗多人审批");
+    expect(directDialogSource).toContain("项目经理 → 物资部主管 → 综合部主管 → 财务主管 → 董事长/总经理（任一人审批）");
+    expect(directDialogSource).not.toContain("5 岗多人审批");
 
     // 零采详情页: 项目名称跨列、无空 action-buttons 行、已通过不显示草稿提示、占用汇总与 .jg-table-region
     expect(spotDetailSource).toContain('v-if="hasOverviewPostApprovalActions"');

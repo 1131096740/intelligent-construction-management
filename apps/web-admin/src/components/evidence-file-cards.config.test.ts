@@ -33,8 +33,26 @@ describe("evidence file card view helpers", () => {
       statusTheme: "warning",
       downloadText: "暂不可下载",
       downloadTheme: "warning",
-      auditHint: "按权限免密在线预览/下载，自动签发短时链接并记录审计",
+      auditHint: "点击可在线预览或下载，系统会自动留存操作记录",
       disabledReason: "归档确认后开放下载"
     });
+  });
+
+  it("maps negative statuses to danger or default instead of green success", () => {
+    expect(toEvidenceFileCardView({ statusLabel: "已作废", canDownload: false }).statusTheme).toBe(
+      "danger"
+    );
+    expect(toEvidenceFileCardView({ statusLabel: "已驳回", canDownload: false }).statusTheme).toBe(
+      "danger"
+    );
+    expect(toEvidenceFileCardView({ statusLabel: "上传失败", canDownload: false }).statusTheme).toBe(
+      "danger"
+    );
+    expect(toEvidenceFileCardView({ statusLabel: "已撤回", canDownload: false }).statusTheme).toBe(
+      "default"
+    );
+    expect(toEvidenceFileCardView({ statusLabel: "已失效", canDownload: false }).statusTheme).toBe(
+      "default"
+    );
   });
 });

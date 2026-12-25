@@ -231,9 +231,9 @@ function optionalApprovalIdentity(value: string | null | undefined): string | nu
 }
 
 function requiredUuid(value: string): string {
-  const normalized = requiredText(value, "幂等键不能为空");
+  const normalized = requiredText(value, "提交防重编号不能为空");
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(normalized)) {
-    throw new BadRequestException("幂等键必须是 UUIDv4");
+    throw new BadRequestException("提交防重编号格式无效，请刷新页面后重试");
   }
   return normalized.toLowerCase();
 }
@@ -809,7 +809,7 @@ export class FundMovementService {
       });
       if (existing) {
         if (existing.payloadFingerprint !== payloadFingerprint) {
-          throw new ConflictException("幂等键已用于不同资金移动载荷");
+          throw new ConflictException("该操作编号已用于其他资金调拨请求，请刷新页面后重新提交");
         }
         return existing.responseSnapshot;
       }
@@ -1012,7 +1012,7 @@ export class FundMovementService {
           ? "project_internal_receivable"
           : input.kind;
         const sourceInput = input.legs.find((leg) => leg.role === "source");
-        if (!sourceInput) throw new ConflictException("资金移动来源腿缺失");
+        if (!sourceInput) throw new ConflictException("资金调拨缺少转出方信息");
         const relationship = await tx.fundMovementRelationshipEntry.create({
           data: {
             id: randomUUID(),
@@ -1182,7 +1182,7 @@ export class FundMovementService {
         select: { payloadFingerprint: true, responseSnapshot: true }
       });
       if (existing) {
-        if (existing.payloadFingerprint !== payloadFingerprint) throw new ConflictException("幂等键已用于不同资金移动载荷");
+        if (existing.payloadFingerprint !== payloadFingerprint) throw new ConflictException("该操作编号已用于其他资金调拨请求，请刷新页面后重新提交");
         return existing.responseSnapshot;
       }
       if (movement.revision !== input.expectedRevision || movement.status !== "draft") {
@@ -1275,7 +1275,7 @@ export class FundMovementService {
       });
       if (existing) {
         if (existing.payloadFingerprint !== payloadFingerprint) {
-          throw new ConflictException("幂等键已用于不同资金移动载荷");
+          throw new ConflictException("该操作编号已用于其他资金调拨请求，请刷新页面后重新提交");
         }
         return existing.responseSnapshot;
       }
@@ -1356,7 +1356,7 @@ export class FundMovementService {
       });
       if (existing) {
         if (existing.payloadFingerprint !== payloadFingerprint) {
-          throw new ConflictException("幂等键已用于不同资金移动载荷");
+          throw new ConflictException("该操作编号已用于其他资金调拨请求，请刷新页面后重新提交");
         }
         return existing.responseSnapshot;
       }
@@ -1443,7 +1443,7 @@ export class FundMovementService {
         select: { payloadFingerprint: true, responseSnapshot: true }
       });
       if (existing) {
-        if (existing.payloadFingerprint !== payloadFingerprint) throw new ConflictException("幂等键已用于不同资金移动载荷");
+        if (existing.payloadFingerprint !== payloadFingerprint) throw new ConflictException("该操作编号已用于其他资金调拨请求，请刷新页面后重新提交");
         return existing.responseSnapshot;
       }
       const transactionActorRoles = await this.assertGlobalFinanceDirectorInTransaction(tx, actorUserId);
@@ -3284,7 +3284,7 @@ export class FundMovementService {
         });
     const authorizationId = requiredText(
       resolved?.id,
-      "利润分配执行必须引用 #109 生效授权"
+      "利润分配执行必须关联已生效的利润分配授权"
     );
     const locked = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
       SELECT "id"
@@ -3293,7 +3293,7 @@ export class FundMovementService {
       FOR UPDATE
     `);
     if (!locked.length) {
-      throw new ConflictException("利润分配执行必须引用 #109 生效授权");
+      throw new ConflictException("利润分配执行必须关联已生效的利润分配授权");
     }
     const authorization = await tx.projectProfitDistributionAuthorization.findUnique({
       where: { id: authorizationId },
@@ -3308,7 +3308,7 @@ export class FundMovementService {
       }
     });
     if (!authorization) {
-      throw new ConflictException("利润分配执行必须引用 #109 生效授权");
+      throw new ConflictException("利润分配执行必须关联已生效的利润分配授权");
     }
     const aggregateLock = await tx.$queryRaw<Array<{ projectId: string }>>(Prisma.sql`
       SELECT "projectId"
@@ -3317,7 +3317,7 @@ export class FundMovementService {
       FOR UPDATE
     `);
     if (!aggregateLock.length) {
-      throw new ConflictException("#109 利润分配授权所属项目收口记录不存在");
+      throw new ConflictException("利润分配授权所属的项目收口记录不存在");
     }
     const [currentDistributionStage, currentProfitStage, newerImpact, changedParticipant] = await Promise.all([
       tx.projectCloseStageVersion.findFirst({
@@ -3386,11 +3386,11 @@ export class FundMovementService {
       currentProfitStage.status !== "completed"
     );
     if (newerImpact || changedParticipant) {
-      throw new ConflictException("#109 授权后项目经营事实或参与公司已变化，请重新确认利润分配");
+      throw new ConflictException("授权后项目经营事实或参与公司已变化，请重新确认利润分配");
     }
     if (canonicalScopeInvalid || temporaryInvalid || finalInvalid ||
         !["temporary", "final"].includes(authorization.authorizationKind)) {
-      throw new ConflictException("#109 利润分配授权已失效或主体范围不一致");
+      throw new ConflictException("利润分配授权已失效或主体范围不一致");
     }
     const consumed = await tx.fundMovement.aggregate({
       where: {
@@ -3473,7 +3473,7 @@ export class FundMovementService {
   ): Promise<void> {
     const secret = process.env.OPERATING_LEDGER_DB_WRITE_SECRET?.trim();
     if (!secret) {
-      throw new ForbiddenException("资金移动受控写入密钥未配置");
+      throw new ForbiddenException("资金调拨安全写入配置未就绪，请联系管理员");
     }
     await tx.$executeRaw(
       Prisma.sql`SELECT public."authorizeOperatingLedgerWrite"(${requiredText(actorUserId, "资金移动操作人不能为空")}, ${secret})`

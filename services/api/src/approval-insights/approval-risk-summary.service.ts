@@ -2198,7 +2198,7 @@ export class ApprovalRiskSummaryService {
           label: "转入方",
           valueText: transfer.destinationAccountLast4 ? `${destinationCompanyName}（尾号 ${transfer.destinationAccountLast4}）` : destinationCompanyName
         },
-        { key: "protocol", label: "审批协议", valueText: transfer.protocolVersion >= 2 ? "V2 并联审批" : "V1 历史单据" }
+        { key: "protocol", label: "审批方式", valueText: transfer.protocolVersion >= 2 ? "标准审批流程" : "历史单据" }
       ],
       progress: null,
       completeness: {

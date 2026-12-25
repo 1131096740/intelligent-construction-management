@@ -1908,7 +1908,7 @@ export class FileService {
             }
           });
           if (claimed.count !== 1) {
-            throw new Error("审批单生成权已变化，请稍后重试");
+            throw new ConflictException("审批单生成权已变化，请稍后重试");
           }
         }
 
@@ -1924,7 +1924,7 @@ export class FileService {
             data: { status: "uploaded", uploadedFileId: file.id, safeFailureCode: null }
           });
           if (claimed.count !== 1) {
-            throw new Error("结算签名合成件生成权已变化，请刷新后重试");
+            throw new ConflictException("结算签名合成件生成权已变化，请刷新后重试");
           }
         }
 
@@ -2234,7 +2234,7 @@ export class FileService {
 
   async createDownloadTicket(fileId: string, input: CreateFileDownloadTicketInput) {
     if (!input.actorUserId.trim()) {
-      throw new Error("下载人信息缺失，请重新登录后再下载资料");
+      throw new BadRequestException("下载人信息缺失，请重新登录后再下载资料");
     }
     const accessMode = input.accessMode ?? "download";
     const downloadReason = normalizeDownloadReason(input.downloadReason, accessMode);
@@ -2246,7 +2246,7 @@ export class FileService {
       });
 
       if (!file) {
-        throw new Error("资料文件不存在或已被移除");
+        throw new NotFoundException("资料文件不存在或已被移除");
       }
 
       const access = await this.assertCanDownloadFileObject(
@@ -2325,13 +2325,13 @@ export class FileService {
     requestedDelegatorUserId?: string
   ) {
     if (!actorUserId.trim()) {
-      throw new Error("下载人信息缺失，请重新登录后再下载资料");
+      throw new BadRequestException("下载人信息缺失，请重新登录后再下载资料");
     }
     const delegatorUserId = normalizeOptionalDelegatorUserId(requestedDelegatorUserId);
     return this.withDeniedFileAccessAudit(fileId, actorUserId, () => this.prisma.$transaction(async (tx) => {
       const file = await tx.fileObject.findUnique({ where: { id: fileId } });
       if (!file) {
-        throw new Error("资料文件不存在或已被移除");
+        throw new NotFoundException("资料文件不存在或已被移除");
       }
       const access = await this.assertCanDownloadFileObject(tx, file, actorUserId, delegatorUserId, "ticket");
       await this.archiveDownloadGeneration(
@@ -2579,7 +2579,7 @@ export class FileService {
     const authorized = await this.withDeniedFileAccessAudit(fileId, input.actorUserId, () => this.prisma.$transaction(async (tx) => {
       const found = await tx.fileObject.findUnique({ where: { id: fileId } });
       if (!found) {
-        throw new Error("资料文件不存在或已被移除");
+        throw new NotFoundException("资料文件不存在或已被移除");
       }
       if (found.storageStatus !== "active") {
         throw new BadRequestException("资料文件当前不可用，请联系管理员核对文件状态");
@@ -2853,7 +2853,7 @@ export class FileService {
     const authorized = await this.withDeniedFileAccessAudit(fileId, input.actorUserId, () => this.prisma.$transaction(async (tx) => {
       const found = await tx.fileObject.findUnique({ where: { id: fileId } });
       if (!found) {
-        throw new Error("资料文件不存在或已被移除");
+        throw new NotFoundException("资料文件不存在或已被移除");
       }
       const access = await this.assertCanDownloadFileObject(
         tx,
@@ -2997,7 +2997,7 @@ export class FileService {
       });
 
       if (!found) {
-        throw new Error("资料文件不存在或已被移除");
+        throw new NotFoundException("资料文件不存在或已被移除");
       }
 
       const access = await this.assertCanDownloadFileObject(
@@ -3138,7 +3138,7 @@ export class FileService {
   ): Promise<InternalFileBuffer> {
     const file = await tx.fileObject.findUnique({ where: { id: fileId } });
     if (!file) {
-      throw new Error("资料文件不存在或已被移除");
+      throw new NotFoundException("资料文件不存在或已被移除");
     }
     return { file, buffer: await this.readVerifiedFileBuffer(file) };
   }
@@ -3150,7 +3150,7 @@ export class FileService {
   ): Promise<Buffer> {
     const file = await tx.fileObject.findUnique({ where: { id: fileId } });
     if (!file) {
-      throw new Error("资料文件不存在或已被移除");
+      throw new NotFoundException("资料文件不存在或已被移除");
     }
     const extension = resolveOfficePreviewExtension(file);
     if (!extension) {
@@ -3167,7 +3167,7 @@ export class FileService {
     const reader = options.tx ?? this.prisma;
     const file = await reader.fileObject.findUnique({ where: { id: fileId } });
     if (!file) {
-      throw new Error("资料文件不存在或已被移除");
+      throw new NotFoundException("资料文件不存在或已被移除");
     }
     return { file, stream: await this.openVerifiedFileReadStream(file, { signal: options.signal }) };
   }
@@ -3177,7 +3177,7 @@ export class FileService {
     options: { signal?: AbortSignal } = {}
   ): Promise<Readable> {
     if (file.storageStatus !== "active") {
-      throw new Error("资料文件当前不可用，请联系管理员核对文件状态");
+      throw new BadRequestException("资料文件当前不可用，请联系管理员核对文件状态");
     }
     if (typeof this.storage.openReadStream !== "function") {
       const buffer = await this.readVerifiedFileBuffer(file);
@@ -3192,7 +3192,7 @@ export class FileService {
           ? error
           : new NotFoundException(MISSING_STORAGE_FILE_MESSAGE);
       }
-      throw new Error("资料文件暂时无法读取，请稍后重试或联系管理员核对私有存储");
+      throw new ServiceUnavailableException("资料文件暂时无法读取，请稍后重试或联系管理员核对私有存储");
     }
 
     const expectedSha = file.contentSha256;
@@ -3202,7 +3202,7 @@ export class FileService {
     if (!/^[0-9a-f]{64}$/.test(expectedSha)) {
       source.destroy();
       this.logger.error(`私有文件完整性校验失败 fileId=${file.id}`);
-      throw new Error("资料文件完整性校验失败，请联系管理员核对存储文件");
+      throw new ConflictException("资料文件完整性校验失败，请联系管理员核对存储文件");
     }
 
     const hash = createHash("sha256");
@@ -3481,17 +3481,17 @@ export class FileService {
     }
     const file = await this.prisma.fileObject.findUnique({ where: { id: fileId } });
     if (!file) {
-      throw new Error("资料文件不存在或已被移除");
+      throw new NotFoundException("资料文件不存在或已被移除");
     }
     if (file.uploadedByUserId !== expectedUploadedByUserId) {
       throw new ForbiddenException("当前账号无权使用该收货原始文件");
     }
     if (file.storageStatus !== "active") {
-      throw new Error("资料文件当前不可用，请联系管理员核对文件状态");
+      throw new BadRequestException("资料文件当前不可用，请联系管理员核对文件状态");
     }
     if (!file.contentSha256 || !/^[0-9a-f]{64}$/.test(file.contentSha256)) {
       this.logger.error(`私有文件完整性元数据无效 fileId=${file.id}`);
-      throw new Error("资料文件完整性校验失败，请联系管理员核对存储文件");
+      throw new ConflictException("资料文件完整性校验失败，请联系管理员核对存储文件");
     }
 
     const buffer = await this.readVerifiedFileBuffer(file);
@@ -3501,7 +3501,7 @@ export class FileService {
       buffer.length !== file.sizeBytes
     ) {
       this.logger.error(`私有文件大小校验失败 fileId=${file.id}`);
-      throw new Error("资料文件完整性校验失败，请联系管理员核对存储文件");
+      throw new ConflictException("资料文件完整性校验失败，请联系管理员核对存储文件");
     }
     return { file, buffer };
   }
@@ -3731,7 +3731,7 @@ export class FileService {
         )
       )
     ) {
-      throw new Error("审批单归档锚点已变化，请刷新后重新下载");
+      throw new ConflictException("审批单归档文件已更新，请刷新后重新下载");
     }
     await this.readVerifiedFileBuffer(file);
   }
@@ -4163,12 +4163,12 @@ export class FileService {
 
   private safeFileName(fileName: string) {
     const name = basename(fileName).replace(/[^\w.\-\u4e00-\u9fa5]+/g, "_");
-    return name || "private-file";
+    return name || "资料文件";
   }
 
   private async readVerifiedFileBuffer(file: Pick<FileObject, "id" | "objectKey" | "storageStatus" | "contentSha256">): Promise<Buffer> {
     if (file.storageStatus !== "active") {
-      throw new Error("资料文件当前不可用，请联系管理员核对文件状态");
+      throw new BadRequestException("资料文件当前不可用，请联系管理员核对文件状态");
     }
 
     let buffer: Buffer;
@@ -4180,7 +4180,7 @@ export class FileService {
           ? error
           : new NotFoundException(MISSING_STORAGE_FILE_MESSAGE);
       }
-      throw new Error("资料文件暂时无法读取，请稍后重试或联系管理员核对私有存储");
+      throw new ServiceUnavailableException("资料文件暂时无法读取，请稍后重试或联系管理员核对私有存储");
     }
 
     if (file.contentSha256 === null) {
@@ -4193,7 +4193,7 @@ export class FileService {
       actualContentSha256 !== file.contentSha256
     ) {
       this.logger.error(`私有文件完整性校验失败 fileId=${file.id}`);
-      throw new Error("资料文件完整性校验失败，请联系管理员核对存储文件");
+      throw new ConflictException("资料文件完整性校验失败，请联系管理员核对存储文件");
     }
 
     return buffer;
@@ -4224,7 +4224,7 @@ export class FileService {
   ): Promise<Buffer> {
     if (file.storageStatus !== "active") {
       this.evictOfficePreviewCache(file.id);
-      throw new Error("资料文件当前不可用，请联系管理员核对文件状态");
+      throw new BadRequestException("资料文件当前不可用，请联系管理员核对文件状态");
     }
     if (file.sizeBytes > OFFICE_PREVIEW_MAX_BYTES) {
       throw new BadRequestException("附件体积超过在线预览上限（30 MB），请下载原文件查看");

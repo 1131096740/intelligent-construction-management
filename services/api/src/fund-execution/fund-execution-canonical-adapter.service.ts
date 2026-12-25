@@ -301,7 +301,7 @@ export class FundExecutionCanonicalAdapterService {
   ): Promise<CanonicalBinding | null> {
     if (selected.selection.status === "not_applicable") return null;
     const canonical = selected.option.canonical;
-    const registered = record(canonical.registered, "应付 canonical 快照无效");
+    const registered = record(canonical.registered, "应付登记业务快照无效");
     const id = randomUUID();
     await tx.payableSettlementAllocation.create({
       data: {
@@ -359,9 +359,9 @@ export class FundExecutionCanonicalAdapterService {
     if (selected.selection.status === "not_applicable") return [];
     const allocations: FundingAllocationFact[] = array(
       selected.option.canonical.allocations,
-      "项目资金 canonical 计划无效"
+      "项目资金分配计划无效"
     ).map((value) => {
-      const row = record(value, "项目资金 canonical 来源无效");
+      const row = record(value, "项目资金分配来源无效");
       const sourceType = text(row.sourceType, "项目资金来源类型无效");
       if (sourceType !== "project_cash" && sourceType !== "financing_quota") {
         throw new ConflictException("项目资金来源类型无效");
@@ -442,7 +442,7 @@ export class FundExecutionCanonicalAdapterService {
         ),
         evidenceContentSha256: text(
           evidence.transactionEvidenceContentSha256,
-          "往来交易证据哈希无效"
+          "往来交易证据校验信息无效"
         ),
         actualPayerVerificationEvidenceFileId: text(
           evidence.verificationEvidenceFileId,
@@ -450,7 +450,7 @@ export class FundExecutionCanonicalAdapterService {
         ),
         actualPayerVerificationContentSha256: text(
           evidence.verificationEvidenceContentSha256,
-          "账户持有人核验证据哈希无效"
+          "账户持有人核验证据校验信息无效"
         ),
         projectId: payable.beneficiaryProjectId,
         sourceType: payable.sourceType,
@@ -601,7 +601,7 @@ export class FundExecutionCanonicalAdapterService {
     bindings: readonly CanonicalBinding[]
   ) {
     if (plans.length !== bindings.length) {
-      throw new ConflictException("逐轴 canonical 后果数量不一致");
+      throw new ConflictException("分类结果数量与分配明细不一致");
     }
     for (const [index, plan] of plans.entries()) {
       const binding = bindings[index]!;
@@ -680,16 +680,16 @@ export class FundExecutionCanonicalAdapterService {
         businessType: text(line.businessType, "共享分配行业务类型无效"),
         businessId: text(line.businessId, "共享分配行业务标识无效"),
         sourceIdentity: text(line.sourceIdentity, "共享分配行来源身份无效"),
-        sliceIdentity: text(line.sliceIdentity, "共享分配行切片身份无效"),
+        sliceIdentity: text(line.sliceIdentity, "共享分配行明细标识无效"),
         projectId: text(line.projectId, "共享分配行项目无效")
       },
-      canonical: record(option.canonical, "逐轴 canonical 快照无效")
+      canonical: record(option.canonical, "分类结果业务快照无效")
     } satisfies FundExecutionAxisOptionSnapshot;
   }
 
   private consequencePlan(value: Prisma.JsonValue) {
-    return array(value, "逐轴 canonical 后果计划无效").map((item) => {
-      const plan = record(item, "逐轴 canonical 后果无效");
+    return array(value, "分类结果计划无效").map((item) => {
+      const plan = record(item, "分类结果记录无效");
       return {
         sequence: integer(plan.sequence, "逐轴后果序号无效"),
         consequenceType: text(
@@ -703,7 +703,7 @@ export class FundExecutionCanonicalAdapterService {
         sliceIdentity:
           plan.sliceIdentity === null
             ? null
-            : text(plan.sliceIdentity, "逐轴后果切片无效"),
+            : text(plan.sliceIdentity, "分类结果明细标识无效"),
         amountCents: text(plan.amountCents, "逐轴后果金额无效"),
         originalConsequenceId:
           plan.originalConsequenceId === null
@@ -783,7 +783,7 @@ export class FundExecutionCanonicalAdapterService {
       .flatMap(({ parsed }) =>
         parsed.flatMap(({ consequences }) =>
           consequences.map((plan) =>
-            text(plan.originalConsequenceId, "反向 canonical 后果引用无效")
+            text(plan.originalConsequenceId, "冲销关联的原分类结果无效")
           )
         )
       )
@@ -791,7 +791,7 @@ export class FundExecutionCanonicalAdapterService {
     if (
       new Set(originalConsequenceIds).size !== originalConsequenceIds.length
     ) {
-      throw new ConflictException("反向 canonical 后果引用不能重复");
+      throw new ConflictException("冲销不能重复关联同一条原分类结果");
     }
     const storedConsequences = originalConsequenceIds.length
       ? await tx.$queryRaw<StoredConsequence[]>(Prisma.sql`
@@ -811,7 +811,7 @@ export class FundExecutionCanonicalAdapterService {
         `)
       : [];
     if (storedConsequences.length !== originalConsequenceIds.length) {
-      throw new ConflictException("原 canonical 后果不存在");
+      throw new ConflictException("原分类结果记录不存在");
     }
 
     for (const group of parsedGroups) {
@@ -877,7 +877,7 @@ export class FundExecutionCanonicalAdapterService {
           option.canonical.reversalOfAllocationLineId !== originalLine.id
       )
     ) {
-      throw new ConflictException("反向共享分配行未精确复制原身份与切片");
+      throw new ConflictException("冲销分配行与原分配明细标识不一致");
     }
     const [sequence] = await tx.$queryRaw<Array<{ next: number }>>(Prisma.sql`
       SELECT (COUNT(*) + 1)::INTEGER AS next
@@ -953,7 +953,7 @@ export class FundExecutionCanonicalAdapterService {
           BigInt(plan.amountCents) <= 0n ||
           BigInt(plan.amountCents) > original.amountCents
         ) {
-          throw new ConflictException("反向 canonical 后果未精确复制原冻结身份");
+          throw new ConflictException("冲销分类结果与原锁定记录标识不一致");
         }
         bindings.push(
           await this.materializeReversalConsequence(

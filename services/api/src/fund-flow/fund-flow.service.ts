@@ -492,6 +492,28 @@ function compareCodePoints(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
 }
 
+const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000;
+
+function formatBeijingDateTime(value: string | Date): string {
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return typeof value === "string" ? value : "";
+  }
+  return new Date(date.getTime() + BEIJING_OFFSET_MS)
+    .toISOString()
+    .slice(0, 19)
+    .replace("T", " ");
+}
+
+function toFundFlowExportRow(row: FundFlowRow): FundFlowRow {
+  return {
+    ...row,
+    occurredAt: formatBeijingDateTime(row.occurredAt),
+    amountCents: yuanNumber(row.amountCents),
+    balanceAfterCents: yuanNumber(row.balanceAfterCents)
+  };
+}
+
 /** 财务/综合/领导看全部可见项目；项目经理只保留自己项目。 */
 export function allowedFundFlowProjectIds(
   visibleProjectIds: readonly string[],
@@ -936,11 +958,7 @@ export class FundFlowService {
           if (!batch.length) break;
           for (const rawRow of batch) {
             const mapped = self.mapSqlRowToFundFlowRow(rawRow);
-            yield {
-              ...mapped,
-              amountCents: yuanNumber(mapped.amountCents),
-              balanceAfterCents: yuanNumber(mapped.balanceAfterCents)
-            };
+            yield toFundFlowExportRow(mapped);
           }
           if (batch.length < batchSize) break;
         }
@@ -971,11 +989,7 @@ export class FundFlowService {
     } else {
       const filtered = await this.readFromResolved(resolved);
       rowCount = filtered.rows.length;
-      rowsIterable = filtered.rows.map((row) => ({
-        ...row,
-        amountCents: yuanNumber(row.amountCents),
-        balanceAfterCents: yuanNumber(row.balanceAfterCents)
-      }));
+      rowsIterable = filtered.rows.map(toFundFlowExportRow);
     }
 
     try {
@@ -1035,11 +1049,7 @@ export class FundFlowService {
 
   async export(projectId: string | null, actor: string, raw: Record<string, unknown>) {
     const filtered = await this.read(projectId, actor, raw);
-    const exportRows = filtered.rows.map((row) => ({
-      ...row,
-      amountCents: yuanNumber(row.amountCents),
-      balanceAfterCents: yuanNumber(row.balanceAfterCents)
-    }));
+    const exportRows = filtered.rows.map(toFundFlowExportRow);
     const rawBuffer = await buildLedgerWorkbook({
       sheetName: "资金流水",
       columns: this.exportColumns(),

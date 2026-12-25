@@ -1,4 +1,4 @@
-import { ForbiddenException } from "@nestjs/common";
+import { BadRequestException, ForbiddenException } from "@nestjs/common";
 import type { RoleKey } from "@jiangkong/shared-domain";
 
 export interface FrozenApprovalAssignment {
@@ -173,7 +173,7 @@ export async function assertActiveApprovalRecipient(
   if (userClient) {
     const recipient = await userClient.findUnique({ where: { id: userId }, select: { isActive: true } });
     if (!recipient?.isActive) {
-      throw new Error("审批接收人不存在或已停用，请重新选择");
+      throw new BadRequestException("审批接收人不存在或已停用，请重新选择");
     }
   }
   if (await isSuperAdminUser(tx, userId)) {

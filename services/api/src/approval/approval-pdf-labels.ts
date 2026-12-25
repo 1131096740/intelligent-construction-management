@@ -1,3 +1,5 @@
+import { ROLE_LABELS } from "@jiangkong/shared-domain";
+
 /**
  * 审批单 PDF 统一中文词典与英文泄露防护。
  *
@@ -7,29 +9,8 @@
  */
 
 export const APPROVAL_PDF_ROLE_LABELS: Record<string, string> = {
-  chairman: "董事长",
-  general_manager: "总经理",
-  managing_director: "董事长/总经理",
-  deputy_general_manager: "副总经理",
-  project_manager: "项目经理",
-  contract_director: "合同部主管",
-  contract_staff: "合同员",
-  budget_director: "预算部主管",
-  budget_staff: "预算员",
-  finance_director: "财务主管",
-  finance_staff: "出纳",
-  finance_accountant: "会计",
-  material_director: "物资部主管",
-  material_staff: "物资员",
-  engineering_department_director: "公司工程技术部部长",
-  engineering_department_member: "公司工程技术部成员",
-  engineering_director: "项目总工",
-  engineering_foreman: "工长",
-  engineering_tech: "施工员",
-  comprehensive_director: "综合部主管",
-  comprehensive_staff: "综合部综合员",
-  employee: "员工",
-  super_admin: "系统管理员"
+  ...ROLE_LABELS,
+  managing_director: "董事长/总经理"
 };
 
 export const APPROVAL_PDF_ACTION_LABELS: Record<string, string> = {

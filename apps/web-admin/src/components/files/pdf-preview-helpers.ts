@@ -124,10 +124,6 @@ export function isRenderingCancelledError(cause: unknown): boolean {
   return name === "RenderingCancelledException" || message === "RenderingCancelledException";
 }
 
-function withDiagnosticCode(message: string, code: PdfPreviewErrorCode): string {
-  return `${message}（诊断码：${code}）`;
-}
-
 export function classifyPdfPreviewError(
   cause: unknown,
   label: string,
@@ -142,14 +138,10 @@ export function classifyPdfPreviewError(
     lowerMessage.includes("no password given") ||
     lowerMessage.includes("incorrect password")
   ) {
-    const code: PdfPreviewErrorCode = "PDF_PASSWORD";
     return {
       kind: "password",
-      code,
-      message: withDiagnosticCode(
-        `${safeLabel}已加密，暂不支持在线预览，请下载原件查看。`,
-        code
-      ),
+      code: "PDF_PASSWORD",
+      message: `${safeLabel}已加密，暂不支持在线预览，请下载原件查看。`,
       allowDownloadHint: true
     };
   }
@@ -164,14 +156,10 @@ export function classifyPdfPreviewError(
     lowerMessage.includes("no pdf header") ||
     lowerMessage.includes("stream must have data")
   ) {
-    const code: PdfPreviewErrorCode = "PDF_INVALID";
     return {
       kind: "invalid",
-      code,
-      message: withDiagnosticCode(
-        `${safeLabel}文件格式异常或为历史占位存根，无法在线预览（下载原件也可能无法打开）。`,
-        code
-      ),
+      code: "PDF_INVALID",
+      message: `${safeLabel}文件格式异常或已损坏，无法在线预览（下载原件也可能无法打开）。`,
       allowDownloadHint: false
     };
   }
@@ -185,14 +173,10 @@ export function classifyPdfPreviewError(
     lowerMessage.includes("error loading dynamically imported module") ||
     lowerMessage.includes("importing a module script failed")
   ) {
-    const code: PdfPreviewErrorCode = "PDF_WORKER_INIT";
     return {
       kind: "load",
-      code,
-      message: withDiagnosticCode(
-        `${safeLabel}加载失败，请刷新页面或重试（预览引擎初始化异常）；如仍失败请下载原件核对。`,
-        code
-      ),
+      code: "PDF_WORKER_INIT",
+      message: `${safeLabel}在线预览加载失败，请刷新页面或重试；如仍失败请下载原件核对。`,
       allowDownloadHint: true
     };
   }
@@ -211,14 +195,10 @@ export function classifyPdfPreviewError(
     lowerMessage.includes("err_blocked") ||
     lowerMessage.includes("xhr")
   ) {
-    const code: PdfPreviewErrorCode = "PDF_NETWORK_STREAM";
     return {
       kind: "load",
-      code,
-      message: withDiagnosticCode(
-        `${safeLabel}加载失败，请重试（数据流读取受阻，可能受网络波动或浏览器插件拦截）；如仍失败请下载原件核对。`,
-        code
-      ),
+      code: "PDF_NETWORK_STREAM",
+      message: `${safeLabel}加载失败，请重试（网络波动或下载受阻）；如仍失败请下载原件核对。`,
       allowDownloadHint: true
     };
   }
@@ -234,46 +214,36 @@ export function classifyPdfPreviewError(
     lowerMessage.includes("is not a function") ||
     lowerMessage.includes("is not a constructor")
   ) {
-    const code: PdfPreviewErrorCode = "PDF_COMPAT";
     return {
       kind: "load",
-      code,
-      message: withDiagnosticCode(
-        `${safeLabel}加载失败，请升级浏览器或重试（当前浏览器内核兼容性受限）；如仍失败请下载原件核对。`,
-        code
-      ),
+      code: "PDF_COMPAT",
+      message: `${safeLabel}加载失败，请更新浏览器或重试；如仍失败请下载原件核对。`,
       allowDownloadHint: true
     };
   }
 
   if (stage === "page") {
-    const code: PdfPreviewErrorCode = "PDF_RENDER";
     return {
       kind: "render",
-      code,
-      message: withDiagnosticCode(`${safeLabel}本页渲染失败，请重试或核对原件。`, code),
+      code: "PDF_RENDER",
+      message: `${safeLabel}本页渲染失败，请重试或核对原件。`,
       allowDownloadHint: true
     };
   }
 
   if (stage === "render") {
-    const code: PdfPreviewErrorCode = "PDF_RENDER";
     return {
       kind: "render",
-      code,
-      message: withDiagnosticCode(`${safeLabel}渲染失败，请重试或核对原件。`, code),
+      code: "PDF_RENDER",
+      message: `${safeLabel}渲染失败，请重试或核对原件。`,
       allowDownloadHint: true
     };
   }
 
-  const code: PdfPreviewErrorCode = "PDF_LOAD";
   return {
     kind: "load",
-    code,
-    message: withDiagnosticCode(
-      `${safeLabel}加载失败，请重试；如仍失败请下载原件核对。`,
-      code
-    ),
+    code: "PDF_LOAD",
+    message: `${safeLabel}加载失败，请重试；如仍失败请下载原件核对。`,
     allowDownloadHint: true
   };
 }

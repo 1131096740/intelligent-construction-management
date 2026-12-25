@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import type { PrismaService } from "../database/prisma.service";
+import { formatMoneyCentsAsYuan } from "../money/decimal-money";
 import {
   CURRENT_CONFIRMATION_STATUSES,
   dateOnlyText,
@@ -59,14 +60,14 @@ function coverageReadModel(input: {
         : "partially_covered";
   const label =
     status === "inconsistent"
-      ? "票据坐标或金额异常，需核对"
+      ? "关联单据与金额异常，需核对"
       : status === "not_ready"
       ? "收货复核后核对票据"
       : status === "pending_review"
         ? `${input.pendingCount} 项票据待复核`
         : status === "fully_covered"
           ? "票据已全额覆盖"
-          : `尚差 ${remainingCents.toString()} 分`;
+          : `尚差 ${formatMoneyCentsAsYuan(remainingCents)} 元`;
   return {
     available: input.available,
     status,
@@ -102,7 +103,7 @@ function paymentCoverageReadModel(
     ...(input.inconsistent
       ? {
           status: "inconsistent",
-          label: "付款票据归属坐标异常，需核对"
+          label: "付款关联票据异常，需核对"
         }
       : {}),
     paymentAttribution: {

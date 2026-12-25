@@ -14,7 +14,8 @@ describe("ContractTakeoverPage tax facts loop closure", () => {
     expect(page).toContain("当前发票类型");
     expect(page).toContain("计税方式 / 税率");
     expect(page).toContain("重新读取");
-    expect(page).toContain("避免重复 409 提示");
+    expect(page).toContain("如需调整已归档历史合同的发票类型或税率，请前往合同详情页发起变更或补充协议。");
+    expect(page).not.toContain("409");
     expect(page).toContain("打开合同详情");
   });
 

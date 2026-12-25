@@ -431,7 +431,12 @@ async function withdrawProjectCloseSubmissionWithCapability(
   reason: string
 ) {
   const capability = await fetchProjectCloseProfitWorkbench(projectId);
-  const operationAllowed = capability.canReconcileImpacts;
+  const matchedSubmission = [
+    capability.currentDecisionSubmissions?.finalProfit,
+    capability.currentDecisionSubmissions?.distribution,
+    ...(capability.history.decisionSubmissions ?? [])
+  ].find((item) => item?.id === submissionId);
+  const operationAllowed = Boolean(matchedSubmission?.canWithdraw);
   if (!operationAllowed) throw new Error("当前用户不能撤回项目收口与分润提交单");
   return withdrawProjectCloseSubmission(projectId, submissionId, reason);
 }

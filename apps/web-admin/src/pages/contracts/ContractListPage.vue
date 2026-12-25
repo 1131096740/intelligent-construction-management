@@ -801,15 +801,12 @@ function resolveContractRowRelationshipLabel(row: ContractLedgerRow & ContractLi
   if (raw && raw !== "待确认分类") {
     return raw;
   }
-  if (!isLedgerView.value || row.status === "draft" || row.lifecycleKind === "pristine_draft") {
-    if (row.takeoverId || isHistoricalTakeoverLedgerRow(row)) {
-      const hint = `${row.name ?? ""} ${row.contractNo ?? ""}`;
-      if (hint.includes("对上")) return "对上（施工企业—我方）";
-      if (hint.includes("表外")) return "表外（施工企业签约）";
-    }
-    return "表内（我方签约）";
+  if (row.takeoverId || isHistoricalTakeoverLedgerRow(row)) {
+    const hint = `${row.name ?? ""} ${row.contractNo ?? ""}`;
+    if (hint.includes("对上")) return "对上（施工企业—我方）";
+    if (hint.includes("表外")) return "表外（施工企业签约）";
   }
-  return raw || "—";
+  return "待确认分类";
 }
 
 const contractPageFootData = computed(() => {

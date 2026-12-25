@@ -2134,7 +2134,7 @@ export class FundExecutionService {
         );
         if (!effect) throw new ConflictException("原资金执行缺少逐轴冻结事实");
         const reversePlan = reversePlans.find((plan) => plan.axis === axis);
-        if (!reversePlan) throw new ConflictException("反向逐轴切片计划不完整");
+        if (!reversePlan) throw new ConflictException("冲销分类明细计划不完整");
         const optionSnapshot = {
           version: 1,
           axis,
@@ -2233,7 +2233,7 @@ export class FundExecutionService {
         'sha256'
       ), 'hex') AS fingerprint
     `);
-    if (!row?.fingerprint) throw new ConflictException("冻结快照哈希失败");
+    if (!row?.fingerprint) throw new ConflictException("数据校验摘要生成失败，请重试");
     return row.fingerprint;
   }
 
@@ -2390,7 +2390,7 @@ export class FundExecutionService {
         existing.payloadFingerprint !== input.payloadFingerprint ||
         existing.createdByUserId !== input.actorUserId
       ) {
-        throw new ConflictException("幂等键已被其他资金执行命令占用");
+        throw new ConflictException("该操作编号已用于其他资金执行请求，请刷新页面后重新提交");
       }
       return existing.responseSnapshot as TResponse;
     }
@@ -2426,7 +2426,7 @@ export class FundExecutionService {
   ) {
     const secret = process.env.OPERATING_LEDGER_DB_WRITE_SECRET?.trim();
     if (!secret) {
-      throw new ForbiddenException("资金执行受控写入密钥未配置");
+      throw new ForbiddenException("资金执行安全写入配置未就绪，请联系管理员");
     }
     await tx.$executeRaw(
       Prisma.sql`SELECT public."authorizeOperatingLedgerWrite"(${actorUserId}, ${secret})`

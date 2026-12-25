@@ -779,7 +779,7 @@ describe("CompanyEntityService status", () => {
       service.updateStatus("entity-1", "contract-user", { isActive: "false" } as never)
     ).rejects.toMatchObject({
       status: 400,
-      message: "公司主体状态必须是布尔值，请重新选择"
+      message: "公司主体启用状态无效，请重新选择启用或停用"
     });
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });

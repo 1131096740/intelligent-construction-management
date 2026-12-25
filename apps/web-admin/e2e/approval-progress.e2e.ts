@@ -219,7 +219,7 @@ test("跨越空授权页找到独立审核，加载更多和列表刷新保持�
   expect(state.dispatchedRequests).toHaveLength(1);
   state.flow = { ...state.flow, status: "approved", reminderToken: "b".repeat(64), currentNodeName: "流程已结束", pendingRecipients: [], reminderUnavailableReason: "流程已结束", nodes: state.flow.nodes.map(node => ({ ...node, status: "已通过", pending: [] })) };
   await page.getByRole("button", { name: "刷新相关流程" }).click();
-  await expect(panel.getByText("当前：流程已结束", { exact: true })).toBeVisible();
+  await expect(panel.getByText("流程已结束", { exact: true })).toBeVisible();
   await expect(panel.getByText("1. 用章审批 · 已通过", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "加载更多流程" }).click();
   await expect(page.getByText("收货复核 · SH-LOCAL-002", { exact: true })).toBeVisible();
@@ -345,7 +345,7 @@ test("并联待办短信按本人、职责和轮次分别显示，退回后只�
   await expect(manager.getByRole("button", { name: "重新发送" })).toHaveCount(0);
   await expect(page.getByRole("region", { name: "财务主管待办短信", exact: true })).toHaveCount(0);
   await finance.getByRole("button", { name: "重新发送" }).click();
-  await expect(finance.getByText("供应商已受理，送达待确认", { exact: true })).toBeVisible();
+  await expect(finance.getByText("短信已发出，待对方接收确认", { exact: true })).toBeVisible();
   expect(retries).toBe(1);
 
   state.flow = {
@@ -478,7 +478,7 @@ test("待办短信定时汇总在 onlyOnError 模式下静默不误报，实时�
   const correction = page.getByRole("region", { name: "退回修改短信", exact: true });
   await expect(correction.getByText("发送失败", { exact: true })).toBeVisible();
   await correction.getByRole("button", { name: "重新发送" }).click();
-  await expect(correction.getByText("供应商已受理，送达待确认", { exact: true })).toBeVisible();
+  await expect(correction.getByText("短信已发出，待对方接收确认", { exact: true })).toBeVisible();
   expect(retries).toBe(1);
   await expectNoDocumentHorizontalOverflow(page);
   expect(state.errors).toEqual([]);

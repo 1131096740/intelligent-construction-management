@@ -242,7 +242,7 @@ describe("Chairman 2FA emergency escape UI (LoginPage & ForgotPasswordPage)", ()
     const escapeLinksAfterError = walk(root).filter(
       (node) => node.tag === "router-link" && node.props.to === "/forgot-password"
     );
-    expect(escapeLinksAfterError.some((node) => allText(node).includes("恢复码应急逃生"))).toBe(true);
+    expect(escapeLinksAfterError.some((node) => allText(node).includes("恢复码紧急找回密码"))).toBe(true);
 
     // When 2FA challenge screen is active, also keep clear escape link to /forgot-password
     (walk(root).find((node) => node.tag === "form")!.props.onSubmit as (e: { preventDefault(): void }) => void)({
@@ -255,7 +255,7 @@ describe("Chairman 2FA emergency escape UI (LoginPage & ForgotPasswordPage)", ()
     const escapeLinksIn2fa = walk(root).filter(
       (node) => node.tag === "router-link" && node.props.to === "/forgot-password"
     );
-    expect(escapeLinksIn2fa.some((node) => allText(node).includes("恢复码应急逃生"))).toBe(true);
+    expect(escapeLinksIn2fa.some((node) => allText(node).includes("恢复码紧急找回密码"))).toBe(true);
   });
 
   it("allows chairman to recover password via recovery code and log in directly via emergencyEscapeToken without SMS", async () => {
@@ -316,7 +316,7 @@ describe("Chairman 2FA emergency escape UI (LoginPage & ForgotPasswordPage)", ()
     const escapeLoginBtn = walk(root).find(
       (node) =>
         node.tag === "button" &&
-        allText(node).includes("立即免短信应急登录（5 分钟内一次性有效）")
+        allText(node).includes("立即免短信紧急登录（5 分钟内一次性有效）")
     );
     expect(escapeLoginBtn).toBeDefined();
 
@@ -335,7 +335,7 @@ describe("Chairman 2FA emergency escape UI (LoginPage & ForgotPasswordPage)", ()
       walk(root).find(
         (node) =>
           node.tag === "button" &&
-          allText(node).includes("立即免短信应急登录（5 分钟内一次性有效）")
+          allText(node).includes("立即免短信紧急登录（5 分钟内一次性有效）")
       )
     ).toBeUndefined();
   });
@@ -485,5 +485,27 @@ describe("Chairman 2FA emergency escape UI (LoginPage & ForgotPasswordPage)", ()
     expect(allText(root)).toContain("请输入密码");
     expect(loginSpy).not.toHaveBeenCalled();
     expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("preserves original 401 login error when onboarding application lookup also fails", async () => {
+    const auth = useAuthStore();
+    vi.spyOn(auth, "login").mockRejectedValueOnce(
+      new authStoreModule.AuthRequestError("手机号或密码错误", 401)
+    );
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify({ message: "无法查询入职申请" }), { status: 400 })) as never
+    );
+
+    const root = mountPage(LoginPage);
+    setInput(findInput(root, "请输入手机号"), "13800138001");
+    setInput(findInput(root, "请输入密码"), "WrongPass@2026");
+
+    const form = walk(root).find((node) => node.tag === "form")!;
+    (form.props.onSubmit as (e: { preventDefault(): void }) => void)({ preventDefault() {} });
+    await flush();
+
+    expect(allText(root)).toContain("手机号或密码错误");
+    expect(allText(root)).not.toContain("无法查询入职申请");
   });
 });

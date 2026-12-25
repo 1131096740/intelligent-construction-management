@@ -138,7 +138,7 @@ describe("RequestIdMiddleware and end-to-end X-Request-Id tracing", () => {
       expect(unhandled.headers.get(REQUEST_ID_RESPONSE_HEADER)).toBe("REQ-500001");
       await expect(unhandled.json()).resolves.toEqual({
         statusCode: 500,
-        message: "Internal server error",
+        message: "系统暂时出错了，请稍后重试或联系管理员（问题编号：REQ-500001）",
         requestId: "REQ-500001"
       });
       expect(logSpy).toHaveBeenCalledWith(

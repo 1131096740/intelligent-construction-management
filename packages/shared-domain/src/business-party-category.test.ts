@@ -21,7 +21,7 @@ describe("business party categories", () => {
     expect(businessPartyCategoryForContractType(null)).toBe("general_partner");
   });
 
-  it("exposes clear Chinese labels for every category", () => {
+  it("exposes clear Chinese labels for every category and falls back to plain Chinese for unknown values", () => {
     expect(BUSINESS_PARTY_CATEGORIES.map(businessPartyCategoryLabel)).toEqual([
       "材料供应商",
       "机械设备租赁商",
@@ -29,6 +29,8 @@ describe("business party categories", () => {
       "专业分包单位",
       "通用合作单位"
     ]);
+    expect(businessPartyCategoryLabel("unknown_category")).toBe("其他合作单位");
+    expect(businessPartyCategoryLabel("")).toBe("其他合作单位");
   });
 
   it("merges categories append-only without overwriting existing tags or creating duplicates", () => {

@@ -21,5 +21,8 @@ describe("FinancialCorrectionEntryPage pending director review queue", () => {
     expect(page).toContain("isPrimaryCorrectionAction");
     expect(page).toContain("button-outline");
     expect(page).toContain("当前单据状态或您的账号岗位暂无可执行的更正动作");
+    expect(page).toContain("formatPendingAmountDelta(item.amountDeltaCents)");
+    expect(page).toContain("/^-?\\d+$/u.test(trimmed)");
+    expect(page).not.toContain("formatSignedCentsDelta(BigInt(item.amountDeltaCents))");
   });
 });

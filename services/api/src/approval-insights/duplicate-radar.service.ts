@@ -1098,7 +1098,7 @@ export class DuplicateRadarService {
         businessCode,
         statusLabel: statusLabelOf(status),
         occurredAt: occurredAt.toISOString(),
-        reason: `与${kindLabel} ${businessCode} 的文件指纹（SHA-256 ${peerFile.contentSha256.slice(0, 8)}…）完全一致，请核对是否重复上传`
+        reason: `与${kindLabel} ${businessCode} 的文件内容完全一致，请核对是否重复上传`
       });
     };
 

@@ -380,13 +380,13 @@ export class SpotProcurementPaymentArchiveService {
         snapshot,
         version,
         paymentLines: paymentLines.map((line) => ({
-          materialName: materialById.get(line.procurementLineId)?.materialName ?? "材料未读取",
+          materialName: materialById.get(line.procurementLineId)?.materialName ?? "材料待补充",
           specification: materialById.get(line.procurementLineId)?.specification ?? null,
           unit: materialById.get(line.procurementLineId)?.unit ?? "—",
           quantity: line.paymentQuantity.toString(),
           unitPrice: line.unitPrice.toString(),
           amountCents: dbMoneyToBigInt(line.amountCents, "付款明细金额"),
-          expectedInvoiceCondition: line.expectedInvoiceCondition,
+          expectedInvoiceCondition: expectedInvoiceConditionLabel(line.expectedInvoiceCondition),
           vatRateLabel: line.vatRateLabelSnapshot
         })),
         channels: channels.map((channel) => ({
@@ -398,7 +398,7 @@ export class SpotProcurementPaymentArchiveService {
           primary: channel.isPrimary
         })),
         attachmentDirectory: attachments.map(
-          (attachment, index) => `${index + 1}. ${attachment.category}`
+          (attachment, index) => `${index + 1}. ${attachmentCategoryLabel(attachment.category)}`
         ),
         methods: methods.map((method) => method.paymentMethod),
         executions: executions.map((execution) => ({
@@ -497,7 +497,7 @@ async function renderPaymentArchiveDetail(input: {
     ["净付金额", yuan(input.snapshot.netPaidAmountCents)],
     ["剩余金额", yuan(input.snapshot.remainingAmountCents)],
     ["当前状态", paymentStatusLabel(input.snapshot.paymentStatus)],
-    ["拟付款方式", input.methods.map(paymentMethodLabel).join("、") || "未读取"],
+    ["拟付款方式", input.methods.map(paymentMethodLabel).join("、") || "未填写"],
     ["更新触发", archiveTriggerLabel(input.snapshot.trigger)]
   ];
   for (const [label, value] of rows) {
@@ -515,7 +515,7 @@ async function renderPaymentArchiveDetail(input: {
       `${line.quantity} ${line.unit}`,
       line.unitPrice,
       formatMoneyCentsAsYuan(line.amountCents),
-      [line.expectedInvoiceCondition, line.vatRateLabel].filter(Boolean).join("；")
+      [expectedInvoiceConditionLabel(line.expectedInvoiceCondition), line.vatRateLabel].filter(Boolean).join("；")
     ]);
   });
   y += 10;
@@ -661,6 +661,29 @@ function paymentMethodLabel(value: string) {
     other: "其他"
   };
   return labels[value] ?? "其他方式";
+}
+
+function attachmentCategoryLabel(value: string) {
+  const labels: Record<string, string> = {
+    merchant_quote: "商家报价单",
+    merchant_receipt: "商家收据",
+    merchant_invoice: "商家发票",
+    material_list: "材料清单",
+    reference_photo: "参考照片",
+    other: "其他依据"
+  };
+  return labels[value] ?? (/[\u4e00-\u9fff]/u.test(value) ? value : "其他依据");
+}
+
+function expectedInvoiceConditionLabel(value: string) {
+  const labels: Record<string, string> = {
+    no_invoice: "无票",
+    vat_general: "增值税普通发票",
+    vat_special: "增值税专用发票",
+    expected: "预计开票",
+    not_required: "无需开票"
+  };
+  return labels[value] ?? (/[\u4e00-\u9fff]/u.test(value) ? value : "待确认");
 }
 
 function safeErrorType(error: unknown) {

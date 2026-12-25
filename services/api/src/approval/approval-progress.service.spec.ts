@@ -1146,8 +1146,10 @@ describe('驳回/退回节点与未审批候选人展示口径', () => {
       name: '项目经理', status: '已通过',
       signatures: [{ id: 'log-2', name: '马利江', signedAt: '2026-12-08T06:43:55.000Z' }]
     });
+    expect(progress.currentHandlerSubtitle).toBe('财务主管已退回申请人修改');
+    expect(progress.nodes.every((node) => node.legacyRoster === false)).toBe(true);
     expect(progress.nodes[2]).toMatchObject({
-      name: '财务主管', status: '已驳回',
+      name: '财务主管', status: '已退回',
       participants: [{ id: 'finance', name: '桂丽' }],
       rejection: {
         id: 'log-3', actor: { id: 'finance', name: '桂丽' },

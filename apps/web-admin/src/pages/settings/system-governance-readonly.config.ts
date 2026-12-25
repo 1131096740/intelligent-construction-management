@@ -286,12 +286,12 @@ export const readonlyConfigGroups: ReadonlyConfigGroup[] = [
       },
       {
         name: "下载地址",
-        value: "短时效后端 URL",
-        description: "前端不直接访问 COS 原始地址，不展示完整短链。"
+        value: "短时效临时下载链接",
+        description: "文件下载均通过后台安全通道生成临时链接，不对外暴露存储地址。"
       },
       {
         name: "审计动作",
-        value: "file.download.ticket / file.download",
+        value: "生成链接 / 实际下载",
         description: "生成下载链接和实际下载分别记录审计日志。"
       }
     ]
@@ -325,8 +325,8 @@ export const readonlyConfigGroups: ReadonlyConfigGroup[] = [
     items: [
       {
         name: "运行健康告警",
-        value: "QQ 邮箱 SMTP",
-        description: "服务器健康检查异常可通过 SMTP 邮件触达。"
+        value: "系统告警邮件",
+        description: "服务器健康检查异常可通过系统告警邮件及时通知运维负责人。"
       },
       {
         name: "审批催办",

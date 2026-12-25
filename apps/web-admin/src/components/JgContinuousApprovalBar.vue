@@ -33,6 +33,7 @@ const queueActive = computed(() => isContinuousApprovalQuery(route.query as Reco
 const cachedQueue = ref<ApprovalQueueEntry[]>(readApprovalQueueEntries(currentUserId.value));
 const loadingNext = ref(false);
 const completionReady = ref(false);
+const loadError = ref(false);
 const remainingCount = ref(0);
 const nextItem = ref<ApprovalQueueEntry | null>(null);
 
@@ -43,6 +44,7 @@ function resetTransientState(reloadCache: boolean) {
   requestGeneration += 1;
   loadingNext.value = false;
   completionReady.value = false;
+  loadError.value = false;
   remainingCount.value = 0;
   nextItem.value = null;
   cachedQueue.value = reloadCache ? readApprovalQueueEntries(currentUserId.value) : [];
@@ -103,6 +105,7 @@ async function refreshNextPendingItem() {
   const capturedUserId = currentUserId.value;
 
   loadingNext.value = true;
+  loadError.value = false;
   try {
     const activePinia = getActivePinia();
     const fresh = activePinia
@@ -121,6 +124,7 @@ async function refreshNextPendingItem() {
     remainingCount.value = resolved.remainingCount;
     nextItem.value = resolved.nextItem;
     cachedQueue.value = resolved.queue;
+    loadError.value = false;
     completionReady.value = true;
   } catch {
     if (
@@ -131,8 +135,8 @@ async function refreshNextPendingItem() {
     ) {
       return;
     }
-    completionReady.value = true;
-    remainingCount.value = 0;
+    completionReady.value = false;
+    loadError.value = true;
     nextItem.value = null;
   } finally {
     if (!unmounted && myGeneration === requestGeneration) {
@@ -155,10 +159,12 @@ function returnToApprovalCenter() {
 
 defineExpose({
   completionReady,
+  loadError,
   remainingCount,
   nextItem,
   cachedQueue,
-  loadingNext
+  loadingNext,
+  refreshNextPendingItem
 });
 </script>
 
@@ -178,9 +184,11 @@ defineExpose({
           连续审批模式
         </t-tag>
         <span class="jg-continuous-bar__hint jg-money">
-          {{ completionReady
-            ? (remainingCount > 0 ? `剩余 ${remainingCount} 条待办审批` : "当前待办审批已全部处理完毕")
-            : (cachedQueue.length > 0 ? `待办队列共 ${cachedQueue.length} 条，完成当前签批后自动衔接下一条` : "完成当前签批后将实时核对待办队列") }}
+          {{ loadError
+            ? "审批已提交，但待办队列刷新失败，请点击重试或返回审批中心查看"
+            : completionReady
+              ? (remainingCount > 0 ? `剩余 ${remainingCount} 条待办审批` : "当前待办审批已全部处理完毕")
+              : (cachedQueue.length > 0 ? `待办队列共 ${cachedQueue.length} 条，完成当前签批后自动衔接下一条` : "完成当前签批后将实时核对待办队列") }}
         </span>
       </div>
       <div class="jg-continuous-bar__actions">
@@ -195,7 +203,35 @@ defineExpose({
     </div>
 
     <t-alert
-      v-if="completionReady && remainingCount > 0 && nextItem"
+      v-if="loadError"
+      theme="warning"
+      title="审批已提交，但待办队列刷新失败"
+      message="审批已提交，但待办队列刷新失败，请点击重试或返回审批中心查看"
+    >
+      <template #operation>
+        <div class="jg-continuous-bar__cta">
+          <t-button
+            theme="primary"
+            size="small"
+            :loading="loadingNext"
+            :disabled="loadingNext"
+            @click="refreshNextPendingItem"
+          >
+            重试
+          </t-button>
+          <t-button
+            variant="outline"
+            size="small"
+            @click="returnToApprovalCenter"
+          >
+            返回审批中心
+          </t-button>
+        </div>
+      </template>
+    </t-alert>
+
+    <t-alert
+      v-else-if="completionReady && remainingCount > 0 && nextItem"
       theme="success"
       :title="`审批已提交，立即处理下一条待办（剩余 ${remainingCount} 条）`"
       :message="`下一条：${nextItem.title}${nextItem.amountText ? ` · ${nextItem.amountText}` : ''}`"

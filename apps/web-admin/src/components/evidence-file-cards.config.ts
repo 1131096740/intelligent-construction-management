@@ -1,4 +1,4 @@
-export type EvidenceFileTagTheme = "default" | "success" | "warning";
+export type EvidenceFileTagTheme = "default" | "success" | "warning" | "danger";
 
 export interface EvidenceFileCardState {
   statusLabel: string;
@@ -20,12 +20,14 @@ export function toEvidenceFileCardView(file: EvidenceFileCardState): EvidenceFil
     statusTheme: evidenceStatusTheme(file.statusLabel),
     downloadText: file.canDownload ? "可授权下载" : "暂不可下载",
     downloadTheme: file.canDownload ? "success" : "warning",
-    auditHint: file.auditHint ?? "按权限免密在线预览/下载，自动签发短时链接并记录审计",
+    auditHint: file.auditHint ?? "点击可在线预览或下载，系统会自动留存操作记录",
     disabledReason: file.canDownload ? "" : file.disabledReason ?? "暂不可下载"
   };
 }
 
 function evidenceStatusTheme(statusLabel: string): EvidenceFileTagTheme {
+  if (/(?:作废|驳回|失败)/u.test(statusLabel)) return "danger";
+  if (/(?:撤回|失效|取消|放弃)/u.test(statusLabel)) return "default";
   if (statusLabel.includes("待")) return "warning";
   if (statusLabel.includes("已")) return "success";
   return "default";

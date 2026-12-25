@@ -12,7 +12,7 @@
         v-if="ready && !completed && handoffActionEnabled('complete_canvas_signature_handoff')"
         preview-url=""
         :busy="busy"
-        :save-error="messageTone === 'error' ? message : ''"
+        :save-error="saveError"
         @save="complete"
       />
       <t-alert
@@ -52,6 +52,7 @@ const ready = ref(false);
 const completed = ref(false);
 const handoffAvailableActions = shallowRef<Array<"complete_canvas_signature_handoff"> | null>(null);
 const message = ref("");
+const saveError = ref("");
 const messageTone = ref<"error" | "success">("error");
 let handoffCompletionPromise: Promise<void> | null = null;
 
@@ -86,6 +87,7 @@ onMounted(async () => {
 function complete(file: File) {
   if (handoffCompletionPromise) return handoffCompletionPromise;
   busy.value = true;
+  saveError.value = "";
   const request = completeCanvasSignatureHandoff(token, file);
   handoffCompletionPromise = request
     .then(() => {
@@ -95,7 +97,7 @@ function complete(file: File) {
       message.value = "手写签名已完成，请回到电脑端继续。";
     })
     .catch((error: unknown) => {
-      message.value = `签名未保存，笔迹已保留。${formatUnknownApiError(error, "保存手写签名失败，请重试。")}`;
+      saveError.value = `签名未保存，笔迹已保留。${formatUnknownApiError(error, "保存手写签名失败，请重试。")}`;
     })
     .finally(() => {
       busy.value = false;

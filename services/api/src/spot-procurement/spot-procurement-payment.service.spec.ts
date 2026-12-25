@@ -711,7 +711,7 @@ describe("Spot procurement payment DTOs", () => {
       UpdateSpotProcurementPaymentDraftDto
     );
 
-    expect(unknown.errors).toContain("unknown 不是允许提交的字段");
+    expect(unknown.errors).toContain("提交内容包含系统暂不支持的字段，请刷新页面后重试");
     expect(numeric.errors).toContain("本次结算金额格式不正确");
   });
 
@@ -721,7 +721,7 @@ describe("Spot procurement payment DTOs", () => {
       UpdateSpotProcurementPaymentDraftDto
     );
     expect(response.errors).toContain(
-      "balanceOverrideReason 不是允许提交的字段"
+      "提交内容包含系统暂不支持的字段，请刷新页面后重试"
     );
   });
 
@@ -987,7 +987,7 @@ describe("Spot procurement payment DTOs", () => {
       RecordSpotProcurementPaymentDto
     );
 
-    expect(unknown.errors).toContain("invoiceMode 不是允许提交的字段");
+    expect(unknown.errors).toContain("提交内容包含系统暂不支持的字段，请刷新页面后重试");
     expect(numeric.errors).toContain("实付金额格式不正确");
     expect(badMethod.errors).toContain("实际付款方式不正确");
     expect(longPassword.errors).toContain("当前密码不能超过 256 个字符");

@@ -963,4 +963,42 @@ describe("Wave 3A (#663): FundFlowService SQL window pushdown tie-break, parity 
     ]);
     expect(harness.executedSqls.some((s) => s.includes('"PaymentExecutionCorrection"'))).toBe(true);
   });
+
+  it("formats 发生时间 in Excel export as Beijing time YYYY-MM-DD HH:mm:ss instead of UTC ISO", async () => {
+    const ExcelJS = await import("exceljs");
+    const harness = makeSqlAndJsParityHarness([
+      {
+        id: "f-bj",
+        projectId: "p1",
+        factKind: "payment",
+        sourceType: "payment_execution",
+        sourceBusinessCode: "FK-BJ-01",
+        occurredAt: new Date("2026-12-25T07:30:00.000Z"),
+        affiliateNameSnapshot: "外施",
+        subjectSnapshot: { actualPayer: { id: "co1", name: "甲公司" } },
+        impacts: [
+          {
+            id: "i-bj",
+            impactKind: "cash",
+            direction: "decrease",
+            subjectKind: "company_entity",
+            subjectId: "co1",
+            amountCents: 10_000n,
+            description: "测试北京时间导出"
+          }
+        ]
+      }
+    ]);
+    const exported = await harness.jsService.export(null, "u-1", {});
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(exported.buffer as unknown as Parameters<typeof wb.xlsx.load>[0]);
+    const sheet = wb.getWorksheet("资金流水")!;
+    const headerRow = sheet.getRow(1);
+    let timeCol = 0;
+    headerRow.eachCell((cell, col) => {
+      if (cell.text === "发生时间") timeCol = col;
+    });
+    expect(timeCol).toBeGreaterThan(0);
+    expect(sheet.getRow(2).getCell(timeCol).text).toBe("2026-12-25 15:30:00");
+  });
 });

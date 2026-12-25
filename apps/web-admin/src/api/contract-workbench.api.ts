@@ -29,7 +29,7 @@ async function ensureOk(
     return;
   }
 
-  let message = `${fallback}：${response.status}`;
+  let message = "";
   let code: string | undefined;
   let conflictReason: string | undefined;
   let projectId: string | undefined;
@@ -99,7 +99,7 @@ async function ensureOk(
   } catch {
     // 响应体非 JSON，沿用兜底文案。
     message = formatApiErrorMessage(
-      message,
+      "",
       response.status,
       fallback,
       extractResponseRequestId(response.headers?.get("x-request-id"))

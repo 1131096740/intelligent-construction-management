@@ -55,11 +55,11 @@ export function readDraftBoolean(
 export function formatReceiptOpeningTreatmentLabel(value: string): string {
   if (value === "included_in_opening") return "已含当前核对余额（不动余额）";
   if (value === "post_opening_add") return "核对后实收（实时增加余额）";
-  return value || "未知口径";
+  return "待核对口径";
 }
 
 export function formatBackfillOpeningTreatmentLabel(value: string): string {
   if (value === "included_in_opening") return "已含在当前核对余额内（不动余额）";
   if (value === "post_opening_deduct") return "最近余额核对之后实付（扣减当前余额）";
-  return value || "未知口径";
+  return "待核对口径";
 }

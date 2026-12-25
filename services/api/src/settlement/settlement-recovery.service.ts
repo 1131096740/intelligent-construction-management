@@ -105,7 +105,34 @@ export class SettlementRecoveryService {
     const entries = await this.prisma.settlementRecoveryEntry.findMany({
       where: { balanceId: balance.id }, orderBy: [{ createdAt: "asc" }, { id: "asc" }]
     });
-    return { balance, entries };
+    const relatedPaymentIds = [
+      ...new Set(
+        entries
+          .map((entry) => entry.relatedPaymentId)
+          .filter((id): id is string => typeof id === "string" && id.length > 0)
+      )
+    ];
+    const paymentCodeById = new Map<string, string>();
+    if (relatedPaymentIds.length > 0 && typeof this.prisma.paymentRequest?.findMany === "function") {
+      const payments = await this.prisma.paymentRequest.findMany({
+        where: { id: { in: relatedPaymentIds } },
+        select: { id: true, code: true }
+      });
+      for (const payment of payments) {
+        if (payment?.id && payment?.code) {
+          paymentCodeById.set(payment.id, payment.code);
+        }
+      }
+    }
+    return {
+      balance,
+      entries: entries.map((entry) => ({
+        ...entry,
+        relatedPaymentCode: entry.relatedPaymentId
+          ? (paymentCodeById.get(entry.relatedPaymentId) ?? null)
+          : null
+      }))
+    };
   }
 
   async record(settlementId: string, actorUserId: string, input: RecordSettlementRecoveryDto) {
@@ -127,9 +154,25 @@ export class SettlementRecoveryService {
         await this.requireFinance(this.prisma as unknown as Prisma.TransactionClient, actorUserId, balance.projectId);
         const existing = await this.prisma.settlementRecoveryEntry.findUnique({ where: { idempotencyKey } });
         if (existing) {
+          let comparableRelatedPaymentId = relatedPaymentId;
+          if (
+            relatedPaymentId &&
+            existing.relatedPaymentId !== relatedPaymentId &&
+            typeof this.prisma.paymentRequest?.findFirst === "function"
+          ) {
+            const matchedPayment = await this.prisma.paymentRequest.findFirst({
+              where: {
+                projectId: balance.projectId,
+                contractId: balance.contractId,
+                OR: [{ id: relatedPaymentId }, { code: relatedPaymentId }]
+              },
+              select: { id: true }
+            });
+            if (matchedPayment?.id) comparableRelatedPaymentId = matchedPayment.id;
+          }
           if (existing.balanceId !== balance.id || existing.entryType !== input.entryType ||
             existing.amountCents !== amountCents || existing.occurredAt.getTime() !== occurredAt.getTime() ||
-            existing.relatedPaymentId !== relatedPaymentId || existing.evidenceFileId !== evidenceFileId ||
+            existing.relatedPaymentId !== comparableRelatedPaymentId || existing.evidenceFileId !== evidenceFileId ||
             existing.reason !== reason || existing.recordedByUserId !== actorUserId) {
             throw new ConflictException("该操作编号已被其他回收记录使用，请刷新页面后重新提交");
           }
@@ -155,9 +198,13 @@ export class SettlementRecoveryService {
       await this.requireFinance(tx, actorUserId, balance.projectId);
       const existing = await tx.settlementRecoveryEntry.findUnique({ where: { idempotencyKey } });
       if (existing) {
+        const comparableRelatedPaymentId =
+          relatedPaymentId && existing.relatedPaymentId !== relatedPaymentId
+            ? await this.findRelatedPaymentId(tx, relatedPaymentId, balance) ?? relatedPaymentId
+            : relatedPaymentId;
         if (existing.balanceId !== balance.id || existing.entryType !== input.entryType ||
           existing.amountCents !== amountCents || existing.occurredAt.getTime() !== occurredAt.getTime() ||
-          existing.relatedPaymentId !== relatedPaymentId || existing.evidenceFileId !== evidenceFileId ||
+          existing.relatedPaymentId !== comparableRelatedPaymentId || existing.evidenceFileId !== evidenceFileId ||
           existing.reason !== reason || existing.recordedByUserId !== actorUserId) {
           throw new ConflictException("该操作编号已被其他回收记录使用，请刷新页面后重新提交");
         }
@@ -169,7 +216,9 @@ export class SettlementRecoveryService {
       if (input.entryType === "offset" && !relatedPaymentId) {
         throw new BadRequestException("抵扣登记必须关联付款申请");
       }
-      if (relatedPaymentId) await this.assertRelatedPayment(tx, relatedPaymentId, balance);
+      const resolvedRelatedPaymentId = relatedPaymentId
+        ? await this.assertRelatedPayment(tx, relatedPaymentId, balance)
+        : null;
       await this.files.assertCanAttachUnlinkedFile(tx, evidenceFileId, actorUserId);
       if (assertPasswordInTx) {
         await assertPasswordInTx(tx);
@@ -177,7 +226,7 @@ export class SettlementRecoveryService {
         await this.auth.confirmPassword(actorUserId, input.confirmationPassword, tx);
       }
       const entry = await tx.settlementRecoveryEntry.create({
-        data: { balanceId: balance.id, entryType: input.entryType, amountCents, occurredAt, relatedPaymentId, evidenceFileId, reason, recordedByUserId: actorUserId, idempotencyKey }
+        data: { balanceId: balance.id, entryType: input.entryType, amountCents, occurredAt, relatedPaymentId: resolvedRelatedPaymentId, evidenceFileId, reason, recordedByUserId: actorUserId, idempotencyKey }
       });
       const nextResolved = balance.resolvedAmountCents + amountCents;
       const nextOutstanding = balance.outstandingAmountCents - amountCents;
@@ -275,9 +324,41 @@ export class SettlementRecoveryService {
     if (!member) throw new BadRequestException("仅所属项目财务人员可以登记退款或抵扣");
   }
 
-  private async assertRelatedPayment(tx: Prisma.TransactionClient, paymentId: string, balance: { projectId: string; contractId: string }) {
-    const payment = await tx.paymentRequest.findUnique({ where: { id: paymentId }, select: { projectId: true, contractId: true } });
-    if (!payment || payment.projectId !== balance.projectId || payment.contractId !== balance.contractId) throw new BadRequestException("关联付款申请不属于该结算合同");
+  private async findRelatedPaymentId(
+    tx: Prisma.TransactionClient,
+    paymentRef: string,
+    balance: { projectId: string; contractId: string }
+  ): Promise<string | null> {
+    const payment =
+      typeof tx.paymentRequest?.findFirst === "function"
+        ? await tx.paymentRequest.findFirst({
+            where: {
+              projectId: balance.projectId,
+              contractId: balance.contractId,
+              OR: [{ id: paymentRef }, { code: paymentRef }]
+            },
+            select: { id: true, projectId: true, contractId: true }
+          })
+        : typeof tx.paymentRequest?.findUnique === "function"
+          ? await tx.paymentRequest.findUnique({
+              where: { id: paymentRef },
+              select: { id: true, projectId: true, contractId: true }
+            })
+          : null;
+    if (!payment || payment.projectId !== balance.projectId || payment.contractId !== balance.contractId) {
+      return null;
+    }
+    return payment.id ?? paymentRef;
+  }
+
+  private async assertRelatedPayment(
+    tx: Prisma.TransactionClient,
+    paymentRef: string,
+    balance: { projectId: string; contractId: string }
+  ): Promise<string> {
+    const paymentId = await this.findRelatedPaymentId(tx, paymentRef, balance);
+    if (!paymentId) throw new BadRequestException("关联付款申请不属于该结算合同");
+    return paymentId;
   }
 
 }

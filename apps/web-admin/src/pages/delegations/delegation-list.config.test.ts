@@ -95,7 +95,8 @@ describe("delegation ledger page configuration", () => {
           createdAt: "2026-07-09T08:00:00.000Z"
         })
       ],
-      "user-a"
+      "user-a",
+      new Date("2026-07-15T00:00:00.000Z")
     );
 
     expect(buildDelegationPersonOptions(mapped).map((opt) => opt.value)).toEqual([
@@ -211,6 +212,38 @@ describe("delegation ledger page configuration", () => {
       expired: "已过期",
       bad: "期限异常"
     });
+    expect(Object.fromEntries(rows.map((row) => [row.id, row.statusLabel]))).toEqual({
+      revoked: "已撤销",
+      future: "未生效",
+      expired: "已过期",
+      bad: "期限异常"
+    });
+    expect(filterDelegationLedgerRows(rows, { ...emptyDelegationLedgerFilters(), status: "active" })).toEqual([]);
+    expect(filterDelegationLedgerRows(rows, { ...emptyDelegationLedgerFilters(), status: "upcoming" }).map((r) => r.id)).toEqual(["future"]);
+    expect(filterDelegationLedgerRows(rows, { ...emptyDelegationLedgerFilters(), status: "expired" }).map((r) => r.id)).toEqual(["expired", "bad"]);
+    expect(filterDelegationLedgerRows(rows, { ...emptyDelegationLedgerFilters(), status: "revoked" }).map((r) => r.id)).toEqual(["revoked"]);
+  });
+
+  it("never leaks raw user UUIDs when names are missing and uses plain fallback scope label", () => {
+    const [row] = mapDelegationLedgerRows(
+      [
+        {
+          id: "d-missing",
+          fromUserId: "550e8400-e29b-41d4-a716-446655440001",
+          toUserId: "550e8400-e29b-41d4-a716-446655440002",
+          startsAt: "2026-07-01T00:00:00.000Z",
+          endsAt: "2026-07-31T23:59:59.000Z",
+          enabled: true,
+          createdAt: "2026-07-01T00:00:00.000Z",
+          resourceType: "unknown_future_duty"
+        }
+      ],
+      "user-other",
+      new Date("2026-07-15T00:00:00.000Z")
+    );
+    expect(row.scopeLabel).toBe("审批委托");
+    expect(row.actingLabel).toBe("未知人员 -> 未知人员");
+    expect(row.actingLabel).not.toContain("550e8400");
   });
 
   it("explains why a new delegation cannot be created yet", () => {
@@ -259,6 +292,9 @@ function delegationRow(overrides: Partial<DelegationLedgerRow> = {}): Delegation
     createdAt: "2026-07-01T00:00:00.000Z",
     scopeLabel: "合同/结算/付款审批",
     actingLabel: "代 委托人 处理",
+    lifecycleStatus: "active",
+    statusLabel: "生效中",
+    statusTone: "success",
     deadlineLabel: "2026-07-31 到期",
     deadlineTone: "success",
     resolvedTargetPath: null,

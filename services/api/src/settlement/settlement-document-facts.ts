@@ -86,6 +86,7 @@ export function settlementFrozenDocumentInput(
 function invoiceTypeLabel(value: string | null): string {
   if (value === "vat_general") return "增值税普通发票";
   if (value === "vat_special") return "增值税专用发票";
+  if (value === "none") return "无票";
   return "—";
 }
 

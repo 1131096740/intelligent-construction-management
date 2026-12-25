@@ -372,7 +372,7 @@ describe("ContractController authorization wiring", () => {
     );
 
     expect(response.errors).toEqual([
-      "expectedOwnerContractRisk.internalRisk 不是允许提交的字段"
+      "提交内容包含系统暂不支持的字段，请刷新页面后重试"
     ]);
     expect(JSON.stringify(response)).not.toContain("TOP-SECRET");
   });
@@ -450,7 +450,7 @@ describe("ContractController authorization wiring", () => {
       }
     );
 
-    expect(response.errors).toEqual(["internalSecret 不是允许提交的字段"]);
+    expect(response.errors).toEqual(["提交内容包含系统暂不支持的字段，请刷新页面后重试"]);
     expect(JSON.stringify(response)).not.toContain("current-password");
     expect(JSON.stringify(response)).not.toContain("TOP-SECRET");
   });
@@ -471,7 +471,7 @@ describe("ContractController authorization wiring", () => {
       );
 
       expect(service).not.toHaveBeenCalled();
-      expect(response.errors).toEqual(["internalSecret 不是允许提交的字段"]);
+      expect(response.errors).toEqual(["提交内容包含系统暂不支持的字段，请刷新页面后重试"]);
       expect(JSON.stringify(response)).not.toContain("TOP-SECRET");
     }
   );
@@ -513,7 +513,7 @@ describe("ContractController authorization wiring", () => {
     [null, "付款阶段必须是数组"],
     ["stages", "付款阶段必须是数组"],
     [{}, "付款阶段必须是数组"],
-    [[123], "paymentStages[0] 填写不正确"]
+    [[123], "部分填写项格式不正确，请检查后重试"]
   ])("rejects an invalid payment stage container: %p", async (paymentStages, message) => {
     const response = await getContractValidationResponse(ContractController, "create", 0, {
       ...validContractDraft,
@@ -530,7 +530,7 @@ describe("ContractController authorization wiring", () => {
     });
 
     expect(response.errors).toEqual([
-      "paymentStages[0].internalSecret 不是允许提交的字段"
+      "提交内容包含系统暂不支持的字段，请刷新页面后重试"
     ]);
     expect(JSON.stringify(response)).not.toContain("TOP-SECRET");
   });

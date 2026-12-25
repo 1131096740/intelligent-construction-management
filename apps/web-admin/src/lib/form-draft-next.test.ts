@@ -14,6 +14,10 @@ vi.mock("./feedback-toast", () => ({
 }));
 
 import { notifySaveDraftAndStartNextResult } from "./form-draft-next";
+import {
+  formatBackfillOpeningTreatmentLabel,
+  formatReceiptOpeningTreatmentLabel
+} from "./form-draft-helpers";
 
 describe("notifySaveDraftAndStartNextResult", () => {
   beforeEach(() => {
@@ -62,5 +66,19 @@ describe("notifySaveDraftAndStartNextResult", () => {
 
     expect(notifySaveDraftAndStartNextResult({ outcome: "failed", savedDraft: null })).toBe(false);
     expect(mockError).toHaveBeenCalledWith("草稿保存失败，已保留当前输入内容，请稍后重试");
+  });
+});
+
+describe("form-draft-helpers opening treatment labels", () => {
+  it("falls back to plain Chinese for unknown opening treatment enum values", () => {
+    expect(formatReceiptOpeningTreatmentLabel("included_in_opening")).toBe("已含当前核对余额（不动余额）");
+    expect(formatReceiptOpeningTreatmentLabel("post_opening_add")).toBe("核对后实收（实时增加余额）");
+    expect(formatReceiptOpeningTreatmentLabel("unknown_enum")).toBe("待核对口径");
+    expect(formatReceiptOpeningTreatmentLabel("")).toBe("待核对口径");
+
+    expect(formatBackfillOpeningTreatmentLabel("included_in_opening")).toBe("已含在当前核对余额内（不动余额）");
+    expect(formatBackfillOpeningTreatmentLabel("post_opening_deduct")).toBe("最近余额核对之后实付（扣减当前余额）");
+    expect(formatBackfillOpeningTreatmentLabel("unknown_enum")).toBe("待核对口径");
+    expect(formatBackfillOpeningTreatmentLabel("")).toBe("待核对口径");
   });
 });

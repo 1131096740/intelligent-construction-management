@@ -15,64 +15,71 @@ describe("private-file.api P0-NEW-1 blob XSS protections", () => {
   });
 
   it("degrades HTML and SVG responses in preview-blob mode to neutered octet-stream download instead of returning a previewable blob", async () => {
-    const clicked: Array<{ download: string; href: string }> = [];
-    const createdBlobs: Blob[] = [];
-    const revokeObjectURL = vi.fn();
+    vi.useFakeTimers();
+    try {
+      const clicked: Array<{ download: string; href: string }> = [];
+      const createdBlobs: Blob[] = [];
+      const revokeObjectURL = vi.fn();
 
-    vi.stubGlobal("URL", {
-      createObjectURL: vi.fn((blob: Blob) => {
-        createdBlobs.push(blob);
-        return "blob:https://jgzg.site/safe-download";
-      }),
-      revokeObjectURL
-    });
-    vi.stubGlobal("document", {
-      createElement: vi.fn(() => {
-        const anchor = {
-          href: "",
-          download: "",
-          click: () => clicked.push({ download: anchor.download, href: anchor.href }),
-          remove: vi.fn()
+      vi.stubGlobal("URL", {
+        createObjectURL: vi.fn((blob: Blob) => {
+          createdBlobs.push(blob);
+          return "blob:https://jgzg.site/safe-download";
+        }),
+        revokeObjectURL
+      });
+      vi.stubGlobal("document", {
+        createElement: vi.fn(() => {
+          const anchor = {
+            href: "",
+            download: "",
+            click: () => clicked.push({ download: anchor.download, href: anchor.href }),
+            remove: vi.fn()
+          };
+          return anchor;
+        }),
+        body: {
+          appendChild: vi.fn()
+        }
+      });
+
+      for (const [contentType, fileName] of [
+        ["text/html; charset=utf-8", "伪装合同.pdf"],
+        ["image/svg+xml", "伪装印章.png"]
+      ] as const) {
+        const capability = { availableActions: ["create_private_file_download_ticket"] };
+        const ticket = {
+          downloadUrl: "/files/file-xss/download?token=signed",
+          fileName,
+          mimeType: contentType
         };
-        return anchor;
-      }),
-      body: {
-        appendChild: vi.fn()
-      }
-    });
+        vi.spyOn(globalThis, "fetch")
+          .mockResolvedValueOnce(new Response(JSON.stringify(capability)))
+          .mockResolvedValueOnce(new Response(JSON.stringify(ticket)))
+          .mockResolvedValueOnce(
+            new Response("<script>alert(1)</script>", {
+              headers: { "content-type": contentType }
+            })
+          );
 
-    for (const [contentType, fileName] of [
-      ["text/html; charset=utf-8", "伪装合同.pdf"],
-      ["image/svg+xml", "伪装印章.png"]
-    ] as const) {
-      const capability = { availableActions: ["create_private_file_download_ticket"] };
-      const ticket = {
-        downloadUrl: "/files/file-xss/download?token=signed",
-        fileName,
-        mimeType: contentType
-      };
-      vi.spyOn(globalThis, "fetch")
-        .mockResolvedValueOnce(new Response(JSON.stringify(capability)))
-        .mockResolvedValueOnce(new Response(JSON.stringify(ticket)))
-        .mockResolvedValueOnce(
-          new Response("<script>alert(1)</script>", {
-            headers: { "content-type": contentType }
-          })
+        const result = await downloadPrivateFileByTicket(
+          "file-xss",
+          { downloadReason: "查看附件", accessMode: "preview" },
+          "preview-blob"
         );
 
-      const result = await downloadPrivateFileByTicket(
-        "file-xss",
-        { downloadReason: "查看附件", accessMode: "preview" },
-        "preview-blob"
-      );
+        expect(result).toBeUndefined();
+      }
 
-      expect(result).toBeUndefined();
+      expect(createdBlobs).toHaveLength(2);
+      expect(createdBlobs.every((blob) => blob.type === "application/octet-stream")).toBe(true);
+      expect(clicked.map((entry) => entry.download)).toEqual(["伪装合同.pdf", "伪装印章.png"]);
+      expect(revokeObjectURL).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(revokeObjectURL).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
     }
-
-    expect(createdBlobs).toHaveLength(2);
-    expect(createdBlobs.every((blob) => blob.type === "application/octet-stream")).toBe(true);
-    expect(clicked.map((entry) => entry.download)).toEqual(["伪装合同.pdf", "伪装印章.png"]);
-    expect(revokeObjectURL).toHaveBeenCalledTimes(2);
   });
 
   it("ensures OwnerContractPanel passes accessMode: 'preview' when opening protected attachments", () => {

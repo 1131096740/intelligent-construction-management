@@ -149,6 +149,14 @@ const ROW_STATUS_LABELS: Record<string, string> = {
   activated: "已入账"
 };
 
+const HISTORY_EXPENSE_ACTION_LABELS: Partial<Record<BusinessAction, string>> = {
+  "history_expense.manage": "登记或维护",
+  "history_expense.verify": "核实",
+  "history_expense.confirm": "确认",
+  "history_expense.activate": "入账激活",
+  "history_expense.correct": "更正"
+};
+
 @Injectable()
 export class HistoryExpenseService {
   constructor(
@@ -369,7 +377,7 @@ export class HistoryExpenseService {
       id: batch.id,
       batchNo: batch.batchNo,
       status: batch.status,
-      statusLabel: BATCH_STATUS_LABELS[batch.status] ?? batch.status,
+      statusLabel: BATCH_STATUS_LABELS[batch.status] ?? "待核对",
       revision: batch.revision,
       totalRows: batch.totalRows,
       activatedRows: batch.rows.filter((row) => row.generatedFactId).length,
@@ -422,7 +430,7 @@ export class HistoryExpenseService {
       sourceFileId: batch.sourceFileId,
       sourceFileName: batch.sourceFileName,
       status: batch.status,
-      statusLabel: BATCH_STATUS_LABELS[batch.status] ?? batch.status,
+      statusLabel: BATCH_STATUS_LABELS[batch.status] ?? "待核对",
       revision: batch.revision,
       importFingerprint: batch.importFingerprint,
       totalRows: batch.totalRows,
@@ -1353,7 +1361,8 @@ export class HistoryExpenseService {
   private async authorize(projectId: string, actorUserId: string, action: BusinessAction) {
     const roles = await this.roles(projectId, actorUserId);
     if (!canPerform(action, roles)) {
-      throw new ForbiddenException(`当前岗位无权办理历史费用（${action}）`);
+      const actionLabel = HISTORY_EXPENSE_ACTION_LABELS[action] ?? "相关操作";
+      throw new ForbiddenException(`当前岗位无权办理历史费用${actionLabel}`);
     }
     return roles;
   }
@@ -1443,7 +1452,7 @@ export class HistoryExpenseService {
         : null,
       costCategoryCode: textValue(values.costCategoryCode) ?? null,
       reviewStatus: row.reviewStatus,
-      reviewStatusLabel: ROW_STATUS_LABELS[row.reviewStatus] ?? row.reviewStatus,
+      reviewStatusLabel: ROW_STATUS_LABELS[row.reviewStatus] ?? "待核对",
       reviewConclusion: row.reviewConclusion,
       duplicateStatus: row.duplicateStatus,
       duplicateNote: row.duplicateNote,

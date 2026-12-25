@@ -37,7 +37,12 @@ export interface ApprovalDocumentBatchItem {
 function parsePdfFileName(response: Response, fallback: string): string {
   const disposition = response.headers.get("Content-Disposition") ?? "";
   const fileName = /filename\*=UTF-8''([^;]+)/.exec(disposition)?.[1];
-  return fileName ? decodeURIComponent(fileName) : fallback;
+  if (!fileName) return fallback;
+  try {
+    return decodeURIComponent(fileName);
+  } catch {
+    return fallback;
+  }
 }
 
 async function readApprovalFormErrorMessage(response: Response, fallback: string): Promise<string> {

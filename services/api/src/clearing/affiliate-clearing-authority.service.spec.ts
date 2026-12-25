@@ -1304,7 +1304,7 @@ describe("#214 AffiliateClearingAuthorityService", () => {
     await expect(service.confirmAuthority("finance-staff", "authority-1", {
       idempotencyKey: "99999999-9999-4999-8999-999999999999",
       expectedRevision: 2
-    })).rejects.toThrow("B级岗位汇总与同项目同月 #105 工资来源重叠");
+    })).rejects.toThrow("B级岗位汇总工资与同项目同月的实名工资明细重叠");
 
     expect(sequence).toEqual([
       "lock:wage-conflict:v1:project-1:2026-07",
@@ -1409,7 +1409,7 @@ describe("#214 AffiliateClearingAuthorityService", () => {
     expect(conflict).toBeInstanceOf(ConflictException);
     expect((conflict as ConflictException).getStatus()).toBe(409);
     expect((conflict as ConflictException).message).toBe(
-      "同人同月跨 #104/#105 工资来源冲突，必须整组阻断"
+      "同一人员同月在多个工资来源中重复登记，已整组阻断，请核对后重试"
     );
     expect(context.tx.wagePersonLine.findFirst).toHaveBeenCalledWith({
       where: {
@@ -1473,7 +1473,7 @@ describe("#214 AffiliateClearingAuthorityService", () => {
     expect(conflict).toBeInstanceOf(ConflictException);
     expect((conflict as ConflictException).getStatus()).toBe(409);
     expect((conflict as ConflictException).message).toBe(
-      "同人同月跨 #104/#105 工资来源冲突，必须整组阻断"
+      "同一人员同月在多个工资来源中重复登记，已整组阻断，请核对后重试"
     );
     expect(context.tx.wagePersonLine.findFirst).toHaveBeenCalledTimes(1);
     expect(context.historicalEmploymentCompanyId).toBe(employmentCompanyId);

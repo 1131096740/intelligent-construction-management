@@ -139,11 +139,20 @@ const editStatusLabel = computed(() => {
   const row = editDetail.value;
   if (!row) return "";
   if (row.status === "draft" && row.latestRejection) return "已驳回（待修改）";
-  if (row.status === "draft") return "草稿";
-  if (row.status === "approval_pending") return "审批中";
-  if (row.status === "rejected") return "已驳回";
-  if (row.status === "voided" || row.status === "withdrawn") return "已放弃";
-  return row.status;
+  return ({
+    draft: "草稿",
+    approval_pending: "审批中",
+    approved_pending_payment: "待公司付款",
+    partially_paid: "部分公司付款",
+    paid: "公司补付完成",
+    approved_pending_disbursement: "待放款",
+    partially_disbursed: "部分放款",
+    disbursed: "已放款",
+    offset_completed: "借款冲销完成",
+    rejected: "已驳回",
+    voided: "已放弃",
+    withdrawn: "已放弃"
+  } as Record<string, string>)[row.status] ?? "处理中";
 });
 const editStatusTone = computed(() => {
   const row = editDetail.value;
@@ -2370,7 +2379,7 @@ onBeforeUnmount(() => {
                   <t-alert
                     v-if="excludedQueryProcurementIds.length > 0"
                     theme="warning"
-                    :message="`以下传入的采购单当前已被占用、已存在有效付款或状态不可合并，已自动剔除：${excludedQueryProcurementIds.join('、')}`"
+                    :message="`有 ${excludedQueryProcurementIds.length} 张传入的采购单当前已被占用或不可合并，已自动剔除，请回到原采购单核对`"
                     close
                     @close="excludedQueryProcurementIds = []"
                   />

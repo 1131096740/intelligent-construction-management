@@ -576,7 +576,7 @@ async function submitRevision() {
   reviseSubmitting.value = true;
   try {
     await reviseTemporaryContractAdvance(item.value.id, payload);
-    feedbackSuccess.value = "已重新提交四级特批审批。";
+    feedbackSuccess.value = "已重新提交审批（按「项目经理 → 合同部主管 → 财务主管 → 董事长/总经理」依次审批）。";
     await loadDetail();
   } catch (error) {
     feedbackError.value = formatUnknownApiError(error, "重新提交失败");
@@ -1465,7 +1465,7 @@ async function submitExpenseConversionRequest(values: { reason: string }) {
     });
     expenseRequestDialogVisible.value = false;
     expenseReason.value = "";
-    feedbackSuccess.value = "已发起转为无合同费用申请，进入「财务主管、董事长/总经理」双岗位多人审批。";
+    feedbackSuccess.value = "已发起转为无合同费用申请，将按「财务主管 → 董事长/总经理（任一人审批）」依次审批。";
     await loadDetail();
   } catch (error) {
     expenseRequestDialogError.value = formatUnknownApiError(error, "发起转无合同费用申请失败");
@@ -1923,7 +1923,7 @@ onMounted(() => {
               :disabled="reviseSavingDraft"
               @click="submitRevision"
             >
-              保存修改并重新提交四级特批
+              保存修改并重新提交审批
             </t-button>
             <t-button
               v-if="capabilities?.canAbandon"
@@ -2368,7 +2368,7 @@ onMounted(() => {
               >
                 <t-alert
                   theme="warning"
-                  message="确系临时机械台班、零星服务或点工不再补签正式合同时，可申请转为无合同项目费用。须经「财务主管、董事长/总经理」双岗位多人审批全部通过后一次性确认项目成本，不重复扣减现金。"
+                  message="确系临时机械台班、零星服务或点工不再补签正式合同时，可申请转为无合同项目费用。须按「财务主管 → 董事长/总经理（任一人审批）」依次审批通过后一次性确认项目成本，不重复扣减现金。"
                 />
                 <div class="two-col">
                   <div class="field-group">
@@ -2817,7 +2817,7 @@ onMounted(() => {
           : mainApprovalDialogDecision === 'return_to_previous'
             ? '退回后将交由上一审批节点重新核对审批，不退回草稿。'
             : mainApprovalDialogDecision === 'return_to_applicant'
-              ? '退回后经办人需按审批意见修改并重新提交四级特批。'
+              ? '退回后经办人需按审批意见修改并重新提交审批。'
               : '驳回后本申请将终结，不再进入实付流程。'
       "
       :facts="mainApprovalDialogFacts"
@@ -2872,7 +2872,7 @@ onMounted(() => {
     <SensitiveActionDialog
       v-model="expenseRequestDialogVisible"
       title="确认提交转无合同费用审批"
-      description="提交后将进入「财务主管、董事长/总经理」双岗位多人审批，全部通过后将直接确认为无合同项目成本。请核对以下信息。"
+      description="提交后将按「财务主管 → 董事长/总经理（任一人审批）」依次审批，通过后将直接确认为无合同项目成本。请核对以下信息。"
       :facts="expenseRequestDialogFacts"
       confirm-text="确认提交审批"
       confirm-theme="primary"

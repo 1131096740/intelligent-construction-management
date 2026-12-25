@@ -847,7 +847,7 @@ describePostgres("FundExecutionService PostgreSQL 16 command boundary", () => {
         ...confirmFlow!.submitInput,
         caseId: `${confirmFlow!.submitInput.caseId}-different-payload`
       })
-    ).rejects.toThrow("幂等键已被其他资金执行命令占用");
+    ).rejects.toThrow("该操作编号已用于其他资金执行请求，请刷新页面后重新提交");
   });
 
   it("旧 action 即使具备服务端写上下文也被数据库拒绝", async () => {

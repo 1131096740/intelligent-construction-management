@@ -37,6 +37,6 @@ export async function exportContractRelationshipLedger(query: RelationshipLedger
   return response.blob();
 }
 
-export async function fetchContractClassificationPreflight(projectId:string):Promise<{readOnly:true;unprojectedFormalSources:number;checkedFacts:number;unclassifiedExternalDocuments:number;pendingEconomicReviews:number;notice:string;differences:Array<{reference:string;status:string;relationship:string;beforeAmountCents:string;afterAmountCents:string|null;reason:string}>}>{
+export async function fetchContractClassificationPreflight(projectId:string):Promise<{readOnly:true;unprojectedFormalSources:number;checkedFacts:number;unclassifiedExternalDocuments:number;pendingEconomicReviews:number;notice:string;differences:Array<{reference:string;status:string;relationship:string;beforeAmountCents:string|null;beforeAmountYuan?:string|null;afterAmountCents:string|null;afterAmountYuan?:string|null;reason:string}>}>{
  const response=await apiFetch(`/contract-relationship-ledger/preflight?${new URLSearchParams({projectId})}`);const payload=await response.json().catch(()=>null);if(!response.ok)throw new Error(extractApiErrorMessage(payload,response.status,"历史口径预检失败",extractResponseRequestId(response.headers,payload)));return payload;
 }
