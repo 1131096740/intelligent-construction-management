@@ -775,31 +775,21 @@ async function confirmCreate() {
   const preparedDefinitionRevision = prepared.definitionRevision;
   const values = { ...prepared.values };
   const fingerprint = prepared.fingerprint;
-  const activeConfirmFlight = nextConfirmInFlight;
   confirmInFlight = nextConfirmInFlight;
   submitting.value = true;
   failureKind.value = null;
   message.value = "";
-  let definition: Awaited<ReturnType<typeof fetchBusinessEntryDefinition>>;
-  try {
-    definition = await fetchBusinessEntryDefinition(
-      BUSINESS_PARTY_CREATE_SCENE,
-      scope,
-      {
-        entityType: prepared.probeTarget.entityType,
-        createTarget: prepared.probeTarget.createTarget
-      },
-      "edit",
-      { retryUnauthorized: false }
-    );
-    assertRunCreateFreshDefinition(definition, preparedDefinitionRevision);
-  } catch (error) {
-    confirmDefinitionFailurePending.value = false;
-    if (confirmInFlight === activeConfirmFlight) {
-      handleConfirmDefinitionFailure(error);
-    }
-    return;
-  }
+  const definition = await fetchBusinessEntryDefinition(
+    BUSINESS_PARTY_CREATE_SCENE,
+    scope,
+    {
+      entityType: prepared.probeTarget.entityType,
+      createTarget: prepared.probeTarget.createTarget
+    },
+    "edit",
+    { retryUnauthorized: false }
+  );
+  assertRunCreateFreshDefinition(definition, preparedDefinitionRevision);
   failureKind.value = null;
   message.value = "";
   const pendingRecovery = createBusinessPartyRecoveryEnvelope({

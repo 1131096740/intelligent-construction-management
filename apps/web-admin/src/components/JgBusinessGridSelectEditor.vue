@@ -57,6 +57,10 @@ function finishMultipleEdit() {
   finished = true;
   props.close(true);
 }
+
+function preventSelectBlur() {
+  // Keep focus on the select while clicking the inline confirm button.
+}
 </script>
 
 <template>
@@ -80,7 +84,7 @@ function finishMultipleEdit() {
         <t-button
           theme="primary"
           size="small"
-          @mousedown.prevent
+          @mousedown.prevent="preventSelectBlur"
           @click="finishMultipleEdit"
         >
           完成

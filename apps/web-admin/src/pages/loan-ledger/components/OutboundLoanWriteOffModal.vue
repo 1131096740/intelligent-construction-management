@@ -5,6 +5,7 @@ import type { UploadFile } from "tdesign-vue-next";
 import { formatUnknownApiError } from "../../../api/error-message";
 import {
   createOutboundLoanWriteOff,
+  fetchOutboundLoanOptions,
   fetchOutboundLoanWriteOffOptions,
   uploadOutboundLoanWriteOffEvidenceFile,
   type OutboundLoanOriginKind,
@@ -126,31 +127,18 @@ async function ensureTargetEligibleForWriteOff(
 }
 
 async function uploadWriteOffEvidenceWithCapability(file: File, idempotencyKey: string) {
-  if (!hasWriteOffInitiatorRole()) {
-    throw new Error("当前岗位无权上传坏账核销佐证材料（仅限财务主管、出纳或综合部主管办理）");
-  }
-  const options = await fetchOutboundLoanWriteOffOptions();
-  const operationAllowed = options.eligibleOrigins.length > 0;
-  if (!operationAllowed) throw new Error("当前出借来源已无可核销本金余额，暂不可上传材料");
+  const capability = await fetchOutboundLoanOptions();
+  const operationAllowed = capability.canApplyApproval;
+  if (!operationAllowed) throw new Error("当前出借来源已不可发起坏账核销或岗位无权上传材料");
   return uploadOutboundLoanWriteOffEvidenceFile(file, idempotencyKey);
 }
 
 async function createWriteOffWithCapability(
   payload: Parameters<typeof createOutboundLoanWriteOff>[0]
 ) {
-  if (!hasWriteOffInitiatorRole()) {
-    throw new Error("当前岗位无权发起坏账核销（仅限财务主管、出纳或综合部主管办理）");
-  }
-  const options = await fetchOutboundLoanWriteOffOptions();
-  const expectedOriginId =
-    payload.originKind === "approved_disbursement"
-      ? (payload.outboundLoanDisbursementId ?? "")
-      : payload.outboundLoanId;
-  const operationAllowed = options.eligibleOrigins.some(
-    (origin) =>
-      origin.originKind === payload.originKind && origin.originId === expectedOriginId
-  );
-  if (!operationAllowed) throw new Error("当前出借来源已无可核销本金余额，请刷新页面核对");
+  const capability = await fetchOutboundLoanOptions();
+  const operationAllowed = capability.canApplyApproval;
+  if (!operationAllowed) throw new Error("当前出借来源已不可发起坏账核销或岗位无权发起坏账核销");
   return createOutboundLoanWriteOff(payload);
 }
 
