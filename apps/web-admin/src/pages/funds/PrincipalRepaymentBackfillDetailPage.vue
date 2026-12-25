@@ -6,8 +6,10 @@ import {
   sumBusinessAmounts
 } from "@jiangkong/shared-domain";
 import { useAuthStore } from "../../auth/auth.store";
-import { computed, onMounted, reactive, ref } from "vue";
+import { computed, onMounted, reactive, ref, watch } from "vue";
+import { getActivePinia } from "pinia";
 import { useRoute, useRouter } from "vue-router";
+import { useContinuousApprovalStore } from "../../stores/continuous-approval.store";
 import { toastSuccess } from "../../lib/feedback-toast";
 import {
   downloadPrivateFileByTicket,
@@ -185,15 +187,47 @@ function paymentChannelSummary(record: PrincipalRepaymentBackfillRecord): string
   return `${record.accountName || record.scopeKey || "系统资金账户"}（${record.paymentChannelLabel}）`;
 }
 
+let loadRequestId = 0;
+
+function resetTransientState() {
+  loadError.value = "";
+  actionError.value = "";
+  detail.value = null;
+  confirmDialogVisible.value = false;
+  confirmOptionsLoading.value = false;
+  confirmAccountOption.value = null;
+  for (const key of Object.keys(confirmAllocationInputs)) delete confirmAllocationInputs[key];
+  confirmForm.reviewNote = "";
+  confirmForm.confirmationPassword = "";
+  confirmForm.idempotencyKey = "";
+  returnDialogVisible.value = false;
+  returnForm.returnReason = "";
+  cancelDialogVisible.value = false;
+  cancelForm.cancelReason = "";
+  withdrawDialogVisible.value = false;
+  withdrawError.value = null;
+  reverseDialogVisible.value = false;
+  reverseForm.reason = "";
+  reverseForm.confirmationPassword = "";
+  reverseForm.idempotencyKey = "";
+}
+
 async function load() {
+  const requestId = ++loadRequestId;
+  const targetId = recordId.value;
   loading.value = true;
   loadError.value = "";
   try {
-    detail.value = await fetchPrincipalRepaymentBackfillDetail(recordId.value);
+    const loaded = await fetchPrincipalRepaymentBackfillDetail(targetId);
+    if (requestId !== loadRequestId) return;
+    detail.value = loaded;
   } catch (failure) {
+    if (requestId !== loadRequestId) return;
     loadError.value = formatUnknownApiError(failure, "读取已归还本金补录详情失败");
   } finally {
-    loading.value = false;
+    if (requestId === loadRequestId) {
+      loading.value = false;
+    }
   }
 }
 
@@ -384,7 +418,31 @@ async function submitConfirm() {
     });
     confirmDialogVisible.value = false;
     toastSuccess("财务主管复核确认已生效，出资方滚动待还本金已同步更新");
+    if (getActivePinia()) {
+      await useContinuousApprovalStore().notifyActionCompleted(
+        {
+          action: "confirm",
+          businessType: "principal_repayment_backfill",
+          businessId: detail.value.id,
+          routeFullPath: route.fullPath ?? ""
+        },
+        { userId: auth.user?.id }
+      );
+    }
   } catch (failure) {
+    if (getActivePinia()) {
+      const stolen = await useContinuousApprovalStore().handleActionErrorAndCheckStolen(failure, {
+        action: "confirm",
+        businessType: "principal_repayment_backfill",
+        businessId: detail.value?.id,
+        routeFullPath: route.fullPath ?? ""
+      });
+      if (stolen.handledAsStolen) {
+        confirmDialogVisible.value = false;
+        actionError.value = "";
+        return;
+      }
+    }
     actionError.value = formatUnknownApiError(failure, "复核确认失败");
   } finally {
     busy.value = false;
@@ -412,7 +470,31 @@ async function submitReturn() {
     });
     returnDialogVisible.value = false;
     toastSuccess("已退回原提单出纳修改或放弃");
+    if (getActivePinia()) {
+      await useContinuousApprovalStore().notifyActionCompleted(
+        {
+          action: "return",
+          businessType: "principal_repayment_backfill",
+          businessId: detail.value.id,
+          routeFullPath: route.fullPath ?? ""
+        },
+        { userId: auth.user?.id }
+      );
+    }
   } catch (failure) {
+    if (getActivePinia()) {
+      const stolen = await useContinuousApprovalStore().handleActionErrorAndCheckStolen(failure, {
+        action: "return",
+        businessType: "principal_repayment_backfill",
+        businessId: detail.value?.id,
+        routeFullPath: route.fullPath ?? ""
+      });
+      if (stolen.handledAsStolen) {
+        returnDialogVisible.value = false;
+        actionError.value = "";
+        return;
+      }
+    }
     actionError.value = formatUnknownApiError(failure, "退回失败");
   } finally {
     busy.value = false;
@@ -515,6 +597,15 @@ async function submitReverse() {
     busy.value = false;
   }
 }
+
+watch(
+  () => route.params.id,
+  (nextId, prevId) => {
+    if (nextId === prevId) return;
+    resetTransientState();
+    void load();
+  }
+);
 
 onMounted(load);
 </script>

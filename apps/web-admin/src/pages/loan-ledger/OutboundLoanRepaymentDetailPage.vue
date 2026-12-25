@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { chinaDateTimeInput, LOAN_LEDGER_READ_ROLE_KEYS } from "@jiangkong/shared-domain";
-import { computed, onMounted, reactive, ref } from "vue";
+import { computed, onMounted, reactive, ref, watch } from "vue";
+import { getActivePinia } from "pinia";
 import { useRoute, useRouter } from "vue-router";
 import { toastSuccess } from "../../lib/feedback-toast";
 import { formatUnknownApiError } from "../../api/error-message";
@@ -21,6 +22,7 @@ import {
 } from "../../api/outbound-loan.api";
 import { downloadOutboundLoanFileWithCapability } from "./outbound-loan-file-download";
 import { useAuthStore } from "../../auth/auth.store";
+import { useContinuousApprovalStore } from "../../stores/continuous-approval.store";
 import ApprovalWithdrawDialog, {
   type ApprovalWithdrawFact
 } from "../../components/ApprovalWithdrawDialog.vue";
@@ -161,15 +163,43 @@ function receiptChannelSummary(record: OutboundLoanRepaymentRecord): string {
   return `${record.accountNameSnapshot || record.scopeKey || "系统资金账户"}（${record.receiptChannelLabel}）`;
 }
 
+let loadRequestId = 0;
+
+function resetTransientState() {
+  loadError.value = "";
+  actionError.value = "";
+  detail.value = null;
+  confirmDialogVisible.value = false;
+  confirmForm.reviewNote = "";
+  confirmForm.confirmationPassword = "";
+  returnDialogVisible.value = false;
+  returnForm.returnReason = "";
+  withdrawDialogVisible.value = false;
+  withdrawError.value = null;
+  cancelDialogVisible.value = false;
+  cancelForm.cancelReason = "";
+  reverseDialogVisible.value = false;
+  reverseForm.reason = "";
+  reverseForm.confirmationPassword = "";
+  reverseForm.idempotencyKey = "";
+}
+
 async function load() {
+  const requestId = ++loadRequestId;
+  const targetId = recordId.value;
   loading.value = true;
   loadError.value = "";
   try {
-    detail.value = await fetchOutboundLoanRepaymentDetail(recordId.value);
+    const loaded = await fetchOutboundLoanRepaymentDetail(targetId);
+    if (requestId !== loadRequestId) return;
+    detail.value = loaded;
   } catch (failure) {
+    if (requestId !== loadRequestId) return;
     loadError.value = formatUnknownApiError(failure, "读取收回出借本金详情失败");
   } finally {
-    loading.value = false;
+    if (requestId === loadRequestId) {
+      loading.value = false;
+    }
   }
 }
 
@@ -276,7 +306,31 @@ async function submitConfirm() {
     });
     confirmDialogVisible.value = false;
     toastSuccess("财务主管复核确认已生效，借款人滚动待还本金已同步更新");
+    if (getActivePinia()) {
+      await useContinuousApprovalStore().notifyActionCompleted(
+        {
+          action: "confirm",
+          businessType: "outbound_loan_repayment",
+          businessId: detail.value.id,
+          routeFullPath: route.fullPath ?? ""
+        },
+        { userId: auth.user?.id }
+      );
+    }
   } catch (failure) {
+    if (getActivePinia()) {
+      const stolen = await useContinuousApprovalStore().handleActionErrorAndCheckStolen(failure, {
+        action: "confirm",
+        businessType: "outbound_loan_repayment",
+        businessId: detail.value?.id,
+        routeFullPath: route.fullPath ?? ""
+      });
+      if (stolen.handledAsStolen) {
+        confirmDialogVisible.value = false;
+        actionError.value = "";
+        return;
+      }
+    }
     actionError.value = formatUnknownApiError(failure, "复核确认失败");
   } finally {
     busy.value = false;
@@ -304,7 +358,31 @@ async function submitReturn() {
     });
     returnDialogVisible.value = false;
     toastSuccess("已退回原制单人修改或放弃");
+    if (getActivePinia()) {
+      await useContinuousApprovalStore().notifyActionCompleted(
+        {
+          action: "return",
+          businessType: "outbound_loan_repayment",
+          businessId: detail.value.id,
+          routeFullPath: route.fullPath ?? ""
+        },
+        { userId: auth.user?.id }
+      );
+    }
   } catch (failure) {
+    if (getActivePinia()) {
+      const stolen = await useContinuousApprovalStore().handleActionErrorAndCheckStolen(failure, {
+        action: "return",
+        businessType: "outbound_loan_repayment",
+        businessId: detail.value?.id,
+        routeFullPath: route.fullPath ?? ""
+      });
+      if (stolen.handledAsStolen) {
+        returnDialogVisible.value = false;
+        actionError.value = "";
+        return;
+      }
+    }
     actionError.value = formatUnknownApiError(failure, "退回失败");
   } finally {
     busy.value = false;
@@ -409,6 +487,15 @@ async function submitReverse() {
     busy.value = false;
   }
 }
+
+watch(
+  () => route.params.id,
+  (nextId, prevId) => {
+    if (nextId === prevId) return;
+    resetTransientState();
+    void load();
+  }
+);
 
 onMounted(load);
 </script>

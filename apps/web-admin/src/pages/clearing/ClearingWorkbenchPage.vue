@@ -7,6 +7,7 @@ import { type TableSort } from "tdesign-vue-next";
 import { toastError, toastSuccess } from "../../lib/feedback-toast";
 
 import { useAuthStore } from "../../auth/auth.store";
+import { useContinuousApprovalStore } from "../../stores/continuous-approval.store";
 import {
   useTablePreferences,
   type JgLedgerColumnDefinition
@@ -573,6 +574,13 @@ async function loadInitial(): Promise<void> {
 
 watch(routeRecordId, (nextRecordId) => {
   if (!nextRecordId) return;
+  actionDialogVisible.value = false;
+  eventDialogVisible.value = false;
+  caseDialogVisible.value = false;
+  withdrawDialogVisible.value = false;
+  actionDialogError.value = "";
+  pendingAction.value = null;
+  selectedEvent.value = null;
   if (detail.value?.id === nextRecordId) return;
   void openCase(nextRecordId, { force: true });
 });
@@ -896,7 +904,31 @@ async function executeAction(values: { reason: string }) {
     actionDialogVisible.value = false;
     await refreshDetail();
     await toastSuccess("清分状态已更新");
+    if ((action === "attest" || action === "confirm" || action === "return") && getActivePinia()) {
+      await useContinuousApprovalStore().notifyActionCompleted(
+        {
+          action,
+          businessType: isAuthorityCase.value ? "affiliate_clearing_authority" : "clearing_event",
+          businessId: event.id,
+          routeFullPath: route.fullPath ?? ""
+        },
+        { userId: auth?.user?.id }
+      );
+    }
   } catch (error) {
+    if ((action === "attest" || action === "confirm" || action === "return") && getActivePinia()) {
+      const stolen = await useContinuousApprovalStore().handleActionErrorAndCheckStolen(error, {
+        action,
+        businessType: isAuthorityCase.value ? "affiliate_clearing_authority" : "clearing_event",
+        businessId: event.id,
+        routeFullPath: route.fullPath ?? ""
+      });
+      if (stolen.handledAsStolen) {
+        actionDialogVisible.value = false;
+        actionDialogError.value = "";
+        return;
+      }
+    }
     actionDialogError.value = formatUnknownApiError(error, "清分操作失败");
   } finally {
     submitting.value = false;

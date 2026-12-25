@@ -167,6 +167,18 @@ function compileFundAccountsPage(mocks: {
         })
       };
     }
+    if (name === "pinia") return { getActivePinia: () => null };
+    if (name === "../../stores/continuous-approval.store") {
+      return {
+        useContinuousApprovalStore: () => ({
+          notifyActionCompleted: vi.fn(),
+          handleActionErrorAndCheckStolen: vi.fn().mockResolvedValue({
+            handledAsStolen: false,
+            errorMessage: ""
+          })
+        })
+      };
+    }
     if (name === "../../auth/auth.store") return { useAuthStore: () => ({ user: { id: "u-fd", globalRoleKeys: mocks.globalRoleKeys ?? ["finance_director"] } }) };
     if (name === "../../components/JgWorkbenchShell.vue") return { default: shell };
     if (name === "./FundAccountAdvanceReceipt.vue" && mocks.onSavedRef) {

@@ -2,7 +2,9 @@
 import { chinaDateTimeInput, LOAN_LEDGER_READ_ROLE_KEYS, normalizeBusinessAmount } from "@jiangkong/shared-domain";
 import { useAuthStore } from "../../auth/auth.store";
 import { computed, onMounted, reactive, ref, watch } from "vue";
+import { getActivePinia } from "pinia";
 import { useRoute } from "vue-router";
+import { useContinuousApprovalStore } from "../../stores/continuous-approval.store";
 import type { UploadFile } from "tdesign-vue-next";
 import { toastSuccess } from "../../lib/feedback-toast";
 import { formatUnknownApiError } from "../../api/error-message";
@@ -449,14 +451,47 @@ async function handleApprovalSubmit(payload: OutboundLoanApprovalSubmitPayload) 
             ? "已驳回该坏账核销申请"
             : "已撤回该坏账核销申请，单据已退回草稿状态并释放核销占额"
     );
+    if (payload.action !== "withdraw" && getActivePinia()) {
+      await useContinuousApprovalStore().notifyActionCompleted(
+        {
+          action: payload.action,
+          businessType: "outbound_loan_write_off",
+          businessId: updated.id,
+          routeFullPath: route.fullPath ?? ""
+        },
+        { userId: auth.user?.id }
+      );
+    }
   } catch (failure) {
+    if (payload.action !== "withdraw" && getActivePinia()) {
+      const stolen = await useContinuousApprovalStore().handleActionErrorAndCheckStolen(failure, {
+        action: payload.action,
+        businessType: "outbound_loan_write_off",
+        businessId: detail.value?.id,
+        routeFullPath: route.fullPath ?? ""
+      });
+      if (stolen.handledAsStolen) {
+        actionError.value = "";
+        return;
+      }
+    }
     actionError.value = formatUnknownApiError(failure, "坏账核销审批执行失败");
   } finally {
     approvalBusy.value = false;
   }
 }
 
+function resetTransientState() {
+  loadError.value = "";
+  actionError.value = "";
+  draftError.value = "";
+  abandonDialogVisible.value = false;
+  abandonReason.value = "";
+  draftStagedFiles.value = [];
+}
+
 watch(recordId, () => {
+  resetTransientState();
   void load();
 });
 
@@ -739,6 +774,7 @@ onMounted(load);
       </t-card>
 
       <OutboundLoanApprovalPanel
+        :key="detail.id"
         business-type="outbound_loan_write_off"
         :business-id="detail.id"
         :approval-instance-id="detail.approvalInstanceId"

@@ -476,6 +476,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
+import { getActivePinia } from "pinia";
 import { useRoute } from "vue-router";
 import { normalizeBusinessAmount } from "@jiangkong/shared-domain";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
@@ -491,6 +492,8 @@ import JgInvoiceSlotCard, {
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import type { SensitiveActionFact } from "../../components/sensitive-action-dialog.config";
 import { useAuthStore } from "../../auth/auth.store";
+import { useContinuousApprovalStore } from "../../stores/continuous-approval.store";
+import { readSingleRouteQuery } from "../../lib/new-tab-navigation";
 import { fetchProjects, saveBlob } from "../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import { formatCompressionFeedback, smartCompressFiles } from "../../lib/image-compression";
@@ -826,28 +829,80 @@ const expectedYuan = computed(() => {
   } catch { return ""; }
 });
 
-onMounted(() => run(async () => {
-  projectOptions.value = (await fetchProjects()).map(project => ({ label: project.name, value: project.id }));
-  if (typeof route.query.projectId !== "string" || !projectOptions.value.some(p => p.value === route.query.projectId)) return;
-  projectId.value = route.query.projectId;
-  lastSelectedProjectId = projectId.value;
-  await readProject();
-  const row = rows.value.find(item => item.id === route.query.settlementId);
-  if (row) {
-    show(row);
-    await readOverview();
+async function syncSelectionFromRouteQuery() {
+  const queryProjectId = readSingleRouteQuery(route.query, "projectId");
+  const queryContractId = readSingleRouteQuery(route.query, "contractId");
+  const queryTargetSettlementId =
+    readSingleRouteQuery(route.query, "recordId") ||
+    readSingleRouteQuery(route.query, "settlementId");
+
+  reviewDialogDecision.value = null;
+  reviewDialogError.value = "";
+  rejectDialogReason.value = "";
+  rejectDialogReasonError.value = "";
+  reason.value = "";
+
+  if (!queryProjectId || !projectOptions.value.some((p) => p.value === queryProjectId)) {
     return;
   }
-  if (typeof route.query.contractId !== "string") return;
-  const contract = contracts.value.find((option) => option.id === route.query.contractId);
+  const projectChanged = projectId.value !== queryProjectId || !rows.value.length;
+  projectId.value = queryProjectId;
+  lastSelectedProjectId = queryProjectId;
+  if (projectChanged) {
+    await readProject();
+  }
+  if (queryTargetSettlementId) {
+    const matchedRow = rows.value.find((item) => item.id === queryTargetSettlementId);
+    if (matchedRow) {
+      show(matchedRow);
+      await readOverview();
+      return;
+    }
+  }
+  if (!queryContractId) return;
+  const contract = contracts.value.find((option) => option.id === queryContractId);
   if (!contract) {
     notice.value = "原合同当前无法继续结算，请核对接管状态及签约主体。";
     return;
   }
+  const isContinuousQueue = readSingleRouteQuery(route.query, "approvalQueue") === "1";
+  const pendingReviewRow = isContinuousQueue
+    ? rows.value.find(
+        (item) =>
+          item.contractId === queryContractId &&
+          item.state === "pending_review" &&
+          item.canReview
+      )
+    : undefined;
+  if (pendingReviewRow) {
+    show(pendingReviewRow);
+    await readOverview();
+    return;
+  }
+  selected.value = undefined;
   contractKey.value = key(contract);
   lastSelectedContractKey = contractKey.value;
   await readOverview();
+}
+
+onMounted(() => run(async () => {
+  projectOptions.value = (await fetchProjects()).map(project => ({ label: project.name, value: project.id }));
+  await syncSelectionFromRouteQuery();
 }));
+
+watch(
+  () => [
+    readSingleRouteQuery(route.query, "projectId"),
+    readSingleRouteQuery(route.query, "contractId"),
+    readSingleRouteQuery(route.query, "settlementId"),
+    readSingleRouteQuery(route.query, "recordId")
+  ],
+  (nextVals, prevVals) => {
+    if (nextVals.every((val, idx) => val === prevVals[idx])) return;
+    if (!projectOptions.value.length) return;
+    void run(syncSelectionFromRouteQuery);
+  }
+);
 
 async function run(operation: () => Promise<void>) {
   if (busy.value) return;
@@ -1352,6 +1407,7 @@ async function confirmReview(values: { reason: string; password: string }) {
     rejectDialogReasonError.value = "请填写驳回原因";
     return;
   }
+  const reviewedSettlementId = selected.value.id;
   busy.value = true;
   reviewDialogError.value = "";
   rejectDialogReasonError.value = "";
@@ -1373,7 +1429,31 @@ async function confirmReview(values: { reason: string; password: string }) {
     notice.value = decision === "confirm" ? "已确认入账" : "已驳回给原制单人";
     rows.value = await fetchSignedSettlements(projectId.value);
     await readOverview();
+    if (getActivePinia()) {
+      await useContinuousApprovalStore().notifyActionCompleted(
+        {
+          action: decision,
+          businessType: "signed_contract_settlement",
+          businessId: reviewedSettlementId,
+          routeFullPath: route.fullPath ?? ""
+        },
+        { userId: auth.user?.id }
+      );
+    }
   } catch (failure) {
+    if (getActivePinia()) {
+      const stolen = await useContinuousApprovalStore().handleActionErrorAndCheckStolen(failure, {
+        action: decision,
+        businessType: "signed_contract_settlement",
+        businessId: reviewedSettlementId,
+        routeFullPath: route.fullPath ?? ""
+      });
+      if (stolen.handledAsStolen) {
+        reviewDialogDecision.value = null;
+        reviewDialogError.value = "";
+        return;
+      }
+    }
     reviewDialogError.value = formatUnknownApiError(failure, "办理结算失败");
   } finally {
     busy.value = false;

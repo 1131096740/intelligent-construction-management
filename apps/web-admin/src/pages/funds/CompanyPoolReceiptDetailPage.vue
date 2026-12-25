@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { chinaDateTimeInput, LOAN_LEDGER_READ_ROLE_KEYS } from "@jiangkong/shared-domain";
 import { useAuthStore } from "../../auth/auth.store";
-import { computed, onMounted, reactive, ref } from "vue";
+import { computed, onMounted, reactive, ref, watch } from "vue";
+import { getActivePinia } from "pinia";
 import { useRoute, useRouter } from "vue-router";
+import { useContinuousApprovalStore } from "../../stores/continuous-approval.store";
 import {
   cancelCompanyPoolReceipt,
   confirmCompanyPoolReceipt,
@@ -129,15 +131,42 @@ function formatTime(iso: string | null | undefined): string {
   return iso ? chinaDateTimeInput(new Date(iso)) : "—";
 }
 
+let loadRequestId = 0;
+
+function resetTransientState() {
+  loadError.value = "";
+  actionError.value = "";
+  detail.value = null;
+  confirmVisible.value = false;
+  confirmForm.reviewNote = "";
+  returnVisible.value = false;
+  returnForm.returnReason = "";
+  cancelVisible.value = false;
+  cancelForm.cancelReason = "";
+  withdrawVisible.value = false;
+  withdrawError.value = "";
+  reverseVisible.value = false;
+  reverseForm.reason = "";
+  reverseForm.confirmationPassword = "";
+  reverseForm.idempotencyKey = "";
+}
+
 async function load() {
+  const requestId = ++loadRequestId;
+  const targetId = recordId.value;
   loading.value = true;
   loadError.value = "";
   try {
-    detail.value = await fetchCompanyPoolReceiptDetail(recordId.value);
+    const loaded = await fetchCompanyPoolReceiptDetail(targetId);
+    if (requestId !== loadRequestId) return;
+    detail.value = loaded;
   } catch (failure) {
+    if (requestId !== loadRequestId) return;
     loadError.value = formatUnknownApiError(failure, "读取统筹资金入账详情失败");
   } finally {
-    loading.value = false;
+    if (requestId === loadRequestId) {
+      loading.value = false;
+    }
   }
 }
 
@@ -238,7 +267,31 @@ async function submitConfirm() {
     });
     confirmVisible.value = false;
     toastSuccess("已复核确认生效");
+    if (getActivePinia()) {
+      await useContinuousApprovalStore().notifyActionCompleted(
+        {
+          action: "confirm",
+          businessType: "company_pool_receipt",
+          businessId: detail.value.id,
+          routeFullPath: route.fullPath ?? ""
+        },
+        { userId: auth.user?.id }
+      );
+    }
   } catch (failure) {
+    if (getActivePinia()) {
+      const stolen = await useContinuousApprovalStore().handleActionErrorAndCheckStolen(failure, {
+        action: "confirm",
+        businessType: "company_pool_receipt",
+        businessId: detail.value?.id,
+        routeFullPath: route.fullPath ?? ""
+      });
+      if (stolen.handledAsStolen) {
+        confirmVisible.value = false;
+        actionError.value = "";
+        return;
+      }
+    }
     actionError.value = formatUnknownApiError(failure, "复核确认失败");
   } finally {
     busy.value = false;
@@ -259,7 +312,31 @@ async function submitReturn() {
     });
     returnVisible.value = false;
     toastSuccess("已退回给制单人修改");
+    if (getActivePinia()) {
+      await useContinuousApprovalStore().notifyActionCompleted(
+        {
+          action: "return",
+          businessType: "company_pool_receipt",
+          businessId: detail.value.id,
+          routeFullPath: route.fullPath ?? ""
+        },
+        { userId: auth.user?.id }
+      );
+    }
   } catch (failure) {
+    if (getActivePinia()) {
+      const stolen = await useContinuousApprovalStore().handleActionErrorAndCheckStolen(failure, {
+        action: "return",
+        businessType: "company_pool_receipt",
+        businessId: detail.value?.id,
+        routeFullPath: route.fullPath ?? ""
+      });
+      if (stolen.handledAsStolen) {
+        returnVisible.value = false;
+        actionError.value = "";
+        return;
+      }
+    }
     actionError.value = formatUnknownApiError(failure, "退回失败");
   } finally {
     busy.value = false;
@@ -390,6 +467,15 @@ async function submitReverse() {
     busy.value = false;
   }
 }
+
+watch(
+  () => route.params.id,
+  (nextId, prevId) => {
+    if (nextId === prevId) return;
+    resetTransientState();
+    void load();
+  }
+);
 
 onMounted(() => {
   void load();

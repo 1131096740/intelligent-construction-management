@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { chinaDateOnly, chinaDateTimeInput } from "@jiangkong/shared-domain";
-import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { computed, inject, onBeforeUnmount, ref, watch } from "vue";
+import { getActivePinia } from "pinia";
+import { routeLocationKey } from "vue-router";
 import { fetchFundAccountTransfers, type FundTransfer, type FundTransferAction, type FundTransferReadModel, type FundTransferStatus } from "../../api/fund-account-transfer.api";
 import type { FundAccount, FundAvailableSource } from "../../api/fund-account.api";
 import { formatUnknownApiError } from "../../api/error-message";
@@ -10,6 +12,7 @@ import DutySmsStatusPanel from "../../components/DutySmsStatusPanel.vue";
 import { parseOptionalBankFeeYuanToCentsString } from "../../lib/bank-fee-input";
 import { formatYuanDisplay } from "../../lib/money";
 import { useAuthStore } from "../../auth/auth.store";
+import { useContinuousApprovalStore } from "../../stores/continuous-approval.store";
 import { readFundTransferCommand, submitFundTransferCommand, type FundTransferCommand } from "./fund-transfer-command";
 
 const props = withDefaults(
@@ -23,6 +26,7 @@ const props = withDefaults(
 );
 const canOperate = computed(() => props.canOperate !== false);
 const emit = defineEmits<{ refreshAccounts: [] }>();
+const injectedRoute = inject(routeLocationKey, null);
 const auth = useAuthStore();
 const actorId = computed(() => auth.user?.id ?? "");
 const model = ref<FundTransferReadModel | null>(null);
@@ -338,6 +342,17 @@ async function submit(proposal: FundTransferCommand | null) {
   const actor = actorId.value;
   const openedView = viewRevision;
   const expectedPending = proposal ? null : pending.value;
+  const effectiveCommand = proposal ?? expectedPending;
+  const reviewAction =
+    effectiveCommand?.type === "action" &&
+    (effectiveCommand.input.action === "confirm" ||
+      effectiveCommand.input.action === "reject" ||
+      effectiveCommand.input.action === "return")
+      ? {
+          action: effectiveCommand.input.action,
+          transferId: effectiveCommand.transferId
+        }
+      : null;
   const isCurrent = () => actorId.value === actor && openedView === viewRevision;
   busy.value = true;
   error.value = "";
@@ -346,6 +361,24 @@ async function submit(proposal: FundTransferCommand | null) {
     const result = await submitFundTransferCommand(actor, proposal, isCurrent, expectedPending);
     if (!isCurrent()) return;
     if (result.kind === "rejected") {
+      if (reviewAction && getActivePinia()) {
+        const stolen = await useContinuousApprovalStore().handleActionErrorAndCheckStolen(
+          result.error,
+          {
+            action: reviewAction.action,
+            businessType: "registered_fund_transfer",
+            businessId: reviewAction.transferId,
+            routeFullPath: injectedRoute?.fullPath ?? ""
+          }
+        );
+        if (stolen.handledAsStolen) {
+          selectedAction.value = null;
+          error.value = "";
+          notice.value = stolen.errorMessage;
+          await load();
+          return;
+        }
+      }
       error.value = formatUnknownApiError(result.error, "转款未提交，请核对原资料");
       return;
     }
@@ -365,6 +398,17 @@ async function submit(proposal: FundTransferCommand | null) {
     }
     emit("refreshAccounts");
     await load();
+    if (result.kind === "saved" && reviewAction && getActivePinia()) {
+      await useContinuousApprovalStore().notifyActionCompleted(
+        {
+          action: reviewAction.action,
+          businessType: "registered_fund_transfer",
+          businessId: reviewAction.transferId,
+          routeFullPath: injectedRoute?.fullPath ?? ""
+        },
+        { userId: auth.user?.id }
+      );
+    }
     if (result.kind === "superseded" && actorId.value === actor && viewRevision === openedView + 1 && !error.value) {
       error.value = formatUnknownApiError(result.error, "转款已更新，请刷新后核对");
     }

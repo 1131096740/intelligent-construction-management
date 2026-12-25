@@ -12,6 +12,7 @@ import { toastSuccess, toastWarning } from "../../lib/feedback-toast";
 import { formatBeijingDateTime } from "../../lib/date-display";
 import { fetchProjects, type ProjectOptionReadModel } from "../../api/core-flow-read.api";
 import { useAuthStore } from "../../auth/auth.store";
+import { useContinuousApprovalStore } from "../../stores/continuous-approval.store";
 import { fetchCompanyEntityManagement, type CompanyEntityModel } from "../../api/company-entity.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import {
@@ -485,15 +486,56 @@ async function loadProjects() {
   }
 }
 
-watch(routeRecordId, (nextRecordId) => {
-  if (!nextRecordId) return;
-  if (detail.value?.id === nextRecordId && historyTab.value === "detail") return;
-  const hasExplicitScopeQuery = Boolean(
-    readSingleRouteQuery(route.query, "projectId") ||
-    readSingleRouteQuery(route.query, "companyEntityId")
-  );
-  void resolveDeepLinkedBatch(nextRecordId, !hasExplicitScopeQuery);
-});
+watch(
+  [
+    routeRecordId,
+    () => readSingleRouteQuery(route.query, "projectId"),
+    () => readSingleRouteQuery(route.query, "companyEntityId")
+  ],
+  async ([nextRecordId, nextProjectId, nextCompanyId], [prevRecordId, prevProjectId, prevCompanyId]) => {
+    if (!nextRecordId) return;
+    if (
+      nextRecordId === prevRecordId &&
+      nextProjectId === prevProjectId &&
+      nextCompanyId === prevCompanyId &&
+      detail.value?.id === nextRecordId &&
+      historyTab.value === "detail"
+    ) {
+      return;
+    }
+    verifyDialog.value = false;
+    correctionDialog.value = false;
+    historyActionMode.value = null;
+    historyActionError.value = "";
+    withdrawDialogVisible.value = false;
+    draftEditDialogVisible.value = false;
+    message.value = "";
+    if (nextCompanyId && canSeeCompanyHistory.value) {
+      if (!companies.value.length) {
+        try {
+          companies.value = (await fetchCompanyEntityManagement({ status: "all" })).filter(
+            (company) => company.dataStatus === "complete"
+          );
+        } catch {
+          // Ignore and fall back to deep-link probe.
+        }
+      }
+      if (scopeKind.value !== "company" || selectedCompanyId.value !== nextCompanyId) {
+        scopeKind.value = "company";
+        selectedCompanyId.value = nextCompanyId;
+        await loadProject();
+      }
+    } else if (nextProjectId) {
+      if (scopeKind.value !== "project" || selectedProjectId.value !== nextProjectId) {
+        scopeKind.value = "project";
+        selectedProjectId.value = nextProjectId;
+        await loadProject();
+      }
+    }
+    const hasExplicitScopeQuery = Boolean(nextProjectId || nextCompanyId);
+    await resolveDeepLinkedBatch(nextRecordId, !hasExplicitScopeQuery);
+  }
+);
 
 watch(historyTab, (nextTab) => {
   if (nextTab !== "detail" && routeRecordId.value) {
@@ -1059,18 +1101,43 @@ async function submitConfirm(values: { reason: string }) {
   const currentCapability = capability.value;
   const operationAllowed = currentCapability?.actions.confirm;
   if (!operationAllowed || !detail.value) return;
+  const batchId = detail.value.id;
   actionLoading.value = true;
   historyActionError.value = "";
   try {
-    await confirmHistoryExpenseBatch(selectedScope.value, detail.value.id, {
+    await confirmHistoryExpenseBatch(selectedScope.value, batchId, {
       expectedRevision: detail.value.revision,
       idempotencyKey: crypto.randomUUID(),
       note: values.reason.trim() || "主管复核历史费用行"
     });
     historyActionMode.value = null;
     toastSuccess("主管复核已记录");
-    await openBatch(detail.value.id);
+    await openBatch(batchId);
+    if (getActivePinia()) {
+      await useContinuousApprovalStore().notifyActionCompleted(
+        {
+          action: "confirm",
+          businessType: "company_history_expense_batch",
+          businessId: batchId,
+          routeFullPath: route.fullPath ?? ""
+        },
+        { userId: auth?.user?.id }
+      );
+    }
   } catch (error) {
+    if (getActivePinia()) {
+      const stolen = await useContinuousApprovalStore().handleActionErrorAndCheckStolen(error, {
+        action: "confirm",
+        businessType: "company_history_expense_batch",
+        businessId: batchId,
+        routeFullPath: route.fullPath ?? ""
+      });
+      if (stolen.handledAsStolen) {
+        historyActionMode.value = null;
+        historyActionError.value = "";
+        return;
+      }
+    }
     const errorText = formatUnknownApiError(error, "主管复核失败");
     historyActionError.value = errorText;
     message.value = errorText;
@@ -1083,23 +1150,47 @@ async function submitActivate(values: { password: string }) {
   const currentCapability = capability.value;
   const operationAllowed = currentCapability?.actions.activate;
   if (!operationAllowed || !detail.value) return;
+  const batchId = detail.value.id;
   actionLoading.value = true;
   historyActionError.value = "";
   try {
     if (auth) await auth.verifyUnlockPassword(values.password);
     detail.value = await activateHistoryExpenseBatch(
       selectedScope.value,
-      detail.value.id,
+      batchId,
       { expectedRevision: detail.value.revision }
     );
     historyActionMode.value = null;
     toastSuccess("已核实行已入账，待核对行保留");
     if (scopeKind.value === "company") {
-      const batchId = detail.value.id;
       await loadProject();
       await openBatch(batchId);
     }
+    if (getActivePinia()) {
+      await useContinuousApprovalStore().notifyActionCompleted(
+        {
+          action: "activate",
+          businessType: "company_history_expense_batch",
+          businessId: batchId,
+          routeFullPath: route.fullPath ?? ""
+        },
+        { userId: auth?.user?.id }
+      );
+    }
   } catch (error) {
+    if (getActivePinia()) {
+      const stolen = await useContinuousApprovalStore().handleActionErrorAndCheckStolen(error, {
+        action: "activate",
+        businessType: "company_history_expense_batch",
+        businessId: batchId,
+        routeFullPath: route.fullPath ?? ""
+      });
+      if (stolen.handledAsStolen) {
+        historyActionMode.value = null;
+        historyActionError.value = "";
+        return;
+      }
+    }
     const errorText = formatUnknownApiError(error, "历史费用入账失败");
     historyActionError.value = errorText;
     message.value = errorText;

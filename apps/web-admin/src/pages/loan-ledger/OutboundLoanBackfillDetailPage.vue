@@ -7,6 +7,7 @@ import {
   type RoleKey
 } from "@jiangkong/shared-domain";
 import { computed, onMounted, reactive, ref, watch } from "vue";
+import { getActivePinia } from "pinia";
 import { useRoute, useRouter } from "vue-router";
 import { toastSuccess } from "../../lib/feedback-toast";
 import { formatUnknownApiError } from "../../api/error-message";
@@ -26,6 +27,7 @@ import {
 } from "../../api/outbound-loan.api";
 import { downloadOutboundLoanFileWithCapability } from "./outbound-loan-file-download";
 import { useAuthStore } from "../../auth/auth.store";
+import { useContinuousApprovalStore } from "../../stores/continuous-approval.store";
 import ApprovalWithdrawDialog, {
   type ApprovalWithdrawFact
 } from "../../components/ApprovalWithdrawDialog.vue";
@@ -444,7 +446,31 @@ async function submitConfirm() {
     });
     confirmDialogVisible.value = false;
     toastSuccess("补录已出借复核确认已生效，借款人滚动往来本金已同步更新");
+    if (getActivePinia()) {
+      await useContinuousApprovalStore().notifyActionCompleted(
+        {
+          action: "confirm",
+          businessType: "outbound_loan_backfill",
+          businessId: detail.value.id,
+          routeFullPath: route.fullPath ?? ""
+        },
+        { userId: auth.user?.id }
+      );
+    }
   } catch (failure) {
+    if (getActivePinia()) {
+      const stolen = await useContinuousApprovalStore().handleActionErrorAndCheckStolen(failure, {
+        action: "confirm",
+        businessType: "outbound_loan_backfill",
+        businessId: detail.value?.id,
+        routeFullPath: route.fullPath ?? ""
+      });
+      if (stolen.handledAsStolen) {
+        confirmDialogVisible.value = false;
+        actionError.value = "";
+        return;
+      }
+    }
     actionError.value = formatUnknownApiError(failure, "复核确认失败");
   } finally {
     busy.value = false;
@@ -472,7 +498,31 @@ async function submitReturn() {
     });
     returnDialogVisible.value = false;
     toastSuccess("已退回原提单出纳修改或放弃");
+    if (getActivePinia()) {
+      await useContinuousApprovalStore().notifyActionCompleted(
+        {
+          action: "return",
+          businessType: "outbound_loan_backfill",
+          businessId: detail.value.id,
+          routeFullPath: route.fullPath ?? ""
+        },
+        { userId: auth.user?.id }
+      );
+    }
   } catch (failure) {
+    if (getActivePinia()) {
+      const stolen = await useContinuousApprovalStore().handleActionErrorAndCheckStolen(failure, {
+        action: "return",
+        businessType: "outbound_loan_backfill",
+        businessId: detail.value?.id,
+        routeFullPath: route.fullPath ?? ""
+      });
+      if (stolen.handledAsStolen) {
+        returnDialogVisible.value = false;
+        actionError.value = "";
+        return;
+      }
+    }
     actionError.value = formatUnknownApiError(failure, "退回失败");
   } finally {
     busy.value = false;
@@ -598,7 +648,33 @@ async function handleWriteOffCreated(record: OutboundLoanWriteOffRecord) {
   await load();
 }
 
+function resetTransientState() {
+  loadError.value = "";
+  actionError.value = "";
+  confirmDialogVisible.value = false;
+  confirmOptionsLoading.value = false;
+  confirmAccountOption.value = null;
+  for (const key of Object.keys(confirmAllocationInputs)) delete confirmAllocationInputs[key];
+  confirmManualSourceMode.value = false;
+  confirmForm.reviewNote = "";
+  confirmForm.bankFeeYuan = "";
+  confirmForm.confirmationPassword = "";
+  returnDialogVisible.value = false;
+  returnForm.returnReason = "";
+  withdrawDialogVisible.value = false;
+  withdrawError.value = null;
+  cancelDialogVisible.value = false;
+  cancelForm.cancelReason = "";
+  reverseDialogVisible.value = false;
+  reverseForm.reason = "";
+  reverseForm.confirmationPassword = "";
+  reverseForm.idempotencyKey = "";
+  writeOffModalVisible.value = false;
+  writeOffTarget.value = null;
+}
+
 watch(recordId, () => {
+  resetTransientState();
   void load();
 });
 

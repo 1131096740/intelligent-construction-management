@@ -74,6 +74,7 @@ import {
 import { FUND_EXECUTION_READ_ROLE_KEYS } from "@jiangkong/shared-domain";
 import { getActivePinia } from "pinia";
 import { useAuthStore } from "../../auth/auth.store";
+import { useContinuousApprovalStore } from "../../stores/continuous-approval.store";
 
 function resolveOptionalAuthUserId(): string | null {
   if (!getActivePinia()) return null;
@@ -684,8 +685,23 @@ function syncRecordIdFromRoute(rows: FundExecutionCaseListItem[] = cases.value) 
   }
 }
 
-watch(routeRecordId, (nextRecordId) => {
+watch(routeRecordId, async (nextRecordId) => {
   if (!nextRecordId) return;
+  actionDialogVisible.value = false;
+  pendingAction.value = null;
+  pendingActionCase.value = null;
+  pendingApprovalComment.value = "";
+  actionError.value = "";
+  selfReviewReason.value = "";
+  confirmationPassword.value = "";
+  const matched = cases.value.find((item) => item.caseRef === nextRecordId);
+  if (matched) {
+    if (!(caseDrawerVisible.value && selectedCase.value?.caseRef === nextRecordId)) {
+      await openCase(matched);
+    }
+    return;
+  }
+  await loadWorkbench();
   syncRecordIdFromRoute();
 });
 
@@ -994,6 +1010,13 @@ async function executePendingAction(values: { reason: string; password: string }
   if (!action || !row || submitting.value) return;
   const gateKey = action === "return_to_previous" ? "return_approval" : action;
   if (!actionEnabled(row, gateKey)) return;
+  const isReviewAction =
+    action === "confirm_case" ||
+    action === "approve" ||
+    action === "return_case" ||
+    action === "return_approval" ||
+    action === "return_to_previous";
+  const routeFullPathSnapshot = route.fullPath ?? "";
   submitting.value = true;
   actionError.value = "";
   try {
@@ -1046,7 +1069,33 @@ async function executePendingAction(values: { reason: string; password: string }
     toastSuccess("银行流水认领单状态已更新");
     closeCaseDrawer();
     await loadWorkbench();
+    if (isReviewAction && getActivePinia()) {
+      await useContinuousApprovalStore().notifyActionCompleted(
+        {
+          action,
+          businessType: "fund_execution_case",
+          businessId: row.caseRef,
+          routeFullPath: routeFullPathSnapshot
+        },
+        { userId: resolveOptionalAuthUserId() }
+      );
+    }
   } catch (error) {
+    if (isReviewAction && getActivePinia()) {
+      const stolen = await useContinuousApprovalStore().handleActionErrorAndCheckStolen(error, {
+        action,
+        businessType: "fund_execution_case",
+        businessId: row.caseRef,
+        routeFullPath: routeFullPathSnapshot
+      });
+      if (stolen.handledAsStolen) {
+        actionDialogVisible.value = false;
+        pendingAction.value = null;
+        pendingActionCase.value = null;
+        actionError.value = "";
+        return;
+      }
+    }
     actionError.value = formatUnknownApiError(error, "办理银行流水认领单失败");
   } finally {
     submitting.value = false;

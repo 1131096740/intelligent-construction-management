@@ -7,9 +7,11 @@ import DirectorProxyPaymentField from "../../components/DirectorProxyPaymentFiel
 import { parseOptionalBankFeeYuanToCentsString } from "../../lib/bank-fee-input";
 import { chinaDateOnly, hasNavigationEntryAccess } from "@jiangkong/shared-domain";
 import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
+import { getActivePinia } from "pinia";
 import type { UploadFile } from "tdesign-vue-next";
 import { useRoute, useRouter } from "vue-router";
 import { useAuthStore } from "../../auth/auth.store";
+import { useContinuousApprovalStore } from "../../stores/continuous-approval.store";
 import DurableFilePicker from "../../components/DurableFilePicker.vue";
 import MultiDutySmsStatusPanel from "../../components/MultiDutySmsStatusPanel.vue";
 import BusinessStatusSummary from "../../components/BusinessStatusSummary.vue";
@@ -939,6 +941,12 @@ watch(
 
 async function save() {
   if (busy.value) return;
+  const submittedMode = mode.value;
+  const submittedTransferId = selected.value?.id;
+  const isApprovalReviewMode =
+    submittedMode === "approve" ||
+    submittedMode === "reject" ||
+    submittedMode === "return_to_previous";
   busy.value = true;
   error.value = "";
   try {
@@ -1106,7 +1114,32 @@ async function save() {
     reversalReason.value = "";
     selectedReversalExecution.value = null;
     await load();
+    if (isApprovalReviewMode && getActivePinia()) {
+      await useContinuousApprovalStore().notifyActionCompleted(
+        {
+          action: submittedMode,
+          businessType: "company_transfer",
+          businessId: submittedTransferId,
+          routeFullPath: route.fullPath ?? ""
+        },
+        { userId: auth.user?.id }
+      );
+    }
   } catch (cause) {
+    if (isApprovalReviewMode && getActivePinia()) {
+      const stolen = await useContinuousApprovalStore().handleActionErrorAndCheckStolen(cause, {
+        action: submittedMode,
+        businessType: "company_transfer",
+        businessId: submittedTransferId,
+        routeFullPath: route.fullPath ?? ""
+      });
+      if (stolen.handledAsStolen) {
+        mode.value = "";
+        password.value = "";
+        error.value = "";
+        return;
+      }
+    }
     error.value = formatUnknownApiError(cause, "互转提交失败");
   } finally {
     busy.value = false;
@@ -1181,10 +1214,23 @@ watch(Object.values(sourceQueryKeys).map(queryKey => () => route.query[queryKey]
 watch([transferLink, () => route.query.correctionEventId, () => auth.user?.id], () => {
   mode.value = "";
   selected.value = null;
+  approvalDuty.value = null;
   selectedReversalExecution.value = null;
   registeredContext.value = null;
   correctionSelection.value = null;
   password.value = "";
+  comment.value = "";
+  reversalReason.value = "";
+  withdrawDialogVisible.value = false;
+  withdrawTarget.value = null;
+  withdrawReason.value = "";
+  withdrawError.value = "";
+  abandonDialogVisible.value = false;
+  abandonTarget.value = null;
+  abandonReason.value = "";
+  abandonError.value = "";
+  error.value = "";
+  detailError.value = "";
   banks.value = [];
   data.value = null;
   detail.value = null;

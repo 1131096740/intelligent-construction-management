@@ -10,6 +10,7 @@ import {
 import { getActivePinia } from "pinia";
 
 import { useAuthStore } from "../../auth/auth.store";
+import { useContinuousApprovalStore } from "../../stores/continuous-approval.store";
 import { useTablePreferences } from "../../app/use-table-preferences";
 import JgPageHeader from "../../components/JgPageHeader.vue";
 import BusinessMobileCards from "../../components/BusinessMobileCards.vue";
@@ -352,10 +353,25 @@ async function resolveDeepLinkedRecord(targetId: string, allowCrossProjectSearch
   errorMessage.value = "未找到对应的争议资金记录，可能无查看权限或记录不存在。";
 }
 
-watch(routeRecordId, (nextRecordId) => {
-  if (!nextRecordId) return;
-  void resolveDeepLinkedRecord(nextRecordId, !readSingleRouteQuery(route.query, "projectId"));
-});
+watch(
+  [routeRecordId, () => readSingleRouteQuery(route.query, "projectId")],
+  async ([nextRecordId, nextProjectId], [prevRecordId, prevProjectId]) => {
+    if (!nextRecordId) return;
+    if (nextRecordId === prevRecordId && nextProjectId === prevProjectId) return;
+    actionVisible.value = false;
+    actionErrorMessage.value = "";
+    actionEntry.value = null;
+    withdrawVisible.value = false;
+    withdrawErrorMessage.value = "";
+    draftVisible.value = false;
+    errorMessage.value = "";
+    if (nextProjectId && nextProjectId !== selectedProjectId.value) {
+      selectedProjectId.value = nextProjectId;
+      await loadWorkbench();
+    }
+    await resolveDeepLinkedRecord(nextRecordId, !nextProjectId);
+  }
+);
 
 function selectEntryAction(
   row: typeof rows.value[number],
@@ -776,14 +792,18 @@ function openAction(
 
 async function executeAction(values: { reason: string }) {
   if (!actionEntry.value) return;
+  const executedAction = pendingAction.value;
+  const executedEntryId = actionEntry.value.id;
+  const isReviewAction =
+    executedAction === "attest" || executedAction === "confirm" || executedAction === "return";
   actionErrorMessage.value = "";
   submitting.value = true;
   try {
-    if (pendingAction.value === "submit") {
+    if (executedAction === "submit") {
       await submitProjectFundDisputeWithCapability(actionEntry.value);
-    } else if (pendingAction.value === "attest") {
+    } else if (executedAction === "attest") {
       await attestProjectFundDisputeWithCapability(actionEntry.value);
-    } else if (pendingAction.value === "confirm") {
+    } else if (executedAction === "confirm") {
       await confirmProjectFundDisputeWithCapability(actionEntry.value);
     } else {
       await returnProjectFundDisputeWithCapability(actionEntry.value, values.reason);
@@ -791,7 +811,31 @@ async function executeAction(values: { reason: string }) {
     actionVisible.value = false;
     await loadWorkbench();
     await toastSuccess(`${actionTitle.value}已完成`);
+    if (isReviewAction && getActivePinia()) {
+      await useContinuousApprovalStore().notifyActionCompleted(
+        {
+          action: executedAction,
+          businessType: "project_fund_dispute",
+          businessId: executedEntryId,
+          routeFullPath: route.fullPath ?? ""
+        },
+        { userId: auth?.user?.id }
+      );
+    }
   } catch (error) {
+    if (isReviewAction && getActivePinia()) {
+      const stolen = await useContinuousApprovalStore().handleActionErrorAndCheckStolen(error, {
+        action: executedAction,
+        businessType: "project_fund_dispute",
+        businessId: executedEntryId,
+        routeFullPath: route.fullPath ?? ""
+      });
+      if (stolen.handledAsStolen) {
+        actionVisible.value = false;
+        actionErrorMessage.value = "";
+        return;
+      }
+    }
     actionErrorMessage.value = formatUnknownApiError(error, `${actionTitle.value}失败`);
   } finally {
     submitting.value = false;

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { chinaDateOnly, chinaDateTimeInput } from "@jiangkong/shared-domain";
 import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
+import { getActivePinia } from "pinia";
 import { useRoute, useRouter } from "vue-router";
 import {
   abandonFundCorrection,
@@ -41,6 +42,7 @@ import {
 import { buildUserFormDraftRoutePath, type UserFormDraftSummary } from "../../api/user-form-draft.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import { useAuthStore } from "../../auth/auth.store";
+import { useContinuousApprovalStore } from "../../stores/continuous-approval.store";
 import { useUnsavedChangesGuard } from "../../lib/use-unsaved-changes-guard";
 import BusinessStatusSummary from "../../components/BusinessStatusSummary.vue";
 import DutySmsStatusPanel from "../../components/DutySmsStatusPanel.vue";
@@ -787,8 +789,35 @@ async function confirm() {
   const request = confirmFundCorrection(registrationId, reviewInput.value);
   await request.then(async () => {
     if (review.value?.id === registrationId) { review.value = null; password.value = ""; }
-    success.value = "余额核对更正已复核，原登记与来源记录继续保留"; await refreshAfterReview();
-  }, failure => { formError.value = formatUnknownApiError(failure, "复核失败，请核对后重试"); });
+    success.value = "余额核对更正已复核，原登记与来源记录继续保留";
+    await refreshAfterReview();
+    if (getActivePinia()) {
+      await useContinuousApprovalStore().notifyActionCompleted(
+        {
+          action: "confirm",
+          businessType: "fund_account_balance_registration",
+          businessId: registrationId,
+          routeFullPath: route.fullPath ?? ""
+        },
+        { userId: auth.user?.id }
+      );
+    }
+  }, async failure => {
+    if (getActivePinia()) {
+      const stolen = await useContinuousApprovalStore().handleActionErrorAndCheckStolen(failure, {
+        action: "confirm",
+        businessType: "fund_account_balance_registration",
+        businessId: registrationId,
+        routeFullPath: route.fullPath ?? ""
+      });
+      if (stolen.handledAsStolen) {
+        if (review.value?.id === registrationId) { review.value = null; password.value = ""; }
+        formError.value = "";
+        return;
+      }
+    }
+    formError.value = formatUnknownApiError(failure, "复核失败，请核对后重试");
+  });
   saving.value = false;
 }
 async function returnBalanceCorrection() {
@@ -797,8 +826,35 @@ async function returnBalanceCorrection() {
   const request = returnFundCorrection(registrationId, reviewInput.value);
   await request.then(async () => {
     if (review.value?.id === registrationId) { review.value = null; password.value = ""; }
-    success.value = "更正已退回，原有效余额保持不变；制单人可补齐依据后重新登记"; await refreshAfterReview();
-  }, failure => { formError.value = formatUnknownApiError(failure, "退回失败，请保留输入后重试"); });
+    success.value = "更正已退回，原有效余额保持不变；制单人可补齐依据后重新登记";
+    await refreshAfterReview();
+    if (getActivePinia()) {
+      await useContinuousApprovalStore().notifyActionCompleted(
+        {
+          action: "return",
+          businessType: "fund_account_balance_registration",
+          businessId: registrationId,
+          routeFullPath: route.fullPath ?? ""
+        },
+        { userId: auth.user?.id }
+      );
+    }
+  }, async failure => {
+    if (getActivePinia()) {
+      const stolen = await useContinuousApprovalStore().handleActionErrorAndCheckStolen(failure, {
+        action: "return",
+        businessType: "fund_account_balance_registration",
+        businessId: registrationId,
+        routeFullPath: route.fullPath ?? ""
+      });
+      if (stolen.handledAsStolen) {
+        if (review.value?.id === registrationId) { review.value = null; password.value = ""; }
+        formError.value = "";
+        return;
+      }
+    }
+    formError.value = formatUnknownApiError(failure, "退回失败，请保留输入后重试");
+  });
   saving.value = false;
 }
 async function withdrawFundCorrectionWithCapability(
@@ -1095,7 +1151,30 @@ watch(activeView, (nextTab) => {
     void router.replace({ query: { ...route.query, tab: nextTab } });
   }
 });
-watch(() => route.params.registrationId, () => { selectionRevision++; reviewRevision++; editing.value = null; openingDialogBaseline.value = ""; review.value = null; withdrawal.value = null; processedTarget.value = false; targetReview.value = null; data.value = { accounts: [], projects: [], notice: "" }; void load(); });
+watch(
+  () => route.params.registrationId,
+  () => {
+    selectionRevision++;
+    reviewRevision++;
+    editing.value = null;
+    editingDraftRegistration.value = null;
+    openingDialogBaseline.value = "";
+    review.value = null;
+    reviewNote.value = "";
+    selfReviewReason.value = "";
+    password.value = "";
+    withdrawal.value = null;
+    abandonTarget.value = null;
+    abandonReason.value = "";
+    formError.value = "";
+    error.value = "";
+    success.value = "";
+    processedTarget.value = false;
+    targetReview.value = null;
+    data.value = { accounts: [], projects: [], notice: "" };
+    void load();
+  }
+);
 onMounted(load);
 </script>
 

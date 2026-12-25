@@ -1,7 +1,10 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, inject, ref, watch } from "vue";
+import { getActivePinia } from "pinia";
+import { routeLocationKey } from "vue-router";
 import { chinaDateTimeInput } from "@jiangkong/shared-domain";
 import { useAuthStore } from "../../auth/auth.store";
+import { useContinuousApprovalStore } from "../../stores/continuous-approval.store";
 import { formatUnknownApiError } from "../../api/error-message";
 import {
   fetchPublicCashHandovers, PublicCashHandoverError, assertPublicCashHandoverReceipt,
@@ -17,6 +20,7 @@ import { formatYuanDisplay } from "../../lib/money";
 const props = withDefaults(defineProps<{ canOperate?: boolean }>(), { canOperate: true });
 const canOperate = computed(() => props.canOperate);
 
+const injectedRoute = inject(routeLocationKey, null);
 const auth = useAuthStore();
 const actor = computed(() => auth.user?.id ?? "");
 const model = ref<PublicCashHandoverReadModel>();
@@ -130,6 +134,17 @@ async function run(proposal?: PublicCashHandoverCommand) {
         success.value = command.type === "claim" ? "已登记本人为首任保管人。"
           : command.type === "start" ? "交接已登记，等待指定的新保管人确认。" : "已记录实点并完成交接，请核对结果。";
         await load();
+        if (command.type === "confirm" && getActivePinia()) {
+          await useContinuousApprovalStore().notifyActionCompleted(
+            {
+              action: "confirm",
+              businessType: "public_cash_handover",
+              businessId: command.handoverId,
+              routeFullPath: injectedRoute?.fullPath ?? ""
+            },
+            { userId: auth.user?.id }
+          );
+        }
       } catch (failure) {
         const rejected = failure instanceof PublicCashHandoverError && (failure.superseded || (!existing && failure.definitive));
         if (rejected) localStorage.removeItem(key);
@@ -137,6 +152,23 @@ async function run(proposal?: PublicCashHandoverCommand) {
         if (rejected) {
           pending.value = null;
           selected.value = null;
+          if (command.type === "confirm" && getActivePinia()) {
+            const stolen = await useContinuousApprovalStore().handleActionErrorAndCheckStolen(
+              failure,
+              {
+                action: "confirm",
+                businessType: "public_cash_handover",
+                businessId: command.handoverId,
+                routeFullPath: injectedRoute?.fullPath ?? ""
+              }
+            );
+            if (stolen.handledAsStolen) {
+              error.value = "";
+              success.value = stolen.errorMessage;
+              await load();
+              return;
+            }
+          }
           error.value = formatUnknownApiError(failure, "交接未保存，请刷新后重新盘点");
           await load();
         } else error.value = "结果尚未确认。请保留原凭据，按原内容重试。";
