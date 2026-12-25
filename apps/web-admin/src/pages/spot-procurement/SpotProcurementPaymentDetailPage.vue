@@ -5,7 +5,7 @@ import type { ApprovalProgress } from "../../api/approval-progress.api";
 import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vue";
 import DutySmsStatusPanel from "../../components/DutySmsStatusPanel.vue";
 import JgApprovalDetailShell from "../../components/JgApprovalDetailShell.vue";
-import JgContinuousApprovalBar from "../../components/JgContinuousApprovalBar.vue";
+import { useContinuousApprovalStore } from "../../stores/continuous-approval.store";
 import JgDetailHeader from "../../components/JgDetailHeader.vue";
 import ApprovalDocumentDownload from "../../components/approval/ApprovalDocumentDownload.vue";
 import JgInlineApprovalPanel, {
@@ -179,8 +179,52 @@ const directDraftEditVisible = ref(false);
 const applicationInitialStep = ref<0 | 1 | 2 | 3>(0);
 const payerVisible = ref(false);
 const executionVisible = ref(false);
-const continuousApprovalSignal = ref(0);
 const latestApprovalFlow = ref<ApprovalProgress | null>(null);
+
+function getContinuousApprovalStoreSafe() {
+  try {
+    return useContinuousApprovalStore();
+  } catch {
+    return null;
+  }
+}
+
+async function notifySpotPaymentContinuousApprovalCompleted(
+  action: string,
+  targetPaymentId: string
+) {
+  const store = getContinuousApprovalStoreSafe();
+  if (!store) return;
+  await store.notifyActionCompleted(
+    {
+      action,
+      businessType: "spot_procurement_payment",
+      businessId: targetPaymentId,
+      routeFullPath: route.fullPath
+    },
+    { userId: auth.user?.id }
+  );
+}
+
+async function checkSpotPaymentStolenError(
+  error: unknown,
+  action: string,
+  targetPaymentId: string
+) {
+  const store = getContinuousApprovalStoreSafe();
+  if (!store) {
+    return {
+      handledAsStolen: false,
+      errorMessage: formatUnknownApiError(error, "付款审批提交失败")
+    };
+  }
+  return store.handleActionErrorAndCheckStolen(error, {
+    action,
+    businessType: "spot_procurement_payment",
+    businessId: targetPaymentId,
+    routeFullPath: route.fullPath
+  });
+}
 const applicationError = ref("");
 const applicationLocalDraftNotice = ref("");
 const payerError = ref("");
@@ -1498,11 +1542,11 @@ async function completePaymentReview(
   response: { newDraftPaymentId?: string }
 ) {
   if (!paymentReviewContextIsCurrent(context)) return;
+  const reviewedPaymentId = context.paymentId || paymentId.value;
   inlineApprovalComment.value = "";
   inlineSelfReviewReason.value = "";
   inlineConfirmationPassword.value = "";
   approvalError.value = "";
-  continuousApprovalSignal.value += 1;
   if (context.decision === "return_to_applicant") {
     const newDraftPaymentId = response.newDraftPaymentId?.trim();
     if (!newDraftPaymentId) {
@@ -1511,26 +1555,40 @@ async function completePaymentReview(
       );
     }
     showSuccess("付款申请已退回，并生成新的付款草稿。");
-    await router.replace(
-      `/零星材料付款/${encodeURIComponent(newDraftPaymentId)}?tab=business`
-    );
+    await router.replace({
+      path: `/零星材料付款/${encodeURIComponent(newDraftPaymentId)}`,
+      query: { ...route.query, tab: "business" }
+    });
+    await notifySpotPaymentContinuousApprovalCompleted(context.decision, reviewedPaymentId);
     return;
   }
   if (context.decision === "return_to_previous") {
     showSuccess("已退回上一审批节点重新审批。");
     await loadDetail();
+    await notifySpotPaymentContinuousApprovalCompleted(context.decision, reviewedPaymentId);
     return;
   }
   showSuccess("付款审批已通过。");
   await loadDetail();
+  await notifySpotPaymentContinuousApprovalCompleted(context.decision, reviewedPaymentId);
 }
 
-function failPaymentReview(
+async function failPaymentReview(
   context: SpotProcurementPaymentReviewActionContext,
   error: unknown
 ) {
   if (!paymentReviewContextIsCurrent(context)) return;
-  approvalError.value = formatUnknownApiError(error, "付款审批提交失败");
+  const stolenCheck = await checkSpotPaymentStolenError(
+    error,
+    context.decision,
+    context.paymentId || paymentId.value
+  );
+  if (!paymentReviewContextIsCurrent(context)) return;
+  if (stolenCheck.handledAsStolen) {
+    approvalError.value = "";
+    return;
+  }
+  approvalError.value = stolenCheck.errorMessage;
 }
 
 function finishPaymentReview(
@@ -2869,10 +2927,6 @@ function canInvalidateInvoiceRow(row: {
           </t-button>
         </template>
       </JgDetailHeader>
-      <JgContinuousApprovalBar
-        v-if="!workbenchAction"
-        :completed-signal="continuousApprovalSignal"
-      />
       <PublicCashCustodianSetupAlert
         v-if="!workbenchAction"
         :visible="Boolean(detail.needsPublicCashCustodianSetup)"
@@ -3139,6 +3193,8 @@ function canInvalidateInvoiceRow(row: {
         <JgInlineApprovalPanel
           v-if="isRealPayment && paymentReviewActionEnabled('review_approval')"
           id="spot-payment-inline-approval"
+          :key="`real:${paymentId}`"
+          :reset-key="paymentId"
           v-model:comment="inlineApprovalComment"
           v-model:self-review-reason="inlineSelfReviewReason"
           v-model:confirmation-password="inlineConfirmationPassword"
@@ -3163,6 +3219,8 @@ function canInvalidateInvoiceRow(row: {
         <JgInlineApprovalPanel
           v-if="!isRealPayment && paymentReviewActionEnabled('review_approval')"
           id="spot-payment-inline-approval"
+          :key="`legacy:${paymentId}`"
+          :reset-key="paymentId"
           v-model:comment="inlineApprovalComment"
           v-model:self-review-reason="inlineSelfReviewReason"
           v-model:confirmation-password="inlineConfirmationPassword"

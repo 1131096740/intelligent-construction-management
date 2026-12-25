@@ -107,16 +107,16 @@ vi.mock("../../components/JgInlineFileGallery.vue", () => ({
   })
 }));
 
-vi.mock("../../components/JgContinuousApprovalBar.vue", () => ({
-  default: defineComponent({
-    name: "JgContinuousApprovalBar",
-    props: ["completedSignal"],
-    setup(props) {
-      return () => h("jg-continuous-approval-bar-stub", {
-        completedSignal: props.completedSignal
-      });
-    }
+const continuousApprovalMocks = vi.hoisted(() => ({
+  notifyActionCompleted: vi.fn().mockResolvedValue(undefined),
+  handleActionErrorAndCheckStolen: vi.fn().mockResolvedValue({
+    handledAsStolen: false,
+    errorMessage: "操作失败"
   })
+}));
+
+vi.mock("../../stores/continuous-approval.store", () => ({
+  useContinuousApprovalStore: () => continuousApprovalMocks
 }));
 
 import ApprovalSelfReviewFields from "../../components/ApprovalSelfReviewFields.vue";
@@ -370,6 +370,13 @@ describe("ExternalContractDetailPage visual flowchart & parallel multi-duty revi
     mocks.toastWarning.mockReset();
     mocks.toastSuccess.mockReset();
     mocks.toastError.mockReset();
+    continuousApprovalMocks.notifyActionCompleted.mockReset();
+    continuousApprovalMocks.notifyActionCompleted.mockResolvedValue(undefined);
+    continuousApprovalMocks.handleActionErrorAndCheckStolen.mockReset();
+    continuousApprovalMocks.handleActionErrorAndCheckStolen.mockResolvedValue({
+      handledAsStolen: false,
+      errorMessage: "操作失败"
+    });
   });
 
   afterEach(() => {
@@ -398,8 +405,7 @@ describe("ExternalContractDetailPage visual flowchart & parallel multi-duty revi
     });
 
     // 2. Multi-duty radio group rendered inside JgInlineApprovalPanel and defaults to duty[0] (nodeIndex=1: selfReview=true, risk=false)
-    const continuousBar = allNodes(root).find((n) => n.tag === "jg-continuous-approval-bar-stub");
-    expect(continuousBar?.props.completedSignal).toBe(0);
+    expect(continuousApprovalMocks.notifyActionCompleted).not.toHaveBeenCalled();
     const radioGroup = allNodes(root).find((n) => n.tag === "t-radio-group-stub");
     expect(radioGroup).toBeDefined();
     expect(radioGroup?.props.modelValue).toBe(1);
@@ -431,9 +437,15 @@ describe("ExternalContractDetailPage visual flowchart & parallel multi-duty revi
       confirmationPassword: "pass-123",
       expectedNodeIndex: 1
     });
-    expect(
-      allNodes(root).find((n) => n.tag === "jg-continuous-approval-bar-stub")?.props.completedSignal
-    ).toBe(1);
+    expect(continuousApprovalMocks.notifyActionCompleted).toHaveBeenCalledTimes(1);
+    expect(continuousApprovalMocks.notifyActionCompleted).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        action: "approve",
+        businessType: "external_contract_application",
+        businessId: "ext-parallel-1"
+      }),
+      expect.any(Object)
+    );
 
     // 4. Switch to executive duty[1] (nodeIndex=3: selfReview=false, risk=true)
     mocks.reviewExternalContractApplication.mockClear();
@@ -462,9 +474,7 @@ describe("ExternalContractDetailPage visual flowchart & parallel multi-duty revi
       confirmationPassword: undefined,
       expectedNodeIndex: 3
     });
-    expect(
-      allNodes(root).find((n) => n.tag === "jg-continuous-approval-bar-stub")?.props.completedSignal
-    ).toBe(2);
+    expect(continuousApprovalMocks.notifyActionCompleted).toHaveBeenCalledTimes(2);
   });
 
   it("handles inline reject via JgInlineApprovalPanel popconfirm without any modal dialog", async () => {
@@ -521,9 +531,15 @@ describe("ExternalContractDetailPage visual flowchart & parallel multi-duty revi
       confirmationPassword: undefined,
       expectedNodeIndex: 2
     });
-    expect(
-      allNodes(root).find((n) => n.tag === "jg-continuous-approval-bar-stub")?.props.completedSignal
-    ).toBe(1);
+    expect(continuousApprovalMocks.notifyActionCompleted).toHaveBeenCalledTimes(1);
+    expect(continuousApprovalMocks.notifyActionCompleted).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        action: "reject",
+        businessType: "external_contract_application",
+        businessId: "ext-parallel-1"
+      }),
+      expect.any(Object)
+    );
   });
 
   it("displays single pending duty name clearly and sends its nodeIndex as expectedNodeIndex", async () => {

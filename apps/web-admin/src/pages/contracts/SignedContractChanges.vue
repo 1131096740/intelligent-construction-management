@@ -307,6 +307,7 @@ import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import ApprovalWithdrawDialog, { type ApprovalWithdrawFact } from "../../components/ApprovalWithdrawDialog.vue";
 import { broadcastWorkItemsMutated } from "../../app/work-item-sync";
 import { useAuthStore } from "../../auth/auth.store";
+import { useContinuousApprovalStore } from "../../stores/continuous-approval.store";
 import { normalizeBusinessAmount } from "@jiangkong/shared-domain";
 import { formatUnknownApiError } from "../../api/error-message";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
@@ -330,6 +331,9 @@ import {
 import { signedChangeBalanceWarning } from "./signed-change-balance";
 
 const props = defineProps<{ versionId: string; disabled?: boolean; openRequested?: boolean }>();
+const emit = defineEmits<{
+  reviewed: [payload: { decision: "approve" | "reject"; changeId: string }];
+}>();
 const auth = useAuthStore();
 const visible = ref(false);
 const loading = ref(false);
@@ -772,10 +776,32 @@ async function review() {
     reviewReason.value = "";
     reviewReasonSelf.value = "";
     password.value = "";
-    toastSuccess(decision.value === "approve" ? "已复核通过，补充/变更已生效" : "已驳回该补充/变更申请");
+    const reviewedDecision = decision.value;
+    toastSuccess(reviewedDecision === "approve" ? "已复核通过，补充/变更已生效" : "已驳回该补充/变更申请");
     await reload(token, versionId);
+    if (token !== generation) return;
+    emit("reviewed", { decision: reviewedDecision, changeId: row.id });
   } catch (cause) {
-    if (token === generation) error.value = formatUnknownApiError(cause, "复核补充协议失败");
+    if (token === generation) {
+      let stolenHandled = false;
+      try {
+        const result = await useContinuousApprovalStore().handleActionErrorAndCheckStolen(cause, {
+          businessType: "contract_signed_change",
+          businessId: row.id
+        });
+        if (result.handledAsStolen) {
+          stolenHandled = true;
+          reviewTarget.value = undefined;
+          visible.value = false;
+          error.value = "";
+        }
+      } catch {
+        // Ignore when continuous approval store is unavailable in isolated unit tests.
+      }
+      if (!stolenHandled) {
+        error.value = formatUnknownApiError(cause, "复核补充协议失败");
+      }
+    }
   } finally {
     if (token === generation) busy.value = false;
   }

@@ -62,10 +62,59 @@ import {
 import { formatBeijingDate, formatBeijingDateTime } from "../../lib/date-display";
 import { buildRecordPageTitle, usePageTitle } from "../../lib/use-page-title";
 import { useUnsavedChangesGuard } from "../../lib/use-unsaved-changes-guard";
+import { useContinuousApprovalStore } from "../../stores/continuous-approval.store";
 
 const route = useRoute();
 const router = useRouter();
 const auth = useAuthStore();
+
+function getContinuousApprovalStoreSafe() {
+  try {
+    return useContinuousApprovalStore();
+  } catch {
+    return null;
+  }
+}
+
+async function notifyAdvanceContinuousApprovalCompleted(
+  action: string,
+  businessType: "temporary_contract_advance" | "temporary_contract_advance_expense_conversion",
+  businessId: string
+) {
+  const store = getContinuousApprovalStoreSafe();
+  if (!store) return;
+  await store.notifyActionCompleted(
+    {
+      action,
+      businessType,
+      businessId,
+      routeFullPath: route.fullPath
+    },
+    { userId: auth.user?.id }
+  );
+}
+
+async function checkAdvanceStolenError(
+  error: unknown,
+  fallbackMessage: string,
+  action: string,
+  businessType: "temporary_contract_advance" | "temporary_contract_advance_expense_conversion",
+  businessId: string
+) {
+  const store = getContinuousApprovalStoreSafe();
+  if (!store) {
+    return {
+      handledAsStolen: false,
+      errorMessage: formatUnknownApiError(error, fallbackMessage)
+    };
+  }
+  return store.handleActionErrorAndCheckStolen(error, {
+    action,
+    businessType,
+    businessId,
+    routeFullPath: route.fullPath
+  });
+}
 
 const advanceId = computed(() => String(route.params.advanceId ?? ""));
 const loading = ref(false);
@@ -700,8 +749,9 @@ async function submitMainApproval(values: { reason: string; password: string }) 
     ? (values.password || approveSelfPassword.value)
     : approveSelfPassword.value;
   approveSubmitting.value = true;
+  const reviewedAdvanceId = item.value.id;
   try {
-    await reviewTemporaryContractAdvanceApproval(item.value.id, {
+    await reviewTemporaryContractAdvanceApproval(reviewedAdvanceId, {
       decision,
       expectedUpdatedAt: item.value.updatedAt,
       expectedApprovalInstanceId: approval.value.instanceId,
@@ -729,8 +779,25 @@ async function submitMainApproval(values: { reason: string; password: string }) 
             ? "已退回经办人修订。"
             : "已驳回本次申请。";
     await loadDetail();
+    await notifyAdvanceContinuousApprovalCompleted(
+      decision,
+      "temporary_contract_advance",
+      reviewedAdvanceId
+    );
   } catch (error) {
-    mainApprovalDialogError.value = formatUnknownApiError(error, "办理审批失败");
+    const stolenCheck = await checkAdvanceStolenError(
+      error,
+      "办理审批失败",
+      decision,
+      "temporary_contract_advance",
+      reviewedAdvanceId
+    );
+    if (stolenCheck.handledAsStolen) {
+      mainApprovalDialogDecision.value = null;
+      mainApprovalDialogError.value = "";
+      return;
+    }
+    mainApprovalDialogError.value = stolenCheck.errorMessage;
   } finally {
     approveSubmitting.value = false;
   }
@@ -1353,6 +1420,20 @@ useUnsavedChangesGuard({
       expenseReason.value.trim()
     )
   ),
+  discardChanges: () => {
+    approveComment.value = "";
+    approveSelfReason.value = "";
+    approveSelfPassword.value = "";
+    execNote.value = "";
+    bindContractId.value = defaultBindContractId.value;
+    bindNote.value = "";
+    refundExecutionId.value = defaultRefundExecutionId.value;
+    refundReason.value = "";
+    expenseReason.value = "";
+    expenseReviewComments.value = {};
+    expenseReviewSelfReasons.value = {};
+    expenseReviewPasswords.value = {};
+  },
   message: "当前待补合同暂付款办理表单有尚未提交的内容，离开后已填写的信息将丢失，确定要离开吗？"
 });
 
@@ -1515,11 +1596,12 @@ async function submitExpenseConversionApproval(values: { reason: string; passwor
     : (expenseReviewPasswords.value[conv.id] || "");
   expenseReviewBusyId.value = conv.id;
   expenseReviewDialogError.value = "";
+  const reviewedConvId = conv.id;
   try {
     if (decision === "approve" && !requiresSelfReview) {
       await auth.verifyUnlockPassword(values.password);
     }
-    await reviewTemporaryContractAdvanceExpenseConversion(item.value.id, conv.id, {
+    await reviewTemporaryContractAdvanceExpenseConversion(item.value.id, reviewedConvId, {
       decision,
       expectedConversionUpdatedAt: conv.updatedAt,
       expectedApprovalInstanceId: convApproval.instanceId,
@@ -1534,6 +1616,9 @@ async function submitExpenseConversionApproval(values: { reason: string; passwor
         : {})
     });
     pendingExpenseReview.value = null;
+    expenseReviewComments.value[reviewedConvId] = "";
+    expenseReviewSelfReasons.value[reviewedConvId] = "";
+    expenseReviewPasswords.value[reviewedConvId] = "";
     feedbackSuccess.value =
       decision === "approve"
         ? "已办理转无合同费用审批同意。"
@@ -1541,14 +1626,75 @@ async function submitExpenseConversionApproval(values: { reason: string; passwor
           ? "已退回上一审批节点重审。"
           : "已驳回转无合同费用申请，金额已释放回未核销余额。";
     await loadDetail();
+    await notifyAdvanceContinuousApprovalCompleted(
+      decision,
+      "temporary_contract_advance_expense_conversion",
+      reviewedConvId
+    );
   } catch (error) {
-    expenseReviewDialogError.value = formatUnknownApiError(error, "办理转费用审批失败");
+    const stolenCheck = await checkAdvanceStolenError(
+      error,
+      "办理转费用审批失败",
+      decision,
+      "temporary_contract_advance_expense_conversion",
+      reviewedConvId
+    );
+    if (stolenCheck.handledAsStolen) {
+      pendingExpenseReview.value = null;
+      expenseReviewDialogError.value = "";
+      return;
+    }
+    expenseReviewDialogError.value = stolenCheck.errorMessage;
   } finally {
     expenseReviewBusyId.value = "";
   }
 }
 
+function resetTemporaryAdvanceTransientState() {
+  loadError.value = "";
+  feedbackError.value = "";
+  feedbackSuccess.value = "";
+  approveComment.value = "";
+  approveAmountYuan.value = "";
+  approveSelfReason.value = "";
+  approveSelfPassword.value = "";
+  mainApprovalDialogDecision.value = null;
+  mainApprovalDialogError.value = "";
+  abandonDialogVisible.value = false;
+  abandonError.value = "";
+  withdrawDialogVisible.value = false;
+  withdrawReason.value = "";
+  projectSwitchDialogVisible.value = false;
+  execDialogVisible.value = false;
+  execDialogError.value = "";
+  execNote.value = "";
+  execDirectorProxyReason.value = "";
+  bindDialogVisible.value = false;
+  bindDialogError.value = "";
+  bindNote.value = "";
+  refundDialogVisible.value = false;
+  refundDialogError.value = "";
+  refundReason.value = "";
+  expenseRequestDialogVisible.value = false;
+  expenseRequestDialogError.value = "";
+  expenseReason.value = "";
+  expenseReviewComments.value = {};
+  expenseReviewSelfReasons.value = {};
+  expenseReviewPasswords.value = {};
+  selectedExpenseDutyNodeIndexes.value = {};
+  pendingExpenseReview.value = null;
+  expenseReviewDialogError.value = "";
+  expenseWithdrawDialogVisible.value = false;
+  expenseWithdrawReason.value = "";
+  expenseDraftDialogVisible.value = false;
+  expenseDraftReason.value = "";
+  expenseAbandonDialogVisible.value = false;
+  expenseAbandonReason.value = "";
+}
+
 watch(advanceId, () => {
+  resetTemporaryAdvanceTransientState();
+  detail.value = null;
   void loadDetail();
 });
 

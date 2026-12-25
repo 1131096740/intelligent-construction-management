@@ -341,8 +341,10 @@ describe("spot procurement web pages", () => {
     expect(detail).not.toMatch(/label="(?:付款事实|审批与办理|审批原件与归档)"/u);
     expect(detail).toContain("<JgDetailHeader");
     expect(detail).not.toContain("class=\"payment-detail-header\"");
-    expect(detail).toContain("<JgContinuousApprovalBar");
-    expect(detail).toContain("continuousApprovalSignal.value += 1");
+    expect(detail).toContain("useContinuousApprovalStore");
+    expect(detail).toContain("notifyActionCompleted");
+    expect(detail).toContain("query: { ...route.query, tab: \"business\" }");
+    expect(detail).not.toContain("<JgContinuousApprovalBar");
     expect(detail.match(/<PaymentCompositionCard/gu)).toHaveLength(1);
     expect(detail).not.toContain("<ApprovalTimeline");
     expect(detail.match(/<ApprovalProgressPanel/gu)).toHaveLength(1);

@@ -1317,6 +1317,7 @@ import {
   type NotionBillDocument
 } from "@jiangkong/shared-domain";
 import { useAuthStore } from "../../auth/auth.store";
+import { useContinuousApprovalStore } from "../../stores/continuous-approval.store";
 import { useCompactViewport } from "../../composables/useCompactViewport";
 import { apiFetch } from "../../api/api-fetch";
 import { saveBlob } from "../../api/core-flow-read.api";
@@ -1796,8 +1797,66 @@ const takeoverLeaveGuard = useUnsavedChangesGuard({
       Boolean(savedTakeoverSignature.value) &&
       currentTakeoverSignature.value !== savedTakeoverSignature.value
   ),
+  discardChanges: () => {
+    savedTakeoverSignature.value = currentTakeoverSignature.value;
+  },
   message: "当前历史合同接管表单有未保存的修改，离开后将丢失未保存的内容，确定要离开吗？"
 });
+
+function getContinuousApprovalStoreSafe() {
+  try {
+    return useContinuousApprovalStore();
+  } catch {
+    return null;
+  }
+}
+
+async function notifyTakeoverContinuousApprovalCompleted(action: string, targetId?: string) {
+  const store = getContinuousApprovalStoreSafe();
+  if (!store) return;
+  await store.notifyActionCompleted(
+    {
+      action,
+      businessType: "contract_takeover",
+      businessId: targetId || takeoverId.value,
+      routeFullPath: route.fullPath
+    },
+    { userId: auth.user?.id }
+  );
+}
+
+async function checkTakeoverStolenError(failure: unknown, fallbackMessage: string, action: string) {
+  const store = getContinuousApprovalStoreSafe();
+  if (!store) {
+    return {
+      handledAsStolen: false,
+      errorMessage: formatUnknownApiError(failure, fallbackMessage)
+    };
+  }
+  return store.handleActionErrorAndCheckStolen(failure, {
+    action,
+    businessType: "contract_takeover",
+    businessId: takeoverId.value,
+    routeFullPath: route.fullPath
+  });
+}
+
+function clearTakeoverDialogState() {
+  submitConfirmVisible.value = false;
+  submitConfirmError.value = "";
+  financeConfirmVisible.value = false;
+  financeConfirmError.value = "";
+  financeRejectVisible.value = false;
+  financeRejectError.value = "";
+  approveConfirmVisible.value = false;
+  approveConfirmError.value = "";
+  rejectDialogVisible.value = false;
+  rejectDialogError.value = "";
+  cashierSubmitVisible.value = false;
+  cashierSubmitError.value = "";
+  cashierRejectVisible.value = false;
+  cashierRejectError.value = "";
+}
 watch(
   [mode, detailLoading, savedAt, takeoverId],
   ([nextMode, isDetailLoading]) => {
@@ -2293,8 +2352,11 @@ async function backToList() {
   openRecordSequence++;
   mode.value = "list";
   error.value = "";
+  clearTakeoverDialogState();
   if (route.query.takeoverId) {
-    await router.replace({ path: route.path, query: {} });
+    const nextQuery = { ...route.query };
+    delete nextQuery.takeoverId;
+    await router.replace({ path: route.path, query: nextQuery });
   }
   await loadList();
 }
@@ -2342,9 +2404,11 @@ watch(() => route.query.takeoverId, rawNext => {
   const nextId = typeof rawNext === "string" ? rawNext.trim() : "";
   if (nextId) {
     if (mode.value !== "editor" || takeoverId.value !== nextId) {
+      clearTakeoverDialogState();
       void openRecord(nextId);
     }
   } else if (mode.value === "editor" && takeoverId.value) {
+    clearTakeoverDialogState();
     mode.value = "list";
     void loadList();
   }
@@ -2552,10 +2616,11 @@ function openCashierRejectDialog() {
 
 async function handleCashierSubmit(payload: { password: string }) {
   if (!takeoverId.value) return;
+  const currentId = takeoverId.value;
   operation.value = "cashier_submit";
   cashierSubmitError.value = "";
   try {
-    const updated = await submitTakeoverCashierWithCapability(takeoverId.value, {
+    const updated = await submitTakeoverCashierWithCapability(currentId, {
       historicalPaidYuan: historicalPaidYuan.value,
       note: cashierNote.value.trim() || undefined,
       password: payload.password,
@@ -2564,8 +2629,15 @@ async function handleCashierSubmit(payload: { password: string }) {
     applySnapshot(updated);
     cashierSubmitVisible.value = false;
     toastSuccess("期初已付金额已提交，已自动推送财务主管复核");
+    await notifyTakeoverContinuousApprovalCompleted("cashier_submit", currentId);
   } catch (failure) {
-    cashierSubmitError.value = formatUnknownApiError(failure, "出纳提交期初已付金额失败");
+    const stolenCheck = await checkTakeoverStolenError(failure, "出纳提交期初已付金额失败", "cashier_submit");
+    if (stolenCheck.handledAsStolen) {
+      cashierSubmitVisible.value = false;
+      cashierSubmitError.value = "";
+      return;
+    }
+    cashierSubmitError.value = stolenCheck.errorMessage;
   } finally {
     operation.value = "";
   }
@@ -2574,15 +2646,23 @@ async function handleCashierSubmit(payload: { password: string }) {
 async function handleCashierReject(payload: { reason: string }) {
   const reason = payload.reason.trim();
   if (!takeoverId.value || !reason) return;
+  const currentId = takeoverId.value;
   operation.value = "cashier_reject";
   cashierRejectError.value = "";
   try {
-    const updated = await rejectTakeoverCashierWithCapability(takeoverId.value, reason);
+    const updated = await rejectTakeoverCashierWithCapability(currentId, reason);
     applySnapshot(updated);
     cashierRejectVisible.value = false;
     toastSuccess("已退回合同员修改");
+    await notifyTakeoverContinuousApprovalCompleted("cashier_reject", currentId);
   } catch (failure) {
-    cashierRejectError.value = formatUnknownApiError(failure, "退回合同员失败");
+    const stolenCheck = await checkTakeoverStolenError(failure, "退回合同员失败", "cashier_reject");
+    if (stolenCheck.handledAsStolen) {
+      cashierRejectVisible.value = false;
+      cashierRejectError.value = "";
+      return;
+    }
+    cashierRejectError.value = stolenCheck.errorMessage;
   } finally {
     operation.value = "";
   }
@@ -2594,6 +2674,7 @@ function openFinanceRejectDialog() {
 
 async function handleFinanceConfirm(payload: { reason: string; password: string }) {
   if (!takeoverId.value) return;
+  const currentId = takeoverId.value;
   let trimmedInvoicedYuan: string | undefined;
   if (!isUpwardContract.value && historicalInvoicedYuanText.value.trim()) {
     const candidate = historicalInvoicedYuanText.value.trim();
@@ -2608,7 +2689,7 @@ async function handleFinanceConfirm(payload: { reason: string; password: string 
   operation.value = "finance_confirm";
   financeConfirmError.value = "";
   try {
-    const updated = await confirmTakeoverFinanceWithCapability(takeoverId.value, {
+    const updated = await confirmTakeoverFinanceWithCapability(currentId, {
       note: financeReviewNote.value.trim() || undefined,
       password: payload.password,
       confirmationPassword: payload.password,
@@ -2618,8 +2699,15 @@ async function handleFinanceConfirm(payload: { reason: string; password: string 
     applySnapshot(updated);
     financeConfirmVisible.value = false;
     toastSuccess("财务主管复核通过，已自动转合同部主管复核归档");
+    await notifyTakeoverContinuousApprovalCompleted("finance_confirm", currentId);
   } catch (failure) {
-    financeConfirmError.value = formatUnknownApiError(failure, "财务主管复核确认失败");
+    const stolenCheck = await checkTakeoverStolenError(failure, "财务主管复核确认失败", "finance_confirm");
+    if (stolenCheck.handledAsStolen) {
+      financeConfirmVisible.value = false;
+      financeConfirmError.value = "";
+      return;
+    }
+    financeConfirmError.value = stolenCheck.errorMessage;
   } finally {
     operation.value = "";
   }
@@ -2628,16 +2716,24 @@ async function handleFinanceConfirm(payload: { reason: string; password: string 
 async function handleFinanceReject(payload: { reason: string }) {
   const reason = payload.reason.trim();
   if (!takeoverId.value || !reason) return;
+  const currentId = takeoverId.value;
   operation.value = "finance_reject";
   financeRejectError.value = "";
   const target = financeRejectTarget.value;
   try {
-    const updated = await rejectTakeoverFinanceWithCapability(takeoverId.value, reason, target);
+    const updated = await rejectTakeoverFinanceWithCapability(currentId, reason, target);
     applySnapshot(updated);
     financeRejectVisible.value = false;
     toastSuccess(target === "cashier" ? "已退回出纳重新核填期初已付/已收" : "已退回合同员修改重提");
+    await notifyTakeoverContinuousApprovalCompleted("finance_reject", currentId);
   } catch (failure) {
-    financeRejectError.value = formatUnknownApiError(failure, "退回修改失败");
+    const stolenCheck = await checkTakeoverStolenError(failure, "退回修改失败", "finance_reject");
+    if (stolenCheck.handledAsStolen) {
+      financeRejectVisible.value = false;
+      financeRejectError.value = "";
+      return;
+    }
+    financeRejectError.value = stolenCheck.errorMessage;
   } finally {
     operation.value = "";
   }
@@ -2650,16 +2746,24 @@ function openRejectDialog() {
 async function handleRejectReview(payload: { reason: string }) {
   const reason = payload.reason.trim();
   if (!takeoverId.value || !reason) return;
+  const currentId = takeoverId.value;
   operation.value = "reject";
   rejectDialogError.value = "";
   const target = contractRejectTarget.value;
   try {
-    const updated = await rejectTakeoverReviewWithCapability(takeoverId.value, reason, target);
+    const updated = await rejectTakeoverReviewWithCapability(currentId, reason, target);
     applySnapshot(updated);
     rejectDialogVisible.value = false;
     toastSuccess(target === "cashier" ? "已退回出纳重新核填期初已付/已收" : "已退回合同员修改重提");
+    await notifyTakeoverContinuousApprovalCompleted("reject_review", currentId);
   } catch (failure) {
-    rejectDialogError.value = formatUnknownApiError(failure, "退回修改失败");
+    const stolenCheck = await checkTakeoverStolenError(failure, "退回修改失败", "reject_review");
+    if (stolenCheck.handledAsStolen) {
+      rejectDialogVisible.value = false;
+      rejectDialogError.value = "";
+      return;
+    }
+    rejectDialogError.value = stolenCheck.errorMessage;
   } finally {
     operation.value = "";
   }
@@ -2667,18 +2771,26 @@ async function handleRejectReview(payload: { reason: string }) {
 
 async function handleApproveReview(payload: { reason: string; password: string }) {
   if (!takeoverId.value) return;
+  const currentId = takeoverId.value;
   operation.value = "approve";
   approveConfirmError.value = "";
   try {
-    const updated = await approveTakeoverReviewWithCapability(takeoverId.value, {
+    const updated = await approveTakeoverReviewWithCapability(currentId, {
       confirmationPassword: payload.password,
       ...(payload.reason ? { selfReviewReason: payload.reason } : {})
     });
     applySnapshot(updated);
     approveConfirmVisible.value = false;
     toastSuccess("复核通过，历史合同已归档生效并进入合同台账");
+    await notifyTakeoverContinuousApprovalCompleted("approve_review", currentId);
   } catch (failure) {
-    approveConfirmError.value = formatUnknownApiError(failure, "复核通过失败");
+    const stolenCheck = await checkTakeoverStolenError(failure, "复核通过失败", "approve_review");
+    if (stolenCheck.handledAsStolen) {
+      approveConfirmVisible.value = false;
+      approveConfirmError.value = "";
+      return;
+    }
+    approveConfirmError.value = stolenCheck.errorMessage;
   } finally {
     operation.value = "";
   }
@@ -2800,7 +2912,7 @@ onMounted(async () => {
 .takeover-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
   gap: var(--jg-space-md); padding: var(--jg-space-md-plus) var(--jg-space-lg);
   background: var(--jg-color-bg-panel); border: 1px solid var(--jg-color-border); border-radius: var(--jg-radius-panel); }
-.takeover-header--sticky { position: sticky; top: var(--jg-layout-header-height); z-index: var(--jg-z-summary-bar); }
+.takeover-header--sticky { position: sticky; top: calc(var(--jg-layout-header-height) + var(--jg-layout-continuous-bar-offset, 0px)); z-index: var(--jg-z-summary-bar); }
 .takeover-title, .takeover-actions, .row-actions, .bottom-actions, .status-cell { display: flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-sm); }
 .takeover-title { flex: 1 1 280px; min-width: 0; }
 .takeover-subtitle { margin: 0; color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); line-height: var(--jg-line-height-body); overflow-wrap: anywhere; }

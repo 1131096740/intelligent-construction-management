@@ -662,6 +662,8 @@ import {
   watch
 } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import { useAuthStore } from "../../auth/auth.store";
+import { useContinuousApprovalStore } from "../../stores/continuous-approval.store";
 import JgPageHeader from "../../components/JgPageHeader.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
 import JgMoneyInput from "../../components/JgMoneyInput.vue";
@@ -742,6 +744,59 @@ interface ProjectExpenseFinanceSelection {
 
 const route = useRoute();
 const router = useRouter();
+
+function getAuthUserIdSafe(): string | undefined {
+  try {
+    return useAuthStore().user?.id;
+  } catch {
+    return undefined;
+  }
+}
+
+function getContinuousApprovalStoreSafe() {
+  try {
+    return useContinuousApprovalStore();
+  } catch {
+    return null;
+  }
+}
+
+async function notifyProjectExpenseContinuousApprovalCompleted(
+  action: string,
+  expenseRequestId: string
+) {
+  const store = getContinuousApprovalStoreSafe();
+  if (!store) return;
+  await store.notifyActionCompleted(
+    {
+      action,
+      businessType: "project_expense_request",
+      businessId: expenseRequestId,
+      routeFullPath: route.fullPath
+    },
+    { userId: getAuthUserIdSafe() }
+  );
+}
+
+async function checkProjectExpenseStolenError(
+  error: unknown,
+  action: string,
+  expenseRequestId: string
+) {
+  const store = getContinuousApprovalStoreSafe();
+  if (!store) {
+    return {
+      handledAsStolen: false,
+      errorMessage: formatUnknownApiError(error, "项目支出审批操作失败")
+    };
+  }
+  return store.handleActionErrorAndCheckStolen(error, {
+    action,
+    businessType: "project_expense_request",
+    businessId: expenseRequestId,
+    routeFullPath: route.fullPath
+  });
+}
 function goToProjectOperating() {
   void router?.push("/项目经营");
 }
@@ -1295,6 +1350,8 @@ function clearProjectExpenseRouteContext() {
   loading.value = false;
   errorMessage.value = "";
   actionMessage.value = "";
+  executionValidationError.value = "";
+  financeValidationError.value = "";
   form.comment = "";
   form.approvedAmountYuan = "";
   form.selfReviewReason = "";
@@ -2149,15 +2206,31 @@ async function completeProjectExpenseReview(
         ? "项目支出审批已退回上一审批节点重审，详情已刷新。"
         : "项目支出审批已驳回，详情已刷新。";
   await loadDetail();
+  await notifyProjectExpenseContinuousApprovalCompleted(
+    context.decision,
+    context.expenseRequestId || routeIds().expenseRequestId
+  );
 }
 
-function failProjectExpenseReview(
+async function failProjectExpenseReview(
   context: ProjectExpenseApprovalReviewActionContext,
   error: unknown
 ) {
   if (!projectExpenseReviewContextIsCurrent(context)) return;
-  const reason =
-    formatUnknownApiError(error, "项目支出审批操作失败");
+  const stolenCheck = await checkProjectExpenseStolenError(
+    error,
+    context.decision,
+    context.expenseRequestId || routeIds().expenseRequestId
+  );
+  if (!projectExpenseReviewContextIsCurrent(context)) return;
+  if (stolenCheck.handledAsStolen) {
+    reviewConfirmation.visible = false;
+    reviewConfirmation.error = "";
+    actionTone.value = "success";
+    actionMessage.value = stolenCheck.errorMessage;
+    return;
+  }
+  const reason = stolenCheck.errorMessage;
   actionTone.value = "error";
   actionMessage.value = reason;
   reviewConfirmation.error = reason;

@@ -36,7 +36,10 @@ import { buildRecordPageTitle, usePageTitle } from "../../lib/use-page-title";
 import ApprovalDocumentDownload from "../../components/approval/ApprovalDocumentDownload.vue";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import type { ApprovalProgress } from "../../api/approval-progress.api";
-import JgContinuousApprovalBar from "../../components/JgContinuousApprovalBar.vue";
+import {
+  useContinuousApprovalStore,
+  type ContinuousApprovalCompletionContext
+} from "../../stores/continuous-approval.store";
 import JgInlineApprovalPanel, {
   type JgInlineApprovalActionPayload
 } from "../../components/JgInlineApprovalPanel.vue";
@@ -74,8 +77,77 @@ const ownerRiskConfirmed = ref(false);
 const selfReviewReason = ref("");
 const reviewPassword = ref("");
 const reviewError = ref("");
-const continuousApprovalSignal = ref(0);
 const latestApprovalFlow = ref<ApprovalProgress | null>(null);
+
+function getContinuousApprovalStoreSafe() {
+  try {
+    return useContinuousApprovalStore();
+  } catch {
+    return null;
+  }
+}
+
+async function notifyExternalContractContinuousApprovalCompleted(
+  context: ContinuousApprovalCompletionContext
+) {
+  const store = getContinuousApprovalStoreSafe();
+  if (!store) return;
+  await store.notifyActionCompleted(
+    {
+      businessType: "external_contract_application",
+      businessId: detail.value?.id || applicationId.value,
+      routeFullPath: route.fullPath,
+      ...context
+    },
+    { userId: auth.user?.id }
+  );
+}
+
+async function checkExternalContractStolenError(
+  err: unknown,
+  fallbackMessage: string,
+  action: string
+) {
+  const store = getContinuousApprovalStoreSafe();
+  if (!store) {
+    return {
+      handledAsStolen: false,
+      errorMessage: formatUnknownApiError(err, fallbackMessage)
+    };
+  }
+  return store.handleActionErrorAndCheckStolen(err, {
+    action,
+    businessType: "external_contract_application",
+    businessId: detail.value?.id || applicationId.value,
+    routeFullPath: route.fullPath
+  });
+}
+
+function resetExternalContractTransientState() {
+  selectedDutyNodeIndex.value = undefined;
+  reviewComment.value = "";
+  ownerRiskConfirmed.value = false;
+  selfReviewReason.value = "";
+  reviewPassword.value = "";
+  reviewError.value = "";
+  latestApprovalFlow.value = null;
+  sealDialogVisible.value = false;
+  sealPassword.value = "";
+  sealComment.value = "";
+  abandonDialogVisible.value = false;
+  abandonDialogError.value = "";
+  withdrawDialogVisible.value = false;
+  withdrawReason.value = "";
+  withdrawDialogError.value = "";
+  directArchiveDialogVisible.value = false;
+  directArchiveDialogError.value = "";
+  archiveConfirmVisible.value = false;
+  confirmArchivePassword.value = "";
+  confirmArchiveSelfReason.value = "";
+  archiveSelfConfirmReason.value = "";
+  confirmImmediately.value = false;
+  pendingSignedUploads.value = [];
+}
 
 // Seal confirmation dialog
 const sealDialogVisible = ref(false);
@@ -381,12 +453,25 @@ async function handleReview(
     reviewPassword.value = "";
     ownerRiskConfirmed.value = false;
     reviewError.value = "";
-    continuousApprovalSignal.value += 1;
+    const reviewedId = detail.value.id;
     await loadDetail();
+    await notifyExternalContractContinuousApprovalCompleted({
+      action: effectiveDecision,
+      businessId: reviewedId
+    });
   } catch (err) {
-    const message = formatUnknownApiError(err, decision === "reject" ? "驳回终止失败" : "审批处理失败");
-    reviewError.value = message;
-    toastError(message);
+    const stolenCheck = await checkExternalContractStolenError(
+      err,
+      decision === "reject" ? "驳回终止失败" : "审批处理失败",
+      effectiveDecision
+    );
+    if (stolenCheck.handledAsStolen) {
+      reviewError.value = "";
+      toastWarning(stolenCheck.errorMessage);
+      return;
+    }
+    reviewError.value = stolenCheck.errorMessage;
+    toastError(stolenCheck.errorMessage);
   } finally {
     busy.value = false;
   }
@@ -484,7 +569,8 @@ async function handleConfirmSeal() {
   }
   busy.value = true;
   try {
-    await confirmExternalContractSeal(detail.value.id, {
+    const targetId = detail.value.id;
+    await confirmExternalContractSeal(targetId, {
       confirmationPassword: sealPassword.value,
       sealComment: sealComment.value.trim() || undefined
     });
@@ -493,8 +579,20 @@ async function handleConfirmSeal() {
     sealComment.value = "";
     toastSuccess("已确认我方用章完成，可通知经办人上传双方签章归档原件");
     await loadDetail();
+    await notifyExternalContractContinuousApprovalCompleted({
+      action: "confirm_seal",
+      businessId: targetId
+    });
   } catch (err) {
-    toastError(formatUnknownApiError(err, "确认用章失败"));
+    const stolenCheck = await checkExternalContractStolenError(err, "确认用章失败", "confirm_seal");
+    if (stolenCheck.handledAsStolen) {
+      sealDialogVisible.value = false;
+      sealPassword.value = "";
+      sealComment.value = "";
+      toastWarning(stolenCheck.errorMessage);
+      return;
+    }
+    toastError(stolenCheck.errorMessage);
   } finally {
     busy.value = false;
   }
@@ -557,7 +655,8 @@ async function confirmDirectSignedArchive(values: { password: string }) {
   busy.value = true;
   directArchiveDialogError.value = "";
   try {
-    await uploadExternalContractSignedArchive(detail.value.id, {
+    const targetId = detail.value.id;
+    await uploadExternalContractSignedArchive(targetId, {
       signedAt: signedAt.value,
       paperContractNumber: archivePaperNumber.value.trim() || undefined,
       signedFileIds: signedUploadedFiles.value.map((f) => f.id),
@@ -569,8 +668,23 @@ async function confirmDirectSignedArchive(values: { password: string }) {
     archiveSelfConfirmReason.value = "";
     toastSuccess("已归档生效并写入合同台账");
     await loadDetail();
+    await notifyExternalContractContinuousApprovalCompleted({
+      action: "confirm_direct_archive",
+      businessId: targetId
+    });
   } catch (err) {
-    directArchiveDialogError.value = formatUnknownApiError(err, "提交双方签章归档失败");
+    const stolenCheck = await checkExternalContractStolenError(
+      err,
+      "提交双方签章归档失败",
+      "confirm_direct_archive"
+    );
+    if (stolenCheck.handledAsStolen) {
+      directArchiveDialogVisible.value = false;
+      directArchiveDialogError.value = "";
+      toastWarning(stolenCheck.errorMessage);
+      return;
+    }
+    directArchiveDialogError.value = stolenCheck.errorMessage;
   } finally {
     busy.value = false;
   }
@@ -584,7 +698,8 @@ async function handleConfirmArchive() {
   }
   busy.value = true;
   try {
-    await confirmExternalContractArchive(detail.value.id, {
+    const targetId = detail.value.id;
+    await confirmExternalContractArchive(targetId, {
       confirmationPassword: confirmArchivePassword.value,
       selfConfirmReason: confirmArchiveSelfReason.value.trim() || undefined,
       paperContractNumber: confirmArchivePaperNumber.value.trim() || undefined
@@ -594,14 +709,32 @@ async function handleConfirmArchive() {
     confirmArchiveSelfReason.value = "";
     toastSuccess("归档已确认生效，合同已正式进入台账");
     await loadDetail();
+    await notifyExternalContractContinuousApprovalCompleted({
+      action: "confirm_archive",
+      businessId: targetId
+    });
   } catch (err) {
-    toastError(formatUnknownApiError(err, "确认归档生效失败"));
+    const stolenCheck = await checkExternalContractStolenError(
+      err,
+      "确认归档生效失败",
+      "confirm_archive"
+    );
+    if (stolenCheck.handledAsStolen) {
+      archiveConfirmVisible.value = false;
+      confirmArchivePassword.value = "";
+      confirmArchiveSelfReason.value = "";
+      toastWarning(stolenCheck.errorMessage);
+      return;
+    }
+    toastError(stolenCheck.errorMessage);
   } finally {
     busy.value = false;
   }
 }
 
 watch(applicationId, () => {
+  resetExternalContractTransientState();
+  detail.value = null;
   void loadDetail();
 });
 
@@ -612,7 +745,6 @@ onMounted(() => {
 
 <template>
   <section class="ext-detail-page">
-    <JgContinuousApprovalBar :completed-signal="continuousApprovalSignal" />
     <t-alert v-if="errorText" theme="error" :message="errorText" />
 
     <t-card v-if="detail" :bordered="true">
@@ -801,6 +933,8 @@ onMounted(() => {
       <!-- Inline approval review panel -->
       <JgInlineApprovalPanel
         v-if="detail.availableActions.includes('review')"
+        :key="applicationId"
+        :reset-key="applicationId"
         v-model:comment="reviewComment"
         v-model:self-review-reason="selfReviewReason"
         v-model:confirmation-password="reviewPassword"

@@ -102,7 +102,7 @@ describe("PR-P1-1 core flow ledgers (JgLedgerCard + JgFilterBar V2)", () => {
     expect(source).toContain("<JgFilterBar");
     expect(source).toContain("<JgLedgerTable");
     expect(source).toContain('filter-mode="client-all"');
-    expect(source).toContain(':new-tab="resolveRowNewTab(row)"');
+    expect(source).toContain(':new-tab="true"');
     expect(source).toContain('label="查看原单"');
     expect(source).not.toContain("打开原单及附件");
   });

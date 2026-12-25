@@ -23,7 +23,8 @@ import DutySmsStatusPanel from "../../components/DutySmsStatusPanel.vue";
 import JgActionButton from "../../components/JgActionButton.vue";
 import JgApprovalDetailShell from "../../components/JgApprovalDetailShell.vue";
 import JgApprovalRiskSummaryCard from "../../components/JgApprovalRiskSummaryCard.vue";
-import JgContinuousApprovalBar from "../../components/JgContinuousApprovalBar.vue";
+import { registerApprovalDraftHandler } from "../../lib/use-unsaved-changes-guard";
+import { useContinuousApprovalStore } from "../../stores/continuous-approval.store";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import { isContinuousApprovalQuery } from "../../lib/approval-queue";
 import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
@@ -114,8 +115,45 @@ const props = defineProps<{
 const route = useRoute();
 const auth = useAuthStore();
 const router = useRouter();
-const continuousApprovalSignal = ref(0);
 const latestApprovalFlow = ref<ApprovalProgress | null>(null);
+
+function getContinuousApprovalStoreSafe() {
+  try {
+    return useContinuousApprovalStore();
+  } catch {
+    return null;
+  }
+}
+
+async function notifyExpenseClaimContinuousApprovalCompleted(action: string, claimId: string) {
+  const store = getContinuousApprovalStoreSafe();
+  if (!store) return;
+  await store.notifyActionCompleted(
+    {
+      action,
+      businessType: "expense_claim",
+      businessId: claimId,
+      routeFullPath: route.fullPath
+    },
+    { userId: auth.user?.id }
+  );
+}
+
+async function checkExpenseClaimStolenError(error: unknown, action: string, claimId: string) {
+  const store = getContinuousApprovalStoreSafe();
+  if (!store) {
+    return {
+      handledAsStolen: false,
+      errorMessage: formatUnknownApiError(error, "费用审批办理失败")
+    };
+  }
+  return store.handleActionErrorAndCheckStolen(error, {
+    action,
+    businessType: "expense_claim",
+    businessId: claimId,
+    routeFullPath: route.fullPath
+  });
+}
 const expenseWorkbenchPath = "/费用与报销工作台";
 const approvalCenterPath = "/审批中心";
 const previousPage = router.options.history.state.back;
@@ -297,9 +335,20 @@ watch([() => route.params.claimId, () => auth.user?.id], () => {
   abandonVisible.value = false;
   abandonError.value = "";
   abandonTarget.value = null;
+  reviewVisible.value = false;
+  reviewTarget.value = null;
+  reviewForm.value = { decision: "approve", comment: "", selfReviewReason: "", confirmationPassword: "" };
+  selectedApprovalDutyIndex.value = undefined;
   reviewError.value = "";
+  tab.value = "business";
+  paymentSubjectVisible.value = false;
+  paymentSubjectConfirmVisible.value = false;
   paymentSubjectDialogError.value = "";
+  paymentVisible.value = false;
+  paymentConfirmVisible.value = false;
   paymentDialogError.value = "";
+  leaveActionConfirmVisible.value = false;
+  pendingActionLeaveTarget.value = null;
   draftEditorVisible.value = false;
   withdrawDialogVisible.value = false;
   withdrawReason.value = "";
@@ -1949,34 +1998,46 @@ async function review() {
     }
     if (form.decision === "reject" && (target.parallel || reviewResult?.status === "draft")) {
       toastSuccess("已退回给报销人修改");
-      continuousApprovalSignal.value += 1;
       if (inContinuousQueue) {
         await loadDetail();
         if (props.actionPage === "review") {
           bypassActionLeaveGuard = true;
           initialActionDigest = "";
         }
+        await notifyExpenseClaimContinuousApprovalCompleted(form.decision, target.claimId);
         return;
       }
       await router.replace(postReturnPath);
+      await notifyExpenseClaimContinuousApprovalCompleted(form.decision, target.claimId);
       return;
     }
     toastSuccess(form.decision === "approve" ? "审批已通过" : "已驳回该费用申请");
-    continuousApprovalSignal.value += 1;
     if (inContinuousQueue) {
       await loadDetail();
       if (props.actionPage === "review") {
         bypassActionLeaveGuard = true;
         initialActionDigest = "";
       }
+      await notifyExpenseClaimContinuousApprovalCompleted(form.decision, target.claimId);
     } else if (props.actionPage === "review") {
       await router.replace(detailPagePath.value);
+      await notifyExpenseClaimContinuousApprovalCompleted(form.decision, target.claimId);
     } else {
       await loadDetail();
+      await notifyExpenseClaimContinuousApprovalCompleted(form.decision, target.claimId);
     }
   } catch (error) {
-    const message = formatUnknownApiError(error, "费用审批办理失败");
-    reviewError.value = message;
+    const stolenCheck = await checkExpenseClaimStolenError(error, form.decision, target.claimId);
+    if (stolenCheck.handledAsStolen) {
+      reviewVisible.value = false;
+      reviewError.value = "";
+      if (props.actionPage === "review") {
+        bypassActionLeaveGuard = true;
+        initialActionDigest = "";
+      }
+      return;
+    }
+    reviewError.value = stolenCheck.errorMessage;
   }
   finally {
     reviewing.value = false;
@@ -2131,12 +2192,32 @@ function handleActionBeforeUnload(event: BeforeUnloadEvent) {
   event.returnValue = "";
 }
 
+let unregisterContinuousDraftHandler: (() => void) | null = null;
+
 onMounted(() => {
+  unregisterContinuousDraftHandler = registerApprovalDraftHandler({
+    isDirty: () =>
+      Boolean(
+        hasUnsavedActionChanges.value ||
+          reviewForm.value.comment.trim() ||
+          reviewForm.value.selfReviewReason.trim() ||
+          reviewForm.value.confirmationPassword.trim()
+      ),
+    discard: () => {
+      bypassActionLeaveGuard = true;
+      initialActionDigest = "";
+      leaveActionConfirmVisible.value = false;
+      pendingActionLeaveTarget.value = null;
+      reviewForm.value = { decision: "approve", comment: "", selfReviewReason: "", confirmationPassword: "" };
+    }
+  });
   window.addEventListener("beforeunload", handleActionBeforeUnload);
   void loadDetail();
 });
 
 onBeforeUnmount(() => {
+  unregisterContinuousDraftHandler?.();
+  unregisterContinuousDraftHandler = null;
   window.removeEventListener("beforeunload", handleActionBeforeUnload);
 });
 
@@ -2529,10 +2610,6 @@ watch(
           :wide="actionPage === 'edit-draft' || actionPage === 'review'"
           @back="returnToDetail"
         >
-          <JgContinuousApprovalBar
-            v-if="actionPage === 'review'"
-            :completed-signal="continuousApprovalSignal"
-          />
           <JgApprovalRiskSummaryCard
             v-if="actionPage === 'review'"
             business-type="expense_claim"
@@ -2868,10 +2945,6 @@ watch(
             </t-button>
           </template>
         </JgDetailHeader>
-        <JgContinuousApprovalBar
-          v-if="!workbenchAction && !actionPage"
-          :completed-signal="continuousApprovalSignal"
-        />
         <JgApprovalRiskSummaryCard
           v-if="!workbenchAction && !actionPage"
           business-type="expense_claim"
@@ -3253,6 +3326,8 @@ watch(
             class="expense-claim-detail__inline-approval"
           >
             <JgInlineApprovalPanel
+              :key="String(route.params.claimId ?? detail.id)"
+              :reset-key="String(route.params.claimId ?? detail.id)"
               title="审批办理"
               :node-label="inlineApprovalNodeLabel"
               :next-step-hint="inlineApprovalNextStepHint"

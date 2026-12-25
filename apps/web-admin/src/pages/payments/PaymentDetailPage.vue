@@ -38,7 +38,7 @@
             v-if="paymentDetail"
             business-type="payment_request"
             :business-id="paymentDetail.paymentId || paymentDetail.id"
-            :refresh-key="`${paymentDetail.paymentId || paymentDetail.id}:${paymentDetail.lifecycleUpdatedAt ?? ''}:${paymentDetailHeaderView.status}:${paymentDetail.approvalTimeline.length ?? 0}:${paymentDetail.reviewApprovalContext?.expectedApprovalInstanceId ?? ''}:${continuousApprovalSignal}`"
+            :refresh-key="`${paymentDetail.paymentId || paymentDetail.id}:${paymentDetail.lifecycleUpdatedAt ?? ''}:${paymentDetailHeaderView.status}:${paymentDetail.approvalTimeline.length ?? 0}:${paymentDetail.reviewApprovalContext?.expectedApprovalInstanceId ?? ''}:${progressRefreshCounter}`"
             @availability-change="headerApprovalDocAvailable = $event.available"
           />
           <t-button
@@ -78,17 +78,16 @@
     />
 
     <template v-if="paymentDetail">
-      <JgContinuousApprovalBar :completed-signal="continuousApprovalSignal" />
       <JgApprovalRiskSummaryCard
         business-type="payment_request"
         :business-id="paymentDetail.paymentId || paymentDetail.id"
-        :refresh-key="`${paymentDetailHeaderView.status}:${continuousApprovalSignal}`"
+        :refresh-key="`${paymentDetailHeaderView.status}:${progressRefreshCounter}`"
       />
       <ApprovalRejectionBanner
         :business-type="paymentProgressBusinessType"
         :business-id="paymentProgressBusinessId"
         :active="!paymentReviewEnabled"
-        :refresh-key="`${paymentProgressBusinessType}:${paymentProgressBusinessId}:${paymentDetail.lifecycleUpdatedAt ?? ''}:${paymentDetailHeaderView.status}:${paymentDetail.approvalTimeline.length}:${paymentDetail.reviewApprovalContext?.expectedApprovalInstanceId ?? ''}:${continuousApprovalSignal}`"
+        :refresh-key="`${paymentProgressBusinessType}:${paymentProgressBusinessId}:${paymentDetail.lifecycleUpdatedAt ?? ''}:${paymentDetailHeaderView.status}:${paymentDetail.approvalTimeline.length}:${paymentDetail.reviewApprovalContext?.expectedApprovalInstanceId ?? ''}:${progressRefreshCounter}`"
       />
       <t-alert
         v-if="paymentDetail.paymentPlanId"
@@ -689,6 +688,7 @@
           :highlight-correction-id="routeHighlightCorrectionId"
           :refresh-key="`${paymentDetail.lifecycleUpdatedAt ?? ''}:${financialPanelRefreshKey}`"
           @mutated="handlePaymentFinancialMutated"
+          @correction-reviewed="handlePaymentCorrectionReviewed"
         />
 
         <section class="content-panel table-panel">
@@ -867,7 +867,7 @@
       :business-type="paymentProgressBusinessType"
       :business-id="paymentProgressBusinessId"
       presentation="diagram"
-      :refresh-key="`${paymentProgressBusinessType}:${paymentProgressBusinessId}:${paymentDetail?.lifecycleUpdatedAt ?? ''}:${paymentDetailHeaderView.status}:${paymentDetail?.approvalTimeline.length ?? 0}:${paymentDetail?.reviewApprovalContext?.expectedApprovalInstanceId ?? ''}:${continuousApprovalSignal}`"
+      :refresh-key="`${paymentProgressBusinessType}:${paymentProgressBusinessId}:${paymentDetail?.lifecycleUpdatedAt ?? ''}:${paymentDetailHeaderView.status}:${paymentDetail?.approvalTimeline.length ?? 0}:${paymentDetail?.reviewApprovalContext?.expectedApprovalInstanceId ?? ''}:${progressRefreshCounter}`"
       @loaded="latestApprovalFlow = $event"
     />
     <template #mobile-sticky>
@@ -903,7 +903,10 @@ import JgActionButton from "../../components/JgActionButton.vue";
 import JgApprovalDetailShell from "../../components/JgApprovalDetailShell.vue";
 import JgApprovalRiskSummaryCard from "../../components/JgApprovalRiskSummaryCard.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
-import JgContinuousApprovalBar from "../../components/JgContinuousApprovalBar.vue";
+import {
+  useContinuousApprovalStore,
+  type ContinuousApprovalCompletionContext
+} from "../../stores/continuous-approval.store";
 import JgInlineApprovalPanel, {
   type JgInlineApprovalActionPayload
 } from "../../components/JgInlineApprovalPanel.vue";
@@ -1062,8 +1065,51 @@ interface PaymentExecutionSelection {
 
 const auth = useAuthStore();
 const route = useRoute();
-const continuousApprovalSignal = ref(0);
+const progressRefreshCounter = ref(0);
 const latestApprovalFlow = ref<ApprovalProgress | null>(null);
+
+function getContinuousApprovalStoreSafe() {
+  try {
+    return useContinuousApprovalStore();
+  } catch {
+    return null;
+  }
+}
+
+async function notifyPaymentContinuousApprovalCompleted(
+  context: ContinuousApprovalCompletionContext
+) {
+  const store = getContinuousApprovalStoreSafe();
+  if (!store) return;
+  await store.notifyActionCompleted(
+    {
+      businessType: "payment_request",
+      businessId: paymentDetail.value?.paymentId || paymentDetail.value?.id || routePaymentId(),
+      routeFullPath: route.fullPath,
+      ...context
+    },
+    { userId: auth.user?.id }
+  );
+}
+
+async function checkPaymentActionStolenError(
+  error: unknown,
+  context: ContinuousApprovalCompletionContext
+) {
+  const store = getContinuousApprovalStoreSafe();
+  if (!store) {
+    return {
+      handledAsStolen: false,
+      errorMessage: formatUnknownApiError(error, "付款审批操作失败")
+    };
+  }
+  return store.handleActionErrorAndCheckStolen(error, {
+    businessType: "payment_request",
+    businessId: paymentDetail.value?.paymentId || paymentDetail.value?.id || routePaymentId(),
+    routeFullPath: route.fullPath,
+    ...context
+  });
+}
 const router = useRouter();
 const isCompact = useCompactViewport();
 
@@ -1842,6 +1888,20 @@ async function handlePaymentFinancialMutated() {
   registeredPanelRefreshKey.value += 1;
 }
 
+async function handlePaymentCorrectionReviewed(payload: {
+  decision: "confirm" | "reject";
+  correctionId: string;
+}) {
+  await reloadPaymentDetail();
+  registeredPanelRefreshKey.value += 1;
+  progressRefreshCounter.value += 1;
+  await notifyPaymentContinuousApprovalCompleted({
+    action: `${payload.decision}_correction`,
+    businessType: "payment_execution_correction",
+    businessId: payload.correctionId
+  });
+}
+
 async function reloadPaymentDetail() {
   const requestId = ++paymentDetailRequestId;
   const routeGeneration = paymentDetailRouteGeneration;
@@ -2300,17 +2360,32 @@ async function completePaymentReview(
       : context.decision === "return_to_previous"
         ? "付款申请已退回上一审批节点重审。"
         : context.decision === "return_to_applicant" ? "付款申请已退回修改。" : "付款审批已驳回。";
-  continuousApprovalSignal.value += 1;
   await reloadPaymentDetail();
+  progressRefreshCounter.value += 1;
+  await notifyPaymentContinuousApprovalCompleted({
+    action: context.decision,
+    businessType: "payment_request",
+    businessId: paymentDetail.value?.paymentId || paymentDetail.value?.id || routePaymentId()
+  });
 }
 
-function failPaymentReview(
+async function failPaymentReview(
   context: PaymentApprovalReviewActionContext,
   error: unknown
 ) {
   if (!paymentReviewContextIsCurrent(context)) return;
-  const reason =
-    formatUnknownApiError(error, "付款审批操作失败");
+  const stolenCheck = await checkPaymentActionStolenError(error, {
+    action: context.decision,
+    businessType: "payment_request"
+  });
+  if (!paymentReviewContextIsCurrent(context)) return;
+  if (stolenCheck.handledAsStolen) {
+    actionMessageTone.value = "success";
+    actionMessage.value = stolenCheck.errorMessage;
+    paymentReviewInlineError.value = "";
+    return;
+  }
+  const reason = stolenCheck.errorMessage;
   actionMessageTone.value = "danger";
   actionMessage.value =
     `操作未完成：${reason}。已保留当前输入，请核对后重试。`;
@@ -2689,9 +2764,11 @@ async function requestPaymentFileDownload(fileId = paymentActionForm.downloadFil
 
 async function executeSensitiveAction(values: { reason: string; password: string }) {
   sensitiveAction.error = "";
+  const actionKind = sensitiveAction.kind;
   let succeeded = false;
+  let handledAsStolen = false;
   try {
-    switch (sensitiveAction.kind) {
+    switch (actionKind) {
       case "approvalFormDownload":
         succeeded = await performApprovalFormDownload(values);
         break;
@@ -2713,9 +2790,12 @@ async function executeSensitiveAction(values: { reason: string; password: string
         succeeded = await performPaymentWithdrawal();
         break;
       case "transfer":
-      case "delegate":
-        succeeded = await performPaymentAssignment(sensitiveAction.kind);
+      case "delegate": {
+        const assignmentResult = await performPaymentAssignmentWithStolenCheck(actionKind);
+        succeeded = assignmentResult.succeeded;
+        handledAsStolen = assignmentResult.handledAsStolen;
         break;
+      }
       case "fileDownload":
         succeeded = await performPaymentFileDownload();
         break;
@@ -2726,9 +2806,24 @@ async function executeSensitiveAction(values: { reason: string; password: string
     setActionError(error, "操作未完成，请刷新后重试。");
   }
 
+  if (handledAsStolen) {
+    sensitiveAction.visible = false;
+    sensitiveAction.kind = null;
+    progressRefreshCounter.value += 1;
+    return;
+  }
+
   if (succeeded) {
     sensitiveAction.visible = false;
     sensitiveAction.kind = null;
+    if (actionKind === "transfer" || actionKind === "delegate") {
+      progressRefreshCounter.value += 1;
+      await notifyPaymentContinuousApprovalCompleted({
+        action: actionKind,
+        businessType: "payment_request",
+        businessId: currentPaymentId()
+      });
+    }
     return;
   }
   sensitiveAction.error = actionMessage.value || "操作未完成，请核对信息后重试。";
@@ -2957,14 +3052,43 @@ function performPdfArchive() {
   });
 }
 
-function performPaymentAssignment(kind: "transfer" | "delegate") {
-  if (kind === "delegate") {
-    const confirmation = sensitiveAction.delegation;
-    if (!confirmation || confirmation.paymentId !== currentPaymentId()) throw new Error("委托确认已失效，请重新打开");
-    return runPaymentAction("delegateApproval", () => delegatePaymentApprovalWithCapability(currentPaymentId(), confirmation.body));
+async function performPaymentAssignmentWithStolenCheck(
+  kind: "transfer" | "delegate"
+): Promise<{ succeeded: boolean; handledAsStolen: boolean }> {
+  const key = kind === "delegate" ? "delegateApproval" : "transferApproval";
+  actionBusy.value = key;
+  actionMessage.value = "";
+  try {
+    if (kind === "delegate") {
+      const confirmation = sensitiveAction.delegation;
+      if (!confirmation || confirmation.paymentId !== currentPaymentId()) {
+        throw new Error("委托确认已失效，请重新打开");
+      }
+      await delegatePaymentApprovalWithCapability(currentPaymentId(), confirmation.body);
+    } else {
+      const toUserId = requiredText(paymentActionForm.assignmentUserId, "目标处理人");
+      await transferPaymentApprovalWithCapability(currentPaymentId(), toUserId);
+    }
+    await reloadPaymentDetail();
+    actionMessageTone.value = "success";
+    actionMessage.value = "操作已提交，付款详情已刷新。";
+    return { succeeded: true, handledAsStolen: false };
+  } catch (error) {
+    const stolenCheck = await checkPaymentActionStolenError(error, {
+      action: kind,
+      businessType: "payment_request"
+    });
+    if (stolenCheck.handledAsStolen) {
+      actionMessageTone.value = "success";
+      actionMessage.value = stolenCheck.errorMessage;
+      return { succeeded: false, handledAsStolen: true };
+    }
+    actionMessageTone.value = "danger";
+    actionMessage.value = `操作未完成：${stolenCheck.errorMessage}。已保留当前输入，请核对后重试。`;
+    return { succeeded: false, handledAsStolen: false };
+  } finally {
+    actionBusy.value = "";
   }
-  const toUserId = requiredText(paymentActionForm.assignmentUserId, "目标处理人");
-  return runPaymentAction("transferApproval", () => transferPaymentApprovalWithCapability(currentPaymentId(), toUserId));
 }
 
 function performPaymentWithdrawal() {
