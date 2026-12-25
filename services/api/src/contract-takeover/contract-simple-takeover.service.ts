@@ -11,10 +11,14 @@ import {
 import { Prisma, type Contract, type ContractTakeover, type ContractVersion } from "@prisma/client";
 import { canReadDraftRecord } from "../common/draft-visibility";
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { open, rm } from "node:fs/promises";
-import { resolve } from "node:path";
-import PDFDocument = require("pdfkit");
+import {
+  DEFAULT_CJK_FONT_STACK,
+  OFFLINE_PDF_CSP_META,
+  escapeHtml,
+  getOptionalInlineFontFaceCss,
+  renderOfflineHtmlToPdf
+} from "../pdf/html-to-pdf";
 import {
   HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS,
   canPerform,
@@ -399,16 +403,6 @@ function totalHistoricalPaidYuanFromTakeover(takeover: Pick<ContractTakeover, "h
   return Number(takeover.historicalPaidCents + (takeover.historicalAdvancePaidCents ?? 0n)) / 100;
 }
 
-let cachedOpeningEvidenceFontBuffer: Buffer | null = null;
-function getOpeningEvidenceFontBuffer(): Buffer {
-  if (!cachedOpeningEvidenceFontBuffer) {
-    cachedOpeningEvidenceFontBuffer = readFileSync(
-      resolve(__dirname, "../../assets/fonts/NotoSansSC-Regular.otf")
-    );
-  }
-  return cachedOpeningEvidenceFontBuffer;
-}
-
 async function buildOpeningSettlementEvidencePdf(params: {
   takeoverId: string;
   contractCode: string;
@@ -417,38 +411,70 @@ async function buildOpeningSettlementEvidencePdf(params: {
   approvedAt: Date;
   isUpward?: boolean;
 }): Promise<Buffer> {
-  const doc = new PDFDocument({ size: [595, 420], margin: 40 });
-  doc.registerFont("cn", getOpeningEvidenceFontBuffer());
-  doc.font("cn");
-  const chunks: Buffer[] = [];
-  doc.on("data", (chunk: Buffer) => chunks.push(chunk));
-  const done = new Promise<Buffer>((resolveDone, rejectDone) => {
-    doc.on("end", () => resolveDone(Buffer.concat(chunks)));
-    doc.on("error", rejectDone);
+  const fontFaceCss = await getOptionalInlineFontFaceCss();
+  const title = params.isUpward
+    ? "历史合同接管 · 对上期初结算确认依据"
+    : "历史合同接管 · 期初结算确认依据";
+  const paidLabel = params.isUpward
+    ? "接管前历史已收金额（施工企业已付我方）"
+    : "接管前历史已付金额";
+  const html = `<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  ${OFFLINE_PDF_CSP_META}
+  <title>${escapeHtml(title)}</title>
+  <style>
+    ${fontFaceCss}
+    @page {
+      size: 595pt 420pt;
+      margin: 48pt 40pt 40pt 40pt;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: #ffffff;
+      color: #000000;
+      font-family: ${DEFAULT_CJK_FONT_STACK};
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+    h1 {
+      margin: 0 0 12pt 0;
+      font-size: 15pt;
+      font-weight: 400;
+      line-height: 1.35;
+      color: #000000;
+    }
+    p {
+      margin: 0 0 7pt 0;
+      font-size: 11pt;
+      line-height: 1.45;
+      color: #000000;
+      word-break: break-word;
+      overflow-wrap: anywhere;
+    }
+    p:last-child {
+      margin-bottom: 0;
+    }
+  </style>
+</head>
+<body>
+  <h1>${escapeHtml(title)}</h1>
+  <p>接管单号：${escapeHtml(params.takeoverId)}</p>
+  <p>合同编号：${escapeHtml(params.contractCode)}</p>
+  <p>接管前历史已结算金额：${escapeHtml(params.settledYuan.toFixed(2))} 元</p>
+  <p>${escapeHtml(paidLabel)}：${escapeHtml(params.paidYuan.toFixed(2))} 元</p>
+  <p>确认时间：${escapeHtml(approvalDateTime(params.approvedAt))}（北京时间）</p>
+</body>
+</html>`;
+  return renderOfflineHtmlToPdf(html, {
+    pageSize: { width: 595, height: 420 },
+    unavailableMessage: "历史期初结算确认依据 PDF 渲染服务暂未就绪，请联系管理员",
+    timeoutMessage: "历史期初结算确认依据 PDF 生成超时，请稍后重试",
+    failureMessage: "历史期初结算确认依据 PDF 生成失败，请稍后重试"
   });
-  const contentWidth = doc.page.width - 80;
-  doc.fontSize(15).text(
-    params.isUpward ? "历史合同接管 · 对上期初结算确认依据" : "历史合同接管 · 期初结算确认依据",
-    40,
-    48,
-    { width: contentWidth }
-  );
-  doc.moveDown(0.8);
-  doc.fontSize(11);
-  doc.text(`接管单号：${params.takeoverId}`, { width: contentWidth });
-  doc.moveDown(0.5);
-  doc.text(`合同编号：${params.contractCode}`, { width: contentWidth });
-  doc.moveDown(0.5);
-  doc.text(`接管前历史已结算金额：${params.settledYuan.toFixed(2)} 元`, { width: contentWidth });
-  doc.moveDown(0.5);
-  doc.text(
-    `${params.isUpward ? "接管前历史已收金额（施工企业已付我方）" : "接管前历史已付金额"}：${params.paidYuan.toFixed(2)} 元`,
-    { width: contentWidth }
-  );
-  doc.moveDown(0.5);
-  doc.text(`确认时间：${approvalDateTime(params.approvedAt)}（北京时间）`, { width: contentWidth });
-  doc.end();
-  return done;
 }
 
 function parseInput(input: unknown) {

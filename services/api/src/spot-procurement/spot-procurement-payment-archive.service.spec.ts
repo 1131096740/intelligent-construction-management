@@ -1,6 +1,7 @@
 import { SpotProcurementPaymentArchiveService } from "./spot-procurement-payment-archive.service";
 import { PDFDocument } from "pdf-lib";
 import { pdfPublicTextItems } from "../approval/approval-pdf-text.test-support";
+import { sharedChromiumPool } from "../pdf/shared-chromium.service";
 
 function extractPdfText(buffer: Buffer): string {
   return pdfPublicTextItems(buffer)
@@ -10,6 +11,10 @@ function extractPdfText(buffer: Buffer): string {
 }
 
 describe("SpotProcurementPaymentArchiveService", () => {
+  afterAll(async () => {
+    await sharedChromiumPool.close();
+  });
+
   it("creates an append-only payment archive version with the A5 original first", async () => {
     const source = {
       payment: { code: "LXCG-001-V1-P001" },
@@ -128,6 +133,14 @@ describe("SpotProcurementPaymentArchiveService", () => {
     expect(firstDetailText).toContain("当前状态公司付款已付");
     expect(firstDetailText).toContain("更新触发登记实付后自动更新");
     expect(firstDetailText).not.toContain("payment.execution.record");
+
+    const packageUpload = files.uploadPrivateFile.mock.calls.find(
+      ([input]) =>
+        input.originalName === "项目零星付款凭证包-LXCG-001-V1-P001.pdf"
+    )?.[0];
+    expect(packageUpload).toBeDefined();
+    const packagePdf = await PDFDocument.load(packageUpload!.buffer);
+    expect(packagePdf.getPageCount()).toBe(2);
 
     expect(files.uploadPrivateFile).toHaveBeenCalledWith(
       expect.objectContaining({

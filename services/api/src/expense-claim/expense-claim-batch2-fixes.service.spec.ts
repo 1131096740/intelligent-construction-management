@@ -7,11 +7,16 @@ import { PrismaService } from "../database/prisma.service";
 import { FileService, PrivateFileStorage } from "../file/file.service";
 import { BusinessNumberingService } from "../business-number/business-numbering.service";
 import { type OperatingSourceAppendPort } from "../operating-ledger/operating-source-replay.service";
+import { sharedChromiumPool } from "../pdf/shared-chromium.service";
 import { renderExpenseClaimFinalPaymentPdf } from "./expense-claim-final-payment-pdf";
 import { ExpenseClaimFundingNotificationService } from "./expense-claim-funding-notification.service";
 import { ExpenseClaimService } from "./expense-claim.service";
 
 describe("ExpenseClaim Batch 2 fixes & Scheme A", () => {
+  afterAll(async () => {
+    await sharedChromiumPool.close();
+  });
+
   function makeExpenseHarness(overrides?: {
     claim?: Record<string, unknown>;
     rolesByUser?: Record<string, string[]>;

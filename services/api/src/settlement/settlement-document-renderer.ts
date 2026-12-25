@@ -1,13 +1,21 @@
-import { resolve } from "node:path";
 import { BadRequestException } from "@nestjs/common";
 import * as ExcelJS from "exceljs";
-import { degrees, PDFDocument as PdfLibDocument } from "pdf-lib";
-import PDFDocument = require("pdfkit");
 import { approvalDate, approvalDateTime } from "../approval/approval-date";
+import {
+  DEFAULT_CJK_FONT_STACK,
+  OFFLINE_PDF_CSP_META,
+  escapeHtml,
+  getOptionalInlineFontFaceCss,
+  renderOfflineHtmlToPdf,
+  validateRasterImageToDataUri
+} from "../pdf/html-to-pdf";
 
-const FONT_PATH = resolve(__dirname, "../../assets/fonts/NotoSansSC-Regular.otf");
+const A4_LANDSCAPE_WIDTH_PT = 841.89;
+const A4_LANDSCAPE_HEIGHT_PT = 595.28;
 const PDF_CONTENT_CAPACITY = 382;
 const PDF_FINAL_CONTENT_CAPACITY = 242;
+const PDF_TABLE_FONT_SIZE_PT = 6.5;
+const PDF_TABLE_LINE_HEIGHT_PT = 9.412;
 const LINE_TABLE_WIDTHS = [26, 94, 84, 34, 48, 64, 64, 40, 70, 56, 70, 143.89];
 const PDF_TABLE_HEADERS = [
   "序号",
@@ -353,34 +361,29 @@ export async function renderSettlementDraftExcel(input: SettlementDocumentInput)
 
 export async function renderSettlementArchivePdf(input: SettlementDocumentInput): Promise<Buffer> {
   assertSettlementTaxLabels(input);
-  const margin = 24;
-  const doc = new PDFDocument({
-    size: "A4",
-    layout: "landscape",
-    margin,
-    autoFirstPage: false,
-    compress: false
-  });
-  const chunks: Buffer[] = [];
-  doc.on("data", (chunk: Buffer) => chunks.push(chunk));
-  const done = new Promise<Buffer>((resolvePromise) => {
-    doc.on("end", () => resolvePromise(Buffer.concat(chunks)));
-  });
-
-  doc.registerFont("cn", FONT_PATH);
   const pages = settlementPdfPagePlan(input);
-  pages.forEach((page) => drawSettlementPdfPage(doc, input, page, margin));
-
-  doc.end();
-  const rendered = await done;
-  const normalized = await PdfLibDocument.load(rendered);
-  for (const page of normalized.getPages()) {
-    const { width, height } = page.getSize();
-    page.setMediaBox(0, 0, width, height);
-    page.setCropBox(0, 0, width, height);
-    page.setRotation(degrees(0));
+  const slots = settlementSignatureRoleSlots(input);
+  const signatureDataUris = new Map<string, string>();
+  for (const slot of slots) {
+    const evidence = findSignatureEvidence(input.approvalRows, slot.key, slot.label);
+    if (evidence?.signatureImage) {
+      const dataUri = await validateRasterImageToDataUri(evidence.signatureImage, {
+        invalidMessage: "结算签名图片无法解码，不能生成正式结算单",
+        asBadRequest: true
+      });
+      signatureDataUris.set(slot.key, dataUri);
+    }
   }
-  return Buffer.from(await normalized.save({ useObjectStreams: false }));
+  const fontFaceCss = await getOptionalInlineFontFaceCss();
+  const html = buildSettlementArchiveHtml(input, pages, signatureDataUris, fontFaceCss);
+  return renderOfflineHtmlToPdf(html, {
+    pageSize: { width: A4_LANDSCAPE_WIDTH_PT, height: A4_LANDSCAPE_HEIGHT_PT },
+    normalizeBoxes: true,
+    useObjectStreams: false,
+    unavailableMessage: "结算单 PDF 渲染服务暂未就绪，请联系管理员",
+    timeoutMessage: "结算单 PDF 生成超时，请稍后重试",
+    failureMessage: "结算单 PDF 生成失败，请稍后重试"
+  });
 }
 
 export interface SettlementPdfPagePlan {
@@ -396,12 +399,49 @@ export interface SettlementPdfPagePlan {
   signatureRoleLabels: readonly string[];
 }
 
+function estimateCharAdvancePt(char: string, fontSize: number): number {
+  const code = char.codePointAt(0) ?? 0;
+  if (char === " " || char === "\t") return fontSize * 0.25;
+  if (code <= 0x7e) {
+    if (/[ilI1.,;:'"|!]/u.test(char)) return fontSize * 0.36;
+    if (/[MWmw@#%&]/u.test(char)) return fontSize * 0.85;
+    return fontSize * 0.58;
+  }
+  return fontSize * 1.0;
+}
+
+function estimateWrappedTextHeightPt(
+  text: string,
+  maxWidthPt: number,
+  fontSize = PDF_TABLE_FONT_SIZE_PT
+): number {
+  if (!text) return PDF_TABLE_LINE_HEIGHT_PT;
+  const widthLimit = Math.max(maxWidthPt - 0.5, fontSize);
+  let totalLines = 0;
+  for (const paragraph of text.split(/\r?\n/u)) {
+    if (!paragraph) {
+      totalLines += 1;
+      continue;
+    }
+    let lines = 1;
+    let lineWidth = 0;
+    for (const ch of Array.from(paragraph)) {
+      const advance = estimateCharAdvancePt(ch, fontSize);
+      if (lineWidth > 0 && lineWidth + advance > widthLimit) {
+        lines += 1;
+        lineWidth = advance;
+      } else {
+        lineWidth += advance;
+      }
+    }
+    totalLines += lines;
+  }
+  return totalLines * PDF_TABLE_LINE_HEIGHT_PT;
+}
+
 export function settlementPdfPagePlan(input: SettlementDocumentInput): SettlementPdfPagePlan[] {
-  const measure = new PDFDocument({ size: "A4", layout: "landscape", margin: 0 });
-  measure.on("data", () => undefined);
-  measure.registerFont("cn", FONT_PATH).font("cn").fontSize(6.5);
   const heightOf = (cells: string[]) => Math.max(26, ...cells.map((cell, i) =>
-    measure.heightOfString(cell, { width: LINE_TABLE_WIDTHS[i] - 6 }) + 10));
+    estimateWrappedTextHeightPt(cell, LINE_TABLE_WIDTHS[i] - 6) + 10));
   const pages: Array<{ lines: SettlementDocumentLine[]; renderedRows: Array<{ cells: string[]; height: number }>; lineStartIndex: number }> = [];
   let current = { lines: [] as SettlementDocumentLine[], renderedRows: [] as Array<{ cells: string[]; height: number }>, lineStartIndex: 0 };
   let used = 0;
@@ -424,7 +464,7 @@ export function settlementPdfPagePlan(input: SettlementDocumentInput): Settlemen
         let low = 0, high = chars.length;
         while (low < high) {
           const middle = Math.ceil((low + high) / 2);
-          if (measure.heightOfString(chars.slice(0, middle).join(""), { width: LINE_TABLE_WIDTHS[column] - 6 }) + 10 <= 242) low = middle;
+          if (estimateWrappedTextHeightPt(chars.slice(0, middle).join(""), LINE_TABLE_WIDTHS[column] - 6) + 10 <= 242) low = middle;
           else high = middle - 1;
         }
         return chars.slice(0, low).join("");
@@ -444,7 +484,6 @@ export function settlementPdfPagePlan(input: SettlementDocumentInput): Settlemen
     }
     pages.push({ lines: last.lines.splice(split), renderedRows: last.renderedRows.splice(split), lineStartIndex: last.lineStartIndex + split });
   }
-  measure.end();
   const signatureRoleLabels = settlementSignatureRoleSlots(input).map((slot) => slot.label);
   return pages.map((page, pageIndex) => ({
     ...page,
@@ -516,69 +555,260 @@ export function settlementSignatureRoleSlots(input: SettlementDocumentInput) {
   ] as const;
 }
 
-function drawSettlementPdfPage(
-  doc: PDFKit.PDFDocument,
+function buildSettlementArchiveHtml(
   input: SettlementDocumentInput,
-  page: SettlementPdfPagePlan,
-  margin: number
-) {
-  doc.addPage({ size: "A4", layout: "landscape", margin });
-  doc.font("cn");
-  const pageWidth = doc.page.width;
-  const contentWidth = pageWidth - margin * 2;
+  pages: SettlementPdfPagePlan[],
+  signatureDataUris: ReadonlyMap<string, string>,
+  fontFaceCss: string
+): string {
+  const margin = SETTLEMENT_SIGNATURE_BOARD_LAYOUT.margin;
+  const contentWidth = A4_LANDSCAPE_WIDTH_PT - margin * 2;
   const title = input.approvalPreview ? "结算审批单（审批未完成）" : settlementDocumentTitle(input);
-  doc.fontSize(16).text(title, margin, 18, { width: contentWidth, align: "center" });
-  doc.fontSize(7.5).fillColor("#334155").text(
-    `结算编号：${page.settlementCode}    合同编号：${input.contractCode}    单据：${page.revisionLabel}`,
-    margin,
-    44,
-    { width: contentWidth / 2, align: "left" }
-  );
-  doc.text(page.pageMarker, margin + contentWidth / 2, 44, {
-    width: contentWidth / 2,
-    align: "right"
-  });
-  doc.fillColor("#111827");
 
-  drawCompactInfoRows(doc, input, margin, 60, contentWidth);
-  drawSettlementLineTable(doc, page, margin, 136, contentWidth);
-  if (page.pageNumber === page.pageCount) {
-    drawSettlementSummary(doc, input, margin, 408, contentWidth);
-    drawSingleRowSignatureBoard(doc, input, margin, contentWidth);
-  }
-  doc.fontSize(6.5).fillColor("#475569").text(
-    `生成日期：${formatDate(input.generatedAt)}`,
-    margin,
-    558,
-    { width: contentWidth, align: "center" }
-  );
-  doc.fillColor("#111827");
+  const pagesHtml = pages
+    .map((page, index) => {
+      const isLastPage = index === pages.length - 1;
+      const summaryHtml = isLastPage ? buildSettlementSummaryHtml(input, margin, contentWidth) : "";
+      const signatureHtml = isLastPage
+        ? buildSingleRowSignatureBoardHtml(input, margin, contentWidth, signatureDataUris)
+        : "";
+      return `
+        <section class="page${isLastPage ? " page-last" : ""}">
+          <div class="doc-title" style="left:${margin}pt;top:18pt;width:${contentWidth}pt;">${escapeHtml(title)}</div>
+          <div class="sub-header" style="left:${margin}pt;top:44pt;width:${contentWidth}pt;">
+            <span class="sub-left">结算编号：${escapeHtml(page.settlementCode)}&nbsp;&nbsp;&nbsp;&nbsp;合同编号：${escapeHtml(input.contractCode)}&nbsp;&nbsp;&nbsp;&nbsp;单据：${escapeHtml(page.revisionLabel)}</span>
+            <span class="sub-right">${escapeHtml(page.pageMarker)}</span>
+          </div>
+          ${buildCompactInfoRowsHtml(input, margin, 60, contentWidth)}
+          ${buildSettlementLineTableHtml(page, margin, 136, contentWidth)}
+          ${summaryHtml}
+          ${signatureHtml}
+          <div class="doc-footer" style="left:${margin}pt;top:558pt;width:${contentWidth}pt;">生成日期：${escapeHtml(formatDate(input.generatedAt))}</div>
+        </section>
+      `;
+    })
+    .join("");
+
+  return `<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  ${OFFLINE_PDF_CSP_META}
+  <title>${escapeHtml(title)}</title>
+  <style>
+    ${fontFaceCss}
+    @page {
+      size: ${A4_LANDSCAPE_WIDTH_PT}pt ${A4_LANDSCAPE_HEIGHT_PT}pt;
+      margin: 0;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: #ffffff;
+      color: #111827;
+      font-family: ${DEFAULT_CJK_FONT_STACK};
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+    .page {
+      position: relative;
+      width: ${A4_LANDSCAPE_WIDTH_PT}pt;
+      height: ${A4_LANDSCAPE_HEIGHT_PT}pt;
+      overflow: hidden;
+      page-break-after: always;
+      break-after: page;
+    }
+    .page-last {
+      page-break-after: auto;
+      break-after: auto;
+    }
+    .doc-title {
+      position: absolute;
+      font-size: 16pt;
+      line-height: 1.25;
+      text-align: center;
+      color: #111827;
+    }
+    .sub-header {
+      position: absolute;
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      font-size: 7.5pt;
+      line-height: 1.3;
+      color: #334155;
+    }
+    .sub-left { text-align: left; }
+    .sub-right { text-align: right; }
+    .fixed-table {
+      position: absolute;
+      border-collapse: collapse;
+      table-layout: fixed;
+    }
+    .fixed-table td {
+      border: 0.5pt solid #94a3b8;
+      padding: 0;
+      vertical-align: top;
+      color: #111827;
+      overflow: hidden;
+    }
+    .fixed-table td.hl {
+      background: #edf2f7;
+    }
+    .cell-box {
+      width: 100%;
+      height: 100%;
+      padding: 4pt 3pt 3pt 3pt;
+      overflow: hidden;
+      word-break: break-all;
+      overflow-wrap: anywhere;
+    }
+    .cell-info {
+      font-size: 7.5pt;
+      line-height: 1.3;
+      text-align: center;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+    .cell-grid {
+      font-size: ${PDF_TABLE_FONT_SIZE_PT}pt;
+      line-height: ${PDF_TABLE_LINE_HEIGHT_PT}pt;
+    }
+    .align-center { text-align: center; }
+    .align-right { text-align: right; }
+    .sig-board {
+      position: absolute;
+      display: flex;
+      flex-direction: row;
+    }
+    .sig-cell {
+      position: relative;
+      height: 100%;
+      border: 0.6pt solid #64748b;
+      margin-left: -0.6pt;
+      overflow: hidden;
+    }
+    .sig-cell:first-child {
+      margin-left: 0;
+    }
+    .sig-role {
+      position: absolute;
+      top: 4pt;
+      left: 3pt;
+      right: 3pt;
+      height: 12pt;
+      font-size: 8pt;
+      line-height: 12pt;
+      text-align: center;
+      color: #111827;
+      overflow: hidden;
+      white-space: nowrap;
+    }
+    .sig-img-wrap {
+      position: absolute;
+      top: ${SETTLEMENT_SIGNATURE_BOARD_LAYOUT.imageTopOffset}pt;
+      left: 8pt;
+      right: 8pt;
+      height: ${SETTLEMENT_SIGNATURE_BOARD_LAYOUT.imageHeight}pt;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .sig-img {
+      max-width: 100%;
+      max-height: 100%;
+      object-fit: contain;
+      display: block;
+    }
+    .sig-fallback {
+      position: absolute;
+      top: 32pt;
+      left: 4pt;
+      right: 4pt;
+      height: 12pt;
+      font-size: 7pt;
+      line-height: 12pt;
+      text-align: center;
+      color: #334155;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+    .sig-date {
+      position: absolute;
+      top: ${SETTLEMENT_SIGNATURE_BOARD_LAYOUT.dateTopOffset}pt;
+      left: 3pt;
+      right: 3pt;
+      height: ${SETTLEMENT_SIGNATURE_BOARD_LAYOUT.dateHeight}pt;
+      font-size: 6.5pt;
+      line-height: ${SETTLEMENT_SIGNATURE_BOARD_LAYOUT.dateHeight}pt;
+      text-align: center;
+      color: #334155;
+      overflow: hidden;
+      white-space: nowrap;
+    }
+    .doc-footer {
+      position: absolute;
+      font-size: 6.5pt;
+      line-height: 1.3;
+      text-align: center;
+      color: #475569;
+    }
+  </style>
+</head>
+<body>${pagesHtml}</body>
+</html>`;
 }
 
-function drawCompactInfoRows(
-  doc: PDFKit.PDFDocument,
+function buildCompactInfoRowsHtml(
   input: SettlementDocumentInput,
   x: number,
   y: number,
   contentWidth: number
-) {
+): string {
   const widths = [58, 210, 58, 150, 58, contentWidth - 534];
-  drawFixedRow(doc, x, y, ["项目", input.projectName, "合同", input.contractName, "乙方", input.counterparty], widths, 21, [0, 2, 4]);
-  drawFixedRow(doc, x, y + 21, ["签约主体", input.companyEntityName, "合同分类", input.contractRelationshipLabel ?? "待确认分类", "结算期次", input.periodLabel], widths, 21, [0, 2, 4]);
-  drawFixedRow(
-    doc,
-    x,
-    y + 42,
-    [
-      "发票类型", settlementInvoiceTypeLabel(input.invoiceType),
-      "税率", input.defaultTaxRatePercent ? `${input.defaultTaxRatePercent}%` : "—",
-      "税务事实",
-      `${input.taxFactRevision == null ? "未提供" : "已核对"} · ${settlementTaxModeLabel(input.taxMode)}`
-    ],
-    widths,
-    22,
-    [0, 2, 4]
-  );
+  const rows: Array<{ height: number; values: string[] }> = [
+    {
+      height: 21,
+      values: ["项目", input.projectName, "合同", input.contractName, "乙方", input.counterparty]
+    },
+    {
+      height: 21,
+      values: [
+        "签约主体",
+        input.companyEntityName,
+        "合同分类",
+        input.contractRelationshipLabel ?? "待确认分类",
+        "结算期次",
+        input.periodLabel
+      ]
+    },
+    {
+      height: 22,
+      values: [
+        "发票类型",
+        settlementInvoiceTypeLabel(input.invoiceType),
+        "税率",
+        input.defaultTaxRatePercent ? `${input.defaultTaxRatePercent}%` : "—",
+        "税务事实",
+        `${input.taxFactRevision == null ? "未提供" : "已核对"} · ${settlementTaxModeLabel(input.taxMode)}`
+      ]
+    }
+  ];
+  const colgroup = widths.map((w) => `<col style="width:${w}pt;" />`).join("");
+  const body = rows
+    .map((row) => {
+      const cells = row.values
+        .map((value, idx) => {
+          const hl = idx === 0 || idx === 2 || idx === 4 ? ' class="hl"' : "";
+          return `<td${hl} style="height:${row.height}pt;"><div class="cell-box cell-info">${escapeHtml(value)}</div></td>`;
+        })
+        .join("");
+      return `<tr style="height:${row.height}pt;">${cells}</tr>`;
+    })
+    .join("");
+  return `<table class="fixed-table" style="left:${x}pt;top:${y}pt;width:${contentWidth}pt;"><colgroup>${colgroup}</colgroup><tbody>${body}</tbody></table>`;
 }
 
 const SETTLEMENT_INVOICE_TYPE_LABELS: Record<string, string> = {
@@ -615,106 +845,89 @@ function assertSettlementTaxLabels(input: SettlementDocumentInput) {
   }
 }
 
-function drawSettlementLineTable(
-  doc: PDFKit.PDFDocument,
+function buildSettlementLineTableHtml(
   page: SettlementPdfPagePlan,
   x: number,
   y: number,
   contentWidth: number
-) {
+): string {
   const widths = [...LINE_TABLE_WIDTHS.slice(0, 11), contentWidth - 650];
-  drawFixedRow(doc, x, y, [...PDF_TABLE_HEADERS], widths, 30, PDF_TABLE_HEADERS.map((_, index) => index), 6.5);
-  let rowY = y + 30;
-  for (const row of page.renderedRows) {
-    drawFixedRow(doc, x, rowY, row.cells, widths, row.height, [], 6.5, [0, 4, 5, 6, 7, 8, 9, 10]);
-    rowY += row.height;
-  }
+  const rightAligned = new Set([0, 4, 5, 6, 7, 8, 9, 10]);
+  const colgroup = widths.map((w) => `<col style="width:${w}pt;" />`).join("");
+  const headerCells = PDF_TABLE_HEADERS.map(
+    (label) => `<td class="hl" style="height:30pt;"><div class="cell-box cell-grid align-center">${escapeHtml(label)}</div></td>`
+  ).join("");
+  const dataRows = page.renderedRows
+    .map((row) => {
+      const cells = row.cells
+        .map((value, idx) => {
+          const alignClass = rightAligned.has(idx) ? "align-right" : "align-center";
+          return `<td style="height:${row.height}pt;"><div class="cell-box cell-grid ${alignClass}">${escapeHtml(value)}</div></td>`;
+        })
+        .join("");
+      return `<tr style="height:${row.height}pt;">${cells}</tr>`;
+    })
+    .join("");
+  return `<table class="fixed-table" style="left:${x}pt;top:${y}pt;width:${contentWidth}pt;"><colgroup>${colgroup}</colgroup><tbody><tr style="height:30pt;">${headerCells}</tr>${dataRows}</tbody></table>`;
 }
 
-function drawSettlementSummary(
-  doc: PDFKit.PDFDocument,
+function buildSettlementSummaryHtml(
   input: SettlementDocumentInput,
   x: number,
-  y: number,
   contentWidth: number
-) {
+): string {
   const row = settlementDocumentRows(input)[0];
   const widths = [88, 118, 118, 118, 118, contentWidth - 560];
-  drawFixedRow(doc, x, y, ["期前累计", "本期结算", "期后累计", "本期可付", "结算类型", "说明"], widths, 18, [0, 1, 2, 3, 4, 5], 6.5);
-  drawFixedRow(
-    doc,
-    x,
-    y + 18,
-    [
-      centsToYuanText(row.previousCumulativeCents),
-      centsToYuanText(row.currentSettlementCents),
-      centsToYuanText(row.afterCumulativeCents),
-      centsToYuanText(row.payableAmountCents),
-      row.source,
-      row.remark
-    ],
-    widths,
-    26,
-    [],
-    6.5,
-    [0, 1, 2, 3]
-  );
+  const headers = ["期前累计", "本期结算", "期后累计", "本期可付", "结算类型", "说明"];
+  const values = [
+    centsToYuanText(row.previousCumulativeCents),
+    centsToYuanText(row.currentSettlementCents),
+    centsToYuanText(row.afterCumulativeCents),
+    centsToYuanText(row.payableAmountCents),
+    row.source,
+    row.remark
+  ];
+  const colgroup = widths.map((w) => `<col style="width:${w}pt;" />`).join("");
+  const headerCells = headers
+    .map((label) => `<td class="hl" style="height:18pt;"><div class="cell-box cell-grid align-center">${escapeHtml(label)}</div></td>`)
+    .join("");
+  const valueCells = values
+    .map((value, idx) => {
+      const alignClass = idx <= 3 ? "align-right" : "align-center";
+      return `<td style="height:26pt;"><div class="cell-box cell-grid ${alignClass}">${escapeHtml(value)}</div></td>`;
+    })
+    .join("");
+  return `<table class="fixed-table" style="left:${x}pt;top:408pt;width:${contentWidth}pt;"><colgroup>${colgroup}</colgroup><tbody><tr style="height:18pt;">${headerCells}</tr><tr style="height:26pt;">${valueCells}</tr></tbody></table>`;
 }
 
-function drawSingleRowSignatureBoard(
-  doc: PDFKit.PDFDocument,
+function buildSingleRowSignatureBoardHtml(
   input: SettlementDocumentInput,
   margin: number,
-  contentWidth: number
-) {
+  contentWidth: number,
+  signatureDataUris: ReadonlyMap<string, string>
+): string {
   const boardY = SETTLEMENT_SIGNATURE_BOARD_LAYOUT.boardTop;
   const boardHeight = SETTLEMENT_SIGNATURE_BOARD_LAYOUT.boardHeight;
   const slots = settlementSignatureRoleSlots(input);
   const cellWidth = contentWidth / slots.length;
-  slots.forEach((slot, index) => {
-    const x = margin + index * cellWidth;
-    const evidence = findSignatureEvidence(input.approvalRows, slot.key, slot.label);
-    doc.rect(x, boardY, cellWidth, boardHeight).strokeColor("#64748b").lineWidth(0.6).stroke();
-    doc.font("cn").fillColor("#111827").fontSize(8).text(slot.label, x + 3, boardY + 4, {
-      width: cellWidth - 6,
-      height: 12,
-      align: "center"
-    });
-    if (evidence?.signatureImage) {
-      try {
-        doc.image(evidence.signatureImage, x + 8, boardY + SETTLEMENT_SIGNATURE_BOARD_LAYOUT.imageTopOffset, {
-          fit: [cellWidth - 16, SETTLEMENT_SIGNATURE_BOARD_LAYOUT.imageHeight],
-          align: "center",
-          valign: "center"
-        });
-      } catch {
-        throw new BadRequestException("结算签名图片无法解码，不能生成正式结算单");
-      }
-    } else {
-      drawSignatureFallback(doc, evidence?.approverName ?? "", x, boardY, cellWidth);
-    }
-    doc.fontSize(6.5).fillColor("#334155").text(
-      evidence?.approvedAt ? formatDate(evidence.approvedAt) : "",
-      x + 3,
-      boardY + SETTLEMENT_SIGNATURE_BOARD_LAYOUT.dateTopOffset,
-      { width: cellWidth - 6, height: SETTLEMENT_SIGNATURE_BOARD_LAYOUT.dateHeight, align: "center" }
-    );
-  });
-  doc.strokeColor("#000000").fillColor("#111827").lineWidth(1);
-}
-
-function drawSignatureFallback(
-  doc: PDFKit.PDFDocument,
-  name: string,
-  x: number,
-  y: number,
-  width: number
-) {
-  doc.font("cn").fontSize(7).fillColor("#334155").text(name, x + 4, y + 32, {
-    width: width - 8,
-    height: 12,
-    align: "center"
-  });
+  const cells = slots
+    .map((slot) => {
+      const evidence = findSignatureEvidence(input.approvalRows, slot.key, slot.label);
+      const dataUri = signatureDataUris.get(slot.key);
+      const bodyHtml = dataUri
+        ? `<div class="sig-img-wrap"><img class="sig-img" src="${dataUri}" alt="" /></div>`
+        : `<div class="sig-fallback">${escapeHtml(evidence?.approverName ?? "")}</div>`;
+      const dateText = evidence?.approvedAt ? formatDate(evidence.approvedAt) : "";
+      return `
+        <div class="sig-cell" style="width:${cellWidth}pt;">
+          <div class="sig-role">${escapeHtml(slot.label)}</div>
+          ${bodyHtml}
+          <div class="sig-date">${escapeHtml(dateText)}</div>
+        </div>
+      `;
+    })
+    .join("");
+  return `<div class="sig-board" style="left:${margin}pt;top:${boardY}pt;width:${contentWidth}pt;height:${boardHeight}pt;">${cells}</div>`;
 }
 
 function findSignatureEvidence(
@@ -727,35 +940,6 @@ function findSignatureEvidence(
     row.roleName === roleLabel ||
     row.nodeName === roleLabel
   );
-}
-
-function drawFixedRow(
-  doc: PDFKit.PDFDocument,
-  x: number,
-  y: number,
-  values: string[],
-  widths: number[],
-  rowHeight: number,
-  highlightedColumns: number[] = [],
-  fontSize = 7.5,
-  rightAlignedColumns: number[] = []
-) {
-  let currentX = x;
-  values.forEach((value, index) => {
-    const width = widths[index] ?? 0;
-    if (highlightedColumns.includes(index)) {
-      doc.save().rect(currentX, y, width, rowHeight).fill("#edf2f7").restore();
-    }
-    doc.rect(currentX, y, width, rowHeight).strokeColor("#94a3b8").lineWidth(0.5).stroke();
-    doc.font("cn").fillColor("#111827").fontSize(fontSize).text(value, currentX + 3, y + 5, {
-      width: width - 6,
-      height: rowHeight - 8,
-      align: rightAlignedColumns.includes(index) ? "right" : "center",
-      ellipsis: true
-    });
-    currentX += width;
-  });
-  doc.strokeColor("#000000").lineWidth(1);
 }
 
 function thinBorder(): Partial<ExcelJS.Borders> {

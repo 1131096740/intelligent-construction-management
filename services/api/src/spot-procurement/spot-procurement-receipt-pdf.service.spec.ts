@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { PDFDocument as PdfLibDocument } from "pdf-lib";
 import sharpModule = require("sharp");
+import { pdfPublicTextItems } from "../approval/approval-pdf-text.test-support";
+import { sharedChromiumPool } from "../pdf/shared-chromium.service";
 import {
   RECEIPT_PDF_BUSINESS_TYPE,
   RECEIPT_PDF_TEMPLATE_KEY,
@@ -132,6 +134,10 @@ function fileBuffer(id: string, buffer: Buffer, sha256: string) {
 }
 
 describe("SpotProcurementReceiptPdfService", () => {
+  afterAll(async () => {
+    await sharedChromiumPool.close();
+  });
+
   it("以复核发生的旧修订投影全部字段，且只累积同采购版本不晚于目标修订的照片", async () => {
     const client = sourceClient();
     const service = new SpotProcurementReceiptPdfService(
@@ -722,6 +728,36 @@ describe("SpotProcurementReceiptPdfService", () => {
     expect(Math.round(width)).toBe(842);
     expect(Math.round(height)).toBe(595);
     expect(pdf.getPageCount()).toBeGreaterThanOrEqual(3);
+    const extracted = pdfPublicTextItems(buffer).map((item) => item.text).join("\n");
+    expect(extracted).toContain("项目零星材料历史收货单");
+    expect(extracted).toContain("滨江项目");
+    expect(extracted).toContain("免烧砖");
+    expect(extracted).toContain("物资主管丙");
+    expect(extracted).toContain("材料/卸货现场照片（1/2）");
+    expect(extracted).toContain("乙方送货单（2/2）");
+  });
+
+  it("损坏的证据图片不会静默降级，必须拒绝生成历史收货单 PDF", async () => {
+    await expect(
+      renderSpotProcurementReceiptPdf(
+        renderInput({
+          photos: [
+            {
+              id: "photo-bad",
+              receiptRevisionNo: 1,
+              watermarkedFileId: "wm-bad",
+              category: "material_scene",
+              source: "camera",
+              note: "损坏图",
+              appendReason: null,
+              uploadedByName: "物资员甲",
+              serverRecordedAt: sourceTime,
+              buffer: Buffer.from("corrupted-image-payload")
+            }
+          ]
+        })
+      )
+    ).rejects.toThrow("收货水印证据图片无法解码，不能生成历史收货单");
   });
 
   it("多页材料明细后为物资主管复核区另起可用页面空间", async () => {
