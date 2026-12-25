@@ -317,7 +317,7 @@ describe("SmsChallenge delivery state machine & SmsVerificationService atomicity
             expect(() => assertSmsDeliveryTransition(from, to)).not.toThrow();
           } else {
             expect(() => assertSmsDeliveryTransition(from, to)).toThrow(
-              `Illegal SmsChallenge delivery transition: ${from} -> ${to}`
+              `不允许的短信验证码投递状态流转：${from} -> ${to}`
             );
           }
         }

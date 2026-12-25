@@ -31,7 +31,7 @@ export function assertSmsDeliveryTransition(
   to: SmsDeliveryStatus
 ): void {
   if (!canTransitionSmsDeliveryStatus(from, to)) {
-    throw new Error(`Illegal SmsChallenge delivery transition: ${from} -> ${to}`);
+    throw new Error(`不允许的短信验证码投递状态流转：${from} -> ${to}`);
   }
 }
 
