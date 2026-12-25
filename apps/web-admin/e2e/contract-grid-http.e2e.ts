@@ -16,12 +16,12 @@ test.beforeEach(async ({ page, request }) => {
 });
 
 async function swipeToBillColumn(page: Page, context: BrowserContext, headerName: string | RegExp) {
-  const grid = page.getByTestId("contract-bill-grid").locator("revo-grid");
+  const grid = page.getByTestId("contract-bill-grid").locator('[data-jg-grid="true"]');
   const identity = grid.getByRole("gridcell", { name: "选择第1行", exact: true });
   await identity.evaluate(row => row.scrollIntoView({ block: "center", inline: "nearest" }));
   const rowBox = (await identity.boundingBox())!;
   const gridBox = (await grid.boundingBox())!;
-  const nameBox = (await grid.locator('revogr-data[col-type="colPinStart"] [data-rgrow="0"][data-rgcol="1"]').boundingBox())!;
+  const nameBox = (await grid.locator('[data-rgrow="0"][data-rgcol="1"]').boundingBox())!;
   const view = page.viewportSize()!;
   const left = nameBox.x + nameBox.width + 4;
   const header = grid.getByRole("columnheader", { name: headerName, exact: true });
@@ -61,10 +61,10 @@ test("selects draft rows independently of editing focus and restores a batch del
 test("keeps Chinese composition and native editing intact while Tab, Enter and Escape move or restore cells", async ({ page }) => {
   await page.goto("/合同工作台/grid-contract?versionId=grid-version");
   await page.getByRole("button", { name: "放大编辑", exact: true }).click();
-  const grid = page.getByTestId("contract-bill-grid").locator("revo-grid");
+  const grid = page.getByTestId("contract-bill-grid").locator('[data-jg-grid="true"]');
   const firstName = grid.getByRole("gridcell", { name: "级配碎石", exact: true });
   await firstName.dblclick();
-  const input = grid.locator("revogr-edit input");
+  const input = grid.locator('[data-jg-editor="true"] input');
   await expect(input).toBeFocused();
   await input.fill("尚未确认的中文");
   await input.press("Escape");
@@ -92,9 +92,9 @@ test("automatically persists a first-save draft without submitting and reads the
   const session = await (await request.get("/api/__grid_fixture/session")).json();
   await page.goto("/合同工作台/grid-contract?versionId=grid-version");
   await page.getByRole("button", { name: "放大编辑", exact: true }).click();
-  await page.getByTestId("contract-bill-grid").locator("revo-grid").getByRole("gridcell", { name: "级配碎石", exact: true }).dblclick();
-  await page.locator("revogr-edit input").fill("自动保存的中文材料");
-  await page.locator("revogr-edit input").press("Enter");
+  await page.getByTestId("contract-bill-grid").locator('[data-jg-grid="true"]').getByRole("gridcell", { name: "级配碎石", exact: true }).dblclick();
+  await page.locator('[data-jg-editor="true"] input').fill("自动保存的中文材料");
+  await page.locator('[data-jg-editor="true"] input').press("Enter");
   await expect.poll(async () => {
     const response = await request.get("/api/contract-drafts/grid-version/workbench", { headers: { authorization: `Bearer ${session.accessToken}`, "x-contract-numeric-protocol": "2" } });
     expect(response.status()).toBe(200);
@@ -106,7 +106,7 @@ test("automatically persists a first-save draft without submitting and reads the
   await expect(page.getByTestId("contract-draft-save-status")).toContainText("已保存");
   await page.reload();
   await page.getByRole("button", { name: "放大编辑", exact: true }).click();
-  await expect(page.getByTestId("contract-bill-grid").locator("revo-grid").getByRole("gridcell", { name: "自动保存的中文材料", exact: true })).toBeVisible();
+  await expect(page.getByTestId("contract-bill-grid").locator('[data-jg-grid="true"]').getByRole("gridcell", { name: "自动保存的中文材料", exact: true })).toBeVisible();
 });
 
 test("keeps later input dirty across a delayed acknowledgement and retains a new row identity on the next save", async ({ page, request }) => {
@@ -116,11 +116,11 @@ test("keeps later input dirty across a delayed acknowledgement and retains a new
   await page.goto("/合同工作台/grid-contract?versionId=grid-version");
   await page.getByRole("button", { name: "放大编辑", exact: true }).click();
   await page.getByTestId("bill-copy-row").click();
-  const grid = page.getByTestId("contract-bill-grid").locator("revo-grid");
-  await expect(grid.locator("revogr-edit input")).toBeFocused();
-  await expect(grid.locator("revogr-edit input")).toHaveValue("级配碎石");
-  await grid.locator("revogr-edit input").fill("在途首稿");
-  await grid.locator("revogr-edit input").press("Enter");
+  const grid = page.getByTestId("contract-bill-grid").locator('[data-jg-grid="true"]');
+  await expect(grid.locator('[data-jg-editor="true"] input')).toBeFocused();
+  await expect(grid.locator('[data-jg-editor="true"] input')).toHaveValue("级配碎石");
+  await grid.locator('[data-jg-editor="true"] input').fill("在途首稿");
+  await grid.locator('[data-jg-editor="true"] input').press("Enter");
   let firstRowKey = "";
   await expect.poll(async () => {
     const body = await (await request.get("/api/contract-drafts/grid-version/workbench", { headers })).json();
@@ -129,8 +129,8 @@ test("keeps later input dirty across a delayed acknowledgement and retains a new
     return Boolean(firstRowKey);
   }).toBe(true);
   await grid.getByRole("gridcell", { name: "在途首稿", exact: true }).dblclick();
-  await grid.locator("revogr-edit input").fill("在途之后继续输入");
-  await grid.locator("revogr-edit input").press("Enter");
+  await grid.locator('[data-jg-editor="true"] input').fill("在途之后继续输入");
+  await grid.locator('[data-jg-editor="true"] input').press("Enter");
   expect((await request.post("/api/__grid_fixture/release-save-response", { headers })).status()).toBe(200);
   await expect(grid.getByRole("gridcell", { name: "在途之后继续输入", exact: true })).toBeVisible();
   await expect.poll(async () => {
@@ -182,10 +182,10 @@ test("checks a committed save with a lost response before permitting another wri
   expect((await request.post("/api/__grid_fixture/drop-next-save-response", { headers })).status()).toBe(200);
   await page.goto("/合同工作台/grid-contract?versionId=grid-version");
   await page.getByRole("button", { name: "放大编辑", exact: true }).click();
-  const grid = page.getByTestId("contract-bill-grid").locator("revo-grid");
+  const grid = page.getByTestId("contract-bill-grid").locator('[data-jg-grid="true"]');
   await grid.getByRole("gridcell", { name: "级配碎石", exact: true }).dblclick();
-  await grid.locator("revogr-edit input").fill("已保存但回包丢失");
-  await grid.locator("revogr-edit input").press("Enter");
+  await grid.locator('[data-jg-editor="true"] input').fill("已保存但回包丢失");
+  await grid.locator('[data-jg-editor="true"] input').press("Enter");
   await expect(page.getByTestId("contract-draft-save-status")).toContainText("待核对");
   await expect(page.getByRole("button", { name: "保存草稿", exact: true })).toBeDisabled();
   await expect(grid.getByRole("gridcell", { name: "已保存但回包丢失", exact: true })).toBeVisible();
@@ -209,10 +209,10 @@ test("retains the same pending save intent across reload instead of generating a
   });
   await page.goto("/合同工作台/grid-contract?versionId=grid-version");
   await page.getByRole("button", { name: "放大编辑", exact: true }).click();
-  const grid = page.getByTestId("contract-bill-grid").locator("revo-grid");
+  const grid = page.getByTestId("contract-bill-grid").locator('[data-jg-grid="true"]');
   await grid.getByRole("gridcell", { name: "级配碎石", exact: true }).dblclick();
-  await grid.locator("revogr-edit input").fill("重载仍须核对的保存");
-  await grid.locator("revogr-edit input").press("Enter");
+  await grid.locator('[data-jg-editor="true"] input').fill("重载仍须核对的保存");
+  await grid.locator('[data-jg-editor="true"] input').press("Enter");
   await expect(page.getByTestId("contract-draft-save-status")).toContainText("待核对");
   page.once("dialog", dialog => void dialog.accept());
   await page.reload();
@@ -231,10 +231,10 @@ test("keeps an absent receipt unknown while the original HTTP request is still i
   page.on("request", outgoing => { if (outgoing.method() === "PUT" && outgoing.url().endsWith("/contract-drafts/grid-version")) writes.push(outgoing.postDataJSON().idempotencyKey); });
   await page.goto("/合同工作台/grid-contract?versionId=grid-version");
   await page.getByRole("button", { name: "放大编辑", exact: true }).click();
-  const grid = page.getByTestId("contract-bill-grid").locator("revo-grid");
+  const grid = page.getByTestId("contract-bill-grid").locator('[data-jg-grid="true"]');
   await grid.getByRole("gridcell", { name: "级配碎石", exact: true }).dblclick();
-  await grid.locator("revogr-edit input").fill("在途未登记回执的原请求");
-  await grid.locator("revogr-edit input").press("Enter");
+  await grid.locator('[data-jg-editor="true"] input').fill("在途未登记回执的原请求");
+  await grid.locator('[data-jg-editor="true"] input').press("Enter");
   await expect.poll(async () => (await (await request.get("/api/__grid_fixture/held-request", { headers })).json()).held).toBe(true);
   await context.setOffline(true);
   await expect(page.getByTestId("contract-draft-save-status")).toContainText("待核对");
@@ -258,12 +258,12 @@ test("keeps offline editing local and saves only after reconnecting and verifyin
   await page.getByRole("button", { name: "放大编辑", exact: true }).click();
   const writes: string[] = [];
   page.on("request", outgoing => { if (outgoing.method() === "PUT" && outgoing.url().endsWith("/contract-drafts/grid-version")) writes.push(outgoing.postDataJSON().idempotencyKey); });
-  const grid = page.getByTestId("contract-bill-grid").locator("revo-grid");
+  const grid = page.getByTestId("contract-bill-grid").locator('[data-jg-grid="true"]');
   await expect(grid.getByRole("gridcell", { name: "级配碎石", exact: true })).toBeVisible();
   await context.setOffline(true);
   await grid.getByRole("gridcell", { name: "级配碎石", exact: true }).dblclick();
-  await grid.locator("revogr-edit input").fill("离线输入连接后保存");
-  await grid.locator("revogr-edit input").press("Enter");
+  await grid.locator('[data-jg-editor="true"] input').fill("离线输入连接后保存");
+  await grid.locator('[data-jg-editor="true"] input').press("Enter");
   await expect(page.getByTestId("contract-draft-save-status")).toContainText("离线");
   await page.clock.fastForward(2_100);
   await expect(grid.getByRole("gridcell", { name: "离线输入连接后保存", exact: true })).toBeVisible();
@@ -281,12 +281,12 @@ test("does not clear dirty state or replace Chinese composition when an older sa
   expect((await request.post("/api/__grid_fixture/delay-next-save-response", { headers })).status()).toBe(200);
   await page.goto("/合同工作台/grid-contract?versionId=grid-version");
   await page.getByRole("button", { name: "放大编辑", exact: true }).click();
-  const grid = page.getByTestId("contract-bill-grid").locator("revo-grid");
+  const grid = page.getByTestId("contract-bill-grid").locator('[data-jg-grid="true"]');
   await grid.getByRole("gridcell", { name: "级配碎石", exact: true }).dblclick();
-  await grid.locator("revogr-edit input").fill("组字开始前的已发草稿");
-  await grid.locator("revogr-edit input").press("Enter");
+  await grid.locator('[data-jg-editor="true"] input').fill("组字开始前的已发草稿");
+  await grid.locator('[data-jg-editor="true"] input').press("Enter");
   await expect.poll(async () => (await (await request.get("/api/contract-drafts/grid-version/workbench", { headers })).json()).version.draftRevision).toBe(2);
-  const input = grid.locator("revogr-edit input");
+  const input = grid.locator('[data-jg-editor="true"] input');
   // Enter opens the next row. Close it, then wait for RevoGrid to bind the
   // editor to the original row before starting composition there.
   await expect(input).toHaveValue("长名称材料用于核验表格与局部滚动");
@@ -363,7 +363,7 @@ test("previews an actual Chinese workbook with cell errors and does not write dr
   await page.getByRole("button", { name: "定位 清单数据 F2", exact: true }).click();
   const sourceGrid = page.getByTestId("bill-import-source-grid");
   await expect(sourceGrid.getByRole("gridcell", { name: "1.00001", exact: true })).toHaveClass(/import-source--target/u);
-  await expect(sourceGrid.locator("revogr-edit input")).toHaveCount(0);
+  await expect(sourceGrid.locator('[data-jg-editor="true"] input')).toHaveCount(0);
   const draft = await (await request.get("/api/contract-drafts/grid-version/workbench", { headers })).json();
   expect(draft.version.draftRevision).toBe(1);
   expect(draft.bills[0].rows).toHaveLength(2);
@@ -415,10 +415,10 @@ test("undoes an unsaved batch deletion without replacing edits made to the remai
   await page.getByRole("button", { name: "放大编辑", exact: true }).click();
   await page.getByRole("gridcell", { name: "选择第1行", exact: true }).locator(".t-checkbox").click();
   await page.getByRole("button", { name: "删除所选", exact: true }).click();
-  const grid = page.getByTestId("contract-bill-grid").locator("revo-grid");
+  const grid = page.getByTestId("contract-bill-grid").locator('[data-jg-grid="true"]');
   await grid.getByRole("gridcell", { name: "长名称材料用于核验表格与局部滚动", exact: true }).dblclick();
-  await grid.locator("revogr-edit input").fill("删除以后仍保留的修改");
-  await grid.locator("revogr-edit input").press("Enter");
+  await grid.locator('[data-jg-editor="true"] input').fill("删除以后仍保留的修改");
+  await grid.locator('[data-jg-editor="true"] input').press("Enter");
   await expect(grid.getByRole("gridcell", { name: "删除以后仍保留的修改", exact: true })).toBeVisible();
   expect((await (await request.get("/api/contract-drafts/grid-version/workbench", { headers })).json()).version.draftRevision).toBe(1);
   await page.getByRole("button", { name: "撤销删除", exact: true }).click();
@@ -439,7 +439,7 @@ test("restores an automatically saved deletion without treating arbitrary missin
   await expect.poll(async () => (await (await request.get("/api/contract-drafts/grid-version/workbench", { headers })).json()).bills[0].rows.length).toBe(1);
   await expect(page.getByTestId("contract-draft-save-status")).toContainText("已保存");
   await page.getByRole("button", { name: "撤销删除", exact: true }).click();
-  await expect(page.getByTestId("contract-bill-grid").locator("revo-grid").getByRole("gridcell", { name: "级配碎石", exact: true })).toBeVisible();
+  await expect(page.getByTestId("contract-bill-grid").locator('[data-jg-grid="true"]').getByRole("gridcell", { name: "级配碎石", exact: true })).toBeVisible();
   await expect.poll(async () => (await (await request.get("/api/contract-drafts/grid-version/workbench", { headers })).json()).bills[0].rows.map((row: { itemName: string }) => row.itemName)).toEqual(["级配碎石", "长名称材料用于核验表格与局部滚动"]);
 });
 
@@ -464,7 +464,7 @@ test("requires explicit replacement confirmation and reverses the imported candi
   await expect(page.getByText(/将替换当前 2 行清单/)).toBeVisible();
   expect((await (await request.get("/api/contract-drafts/grid-version/workbench", { headers })).json()).version.draftRevision).toBe(1);
   await page.getByTestId("bill-import-confirm").click();
-  const grid = page.getByTestId("contract-bill-grid").locator("revo-grid");
+  const grid = page.getByTestId("contract-bill-grid").locator('[data-jg-grid="true"]');
   await expect(grid.getByRole("gridcell", { name: "明确替换的Excel材料", exact: true })).toBeVisible();
   await expect(grid.getByRole("gridcell", { name: "级配碎石", exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "撤销本次导入", exact: true }).click();
@@ -498,11 +498,11 @@ test("keeps edits made immediately after undoing a saved deletion across the exa
   const restoringRequest = page.waitForRequest(outgoing => outgoing.method() === "PUT" && outgoing.url().endsWith("/contract-drafts/grid-version") && outgoing.postDataJSON().bills[0].rows.some((row: { restoreRef?: unknown }) => row.restoreRef));
   try {
     await page.getByRole("button", { name: "撤销删除", exact: true }).click();
-    const grid = page.getByTestId("contract-bill-grid").locator("revo-grid");
+    const grid = page.getByTestId("contract-bill-grid").locator('[data-jg-grid="true"]');
     if (isMobile) await swipeToBillColumn(page, context, "含税单价 *");
     await grid.getByRole("gridcell", { name: "1.534", exact: true }).first().dblclick();
-    await grid.locator("revogr-edit input").fill("2.3456");
-    await grid.locator("revogr-edit input").press("Enter");
+    await grid.locator('[data-jg-editor="true"] input').fill("2.3456");
+    await grid.locator('[data-jg-editor="true"] input').press("Enter");
     const sent = (await restoringRequest).postDataJSON();
     expect(sent.bills[0].rows.find((row: { restoreRef?: unknown }) => row.restoreRef).unitPrice).toBe("1.534");
     await expect.poll(async () => (await (await request.get("/api/contract-drafts/grid-version/workbench", { headers })).json()).version.draftRevision).toBe(3);
@@ -544,11 +544,11 @@ test("retains an unsaved value changed before deletion while restoring the serve
   await page.clock.install();
   await page.goto("/合同工作台/grid-contract?versionId=grid-version");
   await page.getByRole("button", { name: "放大编辑", exact: true }).click();
-  const grid = page.getByTestId("contract-bill-grid").locator("revo-grid");
+  const grid = page.getByTestId("contract-bill-grid").locator('[data-jg-grid="true"]');
   if (isMobile) await swipeToBillColumn(page, context, "含税单价 *");
   await grid.getByRole("gridcell", { name: "1.534", exact: true }).first().dblclick();
-  await grid.locator("revogr-edit input").fill("2.3456");
-  await grid.locator("revogr-edit input").press("Enter");
+  await grid.locator('[data-jg-editor="true"] input').fill("2.3456");
+  await grid.locator('[data-jg-editor="true"] input').press("Enter");
   await page.getByRole("gridcell", { name: "选择第1行", exact: true }).locator(".t-checkbox").click();
   await page.getByRole("button", { name: "删除所选", exact: true }).click();
   await page.clock.fastForward(2100);
@@ -688,7 +688,7 @@ test("highlights checked rows and shows selected and whole-draft four-place tota
   await page.clock.install();
   await page.goto("/合同工作台/grid-contract?versionId=grid-version");
   await page.getByRole("button", { name: "放大编辑", exact: true }).click();
-  const grid = page.getByTestId("contract-bill-grid").locator("revo-grid");
+  const grid = page.getByTestId("contract-bill-grid").locator('[data-jg-grid="true"]');
   await page.getByRole("gridcell", { name: "选择第1行", exact: true }).locator(".t-checkbox").click();
   await expect(grid.getByRole("gridcell", { name: "级配碎石", exact: true })).toHaveClass(/cell--selected/u);
   await expect(page.getByTestId("bill-selected-total")).toContainText("1.5340 元");
@@ -708,13 +708,13 @@ test("provides row-side copy and bottom addition with a focused editor on the ne
   const copy = page.getByRole("button", { name: "复制第1行", exact: true });
   await expect(copy).toBeVisible();
   await copy.click();
-  await expect(page.getByTestId("contract-bill-grid").locator("revo-grid revogr-edit input")).toBeFocused();
-  await expect(page.getByTestId("contract-bill-grid").locator("revo-grid revogr-edit input")).toHaveValue("级配碎石");
-  await page.getByTestId("contract-bill-grid").locator("revo-grid revogr-edit input").press("Escape");
+  await expect(page.getByTestId("contract-bill-grid").locator('[data-jg-grid="true"] [data-jg-editor="true"] input')).toBeFocused();
+  await expect(page.getByTestId("contract-bill-grid").locator('[data-jg-grid="true"] [data-jg-editor="true"] input')).toHaveValue("级配碎石");
+  await page.getByTestId("contract-bill-grid").locator('[data-jg-grid="true"] [data-jg-editor="true"] input').press("Escape");
   await page.getByTestId("bill-add-bottom").click();
   await expect(page.getByRole("checkbox", { name: "选择第4行" })).toBeVisible();
-  await expect(page.getByTestId("contract-bill-grid").locator("revo-grid revogr-edit input")).toBeFocused();
-  await expect(page.getByTestId("contract-bill-grid").locator("revo-grid revogr-edit input")).toHaveValue("");
+  await expect(page.getByTestId("contract-bill-grid").locator('[data-jg-grid="true"] [data-jg-editor="true"] input')).toBeFocused();
+  await expect(page.getByTestId("contract-bill-grid").locator('[data-jg-grid="true"] [data-jg-editor="true"] input')).toHaveValue("");
 });
 
 test("locates a rejected decimal cell and saves corrected input as a fresh confirmed intent", async ({ page, request, context, isMobile }) => {
@@ -729,19 +729,19 @@ test("locates a rejected decimal cell and saves corrected input as a fresh confi
     writes.push(outgoing.postDataJSON().idempotencyKey);
     editLease = outgoing.headers()["x-contract-draft-lease"];
   });
-  const grid = page.getByTestId("contract-bill-grid").locator("revo-grid");
+  const grid = page.getByTestId("contract-bill-grid").locator('[data-jg-grid="true"]');
   if (isMobile) await swipeToBillColumn(page, context, "含税单价 *");
   await grid.getByRole("gridcell", { name: "1.534", exact: true }).first().dblclick();
-  await grid.locator("revogr-edit input").fill("1.00001");
-  await grid.locator("revogr-edit input").press("Enter");
+  await grid.locator('[data-jg-editor="true"] input').fill("1.00001");
+  await grid.locator('[data-jg-editor="true"] input').press("Enter");
   await expect(page.getByTestId("contract-draft-save-status")).toContainText("保存失败");
   const invalid = grid.getByRole("gridcell", { name: "1.00001", exact: true });
   await expect(invalid).toBeVisible();
   await page.getByRole("button", { name: /第 1 行 · 含税单价：/ }).click();
-  await expect(grid.locator("revogr-edit input")).toBeFocused();
-  await expect(grid.locator("revogr-edit input")).toHaveValue("1.00001");
-  await grid.locator("revogr-edit input").fill("1.2345");
-  await grid.locator("revogr-edit input").press("Enter");
+  await expect(grid.locator('[data-jg-editor="true"] input')).toBeFocused();
+  await expect(grid.locator('[data-jg-editor="true"] input')).toHaveValue("1.00001");
+  await grid.locator('[data-jg-editor="true"] input').fill("1.2345");
+  await grid.locator('[data-jg-editor="true"] input').press("Enter");
   await expect.poll(async () => (await (await request.get("/api/contract-drafts/grid-version/workbench", { headers })).json()).bills[0].rows[0].unitPrice).toBe("1.2345");
   expect(writes).toHaveLength(2);
   expect(writes[1]).not.toBe(writes[0]);
@@ -812,7 +812,7 @@ test("selects the intervening row when Shift-click extends a three-row selection
   await page.getByRole("button", { name: "放大编辑", exact: true }).click();
   if (isMobile) await swipeToBillColumn(page, context, "行操作");
   await page.getByRole("button", { name: "复制第1行", exact: true }).click();
-  await page.getByTestId("contract-bill-grid").locator("revo-grid revogr-edit input").press("Escape");
+  await page.getByTestId("contract-bill-grid").locator('[data-jg-grid="true"] [data-jg-editor="true"] input').press("Escape");
   await page.getByRole("gridcell", { name: "选择第1行", exact: true }).locator(".t-checkbox").click();
   await page.getByRole("gridcell", { name: "选择第3行", exact: true }).locator(".t-checkbox").click({ modifiers: ["Shift"] });
   await expect(page.getByRole("checkbox", { name: "选择第2行", exact: true })).toBeChecked();
@@ -906,9 +906,9 @@ test("uses select-all and Escape only inside the row checkbox while native text 
   await expect(page.getByText("已选择 2 行", { exact: true })).toBeVisible();
   await checkbox.press("Escape");
   await expect(checkbox).not.toBeChecked();
-  const grid = page.getByTestId("contract-bill-grid").locator("revo-grid");
+  const grid = page.getByTestId("contract-bill-grid").locator('[data-jg-grid="true"]');
   await grid.getByRole("gridcell", { name: "级配碎石", exact: true }).dblclick();
-  const input = grid.locator("revogr-edit input");
+  const input = grid.locator('[data-jg-editor="true"] input');
   await input.press("ControlOrMeta+a");
   expect(await input.evaluate((element: HTMLInputElement) => element.selectionEnd! - element.selectionStart!)).toBe(4);
   await expect(checkbox).not.toBeChecked();
@@ -921,11 +921,11 @@ test("pastes a real multi-column clipboard past the last row and saves new row i
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.goto("/合同工作台/grid-contract?versionId=grid-version");
   await page.getByRole("button", { name: "放大编辑", exact: true }).click();
-  const grid = page.getByTestId("contract-bill-grid").locator("revo-grid");
+  const grid = page.getByTestId("contract-bill-grid").locator('[data-jg-grid="true"]');
   await grid.getByRole("gridcell", { name: "长名称材料用于核验表格与局部滚动", exact: true }).dblclick();
   const text = "粘贴第一行\t规格甲\t吨\t1.2345\t2.0000\n粘贴新增第二行\t规格乙\t吨\t1\t0\n粘贴新增第三行\t规格丙\t项\t2\t1.0001";
   await page.evaluate(value => navigator.clipboard.writeText(value), text);
-  await grid.locator("revogr-edit input").press("ControlOrMeta+v");
+  await grid.locator('[data-jg-editor="true"] input').press("ControlOrMeta+v");
   await expect(page.getByRole("checkbox", { name: "选择第4行", exact: true })).toBeVisible();
   await expect(grid.getByRole("gridcell", { name: "粘贴新增第三行", exact: true })).toBeVisible();
   await expect.poll(async () => (await (await request.get("/api/contract-drafts/grid-version/workbench", { headers })).json()).bills[0].rows.length).toBe(4);
@@ -943,26 +943,26 @@ test("keeps clipboard columns aligned across computed cells and retains rejected
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.goto("/合同工作台/grid-contract?versionId=grid-version");
   await page.getByRole("button", { name: "放大编辑", exact: true }).click();
-  const grid = page.getByTestId("contract-bill-grid").locator("revo-grid");
+  const grid = page.getByTestId("contract-bill-grid").locator('[data-jg-grid="true"]');
   if (isMobile) await swipeToBillColumn(page, context, "含税单价 *");
   await grid.evaluate((element: HTMLElement & {
     setCellEdit: (rowIndex: number, prop: string) => Promise<void>;
   }) => element.setCellEdit(0, "unitPrice"));
-  await expect(grid.locator("revogr-edit input")).toHaveValue("1.534");
+  await expect(grid.locator('[data-jg-editor="true"] input')).toHaveValue("1.534");
   await page.evaluate(value => navigator.clipboard.writeText(value), "2.0000\t999.9999\trow_override\t99.9999\ttrue\t粘贴列保持原位");
-  await grid.locator("revogr-edit input").press("ControlOrMeta+v");
+  await grid.locator('[data-jg-editor="true"] input').press("ControlOrMeta+v");
   await expect.poll(async () => (await (await request.get("/api/contract-drafts/grid-version/workbench", { headers })).json()).bills[0].rows[0].settlementBasis).toBe("粘贴列保持原位");
   const saved = await (await request.get("/api/contract-drafts/grid-version/workbench", { headers })).json();
   expect(saved.bills[0].rows[0]).toMatchObject({ unitPrice: "2.00", taxRateSource: "version_default", taxRatePercent: "0", isProvisional: true, taxInclusiveAmountYuan: "2.0000" });
   expect(Number(saved.bills[0].rows[0].taxExclusiveUnitPrice)).toBe(2);
   await grid.getByRole("gridcell", { name: "级配碎石", exact: true }).dblclick();
   await page.evaluate(value => navigator.clipboard.writeText(value), "无效粘贴原文\t规格保留\t吨\t1.23456\t2.0000");
-  await grid.locator("revogr-edit input").press("ControlOrMeta+v");
+  await grid.locator('[data-jg-editor="true"] input').press("ControlOrMeta+v");
   await expect(page.getByTestId("contract-draft-save-status")).toContainText("保存失败");
   await expect(grid.getByRole("gridcell", { name: "1.23456", exact: true })).toBeVisible();
   await page.getByRole("button", { name: /第 1 行 · 数量：/ }).click();
-  await expect(grid.locator("revogr-edit input")).toBeFocused();
-  await expect(grid.locator("revogr-edit input")).toHaveValue("1.23456");
+  await expect(grid.locator('[data-jg-editor="true"] input')).toBeFocused();
+  await expect(grid.locator('[data-jg-editor="true"] input')).toHaveValue("1.23456");
   const rejected = await (await request.get("/api/contract-drafts/grid-version/workbench", { headers })).json();
   expect(rejected.version.draftRevision).toBe(saved.version.draftRevision);
   expect(rejected.bills[0].rows[0].itemName).toBe("级配碎石");
@@ -1011,7 +1011,7 @@ test("keeps a deletion undo local while its save is unknown and restores only af
   await expect(page.getByTestId("contract-draft-save-status")).toContainText("待核对");
   expect((await (await request.get("/api/contract-drafts/grid-version/workbench", { headers })).json()).bills[0].rows).toHaveLength(1);
   await page.getByRole("button", { name: "撤销删除", exact: true }).click();
-  const grid = page.getByTestId("contract-bill-grid").locator("revo-grid");
+  const grid = page.getByTestId("contract-bill-grid").locator('[data-jg-grid="true"]');
   await expect(grid.getByRole("gridcell", { name: "级配碎石", exact: true })).toBeVisible();
   await page.waitForTimeout(2_100);
   expect(writes).toHaveLength(1);
@@ -1034,10 +1034,10 @@ test("detects an actual concurrent HTTP draft update without silently overwritin
   expect(grant.token).toBeTruthy();
   const original = await (await request.get("/api/contract-drafts/grid-version/workbench", { headers })).json();
   await page.getByRole("button", { name: "放大编辑", exact: true }).click();
-  const grid = page.getByTestId("contract-bill-grid").locator("revo-grid");
+  const grid = page.getByTestId("contract-bill-grid").locator('[data-jg-grid="true"]');
   await grid.getByRole("gridcell", { name: "级配碎石", exact: true }).dblclick();
-  await grid.locator("revogr-edit input").fill("本机尚未保存的材料名称");
-  await grid.locator("revogr-edit input").press("Enter");
+  await grid.locator('[data-jg-editor="true"] input').fill("本机尚未保存的材料名称");
+  await grid.locator('[data-jg-editor="true"] input').press("Enter");
   const concurrent = gridApiSave(1, 1, original.bills[0].rows.map(gridApiRow));
   concurrent.bills[0]!.rows[0]!.itemName = "另一次公开HTTP已保存的材料";
   const external = await request.put("/api/contract-drafts/grid-version", { headers: { ...headers, "x-contract-draft-lease": grant.token }, data: concurrent });
@@ -1092,10 +1092,10 @@ test("keeps the native grid editor usable after touch entry and a keyboard-sized
   const headers = { authorization: `Bearer ${session.accessToken}`, "x-contract-numeric-protocol": "2" };
   await page.goto("/合同工作台/grid-contract?versionId=grid-version");
   await page.getByRole("button", { name: "放大编辑", exact: true }).click();
-  const grid = page.getByTestId("contract-bill-grid").locator("revo-grid");
+  const grid = page.getByTestId("contract-bill-grid").locator('[data-jg-grid="true"]');
   const cell = grid.getByRole("gridcell", { name: "级配碎石", exact: true });
   if (isMobile) { await cell.tap(); await cell.tap(); } else await cell.dblclick();
-  const input = grid.locator("revogr-edit input");
+  const input = grid.locator('[data-jg-editor="true"] input');
   await expect(input).toBeFocused();
   await input.fill("触摸与软键盘视口保留的材料");
   const originalSize = page.viewportSize()!;
@@ -1120,7 +1120,7 @@ test("scrolls the wide grid locally by touch while keeping row identity visible"
   const headers = { authorization: `Bearer ${session.accessToken}`, "x-contract-numeric-protocol": "2" };
   await page.goto("/合同工作台/grid-contract?versionId=grid-version");
   await page.getByRole("button", { name: "放大编辑", exact: true }).click();
-  const grid = page.getByTestId("contract-bill-grid").locator("revo-grid");
+  const grid = page.getByTestId("contract-bill-grid").locator('[data-jg-grid="true"]');
   const identity = grid.getByRole("gridcell", { name: "级配碎石", exact: true });
   await identity.scrollIntoViewIfNeeded();
   const rowBox = (await identity.boundingBox())!;
@@ -1149,7 +1149,7 @@ test("scrolls the wide grid locally by touch while keeping row identity visible"
   await expect(identity).toBeInViewport();
   await expect(grid.getByRole("gridcell", { name: "选择第1行", exact: true }).locator(".t-checkbox")).toBeInViewport();
   if (isMobile) { await identity.tap(); await identity.tap(); } else await identity.dblclick();
-  const input = grid.locator("revogr-edit input");
+  const input = grid.locator('[data-jg-editor="true"] input');
   await expect(input).toBeFocused();
   await input.fill("横滑后仍能识别并保存的材料");
   await input.press("Enter");
@@ -1167,11 +1167,11 @@ test("keeps four-place, unknown and zero input consistent when a narrow user cho
   const read = async () => (await request.get("/api/contract-drafts/grid-version/workbench", { headers })).json();
   await page.goto("/合同工作台/grid-contract?versionId=grid-version");
   await page.getByRole("button", { name: "放大编辑", exact: true }).click();
-  await expect(page.getByTestId("contract-bill-grid").locator("revo-grid")).toHaveCount(1);
+  await expect(page.getByTestId("contract-bill-grid").locator('[data-jg-grid="true"]')).toHaveCount(1);
   const cards = page.getByRole("button", { name: "切换逐行填写", exact: true });
   if (isMobile) await cards.tap(); else await cards.click();
   const area = page.getByTestId("contract-bill-grid");
-  await expect(area.locator("revo-grid")).toHaveCount(0);
+  await expect(area.locator('[data-jg-grid="true"]')).toHaveCount(0);
   for (const field of ["itemCode", "itemName", "specification", "unit", "quantity", "unitPrice", "settlementBasis"]) {
     await expect(area.locator(`[data-field="${field}"]`).first()).toBeVisible();
   }
@@ -1190,7 +1190,7 @@ test("keeps four-place, unknown and zero input consistent when a narrow user cho
   await page.screenshot({ path: testInfo.outputPath("row-cards-320.png") });
   const table = page.getByRole("button", { name: "切换表格填写", exact: true });
   if (isMobile) await table.tap(); else await table.click();
-  await expect(area.locator("revo-grid")).toHaveCount(1);
+  await expect(area.locator('[data-jg-grid="true"]')).toHaveCount(1);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
 });
 
@@ -1203,7 +1203,7 @@ for (const [width, height] of [[320, 700], [360, 740], [390, 844], [768, 700], [
     await page.goto("/合同工作台/grid-contract?versionId=grid-version");
     await page.getByRole("button", { name: "放大编辑", exact: true }).click();
     const area = page.locator(".bill-focus-editor");
-    const grid = page.getByTestId("contract-bill-grid").locator("revo-grid");
+    const grid = page.getByTestId("contract-bill-grid").locator('[data-jg-grid="true"]');
     const choose = grid.getByRole("gridcell", { name: "选择第1行", exact: true }).locator(".t-checkbox");
     if (isMobile) await choose.tap(); else await choose.click();
     await expect(page.getByText("已选择 1 行", { exact: true })).toBeVisible();
@@ -1229,7 +1229,7 @@ for (const [width, height] of [[320, 700], [360, 740], [390, 844], [768, 700], [
     expect(title!.height).toBeLessThan(70);
     const name = grid.getByRole("gridcell", { name: "级配碎石", exact: true });
     if (isMobile) { await name.tap({ position: { x: 20, y: 12 } }); await name.tap({ position: { x: 20, y: 12 } }); } else await name.dblclick();
-    const input = grid.locator("revogr-edit input");
+    const input = grid.locator('[data-jg-editor="true"] input');
     await input.fill(`尺寸${width}仍可编辑并保存`);
     await input.press("Enter");
     await expect.poll(async () => (await (await request.get("/api/contract-drafts/grid-version/workbench", { headers })).json()).bills[0].rows[0].itemName).toBe(`尺寸${width}仍可编辑并保存`);
@@ -1247,7 +1247,7 @@ for (const [width, height] of [[320, 700], [360, 740], [390, 844], [768, 700], [
 test("aligns business text left and numeric input right in the actual grid", async ({ page, context, isMobile }) => {
   await page.goto("/合同工作台/grid-contract?versionId=grid-version");
   await page.getByRole("button", { name: "放大编辑", exact: true }).click();
-  const grid = page.getByTestId("contract-bill-grid").locator("revo-grid");
+  const grid = page.getByTestId("contract-bill-grid").locator('[data-jg-grid="true"]');
   if (isMobile) await swipeToBillColumn(page, context, /^规格(?:型号)?$/u);
   await expect(grid.getByRole("gridcell", { name: "合成规格", exact: true }).first()).toHaveCSS("text-align", "left");
   if (isMobile) await swipeToBillColumn(page, context, "含税单价 *");
@@ -1406,7 +1406,7 @@ test("shows Chinese tax and provisional labels while keeping their saved busines
   const session = await (await request.get("/api/__grid_fixture/session")).json();
   await page.goto("/合同工作台/grid-contract?versionId=grid-version");
   await page.getByRole("button", { name: "放大编辑", exact: true }).click();
-  const grid = page.getByTestId("contract-bill-grid").locator("revo-grid");
+  const grid = page.getByTestId("contract-bill-grid").locator('[data-jg-grid="true"]');
   if (isMobile) await swipeToBillColumn(page, context, "税率来源");
   const taxHeader = grid.getByRole("columnheader", { name: "税率来源", exact: true });
   await taxHeader.scrollIntoViewIfNeeded();
@@ -1433,7 +1433,7 @@ test("shows Chinese tax and provisional labels while keeping their saved busines
 test("toggles the focused row with Shift Space without intercepting a native text editor", async ({ page }) => {
   await page.goto("/合同工作台/grid-contract?versionId=grid-version");
   await page.getByRole("button", { name: "放大编辑", exact: true }).click();
-  const grid = page.getByTestId("contract-bill-grid").locator("revo-grid");
+  const grid = page.getByTestId("contract-bill-grid").locator('[data-jg-grid="true"]');
   const name = grid.getByRole("gridcell", { name: "级配碎石", exact: true });
   await name.click();
   await page.keyboard.press("Shift+Space");
@@ -1441,7 +1441,7 @@ test("toggles the focused row with Shift Space without intercepting a native tex
   await page.keyboard.press("Shift+Space");
   await expect(page.getByRole("checkbox", { name: "选择第1行", exact: true })).not.toBeChecked();
   await name.dblclick();
-  const input = grid.locator("revogr-edit input");
+  const input = grid.locator('[data-jg-editor="true"] input');
   await input.fill("原生文本");
   await input.press("Shift+Space");
   await expect(input).toHaveValue("原生文本 ");
@@ -1487,9 +1487,9 @@ test("focuses the new independent row from the section and batch copy controls",
   const headers = { authorization: `Bearer ${session.accessToken}`, "x-contract-numeric-protocol": "2" };
   await page.goto("/合同工作台/grid-contract?versionId=grid-version");
   await page.getByRole("button", { name: "放大编辑", exact: true }).click();
-  const grid = page.getByTestId("contract-bill-grid").locator("revo-grid");
+  const grid = page.getByTestId("contract-bill-grid").locator('[data-jg-grid="true"]');
   await page.getByTestId("bill-copy-row").click();
-  const input = grid.locator("revogr-edit input");
+  const input = grid.locator('[data-jg-editor="true"] input');
   await expect(input).toBeFocused();
   await expect(input).toHaveValue("级配碎石");
   await input.fill("顶部复制的独立新行");

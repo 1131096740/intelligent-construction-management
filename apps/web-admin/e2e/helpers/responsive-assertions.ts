@@ -5,7 +5,7 @@ export async function expectBusinessContentWithinViewport(page: Page) {
     const boundary = root.getBoundingClientRect();
     return [...root.querySelectorAll<HTMLElement>("h1,h2,h3,p,label,button,input,textarea,iframe,dt,dd")]
       .filter((element) => {
-        if (element.closest(".t-table__content,.jg-workspace-scroll,.jg-document-preview__versions,.t-tabs__nav-scroll,revo-grid")) return false;
+        if (element.closest(".t-table__content,.jg-workspace-scroll,.jg-document-preview__versions,.t-tabs__nav-scroll,.jg-business-grid__viewport")) return false;
         const bounds = element.getBoundingClientRect();
         const style = getComputedStyle(element);
         return bounds.width > 0 && bounds.height > 0 && style.visibility !== "hidden" &&

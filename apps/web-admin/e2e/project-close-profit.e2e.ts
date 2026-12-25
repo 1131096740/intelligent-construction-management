@@ -208,11 +208,11 @@ test("真实 API/PG16 页面完成财务提交到高管确认的重确认链", a
     finalShareCents: index === 0 ? decision.currentProfitConfirmation.finalProfitCents : "0"
   }));
   expect(expectedLines.length).toBeGreaterThan(0);
-  const distributionGrid = page.locator(".distribution-editor revo-grid");
+  const distributionGrid = page.locator('.distribution-editor [data-jg-grid="true"]');
   const amountCell = (index: number) => distributionGrid.locator(
-    `revogr-data[col-type="rgCol"] [data-rgrow="${index}"][data-rgcol="1"]`
+    `[data-rgrow="${index}"][data-rgcol="1"]`
   );
-  const editor = distributionGrid.locator("revogr-edit input");
+  const editor = distributionGrid.locator('[data-jg-editor="true"] input');
   await amountCell(0).dblclick();
   for (const [index, line] of expectedLines.entries()) {
     const amount = centsToYuan(line.finalShareCents);

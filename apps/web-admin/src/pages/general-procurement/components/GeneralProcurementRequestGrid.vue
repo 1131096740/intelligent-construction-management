@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, ref } from "vue";
 import { calculateBusinessLineAmount, type BusinessEntrySceneDefinition, type GeneralProcurementRequestLine } from "@jiangkong/shared-domain";
-import { VGridVueTemplate } from "@revolist/vue3-datagrid";
 import { vInputMode } from "../../../lib/input-mode";
 import JgBusinessGridRowActionsCell from "../../../components/JgBusinessGridRowActionsCell.vue";
 import {
   applyJgBusinessGridLiveEdit,
+  createJgBusinessGridTemplate,
   normalizeLivePreviewDecimalText,
   type JgBusinessGridColumn,
   type JgBusinessGridLiveEdit,
@@ -136,7 +136,7 @@ const columns = computed<JgBusinessGridColumn[]>(() => [
     name: "行操作",
     size: 200,
     readonly: true,
-    cellTemplate: VGridVueTemplate(JgBusinessGridRowActionsCell, {
+    cellTemplate: createJgBusinessGridTemplate(JgBusinessGridRowActionsCell, {
       disabled: Boolean(props.readonly),
       lastIndex: props.lines.length - 1,
       canDelete: () => props.lines.length > 1,

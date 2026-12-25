@@ -59,9 +59,9 @@ test("桌面费用明细从粘贴事件批量录入两行并准确保存", async
   await form.locator('[data-field="reason"] textarea').fill("两行粘贴报销");
   await form.locator('[data-field="requestedAmountYuan"] input').fill("0.03");
   await page.getByRole("button", { name: "添加费用行", exact: true }).click();
-  const grid = page.locator("revo-grid");
+  const grid = page.locator('[data-jg-grid="true"]');
   await grid.locator('[data-rgrow="0"][data-rgcol="0"]').click();
-  await expect(grid.locator("revogr-clipboard")).toBeAttached();
+  await expect(grid.getByRole("grid")).toBeAttached();
   const headers = (await grid.getByRole("columnheader").allTextContents()).map(header => header.trim());
   const categoryColumn = headers.indexOf("费用类别 *");
   expect(categoryColumn).toBeGreaterThanOrEqual(0);
@@ -115,7 +115,7 @@ test("报销表格或移动卡片保存一分钱明细并经真实接口回读",
     await cards.locator('[data-field="amountYuan"] input').fill("0.01");
     expect(await cards.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
   } else {
-    const grid = page.locator("revo-grid");
+    const grid = page.locator('[data-jg-grid="true"]');
     await expect(grid.getByRole("columnheader", { name: "费用金额 *", exact: true })).toBeAttached();
     const headers = (await grid.getByRole("columnheader").allTextContents()).map(header => header.trim());
     for (const [field, value] of [["费用类别 *", "办公费"], ["用途说明 *", "购买文具"], ["费用金额 *", "0.01"]] as const) {
@@ -123,7 +123,7 @@ test("报销表格或移动卡片保存一分钱明细并经真实接口回读",
       expect(column, field).toBeGreaterThanOrEqual(0);
       const cell = grid.locator(`[data-rgrow="0"][data-rgcol="${column}"]`);
       await cell.dblclick();
-      const editor = grid.locator("revogr-edit input");
+      const editor = grid.locator('[data-jg-editor="true"] input');
       await editor.fill(value);
       await editor.press("Enter");
       await expect(editor).toBeHidden();

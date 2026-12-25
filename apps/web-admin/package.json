@@ -33,7 +33,6 @@
   },
   "dependencies": {
     "@jiangkong/shared-domain": "workspace:*",
-    "@revolist/vue3-datagrid": "^4.23.22",
     "@tiptap/extension-table": "^3.35.1",
     "@tiptap/pm": "^3.35.1",
     "@tiptap/starter-kit": "^3.35.1",
