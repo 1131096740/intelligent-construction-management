@@ -1105,7 +1105,7 @@ async function submitConfirm(values: { reason: string }) {
   actionLoading.value = true;
   historyActionError.value = "";
   try {
-    await confirmHistoryExpenseBatch(selectedScope.value, batchId, {
+    await confirmHistoryExpenseBatch(selectedScope.value, detail.value.id, {
       expectedRevision: detail.value.revision,
       idempotencyKey: crypto.randomUUID(),
       note: values.reason.trim() || "主管复核历史费用行"
@@ -1157,7 +1157,7 @@ async function submitActivate(values: { password: string }) {
     if (auth) await auth.verifyUnlockPassword(values.password);
     detail.value = await activateHistoryExpenseBatch(
       selectedScope.value,
-      batchId,
+      detail.value.id,
       { expectedRevision: detail.value.revision }
     );
     historyActionMode.value = null;

@@ -297,6 +297,14 @@
         "uploadSpotProcurementInvoiceFile",
         "uploadSpotProcurementRefundVoucherFile"
       ]
+    },
+    {
+      "apiFile": "apps/web-admin/src/api/fund-movement.api.ts",
+      "classification": "test_only",
+      "reason": "PR #923 retired resubmission on the legacy read-only FundMovementPage.vue; submitFundMovement is retained only for API unit tests.",
+      "wrappers": [
+        "submitFundMovement"
+      ]
     }
   ]
 }

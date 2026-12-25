@@ -17165,6 +17165,17 @@ const recoveryAllowed = computed(() => {
   const actor = actorId.value;
   const openedView = viewRevision;
   const expectedPending = proposal ? null : pending.value;
+  const effectiveCommand = proposal ?? expectedPending;
+  const reviewAction =
+    effectiveCommand?.type === "action" &&
+    (effectiveCommand.input.action === "confirm" ||
+      effectiveCommand.input.action === "reject" ||
+      effectiveCommand.input.action === "return")
+      ? {
+          action: effectiveCommand.input.action,
+          transferId: effectiveCommand.transferId
+        }
+      : null;
   const isCurrent = () => actorId.value === actor && openedView === viewRevision;
   busy.value = true;
   error.value = "";
@@ -17173,6 +17184,24 @@ const recoveryAllowed = computed(() => {
     const result = await submitFundTransferCommand(actor, proposal, isCurrent, expectedPending);
     if (!isCurrent()) return;
     if (result.kind === "rejected") {
+      if (reviewAction && getActivePinia()) {
+        const stolen = await useContinuousApprovalStore().handleActionErrorAndCheckStolen(
+          result.error,
+          {
+            action: reviewAction.action,
+            businessType: "registered_fund_transfer",
+            businessId: reviewAction.transferId,
+            routeFullPath: injectedRoute?.fullPath ?? ""
+          }
+        );
+        if (stolen.handledAsStolen) {
+          selectedAction.value = null;
+          error.value = "";
+          notice.value = stolen.errorMessage;
+          await load();
+          return;
+        }
+      }
       error.value = formatUnknownApiError(result.error, "转款未提交，请核对原资料");
       return;
     }
@@ -17192,6 +17221,17 @@ const recoveryAllowed = computed(() => {
     }
     emit("refreshAccounts");
     await load();
+    if (result.kind === "saved" && reviewAction && getActivePinia()) {
+      await useContinuousApprovalStore().notifyActionCompleted(
+        {
+          action: reviewAction.action,
+          businessType: "registered_fund_transfer",
+          businessId: reviewAction.transferId,
+          routeFullPath: injectedRoute?.fullPath ?? ""
+        },
+        { userId: auth.user?.id }
+      );
+    }
     if (result.kind === "superseded" && actorId.value === actor && viewRevision === openedView + 1 && !error.value) {
       error.value = formatUnknownApiError(result.error, "转款已更新，请刷新后核对");
     }

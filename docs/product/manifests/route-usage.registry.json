@@ -4,23 +4,23 @@
   "exitCandidateSemantics": "candidate_only_no_deletion_authorization",
   "expectations": {
     "routeCount": 1167,
-    "classificationOverrideCount": 216,
-    "derivedProductionPageCount": 951,
-    "classificationOverrideSha256": "d60d2d4618fcd27399cb0680ffb2e0f5b020152ba5ff1aee0dd2a6c7ee2c74b1",
-    "consumerSurfaceOverrideSha256": "094c305a99d637e856fe0f6cd9b5ba3b5cff845460ace1cea9d68fc064893fb4",
+    "classificationOverrideCount": 217,
+    "derivedProductionPageCount": 950,
+    "classificationOverrideSha256": "0b2230d5a8f7447fce45eb4f00886d30ff51eab1eeea1e41f3ceb2f70b669ef1",
+    "consumerSurfaceOverrideSha256": "c8f9f2bb9832b0803cbbdf83993890aff7831165a4d2fcf17a144840cdfe361c",
     "usageCounts": {
-      "page": 970,
+      "page": 969,
       "external_takeover": 74,
       "exit_candidate": 15,
-      "internal_task": 108,
+      "internal_task": 109,
       "unclassified": 0
     },
     "consumerSurfaceCounts": {
-      "web_api_wrapper": 981,
+      "web_api_wrapper": 980,
       "auth_store": 8,
       "signed_ticket_delivery": 2,
       "machine_probe": 2,
-      "operator_endpoint": 106,
+      "operator_endpoint": 107,
       "none": 68
     }
   },
@@ -688,6 +688,12 @@
     {
       "method": "POST",
       "path": "/fund-movements/:movementId/confirm",
+      "usage": "internal_task",
+      "reason": "pol_13c_controlled_fund_movement_operator_command"
+    },
+    {
+      "method": "POST",
+      "path": "/fund-movements/:movementId/submit",
       "usage": "internal_task",
       "reason": "pol_13c_controlled_fund_movement_operator_command"
     },
@@ -1394,6 +1400,12 @@
     {
       "method": "POST",
       "path": "/fund-movements/:movementId/confirm",
+      "consumerSurface": "operator_endpoint",
+      "reason": "pol_13c_controlled_fund_movement_operator_command"
+    },
+    {
+      "method": "POST",
+      "path": "/fund-movements/:movementId/submit",
       "consumerSurface": "operator_endpoint",
       "reason": "pol_13c_controlled_fund_movement_operator_command"
     },

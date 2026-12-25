@@ -16926,30 +16926,6 @@
       ]
     },
     {
-      "id": "fund-movement.submit",
-      "usage": "background",
-      "routePaths": [
-        "/资金移动工作台"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/fund-movements/FundMovementPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "submitFundMovementWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "target.canResubmit"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/fund-movement.api.ts",
-          "name": "submitFundMovement"
-        }
-      ]
-    },
-    {
       "id": "fund-movement.abandon",
       "usage": "background",
       "routePaths": [
