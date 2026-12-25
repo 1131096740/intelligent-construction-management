@@ -1,3 +1,4 @@
+import { BadRequestException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { ProjectOperatingProfileService } from "./project-operating-profile.service";
 
@@ -639,5 +640,153 @@ describe("ProjectOperatingProfileService", () => {
         changeReason: ""
       })
     ]);
+  });
+
+  describe("takeoverStatus transitions and takeoverCompletedDate invariants", () => {
+    function profileUpdateHarness(current: {
+      operatingLedgerEffectiveDate?: Date | null;
+      takeoverCompletedDate?: Date | null;
+      takeoverStatus: string;
+    }) {
+      const base = {
+        id: "project-1",
+        operatingLedgerEffectiveDate: current.operatingLedgerEffectiveDate ?? null,
+        takeoverCompletedDate: current.takeoverCompletedDate ?? null,
+        takeoverStatus: current.takeoverStatus
+      };
+      const tx = {
+        user: { findUnique: jest.fn().mockResolvedValue({ id: "finance-1", isActive: true }) },
+        userPosition: { findMany: jest.fn().mockResolvedValue([]) },
+        projectMember: {
+          findMany: jest.fn().mockResolvedValue([{ positionKey: "finance_director" }])
+        },
+        position: { findMany: jest.fn().mockResolvedValue([]) },
+        project: {
+          findUnique: jest.fn().mockResolvedValue(base),
+          update: jest.fn().mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({
+            ...base,
+            ...data
+          }))
+        },
+        auditLog: { create: jest.fn() }
+      };
+      const service = new ProjectOperatingProfileService(transactionPrisma(tx) as never);
+      return { service, tx };
+    }
+
+    it.each([
+      ["preparing", "operating_with_takeover", undefined, null],
+      ["preparing", "balance_review", undefined, null],
+      ["preparing", "takeover_completed", "2026-08-12", null],
+      ["operating_with_takeover", "balance_review", undefined, null],
+      ["operating_with_takeover", "takeover_completed", "2026-08-12", null],
+      ["balance_review", "takeover_completed", "2026-08-12", null],
+      ["takeover_completed", "supplemental_review", undefined, new Date("2026-08-12T00:00:00.000Z")],
+      ["supplemental_review", "takeover_completed", undefined, new Date("2026-08-12T00:00:00.000Z")],
+      ["supplemental_review", "takeover_completed", "2026-08-20", new Date("2026-08-12T00:00:00.000Z")],
+      ["takeover_completed", "takeover_completed", "2026-08-15", new Date("2026-08-12T00:00:00.000Z")]
+    ] as const)(
+      "allows valid transition %s -> %s",
+      async (fromStatus, toStatus, inputCompletedDate, currentCompletedDate) => {
+        const { service, tx } = profileUpdateHarness({
+          takeoverStatus: fromStatus,
+          takeoverCompletedDate: currentCompletedDate
+        });
+
+        const result = await service.updateProfile("project-1", "finance-1", {
+          takeoverStatus: toStatus,
+          ...(inputCompletedDate !== undefined ? { takeoverCompletedDate: inputCompletedDate } : {})
+        });
+
+        expect(result.takeoverStatus).toBe(toStatus);
+        expect(tx.project.update).toHaveBeenCalledTimes(1);
+      }
+    );
+
+    it.each([
+      ["operating_with_takeover", "preparing"],
+      ["balance_review", "preparing"],
+      ["balance_review", "operating_with_takeover"],
+      ["takeover_completed", "preparing"],
+      ["takeover_completed", "operating_with_takeover"],
+      ["takeover_completed", "balance_review"],
+      ["supplemental_review", "preparing"],
+      ["supplemental_review", "operating_with_takeover"],
+      ["supplemental_review", "balance_review"],
+      ["preparing", "supplemental_review"],
+      ["operating_with_takeover", "supplemental_review"],
+      ["balance_review", "supplemental_review"]
+    ] as const)(
+      "rejects backward or invalid transition %s -> %s",
+      async (fromStatus, toStatus) => {
+        const { service, tx } = profileUpdateHarness({
+          takeoverStatus: fromStatus,
+          takeoverCompletedDate:
+            fromStatus === "takeover_completed" || fromStatus === "supplemental_review"
+              ? new Date("2026-08-12T00:00:00.000Z")
+              : null
+        });
+
+        const promise = service.updateProfile("project-1", "finance-1", {
+          takeoverStatus: toStatus
+        });
+        await expect(promise).rejects.toThrow(BadRequestException);
+        await expect(promise).rejects.toThrow("经营接管状态不能从");
+        expect(tx.project.update).not.toHaveBeenCalled();
+      }
+    );
+
+    it("rejects transitioning to takeover_completed without takeoverCompletedDate", async () => {
+      const { service, tx } = profileUpdateHarness({
+        takeoverStatus: "balance_review",
+        takeoverCompletedDate: null
+      });
+
+      const promise = service.updateProfile("project-1", "finance-1", {
+        takeoverStatus: "takeover_completed"
+      });
+      await expect(promise).rejects.toThrow(BadRequestException);
+      await expect(promise).rejects.toThrow("接管完成时必须填写经营接管完成日");
+      expect(tx.project.update).not.toHaveBeenCalled();
+    });
+
+    it("rejects clearing takeoverCompletedDate after takeover_completed", async () => {
+      const { service, tx } = profileUpdateHarness({
+        takeoverStatus: "takeover_completed",
+        takeoverCompletedDate: new Date("2026-08-12T00:00:00.000Z")
+      });
+
+      const promise = service.updateProfile("project-1", "finance-1", {
+        takeoverCompletedDate: null
+      });
+      await expect(promise).rejects.toThrow(BadRequestException);
+      await expect(promise).rejects.toThrow("经营接管完成后不能清空经营接管完成日");
+      expect(tx.project.update).not.toHaveBeenCalled();
+    });
+
+    it("rejects clearing takeoverCompletedDate when moving to or staying in supplemental_review", async () => {
+      const completed = profileUpdateHarness({
+        takeoverStatus: "takeover_completed",
+        takeoverCompletedDate: new Date("2026-08-12T00:00:00.000Z")
+      });
+      await expect(
+        completed.service.updateProfile("project-1", "finance-1", {
+          takeoverStatus: "supplemental_review",
+          takeoverCompletedDate: null
+        })
+      ).rejects.toThrow("经营接管完成后不能清空经营接管完成日");
+      expect(completed.tx.project.update).not.toHaveBeenCalled();
+
+      const reviewing = profileUpdateHarness({
+        takeoverStatus: "supplemental_review",
+        takeoverCompletedDate: new Date("2026-08-12T00:00:00.000Z")
+      });
+      await expect(
+        reviewing.service.updateProfile("project-1", "finance-1", {
+          takeoverCompletedDate: null
+        })
+      ).rejects.toThrow("经营接管完成后不能清空经营接管完成日");
+      expect(reviewing.tx.project.update).not.toHaveBeenCalled();
+    });
   });
 });

@@ -170,6 +170,21 @@ export class OperatingTakeoverCoordinatorService {
       const fp = fingerprint({ action: "manifest.activate", manifestId, expectedRevision: input.expectedRevision, actorIds: identity.actorIds, rows: manifest.rows.map((row) => row.mappingFingerprint) });
       const replay = await this.replay(tx, input.idempotencyKey, fp);
       if (replay) return replay;
+      const abandoned = manifest.status === "abandoned"
+        ? true
+        : Boolean(
+            await tx.operatingTakeoverCommandReceipt.findFirst({
+              where: {
+                manifestVersionId: manifest.id,
+                OR: [
+                  { action: "manifest.abandoned" },
+                  { status: "abandoned" }
+                ]
+              },
+              select: { id: true }
+            })
+          );
+      if (abandoned) throw new ConflictException("接管 manifest 已放弃，不能再激活");
       const attest = await tx.operatingTakeoverCommandReceipt.findFirst({ where: { manifestVersionId: manifest.id, action: "manifest.attest", status: "attested" }, orderBy: { createdAt: "desc" } });
       const formalRows = manifest.rows.filter((row) => row.mappingDecision === "FORMAL");
       if (formalRows.some((row) => row.coverageKind === "ROLE_SUMMARY") && !attest) throw new ConflictException("B级岗位汇总缺少独立实名 attest，禁止激活");
@@ -350,6 +365,18 @@ export class OperatingTakeoverCoordinatorService {
       const fp = fingerprint({ action: "manifest.compensate", manifestId, activationReceiptId: activation.id, expectedRevision: input.expectedRevision, actorIds: identity.actorIds });
       const replay = await this.replay(tx, input.idempotencyKey, fp);
       if (replay) return replay;
+      const existingCompensation = await tx.operatingTakeoverCommandReceipt.findFirst({
+        where: {
+          manifestVersionId: manifest.id,
+          causesReceiptId: activation.id,
+          OR: [
+            { action: "manifest.compensate" },
+            { status: "compensated" }
+          ]
+        },
+        select: { id: true }
+      });
+      if (existingCompensation) throw new ConflictException("该激活回执已完成补偿，不能重复补偿");
       const rowsById = new Map(manifest.rows.map((row) => [row.id, row]));
       const compensationResults: Array<Record<string, unknown>> = [];
       const receiptLines: StoredMapping[] = [];
