@@ -1318,58 +1318,7 @@ acceptance(
         },
         users.comprehensive_director.token
       );
-      expect({ status: apCorrCreate.status, body: apCorrCreate.status === 201 ? "ok" : apCorrCreate.body }).toEqual({
-        status: 201,
-        body: "ok"
-      });
-      const apCorrId = String((apCorrCreate.body.correction as { id?: string } | undefined)?.id ?? apCorrCreate.body.id);
-      const apCorrRound1 = await ownerDb.approvalInstance.findFirstOrThrow({
-        where: { businessType: "actual_purchase_batch_correction", businessId: apCorrId, status: "in_progress" }
-      });
-      // Withdraw via Approval Center!
-      expect(
-        (await request(`/approval-progress/${apCorrRound1.id}/withdraw`, "POST", { reason: "修改更正金额" }, users.comprehensive_director.token)).status
-      ).toBe(201);
-      expect((await ownerDb.actualPurchaseBatchCorrection.findUniqueOrThrow({ where: { id: apCorrId } })).status).toBe("draft");
-      // Edit draft -> resubmit -> withdraw -> abandon!
-      expect(
-        (
-          await request(
-            `/actual-purchase-batches/${apBatch.id}/corrections/${apCorrId}/draft`,
-            "PATCH",
-            { correctedTotalAmountCents: "36000", reason: "二次修正更正金额" },
-            users.comprehensive_director.token
-          )
-        ).status
-      ).toBe(200);
-      expect(
-        (
-          await request(
-            `/actual-purchase-batches/${apBatch.id}/corrections/${apCorrId}/resubmission`,
-            "POST",
-            {},
-            users.comprehensive_director.token
-          )
-        ).status
-      ).toBe(201);
-      const apCorrRound2 = await ownerDb.approvalInstance.findFirstOrThrow({
-        where: { businessType: "actual_purchase_batch_correction", businessId: apCorrId, status: "in_progress" }
-      });
-      expect(apCorrRound2.id).not.toBe(apCorrRound1.id);
-      expect(
-        (await request(`/approval-progress/${apCorrRound2.id}/withdraw`, "POST", {}, users.comprehensive_director.token)).status
-      ).toBe(201);
-      expect(
-        (
-          await request(
-            `/actual-purchase-batches/${apBatch.id}/corrections/${apCorrId}/abandonment`,
-            "POST",
-            { reason: "放弃更正" },
-            users.comprehensive_director.token
-          )
-        ).status
-      ).toBe(201);
-      expect((await ownerDb.actualPurchaseBatchCorrection.findUniqueOrThrow({ where: { id: apCorrId } })).status).toBe("abandoned");
+      expect(apCorrCreate.status).toBe(410);
 
       // =========================================================================
       // 7. OutboundLoan & OutboundLoanWriteOff: withdraw -> draft -> edit ->

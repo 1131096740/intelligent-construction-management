@@ -251,12 +251,8 @@ describe("independentPendingWorkItems", () => {
       actionGroup: "review",
       canHandle: true
     });
-    expect(byId.get("fund-movement:fm-ok")).toMatchObject({
-      businessType: "fund_movement",
-      actionGroup: "review",
-      canHandle: true
-    });
-    // SoD: creator/submitter cannot confirm their own FundMovement
+    // Retired fund_movement read-only ledger must not project into pendingApproval
+    expect(byId.has("fund-movement:fm-ok")).toBe(false);
     expect(byId.has("fund-movement:fm-self-sod")).toBe(false);
   });
 
@@ -388,7 +384,7 @@ describe("independentPendingWorkItems", () => {
       },
       clearingEvent: {
         findMany: jest.fn().mockResolvedValue([
-          { id: "ce-1", kind: "withhold", workflowStatus: "submitted", currentVersionNo: 1, createdByUserId: "u-staff", updatedAt: T1, clearingCase: { projectId: "p-1", category: "wage" }, versions: [{ versionNo: 1, amountCents: 44000n, workflowStatus: "submitted", createdByUserId: "u-staff" }] }
+          { id: "ce-1", clearingCaseId: "cc-1", kind: "withhold", workflowStatus: "submitted", currentVersionNo: 1, createdByUserId: "u-staff", updatedAt: T1, clearingCase: { projectId: "p-1", category: "wage" }, versions: [{ versionNo: 1, amountCents: 44000n, workflowStatus: "submitted", createdByUserId: "u-staff" }] }
         ])
       },
       affiliateClearingAuthorityVersion: {
@@ -566,17 +562,40 @@ describe("independentPendingWorkItems", () => {
       "contract_takeover_correction",
       "operating_takeover_batch",
       "company_history_expense_batch",
-      "spot_procurement_receipt",
       "spot_procurement_abnormal_termination",
-      "no_invoice_confirmation",
-      "invoice_exception_confirmation",
-      "contract_business_template",
-      "contract_layout_template",
-      "standard_clause",
-      "settlement_template"
+      "contract_layout_template"
     ]) {
       expect(businessTypes.has(expectedType)).toBe(true);
     }
+    for (const retiredType of [
+      "fund_movement",
+      "spot_procurement_receipt",
+      "no_invoice_confirmation",
+      "invoice_exception_confirmation",
+      "contract_business_template",
+      "standard_clause",
+      "settlement_template"
+    ]) {
+      expect(businessTypes.has(retiredType)).toBe(false);
+    }
+    expect(allItems.find((i) => i.businessType === "contract_layout_template")?.targetPath).toBe(
+      "/合同模板库/版式/lt-1/维护"
+    );
+    expect(allItems.find((i) => i.businessType === "company_history_expense_batch")?.targetPath).toBe(
+      "/历史费用核实入账?recordId=cheb-1"
+    );
+    expect(allItems.find((i) => i.businessType === "clearing_event")?.targetPath).toBe(
+      "/清分工作台?recordId=cc-1"
+    );
+    expect(allItems.find((i) => i.businessType === "affiliate_clearing_authority")?.targetPath).toBe(
+      "/清分工作台?recordId=acav-1"
+    );
+    expect(allItems.find((i) => i.businessType === "necessary_expense_reserve")?.targetPath).toBe(
+      "/必要费用准备?projectId=p-1&recordId=ner-1"
+    );
+    expect(allItems.find((i) => i.businessType === "project_fund_dispute")?.targetPath).toBe(
+      "/一般争议资金?projectId=p-1&recordId=pfd-1"
+    );
     expect(allItems.every((i) => i.canHandle === true && Boolean(i.applicantName))).toBe(true);
     expect(allItems.some((i) => i.id.includes("uff-rev"))).toBe(false);
     expect(

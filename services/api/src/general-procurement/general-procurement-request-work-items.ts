@@ -173,12 +173,16 @@ export async function generalRequestWorkItems(tx: Prisma.TransactionClient, visi
         if (!identity || (mode === "delegated" && !identity.delegationId)) continue;
         const name = formatApprovalNodeName(round.frozenNodes[index]);
         updatedAtById.set(row.id, row.updatedAt.getTime());
+        const itemId = `general-request-duty:${round.id}:${index}`;
         result.push({
           ...common,
           ...handlerFields,
-          id: `general-request-duty:${round.id}:${index}`,
+          id: itemId,
           type: "approval",
           actionGroup: "approval",
+          businessStatus: round.status,
+          nodeIndex: index,
+          dutyStepKey: `${itemId}:${round.status}`,
           currentNode: name,
           nextAction: `办理${name}审批`,
           tone: "warning",

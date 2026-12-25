@@ -153,7 +153,9 @@ export async function principalReturnWorkItems(
         const review = await resolvePrincipalReturnReviewIdentity(tx, actorId, row.projectId, round.id, index, node);
         if (!review || (row.createdByUserId === actorId && review.identity.viaAssignment) ||
             (mode === "delegated" && !review.identity.viaAssignment)) continue;
-        items.push({ ...approval, ...handlerFields, id: `principal-return-review:${round.id}:${index}`, actionGroup: "approval",
+        const itemId = `principal-return-review:${round.id}:${index}`;
+        items.push({ ...approval, ...handlerFields, id: itemId, actionGroup: "approval",
+          businessStatus: round.status, nodeIndex: index, dutyStepKey: `${itemId}:${round.status}`,
           currentNode: formatApprovalNodeName(node), nextAction: "处理当前审批", tone: "warning", canHandle: true });
       }
     }

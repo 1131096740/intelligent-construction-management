@@ -104,9 +104,20 @@ export class MeController {
   }
 
   @Get("work-items")
-  workItems(@CurrentUser() user: AuthenticatedUser, @Headers("x-work-item-notices") reminders?: string) {
-    if (reminders === undefined) return this.me.getWorkItems(user.id);
+  workItems(
+    @CurrentUser() user: AuthenticatedUser,
+    @Headers("x-work-item-notices") reminders?: string,
+    @Query("fresh") fresh?: string
+  ) {
+    const bypassCache = fresh === "1";
+    if (reminders === undefined) {
+      return bypassCache
+        ? this.me.getWorkItems(user.id, { fresh: true })
+        : this.me.getWorkItems(user.id);
+    }
     if (!/^\d{1,10}$/.test(reminders)) throw new BadRequestException("待办列表位置无效，请刷新");
-    return this.me.getWorkItemNotices(user.id, Number(reminders));
+    return bypassCache
+      ? this.me.getWorkItemNotices(user.id, Number(reminders), { fresh: true })
+      : this.me.getWorkItemNotices(user.id, Number(reminders));
   }
 }

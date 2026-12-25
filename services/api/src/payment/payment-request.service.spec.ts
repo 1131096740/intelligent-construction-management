@@ -6728,6 +6728,116 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
     expect(tx.auditLog.create).not.toHaveBeenCalled();
   });
 
+  it("returns 409 conflict (not 403) when a serial approver submits stale expectedNodeIndex after flow moved to next node (B-3)", async () => {
+    const paymentUpdatedAt = new Date(paymentReviewCoordinates.expectedPaymentUpdatedAt);
+    const approvalUpdatedAt = new Date(paymentReviewCoordinates.expectedApprovalUpdatedAt);
+    const approval = {
+      id: "approval-instance-1",
+      currentNodeIndex: 1,
+      frozenNodes: [
+        { name: "项目经理", mode: "any", roleKeys: ["project_manager"], approvedRoleKeys: ["project_manager"] },
+        { name: "财务主管", mode: "any", roleKeys: ["finance_director"], approvedRoleKeys: [] }
+      ],
+      applicantUserId: "applicant-1",
+      updatedAt: approvalUpdatedAt
+    };
+    const tx = {
+      user: { findUnique: jest.fn(async ({ where }: { where: { id: string } }) => ({ id: where.id, name: "项目经理甲", isActive: true })) },
+      paymentRequest: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: "payment-1",
+          code: "FK-2026-012",
+          projectId: "project-1",
+          status: "approval_pending",
+          requestedAmountCents: 50_000n,
+          approvedAmountCents: null,
+          updatedAt: paymentUpdatedAt
+        }),
+        update: jest.fn()
+      },
+      approvalInstance: {
+        findFirst: jest.fn().mockResolvedValue(approval),
+        findMany: jest.fn().mockResolvedValue([approval]),
+        update: jest.fn()
+      },
+      approvalActionLog: { create: jest.fn() },
+      auditLog: { create: jest.fn() },
+      ...approvalRoleTables("project_manager"),
+      ...financingUsageUpdates()
+    };
+    attachApprovalSignatureFixture(tx);
+    const prisma = { $transaction: jest.fn(async (callback) => callback(tx)) };
+    const paymentService = new PaymentRequestService(new PaymentAmountService(), prisma as never);
+
+    const error = await paymentService
+      .reviewApproval("FK-2026-012", "pm-1", {
+        ...paymentReviewCoordinates,
+        expectedNodeIndex: 0,
+        decision: "approve"
+      })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(ConflictException);
+    expect((error as ConflictException).getStatus()).toBe(409);
+    expect(tx.paymentRequest.update).not.toHaveBeenCalled();
+    expect(tx.approvalInstance.update).not.toHaveBeenCalled();
+  });
+
+  it("returns 409 conflict (not 403) when a parallel payment approver submits an already-completed duty (B-3)", async () => {
+    const paymentUpdatedAt = new Date(paymentReviewCoordinates.expectedPaymentUpdatedAt);
+    const approvalUpdatedAt = new Date(paymentReviewCoordinates.expectedApprovalUpdatedAt);
+    const approval = {
+      id: "approval-instance-1",
+      currentNodeIndex: 0,
+      frozenNodes: [
+        { name: "综合部主管", mode: "any", roleKeys: ["comprehensive_director"], approvedRoleKeys: [], ordinaryPaymentParallel: true, protocolVersion: 1, executionMode: "parallel" },
+        { name: "董事长/总经理", mode: "any", roleKeys: ["chairman", "general_manager"], approvedRoleKeys: ["chairman"], ordinaryPaymentParallel: true, protocolVersion: 1, executionMode: "parallel" }
+      ],
+      applicantUserId: "applicant-1",
+      updatedAt: approvalUpdatedAt
+    };
+    const tx = {
+      user: { findUnique: jest.fn(async ({ where }: { where: { id: string } }) => ({ id: where.id, name: "总经理甲", isActive: true })) },
+      paymentRequest: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: "payment-1",
+          code: "FK-2026-012",
+          projectId: "project-1",
+          status: "approval_pending",
+          requestedAmountCents: 50_000n,
+          approvedAmountCents: null,
+          updatedAt: paymentUpdatedAt
+        }),
+        update: jest.fn()
+      },
+      approvalInstance: {
+        findFirst: jest.fn().mockResolvedValue(approval),
+        findMany: jest.fn().mockResolvedValue([approval]),
+        update: jest.fn()
+      },
+      approvalActionLog: { create: jest.fn() },
+      auditLog: { create: jest.fn() },
+      ...approvalRoleTables("general_manager"),
+      ...financingUsageUpdates()
+    };
+    attachApprovalSignatureFixture(tx);
+    const prisma = { $transaction: jest.fn(async (callback) => callback(tx)) };
+    const paymentService = new PaymentRequestService(new PaymentAmountService(), prisma as never);
+
+    const error = await paymentService
+      .reviewApproval("FK-2026-012", "gm-1", {
+        ...paymentReviewCoordinates,
+        expectedNodeIndex: 1,
+        decision: "approve"
+      })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(ConflictException);
+    expect((error as ConflictException).getStatus()).toBe(409);
+    expect(tx.paymentRequest.update).not.toHaveBeenCalled();
+    expect(tx.approvalInstance.update).not.toHaveBeenCalled();
+  });
+
   it("rejects approved amount above requested amount", async () => {
     const tx = {
       paymentRequest: {

@@ -654,8 +654,84 @@ export async function reviewApproval(
       throw new ConflictException("付款审批职责版本无法识别，请核对原审批记录");
     }
     const nodeIndex = parallel ? input.expectedNodeIndex : instance.currentNodeIndex;
+    const expectedNode =
+      Number.isInteger(input.expectedNodeIndex) && input.expectedNodeIndex >= 0
+        ? nodes[input.expectedNodeIndex]
+        : undefined;
+    const parallelDutyInactive =
+      parallel &&
+      !activeApprovalNodeIndexes(instance.frozenNodes, instance.currentNodeIndex).includes(nodeIndex);
+    const currentNode = nodes[nodeIndex];
+
+    if (!currentNode && !parallelDutyInactive) {
+      throw new ConflictException("当前付款审批节点异常，请刷新后重试");
+    }
+
+    const actorRoleScopes = parallel ? await loadActorRoleScopes(tx, actorUserId, payment.projectId) : undefined;
+    const actorRoleKeys = actorRoleScopes
+      ? resolveEffectiveRoleKeys(actorRoleScopes.globalRoleKeys, actorRoleScopes.projectRoleKeys)
+      : await loadActorRoleKeys(tx, actorUserId, payment.projectId);
+    const delegationPrincipals =
+      parallel && !parallelDutyInactive
+        ? await loadOrdinaryPaymentDelegationPrincipals(
+            tx,
+            instance.frozenNodes,
+            actorUserId,
+            payment.projectId,
+            (id) => loadActorRoleScopes(tx, id, payment.projectId),
+            { dutyIndex: nodeIndex, lock: true }
+          )
+        : undefined;
+    const directIdentity = { actorUserId, actorRoleKeys, actorRoleScopes, delegationPrincipals };
+    let activeDelegatorsCache:
+      | Array<{
+          userId: string;
+          roleKeys: RoleKey[];
+          roleScopes: Awaited<ReturnType<typeof loadActorRoleScopes>> | undefined;
+        }>
+      | undefined;
+    const loadActiveDelegators = async () => {
+      if (!activeDelegatorsCache) {
+        const delegatorIds = deps.delegations
+          ? await deps.delegations.activeDelegatorIds(tx, actorUserId)
+          : await activeApprovalDelegatorIds(tx, actorUserId);
+        activeDelegatorsCache = await Promise.all(
+          delegatorIds.map(async (userId) => {
+            const roleScopes = parallel
+              ? await loadActorRoleScopes(tx, userId, payment.projectId)
+              : undefined;
+            const roleKeys = roleScopes
+              ? resolveEffectiveRoleKeys(roleScopes.globalRoleKeys, roleScopes.projectRoleKeys)
+              : await loadActorRoleKeys(tx, userId, payment.projectId);
+            return { userId, roleKeys, roleScopes };
+          })
+        );
+      }
+      return activeDelegatorsCache;
+    };
+    const resolveSerialIdentity = async (targetNode: PaymentApprovalNode) => {
+      let resolved = resolveApprovalReviewIdentity({ node: targetNode, ...directIdentity });
+      if (!resolved) {
+        resolved = resolveApprovalReviewIdentity({
+          node: targetNode,
+          ...directIdentity,
+          activeDelegators: await loadActiveDelegators()
+        });
+      }
+      return resolved;
+    };
+
     if (parallel) {
-      if (!activeApprovalNodeIndexes(instance.frozenNodes, instance.currentNodeIndex).includes(nodeIndex)) {
+      if (parallelDutyInactive) {
+        if (currentNode) {
+          const inactiveCandidate = await resolveSerialIdentity({
+            ...currentNode,
+            approvedRoleKeys: []
+          });
+          if (inactiveCandidate && canPerform("payment.approve", [inactiveCandidate.approvedRoleKey])) {
+            throw new ConflictException("该付款审批职责已办理或不在当前轮次，请刷新页面后重试");
+          }
+        }
         throw new ForbiddenException("该付款审批职责已办理或不在当前轮次");
       }
       if (input.decision === "reject_previous" || input.decision === "return_to_previous") {
@@ -664,42 +740,40 @@ export async function reviewApproval(
       if (input.approvedAmountCents !== undefined) {
         throw new BadRequestException("付款审批中不能修改金额，请退回原申请人修改后重提");
       }
+    } else if (input.expectedNodeIndex !== instance.currentNodeIndex && expectedNode) {
+      const expectedIdentity = await resolveSerialIdentity({
+        ...expectedNode,
+        approvedRoleKeys: []
+      });
+      if (expectedIdentity) {
+        throw new ConflictException("付款审批坐标已变化，请刷新页面后重试");
+      }
     }
-    const currentNode = nodes[nodeIndex];
 
-    if (!currentNode) {
-      throw new ConflictException("当前付款审批节点异常，请刷新后重试");
-    }
-
-    const actorRoleScopes = parallel ? await loadActorRoleScopes(tx, actorUserId, payment.projectId) : undefined;
-    const actorRoleKeys = actorRoleScopes
-      ? resolveEffectiveRoleKeys(actorRoleScopes.globalRoleKeys, actorRoleScopes.projectRoleKeys)
-      : await loadActorRoleKeys(tx, actorUserId, payment.projectId);
-    const identityNode = input.decision === "approve"
-      ? currentNode
-      : { ...currentNode, approvedRoleKeys: [] };
-    const delegationPrincipals = parallel
-      ? await loadOrdinaryPaymentDelegationPrincipals(tx, instance.frozenNodes, actorUserId, payment.projectId,
-        id => loadActorRoleScopes(tx, id, payment.projectId), { dutyIndex: nodeIndex, lock: true })
+    const identityIgnoringApproved = parallel
+      ? undefined
+      : await resolveSerialIdentity({ ...currentNode, approvedRoleKeys: [] });
+    let identity = parallel
+      ? resolveOrdinaryPaymentDuty(instance.frozenNodes, nodeIndex, directIdentity)
       : undefined;
-    const directIdentity = { actorUserId, actorRoleKeys, actorRoleScopes, delegationPrincipals };
-    let identity = parallel ? resolveOrdinaryPaymentDuty(instance.frozenNodes, nodeIndex, directIdentity)
-      : resolveApprovalReviewIdentity({ node: identityNode, ...directIdentity });
-    if (!identity) {
-      const delegatorIds = deps.delegations
-        ? await deps.delegations.activeDelegatorIds(tx, actorUserId)
-        : await activeApprovalDelegatorIds(tx, actorUserId);
-      const activeDelegators = await Promise.all(delegatorIds.map(async userId => {
-        const roleScopes = parallel ? await loadActorRoleScopes(tx, userId, payment.projectId) : undefined;
-        const roleKeys = roleScopes ? resolveEffectiveRoleKeys(roleScopes.globalRoleKeys, roleScopes.projectRoleKeys)
-          : await loadActorRoleKeys(tx, userId, payment.projectId);
-        return { userId, roleKeys, roleScopes };
-      }));
-      identity = parallel ? resolveOrdinaryPaymentDuty(instance.frozenNodes, nodeIndex, { ...directIdentity, activeDelegators })
-        : resolveApprovalReviewIdentity({ node: identityNode, ...directIdentity, activeDelegators });
+    if (parallel && !identity) {
+      identity = resolveOrdinaryPaymentDuty(instance.frozenNodes, nodeIndex, {
+        ...directIdentity,
+        activeDelegators: await loadActiveDelegators()
+      });
+    }
+    if (parallel ? !identity : !identityIgnoringApproved) {
+      throw new ForbiddenException(`当前账号不能处理“${currentNode.name}”付款审批节点`);
+    }
+
+    if (!parallel) {
+      identity =
+        input.decision === "approve"
+          ? await resolveSerialIdentity(currentNode)
+          : identityIgnoringApproved;
     }
     if (!identity) {
-      throw new ForbiddenException(`当前账号不能处理“${currentNode.name}”付款审批节点`);
+      throw new ConflictException("付款审批坐标已变化，请刷新页面后重试");
     }
     const approvedRoleKey = identity.approvedRoleKey;
     const delegationMetadata = "ordinaryPaymentDelegationActionId" in identity &&

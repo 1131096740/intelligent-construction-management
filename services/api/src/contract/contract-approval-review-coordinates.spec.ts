@@ -223,4 +223,63 @@ describe("Contract approval review coordinates", () => {
     expect(tx.approvalActionLog.create).not.toHaveBeenCalled();
     expect(audit.record).not.toHaveBeenCalled();
   });
+
+  it("returns 409 conflict (not 403) when a legitimate approver races an already-approved node (B-3)", async () => {
+    const { audit, service, tx } = reviewFixture(1, {}, "contract_director");
+    const approvedNodeInstance = {
+      id: "approval-instance-1",
+      applicantUserId: "applicant-1",
+      currentNodeIndex: 1,
+      frozenNodes: [
+        {
+          name: "合同部主管",
+          mode: "any",
+          roleKeys: ["contract_director"],
+          approvedRoleKeys: ["contract_director"]
+        },
+        {
+          name: "董事长/总经理",
+          mode: "any",
+          roleKeys: ["chairman", "general_manager"]
+        }
+      ],
+      status: "in_progress",
+      updatedAt: new Date("2026-08-02T01:00:05.000Z")
+    };
+    tx.approvalInstance.findFirst.mockResolvedValue(approvedNodeInstance);
+    tx.approvalInstance.findMany.mockResolvedValue([approvedNodeInstance]);
+
+    await expect(service.reviewApproval("contract-version-1", "reviewer-1", {
+      decision: "approve",
+      ...REVIEW_COORDINATES
+    } as never)).rejects.toMatchObject({
+      status: 409,
+      response: { code: "CONTRACT_APPROVAL_REVIEW_CONFLICT" }
+    });
+
+    expect(tx.contractVersion.update).not.toHaveBeenCalled();
+    expect(tx.approvalInstance.update).not.toHaveBeenCalled();
+    expect(audit.record).not.toHaveBeenCalled();
+  });
+
+  it("throws NestJS NotFoundException (404) and BadRequestException (400) instead of raw Error (B-3)", async () => {
+    const { service, tx } = reviewFixture();
+    tx.contractVersion.findUnique.mockResolvedValueOnce(null);
+
+    await expect(service.reviewApproval("missing-version", "reviewer-1", {
+      decision: "approve",
+      ...REVIEW_COORDINATES
+    } as never)).rejects.toMatchObject({
+      status: 404,
+      message: "未找到合同版本，请刷新合同台账后重试"
+    });
+
+    await expect(service.reviewApproval("contract-version-1", "reviewer-1", {
+      decision: "unsupported_decision",
+      ...REVIEW_COORDINATES
+    } as never)).rejects.toMatchObject({
+      status: 400,
+      message: "不支持的合同审批处理方式，请刷新页面后重试"
+    });
+  });
 });

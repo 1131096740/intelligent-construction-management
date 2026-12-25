@@ -62,7 +62,11 @@ describe("principal return work items", () => {
     }, roles: ["finance_director"] });
     payableScopes.mockRejectedValue(new Error("Payment runtime preparation is unavailable"));
     await expect(principalReturnWorkItems(prisma, "finance", "pending")).resolves.toMatchObject([
-      { id: "principal-return-review:round:0" },
+      {
+        id: "principal-return-review:round:0",
+        nodeIndex: 0,
+        dutyStepKey: "principal-return-review:round:0:approval_pending"
+      },
     ]);
     expect(payableScopes).not.toHaveBeenCalled();
     expect(tx.registeredPrincipalReturnApplication.findMany).toHaveBeenCalledTimes(1);
