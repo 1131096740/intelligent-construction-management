@@ -72,7 +72,11 @@ describe("ProjectCloseProfitService", () => {
           preparedByUserId: "finance-user",
           preparedAt: new Date("2026-09-18T08:00:00.000Z"),
           submittedByUserId: "finance-user",
-          submittedAt: new Date("2026-09-18T08:00:00.000Z")
+          submittedAt: new Date("2026-09-18T08:00:00.000Z"),
+          status: "submitted",
+          withdrawnAt: null,
+          withdrawnByUserId: null,
+          withdrawReason: null
         },
         {
           id: "stale-distribution-submission",
@@ -94,7 +98,11 @@ describe("ProjectCloseProfitService", () => {
           preparedByUserId: "finance-user",
           preparedAt: new Date("2026-09-18T08:00:00.000Z"),
           submittedByUserId: "finance-user",
-          submittedAt: new Date("2026-09-18T08:00:00.000Z")
+          submittedAt: new Date("2026-09-18T08:00:00.000Z"),
+          status: "submitted",
+          withdrawnAt: null,
+          withdrawnByUserId: null,
+          withdrawReason: null
         }
       ]) },
       projectParticipatingCompany: { findMany: jest.fn().mockResolvedValue([]) },
@@ -718,7 +726,11 @@ describe("ProjectCloseProfitService", () => {
       preparedByUserId: "finance-user",
       preparedAt: readAt,
       submittedByUserId: "finance-user",
-      submittedAt: readAt
+      submittedAt: readAt,
+      status: "submitted",
+      withdrawnAt: null,
+      withdrawnByUserId: null,
+      withdrawReason: null
     };
     tx.projectCloseDecisionSubmission.create.mockResolvedValue(submission);
     tx.projectCloseDecisionSubmission.findUnique.mockResolvedValue(submission);
@@ -875,7 +887,11 @@ describe("ProjectCloseProfitService", () => {
       preparedByUserId: "finance-user",
       preparedAt: readAt,
       submittedByUserId: "finance-user",
-      submittedAt: readAt
+      submittedAt: readAt,
+      status: "submitted",
+      withdrawnAt: null,
+      withdrawnByUserId: null,
+      withdrawReason: null
     });
     const service = new ProjectCloseProfitService(
       { $transaction: jest.fn(async (work: (client: typeof tx) => Promise<unknown>) => work(tx)) } as never,
@@ -1510,7 +1526,11 @@ function distributionTx(readAt: Date) {
         preparedByUserId: "finance-user",
         preparedAt: readAt,
         submittedByUserId: "finance-user",
-        submittedAt: readAt
+        submittedAt: readAt,
+        status: "submitted",
+        withdrawnAt: null,
+        withdrawnByUserId: null,
+        withdrawReason: null
       }),
       create: jest.fn()
     },
@@ -1747,6 +1767,10 @@ describe("Issue #758 ProjectCloseProfit pre-auth & idempotency binding", () => {
           projectId: "project-1",
           decisionKind: "final_profit",
           revision: 1,
+          status: "submitted",
+          withdrawnAt: null,
+          withdrawnByUserId: null,
+          withdrawReason: null,
           projectionFingerprint: "projection-fingerprint",
           prerequisiteStageVersionIds: ["stage-1", "stage-2", "stage-3", "stage-4"],
           proposalSnapshot: { finalProfitCents: "6000" },
