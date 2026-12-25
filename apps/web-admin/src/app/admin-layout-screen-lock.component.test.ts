@@ -518,4 +518,61 @@ describe("AdminLayout real screen lock & cross-tab enforcement", () => {
     await flush();
     expect(hasRouterView(user2Root)).toBe(true);
   });
+
+  it("enforces real screen lock on session_expired (unmounts router-view) and preserves active 2FA flow across mode updates", async () => {
+    const storage = memoryStorage();
+    installFakeWindow(storage);
+    const auth = seedAuthenticatedUser("user-1");
+
+    const root = mountLayout();
+    await flush();
+    expect(hasRouterView(root)).toBe(true);
+
+    // 401 session expiry triggers real screen lock: business DOM must unmount (security #759)
+    auth.markSessionExpired();
+    await flush();
+
+    expect(hasRouterView(root)).toBe(false);
+    expect(allText(root)).not.toContain("机密财务视图内容");
+    expect(allText(root)).toContain("登录状态已过期，请验证密码继续");
+    expect(allText(root)).toContain("当前页面业务视图已隐藏");
+
+    // Trigger 2FA challenge during session_expired recovery
+    vi.spyOn(auth, "login").mockRejectedValueOnce(
+      new authStoreModule.TwoFactorChallengeError("challenge-layout-2fa", "138****8000", 60)
+    );
+    const verify2faSpy = vi.spyOn(auth, "verifyTwoFactorLogin").mockImplementation(async () => {
+      auth.accessToken = "recovered-token-2fa";
+      auth.sessionExpired = false;
+      return auth.user!;
+    });
+
+    (findInput(root, "请输入当前账号密码").props["onUpdate:modelValue"] as (val: string) => void)("ValidPass@123");
+    (walk(root).find((node) => node.tag === "form")!.props.onSubmit as (e: { preventDefault(): void }) => void)({ preventDefault() {} });
+    await flush();
+
+    expect(allText(root)).toContain("138****8000");
+    (findInput(root, "请输入 6 位数字验证码").props["onUpdate:modelValue"] as (val: string) => void)("123456");
+    await nextTick();
+
+    // Cross-tab lock message arriving during 2FA must not wipe the active 2FA challenge
+    screenLockStateModule.broadcastScreenLockMessage({
+      type: "lock",
+      userId: "user-1",
+      reason: "manual",
+      lockedAt: Date.now()
+    });
+    await flush();
+
+    expect(hasRouterView(root)).toBe(false);
+    expect(findInput(root, "请输入 6 位数字验证码").props.modelValue).toBe("123456");
+
+    // Completing 2FA unlocks and remounts router-view
+    (walk(root).find((node) => node.tag === "form")!.props.onSubmit as (e: { preventDefault(): void }) => void)({ preventDefault() {} });
+    await flush();
+
+    expect(verify2faSpy).toHaveBeenCalledWith("challenge-layout-2fa", "123456");
+    expect(hasRouterView(root)).toBe(true);
+    expect(allText(root)).toContain("机密财务视图内容");
+  });
 });
