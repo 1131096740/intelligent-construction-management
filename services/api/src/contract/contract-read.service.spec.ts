@@ -5656,5 +5656,417 @@ describe("ContractReadService", () => {
       expect(detail.availableActions.some((a) => a.key === "remind_approval")).toBe(false);
       expect(detail.disabledReasons).toEqual([]);
     });
+
+    it("blocks upward contracts (V2 upward, #682 Option A, and v2 changed historical upward via takeover root fallback) from both payment and settlement in listCreateOptions and excludes bridged supplement carriers", async () => {
+      const now = new Date("2026-12-25T10:00:00.000Z");
+      const optionAUpwardDraft = {
+        historicalTakeover: true,
+        relationship: "upward",
+        simpleTakeover: { entry: "simple_takeover" },
+        historicalUpwardAuthority: {
+          companyEntityId: "company-1",
+          companyEntityVersionId: "company-v1",
+          companyName: "我方参与公司",
+          affiliate: {
+            assignmentId: "aff-1",
+            businessPartyVersionId: "bp-v1",
+            name: "施工企业甲"
+          }
+        }
+      };
+      const contracts = [
+        {
+          id: "c-v2-upward",
+          projectId: "p-1",
+          code: "HT-DS-V2",
+          temporaryCode: null,
+          name: "原生对上合同",
+          counterparty: "施工企业甲",
+          contractTypeKey: "professional_subcontract",
+          source: "system",
+          voidedAt: null,
+          updatedAt: now
+        },
+        {
+          id: "c-opt-a",
+          projectId: "p-1",
+          code: "HT-DS-OPTA",
+          temporaryCode: null,
+          name: "历史接管对上 Option A",
+          counterparty: "我方参与公司",
+          contractTypeKey: "professional_subcontract",
+          source: "historical_takeover",
+          voidedAt: null,
+          updatedAt: now
+        },
+        {
+          id: "c-hist-v2",
+          projectId: "p-1",
+          code: "HT-DS-HIST-V2",
+          temporaryCode: null,
+          name: "历史接管对上变更v2",
+          counterparty: "我方参与公司",
+          contractTypeKey: "professional_subcontract",
+          source: "historical_takeover",
+          voidedAt: null,
+          updatedAt: now
+        },
+        {
+          id: "c-bridged-carrier",
+          projectId: "p-1",
+          code: "HT-SUPP-CARRIER",
+          temporaryCode: null,
+          name: "已归并补充协议载体壳合同",
+          counterparty: "供应商乙",
+          contractTypeKey: "change_supplement",
+          source: "system",
+          voidedAt: null,
+          updatedAt: now
+        },
+        {
+          id: "c-downstream",
+          projectId: "p-1",
+          code: "HT-DOWN-1",
+          temporaryCode: null,
+          name: "正常下游采购合同",
+          counterparty: "供应商丙",
+          contractTypeKey: "material_purchase",
+          source: "system",
+          voidedAt: null,
+          updatedAt: now
+        }
+      ];
+
+      const versions = [
+        {
+          id: "v-v2-upward",
+          contractId: "c-v2-upward",
+          versionNo: 1,
+          status: "effective",
+          amountCents: 100_000n,
+          signingSubjectType: "upward",
+          settlementMode: "settlement_required",
+          draftData: null
+        },
+        {
+          id: "v-opt-a-1",
+          contractId: "c-opt-a",
+          versionNo: 1,
+          status: "effective",
+          amountCents: 200_000n,
+          signingSubjectType: "our_company",
+          settlementMode: "settlement_required",
+          draftData: optionAUpwardDraft
+        },
+        // v2 effective version whose draftData was stripped of upward markers by legacy change flow
+        {
+          id: "v-hist-v2-2",
+          contractId: "c-hist-v2",
+          versionNo: 2,
+          status: "effective",
+          amountCents: 300_000n,
+          signingSubjectType: "our_company",
+          settlementMode: "settlement_required",
+          draftData: { changeReason: "补充工程量" }
+        },
+        {
+          id: "v-hist-v2-1",
+          contractId: "c-hist-v2",
+          versionNo: 1,
+          status: "superseded",
+          amountCents: 250_000n,
+          signingSubjectType: "our_company",
+          settlementMode: "settlement_required",
+          draftData: optionAUpwardDraft
+        },
+        {
+          id: "v-bridged-1",
+          contractId: "c-bridged-carrier",
+          versionNo: 1,
+          status: "effective",
+          amountCents: 50_000n,
+          signingSubjectType: "our_company",
+          settlementMode: "settlement_required",
+          draftData: {
+            simpleOriginalContractConvergence: {
+              originalContractId: "c-downstream",
+              originalVersionId: "v-downstream-1",
+              signedChangeId: "sc-1"
+            }
+          }
+        },
+        {
+          id: "v-downstream-1",
+          contractId: "c-downstream",
+          versionNo: 1,
+          status: "effective",
+          amountCents: 500_000n,
+          signingSubjectType: "our_company",
+          settlementMode: "settlement_required",
+          draftData: null
+        }
+      ];
+
+      const takeovers = [
+        {
+          contractId: "c-opt-a",
+          contractVersionId: "v-opt-a-1",
+          takeoverLevel: "A",
+          takeoverStatus: "confirmed",
+          historicalBalanceConfirmedAt: now,
+          balanceSourceSummary: "财务已核对"
+        },
+        {
+          contractId: "c-hist-v2",
+          contractVersionId: "v-hist-v2-1",
+          takeoverLevel: "A",
+          takeoverStatus: "confirmed",
+          historicalBalanceConfirmedAt: now,
+          balanceSourceSummary: "财务已核对"
+        }
+      ];
+
+      const prisma = {
+        contract: { findMany: jest.fn().mockResolvedValue(contracts) },
+        contractVersion: {
+          findMany: jest.fn(async (args?: { where?: { id?: { in?: string[] } } }) => {
+            if (args?.where?.id?.in) {
+              return versions.filter((v) => args.where!.id!.in!.includes(v.id));
+            }
+            return versions;
+          })
+        },
+        contractTakeover: { findMany: jest.fn().mockResolvedValue(takeovers) },
+        settlement: { findMany: jest.fn().mockResolvedValue([]) },
+        paymentRequest: { findMany: jest.fn().mockResolvedValue([]) }
+      };
+
+      const options = await new ContractReadService(prisma as never).listCreateOptions("p-1");
+
+      // Bridged supplement carrier shell contract must be completely excluded
+      expect(options.find((o) => o.contractId === "c-bridged-carrier")).toBeUndefined();
+      expect(options.map((o) => o.contractId)).toEqual([
+        "c-v2-upward",
+        "c-opt-a",
+        "c-hist-v2",
+        "c-downstream"
+      ]);
+
+      for (const upwardId of ["c-v2-upward", "c-opt-a", "c-hist-v2"]) {
+        const option = options.find((o) => o.contractId === upwardId);
+        expect(option).toMatchObject({
+          contractId: upwardId,
+          canCreatePayment: false,
+          paymentUnavailableReason: "对上合同不从付款工作台发起我方付款",
+          canCreateSettlement: false,
+          settlementUnavailableReason: "对上合同不从下游结算入口发起"
+        });
+        expect(option?.paymentSubjectType).toBeUndefined();
+        expect(option?.canApplyContractAdvance).toBeUndefined();
+      }
+
+      expect(options.find((o) => o.contractId === "c-downstream")).toMatchObject({
+        canCreatePayment: true,
+        canCreateSettlement: true,
+        paymentSubjectType: "our_company"
+      });
+    });
+
+    it("disables historically fully-paid HT-OPEN-* opening settlements with 0 online payment requests and avoids double-deducting online paid/partially-paid requests", async () => {
+      const now = new Date("2026-12-25T10:00:00.000Z");
+      const prisma = {
+        contract: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: "c-hist-1",
+              projectId: "p-1",
+              code: "HT-HIST-OPEN",
+              temporaryCode: null,
+              name: "历史期初结算合同",
+              counterparty: "供应商甲",
+              contractTypeKey: "material_purchase",
+              source: "historical_takeover",
+              voidedAt: null,
+              updatedAt: now
+            }
+          ])
+        },
+        contractVersion: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: "v-hist-1",
+              contractId: "c-hist-1",
+              versionNo: 1,
+              status: "effective",
+              amountCents: 1_000_000n,
+              signingSubjectType: "our_company",
+              settlementMode: "settlement_required",
+              draftData: { historicalTakeover: true }
+            }
+          ])
+        },
+        contractTakeover: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              contractId: "c-hist-1",
+              contractVersionId: "v-hist-1",
+              takeoverLevel: "A",
+              takeoverStatus: "confirmed",
+              historicalBalanceConfirmedAt: now,
+              balanceSourceSummary: "财务已核对"
+            }
+          ])
+        },
+        settlement: {
+          findMany: jest.fn().mockResolvedValue([
+            // Case 1: HT-OPEN-* historically 100% paid, 0 online PaymentRequests, status stays "effective"
+            {
+              id: "s-open-full",
+              contractId: "c-hist-1",
+              code: "HT-OPEN-tk-full",
+              periodLabel: "历史期初",
+              status: "effective",
+              sourceType: "historical_takeover",
+              sourceTakeoverId: "tk-full",
+              amountCents: 100_000n,
+              payableAmountCents: 100_000n,
+              paidAmountCents: 100_000n
+            },
+            // Case 2: HT-OPEN-* historically 30k paid + online PR #1 (40k paid) + online PR #2 (20k approved, 10k paid -> partially_paid)
+            // settlement.paidAmountCents = 30k + 40k + 10k = 80k; outstanding = 0 + (20k - 10k) = 10k; occupied = 90k; remaining = 10k > 0 => MUST stay enabled (no double deduction!)
+            {
+              id: "s-open-mixed-remaining",
+              contractId: "c-hist-1",
+              code: "HT-OPEN-tk-mixed-1",
+              periodLabel: "历史期初",
+              status: "partially_paid",
+              sourceType: "historical_takeover",
+              sourceTakeoverId: "tk-mixed-1",
+              amountCents: 100_000n,
+              payableAmountCents: 100_000n,
+              paidAmountCents: 80_000n
+            },
+            // Case 3: HT-OPEN-* historically 30k paid + online PR #1 (40k paid) + online PR #2 (30k approval_pending, 0 paid)
+            // settlement.paidAmountCents = 70k; outstanding = 30k; occupied = 100k; remaining = 0 => MUST be disabled
+            {
+              id: "s-open-mixed-exhausted",
+              contractId: "c-hist-1",
+              code: "HT-OPEN-tk-mixed-2",
+              periodLabel: "历史期初",
+              status: "partially_paid",
+              sourceType: "historical_takeover",
+              sourceTakeoverId: "tk-mixed-2",
+              amountCents: 100_000n,
+              payableAmountCents: 100_000n,
+              paidAmountCents: 70_000n
+            },
+            // Case 4: HT-OPEN-* historically 30k paid + online PR #1 (70k partially_paid: 20k paid, 50k remainder withdrawn)
+            // settlement.paidAmountCents = 50k; outstanding = 0 (remainder withdrawn); remaining = 50k > 0 => enabled
+            {
+              id: "s-open-withdrawn-remainder",
+              contractId: "c-hist-1",
+              code: "HT-OPEN-tk-withdrawn",
+              periodLabel: "历史期初",
+              status: "partially_paid",
+              sourceType: "historical_takeover",
+              sourceTakeoverId: "tk-withdrawn",
+              amountCents: 100_000n,
+              payableAmountCents: 100_000n,
+              paidAmountCents: 50_000n
+            },
+            // Case 5: HT-OPEN-* historically 60k paid + 40k contract_due allocation => remaining = 0 => disabled
+            {
+              id: "s-open-alloc-exhausted",
+              contractId: "c-hist-1",
+              code: "HT-OPEN-tk-alloc",
+              periodLabel: "历史期初",
+              status: "effective",
+              sourceType: "historical_takeover",
+              sourceTakeoverId: "tk-alloc",
+              amountCents: 100_000n,
+              payableAmountCents: 100_000n,
+              paidAmountCents: 60_000n
+            }
+          ])
+        },
+        paymentRequest: {
+          findMany: jest.fn().mockResolvedValue([
+            // Case 2 requests
+            {
+              settlementId: "s-open-mixed-remaining",
+              status: "paid",
+              requestedAmountCents: 40_000n,
+              approvedAmountCents: 40_000n,
+              paidAmountCents: 40_000n,
+              remainingWithdrawnCents: null
+            },
+            {
+              settlementId: "s-open-mixed-remaining",
+              status: "partially_paid",
+              requestedAmountCents: 20_000n,
+              approvedAmountCents: 20_000n,
+              paidAmountCents: 10_000n,
+              remainingWithdrawnCents: null
+            },
+            // Case 3 requests
+            {
+              settlementId: "s-open-mixed-exhausted",
+              status: "paid",
+              requestedAmountCents: 40_000n,
+              approvedAmountCents: 40_000n,
+              paidAmountCents: 40_000n,
+              remainingWithdrawnCents: null
+            },
+            {
+              settlementId: "s-open-mixed-exhausted",
+              status: "approval_pending",
+              requestedAmountCents: 30_000n,
+              approvedAmountCents: null,
+              paidAmountCents: 0n,
+              remainingWithdrawnCents: null
+            },
+            // Case 4 request (remainder withdrawn)
+            {
+              settlementId: "s-open-withdrawn-remainder",
+              status: "partially_paid",
+              requestedAmountCents: 70_000n,
+              approvedAmountCents: 70_000n,
+              paidAmountCents: 20_000n,
+              remainingWithdrawnCents: 50_000n
+            }
+          ])
+        },
+        projectProxyPayment: { findMany: jest.fn().mockResolvedValue([]) },
+        paymentExecutionAllocation: {
+          findMany: jest.fn().mockResolvedValue([
+            { settlementId: "s-open-alloc-exhausted", amountCents: 40_000n }
+          ])
+        }
+      };
+
+      const [option] = await new ContractReadService(prisma as never).listCreateOptions("p-1");
+      const byId = new Map(option.settlements.map((s) => [s.settlementId, s]));
+
+      expect(byId.get("s-open-full")).toMatchObject({
+        canCreatePayment: false,
+        unavailableReason: "该结算历史已全额付清，剩余可付为 0"
+      });
+      expect(byId.get("s-open-mixed-remaining")).toMatchObject({
+        canCreatePayment: true,
+        unavailableReason: null
+      });
+      expect(byId.get("s-open-mixed-exhausted")).toMatchObject({
+        canCreatePayment: false,
+        unavailableReason: "本期可付金额已全部申请完毕"
+      });
+      expect(byId.get("s-open-withdrawn-remainder")).toMatchObject({
+        canCreatePayment: true,
+        unavailableReason: null
+      });
+      expect(byId.get("s-open-alloc-exhausted")).toMatchObject({
+        canCreatePayment: false,
+        unavailableReason: "本期可付金额已全部申请完毕"
+      });
+    });
   });
 });

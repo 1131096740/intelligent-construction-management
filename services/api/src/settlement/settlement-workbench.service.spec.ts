@@ -1,3 +1,4 @@
+import { BadRequestException } from "@nestjs/common";
 import { Decimal } from "@prisma/client/runtime/library";
 import { SettlementWorkbenchService } from "./settlement-workbench.service";
 
@@ -612,5 +613,93 @@ describe("SettlementWorkbenchService", () => {
       contractAmountCents: null,
       remainingAmountCents: null
     });
+  });
+
+  it("blocks sourceLines and participantOptions for upward contracts (V2 upward, #682 Option A, and v2 changed historical upward via takeover root)", async () => {
+    const optionAUpwardDraft = {
+      historicalTakeover: true,
+      relationship: "upward",
+      historicalUpwardAuthority: {
+        companyEntityId: "company-1",
+        companyEntityVersionId: "company-v1",
+        companyName: "我方参与公司",
+        affiliate: {
+          assignmentId: "aff-1",
+          businessPartyVersionId: "bp-v1",
+          name: "施工企业甲"
+        }
+      }
+    };
+
+    const cases = [
+      {
+        version: {
+          id: "v-upward-1",
+          contractId: "c-upward-1",
+          status: "effective",
+          amountCents: 100_000n,
+          signingSubjectType: "upward",
+          settlementMode: "settlement_required",
+          draftData: null
+        },
+        takeovers: [] as Array<{ contractId: string; contractVersionId: string }>,
+        rootVersions: [] as Array<{ id: string; draftData: unknown }>
+      },
+      {
+        version: {
+          id: "v-opta-1",
+          contractId: "c-opta-1",
+          status: "effective",
+          amountCents: 100_000n,
+          signingSubjectType: "our_company",
+          settlementMode: "settlement_required",
+          draftData: optionAUpwardDraft
+        },
+        takeovers: [{ contractId: "c-opta-1", contractVersionId: "v-opta-1" }],
+        rootVersions: [{ id: "v-opta-1", draftData: optionAUpwardDraft }]
+      },
+      {
+        version: {
+          id: "v-hist-v2",
+          contractId: "c-hist-v2",
+          status: "effective",
+          amountCents: 100_000n,
+          signingSubjectType: "our_company",
+          settlementMode: "settlement_required",
+          draftData: { changeReason: "补充工程量" }
+        },
+        takeovers: [{ contractId: "c-hist-v2", contractVersionId: "v-hist-v1" }],
+        rootVersions: [{ id: "v-hist-v1", draftData: optionAUpwardDraft }]
+      }
+    ];
+
+    for (const item of cases) {
+      const prisma = {
+        ...buildPrisma(),
+        contractVersion: {
+          findUnique: jest.fn().mockResolvedValue(item.version),
+          findFirst: jest.fn().mockResolvedValue(item.version),
+          findMany: jest.fn().mockResolvedValue(item.rootVersions)
+        },
+        contractTakeover: {
+          findMany: jest.fn().mockResolvedValue(item.takeovers)
+        },
+        contract: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: item.version.contractId,
+            projectId: "project-1",
+            contractTypeKey: "professional_subcontract"
+          })
+        }
+      };
+      const service = new SettlementWorkbenchService(prisma as never);
+
+      await expect(service.sourceLines(item.version.id)).rejects.toThrow(
+        new BadRequestException("对上合同不从下游结算入口发起")
+      );
+      await expect(service.participantOptions(item.version.id, "user-1")).rejects.toThrow(
+        new BadRequestException("对上合同不从下游结算入口发起")
+      );
+    }
   });
 });
