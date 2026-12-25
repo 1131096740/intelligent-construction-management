@@ -16927,8 +16927,18 @@ export async function proveReadOnlyPaymentRecovery(root) {
       canRegister: ["this.roles.resolveActiveRoleScopesInTransaction", "roles.some", "[].includes"]
     }],
     ["payment/registered-payment-domain.ts", {
-      currentRegisteredPaymentDomain: ["tx.paymentRequest.findUnique", "[].includes", "tx.contractVersion.findUnique", "tx.paymentExecution.findMany", "registeredExecutionIsWageLinked"],
+      currentRegisteredPaymentDomain: ["tx.paymentRequest.findUnique", "[].includes", "tx.contractVersion.findUnique", "tx.paymentExecution.findMany", "loadTakeoverRootDraftDataForContract", "isUpwardContractVersion", "registeredExecutionIsWageLinked"],
       registeredExecutionIsWageLinked: ["tx.paymentExecutionWagePayableBinding.findFirst", "Boolean", "tx.historicalWageSummaryPaymentExecutionLink.findFirst"]
+    }],
+    ["contract/contract-subject-guard.ts", {
+      asRecord: ["Array.isArray"],
+      isUpwardDraftData: ["isHistoricalUpwardDraft", "asRecord", "asRecord", "asRecord", "asRecord"],
+      isUpwardContractVersion: ["isUpwardDraftData", "isUpwardDraftData"],
+      loadTakeoverRootDraftDataByContractIds: ["new Map", "Array.from", "new Set", "contractIds.filter", "id.trim", "client.contractTakeover.findMany", "Array.from", "new Set", "takeovers.map().filter", "takeovers.map", "client.contractVersion.findMany", "new Map", "rootVersions.map", "draftDataByVersionId.has", "draftDataByVersionId.get", "result.has", "isUpwardDraftData", "result.set"],
+      loadTakeoverRootDraftDataForContract: ["contractId.trim", "loadTakeoverRootDraftDataByContractIds", "map.get"]
+    }],
+    ["contract-takeover/historical-upward-authority.ts", {
+      isHistoricalUpwardDraft: ["Boolean", "Array.isArray"]
     }],
     ["auth/company-role-resolver.service.ts", {
       resolveActiveRoleScopesInTransaction: ["this.resolveWithClient"],
