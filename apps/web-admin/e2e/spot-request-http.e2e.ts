@@ -11,12 +11,12 @@ test("production material grid saves through the actual Nest API, reloads unknow
   await page.goto(`/零星采购/${result.procurementId}`);
   await page.getByText("审批与动作", {exact: true}).click();
   await page.getByRole("button", {name: "编辑采购草稿", exact: true}).click();
-  const grid = page.getByTestId("spot-request-grid").locator("revo-grid");
+  const grid = page.getByTestId("spot-request-grid").locator('[data-jg-grid="true"]');
   await expect(grid.getByRole("columnheader", {name: /材料名称/})).toBeVisible();
   await expect(page.getByRole("button", {name: "复制所选", exact: true})).toBeVisible();
   const cell = grid.getByRole("gridcell", {name: "铲子",exact: true});
   await cell.dblclick();
-  const input = grid.locator("revogr-edit input");
+  const input = grid.locator('[data-jg-editor="true"] input');
   await input.fill("铲子（采购需求）");
   await input.press("Tab");
   await expect(grid.getByRole("gridcell", {name: "铲子（采购需求）", exact: true})).toBeVisible();
@@ -78,9 +78,9 @@ test("an open request grid automatically saves committed cells to the server and
   await page.goto(`/零星采购/${result.procurementId}`);
   await page.getByText("审批与动作",{exact:true}).click();
   await page.getByRole("button",{name:"编辑采购草稿",exact:true}).click();
-  const grid=page.getByTestId("spot-request-grid").locator("revo-grid");
+  const grid=page.getByTestId("spot-request-grid").locator('[data-jg-grid="true"]');
   await grid.getByRole("gridcell",{name:"角钢",exact:true}).dblclick();
-  const input=grid.locator("revogr-edit input");
+  const input=grid.locator('[data-jg-editor="true"] input');
   await input.fill("角钢自动保存"); await input.press("Tab");
   await expect(page.getByText("已自动保存",{exact:true})).toBeVisible();
   const saved=await(await request.get(`/api/spot-procurements/${result.procurementId}`,{headers})).json();
@@ -109,10 +109,10 @@ test("a new request automatically becomes one server draft while its grid stays 
  await page.addInitScript(value=>localStorage.setItem("jiangkong-web-admin-auth",JSON.stringify(value)),session);
  await page.goto("/零星采购工作台");
  await page.getByRole("button",{name:"新建采购申请",exact:true}).click();
- const grid=page.getByTestId("spot-request-grid").locator("revo-grid");
+ const grid=page.getByTestId("spot-request-grid").locator('[data-jg-grid="true"]');
  await expect(grid).toBeVisible();
- await grid.locator('revogr-data[col-type="colPinStart"] [data-rgrow="0"][data-rgcol="1"]').dblclick();
- const input=grid.locator("revogr-edit input");await input.fill("帆布新申请");await input.press("Tab");
+ await grid.locator('[data-jg-row="0"][data-jg-prop="materialName"]').dblclick();
+ const input=grid.locator('[data-jg-editor="true"] input');await input.fill("帆布新申请");await input.press("Tab");
  await expect(page.getByText("已自动保存",{exact:true})).toBeVisible();
  await expect(grid).toBeVisible();
  const list=await(await request.get("/api/spot-procurements",{headers:{authorization:`Bearer ${session.accessToken}`}})).json();
@@ -132,9 +132,9 @@ test("four-decimal quantity errors stay in the cell and expose a Chinese locatio
  const result=await(await request.post("/api/spot-procurements",{headers,data:{projectId:"spot-project",lines:[{materialName:"彩钢瓦",quantity:"1"}]}})).json();
  await page.addInitScript(value=>localStorage.setItem("jiangkong-web-admin-auth",JSON.stringify(value)),session);await page.goto(`/零星采购/${result.procurementId}`);
  await page.getByText("审批与动作",{exact:true}).click();await page.getByRole("button",{name:"编辑采购草稿",exact:true}).click();
- const grid=page.getByTestId("spot-request-grid").locator("revo-grid");
+ const grid=page.getByTestId("spot-request-grid").locator('[data-jg-grid="true"]');
  if(test.info().project.use.isMobile){const cdp=await page.context().newCDPSession(page);try{const view=page.viewportSize()!;const box=(await grid.boundingBox())!;for(let gesture=0;gesture<6;gesture++){const target=grid.getByRole("gridcell",{name:"1",exact:true});const cell=await target.count()?await target.boundingBox():null;if(cell&&cell.x>=200&&cell.x+cell.width<=view.width)break;await cdp.send("Input.synthesizeScrollGesture",{x:view.width-25,y:Math.min(view.height-100,box.y+140),xDistance:-180,yDistance:0,preventFling:true,gestureSourceType:"touch"});}}finally{await cdp.detach();}}
- await grid.getByRole("gridcell",{name:"1",exact:true}).dblclick();const input=grid.locator("revogr-edit input");await input.fill("1.23456");await input.press("Tab");
+ await grid.getByRole("gridcell",{name:"1",exact:true}).dblclick();const input=grid.locator('[data-jg-editor="true"] input');await input.fill("1.23456");await input.press("Tab");
  await expect(page.getByRole("button",{name:/第1行数量/})).toBeVisible();await expect(grid.getByRole("gridcell",{name:"1.23456",exact:true})).toBeVisible();
  await page.getByRole("button",{name:/第1行数量/}).click();await expect(input).toBeFocused();await expect(input).toHaveValue("1.23456");
 });
@@ -150,9 +150,9 @@ test("auto-saved confirmed content and revision reopen as one snapshot before an
   await page.goto(`/零星采购/${result.procurementId}`);
   await page.getByText("审批与动作", {exact: true}).click();
   await page.getByRole("button", {name: "编辑采购草稿", exact: true}).click();
-  const grid = page.getByTestId("spot-request-grid").locator("revo-grid");
+  const grid = page.getByTestId("spot-request-grid").locator('[data-jg-grid="true"]');
   await grid.getByRole("gridcell", {name: "材料甲", exact: true}).dblclick();
-  const input = grid.locator("revogr-edit input");
+  const input = grid.locator('[data-jg-editor="true"] input');
   await input.fill("材料乙"); await input.press("Tab");
   await expect(page.getByText("已自动保存", {exact: true})).toBeVisible();
   expect((await (await request.get(`/api/spot-procurements/${result.procurementId}`, {headers})).json()).lines[0].materialName).toBe("材料乙");
@@ -178,9 +178,9 @@ test("a confirmed save followed by a failed read is reported saved and is not se
   expect((await request.post("/api/__spot_fixture/fail-confirmation-read")).status()).toBe(200);
   const writes: number[] = [];
   page.on("response", response => {if (response.request().method() === "PATCH" && response.url().endsWith(`/spot-procurements/${result.procurementId}/draft`)) writes.push(response.status());});
-  const grid = page.getByTestId("spot-request-grid").locator("revo-grid");
+  const grid = page.getByTestId("spot-request-grid").locator('[data-jg-grid="true"]');
   await grid.getByRole("gridcell", {name: "保存前", exact: true}).dblclick();
-  await grid.locator("revogr-edit input").fill("已确认保存"); await grid.locator("revogr-edit input").press("Tab");
+  await grid.locator('[data-jg-editor="true"] input').fill("已确认保存"); await grid.locator('[data-jg-editor="true"] input').press("Tab");
   await expect(page.getByText("草稿已保存，最新内容暂未核对", {exact: true})).toBeVisible();
   expect((await (await request.get(`/api/spot-procurements/${result.procurementId}`, {headers})).json()).lines[0].materialName).toBe("已确认保存");
   await expect(page.getByRole("button", {name: "保存草稿", exact: true})).toBeDisabled();
@@ -202,10 +202,10 @@ for (const mode of ["existing", "new"] as const) test(`raw native Chinese buffer
     } else await page.getByRole("button", {name: "新建采购申请", exact: true}).click();
   };
   await open();
-  const grid = page.getByTestId("spot-request-grid").locator("revo-grid");
+  const grid = page.getByTestId("spot-request-grid").locator('[data-jg-grid="true"]');
   const focus = async () => {
     await expect(grid).toBeVisible();
-    await grid.locator('revogr-data[col-type="colPinStart"] [data-rgrow="0"][data-rgcol="1"]').dblclick();
+    await grid.locator('[data-jg-row="0"][data-jg-prop="materialName"]').dblclick();
   };
   await focus();
   const dialogs: string[] = [];
@@ -214,7 +214,7 @@ for (const mode of ["existing", "new"] as const) test(`raw native Chinese buffer
   await page.reload({waitUntil: "commit"});
   expect(dialogs).toEqual([]); // Blank focus alone is not an unsaved change.
   await open(); await focus();
-  const input = grid.locator("revogr-edit input"); await input.fill("中文尚未确认");
+  const input = grid.locator('[data-jg-editor="true"] input'); await input.fill("中文尚未确认");
   await expect(input).toHaveValue("中文尚未确认");
   const originalDocument = await page.evaluateHandle(() => document);
   const originalUrl = page.url();
@@ -268,9 +268,9 @@ test("an uncommitted editor buffer blocks the actual browser back route", async 
   await page.getByText("查看详情", {exact: true}).filter({visible: true}).or(page.getByRole("button", {name: "继续填写", exact: true})).first().click();
   await expect(page).toHaveURL(url => decodeURIComponent(url.pathname) === `/零星采购/${result.procurementId}`);
   await page.getByText("审批与动作", {exact: true}).click(); await page.getByRole("button", {name: "编辑采购草稿", exact: true}).click();
-  const grid = page.getByTestId("spot-request-grid").locator("revo-grid");
+  const grid = page.getByTestId("spot-request-grid").locator('[data-jg-grid="true"]');
   await grid.getByRole("gridcell", {name: "原材料", exact: true}).dblclick();
-  const input = grid.locator("revogr-edit input"); await input.fill("返回前未确认");
+  const input = grid.locator('[data-jg-editor="true"] input'); await input.fill("返回前未确认");
   await page.goBack({waitUntil: "commit"});
   await expect(page).toHaveURL(url => decodeURIComponent(url.pathname) === `/零星采购/${result.procurementId}`);
   await expect(page.getByText("当前填写尚未保存，请先确认单元格并保存，或关闭填写窗口后再离开", {exact: true})).toBeVisible();

@@ -3,25 +3,37 @@ import { createSSRApp, defineComponent, h } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { expect, it, vi } from "vitest";
 import type { BusinessEntryDraftPayload, BusinessEntrySceneDefinition } from "@jiangkong/shared-domain";
+import {
+  applyJgBusinessGridEdit,
+  type JgBusinessGridColumn,
+  type JgBusinessGridRow
+} from "./jg-business-grid.config";
 
-const grid = vi.hoisted(() => ({ edit: undefined as ((detail: unknown) => void) | undefined, columns: [] as Array<{ name: string }> }));
-// Only the third-party grid boundary is substituted; both application adapters run.
-vi.mock("@revolist/vue3-datagrid", async () => {
-  const { defineComponent, h } = await import("vue");
+const grid = vi.hoisted(() => ({
+  edit: undefined as ((detail: { rowIndex: number; prop: string; val: unknown }) => void) | undefined,
+  columns: [] as JgBusinessGridColumn[]
+}));
+
+vi.mock("./JgBusinessGrid.vue", async () => {
+  const { defineComponent: define, h: render } = await import("vue");
   return {
-    default: defineComponent({
-      props: { columns: { type: Array, default: () => [] } },
-      emits: ["afteredit", "afterfocus"],
+    default: define({
+      name: "JgBusinessGrid",
+      props: {
+        columns: { type: Array, default: () => [] },
+        source: { type: Array, default: () => [] }
+      },
+      emits: ["update:source", "live-edit"],
       setup(props, { emit }) {
-        grid.columns = props.columns as Array<{ name: string }>;
-        grid.edit = (detail) => emit("afteredit", { detail });
-        return () => h("div");
+        grid.columns = props.columns as JgBusinessGridColumn[];
+        grid.edit = (detail) =>
+          emit("update:source", applyJgBusinessGridEdit(props.source as JgBusinessGridRow[], detail));
+        return () => render("div", { "data-jg-grid": "true" });
       }
-    }),
-    TextEditor: class {},
-    VGridVueEditor: vi.fn(() => "external-select-editor")
+    })
   };
 });
+
 import BusinessEntryGrid from "./BusinessEntryGrid.vue";
 import ExpenseClaimLineEditor from "../pages/expense-claims/components/ExpenseClaimLineEditor.vue";
 

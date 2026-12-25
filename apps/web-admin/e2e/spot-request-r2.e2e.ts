@@ -39,9 +39,9 @@ test("same-record public router navigation preserves B native buffer until expli
   expect(await document.evaluate(previous=>previous===window.document)).toBe(true);
   await page.locator(".t-tabs__nav-item-text-wrapper").filter({hasText:/^审批与动作$/}).click();
   await page.getByRole("button",{name:"编辑采购草稿",exact:true}).click();
-  const grid=page.getByTestId("spot-request-grid").locator("revo-grid");
+  const grid=page.getByTestId("spot-request-grid").locator('[data-jg-grid="true"]');
   await grid.getByRole("gridcell",{name:"乙单材料",exact:true}).dblclick();
-  const input=grid.locator("revogr-edit input");await input.fill("乙单中文未确认");
+  const input=grid.locator('[data-jg-editor="true"] input');await input.fill("乙单中文未确认");
   const urlB=page.url();
   await page.evaluate(async path=>{const modulePath="/src/routes/index.ts";const {router}=await import(modulePath);await router.push(path);},`/零星采购/${a.procurementId}`);
   await expect(page).toHaveURL(urlB);
@@ -84,7 +84,7 @@ test("late confirmed B read cannot retain its editor or refill A after an allowe
   await expect(page.getByTestId("spot-request-grid")).not.toBeVisible();
   await page.locator(".t-tabs__nav-item-text-wrapper").filter({hasText:/^审批与动作$/}).click();
   await page.getByRole("button",{name:"编辑采购草稿",exact:true}).click();
-  const grid=page.getByTestId("spot-request-grid").locator("revo-grid");
+  const grid=page.getByTestId("spot-request-grid").locator('[data-jg-grid="true"]');
   await expect(grid.getByRole("gridcell",{name:"甲单独立材料",exact:true})).toBeVisible();
   await request.post("/api/__spot_fixture/release-confirmation-read");expect((await oldRead).status()).toBe(200);
   await expect(grid.getByRole("gridcell",{name:"甲单独立材料",exact:true})).toBeVisible();

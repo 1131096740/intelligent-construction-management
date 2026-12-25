@@ -194,14 +194,10 @@ test("V6.1 已完成申请不会被旧标签关闭重开复活", async ({ page, 
     await route.fulfill({ json: { ...receipt, draftRevision: 2 } });
   });
   const grid = page.getByTestId("spot-request-grid");
-  const cellEditor = grid.locator("revogr-edit input");
-  for (const [column, index, value] of [["unit", 1, "件"], ["quantity", 2, "1"]] as const) {
-    // Scroll the virtualized column into view, then edit it directly.
-    await grid.locator("revo-grid").evaluate((element, prop) => {
-      const revoGrid = element as HTMLElement & { scrollToColumnProp(column: string): Promise<void> };
-      return revoGrid.scrollToColumnProp(prop);
-    }, column);
-    const cell = grid.locator(`revogr-data[col-type="rgCol"] [data-rgrow="0"][data-rgcol="${index}"]`);
+  const cellEditor = grid.locator('[data-jg-editor="true"] input');
+  for (const [column, value] of [["unit", "件"], ["quantity", "1"]] as const) {
+    const cell = grid.locator(`[data-jg-row="0"][data-jg-prop="${column}"]`);
+    await cell.scrollIntoViewIfNeeded();
     await cell.dblclick();
     await expect(cellEditor).toBeFocused();
     await cellEditor.fill(value);

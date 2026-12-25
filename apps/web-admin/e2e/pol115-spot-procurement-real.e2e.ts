@@ -186,7 +186,7 @@ test("零采申请退回修订后完成两级审批，桌面与390窄屏回读�
     .click();
   await expect(arrivalDateInput).toHaveValue(arrivalDate);
   await createDialog.getByPlaceholder("说明现场为什么需要本次零星采购").fill(`浏览器旧版原因-${label}`);
-  const grid = createDialog.getByTestId("spot-request-grid").locator("revo-grid");
+  const grid = createDialog.getByTestId("spot-request-grid").locator('[data-jg-grid="true"]');
   const created = page.waitForResponse((response) => response.url().endsWith("/spot-procurements") && response.request().method() === "POST");
   if (testInfo.project.name === "desktop") {
     await context.grantPermissions(["clipboard-read", "clipboard-write"], {
@@ -195,22 +195,16 @@ test("零采申请退回修订后完成两级审批，桌面与390窄屏回读�
     await page.evaluate(async () => {
       await navigator.clipboard.writeText("砂子\t中砂\t吨\t2.50\t\t\t现场使用\n水泥\tP.O 42.5\t袋\t0.01\t\t\t补充用料");
     });
-    await grid.locator('revogr-data[col-type="colPinStart"] [data-rgrow="0"][data-rgcol="1"]').click();
+    await grid.locator('[data-jg-row="0"][data-jg-prop="materialName"]').click();
     await page.keyboard.press("ControlOrMeta+V");
     await expect(grid.getByRole("gridcell", { name: "水泥", exact: true })).toBeVisible();
   } else {
     await createDialog.getByRole("button", { name: "新增材料", exact: true }).click();
     async function enterCell(cell: Locator, row: number, prop: string, value: string) {
+      await cell.scrollIntoViewIfNeeded();
       await cell.dblclick();
-      const overlay = grid.locator("revogr-edit");
-      // Enter advances to the next row. WebKit can keep that overlay mounted
-      // until RevoGrid applies the subsequent pointer selection.
-      await expect.poll(() => overlay.evaluateAll(elements => {
-        const target = (elements.length === 1 ? elements[0] : undefined) as (HTMLElement & {
-          editCell?: { y: number; prop: string };
-        }) | undefined;
-        return target?.editCell ? [target.editCell.y, target.editCell.prop] : null;
-      })).toEqual([row, prop]);
+      const overlay = grid.locator(`[data-jg-editor="true"][data-jg-edit-row="${row}"][data-jg-edit-prop="${prop}"]`);
+      await expect(overlay).toBeVisible();
       const editor = overlay.locator("input");
       await expect(editor).toBeFocused();
       await expect(editor).toHaveValue("");
@@ -221,14 +215,11 @@ test("零采申请退回修订后完成两级审批，桌面与390窄屏回读�
     }
     for (const [index, material, unit, quantity] of [[0, "砂子", "吨", "2.50"], [1, "水泥", "袋", "0.01"]] as const) {
       // Optional fields first so autosave cannot interrupt an incomplete row.
-      for (const [prop, column, value] of [["unit", 1, unit], ["quantity", 2, quantity]] as const) {
-        await grid.evaluate((element, key) => {
-          return (element as HTMLElement & { scrollToColumnProp(column: string): Promise<void> }).scrollToColumnProp(key);
-        }, prop);
-        const cell = grid.locator(`revogr-data[col-type="rgCol"] [data-rgrow="${index}"][data-rgcol="${column}"]`);
+      for (const [prop, value] of [["unit", unit], ["quantity", quantity]] as const) {
+        const cell = grid.locator(`[data-jg-row="${index}"][data-jg-prop="${prop}"]`);
         await enterCell(cell, index, prop, value);
       }
-      const materialCell = grid.locator(`revogr-data[col-type="colPinStart"] [data-rgrow="${index}"][data-rgcol="1"]`);
+      const materialCell = grid.locator(`[data-jg-row="${index}"][data-jg-prop="materialName"]`);
       await enterCell(materialCell, index, "materialName", material);
       await expect(grid.getByRole("gridcell", { name: material, exact: true })).toBeVisible();
     }

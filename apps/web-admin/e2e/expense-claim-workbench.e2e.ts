@@ -162,15 +162,15 @@ test("普通报销保留错误输入并按四位原值保存费用明细", async
   expect(posted).toHaveLength(0);
 
   await requestAmount.fill("12.3456");
-  const grid = createPage.locator("revo-grid");
+  const grid = createPage.locator('[data-jg-grid="true"]');
   for (const [column, value] of [[0, "车辆使用费"], [2, "油费"], [5, "12.3456"]] as const) {
-    await grid.locator(`revogr-data [data-rgrow="0"][data-rgcol="${column}"]`).dblclick();
-    const editor = grid.locator("revogr-edit input");
+    await grid.locator(`[data-rgrow="0"][data-rgcol="${column}"]`).dblclick();
+    const editor = grid.locator('[data-jg-editor="true"] input');
     await editor.fill(value);
     await editor.press("Enter");
   }
-  const quantityCell = grid.locator('revogr-data [data-rgrow="0"][data-rgcol="3"]');
-  const quantityEditor = grid.locator("revogr-edit input");
+  const quantityCell = grid.locator('[data-rgrow="0"][data-rgcol="3"]');
+  const quantityEditor = grid.locator('[data-jg-editor="true"] input');
   for (const [input, error] of [
     ["00.0000", "第 1 行：数量必须大于 0"],
     ["1.23456", "第 1 行：数量最多 4 位小数"],
@@ -322,10 +322,10 @@ test("普通经办人可手填无账号报销人且电话选填、关联原采�
   const form = page.getByRole("region", { name: "费用申请单条业务表单" });
   await form.locator('[data-field="reason"] textarea').fill("代填临时货运费用");
   await form.locator('[data-field="requestedAmountYuan"] input').fill("200.00");
-  const grid = createPage.locator("revo-grid");
+  const grid = createPage.locator('[data-jg-grid="true"]');
   for (const [column, value] of [[0, "运费"], [2, "临时货运"], [5, "200.00"]] as const) {
-    await grid.locator(`revogr-data [data-rgrow="0"][data-rgcol="${column}"]`).dblclick();
-    const editor = grid.locator("revogr-edit input");
+    await grid.locator(`[data-rgrow="0"][data-rgcol="${column}"]`).dblclick();
+    const editor = grid.locator('[data-jg-editor="true"] input');
     await editor.fill(value);
     await editor.press("Enter");
   }

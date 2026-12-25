@@ -1,12 +1,53 @@
-import type { ColumnRegular } from "@revolist/vue3-datagrid";
+import type { Component } from "vue";
 
 export type JgBusinessGridRow = Record<string, string>;
 
 export const JG_BUSINESS_SEARCH_SELECT_EDITOR = "jg-business-search-select";
 
-export interface JgBusinessGridColumn extends ColumnRegular {
+export type JgBusinessGridPin = "colPinStart" | "colPinEnd";
+
+export interface JgBusinessGridCellContext {
+  model: JgBusinessGridRow;
+  column: JgBusinessGridColumn;
+  prop: string;
+  rowIndex: number;
+  colIndex: number;
+}
+
+export interface JgBusinessGridComponentTemplate {
+  component: Component;
+  props?: Record<string, unknown>;
+}
+
+export function createJgBusinessGridTemplate(
+  component: Component,
+  props?: Record<string, unknown>
+): JgBusinessGridComponentTemplate {
+  return { component, props };
+}
+
+export interface JgBusinessGridCellProperties {
+  className?: string;
+  title?: string;
+  "aria-invalid"?: "true" | "false" | "grammar" | "spelling";
+  "data-cell-error"?: string;
+  [key: string]: string | undefined;
+}
+
+export interface JgBusinessGridColumn {
+  prop: string;
+  name?: string;
+  size?: number;
+  minSize?: number;
+  maxSize?: number;
+  pin?: JgBusinessGridPin;
+  readonly?: boolean | ((context: JgBusinessGridCellContext) => boolean);
+  editor?: string;
   businessSelectOptions?: ReadonlyArray<{ label: string; value: string }>;
   businessSelectMultiple?: boolean;
+  cellTemplate?: JgBusinessGridComponentTemplate;
+  columnTemplate?: JgBusinessGridComponentTemplate;
+  cellProperties?: (context: JgBusinessGridCellContext) => JgBusinessGridCellProperties | undefined;
 }
 
 export interface JgBusinessGridCellEdit {
@@ -28,6 +69,17 @@ export interface JgBusinessGridLiveEdit {
   rowIndex: number;
   prop: string;
   value: string;
+}
+
+export interface JgBusinessGridNormalizedRange {
+  minRow: number;
+  maxRow: number;
+  minCol: number;
+  maxCol: number;
+}
+
+export function cloneJgBusinessGridRows(rows: readonly JgBusinessGridRow[]): JgBusinessGridRow[] {
+  return rows.map((row) => ({ ...row }));
 }
 
 export function applyJgBusinessGridLiveEdit<T extends object>(
@@ -72,8 +124,8 @@ export function resolveJgBusinessGridPasteFocus(
   for (const target of path) {
     const getAttribute = (target as { getAttribute?: (name: string) => string | null }).getAttribute;
     if (typeof getAttribute !== "function") continue;
-    const row = getAttribute.call(target, "data-rgrow");
-    const column = getAttribute.call(target, "data-rgcol");
+    const row = getAttribute.call(target, "data-rgrow") ?? getAttribute.call(target, "data-jg-row");
+    const column = getAttribute.call(target, "data-rgcol") ?? getAttribute.call(target, "data-jg-col");
     if (row === null || column === null) continue;
     return validPasteFocus({ rowIndex: Number(row), colIndex: Number(column) })
       ?? validPasteFocus(fallback);
@@ -86,6 +138,37 @@ export function parseJgBusinessGridClipboardText(text: string): string[][] | nul
   const rows = text.replaceAll("\r\n", "\n").replaceAll("\r", "\n").split("\n");
   if (rows.at(-1) === "") rows.pop();
   return rows.length > 0 ? rows.map((row) => row.split("\t")) : null;
+}
+
+export function serializeJgBusinessGridRange(
+  rows: readonly JgBusinessGridRow[],
+  columns: readonly JgBusinessGridColumn[],
+  range: JgBusinessGridNormalizedRange
+): string {
+  const lines: string[] = [];
+  for (let r = range.minRow; r <= range.maxRow; r += 1) {
+    const row = rows[r];
+    if (!row) continue;
+    const cells: string[] = [];
+    for (let c = range.minCol; c <= range.maxCol; c += 1) {
+      const col = columns[c];
+      cells.push(col ? String(row[col.prop] ?? "") : "");
+    }
+    lines.push(cells.join("\t"));
+  }
+  return lines.join("\n");
+}
+
+function buildBlankRowShape(
+  rows: readonly JgBusinessGridRow[],
+  columns: readonly JgBusinessGridColumn[]
+): JgBusinessGridRow {
+  return Object.fromEntries(
+    [...new Set([
+      ...rows.flatMap((row) => Object.keys(row)),
+      ...columns.flatMap((column) => typeof column.prop === "string" ? [column.prop] : [])
+    ])].map((key) => [key, ""])
+  ) as JgBusinessGridRow;
 }
 
 export function expandJgBusinessGridPaste(
@@ -116,13 +199,8 @@ export function expandJgBusinessGridPaste(
   }
   const readonlyBoundary = targetedColumns.findIndex((column) => column.readonly === true);
 
-  const rowShape = Object.fromEntries(
-    [...new Set([
-      ...rows.flatMap((row) => Object.keys(row)),
-      ...columns.flatMap((column) => typeof column.prop === "string" ? [column.prop] : [])
-    ])].map((key) => [key, ""])
-  ) as JgBusinessGridRow;
-  const result = rows.map((row) => ({ ...row }));
+  const rowShape = buildBlankRowShape(rows, columns);
+  const result = cloneJgBusinessGridRows(rows);
   while (result.length < focus.rowIndex + parsed.length) result.push({ ...rowShape });
 
   parsed.forEach((values, rowOffset) => {
@@ -137,6 +215,200 @@ export function expandJgBusinessGridPaste(
     result[rowIndex] = { ...result[rowIndex], ...patch };
   });
   return result;
+}
+
+export function applyJgBusinessGridPaste(
+  rows: readonly JgBusinessGridRow[],
+  columns: readonly JgBusinessGridColumn[],
+  focus: JgBusinessGridFocus,
+  parsed: readonly (readonly string[])[],
+  isEditable: (rowIndex: number, colIndex: number) => boolean,
+  options: {
+    expandRows?: boolean;
+    selectionRange?: JgBusinessGridNormalizedRange | null;
+  } = {}
+): { rows: JgBusinessGridRow[]; endRow: number; endCol: number; changed: boolean } {
+  if (parsed.length === 0 || focus.rowIndex < 0 || focus.colIndex < 0) {
+    return { rows: cloneJgBusinessGridRows(rows), endRow: focus.rowIndex, endCol: focus.colIndex, changed: false };
+  }
+
+  // If expanding past current row count and expandRows is enabled, delegate to
+  // the strict boundary-respecting expand helper first.
+  if (options.expandRows && focus.rowIndex + parsed.length > rows.length) {
+    const expanded = expandJgBusinessGridPaste(rows, columns, focus, parsed);
+    if (expanded) {
+      const widestRow = Math.max(...parsed.map((item) => item.length));
+      return {
+        rows: expanded,
+        endRow: Math.min(expanded.length - 1, focus.rowIndex + parsed.length - 1),
+        endCol: Math.min(columns.length - 1, focus.colIndex + widestRow - 1),
+        changed: true
+      };
+    }
+  }
+
+  const result = cloneJgBusinessGridRows(rows);
+  let changed = false;
+
+  // Excel convenience: pasting a single 1x1 value while a multi-cell range is selected fills the whole selection.
+  const isSingleValue = parsed.length === 1 && parsed[0]!.length === 1;
+  const sel = options.selectionRange;
+  if (
+    isSingleValue
+    && sel
+    && (sel.maxRow > sel.minRow || sel.maxCol > sel.minCol)
+  ) {
+    const value = parsed[0]![0] ?? "";
+    for (let r = sel.minRow; r <= sel.maxRow; r += 1) {
+      for (let c = sel.minCol; c <= sel.maxCol; c += 1) {
+        const col = columns[c];
+        if (!col || !result[r] || !isEditable(r, c)) continue;
+        if (result[r]![col.prop] !== value) {
+          result[r]![col.prop] = value;
+          changed = true;
+        }
+      }
+    }
+    return { rows: result, endRow: sel.maxRow, endCol: sel.maxCol, changed };
+  }
+
+  let endRow = focus.rowIndex;
+  let endCol = focus.colIndex;
+  const widestRow = Math.max(...parsed.map((item) => item.length));
+  const targetedColumns = columns.slice(focus.colIndex, focus.colIndex + widestRow);
+  const staticReadonlyBoundary = targetedColumns.findIndex((column) => column.readonly === true);
+
+  for (let rowOffset = 0; rowOffset < parsed.length; rowOffset += 1) {
+    const r = focus.rowIndex + rowOffset;
+    if (r >= result.length) break;
+    const values = parsed[rowOffset]!;
+    for (let colOffset = 0; colOffset < values.length; colOffset += 1) {
+      if (staticReadonlyBoundary >= 0 && colOffset >= staticReadonlyBoundary) break;
+      const c = focus.colIndex + colOffset;
+      const col = columns[c];
+      if (!col) break;
+      if (!isEditable(r, c)) continue;
+      const nextVal = values[colOffset] ?? "";
+      if (result[r]![col.prop] !== nextVal) {
+        result[r]![col.prop] = nextVal;
+        changed = true;
+      }
+      endRow = Math.max(endRow, r);
+      endCol = Math.max(endCol, c);
+    }
+  }
+  return { rows: result, endRow, endCol, changed };
+}
+
+export function clearJgBusinessGridRange(
+  rows: readonly JgBusinessGridRow[],
+  columns: readonly JgBusinessGridColumn[],
+  range: JgBusinessGridNormalizedRange,
+  isEditable: (rowIndex: number, colIndex: number) => boolean
+): { rows: JgBusinessGridRow[]; changed: boolean } {
+  const result = cloneJgBusinessGridRows(rows);
+  let changed = false;
+  for (let r = range.minRow; r <= range.maxRow; r += 1) {
+    const row = result[r];
+    if (!row) continue;
+    for (let c = range.minCol; c <= range.maxCol; c += 1) {
+      const col = columns[c];
+      if (!col || !isEditable(r, c)) continue;
+      if ((row[col.prop] ?? "") !== "") {
+        row[col.prop] = "";
+        changed = true;
+      }
+    }
+  }
+  return { rows: result, changed };
+}
+
+function resolveFillSeriesValue(sourceValues: readonly string[], targetOffset: number): string {
+  if (sourceValues.length === 0) return "";
+  if (sourceValues.length === 1) return sourceValues[0]!;
+  // If all source values form an exact arithmetic sequence of integers, extend the sequence.
+  const ints = sourceValues.map((v) => (/^-?\d+$/u.test(v.trim()) ? Number(v.trim()) : Number.NaN));
+  if (ints.every((n) => Number.isSafeInteger(n))) {
+    const step = ints[1]! - ints[0]!;
+    let isArithmetic = true;
+    for (let i = 2; i < ints.length; i += 1) {
+      if (ints[i]! - ints[i - 1]! !== step) {
+        isArithmetic = false;
+        break;
+      }
+    }
+    if (isArithmetic) {
+      const last = ints[ints.length - 1]!;
+      return String(last + step * (targetOffset + 1));
+    }
+  }
+  const index = ((targetOffset % sourceValues.length) + sourceValues.length) % sourceValues.length;
+  return sourceValues[index]!;
+}
+
+export function applyJgBusinessGridFill(
+  rows: readonly JgBusinessGridRow[],
+  columns: readonly JgBusinessGridColumn[],
+  sourceRange: JgBusinessGridNormalizedRange,
+  targetRange: JgBusinessGridNormalizedRange,
+  axis: "vertical" | "horizontal",
+  isEditable: (rowIndex: number, colIndex: number) => boolean
+): { rows: JgBusinessGridRow[]; changed: boolean } {
+  const result = cloneJgBusinessGridRows(rows);
+  let changed = false;
+
+  if (axis === "vertical") {
+    const srcHeight = sourceRange.maxRow - sourceRange.minRow + 1;
+    const fillingDown = targetRange.maxRow > sourceRange.maxRow;
+    const startR = fillingDown ? sourceRange.maxRow + 1 : targetRange.minRow;
+    const endR = fillingDown ? targetRange.maxRow : sourceRange.minRow - 1;
+    for (let c = sourceRange.minCol; c <= sourceRange.maxCol; c += 1) {
+      const col = columns[c];
+      if (!col) continue;
+      const srcValues: string[] = [];
+      for (let sr = sourceRange.minRow; sr <= sourceRange.maxRow; sr += 1) {
+        srcValues.push(String(rows[sr]?.[col.prop] ?? ""));
+      }
+      const orderedSrc = fillingDown ? srcValues : [...srcValues].reverse();
+      const count = endR - startR + 1;
+      for (let step = 0; step < count; step += 1) {
+        const r = fillingDown ? startR + step : endR - step;
+        if (!result[r] || !isEditable(r, c)) continue;
+        const val = srcHeight >= 2 ? resolveFillSeriesValue(orderedSrc, step) : orderedSrc[0]!;
+        if (result[r]![col.prop] !== val) {
+          result[r]![col.prop] = val;
+          changed = true;
+        }
+      }
+    }
+  } else {
+    const srcWidth = sourceRange.maxCol - sourceRange.minCol + 1;
+    const fillingRight = targetRange.maxCol > sourceRange.maxCol;
+    const startC = fillingRight ? sourceRange.maxCol + 1 : targetRange.minCol;
+    const endC = fillingRight ? targetRange.maxCol : sourceRange.minCol - 1;
+    for (let r = sourceRange.minRow; r <= sourceRange.maxRow; r += 1) {
+      if (!result[r]) continue;
+      const srcValues: string[] = [];
+      for (let sc = sourceRange.minCol; sc <= sourceRange.maxCol; sc += 1) {
+        const scCol = columns[sc];
+        srcValues.push(scCol ? String(rows[r]?.[scCol.prop] ?? "") : "");
+      }
+      const orderedSrc = fillingRight ? srcValues : [...srcValues].reverse();
+      const count = endC - startC + 1;
+      for (let step = 0; step < count; step += 1) {
+        const c = fillingRight ? startC + step : endC - step;
+        const col = columns[c];
+        if (!col || !isEditable(r, c)) continue;
+        const val = srcWidth >= 2 ? resolveFillSeriesValue(orderedSrc, step) : orderedSrc[0]!;
+        if (result[r]![col.prop] !== val) {
+          result[r]![col.prop] = val;
+          changed = true;
+        }
+      }
+    }
+  }
+
+  return { rows: result, changed };
 }
 
 export function applyJgBusinessGridEdit(
@@ -156,7 +428,7 @@ export function applyJgBusinessGridEdit(
   const patches = candidatePatches
     .filter(({ index }) => index <= maximumIndex)
     .sort((left, right) => left.index - right.index);
-  const result = rows.map((row) => ({ ...row }));
+  const result = cloneJgBusinessGridRows(rows);
   const rowShape = Object.fromEntries(
     [...new Set(rows.flatMap((row) => Object.keys(row)))].map((key) => [key, ""])
   ) as JgBusinessGridRow;

@@ -16,9 +16,9 @@ test("新申请保留元估价和重复保存身份，历史申请按顺序审�
   await amount.fill("123.45");
   await form.getByPlaceholder("用途或补充说明，未定可留空").fill(`浏览器${testInfo.project.name}采购办公用品`);
   const lineName = `办公用品-${testInfo.project.name}`;
-  const nameCell = form.locator('revo-grid [data-rgrow="0"][data-rgcol="0"]').first();
+  const nameCell = form.locator('[data-jg-grid="true"] [data-rgrow="0"][data-rgcol="0"]').first();
   await nameCell.dblclick();
-  const editor = form.locator("revogr-edit input");
+  const editor = form.locator('[data-jg-editor="true"] input');
   await editor.fill(lineName);
   await editor.press("Enter");
   await expect(nameCell).toContainText(lineName);
