@@ -1173,4 +1173,243 @@ describe("ContinuousPdfPreview (1-3p auto-expand vs 4+p scrollable reader)", () 
 
     expect(pdfjs.getDocument).not.toHaveBeenCalled();
   });
+
+  it("re-attaches IntersectionObserver after collapsing from expanded mode so remaining unrendered pages render on scroll", async () => {
+    const observerCallbacks: Array<
+      (entries: Array<{ isIntersecting: boolean; target: { dataset: { pageWrap: string } } }>) => void
+    > = [];
+    const observe = vi.fn();
+    const disconnect = vi.fn();
+    const renderCalls: number[] = [];
+    const pendingResolvers = new Map<number, () => void>();
+
+    class FakeDivElement {
+      tag = "div";
+      text = "";
+      props: Record<string, unknown> = {};
+      children: TestNode[] = [];
+      parent: TestNode | null = null;
+      clientWidth = 720;
+      style: Record<string, unknown> = {};
+      width = 0;
+      height = 0;
+      dataset: { pageWrap?: string } = {};
+      getContext() { return {}; }
+      scrollIntoView = vi.fn();
+      getBoundingClientRect() { return { top: 0 }; }
+    }
+    vi.stubGlobal("HTMLDivElement", FakeDivElement);
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(cb: (entries: Array<{ isIntersecting: boolean; target: { dataset: { pageWrap: string } } }>) => void) {
+          observerCallbacks.push(cb);
+        }
+        observe = observe;
+        unobserve = vi.fn();
+        disconnect = disconnect;
+      }
+    );
+
+    const localRenderer = createRenderer<TestNode, TestNode>({
+      createElement: (tag) => (tag === "div" ? (new FakeDivElement() as unknown as TestNode) : makeNode(tag)),
+      createText: (text) => makeNode("text", text),
+      createComment: (text) => makeNode("comment", text),
+      insert: (child, parent, anchor) => {
+        if (child.parent) child.parent.children = child.parent.children.filter((item) => item !== child);
+        child.parent = parent;
+        const index = anchor ? parent.children.indexOf(anchor) : -1;
+        if (index >= 0) parent.children.splice(index, 0, child);
+        else parent.children.push(child);
+      },
+      remove: (child) => {
+        if (child.parent) {
+          child.parent.children = child.parent.children.filter((item) => item !== child);
+          child.parent = null;
+        }
+      },
+      setText: (target, text) => { target.text = text; },
+      setElementText: (target, text) => { target.text = text; },
+      parentNode: (target) => target.parent,
+      nextSibling: (target) => {
+        const siblings = target.parent?.children ?? [];
+        const index = siblings.indexOf(target);
+        return index >= 0 ? (siblings[index + 1] ?? null) : null;
+      },
+      patchProp: (target, key, _old, value) => {
+        target.props[key] = value;
+        if (key === "data-page-wrap" && "dataset" in target) {
+          (target as unknown as FakeDivElement).dataset.pageWrap = String(value ?? "");
+        }
+      }
+    });
+
+    const doc = {
+      numPages: 8,
+      destroy: vi.fn().mockResolvedValue(undefined),
+      getPage: vi.fn(async (pageNo: number) => ({
+        getViewport: ({ scale }: { scale: number }) => ({ width: 600 * scale, height: 800 * scale }),
+        cleanup: vi.fn(),
+        render: vi.fn(() => {
+          renderCalls.push(pageNo);
+          if (pageNo === 2) {
+            return {
+              promise: new Promise<void>((resolve) => {
+                pendingResolvers.set(pageNo, resolve);
+              }),
+              cancel: vi.fn()
+            };
+          }
+          return { promise: Promise.resolve(), cancel: vi.fn() };
+        })
+      }))
+    };
+    pdfjs.getDocument.mockReturnValue({
+      promise: Promise.resolve(doc),
+      destroy: vi.fn().mockResolvedValue(undefined)
+    });
+
+    const Comp = compileContinuousPdf({ pdfjs, openBlobInNewTab });
+    const root = new FakeDivElement() as unknown as TestNode;
+    const app = localRenderer.createApp(
+      defineComponent({
+        render: () => h(Comp, { url: "blob:collapse-lazy", contextLabel: "折叠重观察.pdf" })
+      })
+    );
+    app.component("t-tag", defineComponent({ render() { return h("span", this.$slots.default?.()); } }));
+    app.component("t-button", defineComponent({
+      emits: ["click"],
+      render() { return h("button", { onClick: () => this.$emit("click") }, this.$slots.default?.()); }
+    }));
+    app.component("t-loading", defineComponent({ render: () => h("div", "loading") }));
+    app.component("t-alert", defineComponent({ props: ["message"], render() { return h("div", String(this.message ?? "")); } }));
+
+    app.mount(root);
+    await vi.waitFor(() => {
+      expect(renderCalls).toEqual([1]);
+    });
+    await flush();
+    expect(observerCallbacks).toHaveLength(1);
+
+    // Click expand -> disconnects initial observer and starts rendering page 2
+    const expandBtn = walk(root).find((node) => node.tag === "button" && textOf(node).includes("展开全部 8 页"));
+    expect(expandBtn).toBeDefined();
+    (expandBtn!.props.onClick as () => void)();
+    await vi.waitFor(() => {
+      expect(renderCalls).toEqual([1, 2]);
+    });
+
+    // Collapse back to scrollable-reader BEFORE pages 3..8 render
+    const collapseBtn = walk(root).find((node) => node.tag === "button" && textOf(node).includes("收起为滚动阅读"));
+    expect(collapseBtn).toBeDefined();
+    (collapseBtn!.props.onClick as () => void)();
+    await flush();
+
+    // Finish page 2; pages 3..8 must NOT eagerly render in collapsed mode
+    pendingResolvers.get(2)?.();
+    await flush();
+    expect(renderCalls).toEqual([1, 2]);
+
+    // A fresh IntersectionObserver MUST have been attached after collapse
+    expect(observerCallbacks).toHaveLength(2);
+    const latestObserver = observerCallbacks[1];
+    latestObserver([{ isIntersecting: true, target: { dataset: { pageWrap: "6" } } }]);
+    await vi.waitFor(() => {
+      expect(renderCalls).toEqual([1, 2, 6]);
+    });
+
+    app.unmount();
+    await flush();
+  });
+
+  it("awaits async render cancellation before disposing document or resetting canvases in releaseDocument", async () => {
+    const lifecycleEvents: string[] = [];
+    let rejectRender!: (err: Error) => void;
+    let canvasRef: TestNode | undefined;
+
+    const doc = {
+      numPages: 1,
+      cleanup: vi.fn(() => {
+        lifecycleEvents.push("doc-cleanup");
+        return Promise.resolve();
+      }),
+      destroy: vi.fn(() => {
+        lifecycleEvents.push("doc-destroy");
+        return Promise.resolve();
+      }),
+      getPage: vi.fn(async () => ({
+        getViewport: ({ scale }: { scale: number }) => ({ width: 600 * scale, height: 800 * scale }),
+        cleanup: vi.fn(),
+        render: vi.fn(({ canvas }: { canvas: TestNode }) => {
+          canvasRef = canvas;
+          lifecycleEvents.push("render-start");
+          return {
+            promise: new Promise<void>((_resolve, reject) => {
+              rejectRender = reject;
+            }),
+            cancel: vi.fn(() => {
+              lifecycleEvents.push("render-cancel-called");
+            })
+          };
+        })
+      }))
+    };
+    const loadingTask = {
+      promise: Promise.resolve(doc),
+      destroy: vi.fn(() => {
+        lifecycleEvents.push("task-destroy");
+        return Promise.resolve();
+      })
+    };
+    pdfjs.getDocument.mockReturnValue(loadingTask);
+
+    const Comp = compileContinuousPdf({ pdfjs, openBlobInNewTab });
+    const root = makeNode("root");
+    const app = renderer.createApp(
+      defineComponent({
+        render: () => h(Comp, { url: "blob:async-cancel", contextLabel: "异步取消.pdf" })
+      })
+    );
+    app.component("t-tag", defineComponent({ render() { return h("span", this.$slots.default?.()); } }));
+    app.component("t-button", defineComponent({
+      emits: ["click"],
+      render() { return h("button", { onClick: () => this.$emit("click") }, this.$slots.default?.()); }
+    }));
+    app.component("t-loading", defineComponent({ render: () => h("div", "loading") }));
+    app.component("t-alert", defineComponent({ props: ["message"], render() { return h("div", String(this.message ?? "")); } }));
+
+    app.mount(root);
+    await vi.waitFor(() => {
+      expect(lifecycleEvents).toContain("render-start");
+    });
+
+    expect(canvasRef).toBeDefined();
+    expect(canvasRef!.width).toBeGreaterThan(0);
+
+    // Unmount while render is still active and cancel settles asynchronously
+    app.unmount();
+    await flush();
+
+    // Cancel was invoked, but doc/task/canvas MUST NOT be disposed until render promise settles!
+    expect(lifecycleEvents).toContain("render-cancel-called");
+    expect(doc.cleanup).not.toHaveBeenCalled();
+    expect(doc.destroy).not.toHaveBeenCalled();
+    expect(loadingTask.destroy).not.toHaveBeenCalled();
+    expect(canvasRef!.width).toBeGreaterThan(0);
+
+    // Now the cancelled render task rejects asynchronously -> disposal runs cleanly with no unhandled rejection
+    const cancelledErr = new Error("Rendering cancelled");
+    cancelledErr.name = "RenderingCancelledException";
+    rejectRender(cancelledErr);
+    await flush();
+
+    expect(doc.cleanup).toHaveBeenCalledTimes(1);
+    expect(doc.destroy).toHaveBeenCalledTimes(1);
+    expect(loadingTask.destroy).toHaveBeenCalledTimes(1);
+    expect(canvasRef!.width).toBe(0);
+    expect(canvasRef!.height).toBe(0);
+    expect(lifecycleEvents.indexOf("render-cancel-called")).toBeLessThan(
+      lifecycleEvents.indexOf("doc-destroy")
+    );
+  });
 });

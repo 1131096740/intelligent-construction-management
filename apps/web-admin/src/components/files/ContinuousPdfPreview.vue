@@ -158,11 +158,15 @@ async function cancelActiveRenders(): Promise<void> {
   const pending: Array<Promise<unknown>> = [];
   for (const task of tasks) {
     try {
+      pending.push(Promise.resolve(task.promise).catch(() => undefined));
+    } catch {
+      // Ignore inaccessible promise getter on already settled render tasks.
+    }
+    try {
       task.cancel();
     } catch {
       // Ignore already settled render tasks.
     }
-    pending.push(task.promise.catch(() => undefined));
   }
   if (pending.length > 0) {
     await Promise.allSettled(pending);
@@ -171,27 +175,56 @@ async function cancelActiveRenders(): Promise<void> {
 
 function disposePdfDocument(doc: PDFDocumentProxy | undefined) {
   if (!doc) return;
-  void doc.cleanup?.(false).catch(() => undefined);
+  try {
+    void Promise.resolve(doc.cleanup?.(false)).catch(() => undefined);
+  } catch {
+    // Ignore synchronous cleanup errors on already destroyed documents.
+  }
   const destroyable = doc as PDFDocumentProxy & { destroy?: () => Promise<void> };
-  void destroyable.destroy?.().catch(() => undefined);
+  try {
+    void Promise.resolve(destroyable.destroy?.()).catch(() => undefined);
+  } catch {
+    // Ignore synchronous destroy errors on already destroyed documents.
+  }
+}
+
+function disposeLoadingTask(task: PDFDocumentLoadingTask | undefined) {
+  if (!task) return;
+  try {
+    void Promise.resolve(task.destroy?.()).catch(() => undefined);
+  } catch {
+    // Ignore synchronous destroy errors on already destroyed loading tasks.
+  }
 }
 
 function releaseDocument() {
   loadGeneration += 1;
   disconnectLazyObserver();
-  void cancelActiveRenders();
+  const hasActiveRenders = activeRenderTasks.size > 0;
+  const cancelPromise = cancelActiveRenders();
   const docToDestroy = pdfDoc;
   const taskToDestroy = loadingTask;
+  const canvasesToReset = Array.from(canvasMap.values());
   pdfDoc = undefined;
   loadingTask = undefined;
-  disposePdfDocument(docToDestroy);
-  void taskToDestroy?.destroy?.().catch(() => undefined);
-  clearRenderedCanvases();
   canvasMap.clear();
   pageWrapMap.clear();
   renderedPageSet.clear();
   renderingPageGeneration.clear();
   renderedPages.value = [];
+
+  const finalizeDisposal = () => {
+    disposePdfDocument(docToDestroy);
+    disposeLoadingTask(taskToDestroy);
+    for (const canvas of canvasesToReset) {
+      resetCanvasSurface(canvas);
+    }
+  };
+  if (hasActiveRenders) {
+    void cancelPromise.finally(finalizeDisposal);
+  } else {
+    finalizeDisposal();
+  }
 }
 
 function resolveRenderScale(base: { width: number; height: number }): number {
@@ -218,13 +251,13 @@ async function renderPageToCanvas(
 ) {
   if (renderingPageGeneration.get(pageNo) === generation) return;
   const target = canvasMap.get(pageNo);
-  if (!target || generation !== renderGeneration || pdf !== pdfDoc) return;
+  if (!target || isUnmounted || generation !== renderGeneration || pdf !== pdfDoc) return;
 
   renderingPageGeneration.set(pageNo, generation);
   let page: Awaited<ReturnType<PDFDocumentProxy["getPage"]>> | undefined;
   try {
     page = await pdf.getPage(pageNo);
-    if (generation !== renderGeneration || pdf !== pdfDoc) return;
+    if (isUnmounted || generation !== renderGeneration || pdf !== pdfDoc || canvasMap.get(pageNo) !== target) return;
 
     const base = page.getViewport({ scale: 1 });
     if (pageNo === 1 && base.width > 0 && base.height > 0) {
@@ -525,11 +558,31 @@ function fitWholePage() {
 
 function toggleExpanded() {
   expanded.value = !expanded.value;
-  if (expanded.value && pdfDoc) {
+  const pdf = pdfDoc;
+  if (!pdf) return;
+  if (expanded.value) {
     disconnectLazyObserver();
-    for (let pageNo = 1; pageNo <= pdfDoc.numPages; pageNo += 1) {
+    for (let pageNo = 1; pageNo <= pdf.numPages; pageNo += 1) {
       if (!renderedPageSet.has(pageNo)) enqueueLazyPage(pageNo);
     }
+    return;
+  }
+  pendingLazyPages.clear();
+  const generation = renderGeneration;
+  if (renderedPageSet.size < pdf.numPages && !error.value) {
+    void nextTick(() => {
+      if (
+        isUnmounted ||
+        expanded.value ||
+        pdf !== pdfDoc ||
+        generation !== renderGeneration ||
+        error.value ||
+        renderedPageSet.size >= pdf.numPages
+      ) {
+        return;
+      }
+      setupLazyObserver(pdf, generation);
+    });
   }
 }
 
