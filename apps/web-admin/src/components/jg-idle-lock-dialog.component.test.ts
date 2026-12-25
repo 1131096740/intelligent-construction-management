@@ -322,4 +322,186 @@ describe("JgIdleLockDialog", () => {
     expect(dialog?.props.zIndex ?? dialog?.props["z-index"]).toBe(2700);
     expect(String(dialog?.props.class ?? "")).toContain("jg-idle-lock-dialog");
   });
+
+  it("preserves active 2FA challenge state, typed code, and resend cooldown when mode changes while dialog stays visible", async () => {
+    const auth = useAuthStore();
+    vi.spyOn(auth, "login").mockRejectedValue(
+      new TwoFactorChallengeError("challenge-keep-me", "138****8000", 60)
+    );
+    const verify2faSpy = vi.spyOn(auth, "verifyTwoFactorLogin").mockImplementation(async () => {
+      auth.accessToken = "recovered-after-mode-shift";
+      auth.sessionExpired = false;
+      return auth.user!;
+    });
+
+    const onUnlocked = vi.fn();
+    const state = Vue.reactive({
+      visible: true,
+      mode: "session_expired" as "idle" | "manual" | "session_expired",
+      userName: "张会计",
+      userPhone: "13800138000",
+      onUnlocked
+    });
+    const root = createNode("root");
+    const Host = defineComponent({
+      setup() {
+        return () => h(JgIdleLockDialog, state);
+      }
+    });
+    const app = renderer.createApp(Host);
+    for (const [name, tag] of [
+      ["TDialog", "dialog"],
+      ["TInput", "input"],
+      ["TButton", "button"],
+      ["TAlert", "alert"]
+    ]) {
+      app.component(
+        name,
+        defineComponent({
+          inheritAttrs: false,
+          setup: (_p, { attrs, slots }) => () => h(tag, attrs, slots.default?.())
+        })
+      );
+    }
+    app.mount(root);
+    cleanup.push(() => app.unmount());
+
+    // Enter 2FA challenge and start typing code
+    setInput(findInput(root, "请输入当前账号密码"), "ValidPass@123");
+    await submitForm(root);
+
+    expect(allText(root)).toContain("138****8000");
+    expect(allText(root)).toContain("60秒后重发");
+    setInput(findInput(root, "请输入 6 位数字验证码"), "654321");
+    await nextTick();
+
+    // Simulate mode changing while visible remains true (e.g. idle/manual <-> session_expired)
+    state.mode = "idle";
+    await nextTick();
+    state.mode = "session_expired";
+    await nextTick();
+
+    // Active 2FA form, code, and cooldown must survive mode changes while open
+    expect(allText(root)).toContain("138****8000");
+    expect(allText(root)).toContain("60秒后重发");
+    const codeInput = findInput(root, "请输入 6 位数字验证码");
+    expect(codeInput.props.modelValue).toBe("654321");
+
+    await submitForm(root);
+    expect(verify2faSpy).toHaveBeenCalledWith("challenge-keep-me", "654321");
+    expect(onUnlocked).toHaveBeenCalledTimes(1);
+  });
+
+  it("preserves typed password and clears stale error when mode transitions from idle to session_expired while open", async () => {
+    const auth = useAuthStore();
+    auth.$patch({
+      accessToken: "valid-token",
+      refreshToken: "valid-refresh",
+      sessionExpired: false
+    });
+    vi.spyOn(auth, "verifyUnlockPassword").mockRejectedValueOnce(new Error("当前密码不正确"));
+    const loginSpy = vi.spyOn(auth, "login").mockImplementation(async () => {
+      auth.accessToken = "fresh-token";
+      auth.sessionExpired = false;
+      return auth.user!;
+    });
+
+    const onUnlocked = vi.fn();
+    const state = Vue.reactive({
+      visible: true,
+      mode: "idle" as "idle" | "manual" | "session_expired",
+      userName: "张会计",
+      userPhone: "13800138000",
+      onUnlocked
+    });
+    const root = createNode("root");
+    const Host = defineComponent({
+      setup() {
+        return () => h(JgIdleLockDialog, state);
+      }
+    });
+    const app = renderer.createApp(Host);
+    for (const [name, tag] of [
+      ["TDialog", "dialog"],
+      ["TInput", "input"],
+      ["TButton", "button"],
+      ["TAlert", "alert"]
+    ]) {
+      app.component(
+        name,
+        defineComponent({
+          inheritAttrs: false,
+          setup: (_p, { attrs, slots }) => () => h(tag, attrs, slots.default?.())
+        })
+      );
+    }
+    app.mount(root);
+    cleanup.push(() => app.unmount());
+
+    setInput(findInput(root, "请输入当前账号密码"), "WrongThenFixed@123");
+    await submitForm(root);
+    expect(allText(root)).toContain("当前密码不正确");
+
+    // Background 401 upgrades idle lock -> session_expired while dialog stays open
+    state.mode = "session_expired";
+    await nextTick();
+
+    expect(allText(root)).not.toContain("当前密码不正确");
+    expect(findInput(root, "请输入当前账号密码").props.modelValue).toBe("WrongThenFixed@123");
+
+    await submitForm(root);
+    expect(loginSpy).toHaveBeenCalledWith("13800138000", "WrongThenFixed@123");
+    expect(onUnlocked).toHaveBeenCalledTimes(1);
+  });
+
+  it("resets 2FA state and password when dialog closes and reopens fresh", async () => {
+    const auth = useAuthStore();
+    vi.spyOn(auth, "login").mockRejectedValue(
+      new TwoFactorChallengeError("challenge-stale", "138****8000", 60)
+    );
+
+    const state = Vue.reactive({
+      visible: true,
+      mode: "session_expired" as "idle" | "manual" | "session_expired",
+      userName: "张会计",
+      userPhone: "13800138000"
+    });
+    const root = createNode("root");
+    const Host = defineComponent({
+      setup() {
+        return () => h(JgIdleLockDialog, state);
+      }
+    });
+    const app = renderer.createApp(Host);
+    for (const [name, tag] of [
+      ["TDialog", "dialog"],
+      ["TInput", "input"],
+      ["TButton", "button"],
+      ["TAlert", "alert"]
+    ]) {
+      app.component(
+        name,
+        defineComponent({
+          inheritAttrs: false,
+          setup: (_p, { attrs, slots }) => () => h(tag, attrs, slots.default?.())
+        })
+      );
+    }
+    app.mount(root);
+    cleanup.push(() => app.unmount());
+
+    setInput(findInput(root, "请输入当前账号密码"), "ValidPass@123");
+    await submitForm(root);
+    expect(allText(root)).toContain("短信验证码");
+
+    // Closing then reopening fresh resets to a clean password form
+    state.visible = false;
+    await nextTick();
+    state.visible = true;
+    await nextTick();
+
+    expect(allText(root)).not.toContain("短信验证码");
+    const pwdInput = findInput(root, "请输入当前账号密码");
+    expect(pwdInput.props.modelValue).toBe("");
+  });
 });

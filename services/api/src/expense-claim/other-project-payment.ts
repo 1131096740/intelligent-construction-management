@@ -86,12 +86,14 @@ export interface ClaimPaymentCapacity {
   netPaidCents: bigint;
   remainingPayableCents: bigint;
   overpaidCents: bigint;
-  status: "approved_pending_payment" | "partially_paid" | "paid";
+  status: "approved_pending_payment" | "partially_paid" | "paid" | "offset_completed";
 }
 
 /**
  * 费用确认、毛实付、退款与净实付分开表达：付款不产生成本，退款也不冲减成本。
  * 退款把对应金额重新变为可付（原费用义务仍在），真实超付则如实展示。
+ * 当公司应付为 0（如已由员工借款全额冲销或免补付）时，无待付义务，状态保持 `offset_completed`
+ * （不回退为 `approved_pending_payment` 或 `partially_paid`，若存在净实付则通过 `overpaidCents` 如实展示）。
  */
 export function projectClaimPaymentCapacity(input: ClaimPaymentCapacityInput): ClaimPaymentCapacity {
   const { payableCents, fundedCents, refundedCents } = input;
@@ -104,11 +106,14 @@ export function projectClaimPaymentCapacity(input: ClaimPaymentCapacityInput): C
   const netPaidCents = fundedCents - refundedCents;
   const remainingPayableCents = payableCents > netPaidCents ? payableCents - netPaidCents : 0n;
   const overpaidCents = netPaidCents > payableCents ? netPaidCents - payableCents : 0n;
-  const status = payableCents > 0n && netPaidCents >= payableCents
-    ? "paid"
-    : netPaidCents > 0n
-      ? "partially_paid"
-      : "approved_pending_payment";
+  const status: ClaimPaymentCapacity["status"] =
+    payableCents === 0n
+      ? "offset_completed"
+      : netPaidCents >= payableCents
+        ? "paid"
+        : netPaidCents > 0n
+          ? "partially_paid"
+          : "approved_pending_payment";
   return {
     payableCents,
     fundedCents,

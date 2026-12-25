@@ -10,7 +10,9 @@ import {
 import { Prisma } from "@prisma/client";
 import {
   PROJECT_OPERATING_TAKEOVER_STATUSES,
-  type ProjectContractingMode
+  PROJECT_OPERATING_TAKEOVER_STATUS_LABELS,
+  type ProjectContractingMode,
+  type ProjectOperatingTakeoverStatus
 } from "@jiangkong/shared-domain";
 import { AuditService } from "../audit/audit.service";
 import { PROJECT_OVERVIEW_READ_POSITION_KEYS } from "../auth/ledger-read-positions";
@@ -44,6 +46,24 @@ const PROFILE_SELECT = {
   takeoverCompletedDate: true,
   takeoverStatus: true
 } as const;
+
+/**
+ * 项目经营接管状态合法流转表：
+ * - preparing -> operating_with_takeover / balance_review / takeover_completed（新项目可直接完成）
+ * - operating_with_takeover -> balance_review / takeover_completed
+ * - balance_review -> takeover_completed
+ * - takeover_completed <-> supplemental_review（按 2026-08-12 规格 24.1：后续发现遗漏且影响原结论时转为需要补充复核，复核完成后回到经营接管完成）
+ * - 任意状态均允许保持原状态不变，禁止向更早阶段回退
+ */
+const ALLOWED_TAKEOVER_STATUS_TRANSITIONS: Readonly<
+  Record<ProjectOperatingTakeoverStatus, readonly ProjectOperatingTakeoverStatus[]>
+> = Object.freeze({
+  preparing: ["preparing", "operating_with_takeover", "balance_review", "takeover_completed"],
+  operating_with_takeover: ["operating_with_takeover", "balance_review", "takeover_completed"],
+  balance_review: ["balance_review", "takeover_completed"],
+  takeover_completed: ["takeover_completed", "supplemental_review"],
+  supplemental_review: ["supplemental_review", "takeover_completed"]
+});
 
 @Injectable()
 export class ProjectOperatingProfileService {
@@ -323,24 +343,48 @@ export class ProjectOperatingProfileService {
         "经营账生效日"
       );
     }
+    let nextTakeoverCompletedDate = current.takeoverCompletedDate;
     if (input.takeoverCompletedDate !== undefined) {
-      data.takeoverCompletedDate = optionalDateOnly(
+      nextTakeoverCompletedDate = optionalDateOnly(
         input.takeoverCompletedDate,
         "经营接管完成日"
       );
+      data.takeoverCompletedDate = nextTakeoverCompletedDate;
     }
+    const currentStatus = current.takeoverStatus as ProjectOperatingTakeoverStatus;
+    let nextStatus = currentStatus;
     if (input.takeoverStatus !== undefined) {
       if (
         !PROJECT_OPERATING_TAKEOVER_STATUSES.includes(
-          input.takeoverStatus as (typeof PROJECT_OPERATING_TAKEOVER_STATUSES)[number]
+          input.takeoverStatus as ProjectOperatingTakeoverStatus
         )
       ) {
         throw new BadRequestException("经营接管状态不受支持，请重新选择");
       }
-      data.takeoverStatus = input.takeoverStatus;
+      nextStatus = input.takeoverStatus as ProjectOperatingTakeoverStatus;
+      const allowedTargets = ALLOWED_TAKEOVER_STATUS_TRANSITIONS[currentStatus];
+      if (!allowedTargets || !allowedTargets.includes(nextStatus)) {
+        const fromLabel =
+          PROJECT_OPERATING_TAKEOVER_STATUS_LABELS[currentStatus] ?? current.takeoverStatus;
+        const toLabel = PROJECT_OPERATING_TAKEOVER_STATUS_LABELS[nextStatus];
+        throw new BadRequestException(
+          `经营接管状态不能从“${fromLabel}”变更为“${toLabel}”，请按接管流程顺序推进`
+        );
+      }
+      data.takeoverStatus = nextStatus;
     }
     if (!Object.keys(data).length) {
       throw new BadRequestException("请至少填写一项项目经营档案变更");
+    }
+    if (
+      (currentStatus === "takeover_completed" || currentStatus === "supplemental_review") &&
+      current.takeoverCompletedDate !== null &&
+      input.takeoverCompletedDate === null
+    ) {
+      throw new BadRequestException("经营接管完成后不能清空经营接管完成日");
+    }
+    if (nextStatus === "takeover_completed" && nextTakeoverCompletedDate === null) {
+      throw new BadRequestException("接管完成时必须填写经营接管完成日");
     }
 
     const updated = await tx.project.update({

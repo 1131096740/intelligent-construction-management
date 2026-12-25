@@ -235,11 +235,15 @@ function resetDialogState() {
 
 watch(
   () => [props.visible, props.mode] as const,
-  ([isOpen]) => {
-    if (isOpen) {
+  ([isOpen, nextMode], prev) => {
+    const wasOpen = prev?.[0] ?? false;
+    const prevMode = prev?.[1];
+    if (!isOpen || !wasOpen) {
       resetDialogState();
-    } else {
-      clearCooldownTimer();
+      return;
+    }
+    if (nextMode !== prevMode && !twoFactorState.value) {
+      errorMessage.value = "";
     }
   }
 );
@@ -254,10 +258,11 @@ async function submitUnlock() {
     errorMessage.value = "请输入当前登录密码";
     return;
   }
+  const sessionExpiredMode = isSessionExpiredMode.value;
   busy.value = true;
   errorMessage.value = "";
   try {
-    if (isSessionExpiredMode.value) {
+    if (sessionExpiredMode) {
       const loginPhone = (props.userPhone ?? auth.user?.phone ?? "").trim();
       if (!loginPhone) {
         errorMessage.value = "当前账号缺少绑定手机号，请点击下方「切换账号 / 退出登录」重新登录";
@@ -273,7 +278,7 @@ async function submitUnlock() {
     resetDialogState();
     emit("unlocked");
   } catch (error) {
-    if (isSessionExpiredMode.value && error instanceof TwoFactorChallengeError) {
+    if (sessionExpiredMode && error instanceof TwoFactorChallengeError) {
       twoFactorState.value = {
         challengeToken: error.challengeToken,
         maskedPhone: error.maskedPhone
@@ -282,7 +287,7 @@ async function submitUnlock() {
       startResendCooldown(error.retryAfterSeconds);
       return;
     }
-    if (!isSessionExpiredMode.value && error instanceof AuthRequestError && error.status === 401) {
+    if (!sessionExpiredMode && error instanceof AuthRequestError && error.status === 401) {
       emit("logout");
       return;
     }

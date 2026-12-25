@@ -126,6 +126,71 @@ describe("temporary-contract-advance domain & operating adapter (#560)", () => {
     ).toBe("closed");
   });
 
+  it("keeps partially_paid open for remaining approved disbursement even when already-paid portion is 100% settled via any exit, without overdue blocking", () => {
+    const approvedAmountCents = 15_000_000n;
+    const paidAmountCents = 5_000_000n;
+    const expectedSignDate = new Date("2026-12-01T00:00:00.000Z");
+    const afterExpectedDate = new Date("2026-12-10T04:00:00.000Z");
+
+    const settlementCases = [
+      { label: "contract_conversion", convertedAmountCents: 5_000_000n, refundedAmountCents: 0n, expenseConvertedAmountCents: 0n },
+      { label: "refund", convertedAmountCents: 0n, refundedAmountCents: 5_000_000n, expenseConvertedAmountCents: 0n },
+      { label: "expense_conversion", convertedAmountCents: 0n, refundedAmountCents: 0n, expenseConvertedAmountCents: 5_000_000n },
+      { label: "mixed_exits", convertedAmountCents: 2_000_000n, refundedAmountCents: 2_000_000n, expenseConvertedAmountCents: 1_000_000n }
+    ];
+
+    for (const c of settlementCases) {
+      const status = deriveStatusAfterPaymentOrClosure({
+        approvedAmountCents,
+        requestedAmountCents: approvedAmountCents,
+        paidAmountCents,
+        convertedAmountCents: c.convertedAmountCents,
+        refundedAmountCents: c.refundedAmountCents,
+        expenseConvertedAmountCents: c.expenseConvertedAmountCents
+      });
+      expect(status).toBe("partially_paid");
+
+      const balances = computeTemporaryAdvanceBalances(
+        {
+          status,
+          paidAmountCents,
+          convertedAmountCents: c.convertedAmountCents,
+          refundedAmountCents: c.refundedAmountCents,
+          expenseConvertedAmountCents: c.expenseConvertedAmountCents,
+          expectedSignDate
+        },
+        0n,
+        afterExpectedDate
+      );
+      expect(balances.openBalanceCents).toBe(0n);
+      expect(balances.availableForClosureCents).toBe(0n);
+      expect(balances.isOverdue).toBe(false);
+      expect(balances.overdueDays).toBe(0);
+    }
+
+    // Disbursing the remaining approved 10,000,000 transitions to paid_open with 10,000,000 open balance
+    const afterFinalPaymentStatus = deriveStatusAfterPaymentOrClosure({
+      approvedAmountCents,
+      requestedAmountCents: approvedAmountCents,
+      paidAmountCents: 15_000_000n,
+      convertedAmountCents: 0n,
+      refundedAmountCents: 5_000_000n,
+      expenseConvertedAmountCents: 0n
+    });
+    expect(afterFinalPaymentStatus).toBe("paid_open");
+
+    // Once the remaining 10,000,000 is also settled, status transitions to closed
+    const afterFullClosureStatus = deriveStatusAfterPaymentOrClosure({
+      approvedAmountCents,
+      requestedAmountCents: approvedAmountCents,
+      paidAmountCents: 15_000_000n,
+      convertedAmountCents: 10_000_000n,
+      refundedAmountCents: 5_000_000n,
+      expenseConvertedAmountCents: 0n
+    });
+    expect(afterFullClosureStatus).toBe("closed");
+  });
+
   it("matches same-project counterparty identity across party id, credit code, and normalized name", () => {
     expect(
       matchesCounterpartyIdentity(

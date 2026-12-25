@@ -1141,4 +1141,152 @@ describe("Issue #758 actual-purchase batch security & reconciliation guards", ()
       "correction"
     );
   });
+
+  it("rejects recordRefund on offset_completed ExpenseClaim and derives status against companyPayableAmountCents for partial loan-offset / zero-payable claims", async () => {
+    const fundingSpy = jest
+      .spyOn(paymentFunding, "appendPaymentFinancialFunding")
+      .mockResolvedValue({ accountId: "acct-1", registrationId: "reg-1" });
+    try {
+      const auth = { confirmPassword: jest.fn().mockResolvedValue(undefined) };
+
+      const makeClaimRefundTx = (claimOverrides: {
+        status: string;
+        requestedAmountCents: bigint;
+        companyPayableAmountCents: bigint;
+        fundedAmountCents: bigint;
+      }, executionAmountCents: bigint, refundAfterCents: bigint) => {
+        const updateExpenseClaim = jest.fn().mockResolvedValue({});
+        const createRefund = jest.fn().mockResolvedValue({ id: "refund-claim-1" });
+        const tx = {
+          $queryRaw: jest.fn().mockResolvedValue([{ id: "locked" }]),
+          actualPurchaseBatch: {
+            findUnique: jest.fn().mockResolvedValue({ id: "batch-1", projectId: "project-1", status: "cost_confirmed" })
+          },
+          user: { findUnique: jest.fn().mockResolvedValue({ id: "finance-1", isActive: true }) },
+          userPosition: { findMany: jest.fn().mockResolvedValue([{ positionId: "pos-fin" }]) },
+          position: { findMany: jest.fn().mockResolvedValue([{ id: "pos-fin", key: "finance_staff" }]) },
+          projectMember: { findMany: jest.fn().mockResolvedValue([]) },
+          expenseClaimPaymentExecution: {
+            findFirst: jest.fn().mockResolvedValue({
+              id: "exec-claim",
+              expenseClaimId: "claim-1",
+              amountCents: executionAmountCents,
+              paidAt: new Date("2026-11-20T00:00:00Z"),
+              status: "confirmed"
+            })
+          },
+          expenseClaim: {
+            findUnique: jest.fn().mockResolvedValue({
+              id: "claim-1",
+              actualPurchaseBatchId: "batch-1",
+              ...claimOverrides
+            }),
+            update: updateExpenseClaim
+          },
+          paymentExecutionRefund: {
+            findUnique: jest.fn().mockResolvedValue(null),
+            aggregate: jest.fn()
+              .mockResolvedValueOnce({ _sum: { amountCents: 0n } })
+              .mockResolvedValueOnce({ _sum: { amountCents: refundAfterCents } }),
+            create: createRefund
+          }
+        };
+        const service = new ActualPurchaseBatchService(
+          { $transaction: <T>(run: (client: typeof tx) => Promise<T>) => run(tx) } as never,
+          { record: jest.fn() } as never,
+          {} as never,
+          auth as never
+        );
+        return { service, updateExpenseClaim, createRefund };
+      };
+
+      // 1) offset_completed claim MUST be rejected and never corrupted into approved_pending_payment
+      const offsetFixture = makeClaimRefundTx(
+        { status: "offset_completed", requestedAmountCents: 100_000n, companyPayableAmountCents: 0n, fundedAmountCents: 0n },
+        50_000n,
+        50_000n
+      );
+      await expect(
+        offsetFixture.service.recordRefund("finance-1", "batch-1", {
+          executionType: "expense_claim_payment_execution",
+          executionId: "exec-claim",
+          amountCents: "50000",
+          receivedAt: "2026-11-22",
+          reason: "误尝试对已冲销完成报销登记退款",
+          accountId: "acct-1",
+          idempotencyKey: "refund-offset-blocked",
+          confirmationPassword: "valid-password"
+        })
+      ).rejects.toThrow("当前费用报销单状态不允许登记实际退款");
+      expect(offsetFixture.createRefund).not.toHaveBeenCalled();
+      expect(offsetFixture.updateExpenseClaim).not.toHaveBeenCalled();
+
+      // 2) Partial loan-offset claim (requested=100k, loanOffset=40k, companyPayable=60k, funded=60k):
+      //    refund 20k -> netPaid=40k < companyPayable=60k -> partially_paid (loan offset stays settled)
+      const partialOffsetPartialRefund = makeClaimRefundTx(
+        { status: "paid", requestedAmountCents: 100_000n, companyPayableAmountCents: 60_000n, fundedAmountCents: 60_000n },
+        60_000n,
+        20_000n
+      );
+      await partialOffsetPartialRefund.service.recordRefund("finance-1", "batch-1", {
+        executionType: "expense_claim_payment_execution",
+        executionId: "exec-claim",
+        amountCents: "20000",
+        receivedAt: "2026-11-22",
+        reason: "部分退回公司补付",
+        accountId: "acct-1",
+        idempotencyKey: "refund-partial-offset-20k",
+        confirmationPassword: "valid-password"
+      });
+      expect(partialOffsetPartialRefund.updateExpenseClaim).toHaveBeenCalledWith({
+        where: { id: "claim-1" },
+        data: { status: "partially_paid" }
+      });
+
+      // 3) Partial loan-offset claim full refund of company cash portion (60k) -> approved_pending_payment
+      const partialOffsetFullRefund = makeClaimRefundTx(
+        { status: "paid", requestedAmountCents: 100_000n, companyPayableAmountCents: 60_000n, fundedAmountCents: 60_000n },
+        60_000n,
+        60_000n
+      );
+      await partialOffsetFullRefund.service.recordRefund("finance-1", "batch-1", {
+        executionType: "expense_claim_payment_execution",
+        executionId: "exec-claim",
+        amountCents: "60000",
+        receivedAt: "2026-11-22",
+        reason: "全额退回公司补付部分",
+        accountId: "acct-1",
+        idempotencyKey: "refund-partial-offset-60k",
+        confirmationPassword: "valid-password"
+      });
+      expect(partialOffsetFullRefund.updateExpenseClaim).toHaveBeenCalledWith({
+        where: { id: "claim-1" },
+        data: { status: "approved_pending_payment" }
+      });
+
+      // 4) Defense-in-depth: even if a paid claim had companyPayableAmountCents === 0n (anomalous zero-payable execution),
+      //    refunding it transitions status to offset_completed (never approved_pending_payment)
+      const zeroPayableDefense = makeClaimRefundTx(
+        { status: "paid", requestedAmountCents: 50_000n, companyPayableAmountCents: 0n, fundedAmountCents: 50_000n },
+        50_000n,
+        50_000n
+      );
+      await zeroPayableDefense.service.recordRefund("finance-1", "batch-1", {
+        executionType: "expense_claim_payment_execution",
+        executionId: "exec-claim",
+        amountCents: "50000",
+        receivedAt: "2026-11-22",
+        reason: "退回零应付误付",
+        accountId: "acct-1",
+        idempotencyKey: "refund-zero-payable-defense",
+        confirmationPassword: "valid-password"
+      });
+      expect(zeroPayableDefense.updateExpenseClaim).toHaveBeenCalledWith({
+        where: { id: "claim-1" },
+        data: { status: "offset_completed" }
+      });
+    } finally {
+      fundingSpy.mockRestore();
+    }
+  });
 });

@@ -1787,7 +1787,7 @@ export class ActualPurchaseBatchService {
       if (spotPayment && typeof spotPayment.status === "string" && !["approved_pending_payment", "partially_paid", "paid", "settled"].includes(spotPayment.status)) {
         throw new ConflictException("当前零采付款单状态不允许登记实际退款");
       }
-      if (expenseClaim && typeof expenseClaim.status === "string" && !["approved_pending_payment", "partially_paid", "paid", "offset_completed"].includes(expenseClaim.status)) {
+      if (expenseClaim && typeof expenseClaim.status === "string" && !["approved_pending_payment", "partially_paid", "paid"].includes(expenseClaim.status)) {
         throw new ConflictException("当前费用报销单状态不允许登记实际退款");
       }
       try {

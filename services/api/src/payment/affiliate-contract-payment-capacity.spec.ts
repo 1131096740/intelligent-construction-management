@@ -4,6 +4,7 @@ import {
   assertAffiliateDirectPaymentCapacity,
   assertAffiliateSettlementPaymentCapacity,
   loadAffiliateContractPaymentCapacity,
+  paymentRequestOutstandingCents,
   serializeAffiliateContractPaymentPreview
 } from "./affiliate-contract-payment-capacity";
 
@@ -325,5 +326,76 @@ describe("affiliate-contract-payment-capacity", () => {
     expect(snapshot.remainingSettlementPayableCents).toBe(38_000_00n);
     expect(() => assertAffiliateSettlementPaymentCapacity(snapshot, 38_000_00n)).not.toThrow();
     expect(() => assertAffiliateSettlementPaymentCapacity(snapshot, 38_000_01n)).toThrow("已扣留质保金");
+  });
+
+  it("returns 0 outstanding for all inactive or terminal statuses including abandoned, draft, and rejected", () => {
+    for (const status of [
+      "draft",
+      "rejected",
+      "approval_rejected",
+      "withdrawn",
+      "voided",
+      "abandoned",
+      "paid"
+    ]) {
+      expect(
+        paymentRequestOutstandingCents({
+          status,
+          requestedAmountCents: 10_000_00n,
+          approvedAmountCents: status === "paid" ? 10_000_00n : null,
+          paidAmountCents: 0n,
+          remainingWithdrawnCents: null
+        })
+      ).toBe(0n);
+    }
+
+    // Active statuses compute remaining occupancy accurately
+    expect(
+      paymentRequestOutstandingCents({
+        status: "approval_pending",
+        requestedAmountCents: 10_000_00n,
+        approvedAmountCents: null,
+        paidAmountCents: 0n,
+        remainingWithdrawnCents: null
+      })
+    ).toBe(10_000_00n);
+    expect(
+      paymentRequestOutstandingCents({
+        status: "in_approval",
+        requestedAmountCents: 10_000_00n,
+        approvedAmountCents: 8_000_00n,
+        paidAmountCents: 0n,
+        remainingWithdrawnCents: null
+      })
+    ).toBe(10_000_00n);
+    expect(
+      paymentRequestOutstandingCents({
+        status: "approved_pending_payment",
+        requestedAmountCents: 10_000_00n,
+        approvedAmountCents: 9_000_00n,
+        paidAmountCents: 0n,
+        remainingWithdrawnCents: null
+      })
+    ).toBe(9_000_00n);
+    expect(
+      paymentRequestOutstandingCents({
+        status: "partially_paid",
+        requestedAmountCents: 10_000_00n,
+        approvedAmountCents: 9_000_00n,
+        paidAmountCents: 4_000_00n,
+        remainingWithdrawnCents: null
+      })
+    ).toBe(5_000_00n);
+
+    // Withdrawn remainder strictly releases all remaining occupancy even if paidAmountCents later decreases
+    expect(
+      paymentRequestOutstandingCents({
+        status: "partially_paid",
+        requestedAmountCents: 10_000_00n,
+        approvedAmountCents: 10_000_00n,
+        paidAmountCents: 3_000_00n,
+        remainingWithdrawnCents: 6_000_00n
+      })
+    ).toBe(0n);
   });
 });

@@ -77,19 +77,28 @@ function signedFactAmount(amountCents: bigint, effectDirection: string): bigint 
   return effectDirection === "decrease" ? -amountCents : amountCents;
 }
 
-function paymentRequestOutstandingCents(row: {
+const AFFILIATE_ACTIVE_PAYMENT_STATUSES = new Set<string>(
+  SETTLEMENT_CAPACITY_PAYMENT_STATUSES
+);
+
+export function paymentRequestOutstandingCents(row: {
   status: string;
   requestedAmountCents: bigint;
   approvedAmountCents: bigint | null;
   paidAmountCents: bigint;
   remainingWithdrawnCents?: bigint | null;
 }): bigint {
-  if (row.status === "paid" || row.status === "voided" || row.status === "withdrawn" || row.status === "approval_rejected") {
+  if (!AFFILIATE_ACTIVE_PAYMENT_STATUSES.has(row.status)) {
     return 0n;
   }
-  const target = row.approvedAmountCents ?? row.requestedAmountCents;
-  const withdrawn = row.remainingWithdrawnCents ?? 0n;
-  const remaining = target - row.paidAmountCents - withdrawn;
+  if (row.remainingWithdrawnCents != null && row.remainingWithdrawnCents > 0n) {
+    return 0n;
+  }
+  const target =
+    row.status === "approved_pending_payment" || row.status === "partially_paid"
+      ? (row.approvedAmountCents ?? row.requestedAmountCents)
+      : row.requestedAmountCents;
+  const remaining = target - row.paidAmountCents;
   return remaining > 0n ? remaining : 0n;
 }
 

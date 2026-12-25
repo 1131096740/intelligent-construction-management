@@ -672,4 +672,280 @@ describe("useServerFormDraft", () => {
   it("re-exports stripSensitiveDraftFields", () => {
     expect(stripSensitiveDraftFields({ a: 1, confirmPassword: "secret" })).toEqual({ a: 1 });
   });
+
+  it("bails out before create/update when consumeDraft or dispose happens during capability probe", async () => {
+    let resolveCapability!: (value: { items: never[]; availableActions: Array<"create_draft" | "update_draft" | "delete_draft"> }) => void;
+    mockList.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveCapability = resolve;
+        })
+    );
+
+    const mounted = await mountWithRouter("/form");
+    cleanup.push(mounted.unmount);
+
+    mounted.form.amount = "3300";
+    await flushMicrotasks();
+
+    const savePromise = mounted.api.saveDraft();
+    await flushMicrotasks();
+    expect(mockList).toHaveBeenCalledTimes(1);
+    expect(mockCreate).not.toHaveBeenCalled();
+
+    // User formally submits while capability probe is still in-flight
+    await mounted.api.consumeDraft();
+
+    resolveCapability({
+      items: [],
+      availableActions: ["create_draft", "update_draft", "delete_draft"]
+    });
+    const result = await savePromise;
+    await flushMicrotasks();
+
+    expect(result).toBeNull();
+    expect(mockCreate).not.toHaveBeenCalled();
+    expect(mockUpdate).not.toHaveBeenCalled();
+    expect(mounted.api.draftId.value).toBeNull();
+    expect(mounted.api.status.value).toBe("idle");
+
+    // Also verify unmount during capability probe aborts before updateUserFormDraft
+    mockCreate.mockResolvedValueOnce(makeDraft({ id: "draft-dispose", revision: 1 }));
+    const mounted2 = await mountWithRouter("/form");
+    mounted2.form.amount = "100";
+    await mounted2.api.saveDraft();
+
+    let resolveUpdateCap!: (value: { items: never[]; availableActions: Array<"create_draft" | "update_draft" | "delete_draft"> }) => void;
+    mockList.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveUpdateCap = resolve;
+        })
+    );
+    mounted2.form.amount = "200";
+    await flushMicrotasks();
+
+    const updatePromise = mounted2.api.saveDraft();
+    await flushMicrotasks();
+    mounted2.unmount();
+
+    resolveUpdateCap({
+      items: [],
+      availableActions: ["create_draft", "update_draft", "delete_draft"]
+    });
+    await expect(updatePromise).resolves.toBeNull();
+    expect(mockUpdate).not.toHaveBeenCalled();
+  });
+
+  it("best-effort deletes orphan draft and does not restore reactive state when createUserFormDraft resolves after consumeDraft", async () => {
+    let resolveCreate!: (draft: UserFormDraftDetail) => void;
+    mockCreate.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveCreate = resolve;
+        })
+    );
+    mockDelete.mockResolvedValueOnce({ id: "draft-orphan-1", deleted: true });
+
+    const mounted = await mountWithRouter("/form");
+    cleanup.push(mounted.unmount);
+
+    mounted.form.amount = "5200";
+    await flushMicrotasks();
+
+    const savePromise = mounted.api.saveDraft();
+    await flushMicrotasks();
+    expect(mockCreate).toHaveBeenCalledTimes(1);
+
+    // Formal submit runs consumeDraft while POST /user-form-drafts is in-flight
+    await expect(mounted.api.consumeDraft()).resolves.toBe(true);
+    expect(mockDelete).not.toHaveBeenCalled();
+
+    // POST finally returns a brand-new orphan draft ID
+    resolveCreate(makeDraft({ id: "draft-orphan-1", revision: 1 }));
+    const saved = await savePromise;
+    await flushMicrotasks();
+
+    expect(saved).toBeNull();
+    expect(mockDelete).toHaveBeenCalledWith("draft-orphan-1");
+    expect(mounted.api.draftId.value).toBeNull();
+    expect(mounted.api.revision.value).toBeNull();
+    expect(mounted.api.status.value).toBe("idle");
+  });
+
+  it("ignores stale restoreFromDraftId responses and errors when switching rapidly from draft A to draft B", async () => {
+    let resolveA!: (draft: UserFormDraftDetail) => void;
+    let resolveB!: (draft: UserFormDraftDetail) => void;
+    let rejectStale!: (error: Error) => void;
+
+    mockFetch
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveA = resolve;
+          })
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveB = resolve;
+          })
+      );
+
+    const mounted = await mountWithRouter("/form?draftId=draft-a");
+    cleanup.push(mounted.unmount);
+    expect(mockFetch).toHaveBeenCalledWith("draft-a");
+    expect(mounted.api.restoring.value).toBe(true);
+
+    // Rapidly switch route query to draft-b before draft-a resolves
+    await mounted.router.replace({ path: "/form", query: { draftId: "draft-b" } });
+    await flushMicrotasks();
+    expect(mockFetch).toHaveBeenCalledWith("draft-b");
+
+    // Draft B finishes first
+    resolveB(
+      makeDraft({
+        id: "draft-b",
+        revision: 3,
+        payload: { amount: "2222", remark: "草稿B" }
+      })
+    );
+    await flushMicrotasks();
+
+    expect(mounted.api.draftId.value).toBe("draft-b");
+    expect(mounted.form.amount).toBe("2222");
+    expect(mounted.form.remark).toBe("草稿B");
+    expect(mounted.api.restoring.value).toBe(false);
+
+    // Late Draft A arrives afterwards and must be completely ignored
+    resolveA(
+      makeDraft({
+        id: "draft-a",
+        revision: 1,
+        payload: { amount: "1111", remark: "草稿A" }
+      })
+    );
+    await flushMicrotasks();
+
+    expect(mounted.api.draftId.value).toBe("draft-b");
+    expect(mounted.api.revision.value).toBe(3);
+    expect(mounted.form.amount).toBe("2222");
+    expect(mounted.form.remark).toBe("草稿B");
+    expect(mounted.applyDraftSpy).toHaveBeenCalledTimes(1);
+
+    // Also verify late rejection from a superseded restore does not overwrite current state with error
+    mockFetch
+      .mockImplementationOnce(
+        () =>
+          new Promise((_, reject) => {
+            rejectStale = reject;
+          })
+      )
+      .mockResolvedValueOnce(
+        makeDraft({
+          id: "draft-c",
+          revision: 5,
+          payload: { amount: "3333", remark: "草稿C" }
+        })
+      );
+
+    const staleRestore = mounted.api.restoreFromDraftId("draft-stale");
+    const freshRestore = mounted.api.restoreFromDraftId("draft-c");
+    await expect(freshRestore).resolves.toMatchObject({ id: "draft-c" });
+
+    rejectStale(new Error("stale network error"));
+    await expect(staleRestore).resolves.toBeNull();
+    expect(mounted.api.draftId.value).toBe("draft-c");
+    expect(mounted.api.status.value).toBe("saved");
+    expect(mounted.api.errorMessage.value).toBe("");
+  });
+
+  it("serializes and coalesces concurrent saveDraft callers without launching duplicate HTTP saves", async () => {
+    let resolveCreate!: (draft: UserFormDraftDetail) => void;
+    let resolveUpdate!: (draft: UserFormDraftDetail) => void;
+
+    mockCreate.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveCreate = resolve;
+        })
+    );
+    mockUpdate.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveUpdate = resolve;
+        })
+    );
+
+    const mounted = await mountWithRouter("/form");
+    cleanup.push(mounted.unmount);
+
+    mounted.form.amount = "1000";
+    await flushMicrotasks();
+
+    // Save 1 starts
+    const save1 = mounted.api.saveDraft();
+    await flushMicrotasks();
+    expect(mockCreate).toHaveBeenCalledTimes(1);
+
+    // User keeps editing while Save 1 is in-flight, and TWO callers trigger saveDraft concurrently
+    mounted.form.amount = "2000";
+    await flushMicrotasks();
+    const save2 = mounted.api.saveDraft();
+    const save3 = mounted.api.saveDraft();
+
+    // Complete Save 1
+    resolveCreate(makeDraft({ id: "draft-serial", revision: 1, payload: { amount: "1000", remark: "" } }));
+    const res1 = await save1;
+    await flushMicrotasks();
+
+    // Only ONE follow-up PATCH should be in-flight, not two
+    expect(res1?.revision).toBe(1);
+    expect(mockUpdate).toHaveBeenCalledTimes(1);
+    expect(mockUpdate).toHaveBeenCalledWith(
+      "draft-serial",
+      expect.objectContaining({
+        expectedRevision: 1,
+        payload: { amount: "2000", remark: "" }
+      })
+    );
+
+    // Complete Save 2
+    const updatedDraft = makeDraft({ id: "draft-serial", revision: 2, payload: { amount: "2000", remark: "" } });
+    resolveUpdate(updatedDraft);
+
+    const [res2, res3] = await Promise.all([save2, save3]);
+    expect(res2).toEqual(updatedDraft);
+    expect(res3).toEqual(updatedDraft);
+    expect(mockCreate).toHaveBeenCalledTimes(1);
+    expect(mockUpdate).toHaveBeenCalledTimes(1);
+    expect(mounted.api.revision.value).toBe(2);
+    expect(mounted.api.hasUnsavedChanges.value).toBe(false);
+  });
+
+  it("shares the pending leave-confirm promise on re-entrant requestLeaveGuard calls", async () => {
+    const mounted = await mountWithRouter("/form");
+    cleanup.push(mounted.unmount);
+
+    mounted.form.amount = "7800";
+    await flushMicrotasks();
+
+    const firstGuard = mounted.api.requestLeaveGuard();
+    const secondGuard = mounted.api.requestLeaveGuard();
+    expect(secondGuard).toBe(firstGuard);
+    expect(mounted.api.leaveDialogVisible.value).toBe(true);
+
+    mounted.api.confirmDiscardAndLeave();
+    await expect(Promise.all([firstGuard, secondGuard])).resolves.toEqual([true, true]);
+    expect(mounted.api.leaveDialogVisible.value).toBe(false);
+
+    // Subsequent call after settlement creates a fresh pending prompt and shares cancel result
+    const thirdGuard = mounted.api.requestLeaveGuard();
+    const fourthGuard = mounted.api.requestLeaveGuard();
+    expect(fourthGuard).toBe(thirdGuard);
+    expect(thirdGuard).not.toBe(firstGuard);
+
+    mounted.api.cancelLeave();
+    await expect(Promise.all([thirdGuard, fourthGuard])).resolves.toEqual([false, false]);
+  });
 });

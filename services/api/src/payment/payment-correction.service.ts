@@ -21,6 +21,7 @@ import type {
 } from "./dto/request-payment-correction.dto";
 import {
   correctionDeltaCents,
+  effectiveApprovedPayableCents,
   netPaidAfterCorrection,
   paymentStatusForNetPaid,
   settlementStatusForNetPaid
@@ -695,7 +696,10 @@ export class PaymentCorrectionService {
       });
       await tx.paymentRequest.update({
         where: { id: payment.id },
-        data: { paidAmountCents: nextPaid, status: paymentStatusForNetPaid(nextPaid, approvedCents) }
+        data: {
+          paidAmountCents: nextPaid,
+          status: paymentStatusForNetPaid(nextPaid, approvedCents, payment.remainingWithdrawnCents)
+        }
       });
       if (settlement && settlementPaid !== null) {
         await tx.settlement.update({
@@ -1474,7 +1478,10 @@ export class PaymentCorrectionService {
     }
 
     const remainingWithdrawnCents = payment.remainingWithdrawnCents ?? 0n;
-    const effectiveApprovedCents = approvedCents - remainingWithdrawnCents;
+    const effectiveApprovedCents = effectiveApprovedPayableCents(
+      approvedCents,
+      remainingWithdrawnCents
+    );
     if (nextPaid > effectiveApprovedCents) {
       const maxExecution = effectiveApprovedCents - payment.paidAmountCents + currentAmountCents;
       const safeMax = maxExecution > 0n ? maxExecution : 0n;

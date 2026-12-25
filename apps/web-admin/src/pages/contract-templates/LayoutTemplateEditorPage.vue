@@ -345,6 +345,8 @@ let resolvePendingLeave: ((decision: boolean) => void) | null = null;
 let layoutLoadGeneration = 0;
 let layoutRouteGeneration = 0;
 let riskStopOperationId = 0;
+let previewRequestSeq = 0;
+let previewPollInFlightSeq: number | null = null;
 
 type RiskStopContext = {
   templateId: string;
@@ -605,13 +607,24 @@ async function queuePreview() {
   if (!governance.value.canPreview) return showError("当前版式不允许此操作，请刷新后重试");
   const version = currentVersion.value;
   if (!version) return;
+  const targetVersionId = version.id;
+  const expectedLoadGeneration = layoutLoadGeneration;
   try {
     if (mappingDirty.value) throw new Error("请先保存填写位置，再生成样张");
-    version.latestPreview = await queuePreviewWithCapability(version.id, version.draftRevision, mappingPanel.value?.previewSampleData() ?? {});
+    const queued = await queuePreviewWithCapability(version.id, version.draftRevision, mappingPanel.value?.previewSampleData() ?? {});
+    if (expectedLoadGeneration !== layoutLoadGeneration || selectedVersionId.value !== targetVersionId) {
+      return;
+    }
+    const activeVersion = currentVersion.value;
+    if (!activeVersion || activeVersion.id !== targetVersionId) return;
+    activeVersion.latestPreview = queued;
     mappingConfirmed.value = false;
     showSuccess("当前修订样张已进入队列");
     startPolling();
   } catch (error) {
+    if (expectedLoadGeneration !== layoutLoadGeneration || selectedVersionId.value !== targetVersionId) {
+      return;
+    }
     showError(formatUnknownApiError(error, "生成预览失败"));
   }
 }
@@ -619,12 +632,32 @@ async function queuePreview() {
 async function loadPreview() {
   const version = currentVersion.value;
   if (!version) return;
+  const targetVersionId = version.id;
+  const expectedLoadGeneration = layoutLoadGeneration;
+  const requestSeq = ++previewRequestSeq;
   try {
-    version.latestPreview = await getLatestLayoutTemplatePreview(version.id);
-    if (!["queued", "processing"].includes(version.latestPreview?.status ?? "")) {
-      window.clearInterval(timer.value);
+    const latest = await getLatestLayoutTemplatePreview(targetVersionId);
+    if (
+      requestSeq !== previewRequestSeq ||
+      expectedLoadGeneration !== layoutLoadGeneration ||
+      selectedVersionId.value !== targetVersionId
+    ) {
+      return;
+    }
+    const activeVersion = currentVersion.value;
+    if (!activeVersion || activeVersion.id !== targetVersionId) return;
+    activeVersion.latestPreview = latest;
+    if (!["queued", "processing"].includes(latest?.status ?? "")) {
+      stopPreviewPolling();
     }
   } catch (error) {
+    if (
+      requestSeq !== previewRequestSeq ||
+      expectedLoadGeneration !== layoutLoadGeneration ||
+      selectedVersionId.value !== targetVersionId
+    ) {
+      return;
+    }
     showError(formatUnknownApiError(error, "读取预览失败"));
   }
 }
@@ -817,10 +850,19 @@ function layoutStatusLabel(status: string) {
   return status === "discarded" ? "已废弃" : templateStatusLabel(status);
 }
 
+function stopPreviewPolling() {
+  if (timer.value !== undefined) {
+    window.clearInterval(timer.value);
+    timer.value = undefined;
+  }
+  previewRequestSeq += 1;
+  previewPollInFlightSeq = null;
+}
+
 function clearTransientState() {
   sourceFiles.value = [];
   publicationSummary.value = "";
-  window.clearInterval(timer.value);
+  stopPreviewPolling();
 }
 
 function clearLayoutRouteContext() {
@@ -863,14 +905,15 @@ async function loadLayoutRoute() {
   }
 }
 
-let previewPollInFlight = false;
-
 function pollPreviewIfVisible() {
-  if (previewPollInFlight) return;
+  if (previewPollInFlightSeq !== null && previewPollInFlightSeq === previewRequestSeq) return;
   if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
-  previewPollInFlight = true;
+  const pollSeq = previewRequestSeq + 1;
+  previewPollInFlightSeq = pollSeq;
   void loadPreview().finally(() => {
-    previewPollInFlight = false;
+    if (previewPollInFlightSeq === pollSeq) {
+      previewPollInFlightSeq = null;
+    }
   });
 }
 
@@ -881,7 +924,7 @@ function handlePreviewVisibilityChange() {
 }
 
 function startPolling() {
-  window.clearInterval(timer.value);
+  stopPreviewPolling();
   timer.value = window.setInterval(pollPreviewIfVisible, 2000);
 }
 
@@ -904,8 +947,7 @@ onMounted(() => {
   void loadLayoutRoute();
 });
 onBeforeUnmount(() => {
-  window.clearInterval(timer.value);
-  timer.value = undefined;
+  stopPreviewPolling();
   document.removeEventListener("visibilitychange", handlePreviewVisibilityChange);
 });
 

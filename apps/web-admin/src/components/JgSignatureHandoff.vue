@@ -91,7 +91,13 @@ let timer: number | undefined;
 let countdownTimer: number | undefined;
 let token = "";
 let createHandoffPromise: Promise<void> | null = null;
-let refreshInFlight = false;
+let handoffGeneration = 0;
+let refreshInFlightGeneration: number | null = null;
+let disposed = false;
+
+function isCurrentHandoff(generation: number, activeToken: string) {
+  return !disposed && generation === handoffGeneration && activeToken === token;
+}
 
 const remainingSeconds = computed(() => {
   if (!expiresAtMs.value) return 0;
@@ -122,21 +128,28 @@ function stopTimers() {
 }
 
 async function refresh() {
-  if (!token || completed.value || expired.value || refreshInFlight) return;
+  if (disposed || !token || completed.value || expired.value) return;
+  const generation = handoffGeneration;
+  const activeToken = token;
+  if (refreshInFlightGeneration === generation) return;
   if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
-  refreshInFlight = true;
+  refreshInFlightGeneration = generation;
   try {
-    const handoff = await getCanvasSignatureHandoff(token);
+    const handoff = await getCanvasSignatureHandoff(activeToken);
+    if (!isCurrentHandoff(generation, activeToken)) return;
     if (!handoff.completedAt) return;
     completed.value = true;
     message.value = "手机端已完成手写签名，现在起可用于之后的审批。";
     stopTimers();
     emit("completed");
   } catch (error) {
+    if (!isCurrentHandoff(generation, activeToken)) return;
     message.value = error instanceof Error ? error.message : "签名二维码已失效，请点击「重新生成二维码」。";
     stopTimers();
   } finally {
-    refreshInFlight = false;
+    if (refreshInFlightGeneration === generation) {
+      refreshInFlightGeneration = null;
+    }
   }
 }
 
@@ -156,6 +169,7 @@ async function copyHandoffLink() {
 }
 
 function handleVisibilityChange() {
+  if (disposed) return;
   if (typeof document !== "undefined" && document.visibilityState === "visible") {
     nowMs.value = Date.now();
     void refresh();
@@ -165,8 +179,10 @@ function handleVisibilityChange() {
 async function loadCanvasSignatureCapabilities() {
   try {
     const capability = await getCanvasSignatureCapabilities();
+    if (disposed) return;
     signatureAvailableActions.value = capability.availableActions;
   } catch (error) {
+    if (disposed) return;
     message.value = error instanceof Error ? error.message : "签名二维码生成失败，请重试。";
   }
 }
@@ -179,16 +195,23 @@ function createAuthorizedCanvasSignatureHandoff() {
   const request = createCanvasSignatureHandoff();
   createHandoffPromise = request
     .then(async (handoff) => {
+      if (disposed) return;
       stopTimers();
+      const generation = ++handoffGeneration;
+      refreshInFlightGeneration = null;
       token = handoff.token;
       completed.value = false;
+      message.value = "";
       const targetUrl = new URL(`/手写签名?handoff=${encodeURIComponent(token)}`, window.location.origin).toString();
       handoffUrl.value = targetUrl;
-      qrCodeUrl.value = await toDataURL(targetUrl, { margin: 1, width: 240 });
+      const nextQrCodeUrl = await toDataURL(targetUrl, { margin: 1, width: 240 });
+      if (!isCurrentHandoff(generation, handoff.token)) return;
+      qrCodeUrl.value = nextQrCodeUrl;
       const parsedExpires = Date.parse(handoff.expiresAt);
       expiresAtMs.value = Number.isFinite(parsedExpires) ? parsedExpires : Date.now() + 5 * 60_000;
       nowMs.value = Date.now();
       countdownTimer = window.setInterval(() => {
+        if (!isCurrentHandoff(generation, handoff.token)) return;
         nowMs.value = Date.now();
         if (remainingSeconds.value <= 0 && !completed.value) {
           stopTimers();
@@ -197,6 +220,7 @@ function createAuthorizedCanvasSignatureHandoff() {
       timer = window.setInterval(refresh, 5_000);
     })
     .catch((error: unknown) => {
+      if (disposed) return;
       message.value = error instanceof Error ? error.message : "签名二维码生成失败，请重试。";
     })
     .finally(() => {
@@ -211,6 +235,9 @@ onMounted(() => {
   document.addEventListener("visibilitychange", handleVisibilityChange);
 });
 onBeforeUnmount(() => {
+  disposed = true;
+  handoffGeneration += 1;
+  refreshInFlightGeneration = null;
   stopTimers();
   document.removeEventListener("visibilitychange", handleVisibilityChange);
 });

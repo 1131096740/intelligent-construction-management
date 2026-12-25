@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import type { UploadFile } from "tdesign-vue-next";
 import {
@@ -182,21 +182,32 @@ function clearFeedback() {
   feedbackError.value = "";
 }
 
+let detailRequestSeq = 0;
+
 async function loadDetail() {
-  if (!advanceId.value) return;
+  const requestSeq = ++detailRequestSeq;
+  const requestedAdvanceId = advanceId.value;
+  if (!requestedAdvanceId) {
+    loading.value = false;
+    return;
+  }
   loading.value = true;
   loadError.value = "";
   try {
-    const data = await fetchTemporaryContractAdvanceDetail(advanceId.value);
+    const data = await fetchTemporaryContractAdvanceDetail(requestedAdvanceId);
+    if (requestSeq !== detailRequestSeq || requestedAdvanceId !== advanceId.value) return;
     detail.value = data;
     syncFormDefaults(data);
     if (data.capabilities?.canRevise && !reviseCreateOptionsLoaded.value) {
       void loadReviseReferenceOptions();
     }
   } catch (error) {
+    if (requestSeq !== detailRequestSeq || requestedAdvanceId !== advanceId.value) return;
     loadError.value = formatUnknownApiError(error, "加载待补合同暂付款详情失败");
   } finally {
-    loading.value = false;
+    if (requestSeq === detailRequestSeq) {
+      loading.value = false;
+    }
   }
 }
 
@@ -1554,6 +1565,10 @@ watch(advanceId, () => {
 
 onMounted(() => {
   void loadDetail();
+});
+
+onBeforeUnmount(() => {
+  detailRequestSeq += 1;
 });
 </script>
 

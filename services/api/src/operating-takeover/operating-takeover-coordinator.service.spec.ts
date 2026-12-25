@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { ConflictException } from "@nestjs/common";
 import { OperatingTakeoverCoordinatorService } from "./operating-takeover-coordinator.service";
 import { ConstructionEnterpriseClearingAdapter } from "./construction-enterprise-clearing.adapter";
 import { resolveAffiliateDeductionSource } from "../clearing/affiliate-clearing-authority.domain";
@@ -359,5 +360,147 @@ describe("OperatingTakeoverCoordinatorService", () => {
     expect(tx.operatingTakeoverLegacySourceBridge.create).toHaveBeenCalledWith({
       data: expect.objectContaining({ sourceType: source.sourceType, sourceBusinessId: source.sourceBusinessId })
     });
+  });
+
+  it("blocks activating a manifest that already has a manifest.abandoned receipt", async () => {
+    const { service, tx, clearing } = harness();
+    const row = formalMapping();
+    tx.operatingTakeoverManifestVersion = {
+      findUnique: jest.fn().mockResolvedValue({ ...manifestWith([row]), status: "prepared" })
+    } as never;
+    tx.operatingTakeoverCommandReceipt.findFirst.mockImplementation(
+      async ({ where }: { where: Record<string, unknown> }) => {
+        if (where.manifestVersionId === "manifest-1" && Array.isArray(where.OR)) {
+          return { id: "abandon-receipt-1" };
+        }
+        return null;
+      }
+    );
+
+    await expect(service.activate("project-1", "manifest-1", "finance-1", {
+      idempotencyKey: "99999999-9999-4999-8999-999999999991",
+      expectedRevision: 1
+    })).rejects.toThrow(ConflictException);
+    await expect(service.activate("project-1", "manifest-1", "finance-1", {
+      idempotencyKey: "99999999-9999-4999-8999-999999999992",
+      expectedRevision: 1
+    })).rejects.toThrow("接管 manifest 已放弃，不能再激活");
+
+    expect(clearing.planHistoricalImport).not.toHaveBeenCalled();
+    expect(tx.operatingTakeoverLegacySourceBridge.create).not.toHaveBeenCalled();
+    expect(tx.operatingTakeoverCommandReceipt.create).not.toHaveBeenCalled();
+  });
+
+  it("blocks activating a manifest whose stored status is abandoned", async () => {
+    const { service, tx, clearing } = harness();
+    const row = formalMapping();
+    tx.operatingTakeoverManifestVersion = {
+      findUnique: jest.fn().mockResolvedValue({ ...manifestWith([row]), status: "abandoned" })
+    } as never;
+
+    await expect(service.activate("project-1", "manifest-1", "finance-1", {
+      idempotencyKey: "99999999-9999-4999-8999-999999999993",
+      expectedRevision: 1
+    })).rejects.toThrow("接管 manifest 已放弃，不能再激活");
+
+    expect(clearing.planHistoricalImport).not.toHaveBeenCalled();
+    expect(tx.operatingTakeoverCommandReceipt.create).not.toHaveBeenCalled();
+  });
+
+  it("returns the cached compensation receipt idempotently for the same idempotencyKey", async () => {
+    const { service, tx, clearing } = harness();
+    const row = formalMapping();
+    tx.operatingTakeoverManifestVersion = {
+      findUnique: jest.fn().mockResolvedValue(manifestWith([row]))
+    } as never;
+    const activation = {
+      id: "activation-1",
+      manifestVersionId: "manifest-1",
+      action: "manifest.activate",
+      status: "activated",
+      lines: [{ id: "activation-line-1", rowMappingId: "mapping-1", decision: "FORMAL", targetRef: "clearing-version-1", causalOrdinal: 1, amountCents: 12345n }]
+    };
+    const receiptsByIdempotencyKey = new Map<string, Record<string, unknown>>();
+    const storedReceipts: Array<Record<string, unknown>> = [];
+    tx.operatingTakeoverCommandReceipt.findUnique.mockImplementation(
+      async ({ where }: { where: { id?: string; idempotencyKey?: string } }) => {
+        if (where.id === activation.id) return activation;
+        if (where.idempotencyKey) return receiptsByIdempotencyKey.get(where.idempotencyKey) ?? null;
+        return null;
+      }
+    );
+    tx.operatingTakeoverCommandReceipt.findFirst.mockImplementation(
+      async ({ where }: { where: { manifestVersionId?: string; causesReceiptId?: string } }) => {
+        if (where.causesReceiptId === activation.id) {
+          return storedReceipts.find((r) => r.causesReceiptId === activation.id) ?? null;
+        }
+        return null;
+      }
+    );
+    tx.operatingTakeoverCommandReceipt.create.mockImplementation(({ data }: { data: Record<string, unknown> }) => {
+      receiptsByIdempotencyKey.set(String(data.idempotencyKey), data);
+      storedReceipts.push(data);
+      return data;
+    });
+    clearing.planHistoricalImport.mockResolvedValue({ versionId: "compensation-version-1" });
+
+    const command = {
+      idempotencyKey: "66666666-6666-4666-8666-666666666661",
+      expectedRevision: 2,
+      activationReceiptId: activation.id
+    };
+    const first = await service.compensateActivation("project-1", "manifest-1", "finance-1", command);
+    const replay = await service.compensateActivation("project-1", "manifest-1", "finance-1", command);
+
+    expect(first).toEqual(expect.objectContaining({ status: "compensated", compensationCount: 1 }));
+    expect(replay).toEqual({
+      manifestId: "manifest-1",
+      status: "compensated",
+      compensationCount: 1,
+      lines: [{ rowNo: 1, decision: "COMPENSATION", targetRef: "compensation-version-1", reverses: "clearing-version-1" }]
+    });
+    expect(clearing.planHistoricalImport).toHaveBeenCalledTimes(1);
+    expect(tx.operatingTakeoverCommandReceipt.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("throws ConflictException when compensating an already-compensated activation with a different idempotencyKey", async () => {
+    const { service, tx, clearing } = harness();
+    const row = formalMapping();
+    tx.operatingTakeoverManifestVersion = {
+      findUnique: jest.fn().mockResolvedValue(manifestWith([row]))
+    } as never;
+    const activation = {
+      id: "activation-1",
+      manifestVersionId: "manifest-1",
+      action: "manifest.activate",
+      status: "activated",
+      lines: [{ id: "activation-line-1", rowMappingId: "mapping-1", decision: "FORMAL", targetRef: "clearing-version-1", causalOrdinal: 1, amountCents: 12345n }]
+    };
+    tx.operatingTakeoverCommandReceipt.findUnique.mockImplementation(
+      async ({ where }: { where: { id?: string; idempotencyKey?: string } }) =>
+        where.id === activation.id ? activation : null
+    );
+    tx.operatingTakeoverCommandReceipt.findFirst.mockImplementation(
+      async ({ where }: { where: { manifestVersionId?: string; causesReceiptId?: string; OR?: unknown[] } }) => {
+        if (where.manifestVersionId === "manifest-1" && where.causesReceiptId === activation.id && Array.isArray(where.OR)) {
+          return { id: "compensation-receipt-existing" };
+        }
+        return null;
+      }
+    );
+
+    await expect(service.compensateActivation("project-1", "manifest-1", "finance-1", {
+      idempotencyKey: "66666666-6666-4666-8666-666666666662",
+      expectedRevision: 2,
+      activationReceiptId: activation.id
+    })).rejects.toThrow(ConflictException);
+    await expect(service.compensateActivation("project-1", "manifest-1", "finance-1", {
+      idempotencyKey: "66666666-6666-4666-8666-666666666663",
+      expectedRevision: 2,
+      activationReceiptId: activation.id
+    })).rejects.toThrow("该激活回执已完成补偿，不能重复补偿");
+
+    expect(clearing.planHistoricalImport).not.toHaveBeenCalled();
+    expect(tx.operatingTakeoverCommandReceipt.create).not.toHaveBeenCalled();
   });
 });
