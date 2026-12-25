@@ -1,5 +1,16 @@
 import { createHash } from "node:crypto";
-import { degrees, PDFDocument } from "pdf-lib";
+import {
+  decodePDFRawStream,
+  degrees,
+  PDFArray,
+  PDFDict,
+  PDFDocument,
+  PDFName,
+  PDFNumber,
+  PDFRawStream,
+  type PDFPage
+} from "pdf-lib";
+import { SETTLEMENT_SIGNATURE_BOARD_LAYOUT } from "./settlement-document-renderer";
 import { SettlementSignedDocumentService, overlayFrozenSettlementSignatures } from "./settlement-signed-document.service";
 
 const PNG = Buffer.from(
@@ -316,6 +327,194 @@ describe("SettlementSignedDocumentService", () => {
 
     await expect(overlayFrozenSettlementSignatures(original, materialSignatures())).resolves.toEqual(expect.any(Buffer));
   });
+
+  it.each([0, 90, 180, 270] as const)(
+    "positions all 6 signature images, dates, and CJK label overlay upright inside the signing board for /Rotate %i with non-zero cropBox",
+    async (rotation) => {
+      // Build a 12x4 non-square PNG so any accidental width/height swap fails aspect-ratio assertions.
+      const widePng = Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAwAAAAECAYAAAC6jt3DAAAAEklEQVR42mNk+M9QzwAEjDAGACc0AQX6v6sZAAAAAElFTkSuQmCC",
+        "base64"
+      );
+      const quarterTurn = rotation === 90 || rotation === 270;
+      const crop = quarterTurn
+        ? { x: 18, y: 24, width: 595.28, height: 841.89 }
+        : { x: 24, y: 18, width: 841.89, height: 595.28 };
+      const pdf = await PDFDocument.create();
+      const page = pdf.addPage(quarterTurn ? [640, 900] : [900, 640]);
+      page.setCropBox(crop.x, crop.y, crop.width, crop.height);
+      if (rotation !== 0) page.setRotation(degrees(rotation));
+      const original = Buffer.from(await pdf.save({ useObjectStreams: false }));
+
+      const sigs = materialSignatures().map((item) => ({
+        ...item,
+        sha256: createHash("sha256").update(widePng).digest("hex"),
+        image: widePng
+      }));
+      const result = await overlayFrozenSettlementSignatures(original, sigs);
+      const output = await PDFDocument.load(result);
+      const outPage = output.getPage(0);
+
+      const decodePageStream = (p: PDFPage): string => {
+        const contents = p.node.Contents();
+        if (contents instanceof PDFRawStream) {
+          return Buffer.from(decodePDFRawStream(contents).decode()).toString("latin1");
+        }
+        if (contents instanceof PDFArray) {
+          const chunks: string[] = [];
+          for (let i = 0; i < contents.size(); i += 1) {
+            const stream = p.doc.context.lookup(contents.get(i));
+            if (stream instanceof PDFRawStream) {
+              chunks.push(Buffer.from(decodePDFRawStream(stream).decode()).toString("latin1"));
+            }
+          }
+          return chunks.join("\n");
+        }
+        return "";
+      };
+
+      const multiplyMatrix = (
+        m1: [number, number, number, number, number, number],
+        m2: [number, number, number, number, number, number]
+      ): [number, number, number, number, number, number] => [
+        m1[0] * m2[0] + m1[1] * m2[2],
+        m1[0] * m2[1] + m1[1] * m2[3],
+        m1[2] * m2[0] + m1[3] * m2[2],
+        m1[2] * m2[1] + m1[3] * m2[3],
+        m1[4] * m2[0] + m1[5] * m2[2] + m2[4],
+        m1[4] * m2[1] + m1[5] * m2[3] + m2[5]
+      ];
+      const applyMatrix = (
+        m: [number, number, number, number, number, number],
+        x: number,
+        y: number
+      ): [number, number] => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
+      const toVisual = (px: number, py: number): [number, number] => {
+        const dx = px - crop.x;
+        const dy = py - crop.y;
+        if (rotation === 90) return [dy, crop.width - dx];
+        if (rotation === 180) return [crop.width - dx, crop.height - dy];
+        if (rotation === 270) return [crop.height - dy, dx];
+        return [dx, dy];
+      };
+
+      const streamText = decodePageStream(outPage);
+      const xObjects = outPage.node.Resources()!.lookup(PDFName.of("XObject"), PDFDict);
+      const xObjectSubtype = new Map<string, string>();
+      const formBBox = new Map<string, [number, number, number, number]>();
+      for (const [key, ref] of xObjects.entries()) {
+        const obj = output.context.lookup(ref);
+        if (obj instanceof PDFRawStream) {
+          const name = key.asString().replace(/^\//u, "");
+          xObjectSubtype.set(name, obj.dict.get(PDFName.of("Subtype"))?.toString() ?? "");
+          const bbox = obj.dict.lookupMaybe(PDFName.of("BBox"), PDFArray);
+          if (bbox && bbox.size() === 4) {
+            formBBox.set(name, [
+              bbox.lookup(0, PDFNumber).asNumber(),
+              bbox.lookup(1, PDFNumber).asNumber(),
+              bbox.lookup(2, PDFNumber).asNumber(),
+              bbox.lookup(3, PDFNumber).asNumber()
+            ]);
+          }
+        }
+      }
+
+      // Walk graphics state (q/Q/cm/Do/Tm) to inspect exact rendered placement of every XObject and date text
+      const stack: Array<[number, number, number, number, number, number]> = [];
+      let ctm: [number, number, number, number, number, number] = [1, 0, 0, 1, 0, 0];
+      const imageDraws: Array<[number, number, number, number, number, number]> = [];
+      const formDraws: Array<{ name: string; ctm: [number, number, number, number, number, number] }> = [];
+      const textMatrices: Array<[number, number, number, number, number, number]> = [];
+      for (const rawLine of streamText.split(/\r?\n/u)) {
+        const line = rawLine.trim();
+        if (line === "q") {
+          stack.push([...ctm]);
+        } else if (line === "Q") {
+          ctm = stack.pop() ?? [1, 0, 0, 1, 0, 0];
+        } else if (line.endsWith(" cm")) {
+          const nums = line.slice(0, -3).trim().split(/\s+/u).map(Number);
+          if (nums.length === 6) {
+            ctm = multiplyMatrix(nums as [number, number, number, number, number, number], ctm);
+          }
+        } else if (line.endsWith(" Do")) {
+          const name = line.slice(0, -3).trim().replace(/^\//u, "");
+          const subtype = xObjectSubtype.get(name);
+          if (subtype === "/Image") imageDraws.push([...ctm]);
+          if (subtype === "/Form") formDraws.push({ name, ctm: [...ctm] });
+        } else if (line.endsWith(" Tm")) {
+          const nums = line.slice(0, -3).trim().split(/\s+/u).map(Number);
+          if (nums.length === 6) {
+            textMatrices.push(nums as [number, number, number, number, number, number]);
+          }
+        }
+      }
+
+      const displayedWidth = 841.89;
+      const displayedHeight = 595.28;
+      const left = SETTLEMENT_SIGNATURE_BOARD_LAYOUT.margin;
+      const cellWidth = (displayedWidth - left * 2) / 7;
+      const imageBottom = displayedHeight - (
+        SETTLEMENT_SIGNATURE_BOARD_LAYOUT.boardTop +
+        SETTLEMENT_SIGNATURE_BOARD_LAYOUT.imageTopOffset +
+        SETTLEMENT_SIGNATURE_BOARD_LAYOUT.imageHeight
+      );
+      const dateBottom = displayedHeight - (
+        SETTLEMENT_SIGNATURE_BOARD_LAYOUT.boardTop +
+        SETTLEMENT_SIGNATURE_BOARD_LAYOUT.dateTopOffset +
+        SETTLEMENT_SIGNATURE_BOARD_LAYOUT.dateHeight
+      );
+
+      expect(imageDraws).toHaveLength(6);
+      expect(textMatrices).toHaveLength(6);
+      expect(formDraws).toHaveLength(1);
+
+      imageDraws.forEach((matrix, slotIndex) => {
+        const [blX, blY] = toVisual(...applyMatrix(matrix, 0, 0));
+        const [brX, brY] = toVisual(...applyMatrix(matrix, 1, 0));
+        const [tlX, tlY] = toVisual(...applyMatrix(matrix, 0, 1));
+        const cellX = left + cellWidth * (slotIndex + 1);
+        const visualW = brX - blX;
+        const visualH = tlY - blY;
+        // Must be strictly upright (horizontal right edge, vertical left edge) with 3:1 wide aspect ratio
+        expect(brY).toBeCloseTo(blY, 3);
+        expect(tlX).toBeCloseTo(blX, 3);
+        expect(visualW).toBeGreaterThan(visualH * 2.5);
+        expect(blX).toBeGreaterThanOrEqual(cellX);
+        expect(brX).toBeLessThanOrEqual(cellX + cellWidth);
+        expect(blY).toBeGreaterThanOrEqual(imageBottom - 0.1);
+        expect(tlY).toBeLessThanOrEqual(imageBottom + SETTLEMENT_SIGNATURE_BOARD_LAYOUT.imageHeight + 0.1);
+      });
+
+      textMatrices.forEach((tm, slotIndex) => {
+        const [ox, oy] = toVisual(...applyMatrix(tm, 0, 0));
+        const [rx, ry] = toVisual(...applyMatrix(tm, 10, 0));
+        const [ux, uy] = toVisual(...applyMatrix(tm, 0, 10));
+        const cellX = left + cellWidth * (slotIndex + 1);
+        expect(ox).toBeGreaterThanOrEqual(cellX);
+        expect(ox).toBeLessThanOrEqual(cellX + cellWidth);
+        expect(oy).toBeCloseTo(dateBottom, 2);
+        // Upright horizontal reading direction: +X right, +Y up
+        expect(rx - ox).toBeCloseTo(10, 3);
+        expect(ry - oy).toBeCloseTo(0, 3);
+        expect(ux - ox).toBeCloseTo(0, 3);
+        expect(uy - oy).toBeCloseTo(10, 3);
+      });
+
+      const labelOverlay = formDraws[0];
+      const bbox = formBBox.get(labelOverlay.name)!;
+      expect(bbox[2] - bbox[0]).toBeCloseTo(displayedWidth, 2);
+      expect(bbox[3] - bbox[1]).toBeCloseTo(displayedHeight, 2);
+      const [ovBlX, ovBlY] = toVisual(...applyMatrix(labelOverlay.ctm, 0, 0));
+      const [ovBrX, ovBrY] = toVisual(...applyMatrix(labelOverlay.ctm, displayedWidth, 0));
+      const [ovTlX, ovTlY] = toVisual(...applyMatrix(labelOverlay.ctm, 0, displayedHeight));
+      expect(ovBlX).toBeCloseTo(0, 2);
+      expect(ovBlY).toBeCloseTo(0, 2);
+      expect(ovBrX).toBeCloseTo(displayedWidth, 2);
+      expect(ovBrY).toBeCloseTo(0, 2);
+      expect(ovTlX).toBeCloseTo(0, 2);
+      expect(ovTlY).toBeCloseTo(displayedHeight, 2);
+    }
+  );
 
   it("fails closed when two frozen approvals target the same seven-cell role slot", async () => {
     const original = await landscapePdf(1);

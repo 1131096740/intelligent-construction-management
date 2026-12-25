@@ -3,12 +3,18 @@ import { approvalDate } from "../approval/approval-date";
 import { BadRequestException, Injectable, Optional } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { createHash, randomUUID } from "node:crypto";
-import { degrees, PDFDocument, StandardFonts } from "pdf-lib";
+import { PDFDocument, StandardFonts } from "pdf-lib";
 import {
   buildCjkVectorOverlayPdf,
   measureCjkTextHeight,
   type CjkOverlayTextItem
 } from "../pdf/pdf-cjk-vector-overlay";
+import {
+  getPdfDisplayedPageGeometry,
+  mapFullPageOverlayToPdfPage,
+  mapVisualBoxToPdfPage,
+  mapVisualPointToPdfPage
+} from "../pdf/pdf-page-rotation";
 import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../database/prisma.service";
 import { FileService } from "../file/file.service";
@@ -67,11 +73,8 @@ export async function overlayFrozenSettlementSignatures(
   })));
   // V6: the horizontal signing area belongs only to the final content page.
   for (const page of pdf.getPages().slice(-1)) {
-    const crop = page.getCropBox();
-    const rotation = ((page.getRotation().angle % 360) + 360) % 360;
-    const quarterTurn = rotation === 90 || rotation === 270;
-    const displayedWidth = quarterTurn ? crop.height : crop.width;
-    const displayedHeight = quarterTurn ? crop.width : crop.height;
+    const geometry = getPdfDisplayedPageGeometry(page);
+    const { displayedWidth, displayedHeight } = geometry;
     if (displayedWidth < 700 || displayedHeight < 450) {
       throw new BadRequestException("乙方签章原件页面尺寸或方向异常，不能安全叠加签名");
     }
@@ -128,25 +131,13 @@ export async function overlayFrozenSettlementSignatures(
       const visualY = imageBottom + (SETTLEMENT_SIGNATURE_BOARD_LAYOUT.imageHeight - fitted.height) / 2;
       const visualWidth = fitted.width;
       const visualHeight = fitted.height;
-      const draw = rotation === 90
-        ? { x: crop.x + visualY, y: crop.y + crop.width - visualX - visualWidth, width: visualHeight, height: visualWidth, rotate: degrees(-90) }
-        : rotation === 270
-          ? { x: crop.x + crop.height - visualY - visualHeight, y: crop.y + visualX, width: visualHeight, height: visualWidth, rotate: degrees(90) }
-          : rotation === 180
-            ? { x: crop.x + crop.width - visualX - visualWidth, y: crop.y + crop.height - visualY - visualHeight, width: visualWidth, height: visualHeight, rotate: degrees(180) }
-            : { x: crop.x + visualX, y: crop.y + visualY, width: visualWidth, height: visualHeight };
+      const draw = mapVisualBoxToPdfPage(geometry, visualX, visualY, visualWidth, visualHeight);
       page.drawImage(signature.image, {
         ...draw
       });
       const dateX = visualX;
       const dateY = dateBottom;
-      const dateDraw = rotation === 90
-        ? { x: crop.x + dateY, y: crop.y + crop.width - dateX, rotate: degrees(-90) }
-        : rotation === 270
-          ? { x: crop.x + crop.height - dateY, y: crop.y + dateX, rotate: degrees(90) }
-          : rotation === 180
-            ? { x: crop.x + crop.width - dateX, y: crop.y + crop.height - dateY, rotate: degrees(180) }
-            : { x: crop.x + dateX, y: crop.y + dateY };
+      const dateDraw = mapVisualPointToPdfPage(geometry, dateX, dateY);
       page.drawText(approvalDate(signature.signedAt), {
         ...dateDraw, size: 7, font
       });
@@ -156,13 +147,7 @@ export async function overlayFrozenSettlementSignatures(
       { width: displayedWidth, height: displayedHeight, items: labelItems }
     ]);
     const [labelPage] = await pdf.embedPdf(labelPdf);
-    const labelDraw = rotation === 90
-      ? { x: crop.x, y: crop.y + crop.width, rotate: degrees(-90) }
-      : rotation === 270
-        ? { x: crop.x + crop.height, y: crop.y, rotate: degrees(90) }
-        : rotation === 180
-          ? { x: crop.x + crop.width, y: crop.y + crop.height, rotate: degrees(180) }
-          : { x: crop.x, y: crop.y };
+    const labelDraw = mapFullPageOverlayToPdfPage(geometry);
     page.drawPage(labelPage, labelDraw);
   }
   return Buffer.from(await pdf.save({ useObjectStreams: false, addDefaultPage: false }));

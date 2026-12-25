@@ -1,7 +1,7 @@
 import { BadRequestException, ServiceUnavailableException } from "@nestjs/common";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { decodePDFRawStream, PDFDocument, PDFName, PDFRawStream } from "pdf-lib";
+import { decodePDFRawStream, degrees, PDFArray, PDFDocument, PDFName, PDFRawStream } from "pdf-lib";
 import sharpModule = require("sharp");
 import { ConcurrencyGate } from "../common/concurrency-gate";
 import { OfficeAttachmentValidationError } from "../contract-document/libreoffice-converter";
@@ -256,5 +256,144 @@ describe("合同正文 A4 PDF", () => {
         }
       ])
     ).rejects.toThrow(BadRequestException);
+  });
+
+  it("嵌入带 /Rotate 90、180、270 的预转换 Excel PDF 附件时自动交换展示宽高并正向绘制", async () => {
+    const validBodyPdf = await PDFDocument.create();
+    validBodyPdf.addPage([595.28, 841.89]);
+    const validBodyBytes = Buffer.from(await validBodyPdf.save());
+
+    const rotatedExcelPdf = await PDFDocument.create();
+    const rot90 = rotatedExcelPdf.addPage([595.28, 841.89]);
+    rot90.setRotation(degrees(90));
+    rot90.drawRectangle({ x: 20, y: 20, width: 100, height: 40 });
+
+    const rot180 = rotatedExcelPdf.addPage([841.89, 595.28]);
+    rot180.setRotation(degrees(180));
+    rot180.drawRectangle({ x: 20, y: 20, width: 100, height: 40 });
+
+    const rot270 = rotatedExcelPdf.addPage([595.28, 841.89]);
+    rot270.setRotation(degrees(270));
+    rot270.drawRectangle({ x: 20, y: 20, width: 100, height: 40 });
+
+    const blankRot90 = rotatedExcelPdf.addPage([595.28, 841.89]);
+    blankRot90.setRotation(degrees(90));
+
+    const rotatedExcelBytes = Buffer.from(await rotatedExcelPdf.save({ useObjectStreams: false }));
+
+    const mockChromium = {
+      pool: {
+        withContext: jest.fn(async (callback: (context: unknown) => Promise<Uint8Array>) => {
+          const page = {
+            route: jest.fn().mockResolvedValue(undefined),
+            setContent: jest.fn().mockResolvedValue(undefined),
+            pdf: jest.fn().mockResolvedValue(validBodyBytes),
+            close: jest.fn().mockResolvedValue(undefined)
+          };
+          return callback({ newPage: jest.fn().mockResolvedValue(page) });
+        }),
+        close: jest.fn().mockResolvedValue(undefined)
+      }
+    } as unknown as SharedChromiumService;
+
+    const service = new ContractHtmlPdfService(mockChromium);
+    const mergedBytes = await service.render("<p>合同正文</p>", [
+      {
+        originalName: "横版旋转单价表.xlsx",
+        mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        buffer: rotatedExcelBytes,
+        preConvertedPdf: true
+      }
+    ]);
+
+    const mergedPdf = await PDFDocument.load(mergedBytes);
+    expect(mergedPdf.getPageCount()).toBe(5);
+
+    const multiply = (
+      m1: [number, number, number, number, number, number],
+      m2: [number, number, number, number, number, number]
+    ): [number, number, number, number, number, number] => [
+      m1[0] * m2[0] + m1[1] * m2[2],
+      m1[0] * m2[1] + m1[1] * m2[3],
+      m1[2] * m2[0] + m1[3] * m2[2],
+      m1[2] * m2[1] + m1[3] * m2[3],
+      m1[4] * m2[0] + m1[5] * m2[2] + m2[4],
+      m1[4] * m2[1] + m1[5] * m2[3] + m2[5]
+    ];
+    const apply = (
+      m: [number, number, number, number, number, number],
+      x: number,
+      y: number
+    ): [number, number] => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
+
+    const checkEmbeddedContent = (
+      pageIndex: number,
+      sourceRotation: 90 | 180 | 270,
+      srcW: number,
+      srcH: number
+    ) => {
+      const page = mergedPdf.getPage(pageIndex);
+      expect(page.getRotation().angle).toBe(0);
+      expect(page.getWidth()).toBeCloseTo(841.89, 1);
+      expect(page.getHeight()).toBeCloseTo(595.28, 1);
+
+      const contents = page.node.Contents();
+      const chunks: string[] = [];
+      if (contents instanceof PDFRawStream) {
+        chunks.push(Buffer.from(decodePDFRawStream(contents).decode()).toString("latin1"));
+      } else if (contents instanceof PDFArray) {
+        for (let i = 0; i < contents.size(); i += 1) {
+          const stream = mergedPdf.context.lookup(contents.get(i));
+          if (stream instanceof PDFRawStream) {
+            chunks.push(Buffer.from(decodePDFRawStream(stream).decode()).toString("latin1"));
+          }
+        }
+      }
+      const streamText = chunks.join("\n");
+      let ctm: [number, number, number, number, number, number] = [1, 0, 0, 1, 0, 0];
+      const stack: Array<[number, number, number, number, number, number]> = [];
+      const doMatrices: Array<[number, number, number, number, number, number]> = [];
+      for (const rawLine of streamText.split(/\r?\n/u)) {
+        const line = rawLine.trim();
+        if (line === "q") stack.push([...ctm]);
+        else if (line === "Q") ctm = stack.pop() ?? [1, 0, 0, 1, 0, 0];
+        else if (line.endsWith(" cm")) {
+          const nums = line.slice(0, -3).trim().split(/\s+/u).map(Number);
+          if (nums.length === 6) ctm = multiply(nums as [number, number, number, number, number, number], ctm);
+        } else if (line.endsWith(" Do")) {
+          doMatrices.push([...ctm]);
+        }
+      }
+      // First Do is titleOverlay, second Do is embedded source page
+      expect(doMatrices).toHaveLength(2);
+      const embedCtm = doMatrices[1];
+      // Visual bottom-left and visual top-right of the source page must map to bottom-left and top-right of the upright frame
+      const srcVisualBl: [number, number] = sourceRotation === 90
+        ? [srcW, 0]
+        : sourceRotation === 180
+          ? [srcW, srcH]
+          : [0, srcH];
+      const srcVisualTr: [number, number] = sourceRotation === 90
+        ? [0, srcH]
+        : sourceRotation === 180
+          ? [0, 0]
+          : [srcW, 0];
+      const [blX, blY] = apply(embedCtm, srcVisualBl[0], srcVisualBl[1]);
+      const [trX, trY] = apply(embedCtm, srcVisualTr[0], srcVisualTr[1]);
+      expect(blX).toBeGreaterThanOrEqual(15);
+      expect(trX).toBeLessThanOrEqual(841.89 - 15);
+      expect(blY).toBeGreaterThanOrEqual(15);
+      expect(trY).toBeLessThanOrEqual(595.28 - 39);
+      expect(trX - blX).toBeGreaterThan(trY - blY);
+    };
+
+    checkEmbeddedContent(1, 90, 595.28, 841.89);
+    checkEmbeddedContent(2, 180, 841.89, 595.28);
+    checkEmbeddedContent(3, 270, 595.28, 841.89);
+
+    // Blank /Rotate 90 page preserves its /Rotate 90 and receives upright title overlay rotated +90
+    const blankPage = mergedPdf.getPage(4);
+    expect(blankPage.getRotation().angle).toBe(90);
+    expect(blankPage.node.Resources()?.toString()).toContain("/XObject");
   });
 });
