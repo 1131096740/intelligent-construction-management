@@ -1113,7 +1113,7 @@ async function submitConfirm(values: { reason: string }) {
     historyActionMode.value = null;
     toastSuccess("主管复核已记录");
     await openBatch(batchId);
-    if (getActivePinia()) {
+    if (getActiveStoreRegistry()) {
       await useContinuousApprovalStore().notifyActionCompleted(
         {
           action: "confirm",
@@ -1125,7 +1125,7 @@ async function submitConfirm(values: { reason: string }) {
       );
     }
   } catch (error) {
-    if (getActivePinia()) {
+    if (getActiveStoreRegistry()) {
       const stolen = await useContinuousApprovalStore().handleActionErrorAndCheckStolen(error, {
         action: "confirm",
         businessType: "company_history_expense_batch",
@@ -1166,7 +1166,7 @@ async function submitActivate(values: { password: string }) {
       await loadProject();
       await openBatch(batchId);
     }
-    if (getActivePinia()) {
+    if (getActiveStoreRegistry()) {
       await useContinuousApprovalStore().notifyActionCompleted(
         {
           action: "activate",
@@ -1178,7 +1178,7 @@ async function submitActivate(values: { password: string }) {
       );
     }
   } catch (error) {
-    if (getActivePinia()) {
+    if (getActiveStoreRegistry()) {
       const stolen = await useContinuousApprovalStore().handleActionErrorAndCheckStolen(error, {
         action: "activate",
         businessType: "company_history_expense_batch",

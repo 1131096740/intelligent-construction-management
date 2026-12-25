@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { getActivePinia } from "pinia";
+import { getActiveStoreRegistry } from "../stores/reactive-store";
 import { routeLocationKey } from "vue-router";
 import { registerApprovalDraftHandler } from "../lib/use-unsaved-changes-guard";
 import { useContinuousApprovalStore } from "../stores/continuous-approval.store";
@@ -149,7 +149,7 @@ watch(
 );
 
 const sameRecordNextStepSignal = computed(() =>
-  getActivePinia() ? useContinuousApprovalStore().sameRecordNextStepSignal : 0
+  getActiveStoreRegistry() ? useContinuousApprovalStore().sameRecordNextStepSignal : 0
 );
 
 watch(sameRecordNextStepSignal, (nextSignal, prevSignal) => {

@@ -7,7 +7,7 @@ import DirectorProxyPaymentField from "../../components/DirectorProxyPaymentFiel
 import { parseOptionalBankFeeYuanToCentsString } from "../../lib/bank-fee-input";
 import { chinaDateOnly, hasNavigationEntryAccess } from "@jiangkong/shared-domain";
 import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
-import { getActivePinia } from "pinia";
+import { getActiveStoreRegistry } from "../../stores/reactive-store";
 import type { UploadFile } from "tdesign-vue-next";
 import { useRoute, useRouter } from "vue-router";
 import { useAuthStore } from "../../auth/auth.store";
@@ -1114,7 +1114,7 @@ async function save() {
     reversalReason.value = "";
     selectedReversalExecution.value = null;
     await load();
-    if (isApprovalReviewMode && getActivePinia()) {
+    if (isApprovalReviewMode && getActiveStoreRegistry()) {
       await useContinuousApprovalStore().notifyActionCompleted(
         {
           action: submittedMode,
@@ -1126,7 +1126,7 @@ async function save() {
       );
     }
   } catch (cause) {
-    if (isApprovalReviewMode && getActivePinia()) {
+    if (isApprovalReviewMode && getActiveStoreRegistry()) {
       const stolen = await useContinuousApprovalStore().handleActionErrorAndCheckStolen(cause, {
         action: submittedMode,
         businessType: "company_transfer",

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { chinaDateOnly, chinaDateTimeInput } from "@jiangkong/shared-domain";
 import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
-import { getActivePinia } from "pinia";
+import { getActiveStoreRegistry } from "../../stores/reactive-store";
 import { useRoute, useRouter } from "vue-router";
 import {
   abandonFundCorrection,
@@ -791,7 +791,7 @@ async function confirm() {
     if (review.value?.id === registrationId) { review.value = null; password.value = ""; }
     success.value = "余额核对更正已复核，原登记与来源记录继续保留";
     await refreshAfterReview();
-    if (getActivePinia()) {
+    if (getActiveStoreRegistry()) {
       await useContinuousApprovalStore().notifyActionCompleted(
         {
           action: "confirm",
@@ -803,7 +803,7 @@ async function confirm() {
       );
     }
   }, async failure => {
-    if (getActivePinia()) {
+    if (getActiveStoreRegistry()) {
       const stolen = await useContinuousApprovalStore().handleActionErrorAndCheckStolen(failure, {
         action: "confirm",
         businessType: "fund_account_balance_registration",
@@ -828,7 +828,7 @@ async function returnBalanceCorrection() {
     if (review.value?.id === registrationId) { review.value = null; password.value = ""; }
     success.value = "更正已退回，原有效余额保持不变；制单人可补齐依据后重新登记";
     await refreshAfterReview();
-    if (getActivePinia()) {
+    if (getActiveStoreRegistry()) {
       await useContinuousApprovalStore().notifyActionCompleted(
         {
           action: "return",
@@ -840,7 +840,7 @@ async function returnBalanceCorrection() {
       );
     }
   }, async failure => {
-    if (getActivePinia()) {
+    if (getActiveStoreRegistry()) {
       const stolen = await useContinuousApprovalStore().handleActionErrorAndCheckStolen(failure, {
         action: "return",
         businessType: "fund_account_balance_registration",

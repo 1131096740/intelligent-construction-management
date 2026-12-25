@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { effectScope, nextTick, reactive, type Ref } from "vue";
-import { createPinia, setActivePinia } from "pinia";
+import { createStoreRegistry, setActiveStoreRegistry } from "../../stores/reactive-store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const runtime = vi.hoisted(() => ({
@@ -121,7 +121,7 @@ describe("Wave 2B continuous approval integration (14 detail pages + 8 workbench
   let scope: ReturnType<typeof effectScope>;
 
   beforeEach(() => {
-    setActivePinia(createPinia());
+    setActiveStoreRegistry(createStoreRegistry());
     runtime.mounted.length = 0;
     runtime.route = reactive({
       params: { id: "rep-1" } as Record<string, string>,

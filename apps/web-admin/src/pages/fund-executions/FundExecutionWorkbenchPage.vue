@@ -1069,7 +1069,7 @@ async function executePendingAction(values: { reason: string; password: string }
     toastSuccess("银行流水认领单状态已更新");
     closeCaseDrawer();
     await loadWorkbench();
-    if (isReviewAction && getActivePinia()) {
+    if (isReviewAction && getActiveStoreRegistry()) {
       await useContinuousApprovalStore().notifyActionCompleted(
         {
           action,
@@ -1081,7 +1081,7 @@ async function executePendingAction(values: { reason: string; password: string }
       );
     }
   } catch (error) {
-    if (isReviewAction && getActivePinia()) {
+    if (isReviewAction && getActiveStoreRegistry()) {
       const stolen = await useContinuousApprovalStore().handleActionErrorAndCheckStolen(error, {
         action,
         businessType: "fund_execution_case",

@@ -1,4 +1,4 @@
-import { createPinia, setActivePinia } from "pinia";
+import { createStoreRegistry, setActiveStoreRegistry } from "./reactive-store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NavigationFailureType } from "vue-router";
 import type { WorkItemReadModel, WorkItemsReadModel } from "../api/core-flow-read.types";
@@ -92,7 +92,7 @@ describe("useContinuousApprovalStore", () => {
 
   beforeEach(() => {
     vi.useFakeTimers();
-    setActivePinia(createPinia());
+    setActiveStoreRegistry(createStoreRegistry());
     local = memoryStorage();
     session = memoryStorage();
     vi.stubGlobal("localStorage", local);

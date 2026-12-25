@@ -476,7 +476,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
-import { getActivePinia } from "pinia";
+import { getActiveStoreRegistry } from "../../stores/reactive-store";
 import { useRoute } from "vue-router";
 import { normalizeBusinessAmount } from "@jiangkong/shared-domain";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
@@ -1429,7 +1429,7 @@ async function confirmReview(values: { reason: string; password: string }) {
     notice.value = decision === "confirm" ? "已确认入账" : "已驳回给原制单人";
     rows.value = await fetchSignedSettlements(projectId.value);
     await readOverview();
-    if (getActivePinia()) {
+    if (getActiveStoreRegistry()) {
       await useContinuousApprovalStore().notifyActionCompleted(
         {
           action: decision,
@@ -1441,7 +1441,7 @@ async function confirmReview(values: { reason: string; password: string }) {
       );
     }
   } catch (failure) {
-    if (getActivePinia()) {
+    if (getActiveStoreRegistry()) {
       const stolen = await useContinuousApprovalStore().handleActionErrorAndCheckStolen(failure, {
         action: decision,
         businessType: "signed_contract_settlement",

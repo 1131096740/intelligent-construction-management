@@ -2,7 +2,7 @@
 import BusinessStatusSummary from "../../components/BusinessStatusSummary.vue";
 import { chinaDateOnly, normalizeBusinessAmount, sumBusinessAmounts } from "@jiangkong/shared-domain";
 import { computed, inject, onBeforeUnmount, reactive, ref, watch } from "vue";
-import { getActivePinia } from "pinia";
+import { getActiveStoreRegistry } from "../../stores/reactive-store";
 import { routeLocationKey, useRouter } from "vue-router";
 import {
   fetchPrincipalReturns,
@@ -517,7 +517,7 @@ async function run(command: PrincipalReturnCommand, mode: "new" | "check" | "ret
         (command.input.action === "approve" ||
           command.input.action === "reject" ||
           command.input.action === "return_to_previous");
-      if (isApprovalReviewAction && getActivePinia()) {
+      if (isApprovalReviewAction && getActiveStoreRegistry()) {
         const stolen = await useContinuousApprovalStore().handleActionErrorAndCheckStolen(
           result.error,
           {
@@ -556,7 +556,7 @@ async function run(command: PrincipalReturnCommand, mode: "new" | "check" | "ret
           applicationId: command.applicationId,
           action: command.input.action
         });
-        if (getActivePinia()) {
+        if (getActiveStoreRegistry()) {
           await useContinuousApprovalStore().notifyActionCompleted(
             {
               action: command.input.action,

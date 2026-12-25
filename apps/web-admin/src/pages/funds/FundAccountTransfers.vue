@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { chinaDateOnly, chinaDateTimeInput } from "@jiangkong/shared-domain";
 import { computed, inject, onBeforeUnmount, ref, watch } from "vue";
-import { getActivePinia } from "pinia";
+import { getActiveStoreRegistry } from "../../stores/reactive-store";
 import { routeLocationKey } from "vue-router";
 import { fetchFundAccountTransfers, type FundTransfer, type FundTransferAction, type FundTransferReadModel, type FundTransferStatus } from "../../api/fund-account-transfer.api";
 import type { FundAccount, FundAvailableSource } from "../../api/fund-account.api";
@@ -361,7 +361,7 @@ async function submit(proposal: FundTransferCommand | null) {
     const result = await submitFundTransferCommand(actor, proposal, isCurrent, expectedPending);
     if (!isCurrent()) return;
     if (result.kind === "rejected") {
-      if (reviewAction && getActivePinia()) {
+      if (reviewAction && getActiveStoreRegistry()) {
         const stolen = await useContinuousApprovalStore().handleActionErrorAndCheckStolen(
           result.error,
           {
@@ -398,7 +398,7 @@ async function submit(proposal: FundTransferCommand | null) {
     }
     emit("refreshAccounts");
     await load();
-    if (result.kind === "saved" && reviewAction && getActivePinia()) {
+    if (result.kind === "saved" && reviewAction && getActiveStoreRegistry()) {
       await useContinuousApprovalStore().notifyActionCompleted(
         {
           action: reviewAction.action,

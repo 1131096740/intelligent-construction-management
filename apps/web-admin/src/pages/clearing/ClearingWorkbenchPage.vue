@@ -923,7 +923,7 @@ async function executeAction(values: { reason: string }) {
     actionDialogVisible.value = false;
     await refreshDetail();
     await toastSuccess("清分状态已更新");
-    if ((action === "attest" || action === "confirm" || action === "return") && getActivePinia()) {
+    if ((action === "attest" || action === "confirm" || action === "return") && getActiveStoreRegistry()) {
       await useContinuousApprovalStore().notifyActionCompleted(
         {
           action,
@@ -935,7 +935,7 @@ async function executeAction(values: { reason: string }) {
       );
     }
   } catch (error) {
-    if ((action === "attest" || action === "confirm" || action === "return") && getActivePinia()) {
+    if ((action === "attest" || action === "confirm" || action === "return") && getActiveStoreRegistry()) {
       const stolen = await useContinuousApprovalStore().handleActionErrorAndCheckStolen(error, {
         action,
         businessType: isAuthorityCase.value ? "affiliate_clearing_authority" : "clearing_event",
