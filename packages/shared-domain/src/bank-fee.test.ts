@@ -56,7 +56,8 @@ describe("bank-fee shared domain metadata & money helpers", () => {
     expect(BANK_FEE_SOURCE_BUSINESS_TYPES).toHaveLength(10);
     expect(BANK_FEE_COST_ATTRIBUTION_LABEL).toBe("公司日常 / 财务费用");
     expect(bankFeeCategoryLabel("account_management_fee")).toBe("账户管理月费");
-    expect(bankFeeCategoryLabel("unknown_cat")).toBe("unknown_cat");
+    expect(bankFeeCategoryLabel("unknown_cat")).toBe("其他银行费用");
+    expect(bankFeeSourceBusinessTypeLabel("unknown_type")).toBe("其他业务单据");
     expect(bankFeeSourceBusinessTypeLabel("offline_paid_backfill")).toBe(
       "线下已付补录"
     );

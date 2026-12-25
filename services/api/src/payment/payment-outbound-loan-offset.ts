@@ -1059,7 +1059,7 @@ export async function prepareOutboundLoanOffsetInTx(
     }
     for (const creditorId of creditorCompanyIds) {
       if (!creditorSnapshotsByCompanyId.has(creditorId)) {
-        throw new ConflictException(`未找到跨公司抵扣债权公司档案（${creditorId}）`);
+        throw new ConflictException("未找到跨公司抵扣债权公司档案，请核对公司档案后重试");
       }
     }
   }

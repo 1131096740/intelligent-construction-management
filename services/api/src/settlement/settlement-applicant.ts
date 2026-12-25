@@ -23,6 +23,6 @@ export async function assertSettlementApplicant(
     if (global.length) return;
   }
   throw new ForbiddenException(engineering
-    ? "劳务、专业分包结算须由同项目的施工员、工长或项目总工发起"
+    ? "劳务、专业分包结算须由同项目的施工员、技术负责人或项目总工发起"
     : "材料、设备结算须由合同员发起");
 }

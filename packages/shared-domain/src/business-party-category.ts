@@ -42,7 +42,7 @@ export function isBusinessPartyCategoryKey(
 export function businessPartyCategoryLabel(value: string): string {
   return isBusinessPartyCategoryKey(value)
     ? BUSINESS_PARTY_CATEGORY_LABELS[value]
-    : value;
+    : "其他合作单位";
 }
 
 export function businessPartyCategoryForContractType(

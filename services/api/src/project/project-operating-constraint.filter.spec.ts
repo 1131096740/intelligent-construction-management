@@ -1,4 +1,4 @@
-import { Controller, Get, INestApplication } from "@nestjs/common";
+import { Controller, Get, INestApplication, InternalServerErrorException } from "@nestjs/common";
 import { APP_FILTER } from "@nestjs/core";
 import { Test } from "@nestjs/testing";
 import { Prisma } from "@prisma/client";
@@ -53,6 +53,11 @@ class ConstraintTestController {
       }
     );
   }
+
+  @Get("raw-english-500")
+  readRawEnglishServerError() {
+    throw new InternalServerErrorException("database connection lost");
+  }
 }
 
 describe("ProjectOperatingConstraintFilter", () => {
@@ -105,5 +110,22 @@ describe("ProjectOperatingConstraintFilter", () => {
     );
 
     expect(response.status).toBe(500);
+    await expect(response.json()).resolves.toEqual({
+      statusCode: 500,
+      message: "系统暂时出错了，请稍后重试或联系管理员"
+    });
+  });
+
+  it("sanitizes raw English 5xx HttpException messages into plain Chinese", async () => {
+    const address = app.getHttpServer().address() as AddressInfo;
+    const response = await fetch(
+      `http://127.0.0.1:${address.port}/project-operating-constraint-test/raw-english-500`
+    );
+
+    expect(response.status).toBe(500);
+    await expect(response.json()).resolves.toMatchObject({
+      statusCode: 500,
+      message: "系统暂时出错了，请稍后重试或联系管理员"
+    });
   });
 });

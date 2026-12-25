@@ -8,9 +8,9 @@ import { getMetadataStorage } from "class-validator";
 
 const INVALID_REQUEST_MESSAGE = "提交内容格式不正确，请检查后重试";
 const BODY_MUST_BE_OBJECT_MESSAGE = "提交内容必须是对象";
-const FALLBACK_ERROR_MESSAGE = "提交内容填写不正确";
+const FALLBACK_ERROR_MESSAGE = "部分填写项格式不正确，请检查后重试";
+const UNSUPPORTED_FIELD_MESSAGE = "提交内容包含系统暂不支持的字段，请刷新页面后重试";
 const CHINESE_CHARACTER = /[\u3400-\u9fff]/u;
-const SAFE_PROPERTY_PATH = /^[A-Za-z0-9_.[\]-]+$/u;
 const DYNAMIC_MESSAGE_TOKEN = /\$(?:value|target|constraint\d+)/u;
 
 export const API_RAW_BODY_PREFLIGHT = Symbol("apiRawBodyPreflight");
@@ -20,20 +20,6 @@ type RawBodyPreflightMetatype = {
   [API_RAW_BODY_PREFLIGHT]?: (value: unknown) => void;
   [API_VALIDATION_ERROR_CODE]?: string;
 };
-
-function safePropertyPath(path: string): string | null {
-  if (!path || path.length > 120 || !SAFE_PROPERTY_PATH.test(path)) {
-    return null;
-  }
-  return path;
-}
-
-function joinPropertyPath(parent: string, property: string): string {
-  if (!parent) {
-    return property;
-  }
-  return /^\d+$/u.test(property) ? `${parent}[${property}]` : `${parent}.${property}`;
-}
 
 function getTargetConstructor(error: ValidationError) {
   try {
@@ -112,28 +98,24 @@ function containsSensitiveValidationContext(message: string, error: ValidationEr
 
 function safeConstraintMessage(
   error: ValidationError,
-  message: string,
-  propertyPath: string
+  message: string
 ): string {
   if (
     hasUnsafeMessageDefinition(error) ||
     containsSensitiveValidationContext(message, error) ||
     !CHINESE_CHARACTER.test(message)
   ) {
-    const safePath = safePropertyPath(propertyPath);
-    return safePath ? `${safePath} 填写不正确` : FALLBACK_ERROR_MESSAGE;
+    return FALLBACK_ERROR_MESSAGE;
   }
   return message;
 }
 
 function flattenValidationErrors(
-  validationErrors: ValidationError[],
-  parentPath = ""
+  validationErrors: ValidationError[]
 ): string[] {
   const messages: string[] = [];
 
   for (const error of validationErrors) {
-    const propertyPath = joinPropertyPath(parentPath, error.property ?? "");
     const constraints = Object.entries(error.constraints ?? {});
     const hasNonNestedConstraint = constraints.some(
       ([constraint]) => constraint !== "nestedValidation"
@@ -147,14 +129,13 @@ function flattenValidationErrors(
         continue;
       }
       if (constraint === "whitelistValidation") {
-        const safePath = safePropertyPath(propertyPath);
-        messages.push(safePath ? `${safePath} 不是允许提交的字段` : "提交内容包含不允许的字段");
+        messages.push(UNSUPPORTED_FIELD_MESSAGE);
         continue;
       }
-      messages.push(safeConstraintMessage(error, message, propertyPath));
+      messages.push(safeConstraintMessage(error, message));
     }
     if (constraints.length === 0) {
-      messages.push(...flattenValidationErrors(error.children ?? [], propertyPath));
+      messages.push(...flattenValidationErrors(error.children ?? []));
     }
   }
 

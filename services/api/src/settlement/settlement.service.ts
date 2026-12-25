@@ -140,7 +140,7 @@ const MATERIAL_MECHANICAL_SETTLEMENT_NODES: SettlementApprovalNode[] = [
 ];
 
 const LABOR_PROFESSIONAL_SETTLEMENT_NODES: SettlementApprovalNode[] = [
-  { name: "工长/施工员", mode: "any", roleKeys: ["engineering_foreman", "engineering_tech"] },
+  { name: "施工员/技术负责人", mode: "any", roleKeys: ["engineering_foreman", "engineering_tech"] },
   { name: "项目总工", mode: "any", roleKeys: ["engineering_director"] },
   { name: "合同部主管", mode: "any", roleKeys: ["contract_director"] },
   { name: "项目经理", mode: "any", roleKeys: ["project_manager"] },
@@ -178,15 +178,16 @@ const ROLE_LABELS: Record<string, string> = {
   engineering_department_member: "公司工程技术部成员",
   engineering_department_director: "公司工程技术部部长",
   engineering_director: "项目总工",
-  engineering_foreman: "施工队长",
-  engineering_tech: "技术员",
+  engineering_foreman: "施工员",
+  engineering_tech: "技术负责人",
   comprehensive_director: "综合部主管",
   comprehensive_staff: "综合部综合员",
   employee: "员工",
   super_admin: "系统管理员"
 };
 
-const roleLabel = (key: string) => ROLE_LABELS[key] ?? key;
+const roleLabel = (key: string) =>
+  Object.hasOwn(ROLE_LABELS, key) ? ROLE_LABELS[key] : "其他岗位";
 
 function formatSettlementAmount(cents: bigint): string {
   const sign = cents < 0n ? "-" : "";
@@ -2938,7 +2939,7 @@ export class SettlementService {
       const roleKey = log.approvedRoleKey as RoleKey | null | undefined;
       const roleName = roleKey
         ? roleLabel(roleKey)
-        : "历史签名未冻结";
+        : "未记录";
 
       if (log.action === "approve" && node) {
         const completedRoleKey = metadata.roleKey ?? roleKey;
@@ -2959,10 +2960,10 @@ export class SettlementService {
       }
 
       return {
-        nodeName: metadata.nodeName ?? node?.name ?? log.action,
+        nodeName: metadata.nodeName ?? node?.name ?? "审批节点",
         roleName,
         roleKey: metadata.roleKey ?? roleKey ?? null,
-        approverName: metadata.approverName!,
+        approverName: metadata.approverName?.trim() || "—",
         comment: log.comment ?? "",
         approvedAt: log.createdAt,
         signatureImage: signatureByLog.get(log) ?? null

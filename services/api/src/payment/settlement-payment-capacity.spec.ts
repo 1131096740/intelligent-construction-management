@@ -1628,7 +1628,7 @@ describe("calculateContractDuePaymentCapacity", () => {
           }
         ]
       })
-    ).toThrow("预付款扣回方式不受支持：unsupported_mode。请检查合同付款条款后再发起付款。");
+    ).toThrow("预付款扣回方式不受支持，请检查合同付款条款后再发起付款。");
   });
 });
 

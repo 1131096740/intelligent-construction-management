@@ -101,7 +101,7 @@ describe("FileController authorization wiring", () => {
       objectKey: "private/TOP-SECRET.pdf"
     });
 
-    expect(response.errors).toEqual(["objectKey 不是允许提交的字段"]);
+    expect(response.errors).toEqual(["提交内容包含系统暂不支持的字段，请刷新页面后重试"]);
     expect(JSON.stringify(response)).not.toContain("private/TOP-SECRET.pdf");
   });
 

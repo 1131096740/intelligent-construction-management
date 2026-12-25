@@ -9,7 +9,7 @@ import {Prisma} from "@prisma/client";
 import {activeApprovalNodeIndexes, isParallelApprovalRound, isSerialApprovalRound} from "./parallel-approval-protocol";
 import {loadEffectiveProjectApprovalAssignments} from "./project-approval-assignments";
 import {SPOT_APPROVAL_DUTY_RESOURCE} from "./spot-approval-duty-access";
-import { BadRequestException, ForbiddenException, Injectable, Optional } from "@nestjs/common";
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException, Optional } from "@nestjs/common";
 import { BUSINESS_ACTIONS, type BusinessAction } from "@jiangkong/shared-domain";
 import { AuditService } from "../audit/audit.service";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
@@ -50,12 +50,12 @@ export class ApprovalDelegationService {
     }
 
     if (!input.toUserId || input.toUserId === fromUserId) {
-      throw new Error("请选择需要委托的审批接收人，不能委托给自己");
+      throw new BadRequestException("请选择需要委托的审批接收人，不能委托给自己");
     }
 
     const sameProjectUserIds = await this.sameProjectUserIds(fromUserId);
     if (!sameProjectUserIds.includes(input.toUserId)) {
-      throw new Error("只能委托给同项目可协作人员，请重新选择接收人");
+      throw new ForbiddenException("只能委托给同项目可协作人员，请重新选择接收人");
     }
 
     const targetUser = await this.prisma.user.findFirst({
@@ -63,7 +63,7 @@ export class ApprovalDelegationService {
       select: { id: true }
     });
     if (!targetUser) {
-      throw new Error("委托接收人不存在或已停用，请重新选择");
+      throw new NotFoundException("委托接收人不存在或已停用，请重新选择");
     }
     if (await isSuperAdminUser(this.prisma, input.toUserId)) {
       throw new ForbiddenException("技术管理员不能作为业务审批接收人，请重新选择");
@@ -73,11 +73,11 @@ export class ApprovalDelegationService {
     const endsAt = new Date(input.endsAt);
 
     if (Number.isNaN(startsAt.getTime()) || Number.isNaN(endsAt.getTime())) {
-      throw new Error("委托有效期不正确，请重新选择开始和结束时间");
+      throw new BadRequestException("委托有效期不正确，请重新选择开始和结束时间");
     }
 
     if (endsAt <= startsAt) {
-      throw new Error("委托结束时间必须晚于开始时间");
+      throw new BadRequestException("委托结束时间必须晚于开始时间");
     }
 
     if (!scope) throw new BadRequestException("请选择明确的审批职责，不能创建无范围委托");
@@ -299,8 +299,8 @@ export class ApprovalDelegationService {
         summary: meta?.summary ?? labelById.get(delegation.id) ?? null,
         businessCode: meta?.businessCode ?? null,
         targetPath: reviewPath ?? meta?.targetPath ?? null,
-        fromUserName: nameById.get(delegation.fromUserId) ?? "委托人未读取",
-        toUserName: nameById.get(delegation.toUserId) ?? "受托人未读取"
+        fromUserName: nameById.get(delegation.fromUserId) ?? "未知委托人",
+        toUserName: nameById.get(delegation.toUserId) ?? "未知受托人"
       };
     });
   }
@@ -607,7 +607,7 @@ export class ApprovalDelegationService {
     const delegation = await this.prisma.approvalDelegation.findUnique({ where: { id } });
 
     if (!delegation) {
-      throw new Error("审批委托记录不存在或已被删除");
+      throw new NotFoundException("审批委托记录不存在或已被删除");
     }
 
     if ([SPOT_APPROVAL_DUTY_RESOURCE, FUND_REVIEW_RESOURCE, GENERAL_REQUEST_DUTY_RESOURCE, PRINCIPAL_RETURN_BUSINESS_TYPE].includes(delegation.resourceType ?? "")) {
@@ -625,11 +625,11 @@ export class ApprovalDelegationService {
     }
 
     if (delegation.fromUserId !== actorUserId) {
-      throw new Error("只有委托发起人可以撤销这条审批委托");
+      throw new ForbiddenException("只有委托发起人可以撤销这条审批委托");
     }
 
     if (!delegation.enabled) {
-      throw new Error("这条审批委托已撤销，无需重复操作");
+      throw new BadRequestException("这条审批委托已撤销，无需重复操作");
     }
 
     const updated = await this.prisma.approvalDelegation.update({
@@ -688,16 +688,16 @@ function delegationScope(input: CreateApprovalDelegationDto) {
   const values = [input.actionKey, input.resourceType, input.resourceId];
   if (values.every((value) => value === undefined)) return null;
   if (values.some((value) => typeof value !== "string" || !value.trim())) {
-    throw new Error("委托作用域必须同时包含动作、资源类型和资源标识");
+    throw new BadRequestException("委托作用域必须同时包含动作、资源类型和资源标识");
   }
   const actionKey = input.actionKey as BusinessAction;
   const resourceType = input.resourceType!.trim();
   const resourceId = input.resourceId!.trim();
   if (!BUSINESS_ACTIONS.includes(actionKey)) {
-    throw new Error("委托动作不在受支持的业务权限清单中");
+    throw new BadRequestException("委托动作不在受支持的业务权限清单中");
   }
   if (!/^[a-z][a-z0-9_]{1,63}$/.test(resourceType) || resourceId.length > 200) {
-    throw new Error("委托资源作用域不合法");
+    throw new BadRequestException("委托资源作用域不合法");
   }
   return { actionKey, resourceType, resourceId };
 }

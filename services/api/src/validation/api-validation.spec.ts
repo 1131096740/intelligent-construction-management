@@ -126,7 +126,8 @@ describe("createApiValidationPipe", () => {
     );
     const serialized = JSON.stringify(response);
 
-    expect(response.errors).toEqual(["internalSecret 不是允许提交的字段"]);
+    expect(response.errors).toEqual(["提交内容包含系统暂不支持的字段，请刷新页面后重试"]);
+    expect(serialized).not.toContain("internalSecret");
     expect(serialized).not.toContain("whitelistValidation");
     expect(serialized).not.toContain("do-not-leak");
   });
@@ -177,10 +178,11 @@ describe("createApiValidationPipe", () => {
     const serialized = JSON.stringify(response);
 
     expect(response.errors).toEqual([
-      "secretField 填写不正确",
-      "classNameField 填写不正确"
+      "部分填写项格式不正确，请检查后重试"
     ]);
     for (const forbidden of [
+      "secretField",
+      "classNameField",
       "TOP-SECRET",
       "ExpandedPlaceholderDto",
       "value",
@@ -196,7 +198,8 @@ describe("createApiValidationPipe", () => {
   it("does not trust validation message functions", async () => {
     const response = await getBadRequest({ dynamicField: "invalid" }, FunctionMessageDto);
 
-    expect(response.errors).toEqual(["dynamicField 填写不正确"]);
+    expect(response.errors).toEqual(["部分填写项格式不正确，请检查后重试"]);
+    expect(JSON.stringify(response)).not.toContain("dynamicField");
   });
 
   it("does not expose validation internals in the response", async () => {

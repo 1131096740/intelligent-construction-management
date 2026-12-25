@@ -32,7 +32,7 @@ describe("Task16 private registration error diagnostic (technical HTTP, no busin
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ idempotencyKey: key })
       });
       expect(response.status).toBe(500);
-      expect(await response.json()).toEqual({ statusCode: 500, message: "Internal server error" });
+      expect(await response.json()).toEqual({ statusCode: 500, message: "系统暂时出错了，请稍后重试或联系管理员" });
       expect(takeTask16RegistrationError(filter, server, ticket)).toEqual({ serverErrorKind: "KNOWN_REQUEST_ERROR", serverPrismaCode: "P2010", serverSqlState: "42501" });
       expect(() => takeTask16RegistrationError(filter, server, ticket)).toThrow("TASK16_PRIVATE_REGISTRATION_DIAGNOSTIC");
     } finally { await app.close(); }
