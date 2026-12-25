@@ -1052,6 +1052,7 @@ onMounted(load);
     </div>
 
     <t-dialog
+      attach="body"
       v-model:visible="evidenceDialogVisible"
       header="补传借款协议 / 借条附件"
       :confirm-btn="{ content: '确认保存附件', loading: actionBusy, disabled: uploadingEvidence }"
@@ -1088,6 +1089,7 @@ onMounted(load);
     </t-dialog>
 
     <t-dialog
+      attach="body"
       v-model:visible="voucherDialogVisible"
       header="补传放款回单凭证"
       :confirm-btn="{ content: '确认补传回单', loading: actionBusy, disabled: uploadingVoucher }"
@@ -1124,6 +1126,7 @@ onMounted(load);
     </t-dialog>
 
     <t-dialog
+      attach="body"
       v-model:visible="reverseDialogVisible"
       header="冲销放款记录"
       :confirm-btn="{ content: '确认冲销放款', theme: 'danger', loading: actionBusy }"
@@ -1157,6 +1160,7 @@ onMounted(load);
     </t-dialog>
 
     <t-dialog
+      attach="body"
       v-model:visible="abandonDialogVisible"
       header="确认放弃对外出借草稿"
       :confirm-btn="{ content: '确认放弃', theme: 'danger', loading: actionBusy }"

@@ -1245,12 +1245,13 @@ async function sha256File(file: File) {
 
     <t-dialog
       v-model:visible="draftVisible"
+      attach="body"
       :header="editingEntry ? '修改争议冻结资金草稿' : '登记争议冻结资金'"
       :confirm-btn="{ loading: submitting }"
       :close-on-esc-keydown="!submitting"
       :close-on-overlay-click="false"
       destroy-on-close
-      top="4vh"
+      placement="center"
       width="min(800px, 94vw)"
       @confirm="saveDraft"
       @closed="() => { if (!draftVisible) resetDraft(); }"
@@ -1573,6 +1574,11 @@ async function sha256File(file: File) {
   .restriction-mobile-wrap { display: block; padding: var(--jg-space-sm); }
   .mobile-entry-detail { display: grid; gap: var(--jg-space-sm); margin-top: var(--jg-space-md); }
   .mobile-entry-detail dl { grid-template-columns: minmax(0, 1fr); }
-  .draft-form { grid-template-columns: minmax(0, 1fr); }
+  .draft-form {
+    grid-template-columns: minmax(0, 1fr);
+    max-height: none;
+    overflow-y: visible;
+    padding-right: 0;
+  }
 }
 </style>

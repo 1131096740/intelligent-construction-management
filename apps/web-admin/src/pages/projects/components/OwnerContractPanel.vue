@@ -1816,6 +1816,7 @@ defineExpose({ openRecord, reload: load });
     </JgFullscreenActionPage>
 
     <t-dialog
+      attach="body"
       :visible="previewDialogTarget !== null"
       :header="previewDialogTarget?.title || '业主主合同原件预览'"
       width="min(860px, 92vw)"

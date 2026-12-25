@@ -1292,6 +1292,7 @@ async function submitReversePayment() {
     </t-card>
 
     <t-dialog
+      attach="body"
       :visible="!!selected"
       :header="dialogTitle"
       :confirm-btn="{ content: dialogConfirmLabel, theme: selected?.kind === 'act' && selected.action === 'abandon' ? 'danger' : selected?.kind === 'act' && selected.action === 'withdraw' ? 'warning' : 'primary', loading: busy }"
@@ -1419,6 +1420,7 @@ async function submitReversePayment() {
     </t-dialog>
 
     <t-dialog
+      attach="body"
       :visible="!!reverseTarget"
       header="冲销作废本金归还实付"
       :confirm-btn="{ content: '确认冲销并回补余额', theme: 'danger', loading: reverseBusy }"

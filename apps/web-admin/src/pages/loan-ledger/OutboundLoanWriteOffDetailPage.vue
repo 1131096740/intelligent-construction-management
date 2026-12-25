@@ -820,6 +820,7 @@ onMounted(load);
     </div>
 
     <t-dialog
+      attach="body"
       v-model:visible="abandonDialogVisible"
       header="确认放弃坏账核销草稿"
       :confirm-btn="{ content: '确认放弃', theme: 'danger', loading: draftBusy }"

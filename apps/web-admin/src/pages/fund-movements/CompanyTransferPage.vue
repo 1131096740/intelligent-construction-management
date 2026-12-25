@@ -2080,6 +2080,7 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
       </section>
     </JgFullscreenActionPage>
     <t-dialog
+      attach="body"
       v-model:visible="withdrawDialogVisible"
       header="确认撤回公司互转申请"
       :confirm-btn="{ content: '确认撤回', theme: 'warning', loading: withdrawBusy }"
@@ -2104,6 +2105,7 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
       </div>
     </t-dialog>
     <t-dialog
+      attach="body"
       v-model:visible="abandonDialogVisible"
       header="确认放弃公司互转草稿"
       :confirm-btn="{ content: '确认放弃', theme: 'danger', loading: abandonBusy }"

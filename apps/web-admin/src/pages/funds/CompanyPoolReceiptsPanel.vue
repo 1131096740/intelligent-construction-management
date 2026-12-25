@@ -24,7 +24,9 @@ import { useAuthStore } from "../../auth/auth.store";
 import ApprovalWithdrawDialog, {
   type ApprovalWithdrawFact
 } from "../../components/ApprovalWithdrawDialog.vue";
+import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgFormDraftListPanel from "../../components/JgFormDraftListPanel.vue";
+import { useCompactViewport } from "../../composables/useCompactViewport";
 import { toastSuccess } from "../../lib/feedback-toast";
 import { formatLedgerMoney } from "./fund-account-ledger.helpers";
 
@@ -35,6 +37,7 @@ const props = defineProps<{
 
 const router = useRouter();
 const auth = useAuthStore();
+const isCompact = useCompactViewport();
 const loading = ref(false);
 const error = ref("");
 const records = ref<CompanyPoolReceiptRecord[]>([]);
@@ -351,7 +354,10 @@ onMounted(() => {
     <t-alert v-if="error" theme="error" :message="error" class="panel-alert" />
 
     <t-loading :loading="loading">
-      <div class="jg-table-region">
+      <div
+        v-if="!isCompact"
+        class="jg-table-region"
+      >
         <t-table
           :data="records"
           row-key="id"
@@ -445,6 +451,105 @@ onMounted(() => {
           </template>
         </t-table>
       </div>
+      <div
+        v-else
+        class="pool-receipts-panel__mobile"
+      >
+        <p
+          v-if="records.length === 0"
+          class="cell-secondary"
+        >
+          暂无统筹资金入账记录
+        </p>
+        <article
+          v-for="row in records"
+          :key="row.id"
+          class="pool-receipts-panel__card"
+        >
+          <header class="pool-receipts-panel__card-head">
+            <JgBusinessRecordLink
+              :to="`/资金账户/统筹资金入账/${encodeURIComponent(row.id)}`"
+              :label="row.code"
+              mono
+              :new-tab="false"
+            />
+            <t-tag
+              :theme="statusTheme(row.status)"
+              variant="light"
+              size="small"
+            >
+              {{ statusDisplayLabel(row) }}
+            </t-tag>
+          </header>
+          <div class="pool-receipts-panel__card-meta">
+            <span>{{ row.accountName }} · {{ row.receivedOn }}</span>
+            <strong class="amount-cell jg-money">{{ formatLedgerMoney(row.amountYuan) }}</strong>
+          </div>
+          <p class="pool-receipts-panel__card-sub">
+            {{ row.receiptCategoryLabel }}{{ row.sourceLabel ? ` · ${row.sourceLabel}` : "" }}
+          </p>
+          <p class="pool-receipts-panel__card-sub">
+            付款方：{{ row.payerName || "—" }} · {{ row.openingTreatmentLabel }}
+          </p>
+          <div class="row-actions">
+            <t-button
+              size="small"
+              variant="outline"
+              @click="openDetail(row.id)"
+            >
+              查看详情
+            </t-button>
+            <t-button
+              v-if="row.canWithdraw"
+              size="small"
+              variant="outline"
+              theme="warning"
+              :disabled="actionBusy"
+              @click="openWithdrawDialog(row)"
+            >
+              撤回
+            </t-button>
+            <t-button
+              v-if="row.canEditDraft"
+              size="small"
+              variant="outline"
+              theme="primary"
+              :disabled="actionBusy"
+              @click="openEdit(row.id)"
+            >
+              编辑草稿
+            </t-button>
+            <t-button
+              v-if="row.status === 'draft' && row.canResubmit"
+              size="small"
+              theme="primary"
+              :disabled="actionBusy"
+              @click="submitDraftResubmit(row)"
+            >
+              重新提交
+            </t-button>
+            <t-button
+              v-else-if="row.canResubmit"
+              size="small"
+              variant="outline"
+              theme="warning"
+              @click="openEdit(row.id)"
+            >
+              修改重提
+            </t-button>
+            <t-button
+              v-if="row.status === 'draft' && row.canCancel"
+              size="small"
+              variant="outline"
+              theme="danger"
+              :disabled="actionBusy"
+              @click="openCancelDialog(row)"
+            >
+              放弃
+            </t-button>
+          </div>
+        </article>
+      </div>
     </t-loading>
 
     <ApprovalWithdrawDialog
@@ -461,6 +566,7 @@ onMounted(() => {
 
     <t-dialog
       v-model:visible="cancelDialogVisible"
+      attach="body"
       header="放弃统筹资金入账草稿"
       :confirm-btn="{ content: '确认放弃', theme: 'danger', loading: actionBusy }"
       @confirm="submitCancel"
@@ -547,6 +653,37 @@ onMounted(() => {
   display: flex;
   flex-direction: column;
   gap: var(--jg-space-md);
+}
+.pool-receipts-panel__mobile {
+  display: grid;
+  gap: var(--jg-space-sm);
+}
+.pool-receipts-panel__card {
+  display: grid;
+  gap: var(--jg-space-xs);
+  min-width: 0;
+  padding: var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-panel);
+  background: var(--jg-color-bg-panel);
+}
+.pool-receipts-panel__card-head,
+.pool-receipts-panel__card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-xs);
+}
+.pool-receipts-panel__card-meta span {
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-secondary);
+}
+.pool-receipts-panel__card-sub {
+  margin: 0;
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-secondary);
+  overflow-wrap: anywhere;
 }
 
 @media (max-width: 767px) {

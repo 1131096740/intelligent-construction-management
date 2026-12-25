@@ -714,6 +714,7 @@ onMounted(load);
 
     <t-dialog
       v-model:visible="confirmDialogVisible"
+      attach="body"
       header="财务主管复核确认"
       :confirm-btn="{ content: '确认生效', loading: busy }"
       @confirm="submitConfirm"
@@ -735,6 +736,7 @@ onMounted(load);
 
     <t-dialog
       v-model:visible="returnDialogVisible"
+      attach="body"
       header="退回修改"
       :confirm-btn="{ content: '确认退回', theme: 'warning', loading: busy }"
       @confirm="submitReturn"
@@ -765,6 +767,7 @@ onMounted(load);
 
     <t-dialog
       v-model:visible="cancelDialogVisible"
+      attach="body"
       :header="detail?.status === 'draft' ? '放弃项目现金回流草稿' : '放弃退回单'"
       :confirm-btn="{ content: '确认放弃', theme: 'danger', loading: busy }"
       @confirm="submitCancel"
@@ -786,6 +789,7 @@ onMounted(load);
 
     <t-dialog
       v-model:visible="reverseDialogVisible"
+      attach="body"
       header="冲销作废项目现金回流"
       :confirm-btn="{ content: '确认冲销作废', theme: 'danger', loading: busy }"
       @confirm="submitReverse"
@@ -810,6 +814,12 @@ onMounted(load);
         />
       </div>
     </t-dialog>
+    <ApprovalProgressPanel
+      v-if="detail"
+      business-type="project_cash_return"
+      :business-id="detail.id"
+      :refresh-key="`${detail.id}:${detail.status}:${detail.revision}`"
+    />
     <JgMobileStickyActionBar
       :visible="Boolean(detail && (detail.canConfirm || detail.canReturn))"
       summary-label="项目现金回流复核办理"
@@ -821,12 +831,6 @@ onMounted(load);
       :secondary-disabled="busy"
       @primary="openConfirmDialog"
       @secondary="openReturnDialog"
-    />
-    <ApprovalProgressPanel
-      v-if="detail"
-      business-type="project_cash_return"
-      :business-id="detail.id"
-      :refresh-key="`${detail.id}:${detail.status}:${detail.revision}`"
     />
   </JgActionPageShell>
 </template>

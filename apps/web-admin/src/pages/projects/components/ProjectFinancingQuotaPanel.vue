@@ -92,7 +92,10 @@
       :bordered="true"
       class="financing-quota-card"
     >
-      <div class="jg-table-region jg-table-region--standard">
+      <div
+        v-if="!isCompact"
+        class="jg-table-region jg-table-region--standard"
+      >
         <JgLedgerTable
           row-key="id"
           size="small"
@@ -247,6 +250,150 @@
         </template>
         </JgLedgerTable>
       </div>
+      <div
+        v-else
+        class="quota-mobile-list"
+      >
+        <p
+          v-if="sortedQuotaRows.length === 0"
+          class="quota-mobile-empty"
+        >
+          暂无项目垫资额度记录
+        </p>
+        <article
+          v-for="row in sortedQuotaRows"
+          :key="row.id"
+          class="quota-mobile-card"
+        >
+          <div class="quota-mobile-card__head">
+            <strong>{{ row.reason }}</strong>
+            <t-tag
+              :theme="statusTheme(row.status, row.isExpired)"
+              variant="light"
+              size="small"
+            >
+              {{ row.statusLabel }}
+            </t-tag>
+          </div>
+          <p class="quota-mobile-card__meta">
+            {{ row.requestedByName || "未记录申请人" }} · {{ formatDateTime(row.createdAt) }} · 有效期：{{ row.validUntil ? formatDate(row.validUntil) : "长期有效" }}
+          </p>
+          <div class="quota-mobile-card__metrics">
+            <div>
+              <span>申请额度</span>
+              <strong class="jg-money">{{ formatMoney(row.amountCents) }}</strong>
+            </div>
+            <div>
+              <span>净占用</span>
+              <strong class="jg-money">{{ formatMoney(row.netUsedAmountCents) }}</strong>
+            </div>
+            <div>
+              <span>可用余额</span>
+              <strong class="jg-money">{{ formatMoney(row.availableAmountCents) }}</strong>
+            </div>
+          </div>
+          <p
+            v-if="row.status === 'terminated'"
+            class="quota-mobile-card__meta"
+          >
+            终止人：{{ row.terminatedByName || "未记录" }} · 原因：{{ row.terminationReason || "未记录" }}
+          </p>
+          <JgPendingHandlerCell
+            v-else-if="row.currentHandlerNames?.length || row.currentApproval?.currentHandlerNames?.length || row.currentApproval?.currentNodeName"
+            :names="row.currentHandlerNames ?? row.currentApproval?.currentHandlerNames"
+            :mode="row.currentHandlerMode ?? row.currentApproval?.currentHandlerMode"
+            :subtitle="row.currentHandlerSubtitle ?? row.currentApproval?.currentHandlerSubtitle"
+            :fallback="row.currentApproval?.currentNodeName"
+          />
+          <div class="quota-actions">
+            <ApprovalDocumentDownload
+              business-type="project_financing_quota"
+              :business-id="row.id"
+              :refresh-key="row.status"
+            />
+            <t-button
+              size="small"
+              variant="outline"
+              @click="openApprovalProgress(row)"
+            >
+              审批流程图
+            </t-button>
+            <template v-if="reviewActionEnabled(row.reviewAction)">
+              <t-button
+                size="small"
+                theme="primary"
+                :loading="reviewOpeningQuotaId === row.id"
+                :disabled="reviewBusy || terminationBusy"
+                @click="openReview(row, 'approve')"
+              >
+                通过
+              </t-button>
+              <t-button
+                v-if="canReturnToPreviousQuota(row)"
+                size="small"
+                theme="warning"
+                variant="outline"
+                :loading="reviewOpeningQuotaId === row.id"
+                :disabled="reviewBusy || terminationBusy"
+                @click="openReview(row, 'return_to_previous')"
+              >
+                退回上一节点
+              </t-button>
+              <t-button
+                size="small"
+                theme="danger"
+                variant="outline"
+                :loading="reviewOpeningQuotaId === row.id"
+                :disabled="reviewBusy || terminationBusy"
+                @click="openReview(row, 'reject')"
+              >
+                驳回
+              </t-button>
+            </template>
+            <t-button
+              v-if="terminateActionEnabled(row.terminateAction)"
+              size="small"
+              theme="danger"
+              variant="outline"
+              :loading="terminationOpeningQuotaId === row.id"
+              :disabled="reviewBusy || terminationBusy"
+              @click="openTermination(row)"
+            >
+              终止额度
+            </t-button>
+            <t-button
+              v-if="row.canWithdrawApproval"
+              size="small"
+              theme="warning"
+              variant="outline"
+              :disabled="reviewBusy || terminationBusy || draftActionBusy"
+              @click="openWithdrawDialog(row)"
+            >
+              撤回审批
+            </t-button>
+            <t-button
+              v-if="row.canEditDraft"
+              size="small"
+              theme="primary"
+              variant="outline"
+              :disabled="reviewBusy || terminationBusy || draftActionBusy"
+              @click="openDraftEditDialog(row)"
+            >
+              编辑草稿
+            </t-button>
+            <t-button
+              v-if="row.canAbandonDraft"
+              size="small"
+              theme="danger"
+              variant="outline"
+              :disabled="reviewBusy || terminationBusy || draftActionBusy"
+              @click="openAbandonDialog(row)"
+            >
+              放弃申请
+            </t-button>
+          </div>
+        </article>
+      </div>
     </t-card>
 
     <ApprovalProgressPanel
@@ -265,7 +412,10 @@
       <p class="usage-description">
         每笔实际付款保留自有资金、全部垫资额度与当前额度的借贷发生额，冲正也作为独立历史保留。
       </p>
-      <div class="jg-table-region jg-table-region--standard">
+      <div
+        v-if="!isCompact"
+        class="jg-table-region jg-table-region--standard"
+      >
         <JgLedgerTable
           row-key="key"
           size="small"
@@ -313,10 +463,60 @@
         </template>
         </JgLedgerTable>
       </div>
+      <div
+        v-else
+        class="quota-mobile-list"
+      >
+        <p
+          v-if="sortedUsageRows.length === 0"
+          class="quota-mobile-empty"
+        >
+          暂无垫资额度实际使用记录
+        </p>
+        <article
+          v-for="row in sortedUsageRows"
+          :key="row.key"
+          class="quota-mobile-card"
+        >
+          <div class="quota-mobile-card__head">
+            <JgBusinessRecordLink
+              :new-tab="true"
+              :to="row.resolvedTarget"
+              :label="row.businessDisplayCode || businessTypeLabel(row.businessType)"
+              :mono="Boolean(row.businessDisplayCode)"
+            />
+            <span class="jg-mono-code quota-mobile-card__time">{{ formatDateTime(row.occurredAt) }}</span>
+          </div>
+          <p class="quota-mobile-card__meta">
+            额度：{{ row.quotaReason }}{{ row.quotaRequestedByName ? `（${row.quotaRequestedByName}）` : "" }}
+          </p>
+          <p
+            v-if="row.summary"
+            class="quota-mobile-card__meta"
+          >
+            {{ row.summary }}
+          </p>
+          <div class="quota-mobile-card__metrics">
+            <div>
+              <span>自有资金</span>
+              <strong class="jg-money">{{ formatMoney(row.projectCashNetAmountCents) }}</strong>
+            </div>
+            <div>
+              <span>全部垫资</span>
+              <strong class="jg-money">{{ formatMoney(row.financingQuotaNetAmountCents) }}</strong>
+            </div>
+            <div>
+              <span>当前额度净额</span>
+              <strong class="jg-money">{{ formatMoney(row.currentQuotaNetAmountCents) }}</strong>
+            </div>
+          </div>
+        </article>
+      </div>
     </t-card>
 
     <t-dialog
       v-if="reviewArmed && selectedFinancingQuotaReviewAction && selectedFinancingQuotaReviewAction.enabled"
+      attach="body"
       :visible="reviewVisible"
       :header="
         reviewContext.decision === 'approve'
@@ -464,6 +664,7 @@
 
     <t-dialog
       v-if="terminationArmed && selectedFinancingQuotaTerminationAction && selectedFinancingQuotaTerminationAction.enabled"
+      attach="body"
       :visible="terminationVisible"
       header="确认终止垫资额度？"
       width="min(560px, calc(100vw - 32px))"
@@ -535,6 +736,7 @@
 
     <t-dialog
       :visible="approvalProgressVisible"
+      attach="body"
       header="垫资额度审批流程图"
       width="min(920px, calc(100vw - 32px))"
       :footer="false"
@@ -562,6 +764,7 @@
 
     <t-dialog
       v-model:visible="withdrawDialogVisible"
+      attach="body"
       header="撤回垫资额度审批"
       width="min(520px, calc(100vw - 32px))"
       :confirm-btn="{ content: '确认撤回', theme: 'warning', loading: draftActionBusy }"
@@ -595,6 +798,7 @@
 
     <t-dialog
       v-model:visible="draftEditDialogVisible"
+      attach="body"
       header="编辑垫资额度草稿"
       width="min(560px, calc(100vw - 32px))"
       :footer="false"
@@ -663,6 +867,7 @@
 
     <t-dialog
       v-model:visible="abandonDialogVisible"
+      attach="body"
       header="放弃垫资额度草稿"
       width="min(520px, calc(100vw - 32px))"
       :confirm-btn="{ content: '确认放弃', theme: 'danger', loading: draftActionBusy }"
@@ -715,6 +920,7 @@ import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
 import JgLedgerTable from "../../../components/JgLedgerTable.vue";
 import { JgLedgerSummaryCell } from "../../../components/jg-ledger-table.config";
 import JgPendingHandlerCell from "../../../components/JgPendingHandlerCell.vue";
+import { useCompactViewport } from "../../../composables/useCompactViewport";
 import { LEDGER_PENDING_HANDLER_COLUMN_TITLE } from "../../../lib/ledger-plain-text";
 import {
   parseSortableBigInt,
@@ -767,6 +973,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   updated: [workbench: ProjectFinancingQuotaWorkbenchReadModel];
 }>();
+
+const isCompact = useCompactViewport();
 
 type ReviewContext = {
   projectId: string;
@@ -2079,6 +2287,74 @@ async function confirmAbandonQuota() {
 
 .quota-actions {
   flex-wrap: wrap;
+}
+
+.quota-mobile-list {
+  display: grid;
+  gap: var(--jg-space-sm);
+}
+
+.quota-mobile-empty {
+  margin: 0;
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+}
+
+.quota-mobile-card {
+  display: grid;
+  gap: var(--jg-space-xs);
+  min-width: 0;
+  padding: var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-panel);
+  background: var(--jg-color-bg-panel);
+}
+
+.quota-mobile-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-xs);
+}
+
+.quota-mobile-card__head strong {
+  color: var(--jg-color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.quota-mobile-card__meta,
+.quota-mobile-card__time {
+  margin: 0;
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+  overflow-wrap: anywhere;
+}
+
+.quota-mobile-card__metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--jg-space-xs);
+  padding: var(--jg-space-sm);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-muted);
+}
+
+.quota-mobile-card__metrics > div {
+  display: grid;
+  gap: var(--jg-space-xs);
+  min-width: 0;
+}
+
+.quota-mobile-card__metrics span {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+}
+
+.quota-mobile-card__metrics strong {
+  color: var(--jg-color-text-primary);
+  font-size: var(--jg-font-size-body);
+  overflow-wrap: anywhere;
 }
 
 .termination-impact {

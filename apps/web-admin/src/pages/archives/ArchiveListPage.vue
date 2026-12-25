@@ -415,6 +415,7 @@
 
     <t-dialog
       v-model:visible="packageDialogVisible"
+      attach="body"
       role="dialog"
       aria-modal="true"
       aria-label="打包下载资料"
@@ -439,6 +440,7 @@
     </t-dialog>
     <t-dialog
       :visible="Boolean(bundleTarget)"
+      attach="body"
       :header="bundleTarget?.type === 'contract' ? '打包合同档案' : '打包下载项目档案'"
       width="min(640px, 94vw)"
       placement="center"
@@ -481,13 +483,17 @@
     </t-dialog>
     <t-dialog
       :visible="Boolean(previewState)"
+      attach="body"
       :header="previewState ? `资料预览 · ${previewState.fileName}` : '资料预览'"
       mode="full-screen"
       :footer="false"
       :destroy-on-close="true"
       @close="closeArchivePreview"
     >
-      <template v-if="previewState">
+      <div
+        v-if="previewState"
+        class="archive-preview-body"
+      >
         <ContinuousPdfPreview
           v-if="previewState.kind === 'pdf'"
           :url="previewState.url"
@@ -525,7 +531,7 @@
             >
           </div>
         </div>
-      </template>
+      </div>
     </t-dialog>
   </section>
 </template>
@@ -1238,13 +1244,23 @@ function statusTagTheme(tone: ArchiveTone) {
 .package-confirm-text { margin: 0; color: var(--jg-color-text-secondary); }
 .package-error { margin-top: var(--jg-space-sm); }
 
+.archive-preview-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: calc(var(--jg-space-sm) + env(safe-area-inset-bottom, 0px));
+}
+
 .archive-image-preview {
   display: grid;
   gap: var(--jg-space-sm);
+  min-width: 0;
 }
 
 .archive-image-preview__toolbar {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--jg-space-xs);
 }
@@ -1252,7 +1268,7 @@ function statusTagTheme(tone: ArchiveTone) {
 .archive-image-preview__stage {
   display: grid;
   place-items: center;
-  max-height: 70vh;
+  max-height: calc(var(--jg-visible-height, 100dvh) - 180px);
   overflow: auto;
   padding: var(--jg-space-md);
   background: var(--jg-color-bg-document-tray);
@@ -1262,7 +1278,7 @@ function statusTagTheme(tone: ArchiveTone) {
 .archive-image-preview__stage img {
   display: block;
   max-width: 100%;
-  max-height: 64vh;
+  max-height: calc(var(--jg-visible-height, 100dvh) - 220px);
   object-fit: contain;
   background: var(--jg-color-bg-surface);
   border-radius: var(--jg-radius-control);
@@ -1289,5 +1305,16 @@ function statusTagTheme(tone: ArchiveTone) {
   .archive-kpi-strip { gap: var(--jg-space-sm) var(--jg-space-lg); }
   .archive-rules-toggle { margin-inline-start: 0; width: 100%; }
   .archive-rules-body { left: 0; right: auto; }
+  .archive-image-preview {
+    padding-inline: var(--jg-space-xs);
+  }
+  .archive-image-preview__stage {
+    max-height: none;
+    overflow: visible;
+    padding: var(--jg-space-sm);
+  }
+  .archive-image-preview__stage img {
+    max-height: calc(var(--jg-visible-height, 100dvh) - 180px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  }
 }
 </style>

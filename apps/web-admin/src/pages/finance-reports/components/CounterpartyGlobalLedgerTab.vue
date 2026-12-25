@@ -853,6 +853,7 @@ onMounted(() => {
     </JgLedgerCard>
 
     <t-dialog
+      attach="body"
       v-model:visible="detailVisible"
       :header="activeRow ? `${activeRow.counterpartyName} · 全局跨项目对账下钻明细` : '供应商对账下钻明细'"
       width="min(1160px, 94vw)"
@@ -1615,6 +1616,12 @@ onMounted(() => {
 
   .fr-kpi-grid--four .fr-kpi-card__value {
     font-size: var(--jg-font-size-body);
+  }
+
+  .fr-detail-body {
+    max-height: none;
+    overflow-y: visible;
+    padding-right: 0;
   }
 
   .fr-detail-strip,

@@ -1602,7 +1602,7 @@ onMounted(loadProjects);
       :refresh-key="`${scopeKind}:${detail.id}:${detail.status}:${detail.revision ?? ''}`"
     />
 
-    <t-dialog v-model:visible="correctionDialog" header="更正已入账历史费用" :confirm-btn="{ loading: actionLoading }" @confirm="submitCorrection">
+    <t-dialog attach="body" v-model:visible="correctionDialog" header="更正已入账历史费用" :confirm-btn="{ loading: actionLoading }" @confirm="submitCorrection">
       <t-alert v-if="correctionError" theme="error" :message="correctionError" />
       <p v-if="correctionTarget" class="helper-text">
         第 {{ correctionTarget.rowNo }} 行 {{ correctionTarget.businessRef }} 已入账；更正会先冲销原事实再按新金额重登，原行和复核记录保留。
@@ -1649,7 +1649,7 @@ onMounted(loadProjects);
       </label>
     </t-dialog>
 
-    <t-dialog v-model:visible="verifyDialog" header="核实历史费用行" :confirm-btn="{ loading: actionLoading }" @confirm="submitVerify">
+    <t-dialog attach="body" v-model:visible="verifyDialog" header="核实历史费用行" :confirm-btn="{ loading: actionLoading }" @confirm="submitVerify">
       <t-alert v-if="verifyError" theme="error" :message="verifyError" />
       <p v-if="verifyTarget" class="helper-text">
         第 {{ verifyTarget.rowNo }} 行 {{ verifyTarget.businessRef }}：{{ verifyTarget.values.purpose }}
@@ -1724,6 +1724,7 @@ onMounted(loadProjects);
     />
 
     <t-dialog
+      attach="body"
       v-model:visible="draftEditDialogVisible"
       header="编辑历史费用草稿行"
       :confirm-btn="{ loading: actionLoading }"

@@ -101,7 +101,7 @@
                 </t-alert>
                 <form
                   v-else
-                  class="account-form"
+                  class="account-form__body"
                   @submit.prevent="submitProfile"
                 >
                   <BusinessEntryForm
@@ -1080,7 +1080,15 @@ function submitCanvasSignature(signature: File) {
   color: var(--jg-color-text-primary);
 }
 
-.account-form > .t-button {
+.account-form__body {
+  display: grid;
+  min-width: 0;
+  align-content: start;
+  gap: var(--jg-space-md-plus);
+}
+
+.account-form > .t-button,
+.account-form__body > .t-button {
   justify-self: start;
 }
 

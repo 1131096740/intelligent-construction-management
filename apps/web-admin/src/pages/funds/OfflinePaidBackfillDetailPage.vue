@@ -816,6 +816,7 @@ onMounted(load);
 
     <t-dialog
       v-model:visible="confirmDialogVisible"
+      attach="body"
       header="财务主管复核确认生效"
       :confirm-btn="{ content: '确认复核生效', loading: busy }"
       :cancel-btn="{ content: '取消', disabled: busy }"
@@ -885,6 +886,7 @@ onMounted(load);
 
     <t-dialog
       v-model:visible="returnDialogVisible"
+      attach="body"
       header="退回补录单据"
       :confirm-btn="{ content: '确认退回', theme: 'danger', loading: busy }"
       :cancel-btn="{ content: '取消', disabled: busy }"
@@ -914,6 +916,7 @@ onMounted(load);
 
     <t-dialog
       v-model:visible="reverseDialogVisible"
+      attach="body"
       header="冲销作废已生效补录单据"
       :confirm-btn="{ content: '确认冲销作废', theme: 'danger', loading: busy }"
       :cancel-btn="{ content: '取消', disabled: busy }"
@@ -966,6 +969,7 @@ onMounted(load);
 
     <t-dialog
       v-model:visible="cancelDialogVisible"
+      attach="body"
       header="放弃线下补录单据"
       :confirm-btn="{ content: '确认放弃', theme: 'danger', loading: busy }"
       :cancel-btn="{ content: '取消', disabled: busy }"
@@ -994,6 +998,12 @@ onMounted(load);
       </t-form>
     </t-dialog>
 
+    <ApprovalProgressPanel
+      v-if="detail"
+      business-type="offline_paid_backfill"
+      :business-id="detail.id"
+      :refresh-key="`${detail.id}:${detail.status}:${detail.updatedAt}`"
+    />
     <JgMobileStickyActionBar
       :visible="Boolean(detail && (detail.canConfirm || detail.canReturn))"
       summary-label="线下已付款补录复核"
@@ -1005,12 +1015,6 @@ onMounted(load);
       :secondary-disabled="busy"
       @primary="openConfirmDialog"
       @secondary="openReturnDialog"
-    />
-    <ApprovalProgressPanel
-      v-if="detail"
-      business-type="offline_paid_backfill"
-      :business-id="detail.id"
-      :refresh-key="`${detail.id}:${detail.status}:${detail.updatedAt}`"
     />
   </JgActionPageShell>
 </template>

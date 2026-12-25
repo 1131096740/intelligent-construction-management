@@ -1532,6 +1532,7 @@ defineExpose({
     </template>
 
     <t-dialog
+      attach="body"
       v-if="overview?.actions.canRecordSettlement"
       v-model:visible="settlementDialogVisible"
       header="登记业主结算"
@@ -1664,6 +1665,7 @@ defineExpose({
     </t-dialog>
 
     <t-dialog
+      attach="body"
       v-if="overview?.actions.canRecordPayment"
       v-model:visible="paymentDialogVisible"
       :header="isSelfOperated ? '登记业主直接收款（入我方总包对公户）' : '登记业主付款'"

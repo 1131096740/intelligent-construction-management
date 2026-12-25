@@ -565,6 +565,7 @@
     </section>
 
     <t-dialog
+      attach="body"
       v-model:visible="traceDialogVisible"
       header="审计追溯详情"
       width="min(640px, 94vw)"

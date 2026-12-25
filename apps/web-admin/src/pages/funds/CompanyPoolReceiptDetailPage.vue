@@ -626,52 +626,6 @@ onMounted(() => {
       </template>
     </t-loading>
 
-    <JgMobileStickyActionBar
-      v-if="detail && (detail.canConfirm || detail.canReturn || detail.canWithdraw || detail.canResubmit || detail.canReverse)"
-    >
-      <t-button v-if="detail.canConfirm" theme="primary" @click="actionError = ''; confirmVisible = true">
-        复核确认
-      </t-button>
-      <t-button v-if="detail.canReturn" theme="warning" variant="outline" @click="actionError = ''; returnVisible = true">
-        退回
-      </t-button>
-      <t-button v-if="detail.canWithdraw" theme="warning" variant="outline" :disabled="busy" @click="openWithdraw">
-        撤回
-      </t-button>
-      <t-button
-        v-if="detail.canEditDraft"
-        theme="primary"
-        variant="outline"
-        @click="router.push(`/资金账户/统筹资金入账/${encodeURIComponent(detail.id)}/修改`)"
-      >
-        编辑草稿
-      </t-button>
-      <t-button
-        v-if="isDraftStatus && detail.canResubmit"
-        theme="primary"
-        :loading="busy"
-        @click="submitDraftResubmit"
-      >
-        重新提交
-      </t-button>
-      <t-button
-        v-else-if="detail.canResubmit"
-        theme="primary"
-        @click="router.push(`/资金账户/统筹资金入账/${encodeURIComponent(detail.id)}/修改`)"
-      >
-        修改重提
-      </t-button>
-      <t-button
-        v-if="detail.canReverse"
-        theme="danger"
-        variant="outline"
-        :disabled="!detail.reversible"
-        @click="openReverse"
-      >
-        冲销作废
-      </t-button>
-    </JgMobileStickyActionBar>
-
     <ApprovalWithdrawDialog
       :visible="withdrawVisible"
       title="确认撤回统筹资金入账复核申请"
@@ -686,6 +640,7 @@ onMounted(() => {
 
     <t-dialog
       v-model:visible="confirmVisible"
+      attach="body"
       header="财务主管复核确认生效"
       :confirm-btn="{ content: '确认生效', loading: busy }"
       @confirm="submitConfirm"
@@ -706,6 +661,7 @@ onMounted(() => {
 
     <t-dialog
       v-model:visible="returnVisible"
+      attach="body"
       header="退回统筹资金入账单"
       :confirm-btn="{ content: '确认退回', theme: 'warning', loading: busy }"
       @confirm="submitReturn"
@@ -726,6 +682,7 @@ onMounted(() => {
 
     <t-dialog
       v-model:visible="cancelVisible"
+      attach="body"
       :header="isDraftStatus ? '放弃统筹资金入账草稿' : '放弃统筹资金入账单'"
       :confirm-btn="{ content: isDraftStatus ? '确认放弃' : '确认作废', theme: 'danger', loading: busy }"
       @confirm="submitCancel"
@@ -746,6 +703,7 @@ onMounted(() => {
 
     <t-dialog
       v-model:visible="reverseVisible"
+      attach="body"
       header="密码确认冲销统筹资金入账"
       :confirm-btn="{ content: '确认冲销', theme: 'danger', loading: busy }"
       @confirm="submitReverse"
@@ -775,6 +733,53 @@ onMounted(() => {
       :business-id="detail.id"
       :refresh-key="`${detail.id}:${detail.status}:${detail.revision}`"
     />
+    <JgMobileStickyActionBar
+      :visible="Boolean(detail && (detail.canConfirm || detail.canReturn || detail.canWithdraw || detail.canResubmit || detail.canReverse))"
+    >
+      <div class="pool-sticky-actions">
+        <t-button v-if="detail?.canConfirm" theme="primary" @click="actionError = ''; confirmVisible = true">
+          复核确认
+        </t-button>
+        <t-button v-if="detail?.canReturn" theme="warning" variant="outline" @click="actionError = ''; returnVisible = true">
+          退回
+        </t-button>
+        <t-button v-if="detail?.canWithdraw" theme="warning" variant="outline" :disabled="busy" @click="openWithdraw">
+          撤回
+        </t-button>
+        <t-button
+          v-if="detail?.canEditDraft"
+          theme="primary"
+          variant="outline"
+          @click="router.push(`/资金账户/统筹资金入账/${encodeURIComponent(detail.id)}/修改`)"
+        >
+          编辑草稿
+        </t-button>
+        <t-button
+          v-if="isDraftStatus && detail?.canResubmit"
+          theme="primary"
+          :loading="busy"
+          @click="submitDraftResubmit"
+        >
+          重新提交
+        </t-button>
+        <t-button
+          v-else-if="detail?.canResubmit"
+          theme="primary"
+          @click="router.push(`/资金账户/统筹资金入账/${encodeURIComponent(detail.id)}/修改`)"
+        >
+          修改重提
+        </t-button>
+        <t-button
+          v-if="detail?.canReverse"
+          theme="danger"
+          variant="outline"
+          :disabled="!detail.reversible"
+          @click="openReverse"
+        >
+          冲销作废
+        </t-button>
+      </div>
+    </JgMobileStickyActionBar>
   </JgActionPageShell>
 </template>
 
@@ -809,6 +814,19 @@ onMounted(() => {
   display: flex;
   flex-wrap: wrap;
   gap: var(--jg-space-sm);
+}
+.pool-sticky-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-sm);
+  width: 100%;
+  min-width: 0;
+}
+.pool-sticky-actions > :deep(.t-button) {
+  flex: 1 1 0;
+  min-width: 96px;
+  min-height: 44px;
 }
 .evidence-section {
   margin-top: var(--jg-space-md);

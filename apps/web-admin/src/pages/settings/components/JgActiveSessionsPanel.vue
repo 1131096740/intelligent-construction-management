@@ -141,6 +141,7 @@
     <p v-else class="jg-sessions-empty">暂无其他活跃登录会话。</p>
 
     <t-dialog
+      attach="body"
       v-if="sessionActionEnabled('revoke_other_sessions')"
       v-model:visible="revokeOthersDialogOpen"
       header="确认下线其他所有设备"
@@ -167,6 +168,7 @@
     </t-dialog>
 
     <t-dialog
+      attach="body"
       v-if="sessionActionEnabled('revoke_session')"
       v-model:visible="singleRevokeDialogOpen"
       header="确认下线该设备"

@@ -711,6 +711,7 @@ onMounted(load);
 
     <t-dialog
       v-model:visible="confirmDialogVisible"
+      attach="body"
       header="财务主管复核确认双向互抵"
       :confirm-btn="{ content: '确认生效', loading: busy }"
       :close-on-esc-keydown="!busy"
@@ -745,6 +746,7 @@ onMounted(load);
 
     <t-dialog
       v-model:visible="returnDialogVisible"
+      attach="body"
       header="退回修改"
       :confirm-btn="{ content: '确认退回', theme: 'warning', loading: busy }"
       :close-on-esc-keydown="!busy"
@@ -781,6 +783,7 @@ onMounted(load);
 
     <t-dialog
       v-model:visible="cancelDialogVisible"
+      attach="body"
       :header="detail?.status === 'draft' ? '确认放弃双向互抵草稿' : '放弃退回单'"
       :confirm-btn="{ content: detail?.status === 'draft' ? '确认放弃草稿' : '确认放弃', theme: 'danger', loading: busy }"
       :close-on-esc-keydown="!busy"
@@ -806,6 +809,7 @@ onMounted(load);
 
     <t-dialog
       v-model:visible="reverseDialogVisible"
+      attach="body"
       header="冲销作废双方欠款互抵"
       :confirm-btn="{ content: '确认冲销作废', theme: 'danger', loading: busy }"
       :close-on-esc-keydown="!busy"
@@ -837,6 +841,12 @@ onMounted(load);
       </div>
     </t-dialog>
 
+    <ApprovalProgressPanel
+      v-if="detail"
+      business-type="loan_bilateral_offset"
+      :business-id="detail.id"
+      :refresh-key="`${detail.id}:${detail.status}:${detail.updatedAt}`"
+    />
     <JgMobileStickyActionBar
       :visible="Boolean(detail && (detail.canConfirm || detail.canReturn))"
       summary-label="双向显式互抵复核"
@@ -850,12 +860,6 @@ onMounted(load);
       :secondary-disabled="busy"
       @primary="openConfirmDialog"
       @secondary="openReturnDialog"
-    />
-    <ApprovalProgressPanel
-      v-if="detail"
-      business-type="loan_bilateral_offset"
-      :business-id="detail.id"
-      :refresh-key="`${detail.id}:${detail.status}:${detail.updatedAt}`"
     />
   </JgActionPageShell>
 </template>

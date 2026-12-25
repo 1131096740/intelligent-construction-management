@@ -373,6 +373,7 @@ function submitWithdraw() {
     />
 
     <t-dialog
+      attach="body"
       v-model:visible="returnToPreviousDialogVisible"
       header="确认退回上一审批节点重审"
       :confirm-btn="{ content: '确认退回上一节点', theme: 'warning', loading: busy }"
@@ -405,6 +406,7 @@ function submitWithdraw() {
     </t-dialog>
 
     <t-dialog
+      attach="body"
       v-model:visible="rejectDialogVisible"
       header="确认驳回审批"
       :confirm-btn="{ content: '确认驳回', theme: 'danger', loading: busy }"
@@ -437,6 +439,7 @@ function submitWithdraw() {
     </t-dialog>
 
     <t-dialog
+      attach="body"
       v-model:visible="withdrawDialogVisible"
       header="确认撤回审批申请"
       :confirm-btn="{ content: '确认撤回', theme: 'warning', loading: busy }"

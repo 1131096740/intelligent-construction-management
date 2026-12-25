@@ -572,6 +572,7 @@ async function submit(proposal: FundTransferCommand | null) {
       </t-card>
     </template>
     <t-dialog
+      attach="body"
       v-if="direction"
       :visible="true"
       :header="direction === 'cash' ? '登记现金转公司' : '登记公司转公共现金'"
@@ -640,6 +641,7 @@ async function submit(proposal: FundTransferCommand | null) {
       </div>
     </t-dialog>
     <t-dialog
+      attach="body"
       v-if="selectedAction"
       :visible="true"
       :header="actionLabel[selectedAction.action]"
@@ -682,6 +684,7 @@ async function submit(proposal: FundTransferCommand | null) {
       @cancel="closeForm"
     />
     <t-dialog
+      attach="body"
       v-if="editingDraftTransfer"
       :visible="true"
       header="编辑转款草稿"
@@ -755,6 +758,7 @@ async function submit(proposal: FundTransferCommand | null) {
       </template>
     </t-dialog>
     <t-dialog
+      attach="body"
       v-if="abandonTarget"
       :visible="true"
       header="放弃资金转款草稿"

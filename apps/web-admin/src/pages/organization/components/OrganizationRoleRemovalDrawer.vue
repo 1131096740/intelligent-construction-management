@@ -22,7 +22,10 @@
             <p>项目岗位可能包含兼容读取数据，是否能撤销以服务端预览为准。</p>
           </div>
         </div>
-        <div class="jg-table-region jg-table-region--standard">
+        <div
+          v-if="!isCompact"
+          class="jg-table-region"
+        >
           <t-table
             row-key="key"
             size="small"
@@ -53,6 +56,48 @@
               </t-button>
             </template>
           </t-table>
+        </div>
+        <div
+          v-else
+          class="role-mobile-list"
+        >
+          <p
+            v-if="targetRows.length === 0"
+            class="role-mobile-empty"
+          >
+            该人员暂无可预览撤销的岗位
+          </p>
+          <article
+            v-for="row in targetRows"
+            :key="row.key"
+            class="role-mobile-card"
+          >
+            <div class="role-mobile-card__head">
+              <strong>{{ row.roleName }}</strong>
+              <t-tag
+                size="small"
+                :theme="row.scope === 'global' ? 'primary' : 'default'"
+                variant="light"
+              >
+                {{ row.scopeLabel }}
+              </t-tag>
+            </div>
+            <p class="role-mobile-card__meta">
+              归属：{{ row.projectLabel }}
+            </p>
+            <div class="role-mobile-card__actions">
+              <t-button
+                size="small"
+                variant="outline"
+                theme="danger"
+                :loading="previewing && selectedTarget?.key === row.key"
+                :disabled="busy && selectedTarget?.key !== row.key"
+                @click="previewTarget(row)"
+              >
+                预览撤销影响
+              </t-button>
+            </div>
+          </article>
         </div>
       </section>
 
@@ -114,7 +159,10 @@
             />
           </div>
 
-          <div class="jg-table-region jg-table-region--wide">
+          <div
+            v-if="!isCompact"
+            class="jg-table-region jg-table-region--wide"
+          >
             <t-table
               row-key="key"
               size="small"
@@ -141,6 +189,45 @@
                 </div>
               </template>
             </t-table>
+          </div>
+          <div
+            v-else
+            class="role-mobile-list"
+          >
+            <p
+              v-if="impactRows.length === 0"
+              class="role-mobile-empty"
+            >
+              未发现当前在途审批影响
+            </p>
+            <article
+              v-for="row in impactRows"
+              :key="row.key"
+              class="role-mobile-card"
+            >
+              <div class="role-mobile-card__head">
+                <strong>{{ row.businessTypeLabel }}</strong>
+                <t-tag
+                  size="small"
+                  :theme="row.statusTone"
+                  variant="light"
+                >
+                  {{ row.statusLabel }}
+                </t-tag>
+              </div>
+              <p class="role-mobile-card__meta">
+                项目：{{ row.projectId }} · 当前环节：{{ row.currentNodeName }}
+              </p>
+              <p class="role-mobile-card__meta">
+                待审岗位：{{ row.pendingRoleNames }} · 审批方式：{{ row.modeLabel }}
+              </p>
+              <p
+                v-if="row.reasonLabel"
+                class="role-mobile-card__meta"
+              >
+                说明：{{ row.reasonLabel }}
+              </p>
+            </article>
           </div>
 
 
@@ -191,6 +278,7 @@
 import { formatUnknownApiError } from "../../../api/error-message";
 import { formatBeijingDateTime } from "../../../lib/date-display";
 import JgSlideDrawer from "../../../components/JgSlideDrawer.vue";
+import { useCompactViewport } from "../../../composables/useCompactViewport";
 import { computed, ref, watch } from "vue";
 import {
   applyOrganizationRoleRemoval,
@@ -226,6 +314,7 @@ const emit = defineEmits<{
   "busy-change": [busy: boolean];
 }>();
 
+const isCompact = useCompactViewport();
 const selectedTarget = ref<OrganizationRoleRemovalTargetRow | null>(null);
 const preview = ref<RoleRemovalImpactPreview | null>(null);
 const previewing = ref(false);
@@ -465,7 +554,56 @@ async function applyOrganizationRoleRemovalWithCapability(body: Parameters<typeo
 }
 
 .confirmation-actions {
+  flex-wrap: wrap;
   justify-content: flex-end;
+}
+
+.role-mobile-list {
+  display: grid;
+  gap: var(--jg-space-sm);
+}
+
+.role-mobile-empty {
+  margin: 0;
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+}
+
+.role-mobile-card {
+  display: grid;
+  gap: var(--jg-space-xs);
+  min-width: 0;
+  padding: var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-panel);
+  background: var(--jg-color-bg-panel);
+}
+
+.role-mobile-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-xs);
+}
+
+.role-mobile-card__head strong {
+  color: var(--jg-color-text-primary);
+  font-size: var(--jg-font-size-body);
+}
+
+.role-mobile-card__meta {
+  margin: 0;
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+  overflow-wrap: anywhere;
+}
+
+.role-mobile-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--jg-space-xs);
+  margin-top: var(--jg-space-xs);
 }
 
 @container organization-drawer (max-width: 620px) {
@@ -476,6 +614,9 @@ async function applyOrganizationRoleRemovalWithCapability(body: Parameters<typeo
 }
 
 @media (max-width: 767px) {
+  .role-drawer {
+    padding: var(--jg-space-md);
+  }
   .section-head {
     align-items: flex-start;
     flex-direction: column;

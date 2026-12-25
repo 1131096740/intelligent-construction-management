@@ -373,6 +373,7 @@
     </template>
 
     <t-dialog
+      attach="body"
       v-model:visible="deleteDraftDialogVisible"
       header="确认删除草稿？"
       :close-btn="!deletingDraft"

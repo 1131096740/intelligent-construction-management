@@ -2173,6 +2173,7 @@ onMounted(load);
       </t-card>
     </section>
     <t-dialog
+      attach="body"
       v-if="editing?.canRegisterBalance"
       :visible="true"
       :header="mode === 'opening' ? '登记核对后的期初余额' : '申请余额核对更正'"
@@ -2378,6 +2379,7 @@ onMounted(load);
       </template>
     </t-dialog>
     <t-dialog
+      attach="body"
       v-if="review?.canConfirm"
       :visible="true"
       header="处理余额核对更正"
@@ -2491,6 +2493,7 @@ onMounted(load);
       @cancel="closeWithdrawal"
     />
     <t-dialog
+      attach="body"
       v-if="abandonTarget"
       :visible="true"
       header="放弃余额核对更正草稿"
@@ -2514,6 +2517,7 @@ onMounted(load);
       />
     </t-dialog>
     <t-dialog
+      attach="body"
       v-if="evidence"
       :visible="true"
       header="本次核对与签批凭据"

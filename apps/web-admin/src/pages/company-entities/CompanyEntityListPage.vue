@@ -159,6 +159,7 @@
       @saved="afterSave"
     />
     <t-dialog
+      attach="body"
       :visible="Boolean(statusEntity)"
       :header="statusEntity?.isActive ? '停用我方公司' : '重新启用我方公司'"
       :confirm-btn="{ content: statusEntity?.isActive ? '确认停用' : '确认启用', theme: statusEntity?.isActive ? 'danger' : 'primary', loading: savingStatus }"

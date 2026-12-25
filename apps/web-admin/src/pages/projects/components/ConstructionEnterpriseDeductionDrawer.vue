@@ -21,6 +21,7 @@ import {
 import { formatUnknownApiError } from "../../../api/error-message";
 import JgBusinessHelp from "../../../components/JgBusinessHelp.vue";
 import JgSlideDrawer from "../../../components/JgSlideDrawer.vue";
+import { useCompactViewport } from "../../../composables/useCompactViewport";
 import { centsTextToInputYuanText, centsTextToYuanText, yuanTextToCentsText } from "../../../lib/money";
 import { formatBeijingDate, todayBeijingDate } from "../../../lib/date-display";
 
@@ -36,6 +37,7 @@ const emit = defineEmits<{
   saved: [];
 }>();
 
+const isCompact = useCompactViewport();
 const visible = computed({
   get: () => props.modelValue,
   set: (value: boolean) => emit("update:modelValue", value)
@@ -551,7 +553,10 @@ async function submitCorrectionConfirmation() {
         </div>
       </section>
 
-      <div class="jg-table-region jg-table-region--standard">
+      <div
+        v-if="!isCompact"
+        class="jg-table-region jg-table-region--standard"
+      >
         <t-table
           row-key="id"
           :data="items"
@@ -613,6 +618,67 @@ async function submitCorrectionConfirmation() {
           </template>
         </t-table>
       </div>
+      <div
+        v-else
+        class="construction-deduction-drawer__mobile"
+      >
+        <p
+          v-if="items.length === 0 && !loading"
+          class="construction-deduction-drawer__empty"
+        >
+          暂无扣费记录
+        </p>
+        <article
+          v-for="row in items"
+          :key="row.id"
+          class="construction-deduction-drawer__card"
+        >
+          <div class="construction-deduction-drawer__card-head">
+            <strong>{{ row.feeName || "—" }}</strong>
+            <t-tag
+              :theme="row.status === 'confirmed' ? 'success' : 'warning'"
+              variant="light"
+              size="small"
+            >
+              {{ statusLabel(row) }}
+            </t-tag>
+          </div>
+          <div class="construction-deduction-drawer__card-meta">
+            <span>{{ dateText(row.occurredAt) }} · {{ row.basisType === "written" ? "书面依据" : "口头通知" }}{{ row.evidenceFileId ? "（已附）" : "" }}</span>
+            <strong :class="['jg-money', { 'construction-deduction-drawer__negative': row.direction === 'decrease' }]">
+              {{ row.direction === "decrease" ? "-" : "" }}{{ formatYuan(row.amountCents) }}
+            </strong>
+          </div>
+          <p
+            v-if="row.entryKind !== 'original'"
+            class="construction-deduction-drawer__card-sub"
+          >
+            关联原扣费 {{ row.adjustsFactId?.slice(0, 8) }}
+          </p>
+          <div
+            v-if="canConfirm(row) || (row.correctable && canRequestCorrection())"
+            class="construction-deduction-drawer__card-actions"
+          >
+            <t-button
+              v-if="canConfirm(row)"
+              size="small"
+              theme="primary"
+              variant="outline"
+              @click="openConfirmation(row)"
+            >
+              确认
+            </t-button>
+            <t-button
+              v-else-if="row.correctable && canRequestCorrection()"
+              size="small"
+              variant="outline"
+              @click="openCorrection(row)"
+            >
+              更正
+            </t-button>
+          </div>
+        </article>
+      </div>
 
       <t-button
         v-if="page?.nextCursor"
@@ -626,6 +692,7 @@ async function submitCorrectionConfirmation() {
 
     <t-dialog
       v-model:visible="confirmationVisible"
+      attach="body"
       header="确认施工企业扣费"
       width="460px"
       :confirm-btn="{
@@ -657,6 +724,7 @@ async function submitCorrectionConfirmation() {
 
     <t-dialog
       v-model:visible="correctionVisible"
+      attach="body"
       header="更正施工企业扣费"
       width="560px"
       :confirm-btn="{
@@ -771,6 +839,8 @@ async function submitCorrectionConfirmation() {
 .construction-deduction-drawer__summary div {
   display: grid;
   gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
   padding: 12px;
   background: var(--jg-color-bg-muted);
   border-radius: var(--jg-radius-panel);
@@ -781,6 +851,8 @@ async function submitCorrectionConfirmation() {
 }
 .construction-deduction-drawer__summary strong {
   font-size: 18px;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
 }
 .construction-deduction-drawer__negative {
   color: var(--jg-color-danger);
@@ -805,7 +877,48 @@ async function submitCorrectionConfirmation() {
 }
 .construction-deduction-drawer__actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
+  gap: var(--jg-space-sm);
+}
+.construction-deduction-drawer__mobile {
+  display: grid;
+  gap: var(--jg-space-sm);
+}
+.construction-deduction-drawer__empty {
+  margin: 0;
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+}
+.construction-deduction-drawer__card {
+  display: grid;
+  gap: var(--jg-space-xs);
+  min-width: 0;
+  padding: var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-panel);
+  background: var(--jg-color-bg-panel);
+}
+.construction-deduction-drawer__card-head,
+.construction-deduction-drawer__card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-xs);
+}
+.construction-deduction-drawer__card-meta span,
+.construction-deduction-drawer__card-sub {
+  margin: 0;
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+  overflow-wrap: anywhere;
+}
+.construction-deduction-drawer__card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--jg-space-xs);
+  margin-top: var(--jg-space-xs);
 }
 .construction-deduction-drawer__dialog {
   display: grid;
@@ -817,6 +930,9 @@ async function submitCorrectionConfirmation() {
   }
   .construction-deduction-drawer__summary {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .construction-deduction-drawer__summary strong {
+    font-size: var(--jg-font-size-section-title);
   }
 }
 </style>

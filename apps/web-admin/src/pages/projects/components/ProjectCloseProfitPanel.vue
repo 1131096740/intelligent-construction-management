@@ -156,7 +156,7 @@
             登记暂分利润
           </t-button>
         </div>
-        <div v-if="(workbench.temporaryDistributions ?? []).length" class="distribution-table-wrap jg-workspace-scroll">
+        <div v-if="(workbench.temporaryDistributions ?? []).length" class="distribution-table-wrap jg-table-region jg-workspace-scroll">
           <t-table
             row-key="id"
             :columns="temporaryDistributionColumns"

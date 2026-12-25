@@ -109,6 +109,7 @@
     </section>
 
     <t-dialog
+      attach="body"
       v-model:visible="confirmVisible"
       header="确认创建"
       :body="confirmationBody"
@@ -122,6 +123,7 @@
       @close="cancelCreate"
     />
     <t-dialog
+      attach="body"
       v-model:visible="leaveDialogVisible"
       header="放弃未提交资料？"
       body="离开后仅保留已填写内容，返回时需重新核验并确认提交。"

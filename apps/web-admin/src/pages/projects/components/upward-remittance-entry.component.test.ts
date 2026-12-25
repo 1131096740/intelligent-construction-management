@@ -570,6 +570,9 @@ describe("upward remittance Phase A frontend components and composable", () => {
         if (name === "../../../components/JgBusinessHelp.vue") {
           return { default: defineComponent({ setup: () => () => h("span") }) };
         }
+        if (name === "../../../composables/useCompactViewport") {
+          return { useCompactViewport: () => ref(false) };
+        }
         throw new Error(`Unexpected dependency in ConstructionEnterprisePaymentDialog: ${name}`);
       });
     }
@@ -1285,6 +1288,9 @@ describe("upward remittance Phase A frontend components and composable", () => {
         }
         if (name === "../../../components/JgBusinessHelp.vue") {
           return { default: defineComponent({ setup: () => () => h("span") }) };
+        }
+        if (name === "../../../composables/useCompactViewport") {
+          return { useCompactViewport: () => ref(false) };
         }
         throw new Error(`Unexpected dependency in ConstructionEnterprisePaidDrawer: ${name}`);
       });

@@ -136,4 +136,7 @@ async function saveCompanyUpdate(id: string, body: CompanyEntityFactsPayload & {
 
 <style scoped>
 .entity-form { display: grid; gap: var(--jg-space-md); padding: var(--jg-space-xl); font-size: var(--jg-font-size-body); }
+@media (max-width: 767px) {
+  .entity-form { padding: var(--jg-space-md); }
+}
 </style>

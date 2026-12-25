@@ -156,6 +156,7 @@
     </section>
 
     <t-dialog
+      attach="body"
       :visible="editVisible"
       header="修改合作单位资料"
       width="min(640px, 94vw)"
@@ -174,6 +175,7 @@
       <p v-if="message" role="alert">{{ message }}</p>
     </t-dialog>
     <t-dialog
+      attach="body"
       v-model:visible="statusVisible"
       :header="party?.status === 'active' ? '停用合作单位' : '重新启用合作单位'"
       width="min(480px, 94vw)"

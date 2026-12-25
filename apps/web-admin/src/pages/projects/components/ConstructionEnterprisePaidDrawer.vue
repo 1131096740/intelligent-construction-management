@@ -24,6 +24,7 @@ import {
 import { formatUnknownApiError } from "../../../api/error-message";
 import JgBusinessHelp from "../../../components/JgBusinessHelp.vue";
 import JgSlideDrawer from "../../../components/JgSlideDrawer.vue";
+import { useCompactViewport } from "../../../composables/useCompactViewport";
 import { centsTextToInputYuanText, centsTextToYuanText, yuanTextToCentsText } from "../../../lib/money";
 import { formatBeijingDate } from "../../../lib/date-display";
 
@@ -38,6 +39,7 @@ const emit = defineEmits<{
 }>();
 
 const auth = useAuthStore();
+const isCompact = useCompactViewport();
 const roleSet = computed(() => new Set([
   ...(auth.user?.globalRoleKeys ?? []),
   ...(auth.user?.roleKeys ?? [])
@@ -669,7 +671,10 @@ async function submitCorrectionConfirmation() {
         </div>
       </div>
 
-      <div class="jg-table-region construction-paid-drawer__table">
+      <div
+        v-if="!isCompact"
+        class="jg-table-region construction-paid-drawer__table"
+      >
         <t-table
           row-key="id"
           :data="items"
@@ -718,6 +723,52 @@ async function submitCorrectionConfirmation() {
           </template>
         </t-table>
       </div>
+      <div
+        v-else
+        class="construction-paid-drawer__mobile"
+      >
+        <p
+          v-if="items.length === 0 && !loading"
+          class="construction-paid-drawer__empty"
+        >
+          暂无施工企业已付记录
+        </p>
+        <article
+          v-for="row in items"
+          :key="row.id"
+          class="construction-paid-drawer__card"
+        >
+          <div class="construction-paid-drawer__card-head">
+            <strong>{{ row.counterpartyName || "—" }}</strong>
+            <strong :class="['jg-money', { 'construction-paid-drawer__negative': row.direction === 'decrease' }]">
+              {{ row.direction === "decrease" ? "-" : "" }}{{ formatYuan(row.amountCents.replace("-", "")) }}
+            </strong>
+          </div>
+          <div class="construction-paid-drawer__card-meta">
+            <span>{{ sourceLabel(row) }} · {{ dateText(row.occurredAt) }}</span>
+            <t-tag
+              v-if="row.overpaidCents !== '0'"
+              theme="warning"
+              variant="light"
+              size="small"
+            >
+              超付 {{ formatYuan(row.overpaidCents) }}
+            </t-tag>
+          </div>
+          <div
+            v-if="canRequestCorrection(row)"
+            class="construction-paid-drawer__card-actions"
+          >
+            <t-button
+              size="small"
+              variant="outline"
+              @click="openCorrection(row)"
+            >
+              更正
+            </t-button>
+          </div>
+        </article>
+      </div>
 
       <t-button
         v-if="nextCursor"
@@ -731,6 +782,7 @@ async function submitCorrectionConfirmation() {
 
     <t-dialog
       v-model:visible="correctionVisible"
+      attach="body"
       header="更正施工企业付款"
       width="620px"
       :confirm-btn="{
@@ -940,6 +992,47 @@ async function submitCorrectionConfirmation() {
 }
 .construction-paid-drawer__summary strong {
   font-size: 18px;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.construction-paid-drawer__mobile {
+  display: grid;
+  gap: var(--jg-space-sm);
+}
+.construction-paid-drawer__empty {
+  margin: 0;
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+}
+.construction-paid-drawer__card {
+  display: grid;
+  gap: var(--jg-space-xs);
+  min-width: 0;
+  padding: var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-panel);
+  background: var(--jg-color-bg-panel);
+}
+.construction-paid-drawer__card-head,
+.construction-paid-drawer__card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-xs);
+}
+.construction-paid-drawer__card-head strong {
+  overflow-wrap: anywhere;
+}
+.construction-paid-drawer__card-meta span {
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+}
+.construction-paid-drawer__card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--jg-space-xs);
+  margin-top: var(--jg-space-xs);
 }
 .construction-paid-drawer__negative {
   color: var(--jg-color-danger);
@@ -982,6 +1075,9 @@ async function submitCorrectionConfirmation() {
 @media (max-width: 767px) {
   .construction-paid-drawer__summary {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .construction-paid-drawer__summary strong {
+    font-size: var(--jg-font-size-section-title);
   }
 }
 </style>
