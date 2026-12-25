@@ -34,4 +34,31 @@ describe("construction enterprise deduction drawer structure", () => {
     expect(source).toContain("canConfirmWritten");
     expect(source).toContain("canConfirmOral");
   });
+
+  it("reuses the original registration attempt and idempotencyKey when retrying registration, and provides safe escape & lifecycle resets", () => {
+    const retryBlock = source.slice(
+      source.indexOf("function retryRegistration("),
+      source.indexOf("function abandonRegistrationRetry(")
+    );
+    expect(retryBlock).toContain("submitRegistration()");
+    expect(retryBlock).not.toContain("registrationAttempt.value = null");
+
+    // Pre-submit validation runs before locking registrationAttempt
+    const submitBlock = source.slice(
+      source.indexOf("async function submitRegistration("),
+      source.indexOf("function onRegistrationEvidenceFilesChange(")
+    );
+    expect(submitBlock).toContain('if (!feeName) throw new Error("请填写费用名称")');
+    expect(submitBlock.indexOf('if (!feeName) throw new Error("请填写费用名称")')).toBeLessThan(
+      submitBlock.indexOf("registrationAttempt.value = attempt;")
+    );
+
+    // Explicit abandon-retry button & handler
+    expect(source).toContain("放弃重试并重新填写");
+    expect(source).toContain("function abandonRegistrationRetry()");
+
+    // Lifecycle resets on drawer close and projectId switch
+    expect(source).toMatch(/if\s*\(!open\)\s*\{[\s\S]*?registrationAttempt\.value\s*=\s*null;/u);
+    expect(source).toMatch(/\(\)\s*=>\s*props\.projectId[\s\S]*?registrationAttempt\.value\s*=\s*null;/u);
+  });
 });

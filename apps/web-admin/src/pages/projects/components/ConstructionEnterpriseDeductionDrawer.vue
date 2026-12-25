@@ -169,12 +169,24 @@ async function load(reset = true) {
 watch(
   () => props.modelValue,
   (open) => {
-    if (!open) return;
+    if (!open) {
+      registrationAttempt.value = null;
+      registrationError.value = "";
+      return;
+    }
     message.value = "";
     registrationError.value = "";
     confirmationError.value = "";
     correctionError.value = "";
     void load(true);
+  }
+);
+
+watch(
+  () => props.projectId,
+  () => {
+    registrationAttempt.value = null;
+    registrationError.value = "";
   }
 );
 
@@ -229,6 +241,15 @@ async function submitRegistration() {
     if (!canRecord()) throw new Error("当前账号不能登记施工企业扣费");
     let attempt = registrationAttempt.value;
     if (!attempt) {
+      const feeName = registration.feeName.trim();
+      if (!feeName) throw new Error("请填写费用名称");
+      const amountCents = yuanTextToCentsText(registration.amountYuan.trim());
+      if (!amountCents || BigInt(amountCents) <= 0n) {
+        throw new Error("实际金额必须大于 0");
+      }
+      if (!registration.occurredAt.trim()) {
+        throw new Error("请选择发生日期");
+      }
       const evidenceFileId = registration.evidenceFile
         ? (await uploadProjectUpstreamFundPrivateFile(
             props.projectId,
@@ -239,8 +260,8 @@ async function submitRegistration() {
         : undefined;
       attempt = {
         body: {
-          feeName: registration.feeName.trim(),
-          amountCents: yuanTextToCentsText(registration.amountYuan),
+          feeName,
+          amountCents,
           occurredAt: registration.occurredAt,
           ...(evidenceFileId ? { evidenceFileId } : {}),
           idempotencyKey: crypto.randomUUID()
@@ -283,8 +304,13 @@ function onCorrectionEvidenceFilesChange(files: UploadFile[]) {
 }
 
 function retryRegistration() {
-  registrationAttempt.value = null;
   void submitRegistration();
+}
+
+function abandonRegistrationRetry() {
+  if (registrationSubmitting.value) return;
+  registrationAttempt.value = null;
+  registrationError.value = "";
 }
 
 function openConfirmation(row: ProjectConstructionEnterpriseDeductionListItemReadModel) {
@@ -499,14 +525,22 @@ async function submitCorrectionConfirmation() {
           :message="registrationError"
         />
         <div class="construction-deduction-drawer__actions">
-          <t-button
-            v-if="registrationAttempt"
-            variant="outline"
-            :loading="registrationSubmitting"
-            @click="retryRegistration"
-          >
-            重试原登记
-          </t-button>
+          <template v-if="registrationAttempt">
+            <t-button
+              theme="primary"
+              :loading="registrationSubmitting"
+              @click="retryRegistration"
+            >
+              重试原登记
+            </t-button>
+            <t-button
+              variant="outline"
+              :disabled="registrationSubmitting"
+              @click="abandonRegistrationRetry"
+            >
+              放弃重试并重新填写
+            </t-button>
+          </template>
           <t-button
             v-else
             :loading="registrationSubmitting"

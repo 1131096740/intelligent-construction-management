@@ -38,13 +38,13 @@ function compile(file: string, dependencies: Record<string, unknown>): Vue.Compo
 const page=compile("./ApprovalFlowReadonlyPanel.vue",{"./approval-flow-readonly.config":config,"../../api/core-flow-read.api":api,"../../api/error-message":errorMessage});
 let dispose=()=>{};
 afterEach(()=>{dispose();vi.unstubAllGlobals();});
-it("固定规则实际渲染当前人员与缺岗，并明确零采并联和未迁入机制",async()=>{
+it("固定规则实际渲染当前人员与缺岗，并明确全站串行审批与项目经理第1棒规则",async()=>{
  setActivePinia(createPinia());useAuthStore().$patch({accessToken:"synthetic-access"});
  vi.stubGlobal("fetch",async()=>new Response(JSON.stringify({projects:[{id:"p1",name:"一号项目"}],projectId:"p1",roles:[{roleKey:"project_manager",people:[{id:"manager",name:"当前经理甲"}],missing:false},{roleKey:"material_director",people:[],missing:true}]}),{status:200}));
  const root=node("root");const app=renderer.createApp(page);
  for(const [name,tag]of [["TCard","card"],["TSelect","select"],["TAlert","alert"]])app.component(name,defineComponent({inheritAttrs:false,setup:(_p,{attrs,slots})=>()=>h(tag,attrs,slots.default?.())}));
  app.mount(root);dispose=()=>app.unmount();await nextTick();await new Promise(resolve=>setTimeout(resolve,0));await nextTick();
  const all=(value:Node):Node[]=>[value,...value.children.flatMap(all)];const text=all(root).map(value=>value.text+String(value.props.message??"")).join("");
- expect(text).toContain("当前经理甲");expect(text).toContain("待配置");expect(text).toContain("同时待办");expect(text).toContain("现行冻结流程");expect(text).not.toContain("物资部主管、项目经理依次审批");
+ expect(text).toContain("当前经理甲");expect(text).toContain("待配置");expect(text).toContain("串行审批");expect(text).toContain("项目经理第 1 棒先审");expect(text).not.toContain("同时待办");expect(text).not.toContain("并签审批");
  expect(all(root).some(value=>value.tag==="button"&&value.text.includes("新增节点"))).toBe(false);
 });

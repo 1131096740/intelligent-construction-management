@@ -501,6 +501,7 @@
       v-if="roleMode === 'remove'"
       visible
       :user="selectedUser ?? null"
+      :projects="directory.projects"
       :positions="manageablePositions"
       @close="roleMode = null"
       @applied="finishManagement"

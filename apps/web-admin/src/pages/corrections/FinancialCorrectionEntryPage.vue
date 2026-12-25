@@ -75,6 +75,13 @@ function formatCorrectionStatus(status: string | null | undefined): string {
   return formatLedgerStatusToken(status, status?.trim() || "状态待核对");
 }
 
+function formatPendingAmountDelta(value: string | null | undefined): string {
+  if (typeof value !== "string") return "—";
+  const trimmed = value.trim();
+  if (!/^-?\d+$/u.test(trimmed)) return "—";
+  return formatSignedCentsDelta(BigInt(trimmed));
+}
+
 function isBrokenCorrectionTargetPath(path: string | null | undefined): boolean {
   if (typeof path !== "string") return true;
   const trimmed = path.trim();
@@ -211,7 +218,7 @@ async function search() {
               <div class="correction-entry__pending-meta">
                 <span>原实付：{{ formatCentsDisplay(item.originalAmountCents) }}（{{ item.originalPaidAt }}）</span>
                 <span>更正为：<strong>{{ formatCentsDisplay(item.correctedAmountCents) }}</strong>（{{ item.correctedPaidAt }}）</span>
-                <span>差额：<strong>{{ formatSignedCentsDelta(BigInt(item.amountDeltaCents)) }}</strong></span>
+                <span>差额：<strong>{{ formatPendingAmountDelta(item.amountDeltaCents) }}</strong></span>
                 <span>发起人：{{ item.requestedByName }}</span>
                 <span v-if="item.fundingAccountName">资金账户：{{ item.fundingAccountName }}</span>
               </div>

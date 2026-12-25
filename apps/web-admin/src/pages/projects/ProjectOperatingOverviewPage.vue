@@ -2299,9 +2299,16 @@ function openOwnerSettlementConfirm() {
     const ownerName = ownerSettlementForm.ownerName.trim();
     const settledAt = ownerSettlementForm.settledAt;
     const file = ownerSettlementForm.file;
-    const amountYuan = normalizeBusinessAmount(ownerSettlementForm.amountYuan.trim(), {
-      allowNegative: true
-    });
+    let amountYuan: string | null = null;
+    try {
+      amountYuan = normalizeBusinessAmount(ownerSettlementForm.amountYuan.trim(), {
+        allowNegative: true
+      });
+    } catch (error) {
+      ownerSettlementError.value =
+        error instanceof Error ? error.message : "请填写正确的非零结算金额。";
+      return;
+    }
     if (!ownerName || !settledAt || !file || !amountYuan || amountYuan === "0.0000") {
       ownerSettlementError.value = "请填写业主、结算日期和非零金额，并上传凭证。";
       return;

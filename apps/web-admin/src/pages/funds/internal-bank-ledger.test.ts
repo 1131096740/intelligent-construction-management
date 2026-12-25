@@ -274,6 +274,13 @@ describe("internal-bank-ledger helpers & page", () => {
     );
     expect(source).toContain("<JgLedgerTable");
     expect(source).toContain("<JgWorkbenchShell");
+    expect(source).toContain(':error="loadError"');
+    expect(source).toContain('retry-label="重新加载总表"');
+    expect(source).toContain('@retry="loadLedger"');
+    expect(source).toContain(':error="flowsError"');
+    expect(source).toContain('retry-label="重新加载流水明细"');
+    expect(source).toContain('@retry="retryProjectFlows"');
+    expect(source).not.toContain('type="error"');
     expect(source).not.toMatch(/<t-drawer\b/i);
     expect(source).not.toMatch(/<table\b/i);
     expect(source).not.toMatch(/<button\b/i);

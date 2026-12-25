@@ -217,7 +217,7 @@ async function loadData() {
   message.value = "";
   try {
     const capability = await fetchGlobalInvoiceCapabilities();
-    canReadHistory.value = capability.create || capability.correct;
+    canReadHistory.value = Boolean(capability.read || capability.create || capability.correct);
     if (!canReadHistory.value) {
       message.value = "当前账号无权查看历史全局发票记录。";
       return;

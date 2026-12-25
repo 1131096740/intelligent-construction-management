@@ -702,7 +702,7 @@ import {
   resubmitProjectExpenseDraft,
   updateProjectExpenseDraft
 } from "../../api/project-expense.api";
-import { centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
+import { centsTextToInputYuanText, centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
 import { projectExpenseApprovedAmountCents } from "./project-expense-approval.config";
 
 interface ProjectExpenseExecutionSelection {
@@ -900,7 +900,7 @@ watch(
     if (!next || next.status !== "draft") return;
     draftForm.paymentSubject = next.paymentSubject ?? "";
     draftForm.reason = next.reason ?? "";
-    draftForm.requestedAmountYuan = centsTextToYuanText(next.requestedAmountCents);
+    draftForm.requestedAmountYuan = centsTextToInputYuanText(next.requestedAmountCents);
     const method = next.draftContext?.paymentMethod ?? next.paymentMethod ?? "bank_transfer";
     draftForm.paymentMethod =
       method === "cash" || method === "wechat" || method === "alipay" || method === "other"
@@ -2477,7 +2477,14 @@ function buildValidatedDraftPayload() {
     draftValidationError.value = "请填写付款事由";
     return null;
   }
-  const cents = yuanTextToCentsText(draftForm.requestedAmountYuan);
+  let cents: string;
+  try {
+    cents = yuanTextToCentsText(draftForm.requestedAmountYuan.trim());
+  } catch (error) {
+    draftValidationError.value =
+      error instanceof Error ? error.message : "请输入有效的申请金额";
+    return null;
+  }
   if (!cents || BigInt(cents) <= 0n) {
     draftValidationError.value = "申请金额必须大于零";
     return null;

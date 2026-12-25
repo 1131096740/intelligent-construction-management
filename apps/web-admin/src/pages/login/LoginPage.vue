@@ -231,7 +231,9 @@ async function submitLogin() {
         const session = await loginApplicationWithCapability();
         auth.clearSession(); saveApplicationSession(session); form.password = "";
         await router.replace("/registration-status");
-      } catch (applicationError) { errorMessage.value = formatUnknownApiError(applicationError, "登录失败，请核对手机号和密码后重试"); }
+      } catch {
+        errorMessage.value = formatUnknownApiError(error, "登录失败，请核对手机号和密码后重试");
+      }
     } else errorMessage.value = formatUnknownApiError(error, "登录失败，请核对手机号和密码后重试");
   } finally {
     submitting.value = false;

@@ -139,8 +139,14 @@ describe("business-party create state", () => {
   });
 
   it("keeps the fixed failure matrix fail-closed", () => {
-    expect(classifyBusinessPartyCreateFailure("capability", new Error("当前账号无权使用该业务场景")).kind)
-      .toBe("capability");
+    const capabilityFailure = classifyBusinessPartyCreateFailure(
+      "capability",
+      new Error("当前账号无权使用该业务场景")
+    );
+    expect(capabilityFailure).toEqual({
+      kind: "capability",
+      message: "当前账号无权创建合作单位，请联系综合部主管、综合部综合员或董事长办理。"
+    });
     expect(classifyBusinessPartyCreateFailure("submission", new Error("令牌无效、已过期")).kind)
       .toBe("submission_expired");
     expect(classifyBusinessPartyCreateFailure("create", new Error("名称或统一社会信用代码已存在")).kind)

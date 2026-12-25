@@ -28,5 +28,6 @@ describe("历史全局发票记录只读页", () => {
     expect(page).toContain("var(--jg-");
     expect(page).toContain("待修复");
     expect(page).toContain("已解决");
+    expect(page).toContain("Boolean(capability.read || capability.create || capability.correct)");
   });
 });

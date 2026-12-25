@@ -194,14 +194,27 @@ const holderOptions = computed(() => {
       }))
   ];
 });
-const confirmedIncreaseOptions = computed(() => disputes.value.flatMap((dispute) =>
-  dispute.entries
-    .filter((entry) => entry.status === "confirmed" && ["establish", "increase"].includes(entry.entryKind))
-    .map((entry) => ({
-      value: entry.id,
-      label: `${dispute.businessCode} · 第 ${entry.sequenceNo} 笔 · ${formatCentsDisplay(entry.amountCents)}`
-    }))
-));
+const confirmedIncreaseOptions = computed(() =>
+  disputes.value
+    .filter((dispute) => !draft.disputeId || dispute.id === draft.disputeId)
+    .flatMap((dispute) =>
+      dispute.entries
+        .filter((entry) => entry.status === "confirmed" && ["establish", "increase"].includes(entry.entryKind))
+        .map((entry) => ({
+          value: entry.id,
+          label: `${dispute.businessCode} · 第 ${entry.sequenceNo} 笔 · ${formatCentsDisplay(entry.amountCents)}`
+        }))
+    )
+);
+
+watch(
+  () => draft.entryKind,
+  (nextKind) => {
+    if (nextKind !== "release" && nextKind !== "technical_reversal") {
+      draft.adjustsEntryId = "";
+    }
+  }
+);
 const rows = computed<ProjectFundDisputeTableRow[]>(() =>
   buildProjectFundDisputeRows(disputes.value, capabilities.value, profile.value, auth?.user?.id)
 );
@@ -811,7 +824,7 @@ async function handleDeleteDraft(row: ProjectFundDisputeEntryReadModel) {
   errorMessage.value = "";
   try {
     await deleteProjectFundDisputeDraftWithCapability(row);
-    if (selectedEntryId.value === row.id) selectedEntryId.value = "";
+    if (selectedEntryId.value === row.id) closeEntryDetail();
     await loadWorkbench();
     await toastSuccess("未提交草稿已删除");
   } catch (error) {
@@ -1064,6 +1077,13 @@ async function sha256File(file: File) {
           aria-label="资金与证据"
         >
           <h2>资金与证据</h2>
+          <t-alert
+            v-if="selectedRow.status === 'returned'"
+            theme="warning"
+            title="该记录已被退回，请修改后重新提交"
+            :message="selectedRow.returnReason || '未填写退回原因'"
+            :close="false"
+          />
           <p>{{ selectedRow.businessCode }} · 第 {{ selectedRow.sequenceNo }} 笔</p>
           <dl>
             <div><dt>分录金额（元）</dt><dd class="jg-money">{{ formatCentsDisplay(selectedRow.amountCents) }}</dd></div>
@@ -1114,6 +1134,13 @@ async function sha256File(file: File) {
         v-if="selectedRow"
         class="jg-surface-panel restriction-detail-panel"
       >
+        <t-alert
+          v-if="selectedRow.status === 'returned'"
+          theme="warning"
+          title="该记录已被退回，请修改后重新提交"
+          :message="selectedRow.returnReason || '未填写退回原因'"
+          :close="false"
+        />
         <dl class="restriction-detail-grid">
           <div><dt>业务编号</dt><dd class="jg-mono-code">{{ selectedRow.businessCode }} · 第 {{ selectedRow.sequenceNo }} 笔</dd></div>
           <div><dt>争议相对方</dt><dd>{{ selectedRow.counterpartyNameSnapshot || "—" }}</dd></div>
@@ -1169,6 +1196,14 @@ async function sha256File(file: File) {
       @confirm="saveDraft"
       @closed="() => { if (!draftVisible) resetDraft(); }"
     >
+      <t-alert
+        v-if="editingEntry?.status === 'returned'"
+        class="draft-dialog__error"
+        theme="warning"
+        title="退回原因"
+        :message="editingEntry.returnReason || '未填写退回原因'"
+        :close="false"
+      />
       <t-alert
         v-if="draftErrorMessage"
         class="draft-dialog__error"

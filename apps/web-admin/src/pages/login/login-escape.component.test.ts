@@ -486,4 +486,26 @@ describe("Chairman 2FA emergency escape UI (LoginPage & ForgotPasswordPage)", ()
     expect(loginSpy).not.toHaveBeenCalled();
     expect(fetchSpy).not.toHaveBeenCalled();
   });
+
+  it("preserves original 401 login error when onboarding application lookup also fails", async () => {
+    const auth = useAuthStore();
+    vi.spyOn(auth, "login").mockRejectedValueOnce(
+      new authStoreModule.AuthRequestError("手机号或密码错误", 401)
+    );
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify({ message: "无法查询入职申请" }), { status: 400 })) as never
+    );
+
+    const root = mountPage(LoginPage);
+    setInput(findInput(root, "请输入手机号"), "13800138001");
+    setInput(findInput(root, "请输入密码"), "WrongPass@2026");
+
+    const form = walk(root).find((node) => node.tag === "form")!;
+    (form.props.onSubmit as (e: { preventDefault(): void }) => void)({ preventDefault() {} });
+    await flush();
+
+    expect(allText(root)).toContain("手机号或密码错误");
+    expect(allText(root)).not.toContain("无法查询入职申请");
+  });
 });
