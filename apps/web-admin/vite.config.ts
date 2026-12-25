@@ -19,7 +19,7 @@ export default defineConfig({
         assetFileNames: "assets/[name]-[hash]-r2[extname]",
         manualChunks(id) {
           const normalizedId = id.replaceAll("\\", "/");
-          // Keep Rollup/Vite virtual helpers in vendor-vue so lazy vendor chunks (e.g. vendor-grid)
+          // Keep Rollup/Vite virtual helpers in vendor-vue so lazy vendor chunks (e.g. vendor-pdfjs)
           // never get modulepreloaded by index.html.
           if (
             normalizedId.includes("vite/preload-helper") ||

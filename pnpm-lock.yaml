@@ -37,9 +37,6 @@ importers:
       '@jiangkong/shared-domain':
         specifier: workspace:*
         version: link:../../packages/shared-domain
-      '@revolist/vue3-datagrid':
-        specifier: ^4.23.22
-        version: 4.23.22
       '@tiptap/extension-table':
         specifier: ^3.35.1
         version: 3.35.1(@tiptap/core@3.35.1(@tiptap/pm@3.35.1))(@tiptap/pm@3.35.1)
@@ -1030,12 +1027,6 @@ packages:
 
   '@prisma/get-platform@5.22.0':
     resolution: {integrity: sha512-pHhpQdr1UPFpt+zFfnPazhulaZYCUqeIcPpJViYoq9R+D/yw4fjE+CtnsnKzPYm0ddUbeXUzjGVGIRVgPDCk4Q==}
-
-  '@revolist/revogrid@4.23.22':
-    resolution: {integrity: sha512-pf6D7CT7ebCZzKALpw1k7odEBsoHy1aC5/cmTB7hAuChxyTeLy6hZqWR9OZZWuRPFTMgOjB67c665H9bmrAYPw==}
-
-  '@revolist/vue3-datagrid@4.23.22':
-    resolution: {integrity: sha512-+3+BtJkSRNhxZcNvYdN5kqTbAXr/X2w34WQB8tBKKzTgs23ngBOEKpOlDmU2TRffpF5tAIvzc2qWsTPEwHFsPw==}
 
   '@rollup/rollup-android-arm-eabi@4.62.0':
     resolution: {integrity: sha512-IPIQ55ythEHkfEd9jMEi32OQ7SxURsGA43JI22lj01OLZNt2NUbJX8YUHxkVWyQ6daHPNn0truF5nSj3DQp6YQ==}
@@ -4457,12 +4448,6 @@ snapshots:
   '@prisma/get-platform@5.22.0':
     dependencies:
       '@prisma/debug': 5.22.0
-
-  '@revolist/revogrid@4.23.22': {}
-
-  '@revolist/vue3-datagrid@4.23.22':
-    dependencies:
-      '@revolist/revogrid': 4.23.22
 
   '@rollup/rollup-android-arm-eabi@4.62.0':
     optional: true
