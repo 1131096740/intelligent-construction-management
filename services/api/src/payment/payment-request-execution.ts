@@ -49,6 +49,11 @@ import {
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { canCreatePaymentFromSettlementStatus, SettlementStatus } from "@jiangkong/shared-domain";
+import {
+  assertContractNotUpward,
+  isUpwardContractVersion,
+  loadTakeoverRootDraftDataForContract
+} from "../contract/contract-subject-guard";
 import { currentRegisteredPaymentDomain } from "./registered-payment-domain";
 import { isPostgresSerializationFailure } from "../project/project-operating-constraint";
 import { PAYMENT_EXECUTION_SOURCE_TYPE } from "./payment-operating-source.adapter";
@@ -176,7 +181,17 @@ export async function registeredExecutionOptions(deps: Pick<PaymentRequestDepend
     }
     const version = await tx.contractVersion.findUnique({where:{id:payment.contractVersionId}});
     const contract = await tx.contract.findUnique({where:{id:payment.contractId}});
-    if (!version || !contract || version.contractId !== contract.id || contract.projectId !== payment.projectId || version.signingSubjectType !== "our_company") throw new ConflictException("付款申请的合同与冻结主体依据不完整");
+    const takeoverRootDraftData = await loadTakeoverRootDraftDataForContract(tx, payment.contractId);
+    if (
+      !version ||
+      !contract ||
+      version.contractId !== contract.id ||
+      contract.projectId !== payment.projectId ||
+      version.signingSubjectType !== "our_company" ||
+      isUpwardContractVersion(version, takeoverRootDraftData)
+    ) {
+      throw new ConflictException("付款申请的合同与冻结主体依据不完整");
+    }
     const ownershipReadsEnabled = includeProjectAdvance &&
       (await tx.$queryRaw<Array<{ usable: boolean }>>`SELECT
           coalesce(has_function_privilege(to_regprocedure('public.jg_registered_fund_source_ownership(text[])'), 'EXECUTE'), false)
@@ -597,7 +612,40 @@ export async function executePayment(
         // Short-lived bank references remain valid only for matching historical wage receipts.
         throw new BadRequestException("只有完整关联已确认工资应付的付款执行才能认领银行流水");
       }
-      if (registered && !(await currentRegisteredPaymentDomain(tx,payment.id)).supportedDomain) throw new ConflictException("当前付款不属于统一实付办理范围，请经原业务权限入口核验");
+      let versionDraftData = payment.contractVersionDraftData;
+      if (
+        versionDraftData === undefined &&
+        payment.contractVersionId &&
+        typeof tx.contractVersion?.findUnique === "function"
+      ) {
+        const versionRow = await tx.contractVersion.findUnique({
+          where: { id: payment.contractVersionId },
+          select: { draftData: true }
+        });
+        versionDraftData = versionRow?.draftData;
+      }
+      const takeoverRootDraftData = payment.contractId
+        ? await loadTakeoverRootDraftDataForContract(tx, payment.contractId)
+        : undefined;
+      assertContractNotUpward(
+        {
+          signingSubjectType: payment.signingSubjectType,
+          draftData: versionDraftData
+        },
+        takeoverRootDraftData
+      );
+      if (
+        registered &&
+        !(
+          await currentRegisteredPaymentDomain(
+            tx,
+            payment.id,
+            payment.contractId ? (takeoverRootDraftData ?? null) : undefined
+          )
+        ).supportedDomain
+      ) {
+        throw new ConflictException("当前付款不属于统一实付办理范围，请经原业务权限入口核验");
+      }
       if (
         payment.paymentSubjectType === "affiliate" ||
         payment.signingSubjectType === "affiliate"

@@ -15,9 +15,12 @@ export interface ContractSigningIdentity {
   affiliateAssignmentId?: string | null;
   affiliateBusinessPartyVersionId?: string | null;
   draftData?: unknown;
+  takeoverRootDraftData?: unknown;
 }
-function isHistoricalUpwardIdentity(identity: ContractSigningIdentity): boolean {
-  const draft = identity.draftData;
+function isHistoricalUpwardDraftIdentity(
+  identity: ContractSigningIdentity,
+  draft: unknown
+): boolean {
   if (!draft || typeof draft !== "object" || Array.isArray(draft)) return false;
   const record = draft as Record<string, unknown>;
   if (record.historicalTakeover !== true || record.relationship !== "upward") return false;
@@ -30,8 +33,20 @@ function isHistoricalUpwardIdentity(identity: ContractSigningIdentity): boolean 
     (typeof auth.companyEntityVersionId === "string" && auth.companyEntityVersionId.length > 0)
   );
 }
-export function downstreamContractRelationship(identity: ContractSigningIdentity): ContractRelationship {
-  if (isHistoricalUpwardIdentity(identity)) return "upward";
+function isHistoricalUpwardIdentity(
+  identity: ContractSigningIdentity,
+  takeoverRootDraftData?: unknown
+): boolean {
+  return (
+    isHistoricalUpwardDraftIdentity(identity, identity.draftData) ||
+    isHistoricalUpwardDraftIdentity(identity, takeoverRootDraftData ?? identity.takeoverRootDraftData)
+  );
+}
+export function downstreamContractRelationship(
+  identity: ContractSigningIdentity,
+  takeoverRootDraftData?: unknown
+): ContractRelationship {
+  if (isHistoricalUpwardIdentity(identity, takeoverRootDraftData)) return "upward";
   if (identity.signingSubjectType === "our_company" &&
       (identity.companyEntityIdSnapshot || identity.companyEntityVersionId)) return "inside";
   if (identity.signingSubjectType === "affiliate" && identity.affiliateAssignmentId &&

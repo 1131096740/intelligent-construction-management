@@ -19,7 +19,13 @@ import {
   settlementSubmissionBlocker
 } from "./settlement-line-calculator";
 import { lockContractAndAssertCurrentEffective } from "../contract/contract-current-version-lock";
+import {
+  assertContractNotUpward,
+  loadTakeoverRootDraftDataForContract
+} from "../contract/contract-subject-guard";
 import { assertSettlementContractType } from "./contract-settlement-capacity";
+
+const UPWARD_SETTLEMENT_FORBIDDEN_MESSAGE = "对上合同不从下游结算入口发起";
 
 interface SourceLineOccupancy {
   amountCents: bigint;
@@ -58,7 +64,7 @@ export class SettlementWorkbenchService {
   ): Promise<SettlementSourceLinesReadModel> {
     const version = await lockContractAndAssertCurrentEffective(client, contractVersionId);
 
-    const [contract, unorderedBills] = await Promise.all([
+    const [contract, unorderedBills, takeoverRootDraftData] = await Promise.all([
       client.contract.findUnique({
         where: { id: version.contractId },
         select: { id: true, projectId: true, contractTypeKey: true }
@@ -73,11 +79,13 @@ export class SettlementWorkbenchService {
           amountRole: true,
           pricingMode: true
         }
-      })
+      }),
+      loadTakeoverRootDraftDataForContract(client, version.contractId)
     ]);
     if (!contract) {
       throw new NotFoundException("未找到结算关联合同，请刷新合同台账后重试");
     }
+    assertContractNotUpward(version, takeoverRootDraftData, UPWARD_SETTLEMENT_FORBIDDEN_MESSAGE);
     assertSettlementContractType(contract.contractTypeKey, version.settlementMode);
 
     const bills = [...unorderedBills].sort(
@@ -168,13 +176,17 @@ export class SettlementWorkbenchService {
   ) {
   void _actorUserId;
     const version = await lockContractAndAssertCurrentEffective(client, contractVersionId);
-    const contract = await client.contract.findUnique({
-      where: { id: version.contractId },
-      select: { projectId: true, contractTypeKey: true }
-    });
+    const [contract, takeoverRootDraftData] = await Promise.all([
+      client.contract.findUnique({
+        where: { id: version.contractId },
+        select: { projectId: true, contractTypeKey: true }
+      }),
+      loadTakeoverRootDraftDataForContract(client, version.contractId)
+    ]);
     if (!contract) {
       throw new NotFoundException("未找到结算关联合同，请刷新合同台账后重试");
     }
+    assertContractNotUpward(version, takeoverRootDraftData, UPWARD_SETTLEMENT_FORBIDDEN_MESSAGE);
     assertSettlementContractType(contract.contractTypeKey, version.settlementMode);
     const materialRoute = ["material_purchase", "equipment_rental"].includes(
       contract.contractTypeKey ?? ""

@@ -802,5 +802,72 @@ describe("payment-outbound-loan-offset unit tests", () => {
         )
       ).toEqual(["finance_staff", "finance_director", "comprehensive_director"]);
     });
+
+    it("blocks #682 Option A and v2 takeover-root upward contracts in getOutboundLoanOffsetOptions", async () => {
+      const upwardDraft = {
+        historicalTakeover: true,
+        relationship: "upward",
+        simpleTakeover: { entry: "simple_takeover" },
+        historicalUpwardAuthority: {
+          companyEntityId: "comp-b",
+          companyEntityVersionId: "comp-v1",
+          companyName: "乙公司",
+          affiliate: { assignmentId: "aff-1", businessPartyVersionId: "bp-v1", name: "施工企业甲" }
+        }
+      };
+
+      const makeTx = (draftData: unknown, takeoverRoot?: unknown) =>
+        ({
+          user: { findUnique: jest.fn().mockResolvedValue({ id: "u-1", isActive: true }) },
+          userPosition: {
+            findMany: jest.fn().mockResolvedValue([
+              { positionId: "pos-1", position: { key: "finance_director" } }
+            ])
+          },
+          position: {
+            findMany: jest.fn().mockResolvedValue([{ id: "pos-1", key: "finance_director" }])
+          },
+          projectMember: { findMany: jest.fn().mockResolvedValue([]) },
+          paymentRequest: {
+            findFirst: jest.fn().mockResolvedValue({
+              id: "pr-up-1",
+              code: "FK-UP-001",
+              projectId: "proj-1",
+              contractId: "c-up-1",
+              contractVersionId: "cv-up-2",
+              paymentSubjectType: "our_company",
+              status: "approved_pending_payment",
+              requestedAmountCents: 500_000n,
+              approvedAmountCents: 500_000n,
+              paidAmountCents: 0n,
+              remainingWithdrawnCents: null
+            })
+          },
+          contractVersion: {
+            findUnique: jest.fn().mockResolvedValue({
+              signingSubjectType: "our_company",
+              draftData,
+              companyEntityIdSnapshot: "comp-b",
+              companyEntityNameSnapshot: "乙公司"
+            }),
+            findMany: jest.fn().mockResolvedValue(
+              takeoverRoot ? [{ id: "cv-up-1", draftData: takeoverRoot }] : []
+            )
+          },
+          contractTakeover: {
+            findMany: jest.fn().mockResolvedValue(
+              takeoverRoot ? [{ contractId: "c-up-1", contractVersionId: "cv-up-1" }] : []
+            )
+          }
+        }) as never;
+
+      await expect(
+        getOutboundLoanOffsetOptions(makeTx(upwardDraft), "pr-up-1", "u-1")
+      ).rejects.toThrow("对上合同为施工企业向我方拨款合同，不支持下游付款或资金计划业务");
+
+      await expect(
+        getOutboundLoanOffsetOptions(makeTx({}, upwardDraft), "pr-up-1", "u-1")
+      ).rejects.toThrow("对上合同为施工企业向我方拨款合同，不支持下游付款或资金计划业务");
+    });
   });
 });

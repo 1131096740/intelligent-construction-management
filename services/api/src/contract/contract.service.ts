@@ -1,4 +1,8 @@
 import { withoutRichBodyDocument } from "../contract-html-document/contract-html-document.types";
+import {
+  isUpwardDraftData,
+  loadTakeoverRootDraftDataForContract
+} from "./contract-subject-guard";
 import { discoverUpwardPendingSave } from "./contract-upward-pending-save-profile";
 import { resolveGovernedFinalArchiveAccess } from "./contract-final-archive-access";
 import { assertUpwardPendingCreateContinuity, qualifyUpwardPendingCreate, upwardPendingCreateMarker } from "./contract-upward-pending-create";
@@ -1103,6 +1107,21 @@ export class ContractService {
         throw new BadRequestException("合同变更金额累计后超出系统可保存范围");
       }
       const nextVersionNo = (latestVersion?.versionNo ?? latest.versionNo) + 1;
+      const takeoverRootDraftData = contract.source === "historical_takeover"
+        ? await loadTakeoverRootDraftDataForContract(tx, contract.id)
+        : undefined;
+      const changeDraftData = preparedSource.templateSnapshotSynthesized
+        ? this.buildSynthesizedHistoricalDraftData([
+            latest.draftData,
+            takeoverRootDraftData,
+            root.draftData
+          ])
+        : this.preserveHistoricalUpwardIdentityInDraftData(
+            withoutRichBodyDocument(latest.draftData),
+            contract.source === "historical_takeover"
+              ? [latest.draftData, takeoverRootDraftData, root.draftData]
+              : []
+          );
 
       const version = await tx.contractVersion.create({
         data: {
@@ -1156,9 +1175,7 @@ export class ContractService {
           affiliateBusinessPartyVersionId: latest.affiliateBusinessPartyVersionId,
           affiliateNameSnapshot: latest.affiliateNameSnapshot,
           affiliateCreditCodeSnapshot: latest.affiliateCreditCodeSnapshot,
-          draftData: preparedSource.templateSnapshotSynthesized
-            ? { historicalTakeover: true }
-            : withoutRichBodyDocument(latest.draftData) as Prisma.InputJsonValue,
+          draftData: changeDraftData,
           templateSnapshot: preparedSource.templateSnapshot,
           clauseSnapshot: preparedSource.templateSnapshotSynthesized
             ? []
@@ -1763,6 +1780,131 @@ export class ContractService {
       templateSnapshot,
       parties
     };
+  }
+
+  private buildSynthesizedHistoricalDraftData(
+    sources: readonly unknown[]
+  ): Prisma.InputJsonObject {
+    const result: Record<string, unknown> = { historicalTakeover: true };
+    const records = sources
+      .map((source) => this.jsonObject(source))
+      .filter((record) => Object.keys(record).length > 0);
+
+    for (const record of records) {
+      if (
+        result.relationship === undefined &&
+        typeof record.relationship === "string" &&
+        record.relationship.trim()
+      ) {
+        result.relationship = record.relationship.trim();
+      }
+      if (result.historicalUpwardAuthority === undefined) {
+        const authority = this.jsonObject(record.historicalUpwardAuthority);
+        if (Object.keys(authority).length > 0) {
+          result.historicalUpwardAuthority = structuredClone(authority);
+        }
+      }
+      if (result.simpleForm === undefined) {
+        const simpleForm = this.jsonObject(record.simpleForm);
+        if (
+          typeof simpleForm.contractRelationship === "string" &&
+          simpleForm.contractRelationship.trim()
+        ) {
+          result.simpleForm = {
+            contractRelationship: simpleForm.contractRelationship.trim()
+          };
+        }
+      }
+      if (result.contractBasics === undefined) {
+        const contractBasics = this.jsonObject(record.contractBasics);
+        if (
+          typeof contractBasics.relationship === "string" &&
+          contractBasics.relationship.trim()
+        ) {
+          result.contractBasics = {
+            relationship: contractBasics.relationship.trim(),
+            ...(typeof contractBasics.businessType === "string" &&
+            contractBasics.businessType.trim()
+              ? { businessType: contractBasics.businessType.trim() }
+              : {})
+          };
+        }
+      }
+      if (result.simpleTakeover === undefined) {
+        const simpleTakeover = this.jsonObject(record.simpleTakeover);
+        if (Object.keys(simpleTakeover).length > 0) {
+          const sanitizedTakeover: Record<string, unknown> = {};
+          if (typeof simpleTakeover.entry === "string" && simpleTakeover.entry.trim()) {
+            sanitizedTakeover.entry = simpleTakeover.entry.trim();
+          }
+          if (
+            typeof simpleTakeover.historicalSettledYuan === "number" &&
+            Number.isFinite(simpleTakeover.historicalSettledYuan)
+          ) {
+            sanitizedTakeover.historicalSettledYuan = simpleTakeover.historicalSettledYuan;
+          }
+          if (
+            typeof simpleTakeover.historicalPaidYuan === "number" &&
+            Number.isFinite(simpleTakeover.historicalPaidYuan)
+          ) {
+            sanitizedTakeover.historicalPaidYuan = simpleTakeover.historicalPaidYuan;
+          }
+          if (
+            typeof simpleTakeover.originalContractTypeKey === "string" &&
+            simpleTakeover.originalContractTypeKey.trim()
+          ) {
+            sanitizedTakeover.originalContractTypeKey =
+              simpleTakeover.originalContractTypeKey.trim();
+          }
+          if (Object.keys(sanitizedTakeover).length > 0) {
+            result.simpleTakeover = sanitizedTakeover;
+          }
+        }
+      }
+    }
+
+    if (result.relationship === undefined && isUpwardDraftData(result)) {
+      result.relationship = "upward";
+    }
+
+    return result as Prisma.InputJsonObject;
+  }
+
+  private preserveHistoricalUpwardIdentityInDraftData(
+    baseDraft: unknown,
+    historicalSources: readonly unknown[]
+  ): Prisma.InputJsonValue {
+    if (historicalSources.length === 0) {
+      return baseDraft as Prisma.InputJsonValue;
+    }
+    const synthesized = this.buildSynthesizedHistoricalDraftData(historicalSources);
+    if (!isUpwardDraftData(synthesized)) {
+      return baseDraft as Prisma.InputJsonValue;
+    }
+    const base = this.jsonObject(baseDraft);
+    const merged: Record<string, unknown> = {
+      ...base,
+      historicalTakeover: true
+    };
+    if (merged.relationship === undefined && synthesized.relationship !== undefined) {
+      merged.relationship = synthesized.relationship;
+    }
+    if (
+      merged.historicalUpwardAuthority === undefined &&
+      synthesized.historicalUpwardAuthority !== undefined
+    ) {
+      merged.historicalUpwardAuthority = synthesized.historicalUpwardAuthority;
+    }
+    if (merged.simpleForm === undefined && synthesized.simpleForm !== undefined) {
+      merged.simpleForm = synthesized.simpleForm;
+    }
+    if (merged.contractBasics === undefined && synthesized.contractBasics !== undefined) {
+      merged.contractBasics = synthesized.contractBasics;
+    }
+    if (merged.simpleTakeover === undefined && synthesized.simpleTakeover !== undefined) {
+      merged.simpleTakeover = synthesized.simpleTakeover;
+    }
+    return merged as Prisma.InputJsonValue;
   }
 
   private sanitizedTemplateSnapshot(value: Prisma.JsonValue): Prisma.InputJsonValue | null {

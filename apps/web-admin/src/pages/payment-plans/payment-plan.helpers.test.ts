@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 import type {
   PaymentPlanAffiliateCandidate,
   PaymentPlanBalancePreview,
+  PaymentPlanItemDetail,
   PaymentPlanOurCompanyCandidate
 } from "@jiangkong/shared-domain";
 import {
+  MISSING_CANDIDATE_CONTRACT_INELIGIBLE_REASON,
   buildDefaultPaymentPlanTitle,
   buildLiveApprovalRoleLabels,
   computeAccountBalanceRows,
@@ -12,6 +14,7 @@ import {
   computeOurCompanyAccountSubtotals,
   computePeriodDates,
   createEditableLineFromAffiliateCandidate,
+  createEditableLineFromDetailItem,
   createEditableLineFromOurCompanyCandidate,
   evaluateEditableLineCapacity,
   paymentPlanPeriodLabel,
@@ -429,5 +432,128 @@ describe("payment-plan.helpers", () => {
     expect(affMetrics?.comprehensiveAvailableCents).toBe("-5000");
     expect(affMetrics?.comprehensiveInsufficient).toBe(true);
     expect(affMetrics?.projectLockedFundsCents).toBe("60000");
+  });
+
+  it("flags saved draft detail lines whose contract is missing from latest candidates as ineligible while keeping matched and non-contract rows intact", () => {
+    const baseDetailItem: PaymentPlanItemDetail = {
+      id: "item-legacy-upward",
+      lineNo: 1,
+      paymentSubjectType: "our_company",
+      sourceType: "signed_settlement",
+      contractId: "c-upward-legacy",
+      contractVersionId: "cv-upward-legacy",
+      affiliateContractLedgerId: null,
+      affiliateContractFactId: null,
+      settlementId: null,
+      signedSettlementId: "ss-1",
+      affiliateSettlementFactId: null,
+      contractTypeKeySnapshot: "general_contract",
+      contractNameSnapshot: "历史接管对上总包合同",
+      payeeNameSnapshot: "施工总包单位",
+      plannedPayerAccountScopeKey: "company:co-1",
+      plannedPayerAccountNameSnapshot: "建工总公司基本户",
+      requestedAmountCents: "100000",
+      paymentMatter: null,
+      amountCalculationExplanation: null,
+      remark: null,
+      paymentRequestId: null,
+      paymentRequestCode: null,
+      paymentRequestStatus: null,
+      paidAmountCents: null,
+      remainingWithdrawnCents: null,
+      lastPaymentRequestId: null,
+      maxPayableCents: "0"
+    };
+
+    // 1. Saved our_company draft item missing from ourCompanyCandidates -> explicit Chinese ineligibleReason + blocking check
+    const missingOurLine = createEditableLineFromDetailItem(baseDetailItem, undefined, undefined);
+    expect(missingOurLine.ineligibleReason).toBe(MISSING_CANDIDATE_CONTRACT_INELIGIBLE_REASON);
+    expect(evaluateEditableLineCapacity(missingOurLine)).toMatchObject({
+      status: "ineligible_or_zero",
+      blocking: true
+    });
+    expect(evaluateEditableLineCapacity(missingOurLine).message).toContain("不在本项目可付款候选范围内");
+
+    // 2. Saved affiliate draft item (contractId or affiliateContractLedgerId) missing from affiliateCandidates -> blocking ineligibleReason
+    const missingAffSystemLine = createEditableLineFromDetailItem(
+      {
+        ...baseDetailItem,
+        id: "item-aff-sys-missing",
+        paymentSubjectType: "affiliate",
+        sourceType: "settlement",
+        contractId: "c-aff-removed",
+        plannedPayerAccountScopeKey: null,
+        plannedPayerAccountNameSnapshot: null
+      },
+      undefined,
+      undefined
+    );
+    expect(missingAffSystemLine.ineligibleReason).toBe(MISSING_CANDIDATE_CONTRACT_INELIGIBLE_REASON);
+    expect(evaluateEditableLineCapacity(missingAffSystemLine)).toMatchObject({
+      status: "ineligible_or_zero",
+      blocking: true
+    });
+
+    const missingAffLedgerLine = createEditableLineFromDetailItem(
+      {
+        ...baseDetailItem,
+        id: "item-aff-ledger-missing",
+        paymentSubjectType: "affiliate",
+        sourceType: "affiliate_settlement_fact",
+        contractId: null,
+        contractVersionId: null,
+        affiliateContractLedgerId: "ledger-voided",
+        plannedPayerAccountScopeKey: null,
+        plannedPayerAccountNameSnapshot: null
+      },
+      undefined,
+      undefined
+    );
+    expect(missingAffLedgerLine.ineligibleReason).toBe(MISSING_CANDIDATE_CONTRACT_INELIGIBLE_REASON);
+
+    // 3. Matched valid candidate preserves candidate.ineligibleReason (null)
+    const matchedOurCandidate: PaymentPlanOurCompanyCandidate = {
+      contractId: "c-valid",
+      contractVersionId: "cv-valid",
+      code: "HT-VALID",
+      name: "真表内材料合同",
+      contractTypeKey: "material_purchase",
+      payeeName: "甲钢材公司",
+      defaultSourceType: "signed_settlement",
+      allowedSourceTypes: ["signed_settlement"],
+      defaultPayerAccountScopeKey: "company:co-1",
+      contractAmountCents: "500000",
+      settledAmountCents: "300000",
+      paidAmountCents: "100000",
+      inTransitAmountCents: "0",
+      maxPayableCents: "200000",
+      advance30PercentLimitCents: null,
+      latestSettlementSummary: null,
+      paymentAgreementText: null,
+      requiresMatterAndExplanation: false,
+      ineligibleReason: null
+    };
+    const matchedLine = createEditableLineFromDetailItem(
+      { ...baseDetailItem, contractId: "c-valid", contractVersionId: "cv-valid" },
+      matchedOurCandidate,
+      undefined
+    );
+    expect(matchedLine.ineligibleReason).toBeNull();
+    expect(evaluateEditableLineCapacity(matchedLine).blocking).toBe(false);
+
+    // 4. Non-contract / special source row without contractId or affiliateContractLedgerId is NOT falsely flagged
+    const nonContractLine = createEditableLineFromDetailItem(
+      {
+        ...baseDetailItem,
+        id: "item-non-contract",
+        contractId: null,
+        contractVersionId: null,
+        affiliateContractLedgerId: null,
+        maxPayableCents: null
+      },
+      undefined,
+      undefined
+    );
+    expect(nonContractLine.ineligibleReason).toBeNull();
   });
 });

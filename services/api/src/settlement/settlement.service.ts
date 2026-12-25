@@ -83,6 +83,10 @@ import {
 import { SettlementTemplateService } from "./settlement-template.service";
 import { lockContractAndAssertCurrentEffective } from "../contract/contract-current-version-lock";
 import {
+  assertContractNotUpward,
+  loadTakeoverRootDraftDataForContract
+} from "../contract/contract-subject-guard";
+import {
   assertContractSettlementCapacity,
   assertSettlementContractType,
   historicalPositiveIncreaseCents,
@@ -104,6 +108,8 @@ type SettlementContractKind = "material_mechanical" | "labor_professional";
 export class SettlementGovernanceSubmissionDenial extends BadRequestException {
   readonly tag = "settlement.final_confirmation.denied";
 }
+
+const UPWARD_SETTLEMENT_FORBIDDEN_MESSAGE = "对上合同不从下游结算入口发起";
 
 const SETTLEMENT_POST_MONEY_FIELDS = [
   "amountCents",
@@ -472,6 +478,8 @@ export class SettlementService {
       (draft.lines as unknown as CreateSettlementLineDto[]);
     const contract = await tx.contract.findUnique({ where: { id: draft.contractId } });
     if (!contract) throw new BadRequestException("未找到结算关联合同，请刷新合同台账后重试");
+    const takeoverRootDraftData = await loadTakeoverRootDraftDataForContract(tx, contract.id);
+    assertContractNotUpward(version, takeoverRootDraftData, UPWARD_SETTLEMENT_FORBIDDEN_MESSAGE);
     assertSettlementContractType(contract.contractTypeKey, version.settlementMode);
     await this.assertTaxFactsReadyForSubmission(
       tx,
@@ -690,6 +698,8 @@ export class SettlementService {
       const version = await contractTaxForNewSettlement(tx, currentVersion);
       const contract = await tx.contract.findUnique({ where: { id: version.contractId } });
       if (!contract) throw new BadRequestException("未找到结算关联合同，请刷新合同台账后重试");
+      const takeoverRootDraftData = await loadTakeoverRootDraftDataForContract(tx, contract.id);
+      assertContractNotUpward(version, takeoverRootDraftData, UPWARD_SETTLEMENT_FORBIDDEN_MESSAGE);
       assertSettlementContractType(contract.contractTypeKey, version.settlementMode);
       const preview = await this.previewSettlementLines(
         tx,
@@ -1461,6 +1471,8 @@ export class SettlementService {
     if (!contract) {
       throw new Error("未找到结算关联合同，请刷新合同台账后重试");
     }
+    const takeoverRootDraftData = await loadTakeoverRootDraftDataForContract(tx, contract.id);
+    assertContractNotUpward(version, takeoverRootDraftData, UPWARD_SETTLEMENT_FORBIDDEN_MESSAGE);
     if (contract.source === "historical_takeover") {
       const takeover = await tx.contractTakeover.findUnique({
         where: { contractVersionId: version.id },

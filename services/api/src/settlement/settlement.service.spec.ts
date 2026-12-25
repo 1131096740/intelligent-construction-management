@@ -3982,4 +3982,124 @@ describe("SettlementService", () => {
     );
     expect(insideResult.companyEntityName).toBe("四川建工智管工程有限公司");
   });
+
+  it("blocks legacy governed settlement previewLines and submitInTransaction for upward contracts (V2 upward, #682 Option A, and v2 changed historical upward via takeover root)", async () => {
+    const optionAUpwardDraft = {
+      historicalTakeover: true,
+      relationship: "upward",
+      historicalUpwardAuthority: {
+        companyEntityId: "company-1",
+        companyEntityVersionId: "company-v1",
+        companyName: "我方参与公司",
+        affiliate: {
+          assignmentId: "aff-1",
+          businessPartyVersionId: "bp-v1",
+          name: "施工企业甲"
+        }
+      }
+    };
+
+    const cases = [
+      {
+        label: "V2 upward",
+        version: {
+          id: "cv-upward-1",
+          contractId: "c-upward-1",
+          versionNo: 1,
+          status: "effective",
+          signingSubjectType: "upward",
+          settlementMode: "settlement_required",
+          contractGovernanceVersion: 0,
+          invoiceType: "vat_special",
+          defaultTaxRatePercent: new Decimal("9"),
+          taxFactRevision: 1,
+          taxFactStatus: "confirmed",
+          draftData: null
+        },
+        takeovers: [] as Array<{ contractId: string; contractVersionId: string }>,
+        rootVersions: [] as Array<{ id: string; draftData: unknown }>
+      },
+      {
+        label: "#682 Option A historical upward",
+        version: {
+          id: "cv-opta-1",
+          contractId: "c-opta-1",
+          versionNo: 1,
+          status: "effective",
+          signingSubjectType: "our_company",
+          settlementMode: "settlement_required",
+          contractGovernanceVersion: 0,
+          invoiceType: "vat_special",
+          defaultTaxRatePercent: new Decimal("9"),
+          taxFactRevision: 1,
+          taxFactStatus: "confirmed",
+          draftData: optionAUpwardDraft
+        },
+        takeovers: [{ contractId: "c-opta-1", contractVersionId: "cv-opta-1" }],
+        rootVersions: [{ id: "cv-opta-1", draftData: optionAUpwardDraft }]
+      },
+      {
+        label: "v2 changed historical upward with stripped v2 draftData",
+        version: {
+          id: "cv-hist-v2",
+          contractId: "c-hist-v2",
+          versionNo: 2,
+          status: "effective",
+          signingSubjectType: "our_company",
+          settlementMode: "settlement_required",
+          contractGovernanceVersion: 0,
+          invoiceType: "vat_special",
+          defaultTaxRatePercent: new Decimal("9"),
+          taxFactRevision: 1,
+          taxFactStatus: "confirmed",
+          draftData: { changeReason: "补充工程量" }
+        },
+        takeovers: [{ contractId: "c-hist-v2", contractVersionId: "cv-hist-v1" }],
+        rootVersions: [{ id: "cv-hist-v1", draftData: optionAUpwardDraft }]
+      }
+    ];
+
+    for (const item of cases) {
+      const tx = {
+        $queryRaw: jest.fn().mockResolvedValue([]),
+        contractVersion: {
+          findUnique: jest.fn().mockResolvedValue(item.version),
+          findFirst: jest.fn().mockResolvedValue(item.version),
+          findMany: jest.fn().mockResolvedValue(item.rootVersions)
+        },
+        contractTakeover: {
+          findMany: jest.fn().mockResolvedValue(item.takeovers),
+          findUnique: jest.fn().mockResolvedValue(null)
+        },
+        contract: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: item.version.contractId,
+            projectId: "proj-1",
+            contractTypeKey: "professional_subcontract",
+            source: item.takeovers.length ? "historical_takeover" : "system",
+            settlementClosedAt: null,
+            finalSettlementId: null
+          })
+        }
+      };
+      const prisma = {
+        $transaction: jest.fn(async (cb: (client: unknown) => Promise<unknown>) => cb(tx))
+      };
+      const service = new SettlementService(prisma as never);
+
+      await expect(
+        service.previewLines(item.version.id, { settlementLines: [] })
+      ).rejects.toThrow(new BadRequestException("对上合同不从下游结算入口发起"));
+
+      const prepared = service.prepareSubmission({
+        contractVersionId: item.version.id,
+        code: "JS-UPWARD-1",
+        periodLabel: "2026-12",
+        amountCents: "10000"
+      });
+      await expect(
+        service.submitInTransaction(tx as never, prepared, "user-1")
+      ).rejects.toThrow(new BadRequestException("对上合同不从下游结算入口发起"));
+    }
+  });
 });

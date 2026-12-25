@@ -58,6 +58,10 @@ import {
   positiveMoneyCents
 } from "./payment-request-common";
 import {
+  assertContractNotUpward,
+  loadTakeoverRootDraftDataForContract
+} from "../contract/contract-subject-guard";
+import {
   financingUsageTotals,
   releaseFinancingQuotaUsage,
   shrinkFinancingQuotaUsageToApprovedAmount
@@ -1018,10 +1022,38 @@ export async function reviewApproval(
     const payerFacts = lockedPayment ??
       (payment as typeof payment & {
         signingSubjectType?: string;
+        contractVersionDraftData?: unknown;
         companyEntityIdSnapshot?: string | null;
         companyEntityNameSnapshot?: string | null;
         companyEntityCreditCodeSnapshot?: string | null;
       });
+    {
+      let versionForUpwardGuard: { signingSubjectType?: string | null; draftData?: unknown } = {
+        signingSubjectType: payerFacts.signingSubjectType,
+        draftData: payerFacts.contractVersionDraftData
+      };
+      if (
+        versionForUpwardGuard.draftData === undefined &&
+        payment.contractVersionId &&
+        typeof tx.contractVersion?.findUnique === "function"
+      ) {
+        const versionRow = await tx.contractVersion.findUnique({
+          where: { id: payment.contractVersionId },
+          select: { signingSubjectType: true, draftData: true }
+        });
+        if (versionRow) {
+          versionForUpwardGuard = {
+            signingSubjectType:
+              versionForUpwardGuard.signingSubjectType ?? versionRow.signingSubjectType,
+            draftData: versionRow.draftData
+          };
+        }
+      }
+      const takeoverRootDraftData = payment.contractId
+        ? await loadTakeoverRootDraftDataForContract(tx, payment.contractId)
+        : undefined;
+      assertContractNotUpward(versionForUpwardGuard, takeoverRootDraftData);
+    }
     if (
       flowCompleted &&
       (payerFacts.paymentSubjectType === "affiliate"

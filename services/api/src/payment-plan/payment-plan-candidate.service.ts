@@ -26,6 +26,11 @@ import { SETTLEMENT_CAPACITY_PAYMENT_STATUSES } from "../payment/settlement-paym
 import { SETTLEMENT_PAYMENT_CONTRACT_TYPES } from "../payment/payment-request-common";
 import { PaymentPlanBalanceService } from "./payment-plan-balance.service";
 import { previewPaymentPlanApprovalRoles } from "./payment-plan-approval-nodes";
+import {
+  isEffectiveAffiliateDownstreamContract,
+  isEffectiveInsideDownstreamContract,
+  loadTakeoverRootDraftDataByContractIds
+} from "../contract/contract-subject-guard";
 
 function decimalYuanToCents(value: Prisma.Decimal | null | undefined): bigint {
   if (value === null || value === undefined) return 0n;
@@ -175,7 +180,8 @@ export class PaymentPlanCandidateService {
       effectiveSettlements,
       paymentRequests,
       signedChanges,
-      takeovers
+      takeovers,
+      takeoverRootDraftByContractId
     ] = await Promise.all([
       tx.contractVersion.findMany({
         where: {
@@ -187,6 +193,7 @@ export class PaymentPlanCandidateService {
           id: true,
           contractId: true,
           versionNo: true,
+          status: true,
           signingSubjectType: true,
           companyEntityIdSnapshot: true,
           amountCents: true,
@@ -301,7 +308,8 @@ export class PaymentPlanCandidateService {
           historicalAdvancePaidCents: true,
           historicalAdvanceDeductedCents: true
         }
-      })
+      }),
+      loadTakeoverRootDraftDataByContractIds(tx, contractIds)
     ]);
 
     const settlementIds = effectiveSettlements.map((s) => s.id);
@@ -482,8 +490,13 @@ export class PaymentPlanCandidateService {
     for (const contract of contracts) {
       const version = versionByContractId.get(contract.id);
       if (!version) continue;
-      const isOurCompany = version.signingSubjectType === "our_company";
-      const isAffiliate = version.signingSubjectType === "affiliate";
+      const subjectInput = {
+        contract,
+        version,
+        takeoverRootDraftData: takeoverRootDraftByContractId.get(contract.id)
+      };
+      const isOurCompany = isEffectiveInsideDownstreamContract(subjectInput);
+      const isAffiliate = isEffectiveAffiliateDownstreamContract(subjectInput);
       if (!isOurCompany && !isAffiliate) continue;
       if (isAffiliate && hideAffiliateSection) continue;
 
@@ -862,7 +875,8 @@ export class PaymentPlanCandidateService {
         tx.projectAffiliateContractFact.findMany({
           where: {
             projectId,
-            status: "confirmed"
+            status: "confirmed",
+            voidedAt: null
           },
           orderBy: [{ createdAt: "asc" }, { id: "asc" }]
         }),
@@ -963,14 +977,19 @@ export class PaymentPlanCandidateService {
     const candidates: PaymentPlanAffiliateCandidate[] = [];
 
     for (const [ledgerId, facts] of factsByLedger.entries()) {
-      const original = facts.find((f) => f.entryKind === "original") ?? facts[0];
+      const activeFacts = facts.filter((f) => !f.voidedAt);
+      const original = activeFacts.find((f) => f.entryKind === "original");
       if (!original) continue;
+      const isReversed = activeFacts.some(
+        (f) => f.entryKind === "reversal" && (!f.adjustsFactId || f.adjustsFactId === original.id)
+      );
+      if (isReversed) continue;
 
       let contractAmountCents = 0n;
       const isUncapped =
         original.amountNature === "unlimited" || original.amountNature === "uncapped";
       if (!isUncapped) {
-        for (const f of facts) {
+        for (const f of activeFacts) {
           if (f.amountCents === null) continue;
           contractAmountCents += f.effectDirection === "decrease" ? -f.amountCents : f.amountCents;
         }

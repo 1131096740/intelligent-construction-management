@@ -4,6 +4,10 @@ import { requireLegacyOperatingCents } from "../operating-ledger/operating-money
 import { currentRegisteredPaymentApproval } from "./registered-payment-approval";
 import { resolveRegisteredExistingSource } from "./registered-payment-existing-source";
 import { currentRegisteredPaymentDomain } from "./registered-payment-domain";
+import {
+  isUpwardContractVersion,
+  loadTakeoverRootDraftDataByContractIds
+} from "../contract/contract-subject-guard";
 import { paymentExecutionVoucherFileId } from "./payment-execution-voucher";
 import { REGISTERED_PAYMENT_IMPACT_READER, type RegisteredPaymentImpact, type RegisteredPaymentImpactReader, type Task16RegisteredPaymentImpactRuntime } from "./registered-payment-impact-reader";
 import { ForbiddenException, Inject, Injectable, Optional, ServiceUnavailableException } from "@nestjs/common";
@@ -127,16 +131,31 @@ export class RegisteredPaymentExecutionService {
       ) {
         if (candidateRequests.length > 0) {
           const versionIds = [...new Set(candidateRequests.map((r) => r.contractVersionId!))];
-          const versions = await tx.contractVersion.findMany({
-            where: { id: { in: versionIds } },
-            select: { id: true, signingSubjectType: true }
+          const candidateContractIds = [
+            ...new Set(
+              candidateRequests
+                .map((r) => r.contractId)
+                .filter((id): id is string => typeof id === "string" && id.length > 0)
+            )
+          ];
+          const [versions, takeoverRootByContractId] = await Promise.all([
+            tx.contractVersion.findMany({
+              where: { id: { in: versionIds } },
+              select: { id: true, contractId: true, signingSubjectType: true, draftData: true }
+            }),
+            loadTakeoverRootDraftDataByContractIds(tx, candidateContractIds)
+          ]);
+          const versionById = new Map(versions.map((v) => [v.id, v]));
+          const versionMatchedRequests = candidateRequests.filter((r) => {
+            if (!r.contractVersionId) return false;
+            const version = versionById.get(r.contractVersionId);
+            if (!version || version.signingSubjectType !== "our_company") return false;
+            const contractId = r.contractId ?? version.contractId;
+            const takeoverRootDraftData = contractId
+              ? takeoverRootByContractId.get(contractId)
+              : undefined;
+            return !isUpwardContractVersion(version, takeoverRootDraftData);
           });
-          const ourCompanyVersionIds = new Set(
-            versions.filter((v) => v.signingSubjectType === "our_company").map((v) => v.id)
-          );
-          const versionMatchedRequests = candidateRequests.filter(
-            (r) => r.contractVersionId && ourCompanyVersionIds.has(r.contractVersionId)
-          );
           if (versionMatchedRequests.length > 0) {
             const matchedRequestIds = versionMatchedRequests.map((r) => r.id);
             const allRequestExecutions = await tx.paymentExecution.findMany({
@@ -471,9 +490,23 @@ export class RegisteredPaymentExecutionService {
           .map((item) => [item.paymentRequestId!, item])
       );
       const projectNameCache = new Map<string, string | null>();
+      const workItemContractIds = [
+        ...new Set(
+          requests
+            .map((r) => r.contractId)
+            .filter((id): id is string => typeof id === "string" && id.length > 0)
+        )
+      ];
+      const takeoverRootByContractId = await loadTakeoverRootDraftDataByContractIds(
+        tx,
+        workItemContractIds
+      );
       const items = [];
       for (const request of requests) {
-        if (!(await currentRegisteredPaymentDomain(tx,request.id)).supportedDomain) continue;
+        const takeoverRootDraftData = request.contractId
+          ? (takeoverRootByContractId.get(request.contractId) ?? null)
+          : undefined;
+        if (!(await currentRegisteredPaymentDomain(tx, request.id, takeoverRootDraftData)).supportedDomain) continue;
         const round = await currentRegisteredPaymentApproval(tx,request.id);
         const matchesStandalone =
           round &&

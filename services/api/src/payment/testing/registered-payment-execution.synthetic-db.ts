@@ -191,7 +191,7 @@ export function createRegisteredPaymentSyntheticDb() {
       if (!version || !contract) return [];
       const company = await rows.companyEntity.findFirst({where:{id:version.companyEntityIdSnapshot}});
       if (!company) return [];
-      return [{...payment,signingSubjectType:version.signingSubjectType,companyEntityIdSnapshot:version.companyEntityIdSnapshot,
+      return [{...payment,signingSubjectType:version.signingSubjectType,contractVersionDraftData:version.draftData,companyEntityIdSnapshot:version.companyEntityIdSnapshot,
         companyEntityNameSnapshot:version.companyEntityNameSnapshot,companyEntityCreditCodeSnapshot:version.companyEntityCreditCodeSnapshot,
         companyEntityVersionId:version.companyEntityVersionId,companyDirectoryIsActive:company.isActive,contractVersionStatus:version.status,
         contractProjectId:contract.projectId,contractTypeKey:contract.contractTypeKey}];

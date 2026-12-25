@@ -4414,4 +4414,185 @@ describe("PaymentReadService", () => {
     expect(detail.disabledReasons).toEqual([]);
     expect(detail.availableActions.some((a) => a.key === "remind_approval")).toBe(false);
   });
+
+  it("filters #682 Option A and v2 takeover-root upward contracts out of historicalRows in payment ledger", async () => {
+    const activatedAt = new Date("2026-10-05T00:00:00.000Z");
+    const upwardDraft = {
+      historicalTakeover: true,
+      relationship: "upward",
+      simpleTakeover: { entry: "simple_takeover" },
+      historicalUpwardAuthority: {
+        companyEntityId: "comp-1",
+        companyEntityVersionId: "comp-v1",
+        companyName: "我方公司",
+        affiliate: { assignmentId: "aff-1", businessPartyVersionId: "bp-v1", name: "总包方" }
+      }
+    };
+    const versions = new Map<string, Record<string, unknown>>([
+      ["cv-down", { id: "cv-down", signingSubjectType: "our_company", companyEntityNameSnapshot: "我方公司", draftData: { relationship: "inside" } }],
+      ["cv-up-opt-a", { id: "cv-up-opt-a", signingSubjectType: "our_company", companyEntityNameSnapshot: "我方公司", draftData: upwardDraft }],
+      ["cv-up-v2", { id: "cv-up-v2", signingSubjectType: "our_company", companyEntityNameSnapshot: "我方公司", draftData: {} }],
+      ["cv-up-v1-root", { id: "cv-up-v1-root", signingSubjectType: "our_company", companyEntityNameSnapshot: "我方公司", draftData: upwardDraft }]
+    ]);
+    const takeovers = [
+      {
+        id: "tk-down",
+        projectId: "project-1",
+        contractId: "c-down",
+        contractVersionId: "cv-down",
+        takeoverStatus: "confirmed",
+        takeoverLevel: "A",
+        historicalInitialSettlementId: null,
+        historicalPaidCents: 70_000n,
+        historicalAdvancePaidCents: 0n,
+        historicalAdvanceDeductedCents: 0n,
+        historicalProxyPaidCents: 0n,
+        activatedAt,
+        createdAt: activatedAt
+      },
+      {
+        id: "tk-up-opt-a",
+        projectId: "project-1",
+        contractId: "c-up-opt-a",
+        contractVersionId: "cv-up-opt-a",
+        takeoverStatus: "confirmed",
+        takeoverLevel: "A",
+        historicalInitialSettlementId: null,
+        historicalPaidCents: 90_000n,
+        historicalAdvancePaidCents: 0n,
+        historicalAdvanceDeductedCents: 0n,
+        historicalProxyPaidCents: 0n,
+        activatedAt,
+        createdAt: activatedAt
+      },
+      {
+        id: "tk-up-v2",
+        projectId: "project-1",
+        contractId: "c-up-v2",
+        contractVersionId: "cv-up-v2",
+        takeoverStatus: "confirmed",
+        takeoverLevel: "A",
+        historicalInitialSettlementId: null,
+        historicalPaidCents: 80_000n,
+        historicalAdvancePaidCents: 0n,
+        historicalAdvanceDeductedCents: 0n,
+        historicalProxyPaidCents: 0n,
+        activatedAt,
+        createdAt: activatedAt
+      }
+    ];
+    const prisma = {
+      paymentRequest: { findMany: jest.fn().mockResolvedValue([]) },
+      contractTakeover: {
+        findMany: jest.fn(async (args?: { where?: { contractId?: { in: string[] } } }) => {
+          if (args?.where?.contractId?.in) {
+            return [
+              { contractId: "c-down", contractVersionId: "cv-down" },
+              { contractId: "c-up-opt-a", contractVersionId: "cv-up-opt-a" },
+              { contractId: "c-up-v2", contractVersionId: "cv-up-v1-root" }
+            ];
+          }
+          return takeovers;
+        })
+      },
+      contractTakeoverHistoricalPayment: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "hp-down", takeoverId: "tk-down", sequenceNo: 1, amountCents: 70_000n, status: "activated", activatedAt, createdAt: activatedAt, updatedAt: activatedAt },
+          { id: "hp-up-a", takeoverId: "tk-up-opt-a", sequenceNo: 1, amountCents: 90_000n, status: "activated", activatedAt, createdAt: activatedAt, updatedAt: activatedAt },
+          { id: "hp-up-v2", takeoverId: "tk-up-v2", sequenceNo: 1, amountCents: 80_000n, status: "activated", activatedAt, createdAt: activatedAt, updatedAt: activatedAt }
+        ])
+      },
+      contractTakeoverHistoricalPaymentVoucher: { findMany: jest.fn().mockResolvedValue([]) },
+      contractVersion: {
+        findMany: jest.fn(async ({ where }: { where: { id: { in: string[] } } }) =>
+          where.id.in.map((id) => versions.get(id)).filter(Boolean)
+        )
+      },
+      settlement: { findMany: jest.fn().mockResolvedValue([]) },
+      project: { findMany: jest.fn().mockResolvedValue([{ id: "project-1", name: "总部综合楼" }]) },
+      contract: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "c-down", code: "HT-DOWN-1", name: "下游采购合同", counterparty: "供应商", voidedAt: null },
+          { id: "c-up-opt-a", code: "HT-UP-A", name: "对上总包合同A", counterparty: "施工企业甲", voidedAt: null },
+          { id: "c-up-v2", code: "HT-UP-V2", name: "对上总包合同V2", counterparty: "施工企业乙", voidedAt: null }
+        ])
+      },
+      paymentExecution: { findMany: jest.fn().mockResolvedValue([]) }
+    };
+
+    const service = new PaymentReadService(
+      withSignedAgreementLookup(prisma),
+      { effectiveRoleKeys: async () => ["finance_staff"] } as never
+    );
+
+    const ledger = await service.listLedger(
+      { view: "formal_ledger", page: 1, pageSize: 20 },
+      ["project-1"],
+      "finance-user"
+    );
+
+    expect(ledger.rows.map((row) => row.id)).toEqual(["hp-down"]);
+  });
+
+  it("blocks upward contracts (Option A and v2 takeover root) at payment preview in getContractApplication and getContractAdvanceApplication", async () => {
+    const upwardDraft = {
+      historicalTakeover: true,
+      relationship: "upward",
+      simpleForm: { contractRelationship: "upward" }
+    };
+    const effectiveAt = new Date("2026-10-01T00:00:00.000Z");
+
+    for (const scenario of [
+      { draftData: upwardDraft, takeoverRoot: undefined },
+      { draftData: {}, takeoverRoot: upwardDraft }
+    ]) {
+      const prisma = {
+        contractVersion: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "cv-up-2",
+            contractId: "c-up-1",
+            status: "effective",
+            effectiveAt,
+            signingSubjectType: "our_company",
+            settlementMode: "direct_payment",
+            settlementModeConfirmedAt: effectiveAt,
+            draftData: scenario.draftData
+          }),
+          findMany: jest.fn().mockResolvedValue(
+            scenario.takeoverRoot ? [{ id: "cv-up-v1", draftData: scenario.takeoverRoot }] : []
+          )
+        },
+        contract: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "c-up-1",
+            projectId: "proj-1",
+            contractTypeKey: "labor_subcontract",
+            voidedAt: null
+          })
+        },
+        contractTakeover: {
+          findMany: jest.fn().mockResolvedValue(
+            scenario.takeoverRoot
+              ? [{ contractId: "c-up-1", contractVersionId: "cv-up-v1" }]
+              : []
+          )
+        }
+      };
+      const service = new PaymentReadService(
+        withSignedAgreementLookup(prisma),
+        {
+          visibleProjectIds: jest.fn().mockResolvedValue(["proj-1"]),
+          effectiveRoleKeys: jest.fn().mockResolvedValue(["contract_staff"])
+        } as never
+      );
+
+      await expect(
+        service.getContractApplication("cv-up-2", undefined, undefined, "user-1")
+      ).rejects.toThrow("对上合同为施工企业向我方拨款合同，不支持下游付款或资金计划业务");
+
+      await expect(
+        service.getContractApplication("cv-up-2", undefined, "contract_advance", "user-1")
+      ).rejects.toThrow("对上合同为施工企业向我方拨款合同，不支持下游付款或资金计划业务");
+    }
+  });
 });

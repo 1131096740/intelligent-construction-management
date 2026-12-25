@@ -11,6 +11,14 @@ import { readContractV2LifecycleContext } from "./contract-v2-lifecycle-context"
 import { readQualifiedGeneratedUpwardReference } from "./contract-generated-upward-operating";
 import { isBridgedChangeSupplementCarrier } from "./contract-supplement-convergence";
 import { isHistoricalUpwardDraft } from "../contract-takeover/historical-upward-authority";
+import {
+  isUpwardContractVersion,
+  loadTakeoverRootDraftDataByContractIds
+} from "./contract-subject-guard";
+import {
+  calculateSettlementPaymentCapacityBigInt,
+  type SettlementCapacityPaymentRequest
+} from "../payment/settlement-payment-capacity";
 import { summarizeContractInvoiceReceiptsByContractIds } from "../contract-invoice-receipt/contract-invoice-receipt.summary";
 import { ContractEffectiveTaxService } from "./contract-effective-tax.service";
 import { paymentExecutionVoucherFileId } from "../payment/payment-execution-voucher";
@@ -1633,7 +1641,13 @@ export class ContractReadService {
       return [];
     }
 
-    const [versions, takeovers, settlements, settlementPaymentRequests] = await Promise.all([
+    const [
+      versions,
+      takeovers,
+      takeoverRootDraftDataByContractId,
+      settlements,
+      settlementPaymentRequests
+    ] = await Promise.all([
       this.prisma.contractVersion.findMany({
         where: { contractId: { in: contractIds } },
         orderBy: [{ contractId: "asc" }, { versionNo: "desc" }]
@@ -1671,6 +1685,7 @@ export class ContractReadService {
         },
         orderBy: { updatedAt: "desc" }
       }) ?? Promise.resolve([]),
+      loadTakeoverRootDraftDataByContractIds(this.prisma, contractIds),
       this.prisma.settlement.findMany({
         where: { projectId, contractId: { in: contractIds } },
         orderBy: [{ contractId: "asc" }, { createdAt: "desc" }]
@@ -1682,6 +1697,8 @@ export class ContractReadService {
               settlementId: true,
               status: true,
               requestedAmountCents: true,
+              approvedAmountCents: true,
+              paidAmountCents: true,
               remainingWithdrawnCents: true
             }
           })
@@ -1689,9 +1706,12 @@ export class ContractReadService {
     ]);
 
     const settlementIdsForProxy = settlements.map((settlement) => settlement.id);
-    const settlementProxyPayments = settlementIdsForProxy.length
-      ? await this.findProjectProxyPayments(settlementIdsForProxy)
-      : [];
+    const [settlementProxyPayments, settlementContractDueAllocations] = settlementIdsForProxy.length
+      ? await Promise.all([
+          this.findProjectProxyPayments(settlementIdsForProxy),
+          this.findContractDueAllocationsForSettlements(settlementIdsForProxy)
+        ])
+      : [[], []];
     const proxyPaidBySettlementId = new Map<string, bigint>();
     for (const proxy of settlementProxyPayments) {
       if (!proxy?.settlementId) continue;
@@ -1699,6 +1719,15 @@ export class ContractReadService {
       proxyPaidBySettlementId.set(
         proxy.settlementId,
         prev + BigInt(proxy.amountCents ?? 0n)
+      );
+    }
+    const contractDueAllocatedBySettlementId = new Map<string, bigint>();
+    for (const allocation of settlementContractDueAllocations) {
+      if (!allocation?.settlementId) continue;
+      const prev = contractDueAllocatedBySettlementId.get(allocation.settlementId) ?? 0n;
+      contractDueAllocatedBySettlementId.set(
+        allocation.settlementId,
+        prev + BigInt(allocation.amountCents ?? 0n)
       );
     }
 
@@ -1725,32 +1754,47 @@ export class ContractReadService {
       const rows = settlementsByContractId.get(settlement.contractId) ?? [];
       settlementsByContractId.set(settlement.contractId, [...rows, settlement]);
     }
-    const requestedBySettlementId = new Map<string, bigint>();
+    const paymentRequestsBySettlementId = new Map<string, SettlementCapacityPaymentRequest[]>();
     for (const req of settlementPaymentRequests) {
-      if (!req?.settlementId || ["rejected", "withdrawn", "voided", "abandoned"].includes(req.status)) {
+      if (!req?.settlementId) {
         continue;
       }
-      const rawRequested = BigInt(req.requestedAmountCents ?? 0n);
-      const withdrawn = BigInt(
-        (req as { remainingWithdrawnCents?: bigint | null }).remainingWithdrawnCents ?? 0n
-      );
-      const effectiveRequested = rawRequested > withdrawn ? rawRequested - withdrawn : 0n;
-      const prev = requestedBySettlementId.get(req.settlementId) ?? 0n;
-      requestedBySettlementId.set(req.settlementId, prev + effectiveRequested);
+      const list = paymentRequestsBySettlementId.get(req.settlementId) ?? [];
+      list.push({
+        status: req.status,
+        requestedAmountCents: BigInt(req.requestedAmountCents ?? 0n),
+        approvedAmountCents:
+          (req as { approvedAmountCents?: bigint | null }).approvedAmountCents != null
+            ? BigInt((req as { approvedAmountCents?: bigint | null }).approvedAmountCents!)
+            : null,
+        paidAmountCents: BigInt((req as { paidAmountCents?: bigint | null }).paidAmountCents ?? 0n),
+        remainingWithdrawnCents:
+          (req as { remainingWithdrawnCents?: bigint | null }).remainingWithdrawnCents != null
+            ? BigInt((req as { remainingWithdrawnCents?: bigint | null }).remainingWithdrawnCents!)
+            : null
+      });
+      paymentRequestsBySettlementId.set(req.settlementId, list);
     }
 
     const systemOptions: ContractBusinessOptionReadModel[] = contractIds.length
-      ? contracts.filter(contract => {
-      const effective = effectiveVersionByContractId.get(contract.id), latest = latestVersionByContractId.get(contract.id);
-      return effective ? !hasDirectSigningInput(effective.draftData) : !hasDirectSigningInput(latest?.draftData) && latest?.signingSubjectType !== "draft_unconfirmed";
-    }).map((contract) => {
+      ? contracts.filter((contract) => {
+          const effective = effectiveVersionByContractId.get(contract.id);
+          const latest = latestVersionByContractId.get(contract.id);
+          const candidateVersion = effective ?? latest;
+          if (candidateVersion && isBridgedChangeSupplementCarrier(contract, candidateVersion)) {
+            return false;
+          }
+          return effective
+            ? !hasDirectSigningInput(effective.draftData)
+            : !hasDirectSigningInput(latest?.draftData) &&
+                latest?.signingSubjectType !== "draft_unconfirmed";
+        }).map((contract) => {
       const latestVersion = latestVersionByContractId.get(contract.id);
       const effectiveVersion = effectiveVersionByContractId.get(contract.id);
       const takeover = takeoverByContractId.get(contract.id);
+      const takeoverRootDraftData = takeoverRootDraftDataByContractId.get(contract.id);
       const source = contract.source === "historical_takeover" ? "historical_takeover" : "system";
-      const isUpwardContract =
-        effectiveVersion?.signingSubjectType === "upward" ||
-        isHistoricalUpwardDraft(effectiveVersion?.draftData ?? null);
+      const isUpwardContract = isUpwardContractVersion(effectiveVersion, takeoverRootDraftData);
       const isAffiliateContract =
         !isUpwardContract && effectiveVersion?.signingSubjectType === "affiliate";
       const paymentUnavailableReason = this.contractPaymentUnavailableReason(
@@ -1759,6 +1803,9 @@ export class ContractReadService {
         effectiveVersion?.id ?? null,
         takeover
       );
+      const settlementSubjectBlockReason = isUpwardContract
+        ? "对上合同不从下游结算入口发起"
+        : null;
       const settlementTypeBlockReason = settlementContractTypeBlockReason(
         contract.contractTypeKey,
         effectiveVersion?.settlementMode
@@ -1848,9 +1895,13 @@ export class ContractReadService {
         takeoverStatus: takeover?.takeoverStatus ?? null,
         takeoverStatusLabel: takeover ? this.takeoverStatusLabel(takeover.takeoverStatus) : null,
         historicalBalanceConfirmedAt: takeover?.historicalBalanceConfirmedAt?.toISOString() ?? null,
-        canCreateSettlement: Boolean(effectiveVersion) && !settlementTypeBlockReason && !settlementClosedReason,
+        canCreateSettlement:
+          Boolean(effectiveVersion) &&
+          !settlementSubjectBlockReason &&
+          !settlementTypeBlockReason &&
+          !settlementClosedReason,
         settlementUnavailableReason: effectiveVersion
-          ? settlementClosedReason ?? settlementTypeBlockReason
+          ? settlementSubjectBlockReason ?? settlementClosedReason ?? settlementTypeBlockReason
           : "合同尚未生效，不能发起结算",
         canCreatePayment: !paymentUnavailableReason && !paymentSubjectBlockReason && !paymentTypeBlockReason,
         ...(canApplyContractDirectPayment ? { canApplyContractDirectPayment: true } : {}),
@@ -1858,19 +1909,52 @@ export class ContractReadService {
         paymentUnavailableReason: paymentUnavailableReason ?? paymentSubjectBlockReason ?? paymentTypeBlockReason,
         settlements: contractSettlements.map((settlement) => {
           const statusAllowsPayment = canCreatePaymentFromSettlementStatus(settlement.status as SettlementStatus);
-          const requestedCents = requestedBySettlementId.get(settlement.id) ?? 0n;
+          const settlementPaidCents = BigInt(settlement.paidAmountCents ?? 0n);
           const proxyPaidCents = proxyPaidBySettlementId.get(settlement.id) ?? 0n;
+          const contractDueAllocatedCents = contractDueAllocatedBySettlementId.get(settlement.id) ?? 0n;
           const payableCents = BigInt(settlement.payableAmountCents ?? 0n);
-          const remainingRequestable = payableCents - requestedCents - proxyPaidCents;
-          const exhaustedByRequests =
+          const settlementRequests = paymentRequestsBySettlementId.get(settlement.id) ?? [];
+          const capacity = calculateSettlementPaymentCapacityBigInt({
+            payableAmountCents: payableCents,
+            actualPaidAmountCents: settlementPaidCents,
+            proxyPaidAmountCents: proxyPaidCents + contractDueAllocatedCents,
+            paymentRequests: settlementRequests
+          });
+          const remainingRequestable = capacity.remainingCents;
+          const exhausted =
             statusAllowsPayment &&
             settlement.payableAmountCents != null &&
-            requestedCents + proxyPaidCents > 0n &&
             remainingRequestable <= 0n;
+          const isOpeningSettlement =
+            (settlement as { sourceType?: string | null }).sourceType === "historical_takeover" ||
+            (settlement as { sourceTakeoverId?: string | null }).sourceTakeoverId != null ||
+            (typeof settlement.code === "string" && settlement.code.startsWith("HT-OPEN-"));
+          const fullyPaidBySettlementPaid =
+            exhausted && payableCents > 0n && settlementPaidCents >= payableCents;
+          const fullyPaidHistoricallyOnly =
+            fullyPaidBySettlementPaid &&
+            isOpeningSettlement &&
+            capacity.outstandingPaymentCents === 0n &&
+            settlementRequests.every((req) => req.paidAmountCents === 0n);
           const hasRetention =
             settlement.payableAmountCents != null &&
             BigInt(settlement.amountCents ?? 0n) > payableCents;
-          const canCreatePayment = statusAllowsPayment && !exhaustedByRequests;
+          const canCreatePayment = statusAllowsPayment && !exhausted;
+          const unavailableReason = canCreatePayment
+            ? null
+            : !statusAllowsPayment
+              ? "结算未生效或已付款完成"
+              : fullyPaidHistoricallyOnly
+                ? "该结算历史已全额付清，剩余可付为 0"
+                : fullyPaidBySettlementPaid
+                  ? "该结算已全额付清"
+                  : payableCents <= 0n && capacity.occupiedCents === 0n
+                    ? hasRetention
+                      ? "本期可付金额为 0（未到期质保金暂不可申请）"
+                      : "本期剩余可付金额为 0"
+                    : hasRetention
+                      ? "本期可付金额已全部申请完毕（未到期质保金暂不可申请）"
+                      : "本期可付金额已全部申请完毕";
           return {
             settlementId: settlement.id,
             settlementNo: settlement.code,
@@ -1881,13 +1965,7 @@ export class ContractReadService {
             status: settlement.status,
             statusLabel: this.settlementApprovalStatusLabel(settlement.status),
             canCreatePayment,
-            unavailableReason: canCreatePayment
-              ? null
-              : exhaustedByRequests
-                ? hasRetention
-                  ? "本期可付金额已全部申请完毕（未到期质保金暂不可申请）"
-                  : "本期可付金额已全部申请完毕"
-                : "结算未生效或已付款完成"
+            unavailableReason
           };
         })
       };
@@ -2941,6 +3019,32 @@ export class ContractReadService {
 
     return projectProxyPaymentClient.findMany({
       where: { settlementId: { in: settlementIds }, voidedAt: null },
+      select: { settlementId: true, amountCents: true }
+    });
+  }
+
+  private async findContractDueAllocationsForSettlements(settlementIds: string[]) {
+    const allocationClient = (this.prisma as unknown as {
+      paymentExecutionAllocation?: {
+        findMany: (args: {
+          where: {
+            settlementId: { in: string[] };
+            allocationType: { in: string[] };
+          };
+          select: { settlementId: true; amountCents: true };
+        }) => Promise<Array<{ settlementId: string | null; amountCents: bigint }>>;
+      };
+    }).paymentExecutionAllocation;
+
+    if (!allocationClient || !settlementIds.length) {
+      return [];
+    }
+
+    return allocationClient.findMany({
+      where: {
+        settlementId: { in: settlementIds },
+        allocationType: { in: ["contract_due_payment", "advance_deduction"] }
+      },
       select: { settlementId: true, amountCents: true }
     });
   }

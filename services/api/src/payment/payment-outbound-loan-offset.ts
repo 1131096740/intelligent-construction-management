@@ -30,6 +30,10 @@ import { assertCanBindPrivateFileInTransaction } from "../file/file-business-bin
 import { acquireContributorLock } from "../fund-account/contributor-rolling-ledger";
 import { moneyCentsToApi, parseMoneyCentsInput } from "../money/decimal-money";
 import { OUTBOUND_LOAN_LEDGER_READ_ROLES } from "../outbound-loan/outbound-loan-policy";
+import {
+  assertContractNotUpward,
+  loadTakeoverRootDraftDataForContract
+} from "../contract/contract-subject-guard";
 import type { PaymentExecutionOutboundLoanOffsetDto } from "./dto/payment-outbound-loan-offset.dto";
 
 type Tx = Prisma.TransactionClient;
@@ -761,10 +765,13 @@ export async function getOutboundLoanOffsetOptions(
     where: { id: payment.contractVersionId },
     select: {
       signingSubjectType: true,
+      draftData: true,
       companyEntityIdSnapshot: true,
       companyEntityNameSnapshot: true
     }
   });
+  const takeoverRootDraftData = await loadTakeoverRootDraftDataForContract(tx, payment.contractId);
+  assertContractNotUpward(version, takeoverRootDraftData);
   if (!version || version.signingSubjectType !== "our_company" || !version.companyEntityIdSnapshot) {
     throw new ConflictException("付款申请关联合同主体信息不完整");
   }

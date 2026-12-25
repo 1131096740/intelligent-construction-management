@@ -1,4 +1,10 @@
 import type { Prisma } from "@prisma/client";
+import {
+  isEffectiveInsideDownstreamContract,
+  isUpwardContractVersion,
+  isUpwardDraftData,
+  loadTakeoverRootDraftDataByContractIds
+} from "../contract/contract-subject-guard";
 
 export interface ContractInvoiceReceiptSummary {
   contractId: string;
@@ -384,7 +390,8 @@ export async function summarizeContractInvoiceReceiptsByContractIds(
 
 /**
  * 供多公司分账报表（Tab 3）按我方公司主体汇总轻量收票净额与已确认历史接管期初已收票额。
- * 表外施工企业签约合同（`companyEntityId == null` 或 `signingSubjectType !== "our_company"`）自动不归入我方公司进项。
+ * 表外施工企业签约合同（`companyEntityId == null` 或 `signingSubjectType !== "our_company"`）、
+ * 对上合同（含 `#682 Option A` 与 `v2` 变更历史对上）及已并入变更补充协议载体均不归入我方公司进项。
  */
 export async function summarizeCompanyEntityInvoiceReceipts(
   client: ReadClient,
@@ -452,7 +459,7 @@ export async function summarizeCompanyEntityInvoiceReceipts(
     const contractIds = Array.from(new Set(takeovers.map((t) => t.contractId)));
     const versionIds = Array.from(new Set(takeovers.map((t) => t.contractVersionId)));
     const hasContractFinder = typeof client.contract?.findMany === "function";
-    const [versions, contracts] = await Promise.all([
+    const [versions, contracts, takeoverRootDraftDataByContractId] = await Promise.all([
       typeof client.contractVersion?.findMany === "function"
         ? client.contractVersion.findMany({
             where: {
@@ -467,6 +474,9 @@ export async function summarizeCompanyEntityInvoiceReceipts(
               contractId: true,
               status: true,
               signingSubjectType: true,
+              draftData: true,
+              changeType: true,
+              templateSnapshot: true,
               companyEntityIdSnapshot: true
             }
           })
@@ -474,14 +484,14 @@ export async function summarizeCompanyEntityInvoiceReceipts(
       hasContractFinder
         ? client.contract!.findMany!({
             where: { id: { in: contractIds }, voidedAt: null },
-            select: { id: true, companyEntityId: true }
+            select: { id: true, companyEntityId: true, contractTypeKey: true }
           })
-        : Promise.resolve([])
+        : Promise.resolve([]),
+      loadTakeoverRootDraftDataByContractIds(client, contractIds)
     ]);
 
     if (!hasContractFinder || contracts.length > 0) {
-      const activeContractIds = new Set(contracts.map((c) => c.id));
-      const contractEntityMap = new Map(contracts.map((c) => [c.id, c.companyEntityId]));
+      const activeContractById = new Map(contracts.map((c) => [c.id, c]));
       const effectiveVersionByContract = new Map<string, (typeof versions)[number]>();
       const versionById = new Map<string, (typeof versions)[number]>();
       for (const v of versions) {
@@ -492,15 +502,31 @@ export async function summarizeCompanyEntityInvoiceReceipts(
       }
 
       for (const takeover of takeovers) {
-        if (hasContractFinder && !activeContractIds.has(takeover.contractId)) continue;
+        const contract = activeContractById.get(takeover.contractId);
+        if (hasContractFinder && !contract) continue;
         const version =
           effectiveVersionByContract.get(takeover.contractId) ??
           versionById.get(takeover.contractVersionId);
-        if (version && version.signingSubjectType !== "our_company") {
+        const directTakeoverDraftData = versionById.get(takeover.contractVersionId)?.draftData;
+        const loadedRootDraftData = takeoverRootDraftDataByContractId.get(takeover.contractId);
+        const takeoverRootDraftData = isUpwardDraftData(loadedRootDraftData)
+          ? loadedRootDraftData
+          : isUpwardDraftData(directTakeoverDraftData)
+            ? directTakeoverDraftData
+            : (loadedRootDraftData ?? directTakeoverDraftData);
+        if (
+          version
+            ? !isEffectiveInsideDownstreamContract({
+                contract,
+                version,
+                takeoverRootDraftData
+              })
+            : isUpwardContractVersion(null, takeoverRootDraftData)
+        ) {
           continue;
         }
         const companyEntityId =
-          version?.companyEntityIdSnapshot || contractEntityMap.get(takeover.contractId) || null;
+          version?.companyEntityIdSnapshot || contract?.companyEntityId || null;
         if (!companyEntityId) continue;
         const bucket = ensure(companyEntityId);
         bucket.historicalInvoicedCents += BigInt(takeover.historicalInvoicedCents);
