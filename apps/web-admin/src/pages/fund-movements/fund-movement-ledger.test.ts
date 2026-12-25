@@ -79,6 +79,13 @@ describe("FundMovementPage Batch 3 JgLedgerTable & real business fields", () => 
     expect(source).toContain("/资金账户/内部银行总表");
     expect(source).not.toContain("来源项目与受益项目已冻结");
     expect(source).not.toContain("来源与受益项目已冻结");
+    // 历史只读台账移除发起人重提入口，保留只读查看、撤回与放弃
+    expect(source).not.toContain("submitFundMovement");
+    expect(source).not.toContain("handleResubmit");
+    expect(source).not.toContain("canResubmit");
+    expect(source).not.toContain("重新提交确认");
+    expect(source).toContain("canWithdraw");
+    expect(source).toContain("canAbandon");
   });
 
   it("renders real project names, company names, reason summary, handler, and source link", async () => {

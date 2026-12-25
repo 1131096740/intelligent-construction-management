@@ -8,6 +8,7 @@ import { createPinia, setActivePinia } from "pinia";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as authStoreModule from "../auth/auth.store";
 import * as errorMessageModule from "../api/error-message";
+import * as continuousApprovalStoreModule from "../stores/continuous-approval.store";
 import * as workItemsStoreModule from "../stores/work-items.store";
 import * as idleLockModule from "../lib/idle-lock";
 import * as screenLockStateModule from "../lib/screen-lock-state";
@@ -175,7 +176,7 @@ const AdminLayout = compileClientSfc("./AdminLayout.vue", {
   },
   "../lib/feedback-toast": feedbackToastModule,
   "vue-router": {
-    useRoute: () => ({ path: "/首页", fullPath: "/首页", meta: { title: "首页" } }),
+    useRoute: () => ({ path: "/首页", fullPath: "/首页", query: {}, hash: "", meta: { title: "首页" } }),
     useRouter: () => ({ replace: routerReplaceSpy, push: routerPushSpy })
   },
   "../api/core-flow-read.api": {
@@ -184,10 +185,12 @@ const AdminLayout = compileClientSfc("./AdminLayout.vue", {
     fetchWorkItemNoticeDetails: vi.fn(async () => ({ version: "", items: [] }))
   },
   "../auth/auth.store": authStoreModule,
+  "../stores/continuous-approval.store": continuousApprovalStoreModule,
   "../stores/work-items.store": workItemsStoreModule,
   "./chunk-reload-guard": chunkReloadGuard,
   "../components/BusinessNavigation.vue": { default: passthrough("nav-stub") },
   "../components/JgBrandMark.vue": { default: passthrough("brand-stub") },
+  "../components/JgGlobalContinuousApprovalBar.vue": { default: passthrough("continuous-bar-stub") },
   "../components/JgCommandPalette.vue": {
     default: defineComponent({
       props: { visible: Boolean, disabled: Boolean },
@@ -295,7 +298,8 @@ function mountLayout() {
     ["TCard", "card"],
     ["TAlert", "alert"],
     ["TWatermark", "watermark"],
-    ["TInput", "input"]
+    ["TInput", "input"],
+    ["TTag", "tag"]
   ]) {
     app.component(name, passthrough(tag));
   }

@@ -1186,6 +1186,12 @@ describe("core flow read API client", () => {
     const [first, second] = await Promise.all([fetchWorkItems(), fetchWorkItems()]);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(first).toEqual(second);
+
+    fetchMock.mockClear();
+    await fetchWorkItems({ fresh: true });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/me/work-items?fresh=1");
+    expect((fetchMock.mock.calls[0]?.[1] as RequestInit | undefined)?.cache).toBe("no-store");
   });
 
   it("requests project operating overview endpoints", async () => {

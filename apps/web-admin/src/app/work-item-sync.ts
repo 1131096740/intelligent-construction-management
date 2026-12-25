@@ -30,6 +30,13 @@ function createSyncSenderId(): string {
   return `wi-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
+/**
+ * Shared sender identity for the current browser tab so multiple listeners
+ * (e.g. AdminLayout + ApprovalCenterPage + direct broadcastWorkItemsMutated)
+ * never self-loop over BroadcastChannel within the same tab.
+ */
+export const TAB_SYNC_SENDER_ID = createSyncSenderId();
+
 function openSyncChannel(): BroadcastChannel | null {
   if (typeof BroadcastChannel !== "function") return null;
   try {
@@ -42,7 +49,7 @@ function openSyncChannel(): BroadcastChannel | null {
 export function broadcastWorkItemsMutated(
   userId: string | null | undefined,
   pathname = "",
-  senderId = createSyncSenderId()
+  senderId = TAB_SYNC_SENDER_ID
 ): void {
   if (!userId) return;
   const channel = openSyncChannel();
@@ -74,6 +81,8 @@ export interface InstallWorkItemsSyncOptions {
   listenLocalMutations?: boolean;
   listenBroadcast?: boolean;
   broadcastOnLocalMutation?: boolean;
+  /** Optional override for multi-tab testing; defaults to the shared tab constant. */
+  senderId?: string;
 }
 
 export function installWorkItemsSync(options: InstallWorkItemsSyncOptions): () => void {
@@ -83,10 +92,9 @@ export function installWorkItemsSync(options: InstallWorkItemsSyncOptions): () =
     debounceMs = 150,
     listenLocalMutations = true,
     listenBroadcast = true,
-    broadcastOnLocalMutation = true
+    broadcastOnLocalMutation = true,
+    senderId = TAB_SYNC_SENDER_ID
   } = options;
-
-  const senderId = createSyncSenderId();
   let timer: ReturnType<typeof setTimeout> | null = null;
   let pendingSource: "local" | "broadcast" = "local";
   let pendingPathname = "";

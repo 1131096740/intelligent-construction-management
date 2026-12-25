@@ -133,6 +133,20 @@ describe("responsive layout foundation", () => {
     // Counterparty statement dialog attaches to body and exposes visible class for print stylesheet
     expect(statementDialog).toContain('attach="body"');
     expect(statementDialog).toContain("jg-statement-dialog--visible");
+
+    // Global continuous approval sticky bar offset token & layout coordination
+    const detailTabs = source("../components/JgDetailTabs.vue");
+    const globalContinuousBar = source("../components/JgGlobalContinuousApprovalBar.vue");
+    expect(tokens).toContain("--jg-layout-continuous-bar-height: 44px;");
+    expect(tokens).toContain("--jg-layout-continuous-bar-offset: 0px;");
+    expect(tokens).toContain(".admin-shell--continuous-approval");
+    expect(adminLayout).toContain("admin-shell--continuous-approval");
+    expect(adminLayout).toContain("<JgGlobalContinuousApprovalBar");
+    expect(globalContinuousBar).toContain("top: var(--jg-layout-header-height);");
+    expect(globalContinuousBar).toContain("z-index: var(--jg-z-sticky-bar);");
+    expect(detailTabs).toContain(
+      "top: calc(var(--jg-layout-header-height) + var(--jg-layout-continuous-bar-offset));"
+    );
   });
 
   it("uses container-responsive shared business components", () => {

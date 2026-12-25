@@ -19,7 +19,9 @@ vi.mock("vue-router", () => ({
 }));
 
 import {
+  confirmAndPrepareContinuousApprovalNavigation,
   createUnsavedChangesGuard,
+  registerApprovalDraftHandler,
   useUnsavedChangesGuard
 } from "./use-unsaved-changes-guard";
 
@@ -190,5 +192,42 @@ describe("unsaved changes guard", () => {
     await expect(guard.requestLeave()).resolves.toBe(true);
     expect(discardChanges).toHaveBeenCalledTimes(2);
     expect(dirty.value).toBe(false);
+  });
+
+  it("coordinates continuous-approval navigation with registered approval drafts", async () => {
+    let draftDirty = false;
+    const discard = vi.fn(() => {
+      draftDirty = false;
+    });
+    const unregister = registerApprovalDraftHandler({
+      isDirty: () => draftDirty,
+      discard
+    });
+
+    // Clean state -> allows immediately without confirmation dialog
+    const confirmLeave = vi.fn(async () => true);
+    const cleanResult = await confirmAndPrepareContinuousApprovalNavigation({ confirmLeave });
+    expect(cleanResult.allowed).toBe(true);
+    expect(confirmLeave).not.toHaveBeenCalled();
+
+    // Dirty state + cancel -> blocks and preserves draft
+    draftDirty = true;
+    const cancelResult = await confirmAndPrepareContinuousApprovalNavigation({
+      confirmLeave: async () => false
+    });
+    expect(cancelResult.allowed).toBe(false);
+    expect(discard).not.toHaveBeenCalled();
+    expect(draftDirty).toBe(true);
+
+    // Dirty state + confirm -> discards draft and allows navigation
+    const confirmResult = await confirmAndPrepareContinuousApprovalNavigation({
+      confirmLeave: async () => true
+    });
+    expect(confirmResult.allowed).toBe(true);
+    expect(discard).toHaveBeenCalledTimes(1);
+    expect(draftDirty).toBe(false);
+    confirmResult.releaseBypass();
+
+    unregister();
   });
 });

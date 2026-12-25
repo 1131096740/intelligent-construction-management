@@ -56,11 +56,19 @@ describe("useWorkItemsStore", () => {
     expect(loader).toHaveBeenCalledTimes(1);
     expect(r3.visibleProjectCount).toBe(3);
 
-    // Explicit force bypasses TTL
+    // Explicit force bypasses TTL and passes { fresh: true } to loader
     loader.mockResolvedValueOnce(sampleWorkItems(5));
     const r4 = await store.load("u1", loader, { force: true, now: () => clock });
     expect(loader).toHaveBeenCalledTimes(2);
+    expect(loader).toHaveBeenLastCalledWith({ fresh: true });
     expect(r4.visibleProjectCount).toBe(5);
+
+    // Explicit fresh with noticeOffset passes { fresh: true, noticeOffset } and bypasses in-flight & TTL
+    loader.mockResolvedValueOnce(sampleWorkItems(6));
+    const r5 = await store.load("u1", loader, { fresh: true, noticeOffset: 30, now: () => clock });
+    expect(loader).toHaveBeenCalledTimes(3);
+    expect(loader).toHaveBeenLastCalledWith({ fresh: true, noticeOffset: 30 });
+    expect(r5.visibleProjectCount).toBe(6);
   });
 
   it("invalidates automatically when an API mutation completes or when user changes", async () => {

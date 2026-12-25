@@ -14,6 +14,7 @@ import {
   decodeRoutePathOnly,
   focusMainContent,
   isRouteRoleForbidden,
+  resetViewportScrollTop,
   resolveRouteAccess,
   resolveRouteNavigation,
   resolveScreenLockNavigation,
@@ -621,6 +622,26 @@ describe("web admin routes", () => {
 
     expect(documentRef.querySelector).toHaveBeenCalledWith("#main-content");
     expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+  });
+
+  it("resets both window and mobile #main-content scroll container to top", () => {
+    const windowScrollTo = vi.fn();
+    const mainScrollTo = vi.fn();
+    resetViewportScrollTop(
+      { scrollTo: windowScrollTo },
+      { querySelector: vi.fn(() => ({ scrollTo: mainScrollTo }) as unknown as HTMLElement) }
+    );
+    expect(windowScrollTo).toHaveBeenCalledWith(0, 0);
+    expect(mainScrollTo).toHaveBeenCalledWith({ top: 0, left: 0 });
+
+    // Falls back to scrollTop/scrollLeft assignment when Element.scrollTo is absent
+    const fallbackEl = { scrollTop: 320, scrollLeft: 18 };
+    resetViewportScrollTop(
+      { scrollTo: windowScrollTo },
+      { querySelector: vi.fn(() => fallbackEl as unknown as HTMLElement) }
+    );
+    expect(fallbackEl.scrollTop).toBe(0);
+    expect(fallbackEl.scrollLeft).toBe(0);
   });
 
   it("does not throw when the main content landmark is missing", () => {

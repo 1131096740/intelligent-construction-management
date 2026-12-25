@@ -6,12 +6,23 @@ import {
   formatUnknownApiError
 } from "../api/error-message";
 import { clearAllApiReadCaches } from "../api/read-cache";
-import { clearApprovalQueueEntries } from "../lib/approval-queue";
+import {
+  clearApprovalQueueEntries,
+  notifyApprovalSessionExpired
+} from "../lib/approval-queue";
 import { clearApplicationSession } from "../lib/employee-application-session";
 import { clearUserLocalDraftsOnLogout } from "../lib/logout-draft-cleanup";
 import { pendingAttachmentStore } from "../lib/pending-attachment-store";
 import { clearScreenLockState, writeScreenLockState } from "../lib/screen-lock-state";
 import { acquireAuthRefreshLock } from "./refresh-lock";
+
+function clearContinuousApprovalState() {
+  clearApprovalQueueEntries();
+}
+
+function pauseContinuousApprovalOnSessionExpired() {
+  notifyApprovalSessionExpired();
+}
 
 export const AUTH_STORAGE_KEY = "jiangkong-web-admin-auth";
 
@@ -290,7 +301,7 @@ export const useAuthStore = defineStore("auth", {
         this.user = null;
         this.sessionExpired = false;
         clearAllApiReadCaches();
-        clearApprovalQueueEntries();
+        clearContinuousApprovalState();
         if (previousUserId) {
           void clearUserLocalDraftsOnLogout({
             userId: previousUserId,
@@ -312,7 +323,7 @@ export const useAuthStore = defineStore("auth", {
       this.sessionExpired = false;
       if (previousUserId && previousUserId !== session.user.id) {
         clearAllApiReadCaches();
-        clearApprovalQueueEntries();
+        clearContinuousApprovalState();
         void clearUserLocalDraftsOnLogout({
           userId: previousUserId,
           local: getStorage(),
@@ -361,6 +372,7 @@ export const useAuthStore = defineStore("auth", {
       this.cookieMode = false;
       this.sessionExpired = true;
       clearAllApiReadCaches();
+      pauseContinuousApprovalOnSessionExpired();
       if (userId) {
         lastKnownUserIdByStore.set(this, userId);
         writeScreenLockState({ userId, reason: "session_expired" }, getStorage());
@@ -379,7 +391,7 @@ export const useAuthStore = defineStore("auth", {
       this.user = null;
       this.sessionExpired = false;
       clearAllApiReadCaches();
-      clearApprovalQueueEntries();
+      clearContinuousApprovalState();
       this.persist();
     },
     applyAuthenticatedSession(result: AuthenticatedSessionResponse): AuthUser {
@@ -396,7 +408,7 @@ export const useAuthStore = defineStore("auth", {
       clearScreenLockState(undefined, getStorage());
       clearAllApiReadCaches();
       if (!previousUserId || previousUserId !== user.id) {
-        clearApprovalQueueEntries();
+        clearContinuousApprovalState();
       }
       const cleanupTasks: Promise<void>[] = [clearOtherUsersPendingAttachments(user.id)];
       if (previousUserId && previousUserId !== user.id) {

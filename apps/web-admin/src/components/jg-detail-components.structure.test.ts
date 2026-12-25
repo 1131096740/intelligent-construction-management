@@ -28,7 +28,9 @@ describe("Jg detail component compatibility layer", () => {
     expect(source("ApprovalTimeline")).toContain("approval-timeline");
     expect(source("JgAttachmentPanel")).toContain("EvidenceFileCards");
     expect(source("JgDetailTabs")).toContain("position: sticky");
-    expect(source("JgDetailTabs")).toContain("top: var(--jg-layout-header-height);");
+    expect(source("JgDetailTabs")).toContain(
+      "top: calc(var(--jg-layout-header-height) + var(--jg-layout-continuous-bar-offset));"
+    );
     expect(source("JgDetailTabs")).toContain("z-index: var(--jg-z-summary-bar);");
     expect(source("JgDetailTabs")).toContain("top: 0;");
     expect(source("JgDetailTabs")).toContain("overflow-x: auto");

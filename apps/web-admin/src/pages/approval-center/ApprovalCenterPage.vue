@@ -35,20 +35,13 @@
           v-if="showContinuousApprovalControls"
           class="continuous-approval-controls"
         >
-          <label class="continuous-approval-toggle">
-            <span>连续审批</span>
-            <t-switch
-              v-model="continuousApprovalMode"
-              size="small"
-            />
-          </label>
           <t-button
-            v-if="actionablePendingRows.length"
             theme="primary"
             size="medium"
+            data-testid="start-continuous-approval-btn"
             @click="startContinuousApproval"
           >
-            开始连续审批（{{ actionablePendingRows.length }}）
+            {{ continuousApprovalButtonLabel }}
           </t-button>
         </div>
         <span
@@ -371,10 +364,9 @@
                   v-if="row.targetPath"
                   class="jg-mono-code approval-code-link"
                   :to="resolveRowTarget(row)"
-                  :new-tab="resolveRowNewTab(row)"
+                  :new-tab="true"
                   size="small"
                   :label="row.businessCode"
-                  @click="handleRowLinkClick(row)"
                 />
                 <span
                   v-else
@@ -436,11 +428,10 @@
                   <JgBusinessRecordLink
                     v-if="row.targetPath"
                     :to="resolveRowTarget(row)"
-                    :new-tab="resolveRowNewTab(row)"
+                    :new-tab="true"
                     :theme="row.canHandle ? 'primary' : 'default'"
                     size="small"
                     label="查看原单"
-                    @click="handleRowLinkClick(row)"
                   />
                   <t-button
                     variant="text"
@@ -535,12 +526,11 @@
                   <JgBusinessRecordLink
                     v-if="row.targetPath"
                     :to="resolveRowTarget(row)"
-                    :new-tab="resolveRowNewTab(row)"
+                    :new-tab="true"
                     appearance="mobile-primary"
                     :theme="row.canHandle ? 'primary' : 'default'"
                     size="small"
                     label="查看原单"
-                    @click="handleRowLinkClick(row)"
                   />
                   <t-button
                     variant="outline"
@@ -726,6 +716,7 @@ import {
 } from "../../api/approval-progress.api";
 import {
   fetchWorkItems,
+  type WorkItemReadModel,
   type WorkItemsReadModel
 } from "../../api/core-flow-read.api";
 import type { PersonalTableSort } from "../../app/personal-table-preferences";
@@ -753,10 +744,7 @@ import {
 } from "../../components/jg-ledger-table.config";
 import JgPageHeader from "../../components/JgPageHeader.vue";
 import {
-  appendApprovalQueueQuery,
-  readContinuousApprovalPreference,
-  saveApprovalQueueEntries,
-  saveContinuousApprovalPreference
+  isEligibleForContinuousApproval
 } from "../../lib/approval-queue";
 import {
   createReturnFocusRefreshController,
@@ -764,6 +752,7 @@ import {
 } from "../../lib/new-tab-navigation";
 import { useUrlQuerySync } from "../../lib/url-query-sync";
 import { useUrlTableQuery } from "../../lib/use-url-table-query";
+import { useContinuousApprovalStore } from "../../stores/continuous-approval.store";
 import { useWorkItemsStore } from "../../stores/work-items.store";
 import { broadcastWorkItemsMutated, installWorkItemsSync } from "../../app/work-item-sync";
 import {
@@ -806,11 +795,7 @@ const route = useRoute();
 const router = useRouter();
 const auth = useAuthStore();
 const workItemsStore = useWorkItemsStore();
-
-const continuousApprovalMode = ref(readContinuousApprovalPreference());
-watch(continuousApprovalMode, (enabled) => {
-  saveContinuousApprovalPreference(enabled);
-});
+const continuousApproval = useContinuousApprovalStore();
 
 const reviewId = computed(() =>
   typeof route.query.review === "string" && route.query.review ? route.query.review : undefined
@@ -1082,7 +1067,7 @@ const pendingApprovalTotal = computed(
   () => approvalCenterTabCount(workItems.value, "pendingApproval") ?? 0
 );
 const showContinuousApprovalControls = computed(
-  () => activeView.value === "pendingApproval" && pendingApprovalTotal.value > 0
+  () => activeView.value === "pendingApproval" && actionablePendingRows.value.length > 0
 );
 const activeOverdueCount = computed(
   () => activeRawRows.value.filter((row) => row.overdue).length
@@ -1162,50 +1147,40 @@ watch(
 
 const actionablePendingRows = computed(() =>
   activeView.value === "pendingApproval"
-    ? filteredRows.value.filter((row) => row.canHandle && Boolean(row.targetPath))
+    ? filteredRows.value.filter(
+        (row) => Boolean(row.workItem) && isEligibleForContinuousApproval(row.workItem)
+      )
     : []
 );
 
-function rememberApprovalQueue() {
-  if (!actionablePendingRows.value.length) return;
-  saveApprovalQueueEntries(
-    actionablePendingRows.value.map((row) => ({
-      id: row.id,
-      title: row.summary || row.title,
-      targetPath: row.targetPath ?? "",
-      amountText: row.amountText === "—" ? "" : row.amountText
-    })),
-    auth.user?.id
-  );
-}
+const continuousApprovalButtonLabel = computed(() =>
+  hasAnyFilter.value
+    ? `开始连续审批（当前筛选 ${actionablePendingRows.value.length} 条）`
+    : `开始连续审批（${actionablePendingRows.value.length}）`
+);
+
+const continuousApprovalFilterSummary = computed(() => {
+  if (!hasAnyFilter.value) return "";
+  const parts = activeFilterChips.value.map((chip) => `${chip.label}：${chip.valueLabel}`);
+  return parts.length ? `当前筛选（${parts.join(" · ")}）` : "当前筛选";
+});
 
 function resolveRowTarget(row: ApprovalCenterRow) {
-  const target = row.targetPath ?? "";
-  if (activeView.value === "pendingApproval" && continuousApprovalMode.value && row.canHandle && target) {
-    return appendApprovalQueueQuery(target);
-  }
-  return target;
-}
-
-function resolveRowNewTab(row: ApprovalCenterRow): boolean {
-  if (activeView.value === "pendingApproval" && continuousApprovalMode.value && row.canHandle) {
-    return false;
-  }
-  return true;
-}
-
-function handleRowLinkClick(row: ApprovalCenterRow) {
-  if (activeView.value === "pendingApproval" && row.canHandle) {
-    rememberApprovalQueue();
-  }
+  return row.targetPath ?? "";
 }
 
 function startContinuousApproval() {
-  const first = actionablePendingRows.value[0];
-  if (!first?.targetPath) return;
-  continuousApprovalMode.value = true;
-  rememberApprovalQueue();
-  void router.push(appendApprovalQueueQuery(first.targetPath));
+  const items = actionablePendingRows.value
+    .map((row) => row.workItem)
+    .filter((item): item is WorkItemReadModel => Boolean(item));
+  const userId = auth.user?.id;
+  if (!items.length || !userId) return;
+  void continuousApproval.startBatch({
+    items,
+    userId,
+    filterSummary: continuousApprovalFilterSummary.value,
+    router
+  });
 }
 
 const filterOptions = computed(() => approvalCenterRowFilterOptions(activeRawRows.value));
@@ -1633,14 +1608,6 @@ p {
   gap: var(--jg-space-sm);
 }
 
-.continuous-approval-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--jg-space-xs);
-  color: var(--jg-color-text-secondary);
-  font-size: var(--jg-font-size-meta);
-}
-
 .filter-count,
 .approval-table-summary {
   font-size: var(--jg-font-size-meta);
@@ -1873,7 +1840,6 @@ p {
     padding: var(--jg-space-sm);
   }
 
-  .continuous-approval-toggle,
   .continuous-approval-controls :deep(.t-button),
   .approval-mobile-card__actions :deep(.t-button),
   .approval-mobile-card__actions :deep(.jg-business-link) {
@@ -1891,7 +1857,6 @@ p {
     padding: var(--jg-space-sm);
   }
 
-  .continuous-approval-toggle,
   .continuous-approval-controls :deep(.t-button),
   .approval-mobile-card__actions :deep(.t-button),
   .approval-mobile-card__actions :deep(.jg-business-link) {

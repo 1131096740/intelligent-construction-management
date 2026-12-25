@@ -2374,6 +2374,8 @@ export interface WorkItemReadModel {
   businessId?: string;
   amountText: string;
   currentNode: string;
+  dutyStepKey?: string;
+  nodeIndex?: number;
   currentHandlerNames?: string[];
   currentHandlerMode?: PendingHandlerMode;
   currentHandlerSubtitle?: string | null;

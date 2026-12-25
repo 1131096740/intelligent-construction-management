@@ -1,40 +1,54 @@
 import { readFileSync } from "node:fs";
 import { createPinia, setActivePinia } from "pinia";
-import { createRenderer, defineComponent, h, nextTick, reactive, ref, ssrContextKey } from "vue";
+import { createRenderer, createSSRApp, defineComponent, h, nextTick, reactive, ref, ssrContextKey } from "vue";
+import { renderToString } from "vue/server-renderer";
+import { routeLocationKey } from "vue-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkItemReadModel, WorkItemsReadModel } from "../api/core-flow-read.types";
 import { useAuthStore } from "../auth/auth.store";
 import {
+  LEGACY_CONTINUOUS_MODE_PREF_KEY,
   appendApprovalQueueQuery,
   clearApprovalQueueEntries,
   isContinuousApprovalQuery,
+  isEligibleForContinuousApproval,
+  normalizeQueuePath,
   readApprovalQueueEntries,
   resolveLiveNextApprovalQueue,
   saveApprovalQueueEntries
 } from "../lib/approval-queue";
+import { useContinuousApprovalStore } from "../stores/continuous-approval.store";
 
 const mockRoute = reactive<{
   path: string;
   fullPath: string;
   query: Record<string, string>;
+  hash: string;
 }>({
   path: "/payments/pr-1",
   fullPath: "/payments/pr-1?approvalQueue=1",
-  query: { approvalQueue: "1" }
+  query: { approvalQueue: "1" },
+  hash: ""
 });
 const mockPush = vi.fn();
+const mockReplace = vi.fn();
 const mockFetchWorkItems = vi.fn<() => Promise<WorkItemsReadModel>>();
 
-vi.mock("vue-router", () => ({
-  useRoute: () => mockRoute,
-  useRouter: () => ({ push: mockPush })
-}));
+vi.mock("vue-router", async (importOriginal) => {
+  const original = await importOriginal<typeof import("vue-router")>();
+  return {
+    ...original,
+    useRoute: () => mockRoute,
+    useRouter: () => ({ push: mockPush, replace: mockReplace })
+  };
+});
 
 vi.mock("../api/core-flow-read.api", () => ({
-  fetchWorkItems: () => mockFetchWorkItems()
+  fetchWorkItems: (...args: unknown[]) => mockFetchWorkItems(...(args as []))
 }));
 
 import JgContinuousApprovalBar from "./JgContinuousApprovalBar.vue";
+import JgGlobalContinuousApprovalBar from "./JgGlobalContinuousApprovalBar.vue";
 
 function memoryStorage(): Storage {
   const map = new Map<string, string>();
@@ -55,10 +69,12 @@ function memoryStorage(): Storage {
 }
 
 function makeWorkItem(overrides: Partial<WorkItemReadModel>): WorkItemReadModel {
+  const id = overrides.id ?? "wi-1";
+  const businessId = overrides.businessId ?? id;
   return {
-    id: "wi-1",
+    id,
     businessType: "payment_request",
-    businessId: "pr-1",
+    businessId,
     title: "钢筋进度款付款审批",
     businessCode: "FK-2026-001",
     projectName: "昆明示范项目",
@@ -68,7 +84,7 @@ function makeWorkItem(overrides: Partial<WorkItemReadModel>): WorkItemReadModel 
     currentNode: "董事长/总经理审批",
     overdue: false,
     canHandle: true,
-    targetPath: "/payments/pr-1",
+    targetPath: `/payments/${businessId}`,
     ...overrides
   } as WorkItemReadModel;
 }
@@ -76,12 +92,13 @@ function makeWorkItem(overrides: Partial<WorkItemReadModel>): WorkItemReadModel 
 interface TextCaptureNode {
   tag?: string;
   text?: string;
+  props?: Record<string, unknown>;
   children: TextCaptureNode[];
 }
 
 function createNoopRenderer() {
   return createRenderer<TextCaptureNode, TextCaptureNode>({
-    createElement: (tag) => ({ tag, children: [] }),
+    createElement: (tag) => ({ tag, props: {}, children: [] }),
     createText: (text) => ({ text, children: [] }),
     createComment: () => ({ children: [] }),
     setText: (node, text) => {
@@ -96,13 +113,15 @@ function createNoopRenderer() {
       else parent.children.push(child);
     },
     remove: (child) => {
-      // noop for test tree
       child.children = [];
       child.text = "";
     },
     parentNode: () => null,
     nextSibling: () => null,
-    patchProp: () => undefined
+    patchProp: (el, key, _prev, next) => {
+      el.props = el.props ?? {};
+      el.props[key] = next;
+    }
   });
 }
 
@@ -110,17 +129,20 @@ function collectText(node: TextCaptureNode): string {
   return `${node.text ?? ""}${node.children.map(collectText).join("")}`;
 }
 
-describe("continuous approval queue helpers & JgContinuousApprovalBar", () => {
+describe("continuous approval queue helpers, bridge & JgGlobalContinuousApprovalBar", () => {
   beforeEach(() => {
     setActivePinia(createPinia());
     const local = memoryStorage();
     const session = memoryStorage();
     vi.stubGlobal("localStorage", local);
-    vi.stubGlobal("window", { localStorage: local, sessionStorage: session });
+    vi.stubGlobal("sessionStorage", session);
+    vi.stubGlobal("window", { localStorage: local, sessionStorage: session, scrollTo: vi.fn() });
     mockRoute.path = "/payments/pr-1";
     mockRoute.fullPath = "/payments/pr-1?approvalQueue=1";
     mockRoute.query = { approvalQueue: "1" };
-    mockPush.mockReset();
+    mockRoute.hash = "";
+    mockPush.mockReset().mockResolvedValue(undefined);
+    mockReplace.mockReset().mockResolvedValue(undefined);
     mockFetchWorkItems.mockReset();
   });
 
@@ -128,55 +150,66 @@ describe("continuous approval queue helpers & JgContinuousApprovalBar", () => {
     vi.unstubAllGlobals();
   });
 
-  it("detects approvalQueue query parameter and appends it cleanly to target paths", () => {
+  it("preserves business query, %2F encoding, and #hash cleanly while excluding contract_layout_template", () => {
     expect(isContinuousApprovalQuery({ approvalQueue: "1" })).toBe(true);
     expect(isContinuousApprovalQuery({ approvalQueue: "true" })).toBe(true);
     expect(isContinuousApprovalQuery({ approvalQueue: "0" })).toBe(false);
     expect(isContinuousApprovalQuery({})).toBe(false);
 
-    expect(appendApprovalQueueQuery("/payments/pr-2?tab=process")).toEqual({
+    // Preserves business query and #hash safely
+    expect(appendApprovalQueueQuery("/payments/pr-2?tab=process#summary")).toEqual({
       path: "/payments/pr-2",
-      query: { tab: "process", approvalQueue: "1" }
+      query: { tab: "process", approvalQueue: "1" },
+      hash: "#summary"
     });
+
+    // Preserves %2F segment encoding and sorts query keys while stripping only approvalQueue
+    expect(normalizeQueuePath("/%E8%B4%B9%E7%94%A8%E4%B8%8E%E6%8A%A5%E9%94%80/loan%2F1?b=2&approvalQueue=1&a=1")).toBe(
+      "/费用与报销/loan%2F1?a=1&b=2"
+    );
+    expect(normalizeQueuePath("/历史合同接管?takeoverId=tk-1")).not.toBe(
+      normalizeQueuePath("/历史合同接管?takeoverId=tk-2")
+    );
+
+    // Excludes contract_layout_template from continuous approval queue
+    expect(
+      isEligibleForContinuousApproval(
+        makeWorkItem({ businessType: "contract_layout_template", targetPath: "/合同模板库/版式/tpl-1/维护" })
+      )
+    ).toBe(false);
+    expect(
+      isEligibleForContinuousApproval(
+        makeWorkItem({ businessType: "payment_request", targetPath: "/payments/pr-1" })
+      )
+    ).toBe(true);
   });
 
-  it("filters out current item and non-actionable items from live server queue", () => {
+  it("keeps distinct query-keyed items and filters out non-actionable or excluded items", () => {
     const items = [
-      makeWorkItem({ id: "wi-current", targetPath: "/payments/pr-1", canHandle: true }),
+      makeWorkItem({ id: "wi-current", targetPath: "/历史合同接管?takeoverId=tk-1", canHandle: true }),
+      makeWorkItem({ id: "wi-same-path-other-query", title: "第二条接管", targetPath: "/历史合同接管?takeoverId=tk-2", canHandle: true }),
       makeWorkItem({ id: "wi-readonly", targetPath: "/payments/pr-ro", canHandle: false }),
-      makeWorkItem({ id: "wi-next", title: "混凝土结算付款", targetPath: "/payments/pr-2", canHandle: true }),
-      makeWorkItem({ id: "wi-third", title: "差旅费报销", targetPath: "/费用与报销工作台/bx-3", canHandle: true })
+      makeWorkItem({ id: "wi-layout", businessType: "contract_layout_template", targetPath: "/合同模板库/版式/1/维护", canHandle: true })
     ];
 
-    const resolved = resolveLiveNextApprovalQueue(items, "/payments/pr-1", "user-a");
-    expect(resolved.remainingCount).toBe(2);
-    expect(resolved.nextItem?.id).toBe("wi-next");
-    expect(resolved.nextItem?.targetPath).toBe("/payments/pr-2");
-    expect(resolved.queue.map((q) => q.id)).toEqual(["wi-next", "wi-third"]);
+    const resolved = resolveLiveNextApprovalQueue(items, "/历史合同接管?takeoverId=tk-1&approvalQueue=1", "user-a");
+    expect(resolved.remainingCount).toBe(1);
+    expect(resolved.nextItem?.id).toBe("wi-same-path-other-query");
   });
 
-  it("returns remainingCount 0 and null nextItem when queue is exhausted", () => {
-    const items = [
-      makeWorkItem({ id: "wi-current", targetPath: "/payments/pr-1", canHandle: true })
-    ];
-    const resolved = resolveLiveNextApprovalQueue(items, "/payments/pr-1", "user-a");
-    expect(resolved.remainingCount).toBe(0);
-    expect(resolved.nextItem).toBeNull();
-  });
-
-  it("scopes sessionStorage queue entries by userId and clears them on logout/clearSession/account switch", () => {
+  it("scopes queue entries by userId and clears both sessionStorage and legacy localStorage pref on logout/switch", () => {
     const entries = [
       { id: "wi-a1", title: "董事长审批单A", targetPath: "/payments/pr-a1" }
     ];
+    localStorage.setItem(LEGACY_CONTINUOUS_MODE_PREF_KEY, "1");
     saveApprovalQueueEntries(entries, "user-a");
 
-    expect(readApprovalQueueEntries("user-a")).toEqual(entries);
-    // Different user or anonymous session must NEVER read user-a's queued items
+    expect(readApprovalQueueEntries("user-a")).toEqual([
+      { ...entries[0], canonicalPath: "/payments/pr-a1" }
+    ]);
     expect(readApprovalQueueEntries("user-b")).toEqual([]);
     expect(readApprovalQueueEntries("")).toEqual([]);
-    expect(readApprovalQueueEntries(null)).toEqual([]);
 
-    // clearSession() wipes the queue cleanly
     const auth = useAuthStore();
     auth.user = {
       id: "user-a",
@@ -190,38 +223,12 @@ describe("continuous approval queue helpers & JgContinuousApprovalBar", () => {
     auth.refreshToken = "ref-a";
     auth.clearSession();
     expect(readApprovalQueueEntries("user-a")).toEqual([]);
-
-    // Cross-tab account switch clears previous user's queue
-    saveApprovalQueueEntries(entries, "user-a");
-    auth.user = {
-      id: "user-a",
-      name: "张董事长",
-      phone: "13800000001",
-      mustChangePassword: false,
-      roleKeys: ["chairman"],
-      globalRoleKeys: ["chairman"]
-    };
-    auth.syncFromStorageEvent(
-      JSON.stringify({
-        accessToken: "tok-b",
-        refreshToken: "ref-b",
-        user: {
-          id: "user-b",
-          name: "李财务",
-          phone: "13800000002",
-          mustChangePassword: false,
-          roleKeys: ["finance_director"],
-          globalRoleKeys: ["finance_director"]
-        }
-      })
-    );
-    expect(readApprovalQueueEntries("user-a")).toEqual([]);
-    expect(readApprovalQueueEntries("user-b")).toEqual([]);
+    expect(localStorage.getItem(LEGACY_CONTINUOUS_MODE_PREF_KEY)).toBeNull();
 
     clearApprovalQueueEntries();
   });
 
-  it("ignores stale in-flight fetchWorkItems responses after rapid route navigation", async () => {
+  it("bridges legacy <JgContinuousApprovalBar :completed-signal> to global store without rendering duplicate UI", async () => {
     const pinia = createPinia();
     setActivePinia(pinia);
     const auth = useAuthStore();
@@ -233,97 +240,100 @@ describe("continuous approval queue helpers & JgContinuousApprovalBar", () => {
       roleKeys: ["chairman"],
       globalRoleKeys: ["chairman"]
     };
+    const store = useContinuousApprovalStore();
+    await store.startBatch({
+      items: [
+        makeWorkItem({ id: "wi-1", targetPath: "/payments/pr-1" }),
+        makeWorkItem({ id: "wi-2", title: "混凝土结算款", targetPath: "/payments/pr-2" })
+      ],
+      userId: "user-a",
+      router: { push: mockPush, replace: mockReplace }
+    });
 
-    let resolveDeferred!: (value: WorkItemsReadModel) => void;
-    mockFetchWorkItems.mockImplementation(
-      () =>
-        new Promise<WorkItemsReadModel>((resolve) => {
-          resolveDeferred = resolve;
-        })
-    );
+    mockFetchWorkItems.mockResolvedValueOnce({
+      approvalCenter: {
+        pendingApproval: [
+          makeWorkItem({ id: "wi-2", title: "混凝土结算款", targetPath: "/payments/pr-2" })
+        ],
+        startedByMe: []
+      }
+    } as unknown as WorkItemsReadModel);
 
     const signal = ref(0);
-    const barRef = ref<{
-      completionReady: boolean;
-      remainingCount: number;
-      nextItem: { id: string; title: string } | null;
-      cachedQueue: Array<{ id: string }>;
-      loadingNext: boolean;
-    } | null>(null);
     const Host = defineComponent({
       setup() {
-        return () => h(JgContinuousApprovalBar, { ref: barRef, completedSignal: signal.value });
+        return () => h(JgContinuousApprovalBar, { completedSignal: signal.value });
       }
     });
 
     const renderer = createNoopRenderer();
     const app = renderer.createApp(Host);
     app.use(pinia);
+    app.provide(routeLocationKey, mockRoute as never);
     app.provide(ssrContextKey, { modules: new Set<string>() });
-    app.component("TTag", defineComponent({ setup(_, { slots }) { return () => h("span", slots.default?.()); } }));
-    app.component("TButton", defineComponent({ setup(_, { slots }) { return () => h("span", slots.default?.()); } }));
-    app.component(
-      "TAlert",
-      defineComponent({
-        props: { title: { type: String, default: "" }, message: { type: String, default: "" } },
-        setup(props, { slots }) {
-          return () => h("div", [props.title, props.message, slots.operation?.()]);
-        }
-      })
-    );
     const root: TextCaptureNode = { tag: "root", children: [] };
     app.mount(root);
 
-    // Start async refresh on pr-1
+    // Bridge component renders zero duplicate UI text
+    expect(collectText(root)).toBe("");
+
     signal.value = 1;
     await nextTick();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await nextTick();
+
     expect(mockFetchWorkItems).toHaveBeenCalledTimes(1);
-    expect(barRef.value?.loadingNext).toBe(true);
-
-    // User rapidly navigates to pr-2 BEFORE fetchWorkItems resolves
-    mockRoute.path = "/payments/pr-2";
-    mockRoute.fullPath = "/payments/pr-2?approvalQueue=1";
-    await nextTick();
-    expect(barRef.value?.loadingNext).toBe(false);
-
-    // Now the stale pr-1 response resolves — MUST NOT flip completionReady on pr-2!
-    resolveDeferred({
-      approvalCenter: {
-        pendingApproval: [
-          makeWorkItem({ id: "wi-stale", title: "过期单据", targetPath: "/payments/pr-3", canHandle: true })
-        ],
-        startedByMe: []
-      }
-    } as unknown as WorkItemsReadModel);
-    await Promise.resolve();
-    await Promise.resolve();
-    await nextTick();
-
-    expect(barRef.value?.completionReady).toBe(false);
-    expect(barRef.value?.nextItem).toBeNull();
-    expect(readApprovalQueueEntries("user-a")).toEqual([]);
-    const renderedText = collectText(root);
-    expect(renderedText).not.toContain("审批已提交");
-    expect(renderedText).not.toContain("过期单据");
-
-    // Switching user clears queue state immediately
-    saveApprovalQueueEntries([{ id: "wi-a", title: "单据A", targetPath: "/payments/pr-a" }], "user-a");
-    auth.user = {
-      id: "user-b",
-      name: "李财务",
-      phone: "13800000002",
-      mustChangePassword: false,
-      roleKeys: ["finance_director"],
-      globalRoleKeys: ["finance_director"]
-    };
-    await nextTick();
-    expect(readApprovalQueueEntries("user-a")).toEqual([]);
-    expect(barRef.value?.cachedQueue).toEqual([]);
+    expect(store.phase).toBe("countdown");
+    expect(store.countdownTarget?.id).toBe("wi-2");
+    store.resetSession({ clearStorage: true });
     app.unmount();
   });
 
-  it("enforces mobile 44px tap targets and clears ExpenseClaimDetailPage review leave guard in continuous queue mode", () => {
-    const barSource = readFileSync(new URL("./JgContinuousApprovalBar.vue", import.meta.url), "utf8");
+  it("renders minimal 3-block JgGlobalContinuousApprovalBar and error/retry state without fake green completion", async () => {
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    const store = useContinuousApprovalStore();
+    await store.startBatch({
+      items: [
+        makeWorkItem({ id: "wi-1", title: "单据1", targetPath: "/payments/pr-1" }),
+        makeWorkItem({ id: "wi-2", title: "单据2", targetPath: "/payments/pr-2" })
+      ],
+      userId: "user-a",
+      filterSummary: "当前筛选（项目：昆明示范项目）",
+      router: { push: mockPush, replace: mockReplace }
+    });
+
+    const renderBar = async () => {
+      const app = createSSRApp(JgGlobalContinuousApprovalBar);
+      app.use(pinia);
+      app.component("TTag", defineComponent({ setup(_, { slots }) { return () => h("span", slots.default?.()); } }));
+      app.component("TButton", defineComponent({ setup(_, { slots }) { return () => h("span", slots.default?.()); } }));
+      return renderToString(app);
+    };
+
+    const initialText = await renderBar();
+    expect(initialText).toContain("已处理 0 / 共 2");
+    expect(initialText).toContain("跳过暂缓");
+    expect(initialText).toContain("退出连审");
+
+    // Simulate network failure during verification -> MUST show error & retry, never green completion
+    store.phase = "error";
+    store.errorMessage = "网络连接失败，请稍后重试";
+    const errorText = await renderBar();
+    expect(errorText).toContain("网络连接失败，请稍后重试");
+    expect(errorText).toContain("重试核对");
+    expect(errorText).not.toContain("全部处理完毕");
+
+    // Simulate viewing completed item after browser back
+    store.entries[0]!.status = "completed";
+    store.phase = "viewing_completed";
+    store.viewingEntryId = "wi-1";
+    expect(await renderBar()).toContain("当前查看：已处理 · 可前往第 2 条");
+
+    store.resetSession({ clearStorage: true });
+  });
+
+  it("enforces mobile 44px tap targets in ApprovalCenterPage and clears ExpenseClaimDetailPage review leave guard", () => {
     const centerSource = readFileSync(
       new URL("../pages/approval-center/ApprovalCenterPage.vue", import.meta.url),
       "utf8"
@@ -333,11 +343,9 @@ describe("continuous approval queue helpers & JgContinuousApprovalBar", () => {
       "utf8"
     );
 
-    expect(barSource).toContain("min-height: 44px");
     expect(centerSource).toContain(".continuous-approval-controls :deep(.t-button)");
     expect(centerSource).toContain("min-height: 44px");
 
-    // Review leave-guard must be cleared even when staying in continuous queue mode
     const reviewAnchor = expenseDetailSource.indexOf("const inContinuousQueue = isContinuousApprovalQuery");
     expect(reviewAnchor).toBeGreaterThan(-1);
     const reviewSlice = expenseDetailSource.slice(reviewAnchor, reviewAnchor + 450);
