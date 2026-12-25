@@ -10,15 +10,33 @@ import { constants } from "node:fs";
 import { access, lstat, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { chromium, type Browser, type BrowserContext } from "playwright-core";
+import {
+  findSharedChromiumExecutable,
+  launchCdpChromium,
+  type SharedChromiumBrowser,
+  type SharedChromiumContext,
+  type SharedChromiumContextOptions,
+  type SharedChromiumPage,
+  type SharedChromiumPdfMargin,
+  type SharedChromiumPdfOptions,
+  type SharedChromiumRoute,
+  type SharedChromiumRouteHandler,
+  type SharedChromiumSetContentOptions
+} from "./cdp-chromium-client";
 import { ConcurrencyGate, parsePositiveIntEnv } from "../common/concurrency-gate";
 
-const SYSTEM_CHROMIUM = [
-  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-  "/usr/bin/chromium",
-  "/usr/bin/chromium-browser",
-  "/usr/bin/google-chrome"
-];
+export {
+  findSharedChromiumExecutable,
+  type SharedChromiumBrowser,
+  type SharedChromiumContext,
+  type SharedChromiumContextOptions,
+  type SharedChromiumPage,
+  type SharedChromiumPdfMargin,
+  type SharedChromiumPdfOptions,
+  type SharedChromiumRoute,
+  type SharedChromiumRouteHandler,
+  type SharedChromiumSetContentOptions
+};
 
 const BUNDLED_FONTS_DIR = resolve(__dirname, "../../assets/fonts");
 const STALE_CHROMIUM_TMP_PATTERN = /^(?:org\.chromium\.|playwright_chromiumdev_profile-)/u;
@@ -54,24 +72,6 @@ export function resolveChromiumRenderTimeoutMs(
   });
 }
 
-export async function findSharedChromiumExecutable(): Promise<string | null> {
-  const candidates = [
-    process.env.CHROME_EXECUTABLE_PATH?.trim(),
-    chromium.executablePath(),
-    ...SYSTEM_CHROMIUM
-  ];
-  for (const candidate of candidates) {
-    if (!candidate) continue;
-    try {
-      await access(candidate, constants.X_OK);
-      return candidate;
-    } catch {
-      // Continue to the next installed executable.
-    }
-  }
-  return null;
-}
-
 export interface SharedChromiumLauncher {
   findExecutable(): Promise<string | null>;
   launch(options: {
@@ -79,12 +79,12 @@ export interface SharedChromiumLauncher {
     timeout: number;
     args: string[];
     env?: Record<string, string>;
-  }): Promise<Browser>;
+  }): Promise<SharedChromiumBrowser>;
 }
 
 const defaultChromiumLauncher: SharedChromiumLauncher = {
   findExecutable: findSharedChromiumExecutable,
-  launch: (options) => chromium.launch(options)
+  launch: (options) => launchCdpChromium(options)
 };
 
 export interface SharedChromiumPoolOptions {
@@ -212,8 +212,8 @@ export class SharedChromiumPool {
   private readonly launchTimeoutMs: number;
   private readonly cleanupStaleTempOnLifecycle: boolean;
 
-  private browser: Browser | undefined;
-  private launchPromise: Promise<Browser> | undefined;
+  private browser: SharedChromiumBrowser | undefined;
+  private launchPromise: Promise<SharedChromiumBrowser> | undefined;
   private idleTimer: NodeJS.Timeout | undefined;
   private fontconfigTempPath: string | null = null;
   private staleTmpCleanedOnce = false;
@@ -278,7 +278,7 @@ export class SharedChromiumPool {
    * Automatically recycles crashed or aged browsers and resets the idle reaper timer.
    */
   async withContext<T>(
-    run: (context: BrowserContext) => Promise<T>,
+    run: (context: SharedChromiumContext) => Promise<T>,
     options: { unavailableMessage?: string; signal?: AbortSignal } = {}
   ): Promise<T> {
     if (this.closing) {
@@ -296,7 +296,7 @@ export class SharedChromiumPool {
 
       this.clearIdleTimer();
       this.activeRenders += 1;
-      let context: BrowserContext | undefined;
+      let context: SharedChromiumContext | undefined;
       let shouldRecycleAfter = false;
       let crashed = false;
 
@@ -329,7 +329,7 @@ export class SharedChromiumPool {
     }, { signal: options.signal });
   }
 
-  private async ensureBrowser(unavailableMessage?: string): Promise<Browser> {
+  private async ensureBrowser(unavailableMessage?: string): Promise<SharedChromiumBrowser> {
     if (this.browser?.isConnected()) {
       return this.browser;
     }

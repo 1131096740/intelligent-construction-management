@@ -1,7 +1,6 @@
 import { PDFDocument } from "pdf-lib";
-import type { BrowserContext } from "playwright-core";
 import { renderExpenseClaimApprovalForm } from "../expense-claim/expense-claim-approval-form-renderer";
-import { sharedChromiumPool } from "../pdf/shared-chromium.service";
+import { sharedChromiumPool, type SharedChromiumContext } from "../pdf/shared-chromium.service";
 import { renderSpotProcurementApprovalForm } from "../spot-procurement/spot-procurement-form-renderer";
 import { closeApprovalPdfBrowser, renderApprovalFormV3Pdf } from "./approval-pdf-html-renderer";
 import { detectUnexpectedEnglishTokens } from "./approval-pdf-labels";
@@ -364,7 +363,7 @@ describe("Approval PDF V3.1 formal凭证版式、A4/A5纸张约束与零英文�
             pdf: jest.fn().mockResolvedValue(baseBytes),
             close: jest.fn().mockResolvedValue(undefined)
           })
-        } as unknown as BrowserContext)
+        } as unknown as SharedChromiumContext)
       );
 
     const doc = buildV3DocumentFromRenderInput({
