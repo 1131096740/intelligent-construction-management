@@ -1,6 +1,7 @@
 <template>
   <t-dialog
     :visible="visible"
+    attach="body"
     :header="dialogHeader"
     placement="center"
     :z-index="2700"

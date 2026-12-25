@@ -452,6 +452,7 @@
     </SensitiveActionDialog>
 
     <t-dialog
+      attach="body"
       v-model:visible="switchConfirmVisible"
       :header="switchConfirmMode === 'project' ? '确认跨项目切换' : '确认切换关联合同'"
       :confirm-btn="{

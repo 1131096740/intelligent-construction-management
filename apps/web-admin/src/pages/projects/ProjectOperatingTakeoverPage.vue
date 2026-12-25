@@ -539,6 +539,7 @@
   </section>
 
   <t-dialog
+    attach="body"
     v-model:visible="draftDialogVisible"
     :header="draftRowIndex === null ? '新增页面业务行' : '编辑页面业务行'"
     width="min(720px, 94vw)"
@@ -577,6 +578,7 @@
   </t-dialog>
 
   <t-dialog
+    attach="body"
     v-model:visible="rowEditDialogVisible"
     header="编辑接管批次行"
     width="min(720px, 94vw)"
@@ -617,6 +619,7 @@
   </t-dialog>
 
   <t-dialog
+    attach="body"
     v-model:visible="confirmationDialogVisible"
     header="确认专业复核"
     :confirm-btn="{ content: '确认提交', loading: actionSubmitting }"
@@ -640,6 +643,7 @@
   </t-dialog>
 
   <t-dialog
+    attach="body"
     v-model:visible="activationDialogVisible"
     header="确认激活历史经营接管"
     :confirm-btn="{ content: '确认激活', loading: actionSubmitting }"

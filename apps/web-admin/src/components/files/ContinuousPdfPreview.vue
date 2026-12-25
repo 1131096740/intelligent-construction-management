@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { PDFDocumentLoadingTask, PDFDocumentProxy, RenderTask } from "pdfjs-dist/legacy/build/pdf.mjs";
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import JgNavIcon from "../JgNavIcon.vue";
 import { openBlobInNewTab } from "../../lib/new-tab-navigation";
 import {
@@ -46,6 +46,7 @@ const props = withDefaults(defineProps<{
   downloadLabel?: string;
   downloading?: boolean;
   showOpenInNewTab?: boolean;
+  fullscreen?: boolean;
 }>(), {
   blob: null,
   contextLabel: "PDF 文档",
@@ -53,7 +54,8 @@ const props = withDefaults(defineProps<{
   allowDownload: false,
   downloadLabel: "下载",
   downloading: false,
-  showOpenInNewTab: true
+  showOpenInNewTab: true,
+  fullscreen: false
 });
 
 const emit = defineEmits<{
@@ -96,6 +98,8 @@ let pageWrapMap = new Map<number, HTMLDivElement>();
 let resizeTimer: ReturnType<typeof setTimeout> | undefined;
 let lastRenderedWidth = 0;
 
+const injectedFullscreen = inject<boolean>("jg-pdf-preview-fullscreen", false);
+const isFullscreen = computed(() => props.fullscreen || injectedFullscreen);
 const previewLabel = computed(() => props.contextLabel.trim() || "PDF 文档");
 const pageNumbers = computed(() =>
   Array.from({ length: pageCount.value }, (_, index) => index + 1)
@@ -636,9 +640,11 @@ onBeforeUnmount(() => {
     class="jg-continuous-pdf"
     :class="{
       'jg-continuous-pdf--scrollable': displayMode === 'scrollable-reader',
-      'jg-continuous-pdf--expanded': displayMode === 'inline-all'
+      'jg-continuous-pdf--expanded': displayMode === 'inline-all',
+      'jg-continuous-pdf--fullscreen': isFullscreen
     }"
     :data-pdf-mode="displayMode"
+    :data-pdf-fullscreen="isFullscreen ? 'true' : undefined"
     :data-page-count="pageCount"
     :aria-label="`${previewLabel} 在线预览`"
   >
@@ -823,6 +829,19 @@ onBeforeUnmount(() => {
   min-width: 0;
 }
 
+.jg-continuous-pdf--fullscreen {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.jg-continuous-pdf--fullscreen .jg-continuous-pdf__toolbar,
+.jg-continuous-pdf--fullscreen .jg-continuous-pdf__status,
+.jg-continuous-pdf--fullscreen .jg-continuous-pdf__error {
+  flex: 0 0 auto;
+}
+
 .jg-continuous-pdf__toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -885,6 +904,16 @@ onBeforeUnmount(() => {
   overscroll-behavior: contain;
 }
 
+.jg-continuous-pdf--fullscreen .jg-continuous-pdf__tray,
+.jg-continuous-pdf--fullscreen .jg-continuous-pdf__tray--scrollable {
+  flex: 1 1 0%;
+  min-height: 0;
+  max-height: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
 .jg-continuous-pdf__page {
   display: grid;
   flex: 0 0 auto;
@@ -914,6 +943,11 @@ onBeforeUnmount(() => {
 
   .jg-continuous-pdf__tray--scrollable {
     max-height: 520px;
+  }
+
+  .jg-continuous-pdf--fullscreen .jg-continuous-pdf__tray,
+  .jg-continuous-pdf--fullscreen .jg-continuous-pdf__tray--scrollable {
+    max-height: none;
   }
 }
 </style>

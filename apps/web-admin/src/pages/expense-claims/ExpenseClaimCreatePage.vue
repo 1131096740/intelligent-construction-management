@@ -2958,6 +2958,7 @@ onBeforeUnmount(() => {
   </JgActionPageShell>
 
   <t-dialog
+    attach="body"
     v-model:visible="leaveConfirmVisible"
     :header="isEditMode ? '离开修改费用草稿' : '离开新建费用申请'"
     :body="isEditMode
@@ -2971,6 +2972,7 @@ onBeforeUnmount(() => {
     @close="cancelLeavePage"
   />
   <t-dialog
+    attach="body"
     v-model:visible="clearProcurementConfirmVisible"
     :header="scopeChangeDialogHeader"
     :body="scopeChangeDialogBody"

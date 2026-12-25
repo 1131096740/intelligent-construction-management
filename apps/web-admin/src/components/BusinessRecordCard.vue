@@ -96,12 +96,20 @@ defineProps<{ title?: string; context?: string }>();
 
 .business-record-card :slotted(dl) {
   display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
+  grid-template-columns: minmax(72px, max-content) minmax(0, 1fr);
   gap: var(--jg-space-xs) var(--jg-space-md);
   margin: var(--jg-space-sm) 0 0;
 }
 
 .business-record-card :slotted(dl) dd {
   margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 767px) {
+  .business-record-card :slotted(dl) {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 </style>

@@ -288,6 +288,7 @@
       :message="message"
     />
     <t-dialog
+      attach="body"
       v-if="profile?.canManageMasterData && effectiveContractingMode === 'external_construction_enterprise' && profile?.constructionEnterprise"
       v-model:visible="adjustEffectiveDateVisible"
       header="提前施工企业生效日"
@@ -340,6 +341,7 @@
       </t-space>
     </t-dialog>
     <t-dialog
+      attach="body"
       v-if="profile?.canManageMasterData"
       v-model:visible="deactivationVisible"
       header="停止参与公司新增业务"

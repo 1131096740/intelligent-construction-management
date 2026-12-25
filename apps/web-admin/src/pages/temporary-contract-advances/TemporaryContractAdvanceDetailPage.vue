@@ -2809,6 +2809,7 @@ onBeforeUnmount(() => {
 
     <!-- Sensitive Confirmation Dialogs -->
     <t-dialog
+      attach="body"
       v-model:visible="projectSwitchDialogVisible"
       header="确认切换所属项目"
       :confirm-btn="{ content: '确认切换', theme: 'warning' }"
@@ -2821,6 +2822,7 @@ onBeforeUnmount(() => {
     </t-dialog>
 
     <t-dialog
+      attach="body"
       v-model:visible="withdrawDialogVisible"
       header="撤回待补合同暂付款审批"
       :confirm-btn="{ content: '确认撤回', theme: 'warning', loading: withdrawSubmitting }"
@@ -2844,6 +2846,7 @@ onBeforeUnmount(() => {
     </t-dialog>
 
     <t-dialog
+      attach="body"
       v-model:visible="expenseWithdrawDialogVisible"
       header="撤回转无合同费用审批"
       :confirm-btn="{ content: '确认撤回', theme: 'warning', loading: expenseDraftActionBusy }"
@@ -2867,6 +2870,7 @@ onBeforeUnmount(() => {
     </t-dialog>
 
     <t-dialog
+      attach="body"
       v-model:visible="expenseDraftDialogVisible"
       header="编辑转无合同费用草稿"
       :footer="false"
@@ -2924,6 +2928,7 @@ onBeforeUnmount(() => {
     </t-dialog>
 
     <t-dialog
+      attach="body"
       v-model:visible="expenseAbandonDialogVisible"
       header="放弃转无合同费用草稿"
       :confirm-btn="{ content: '确认放弃', theme: 'danger', loading: expenseDraftActionBusy }"

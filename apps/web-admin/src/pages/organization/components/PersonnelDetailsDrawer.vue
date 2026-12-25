@@ -621,4 +621,7 @@ async function repreviewPending() {
 .arrangement { padding: var(--jg-space-md); border: var(--jg-border-width-base) solid var(--jg-color-border); border-radius: var(--jg-radius-panel); }
 h2, h3, p { margin: 0; overflow-wrap: anywhere; }
 p { color: var(--jg-color-text-secondary); line-height: 1.6; }
+@media (max-width: 767px) {
+  .personnel-details { padding: var(--jg-space-md); }
+}
 </style>

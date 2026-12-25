@@ -30,6 +30,7 @@ import ApprovalWithdrawDialog, {
 import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
 import JgLedgerTable from "../../../components/JgLedgerTable.vue";
 import { JgLedgerSummaryCell } from "../../../components/jg-ledger-table.config";
+import { useCompactViewport } from "../../../composables/useCompactViewport";
 import { toastError, toastSuccess } from "../../../lib/feedback-toast";
 import { formatOperatingCents, formatOperatingDate } from "../project-operating-metrics";
 import {
@@ -51,6 +52,7 @@ const emit = defineEmits<{
 }>();
 
 const auth = getActiveStoreRegistry() ? useAuthStore() : null;
+const isCompact = useCompactViewport();
 
 const localCostAttribution = ref<CostAttributionPage | null>(null);
 const localError = ref("");
@@ -554,7 +556,7 @@ async function handleAbandonDraft(row: CostAttributionConfirmation) {
     </p>
 
     <div
-      v-else
+      v-else-if="!isCompact"
       class="jg-table-region"
     >
       <JgLedgerTable
@@ -601,13 +603,55 @@ async function handleAbandonDraft(row: CostAttributionConfirmation) {
         </template>
       </JgLedgerTable>
     </div>
+    <div
+      v-else
+      class="cost-attribution-panel__mobile"
+    >
+      <article
+        v-for="row in sortedCandidateRows"
+        :key="row._rowKey"
+        class="cost-attribution-panel__card"
+      >
+        <div class="cost-attribution-panel__card-head">
+          <JgBusinessRecordLink
+            :new-tab="true"
+            :to="row._target"
+            :label="row.sourceBusinessCode || '—'"
+            mono
+          />
+          <t-tag
+            size="small"
+            variant="light"
+            :theme="candidateStatusTheme(row)"
+          >
+            {{ candidateStatusLabel(row) }}
+          </t-tag>
+        </div>
+        <div class="cost-attribution-panel__card-meta">
+          <span>{{ formatOperatingDate(row.occurredAt) }}</span>
+          <strong class="jg-money">{{ formatOperatingCents(row.amountCents) }}</strong>
+        </div>
+        <p class="cost-attribution-panel__card-sub">
+          {{ row.description ?? "公共现金支出" }}
+        </p>
+        <div class="cost-attribution-panel__actions">
+          <slot
+            name="candidate-actions"
+            :candidate="row._raw"
+          />
+        </div>
+      </article>
+    </div>
 
     <div
       v-if="(effectiveCostAttribution?.confirmations ?? []).length > 0"
       class="cost-attribution-panel__confirmations"
     >
       <h3>归属确认记录</h3>
-      <div class="jg-table-region">
+      <div
+        v-if="!isCompact"
+        class="jg-table-region"
+      >
         <JgLedgerTable
           row-key="id"
           size="small"
@@ -698,6 +742,98 @@ async function handleAbandonDraft(row: CostAttributionConfirmation) {
           </template>
         </JgLedgerTable>
       </div>
+      <div
+        v-else
+        class="cost-attribution-panel__mobile"
+      >
+        <article
+          v-for="row in sortedConfirmationRows"
+          :key="row.id"
+          class="cost-attribution-panel__card"
+        >
+          <div class="cost-attribution-panel__card-head">
+            <JgBusinessRecordLink
+              :new-tab="true"
+              :to="row._target"
+              :label="row.factCode || '—'"
+              mono
+            />
+            <t-tag
+              size="small"
+              variant="light"
+              :theme="confirmationStatusTheme(row.status)"
+            >
+              {{ row.statusLabel }}
+            </t-tag>
+          </div>
+          <div class="cost-attribution-panel__card-meta">
+            <span>{{ formatOperatingDate(row.requestedAt) }}</span>
+            <strong class="jg-money">{{ row.attributedAmountCents ? formatOperatingCents(row.attributedAmountCents) : "—" }}</strong>
+          </div>
+          <p
+            v-if="row.reason"
+            class="cost-attribution-panel__card-sub"
+          >
+            归属原因：{{ row.reason }}
+          </p>
+          <p
+            v-if="row.reviewReason"
+            class="cost-attribution-panel__card-sub"
+          >
+            复核说明：{{ row.reviewReason }}
+          </p>
+          <div class="cost-attribution-panel__status-cell">
+            <t-button
+              v-if="canWithdrawRow(row)"
+              variant="outline"
+              theme="warning"
+              size="small"
+              :disabled="actionBusy"
+              @click="openWithdrawDialog(row)"
+            >
+              撤回
+            </t-button>
+            <t-button
+              v-if="canEditDraftRow(row)"
+              variant="outline"
+              theme="primary"
+              size="small"
+              :disabled="actionBusy"
+              @click="openEditDraftDialog(row)"
+            >
+              编辑草稿
+            </t-button>
+            <t-button
+              v-if="canResubmitRow(row)"
+              theme="primary"
+              size="small"
+              :disabled="actionBusy"
+              @click="handleDirectResubmit(row)"
+            >
+              重新提交
+            </t-button>
+            <t-popconfirm
+              v-if="canAbandonRow(row)"
+              theme="warning"
+              content="确认放弃此成本归属草稿？放弃后记录将不再进入复核。"
+              @confirm="handleAbandonDraft(row)"
+            >
+              <t-button
+                variant="outline"
+                theme="danger"
+                size="small"
+                :disabled="actionBusy"
+              >
+                放弃
+              </t-button>
+            </t-popconfirm>
+            <slot
+              name="confirmation-status-actions"
+              :row="row"
+            />
+          </div>
+        </article>
+      </div>
     </div>
 
     <ApprovalWithdrawDialog
@@ -715,6 +851,7 @@ async function handleAbandonDraft(row: CostAttributionConfirmation) {
 
     <t-dialog
       v-model:visible="draftDialogVisible"
+      attach="body"
       header="编辑成本归属草稿"
       width="min(520px, 94vw)"
       placement="center"
@@ -838,5 +975,37 @@ async function handleAbandonDraft(row: CostAttributionConfirmation) {
 .cost-attribution-panel__draft-form {
   display: grid;
   gap: var(--jg-space-md);
+}
+
+.cost-attribution-panel__mobile {
+  display: grid;
+  gap: var(--jg-space-sm);
+}
+
+.cost-attribution-panel__card {
+  display: grid;
+  gap: var(--jg-space-xs);
+  min-width: 0;
+  padding: var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-panel);
+  background: var(--jg-color-bg-panel);
+}
+
+.cost-attribution-panel__card-head,
+.cost-attribution-panel__card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-xs);
+}
+
+.cost-attribution-panel__card-meta span,
+.cost-attribution-panel__card-sub {
+  margin: 0;
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+  overflow-wrap: anywhere;
 }
 </style>

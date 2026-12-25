@@ -88,7 +88,10 @@
           />
         </div>
 
-        <div class="jg-table-region jg-table-region--wide">
+        <div
+          v-if="!isCompact"
+          class="jg-table-region jg-table-region--wide"
+        >
           <t-table
             row-key="key"
             size="small"
@@ -121,6 +124,48 @@
               </div>
             </template>
           </t-table>
+        </div>
+        <div
+          v-else
+          class="addition-mobile-list"
+        >
+          <p
+            v-if="impactRows.length === 0"
+            class="addition-mobile-empty"
+          >
+            未发现当前在途审批影响
+          </p>
+          <article
+            v-for="row in impactRows"
+            :key="row.key"
+            class="addition-mobile-card"
+          >
+            <div class="addition-mobile-card__head">
+              <strong>{{ row.businessTypeLabel }}</strong>
+              <t-tag
+                size="small"
+                :theme="row.statusTone"
+                variant="light"
+              >
+                {{ row.statusLabel }}
+              </t-tag>
+            </div>
+            <p class="addition-mobile-card__meta">
+              审批节点：{{ row.nodeName }}
+            </p>
+            <p class="addition-mobile-card__meta">
+              新增前：{{ row.beforeText }}
+            </p>
+            <p class="addition-mobile-card__meta">
+              新增后：{{ row.afterText }}
+            </p>
+            <p
+              v-if="row.reasonLabel"
+              class="addition-mobile-card__meta"
+            >
+              说明：{{ row.reasonLabel }}
+            </p>
+          </article>
         </div>
 
 
@@ -171,6 +216,7 @@ import { formatUnknownApiError } from "../../../api/error-message";
 import { ORGANIZATION_ROLE_ENTRY_DEFINITION, type BusinessEntryDraftPayload, type RoleKey } from "@jiangkong/shared-domain";
 import BusinessEntryForm from "../../../components/BusinessEntryForm.vue";
 import JgSlideDrawer from "../../../components/JgSlideDrawer.vue";
+import { useCompactViewport } from "../../../composables/useCompactViewport";
 import { computed, ref, watch } from "vue";
 import {
   applyOrganizationRoleAddition,
@@ -208,6 +254,7 @@ const emit = defineEmits<{
   "busy-change": [busy: boolean];
 }>();
 
+const isCompact = useCompactViewport();
 const scope = ref<OrganizationRoleScope>("global");
 const projectId = ref<string>();
 const roleKey = ref<RoleKey>();
@@ -425,6 +472,7 @@ async function applyOrganizationRoleAdditionWithCapability(body: Parameters<type
 .preview-summary,
 .addition-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--jg-space-md);
 }
@@ -469,6 +517,47 @@ async function applyOrganizationRoleAdditionWithCapability(body: Parameters<type
   background: var(--jg-color-bg-muted);
 }
 
+.addition-mobile-list {
+  display: grid;
+  gap: var(--jg-space-sm);
+}
+
+.addition-mobile-empty {
+  margin: 0;
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+}
+
+.addition-mobile-card {
+  display: grid;
+  gap: var(--jg-space-xs);
+  min-width: 0;
+  padding: var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-panel);
+  background: var(--jg-color-bg-panel);
+}
+
+.addition-mobile-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-xs);
+}
+
+.addition-mobile-card__head strong {
+  color: var(--jg-color-text-primary);
+  font-size: var(--jg-font-size-body);
+}
+
+.addition-mobile-card__meta {
+  margin: 0;
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+  overflow-wrap: anywhere;
+}
+
 @container organization-drawer (max-width: 620px) {
   .section-head {
     align-items: flex-start;
@@ -477,6 +566,9 @@ async function applyOrganizationRoleAdditionWithCapability(body: Parameters<type
 }
 
 @media (max-width: 767px) {
+  .addition-drawer {
+    padding: var(--jg-space-md);
+  }
   .section-head {
     align-items: flex-start;
     flex-direction: column;

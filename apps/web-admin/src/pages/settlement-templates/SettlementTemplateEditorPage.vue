@@ -260,6 +260,7 @@
       />
     </t-card>
     <t-dialog
+      attach="body"
       v-model:visible="confirmVisible"
       :header="confirmAction === 'publish' ? '确认发布结算模板' : '确认停用结算模板'"
       :confirm-btn="{ theme: confirmAction === 'stop' ? 'danger' : 'primary', loading: Boolean(busyAction) }"

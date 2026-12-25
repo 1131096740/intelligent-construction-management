@@ -75,6 +75,7 @@
       发起合同审批
     </t-button>
     <t-dialog
+      attach="body"
       v-model:visible="confirming"
       header="发起合同审批"
       :body="scans.length > 0

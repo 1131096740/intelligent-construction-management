@@ -288,14 +288,97 @@
               <h2>结算明细（共 {{ settlementLinesView.length }} 项）</h2>
             </div>
           </header>
-          <t-table
-            row-key="id"
-            size="small"
-            table-layout="fixed"
-            :columns="settlementLineColumns"
-            :data="settlementLinesView"
-            :foot-data="settlementLinesFootData"
-          />
+          <div
+            v-if="!isMobile"
+            class="jg-table-region jg-table-region--wide jg-desktop-record-list"
+          >
+            <t-table
+              row-key="id"
+              size="small"
+              table-layout="fixed"
+              :columns="settlementLineColumns"
+              :data="settlementLinesView"
+              :foot-data="settlementLinesFootData"
+            />
+          </div>
+          <div
+            v-else
+            class="settlement-mobile-cards jg-mobile-record-list"
+          >
+            <article
+              v-for="line in settlementLinesView"
+              :key="line.id"
+              class="settlement-mobile-card"
+            >
+              <header class="settlement-mobile-card__head">
+                <div class="settlement-mobile-card__title">
+                  <t-tag
+                    size="small"
+                    variant="light"
+                    theme="default"
+                  >
+                    {{ line.sourceLabel }}
+                  </t-tag>
+                  <strong>{{ line.name }}</strong>
+                </div>
+                <strong class="settlement-mobile-card__amount">{{ line.taxInclusiveAmount }}</strong>
+              </header>
+              <dl class="settlement-mobile-card__facts">
+                <div>
+                  <dt>单位 / 工程量</dt>
+                  <dd>{{ line.quantity }} {{ line.unit }}</dd>
+                </div>
+                <div>
+                  <dt>税率</dt>
+                  <dd>{{ line.taxRate }}</dd>
+                </div>
+                <div>
+                  <dt>含税单价</dt>
+                  <dd>{{ line.taxInclusiveUnitPrice }}</dd>
+                </div>
+                <div>
+                  <dt>不含税单价</dt>
+                  <dd>{{ line.taxExclusiveUnitPrice }}</dd>
+                </div>
+                <div>
+                  <dt>不含税金额</dt>
+                  <dd>{{ line.taxExclusiveAmount }}</dd>
+                </div>
+                <div>
+                  <dt>税额</dt>
+                  <dd>{{ line.taxAmount }}</dd>
+                </div>
+                <div
+                  v-if="line.reason && line.reason !== '—'"
+                  class="settlement-mobile-card__wide"
+                >
+                  <dt>依据/原因</dt>
+                  <dd>{{ line.reason }}</dd>
+                </div>
+                <div
+                  v-if="line.overageReason && line.overageReason !== '—'"
+                  class="settlement-mobile-card__wide"
+                >
+                  <dt>框架超量说明</dt>
+                  <dd>{{ line.overageReason }}</dd>
+                </div>
+                <div
+                  v-if="line.remark && line.remark !== '—'"
+                  class="settlement-mobile-card__wide"
+                >
+                  <dt>备注</dt>
+                  <dd>{{ line.remark }}</dd>
+                </div>
+              </dl>
+            </article>
+            <div
+              v-if="settlementLinesFootData.length"
+              class="settlement-mobile-summary"
+            >
+              <strong>{{ settlementLinesFootData[0].sourceLabel }}</strong>
+              <span>含税 {{ settlementLinesFootData[0].taxInclusiveAmount }} · 不含税 {{ settlementLinesFootData[0].taxExclusiveAmount }} · 税额 {{ settlementLinesFootData[0].taxAmount }}</span>
+            </div>
+          </div>
         </section>
 
         <section
@@ -500,14 +583,57 @@
               <h2>付款执行规则</h2>
             </div>
           </header>
-          <t-table
-            v-if="settlementPaymentRulesView.length"
-            row-key="id"
-            size="small"
-            table-layout="fixed"
-            :columns="settlementPaymentRuleColumns"
-            :data="settlementPaymentRulesView"
-          />
+          <div
+            v-if="!isMobile && settlementPaymentRulesView.length"
+            class="jg-table-region jg-table-region--standard jg-desktop-record-list"
+          >
+            <t-table
+              row-key="id"
+              size="small"
+              table-layout="fixed"
+              :columns="settlementPaymentRuleColumns"
+              :data="settlementPaymentRulesView"
+            />
+          </div>
+          <div
+            v-else-if="isMobile && settlementPaymentRulesView.length"
+            class="settlement-mobile-cards jg-mobile-record-list"
+          >
+            <article
+              v-for="rule in settlementPaymentRulesView"
+              :key="rule.id"
+              class="settlement-mobile-card"
+            >
+              <header class="settlement-mobile-card__head">
+                <strong>{{ rule.stage }}</strong>
+                <t-tag
+                  size="small"
+                  variant="light"
+                  theme="default"
+                >
+                  {{ rule.paymentRequestStatus }}
+                </t-tag>
+              </header>
+              <dl class="settlement-mobile-card__facts">
+                <div>
+                  <dt>付款比例</dt>
+                  <dd>{{ rule.ratio }}</dd>
+                </div>
+                <div>
+                  <dt>付款账期</dt>
+                  <dd>{{ rule.accountPeriod }}</dd>
+                </div>
+                <div>
+                  <dt>发票要求</dt>
+                  <dd>{{ rule.invoiceRequirement }}</dd>
+                </div>
+                <div class="settlement-mobile-card__wide">
+                  <dt>触发条件</dt>
+                  <dd>{{ rule.triggerCondition }}</dd>
+                </div>
+              </dl>
+            </article>
+          </div>
           <JgResultState
             v-else
             empty-title="暂无付款规则"
@@ -602,6 +728,7 @@ import DutySmsStatusPanel from "../../components/DutySmsStatusPanel.vue";
 import JgActionButton from "../../components/JgActionButton.vue";
 import JgBusinessHelp from "../../components/JgBusinessHelp.vue";
 import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
+import { useCompactViewport } from "../../composables/useCompactViewport";
 import JgApprovalDetailShell from "../../components/JgApprovalDetailShell.vue";
 import JgApprovalRiskSummaryCard from "../../components/JgApprovalRiskSummaryCard.vue";
 import {
@@ -696,6 +823,7 @@ const progressRefreshCounter = ref(0);
 const latestApprovalFlow = ref<ApprovalProgress | null>(null);
 const router = useRouter();
 const auth = useAuthStore();
+const isMobile = useCompactViewport();
 
 function getContinuousApprovalStoreSafe() {
   try {
@@ -1827,6 +1955,85 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   margin-bottom: var(--jg-space-xs);
+}
+
+.settlement-mobile-cards {
+  display: grid;
+  gap: var(--jg-space-sm);
+  padding: var(--jg-space-md);
+  min-width: 0;
+}
+
+.settlement-mobile-card {
+  display: grid;
+  gap: var(--jg-space-sm);
+  padding: var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-panel);
+  background: var(--jg-color-bg-surface);
+  overflow-wrap: anywhere;
+}
+
+.settlement-mobile-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-xs) var(--jg-space-sm);
+}
+
+.settlement-mobile-card__title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-xs);
+  min-width: 0;
+}
+
+.settlement-mobile-card__amount {
+  color: var(--jg-color-brand);
+  font-variant-numeric: tabular-nums;
+}
+
+.settlement-mobile-card__facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--jg-space-sm);
+  margin: 0;
+}
+
+.settlement-mobile-card__facts > div {
+  min-width: 0;
+}
+
+.settlement-mobile-card__facts dt {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+}
+
+.settlement-mobile-card__facts dd {
+  margin: var(--jg-space-xs) 0 0;
+  color: var(--jg-color-text-primary);
+  font-size: var(--jg-font-size-body);
+  font-variant-numeric: tabular-nums;
+}
+
+.settlement-mobile-card__wide {
+  grid-column: 1 / -1;
+}
+
+.settlement-mobile-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-xs) var(--jg-space-md);
+  padding: var(--jg-space-sm) var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-muted);
+  font-size: var(--jg-font-size-meta);
+  font-variant-numeric: tabular-nums;
 }
 
 @container settlement-main (max-width: 850px) {

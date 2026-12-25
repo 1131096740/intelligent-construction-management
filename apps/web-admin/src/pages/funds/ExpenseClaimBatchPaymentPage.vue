@@ -1414,6 +1414,7 @@ function goBack() {
     </template>
 
     <t-dialog
+      attach="body"
       v-model:visible="confirmVisible"
       header="输入登录密码确认合并实付"
       :confirm-btn="{ content: confirmBatchDialogLabel, theme: 'primary', loading: submitting }"

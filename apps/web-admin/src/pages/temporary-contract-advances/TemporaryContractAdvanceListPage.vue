@@ -1005,9 +1005,10 @@ onMounted(async () => {
 
     <t-dialog
       :visible="createDialogVisible"
+      attach="body"
       header="发起未签合同急付特批"
       width="min(640px, 94vw)"
-      placement="top"
+      placement="center"
       :close-on-overlay-click="false"
       @close="requestCloseCreateDrawer"
       @update:visible="handleCreateDrawerVisibleChange"

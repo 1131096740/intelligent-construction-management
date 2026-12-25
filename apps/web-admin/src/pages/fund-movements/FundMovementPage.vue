@@ -687,6 +687,7 @@ onMounted(() => void load());
       </footer>
     </section>
     <t-dialog
+      attach="body"
       v-if="selectedMovement"
       :visible="true"
       :header="kindLabel(selectedMovement.kind)"
@@ -821,5 +822,8 @@ onMounted(() => void load());
 .fund-movement-page__facts div { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--jg-space-sm); }
 .fund-movement-page__facts dt { color: var(--jg-color-text-tertiary); }
 .fund-movement-page__facts dd { margin: 0; overflow-wrap: anywhere; }
-@media (max-width: 767px) { .movement-mobile-wrap { display: block; padding: var(--jg-space-sm); } }
+@media (max-width: 767px) {
+  .movement-mobile-wrap { display: block; padding: var(--jg-space-sm); }
+  .movement-ledger__filter-field { flex: 1 1 100%; width: 100%; min-width: 0; max-width: 100%; }
+}
 </style>

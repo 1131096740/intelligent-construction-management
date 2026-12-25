@@ -113,6 +113,7 @@
       />
     </article>
     <t-dialog
+      attach="body"
       v-model:visible="reviewVisible"
       :header="reviewTarget ? reviewTarget.duty.name + '履约确认' : '履约确认'"
       :footer="false"
@@ -176,6 +177,7 @@
       </form>
     </t-dialog>
     <t-dialog
+      attach="body"
       v-model:visible="reviseVisible"
       header="修订履约草稿"
       :footer="false"
@@ -210,6 +212,7 @@
       </form>
     </t-dialog>
     <t-dialog
+      attach="body"
       v-model:visible="withdrawVisible"
       header="撤回履约审批"
       :footer="false"

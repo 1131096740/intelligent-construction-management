@@ -933,6 +933,7 @@ async function generateFinalDisbursementPdf() {
 
   <!-- 1. 留痕改换放款渠道弹窗 -->
   <t-dialog
+    attach="body"
     v-model:visible="channelDialogVisible"
     header="改换放款渠道（留痕）"
     width="min(480px, 94vw)"
@@ -976,6 +977,7 @@ async function generateFinalDisbursementPdf() {
 
   <!-- 2. 登记暂支放款弹窗 -->
   <t-dialog
+    attach="body"
     v-model:visible="disburseDialogVisible"
     :header="effectiveChannel === 'public_cash' ? '登记公共现金放款' : '登记公司账户放款'"
     width="min(640px, 94vw)"
@@ -1160,6 +1162,7 @@ async function generateFinalDisbursementPdf() {
 
   <!-- 3. 一步登记余款退回弹窗 -->
   <t-dialog
+    attach="body"
     v-model:visible="repayDialogVisible"
     header="登记暂支余款退回（收款方一步生效）"
     width="min(640px, 94vw)"
@@ -1273,6 +1276,7 @@ async function generateFinalDisbursementPdf() {
 
   <!-- 4. 财务主管冲销退回记录弹窗 -->
   <t-dialog
+    attach="body"
     v-model:visible="reverseDialogVisible"
     header="冲销误登的余款退回记录"
     width="min(480px, 94vw)"

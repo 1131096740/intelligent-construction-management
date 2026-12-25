@@ -168,7 +168,7 @@ describe("project ledger table helpers and Batch 3 JgLedgerTable migrations", ()
     const source = readLocal("./components/ProjectPublicCashCostAttributionPanel.vue");
     expect(source).not.toContain("<t-table");
     expect(source.match(/<JgLedgerTable\b/g)?.length).toBe(2);
-    expect(source.match(/<JgBusinessRecordLink\b/g)?.length).toBe(2);
+    expect(source.match(/<JgBusinessRecordLink\b/g)?.length).toBe(4);
     expect(source).toContain("resolveCostAttributionRecordTarget");
     expect(source).toContain("<JgLedgerSummaryCell");
   });

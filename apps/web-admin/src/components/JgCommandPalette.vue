@@ -308,6 +308,7 @@ onBeforeUnmount(() => {
 <template>
   <t-dialog
     :visible="isPaletteOpen"
+    attach="body"
     class="jg-command-palette"
     :header="false"
     :footer="false"
@@ -462,8 +463,10 @@ onBeforeUnmount(() => {
 }
 
 .jg-cmd__results {
-  max-height: min(420px, 55dvh);
+  max-height: min(420px, calc(var(--jg-visible-height, 100dvh) - 160px));
   overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   padding: var(--jg-space-sm) 0;
 }
 
@@ -556,5 +559,20 @@ onBeforeUnmount(() => {
   border-top: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
   color: var(--jg-color-text-tertiary);
   font-size: var(--jg-font-size-mini);
+}
+
+@media (max-width: 767px) {
+  .jg-cmd__results {
+    max-height: min(420px, calc(var(--jg-visible-height, 100dvh) - 120px));
+  }
+
+  .jg-cmd__esc-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .jg-cmd__footer {
+    display: none;
+  }
 }
 </style>

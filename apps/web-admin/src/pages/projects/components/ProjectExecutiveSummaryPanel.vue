@@ -24,8 +24,8 @@ const emit = defineEmits<{
 }>();
 
 const executiveTableColumns: PrimaryTableCol<ExecutiveProjectOverviewRow>[] = [
-  { colKey: "project", title: "项目", minWidth: 280 },
-  { colKey: "actions", title: "操作", width: 140, align: "right" }
+  { colKey: "project", title: "项目", minWidth: 160 },
+  { colKey: "actions", title: "操作", width: 104, align: "right" }
 ];
 </script>
 

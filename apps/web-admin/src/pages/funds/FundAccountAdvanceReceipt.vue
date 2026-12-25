@@ -265,6 +265,7 @@ watch(() => [props.projectId, accountOptions.value.length] as const, ([projectId
       :message="error"
     />
     <t-dialog
+      attach="body"
       :visible="visible"
       :header="mode === 'company_owned' ? '登记公司自有本金到账' : '登记项目垫资到账'"
       :close-on-esc="!busy"

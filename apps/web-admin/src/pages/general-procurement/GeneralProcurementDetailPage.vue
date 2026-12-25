@@ -1546,6 +1546,7 @@ onMounted(load);
       </template>
     </JgResultState>
     <t-dialog
+      attach="body"
       v-model:visible="cancelVisible"
       header="撤销付款草稿"
       width="min(92vw, 640px)"
@@ -1567,6 +1568,7 @@ onMounted(load);
       />
     </t-dialog>
     <t-dialog
+      attach="body"
       v-model:visible="submitVisible"
       header="提交采购申请"
       width="min(92vw, 640px)"
@@ -1585,6 +1587,7 @@ onMounted(load);
       />
     </t-dialog>
     <t-dialog
+      attach="body"
       v-model:visible="withdrawVisible"
       header="撤回采购申请"
       width="min(92vw, 640px)"
@@ -1612,6 +1615,7 @@ onMounted(load);
       </div>
     </t-dialog>
     <t-dialog
+      attach="body"
       v-model:visible="abandonVisible"
       header="放弃综合采购申请（移出主台账）"
       width="min(92vw, 640px)"
@@ -1639,6 +1643,7 @@ onMounted(load);
       </div>
     </t-dialog>
     <t-dialog
+      attach="body"
       v-model:visible="archiveVisible"
       header="归档采购资料"
       width="min(92vw, 640px)"
@@ -1675,6 +1680,7 @@ onMounted(load);
       </div>
     </t-dialog>
     <t-dialog
+      attach="body"
       v-model:visible="closeVisible"
       header="标记综合采购完成"
       width="min(92vw, 600px)"

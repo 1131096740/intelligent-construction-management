@@ -285,6 +285,7 @@ describe("LedgerColumnSettings", () => {
     expect(sfcSource).toMatch(/name:\s*"flip",\s*enabled:\s*true/);
     expect(sfcSource).toContain("top: 64");
     expect(sfcSource).toContain("bottom: 16");
-    expect(sfcSource).toContain("max-height: min(62vh, 420px);");
+    expect(sfcSource).toContain("var(--jg-visible-height, 100dvh)");
+    expect(sfcSource).toContain("min-height: 44px;");
   });
 });

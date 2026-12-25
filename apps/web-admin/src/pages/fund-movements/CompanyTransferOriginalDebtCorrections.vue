@@ -284,4 +284,9 @@ watch(storageKey, async (key) => {
   gap: var(--jg-space-md);
   padding: var(--jg-space-xl);
 }
+@media (max-width: 767px) {
+  .original-debt-correction-panel {
+    padding: var(--jg-space-md);
+  }
+}
 </style>

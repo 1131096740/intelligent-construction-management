@@ -253,7 +253,7 @@ describe("JgModalDialog & JgSlideDrawer (zero business drawers)", () => {
     let confirmDialog = walk(dirty.root).filter((node) => node.tag === "t-dialog")[1]!;
     expect(confirmDialog.props.visible).toBe(true);
     expect(confirmDialog.props.attach).toBe("body");
-    expect(confirmDialog.props.zIndex).toBe(2800);
+    expect(confirmDialog.props.zIndex).toBe(2560);
     expect(confirmDialog.props.cancelBtn).toBe("继续填写");
     expect(confirmDialog.props.confirmBtn).toEqual({ content: "放弃当前填写", theme: "danger" });
 

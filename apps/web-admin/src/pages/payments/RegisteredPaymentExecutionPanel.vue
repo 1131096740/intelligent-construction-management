@@ -1239,6 +1239,7 @@ onMounted(async () => {
       </t-button>
     </section>
     <t-dialog
+      attach="body"
       :visible="discardPreparedVisible"
       header="确认放弃未发送填写"
       :close-on-overlay-click="false"
@@ -1825,6 +1826,7 @@ onMounted(async () => {
       </article>
     </section>
     <t-dialog
+      attach="body"
       v-model:visible="resultDetailVisible"
       :header="resultDetailTitle"
       :footer="false"

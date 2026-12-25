@@ -1103,6 +1103,7 @@ function submitRefund() {
 
     <!-- 发起/编辑实付更正弹窗 -->
     <t-dialog
+      attach="body"
       v-if="capability?.canCorrect || editingDraftCorrection"
       v-model:visible="requestDialogVisible"
       :header="editingDraftCorrection ? '编辑实付更正草稿' : '发起已入账实付更正'"
@@ -1258,6 +1259,7 @@ function submitRefund() {
 
     <!-- 发起人放弃草稿弹窗 -->
     <t-dialog
+      attach="body"
       v-model:visible="abandonDialogVisible"
       header="放弃实付更正草稿"
       width="min(480px, 94vw)"
@@ -1323,6 +1325,7 @@ function submitRefund() {
 
     <!-- 财务主管驳回实付更正弹窗 -->
     <t-dialog
+      attach="body"
       v-if="capability?.canConfirmCorrection"
       v-model:visible="rejectDialogVisible"
       header="驳回实付更正申请"
@@ -1360,6 +1363,7 @@ function submitRefund() {
 
     <!-- 登记实际退款弹窗 -->
     <t-dialog
+      attach="body"
       v-if="capability?.canRefund"
       v-model:visible="refundDialogVisible"
       header="登记实际收到的退款"

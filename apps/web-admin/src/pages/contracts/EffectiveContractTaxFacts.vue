@@ -6,6 +6,7 @@
     税务资料
   </t-button>
   <t-dialog
+    attach="body"
     v-model:visible="visible"
     header="合同税务资料"
     width="min(640px, 94vw)"

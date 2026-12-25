@@ -333,10 +333,17 @@ const emit = defineEmits<{
 }
 
 .jg-mobile-record-card__fact dd {
+  min-width: 0;
   margin: 0;
   color: var(--jg-color-text-primary);
   font-size: var(--jg-font-size-body);
   line-height: var(--jg-line-height-body);
+  overflow-wrap: anywhere;
+}
+
+.jg-mobile-record-card__fact dd :deep(.jg-amount),
+.jg-mobile-record-card__fact dd :deep(.jg-money) {
+  white-space: normal;
   overflow-wrap: anywhere;
 }
 
@@ -365,5 +372,11 @@ const emit = defineEmits<{
 .jg-mobile-record-card__footer :deep(.t-button),
 .jg-mobile-record-card__footer :deep(.jg-business-link) {
   min-height: 44px;
+}
+
+@media (max-width: 767px) {
+  .jg-mobile-record-card {
+    padding: var(--jg-space-md);
+  }
 }
 </style>

@@ -155,6 +155,7 @@
     </template>
 
     <t-dialog
+      attach="body"
       v-model:visible="submitDialog"
       header="核对并提交双方签章原件"
       :footer="false"
@@ -185,6 +186,7 @@
     </t-dialog>
 
     <t-dialog
+      attach="body"
       v-model:visible="directorConfirmDialog"
       header="合同部主管二次确认归档"
       :footer="false"
@@ -215,6 +217,7 @@
     </t-dialog>
 
     <t-dialog
+      attach="body"
       v-model:visible="directorReturnDialog"
       header="退回双方签章原件补正"
       :footer="false"

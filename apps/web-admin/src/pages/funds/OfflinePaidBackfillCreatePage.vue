@@ -1667,4 +1667,10 @@ const backfillLeaveGuard = useUnsavedChangesGuard({
 :deep(.t-date-picker) {
   width: 100%;
 }
+
+@media (max-width: 767px) {
+  .backfill-source-input {
+    width: 100%;
+  }
+}
 </style>

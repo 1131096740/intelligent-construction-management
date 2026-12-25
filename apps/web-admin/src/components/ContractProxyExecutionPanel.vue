@@ -405,4 +405,7 @@ async function uploadPrivateFileWithCapability(arg0: Parameters<typeof uploadPri
 .proxy-panel__allocation :deep(.t-input__wrap) { flex: 1 1 180px; min-width: 0; }
 .proxy-panel__action { padding: var(--jg-space-xl); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--jg-space-md); }
 .proxy-panel__form-actions { display: flex; flex-wrap: wrap; gap: var(--jg-space-sm); }
+@media (max-width: 767px) {
+  .proxy-panel__action { padding: var(--jg-space-md); }
+}
 </style>

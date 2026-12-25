@@ -582,6 +582,7 @@
     </template>
 
     <t-dialog
+      attach="body"
       v-model:visible="bindingSwitchDialogVisible"
       header="确认切换付款绑定依据"
       :confirm-btn="{ content: '确认切换', theme: 'warning' }"

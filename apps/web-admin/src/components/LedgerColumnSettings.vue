@@ -395,9 +395,14 @@ function widthPlaceholder(column: LedgerColumnSettingOption): string {
 
 .ledger-column-settings--popover {
   width: min(var(--jg-table-column-popup-width), calc(100dvw - var(--jg-space-xxl)));
-  max-height: min(62vh, 420px);
+  max-height: min(
+    62dvh,
+    calc(var(--jg-visible-height, 100dvh) - var(--jg-layout-header-height) - var(--jg-space-xxl)),
+    420px
+  );
   overflow-y: auto;
   overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   padding: var(--jg-space-sm) var(--jg-space-md);
   border-radius: var(--jg-radius-overlay);
   background: var(--jg-color-bg-surface);
@@ -463,5 +468,43 @@ function widthPlaceholder(column: LedgerColumnSettingOption): string {
   min-width: 120px;
   color: var(--jg-color-text-secondary);
   font-size: var(--jg-font-size-meta);
+}
+
+@media (max-width: 767px) {
+  .ledger-column-settings--popover {
+    width: min(var(--jg-table-column-popup-width), calc(100dvw - var(--jg-space-lg)));
+    padding: var(--jg-space-md) var(--jg-space-md) max(var(--jg-space-md), env(safe-area-inset-bottom));
+  }
+
+  .ledger-column-settings__header-actions :deep(.t-button),
+  .ledger-column-settings__order :deep(.t-button) {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .ledger-column-settings__visible {
+    gap: var(--jg-space-sm) var(--jg-space-md);
+  }
+
+  .ledger-column-settings__order li {
+    gap: var(--jg-space-xs) var(--jg-space-sm);
+    padding-block: var(--jg-space-xs);
+    border-bottom: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
+  }
+
+  .ledger-column-settings__order li:last-child {
+    border-bottom: 0;
+  }
+
+  .ledger-column-settings__col-label {
+    flex: 1 0 100%;
+    min-width: 0;
+    color: var(--jg-color-text-primary);
+    font-weight: var(--jg-font-weight-medium);
+  }
+
+  .ledger-column-settings__order :deep(.t-input-number) {
+    width: 96px;
+  }
 }
 </style>

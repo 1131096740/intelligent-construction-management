@@ -684,6 +684,9 @@ describe("self-operated general contractor project UX components", () => {
         if (name === "../../../components/JgLedgerTable.vue") {
           return { default: defineComponent({ render: () => h("JgLedgerTable") }) };
         }
+        if (name === "../../../composables/useCompactViewport") {
+          return { useCompactViewport: () => ref(false) };
+        }
         if (name === "../../../lib/date-display") return { formatBeijingDateTime: (v: string) => v };
         if (name === "../../../lib/money") return { centsTextToYuanText: (v: string) => v };
         if (name === "../../../lib/new-tab-navigation") return { openRouteInNewTab: vi.fn() };

@@ -1015,6 +1015,7 @@ onMounted(load);
     </div>
 
     <t-dialog
+      attach="body"
       v-model:visible="confirmDialogVisible"
       header="财务主管复核确认"
       :confirm-btn="{ content: '确认生效', loading: busy }"
@@ -1090,6 +1091,7 @@ onMounted(load);
     </t-dialog>
 
     <t-dialog
+      attach="body"
       v-model:visible="returnDialogVisible"
       header="退回修改"
       :confirm-btn="{ content: '确认退回', theme: 'warning', loading: busy }"
@@ -1126,6 +1128,7 @@ onMounted(load);
     />
 
     <t-dialog
+      attach="body"
       v-model:visible="cancelDialogVisible"
       :header="detail?.status === 'draft' ? '确认放弃补录草稿' : '放弃退回单'"
       :confirm-btn="{ content: detail?.status === 'draft' ? '确认放弃草稿' : '确认放弃', theme: 'danger', loading: busy }"
@@ -1151,6 +1154,7 @@ onMounted(load);
     </t-dialog>
 
     <t-dialog
+      attach="body"
       v-model:visible="reverseDialogVisible"
       header="冲销作废补录已出借"
       :confirm-btn="{ content: '确认冲销作废', theme: 'danger', loading: busy }"

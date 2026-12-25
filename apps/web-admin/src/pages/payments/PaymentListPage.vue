@@ -1241,9 +1241,10 @@ onMounted(async () => {
 
 .ledger-heading {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-end;
   justify-content: space-between;
-  gap: var(--jg-space-lg);
+  gap: var(--jg-space-sm) var(--jg-space-lg);
   padding: var(--jg-space-lg);
   border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
 }
@@ -1285,7 +1286,8 @@ onMounted(async () => {
 
 .ledger-footer {
   display: flex;
-  gap: var(--jg-space-md);
+  flex-wrap: wrap;
+  gap: var(--jg-space-sm) var(--jg-space-md);
   padding: var(--jg-space-md) var(--jg-space-lg);
   border-top: var(--jg-border-width-base) solid var(--jg-color-border);
   background: var(--jg-color-bg-muted);
@@ -1363,9 +1365,10 @@ onMounted(async () => {
 .payment-record__summary,
 .payment-record__actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: flex-start;
-  gap: var(--jg-space-md);
+  gap: var(--jg-space-sm) var(--jg-space-md);
 }
 
 .payment-record__summary > div {

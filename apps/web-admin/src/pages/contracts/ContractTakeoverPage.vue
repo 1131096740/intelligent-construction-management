@@ -1290,6 +1290,7 @@
     />
 
     <t-dialog
+      attach="body"
       :visible="Boolean(pendingImportFile)"
       header="导入历史合同清单"
       body="导入会替换当前清单内容，确定继续导入吗？"

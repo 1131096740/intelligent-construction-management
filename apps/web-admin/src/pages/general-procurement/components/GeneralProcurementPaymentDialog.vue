@@ -561,6 +561,7 @@ defineExpose({
 
 <template>
   <t-dialog
+    attach="body"
     :visible="visible"
     header="发起综合采购付款审批"
     width="min(800px, 94vw)"

@@ -811,6 +811,7 @@ onMounted(initPage);
     </div>
 
     <t-dialog
+      attach="body"
       v-model:visible="abandonDialogVisible"
       header="确认放弃对外出借草稿"
       :confirm-btn="{ content: '确认放弃', theme: 'danger', loading: abandoning }"

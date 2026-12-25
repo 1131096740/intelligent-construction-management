@@ -107,10 +107,11 @@ describe("JgPdfPreviewDialog", () => {
       })
     );
     app.component("TDialog", defineComponent({
-      props: ["visible", "mode"],
+      props: ["visible", "mode", "attach"],
       emits: ["close"],
       setup(props, { slots }) {
-        return () => h("t-dialog", { visible: props.visible, mode: props.mode }, slots.default?.());
+        return () =>
+          h("t-dialog", { visible: props.visible, mode: props.mode, attach: props.attach }, slots.default?.());
       }
     }));
     app.component("TButton", defineComponent({
@@ -141,6 +142,7 @@ describe("JgPdfPreviewDialog", () => {
 
     const dialog = walk(root).find((n) => n.tag === "t-dialog")!;
     expect(dialog.props.mode).toBe("full-screen");
+    expect(dialog.props.attach).toBe("body");
 
     const buttons = walk(root).filter((n) => n.tag === "t-button");
     expect(buttons.map(textOf)).toEqual(["关闭预览", "新标签页阅读", "打印", "下载 PDF"]);
@@ -222,5 +224,15 @@ describe("JgPdfPreviewDialog", () => {
     expect(approvalSource).not.toContain("<t-dialog");
     expect(privateSource).toContain("<JgPdfPreviewDialog");
     expect(privateSource).not.toContain("<t-dialog");
+
+    const dialogSource = readFileSync(new URL("./JgPdfPreviewDialog.vue", import.meta.url), "utf8");
+    const continuousSource = readFileSync(new URL("./ContinuousPdfPreview.vue", import.meta.url), "utf8");
+    expect(dialogSource).toContain('attach="body"');
+    expect(dialogSource).toContain("env(safe-area-inset-top)");
+    expect(dialogSource).toContain("env(safe-area-inset-bottom)");
+    expect(dialogSource).toContain("var(--jg-visible-height, 100dvh)");
+    expect(dialogSource).toContain('provide("jg-pdf-preview-fullscreen", true)');
+    expect(continuousSource).toContain("jg-continuous-pdf--fullscreen");
+    expect(continuousSource).toContain("max-height: none;");
   });
 });

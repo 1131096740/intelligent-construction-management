@@ -1,5 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
 import { expectApprovalProgressLoaded, mockApprovalProgress } from "./helpers/approval-progress-mocks";
+import {
+  assertDialogAttachedToBody,
+  assertInteractiveTargetsNotOccludedByMobileChrome,
+  expectNoDocumentHorizontalOverflow
+} from "./helpers/responsive-assertions";
 
 async function mockRead(page: Page, path: string, json: unknown) {
   await page.route(url => url.pathname === path, route => {
@@ -708,6 +713,224 @@ test("RC-06 mocked contract detail remains operable on the configured mobile pro
   await page.locator(".detail-navigation").getByText("凭证资料", { exact: true }).click();
   await expect(page.locator(".evidence-main").getByText("E2E-盖章合同.pdf", { exact: true })).toBeVisible();
   await expectApprovalProgressLoaded(page);
+  expect(consoleErrors).toEqual([]);
+  expect(pageErrors).toEqual([]);
+});
+
+function createMinimalPdfBuffer(): Buffer {
+  const header = "%PDF-1.4\n";
+  const objects = [
+    "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
+    "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n",
+    "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R >>\nendobj\n",
+    "4 0 obj\n<< /Length 0 >>\nstream\n\nendstream\nendobj\n"
+  ];
+  let body = header;
+  const offsets: number[] = [];
+  for (const obj of objects) {
+    offsets.push(Buffer.byteLength(body, "utf8"));
+    body += obj;
+  }
+  const xrefOffset = Buffer.byteLength(body, "utf8");
+  let xref = `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (const offset of offsets) {
+    xref += `${String(offset).padStart(10, "0")} 00000 n \n`;
+  }
+  const trailer = `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`;
+  return Buffer.from(body + xref + trailer, "utf8");
+}
+
+async function routeMobileExpenseClaimOverlayMocks(page: Page) {
+  const claimId = "expense-claim-mobile-e2e";
+  const approvalInstanceId = "approval-inst-mobile-e2e";
+  const pdfBuffer = createMinimalPdfBuffer();
+
+  await routeCoreDetailMocks(page);
+  await mockApprovalProgress(page, [
+    { businessType: "expense_claim", businessId: claimId, pending: true }
+  ]);
+  await mockRead(page, `/api/expense-claims/${claimId}/capability`, {
+    claimId,
+    availableActions: []
+  });
+  await mockRead(page, `/api/expense-claims/${claimId}/duty-sms`, { notices: [] });
+  await mockRead(page, `/api/expense-claims/${claimId}`, {
+    id: claimId,
+    code: "BX-20261225-001",
+    claimType: "reimbursement",
+    status: "approval_pending",
+    projectId: "project-1",
+    project: { id: "project-1", code: "JGXM-001", name: "E2E 移动端测试项目" },
+    companyEntityNameSnapshot: "建工智管有限公司",
+    paymentSubjectCompanyEntityId: "company-1",
+    paymentSubjectNameSnapshot: "建工智管有限公司",
+    paymentSubjectAdjustmentReason: null,
+    paymentSubjectAdjustedAt: null,
+    paymentSubjectAdjustedByUserId: null,
+    paymentSubjectAdjustedByRoleKey: null,
+    paymentSubjectCompanyEntities: [{ id: "company-1", name: "建工智管有限公司" }],
+    paymentSubjectPermissions: { canAdjust: false },
+    applicantNameSnapshot: "E2E 用户",
+    applicantPhoneSnapshot: "13900000000",
+    handledByNameSnapshot: "E2E 用户",
+    proxyReason: null,
+    factWitnessNameSnapshot: null,
+    reason: "手机端审批单预览与弹窗防遮挡回归样例",
+    requestedAmountCents: "123456",
+    requestedAmountYuan: "1234.56",
+    loanOffsetAmountCents: "0",
+    companyPayableAmountCents: "123456",
+    fundedAmountCents: "0",
+    paymentMethod: null,
+    payeeNameSnapshot: "E2E 用户",
+    payeeAccountNameSnapshot: null,
+    payeeBankNameSnapshot: null,
+    payeeBankAccountSnapshot: null,
+    loanExpectedClearanceAt: null,
+    submittedAt: "2026-12-25T08:00:00.000Z",
+    approvedAt: null,
+    updatedAt: "2026-12-25T08:05:00.000Z",
+    approvalInstanceId,
+    canWithdrawApproval: true,
+    approval: {
+      approvalInstanceId,
+      currentNodeName: "项目经理审批",
+      canReview: false,
+      requiresSelfReviewConfirmation: false
+    },
+    attachmentPermissions: { canAppendEvidence: false },
+    fundsPermissions: {
+      canRecordPayment: false,
+      canRecordReimbursementPayment: false,
+      canGenerateFinalPaymentPdf: false,
+      canGenerateLoanFinalDisbursementPdf: false
+    },
+    paymentExecutions: [],
+    finalPaymentPdf: null,
+    attachments: [],
+    lines: [
+      {
+        id: "line-mobile-1",
+        sortOrder: 1,
+        expenseCategory: "交通费",
+        occurredOn: "2026-12-25T00:00:00.000Z",
+        purpose: "项目现场巡检交通费",
+        receiptCount: 1,
+        amountCents: "123456",
+        amountYuan: "1234.56",
+        evidenceType: "invoice",
+        noEvidenceReason: null,
+        remark: null
+      }
+    ]
+  });
+  await page.route(
+    (url) => url.pathname === `/api/approval-forms/expense_claim/${claimId}/capability`,
+    (route) => route.fulfill({ json: { available: true, incomplete: true } })
+  );
+  await page.route(
+    (url) => url.pathname === `/api/approval-forms/expense_claim/${claimId}/download`,
+    (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/pdf",
+        headers: {
+          "Content-Disposition": "inline; filename*=UTF-8''%E5%AE%A1%E6%89%B9%E5%8D%95-BX-20261225-001.pdf"
+        },
+        body: pdfBuffer
+      })
+  );
+}
+
+test("@webkit-mobile expense claim PDF preview attaches to body and keeps top actions unoccluded", async ({
+  browserName,
+  page
+}) => {
+  test.skip(browserName !== "webkit", "mobile overlay regression runs in the WebKit mobile project");
+  const consoleErrors: string[] = [];
+  const pageErrors: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") consoleErrors.push(message.text());
+  });
+  page.on("pageerror", (error) => pageErrors.push(error.message));
+
+  await routeMobileExpenseClaimOverlayMocks(page);
+  await loginWithMockedAuth(page, ["employee"]);
+  await expect(page.getByRole("heading", { name: "工作台" })).toBeVisible();
+
+  await page.goto("/费用与报销/expense-claim-mobile-e2e");
+  expect(await page.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }))).toEqual({
+    width: 390,
+    height: 844
+  });
+  await expect(page.getByRole("heading", { name: "费用报销" })).toBeVisible();
+  await expectNoDocumentHorizontalOverflow(page);
+
+  const previewTrigger = page
+    .locator(".jg-detail-header")
+    .getByRole("button", { name: "预览当前审批单（审批中）", exact: true });
+  await expect(previewTrigger).toBeVisible();
+  await previewTrigger.click();
+
+  const previewDialog = page.getByRole("dialog", { name: "审批单在线预览" });
+  await expect(previewDialog).toBeVisible();
+  await expect(previewDialog.getByRole("img", { name: "审批单 第 1 页" })).toBeVisible();
+
+  // 关键防线 1：全屏 PDF 预览弹窗必须直接挂在 document.body 下，杜绝 iOS WKChildScrollView 裁切
+  await assertDialogAttachedToBody(page, previewDialog);
+
+  // 关键防线 2：顶部「关闭预览」「下载 PDF」等按钮上/中/下命中点均不得被 .header / .mobile-bottom 遮挡
+  const closePreviewBtn = previewDialog.getByRole("button", { name: "关闭预览", exact: true });
+  const openNewTabBtn = previewDialog.getByRole("button", { name: "新标签页阅读", exact: true });
+  const printBtn = previewDialog.getByRole("button", { name: "打印", exact: true });
+  const downloadPdfBtn = previewDialog.getByRole("button", { name: "下载 PDF", exact: true });
+  await assertInteractiveTargetsNotOccludedByMobileChrome(page, [
+    closePreviewBtn,
+    openNewTabBtn,
+    printBtn,
+    downloadPdfBtn
+  ]);
+
+  await closePreviewBtn.click();
+  await expect(previewDialog).toBeHidden();
+  expect(consoleErrors).toEqual([]);
+  expect(pageErrors).toEqual([]);
+});
+
+test("@webkit-mobile expense claim business confirm dialog attaches to body without chrome occlusion", async ({
+  browserName,
+  page
+}) => {
+  test.skip(browserName !== "webkit", "mobile overlay regression runs in the WebKit mobile project");
+  const consoleErrors: string[] = [];
+  const pageErrors: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") consoleErrors.push(message.text());
+  });
+  page.on("pageerror", (error) => pageErrors.push(error.message));
+
+  await routeMobileExpenseClaimOverlayMocks(page);
+  await loginWithMockedAuth(page, ["employee"]);
+  await expect(page.getByRole("heading", { name: "工作台" })).toBeVisible();
+
+  await page.goto("/费用与报销/expense-claim-mobile-e2e");
+  await expect(page.getByRole("heading", { name: "费用报销" })).toBeVisible();
+
+  const withdrawTrigger = page.getByRole("button", { name: "撤回审批", exact: true });
+  await expect(withdrawTrigger).toBeVisible();
+  await withdrawTrigger.click();
+
+  const withdrawDialog = page.locator(".t-dialog").filter({ hasText: "确认撤回审批" });
+  await expect(withdrawDialog).toBeVisible();
+
+  // 校验业务确认弹窗直接挂在 document.body 下，且「继续审批」「确认撤回」按钮不被顶/底栏挡住
+  await assertDialogAttachedToBody(page, withdrawDialog);
+  const keepApprovingBtn = withdrawDialog.getByRole("button", { name: "继续审批", exact: true });
+  const confirmWithdrawBtn = withdrawDialog.getByRole("button", { name: "确认撤回", exact: true });
+  await assertInteractiveTargetsNotOccludedByMobileChrome(page, [keepApprovingBtn, confirmWithdrawBtn]);
+
+  await keepApprovingBtn.click();
+  await expect(withdrawDialog).toBeHidden();
   expect(consoleErrors).toEqual([]);
   expect(pageErrors).toEqual([]);
 });

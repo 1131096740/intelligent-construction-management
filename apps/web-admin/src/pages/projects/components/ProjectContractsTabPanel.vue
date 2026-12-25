@@ -133,6 +133,7 @@
       />
 
       <JgLedgerTable
+        v-if="!isCompact"
         row-key="id"
         size="small"
         table-width-mode="wide"
@@ -200,6 +201,78 @@
           </div>
         </template>
       </JgLedgerTable>
+      <div
+        v-else
+        class="project-contracts-tab__mobile"
+      >
+        <p
+          v-if="sortedApplications.length === 0 && !loadingApps"
+          class="project-contracts-tab__empty"
+        >
+          本项目暂无新签表外或对上合同审批申请
+        </p>
+        <article
+          v-for="row in sortedApplications"
+          :key="row.id"
+          class="project-contracts-tab__card"
+        >
+          <div class="project-contracts-tab__card-head">
+            <JgBusinessRecordLink
+              :new-tab="true"
+              business-type="external_contract_application"
+              :record-id="row.id"
+              :label="row.applicationCode"
+              mono
+            />
+            <t-tag
+              size="small"
+              variant="light"
+              :theme="statusTheme(row.status)"
+            >
+              {{ statusLabel(row.status) }}
+            </t-tag>
+          </div>
+          <div class="project-contracts-tab__card-title">
+            <strong>{{ row.contractName }}</strong>
+            <t-tag
+              size="small"
+              variant="light"
+              :theme="row.applicationType === 'outside' ? 'primary' : 'warning'"
+            >
+              {{ row.applicationType === "outside" ? "表外" : "对上" }}
+            </t-tag>
+          </div>
+          <div class="project-contracts-tab__card-meta">
+            <span>金额</span>
+            <strong class="jg-money">
+              {{ row.amountNature === "fixed" && row.amountCents ? `¥${centsTextToYuanText(row.amountCents)}` : "无固定总价" }}
+            </strong>
+          </div>
+          <p class="project-contracts-tab__card-sub">
+            甲方：{{ row.affiliateNameSnapshot || "—" }} · 乙方：{{ row.applicationType === "upward" ? (row.companyEntityNameSnapshot || "我方参与公司") : row.counterpartyName }}
+          </p>
+          <p class="project-contracts-tab__card-sub">
+            经办人：{{ row.applicantName?.trim() || "—" }} · {{ formatBeijingDateTime(row.createdAt) }}
+          </p>
+          <div class="project-contracts-tab__row-actions">
+            <JgBusinessRecordLink
+              :new-tab="true"
+              business-type="external_contract_application"
+              :record-id="row.id"
+              appearance="button-outline"
+              size="small"
+              label="查看办理"
+            />
+            <JgBusinessRecordLink
+              v-if="canOpenPaymentWorkbench && row.applicationType === 'outside' && row.status === 'effective' && row.materializedAffiliateFactId"
+              :to="{ path: '/付款工作台', query: { project: projectId, contract: row.materializedAffiliateFactId } }"
+              appearance="button-outline"
+              size="small"
+              label="发起付款需求"
+            />
+          </div>
+        </article>
+      </div>
     </section>
   </section>
 </template>
@@ -227,6 +300,7 @@ import {
 import { formatUnknownApiError } from "../../../api/error-message";
 import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
 import JgLedgerTable from "../../../components/JgLedgerTable.vue";
+import { useCompactViewport } from "../../../composables/useCompactViewport";
 import { formatBeijingDateTime } from "../../../lib/date-display";
 import { centsTextToYuanText } from "../../../lib/money";
 import { openRouteInNewTab } from "../../../lib/new-tab-navigation";
@@ -255,6 +329,7 @@ const emit = defineEmits<{
 }>();
 
 const router = useRouter();
+const isCompact = useCompactViewport();
 const auth = getActiveStoreRegistry() ? useAuthStore() : null;
 const canManageContracts = computed(() =>
   canManageContractRecords(auth?.user?.roleKeys ?? [])
@@ -461,5 +536,49 @@ onMounted(() => {
   display: flex;
   flex-wrap: wrap;
   gap: var(--jg-space-sm);
+}
+
+.project-contracts-tab__mobile {
+  display: grid;
+  gap: var(--jg-space-sm);
+}
+
+.project-contracts-tab__empty {
+  margin: 0;
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+}
+
+.project-contracts-tab__card {
+  display: grid;
+  gap: var(--jg-space-xs);
+  min-width: 0;
+  padding: var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-panel);
+  background: var(--jg-color-bg-panel);
+}
+
+.project-contracts-tab__card-head,
+.project-contracts-tab__card-title,
+.project-contracts-tab__card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-xs);
+}
+
+.project-contracts-tab__card-title strong {
+  color: var(--jg-color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.project-contracts-tab__card-meta span,
+.project-contracts-tab__card-sub {
+  margin: 0;
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+  overflow-wrap: anywhere;
 }
 </style>

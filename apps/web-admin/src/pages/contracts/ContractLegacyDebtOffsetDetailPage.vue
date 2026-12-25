@@ -614,6 +614,7 @@ onMounted(() => {
     </JgMobileStickyActionBar>
 
     <t-dialog
+      attach="body"
       v-model:visible="confirmVisible"
       header="财务主管复核确认生效"
       :confirm-btn="{ content: '确认生效', loading: busy }"
@@ -630,6 +631,7 @@ onMounted(() => {
     </t-dialog>
 
     <t-dialog
+      attach="body"
       v-model:visible="returnVisible"
       header="退回老项目旧欠抵扣核销单"
       :confirm-btn="{ content: '确认退回', theme: 'warning', loading: busy }"
@@ -656,6 +658,7 @@ onMounted(() => {
     />
 
     <t-dialog
+      attach="body"
       v-model:visible="cancelVisible"
       :header="detail?.status === 'draft' ? '放弃老项目旧欠抵扣草稿' : '放弃退回单'"
       :confirm-btn="{ content: detail?.status === 'draft' ? '确认放弃' : '确认作废', theme: 'danger', loading: busy }"
@@ -672,6 +675,7 @@ onMounted(() => {
     </t-dialog>
 
     <t-dialog
+      attach="body"
       v-model:visible="reverseVisible"
       header="财务主管密码确认冲销作废"
       :confirm-btn="{ content: '确认冲销', theme: 'danger', loading: busy }"

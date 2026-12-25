@@ -659,9 +659,9 @@ onBeforeUnmount(() => {
 .jg-signature-panel { display: grid; justify-items: start; gap: var(--jg-space-md); min-width: 0; }
 .jg-signature-panel__hint { margin: 0; color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); }
 .jg-signature-panel__preview { max-height: 80px; max-width: 100%; border: var(--jg-border-width-base) solid var(--jg-color-border); padding: var(--jg-space-xs); }
-.jg-signature-editor { position: fixed; inset: 0; height: 100dvh; overflow: hidden; background: var(--jg-color-bg-panel); }
+.jg-signature-editor { position: fixed; top: var(--jg-visible-top, 0px); left: 0; right: 0; bottom: auto; height: var(--jg-visible-height, 100dvh); overflow: hidden; background: var(--jg-color-bg-panel); }
 .jg-signature-editor__stage { --jg-signature-stage-space: var(--jg-space-md); position: absolute; inset: 0; display: flex; flex-direction: column; gap: var(--jg-space-sm); box-sizing: border-box; padding: max(var(--jg-signature-stage-space), env(safe-area-inset-top)) max(var(--jg-signature-stage-space), env(safe-area-inset-right)) max(var(--jg-signature-stage-space), env(safe-area-inset-bottom)) max(var(--jg-signature-stage-space), env(safe-area-inset-left)); }
-.jg-signature-editor__stage--rotated { inset: auto; top: 50%; left: 50%; width: 100dvh; height: 100vw; transform: translate(-50%, -50%) rotate(90deg); padding: max(var(--jg-signature-stage-space), env(safe-area-inset-right)) max(var(--jg-signature-stage-space), env(safe-area-inset-bottom)) max(var(--jg-signature-stage-space), env(safe-area-inset-left)) max(var(--jg-signature-stage-space), env(safe-area-inset-top)); }
+.jg-signature-editor__stage--rotated { inset: auto; top: 50%; left: 50%; width: var(--jg-visible-height, 100dvh); height: 100vw; transform: translate(-50%, -50%) rotate(90deg); padding: max(var(--jg-signature-stage-space), env(safe-area-inset-right)) max(var(--jg-signature-stage-space), env(safe-area-inset-bottom)) max(var(--jg-signature-stage-space), env(safe-area-inset-left)) max(var(--jg-signature-stage-space), env(safe-area-inset-top)); }
 .jg-signature-editor__stage--writing { --jg-signature-stage-space: var(--jg-space-sm); }
 .jg-signature-editor__header { display: flex; justify-content: space-between; align-items: center; flex-shrink: 0; gap: var(--jg-space-sm); }
 .jg-signature-editor__header h2 { margin: 0; font-size: var(--jg-font-size-section-title); }
@@ -674,7 +674,7 @@ onBeforeUnmount(() => {
 .jg-signature-editor__phone-speaker { fill: none; stroke: var(--jg-color-brand); stroke-width: 5; stroke-linecap: round; }
 .jg-signature-editor__phone-name { fill: var(--jg-color-text-primary); font-size: 44px; }
 .jg-signature-editor__phone-label { fill: var(--jg-color-brand); font-size: 14px; }
-.jg-signature-editor__writing { display: grid; flex: 1; grid-template-columns: minmax(0, 1fr) calc(var(--jg-space-xxl) * 2); gap: var(--jg-space-sm); min-height: 0; }
+.jg-signature-editor__writing { display: grid; flex: 1; grid-template-columns: minmax(0, 1fr) minmax(112px, max-content); gap: var(--jg-space-sm); min-height: 0; }
 .jg-signature-editor__direction, .jg-signature-editor__hint { margin: 0; text-align: center; flex-shrink: 0; font-size: var(--jg-font-size-meta); color: var(--jg-color-text-secondary); }
 .jg-signature-editor__direction { position: absolute; top: var(--jg-space-sm); left: var(--jg-space-sm); right: var(--jg-space-sm); z-index: 1; pointer-events: none; color: var(--jg-color-brand); font-weight: var(--jg-font-weight-semibold); }
 .jg-signature-editor__bottom { position: absolute; bottom: var(--jg-space-sm); right: var(--jg-space-lg); pointer-events: none; font-size: var(--jg-font-size-meta); color: var(--jg-color-text-secondary); }
@@ -688,7 +688,7 @@ onBeforeUnmount(() => {
 .jg-signature-panel__baseline { position: absolute; bottom: var(--jg-space-xxl); left: var(--jg-space-lg); right: var(--jg-space-lg); border-top: var(--jg-border-width-base) dashed var(--jg-color-border-strong); text-align: right; font-size: var(--jg-font-size-mini); }
 .jg-signature-editor__actions { display: flex; justify-content: flex-end; gap: var(--jg-space-sm); flex-shrink: 0; }
 .jg-signature-editor__actions--writing { flex-direction: column; justify-content: flex-start; align-items: stretch; min-height: 0; gap: var(--jg-space-xs); }
-.jg-signature-editor__actions--writing > .t-button { width: 100%; min-height: calc(var(--jg-layout-control-height) + var(--jg-space-md)); }
+.jg-signature-editor__actions--writing > .t-button { width: 100%; min-height: calc(var(--jg-layout-control-height) + var(--jg-space-md)); padding-inline: var(--jg-space-sm); white-space: nowrap; }
 .jg-signature-editor__actions--writing > .t-button:last-child { margin-top: auto; }
 @media (min-width: 1024px) and (orientation: landscape) {
   .jg-signature-editor__stage--writing {
@@ -709,7 +709,7 @@ onBeforeUnmount(() => {
 </style>
 
 <style>
-.jg-signature-dialog.t-dialog { padding: 0; max-width: 100vw; height: 100dvh; max-height: none; border-radius: 0; }
+.jg-signature-dialog.t-dialog { padding: 0; max-width: 100vw; height: var(--jg-visible-height, 100dvh); max-height: none; border-radius: 0; }
 /* 书写区从首次显示即保持稳定，避免入场缩放时笔迹随画布移动。 */
 .t-dialog__ctx .jg-signature-dialog.t-dialog { animation: none; }
 .jg-signature-dialog > .t-dialog__body { padding: 0; height: 100%; max-height: none; }

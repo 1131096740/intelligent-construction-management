@@ -64,6 +64,9 @@ describe("JgMobileStickyActionBar and live todo badge (#675 M3)", () => {
     const source = readSrc("components/JgMobileStickyActionBar.vue");
     expect(source).toContain("@media (max-width: 767px)");
     expect(source).toContain("var(--jg-layout-mobile-bottom-nav-height");
+    expect(source).toContain("var(--jg-visible-height, 100dvh)");
+    expect(source).toContain("ResizeObserver");
+    expect(source).toContain("flex-wrap: wrap;");
     expect(source).toContain("env(safe-area-inset-bottom)");
     expect(source).toContain("min-height: 44px");
     expect(source).toContain("var(--jg-color-bg-panel)");

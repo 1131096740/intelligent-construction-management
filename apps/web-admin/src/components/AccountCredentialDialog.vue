@@ -1,6 +1,7 @@
 <template>
   <t-dialog
     :visible="true"
+    attach="body"
     :header="recovery ? '董事长恢复码' : '重置员工密码'"
     :footer="false"
     :close-on-overlay-click="false"

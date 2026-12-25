@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import JgActionButton from "./JgActionButton.vue";
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
     visible?: boolean;
     summaryLabel?: string;
@@ -40,15 +41,63 @@ const emit = defineEmits<{
   primary: [event: MouseEvent];
   secondary: [event: MouseEvent];
 }>();
+
+const barRef = ref<HTMLElement | null>(null);
+const measuredBarHeight = ref(0);
+let barResizeObserver: ResizeObserver | null = null;
+
+function syncBarHeight() {
+  const el = barRef.value;
+  if (!el || typeof el.getBoundingClientRect !== "function") {
+    measuredBarHeight.value = 0;
+    return;
+  }
+  const height = Math.ceil(el.getBoundingClientRect().height);
+  if (height > 0) {
+    measuredBarHeight.value = height;
+  }
+}
+
+function bindBarObserver() {
+  barResizeObserver?.disconnect();
+  barResizeObserver = null;
+  const el = barRef.value;
+  if (!props.visible || !el) {
+    measuredBarHeight.value = 0;
+    return;
+  }
+  syncBarHeight();
+  if (typeof ResizeObserver !== "undefined") {
+    barResizeObserver = new ResizeObserver(() => {
+      syncBarHeight();
+    });
+    barResizeObserver.observe(el);
+  }
+}
+
+const spacerStyle = computed(() =>
+  measuredBarHeight.value > 0
+    ? { height: `calc(${measuredBarHeight.value}px + var(--jg-space-md))` }
+    : undefined
+);
+
+watch([() => props.visible, barRef], bindBarObserver, { flush: "post" });
+onMounted(bindBarObserver);
+onBeforeUnmount(() => {
+  barResizeObserver?.disconnect();
+  barResizeObserver = null;
+});
 </script>
 
 <template>
   <template v-if="visible">
     <div
       class="jg-mobile-sticky-bar__spacer jg-no-print"
+      :style="spacerStyle"
       aria-hidden="true"
     />
     <div
+      ref="barRef"
       class="jg-mobile-sticky-bar jg-no-print"
       role="region"
       :aria-label="ariaLabel"
@@ -106,12 +155,21 @@ const emit = defineEmits<{
     position: fixed;
     left: 0;
     right: 0;
-    bottom: calc(var(--jg-layout-mobile-bottom-nav-height, 60px) + env(safe-area-inset-bottom));
+    top: calc(
+      var(--jg-visible-top, 0px) + var(--jg-visible-height, 100dvh) -
+        var(--jg-layout-mobile-bottom-nav-height, 60px) - env(safe-area-inset-bottom)
+    );
+    bottom: auto;
+    transform: translateY(-100%);
     z-index: var(--jg-z-sticky-bar);
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: var(--jg-space-xs);
-    padding: var(--jg-space-sm) var(--jg-space-md);
+    padding:
+      var(--jg-space-sm)
+      max(var(--jg-space-md), env(safe-area-inset-right))
+      var(--jg-space-sm)
+      max(var(--jg-space-md), env(safe-area-inset-left));
     background: var(--jg-color-bg-panel);
     border-top: var(--jg-border-width-base) solid var(--jg-color-border);
   }
@@ -129,6 +187,7 @@ const emit = defineEmits<{
 
   .jg-mobile-sticky-bar__actions {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--jg-space-sm);
     min-width: 0;
@@ -136,7 +195,7 @@ const emit = defineEmits<{
 
   .jg-mobile-sticky-bar__actions :deep(.jg-disabled-btn-wrap),
   .jg-mobile-sticky-bar__btn {
-    flex: 1 1 0;
+    flex: 1 1 112px;
     min-height: 44px;
     height: 44px;
   }

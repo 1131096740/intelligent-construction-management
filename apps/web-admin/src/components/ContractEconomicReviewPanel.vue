@@ -424,4 +424,7 @@ async function prepareEconomicSettlementWithCapability(arg0: Parameters<typeof p
 .economic-review__row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-sm); min-width: 0; }
 .economic-review__action { padding: var(--jg-space-xl); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--jg-space-md); }
 .economic-review__form-actions { display: flex; flex-wrap: wrap; gap: var(--jg-space-sm); }
+@media (max-width: 767px) {
+  .economic-review__action { padding: var(--jg-space-md); }
+}
 </style>

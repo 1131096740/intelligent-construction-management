@@ -809,6 +809,7 @@
     </t-tabs>
 
     <t-dialog
+      attach="body"
       v-if="canManageProjects"
       v-model:visible="projectCreateDialogVisible"
       header="新建项目"
@@ -830,6 +831,7 @@
     </t-dialog>
 
     <t-dialog
+      attach="body"
       v-if="canManageProjects && selectedProjectId"
       v-model:visible="projectRenameDialogVisible"
       header="项目改名"
@@ -854,6 +856,7 @@
     </t-dialog>
 
     <t-dialog
+      attach="body"
       v-if="canManageProjects"
       v-model:visible="projectLifecycleDialogVisible"
       header="项目停用与恢复"
@@ -876,6 +879,7 @@
     </t-dialog>
 
     <t-dialog
+      attach="body"
       v-if="canExportOperatingProjection && selectedProjectId"
       v-model:visible="operatingExportDialogVisible"
       header="经营汇总明细导出"
@@ -953,6 +957,7 @@
     />
 
     <t-dialog
+      attach="body"
       v-model:visible="ownerSettlementVisible"
       header="登记业主结算"
       width="540px"
@@ -1103,6 +1108,7 @@
   </section>
 
   <t-dialog
+    attach="body"
     v-model:visible="costAttributionDialogVisible"
     :header="costAttributionReview ? '确认公共现金成本归属' : '发起公共现金成本归属'"
     :confirm-btn="{ content: costAttributionReview ? '提交复核' : '发起确认', loading: costAttributionBusy }"

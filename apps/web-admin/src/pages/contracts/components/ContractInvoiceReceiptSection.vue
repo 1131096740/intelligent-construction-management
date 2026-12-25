@@ -9,7 +9,10 @@
       :bordered="true"
     >
       <template #actions>
-        <t-space size="small">
+        <t-space
+          size="small"
+          break-line
+        >
           <t-button
             v-if="canEditHistoricalInvoiced"
             size="small"
@@ -136,81 +139,205 @@
         v-if="ledger && !ledger.isUpwardContract"
         class="invoice-table-wrap"
       >
-        <t-table
-          v-if="ledger.items.length > 0"
-          row-key="id"
-          size="small"
-          :loading="loading"
-          :columns="receiptColumns"
-          :data="ledger.items"
-          data-testid="invoice-receipt-table"
+        <div
+          v-if="!isMobile && ledger.items.length > 0"
+          class="jg-table-region jg-table-region--wide jg-desktop-record-list"
         >
-          <template #entryKind="{ row }">
-            <t-tag
-              size="small"
-              variant="light"
-              :theme="row.entryKind === 'red_offset' ? 'warning' : 'primary'"
-            >
-              {{ row.entryKind === "red_offset" ? "红冲收票" : "收票登记" }}
-            </t-tag>
-          </template>
-          <template #invoiceType="{ row }">
-            <span>{{ formatInvoiceTypeLabel(row.invoiceType) }}</span>
-          </template>
-          <template #amountCents="{ row }">
-            <span
-              class="invoice-amount-num"
-              :class="row.entryKind === 'red_offset' ? 'invoice-tone-danger' : undefined"
-            >
-              {{ formatCentsDisplay(row.amountCents) }}
-            </span>
-          </template>
-          <template #taxInfo="{ row }">
-            <span>{{ formatTaxInfo(row) }}</span>
-          </template>
-          <template #status="{ row }">
-            <t-tag
-              size="small"
-              variant="light"
-              :theme="row.status === 'active' ? 'success' : 'default'"
-            >
-              {{ row.status === "active" ? "有效" : "已作废" }}
-            </t-tag>
-            <div
-              v-if="row.status === 'voided' && row.voidReason"
-              class="invoice-meta-sub"
-            >
-              作废原因：{{ row.voidReason }}
-            </div>
-          </template>
-          <template #note="{ row }">
-            <div>{{ row.note || "—" }}</div>
-            <div
-              v-if="row.reversesReceipt"
-              class="invoice-meta-sub"
-            >
-              冲减原单：{{ row.reversesReceipt.invoiceNumber || row.reversesReceipt.invoiceDate }}
-              （{{ formatCentsDisplay(row.reversesReceipt.amountCents) }}）
-            </div>
-            <div
-              v-if="row.attachment"
-              class="invoice-meta-sub"
-            >
-              <t-link
-                theme="primary"
+          <t-table
+            row-key="id"
+            size="small"
+            :loading="loading"
+            :columns="receiptColumns"
+            :data="ledger.items"
+            data-testid="invoice-receipt-table"
+          >
+            <template #entryKind="{ row }">
+              <t-tag
                 size="small"
-                @click="handleDownloadAttachment(row)"
+                variant="light"
+                :theme="row.entryKind === 'red_offset' ? 'warning' : 'primary'"
               >
-                附件：{{ row.attachment.originalName }}
-              </t-link>
-            </div>
-          </template>
-          <template #operation="{ row }">
-            <t-space size="small">
+                {{ row.entryKind === "red_offset" ? "红冲收票" : "收票登记" }}
+              </t-tag>
+            </template>
+            <template #invoiceType="{ row }">
+              <span>{{ formatInvoiceTypeLabel(row.invoiceType) }}</span>
+            </template>
+            <template #amountCents="{ row }">
+              <span
+                class="invoice-amount-num"
+                :class="row.entryKind === 'red_offset' ? 'invoice-tone-danger' : undefined"
+              >
+                {{ formatCentsDisplay(row.amountCents) }}
+              </span>
+            </template>
+            <template #taxInfo="{ row }">
+              <span>{{ formatTaxInfo(row) }}</span>
+            </template>
+            <template #status="{ row }">
+              <t-tag
+                size="small"
+                variant="light"
+                :theme="row.status === 'active' ? 'success' : 'default'"
+              >
+                {{ row.status === "active" ? "有效" : "已作废" }}
+              </t-tag>
+              <div
+                v-if="row.status === 'voided' && row.voidReason"
+                class="invoice-meta-sub"
+              >
+                作废原因：{{ row.voidReason }}
+              </div>
+            </template>
+            <template #note="{ row }">
+              <div>{{ row.note || "—" }}</div>
+              <div
+                v-if="row.reversesReceipt"
+                class="invoice-meta-sub"
+              >
+                冲减原单：{{ row.reversesReceipt.invoiceNumber || row.reversesReceipt.invoiceDate }}
+                （{{ formatCentsDisplay(row.reversesReceipt.amountCents) }}）
+              </div>
+              <div
+                v-if="row.attachment"
+                class="invoice-meta-sub"
+              >
+                <t-link
+                  theme="primary"
+                  size="small"
+                  @click="handleDownloadAttachment(row)"
+                >
+                  附件：{{ row.attachment.originalName }}
+                </t-link>
+              </div>
+            </template>
+            <template #operation="{ row }">
+              <t-space size="small">
+                <t-button
+                  v-if="canCreateReceipt && row.status === 'active' && row.entryKind === 'receipt' && BigInt(row.remainingReversibleCents) > 0n"
+                  size="small"
+                  variant="text"
+                  theme="warning"
+                  @click="openCreateDialog('red_offset', row)"
+                >
+                  关联红冲
+                </t-button>
+                <t-button
+                  v-if="canVoidReceipt && row.status === 'active'"
+                  size="small"
+                  variant="text"
+                  theme="danger"
+                  :disabled="!row.canVoid"
+                  :title="row.voidBlockedReason || undefined"
+                  data-testid="invoice-void-row-btn"
+                  @click="openVoidDialog(row)"
+                >
+                  作废
+                </t-button>
+              </t-space>
+            </template>
+          </t-table>
+        </div>
+
+        <div
+          v-else-if="isMobile && ledger.items.length > 0"
+          class="invoice-mobile-cards jg-mobile-record-list"
+          data-testid="invoice-receipt-mobile-list"
+        >
+          <article
+            v-for="row in ledger.items"
+            :key="row.id"
+            class="invoice-mobile-card"
+          >
+            <header class="invoice-mobile-card__head">
+              <div class="invoice-mobile-card__tags">
+                <t-tag
+                  size="small"
+                  variant="light"
+                  :theme="row.entryKind === 'red_offset' ? 'warning' : 'primary'"
+                >
+                  {{ row.entryKind === "red_offset" ? "红冲收票" : "收票登记" }}
+                </t-tag>
+                <t-tag
+                  size="small"
+                  variant="light"
+                  :theme="row.status === 'active' ? 'success' : 'default'"
+                >
+                  {{ row.status === "active" ? "有效" : "已作废" }}
+                </t-tag>
+              </div>
+              <strong
+                class="invoice-amount-num"
+                :class="row.entryKind === 'red_offset' ? 'invoice-tone-danger' : undefined"
+              >
+                {{ formatCentsDisplay(row.amountCents) }}
+              </strong>
+            </header>
+            <dl class="invoice-mobile-card__facts">
+              <div>
+                <dt>开票日期</dt>
+                <dd>{{ row.invoiceDate || "—" }}</dd>
+              </div>
+              <div>
+                <dt>票种</dt>
+                <dd>{{ formatInvoiceTypeLabel(row.invoiceType) }}</dd>
+              </div>
+              <div>
+                <dt>发票号码</dt>
+                <dd>{{ row.invoiceNumber || "—" }}</dd>
+              </div>
+              <div>
+                <dt>税率 / 税额</dt>
+                <dd>{{ formatTaxInfo(row) }}</dd>
+              </div>
+              <div>
+                <dt>登记人</dt>
+                <dd>{{ row.createdByName || "—" }}</dd>
+              </div>
+              <div
+                v-if="row.status === 'voided' && row.voidReason"
+                class="invoice-mobile-card__wide"
+              >
+                <dt>作废原因</dt>
+                <dd>{{ row.voidReason }}</dd>
+              </div>
+              <div
+                v-if="row.note || row.reversesReceipt || row.attachment"
+                class="invoice-mobile-card__wide"
+              >
+                <dt>备注与附件</dt>
+                <dd>
+                  <div>{{ row.note || "—" }}</div>
+                  <div
+                    v-if="row.reversesReceipt"
+                    class="invoice-meta-sub"
+                  >
+                    冲减原单：{{ row.reversesReceipt.invoiceNumber || row.reversesReceipt.invoiceDate }}
+                    （{{ formatCentsDisplay(row.reversesReceipt.amountCents) }}）
+                  </div>
+                  <div
+                    v-if="row.attachment"
+                    class="invoice-meta-sub"
+                  >
+                    <t-link
+                      theme="primary"
+                      size="small"
+                      @click="handleDownloadAttachment(row)"
+                    >
+                      附件：{{ row.attachment.originalName }}
+                    </t-link>
+                  </div>
+                </dd>
+              </div>
+            </dl>
+            <footer
+              v-if="(canCreateReceipt && row.status === 'active' && row.entryKind === 'receipt' && BigInt(row.remainingReversibleCents) > 0n) || (canVoidReceipt && row.status === 'active')"
+              class="invoice-mobile-card__actions"
+            >
               <t-button
                 v-if="canCreateReceipt && row.status === 'active' && row.entryKind === 'receipt' && BigInt(row.remainingReversibleCents) > 0n"
                 size="small"
-                variant="text"
+                variant="outline"
                 theme="warning"
                 @click="openCreateDialog('red_offset', row)"
               >
@@ -219,7 +346,7 @@
               <t-button
                 v-if="canVoidReceipt && row.status === 'active'"
                 size="small"
-                variant="text"
+                variant="outline"
                 theme="danger"
                 :disabled="!row.canVoid"
                 :title="row.voidBlockedReason || undefined"
@@ -228,9 +355,9 @@
               >
                 作废
               </t-button>
-            </t-space>
-          </template>
-        </t-table>
+            </footer>
+          </article>
+        </div>
 
         <div
           v-else-if="!loading"
@@ -246,18 +373,48 @@
           <h4 class="invoice-legacy-title">
             历史只读发票记录（{{ ledger.legacyInvoices.length }} 笔）
           </h4>
-          <t-table
-            row-key="id"
-            size="small"
-            :columns="legacyColumns"
-            :data="ledger.legacyInvoices"
+          <div
+            v-if="!isMobile"
+            class="jg-table-region jg-desktop-record-list"
           >
-            <template #amountCents="{ row }">
-              <span class="invoice-amount-num">
-                {{ formatCentsDisplay(row.amountCents) }}
-              </span>
-            </template>
-          </t-table>
+            <t-table
+              row-key="id"
+              size="small"
+              :columns="legacyColumns"
+              :data="ledger.legacyInvoices"
+            >
+              <template #amountCents="{ row }">
+                <span class="invoice-amount-num">
+                  {{ formatCentsDisplay(row.amountCents) }}
+                </span>
+              </template>
+            </t-table>
+          </div>
+          <div
+            v-else
+            class="invoice-mobile-cards jg-mobile-record-list"
+          >
+            <article
+              v-for="row in ledger.legacyInvoices"
+              :key="row.id"
+              class="invoice-mobile-card"
+            >
+              <header class="invoice-mobile-card__head">
+                <strong>{{ row.invoiceNumber || "历史发票" }}</strong>
+                <strong class="invoice-amount-num">{{ formatCentsDisplay(row.amountCents) }}</strong>
+              </header>
+              <dl class="invoice-mobile-card__facts">
+                <div>
+                  <dt>开票日期</dt>
+                  <dd>{{ row.issueDate || "—" }}</dd>
+                </div>
+                <div>
+                  <dt>票种</dt>
+                  <dd>{{ row.invoiceType || "—" }}</dd>
+                </div>
+              </dl>
+            </article>
+          </div>
         </div>
       </div>
     </t-card>
@@ -265,6 +422,7 @@
     <!-- 登记收票 / 红冲收票弹窗 -->
     <t-dialog
       v-model:visible="createDialogVisible"
+      attach="body"
       :header="createForm.entryKind === 'red_offset' ? '红冲收票登记' : '登记收到发票'"
       width="560px"
       :confirm-btn="{ content: createForm.entryKind === 'red_offset' ? '确认红冲登记' : '确认登记收票', theme: createForm.entryKind === 'red_offset' ? 'warning' : 'primary', loading: submittingCreate }"
@@ -395,6 +553,7 @@
     <!-- 财务主管作废二次确认弹窗 -->
     <t-dialog
       v-model:visible="voidDialogVisible"
+      attach="body"
       header="确认作废收票记录（不可撤销）"
       width="480px"
       :confirm-btn="{ content: '二次确认并作废', theme: 'danger', loading: submittingVoid }"
@@ -443,6 +602,7 @@
     <!-- 历史合同接管期初已收票补录弹窗 -->
     <t-dialog
       v-model:visible="historicalDialogVisible"
+      attach="body"
       header="补录 / 调整期初已收票金额"
       width="480px"
       :confirm-btn="{ content: '保存期初已收票', theme: 'primary', loading: submittingHistorical }"
@@ -498,6 +658,7 @@
 import { computed, reactive, ref, watch } from "vue";
 import { MessagePlugin } from "tdesign-vue-next";
 import { useAuthStore } from "../../../auth/auth.store";
+import { useCompactViewport } from "../../../composables/useCompactViewport";
 import {
   createContractInvoiceReceipt,
   fetchContractInvoiceReceiptAttachmentBlob,
@@ -539,6 +700,7 @@ const emit = defineEmits<{
 }>();
 
 const authStore = useAuthStore();
+const isMobile = useCompactViewport();
 
 const loading = ref(false);
 const loadError = ref("");
@@ -1106,6 +1268,73 @@ defineExpose({
   display: flex;
   flex-direction: column;
   gap: var(--jg-space-md);
+  min-width: 0;
+}
+
+.invoice-mobile-cards {
+  display: grid;
+  gap: var(--jg-space-sm);
+  min-width: 0;
+}
+
+.invoice-mobile-card {
+  display: grid;
+  gap: var(--jg-space-sm);
+  padding: var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-panel);
+  background: var(--jg-color-bg-surface);
+  overflow-wrap: anywhere;
+}
+
+.invoice-mobile-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-xs) var(--jg-space-sm);
+}
+
+.invoice-mobile-card__tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-xs);
+}
+
+.invoice-mobile-card__facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--jg-space-sm);
+  margin: 0;
+}
+
+.invoice-mobile-card__facts > div {
+  min-width: 0;
+}
+
+.invoice-mobile-card__facts dt {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+}
+
+.invoice-mobile-card__facts dd {
+  margin: var(--jg-space-xs) 0 0;
+  color: var(--jg-color-text-primary);
+  font-size: var(--jg-font-size-body);
+}
+
+.invoice-mobile-card__wide {
+  grid-column: 1 / -1;
+}
+
+.invoice-mobile-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--jg-space-sm);
+  padding-top: var(--jg-space-sm);
+  border-top: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
 }
 
 .invoice-meta-sub {

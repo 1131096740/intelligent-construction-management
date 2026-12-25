@@ -349,6 +349,7 @@ function handleDismissNotice() {
 .jg-global-continuous-bar__main {
   box-sizing: border-box;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--jg-space-sm) var(--jg-space-md);
@@ -467,13 +468,24 @@ function handleDismissNotice() {
   .jg-global-continuous-bar {
     position: static;
     top: auto;
+    z-index: auto;
     flex: 0 0 auto;
   }
 
   .jg-global-continuous-bar__main {
+    flex-wrap: wrap;
     min-height: 42px;
     padding: var(--jg-space-xs) var(--jg-layout-content-padding-compact);
     gap: var(--jg-space-xs);
+  }
+
+  .jg-global-continuous-bar__progress {
+    flex: 1 1 200px;
+    gap: var(--jg-space-xs);
+  }
+
+  .jg-global-continuous-bar__progress-btn {
+    white-space: nowrap;
   }
 
   .jg-global-continuous-bar__filter-summary {
@@ -482,6 +494,7 @@ function handleDismissNotice() {
 
   .jg-global-continuous-bar__actions {
     gap: var(--jg-space-xs);
+    margin-inline-start: auto;
   }
 
   .jg-global-continuous-bar__notice {

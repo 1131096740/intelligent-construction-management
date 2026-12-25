@@ -119,6 +119,7 @@ async function decideReceiptMatchWithCapability(arg0: Parameters<typeof decideRe
     </p>
     <t-form
       v-if="visible"
+      label-align="top"
       @submit="save"
     >
       <t-form-item label="原实际到账">

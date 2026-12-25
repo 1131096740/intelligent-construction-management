@@ -3436,6 +3436,7 @@ watch(
       @loaded="latestApprovalFlow = $event"
     />
     <t-dialog
+      attach="body"
       v-model:visible="leaveActionConfirmVisible"
       header="离开当前办理页面"
       body="当前表单有尚未提交的填写内容，离开后将丢失本次输入。确定离开吗？"
@@ -3447,6 +3448,7 @@ watch(
       @close="cancelLeaveActionPage"
     />
     <t-dialog
+      attach="body"
       :visible="Boolean(reversePaymentTarget)"
       header="冲销报销实付记录"
       :confirm-btn="{ content: '确认冲销实付', theme: 'danger', loading: reversePaymentSubmitting }"

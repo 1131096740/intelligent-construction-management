@@ -414,4 +414,9 @@ async function uploadPrivateFileWithCapability(arg0: Parameters<typeof uploadPri
   flex-wrap: wrap;
   gap: var(--jg-space-sm);
 }
+@media (max-width: 767px) {
+  .upward-amount-action-panel {
+    padding: var(--jg-space-md);
+  }
+}
 </style>

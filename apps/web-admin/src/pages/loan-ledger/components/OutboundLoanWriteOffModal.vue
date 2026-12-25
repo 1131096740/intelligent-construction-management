@@ -223,6 +223,7 @@ async function submitWriteOff() {
 
 <template>
   <t-dialog
+    attach="body"
     v-model:visible="dialogVisible"
     header="发起坏账核销申请"
     width="min(640px, 94vw)"

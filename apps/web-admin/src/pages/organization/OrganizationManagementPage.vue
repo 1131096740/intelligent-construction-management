@@ -8,10 +8,22 @@
       title="组织权限"
     >
       <template #actions>
-        <details class="org-rules-toggle">
-          <summary>入职与安全说明</summary>
-          <p>新增人员后，系统会生成 24 小时有效的一次性随机临时密码，请用手机号和该临时密码登录，首次登录填写姓名并修改密码。调动与离职先核对办理影响；账号停用保留全部历史记录。</p>
-        </details>
+        <t-popup
+          trigger="click"
+          placement="bottom-right"
+        >
+          <t-button
+            variant="outline"
+            size="small"
+          >
+            入职与安全说明
+          </t-button>
+          <template #content>
+            <p class="org-rules-popup-body">
+              新增人员后，系统会生成 24 小时有效的一次性随机临时密码，请用手机号和该临时密码登录，首次登录填写姓名并修改密码。调动与离职先核对办理影响；账号停用保留全部历史记录。
+            </p>
+          </template>
+        </t-popup>
         <t-tooltip
           v-if="capabilities?.canCreateUser"
           :disabled="!isZeroDepartmentState"
@@ -72,10 +84,23 @@
               <dd>{{ item.value }}</dd>
             </div>
           </dl>
-          <details v-if="embedded" class="org-rules-toggle">
-            <summary>入职与安全说明</summary>
-            <p>新增人员后，系统会生成 24 小时有效的一次性随机临时密码，请用手机号和该临时密码登录，首次登录填写姓名并修改密码。调动与离职先核对办理影响；账号停用保留全部历史记录。</p>
-          </details>
+          <t-popup
+            v-if="embedded"
+            trigger="click"
+            placement="bottom-right"
+          >
+            <t-button
+              variant="outline"
+              size="small"
+            >
+              入职与安全说明
+            </t-button>
+            <template #content>
+              <p class="org-rules-popup-body">
+                新增人员后，系统会生成 24 小时有效的一次性随机临时密码，请用手机号和该临时密码登录，首次登录填写姓名并修改密码。调动与离职先核对办理影响；账号停用保留全部历史记录。
+              </p>
+            </template>
+          </t-popup>
           <t-tooltip
             v-if="embedded && capabilities?.canCreateUser"
             :disabled="!isZeroDepartmentState"
@@ -899,38 +924,12 @@ async function refreshPage() {
   gap: var(--jg-space-sm);
 }
 
-.org-rules-toggle {
-  position: relative;
-  font-size: 12px;
-}
-
-.org-rules-toggle summary {
-  cursor: pointer;
-  color: var(--jg-color-text-secondary);
-  list-style: none;
-  padding: 4px 10px;
-  border: 1px solid var(--jg-color-border);
-  border-radius: 4px;
-  background: var(--jg-color-bg-panel);
-}
-
-.org-rules-toggle summary::-webkit-details-marker {
-  display: none;
-}
-
-.org-rules-toggle p {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 6px);
-  z-index: var(--jg-z-summary-bar);
-  width: min(360px, 86vw);
+.org-rules-popup-body {
+  max-width: min(360px, 86vw);
   margin: 0;
-  padding: 10px 12px;
-  border: 1px solid var(--jg-color-border);
-  border-radius: 4px;
-  background: var(--jg-color-bg-panel);
   color: var(--jg-color-text-secondary);
-  line-height: 1.5;
+  font-size: var(--jg-font-size-meta);
+  line-height: var(--jg-line-height-body);
 }
 
 .org-workspace-card { overflow: hidden; }
@@ -1075,11 +1074,6 @@ async function refreshPage() {
     grid-template-columns: 1fr;
   }
 
-  .org-rules-toggle p {
-    left: 0;
-    right: auto;
-  }
-
   .filter-bar {
     flex-direction: column;
     align-items: stretch;
@@ -1096,11 +1090,6 @@ async function refreshPage() {
 @media (max-width: 767px) {
   .organization-grid {
     grid-template-columns: 1fr;
-  }
-
-  .org-rules-toggle p {
-    left: 0;
-    right: auto;
   }
 
   .filter-bar {

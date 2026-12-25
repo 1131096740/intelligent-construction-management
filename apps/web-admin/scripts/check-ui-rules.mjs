@@ -205,9 +205,52 @@ function stripHtmlComments(html) {
   return html.replace(/<!--[\s\S]*?-->/g, "");
 }
 
-function extractTemplateBlock(source) {
+function maskHtmlComments(html) {
+  return html.replace(/<!--[\s\S]*?-->/g, (comment) => comment.replace(/[^\r\n]/g, " "));
+}
+
+function extractTemplateBlockWithOffset(source) {
   const match = source.match(/<template[^>]*>([\s\S]*)<\/template>/i);
-  return match ? match[1] : "";
+  if (!match || typeof match.index !== "number") {
+    return { content: "", offset: 0 };
+  }
+  const openTagEnd = match[0].indexOf(">");
+  return {
+    content: match[1],
+    offset: match.index + openTagEnd + 1
+  };
+}
+
+function extractTemplateBlock(source) {
+  return extractTemplateBlockWithOffset(source).content;
+}
+
+function lineNumberAt(source, offset) {
+  let line = 1;
+  const end = Math.max(0, Math.min(offset, source.length));
+  for (let i = 0; i < end; i += 1) {
+    if (source.charCodeAt(i) === 10) line += 1;
+  }
+  return line;
+}
+
+const MAX_BUSINESS_OVERLAY_Z_INDEX = 2600;
+
+const highZIndexOverlayAllowlistedFiles = new Set([
+  // 锁屏遮罩层允许高于屏幕水印层（2600），防止无人值守时业务弹窗或水印误压锁屏。
+  "src/components/JgIdleLockDialog.vue"
+]);
+
+function hasExplicitValidAttach(tag) {
+  const match = tag.match(/\s(:|v-bind:)?attach\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
+  if (!match) return false;
+  const isDynamic = Boolean(match[1]);
+  const rawValue = (match[2] ?? match[3] ?? "").trim();
+  if (!rawValue) return false;
+  if (isDynamic) {
+    return !/^(?:false|null|undefined|""|''|``|0)$/i.test(rawValue);
+  }
+  return !/^(?:false|null|undefined)$/i.test(rawValue);
 }
 
 function extractStyleBlocks(relative, source) {
@@ -301,8 +344,11 @@ export function findUiRuleViolations(filePath, source, rootDir = ROOT) {
 
   const violations = [];
   const isVue = relative.endsWith(".vue");
-  const rawTemplate = isVue ? extractTemplateBlock(source) : "";
+  const { content: rawTemplate, offset: templateOffset } = isVue
+    ? extractTemplateBlockWithOffset(source)
+    : { content: "", offset: 0 };
   const cleanTemplate = stripHtmlComments(rawTemplate);
+  const maskedTemplate = maskHtmlComments(rawTemplate);
   const cleanStyle = stripCssComments(extractStyleBlocks(relative, source));
 
   // 1. 原生表单/表格/对话框控件零容忍（保留 ui-rules-ignore: native-file-input 豁免）
@@ -488,6 +534,48 @@ export function findUiRuleViolations(filePath, source, rootDir = ROOT) {
         message: "transition 必须使用 --jg-duration-fast/base/slow 或 --jg-transition-fast/base/slow 动效 Token"
       });
       break;
+    }
+  }
+
+  // 11. 规则 A（零容忍）：全部 <t-dialog> 与 <t-drawer> 必须显式设置 attach="body"（或非空 :attach），防止移动端 iOS 滚动容器裁切与顶/底栏遮挡
+  if (isVue && maskedTemplate) {
+    const overlayTagRe = /<(t-dialog|t-drawer)\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi;
+    for (const match of maskedTemplate.matchAll(overlayTagRe)) {
+      if (!hasExplicitValidAttach(match[0])) {
+        const tagName = match[1].toLowerCase();
+        const line = lineNumberAt(source, templateOffset + (match.index ?? 0));
+        violations.push({
+          file: relative,
+          message: `第 ${line} 行 <${tagName}> 必须显式设置 attach="body"（防止移动端被滚动容器裁切或被顶/底栏遮挡）`
+        });
+      }
+    }
+  }
+
+  // 12. 规则 B（零容忍）：禁止在 CSS/Vue 样式中误写 TDesign 不存在的死选择器 .t-dialog--full-screen
+  const deadFullscreenMatches = [...cleanStyle.matchAll(/\.t-dialog--full-screen(?![a-zA-Z0-9_-])/g)];
+  if (deadFullscreenMatches.length > 0) {
+    violations.push({
+      file: relative,
+      message: `禁止使用不存在的 TDesign 死选择器 .t-dialog--full-screen（检测到 ${deadFullscreenMatches.length} 处），请改用 .t-dialog__fullscreen / .t-dialog__position_fullscreen`
+    });
+  }
+
+  // 13. 规则 C（零容忍）：禁止在模板中将 :z-index 写死大于 2600 越过水印与锁屏层（仅白名单锁屏组件例外）
+  if (isVue && maskedTemplate && !highZIndexOverlayAllowlistedFiles.has(relative)) {
+    const openTagRe = /<[a-zA-Z][\w:-]*\b(?:[^>"']|"[^"]*"|'[^']*')*>/g;
+    for (const tagMatch of maskedTemplate.matchAll(openTagRe)) {
+      const zRe = /\s(?::|v-bind:)?z-?[iI]ndex\s*=\s*(?:"\s*(\d+)\s*"|'\s*(\d+)\s*')/g;
+      for (const zMatch of tagMatch[0].matchAll(zRe)) {
+        const zValue = Number(zMatch[1] ?? zMatch[2]);
+        if (zValue > MAX_BUSINESS_OVERLAY_Z_INDEX) {
+          const line = lineNumberAt(source, templateOffset + (tagMatch.index ?? 0) + (zMatch.index ?? 0));
+          violations.push({
+            file: relative,
+            message: `第 ${line} 行禁止将 :z-index 写死大于 ${MAX_BUSINESS_OVERLAY_Z_INDEX}（检测到 ${zValue}），会越过水印（2600）与锁屏层（2700）；业务确认框请使用 <= 2600（推荐 2560）`
+          });
+        }
+      }
     }
   }
 
@@ -696,7 +784,8 @@ export function findStaleRegistryEntryViolations(
     ["businessLanguageAllowlistedFiles", businessLanguageAllowlistedFiles],
     ["responsiveGovernedFiles", responsiveGovernedFiles.keys()],
     ["gridOverflowGovernedSelectors", gridOverflowGovernedSelectors.keys()],
-    ["businessDrawerAllowlistedFiles", businessDrawerAllowlistedFiles]
+    ["businessDrawerAllowlistedFiles", businessDrawerAllowlistedFiles],
+    ["highZIndexOverlayAllowlistedFiles", highZIndexOverlayAllowlistedFiles]
   ]
 ) {
   const violations = [];
@@ -1176,6 +1265,58 @@ export function runSelfTest() {
     ["p0BusinessLanguageFiles", new Set(["src/pages/does-not-exist/GhostPage.vue"])]
   ]);
 
+  // Overlay attach="body", dead fullscreen selector, and z-index hierarchy self-test
+  const overlayRulesBad = findUiRuleViolations(
+    path.join(ROOT, "src/pages/contracts/OverlayRulesBad.vue"),
+    [
+      "<template>",
+      "  <t-dialog",
+      '    :visible="open"',
+      '    :header="count > 0 ? \'标题\' : \'空\'"',
+      "  />",
+      '  <t-dialog :visible="open" attach="" />',
+      '  <t-dialog :visible="open" :attach="false" />',
+      '  <t-drawer :visible="drawerOpen" />',
+      '  <t-dialog :visible="confirmOpen" attach="body" :z-index="2800" />',
+      "</template>",
+      "<style scoped>",
+      "  .t-dialog__ctx .t-dialog.t-dialog--full-screen { padding: 0; }",
+      "</style>"
+    ].join("\n")
+  );
+  const overlayRulesOk = findUiRuleViolations(
+    path.join(ROOT, "src/pages/contracts/OverlayRulesOk.vue"),
+    [
+      "<template>",
+      '  <!-- <t-dialog :visible="commentedOut" :z-index="9999" /> -->',
+      "  <t-dialog",
+      '    :visible="open"',
+      '    attach="body"',
+      '    :z-index="2560"',
+      "  />",
+      "  <t-dialog",
+      '    :visible="open2"',
+      `    :attach="'body'"`,
+      '    :z-index="2600"',
+      "  />",
+      '  <t-drawer :visible="drawerOpen" :attach="portalTarget" />',
+      "</template>",
+      "<style scoped>",
+      "  /* .t-dialog--full-screen */",
+      "  .t-dialog__ctx .t-dialog__fullscreen { padding: 0; }",
+      "  .t-dialog__ctx .t-dialog__position_fullscreen { padding: 0; }",
+      "</style>"
+    ].join("\n")
+  );
+  const lockDialogAllowlistedOk = findUiRuleViolations(
+    path.join(ROOT, "src/components/JgIdleLockDialog.vue"),
+    '<template><t-dialog :visible="visible" attach="body" :z-index="2700" /></template>'
+  );
+  const deadCssSelectorBad = findUiRuleViolations(
+    path.join(ROOT, "src/app/dead-fullscreen-sample.css"),
+    ".t-dialog:not(.t-dialog--full-screen) { padding: var(--jg-space-md); }"
+  );
+
   const checks = [
     bad.length >= 2,
     ok.length === 0,
@@ -1213,7 +1354,13 @@ export function runSelfTest() {
     navDrawerOk.length === 0,
     slideDrawerBad.length === 2,
     otherComponentDrawerBad.length === 1,
-    staleRegistryBad.length === 1 && staleRegistryBad[0].message.includes("GhostPage.vue")
+    staleRegistryBad.length === 1 && staleRegistryBad[0].message.includes("GhostPage.vue"),
+    overlayRulesBad.filter((v) => v.message.includes('attach="body"')).length === 4,
+    overlayRulesBad.some((v) => v.message.includes(".t-dialog--full-screen")),
+    overlayRulesBad.some((v) => v.message.includes(":z-index") && v.message.includes("2800")),
+    overlayRulesOk.length === 0,
+    lockDialogAllowlistedOk.length === 0,
+    deadCssSelectorBad.length === 1 && deadCssSelectorBad[0].message.includes(".t-dialog--full-screen")
   ];
 
   if (checks.some((okCheck) => !okCheck)) {

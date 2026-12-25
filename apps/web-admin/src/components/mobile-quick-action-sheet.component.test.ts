@@ -82,6 +82,8 @@ describe("MobileQuickActionSheet", () => {
     expect(html).not.toContain("t-drawer");
 
     const source = fs.readFileSync(new URL("./MobileQuickActionSheet.vue", import.meta.url), "utf8");
+    expect(source).toContain('attach="body"');
+    expect(source).not.toContain('placement="bottom"');
     expect(source).toContain(":global(.t-dialog__ctx.mobile-quick-action-sheet .t-dialog__position)");
     expect(source).toMatch(/\.t-dialog__position\)\s*\{[^}]*align-items:\s*flex-end;[^}]*padding:\s*0;/);
     expect(source).toMatch(/\.t-dialog\)\s*\{[^}]*margin:\s*0;/);

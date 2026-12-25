@@ -213,6 +213,7 @@ function handleConfirm() {
 
 <template>
   <t-dialog
+    attach="body"
     :visible="visible"
     header="批量选择本项目可付款合同"
     width="min(800px, 94vw)"

@@ -543,6 +543,7 @@ async function submit() {
 
 <template>
   <t-dialog
+    attach="body"
     v-model:visible="visible"
     width="760px"
     :confirm-btn="confirmButtonConfig"

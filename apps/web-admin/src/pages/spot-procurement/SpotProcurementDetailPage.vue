@@ -3435,6 +3435,7 @@ onBeforeUnmount(() => {
 
 
     <t-dialog
+      attach="body"
       :visible="editVisible"
       :header="editMode === 'version' ? '创建采购变更草稿' : '编辑零星材料采购草稿'"
       width="min(1180px, 94vw)"
@@ -3549,6 +3550,7 @@ onBeforeUnmount(() => {
     </t-dialog>
 
     <t-dialog
+      attach="body"
       :visible="editProjectSwitchVisible"
       header="确认切换所属项目"
       width="min(92vw, 480px)"
@@ -3563,6 +3565,7 @@ onBeforeUnmount(() => {
     >切换所属项目后，系统将按目标项目重新校验采购权限并刷新项目填写定义，已填材料与附件将继续保留，确认切换？</t-dialog>
 
     <t-dialog
+      attach="body"
       :visible="editCloseConfirm"
       header="当前填写尚未保存"
       :close-on-overlay-click="false"
@@ -3603,6 +3606,7 @@ onBeforeUnmount(() => {
       @confirm="confirmAction"
     />
     <t-dialog
+      attach="body"
       v-model:visible="closeDialogVisible"
       header="标记零星采购完成"
       width="min(92vw, 600px)"

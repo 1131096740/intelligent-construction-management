@@ -288,6 +288,7 @@
       </template>
     </t-alert>
     <t-dialog
+      attach="body"
       :visible="Boolean(pendingImport)"
       header="导入合同清单"
       body="导入会替换当前清单，请确认已保留需要的内容。"

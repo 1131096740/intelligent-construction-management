@@ -147,6 +147,7 @@
   </t-card>
 
   <t-dialog
+    attach="body"
     v-if="preview?.canManageRetention && dialogMode === 'create'"
     v-model:visible="dialogVisible"
     header="设置结束申请保留"
@@ -169,6 +170,7 @@
   </t-dialog>
 
   <t-dialog
+    attach="body"
     v-if="preview?.canManageRetention && dialogMode === 'release'"
     v-model:visible="dialogVisible"
     header="解除结束申请保留"

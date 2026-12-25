@@ -323,4 +323,7 @@ async function repreviewPending() {
 .roster-change, .password-field { display: grid; gap: var(--jg-space-md); min-width: 0; }
 .roster-change { padding: var(--jg-space-xl); }
 .roster-change p { margin: 0; line-height: 1.6; color: var(--jg-color-text-secondary); }
+@media (max-width: 767px) {
+  .roster-change { padding: var(--jg-space-md); }
+}
 </style>

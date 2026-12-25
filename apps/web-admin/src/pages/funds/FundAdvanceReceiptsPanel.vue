@@ -827,6 +827,7 @@ onMounted(load);
     />
 
     <t-dialog
+      attach="body"
       v-model:visible="cancelDialogVisible"
       header="放弃垫资/借款草稿"
       :confirm-btn="{ content: '确认放弃', theme: 'danger', loading: cancelSubmitting }"
@@ -848,6 +849,7 @@ onMounted(load);
     </t-dialog>
 
     <t-dialog
+      attach="body"
       v-model:visible="previewDialogVisible"
       :header="previewRecord ? `凭证附件预览 · ${previewRecord.code}` : '凭证附件预览'"
       width="min(800px, 94vw)"
