@@ -1557,6 +1557,7 @@ onMounted(() => {
     />
 
     <t-dialog
+      attach="body"
       :visible="createVisible"
       header="新建零星材料采购申请"
       width="min(1180px, 94vw)"
@@ -1810,6 +1811,7 @@ onMounted(() => {
     </t-dialog>
 
     <t-dialog
+      attach="body"
       :visible="createCloseConfirm"
       header="当前填写尚未保存"
       :close-on-overlay-click="false"

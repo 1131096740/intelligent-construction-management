@@ -1198,6 +1198,17 @@ watch(
     padding: var(--jg-space-md);
   }
 
+  .jg-statement-sheet__meta {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--jg-space-xs);
+  }
+
+  .jg-statement-sheet__meta > :first-child,
+  .jg-statement-sheet__meta > :nth-child(2),
+  .jg-statement-sheet__meta > :last-child {
+    text-align: left;
+  }
+
   .jg-statement-grid,
   .jg-statement-summary-grid,
   .jg-statement-seals,

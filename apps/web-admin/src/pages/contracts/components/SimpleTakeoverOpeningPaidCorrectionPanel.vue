@@ -202,6 +202,7 @@
     </template>
 
     <t-dialog
+      attach="body"
       v-model:visible="submitDialogVisible"
       :header="isUpward ? '发起接管前历史已收金额更正' : '发起接管前历史已付金额更正'"
       width="min(640px, 94vw)"
@@ -321,6 +322,7 @@
     />
 
     <t-dialog
+      attach="body"
       :visible="Boolean(previewItem)"
       :header="previewItem?.attachmentFileName || '更正依据附件'"
       :footer="false"

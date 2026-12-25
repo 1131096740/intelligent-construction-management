@@ -573,10 +573,12 @@ onBeforeUnmount(() => {
 
     <t-dialog
       v-model:visible="fullscreenVisible"
+      attach="body"
       mode="full-screen"
       :header="fullscreenAttachment ? `全屏查看：${fullscreenAttachment.fileName}` : '全屏查看附件'"
       :footer="false"
       class="expense-gallery__fullscreen-dialog"
+      dialog-class-name="expense-gallery__fullscreen-viewer"
       @close="closeFullscreen"
     >
       <div
@@ -891,12 +893,47 @@ onBeforeUnmount(() => {
   background: var(--jg-color-bg-muted);
 }
 
+:global(.t-dialog__ctx.expense-gallery__fullscreen-dialog .t-dialog__wrap),
+:global(.t-dialog__ctx.expense-gallery__fullscreen-dialog .t-dialog__position) {
+  padding: 0;
+}
+
+:global(.t-dialog__ctx .t-dialog.expense-gallery__fullscreen-viewer) {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  height: var(--jg-visible-height, 100dvh);
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+}
+
+:global(.t-dialog__ctx .expense-gallery__fullscreen-viewer > .t-dialog__header) {
+  flex: 0 0 auto;
+  padding: calc(var(--jg-space-md) + env(safe-area-inset-top, 0px)) var(--jg-space-lg) var(--jg-space-sm);
+}
+
+:global(.t-dialog__ctx .expense-gallery__fullscreen-viewer > .t-dialog__body) {
+  flex: 1 1 0%;
+  min-height: 0;
+  max-height: none;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: var(--jg-space-sm) var(--jg-space-md) calc(var(--jg-space-md) + env(safe-area-inset-bottom, 0px));
+}
+
 .expense-gallery__fullscreen {
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0%;
+  min-height: 0;
+  height: 100%;
   gap: var(--jg-space-sm);
-  height: calc(100dvh - 88px);
-  min-height: 440px;
 }
 
 .expense-gallery__fullscreen-toolbar {
@@ -928,8 +965,10 @@ onBeforeUnmount(() => {
 }
 
 .expense-gallery__fullscreen-body {
+  flex: 1 1 0%;
   min-height: 0;
   overflow: auto;
+  -webkit-overflow-scrolling: touch;
   border: 1px solid var(--jg-color-border);
   border-radius: var(--jg-radius-control);
   background: var(--jg-color-bg-page);
@@ -956,7 +995,7 @@ onBeforeUnmount(() => {
 .expense-gallery__fullscreen-pdf {
   width: 100%;
   min-width: 0;
-  min-height: 72vh;
+  min-height: 100%;
   background: var(--jg-color-bg-surface);
   border-radius: var(--jg-radius-control);
   padding: var(--jg-space-sm);
@@ -968,6 +1007,12 @@ onBeforeUnmount(() => {
   }
   .expense-gallery__viewport {
     padding: var(--jg-space-sm);
+  }
+  .expense-gallery__fullscreen-body {
+    padding: var(--jg-space-sm);
+  }
+  .expense-gallery__fullscreen-toolbar {
+    padding: var(--jg-space-xs) var(--jg-space-sm);
   }
 }
 </style>

@@ -7,6 +7,7 @@
     补录已签补充协议（线下补录）
   </t-button>
   <t-dialog
+    attach="body"
     :visible="visible"
     header="合同补充/变更"
     width="min(800px, 94vw)"

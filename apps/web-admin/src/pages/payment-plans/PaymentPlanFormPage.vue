@@ -1507,6 +1507,7 @@ onMounted(() => {
     </template>
 
     <t-dialog
+      attach="body"
       v-model:visible="projectSwitchDialogVisible"
       header="确认切换所属项目"
       width="min(92vw, 480px)"

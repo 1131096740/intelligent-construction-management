@@ -97,6 +97,7 @@
       {{ emptyText ?? "暂无资质与参考附件" }}
     </p>
     <t-dialog
+      attach="body"
       :visible="Boolean(current)"
       :header="current?.originalName"
       :footer="false"

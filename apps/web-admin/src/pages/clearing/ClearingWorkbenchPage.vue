@@ -1586,6 +1586,7 @@ function formatCompactDateTime(value: string | null | undefined) {
     <ContractRelationshipLedger :project-id="selectedProjectId" initial-section="settlements" />
 
     <t-dialog
+      attach="body"
       v-model:visible="caseDialogVisible"
       header="新建扣款对账事项"
       width="min(680px, 94vw)"
@@ -1619,6 +1620,7 @@ function formatCompactDateTime(value: string | null | undefined) {
     </t-dialog>
 
     <t-dialog
+      attach="body"
       v-model:visible="eventDialogVisible"
       :header="editingEvent ? '修改扣款对账草稿' : '新增扣款对账草稿'"
       width="min(680px, 94vw)"

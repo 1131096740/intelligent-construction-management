@@ -170,6 +170,7 @@
     @confirm="write"
   />
   <t-dialog
+    attach="body"
     :visible="Boolean(previewUrl)"
     header="合同正文样张"
     width="min(960px, 94vw)"

@@ -177,7 +177,7 @@ onBeforeUnmount(() => {
 :global(.t-dialog__ctx .t-dialog.retained-approval-viewer) {
   box-sizing: border-box;
   width: 100%;
-  height: 100dvh;
+  height: var(--jg-visible-height, 100dvh);
   max-height: none;
   margin: 0;
   padding: 0;
@@ -185,7 +185,7 @@ onBeforeUnmount(() => {
   border-radius: 0;
 }
 :global(.t-dialog__ctx .retained-approval-viewer > .t-dialog__body) {
-  height: 100dvh;
+  height: var(--jg-visible-height, 100dvh);
   max-height: none;
   padding: 0;
   overflow: hidden;
@@ -196,7 +196,7 @@ onBeforeUnmount(() => {
   grid-template-rows: auto minmax(0, 1fr);
   box-sizing: border-box;
   width: 100%;
-  height: 100dvh;
+  height: var(--jg-visible-height, 100dvh);
   background: var(--jg-color-bg-document-tray);
   color: var(--jg-color-text-primary);
   overflow: hidden;
@@ -207,7 +207,7 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: var(--jg-space-md);
-  padding: var(--jg-space-md) clamp(16px, 3vw, 40px);
+  padding: calc(var(--jg-space-md) + env(safe-area-inset-top, 0px)) clamp(16px, 3vw, 40px) var(--jg-space-md);
   border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
   background: var(--jg-color-bg-surface);
 }
@@ -221,9 +221,10 @@ onBeforeUnmount(() => {
 .preview-bar h2 { font-size: var(--jg-font-size-section-title); }
 .preview-bar p { color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); font-family: var(--jg-font-family-mono); }
 .preview-bar .t-button { flex-shrink: 0; min-height: 44px; }
-.preview-content { min-width: 0; min-height: 0; overflow: hidden; padding: var(--jg-space-md); }
+.preview-content { min-width: 0; min-height: 0; overflow: hidden; padding: var(--jg-space-md) var(--jg-space-md) calc(var(--jg-space-md) + env(safe-area-inset-bottom, 0px)); }
 .preview-feedback { display: grid; gap: var(--jg-space-sm); justify-items: start; margin: 0 auto; }
 @media (max-width: 767px) {
-  .preview-content { padding: var(--jg-space-sm); }
+  .preview-bar { padding: calc(var(--jg-space-sm) + env(safe-area-inset-top, 0px)) var(--jg-space-md) var(--jg-space-sm); }
+  .preview-content { padding: var(--jg-space-sm) var(--jg-space-sm) calc(var(--jg-space-sm) + env(safe-area-inset-bottom, 0px)); }
 }
 </style>

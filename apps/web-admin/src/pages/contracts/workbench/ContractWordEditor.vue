@@ -139,6 +139,7 @@
     </div>
 
     <t-dialog
+      attach="body"
       v-model:visible="confirmGenerate"
       header="重新生成合同正文"
       body="重新生成会用当前合同资料替换整份正文，手工修改将被覆盖。确定重新生成吗？"
@@ -147,6 +148,7 @@
       @confirm="generateBody"
     />
     <t-dialog
+      attach="body"
       :visible="Boolean(previewUrl)"
       header="合同正文打印预览"
       width="min(960px, 94vw)"

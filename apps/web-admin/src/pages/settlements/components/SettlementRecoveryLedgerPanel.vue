@@ -123,6 +123,7 @@
     </t-loading>
 
     <t-dialog
+      attach="body"
       v-model:visible="recordVisible"
       header="登记结算退款或抵扣"
       width="min(640px, 94vw)"
@@ -220,6 +221,7 @@
     </t-dialog>
 
     <t-dialog
+      attach="body"
       v-model:visible="reverseVisible"
       header="反向更正回收登记"
       width="min(480px, 94vw)"

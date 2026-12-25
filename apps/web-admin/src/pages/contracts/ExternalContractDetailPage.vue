@@ -1091,6 +1091,7 @@ onMounted(() => {
     </t-card>
 
     <t-dialog
+      attach="body"
       v-model:visible="withdrawDialogVisible"
       header="确认撤回合同审批？"
       width="min(92vw, 520px)"
@@ -1150,6 +1151,7 @@ onMounted(() => {
     />
 
     <t-dialog
+      attach="body"
       v-model:visible="sealDialogVisible"
       header="确认对上合同我方用章完成"
       :confirm-btn="{ content: '确认完成', loading: busy }"
@@ -1166,6 +1168,7 @@ onMounted(() => {
     </t-dialog>
 
     <t-dialog
+      attach="body"
       v-model:visible="archiveConfirmVisible"
       header="确认双方签章原件归档生效"
       :confirm-btn="{ content: '确认归档生效', loading: busy }"

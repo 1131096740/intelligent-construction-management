@@ -918,7 +918,9 @@ watch(
 }
 .attached-file-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  min-width: 0;
   gap: var(--jg-space-sm);
 }
 .submit-row {

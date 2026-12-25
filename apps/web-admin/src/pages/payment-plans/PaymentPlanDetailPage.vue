@@ -1143,6 +1143,7 @@ onBeforeUnmount(() => {
     <!-- 撤回审批确认弹窗（原因选填、免密码） -->
     <t-dialog
       v-model:visible="withdrawDialogVisible"
+      attach="body"
       header="确认撤回项目资金计划审批？"
       width="min(92vw, 520px)"
       :confirm-btn="{ content: '确认撤回', theme: 'warning', loading: actionBusy === 'withdraw' }"
@@ -1203,7 +1204,10 @@ onBeforeUnmount(() => {
     <!-- 汇总审批单 PDF 在线预览弹窗（绝不印余额） -->
     <t-dialog
       :visible="pdfPreviewVisible"
+      attach="body"
       mode="full-screen"
+      class="plan-pdf-preview-dialog"
+      dialog-class-name="plan-pdf-preview-viewer"
       :header="false"
       :footer="false"
       :close-btn="false"
@@ -1226,6 +1230,14 @@ onBeforeUnmount(() => {
                   : "项目资金计划汇总审批单预览（不含账户余额）"
               }}
             </h2>
+          </div>
+          <div class="plan-pdf-preview__bar-actions">
+            <t-button
+              variant="outline"
+              @click="closePdfPreview"
+            >
+              关闭预览
+            </t-button>
           </div>
         </header>
         <div
@@ -1413,12 +1425,37 @@ onBeforeUnmount(() => {
   scroll-margin-top: var(--jg-space-xl);
 }
 
+:global(.t-dialog__ctx.plan-pdf-preview-dialog .t-dialog__wrap),
+:global(.t-dialog__ctx.plan-pdf-preview-dialog .t-dialog__position) {
+  padding: 0;
+}
+
+:global(.t-dialog__ctx .t-dialog.plan-pdf-preview-viewer) {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  height: var(--jg-visible-height, 100dvh);
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+}
+
+:global(.t-dialog__ctx .plan-pdf-preview-viewer > .t-dialog__body) {
+  height: var(--jg-visible-height, 100dvh);
+  max-height: none;
+  padding: 0;
+  overflow: hidden;
+}
+
 .plan-pdf-preview {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr) auto;
+  box-sizing: border-box;
   width: 100%;
-  height: 100dvh;
+  height: var(--jg-visible-height, 100dvh);
   background: var(--jg-color-bg-document-tray);
   color: var(--jg-color-text-primary);
   overflow: hidden;
@@ -1429,10 +1466,23 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--jg-space-md);
-  padding: var(--jg-space-md) var(--jg-space-xl);
+  gap: var(--jg-space-sm) var(--jg-space-md);
+  padding: calc(var(--jg-space-md) + env(safe-area-inset-top, 0px)) var(--jg-space-xl) var(--jg-space-md);
   border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
   background: var(--jg-color-bg-surface);
+}
+
+.plan-pdf-preview__title {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.plan-pdf-preview__bar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-sm);
+  flex-shrink: 0;
 }
 
 .plan-pdf-preview__footer {
@@ -1441,7 +1491,7 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: flex-end;
   gap: var(--jg-space-sm);
-  padding: var(--jg-space-md) var(--jg-space-xl);
+  padding: var(--jg-space-md) var(--jg-space-xl) calc(var(--jg-space-md) + env(safe-area-inset-bottom, 0px));
   border-top: var(--jg-border-width-base) solid var(--jg-color-border);
   background: var(--jg-color-bg-surface);
 }
@@ -1449,6 +1499,7 @@ onBeforeUnmount(() => {
 .plan-pdf-preview__title h2 {
   margin: 0;
   font-size: var(--jg-font-size-section-title);
+  overflow-wrap: anywhere;
 }
 
 .plan-pdf-preview__actions {
@@ -1485,6 +1536,31 @@ onBeforeUnmount(() => {
   .plan-detail__section > .jg-panel-header {
     flex-direction: column;
     align-items: flex-start;
+  }
+
+  .plan-pdf-preview__bar {
+    padding: calc(var(--jg-space-sm) + env(safe-area-inset-top, 0px)) var(--jg-space-md) var(--jg-space-sm);
+  }
+
+  .plan-pdf-preview__bar-actions :deep(.t-button),
+  .plan-pdf-preview__actions :deep(.t-button) {
+    min-height: 44px;
+  }
+
+  .plan-pdf-preview__footer {
+    padding: var(--jg-space-sm) var(--jg-space-md) calc(var(--jg-space-sm) + env(safe-area-inset-bottom, 0px));
+  }
+
+  .plan-pdf-preview__actions {
+    width: 100%;
+  }
+
+  .plan-pdf-preview__actions :deep(.t-button) {
+    flex: 1 1 auto;
+  }
+
+  .plan-pdf-preview__content {
+    padding: var(--jg-space-sm);
   }
 }
 </style>

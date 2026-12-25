@@ -12,6 +12,7 @@ import JgInlineApprovalPanel, {
   type JgInlineApprovalActionPayload
 } from "../../components/JgInlineApprovalPanel.vue";
 import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
+import { useCompactViewport } from "../../composables/useCompactViewport";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
@@ -151,6 +152,7 @@ const props = defineProps<{ workbenchAction?: "register" | "record" }>();
 const route = useRoute();
 const router = useRouter();
 const auth = useAuthStore();
+const isMobile = useCompactViewport();
 const refundUploadSizeLimit = {
   size: CORE_ARCHIVE_UPLOAD_POLICY.limitBytes,
   unit: "B" as const,
@@ -3079,8 +3081,8 @@ function canInvalidateInvoiceRow(row: {
           :bordered="true"
         >
           <div
-            v-if="detail.actualLines?.length"
-            class="jg-table-region jg-table-region--standard"
+            v-if="!isMobile && detail.actualLines?.length"
+            class="jg-table-region jg-table-region--standard jg-desktop-record-list"
           >
             <t-table
               row-key="materialName"
@@ -3124,8 +3126,48 @@ function canInvalidateInvoiceRow(row: {
             </t-table>
           </div>
           <div
-            v-else-if="detail.materials?.length"
-            class="jg-table-region jg-table-region--standard"
+            v-else-if="isMobile && detail.actualLines?.length"
+            class="spot-payment-mobile-cards jg-mobile-record-list"
+          >
+            <article
+              v-for="(row, index) in detail.actualLines"
+              :key="`${row.materialName}-${index}`"
+              class="spot-payment-mobile-card"
+            >
+              <header class="spot-payment-mobile-card__head">
+                <strong>{{ index + 1 }}. {{ row.materialName }}</strong>
+                <strong class="spot-payment-mobile-card__amount">{{ row.amountCents !== null && row.amountCents !== undefined && row.amountCents.trim() !== "" ? money(row.amountCents) : "—" }}</strong>
+              </header>
+              <dl class="spot-payment-mobile-card__facts">
+                <div>
+                  <dt>规格型号</dt>
+                  <dd>{{ row.specification ?? "—" }}</dd>
+                </div>
+                <div>
+                  <dt>实际数量 / 单位</dt>
+                  <dd>{{ row.quantity ?? "—" }} {{ row.unit ?? "" }}</dd>
+                </div>
+                <div>
+                  <dt>实际单价(元)</dt>
+                  <dd>{{ row.unitPrice ?? "—" }}</dd>
+                </div>
+                <div
+                  v-if="row.note"
+                  class="spot-payment-mobile-card__wide"
+                >
+                  <dt>备注</dt>
+                  <dd>{{ row.note }}</dd>
+                </div>
+              </dl>
+            </article>
+            <div class="spot-payment-table-summary spot-payment-table-summary--mobile">
+              <span>共 {{ detail.actualLines.length }} 项材料</span>
+              <strong>{{ actualLinesSummary.label }}{{ actualLinesSummary.value }}{{ actualLinesSummary.approvalHint }}</strong>
+            </div>
+          </div>
+          <div
+            v-else-if="!isMobile && detail.materials?.length"
+            class="jg-table-region jg-table-region--standard jg-desktop-record-list"
           >
             <t-table
               row-key="id"
@@ -3151,6 +3193,51 @@ function canInvalidateInvoiceRow(row: {
               </template>
             </t-table>
           </div>
+          <div
+            v-else-if="isMobile && detail.materials?.length"
+            class="spot-payment-mobile-cards jg-mobile-record-list"
+          >
+            <article
+              v-for="row in detail.materials"
+              :key="row.id"
+              class="spot-payment-mobile-card"
+            >
+              <header class="spot-payment-mobile-card__head">
+                <strong>{{ row.sortOrder }}. {{ row.materialName }}</strong>
+                <strong class="spot-payment-mobile-card__amount">{{ money(row.amountCents) }}</strong>
+              </header>
+              <dl class="spot-payment-mobile-card__facts">
+                <div>
+                  <dt>型号</dt>
+                  <dd>{{ row.specification || "—" }}</dd>
+                </div>
+                <div>
+                  <dt>单位</dt>
+                  <dd>{{ row.unit || "—" }}</dd>
+                </div>
+                <div>
+                  <dt>审批数量</dt>
+                  <dd>{{ row.approvedQuantity }}</dd>
+                </div>
+                <div>
+                  <dt>付款数量</dt>
+                  <dd>{{ row.paymentQuantity }}</dd>
+                </div>
+                <div>
+                  <dt>含税/无票单价</dt>
+                  <dd>{{ row.unitPrice }}</dd>
+                </div>
+                <div class="spot-payment-mobile-card__wide">
+                  <dt>预计发票/凭据</dt>
+                  <dd>{{ row.expectedInvoiceCondition === "vat_general" ? "普通增值税发票" : row.expectedInvoiceCondition === "vat_special" ? "专用增值税发票" : "无发票" }}{{ row.vatRateLabel ? ` · ${row.vatRateLabel}` : "" }}</dd>
+                </div>
+              </dl>
+            </article>
+            <div class="spot-payment-table-summary spot-payment-table-summary--mobile">
+              <span>共 {{ detail.materials.length }} 项材料</span>
+              <strong>{{ materialsSummary.label }}{{ materialsSummary.value }}{{ materialsSummary.approvalHint }}</strong>
+            </div>
+          </div>
         </t-card>
 
         <t-card
@@ -3158,8 +3245,8 @@ function canInvalidateInvoiceRow(row: {
           :bordered="true"
         >
           <div
-            v-if="detail.paymentChannels?.length"
-            class="jg-table-region jg-table-region--standard"
+            v-if="!isMobile && detail.paymentChannels?.length"
+            class="jg-table-region jg-table-region--standard jg-desktop-record-list"
           >
             <t-table
               row-key="id"
@@ -3177,6 +3264,45 @@ function canInvalidateInvoiceRow(row: {
                 />
               </template>
             </t-table>
+          </div>
+          <div
+            v-else-if="isMobile && detail.paymentChannels?.length"
+            class="spot-payment-mobile-cards jg-mobile-record-list"
+          >
+            <article
+              v-for="row in detail.paymentChannels"
+              :key="row.id"
+              class="spot-payment-mobile-card"
+            >
+              <header class="spot-payment-mobile-card__head">
+                <strong>{{ row.accountName || row.channelTypeLabel }}</strong>
+                <JgStatusTag
+                  :label="row.primary ? '主渠道' : '备选渠道'"
+                  :tone="row.primary ? 'success' : 'default'"
+                />
+              </header>
+              <dl class="spot-payment-mobile-card__facts">
+                <div>
+                  <dt>方式</dt>
+                  <dd>{{ row.channelTypeLabel || "—" }}</dd>
+                </div>
+                <div>
+                  <dt>账号末四位</dt>
+                  <dd>{{ row.accountNumberLast4 ? `尾号 ${row.accountNumberLast4}` : "—" }}</dd>
+                </div>
+                <div class="spot-payment-mobile-card__wide">
+                  <dt>开户银行</dt>
+                  <dd>{{ row.bankName || "—" }}</dd>
+                </div>
+                <div
+                  v-if="row.note"
+                  class="spot-payment-mobile-card__wide"
+                >
+                  <dt>备注</dt>
+                  <dd>{{ row.note }}</dd>
+                </div>
+              </dl>
+            </article>
           </div>
           <t-empty
             v-else
@@ -3331,8 +3457,8 @@ function canInvalidateInvoiceRow(row: {
           <h3>逐笔实际付款</h3>
           <p>原拟付款主体：{{ detail.originalDebtorCompanyName ?? payment.payerCompanyName ?? "待核对" }}</p>
           <div
-            v-if="detail.executions.length"
-            class="jg-table-region jg-table-region--standard"
+            v-if="!isMobile && detail.executions.length"
+            class="jg-table-region jg-table-region--standard jg-desktop-record-list"
           >
             <t-table
               row-key="id"
@@ -3365,6 +3491,56 @@ function canInvalidateInvoiceRow(row: {
                 />
               </template>
             </t-table>
+          </div>
+          <div
+            v-else-if="isMobile && detail.executions.length"
+            class="spot-payment-mobile-cards jg-mobile-record-list"
+          >
+            <article
+              v-for="row in detail.executions"
+              :key="row.id"
+              class="spot-payment-mobile-card"
+            >
+              <header class="spot-payment-mobile-card__head">
+                <strong class="spot-payment-mobile-card__amount">{{ money(row.amountCents) }}</strong>
+                <JgStatusTag
+                  :label="row.active ? '有效' : '已作废'"
+                  :tone="row.active ? 'success' : 'danger'"
+                />
+              </header>
+              <dl class="spot-payment-mobile-card__facts">
+                <div>
+                  <dt>付款时间</dt>
+                  <dd>{{ dateTime(row.paidAt) }}</dd>
+                </div>
+                <div>
+                  <dt>方式</dt>
+                  <dd>{{ row.paymentMethodLabel }}</dd>
+                </div>
+                <div>
+                  <dt>登记人</dt>
+                  <dd>{{ row.executedBy.name }}</dd>
+                </div>
+                <div>
+                  <dt>凭证</dt>
+                  <dd>{{ row.vouchers?.length ? `已关联 ${row.vouchers.length} 份` : row.voucherFileId ? '已关联 1 份' : '凭证待核对' }}</dd>
+                </div>
+                <div class="spot-payment-mobile-card__wide">
+                  <dt>实际付款账户</dt>
+                  <dd>
+                    {{ row.actualPayerCompanyName ?? "待核对" }}
+                    <JgBusinessRecordLink
+                      v-if="row.relationshipEntryId"
+                      :to="{path: '/公司互转台账', query: {
+                        projectId: payment.project.id, originalOperationalPaymentId: row.relationshipEntryId, view: 'history'
+                      }}"
+                      label="查看原债"
+                      :new-tab="true"
+                    />
+                  </dd>
+                </div>
+              </dl>
+            </article>
           </div>
           <div
             v-if="detail.executions.some((record) => executionVoucherEntries(record).length > 0)"
@@ -3460,8 +3636,8 @@ function canInvalidateInvoiceRow(row: {
           />
 
           <div
-            v-if="detail.invoice?.invoices?.length"
-            class="jg-table-region jg-table-region--standard"
+            v-if="!isMobile && detail.invoice?.invoices?.length"
+            class="jg-table-region jg-table-region--standard jg-desktop-record-list"
           >
             <t-table
               row-key="id"
@@ -3502,6 +3678,45 @@ function canInvalidateInvoiceRow(row: {
                 </div>
               </template>
             </t-table>
+          </div>
+          <div
+            v-else-if="isMobile && detail.invoice?.invoices?.length"
+            class="spot-payment-mobile-cards jg-mobile-record-list"
+          >
+            <article
+              v-for="inv in detail.invoice.invoices"
+              :key="inv.id"
+              class="spot-payment-mobile-card"
+            >
+              <header class="spot-payment-mobile-card__head">
+                <strong>{{ inv.file?.originalName ?? "发票附件" }}</strong>
+                <JgStatusTag
+                  :label="inv.status === 'active' ? '有效' : '已作废'"
+                  :tone="inv.status === 'active' ? 'success' : 'danger'"
+                />
+              </header>
+              <dl class="spot-payment-mobile-card__facts">
+                <div class="spot-payment-mobile-card__wide">
+                  <dt>上传时间</dt>
+                  <dd>{{ dateTime(inv.createdAt) }}</dd>
+                </div>
+              </dl>
+              <footer class="spot-payment-mobile-card__actions">
+                <t-link
+                  theme="primary"
+                  @click.prevent="downloadInvoiceFile(inv.fileId)"
+                >
+                  下载查看
+                </t-link>
+                <t-link
+                  v-if="canInvalidateInvoiceRow(inv)"
+                  theme="danger"
+                  @click.prevent="openInvalidateInvoiceDialog({ id: inv.id, fileName: inv.file?.originalName ?? '发票附件' })"
+                >
+                  作废
+                </t-link>
+              </footer>
+            </article>
           </div>
           <t-empty
             v-else
@@ -3544,8 +3759,8 @@ function canInvalidateInvoiceRow(row: {
             <div><dt>采购审批时间</dt><dd>{{ dateTime(detail.procurementVersion.approvedAt) }}</dd></div>
           </dl>
           <div
-            v-if="detail.procurementMaterials?.length"
-            class="jg-table-region jg-table-region--standard"
+            v-if="!isMobile && detail.procurementMaterials?.length"
+            class="jg-table-region jg-table-region--standard jg-desktop-record-list"
           >
             <t-table
               row-key="id"
@@ -3563,6 +3778,34 @@ function canInvalidateInvoiceRow(row: {
                 {{ row.note ?? "—" }}
               </template>
             </t-table>
+          </div>
+          <div
+            v-else-if="isMobile && detail.procurementMaterials?.length"
+            class="spot-payment-mobile-cards jg-mobile-record-list"
+          >
+            <article
+              v-for="row in detail.procurementMaterials"
+              :key="row.id"
+              class="spot-payment-mobile-card"
+            >
+              <header class="spot-payment-mobile-card__head">
+                <strong>{{ row.sortOrder }}. {{ row.materialName }}</strong>
+                <span>{{ row.approvedQuantity }} {{ row.unit || "" }}</span>
+              </header>
+              <dl class="spot-payment-mobile-card__facts">
+                <div>
+                  <dt>规格型号</dt>
+                  <dd>{{ row.specification ?? "—" }}</dd>
+                </div>
+                <div
+                  v-if="row.note"
+                  class="spot-payment-mobile-card__wide"
+                >
+                  <dt>备注</dt>
+                  <dd>{{ row.note }}</dd>
+                </div>
+              </dl>
+            </article>
           </div>
           <t-empty
             v-else
@@ -3605,8 +3848,8 @@ function canInvalidateInvoiceRow(row: {
           下载付款审批单
         </t-button>
         <div
-          v-if="detail.archives?.length"
-          class="jg-table-region jg-table-region--standard"
+          v-if="!isMobile && detail.archives?.length"
+          class="jg-table-region jg-table-region--standard jg-desktop-record-list"
         >
           <t-table
             row-key="id"
@@ -3629,6 +3872,34 @@ function canInvalidateInvoiceRow(row: {
               {{ dateTime(row.createdAt) }}
             </template>
           </t-table>
+        </div>
+        <div
+          v-else-if="isMobile && detail.archives?.length"
+          class="spot-payment-mobile-cards jg-mobile-record-list"
+        >
+          <article
+            v-for="row in detail.archives"
+            :key="row.id"
+            class="spot-payment-mobile-card"
+          >
+            <header class="spot-payment-mobile-card__head">
+              <strong>V{{ row.versionNo }} · {{ formatArchiveTriggerLabel(row.archiveTrigger) }}</strong>
+              <JgStatusTag
+                :label="formatArchiveStatusLabel(row.statusLabel, row.status)"
+                :tone="row.status === 'generated' ? 'success' : 'danger'"
+              />
+            </header>
+            <dl class="spot-payment-mobile-card__facts">
+              <div>
+                <dt>关联资料</dt>
+                <dd>{{ row.files.length }} 份</dd>
+              </div>
+              <div>
+                <dt>生成时间</dt>
+                <dd>{{ dateTime(row.createdAt) }}</dd>
+              </div>
+            </dl>
+          </article>
         </div>
         <t-empty
           v-else
@@ -3653,6 +3924,7 @@ function canInvalidateInvoiceRow(row: {
       <t-dialog
         v-if="!workbenchAction"
         v-model:visible="payerVisible"
+        attach="body"
         header="维护我方付款主体"
         width="min(640px, 94vw)"
         :close-on-esc-keydown="!actionBusy"
@@ -3928,6 +4200,78 @@ small {
 .spot-payment-table-summary strong {
   color: var(--jg-color-brand);
   font-variant-numeric: tabular-nums;
+}
+
+.spot-payment-table-summary--mobile {
+  padding: var(--jg-space-sm) var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-muted);
+}
+
+.spot-payment-mobile-cards {
+  display: grid;
+  gap: var(--jg-space-sm);
+  min-width: 0;
+}
+
+.spot-payment-mobile-card {
+  display: grid;
+  gap: var(--jg-space-sm);
+  padding: var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-panel);
+  background: var(--jg-color-bg-surface);
+  overflow-wrap: anywhere;
+}
+
+.spot-payment-mobile-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-xs) var(--jg-space-sm);
+}
+
+.spot-payment-mobile-card__amount {
+  color: var(--jg-color-brand);
+  font-variant-numeric: tabular-nums;
+}
+
+.spot-payment-mobile-card__facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--jg-space-sm);
+  margin: 0;
+}
+
+.spot-payment-mobile-card__facts > div {
+  min-width: 0;
+}
+
+.spot-payment-mobile-card__facts dt {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+}
+
+.spot-payment-mobile-card__facts dd {
+  margin: var(--jg-space-xs) 0 0;
+  color: var(--jg-color-text-primary);
+  font-size: var(--jg-font-size-body);
+  font-variant-numeric: tabular-nums;
+}
+
+.spot-payment-mobile-card__wide {
+  grid-column: 1 / -1;
+}
+
+.spot-payment-mobile-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--jg-space-md);
+  padding-top: var(--jg-space-sm);
+  border-top: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
 }
 
 .payment-refund-form .form-grid {

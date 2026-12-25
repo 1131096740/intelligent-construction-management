@@ -44,19 +44,23 @@
       </div>
     </template>
     <t-dialog v-model:visible="sealDialog" header="确认线下盖章" confirm-btn="确认办理" cancel-btn="取消"
+      attach="body"
       :confirm-loading="busy" :close-on-overlay-click="false" @confirm="submitSeal">
       <p>请确认我方线下盖章已经完成</p>
     </t-dialog>
     <t-dialog v-model:visible="sealContinueDialog" header="继续核对原盖章信息" confirm-btn="确认按原盖章信息继续" cancel-btn="取消"
+      attach="body"
       :confirm-loading="busy" :close-on-overlay-click="false" @confirm="submitSealContinue">
       <p>将先读取原盖章任务；若仍未确认完成，仅按相同合同、轮次和盖章任务继续确认。</p>
     </t-dialog>
     <t-dialog v-model:visible="archiveDialog" header="核对双方签章原件" :confirm-btn="{ content: '确认归档', disabled: !matching }" cancel-btn="取消"
+      attach="body"
       :confirm-loading="busy" :close-on-overlay-click="false" @confirm="submitArchive">
       <p>归档后原件不能替换，请核对文件顺序及本轮签章内容。</p>
       <t-checkbox v-model="matching">我已人工核对原件与本轮合同内容一致</t-checkbox>
     </t-dialog>
     <t-dialog v-model:visible="continueDialog" header="继续核对原归档请求" confirm-btn="确认按原请求继续" cancel-btn="取消"
+      attach="body"
       :confirm-loading="busy" :close-on-overlay-click="false" @confirm="submitContinue">
       <p>将先查询原结果，再核对当前轮次和权限。若仍待核对，仅继续完全相同的原请求，不重新上传或更换文件。</p>
     </t-dialog>

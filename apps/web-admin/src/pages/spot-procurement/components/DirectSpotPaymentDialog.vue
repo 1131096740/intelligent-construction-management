@@ -895,6 +895,7 @@ async function submit(submitImmediately: boolean) {
 
 <template>
   <t-dialog
+    attach="body"
     :visible="visible"
     :header="dialogHeader"
     width="min(820px, 95vw)"

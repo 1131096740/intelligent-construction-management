@@ -309,6 +309,7 @@ async function updateProcurementWithCapability(id: string, body: Parameters<type
     </template>
   </JgSlideDrawer>
   <t-dialog
+    attach="body"
     v-model:visible="closeConfirm"
     header="放弃当前填写？"
     :body="pendingPayload ? '保存结果待核对，请先到台账核对。结束填写不会撤销服务器记录，之后重新新建会是另一笔申请。' : '当前填写尚未保存，离开会丢失页面上的内容。'"
