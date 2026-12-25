@@ -113,9 +113,9 @@ const statusLabels: Record<string, string> = {
   draft: "草稿",
   submitted: "待确认",
   review_returned: "已退回",
-  confirmed: "已确认"
+  confirmed: "已确认",
+  abandoned: "已放弃"
 };
-
 const kindOptions = [
   { label: "全部用途", value: "" },
   ...Object.entries(kindLabels).map(([value, label]) => ({ value, label }))
@@ -183,11 +183,11 @@ function kindLabel(kind: string) {
   return kindLabels[kind as FundMovementKind] ?? "资金移动";
 }
 function statusLabelOf(row: FundMovementListItem): string {
-  if (row.isAbandoned) return "已放弃";
+  if (row.isAbandoned || row.status === "abandoned") return "已放弃";
   return statusLabels[row.status] ?? "待处理";
 }
 function statusTone(status: string, isAbandoned = false) {
-  if (isAbandoned) return "default" as const;
+  if (isAbandoned || status === "abandoned") return "default" as const;
   return status === "confirmed" ? "success" as const : status === "review_returned" ? "warning" as const : "default" as const;
 }
 function dateTime(value: string) {
@@ -321,8 +321,8 @@ const mobileRows = computed(() => filteredAndSortedRows.value.map((row) => ({
   id: row.id,
   title: `${kindLabel(row.kind)}${row.sourceDocumentCode ? ` · ${row.sourceDocumentCode}` : ""}`,
   meta: `${projectPairSummary(row)} · ${companyPairSummary(row)}`,
-  status: statusLabels[row.status] ?? "待处理",
-  tone: statusTone(row.status),
+  status: statusLabelOf(row),
+  tone: statusTone(row.status, row.isAbandoned),
   amount: amount(row.paymentAmountCents),
   facts: [
     { label: "事由摘要", value: reasonText(row) },

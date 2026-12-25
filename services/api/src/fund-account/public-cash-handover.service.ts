@@ -13,6 +13,26 @@ const CASH = "comprehensive_director" satisfies RoleKey;
 const FINANCE: readonly RoleKey[] = ["finance_staff", "finance_director"];
 const fingerprint = (input: unknown) => createHash("sha256").update(JSON.stringify(input)).digest("hex");
 
+export const PUBLIC_CASH_HANDOVER_STATUSES = Object.freeze([
+  "pending",
+  "confirmed",
+  "awaiting_reconciliation",
+  "withdrawn",
+  "superseded"
+] as const);
+
+export type PublicCashHandoverStatus = (typeof PUBLIC_CASH_HANDOVER_STATUSES)[number];
+
+export const PUBLIC_CASH_HANDOVER_TRANSITIONS: Readonly<
+  Record<PublicCashHandoverStatus, readonly PublicCashHandoverStatus[]>
+> = Object.freeze({
+  pending: Object.freeze(["confirmed", "awaiting_reconciliation", "withdrawn", "superseded"] as const),
+  confirmed: Object.freeze([] as const),
+  awaiting_reconciliation: Object.freeze([] as const),
+  withdrawn: Object.freeze([] as const),
+  superseded: Object.freeze([] as const)
+});
+
 @Injectable()
 export class PublicCashHandoverService {
   private readonly roles: CompanyRoleResolverService;
@@ -38,50 +58,21 @@ export class PublicCashHandoverService {
         include: { fromCustodian: { select: { name: true } }, toCustodian: { select: { name: true } },
           startedBy: { select: { name: true } }, receipt: true }
       });
-      const handoverIds = handovers.map(row => row.id);
-      const withdrawAuditById = new Map<string, { reason: string | null; withdrawnAt: string }>();
-      if (handoverIds.length > 0 && typeof tx.auditLog?.findMany === "function") {
-        const logs = await tx.auditLog.findMany({
-          where: {
-            businessType: "public_cash_handover",
-            action: "fund_account.cash_handover.withdraw",
-            businessId: { in: handoverIds }
-          },
-          orderBy: { createdAt: "desc" },
-          select: { businessId: true, metadata: true, createdAt: true }
-        });
-        for (const log of logs) {
-          if (typeof log.businessId !== "string" || withdrawAuditById.has(log.businessId)) continue;
-          const meta = log.metadata && typeof log.metadata === "object" && !Array.isArray(log.metadata)
-            ? (log.metadata as Record<string, unknown>)
-            : {};
-          withdrawAuditById.set(log.businessId, {
-            reason: typeof meta.reason === "string" && meta.reason.trim() ? meta.reason.trim() : null,
-            withdrawnAt: log.createdAt instanceof Date ? log.createdAt.toISOString() : String(log.createdAt)
-          });
-        }
-      }
       const candidates = canStart ? await this.custodianCandidates(tx, current?.id) : [];
       return { revision: account.writeRevision, currentCustodian: current, candidates, canStart, canClaimInitial: !current && roles.includes(CASH),
         canRecoverInitial: roles.includes(CASH),
         handovers: handovers.map(row => {
           const currentHandover = account.writeRevision === row.startedRevision && current?.id === row.fromCustodianId;
-          const withdrawn = withdrawAuditById.get(row.id) ?? null;
+          const status = row.status as PublicCashHandoverStatus;
           return {
             ...startedView(row), fromName: row.fromCustodian.name, toName: row.toCustodian.name, startedByName: row.startedBy.name,
             evidenceReference: row.evidenceReference, createdAt: row.createdAt.toISOString(),
-            status: row.receipt
-              ? confirmationView(row, row.receipt).status
-              : currentHandover
-                ? "pending"
-                : withdrawn
-                  ? "withdrawn"
-                  : "superseded",
-            withdrawReason: withdrawn?.reason ?? null,
-            withdrawnAt: withdrawn?.withdrawnAt ?? null,
+            status,
+            withdrawReason: row.withdrawReason ?? null,
+            withdrawnAt: row.withdrawnAt ? row.withdrawnAt.toISOString() : null,
             confirmation: row.receipt ? confirmationView(row, row.receipt) : null,
-            canConfirm: !row.receipt && currentHandover && row.toCustodianId === actorId && roles.includes(CASH),
-            canWithdraw: !row.receipt && currentHandover && row.startedByUserId === actorId,
+            canConfirm: status === "pending" && !row.receipt && currentHandover && row.toCustodianId === actorId && roles.includes(CASH),
+            canWithdraw: status === "pending" && !row.receipt && currentHandover && row.startedByUserId === actorId,
             canRecoverStart: row.startedByUserId === actorId,
             canRecoverConfirmation: row.toCustodianId === actorId && roles.includes(CASH)
           };
@@ -169,7 +160,8 @@ export class PublicCashHandoverService {
       const row = await tx.publicCashHandover.create({ data: {
         accountId: account.id, fromCustodianId: account.currentCustodianId, toCustodianId: input.toCustodianId,
         startedByUserId: actorId, startedRevision: nextRevision, deliveredYuan, expectedBalanceYuan,
-        evidenceReference, idempotencyKey: input.idempotencyKey, payloadFingerprint
+        evidenceReference, idempotencyKey: input.idempotencyKey, payloadFingerprint,
+        status: "pending"
       } });
       await this.audit.record(tx, {
         actorUserId: actorId, action: "fund_account.cash_handover.start",
@@ -198,6 +190,7 @@ export class PublicCashHandoverService {
       }
 
       const account = await this.lockAccount(tx);
+      if (handover.status !== "pending") throw superseded();
       if (account.id === handover.accountId && account.writeRevision > handover.startedRevision) throw superseded();
       if (account.id !== handover.accountId || account.writeRevision !== handover.startedRevision ||
           account.currentCustodianId !== handover.fromCustodianId) {
@@ -243,14 +236,28 @@ export class PublicCashHandoverService {
       if (handover.startedByUserId !== actorId) {
         throw new ForbiddenException("仅原交接发起人本人可撤回公共现金交接");
       }
-      if (handover.receipt) {
+      if (handover.receipt || handover.status === "confirmed" || handover.status === "awaiting_reconciliation") {
         throw new ConflictException("接收方已完成实点确认，不可撤回");
       }
       if (
+        handover.status !== "pending" ||
         account.id !== handover.accountId ||
         account.writeRevision !== handover.startedRevision ||
         account.currentCustodianId !== handover.fromCustodianId
       ) {
+        throw new ConflictException("该现金交接已失效或已撤回，请刷新后核对");
+      }
+      const withdrawnAt = new Date();
+      const markedWithdrawn = await tx.publicCashHandover.updateMany({
+        where: { id: handover.id, status: "pending" },
+        data: {
+          status: "withdrawn",
+          withdrawnAt,
+          withdrawnByUserId: actorId,
+          withdrawReason: reason
+        }
+      });
+      if (markedWithdrawn.count !== 1) {
         throw new ConflictException("该现金交接已失效或已撤回，请刷新后核对");
       }
       const nextRevision = account.writeRevision + 1;
@@ -348,6 +355,9 @@ function confirmationView(row: PublicCashHandover, receipt: {
   const amountReceivedYuan = new RegisteredBalanceDecimal(receipt.amountReceivedYuan).toFixed(4);
   const discrepancyYuan = receipt.discrepancyYuan === null ? null : new RegisteredBalanceDecimal(receipt.discrepancyYuan).toFixed(4);
   const handoverDifferenceYuan = new RegisteredBalanceDecimal(amountReceivedYuan).minus(row.deliveredYuan).toFixed(4);
-  const status = discrepancyYuan === "0.0000" && handoverDifferenceYuan === "0.0000" ? "confirmed" : "awaiting_reconciliation";
+  const status: Extract<PublicCashHandoverStatus, "confirmed" | "awaiting_reconciliation"> =
+    (discrepancyYuan === null || discrepancyYuan === "0.0000") && handoverDifferenceYuan === "0.0000"
+      ? "confirmed"
+      : "awaiting_reconciliation";
   return { id: row.id, amountReceivedYuan, discrepancyYuan, handoverDifferenceYuan, status };
 }

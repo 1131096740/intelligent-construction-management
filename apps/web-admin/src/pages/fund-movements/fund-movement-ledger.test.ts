@@ -164,27 +164,42 @@ describe("FundMovementPage Batch 3 JgLedgerTable & real business fields", () => 
       rows: Ref<FundMovementListItem[]>;
       keyword: Ref<string>;
       kindFilter: Ref<string>;
+      statusFilter: Ref<string>;
+      statusOptions: Array<{ label: string; value: string }>;
       filteredAndSortedRows: Ref<FundMovementListItem[]>;
+      mobileRows: Ref<Array<{ id: string; status: string; tone: string }>>;
       tablePrefs: { sort: Ref<{ key: string; direction: string } | null>; onSortChange: (v: unknown) => void };
       handleSortChange: (ctx?: { sortBy?: string; descending?: boolean } | null) => void;
     };
 
+    expect(vm.statusOptions).toContainEqual({ label: "已放弃", value: "abandoned" });
+
     vm.rows.value = [
       makeMovement({ id: "m-old", paymentAmountCents: "900000", createdAt: "2026-12-10T01:00:00.000Z", kind: "company_advance", handlerName: "李会计" }),
-      makeMovement({ id: "m-new", paymentAmountCents: "100000", createdAt: "2026-12-15T01:00:00.000Z", kind: "cross_project_payment", handlerName: "张出纳" })
+      makeMovement({ id: "m-new", paymentAmountCents: "100000", createdAt: "2026-12-15T01:00:00.000Z", kind: "cross_project_payment", handlerName: "张出纳" }),
+      makeMovement({ id: "m-abandoned", status: "abandoned", isAbandoned: true, paymentAmountCents: "50000", createdAt: "2026-12-09T01:00:00.000Z", kind: "temporary_project_fund_use", handlerName: "王财务" })
     ];
 
-    expect(vm.filteredAndSortedRows.value.map((r) => r.id)).toEqual(["m-new", "m-old"]);
+    expect(vm.filteredAndSortedRows.value.map((r) => r.id)).toEqual(["m-new", "m-old", "m-abandoned"]);
+    expect(vm.mobileRows.value.find((r) => r.id === "m-abandoned")).toMatchObject({
+      status: "已放弃",
+      tone: "default"
+    });
+
+    // 按已放弃状态筛选
+    vm.statusFilter.value = "abandoned";
+    expect(vm.filteredAndSortedRows.value.map((r) => r.id)).toEqual(["m-abandoned"]);
+    vm.statusFilter.value = "";
 
     // 默认 createdAt DESC -> undefined -> ASC
     vm.tablePrefs.onSortChange(undefined);
     vm.handleSortChange(undefined);
     expect(vm.tablePrefs.sort.value).toEqual({ key: "createdAt", direction: "asc" });
-    expect(vm.filteredAndSortedRows.value.map((r) => r.id)).toEqual(["m-old", "m-new"]);
+    expect(vm.filteredAndSortedRows.value.map((r) => r.id)).toEqual(["m-abandoned", "m-old", "m-new"]);
 
     // 按金额排序
     vm.handleSortChange({ sortBy: "paymentAmountCents", descending: true });
-    expect(vm.filteredAndSortedRows.value.map((r) => r.id)).toEqual(["m-old", "m-new"]);
+    expect(vm.filteredAndSortedRows.value.map((r) => r.id)).toEqual(["m-old", "m-new", "m-abandoned"]);
 
     // 关键词与用途筛选
     vm.keyword.value = "李会计";

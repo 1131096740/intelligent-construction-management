@@ -49,6 +49,7 @@ import {
   assertFundMovementFundingComposition,
   assertFundMovementLegSet,
   assertFundMovementPurpose,
+  assertFundMovementStatusTransition,
   type FundMovementDirection,
   type FundMovementKind,
   type FundMovementLegRole,
@@ -346,9 +347,15 @@ export class FundMovementService {
         createdByUserId: true,
         submittedByUserId: true,
         confirmedByUserId: true,
+        lastWithdrawnByUserId: true,
+        abandonedByUserId: true,
         createdAt: true,
         submittedAt: true,
         confirmedAt: true,
+        lastWithdrawnAt: true,
+        withdrawReason: true,
+        abandonedAt: true,
+        abandonReason: true,
         relationshipEntries:{where:{status:"confirmed",direction:"increase",adjustsEntryId:null},select:{id:true,debtorCompanyEntityId:true,creditorCompanyEntityId:true}},
         legs: {
           select: {
@@ -370,26 +377,22 @@ export class FundMovementService {
       getOwnerUserIds: (row) => [row.createdByUserId],
       allowOverride: isWriter
     });
-    const [displayById, lifecycleById] = await Promise.all([
-      this.enrichMovementDisplayFields(rows),
-      this.loadMovementLifecycleAudits(rows.map((row) => row.id))
-    ]);
+    const displayById = await this.enrichMovementDisplayFields(rows);
     return Promise.all(rows.map(async (row) => {
-      const lifecycle = lifecycleById.get(row.id);
-      const isAbandoned = Boolean(lifecycle?.abandonedAt);
+      const isAbandoned = row.status === "abandoned";
       const canWithdraw = isWriter && row.status === "submitted" && row.submittedByUserId === actorUserId;
-      const canResubmit = isWriter && row.status === "draft" && !isAbandoned && row.createdByUserId !== actorUserId;
+      const canResubmit = isWriter && row.status === "draft" && row.createdByUserId !== actorUserId;
       const canAbandon =
         isWriter &&
         row.status === "draft" &&
-        !isAbandoned &&
-        (row.createdByUserId === actorUserId || lifecycle?.lastWithdrawnByUserId === actorUserId);
+        (row.createdByUserId === actorUserId || row.lastWithdrawnByUserId === actorUserId);
       return {
         repaymentBalances:await this.repaymentBalances(row.relationshipEntries ?? []),
         ...row,
         ...(displayById.get(row.id) ?? {}),
         isAbandoned,
-        withdrawReason: lifecycle?.withdrawReason ?? null,
+        withdrawReason: row.withdrawReason ?? null,
+        abandonReason: row.abandonReason ?? null,
         canWithdraw,
         canResubmit,
         canAbandon,
@@ -398,7 +401,9 @@ export class FundMovementService {
         companyAdvanceCents: row.companyAdvanceCents.toString(),
         createdAt: row.createdAt.toISOString(),
         submittedAt: row.submittedAt?.toISOString() ?? null,
-        confirmedAt: row.confirmedAt?.toISOString() ?? null
+        confirmedAt: row.confirmedAt?.toISOString() ?? null,
+        lastWithdrawnAt: row.lastWithdrawnAt?.toISOString() ?? null,
+        abandonedAt: row.abandonedAt?.toISOString() ?? null
       };
     }));
   }
@@ -424,74 +429,22 @@ export class FundMovementService {
     ) {
       throw new ForbiddenException("当前账号无权查看他人资金移动草稿");
     }
-    const [displayById, lifecycleById] = await Promise.all([
-      this.enrichMovementDisplayFields([row]),
-      this.loadMovementLifecycleAudits([row.id])
-    ]);
-    const lifecycle = lifecycleById.get(row.id);
-    const isAbandoned = Boolean(lifecycle?.abandonedAt);
+    const displayById = await this.enrichMovementDisplayFields([row]);
+    const isAbandoned = row.status === "abandoned";
     return {
       ...this.readModel(row),
       ...(displayById.get(row.id) ?? {}),
       isAbandoned,
-      withdrawReason: lifecycle?.withdrawReason ?? null,
+      withdrawReason: row.withdrawReason ?? null,
+      abandonReason: row.abandonReason ?? null,
       canWithdraw: isWriter && row.status === "submitted" && row.submittedByUserId === actorUserId,
-      canResubmit: isWriter && row.status === "draft" && !isAbandoned && row.createdByUserId !== actorUserId,
+      canResubmit: isWriter && row.status === "draft" && row.createdByUserId !== actorUserId,
       canAbandon:
         isWriter &&
         row.status === "draft" &&
-        !isAbandoned &&
-        (row.createdByUserId === actorUserId || lifecycle?.lastWithdrawnByUserId === actorUserId),
+        (row.createdByUserId === actorUserId || row.lastWithdrawnByUserId === actorUserId),
       repaymentBalances: await this.repaymentBalances(row.relationshipEntries.filter(r => r.status === "confirmed" && r.direction === "increase" && !r.adjustsEntryId))
     };
-  }
-
-  private async loadMovementLifecycleAudits(movementIds: string[]) {
-    type LifecycleAudit = {
-      abandonedAt: string | null;
-      lastWithdrawnByUserId: string | null;
-      withdrawReason: string | null;
-    };
-    const map = new Map<string, LifecycleAudit>();
-    if (!movementIds.length) return map;
-    const auditClient = (this.prisma as unknown as {
-      auditLog?: {
-        findMany?: (args: {
-          where: { businessType: string; businessId: { in: string[] }; action: { in: string[] } };
-          orderBy: { createdAt: "desc" };
-          select: { businessId: true; action: true; actorUserId: true; metadata: true; createdAt: true };
-        }) => Promise<Array<{ businessId: string; action: string; actorUserId: string; metadata: unknown; createdAt: Date | string }>>;
-      };
-    }).auditLog;
-    if (typeof auditClient?.findMany !== "function") return map;
-    const logs = await auditClient.findMany({
-      where: {
-        businessType: "fund_movement",
-        businessId: { in: movementIds },
-        action: { in: ["fund_movement.withdraw", "fund_movement.abandon"] }
-      },
-      orderBy: { createdAt: "desc" },
-      select: { businessId: true, action: true, actorUserId: true, metadata: true, createdAt: true }
-    });
-    for (const log of logs) {
-      const entry = map.get(log.businessId) ?? {
-        abandonedAt: null,
-        lastWithdrawnByUserId: null,
-        withdrawReason: null
-      };
-      if (log.action === "fund_movement.abandon" && !entry.abandonedAt) {
-        entry.abandonedAt = log.createdAt instanceof Date ? log.createdAt.toISOString() : String(log.createdAt);
-      }
-      if (log.action === "fund_movement.withdraw" && !entry.lastWithdrawnByUserId) {
-        entry.lastWithdrawnByUserId = log.actorUserId;
-        const meta = log.metadata && typeof log.metadata === "object" && !Array.isArray(log.metadata)
-          ? (log.metadata as Record<string, unknown>)
-          : {};
-        entry.withdrawReason = typeof meta.reason === "string" && meta.reason.trim() ? meta.reason.trim() : null;
-      }
-      map.set(log.businessId, entry);
-    }
-    return map;
   }
 
   private async enrichMovementDisplayFields(
@@ -1189,22 +1142,13 @@ export class FundMovementService {
         if (existing.payloadFingerprint !== payloadFingerprint) throw new ConflictException("该操作编号已用于其他资金调拨请求，请刷新页面后重新提交");
         return existing.responseSnapshot;
       }
+      if (movement.status === "abandoned") {
+        assertFundMovementStatusTransition(movement.status, "submitted");
+      }
       if (movement.revision !== input.expectedRevision || movement.status !== "draft") {
         throw new ConflictException("资金移动版本或状态已变化，请刷新后重试");
       }
-      if (typeof (tx as unknown as { auditLog?: { findFirst?: unknown } }).auditLog?.findFirst === "function") {
-        const abandonedLog = await tx.auditLog.findFirst({
-          where: {
-            businessType: "fund_movement",
-            businessId: movement.id,
-            action: "fund_movement.abandon"
-          },
-          select: { id: true }
-        });
-        if (abandonedLog) {
-          throw new ConflictException("该资金移动草稿已放弃，不可重新提交");
-        }
-      }
+      assertFundMovementStatusTransition(movement.status, "submitted");
       if (
         identitySetsOverlap(
           actorIdentityIds,
@@ -1287,25 +1231,31 @@ export class FundMovementService {
       if (input.expectedRevision !== undefined && movement.revision !== input.expectedRevision) {
         throw new ConflictException("资金移动版本已变化，请刷新后重试");
       }
+      if (movement.status === "abandoned") {
+        assertFundMovementStatusTransition(
+          movement.status,
+          "draft",
+          "该资金移动草稿已放弃，不可撤回"
+        );
+      }
       if (movement.status !== "submitted") {
         throw new ConflictException("只有待确认（已提交）状态的资金移动可以撤回；已确认或草稿状态不可撤回");
       }
+      assertFundMovementStatusTransition(movement.status, "draft");
       if (movement.submittedByUserId !== actorUserId) {
         throw new ForbiddenException("仅原提交发起人本人可撤回该资金移动");
       }
-      // Two-step transition satisfies DB guard_fund_movement_lifecycle trigger
-      // (submitted -> review_returned -> draft) atomically within the same lock.
-      await tx.fundMovement.update({
-        where: { id: movement.id },
-        data: { status: "review_returned" }
-      });
+      const now = new Date();
       const updated = await tx.fundMovement.update({
         where: { id: movement.id },
         data: {
           status: "draft",
           revision: { increment: 1 },
           submittedByUserId: null,
-          submittedAt: null
+          submittedAt: null,
+          lastWithdrawnByUserId: actorUserId,
+          lastWithdrawnAt: now,
+          withdrawReason: reason
         },
         select: { id: true, status: true, revision: true }
       });
@@ -1368,42 +1318,33 @@ export class FundMovementService {
       if (input.expectedRevision !== undefined && movement.revision !== input.expectedRevision) {
         throw new ConflictException("资金移动版本已变化，请刷新后重试");
       }
+      if (movement.status === "abandoned") {
+        assertFundMovementStatusTransition(movement.status, "abandoned");
+      }
       if (movement.status !== "draft") {
         throw new ConflictException("仅草稿状态的资金移动可以放弃");
       }
-      let lastWithdrawActorId: string | null = null;
-      if (typeof (tx as unknown as { auditLog?: { findFirst?: unknown } }).auditLog?.findFirst === "function") {
-        const alreadyAbandoned = await tx.auditLog.findFirst({
-          where: {
-            businessType: "fund_movement",
-            businessId: movement.id,
-            action: "fund_movement.abandon"
-          },
-          select: { id: true }
-        });
-        if (alreadyAbandoned) {
-          throw new ConflictException("该资金移动草稿已放弃，请勿重复操作");
-        }
-        const latestWithdraw = await tx.auditLog.findFirst({
-          where: {
-            businessType: "fund_movement",
-            businessId: movement.id,
-            action: "fund_movement.withdraw"
-          },
-          orderBy: { createdAt: "desc" },
-          select: { actorUserId: true }
-        });
-        lastWithdrawActorId = latestWithdraw?.actorUserId ?? null;
-      }
-      if (movement.createdByUserId !== actorUserId && lastWithdrawActorId !== actorUserId) {
+      assertFundMovementStatusTransition(movement.status, "abandoned");
+      if (movement.createdByUserId !== actorUserId && movement.lastWithdrawnByUserId !== actorUserId) {
         throw new ForbiddenException("仅草稿创建人或原撤回发起人可以放弃该资金移动草稿");
       }
+      const now = new Date();
       const updated = await tx.fundMovement.update({
         where: { id: movement.id },
-        data: { revision: { increment: 1 } },
+        data: {
+          status: "abandoned",
+          revision: { increment: 1 },
+          abandonedByUserId: actorUserId,
+          abandonedAt: now,
+          abandonReason: reason
+        },
         select: { id: true, status: true, revision: true }
       });
-      const response = { movementId: updated.id, status: "abandoned" as const, revision: updated.revision };
+      const response = {
+        movementId: updated.id,
+        status: updated.status as "abandoned",
+        revision: updated.revision
+      };
       await tx.fundMovementCommandReceipt.create({
         data: {
           id: randomUUID(),
@@ -1516,9 +1457,17 @@ export class FundMovementService {
       ) {
         throw new ConflictException("资金移动范围或版本已变化，请刷新后重试");
       }
+      if (movement.status === "abandoned") {
+        assertFundMovementStatusTransition(
+          movement.status,
+          "confirmed",
+          "该资金移动草稿已放弃，不可确认"
+        );
+      }
       if (movement.revision !== input.expectedRevision || movement.status !== "submitted") {
         throw new ConflictException("资金移动版本或状态已变化，请刷新后重试");
       }
+      assertFundMovementStatusTransition(movement.status, "confirmed");
       const separationParticipants = [
         movement.createdByUserId,
         movement.submittedByUserId,
@@ -3637,7 +3586,11 @@ export class FundMovementService {
       })),
       createdAt: row.createdAt.toISOString(),
       submittedAt: row.submittedAt?.toISOString() ?? null,
-      confirmedAt: row.confirmedAt?.toISOString() ?? null
+      confirmedAt: row.confirmedAt?.toISOString() ?? null,
+      lastWithdrawnByUserId: row.lastWithdrawnByUserId ?? null,
+      lastWithdrawnAt: row.lastWithdrawnAt?.toISOString() ?? null,
+      abandonedByUserId: row.abandonedByUserId ?? null,
+      abandonedAt: row.abandonedAt?.toISOString() ?? null
     };
   }
 }
