@@ -9,8 +9,7 @@ const props = defineProps<{
   close: (focusNext?: boolean) => void;
 }>();
 
-// RevoGrid supplies ColumnDataSchemaModel to editor constructors; its actual
-// column configuration is nested. Retain direct configuration for callers.
+// Supports both direct column configuration and wrapped `{ column }` schema shape.
 const configuration = computed(() => "column" in props.column
   ? props.column.column as JgBusinessGridColumn : props.column);
 const isMultiple = computed(() => Boolean(configuration.value.businessSelectMultiple));
@@ -75,6 +74,7 @@ function preventSelectBlur() {
     @update:model-value="commit"
     @blur="finishMultipleEdit"
     @enter="finishMultipleEdit"
+    @keydown.escape.stop.prevent="close(false)"
   >
     <template
       v-if="isMultiple"

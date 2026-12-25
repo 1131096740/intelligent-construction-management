@@ -157,14 +157,14 @@ test("合同填写、正文及办理进度可在不同屏宽切换，保存反�
 test("可直接在合同填写页粘贴80行，并整块撤销后在窄屏继续编辑", async ({ page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await openWorkbench(page, { openBody: false, withBill: true, code: null });
-  const grid = page.getByTestId("contract-bill-grid").locator("revo-grid");
+  const grid = page.getByTestId("contract-bill-grid").locator('[data-jg-grid="true"]');
   const original = grid.getByRole("gridcell", { name: "原清单项目", exact: true });
   await original.dblclick();
   const entries = Array.from({ length: 80 }, (_, index) =>
     [`第${index + 1}行项目`, index === 0 ? "待定" : "", "项", "1.2345", index === 1 ? "0" : "1.2345", "临时核对值"].join("\t")
   );
   await page.evaluate(value => navigator.clipboard.writeText(value), entries.join("\n"));
-  await grid.locator("revogr-edit input").press("ControlOrMeta+v");
+  await grid.locator('[data-jg-editor="true"] input').press("ControlOrMeta+v");
   await expect(page.getByText("80 行", { exact: true })).toBeVisible();
   await expect(grid.getByRole("gridcell", { name: "第1行项目", exact: true })).toBeVisible();
   await page.getByText("临时粘贴值（80 项）", { exact: true }).click();
@@ -183,7 +183,7 @@ test("可直接在合同填写页粘贴80行，并整块撤销后在窄屏继续
 
   await page.setViewportSize({ width: 390, height: 844 });
   await original.dblclick();
-  const input = grid.locator("revogr-edit input");
+  const input = grid.locator('[data-jg-editor="true"] input');
   await expect(input).toBeFocused();
   await input.fill("软键盘下仍可编辑");
   await page.setViewportSize({ width: 390, height: 420 });

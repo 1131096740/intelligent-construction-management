@@ -39,7 +39,6 @@ export default defineConfig({
             return "vendor-editor";
           }
           if (packageId.startsWith("pdfjs-dist/")) return "vendor-pdfjs";
-          if (packageId.startsWith("@revolist/")) return "vendor-grid";
         }
       }
     }

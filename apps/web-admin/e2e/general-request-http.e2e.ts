@@ -18,9 +18,9 @@ async function assertNoPageOverflow(page: Page, surface = ".procurement-detail")
   }
 }
 async function fillName(page: Page, name: string, commitKey = "Enter") {
-  const cell = page.locator('revo-grid [data-rgrow="0"][data-rgcol="0"]').first();
+  const cell = page.locator('[data-jg-grid="true"] [data-rgrow="0"][data-rgcol="0"]').first();
   await cell.dblclick();
-  const editor = page.locator("revogr-edit input");
+  const editor = page.locator('[data-jg-editor="true"] input');
   await editor.fill(name); await editor.press(commitKey);
   await expect(cell).toContainText(name);
 }
@@ -41,7 +41,7 @@ for (const scope of ["company_daily", "project"] as const) test(`${scope}真实�
   const saved = await savedPromise; expect(saved.status(), await saved.text()).toBe(201); const id = (await saved.json()).id;
   await expect(page).toHaveURL(new RegExp(encodeURIComponent(id)));
   await expect(page.getByText("预计金额待明确").first()).toBeVisible();
-  await expect(page.locator("revo-grid").first()).toBeVisible(); await assertNoPageOverflow(page);
+  await expect(page.locator('[data-jg-grid="true"]').first()).toBeVisible(); await assertNoPageOverflow(page);
   await page.getByRole("button", { name: "提交审批", exact: true }).click();
   const submit = page.locator(".t-dialog").filter({ hasText: "确认提交" });
   await submit.getByRole("button", { name: "确认提交", exact: true }).click();
@@ -99,7 +99,7 @@ test("断网未发送保存仍可编辑，五位预计金额拒绝后保留输�
   await expect(drawer.getByText(/尚未发送保存请求/)).toBeVisible(); expect(posts).toHaveLength(0);
   await context.setOffline(false); await fillName(page, "断网保留后修改的需求", "Tab");
   // Tab commits the name and opens the next native specification editor.
-  const nextEditor = page.locator("revogr-edit input"); await expect(nextEditor).toHaveValue("");
+  const nextEditor = page.locator('[data-jg-editor="true"] input'); await expect(nextEditor).toHaveValue("");
   await nextEditor.fill("保留的规格说明");
   await expect(drawer.getByRole("button", { name: "保存草稿", exact: true })).toBeDisabled();
   await nextEditor.press("Enter");
@@ -134,8 +134,8 @@ test("未确认中文缓冲受真实刷新关闭与放弃保护，空编辑器�
   await login(page); await page.goto("/综合采购申请");
   await page.getByRole("button", { name: "新建综合采购申请", exact: true }).click();
   const drawer = page.locator(".jg-fullscreen-page--open"); const text = "尚未确认的中文软件需求";
-  const cell = drawer.locator('revo-grid [data-rgrow="0"][data-rgcol="0"]').first();
-  await cell.dblclick(); const editor = drawer.locator("revogr-edit input"); await editor.fill(text);
+  const cell = drawer.locator('[data-jg-grid="true"] [data-rgrow="0"][data-rgcol="0"]').first();
+  await cell.dblclick(); const editor = drawer.locator('[data-jg-editor="true"] input'); await editor.fill(text);
   await expect(editor).toHaveValue(text); await expect(cell).not.toContainText(text);
   const posts: string[] = []; page.on("request", request => { if (request.method() === "POST" && request.url().endsWith("/general-procurements")) posts.push(request.postData() ?? ""); });
   if (info.project.name === "desktop-chromium") {
@@ -166,8 +166,8 @@ test("未确认中文缓冲受真实刷新关闭与放弃保护，空编辑器�
   await drawer.getByRole("button", { name: "取消", exact: true }).click();
   await confirm.getByRole("button", { name: "放弃当前填写", exact: true }).click(); await expect(drawer).toBeHidden();
   await page.getByRole("button", { name: "新建综合采购申请", exact: true }).click();
-  await drawer.locator('revo-grid [data-rgrow="0"][data-rgcol="0"]').first().dblclick();
-  await expect(drawer.locator("revogr-edit input")).toHaveValue("");
+  await drawer.locator('[data-jg-grid="true"] [data-rgrow="0"][data-rgcol="0"]').first().dblclick();
+  await expect(drawer.locator('[data-jg-editor="true"] input')).toHaveValue("");
   await drawer.getByRole("button", { name: "取消", exact: true }).click();
   await expect(drawer).toBeHidden(); await expect(confirm).toBeHidden(); expect(posts).toHaveLength(0);
 });

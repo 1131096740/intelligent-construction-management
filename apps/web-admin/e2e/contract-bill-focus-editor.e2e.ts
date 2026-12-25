@@ -47,10 +47,10 @@ test.describe("合同清单全宽专注编辑", () => {
     // 普通双栏只显示摘要，不把可编辑宽表塞进窄侧栏。
     await expect(page.locator(".bill-summary-card")).toBeVisible();
     await expect(page.getByText("已保存行数", { exact: true })).toBeVisible();
-    await expect(page.locator("revo-grid")).toHaveCount(0);
+    await expect(page.locator('[data-jg-grid="true"]')).toHaveCount(0);
     await page.getByRole("button", { name: "放大编辑", exact: true }).click();
     await expect(page.getByRole("heading", { name: "合同价格清单" })).toBeVisible();
-    await expect(page.getByTestId("contract-bill-grid").locator("revo-grid")).toBeVisible();
+    await expect(page.getByTestId("contract-bill-grid").locator('[data-jg-grid="true"]')).toBeVisible();
     await expectWorkbenchRoute(page);
     await expect(page.locator(".focus-summary")).toContainText(
       "上次保存不含税合计 688,073.39 元"
@@ -65,24 +65,16 @@ test.describe("合同清单全宽专注编辑", () => {
     await expect(page.locator(".focus-summary")).toContainText("候选行数 21");
     expect(mock.saveBodies).toHaveLength(0);
 
-    // RevoGrid 已开启 useClipboard：真实聚焦首个单元格并一次粘贴两行 TSV。
+    // 原生表格已开启剪贴板支持：真实聚焦首个单元格并一次粘贴两行 TSV。
     const firstNameCell = page.locator(
-      'revo-grid revogr-data[type="rgRow"] [data-rgrow="0"][data-rgcol="1"]'
+      '[data-jg-grid="true"] [data-rgrow="0"][data-rgcol="1"]'
     );
     await expect(firstNameCell).toBeVisible();
     await firstNameCell.click();
     await expect(
-      page.locator('revo-grid [role="columnheader"][data-rgcol="1"].focused-cell')
+      page.locator('[data-jg-grid="true"] [role="columnheader"][data-rgcol="1"].jg-business-grid__header-cell--active')
     ).toBeVisible();
-    await page.evaluate((text) => new Promise<void>((resolve, reject) => {
-      const timer = window.setTimeout(
-        () => reject(new Error("RevoGrid 未完成 afterpasteapply")),
-        5_000
-      );
-      document.addEventListener("afterpasteapply", () => {
-        window.clearTimeout(timer);
-        resolve();
-      }, { once: true });
+    await page.evaluate((text) => {
       const clipboard = new DataTransfer();
       clipboard.setData("text/plain", text);
       document.dispatchEvent(new ClipboardEvent("paste", {
@@ -90,7 +82,7 @@ test.describe("合同清单全宽专注编辑", () => {
         cancelable: true,
         clipboardData: clipboard
       }));
-    }), "粘贴材料甲\t型号甲\n粘贴材料乙\t型号乙");
+    }, "粘贴材料甲\t型号甲\n粘贴材料乙\t型号乙");
     await expect(page.getByTestId("contract-bill-grid")).toContainText("粘贴材料甲");
     await expect(page.getByTestId("contract-bill-grid")).toContainText("粘贴材料乙");
 
@@ -133,16 +125,14 @@ test.describe("合同清单全宽专注编辑", () => {
     expect(mock.saveBodies).toHaveLength(0);
 
     // 不能只凭候选计数证明虚拟滚动：真实滚到第 101 行并完成一次单元格编辑。
-    await page.locator("revo-grid").evaluate(async (grid: HTMLElement & {
-      scrollToRow: (rowIndex: number) => Promise<void>;
-      setCellEdit: (rowIndex: number, prop: string) => Promise<void>;
-    }) => {
-      await grid.scrollToRow(100);
-      await grid.setCellEdit(100, "itemName");
+    await page.locator('[data-jg-grid="true"] [role="grid"]').evaluate((viewport: HTMLElement) => {
+      viewport.scrollTop = 100 * 40;
+      viewport.dispatchEvent(new Event("scroll"));
     });
     const lastNameCell = itemNameCell(page, 100);
     await expect(lastNameCell).toBeVisible();
-    const lastNameInput = page.locator("revo-grid revogr-edit input");
+    await lastNameCell.dblclick();
+    const lastNameInput = page.locator('[data-jg-grid="true"] [data-jg-editor="true"] input');
     await expect(lastNameInput).toBeFocused();
     await lastNameInput.fill("Excel 材料 101 已编辑");
     await lastNameInput.press("Enter");
@@ -183,7 +173,7 @@ test.describe("合同清单全宽专注编辑", () => {
     await openBillSection(page);
     await page.getByRole("button", { name: "放大编辑", exact: true }).click();
     await expect(page.getByRole("button", { name: "粘贴 Excel" })).toBeEnabled();
-    const grid = page.getByTestId("contract-bill-grid").locator("revo-grid");
+    const grid = page.getByTestId("contract-bill-grid").locator('[data-jg-grid="true"]');
     const cell = (name: string) => grid.getByRole("gridcell", { name, exact: true });
     const paste = async (anchor: string, value: string) => {
       const anchorCell = cell(anchor);
@@ -197,7 +187,7 @@ test.describe("合同清单全宽专注编辑", () => {
       }, value);
     };
     const edit = async (name: string, value: string) => {
-      const input = grid.locator("revogr-edit input");
+      const input = grid.locator('[data-jg-editor="true"] input');
       if (!(await input.count()) || await input.inputValue() !== name) await cell(name).dblclick();
       await expect(input).toHaveValue(name);
       await input.fill(value);
@@ -285,13 +275,13 @@ test.describe("合同清单全宽专注编辑", () => {
       );
 
       if (viewport.mode === "grid") {
-        await expect(page.getByTestId("contract-bill-grid").locator("revo-grid")).toBeVisible();
+        await expect(page.getByTestId("contract-bill-grid").locator('[data-jg-grid="true"]')).toBeVisible();
         await expect(page.locator(".contract-bill-grid__cards")).toHaveCount(0);
         await expect(itemNameCell(page, 0)).toContainText("钢筋");
         await expect(netUnitPriceCell(page, 0)).toContainText("344.04");
         await expect(netUnitPriceCell(page, 0)).toHaveAttribute("title", "344.036695");
       } else {
-        await expect(page.locator("revo-grid")).toHaveCount(0);
+        await expect(page.locator('[data-jg-grid="true"]')).toHaveCount(0);
         await expect(page.locator(".contract-bill-grid__cards")).toBeVisible();
         await expect(page.locator(".contract-bill-grid__card")).toHaveCount(1);
         await expect(page.locator(
@@ -325,11 +315,11 @@ test.describe("合同清单全宽专注编辑", () => {
     await openBillSection(page);
 
     await expect(page.locator(".bill-summary-card")).toBeVisible();
-    await expect(page.locator("revo-grid")).toHaveCount(0);
+    await expect(page.locator('[data-jg-grid="true"]')).toHaveCount(0);
     await page.getByRole("button", { name: "放大编辑", exact: true }).click();
     await expect(page.locator(".contract-bill-grid__cards")).toBeVisible();
     await expectWorkbenchRoute(page);
-    await expect(page.locator("revo-grid")).toHaveCount(0);
+    await expect(page.locator('[data-jg-grid="true"]')).toHaveCount(0);
     await expect(page.locator(".contract-bill-grid__card")).toHaveCount(1);
     await expect(page.locator(".focus-summary")).toContainText("候选行数 1");
     const netPrice = page.locator(
@@ -540,13 +530,13 @@ async function openBillSection(page: Page) {
 
 function itemNameCell(page: Page, rowIndex: number) {
   return page.locator(
-    `revo-grid revogr-data[type="rgRow"] [data-rgrow="${rowIndex}"][data-rgcol="1"]`
+    `[data-jg-grid="true"] [data-rgrow="${rowIndex}"][data-rgcol="1"]`
   );
 }
 
 function netUnitPriceCell(page: Page, rowIndex: number) {
   return page.locator(
-    `revo-grid revogr-data[type="rgRow"] [data-rgrow="${rowIndex}"][data-rgcol="6"]`
+    `[data-jg-grid="true"] [data-rgrow="${rowIndex}"][data-rgcol="6"]`
   );
 }
 
