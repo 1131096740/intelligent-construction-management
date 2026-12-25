@@ -4,6 +4,12 @@ import {
   withDraftOwnerOnlyWhere
 } from "../common/draft-visibility";
 import {
+  CLEARED_SIX_STATE_RETURN_FIELDS,
+  canSixStateReviewTransition,
+  initialSixStateReviewStatus,
+  sixStateReviewStateAfterAction
+} from "../common/six-state-review-lifecycle";
+import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
@@ -57,8 +63,7 @@ import {
 import { nextDailySequentialCode } from "./fund-account-code";
 import {
   FUND_RECEIPT_STATUS_LABELS,
-  assertFundVoucherFileBindable,
-  type FundReceiptStatus
+  assertFundVoucherFileBindable
 } from "./fund-receipt-opening-policy";
 import { FundReceiptReviewNotificationService } from "./fund-receipt-review-notification.service";
 
@@ -796,9 +801,9 @@ export class ContractLegacyDebtOffsetService {
 
           const code = await this.nextCode(tx, normalized.occurredOn);
           const now = new Date();
-          const status: FundReceiptStatus = isFinanceDirector
-            ? "confirmed"
-            : "pending_review";
+          const status = initialSixStateReviewStatus({
+            directConfirm: isFinanceDirector
+          });
 
           const record = await tx.contractLegacyDebtOffset.create({
             data: {
@@ -932,11 +937,11 @@ export class ContractLegacyDebtOffsetService {
         if (!existing) {
           throw new NotFoundException("老项目旧欠抵扣核销记录不存在");
         }
-        if (existing.status !== "pending_review") {
-          throw new ConflictException(
-            "只有待财务主管复核状态的核销记录可以复核确认"
-          );
-        }
+        const nextStatus = sixStateReviewStateAfterAction(
+          existing.status,
+          "confirm",
+          "只有待财务主管复核状态的核销记录可以复核确认"
+        );
         if (existing.revision !== input.expectedRevision) {
           throw new ConflictException("单据版本已变化，请刷新后再复核");
         }
@@ -956,7 +961,7 @@ export class ContractLegacyDebtOffsetService {
         const updated = await tx.contractLegacyDebtOffset.update({
           where: { id: existing.id },
           data: {
-            status: "confirmed",
+            status: nextStatus,
             confirmedAt: now,
             confirmedByUserId: actorId,
             reviewNote
@@ -1023,11 +1028,11 @@ export class ContractLegacyDebtOffsetService {
         if (!existing) {
           throw new NotFoundException("老项目旧欠抵扣核销记录不存在");
         }
-        if (existing.status !== "pending_review") {
-          throw new ConflictException(
-            "只有待财务主管复核状态的核销记录可以退回"
-          );
-        }
+        const nextStatus = sixStateReviewStateAfterAction(
+          existing.status,
+          "return",
+          "只有待财务主管复核状态的核销记录可以退回"
+        );
         if (existing.revision !== input.expectedRevision) {
           throw new ConflictException("单据版本已变化，请刷新后再处理");
         }
@@ -1035,7 +1040,7 @@ export class ContractLegacyDebtOffsetService {
         const updated = await tx.contractLegacyDebtOffset.update({
           where: { id: existing.id },
           data: {
-            status: "returned",
+            status: nextStatus,
             returnedAt: new Date(),
             returnedByUserId: actorId,
             returnReason
@@ -1096,18 +1101,18 @@ export class ContractLegacyDebtOffsetService {
             "仅原提交人可以撤回待复核的老项目旧欠抵扣核销单"
           );
         }
-        if (existing.status !== "pending_review") {
-          throw new ConflictException(
-            "只有待财务主管复核状态的核销记录允许撤回"
-          );
-        }
+        const nextStatus = sixStateReviewStateAfterAction(
+          existing.status,
+          "withdraw",
+          "只有待财务主管复核状态的核销记录允许撤回"
+        );
 
         const reason = input.reason?.trim() || input.note?.trim() || null;
 
         const updated = await tx.contractLegacyDebtOffset.update({
           where: { id: existing.id },
           data: {
-            status: "draft"
+            status: nextStatus
           },
           include: OFFSET_DETAIL_INCLUDE
         });
@@ -1152,9 +1157,11 @@ export class ContractLegacyDebtOffsetService {
         if (existing.createdByUserId !== actorId) {
           throw new ForbiddenException("仅原提交人可以编辑老项目旧欠抵扣草稿");
         }
-        if (existing.status !== "draft") {
-          throw new ConflictException("只有草稿状态的核销单允许编辑保存草稿");
-        }
+        const nextStatus = sixStateReviewStateAfterAction(
+          existing.status,
+          "edit_draft",
+          "只有草稿状态的核销单允许编辑保存草稿"
+        );
         if (
           input.expectedRevision !== undefined &&
           existing.revision !== input.expectedRevision
@@ -1215,7 +1222,7 @@ export class ContractLegacyDebtOffsetService {
         const updated = await tx.contractLegacyDebtOffset.update({
           where: { id: existing.id },
           data: {
-            status: "draft",
+            status: nextStatus,
             projectId: project.id,
             sourceKind: normalized.sourceKind,
             contractId: resolved.contractId,
@@ -1279,9 +1286,11 @@ export class ContractLegacyDebtOffsetService {
         if (existing.createdByUserId !== actorId) {
           throw new ForbiddenException("仅原提交人可以修改重提核销单");
         }
-        if (existing.status !== "returned" && existing.status !== "draft") {
-          throw new ConflictException("只有草稿或已退回状态的核销单允许修改重提");
-        }
+        const nextStatus = sixStateReviewStateAfterAction(
+          existing.status,
+          "resubmit",
+          "只有草稿或已退回状态的核销单允许修改重提"
+        );
         if (existing.revision !== input.expectedRevision) {
           throw new ConflictException("单据版本已变化，请刷新后重试");
         }
@@ -1340,7 +1349,7 @@ export class ContractLegacyDebtOffsetService {
         const updated = await tx.contractLegacyDebtOffset.update({
           where: { id: existing.id },
           data: {
-            status: "pending_review",
+            status: nextStatus,
             revision: nextRevision,
             projectId: project.id,
             sourceKind: normalized.sourceKind,
@@ -1357,9 +1366,7 @@ export class ContractLegacyDebtOffsetService {
             evidenceReference: normalized.evidenceReference,
             evidenceFileId: normalized.evidenceFileId,
             note: normalized.note,
-            returnedAt: null,
-            returnedByUserId: null,
-            returnReason: null,
+            ...CLEARED_SIX_STATE_RETURN_FIELDS,
             payloadFingerprint: fingerprint
           },
           include: OFFSET_DETAIL_INCLUDE
@@ -1423,9 +1430,11 @@ export class ContractLegacyDebtOffsetService {
         if (existing.createdByUserId !== actorId) {
           throw new ForbiddenException("仅原提交人可以作废放弃核销单");
         }
-        if (existing.status !== "returned" && existing.status !== "draft") {
-          throw new ConflictException("只有草稿或已退回状态的核销单允许作废放弃");
-        }
+        const nextStatus = sixStateReviewStateAfterAction(
+          existing.status,
+          "cancel",
+          "只有草稿或已退回状态的核销单允许作废放弃"
+        );
         if (
           input.expectedRevision !== undefined &&
           existing.revision !== input.expectedRevision
@@ -1436,7 +1445,7 @@ export class ContractLegacyDebtOffsetService {
         const updated = await tx.contractLegacyDebtOffset.update({
           where: { id: existing.id },
           data: {
-            status: "cancelled",
+            status: nextStatus,
             cancelledAt: new Date(),
             cancelledByUserId: actorId,
             cancelReason
@@ -1494,18 +1503,21 @@ export class ContractLegacyDebtOffsetService {
         if (!existing) {
           throw new NotFoundException("老项目旧欠抵扣核销记录不存在");
         }
-        if (existing.status === "reversed") {
-          if (
-            existing.reversalIdempotencyKey === reversalIdempotencyKey &&
-            existing.reversedByUserId === actorId
-          ) {
-            return this.formatRowView(existing, actorId, roles);
-          }
-          throw new ConflictException("该笔核销记录已冲销，无需重复操作");
+        if (
+          existing.status === "reversed" &&
+          existing.reversalIdempotencyKey === reversalIdempotencyKey &&
+          existing.reversedByUserId === actorId
+        ) {
+          return this.formatRowView(existing, actorId, roles);
         }
-        if (existing.status !== "confirmed") {
-          throw new ConflictException("仅已生效核销记录支持冲销作废");
-        }
+        const nextStatus = sixStateReviewStateAfterAction(
+          existing.status,
+          "reverse",
+          (status) =>
+            status === "reversed"
+              ? "该笔核销记录已冲销，无需重复操作"
+              : "仅已生效核销记录支持冲销作废"
+        );
 
         await this.auth.confirmPassword(actorId, input.confirmationPassword, tx);
 
@@ -1513,7 +1525,7 @@ export class ContractLegacyDebtOffsetService {
         const updated = await tx.contractLegacyDebtOffset.update({
           where: { id: existing.id },
           data: {
-            status: "reversed",
+            status: nextStatus,
             reversedAt: now,
             reversedByUserId: actorId,
             reversalReason,
@@ -2091,13 +2103,13 @@ export class ContractLegacyDebtOffsetService {
       reversedAt: row.reversedAt?.toISOString() ?? null,
       reversedByName: row.reversedBy?.name ?? null,
       reversalReason: row.reversalReason,
-      canConfirm: status === "pending_review" && isFinanceDirector,
-      canReturn: status === "pending_review" && isFinanceDirector,
-      canWithdraw: status === "pending_review" && row.createdByUserId === actorId,
-      canEditDraft: status === "draft" && row.createdByUserId === actorId,
-      canResubmit: (status === "returned" || status === "draft") && row.createdByUserId === actorId,
-      canCancel: (status === "returned" || status === "draft") && row.createdByUserId === actorId,
-      canReverse: status === "confirmed" && isFinanceDirector
+      canConfirm: canSixStateReviewTransition(status, "confirm") && isFinanceDirector,
+      canReturn: canSixStateReviewTransition(status, "return") && isFinanceDirector,
+      canWithdraw: canSixStateReviewTransition(status, "withdraw") && row.createdByUserId === actorId,
+      canEditDraft: canSixStateReviewTransition(status, "edit_draft") && row.createdByUserId === actorId,
+      canResubmit: canSixStateReviewTransition(status, "resubmit") && row.createdByUserId === actorId,
+      canCancel: canSixStateReviewTransition(status, "cancel") && row.createdByUserId === actorId,
+      canReverse: canSixStateReviewTransition(status, "reverse") && isFinanceDirector
     };
   }
 

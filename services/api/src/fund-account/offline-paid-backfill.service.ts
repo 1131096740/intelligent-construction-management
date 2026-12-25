@@ -4,6 +4,12 @@ import {
   withDraftOwnerOnlyWhere
 } from "../common/draft-visibility";
 import {
+  CLEARED_SIX_STATE_RETURN_FIELDS,
+  canSixStateReviewTransition,
+  initialSixStateReviewStatus,
+  sixStateReviewStateAfterAction
+} from "../common/six-state-review-lifecycle";
+import {
   buildEmployeeLoanBorrowerKey,
   chinaDateOnly,
   normalizeExternalLoanBorrowerName,
@@ -94,6 +100,81 @@ export const OFFLINE_BACKFILL_STATUS_LABELS: Readonly<Record<string, string>> = 
   reversed: "已冲销作废",
   cancelled: "已放弃"
 };
+
+export interface OfflineBackfillLoanOffsetState {
+  loanOffsetStatus: OfflineBackfillLoanOffsetStatus | null;
+  loanOffsetAmountCents: bigint;
+  loanRepaidAmountCents: bigint;
+  remainingLoanAmountCents: bigint;
+}
+
+export function resolveOfflineBackfillLoanOffsetState(params: {
+  businessType: OfflineBackfillBusinessType;
+  openingTreatment: OfflineBackfillOpeningTreatment;
+  paidAmountCents: bigint;
+  loanOffsetStatus?: OfflineBackfillLoanOffsetStatus | null;
+  loanOffsetAmountCents?: string | null;
+  loanRepaidAmountCents?: string | null;
+  invoiceFileId?: string | null;
+}): OfflineBackfillLoanOffsetState {
+  if (params.businessType !== "employee_loan") {
+    return {
+      loanOffsetStatus: null,
+      loanOffsetAmountCents: 0n,
+      loanRepaidAmountCents: 0n,
+      remainingLoanAmountCents: 0n
+    };
+  }
+
+  const loanOffsetStatus: OfflineBackfillLoanOffsetStatus = params.loanOffsetStatus ?? "none";
+  if (loanOffsetStatus === "none") {
+    return {
+      loanOffsetStatus,
+      loanOffsetAmountCents: 0n,
+      loanRepaidAmountCents: 0n,
+      remainingLoanAmountCents: params.paidAmountCents
+    };
+  }
+  if (loanOffsetStatus === "full") {
+    if (!params.invoiceFileId) {
+      throw new BadRequestException("员工暂支已全部发票冲抵结清时，请上传发票/冲抵凭据");
+    }
+    return {
+      loanOffsetStatus,
+      loanOffsetAmountCents: params.paidAmountCents,
+      loanRepaidAmountCents: 0n,
+      remainingLoanAmountCents: 0n
+    };
+  }
+  if (loanOffsetStatus !== "partial") {
+    throw new BadRequestException("无效的员工暂支冲抵状态");
+  }
+
+  const loanOffsetAmountCents = parseNonNegativeCents(params.loanOffsetAmountCents, "已发票冲抵金额");
+  const loanRepaidAmountCents = parseNonNegativeCents(params.loanRepaidAmountCents, "已退回现金金额");
+  if (params.openingTreatment === "post_opening_deduct" && loanRepaidAmountCents > 0n) {
+    throw new BadRequestException(
+      "最近余额核对之后扣减当前余额的员工暂支不可直接抵扣退回现金；请先按原借支金额补录挂账，再通过「暂支余款退回」单独登记现金入账，确保余额与流水一出一进严格一致"
+    );
+  }
+  if (loanOffsetAmountCents === 0n && loanRepaidAmountCents === 0n) {
+    throw new BadRequestException("部分冲抵时，已发票冲抵金额与已退回金额不能同时为 0");
+  }
+  if (loanOffsetAmountCents + loanRepaidAmountCents > params.paidAmountCents) {
+    throw new BadRequestException("已冲抵金额与已退回金额合计不能超过原暂支金额");
+  }
+  const remainingLoanAmountCents = params.paidAmountCents - loanOffsetAmountCents - loanRepaidAmountCents;
+  if (loanOffsetAmountCents > 0n && !params.invoiceFileId) {
+    throw new BadRequestException("填写了已发票冲抵金额，请上传对应发票/冲抵凭据");
+  }
+
+  return {
+    loanOffsetStatus,
+    loanOffsetAmountCents,
+    loanRepaidAmountCents,
+    remainingLoanAmountCents
+  };
+}
 
 export const OFFLINE_BACKFILL_EXPENSE_CATEGORY_PRESETS: ReadonlyArray<{
   label: string;
@@ -739,10 +820,6 @@ export class OfflinePaidBackfillService {
     let loanBorrowerUserId: string | null = null;
     let loanBorrowerNameSnapshot: string | null = null;
     let loanBorrowerPhoneSnapshot: string | null = null;
-    let loanOffsetStatus: OfflineBackfillLoanOffsetStatus | null = null;
-    let loanOffsetAmountCents = 0n;
-    let loanRepaidAmountCents = 0n;
-    let remainingLoanAmountCents = 0n;
     let payeeName = input.payeeName?.trim() || "";
 
     if (input.businessType === "employee_loan") {
@@ -775,44 +852,27 @@ export class OfflinePaidBackfillService {
         loanBorrowerPhoneSnapshot = rawLoanBorrowerPhone;
         payeeName = rawLoanBorrowerName!;
       }
-
-      loanOffsetStatus = input.loanOffsetStatus ?? "none";
-      if (loanOffsetStatus === "none") {
-        loanOffsetAmountCents = 0n;
-        loanRepaidAmountCents = 0n;
-        remainingLoanAmountCents = paidAmountCents;
-      } else if (loanOffsetStatus === "full") {
-        loanOffsetAmountCents = paidAmountCents;
-        loanRepaidAmountCents = 0n;
-        remainingLoanAmountCents = 0n;
-        if (!invoiceFileId) {
-          throw new BadRequestException("员工暂支已全部发票冲抵结清时，请上传发票/冲抵凭据");
-        }
-      } else {
-        loanOffsetAmountCents = parseNonNegativeCents(input.loanOffsetAmountCents, "已发票冲抵金额");
-        loanRepaidAmountCents = parseNonNegativeCents(input.loanRepaidAmountCents, "已退回现金金额");
-        if (input.openingTreatment === "post_opening_deduct" && loanRepaidAmountCents > 0n) {
-          throw new BadRequestException(
-            "最近余额核对之后扣减当前余额的员工暂支不可直接抵扣退回现金；请先按原借支金额补录挂账，再通过「暂支余款退回」单独登记现金入账，确保余额与流水一出一进严格一致"
-          );
-        }
-        if (loanOffsetAmountCents === 0n && loanRepaidAmountCents === 0n) {
-          throw new BadRequestException("部分冲抵时，已发票冲抵金额与已退回金额不能同时为 0");
-        }
-        if (loanOffsetAmountCents + loanRepaidAmountCents > paidAmountCents) {
-          throw new BadRequestException("已冲抵金额与已退回金额合计不能超过原暂支金额");
-        }
-        remainingLoanAmountCents = paidAmountCents - loanOffsetAmountCents - loanRepaidAmountCents;
-        if (loanOffsetAmountCents > 0n && !invoiceFileId) {
-          throw new BadRequestException("填写了已发票冲抵金额，请上传对应发票/冲抵凭据");
-        }
-      }
     } else {
       if (rawLoanBorrowerUserId || rawLoanBorrowerName || rawLoanBorrowerPhone) {
         throw new BadRequestException("非暂支备用金业务类型不能填写借款人信息");
       }
       if (!payeeName) throw new BadRequestException("请填写收款方（收款人或供应商名称）");
     }
+
+    const {
+      loanOffsetStatus,
+      loanOffsetAmountCents,
+      loanRepaidAmountCents,
+      remainingLoanAmountCents
+    } = resolveOfflineBackfillLoanOffsetState({
+      businessType: input.businessType,
+      openingTreatment: input.openingTreatment,
+      paidAmountCents,
+      loanOffsetStatus: input.loanOffsetStatus,
+      loanOffsetAmountCents: input.loanOffsetAmountCents,
+      loanRepaidAmountCents: input.loanRepaidAmountCents,
+      invoiceFileId
+    });
 
     const expenseCategory = input.expenseCategory?.trim() || null;
     const costCategoryCode = resolveCostCategoryCode(input.businessType, input.costCategoryCode, expenseCategory);
@@ -1267,11 +1327,15 @@ export class OfflinePaidBackfillService {
         hasLoanBorrower
       );
 
+      const initialStatus = initialSixStateReviewStatus({
+        directConfirm: directConfirm && !needsLoanEntry
+      });
+
       await tx.offlinePaidBackfillRecord.create({
         data: {
           id: recordId,
           code,
-          status: directConfirm && !needsLoanEntry ? "confirmed" : "pending_review",
+          status: initialStatus,
           businessType: normalized.businessType,
           accountId: account.id,
           scopeKey: account.scopeKey,
@@ -1341,7 +1405,11 @@ export class OfflinePaidBackfillService {
         await tx.offlinePaidBackfillRecord.update({
           where: { id: recordId },
           data: {
-            status: "confirmed",
+            status: sixStateReviewStateAfterAction(
+              initialStatus,
+              "confirm",
+              "该单据当前状态不可复核确认"
+            ),
             paymentRegistrationId,
             loanEntryId,
             confirmedAt: now,
@@ -1424,16 +1492,18 @@ export class OfflinePaidBackfillService {
       if (existing.createdByUserId !== actorUserId) {
         throw new ForbiddenException("仅原提交人可以撤回待复核的线下补录单据");
       }
-      if (existing.status !== "pending_review") {
-        throw new ConflictException("只有待财务主管复核状态的补录单据允许撤回");
-      }
+      const nextStatus = sixStateReviewStateAfterAction(
+        existing.status,
+        "withdraw",
+        "只有待财务主管复核状态的补录单据允许撤回"
+      );
 
       const reason = input.reason?.trim() || input.note?.trim() || null;
 
       await tx.offlinePaidBackfillRecord.update({
         where: { id: existing.id },
         data: {
-          status: "draft"
+          status: nextStatus
         }
       });
 
@@ -1462,9 +1532,11 @@ export class OfflinePaidBackfillService {
       if (existing.createdByUserId !== actorUserId) {
         throw new ForbiddenException("仅原制单人可以编辑线下补录草稿");
       }
-      if (existing.status !== "draft") {
-        throw new ConflictException("只有草稿状态的补录单据允许直接保存草稿");
-      }
+      const nextStatus = sixStateReviewStateAfterAction(
+        existing.status,
+        "edit_draft",
+        "只有草稿状态的补录单据允许直接保存草稿"
+      );
       if (!actorRoles.some(role => OFFLINE_BACKFILL_CREATE_ROLES.includes(role))) {
         throw new ForbiddenException("当前账号已不具备补录岗位权限，无法编辑草稿");
       }
@@ -1563,7 +1635,7 @@ export class OfflinePaidBackfillService {
       await tx.offlinePaidBackfillRecord.update({
         where: { id: existing.id },
         data: {
-          status: "draft",
+          status: nextStatus,
           businessType: normalized.businessType,
           accountId: account.id,
           scopeKey: account.scopeKey,
@@ -1629,9 +1701,11 @@ export class OfflinePaidBackfillService {
       if (existing.createdByUserId !== actorUserId) {
         throw new ForbiddenException("仅原制单人可以放弃该线下补录单据");
       }
-      if (existing.status !== "draft" && existing.status !== "returned") {
-        throw new ConflictException("只有草稿或已退回状态的补录单据允许放弃");
-      }
+      const nextStatus = sixStateReviewStateAfterAction(
+        existing.status,
+        "cancel",
+        "只有草稿或已退回状态的补录单据允许放弃"
+      );
       if (input.expectedRevision !== undefined && existing.revision !== input.expectedRevision) {
         throw new ConflictException("单据版本已变化，请刷新后重试");
       }
@@ -1653,7 +1727,7 @@ export class OfflinePaidBackfillService {
       await tx.offlinePaidBackfillRecord.update({
         where: { id: existing.id },
         data: {
-          status: "cancelled",
+          status: nextStatus,
           note: nextNote
         }
       });
@@ -1685,9 +1759,11 @@ export class OfflinePaidBackfillService {
       if (existing.createdByUserId !== actorUserId) {
         throw new ForbiddenException("仅原制单人可以修改重提补录单据");
       }
-      if (existing.status !== "returned" && existing.status !== "draft") {
-        throw new ConflictException("只有草稿或已退回状态的补录单据允许修改重提");
-      }
+      const nextStatus = sixStateReviewStateAfterAction(
+        existing.status,
+        "resubmit",
+        "只有草稿或已退回状态的补录单据允许修改重提"
+      );
       if (!actorRoles.includes("finance_staff") && !actorRoles.includes("finance_director")) {
         throw new ForbiddenException("当前账号已不具备出纳或财务主管岗位权限，无法修改重提");
       }
@@ -1776,7 +1852,7 @@ export class OfflinePaidBackfillService {
       await tx.offlinePaidBackfillRecord.update({
         where: { id: existing.id },
         data: {
-          status: "pending_review",
+          status: nextStatus,
           businessType: normalized.businessType,
           accountId: account.id,
           scopeKey: account.scopeKey,
@@ -1813,10 +1889,8 @@ export class OfflinePaidBackfillService {
             input.feeSourceAllocations
           ),
           submittedAt: new Date(),
-          returnedAt: null,
-          returnedByUserId: null,
+          ...CLEARED_SIX_STATE_RETURN_FIELDS,
           returnedByNameSnapshot: null,
-          returnReason: null,
           payloadFingerprint: fingerprint,
           revision: existing.revision + 1
         }
@@ -1858,9 +1932,11 @@ export class OfflinePaidBackfillService {
       if (record.status === "confirmed") {
         return this.loadDetailView(tx, record.id, actorUserId, actorRoles);
       }
-      if (record.status !== "pending_review") {
-        throw new ConflictException("该单据当前状态不可复核确认");
-      }
+      const nextStatus = sixStateReviewStateAfterAction(
+        record.status,
+        "confirm",
+        "该单据当前状态不可复核确认"
+      );
       if (record.revision !== input.expectedRevision) {
         throw new ConflictException("单据版本已变化，请刷新后再复核");
       }
@@ -1959,7 +2035,7 @@ export class OfflinePaidBackfillService {
       await tx.offlinePaidBackfillRecord.update({
         where: { id: record.id },
         data: {
-          status: "confirmed",
+          status: nextStatus,
           confirmedAt,
           confirmedByUserId: actorUserId,
           confirmedByNameSnapshot: actorName,
@@ -2065,9 +2141,11 @@ export class OfflinePaidBackfillService {
       await this.lockBackfillRecord(tx, id);
       const record = await tx.offlinePaidBackfillRecord.findUnique({ where: { id } });
       if (!record) throw new NotFoundException("线下补录单据不存在");
-      if (record.status !== "pending_review") {
-        throw new ConflictException("只有待财务主管复核状态的补录单据可以退回");
-      }
+      const nextStatus = sixStateReviewStateAfterAction(
+        record.status,
+        "return",
+        "只有待财务主管复核状态的补录单据可以退回"
+      );
       if (record.revision !== input.expectedRevision) {
         throw new ConflictException("单据版本已变化，请刷新后再处理");
       }
@@ -2078,7 +2156,7 @@ export class OfflinePaidBackfillService {
       await tx.offlinePaidBackfillRecord.update({
         where: { id: record.id },
         data: {
-          status: "returned",
+          status: nextStatus,
           returnedAt: new Date(),
           returnedByUserId: actorUserId,
           returnedByNameSnapshot: actorUser?.name ?? "财务主管",
@@ -2123,15 +2201,21 @@ export class OfflinePaidBackfillService {
       const reason = input.reason.trim();
       if (!reason) throw new BadRequestException("请填写冲销作废原因");
 
-      if (record.status === "reversed") {
-        if (record.reversalIdempotencyKey === reversalIdempotencyKey && record.reversedByUserId === actorUserId) {
-          return this.loadDetailView(tx, record.id, actorUserId, actorRoles);
-        }
-        throw new ConflictException("该补录单据已经冲销作废，不能重复操作");
+      if (
+        record.status === "reversed" &&
+        record.reversalIdempotencyKey === reversalIdempotencyKey &&
+        record.reversedByUserId === actorUserId
+      ) {
+        return this.loadDetailView(tx, record.id, actorUserId, actorRoles);
       }
-      if (record.status !== "confirmed") {
-        throw new ConflictException("只有已生效的补录单据才能执行冲销作废");
-      }
+      const nextStatus = sixStateReviewStateAfterAction(
+        record.status,
+        "reverse",
+        (status) =>
+          status === "reversed"
+            ? "该补录单据已经冲销作废，不能重复操作"
+            : "只有已生效的补录单据才能执行冲销作废"
+      );
 
       // Role check (Q20): public_cash -> active custodian comprehensive_director OR finance_director; company -> finance_director
       const isFinanceDirector = actorRoles.includes("finance_director");
@@ -2335,7 +2419,7 @@ export class OfflinePaidBackfillService {
       await tx.offlinePaidBackfillRecord.update({
         where: { id: record.id },
         data: {
-          status: "reversed",
+          status: nextStatus,
           reversedAt,
           reversedByUserId: actorUserId,
           reversedByNameSnapshot: actorUser?.name ?? "操作人",
@@ -2506,13 +2590,13 @@ export class OfflinePaidBackfillService {
           reversedAt: row.reversedAt?.toISOString() ?? null,
           updatedAt: row.updatedAt.toISOString(),
           revision: row.revision,
-          canConfirm: row.status === "pending_review" && isFinanceDirector,
-          canReturn: row.status === "pending_review" && isFinanceDirector,
-          canWithdraw: row.status === "pending_review" && row.createdByUserId === actorUserId,
-          canEditDraft: row.status === "draft" && row.createdByUserId === actorUserId,
-          canResubmit: (row.status === "returned" || row.status === "draft") && row.createdByUserId === actorUserId,
-          canCancel: (row.status === "returned" || row.status === "draft") && row.createdByUserId === actorUserId,
-          canReverse: row.status === "confirmed" && (row.accountKind === "public_cash" ? (isPublicCashCustodian || isFinanceDirector) : isFinanceDirector)
+          canConfirm: canSixStateReviewTransition(row.status, "confirm") && isFinanceDirector,
+          canReturn: canSixStateReviewTransition(row.status, "return") && isFinanceDirector,
+          canWithdraw: canSixStateReviewTransition(row.status, "withdraw") && row.createdByUserId === actorUserId,
+          canEditDraft: canSixStateReviewTransition(row.status, "edit_draft") && row.createdByUserId === actorUserId,
+          canResubmit: canSixStateReviewTransition(row.status, "resubmit") && row.createdByUserId === actorUserId,
+          canCancel: canSixStateReviewTransition(row.status, "cancel") && row.createdByUserId === actorUserId,
+          canReverse: canSixStateReviewTransition(row.status, "reverse") && (row.accountKind === "public_cash" ? (isPublicCashCustodian || isFinanceDirector) : isFinanceDirector)
         })),
         canCreate: actorRoles.some(role => OFFLINE_BACKFILL_CREATE_ROLES.includes(role))
       };
@@ -2728,14 +2812,14 @@ export class OfflinePaidBackfillService {
       reversedByName: row.reversedByNameSnapshot,
       reversalReason: row.reversalReason,
       revision: row.revision,
-      canConfirm: row.status === "pending_review" && isFinanceDirector,
-      canReturn: row.status === "pending_review" && isFinanceDirector,
-      requiresSelfReview: row.status === "pending_review" && isFinanceDirector && row.createdByUserId === actorUserId,
-      canWithdraw: row.status === "pending_review" && row.createdByUserId === actorUserId,
-      canEditDraft: row.status === "draft" && row.createdByUserId === actorUserId,
-      canResubmit: (row.status === "returned" || row.status === "draft") && row.createdByUserId === actorUserId,
-      canCancel: (row.status === "returned" || row.status === "draft") && row.createdByUserId === actorUserId,
-      canReverse: row.status === "confirmed" && (row.accountKind === "public_cash" ? (isPublicCashCustodian || isFinanceDirector) : isFinanceDirector)
+      canConfirm: canSixStateReviewTransition(row.status, "confirm") && isFinanceDirector,
+      canReturn: canSixStateReviewTransition(row.status, "return") && isFinanceDirector,
+      requiresSelfReview: canSixStateReviewTransition(row.status, "confirm") && isFinanceDirector && row.createdByUserId === actorUserId,
+      canWithdraw: canSixStateReviewTransition(row.status, "withdraw") && row.createdByUserId === actorUserId,
+      canEditDraft: canSixStateReviewTransition(row.status, "edit_draft") && row.createdByUserId === actorUserId,
+      canResubmit: canSixStateReviewTransition(row.status, "resubmit") && row.createdByUserId === actorUserId,
+      canCancel: canSixStateReviewTransition(row.status, "cancel") && row.createdByUserId === actorUserId,
+      canReverse: canSixStateReviewTransition(row.status, "reverse") && (row.accountKind === "public_cash" ? (isPublicCashCustodian || isFinanceDirector) : isFinanceDirector)
     };
   }
 }

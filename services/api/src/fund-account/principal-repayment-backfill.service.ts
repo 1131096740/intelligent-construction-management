@@ -4,6 +4,12 @@ import {
   withDraftOwnerOnlyWhere
 } from "../common/draft-visibility";
 import {
+  CLEARED_SIX_STATE_RETURN_FIELDS,
+  canSixStateReviewTransition,
+  initialSixStateReviewStatus,
+  sixStateReviewStateAfterAction
+} from "../common/six-state-review-lifecycle";
+import {
   buildContributorKey,
   chinaDateOnly,
   normalizeBusinessAmount,
@@ -691,7 +697,9 @@ export class PrincipalRepaymentBackfillService {
             data: {
               id: recordId,
               code,
-              status: governance.directConfirm ? "confirmed" : "pending_review",
+              status: initialSixStateReviewStatus({
+                directConfirm: governance.directConfirm
+              }),
               revision: 1,
               contributorKey: contributor.contributorKey,
               contributorKind: contributor.contributorKind,
@@ -824,9 +832,11 @@ export class PrincipalRepaymentBackfillService {
           include: DETAIL_INCLUDE
         });
         if (!existing) throw new NotFoundException("已归还本金补录记录不存在");
-        if (existing.status !== "pending_review") {
-          throw new ConflictException("只有待财务主管复核状态的补录记录允许确认生效");
-        }
+        const nextStatus = sixStateReviewStateAfterAction(
+          existing.status,
+          "confirm",
+          "只有待财务主管复核状态的补录记录允许确认生效"
+        );
         if (existing.revision !== input.expectedRevision) {
           throw new ConflictException("单据版本已变化，请刷新后再确认");
         }
@@ -905,7 +915,7 @@ export class PrincipalRepaymentBackfillService {
         await tx.principalRepaymentBackfillRecord.update({
           where: { id: existing.id },
           data: {
-            status: "confirmed",
+            status: nextStatus,
             confirmedAt: now,
             confirmedByUserId: actorId,
             reviewNote,
@@ -991,9 +1001,11 @@ export class PrincipalRepaymentBackfillService {
           include: DETAIL_INCLUDE
         });
         if (!existing) throw new NotFoundException("已归还本金补录记录不存在");
-        if (existing.status !== "pending_review") {
-          throw new ConflictException("只有待财务主管复核状态的补录记录可以退回");
-        }
+        const nextStatus = sixStateReviewStateAfterAction(
+          existing.status,
+          "return",
+          "只有待财务主管复核状态的补录记录可以退回"
+        );
         if (existing.revision !== input.expectedRevision) {
           throw new ConflictException("单据版本已变化，请刷新后再退回");
         }
@@ -1001,7 +1013,7 @@ export class PrincipalRepaymentBackfillService {
         await tx.principalRepaymentBackfillRecord.update({
           where: { id: existing.id },
           data: {
-            status: "returned",
+            status: nextStatus,
             returnedAt: new Date(),
             returnedByUserId: actorId,
             returnReason
@@ -1068,16 +1080,18 @@ export class PrincipalRepaymentBackfillService {
         if (existing.createdByUserId !== actorId) {
           throw new ForbiddenException("仅原提交人可以撤回待复核的已归还本金补录单据");
         }
-        if (existing.status !== "pending_review") {
-          throw new ConflictException("只有待财务主管复核状态的补录记录允许撤回");
-        }
+        const nextStatus = sixStateReviewStateAfterAction(
+          existing.status,
+          "withdraw",
+          "只有待财务主管复核状态的补录记录允许撤回"
+        );
 
         const reason = input.reason?.trim() || input.note?.trim() || null;
 
         await tx.principalRepaymentBackfillRecord.update({
           where: { id: existing.id },
           data: {
-            status: "draft"
+            status: nextStatus
           }
         });
 
@@ -1152,9 +1166,11 @@ export class PrincipalRepaymentBackfillService {
         if (existing.createdByUserId !== actorId) {
           throw new ForbiddenException("仅原制单人可以编辑已归还本金补录草稿");
         }
-        if (existing.status !== "draft") {
-          throw new ConflictException("只有草稿状态的补录记录允许编辑保存草稿");
-        }
+        const nextStatus = sixStateReviewStateAfterAction(
+          existing.status,
+          "edit_draft",
+          "只有草稿状态的补录记录允许编辑保存草稿"
+        );
         if (input.expectedRevision !== undefined && existing.revision !== input.expectedRevision) {
           throw new ConflictException("单据版本已变化，请刷新后重试");
         }
@@ -1304,7 +1320,7 @@ export class PrincipalRepaymentBackfillService {
         await tx.principalRepaymentBackfillRecord.update({
           where: { id: existing.id },
           data: {
-            status: "draft",
+            status: nextStatus,
             contributorKey: contributor.contributorKey,
             contributorKind: contributor.contributorKind,
             contributorId: contributor.contributorId,
@@ -1398,9 +1414,11 @@ export class PrincipalRepaymentBackfillService {
         if (existing.createdByUserId !== actorId) {
           throw new ForbiddenException("仅原制单人可以修改重提补录记录");
         }
-        if (existing.status !== "returned" && existing.status !== "draft") {
-          throw new ConflictException("只有草稿或已退回状态的补录记录允许修改重提");
-        }
+        const nextStatus = sixStateReviewStateAfterAction(
+          existing.status,
+          "resubmit",
+          "只有草稿或已退回状态的补录记录允许修改重提"
+        );
         if (existing.revision !== input.expectedRevision) {
           throw new ConflictException("单据版本已变化，请刷新后重试");
         }
@@ -1537,7 +1555,7 @@ export class PrincipalRepaymentBackfillService {
         await tx.principalRepaymentBackfillRecord.update({
           where: { id: existing.id },
           data: {
-            status: "pending_review",
+            status: nextStatus,
             revision: nextRevision,
             contributorKey: contributor.contributorKey,
             contributorKind: contributor.contributorKind,
@@ -1559,9 +1577,7 @@ export class PrincipalRepaymentBackfillService {
             evidenceReference: normalized.evidenceReference,
             evidenceFileId: normalized.evidenceFileId,
             note: normalized.note,
-            returnedAt: null,
-            returnedByUserId: null,
-            returnReason: null,
+            ...CLEARED_SIX_STATE_RETURN_FIELDS,
             payloadFingerprint
           }
         });
@@ -1641,9 +1657,11 @@ export class PrincipalRepaymentBackfillService {
         if (existing.createdByUserId !== actorId) {
           throw new ForbiddenException("仅原制单人可以作废放弃补录记录");
         }
-        if (existing.status !== "returned" && existing.status !== "draft") {
-          throw new ConflictException("只有草稿或已退回状态的补录记录可以作废放弃");
-        }
+        const nextStatus = sixStateReviewStateAfterAction(
+          existing.status,
+          "cancel",
+          "只有草稿或已退回状态的补录记录可以作废放弃"
+        );
         if (input.expectedRevision !== undefined && existing.revision !== input.expectedRevision) {
           throw new ConflictException("单据版本已变化，请刷新后重试");
         }
@@ -1657,7 +1675,7 @@ export class PrincipalRepaymentBackfillService {
         await tx.principalRepaymentBackfillRecord.update({
           where: { id: existing.id },
           data: {
-            status: "cancelled",
+            status: nextStatus,
             cancelledAt: new Date(),
             cancelledByUserId: actorId,
             cancelReason
@@ -1793,12 +1811,17 @@ export class PrincipalRepaymentBackfillService {
             }
           });
           if (!existing) throw new NotFoundException("已归还本金补录记录不存在");
-          if (existing.status === "reversed" || existing.reversedAt !== null) {
+          if (existing.status !== "reversed" && existing.reversedAt !== null) {
             throw new ConflictException("该笔已归还本金补录记录已冲销，请勿重复操作");
           }
-          if (existing.status !== "confirmed") {
-            throw new ConflictException("只有已生效状态的已归还本金补录记录可以冲销作废");
-          }
+          const nextStatus = sixStateReviewStateAfterAction(
+            existing.status,
+            "reverse",
+            (status) =>
+              status === "reversed"
+                ? "该笔已归还本金补录记录已冲销，请勿重复操作"
+                : "只有已生效状态的已归还本金补录记录可以冲销作废"
+          );
 
           const paymentChannel = existing.paymentChannel as PrincipalRepaymentPaymentChannel;
           const isCustodian =
@@ -1938,7 +1961,7 @@ export class PrincipalRepaymentBackfillService {
           await tx.principalRepaymentBackfillRecord.update({
             where: { id: existing.id },
             data: {
-              status: "reversed",
+              status: nextStatus,
               reversedAt,
               reversedByUserId: actorId,
               reversalReason: reason,
@@ -2399,7 +2422,7 @@ export class PrincipalRepaymentBackfillService {
 
     let canReverse = false;
     let reversalBlockedReason: string | null = null;
-    if (status === "confirmed") {
+    if (canSixStateReviewTransition(status, "reverse")) {
       const hasRole = canActorReversePrincipalBackfill({
         paymentChannel: channel,
         roles,
@@ -2499,12 +2522,12 @@ export class PrincipalRepaymentBackfillService {
       reversedByUserId: row.reversedByUserId,
       reversedByName: row.reversedBy?.name ?? null,
       reversalReason: row.reversalReason,
-      canConfirm: status === "pending_review" && isFinanceDirector,
-      canReturn: status === "pending_review" && isFinanceDirector,
-      canWithdraw: status === "pending_review" && row.createdByUserId === actorId,
-      canEditDraft: status === "draft" && row.createdByUserId === actorId,
-      canResubmit: (status === "returned" || status === "draft") && row.createdByUserId === actorId,
-      canCancel: (status === "returned" || status === "draft") && row.createdByUserId === actorId,
+      canConfirm: canSixStateReviewTransition(status, "confirm") && isFinanceDirector,
+      canReturn: canSixStateReviewTransition(status, "return") && isFinanceDirector,
+      canWithdraw: canSixStateReviewTransition(status, "withdraw") && row.createdByUserId === actorId,
+      canEditDraft: canSixStateReviewTransition(status, "edit_draft") && row.createdByUserId === actorId,
+      canResubmit: canSixStateReviewTransition(status, "resubmit") && row.createdByUserId === actorId,
+      canCancel: canSixStateReviewTransition(status, "cancel") && row.createdByUserId === actorId,
       canReverse,
       reversalBlockedReason,
       currentAccountRegistrationId: accountContext?.currentConfirmed?.id ?? null,
