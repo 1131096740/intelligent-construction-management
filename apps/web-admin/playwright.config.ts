@@ -3,6 +3,8 @@ import { defineConfig, devices } from "@playwright/test";
 const isCI = process.env.CI === "true" || process.env.GITHUB_ACTIONS === "true";
 const baseURL = isCI ? "http://127.0.0.1:4173" : (process.env.WEB_BASE_URL ?? "http://127.0.0.1:5173");
 const pnpmCommand = JSON.stringify(process.env.PNPM_BIN ?? "pnpm");
+const mobileSmokePattern =
+  /RC-06 mocked contract detail remains operable on the configured mobile project|@webkit-mobile/u;
 
 export default defineConfig({
   testDir: "./e2e",
@@ -29,12 +31,12 @@ export default defineConfig({
   projects: [
     {
       name: "chromium",
-      grepInvert: /RC-06 mocked contract detail remains operable on the configured mobile project/u,
+      grepInvert: mobileSmokePattern,
       use: { ...devices["Desktop Chrome"] }
     },
     {
       name: "webkit-mobile",
-      grep: /RC-06 mocked contract detail remains operable on the configured mobile project/u,
+      grep: mobileSmokePattern,
       use: {
         ...devices["iPhone 13"],
         viewport: { width: 390, height: 844 }
