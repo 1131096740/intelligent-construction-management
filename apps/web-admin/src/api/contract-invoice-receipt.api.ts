@@ -141,7 +141,7 @@ const enc = encodeURIComponent;
 async function ensureOk(response: Response, fallback: string): Promise<void> {
   if (response.ok) return;
 
-  let message = `${fallback}：${response.status}`;
+  let message = "";
   let code: string | null = null;
   let requestId = extractResponseRequestId(response.headers);
   try {
@@ -157,7 +157,7 @@ async function ensureOk(response: Response, fallback: string): Promise<void> {
     }
     message = extractApiErrorMessage(data, response.status, fallback, requestId);
   } catch {
-    message = formatApiErrorMessage(message, response.status, fallback, requestId);
+    message = formatApiErrorMessage("", response.status, fallback, requestId);
   }
   throw new CoreFlowApiError(message, response.status, code);
 }

@@ -34,10 +34,26 @@ watch(notice, (next, previous) => {
   else if (isAbnormal(next) || (previous && isAbnormal(previous))) revealed.value = true;
 });
 
-async function refresh() {
+async function refresh(isManual = false) {
   const request = ++generation;
-  const next = await fetchDutySms(props.domain, props.businessId, props.dutyKey, props.expectedApprovalInstanceId).catch(() => null);
-  if (request === generation) notice.value = next;
+  if (isManual) message.value = "";
+  try {
+    const next = await fetchDutySms(
+      props.domain,
+      props.businessId,
+      props.dutyKey,
+      props.expectedApprovalInstanceId
+    );
+    if (request === generation) {
+      notice.value = next;
+      if (isManual) message.value = "";
+    }
+  } catch (error) {
+    if (request !== generation) return;
+    if (isManual || notice.value) {
+      message.value = formatUnknownApiError(error, "短信状态刷新失败，请稍后重试");
+    }
+  }
 }
 
 async function retry() {
@@ -83,7 +99,7 @@ watch(() => [props.domain, props.businessId, props.expectedApprovalInstanceId, p
       variant="text"
       size="small"
       :disabled="busy"
-      @click="refresh"
+      @click="refresh(true)"
     >
       刷新短信状态
     </t-button>

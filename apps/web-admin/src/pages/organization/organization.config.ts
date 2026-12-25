@@ -170,6 +170,7 @@ const ROLE_REMOVAL_BUSINESS_TYPE_LABELS: Record<string, string> = {
   settlement: "结算",
   payment_request: "付款申请",
   project_expense_request: "项目支出申请",
+  project_fund_plan: "项目资金计划",
   general_procurement: "综合采购申请",
   expense_claim: "费用报销/借款",
   spot_procurement_version: "零星材料采购申请",
@@ -855,7 +856,7 @@ export function roleRemovalBatchStepViews(
     affectedInstances: step.summary.affectedInstances,
     blockingInstances: step.summary.blockingInstances,
     blockingMessages: step.blockingIssues.map((issue) => issue.message),
-    impactRows: roleRemovalImpactRows(step.impacts, directory.positions)
+    impactRows: roleRemovalImpactRows(step.impacts, directory.positions, directory.projects)
   }));
 }
 
@@ -972,22 +973,28 @@ export function roleRemovalReasonLabel(reasonCode: string | null) {
 
 export function roleRemovalImpactRows(
   impacts: RoleRemovalImpactPreview["impacts"],
-  positions: ReadonlyArray<{ id?: string; key: string; name: string }>
+  positions: ReadonlyArray<{ id?: string; key: string; name: string }>,
+  projects: ReadonlyArray<{ id: string; name: string }> = []
 ): RoleRemovalImpactRow[] {
-  return impacts.map((impact) => ({
-    key: `${impact.approvalInstanceId}:${impact.currentNodeIndex}`,
-    businessTypeLabel: roleRemovalBusinessTypeLabel(impact.businessType),
-    businessId: impact.businessId,
-    projectId: impact.projectId ?? "项目未读取",
-    currentNodeName: sanitizeLedgerDisplayText(impact.currentNodeName, "审批环节未读取"),
-    modeLabel: impact.mode === "any" ? "任一人通过" : impact.mode === "all" ? "全部通过" : "审批方式未读取",
-    pendingRoleNames:
-      impact.pendingRoleKeys.map((roleKey) => roleNameByKey(roleKey, positions)).join("、") ||
-      "无待审岗位",
-    statusLabel: impact.blocking ? "撤销后阻断" : "可继续执行",
-    statusTone: impact.blocking ? "danger" : "success",
-    reasonLabel: roleRemovalReasonLabel(impact.reasonCode)
-  }));
+  return impacts.map((impact) => {
+    const projectName = impact.projectId
+      ? projects.find((project) => project.id === impact.projectId)?.name
+      : null;
+    return {
+      key: `${impact.approvalInstanceId}:${impact.currentNodeIndex}`,
+      businessTypeLabel: roleRemovalBusinessTypeLabel(impact.businessType),
+      businessId: impact.businessId,
+      projectId: projectName ?? (impact.projectId ? "项目名称待确认" : "全公司"),
+      currentNodeName: sanitizeLedgerDisplayText(impact.currentNodeName, "审批环节未读取"),
+      modeLabel: impact.mode === "any" ? "任一人通过" : impact.mode === "all" ? "全部通过" : "审批方式未读取",
+      pendingRoleNames:
+        impact.pendingRoleKeys.map((roleKey) => roleNameByKey(roleKey, positions)).join("、") ||
+        "无待审岗位",
+      statusLabel: impact.blocking ? "撤销后阻断" : "可继续执行",
+      statusTone: impact.blocking ? "danger" : "success",
+      reasonLabel: roleRemovalReasonLabel(impact.reasonCode)
+    };
+  });
 }
 
 export function buildCreateDepartmentPayload(

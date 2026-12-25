@@ -216,6 +216,7 @@ const props = defineProps<{
   visible: boolean;
   user: OrganizationDirectoryUser | null;
   positions: OrganizationDirectory["positions"];
+  projects?: OrganizationDirectory["projects"];
   remediationTarget?: OrganizationRoleRemovalTargetRow | null;
 }>();
 
@@ -255,8 +256,21 @@ const targetRows = computed(() => {
     props.remediationTarget?.userId === props.user.id ? props.remediationTarget : null
   );
 });
+const projectLookup = computed(() => {
+  const byId = new Map<string, { id: string; name: string }>();
+  for (const project of props.projects ?? []) {
+    byId.set(project.id, { id: project.id, name: project.name });
+  }
+  for (const project of props.user?.projectPositions ?? []) {
+    if (!byId.has(project.projectId)) {
+      byId.set(project.projectId, { id: project.projectId, name: project.projectName });
+    }
+  }
+  return [...byId.values()];
+});
+
 const impactRows = computed(() =>
-  preview.value ? roleRemovalImpactRows(preview.value.impacts, props.positions) : []
+  preview.value ? roleRemovalImpactRows(preview.value.impacts, props.positions, projectLookup.value) : []
 );
 const busy = computed(() => previewing.value || applying.value);
 const isDirty = computed(

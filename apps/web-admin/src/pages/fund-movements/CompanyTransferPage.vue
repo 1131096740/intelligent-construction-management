@@ -1524,7 +1524,7 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
         :new-tab="true"
       />
       <p v-for="(a, i) in r.approvalActions" :key="i">
-        {{ a.actorName }} · {{ a.action === 'approve' ? (isParallelApprovalRow(r) ? '审批通过' : '终审通过') : a.action === 'withdraw' ? '撤回' : '退回' }} · {{ formatBeijingDateTime(a.at, { seconds: true }) }} · {{ a.signed ? '已签署' : '' }} {{ a.comment }}
+        {{ a.actorName }} · {{ a.action === 'approve' ? (isParallelApprovalRow(r) ? '审批通过' : '终审通过') : a.action === 'withdraw' ? '撤回' : a.action === 'resubmit' ? '重新提交' : a.action === 'return_to_previous' ? '退回上一节点' : a.action === 'reject' ? '退回申请' : '退回' }} · {{ formatBeijingDateTime(a.at, { seconds: true }) }} · {{ a.signed ? '已签署' : '' }} {{ a.comment }}
       </p>
       <div class="transfer-row-actions">
         <ApprovalDocumentDownload business-type="company_transfer" :business-id="r.id" :refresh-key="r.status" />
@@ -1787,7 +1787,7 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
               theme="info"
               :message="mode === 'edit_draft'
                 ? '当前互转申请处于草稿状态，可修改全部字段后保存草稿、重新提交新一轮审批，或放弃本申请。'
-                : '提交后将同时推送「财务主管」与「董事长 / 总经理」多人审批；两岗全部通过后由出纳上传银行回单一步登记实付，并自动联动双方资金账户余额。'"
+                : '提交后按串行顺序依次推送「财务主管」初审 →「董事长 / 总经理」终审；审批通过后由出纳上传银行回单一步登记实付，并自动联动双方资金账户余额。'"
             />
             <t-form-item label="办理类别">
               <t-select

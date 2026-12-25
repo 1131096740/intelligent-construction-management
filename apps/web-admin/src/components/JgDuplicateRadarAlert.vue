@@ -57,13 +57,16 @@ const canQuery = computed(() => {
 
 async function runCheck() {
   if (!canQuery.value) {
+    abortController?.abort();
+    abortController = null;
     result.value = null;
     return;
   }
   abortController?.abort();
-  abortController = new AbortController();
+  const controller = new AbortController();
+  abortController = controller;
   try {
-    result.value = await fetchDuplicateRadar(
+    const fetched = await fetchDuplicateRadar(
       {
         businessType: props.businessType,
         businessId: props.businessId,
@@ -72,10 +75,12 @@ async function runCheck() {
         amountCents: resolvedAmountCents.value || undefined,
         fileIds: props.fileIds
       },
-      abortController.signal
+      controller.signal
     );
+    if (abortController !== controller) return;
+    result.value = fetched;
   } catch (error) {
-    if (error instanceof DOMException && error.name === "AbortError") return;
+    if (abortController !== controller || (error instanceof DOMException && error.name === "AbortError")) return;
     result.value = null;
   }
 }
@@ -119,7 +124,7 @@ onBeforeUnmount(() => {
   <t-alert
     v-if="result?.hasDuplicates"
     theme="warning"
-    title="防重雷达提示：检测到相似历史单据或重复文件指纹（仅提醒核对，不阻断正常周期付款）"
+    title="发现相似或可能重复的单据/附件（仅提醒核对，不阻断正常周期付款）"
     class="jg-duplicate-radar-alert"
   >
     <template #message>
@@ -134,7 +139,7 @@ onBeforeUnmount(() => {
             theme="danger"
             variant="light"
           >
-            同文件指纹
+            完全相同的附件
           </t-tag>
           <JgBusinessRecordLink
             :new-tab="true"

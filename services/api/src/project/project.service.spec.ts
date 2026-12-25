@@ -704,9 +704,9 @@ describe("ProjectService", () => {
         name: "蒋工",
         phone: "133****0003",
         positionKeys: ["engineering_foreman"],
-        positionNames: ["工长"],
+        positionNames: ["施工员"],
         globalPositionNames: [],
-        projectPositionNames: ["工长"]
+        projectPositionNames: ["施工员"]
       },
       {
         projectId: "project-2",

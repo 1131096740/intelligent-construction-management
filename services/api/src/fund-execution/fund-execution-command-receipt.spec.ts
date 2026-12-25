@@ -111,6 +111,6 @@ describe("资金执行命令回执", () => {
         execute: async () => ({ caseId: "must-not-run" }),
         createReceipt: async () => undefined
       })
-    ).rejects.toThrow("幂等键已被其他资金执行命令占用");
+    ).rejects.toThrow("该操作编号已用于其他资金执行请求，请刷新页面后重新提交");
   });
 });

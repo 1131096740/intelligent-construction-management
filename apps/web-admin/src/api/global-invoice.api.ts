@@ -1,7 +1,7 @@
 import { apiFetch } from "./api-fetch";
 import { extractApiErrorMessage, extractResponseRequestId } from "./error-message";
 
-export type GlobalInvoiceCapabilities = { create: boolean; correct: boolean };
+export type GlobalInvoiceCapabilities = { read?: boolean; create: boolean; correct: boolean };
 
 export type GlobalInvoiceOption = {
   id: string;

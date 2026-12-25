@@ -142,7 +142,14 @@ export async function generalRequestWorkItems(tx: Prisma.TransactionClient, visi
           ...(row.status === "approved_pending_procurement" ? {} : handlerFields),
           id: `general-request-started:${row.id}`,
           type: "approval",
-          currentNode: row.status === "approved_pending_procurement" ? "综合部采购" : "多人审批",
+          currentNode:
+            row.status === "approved_pending_procurement"
+              ? "综合部采购"
+              : isParallelApprovalRound(round.frozenNodes)
+                ? "多人审批"
+                : Array.isArray(round.frozenNodes) && round.frozenNodes[round.currentNodeIndex]
+                  ? formatApprovalNodeName(round.frozenNodes[round.currentNodeIndex])
+                  : "审批中",
           nextAction: "查看办理进度",
           tone: "primary",
           canHandle: false

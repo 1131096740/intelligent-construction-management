@@ -78,6 +78,8 @@ describe("expense-payee-display", () => {
     expect(formatExpensePaymentMethodLabel("wechat")).toBe("微信");
     expect(formatExpensePaymentMethodLabel("alipay")).toBe("支付宝");
     expect(formatExpensePaymentMethodLabel("对公转账")).toBe("对公转账");
+    expect(formatExpensePaymentMethodLabel("wire_transfer")).toBe("其他方式");
+    expect(formatExpensePaymentMethodLabel("creditCard")).toBe("其他方式");
     expect(formatExpensePaymentMethodLabel(null)).toBe("未填写");
 
     expect(isExpenseProxySubmission("丁文锦", "路雪娟")).toBe(true);

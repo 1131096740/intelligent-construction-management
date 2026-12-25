@@ -7,10 +7,7 @@ import {
   buildContractFundTimeline,
   canRequestContractChangeEligibility,
   contractActionLabel,
-  contractBaseInfo,
-  contractDetailMeta,
   contractDetailTabs,
-  contractEffectivenessSteps,
   contractPaymentLedgerColumns,
   contractPaymentTermColumns,
   contractSettlementLedgerColumns,
@@ -20,8 +17,26 @@ import {
   matchesContractIdentity,
   normalizeAndFilterContractChainLinks,
   resolveContractHeaderNextStep,
-  richContractTypeLabels
+  richContractTypeLabels,
+  type DetailMetaItem
 } from "./contract-detail.config";
+
+const sampleContractDetailMeta: DetailMetaItem[] = [
+  { label: "当前状态", value: "待用章", tone: "warning" },
+  { label: "当前版本", value: "原合同 v1" },
+  { label: "责任部门", value: "合同部" },
+  { label: "当前待办人", value: "王工" },
+  { label: "下一步动作", value: "办理用章", tone: "warning" }
+];
+
+const sampleContractBaseInfo: DetailMetaItem[] = [
+  { label: "项目", value: "一标段主体工程" },
+  { label: "相对方", value: "材料供应商" },
+  { label: "合同金额", value: "¥1,200,000.00" },
+  { label: "签订日期", value: "2026-06-18" },
+  { label: "合同类型", value: "材料采购" },
+  { label: "创建人", value: "项目经理 张工" }
+];
 
 describe("contract detail page configuration", () => {
   it("uses approved signing action labels and all three evidence kinds", () => {
@@ -103,8 +118,8 @@ describe("contract detail page configuration", () => {
     expect(buildContractDetailHeader(
       "HT-2026-001",
       "HT-2026-001 · 钢材采购合同",
-      contractDetailMeta,
-      contractBaseInfo
+      sampleContractDetailMeta,
+      sampleContractBaseInfo
     )).toEqual({
       businessCode: "HT-2026-001",
       title: "钢材采购合同",
@@ -115,21 +130,22 @@ describe("contract detail page configuration", () => {
       nextStep: "办理用章",
       amount: "¥1,200,000.00"
     });
-    expect(contractOverviewBaseInfo(contractBaseInfo).map((item) => item.label)).not.toContain("合同金额");
+    expect(contractOverviewBaseInfo(sampleContractBaseInfo).map((item) => item.label)).not.toContain("合同金额");
   });
 
-  it("shows the approved contract detail metadata fields", () => {
-    expect(contractDetailMeta.map((item) => item.label)).toEqual([
-      "当前状态",
-      "当前版本",
-      "责任部门",
-      "当前待办人",
-      "下一步动作"
-    ]);
+  it("does not fall back to hardcoded sample contract data when backend detail is absent", () => {
+    const configSource = readFileSync(new URL("./contract-detail.config.ts", import.meta.url), "utf8");
+    const detailPageSource = readFileSync(new URL("./ContractDetailPage.vue", import.meta.url), "utf8");
+    expect(configSource).not.toContain("HT-2026-001 · 钢材采购合同");
+    expect(configSource).not.toContain("¥1,200,000.00");
+    expect(configSource).not.toContain("王工");
+    expect(detailPageSource).toContain("contractDetail.value?.meta ?? []");
+    expect(detailPageSource).toContain("contractDetail.value?.baseInfo ?? []");
+    expect(detailPageSource).toContain("contractDetail.value?.paymentTermStages ?? []");
   });
 
   it("builds a compact flow summary from existing contract detail fields", () => {
-    expect(buildContractFlowSummary(contractDetailMeta, contractBaseInfo)).toEqual([
+    expect(buildContractFlowSummary(sampleContractDetailMeta, sampleContractBaseInfo)).toEqual([
       { label: "当前状态", value: "待用章", tone: "warning" },
       { label: "当前版本", value: "原合同 v1" },
       { label: "合同金额", value: "¥1,200,000.00" },
@@ -154,16 +170,6 @@ describe("contract detail page configuration", () => {
       value: "-",
       tone: undefined
     });
-  });
-
-  it("keeps the strict effectiveness sequence visible", () => {
-    expect(contractEffectivenessSteps.map((step) => step.label)).toEqual([
-      "合同审批",
-      "用章",
-      "归档上传",
-      "主管确认",
-      "合同生效"
-    ]);
   });
 
   it("shows multi-stage payment term traceability columns", () => {
@@ -336,5 +342,7 @@ describe("contract detail page configuration", () => {
     expect(workbench).toContain("isUnavailableEditTarget");
     expect(listPage).toContain("formatContractRowAmount");
     expect(listPage).toContain("resolveContractRowRelationshipLabel");
+    expect(listPage).toContain('return "待确认分类";');
+    expect(listPage).not.toContain('return "表内（我方签约）";');
   });
 });

@@ -757,6 +757,8 @@ describe("JgInlineApprovalPanel", () => {
       (node) => node.tag === "t-popconfirm" && node.props["data-popconfirm-action"] === "reject"
     );
     expect(String(rejectPopconfirm?.props.confirmBtn)).toBe("确认退回上一节点");
+    expect(String(rejectPopconfirm?.props.content)).toContain("单据内容保持锁定");
+    expect(String(rejectPopconfirm?.props.content)).not.toContain("单据金额保持锁定");
     (rejectPopconfirm!.props.onTriggerConfirm as () => void)();
     await nextTick();
 
@@ -866,6 +868,30 @@ describe("JgInlineApprovalPanel", () => {
     await nextTick();
     expectAllCleared();
 
+    app.unmount();
+  });
+
+  it("keeps reject button label distinct from return button when both showReturn and showReject are true with previous target", async () => {
+    const { root, app } = mountPanel({
+      showApprove: true,
+      showReturn: true,
+      showReject: true,
+      rejectLabel: "驳回终止",
+      canReturnToPrevious: true
+    });
+
+    const radioGroup = walk(root).find((node) => node.tag === "t-radio-group");
+    (radioGroup!.props.onSelectValue as (val: string) => void)("previous");
+    await nextTick();
+
+    const returnBtn = walk(root).find(
+      (node) => node.tag === "t-button" && node.props["data-action"] === "return"
+    );
+    const rejectBtn = walk(root).find(
+      (node) => node.tag === "t-button" && node.props["data-action"] === "reject"
+    );
+    expect(textOf(returnBtn!).trim()).toBe("退回上一审批节点重审");
+    expect(textOf(rejectBtn!).trim()).toBe("驳回终止");
     app.unmount();
   });
 

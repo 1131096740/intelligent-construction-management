@@ -235,15 +235,13 @@ async function handleExportExcel() {
   }
 }
 
-async function openProjectFlows(project: InternalBankProjectPositionItem) {
-  activeProjectId.value = project.projectId;
-  flowPanelVisible.value = true;
+async function loadProjectFlowsById(projectId: string) {
   flowsLoading.value = true;
   flowsError.value = "";
   projectFlows.value = null;
   try {
     projectFlows.value = await fetchInternalBankProjectFlows(
-      project.projectId,
+      projectId,
       filters.asOfDate.trim() || undefined
     );
   } catch (error) {
@@ -251,6 +249,17 @@ async function openProjectFlows(project: InternalBankProjectPositionItem) {
   } finally {
     flowsLoading.value = false;
   }
+}
+
+async function openProjectFlows(project: InternalBankProjectPositionItem) {
+  activeProjectId.value = project.projectId;
+  flowPanelVisible.value = true;
+  await loadProjectFlowsById(project.projectId);
+}
+
+function retryProjectFlows() {
+  if (!activeProjectId.value) return;
+  void loadProjectFlowsById(activeProjectId.value);
 }
 
 function closeProjectFlows() {
@@ -375,11 +384,9 @@ onMounted(() => {
 
     <JgResultState
       v-if="loadError"
-      type="error"
-      title="内部银行总表加载失败"
-      :description="loadError"
-      action-label="重新加载总表"
-      @action="loadLedger"
+      :error="loadError"
+      retry-label="重新加载总表"
+      @retry="loadLedger"
     />
 
     <div
@@ -655,9 +662,9 @@ onMounted(() => {
 
         <JgResultState
           v-if="flowsError"
-          type="error"
-          title="加载项目资金明细失败"
-          :description="flowsError"
+          :error="flowsError"
+          retry-label="重新加载流水明细"
+          @retry="retryProjectFlows"
         />
 
         <div

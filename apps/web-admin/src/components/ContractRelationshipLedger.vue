@@ -201,6 +201,10 @@ function formatDisplayYuan(yuan: string | null | undefined, cents: string | null
   }
   return amount(cents);
 }
+function formatDisplayYuanWithUnit(yuan: string | null | undefined, cents: string | null | undefined): string {
+  const formatted = formatDisplayYuan(yuan, cents ?? null);
+  return /^[+-]?[\d,]+(?:\.\d+)?$/u.test(formatted.trim()) ? `${formatted} 元` : formatted;
+}
 async function load() {
   const request = ++generation;
   data.value = null; error.value = ""; busy.value = true; page.value = 1;
@@ -373,7 +377,7 @@ onBeforeUnmount(() => { alive = false; generation += 1; });
           v-for="(item,index) in preflight.differences"
           :key="index"
         >
-          <strong>{{ item.relationship }} · {{ item.reference }} · {{ item.status }}</strong><p>原金额 {{ amount(item.beforeAmountCents) }} 元；候选口径 {{ amount(item.afterAmountCents) }} 元。{{ item.reason }}</p>
+          <strong>{{ item.relationship }} · {{ item.reference }} · {{ item.status }}</strong><p>原金额 {{ formatDisplayYuanWithUnit(item.beforeAmountYuan, item.beforeAmountCents) }}；候选口径 {{ formatDisplayYuanWithUnit(item.afterAmountYuan, item.afterAmountCents) }}。{{ item.reason }}</p>
         </article>
       </template>
     </section>
@@ -432,7 +436,7 @@ onBeforeUnmount(() => { alive = false; generation += 1; });
           :key="total.relationship"
         >
           <strong>{{ total.label }}</strong>
-          <span class="jg-money">{{ formatDisplayYuan(total.knownAmountYuan, total.knownAmountCents) }} 元 · {{ total.count }} 条</span>
+          <span class="jg-money">{{ formatDisplayYuanWithUnit(total.knownAmountYuan, total.knownAmountCents) }} · {{ total.count }} 条</span>
           <span v-if="total.unknownAmountCount">另有 {{ total.unknownAmountCount }} 条未定/待确认金额</span>
         </div>
       </div>
@@ -506,7 +510,7 @@ onBeforeUnmount(() => { alive = false; generation += 1; });
           <p v-if="row.createdAt">
             创建时间：{{ formatBeijingDateTime(row.createdAt) }}
           </p>
-          <p>{{ row.amountLabel }}：<span class="jg-money">{{ formatDisplayYuan(row.amountYuan, row.amountCents) }} 元</span></p>
+          <p>{{ row.amountLabel }}：<span class="jg-money">{{ formatDisplayYuanWithUnit(row.amountYuan, row.amountCents) }}</span></p>
           <p v-if="row.documentAmountCents">
             原文书金额：{{ amount(row.documentAmountCents) }} 元
           </p>

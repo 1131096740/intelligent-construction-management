@@ -837,17 +837,34 @@ function removeFilterChip(key: string) {
   applyPaymentFilters();
 }
 
+const FIXED_PAYMENT_LEDGER_STATUS_OPTIONS = [
+  "草稿",
+  "审批中",
+  "已退回",
+  "已撤回",
+  "已批待付",
+  "部分付款",
+  "已付款",
+  "已通过",
+  "已作废",
+  "已放弃"
+] as const;
+
 function optionsForFilter(key: PaymentFilterKey) {
   if (key === "keyword" || key === "dateFrom" || key === "dateTo") return [];
   if (key === "projectId") {
     return [{ label: "全部项目", value: "" }, ...projectOptions.value];
   }
-  const options = filterOptions.value.status;
-  const selected = paymentFilters.status;
-  if (selected && !options.some((option) => option.value === selected)) {
-    return [...options, { label: selected, value: selected }];
+  const merged = new Set<string>(FIXED_PAYMENT_LEDGER_STATUS_OPTIONS);
+  for (const option of filterOptions.value.status) {
+    if (option.value) merged.add(option.value);
   }
-  return options;
+  const selected = paymentFilters.status.trim();
+  if (selected) merged.add(selected);
+  return [
+    { label: "全部状态", value: "" },
+    ...[...merged].map((value) => ({ label: value, value }))
+  ];
 }
 
 const createWorkbenchLocation = computed(() => {

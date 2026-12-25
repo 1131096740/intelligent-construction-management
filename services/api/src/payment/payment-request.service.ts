@@ -15,7 +15,9 @@ import {
   HttpException,
   Inject,
   Injectable,
-  Optional
+  NotFoundException,
+  Optional,
+  ServiceUnavailableException
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { canCreatePaymentFromSettlementStatus, SettlementStatus } from "@jiangkong/shared-domain";
@@ -354,17 +356,17 @@ export class PaymentRequestService {
 
   async recordFinance(paymentId: string, actorUserId: string, input: RecordFinanceRecordDto) {
     if (!this.prisma) {
-      throw new Error("财务入账记录服务暂不可用，请稍后重试或联系管理员");
+      throw new ServiceUnavailableException("财务入账记录服务暂不可用，请稍后重试或联系管理员");
     }
 
     const amountCents = positiveMoneyCents(input.amountCents, "财务入账金额必须大于 0");
 
     if (!input.confirmationPassword?.trim()) {
-      throw new Error("财务入账需要当前登录密码确认");
+      throw new BadRequestException("财务入账需要当前登录密码确认");
     }
 
     if (!this.auth) {
-      throw new Error("财务入账确认服务暂不可用，请稍后重试或联系管理员");
+      throw new ServiceUnavailableException("财务入账确认服务暂不可用，请稍后重试或联系管理员");
     }
 
     if (
@@ -376,10 +378,10 @@ export class PaymentRequestService {
         select: { id: true, projectId: true, paidAmountCents: true }
       });
       if (!prePayment) {
-        throw new Error("未找到付款申请，请刷新付款台账后重试");
+        throw new NotFoundException("未找到付款申请，请刷新付款台账后重试");
       }
       if (prePayment.paidAmountCents <= 0n) {
-        throw new Error("付款尚未登记实付，不能做财务入账");
+        throw new BadRequestException("付款尚未登记实付，不能做财务入账");
       }
       const existingRecords = await this.prisma.financeRecord.findMany({
         where: { paymentRequestId: prePayment.id }
@@ -390,7 +392,7 @@ export class PaymentRequestService {
       );
       const unrecordedPaidAmountCents = prePayment.paidAmountCents - recordedAmountCents;
       if (amountCents > unrecordedPaidAmountCents) {
-        throw new Error(
+        throw new BadRequestException(
           `财务入账金额超过未入账实付金额，当前最多可入账 ${formatYuan(unrecordedPaidAmountCents)} 元`
         );
       }
@@ -406,11 +408,11 @@ export class PaymentRequestService {
       const payment = await lockPaymentRequestForUpdate(tx, paymentId);
 
       if (!payment) {
-        throw new Error("未找到付款申请，请刷新付款台账后重试");
+        throw new NotFoundException("未找到付款申请，请刷新付款台账后重试");
       }
 
       if (payment.paidAmountCents <= 0n) {
-        throw new Error("付款尚未登记实付，不能做财务入账");
+        throw new BadRequestException("付款尚未登记实付，不能做财务入账");
       }
 
       const existingRecords = await tx.financeRecord.findMany({
@@ -422,7 +424,7 @@ export class PaymentRequestService {
       );
       const unrecordedPaidAmountCents = payment.paidAmountCents - recordedAmountCents;
       if (amountCents > unrecordedPaidAmountCents) {
-        throw new Error(
+        throw new BadRequestException(
           `财务入账金额超过未入账实付金额，当前最多可入账 ${formatYuan(unrecordedPaidAmountCents)} 元`
         );
       }
@@ -472,7 +474,7 @@ export class PaymentRequestService {
     input: RecordPaymentPdfArchiveDto
   ) {
     if (!this.prisma) {
-      throw new Error("付款入账凭证 PDF 服务暂不可用，请稍后重试或联系管理员");
+      throw new ServiceUnavailableException("付款入账凭证 PDF 服务暂不可用，请稍后重试或联系管理员");
     }
 
     const templateKey = input.templateKey?.trim() || "payment_finance_archive";
@@ -487,7 +489,7 @@ export class PaymentRequestService {
       });
 
       if (!payment) {
-        throw new Error("未找到付款申请，请刷新付款台账后重试");
+        throw new NotFoundException("未找到付款申请，请刷新付款台账后重试");
       }
 
       const financeRecords = await tx.financeRecord.findMany({
@@ -499,7 +501,7 @@ export class PaymentRequestService {
       );
 
       if (payment.paidAmountCents <= 0n || financeRecordedAmountCents < payment.paidAmountCents) {
-        throw new Error("财务入账尚未覆盖全部实付金额，不能登记入账凭证 PDF");
+        throw new BadRequestException("财务入账尚未覆盖全部实付金额，不能登记入账凭证 PDF");
       }
 
       const existingPdf = await tx.pdfDocument.findFirst({
@@ -511,13 +513,13 @@ export class PaymentRequestService {
       });
 
       if (existingPdf) {
-        throw new Error("财务入账凭证 PDF 已留存，不能重复登记");
+        throw new ConflictException("财务入账凭证 PDF 已留存，不能重复登记");
       }
 
       const file = await assertCanBindPrivateFileInTransaction(tx, {
         fileId: input.fileId,
         actorUserId,
-        notFoundError: () => new Error("未找到付款入账凭证文件，请重新上传后再登记"),
+        notFoundError: () => new NotFoundException("未找到付款入账凭证文件，请重新上传后再登记"),
         inactiveError: () => new BadRequestException("付款入账凭证文件当前不可用，请重新上传后再登记"),
         forbiddenError: () => new ForbiddenException("付款入账凭证文件必须由当前办理人本人上传"),
         alreadyBoundError: () => new ConflictException("该文件已绑定其他业务记录，不能用于付款入账凭证")
@@ -565,11 +567,11 @@ export class PaymentRequestService {
     input: GeneratePaymentPdfArchiveDto = {}
   ) {
     if (!this.prisma) {
-      throw new Error("付款 PDF 生成服务暂不可用，请稍后重试或联系管理员");
+      throw new ServiceUnavailableException("付款 PDF 生成服务暂不可用，请稍后重试或联系管理员");
     }
 
     if (!this.files) {
-      throw new Error("付款入账凭证文件服务暂不可用，请稍后重试或联系管理员");
+      throw new ServiceUnavailableException("付款入账凭证文件服务暂不可用，请稍后重试或联系管理员");
     }
 
     const templateKey = input.templateKey?.trim() || "payment_finance_archive";
@@ -583,7 +585,7 @@ export class PaymentRequestService {
       });
 
       if (!payment) {
-        throw new Error("未找到付款申请，请刷新付款台账后重试");
+        throw new NotFoundException("未找到付款申请，请刷新付款台账后重试");
       }
 
       const financeRecords = await tx.financeRecord.findMany({
@@ -595,7 +597,7 @@ export class PaymentRequestService {
       );
 
       if (payment.paidAmountCents <= 0n || financeRecordedAmountCents < payment.paidAmountCents) {
-        throw new Error("财务入账尚未覆盖全部实付金额，不能生成付款 PDF");
+        throw new BadRequestException("财务入账尚未覆盖全部实付金额，不能生成付款 PDF");
       }
 
       const existingPdf = await tx.pdfDocument.findFirst({
@@ -607,7 +609,7 @@ export class PaymentRequestService {
       });
 
       if (existingPdf) {
-        throw new Error("财务入账凭证 PDF 已留存，不能重复生成");
+        throw new ConflictException("财务入账凭证 PDF 已留存，不能重复生成");
       }
 
       return { payment, financeRecordedAmountCents };
@@ -615,7 +617,7 @@ export class PaymentRequestService {
     const buffer = renderSimplePdf([
       "财务入账凭证单",
       `付款编号：${source.payment.code}`,
-      `凭证模板：${templateKey}`,
+      "凭证类型：财务入账凭证",
       `申请金额：${formatYuan(source.payment.requestedAmountCents)} 元`,
       `批准金额：${formatYuan(source.payment.approvedAmountCents ?? source.payment.requestedAmountCents)} 元`,
       `已实付金额：${formatYuan(source.payment.paidAmountCents)} 元`,

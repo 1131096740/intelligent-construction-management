@@ -17,7 +17,7 @@ const ALLOWED_BUSINESS_CODE_PATTERN =
 const ALLOWED_VERSION_TAG_PATTERN = /\bV\d{1,3}\b/g;
 const ALLOWED_UNIT_WITH_NUMBER_PATTERN = /\b\d+(?:\.\d+)?\s*(?:KB|MB|GB)\b/gi;
 const ALLOWED_BUSINESS_TOKEN_PATTERN =
-  /\b(?:PDF|JPG|JPEG|PNG|WEBP|GIF|DOC|DOCX|XLS|XLSX|CSV|ZIP|Word|Excel|RMB|CNY|KB|MB|GB|HTTPS|HTTP|SMS|APP|A4|A3)\b/gi;
+  /\b(?:PDF|JPG|JPEG|PNG|WEBP|GIF|DOC|DOCX|XLS|XLSX|CSV|ZIP|Word|Excel|RMB|CNY|KB|MB|GB|SMS|APP|A4|A3)\b/gi;
 const ALLOWED_DATE_FORMAT_TOKEN_PATTERN = /\bYYYY-MM(?:-DD)?\b/g;
 
 export interface RequestIdHintParts {
@@ -345,7 +345,7 @@ export function formatApiErrorMessage(
     return "当前密码不正确";
   }
 
-  if (/new password/i.test(text) || /at least 8/i.test(text)) {
+  if (/new password/i.test(text) || (/password/i.test(text) && /at least 8/i.test(text))) {
     return "新密码至少 8 位";
   }
 
@@ -390,7 +390,7 @@ export function formatApiErrorMessage(
   }
 
   if (/not found/i.test(text)) {
-    return "未找到对应业务单据，请确认单据是否存在或你是否有权查看。";
+    return "未找到对应记录，请确认是否存在或您是否有权查看。";
   }
 
   if (/fileId|archiveFileId|voucherFileId/i.test(text)) {
@@ -455,7 +455,7 @@ function statusText(status: number, fallback: string): string {
     return "当前账号暂无该项目或当前审批环节的处理权限。";
   }
   if (status === 404) {
-    return "未找到对应业务单据，请确认单据是否存在或你是否有权查看。";
+    return "未找到对应记录，请确认是否存在或您是否有权查看。";
   }
   if (status === 422) {
     return `${fallback}：提交内容未通过校验，请检查填写项后重试。`;

@@ -924,6 +924,7 @@ describe("organization config", () => {
 
   it("maps impact business and blocking reasons to Chinese with safe unknown fallbacks", () => {
     expect(roleRemovalBusinessTypeLabel("payment_request")).toBe("付款申请");
+    expect(roleRemovalBusinessTypeLabel("project_fund_plan")).toBe("项目资金计划");
     expect(roleRemovalBusinessTypeLabel("general_procurement")).toBe("综合采购申请");
     expect(roleRemovalBusinessTypeLabel("expense_claim")).toBe("费用报销/借款");
     expect(roleRemovalBusinessTypeLabel("spot_procurement_version")).toBe("零星材料采购申请");
@@ -935,9 +936,18 @@ describe("organization config", () => {
       expect.objectContaining({
         key: "approval-1:1",
         businessTypeLabel: "付款申请",
+        projectId: "项目名称待确认",
         modeLabel: "任一人通过",
         statusLabel: "可继续执行",
         pendingRoleNames: "岗位名称未读取"
+      })
+    ]);
+    expect(
+      roleRemovalImpactRows(removalPreview.impacts, [], [{ id: "project-1", name: "科技园项目" }])
+    ).toEqual([
+      expect.objectContaining({
+        key: "approval-1:1",
+        projectId: "科技园项目"
       })
     ]);
   });

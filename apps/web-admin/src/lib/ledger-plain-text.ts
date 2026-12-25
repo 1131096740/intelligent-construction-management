@@ -1,31 +1,23 @@
-import type { RoleKey } from "@jiangkong/shared-domain";
+import { ROLE_LABELS, type RoleKey } from "@jiangkong/shared-domain";
 
 /** 全站台账统一“当前待办人”列标题 */
 export const LEDGER_PENDING_HANDLER_COLUMN_TITLE = "当前待办人" as const;
 
 export const LEDGER_ROLE_LABELS: Readonly<Record<RoleKey, string>> = Object.freeze({
-  chairman: "董事长",
-  general_manager: "总经理",
-  deputy_general_manager: "副总经理",
-  project_manager: "项目经理",
+  ...ROLE_LABELS,
   contract_director: "合同主管",
   contract_staff: "合同专员",
   budget_director: "预算主管",
   budget_staff: "预算专员",
-  finance_director: "财务主管",
-  finance_accountant: "会计",
-  finance_staff: "出纳",
   material_director: "材料主管",
   material_staff: "材料专员",
   engineering_department_director: "工程部主管",
   engineering_department_member: "工程部成员",
   engineering_director: "工程主管",
-  engineering_foreman: "施工员",
-  engineering_tech: "技术负责人",
-  comprehensive_director: "综合部主管",
+  engineering_foreman: ROLE_LABELS.engineering_foreman,
+  engineering_tech: ROLE_LABELS.engineering_tech,
   comprehensive_staff: "综合部职员",
-  employee: "普通员工",
-  super_admin: "系统管理员"
+  employee: "普通员工"
 });
 
 /** 含下划线的英文状态/流程枚举词典（可安全在任意展示句中替换，不会误伤业务编号与正常文本） */
@@ -185,7 +177,8 @@ export function formatLedgerRoleLabel(
   return sanitizeLedgerDisplayText(trimmed, fallback);
 }
 
-const RAW_ENGLISH_TECHNICAL_TOKEN = /^[a-z][a-z0-9_.-]*$/u;
+const RAW_ENGLISH_TECHNICAL_TOKEN =
+  /^(?:[a-z][a-z0-9_.-]*|[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+|[a-z][a-z0-9]*(?:[A-Z][A-Za-z0-9_.-]*)+|[A-Z][a-z][a-z0-9]*(?:[A-Z][A-Za-z0-9_.-]*)+|[A-Za-z][A-Za-z0-9]*(?:[_.][A-Za-z0-9]+)+)$/u;
 
 /** 将英文状态/流程枚举转换为通俗中文；未知裸英文技术码统一回落为 fallback */
 export function formatLedgerStatusToken(

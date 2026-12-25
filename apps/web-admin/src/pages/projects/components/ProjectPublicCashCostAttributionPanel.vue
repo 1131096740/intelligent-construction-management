@@ -350,7 +350,7 @@ async function withdrawCostAttributionWithCapability(
 ) {
   const capability = await fetchCostAttributions(projectId);
   const target = capability.confirmations.find((item) => item.id === confirmationId);
-  const operationAllowed = Boolean(target?.canWithdraw);
+  const operationAllowed = Boolean(target && canWithdrawRow(target));
   if (!operationAllowed) throw new Error("当前成本归属确认状态或岗位无权撤回");
   return withdrawCostAttribution(projectId, confirmationId, payload);
 }
@@ -362,7 +362,7 @@ async function updateCostAttributionDraftWithCapability(
 ) {
   const capability = await fetchCostAttributions(projectId);
   const target = capability.confirmations.find((item) => item.id === confirmationId);
-  const operationAllowed = Boolean(target?.canEditDraft);
+  const operationAllowed = Boolean(target && canEditDraftRow(target));
   if (!operationAllowed) throw new Error("当前成本归属草稿状态或岗位不允许编辑");
   return updateCostAttributionDraft(projectId, confirmationId, payload);
 }
@@ -374,7 +374,7 @@ async function resubmitCostAttributionWithCapability(
 ) {
   const capability = await fetchCostAttributions(projectId);
   const target = capability.confirmations.find((item) => item.id === confirmationId);
-  const operationAllowed = Boolean(target?.canResubmit);
+  const operationAllowed = Boolean(target && canResubmitRow(target));
   if (!operationAllowed) throw new Error("当前成本归属草稿状态或岗位不允许重新提交");
   return resubmitCostAttribution(projectId, confirmationId, payload);
 }
@@ -386,7 +386,7 @@ async function abandonCostAttributionWithCapability(
 ) {
   const capability = await fetchCostAttributions(projectId);
   const target = capability.confirmations.find((item) => item.id === confirmationId);
-  const operationAllowed = Boolean(target?.canAbandon);
+  const operationAllowed = Boolean(target && canAbandonRow(target));
   if (!operationAllowed) throw new Error("当前成本归属草稿状态或岗位不允许放弃");
   return abandonCostAttribution(projectId, confirmationId, payload);
 }

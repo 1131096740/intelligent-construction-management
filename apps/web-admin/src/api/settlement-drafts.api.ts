@@ -1,5 +1,9 @@
 import { apiFetch } from "./api-fetch";
-import { extractApiErrorMessage, extractResponseRequestId } from "./error-message";
+import {
+  extractApiErrorMessage,
+  extractResponseRequestId,
+  formatApiErrorMessage
+} from "./error-message";
 import type { BusinessEntrySceneDefinition, DetailActionReadModel } from "@jiangkong/shared-domain";
 export const SETTLEMENT_FIELD_REVIEWER_ROLE_KEYS = [
   "material_staff",
@@ -283,13 +287,14 @@ async function requestDraft<T>(
 ): Promise<T> {
   const response = await apiFetch(path, init);
   if (!response.ok) {
-    let message = `${fallback}：${response.status}`;
+    let message = "";
+    const headerRequestId = extractResponseRequestId(response.headers);
     try {
       const data = await response.clone().json();
       const requestId = extractResponseRequestId(response.headers, data);
       message = extractApiErrorMessage(data, response.status, fallback, requestId);
     } catch {
-      // 非 JSON 响应保留中文状态码兜底。
+      message = formatApiErrorMessage("", response.status, fallback, headerRequestId);
     }
     throw new Error(message);
   }

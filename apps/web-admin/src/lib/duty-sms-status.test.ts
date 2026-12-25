@@ -182,7 +182,7 @@ describe("Issue #716：待办短信定时汇总状态工具与 MultiDutySmsStatu
     (retryButtons[0].props.onClick as () => void)();
     await flush();
     expect(retryMultiDutySms).toHaveBeenCalledWith("contracts", "v-1", "reject-fail-1");
-    expect(collectText(root)).toContain("供应商已受理，送达待确认");
+    expect(collectText(root)).toContain("短信已发出，待对方接收确认");
     app.unmount();
 
     // onlyOnError 模式下，仅含定时汇总记录时完全静默不渲染

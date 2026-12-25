@@ -36,7 +36,7 @@ describe("approval flow readonly configuration", () => {
     }
   });
 
-  it("shows the five confirmed new-contract routes without mixing their specialist nodes", () => {
+  it("shows the five confirmed new-contract routes serially with project_manager first and without mixing specialist nodes", () => {
     const routes = Object.fromEntries(
       approvalFlowRules
         .filter((rule) => rule.businessType === "新合同")
@@ -45,23 +45,23 @@ describe("approval flow readonly configuration", () => {
 
     expect(routes).toEqual({
       contract_material_purchase: [
-        ["material_director"], ["contract_director"], ["project_manager"],
+        ["project_manager"], ["material_director"], ["contract_director"],
         ["finance_director"], ["deputy_general_manager"], ["chairman", "general_manager"]
       ],
       contract_equipment_rental: [
-        ["material_director"], ["contract_director"], ["project_manager"],
+        ["project_manager"], ["material_director"], ["contract_director"],
         ["finance_director"], ["deputy_general_manager"], ["chairman", "general_manager"]
       ],
       contract_labor_subcontract: [
-        ["engineering_director"], ["contract_director"], ["project_manager"],
+        ["project_manager"], ["engineering_director"], ["contract_director"],
         ["finance_director"], ["deputy_general_manager"], ["chairman", "general_manager"]
       ],
       contract_professional_subcontract: [
-        ["engineering_director"], ["contract_director"], ["project_manager"],
+        ["project_manager"], ["engineering_director"], ["contract_director"],
         ["finance_director"], ["deputy_general_manager"], ["chairman", "general_manager"]
       ],
       contract_generic_contract: [
-        ["comprehensive_director"], ["contract_director"], ["project_manager"],
+        ["project_manager"], ["comprehensive_director"], ["contract_director"],
         ["finance_director"], ["deputy_general_manager"], ["chairman", "general_manager"]
       ]
     });
@@ -69,34 +69,34 @@ describe("approval flow readonly configuration", () => {
     expect(JSON.stringify(Object.values(routes).slice(0, 4))).not.toContain("comprehensive_director");
   });
 
-  it("distinguishes material/mechanical contract payments from other contract payments", () => {
+  it("distinguishes material/mechanical contract payments from other contract payments with project_manager first and contract before finance", () => {
     const materialPayment = approvalFlowRules.find((rule) => rule.id === "payment_material_mechanical");
     const payment = approvalFlowRules.find((rule) => rule.id === "payment");
 
     expect(materialPayment?.nodes.map((node) => node.roleKeys)).toEqual([
-      ["material_director"],
       ["project_manager"],
-      ["finance_director"],
+      ["material_director"],
       ["contract_director"],
+      ["finance_director"],
       ["deputy_general_manager"],
       ["chairman", "general_manager"]
     ]);
     expect(payment?.nodes.map((node) => node.roleKeys)).toEqual([
-      ["comprehensive_director"],
       ["project_manager"],
-      ["finance_director"],
+      ["comprehensive_director"],
       ["contract_director"],
+      ["finance_director"],
       ["deputy_general_manager"],
       ["chairman", "general_manager"]
     ]);
   });
 
-  it("keeps the director node for their own contract change initiation", () => {
+  it("keeps project_manager first and retains the director node for contract change initiation", () => {
     const change = approvalFlowRules.find((rule) => rule.id === "contract_change_major");
 
     expect(change?.nodes.map((node) => node.roleKeys)).toEqual([
-      ["contract_director"],
       ["project_manager"],
+      ["contract_director"],
       ["finance_director"],
       ["deputy_general_manager"],
       ["chairman", "general_manager"]
@@ -106,26 +106,26 @@ describe("approval flow readonly configuration", () => {
     expect(JSON.stringify(change)).not.toContain("budget_director");
   });
 
-  it("distinguishes procurement, spot payment, expense, and fund execution routes with updated deputy GM scope", () => {
+  it("distinguishes serial procurement, 5-node spot payment, expense, and fund execution routes with project_manager first", () => {
     const roles = (id: string) => approvalFlowRules.find((rule) => rule.id === id)?.nodes.map((node) => node.roleKeys);
     expect(roles("general_procurement")).toEqual([
-      ["comprehensive_director"], ["project_manager"], ["chairman", "general_manager"]
+      ["project_manager"], ["comprehensive_director"]
     ]);
     expect(roles("general_procurement_payment")).toEqual([
-      ["comprehensive_director"], ["project_manager"], ["finance_director"], ["deputy_general_manager"], ["chairman", "general_manager"]
+      ["project_manager"], ["comprehensive_director"], ["finance_director"], ["deputy_general_manager"], ["chairman", "general_manager"]
     ]);
-    expect(roles("spot_procurement")).toEqual([["material_director"], ["project_manager"]]);
+    expect(roles("spot_procurement")).toEqual([["project_manager"], ["material_director"]]);
     expect(roles("spot_procurement_payment")).toEqual([
-      ["material_director"], ["project_manager"], ["finance_director"], ["chairman", "general_manager"]
+      ["project_manager"], ["material_director"], ["comprehensive_director"], ["finance_director"], ["chairman", "general_manager"]
     ]);
     expect(roles("expense_claim_project")).toEqual([
-      ["comprehensive_director"], ["project_manager"], ["finance_director"], ["chairman", "general_manager"]
+      ["project_manager"], ["comprehensive_director"], ["finance_director"], ["chairman", "general_manager"]
     ]);
     expect(roles("expense_claim_no_project")).toEqual([
-      ["comprehensive_director"], ["employee"], ["finance_director"], ["chairman", "general_manager"]
+      ["comprehensive_director"], ["finance_director"], ["chairman", "general_manager"]
     ]);
     const fundExecution = approvalFlowRules.find((rule) => rule.id === "fund_execution_case");
-    expect(fundExecution?.mechanismLabel).toBe("并签审批");
+    expect(fundExecution?.mechanismLabel).toBe("串行审批");
     expect(fundExecution?.nodes.map((node) => node.roleKeys)).toEqual([
       ["finance_director"], ["chairman", "general_manager"]
     ]);
@@ -136,6 +136,7 @@ describe("approval flow readonly configuration", () => {
     expect(modeLabel("any")).toBe("任一人审批");
     expect(roleNames(["contract_director", "budget_director"])).toBe("合同部主管、预算部主管");
     expect(roleNames(["deputy_general_manager"])).toBe("副总经理");
+    expect(roleNames(["engineering_foreman"])).toBe("施工员");
     expect(roleNames(["engineering_tech"])).toBe("技术负责人");
   });
 });

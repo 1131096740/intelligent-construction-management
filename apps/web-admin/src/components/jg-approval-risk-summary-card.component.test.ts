@@ -175,7 +175,10 @@ describe("JgApprovalRiskSummaryCard", () => {
     expect(html).toContain("6222021234567890");
     expect(html).toContain("户名与签约方不一致");
     expect(html).toContain("累计付款将超出生效结算额");
-    expect(html).toContain("重复付款 / 发票防重雷达提醒");
+    expect(html).toContain("发现相似或可能重复的单据/附件");
+    expect(html).toContain("完全相同的附件");
+    expect(html).not.toContain("防重雷达");
+    expect(html).not.toContain("同文件指纹");
     expect(html).toContain("FK-2026-009");
     expect(html).toContain("FK-2026-015");
     expect(html).toContain('target="_blank"');

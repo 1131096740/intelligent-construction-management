@@ -494,7 +494,7 @@ export function settlementSignatureRoleSlots(input: SettlementDocumentInput) {
     ] as const;
   }
   if (engineeringRoute) {
-    const fieldLabel = fieldRole === "engineering_tech" ? "施工员" : "工长";
+    const fieldLabel = fieldRole === "engineering_tech" ? "技术负责人" : "施工员";
     return [
       { key: "counterparty", label: "乙方" },
       { key: "preparer", label: "编制人" },
@@ -584,14 +584,17 @@ function drawCompactInfoRows(
 const SETTLEMENT_INVOICE_TYPE_LABELS: Record<string, string> = {
   vat_general: "增值税普通发票",
   vat_special: "增值税专用发票",
+  none: "无票",
   增值税普通发票: "增值税普通发票",
-  增值税专用发票: "增值税专用发票"
+  增值税专用发票: "增值税专用发票",
+  无票: "无票"
 };
 
 const SETTLEMENT_TAX_MODE_LABELS: Record<string, string> = {
   single_rate: "单一税率",
-  multiple_rate: "特殊多税率",
+  multiple_rate: "多税率",
   单一税率: "单一税率",
+  多税率: "多税率",
   特殊多税率: "特殊多税率"
 };
 
@@ -608,7 +611,7 @@ function assertSettlementTaxLabels(input: SettlementDocumentInput) {
   const taxModeMissing = !input.taxMode || input.taxMode === "—";
   if ((!invoiceTypeMissing && !SETTLEMENT_INVOICE_TYPE_LABELS[input.invoiceType]) ||
     (!taxModeMissing && !SETTLEMENT_TAX_MODE_LABELS[input.taxMode])) {
-    throw new BadRequestException("结算单税务事实不完整，不能生成业务制品");
+    throw new BadRequestException("结算单发票或税率信息不完整，暂无法生成文件");
   }
 }
 

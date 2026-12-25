@@ -84,9 +84,9 @@ const isBankTransfer = computed(() => form.paymentMethod === "bank_transfer");
 
 const approvalFlowHint = computed(() => {
   if (!props.detail.projectId) {
-    return "公司日常综合采购直付：提交后由综合部主管、财务主管、副总经理、董事长/总经理 4 岗多人审批。";
+    return "公司日常综合采购直付：提交后按「综合部主管 → 财务主管 → 副总经理 → 董事长/总经理（任一人审批）」依次审批。";
   }
-  return "项目综合采购直付：提交后由综合部主管、项目经理、财务主管、副总经理、董事长/总经理 5 岗多人审批；按实际采购金额发起，支持分笔申请。";
+  return "项目综合采购直付：提交后按「项目经理 → 综合部主管 → 财务主管 → 副总经理 → 董事长/总经理（任一人审批）」依次审批；按实际采购金额发起，支持分笔申请。";
 });
 
 function parseSafeCents(value: string | null | undefined): bigint {

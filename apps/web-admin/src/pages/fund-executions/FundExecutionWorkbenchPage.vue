@@ -226,7 +226,7 @@ const EXECUTION_COLUMNS: JgLedgerColumnDefinition<FundExecutionCaseListItem>[] =
   { key: "observationSummary", label: "已核验银行流水", defaultWidth: 260, cellRole: "summary", sortable: true },
   { key: "amountCents", label: "金额（元）", defaultWidth: 150, cellRole: "money", align: "right", sortable: true },
   { key: "reason", label: "业务摘要 / 办理原因", defaultWidth: 240, cellRole: "summary" },
-  { key: "classificationSummary", label: "四轴分类明细", defaultWidth: 250, cellRole: "summary" },
+  { key: "classificationSummary", label: "资金分类明细", defaultWidth: 250, cellRole: "summary" },
   { key: "handlerName", label: "经办人", defaultWidth: 120, cellRole: "short" },
   { key: "status", label: "状态", defaultWidth: 110, cellRole: "short" },
   { key: "currentHandler", label: LEDGER_PENDING_HANDLER_COLUMN_TITLE, defaultWidth: 160, cellRole: "short" },
@@ -454,7 +454,7 @@ const pendingActionConfig = computed(() => {
     case "confirm_case":
       return {
         title: "确认进入正式账？",
-        description: "确认后将按已审批的逐轴分类形成不可变正式后果。",
+        description: "确认后将按已审批的分类方案正式入账，入账后不可直接修改。",
         confirmText: "确认入账",
         requireReason: false,
         confirmTheme: "primary" as const
@@ -721,7 +721,7 @@ async function saveClassification() {
   const row = selectedCase.value;
   const plan = selectedPlan.value;
   if (!row || !selectedCaseCanClassify.value || !plan) {
-    errorMessage.value = "请选择一套仍有效的完整逐轴分类方案";
+    errorMessage.value = "请选择一套仍有效的完整资金分类方案";
     return;
   }
   if (selectionIsExpired(plan.expiresAt)) {
@@ -1139,7 +1139,7 @@ const mobileCases = computed(() => filteredCases.value.map((row) => ({
     { label: "经办人", value: row.handlerName?.trim() || "—" },
     { label: "发生时间", value: dateTime(row.occurredAt) },
     { label: "提交时间", value: dateTime(submittedAtValue(row)) },
-    { label: "四轴分类明细", value: classificationDisplayText(row) }
+    { label: "资金分类明细", value: classificationDisplayText(row) }
   ],
   nextAction: "查看案件",
   to: resolveBusinessRecordRoute("fund_execution", row.caseRef)
@@ -1164,7 +1164,7 @@ function statusTone(row: FundExecutionCaseListItem) {
 }
 
 function caseHasApprovalHistory(row: FundExecutionCaseListItem) {
-  return row.status !== "draft" || Boolean(row.approvalStatusLabel) || row.revision > 1;
+  return row.status !== "draft" || Boolean(row.approvalStatusLabel);
 }
 </script>
 
@@ -1247,7 +1247,7 @@ function caseHasApprovalHistory(row: FundExecutionCaseListItem) {
       </template>
 
       <t-empty
-        v-if="!loading && filteredCases.length === 0"
+        v-if="!loading && !errorMessage && filteredCases.length === 0"
         title="暂无银行流水认领单"
         :description="canCreateExecution ? '请从已核验且尚未认领的银行流水候选创建认领单，或调整筛选条件。' : '当前岗位为只读或审批查看，暂无可查阅的银行流水认领单。'"
       >
@@ -1266,7 +1266,7 @@ function caseHasApprovalHistory(row: FundExecutionCaseListItem) {
       </t-empty>
 
       <JgResultState
-        v-else
+        v-else-if="loading || filteredCases.length > 0"
         :loading="loading"
         :has-results="filteredCases.length > 0"
         :error="''"
@@ -1598,10 +1598,10 @@ function caseHasApprovalHistory(row: FundExecutionCaseListItem) {
           :bordered="true"
         >
           <template #title>
-            <span>选择完整逐轴分类方案</span>
+            <span>选择资金分类方案</span>
             <JgBusinessHelp
               title="分类方案说明"
-              text="每套方案均由系统按应付、项目资金、主体往来与经营四项口径自动核验签发，提交时仅回传短效选择凭据。"
+              text="每套方案均由系统按应付、项目资金、主体往来与经营四项口径自动核验生成，请核对后选择并及时提交。"
             />
           </template>
           <t-loading :loading="optionLoading">
@@ -1656,11 +1656,11 @@ function caseHasApprovalHistory(row: FundExecutionCaseListItem) {
             <JgActionButton
               theme="primary"
               :disabled="!selectedPlan"
-              :disabled-reason="!selectedPlan ? '请先在上方选择一套有效的逐轴分类方案' : ''"
+              :disabled-reason="!selectedPlan ? '请先在上方选择一套有效的资金分类方案' : ''"
               :loading="submitting"
               @click="saveClassification"
             >
-              保存逐轴分类修改稿
+              保存资金分类修改稿
             </JgActionButton>
           </t-form>
         </t-card>

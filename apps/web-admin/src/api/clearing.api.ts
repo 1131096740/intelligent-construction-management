@@ -166,7 +166,7 @@ export function fetchAffiliateClearingAuthorityOptions(projectId?: string) {
   const query = projectId ? `?projectId=${encodeURIComponent(projectId)}` : "";
   return readJson<{ options: AffiliateClearingAuthorityOption[] }>(
     `/affiliate-clearing-authorities/options${query}`,
-    "加载挂靠清算权威选项失败"
+    "加载施工企业扣款对账可选项失败"
   );
 }
 

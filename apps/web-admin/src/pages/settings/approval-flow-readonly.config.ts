@@ -1,4 +1,4 @@
-import type { RoleKey } from "@jiangkong/shared-domain";
+import { ROLE_LABELS, type RoleKey } from "@jiangkong/shared-domain";
 
 export type ApprovalFlowMode = "any" | "all";
 
@@ -20,28 +20,7 @@ export interface ApprovalFlowRule {
 }
 
 export const roleLabels: Record<RoleKey, string> = {
-  chairman: "董事长",
-  general_manager: "总经理",
-  deputy_general_manager: "副总经理",
-  project_manager: "项目经理",
-  contract_director: "合同部主管",
-  contract_staff: "合同员",
-  budget_director: "预算部主管",
-  budget_staff: "预算员",
-  finance_director: "财务主管",
-  finance_staff: "出纳",
-  finance_accountant: "会计",
-  material_director: "物资部主管",
-  material_staff: "物资员",
-  engineering_department_member: "公司工程技术部成员",
-  engineering_department_director: "公司工程技术部部长",
-  engineering_director: "项目总工",
-  engineering_foreman: "工长",
-  engineering_tech: "技术负责人",
-  comprehensive_director: "综合部主管",
-  comprehensive_staff: "综合部综合员",
-  employee: "员工",
-  super_admin: "系统管理员"
+  ...ROLE_LABELS
 };
 
 export const approvalFlowRules: ApprovalFlowRule[] = [
@@ -50,17 +29,18 @@ export const approvalFlowRules: ApprovalFlowRule[] = [
     title: "新合同审批（材料采购）",
     businessType: "新合同",
     status: "readonly",
+    mechanismLabel: "串行审批",
     nodes: [
+      { name: "项目经理", mode: "any", roleKeys: ["project_manager"] },
       { name: "物资部主管", mode: "any", roleKeys: ["material_director"] },
       { name: "合同部主管", mode: "any", roleKeys: ["contract_director"] },
-      { name: "项目经理", mode: "any", roleKeys: ["project_manager"] },
       { name: "财务主管", mode: "any", roleKeys: ["finance_director"] },
       { name: "副总经理", mode: "any", roleKeys: ["deputy_general_manager"] },
       { name: "董事长/总经理", mode: "any", roleKeys: ["chairman", "general_manager"] }
     ],
     guardrails: [
+      "挂项目业务一律由项目经理第 1 棒先审，依次经物资部主管、合同部主管、财务主管、副总经理串行审批",
       "发起人兼任审批岗位时保留节点，须本人逐节点审批并签名",
-      "物资部主管、项目经理及其他审批人按提交时的当时在岗人员处理",
       "合同审批通过后进入用章与归档链路",
       "董事长/总经理为任一人审批节点，任一角色通过即可进入下一阶段"
     ]
@@ -70,17 +50,18 @@ export const approvalFlowRules: ApprovalFlowRule[] = [
     title: "新合同审批（机械租赁）",
     businessType: "新合同",
     status: "readonly",
+    mechanismLabel: "串行审批",
     nodes: [
+      { name: "项目经理", mode: "any", roleKeys: ["project_manager"] },
       { name: "物资部主管", mode: "any", roleKeys: ["material_director"] },
       { name: "合同部主管", mode: "any", roleKeys: ["contract_director"] },
-      { name: "项目经理", mode: "any", roleKeys: ["project_manager"] },
       { name: "财务主管", mode: "any", roleKeys: ["finance_director"] },
       { name: "副总经理", mode: "any", roleKeys: ["deputy_general_manager"] },
       { name: "董事长/总经理", mode: "any", roleKeys: ["chairman", "general_manager"] }
     ],
     guardrails: [
+      "项目经理第 1 棒先审，所有机械类合同随后由物资部主管、合同部主管、财务主管、副总经理依次串行审批",
       "发起人兼任审批岗位时保留节点，须本人逐节点审批并签名",
-      "所有机械类合同统一由物资部主管审批",
       "审批人按提交时的当时在岗人员处理，董事长/总经理为任一人审批终审"
     ]
   },
@@ -89,15 +70,17 @@ export const approvalFlowRules: ApprovalFlowRule[] = [
     title: "新合同审批（劳务分包）",
     businessType: "新合同",
     status: "readonly",
+    mechanismLabel: "串行审批",
     nodes: [
+      { name: "项目经理", mode: "any", roleKeys: ["project_manager"] },
       { name: "所属项目总工", mode: "any", roleKeys: ["engineering_director"] },
       { name: "合同部主管", mode: "any", roleKeys: ["contract_director"] },
-      { name: "项目经理", mode: "any", roleKeys: ["project_manager"] },
       { name: "财务主管", mode: "any", roleKeys: ["finance_director"] },
       { name: "副总经理", mode: "any", roleKeys: ["deputy_general_manager"] },
       { name: "董事长/总经理", mode: "any", roleKeys: ["chairman", "general_manager"] }
     ],
     guardrails: [
+      "项目经理第 1 棒先审，随后依次经所属项目总工、合同部主管、财务主管、副总经理串行审批",
       "发起人兼任审批岗位时保留节点，须本人逐节点审批并签名",
       "项目总工只从合同所属项目的启用成员中唯一确定",
       "审批人按提交时的当时在岗人员处理，董事长/总经理为任一人审批终审"
@@ -108,15 +91,17 @@ export const approvalFlowRules: ApprovalFlowRule[] = [
     title: "新合同审批（专业分包）",
     businessType: "新合同",
     status: "readonly",
+    mechanismLabel: "串行审批",
     nodes: [
+      { name: "项目经理", mode: "any", roleKeys: ["project_manager"] },
       { name: "所属项目总工", mode: "any", roleKeys: ["engineering_director"] },
       { name: "合同部主管", mode: "any", roleKeys: ["contract_director"] },
-      { name: "项目经理", mode: "any", roleKeys: ["project_manager"] },
       { name: "财务主管", mode: "any", roleKeys: ["finance_director"] },
       { name: "副总经理", mode: "any", roleKeys: ["deputy_general_manager"] },
       { name: "董事长/总经理", mode: "any", roleKeys: ["chairman", "general_manager"] }
     ],
     guardrails: [
+      "项目经理第 1 棒先审，随后依次经所属项目总工、合同部主管、财务主管、副总经理串行审批",
       "发起人兼任审批岗位时保留节点，须本人逐节点审批并签名",
       "项目总工只从合同所属项目的启用成员中唯一确定",
       "审批人按提交时的当时在岗人员处理，董事长/总经理为任一人审批终审"
@@ -127,17 +112,18 @@ export const approvalFlowRules: ApprovalFlowRule[] = [
     title: "新合同审批（其他合同/直接付款合同）",
     businessType: "新合同",
     status: "readonly",
+    mechanismLabel: "串行审批",
     nodes: [
+      { name: "项目经理", mode: "any", roleKeys: ["project_manager"] },
       { name: "综合部主管", mode: "any", roleKeys: ["comprehensive_director"] },
       { name: "合同部主管", mode: "any", roleKeys: ["contract_director"] },
-      { name: "项目经理", mode: "any", roleKeys: ["project_manager"] },
       { name: "财务主管", mode: "any", roleKeys: ["finance_director"] },
       { name: "副总经理", mode: "any", roleKeys: ["deputy_general_manager"] },
       { name: "董事长/总经理", mode: "any", roleKeys: ["chairman", "general_manager"] }
     ],
     guardrails: [
+      "项目经理第 1 棒先审，其他合同与直接付款合同随后依次经综合部主管、合同部主管、财务主管、副总经理串行审批",
       "发起人兼任审批岗位时保留节点，须本人逐节点审批并签名",
-      "其他合同与直接付款合同经过综合部主管审批",
       "审批人按提交时的当时在岗人员处理，董事长/总经理为任一人审批终审"
     ]
   },
@@ -146,15 +132,16 @@ export const approvalFlowRules: ApprovalFlowRule[] = [
     title: "合同变更审批",
     businessType: "合同变更",
     status: "readonly",
+    mechanismLabel: "串行审批",
     nodes: [
-      { name: "合同部主管", mode: "any", roleKeys: ["contract_director"] },
       { name: "项目经理", mode: "any", roleKeys: ["project_manager"] },
+      { name: "合同部主管", mode: "any", roleKeys: ["contract_director"] },
       { name: "财务主管", mode: "any", roleKeys: ["finance_director"] },
       { name: "副总经理", mode: "any", roleKeys: ["deputy_general_manager"] },
       { name: "董事长/总经理", mode: "any", roleKeys: ["chairman", "general_manager"] }
     ],
     guardrails: [
-      "合同员或合同部主管作为合同经办人发起",
+      "合同员或合同部主管作为合同经办人发起，项目经理第 1 棒先审后依次串行推进",
       "发起人兼任审批岗位时保留节点，须本人逐节点审批并签名",
       "项目经理只能处理冻结实例中的项目经理节点",
       "累计正向增项严格超过原始签约含税金额 10% 时必须新签合同",
@@ -166,16 +153,17 @@ export const approvalFlowRules: ApprovalFlowRule[] = [
     title: "合同付款审批（材料采购/机械租赁）",
     businessType: "付款",
     status: "readonly",
+    mechanismLabel: "串行审批",
     nodes: [
-      { name: "物资部主管", mode: "any", roleKeys: ["material_director"] },
       { name: "项目经理", mode: "any", roleKeys: ["project_manager"] },
-      { name: "财务主管", mode: "any", roleKeys: ["finance_director"] },
+      { name: "物资部主管", mode: "any", roleKeys: ["material_director"] },
       { name: "合同部主管", mode: "any", roleKeys: ["contract_director"] },
+      { name: "财务主管", mode: "any", roleKeys: ["finance_director"] },
       { name: "副总经理", mode: "any", roleKeys: ["deputy_general_manager"] },
       { name: "董事长/总经理", mode: "any", roleKeys: ["chairman", "general_manager"] }
     ],
     guardrails: [
-      "材料采购与机械租赁合同付款由物资部主管替代综合部主管审批",
+      "项目经理第 1 棒先审，先合同部主管后财务主管依次串行审批；材料采购与机械租赁合同由物资部主管审批",
       "付款审批通过只进入已批待付，不代表实际付款",
       "董事长/总经理为任一人审批终审节点"
     ]
@@ -185,15 +173,17 @@ export const approvalFlowRules: ApprovalFlowRule[] = [
     title: "合同付款审批（劳务/专业分包/其他/直接付款合同）",
     businessType: "付款",
     status: "readonly",
+    mechanismLabel: "串行审批",
     nodes: [
-      { name: "综合部主管", mode: "any", roleKeys: ["comprehensive_director"] },
       { name: "项目经理", mode: "any", roleKeys: ["project_manager"] },
-      { name: "财务主管", mode: "any", roleKeys: ["finance_director"] },
+      { name: "综合部主管", mode: "any", roleKeys: ["comprehensive_director"] },
       { name: "合同部主管", mode: "any", roleKeys: ["contract_director"] },
+      { name: "财务主管", mode: "any", roleKeys: ["finance_director"] },
       { name: "副总经理", mode: "any", roleKeys: ["deputy_general_manager"] },
       { name: "董事长/总经理", mode: "any", roleKeys: ["chairman", "general_manager"] }
     ],
     guardrails: [
+      "项目经理第 1 棒先审，先合同部主管后财务主管依次串行审批",
       "付款申请可来自已签结算、合同预付款或合同约定付款",
       "付款审批通过只进入已批待付，不代表实际付款",
       "董事长/总经理为任一人审批终审节点"
@@ -204,14 +194,14 @@ export const approvalFlowRules: ApprovalFlowRule[] = [
     title: "综合采购申请审批",
     businessType: "综合采购",
     status: "readonly",
+    mechanismLabel: "串行审批",
     nodes: [
-      { name: "综合部主管", mode: "any", roleKeys: ["comprehensive_director"] },
       { name: "项目经理", mode: "any", roleKeys: ["project_manager"] },
-      { name: "董事长/总经理", mode: "any", roleKeys: ["chairman", "general_manager"] }
+      { name: "综合部主管", mode: "any", roleKeys: ["comprehensive_director"] }
     ],
     guardrails: [
       "任何启用角色均可为本人发起申请",
-      "董事长/总经理为任一人审批终审，任一人审批通过即可",
+      "项目级综合采购由项目经理第 1 棒先审、通过后推送综合部主管依次串行审批；公司日常综合采购不经项目经理，直接由综合部主管审批",
       "审批通过后进入待采购阶段，可直接发起对公付款或员工垫付报销，流程结束后标记采购完成。"
     ]
   },
@@ -220,16 +210,17 @@ export const approvalFlowRules: ApprovalFlowRule[] = [
     title: "综合采购付款审批",
     businessType: "综合采购",
     status: "readonly",
+    mechanismLabel: "串行审批",
     nodes: [
-      { name: "综合部主管", mode: "any", roleKeys: ["comprehensive_director"] },
       { name: "项目经理", mode: "any", roleKeys: ["project_manager"] },
+      { name: "综合部主管", mode: "any", roleKeys: ["comprehensive_director"] },
       { name: "财务主管", mode: "any", roleKeys: ["finance_director"] },
       { name: "副总经理", mode: "any", roleKeys: ["deputy_general_manager"] },
       { name: "董事长/总经理", mode: "any", roleKeys: ["chairman", "general_manager"] }
     ],
     guardrails: [
-      "综合采购发起对公付款时保留副总经理审批节点",
-      "有项目单据按所属项目确定项目经理，董事长/总经理为任一人审批终审"
+      "综合采购发起对公付款时保留副总经理审批节点，依次串行审批",
+      "有项目单据由项目经理第 1 棒先审，公司日常单据跳过项目经理，董事长/总经理为任一人审批终审"
     ]
   },
   {
@@ -237,14 +228,14 @@ export const approvalFlowRules: ApprovalFlowRule[] = [
     title: "零星材料采购申请审批",
     businessType: "零星材料采购",
     status: "readonly",
-    mechanismLabel: "当前版本多人审批",
+    mechanismLabel: "串行审批",
     nodes: [
-      { name: "物资部主管", mode: "any", roleKeys: ["material_director"] },
-      { name: "项目经理", mode: "any", roleKeys: ["project_manager"] }
+      { name: "项目经理", mode: "any", roleKeys: ["project_manager"] },
+      { name: "物资部主管", mode: "any", roleKeys: ["material_director"] }
     ],
     guardrails: [
       "由同项目物资员发起申请",
-      "物资部主管、项目经理同时待办；每项职责分别办理，全部通过后仅生成一份付款草稿；缺岗待配置，不跳过"
+      "项目经理第 1 棒先审，通过后再推送物资部主管依次串行审批；全部通过后仅生成一份付款草稿；缺岗待配置，不跳过"
     ]
   },
   {
@@ -252,15 +243,17 @@ export const approvalFlowRules: ApprovalFlowRule[] = [
     title: "零星材料付款申请审批",
     businessType: "零星材料付款",
     status: "readonly",
+    mechanismLabel: "串行审批",
     nodes: [
-      { name: "物资部主管", mode: "any", roleKeys: ["material_director"] },
       { name: "项目经理", mode: "any", roleKeys: ["project_manager"] },
+      { name: "物资部主管", mode: "any", roleKeys: ["material_director"] },
+      { name: "综合部主管", mode: "any", roleKeys: ["comprehensive_director"] },
       { name: "财务主管", mode: "any", roleKeys: ["finance_director"] },
       { name: "董事长/总经理", mode: "any", roleKeys: ["chairman", "general_manager"] }
     ],
     guardrails: [
-      "物资部主管为首级审批人，不经过副总经理",
-      "董事长/总经理为任一人审批终审，审批通过后进入已批待付"
+      "5 岗依次串行审批，项目经理为第 1 棒审批人，不经过副总经理",
+      "依次经项目经理、物资部主管、综合部主管、财务主管审批，董事长/总经理为任一人审批终审，通过后进入已批待付"
     ]
   },
   {
@@ -268,16 +261,17 @@ export const approvalFlowRules: ApprovalFlowRule[] = [
     title: "费用报销/借款/零星费用审批（有项目）",
     businessType: "费用申请",
     status: "readonly",
+    mechanismLabel: "串行审批",
     nodes: [
-      { name: "综合部主管", mode: "any", roleKeys: ["comprehensive_director"] },
       { name: "项目经理", mode: "any", roleKeys: ["project_manager"] },
+      { name: "综合部主管", mode: "any", roleKeys: ["comprehensive_director"] },
       { name: "财务主管", mode: "any", roleKeys: ["finance_director"] },
       { name: "董事长/总经理", mode: "any", roleKeys: ["chairman", "general_manager"] }
     ],
     guardrails: [
       "适用于费用报销、借款、申请备用金和零星费用，不经过副总经理",
       "费用报销允许任何启用角色为本人发起；代办仍按原权限",
-      "按单据所属项目确定项目经理，董事长/总经理任一人审批"
+      "项目经理第 1 棒先审，依次经综合部主管、财务主管串行审批，董事长/总经理任一人终审"
     ]
   },
   {
@@ -285,16 +279,15 @@ export const approvalFlowRules: ApprovalFlowRule[] = [
     title: "费用报销/借款审批（无项目）",
     businessType: "费用申请",
     status: "readonly",
+    mechanismLabel: "串行审批",
     nodes: [
       { name: "综合部主管", mode: "any", roleKeys: ["comprehensive_director"] },
-      { name: "事实证明人", mode: "any", roleKeys: ["employee"], participantLabel: "申请时选定的有效用户" },
       { name: "财务主管", mode: "any", roleKeys: ["finance_director"] },
       { name: "董事长/总经理", mode: "any", roleKeys: ["chairman", "general_manager"] }
     ],
     guardrails: [
-      "无项目费用由申请时选定的事实证明人复核，不经过副总经理",
-      "事实证明人为选定的有效用户，不限定其必须具有员工岗位",
-      "综合部主管节点保留，董事长/总经理为任一人审批终审"
+      "适用于公司日常等无项目费用报销、借款与备用金，不经过项目经理与副总经理",
+      "依次经综合部主管、财务主管串行审批，董事长/总经理为任一人审批终审"
     ]
   },
   {
@@ -302,13 +295,13 @@ export const approvalFlowRules: ApprovalFlowRule[] = [
     title: "银行流水认领审批",
     businessType: "资金执行",
     status: "readonly",
-    mechanismLabel: "并签审批",
+    mechanismLabel: "串行审批",
     nodes: [
       { name: "财务主管", mode: "any", roleKeys: ["finance_director"] },
       { name: "董事长/总经理", mode: "any", roleKeys: ["chairman", "general_manager"] }
     ],
     guardrails: [
-      "财务主管、董事长/总经理两方独立并签，不限签批顺序，全部通过后方可确认入账",
+      "财务主管初审通过后再推送董事长/总经理终审，全部通过后方可确认入账（在途历史并签单按原冻结流程办结）",
       "副总经理保留查看权，不参与银行流水认领审批",
       "董事长/总经理为任一人审批节点，任一人签批即可完成该职责"
     ]

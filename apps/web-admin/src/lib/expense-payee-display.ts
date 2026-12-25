@@ -77,7 +77,9 @@ export function formatExpensePaymentMethodLabel(
   if (trimmed === "cash") return "现金";
   if (trimmed === "wechat") return "微信";
   if (trimmed === "alipay") return "支付宝";
-  return trimmed;
+  return /[\u4e00-\u9fff]/u.test(trimmed) && !/[A-Za-z_]/u.test(trimmed)
+    ? trimmed
+    : "其他方式";
 }
 
 export function isExpenseProxySubmission(

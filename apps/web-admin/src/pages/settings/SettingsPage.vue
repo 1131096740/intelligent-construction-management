@@ -243,7 +243,7 @@
               :preview-source="signatureSource"
               :busy="signatureBusy"
               :saved-version="signatureSavedVersion"
-              :save-error="signatureTone === 'danger' ? signatureMessage : ''"
+              :save-error="signatureSaveError"
               @save="submitCanvasSignature"
             />
             <section
@@ -347,7 +347,7 @@
             class="settings-inner-card"
           >
             <p class="hint">
-              仅盘点超过保留期的候选记录，不自动删除。物理清理入口默认拒绝，必须另行授权并在执行时重新扫描全部文件引用。
+              仅盘点超过保留期的候选记录，不会自动删除。正式清理操作默认关闭，须经专门授权并在执行前重新核对全部文件引用。
             </p>
             <t-alert
               v-if="retentionError"
@@ -358,8 +358,8 @@
               v-if="retentionPreview"
               :items="[
                 { label: '候选总数', value: String(retentionPreview.totalCandidateCount), tone: 'warning' },
-                { label: '清理规则编号', value: retentionPreview.policyVersion, tone: 'default' },
-                { label: '执行权限', value: retentionPreview.executionAllowed ? '允许' : '默认拒绝', tone: 'danger' }
+                { label: '当前保留策略', value: '系统默认保留规则', tone: 'default' },
+                { label: '清理执行状态', value: retentionPreview.executionAllowed ? '已授权执行' : '仅盘点不自动清理', tone: retentionPreview.executionAllowed ? 'warning' : 'default' }
               ]"
               appearance="metrics"
             />
@@ -613,6 +613,7 @@ const signatureSource = ref<"canvas" | "legacy" | undefined>();
 const signatureSavedVersion = ref(0);
 const signatureBusy = ref(false);
 const signatureMessage = ref("");
+const signatureSaveError = ref("");
 const signatureTone = ref<"success" | "danger">("success");
 const signatureAvailableActions = shallowRef<Array<
   "upload_canvas_signature" | "create_canvas_signature_handoff"
@@ -882,6 +883,7 @@ function submitCanvasSignature(signature: File) {
   if (canvasSignaturePromise) return canvasSignaturePromise;
   signatureBusy.value = true;
   signatureMessage.value = "";
+  signatureSaveError.value = "";
   let signatureSaved = false;
   const request = uploadCanvasSignature(signature);
   canvasSignaturePromise = request
@@ -894,7 +896,7 @@ function submitCanvasSignature(signature: File) {
     })
     .catch((error: unknown) => {
       signatureTone.value = "danger";
-      signatureMessage.value = `签名未保存，笔迹已保留。${formatUnknownApiError(error, "保存手写签名失败，请重试。")}`;
+      signatureSaveError.value = `签名未保存，笔迹已保留。${formatUnknownApiError(error, "保存手写签名失败，请重试。")}`;
     })
     .finally(() => {
       signatureBusy.value = false;

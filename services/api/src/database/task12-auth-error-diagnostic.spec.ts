@@ -45,7 +45,7 @@ describe("Task12 private AUTH diagnostic (technical HTTP only, no business admis
    await app.listen(0,"127.0.0.1");const server=app.getHttpServer() as Server,filter=app.get(Task12AuthErrorFilter);
    const ticket=armTask12AuthError(filter,server,phone);const address=server.address();if(!address||typeof address==="string")throw Error("NO_PORT");
    const response=await fetch(`http://127.0.0.1:${address.port}/auth/login`,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({phone,password:"fictional-private-password"})});
-   expect(response.status).toBe(500);expect(await response.json()).toEqual({statusCode:500,message:"Internal server error"});
+   expect(response.status).toBe(500);expect(await response.json()).toEqual({statusCode:500,message:"系统暂时出错了，请稍后重试或联系管理员"});
    expect(takeTask12AuthError(filter,server,ticket)).toEqual({serverAuthBoundary:"CONTROLLER_MARKER_REACHED",serverErrorKind:"KNOWN_REQUEST_ERROR",serverPrismaCode:"P2010",serverSqlState:"42501"});
    expect(()=>takeTask12AuthError(filter,server,ticket)).toThrow();
   }finally{await app.close();}
@@ -89,7 +89,7 @@ test("preview queue diagnostic binds route, version and nonce without changing t
   await app.listen(0,"127.0.0.1");const server=app.getHttpServer() as Server,filter=app.get(Task12AuthErrorFilter),address=server.address();if(!address||typeof address==="string")throw Error("NO_PORT");
   const send=(id:string,marker=nonce,suffix="preview-generation")=>fetch(`http://127.0.0.1:${address.port}/contract-drafts/${id}/${suffix}`,{method:"POST",headers:{"x-task12-diagnostic":marker}});
   for(const [id,marker,suffix] of [[other,nonce,"preview-generation"],[version,"b".repeat(32),"preview-generation"],[version,nonce,"edit-lease/heartbeat"]]){const ticket=armTask12AuthError(filter,server,`${version}:${nonce}:queue`);await send(id,marker,suffix);expect(takeTask12AuthError(filter,server,ticket)).toBeUndefined();}
-  let ticket=armTask12AuthError(filter,server,`${version}:${nonce}:queue`);const response=await send(version);expect(response.status).toBe(500);expect(await response.json()).toEqual({statusCode:500,message:"Internal server error"});
+  let ticket=armTask12AuthError(filter,server,`${version}:${nonce}:queue`);const response=await send(version);expect(response.status).toBe(500);expect(await response.json()).toEqual({statusCode:500,message:"系统暂时出错了，请稍后重试或联系管理员"});
   const detail=takeTask12AuthError(filter,server,ticket);expect(detail).toEqual({serverAuthBoundary:"CONTROLLER_MARKER_REACHED",serverErrorKind:"KNOWN_REQUEST_ERROR",serverPrismaCode:"P2010",serverSqlState:"42501"});expect(JSON.stringify(detail)).not.toMatch(/private|11111111|aaaaaaaa/u);
   ticket=armTask12AuthError(filter,server,`${version}:${nonce}:queue`);await Promise.all([send(version),send(version)]);expect(takeTask12AuthError(filter,server,ticket)).toBeUndefined();
  }finally{await app.close();}
@@ -211,7 +211,7 @@ test("actual original RateLimitGuard versus AuthService cohorts yield distinct m
    const address=server.address();if(!address||typeof address==="string")throw Error("NO_PORT");
    const directTicket=armTask12AuthError(filter,server,phone);
    const directResponse=await fetch(`http://127.0.0.1:${address.port}/auth/login`,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({phone,password:"controlled-fictional"})});
-   expect(directResponse.status).toBe(500);expect(await directResponse.json()).toEqual({statusCode:500,message:"Internal server error"});
+   expect(directResponse.status).toBe(500);expect(await directResponse.json()).toEqual({statusCode:500,message:"系统暂时出错了，请稍后重试或联系管理员"});
    expect(takeTask12AuthError(filter,server,directTicket)).toMatchObject({serverPrismaCode:"P2028",serverAuthBoundary:selected==="GUARD"?"PRE_CONTROLLER_MARKER":"CONTROLLER_MARKER_REACHED"});
    guardDbCalls=0;serviceDbCalls=0;
    const diagnostics=Object.freeze({arm(identity:string){return armTask12AuthError(filter,server,identity);},take(ticket:object){const detail=takeTask12AuthError(filter,server,ticket);valid=false;return detail;}});
@@ -223,7 +223,7 @@ test("actual original RateLimitGuard versus AuthService cohorts yield distinct m
    expect(receipt.httpFailure).toEqual({method:"POST",routeTemplate:"/auth/login",phase:"AFTER_CHECK",httpStatus:500,businessOutcome:"UNKNOWN",serverErrorKind:"KNOWN_REQUEST_ERROR",serverPrismaCode:"P2028",serverAuthBoundary:boundary,
     ...(selected==="GUARD"?{serverAuthTransactionPhase:{operation:"ACCOUNT_RATE_LIMIT",phase:"PRE_CALLBACK_UNRESOLVED",upsertOrdinal:0,callbackEntered:false,callbackReturned:false,elapsedMs:expect.any(Number),phaseElapsedMs:expect.any(Number)}}:{})});
    expect(receipt.businessOutcome).toBe("UNKNOWN");expect(receipt.full394Accepted).toBe(false);expect(guardDbCalls).toBe(1);expect(serviceDbCalls).toBe(selected==="GUARD"?0:1);
-   evidence.push({cohort:selected,sourceClasses:"original AccountRateLimitGuard/AuthRateLimitService/AuthController/AuthService",database:"CONTROLLED_PORT_NOT_NATIVE_PG",publicResponse:{status:500,body:{statusCode:500,message:"Internal server error"}},httpFailure:receipt.httpFailure,businessOutcome:receipt.businessOutcome,full394Accepted:false,guardDbCalls,serviceDbCalls});
+   evidence.push({cohort:selected,sourceClasses:"original AccountRateLimitGuard/AuthRateLimitService/AuthController/AuthService",database:"CONTROLLED_PORT_NOT_NATIVE_PG",publicResponse:{status:500,body:{statusCode:500,message:"系统暂时出错了，请稍后重试或联系管理员"}},httpFailure:receipt.httpFailure,businessOutcome:receipt.businessOutcome,full394Accepted:false,guardDbCalls,serviceDbCalls});
   }finally{await app.close();cleanups.forEach(action=>action());}
  }
  console.log("AUTH_COHORT_PROOF "+JSON.stringify(evidence));

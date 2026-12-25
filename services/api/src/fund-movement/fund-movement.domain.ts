@@ -39,13 +39,13 @@ export function assertProfitDistributionAuthorization(
     evidence.status !== "effective" ||
     !evidence.authorizationId.trim()
   ) {
-    throw new ConflictException("利润分配执行必须引用 #109 生效授权");
+    throw new ConflictException("利润分配执行必须关联已生效的利润分配授权");
   }
   if (requestedAmountCents <= 0n) {
     throw new ConflictException("利润分配执行金额必须大于零");
   }
   if (evidence.remainingAmountCents < requestedAmountCents) {
-    throw new ConflictException("利润分配执行超过 #109 授权剩余额度");
+    throw new ConflictException("利润分配执行金额超过授权剩余额度");
   }
 }
 
@@ -127,7 +127,7 @@ export function assertFundMovementPurpose(input: Readonly<{
   profitAuthorization?: ProfitDistributionAuthorizationEvidence | null;
 }>) {
   if (input.kind === "quarantine") {
-    throw new ConflictException("待核对用途不属于 #222 资金移动交付范围");
+    throw new ConflictException("待核对用途暂不支持通过资金调拨办理");
   }
   if (!(FUND_MOVEMENT_KINDS as readonly string[]).includes(input.kind)) {
     throw new ConflictException("资金移动用途不在允许范围内");
@@ -195,7 +195,7 @@ export function assertFundMovementLegSet(input: Readonly<{
   const source = input.legs.filter((leg) => leg.role === "source");
   const beneficiary = input.legs.filter((leg) => leg.role === "beneficiary");
   if (source.length !== 1 || beneficiary.length !== 1 || input.legs.length !== 2) {
-    throw new ConflictException("资金移动必须恰好包含一条来源腿和一条受益腿");
+    throw new ConflictException("资金调拨必须同时明确转出方和转入方");
   }
   if (input.legs.some((leg) => leg.amountCents !== input.paymentAmountCents)) {
     throw new ConflictException("资金调拨每条明细金额必须等于调拨总额");
@@ -204,22 +204,22 @@ export function assertFundMovementLegSet(input: Readonly<{
   const sourceLeg = source[0];
   const beneficiaryLeg = beneficiary[0];
   if (input.sourceProjectId !== undefined && sourceLeg.projectId !== input.sourceProjectId) {
-    throw new ConflictException("资金移动来源腿项目快照不一致");
+    throw new ConflictException("资金调拨转出方项目信息不一致，请刷新后重试");
   }
   if (
     input.beneficiaryProjectId !== undefined &&
     beneficiaryLeg.projectId !== input.beneficiaryProjectId
   ) {
-    throw new ConflictException("资金移动受益腿项目快照不一致");
+    throw new ConflictException("资金调拨转入方项目信息不一致，请刷新后重试");
   }
   if (input.sourceCompanyId !== undefined && sourceLeg.companyEntityId !== input.sourceCompanyId) {
-    throw new ConflictException("资金移动来源腿公司快照不一致");
+    throw new ConflictException("资金调拨转出方公司信息不一致，请刷新后重试");
   }
   if (
     input.beneficiaryCompanyId !== undefined &&
     beneficiaryLeg.companyEntityId !== input.beneficiaryCompanyId
   ) {
-    throw new ConflictException("资金移动受益腿公司快照不一致");
+    throw new ConflictException("资金调拨转入方公司信息不一致，请刷新后重试");
   }
   const expectedDirections = input.kind === "temporary_project_fund_return" ||
     input.kind === "company_advance_recovery"

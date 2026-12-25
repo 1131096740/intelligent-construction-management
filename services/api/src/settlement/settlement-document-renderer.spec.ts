@@ -192,12 +192,25 @@ describe("settlement document renderer", () => {
       ...input,
       invoiceType: "invoice_type_internal",
       taxMode: "tax_mode_internal"
-    })).rejects.toThrow("结算单税务事实不完整，不能生成业务制品");
+    })).rejects.toThrow("结算单发票或税率信息不完整，暂无法生成文件");
     await expect(renderSettlementArchivePdf({
       ...input,
       invoiceType: "invoice_type_internal",
       taxMode: "tax_mode_internal"
-    })).rejects.toThrow("结算单税务事实不完整，不能生成业务制品");
+    })).rejects.toThrow("结算单发票或税率信息不完整，暂无法生成文件");
+  });
+
+  it("renders Excel and PDF cleanly for no-invoice (none/无票) and multi-rate (多税率/特殊多税率) settlements", async () => {
+    for (const variant of [
+      { invoiceType: "none", taxMode: "multiple_rate" },
+      { invoiceType: "无票", taxMode: "多税率" },
+      { invoiceType: "增值税普通发票", taxMode: "特殊多税率" }
+    ]) {
+      const excel = await renderSettlementDraftExcel({ ...baseInput, ...variant });
+      const pdf = await renderSettlementArchivePdf({ ...baseInput, ...variant });
+      expect(excel.length).toBeGreaterThan(0);
+      expect(pdf.subarray(0, 5).toString("ascii")).toBe("%PDF-");
+    }
   });
 
   it("renders a formal settlement PDF with explicit A4 landscape MediaBox, CropBox and zero rotation", async () => {
@@ -283,8 +296,8 @@ describe("settlement document renderer", () => {
   });
 
   it.each([
-    ["engineering_foreman", "工长"],
-    ["engineering_tech", "施工员"]
+    ["engineering_foreman", "施工员"],
+    ["engineering_tech", "技术负责人"]
   ] as const)("uses the frozen labor/professional field role %s in the single seven-cell row", (fieldReviewerRoleKey, fieldLabel) => {
     const slots = settlementSignatureRoleSlots({
       ...baseInput,

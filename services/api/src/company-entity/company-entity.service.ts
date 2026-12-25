@@ -311,7 +311,7 @@ export class CompanyEntityService {
   ) {
     const rawIsActive = readCompanyEntityField(input, "isActive");
     if (typeof rawIsActive !== "boolean") {
-      throw new BadRequestException("公司主体状态必须是布尔值，请重新选择");
+      throw new BadRequestException("公司主体启用状态无效，请重新选择启用或停用");
     }
 
     try {

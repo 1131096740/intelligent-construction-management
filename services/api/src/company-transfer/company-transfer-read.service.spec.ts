@@ -62,3 +62,47 @@ it.each([["unrelated","transfer-50"], ["none","transfer-50"], ["project","absent
     await expect(service.detail(actor,id)).rejects.toMatchObject({status:404, message:"互转记录不存在或当前账号无权查看"});
   }
 );
+
+it("banks() formats negative BigInt amounts cleanly and defaults missing bankReference", async () => {
+  const db = {
+    $queryRaw: async (sql: Prisma.Sql) => {
+      const text = sql.strings.join(" ");
+      if (text.includes("Position")) return [{ key: "finance_staff" }];
+      return [
+        {
+          id: "obs-1",
+          amountCents: -105n,
+          occurredAt: new Date("2026-12-25T07:30:00.000Z")
+        }
+      ];
+    },
+    companyTransfer: {
+      findUniqueOrThrow: jest.fn().mockResolvedValue({
+        id: "t-1",
+        status: "approved",
+        requiresParallelRepaymentApproval: false,
+        sourceProjectId: "p-1",
+        destinationProjectId: "p-2",
+        sourceCompanyId: "c-1",
+        destinationCompanyId: "c-2",
+        sourceAccountHash: "hash-1",
+        destinationAccountHash: "hash-2"
+      })
+    },
+    contractBankVerificationRequest: {
+      findMany: jest.fn().mockResolvedValue([
+        { observationId: "obs-1", bankReference: "   " }
+      ])
+    }
+  };
+  const service = new CompanyTransferReadService(
+    { $transaction: (run: (tx: typeof db) => unknown) => run(db) } as never,
+    {} as never
+  );
+  const options = await service.banks("finance-1", "t-1", "outgoing");
+  expect(options).toHaveLength(1);
+  expect(options[0]!.label).toContain("无回单编号");
+  expect(options[0]!.label).toContain("-1.05 元");
+  expect(options[0]!.label).not.toContain("undefined");
+  expect(options[0]!.label).not.toContain("-1.-5");
+});

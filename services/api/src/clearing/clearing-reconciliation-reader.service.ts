@@ -336,7 +336,7 @@ export class ClearingReconciliationReaderService {
         input.basisBusinessIdOrEvidenceSha256,
         "争议依据坐标不能为空"
       ),
-      requiredCoordinate(input.evidenceSha256, "争议证据哈希不能为空")
+      requiredCoordinate(input.evidenceSha256, "争议证据校验信息不能为空")
     ]);
     const cases = await tx.clearingCase.findMany({
       where: {
@@ -471,29 +471,29 @@ function assertReaderInput(input: ReaderInput): void {
     input.asOf !== undefined &&
     (!(input.asOf instanceof Date) || !Number.isFinite(input.asOf.getTime()))
   ) {
-    throw new BadRequestException("asOf 时间无效");
+    throw new BadRequestException("截止核对时间格式无效");
   }
   if (
     input.readAt !== undefined &&
     (!(input.readAt instanceof Date) || !Number.isFinite(input.readAt.getTime()))
   ) {
-    throw new BadRequestException("readAt 时间无效");
+    throw new BadRequestException("查询时间格式无效");
   }
   if (input.clearingCaseIds?.some((id) => !id.trim())) {
-    throw new BadRequestException("核对事项 ID 不能为空");
+    throw new BadRequestException("核对事项编号不能为空");
   }
 }
 
 function reconciliationRevisionKind(value: string): "open" | "replace" {
   if (value !== "open" && value !== "replace") {
-    throw new ConflictException("核对 revision kind 完整性冲突");
+    throw new ConflictException("核对修订类型数据不一致，请联系管理员核对");
   }
   return value;
 }
 
 function reconciliationEntryKind(value: string): "resolution" | "technical_reversal" {
   if (value !== "resolution" && value !== "technical_reversal") {
-    throw new ConflictException("核对 resolution entryKind 完整性冲突");
+    throw new ConflictException("核对处理记录类型数据不一致，请联系管理员核对");
   }
   return value;
 }
@@ -506,7 +506,7 @@ function reconciliationResultKind(
     value !== "real_return" &&
     value !== "continued_withheld"
   ) {
-    throw new ConflictException("核对 resolution resultKind 完整性冲突");
+    throw new ConflictException("核对处理结果类型数据不一致，请联系管理员核对");
   }
   return value;
 }
@@ -519,7 +519,7 @@ function reconciliationSourceKind(
     value !== "authority_cap" &&
     value !== "prior_economic_event"
   ) {
-    throw new ConflictException("核对 resolution sourceKind 完整性冲突");
+    throw new ConflictException("核对处理来源类型数据不一致，请联系管理员核对");
   }
   return value;
 }

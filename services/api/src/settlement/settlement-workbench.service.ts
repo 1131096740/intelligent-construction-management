@@ -210,8 +210,8 @@ export class SettlementWorkbenchService {
           roleKey === "material_staff"
             ? "物资员"
             : roleKey === "engineering_foreman"
-              ? "工长"
-              : "施工员"
+              ? "施工员"
+              : "技术负责人"
       }];
     }).sort((left, right) =>
       left.name.localeCompare(right.name, "zh-CN") || left.userId.localeCompare(right.userId)

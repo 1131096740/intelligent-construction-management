@@ -1787,7 +1787,8 @@ async function withdrawProjectFinancingQuotaWithCapability(
   payload: Parameters<typeof withdrawProjectFinancingQuota>[2]
 ) {
   const capability = await fetchProjectFinancingQuotaWorkbench(projectId);
-  const operationAllowed = capability.canWithdrawAny;
+  const targetRow = capability.rows.find((item) => item.id === quotaId);
+  const operationAllowed = Boolean(targetRow?.canWithdrawApproval);
   if (!operationAllowed) throw new Error("当前账号无权撤回垫资额度审批");
   return withdrawProjectFinancingQuota(projectId, quotaId, payload);
 }
@@ -1798,7 +1799,8 @@ async function updateProjectFinancingQuotaDraftWithCapability(
   payload: Parameters<typeof updateProjectFinancingQuotaDraft>[2]
 ) {
   const capability = await fetchProjectFinancingQuotaWorkbench(projectId);
-  const operationAllowed = capability.canEditAnyDraft;
+  const targetRow = capability.rows.find((item) => item.id === quotaId);
+  const operationAllowed = Boolean(targetRow?.canEditDraft);
   if (!operationAllowed) throw new Error("当前账号无权编辑垫资额度草稿");
   return updateProjectFinancingQuotaDraft(projectId, quotaId, payload);
 }
@@ -1809,7 +1811,8 @@ async function resubmitProjectFinancingQuotaWithCapability(
   payload: Parameters<typeof resubmitProjectFinancingQuota>[2]
 ) {
   const capability = await fetchProjectFinancingQuotaWorkbench(projectId);
-  const operationAllowed = capability.canResubmitAnyDraft;
+  const targetRow = capability.rows.find((item) => item.id === quotaId);
+  const operationAllowed = Boolean(targetRow?.canResubmit);
   if (!operationAllowed) throw new Error("当前账号无权重新提交垫资额度草稿");
   return resubmitProjectFinancingQuota(projectId, quotaId, payload);
 }
@@ -1820,7 +1823,8 @@ async function abandonProjectFinancingQuotaWithCapability(
   payload: Parameters<typeof abandonProjectFinancingQuota>[2]
 ) {
   const capability = await fetchProjectFinancingQuotaWorkbench(projectId);
-  const operationAllowed = capability.canAbandonAnyDraft;
+  const targetRow = capability.rows.find((item) => item.id === quotaId);
+  const operationAllowed = Boolean(targetRow?.canAbandonDraft);
   if (!operationAllowed) throw new Error("当前账号无权放弃垫资额度草稿");
   return abandonProjectFinancingQuota(projectId, quotaId, payload);
 }

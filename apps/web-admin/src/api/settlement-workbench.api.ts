@@ -3,7 +3,11 @@ import type {
   SettlementSubmissionBlocker
 } from "@jiangkong/shared-domain";
 import { apiFetch } from "./api-fetch";
-import { extractApiErrorMessage, extractResponseRequestId } from "./error-message";
+import {
+  extractApiErrorMessage,
+  extractResponseRequestId,
+  formatApiErrorMessage
+} from "./error-message";
 
 import {
   SETTLEMENT_FIELD_REVIEWER_ROLE_KEYS,
@@ -161,13 +165,14 @@ export function downloadSettlementImportResult(
 
 async function ensureOk(response: Response, fallback: string): Promise<void> {
   if (response.ok) return;
-  let message = `${fallback}：${response.status}`;
+  let message = "";
+  const headerRequestId = extractResponseRequestId(response.headers);
   try {
     const data = await response.clone().json();
     const requestId = extractResponseRequestId(response.headers, data);
     message = extractApiErrorMessage(data, response.status, fallback, requestId);
   } catch {
-    // 非 JSON 错误响应保留中文状态码兜底。
+    message = formatApiErrorMessage("", response.status, fallback, headerRequestId);
   }
   throw new Error(message);
 }

@@ -73,7 +73,11 @@ describe("system governance readonly configuration", () => {
     expect(configGroupById("file_download")?.items.map((item) => item.value)).toContain(
       "登录态 + 实时单据权限（免密预览/下载）"
     );
-    expect(configGroupById("notification")?.items.map((item) => item.value)).toContain("QQ 邮箱 SMTP");
+    expect(configGroupById("notification")?.items.map((item) => item.value)).toContain("系统告警邮件");
+    const serialized = JSON.stringify(readonlyConfigGroups);
+    expect(serialized).not.toContain("file.download.ticket");
+    expect(serialized).not.toContain("COS 原始地址");
+    expect(serialized).not.toContain("QQ 邮箱 SMTP");
   });
 
   it("keeps dictionaries read-only by exposing display entries only", () => {

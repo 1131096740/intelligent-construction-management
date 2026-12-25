@@ -2850,7 +2850,7 @@ test("待实付短信仅可用原失败尝试重试，待确认和已受理不�
   await expect(retry).toHaveCount(0);
   notice = { ...notice, status: "accepted" };
   await refresh.click();
-  await expect(panel).toContainText("供应商已受理，送达待确认");
+  await expect(panel).toContainText("短信已发出，待对方接收确认");
   await expect(retry).toHaveCount(0);
   notice = { ...notice, status: "failed", canRetry: false };
   await refresh.click();
@@ -2920,7 +2920,7 @@ test("spot procurement request SMS retry uses its own current duty and original 
   const panel = page.getByRole("region", { name: "零星采购申请待办短信" });
   await expect(panel.getByRole("button", { name: "重新发送" })).toHaveCount(1);
   await panel.getByRole("listitem").filter({ hasText: "项目物资员采购" }).getByRole("button", { name: "重新发送" }).click();
-  await expect(panel).toContainText("供应商已受理");
+  await expect(panel).toContainText("短信已发出");
   await expect(panel).toContainText("发送结果待确认");
 
   record = { ...record, procurement: { ...record.procurement, status: "draft" },
@@ -2929,7 +2929,7 @@ test("spot procurement request SMS retry uses its own current duty and original 
     availableActions: [{ key: "edit_draft", enabled: true, label: "编辑草稿" }] };
   await page.reload();
   await panel.getByRole("listitem").filter({ hasText: "退回修改" }).getByRole("button", { name: "重新发送" }).click();
-  await expect(panel).toContainText("供应商已受理");
+  await expect(panel).toContainText("短信已发出");
   expect(attempts).toEqual([{ attemptId: "purchase-original" }, { attemptId: "correction-original" }]);
 
   record = { ...record, currentVersion: { ...record.currentVersion, requestProtocolVersion: 1 } };

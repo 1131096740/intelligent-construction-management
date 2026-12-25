@@ -2638,7 +2638,7 @@ describe("SettlementService", () => {
     expect(tx.approvalInstance.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         frozenNodes: [
-          { name: "工长/施工员", mode: "any", roleKeys: ["engineering_foreman", "engineering_tech"] },
+          { name: "施工员/技术负责人", mode: "any", roleKeys: ["engineering_foreman", "engineering_tech"] },
           { name: "项目总工", mode: "any", roleKeys: ["engineering_director"] },
           { name: "合同部主管", mode: "any", roleKeys: ["contract_director"] },
           { name: "项目经理", mode: "any", roleKeys: ["project_manager"] },
@@ -2711,7 +2711,7 @@ describe("SettlementService", () => {
     expect(tx.approvalInstance.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         frozenNodes: expect.arrayContaining([
-          { name: "工长/施工员", mode: "any", roleKeys: ["engineering_foreman", "engineering_tech"] },
+          { name: "施工员/技术负责人", mode: "any", roleKeys: ["engineering_foreman", "engineering_tech"] },
           { name: "项目总工", mode: "any", roleKeys: ["engineering_director"] },
         ])
       })
@@ -3623,7 +3623,7 @@ describe("SettlementService", () => {
     await workbook.xlsx.load(result.buffer as unknown as ExcelJS.Buffer);
     const rows = workbook.getWorksheet("结算单")?.getSheetValues() as ExcelJS.CellValue[][];
 
-    expect(rows.some((row) => row?.includes("物资员") && row.includes("历史签名未冻结"))).toBe(true);
+    expect(rows.some((row) => row?.includes("物资员") && row.includes("未记录"))).toBe(true);
     expect(rows.some((row) => row?.includes("王材料") && row.includes("数量属实"))).toBe(true);
     expect(
       rows.some(

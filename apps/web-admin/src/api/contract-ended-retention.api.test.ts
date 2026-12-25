@@ -39,4 +39,11 @@ describe("contract ended application retention API", () => {
     expect(mockApiFetch.mock.calls[1]?.[1]?.body).toBe(JSON.stringify({ reason: "等待争议解决" }));
     expect(mockApiFetch.mock.calls[2]?.[1]?.body).toBe(JSON.stringify({ reason: "争议已结" }));
   });
+
+  it("formats non-JSON 502 responses into plain Chinese without raw HTTP status numbers", async () => {
+    mockApiFetch.mockResolvedValueOnce(new Response("<html>502 Bad Gateway</html>", { status: 502 }));
+    await expect(fetchContractEndedApplicationRetentionPreview(1, 20)).rejects.toThrow(
+      "系统服务暂时繁忙，请稍后重试；如持续失败请联系管理员。"
+    );
+  });
 });

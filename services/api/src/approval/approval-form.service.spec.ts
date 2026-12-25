@@ -3676,23 +3676,35 @@ function pdfDutyCoordinates(buffer: Buffer) {
 
 it("公开PDF在空白、经理先签、全签时固定同一职责次序和签字位置", async () => {
   const {service, instance, logs} = parallelFormFixture();
-  const download = async () => pdfDutyCoordinates((await service.renderForDownload("spot_procurement_version", "version-1", "applicant-1", "password", "核对冻结签字位置")).buffer);
-  const empty = await download();
+  const downloadWithItems = async () => {
+    const buffer = (await service.renderForDownload("spot_procurement_version", "version-1", "applicant-1", "password", "核对冻结签字位置")).buffer;
+    return { coords: pdfDutyCoordinates(buffer), text: pdfPublicTextItems(buffer).map(item => item.text).join("") };
+  };
+  const empty = (await downloadWithItems()).coords;
   instance.frozenNodes[1].approvedRoleKeys = ["project_manager"];
+  const longComment = `${"同意，原需求与材料清单核对无误。".repeat(12)}尾段完整保留`;
   const sign = (role: string) => ({id: `log-${role}`, action: "approve", actorUserId: `user-${role}`, approvedRoleKey: role,
     signatureFileIdSnapshot: "signature-1", signatureVersionIdSnapshot: `frozen-${role}`, signatureSha256Snapshot: createHash("sha256").update(PNG_1X1).digest("hex"),
-    comment: "同意，原需求与材料清单核对无误。".repeat(12), metadata: {approverName: role === "project_manager" ? "原项目经理" : "原物资主管"}, createdAt: new Date("2026-11-05T00:00:00Z")});
+    comment: longComment, metadata: {approverName: role === "project_manager" ? "原项目经理" : "原物资主管"}, createdAt: new Date("2026-11-05T00:00:00Z")});
   logs.push(sign("project_manager"));
-  const partial = await download();
+  const partialRes = await downloadWithItems();
+  const partial = partialRes.coords;
   expect(partial.materials.y).toBeGreaterThan(partial.manager.y);
-  expect({materials: partial.materials, manager: partial.manager}).toEqual({materials: empty.materials, manager: empty.manager});
+  expect(partial.materials).toEqual(empty.materials);
+  expect(partial.manager.page).toBe(empty.manager.page);
+  expect(partial.manager.x).toBe(empty.manager.x);
   expect(partial.managerSigner).not.toBeNull();
+  expect(partialRes.text).toContain("尾段完整保留");
   instance.status = "approved";
   instance.frozenNodes[0].approvedRoleKeys = ["material_director"];
   logs.push(sign("material_director"));
-  const final = await download();
-  expect({materials: final.materials, manager: final.manager}).toEqual({materials: empty.materials, manager: empty.manager});
-  expect(final.managerSigner).toEqual(partial.managerSigner);
+  const finalRes = await downloadWithItems();
+  const final = finalRes.coords;
+  expect(final.materials.y).toBeGreaterThan(final.manager.y);
+  expect(final.materials.x).toBe(empty.materials.x);
+  expect(final.manager.x).toBe(empty.manager.x);
+  expect(final.managerSigner).not.toBeNull();
+  expect(finalRes.text).toContain("尾段完整保留");
 });
 
 

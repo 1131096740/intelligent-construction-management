@@ -3,10 +3,15 @@ import { resolveCompanyExecutionCapability } from "../payment/payment-execution-
 import { currentSpotMaterialRoleKeys } from "./spot-procurement-material-role-scope";
 import {
   hasInvalidLegacySerialCutoverMarker,
+  isLegacySerialCutoverRound,
   pendingSpotPaymentPayerApprovalRoles
 } from "./spot-payment-approval-cutover";
 import {scopedSpotDutyNodeIndexes} from "../approval/spot-approval-duty-access";
-import { activeApprovalNodeIndexes, isParallelApprovalRound } from "../approval/parallel-approval-protocol";
+import {
+  activeApprovalNodeIndexes,
+  isParallelApprovalRound,
+  isSerialApprovalRound
+} from "../approval/parallel-approval-protocol";
 import {
   formatApprovalNodeName,
   resolvePendingHandlersForInstances,
@@ -274,12 +279,19 @@ export function deriveSpotPaymentCurrentTask(input: {
         input.approval.currentNodeIndex
       )
     : [];
+  const isModernPayerRound = Boolean(
+    input.approval &&
+      (isParallelApprovalRound(input.approval.frozenNodes) ||
+        isSerialApprovalRound(input.approval.frozenNodes)) &&
+      !isLegacySerialCutoverRound(input.approval.frozenNodes)
+  );
   const canCompletePayerAtCurrentStage =
     input.payment.status === "draft" ||
     (input.payment.status === "approval_pending" &&
       input.approval?.status === "approval_pending" &&
       !hasInvalidLegacySerialCutoverMarker(input.approval.frozenNodes) &&
-      (input.approval.currentNodeIndex === 0 ||
+      (isModernPayerRound ||
+        input.approval.currentNodeIndex === 0 ||
         (input.roleKeys.includes("finance_director") &&
           pendingApprovalRoleKeys.includes("finance_director"))));
   const payerTaskComplete = isSpotPaymentPayerTaskComplete(
@@ -1153,12 +1165,12 @@ export class SpotProcurementReadService {
         applicant: userSummary(
           procurement.applicantUserId,
           userById,
-          "采购申请人未读取"
+          "采购申请人待补充"
         ),
         handler: userSummary(
           procurement.handlerUserId,
           userById,
-          "采购经办人未读取"
+          "采购经办人待补充"
         ),
         status: procurement.status,
         statusLabel: procurementStatusLabel(procurement.status),
@@ -1900,7 +1912,7 @@ export class SpotProcurementReadService {
         handler: userSummary(
           payment.handlerUserId,
           userById,
-          "采购经办人未读取"
+          "采购经办人待补充"
         ),
         submittedAt: isoOrNull(payment.submittedAt),
         approvedAt: isoOrNull(payment.approvedAt),
@@ -2009,7 +2021,7 @@ export class SpotProcurementReadService {
               procurementLineId: line.procurementLineId,
               sortOrder: line.sortOrder,
               materialName:
-                materialById.get(line.procurementLineId)?.materialName ?? "材料未读取",
+                materialById.get(line.procurementLineId)?.materialName ?? "材料待补充",
               specification:
                 materialById.get(line.procurementLineId)?.specification ?? null,
               unit: materialById.get(line.procurementLineId)?.unit ?? "—",
@@ -2018,6 +2030,9 @@ export class SpotProcurementReadService {
               unitPrice: line.unitPrice.toString(),
               amountCents: moneyText(line.amountCents),
               expectedInvoiceCondition: line.expectedInvoiceCondition,
+              expectedInvoiceConditionLabel: expectedInvoiceConditionLabel(
+                line.expectedInvoiceCondition
+              ),
               vatRateOptionId: line.vatRateOptionId,
               vatRateValue: line.vatRateValueSnapshot?.toString() ?? null,
               vatRateLabel: line.vatRateLabelSnapshot
@@ -2123,13 +2138,13 @@ export class SpotProcurementReadService {
         executedBy: userSummary(
           execution.executedByUserId,
           userById,
-          "付款登记人未读取"
+          "付款登记人待补充"
         ),
         voucherFileId: execution.voucherFileId,
         voucherFileName:
           (execution.voucherFileId
             ? fileById.get(execution.voucherFileId)?.originalName
-            : null) ?? "付款凭证未读取",
+            : null) ?? "未上传付款凭证",
         voidedAt: isoOrNull(execution.voidedAt),
         voidReason: execution.voidReason,
         active: execution.voidedAt === null,
@@ -2854,13 +2869,13 @@ export class SpotProcurementReadService {
         receiptResponsible: userSummary(
           receiptResponsibleUserId,
           userById,
-          "收货责任人未读取"
+          "收货责任人待补充"
         ),
         receiptDelegate: activeDelegation
           ? userSummary(
               activeDelegation.delegateUserId,
               userById,
-              "受托人未读取"
+              "受托人待补充"
             )
           : null,
         updatedAt: (receipt?.updatedAt ?? row.updatedAt).toISOString()
@@ -2899,12 +2914,12 @@ export class SpotProcurementReadService {
           applicant: userSummary(
             row.applicantUserId,
             userById,
-            "采购申请人未读取"
+            "采购申请人待补充"
           ),
           handler: userSummary(
             row.handlerUserId,
             userById,
-            "采购经办人未读取"
+            "采购经办人待补充"
           ),
           purchaseTask: rowPurchaseTask,
           settlementSummary: rowSettlementSummary,
@@ -3484,7 +3499,7 @@ export class SpotProcurementReadService {
           handler: userSummary(
             row.handlerUserId,
             userById,
-            "采购经办人未读取"
+            "采购经办人待补充"
           ),
           voucherStatus: voucher.status,
           voucherStatusLabel: voucher.label,
@@ -4736,7 +4751,7 @@ function approvalStatusLabel(status: string) {
     withdrawn: "已撤回",
     voided: "已作废"
   };
-  return labels[status] ?? "审批状态未读取";
+  return labels[status] ?? "审批状态待核对";
 }
 
 function latestApprovalByBusinessId(
@@ -5113,7 +5128,7 @@ function receiptStatusLabel(status: string) {
     review_revoked: "收货复核已撤销",
     closed: "已完成"
   };
-  return labels[status] ?? "收货状态未读取";
+  return labels[status] ?? "收货状态待核对";
 }
 
 function discrepancyReadSummary(
@@ -5150,12 +5165,15 @@ function discrepancyReadSummary(
 
 function discrepancyStatusLabel(status: string) {
   const labels: Record<string, string> = {
+    pending: "待处理少货差异",
     pending_resolution: "待处理少货差异",
+    awaiting_replenishment: "待商户补货",
     replenishment_pending: "待商户补货",
+    awaiting_refund: "待商户退款",
     resolved: "差异已处理",
     refunded: "已退款"
   };
-  return labels[status] ?? "差异状态未读取";
+  return labels[status] ?? "差异状态待核对";
 }
 
 function archiveTriggerLabel(trigger: string): string {
@@ -5279,19 +5297,23 @@ function payerManagementReadModel(input: {
       requiresReapproval: false
     };
   }
-  if (isParallelApprovalRound(input.approval.frozenNodes)) {
-    return {
-      visible: true,
-      enabled: true,
-      disabledReason: null,
-      requiresReapproval: false
-    };
-  }
   if (hasInvalidLegacySerialCutoverMarker(input.approval.frozenNodes)) {
     return {
       visible: true,
       enabled: false,
       disabledReason: "历史付款审批轮次需要核对后才能调整付款主体",
+      requiresReapproval: false
+    };
+  }
+  if (
+    (isParallelApprovalRound(input.approval.frozenNodes) ||
+      isSerialApprovalRound(input.approval.frozenNodes)) &&
+    !isLegacySerialCutoverRound(input.approval.frozenNodes)
+  ) {
+    return {
+      visible: true,
+      enabled: true,
+      disabledReason: null,
       requiresReapproval: false
     };
   }
@@ -5437,17 +5459,40 @@ function procurementMaterialSummary(lines: readonly SpotProcurementLine[]) {
       ? `${line.materialName}（${line.specification}）`
       : line.materialName
   );
-  if (!visible.length) return "材料明细未读取";
+  if (!visible.length) return "材料明细未填写";
   return lines.length > visible.length
     ? `${visible.join("；")} 等 ${lines.length} 项`
     : visible.join("；");
 }
 
 function procurementQuantitySummary(lines: readonly SpotProcurementLine[]) {
-  if (!lines.length) return "批准数量未读取";
+  if (!lines.length) return "批准数量未填写";
   return lines
     .map((line) => `${line.quantity?.toString() ?? "待确定"} ${line.unit ?? ""}`)
     .join("；");
+}
+
+function attachmentCategoryLabel(value: string) {
+  const labels: Record<string, string> = {
+    merchant_quote: "商家报价单",
+    merchant_receipt: "商家收据",
+    merchant_invoice: "商家发票",
+    material_list: "材料清单",
+    reference_photo: "参考照片",
+    other: "其他依据"
+  };
+  return labels[value] ?? (/[\u4e00-\u9fff]/u.test(value) ? value : "其他附件");
+}
+
+function expectedInvoiceConditionLabel(value: string) {
+  const labels: Record<string, string> = {
+    no_invoice: "无票",
+    vat_general: "增值税普通发票",
+    vat_special: "增值税专用发票",
+    expected: "预计开票",
+    not_required: "无需开票"
+  };
+  return labels[value] ?? (/[\u4e00-\u9fff]/u.test(value) ? value : "待确认");
 }
 
 function evidenceFileReadModel(
@@ -5462,13 +5507,14 @@ function evidenceFileReadModel(
     fileId: file.id,
     fileName: file.originalName,
     purpose,
+    purposeLabel: attachmentCategoryLabel(purpose),
     mimeType: file.mimeType,
     sizeBytes: file.sizeBytes,
     status: file.storageStatus,
     statusLabel:
       file.storageStatus === "active" ? "可用" : "已失效",
     uploadedByName:
-      userById.get(file.uploadedByUserId)?.name ?? "上传人未读取",
+      userById.get(file.uploadedByUserId)?.name ?? "上传人待补充",
     uploadedAt: file.createdAt.toISOString(),
     confirmedByName: null,
     confirmedAt: null,
@@ -5485,7 +5531,7 @@ function futureUnavailable() {
   return {
     available: false,
     status: "not_available",
-    label: "代码阶段 B 完成后开放"
+    label: "当前单据暂无此项记录"
   } as const;
 }
 
@@ -5519,7 +5565,7 @@ function userSummary(
 }
 
 function procurementStatusLabel(status: string) {
-  return PROCUREMENT_STATUS_LABELS[status] ?? "采购状态未读取";
+  return PROCUREMENT_STATUS_LABELS[status] ?? "采购状态待核对";
 }
 
 function procurementAbandonmentBlocker(input: {
@@ -5578,7 +5624,7 @@ function procurementAbandonmentBlocker(input: {
 }
 
 function paymentStatusLabel(status: string) {
-  return PAYMENT_STATUS_LABELS[status] ?? "付款状态未读取";
+  return PAYMENT_STATUS_LABELS[status] ?? "付款状态待核对";
 }
 
 function versionStatusLabel(status: string) {
@@ -5591,7 +5637,7 @@ function versionStatusLabel(status: string) {
     invalidated: "已失效",
     abandoned: "已放弃"
   };
-  return labels[status] ?? "版本状态未读取";
+  return labels[status] ?? "版本状态待核对";
 }
 
 function companyPaymentStatusLabel(
@@ -5675,12 +5721,14 @@ function paymentPathLabel(value: string | null) {
 function paymentMethodLabel(value: string | null) {
   const labels: Record<string, string> = {
     cash: "现金",
+    public_cash: "公共现金",
+    pending: "待付款时确定",
     wechat: "微信",
     alipay: "支付宝",
     bank_transfer: "银行转账",
     other: "其他"
   };
-  return value ? labels[value] ?? "付款方式未读取" : "未选择";
+  return value ? labels[value] ?? "付款方式待补充" : "未选择";
 }
 
 function bankAccountLast4(value: string | null) {

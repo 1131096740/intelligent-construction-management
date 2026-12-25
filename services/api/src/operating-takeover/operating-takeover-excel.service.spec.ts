@@ -5,6 +5,8 @@ describe("OperatingTakeoverExcelService", () => {
   it("exports Chinese-only scene sheets without attachment filename columns and parses a row", async () => {
     const service = new OperatingTakeoverExcelService();
     const template = await service.exportTemplate("historical_expense");
+    expect(template.fileName).toContain("无合同项目费用");
+    expect(template.fileName).not.toContain("historical_expense");
     const workbook = new ExcelJS.Workbook();
     // @ts-expect-error ExcelJS 4.4 uses the pre-generic Node Buffer type.
     await workbook.xlsx.load(template.buffer);
@@ -82,6 +84,25 @@ describe("OperatingTakeoverExcelService", () => {
       expect.objectContaining({ sceneKey: "historical_expense", values: expect.objectContaining({ businessRef: "费用-001" }) })
     ]));
     expect(parsed.rows).toHaveLength(2);
+  });
+
+  it("extracts text from Excel richText and hyperlink cell values instead of [object Object]", async () => {
+    const service = new OperatingTakeoverExcelService();
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet("无合同项目费用");
+    sheet.addRow(["业务整理编号", "发生日期", "金额", "相对方", "一级成本分类", "资料来源"]);
+    const row = sheet.addRow(["", "2026-08-01", "100.05", "", "material", ""]);
+    row.getCell(1).value = { richText: [{ text: "历史-" }, { text: "富文本001" }] };
+    row.getCell(4).value = { text: "供应商甲", hyperlink: "https://example.com/supplier" };
+    row.getCell(6).value = { text: { richText: [{ text: "银行" }, { text: "回单" }] } as never, hyperlink: "https://example.com/proof" };
+
+    const parsed = await service.parse(Buffer.from(await workbook.xlsx.writeBuffer()), "historical_expense");
+    expect(parsed.rows[0]?.values).toMatchObject({
+      businessRef: "历史-富文本001",
+      counterpartyName: "供应商甲",
+      sourceDescription: "银行回单"
+    });
+    expect(JSON.stringify(parsed.rows[0]?.values)).not.toContain("[object Object]");
   });
 
   it("rejects ZIP-bomb XLSX payloads before invoking ExcelJS (#657)", async () => {

@@ -775,23 +775,31 @@ async function confirmCreate() {
   const preparedDefinitionRevision = prepared.definitionRevision;
   const values = { ...prepared.values };
   const fingerprint = prepared.fingerprint;
+  const activeConfirmFlight = nextConfirmInFlight;
   confirmInFlight = nextConfirmInFlight;
   submitting.value = true;
-  failureKind.value = "request_failed";
-  message.value = "正在读取最新字段定义；若读取失败，请重试确认。";
-  const definition = await fetchBusinessEntryDefinition(
-    BUSINESS_PARTY_CREATE_SCENE,
-    scope,
-    {
-      entityType: prepared.probeTarget.entityType,
-      createTarget: prepared.probeTarget.createTarget
-    },
-    "edit",
-    { retryUnauthorized: false }
-  );
-  failureKind.value = "definition_stale";
-  message.value = "合作单位字段定义已变化，请重新校验后再确认。";
-  assertRunCreateFreshDefinition(definition, preparedDefinitionRevision);
+  failureKind.value = null;
+  message.value = "";
+  let definition: Awaited<ReturnType<typeof fetchBusinessEntryDefinition>>;
+  try {
+    definition = await fetchBusinessEntryDefinition(
+      BUSINESS_PARTY_CREATE_SCENE,
+      scope,
+      {
+        entityType: prepared.probeTarget.entityType,
+        createTarget: prepared.probeTarget.createTarget
+      },
+      "edit",
+      { retryUnauthorized: false }
+    );
+    assertRunCreateFreshDefinition(definition, preparedDefinitionRevision);
+  } catch (error) {
+    confirmDefinitionFailurePending.value = false;
+    if (confirmInFlight === activeConfirmFlight) {
+      handleConfirmDefinitionFailure(error);
+    }
+    return;
+  }
   failureKind.value = null;
   message.value = "";
   const pendingRecovery = createBusinessPartyRecoveryEnvelope({

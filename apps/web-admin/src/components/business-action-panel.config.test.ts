@@ -36,7 +36,7 @@ describe("business action panel helpers", () => {
     ]);
   });
 
-  it("对领导自审动作明确提示原因和当前密码", () => {
+  it("对领导自审动作明确提示原因和当前密码且不重复拼接", () => {
     expect(
       toBusinessActionPanelItems([
         action({
@@ -44,9 +44,16 @@ describe("business action panel helpers", () => {
           label: "处理合同审批",
           kind: "primary",
           requiresSelfReviewConfirmation: true
+        }),
+        action({
+          key: "review_approval_with_password",
+          label: "处理合同审批（含密码）",
+          kind: "primary",
+          requiresSelfReviewConfirmation: true,
+          requiresPassword: true
         })
-      ])[0]?.requirementText
-    ).toBe("需填写自审原因 / 需当前密码");
+      ]).map((item) => item.requirementText)
+    ).toEqual(["需填写自审原因 / 需当前密码", "需填写自审原因 / 需当前密码"]);
   });
 });
 

@@ -29,9 +29,10 @@ export class OperatingTakeoverExcelService {
       worksheet.columns = fields.map((field) => ({ header: field.label, key: field.key, width: Math.max(14, Math.min(30, field.label.length * 2 + 8)) }));
       worksheet.addRow(fields.map(() => ""));
     }
+    const sceneLabel = sceneKey ? definitions[0]!.name.replace(/[\\/:*?"<>|\s]+/gu, "-") : null;
     return {
       buffer: Buffer.from(await workbook.xlsx.writeBuffer()),
-      fileName: sceneKey ? `历史经营接管-${sceneKey}-导入模板.xlsx` : "历史经营接管-组合导入模板.xlsx"
+      fileName: sceneLabel ? `历史经营接管-${sceneLabel}-导入模板.xlsx` : "历史经营接管-组合导入模板.xlsx"
     };
   }
 
@@ -101,7 +102,25 @@ export class OperatingTakeoverExcelService {
     if (value instanceof Date) return value.toISOString().slice(0, 10);
     if (typeof value === "object") {
       if ("result" in value) return this.cellValue(value.result as ExcelJS.CellValue);
-      return String(value);
+      if ("richText" in value && Array.isArray(value.richText)) {
+        return value.richText
+          .map((segment) => (typeof segment?.text === "string" ? segment.text : ""))
+          .join("");
+      }
+      if ("text" in value) {
+        const textVal = (value as { text?: unknown }).text;
+        if (typeof textVal === "string") return textVal;
+        if (textVal && typeof textVal === "object") {
+          return this.cellValue(textVal as ExcelJS.CellValue);
+        }
+      }
+      if ("hyperlink" in value && typeof (value as { hyperlink?: unknown }).hyperlink === "string") {
+        return (value as { hyperlink: string }).hyperlink;
+      }
+      if ("error" in value && typeof (value as { error?: unknown }).error === "string") {
+        return (value as { error: string }).error;
+      }
+      return "";
     }
     return value;
   }

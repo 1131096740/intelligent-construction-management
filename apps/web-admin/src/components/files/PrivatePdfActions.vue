@@ -74,7 +74,7 @@ function downloadCurrentPreview() {
   if (!previewUrl.value) return;
   const anchor = document.createElement("a");
   anchor.href = previewUrl.value;
-  anchor.download = previewFileName.value;
+  anchor.download = previewFileName.value || "版式样张.pdf";
   document.body.appendChild(anchor);
   anchor.click();
   anchor.remove();
@@ -94,28 +94,34 @@ async function downloadSampleWithCapability(fileId: string, accessMode: "preview
 async function open(accessMode: "preview" | "download") {
   if (busy.value) return;
   const fileId = props.fileId;
+  const fallbackError =
+    accessMode === "download"
+      ? "下载版式样张失败，请稍后重试"
+      : "预览版式样张失败，请稍后重试";
   message.value = "";
   busy.value = true;
   try {
     const result = await downloadSampleWithCapability(fileId, accessMode);
-    if (!result) throw new Error("读取版式样张失败");
-    releasePreview();
-    previewBlob.value = result.blob;
-    previewFileName.value = result.fileName || "版式样张.pdf";
-    previewUrl.value = URL.createObjectURL(result.blob);
+    if (!result) throw new Error(fallbackError);
+    const resolvedFileName = result.fileName?.trim() || "版式样张.pdf";
     if (accessMode === "preview") {
+      releasePreview();
+      previewBlob.value = result.blob;
+      previewFileName.value = resolvedFileName;
+      previewUrl.value = URL.createObjectURL(result.blob);
       previewVisible.value = true;
     } else {
+      const downloadUrl = URL.createObjectURL(result.blob);
       const anchor = document.createElement("a");
-      anchor.href = previewUrl.value;
-      anchor.download = result.fileName;
+      anchor.href = downloadUrl;
+      anchor.download = resolvedFileName;
       document.body.appendChild(anchor);
       anchor.click();
       anchor.remove();
-      releasePreview();
+      setTimeout(() => URL.revokeObjectURL(downloadUrl), 1000);
     }
   } catch (error) {
-    message.value = formatUnknownApiError(error, "读取样张失败");
+    message.value = formatUnknownApiError(error, fallbackError);
   } finally {
     busy.value = false;
   }

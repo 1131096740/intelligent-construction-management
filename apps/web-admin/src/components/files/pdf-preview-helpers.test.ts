@@ -49,8 +49,9 @@ describe("pdf-preview-helpers", () => {
       expect(result.kind).toBe("invalid");
       expect(result.code).toBe("PDF_INVALID");
       expect(result.allowDownloadHint).toBe(false);
-      expect(result.message).toContain("历史占位存根");
-      expect(result.message).toContain("（诊断码：PDF_INVALID）");
+      expect(result.message).toContain("文件格式异常或已损坏");
+      expect(result.message).not.toContain("历史占位存根");
+      expect(result.message).not.toContain("诊断码");
     }
   });
 
@@ -62,15 +63,17 @@ describe("pdf-preview-helpers", () => {
     expect(result.code).toBe("PDF_PASSWORD");
     expect(result.allowDownloadHint).toBe(true);
     expect(result.message).toContain("已加密");
-    expect(result.message).toContain("（诊断码：PDF_PASSWORD）");
+    expect(result.message).not.toContain("诊断码");
   });
 
-  it("classifies worker init, network/interceptor stream, browser compat, render, and generic load errors with diagnostic codes", () => {
+  it("classifies worker init, network/interceptor stream, browser compat, render, and generic load errors with structured codes and plain Chinese messages", () => {
     const workerErr = new Error('Setting up fake worker failed: "Failed to fetch dynamically imported module"');
     const workerRes = classifyPdfPreviewError(workerErr, "合同.pdf", "load");
     expect(workerRes.kind).toBe("load");
     expect(workerRes.code).toBe("PDF_WORKER_INIT");
-    expect(workerRes.message).toContain("（诊断码：PDF_WORKER_INIT）");
+    expect(workerRes.message).toContain("在线预览加载失败，请刷新页面或重试");
+    expect(workerRes.message).not.toContain("预览引擎初始化异常");
+    expect(workerRes.message).not.toContain("诊断码");
 
     const responseErr = Object.assign(new Error("Unexpected server response (0) while retrieving PDF"), {
       name: "UnexpectedResponseException",
@@ -79,7 +82,8 @@ describe("pdf-preview-helpers", () => {
     const responseRes = classifyPdfPreviewError(responseErr, "合同.pdf", "load");
     expect(responseRes.kind).toBe("load");
     expect(responseRes.code).toBe("PDF_NETWORK_STREAM");
-    expect(responseRes.message).toContain("（诊断码：PDF_NETWORK_STREAM）");
+    expect(responseRes.message).toContain("网络波动或下载受阻");
+    expect(responseRes.message).not.toContain("诊断码");
 
     const rawResponseErr = Object.assign(new Error("ResponseException"), {
       name: "ResponseException",
@@ -94,23 +98,27 @@ describe("pdf-preview-helpers", () => {
     const compatRes = classifyPdfPreviewError(compatErr, "合同.pdf", "load");
     expect(compatRes.kind).toBe("load");
     expect(compatRes.code).toBe("PDF_COMPAT");
-    expect(compatRes.message).toContain("（诊断码：PDF_COMPAT）");
+    expect(compatRes.message).toContain("请更新浏览器或重试");
+    expect(compatRes.message).not.toContain("浏览器内核兼容性受限");
+    expect(compatRes.message).not.toContain("诊断码");
 
     const renderRes = classifyPdfPreviewError(new Error("canvas crash"), "合同.pdf", "render");
     expect(renderRes.kind).toBe("render");
     expect(renderRes.code).toBe("PDF_RENDER");
-    expect(renderRes.message).toContain("（诊断码：PDF_RENDER）");
+    expect(renderRes.message).toContain("渲染失败");
+    expect(renderRes.message).not.toContain("诊断码");
 
     const pageRes = classifyPdfPreviewError(new Error("canvas crash"), "合同.pdf", "page");
     expect(pageRes.kind).toBe("render");
     expect(pageRes.code).toBe("PDF_RENDER");
     expect(pageRes.message).toContain("本页渲染失败");
-    expect(pageRes.message).toContain("（诊断码：PDF_RENDER）");
+    expect(pageRes.message).not.toContain("诊断码");
 
     const genericLoadRes = classifyPdfPreviewError(new Error("unexpected internal state"), "合同.pdf", "load");
     expect(genericLoadRes.kind).toBe("load");
     expect(genericLoadRes.code).toBe("PDF_LOAD");
-    expect(genericLoadRes.message).toContain("（诊断码：PDF_LOAD）");
+    expect(genericLoadRes.message).toContain("加载失败，请重试");
+    expect(genericLoadRes.message).not.toContain("诊断码");
   });
 
   it("redacts sensitive URL query parameters and tokens in error logs", () => {

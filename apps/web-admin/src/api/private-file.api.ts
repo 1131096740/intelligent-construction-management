@@ -35,7 +35,7 @@ async function ensureOk(response: Response, fallback: string): Promise<void> {
     return;
   }
 
-  let message = `${fallback}：${response.status}`;
+  let message = "";
   let code: string | null = null;
   let requestId = extractResponseRequestId(response.headers?.get("x-request-id"));
   try {
@@ -51,8 +51,8 @@ async function ensureOk(response: Response, fallback: string): Promise<void> {
     }
     message = extractApiErrorMessage(data, response.status, fallback, requestId);
   } catch {
-    // 响应体非 JSON，沿用兜底文案。
-    message = formatApiErrorMessage(message, response.status, fallback, requestId);
+    // 响应体非 JSON，走统一状态码中文兜底。
+    message = formatApiErrorMessage("", response.status, fallback, requestId);
   }
 
   throw new CoreFlowApiError(
@@ -132,7 +132,7 @@ export function createPrivateFileDownloadTicket(
   options?: Pick<ApiFetchInit, "signal">
 ) {
   return postJson<PrivateFileDownloadTicketReadModel>(
-    `/files/${fileId}/download-ticket`,
+    `/files/${encodeURIComponent(fileId)}/download-ticket`,
     body,
     options
   );
@@ -220,6 +220,15 @@ export function getArchiveDownloadPackageCapability(fileIds: string[]) {
   );
 }
 
+function safeDecodeFileName(encoded: string | undefined, fallback: string): string {
+  if (!encoded) return fallback;
+  try {
+    return decodeURIComponent(encoded);
+  } catch {
+    return fallback;
+  }
+}
+
 /** 后端逐份鉴权后流式返回 ZIP，前端只负责保存。 */
 export async function createArchiveDownloadPackage(fileIds: string[]) {
   const response = await apiFetch("/files/download-package", {
@@ -232,7 +241,7 @@ export async function createArchiveDownloadPackage(fileIds: string[]) {
   const encodedName = /filename\*=UTF-8''([^;]+)/iu.exec(disposition)?.[1];
   return {
     blob: await response.blob(),
-    fileName: encodedName ? decodeURIComponent(encodedName) : "资料库打包.zip"
+    fileName: safeDecodeFileName(encodedName, "资料库打包.zip")
   };
 }
 
@@ -245,7 +254,7 @@ function triggerBlobDownload(blob: Blob, fileName: string): void {
   document.body.appendChild(anchor);
   anchor.click();
   anchor.remove();
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 
@@ -260,18 +269,21 @@ export async function downloadApprovalForm(
   } = {},
   options?: { save?: boolean; signal?: AbortSignal }
 ): Promise<{ blob: Blob; fileName: string }> {
-  const response = await apiFetch(`/approval-forms/${businessType}/${businessId}/download`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-    signal: options?.signal,
-    cache: "no-store"
-  });
+  const response = await apiFetch(
+    `/approval-forms/${encodeURIComponent(businessType)}/${encodeURIComponent(businessId)}/download`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal: options?.signal,
+      cache: "no-store"
+    }
+  );
   await ensureOk(response, body.disposition === "inline" ? "审批单预览读取失败" : "下载审批单失败");
   const blob = await response.blob();
   const disposition = response.headers.get("Content-Disposition") ?? "";
   const match = /filename\*=UTF-8''([^;]+)/.exec(disposition);
-  const fileName = match ? decodeURIComponent(match[1]) : `审批单-${businessId}.pdf`;
+  const fileName = safeDecodeFileName(match?.[1], `审批单-${businessId}.pdf`);
   if (options?.save !== false) {
     triggerBlobDownload(blob, fileName);
   }

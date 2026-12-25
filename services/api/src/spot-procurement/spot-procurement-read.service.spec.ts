@@ -1693,7 +1693,7 @@ describe("SpotProcurementReadService", () => {
     expect((result as { invoiceCoverage: unknown }).invoiceCoverage).toEqual({
       available: false,
       status: "not_available",
-      label: "代码阶段 B 完成后开放"
+      label: "当前单据暂无此项记录"
     });
   });
 
@@ -2881,6 +2881,23 @@ describe("SpotProcurementReadService", () => {
         frozenNodes: [{ ...nodes[0], legacySerialCutover: false }, ...nodes.slice(1)]
       } as never
     })).toMatchObject({ enabled: false });
+
+    const modernSerialNodes = [
+      { name: "项目经理", mode: "any", roleKeys: ["project_manager"], protocolVersion: 1, executionMode: "serial", approvedRoleKeys: ["project_manager"] },
+      { name: "财务主管", mode: "any", roleKeys: ["finance_director"], protocolVersion: 1, executionMode: "serial" }
+    ];
+    expect(deriveSpotPaymentCurrentTask({
+      ...input,
+      actorUserId: "cashier-1",
+      roleKeys: ["finance_staff"],
+      projectScopedRoleKeys: ["finance_staff"],
+      approval: {
+        status: "approval_pending",
+        currentNodeIndex: 1,
+        frozenNodes: modernSerialNodes,
+        applicantUserId: "handler-1"
+      } as never
+    })).toMatchObject({ key: "complete_payer", enabled: true });
   });
 
   it("keeps the seven trial roles on their own payment task and never infers a privileged action", () => {

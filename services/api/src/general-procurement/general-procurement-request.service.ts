@@ -5,6 +5,7 @@ import { AuthService } from "../auth/auth.service";
 import { snapshotApprovalSignature, withApprovalIdentity } from "../approval/approval-signature-snapshot";
 import { confirmApprovalSelfReview } from "../approval/approval-self-review";
 import { activeApprovalNodeIndexes, isParallelApprovalRound, isSerialApprovalRound } from "../approval/parallel-approval-protocol";
+import { formatApprovalNodeName } from "../approval/pending-handler-display";
 import {
   assertCanWithdrawApprovalInstanceBeforeFirstApproval,
   canWithdrawBeforeFirstApprovalFromLoaded
@@ -803,7 +804,14 @@ export class GeneralProcurementRequestService {
         settlementSummary,
         nextStepLabel,
         nextStepNote,
-        currentNodeName: row.status === "approval_pending" ? "多人审批" : null, requiresSelfReviewConfirmation: reviewDuties.length > 0 && row.applicantUserId === actorUserId,
+        currentNodeName:
+          row.status === "approval_pending"
+            ? round && isParallelApprovalRound(round.frozenNodes)
+              ? "多人审批"
+              : round && Array.isArray(round.frozenNodes) && round.frozenNodes[round.currentNodeIndex]
+                ? formatApprovalNodeName(round.frozenNodes[round.currentNodeIndex])
+                : "审批中"
+            : null, requiresSelfReviewConfirmation: reviewDuties.length > 0 && row.applicantUserId === actorUserId,
         submissions: row.submissions,
         approvals: rounds.map(item => ({
           id: item.id,

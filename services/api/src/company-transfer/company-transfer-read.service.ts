@@ -28,6 +28,7 @@ import {
   transferTotals
 } from "./company-transfer.domain";
 import { resolveApprovalReviewIdentity } from "../approval/approval-review-identity";
+import { formatMoneyCentsAsYuan } from "../money/decimal-money";
 import type { RoleKey } from "@jiangkong/shared-domain";
 
 @Injectable()
@@ -473,7 +474,10 @@ return this.prisma.$transaction(async tx => {
         }
       }
       const observations = await findUnclaimedBankObservationsByIds(tx, observationIds);
-      return observations.map(o => ({ value: o.id, label: `${bankReferenceByObservationId.get(o.id)} · ${o.amountCents / 100n}.${(o.amountCents % 100n).toString().padStart(2, "0")} 元 · ${o.occurredAt.toLocaleDateString("zh-CN", { timeZone: "Asia/Shanghai" })}` }));
+      return observations.map(o => ({
+        value: o.id,
+        label: `${bankReferenceByObservationId.get(o.id)?.trim() || "无回单编号"} · ${formatMoneyCentsAsYuan(o.amountCents)} 元 · ${o.occurredAt.toLocaleDateString("zh-CN", { timeZone: "Asia/Shanghai" })}`
+      }));
     });
 }
 }

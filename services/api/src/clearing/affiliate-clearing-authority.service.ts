@@ -733,7 +733,7 @@ export class AffiliateClearingAuthorityService {
           assignmentKind: "external_affiliate"
         }
       });
-      if (!assignment) throw new ConflictException("挂靠施工企业 assignment 不存在，权威来源必须失败关闭");
+      if (!assignment) throw new ConflictException("未找到该项目关联的外部施工企业档案，请先核对项目配置");
       const previous = await tx.affiliateClearingAuthorityVersion.findFirst({
         where: { affiliateCompanyContractId: contract.id },
         orderBy: { versionNo: "desc" },
@@ -750,11 +750,11 @@ export class AffiliateClearingAuthorityService {
         actorUserId: identity.actualUserId,
         requireValidSha256: true,
         notFoundError: () =>
-          new ConflictException("证据文件缺少服务端 SHA-256，权威来源必须失败关闭"),
+          new ConflictException("证据文件校验信息缺失，请重新上传后再试"),
         inactiveError: () =>
-          new ConflictException("证据文件当前不可用，权威来源必须失败关闭"),
+          new ConflictException("证据文件当前不可用，请重新上传后再试"),
         sha256Error: () =>
-          new ConflictException("证据文件缺少服务端 SHA-256，权威来源必须失败关闭"),
+          new ConflictException("证据文件校验信息缺失，请重新上传后再试"),
         forbiddenError: () =>
           new ForbiddenException("权威来源证据文件必须由当前办理人本人上传"),
         alreadyBoundError: () =>
@@ -864,9 +864,9 @@ export class AffiliateClearingAuthorityService {
       const authority = await tx.affiliateClearingAuthorityVersion.findUnique({ where: { id: authorityId } });
       if (!authority) throw new NotFoundException("权威版本不存在，请刷新后重试");
       await assertProjectAllowsClearingAuthority(tx, authority.projectId);
-      if (authority.status !== "submitted") throw new ConflictException("只有 submitted 权威版本可以确认");
+      if (authority.status !== "submitted") throw new ConflictException("只有已提交的权威版本可以确认");
       if (new Set([authority.createdByUserId, authority.submittedByUserId]).has(identity.actualUserId) || identity.actorIds.some((id) => [authority.createdByUserId, authority.submittedByUserId].includes(id))) {
-        throw new ConflictException("权威版本确认人与经办/提交人重叠，SoD 冲突");
+        throw new ConflictException("权威版本确认人不能与经办人或提交人为同一人（职责分离限制）");
       }
       const [lines, obligations, contract] = await Promise.all([
         tx.assignedWageAuthorityLine.findMany({ where: { authorityVersionId: authority.id } }),
@@ -885,7 +885,7 @@ export class AffiliateClearingAuthorityService {
             line.affiliateCompanyContractId !== contract.id
           )
         ) {
-          throw new ConflictException("工资权威行与已确认公司合同范围不一致，必须失败关闭");
+          throw new ConflictException("工资明细与已确认的公司合同范围不一致，无法确认，请先核对");
         }
         await lockWageConflictBuckets(tx, lines.map((line) => ({
           projectId: line.projectId,
@@ -1205,7 +1205,7 @@ export class AffiliateClearingAuthorityService {
       authority.constructionEnterpriseAssignmentId !== frozen.constructionEnterpriseAssignmentId ||
       !isEffective(authority.effectiveFrom, authority.effectiveTo, new Date())
     ) {
-      throw new ConflictException("权威快照已变化、失效或未确认，历史接管必须失败关闭");
+      throw new ConflictException("权威来源记录已变化、失效或未确认，请刷新后重新核对");
     }
 
     if (frozen.sourceDiscriminator === "construction_enterprise_assigned_wage") {
@@ -1229,7 +1229,7 @@ export class AffiliateClearingAuthorityService {
         (frozen.authorityEvidenceSha256 !== undefined && authority.evidenceSha256 !== frozen.authorityEvidenceSha256) ||
         (frozen.authorityEvidenceManifestSha256 !== undefined && authority.evidenceManifestSha256 !== frozen.authorityEvidenceManifestSha256)
       ) {
-        throw new ConflictException("工资权威行已变化，历史接管必须失败关闭");
+        throw new ConflictException("工资权威明细已发生变化，请刷新后重新核对");
       }
       const governedSubjectKey = buildWageGovernedSubjectKey({
         projectId: authority.projectId,
@@ -1258,7 +1258,7 @@ export class AffiliateClearingAuthorityService {
       (frozen.authorityEvidenceManifestSha256 !== undefined && authority.evidenceManifestSha256 !== frozen.authorityEvidenceManifestSha256) ||
       !isEffective(obligation.effectiveFrom, obligation.effectiveTo, new Date())
     ) {
-      throw new ConflictException("保证金权威义务已变化、失效或停用，历史接管必须失败关闭");
+      throw new ConflictException("保证金权威记录已变化、失效或停用，请刷新后重新核对");
     }
     const governedSubjectKey = buildGuaranteeGovernedSubjectKey(
       authority.projectId,
@@ -1331,7 +1331,7 @@ export class AffiliateClearingAuthorityService {
             select: { statementVersion: { select: { sourceVersion: { select: { wageMonth: true } } } } }
           });
           if (existing.some((entry) => entry.statementVersion?.sourceVersion?.wageMonth === line.wageMonth)) {
-            throw new ConflictException("同人同月跨 #104/#105 工资来源冲突，必须整组阻断");
+            throw new ConflictException("同一人员同月在多个工资来源中重复登记，已整组阻断，请核对后重试");
           }
         }
         if (line.amountMode === "EXPLICIT_TYPED_PRORATION" && line.midMonthPolicy !== "EXPLICIT_TYPED_RULE") throw new BadRequestException("月中折算必须绑定明确类型化规则");
@@ -1390,7 +1390,7 @@ export class AffiliateClearingAuthorityService {
   ) {
     const month = line.wageMonth.toISOString().slice(0, 7);
     if (line.coverageKind === "PERSON") {
-      if (!line.personAuthorityKey) throw new ConflictException("PERSON 工资权威行缺少服务端稳定人员身份");
+      if (!line.personAuthorityKey) throw new ConflictException("实名工资明细缺少有效的人员身份信息，请补全后重试");
       const existing = await tx.wagePersonLine.findFirst({
         where: {
           employeeId: line.personAuthorityKey,
@@ -1413,7 +1413,7 @@ export class AffiliateClearingAuthorityService {
         },
         select: { id: true }
       });
-      if (existing) throw new ConflictException("同人同月跨 #104/#105 工资来源冲突，必须整组阻断");
+      if (existing) throw new ConflictException("同一人员同月在多个工资来源中重复登记，已整组阻断，请核对后重试");
       return;
     }
     if (line.coverageKind !== "ROLE_SUMMARY") throw new ConflictException("工资依据的汇总类型已变化，请刷新页面后重新确认");
@@ -1438,7 +1438,7 @@ export class AffiliateClearingAuthorityService {
       },
       select: { id: true }
     });
-    if (existing) throw new ConflictException("B级岗位汇总与同项目同月 #105 工资来源重叠，必须整组阻断");
+    if (existing) throw new ConflictException("B级岗位汇总工资与同项目同月的实名工资明细重叠，已整组阻断，请核对后重试");
   }
 
   private async assertNoActivatedHistoricalWageSummaryConflict(
@@ -1499,13 +1499,13 @@ export class AffiliateClearingAuthorityService {
         line.wageMonth.toISOString().slice(0, 7) === summary.wageMonth
       );
       if (!matchingLines.length) {
-        throw new ConflictException("B级历史工资汇总冲突范围已漂移，必须失败关闭");
+        throw new ConflictException("B级历史工资汇总的核对范围已变化，请刷新后重新核对");
       }
       if (matchingLines.some((line) => line.coverageKind === "ROLE_SUMMARY")) {
         throw new ConflictException("该笔历史工资汇总与同公司、同项目、同月的岗位汇总依据存在冲突，请先核对");
       }
       if (matchingLines.some((line) => line.coverageKind !== "PERSON" || !line.personAuthorityKey)) {
-        throw new ConflictException("B级历史工资汇总冲突行类型或人员身份已漂移，必须失败关闭");
+        throw new ConflictException("B级历史工资汇总的明细类型或人员信息已变化，请刷新后重新核对");
       }
       let computed: ReturnType<typeof computePol219AssignedWageExclusionSet>;
       try {
@@ -1528,7 +1528,7 @@ export class AffiliateClearingAuthorityService {
           throw new TypeError("exclusion fingerprint drift");
         }
       } catch {
-        throw new ConflictException("B级历史工资汇总人员排除证明载荷或指纹已漂移，必须失败关闭");
+        throw new ConflictException("B级历史工资汇总的人员排除证明已变化，请重新核对后再提交");
       }
       const proofs = computed.payload.assignedWageExclusions;
       const exact =
@@ -1539,7 +1539,7 @@ export class AffiliateClearingAuthorityService {
           proof.lineFingerprint === line.lineFingerprint
         ));
       if (!exact) {
-        throw new ConflictException("B级历史工资汇总缺少当前 #214 工资行的完整人员排除证明");
+        throw new ConflictException("B级历史工资汇总缺少对应工资明细的完整人员排除证明");
       }
       for (const proof of proofs) {
         evidence.set(`${proof.fileObjectId}:${proof.contentSha256}`, {

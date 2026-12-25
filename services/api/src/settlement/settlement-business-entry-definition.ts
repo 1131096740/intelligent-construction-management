@@ -60,8 +60,8 @@ export function settlementBasicEntryDefinition(
         selectedOption(facts?.fieldReviewerUserId, "已选现场复核人"), false),
       settlementField("fieldReviewerRoleKey", "现场复核岗位", "single_select", 10, [
         { value: "material_staff", label: "材料专员" },
-        { value: "engineering_foreman", label: "工程工长" },
-        { value: "engineering_tech", label: "工程技术员" }
+        { value: "engineering_foreman", label: "施工员" },
+        { value: "engineering_tech", label: "技术负责人" }
       ], false)
     ]
   };

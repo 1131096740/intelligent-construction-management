@@ -347,7 +347,15 @@ export const ARCHIVE_DEFAULT_STATUSES = [
   "待确认",
   "已确认",
   "已上传",
-  "已入账"
+  "已入库",
+  "已复核归档",
+  "审批已完成",
+  "有效发票",
+  "证据已冻结",
+  "无票已确认",
+  "票据异常已确认",
+  "收货复核已通过",
+  "采购已完成"
 ] as const;
 
 export function buildArchiveSelectOptions(

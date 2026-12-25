@@ -422,7 +422,21 @@ function parseOptionalBoolean(value: string | boolean | undefined, fieldLabel: s
   const normalized = value.trim().toLowerCase();
   if (normalized === "true" || normalized === "1") return true;
   if (normalized === "false" || normalized === "0") return false;
-  throw new BadRequestException(`${fieldLabel}参数格式不正确，请传入 true 或 false`);
+  throw new BadRequestException(`${fieldLabel}参数格式不正确，请重新选择是或否`);
+}
+
+function spotBalanceEntryTypeLabel(entryType: string | null | undefined): string {
+  const labels: Record<string, string> = {
+    credit_from_discrepancy: "收货少货差异转预存",
+    reserve: "零星付款预占预存余额",
+    execute: "零星付款抵扣预存余额",
+    release: "释放预占预存余额",
+    partial_release: "部分释放预占预存余额",
+    manual_credit: "新增预存余额",
+    credit: "新增预存余额",
+    refund: "预存余额退回"
+  };
+  return (entryType ? labels[entryType] : undefined) ?? "预存余额变动";
 }
 
 function normalizeExecutionMode(raw: string | null | undefined): {
@@ -724,7 +738,7 @@ export class FinanceReportsService {
   ): Promise<CounterpartyDetailResponse> {
     const key = (query.counterpartyKey ?? "").trim();
     if (!key) {
-      throw new BadRequestException("请提供有效的往来单位标识（counterpartyKey）");
+      throw new BadRequestException("请先选择有效的往来单位");
     }
     const projectIdFilter = (query.projectId ?? "").trim() || null;
     const buckets = await this.loadCounterpartyBuckets(actorUserId, projectIdFilter);
@@ -1877,7 +1891,7 @@ export class FinanceReportsService {
               id: entry.id,
               projectName: projName,
               amountYuan: centsToYuan(entry.availableDeltaCents),
-              note: entry.reason?.trim() || entry.entryType,
+              note: entry.reason?.trim() || spotBalanceEntryTypeLabel(entry.entryType),
               occurredOn: chinaDateOnly(entry.createdAt)
             });
           }

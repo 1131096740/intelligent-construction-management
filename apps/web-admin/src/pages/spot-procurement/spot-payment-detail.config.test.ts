@@ -125,6 +125,9 @@ describe("spot payment detail configuration", () => {
     expect(enabled.actions).toEqual([
       { key: "record_refund", label: "办理退款", kind: "danger" }
     ]);
+    expect(enabled.focus).toEqual([
+      "进入业务信息页签核对应退差额、到账时间、方式与凭证。"
+    ]);
     expect(disabled.actions).toEqual([]);
   });
 

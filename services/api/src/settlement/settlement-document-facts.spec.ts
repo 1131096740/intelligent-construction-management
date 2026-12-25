@@ -131,4 +131,14 @@ describe("settlement frozen document facts", () => {
       input.calculated.lines[0]
     );
   });
+
+  it("maps none invoiceType to 无票 and multiple_rate taxMode to 多税率", () => {
+    const input = snapshot();
+    input.invoiceType = "none";
+    input.taxMode = "multiple_rate";
+    expect(settlementFrozenDocumentInput(input, new Date())).toMatchObject({
+      invoiceType: "无票",
+      taxMode: "多税率"
+    });
+  });
 });

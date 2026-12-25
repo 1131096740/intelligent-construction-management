@@ -15,6 +15,15 @@ import {
   projectOperatingConstraintMessage
 } from "./project-operating-constraint";
 
+const CHINESE_CHARACTER = /[\u3400-\u9fff]/u;
+const GENERIC_SERVER_ERROR_MESSAGE = "系统暂时出错了，请稍后重试或联系管理员";
+
+function fallbackServerErrorMessage(requestId?: string): string {
+  return requestId
+    ? `${GENERIC_SERVER_ERROR_MESSAGE}（问题编号：${requestId}）`
+    : GENERIC_SERVER_ERROR_MESSAGE;
+}
+
 @Catch()
 export class ProjectOperatingConstraintFilter extends BaseExceptionFilter {
   private readonly filterLogger = new Logger(ProjectOperatingConstraintFilter.name);
@@ -35,11 +44,6 @@ export class ProjectOperatingConstraintFilter extends BaseExceptionFilter {
     const http = host.switchToHttp();
     const request = http.getRequest<RequestWithId | undefined>();
     const requestId = request?.requestId;
-
-    if (!requestId) {
-      super.catch(mappedException, host);
-      return;
-    }
 
     const status =
       mappedException instanceof HttpException
@@ -62,7 +66,7 @@ export class ProjectOperatingConstraintFilter extends BaseExceptionFilter {
 
     this.filterLogger.error({
       event: "http_server_error",
-      requestId,
+      ...(requestId ? { requestId } : {}),
       method: request?.method,
       path: (request?.originalUrl ?? request?.url ?? "").split("?", 1)[0],
       statusCode: status,
@@ -80,7 +84,9 @@ export class ProjectOperatingConstraintFilter extends BaseExceptionFilter {
       return;
     }
 
-    response?.setHeader?.(REQUEST_ID_RESPONSE_HEADER, requestId);
+    if (requestId) {
+      response?.setHeader?.(REQUEST_ID_RESPONSE_HEADER, requestId);
+    }
 
     const body = this.buildServerErrorPayload(mappedException, status, requestId);
     httpAdapter.reply(response, body, status);
@@ -89,25 +95,45 @@ export class ProjectOperatingConstraintFilter extends BaseExceptionFilter {
   private buildServerErrorPayload(
     exception: unknown,
     status: number,
-    requestId: string
+    requestId?: string
   ): Record<string, unknown> {
+    const fallbackMessage = fallbackServerErrorMessage(requestId);
+    const requestIdField = requestId ? { requestId } : {};
+
     if (exception instanceof HttpException) {
       const raw = exception.getResponse();
       if (typeof raw === "string") {
-        return { statusCode: status, message: raw, requestId };
-      }
-      if (raw && typeof raw === "object" && !Array.isArray(raw)) {
         return {
           statusCode: status,
-          ...(raw as Record<string, unknown>),
-          requestId
+          message: CHINESE_CHARACTER.test(raw) ? raw : fallbackMessage,
+          ...requestIdField
+        };
+      }
+      if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+        const record = raw as Record<string, unknown>;
+        const rawMessage = record.message;
+        const safeMessage =
+          typeof rawMessage === "string" && CHINESE_CHARACTER.test(rawMessage)
+            ? rawMessage
+            : Array.isArray(rawMessage) &&
+                rawMessage.length > 0 &&
+                rawMessage.every(
+                  (item) => typeof item === "string" && CHINESE_CHARACTER.test(item)
+                )
+              ? rawMessage
+              : fallbackMessage;
+        return {
+          statusCode: status,
+          ...record,
+          message: safeMessage,
+          ...requestIdField
         };
       }
     }
     return {
       statusCode: HttpStatus.INTERNAL_SERVER_ERROR,
-      message: "Internal server error",
-      requestId
+      message: fallbackMessage,
+      ...requestIdField
     };
   }
 }

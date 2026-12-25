@@ -1566,8 +1566,8 @@ const confirmationItems = computed<PaymentConfirmationSummaryItem[]>(() => {
           }
         ]
       : []),
-    { label: "银行账号", value: "", missing: true },
-    { label: "开户行", value: "", missing: true },
+    { label: "银行账号", value: "待出纳核对" },
+    { label: "开户行", value: "待出纳核对" },
     { label: "项目", value: preview?.contract.projectName ?? selectedProject.value?.name ?? "" },
     { label: "合同/结算来源", value: sourceText },
     ...(textAgreement.value ? [
@@ -1626,29 +1626,10 @@ const confirmationItems = computed<PaymentConfirmationSummaryItem[]>(() => {
           ? formatCents(settlement.paidAmountCents)
           : "请先校验可付款额度"
     },
-    {
-      label: "待付金额",
-      value: affiliatePreview
-        ? affiliateRemainingCents === null
-          ? "无固定总价（按审批把关）"
-          : formatCents(affiliateRemainingCents ?? "0")
-        : directStageCapacity
-        ? formatCents(directStageCapacity)
-        : signedCapacity
-        ? formatCents(signedCapacity.wholeCentLimit)
-        : preview
-        ? formatCents(preview.capacity.maxRequestableCents)
-        : settlement
-          ? formatCents(settlement.payableAmountCents)
-          : "请先校验可付款额度"
-    },
     { label: "本次申请金额", value: formatInputAmount(createForm.requestedAmountYuan) },
     {
-      label: "附件或发票要求",
-      value: effectiveInvoiceText
-        ? `发票：${effectiveInvoiceText}；附件要求待补充`
-        : "",
-      missing: !effectiveInvoiceText
+      label: "发票要求",
+      value: effectiveInvoiceText ? `发票：${effectiveInvoiceText}` : "按合同与财务要求提供"
     },
     { label: "付款用途", value: paymentSourceLabel(createForm.sourceType) }
   ];

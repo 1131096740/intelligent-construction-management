@@ -12,12 +12,17 @@ describe("CompanyTransferPage V2 fund-account linkage & role governance", () => 
     expect(page).not.toContain("请上传互转申请依据");
   });
 
-  it("supports V2 2-node parallel approval with self-review reason and password", () => {
+  it("supports V2 2-node serial approval copy, explicit action labels, and self-review reason and password", () => {
     expect(page).toContain('row.protocolVersion === 2');
     expect(page).toContain("approvalDuties");
     expect(page).toContain("selfReviewReason: comment.value.trim()");
     expect(page).toContain("提交审批");
+    expect(page).toContain("按串行顺序依次推送「财务主管」初审 →「董事长 / 总经理」终审");
+    expect(page).toContain("a.action === 'resubmit' ? '重新提交'");
+    expect(page).toContain("a.action === 'return_to_previous' ? '退回上一节点'");
+    expect(page).toContain("a.action === 'reject' ? '退回申请'");
     expect(page).not.toContain("并联审批");
+    expect(page).not.toContain("同时推送「财务主管」与「董事长 / 总经理」多人审批");
   });
 
   it("wires V2 1-step registered execution, mandatory bank receipt, asOfDate check, DirectorProxyPaymentField, and director reversal", () => {

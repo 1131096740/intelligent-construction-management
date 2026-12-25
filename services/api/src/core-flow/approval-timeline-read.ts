@@ -3,7 +3,7 @@ import {
   isRegisteredPaymentExecutionNotificationEvent,
   isSpotParallelPurchaseNotificationEvent
 } from "../approval/parallel-approval-protocol";
-import type { ApprovalTimelineItemReadModel } from "@jiangkong/shared-domain";
+import { ROLE_LABELS, type ApprovalTimelineItemReadModel } from "@jiangkong/shared-domain";
 
 interface ApprovalTimelinePrisma {
   approvalInstance?: {
@@ -39,36 +39,16 @@ interface ApprovalTimelinePrisma {
 }
 
 const ACTION_LABELS: Record<string, string> = {
+  submit: "提交审批",
   approve: "同意",
   reject: "驳回",
   reject_previous: "退回上一节点",
+  return_to_previous: "退回上一节点",
   return_to_applicant: "退回申请人",
   withdraw: "撤回",
   remind: "催办",
   transfer: "转交",
   delegate: "委托"
-};
-
-const ROLE_LABELS: Record<string, string> = {
-  chairman: "董事长",
-  general_manager: "总经理",
-  deputy_general_manager: "副总经理",
-  project_manager: "项目经理",
-  contract_director: "合同部主管",
-  contract_staff: "合同员",
-  budget_director: "预算部主管",
-  budget_staff: "预算员",
-  finance_director: "财务主管",
-  finance_staff: "出纳",
-  finance_accountant: "会计",
-  material_director: "物资主管",
-  material_staff: "物资员",
-  engineering_director: "工程部主管",
-  engineering_foreman: "施工队长",
-  engineering_tech: "技术员",
-  comprehensive_director: "综合部主管",
-  employee: "员工",
-  super_admin: "系统管理员"
 };
 
 export async function approvalTimelineForBusiness(
@@ -133,7 +113,9 @@ function roleLabel(roleKey: string | null): string | null {
     return null;
   }
 
-  return ROLE_LABELS[roleKey] ?? "审批角色未读取";
+  return Object.hasOwn(ROLE_LABELS, roleKey)
+    ? ROLE_LABELS[roleKey as keyof typeof ROLE_LABELS]
+    : "审批角色未读取";
 }
 
 function metadataString(metadata: unknown, key: string): string | null {

@@ -134,7 +134,7 @@ export function useOutboundLoanDeductOpeningTreatment(
       return "非系统登记渠道（历史外部出款）永不扣减系统账户余额";
     }
     if (lockedTreatment.value === "included_in_opening") {
-      return "被退回的不动余额补录单重提时不可切换为扣余额；若实为核对日后出款，请先「作废放弃」再另起新单";
+      return "被退回的不动余额补录单重提时不可切换为扣余额；若实为核对日后出款，请先「放弃退回单」再另起新单";
     }
     const acc = options.account.value;
     if (acc?.hasAmbiguousHold) {
@@ -149,12 +149,12 @@ export function useOutboundLoanDeductOpeningTreatment(
         return "当前岗位无权办理非系统外部渠道补录已出借";
       }
       if (lockedTreatment.value === "post_opening_deduct") {
-        return "原待复核单据为核对后扣余额出款，不可改为非系统外部出款；请先「作废放弃」再另起新单";
+        return "原待复核单据为核对后扣余额出款，不可改为非系统外部出款；请先「放弃退回单」再另起新单";
       }
       return null;
     }
     if (lockedTreatment.value === "post_opening_deduct") {
-      return "被退回的核对后扣余额补录单重提时不可切换为不动余额；若口径有误，请先「作废放弃」再另起新单";
+      return "被退回的核对后扣余额补录单重提时不可切换为不动余额；若口径有误，请先「放弃退回单」再另起新单";
     }
     return base.includedInOpeningDisabledReason.value;
   });
@@ -179,7 +179,7 @@ export function useOutboundLoanDeductOpeningTreatment(
     const acc = options.account.value;
     if (!acc || dateZone.value === "unknown") return null;
     if (lockedTreatment.value === "post_opening_deduct" && dateZone.value === "before") {
-      return `实际出借日期早于最近余额核对日（${acc.asOfDate}），不能按核对后扣余额重提；请先对退回单点「作废放弃」，再另起历史补录新单。`;
+      return `实际出借日期早于最近余额核对日（${acc.asOfDate}），不能按核对后扣余额重提；请先对退回单点「放弃退回单」，再另起历史补录新单。`;
     }
     if (options.openingTreatment.value === "post_opening_deduct" && postOpeningDisabled.value) {
       return postOpeningDisabledReason.value;

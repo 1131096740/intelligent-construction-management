@@ -123,5 +123,5 @@ export async function downloadRegisteredPaymentVoucher(executionId: string) {
  const response = await apiFetch(ticket.downloadUrl);
  if (!response.ok) await read<never>(response);
  const url = URL.createObjectURL(await response.blob());
- const anchor = document.createElement("a"); anchor.href = url; anchor.download = ticket.fileName; document.body.appendChild(anchor); anchor.click(); anchor.remove(); URL.revokeObjectURL(url);
+ const anchor = document.createElement("a"); anchor.href = url; anchor.download = ticket.fileName; document.body.appendChild(anchor); anchor.click(); anchor.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

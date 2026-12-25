@@ -210,7 +210,7 @@ export function spotPaymentCurrentTaskPresentation(input: {
         description: currentTask.hint,
         semantic: "danger",
         focus: [
-          "进入收货与发票页签核对应退差额、到账时间、方式与凭证。"
+          "进入业务信息页签核对应退差额、到账时间、方式与凭证。"
         ],
         actions: [action("record_refund", "办理退款", "danger")]
       };

@@ -195,14 +195,27 @@ const holderOptions = computed(() => {
       }))
   ];
 });
-const confirmedIncreaseOptions = computed(() => disputes.value.flatMap((dispute) =>
-  dispute.entries
-    .filter((entry) => entry.status === "confirmed" && ["establish", "increase"].includes(entry.entryKind))
-    .map((entry) => ({
-      value: entry.id,
-      label: `${dispute.businessCode} · 第 ${entry.sequenceNo} 笔 · ${formatCentsDisplay(entry.amountCents)}`
-    }))
-));
+const confirmedIncreaseOptions = computed(() =>
+  disputes.value
+    .filter((dispute) => !draft.disputeId || dispute.id === draft.disputeId)
+    .flatMap((dispute) =>
+      dispute.entries
+        .filter((entry) => entry.status === "confirmed" && ["establish", "increase"].includes(entry.entryKind))
+        .map((entry) => ({
+          value: entry.id,
+          label: `${dispute.businessCode} · 第 ${entry.sequenceNo} 笔 · ${formatCentsDisplay(entry.amountCents)}`
+        }))
+    )
+);
+
+watch(
+  () => draft.entryKind,
+  (nextKind) => {
+    if (nextKind !== "release" && nextKind !== "technical_reversal") {
+      draft.adjustsEntryId = "";
+    }
+  }
+);
 const rows = computed<ProjectFundDisputeTableRow[]>(() =>
   buildProjectFundDisputeRows(disputes.value, capabilities.value, profile.value, auth?.user?.id)
 );
@@ -487,8 +500,8 @@ const actionTitle = computed(() => ({
 }[pendingAction.value]));
 const actionDescription = computed(() => ({
   submit: "提交后会锁定本次金额、依据、业务日期和附件，后续复核确认将以本次内容为准。",
-  attest: "项目经理或合同总监见证争议、实际持有主体和金额依据真实存在；见证人必须与准备人不同。",
-  confirm: "财务部主管确认后将同事务追加正式现金限制分录，但不会形成成本、应付或资金移动。",
+  attest: "项目经理或合同部主管独立见证争议、实际持有主体和金额依据真实存在；见证人必须与准备人不同。",
+  confirm: "财务部主管确认后将同步追加正式现金限制分录，但不会形成成本、应付或资金移动。",
   return: "退回后会保留本次修改记录，财务修改后可重新提交。"
 }[pendingAction.value]));
 
@@ -855,7 +868,7 @@ async function handleDeleteDraft(row: ProjectFundDisputeEntryReadModel) {
   errorMessage.value = "";
   try {
     await deleteProjectFundDisputeDraftWithCapability(row);
-    if (selectedEntryId.value === row.id) selectedEntryId.value = "";
+    if (selectedEntryId.value === row.id) closeEntryDetail();
     await loadWorkbench();
     await toastSuccess("未提交草稿已删除");
   } catch (error) {
@@ -940,7 +953,7 @@ async function sha256File(file: File) {
         <JgBusinessHelp
           title="办理与附件说明"
           placement="bottom-right"
-          text="按项目核对现金限制及追加分录，现金限制仅影响可分配金额，不形成成本、应付或资金移动。须提供真实有效业务依据方可登记金额；财务准备、项目经理或合同主管核对、财务部主管确认。"
+          text="按项目核对现金限制及追加分录，现金限制仅影响可分配金额，不形成成本、应付或资金移动。须提供真实有效业务依据方可登记金额；合同或财务人员准备并提交、项目经理或合同部主管独立见证、财务部主管确认。"
         />
         <t-button
           v-if="capabilities.prepare"
@@ -1011,7 +1024,22 @@ async function sha256File(file: File) {
       </template>
 
       <t-empty
-        v-if="!loading && sortedFilteredRows.length === 0"
+        v-if="!loading && sortedFilteredRows.length === 0 && hasActiveFilters"
+        title="未找到匹配的争议冻结资金记录"
+        description="当前筛选条件下暂无匹配记录，请调整筛选条件或重置筛选。"
+      >
+        <template #action>
+          <t-button
+            variant="outline"
+            size="medium"
+            @click="resetFilters"
+          >
+            重置筛选
+          </t-button>
+        </template>
+      </t-empty>
+      <t-empty
+        v-else-if="!loading && sortedFilteredRows.length === 0"
         title="暂无争议冻结资金记录"
         :description="capabilities.prepare ? '可按项目登记争议冻结资金分录，待争议解决后再办理释放。' : '当前岗位为只读或核对视图，暂无可查阅的争议冻结资金记录。'"
       >
@@ -1108,6 +1136,13 @@ async function sha256File(file: File) {
           aria-label="资金与证据"
         >
           <h2>资金与证据</h2>
+          <t-alert
+            v-if="selectedRow.status === 'returned'"
+            theme="warning"
+            title="该记录已被退回，请修改后重新提交"
+            :message="selectedRow.returnReason || '未填写退回原因'"
+            :close="false"
+          />
           <p>{{ selectedRow.businessCode }} · 第 {{ selectedRow.sequenceNo }} 笔</p>
           <dl>
             <div><dt>分录金额（元）</dt><dd class="jg-money">{{ formatCentsDisplay(selectedRow.amountCents) }}</dd></div>
@@ -1127,7 +1162,7 @@ async function sha256File(file: File) {
                 >
                   下载原资料
                 </t-button>
-                <span v-else>未显示附件</span>
+                <span v-else>无附件</span>
               </dd>
             </div>
             <div><dt>确认时间</dt><dd>{{ formatBeijingDateTime(selectedRow.confirmedAt, { seconds: true }) }}</dd></div>
@@ -1158,6 +1193,13 @@ async function sha256File(file: File) {
         v-if="selectedRow"
         class="jg-surface-panel restriction-detail-panel"
       >
+        <t-alert
+          v-if="selectedRow.status === 'returned'"
+          theme="warning"
+          title="该记录已被退回，请修改后重新提交"
+          :message="selectedRow.returnReason || '未填写退回原因'"
+          :close="false"
+        />
         <dl class="restriction-detail-grid">
           <div><dt>业务编号</dt><dd class="jg-mono-code">{{ selectedRow.businessCode }} · 第 {{ selectedRow.sequenceNo }} 笔</dd></div>
           <div><dt>争议相对方</dt><dd>{{ selectedRow.counterpartyNameSnapshot || "—" }}</dd></div>
@@ -1180,7 +1222,7 @@ async function sha256File(file: File) {
               >
                 下载原资料
               </t-button>
-              <span v-else>未显示附件</span>
+              <span v-else>无附件</span>
             </dd>
           </div>
           <div><dt>确认时间</dt><dd class="jg-mono-code">{{ formatBeijingDateTime(selectedRow.confirmedAt, { seconds: true }) }}</dd></div>
@@ -1213,6 +1255,14 @@ async function sha256File(file: File) {
       @confirm="saveDraft"
       @closed="() => { if (!draftVisible) resetDraft(); }"
     >
+      <t-alert
+        v-if="editingEntry?.status === 'returned'"
+        class="draft-dialog__error"
+        theme="warning"
+        title="退回原因"
+        :message="editingEntry.returnReason || '未填写退回原因'"
+        :close="false"
+      />
       <t-alert
         v-if="draftErrorMessage"
         class="draft-dialog__error"

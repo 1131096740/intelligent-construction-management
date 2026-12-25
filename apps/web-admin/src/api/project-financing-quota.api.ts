@@ -499,7 +499,7 @@ async function responseError(
   response: Response,
   fallback: string
 ): Promise<ProjectFinancingQuotaApiError> {
-  let message = `${fallback}：${response.status}`;
+  let message = "";
   let code: string | null = null;
   let requestId = extractResponseRequestId(response.headers);
   try {
@@ -515,7 +515,7 @@ async function responseError(
     }
     message = extractApiErrorMessage(data, response.status, fallback, requestId);
   } catch {
-    message = formatApiErrorMessage(message, response.status, fallback, requestId);
+    message = formatApiErrorMessage("", response.status, fallback, requestId);
   }
   return new ProjectFinancingQuotaApiError(message, response.status, code);
 }

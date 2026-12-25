@@ -142,7 +142,7 @@ describe("PaymentController authorization wiring", () => {
       internalSecret: "TOP-SECRET"
     });
 
-    expect(response.errors).toEqual(["internalSecret 不是允许提交的字段"]);
+    expect(response.errors).toEqual(["提交内容包含系统暂不支持的字段，请刷新页面后重试"]);
     expect(JSON.stringify(response)).not.toContain("current-password");
     expect(JSON.stringify(response)).not.toContain("TOP-SECRET");
   });
@@ -252,7 +252,7 @@ describe("PaymentController authorization wiring", () => {
       reason: "无法补齐",
       internalSecret: "TOP-SECRET"
     });
-    expect(unknown.errors).toEqual(["internalSecret 不是允许提交的字段"]);
+    expect(unknown.errors).toEqual(["提交内容包含系统暂不支持的字段，请刷新页面后重试"]);
     expect(JSON.stringify(unknown)).not.toContain("TOP-SECRET");
   });
 
@@ -283,7 +283,7 @@ describe("PaymentController authorization wiring", () => {
       internalSecret: "TOP-SECRET"
     });
 
-    expect(response.errors).toEqual(["internalSecret 不是允许提交的字段"]);
+    expect(response.errors).toEqual(["提交内容包含系统暂不支持的字段，请刷新页面后重试"]);
     expect(JSON.stringify(response)).not.toContain("TOP-SECRET");
   });
 

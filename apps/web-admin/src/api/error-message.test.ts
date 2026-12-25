@@ -163,7 +163,22 @@ describe("narrowed technical filter and X-Request-Id tracing (#673)", () => {
     );
     expect(
       formatApiErrorMessage("记录不存在：ABCDEF12-3456-7890-ABCD-EF1234567890", 404, "查询失败")
-    ).toBe("未找到对应业务单据，请确认单据是否存在或你是否有权查看。");
+    ).toBe("未找到对应记录，请确认是否存在或您是否有权查看。");
+    expect(formatApiErrorMessage("Record not found", 404, "查询失败")).toBe(
+      "未找到对应记录，请确认是否存在或您是否有权查看。"
+    );
+    expect(formatApiErrorMessage("请求失败：HTTP 502", 502, "提交失败")).toBe(
+      "系统服务暂时繁忙，请稍后重试；如持续失败请联系管理员。"
+    );
+    expect(formatApiErrorMessage("回调地址必须使用 HTTPS", 400, "提交失败")).toBe(
+      "提交失败：填写内容或操作条件未通过校验，请核对后重试。"
+    );
+    expect(formatApiErrorMessage("remark must be at least 8 characters", 400, "保存失败")).toBe(
+      "保存失败：填写内容或操作条件未通过校验，请核对后重试。"
+    );
+    expect(formatApiErrorMessage("password must be at least 8 characters", 400, "修改密码失败")).toBe(
+      "新密码至少 8 位"
+    );
   });
 
   it("appends requestId hint only for 5xx/unexpected errors and splits it cleanly for copyable UI", () => {

@@ -388,13 +388,14 @@ const isLegacyFinanceDirectorReview = computed(() =>
 );
 const payerManagement = computed(() => payment.value?.payerManagement ?? null);
 const approvalApproveDestination = computed(() => {
-  if (payment.value?.draftOrigin === "direct_v2" || payment.value?.draftOrigin === "batch") {
-    return "全部 4 岗多人审批完成后进入待付款";
-  }
   const node = detail.value?.approval.currentNodeName ?? "";
-  if (/(物资|综合部)/u.test(node)) return "项目经理审批";
-  if (/项目经理/u.test(node)) return "财务主管审批";
-  if (/财务主管/u.test(node)) return "董事长/总经理任一人审批";
+  if (node.includes("、")) {
+    return "历史多岗均审批完成后进入待付款";
+  }
+  if (/项目经理/u.test(node)) return "物资部主管审批";
+  if (/物资/u.test(node)) return "综合部主管审批";
+  if (/综合部/u.test(node)) return "财务主管审批";
+  if (/财务主管/u.test(node)) return "董事长/总经理（任一人审批）";
   if (/(董事长|总经理)/u.test(node)) return "审批完成，进入待付款";
   return "下一审批节点";
 });
@@ -574,7 +575,7 @@ async function confirmInvalidateInvoice(payload: { reason: string }) {
 async function onDirectDraftUpdated(payload: { id: string; code: string; status: string; submitted: boolean }) {
   showSuccess(
     payload.submitted
-      ? `付款申请 ${payload.code} 已更新并提交 4 岗多人审批。`
+      ? `付款申请 ${payload.code} 已更新并提交审批（项目经理 → 物资部主管 → 综合部主管 → 财务主管 → 董事长/总经理）。`
       : `付款草稿 ${payload.code} 已保存。`
   );
   await loadDetail();
@@ -587,7 +588,7 @@ async function submitDirectV2DraftDirectly() {
   actionMessage.value = "";
   try {
     await submitSpotProcurementPaymentWithCapability(current.payment.id);
-    showSuccess("零星材料付款已提交 4 岗多人审批。");
+    showSuccess("零星材料付款已提交审批（项目经理 → 物资部主管 → 综合部主管 → 财务主管 → 董事长/总经理）。");
     await loadDetail();
   } catch (error) {
     showError(error, "提交付款审批失败");

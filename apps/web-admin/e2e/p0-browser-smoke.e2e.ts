@@ -1073,7 +1073,7 @@ test("registered payment shows SMS retry only for the selected authorized failed
   await expect(retry).toHaveCount(0);
   notice = { ...notice, status: "accepted" };
   await refresh.click();
-  await expect(panel).toContainText("供应商已受理，送达待确认");
+  await expect(panel).toContainText("短信已发出，待对方接收确认");
   await expect(retry).toHaveCount(0);
   notice = { ...notice, status: "failed", canRetry: false };
   await refresh.click();
@@ -1130,7 +1130,7 @@ test("contract detail retries one current duty while preserving the other notice
   await panel.getByRole("listitem").filter({ hasText: "财务复核" }).getByRole("button", { name: "重新发送" }).click();
   await expect(panel.getByRole("listitem").filter({ hasText: "财务复核" })).toContainText("等待发送");
   await expect(panel.getByRole("listitem").filter({ hasText: "确认已盖章" })).toContainText("发送结果待确认");
-  await expect(panel.getByRole("listitem").filter({ hasText: "部门审批" })).toContainText("供应商已受理");
+  await expect(panel.getByRole("listitem").filter({ hasText: "部门审批" })).toContainText("短信已发出");
   expect(retries).toEqual([{ attemptId: "approval-original" }]);
   currentDuties = [];
   await panel.getByRole("button", { name: "刷新短信状态" }).click();
@@ -1432,7 +1432,7 @@ test("general procurement keeps SMS retry on the current independent duty", asyn
   const panel = page.getByRole("region", { name: "综合采购待办短信" });
   await expect(panel.getByRole("button", { name: "重新发送" })).toHaveCount(1);
   await panel.getByRole("listitem").filter({ hasText: "部门并联审批" }).getByRole("button", { name: "重新发送" }).click();
-  await expect(panel.getByRole("listitem").filter({ hasText: "部门并联审批" })).toContainText("供应商已受理");
+  await expect(panel.getByRole("listitem").filter({ hasText: "部门并联审批" })).toContainText("短信已发出");
   await expect(panel.getByRole("listitem").filter({ hasText: "主管并联审批" })).toContainText("发送结果待确认");
 
   state = { ...state, revision: 2, status: "approved_pending_procurement", canReview: false, canProcure: true };
@@ -1443,7 +1443,7 @@ test("general procurement keeps SMS retry on the current independent duty", asyn
   state = { ...state, revision: 3, status: "returned", canProcure: false, canEdit: true };
   await page.reload();
   await panel.getByRole("listitem").filter({ hasText: "退回修改" }).getByRole("button", { name: "重新发送" }).click();
-  await expect(panel).toContainText("供应商已受理");
+  await expect(panel).toContainText("短信已发出");
   expect(attempts).toEqual([{ attemptId: "procurement-original" }, { attemptId: "correction-original" }]);
 
   state = { ...state, revision: 4, requestProtocolVersion: 1 };

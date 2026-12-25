@@ -177,14 +177,14 @@ export async function fetchCompanyHistoryExpenseLedger(companyEntityId: string) 
 
 async function ensureOk(response: Response, fallback: string) {
   if (response.ok) return;
-  let message = `${fallback}：${response.status}`;
+  let message = "";
   let requestId = extractResponseRequestId(response.headers);
   try {
     const detail = await response.json();
     requestId = extractResponseRequestId(response.headers, detail);
     message = extractApiErrorMessage(detail, response.status, fallback, requestId);
   } catch {
-    message = formatApiErrorMessage(message, response.status, fallback, requestId);
+    message = formatApiErrorMessage("", response.status, fallback, requestId);
   }
   throw Object.assign(new Error(message), { status: response.status });
 }

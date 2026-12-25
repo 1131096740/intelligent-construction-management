@@ -1159,7 +1159,7 @@ describe("FileService", () => {
       businessType: "contract_version",
       businessId: "version-1",
       approvalInstanceId: "approval-1"
-    })).rejects.toThrow("审批单归档锚点已变化，请刷新后重新下载");
+    })).rejects.toThrow("审批单归档文件已更新，请刷新后重新下载");
 
     expect(privateStorage.read).not.toHaveBeenCalled();
   });
@@ -10320,18 +10320,18 @@ describe("FileService", () => {
         invalidFixture.service.openPrivateFileDownload("office-bad-ole2", bad2.readInput)
       ).rejects.toBeInstanceOf(BadRequestException);
 
-      // LibreOffice runtime failure -> ServiceUnavailableException (HTTP 503)
+      // LibreOffice runtime failure -> ServiceUnavailableException (HTTP 503) with plain Chinese message
       const failFixture = createOfficePreviewFixture(
         { id: "office-lo-down" },
         Buffer.from("valid-source"),
         {
-          converter: jest.fn().mockRejectedValue(new Error("附件 PDF 转换超时，请稍后重试"))
+          converter: jest.fn().mockRejectedValue(new Error("spawn soffice ENOENT"))
         }
       );
       const failReq = await issuePreviewReadInput(failFixture.service, "office-lo-down");
       await expect(
         failFixture.service.openPrivateFileDownload("office-lo-down", failReq.readInput)
-      ).rejects.toBeInstanceOf(ServiceUnavailableException);
+      ).rejects.toThrow(new ServiceUnavailableException("附件在线预览转换失败，请稍后重试或下载原文件查看"));
     });
   });
 

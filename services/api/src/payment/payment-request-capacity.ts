@@ -680,7 +680,7 @@ export async function assertSignedSettlementPaymentExecutionCapacity(
     throw new ConflictException("付款申请的已签结算依据与合同不一致，请核对原申请");
   }
   if (signedSettlement.state !== "confirmed") {
-    throw new Error("已签结算依据已失效，不能登记实付");
+    throw new ConflictException("已签结算依据已失效，不能登记实付");
   }
   await assertHistoricalTakeoverPaymentReady(deps, tx, {
     contractId: payment.contractId,
@@ -724,7 +724,7 @@ export async function assertSignedSettlementPaymentExecutionCapacity(
       requestedAmountCents: amountCents,
       basis
     });
-    throw new Error(
+    throw new BadRequestException(
       `合同已签结算累计可付金额不足，当前最多可实付 ${
         availableCents > 0n ? formatMoneyCentsAsYuan(availableCents) : "0.00"
       } 元`
@@ -784,7 +784,7 @@ export async function assertSignedSettlementApprovalCapacity(
     throw new ConflictException("付款申请的已签结算依据与合同不一致，请核对原申请");
   }
   if (signedSettlement.state !== "confirmed") {
-    throw new Error("已签结算依据已失效，不能完成付款审批");
+    throw new ConflictException("已签结算依据已失效，不能完成付款审批");
   }
 
   await lockContractPaymentCapacityRows(tx, payment.contractId);

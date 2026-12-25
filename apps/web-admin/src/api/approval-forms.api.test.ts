@@ -83,4 +83,30 @@ describe("approval-forms.api server filter query passthrough", () => {
       ])
     ).rejects.toThrow("第 1 份单据无权下载；请确认权限");
   });
+
+  it("falls back safely when Content-Disposition filename* contains malformed URI encoding", async () => {
+    const sampleItem: ApprovalDocumentItem = {
+      id: "ai-2",
+      businessType: "settlement",
+      businessId: "set-2",
+      title: "测试结算单",
+      code: "JS-002",
+      approvedAt: "2026-12-20T00:00:00.000Z",
+      available: true,
+      unavailableReason: null
+    };
+
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response("%PDF-1.4", {
+        status: 200,
+        headers: {
+          "Content-Type": "application/pdf",
+          "Content-Disposition": "attachment; filename*=UTF-8''%E0%A4%A"
+        }
+      })
+    );
+
+    const downloaded = await downloadRetainedApprovalDocument(sampleItem);
+    expect(downloaded.fileName).toBe("审批单-JS-002.pdf");
+  });
 });

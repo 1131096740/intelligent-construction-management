@@ -1029,8 +1029,9 @@ describe("ContinuousPdfPreview (1-3p auto-expand vs 4+p scrollable reader)", () 
     });
     expect(invalidAlert.theme).toBe("warning");
     expect(invalidAlert.text).toContain("emp-a7543430d837.pdf");
-    expect(invalidAlert.text).toContain("历史占位存根");
+    expect(invalidAlert.text).toContain("文件格式异常或已损坏");
     expect(invalidAlert.text).toContain("下载原件也可能无法打开");
+    expect(invalidAlert.text).not.toContain("历史占位存根");
 
     const pwdErr = new Error("No password given");
     pwdErr.name = "PasswordException";
@@ -1042,7 +1043,8 @@ describe("ContinuousPdfPreview (1-3p auto-expand vs 4+p scrollable reader)", () 
     const netAlert = await mountWithRejection(new Error("Network error"), "扫描件.pdf");
     expect(netAlert.theme).toBe("error");
     expect(netAlert.text).toContain("加载失败，请重试");
-    expect(netAlert.text).toContain("（诊断码：PDF_NETWORK_STREAM）");
+    expect(netAlert.text).toContain("网络波动或下载受阻");
+    expect(netAlert.text).not.toContain("诊断码");
     expect(onError).toHaveBeenCalledTimes(3);
   });
 
@@ -1106,7 +1108,8 @@ describe("ContinuousPdfPreview (1-3p auto-expand vs 4+p scrollable reader)", () 
 
     expect(String(pdfjs.GlobalWorkerOptions.workerSrc)).toContain("pdfjs-dist/legacy/build/pdf.worker.min.mjs");
     const alertNode = walk(root).find((node) => node.props.class === "pdf-alert")!;
-    expect(textOf(alertNode)).toContain("（诊断码：PDF_WORKER_INIT）");
+    expect(textOf(alertNode)).toContain("在线预览加载失败，请刷新页面或重试");
+    expect(textOf(alertNode)).not.toContain("诊断码");
     expect(errSpy).toHaveBeenCalledWith("[pdf-preview]", {
       stage: "load",
       code: "PDF_WORKER_INIT",

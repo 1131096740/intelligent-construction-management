@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   HttpException,
+  Logger,
   ServiceUnavailableException
 } from "@nestjs/common";
 import type { FileObject } from "@prisma/client";
@@ -68,6 +69,8 @@ export function isValidCachedPdfBuffer(buffer: unknown): buffer is Buffer {
   );
 }
 
+const officePreviewLogger = new Logger("OfficePreviewPdf");
+
 export function mapOfficePreviewConversionError(error: unknown): never {
   if (error instanceof HttpException) {
     throw error;
@@ -75,8 +78,10 @@ export function mapOfficePreviewConversionError(error: unknown): never {
   if (error instanceof OoxmlSecurityError || error instanceof OfficeAttachmentValidationError) {
     throw new BadRequestException(error.message);
   }
-  if (error instanceof Error && error.message.trim()) {
-    throw new ServiceUnavailableException(error.message);
-  }
+  officePreviewLogger.error({
+    event: "office_preview_conversion_failed",
+    errorName: error instanceof Error ? error.name : typeof error,
+    errorMessage: error instanceof Error ? error.message : String(error)
+  });
   throw new ServiceUnavailableException("附件在线预览转换失败，请稍后重试或下载原文件查看");
 }

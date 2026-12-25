@@ -194,4 +194,60 @@ describe("SettlementRecoveryService", () => {
     expect(auth.confirmPassword).not.toHaveBeenCalled();
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
+
+  it("resolves relatedPaymentId by payment code on record and returns relatedPaymentCode on list", async () => {
+    const { tx, service } = context();
+    (tx.paymentRequest as Record<string, unknown>).findFirst = jest
+      .fn()
+      .mockResolvedValue({ id: "pay-uuid-1", projectId: "project-1", contractId: "contract-1" });
+    tx.settlementRecoveryEntry.create.mockResolvedValue({
+      id: "entry-offset-1",
+      relatedPaymentId: "pay-uuid-1",
+      evidenceFileId: "file-1"
+    });
+    tx.settlementRecoveryBalance.update.mockResolvedValue(
+      balance({ resolvedAmountCents: 400n, outstandingAmountCents: 600n, status: "partially_resolved", revision: 2 })
+    );
+
+    await service.record("settlement-1", "finance-1", {
+      entryType: "offset",
+      amountCents: "400",
+      occurredOn: "2026-07-27",
+      relatedPaymentId: "FK-2026-009",
+      evidenceFileId: "file-1",
+      reason: "付款抵扣",
+      idempotencyKey: "recovery-code-1",
+      confirmationPassword: "confirmed"
+    });
+
+    expect(tx.settlementRecoveryEntry.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        relatedPaymentId: "pay-uuid-1"
+      })
+    });
+
+    const readPrisma = {
+      settlementRecoveryBalance: { findUnique: jest.fn().mockResolvedValue(balance()) },
+      settlementRecoveryEntry: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "entry-offset-1", relatedPaymentId: "pay-uuid-1" },
+          { id: "entry-refund-1", relatedPaymentId: null }
+        ])
+      },
+      paymentRequest: {
+        findMany: jest.fn().mockResolvedValue([{ id: "pay-uuid-1", code: "FK-2026-009" }])
+      }
+    };
+    const readService = new SettlementRecoveryService(
+      readPrisma as never,
+      audit as never,
+      auth as never,
+      files as never
+    );
+    const listed = await readService.listForSettlement("settlement-1", ["project-1"]);
+    expect(listed?.entries).toEqual([
+      { id: "entry-offset-1", relatedPaymentId: "pay-uuid-1", relatedPaymentCode: "FK-2026-009" },
+      { id: "entry-refund-1", relatedPaymentId: null, relatedPaymentCode: null }
+    ]);
+  });
 });

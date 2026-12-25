@@ -2618,7 +2618,7 @@ async function writeJson<T>(
 async function ensureOk(response: Response, fallback: string): Promise<void> {
   if (response.ok) return;
 
-  let message = `${fallback}：${response.status}`;
+  let message = "";
   let code: string | null = null;
   let requestId = extractResponseRequestId(response.headers?.get("x-request-id"));
   try {
@@ -2632,7 +2632,7 @@ async function ensureOk(response: Response, fallback: string): Promise<void> {
     if (typeof data.code === "string") code = data.code;
     message = extractApiErrorMessage(data, response.status, fallback, requestId);
   } catch {
-    message = formatApiErrorMessage(message, response.status, fallback, requestId);
+    message = formatApiErrorMessage("", response.status, fallback, requestId);
   }
   throw new SpotProcurementApiError(message, response.status, code);
 }

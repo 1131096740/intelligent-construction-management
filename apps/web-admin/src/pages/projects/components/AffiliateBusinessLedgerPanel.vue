@@ -369,7 +369,11 @@ const drawerTitle = computed(() => {
     correction: "追加更正",
     reversal: "追加反向"
   }[recordMode.value];
-  return `施工企业对下${typeLabel}${modeLabel}`;
+  const directionLabel =
+    recordType.value === "settlement" && settlementRelationship.value === "upward"
+      ? "对上"
+      : "对下";
+  return `施工企业${directionLabel}${typeLabel}${modeLabel}`;
 });
 const canSubmitRecord = computed(() => !recordBusy.value);
 

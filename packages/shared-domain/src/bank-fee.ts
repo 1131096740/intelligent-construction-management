@@ -53,9 +53,9 @@ export const BANK_FEE_CATEGORY_LABELS: Readonly<
 };
 
 export function bankFeeCategoryLabel(category: string): string {
-  return (
-    BANK_FEE_CATEGORY_LABELS[category as BankFeeCategory] ?? category
-  );
+  return Object.hasOwn(BANK_FEE_CATEGORY_LABELS, category)
+    ? BANK_FEE_CATEGORY_LABELS[category as BankFeeCategory]
+    : "其他银行费用";
 }
 
 export const BANK_FEE_OPENING_TREATMENTS = [
@@ -105,11 +105,11 @@ export const BANK_FEE_SOURCE_BUSINESS_TYPE_LABELS: Readonly<
 };
 
 export function bankFeeSourceBusinessTypeLabel(businessType: string): string {
-  return (
-    BANK_FEE_SOURCE_BUSINESS_TYPE_LABELS[
-      businessType as BankFeeSourceBusinessType
-    ] ?? businessType
-  );
+  return Object.hasOwn(BANK_FEE_SOURCE_BUSINESS_TYPE_LABELS, businessType)
+    ? BANK_FEE_SOURCE_BUSINESS_TYPE_LABELS[
+        businessType as BankFeeSourceBusinessType
+      ]
+    : "其他业务单据";
 }
 
 export const BANK_FEE_COST_ATTRIBUTION_LABEL = "公司日常 / 财务费用";
