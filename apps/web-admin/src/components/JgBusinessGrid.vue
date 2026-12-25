@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type CSSProperties } from "vue";
+import { computed, h, nextTick, onBeforeUnmount, onMounted, ref, watch, type CSSProperties, type VNode } from "vue";
 import { Input as TInput } from "tdesign-vue-next";
 import JgBusinessGridSelectEditor from "./JgBusinessGridSelectEditor.vue";
 import {
@@ -13,6 +13,7 @@ import {
   serializeJgBusinessGridRange,
   type JgBusinessGridCellProperties,
   type JgBusinessGridColumn,
+  type JgBusinessGridComponentTemplate,
   type JgBusinessGridFocus,
   type JgBusinessGridLiveEdit,
   type JgBusinessGridRow
@@ -1298,6 +1299,28 @@ async function commitActiveEdit(): Promise<void> {
   await nextTick();
 }
 
+function renderColumnTemplate(template: JgBusinessGridComponentTemplate): VNode {
+  return h(template.component, template.props ?? {});
+}
+
+function renderCellTemplate(
+  template: JgBusinessGridComponentTemplate,
+  row: JgBusinessGridRow,
+  rowIndex: number,
+  colIndex: number
+): VNode {
+  return h(template.component, {
+    ...(template.props ?? {}),
+    model: row,
+    rowIndex,
+    colIndex
+  });
+}
+
+function stopOverlayPointerPropagation() {
+  // Pointer propagation is stopped via the `.stop` modifier on editor overlays.
+}
+
 defineExpose({
   focusCell,
   editCell,
@@ -1365,9 +1388,8 @@ defineExpose({
               :data-jg-pin="column.pin ?? 'none'"
             >
               <component
-                :is="column.columnTemplate.component"
+                :is="renderColumnTemplate(column.columnTemplate)"
                 v-if="column.columnTemplate"
-                v-bind="column.columnTemplate.props"
               />
               <span
                 v-else
@@ -1433,9 +1455,8 @@ defineExpose({
               @dblclick="onCellDblClick($event, item.rowIndex, colIndex)"
             >
               <component
-                :is="column.cellTemplate.component"
+                :is="renderCellTemplate(column.cellTemplate, item.row, item.rowIndex, colIndex)"
                 v-if="column.cellTemplate"
-                v-bind="{ ...column.cellTemplate.props, model: item.row, rowIndex: item.rowIndex, colIndex }"
               />
               <span
                 v-else
@@ -1476,8 +1497,8 @@ defineExpose({
           @compositionstart.capture="onEditorCompositionStart"
           @compositionend="onEditorCompositionEnd"
           @focusout="onEditorFocusOut"
-          @mousedown.stop
-          @dblclick.stop
+          @mousedown.stop="stopOverlayPointerPropagation"
+          @dblclick.stop="stopOverlayPointerPropagation"
         >
           <TInput
             ref="textEditorRef"
@@ -1498,8 +1519,8 @@ defineExpose({
           data-jg-editor="true"
           :data-jg-edit-row="editingCell.rowIndex"
           :data-jg-edit-prop="editingColumn.prop"
-          @mousedown.stop
-          @dblclick.stop
+          @mousedown.stop="stopOverlayPointerPropagation"
+          @dblclick.stop="stopOverlayPointerPropagation"
         >
           <JgBusinessGridSelectEditor
             :val="selectEditingDraft"

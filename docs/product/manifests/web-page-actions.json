@@ -16,8 +16,8 @@
     "routeRootCount": 131,
     "totalVueFileCount": 337,
     "parsedVueFileCount": 337,
-    "reachableProductionModuleCount": 599,
-    "templateEventDirectiveCount": 3119,
+    "reachableProductionModuleCount": 601,
+    "templateEventDirectiveCount": 3130,
     "propCallbackDirectiveCount": 1,
     "coveredProductionMutationConsumerCount": 732,
     "candidateProductionMutationConsumerCount": 732,
@@ -26,8 +26,8 @@
     "blockerCount": 0
   },
   "evidence": {
-    "totalProductionModuleCount": 621,
-    "reachableProductionModuleCount": 599,
+    "totalProductionModuleCount": 623,
+    "reachableProductionModuleCount": 601,
     "totalVueFileCount": 337,
     "parsedVueFileCount": 337
   },
