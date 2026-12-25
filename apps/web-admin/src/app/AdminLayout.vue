@@ -1,7 +1,10 @@
 <template>
   <t-layout
     class="admin-shell"
-    :class="{ 'admin-shell--home': homeChrome }"
+    :class="{
+      'admin-shell--home': homeChrome,
+      'admin-shell--continuous-approval': showGlobalContinuousBar
+    }"
   >
     <a
       class="skip-link"
@@ -216,6 +219,7 @@
           </t-dropdown>
         </div>
       </t-header>
+      <JgGlobalContinuousApprovalBar v-if="showGlobalContinuousBar" />
       <t-content
         id="main-content"
         class="content"
@@ -360,6 +364,151 @@
       :global-role-keys="auth.user?.globalRoleKeys"
       @select="handleQuickActionSelect"
     />
+    <t-drawer
+      v-if="showGlobalContinuousBar"
+      :visible="continuousApproval.drawerVisible"
+      class="continuous-approval-drawer"
+      placement="right"
+      size="min(420px, calc(100dvw - 32px))"
+      :footer="false"
+      :header="`连续审批队列（已处理 ${continuousApproval.handledCount} / 共 ${continuousApproval.totalCount}）`"
+      destroy-on-close
+      @close="continuousApproval.closeDrawer()"
+    >
+      <div class="continuous-queue-drawer">
+        <p
+          v-if="continuousApproval.filterSummary"
+          class="continuous-queue-drawer__filter"
+        >
+          {{ continuousApproval.filterSummary }}
+        </p>
+
+        <section
+          v-if="continuousApproval.pendingEntries.length"
+          class="continuous-queue-drawer__section"
+          aria-label="剩余待处理"
+        >
+          <h3 class="continuous-queue-drawer__section-title">
+            剩余待处理（{{ continuousApproval.pendingEntries.length }}）
+          </h3>
+          <ul class="continuous-queue-drawer__list">
+            <li
+              v-for="entry in continuousApproval.pendingEntries"
+              :key="entry.id"
+              class="continuous-queue-drawer__item"
+              :class="{ 'continuous-queue-drawer__item--active': entry.id === continuousApproval.currentId }"
+            >
+              <t-button
+                variant="text"
+                class="continuous-queue-drawer__item-btn"
+                @click="handleSelectContinuousEntry(entry.id)"
+              >
+                <span class="continuous-queue-drawer__item-body">
+                  <span class="continuous-queue-drawer__item-head">
+                    <span class="continuous-queue-drawer__item-title">{{ entry.title }}</span>
+                    <t-tag
+                      v-if="entry.id === continuousApproval.currentId"
+                      theme="primary"
+                      variant="light"
+                      size="small"
+                    >
+                      当前
+                    </t-tag>
+                  </span>
+                  <span class="continuous-queue-drawer__item-meta">
+                    <span v-if="entry.businessCode" class="jg-mono-code">{{ entry.businessCode }}</span>
+                    <span v-if="entry.currentNode">{{ entry.currentNode }}</span>
+                    <span v-if="entry.amountText" class="jg-money">{{ entry.amountText }}</span>
+                  </span>
+                </span>
+              </t-button>
+            </li>
+          </ul>
+        </section>
+
+        <section
+          v-if="continuousApproval.deferredEntries.length"
+          class="continuous-queue-drawer__section"
+          aria-label="已暂缓待办"
+        >
+          <h3 class="continuous-queue-drawer__section-title">
+            已暂缓（{{ continuousApproval.deferredEntries.length }}）
+          </h3>
+          <ul class="continuous-queue-drawer__list">
+            <li
+              v-for="entry in continuousApproval.deferredEntries"
+              :key="entry.id"
+              class="continuous-queue-drawer__item"
+              :class="{ 'continuous-queue-drawer__item--active': entry.id === continuousApproval.currentId }"
+            >
+              <t-button
+                variant="text"
+                class="continuous-queue-drawer__item-btn"
+                @click="handleSelectContinuousEntry(entry.id)"
+              >
+                <span class="continuous-queue-drawer__item-body">
+                  <span class="continuous-queue-drawer__item-head">
+                    <span class="continuous-queue-drawer__item-title">{{ entry.title }}</span>
+                    <t-tag
+                      theme="warning"
+                      variant="light"
+                      size="small"
+                    >
+                      已暂缓
+                    </t-tag>
+                  </span>
+                  <span class="continuous-queue-drawer__item-meta">
+                    <span v-if="entry.businessCode" class="jg-mono-code">{{ entry.businessCode }}</span>
+                    <span v-if="entry.currentNode">{{ entry.currentNode }}</span>
+                    <span v-if="entry.amountText" class="jg-money">{{ entry.amountText }}</span>
+                  </span>
+                </span>
+              </t-button>
+            </li>
+          </ul>
+        </section>
+
+        <section
+          v-if="continuousApproval.completedEntries.length"
+          class="continuous-queue-drawer__section"
+          aria-label="已处理事项"
+        >
+          <h3 class="continuous-queue-drawer__section-title">
+            已处理（{{ continuousApproval.completedEntries.length }}）
+          </h3>
+          <ul class="continuous-queue-drawer__list">
+            <li
+              v-for="entry in continuousApproval.completedEntries"
+              :key="entry.id"
+              class="continuous-queue-drawer__item continuous-queue-drawer__item--done"
+            >
+              <t-button
+                variant="text"
+                class="continuous-queue-drawer__item-btn"
+                @click="handleSelectContinuousEntry(entry.id)"
+              >
+                <span class="continuous-queue-drawer__item-body">
+                  <span class="continuous-queue-drawer__item-head">
+                    <span class="continuous-queue-drawer__item-title">{{ entry.title }}</span>
+                    <t-tag
+                      theme="default"
+                      variant="light"
+                      size="small"
+                    >
+                      {{ entry.status === "skipped_external" ? "已自动跳过" : "已处理" }}
+                    </t-tag>
+                  </span>
+                  <span class="continuous-queue-drawer__item-meta">
+                    <span v-if="entry.businessCode" class="jg-mono-code">{{ entry.businessCode }}</span>
+                    <span v-if="entry.amountText" class="jg-money">{{ entry.amountText }}</span>
+                  </span>
+                </span>
+              </t-button>
+            </li>
+          </ul>
+        </section>
+      </div>
+    </t-drawer>
     <JgIdleLockDialog
       v-if="auth.user"
       :visible="screenLocked"
@@ -401,11 +550,13 @@ import { toastError } from "../lib/feedback-toast";
 import { useRoute, useRouter } from "vue-router";
 import { fetchWorkItemNoticeDetails, fetchWorkItemNoticeKeys, fetchWorkItems, type WorkItemReadModel, type WorkItemsReadModel } from "../api/core-flow-read.api";
 import { useAuthStore } from "../auth/auth.store";
+import { useContinuousApprovalStore } from "../stores/continuous-approval.store";
 import { useWorkItemsStore } from "../stores/work-items.store";
 import { attemptStaleChunkReload, isStaleChunkError } from "./chunk-reload-guard";
 import BusinessNavigation from "../components/BusinessNavigation.vue";
 import JgBrandMark from "../components/JgBrandMark.vue";
 import JgCommandPalette from "../components/JgCommandPalette.vue";
+import JgGlobalContinuousApprovalBar from "../components/JgGlobalContinuousApprovalBar.vue";
 import JgIdleLockDialog, { type LockDialogMode } from "../components/JgIdleLockDialog.vue";
 import JgNavIcon from "../components/JgNavIcon.vue";
 import MobileQuickActionSheet, {
@@ -460,6 +611,8 @@ const route = useRoute();
 const router = useRouter();
 const auth = useAuthStore();
 const workItemsStore = useWorkItemsStore();
+const continuousApproval = useContinuousApprovalStore();
+continuousApproval.bindRouter(router);
 const compactNavigationQuery = window.matchMedia(COMPACT_NAVIGATION_MEDIA_QUERY);
 const autoCollapseSidebarQuery = window.matchMedia(AUTO_COLLAPSE_SIDEBAR_MEDIA_QUERY);
 const compactNavigation = ref(compactNavigationQuery.matches);
@@ -486,6 +639,9 @@ function resolveInitialLockReason(): ScreenLockReason | null {
 }
 const lockReason = ref<ScreenLockReason | null>(resolveInitialLockReason());
 const screenLocked = computed(() => Boolean(lockReason.value) || auth.sessionExpired);
+const showGlobalContinuousBar = computed(
+  () => continuousApproval.active && !screenLocked.value && auth.isAuthenticated
+);
 const lockDialogMode = computed<LockDialogMode>(() =>
   auth.sessionExpired ? "session_expired" : (lockReason.value ?? "idle")
 );
@@ -503,6 +659,7 @@ function engageScreenLock(
   commandPaletteOpen.value = false;
   quickActionOpen.value = false;
   closeNavigation();
+  continuousApproval.handleScreenLockOrSessionExpired();
   workItemBadgeRequestId += 1;
   lockReason.value = reason;
   idleLockController.stop();
@@ -639,6 +796,7 @@ onMounted(() => {
   compactNavigationQuery.addEventListener("change", updateNavigationLayout);
   autoCollapseSidebarQuery.addEventListener("change", updateAutoCollapseSidebar);
   document.addEventListener("visibilitychange", handleVisibilityChange);
+  document.addEventListener("click", handleGlobalDocumentClick, true);
   notificationRefreshTimer = window.setInterval(() => refreshVisibleWorkItems(false), 30_000);
   try { clearLegacyRecentBusinessRoutes(window.localStorage); } catch { /* Storage may be unavailable. */ }
   sidebarCollapsed.value = readSidebarCollapsed(auth.user?.id);
@@ -663,9 +821,12 @@ onMounted(() => {
   }
   stopWorkItemsSync = installWorkItemsSync({
     getUserId: () => auth.user?.id,
-    onRefresh: () => {
+    onRefresh: (source) => {
       workItemsStore.invalidate();
       refreshVisibleWorkItems(true);
+      if (source === "broadcast") {
+        void continuousApproval.handleCrossTabWorkItemsMutated();
+      }
     }
   });
 });
@@ -676,6 +837,8 @@ onBeforeUnmount(() => {
   compactNavigationQuery.removeEventListener("change", updateNavigationLayout);
   autoCollapseSidebarQuery.removeEventListener("change", updateAutoCollapseSidebar);
   document.removeEventListener("visibilitychange", handleVisibilityChange);
+  document.removeEventListener("click", handleGlobalDocumentClick, true);
+  continuousApproval.bindRouter(null);
   window.clearInterval(notificationRefreshTimer);
   if (recentRecordTimer) clearTimeout(recentRecordTimer);
   if (unlockRevealTimer) clearTimeout(unlockRevealTimer);
@@ -719,6 +882,7 @@ watch(() => auth.user?.id, (userId, previousUserId) => {
   }
   workItemBadgeRequestId += 1;
   workItemsStore.reset();
+  continuousApproval.resetSession({ clearStorage: true });
   navigationBadgeCounts.value = {};
   workItemNoticePage.value = { offset: 0, size: 30 };
   pendingNotifications.value = [];
@@ -770,7 +934,15 @@ watch(() => [auth.user?.id, route.path], () => {
 }, { immediate: true });
 watch(() => route.fullPath, () => {
   routeRenderError.value = null;
-});
+  void continuousApproval.syncWithRoute({
+    path: route.path,
+    fullPath: route.fullPath,
+    query: route.query,
+    hash: route.hash,
+    userId: auth.user?.id,
+    router
+  });
+}, { immediate: true });
 watch(screenLocked, (locked, wasLocked) => {
   if (unlockRevealTimer) {
     clearTimeout(unlockRevealTimer);
@@ -971,7 +1143,26 @@ async function logoutAndRedirect() {
     explicitLogoutInFlight = false;
   }
 }
+function handleSelectContinuousEntry(entryId: string) {
+  void continuousApproval.jumpToEntry(entryId, { router });
+}
+function handleGlobalDocumentClick(event: MouseEvent) {
+  if (continuousApproval.phase !== "countdown") return;
+  const target = event.target instanceof Element ? event.target : null;
+  if (!target) return;
+  const actionEl = target.closest("a, button");
+  if (!actionEl) return;
+  if (actionEl.hasAttribute("download")) {
+    continuousApproval.handleDownloadTriggered();
+    return;
+  }
+  const labelText = `${actionEl.getAttribute("aria-label") ?? ""} ${actionEl.textContent ?? ""}`;
+  if (/下载|导出/u.test(labelText)) {
+    continuousApproval.handleDownloadTriggered();
+  }
+}
 function handleVisibilityChange() {
+  continuousApproval.handleVisibilityChange(document.hidden === true);
   refreshVisibleWorkItems(false);
 }
 function refreshVisibleWorkItems(force = false) {
@@ -1309,6 +1500,20 @@ async function loadNavigationBadges(requestId: number, userId: string, offset: n
 .navigation-dialog__body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
 .navigation-dialog__footer { flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; gap: var(--jg-space-sm); padding: var(--jg-space-md) var(--jg-space-lg) max(var(--jg-space-md), env(safe-area-inset-bottom)); border-top: var(--jg-border-width-base) solid var(--jg-color-border); background: var(--jg-color-bg-muted); }
 .navigation-dialog__user { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--jg-font-size-meta); color: var(--jg-color-text-secondary); }
+.continuous-queue-drawer { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--jg-space-md); }
+.continuous-queue-drawer__filter { margin: 0; padding: var(--jg-space-xs) var(--jg-space-sm); border-radius: var(--jg-radius-control); background: var(--jg-color-bg-muted); color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); }
+.continuous-queue-drawer__section { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--jg-space-xs); }
+.continuous-queue-drawer__section-title { margin: 0; color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); font-weight: var(--jg-font-weight-semibold); }
+.continuous-queue-drawer__list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--jg-space-xs); }
+.continuous-queue-drawer__item { border: var(--jg-border-width-base) solid var(--jg-color-border); border-radius: var(--jg-radius-control); background: var(--jg-color-bg-surface); }
+.continuous-queue-drawer__item--active { border-color: var(--jg-color-brand); background: var(--jg-color-bg-brand-soft); }
+.continuous-queue-drawer__item--done { background: var(--jg-color-bg-muted); }
+.continuous-queue-drawer__item-btn { width: 100%; height: auto; justify-content: flex-start; text-align: left; padding: var(--jg-space-sm); }
+.continuous-queue-drawer__item-btn :deep(.t-button__text) { width: 100%; min-width: 0; }
+.continuous-queue-drawer__item-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--jg-space-xs); width: 100%; min-width: 0; }
+.continuous-queue-drawer__item-head { display: flex; align-items: center; justify-content: space-between; gap: var(--jg-space-xs); min-width: 0; }
+.continuous-queue-drawer__item-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--jg-color-text-primary); font-size: var(--jg-font-size-body); font-weight: var(--jg-font-weight-medium); }
+.continuous-queue-drawer__item-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-xs) var(--jg-space-sm); color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); }
 .route-recovery-card { max-width: 560px; margin: var(--jg-space-xl) auto; }
 .route-recovery-card__actions { display: flex; flex-wrap: wrap; gap: var(--jg-space-sm); margin-top: var(--jg-space-md); }
 .mobile-bottom { display: none; }

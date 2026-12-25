@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { chinaDateTimeInput, LOAN_LEDGER_READ_ROLE_KEYS, type RoleKey } from "@jiangkong/shared-domain";
 import { computed, onMounted, reactive, ref, watch } from "vue";
+import { getActivePinia } from "pinia";
 import { useRoute, useRouter } from "vue-router";
 import type { UploadFile } from "tdesign-vue-next";
 import { toastSuccess } from "../../lib/feedback-toast";
@@ -24,6 +25,7 @@ import {
 } from "../../api/outbound-loan.api";
 import { downloadOutboundLoanFileWithCapability } from "./outbound-loan-file-download";
 import { useAuthStore } from "../../auth/auth.store";
+import { useContinuousApprovalStore } from "../../stores/continuous-approval.store";
 import ApprovalDocumentDownload from "../../components/approval/ApprovalDocumentDownload.vue";
 import BusinessStatusSummary from "../../components/BusinessStatusSummary.vue";
 import DurableFilePicker from "../../components/DurableFilePicker.vue";
@@ -393,7 +395,30 @@ async function handleApprovalSubmit(payload: OutboundLoanApprovalSubmitPayload) 
             ? "已驳回该对外出借申请"
             : "已撤回该对外出借申请，单据已退回草稿状态"
     );
+    if (payload.action !== "withdraw" && getActivePinia()) {
+      await useContinuousApprovalStore().notifyActionCompleted(
+        {
+          action: payload.action,
+          businessType: "outbound_loan",
+          businessId: updated.id,
+          routeFullPath: route.fullPath ?? ""
+        },
+        { userId: auth.user?.id }
+      );
+    }
   } catch (failure) {
+    if (payload.action !== "withdraw" && getActivePinia()) {
+      const stolen = await useContinuousApprovalStore().handleActionErrorAndCheckStolen(failure, {
+        action: payload.action,
+        businessType: "outbound_loan",
+        businessId: detail.value?.id,
+        routeFullPath: route.fullPath ?? ""
+      });
+      if (stolen.handledAsStolen) {
+        actionError.value = "";
+        return;
+      }
+    }
     actionError.value = formatUnknownApiError(failure, "审批动作执行失败");
   } finally {
     approvalBusy.value = false;
@@ -588,7 +613,29 @@ async function handleWriteOffCreated(record: OutboundLoanWriteOffRecord) {
   await load();
 }
 
+function resetTransientState() {
+  loadError.value = "";
+  actionError.value = "";
+  evidenceDialogVisible.value = false;
+  uploadedEvidenceFile.value = null;
+  stagedEvidenceFiles.value = [];
+  voucherDialogVisible.value = false;
+  voucherTargetDisbursement.value = null;
+  uploadedVoucherFile.value = null;
+  stagedVoucherFiles.value = [];
+  reverseDialogVisible.value = false;
+  reverseTargetDisbursement.value = null;
+  reverseForm.reason = "";
+  reverseForm.confirmationPassword = "";
+  reverseForm.idempotencyKey = "";
+  writeOffModalVisible.value = false;
+  writeOffTarget.value = null;
+  abandonDialogVisible.value = false;
+  abandonReason.value = "";
+}
+
 watch(recordId, () => {
+  resetTransientState();
   void load();
 });
 
@@ -789,6 +836,7 @@ onMounted(load);
       </t-card>
 
       <OutboundLoanApprovalPanel
+        :key="detail.id"
         business-type="outbound_loan"
         :business-id="detail.id"
         :approval-instance-id="detail.approvalInstanceId"

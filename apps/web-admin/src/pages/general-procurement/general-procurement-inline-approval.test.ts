@@ -1,5 +1,5 @@
 import { createPinia, setActivePinia } from "pinia";
-import { createSSRApp, defineComponent, effectScope, h, nextTick, type Component, type Slots } from "vue";
+import { createSSRApp, defineComponent, effectScope, h, nextTick, reactive, type Component, type Slots } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProcurementDetail } from "../../api/general-procurement.api";
@@ -7,6 +7,11 @@ import type { ProcurementDetail } from "../../api/general-procurement.api";
 const runtime = vi.hoisted(() => ({
   fetchProcurementDetail: vi.fn(),
   reviewProcurement: vi.fn(),
+  notifyActionCompleted: vi.fn().mockResolvedValue(undefined),
+  handleActionErrorAndCheckStolen: vi.fn().mockResolvedValue({
+    handledAsStolen: false,
+    errorMessage: "操作未完成，请核对后重试"
+  }),
   routerPush: vi.fn(),
   routerReplace: vi.fn(),
   routeParams: { procurementId: "gp-inline-1" }
@@ -25,10 +30,17 @@ vi.mock("vue-router", async (importOriginal) => {
   const original = await importOriginal<typeof import("vue-router")>();
   return {
     ...original,
-    useRoute: () => ({ params: runtime.routeParams }),
+    useRoute: () => ({ params: runtime.routeParams, fullPath: `/综合采购申请/${runtime.routeParams.procurementId}` }),
     useRouter: () => ({ push: runtime.routerPush, replace: runtime.routerReplace })
   };
 });
+
+vi.mock("../../stores/continuous-approval.store", () => ({
+  useContinuousApprovalStore: () => ({
+    notifyActionCompleted: runtime.notifyActionCompleted,
+    handleActionErrorAndCheckStolen: runtime.handleActionErrorAndCheckStolen
+  })
+}));
 
 vi.mock("../../api/general-procurement.api", async (importOriginal) => {
   const original = await importOriginal<typeof import("../../api/general-procurement.api")>();
@@ -47,6 +59,8 @@ vi.mock("../../lib/feedback-toast", () => ({
 }));
 
 import GeneralProcurementDetailPage from "./GeneralProcurementDetailPage.vue";
+
+runtime.routeParams = reactive(runtime.routeParams);
 
 function makeV2ReviewableDetail(overrides: Partial<ProcurementDetail> = {}): ProcurementDetail {
   return {
@@ -168,6 +182,13 @@ describe("GeneralProcurementDetailPage 页内直批 (JgInlineApprovalPanel)", ()
     runtime.reviewProcurement.mockReset();
     runtime.routerPush.mockReset();
     runtime.routerReplace.mockReset();
+    runtime.notifyActionCompleted.mockReset();
+    runtime.notifyActionCompleted.mockResolvedValue(undefined);
+    runtime.handleActionErrorAndCheckStolen.mockReset();
+    runtime.handleActionErrorAndCheckStolen.mockResolvedValue({
+      handledAsStolen: false,
+      errorMessage: "操作未完成，请核对后重试"
+    });
     runtime.routeParams.procurementId = "gp-inline-1";
   });
 
@@ -229,7 +250,19 @@ describe("GeneralProcurementDetailPage 页内直批 (JgInlineApprovalPanel)", ()
       decision: "approve",
       comment: "同意采购"
     });
-    expect(setupResult.continuousApprovalSignal.value).toBe(1);
+    expect(runtime.fetchProcurementDetail).toHaveBeenCalledWith("gp-inline-1");
+    expect(runtime.notifyActionCompleted).toHaveBeenCalledTimes(1);
+    expect(runtime.notifyActionCompleted).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "approve",
+        businessType: "general_procurement",
+        businessId: "gp-inline-1"
+      }),
+      expect.any(Object)
+    );
+    expect(runtime.fetchProcurementDetail.mock.invocationCallOrder[0]).toBeLessThan(
+      runtime.notifyActionCompleted.mock.invocationCallOrder[0]!
+    );
     expect(setupResult.reviewError.value).toBe("");
     expect(setupResult.error.value).toBe("");
     expect(setupResult.dialogError.value).toBe("");
@@ -294,7 +327,71 @@ describe("GeneralProcurementDetailPage 页内直批 (JgInlineApprovalPanel)", ()
       selfReviewReason: "本人兼任项目经理复核",
       confirmationPassword: "Password123!"
     });
-    expect(setupResult.continuousApprovalSignal.value).toBe(1);
+    expect(runtime.notifyActionCompleted).toHaveBeenCalledTimes(1);
+    expect(runtime.notifyActionCompleted).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "return",
+        businessType: "general_procurement",
+        businessId: "gp-inline-1"
+      }),
+      expect.any(Object)
+    );
+    scope.stop();
+  });
+
+  it("P0 回归：路由 procurementId 切换时自动重载新单并清空审批表单、报错与弹窗态", async () => {
+    const first = makeV2ReviewableDetail({ id: "gp-inline-1", code: "ZCG-2026-0001" });
+    const second = makeV2ReviewableDetail({ id: "gp-inline-2", code: "ZCG-2026-0002" });
+    runtime.fetchProcurementDetail.mockResolvedValueOnce(second);
+
+    const pageComponent = GeneralProcurementDetailPage as Component & {
+      setup?: NonNullable<typeof GeneralProcurementDetailPage.setup>;
+    };
+    const scope = effectScope();
+    const setupResult = scope.run(() =>
+      pageComponent.setup!(
+        {},
+        { attrs: {}, slots: {}, emit: () => undefined, expose: () => undefined }
+      )
+    ) as unknown as {
+      detail: { value: ProcurementDetail | undefined };
+      review: { value: { comment: string; selfReviewReason: string; confirmationPassword: string } };
+      reviewError: { value: string };
+      error: { value: string };
+      dialogError: { value: string };
+      archiveVisible: { value: boolean };
+      withdrawVisible: { value: boolean };
+    };
+
+    setupResult.detail.value = first;
+    setupResult.review.value = {
+      comment: "上一单残留意见",
+      selfReviewReason: "上一单自审原因",
+      confirmationPassword: "OldPassword!"
+    };
+    setupResult.reviewError.value = "上一单报错";
+    setupResult.error.value = "旧错误";
+    setupResult.dialogError.value = "旧弹窗错误";
+    setupResult.archiveVisible.value = true;
+    setupResult.withdrawVisible.value = true;
+
+    runtime.routeParams.procurementId = "gp-inline-2";
+    await nextTick();
+    await Promise.resolve();
+    await nextTick();
+
+    expect(runtime.fetchProcurementDetail).toHaveBeenCalledWith("gp-inline-2");
+    expect(setupResult.detail.value?.id).toBe("gp-inline-2");
+    expect(setupResult.review.value).toEqual({
+      comment: "",
+      selfReviewReason: "",
+      confirmationPassword: ""
+    });
+    expect(setupResult.reviewError.value).toBe("");
+    expect(setupResult.error.value).toBe("");
+    expect(setupResult.dialogError.value).toBe("");
+    expect(setupResult.archiveVisible.value).toBe(false);
+    expect(setupResult.withdrawVisible.value).toBe(false);
     scope.stop();
   });
 });

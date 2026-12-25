@@ -39,7 +39,7 @@
           v-if="settlementDetail"
           business-type="settlement"
           :business-id="settlementDetail.settlementId || settlementDetail.id"
-          :refresh-key="`${settlementDetail.settlementId || settlementDetail.id}:${settlementDetail.lifecycleUpdatedAt ?? ''}:${settlementDetailHeaderView.status}:${settlementDetail.approvalTimeline.length ?? 0}:${continuousApprovalSignal}`"
+          :refresh-key="`${settlementDetail.settlementId || settlementDetail.id}:${settlementDetail.lifecycleUpdatedAt ?? ''}:${settlementDetailHeaderView.status}:${settlementDetail.approvalTimeline.length ?? 0}:${progressRefreshCounter}`"
           @availability-change="headerApprovalDocAvailable = $event.available"
         />
         <t-button
@@ -79,11 +79,10 @@
     />
 
     <template v-if="settlementDetail">
-      <JgContinuousApprovalBar :completed-signal="continuousApprovalSignal" />
       <JgApprovalRiskSummaryCard
         business-type="settlement"
         :business-id="settlementDetail.settlementId || settlementDetail.id"
-        :refresh-key="`${settlementDetailHeaderView.status}:${continuousApprovalSignal}`"
+        :refresh-key="`${settlementDetailHeaderView.status}:${progressRefreshCounter}`"
       />
       <DutySmsStatusPanel
         v-if="settlementDetail.settlementId && canConfirmSettlementArchive && isSettlementActionEnabled('confirm_archive')"
@@ -94,7 +93,7 @@
       <ApprovalRejectionBanner
         business-type="settlement"
         :business-id="settlementDetail.settlementId || settlementDetail.id"
-        :refresh-key="`${settlementDetail.settlementId || settlementDetail.id}:${settlementDetail.lifecycleUpdatedAt}:${settlementDetailHeaderView.status}:${settlementDetail.approvalTimeline.length}:${continuousApprovalSignal}`"
+        :refresh-key="`${settlementDetail.settlementId || settlementDetail.id}:${settlementDetail.lifecycleUpdatedAt}:${settlementDetailHeaderView.status}:${settlementDetail.approvalTimeline.length}:${progressRefreshCounter}`"
       />
       <nav
         class="detail-navigation"
@@ -550,7 +549,7 @@
       <ApprovalProgressPanel
         business-type="settlement"
         :business-id="settlementDetail.settlementId || settlementDetail.id"
-        :refresh-key="`${settlementDetail.settlementId || settlementDetail.id}:${settlementDetail.lifecycleUpdatedAt ?? ''}:${settlementDetailHeaderView.status}:${settlementDetail.approvalTimeline.length ?? 0}:${continuousApprovalSignal}`"
+        :refresh-key="`${settlementDetail.settlementId || settlementDetail.id}:${settlementDetail.lifecycleUpdatedAt ?? ''}:${settlementDetailHeaderView.status}:${settlementDetail.approvalTimeline.length ?? 0}:${progressRefreshCounter}`"
         :fallback-to-viewable="true"
         @loaded="latestApprovalFlow = $event"
       />
@@ -558,7 +557,7 @@
         v-if="showSettlementArchiveProgress"
         business-type="settlement_archive"
         :business-id="settlementDetail.settlementId || settlementDetail.id"
-        :refresh-key="`${settlementDetail.settlementId || settlementDetail.id}:archive:${settlementDetail.lifecycleUpdatedAt ?? ''}:${settlementDetailHeaderView.status}:${continuousApprovalSignal}`"
+        :refresh-key="`${settlementDetail.settlementId || settlementDetail.id}:archive:${settlementDetail.lifecycleUpdatedAt ?? ''}:${settlementDetailHeaderView.status}:${progressRefreshCounter}`"
         :fallback-to-viewable="true"
       />
     </template>
@@ -605,7 +604,10 @@ import JgBusinessHelp from "../../components/JgBusinessHelp.vue";
 import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
 import JgApprovalDetailShell from "../../components/JgApprovalDetailShell.vue";
 import JgApprovalRiskSummaryCard from "../../components/JgApprovalRiskSummaryCard.vue";
-import JgContinuousApprovalBar from "../../components/JgContinuousApprovalBar.vue";
+import {
+  useContinuousApprovalStore,
+  type ContinuousApprovalCompletionContext
+} from "../../stores/continuous-approval.store";
 import { formatContractVersionLabel } from "../contracts/contract-labels";
 import { formatCentsBigIntYuan, sumDisplayAmounts } from "../../lib/ledger-totals";
 import type { UploadFile } from "tdesign-vue-next";
@@ -690,10 +692,50 @@ interface SensitiveActionState {
 }
 
 const route = useRoute();
-const continuousApprovalSignal = ref(0);
+const progressRefreshCounter = ref(0);
 const latestApprovalFlow = ref<ApprovalProgress | null>(null);
 const router = useRouter();
 const auth = useAuthStore();
+
+function getContinuousApprovalStoreSafe() {
+  try {
+    return useContinuousApprovalStore();
+  } catch {
+    return null;
+  }
+}
+
+async function notifySettlementContinuousApprovalCompleted(
+  context: ContinuousApprovalCompletionContext
+) {
+  const store = getContinuousApprovalStoreSafe();
+  if (!store) return;
+  await store.notifyActionCompleted(
+    {
+      businessType: "settlement",
+      businessId: settlementDetail.value?.settlementId || settlementDetail.value?.id || routeSettlementId(),
+      routeFullPath: route.fullPath,
+      ...context
+    },
+    { userId: auth.user?.id }
+  );
+}
+
+async function checkSettlementActionStolenError(
+  error: unknown,
+  context: ContinuousApprovalCompletionContext
+) {
+  const store = getContinuousApprovalStoreSafe();
+  if (!store) {
+    return { handledAsStolen: false, errorMessage: formatUnknownApiError(error, "操作失败") };
+  }
+  return store.handleActionErrorAndCheckStolen(error, {
+    businessType: "settlement",
+    businessId: settlementDetail.value?.settlementId || settlementDetail.value?.id || routeSettlementId(),
+    routeFullPath: route.fullPath,
+    ...context
+  });
+}
 const settlementDetail = ref<SettlementDetailWithEnhancedFields | null>(null);
 const detailLoading = ref(false);
 const settlementDetailLoadError = ref("");
@@ -1218,7 +1260,11 @@ function openSensitiveAction(
   });
 }
 
-async function runArchiveAction(key: string, action: () => Promise<unknown>) {
+async function runArchiveAction(
+  key: string,
+  action: () => Promise<unknown>,
+  options: { checkStolenContext?: ContinuousApprovalCompletionContext } = {}
+): Promise<{ succeeded: boolean; handledAsStolen: boolean }> {
   archiveActionBusy.value = key;
   archiveActionMessage.value = "";
   try {
@@ -1226,12 +1272,20 @@ async function runArchiveAction(key: string, action: () => Promise<unknown>) {
     await reloadSettlementDetail();
     archiveActionMessageTone.value = "success";
     archiveActionMessage.value = "操作已提交，结算详情已刷新。";
-    return true;
+    return { succeeded: true, handledAsStolen: false };
   } catch (error) {
+    if (options.checkStolenContext) {
+      const stolenCheck = await checkSettlementActionStolenError(error, options.checkStolenContext);
+      if (stolenCheck.handledAsStolen) {
+        archiveActionMessageTone.value = "success";
+        archiveActionMessage.value = stolenCheck.errorMessage;
+        return { succeeded: false, handledAsStolen: true };
+      }
+    }
     archiveActionMessageTone.value = "danger";
     const reason = formatUnknownApiError(error, "操作失败");
     archiveActionMessage.value = `操作未完成：${reason}。已保留当前输入，请核对后重试。`;
-    return false;
+    return { succeeded: false, handledAsStolen: false };
   } finally {
     archiveActionBusy.value = "";
   }
@@ -1433,19 +1487,31 @@ async function requestGovernedSettlementFileDownload(fileId: string) {
 
 async function executeSensitiveAction(values: { reason: string; password: string }) {
   sensitiveAction.error = "";
-  let succeeded = false;
+  const actionKind = sensitiveAction.kind;
+  let result: { succeeded: boolean; handledAsStolen: boolean } = {
+    succeeded: false,
+    handledAsStolen: false
+  };
   try {
-    switch (sensitiveAction.kind) {
+    switch (actionKind) {
       case "archiveConfirm":
-        succeeded = await runArchiveAction("confirm", () =>
-          confirmSettlementArchiveWithCapability(currentSettlementId(), {
-            archiveFileId: requiredText(settlementArchiveForm.archiveFileId, "归档文件"),
-            confirmationPassword: values.password
-          })
+        result = await runArchiveAction(
+          "confirm",
+          () =>
+            confirmSettlementArchiveWithCapability(currentSettlementId(), {
+              archiveFileId: requiredText(settlementArchiveForm.archiveFileId, "归档文件"),
+              confirmationPassword: values.password
+            }),
+          {
+            checkStolenContext: {
+              action: "confirm_archive",
+              businessType: "settlement"
+            }
+          }
         );
         break;
       case "generationRegeneration":
-        succeeded = await runArchiveAction("regeneration", () =>
+        result = await runArchiveAction("regeneration", () =>
           regenerateSettlementSignedDocumentWithCapability(currentSettlementId(), {
             confirmPureRenderingIssue: true,
             reason: values.reason,
@@ -1460,10 +1526,24 @@ async function executeSensitiveAction(values: { reason: string; password: string
     setActionError(error, "操作未完成，请刷新后重试。");
   }
 
-  if (succeeded) {
+  if (result.handledAsStolen) {
     sensitiveAction.visible = false;
     sensitiveAction.kind = null;
-    continuousApprovalSignal.value += 1;
+    progressRefreshCounter.value += 1;
+    return;
+  }
+
+  if (result.succeeded) {
+    sensitiveAction.visible = false;
+    sensitiveAction.kind = null;
+    progressRefreshCounter.value += 1;
+    // 仅业务归档确认完成后上报连审；generationRegeneration 属于渲染修复重生成，不得误触发连审完成
+    if (actionKind === "archiveConfirm") {
+      await notifySettlementContinuousApprovalCompleted({
+        action: "confirm_archive",
+        businessType: "settlement"
+      });
+    }
     return;
   }
   sensitiveAction.error = archiveActionMessage.value || "操作未完成，请核对信息后重试。";
@@ -1551,8 +1631,8 @@ onBeforeUnmount(() => {
 
   .detail-cockpit__aside {
     position: sticky;
-    top: 76px;
-    max-height: calc(100dvh - 96px);
+    top: calc(76px + var(--jg-layout-continuous-bar-offset, 0px));
+    max-height: calc(100dvh - 96px - var(--jg-layout-continuous-bar-offset, 0px));
     overflow-y: auto;
     overscroll-behavior: contain;
   }

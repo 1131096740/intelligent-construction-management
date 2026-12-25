@@ -217,7 +217,6 @@
     />
 
     <template v-if="contractDetail">
-      <JgContinuousApprovalBar :completed-signal="continuousApprovalSignal" />
       <JgApprovalRiskSummaryCard
         v-if="!isContractFundsSummaryRestricted"
         business-type="contract"
@@ -316,12 +315,17 @@
               :version-id="contractDetail.contractVersionId"
               :disabled="detailLoading"
               :open-requested="route.query.signedChange === '1'"
+              @reviewed="onContractSubcomponentReviewed('contract_signed_change', $event.changeId, $event.decision)"
             />
-            <EffectiveContractTaxFacts :version-id="contractDetail.contractVersionId" />
+            <EffectiveContractTaxFacts
+              :version-id="contractDetail.contractVersionId"
+              @reviewed="onContractSubcomponentReviewed('contract_tax_fact_revision', $event.revisionId, $event.decision)"
+            />
           </div>
           <ContractWorkCompletionSection
             :key="contractDetail.contractVersionId"
             :version-id="contractDetail.contractVersionId"
+            @reviewed="onContractSubcomponentReviewed('contract_work_completion', $event.entryId, $event.decision)"
           />
         </section>
       </section>
@@ -978,7 +982,10 @@ import JgActionButton from "../../components/JgActionButton.vue";
 import JgApprovalDetailShell from "../../components/JgApprovalDetailShell.vue";
 import JgApprovalRiskSummaryCard from "../../components/JgApprovalRiskSummaryCard.vue";
 import JgContractDiffView from "../../components/JgContractDiffView.vue";
-import JgContinuousApprovalBar from "../../components/JgContinuousApprovalBar.vue";
+import {
+  useContinuousApprovalStore,
+  type ContinuousApprovalCompletionContext
+} from "../../stores/continuous-approval.store";
 import JgInlineApprovalPanel, {
   type JgInlineApprovalActionPayload
 } from "../../components/JgInlineApprovalPanel.vue";
@@ -1334,7 +1341,45 @@ interface ContractWithdrawalDialogContext
 }
 
 const route = useRoute();
-const continuousApprovalSignal = ref(0);
+function getContinuousApprovalStoreSafe() {
+  try {
+    return useContinuousApprovalStore();
+  } catch {
+    return null;
+  }
+}
+
+async function notifyContractContinuousApprovalCompleted(
+  context: ContinuousApprovalCompletionContext
+) {
+  const store = getContinuousApprovalStoreSafe();
+  if (!store) return;
+  await store.notifyActionCompleted(
+    {
+      businessType: "contract_version",
+      businessId: contractDetail.value?.contractVersionId || routeContractId(),
+      routeFullPath: route.fullPath,
+      ...context
+    },
+    { userId: auth.user?.id }
+  );
+}
+
+async function checkContractActionStolenError(
+  error: unknown,
+  context: ContinuousApprovalCompletionContext
+) {
+  const store = getContinuousApprovalStoreSafe();
+  if (!store) {
+    return { handledAsStolen: false, errorMessage: formatUnknownApiError(error, "未知错误") };
+  }
+  return store.handleActionErrorAndCheckStolen(error, {
+    businessType: "contract_version",
+    businessId: contractDetail.value?.contractVersionId || routeContractId(),
+    routeFullPath: route.fullPath,
+    ...context
+  });
+}
 const latestApprovalFlow = ref<ApprovalProgress | null>(null);
 const router = useRouter();
 const auth = useAuthStore();
@@ -1474,10 +1519,15 @@ const v2ConfirmedRefreshWarning = computed(() => {
     : receipt.kind === "seal" ? "盖章完成结果已核对，合同详情暂未刷新，请重试读取。"
       : "已核对原盖章任务由其他人员完成，合同详情暂未刷新，请重试读取。";
 });
-function onV2SigningCompleted(completion: ContractSigningCompletion) {
+async function onV2SigningCompleted(completion: ContractSigningCompletion) {
   if (completion.actor !== auth.user?.id || completion.versionId !== contractDetail.value?.contractVersionId) return;
   v2ConfirmedReceipt.value = { ...completion, routeContractId: routeContractId() };
-  void reloadContractDetail();
+  await reloadContractDetail();
+  await notifyContractContinuousApprovalCompleted({
+    action: completion.kind,
+    businessType: "contract_version",
+    businessId: completion.versionId
+  });
 }
 watch(() => [auth.user?.id, route.params.contractId, route.query.versionId], () => { v2ConfirmedReceipt.value = null; });
 watch(() => contractDetail.value?.contractVersionId, versionId => {
@@ -1494,8 +1544,27 @@ const showDualV2SignedArchiveSection = computed(() => {
 const showDirectV2SignedArchiveSection = computed(() =>
   Boolean(contractDetail.value?.v2Lifecycle) && !showDualV2SignedArchiveSection.value
 );
-function onV2DualArchiveCompleted() {
-  void reloadContractDetail();
+async function onV2DualArchiveCompleted() {
+  const versionId = contractDetail.value?.contractVersionId || routeContractId();
+  await reloadContractDetail();
+  await notifyContractContinuousApprovalCompleted({
+    action: "v2_dual_archive",
+    businessType: "contract_version",
+    businessId: versionId
+  });
+}
+
+async function onContractSubcomponentReviewed(
+  businessType: string,
+  businessId: string,
+  action: string
+) {
+  await reloadContractDetail();
+  await notifyContractContinuousApprovalCompleted({
+    action,
+    businessType,
+    businessId
+  });
 }
 async function onDownloadV2PendingArchiveFile(fileId: string) {
   try {
@@ -2521,8 +2590,11 @@ function clearContractActionTransientState() {
   contractWithdrawalDialogContext = null;
   contractWithdrawalInFlight = null;
   contractWithdrawalResultUnknown = false;
+  contractArchiveForm.approvalComment = "";
+  contractArchiveForm.selfReviewReason = "";
   contractArchiveForm.ownerContractRiskConfirmed = false;
   contractArchiveForm.selfReviewPassword = "";
+  contractArchiveUploadFiles.value = [];
   signingMaterialChangeDialogContext.value = null;
   signingMaterialChangeDialogVisible.value = false;
   signingMaterialChangeDialogError.value = "";
@@ -3107,16 +3179,35 @@ async function confirmContractArchiveAction(values: { password: string }) {
   const key = "confirm";
   beginContractLifecycleAction(key);
   try {
+    const versionId = sensitiveAction.targetContractVersionId;
     await confirmContractArchiveWithCapability(
       routeContractId(),
-      sensitiveAction.targetContractVersionId,
+      versionId,
       {
         archiveFileId: requiredText(contractArchiveForm.archiveFileId, "归档文件"),
         confirmationPassword: values.password
       }
     );
-    return finishSensitiveContractAction(await completeContractLifecycleAction());
+    const completed = finishSensitiveContractAction(await completeContractLifecycleAction());
+    if (completed) {
+      await notifyContractContinuousApprovalCompleted({
+        action: "confirm_archive",
+        businessType: "contract_version",
+        businessId: versionId
+      });
+    }
+    return completed;
   } catch (error) {
+    const stolenCheck = await checkContractActionStolenError(error, {
+      action: "confirm_archive",
+      businessType: "contract_version",
+      businessId: sensitiveAction.targetContractVersionId
+    });
+    if (stolenCheck.handledAsStolen) {
+      archiveActionMessageTone.value = "success";
+      archiveActionMessage.value = stolenCheck.errorMessage;
+      return finishSensitiveContractAction(true);
+    }
     return finishSensitiveContractAction(failContractLifecycleAction(error));
   } finally {
     finishContractLifecycleAction(key);
@@ -3196,22 +3287,41 @@ async function confirmFinalContractReturn(values: { reason: string }) {
   const key = "finalReturn";
   beginContractLifecycleAction(key);
   try {
+    const versionId = sensitiveAction.targetContractVersionId;
     if (!isCurrentSensitiveContractTarget(
-      sensitiveAction.targetContractVersionId,
+      versionId,
       sensitiveAction.targetRouteContractId
     )) {
       throw new Error("合同已切换，已停止退回补正");
     }
     await returnContractFinalFileWithCapability(
       routeContractId(),
-      sensitiveAction.targetContractVersionId,
+      versionId,
       {
         formalFileId: requiredText(sensitiveAction.targetFormalFileId, "双方最终版"),
         reason: requiredText(values.reason, "补正原因")
       }
     );
-    return finishSensitiveContractAction(await completeContractLifecycleAction());
+    const completed = finishSensitiveContractAction(await completeContractLifecycleAction());
+    if (completed) {
+      await notifyContractContinuousApprovalCompleted({
+        action: "return_final_contract",
+        businessType: "contract_version",
+        businessId: versionId
+      });
+    }
+    return completed;
   } catch (error) {
+    const stolenCheck = await checkContractActionStolenError(error, {
+      action: "return_final_contract",
+      businessType: "contract_version",
+      businessId: sensitiveAction.targetContractVersionId
+    });
+    if (stolenCheck.handledAsStolen) {
+      archiveActionMessageTone.value = "success";
+      archiveActionMessage.value = stolenCheck.errorMessage;
+      return finishSensitiveContractAction(true);
+    }
     return finishSensitiveContractAction(failContractLifecycleAction(error));
   } finally {
     finishContractLifecycleAction(key);
@@ -3222,22 +3332,41 @@ async function confirmFinalContractConfirmation() {
   const key = "finalConfirm";
   beginContractLifecycleAction(key);
   try {
+    const versionId = sensitiveAction.targetContractVersionId;
     if (!isCurrentSensitiveContractTarget(
-      sensitiveAction.targetContractVersionId,
+      versionId,
       sensitiveAction.targetRouteContractId
     )) {
       throw new Error("合同已切换，已停止归档确认");
     }
     await confirmContractFinalFileWithCapability(
       routeContractId(),
-      sensitiveAction.targetContractVersionId,
+      versionId,
       {
         formalFileId: requiredText(sensitiveAction.targetFormalFileId, "双方最终版"),
         ...finalDeclarationPayload(finalArchiveConfirmations.value)
       }
     );
-    return finishSensitiveContractAction(await completeContractLifecycleAction());
+    const completed = finishSensitiveContractAction(await completeContractLifecycleAction());
+    if (completed) {
+      await notifyContractContinuousApprovalCompleted({
+        action: "confirm_final_contract",
+        businessType: "contract_version",
+        businessId: versionId
+      });
+    }
+    return completed;
   } catch (error) {
+    const stolenCheck = await checkContractActionStolenError(error, {
+      action: "confirm_final_contract",
+      businessType: "contract_version",
+      businessId: sensitiveAction.targetContractVersionId
+    });
+    if (stolenCheck.handledAsStolen) {
+      archiveActionMessageTone.value = "success";
+      archiveActionMessage.value = stolenCheck.errorMessage;
+      return finishSensitiveContractAction(true);
+    }
     return finishSensitiveContractAction(failContractLifecycleAction(error));
   } finally {
     finishContractLifecycleAction(key);
@@ -3252,8 +3381,25 @@ async function confirmContractTransfer() {
     const contractVersionId = currentContractVersionId();
     const toUserId = requiredText(contractArchiveForm.assignmentUserId, "目标处理人");
     await transferContractApprovalWithCapability(contractId, contractVersionId, { toUserId });
-    return finishSensitiveContractAction(await completeContractLifecycleAction());
+    const completed = finishSensitiveContractAction(await completeContractLifecycleAction());
+    if (completed) {
+      await notifyContractContinuousApprovalCompleted({
+        action: "transfer",
+        businessType: "contract_version",
+        businessId: contractVersionId
+      });
+    }
+    return completed;
   } catch (error) {
+    const stolenCheck = await checkContractActionStolenError(error, {
+      action: "transfer",
+      businessType: "contract_version"
+    });
+    if (stolenCheck.handledAsStolen) {
+      archiveActionMessageTone.value = "success";
+      archiveActionMessage.value = stolenCheck.errorMessage;
+      return finishSensitiveContractAction(true);
+    }
     return finishSensitiveContractAction(failContractLifecycleAction(error));
   } finally {
     finishContractLifecycleAction(key);
@@ -3268,8 +3414,25 @@ async function confirmContractDelegate() {
     const contractVersionId = currentContractVersionId();
     const toUserId = requiredText(contractArchiveForm.assignmentUserId, "目标处理人");
     await delegateContractApprovalWithCapability(contractId, contractVersionId, { toUserId });
-    return finishSensitiveContractAction(await completeContractLifecycleAction());
+    const completed = finishSensitiveContractAction(await completeContractLifecycleAction());
+    if (completed) {
+      await notifyContractContinuousApprovalCompleted({
+        action: "delegate",
+        businessType: "contract_version",
+        businessId: contractVersionId
+      });
+    }
+    return completed;
   } catch (error) {
+    const stolenCheck = await checkContractActionStolenError(error, {
+      action: "delegate",
+      businessType: "contract_version"
+    });
+    if (stolenCheck.handledAsStolen) {
+      archiveActionMessageTone.value = "success";
+      archiveActionMessage.value = stolenCheck.errorMessage;
+      return finishSensitiveContractAction(true);
+    }
     return finishSensitiveContractAction(failContractLifecycleAction(error));
   } finally {
     finishContractLifecycleAction(key);
@@ -3584,7 +3747,11 @@ async function completeContractReview(
   contractArchiveForm.ownerContractRiskConfirmed = false;
   confirmedOwnerContractRiskSnapshot = null;
   contractReviewInlineError.value = "";
-  continuousApprovalSignal.value += 1;
+  await notifyContractContinuousApprovalCompleted({
+    action: context.decision,
+    businessType: "contract_version",
+    businessId: context.contractVersionId || contractDetail.value?.contractVersionId || routeContractId()
+  });
 }
 
 function staleContractReview(context: ContractApprovalReviewActionContext) {
@@ -3609,9 +3776,20 @@ async function failContractReview(
       ? "审批提交结果暂时无法确认，系统已续读权威详情；请人工核对当前进度，不要重复提交。"
       : "审批提交结果暂时无法确认，权威详情也未能刷新；请重新进入合同详情核对，不要重复提交。";
   } else {
+    const stolenCheck = await checkContractActionStolenError(error, {
+      action: context.decision,
+      businessType: "contract_version",
+      businessId: context.contractVersionId || contractDetail.value?.contractVersionId || routeContractId()
+    });
+    if (!ownsContractReviewSubmission(context)) return;
+    if (stolenCheck.handledAsStolen) {
+      archiveActionMessageTone.value = "success";
+      archiveActionMessage.value = stolenCheck.errorMessage;
+      contractReviewInlineError.value = "";
+      return;
+    }
     archiveActionMessageTone.value = "danger";
-    const message = formatUnknownApiError(error, "未知错误");
-    archiveActionMessage.value = `合同审批未完成：${message}`;
+    archiveActionMessage.value = `合同审批未完成：${stolenCheck.errorMessage}`;
   }
   contractReviewInlineError.value = archiveActionMessage.value;
 }
@@ -3896,6 +4074,17 @@ useUnsavedChangesGuard({
       finalArchiveConfirmations.value.length
     )
   ),
+  discardChanges: () => {
+    contractArchiveForm.approvalComment = "";
+    contractArchiveForm.selfReviewReason = "";
+    contractArchiveForm.selfReviewPassword = "";
+    contractArchiveForm.ownerContractRiskConfirmed = false;
+    confirmedOwnerContractRiskSnapshot = null;
+    contractArchiveUploadFiles.value = [];
+    contractFinalUploadFiles.value = [];
+    finalUploadConfirmations.value = [];
+    finalArchiveConfirmations.value = [];
+  },
   message: "当前合同审批或归档表单有尚未提交的内容，离开后已填写的信息将丢失，确定要离开吗？"
 });
 </script>
@@ -3998,8 +4187,8 @@ useUnsavedChangesGuard({
 
   .detail-cockpit__aside {
     position: sticky;
-    top: 76px;
-    max-height: calc(100dvh - 96px);
+    top: calc(76px + var(--jg-layout-continuous-bar-offset, 0px));
+    max-height: calc(100dvh - 96px - var(--jg-layout-continuous-bar-offset, 0px));
     overflow-y: auto;
     overscroll-behavior: contain;
   }

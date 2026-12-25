@@ -47,7 +47,11 @@ async function ensureOk(response: Response, fallback: string): Promise<void> {
   );
 }
 
-async function readJson<T>(path: string, headers?: Record<string, string>, options?: Pick<ApiFetchInit, "retryUnauthorized" | "responseIsCurrent">): Promise<T> {
+async function readJson<T>(
+  path: string,
+  headers?: Record<string, string>,
+  options?: Pick<ApiFetchInit, "retryUnauthorized" | "responseIsCurrent" | "cache">
+): Promise<T> {
   const response = await apiFetch(path, headers || options ? { headers, ...options } : undefined);
   await ensureOk(response, "读取失败");
   return response.json() as Promise<T>;
@@ -57,20 +61,26 @@ export function fetchWorkbenchSummary() {
   return readJson<WorkbenchSummaryReadModel>("/me/workbench-summary");
 }
 
-const inFlightWorkItems = new Map<string, Promise<WorkItemsReadModel>>();
+export interface FetchWorkItemsOptions {
+  noticeOffset?: number;
+  fresh?: boolean;
+}
 
-export function fetchWorkItems(noticeOffset?: number) {
-  const key = noticeOffset === undefined ? "full" : `notice:${noticeOffset}`;
-  const existing = inFlightWorkItems.get(key);
-  if (existing) return existing;
-  const request = readJson<WorkItemsReadModel>(
-    "/me/work-items",
-    noticeOffset === undefined ? undefined : { "x-work-item-notices": String(noticeOffset) }
-  ).finally(() => {
-    if (inFlightWorkItems.get(key) === request) inFlightWorkItems.delete(key);
-  });
-  inFlightWorkItems.set(key, request);
-  return request;
+export function fetchWorkItems(noticeOffsetOrOptions?: number | FetchWorkItemsOptions) {
+  const options: FetchWorkItemsOptions =
+    typeof noticeOffsetOrOptions === "number"
+      ? { noticeOffset: noticeOffsetOrOptions }
+      : (noticeOffsetOrOptions ?? {});
+  const path = options.fresh ? "/me/work-items?fresh=1" : "/me/work-items";
+  const headers =
+    options.noticeOffset === undefined
+      ? undefined
+      : { "x-work-item-notices": String(options.noticeOffset) };
+  return readJson<WorkItemsReadModel>(
+    path,
+    headers,
+    options.fresh ? { cache: "no-store" } : undefined
+  );
 }
 
 export function fetchWorkItemNoticeKeys(version: string, after?: string) {

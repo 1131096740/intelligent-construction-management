@@ -1,5 +1,9 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { getActivePinia } from "pinia";
+import { routeLocationKey } from "vue-router";
+import { registerApprovalDraftHandler } from "../lib/use-unsaved-changes-guard";
+import { useContinuousApprovalStore } from "../stores/continuous-approval.store";
 import ApprovalSelfReviewFields from "./ApprovalSelfReviewFields.vue";
 import JgActionButton from "./JgActionButton.vue";
 import { buildApprovalSelfReviewPayload } from "./approval-self-review.config";
@@ -48,6 +52,7 @@ const props = withDefaults(
     selfReviewReason?: string;
     confirmationPassword?: string;
     extraValidationError?: string;
+    resetKey?: string | number;
     testId?: string;
   }>(),
   {
@@ -82,6 +87,7 @@ const props = withDefaults(
     selfReviewReason: undefined,
     confirmationPassword: undefined,
     extraValidationError: "",
+    resetKey: undefined,
     testId: "jg-inline-approval-panel"
   }
 );
@@ -103,6 +109,78 @@ const internalConfirmationPassword = ref("");
 const validationError = ref("");
 const rejectConfirmVisible = ref(false);
 const selectedReturnTarget = ref<InlineApprovalReturnTarget>("applicant");
+
+const injectedRoute = inject(routeLocationKey, null);
+
+function reset() {
+  internalComment.value = "";
+  internalSelfReviewReason.value = "";
+  internalConfirmationPassword.value = "";
+  validationError.value = "";
+  rejectConfirmVisible.value = false;
+  selectedReturnTarget.value = "applicant";
+  if (props.comment !== undefined && props.comment !== "") {
+    emit("update:comment", "");
+  }
+  if (props.selfReviewReason !== undefined && props.selfReviewReason !== "") {
+    emit("update:selfReviewReason", "");
+  }
+  if (props.confirmationPassword !== undefined && props.confirmationPassword !== "") {
+    emit("update:confirmationPassword", "");
+  }
+}
+
+watch(
+  () => injectedRoute?.fullPath,
+  (nextPath, prevPath) => {
+    if (nextPath !== prevPath) {
+      reset();
+    }
+  }
+);
+
+watch(
+  () => props.resetKey,
+  (nextKey, prevKey) => {
+    if (nextKey !== prevKey) {
+      reset();
+    }
+  }
+);
+
+const sameRecordNextStepSignal = computed(() =>
+  getActivePinia() ? useContinuousApprovalStore().sameRecordNextStepSignal : 0
+);
+
+watch(sameRecordNextStepSignal, (nextSignal, prevSignal) => {
+  if (nextSignal > 0 && nextSignal !== prevSignal) {
+    reset();
+  }
+});
+
+let unregisterDraftHandler: (() => void) | null = null;
+onMounted(() => {
+  unregisterDraftHandler = registerApprovalDraftHandler({
+    isDirty: () =>
+      Boolean(
+        commentModel.value.trim() ||
+          selfReviewReasonModel.value.trim() ||
+          confirmationPasswordModel.value.trim()
+      ),
+    discard: () => {
+      reset();
+    }
+  });
+});
+
+onBeforeUnmount(() => {
+  unregisterDraftHandler?.();
+  unregisterDraftHandler = null;
+});
+
+defineExpose({
+  reset
+});
 
 const showReturnTargetSelector = computed(
   () => Boolean(props.canReturnToPrevious && (props.showReturn || props.showReject))

@@ -261,18 +261,45 @@ const rawRouterHistory =
   typeof window === "undefined" ? createMemoryHistory() : createWebHistory();
 const routerHistory = createDecodedPathHistory(rawRouterHistory);
 
+let lastNavigationRestoredScroll = false;
+
+export function resetViewportScrollTop(
+  windowRef: Pick<Window, "scrollTo"> | null | undefined =
+    typeof window === "undefined" ? null : window,
+  documentRef: Pick<Document, "querySelector"> | null | undefined =
+    typeof document === "undefined" ? null : document
+): void {
+  try {
+    windowRef?.scrollTo(0, 0);
+  } catch {
+    // Ignore environments where window.scrollTo is unavailable.
+  }
+  try {
+    const mainContent = documentRef?.querySelector<HTMLElement>("#main-content");
+    if (mainContent) {
+      if (typeof mainContent.scrollTo === "function") {
+        mainContent.scrollTo({ top: 0, left: 0 });
+      } else {
+        mainContent.scrollTop = 0;
+        mainContent.scrollLeft = 0;
+      }
+    }
+  } catch {
+    // Ignore scroll errors on detached containers.
+  }
+}
+
 export const router = createRouter({
   history: routerHistory,
   routes: webAdminRoutes,
   scrollBehavior(to, _from, savedPosition) {
-    return resolveRouteScrollPosition(
-      to,
-      savedPosition,
+    const pendingPopPosition =
       browserHistoryScrollRegistry?.consumePendingScrollPosition(
         window.history.state,
         to.fullPath
-      ) ?? null
-    );
+      ) ?? null;
+    lastNavigationRestoredScroll = Boolean(savedPosition || pendingPopPosition);
+    return resolveRouteScrollPosition(to, savedPosition, pendingPopPosition);
   }
 });
 
@@ -603,9 +630,16 @@ router.afterEach((to, from, failure) => {
 
   browserHistoryScrollRegistry?.syncCurrentPosition(window.history.state);
   document.title = buildRouteDocumentTitle(to);
-  // 仅在真实切换路径（而非同页 query 同步）时转移焦点，避免打断搜索/筛选输入
+  // 仅在真实切换路径（而非同页 query 同步）时转移焦点并重置桌面与移动端滚动容器到顶部
   if (shouldFocusMainContentAfterNavigation(to, from, failure)) {
+    const hasHash = Boolean(to.hash && to.hash !== "#");
+    if (!lastNavigationRestoredScroll && !hasHash) {
+      resetViewportScrollTop(window, document);
+    }
+    lastNavigationRestoredScroll = false;
     window.setTimeout(() => focusMainContent(document), 0);
+  } else {
+    lastNavigationRestoredScroll = false;
   }
 });
 

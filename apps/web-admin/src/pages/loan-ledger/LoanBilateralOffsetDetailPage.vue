@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { chinaDateTimeInput, LOAN_LEDGER_READ_ROLE_KEYS } from "@jiangkong/shared-domain";
 import { useAuthStore } from "../../auth/auth.store";
-import { computed, onMounted, reactive, ref } from "vue";
+import { computed, onMounted, reactive, ref, watch } from "vue";
+import { getActivePinia } from "pinia";
 import { useRoute, useRouter } from "vue-router";
+import { useContinuousApprovalStore } from "../../stores/continuous-approval.store";
 import { toastSuccess } from "../../lib/feedback-toast";
 import { formatUnknownApiError } from "../../api/error-message";
 import {
@@ -137,15 +139,43 @@ function formatTime(iso: string | null | undefined): string {
   return iso ? chinaDateTimeInput(new Date(iso)) : "—";
 }
 
+let loadRequestId = 0;
+
+function resetTransientState() {
+  loadError.value = "";
+  actionError.value = "";
+  detail.value = null;
+  confirmDialogVisible.value = false;
+  confirmForm.reviewNote = "";
+  confirmForm.confirmationPassword = "";
+  returnDialogVisible.value = false;
+  returnForm.returnReason = "";
+  withdrawDialogVisible.value = false;
+  withdrawError.value = null;
+  cancelDialogVisible.value = false;
+  cancelForm.cancelReason = "";
+  reverseDialogVisible.value = false;
+  reverseForm.reason = "";
+  reverseForm.confirmationPassword = "";
+  reverseForm.idempotencyKey = "";
+}
+
 async function load() {
+  const requestId = ++loadRequestId;
+  const targetId = recordId.value;
   loading.value = true;
   loadError.value = "";
   try {
-    detail.value = await fetchLoanBilateralOffsetDetail(recordId.value);
+    const loaded = await fetchLoanBilateralOffsetDetail(targetId);
+    if (requestId !== loadRequestId) return;
+    detail.value = loaded;
   } catch (failure) {
+    if (requestId !== loadRequestId) return;
     loadError.value = formatUnknownApiError(failure, "读取双向显式互抵详情失败");
   } finally {
-    loading.value = false;
+    if (requestId === loadRequestId) {
+      loading.value = false;
+    }
   }
 }
 
@@ -238,7 +268,31 @@ async function submitConfirm() {
     });
     confirmDialogVisible.value = false;
     toastSuccess("双向显式互抵已复核生效，双边台账已同步冲抵");
+    if (getActivePinia()) {
+      await useContinuousApprovalStore().notifyActionCompleted(
+        {
+          action: "confirm",
+          businessType: "loan_bilateral_offset",
+          businessId: detail.value.id,
+          routeFullPath: route.fullPath ?? ""
+        },
+        { userId: auth.user?.id }
+      );
+    }
   } catch (failure) {
+    if (getActivePinia()) {
+      const stolen = await useContinuousApprovalStore().handleActionErrorAndCheckStolen(failure, {
+        action: "confirm",
+        businessType: "loan_bilateral_offset",
+        businessId: detail.value?.id,
+        routeFullPath: route.fullPath ?? ""
+      });
+      if (stolen.handledAsStolen) {
+        confirmDialogVisible.value = false;
+        actionError.value = "";
+        return;
+      }
+    }
     actionError.value = formatUnknownApiError(failure, "复核确认失败");
   } finally {
     busy.value = false;
@@ -270,7 +324,31 @@ async function submitReturn() {
     };
     returnDialogVisible.value = false;
     toastSuccess("已退回原制单人修改或放弃");
+    if (getActivePinia()) {
+      await useContinuousApprovalStore().notifyActionCompleted(
+        {
+          action: "return",
+          businessType: "loan_bilateral_offset",
+          businessId: detail.value.id,
+          routeFullPath: route.fullPath ?? ""
+        },
+        { userId: auth.user?.id }
+      );
+    }
   } catch (failure) {
+    if (getActivePinia()) {
+      const stolen = await useContinuousApprovalStore().handleActionErrorAndCheckStolen(failure, {
+        action: "return",
+        businessType: "loan_bilateral_offset",
+        businessId: detail.value?.id,
+        routeFullPath: route.fullPath ?? ""
+      });
+      if (stolen.handledAsStolen) {
+        returnDialogVisible.value = false;
+        actionError.value = "";
+        return;
+      }
+    }
     actionError.value = formatUnknownApiError(failure, "退回失败");
   } finally {
     busy.value = false;
@@ -380,6 +458,15 @@ async function submitReverse() {
     busy.value = false;
   }
 }
+
+watch(
+  () => route.params.id,
+  (nextId, prevId) => {
+    if (nextId === prevId) return;
+    resetTransientState();
+    void load();
+  }
+);
 
 onMounted(load);
 </script>

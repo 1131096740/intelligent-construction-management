@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import BusinessStatusSummary from "../../components/BusinessStatusSummary.vue";
 import { chinaDateOnly, normalizeBusinessAmount, sumBusinessAmounts } from "@jiangkong/shared-domain";
-import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
-import { useRouter } from "vue-router";
+import { computed, inject, onBeforeUnmount, reactive, ref, watch } from "vue";
+import { getActivePinia } from "pinia";
+import { routeLocationKey, useRouter } from "vue-router";
 import {
   fetchPrincipalReturns,
   reversePrincipalReturnPayment,
@@ -25,6 +26,7 @@ import {
   type UserFormDraftSummary
 } from "../../api/user-form-draft.api";
 import { useAuthStore } from "../../auth/auth.store";
+import { useContinuousApprovalStore } from "../../stores/continuous-approval.store";
 import JgFormDraftListPanel from "../../components/JgFormDraftListPanel.vue";
 import {
   canExecuteFundAccount,
@@ -40,8 +42,9 @@ import { formatLedgerMoney } from "./fund-account-ledger.helpers";
 import { readPrincipalReturnCommand, runPrincipalReturnCommand } from "./principal-return-command";
 
 const props = defineProps<{ accounts?: FundAccount[]; accountLoading?: boolean; applicationId?: string; canReturnToPrevious?: boolean }>();
-const emit = defineEmits<{ refreshAccounts: [] }>();
+const emit = defineEmits<{ refreshAccounts: []; approvalCompleted: [payload: { applicationId: string; action: PrincipalReturnAction }] }>();
 const router = useRouter();
+const injectedRoute = inject(routeLocationKey, null);
 const auth = useAuthStore();
 const effectiveRoles = computed(() => resolveEffectiveRoleKeys(auth.user));
 const actorId = computed(() => auth.user?.id ?? "");
@@ -371,6 +374,20 @@ watch(
   { immediate: true, flush: "sync" }
 );
 
+watch(
+  () => props.applicationId,
+  () => {
+    selected.value = null;
+    error.value = "";
+    notice.value = "";
+    form.password = "";
+    recoveryPassword.value = "";
+    reverseTarget.value = null;
+    reverseError.value = "";
+    reverseForm.confirmationPassword = "";
+  }
+);
+
 function open(selection: Selection) {
   if (busy.value || pending.value || !storageReady.value) return;
   error.value = "";
@@ -495,6 +512,29 @@ async function run(command: PrincipalReturnCommand, mode: "new" | "check" | "ret
       selected.value = null;
       notice.value = "原办理结果待核对。请查询回执，或使用原内容继续办理。";
     } else if (result.kind === "rejected") {
+      const isApprovalReviewAction =
+        command.kind === "act" &&
+        (command.input.action === "approve" ||
+          command.input.action === "reject" ||
+          command.input.action === "return_to_previous");
+      if (isApprovalReviewAction && getActivePinia()) {
+        const stolen = await useContinuousApprovalStore().handleActionErrorAndCheckStolen(
+          result.error,
+          {
+            action: command.input.action,
+            businessType: "registered_principal_return",
+            businessId: command.applicationId,
+            routeFullPath: injectedRoute?.fullPath ?? ""
+          }
+        );
+        if (stolen.handledAsStolen) {
+          selected.value = null;
+          error.value = "";
+          notice.value = stolen.errorMessage;
+          void load();
+          return;
+        }
+      }
       error.value = formatUnknownApiError(result.error, "归还办理未提交，请核对原资料");
       void load();
     } else {
@@ -505,7 +545,31 @@ async function run(command: PrincipalReturnCommand, mode: "new" | "check" | "ret
           ? "已核对到归还办理回执"
           : "本机原凭据已由其他页面处理，请查看最新待归还账";
       if (command.kind === "pay") emit("refreshAccounts");
-      void load();
+      const isApprovalReviewAction =
+        command.kind === "act" &&
+        (command.input.action === "approve" ||
+          command.input.action === "reject" ||
+          command.input.action === "return_to_previous");
+      if (isApprovalReviewAction) {
+        await load();
+        emit("approvalCompleted", {
+          applicationId: command.applicationId,
+          action: command.input.action
+        });
+        if (getActivePinia()) {
+          await useContinuousApprovalStore().notifyActionCompleted(
+            {
+              action: command.input.action,
+              businessType: "registered_principal_return",
+              businessId: command.applicationId,
+              routeFullPath: injectedRoute?.fullPath ?? ""
+            },
+            { userId: auth.user?.id }
+          );
+        }
+      } else {
+        void load();
+      }
     }
   } catch (failure) {
     if (isCurrent()) {

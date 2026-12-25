@@ -39,9 +39,17 @@ describe("ApprovalCenterPage 1440px first-screen columns, URL query & quick pres
     expect(source).not.toContain('v-show="!compactRecords || mobileFiltersExpanded"');
   });
 
-  it("hides continuous approval controls and empty quick filter capsules when pending approval count is zero", () => {
+  it("uses a single continuous approval button without toggle switch or row-click queue hijacking", () => {
     expect(source).toContain("showContinuousApprovalControls");
-    expect(source).toContain("pendingApprovalTotal.value > 0");
+    expect(source).toContain("isEligibleForContinuousApproval");
+    expect(source).toContain("开始连续审批（当前筛选");
+    expect(source).toContain("开始连续审批（${actionablePendingRows.value.length}）");
+    expect(source).toContain("continuousApproval.startBatch");
+    expect(source).not.toContain("continuousApprovalMode");
+    expect(source).not.toContain("readContinuousApprovalPreference");
+    expect(source).not.toContain("saveContinuousApprovalPreference");
+    expect(source).not.toContain("handleRowLinkClick");
+    expect(source).not.toContain("<t-switch");
     expect(source).toContain('v-if="!compactRecords && showAnyQuickChips"');
     expect(source).toContain('v-if="compactRecords && showAnyQuickChips"');
     expect(source).toContain('v-if="showOverdueQuickChip"');

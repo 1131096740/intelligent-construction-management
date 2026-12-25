@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { chinaDateTimeInput, LOAN_LEDGER_READ_ROLE_KEYS } from "@jiangkong/shared-domain";
 import { useAuthStore } from "../../auth/auth.store";
-import { computed, onMounted, reactive, ref } from "vue";
+import { computed, onMounted, reactive, ref, watch } from "vue";
+import { getActivePinia } from "pinia";
 import { useRoute, useRouter } from "vue-router";
+import { useContinuousApprovalStore } from "../../stores/continuous-approval.store";
 import { toastSuccess } from "../../lib/feedback-toast";
 import {
   downloadPrivateFileByTicket,
@@ -192,15 +194,48 @@ function parseYuanToCents(raw: string): bigint | null {
   }
 }
 
+let loadRequestId = 0;
+
+function resetTransientState() {
+  loadError.value = "";
+  actionError.value = "";
+  detail.value = null;
+  confirmDialogVisible.value = false;
+  confirmForm.reviewNote = "";
+  confirmForm.selfReviewReason = "";
+  confirmForm.confirmationPassword = "";
+  confirmForm.idempotencyKey = "";
+  for (const key of Object.keys(confirmAllocationInputs)) delete confirmAllocationInputs[key];
+  confirmManualSourceMode.value = false;
+  returnDialogVisible.value = false;
+  returnForm.returnReason = "";
+  returnForm.idempotencyKey = "";
+  reverseDialogVisible.value = false;
+  reverseForm.reason = "";
+  reverseForm.confirmationPassword = "";
+  reverseForm.idempotencyKey = "";
+  withdrawDialogVisible.value = false;
+  withdrawError.value = null;
+  cancelDialogVisible.value = false;
+  cancelForm.cancelReason = "";
+}
+
 async function load() {
+  const requestId = ++loadRequestId;
+  const targetId = recordId.value;
   loading.value = true;
   loadError.value = "";
   try {
-    detail.value = await fetchOfflinePaidBackfillDetail(recordId.value);
+    const loaded = await fetchOfflinePaidBackfillDetail(targetId);
+    if (requestId !== loadRequestId) return;
+    detail.value = loaded;
   } catch (failure) {
+    if (requestId !== loadRequestId) return;
     loadError.value = formatUnknownApiError(failure, "读取线下补录单据详情失败");
   } finally {
-    loading.value = false;
+    if (requestId === loadRequestId) {
+      loading.value = false;
+    }
   }
 }
 
@@ -324,8 +359,34 @@ async function submitConfirm() {
       idempotencyKey: confirmForm.idempotencyKey
     });
     confirmDialogVisible.value = false;
+    confirmForm.confirmationPassword = "";
     toastSuccess("财务主管复核确认完成，单据已正式生效");
+    if (getActivePinia()) {
+      await useContinuousApprovalStore().notifyActionCompleted(
+        {
+          action: "confirm",
+          businessType: "offline_paid_backfill",
+          businessId: detail.value.id,
+          routeFullPath: route.fullPath ?? ""
+        },
+        { userId: auth.user?.id }
+      );
+    }
   } catch (failure) {
+    if (getActivePinia()) {
+      const stolen = await useContinuousApprovalStore().handleActionErrorAndCheckStolen(failure, {
+        action: "confirm",
+        businessType: "offline_paid_backfill",
+        businessId: detail.value?.id,
+        routeFullPath: route.fullPath ?? ""
+      });
+      if (stolen.handledAsStolen) {
+        confirmDialogVisible.value = false;
+        confirmForm.confirmationPassword = "";
+        actionError.value = "";
+        return;
+      }
+    }
     actionError.value = formatUnknownApiError(failure, "复核确认失败");
   } finally {
     busy.value = false;
@@ -351,7 +412,31 @@ async function submitReturn() {
     });
     returnDialogVisible.value = false;
     toastSuccess("已退回制单人修改");
+    if (getActivePinia()) {
+      await useContinuousApprovalStore().notifyActionCompleted(
+        {
+          action: "return",
+          businessType: "offline_paid_backfill",
+          businessId: detail.value.id,
+          routeFullPath: route.fullPath ?? ""
+        },
+        { userId: auth.user?.id }
+      );
+    }
   } catch (failure) {
+    if (getActivePinia()) {
+      const stolen = await useContinuousApprovalStore().handleActionErrorAndCheckStolen(failure, {
+        action: "return",
+        businessType: "offline_paid_backfill",
+        businessId: detail.value?.id,
+        routeFullPath: route.fullPath ?? ""
+      });
+      if (stolen.handledAsStolen) {
+        returnDialogVisible.value = false;
+        actionError.value = "";
+        return;
+      }
+    }
     actionError.value = formatUnknownApiError(failure, "退回失败");
   } finally {
     busy.value = false;
@@ -448,6 +533,15 @@ function loanOffsetLabel(status: string | null): string {
 function formatBeijing(iso: string | null): string {
   return iso ? chinaDateTimeInput(new Date(iso)) : "—";
 }
+
+watch(
+  () => route.params.id,
+  (nextId, prevId) => {
+    if (nextId === prevId) return;
+    resetTransientState();
+    void load();
+  }
+);
 
 onMounted(load);
 </script>

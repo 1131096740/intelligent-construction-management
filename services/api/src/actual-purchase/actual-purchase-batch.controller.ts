@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post, Query } from "@nestjs/common";
+import { Body, Controller, Get, GoneException, Param, Patch, Post, Query } from "@nestjs/common";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
@@ -21,9 +21,14 @@ import {
 export class ActualPurchaseBatchController {
   constructor(private readonly batches: ActualPurchaseBatchService) {}
 
+  private rejectRetiredWrite(...args: unknown[]): never {
+    void args;
+    throw new GoneException("实际采购批次写入与更正入口已停用，历史批次仅保留只读查询");
+  }
+
   @Post()
   create(@CurrentUser() user: AuthenticatedUser, @Body() body: CreateActualPurchaseBatchDto) {
-    return this.batches.create(user.id, body);
+    return this.rejectRetiredWrite(user, body);
   }
 
   @Get()
@@ -42,17 +47,17 @@ export class ActualPurchaseBatchController {
 
   @Patch(":batchId")
   update(@CurrentUser() user: AuthenticatedUser, @Param("batchId") batchId: string, @Body() body: UpdateActualPurchaseBatchDto) {
-    return this.batches.update(user.id, batchId, body);
+    return this.rejectRetiredWrite(user, batchId, body);
   }
 
   @Post(":batchId/spot-payments")
   createSpotPayment(@CurrentUser() user: AuthenticatedUser, @Param("batchId") batchId: string, @Body() body: CreateBatchSpotPaymentDto) {
-    return this.batches.createSpotPayment(user.id, batchId, body);
+    return this.rejectRetiredWrite(user, batchId, body);
   }
 
   @Post(":batchId/corrections")
   requestCorrection(@CurrentUser() user: AuthenticatedUser, @Param("batchId") batchId: string, @Body() body: RequestActualPurchaseBatchCorrectionDto) {
-    return this.batches.requestCorrection(user.id, batchId, body);
+    return this.rejectRetiredWrite(user, batchId, body);
   }
 
   @Post(":batchId/corrections/:correctionId/confirmation")
@@ -62,7 +67,7 @@ export class ActualPurchaseBatchController {
     @Param("correctionId") correctionId: string,
     @Body() body: ConfirmActualPurchaseBatchCorrectionDto
   ) {
-    return this.batches.confirmCorrection(user.id, batchId, correctionId, body);
+    return this.rejectRetiredWrite(user, batchId, correctionId, body);
   }
 
   @Post(":batchId/corrections/:correctionId/withdrawal")
@@ -72,7 +77,7 @@ export class ActualPurchaseBatchController {
     @Param("correctionId") correctionId: string,
     @Body() body: WithdrawActualPurchaseBatchCorrectionDto
   ) {
-    return this.batches.withdrawCorrection(user.id, batchId, correctionId, body);
+    return this.rejectRetiredWrite(user, batchId, correctionId, body);
   }
 
   @Patch(":batchId/corrections/:correctionId/draft")
@@ -82,7 +87,7 @@ export class ActualPurchaseBatchController {
     @Param("correctionId") correctionId: string,
     @Body() body: UpdateActualPurchaseBatchCorrectionDraftDto
   ) {
-    return this.batches.updateCorrectionDraft(user.id, batchId, correctionId, body);
+    return this.rejectRetiredWrite(user, batchId, correctionId, body);
   }
 
   @Post(":batchId/corrections/:correctionId/resubmission")
@@ -92,7 +97,7 @@ export class ActualPurchaseBatchController {
     @Param("correctionId") correctionId: string,
     @Body() body: ResubmitActualPurchaseBatchCorrectionDto
   ) {
-    return this.batches.resubmitCorrection(user.id, batchId, correctionId, body);
+    return this.rejectRetiredWrite(user, batchId, correctionId, body);
   }
 
   @Post(":batchId/corrections/:correctionId/abandonment")
@@ -102,11 +107,11 @@ export class ActualPurchaseBatchController {
     @Param("correctionId") correctionId: string,
     @Body() body: AbandonActualPurchaseBatchCorrectionDto
   ) {
-    return this.batches.abandonCorrection(user.id, batchId, correctionId, body);
+    return this.rejectRetiredWrite(user, batchId, correctionId, body);
   }
 
   @Post(":batchId/refunds")
   recordRefund(@CurrentUser() user: AuthenticatedUser, @Param("batchId") batchId: string, @Body() body: RecordActualPurchaseBatchRefundDto) {
-    return this.batches.recordRefund(user.id, batchId, body);
+    return this.rejectRetiredWrite(user, batchId, body);
   }
 }

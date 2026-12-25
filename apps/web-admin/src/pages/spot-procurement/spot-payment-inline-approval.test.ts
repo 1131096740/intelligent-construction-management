@@ -8,9 +8,18 @@ const paymentReviewRuntime = vi.hoisted(() => ({
   executeReview: vi.fn(),
   prepareReview: vi.fn(),
   fetchDetail: vi.fn(),
+  notifyActionCompleted: vi.fn().mockResolvedValue(undefined),
+  handleActionErrorAndCheckStolen: vi.fn().mockResolvedValue({
+    handledAsStolen: false,
+    errorMessage: "付款审批提交失败"
+  }),
   routerPush: vi.fn(),
   routerReplace: vi.fn(),
-  route: { params: { paymentId: "payment-a" }, query: {} as Record<string, string> }
+  route: {
+    params: { paymentId: "payment-a" },
+    query: {} as Record<string, string>,
+    fullPath: "/零星材料付款/payment-a"
+  }
 }));
 
 vi.mock("vue", async (importOriginal) => {
@@ -47,6 +56,13 @@ vi.mock("../../api/spot-procurement.api", async (importOriginal) => {
     fetchSpotProcurementPaymentDetail: paymentReviewRuntime.fetchDetail
   };
 });
+
+vi.mock("../../stores/continuous-approval.store", () => ({
+  useContinuousApprovalStore: () => ({
+    notifyActionCompleted: paymentReviewRuntime.notifyActionCompleted,
+    handleActionErrorAndCheckStolen: paymentReviewRuntime.handleActionErrorAndCheckStolen
+  })
+}));
 
 paymentReviewRuntime.route = reactive(paymentReviewRuntime.route);
 
@@ -205,6 +221,13 @@ describe("SpotProcurementPaymentDetailPage inline approval", () => {
     paymentReviewRuntime.fetchDetail.mockReset();
     paymentReviewRuntime.routerPush.mockReset();
     paymentReviewRuntime.routerReplace.mockReset();
+    paymentReviewRuntime.notifyActionCompleted.mockReset();
+    paymentReviewRuntime.notifyActionCompleted.mockResolvedValue(undefined);
+    paymentReviewRuntime.handleActionErrorAndCheckStolen.mockReset();
+    paymentReviewRuntime.handleActionErrorAndCheckStolen.mockResolvedValue({
+      handledAsStolen: false,
+      errorMessage: "付款审批提交失败"
+    });
 
     paymentReviewRuntime.prepareReview.mockImplementation(
       (input: PrepareInput) => {
@@ -262,7 +285,20 @@ describe("SpotProcurementPaymentDetailPage inline approval", () => {
           requiresLegacySupplierBalanceAdjustment: false
         })
       );
-      expect(bindings.continuousApprovalSignal.value).toBe(1);
+      expect(paymentReviewRuntime.notifyActionCompleted).toHaveBeenCalledTimes(1);
+      expect(paymentReviewRuntime.notifyActionCompleted).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: "approve",
+          businessType: "spot_procurement_payment",
+          businessId: "payment-a"
+        }),
+        expect.any(Object)
+      );
+      expect(
+        paymentReviewRuntime.fetchDetail.mock.invocationCallOrder.at(-1)!
+      ).toBeLessThan(
+        paymentReviewRuntime.notifyActionCompleted.mock.invocationCallOrder[0]!
+      );
       expect(bindings.actionMessage.value).toBe("付款审批已通过。");
       expect(bindings.approvalError.value).toBe("");
     } finally {
@@ -270,7 +306,8 @@ describe("SpotProcurementPaymentDetailPage inline approval", () => {
     }
   });
 
-  it("requires comment on A5 real_payment return and redirects to new draft business tab", async () => {
+  it("requires comment on A5 real_payment return and redirects to new draft business tab while preserving approvalQueue query", async () => {
+    paymentReviewRuntime.route.query = { approvalQueue: "1", tab: "archives" };
     const { bindings, scope } = setupPaymentPage({ form: "real_payment" });
     try {
       await bindings.loadDetail();
@@ -289,9 +326,23 @@ describe("SpotProcurementPaymentDetailPage inline approval", () => {
         confirmationPassword: ""
       });
       expect(paymentReviewRuntime.prepareReview).toHaveBeenCalledTimes(1);
-      expect(bindings.continuousApprovalSignal.value).toBe(1);
-      expect(paymentReviewRuntime.routerReplace).toHaveBeenCalledWith(
-        "/零星材料付款/payment-draft-new?tab=business"
+      expect(paymentReviewRuntime.routerReplace).toHaveBeenCalledWith({
+        path: "/零星材料付款/payment-draft-new",
+        query: { approvalQueue: "1", tab: "business" }
+      });
+      expect(paymentReviewRuntime.notifyActionCompleted).toHaveBeenCalledTimes(1);
+      expect(paymentReviewRuntime.notifyActionCompleted).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: "return_to_applicant",
+          businessType: "spot_procurement_payment",
+          businessId: "payment-a"
+        }),
+        expect.any(Object)
+      );
+      expect(
+        paymentReviewRuntime.routerReplace.mock.invocationCallOrder[0]!
+      ).toBeLessThan(
+        paymentReviewRuntime.notifyActionCompleted.mock.invocationCallOrder[0]!
       );
     } finally {
       scope.stop();
@@ -419,7 +470,7 @@ describe("SpotProcurementPaymentDetailPage inline approval", () => {
 
       resolvePrepare({ status: "ready", context: ctx });
       await pending;
-      expect(bindings.continuousApprovalSignal.value).toBe(0);
+      expect(paymentReviewRuntime.notifyActionCompleted).not.toHaveBeenCalled();
     } finally {
       scope.stop();
     }

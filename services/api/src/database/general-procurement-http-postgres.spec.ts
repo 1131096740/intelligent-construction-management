@@ -9,6 +9,7 @@ import { resolve } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { PDFDocument } from "pdf-lib";
 import { hash } from "bcryptjs";
+import { ActualPurchaseBatchService } from "../actual-purchase/actual-purchase-batch.service";
 import { AppModule } from "../app.module";
 import { apiJsonReplacer } from "../api-json-replacer";
 import { createApiValidationPipe } from "../validation/api-validation";
@@ -111,12 +112,20 @@ describePg("综合采购公开 HTTP / PostgreSQL 16", () => {
         revision: directorReview.body.revision, expectedNodeIndex: 1, decision: "approve"
       }, manager.token)).toMatchObject({ status: 201, body: { status: "approved_pending_procurement" } });
 
-      const batch = await request("/actual-purchase-batches", "POST", {
+      const retiredCreate = await request("/actual-purchase-batches", "POST", {
         kind: "general", procurementId: modern.body.id, companyEntityId,
         supplierName: "合成批次供应商", totalAmountCents: "50000", idempotencyKey: randomUUID(),
         lines: [{ materialName: "办公用品一批", amountCents: "50000" }]
       }, director.token);
-      expect(batch).toMatchObject({ status: 201, body: { kind: "general", procurementId: modern.body.id } });
+      expect(retiredCreate.status).toBe(410);
+      const batch = {
+        body: await app.get(ActualPurchaseBatchService).create(director.id, {
+          kind: "general", procurementId: modern.body.id, companyEntityId,
+          supplierName: "合成批次供应商", totalAmountCents: "50000", idempotencyKey: randomUUID(),
+          lines: [{ materialName: "办公用品一批", amountCents: "50000" }]
+        })
+      };
+      expect(batch.body).toMatchObject({ kind: "general", procurementId: modern.body.id });
       const batchClaim = await request("/expense-claims", "POST", {
         claimType: "incidental_expense", incidentalExpenseCategory: "procurement_office_supplies",
         generalProcurementId: modern.body.id, generalProcurementRequestKey: randomUUID(),

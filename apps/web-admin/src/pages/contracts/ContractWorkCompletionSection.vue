@@ -259,8 +259,12 @@ import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import { fetchWorkCompletions, reviewWorkCompletion, reviseWorkCompletionDraft, saveWorkCompletionDraft,
   submitWorkCompletion, withdrawWorkCompletion, type WorkCompletionEntry } from "../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../api/error-message";
+import { useContinuousApprovalStore } from "../../stores/continuous-approval.store";
 
 const props = defineProps<{ versionId: string }>();
+const emit = defineEmits<{
+  reviewed: [payload: { decision: "approve" | "reject" | "return_to_previous"; entryId: string }];
+}>();
 const statusLabels: Record<string, string> = { draft: "草稿", in_approval: "待确认", confirmed: "已确认" };
 const entries = ref<WorkCompletionEntry[]>([]);
 const canRegister = ref(false);
@@ -420,13 +424,16 @@ function openReview(entry: WorkCompletionEntry, duty: WorkCompletionEntry["dutie
 
 async function review(decision: "approve" | "reject" | "return_to_previous") {
   const target = reviewTarget.value;
-  if (!target?.duty.canReview || !target.entry.approvalInstanceId) return;
+  if (!target?.duty.canReview || !target.entry.approvalInstanceId || busy.value) return;
   if ((decision === "reject" || decision === "return_to_previous") && !comment.value.trim()) {
     error.value = decision === "return_to_previous" ? "请填写退回上一节点的原因" : "请填写驳回原因";
     return;
   }
   const approvalInstanceId = target.entry.approvalInstanceId;
-  await run(async () => {
+  busy.value = true;
+  error.value = "";
+  notice.value = "";
+  try {
     const result = await reviewWorkCompletion(props.versionId, target.entry.id, {
       approvalInstanceId, dutyIndex: target.duty.index, decision, comment: comment.value.trim() || undefined,
       ...(target.duty.selfReview ? { selfReviewReason: selfReviewReason.value, confirmationPassword: password.value } : {})
@@ -438,7 +445,30 @@ async function review(decision: "approve" | "reject" | "return_to_previous") {
       : decision === "reject"
         ? "已驳回并退回原草稿"
         : result.status === "confirmed" ? "三个职责已全部确认" : "本职责已确认，等待其他职责";
-  });
+    await reload().catch(() => { error.value = "履约操作已完成，记录刷新失败，请刷新合同详情"; });
+    emit("reviewed", { decision, entryId: target.entry.id });
+  } catch (cause) {
+    let stolenHandled = false;
+    try {
+      const checkResult = await useContinuousApprovalStore().handleActionErrorAndCheckStolen(cause, {
+        businessType: "contract_work_completion",
+        businessId: target.entry.id
+      });
+      if (checkResult.handledAsStolen) {
+        stolenHandled = true;
+        reviewVisible.value = false;
+        password.value = "";
+        error.value = "";
+      }
+    } catch {
+      // Ignore when continuous approval store is unavailable in isolated unit tests.
+    }
+    if (!stolenHandled) {
+      error.value = formatUnknownApiError(cause, "履约操作未完成，请刷新后重试");
+    }
+  } finally {
+    busy.value = false;
+  }
 }
 </script>
 

@@ -9,7 +9,12 @@ const reviewRuntime = vi.hoisted(() => ({
   prepareReview: vi.fn(),
   fetchDetail: vi.fn(),
   reviewDirect: vi.fn(),
-  route: { params: { procurementId: "procurement-a" } }
+  notifyActionCompleted: vi.fn().mockResolvedValue(undefined),
+  handleActionErrorAndCheckStolen: vi.fn(async (error: unknown) => ({
+    handledAsStolen: false,
+    errorMessage: error instanceof Error ? error.message : "采购审批操作失败"
+  })),
+  route: { params: { procurementId: "procurement-a" }, fullPath: "/零星采购/procurement-a" }
 }));
 
 vi.mock("vue", async (importOriginal) => {
@@ -45,6 +50,13 @@ vi.mock("../../api/spot-procurement.api", async (importOriginal) => {
     reviewSpotProcurement: reviewRuntime.reviewDirect
   };
 });
+
+vi.mock("../../stores/continuous-approval.store", () => ({
+  useContinuousApprovalStore: () => ({
+    notifyActionCompleted: reviewRuntime.notifyActionCompleted,
+    handleActionErrorAndCheckStolen: reviewRuntime.handleActionErrorAndCheckStolen
+  })
+}));
 
 reviewRuntime.route = reactive(reviewRuntime.route);
 
@@ -125,6 +137,13 @@ describe("spot procurement approve/reject page ownership", () => {
     reviewRuntime.prepareReview.mockReset();
     reviewRuntime.fetchDetail.mockReset();
     reviewRuntime.reviewDirect.mockReset();
+    reviewRuntime.notifyActionCompleted.mockReset();
+    reviewRuntime.notifyActionCompleted.mockResolvedValue(undefined);
+    reviewRuntime.handleActionErrorAndCheckStolen.mockReset();
+    reviewRuntime.handleActionErrorAndCheckStolen.mockImplementation(async (error: unknown) => ({
+      handledAsStolen: false,
+      errorMessage: error instanceof Error ? error.message : "采购审批操作失败"
+    }));
     reviewRuntime.fetchDetail.mockResolvedValue(reviewDetail());
     reviewRuntime.reviewDirect.mockResolvedValue({});
     reviewRuntime.prepareReview.mockImplementation(
@@ -186,7 +205,19 @@ describe("spot procurement approve/reject page ownership", () => {
         confirmationPassword: ""
       });
       expect(reviewRuntime.prepareReview).toHaveBeenCalledTimes(1);
-      expect(bindings.continuousApprovalSignal.value).toBe(1);
+      expect(reviewRuntime.fetchDetail).toHaveBeenCalledTimes(1);
+      expect(reviewRuntime.notifyActionCompleted).toHaveBeenCalledTimes(1);
+      expect(reviewRuntime.notifyActionCompleted).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: "approve",
+          businessType: "spot_procurement_version",
+          businessId: "procurement-a"
+        }),
+        expect.any(Object)
+      );
+      expect(reviewRuntime.fetchDetail.mock.invocationCallOrder[0]!).toBeLessThan(
+        reviewRuntime.notifyActionCompleted.mock.invocationCallOrder[0]!
+      );
 
       reviewRuntime.prepareReview.mockClear();
       bindings.spotProcurementCapability.value = reviewDetail({

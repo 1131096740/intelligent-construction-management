@@ -2013,7 +2013,7 @@ export class ContractService {
       });
 
       if (!version) {
-        throw new Error("未找到合同版本，请刷新合同台账后重试");
+        throw new NotFoundException("未找到合同版本，请刷新合同台账后重试");
       }
 
       if (version.status !== "seal_approved_pending_archive") {
@@ -2969,7 +2969,7 @@ export class ContractService {
         input.decision
       )
     ) {
-      throw new Error("不支持的合同审批处理方式，请刷新页面后重试");
+      throw new BadRequestException("不支持的合同审批处理方式，请刷新页面后重试");
     }
     requireApprovalCommentForReturn(input.decision, input.comment);
     const expectedContractUpdatedAt = new Date(input.expectedContractUpdatedAt);
@@ -2998,7 +2998,7 @@ export class ContractService {
       });
 
       if (!version) {
-        throw new Error("未找到合同版本，请刷新合同台账后重试");
+        throw new NotFoundException("未找到合同版本，请刷新合同台账后重试");
       }
 
       await lockApprovalReviewRow(tx, Prisma.sql`
@@ -3054,46 +3054,60 @@ export class ContractService {
 
       const actorRoles = await this.loadActorRoleKeys(tx, actorUserId, version.contractId);
       const actorRoleKeys = actorRoles.roleKeys;
-      if (legacyParallel && (currentNode.approvedRoleKeys?.length || actorRoles.roleScopes.globalRoleKeys.includes("super_admin"))) {
+      if (legacyParallel && actorRoles.roleScopes.globalRoleKeys.includes("super_admin")) {
         throw new ForbiddenException("当前账号无权处理该合同审批节点");
       }
-      const identityNode = input.decision === "approve" || legacyParallel
-        ? currentNode
-        : { ...currentNode, approvedRoleKeys: [] };
-      let identity = resolveApprovalReviewIdentity({
-        node: identityNode,
-        actorUserId,
-        actorRoleKeys,
-        actorRoleScopes: actorRoles.roleScopes,
-        legacyContractRoute: true
-      });
-      if (!identity && !legacyParallel) {
-        const delegatorIds = this.delegations
-          ? await this.delegations.activeDelegatorIds(tx, actorUserId)
-          : await activeApprovalDelegatorIds(tx, actorUserId);
-        const activeDelegators = await Promise.all(delegatorIds.map(async (userId) => {
-          const delegatorRoles = await this.loadActorRoleKeys(tx, userId, version.contractId);
-          return {
-            userId,
-            roleKeys: delegatorRoles.roleKeys,
-            roleScopes: delegatorRoles.roleScopes
-          };
-        }));
-        identity = resolveApprovalReviewIdentity({
-          node: identityNode,
+      let activeDelegatorsCache:
+        | Array<{ userId: string; roleKeys: RoleKey[]; roleScopes: typeof actorRoles.roleScopes }>
+        | undefined;
+      const resolveIdentityForNode = async (targetNode: ContractApprovalNode) => {
+        let resolved = resolveApprovalReviewIdentity({
+          node: targetNode,
           actorUserId,
           actorRoleKeys,
           actorRoleScopes: actorRoles.roleScopes,
-          activeDelegators,
           legacyContractRoute: true
         });
-      }
-      if (!identity || (legacyParallel && (identity.viaAssignment || identity.representedUserId !== actorUserId))) {
+        if (!resolved && !legacyParallel) {
+          if (!activeDelegatorsCache) {
+            const delegatorIds = this.delegations
+              ? await this.delegations.activeDelegatorIds(tx, actorUserId)
+              : await activeApprovalDelegatorIds(tx, actorUserId);
+            activeDelegatorsCache = await Promise.all(
+              delegatorIds.map(async (userId) => {
+                const delegatorRoles = await this.loadActorRoleKeys(tx, userId, version.contractId);
+                return {
+                  userId,
+                  roleKeys: delegatorRoles.roleKeys,
+                  roleScopes: delegatorRoles.roleScopes
+                };
+              })
+            );
+          }
+          resolved = resolveApprovalReviewIdentity({
+            node: targetNode,
+            actorUserId,
+            actorRoleKeys,
+            actorRoleScopes: actorRoles.roleScopes,
+            activeDelegators: activeDelegatorsCache,
+            legacyContractRoute: true
+          });
+        }
+        return resolved;
+      };
+
+      const identityIgnoringApproved = await resolveIdentityForNode({
+        ...currentNode,
+        approvedRoleKeys: []
+      });
+      if (
+        !identityIgnoringApproved ||
+        (legacyParallel &&
+          (identityIgnoringApproved.viaAssignment ||
+            identityIgnoringApproved.representedUserId !== actorUserId))
+      ) {
         throw new ForbiddenException("当前账号无权处理该合同审批节点");
       }
-      const approvedRoleKey = identity.approvedRoleKey;
-
-
 
       const activeInstance = activeInstances.length === 1
         ? activeInstances[0]
@@ -3107,10 +3121,24 @@ export class ContractService {
         activeInstance.id !== expectedApprovalInstanceId ||
         (!legacyParallel && activeInstance.currentNodeIndex !== input.expectedNodeIndex) ||
         !(activeInstance.updatedAt instanceof Date) ||
-        activeInstance.updatedAt.getTime() !== expectedApprovalUpdatedAt.getTime()
+        activeInstance.updatedAt.getTime() !== expectedApprovalUpdatedAt.getTime() ||
+        (legacyParallel && Boolean(currentNode.approvedRoleKeys?.length))
       ) {
         throw contractApprovalReviewConflict();
       }
+
+      const identity =
+        input.decision === "approve" || legacyParallel
+          ? await resolveIdentityForNode(currentNode)
+          : identityIgnoringApproved;
+      if (
+        !identity ||
+        (legacyParallel &&
+          (identity.viaAssignment || identity.representedUserId !== actorUserId))
+      ) {
+        throw contractApprovalReviewConflict();
+      }
+      const approvedRoleKey = identity.approvedRoleKey;
       const instance = expectedInstance;
 
       const selfReview = await confirmApprovalSelfReview({

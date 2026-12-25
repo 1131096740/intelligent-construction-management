@@ -32,7 +32,7 @@ async function mockSession(page: Page, role = "super_admin") {
       tokens: { accessToken: "access-token", refreshToken: "refresh-token", expiresIn: 900 }
     })
   }));
-  await page.route("**/api/me/work-items", (route) => route.fulfill({
+  await page.route((url) => url.pathname === "/api/me/work-items", (route) => route.fulfill({
     contentType: "application/json",
     body: JSON.stringify({
       generatedAt: "2026-07-14T08:00:00.000Z",

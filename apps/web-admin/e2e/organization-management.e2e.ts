@@ -13,7 +13,7 @@ test("董事长新增部门、调整人员部门、停用并重新启用原账�
     user: { id: "chairman", name: "董事长", phone: "13900000000", mustChangePassword: false, roleKeys: ["chairman"], globalRoleKeys: ["chairman"] },
     tokens: { accessToken: "test-access", refreshToken: "test-refresh", expiresIn: 900 }
   } }));
-  await page.route("**/api/me/work-items", (route) => route.fulfill({ json: { generatedAt: new Date().toISOString(), visibleProjectCount: 0, queues: { pending: [], blocked: [], started: [] }, approvalCenter: { pendingApproval: [], startedByMe: [], handledByMe: [], delegatedToMe: [], overdueReminder: [] } } }));
+  await page.route((url) => url.pathname === "/api/me/work-items", (route) => route.fulfill({ json: { generatedAt: new Date().toISOString(), visibleProjectCount: 0, queues: { pending: [], blocked: [], started: [] }, approvalCenter: { pendingApproval: [], startedByMe: [], handledByMe: [], delegatedToMe: [], overdueReminder: [] } } }));
   await page.route("**/api/organization/management-capabilities", (route) => route.fulfill({ json: {
     canCreateUser: true, canManageDepartments: true, canManageUsers: true, canManageRoles: true,
     manageableDepartmentIds: ["d1", "d2", "d3"], manageableUserIds: ["staff"], manageableRoleKeys: ["finance_staff"]

@@ -29,7 +29,7 @@ import DutySmsStatusPanel from "../../components/DutySmsStatusPanel.vue";
 import JgApprovalDetailShell from "../../components/JgApprovalDetailShell.vue";
 import JgApprovalRiskSummaryCard from "../../components/JgApprovalRiskSummaryCard.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
-import JgContinuousApprovalBar from "../../components/JgContinuousApprovalBar.vue";
+import { useContinuousApprovalStore } from "../../stores/continuous-approval.store";
 import JgDetailHeader from "../../components/JgDetailHeader.vue";
 import JgInlineApprovalPanel, {
   type JgInlineApprovalActionPayload
@@ -72,8 +72,45 @@ const detail = ref<PaymentPlanDetailResponse | null>(null);
 const actionBusy = ref<"" | "submit" | "withdraw" | "delete" | "approve" | "reject" | "pdf">("");
 const headerApprovalDocAvailable = ref(false);
 const approvalError = ref("");
-const continuousApprovalSignal = ref(0);
 const latestApprovalFlow = ref<ApprovalProgress | null>(null);
+
+function getContinuousApprovalStoreSafe() {
+  try {
+    return useContinuousApprovalStore();
+  } catch {
+    return null;
+  }
+}
+
+async function notifyPaymentPlanContinuousApprovalCompleted(action: string, targetPlanId: string) {
+  const store = getContinuousApprovalStoreSafe();
+  if (!store) return;
+  await store.notifyActionCompleted(
+    {
+      action,
+      businessType: "project_fund_plan",
+      businessId: targetPlanId,
+      routeFullPath: route.fullPath
+    },
+    { userId: auth.user?.id }
+  );
+}
+
+async function checkPaymentPlanStolenError(error: unknown, fallbackMessage: string, action: string) {
+  const store = getContinuousApprovalStoreSafe();
+  if (!store) {
+    return {
+      handledAsStolen: false,
+      errorMessage: formatUnknownApiError(error, fallbackMessage)
+    };
+  }
+  return store.handleActionErrorAndCheckStolen(error, {
+    action,
+    businessType: "project_fund_plan",
+    businessId: plan.value?.id || planId.value,
+    routeFullPath: route.fullPath
+  });
+}
 const refreshCounter = ref(0);
 
 // Desktop inline expand keys (NO Drawer!)
@@ -399,20 +436,26 @@ async function handleConfirmDeleteOrVoid(values: { reason: string }) {
 
 async function handleApprove(payload: JgInlineApprovalActionPayload) {
   if (!plan.value || !actions.value?.canApprove || actionBusy.value) return;
+  const targetPlanId = plan.value.id;
   actionBusy.value = "approve";
   approvalError.value = "";
   try {
-    detail.value = await approvePaymentPlanWithCapability(plan.value.id, {
+    detail.value = await approvePaymentPlanWithCapability(targetPlanId, {
       comment: payload.comment || undefined,
       selfReviewReason: payload.selfReviewReason || undefined,
       confirmationPassword: payload.confirmationPassword || undefined,
       expectedApprovalInstanceId: plan.value.currentApprovalInstanceId ?? undefined
     });
     refreshCounter.value += 1;
-    continuousApprovalSignal.value += 1;
     toastSuccess("审批已通过");
+    await notifyPaymentPlanContinuousApprovalCompleted("approve", targetPlanId);
   } catch (error) {
-    approvalError.value = formatUnknownApiError(error, "审批通过失败");
+    const stolenCheck = await checkPaymentPlanStolenError(error, "审批通过失败", "approve");
+    if (stolenCheck.handledAsStolen) {
+      approvalError.value = "";
+      return;
+    }
+    approvalError.value = stolenCheck.errorMessage;
   } finally {
     actionBusy.value = "";
   }
@@ -420,20 +463,27 @@ async function handleApprove(payload: JgInlineApprovalActionPayload) {
 
 async function handleReject(payload: JgInlineApprovalActionPayload) {
   if (!plan.value || !actions.value?.canReject || actionBusy.value) return;
+  const targetPlanId = plan.value.id;
   actionBusy.value = "reject";
   approvalError.value = "";
   const isPrevious = payload.returnTarget === "previous";
+  const action = isPrevious ? "return_to_previous" : "reject";
   try {
-    detail.value = await rejectPaymentPlanWithCapability(plan.value.id, {
+    detail.value = await rejectPaymentPlanWithCapability(targetPlanId, {
       reason: payload.comment,
       expectedApprovalInstanceId: plan.value.currentApprovalInstanceId ?? undefined,
       ...(isPrevious ? { decision: "return_to_previous" } : {})
     });
     refreshCounter.value += 1;
-    continuousApprovalSignal.value += 1;
     toastSuccess(isPrevious ? "已退回上一审批节点重审" : "已驳回并退回原制单人修改");
+    await notifyPaymentPlanContinuousApprovalCompleted(action, targetPlanId);
   } catch (error) {
-    approvalError.value = formatUnknownApiError(error, "驳回失败");
+    const stolenCheck = await checkPaymentPlanStolenError(error, "驳回失败", action);
+    if (stolenCheck.handledAsStolen) {
+      approvalError.value = "";
+      return;
+    }
+    approvalError.value = stolenCheck.errorMessage;
   } finally {
     actionBusy.value = "";
   }
@@ -522,6 +572,15 @@ function openPdfPreviewInNewTab() {
 }
 
 watch(planId, () => {
+  approvalError.value = "";
+  latestApprovalFlow.value = null;
+  deleteDialogVisible.value = false;
+  deleteDialogError.value = "";
+  withdrawDialogVisible.value = false;
+  withdrawReason.value = "";
+  withdrawDialogError.value = "";
+  closePdfPreview();
+  detail.value = null;
   void loadDetail();
 });
 
@@ -654,8 +713,6 @@ onBeforeUnmount(() => {
     />
 
     <template v-if="detail && plan">
-      <JgContinuousApprovalBar :completed-signal="continuousApprovalSignal" />
-
       <JgApprovalRiskSummaryCard
         :business-type="PAYMENT_PLAN_APPROVAL_BUSINESS_TYPE"
         :business-id="plan.id"
@@ -1033,6 +1090,8 @@ onBeforeUnmount(() => {
         class="plan-detail__approval-anchor"
       >
         <JgInlineApprovalPanel
+          :key="planId"
+          :reset-key="`${planId}:${refreshCounter}`"
           title="项目资金计划多人审批"
           node-label="当前待办岗位"
           next-step-hint="表内与表外明细已核对；同意将冻结您的手写签名，任意岗位驳回将整体退回制单人修改后重提。"

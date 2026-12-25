@@ -103,6 +103,40 @@ function clearSecrets() {
   form.confirmationPassword = "";
 }
 
+function resetPanelState(options: { clearFlow?: boolean } = {}) {
+  form.reason = "";
+  form.selfReviewReason = "";
+  form.confirmationPassword = "";
+  form.withdrawReason = "";
+  localError.value = "";
+  withdrawDialogVisible.value = false;
+  rejectDialogVisible.value = false;
+  returnToPreviousDialogVisible.value = false;
+  selectedNodeIndex.value = props.approvalDuties[0]?.nodeIndex;
+  if (options.clearFlow) {
+    latestApprovalFlow.value = null;
+  }
+}
+
+watch(
+  () => props.businessId,
+  () => {
+    resetPanelState({ clearFlow: true });
+  }
+);
+
+watch(
+  () => props.refreshKey,
+  (nextKey, prevKey) => {
+    if (nextKey === prevKey) return;
+    resetPanelState({ clearFlow: false });
+  }
+);
+
+defineExpose({
+  reset: () => resetPanelState({ clearFlow: true })
+});
+
 function submitApprove() {
   localError.value = "";
   const effectiveReason = requiresSelfPassword.value

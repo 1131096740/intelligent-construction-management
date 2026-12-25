@@ -17,7 +17,6 @@ import { formatUnknownApiError } from "../../api/error-message";
 import {
   abandonFundMovement,
   fetchFundMovements,
-  submitFundMovement,
   withdrawFundMovement,
   type FundMovementKind,
   type FundMovementListItem
@@ -363,17 +362,6 @@ async function withdrawFundMovementWithCapability(
   return withdrawFundMovement(movementId, payload);
 }
 
-async function submitFundMovementWithCapability(
-  movementId: string,
-  payload: Parameters<typeof submitFundMovement>[1]
-) {
-  const capability = await fetchFundMovements();
-  const target = capability.find((item) => item.id === movementId);
-  const operationAllowed = Boolean(target?.canResubmit);
-  if (!operationAllowed) throw new Error("当前资金移动状态或岗位不允许重新提交");
-  return submitFundMovement(movementId, payload);
-}
-
 async function abandonFundMovementWithCapability(
   movementId: string,
   payload: Parameters<typeof abandonFundMovement>[1]
@@ -397,31 +385,13 @@ async function handleWithdrawConfirm(reason: string) {
     });
     withdrawDialogVisible.value = false;
     withdrawTarget.value = null;
-    toastSuccess("已撤回资金移动至草稿，可重新提交或放弃");
+    toastSuccess("已撤回资金移动至草稿，可选择放弃草稿");
     await load();
     if (selectedMovement.value?.id === target.id) {
       selectedMovement.value = rows.value.find((item) => item.id === target.id) ?? null;
     }
   } catch (error) {
     withdrawError.value = formatUnknownApiError(error, "撤回资金移动失败");
-  } finally {
-    actionLoading.value = false;
-  }
-}
-
-async function handleResubmit(row: FundMovementListItem) {
-  if (!row.canResubmit || actionLoading.value) return;
-  actionLoading.value = true;
-  errorMessage.value = "";
-  try {
-    await submitFundMovementWithCapability(row.id, { expectedRevision: row.revision });
-    toastSuccess("资金移动已重新提交待确认");
-    await load();
-    if (selectedMovement.value?.id === row.id) {
-      selectedMovement.value = rows.value.find((item) => item.id === row.id) ?? null;
-    }
-  } catch (error) {
-    errorMessage.value = formatUnknownApiError(error, "重新提交资金移动失败");
   } finally {
     actionLoading.value = false;
   }
@@ -671,16 +641,6 @@ onMounted(() => void load());
                 >
                   撤回
                 </t-button>
-                <t-button
-                  v-if="row.canResubmit"
-                  variant="text"
-                  theme="primary"
-                  size="small"
-                  :disabled="actionLoading"
-                  @click="handleResubmit(row)"
-                >
-                  重提
-                </t-button>
                 <t-popconfirm
                   v-if="row.canAbandon"
                   content="确认放弃该资金移动草稿吗？放弃后将不可重新提交。"
@@ -778,7 +738,7 @@ onMounted(() => void load());
         />
       </p>
       <div
-        v-if="selectedMovement.canWithdraw || selectedMovement.canResubmit || selectedMovement.canAbandon"
+        v-if="selectedMovement.canWithdraw || selectedMovement.canAbandon"
         class="movement-dialog-actions"
       >
         <t-button
@@ -789,14 +749,6 @@ onMounted(() => void load());
           @click="openWithdrawDialog(selectedMovement)"
         >
           撤回至草稿
-        </t-button>
-        <t-button
-          v-if="selectedMovement.canResubmit"
-          theme="primary"
-          :loading="actionLoading"
-          @click="handleResubmit(selectedMovement)"
-        >
-          重新提交确认
         </t-button>
         <t-popconfirm
           v-if="selectedMovement.canAbandon"
@@ -818,7 +770,7 @@ onMounted(() => void load());
       v-model:visible="withdrawDialogVisible"
       title="撤回资金移动提交"
       :facts="withdrawDialogFacts"
-      extra-hint="撤回后该笔资金移动将回到草稿状态，可重新提交确认或放弃。"
+      extra-hint="撤回后该笔资金移动将回到草稿状态，本历史只读台账不支持重新提交，可按需放弃草稿。"
       :loading="actionLoading"
       :error="withdrawError"
       confirm-text="确认撤回"

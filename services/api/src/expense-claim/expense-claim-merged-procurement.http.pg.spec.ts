@@ -1072,7 +1072,7 @@ acceptance(
             users.comprehensive_staff.token
           )
         ).status
-      ).toBe(409);
+      ).toBe(410);
 
       // Decision C (#420): direct payment + multiple employee reimbursements on the same open GP all succeed end-to-end in PG16!
       const directGpRes = await request(
@@ -1300,7 +1300,7 @@ acceptance(
       expect(attInv.status).toBe(201);
       expect((await request(`/files/${invFileId}/download-ticket`, "POST", {}, users.material_staff.token)).status).toBe(403);
 
-      // ActualPurchaseBatch still blocked 409 while linked (Wave D allows direct payment mixed settlement)
+      // ActualPurchaseBatch write route is retired with 410 Gone
       expect(
         (
           await request(
@@ -1317,7 +1317,7 @@ acceptance(
             users.material_staff.token
           )
         ).status
-      ).toBe(409);
+      ).toBe(410);
 
       // Submit spLcClaimId -> non-draft claim invoice IS readable by SP procurement viewer (material_staff), denied to unrelated user
       expect((await request(`/expense-claims/${spLcClaimId}/submission`, "POST", {}, users.employee.token)).status).toBe(201);

@@ -107,7 +107,7 @@ async function installCommonShellMocks(page: Page) {
     return route.fulfill({ status: 404, json: { message: `Unhandled mock: ${method} ${route.request().url()}` } });
   });
 
-  await page.route("**/api/me/work-items", (route) =>
+  await page.route((url) => url.pathname === "/api/me/work-items", (route) =>
     route.fulfill({
       json: {
         generatedAt: new Date().toISOString(),
@@ -2154,7 +2154,7 @@ test.describe("合同工程款实付抵扣交互与跨页跳转", () => {
       if (route.request().method() === "GET") return route.fulfill({ json: {} });
       return route.continue();
     });
-    await context.route("**/api/me/work-items", (route) =>
+    await context.route((url) => url.pathname === "/api/me/work-items", (route) =>
       route.fulfill({
         json: {
           generatedAt: new Date().toISOString(),

@@ -19,7 +19,7 @@ import { buildRecordPageTitle, usePageTitle } from "../../lib/use-page-title";
 import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgApprovalRiskSummaryCard from "../../components/JgApprovalRiskSummaryCard.vue";
-import JgContinuousApprovalBar from "../../components/JgContinuousApprovalBar.vue";
+import { useContinuousApprovalStore } from "../../stores/continuous-approval.store";
 import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
 import JgImageCompressToggle from "../../components/JgImageCompressToggle.vue";
 import JgInlineApprovalPanel, {
@@ -40,9 +40,55 @@ import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
 const auth = useAuthStore();
 const route = useRoute();
 const router = useRouter();
-const continuousApprovalSignal = ref(0);
 const latestApprovalFlow = ref<ApprovalProgress | null>(null);
 const detail = ref<ProcurementDetail>();
+let loadRequestId = 0;
+
+function getContinuousApprovalStoreSafe() {
+  try {
+    return useContinuousApprovalStore();
+  } catch {
+    return null;
+  }
+}
+
+async function notifyGeneralProcurementContinuousApprovalCompleted(
+  action: string,
+  targetProcurementId: string
+) {
+  const store = getContinuousApprovalStoreSafe();
+  if (!store) return;
+  await store.notifyActionCompleted(
+    {
+      action,
+      businessType: "general_procurement",
+      businessId: targetProcurementId,
+      routeFullPath: route.fullPath
+    },
+    { userId: auth.user?.id }
+  );
+}
+
+async function checkGeneralProcurementStolenError(
+  cause: unknown,
+  fallbackMessage: string,
+  action: string,
+  targetProcurementId: string
+) {
+  const store = getContinuousApprovalStoreSafe();
+  if (!store) {
+    return {
+      handledAsStolen: false,
+      errorMessage: formatUnknownApiError(cause, fallbackMessage)
+    };
+  }
+  return store.handleActionErrorAndCheckStolen(cause, {
+    action,
+    businessType: "general_procurement",
+    businessId: targetProcurementId,
+    routeFullPath: route.fullPath
+  });
+}
 usePageTitle(
   () =>
     detail.value
@@ -552,15 +598,49 @@ const approvalProgressRefreshKey = computed(() => {
   return `${row.id}:${row.revision}:${row.status}:${row.currentNodeName ?? ""}:${row.approvals.length}:${actionCount}:${approvedNodeCount}`;
 });
 
+function resetGeneralProcurementTransientState() {
+  error.value = "";
+  dialogError.value = "";
+  reviewError.value = "";
+  editing.value = false;
+  submitVisible.value = false;
+  withdrawVisible.value = false;
+  abandonVisible.value = false;
+  closeVisible.value = false;
+  archiveVisible.value = false;
+  paymentVisible.value = false;
+  cancelVisible.value = false;
+  review.value = { comment: "", selfReviewReason: "", confirmationPassword: "" };
+  reviewDutyIndex.value = undefined;
+  latestApprovalFlow.value = null;
+  withdrawReason.value = "";
+  abandonReason.value = "";
+  closeReason.value = "";
+  cancelReason.value = "";
+  pendingCloseFiles.value = [];
+  closeCompressionFeedback.value = "";
+  archiveNote.value = "";
+  archiveFiles.value = [];
+  archiveCompressionFeedback.value = "";
+  uploadedArchive.value = undefined;
+}
+
 async function load() {
+  const requestId = ++loadRequestId;
+  const targetProcurementId = String(route.params.procurementId ?? "");
   loading.value = true;
   loadError.value = "";
   try {
-    detail.value = await fetchProcurementDetail(String(route.params.procurementId));
+    const loaded = await fetchProcurementDetail(targetProcurementId);
+    if (requestId !== loadRequestId || String(route.params.procurementId ?? "") !== targetProcurementId) return;
+    detail.value = loaded;
   } catch (cause) {
+    if (requestId !== loadRequestId) return;
     loadError.value = formatUnknownApiError(cause, "采购申请读取失败");
   } finally {
-    loading.value = false;
+    if (requestId === loadRequestId) {
+      loading.value = false;
+    }
   }
 }
 
@@ -730,13 +810,14 @@ async function decide(
 
   busy.value = true;
   reviewError.value = "";
+  const reviewedProcurementId = detail.value.id;
   try {
     const procurementId = route.params.procurementId;
     const selfReview = buildApprovalSelfReviewPayload(
       Boolean(detail.value.requiresSelfReviewConfirmation),
       { selfReviewReason, confirmationPassword }
     );
-    await reviewProcurementWithCapability(detail.value.id, {
+    await reviewProcurementWithCapability(reviewedProcurementId, {
       revision: detail.value.revision,
       ...(detail.value.requestProtocolVersion === 2 ? { expectedNodeIndex: reviewDutyIndex.value } : {}),
       decision: effectiveDecision,
@@ -751,10 +832,23 @@ async function decide(
           ? "已退回上一审批节点重审"
           : "已退回修改"
     );
-    continuousApprovalSignal.value += 1;
     if (route.params.procurementId === procurementId) await load();
+    await notifyGeneralProcurementContinuousApprovalCompleted(
+      effectiveDecision,
+      reviewedProcurementId
+    );
   } catch (cause) {
-    reviewError.value = formatUnknownApiError(cause, "操作未完成，请核对后重试");
+    const stolenCheck = await checkGeneralProcurementStolenError(
+      cause,
+      "操作未完成，请核对后重试",
+      effectiveDecision,
+      reviewedProcurementId
+    );
+    if (stolenCheck.handledAsStolen) {
+      reviewError.value = "";
+      return;
+    }
+    reviewError.value = stolenCheck.errorMessage;
   } finally {
     busy.value = false;
   }
@@ -787,6 +881,8 @@ function openArchive() {
 }
 
 async function archive() {
+  const targetId = detail.value?.id ?? String(route.params.procurementId ?? "");
+  let archived = false;
   await runDialogAction(async () => {
     const selectedFile = archiveFiles.value[0]?.raw;
     if (!selectedFile || !archiveNote.value.trim()) throw new Error("请上传采购依据并填写归档说明");
@@ -805,8 +901,12 @@ async function archive() {
       archiveNote.value.trim()
     );
     archiveVisible.value = false;
+    archived = true;
     toastSuccess("采购资料已归档");
   });
+  if (archived) {
+    await notifyGeneralProcurementContinuousApprovalCompleted("archive", targetId);
+  }
 }
 function openPayment() {
   error.value = "";
@@ -1001,6 +1101,16 @@ async function downloadPrivateFileByTicketWithCapability(
   return downloadPrivateFileByTicket(fileId, body);
 }
 
+watch(
+  () => route.params.procurementId,
+  (nextId, prevId) => {
+    if (nextId === prevId) return;
+    resetGeneralProcurementTransientState();
+    detail.value = undefined;
+    void load();
+  }
+);
+
 onMounted(load);
 </script>
 <template>
@@ -1146,7 +1256,6 @@ onMounted(load);
             </t-space>
           </template>
         </JgDetailHeader>
-        <JgContinuousApprovalBar :completed-signal="continuousApprovalSignal" />
         <details
           v-if="detail.status === 'draft'"
           class="detail-risk-collapse"
@@ -1224,6 +1333,8 @@ onMounted(load);
           class="procurement-inline-approval"
         >
           <JgInlineApprovalPanel
+            :key="String(route.params.procurementId ?? detail.id)"
+            :reset-key="String(route.params.procurementId ?? detail.id)"
             title="审批办理"
             :node-label="inlineApprovalNodeLabel"
             :next-step-hint="inlineApprovalHint"

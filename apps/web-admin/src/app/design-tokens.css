@@ -137,6 +137,8 @@
   --jg-layout-sidebar-width: 220px;
   --jg-layout-sidebar-collapsed-width: 56px;
   --jg-layout-header-height: 52px;
+  --jg-layout-continuous-bar-height: 44px;
+  --jg-layout-continuous-bar-offset: 0px;
   --jg-layout-mobile-bottom-nav-height: 60px;
   --jg-layout-content-padding: clamp(var(--jg-space-lg), 1.2vw, var(--jg-space-lg-plus));
   --jg-layout-content-padding-compact: 12px;
@@ -302,11 +304,19 @@
   white-space: nowrap;
 }
 
+.admin-shell--continuous-approval {
+  --jg-layout-continuous-bar-offset: var(--jg-layout-continuous-bar-height);
+}
+
 @media (max-width: 767px) {
   :root {
     --jg-layout-header-height: 56px;
     --jg-font-size-page-title: 19px;
     --jg-font-size-hero-amount: 20px;
+  }
+
+  .admin-shell--continuous-approval {
+    --jg-layout-continuous-bar-offset: 0px;
   }
 }
 

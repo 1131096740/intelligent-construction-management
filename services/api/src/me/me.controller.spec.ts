@@ -34,6 +34,29 @@ describe("MeController", () => {
     expect(service.getCanvasSignatureCapabilities).toHaveBeenCalledWith("user-1");
   });
 
+  it("passes cache bypass to MeService only when ?fresh=1 on GET /me/work-items", () => {
+    const service = {
+      getWorkItems: jest.fn(),
+      getWorkItemNotices: jest.fn()
+    };
+    const controller = new MeController(service as never);
+
+    controller.workItems({ id: "user-1" } as never, undefined, undefined);
+    expect(service.getWorkItems).toHaveBeenLastCalledWith("user-1");
+
+    controller.workItems({ id: "user-1" } as never, undefined, "0");
+    expect(service.getWorkItems).toHaveBeenLastCalledWith("user-1");
+
+    controller.workItems({ id: "user-1" } as never, undefined, "1");
+    expect(service.getWorkItems).toHaveBeenLastCalledWith("user-1", { fresh: true });
+
+    controller.workItems({ id: "user-1" } as never, "0", undefined);
+    expect(service.getWorkItemNotices).toHaveBeenLastCalledWith("user-1", 0);
+
+    controller.workItems({ id: "user-1" } as never, "0", "1");
+    expect(service.getWorkItemNotices).toHaveBeenLastCalledWith("user-1", 0, { fresh: true });
+  });
+
   it.each([
     "/me/signature/canvas",
     "/me/signature/canvas-handoffs/test-token/complete"

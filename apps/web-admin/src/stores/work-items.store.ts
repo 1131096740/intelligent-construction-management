@@ -1,5 +1,5 @@
 import { defineStore } from "pinia";
-import type { WorkItemsReadModel } from "../api/core-flow-read.api";
+import type { FetchWorkItemsOptions, WorkItemsReadModel } from "../api/core-flow-read.api";
 import { onApiMutation, onApiReadCacheClear } from "../api/read-cache";
 
 const DEFAULT_WORK_ITEMS_TTL_MS = 15_000;
@@ -74,8 +74,14 @@ export const useWorkItemsStore = defineStore("work-items", {
     },
     async load(
       userId: string,
-      loader: (noticeOffset?: number) => Promise<WorkItemsReadModel>,
-      options: { noticeOffset?: number; force?: boolean; ttlMs?: number; now?: () => number } = {}
+      loader: (arg?: number | FetchWorkItemsOptions) => Promise<WorkItemsReadModel>,
+      options: {
+        noticeOffset?: number;
+        force?: boolean;
+        fresh?: boolean;
+        ttlMs?: number;
+        now?: () => number;
+      } = {}
     ): Promise<WorkItemsReadModel> {
       if (this.ownerUserId !== userId) {
         this.fullData = null;
@@ -88,8 +94,9 @@ export const useWorkItemsStore = defineStore("work-items", {
       const now = options.now ?? Date.now;
       const ttlMs = options.ttlMs ?? DEFAULT_WORK_ITEMS_TTL_MS;
       const versionAtStart = combinedVersion(bucket);
+      const shouldBypassCache = Boolean(options.force || options.fresh);
 
-      if (!options.force) {
+      if (!shouldBypassCache) {
         const cached = bucket.entries.get(key);
         if (cached && cached.version === versionAtStart && now() - cached.fetchedAt < ttlMs) {
           return cached.data;
@@ -100,7 +107,14 @@ export const useWorkItemsStore = defineStore("work-items", {
         }
       }
 
-      const promise = loader(options.noticeOffset)
+      const loaderArg: number | FetchWorkItemsOptions | undefined = shouldBypassCache
+        ? {
+            fresh: true,
+            ...(options.noticeOffset === undefined ? {} : { noticeOffset: options.noticeOffset })
+          }
+        : options.noticeOffset;
+
+      const promise = loader(loaderArg)
         .then((result) => {
           if (
             bucketsByStore.get(this) === bucket &&

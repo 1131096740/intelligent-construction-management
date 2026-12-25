@@ -23,7 +23,7 @@ test("岗位新增手动预览后原样提交快照与密码并双刷新", async
       })
     })
   );
-  await page.route("**/api/me/work-items", (route) =>
+  await page.route((url) => url.pathname === "/api/me/work-items", (route) =>
     route.fulfill({
       contentType: "application/json",
       body: JSON.stringify({

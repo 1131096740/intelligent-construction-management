@@ -908,7 +908,7 @@ async function resolveUnresolvedBusinesses(
       projectId: null,
       projectName: "公司资金执行",
       amountText: "详见资金执行单",
-      targetPath: "/资金执行案件",
+      targetPath: `/资金执行案件?recordId=${encodeURIComponent(caseKey)}`,
       canResubmit: item.status !== "rejected"
     });
   }

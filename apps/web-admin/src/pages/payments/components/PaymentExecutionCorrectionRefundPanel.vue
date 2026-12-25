@@ -2,6 +2,7 @@
 import { chinaDateOnly } from "@jiangkong/shared-domain";
 import { computed, nextTick, reactive, ref, watch } from "vue";
 import { formatUnknownApiError } from "../../../api/error-message";
+import { useContinuousApprovalStore } from "../../../stores/continuous-approval.store";
 import {
   abandonPaymentCorrection,
   confirmPaymentCorrection,
@@ -50,6 +51,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   mutated: [];
+  correctionReviewed: [payload: { decision: "confirm" | "reject"; correctionId: string }];
 }>();
 
 const loading = ref(false);
@@ -530,9 +532,27 @@ function submitConfirmCorrection(values: { reason: string; password: string }) {
       };
       await loadData();
       emit("mutated");
+      emit("correctionReviewed", { decision: "confirm", correctionId: target.correctionId });
     })
-    .catch((cause) => {
-      confirmError.value = formatUnknownApiError(cause, "确认实付更正失败，请核对密码及资金状态后重试");
+    .catch(async (cause) => {
+      let stolenHandled = false;
+      try {
+        const result = await useContinuousApprovalStore().handleActionErrorAndCheckStolen(cause, {
+          action: "confirm_correction",
+          businessType: "payment_execution_correction",
+          businessId: target.correctionId
+        });
+        if (result.handledAsStolen) {
+          stolenHandled = true;
+          confirmDialogVisible.value = false;
+          confirmError.value = "";
+        }
+      } catch {
+        // Ignore when continuous approval store is unavailable in isolated unit tests.
+      }
+      if (!stolenHandled) {
+        confirmError.value = formatUnknownApiError(cause, "确认实付更正失败，请核对密码及资金状态后重试");
+      }
     })
     .finally(() => {
       confirmBusy.value = false;
@@ -564,9 +584,27 @@ function submitRejectCorrection() {
       };
       await loadData();
       emit("mutated");
+      emit("correctionReviewed", { decision: "reject", correctionId: target.correctionId });
     })
-    .catch((cause) => {
-      rejectError.value = formatUnknownApiError(cause, "驳回实付更正失败，请稍后重试");
+    .catch(async (cause) => {
+      let stolenHandled = false;
+      try {
+        const result = await useContinuousApprovalStore().handleActionErrorAndCheckStolen(cause, {
+          action: "reject_correction",
+          businessType: "payment_execution_correction",
+          businessId: target.correctionId
+        });
+        if (result.handledAsStolen) {
+          stolenHandled = true;
+          rejectDialogVisible.value = false;
+          rejectError.value = "";
+        }
+      } catch {
+        // Ignore when continuous approval store is unavailable in isolated unit tests.
+      }
+      if (!stolenHandled) {
+        rejectError.value = formatUnknownApiError(cause, "驳回实付更正失败，请稍后重试");
+      }
     })
     .finally(() => {
       rejectBusy.value = false;

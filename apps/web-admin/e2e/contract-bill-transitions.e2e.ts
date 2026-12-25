@@ -61,7 +61,7 @@ async function installRoutes(page: Page) {
     },
     tokens: { accessToken: "transition-e2e-token", refreshToken: "transition-e2e-refresh", expiresIn: 900 }
   }));
-  await page.route("**/api/me/work-items", (route) => fulfillJson(route, {
+  await page.route((url) => url.pathname === "/api/me/work-items", (route) => fulfillJson(route, {
     generatedAt: "2026-07-27T00:00:00.000Z",
     visibleProjectCount: 1,
     queues: { pending: [], blocked: [], started: [] },

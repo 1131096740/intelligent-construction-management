@@ -43,7 +43,7 @@ test("合同工作台以纵向正文画布展示并可定位资料检查问题",
       })
     })
   );
-  await page.route("**/api/me/work-items", (route) =>
+  await page.route((url) => url.pathname === "/api/me/work-items", (route) =>
     route.fulfill({
       contentType: "application/json",
       body: JSON.stringify({
@@ -303,7 +303,7 @@ test("旧版草稿保留核对入口且不会触发提交或旧就绪检查", as
     }
   }));
   await page.route("**/api/projects", (route) => route.fulfill({ json: [] }));
-  await page.route("**/api/me/work-items", (route) => route.fulfill({
+  await page.route((url) => url.pathname === "/api/me/work-items", (route) => route.fulfill({
     json: { visibleProjectCount: 0, queues: { pending: [], blocked: [], started: [] }, approvalCenter: {
       pendingApproval: [], startedByMe: [], handledByMe: [], delegatedToMe: [], overdueReminder: []
     } }
@@ -364,7 +364,7 @@ test("手工金额可编辑且小型清单可直接新增行", async ({ page }, 
       })
     })
   );
-  await page.route("**/api/me/work-items", (route) =>
+  await page.route((url) => url.pathname === "/api/me/work-items", (route) =>
     route.fulfill({
       contentType: "application/json",
       body: JSON.stringify({
@@ -727,7 +727,7 @@ test("稳定展示固定总价、多税率和无限额框架计价场景", async
       })
     })
   );
-  await page.context().route("**/api/me/work-items", (route) =>
+  await page.context().route((url) => url.pathname === "/api/me/work-items", (route) =>
     route.fulfill({
       contentType: "application/json",
       body: JSON.stringify({

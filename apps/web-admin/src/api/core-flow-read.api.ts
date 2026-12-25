@@ -1,3 +1,5 @@
+import { notifyApprovalDownloadActivity } from "../lib/approval-queue";
+
 export { CoreFlowApiError } from "./core-flow-http.helpers";
 export * from "./core-flow-read.types";
 export type { WorkCompletionEntry } from "./contract-workbench.api";
@@ -14,6 +16,7 @@ export * from "./settlement-core.api";
 export * from "./workbench-audit.api";
 
 export function saveBlob(blob: Blob, fileName: string): void {
+  notifyApprovalDownloadActivity();
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = url;

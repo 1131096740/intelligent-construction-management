@@ -40,7 +40,7 @@ const selected = computed({
 <style scoped>
 .jg-detail-tabs {
   position: sticky;
-  top: var(--jg-layout-header-height);
+  top: calc(var(--jg-layout-header-height) + var(--jg-layout-continuous-bar-offset));
   z-index: var(--jg-z-summary-bar);
   min-width: 0;
   padding: 0 var(--jg-space-md);

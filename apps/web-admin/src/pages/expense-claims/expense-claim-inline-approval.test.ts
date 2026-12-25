@@ -8,6 +8,11 @@ const runtime = vi.hoisted(() => ({
   fetchDetail: vi.fn(),
   fetchCapability: vi.fn(),
   reviewExpenseClaim: vi.fn(),
+  notifyActionCompleted: vi.fn().mockResolvedValue(undefined),
+  handleActionErrorAndCheckStolen: vi.fn(async (error: unknown) => ({
+    handledAsStolen: false,
+    errorMessage: error instanceof Error ? error.message : "费用审批办理失败"
+  })),
   routerPush: vi.fn(),
   routerReplace: vi.fn(),
   routerBack: vi.fn(),
@@ -50,6 +55,13 @@ vi.mock("vue-router", async (importOriginal) => {
 
 vi.mock("../../auth/auth.store", () => ({
   useAuthStore: () => ({ user: runtime.authUser })
+}));
+
+vi.mock("../../stores/continuous-approval.store", () => ({
+  useContinuousApprovalStore: () => ({
+    notifyActionCompleted: runtime.notifyActionCompleted,
+    handleActionErrorAndCheckStolen: runtime.handleActionErrorAndCheckStolen
+  })
 }));
 
 vi.mock("tdesign-vue-next", async (importOriginal) => {
@@ -204,6 +216,13 @@ describe("ExpenseClaimDetailPage 页内直批 (JgInlineApprovalPanel)", () => {
     runtime.routerReplace.mockReset();
     runtime.routerBack.mockReset();
     runtime.messageSuccess.mockReset();
+    runtime.notifyActionCompleted.mockReset();
+    runtime.notifyActionCompleted.mockResolvedValue(undefined);
+    runtime.handleActionErrorAndCheckStolen.mockReset();
+    runtime.handleActionErrorAndCheckStolen.mockImplementation(async (error: unknown) => ({
+      handledAsStolen: false,
+      errorMessage: error instanceof Error ? error.message : "费用审批办理失败"
+    }));
     runtime.routeParams.claimId = "claim-inline-1";
     runtime.routeQuery = {};
   });
@@ -294,10 +313,21 @@ describe("ExpenseClaimDetailPage 页内直批 (JgInlineApprovalPanel)", () => {
       decision: "approve",
       comment: "核对无误，同意"
     });
-    expect(setupResult.continuousApprovalSignal.value).toBe(1);
+    expect(runtime.fetchDetail).toHaveBeenCalledWith("claim-inline-1");
+    expect(runtime.notifyActionCompleted).toHaveBeenCalledTimes(1);
+    expect(runtime.notifyActionCompleted).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "approve",
+        businessType: "expense_claim",
+        businessId: "claim-inline-1"
+      }),
+      { userId: "user-reviewer-1" }
+    );
+    expect(runtime.fetchDetail.mock.invocationCallOrder[0]).toBeLessThan(
+      runtime.notifyActionCompleted.mock.invocationCallOrder[0]!
+    );
     expect(setupResult.reviewError.value).toBe("");
     expect(setupResult.actionError.value).toBe("");
-    expect(runtime.fetchDetail).toHaveBeenCalledWith("claim-inline-1");
     expect(runtime.messageSuccess).toHaveBeenCalledWith(
       expect.objectContaining({ content: "审批已通过" })
     );
@@ -379,8 +409,16 @@ describe("ExpenseClaimDetailPage 页内直批 (JgInlineApprovalPanel)", () => {
     expect(runtime.messageSuccess).toHaveBeenCalledWith(
       expect.objectContaining({ content: "已退回给报销人修改" })
     );
-    expect(setupResult.continuousApprovalSignal.value).toBe(1);
     expect(runtime.routerReplace).toHaveBeenCalledWith("/审批中心");
+    expect(runtime.notifyActionCompleted).toHaveBeenCalledTimes(1);
+    expect(runtime.notifyActionCompleted).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "reject",
+        businessType: "expense_claim",
+        businessId: "claim-inline-1"
+      }),
+      { userId: "user-reviewer-1" }
+    );
     scope.stop();
   });
 

@@ -118,8 +118,12 @@ import {
   fetchContractTaxRevisions, reviewContractTaxRevision, submitContractTaxRevision, type EffectiveTaxFacts
 } from "../../api/core-flow-read.api";
 import { toastSuccess } from "../../lib/feedback-toast";
+import { useContinuousApprovalStore } from "../../stores/continuous-approval.store";
 
 const props = defineProps<{ versionId: string }>();
+const emit = defineEmits<{
+  reviewed: [payload: { decision: "approve" | "reject"; revisionId: string }];
+}>();
 const visible = ref(false);
 const busy = ref(false);
 const error = ref("");
@@ -182,11 +186,13 @@ function submit() {
   }, "保存合同税务资料失败");
 }
 
-function review(decision: "approve" | "reject") {
+async function review(decision: "approve" | "reject") {
   const revision = pending.value;
   const versionId = detail.value?.versionId;
-  if (!revision || !versionId || !detail.value?.canReview) return;
-  return run(async () => {
+  if (!revision || !versionId || !detail.value?.canReview || busy.value) return;
+  error.value = "";
+  busy.value = true;
+  try {
     await reviewContractTaxRevision(versionId, revision.id, {
       decision, reason: reason.value.trim() || undefined,
       selfReviewReason: selfReviewReason.value.trim() || undefined,
@@ -197,6 +203,27 @@ function review(decision: "approve" | "reject") {
     confirmationPassword.value = "";
     toastSuccess(decision === "approve" ? "已确认税务资料更正" : "已驳回税务资料更正");
     detail.value = await fetchContractTaxRevisions(props.versionId);
-  }, "复核合同税务更正失败");
+    emit("reviewed", { decision, revisionId: revision.id });
+  } catch (cause) {
+    let stolenHandled = false;
+    try {
+      const result = await useContinuousApprovalStore().handleActionErrorAndCheckStolen(cause, {
+        businessType: "contract_tax_fact_revision",
+        businessId: revision.id
+      });
+      if (result.handledAsStolen) {
+        stolenHandled = true;
+        visible.value = false;
+        error.value = "";
+      }
+    } catch {
+      // Ignore when continuous approval store is unavailable in isolated unit tests.
+    }
+    if (!stolenHandled) {
+      error.value = cause instanceof Error ? cause.message : "复核合同税务更正失败";
+    }
+  } finally {
+    busy.value = false;
+  }
 }
 </script>

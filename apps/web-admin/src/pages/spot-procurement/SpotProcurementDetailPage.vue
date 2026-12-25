@@ -14,7 +14,11 @@ import type { ApprovalProgress } from "../../api/approval-progress.api";
 import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vue";
 import JgApprovalDetailShell from "../../components/JgApprovalDetailShell.vue";
 import JgApprovalRiskSummaryCard from "../../components/JgApprovalRiskSummaryCard.vue";
-import JgContinuousApprovalBar from "../../components/JgContinuousApprovalBar.vue";
+import { registerApprovalDraftHandler } from "../../lib/use-unsaved-changes-guard";
+import {
+  useContinuousApprovalStore,
+  type ContinuousApprovalCompletionContext
+} from "../../stores/continuous-approval.store";
 import JgBusinessHelp from "../../components/JgBusinessHelp.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
@@ -111,8 +115,51 @@ type ActionKind =
 const auth = useAuthStore();
 const route = useRoute();
 const router = useRouter();
-const continuousApprovalSignal = ref(0);
 const latestApprovalFlow = ref<ApprovalProgress | null>(null);
+
+function getContinuousApprovalStoreSafe() {
+  try {
+    return useContinuousApprovalStore();
+  } catch {
+    return null;
+  }
+}
+
+async function notifySpotProcurementContinuousApprovalCompleted(
+  context: ContinuousApprovalCompletionContext
+) {
+  const store = getContinuousApprovalStoreSafe();
+  if (!store) return;
+  await store.notifyActionCompleted(
+    {
+      businessType: "spot_procurement_version",
+      businessId: procurementId.value,
+      routeFullPath: route.fullPath,
+      ...context
+    },
+    { userId: auth.user?.id }
+  );
+}
+
+async function checkSpotProcurementStolenError(
+  error: unknown,
+  fallbackMessage: string,
+  context: ContinuousApprovalCompletionContext
+) {
+  const store = getContinuousApprovalStoreSafe();
+  if (!store) {
+    return {
+      handledAsStolen: false,
+      errorMessage: formatUnknownApiError(error, fallbackMessage)
+    };
+  }
+  return store.handleActionErrorAndCheckStolen(error, {
+    businessType: "spot_procurement_version",
+    businessId: procurementId.value,
+    routeFullPath: route.fullPath,
+    ...context
+  });
+}
 const spotProcurementCapability = ref<SpotProcurementDetailReadModel | null>(null);
 const detail = ref<SpotProcurementDetailReadModel | null>(null);
 const loading = ref(false);
@@ -1737,7 +1784,7 @@ function preparedReviewIsCurrent(
   );
 }
 
-function completeReview(context: SpotProcurementReviewActionContext) {
+async function completeReview(context: SpotProcurementReviewActionContext) {
   if (!reviewContextIsCurrent(context)) return;
   reviewComment.value = "";
   reviewSelfReviewReason.value = "";
@@ -1750,16 +1797,34 @@ function completeReview(context: SpotProcurementReviewActionContext) {
         ? "采购申请已驳回。"
         : "采购申请已退回，并已生成新的修改草稿。"
   );
-  continuousApprovalSignal.value += 1;
-  return loadDetail();
+  await loadDetail();
+  await notifySpotProcurementContinuousApprovalCompleted({
+    action: context.decision,
+    businessType: "spot_procurement_version",
+    businessId: context.procurementId || procurementId.value
+  });
 }
 
-function failReview(
+async function failReview(
   context: SpotProcurementReviewActionContext,
   error: unknown
 ) {
   if (!reviewContextIsCurrent(context)) return;
-  reviewError.value = formatUnknownApiError(error, "采购审批操作失败");
+  const stolenCheck = await checkSpotProcurementStolenError(
+    error,
+    "采购审批操作失败",
+    {
+      action: context.decision,
+      businessType: "spot_procurement_version",
+      businessId: context.procurementId || procurementId.value
+    }
+  );
+  if (!reviewContextIsCurrent(context)) return;
+  if (stolenCheck.handledAsStolen) {
+    reviewError.value = "";
+    return;
+  }
+  reviewError.value = stolenCheck.errorMessage;
 }
 
 function finishReview(context: SpotProcurementReviewActionContext) {
@@ -2337,7 +2402,7 @@ function failAbnormalTerminationRequest(
     formatUnknownApiError(error, "异常终止发起失败");
 }
 
-function completeAbnormalTerminationConfirm(
+async function completeAbnormalTerminationConfirm(
   context: AbnormalTerminationActionContext
 ) {
   if (
@@ -2348,12 +2413,18 @@ function completeAbnormalTerminationConfirm(
   ) {
     return;
   }
+  const terminationId = detail.value?.abnormalTermination?.id || "";
   abnormalTerminationConfirmVisible.value = false;
   showSuccess("零星采购已异常终止，历史事实继续保留。");
-  return loadDetail();
+  await loadDetail();
+  await notifySpotProcurementContinuousApprovalCompleted({
+    action: "confirm_abnormal_termination",
+    businessType: "spot_procurement_abnormal_termination",
+    businessId: terminationId || detail.value?.abnormalTermination?.id || context.procurementId || procurementId.value
+  });
 }
 
-function failAbnormalTerminationConfirm(
+async function failAbnormalTerminationConfirm(
   error: unknown,
   context: AbnormalTerminationActionContext
 ) {
@@ -2365,8 +2436,29 @@ function failAbnormalTerminationConfirm(
   ) {
     return;
   }
-  abnormalTerminationConfirmError.value =
-    formatUnknownApiError(error, "异常终止确认失败");
+  const stolenCheck = await checkSpotProcurementStolenError(
+    error,
+    "异常终止确认失败",
+    {
+      action: "confirm_abnormal_termination",
+      businessType: "spot_procurement_abnormal_termination",
+      businessId: detail.value?.abnormalTermination?.id || context.procurementId || procurementId.value
+    }
+  );
+  if (
+    !abnormalTerminationContextIsCurrent(
+      context,
+      abnormalTerminationConfirmProcurementId.value
+    )
+  ) {
+    return;
+  }
+  if (stolenCheck.handledAsStolen) {
+    abnormalTerminationConfirmVisible.value = false;
+    abnormalTerminationConfirmError.value = "";
+    return;
+  }
+  abnormalTerminationConfirmError.value = stolenCheck.errorMessage;
 }
 
 function finishAbnormalTerminationAction(
@@ -2498,6 +2590,7 @@ function selectedUploadFiles(files: UploadFile[]) {
 
 function clearDetailRouteContext() {
   discardEdit();
+  activeTab.value = "overview";
   detailRouteGeneration += 1;
   detailLoadRequestId += 1;
   submitOperationId += 1;
@@ -2526,12 +2619,25 @@ function clearDetailRouteContext() {
 
 const isMobile = useCompactViewport();
 
+let unregisterContinuousDraftHandler: (() => void) | null = null;
+
 watch(procurementId, () => {
   clearDetailRouteContext();
   void loadDetail();
 });
-onMounted(() => {if (typeof window !== "undefined") window.addEventListener("beforeunload", beforeEditUnload); void loadDetail();});
+onMounted(() => {
+  unregisterContinuousDraftHandler = registerApprovalDraftHandler({
+    isDirty: () => Boolean(editVisible.value && hasUnsavedEdit.value),
+    discard: () => {
+      discardEdit();
+    }
+  });
+  if (typeof window !== "undefined") window.addEventListener("beforeunload", beforeEditUnload);
+  void loadDetail();
+});
 onBeforeUnmount(() => {
+  unregisterContinuousDraftHandler?.();
+  unregisterContinuousDraftHandler = null;
   if (typeof window !== "undefined") window.removeEventListener("beforeunload", beforeEditUnload);
   clearTimeout(editSaveTimer);
   reviewComponentActive = false;
@@ -2680,7 +2786,6 @@ onBeforeUnmount(() => {
           </t-button>
         </template>
       </JgDetailHeader>
-      <JgContinuousApprovalBar :completed-signal="continuousApprovalSignal" />
       <details
         v-if="detail.procurement.status === 'draft'"
         class="detail-risk-collapse"
@@ -3288,6 +3393,8 @@ onBeforeUnmount(() => {
       <JgInlineApprovalPanel
         v-if="reviewApprovalActionEnabled('review_approval')"
         id="spot-procurement-inline-approval"
+        :key="procurementId"
+        :reset-key="procurementId"
         v-model:comment="reviewComment"
         v-model:self-review-reason="reviewSelfReviewReason"
         v-model:confirmation-password="reviewConfirmationPassword"

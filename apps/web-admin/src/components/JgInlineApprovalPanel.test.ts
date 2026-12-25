@@ -2,8 +2,10 @@ import { readFileSync } from "node:fs";
 import * as Vue from "vue";
 import { createRenderer, defineComponent, h, nextTick, ref } from "vue";
 import { compileScript, parse } from "vue/compiler-sfc";
+import * as vueRouter from "vue-router";
 import ts from "typescript";
 import { describe, expect, it, vi } from "vitest";
+import * as useUnsavedChangesGuardModule from "../lib/use-unsaved-changes-guard";
 import * as approvalSelfReviewConfig from "./approval-self-review.config";
 
 interface TestNode {
@@ -91,9 +93,22 @@ function compileSfc(
   return exports.default;
 }
 
+const continuousApprovalSignalState = Vue.reactive({ sameRecordNextStepSignal: 0 });
 const ApprovalSelfReviewFieldsClient = compileSfc("./ApprovalSelfReviewFields.vue");
 const JgActionButtonClient = compileSfc("./JgActionButton.vue");
 const JgInlineApprovalPanelClient = compileSfc("./JgInlineApprovalPanel.vue", (name: string) => {
+  if (name === "pinia") {
+    return { getActivePinia: () => ({}) };
+  }
+  if (name === "../stores/continuous-approval.store") {
+    return { useContinuousApprovalStore: () => continuousApprovalSignalState };
+  }
+  if (name === "vue-router") {
+    return vueRouter;
+  }
+  if (name === "../lib/use-unsaved-changes-guard") {
+    return useUnsavedChangesGuardModule;
+  }
   if (name === "./ApprovalSelfReviewFields.vue") {
     return { __esModule: true, default: ApprovalSelfReviewFieldsClient };
   }
@@ -753,6 +768,106 @@ describe("JgInlineApprovalPanel", () => {
       confirmationPassword: "",
       returnTarget: "previous"
     });
+    app.unmount();
+  });
+
+  it("clears comment, self-review reason, plaintext password, validation error, reject popover, and resets returnTarget on route.fullPath change, resetKey change, and reset()", async () => {
+    const fakeRoute = Vue.reactive({ fullPath: "/项目资金计划/plan-1?approvalQueue=1" });
+    const resetKey = ref("step-0");
+    const panelRef = ref<{ reset: () => void } | null>(null);
+    const onApprove = vi.fn();
+
+    const root = makeNode("root");
+    const app = renderer.createApp(
+      defineComponent({
+        render: () =>
+          h(JgInlineApprovalPanelClient, {
+            ref: panelRef,
+            resetKey: resetKey.value,
+            showApprove: true,
+            showReject: true,
+            canReturnToPrevious: true,
+            rejectRequireConfirm: true,
+            requiresSelfReview: true,
+            onApprove
+          })
+      })
+    );
+    app.provide(vueRouter.routeLocationKey, fakeRoute as unknown as vueRouter.RouteLocationNormalizedLoaded);
+    app.component("TTag", TTagStub);
+    app.component("TAlert", TAlertStub);
+    app.component("TTextarea", TTextareaStub);
+    app.component("TInput", TInputStub);
+    app.component("TButton", TButtonStub);
+    app.component("TPopconfirm", TPopconfirmStub);
+    app.component("TTooltip", TTooltipStub);
+    app.component("TRadioGroup", TRadioGroupStub);
+    app.component("TRadio", TRadioStub);
+    app.mount(root);
+
+    const fillSensitiveFields = async () => {
+      const commentBox = walk(root).find(
+        (node) => node.tag === "t-textarea" && node.props["data-testid"] === "jg-inline-approval-comment"
+      )!;
+      (commentBox.props.onInputValue as (val: string) => void)("同意本笔款项");
+      const reasonBox = walk(root).find(
+        (node) => node.tag === "t-textarea" && node.props.placeholder === "请填写独立的自审原因"
+      )!;
+      (reasonBox.props.onInputValue as (val: string) => void)("紧急代办");
+      const pwdBox = walk(root).find(
+        (node) => node.tag === "t-input" && node.props.type === "password"
+      )!;
+      (pwdBox.props.onInputValue as (val: string) => void)("PlaintextSecret!99");
+      const radioGroup = walk(root).find((node) => node.tag === "t-radio-group")!;
+      (radioGroup.props.onSelectValue as (val: string) => void)("previous");
+      const rejectPopconfirm = walk(root).find(
+        (node) => node.tag === "t-popconfirm" && node.props["data-popconfirm-action"] === "reject"
+      )!;
+      (rejectPopconfirm.props.onTriggerVisibleChange as (v: boolean) => void)(true);
+      await nextTick();
+    };
+
+    const expectAllCleared = () => {
+      expect(
+        walk(root).find((node) => node.tag === "t-textarea" && node.props["data-testid"] === "jg-inline-approval-comment")?.props.modelValue
+      ).toBe("");
+      expect(
+        walk(root).find((node) => node.tag === "t-textarea" && node.props.placeholder === "请填写独立的自审原因")?.props.modelValue
+      ).toBe("");
+      expect(
+        walk(root).find((node) => node.tag === "t-input" && node.props.type === "password")?.props.modelValue
+      ).toBe("");
+      expect(walk(root).find((node) => node.tag === "t-radio-group")?.props.modelValue).toBe("applicant");
+      expect(
+        walk(root).find((node) => node.tag === "t-popconfirm" && node.props["data-popconfirm-action"] === "reject")?.props.visible
+      ).toBe(false);
+      expect(walk(root).find((node) => node.props["data-testid"] === "jg-inline-approval-error")).toBeUndefined();
+    };
+
+    // 1. Route change resets all fields including plaintext password and return target
+    await fillSensitiveFields();
+    fakeRoute.fullPath = "/项目资金计划/plan-2?approvalQueue=1";
+    await nextTick();
+    expectAllCleared();
+
+    // 2. resetKey change (e.g. dual-role next step on same record) resets all fields
+    await fillSensitiveFields();
+    resetKey.value = "step-1";
+    await nextTick();
+    expectAllCleared();
+
+    // 3. Exposed reset() method resets all fields
+    await fillSensitiveFields();
+    panelRef.value?.reset();
+    await nextTick();
+    expectAllCleared();
+
+    // 4. Continuous approval sameRecordNextStepSignal resets all sensitive fields even when route & resetKey stay unchanged
+    await fillSensitiveFields();
+    continuousApprovalSignalState.sameRecordNextStepSignal += 1;
+    await nextTick();
+    expectAllCleared();
+
     app.unmount();
   });
 

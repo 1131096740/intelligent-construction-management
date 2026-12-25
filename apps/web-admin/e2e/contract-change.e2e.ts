@@ -11,7 +11,7 @@ test("从生效合同详情上传已签补充协议并提交主管复核", async
     },
     tokens: { accessToken: "access-token", refreshToken: "refresh-token", expiresIn: 900 }
   } }));
-  await page.route("**/api/me/work-items", route => route.fulfill({ json: {
+  await page.route((url) => url.pathname === "/api/me/work-items", route => route.fulfill({ json: {
     generatedAt: new Date().toISOString(), visibleProjectCount: 1,
     queues: { pending: [], blocked: [], started: [] },
     approvalCenter: { pendingApproval: [], startedByMe: [], handledByMe: [], delegatedToMe: [], overdueReminder: [] }

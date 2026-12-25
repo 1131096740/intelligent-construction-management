@@ -46,6 +46,15 @@ function compileClientSignedChanges(): Vue.Component {
     "../../components/ApprovalWithdrawDialog.vue": { default: defineComponent({ setup: () => () => h("div") }) },
     "../../app/work-item-sync": { broadcastWorkItemsMutated: vi.fn() },
     "../../auth/auth.store": { useAuthStore: () => ({ user: { id: "user-1" } }) },
+    "../../stores/continuous-approval.store": {
+      useContinuousApprovalStore: () => ({
+        notifyActionCompleted: vi.fn().mockResolvedValue(undefined),
+        handleActionErrorAndCheckStolen: vi.fn().mockResolvedValue({
+          handledAsStolen: false,
+          errorMessage: "操作失败"
+        })
+      })
+    },
     "../../components/JgInlineFileGallery.vue": { default: defineComponent({ setup: () => () => h("div") }) },
     "../../lib/feedback-toast": { toastSuccess: vi.fn() },
     "../../lib/money": moneyModule,

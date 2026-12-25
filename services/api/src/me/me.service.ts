@@ -287,6 +287,10 @@ export interface WorkItem {
   currentHandlerMode?: PendingHandlerMode;
   /** 当前待办阶段/岗位通俗中文副标题（供两行展示第二行使用）。 */
   currentHandlerSubtitle?: string;
+  /** 唯一标识当前单据当前轮次当前待办步骤（推进到下一棒时必然变化，用于连审兼岗留本单判定）。 */
+  dutyStepKey?: string;
+  /** 审批流当前待办节点序号（存在节点序号时填充）。 */
+  nodeIndex?: number;
 }
 
 export interface WorkItemActionGroupView {
@@ -439,11 +443,9 @@ const LEGACY_APPROVAL_TYPES = [
   "outbound_loan_write_off"
 ] as const;
 const SPOT_APPROVAL_TYPES = ["spot_procurement_version", "spot_procurement_payment"] as const;
-const APPROVAL_PENDING_OTHER_TYPES = ["actual_purchase_batch_correction"] as const;
 const RELEVANT_APPROVAL_TYPES = [
   ...LEGACY_APPROVAL_TYPES,
-  ...SPOT_APPROVAL_TYPES,
-  ...APPROVAL_PENDING_OTHER_TYPES
+  ...SPOT_APPROVAL_TYPES
 ] as const;
 
 const activeTakeoverStatuses = [
@@ -553,6 +555,21 @@ function formatWorkItemNonApprovalSubtitle(currentNode: string): string {
   return `待${clean}`;
 }
 
+function countApprovedDutySteps(frozenNodes: unknown): number {
+  if (!Array.isArray(frozenNodes)) return 0;
+  let count = 0;
+  for (const rawNode of frozenNodes) {
+    if (!rawNode || typeof rawNode !== "object") continue;
+    const node = rawNode as { approvedRoleKeys?: unknown };
+    if (Array.isArray(node.approvedRoleKeys) && node.approvedRoleKeys.length > 0) {
+      count += node.approvedRoleKeys.length;
+    } else if (isApprovalDutyComplete(rawNode)) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
 function finalizeWorkItemMetadata(
   items: WorkItem[],
   currentUserName?: string | null
@@ -571,6 +588,10 @@ function finalizeWorkItemMetadata(
     item.applicantName = applicant ?? handler ?? null;
     item.payeeName = cleanOptionalText(item.payeeName);
     item.currentNode = sanitizeApprovalDisplayText(item.currentNode, "待办理");
+    if (!item.dutyStepKey) {
+      const stepSuffix = cleanOptionalText(item.businessStatus) ?? item.currentNode;
+      item.dutyStepKey = `${item.id}:${stepSuffix}`;
+    }
 
     if (item.currentHandlerSubtitle) {
       item.currentHandlerSubtitle = sanitizeApprovalDisplayText(
@@ -1092,18 +1113,20 @@ export class MeService {
     return summary;
   }
 
-  async getWorkItems(userId: string): Promise<WorkItemsReadModel> {
+  async getWorkItems(userId: string, options?: { fresh?: boolean }): Promise<WorkItemsReadModel> {
     const loadEpoch = getMeReadCacheEpoch();
     const evaluatedAt = new Date();
     const scopes = await this.loadProjectRoleScopes(userId);
     const scopeFingerprint = roleScopesFingerprint(scopes);
-    const cached = getMeCachedEntry<{ scopeFingerprint: string; result: WorkItemsReadModel }>(
-      this.prisma,
-      "workItems",
-      userId
-    );
-    if (cached && cached.scopeFingerprint === scopeFingerprint) {
-      return cached.result;
+    if (!options?.fresh) {
+      const cached = getMeCachedEntry<{ scopeFingerprint: string; result: WorkItemsReadModel }>(
+        this.prisma,
+        "workItems",
+        userId
+      );
+      if (cached && cached.scopeFingerprint === scopeFingerprint) {
+        return cached.result;
+      }
     }
 
     const projectIds = scopes.map((scope) => scope.projectId);
@@ -1253,9 +1276,14 @@ export class MeService {
     return result;
   }
 
-  async getWorkItemNotices(userId: string, requestedOffset: number): Promise<WorkItemsReadModel> {
+  async getWorkItemNotices(
+    userId: string,
+    requestedOffset: number,
+    options?: { fresh?: boolean }
+  ): Promise<WorkItemsReadModel> {
     const pageSize = 30;
-    const { evaluatedAt, scopes, pending, noticeItems, snapshot } = await this.readAuthorizedNotices(userId);
+    const { evaluatedAt, scopes, pending, noticeItems, snapshot } =
+      await this.readAuthorizedNotices(userId, options);
     for (const item of pending) item.actionGroup ??= workItemActionGroup(item);
     const sortedPending = sortPendingWorkItems(pending);
     const pendingApproval = sortedPending.filter(
@@ -1291,20 +1319,22 @@ export class MeService {
     };
   }
 
-  private async readAuthorizedNotices(userId: string) {
+  private async readAuthorizedNotices(userId: string, options?: { fresh?: boolean }) {
     const loadEpoch = getMeReadCacheEpoch();
     const scopes = await this.loadProjectRoleScopes(userId);
     const scopeFingerprint = roleScopesFingerprint(scopes);
-    const cached = getMeCachedEntry<{
-      scopeFingerprint: string;
-      evaluatedAt: Date;
-      scopes: ProjectRoleScope[];
-      pending: WorkItem[];
-      noticeItems: WorkItem[];
-      snapshot: ReturnType<typeof workItemNoticeSnapshot>;
-    }>(this.prisma, "notices", userId);
-    if (cached && cached.scopeFingerprint === scopeFingerprint) {
-      return cached;
+    if (!options?.fresh) {
+      const cached = getMeCachedEntry<{
+        scopeFingerprint: string;
+        evaluatedAt: Date;
+        scopes: ProjectRoleScope[];
+        pending: WorkItem[];
+        noticeItems: WorkItem[];
+        snapshot: ReturnType<typeof workItemNoticeSnapshot>;
+      }>(this.prisma, "notices", userId);
+      if (cached && cached.scopeFingerprint === scopeFingerprint) {
+        return cached;
+      }
     }
 
     const evaluatedAt = new Date();
@@ -3172,6 +3202,7 @@ export class MeService {
     return {
       id: `takeover-continuation:${takeover.id}:${duty}`,
       type: "contract_takeover",
+      actionGroup: "supplement",
       projectId: takeover.projectId,
       businessType: "contract_takeover",
       progressBusinessType: "takeover_review",
@@ -3287,7 +3318,7 @@ export class MeService {
         [workItemNoticeAt]: new Date(payment.expectedPaymentUpdatedAt),
         stayedText: this.stayedText(new Date(payment.expectedPaymentUpdatedAt)),
         nextAction: "实际付款后登记，凭证可后补",
-        targetPath: `/付款管理/${payment.code}`,
+        targetPath: `/付款管理/${encodeURIComponent(payment.code)}`,
         tone: "warning"
       };
     });
@@ -3736,7 +3767,7 @@ export class MeService {
           ? "查看合同详情并保留当前资料"
           : (seal ? "核对线下盖章完成后确认" : directorConfirm ? "核对双方签章原件并确认合同归档生效" : canSelfConfirmHandlerArchive ? "上传双方签章PDF后直接归档生效" : "上传双方签章PDF后提交合同部主管确认"),
         [workItemNoticeAt]: itemTime,
-        stayedText: this.stayedText(itemTime), targetPath: `/合同管理/${code}`, tone: blocked || seal || directorConfirm ? "warning" : "primary",
+        stayedText: this.stayedText(itemTime), targetPath: `/合同管理/${encodeURIComponent(code)}`, tone: blocked || seal || directorConfirm ? "warning" : "primary",
         applicantName: ownerNames.get(contract.ownerUserId) ?? "经办人", canHandle: !blocked });
     }
     return result;
@@ -3847,7 +3878,7 @@ export class MeService {
         [workItemNoticeAt]: version.updatedAt,
         stayedText: this.stayedText(version.updatedAt),
         nextAction: "核对合同用章申请并同意用章",
-        targetPath: `/合同管理/${code}`,
+        targetPath: `/合同管理/${encodeURIComponent(code)}`,
         tone: "warning" as const,
         applicantName: (applicantUserId ? applicantNames.get(applicantUserId) : undefined) ?? "经办人",
         canHandle: true
@@ -3924,7 +3955,7 @@ export class MeService {
     }
 
     const contracts = await this.prisma.contract.findMany({
-      where: { projectId: { in: projectIds } },
+      where: { projectId: { in: projectIds }, voidedAt: null },
       select: { id: true, projectId: true, code: true, temporaryCode: true, name: true, counterparty: true, ownerUserId: true }
     });
     const contractById = new Map(contracts.map((contract) => [contract.id, contract]));
@@ -4002,7 +4033,7 @@ export class MeService {
           submittedAt: toIsoDate(version.updatedAt),
           stayedText: this.stayedText(version.updatedAt),
           nextAction,
-          targetPath: `/合同管理/${code}`,
+          targetPath: `/合同管理/${encodeURIComponent(code)}`,
           tone,
           applicantName: (contract.ownerUserId ? applicantNames.get(contract.ownerUserId) : undefined) ?? "经办人",
           handlerName: (contract.ownerUserId ? applicantNames.get(contract.ownerUserId) : undefined) ?? "经办人",
@@ -4057,7 +4088,7 @@ export class MeService {
         [workItemNoticeAt]: version.updatedAt,
         stayedText: this.stayedText(version.updatedAt),
         nextAction: "上传双方最终签署 PDF",
-        targetPath: `/合同管理/${code}`,
+        targetPath: `/合同管理/${encodeURIComponent(code)}`,
         tone: "primary" as const
       }];
     });
@@ -4133,7 +4164,7 @@ export class MeService {
         [workItemNoticeAt]: version.updatedAt,
         stayedText: this.stayedText(version.updatedAt),
         nextAction: "代唯一合同主管上传双方最终签署 PDF",
-        targetPath: `/合同管理/${code}`,
+        targetPath: `/合同管理/${encodeURIComponent(code)}`,
         tone: "primary" as const
       }];
     });
@@ -4212,7 +4243,7 @@ export class MeService {
         submittedAt: toIsoDate(settlement.updatedAt),
         stayedText: this.stayedText(settlement.updatedAt),
         nextAction,
-        targetPath: `/结算管理/${settlement.code}`,
+        targetPath: `/结算管理/${encodeURIComponent(settlement.code)}`,
         tone,
         applicantName: handlerName,
         handlerName,
@@ -4297,6 +4328,7 @@ export class MeService {
       .map((settlement) => ({
         id: `settlement-generation-retry:${settlement.id}`,
         type: "archive" as const,
+        actionGroup: "supplement" as const,
         title: contractById.get(settlement.contractId)?.name ?? `结算 ${settlement.periodLabel}`,
         projectName: projectNameById.get(settlement.projectId) ?? settlement.projectId,
         businessCode: settlement.code,
@@ -4308,7 +4340,7 @@ export class MeService {
         [workItemNoticeAt]: settlement.updatedAt,
         stayedText: this.stayedText(settlement.updatedAt),
         nextAction: "重试生成结算签名合成件",
-        targetPath: `/结算管理/${settlement.code}`,
+        targetPath: `/结算管理/${encodeURIComponent(settlement.code)}`,
         tone: "danger" as const
       }));
   }
@@ -4480,7 +4512,8 @@ export class MeService {
         if (expenseDuties.length === 0) continue;
       }
       const currentContractDuty = mode === "pending" && detail?.contractApprovalVersion !== undefined;
-      const currentContractNode = currentContractDuty ? await this.currentContractApprovalTodo(instance, detail, userId) : null;
+      const currentContractTodo = currentContractDuty ? await this.currentContractApprovalTodo(instance, detail, userId) : null;
+      const currentContractNode = currentContractTodo?.node ?? null;
       if (currentContractDuty && !currentContractNode) continue;
       const roleKeys = detail?.projectId
         ? (roleKeysByProject.get(detail.projectId) ?? [])
@@ -4573,6 +4606,8 @@ export class MeService {
           ?? delegatedNode
           ?? startedParallelNode));
       const resolvedNodeIndex =
+        currentContractTodo?.index ??
+        expenseDuties?.[0] ??
         parallelDirectDutyEntries?.[0]?.idx ??
         directCurrentEntry?.index ??
         instance.currentNodeIndex;
@@ -4614,6 +4649,19 @@ export class MeService {
         instanceApplicantName ??
         resolvedApplicantName ??
         null;
+      const currentNodeLabel = expenseDuties && Array.isArray(instance.frozenNodes)
+        ? expenseDuties.map(index => this.approvalNodeName((instance.frozenNodes as ApprovalNode[])[index])).join("、")
+        : mode === "started" && isParallelRound
+          ? "多人审批"
+          : parallelExternalDutyNodes && parallelExternalDutyNodes.length > 0
+            ? parallelExternalDutyNodes.map((dutyNode) => this.approvalNodeName(dutyNode)).join("、")
+            : this.approvalNodeName(node);
+      const dutyIndexesPart = expenseDuties?.length
+        ? expenseDuties.join(",")
+        : parallelDirectDutyEntries?.length
+          ? parallelDirectDutyEntries.map((entry) => entry.idx).join(",")
+          : String(resolvedNodeIndex);
+      const approvedStepCount = countApprovedDutySteps(instance.frozenNodes);
       const workItem: WorkItem = {
         id: `approval:${instance.id}`,
         type: "approval",
@@ -4627,13 +4675,9 @@ export class MeService {
         businessType: instance.businessType,
         businessId: instance.businessId,
         amountText: detail.amountCents == null ? "预计金额待明确" : this.amountText(detail.amountCents),
-        currentNode: expenseDuties && Array.isArray(instance.frozenNodes)
-          ? expenseDuties.map(index => this.approvalNodeName((instance.frozenNodes as ApprovalNode[])[index])).join("、")
-          : mode === "started" && isParallelRound
-            ? "多人审批"
-            : parallelExternalDutyNodes && parallelExternalDutyNodes.length > 0
-              ? parallelExternalDutyNodes.map((dutyNode) => this.approvalNodeName(dutyNode)).join("、")
-              : this.approvalNodeName(node),
+        currentNode: currentNodeLabel,
+        dutyStepKey: `${instance.id}:${instance.currentNodeIndex}:${dutyIndexesPart}:${currentNodeLabel}:${approvedStepCount}:${instance.status}`,
+        ...(Number.isInteger(resolvedNodeIndex) ? { nodeIndex: resolvedNodeIndex } : {}),
         ...(mode === "pending" && expenseDuties ? { [workItemExpenseDutyIndexes]: expenseDuties } : {}),
         [workItemNoticeAt]: instance.updatedAt,
         stayedText: this.stayedText(instance.updatedAt),
@@ -4737,8 +4781,7 @@ export class MeService {
           (Boolean(detail.expenseApproval) &&
             instance.flowType === "expense_claim.approve" &&
             ["approve", "reject"].includes(log.action)) ||
-          instance.businessType === "fund_execution_case" ||
-          instance.businessType === "actual_purchase_batch_correction"
+          instance.businessType === "fund_execution_case"
         );
       if (!companyLevelApprovalAction && (detail.projectId == null || !visibleProjectIds.has(detail.projectId))) continue;
       seen.add(log.approvalInstanceId);
@@ -5234,7 +5277,7 @@ export class MeService {
           documentContentRevision: version.documentContentRevision,
           documentContentFingerprint: version.documentContentFingerprint
         } } : {}),
-        targetPath: `/合同管理/${code}`
+        targetPath: `/合同管理/${encodeURIComponent(code)}`
       });
     }
     for (const settlement of settlements) {
@@ -5250,7 +5293,7 @@ export class MeService {
             .join(" · ") || settlement.periodLabel,
         payeeName: cleanOptionalText(contract?.counterparty),
         amountCents: settlement.amountCents,
-        targetPath: `/结算管理/${settlement.code}`
+        targetPath: `/结算管理/${encodeURIComponent(settlement.code)}`
       });
     }
     for (const payment of payments) {
@@ -5273,7 +5316,7 @@ export class MeService {
         summary,
         payeeName: cleanOptionalText(contract?.counterparty),
         amountCents: payment.requestedAmountCents,
-        targetPath: `/付款管理/${payment.code}`
+        targetPath: `/付款管理/${encodeURIComponent(payment.code)}`
       });
     }
     for (const expense of expenses) {
@@ -5374,14 +5417,7 @@ export class MeService {
           .map((instance) => instance.businessId)
       )
     ];
-    const batchCorrectionIds = [
-      ...new Set(
-        instances
-          .filter((instance) => instance.businessType === "actual_purchase_batch_correction")
-          .map((instance) => instance.businessId)
-      )
-    ];
-    const [fundCases, financingQuotas, settlementQuotas, batchCorrections] = await Promise.all([
+    const [fundCases, financingQuotas, settlementQuotas] = await Promise.all([
       fundCaseKeys.length && typeof this.prisma.fundExecutionCase?.findMany === "function"
         ? this.prisma.fundExecutionCase.findMany({
             where: { caseKey: { in: fundCaseKeys } },
@@ -5418,26 +5454,11 @@ export class MeService {
               reason: true
             }
           })
-        : Promise.resolve([]),
-      batchCorrectionIds.length && typeof this.prisma.actualPurchaseBatchCorrection?.findMany === "function"
-        ? this.prisma.actualPurchaseBatchCorrection.findMany({
-            where: { id: { in: batchCorrectionIds } },
-            select: {
-              id: true,
-              batchId: true,
-              correctedTotalAmountCents: true,
-              reason: true,
-              batch: {
-                select: { id: true, projectId: true, supplierName: true }
-              }
-            }
-          })
         : Promise.resolve([])
     ]);
     const extraProjectIds = [
       ...financingQuotas.map((row) => row.projectId),
-      ...settlementQuotas.map((row) => row.projectId),
-      ...batchCorrections.flatMap((row) => (row.batch?.projectId ? [row.batch.projectId] : []))
+      ...settlementQuotas.map((row) => row.projectId)
     ];
     const [fundExecutions, extraProjectNames] = await Promise.all([
       fundCases.length && typeof this.prisma.fundExecution?.findMany === "function"
@@ -5469,7 +5490,7 @@ export class MeService {
         businessCode: "资金执行申请",
         title: `资金执行审批：${matched.reason || "资金执行申请"}`,
         amountCents: execution?.amountCents ?? null,
-        targetPath: "/资金执行案件"
+        targetPath: `/资金执行案件?recordId=${encodeURIComponent(instance.businessId)}`
       });
     }
     for (const row of financingQuotas) {
@@ -5491,19 +5512,6 @@ export class MeService {
         title: `超结算例外额度审批：${row.reason || "超结算付款例外额度"}`,
         amountCents: row.amountCents,
         targetPath: `/项目经营?projectId=${encodeURIComponent(row.projectId)}`
-      });
-    }
-    for (const row of batchCorrections) {
-      const pid = row.batch?.projectId ?? null;
-      result.set(`actual_purchase_batch_correction:${row.id}`, {
-        projectId: pid,
-        projectName: pid ? (extraProjectNames.get(pid) ?? pid) : "公司日常",
-        businessCode: "实际采购更正",
-        title: `实际采购更正确认：${row.batch?.supplierName || row.reason}`,
-        summary: cleanOptionalText(row.reason) ?? cleanOptionalText(row.batch?.supplierName),
-        payeeName: cleanOptionalText(row.batch?.supplierName),
-        amountCents: row.correctedTotalAmountCents,
-        targetPath: "/零星采购工作台"
       });
     }
 
@@ -5755,7 +5763,6 @@ export class MeService {
       ) {
         counts.quota += 1;
       }
-      if (instance.businessType === "actual_purchase_batch_correction") counts.batchCorrection += 1;
       counts.total += 1;
     }
 
@@ -5979,18 +5986,6 @@ export class MeService {
         ids.set(`project_settlement_exception_quota:${row.id}`, row.projectId);
       }
     }
-    const batchCorrectionIds = instances
-      .filter((instance) => instance.businessType === "actual_purchase_batch_correction")
-      .map((instance) => instance.businessId);
-    if (batchCorrectionIds.length && typeof this.prisma.actualPurchaseBatchCorrection?.findMany === "function") {
-      const corrections = await this.prisma.actualPurchaseBatchCorrection.findMany({
-        where: { id: { in: batchCorrectionIds } },
-        select: { id: true, batch: { select: { projectId: true } } }
-      });
-      for (const row of corrections) {
-        ids.set(`actual_purchase_batch_correction:${row.id}`, row.batch?.projectId ?? null);
-      }
-    }
     const outboundLoanIds = instances
       .filter((instance) => instance.businessType === "outbound_loan")
       .map((instance) => instance.businessId);
@@ -6057,7 +6052,9 @@ export class MeService {
     const selfReview = instance.applicantUserId === userId || originators.includes(userId);
     for (const index of activeApprovalNodeIndexes(nodes, instance.currentNodeIndex)) {
       const identity = await contractParallelDutyIdentity(this.prisma, instance, detail.projectId, userId, index, false);
-      if (identity && (!selfReview || identity.representedUserId === userId)) return (nodes as unknown[])[index] as ApprovalNode;
+      if (identity && (!selfReview || identity.representedUserId === userId)) {
+        return { index, node: (nodes as unknown[])[index] as ApprovalNode };
+      }
     }
     return null;
   }
@@ -6137,7 +6134,6 @@ export class MeService {
           businessType: {
             in: [
               ...SPOT_APPROVAL_TYPES,
-              ...APPROVAL_PENDING_OTHER_TYPES,
               "outbound_loan",
               "outbound_loan_write_off"
             ]
@@ -6164,8 +6160,7 @@ export class MeService {
       businessType !== "expense_claim" &&
       businessType !== "project_expense_request" &&
       businessType !== "spot_procurement_version" &&
-      businessType !== "spot_procurement_payment" &&
-      businessType !== "actual_purchase_batch_correction"
+      businessType !== "spot_procurement_payment"
     );
   }
 
@@ -6217,10 +6212,7 @@ export class MeService {
         !identity.viaAssignment
       );
     }
-    if (
-      instance.businessType === "project_settlement_exception_quota" ||
-      instance.businessType === "actual_purchase_batch_correction"
-    ) {
+    if (instance.businessType === "project_settlement_exception_quota") {
       return identity.representedUserId === userId && !identity.viaAssignment;
     }
     // 其余 ApprovalInstance：申请人仅在本人直接持岗办理时允许自审（经转审/委托或无直接岗位则会被后端 403 拦截）。

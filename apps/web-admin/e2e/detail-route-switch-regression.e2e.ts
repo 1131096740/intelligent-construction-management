@@ -102,7 +102,7 @@ async function mockLoginAndShell(page: Page, userId: string) {
       tokens: { accessToken: "route-access", refreshToken: "route-refresh", expiresIn: 900 }
     })
   }));
-  await page.route("**/api/me/work-items", (route) => route.fulfill({
+  await page.route((url) => url.pathname === "/api/me/work-items", (route) => route.fulfill({
     contentType: "application/json",
     body: JSON.stringify({
       generatedAt: "2026-07-15T08:00:00.000Z",

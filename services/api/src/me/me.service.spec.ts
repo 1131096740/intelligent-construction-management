@@ -3,6 +3,7 @@ jest.mock("../contract-ledger/contract-handling-workitems",()=>({contractHandlin
 import { Prisma } from "@prisma/client";
 import * as principalReturnProjection from "./principal-return-work-items";
 import { createHash } from "node:crypto";
+import { enableMeReadCacheForClient, invalidateMeReadCache } from "./me-read-cache";
 import { MeService, type WorkItem } from "./me.service";
 
 const PNG = Buffer.from(
@@ -3888,12 +3889,16 @@ describe("MeService takeover handover continuation", () => {
       "approval:ap-fec",
       "approval:ap-pfq",
       "approval:ap-pseq",
-      "approval:ap-apbc",
       "contract-archive:cv-v1"
     ]) {
       expect(pendingIds).toContain(expectedId);
       expect(approvalIds).toContain(expectedId);
     }
+    expect(pendingIds).not.toContain("approval:ap-apbc");
+    expect(approvalIds).not.toContain("approval:ap-apbc");
+    expect(workItems.queues.pending.find((i) => i.id === "approval:ap-fec")?.targetPath).toBe(
+      "/资金执行案件?recordId=fec-key-1"
+    );
 
     const v1Seal = workItems.queues.pending.find((i) => i.id === "contract-archive:cv-v1");
     expect(v1Seal).toMatchObject({
@@ -3913,10 +3918,10 @@ describe("MeService takeover handover continuation", () => {
 
     const summary = await service.getWorkbenchSummary("u-exec");
     const approvalCard = summary.cards.find((c) => c.id === "approval_todo");
-    expect(approvalCard?.count).toBe(5);
+    expect(approvalCard?.count).toBe(4);
     expect(approvalCard?.description).toContain("资金执行 1");
     expect(approvalCard?.description).toContain("额度审批 2");
-    expect(approvalCard?.description).toContain("实际采购更正 1");
+    expect(approvalCard?.description).not.toContain("实际采购更正");
   });
 
   it("returns untruncated >30 pending/approval items with accurate approvalCenterMeta and navBadgeCounts, and includes review items while excluding payment_execution from pendingApproval", async () => {
@@ -4756,5 +4761,329 @@ describe("MeService takeover handover continuation", () => {
       progressBusinessType: "settlement_archive",
       targetPath: "/结算管理/JS-2026-101"
     });
+  });
+
+  it("bypasses 20s me-read-cache when { fresh: true } is passed to getWorkItems and getWorkItemNotices", async () => {
+    let pendingCleared = false;
+    const now = new Date("2026-12-25T08:00:00.000Z");
+    const prisma: Record<string, unknown> = {
+      user: {
+        findUnique: jest.fn().mockResolvedValue({ name: "董事长甲", isActive: true }),
+        findMany: jest.fn().mockResolvedValue([{ id: "u-staff", name: "经办人" }, { id: "u-chair", name: "董事长甲" }])
+      },
+      userPosition: {
+        findMany: jest.fn().mockResolvedValue([{ projectId: null, positionId: "pos-chair" }])
+      },
+      position: {
+        findMany: jest.fn().mockResolvedValue([{ id: "pos-chair", key: "chairman" }])
+      },
+      projectMember: { findMany: jest.fn().mockResolvedValue([]) },
+      project: { findMany: jest.fn().mockResolvedValue([{ id: "p-1", name: "一号项目", isActive: true }]) },
+      approvalInstance: {
+        findMany: jest.fn().mockImplementation(async () =>
+          pendingCleared
+            ? []
+            : [
+                {
+                  id: "ap-fresh-1",
+                  businessType: "project_financing_quota",
+                  businessId: "pfq-1",
+                  flowType: "project_financing_quota.approve",
+                  status: "in_progress",
+                  currentNodeIndex: 0,
+                  applicantUserId: "u-staff",
+                  createdAt: now,
+                  updatedAt: now,
+                  frozenNodes: [{ name: "董事长审批", mode: "any", roleKeys: ["chairman"], approvedRoleKeys: [] }]
+                }
+              ]
+        )
+      },
+      approvalActionLog: { findMany: jest.fn().mockResolvedValue([]) },
+      approvalDelegation: { findMany: jest.fn().mockResolvedValue([]) },
+      projectFinancingQuota: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "pfq-1", projectId: "p-1", amountCents: 100_000n, reason: "临时融资", requestedByRoleKey: "project_manager" }
+        ])
+      },
+      contract: { findMany: jest.fn().mockResolvedValue([]) },
+      contractVersion: { findMany: jest.fn().mockResolvedValue([]) },
+      settlement: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentRequest: { findMany: jest.fn().mockResolvedValue([]) },
+      projectExpenseRequest: { findMany: jest.fn().mockResolvedValue([]) },
+      spotProcurement: { findMany: jest.fn().mockResolvedValue([]) },
+      spotProcurementVersion: { findMany: jest.fn().mockResolvedValue([]) },
+      spotProcurementPayment: { findMany: jest.fn().mockResolvedValue([]) },
+      contractTakeover: { findMany: jest.fn().mockResolvedValue([]) },
+      expenseClaim: { findMany: jest.fn().mockResolvedValue([]) },
+      $queryRaw: jest.fn().mockResolvedValue([])
+    };
+    prisma.$transaction = async (fn: (tx: unknown) => Promise<unknown>) => fn(prisma);
+    enableMeReadCacheForClient(prisma);
+
+    try {
+      const service = new MeService(prisma as never, {} as never);
+      const first = await service.getWorkItems("u-chair");
+      expect(first.approvalCenter.pendingApproval.map((i) => i.id)).toEqual(["approval:ap-fresh-1"]);
+
+      // Mutate backing data without invalidating epoch; default call still hits 20s cache
+      pendingCleared = true;
+      const callsBeforeCached = (prisma.approvalInstance as { findMany: jest.Mock }).findMany.mock.calls.length;
+      const cached = await service.getWorkItems("u-chair");
+      expect(cached.approvalCenter.pendingApproval.map((i) => i.id)).toEqual(["approval:ap-fresh-1"]);
+      expect((prisma.approvalInstance as { findMany: jest.Mock }).findMany.mock.calls.length).toBe(callsBeforeCached);
+
+      // Fresh call bypasses cache and reads new DB state
+      const fresh = await service.getWorkItems("u-chair", { fresh: true });
+      expect((prisma.approvalInstance as { findMany: jest.Mock }).findMany.mock.calls.length).toBeGreaterThan(callsBeforeCached);
+      expect(fresh.approvalCenter.pendingApproval).toEqual([]);
+
+      // Notice endpoint also honors fresh bypass
+      const noticesFirst = await service.getWorkItemNotices("u-chair", 0);
+      const callsBeforeNoticeFresh = (prisma.approvalInstance as { findMany: jest.Mock }).findMany.mock.calls.length;
+      const noticesCached = await service.getWorkItemNotices("u-chair", 0);
+      expect(noticesCached.generatedAt).toBe(noticesFirst.generatedAt);
+      expect((prisma.approvalInstance as { findMany: jest.Mock }).findMany.mock.calls.length).toBe(callsBeforeNoticeFresh);
+
+      await service.getWorkItemNotices("u-chair", 0, { fresh: true });
+      expect((prisma.approvalInstance as { findMany: jest.Mock }).findMany.mock.calls.length).toBeGreaterThan(callsBeforeNoticeFresh);
+    } finally {
+      invalidateMeReadCache({ client: prisma });
+    }
+  });
+
+  it("emits deterministic dutyStepKey & nodeIndex that change across dual-hatted serial steps and encodes special document codes", async () => {
+    const now = new Date("2026-12-25T08:00:00.000Z");
+    let step = 0;
+    const makeInstances = () => [
+      {
+        id: "ap-dual-1",
+        businessType: "payment_request",
+        businessId: "pay-special",
+        flowType: "payment.approve",
+        status: "in_progress",
+        currentNodeIndex: step === 0 ? 0 : 1,
+        applicantUserId: "u-staff",
+        createdAt: now,
+        updatedAt: now,
+        frozenNodes: [
+          {
+            name: "财务主管",
+            mode: "any",
+            roleKeys: ["finance_director"],
+            approvedRoleKeys: step === 0 ? [] : ["finance_director"]
+          },
+          {
+            name: "董事长/总经理",
+            mode: "any",
+            roleKeys: ["chairman", "general_manager"],
+            approvedRoleKeys: []
+          }
+        ]
+      },
+      {
+        id: "ap-contract-code",
+        businessType: "contract_version",
+        businessId: "cv-special",
+        flowType: "contract.approve",
+        status: "in_progress",
+        currentNodeIndex: 0,
+        applicantUserId: "u-staff",
+        createdAt: now,
+        updatedAt: now,
+        frozenNodes: [{ name: "董事长/总经理", mode: "any", roleKeys: ["chairman"], approvedRoleKeys: [] }]
+      },
+      {
+        id: "ap-settlement-code",
+        businessType: "settlement",
+        businessId: "st-special",
+        flowType: "settlement.governed.approve",
+        status: "in_progress",
+        currentNodeIndex: 0,
+        applicantUserId: "u-staff",
+        createdAt: now,
+        updatedAt: now,
+        frozenNodes: [{ name: "财务主管", mode: "any", roleKeys: ["finance_director"], approvedRoleKeys: [] }]
+      }
+    ];
+    const prisma: Record<string, unknown> = {
+      user: {
+        findUnique: jest.fn().mockResolvedValue({ name: "兼岗审批人", isActive: true }),
+        findMany: jest.fn().mockResolvedValue([{ id: "u-staff", name: "经办人" }, { id: "u-dual", name: "兼岗审批人" }])
+      },
+      userPosition: {
+        findMany: jest.fn().mockResolvedValue([
+          { projectId: null, positionId: "pos-fd" },
+          { projectId: null, positionId: "pos-chair" }
+        ])
+      },
+      position: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "pos-fd", key: "finance_director" },
+          { id: "pos-chair", key: "chairman" }
+        ])
+      },
+      projectMember: { findMany: jest.fn().mockResolvedValue([]) },
+      project: { findMany: jest.fn().mockResolvedValue([{ id: "p-1", name: "一号项目", isActive: true }]) },
+      approvalInstance: { findMany: jest.fn().mockImplementation(async () => makeInstances()) },
+      approvalActionLog: { findMany: jest.fn().mockResolvedValue([]) },
+      approvalDelegation: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentRequest: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "pay-special", projectId: "p-1", contractId: "c-special", code: "FK/2026 #1", requestedAmountCents: 10000n, paymentMatter: "进度款" }
+        ])
+      },
+      contractVersion: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "cv-special", contractId: "c-special", amountCents: 50000n, status: "in_approval", numericProtocolVersion: 1 }
+        ])
+      },
+      contract: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "c-special", projectId: "p-1", code: "HT/2026 #1", temporaryCode: null, name: "特种施工合同", counterparty: "合作单位" }
+        ])
+      },
+      settlement: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "st-special", projectId: "p-1", contractId: "c-special", code: "JS/2026 #1", periodLabel: "一期", amountCents: 20000n }
+        ])
+      },
+      projectExpenseRequest: { findMany: jest.fn().mockResolvedValue([]) },
+      spotProcurement: { findMany: jest.fn().mockResolvedValue([]) },
+      spotProcurementVersion: { findMany: jest.fn().mockResolvedValue([]) },
+      spotProcurementPayment: { findMany: jest.fn().mockResolvedValue([]) },
+      contractTakeover: { findMany: jest.fn().mockResolvedValue([]) },
+      expenseClaim: { findMany: jest.fn().mockResolvedValue([]) },
+      $queryRaw: jest.fn().mockResolvedValue([])
+    };
+    prisma.$transaction = async (fn: (tx: unknown) => Promise<unknown>) => fn(prisma);
+
+    const service = new MeService(prisma as never, {} as never);
+    const before = await service.getWorkItems("u-dual");
+    const payBefore = before.approvalCenter.pendingApproval.find((i) => i.id === "approval:ap-dual-1");
+    expect(payBefore).toMatchObject({
+      nodeIndex: 0,
+      targetPath: "/付款管理/FK%2F2026%20%231"
+    });
+    expect(before.approvalCenter.pendingApproval.find((i) => i.id === "approval:ap-contract-code")?.targetPath).toBe(
+      "/合同管理/HT%2F2026%20%231"
+    );
+    expect(before.approvalCenter.pendingApproval.find((i) => i.id === "approval:ap-settlement-code")?.targetPath).toBe(
+      "/结算管理/JS%2F2026%20%231"
+    );
+
+    step = 1;
+    const after = await service.getWorkItems("u-dual");
+    const payAfter = after.approvalCenter.pendingApproval.find((i) => i.id === "approval:ap-dual-1");
+    expect(payAfter?.nodeIndex).toBe(1);
+    expect(payBefore?.dutyStepKey).toBeTruthy();
+    expect(payAfter?.dutyStepKey).toBeTruthy();
+    expect(payAfter?.dutyStepKey).not.toBe(payBefore?.dutyStepKey);
+  });
+
+  it("tags settlement-generation-retry and takeover-continuation:contract as supplement (B-2) and filters voided contracts in contractArchiveWorkItems (B-4)", async () => {
+    const now = new Date("2026-12-25T08:00:00.000Z");
+    const prisma: Record<string, unknown> = {
+      user: {
+        findUnique: jest.fn().mockResolvedValue({ name: "合同主管", isActive: true }),
+        findMany: jest.fn().mockResolvedValue([{ id: "u-dir", name: "合同主管" }])
+      },
+      userPosition: {
+        findMany: jest.fn().mockResolvedValue([{ projectId: null, positionId: "pos-cd" }])
+      },
+      position: {
+        findMany: jest.fn().mockResolvedValue([{ id: "pos-cd", key: "contract_director" }])
+      },
+      projectMember: { findMany: jest.fn().mockResolvedValue([]) },
+      project: { findMany: jest.fn().mockResolvedValue([{ id: "p-1", name: "一号项目", isActive: true }]) },
+      settlement: {
+        findMany: jest.fn().mockImplementation(async ({ where }: { where?: { status?: string | { in?: string[] } } }) =>
+          where?.status === "pending_generation"
+            ? [{ id: "st-retry-1", projectId: "p-1", contractId: "c-1", code: "JS-RETRY-1", periodLabel: "一期", amountCents: 10000n, updatedAt: now }]
+            : []
+        ),
+        groupBy: jest.fn().mockResolvedValue([])
+      },
+      settlementSignedDocumentGenerationClaim: { findMany: jest.fn().mockResolvedValue([]) },
+      contractTakeover: {
+        findMany: jest.fn().mockImplementation(async ({ where }: { where?: { takeoverStatus?: string } }) =>
+          where?.takeoverStatus === "confirmed"
+            ? [{ id: "tk-1", projectId: "p-1", contractId: "c-1", contractVersionId: "cv-1", confirmedAt: now }]
+            : []
+        )
+      },
+      contractTakeoverConfirmationEvent: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            takeoverId: "tk-1",
+            responseSnapshot: {
+              schemaVersion: 1,
+              revision: 1,
+              assignments: {
+                contract: "u-dir",
+                finance: "u-fin",
+                supervisor: "u-sup"
+              }
+            }
+          }
+        ])
+      },
+      paymentRequest: {
+        findMany: jest.fn().mockResolvedValue([]),
+        groupBy: jest.fn().mockResolvedValue([])
+      },
+      contract: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "c-1", projectId: "p-1", code: "HT-1", temporaryCode: null, name: "一号合同", counterparty: "乙方", ownerUserId: "u-dir" }
+        ])
+      },
+      contractVersion: { findMany: jest.fn().mockResolvedValue([]) },
+      approvalInstance: { findMany: jest.fn().mockResolvedValue([]) },
+      approvalActionLog: { findMany: jest.fn().mockResolvedValue([]) },
+      approvalDelegation: { findMany: jest.fn().mockResolvedValue([]) },
+      projectExpenseRequest: { findMany: jest.fn().mockResolvedValue([]) },
+      spotProcurement: { findMany: jest.fn().mockResolvedValue([]) },
+      spotProcurementVersion: { findMany: jest.fn().mockResolvedValue([]) },
+      spotProcurementPayment: { findMany: jest.fn().mockResolvedValue([]) },
+      expenseClaim: { findMany: jest.fn().mockResolvedValue([]) },
+      $queryRaw: jest.fn().mockResolvedValue([])
+    };
+    prisma.$transaction = async (fn: (tx: unknown) => Promise<unknown>) => fn(prisma);
+
+    const service = new MeService(prisma as never, {} as never);
+    const workItems = await service.getWorkItems("u-dir");
+
+    const retryItem = workItems.queues.pending.find((i) => i.id === "settlement-generation-retry:st-retry-1");
+    const takeoverContItem = workItems.queues.pending.find((i) => i.id === "takeover-continuation:tk-1:contract");
+    expect(retryItem?.actionGroup).toBe("supplement");
+    expect(takeoverContItem?.actionGroup).toBe("supplement");
+    expect(workItems.approvalCenter.pendingApproval.map((i) => i.id)).not.toContain("settlement-generation-retry:st-retry-1");
+    expect(workItems.approvalCenter.pendingApproval.map((i) => i.id)).not.toContain("takeover-continuation:tk-1:contract");
+
+    // B-4: contractArchiveWorkItems must query contracts with voidedAt: null
+    const internals = service as unknown as {
+      contractArchiveWorkItems: (
+        projectIds: string[],
+        statuses: string[],
+        projectNameById: ReadonlyMap<string, string>,
+        currentNode: string,
+        nextAction: string,
+        tone: "warning"
+      ) => Promise<WorkItem[]>;
+    };
+    (prisma.contract as { findMany: jest.Mock }).findMany.mockClear();
+    await internals.contractArchiveWorkItems(
+      ["p-1"],
+      ["pending_archive_confirm"],
+      new Map([["p-1", "一号项目"]]),
+      "确认合同归档",
+      "确认后合同版本生效",
+      "warning"
+    );
+    expect((prisma.contract as { findMany: jest.Mock }).findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { projectId: { in: ["p-1"] }, voidedAt: null }
+      })
+    );
   });
 });
