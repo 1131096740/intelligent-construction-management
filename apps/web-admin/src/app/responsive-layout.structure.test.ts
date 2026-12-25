@@ -124,8 +124,10 @@ describe("responsive layout foundation", () => {
     expect(modalDialog).toContain("padding-bottom: 0;");
     expect(modalDialog).toContain('html[data-keyboard="open"] .t-dialog__ctx.jg-modal-dialog-ctx .t-dialog.jg-modal-dialog');
 
-    // Sticky headers and rules popovers align below header and above table stickies
-    expect(takeover).toContain("top: var(--jg-layout-header-height); z-index: var(--jg-z-summary-bar);");
+    // Sticky headers and rules popovers align below header + continuous approval bar and above table stickies
+    expect(takeover).toContain(
+      "top: calc(var(--jg-layout-header-height) + var(--jg-layout-continuous-bar-offset, 0px)); z-index: var(--jg-z-summary-bar);"
+    );
     for (const page of [auditPage, orgPage, companyPage]) {
       expect(page).toContain("z-index: var(--jg-z-summary-bar);");
     }
