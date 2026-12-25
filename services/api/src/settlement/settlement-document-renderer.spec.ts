@@ -1,6 +1,10 @@
+import { BadRequestException } from "@nestjs/common";
 import * as ExcelJS from "exceljs";
 import { inflateSync } from "node:zlib";
 import { PDFDocument as PdfLibDocument } from "pdf-lib";
+import sharpModule = require("sharp");
+import { pdfPublicTextItems } from "../approval/approval-pdf-text.test-support";
+import { sharedChromiumPool } from "../pdf/shared-chromium.service";
 import {
   renderSettlementArchivePdf,
   renderSettlementDraftExcel,
@@ -11,6 +15,8 @@ import {
   settlementSignatureBoardPageIndexes,
   type SettlementDocumentInput
 } from "./settlement-document-renderer";
+
+const sharp = sharpModule as unknown as typeof import("sharp").default;
 
 const baseInput: SettlementDocumentInput = {
   settlementId: "settlement-1",
@@ -75,6 +81,10 @@ const baseInput: SettlementDocumentInput = {
 };
 
 describe("settlement document renderer", () => {
+  afterAll(async () => {
+    await sharedChromiumPool.close();
+  });
+
   it("preserves very long settlement text across pages and uses the lower content area on earlier pages", async () => {
     const remark = "逐项核对施工范围、数量及计价依据。".repeat(300);
     const input = { ...baseInput, lines: [{ ...baseInput.lines[0], remark }] };
@@ -82,7 +92,21 @@ describe("settlement document renderer", () => {
     expect(pages.length).toBeGreaterThan(1);
     expect(pages.flatMap(page => page.renderedRows).map(row => row.cells[11]).join("")).toBe(remark);
     expect(pages.filter(page => page.signatureRoleLabels.length)).toEqual([pages.at(-1)]);
-    expect((await PdfLibDocument.load(await renderSettlementArchivePdf(input))).getPageCount()).toBe(pages.length);
+    const renderedBuffer = await renderSettlementArchivePdf(input);
+    expect((await PdfLibDocument.load(renderedBuffer)).getPageCount()).toBe(pages.length);
+    // Verify EVERY single character of the 5,100-char remark in column 12 (x >= 674pt) survives Chromium rendering with zero clipping
+    const remarkColumnText = pdfPublicTextItems(renderedBuffer)
+      .filter(
+        (item) =>
+          item.x >= 674 &&
+          item.y < 430 &&
+          (item.page < pages.length ? item.y > 46 : item.y > 186) &&
+          item.text !== "备注"
+      )
+      .map((item) => item.text)
+      .join("")
+      .replace(/\s+/gu, "");
+    expect(remarkColumnText).toBe(remark);
     const many = settlementPdfPagePlan({ ...baseInput, lines: Array.from({ length: 35 }, () => baseInput.lines[0]) });
     expect(many).toHaveLength(3);
     expect(many[0].renderedRows.length).toBeGreaterThan(9);
@@ -319,6 +343,52 @@ describe("settlement document renderer", () => {
   it("maps signature board drawing to the buffered tail pages", () => {
     expect(settlementSignatureBoardPageIndexes(0, 5, 2)).toEqual([4]);
     expect(settlementSignatureBoardPageIndexes(2, 3, 5)).toEqual([4]);
+  });
+
+  it("embeds valid signature images, rejects corrupted signature images, and escapes HTML safely", async () => {
+    const validPng = await sharp({
+      create: { width: 40, height: 16, channels: 4, background: { r: 15, g: 23, b: 42, alpha: 1 } }
+    })
+      .png()
+      .toBuffer();
+
+    const okPdf = await renderSettlementArchivePdf({
+      ...baseInput,
+      projectName: "总部<综合楼>&工程",
+      approvalRows: [
+        {
+          nodeName: "合同部主管",
+          roleName: "合同部主管",
+          roleKey: "contract_director",
+          approverName: "张<主管>",
+          comment: "同意",
+          approvedAt: new Date("2026-07-03T09:00:00.000Z"),
+          signatureImage: validPng
+        }
+      ]
+    });
+    const text = pdfPublicTextItems(okPdf).map((item) => item.text).join("\n");
+    expect(text).toContain("材料采购过程结算单");
+    expect(text).toContain("总部<综合楼>&工程");
+    expect(text).toContain("钢筋材料");
+    expect(text).toContain("合同部主管");
+
+    await expect(
+      renderSettlementArchivePdf({
+        ...baseInput,
+        approvalRows: [
+          {
+            nodeName: "合同部主管",
+            roleName: "合同部主管",
+            roleKey: "contract_director",
+            approverName: "张三",
+            comment: "同意",
+            approvedAt: new Date("2026-07-03T09:00:00.000Z"),
+            signatureImage: Buffer.from("corrupted-signature")
+          }
+        ]
+      })
+    ).rejects.toThrow(new BadRequestException("结算签名图片无法解码，不能生成正式结算单"));
   });
 });
 

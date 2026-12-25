@@ -2,10 +2,13 @@ import { SettlementArchiveNotificationService } from "./settlement-archive-notif
 import { approvalDate } from "../approval/approval-date";
 import { BadRequestException, Injectable, Optional } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
-import PDFKitDocument = require("pdfkit");
-import { resolve } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { degrees, PDFDocument, StandardFonts } from "pdf-lib";
+import {
+  buildCjkVectorOverlayPdf,
+  measureCjkTextHeight,
+  type CjkOverlayTextItem
+} from "../pdf/pdf-cjk-vector-overlay";
 import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../database/prisma.service";
 import { FileService } from "../file/file.service";
@@ -88,14 +91,7 @@ export async function overlayFrozenSettlementSignatures(
     const orderedRoles = material
       ? ["preparer", "material_staff", "material_director", "contract_director", "project_manager", "finance_director"]
       : ["preparer", "engineering_foreman|engineering_tech", "engineering_director", "contract_director", "project_manager", "finance_director"];
-    const labels = new PDFKitDocument({ size: [displayedWidth, displayedHeight], margin: 0 });
-    labels.registerFont("cn", resolve(__dirname, "../../assets/fonts/NotoSansSC-Regular.otf")).font("cn");
-    const labelChunks: Buffer[] = [];
-    labels.on("data", (chunk: Buffer) => labelChunks.push(chunk));
-    const labelDone = new Promise<Buffer>((resolve, reject) => {
-      labels.on("end", () => resolve(Buffer.concat(labelChunks)));
-      labels.on("error", reject);
-    });
+    const labelItems: CjkOverlayTextItem[] = [];
     const usedSlots = new Set<number>();
     for (const signature of embedded) {
       const roleSlot = orderedRoles.findIndex((role) => role.split("|").includes(signature.roleKey));
@@ -111,16 +107,22 @@ export async function overlayFrozenSettlementSignatures(
       const nameWidth = cellWidth - 6;
       const nameHeight = SETTLEMENT_SIGNATURE_BOARD_LAYOUT.dateTopOffset - 46;
       let nameFontSize = 7;
-      labels.fontSize(nameFontSize);
-      while (labels.heightOfString(nameLabel, { width: nameWidth }) > nameHeight && nameFontSize > 4.5) {
+      while (measureCjkTextHeight(nameLabel, nameFontSize, nameWidth) > nameHeight && nameFontSize > 4.5) {
         nameFontSize -= 0.25;
-        labels.fontSize(nameFontSize);
       }
-      if (labels.heightOfString(nameLabel, { width: nameWidth }) > nameHeight) {
+      if (measureCjkTextHeight(nameLabel, nameFontSize, nameWidth) > nameHeight) {
         throw new BadRequestException("结算签批人姓名及代签关系过长，无法完整显示，请联系管理员核验");
       }
-      labels.text(nameLabel, cellX + 3, SETTLEMENT_SIGNATURE_BOARD_LAYOUT.boardTop + 46,
-        { width: nameWidth, height: nameHeight, align: "center" });
+      labelItems.push({
+        text: nameLabel,
+        x: cellX + 3,
+        y: SETTLEMENT_SIGNATURE_BOARD_LAYOUT.boardTop + 46,
+        width: nameWidth,
+        height: nameHeight,
+        fontSize: nameFontSize,
+        align: "center",
+        color: "#000000"
+      });
       const fitted = signature.image.scaleToFit(cellWidth - 16, SETTLEMENT_SIGNATURE_BOARD_LAYOUT.imageHeight);
       const visualX = cellX + (cellWidth - fitted.width) / 2;
       const visualY = imageBottom + (SETTLEMENT_SIGNATURE_BOARD_LAYOUT.imageHeight - fitted.height) / 2;
@@ -150,8 +152,10 @@ export async function overlayFrozenSettlementSignatures(
       });
     }
     if (usedSlots.size !== 6) throw new BadRequestException("结算编制及审批签名不完整，不能合成");
-    labels.end();
-    const [labelPage] = await pdf.embedPdf(await labelDone);
+    const labelPdf = await buildCjkVectorOverlayPdf([
+      { width: displayedWidth, height: displayedHeight, items: labelItems }
+    ]);
+    const [labelPage] = await pdf.embedPdf(labelPdf);
     const labelDraw = rotation === 90
       ? { x: crop.x, y: crop.y + crop.width, rotate: degrees(-90) }
       : rotation === 270

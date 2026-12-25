@@ -5,6 +5,8 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PDFDocument } from "pdf-lib";
+import { pdfPublicTextItems } from "../approval/approval-pdf-text.test-support";
+import { sharedChromiumPool } from "../pdf/shared-chromium.service";
 import { ApprovalSmsService } from "../approval/approval-sms.service";
 import { IndependentRejectionNotificationService } from "../approval/independent-rejection-notification.service";
 import { AuditService } from "../audit/audit.service";
@@ -1273,6 +1275,15 @@ describe("ContractSimpleTakeoverService unit tests", () => {
     expect(uploadedArg.sizeBytes).toBe(uploadedArg.buffer.length);
     const parsedPdf = await PDFDocument.load(uploadedArg.buffer);
     expect(parsedPdf.getPageCount()).toBe(1);
+    const pageSize = parsedPdf.getPage(0).getSize();
+    expect(Math.round(pageSize.width)).toBe(595);
+    expect(Math.round(pageSize.height)).toBe(420);
+    const extracted = pdfPublicTextItems(uploadedArg.buffer).map((item) => item.text).join("\n");
+    expect(extracted).toContain("历史合同接管 · 期初结算确认依据");
+    expect(extracted).toContain(chineseCode);
+    expect(extracted).toContain("1410175.88 元");
+    expect(extracted).toContain("1180000.00 元");
+    await sharedChromiumPool.close();
     expect(tx.contractTakeoverSettlementEvidence.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({

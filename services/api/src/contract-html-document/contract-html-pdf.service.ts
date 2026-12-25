@@ -1,8 +1,5 @@
 import { BadRequestException, Inject, Injectable, Logger, Optional, ServiceUnavailableException, type OnModuleDestroy } from "@nestjs/common";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { PDFDocument } from "pdf-lib";
-import PDFKitDocument = require("pdfkit");
 import sharpModule = require("sharp");
 import {
   ConcurrencyGate,
@@ -17,6 +14,7 @@ import {
   OFFICE_PREVIEW_PDF_CONVERTER,
   type OfficePreviewPdfConverter
 } from "../file/office-preview-pdf";
+import { buildCjkVectorOverlayPdf } from "../pdf/pdf-cjk-vector-overlay";
 import {
   findSharedChromiumExecutable,
   SharedChromiumService,
@@ -65,7 +63,6 @@ const OFFICIAL_H2_FONT_STACK =
 const OFFICIAL_H3_FONT_STACK =
   '"Liberation Serif", "Times New Roman", "楷体_GB2312", "KaiTi_GB2312", "KaiTi", "LXGW WenKai", "Kaiti SC", "STKaiti", "Source Han Serif SC", "Noto Serif CJK SC", "Noto Serif SC", "Noto Sans SC", "Noto Sans CJK SC", "PingFang SC", serif';
 
-const FONT_PATH = resolve(__dirname, "../../assets/fonts/NotoSansSC-Regular.otf");
 const PDF_EPOCH = new Date("2000-01-01T00:00:00.000Z");
 
 // Exact A4 dimensions in PDF points (72 pt/in) matching CSS `@page { size: A4; margin: 20mm }`.
@@ -75,14 +72,6 @@ const MM_TO_PT = 72 / 25.4;
 const APPENDIX_MARGIN_PT = 20 * MM_TO_PT;
 const APPENDIX_HEADER_HEIGHT_PT = 28;
 const APPENDIX_HEADER_GAP_PT = 6 * MM_TO_PT;
-
-let cachedAppendixFontBuffer: Buffer | null = null;
-function getAppendixFontBuffer(): Buffer {
-  if (!cachedAppendixFontBuffer) {
-    cachedAppendixFontBuffer = readFileSync(FONT_PATH);
-  }
-  return cachedAppendixFontBuffer;
-}
 
 export async function findContractChromiumExecutable() {
   return findSharedChromiumExecutable();
@@ -204,34 +193,28 @@ async function renderAppendixTitleOverlayPdf(
 ): Promise<Buffer> {
   const fontSize = options.fontSize ?? 14;
   const topMarginPt = options.topMarginPt ?? APPENDIX_MARGIN_PT;
-  const doc = new PDFKitDocument({
-    autoFirstPage: false,
-    compress: true,
-    info: {
-      CreationDate: PDF_EPOCH,
-      ModDate: PDF_EPOCH
-    }
-  });
-  doc.registerFont("cn", getAppendixFontBuffer());
-  const chunks: Buffer[] = [];
-  doc.on("data", (chunk: Buffer) => chunks.push(chunk));
-  const done = new Promise<Buffer>((resolveDone, rejectDone) => {
-    doc.on("end", () => resolveDone(Buffer.concat(chunks)));
-    doc.on("error", rejectDone);
-  });
-  doc.addPage({ size: [pageWidth, pageHeight], margin: 0 });
-  doc
-    .font("cn")
-    .fontSize(fontSize)
-    .fillColor("#000000")
-    .text(title, APPENDIX_MARGIN_PT, topMarginPt, {
-      width: pageWidth - APPENDIX_MARGIN_PT * 2,
-      align: "center",
-      lineBreak: false,
-      ellipsis: true
-    });
-  doc.end();
-  return done;
+  return buildCjkVectorOverlayPdf(
+    [
+      {
+        width: pageWidth,
+        height: pageHeight,
+        items: [
+          {
+            text: title,
+            x: APPENDIX_MARGIN_PT,
+            y: topMarginPt,
+            width: pageWidth - APPENDIX_MARGIN_PT * 2,
+            fontSize,
+            color: "#000000",
+            align: "center",
+            lineBreak: false,
+            ellipsis: true
+          }
+        ]
+      }
+    ],
+    { metadataDate: PDF_EPOCH }
+  );
 }
 
 @Injectable()

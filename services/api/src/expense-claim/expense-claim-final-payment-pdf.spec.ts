@@ -1,6 +1,6 @@
 import { PDFDocument } from "pdf-lib";
-import PDFKit = require("pdfkit");
 import { pdfPublicTextItems } from "../approval/approval-pdf-text.test-support";
+import { sharedChromiumPool } from "../pdf/shared-chromium.service";
 import { renderExpenseClaimFinalPaymentPdf } from "./expense-claim-final-payment-pdf";
 
 function extractPdfText(buffer: Buffer): string {
@@ -11,6 +11,10 @@ function extractPdfText(buffer: Buffer): string {
 }
 
 describe("renderExpenseClaimFinalPaymentPdf", () => {
+  afterAll(async () => {
+    await sharedChromiumPool.close();
+  });
+
   it("renders a one-page A5 landscape PDF for a frozen final payment fact", async () => {
     const buffer = await renderExpenseClaimFinalPaymentPdf({
       code: "BX-20260724-001",
@@ -36,33 +40,29 @@ describe("renderExpenseClaimFinalPaymentPdf", () => {
   });
 
   it("renders each frozen registered payer on its own row", async () => {
-    const text = jest.spyOn(PDFKit.prototype, "text");
-    try {
-      const buffer = await renderExpenseClaimFinalPaymentPdf({
-        code: "BX-20260724-002",
-        companyName: "原债务公司",
-        paymentSubjectName: "当前审批主体",
-        projectName: "科技园项目",
-        applicantName: "张三",
-        reason: "现场交通费",
-        requestedAmountCents: 10_000n,
-        loanOffsetAmountCents: 0n,
-        companyPayableAmountCents: 10_000n,
-        paidAmountCents: 10_000n,
-        payments: [
-          { paidAt: new Date("2026-07-24"), paymentMethod: "对公转账", amountCents: 4_000n, note: null, actualPayerName: "第一次登记付款公司" },
-          { paidAt: new Date("2026-07-25"), paymentMethod: "对公转账", amountCents: 6_000n, note: null, actualPayerName: "第二次登记付款公司" }
-        ]
-      });
+    const buffer = await renderExpenseClaimFinalPaymentPdf({
+      code: "BX-20260724-002",
+      companyName: "原债务公司",
+      paymentSubjectName: "当前审批主体",
+      projectName: "科技园项目",
+      applicantName: "张三",
+      reason: "现场交通费",
+      requestedAmountCents: 10_000n,
+      loanOffsetAmountCents: 0n,
+      companyPayableAmountCents: 10_000n,
+      paidAmountCents: 10_000n,
+      payments: [
+        { paidAt: new Date("2026-07-24"), paymentMethod: "对公转账", amountCents: 4_000n, note: null, actualPayerName: "第一次登记付款公司" },
+        { paidAt: new Date("2026-07-25"), paymentMethod: "对公转账", amountCents: 6_000n, note: null, actualPayerName: "第二次登记付款公司" }
+      ]
+    });
 
-      expect((await PDFDocument.load(buffer)).getPageCount()).toBe(1);
-      expect(text.mock.calls.map(([value]) => value)).toEqual(expect.arrayContaining([
-        "详见下方付款明细", "第一次登记付款公司", "第二次登记付款公司"
-      ]));
-      expect(text.mock.calls.map(([value]) => value)).not.toContain("当前审批主体");
-    } finally {
-      text.mockRestore();
-    }
+    expect((await PDFDocument.load(buffer)).getPageCount()).toBe(1);
+    const compact = extractPdfText(buffer).replace(/\s+/gu, "");
+    expect(compact).toContain("详见下方付款明细");
+    expect(compact).toContain("第一次登记付款公司");
+    expect(compact).toContain("第二次登记付款公司");
+    expect(compact).not.toContain("当前审批主体");
   });
 
   it("distinguishes 报销人 vs 借款人 and renders 收款方 and 经办人 cleanly on one A5 landscape page", async () => {
@@ -121,5 +121,37 @@ describe("renderExpenseClaimFinalPaymentPdf", () => {
     expect(loanCompact).toContain("收款方王师傅本人");
     expect(loanCompact).toContain("经办人路雪娟");
     expect(loanCompact).not.toContain("报销人");
+  });
+
+  it("escapes HTML special characters and stays on one A5 page even with many payment rows", async () => {
+    const buffer = await renderExpenseClaimFinalPaymentPdf({
+      code: "BX-20261225-099",
+      companyName: "建工<智管>&公司",
+      paymentSubjectName: "建工<智管>&公司",
+      projectName: "测试项目",
+      applicantName: "李四",
+      reason: "材料垫付<含税>&运输",
+      requestedAmountCents: 60_000n,
+      loanOffsetAmountCents: 0n,
+      companyPayableAmountCents: 60_000n,
+      paidAmountCents: 60_000n,
+      payments: Array.from({ length: 8 }, (_, idx) => ({
+        paidAt: new Date(`2026-12-${String(10 + idx).padStart(2, "0")}T00:00:00.000Z`),
+        paymentMethod: "bank_transfer",
+        amountCents: 7_500n,
+        note: `第${idx + 1}笔实付`,
+        actualPayerName: `付款主体${idx + 1}`
+      }))
+    });
+
+    const pdf = await PDFDocument.load(buffer);
+    expect(pdf.getPageCount()).toBe(1);
+    const { width, height } = pdf.getPage(0).getSize();
+    expect(width).toBeCloseTo(595.28, 1);
+    expect(height).toBeCloseTo(419.53, 1);
+    const compact = extractPdfText(buffer).replace(/\s+/gu, "");
+    expect(compact).toContain("建工<智管>&公司");
+    expect(compact).toContain("材料垫付<含税>&运输");
+    expect(compact).toContain("付款主体8");
   });
 });

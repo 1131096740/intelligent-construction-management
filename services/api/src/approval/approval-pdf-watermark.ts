@@ -1,21 +1,11 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { PDFDocument as PdfFile } from "pdf-lib";
-import PDFDocument = require("pdfkit");
+import { buildCjkVectorOverlayPdf } from "../pdf/pdf-cjk-vector-overlay";
 
 export const FORM_V6_MARKER = "建工智管审批单V6";
 export const EXPENSE_FORM_V7_MARKER = "建工智管费用审批单V7";
 
 export function formalApprovalMarkerForBusinessType(businessType?: string): string {
   return businessType === "expense_claim" ? EXPENSE_FORM_V7_MARKER : FORM_V6_MARKER;
-}
-
-let cachedWatermarkFontBuffer: Buffer | null = null;
-function getWatermarkFontBuffer(): Buffer {
-  if (!cachedWatermarkFontBuffer) {
-    cachedWatermarkFontBuffer = readFileSync(resolve(__dirname, "../../assets/fonts/NotoSansSC-Regular.otf"));
-  }
-  return cachedWatermarkFontBuffer;
 }
 
 /**
@@ -40,25 +30,29 @@ export async function watermarkApprovalPdfDocument(pdf: PdfFile, lines: readonly
     }
     pageOverlayIndices.push(idx);
   }
-  const overlay = new PDFDocument({ autoFirstPage: false });
-  overlay.registerFont("cn", getWatermarkFontBuffer());
-  const chunks: Buffer[] = [];
-  overlay.on("data", (chunk: Buffer) => chunks.push(chunk));
-  const done = new Promise<Buffer>((resolveDone, rejectDone) => {
-    overlay.on("end", () => resolveDone(Buffer.concat(chunks)));
-    overlay.on("error", rejectDone);
-  });
   const text = lines.join("  ·  ");
-  for (const { width, height } of uniqueSizes) {
-    overlay.addPage({ size: [width, height], margin: 0 });
-    overlay.save().opacity(0.12).font("cn").fontSize(12).fillColor("#64748b");
-    overlay.rotate(-25, { origin: [width / 2, height / 2] });
-    overlay.text(text, 25, height / 2, { width: width - 50, align: "center" });
-    overlay.restore();
-  }
-  overlay.end();
+  const overlayBytes = await buildCjkVectorOverlayPdf(
+    uniqueSizes.map(({ width, height }) => ({
+      width,
+      height,
+      items: [
+        {
+          text,
+          x: 25,
+          y: height / 2,
+          width: width - 50,
+          fontSize: 12,
+          color: "#64748b",
+          opacity: 0.12,
+          align: "center",
+          rotateDegrees: -25,
+          rotateOrigin: [width / 2, height / 2]
+        }
+      ]
+    }))
+  );
   const overlays = await pdf.embedPdf(
-    await done,
+    overlayBytes,
     uniqueSizes.map((_, index) => index)
   );
   pages.forEach((page, index) => page.drawPage(overlays[pageOverlayIndices[index]], { x: 0, y: 0 }));

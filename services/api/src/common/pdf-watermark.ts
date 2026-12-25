@@ -1,7 +1,5 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { PDFDocument as PdfLibDocument } from "pdf-lib";
-import PDFDocument = require("pdfkit");
+import { buildCjkVectorOverlayPdf } from "../pdf/pdf-cjk-vector-overlay";
 
 export interface WatermarkActor {
   name?: string | null;
@@ -23,15 +21,6 @@ export interface DynamicPdfWatermarkResult {
 
 const DEFAULT_MAX_WATERMARK_PDF_BYTES = 25 * 1024 * 1024;
 const PDF_HEADER_MAGIC = "%PDF-";
-
-let cachedFontBuffer: Buffer | null = null;
-
-function getCjkFontBuffer(): Buffer {
-  if (!cachedFontBuffer) {
-    cachedFontBuffer = readFileSync(resolve(__dirname, "../../assets/fonts/NotoSansSC-Regular.otf"));
-  }
-  return cachedFontBuffer;
-}
 
 export function formatMaskedPhoneTail(phone?: string | null): string {
   if (!phone) return "";
@@ -75,8 +64,8 @@ export function buildDynamicPdfWatermarkText(
 
 /**
  * Adds a subtle diagonal translucent watermark + footer trace line onto an in-memory PDF
- * using pdf-lib + pdfkit with embedded NotoSansSC-Regular.otf (zero tofu boxes, deduplicated
- * overlay pages by dimensions for minimal RAM overhead).
+ * using pdf-lib + pure-TypeScript CFF vector paths from NotoSansSC-Regular.otf (zero tofu
+ * boxes, zero font embedding overhead, deduplicated overlay Form XObjects by page dimensions).
  *
  * Fail-safe: oversized (>25 MiB by default) or encrypted/corrupt PDFs return the original
  * bytes cleanly with `watermarked: false` instead of crashing or causing OOM.
@@ -128,37 +117,45 @@ export async function applyDynamicPdfWatermark(
       pageOverlayIndices.push(idx);
     }
 
-    const overlay = new PDFDocument({ autoFirstPage: false });
-    overlay.registerFont("cn", getCjkFontBuffer());
-    const chunks: Buffer[] = [];
-    overlay.on("data", (chunk: Buffer) => chunks.push(chunk));
-    const done = new Promise<Buffer>((resolveDone, rejectDone) => {
-      overlay.on("end", () => resolveDone(Buffer.concat(chunks)));
-      overlay.on("error", rejectDone);
-    });
-
-    for (const { width, height } of uniqueSizes) {
-      overlay.addPage({ size: [width, height], margin: 0 });
-      // Subtle diagonal translucent watermark (two spaced bands for portrait/landscape clarity)
-      const bandYs = [height * 0.34, height * 0.68];
-      for (const y of bandYs) {
-        overlay.save().opacity(0.1).font("cn").fontSize(12).fillColor("#4e5969");
-        overlay.rotate(-24, { origin: [width / 2, y] });
-        overlay.text(watermarkText, 24, y - 8, { width: Math.max(120, width - 48), align: "center" });
-        overlay.restore();
-      }
-      // Subtle bottom footer line
-      overlay.save().opacity(0.32).font("cn").fontSize(8).fillColor("#86909c");
-      overlay.text(watermarkText, 24, Math.max(12, height - 22), {
-        width: Math.max(120, width - 48),
-        align: "right"
-      });
-      overlay.restore();
-    }
-    overlay.end();
+    const overlayBytes = await buildCjkVectorOverlayPdf(
+      uniqueSizes.map(({ width, height }) => {
+        const boxWidth = Math.max(120, width - 48);
+        const bandYs = [height * 0.34, height * 0.68];
+        return {
+          width,
+          height,
+          items: [
+            // Subtle diagonal translucent watermark (two spaced bands for portrait/landscape clarity)
+            ...bandYs.map((y) => ({
+              text: watermarkText,
+              x: 24,
+              y: y - 8,
+              width: boxWidth,
+              fontSize: 12,
+              color: "#4e5969",
+              opacity: 0.1,
+              align: "center" as const,
+              rotateDegrees: -24,
+              rotateOrigin: [width / 2, y] as const
+            })),
+            // Subtle bottom footer line
+            {
+              text: watermarkText,
+              x: 24,
+              y: Math.max(12, height - 22),
+              width: boxWidth,
+              fontSize: 8,
+              color: "#86909c",
+              opacity: 0.32,
+              align: "right" as const
+            }
+          ]
+        };
+      })
+    );
 
     const overlays = await pdf.embedPdf(
-      await done,
+      overlayBytes,
       uniqueSizes.map((_, index) => index)
     );
     pages.forEach((page, index) => {

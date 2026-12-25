@@ -1,16 +1,22 @@
 import { Injectable } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
-import { resolve } from "node:path";
 import { PDFDocument as PdfLibDocument } from "pdf-lib";
-import PDFDocument = require("pdfkit");
 import { AuditService } from "../audit/audit.service";
 import { approvalDate } from "../approval/approval-date";
 import { PrismaService } from "../database/prisma.service";
 import { FileService } from "../file/file.service";
 import { dbMoneyToBigInt, formatMoneyCentsAsYuan } from "../money/decimal-money";
+import {
+  DEFAULT_CJK_FONT_STACK,
+  OFFLINE_PDF_CSP_META,
+  escapeHtml,
+  getOptionalInlineFontFaceCss,
+  renderOfflineHtmlToPdf
+} from "../pdf/html-to-pdf";
 import { SPOT_PROCUREMENT_APPROVAL_ORIGINAL_TEMPLATE_KEY } from "./spot-procurement-form-renderer";
 
-const FONT_PATH = resolve(__dirname, "../../assets/fonts/NotoSansSC-Regular.otf");
+const A4_PORTRAIT_WIDTH_PT = 595.28;
+const A4_PORTRAIT_HEIGHT_PT = 841.89;
 const LEGACY_APPROVAL_FORM_TEMPLATE_KEY = "approval_form";
 
 type ArchiveFile = {
@@ -463,18 +469,8 @@ async function renderPaymentArchiveDetail(input: {
   }>;
   refund: { amountCents: bigint; receivedAt: Date; method: string } | null;
 }): Promise<Buffer> {
-  const doc = new PDFDocument({ size: "A4", margin: 38, bufferPages: true });
-  doc.registerFont("cn", FONT_PATH);
-  doc.font("cn");
-  const chunks: Buffer[] = [];
-  doc.on("data", (chunk: Buffer) => chunks.push(chunk));
-  const done = new Promise<Buffer>((resolvePromise, rejectPromise) => {
-    doc.on("end", () => resolvePromise(Buffer.concat(chunks)));
-    doc.on("error", rejectPromise);
-  });
-  const width = doc.page.width - 76;
-  doc.fontSize(18).text("项目零星付款明细附页", 38, 34, { width, align: "center" });
-  let y = 68;
+  const fontFaceCss = await getOptionalInlineFontFaceCss();
+  const contentWidth = A4_PORTRAIT_WIDTH_PT - 76;
   const resolvedPayerDisplay =
     input.snapshot.payerCompanyName?.trim() ||
     (input.snapshot.payerAccountKind === "public_cash"
@@ -482,7 +478,7 @@ async function renderPaymentArchiveDetail(input: {
       : input.snapshot.payerAccountKind === "pending"
         ? "待付款时确定"
         : "未确认");
-  const rows = [
+  const rows: Array<[string, string]> = [
     ["项目名称", input.snapshot.projectName],
     ["付款申请编号", input.snapshot.paymentCode],
     ...(input.snapshot.handlerName?.trim() ? [["经办人", input.snapshot.handlerName.trim()] as [string, string]] : []),
@@ -500,114 +496,221 @@ async function renderPaymentArchiveDetail(input: {
     ["拟付款方式", input.methods.map(paymentMethodLabel).join("、") || "未填写"],
     ["更新触发", archiveTriggerLabel(input.snapshot.trigger)]
   ];
-  for (const [label, value] of rows) {
-    y = drawPairRow(doc, y, label, value, width);
-  }
-  y += 10;
-  doc.fontSize(11).text("付款材料明细", 38, y);
-  y += 18;
-  y = drawTableHeader(doc, y, width, [36, 148, 74, 64, 70, 92], ["序号", "材料", "数量", "单价", "金额", "预计票据"]);
-  input.paymentLines.forEach((line, index) => {
-    const material = [line.materialName, line.specification].filter(Boolean).join(" ");
-    y = drawTableHeader(doc, y, width, [36, 148, 74, 64, 70, 92], [
-      String(index + 1),
-      material,
-      `${line.quantity} ${line.unit}`,
-      line.unitPrice,
-      formatMoneyCentsAsYuan(line.amountCents),
-      [expectedInvoiceConditionLabel(line.expectedInvoiceCondition), line.vatRateLabel].filter(Boolean).join("；")
-    ]);
-  });
-  y += 10;
-  doc.fontSize(11).text("收款渠道", 38, y);
-  y += 18;
-  input.channels.forEach((channel, index) => {
-    const value = [
-      `${index + 1}. ${paymentMethodLabel(channel.type)}${channel.primary ? "（主渠道）" : ""}`,
-      channel.accountName ? `户名：${channel.accountName}` : null,
-      channel.accountNumber ? `账号：${channel.accountNumber}` : null,
-      channel.bankName ? `开户行：${channel.bankName}` : null,
-      channel.note ? `备注：${channel.note}` : null
-    ]
-      .filter(Boolean)
-      .join("；");
-    y = drawTextRow(doc, y, value, width);
-  });
-  y += 10;
-  doc.fontSize(11).text("付款依据附件目录", 38, y);
-  y += 18;
-  if (!input.attachmentDirectory.length) {
-    y = drawTextRow(doc, y, "无（附件为可选资料）", width);
-  } else {
-    input.attachmentDirectory.forEach((entry) => {
-      y = drawTextRow(doc, y, entry, width);
-    });
-  }
-  y += 10;
-  doc.fontSize(11).text("实际付款与退款", 38, y);
-  y += 18;
-  input.executions.forEach((execution, index) => {
-    y = drawTextRow(
-      doc,
-      y,
-      `${index + 1}. ${formatDate(execution.paidAt)} ${paymentMethodLabel(execution.method)} ${yuan(execution.amountCents)}${execution.voidedAt ? "（已作废）" : ""}`,
-      width
-    );
-  });
-  if (input.refund) {
-    y = drawTextRow(
-      doc,
-      y,
-      `退款：${formatDate(input.refund.receivedAt)} ${paymentMethodLabel(input.refund.method)} ${yuan(input.refund.amountCents)}`,
-      width
-    );
-  }
-  doc.fontSize(8).fillColor("#555555").text(
-    "本附页为付款凭证包明细；A5 审批原件及附件、付款凭证、发票以关联文件形式永久保存。",
-    38,
-    Math.min(y + 12, doc.page.height - 56),
-    { width }
+
+  const pairRowsHtml = rows
+    .map(
+      ([label, value]) => `
+        <tr>
+          <td class="pair-label">${escapeHtml(label)}</td>
+          <td class="pair-value">${escapeHtml(value)}</td>
+        </tr>
+      `
+    )
+    .join("");
+
+  const materialBaseWidths = [36, 148, 74, 64, 70];
+  const materialColWidths = [
+    ...materialBaseWidths,
+    Math.max(contentWidth - materialBaseWidths.reduce((sum, w) => sum + w, 0), 92)
+  ];
+  const materialColgroup = materialColWidths.map((w) => `<col style="width:${w}pt;" />`).join("");
+  const materialHeaders = ["序号", "材料", "数量", "单价", "金额", "预计票据"];
+  const materialHeaderHtml = materialHeaders
+    .map(
+      (label, index) =>
+        `<th class="${index === 1 || index === 5 ? "align-left" : "align-center"}">${escapeHtml(label)}</th>`
+    )
+    .join("");
+  const materialRowsHtml = input.paymentLines
+    .map((line, index) => {
+      const material = [line.materialName, line.specification].filter(Boolean).join(" ");
+      const cells = [
+        String(index + 1),
+        material,
+        `${line.quantity} ${line.unit}`,
+        line.unitPrice,
+        formatMoneyCentsAsYuan(line.amountCents),
+        [expectedInvoiceConditionLabel(line.expectedInvoiceCondition), line.vatRateLabel]
+          .filter(Boolean)
+          .join("；")
+      ];
+      return `<tr>${cells
+        .map(
+          (value, cellIdx) =>
+            `<td class="${cellIdx === 1 || cellIdx === 5 ? "align-left" : "align-center"}">${escapeHtml(value)}</td>`
+        )
+        .join("")}</tr>`;
+    })
+    .join("");
+
+  const channelRowsHtml = input.channels
+    .map((channel, index) => {
+      const value = [
+        `${index + 1}. ${paymentMethodLabel(channel.type)}${channel.primary ? "（主渠道）" : ""}`,
+        channel.accountName ? `户名：${channel.accountName}` : null,
+        channel.accountNumber ? `账号：${channel.accountNumber}` : null,
+        channel.bankName ? `开户行：${channel.bankName}` : null,
+        channel.note ? `备注：${channel.note}` : null
+      ]
+        .filter(Boolean)
+        .join("；");
+      return `<tr><td class="text-row-cell">${escapeHtml(value)}</td></tr>`;
+    })
+    .join("");
+
+  const attachmentRowsHtml = input.attachmentDirectory.length
+    ? input.attachmentDirectory
+        .map((entry) => `<tr><td class="text-row-cell">${escapeHtml(entry)}</td></tr>`)
+        .join("")
+    : `<tr><td class="text-row-cell">无（附件为可选资料）</td></tr>`;
+
+  const executionRows = input.executions.map(
+    (execution, index) =>
+      `${index + 1}. ${formatDate(execution.paidAt)} ${paymentMethodLabel(execution.method)} ${yuan(execution.amountCents)}${execution.voidedAt ? "（已作废）" : ""}`
   );
-  doc.end();
-  return done;
-}
+  if (input.refund) {
+    executionRows.push(
+      `退款：${formatDate(input.refund.receivedAt)} ${paymentMethodLabel(input.refund.method)} ${yuan(input.refund.amountCents)}`
+    );
+  }
+  const executionRowsHtml = executionRows
+    .map((text) => `<tr><td class="text-row-cell">${escapeHtml(text)}</td></tr>`)
+    .join("");
 
-function drawPairRow(doc: PDFKit.PDFDocument, y: number, label: string, value: string, width: number) {
-  const height = Math.max(23, doc.heightOfString(value, { width: width - 118 }) + 10);
-  doc.rect(38, y, 100, height).stroke();
-  doc.rect(138, y, width - 100, height).stroke();
-  doc.fontSize(9).fillColor("#111111").text(label, 43, y + 6, { width: 90, align: "center" });
-  doc.fontSize(9).text(value, 143, y + 6, { width: width - 110 });
-  return y + height;
-}
+  const html = `<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  ${OFFLINE_PDF_CSP_META}
+  <title>项目零星付款明细附页 - ${escapeHtml(input.snapshot.paymentCode)}</title>
+  <style>
+    ${fontFaceCss}
+    @page {
+      size: ${A4_PORTRAIT_WIDTH_PT}pt ${A4_PORTRAIT_HEIGHT_PT}pt;
+      margin: 34pt 38pt 38pt 38pt;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: #ffffff;
+      color: #111111;
+      font-family: ${DEFAULT_CJK_FONT_STACK};
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+    .doc-title {
+      margin: 0 0 10pt 0;
+      font-size: 18pt;
+      font-weight: 400;
+      line-height: 1.3;
+      text-align: center;
+      color: #111111;
+    }
+    .section-heading {
+      margin: 10pt 0 5pt 0;
+      font-size: 11pt;
+      font-weight: 400;
+      line-height: 1.35;
+      color: #111111;
+      break-after: avoid;
+      page-break-after: avoid;
+    }
+    .grid-table {
+      width: 100%;
+      border-collapse: collapse;
+      table-layout: fixed;
+    }
+    .grid-table thead {
+      display: table-header-group;
+    }
+    .grid-table tr {
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+    .grid-table th,
+    .grid-table td {
+      border: 0.75pt solid #111111;
+      vertical-align: top;
+      color: #111111;
+      font-weight: 400;
+      word-break: break-word;
+      overflow-wrap: anywhere;
+    }
+    .pair-label {
+      padding: 5pt 5pt;
+      font-size: 9pt;
+      line-height: 1.35;
+      text-align: center;
+      height: 23pt;
+    }
+    .pair-value {
+      padding: 5pt 5pt;
+      font-size: 9pt;
+      line-height: 1.35;
+      text-align: left;
+      height: 23pt;
+    }
+    .material-table th,
+    .material-table td {
+      padding: 5pt 3pt;
+      font-size: 8pt;
+      line-height: 1.35;
+      height: 28pt;
+    }
+    .align-left { text-align: left; }
+    .align-center { text-align: center; }
+    .text-row-cell {
+      padding: 5pt 5pt;
+      font-size: 9pt;
+      line-height: 1.35;
+      text-align: left;
+      height: 22pt;
+    }
+    .doc-footer {
+      margin-top: 12pt;
+      font-size: 8pt;
+      line-height: 1.4;
+      color: #555555;
+    }
+  </style>
+</head>
+<body>
+  <h1 class="doc-title">项目零星付款明细附页</h1>
+  <table class="grid-table">
+    <colgroup>
+      <col style="width:100pt;" />
+      <col style="width:${contentWidth - 100}pt;" />
+    </colgroup>
+    <tbody>${pairRowsHtml}</tbody>
+  </table>
 
-function drawTableHeader(
-  doc: PDFKit.PDFDocument,
-  y: number,
-  width: number,
-  widths: number[],
-  values: string[]
-) {
-  const height = 28;
-  let x = 38;
-  widths.forEach((columnWidth, index) => {
-    doc.rect(x, y, columnWidth, height).stroke();
-    doc.fontSize(8).fillColor("#111111").text(values[index] ?? "", x + 3, y + 5, {
-      width: columnWidth - 6,
-      height: height - 8,
-      align: index === 1 || index === 5 ? "left" : "center"
-    });
-    x += columnWidth;
+  <h2 class="section-heading">付款材料明细</h2>
+  <table class="grid-table material-table">
+    <colgroup>${materialColgroup}</colgroup>
+    <thead><tr>${materialHeaderHtml}</tr></thead>
+    <tbody>${materialRowsHtml}</tbody>
+  </table>
+
+  <h2 class="section-heading">收款渠道</h2>
+  ${channelRowsHtml ? `<table class="grid-table"><tbody>${channelRowsHtml}</tbody></table>` : ""}
+
+  <h2 class="section-heading">付款依据附件目录</h2>
+  <table class="grid-table"><tbody>${attachmentRowsHtml}</tbody></table>
+
+  <h2 class="section-heading">实际付款与退款</h2>
+  ${executionRowsHtml ? `<table class="grid-table"><tbody>${executionRowsHtml}</tbody></table>` : ""}
+
+  <div class="doc-footer">本附页为付款凭证包明细；A5 审批原件及附件、付款凭证、发票以关联文件形式永久保存。</div>
+</body>
+</html>`;
+
+  return renderOfflineHtmlToPdf(html, {
+    pageSize: { width: A4_PORTRAIT_WIDTH_PT, height: A4_PORTRAIT_HEIGHT_PT },
+    unavailableMessage: "付款明细附页 PDF 渲染服务暂未就绪，请联系管理员",
+    timeoutMessage: "付款明细附页 PDF 生成超时，请稍后重试",
+    failureMessage: "付款明细附页 PDF 生成失败，请稍后重试"
   });
-  if (x < 38 + width) doc.rect(x, y, 38 + width - x, height).stroke();
-  return y + height;
-}
-
-function drawTextRow(doc: PDFKit.PDFDocument, y: number, value: string, width: number) {
-  const height = Math.max(22, doc.heightOfString(value, { width: width - 10 }) + 10);
-  doc.rect(38, y, width, height).stroke();
-  doc.fontSize(9).fillColor("#111111").text(value, 43, y + 5, { width: width - 10 });
-  return y + height;
 }
 
 function yuan(value: string | bigint) {

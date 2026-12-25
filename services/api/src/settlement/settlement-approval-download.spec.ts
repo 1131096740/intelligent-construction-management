@@ -1,7 +1,12 @@
 import { ForbiddenException } from "@nestjs/common";
 import { PDFDocument } from "pdf-lib";
+import { sharedChromiumPool } from "../pdf/shared-chromium.service";
 import type { SettlementDocumentInput } from "./settlement-document-renderer";
 import { SettlementService } from "./settlement.service";
+
+afterAll(async () => {
+  await sharedChromiumPool.close();
+});
 
 function fixture() {
   const round = { id: "round-1", status: "in_progress", updatedAt: new Date("2026-12-05T00:00:00.000Z") };

@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
-import PDFKitDocument = require("pdfkit");
-import { PDFDocument, degrees } from "pdf-lib";
+import { PDFDocument, PDFHexString, PDFName, degrees } from "pdf-lib";
 import {
   inspectSignedPdf,
   mergeCounterpartyImagesToPdf
@@ -15,15 +14,19 @@ const PNG_1PX = Buffer.from(
 const GIF_BYTES = Buffer.from("GIF89a\x01\x00\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00", "binary");
 
 async function createEncryptedPdf() {
-  return await new Promise<Buffer>((resolve, reject) => {
-    const document = new PDFKitDocument({ userPassword: "secret" });
-    const chunks: Buffer[] = [];
-    document.on("data", (chunk: Buffer) => chunks.push(chunk));
-    document.on("error", reject);
-    document.on("end", () => resolve(Buffer.concat(chunks)));
-    document.text("encrypted contract");
-    document.end();
+  const document = await PDFDocument.create();
+  document.addPage([595, 842]);
+  const encryptDict = document.context.obj({
+    Filter: PDFName.of("Standard"),
+    V: 2,
+    R: 3,
+    Length: 128,
+    P: -4,
+    O: PDFHexString.of("00".repeat(32)),
+    U: PDFHexString.of("00".repeat(32))
   });
+  document.context.trailerInfo.Encrypt = document.context.register(encryptDict);
+  return Buffer.from(await document.save({ useObjectStreams: false }));
 }
 
 describe("inspectSignedPdf", () => {
