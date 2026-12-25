@@ -1452,4 +1452,56 @@ describe("FundMovementService", () => {
       targetPath: "/付款管理/pr-1"
     });
   });
+
+  it("blocks confirming a fund movement tied to a #682 Option A or v2 takeover-root upward contract", async () => {
+    const upwardDraft = {
+      historicalTakeover: true,
+      relationship: "upward",
+      simpleTakeover: { entry: "simple_takeover" },
+      historicalUpwardAuthority: {
+        companyEntityId: "company-source",
+        companyEntityVersionId: "company-source-version-1",
+        companyName: "我方公司",
+        affiliate: { assignmentId: "aff-1", businessPartyVersionId: "bp-v1", name: "施工企业甲" }
+      }
+    };
+
+    for (const scenario of [
+      { draftData: upwardDraft, takeoverRoot: undefined },
+      { draftData: {}, takeoverRoot: upwardDraft }
+    ]) {
+      const harness = createHarness(["finance_director"]);
+      prepareCrossProjectConfirmation(harness);
+      const tx = harness.tx as unknown as Record<string, Record<string, jest.Mock>>;
+      tx.contractVersion.findUnique.mockResolvedValue({
+        id: "contract-version-1",
+        contractId: "contract-1",
+        status: "effective",
+        effectiveAt: new Date("2025-01-01T00:00:00.000Z"),
+        endedAt: null,
+        signingSubjectType: "our_company",
+        draftData: scenario.draftData,
+        companyEntityIdSnapshot: "company-source",
+        companyEntityVersionId: "company-source-version-1"
+      });
+      tx.contractVersion.findMany = jest.fn().mockResolvedValue(
+        scenario.takeoverRoot ? [{ id: "cv-root-1", draftData: scenario.takeoverRoot }] : []
+      );
+      tx.contractTakeover = {
+        findMany: jest.fn().mockResolvedValue(
+          scenario.takeoverRoot
+            ? [{ contractId: "contract-1", contractVersionId: "cv-root-1" }]
+            : []
+        )
+      };
+
+      await expect(
+        harness.service.confirm("confirmer-1", {
+          movementId: "movement-1",
+          expectedRevision: 2,
+          idempotencyKey: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+        })
+      ).rejects.toThrow("对上合同为施工企业向我方拨款合同，不支持下游付款或资金计划业务");
+    }
+  });
 });

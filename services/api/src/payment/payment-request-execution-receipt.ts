@@ -15,6 +15,10 @@ import {
 import { postgresSqlState } from "../project/project-operating-constraint";
 import { assertCurrentProjectFinanceStaff } from "./payment-request-access";
 import { type PaymentRequestDependencies } from "./payment-request-common";
+import {
+  assertContractNotUpward,
+  loadTakeoverRootDraftDataForContract
+} from "../contract/contract-subject-guard";
 import { type NormalizedPayerAttestation } from "./payment-request-payer-attestation";
 
 type RegisteredPaymentCoordinates = {
@@ -189,6 +193,7 @@ export async function assertPaymentExecutionReceiptReplay(
     select: {
       id: true,
       projectId: true,
+      contractId: true,
       settlementId: true,
       contractVersionId: true,
       paymentSubjectType: true
@@ -200,12 +205,19 @@ export async function assertPaymentExecutionReceiptReplay(
   const version = await tx.contractVersion.findUnique({
     where: { id: payment.contractVersionId },
     select: {
+      contractId: true,
       signingSubjectType: true,
+      draftData: true,
       companyEntityIdSnapshot: true,
       companyEntityNameSnapshot: true,
       companyEntityCreditCodeSnapshot: true
     }
   });
+  const contractId = payment.contractId ?? version?.contractId;
+  const takeoverRootDraftData = contractId
+    ? await loadTakeoverRootDraftDataForContract(tx, contractId)
+    : undefined;
+  assertContractNotUpward(version, takeoverRootDraftData);
   const companyEntityIdSnapshot = version?.companyEntityIdSnapshot?.trim();
   const companyEntityNameSnapshot = version?.companyEntityNameSnapshot?.trim();
   const companyEntityCreditCodeSnapshot =

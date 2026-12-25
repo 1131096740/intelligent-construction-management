@@ -228,4 +228,197 @@ describe("RegisteredPaymentExecutionService.recordedItems legacy compatibility (
     expect(tx.contract.findUnique).not.toHaveBeenCalled();
     expect(tx.projectAffiliateContractFact.findUnique).not.toHaveBeenCalled();
   });
+
+  it("excludes #682 Option A and v2 takeover-root upward contracts from recordedItems and workItems", async () => {
+    const upwardRootDraft = {
+      historicalTakeover: true,
+      relationship: "upward",
+      simpleTakeover: { entry: "simple_takeover" },
+      historicalUpwardAuthority: {
+        companyEntityId: "comp-1",
+        companyEntityVersionId: "comp-v1",
+        companyName: "我方公司",
+        affiliate: { assignmentId: "aff-1", businessPartyVersionId: "bp-v1", name: "总包方" }
+      }
+    };
+    const now = new Date("2026-12-20T00:00:00.000Z");
+    const executions = [
+      {
+        id: "exec-ok",
+        paymentRequestId: "pr-ok",
+        executedByUserId: "u-1",
+        companyEntityNameSnapshot: "正常公司",
+        amountCents: 10000n,
+        paidAt: now,
+        createdAt: now,
+        voucherFileId: "v-1",
+        idempotencyKey: "k-ok"
+      },
+      {
+        id: "exec-opt-a",
+        paymentRequestId: "pr-opt-a",
+        executedByUserId: "u-1",
+        companyEntityNameSnapshot: "我方公司",
+        amountCents: 20000n,
+        paidAt: now,
+        createdAt: now,
+        voucherFileId: "v-2",
+        idempotencyKey: "k-opt-a"
+      },
+      {
+        id: "exec-v2-up",
+        paymentRequestId: "pr-v2-up",
+        executedByUserId: "u-1",
+        companyEntityNameSnapshot: "我方公司",
+        amountCents: 30000n,
+        paidAt: now,
+        createdAt: now,
+        voucherFileId: "v-3",
+        idempotencyKey: "k-v2-up"
+      }
+    ];
+    const requests = [
+      {
+        id: "pr-ok",
+        code: "FK-OK-1",
+        projectId: "p-1",
+        contractId: "c-ok",
+        affiliateContractFactId: null,
+        contractVersionId: "cv-ok",
+        paymentSubjectType: "our_company",
+        sourceType: "settlement",
+        status: "approved_pending_payment",
+        requestedAmountCents: 10000n,
+        approvedAmountCents: 10000n,
+        paidAmountCents: 0n,
+        remainingWithdrawnCents: null,
+        createdAt: now,
+        updatedAt: now,
+        paymentMatter: "正常下游付款"
+      },
+      {
+        id: "pr-opt-a",
+        code: "FK-UP-A",
+        projectId: "p-1",
+        contractId: "c-up-a",
+        affiliateContractFactId: null,
+        contractVersionId: "cv-up-a",
+        paymentSubjectType: "our_company",
+        sourceType: "settlement",
+        status: "approved_pending_payment",
+        requestedAmountCents: 20000n,
+        approvedAmountCents: 20000n,
+        paidAmountCents: 0n,
+        remainingWithdrawnCents: null,
+        createdAt: now,
+        updatedAt: now,
+        paymentMatter: "误入OptionA对上"
+      },
+      {
+        id: "pr-v2-up",
+        code: "FK-UP-V2",
+        projectId: "p-1",
+        contractId: "c-up-v2",
+        affiliateContractFactId: null,
+        contractVersionId: "cv-up-v2",
+        paymentSubjectType: "our_company",
+        sourceType: "contract_due",
+        status: "approved_pending_payment",
+        requestedAmountCents: 30000n,
+        approvedAmountCents: 30000n,
+        paidAmountCents: 0n,
+        remainingWithdrawnCents: null,
+        createdAt: now,
+        updatedAt: now,
+        paymentMatter: "误入v2变更对上"
+      }
+    ];
+    const versionsById = new Map<string, Record<string, unknown>>([
+      ["cv-ok", { id: "cv-ok", contractId: "c-ok", signingSubjectType: "our_company", draftData: { relationship: "inside" } }],
+      ["cv-up-a", { id: "cv-up-a", contractId: "c-up-a", signingSubjectType: "our_company", draftData: upwardRootDraft }],
+      ["cv-up-v2", { id: "cv-up-v2", contractId: "c-up-v2", signingSubjectType: "our_company", draftData: {} }],
+      ["cv-up-v1-root", { id: "cv-up-v1-root", contractId: "c-up-v2", signingSubjectType: "our_company", draftData: upwardRootDraft }]
+    ]);
+    const tx = {
+      paymentExecution: {
+        findMany: jest.fn(async (args?: { where?: { paymentRequestId?: string | { in: string[] } } }) => {
+          if (args?.where?.paymentRequestId && typeof args.where.paymentRequestId === "object") {
+            const set = new Set(args.where.paymentRequestId.in);
+            return executions.filter((e) => set.has(e.paymentRequestId));
+          }
+          if (typeof args?.where?.paymentRequestId === "string") {
+            return [];
+          }
+          return executions;
+        })
+      },
+      registeredPaymentFunding: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentRequest: {
+        findMany: jest.fn().mockResolvedValue(requests),
+        findUnique: jest.fn(async ({ where }: { where: { id: string } }) =>
+          requests.find((r) => r.id === where.id) ?? null
+        )
+      },
+      contractVersion: {
+        findMany: jest.fn(async ({ where }: { where: { id: { in: string[] } } }) =>
+          where.id.in.map((id) => versionsById.get(id)).filter(Boolean)
+        ),
+        findUnique: jest.fn(async ({ where }: { where: { id: string } }) =>
+          versionsById.get(where.id) ?? null
+        )
+      },
+      contractTakeover: {
+        findMany: jest.fn().mockResolvedValue([
+          { contractId: "c-up-v2", contractVersionId: "cv-up-v1-root" }
+        ])
+      },
+      paymentExecutionWagePayableBinding: {
+        findMany: jest.fn().mockResolvedValue([]),
+        findFirst: jest.fn().mockResolvedValue(null)
+      },
+      historicalWageSummaryPaymentExecutionLink: {
+        findMany: jest.fn().mockResolvedValue([]),
+        findFirst: jest.fn().mockResolvedValue(null)
+      },
+      approvalInstance: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "ai-ok",
+            businessType: "payment_request",
+            businessId: "pr-ok",
+            flowType: "payment.approve",
+            status: "approved",
+            applicantUserId: "u-app",
+            createdAt: now,
+            updatedAt: now
+          }
+        ])
+      },
+      user: { findMany: jest.fn().mockResolvedValue([{ id: "u-1", name: "出纳一" }]) },
+      registeredPaymentVoucher: { findMany: jest.fn().mockResolvedValue([]) },
+      project: {
+        findMany: jest.fn().mockResolvedValue([{ id: "p-1", name: "项目一" }]),
+        findUnique: jest.fn().mockResolvedValue({ name: "项目一" })
+      },
+      contract: {
+        findMany: jest.fn().mockResolvedValue([{ id: "c-ok", counterparty: "供应商一" }]),
+        findUnique: jest.fn().mockResolvedValue({ counterparty: "供应商一" })
+      },
+      projectAffiliateContractFact: { findMany: jest.fn().mockResolvedValue([]) }
+    };
+    const prisma = {
+      $transaction: jest.fn(async (fn: (client: typeof tx) => unknown) => fn(tx))
+    };
+    const service = new RegisteredPaymentExecutionService(prisma as never);
+    jest.spyOn(service as never, "canRegister" as never).mockResolvedValue(true as never);
+    jest
+      .spyOn((service as unknown as { roles: { resolveActiveRoleScopesInTransaction: unknown } }).roles, "resolveActiveRoleScopesInTransaction" as never)
+      .mockResolvedValue(["finance_staff"] as never);
+
+    const recorded = await service.recordedItems("cashier-1");
+    expect(recorded.items.map((item) => item.paymentRequestId)).toEqual(["pr-ok"]);
+
+    const pending = await service.workItems("cashier-1");
+    expect(pending.items.map((item) => item.paymentRequestId)).toEqual(["pr-ok"]);
+  });
 });

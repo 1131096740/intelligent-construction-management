@@ -78,6 +78,7 @@ import {
   SETTLEMENT_PAYMENT_CONTRACT_TYPES,
   supportsRemainderWithdrawal
 } from "./payment-request-common";
+import { loadTakeoverRootDraftDataForContract } from "../contract/contract-subject-guard";
 import { financingUsageTotals } from "./payment-request-financing-usage";
 
 type SubmissionDependencies = Pick<
@@ -966,10 +967,12 @@ async function submitPaymentRequest(
   if (settlementContractVersion?.settlementMode === "direct_payment") {
     throw new BadRequestException("直接付款合同应按合同约定直接发起付款，不能从结算发起");
   }
+  const takeoverRootDraftData = await loadTakeoverRootDraftDataForContract(tx, settlement.contractId);
   const paymentSubjectType = paymentSubjectForSigningSubject(
     normalizedInput.paymentSubjectType,
     settlementContractVersion?.signingSubjectType,
-    settlementContractVersion?.draftData
+    settlementContractVersion?.draftData,
+    takeoverRootDraftData
   );
   await assertHistoricalTakeoverPaymentReady(deps, tx, {
     contractId: settlement.contractId,
@@ -1107,10 +1110,12 @@ async function createSignedSettlementPaymentRequest(
   if (!paymentTermsVersion) {
     throw new BadRequestException("未找到已生效的付款条款，请先补齐合同付款条款");
   }
+  const takeoverRootDraftData = await loadTakeoverRootDraftDataForContract(tx, signedSettlement.contractId);
   const paymentSubjectType = paymentSubjectForSigningSubject(
     input.paymentSubjectType,
     contractVersion.signingSubjectType,
-    contractVersion.draftData
+    contractVersion.draftData,
+    takeoverRootDraftData
   );
   await assertHistoricalTakeoverPaymentReady(deps, tx, {
     contractId: signedSettlement.contractId,
@@ -1217,10 +1222,12 @@ async function createContractDuePaymentRequest(
   if (contractVersion.status !== "effective") {
     throw new ConflictException("当前合同尚未归档生效，不能发起付款申请");
   }
+  const takeoverRootDraftData = await loadTakeoverRootDraftDataForContract(tx, contractVersion.contractId);
   const paymentSubjectType = paymentSubjectForSigningSubject(
     input.paymentSubjectType,
     contractVersion.signingSubjectType,
-    contractVersion.draftData
+    contractVersion.draftData,
+    takeoverRootDraftData
   );
   const contract = await tx.contract.findUnique({
     where: { id: contractVersion.contractId },
@@ -1408,10 +1415,12 @@ async function createContractAdvancePaymentRequest(
   if (!contractVersion.effectiveAt) {
     throw new ConflictException("合同生效日期缺失，不能发起预付款申请");
   }
+  const takeoverRootDraftData = await loadTakeoverRootDraftDataForContract(tx, contractVersion.contractId);
   const paymentSubjectType = paymentSubjectForSigningSubject(
     input.paymentSubjectType,
     contractVersion.signingSubjectType,
-    contractVersion.draftData
+    contractVersion.draftData,
+    takeoverRootDraftData
   );
   if (paymentSubjectType === "affiliate" && !revision) {
     throw new BadRequestException("施工企业合同预付款已停止新增申请");

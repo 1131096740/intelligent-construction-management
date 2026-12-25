@@ -23,6 +23,10 @@ import {
 
 import { AuditService } from "../audit/audit.service";
 import { CompanyRoleResolverService } from "../auth/company-role-resolver.service";
+import {
+  assertContractNotUpward,
+  loadTakeoverRootDraftDataForContract
+} from "../contract/contract-subject-guard";
 import { PrismaService } from "../database/prisma.service";
 import { ProjectFundingAvailabilityService } from "../project-funding/project-funding-availability.service";
 import { derivePayableSettlementBalance } from "../payable-registry/payable-registry.domain";
@@ -1990,10 +1994,16 @@ export class FundMovementService {
         effectiveAt: true,
         endedAt: true,
         signingSubjectType: true,
+        draftData: true,
         companyEntityIdSnapshot: true,
         companyEntityVersionId: true
       }
     });
+    const takeoverRootDraftData = await loadTakeoverRootDraftDataForContract(
+      tx,
+      boundRequest.contractId
+    );
+    assertContractNotUpward(contractVersion, takeoverRootDraftData);
     if (
       !contract ||
       contract.projectId !== request.projectId ||

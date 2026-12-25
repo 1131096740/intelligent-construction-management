@@ -53,7 +53,12 @@ import {
   isSettlementRequiredContract,
   CONTRACT_RELATIONSHIP_LABELS
 } from "@jiangkong/shared-domain";
-import { isHistoricalUpwardDraft } from "../contract-takeover/historical-upward-authority";
+import {
+  assertContractNotUpward,
+  isUpwardContractVersion,
+  loadTakeoverRootDraftDataByContractIds,
+  loadTakeoverRootDraftDataForContract
+} from "../contract/contract-subject-guard";
 import { contractClassifications } from "../contract-ledger/contract-classification-read";
 import { registeredPaymentInstalled } from "../database/registered-payment-catalog";
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional } from "@nestjs/common";
@@ -1278,6 +1283,18 @@ export class PaymentReadService {
     const takeoverIdsWithDetailedPayments = new Set(
       historicalPayments.map((payment) => payment.takeoverId)
     );
+    const historicalTakeoverContractIds = [
+      ...new Set(
+        historicalTakeovers
+          .map((takeover) => takeover.contractId)
+          .filter((id): id is string => typeof id === "string" && id.length > 0)
+      )
+    ];
+    const takeoverRootDraftDataByContractId =
+      await loadTakeoverRootDraftDataByContractIds(
+        this.prisma,
+        historicalTakeoverContractIds
+      );
     const historicalRows = historicalPayments.flatMap((payment) => {
       const takeover = takeoverById.get(payment.takeoverId);
       if (!takeover) {
@@ -1290,6 +1307,14 @@ export class PaymentReadService {
       const takeoverVersion = takeover.contractVersionId
         ? takeoverVersionById.get(takeover.contractVersionId)
         : undefined;
+      if (
+        isUpwardContractVersion(
+          takeoverVersion,
+          takeoverRootDraftDataByContractId.get(takeover.contractId)
+        )
+      ) {
+        return [];
+      }
       const activatedAt =
         payment.activatedAt ?? takeover.activatedAt ?? payment.updatedAt;
       return [{
@@ -1355,8 +1380,10 @@ export class PaymentReadService {
         ? takeoverVersionById.get(takeover.contractVersionId)
         : undefined;
       if (
-        takeoverVersion?.signingSubjectType === "upward" ||
-        isHistoricalUpwardDraft(takeoverVersion?.draftData ?? null)
+        isUpwardContractVersion(
+          takeoverVersion,
+          takeoverRootDraftDataByContractId.get(takeover.contractId)
+        )
       ) {
         return [];
       }
@@ -1654,7 +1681,7 @@ export class PaymentReadService {
         ? await tx.contract.findUnique({ where: { id: payment.contractId } })
         : null;
       const round = await currentRegisteredPaymentApproval(tx,payment.id);
-      const frozenContractReady = Boolean(contract && version && version.contractId === contract.id && contract.projectId === payment.projectId && version.signingSubjectType === "our_company" && version.companyEntityIdSnapshot && version.companyEntityNameSnapshot && version.companyEntityCreditCodeSnapshot);
+      const frozenContractReady = Boolean(contract && version && version.contractId === contract.id && contract.projectId === payment.projectId && version.signingSubjectType === "our_company" && !isUpwardContractVersion(version) && version.companyEntityIdSnapshot && version.companyEntityNameSnapshot && version.companyEntityCreditCodeSnapshot);
       const remaining = (payment.approvedAmountCents ?? payment.requestedAmountCents) - payment.paidAmountCents;
       const workflowReady = payment.remainingWithdrawnCents == null && frozenContractReady && Boolean(round) && ["approved_pending_payment","partially_paid"].includes(payment.status) && remaining > 0n;
       let canSupplementVoucher = false;
@@ -2979,6 +3006,11 @@ export class PaymentReadService {
     if (contractVersion.status !== "effective") {
       throw new BadRequestException("当前合同版本尚未归档生效，不能发起付款申请");
     }
+    const takeoverRootDraftData = await loadTakeoverRootDraftDataForContract(
+      this.prisma,
+      contract.id
+    );
+    assertContractNotUpward(contractVersion, takeoverRootDraftData);
     const textAgreementContract = isConfirmedTextAgreementContract(contract, contractVersion);
     if (
       contract.contractTypeKey !== "generic_contract" &&
@@ -3474,6 +3506,11 @@ export class PaymentReadService {
     if (!contractVersion.effectiveAt) {
       throw new BadRequestException("合同生效日期缺失，不能发起预付款申请");
     }
+    const takeoverRootDraftData = await loadTakeoverRootDraftDataForContract(
+      this.prisma,
+      contract.id
+    );
+    assertContractNotUpward(contractVersion, takeoverRootDraftData);
     if (contractVersion.signingSubjectType === "affiliate") {
       throw new BadRequestException("施工企业合同预付款已停止新增申请");
     }

@@ -19,7 +19,7 @@ import {
   ProjectFundingAvailabilityService
 } from "../project-funding/project-funding-availability.service";
 import { ContractTakeoverBalanceService } from "../contract-takeover/contract-takeover-balance.service";
-import { isHistoricalUpwardDraft } from "../contract-takeover/historical-upward-authority";
+import { isUpwardContractVersion } from "../contract/contract-subject-guard";
 import { type OperatingSourceAppendPort } from "../operating-ledger/operating-source-replay.service";
 import {
   dbMoneyToBigInt,
@@ -131,6 +131,7 @@ export interface PaymentExecutionLockRow {
   updatedAt: Date;
   paymentSubjectType: string;
   signingSubjectType: string;
+  contractVersionDraftData?: unknown;
   companyEntityIdSnapshot: string | null;
   companyEntityNameSnapshot: string | null;
   companyEntityCreditCodeSnapshot: string | null;
@@ -155,12 +156,15 @@ export function optionalTrimmedText(value: string | undefined): string | null {
 export function paymentSubjectForSigningSubject(
   requestedSubject: string | undefined,
   signingSubjectType: string | undefined,
-  draftData?: unknown
+  draftData?: unknown,
+  takeoverRootDraftData?: unknown
 ): "our_company" | "affiliate" {
   const expectedSubject = signingSubjectType === "affiliate" ? "affiliate" : "our_company";
   if (
-    signingSubjectType === "upward" ||
-    isHistoricalUpwardDraft((draftData ?? null) as Prisma.JsonValue)
+    isUpwardContractVersion(
+      { signingSubjectType, draftData },
+      takeoverRootDraftData
+    )
   ) {
     throw new BadRequestException("对上合同不产生对外付款申请，严禁发起对外付款");
   }
@@ -214,6 +218,7 @@ export async function lockPaymentRequestForUpdate(
         payment."paidAmountCents",
         payment."remainingWithdrawnCents",
         COALESCE(version."signingSubjectType", CASE WHEN affiliate."id" IS NOT NULL THEN 'affiliate' ELSE NULL END) AS "signingSubjectType",
+        version."draftData" AS "contractVersionDraftData",
         version."companyEntityIdSnapshot",
         version."companyEntityNameSnapshot",
         version."companyEntityCreditCodeSnapshot",
