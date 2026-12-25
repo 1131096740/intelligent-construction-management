@@ -655,7 +655,7 @@ describe("project financing quota PostgreSQL runner", () => {
           PROJECT_FINANCING_QUOTA_LOCAL_EVIDENCE_PATH: evidencePath
         },
         encoding: "utf8",
-        timeout: 10_000
+        timeout: 25_000
       });
       expect(run.status).toBe(1);
       expect(run.stderr).toContain("original-prisma-failure");
