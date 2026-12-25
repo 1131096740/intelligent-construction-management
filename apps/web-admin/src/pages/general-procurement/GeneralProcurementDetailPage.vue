@@ -522,9 +522,15 @@ const paymentStatus = (value: string) =>
     draft: "付款草稿",
     approval_pending: "付款审批中",
     approved_pending_payment: "待财务付款",
+    approved_pending_disbursement: "待放款",
+    partially_disbursed: "部分放款",
+    disbursed: "已放款",
     partially_paid: "部分已付",
     paid: "已付清",
     offset_completed: "已冲账结清",
+    returned: "已退回",
+    withdrawn: "已撤回",
+    abandoned: "已放弃",
     rejected: "已驳回或撤销",
     voided: "已作废"
   } as Record<string, string>)[value] ?? "处理中";
@@ -1203,7 +1209,7 @@ onMounted(load);
               <dd>{{ date(detail.submissions.at(-1)?.submittedAt ?? detail.createdAt ?? detail.updatedAt) }}</dd>
             </div>
             <div v-if="detail.currentNodeName">
-              <dt>当前待办人</dt><dd>{{ detail.currentNodeName }}</dd>
+              <dt>当前审批环节</dt><dd>{{ detail.currentNodeName }}</dd>
             </div>
             <div class="procurement-facts__wide">
               <dt>用途</dt><dd>{{ detail.reason || "未填写" }}</dd>
@@ -1281,8 +1287,8 @@ onMounted(load);
             预计内容供核对，未定项可留空。审批通过后可直接发起 1 笔或多笔对公付款审批，或由垫付员工关联本采购单报销。
           </p>
           <dl class="procurement-facts procurement-facts--summary">
-            <div><dt>已知行预计小计</dt><dd>{{ detail.lineSummary?.knownLineEstimatedSubtotal == null ? "待明确" : `${detail.lineSummary.knownLineEstimatedSubtotal} 元` }}</dd></div>
-            <div><dt>未定行数</dt><dd>{{ detail.lineSummary?.unknownLineCount ?? "待核对" }}</dd></div>
+            <div><dt>已填金额小计</dt><dd>{{ detail.lineSummary?.knownLineEstimatedSubtotal == null ? "待明确" : formatYuanDisplay(detail.lineSummary.knownLineEstimatedSubtotal) }}</dd></div>
+            <div><dt>未填金额项数</dt><dd>{{ detail.lineSummary?.unknownLineCount ?? "待核对" }}</dd></div>
           </dl>
           <GeneralProcurementRequestGrid
             :definition="detail.entryDefinition"

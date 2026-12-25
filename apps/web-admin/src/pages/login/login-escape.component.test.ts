@@ -242,7 +242,7 @@ describe("Chairman 2FA emergency escape UI (LoginPage & ForgotPasswordPage)", ()
     const escapeLinksAfterError = walk(root).filter(
       (node) => node.tag === "router-link" && node.props.to === "/forgot-password"
     );
-    expect(escapeLinksAfterError.some((node) => allText(node).includes("恢复码应急逃生"))).toBe(true);
+    expect(escapeLinksAfterError.some((node) => allText(node).includes("恢复码紧急找回密码"))).toBe(true);
 
     // When 2FA challenge screen is active, also keep clear escape link to /forgot-password
     (walk(root).find((node) => node.tag === "form")!.props.onSubmit as (e: { preventDefault(): void }) => void)({
@@ -255,7 +255,7 @@ describe("Chairman 2FA emergency escape UI (LoginPage & ForgotPasswordPage)", ()
     const escapeLinksIn2fa = walk(root).filter(
       (node) => node.tag === "router-link" && node.props.to === "/forgot-password"
     );
-    expect(escapeLinksIn2fa.some((node) => allText(node).includes("恢复码应急逃生"))).toBe(true);
+    expect(escapeLinksIn2fa.some((node) => allText(node).includes("恢复码紧急找回密码"))).toBe(true);
   });
 
   it("allows chairman to recover password via recovery code and log in directly via emergencyEscapeToken without SMS", async () => {
@@ -316,7 +316,7 @@ describe("Chairman 2FA emergency escape UI (LoginPage & ForgotPasswordPage)", ()
     const escapeLoginBtn = walk(root).find(
       (node) =>
         node.tag === "button" &&
-        allText(node).includes("立即免短信应急登录（5 分钟内一次性有效）")
+        allText(node).includes("立即免短信紧急登录（5 分钟内一次性有效）")
     );
     expect(escapeLoginBtn).toBeDefined();
 
@@ -335,7 +335,7 @@ describe("Chairman 2FA emergency escape UI (LoginPage & ForgotPasswordPage)", ()
       walk(root).find(
         (node) =>
           node.tag === "button" &&
-          allText(node).includes("立即免短信应急登录（5 分钟内一次性有效）")
+          allText(node).includes("立即免短信紧急登录（5 分钟内一次性有效）")
       )
     ).toBeUndefined();
   });

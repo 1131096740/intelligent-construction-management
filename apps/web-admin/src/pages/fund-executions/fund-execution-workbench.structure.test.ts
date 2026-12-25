@@ -56,7 +56,12 @@ describe("fund execution workbench structure", () => {
     expect(page).toContain('v-if="caseHasApprovalHistory(selectedCase)"');
     expect(page).toContain('business-type="fund_execution_case"');
     expect(page).toContain(':business-id="selectedCase.caseRef"');
-    expect(page).toContain("row.status !== \"draft\" || Boolean(row.approvalStatusLabel) || row.revision > 1");
+    expect(page).toContain("row.status !== \"draft\" || Boolean(row.approvalStatusLabel)");
+    expect(page).not.toContain("|| row.revision > 1");
+    expect(page).not.toContain("四轴分类明细");
+    expect(page).not.toContain("逐轴分类方案");
+    expect(page).not.toContain("不可变正式后果");
+    expect(page).not.toContain("短效选择凭据");
   });
 
   it("uses JgLedgerTable + useTablePreferences with createdAt 提交时间 header and enriched summary/classification cells", () => {

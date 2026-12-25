@@ -4,7 +4,7 @@
       <template v-if="complete">
         <t-alert
           theme="success"
-          :message="emergencyEscape ? '新密码已保存。若当前短信服务不可用，董事长可使用下方免短信应急通道直接登录。' : '新密码已保存，请返回登录。'"
+          :message="emergencyEscape ? '新密码已保存。若当前短信服务不可用，董事长可使用下方免短信紧急登录通道直接进入系统。' : '新密码已保存，请返回登录。'"
         />
         <t-button
           v-if="emergencyEscape"
@@ -13,7 +13,7 @@
           :loading="escapeBusy"
           @click="loginWithEmergencyEscape"
         >
-          立即免短信应急登录（5 分钟内一次性有效）
+          立即免短信紧急登录（5 分钟内一次性有效）
         </t-button>
         <t-alert
           v-if="message"
@@ -78,7 +78,7 @@
             theme="info"
             message="请联系综合部负责人；管理层和财务人员请联系董事长。"
           />
-          <p>负责人核对本人身份后会恢复受控初始密码，请按既定安全方式获取；请在24小时内登录并完成首次改密。</p>
+          <p>负责人核对本人身份后会重置为临时初始密码，请按既定安全方式获取；请在24小时内登录并完成首次改密。</p>
         </template>
         <div class="account-actions">
           <t-button
@@ -164,7 +164,7 @@ async function loginWithEmergencyEscape() {
     if (error instanceof AuthRequestError) {
       emergencyEscape.value = null;
     }
-    message.value = formatUnknownApiError(error, "免短信应急登录失败，请返回登录页重试");
+    message.value = formatUnknownApiError(error, "免短信紧急登录失败，请返回登录页重试");
   } finally {
     escapeBusy.value = false;
   }

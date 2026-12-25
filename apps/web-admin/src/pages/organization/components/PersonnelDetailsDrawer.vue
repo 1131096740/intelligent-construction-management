@@ -387,7 +387,7 @@ async function repreviewPending() {
               clearable
               placeholder="请选择已核实的用工公司"
             /></label>
-            <p>返聘的岗位和项目须重新安排。</p>
+            <p v-if="action === 'rehire'">返聘的岗位和项目须重新安排。</p>
           </template>
           <div
             v-for="(row, index) in roleRows"

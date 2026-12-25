@@ -482,7 +482,7 @@ const actionTitle = computed(() => ({
 const actionDescription = computed(() => ({
   submit: "提交后会锁定本次金额、依据、业务日期和附件，后续复核确认将以本次内容为准。",
   attest: "项目经理见证表示该未来支出责任和金额依据真实存在；见证人必须与准备人不同。",
-  confirm: "财务部主管确认后将同事务追加正式现金限制分录，但不会形成成本、应付或资金移动。",
+  confirm: "财务部主管确认后将同步追加正式现金限制分录，但不会形成成本、应付或资金移动。",
   return: "退回后会保留本次修改记录，财务修改后可重新提交。"
 }[pendingAction.value]));
 
@@ -1131,7 +1131,7 @@ async function sha256File(file: File) {
                 >
                   下载原资料
                 </t-button>
-                <span v-else>未显示附件</span>
+                <span v-else>无附件</span>
               </dd>
             </div>
             <div><dt>确认时间</dt><dd>{{ formatBeijingDateTime(selectedRow.confirmedAt, { seconds: true }) }}</dd></div>
@@ -1194,7 +1194,7 @@ async function sha256File(file: File) {
               >
                 下载原资料
               </t-button>
-              <span v-else>未显示附件</span>
+              <span v-else>无附件</span>
             </dd>
           </div>
           <div><dt>确认时间</dt><dd class="jg-mono-code">{{ formatBeijingDateTime(selectedRow.confirmedAt, { seconds: true }) }}</dd></div>

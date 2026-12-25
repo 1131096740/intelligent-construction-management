@@ -6,6 +6,7 @@ import { normalizeSafeInternalRoutePath } from "../../lib/business-record-route"
 import { formatBeijingDate } from "../../lib/date-display";
 
 export type DelegationTone = "default" | "primary" | "warning" | "danger" | "success";
+export type DelegationLifecycleStatus = "active" | "upcoming" | "expired" | "revoked";
 
 export interface ApprovalDelegationExtendedReadModel extends ApprovalDelegationReadModel {
   projectName?: string | null;
@@ -17,6 +18,9 @@ export interface ApprovalDelegationExtendedReadModel extends ApprovalDelegationR
 export interface DelegationLedgerRow extends ApprovalDelegationExtendedReadModel {
   scopeLabel: string;
   actingLabel: string;
+  lifecycleStatus: DelegationLifecycleStatus;
+  statusLabel: string;
+  statusTone: DelegationTone;
   deadlineLabel: string;
   deadlineTone: DelegationTone;
   resolvedTargetPath: string | null;
@@ -24,7 +28,7 @@ export interface DelegationLedgerRow extends ApprovalDelegationExtendedReadModel
 }
 
 export interface DelegationLedgerFilters {
-  status: "all" | "active" | "revoked";
+  status: "all" | DelegationLifecycleStatus;
   person: string;
   keyword: string;
 }
@@ -201,6 +205,37 @@ export function buildDelegationPersonOptions(
     .map((name) => ({ label: name, value: name }));
 }
 
+export function formatDelegationUserName(name: string | null | undefined): string {
+  const trimmed = (name ?? "").trim();
+  return trimmed || "未知人员";
+}
+
+export function resolveDelegationStatus(
+  row: Pick<ApprovalDelegationReadModel, "enabled" | "startsAt" | "endsAt">,
+  now: Date = new Date()
+): Pick<DelegationLedgerRow, "lifecycleStatus" | "statusLabel" | "statusTone"> {
+  if (!row.enabled) {
+    return { lifecycleStatus: "revoked", statusLabel: "已撤销", statusTone: "default" };
+  }
+
+  const startsAt = new Date(row.startsAt);
+  const endsAt = new Date(row.endsAt);
+
+  if (Number.isNaN(startsAt.getTime()) || Number.isNaN(endsAt.getTime())) {
+    return { lifecycleStatus: "expired", statusLabel: "期限异常", statusTone: "danger" };
+  }
+
+  if (startsAt.getTime() > now.getTime()) {
+    return { lifecycleStatus: "upcoming", statusLabel: "未生效", statusTone: "primary" };
+  }
+
+  if (endsAt.getTime() < now.getTime()) {
+    return { lifecycleStatus: "expired", statusLabel: "已过期", statusTone: "danger" };
+  }
+
+  return { lifecycleStatus: "active", statusLabel: "生效中", statusTone: "success" };
+}
+
 export function filterDelegationLedgerRows(
   rows: readonly DelegationLedgerRow[],
   filters: DelegationLedgerFilters
@@ -208,11 +243,10 @@ export function filterDelegationLedgerRows(
   const person = filters.person.trim().toLowerCase();
   const keyword = filters.keyword.trim().toLowerCase();
   return rows.filter((row) => {
-    if (filters.status === "active" && !row.enabled) return false;
-    if (filters.status === "revoked" && row.enabled) return false;
+    if (filters.status !== "all" && row.lifecycleStatus !== filters.status) return false;
     if (person) {
-      const fromName = (row.fromUserName ?? row.fromUserId ?? "").trim().toLowerCase();
-      const toName = (row.toUserName ?? row.toUserId ?? "").trim().toLowerCase();
+      const fromName = (row.fromUserName ?? "").trim().toLowerCase();
+      const toName = (row.toUserName ?? "").trim().toLowerCase();
       if (fromName !== person && toName !== person) return false;
     }
     if (!keyword) return true;
@@ -222,10 +256,9 @@ export function filterDelegationLedgerRows(
       row.summary,
       row.scopeLabel,
       row.fromUserName,
-      row.fromUserId,
       row.toUserName,
-      row.toUserId,
       row.actingLabel,
+      row.statusLabel,
       row.deadlineLabel
     ].some((value) => (value ?? "").toLowerCase().includes(keyword));
   });
@@ -300,10 +333,11 @@ export function mapDelegationLedgerRows(
               ? "指定零星申请审批职责"
               : row.resourceType === "general_procurement_approval_duty"
                 ? "指定综合采购审批职责"
-                : "历史合同/结算/付款审批"),
+                : "审批委托"),
       actingLabel: formatActingLabel(row, currentUserId),
       resolvedTargetPath,
       targetActionLabel: resolveDelegationTargetActionLabel(resolvedTargetPath),
+      ...resolveDelegationStatus(row, now),
       ...formatDeadline(row, now)
     };
   });
@@ -318,8 +352,8 @@ function parseTimestampMs(value: string | null | undefined): number | null {
 function readDelegationSortText(row: DelegationLedgerRow, key: string): string {
   if (key === "businessCode") return row.businessCode ?? "";
   if (key === "projectName") return row.projectName ?? "";
-  if (key === "fromUserName") return row.fromUserName ?? row.fromUserId ?? "";
-  if (key === "toUserName") return row.toUserName ?? row.toUserId ?? "";
+  if (key === "fromUserName") return formatDelegationUserName(row.fromUserName);
+  if (key === "toUserName") return formatDelegationUserName(row.toUserName);
   return "";
 }
 
@@ -358,8 +392,8 @@ function formatActingLabel(
   row: ApprovalDelegationReadModel,
   currentUserId: string | null | undefined
 ): string {
-  const fromName = row.fromUserName ?? row.fromUserId;
-  const toName = row.toUserName ?? row.toUserId;
+  const fromName = formatDelegationUserName(row.fromUserName);
+  const toName = formatDelegationUserName(row.toUserName);
 
   if (currentUserId && row.toUserId === currentUserId) {
     return `代 ${fromName} 处理`;

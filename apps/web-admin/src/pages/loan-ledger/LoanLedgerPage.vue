@@ -1911,7 +1911,7 @@ onMounted(() => {
                   :theme="outboundStatusTagTheme(row.status)"
                   variant="light"
                 >
-                  {{ row.statusLabel }}
+                  {{ sanitizeLedgerDisplayText(row.statusLabel, "—") }}
                 </t-tag>
               </div>
               <div class="loan-ledger__inline-tags">
@@ -2027,7 +2027,7 @@ onMounted(() => {
                   :theme="companyTransferStatusTagTheme(row.status)"
                   variant="light"
                 >
-                  {{ row.statusLabel }}
+                  {{ sanitizeLedgerDisplayText(row.statusLabel, "—") }}
                 </t-tag>
               </div>
               <p class="loan-ledger__sub">

@@ -5,6 +5,7 @@ import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
 import JgInlineFileGallery from "../../../components/JgInlineFileGallery.vue";
 import type { InlineFileGalleryItem } from "../../../lib/inline-file-gallery";
 import { downloadPrivateFileByTicket, getPrivateFileDownloadTicketCapability } from "../../../api/private-file.api";
+import { formatYuanDisplay, sumDecimalYuanTexts } from "../../../lib/money";
 
 const props = withDefaults(
   defineProps<{
@@ -18,20 +19,21 @@ const props = withDefaults(
   }
 );
 
+const DECIMAL_YUAN_PATTERN = /^-?\d+(?:\.\d+)?$/u;
+
 const totalEstimatedText = computed(() => {
-  let sum = 0;
-  let knownCount = 0;
+  const validTexts: string[] = [];
   for (const item of props.items) {
-    if (item.estimatedAmount != null && item.estimatedAmount.trim() !== "") {
-      const parsed = Number(item.estimatedAmount);
-      if (Number.isFinite(parsed)) {
-        sum += parsed;
-        knownCount += 1;
-      }
+    const trimmed = item.estimatedAmount?.trim().replaceAll(",", "") ?? "";
+    if (trimmed && DECIMAL_YUAN_PATTERN.test(trimmed)) {
+      validTexts.push(trimmed);
     }
   }
-  if (knownCount === 0) return null;
-  return `${sum.toFixed(2)} 元${knownCount < props.items.length ? `（已含 ${knownCount}/${props.items.length} 张明确预计金额）` : ""}`;
+  if (validTexts.length === 0) return null;
+  const summed = sumDecimalYuanTexts(validTexts);
+  if (summed === null) return null;
+  const formatted = formatYuanDisplay(summed, { currencyPrefix: "" });
+  return `${formatted} 元${validTexts.length < props.items.length ? `（已含 ${validTexts.length}/${props.items.length} 张明确预计金额）` : ""}`;
 });
 
 function attachmentCategoryLabel(category: string): string {
@@ -128,7 +130,7 @@ function galleryItemsFor(item: LinkedProcurementSummaryReadModel): InlineFileGal
             </t-tag>
           </div>
           <span class="linked-procurements-card__amount">
-            预计金额：{{ item.estimatedAmount != null && item.estimatedAmount !== "" ? `${item.estimatedAmount} 元` : "待明确" }}
+            预计金额：{{ item.estimatedAmount?.trim() ? `${formatYuanDisplay(item.estimatedAmount.trim(), { currencyPrefix: "" })} 元` : "待明确" }}
           </span>
         </div>
 

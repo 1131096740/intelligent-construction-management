@@ -10,7 +10,7 @@
       <template #actions>
         <details class="org-rules-toggle">
           <summary>入职与安全说明</summary>
-          <p>新增人员后，用手机号和公司初始密码登录，首次登录填写姓名并修改密码。调动与离职先核对办理影响；账号停用保留全部历史记录。</p>
+          <p>新增人员后，系统会生成 24 小时有效的一次性随机临时密码，请用手机号和该临时密码登录，首次登录填写姓名并修改密码。调动与离职先核对办理影响；账号停用保留全部历史记录。</p>
         </details>
         <t-tooltip
           v-if="capabilities?.canCreateUser"
@@ -74,7 +74,7 @@
           </dl>
           <details v-if="embedded" class="org-rules-toggle">
             <summary>入职与安全说明</summary>
-            <p>新增人员后，用手机号和公司初始密码登录，首次登录填写姓名并修改密码。调动与离职先核对办理影响；账号停用保留全部历史记录。</p>
+            <p>新增人员后，系统会生成 24 小时有效的一次性随机临时密码，请用手机号和该临时密码登录，首次登录填写姓名并修改密码。调动与离职先核对办理影响；账号停用保留全部历史记录。</p>
           </details>
           <t-tooltip
             v-if="embedded && capabilities?.canCreateUser"

@@ -37,7 +37,7 @@
         class="two-factor-escape"
       >
         <router-link class="account-link" to="/forgot-password">
-          短信验证不可用？董事长可前往使用恢复码应急逃生
+          短信验证不可用？董事长可前往使用恢复码紧急找回密码
         </router-link>
       </div>
       <div class="account-actions">
@@ -107,7 +107,7 @@
       </div>
       <div class="two-factor-escape">
         <router-link class="account-link" to="/forgot-password">
-          短信收不到或验证不可用？董事长前往使用恢复码应急逃生
+          短信收不到或验证不可用？董事长前往使用恢复码紧急找回密码
         </router-link>
       </div>
     </form>

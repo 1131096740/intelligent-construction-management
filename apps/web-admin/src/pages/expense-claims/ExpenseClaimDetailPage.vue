@@ -668,7 +668,7 @@ function loanChannelLabel(channel: string | null | undefined) {
 }
 function incidentalExpenseCategoryLabel(value: ExpenseClaimDetailReadModel["incidentalExpenseCategory"]) {
   if (value?.startsWith("procurement_")) return GENERAL_PROCUREMENT_CATEGORIES.find((item) => `procurement_${item.key}` === value)?.label ?? "综合采购";
-  return value ? ({ temporary_service: "非材料临时服务", temporary_machinery_shift: "临时机械台班", sporadic_labor: "零星用工", other_incidental: "其他非材料临时费用" } as Record<string, string>)[value] : "未填写";
+  return value ? ({ temporary_service: "非材料临时服务", temporary_machinery_shift: "临时机械台班", sporadic_labor: "零星用工", other_incidental: "其他非材料临时费用" } as Record<string, string>)[value] ?? "其他临时费用" : "未填写";
 }
 function amount(value: string) { return `¥${centsTextToYuanText(value)}`; }
 function statusLabel(value: string, hasRejection = false) {
@@ -678,7 +678,7 @@ function statusLabel(value: string, hasRejection = false) {
     if (value === "partially_paid") return "部分公共现金付款";
     if (value === "paid") return "公共现金付款完成";
   }
-  return ({ draft: "草稿", approval_pending: "审批中", approved_pending_payment: "待公司付款", partially_paid: "部分公司付款", paid: "公司补付完成", approved_pending_disbursement: "待放款", partially_disbursed: "部分放款", disbursed: "已放款", offset_completed: "借款冲销完成", rejected: "已驳回", voided: "已放弃", withdrawn: "已放弃" } as Record<string, string>)[value] ?? value;
+  return ({ draft: "草稿", approval_pending: "审批中", approved_pending_payment: "待公司付款", partially_paid: "部分公司付款", paid: "公司补付完成", approved_pending_disbursement: "待放款", partially_disbursed: "部分放款", disbursed: "已放款", offset_completed: "借款冲销完成", rejected: "已驳回", voided: "已放弃", withdrawn: "已放弃" } as Record<string, string>)[value] ?? "处理中";
 }
 function tone(value: string, hasRejection = false) { return ["offset_completed", "disbursed", "paid"].includes(value) ? "success" as const : value === "rejected" || (value === "draft" && hasRejection) ? "danger" as const : ["draft", "voided", "withdrawn"].includes(value) ? "default" as const : "warning" as const; }
 function date(value: string | null) { return value ? formatBeijingDateTime(value, { seconds: true, emptyText: "未记录" }) : "未记录"; }
@@ -1642,7 +1642,14 @@ const paymentConfirmFacts = computed<SensitiveActionFact[]>(() => {
   const activePaidAt = frozenPayment.value?.paidAt ?? paymentForm.value.paidAt;
   const activeMethod = frozenPayment.value?.paymentMethod ?? paymentForm.value.paymentMethod;
   const activePayerLabel = frozenPayment.value
-    ? (frozenPayment.value.registeredFunding.scopeKey === "public_cash" ? "公共现金（现金账户）" : frozenPayment.value.registeredFunding.scopeKey)
+    ? (frozenPayment.value.registeredFunding.scopeKey === "public_cash"
+        ? "公共现金（现金账户）"
+        : fundingAccounts.value.find(
+            (account) => account.scopeKey === frozenPayment.value?.registeredFunding.scopeKey
+          )?.name ||
+          payer.value?.name ||
+          displayPaymentSubjectName.value ||
+          "已选公司账户")
     : registeredFundingMode.value && payer.value
       ? payer.value.name
       : displayPaymentSubjectName.value;
