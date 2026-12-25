@@ -67,7 +67,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
-import { toDataURL } from "qrcode";
+import { renderQrSvgDataUrl } from "../lib/qrcode-svg";
 import {
   createCanvasSignatureHandoff,
   getCanvasSignatureCapabilities,
@@ -194,7 +194,7 @@ function createAuthorizedCanvasSignatureHandoff() {
   copyNotice.value = "";
   const request = createCanvasSignatureHandoff();
   createHandoffPromise = request
-    .then(async (handoff) => {
+    .then((handoff) => {
       if (disposed) return;
       stopTimers();
       const generation = ++handoffGeneration;
@@ -204,9 +204,7 @@ function createAuthorizedCanvasSignatureHandoff() {
       message.value = "";
       const targetUrl = new URL(`/手写签名?handoff=${encodeURIComponent(token)}`, window.location.origin).toString();
       handoffUrl.value = targetUrl;
-      const nextQrCodeUrl = await toDataURL(targetUrl, { margin: 1, width: 240 });
-      if (!isCurrentHandoff(generation, handoff.token)) return;
-      qrCodeUrl.value = nextQrCodeUrl;
+      qrCodeUrl.value = renderQrSvgDataUrl(targetUrl, { margin: 1, width: 240 });
       const parsedExpires = Date.parse(handoff.expiresAt);
       expiresAtMs.value = Number.isFinite(parsedExpires) ? parsedExpires : Date.now() + 5 * 60_000;
       nowMs.value = Date.now();
