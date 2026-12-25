@@ -1001,7 +1001,6 @@ export class ActualPurchaseBatchService {
       const batch = await tx.actualPurchaseBatch.findUnique({ where: { id: batchId } });
       if (!batch) throw new NotFoundException("实际采购批次不存在");
       await this.requireAnyRole(tx, actorUserId, batch.projectId, FINANCE_ROLES, "只有财务人员或综合部主管可以发起实际采购批次更正");
-      if (batch.status === "voided") throw new ConflictException("已作废的实际采购批次不能更正成本");
       if (batch.costVersion <= 0) throw new ConflictException("实际采购批次成本尚未确认，请先按首批付款确认成本");
       if (correctedTotalAmountCents === batch.effectiveTotalAmountCents) throw new BadRequestException("更正后金额与原金额相同，无需更正");
       await this.assertCorrectionWithinCeilingInTransaction(tx, batch, correctedTotalAmountCents);
@@ -1072,7 +1071,6 @@ export class ActualPurchaseBatchService {
       const batch = await tx.actualPurchaseBatch.findUnique({ where: { id: batchId } });
       if (!batch) throw new NotFoundException("实际采购批次不存在");
       const roles = await this.requireAnyRole(tx, actorUserId, batch.projectId, ["finance_director"], "只有财务主管可以确认实际采购批次更正");
-      if (batch.status === "voided") throw new ConflictException("已作废的实际采购批次不能确认成本更正");
       await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ActualPurchaseBatchCorrection" WHERE "id" = ${correctionId} FOR UPDATE`);
       const correction = await tx.actualPurchaseBatchCorrection.findUnique({ where: { id: correctionId } });
       if (!correction || correction.batchId !== batchId) throw new NotFoundException("实际采购批次更正不存在");
@@ -1256,7 +1254,6 @@ export class ActualPurchaseBatchService {
         FINANCE_ROLES,
         "只有财务人员或综合部主管可以编辑实际采购批次更正草稿"
       );
-      if (batch.status === "voided") throw new ConflictException("已作废的实际采购批次不能更正成本");
       if (batch.costVersion <= 0) throw new ConflictException("实际采购批次成本尚未确认，请先按首批付款确认成本");
       if (correctedTotalAmountCents === batch.effectiveTotalAmountCents) {
         throw new BadRequestException("更正后金额与原金额相同，无需更正");
@@ -1344,7 +1341,6 @@ export class ActualPurchaseBatchService {
         FINANCE_ROLES,
         "只有财务人员或综合部主管可以重新提交实际采购批次更正"
       );
-      if (batch.status === "voided") throw new ConflictException("已作废的实际采购批次不能更正成本");
       if (batch.costVersion <= 0) throw new ConflictException("实际采购批次成本尚未确认，请先按首批付款确认成本");
       const open = await tx.actualPurchaseBatchCorrection.findFirst({
         where: { batchId, status: "pending_confirm", id: { not: correction.id } },
@@ -1697,11 +1693,10 @@ export class ActualPurchaseBatchService {
       // 1. Lightweight unlocked pre-reads: authorize actor, verify batch scope, and resolve immutable execution parent FK.
       const preBatch = await tx.actualPurchaseBatch.findUnique({
         where: { id: batchId },
-        select: { id: true, projectId: true, status: true }
+        select: { id: true, projectId: true }
       });
       if (!preBatch) throw new NotFoundException("实际采购批次不存在");
       const actorRoles = await this.requireAnyRole(tx, actorUserId, preBatch.projectId, FINANCE_ROLES, "只有财务人员或综合部主管可以登记实际收到的退款");
-      if (preBatch.status === "voided") throw new ConflictException("已作废的实际采购批次不能登记退款");
       if (!preBatch.projectId) throw new ConflictException("公司日常采购批次退款需由财务在资金账户登记后处理");
 
       const preExecution = input.executionType === "spot_procurement_payment_execution"
@@ -1732,7 +1727,6 @@ export class ActualPurchaseBatchService {
       // 3. Re-read & re-verify batch, execution, parent binding, and parent statuses strictly under locks.
       const batch = await tx.actualPurchaseBatch.findUnique({ where: { id: batchId } });
       if (!batch) throw new NotFoundException("实际采购批次不存在");
-      if (batch.status === "voided") throw new ConflictException("已作废的实际采购批次不能登记退款");
       if (!batch.projectId) throw new ConflictException("公司日常采购批次退款需由财务在资金账户登记后处理");
 
       const execution = input.executionType === "spot_procurement_payment_execution"

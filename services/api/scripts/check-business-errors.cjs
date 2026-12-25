@@ -94,7 +94,6 @@ const ALLOWED_INTERNAL_ERRORS = [
   { file: "src/auth/jwt-token.service.ts", kind: "Error", message: "invalid token payload", expectedOccurrences: 1, reason: "JWT 解析后统一映射中文 401 的内部哨兵" },
   { file: "src/auth/jwt-token.service.ts", kind: "Error", message: "invalid token signature", expectedOccurrences: 1, reason: "JWT 解析后统一映射中文 401 的内部哨兵" },
   { file: "src/auth/jwt-token.service.ts", kind: "Error", message: "template:[\"\",\" must be set to a non-default production secret\"]", expectedOccurrences: 1, reason: "生产密钥启动配置保护，不进入业务响应" },
-  { file: "src/contract/contract-status.service.ts", kind: "Error", message: "template:[\"Invalid contract status transition: \",\" -> \",\"\"]", expectedOccurrences: 1, reason: "状态机不可达转换的内部诊断" },
   { file: "src/contract-bill/contract-bill-excel.service.ts", kind: "Error", message: "invalid expression", expectedOccurrences: 1, reason: "公式解析后转换为中文预检问题的内部哨兵" },
   { file: "src/contract-bill/contract-bill-excel.service.ts", kind: "Error", message: "unbalanced parentheses", expectedOccurrences: 1, reason: "公式解析后转换为中文预检问题的内部哨兵" },
   { file: "src/contract-bill/contract-bill-excel.service.ts", kind: "Error", message: "unexpected token", expectedOccurrences: 1, reason: "公式解析后转换为中文预检问题的内部哨兵" },

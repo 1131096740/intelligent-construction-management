@@ -84,10 +84,10 @@ describe("employee advance batch source", () => {
     ).toThrow("费用承担公司必须与实际采购批次一致");
   });
 
-  it("rejects voided or unknown batch kinds", () => {
+  it("rejects non-claimable batch statuses or unknown batch kinds", () => {
     expect(() =>
-      assertEmployeeAdvanceBatchSource(baseRequest, { ...spotBatch, status: "voided" })
-    ).toThrow("已作废");
+      assertEmployeeAdvanceBatchSource(baseRequest, { ...spotBatch, status: "unknown_status" })
+    ).toThrow("实际采购批次当前状态不能发起垫付报销");
     expect(() =>
       assertEmployeeAdvanceBatchSource(baseRequest, { ...spotBatch, kind: "unknown" })
     ).toThrow("不支持从该采购批次垫付报销");

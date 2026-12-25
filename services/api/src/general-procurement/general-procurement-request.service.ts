@@ -535,7 +535,7 @@ export class GeneralProcurementRequestService {
         loadGeneralProcurementLinkedClaims(tx, row.id),
         typeof tx.actualPurchaseBatch?.findFirst === "function"
           ? tx.actualPurchaseBatch.findFirst({
-              where: { kind: "general", procurementId: row.id, status: { not: "voided" } },
+              where: { kind: "general", procurementId: row.id },
               select: { id: true }
             })
           : Promise.resolve(null),

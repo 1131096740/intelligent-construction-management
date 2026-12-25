@@ -883,7 +883,7 @@ export class SpotProcurementReadService {
       loadSpotProcurementLinkedClaims(this.prisma, procurement.id),
       typeof (this.prisma as { actualPurchaseBatch?: { findFirst?: unknown } }).actualPurchaseBatch?.findFirst === "function"
         ? this.prisma.actualPurchaseBatch.findFirst({
-            where: { kind: "spot_material", procurementId: procurement.id, status: { not: "voided" } },
+            where: { kind: "spot_material", procurementId: procurement.id },
             select: { id: true }
           })
         : Promise.resolve(null),
@@ -2556,8 +2556,7 @@ export class SpotProcurementReadService {
           ? this.prisma.actualPurchaseBatch.findMany({
               where: {
                 kind: "spot_material",
-                procurementId: { in: procurementIds },
-                status: { not: "voided" }
+                procurementId: { in: procurementIds }
               },
               select: { procurementId: true }
             })

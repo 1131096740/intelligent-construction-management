@@ -601,7 +601,6 @@ export async function validateEligibleProcurementsForReimbursement(
             where: {
               kind: "general",
               procurementId: { in: ids },
-              status: { not: "voided" },
               OR: [
                 { status: "cost_confirmed" },
                 {
@@ -754,7 +753,6 @@ export async function validateEligibleProcurementsForReimbursement(
             where: {
               kind: "spot_material",
               procurementId: { in: ids },
-              status: { not: "voided" },
               OR: [
                 { status: "cost_confirmed" },
                 {

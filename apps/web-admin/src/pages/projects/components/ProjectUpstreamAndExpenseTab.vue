@@ -222,7 +222,6 @@ const expenseStatusFilterOptions = [
   { value: "approved_pending_payment", label: "已批待付款" },
   { value: "partially_paid", label: "部分付款" },
   { value: "paid", label: "已付款" },
-  { value: "payment_blocked", label: "付款阻断" },
   { value: "withdrawn", label: "已撤回" },
   { value: "rejected", label: "已驳回" },
   { value: "voided", label: "已作废" }

@@ -315,7 +315,7 @@ export class GeneralProcurementService {
         select: { id: true, name: true }
       }),
       this.prisma.actualPurchaseBatch.findMany({
-        where: { kind: "general", procurementId: { in: rows.map((row) => row.id) }, status: { not: "voided" } },
+        where: { kind: "general", procurementId: { in: rows.map((row) => row.id) } },
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         select: {
           procurementId: true,
@@ -672,7 +672,7 @@ export class GeneralProcurementService {
       const [activeBatchCount, activePaymentCount] = await Promise.all([
         typeof tx.actualPurchaseBatch?.count === "function"
           ? tx.actualPurchaseBatch.count({
-              where: { procurementId: row.id, status: { not: "voided" } }
+              where: { procurementId: row.id }
             })
           : Promise.resolve(0),
         typeof tx.expenseClaim?.count === "function"
@@ -934,7 +934,7 @@ export class GeneralProcurementService {
         loadGeneralProcurementLinkedClaims(tx, id),
         typeof tx.actualPurchaseBatch?.findFirst === "function"
           ? tx.actualPurchaseBatch.findFirst({
-              where: { kind: "general", procurementId: id, status: { not: "voided" } },
+              where: { kind: "general", procurementId: id },
               select: { id: true }
             })
           : Promise.resolve(null),
