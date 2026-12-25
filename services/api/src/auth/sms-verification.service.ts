@@ -1,15 +1,28 @@
-import { BadRequestException, Injectable, ServiceUnavailableException } from "@nestjs/common";
+import { BadRequestException, Injectable, Logger, ServiceUnavailableException } from "@nestjs/common";
 import { createHmac, randomInt, randomUUID, timingSafeEqual } from "node:crypto";
 import { PrismaService } from "../database/prisma.service";
 import { AuthRateLimitService, type AuthRateLimitBucket } from "./auth-rate-limit.service";
+import {
+  assertSmsDeliveryTransition,
+  buildSmsDeliveryStateData,
+  isSmsDeliveryVerifiable,
+  resolveSmsDeliveryStatus,
+  type SmsDeliveryStatus
+} from "./sms-challenge-state";
 import { TencentSmsGateway } from "./tencent-sms.gateway";
 
+export type { SmsDeliveryStatus } from "./sms-challenge-state";
 export type SmsPurpose = "register" | "reset" | "change_phone" | "login_2fa";
 
 const SMS_COOLDOWN_MS = 60_000;
+const SMS_CHALLENGE_TTL_MS = 300_000;
+const SMS_MAX_VERIFY_ATTEMPTS = 5;
+const DELIVERY_MARK_RETRY_DELAYS_MS = [50, 150] as const;
 
 @Injectable()
 export class SmsVerificationService {
+  private readonly logger = new Logger(SmsVerificationService.name);
+
   constructor(private readonly prisma: PrismaService, private readonly limits: AuthRateLimitService, private readonly gateway: TencentSmsGateway) {}
 
   get rateLimiter(): AuthRateLimitService {
@@ -114,8 +127,16 @@ export class SmsVerificationService {
 
     const code = String(randomInt(0, 1000000)).padStart(6, "0");
     const id = randomUUID();
-    const data = { id, binding, codeHash: this.hash(`${id}:${phone}:${purpose}:${code}`), attempts: 0,
-      delivered: false, consumedAt: null, createdAt: now, expiresAt: new Date(now.getTime() + 300_000) };
+    const data = {
+      id,
+      binding,
+      codeHash: this.hash(`${id}:${phone}:${purpose}:${code}`),
+      attempts: 0,
+      ...buildSmsDeliveryStateData("sending"),
+      consumedAt: null,
+      createdAt: now,
+      expiresAt: new Date(now.getTime() + SMS_CHALLENGE_TTL_MS)
+    };
     const reserved = await this.prisma.$transaction(async (tx) => {
       // 60 秒库锁严格按 (phone, purpose) 隔离，杜绝匿名 reset 卡死高管 login_2fa
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`sms:${phone}:${purpose}`}))`;
@@ -131,8 +152,13 @@ export class SmsVerificationService {
       }
       return { ok: true, retryAfterSeconds: 60 };
     }
-    await this.gateway.send(phone, code);
-    await this.prisma.smsChallenge.updateMany({ where: { id, consumedAt: null }, data: { delivered: true } });
+    try {
+      await this.gateway.send(phone, code);
+    } catch (error) {
+      await this.persistDeliveryTransitionWithRetry(id, "failed");
+      throw error;
+    }
+    await this.persistDeliveryTransitionWithRetry(id, "delivered");
     return { ok: true, retryAfterSeconds: 60 };
   }
 
@@ -141,15 +167,62 @@ export class SmsVerificationService {
     if (!code || !/^\d{6}$/u.test(code)) throw new BadRequestException("请输入6位短信验证码");
     const valid = await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT "id" FROM "SmsChallenge" WHERE "phone" = ${phone} AND "purpose" = ${purpose} FOR UPDATE`;
+      const now = new Date();
       const row = await tx.smsChallenge.findUnique({ where: { phone_purpose: { phone, purpose } } });
-      if (!row || !row.delivered || row.consumedAt || row.expiresAt <= new Date() || row.attempts >= 5) return false;
+      if (!row) return false;
+      const deliveryStatus = resolveSmsDeliveryStatus(row);
+      if (
+        !isSmsDeliveryVerifiable(deliveryStatus) ||
+        row.consumedAt ||
+        row.expiresAt <= now ||
+        row.attempts >= SMS_MAX_VERIFY_ATTEMPTS
+      ) {
+        return false;
+      }
       const expected = Buffer.from(this.hash(`${row.id}:${phone}:${purpose}:${code}`), "hex");
       const stored = Buffer.from(row.codeHash, "hex");
       const matches = row.binding === binding && expected.length === stored.length && timingSafeEqual(expected, stored);
-      await tx.smsChallenge.update({ where: { id: row.id }, data: { attempts: { increment: 1 }, ...(matches ? { consumedAt: new Date() } : {}) } });
+      const needsDeliveryPromotion = deliveryStatus === "sending";
+      if (matches && needsDeliveryPromotion) {
+        assertSmsDeliveryTransition(deliveryStatus, "delivered");
+      }
+      const deliverySyncData =
+        matches && (needsDeliveryPromotion || !row.delivered)
+          ? buildSmsDeliveryStateData("delivered")
+          : {};
+      await tx.smsChallenge.update({
+        where: { id: row.id },
+        data: {
+          attempts: { increment: 1 },
+          ...(matches ? { consumedAt: now, ...deliverySyncData } : {})
+        }
+      });
       return matches;
     });
     if (!valid) throw new BadRequestException("验证码不正确、已使用或已过期，请重新获取");
+  }
+
+  private async persistDeliveryTransitionWithRetry(
+    id: string,
+    targetStatus: Extract<SmsDeliveryStatus, "delivered" | "failed">
+  ): Promise<boolean> {
+    assertSmsDeliveryTransition("sending", targetStatus);
+    const totalAttempts = DELIVERY_MARK_RETRY_DELAYS_MS.length + 1;
+    for (let attempt = 0; attempt < totalAttempts; attempt++) {
+      try {
+        await this.prisma.smsChallenge.updateMany({
+          where: { id, consumedAt: null, deliveryStatus: "sending" },
+          data: buildSmsDeliveryStateData(targetStatus)
+        });
+        return true;
+      } catch {
+        if (attempt < DELIVERY_MARK_RETRY_DELAYS_MS.length) {
+          await new Promise((resolve) => setTimeout(resolve, DELIVERY_MARK_RETRY_DELAYS_MS[attempt]));
+        }
+      }
+    }
+    this.logger.warn(`SmsChallenge mark-${targetStatus} persistence failed (id=${id})`);
+    return false;
   }
 
   private hash(value: string) { return createHmac("sha256", process.env.SMS_CODE_SECRET!).update(value).digest("hex"); }
