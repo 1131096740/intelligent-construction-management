@@ -777,7 +777,7 @@ onMounted(async () => {
           {{ listData.summary.pendingApprovalCount }} 笔
         </div>
         <div class="temp-advance-kpi__hint">
-          四岗位多人特批
+          按 4 岗依次审批
         </div>
       </t-card>
 
@@ -1030,7 +1030,7 @@ onMounted(async () => {
         <t-alert
           theme="warning"
           title="受控特批规则"
-          message="提交后将进入「项目经理、合同部主管、财务主管、董事长/总经理」四岗位多人特批，全部通过后方可付款。实付仅记项目往来、不提前确认成本；超过预计补签日未核销将红警并拦截本项目对同一收款方的新增急付。"
+          message="提交后将按「项目经理 → 合同部主管 → 财务主管 → 董事长/总经理（任一人审批）」依次审批，全部通过后方可付款。实付仅记项目往来、不提前确认成本；超过预计补签日未核销将红警并拦截本项目对同一收款方的新增急付。"
         />
 
         <t-alert
@@ -1232,7 +1232,7 @@ onMounted(async () => {
             :loading="submitting"
             @click="submitCreate"
           >
-            提交四级特批
+            提交审批
           </t-button>
         </div>
       </template>

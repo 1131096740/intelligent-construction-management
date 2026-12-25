@@ -76,8 +76,8 @@
                 v-if="row.relatedPaymentId && row.relatedPaymentId.trim()"
                 :new-tab="true"
                 :to="relatedPaymentRoute(row.relatedPaymentId)"
-                :label="row.relatedPaymentId"
-                mono
+                :label="row.relatedPaymentCode?.trim() || '已关联付款单'"
+                :mono="Boolean(row.relatedPaymentCode?.trim())"
               />
               <span v-else>—</span>
             </template>
@@ -176,7 +176,7 @@
         >
           <t-input
             v-model="recordForm.relatedPaymentId"
-            placeholder="填写同合同的付款申请编号"
+            placeholder="输入同合同的付款申请编号（例如 FK-2026-001）"
           />
         </t-form-item>
         <t-form-item

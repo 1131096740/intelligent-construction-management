@@ -1461,7 +1461,7 @@ onMounted(load);
       @close="clearDialogError"
       @confirm="submit"
     >
-      <p>{{ detail?.requestProtocolVersion === 2 ? (detail.scope === "company_daily" ? "将交公司综合部主管审批，通过后交综合部采购。" : "将同时交综合主管、项目经理审批，两项均通过后交综合部采购。") : "将按此历史申请的审批流程办理，通过后由综合部归档。" }}发起人兼任审批岗位时，须填写自审原因、验证当前密码并使用当前签名。</p><t-alert
+      <p>{{ detail?.requestProtocolVersion === 2 ? (detail.scope === "company_daily" ? "将交公司综合部主管审批，通过后交综合部采购。" : "将按「项目经理 → 综合部主管」依次审批，通过后交综合部采购。") : "将按此历史申请的审批流程办理，通过后由综合部归档。" }}发起人兼任审批岗位时，须填写自审原因、验证当前密码并使用当前签名。</p><t-alert
         v-if="dialogError"
         theme="error"
         :message="dialogError"

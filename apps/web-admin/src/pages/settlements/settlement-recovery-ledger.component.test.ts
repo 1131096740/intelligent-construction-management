@@ -214,12 +214,28 @@ describe("SettlementRecoveryLedgerPanel & FullSettlementLedgerPanel behavior", (
           amountCents: "150000",
           occurredAt: "2026-12-02T00:00:00.000Z",
           relatedPaymentId: "pay-offset-99",
+          relatedPaymentCode: "FK-2026-0099",
           evidenceFileId: "file-1",
           reason: "从第 3 期进度款付款申请中抵扣负结算金额",
           recordedByUserId: "user-1",
           idempotencyKey: "k-1",
           reversalOfEntryId: null,
           createdAt: "2026-12-02T00:00:00.000Z"
+        },
+        {
+          id: "entry-offset-no-code",
+          balanceId: "bal-1",
+          entryType: "offset",
+          amountCents: "25000",
+          occurredAt: "2026-12-02T12:00:00.000Z",
+          relatedPaymentId: "8f31f0aa-1111-4222-8333-444455556666",
+          relatedPaymentCode: null,
+          evidenceFileId: "file-3",
+          reason: "历史抵扣未返回付款编号时显示友好标签",
+          recordedByUserId: "user-1",
+          idempotencyKey: "k-3",
+          reversalOfEntryId: null,
+          createdAt: "2026-12-02T12:00:00.000Z"
         },
         {
           id: "entry-refund",
@@ -308,7 +324,7 @@ describe("SettlementRecoveryLedgerPanel & FullSettlementLedgerPanel behavior", (
     });
   });
 
-  it("renders relatedPaymentId in SettlementRecoveryLedgerPanel as a direct link without ellipsis and safely falls back to plain text when null", async () => {
+  it("renders relatedPaymentCode in SettlementRecoveryLedgerPanel as a direct link, falls back to friendly label instead of raw UUID, and renders dash when null", async () => {
     const { html, captured } = await renderPanel(SettlementRecoveryLedgerPanel, {
       settlementId: "set-1",
       canRecord: false
@@ -320,7 +336,10 @@ describe("SettlementRecoveryLedgerPanel & FullSettlementLedgerPanel behavior", (
     expect(columns.every((col) => col.ellipsis !== true)).toBe(true);
 
     expect(html).toContain('href="/付款管理/pay-offset-99"');
-    expect(html).toContain("pay-offset-99");
+    expect(html).toContain("FK-2026-0099");
+    expect(html).toContain('href="/付款管理/8f31f0aa-1111-4222-8333-444455556666"');
+    expect(html).toContain("已关联付款单");
+    expect(html).not.toContain(">8f31f0aa-1111-4222-8333-444455556666<");
     expect(html).toContain('data-row-id="entry-refund"');
     expect(html).toMatch(/<div data-cell-key="relatedPaymentId"><span[^>]*>—<\/span><\/div>/);
   });

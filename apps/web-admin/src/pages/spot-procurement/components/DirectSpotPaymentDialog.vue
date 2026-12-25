@@ -814,7 +814,9 @@ async function submit(submitImmediately: boolean) {
       }
       unsavedGuard.markSubmitted();
       toastSuccess(
-        submitImmediately ? "零星材料付款草稿已更新并提交 5 岗多人审批" : "零星材料付款草稿已保存"
+        submitImmediately
+          ? "零星材料付款草稿已更新并提交审批（按 5 岗依次审批）"
+          : "零星材料付款草稿已保存"
       );
       emit("update:visible", false);
       emit("updated", {
@@ -849,7 +851,9 @@ async function submit(submitImmediately: boolean) {
     });
     unsavedGuard.markSubmitted();
     toastSuccess(
-      submitImmediately ? "零星材料付款已直接提交 5 岗多人审批" : "零星材料付款草稿已保存"
+      submitImmediately
+        ? "零星材料付款已提交审批（按 5 岗依次审批）"
+        : "零星材料付款草稿已保存"
     );
     emit("update:visible", false);
     emit("created", { id: created.id, code: created.code, status: created.status });
@@ -904,7 +908,7 @@ async function submit(submitImmediately: boolean) {
     <div class="direct-payment-form">
       <t-alert
         theme="info"
-        :message="`关联采购：${procurementCode}（${projectName}）。本入口仅用于公司直接付款给商家；自己垫钱或用备用金采购请走「员工垫付报销」（支持自动冲抵备用金与多单合并）。支持分多次发起付款，不限原申请金额/数量及 3000 元上限，提交后由物资部主管、综合部主管、项目经理、财务主管、董事长/总经理 5 岗多人审批。`"
+        :message="`关联采购：${procurementCode}（${projectName}）。本入口仅用于公司直接付款给商家；自己垫钱或用备用金采购请走「员工垫付报销」（支持自动冲抵备用金与多单合并）。支持分多次发起付款，不限原申请金额/数量及 3000 元上限，提交后按「项目经理 → 物资部主管 → 综合部主管 → 财务主管 → 董事长/总经理（任一人审批）」5 岗依次审批。`"
       />
       <dl
         v-if="!isEditMode && settlementContext"

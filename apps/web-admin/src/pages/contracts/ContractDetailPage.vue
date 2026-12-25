@@ -1054,11 +1054,8 @@ import {
   canGenerateCounterpartyStatementEligibility,
   canRequestContractChangeEligibility,
   contractActionLabel,
-  contractBaseInfo,
-  contractDetailMeta,
   contractDetailTabs,
   contractOverviewBaseInfo,
-  contractPaymentTermStages,
   contractSettlementBlockMessage,
   formatContractDetailYuan,
   matchesContractIdentity,
@@ -1625,8 +1622,8 @@ const contractArchiveForm = reactive({
   ownerContractRiskConfirmed: false,
 });
 
-const contractDetailMetaView = computed(() => contractDetail.value?.meta ?? contractDetailMeta);
-const contractBaseInfoView = computed(() => contractDetail.value?.baseInfo ?? contractBaseInfo);
+const contractDetailMetaView = computed(() => contractDetail.value?.meta ?? []);
+const contractBaseInfoView = computed(() => contractDetail.value?.baseInfo ?? []);
 const contractOverviewBaseInfoView = computed(() => contractOverviewBaseInfo(contractBaseInfoView.value));
 function sanitizeDisplayBusinessCode(raw: string | null | undefined, fallback = "—"): string {
   const trimmed = typeof raw === "string" ? raw.trim() : "";
@@ -1786,7 +1783,7 @@ const billColumns = computed(() => (contractDetail.value?.notionBill?.columns ??
   colKey: `bill_${index}`, title: source.name, width: source.width || 140, source
 })));
 const contractPaymentTermStagesView = computed(
-  () => contractDetail.value?.paymentTermStages ?? contractPaymentTermStages
+  () => contractDetail.value?.paymentTermStages ?? []
 );
 const contractSettlementBlockMessageView = computed(
   () => contractDetail.value?.settlementBlockMessage ?? contractSettlementBlockMessage

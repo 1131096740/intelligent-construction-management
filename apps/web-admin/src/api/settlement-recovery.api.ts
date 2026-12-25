@@ -28,6 +28,7 @@ export interface SettlementRecoveryEntryReadModel {
   amountCents: string;
   occurredAt: string;
   relatedPaymentId: string | null;
+  relatedPaymentCode?: string | null;
   evidenceFileId: string;
   reason: string;
   recordedByUserId: string;
