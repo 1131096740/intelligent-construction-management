@@ -125,7 +125,7 @@ const extractRowAmountCents = (row: Row): bigint | null => {
   return null;
 };
 const people = (...ids: Array<string | null | undefined>) => [...new Set(ids.filter((id): id is string => Boolean(id)))];
-const newest = (row: Row) => ["updatedAt", "reviewedAt", "confirmedAt", "approvedAt", "requestedAt", "submittedAt", "createdAt"].map(k => date(row, k)).filter((d): d is Date => Boolean(d)).sort((a, b) => b.getTime() - a.getTime())[0] ?? new Date(0);
+const newest = (row: Row) => ["updatedAt", "withdrawnAt", "abandonedAt", "reviewedAt", "confirmedAt", "approvedAt", "requestedAt", "submittedAt", "createdAt"].map(k => date(row, k)).filter((d): d is Date => Boolean(d)).sort((a, b) => b.getTime() - a.getTime())[0] ?? new Date(0);
 const MODEL_ORDER_FIELD: Partial<Record<string, "createdAt" | "requestedAt">> = {
   contractEconomicReview: "createdAt",
   contractBankVerificationRequest: "createdAt",
@@ -889,14 +889,23 @@ const signedContractSettlement = source("signed_contract_settlement", "已签合
   });
 }, { state: "pending_review" });
 const publicCashHandover = source("public_cash_handover", "公共现金交接确认", "publicCashHandover", {}, async (db, row, identity) => {
+  const state = str(row, "status");
   const [receiptRow, account] = await Promise.all([
     findUniqueWhere(db, "publicCashHandoverReceipt", { handoverId: str(row, "id") }),
-    get(db, "registeredFundAccount", str(row, "accountId"))
+    state === "pending" || !state ? get(db, "registeredFundAccount", str(row, "accountId")) : Promise.resolve(null)
   ]);
-  const superseded = !receiptRow && account !== null &&
-    typeof account.writeRevision === "number" &&
-    typeof row.startedRevision === "number" &&
-    account.writeRevision > row.startedRevision;
+  const withdrawn = state === "withdrawn";
+  const superseded =
+    state === "superseded" ||
+    (!withdrawn &&
+      !receiptRow &&
+      (state === "pending" || !state) &&
+      account !== null &&
+      typeof account.writeRevision === "number" &&
+      typeof row.startedRevision === "number" &&
+      account.writeRevision > row.startedRevision);
+  const approved = state === "confirmed" || state === "awaiting_reconciliation" || (!state && Boolean(receiptRow));
+  const pending = !approved && !withdrawn && !superseded && (state === "pending" || !state) && !receiptRow;
   const result = one(row, identity, {
     projectId: null,
     applicant: str(row, "startedByUserId") || str(row, "fromCustodianId"),
@@ -904,17 +913,25 @@ const publicCashHandover = source("public_cash_handover", "公共现金交接确
     roles: ["comprehensive_director"],
     scope: "global",
     selectedUserIds: people(str(row, "toCustodianId")),
-    pending: !receiptRow && !superseded,
-    approved: Boolean(receiptRow),
-    cancelled: superseded,
-    participants: people(str(row, "fromCustodianId"), str(row, "toCustodianId"), receiptRow ? str(receiptRow, "confirmedByUserId") : undefined),
-    history: receiptRow ? event(receiptRow, "confirmedByUserId", "createdAt", "确认接收公共现金") : []
+    pending,
+    approved,
+    cancelled: withdrawn || superseded,
+    participants: people(
+      str(row, "fromCustodianId"),
+      str(row, "toCustodianId"),
+      str(row, "withdrawnByUserId"),
+      receiptRow ? str(receiptRow, "confirmedByUserId") : undefined
+    ),
+    history: [
+      ...(receiptRow ? event(receiptRow, "confirmedByUserId", "createdAt", "确认接收公共现金") : []),
+      ...(withdrawn ? event(row, "withdrawnByUserId", "withdrawnAt", "发起人撤回", "withdrawReason") : [])
+    ].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
   });
   if (receiptRow) {
     result.updatedAt = new Date(Math.max(result.updatedAt.getTime(), newest(receiptRow).getTime()));
   }
   return result;
-}, { receipt: null });
+}, { status: "pending", receipt: null });
 const operatingCostAttribution = source("operating_cost_attribution", "经营成本归属确认", "operatingCostAttributionConfirmation", {
   status: { in: ["pending_review", "confirmed", "returned"] }
 }, async (_db, row, identity) => {
@@ -1038,10 +1055,10 @@ const affiliateClearingAuthority = source("affiliate_clearing_authority", "施�
   });
 }, { status: "submitted" });
 const fundMovement = source("fund_movement", "跨项目资金流动确认", "fundMovement", {
-  status: { in: ["submitted", "confirmed", "returned", "cancelled"] }
+  status: { in: ["submitted", "confirmed", "returned", "cancelled", "abandoned"] }
 }, async (_db, row, identity) => {
   const state = str(row, "status");
-  if (!["submitted", "confirmed", "returned", "cancelled"].includes(state)) return null;
+  if (!["submitted", "confirmed", "returned", "cancelled", "abandoned"].includes(state)) return null;
   return one(row, identity, {
     projectId: str(row, "sourceProjectId") || str(row, "beneficiaryProjectId") || null,
     applicant: str(row, "submittedByUserId") || str(row, "createdByUserId"),
@@ -1050,9 +1067,18 @@ const fundMovement = source("fund_movement", "跨项目资金流动确认", "fun
     scope: "global",
     pending: state === "submitted",
     approved: state === "confirmed",
-    cancelled: state === "cancelled",
-    participants: people(str(row, "createdByUserId"), str(row, "submittedByUserId"), str(row, "confirmedByUserId")),
-    history: event(row, "confirmedByUserId", "confirmedAt", "确认资金流动")
+    cancelled: state === "cancelled" || state === "abandoned",
+    participants: people(
+      str(row, "createdByUserId"),
+      str(row, "submittedByUserId"),
+      str(row, "confirmedByUserId"),
+      str(row, "lastWithdrawnByUserId"),
+      str(row, "abandonedByUserId")
+    ),
+    history: [
+      ...event(row, "confirmedByUserId", "confirmedAt", "确认资金流动"),
+      ...event(row, "abandonedByUserId", "abandonedAt", "发起人放弃", "abandonReason")
+    ].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
   });
 }, { status: "submitted" });
 const necessaryExpenseReserve = source("necessary_expense_reserve", "必要费用准备确认", "projectNecessaryExpenseReserveEntry", {
@@ -1130,38 +1156,41 @@ const projectFundDispute = source("project_fund_dispute", "项目争议资金确
   return result;
 }, { status: { in: ["submitted", "attested"] } });
 const projectCloseProfit = source("project_close_profit", "项目收口盈亏/分配确认", "projectCloseDecisionSubmission", {}, async (db, row, identity) => {
-  const [profitConfirmation, distribution, withdrawHistory] = await Promise.all([
+  const state = str(row, "status");
+  const [profitConfirmation, distribution] = await Promise.all([
     findUniqueWhere(db, "projectCloseProfitConfirmation", { submissionId: str(row, "id") }),
-    findUniqueWhere(db, "projectCloseDistribution", { submissionId: str(row, "id") }),
-    auditHistory(db, "project_close_decision_submission", str(row, "id"), { "project_close.submission.withdraw": "发起人撤回" })
+    findUniqueWhere(db, "projectCloseDistribution", { submissionId: str(row, "id") })
   ]);
-  const confirmed = profitConfirmation ?? distribution;
-  const withdrawn = !confirmed && withdrawHistory.length > 0;
+  const confirmedRow = profitConfirmation ?? distribution;
+  const approved = state === "confirmed" || Boolean(confirmedRow);
+  const withdrawn = !approved && state === "withdrawn";
+  const pending = !approved && !withdrawn && (state === "submitted" || !state);
   const result = one(row, identity, {
     projectId: str(row, "projectId") || null,
     applicant: str(row, "submittedByUserId") || str(row, "preparedByUserId"),
     code: str(row, "decisionKind") === "distribution" ? "盈亏分配确认" : "最终盈亏确认",
     roles: ["chairman", "general_manager"],
     scope: "global_or_project",
-    pending: !confirmed && !withdrawn,
-    approved: Boolean(confirmed),
+    pending,
+    approved,
     cancelled: withdrawn,
     participants: people(
       str(row, "preparedByUserId"),
       str(row, "submittedByUserId"),
+      str(row, "withdrawnByUserId"),
       profitConfirmation ? str(profitConfirmation, "confirmedByUserId") : undefined,
       distribution ? str(distribution, "confirmedByUserId") : undefined
     ),
-    history: mergeHistory(
-      confirmed ? event(confirmed, "confirmedByUserId", "confirmedAt", str(row, "decisionKind") === "distribution" ? "确认盈亏分配" : "确认最终盈亏") : [],
-      withdrawHistory
-    )
+    history: [
+      ...(confirmedRow ? event(confirmedRow, "confirmedByUserId", "confirmedAt", str(row, "decisionKind") === "distribution" ? "确认盈亏分配" : "确认最终盈亏") : []),
+      ...(withdrawn ? event(row, "withdrawnByUserId", "withdrawnAt", "发起人撤回", "withdrawReason") : [])
+    ].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
   });
-  if (confirmed) {
-    result.updatedAt = new Date(Math.max(result.updatedAt.getTime(), newest(confirmed).getTime()));
+  if (confirmedRow) {
+    result.updatedAt = new Date(Math.max(result.updatedAt.getTime(), newest(confirmedRow).getTime()));
   }
   return result;
-}, { profitConfirmation: null, distribution: null });
+}, { status: "submitted", profitConfirmation: null, distribution: null });
 function takeoverRowsSnapshotFromRaw(rows: readonly Row[]): string {
   const ordered = [...rows].sort((left, right) => {
     const leftNo = typeof left.rowNo === "number" ? left.rowNo : 0;
@@ -1254,53 +1283,16 @@ const operatingTakeoverBatch = source("operating_takeover_batch", "历史经营�
     ]
   });
 }, { status: "under_review" });
-const companyHistoryExpenseBatch = source("company_history_expense_batch", "公司历史费用批次复核", "companyHistoryExpenseBatch", {}, async (db, row, identity) => {
-  const activated = Boolean(date(row, "activatedAt"));
-  const confirmed = activated || (row.confirmedRevision !== null && row.confirmedRevision !== undefined && row.confirmedRevision === row.revision);
-  let withdrawnToDraft = false;
-  let abandoned = false;
-  if (!confirmed) {
-    const lifecycleLogs = await many(
-      db,
-      "auditLog",
-      {
-        businessType: "company_history_expense_batch",
-        businessId: str(row, "id"),
-        action: {
-          in: [
-            "company_history_expense.withdraw",
-            "company_history_expense.resubmit",
-            "company_history_expense.abandon"
-          ]
-        }
-      },
-      { createdAt: "desc" }
-    );
-    const actionPriority: Record<string, number> = {
-      "company_history_expense.withdraw": 1,
-      "company_history_expense.resubmit": 2,
-      "company_history_expense.abandon": 3
-    };
-    const readPrevRevision = (metadata: unknown): number => {
-      if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) return -1;
-      const raw = (metadata as Record<string, unknown>).previousRevision;
-      if (raw === null || raw === undefined || raw === "") return -1;
-      const parsed = Number(raw);
-      return Number.isFinite(parsed) ? parsed : -1;
-    };
-    const sortedLogs = [...lifecycleLogs].sort((a, b) => {
-      const timeA = a.createdAt ? new Date(a.createdAt as Date | string).getTime() : 0;
-      const timeB = b.createdAt ? new Date(b.createdAt as Date | string).getTime() : 0;
-      if (timeA !== timeB) return timeB - timeA;
-      const revDiff = readPrevRevision(b.metadata) - readPrevRevision(a.metadata);
-      if (revDiff !== 0) return revDiff;
-      return (actionPriority[str(b, "action")] ?? 0) - (actionPriority[str(a, "action")] ?? 0);
-    });
-    const latestAction = str(sortedLogs[0] ?? {}, "action");
-    withdrawnToDraft = latestAction === "company_history_expense.withdraw";
-    abandoned = latestAction === "company_history_expense.abandon";
-  }
-  if (withdrawnToDraft) return null;
+const companyHistoryExpenseBatch = source("company_history_expense_batch", "公司历史费用批次复核", "companyHistoryExpenseBatch", {
+  status: { in: ["under_review", "partially_activated", "activated", "abandoned"] }
+}, async (_db, row, identity) => {
+  const state = str(row, "status");
+  if (state === "draft") return null;
+  const abandoned = state === "abandoned";
+  const activated = state === "activated" || state === "partially_activated" || Boolean(date(row, "activatedAt"));
+  const confirmed =
+    !abandoned &&
+    (activated || (row.confirmedRevision !== null && row.confirmedRevision !== undefined && row.confirmedRevision === row.revision));
   return one(row, identity, {
     projectId: null,
     applicant: str(row, "createdByUserId"),
@@ -1310,10 +1302,13 @@ const companyHistoryExpenseBatch = source("company_history_expense_batch", "公�
     pending: !confirmed && !abandoned,
     approved: confirmed,
     cancelled: abandoned,
-    participants: people(str(row, "confirmedByUserId")),
-    history: event(row, "confirmedByUserId", "confirmedAt", "批次复核确认")
+    participants: people(str(row, "confirmedByUserId"), str(row, "abandonedByUserId")),
+    history: [
+      ...event(row, "confirmedByUserId", "confirmedAt", "批次复核确认"),
+      ...(abandoned ? event(row, "abandonedByUserId", "abandonedAt", "发起人放弃", "abandonReason") : [])
+    ].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
   });
-}, { activatedAt: null });
+}, { status: "under_review" });
 export const SOURCES: readonly IndependentReviewSource[] = [
   employeeRegistration, economicReview,
   ledgerConfirmation("contract_bank_verification","银行流水核验","contractBankVerificationRequest","finance_director","global","contract.bank_verification"),

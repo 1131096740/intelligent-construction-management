@@ -23,6 +23,8 @@ import { FundExecutionService } from "../fund-execution/fund-execution.service";
 import { NecessaryExpenseReserveService } from "../necessary-expense-reserve/necessary-expense-reserve.service";
 import { ProjectFundDisputeService } from "../project-fund-dispute/project-fund-dispute.service";
 import { ClearingService } from "../clearing/clearing.service";
+import { independentPendingWorkItems } from "../me/independent-pending-work-items";
+import { SOURCES } from "../approval/independent-approval-progress.sources";
 
 function makeGlobalRoleTx(userId: string, roleKey: string) {
   return {
@@ -456,12 +458,19 @@ describe("Site-wide draft visibility isolation regressions", () => {
         id: "cb-1",
         companyEntityId: "co-1",
         batchNo: "CHE-1",
+        status: "draft",
         importFingerprint: "fp",
         revision: 1,
         confirmedRevision: null,
         confirmedAt: null,
         confirmedByUserId: null,
         activatedAt: null,
+        withdrawnAt: new Date("2026-12-02T00:00:00Z"),
+        withdrawnByUserId: "u-owner",
+        withdrawReason: "改一下",
+        abandonedAt: null,
+        abandonedByUserId: null,
+        abandonReason: null,
         createdByUserId: "u-owner",
         createdAt: new Date("2026-12-01T00:00:00Z"),
         rows: []
@@ -709,9 +718,15 @@ describe("Site-wide draft visibility isolation regressions", () => {
         createdByUserId: "u-owner",
         submittedByUserId: null,
         confirmedByUserId: null,
+        lastWithdrawnByUserId: null,
+        abandonedByUserId: null,
         createdAt: new Date("2026-12-01T00:00:00Z"),
         submittedAt: null,
         confirmedAt: null,
+        lastWithdrawnAt: null,
+        withdrawReason: null,
+        abandonedAt: null,
+        abandonReason: null,
         relationshipEntries: [],
         legs: []
       };
@@ -869,6 +884,117 @@ describe("Site-wide draft visibility isolation regressions", () => {
         {} as never
       );
       await expect(clearingSvc.detail("u-other", "cc-1")).rejects.toBeInstanceOf(ForbiddenException);
+    });
+
+    it("keeps draft/withdrawn/abandoned Issue #917 records isolated in pending work items and approval progress readers with empty AuditLog", async () => {
+      const t1 = new Date("2026-12-20T08:00:00Z");
+      const auditFindMany = jest.fn().mockResolvedValue([]);
+      const prisma = {
+        publicCashHandover: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: "pch-w",
+              status: "withdrawn",
+              fromCustodianId: "u-owner",
+              toCustodianId: "u-other",
+              startedByUserId: "u-owner",
+              startedRevision: 1,
+              deliveredYuan: "100.0000",
+              evidenceReference: "HO-1",
+              createdAt: t1,
+              receipt: null,
+              account: { writeRevision: 1, publicCashCustody: { currentCustodianId: "u-owner" } }
+            }
+          ])
+        },
+        projectCloseDecisionSubmission: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: "pcds-w",
+              projectId: "p1",
+              decisionKind: "final_profit",
+              revision: 1,
+              status: "withdrawn",
+              submittedByUserId: "u-owner",
+              submittedAt: t1,
+              profitConfirmation: null,
+              distribution: null
+            }
+          ])
+        },
+        companyHistoryExpenseBatch: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: "cheb-draft",
+              batchNo: "CHE-D",
+              status: "draft",
+              revision: 1,
+              confirmedRevision: null,
+              activatedAt: null,
+              createdByUserId: "u-owner",
+              createdAt: t1,
+              company: { name: "C1" },
+              rows: [{ id: "r1" }]
+            },
+            {
+              id: "cheb-abandoned",
+              batchNo: "CHE-A",
+              status: "abandoned",
+              revision: 1,
+              confirmedRevision: null,
+              activatedAt: null,
+              createdByUserId: "u-owner",
+              createdAt: t1,
+              company: { name: "C1" },
+              rows: [{ id: "r2" }]
+            }
+          ])
+        },
+        auditLog: { findMany: auditFindMany },
+        user: { findMany: jest.fn().mockResolvedValue([]) }
+      };
+
+      const pendingItems = await independentPendingWorkItems({
+        prisma: prisma as never,
+        userId: "u-other",
+        scopes: [{ projectId: "p1", roleKeys: ["chairman", "finance_director"] }],
+        globalRoleKeys: ["comprehensive_director", "finance_director", "chairman"],
+        projectNameById: new Map([["p1", "P1"]]),
+        evaluatedAt: t1,
+        mode: "pending"
+      });
+      expect(pendingItems).toEqual([]);
+
+      const progressDb = {
+        companyHistoryExpenseBatch: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "cheb-draft",
+            status: "draft",
+            batchNo: "CHE-D",
+            revision: 1,
+            confirmedRevision: null,
+            activatedAt: null,
+            createdByUserId: "u-owner",
+            createdAt: t1
+          })
+        },
+        fundMovement: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "fm-draft",
+            status: "draft",
+            sourceProjectId: "p1",
+            createdByUserId: "u-owner",
+            kind: "cross_project_payment",
+            createdAt: t1
+          })
+        },
+        auditLog: { findMany: auditFindMany }
+      };
+      const histSource = SOURCES.find((s) => s.kind === "company_history_expense_batch")!;
+      const fmSource = SOURCES.find((s) => s.kind === "fund_movement")!;
+      expect(await histSource.load(progressDb as never, "cheb-draft")).toBeNull();
+      expect(await fmSource.load(progressDb as never, "fm-draft")).toBeNull();
+      expect(auditFindMany).not.toHaveBeenCalled();
     });
   });
 });

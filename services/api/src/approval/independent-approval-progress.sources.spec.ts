@@ -518,7 +518,7 @@ describe("V2 contract seal/archive, takeover pending_finance, construction payme
 
   it("projects public_cash_handover, operating_cost_attribution, payment_execution_correction, and owner_contract_supplement", async () => {
     const handover = await load("public_cash_handover", {
-      publicCashHandover: [row({ accountId: "cash-1", fromCustodianId: "old-c", toCustodianId: "new-c", startedByUserId: "old-c", startedRevision: 1, evidenceReference: "HO-1" })],
+      publicCashHandover: [row({ status: "pending", accountId: "cash-1", fromCustodianId: "old-c", toCustodianId: "new-c", startedByUserId: "old-c", startedRevision: 1, evidenceReference: "HO-1" })],
       registeredFundAccount: [row({ id: "cash-1", writeRevision: 1 })]
     });
     expect(handover?.nodes[0]).toMatchObject({ roleKeys: ["comprehensive_director"], selectedUserIds: ["new-c"], scope: "global", status: "处理中" });
@@ -598,7 +598,7 @@ describe("V2 contract seal/archive, takeover pending_finance, construction payme
 
   it("projects project_close_profit, operating_takeover_batch, and company_history_expense_batch", async () => {
     const closeSub = await load("project_close_profit", {
-      projectCloseDecisionSubmission: [row({ decisionKind: "final_profit", preparedByUserId: "prep", submittedByUserId: "sub", submittedAt: at })]
+      projectCloseDecisionSubmission: [row({ status: "submitted", decisionKind: "final_profit", preparedByUserId: "prep", submittedByUserId: "sub", submittedAt: at })]
     });
     expect(closeSub?.nodes[0]).toMatchObject({ roleKeys: ["chairman", "general_manager"], status: "处理中" });
 
@@ -607,7 +607,7 @@ describe("V2 contract seal/archive, takeover pending_finance, construction payme
     });
     expect(opBatch?.nodes[0]).toMatchObject({ roleKeys: ["contract_director", "finance_director"], status: "处理中" });
 
-    const histBatch = row({ batchNo: "HE-B1", revision: 2, confirmedRevision: 1, createdByUserId: "creator", activatedAt: null });
+    const histBatch = row({ status: "under_review", batchNo: "HE-B1", revision: 2, confirmedRevision: 1, createdByUserId: "creator", activatedAt: null });
     expect((await load("company_history_expense_batch", { companyHistoryExpenseBatch: [histBatch] }))?.nodes[0]).toMatchObject({
       roleKeys: ["finance_director"], scope: "global", status: "处理中"
     });
@@ -658,7 +658,31 @@ describe("V2 contract seal/archive, takeover pending_finance, construction payme
     expect(financeOnly?.nodes[0]).toMatchObject({ roleKeys: ["finance_director"], status: "处理中" });
   });
 
-  it("excludes Wave 3 withdrawn/draft records from active approval progress across V2 archive, takeover, close-profit, and history-expense", async () => {
+  it("projects all explicit Issue #917 status machines with empty AuditLog and exact timelines", async () => {
+    const withdrawnAt = new Date("2026-11-02T09:30:00Z");
+    const abandonedAt = new Date("2026-11-02T10:45:00Z");
+    const assertZeroAuditReads = async (
+      kind: string,
+      tables: Record<string, Array<Record<string, unknown>>>
+    ) => {
+      const auditFindMany = jest.fn().mockResolvedValue([]);
+      const db = Object.fromEntries(
+        Object.entries(tables).map(([name, rows]) => [
+          name,
+          {
+            findUnique: jest.fn(async ({ where }: { where: Record<string, unknown> }) =>
+              rows.find((candidate) => Object.entries(where).every(([k, v]) => candidate[k] === v)) ?? null
+            ),
+            findMany: jest.fn(async () => rows)
+          }
+        ])
+      ) as Record<string, unknown>;
+      db.auditLog = { findMany: auditFindMany, findUnique: jest.fn().mockResolvedValue(null) };
+      const subject = await SOURCES.find((s) => s.kind === kind)!.load(db as never, "item");
+      expect(auditFindMany).not.toHaveBeenCalled();
+      return subject;
+    };
+
     // 1. Contract V2 archive review withdrawn leaves no phantom in_progress archive progress
     const withdrawnV2Archive = await load("contract_archive", {
       contractVersion: [row({ contractId: "c-1", status: "seal_approved_pending_archive", numericProtocolVersion: 2 })],
@@ -674,43 +698,191 @@ describe("V2 contract seal/archive, takeover pending_finance, construction payme
     });
     expect(draftTakeover).toBeNull();
 
-    // 3. ProjectCloseDecisionSubmission withdrawn via auditLog becomes cancelled (not in_progress)
-    const withdrawnClose = await load("project_close_profit", {
-      projectCloseDecisionSubmission: [row({ decisionKind: "final_profit", preparedByUserId: "prep", submittedByUserId: "sub", submittedAt: at })],
-      auditLog: [row({ businessType: "project_close_decision_submission", businessId: "item", action: "project_close.submission.withdraw", actorUserId: "sub", createdAt: at })]
+    // 3. PublicCashHandover: all 5 explicit statuses with empty AuditLog
+    const withdrawnHandover = await assertZeroAuditReads("public_cash_handover", {
+      publicCashHandover: [
+        row({
+          status: "withdrawn",
+          accountId: "cash-1",
+          fromCustodianId: "old-c",
+          toCustodianId: "new-c",
+          startedByUserId: "old-c",
+          startedRevision: 1,
+          withdrawnByUserId: "old-c",
+          withdrawnAt,
+          withdrawReason: "金额填错",
+          evidenceReference: "HO-WD"
+        })
+      ]
+    });
+    expect(withdrawnHandover?.status).toBe("cancelled");
+    expect(withdrawnHandover?.nodes[0]?.status).toBe("未执行");
+    expect(withdrawnHandover?.history).toEqual([
+      { actorUserId: "old-c", action: "发起人撤回", createdAt: withdrawnAt, comment: "金额填错" }
+    ]);
+    expect(withdrawnHandover?.updatedAt).toEqual(withdrawnAt);
+
+    const supersededHandover = await assertZeroAuditReads("public_cash_handover", {
+      publicCashHandover: [
+        row({
+          status: "superseded",
+          accountId: "cash-1",
+          fromCustodianId: "old-c",
+          toCustodianId: "new-c",
+          startedByUserId: "old-c",
+          startedRevision: 1
+        })
+      ]
+    });
+    expect(supersededHandover?.status).toBe("cancelled");
+
+    const confirmedHandover = await assertZeroAuditReads("public_cash_handover", {
+      publicCashHandover: [
+        row({
+          status: "confirmed",
+          accountId: "cash-1",
+          fromCustodianId: "old-c",
+          toCustodianId: "new-c",
+          startedByUserId: "old-c",
+          startedRevision: 1
+        })
+      ],
+      publicCashHandoverReceipt: [
+        { handoverId: "item", confirmedByUserId: "new-c", createdAt: withdrawnAt }
+      ]
+    });
+    expect(confirmedHandover?.status).toBe("approved");
+    expect(confirmedHandover?.history).toEqual([
+      { actorUserId: "new-c", action: "确认接收公共现金", createdAt: withdrawnAt, comment: null }
+    ]);
+
+    const awaitingReconHandover = await assertZeroAuditReads("public_cash_handover", {
+      publicCashHandover: [
+        row({
+          status: "awaiting_reconciliation",
+          accountId: "cash-1",
+          fromCustodianId: "old-c",
+          toCustodianId: "new-c",
+          startedByUserId: "old-c",
+          startedRevision: 1
+        })
+      ]
+    });
+    expect(awaitingReconHandover?.status).toBe("approved");
+
+    // 4. FundMovement: abandoned becomes cancelled with timeline event; draft stays null
+    const draftMovement = await assertZeroAuditReads("fund_movement", {
+      fundMovement: [row({ status: "draft", sourceProjectId: "p-src", createdByUserId: "acc", kind: "cross_project_payment" })]
+    });
+    expect(draftMovement).toBeNull();
+
+    const abandonedMovement = await assertZeroAuditReads("fund_movement", {
+      fundMovement: [
+        row({
+          status: "abandoned",
+          sourceProjectId: "p-src",
+          createdByUserId: "acc",
+          abandonedByUserId: "acc",
+          abandonedAt,
+          abandonReason: "方案取消",
+          kind: "cross_project_payment"
+        })
+      ]
+    });
+    expect(abandonedMovement?.status).toBe("cancelled");
+    expect(abandonedMovement?.nodes[0]?.status).toBe("未执行");
+    expect(abandonedMovement?.history).toEqual([
+      { actorUserId: "acc", action: "发起人放弃", createdAt: abandonedAt, comment: "方案取消" }
+    ]);
+
+    // 5. ProjectCloseDecisionSubmission: withdrawn/confirmed/submitted read from explicit columns (zero AuditLog reads)
+    const withdrawnClose = await assertZeroAuditReads("project_close_profit", {
+      projectCloseDecisionSubmission: [
+        row({
+          status: "withdrawn",
+          decisionKind: "final_profit",
+          preparedByUserId: "prep",
+          submittedByUserId: "sub",
+          submittedAt: at,
+          withdrawnByUserId: "sub",
+          withdrawnAt,
+          withdrawReason: "成本口径调整"
+        })
+      ]
     });
     expect(withdrawnClose?.status).toBe("cancelled");
+    expect(withdrawnClose?.history).toEqual([
+      { actorUserId: "sub", action: "发起人撤回", createdAt: withdrawnAt, comment: "成本口径调整" }
+    ]);
+    expect(withdrawnClose?.updatedAt).toEqual(withdrawnAt);
 
-    // 4. CompanyHistoryExpenseBatch withdrawn to draft returns null; abandoned returns cancelled
-    const draftHistBatch = await load("company_history_expense_batch", {
-      companyHistoryExpenseBatch: [row({ batchNo: "HE-W3-1", revision: 1, confirmedRevision: null, createdByUserId: "creator", activatedAt: null })],
-      auditLog: [row({ businessType: "company_history_expense_batch", businessId: "item", action: "company_history_expense.withdraw", actorUserId: "creator", createdAt: at })]
+    const confirmedClose = await assertZeroAuditReads("project_close_profit", {
+      projectCloseDecisionSubmission: [
+        row({
+          status: "confirmed",
+          decisionKind: "distribution",
+          preparedByUserId: "prep",
+          submittedByUserId: "sub",
+          submittedAt: at
+        })
+      ],
+      projectCloseDistribution: [
+        { submissionId: "item", confirmedByUserId: "chair", confirmedAt: withdrawnAt }
+      ]
+    });
+    expect(confirmedClose?.status).toBe("approved");
+    expect(confirmedClose?.businessCode).toBe("盈亏分配确认");
+    expect(confirmedClose?.history).toEqual([
+      { actorUserId: "chair", action: "确认盈亏分配", createdAt: withdrawnAt, comment: null }
+    ]);
+
+    // 6. CompanyHistoryExpenseBatch: draft -> null, under_review -> in_progress, partially_activated/activated -> approved, abandoned -> cancelled (zero AuditLog reads)
+    const draftHistBatch = await assertZeroAuditReads("company_history_expense_batch", {
+      companyHistoryExpenseBatch: [
+        row({ status: "draft", batchNo: "HE-W3-1", revision: 1, confirmedRevision: null, createdByUserId: "creator", activatedAt: null })
+      ]
     });
     expect(draftHistBatch).toBeNull();
 
-    const abandonedHistBatch = await load("company_history_expense_batch", {
-      companyHistoryExpenseBatch: [row({ batchNo: "HE-W3-2", revision: 1, confirmedRevision: null, createdByUserId: "creator", activatedAt: null })],
-      auditLog: [row({ businessType: "company_history_expense_batch", businessId: "item", action: "company_history_expense.abandon", actorUserId: "creator", createdAt: at })]
+    const abandonedHistBatch = await assertZeroAuditReads("company_history_expense_batch", {
+      companyHistoryExpenseBatch: [
+        row({
+          status: "abandoned",
+          batchNo: "HE-W3-2",
+          revision: 2,
+          confirmedRevision: null,
+          createdByUserId: "creator",
+          activatedAt: null,
+          abandonedByUserId: "creator",
+          abandonedAt,
+          abandonReason: "重复导入"
+        })
+      ]
     });
     expect(abandonedHistBatch?.status).toBe("cancelled");
+    expect(abandonedHistBatch?.history).toEqual([
+      { actorUserId: "creator", action: "发起人放弃", createdAt: abandonedAt, comment: "重复导入" }
+    ]);
 
-    // 5. Same-millisecond out-of-order AuditLog tiebreaker on CompanyHistoryExpenseBatch
-    const resubmittedSameMs = await load("company_history_expense_batch", {
-      companyHistoryExpenseBatch: [row({ batchNo: "HE-W3-3", revision: 3, confirmedRevision: null, createdByUserId: "creator", activatedAt: null })],
-      auditLog: [
-        row({ businessType: "company_history_expense_batch", businessId: "item", action: "company_history_expense.withdraw", actorUserId: "creator", createdAt: at, metadata: { previousRevision: 1 } }),
-        row({ businessType: "company_history_expense_batch", businessId: "item", action: "company_history_expense.resubmit", actorUserId: "creator", createdAt: at, metadata: { previousRevision: 2 } })
+    const resubmittedHistBatch = await assertZeroAuditReads("company_history_expense_batch", {
+      companyHistoryExpenseBatch: [
+        row({ status: "under_review", batchNo: "HE-W3-3", revision: 3, confirmedRevision: null, createdByUserId: "creator", activatedAt: null })
       ]
     });
-    expect(resubmittedSameMs?.status).toBe("in_progress");
+    expect(resubmittedHistBatch?.status).toBe("in_progress");
 
-    const abandonedSameMs = await load("company_history_expense_batch", {
-      companyHistoryExpenseBatch: [row({ batchNo: "HE-W3-4", revision: 3, confirmedRevision: null, createdByUserId: "creator", activatedAt: null })],
-      auditLog: [
-        row({ businessType: "company_history_expense_batch", businessId: "item", action: "company_history_expense.withdraw", actorUserId: "creator", createdAt: at, metadata: { previousRevision: 1 } }),
-        row({ businessType: "company_history_expense_batch", businessId: "item", action: "company_history_expense.abandon", actorUserId: "creator", createdAt: at, metadata: { previousRevision: 2 } })
+    const partialHistBatch = await assertZeroAuditReads("company_history_expense_batch", {
+      companyHistoryExpenseBatch: [
+        row({ status: "partially_activated", batchNo: "HE-W3-4", revision: 3, confirmedRevision: 2, createdByUserId: "creator", activatedAt: at })
       ]
     });
-    expect(abandonedSameMs?.status).toBe("cancelled");
+    expect(partialHistBatch?.status).toBe("approved");
+
+    const activatedHistBatch = await assertZeroAuditReads("company_history_expense_batch", {
+      companyHistoryExpenseBatch: [
+        row({ status: "activated", batchNo: "HE-W3-5", revision: 3, confirmedRevision: 2, createdByUserId: "creator", activatedAt: at })
+      ]
+    });
+    expect(activatedHistBatch?.status).toBe("approved");
   });
 });
