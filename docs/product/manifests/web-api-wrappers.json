@@ -280,7 +280,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 123,
+          "sourceLine": 128,
           "method": "GET",
           "path": "/approval-forms/:param/:param/capability",
           "normalizedPath": "/approval-forms/:param/:param/capability",
@@ -308,7 +308,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 68,
+          "sourceLine": 73,
           "method": "POST",
           "path": "/approval-forms/batch-merge",
           "normalizedPath": "/approval-forms/batch-merge",
@@ -338,7 +338,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 60,
+          "sourceLine": 65,
           "method": "POST",
           "path": "/approval-forms/:param/:param/retained-download?:param",
           "normalizedPath": "/approval-forms/:param/:param/retained-download",
@@ -368,7 +368,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 116,
+          "sourceLine": 121,
           "method": "GET",
           "path": "/approval-forms",
           "normalizedPath": "/approval-forms",
@@ -397,7 +397,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 52,
+          "sourceLine": 57,
           "method": "GET",
           "path": "/approval-forms/:param/:param/preview?:param",
           "normalizedPath": "/approval-forms/:param/:param/preview",
@@ -4841,7 +4841,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 81,
+          "sourceLine": 85,
           "method": "POST",
           "path": "/contract-ended-retention/:param/holds",
           "normalizedPath": "/contract-ended-retention/:param/holds",
@@ -4871,7 +4871,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 75,
+          "sourceLine": 79,
           "method": "GET",
           "path": "/contract-ended-retention/preview?:param",
           "normalizedPath": "/contract-ended-retention/preview",
@@ -4901,7 +4901,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 81,
+          "sourceLine": 85,
           "method": "POST",
           "path": "/contract-ended-retention/:param/hold-release",
           "normalizedPath": "/contract-ended-retention/:param/hold-release",
@@ -5424,7 +5424,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 347,
+          "sourceLine": 351,
           "method": "GET",
           "path": "/contract-workbench/:param/negotiation-rounds",
           "normalizedPath": "/contract-workbench/:param/negotiation-rounds",
@@ -5452,7 +5452,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 347,
+          "sourceLine": 351,
           "method": "GET",
           "path": "/contract-workbench/:param/offline-revisions",
           "normalizedPath": "/contract-workbench/:param/offline-revisions",
@@ -5799,7 +5799,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 51,
+          "sourceLine": 55,
           "method": "GET",
           "path": "/contract-business-scenarios/available?projectId=:param",
           "normalizedPath": "/contract-business-scenarios/available",
@@ -5827,7 +5827,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 51,
+          "sourceLine": 55,
           "method": "GET",
           "path": "/contract-business-scenarios",
           "normalizedPath": "/contract-business-scenarios",
@@ -5857,7 +5857,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 51,
+          "sourceLine": 55,
           "method": "GET",
           "path": "/contract-business-scenarios/recommendations?:param",
           "normalizedPath": "/contract-business-scenarios/recommendations",
@@ -21404,7 +21404,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 225,
+          "sourceLine": 234,
           "method": "POST",
           "path": "/files/download-package",
           "normalizedPath": "/files/download-package",
@@ -21496,7 +21496,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 263,
+          "sourceLine": 272,
           "method": "POST",
           "path": "/approval-forms/:param/:param/download",
           "normalizedPath": "/approval-forms/:param/:param/download",
@@ -27182,7 +27182,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 284,
+          "sourceLine": 288,
           "method": "GET",
           "path": "/projects/:param/settlement-drafts/:param",
           "normalizedPath": "/projects/:param/settlement-drafts/:param",
@@ -27212,7 +27212,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 284,
+          "sourceLine": 288,
           "method": "GET",
           "path": "/projects/:param/settlement-drafts/:param/final-preparation",
           "normalizedPath": "/projects/:param/settlement-drafts/:param/final-preparation",
@@ -27240,7 +27240,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 284,
+          "sourceLine": 288,
           "method": "GET",
           "path": "/projects/:param/settlement-drafts/capability",
           "normalizedPath": "/projects/:param/settlement-drafts/capability",
@@ -27268,7 +27268,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 284,
+          "sourceLine": 288,
           "method": "GET",
           "path": "/projects/:param/settlement-drafts/:param/line-attachments",
           "normalizedPath": "/projects/:param/settlement-drafts/:param/line-attachments",
@@ -27298,7 +27298,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 284,
+          "sourceLine": 288,
           "method": "GET",
           "path": "/projects/:param/settlement-drafts",
           "normalizedPath": "/projects/:param/settlement-drafts",
@@ -27328,7 +27328,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 99,
+          "sourceLine": 100,
           "method": "GET",
           "path": "/settlements/:param/recovery",
           "normalizedPath": "/settlements/:param/recovery",
@@ -27358,7 +27358,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 99,
+          "sourceLine": 100,
           "method": "POST",
           "path": "/settlements/:param/recovery-entries",
           "normalizedPath": "/settlements/:param/recovery-entries",
@@ -27388,7 +27388,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 99,
+          "sourceLine": 100,
           "method": "POST",
           "path": "/settlements/:param/recovery-entries/:param/reversal",
           "normalizedPath": "/settlements/:param/recovery-entries/:param/reversal",
@@ -27837,7 +27837,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 151,
+          "sourceLine": 155,
           "method": "GET",
           "path": "/settlement-workbench/projects/:param/contract-versions/:param/template-recommendations",
           "normalizedPath": "/settlement-workbench/projects/:param/contract-versions/:param/template-recommendations",
@@ -27865,7 +27865,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 151,
+          "sourceLine": 155,
           "method": "GET",
           "path": "/settlement-templates/:param",
           "normalizedPath": "/settlement-templates/:param",
@@ -27895,7 +27895,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 151,
+          "sourceLine": 155,
           "method": "GET",
           "path": "/settlement-templates",
           "normalizedPath": "/settlement-templates",
@@ -27925,7 +27925,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 176,
+          "sourceLine": 181,
           "method": "GET",
           "path": "/settlement-workbench/projects/:param/imports/:param/errors.xlsx",
           "normalizedPath": "/settlement-workbench/projects/:param/imports/:param/errors.xlsx",
@@ -27953,7 +27953,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 176,
+          "sourceLine": 181,
           "method": "GET",
           "path": "/settlement-workbench/projects/:param/imports/:param/result.xlsx",
           "normalizedPath": "/settlement-workbench/projects/:param/imports/:param/result.xlsx",
@@ -27981,7 +27981,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 176,
+          "sourceLine": 181,
           "method": "GET",
           "path": "/settlement-workbench/contract-versions/:param/import-template",
           "normalizedPath": "/settlement-workbench/contract-versions/:param/import-template",
@@ -28009,7 +28009,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 108,
+          "sourceLine": 112,
           "method": "GET",
           "path": "/settlement-workbench/contract-versions/:param/participant-options",
           "normalizedPath": "/settlement-workbench/contract-versions/:param/participant-options",
@@ -28036,7 +28036,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 97,
+          "sourceLine": 101,
           "method": "GET",
           "path": "/settlement-workbench/contract-versions/:param/source-lines",
           "normalizedPath": "/settlement-workbench/contract-versions/:param/source-lines",
@@ -28075,7 +28075,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 120,
+          "sourceLine": 124,
           "method": "POST",
           "path": "/settlement-workbench/contract-versions/:param/preview",
           "normalizedPath": "/settlement-workbench/contract-versions/:param/preview",

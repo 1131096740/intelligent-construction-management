@@ -431,12 +431,7 @@ async function withdrawProjectCloseSubmissionWithCapability(
   reason: string
 ) {
   const capability = await fetchProjectCloseProfitWorkbench(projectId);
-  const matchedSubmission = [
-    capability.currentDecisionSubmissions?.finalProfit,
-    capability.currentDecisionSubmissions?.distribution,
-    ...(capability.history.decisionSubmissions ?? [])
-  ].find((item) => item?.id === submissionId);
-  const operationAllowed = Boolean(matchedSubmission?.canWithdraw);
+  const operationAllowed = capability.canReconcileImpacts;
   if (!operationAllowed) throw new Error("当前用户不能撤回项目收口与分润提交单");
   return withdrawProjectCloseSubmission(projectId, submissionId, reason);
 }
@@ -448,6 +443,9 @@ async function handleWithdrawSubmissionConfirm(reason: string) {
   withdrawDialogError.value = "";
   message.value = "";
   try {
+    if (!target.canWithdraw) {
+      throw new Error("当前用户不能撤回该条项目收口与分润提交单");
+    }
     await withdrawProjectCloseSubmissionWithCapability(props.projectId, target.id, reason);
     const prevSummary =
       target.basisSnapshot &&

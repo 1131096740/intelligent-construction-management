@@ -1787,8 +1787,7 @@ async function withdrawProjectFinancingQuotaWithCapability(
   payload: Parameters<typeof withdrawProjectFinancingQuota>[2]
 ) {
   const capability = await fetchProjectFinancingQuotaWorkbench(projectId);
-  const targetRow = capability.rows.find((item) => item.id === quotaId);
-  const operationAllowed = Boolean(targetRow?.canWithdrawApproval);
+  const operationAllowed = capability.canWithdrawAny;
   if (!operationAllowed) throw new Error("当前账号无权撤回垫资额度审批");
   return withdrawProjectFinancingQuota(projectId, quotaId, payload);
 }
@@ -1799,8 +1798,7 @@ async function updateProjectFinancingQuotaDraftWithCapability(
   payload: Parameters<typeof updateProjectFinancingQuotaDraft>[2]
 ) {
   const capability = await fetchProjectFinancingQuotaWorkbench(projectId);
-  const targetRow = capability.rows.find((item) => item.id === quotaId);
-  const operationAllowed = Boolean(targetRow?.canEditDraft);
+  const operationAllowed = capability.canEditAnyDraft;
   if (!operationAllowed) throw new Error("当前账号无权编辑垫资额度草稿");
   return updateProjectFinancingQuotaDraft(projectId, quotaId, payload);
 }
@@ -1811,8 +1809,7 @@ async function resubmitProjectFinancingQuotaWithCapability(
   payload: Parameters<typeof resubmitProjectFinancingQuota>[2]
 ) {
   const capability = await fetchProjectFinancingQuotaWorkbench(projectId);
-  const targetRow = capability.rows.find((item) => item.id === quotaId);
-  const operationAllowed = Boolean(targetRow?.canResubmit);
+  const operationAllowed = capability.canResubmitAnyDraft;
   if (!operationAllowed) throw new Error("当前账号无权重新提交垫资额度草稿");
   return resubmitProjectFinancingQuota(projectId, quotaId, payload);
 }
@@ -1823,8 +1820,7 @@ async function abandonProjectFinancingQuotaWithCapability(
   payload: Parameters<typeof abandonProjectFinancingQuota>[2]
 ) {
   const capability = await fetchProjectFinancingQuotaWorkbench(projectId);
-  const targetRow = capability.rows.find((item) => item.id === quotaId);
-  const operationAllowed = Boolean(targetRow?.canAbandonDraft);
+  const operationAllowed = capability.canAbandonAnyDraft;
   if (!operationAllowed) throw new Error("当前账号无权放弃垫资额度草稿");
   return abandonProjectFinancingQuota(projectId, quotaId, payload);
 }
@@ -1835,6 +1831,9 @@ async function confirmWithdrawQuota() {
   draftActionBusy.value = true;
   draftDialogError.value = "";
   try {
+    if (!target.canWithdrawApproval) {
+      throw new Error("当前账号无权撤回该条垫资额度审批");
+    }
     const reason = withdrawReason.value.trim();
     const payload = reason ? { reason } : {};
     await withdrawProjectFinancingQuotaWithCapability(
@@ -1905,12 +1904,18 @@ async function submitDraftEdit(resubmit: boolean) {
       validUntil
     };
     if (resubmit) {
+      if (!target.canResubmit) {
+        throw new Error("当前账号无权重新提交该条垫资额度草稿");
+      }
       await resubmitProjectFinancingQuotaWithCapability(
         props.projectId,
         target.id,
         draftPayload
       );
     } else {
+      if (!target.canEditDraft) {
+        throw new Error("当前账号无权编辑该条垫资额度草稿");
+      }
       await updateProjectFinancingQuotaDraftWithCapability(
         props.projectId,
         target.id,
@@ -1958,6 +1963,9 @@ async function confirmAbandonQuota() {
   draftActionBusy.value = true;
   draftDialogError.value = "";
   try {
+    if (!target.canAbandonDraft) {
+      throw new Error("当前账号无权放弃该条垫资额度草稿");
+    }
     const reason = abandonReason.value.trim();
     const abandonPayload = reason ? { reason } : {};
     await abandonProjectFinancingQuotaWithCapability(
