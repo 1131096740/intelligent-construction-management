@@ -89,6 +89,7 @@ model User {
   outgoingCashHandovers              PublicCashHandover[]                    @relation("PreviousPublicCashCustodian")
   incomingCashHandovers              PublicCashHandover[]                    @relation("SuccessorPublicCashCustodian")
   initiatedCashHandovers             PublicCashHandover[]                    @relation("PublicCashHandoverInitiator")
+  withdrawnCashHandovers             PublicCashHandover[]                    @relation("PublicCashHandoverWithdrawnBy")
   confirmedCashHandovers             PublicCashHandoverReceipt[]
   registeredFundTransfers            RegisteredFundTransfer[]                @relation("RegisteredFundTransferActor")
   registeredFundTransferActions      RegisteredFundTransferAction[]          @relation("RegisteredFundTransferActionActor")
@@ -119,6 +120,11 @@ model User {
   fundMovementsCreated               FundMovement[]                          @relation("FundMovementCreatedBy")
   fundMovementsSubmitted             FundMovement[]                          @relation("FundMovementSubmittedBy")
   fundMovementsConfirmed             FundMovement[]                          @relation("FundMovementConfirmedBy")
+  fundMovementsLastWithdrawn         FundMovement[]                          @relation("FundMovementLastWithdrawnBy")
+  fundMovementsAbandoned             FundMovement[]                          @relation("FundMovementAbandonedBy")
+  historyExpenseBatchesWithdrawn     CompanyHistoryExpenseBatch[]            @relation("CompanyHistoryExpenseBatchWithdrawnBy")
+  historyExpenseBatchesAbandoned     CompanyHistoryExpenseBatch[]            @relation("CompanyHistoryExpenseBatchAbandonedBy")
+  projectCloseSubmissionsWithdrawn   ProjectCloseDecisionSubmission[]        @relation("ProjectCloseDecisionSubmissionWithdrawnBy")
   fundMovementLegsCreated            FundMovementLeg[]                       @relation("FundMovementLegCreatedBy")
   fundMovementRelationshipsCreated   FundMovementRelationshipEntry[]         @relation("FundMovementRelationshipCreatedBy")
   fundMovementRelationshipsConfirmed FundMovementRelationshipEntry[]         @relation("FundMovementRelationshipConfirmedBy")
@@ -326,10 +332,16 @@ model PublicCashHandover {
   evidenceReference   String
   idempotencyKey      String                     @unique
   payloadFingerprint  String
+  status              String                     @default("pending")
+  withdrawnAt         DateTime?
+  withdrawnByUserId   String?
+  withdrawnBy         User?                      @relation("PublicCashHandoverWithdrawnBy", fields: [withdrawnByUserId], references: [id], onDelete: Restrict, map: "PublicCashHandover_withdrawn_by_fkey")
+  withdrawReason      String?
   receipt             PublicCashHandoverReceipt?
   createdAt           DateTime                   @default(now())
 
   @@unique([accountId, startedRevision])
+  @@index([accountId, status, startedRevision], map: "PublicCashHandover_account_status_idx")
 }
 
 model PublicCashHandoverReceipt {
@@ -1766,9 +1778,14 @@ model ProjectCloseDecisionSubmission {
   submittedAt                 DateTime
   idempotencyKey              String   @unique
   payloadFingerprint          String
+  status                      String   @default("submitted")
+  withdrawnAt                 DateTime?
+  withdrawnByUserId           String?
+  withdrawReason              String?
   createdAt                   DateTime @default(now())
 
   aggregate               ProjectCloseAggregate            @relation(fields: [projectId], references: [projectId], onDelete: Restrict, map: "ProjectCloseDecisionSubmission_aggregate_fkey")
+  withdrawnBy             User?                            @relation("ProjectCloseDecisionSubmissionWithdrawnBy", fields: [withdrawnByUserId], references: [id], onDelete: Restrict, map: "ProjectCloseDecisionSubmission_withdrawn_by_fkey")
   previousSubmission      ProjectCloseDecisionSubmission?  @relation("ProjectCloseDecisionSubmissionHistory", fields: [projectId, previousSubmissionId], references: [projectId, id], onDelete: Restrict, map: "ProjectCloseDecisionSubmission_previous_project_fkey")
   nextSubmissions         ProjectCloseDecisionSubmission[] @relation("ProjectCloseDecisionSubmissionHistory")
   profitConfirmationBasis ProjectCloseProfitConfirmation?  @relation("ProjectCloseDecisionSubmissionProfitBasis", fields: [projectId, profitConfirmationId], references: [projectId, id], onDelete: Restrict, map: "ProjectCloseDecisionSubmission_profit_project_fkey")
@@ -1781,6 +1798,7 @@ model ProjectCloseDecisionSubmission {
   @@index([previousSubmissionId], map: "ProjectCloseDecisionSubmission_previous_idx")
   @@index([profitConfirmationId], map: "ProjectCloseDecisionSubmission_profit_idx")
   @@index([profitStageVersionId], map: "ProjectCloseDecisionSubmission_profit_stage_idx")
+  @@index([projectId, decisionKind, status, revision], map: "ProjectCloseDecisionSubmission_project_kind_status_idx")
 }
 
 model ProjectCloseStageAttestationLink {
@@ -3405,9 +3423,18 @@ model CompanyHistoryExpenseBatch {
   confirmedAt           DateTime?
   confirmedByUserId     String?
   activatedAt           DateTime?
+  status                String    @default("under_review")
+  withdrawnAt           DateTime?
+  withdrawnByUserId     String?
+  withdrawReason        String?
+  abandonedAt           DateTime?
+  abandonedByUserId     String?
+  abandonReason         String?
   createdByUserId       String
   createdAt             DateTime @default(now())
   company               CompanyEntity @relation(fields: [companyEntityId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  withdrawnBy           User?         @relation("CompanyHistoryExpenseBatchWithdrawnBy", fields: [withdrawnByUserId], references: [id], onDelete: Restrict, map: "CompanyHistoryExpenseBatch_withdrawn_by_fkey")
+  abandonedBy           User?         @relation("CompanyHistoryExpenseBatchAbandonedBy", fields: [abandonedByUserId], references: [id], onDelete: Restrict, map: "CompanyHistoryExpenseBatch_abandoned_by_fkey")
   rows                  CompanyHistoryExpenseRow[]
   facts                 CompanyHistoryExpenseFact[]
 
@@ -3415,6 +3442,7 @@ model CompanyHistoryExpenseBatch {
   @@unique([companyEntityId, batchNo], map: "CompanyHistoryExpenseBatch_company_no_key")
   @@unique([id, companyEntityId], map: "CompanyHistoryExpenseBatch_id_company_key")
   @@index([companyEntityId, createdAt])
+  @@index([companyEntityId, status, createdAt], map: "CompanyHistoryExpenseBatch_company_status_idx")
 }
 
 model CompanyHistoryExpenseRow {
@@ -5360,9 +5388,15 @@ model FundMovement {
   createdByUserId            String
   submittedByUserId          String?
   confirmedByUserId          String?
+  lastWithdrawnByUserId      String?
+  abandonedByUserId          String?
   createdAt                  DateTime  @default(now())
   submittedAt                DateTime?
   confirmedAt                DateTime?
+  lastWithdrawnAt            DateTime?
+  withdrawReason             String?
+  abandonedAt                DateTime?
+  abandonReason              String?
   updatedAt                  DateTime  @updatedAt
 
   paymentExecution    PaymentExecution?                       @relation("FundMovementPaymentExecution", fields: [paymentExecutionId], references: [id], onDelete: Restrict)
@@ -5373,6 +5407,8 @@ model FundMovement {
   createdBy           User                                    @relation("FundMovementCreatedBy", fields: [createdByUserId], references: [id], onDelete: Restrict)
   submittedBy         User?                                   @relation("FundMovementSubmittedBy", fields: [submittedByUserId], references: [id], onDelete: Restrict)
   confirmedBy         User?                                   @relation("FundMovementConfirmedBy", fields: [confirmedByUserId], references: [id], onDelete: Restrict)
+  lastWithdrawnBy     User?                                   @relation("FundMovementLastWithdrawnBy", fields: [lastWithdrawnByUserId], references: [id], onDelete: Restrict, map: "FundMovement_last_withdrawn_by_fkey")
+  abandonedBy         User?                                   @relation("FundMovementAbandonedBy", fields: [abandonedByUserId], references: [id], onDelete: Restrict, map: "FundMovement_abandoned_by_fkey")
   profitAuthorization ProjectProfitDistributionAuthorization? @relation(fields: [profitAuthorizationId], references: [id], onDelete: Restrict, map: "FundMovement_profit_authorization_fkey")
   legs                FundMovementLeg[]
   relationshipEntries FundMovementRelationshipEntry[]
