@@ -46,6 +46,8 @@ let abortController: AbortController | null = null;
 
 async function loadSummary() {
   if (props.preloaded !== null && props.preloaded !== undefined) {
+    abortController?.abort();
+    abortController = null;
     summary.value = isRenderableRiskSummary(props.preloaded) ? props.preloaded : null;
     loading.value = false;
     loadFailed.value = false;
@@ -53,13 +55,17 @@ async function loadSummary() {
     return;
   }
   if (!props.businessType || !props.businessId) {
+    abortController?.abort();
+    abortController = null;
     summary.value = null;
+    loading.value = false;
     loadFailed.value = false;
     errorMessage.value = "";
     return;
   }
   abortController?.abort();
-  abortController = new AbortController();
+  const controller = new AbortController();
+  abortController = controller;
   loading.value = true;
   loadFailed.value = false;
   errorMessage.value = "";
@@ -67,16 +73,19 @@ async function loadSummary() {
     const fetched = await fetchApprovalRiskSummary(
       props.businessType,
       props.businessId,
-      abortController.signal
+      controller.signal
     );
+    if (abortController !== controller) return;
     summary.value = isRenderableRiskSummary(fetched) ? fetched : null;
   } catch (error) {
-    if (error instanceof DOMException && error.name === "AbortError") return;
+    if (abortController !== controller || (error instanceof DOMException && error.name === "AbortError")) return;
     summary.value = null;
     loadFailed.value = true;
     errorMessage.value = formatUnknownApiError(error, "审批风控摘要加载失败，请重试");
   } finally {
-    loading.value = false;
+    if (abortController === controller) {
+      loading.value = false;
+    }
   }
 }
 
@@ -213,7 +222,7 @@ function completenessTheme(status: string): "success" | "warning" | "default" {
       class="jg-risk-card__loading"
       role="status"
     >
-      正在核验风控指标与防重雷达…
+      正在核验风控指标与相似单据…
     </div>
 
     <div
@@ -373,7 +382,7 @@ function completenessTheme(status: string): "success" | "warning" | "default" {
       <t-alert
         v-if="hasDuplicateMatches"
         theme="warning"
-        title="重复付款 / 发票防重雷达提醒（仅供人工核对，不阻断正常周期付款）"
+        title="发现相似或可能重复的单据/附件（仅供人工核对，不阻断正常周期付款）"
         class="jg-risk-card__duplicate-alert"
       >
         <template #message>
@@ -388,7 +397,7 @@ function completenessTheme(status: string): "success" | "warning" | "default" {
                 theme="danger"
                 variant="light"
               >
-                同文件指纹
+                完全相同的附件
               </t-tag>
               <JgBusinessRecordLink
                 :new-tab="true"

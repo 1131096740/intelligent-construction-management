@@ -177,7 +177,8 @@ export function formatLedgerRoleLabel(
   return sanitizeLedgerDisplayText(trimmed, fallback);
 }
 
-const RAW_ENGLISH_TECHNICAL_TOKEN = /^[a-z][a-z0-9_.-]*$/u;
+const RAW_ENGLISH_TECHNICAL_TOKEN =
+  /^(?:[a-z][a-z0-9_.-]*|[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+|[a-z][a-z0-9]*(?:[A-Z][A-Za-z0-9_.-]*)+|[A-Z][a-z][a-z0-9]*(?:[A-Z][A-Za-z0-9_.-]*)+|[A-Za-z][A-Za-z0-9]*(?:[_.][A-Za-z0-9]+)+)$/u;
 
 /** 将英文状态/流程枚举转换为通俗中文；未知裸英文技术码统一回落为 fallback */
 export function formatLedgerStatusToken(

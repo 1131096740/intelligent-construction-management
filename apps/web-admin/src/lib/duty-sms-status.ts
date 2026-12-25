@@ -11,7 +11,7 @@ const BASE_STATUS_LABELS: Record<DutySmsStatus["status"], string> = {
   scheduled: DUTY_SMS_DIGEST_SCHEDULED_TEXT,
   failed: "发送失败",
   unknown: "发送结果待确认",
-  accepted: "供应商已受理，送达待确认",
+  accepted: "短信已发出，待对方接收确认",
   cancelled: "已取消"
 };
 

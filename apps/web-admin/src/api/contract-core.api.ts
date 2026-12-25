@@ -51,7 +51,7 @@ async function ensureOk(response: Response, fallback: string): Promise<void> {
     return;
   }
 
-  let message = `${fallback}：${response.status}`;
+  let message = "";
   let code: string | null = null;
   let requestId = extractResponseRequestId(response.headers?.get("x-request-id"));
   try {
@@ -68,7 +68,7 @@ async function ensureOk(response: Response, fallback: string): Promise<void> {
     message = extractApiErrorMessage(data, response.status, fallback, requestId);
   } catch {
     // 响应体非 JSON，沿用兜底文案。
-    message = formatApiErrorMessage(message, response.status, fallback, requestId);
+    message = formatApiErrorMessage("", response.status, fallback, requestId);
   }
 
   throw new CoreFlowApiError(

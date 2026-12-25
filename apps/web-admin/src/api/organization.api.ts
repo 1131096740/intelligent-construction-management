@@ -376,14 +376,14 @@ export class OrganizationApiError extends Error {
 async function ensureOk(response: Response, fallback: string) {
   if (response.ok) return;
 
-  let message = `${fallback}：${response.status}`;
+  let message = "";
   let requestId = extractResponseRequestId(response.headers);
   try {
     const data = await response.clone().json();
     requestId = extractResponseRequestId(response.headers, data);
     message = extractApiErrorMessage(data, response.status, fallback, requestId);
   } catch {
-    message = formatApiErrorMessage(message, response.status, fallback, requestId);
+    message = formatApiErrorMessage("", response.status, fallback, requestId);
   }
   throw new OrganizationApiError(message, response.status);
 }

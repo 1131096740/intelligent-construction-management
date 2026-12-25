@@ -121,22 +121,26 @@ const effectiveReturnTarget = computed<InlineApprovalReturnTarget>(() =>
   showReturnTargetSelector.value ? selectedReturnTarget.value : "applicant"
 );
 
+const rejectFollowsReturnTarget = computed(
+  () => !props.showReturn && effectiveReturnTarget.value === "previous"
+);
+
 const effectiveReturnLabel = computed(() =>
   effectiveReturnTarget.value === "previous" ? props.returnToPreviousLabel : props.returnLabel
 );
 
 const effectiveRejectLabel = computed(() =>
-  effectiveReturnTarget.value === "previous" ? props.returnToPreviousLabel : props.rejectLabel
+  rejectFollowsReturnTarget.value ? props.returnToPreviousLabel : props.rejectLabel
 );
 
 const effectiveRejectConfirmText = computed(() =>
-  effectiveReturnTarget.value === "previous"
-    ? "确认退回上一审批节点重审？上一节点处理人将收到重审待办，单据金额保持锁定。"
+  rejectFollowsReturnTarget.value
+    ? "确认退回上一审批节点重审？上一节点处理人将收到重审待办，单据内容保持锁定。"
     : props.rejectConfirmText
 );
 
 const effectiveRejectConfirmBtn = computed(() =>
-  effectiveReturnTarget.value === "previous" ? "确认退回上一节点" : props.rejectConfirmBtn
+  rejectFollowsReturnTarget.value ? "确认退回上一节点" : props.rejectConfirmBtn
 );
 
 const commentModel = computed<string>({

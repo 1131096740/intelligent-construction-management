@@ -29,6 +29,8 @@ let abortController: AbortController | null = null;
 
 async function loadDiff() {
   if (props.preloaded) {
+    abortController?.abort();
+    abortController = null;
     diff.value = props.preloaded;
     loading.value = false;
     loadFailed.value = false;
@@ -36,32 +38,40 @@ async function loadDiff() {
     return;
   }
   if (!props.contractId) {
+    abortController?.abort();
+    abortController = null;
     diff.value = null;
+    loading.value = false;
     loadFailed.value = false;
     errorMessage.value = "";
     return;
   }
   abortController?.abort();
-  abortController = new AbortController();
+  const controller = new AbortController();
+  abortController = controller;
   loading.value = true;
   loadFailed.value = false;
   errorMessage.value = "";
   try {
-    diff.value = await fetchContractDiff(
+    const fetched = await fetchContractDiff(
       props.contractId,
       {
         targetVersionId: props.targetVersionId,
         baseVersionId: props.baseVersionId
       },
-      abortController.signal
+      controller.signal
     );
+    if (abortController !== controller) return;
+    diff.value = fetched;
   } catch (error) {
-    if (error instanceof DOMException && error.name === "AbortError") return;
+    if (abortController !== controller || (error instanceof DOMException && error.name === "AbortError")) return;
     diff.value = null;
     loadFailed.value = true;
     errorMessage.value = formatUnknownApiError(error, "合同变更对照加载失败，请重试");
   } finally {
-    loading.value = false;
+    if (abortController === controller) {
+      loading.value = false;
+    }
   }
 }
 

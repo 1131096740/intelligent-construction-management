@@ -1,5 +1,9 @@
 import { apiFetch } from "./api-fetch";
-import { extractApiErrorMessage, extractResponseRequestId } from "./error-message";
+import {
+  extractApiErrorMessage,
+  extractResponseRequestId,
+  formatApiErrorMessage
+} from "./error-message";
 
 export interface ContractEndedApplicationRetentionHoldInput {
   reason: string;
@@ -89,13 +93,14 @@ async function postJson<T>(path: string, body: unknown): Promise<T> {
 
 async function ensureOk(response: Response, fallback: string) {
   if (response.ok) return;
-  let message = `${fallback}：${response.status}`;
+  let message = "";
+  const headerRequestId = extractResponseRequestId(response.headers);
   try {
     const data = await response.clone().json();
     const requestId = extractResponseRequestId(response.headers, data);
     message = extractApiErrorMessage(data, response.status, fallback, requestId);
   } catch {
-    // 非 JSON 错误响应保留中文状态码兜底。
+    message = formatApiErrorMessage("", response.status, fallback, headerRequestId);
   }
   throw new Error(message);
 }

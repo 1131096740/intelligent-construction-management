@@ -436,7 +436,7 @@ export interface CreatedExpenseClaim {
 
 async function ensureOk(response: Response): Promise<void> {
   if (response.ok) return;
-  let message = `读取费用与报销工作台失败：${response.status}`;
+  let message = "";
   let requestId = extractResponseRequestId(response.headers?.get("x-request-id"));
   try {
     const data = await response.clone().json();
@@ -449,7 +449,7 @@ async function ensureOk(response: Response): Promise<void> {
     );
   } catch {
     message = formatApiErrorMessage(
-      message,
+      "",
       response.status,
       "读取费用与报销工作台失败",
       requestId

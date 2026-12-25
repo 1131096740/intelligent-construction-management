@@ -315,14 +315,14 @@ async function post<T = Record<string, unknown>>(
 }
 
 async function responseError(response: Response, fallback: string) {
-  let message = `${fallback}：${response.status}`;
+  let message = "";
   let requestId = extractResponseRequestId(response.headers);
   try {
     const payload = await response.clone().json();
     requestId = extractResponseRequestId(response.headers, payload);
     message = extractApiErrorMessage(payload, response.status, fallback, requestId);
   } catch {
-    message = formatApiErrorMessage(message, response.status, fallback, requestId);
+    message = formatApiErrorMessage("", response.status, fallback, requestId);
   }
   return new ProjectCloseProfitApiError(message, response.status);
 }

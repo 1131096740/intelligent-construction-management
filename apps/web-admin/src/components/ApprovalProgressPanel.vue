@@ -101,10 +101,14 @@ const nodePeople = (flow: ApprovalProgress, node: ApprovalProgress["nodes"][numb
   const list = node.pending.length ? node.pending : node.participants;
   return names(list, isActiveFlow(flow) ? "暂无有效人员" : "未分配审批人");
 };
-const time = (value: string) => new Date(value).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false });
+const time = (value: string) => {
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return "—";
+  return parsed.toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false });
+};
 const formatRecordTimestamp = (value: string) => {
   const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return value;
+  if (Number.isNaN(parsed.getTime())) return "—";
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Shanghai",
     year: "numeric",
@@ -122,25 +126,55 @@ const formatRecordTimestamp = (value: string) => {
 const formatRecordAction = (rawAction: string): string => {
   const normalized = rawAction.trim();
   const lower = normalized.toLowerCase();
-  if (lower === "approve" || normalized === "同意" || normalized === "通过" || normalized === "同意通过") {
+  if (lower === "approve" || lower === "approved" || normalized === "同意" || normalized === "通过" || normalized === "同意通过") {
     return "审批通过";
   }
   if (lower === "return_to_previous" || lower === "reject_previous" || normalized.includes("退回上一")) {
     return "退回上一节点";
   }
-  if (lower === "return_to_applicant" || lower === "returned" || normalized === "退回" || normalized === "退回修改") {
+  if (lower === "return_to_applicant" || lower === "returned" || lower === "return" || normalized === "退回" || normalized === "退回修改") {
     return "退回修改";
   }
-  if (lower === "reject" || normalized === "驳回" || normalized === "已驳回") {
+  if (lower === "reject" || lower === "rejected" || normalized === "驳回" || normalized === "已驳回") {
     return "已驳回";
   }
-  if (lower === "withdraw" || normalized === "撤回") {
+  if (lower === "withdraw" || lower === "withdrawn" || normalized === "撤回") {
     return "已撤回";
   }
-  if (lower === "submit" || normalized === "提交" || normalized === "提交申请") {
+  if (lower === "resubmit" || lower === "re_submit" || lower === "resubmitted") {
+    return "重新提交";
+  }
+  if (lower === "submit" || lower === "submitted" || normalized === "提交" || normalized === "提交申请") {
     return "提交申请";
   }
-  return normalized;
+  if (lower === "transfer" || lower === "transfer_approval" || lower === "transferred") {
+    return "转办审批";
+  }
+  if (lower === "delegate" || lower === "delegate_approval" || lower === "delegated") {
+    return "委托代办";
+  }
+  if (lower === "cancel" || lower === "cancelled" || lower === "canceled" || lower === "void" || lower === "voided") {
+    return "已作废";
+  }
+  if (lower === "abandon" || lower === "abandoned") {
+    return "已放弃";
+  }
+  if (lower === "confirm" || lower === "confirmed") {
+    return "已确认";
+  }
+  if (lower === "comment" || lower === "add_comment") {
+    return "补充意见";
+  }
+  if (lower === "close" || lower === "closed" || lower === "complete" || lower === "completed") {
+    return "已完成";
+  }
+  if (lower === "skip" || lower === "skipped" || lower === "auto_approve" || lower === "auto_approved") {
+    return "自动通过";
+  }
+  if (/[\u4e00-\u9fff]/u.test(normalized) && !/[A-Za-z_]/u.test(normalized)) {
+    return normalized;
+  }
+  return "流程处理";
 };
 const isCoreApprovalRecord = (entry: ApprovalHistoryEntryWithDelegation): boolean => {
   const lower = entry.action.trim().toLowerCase();
@@ -149,8 +183,16 @@ const isCoreApprovalRecord = (entry: ApprovalHistoryEntryWithDelegation): boolea
 };
 const coreApprovalRecords = (flow: ApprovalProgress) =>
   (flow.history as ApprovalHistoryEntryWithDelegation[]).filter(isCoreApprovalRecord);
-const minuteDateTime = (value: string) => new Date(value).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", dateStyle: "short", timeStyle: "short", hour12: false });
-const shortTime = (value: string) => new Date(value).toLocaleTimeString("zh-CN", { timeZone: "Asia/Shanghai", hour: "2-digit", minute: "2-digit", hour12: false });
+const minuteDateTime = (value: string) => {
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return "—";
+  return parsed.toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", dateStyle: "short", timeStyle: "short", hour12: false });
+};
+const shortTime = (value: string) => {
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return "—";
+  return parsed.toLocaleTimeString("zh-CN", { timeZone: "Asia/Shanghai", hour: "2-digit", minute: "2-digit", hour12: false });
+};
 
 function parallelResult(flow: ApprovalProgress) {
   if (flow.status === "approved") return "审批已通过";
@@ -591,7 +633,7 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
         <div class="approval-progress__serial-caption">
           <span class="approval-progress__serial-meta">{{ flow.projectName }} · {{ submissionPeopleLabel(flow) }}发起 · {{ time(flow.createdAt) }}</span>
           <span class="approval-progress__serial-current">
-            <strong>当前：{{ flow.currentNodeName }}</strong><template v-if="flow.pendingRecipients.length"> · 等待{{ names(flow.pendingRecipients) }}</template>
+            <strong><template v-if="isActiveFlow(flow)">当前：</template>{{ flow.currentNodeName }}</strong><template v-if="isActiveFlow(flow) && flow.pendingRecipients.length"> · 等待{{ names(flow.pendingRecipients) }}</template>
           </span>
         </div>
       </template>

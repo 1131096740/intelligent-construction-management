@@ -369,7 +369,7 @@ test("合同员从在线起草办理到双方签章归档入台账", async ({ pa
     const sms = page.getByRole("region", { name: "合同待办短信" });
     await expect(sms.getByText("发送失败", { exact: true })).toBeVisible();
     await sms.getByRole("button", { name: "重新发送提醒短信" }).click();
-    await expect(sms.getByText("供应商已受理，送达待确认", { exact: true })).toBeVisible();
+    await expect(sms.getByText("短信已发出，待对方接收确认", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "下载合同审批单 PDF", exact: true }).click();
     await page.getByPlaceholder("说明本次操作原因").fill("核对本轮审批记录");
     await page.getByPlaceholder("用于确认当前操作者身份").fill(password);

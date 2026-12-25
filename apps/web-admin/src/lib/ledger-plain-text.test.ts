@@ -74,6 +74,11 @@ describe("ledger-plain-text", () => {
     expect(formatLedgerStatusToken("vat_general")).toBe("增值税普通发票");
     expect(formatLedgerStatusToken("payment.execution.record", "处理中")).toBe("处理中");
     expect(formatLedgerStatusToken("unknown_raw_status", "处理中")).toBe("处理中");
+    expect(formatLedgerStatusToken("UNKNOWN_RAW_STATUS", "处理中")).toBe("处理中");
+    expect(formatLedgerStatusToken("pendingReviewV2", "处理中")).toBe("处理中");
+    expect(formatLedgerStatusToken("UnknownRawStatus", "处理中")).toBe("处理中");
+    expect(formatLedgerStatusToken("Q235B", "处理中")).toBe("Q235B");
+    expect(formatLedgerStatusToken("M12X50", "处理中")).toBe("M12X50");
     expect(formatLedgerStatusToken("unknown_raw_status")).toBe("—");
     expect(formatLedgerStatusToken(null)).toBe("—");
   });

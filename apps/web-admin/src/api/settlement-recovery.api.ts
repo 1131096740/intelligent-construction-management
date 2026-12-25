@@ -103,14 +103,14 @@ async function request<T>(path: string, init: RequestInit, fallback: string): Pr
     return (text.trim() ? JSON.parse(text) : null) as T;
   }
 
-  let message = `${fallback}：${response.status}`;
+  let message = "";
   let requestId = extractResponseRequestId(response.headers);
   try {
     const body = await response.clone().json();
     requestId = extractResponseRequestId(response.headers, body);
     message = extractApiErrorMessage(body, response.status, fallback, requestId);
   } catch {
-    message = formatApiErrorMessage(message, response.status, fallback, requestId);
+    message = formatApiErrorMessage("", response.status, fallback, requestId);
   }
   throw new Error(message);
 }

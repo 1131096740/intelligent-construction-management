@@ -163,7 +163,7 @@ defineExpose({ commitActiveEdit });
     <t-alert
       v-if="hasStaleDraft"
       theme="warning"
-      title="字段定义已经更新，请确认草稿转换后再继续填写"
+      title="表单内容已调整，请重新核对并保存后再继续填写"
       :close="false"
     />
     <t-alert
