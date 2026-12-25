@@ -107,6 +107,52 @@ describe("other project payment capacity", () => {
     })).toMatchObject({ netPaidCents: 0n, remainingPayableCents: 1000000n, status: "approved_pending_payment" });
   });
 
+  it("returns offset_completed when payable is zero (fully loan-offset or zero-payable claim)", () => {
+    expect(projectClaimPaymentCapacity({
+      payableCents: 0n,
+      fundedCents: 0n,
+      refundedCents: 0n
+    })).toEqual({
+      payableCents: 0n,
+      fundedCents: 0n,
+      refundedCents: 0n,
+      netPaidCents: 0n,
+      remainingPayableCents: 0n,
+      overpaidCents: 0n,
+      status: "offset_completed"
+    });
+
+    // Zero-payable claim after full refund of an erroneous cash execution stays offset_completed (never approved_pending_payment)
+    expect(projectClaimPaymentCapacity({
+      payableCents: 0n,
+      fundedCents: 50000n,
+      refundedCents: 50000n
+    })).toEqual({
+      payableCents: 0n,
+      fundedCents: 50000n,
+      refundedCents: 50000n,
+      netPaidCents: 0n,
+      remainingPayableCents: 0n,
+      overpaidCents: 0n,
+      status: "offset_completed"
+    });
+
+    // Zero-payable claim with residual net overpayment keeps offset_completed (never partially_paid) and surfaces overpaidCents
+    expect(projectClaimPaymentCapacity({
+      payableCents: 0n,
+      fundedCents: 50000n,
+      refundedCents: 20000n
+    })).toEqual({
+      payableCents: 0n,
+      fundedCents: 50000n,
+      refundedCents: 20000n,
+      netPaidCents: 30000n,
+      remainingPayableCents: 0n,
+      overpaidCents: 30000n,
+      status: "offset_completed"
+    });
+  });
+
   it("rejects refunds above the real paid amount", () => {
     expect(() => projectClaimPaymentCapacity({ payableCents: 1000000n, fundedCents: 500000n, refundedCents: 600000n }))
       .toThrow("退款累计不得超过原实付");

@@ -171,6 +171,16 @@ export function computeTemporaryAdvanceBalances(
   };
 }
 
+/**
+ * 根据累计实付额度与三出口核销进度推导暂付款状态。
+ *
+ * 业务不变量：
+ * 仅当已实付累计达到批准额度（paidAmountCents >= approvedCents）且已实付金额已全部核销
+ * （settledCents >= paidAmountCents）时，单据才进入终态 `closed`；
+ * 若处于分次实付中（0 < paidAmountCents < approvedCents），即便已付部分已被 100% 核销
+ * （openBalanceCents === 0），仍须保持 `partially_paid`，以便出纳继续实付剩余已批准额度
+ * （同时 `computeTemporaryAdvanceBalances` 会在 `openBalanceCents === 0` 时解除超期拦截）。
+ */
 export function deriveStatusAfterPaymentOrClosure(row: {
   approvedAmountCents: bigint | null;
   requestedAmountCents: bigint;
