@@ -8,6 +8,7 @@ import {
   defaultPaymentLedgerColumnKeys,
   emptyPaymentLedgerFilters,
   evaluateClientAdvanceWarning,
+  expandPaymentExportColumnKeys,
   filterPaymentLedgerRows,
   formatPaymentDateTime,
   paymentApplicationPreviewColumns,
@@ -50,18 +51,19 @@ describe("payment ledger page configuration", () => {
     ]);
   });
 
-  it("shows approval status, actual payment status, contractName, paymentMatter, counterparty, initiatorName, and createdAt by default without ellipsis truncation", () => {
+  it("uses 6-column elastic dual-track defaults within 1044px while preserving all atomic optional columns and untruncated cells", () => {
     expect(paymentLedgerColumns.map((column) => column.title)).toEqual([
+      "事项与归属",
+      "交易对象",
+      "申请金额（元）",
+      "经办与日期",
+      "状态与待办",
       "付款编号",
       "项目",
       "合同名称",
       "付款事由",
-      "相对方（乙方）",
-      "发起人 / 经办人",
-      "申请金额",
-      "已实付金额",
+      "已实付金额（元）",
       "审批状态",
-      "实付状态",
       "当前待办人",
       "提交时间",
       "我方付款主体（甲方）",
@@ -76,25 +78,43 @@ describe("payment ledger page configuration", () => {
       "操作"
     ]);
     expect(defaultPaymentLedgerColumnKeys).toEqual([
-      "paymentNo",
-      "project",
-      "contractName",
-      "paymentMatter",
+      "matterSummary",
       "counterparty",
-      "initiatorName",
       "requestedAmount",
-      "paidAmountCents",
-      "approvalStatus",
-      "paymentStatus",
-      "pendingOwner",
-      "createdAt"
+      "initiatorName",
+      "paymentStatus"
     ]);
     const defaultDefs = PAYMENT_LEDGER_COLUMN_DEFINITIONS.filter(
       (col) => col.required || col.defaultVisible !== false
     );
     expect(defaultDefs.map((col) => col.key)).toEqual([...defaultPaymentLedgerColumnKeys, "operation"]);
     const defaultTotalWidth = defaultDefs.reduce((sum, col) => sum + Number(col.defaultWidth ?? 0), 0);
-    expect(defaultTotalWidth).toBe(2168);
+    expect(defaultTotalWidth).toBeLessThanOrEqual(1024);
+    expect(defaultTotalWidth).toBeLessThanOrEqual(1044);
+
+    const optionalAtomicKeys = PAYMENT_LEDGER_COLUMN_DEFINITIONS.filter(
+      (col) => !col.required && col.defaultVisible === false
+    ).map((col) => col.key);
+    expect(optionalAtomicKeys).toEqual([
+      "paymentNo",
+      "project",
+      "contractName",
+      "paymentMatter",
+      "paidAmountCents",
+      "approvalStatus",
+      "pendingOwner",
+      "createdAt",
+      "signingParty",
+      "contractRelationshipLabel",
+      "contractNo",
+      "settlementNo",
+      "currentNode",
+      "stalledFor",
+      "returnReason",
+      "nextAction",
+      "updatedAt"
+    ]);
+
     expect(PAYMENT_LEDGER_COLUMN_DEFINITIONS.find((col) => col.key === "paymentMatter")?.cellRole).toBe(
       "summary"
     );
@@ -119,11 +139,54 @@ describe("payment ledger page configuration", () => {
     expect(paid?.align).toBe("right");
     expect(fixedCols.map((col) => col.colKey)).toEqual(["operation"]);
 
+    expect(
+      expandPaymentExportColumnKeys([...defaultPaymentLedgerColumnKeys, "operation"])
+    ).toEqual([
+      "paymentNo",
+      "project",
+      "contractName",
+      "paymentMatter",
+      "counterparty",
+      "requestedAmountYuan",
+      "paidAmountYuan",
+      "initiatorName",
+      "createdAtIso",
+      "paymentStatus",
+      "approvalStatus"
+    ]);
+    expect(
+      expandPaymentExportColumnKeys([
+        "matterSummary",
+        "paymentNo",
+        "requestedAmount",
+        "paidAmountCents",
+        "initiatorName",
+        "createdAt",
+        "paymentStatus",
+        "approvalStatus",
+        "updatedAt",
+        "operation"
+      ])
+    ).toEqual([
+      "paymentNo",
+      "project",
+      "contractName",
+      "paymentMatter",
+      "requestedAmountYuan",
+      "paidAmountYuan",
+      "initiatorName",
+      "createdAtIso",
+      "paymentStatus",
+      "approvalStatus",
+      "updatedAtIso"
+    ]);
+
     expect(DEFAULT_PAYMENT_LEDGER_SORT).toEqual({
       key: "createdAt",
       direction: "desc"
     });
     expect(toPaymentSortQueryParam({ key: "createdAt", direction: "desc" })).toBe("createdAt:desc");
+    expect(toPaymentSortQueryParam({ key: "initiatorName", direction: "asc" })).toBe("createdAt:asc");
     expect(toPaymentSortQueryParam({ key: "updatedAt", direction: "asc" })).toBe("updatedAt:asc");
     expect(toPaymentSortQueryParam({ key: "requestedAmount", direction: "desc" })).toBe(
       "requestedAmountCents:desc"
@@ -148,21 +211,27 @@ describe("payment ledger page configuration", () => {
     expect(formatPaymentDateTime("")).toBe("—");
   });
 
-  it("integrates PaymentListPage with JgLedgerTable + useTablePreferences without fixed 44px td height or manual column popup", () => {
+  it("integrates PaymentListPage with JgLedgerTable + JgRecordSummaryCell + schemaVersion 7 without raw t-tags, duplicate counts, or legacy gray table headers", () => {
     const ledgerSource = readFileSync(new URL("./PaymentListPage.vue", import.meta.url), "utf8");
     expect(ledgerSource).toContain("<JgLedgerTable");
+    expect(ledgerSource).toContain("<JgRecordSummaryCell");
     expect(ledgerSource).toContain("<JgLedgerSummaryCell");
     expect(ledgerSource).toContain("useTablePreferences");
     expect(ledgerSource).toContain('pageId: "payment-ledger"');
-    expect(ledgerSource).toContain("schemaVersion: 6");
+    expect(ledgerSource).toContain("schemaVersion: 7");
+    expect(ledgerSource).toContain('status-variant="dot"');
+    expect(ledgerSource).toContain(':total-content="false"');
+    expect(ledgerSource).toContain("expandPaymentExportColumnKeys");
+    expect(ledgerSource).toContain("@row-click=");
+    expect(ledgerSource).not.toContain("<t-tag");
+    expect(ledgerSource).not.toContain("#toolbar-left");
+    expect(ledgerSource).not.toContain(".payment-ledger-card :deep(.t-table th)");
     expect(ledgerSource).not.toContain(':new-tab="true"');
     expect(ledgerSource).not.toContain("lifecycleSummary.value.formal_ledger -");
     expect(ledgerSource).toContain("@sort-change=");
     expect(ledgerSource).toContain(":foot-data=");
     expect(ledgerSource).toContain('scroll-mode="viewport"');
     expect(ledgerSource).not.toContain(":header-affixed-top=");
-    expect(ledgerSource).toContain('if (key === "createdAt") return "createdAtIso";');
-    expect(ledgerSource).toContain('if (key === "updatedAt") return "updatedAtIso";');
     expect(ledgerSource).not.toContain("<LedgerColumnSettings");
     expect(ledgerSource).not.toContain("恢复默认 8 列");
     expect(ledgerSource).not.toContain("height: var(--jg-layout-table-row-height)");

@@ -194,11 +194,144 @@
           empty-cell-text="—"
           @sort-change="handlePaymentSortChange"
           @reset-preferences="handlePaymentPreferencesReset"
+          @row-click="handlePaymentRowClick"
         >
-          <template #toolbar-left>
-            <span class="payment-toolbar-meta payment-tabular">
-              {{ paymentFooterRangeText }}
-            </span>
+          <template #matterSummary="{ row }">
+            <JgRecordSummaryCell
+              :title="paymentMatterTitle(row)"
+              :eyebrow="row.sourceLabel || undefined"
+              :eyebrow-tone="row.sourceLabel ? 'warning' : 'default'"
+              :code="row.paymentNo"
+              :code-to="row.detailPath || undefined"
+              :code-business-type="row.detailPath ? undefined : 'payment'"
+              :code-record-id="row.detailPath ? undefined : row.id"
+              :code-new-tab="!isIntraDomainPaymentPath(row.detailPath)"
+              :subtitle="row.project || undefined"
+              :secondary-items="paymentMatterSecondaryItems(row)"
+            >
+              <template
+                v-if="row.contractRelationshipLabel"
+                #eyebrow-extra
+              >
+                <span>{{ row.contractRelationshipLabel }}</span>
+              </template>
+              <template
+                v-if="row.paymentPlanId || row.plannedFundAccountLabel"
+                #extra
+              >
+                <span
+                  v-if="row.paymentPlanId"
+                  data-testid="payment-list-plan-tag"
+                >
+                  <JgBusinessRecordLink
+                    :new-tab="false"
+                    business-type="project_fund_plan"
+                    :record-id="row.paymentPlanId"
+                    :label="`来自资金计划：${row.paymentPlanCode || '查看计划'}`"
+                    size="small"
+                    stop-propagation
+                  />
+                </span>
+                <span v-if="row.plannedFundAccountLabel">
+                  原计划拟出款账户（参考）：{{ row.plannedFundAccountLabel }}
+                </span>
+              </template>
+            </JgRecordSummaryCell>
+          </template>
+          <template #counterparty="{ row }">
+            <div class="payment-dual-cell">
+              <span class="payment-dual-cell__primary">{{ row.counterparty || "—" }}</span>
+              <span
+                v-if="row.signingParty && row.signingParty !== '待确定'"
+                class="payment-dual-cell__sub"
+              >
+                付款方 {{ row.signingParty }}
+              </span>
+            </div>
+          </template>
+          <template #requestedAmount="{ row }">
+            <div
+              v-if="row?.__isFoot || !row?.id"
+              class="payment-amount-cell payment-amount-cell--foot"
+            >
+              <span>{{ row?.requestedAmount || "—" }}</span>
+              <span
+                v-if="row?.paidAmountCents"
+                class="payment-amount-cell__sub"
+              >
+                已实付 {{ row.paidAmountCents }}
+              </span>
+            </div>
+            <div
+              v-else
+              class="payment-amount-cell"
+            >
+              <JgAmount
+                :value="normalizeMobileCardAmount(row.requestedAmount)"
+                hide-symbol
+              />
+              <span class="payment-amount-cell__sub">
+                已实付
+                <JgAmount
+                  :cents="row.paidAmountCents"
+                  hide-symbol
+                />
+              </span>
+            </div>
+          </template>
+          <template #requestedAmountFoot="{ row }">
+            <div class="payment-amount-cell payment-amount-cell--foot">
+              <JgAmount
+                v-if="row?.requestedTotalCents !== null && row?.requestedTotalCents !== undefined"
+                :cents="row.requestedTotalCents"
+                hide-symbol
+              />
+              <span v-else>{{ row?.requestedAmount || "—" }}</span>
+              <span
+                v-if="row?.paidTotalCents !== null && row?.paidTotalCents !== undefined"
+                class="payment-amount-cell__sub"
+              >
+                已实付
+                <JgAmount
+                  :cents="row.paidTotalCents"
+                  hide-symbol
+                />
+              </span>
+            </div>
+          </template>
+          <template #initiatorName="{ row }">
+            <div class="payment-dual-cell">
+              <span class="payment-dual-cell__primary payment-dual-cell__nowrap">
+                {{ row.initiatorName || "—" }}
+              </span>
+              <span class="payment-dual-cell__sub payment-dual-cell__nowrap payment-tabular">
+                {{ formatPaymentDateTime(row.createdAt) }}
+              </span>
+            </div>
+          </template>
+          <template #paymentStatus="{ row }">
+            <div class="payment-status-cell">
+              <div class="payment-status-cell__head">
+                <JgStatusTag
+                  variant="dot"
+                  :label="sanitizeLedgerDisplayText(row.paymentStatus, '—')"
+                  :tone="statusTagTheme(row.paymentTone)"
+                />
+                <span
+                  v-if="secondaryApprovalStatusText(row)"
+                  class="payment-status-cell__approval"
+                >
+                  {{ secondaryApprovalStatusText(row) }}
+                </span>
+              </div>
+              <JgPendingHandlerCell
+                v-if="hasPaymentPendingHandler(row)"
+                :names="row.currentHandlerNames"
+                :mode="row.currentHandlerMode"
+                :subtitle="row.currentHandlerSubtitle"
+                :fallback="row.pendingOwner || row.currentNode"
+              />
+            </div>
           </template>
           <template #paymentNo="{ row }">
             <div class="payment-no-cell">
@@ -209,34 +342,13 @@
                 :record-id="row.detailPath ? undefined : row.id"
                 :label="row.paymentNo"
                 mono
+                stop-propagation
               />
-              <t-tag
+              <span
                 v-if="row.sourceLabel"
-                size="small"
-                variant="outline"
-                theme="warning"
+                class="payment-source-eyebrow"
               >
                 {{ row.sourceLabel }}
-              </t-tag>
-              <t-tag
-                v-if="row.paymentPlanId"
-                size="small"
-                variant="light"
-                theme="primary"
-                data-testid="payment-list-plan-tag"
-              >
-                <JgBusinessRecordLink
-                  :new-tab="false"
-                  business-type="project_fund_plan"
-                  :record-id="row.paymentPlanId"
-                  :label="`来自资金计划：${row.paymentPlanCode || '查看计划'}`"
-                />
-              </t-tag>
-              <span
-                v-if="row.plannedFundAccountLabel"
-                class="payment-no-cell__plan-ref"
-              >
-                原计划拟出款账户（参考）：{{ row.plannedFundAccountLabel }}
               </span>
             </div>
           </template>
@@ -246,35 +358,28 @@
           <template #paymentMatter="{ row }">
             <JgLedgerSummaryCell :text="row.paymentMatter" />
           </template>
-          <template #counterparty="{ row }">
-            {{ row.counterparty || "—" }}
-          </template>
-          <template #initiatorName="{ row }">
-            {{ row.initiatorName || "—" }}
-          </template>
-          <template #requestedAmount="{ row }">
-            <span class="jg-money">{{ row.requestedAmount }}</span>
-          </template>
           <template #paidAmountCents="{ row }">
-            <span class="jg-money">{{ formatPaidAmount(row.paidAmountCents) }}</span>
+            <JgAmount
+              :cents="row.paidAmountCents"
+              hide-symbol
+            />
+          </template>
+          <template #paidAmountFoot="{ row }">
+            <div class="payment-amount-cell payment-amount-cell--foot">
+              <JgAmount
+                v-if="row?.paidTotalCents !== null && row?.paidTotalCents !== undefined"
+                :cents="row.paidTotalCents"
+                hide-symbol
+              />
+              <span v-else>{{ row?.paidAmountCents || "—" }}</span>
+            </div>
           </template>
           <template #approvalStatus="{ row }">
-            <t-tag
-              size="small"
-              :theme="statusTagTheme(row.approvalTone)"
-              variant="light"
-            >
-              {{ row.approvalStatus }}
-            </t-tag>
-          </template>
-          <template #paymentStatus="{ row }">
-            <t-tag
-              size="small"
-              :theme="statusTagTheme(row.paymentTone)"
-              variant="light"
-            >
-              {{ sanitizeLedgerDisplayText(row.paymentStatus, "—") }}
-            </t-tag>
+            <JgStatusTag
+              variant="dot"
+              :label="sanitizeLedgerDisplayText(row.approvalStatus, '—')"
+              :tone="statusTagTheme(row.approvalTone)"
+            />
           </template>
           <template #pendingOwner="{ row }">
             <JgPendingHandlerCell
@@ -306,6 +411,7 @@
               :disabled="ledgerLoading"
               :data-payment-detail-id="row.id"
               :label="row.detailPath ? '查看原单' : '查看详情'"
+              stop-propagation
             />
           </template>
         </JgLedgerTable>
@@ -332,23 +438,24 @@
             :subtitle="mobilePaymentSubtitle(row)"
             :status-label="sanitizeLedgerDisplayText(row.paymentStatus, '—')"
             :status-tone="statusTagTheme(row.paymentTone)"
+            status-variant="dot"
             :facts="mobilePaymentFacts(row)"
             :aria-label="row.paymentNo"
           >
             <template #tags>
               <JgStatusTag
-                :label="row.approvalStatus"
+                v-if="secondaryApprovalStatusText(row)"
+                variant="dot"
+                :label="secondaryApprovalStatusText(row)"
                 :tone="statusTagTheme(row.approvalTone)"
                 size="small"
               />
-              <t-tag
+              <span
                 v-if="row.sourceLabel"
-                size="small"
-                variant="outline"
-                theme="warning"
+                class="payment-source-eyebrow"
               >
                 {{ row.sourceLabel }}
-              </t-tag>
+              </span>
             </template>
             <template #amount>
               <div class="payment-mobile-amounts">
@@ -391,7 +498,7 @@
             </template>
             <template #actions>
               <JgBusinessRecordLink
-                :new-tab="!isIntraDomainPaymentPath(row.detailPath)"
+                :new-tab="false"
                 :to="row.detailPath"
                 :business-type="row.detailPath ? undefined : 'payment'"
                 :record-id="row.detailPath ? undefined : row.id"
@@ -429,6 +536,7 @@
             :current="lifecycleMeta.page"
             :page-size="lifecycleMeta.pageSize"
             :total="lifecycleMeta.total"
+            :total-content="false"
             :show-page-size="false"
             @current-change="changeLifecyclePage"
           />
@@ -500,6 +608,8 @@ import {
 } from "../../lib/ledger-totals";
 import { sanitizeLedgerDisplayText } from "../../lib/ledger-plain-text";
 import JgPendingHandlerCell from "../../components/JgPendingHandlerCell.vue";
+import JgRecordSummaryCell from "../../components/JgRecordSummaryCell.vue";
+import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import { useUrlQuerySync } from "../../lib/url-query-sync";
 import {
   downloadPaymentLedgerExport,
@@ -541,6 +651,7 @@ import {
   DEFAULT_PAYMENT_LEDGER_SORT,
   PAYMENT_LEDGER_COLUMN_DEFINITIONS,
   emptyPaymentLedgerFilters,
+  expandPaymentExportColumnKeys,
   formatPaymentDateTime,
   normalizePaymentStatusQuery,
   paymentLedgerFilterOptions,
@@ -632,7 +743,7 @@ function routeLifecycleView(value: unknown): DraftLedgerView {
 const activeView = ref<DraftLedgerView>(routeLifecycleView(route.query.view));
 const paymentTablePrefs = useTablePreferences<PaymentLedgerRow>({
   pageId: "payment-ledger",
-  schemaVersion: 6,
+  schemaVersion: 7,
   userId: () => auth.user?.id,
   columns: PAYMENT_LEDGER_COLUMN_DEFINITIONS,
   defaultSort: DEFAULT_PAYMENT_LEDGER_SORT
@@ -701,12 +812,15 @@ const paymentPageFootData = computed(() => {
   const paid = sumCentsValues(
     filteredPaymentLedgerRows.value.map((row) => row.paidAmountCents)
   );
-  const firstColKey = String(paymentTablePrefs.resolvedColumns.value[0]?.colKey ?? "paymentNo");
+  const firstColKey = String(paymentTablePrefs.resolvedColumns.value[0]?.colKey ?? "matterSummary");
   return [
     {
+      __isFoot: true,
       [firstColKey]: `本页合计（${filteredPaymentLedgerRows.value.length} 笔）`,
-      requestedAmount: requested.count > 0 ? formatCentsBigIntYuan(requested.totalCents) : "—",
-      paidAmountCents: paid.count > 0 ? formatCentsBigIntYuan(paid.totalCents) : "—"
+      requestedAmount: requested.count > 0 ? formatCentsBigIntYuan(requested.totalCents, "") : "—",
+      paidAmountCents: paid.count > 0 ? formatCentsBigIntYuan(paid.totalCents, "") : "—",
+      requestedTotalCents: requested.count > 0 ? requested.totalCents.toString() : null,
+      paidTotalCents: paid.count > 0 ? paid.totalCents.toString() : null
     }
   ];
 });
@@ -752,17 +866,8 @@ const exportColumns = computed(() => serverExportColumns.value.map((column) => (
   label: column.header,
   required: column.required
 })));
-function exportColumnKey(key: string) {
-  if (key === "requestedAmount") return "requestedAmountYuan";
-  if (key === "paidAmountCents") return "paidAmountYuan";
-  if (key === "createdAt") return "createdAtIso";
-  if (key === "updatedAt") return "updatedAtIso";
-  return key;
-}
 const visibleExportColumnKeys = computed(() =>
-  paymentTablePrefs.visibleColumnKeys.value
-    .filter((key) => key !== "operation")
-    .map(exportColumnKey)
+  expandPaymentExportColumnKeys(paymentTablePrefs.visibleColumnKeys.value)
 );
 const paymentTabs = computed<JgLedgerCardTab[]>(() => [
   { value: "formal_ledger", label: "正式台账", count: lifecycleSummary.value.formal_ledger },
@@ -984,8 +1089,67 @@ function isIntraDomainPaymentPath(detailPath?: string): boolean {
   return !detailPath || detailPath.startsWith("/付款管理");
 }
 
-function formatPaidAmount(amountCents: string | undefined) {
-  return formatCentsDisplay(amountCents);
+function paymentMatterTitle(row: PaymentLedgerRow & PaymentLifecycleLedgerRow): string {
+  const matter = row.paymentMatter?.trim();
+  if (matter && matter !== "—" && matter !== "-") return matter;
+  const contract = row.contractName?.trim();
+  if (contract && contract !== "—" && contract !== "-") return contract;
+  return row.paymentNo || "—";
+}
+
+function paymentMatterSecondaryItems(row: PaymentLedgerRow & PaymentLifecycleLedgerRow): string[] {
+  const matter = row.paymentMatter?.trim();
+  const hasMatter = Boolean(matter && matter !== "—" && matter !== "-");
+  const contract = row.contractName?.trim();
+  if (hasMatter && contract && contract !== "—" && contract !== "-") {
+    return [contract];
+  }
+  return [];
+}
+
+function secondaryApprovalStatusText(row: PaymentLedgerRow & PaymentLifecycleLedgerRow): string {
+  const approval = sanitizeLedgerDisplayText(row.approvalStatus, "");
+  const payment = sanitizeLedgerDisplayText(row.paymentStatus, "");
+  if (!approval || approval === "—" || approval === payment) return "";
+  return approval;
+}
+
+function hasPaymentPendingHandler(row: PaymentLedgerRow & PaymentLifecycleLedgerRow): boolean {
+  if ((row.currentHandlerNames ?? []).some((name) => Boolean(name && name.trim()))) {
+    return true;
+  }
+  const owner = sanitizeLedgerDisplayText(row.pendingOwner, "");
+  return Boolean(owner && owner !== "-" && owner !== "—");
+}
+
+function handlePaymentRowClick(context: unknown) {
+  if (ledgerLoading.value || !context || typeof context !== "object") return;
+  const { e, row } = context as {
+    e?: MouseEvent;
+    row?: (PaymentLedgerRow & PaymentLifecycleLedgerRow & { __isFoot?: boolean }) | null;
+  };
+  if (!row || !row.id || row.__isFoot) return;
+  if (e) {
+    if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    const selection = typeof window !== "undefined" ? window.getSelection?.() : null;
+    if (selection && String(selection).trim()) return;
+    const target = e.target as HTMLElement | null;
+    if (
+      target &&
+      typeof target.closest === "function" &&
+      target.closest(
+        "a, button, input, select, textarea, label, [role='button'], [role='link'], .jg-business-link, .t-link, .t-button"
+      )
+    ) {
+      return;
+    }
+  }
+  const targetLocation = row.detailPath || `/付款管理/${encodeURIComponent(row.id)}`;
+  if (!isIntraDomainPaymentPath(row.detailPath)) {
+    openRouteInNewTab(router, targetLocation);
+    return;
+  }
+  void router.push(targetLocation);
 }
 
 function ledgerQueryParams(filters: PaymentLedgerFilters) {
@@ -1163,57 +1327,94 @@ onMounted(async () => {
   color: var(--jg-color-text-primary);
 }
 
-.filter-field {
-  display: grid;
+.payment-ledger-card :deep(.t-table tbody > tr) { cursor: pointer; }
+
+.payment-dual-cell,
+.payment-status-cell,
+.payment-amount-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
   gap: var(--jg-space-xs);
-  min-width: 150px;
+  min-width: 0;
 }
 
-.filter-field--keyword {
-  min-width: 240px;
-  flex: 0 1 var(--jg-layout-filter-keyword-width);
-  max-width: 320px;
+.payment-amount-cell {
+  align-items: flex-end;
+  text-align: right;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
-.filter-field > span {
+.payment-dual-cell__primary {
+  color: var(--jg-color-text-primary);
+  font-size: var(--jg-font-size-body);
+  line-height: var(--jg-line-height-compact);
+  overflow-wrap: anywhere;
+}
+
+.payment-dual-cell__sub,
+.payment-amount-cell__sub,
+.payment-status-cell__approval,
+.payment-status-cell :deep(.jg-pending-handler-cell__primary) {
   color: var(--jg-color-text-tertiary);
   font-size: var(--jg-font-size-meta);
-  font-weight: var(--jg-font-weight-semibold);
+  line-height: var(--jg-line-height-body);
+  overflow-wrap: anywhere;
 }
 
-.column-settings {
-  display: flex;
+.payment-dual-cell__nowrap { white-space: nowrap; }
+
+.payment-amount-cell__sub {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--jg-space-xs);
+  font-weight: var(--jg-font-weight-regular);
+  white-space: nowrap;
+}
+
+.payment-status-cell__head,
+.payment-no-cell {
+  display: inline-flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: var(--jg-space-sm) var(--jg-space-lg);
-  padding: var(--jg-space-md) var(--jg-space-lg);
-  border: var(--jg-border-width-base) solid var(--jg-color-border);
-  border-radius: var(--jg-radius-panel);
-  background: var(--jg-color-bg-surface);
+  align-items: baseline;
+  gap: var(--jg-space-xs);
 }
 
-.payment-rules {
+.payment-source-eyebrow {
+  color: var(--jg-status-warning-ink);
+  font-size: var(--jg-font-size-meta);
+  font-weight: var(--jg-font-weight-medium);
+  line-height: var(--jg-line-height-body);
+}
+
+.payment-rules,
+.payment-footer-bar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--jg-space-sm) var(--jg-space-md);
+}
+
+.payment-rules {
   padding: var(--jg-space-sm) 0;
   border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
 }
 
-.payment-rules > div {
+.payment-rules > div,
+.payment-footer-bar__meta {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--jg-space-sm);
   align-items: baseline;
+  gap: var(--jg-space-sm);
 }
 
-.payment-rules strong {
-  font-size: var(--jg-font-size-body);
-}
+.payment-rules strong { font-size: var(--jg-font-size-body); }
 
 .payment-rules span,
-.payment-rules li {
+.payment-rules li,
+.payment-footer-bar__meta,
+.payment-mobile-amounts__label,
+.payment-mobile-plan-ref {
   color: var(--jg-color-text-tertiary);
   font-size: var(--jg-font-size-meta);
 }
@@ -1227,100 +1428,14 @@ onMounted(async () => {
   padding: var(--jg-space-xs) 0 0 var(--jg-space-lg);
 }
 
-.column-settings strong {
-  font-size: var(--jg-font-size-body);
-}
-
-.ledger-section {
-  min-width: 0;
-  overflow: hidden;
-  border: var(--jg-border-width-base) solid var(--jg-color-border);
-  border-radius: var(--jg-radius-panel);
-  background: var(--jg-color-bg-surface);
-}
-
-.ledger-heading {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: var(--jg-space-sm) var(--jg-space-lg);
-  padding: var(--jg-space-lg);
-  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
-}
-
-.ledger-heading h2,
-.ledger-heading p,
-.ledger-footer p {
-  margin: 0;
-}
-
-.ledger-heading h2 {
-  font-size: var(--jg-font-size-section-title);
-  line-height: var(--jg-line-height-title);
-}
-
-.ledger-heading > span {
-  color: var(--jg-color-text-secondary);
-  font-size: var(--jg-font-size-meta);
-}
-
-.ledger-footer {
-  color: var(--jg-color-text-tertiary);
-  font-size: var(--jg-font-size-meta);
-}
-
-.ledger-error {
-  margin: var(--jg-space-md) var(--jg-space-lg);
-}
-
-.ledger-section :deep(.t-empty) {
-  padding: var(--jg-space-xxl);
-}
-
 .ledger-export-error {
   margin: var(--jg-space-md) var(--jg-space-lg) 0;
   color: var(--jg-color-danger);
   font-size: var(--jg-font-size-meta);
 }
 
-.ledger-footer {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--jg-space-sm) var(--jg-space-md);
-  padding: var(--jg-space-md) var(--jg-space-lg);
-  border-top: var(--jg-border-width-base) solid var(--jg-color-border);
-  background: var(--jg-color-bg-muted);
-}
-
-.ledger-footer span {
-  flex: 0 0 auto;
-  color: var(--jg-color-text-secondary);
-  font-weight: var(--jg-font-weight-semibold);
-}
-
-:deep(.t-button:focus-visible),
-:deep(.t-link:focus-visible),
-:deep(.t-input:focus-within),
-:deep(.t-select:focus-within),
-:deep(.t-checkbox:focus-within) {
-  outline: var(--jg-border-width-accent) solid var(--jg-color-focus-outline);
-  outline-offset: var(--jg-space-xs);
-}
-
-.mobile-sort {
-  display: none;
-}
-
-.applied-filters {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--jg-space-sm);
-}
-
-.ledger-summary {
-  margin: var(--jg-space-md) var(--jg-space-lg);
-}
+.mobile-sort { display: none; }
+.ledger-summary { margin: var(--jg-space-md) var(--jg-space-lg); }
 
 .payment-mobile-list {
   display: grid;
@@ -1333,166 +1448,29 @@ onMounted(async () => {
   gap: var(--jg-space-md);
 }
 
-.payment-mobile-amounts__label {
-  display: block;
-  color: var(--jg-color-text-tertiary);
-  font-size: var(--jg-font-size-meta);
-}
+.payment-mobile-amounts__label,
+.payment-mobile-amounts__value { display: block; }
 
 .payment-mobile-amounts__value {
-  display: block;
   color: var(--jg-color-text-primary);
-  font-size: var(--jg-font-size-section-title);
-  font-weight: var(--jg-font-weight-bold);
-  font-variant-numeric: tabular-nums;
-}
-
-.payment-mobile-plan-ref {
-  display: grid;
-  gap: var(--jg-space-xs);
-  color: var(--jg-color-text-tertiary);
-  font-size: var(--jg-font-size-meta);
-}
-
-.payment-record {
-  display: grid;
-  min-width: 0;
-  gap: var(--jg-space-xs);
-  padding: var(--jg-space-md) var(--jg-space-lg);
-  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
-}
-
-.payment-record__summary,
-.payment-record__actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: var(--jg-space-sm) var(--jg-space-md);
-}
-
-.payment-record__summary > div {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.payment-record__summary span {
-  display: block;
-  color: var(--jg-color-text-secondary);
-  font-size: var(--jg-font-size-meta);
-}
-
-.payment-record__amounts {
-  display: grid;
-  flex-shrink: 0;
-  gap: var(--jg-space-xs);
-  margin: 0;
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-
-.payment-record__amounts dt {
-  color: var(--jg-color-text-secondary);
-  font-size: var(--jg-font-size-meta);
-}
-
-.payment-record__amounts dd {
-  margin: 0;
+  font-size: var(--jg-font-size-summary-value);
   font-weight: var(--jg-font-weight-semibold);
-}
-
-.payment-record__actions {
-  align-items: center;
-}
-
-.payment-record__actions .t-button {
-  flex-shrink: 0;
-}
-
-.payment-record__statuses {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--jg-space-xs);
-}
-
-.sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border: 0;
-}
-
-.payment-ledger-card__head {
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: var(--jg-space-sm) var(--jg-space-md);
-}
-
-.payment-ledger-tabs {
-  min-width: 0;
-}
-
-.payment-ledger-tabs :deep(.t-tabs__header) {
-  background: transparent;
-}
-
-.payment-ledger-tabs :deep(.t-tabs__nav-container::after) {
-  display: none;
-}
-
-.payment-ledger-card__count {
-  color: var(--jg-color-text-tertiary);
-  font-size: var(--jg-font-size-meta);
   font-variant-numeric: tabular-nums;
 }
 
-.payment-ledger-banner {
-  padding: var(--jg-space-sm) var(--jg-space-md);
-  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
-}
-
-.payment-ledger-card :deep(.t-table th) {
-  background: var(--jg-color-bg-muted);
-  color: var(--jg-color-text-secondary);
-  font-size: var(--jg-font-size-meta);
-  font-weight: var(--jg-font-weight-semibold);
-}
-
-.payment-ledger-card :deep(.t-table td) {
-  font-size: var(--jg-font-size-body);
-}
-
-.payment-toolbar-meta {
-  color: var(--jg-color-text-secondary);
-  font-size: var(--jg-font-size-meta);
-}
-
-.payment-tabular {
-  font-variant-numeric: tabular-nums;
-}
-
-.payment-filter-select {
-  min-width: 150px;
-}
-
-.payment-filter-select--project {
-  flex: 0 1 196px;
-}
-
-.payment-filter-select--status {
-  flex: 0 1 164px;
-}
-
+.payment-mobile-plan-ref,
 .payment-advanced-field {
   display: grid;
   gap: var(--jg-space-xs);
-  min-width: 170px;
 }
+
+.payment-tabular,
+.payment-footer-bar__meta { font-variant-numeric: tabular-nums; }
+
+.payment-filter-select { min-width: 150px; }
+.payment-filter-select--project { flex: 0 1 196px; }
+.payment-filter-select--status { flex: 0 1 164px; }
+.payment-advanced-field { min-width: 170px; }
 
 .payment-advanced-field__label {
   color: var(--jg-color-text-secondary);
@@ -1501,68 +1479,14 @@ onMounted(async () => {
 }
 
 .payment-footer-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
   justify-content: space-between;
-  gap: var(--jg-space-sm) var(--jg-space-md);
   width: 100%;
 }
 
-.payment-footer-bar__meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--jg-space-sm);
-  color: var(--jg-color-text-tertiary);
-  font-size: var(--jg-font-size-meta);
-  font-variant-numeric: tabular-nums;
-}
-
-.payment-footer-bar__scope {
-  margin: 0;
-}
-
-.payment-no-cell {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--jg-space-xs);
-}
-
-.payment-no-cell__plan-ref {
-  flex-basis: 100%;
-  color: var(--jg-color-text-tertiary);
-  font-size: var(--jg-font-size-meta);
-}
-
-@media (max-width: 1023px) {
-  .filter-field,
-  .filter-field--keyword {
-    min-width: 0;
-    flex: 1 1 var(--jg-layout-form-field-min-width-compact);
-    max-width: 100%;
-  }
-}
+.payment-footer-bar__scope { margin: 0; }
 
 @media (max-width: 767px) {
-  .payment-ledger-card__count {
-    display: none;
-  }
-  .payment-ledger-card :deep(.t-tabs__nav-item) {
-    padding-inline: var(--jg-space-xs);
-    font-size: var(--jg-font-size-meta);
-  }
-  .payment-ledger-card :deep(.t-tabs__nav-wrap.t-is-scrollable .t-tabs__nav-scroll) {
-    margin-inline: var(--jg-space-xl);
-  }
-  .mobile-sort.jg-mobile-record-list {
-    display: grid;
-  }
-  .filter-field,
-  .filter-field--keyword {
-    min-width: 0;
-  }
+  .mobile-sort.jg-mobile-record-list { display: grid; }
   .payment-filter-select,
   .payment-filter-select--project,
   .payment-filter-select--status,

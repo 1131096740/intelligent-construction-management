@@ -347,12 +347,25 @@ describe("PaymentListPage & RegisteredPaymentExecutionPanel table refactor", () 
     });
   });
 
-  it("renders PaymentListPage with default key decision columns, zero ellipsis, and forwards header sort changes", async () => {
-    const { html, captured } = await renderComponent(PaymentListPage);
+  it("renders PaymentListPage with 6 elastic dual-track columns, zero ellipsis, footer totals, row-click navigation, and header sort forwarding", async () => {
+    const { html, captured, router } = await renderComponent(PaymentListPage);
+    const plainText = html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
 
+    expect(html).toContain("支付第 2 期主体钢筋进度款，附验收单与发票清单");
+    expect(html).toContain("FK-2026-001");
+    expect(html).toContain("西山区示范项目");
     expect(html).toContain("主体结构钢筋采购合同");
     expect(html).toContain("云南钢材供应有限公司");
-    expect(html).toContain("¥50,000.00");
+    expect(html).toContain("付款方 建工总公司");
+    expect(plainText).toContain("120,000.00");
+    expect(plainText).toContain("已实付");
+    expect(plainText).toContain("50,000.00");
+    expect(html).toContain("王经办");
+    expect(html).toContain("2026-12-10 10:00");
+    expect(html).toContain("jg-status-tag--dot");
+    expect(html).toContain("部分付款");
+    expect(html).toContain("已批待付");
+    expect(html).toContain("出纳");
 
     expect(mocks.fetchPaymentLifecycleLedger).toHaveBeenCalledWith(
       "formal_ledger",
@@ -366,19 +379,24 @@ describe("PaymentListPage & RegisteredPaymentExecutionPanel table refactor", () 
     const columns = (tableCall!.attrs.columns as Array<{ colKey: string; ellipsis?: unknown }>) ?? [];
     expect(columns.every((col) => col.ellipsis === false)).toBe(true);
     expect(columns.map((col) => col.colKey)).toEqual([
-      "paymentNo",
-      "project",
-      "contractName",
-      "paymentMatter",
+      "matterSummary",
       "counterparty",
-      "initiatorName",
       "requestedAmount",
-      "paidAmountCents",
-      "approvalStatus",
+      "initiatorName",
       "paymentStatus",
-      "pendingOwner",
-      "createdAt",
       "operation"
+    ]);
+
+    const footData = (tableCall!.attrs["foot-data"] ?? tableCall!.attrs.footData) as
+      | Array<Record<string, unknown>>
+      | undefined;
+    expect(footData).toEqual([
+      expect.objectContaining({
+        __isFoot: true,
+        matterSummary: "本页合计（1 笔）",
+        requestedAmount: "120,000.00",
+        paidAmountCents: "50,000.00"
+      })
     ]);
 
     const onSortChange = tableCall!.attrs.onSortChange as (sort: {
@@ -393,6 +411,15 @@ describe("PaymentListPage & RegisteredPaymentExecutionPanel table refactor", () 
       1,
       20,
       expect.objectContaining({ sort: "createdAt:asc" })
+    );
+
+    onSortChange({ sortBy: "initiatorName", descending: true });
+    await flushPromises();
+    expect(mocks.fetchPaymentLifecycleLedger).toHaveBeenLastCalledWith(
+      "formal_ledger",
+      1,
+      20,
+      expect.objectContaining({ sort: "createdAt:desc" })
     );
 
     onSortChange({ sortBy: "requestedAmount", descending: false });
@@ -422,6 +449,22 @@ describe("PaymentListPage & RegisteredPaymentExecutionPanel table refactor", () 
       20,
       expect.objectContaining({ sort: "createdAt:desc" })
     );
+
+    // Row click opens payment detail while ignoring clicks inside interactive links/buttons
+    const pushSpy = vi.spyOn(router, "push");
+    const onRowClick = tableCall!.attrs.onRowClick as ((ctx: unknown) => void) | undefined;
+    expect(onRowClick).toBeDefined();
+    onRowClick?.({
+      row: { id: "pay-1" },
+      e: { target: { closest: () => ({}) } }
+    });
+    expect(pushSpy).not.toHaveBeenCalled();
+
+    onRowClick?.({
+      row: { id: "pay-1" },
+      e: { target: { closest: () => null } }
+    });
+    expect(pushSpy).toHaveBeenCalledWith("/付款管理/pay-1");
   });
 
   it("renders RegisteredPaymentExecutionPanel with projectName, payeeName, paymentMatter, and direct JgBusinessRecordLink to payment details", async () => {

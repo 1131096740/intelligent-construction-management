@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { createSSRApp, defineComponent, h } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { createMemoryHistory, createRouter } from "vue-router";
@@ -154,5 +155,33 @@ describe("JgMobileRecordCard", () => {
     expect(html).toContain("jg-mobile-record-card__footer-lead");
     expect(html).toContain("当前待办人：财务主管");
     expect(html).toContain("办理");
+  });
+
+  it("supports V2 flat bottom-hairline amount strip and statusVariant='dot' while preserving default light variant", async () => {
+    const defaultHtml = await renderCard({
+      title: "默认轻量胶囊兼容",
+      statusLabel: "审批中",
+      statusTone: "primary"
+    });
+    expect(defaultHtml).toContain("jg-status-tag--light");
+
+    const dotHtml = await renderCard({
+      title: "样板间圆点状态卡片",
+      statusLabel: "部分付款",
+      statusTone: "warning",
+      statusVariant: "dot",
+      amount: "88000.00",
+      amountLabel: "申请金额"
+    });
+    expect(dotHtml).toContain('data-variant="dot"');
+    expect(dotHtml).toContain("jg-status-tag--dot");
+    expect(dotHtml).toContain("jg-status-tag--warning");
+    expect(dotHtml).not.toContain('data-stub="TTag"');
+
+    const source = readFileSync(new URL("./JgMobileRecordCard.vue", import.meta.url), "utf8");
+    const amountBoxBlock = source.match(/\.jg-mobile-record-card__amount-box\s*\{[^}]*\}/)?.[0] ?? "";
+    expect(amountBoxBlock).toContain("border-bottom: var(--jg-border-width-base) solid var(--jg-color-border-subtle);");
+    expect(amountBoxBlock).not.toContain("background: var(--jg-color-bg-muted)");
+    expect(amountBoxBlock).not.toContain("border-radius:");
   });
 });
