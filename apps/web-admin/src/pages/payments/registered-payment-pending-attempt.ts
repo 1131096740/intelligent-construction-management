@@ -3,6 +3,12 @@ import type {
   RegisteredPaymentCommand,
   RegisteredProjectAdvanceConfirmation
 } from "../../api/registered-payment-execution.api";
+import {
+  readVersionedStorageEnvelope,
+  safeJsonParse,
+  safeStorageRead,
+  safeStorageRemove
+} from "../../lib/local-recovery-storage";
 
 export type PendingOutboundLoanOffsetCommand = Omit<PaymentExecutionOutboundLoanOffsetInput, "confirmationPassword">;
 export type PendingPaymentCommand = Omit<RegisteredPaymentCommand, "confirmationPassword" | "outboundLoanOffset"> & {
@@ -148,60 +154,83 @@ export function clearPreparedPaymentAttempt(attempt:PendingPaymentAttempt,storag
  return discardPreparedPaymentAttempt(attempt,storage).cleared;
 }
 export function inspectPendingPaymentStorage(userId:string,storage:StorageAccess):"missing"|"present"|"unavailable" {
- try { return storage().getItem(storageKey(userId))===null ? "missing" : "present"; }
- catch { return "unavailable"; }
+ try {
+  const result = safeStorageRead(storage(), storageKey(userId));
+  if (!result.ok) return "unavailable";
+  return result.value === null ? "missing" : "present";
+ } catch { return "unavailable"; }
 }
 export function clearPendingPaymentAttemptIfSameKey(attempt:PendingPaymentAttempt|null,storage:StorageAccess,previousNotice:string):string {
  if (!attempt) return previousNotice;
+ const fallback = "本次结果已由服务器确认，浏览器恢复信息暂未清除；再次进入仍会查询原请求，不会自动重新登记。";
  try {
   const target = storage();
-  const saved = target.getItem(storageKey(attempt.userId));
-  if (saved && (JSON.parse(saved) as PendingPaymentAttempt).command?.idempotencyKey === attempt.command.idempotencyKey) target.removeItem(storageKey(attempt.userId));
+  const key = storageKey(attempt.userId);
+  const read = safeStorageRead(target, key);
+  if (!read.ok) return fallback;
+  if (read.value) {
+   const parsed = safeJsonParse<PendingPaymentAttempt>(read.value);
+   if (!parsed.ok) return fallback;
+   if (parsed.value.command?.idempotencyKey === attempt.command.idempotencyKey) {
+    if (!safeStorageRemove(target, key)) return fallback;
+   }
+  }
   return "";
- } catch { return "本次结果已由服务器确认，浏览器恢复信息暂未清除；再次进入仍会查询原请求，不会自动重新登记。"; }
+ } catch { return fallback; }
 }
 export function readPendingPaymentAttempt(userId:string,storage:StorageAccess):PendingAttemptRead {
- let saved:string|null;
- try { saved = storage().getItem(storageKey(userId)); }
+ let target: ReturnType<StorageAccess>;
+ try { target = storage(); }
  catch { return {kind:"unreadable",notice:"浏览器暂时无法读取恢复信息，请恢复浏览器存储后重新检查，再办理付款。",blocksNewAttempt:true}; }
- if (saved === null) return {kind:"missing"};
- try {
-  const pointer = JSON.parse(saved) as PendingPaymentAttempt;
-  const command = pointer.command;
-  const phase = pointer.phase === undefined ? "sending" : pointer.phase;
-  if (phase !== "prepared" && phase !== "sending") throw new Error("Invalid transport phase");
-  const baseFields = ["idempotencyKey","expectedPaymentUpdatedAt","amountCents","paidAt"] as const;
-  const offset = command.outboundLoanOffset;
-  if (offset !== undefined) {
-   if (!offset || typeof offset.counterpartyKey !== "string" || typeof offset.offsetNote !== "string") throw new Error("Invalid outboundLoanOffset");
-   if (offset.offsetAmountYuan !== undefined && typeof offset.offsetAmountYuan !== "string") throw new Error("Invalid offsetAmountYuan");
-   if (offset.offsetAmountCents !== undefined && typeof offset.offsetAmountCents !== "string") throw new Error("Invalid offsetAmountCents");
-   if (offset.crossPartyBasis !== undefined && typeof offset.crossPartyBasis !== "string") throw new Error("Invalid crossPartyBasis");
-   if (offset.crossPartyEvidenceFileId !== undefined && typeof offset.crossPartyEvidenceFileId !== "string") throw new Error("Invalid crossPartyEvidenceFileId");
+ const result = readVersionedStorageEnvelope<PendingPaymentAttempt>(target, storageKey(userId), {
+  versionField: "version",
+  schemaVersion: 1,
+  expectedScope: { userId },
+  validate: (rawPointer) => {
+   const pointer = rawPointer as unknown as PendingPaymentAttempt;
+   const command = pointer.command;
+   const phase = pointer.phase === undefined ? "sending" : pointer.phase;
+   if (phase !== "prepared" && phase !== "sending") return null;
+   const baseFields = ["idempotencyKey","expectedPaymentUpdatedAt","amountCents","paidAt"] as const;
+   if (!command) return null;
+   const offset = command.outboundLoanOffset;
+   if (offset !== undefined) {
+    if (!offset || typeof offset.counterpartyKey !== "string" || typeof offset.offsetNote !== "string") return null;
+    if (offset.offsetAmountYuan !== undefined && typeof offset.offsetAmountYuan !== "string") return null;
+    if (offset.offsetAmountCents !== undefined && typeof offset.offsetAmountCents !== "string") return null;
+    if (offset.crossPartyBasis !== undefined && typeof offset.crossPartyBasis !== "string") return null;
+    if (offset.crossPartyEvidenceFileId !== undefined && typeof offset.crossPartyEvidenceFileId !== "string") return null;
+   }
+   const isZeroCashOffset = Boolean(offset && command.scopeKey === undefined && command.expectedRegistrationId === undefined && command.openingTreatment === undefined && command.openingReason === undefined && command.openingEvidence === undefined && command.sourceAllocations === undefined && command.autoAllocateSources === undefined);
+   const cashFields = ["scopeKey","expectedRegistrationId","openingReason","openingEvidence"] as const;
+   const allocationsValid =
+     (command.autoAllocateSources === true && command.sourceAllocations === undefined) ||
+     (Array.isArray(command.sourceAllocations) && !command.sourceAllocations.some(line=>!line || typeof line.sourceBatchId !== "string" || typeof line.amountCents !== "string"));
+   const cashValid = isZeroCashOffset || (!cashFields.some(field=>typeof command[field] !== "string") && ["included","not_included"].includes(command.openingTreatment ?? "") && allocationsValid);
+   if (typeof pointer.paymentId !== "string" || baseFields.some(field=>typeof command[field] !== "string") || !cashValid || !pointer.draft || ["amountYuan","paidAt","scopeKey","treatment","reason","evidence","accountName"].some(field=>typeof (pointer.draft as unknown as Record<string,unknown>)[field] !== "string") || !Array.isArray(pointer.draft.allocations) || pointer.draft.allocations.some(line=>!line || typeof line.sourceBatchId !== "string" || typeof line.amountYuan !== "string")) return null;
+   const offsetDraft = pointer.draft.outboundLoanOffset;
+   if (offsetDraft !== undefined && (!offsetDraft || typeof offsetDraft.enabled !== "boolean" || typeof offsetDraft.isCrossParty !== "boolean" || [offsetDraft.counterpartyKey,offsetDraft.borrowerName,offsetDraft.offsetAmountYuan,offsetDraft.offsetNote,offsetDraft.crossPartyBasis,offsetDraft.crossPartyEvidenceFileId,offsetDraft.crossPartyEvidenceFileName].some(value => typeof value !== "string"))) return null;
+   const history = command.contractHistoryConfirmation;
+   if (history && (history.treatment !== "not_included" || [history.expectedFingerprint,history.reason,history.evidence].some(value=>typeof value !== "string"))) return null;
+   const advance = command.confirmedProjectAdvance;
+   if (advance !== undefined && (!advance || [advance.amountCents, advance.reason, advance.evidence].some(value => typeof value !== "string") ||
+       !Array.isArray(advance.sourceAllocations) || advance.sourceAllocations.some(line => !line ||
+         typeof line.sourceBatchId !== "string" || typeof line.amountCents !== "string"))) return null;
+   const advanceDraft = pointer.draft.advance;
+   if (advanceDraft !== undefined && (!advanceDraft || typeof advanceDraft.confirmed !== "boolean" || typeof advanceDraft.reason !== "string" ||
+       typeof advanceDraft.evidence !== "string")) return null;
+   if (command.directorProxyReason !== undefined && typeof command.directorProxyReason !== "string") return null;
+   if (command.bankFeeCents !== undefined && typeof command.bankFeeCents !== "string") return null;
+   const stored = transportCommand(command);
+   if ([pointer.draft.bankFeeYuan,pointer.draft.directorProxyReason,pointer.draft.historyTreatment,pointer.draft.historyReason,pointer.draft.historyEvidence].some(value=>value!==undefined && typeof value!=="string")) return null;
+   const draft: PendingPaymentDraft = {amountYuan:pointer.draft.amountYuan,...(pointer.draft.bankFeeYuan!==undefined?{bankFeeYuan:pointer.draft.bankFeeYuan}:{}),paidAt:pointer.draft.paidAt,scopeKey:pointer.draft.scopeKey,treatment:pointer.draft.treatment,reason:pointer.draft.reason,evidence:pointer.draft.evidence,accountName:pointer.draft.accountName,...(pointer.draft.directorProxyReason!==undefined?{directorProxyReason:pointer.draft.directorProxyReason}:{}),...(pointer.draft.historyTreatment!==undefined?{historyTreatment:pointer.draft.historyTreatment}:{}),...(pointer.draft.historyReason!==undefined?{historyReason:pointer.draft.historyReason}:{}),...(pointer.draft.historyEvidence!==undefined?{historyEvidence:pointer.draft.historyEvidence}:{}),...(pointer.draft.advance?{advance:{confirmed:pointer.draft.advance.confirmed,reason:pointer.draft.advance.reason,evidence:pointer.draft.advance.evidence}}:{}),...(offsetDraft?{outboundLoanOffset:storedOutboundLoanOffsetDraft(offsetDraft)}:{}),allocations:pointer.draft.allocations.map(line=>({sourceBatchId:line.sourceBatchId,amountYuan:line.amountYuan}))};
+   return {version:1,phase,userId,paymentId:pointer.paymentId,command:stored,draft};
   }
-  const isZeroCashOffset = Boolean(offset && command.scopeKey === undefined && command.expectedRegistrationId === undefined && command.openingTreatment === undefined && command.openingReason === undefined && command.openingEvidence === undefined && command.sourceAllocations === undefined && command.autoAllocateSources === undefined);
-  const cashFields = ["scopeKey","expectedRegistrationId","openingReason","openingEvidence"] as const;
-  const allocationsValid =
-    (command.autoAllocateSources === true && command.sourceAllocations === undefined) ||
-    (Array.isArray(command.sourceAllocations) && !command.sourceAllocations.some(line=>!line || typeof line.sourceBatchId !== "string" || typeof line.amountCents !== "string"));
-  const cashValid = isZeroCashOffset || (!cashFields.some(field=>typeof command[field] !== "string") && ["included","not_included"].includes(command.openingTreatment ?? "") && allocationsValid);
-  if (pointer.version !== 1 || pointer.userId !== userId || typeof pointer.paymentId !== "string" || !command || baseFields.some(field=>typeof command[field] !== "string") || !cashValid || !pointer.draft || ["amountYuan","paidAt","scopeKey","treatment","reason","evidence","accountName"].some(field=>typeof (pointer.draft as unknown as Record<string,unknown>)[field] !== "string") || !Array.isArray(pointer.draft.allocations) || pointer.draft.allocations.some(line=>!line || typeof line.sourceBatchId !== "string" || typeof line.amountYuan !== "string")) throw new Error("Invalid transport pointer");
-  const offsetDraft = pointer.draft.outboundLoanOffset;
-  if (offsetDraft !== undefined && (!offsetDraft || typeof offsetDraft.enabled !== "boolean" || typeof offsetDraft.isCrossParty !== "boolean" || [offsetDraft.counterpartyKey,offsetDraft.borrowerName,offsetDraft.offsetAmountYuan,offsetDraft.offsetNote,offsetDraft.crossPartyBasis,offsetDraft.crossPartyEvidenceFileId,offsetDraft.crossPartyEvidenceFileName].some(value => typeof value !== "string"))) throw new Error("Invalid outboundLoanOffset draft");
-  const history = command.contractHistoryConfirmation;
-  if (history && (history.treatment !== "not_included" || [history.expectedFingerprint,history.reason,history.evidence].some(value=>typeof value !== "string"))) throw new Error("Invalid history transport confirmation");
-  const advance = command.confirmedProjectAdvance;
-  if (advance !== undefined && (!advance || [advance.amountCents, advance.reason, advance.evidence].some(value => typeof value !== "string") ||
-      !Array.isArray(advance.sourceAllocations) || advance.sourceAllocations.some(line => !line ||
-        typeof line.sourceBatchId !== "string" || typeof line.amountCents !== "string"))) throw new Error("Invalid advance transport confirmation");
-  const advanceDraft = pointer.draft.advance;
-  if (advanceDraft !== undefined && (!advanceDraft || typeof advanceDraft.confirmed !== "boolean" || typeof advanceDraft.reason !== "string" ||
-      typeof advanceDraft.evidence !== "string")) throw new Error("Invalid advance draft confirmation");
-  if (command.directorProxyReason !== undefined && typeof command.directorProxyReason !== "string") throw new Error("Invalid directorProxyReason");
-  if (command.bankFeeCents !== undefined && typeof command.bankFeeCents !== "string") throw new Error("Invalid bankFeeCents");
-  const stored = transportCommand(command);
-  if ([pointer.draft.bankFeeYuan,pointer.draft.directorProxyReason,pointer.draft.historyTreatment,pointer.draft.historyReason,pointer.draft.historyEvidence].some(value=>value!==undefined && typeof value!=="string")) throw new Error("Invalid draft history");
-  const draft: PendingPaymentDraft = {amountYuan:pointer.draft.amountYuan,...(pointer.draft.bankFeeYuan!==undefined?{bankFeeYuan:pointer.draft.bankFeeYuan}:{}),paidAt:pointer.draft.paidAt,scopeKey:pointer.draft.scopeKey,treatment:pointer.draft.treatment,reason:pointer.draft.reason,evidence:pointer.draft.evidence,accountName:pointer.draft.accountName,...(pointer.draft.directorProxyReason!==undefined?{directorProxyReason:pointer.draft.directorProxyReason}:{}),...(pointer.draft.historyTreatment!==undefined?{historyTreatment:pointer.draft.historyTreatment}:{}),...(pointer.draft.historyReason!==undefined?{historyReason:pointer.draft.historyReason}:{}),...(pointer.draft.historyEvidence!==undefined?{historyEvidence:pointer.draft.historyEvidence}:{}),...(pointer.draft.advance?{advance:{confirmed:pointer.draft.advance.confirmed,reason:pointer.draft.advance.reason,evidence:pointer.draft.advance.evidence}}:{}),...(offsetDraft?{outboundLoanOffset:storedOutboundLoanOffsetDraft(offsetDraft)}:{}),allocations:pointer.draft.allocations.map(line=>({sourceBatchId:line.sourceBatchId,amountYuan:line.amountYuan}))};
-  return {kind:"restored",attempt:{version:1,phase,userId,paymentId:pointer.paymentId,command:stored,draft}};
- } catch { return {kind:"unreadable",notice:"浏览器保存的待确认信息暂时无法读取，请由有权财务或综合部主管核查原申请，暂勿重复登记。",blocksNewAttempt:true}; }
+ });
+ if (result.status === "storage_error") {
+  return {kind:"unreadable",notice:"浏览器暂时无法读取恢复信息，请恢复浏览器存储后重新检查，再办理付款。",blocksNewAttempt:true};
+ }
+ if (result.status === "missing") return {kind:"missing"};
+ if (result.status === "ok") return {kind:"restored",attempt:result.value};
+ return {kind:"unreadable",notice:"浏览器保存的待确认信息暂时无法读取，请由有权财务或综合部主管核查原申请，暂勿重复登记。",blocksNewAttempt:true};
 }

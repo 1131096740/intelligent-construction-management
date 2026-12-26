@@ -1,60 +1,15 @@
 import { sanitizeContractDraftRecoverySnapshot } from "./contract-draft-local-recovery";
+import {
+  createDebouncedRecoverySaver,
+  readVersionedStorageEnvelope,
+  type DebouncedRecoverySaver
+} from "./local-recovery-storage";
+import { acquireCrossTabLock } from "./web-lock";
+
+export { createDebouncedRecoverySaver, type DebouncedRecoverySaver };
 
 const prefix = "jg:business-form:v1:";
 interface SavedForm<T> { value?: T; revision: string; owner: string; savedAt: number; completed?: boolean; }
-
-export interface DebouncedRecoverySaver {
-  schedule: () => void;
-  flush: (force?: boolean) => boolean;
-  cancel: () => void;
-  hasPending: () => boolean;
-}
-
-export function createDebouncedRecoverySaver(
-  save: () => boolean,
-  delayMs = 350
-): DebouncedRecoverySaver {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let dirty = false;
-
-  const cancel = () => {
-    if (timer !== undefined) {
-      clearTimeout(timer);
-      timer = undefined;
-    }
-    dirty = false;
-  };
-
-  const flush = (force = false) => {
-    if (timer !== undefined) {
-      clearTimeout(timer);
-      timer = undefined;
-    }
-    if (!force && !dirty) return true;
-    dirty = false;
-    return save();
-  };
-
-  const schedule = () => {
-    dirty = true;
-    if (timer !== undefined) {
-      clearTimeout(timer);
-    }
-    timer = setTimeout(() => {
-      timer = undefined;
-      if (!dirty) return;
-      dirty = false;
-      save();
-    }, delayMs);
-  };
-
-  return {
-    schedule,
-    flush,
-    cancel,
-    hasPending: () => dirty
-  };
-}
 
 export class LocalBusinessFormConflictError extends Error {
   constructor(
@@ -78,11 +33,19 @@ export function localBusinessForm<T>(storage: Storage, owner: string, scene: str
   const key = prefix + encodeURIComponent(owner) + ":" + encodeURIComponent(scene);
   let revision: string | undefined;
   const read = (): SavedForm<T> | undefined => {
-    const raw = storage.getItem(key);
-    if (!raw) return;
-    const saved = JSON.parse(raw) as SavedForm<T>;
-    if (saved.owner !== owner || !saved.revision || !saved.savedAt) throw new Error("本机草稿无法核对，请保留当前填写并联系管理员。");
-    return saved;
+    const result = readVersionedStorageEnvelope<SavedForm<T>>(storage, key, {
+      expectedScope: { owner },
+      validate: (record) => {
+        if (!record.revision || !record.savedAt) return null;
+        return record as unknown as SavedForm<T>;
+      }
+    });
+    if (result.status === "missing") return;
+    if (result.status === "corrupt" && result.raw === "") return;
+    if (result.status !== "ok") {
+      throw new Error("本机草稿无法核对，请保留当前填写并联系管理员。");
+    }
+    return result.value;
   };
   function writePayload(payload: (next: string) => SavedForm<T>) {
     if (!owner) throw new Error("请先登录后保存草稿。");
@@ -131,8 +94,7 @@ export function localBusinessForm<T>(storage: Storage, owner: string, scene: str
     write(value);
   }
   async function locked<R>(task: () => Promise<R>): Promise<R> {
-    if (!globalThis.navigator?.locks) throw new Error("浏览器暂不支持安全恢复提交，请保留当前填写，使用新版 Safari 或 Chrome 后再试。");
-    return globalThis.navigator.locks.request(key, task);
+    return acquireCrossTabLock(key, task, { storage });
   }
   return {
     async resume<R>(task: (saved: T | undefined) => Promise<R>): Promise<R> {
@@ -155,4 +117,3 @@ export function localBusinessForm<T>(storage: Storage, owner: string, scene: str
     complete(value?: T) { void value; writeCompleted(); }
   };
 }
-

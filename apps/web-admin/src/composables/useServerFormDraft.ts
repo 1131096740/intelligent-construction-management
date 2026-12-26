@@ -35,6 +35,7 @@ import {
   type UserFormDraftFormKey,
   type UserFormDraftSyncMessage
 } from "../api/user-form-draft.api";
+import { createDebouncedRecoverySaver } from "../lib/local-recovery-storage";
 import { readSingleRouteQuery } from "../lib/new-tab-navigation";
 
 export { stripSensitiveDraftFields };
@@ -283,7 +284,6 @@ export function useServerFormDraft(options: UseServerFormDraftOptions): UseServe
   const isApplyingDraft = ref(false);
   let applyingDraftDepth = 0;
   let lastConsumedDraftId: string | null = null;
-  let autosaveTimer: ReturnType<typeof setTimeout> | null = null;
   let inFlightSave: Promise<UserFormDraftDetail | null> | null = null;
   let pendingLeavePromise: Promise<boolean> | null = null;
   let pendingLeaveResolve: ((allow: boolean) => void) | null = null;
@@ -327,11 +327,26 @@ export function useServerFormDraft(options: UseServerFormDraftOptions): UseServe
     return preparedSnapshot.value.signature !== baselineSignature.value;
   });
 
-  function clearAutosaveTimer(): void {
-    if (autosaveTimer !== null) {
-      clearTimeout(autosaveTimer);
-      autosaveTimer = null;
+  const autosaveSaver = createDebouncedRecoverySaver(() => {
+    if (
+      disposed ||
+      !isEnabled.value ||
+      isConsumed.value ||
+      isApplyingDraft.value ||
+      isSubmittingNow.value ||
+      !draftId.value ||
+      status.value === "saving" ||
+      status.value === "conflict" ||
+      !hasUnsavedChanges.value
+    ) {
+      return false;
     }
+    void saveDraft({ silent: true });
+    return true;
+  }, autosaveDelayMs);
+
+  function clearAutosaveTimer(): void {
+    autosaveSaver.cancel();
   }
 
   function resolvePendingLeave(allow: boolean): void {
@@ -470,23 +485,7 @@ export function useServerFormDraft(options: UseServerFormDraftOptions): UseServe
     if (status.value === "saving" || status.value === "conflict") return;
     if (!hasUnsavedChanges.value) return;
 
-    autosaveTimer = setTimeout(() => {
-      autosaveTimer = null;
-      if (
-        disposed ||
-        !isEnabled.value ||
-        isConsumed.value ||
-        isApplyingDraft.value ||
-        isSubmittingNow.value ||
-        !draftId.value ||
-        status.value === "saving" ||
-        status.value === "conflict" ||
-        !hasUnsavedChanges.value
-      ) {
-        return;
-      }
-      void saveDraft({ silent: true });
-    }, autosaveDelayMs);
+    autosaveSaver.schedule();
   }
 
   async function executeSave(
