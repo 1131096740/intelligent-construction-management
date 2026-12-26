@@ -43,17 +43,10 @@ function resolveContractParties(row: ProjectContractDrilldownRowReadModel): {
   partyA: string;
   partyB: string;
 } {
-  const ourSide = row.signingParty?.trim() || props.ourCompanyName.trim() || "";
-  const otherSide = row.counterpartyName?.trim() || "";
-  if (isContractDrilldownUpward(row)) {
-    return {
-      partyA: otherSide,
-      partyB: ourSide
-    };
-  }
+  // 后端契约与全量合同台账保持一致：表内/表外/对上合同均约定 signingParty=甲方（表内为我方公司，表外/对上为施工企业），counterpartyName=乙方（下游相对方，或对上合同时的我方公司）。
   return {
-    partyA: ourSide,
-    partyB: otherSide
+    partyA: row.signingParty?.trim() || props.ourCompanyName.trim() || "",
+    partyB: row.counterpartyName?.trim() || ""
   };
 }
 

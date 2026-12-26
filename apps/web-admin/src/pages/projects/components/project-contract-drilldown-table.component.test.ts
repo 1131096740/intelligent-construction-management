@@ -85,7 +85,7 @@ async function renderDrilldown(props: {
 }
 
 describe("ProjectContractDrilldownTable bilateral party display", () => {
-  it("renders 甲方=signingParty||ourCompanyName and 乙方=counterpartyName for downstream contracts, and swaps them for upward contracts", async () => {
+  it("aligns with backend contract semantics (partyA=signingParty||ourCompanyName, partyB=counterpartyName) across inside, outside, and upward contracts", async () => {
     const html = await renderDrilldown({
       projectId: "proj-1",
       ourCompanyName: "云南建工总承包有限公司",
@@ -114,8 +114,8 @@ describe("ProjectContractDrilldownTable bilateral party display", () => {
           contractRelationship: "upward",
           contractKindLabel: "对上合同",
           isInternalUpward: true,
-          signingParty: null,
-          counterpartyName: "省交投建设集团"
+          signingParty: "合作施工企业甲",
+          counterpartyName: "云南建工总承包有限公司"
         })
       ]
     });
@@ -126,7 +126,7 @@ describe("ProjectContractDrilldownTable bilateral party display", () => {
     expect(plainText).toContain("甲方 云南建工总承包有限公司 乙方 华南钢材有限公司");
     // Downstream preferring explicit row.signingParty
     expect(plainText).toContain("甲方 合作施工企业甲 乙方 云南劳务分包队");
-    // Upward swaps: 甲方 = counterpartyName, 乙方 = signingParty || ourCompanyName
-    expect(plainText).toContain("甲方 省交投建设集团 乙方 云南建工总承包有限公司");
+    // Upward preserves backend Party A (construction enterprise) -> Party B (our company)
+    expect(plainText).toContain("甲方 合作施工企业甲 乙方 云南建工总承包有限公司");
   });
 });
