@@ -620,13 +620,27 @@ describe("project-operating-metrics pure calculations", () => {
     expect(kpis[2]?.label).toBe("按利润算最多可分");
     expect(kpis.every((kpi) => (kpi.tone as string) !== "brand")).toBe(true);
 
-    // V2 Yuan 路径且 moneyComplete=false 时同样返回 true
+    // 正常在建项目（成本 100 万，已付 30 万 + 下游应付 70 万 = 100 万）不应误报历史已付缺失
+    const healthyInProgress = {
+      cash: { actualPaidCents: "30000000" },
+      business: { operatingCostCents: "100000000" },
+      operatingProjection: {
+        integrity: { moneyComplete: true },
+        operating: { payableCents: "70000000" }
+      }
+    } as unknown as ProjectOperatingOverviewReadModel;
+    expect(isHistoricalPaidSuspectIncomplete(healthyInProgress)).toBe(false);
+
+    // 后端 moneyComplete=false 与历史已付疑未补录解耦，不吞掉后端原生 statusLabel
     const v2Incomplete = {
       cash: { actualPaidCents: "100000" },
       business: { operatingCostCents: null, operatingCostYuan: "1000.00" },
-      operatingProjection: { integrity: { moneyComplete: false } }
+      operatingProjection: {
+        integrity: { moneyComplete: false },
+        operating: { payableCents: "0" }
+      }
     } as unknown as ProjectOperatingOverviewReadModel;
-    expect(isHistoricalPaidSuspectIncomplete(v2Incomplete)).toBe(true);
+    expect(isHistoricalPaidSuspectIncomplete(v2Incomplete)).toBe(false);
 
     // 零成本新项目且 moneyComplete=true 不误报
     const emptyComplete = {
@@ -694,5 +708,21 @@ describe("project-operating-metrics pure calculations", () => {
     expect(tol.freePctText).toBe("100.0%");
     expect(tol.reconciled).toBe(true);
     expect(tol.reconcileWarning).toBeNull();
+
+    // 起步期/公司垫资场景（可分配现金合法归零，且已付+锁定大于到账）不误报口径差额
+    const legitimateDeficit = {
+      cash: {
+        actualPaidCents: "200000",
+        availableFundsCents: "0",
+        actualReceiptsCents: "0"
+      },
+      operatingProjection: {
+        operating: { payableCents: "500000" },
+        restrictions: {}
+      }
+    } as unknown as ProjectOperatingOverviewReadModel;
+    const deficit = buildCashWaterfall(legitimateDeficit);
+    expect(deficit.reconciled).toBe(true);
+    expect(deficit.reconcileWarning).toBeNull();
   });
 });

@@ -1647,18 +1647,18 @@ const integrityBadge = computed<{ label: string; theme: "success" | "warning" } 
   if (!hasContractingEntity && !hasRecords && !hasCashOrOperatingActivity) {
     return { label: "经营账暂未启用或暂无数据", theme: "warning" };
   }
+  if (!current.operatingProjection.integrity.moneyComplete) {
+    return {
+      label: statusLabel,
+      theme: "warning"
+    };
+  }
   if (isHistoricalPaidSuspectIncomplete(current) || !cashWaterfall.value.reconciled) {
     return { label: "历史已付可能未补录完，可分配金额仅供参考", theme: "warning" };
   }
-  if (current.operatingProjection.integrity.moneyComplete) {
-    return {
-      label: statusLabel === "已确认收支及资金金额完整" ? "系统内账目无冲突" : statusLabel,
-      theme: "success"
-    };
-  }
   return {
-    label: statusLabel,
-    theme: "warning"
+    label: statusLabel === "已确认收支及资金金额完整" ? "系统内账目无冲突" : statusLabel,
+    theme: "success"
   };
 });
 const showZeroMetrics = ref(false);

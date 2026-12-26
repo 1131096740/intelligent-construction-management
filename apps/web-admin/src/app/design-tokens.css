@@ -363,7 +363,9 @@
 /* Preserve WCAG 1.4.11 >= 3:1 (3.24:1) control border contrast for inputs inside body forms */
 .t-form .t-input,
 .t-form .t-textarea__inner,
-.t-form .t-select-input {
+.t-form .t-select-input,
+.t-form .t-input-number,
+.t-form .t-range-input {
   --td-border-level-2-color: var(--jg-color-border-strong);
 }
 
@@ -529,7 +531,7 @@
 }
 
 .jg-ledger-card__table .t-table th {
-  background: transparent;
+  background: var(--jg-color-bg-surface);
   color: var(--jg-color-text-tertiary);
   font-size: var(--jg-font-size-meta);
   font-weight: var(--jg-font-weight-medium);

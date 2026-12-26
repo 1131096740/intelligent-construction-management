@@ -106,7 +106,7 @@ ol > li::marker {
 
 .content .t-card { border-color: var(--jg-color-border); border-radius: var(--jg-radius-panel); }
 .content .t-table th {
-  background: transparent;
+  background: var(--jg-color-bg-surface);
   color: var(--jg-color-text-tertiary);
   font-size: var(--jg-font-size-meta);
   font-weight: var(--jg-font-weight-medium);

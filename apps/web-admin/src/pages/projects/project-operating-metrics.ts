@@ -242,16 +242,16 @@ function resolveOperatingCostCents(
   overview: Pick<ProjectOperatingMetricsSource, "business" | "operatingProjection"> | null | undefined
 ): bigint {
   if (!overview) return 0n;
-  const fromBusinessCents = parsePositiveCentsBigInt(overview.business?.operatingCostCents);
-  if (fromBusinessCents > 0n) return fromBusinessCents;
   const fromBusinessYuan = parsePositiveYuanToCentsBigInt(overview.business?.operatingCostYuan);
   if (fromBusinessYuan > 0n) return fromBusinessYuan;
-  const fromProjCents = parsePositiveCentsBigInt(
-    overview.operatingProjection?.operating?.confirmedCostCents
-  );
-  if (fromProjCents > 0n) return fromProjCents;
-  return parsePositiveYuanToCentsBigInt(
+  const fromBusinessCents = parsePositiveCentsBigInt(overview.business?.operatingCostCents);
+  if (fromBusinessCents > 0n) return fromBusinessCents;
+  const fromProjYuan = parsePositiveYuanToCentsBigInt(
     overview.operatingProjection?.operating?.confirmedCostYuan
+  );
+  if (fromProjYuan > 0n) return fromProjYuan;
+  return parsePositiveCentsBigInt(
+    overview.operatingProjection?.operating?.confirmedCostCents
   );
 }
 
@@ -259,12 +259,12 @@ export function isHistoricalPaidSuspectIncomplete(
   overview: Pick<ProjectOperatingMetricsSource, "cash" | "business" | "operatingProjection"> | null | undefined
 ): boolean {
   if (!overview) return false;
-  if (overview.operatingProjection?.integrity?.moneyComplete === false) {
-    return true;
-  }
   const operatingCost = resolveOperatingCostCents(overview);
+  if (operatingCost <= 10000n) return false;
   const actualPaid = parsePositiveCentsBigInt(overview.cash?.actualPaidCents);
-  return operatingCost > 0n && actualPaid * 2n < operatingCost;
+  const payable = parsePositiveCentsBigInt(overview.operatingProjection?.operating?.payableCents);
+  const accountedCost = actualPaid + payable;
+  return accountedCost < operatingCost && (operatingCost - accountedCost) * 5n > operatingCost;
 }
 
 function formatWaterfallPctText(part: bigint, total: bigint): string {
@@ -338,15 +338,19 @@ export function buildCockpitHeroKpis(
     ? formatOperatingYuan(business.operatingCostYuan)
     : formatOperatingCents(business.operatingCostCents ?? null);
   const paidSuspectIncomplete = isHistoricalPaidSuspectIncomplete(overview);
+  const moneyIncomplete = proj.integrity?.moneyComplete === false;
+  const cashCeilingWarningHint = paidSuspectIncomplete
+    ? "口径核对修复中，请勿据此分配（已录已实付偏低，仅供参考）"
+    : moneyIncomplete
+      ? "口径待核对，请勿据此分配"
+      : undefined;
   return [
     {
       label: "按现金算最多可分",
       value: formatOperatingCents(cash.availableFundsCents ?? null),
       meta: `实际到账 ${formatOperatingCents(cash.actualReceiptsCents ?? null)} · 已实付 ${formatOperatingCents(cash.actualPaidCents ?? "0")}`,
-      tone: paidSuspectIncomplete ? "muted" : "",
-      ...(paidSuspectIncomplete
-        ? { warningHint: "口径核对修复中，请勿据此分配（已录已实付偏低，仅供参考）" }
-        : {})
+      tone: cashCeilingWarningHint ? "muted" : "",
+      ...(cashCeilingWarningHint ? { warningHint: cashCeilingWarningHint } : {})
     },
     {
       label: "当前经营毛利",
@@ -399,7 +403,8 @@ export function buildCashWaterfall(
   const hasActualReceipts = /^-?\d+$/u.test(rawActualReceipts);
   const actualReceipts = hasActualReceipts ? BigInt(rawActualReceipts) : sum;
   const diff = sum >= actualReceipts ? sum - actualReceipts : actualReceipts - sum;
-  const reconciled = diff <= 100n;
+  const clampedZeroDeficit = free === 0n && sum > actualReceipts;
+  const reconciled = !hasActualReceipts || clampedZeroDeficit || diff <= 100n;
   const reconcileWarning = reconciled
     ? null
     : "三项合计与到账参考存在差额（口径核对修复中）";
@@ -433,7 +438,7 @@ export function buildCashWaterfall(
     freePctText: formatWaterfallPctText(free, sum),
     reconciled,
     reconcileWarning,
-    baseLabel: formatOperatingCents(overview.cash.actualReceiptsCents ?? sum.toString()),
+    baseLabel: hasActualReceipts ? formatOperatingCents(rawActualReceipts) : formatOperatingCents(sum.toString()),
     paidLabel: formatOperatingCents(paid.toString()),
     lockedLabel: formatOperatingCents(locked.toString()),
     freeLabel: formatOperatingCents(free.toString())

@@ -194,6 +194,12 @@ const rootClasses = computed(() => [
   color: var(--jg-color-text-tertiary);
 }
 
+.jg-amount--inflow .jg-amount__fraction,
+.jg-amount--risk .jg-amount__fraction {
+  color: inherit;
+  opacity: 0.72;
+}
+
 .jg-amount__suffix {
   font-size: 0.78em;
   margin-inline-start: 0.1em;
