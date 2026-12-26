@@ -398,7 +398,7 @@ describe("project operating overview structure", () => {
   it("guards integrityBadge against load errors, unconfigured empty projects, suspect incomplete paid data, and waterfall mismatches", () => {
     expect(source).toContain('if (message.value) return null;');
     expect(source).toContain('label: "经营账暂未启用或暂无数据", theme: "warning"');
-    expect(source).toContain("isHistoricalPaidSuspectIncomplete(current) || !cashWaterfall.value.reconciled");
+    expect(source).toContain("isHistoricalPaidSuspectIncomplete(metricsOverview.value) || !cashWaterfall.value.reconciled");
     expect(source).toContain('label: "历史已付可能未补录完，可分配金额仅供参考", theme: "warning"');
     expect(source).toContain('statusLabel === "已确认收支及资金金额完整" ? "系统内账目无冲突" : statusLabel');
   });
