@@ -261,7 +261,6 @@
 }
 
 :where(.jg-approval-detail-shell) .action-field > span {
-  margin-bottom: var(--jg-space-xs);
   color: var(--jg-color-text-primary);
   font-size: var(--jg-font-size-compact);
   font-weight: var(--jg-font-weight-medium);
