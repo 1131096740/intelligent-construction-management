@@ -956,7 +956,7 @@ const approvalUrlQuery = useUrlTableQuery({
   }
 });
 
-// 桌面首屏 7 列回归业务标的：事由与归属 → 交易双方 → 金额（元） → 当前待办人 → 状态 / 进度 → 提交时间 → 操作（总宽 1166px，1440/1280 均 0px 横向滚动）；其余原子列保留在列设置供按需勾选
+// 桌面首屏 7 列回归业务标的：事由与归属 → 交易双方 → 金额（元） → 当前待办人 → 状态 / 进度 → 提交时间 → 操作（总宽 1170px，1440/1280 均 0px 横向滚动且提交时间完整无裁切）；其余原子列保留在列设置供按需勾选
 const APPROVAL_CENTER_FIRST_SCREEN_OVERRIDES: Partial<
   Record<
     string,
@@ -968,12 +968,12 @@ const APPROVAL_CENTER_FIRST_SCREEN_OVERRIDES: Partial<
     }
   >
 > = {
-  summary: { label: "事由与归属", defaultWidth: 256, minWidth: 204, defaultVisible: true },
-  parties: { label: "交易双方", defaultWidth: 224, minWidth: 188, defaultVisible: true },
+  summary: { label: "事由与归属", defaultWidth: 240, minWidth: 200, defaultVisible: true },
+  parties: { label: "交易双方", defaultWidth: 232, minWidth: 188, defaultVisible: true },
   amountText: { label: "金额（元）", defaultWidth: 118, minWidth: 104, defaultVisible: true },
-  currentNode: { label: "当前待办人", defaultWidth: 128, minWidth: 108, defaultVisible: true },
-  status: { label: "状态 / 进度", defaultWidth: 148, minWidth: 138, defaultVisible: true },
-  submittedAt: { defaultWidth: 116, minWidth: 104, defaultVisible: true },
+  currentNode: { label: "当前待办人", defaultWidth: 124, minWidth: 108, defaultVisible: true },
+  status: { label: "状态 / 进度", defaultWidth: 144, minWidth: 136, defaultVisible: true },
+  submittedAt: { defaultWidth: 148, minWidth: 140, defaultVisible: true },
   projectName: { defaultVisible: false, defaultWidth: 180, minWidth: 140 },
   payerName: { defaultVisible: false, defaultWidth: 164, minWidth: 132 },
   payeeName: { defaultVisible: false, defaultWidth: 164, minWidth: 132 },
@@ -982,7 +982,7 @@ const APPROVAL_CENTER_FIRST_SCREEN_OVERRIDES: Partial<
   businessTypeLabel: { defaultVisible: false, defaultWidth: 112, minWidth: 96 },
   applicantName: { defaultVisible: false },
   updatedAt: { defaultVisible: false },
-  operation: { defaultWidth: 176, minWidth: 168 }
+  operation: { defaultWidth: 164, minWidth: 156 }
 };
 const APPROVAL_CENTER_FIRST_SCREEN_ORDER = [
   "summary",

@@ -17,12 +17,13 @@ describe("ApprovalCenterPage 1440px first-screen columns, split peek pane, URL q
     expect(source).toContain('normalizeLegacyProject: () => ""');
   });
 
-  it("sets schemaVersion 5 with business-first 7 bilateral columns (1166px total <= 1183px), JgPartyPair, JgAmount, and optional atomic columns in column settings", () => {
+  it("sets schemaVersion 5 with business-first 7 bilateral columns (1170px total <= 1183px), JgPartyPair, JgAmount, and optional atomic columns in column settings", () => {
     expect(source).toContain("schemaVersion: 5");
     expect(source).toContain("approvalCenterDesktopColumns.value");
-    expect(source).toContain('summary: { label: "事由与归属", defaultWidth: 256, minWidth: 204, defaultVisible: true }');
-    expect(source).toContain('parties: { label: "交易双方", defaultWidth: 224, minWidth: 188, defaultVisible: true }');
+    expect(source).toContain('summary: { label: "事由与归属", defaultWidth: 240, minWidth: 200, defaultVisible: true }');
+    expect(source).toContain('parties: { label: "交易双方", defaultWidth: 232, minWidth: 188, defaultVisible: true }');
     expect(source).toContain('amountText: { label: "金额（元）", defaultWidth: 118, minWidth: 104, defaultVisible: true }');
+    expect(source).toContain("submittedAt: { defaultWidth: 148, minWidth: 140, defaultVisible: true }");
     expect(source).toContain("<JgPartyPair");
     expect(source).toContain("<JgAmount");
     expect(source).toContain("normalizeApprovalAmount(row.amountText)");
@@ -30,7 +31,7 @@ describe("ApprovalCenterPage 1440px first-screen columns, split peek pane, URL q
     expect(source).toContain(':current-user-name="currentUserNameForRow(row)"');
     expect(source).toContain('status-variant="dot"');
     expect(source).toContain('hasVisibleModalDialog()');
-    expect(source).toContain("operation: { defaultWidth: 176, minWidth: 168 }");
+    expect(source).toContain("operation: { defaultWidth: 164, minWidth: 156 }");
     expect(source).toContain("projectName: { defaultVisible: false");
     expect(source).toContain("payerName: { defaultVisible: false");
     expect(source).toContain("payeeName: { defaultVisible: false");
