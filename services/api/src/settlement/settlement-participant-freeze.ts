@@ -85,7 +85,7 @@ export async function freezeSettlementParticipants(
         .map((member) => member.userId)
     )];
     if (engineeringDirectorUserIds.length !== 1) {
-      throw new Error("所属项目的项目总工配置缺失或冲突");
+      throw new Error("所属项目的技术总工配置缺失或冲突");
     }
     engineeringDirectorUserId = engineeringDirectorUserIds[0] ?? null;
   }

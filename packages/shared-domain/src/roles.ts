@@ -31,7 +31,7 @@ export type RoleKey = (typeof ROLE_KEYS)[number];
  * 注意：
  * - `engineering_foreman` 统一为「施工员」
  * - `engineering_tech` 统一为「技术负责人」
- * - `engineering_director`（「项目总工」）与 `engineering_department_director`（「公司工程技术部部长」）严格区分，绝不撞名
+ * - `engineering_director`（「技术总工」）与 `engineering_department_director`（「工程技术部主管」）严格区分，绝不撞名
  */
 export const ROLE_LABELS = Object.freeze({
   chairman: "董事长",
@@ -47,9 +47,9 @@ export const ROLE_LABELS = Object.freeze({
   finance_accountant: "会计",
   material_director: "物资部主管",
   material_staff: "物资员",
-  engineering_department_member: "公司工程技术部成员",
-  engineering_department_director: "公司工程技术部部长",
-  engineering_director: "项目总工",
+  engineering_department_member: "工程技术部成员",
+  engineering_department_director: "工程技术部主管",
+  engineering_director: "技术总工",
   engineering_foreman: "施工员",
   engineering_tech: "技术负责人",
   comprehensive_director: "综合部主管",

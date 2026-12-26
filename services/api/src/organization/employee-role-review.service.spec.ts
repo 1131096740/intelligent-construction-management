@@ -60,7 +60,7 @@ describe("员工批准的岗位安排公开服务", () => {
 
   it("批准部长前已有启用部长时拒绝，不能经入职绕过唯一性", async () => {
     const { review, tx } = harness("chairman", true);
-    await expect(review([{ roleKey: "engineering_department_director" }])).rejects.toThrow("已有启用的公司工程技术部主管");
+    await expect(review([{ roleKey: "engineering_department_director" }])).rejects.toThrow("已有启用的工程技术部主管");
     expect(tx.user.create).not.toHaveBeenCalled();
   });
 });

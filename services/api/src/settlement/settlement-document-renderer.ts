@@ -538,7 +538,7 @@ export function settlementSignatureRoleSlots(input: SettlementDocumentInput) {
       { key: "counterparty", label: "乙方" },
       { key: "preparer", label: "编制人" },
       { key: fieldRole ?? "engineering_foreman", label: fieldLabel },
-      { key: "engineering_director", label: "项目总工" },
+      { key: "engineering_director", label: "技术总工" },
       { key: "contract_director", label: "合同部主管" },
       { key: "project_manager", label: "项目经理" },
       { key: "finance_director", label: "财务主管" }

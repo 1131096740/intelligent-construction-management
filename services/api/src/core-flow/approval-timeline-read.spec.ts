@@ -214,7 +214,7 @@ describe("approvalTimelineForBusiness", () => {
             action: "approve",
             actorUserId: "u-3",
             comment: "同意",
-            metadata: { nodeName: "公司工程技术部审核" },
+            metadata: { nodeName: "工程技术部审核" },
             approvedRoleKey: "engineering_department_director",
             createdAt: new Date("2026-12-24T01:10:00.000Z")
           },
@@ -223,7 +223,7 @@ describe("approvalTimelineForBusiness", () => {
             action: "approve",
             actorUserId: "u-4",
             comment: "同意",
-            metadata: { nodeName: "项目总工审核" },
+            metadata: { nodeName: "技术总工审核" },
             approvedRoleKey: "engineering_director",
             createdAt: new Date("2026-12-24T01:15:00.000Z")
           },
@@ -253,8 +253,8 @@ describe("approvalTimelineForBusiness", () => {
     expect(timeline.map((item) => [item.actionLabel, item.roleName])).toEqual([
       ["提交审批", "施工员"],
       ["退回上一节点", "技术负责人"],
-      ["同意", "公司工程技术部部长"],
-      ["同意", "项目总工"],
+      ["同意", "工程技术部主管"],
+      ["同意", "技术总工"],
       ["同意", "综合部综合员"]
     ]);
   });

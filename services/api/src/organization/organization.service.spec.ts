@@ -1014,7 +1014,7 @@ describe("OrganizationService core writes", () => {
     harness.tx.user.findFirst.mockResolvedValue({ id: "other-active-director" });
     await expect(harness.service.updateUser("user-2", "actor-1", {
       isActive: true, confirmationPassword: "current-password"
-    })).rejects.toThrow("已有启用的公司工程技术部主管");
+    })).rejects.toThrow("已有启用的工程技术部主管");
     expect(harness.tx.user.update).not.toHaveBeenCalled();
   });
 

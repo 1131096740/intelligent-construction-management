@@ -7,7 +7,7 @@ import {
   NotFoundException
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
-import { canPerform, type BusinessAction } from "@jiangkong/shared-domain";
+import { canPerform, ROLE_LABELS, type BusinessAction, type RoleKey } from "@jiangkong/shared-domain";
 
 import { activeScopedApprovalDelegatorIds } from "../approval/active-approval-delegations";
 import { AuditService } from "../audit/audit.service";
@@ -94,30 +94,6 @@ export type ResolvedAffiliateClearingAuthority = {
 
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const AUTHORITY_ACTION_PREFIX = "clearing.authority";
-const ROLE_LABELS: Readonly<Record<string, string>> = {
-  chairman: "董事长",
-  general_manager: "总经理",
-  deputy_general_manager: "副总经理",
-  project_manager: "项目经理",
-  contract_director: "合同部主管",
-  contract_staff: "合同员",
-  budget_director: "预算部主管",
-  budget_staff: "预算员",
-  finance_director: "财务主管",
-  finance_staff: "出纳",
-  finance_accountant: "会计",
-  material_director: "物资主管",
-  material_staff: "物资员",
-  engineering_department_member: "工程部成员",
-  engineering_department_director: "工程部主管",
-  engineering_director: "工程部主管",
-  engineering_foreman: "施工队长",
-  engineering_tech: "技术员",
-  comprehensive_director: "综合部主管",
-  comprehensive_staff: "综合部综合员",
-  employee: "员工",
-  super_admin: "系统管理员"
-};
 
 const SELF_OPERATED_CLEARING_FORBIDDEN_MESSAGE =
   "自营总包项目无外部施工企业，不支持施工企业扣款对账与清分";
@@ -212,7 +188,9 @@ export class AffiliateClearingAuthorityService {
       });
       options.push(
         ...roles.flatMap((role) => {
-          const label = ROLE_LABELS[role.positionKey];
+          const label = Object.hasOwn(ROLE_LABELS, role.positionKey)
+            ? ROLE_LABELS[role.positionKey as RoleKey]
+            : undefined;
           if (!label) return [];
           return [{
           selectionRef: this.selectionRefs.issue(
@@ -1310,7 +1288,9 @@ export class AffiliateClearingAuthorityService {
     const rows = await tx.projectMember.findMany({ where: { projectId }, select: { positionKey: true }, distinct: ["positionKey"] });
     return new Map(
       rows.flatMap((row) => {
-        const label = ROLE_LABELS[row.positionKey];
+        const label = Object.hasOwn(ROLE_LABELS, row.positionKey)
+          ? ROLE_LABELS[row.positionKey as RoleKey]
+          : undefined;
         return label ? [[row.positionKey, label] as const] : [];
       })
     );

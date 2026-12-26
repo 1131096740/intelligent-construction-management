@@ -85,7 +85,7 @@ const NEW_CONTRACT_ROUTE: Record<NewContractTypeKey, RouteNodeDefinition[]> = {
   ],
   labor_subcontract: [
     PROJECT("项目经理", "project_manager"),
-    UNIQUE_PROJECT("所属项目总工", "engineering_director"),
+    UNIQUE_PROJECT("所属技术总工", "engineering_director"),
     GLOBAL("合同部主管", "contract_director"),
     GLOBAL("财务主管", "finance_director"),
     GLOBAL("副总经理", "deputy_general_manager"),
@@ -93,7 +93,7 @@ const NEW_CONTRACT_ROUTE: Record<NewContractTypeKey, RouteNodeDefinition[]> = {
   ],
   professional_subcontract: [
     PROJECT("项目经理", "project_manager"),
-    UNIQUE_PROJECT("所属项目总工", "engineering_director"),
+    UNIQUE_PROJECT("所属技术总工", "engineering_director"),
     GLOBAL("合同部主管", "contract_director"),
     GLOBAL("财务主管", "finance_director"),
     GLOBAL("副总经理", "deputy_general_manager"),
@@ -304,7 +304,7 @@ export class ContractApprovalRouteService {
             .map((row) => row.userId)
         );
         if (allActiveCandidates.length !== 1) {
-          throw new BadRequestException("所属项目的项目总工配置缺失或冲突");
+          throw new BadRequestException("所属项目的技术总工配置缺失或冲突");
         }
       }
 

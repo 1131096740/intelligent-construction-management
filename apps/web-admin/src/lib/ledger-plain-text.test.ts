@@ -1,4 +1,4 @@
-import { ROLE_KEYS } from "@jiangkong/shared-domain";
+import { ROLE_KEYS, ROLE_LABELS } from "@jiangkong/shared-domain";
 import { describe, expect, it } from "vitest";
 import {
   LEDGER_PENDING_HANDLER_COLUMN_TITLE,
@@ -18,6 +18,10 @@ describe("ledger-plain-text", () => {
       expect(label).not.toMatch(/[a-z_]/u);
       expect(formatLedgerRoleLabel(roleKey)).toBe(label);
     }
+    expect(LEDGER_ROLE_LABELS).toEqual(ROLE_LABELS);
+    expect(LEDGER_ROLE_LABELS.engineering_director).toBe("技术总工");
+    expect(LEDGER_ROLE_LABELS.engineering_department_director).toBe("工程技术部主管");
+    expect(LEDGER_ROLE_LABELS.engineering_department_member).toBe("工程技术部成员");
     expect(LEDGER_ROLE_LABELS.engineering_foreman).toBe("施工员");
     expect(LEDGER_ROLE_LABELS.engineering_tech).toBe("技术负责人");
     expect(LEDGER_ROLE_LABELS.engineering_director).not.toBe(
@@ -30,12 +34,15 @@ describe("ledger-plain-text", () => {
     expect(sanitizeLedgerDisplayText("待 finance_director 审批")).toBe("待 财务主管 审批");
     expect(
       sanitizeLedgerDisplayText("engineering_department_director、comprehensive_director")
-    ).toBe("工程部主管、综合部主管");
+    ).toBe("工程技术部主管、综合部主管");
+    expect(sanitizeLedgerDisplayText("engineering_director / engineering_department_member")).toBe(
+      "技术总工 / 工程技术部成员"
+    );
     expect(sanitizeLedgerDisplayText("engineering_foreman / engineering_tech")).toBe(
       "施工员 / 技术负责人"
     );
     expect(sanitizeLedgerDisplayText("budget_staff / material_staff / finance_accountant")).toBe(
-      "预算专员 / 材料专员 / 会计"
+      "预算员 / 物资员 / 会计"
     );
     expect(sanitizeLedgerDisplayText("super_admin")).toBe("系统管理员");
   });

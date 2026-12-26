@@ -116,7 +116,7 @@ describe("freezeSettlementParticipants", () => {
           userIsActive: true
         }))
       ]
-    })).rejects.toThrow("所属项目的项目总工配置缺失或冲突");
+    })).rejects.toThrow("所属项目的技术总工配置缺失或冲突");
   });
 
   it("ignores inactive and other-project chief engineers when enforcing uniqueness", async () => {

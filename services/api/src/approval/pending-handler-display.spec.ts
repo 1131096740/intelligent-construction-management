@@ -22,8 +22,9 @@ describe("pending-handler-display", () => {
       expect(approvalRoleLabel("engineering_tech")).toBe("技术负责人");
       expect(approvalPdfRoleLabel("engineering_foreman")).toBe("施工员");
       expect(approvalPdfRoleLabel("engineering_tech")).toBe("技术负责人");
-      expect(APPROVAL_PDF_ROLE_LABELS.engineering_director).toBe("项目总工");
-      expect(APPROVAL_PDF_ROLE_LABELS.engineering_department_director).toBe("公司工程技术部部长");
+      expect(APPROVAL_PDF_ROLE_LABELS.engineering_director).toBe("技术总工");
+      expect(APPROVAL_PDF_ROLE_LABELS.engineering_department_director).toBe("工程技术部主管");
+      expect(APPROVAL_PDF_ROLE_LABELS.engineering_department_member).toBe("工程技术部成员");
       expect(APPROVAL_PDF_ROLE_LABELS.engineering_director).not.toBe(
         APPROVAL_PDF_ROLE_LABELS.engineering_department_director
       );

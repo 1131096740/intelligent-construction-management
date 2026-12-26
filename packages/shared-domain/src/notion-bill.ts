@@ -26,10 +26,10 @@ export interface NotionBillDocument {
 }
 const systemColumns: readonly [NotionBillSystemKey, string, NotionBillColumnType][] = [
   ["name", "名称", "text"], ["spec", "规格型号", "text"], ["unit", "单位", "text"],
-  ["quantity", "数量", "number"], ["taxRate", "税率(%)", "number"],
-  ["unitPriceExclTax", "不含税单价(元)", "number"], ["unitPriceInclTax", "含税单价(元)", "number"],
-  ["amountExclTax", "不含税合价(元)", "number"], ["taxAmount", "税金(元)", "number"],
-  ["amountInclTax", "含税合价(元)", "number"], ["remark", "备注", "text"]
+  ["quantity", "数量", "number"], ["taxRate", "税率（%）", "number"],
+  ["unitPriceExclTax", "不含税单价（元）", "number"], ["unitPriceInclTax", "含税单价（元）", "number"],
+  ["amountExclTax", "不含税合价（元）", "number"], ["taxAmount", "税金（元）", "number"],
+  ["amountInclTax", "含税合价（元）", "number"], ["remark", "备注", "text"]
 ];
 const columnTypes = new Set(["text", "number", "select", "multi_select"]);
 const invalidIds = new Set(["__proto__", "prototype", "constructor"]);
@@ -259,8 +259,33 @@ export function importedNotionBillRow(row: NotionBillRow): NotionBillRow {
   };
 }
 
+function addThousandsSeparators(digits: string): string {
+  return digits.replace(/\B(?=(\d{3})+(?!\d))/gu, ",");
+}
+
+function formatScaledDecimal(
+  value: number,
+  minFractionDigits: number,
+  maxFractionDigits: number
+): string {
+  if (!Number.isFinite(value)) return "";
+  const scaled = parseDecimalNumberScaled(value, maxFractionDigits);
+  const negative = scaled < 0n;
+  const abs = negative ? -scaled : scaled;
+  const base = 10n ** BigInt(maxFractionDigits);
+  const whole = addThousandsSeparators((abs / base).toString());
+  if (maxFractionDigits <= 0) {
+    return `${negative ? "-" : ""}${whole}`;
+  }
+  let frac = (abs % base).toString().padStart(maxFractionDigits, "0");
+  while (frac.length > minFractionDigits && frac.endsWith("0")) {
+    frac = frac.slice(0, -1);
+  }
+  return `${negative ? "-" : ""}${whole}${frac.length > 0 ? `.${frac}` : ""}`;
+}
+
 export function formatNotionBillMoney(value: number) {
-  return value.toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return formatScaledDecimal(value, 2, 2);
 }
 
 export function formatNotionBillCell(column: NotionBillColumn, value: NotionBillRow["cells"][string] | undefined) {
@@ -269,7 +294,7 @@ export function formatNotionBillCell(column: NotionBillColumn, value: NotionBill
     if (column.systemKey === "taxRate") return `${value}%`;
     if (notionBillTotalFields[column.systemKey]) return formatNotionBillMoney(value);
     if (column.systemKey === "unitPriceExclTax" || column.systemKey === "unitPriceInclTax") {
-      return value.toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+      return formatScaledDecimal(value, 2, 4);
     }
   }
   return String(value ?? "");
