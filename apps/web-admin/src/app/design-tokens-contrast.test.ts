@@ -97,8 +97,12 @@ describe("design tokens WCAG AA contrast & mobile viewport (P0-21 / P0-26)", () 
 
     // Body form inputs retain >= 3:1 control border contrast
     expect(cleanTokens).toMatch(
-      /\.t-form\s+\.t-input,\s*\.t-form\s+\.t-textarea__inner,\s*\.t-form\s+\.t-select-input\s*\{[^}]*--jg-color-border-strong/s
+      /\.t-form\s+\.t-input,\s*\.t-form\s+\.t-textarea__inner,\s*\.t-form\s+\.t-select-input,\s*\.t-form\s+\.t-input-number,\s*\.t-form\s+\.t-range-input\s*\{[^}]*--jg-color-border-strong/s
     );
+
+    // Table headers use opaque surface background so fixed left/right columns never bleed through on horizontal scroll
+    expect(cleanLayout).toMatch(/\.content\s+\.t-table\s+th\s*\{[^}]*background:\s*var\(--jg-color-bg-surface\);/s);
+    expect(cleanTokens).toMatch(/\.jg-ledger-card__table\s+\.t-table\s+th\s*\{[^}]*background:\s*var\(--jg-color-bg-surface\);/s);
 
     // Zebra striping is opt-in via .jg-table--zebra rather than global on all .t-table rows
     expect(cleanTokens).toContain(".jg-table--zebra .t-table tbody > tr:nth-child(even) > td");
