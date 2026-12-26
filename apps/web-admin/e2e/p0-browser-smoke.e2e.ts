@@ -630,7 +630,7 @@ test("opens the workbench shell and historical takeover entry", async ({ page })
   await page.getByRole("button", { name: "去复核归档", exact: true }).click();
   await expect(page.getByText("复核归档前核对")).toBeVisible();
   await expect(page.getByText("财务主管（财务复核员）已于")).toBeVisible();
-  await expect(page.getByText("¥ 600,000.00 / ¥ 300,000.00")).toBeVisible();
+  await expect(page.getByText("¥600,000.00 / ¥300,000.00")).toBeVisible();
 
   await page.getByRole("button", { name: "复核通过并归档", exact: true }).click();
   const confirmDialog = page.locator(".t-dialog").filter({ hasText: "复核通过并归档入账" });
