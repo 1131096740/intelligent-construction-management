@@ -35,6 +35,7 @@ import {
 } from "../../../api/private-file.api";
 import { formatUnknownApiError } from "../../../api/error-message";
 import { centsTextToYuanText, yuanTextToCentsText } from "../../../lib/money";
+import JgMoneyInput from "../../../components/JgMoneyInput.vue";
 import { formatBeijingDate, todayBeijingDate } from "../../../lib/date-display";
 import {
   CONTRACT_PRICING_MODE_OPTIONS,
@@ -1611,18 +1612,29 @@ defineExpose({ openRecord, reload: load });
           label="计价方式"
           :options="pricingMethodOptions"
         />
-        <t-input
+        <label
           v-if="pricingModeToAmountNature(contractForm.pricingMethod) === 'fixed'"
-          v-model="contractForm.amountYuan"
-          label="主合同总额（元）"
-          placeholder="填写含税合同总金额（元）"
-        />
-        <t-input
+          class="owner-contract-panel__field"
+        >
+          <span class="jg-field-label">主合同总额（元）</span>
+          <JgMoneyInput
+            v-model="contractForm.amountYuan"
+            unit="yuan"
+            required
+            placeholder="填写含税合同总金额（元）"
+          />
+        </label>
+        <label
           v-else
-          v-model="contractForm.estimatedAmountYuan"
-          label="预估参考总额（元，选填）"
-          placeholder="如已有概算或暂估金额可填写，留空则显示无固定总价"
-        />
+          class="owner-contract-panel__field"
+        >
+          <span class="jg-field-label">预估参考总额（元，选填）</span>
+          <JgMoneyInput
+            v-model="contractForm.estimatedAmountYuan"
+            unit="yuan"
+            placeholder="如已有概算或暂估金额可填写，留空则显示无固定总价"
+          />
+        </label>
         <t-input v-model="contractForm.taxRatePercent" label="约定税率（%）" placeholder="例如 9" />
         <label class="owner-contract-panel__field">
           <span class="jg-field-label">付款条款摘要</span>
@@ -1734,12 +1746,18 @@ defineExpose({ openRecord, reload: load });
           <t-radio-button value="decrease">减项</t-radio-button>
           <t-radio-button value="unchanged">金额不变</t-radio-button>
         </t-radio-group>
-        <t-input
+        <label
           v-if="supplementForm.changeDirection !== 'unchanged'"
-          v-model="supplementForm.amountDeltaYuan"
-          label="调整金额（元）"
-          placeholder="填写本次增项或减项金额（元）"
-        />
+          class="owner-contract-panel__field"
+        >
+          <span class="jg-field-label">调整金额（元）</span>
+          <JgMoneyInput
+            v-model="supplementForm.amountDeltaYuan"
+            unit="yuan"
+            required
+            placeholder="填写本次增项或减项金额（元）"
+          />
+        </label>
         <label class="owner-contract-panel__field">
           <span class="jg-field-label">变更内容说明</span>
           <t-textarea

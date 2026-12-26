@@ -33,12 +33,12 @@ import { formatUnknownApiError } from "../../api/error-message";
 import { broadcastWorkItemsMutated } from "../../app/work-item-sync";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
 import JgFormDraftBar from "../../components/JgFormDraftBar.vue";
+import JgMoneyInput from "../../components/JgMoneyInput.vue";
 import PublicCashCustodianSetupAlert from "../../components/PublicCashCustodianSetupAlert.vue";
 import { useServerFormDraft } from "../../composables/useServerFormDraft";
 import { notifySaveDraftAndStartNextResult } from "../../lib/form-draft-next";
-import { vInputMode } from "../../lib/input-mode";
+import { formatCentsDisplay } from "../../lib/money";
 import { readSingleRouteQuery } from "../../lib/new-tab-navigation";
-import { formatMoneyInputRmbHint } from "../../lib/rmb-uppercase";
 import { formatLedgerMoney } from "./fund-account-ledger.helpers";
 import {
   extractDraftAttachmentMeta,
@@ -261,9 +261,22 @@ function centsToInput(cents: bigint): string {
 }
 
 function formatCents(cents: bigint): string {
-  const whole = (cents / 100n).toString().replace(/\B(?=(\d{3})+(?!\d))/gu, ",");
-  const frac = (cents % 100n).toString().padStart(2, "0");
-  return `¥${whole}.${frac}`;
+  return formatCentsDisplay(cents);
+}
+
+function handleGrossAmountUpdate(val: string) {
+  form.grossReturnedAmountYuan = val;
+  syncFromGross();
+}
+
+function handleNetAmountUpdate(val: string) {
+  form.netCashReceivedYuan = val;
+  syncFromNet();
+}
+
+function handleFeeAmountUpdate(val: string) {
+  form.handlingFeeYuan = val;
+  syncFromFee();
 }
 
 function syncFromGross() {
@@ -303,8 +316,6 @@ const previewSummary = computed(() => {
   };
 });
 
-const grossRmbHint = computed(() => formatMoneyInputRmbHint(form.grossReturnedAmountYuan));
-const netRmbHint = computed(() => formatMoneyInputRmbHint(form.netCashReceivedYuan));
 
 const draftEnabled = computed(() => !isResubmit.value);
 const formDraft = useServerFormDraft({
@@ -1125,42 +1136,36 @@ onMounted(initPage);
         <div class="fund-receipt-form__grid fund-receipt-form__grid--three">
           <div class="fund-receipt-form__field">
             <label>回流对应金额（元）</label>
-            <t-input
-              v-model="form.grossReturnedAmountYuan"
-              v-input-mode="'decimal'"
+            <JgMoneyInput
+              :model-value="form.grossReturnedAmountYuan"
+              unit="yuan"
+              required
               placeholder="例如 50000.00"
               :disabled="submitting"
-              @change="syncFromGross"
+              @update:model-value="handleGrossAmountUpdate"
             />
-            <span
-              v-if="grossRmbHint"
-              class="fund-receipt-form__hint"
-            >{{ grossRmbHint }}</span>
           </div>
 
           <div class="fund-receipt-form__field">
             <label>实收现金金额（元）</label>
-            <t-input
-              v-model="form.netCashReceivedYuan"
-              v-input-mode="'decimal'"
+            <JgMoneyInput
+              :model-value="form.netCashReceivedYuan"
+              unit="yuan"
+              required
               placeholder="例如 49900.00"
               :disabled="submitting"
-              @change="syncFromNet"
+              @update:model-value="handleNetAmountUpdate"
             />
-            <span
-              v-if="netRmbHint"
-              class="fund-receipt-form__hint"
-            >{{ netRmbHint }}</span>
           </div>
 
           <div class="fund-receipt-form__field">
             <label>手续费（元，可填 0）</label>
-            <t-input
-              v-model="form.handlingFeeYuan"
-              v-input-mode="'decimal'"
+            <JgMoneyInput
+              :model-value="form.handlingFeeYuan"
+              unit="yuan"
               placeholder="0"
               :disabled="submitting"
-              @change="syncFromFee"
+              @update:model-value="handleFeeAmountUpdate"
             />
           </div>
         </div>

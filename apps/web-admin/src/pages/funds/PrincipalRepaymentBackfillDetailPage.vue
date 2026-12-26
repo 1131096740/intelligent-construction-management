@@ -39,8 +39,8 @@ import JgActionPageShell from "../../components/JgActionPageShell.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
+import JgMoneyInput from "../../components/JgMoneyInput.vue";
 import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
-import { vInputMode } from "../../lib/input-mode";
 import {
   formatLedgerMoney,
   formatTenThousandthsToDecimal,
@@ -946,11 +946,13 @@ onMounted(load);
               class="principal-backfill-detail__source-row"
             >
               <span>来源 {{ index + 1 }} · {{ source.sourceName || '待核对来源' }}（可用 {{ formatLedgerMoney(source.amountYuan) }}）</span>
-              <t-input
-                v-model="confirmAllocationInputs[source.id]"
-                v-input-mode="'decimal'"
+              <JgMoneyInput
+                :model-value="confirmAllocationInputs[source.id] ?? ''"
+                unit="yuan"
+                :max-decimals="4"
                 placeholder="扣减金额（元）"
                 :disabled="busy"
+                @update:model-value="(val) => (confirmAllocationInputs[source.id] = val)"
               />
             </div>
           </div>
@@ -1119,7 +1121,7 @@ onMounted(load);
   margin: 0;
   font-size: var(--jg-font-size-body);
   color: var(--jg-color-text-primary);
-  word-break: break-word;
+  overflow-wrap: break-word;
 }
 
 .principal-backfill-detail__alloc-list {

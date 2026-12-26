@@ -13,6 +13,7 @@ import {
   type PublicCashHandover, type PublicCashHandoverCommand, type PublicCashHandoverReadModel
 } from "../../api/public-cash-handover.api";
 import ApprovalWithdrawDialog, { type ApprovalWithdrawFact } from "../../components/ApprovalWithdrawDialog.vue";
+import JgMoneyInput from "../../components/JgMoneyInput.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import type { SensitiveActionFact } from "../../components/sensitive-action-dialog.config";
 import { formatYuanDisplay } from "../../lib/money";
@@ -364,7 +365,12 @@ watch(actor, owner => {
         </label>
         <label>
           实际交出金额（元）
-          <t-input v-model="deliveredYuan" inputmode="decimal" />
+          <JgMoneyInput
+            v-model="deliveredYuan"
+            unit="yuan"
+            :max-decimals="4"
+            required
+          />
         </label>
         <label>
           交付和盘点依据
@@ -379,7 +385,12 @@ watch(actor, owner => {
         <p>原交出 {{ amount(selected.deliveredYuan) }}。请填写你实际点收的金额。</p>
         <label>
           实点接收金额（元）
-          <t-input v-model="receivedYuan" inputmode="decimal" />
+          <JgMoneyInput
+            v-model="receivedYuan"
+            unit="yuan"
+            :max-decimals="4"
+            required
+          />
         </label>
         <t-space>
           <t-button :loading="saving" :disabled="!receivedYuan.trim()" @click="openReceiveConfirm">确认实际接收</t-button>

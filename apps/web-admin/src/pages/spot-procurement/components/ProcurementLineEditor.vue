@@ -5,6 +5,8 @@ import { calculateBusinessLineAmount, normalizeBusinessAmount, normalizeBusiness
 import { vInputMode } from "../../../lib/input-mode";
 import JgBusinessGridSelectionCell from "../../../components/JgBusinessGridSelectionCell.vue";
 import JgBusinessGridRowActionsCell from "../../../components/JgBusinessGridRowActionsCell.vue";
+import JgMoneyInput from "../../../components/JgMoneyInput.vue";
+import { formatYuanDisplay } from "../../../lib/money";
 import {
   applyJgBusinessGridLiveEdit,
   createJgBusinessGridTemplate,
@@ -30,10 +32,7 @@ function formatYuanAmount(raw: string | null): string | null {
   if (raw === "需修改输入") return raw;
   const trimmed = raw.trim();
   if (!/^-?\d+(?:\.\d+)?$/u.test(trimmed)) return raw;
-  const [integerPart = "0", fractionPart = ""] = trimmed.split(".");
-  const normalizedFraction = fractionPart.replace(/0+$/u, "");
-  const displayFraction = normalizedFraction.length >= 2 ? normalizedFraction : normalizedFraction.padEnd(2, "0");
-  return `¥${integerPart}.${displayFraction}`;
+  return formatYuanDisplay(trimmed);
 }
 function amount(row: ProcurementLineDraft) {
   try {
@@ -312,13 +311,13 @@ const columns = computed<JgBusinessGridColumn[]>(() => [{prop: "__selected", nam
               data-mobile-field="estimatedUnitPrice"
             >
               <span>预计单价（元）</span>
-              <t-input
-                v-input-mode="'decimal'"
-                :value="line.estimatedUnitPrice ?? ''"
+              <JgMoneyInput
+                :model-value="line.estimatedUnitPrice ?? ''"
+                unit="yuan"
+                :max-decimals="4"
                 :readonly="readonly"
                 placeholder="可留空"
-                suffix="元"
-                @change="updateField(index, 'estimatedUnitPrice', $event)"
+                @update:model-value="updateField(index, 'estimatedUnitPrice', $event)"
               />
             </label>
             <label
@@ -326,13 +325,13 @@ const columns = computed<JgBusinessGridColumn[]>(() => [{prop: "__selected", nam
               data-mobile-field="estimatedAmount"
             >
               <span>预计金额（元）</span>
-              <t-input
-                v-input-mode="'decimal'"
-                :value="line.estimatedAmount ?? ''"
+              <JgMoneyInput
+                :model-value="line.estimatedAmount ?? ''"
+                unit="yuan"
+                :max-decimals="4"
                 :readonly="readonly"
                 placeholder="留空自动计算"
-                suffix="元"
-                @change="updateField(index, 'estimatedAmount', $event)"
+                @update:model-value="updateField(index, 'estimatedAmount', $event)"
               />
             </label>
           </div>

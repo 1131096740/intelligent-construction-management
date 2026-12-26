@@ -21,6 +21,7 @@ import JgPendingHandlerCell from "../../components/JgPendingHandlerCell.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
 import JgPageHeader from "../../components/JgPageHeader.vue";
 import JgFullscreenActionPage from "../../components/JgFullscreenActionPage.vue";
+import JgMoneyInput from "../../components/JgMoneyInput.vue";
 import {
   LEDGER_PENDING_HANDLER_COLUMN_TITLE,
   sanitizeLedgerDisplayText
@@ -1859,7 +1860,7 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
               />
             </t-form-item>
             <t-form-item label="申请金额（元）" required-mark>
-              <t-input v-model="form.amountYuan" inputmode="decimal" placeholder="例如 50000" />
+              <JgMoneyInput v-model="form.amountYuan" unit="yuan" required placeholder="例如 50000" />
             </t-form-item>
             <t-form-item label="用途和依据" required-mark>
               <t-textarea v-model="form.reason" placeholder="请说明本次公司间互转的业务用途" />
@@ -1968,9 +1969,10 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
                   </span>
                 </t-form-item>
                 <t-form-item label="本次实际转账金额（元）" required-mark>
-                  <t-input
+                  <JgMoneyInput
                     v-model="registeredExecForm.amountYuan"
-                    inputmode="decimal"
+                    unit="yuan"
+                    required
                     placeholder="请输入本次实际转账金额"
                   />
                 </t-form-item>
@@ -1981,10 +1983,11 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
                     :key="batch.id"
                     :label="sourceBatchLabel(batch)"
                   >
-                    <t-input
-                      v-model="registeredAllocations[batch.id]"
-                      inputmode="decimal"
+                    <JgMoneyInput
+                      :model-value="registeredAllocations[batch.id] ?? ''"
+                      unit="yuan"
                       placeholder="本次从该批次转出金额（元）"
+                      @update:model-value="(val) => (registeredAllocations[batch.id] = val)"
                     />
                   </t-form-item>
                 </div>

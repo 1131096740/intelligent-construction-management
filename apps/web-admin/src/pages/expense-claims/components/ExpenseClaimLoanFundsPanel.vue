@@ -23,7 +23,7 @@ import {
   formatExpensePaymentMethodLabel,
   resolveExpensePayeeDisplay
 } from "../../../lib/expense-payee-display";
-import { centsTextToYuanText, yuanTextToCentsText } from "../../../lib/money";
+import { centsTextToYuanText, formatCentsDisplay, formatYuanDisplay, yuanTextToCentsText } from "../../../lib/money";
 import {
   resolveOperationalPaymentOpeningPolicy,
   validateOperationalPaymentOpeningSelection,
@@ -33,6 +33,7 @@ import OperationalPaymentOpeningFieldset from "../../../components/OperationalPa
 import BankFeeOptionalField from "../../../components/BankFeeOptionalField.vue";
 import DirectorProxyPaymentField from "../../../components/DirectorProxyPaymentField.vue";
 import FundSourceAutoPoolFieldset from "../../../components/FundSourceAutoPoolFieldset.vue";
+import JgMoneyInput from "../../../components/JgMoneyInput.vue";
 import { planOperationalAutoAllocations } from "../../../lib/registered-operational-funding";
 import { CORE_ARCHIVE_UPLOAD_POLICY } from "../../../components/file-upload-policy.config";
 import { parseOptionalBankFeeYuanToCentsString } from "../../../lib/bank-fee-input";
@@ -148,7 +149,7 @@ const availableRepayCents = computed(() => {
 });
 
 function formatMoney(cents: string) {
-  return `¥${centsTextToYuanText(cents)}`;
+  return formatCentsDisplay(cents);
 }
 
 function formatDate(value: string | null | undefined) {
@@ -275,7 +276,7 @@ const disburseOpeningPolicy = computed(() =>
 
 function formatDisburseAccountOptionLabel(account: FundAccount) {
   const asOf = formatBeijingDate(account.asOfDate, "未核对");
-  const bal = account.balanceYuan !== null ? `可用余额 ¥${account.balanceYuan}` : "余额待核对";
+  const bal = account.balanceYuan !== null ? `可用余额 ${formatYuanDisplay(account.balanceYuan)}` : "余额待核对";
   return `${account.name}（核对日 ${asOf} · ${bal}）`;
 }
 
@@ -1036,11 +1037,11 @@ async function generateFinalDisbursementPdf() {
             label="本次放款金额（元）"
             required-mark
           >
-            <t-input
+            <JgMoneyInput
               v-model="disburseForm.amountYuan"
-              inputmode="decimal"
+              unit="yuan"
+              required
               placeholder="例如 2000.00"
-              suffix="元"
             />
           </t-form-item>
           <t-form-item
@@ -1186,11 +1187,11 @@ async function generateFinalDisbursementPdf() {
             label="退还金额（元）"
             required-mark
           >
-            <t-input
+            <JgMoneyInput
               v-model="repayForm.amountYuan"
-              inputmode="decimal"
+              unit="yuan"
+              required
               placeholder="输入实际收到退回金额"
-              suffix="元"
             />
           </t-form-item>
           <t-form-item
@@ -1214,7 +1215,7 @@ async function generateFinalDisbursementPdf() {
           <t-select
             v-model="repayForm.accountScopeKey"
             :options="eligibleRepayAccounts.map((acc) => ({
-              label: `${acc.name}（当前余额 ¥${acc.balanceYuan}）`,
+              label: `${acc.name}（当前余额 ${formatYuanDisplay(acc.balanceYuan)}）`,
               value: acc.scopeKey
             }))"
             placeholder="选择实际收到退回款项的资金账户"

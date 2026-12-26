@@ -18,9 +18,10 @@ import {
   localBusinessForm
 } from "../../lib/local-business-form";
 import { useCompactViewport } from "../../composables/useCompactViewport";
-import { centsTextToYuanText } from "../../lib/money";
+import { centsTextToYuanText, formatCentsDisplay } from "../../lib/money";
 import { formatBeijingDate, formatBeijingDateTime } from "../../lib/date-display";
 import DurableFilePicker from "../../components/DurableFilePicker.vue";
+import JgMoneyInput from "../../components/JgMoneyInput.vue";
 import { onBeforeRouteLeave, useRoute, useRouter } from "vue-router";
 import SpotProcurementPaymentTabPanel from "./components/SpotProcurementPaymentTabPanel.vue";
 import { formatUnknownApiError } from "../../api/error-message";
@@ -1429,7 +1430,7 @@ onMounted(() => {
               </div>
             </template>
             <template #estimatedAmount="{ row }">
-              <span class="spot-amount-cell">{{ row.requestProtocolVersion === 2 ? (row.estimatedTotalAmount == null ? "待确定" : `${row.estimatedTotalAmount} 元`) : (row.approvedAmountCents ? `¥${centsTextToYuanText(row.approvedAmountCents)}` : "待确定") }}</span>
+              <span class="spot-amount-cell">{{ row.requestProtocolVersion === 2 ? (row.estimatedTotalAmount == null ? "待确定" : `${row.estimatedTotalAmount} 元`) : (row.approvedAmountCents ? formatCentsDisplay(row.approvedAmountCents) : "待确定") }}</span>
             </template>
             <template #materialReason="{ row }">
               <div class="two-line-cell">
@@ -1772,16 +1773,14 @@ onMounted(() => {
               </label>
               <label class="form-field">
                 <span>申请预计总金额（元，可空）</span>
-                <t-input
+                <JgMoneyInput
                   v-model="createForm.estimatedTotalAmount"
+                  unit="yuan"
+                  :max-decimals="4"
+                  :error="createAmountFieldError"
                   placeholder="未确定请留空；仅供采购核对"
                   @blur="createFieldTouched.estimatedTotalAmount = true"
                 />
-                <small
-                  v-if="createAmountFieldError"
-                  class="create-field-error"
-                  role="alert"
-                >{{ createAmountFieldError }}</small>
               </label>
               <label class="form-field form-field--wide">
                 <span>物资用途及采购原因（可空）</span>
@@ -2010,7 +2009,6 @@ onMounted(() => {
   color: var(--jg-color-text-primary);
   font-weight: var(--jg-font-weight-medium);
   white-space: normal;
-  word-break: break-word;
   overflow-wrap: anywhere;
 }
 

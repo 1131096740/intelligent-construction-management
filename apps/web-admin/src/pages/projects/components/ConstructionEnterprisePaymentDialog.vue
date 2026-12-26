@@ -24,7 +24,8 @@ import {
   type RecordProjectUpstreamFundFactPayload
 } from "../../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../../api/error-message";
-import { centsTextToYuanText, yuanTextToCentsText } from "../../../lib/money";
+import { formatCentsDisplay, yuanTextToCentsText } from "../../../lib/money";
+import JgMoneyInput from "../../../components/JgMoneyInput.vue";
 import { todayBeijingDate } from "../../../lib/date-display";
 import UpwardRemittanceFundLinkagePanel from "./UpwardRemittanceFundLinkagePanel.vue";
 import { useUpwardRemittanceFundLinkage } from "./useUpwardRemittanceFundLinkage";
@@ -222,7 +223,7 @@ function today() {
 }
 
 function formatYuan(value: string | null | undefined) {
-  return value ? `¥${centsTextToYuanText(value)}` : "—";
+  return formatCentsDisplay(value);
 }
 
 function formatRemittanceContractLabel(contract: {
@@ -641,8 +642,10 @@ async function submit() {
         </label>
         <label>
           实际付款金额（元）
-          <t-input
+          <JgMoneyInput
             v-model="downstreamForm.amountYuan"
+            unit="yuan"
+            required
             placeholder="按真实凭据填写；超过结算金额时如实登记并提示超付"
           />
         </label>
@@ -755,8 +758,10 @@ async function submit() {
                 aria-hidden="true"
               >*</span>
             </span>
-            <t-input
+            <JgMoneyInput
               v-model="remittanceForm.amountYuan"
+              unit="yuan"
+              required
               placeholder="请输入实际到账金额"
             />
           </label>

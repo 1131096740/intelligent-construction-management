@@ -43,7 +43,8 @@ import {
   type HistoryExpenseRowInput,
   type HistoryExpenseRowReadModel
 } from "../../api/history-expense.api";
-import { centsTextToYuanText } from "../../lib/money";
+import { centsTextToYuanText, formatCentsDisplay } from "../../lib/money";
+import JgMoneyInput from "../../components/JgMoneyInput.vue";
 import { resolveBusinessRecordRoute } from "../../lib/business-record-route";
 import {
   clearRouteQueryKeys,
@@ -376,7 +377,7 @@ function resolveDetailRowTarget(row: HistoryExpenseRowReadModel) {
 }
 
 function amount(cents: string | null | undefined) {
-  return cents === null || cents === undefined ? "待核对" : `¥${centsTextToYuanText(cents)}`;
+  return formatCentsDisplay(cents, { emptyText: "待核对" });
 }
 
 function categoryLabel(code: string | null | undefined) {
@@ -1613,7 +1614,11 @@ onMounted(loadProjects);
       </label>
       <label class="field">
         <span>更正后金额</span>
-        <t-input v-model="correctionAmount" placeholder="例如 700.00" />
+        <JgMoneyInput
+          v-model="correctionAmount"
+          unit="yuan"
+          placeholder="例如 700.00"
+        />
       </label>
       <label class="field">
         <span>付款情况</span>
@@ -1629,7 +1634,11 @@ onMounted(loadProjects);
       </label>
       <label class="field">
         <span>已付金额</span>
-        <t-input v-model="correctionPaidAmount" placeholder="付款状态待核对时留空" />
+        <JgMoneyInput
+          v-model="correctionPaidAmount"
+          unit="yuan"
+          placeholder="付款状态待核对时留空"
+        />
       </label>
       <label class="field">
         <span>付款公司/来源</span>
@@ -1736,7 +1745,11 @@ onMounted(loadProjects);
       </p>
       <label class="field">
         <span>金额（元）</span>
-        <t-input v-model="draftEditAmount" placeholder="例如 700.00" />
+        <JgMoneyInput
+          v-model="draftEditAmount"
+          unit="yuan"
+          placeholder="例如 700.00"
+        />
       </label>
       <label class="field">
         <span>付款情况</span>
@@ -1752,7 +1765,11 @@ onMounted(loadProjects);
       </label>
       <label class="field">
         <span>已付金额（元）</span>
-        <t-input v-model="draftEditPaidAmount" placeholder="付款状态待核对时留空" />
+        <JgMoneyInput
+          v-model="draftEditPaidAmount"
+          unit="yuan"
+          placeholder="付款状态待核对时留空"
+        />
       </label>
       <label class="field">
         <span>收款方</span>

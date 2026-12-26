@@ -33,12 +33,11 @@ import BusinessStatusSummary from "../../components/BusinessStatusSummary.vue";
 import DurableFilePicker from "../../components/DurableFilePicker.vue";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
 import JgFormDraftBar from "../../components/JgFormDraftBar.vue";
+import JgMoneyInput from "../../components/JgMoneyInput.vue";
 import { useServerFormDraft } from "../../composables/useServerFormDraft";
 import { toastSuccess } from "../../lib/feedback-toast";
 import { notifySaveDraftAndStartNextResult } from "../../lib/form-draft-next";
-import { vInputMode } from "../../lib/input-mode";
 import { readSingleRouteQuery } from "../../lib/new-tab-navigation";
-import { formatMoneyInputRmbHint } from "../../lib/rmb-uppercase";
 import { useUnsavedChangesGuard } from "../../lib/use-unsaved-changes-guard";
 import {
   formatLedgerMoney,
@@ -255,7 +254,6 @@ const openingPolicy = usePrincipalRepaymentOpeningTreatment({
   lockedResubmitTreatment
 });
 
-const amountRmbHint = computed(() => formatMoneyInputRmbHint(form.amountYuan));
 
 const normalizedPositiveAmount = computed<string | null>(() => {
   const raw = form.amountYuan.trim();
@@ -1165,16 +1163,14 @@ onMounted(initPage);
 
           <div class="principal-backfill-form__field">
             <label>本次实际归还本金金额（元，必填）</label>
-            <t-input
+            <JgMoneyInput
               v-model="form.amountYuan"
-              v-input-mode="'decimal'"
+              unit="yuan"
+              :max-decimals="4"
+              required
               placeholder="例如 50000.00"
               :disabled="submitting"
             />
-            <span
-              v-if="amountRmbHint"
-              class="principal-backfill-form__hint"
-            >{{ amountRmbHint }}</span>
           </div>
         </div>
 
@@ -1430,11 +1426,13 @@ onMounted(initPage);
                 </t-tag>
                 <span class="principal-backfill-form__hint">可用 {{ formatLedgerMoney(source.amountYuan) }}</span>
               </div>
-              <t-input
-                v-model="allocationInputs[source.id]"
-                v-input-mode="'decimal'"
+              <JgMoneyInput
+                :model-value="allocationInputs[source.id] ?? ''"
+                unit="yuan"
+                :max-decimals="4"
                 placeholder="本次扣减金额（元）"
                 :disabled="submitting"
+                @update:model-value="(val) => (allocationInputs[source.id] = val)"
               />
             </div>
           </div>

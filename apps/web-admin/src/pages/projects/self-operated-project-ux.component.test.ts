@@ -469,6 +469,17 @@ describe("self-operated general contractor project UX components", () => {
         if (name === "../../../components/ApprovalWithdrawDialog.vue") {
           return { default: defineComponent({ render: () => h("ApprovalWithdrawDialog") }) };
         }
+        if (name === "../../../components/JgMoneyInput.vue") {
+          return {
+            default: defineComponent({
+              props: ["modelValue", "unit", "placeholder", "disabled"],
+              emits: ["update:modelValue"],
+              setup(props) {
+                return () => h("JgMoneyInput", { modelValue: props.modelValue, unit: props.unit });
+              }
+            })
+          };
+        }
         if (name === "../../../components/JgMobileRecordCard.vue") {
           return {
             default: defineComponent({

@@ -22,7 +22,8 @@ import { formatUnknownApiError } from "../../../api/error-message";
 import JgBusinessHelp from "../../../components/JgBusinessHelp.vue";
 import JgSlideDrawer from "../../../components/JgSlideDrawer.vue";
 import { useCompactViewport } from "../../../composables/useCompactViewport";
-import { centsTextToInputYuanText, centsTextToYuanText, yuanTextToCentsText } from "../../../lib/money";
+import { centsTextToInputYuanText, formatCentsDisplay, yuanTextToCentsText } from "../../../lib/money";
+import JgMoneyInput from "../../../components/JgMoneyInput.vue";
 import { formatBeijingDate, todayBeijingDate } from "../../../lib/date-display";
 
 const props = defineProps<{
@@ -107,7 +108,7 @@ function today() {
 }
 
 function formatYuan(value: string | null | undefined) {
-  return value ? `¥${centsTextToYuanText(value)}` : "—";
+  return formatCentsDisplay(value);
 }
 
 function dateText(value: string) {
@@ -489,8 +490,10 @@ async function submitCorrectionConfirmation() {
         </label>
         <label>
           实际金额（元）
-          <t-input
+          <JgMoneyInput
             v-model="registration.amountYuan"
+            unit="yuan"
+            required
             placeholder="按实际扣费金额填写"
             :disabled="registrationSubmitting || registrationAttempt !== null"
           />
@@ -755,8 +758,10 @@ async function submitCorrectionConfirmation() {
         </label>
         <label>
           更正后金额（元）
-          <t-input
+          <JgMoneyInput
             v-model="correctionForm.amountYuan"
+            unit="yuan"
+            required
             :disabled="correctionStage === 'confirm'"
           />
         </label>
