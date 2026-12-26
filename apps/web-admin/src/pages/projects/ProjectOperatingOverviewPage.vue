@@ -4425,17 +4425,12 @@ function setExpenseActionError(messageText: string) {
 
 .cockpit-kpi-card--interactive {
   cursor: pointer;
-  transition:
-    border-color var(--jg-duration-fast) var(--jg-ease-standard),
-    background-color var(--jg-duration-fast) var(--jg-ease-standard),
-    transform var(--jg-duration-fast) var(--jg-ease-standard);
+  transition: background-color var(--jg-duration-fast) var(--jg-ease-standard);
 }
 
 .cockpit-kpi-link:hover .cockpit-kpi-card--interactive,
 .cockpit-kpi-link:focus-visible .cockpit-kpi-card--interactive {
-  border-color: var(--jg-color-brand);
-  background: var(--jg-color-bg-brand-soft);
-  transform: translateY(-1px);
+  background: var(--jg-color-bg-muted);
 }
 
 .cockpit-kpi-card__head {
@@ -4468,10 +4463,6 @@ function setExpenseActionError(messageText: string) {
   font-size: var(--jg-font-size-page-title);
   line-height: var(--jg-line-height-tight);
   font-weight: var(--jg-font-weight-semibold);
-  color: var(--jg-color-text-primary);
-}
-
-.cockpit-kpi-card__value.is-brand {
   color: var(--jg-color-text-primary);
 }
 
@@ -4541,7 +4532,7 @@ function setExpenseActionError(messageText: string) {
 }
 
 .cash-waterfall__seg--paid {
-  background: var(--jg-color-brand);
+  background: var(--jg-data-spent);
 }
 
 .cash-waterfall__seg--locked {
@@ -4575,7 +4566,7 @@ function setExpenseActionError(messageText: string) {
 }
 
 .cash-waterfall__dot--paid {
-  background: var(--jg-color-brand);
+  background: var(--jg-data-spent);
 }
 
 .cash-waterfall__dot--locked {

@@ -443,10 +443,6 @@ async function savePartyStatusWithCapability(partyId: string, isActive: boolean,
   min-width: 0;
 }
 
-.party-detail-page :deep(.jg-page-header__actions) {
-  justify-content: flex-end;
-}
-
 .party-detail-section {
   min-width: 0;
   overflow: hidden;

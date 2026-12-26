@@ -406,8 +406,9 @@ describe("project operating overview structure", () => {
   it("removes brand-blue hero card emphasis, 11px hints, arrow pseudo-icons, and upgrades cash waterfall display", () => {
     expect(source).not.toContain("cockpit-kpi-card__arrow");
     expect(source).toMatch(/\.cockpit-kpi-card__hint\s*\{[^}]*font-size:\s*var\(--jg-font-size-meta\);/s);
-    expect(source).toMatch(/\.cockpit-kpi-card__value\.is-brand\s*\{[^}]*color:\s*var\(--jg-color-text-primary\);/s);
+    expect(source).not.toContain("cockpit-kpi-card__value.is-brand");
     expect(source).toMatch(/\.cockpit-kpi-card__value\.is-muted\s*\{[^}]*color:\s*var\(--jg-color-text-secondary\);/s);
+    expect(source).toMatch(/\.cash-waterfall__seg--paid\s*\{[^}]*background:\s*var\(--jg-data-spent\);/s);
     expect(source).toContain("cashWaterfall.paidPctText");
     expect(source).toContain("cashWaterfall.lockedPctText");
     expect(source).toContain("cashWaterfall.freePctText");
