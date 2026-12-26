@@ -192,4 +192,28 @@ describe("html-to-pdf shared helper", () => {
     expect(page2).toContain("第2页/共2页");
     expect(page2).toContain("¥89,012.34");
   });
+
+  it("keeps CJK + ASCII space + middot and Latin digits + space + 元 cohesive across mixed-font PDF runs", async () => {
+    const fontFaceCss = await getOptionalInlineFontFaceCss();
+    const html = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8" />${OFFLINE_PDF_CSP_META}<style>
+      ${fontFaceCss}
+      @page { size: 595pt 420pt; margin: 40pt; }
+      body { margin: 0; font-family: ${DEFAULT_CJK_FONT_STACK}; font-size: 11pt; }
+      h1 { font-size: 15pt; font-weight: 400; margin: 0 0 10pt 0; }
+    </style></head><body>
+      <h1>历史合同接管 · 期初结算确认依据</h1>
+      <p>接管前历史已结算金额：1410175.88 元</p>
+      <p>接管前历史已付金额：1180000.00 元</p>
+    </body></html>`;
+
+    const pdfBytes = await renderOfflineHtmlToPdf(html, {
+      pageSize: { width: 595, height: 420 }
+    });
+    const extracted = pdfPublicTextItems(pdfBytes)
+      .map((item) => item.text)
+      .join("\n");
+    expect(extracted).toContain("历史合同接管 · 期初结算确认依据");
+    expect(extracted).toContain("1410175.88 元");
+    expect(extracted).toContain("1180000.00 元");
+  });
 });
