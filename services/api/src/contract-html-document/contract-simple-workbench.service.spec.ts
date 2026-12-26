@@ -315,8 +315,8 @@ it("导入正式与旧版 CSV，导出 XLSX 的十一列及对齐的三项合计
   const csv = Buffer.from('﻿品名,规格,单位,数量,税率,不含税单价,含税单价,不含税金额,税金,含税金额,备注,自定义\r\n"钢材,普通",规格一,套,100,13%,100,113,10000,1300,11300,验收,"两项"\r\n');
   const imported = await importSimpleBill(upload(csv, "合同清单.csv", "text/csv"));
   expect(imported.columns.slice(0, 11).map(column => column.name)).toEqual([
-    "名称", "规格型号", "单位", "数量", "税率(%)", "不含税单价(元)", "含税单价(元)",
-    "不含税合价(元)", "税金(元)", "含税合价(元)", "备注"
+    "名称", "规格型号", "单位", "数量", "税率（%）", "不含税单价（元）", "含税单价（元）",
+    "不含税合价（元）", "税金（元）", "含税合价（元）", "备注"
   ]);
   expect(imported.rows[0].cells).toMatchObject({ name: "钢材,普通", taxRate: 13, "import-12": "两项" });
   const xlsx = await exportSimpleBill(imported);
@@ -884,14 +884,14 @@ it("exportSimpleBill 对表头、文本及多选标签进行公式注入转义�
   expect(sheet.getRow(2).getCell(col("名称")).value).toBe("'=HYPERLINK(\"http://evil\")");
   expect(sheet.getRow(2).getCell(col("规格型号")).value).toBe("' +1+1");
   expect(sheet.getRow(2).getCell(col("数量")).value).toBe(10);
-  expect(sheet.getRow(2).getCell(col("税率(%)")).value).toBe(13);
-  expect(sheet.getRow(2).getCell(col("含税单价(元)")).value).toBe(113);
-  expect(sheet.getRow(2).getCell(col("含税合价(元)")).value).toBe(1130);
+  expect(sheet.getRow(2).getCell(col("税率（%）")).value).toBe(13);
+  expect(sheet.getRow(2).getCell(col("含税单价（元）")).value).toBe(113);
+  expect(sheet.getRow(2).getCell(col("含税合价（元）")).value).toBe(1130);
   expect(sheet.getRow(2).getCell(col("备注")).value).toBe("'\n=CMD()");
   expect(sheet.getRow(2).getCell(col("'=SUM(A1)")).value).toBe("'\u00a0@evil");
   expect(sheet.getRow(2).getCell(col("标签")).value).toBe("'=tag1、正常标签");
   expect(sheet.getRow(3).getCell(col("名称")).value).toBe("合计");
-  expect(sheet.getRow(3).getCell(col("含税合价(元)")).value).toBe(1130);
+  expect(sheet.getRow(3).getCell(col("含税合价（元）")).value).toBe(1130);
 });
 
 test("self_operated project hard-blocks affiliate and upward drafts in ContractSimpleWorkbenchService while allowing in_ledger", async () => {

@@ -333,7 +333,7 @@ describe("settlement document renderer", () => {
       "乙方",
       "编制人",
       fieldLabel,
-      "项目总工",
+      "技术总工",
       "合同部主管",
       "项目经理",
       "财务主管"

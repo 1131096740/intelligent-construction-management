@@ -1,7 +1,7 @@
 import { lockMasterDataRow } from "../master-data/master-data-lifecycle";
 import { BadRequestException, NotFoundException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
-import { type RoleKey } from "@jiangkong/shared-domain";
+import { ROLE_LABELS, type RoleKey } from "@jiangkong/shared-domain";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import type { AdjustProjectConstructionEnterpriseEffectiveDateDto } from "./dto/adjust-project-construction-enterprise-effective-date.dto";
 import type { AssignProjectAffiliateDto } from "./dto/assign-project-affiliate.dto";
@@ -14,31 +14,6 @@ import {
 } from "./project-common";
 import { autoActivateProjectOperatingLedgerIfReadyInTransaction } from "./project-operating-activation";
 import { translateOperatingProfileConstraint } from "./project-operating-constraint";
-
-const ROLE_LABELS: Record<RoleKey, string> = {
-  chairman: "董事长",
-  general_manager: "总经理",
-  deputy_general_manager: "副总经理",
-  project_manager: "项目经理",
-  contract_director: "合同部主管",
-  contract_staff: "合同员",
-  budget_director: "预算部主管",
-  budget_staff: "预算员",
-  finance_director: "财务主管",
-  finance_staff: "出纳",
-  finance_accountant: "会计",
-  material_director: "物资主管",
-  material_staff: "物资员",
-  engineering_department_member: "公司工程技术部成员",
-  engineering_department_director: "公司工程技术部部长",
-  engineering_director: "项目总工",
-  engineering_foreman: "施工员",
-  engineering_tech: "技术负责人",
-  comprehensive_director: "综合部主管",
-  comprehensive_staff: "综合部综合员",
-  employee: "员工",
-  super_admin: "系统管理员"
-};
 
 export async function getAffiliateMappingReport(deps: Pick<ProjectDependencies, "prisma">) {
   const [projects, assignments] = await Promise.all([

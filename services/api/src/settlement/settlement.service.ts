@@ -21,6 +21,7 @@ import { Prisma, type ContractVersion, type Settlement, type SettlementDraft } f
 import {
   canCreateSettlementFromContractStatus,
   resolveEffectiveRoleKeys,
+  roleLabel,
   contractInvoiceTypeLabel,
   contractTaxModeLabel,
   ContractVersionStatus,
@@ -147,7 +148,7 @@ const MATERIAL_MECHANICAL_SETTLEMENT_NODES: SettlementApprovalNode[] = [
 
 const LABOR_PROFESSIONAL_SETTLEMENT_NODES: SettlementApprovalNode[] = [
   { name: "施工员/技术负责人", mode: "any", roleKeys: ["engineering_foreman", "engineering_tech"] },
-  { name: "项目总工", mode: "any", roleKeys: ["engineering_director"] },
+  { name: "技术总工", mode: "any", roleKeys: ["engineering_director"] },
   { name: "合同部主管", mode: "any", roleKeys: ["contract_director"] },
   { name: "项目经理", mode: "any", roleKeys: ["project_manager"] },
   { name: "财务主管", mode: "any", roleKeys: ["finance_director"] }
@@ -166,34 +167,6 @@ const SETTLEMENT_ACTIVE_PERIOD_STATUSES = [
 ] as const satisfies readonly SettlementStatus[];
 const SETTLEMENT_EXCEPTION_USAGE_ACTIVE_STATUSES = ["occupied", "used"] as const;
 const SETTLEMENT_PREVIOUS_EFFECTIVE_STATUSES = ["effective", "partially_paid", "paid"] as const;
-
-const ROLE_LABELS: Record<string, string> = {
-  chairman: "董事长",
-  general_manager: "总经理",
-  deputy_general_manager: "副总经理",
-  project_manager: "项目经理",
-  contract_director: "合同部主管",
-  contract_staff: "合同员",
-  budget_director: "预算部主管",
-  budget_staff: "预算员",
-  finance_director: "财务主管",
-  finance_staff: "出纳",
-  finance_accountant: "会计",
-  material_director: "物资主管",
-  material_staff: "物资员",
-  engineering_department_member: "公司工程技术部成员",
-  engineering_department_director: "公司工程技术部部长",
-  engineering_director: "项目总工",
-  engineering_foreman: "施工员",
-  engineering_tech: "技术负责人",
-  comprehensive_director: "综合部主管",
-  comprehensive_staff: "综合部综合员",
-  employee: "员工",
-  super_admin: "系统管理员"
-};
-
-const roleLabel = (key: string) =>
-  Object.hasOwn(ROLE_LABELS, key) ? ROLE_LABELS[key] : "其他岗位";
 
 function formatSettlementAmount(cents: bigint): string {
   const sign = cents < 0n ? "-" : "";
@@ -1809,7 +1782,7 @@ export class SettlementService {
       .map(({ userId, roleKey }) => ({ userId, roleKey }));
     const frozenNodes = contract.contractTypeKey === "material_purchase" || contract.contractTypeKey === "equipment_rental"
       ? [fieldNode, node("物资主管", "material_director", candidates("material_director")), node("合同部主管", "contract_director", candidates("contract_director")), node("项目经理", "project_manager", candidates("project_manager", projectRows)), node("财务主管", "finance_director", candidates("finance_director"))]
-      : [fieldNode, node("项目总工", "engineering_director", [participants.engineeringDirectorUserId!]), node("合同部主管", "contract_director", candidates("contract_director")), node("项目经理", "project_manager", candidates("project_manager", projectRows)), node("财务主管", "finance_director", candidates("finance_director"))];
+      : [fieldNode, node("技术总工", "engineering_director", [participants.engineeringDirectorUserId!]), node("合同部主管", "contract_director", candidates("contract_director")), node("项目经理", "project_manager", candidates("project_manager", projectRows)), node("财务主管", "finance_director", candidates("finance_director"))];
     const confirmations = governed.finalConfirmations;
     const v2Final = governed.finalDeclarationVersion === 1;
     const confirmationChecks = [

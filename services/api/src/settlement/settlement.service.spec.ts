@@ -290,7 +290,7 @@ describe("SettlementService", () => {
       { projectId: "project-1", userId: "foreman-1", roleKey: "engineering_foreman", userIsActive: true },
       { projectId: "project-1", userId: "chief-1", roleKey: "engineering_director", userIsActive: true },
       { projectId: "project-1", userId: "chief-2", roleKey: "engineering_director", userIsActive: true }
-    ], [], "项目总工配置缺失或冲突"],
+    ], [], "技术总工配置缺失或冲突"],
     ["missing mandatory company candidates", [
       { projectId: "project-1", userId: "foreman-1", roleKey: "engineering_foreman", userIsActive: true },
       { projectId: "project-1", userId: "chief-1", roleKey: "engineering_director", userIsActive: true },
@@ -2639,7 +2639,7 @@ describe("SettlementService", () => {
       data: expect.objectContaining({
         frozenNodes: [
           { name: "施工员/技术负责人", mode: "any", roleKeys: ["engineering_foreman", "engineering_tech"] },
-          { name: "项目总工", mode: "any", roleKeys: ["engineering_director"] },
+          { name: "技术总工", mode: "any", roleKeys: ["engineering_director"] },
           { name: "合同部主管", mode: "any", roleKeys: ["contract_director"] },
           { name: "项目经理", mode: "any", roleKeys: ["project_manager"] },
           { name: "财务主管", mode: "any", roleKeys: ["finance_director"] }
@@ -2712,7 +2712,7 @@ describe("SettlementService", () => {
       data: expect.objectContaining({
         frozenNodes: expect.arrayContaining([
           { name: "施工员/技术负责人", mode: "any", roleKeys: ["engineering_foreman", "engineering_tech"] },
-          { name: "项目总工", mode: "any", roleKeys: ["engineering_director"] },
+          { name: "技术总工", mode: "any", roleKeys: ["engineering_director"] },
         ])
       })
     });

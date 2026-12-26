@@ -297,7 +297,7 @@ describe("ContractApprovalRouteService", () => {
 
     await expect(
       service.freezeNewContractRoute(tx as Prisma.TransactionClient, contract("labor_subcontract"), "staff-1")
-    ).rejects.toThrow("所属项目的项目总工配置缺失或冲突");
+    ).rejects.toThrow("所属项目的技术总工配置缺失或冲突");
   });
 
   it("retains the applicant as the project engineer approver", async () => {

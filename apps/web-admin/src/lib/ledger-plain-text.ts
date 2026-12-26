@@ -3,22 +3,7 @@ import { ROLE_LABELS, type RoleKey } from "@jiangkong/shared-domain";
 /** 全站台账统一“当前待办人”列标题 */
 export const LEDGER_PENDING_HANDLER_COLUMN_TITLE = "当前待办人" as const;
 
-export const LEDGER_ROLE_LABELS: Readonly<Record<RoleKey, string>> = Object.freeze({
-  ...ROLE_LABELS,
-  contract_director: "合同主管",
-  contract_staff: "合同专员",
-  budget_director: "预算主管",
-  budget_staff: "预算专员",
-  material_director: "材料主管",
-  material_staff: "材料专员",
-  engineering_department_director: "工程部主管",
-  engineering_department_member: "工程部成员",
-  engineering_director: "工程主管",
-  engineering_foreman: ROLE_LABELS.engineering_foreman,
-  engineering_tech: ROLE_LABELS.engineering_tech,
-  comprehensive_staff: "综合部职员",
-  employee: "普通员工"
-});
+export const LEDGER_ROLE_LABELS: Readonly<Record<RoleKey, string>> = ROLE_LABELS;
 
 /** 含下划线的英文状态/流程枚举词典（可安全在任意展示句中替换，不会误伤业务编号与正常文本） */
 const SNAKE_CASE_WORKFLOW_TOKEN_LABELS: Readonly<Record<string, string>> = Object.freeze({

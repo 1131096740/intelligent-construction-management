@@ -1,4 +1,4 @@
-import type { RoleKey } from "@jiangkong/shared-domain";
+import { ROLE_LABELS, type RoleKey } from "@jiangkong/shared-domain";
 import { computed, watch, type Ref } from "vue";
 import type {
   OutboundLoanDeductOpeningTreatment,
@@ -12,30 +12,7 @@ import {
 import { formatLoanLedgerYuan, parseYuanTenThousandths } from "../loan-ledger.helpers";
 import { formatLedgerRoleLabel } from "../../../lib/ledger-plain-text";
 
-export const OUTBOUND_LOAN_ROLE_LABELS: Readonly<Partial<Record<RoleKey, string>>> = {
-  chairman: "董事长",
-  general_manager: "总经理",
-  deputy_general_manager: "副总经理",
-  project_manager: "项目经理",
-  contract_director: "合同主管",
-  contract_staff: "合同专员",
-  budget_director: "预算主管",
-  budget_staff: "预算专员",
-  finance_director: "财务主管",
-  finance_accountant: "会计",
-  finance_staff: "出纳",
-  material_director: "材料主管",
-  material_staff: "材料专员",
-  engineering_department_director: "工程部主管",
-  engineering_department_member: "工程部成员",
-  engineering_director: "工程主管",
-  engineering_foreman: "施工员",
-  engineering_tech: "技术负责人",
-  comprehensive_director: "综合部主管",
-  comprehensive_staff: "综合部职员",
-  employee: "普通员工",
-  super_admin: "系统管理员"
-};
+export const OUTBOUND_LOAN_ROLE_LABELS: Readonly<Record<RoleKey, string>> = ROLE_LABELS;
 
 export function formatOutboundLoanRoleLabel(roleKey: string | null | undefined): string {
   if (!roleKey) return "—";

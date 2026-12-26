@@ -73,16 +73,16 @@ export const approvalFlowRules: ApprovalFlowRule[] = [
     mechanismLabel: "串行审批",
     nodes: [
       { name: "项目经理", mode: "any", roleKeys: ["project_manager"] },
-      { name: "所属项目总工", mode: "any", roleKeys: ["engineering_director"] },
+      { name: "所属技术总工", mode: "any", roleKeys: ["engineering_director"] },
       { name: "合同部主管", mode: "any", roleKeys: ["contract_director"] },
       { name: "财务主管", mode: "any", roleKeys: ["finance_director"] },
       { name: "副总经理", mode: "any", roleKeys: ["deputy_general_manager"] },
       { name: "董事长/总经理", mode: "any", roleKeys: ["chairman", "general_manager"] }
     ],
     guardrails: [
-      "项目经理第 1 棒先审，随后依次经所属项目总工、合同部主管、财务主管、副总经理串行审批",
+      "项目经理第 1 棒先审，随后依次经所属技术总工、合同部主管、财务主管、副总经理串行审批",
       "发起人兼任审批岗位时保留节点，须本人逐节点审批并签名",
-      "项目总工只从合同所属项目的启用成员中唯一确定",
+      "技术总工只从合同所属项目的启用成员中唯一确定",
       "审批人按提交时的当时在岗人员处理，董事长/总经理为任一人审批终审"
     ]
   },
@@ -94,16 +94,16 @@ export const approvalFlowRules: ApprovalFlowRule[] = [
     mechanismLabel: "串行审批",
     nodes: [
       { name: "项目经理", mode: "any", roleKeys: ["project_manager"] },
-      { name: "所属项目总工", mode: "any", roleKeys: ["engineering_director"] },
+      { name: "所属技术总工", mode: "any", roleKeys: ["engineering_director"] },
       { name: "合同部主管", mode: "any", roleKeys: ["contract_director"] },
       { name: "财务主管", mode: "any", roleKeys: ["finance_director"] },
       { name: "副总经理", mode: "any", roleKeys: ["deputy_general_manager"] },
       { name: "董事长/总经理", mode: "any", roleKeys: ["chairman", "general_manager"] }
     ],
     guardrails: [
-      "项目经理第 1 棒先审，随后依次经所属项目总工、合同部主管、财务主管、副总经理串行审批",
+      "项目经理第 1 棒先审，随后依次经所属技术总工、合同部主管、财务主管、副总经理串行审批",
       "发起人兼任审批岗位时保留节点，须本人逐节点审批并签名",
-      "项目总工只从合同所属项目的启用成员中唯一确定",
+      "技术总工只从合同所属项目的启用成员中唯一确定",
       "审批人按提交时的当时在岗人员处理，董事长/总经理为任一人审批终审"
     ]
   },
