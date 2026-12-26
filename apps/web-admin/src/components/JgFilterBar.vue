@@ -446,6 +446,38 @@ function toggleExpanded() {
   min-width: 0;
 }
 
+.jg-filter-bar :deep(.t-input:not(.t-is-error)),
+.jg-filter-bar :deep(.t-select-input .t-input:not(.t-is-error)),
+.jg-filter-bar :deep(.t-range-input:not(.t-is-error)) {
+  background: var(--jg-color-bg-subtle);
+  border-color: transparent;
+  transition: background-color var(--jg-transition-fast), border-color var(--jg-transition-fast);
+}
+
+.jg-filter-bar :deep(.t-range-input .t-input),
+.jg-filter-bar :deep(.t-range-input .t-input:hover),
+.jg-filter-bar :deep(.t-range-input .t-input:focus-within) {
+  background: transparent;
+  border-color: transparent;
+}
+
+.jg-filter-bar :deep(.t-input:not(.t-is-disabled):not(.t-is-error):hover),
+.jg-filter-bar :deep(.t-select-input:not(.t-is-disabled):hover .t-input:not(.t-is-error)),
+.jg-filter-bar :deep(.t-range-input:not(.t-is-disabled):not(.t-is-error):hover) {
+  background: var(--jg-color-border);
+  border-color: transparent;
+}
+
+.jg-filter-bar :deep(.t-input:not(.t-is-disabled):not(.t-is-error):focus-within),
+.jg-filter-bar :deep(.t-input.t-input--focused:not(.t-is-disabled):not(.t-is-error)),
+.jg-filter-bar :deep(.t-select-input.t-select-input--popup-visible:not(.t-is-disabled) .t-input:not(.t-is-error)),
+.jg-filter-bar :deep(.t-select-input:not(.t-is-disabled):focus-within .t-input:not(.t-is-error)),
+.jg-filter-bar :deep(.t-range-input:not(.t-is-disabled):not(.t-is-error):focus-within),
+.jg-filter-bar :deep(.t-range-input.t-is-focused:not(.t-is-disabled):not(.t-is-error)) {
+  background: var(--jg-color-bg-surface);
+  border-color: var(--jg-color-brand);
+}
+
 .jg-filter-bar__keyword,
 :where(.jg-filter-bar__filters :deep(.filter-field--keyword)) {
   flex: 0 1 var(--jg-layout-filter-keyword-width);

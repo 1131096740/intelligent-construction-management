@@ -718,7 +718,7 @@ test.describe("统一借款总台账（/借款总台账）", () => {
 
     // 路由守卫将无权岗位拦截重定向回工作台首页
     await expect(page).toHaveURL(/\/(%E9%A6%96%E9%A1%B5|首页)/u);
-    await expect(page.getByRole("heading", { name: "工作台" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "首页" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "借款总台账" })).toHaveCount(0);
     expect(summaryCalled).toBe(false);
   });

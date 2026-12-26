@@ -594,7 +594,7 @@ test("opens the workbench shell and historical takeover entry", async ({ page })
   ]);
   await loginWithMockedAuth(page, ["contract_staff", "contract_director"]);
 
-  await expect(page.getByRole("heading", { name: "工作台" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "首页" })).toBeVisible();
   const desktopItems = page.locator(".jg-desktop-record-list");
   const mobileItems = page.locator(".home-item-cards");
   await expect(mobileItems).toHaveCount(0);
@@ -649,7 +649,7 @@ test("core detail pages expose flow summaries, actions, files, and timelines", a
     "finance_director",
     "finance_staff"
   ]);
-  await expect(page.getByRole("heading", { name: "工作台" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "首页" })).toBeVisible();
 
   await page.goto("/contracts/HT-E2E-001");
   await expect(page.getByRole("heading", { name: "E2E 钢材采购合同" })).toBeVisible();
@@ -699,7 +699,7 @@ test("RC-06 mocked contract detail remains operable on the configured mobile pro
 
   await routeCoreDetailMocks(page);
   await loginWithMockedAuth(page, ["contract_staff"]);
-  await expect(page.getByRole("heading", { name: "工作台" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "首页" })).toBeVisible();
   await page.goto("/contracts/HT-E2E-001");
 
   expect(await page.evaluate(() => ({
@@ -856,7 +856,7 @@ test("@webkit-mobile expense claim PDF preview attaches to body and keeps top ac
 
   await routeMobileExpenseClaimOverlayMocks(page);
   await loginWithMockedAuth(page, ["employee"]);
-  await expect(page.getByRole("heading", { name: "工作台" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "首页" })).toBeVisible();
 
   await page.goto("/费用与报销/expense-claim-mobile-e2e");
   expect(await page.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }))).toEqual({
@@ -911,7 +911,7 @@ test("@webkit-mobile expense claim business confirm dialog attaches to body with
 
   await routeMobileExpenseClaimOverlayMocks(page);
   await loginWithMockedAuth(page, ["employee"]);
-  await expect(page.getByRole("heading", { name: "工作台" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "首页" })).toBeVisible();
 
   await page.goto("/费用与报销/expense-claim-mobile-e2e");
   await expect(page.getByRole("heading", { name: "费用报销" })).toBeVisible();
@@ -945,7 +945,7 @@ test("settlement and payment detail failures do not show static samples", async 
   await page.getByPlaceholder("请输入手机号").fill(phone);
   await page.getByPlaceholder("请输入密码").fill(password);
   await page.getByRole("button", { name: "登录" }).click();
-  await expect(page.getByRole("heading", { name: "工作台" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "首页" })).toBeVisible();
 
   await page.goto("/结算管理/not-found");
   await expect(page.getByText("结算详情读取失败").first()).toBeVisible();
@@ -974,7 +974,7 @@ test("temporary-password account is forced through password change when configur
   await page.getByPlaceholder("请再次输入新密码").fill(newPassword);
   await page.getByRole("button", { name: "保存新密码" }).click();
 
-  await expect(page.getByRole("heading", { name: "工作台" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "首页" })).toBeVisible();
 });
 
 test("current work notifications stay unread-independent and open the authorized work route", async ({ page }) => {
@@ -1345,7 +1345,7 @@ test("contract detail retries one current duty while preserving the other notice
   });
 
   await loginWithMockedAuth(page, ["contract_staff"]);
-  await expect(page.getByRole("heading", { name: "工作台" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "首页" })).toBeVisible();
   await page.goto("/合同管理/HT-E2E-001");
   const panel = page.getByRole("region", { name: "合同待办短信" });
   await expect(panel.getByRole("listitem")).toHaveCount(4);
@@ -1395,7 +1395,7 @@ test("contract detail shows clear workday digest SMS copy without retry button o
   );
 
   await loginWithMockedAuth(page, ["contract_staff"]);
-  await expect(page.getByRole("heading", { name: "工作台" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "首页" })).toBeVisible();
   await page.goto("/合同管理/HT-E2E-001");
   const panel = page.getByRole("region", { name: "合同待办短信" });
   const digestItem = panel.getByRole("listitem").filter({ hasText: "合同部主管审批" });
@@ -1471,7 +1471,7 @@ test("fund account transfer SMS retry stays with the current eligible transfer",
 
   await mockRead(page, "/api/projects", []);
   await loginWithMockedAuth(page, ["finance_staff"], ["finance_staff"]);
-  await expect(page.getByRole("heading", { name: "工作台" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "首页" })).toBeVisible();
   await page.goto("/资金账户");
   await page.getByText("内部调拨与保管", { exact: true }).click();
   await page.getByRole("tab", { name: "资金转款", exact: true }).click();
@@ -1533,7 +1533,7 @@ test("company transfer SMS retries only the chosen independent reconciliation du
   });
   await mockRead(page, "/api/projects", []);
   await loginWithMockedAuth(page, ["finance_staff"], ["finance_staff"]);
-  await expect(page.getByRole("heading", { name: "工作台" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "首页" })).toBeVisible();
   await page.goto("/公司互转台账");
   const panel = page.getByRole("region", { name: "公司互转待办短信" });
   await expect(panel.getByRole("button", { name: "重新发送" })).toHaveCount(2);
@@ -1591,7 +1591,7 @@ test("bank verification retries only the original pending independent review", a
 
   await mockRead(page, "/api/projects", []);
   await loginWithMockedAuth(page, ["finance_director"], ["finance_director"]);
-  await expect(page.getByRole("heading", { name: "工作台" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "首页" })).toBeVisible();
   await page.goto("/公司互转台账");
   const scope = page.getByPlaceholder("选择流水所属项目或公司自有资金");
   const panel = page.getByRole("region", { name: "待办短信" });
@@ -1650,7 +1650,7 @@ test("general procurement keeps SMS retry on the current independent duty", asyn
   await mockRead(page, "/api/projects", []);
   await mockRead(page, "/api/actual-purchase-batches", { items: [] });
   await loginWithMockedAuth(page, ["comprehensive_director"], ["comprehensive_director"]);
-  await expect(page.getByRole("heading", { name: "工作台" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "首页" })).toBeVisible();
   await page.goto("/综合采购申请/synthetic-general");
   const panel = page.getByRole("region", { name: "综合采购待办短信" });
   await expect(panel.getByRole("button", { name: "重新发送" })).toHaveCount(1);
@@ -1757,7 +1757,7 @@ test("independent reviews retry only their own current SMS attempt and balance r
   }
 
   await loginWithMockedAuth(page, ["finance_director", "contract_director"], ["finance_director", "contract_director"]);
-  await expect(page.getByRole("heading", { name: "工作台" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "首页" })).toBeVisible();
   await page.goto("/合同工作台?projectId=review-project&ledgerSection=contracts");
   const panel = page.getByRole("region", { name: "待办短信" });
   await expect(panel).toHaveCount(3);
@@ -1806,7 +1806,7 @@ test("payment approval SMS retry follows the current review and stays separate f
     return route.fulfill({ status: 201, json: { attemptId: "current-approval-retry", status: "queued", canRetry: false } });
   });
   await loginWithMockedAuth(page, ["finance_director"], ["finance_director"]);
-  await expect(page.getByRole("heading", { name: "工作台" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "首页" })).toBeVisible();
   await page.goto("/付款管理/FK-E2E-001");
   const panel = page.getByRole("region", { name: "待办短信" });
   await panel.getByRole("button", { name: "重新发送" }).click();
@@ -1853,7 +1853,7 @@ test("company transfer deep link opens one authorized record on reload without s
   await mockApprovalProgress(page, [{ businessType: "company_transfer", businessId: "exact-transfer" }]);
   await mockRead(page, "/api/projects", []);
   await loginWithMockedAuth(page, ["finance_staff"], ["finance_staff"]);
-  await expect(page.getByRole("heading", { name: "工作台" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "首页" })).toBeVisible();
   const target = "/公司互转台账?projectId=sample-project&transferId=exact-transfer";
   await page.goto(target);
   await expect(page.getByRole("heading", { name: /HZ-EXACT/ })).toBeVisible();
@@ -2091,7 +2091,7 @@ test("enterprise UI geometry sentinels enforce filter width, header alignment, z
   );
 
   await loginWithMockedAuth(page, ["contract_director", "contract_staff"], ["contract_director", "contract_staff"]);
-  await expect(page.getByRole("heading", { name: "工作台" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "首页" })).toBeVisible();
 
   const viewports = [
     { width: 1280, height: 800, label: "1280x800" },
@@ -2713,7 +2713,7 @@ test("typography geometry sentinels enforce mobile single-line amounts, readable
   await page.getByPlaceholder("请输入手机号").fill("13900000000");
   await page.getByPlaceholder("请输入密码").fill("E2e@2026");
   await page.getByRole("button", { name: "登录" }).click();
-  await expect(page.getByRole("heading", { name: "工作台" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "首页" })).toBeVisible();
 
   await page.goto("/结算工作台?view=formal_ledger");
   await expect(page.getByRole("heading", { name: "结算工作台" })).toBeVisible();
@@ -2756,7 +2756,7 @@ test("typography geometry sentinels enforce mobile single-line amounts, readable
   await page.setViewportSize({ width: 390, height: 844 });
 
   await page.goto("/首页");
-  await expect(page.getByRole("heading", { name: "工作台" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "首页" })).toBeVisible();
   await expect(page.locator(".home-item-cards .jg-mobile-record-card").first()).toBeVisible();
   const homeOverviewStatFontSize = await page
     .locator(".home-role-stat__value")
@@ -2932,7 +2932,7 @@ test("Phase 3 boss finance reports hub and slimmed 5-domain finance navigation r
   });
 
   await loginWithMockedAuth(page, ["chairman", "finance_director"], ["chairman", "finance_director"]);
-  await expect(page.getByRole("heading", { name: "工作台" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "首页" })).toBeVisible();
 
   const nav = page.getByRole("navigation", { name: "业务导航", exact: true });
   await expect(nav.getByRole("link", { name: "财务报表中心", exact: true })).toBeVisible();

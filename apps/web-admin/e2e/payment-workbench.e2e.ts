@@ -428,7 +428,7 @@ async function loginForPaymentApproval(page: Page) {
     .fill("Payment@2026");
   await page.getByRole("button", { name: "登录" }).click();
   await expect(
-    page.getByRole("heading", { name: "工作台" })
+    page.getByRole("heading", { name: "首页" })
   ).toBeVisible();
 }
 
@@ -442,7 +442,7 @@ async function loginForPaymentExecution(page: Page) {
     .fill("Payment@2026");
   await page.getByRole("button", { name: "登录" }).click();
   await expect(
-    page.getByRole("heading", { name: "工作台" })
+    page.getByRole("heading", { name: "首页" })
   ).toBeVisible();
 }
 
@@ -784,7 +784,7 @@ test("separates the payment ledger from the contract-linked creation workbench",
   await page.getByPlaceholder("请输入手机号").fill("13900000000");
   await page.getByPlaceholder("请输入密码").fill("Payment@2026");
   await page.getByRole("button", { name: "登录" }).click();
-  await expect(page.getByRole("heading", { name: "工作台" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "首页" })).toBeVisible();
 
   await page.goto("/付款管理");
   await expect(page.getByRole("heading", { name: "付款台账", exact: true })).toBeVisible();

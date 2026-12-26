@@ -97,25 +97,47 @@ describe("JgAmount", () => {
     expect(resolveJgAmountView({ value: null }).displayText).toBe("—");
   });
 
-  it("exposes signText, symbolText, numberText parts and resolves size classes", () => {
+  it("exposes signText, symbolText, integerText, fractionText, suffixText, numberText parts and resolves size classes", () => {
     expect(resolveJgAmountView({ value: "1320000" })).toMatchObject({
       signText: "",
       symbolText: "¥",
+      integerText: "1,320,000",
+      fractionText: ".00",
+      suffixText: "",
       numberText: "1,320,000.00"
     });
     expect(resolveJgAmountView({ cents: "-123450" })).toMatchObject({
       signText: "−",
       symbolText: "¥",
+      integerText: "1,234",
+      fractionText: ".50",
+      suffixText: "",
       numberText: "1,234.50"
     });
     expect(resolveJgAmountView({ value: "88.5", prefix: "" })).toMatchObject({
       signText: "",
       symbolText: "",
+      integerText: "88",
+      fractionText: ".50",
+      suffixText: "",
       numberText: "88.50"
+    });
+    expect(resolveJgAmountView({ value: "1320000.5", hideSymbol: true })).toMatchObject({
+      signText: "",
+      symbolText: "",
+      integerText: "1,320,000",
+      fractionText: ".50",
+      suffixText: "",
+      numberText: "1,320,000.50",
+      displayText: "1,320,000.50",
+      copyValue: "1320000.50"
     });
     expect(resolveJgAmountView({ value: null })).toMatchObject({
       signText: "",
       symbolText: "",
+      integerText: "—",
+      fractionText: "",
+      suffixText: "",
       numberText: "—"
     });
     expect(resolveJgAmountSizeClass(undefined)).toBeUndefined();
@@ -124,7 +146,64 @@ describe("JgAmount", () => {
     expect(resolveJgAmountSizeClass("hero")).toBe("jg-amount--size-hero");
   });
 
-  it("renders SSR markup with approx marker, symbol span, size class, copyable slot, and unified success-ink green", async () => {
+  it("formats unit='wan' with pure BigInt half-up rounding and zero floating-point error", () => {
+    expect(resolveJgAmountView({ value: "1320000", unit: "wan" })).toMatchObject({
+      signText: "",
+      symbolText: "¥",
+      integerText: "132",
+      fractionText: ".00",
+      suffixText: "万",
+      numberText: "132.00",
+      displayText: "¥132.00万",
+      exactText: "¥1,320,000.00",
+      tooltipText: "精确金额：¥1,320,000.00",
+      copyValue: "1320000.00",
+      hasSubCentPrecision: false,
+      isZero: false
+    });
+    expect(resolveJgAmountView({ value: "1320000", unit: "wan", hideSymbol: true })).toMatchObject({
+      symbolText: "",
+      integerText: "132",
+      fractionText: ".00",
+      suffixText: "万",
+      displayText: "132.00万",
+      exactText: "¥1,320,000.00"
+    });
+    expect(resolveJgAmountView({ value: "1325650", unit: "wan", hideSymbol: true })).toMatchObject({
+      integerText: "132",
+      fractionText: ".57",
+      suffixText: "万",
+      displayText: "132.57万",
+      exactText: "¥1,325,650.00"
+    });
+    expect(resolveJgAmountView({ cents: "-132565000", unit: "wan" })).toMatchObject({
+      signText: "−",
+      symbolText: "¥",
+      integerText: "132",
+      fractionText: ".57",
+      suffixText: "万",
+      displayText: "−¥132.57万",
+      exactText: "−¥1,325,650.00",
+      copyValue: "-1325650.00",
+      isNegative: true
+    });
+    expect(resolveJgAmountView({ value: "12345678901234567890", unit: "wan", hideSymbol: true })).toMatchObject({
+      integerText: "1,234,567,890,123,456",
+      fractionText: ".79",
+      suffixText: "万",
+      displayText: "1,234,567,890,123,456.79万"
+    });
+    expect(resolveJgAmountView({ value: "0", unit: "wan", hideSymbol: true })).toMatchObject({
+      integerText: "0",
+      fractionText: ".00",
+      suffixText: "万",
+      displayText: "0.00万",
+      isZero: true,
+      tooltipText: undefined
+    });
+  });
+
+  it("renders SSR markup with approx marker, symbol/fraction/suffix spans, hideSymbol, unit='wan', and unified success-ink green", async () => {
     const app = createSSRApp(JgAmount, {
       value: "1320000.1234",
       tone: "inflow",
@@ -136,7 +215,9 @@ describe("JgAmount", () => {
     const html = await renderToString(app);
     const plainText = html.replace(/<[^>]+>/g, "");
     expect(html).toContain("≈");
-    expect(html).toMatch(/<span class="jg-amount__symbol"[^>]*>¥<\/span>1,320,000\.12/);
+    expect(html).toMatch(
+      /<span class="jg-amount__symbol"[^>]*>¥<\/span>1,320,000<span class="jg-amount__fraction"[^>]*>\.12<\/span>/
+    );
     expect(plainText).toContain("¥1,320,000.12");
     expect(html).toContain("精确金额：¥1,320,000.1234");
     expect(html).toContain("jg-amount--inflow");
@@ -147,7 +228,10 @@ describe("JgAmount", () => {
     zeroApp.component("t-tooltip", TTooltipStub);
     zeroApp.component("t-button", TButtonStub);
     const zeroHtml = await renderToString(zeroApp);
-    expect(zeroHtml).toMatch(/<span class="jg-amount__symbol"[^>]*>¥<\/span>0\.00/);
+    expect(zeroHtml).toMatch(
+      /<span class="jg-amount__symbol"[^>]*>¥<\/span>0<span class="jg-amount__fraction"[^>]*>\.00<\/span>/
+    );
+    expect(zeroHtml.replace(/<[^>]+>/g, "")).toContain("¥0.00");
     expect(zeroHtml).toContain("jg-amount--zero");
     expect(zeroHtml).toContain("jg-amount--size-summary");
     expect(zeroHtml).not.toContain("jg-amount--risk");
@@ -158,9 +242,34 @@ describe("JgAmount", () => {
     negApp.component("t-button", TButtonStub);
     const negHtml = await renderToString(negApp);
     expect(negHtml).toContain("−");
-    expect(negHtml).toMatch(/<span class="jg-amount__symbol"[^>]*>¥<\/span>1,234\.50/);
+    expect(negHtml).toMatch(
+      /<span class="jg-amount__symbol"[^>]*>¥<\/span>1,234<span class="jg-amount__fraction"[^>]*>\.50<\/span>/
+    );
     expect(negHtml.replace(/<[^>]+>/g, "")).toContain("−¥1,234.50");
     expect(negHtml).toContain("jg-amount--size-body");
+
+    const wanApp = createSSRApp(JgAmount, {
+      value: "1320000",
+      unit: "wan",
+      hideSymbol: true,
+      size: "hero"
+    });
+    wanApp.component("t-tooltip", TTooltipStub);
+    wanApp.component("t-button", TButtonStub);
+    const wanHtml = await renderToString(wanApp);
+    expect(wanHtml).not.toContain("jg-amount__symbol");
+    expect(wanHtml).toMatch(
+      /132<span class="jg-amount__fraction"[^>]*>\.00<\/span><span class="jg-amount__suffix"[^>]*>万<\/span>/
+    );
+    expect(wanHtml.replace(/<[^>]+>/g, "")).toContain("132.00万");
+
+    const noSymbolApp = createSSRApp(JgAmount, { value: "58000.25", hideSymbol: true });
+    noSymbolApp.component("t-tooltip", TTooltipStub);
+    noSymbolApp.component("t-button", TButtonStub);
+    const noSymbolHtml = await renderToString(noSymbolApp);
+    expect(noSymbolHtml).not.toContain("jg-amount__symbol");
+    expect(noSymbolHtml).not.toContain("¥");
+    expect(noSymbolHtml.replace(/<[^>]+>/g, "")).toContain("58,000.25");
 
     const sfcSource = readFileSync(new URL("./JgAmount.vue", import.meta.url), "utf8");
     expect(sfcSource).toContain("var(--jg-status-success-ink)");
@@ -168,5 +277,7 @@ describe("JgAmount", () => {
     expect(sfcSource).toContain("var(--jg-letter-spacing-display)");
     expect(sfcSource).toContain("font-size: 0.88em;");
     expect(sfcSource).toContain("margin-inline-end: 0.08em;");
+    expect(sfcSource).toContain(".jg-amount__fraction");
+    expect(sfcSource).toContain("color: var(--jg-color-text-tertiary);");
   });
 });

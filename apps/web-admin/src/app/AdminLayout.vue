@@ -1449,8 +1449,8 @@ async function loadNavigationBadges(requestId: number, userId: string, offset: n
   inline-size: 30px;
   block-size: 30px;
   border-radius: 50%;
-  background: var(--jg-color-bg-brand-soft);
-  color: var(--jg-color-brand);
+  background: var(--jg-color-bg-subtle);
+  color: var(--jg-color-text-secondary);
   font-size: var(--jg-font-size-meta);
   font-weight: var(--jg-font-weight-semibold);
 }

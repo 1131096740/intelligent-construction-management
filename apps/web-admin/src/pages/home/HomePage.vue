@@ -1,6 +1,6 @@
 <template>
   <section ref="pageRef" class="home-page jg-responsive-workspace">
-    <JgPageHeader title="工作台" />
+    <JgPageHeader title="首页" />
 
     <HomeRoleOverview
       :profile="roleHomeProfile"
@@ -38,9 +38,9 @@
         :active-tab="activeQueue"
         class="work-items-panel"
         :tabs="workItemTabs"
-        title="待办事项台账"
+        title="我的待办"
         :count-text="!loading && hasActiveFilters ? `筛选命中 ${filteredRows.length} 项` : ''"
-        aria-label="待办事项台账"
+        aria-label="我的待办"
         @update:active-tab="(value) => { activeQueue = value as typeof activeQueue; }"
       >
         <template #toolbar>

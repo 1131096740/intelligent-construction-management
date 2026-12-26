@@ -15,6 +15,7 @@ const props = withDefaults(defineProps<{
   cents?: string | number | bigint | null;
   unit?: JgAmountUnit;
   prefix?: string;
+  hideSymbol?: boolean;
   emptyText?: string;
   tone?: JgAmountTone;
   size?: JgAmountSize;
@@ -26,6 +27,7 @@ const props = withDefaults(defineProps<{
   cents: undefined,
   unit: "yuan",
   prefix: "¥",
+  hideSymbol: false,
   emptyText: "—",
   tone: "neutral",
   size: undefined,
@@ -40,6 +42,7 @@ const view = computed(() =>
     cents: props.cents,
     unit: props.unit,
     prefix: props.prefix,
+    hideSymbol: props.hideSymbol,
     emptyText: props.emptyText
   })
 );
@@ -79,7 +82,13 @@ const rootClasses = computed(() => [
       <span class="jg-amount__value"><template v-if="view.signText">{{ view.signText }}</template><span
         v-if="view.symbolText"
         class="jg-amount__symbol"
-      >{{ view.symbolText }}</span>{{ view.numberText }}</span>
+      >{{ view.symbolText }}</span>{{ view.integerText }}<span
+        v-if="view.fractionText"
+        class="jg-amount__fraction"
+      >{{ view.fractionText }}</span><span
+        v-if="view.suffixText"
+        class="jg-amount__suffix"
+      >{{ view.suffixText }}</span></span>
     </JgCopyText>
     <span
       v-else
@@ -87,7 +96,13 @@ const rootClasses = computed(() => [
     ><template v-if="view.signText">{{ view.signText }}</template><span
       v-if="view.symbolText"
       class="jg-amount__symbol"
-    >{{ view.symbolText }}</span>{{ view.numberText }}</span>
+    >{{ view.symbolText }}</span>{{ view.integerText }}<span
+      v-if="view.fractionText"
+      class="jg-amount__fraction"
+    >{{ view.fractionText }}</span><span
+      v-if="view.suffixText"
+      class="jg-amount__suffix"
+    >{{ view.suffixText }}</span></span>
     <span
       v-if="view.hasSubCentPrecision"
       class="jg-amount__sr-only"
@@ -173,6 +188,23 @@ const rootClasses = computed(() => [
   font-size: 0.88em;
   margin-inline-end: 0.08em;
   font-weight: var(--jg-font-weight-medium);
+}
+
+.jg-amount__fraction {
+  color: var(--jg-color-text-tertiary);
+}
+
+.jg-amount--inflow .jg-amount__fraction,
+.jg-amount--risk .jg-amount__fraction {
+  color: inherit;
+  opacity: 0.72;
+}
+
+.jg-amount__suffix {
+  font-size: 0.78em;
+  margin-inline-start: 0.1em;
+  font-weight: var(--jg-font-weight-medium);
+  color: var(--jg-color-text-secondary);
 }
 
 .jg-amount__sr-only {

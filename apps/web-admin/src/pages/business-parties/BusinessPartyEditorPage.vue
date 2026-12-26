@@ -2,6 +2,10 @@
   <section class="party-detail-page jg-responsive-flow">
     <JgPageHeader :title="partyName">
       <template #actions>
+        <t-button variant="text" size="medium" @click="returnToPartyList">返回档案</t-button>
+        <t-button v-if="canMaintain" variant="outline" size="medium" :disabled="saving || loading" @click="statusVisible = true">
+          {{ party?.status === "active" ? "停用" : "重新启用" }}
+        </t-button>
         <t-button
           v-if="canMaintain"
           theme="primary"
@@ -10,10 +14,6 @@
         >
           修改资料
         </t-button>
-        <t-button v-if="canMaintain" variant="outline" size="medium" :disabled="saving || loading" @click="statusVisible = true">
-          {{ party?.status === "active" ? "停用" : "重新启用" }}
-        </t-button>
-        <t-button variant="text" size="medium" @click="returnToPartyList">返回档案</t-button>
       </template>
     </JgPageHeader>
 

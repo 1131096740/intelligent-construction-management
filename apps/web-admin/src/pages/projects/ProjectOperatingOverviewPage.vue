@@ -96,17 +96,16 @@
         <article class="cockpit-kpi-card cockpit-kpi-card--interactive">
           <div class="cockpit-kpi-card__head">
             <span class="cockpit-kpi-card__label">{{ kpi.label }}</span>
-            <span
-              class="cockpit-kpi-card__arrow"
-              aria-hidden="true"
-            >→</span>
           </div>
           <strong
             class="cockpit-kpi-card__value jg-money"
             :class="kpi.tone ? `is-${kpi.tone}` : ''"
           >{{ kpi.value }}</strong>
           <span class="cockpit-kpi-card__meta">{{ kpi.meta }}</span>
-          <span class="cockpit-kpi-card__hint">{{ kpi.hint }}</span>
+          <span
+            class="cockpit-kpi-card__hint"
+            :class="{ 'is-warning': Boolean(kpi.warningHint) }"
+          >{{ kpi.hint }}</span>
         </article>
       </RouterLink>
     </section>
@@ -153,28 +152,38 @@
             <div class="cash-waterfall__head">
               <span class="cash-waterfall__title">项目资金水位拆解</span>
               <span class="cash-waterfall__meta jg-money">
-                到账参考 {{ cashWaterfall.baseLabel }} · 可分配利润现金上限 {{ cashWaterfall.freeLabel }}
+                到账参考 {{ cashWaterfall.baseLabel }} · 按现金算最多可分 {{ cashWaterfall.freeLabel }}
               </span>
             </div>
             <div class="cash-waterfall__track">
               <div
-                class="cash-waterfall__seg cash-waterfall__seg--paid"
+                v-if="cashWaterfall.paidPctText !== '0%'"
+                class="cash-waterfall__seg cash-waterfall__seg--paid cash-waterfall__seg--has-value"
                 :style="{ width: `${cashWaterfall.paidPct}%` }"
               />
               <div
-                class="cash-waterfall__seg cash-waterfall__seg--locked"
+                v-if="cashWaterfall.lockedPctText !== '0%'"
+                class="cash-waterfall__seg cash-waterfall__seg--locked cash-waterfall__seg--has-value"
                 :style="{ width: `${cashWaterfall.lockedPct}%` }"
               />
               <div
-                class="cash-waterfall__seg cash-waterfall__seg--free"
+                v-if="cashWaterfall.freePctText !== '0%'"
+                class="cash-waterfall__seg cash-waterfall__seg--free cash-waterfall__seg--has-value"
                 :style="{ width: `${cashWaterfall.freePct}%` }"
               />
             </div>
             <div class="cash-waterfall__legend">
-              <span><i class="cash-waterfall__dot cash-waterfall__dot--paid" />已实付 <strong class="jg-money">{{ cashWaterfall.paidLabel }}</strong>（{{ cashWaterfall.paidPct }}%）</span>
-              <span><i class="cash-waterfall__dot cash-waterfall__dot--locked" />预留与争议锁定 <strong class="jg-money">{{ cashWaterfall.lockedLabel }}</strong>（{{ cashWaterfall.lockedPct }}%）</span>
-              <span><i class="cash-waterfall__dot cash-waterfall__dot--free" />可分配利润现金上限 <strong class="jg-money">{{ cashWaterfall.freeLabel }}</strong>（{{ cashWaterfall.freePct }}%）</span>
+              <span><i class="cash-waterfall__dot cash-waterfall__dot--paid" />已实付 <strong class="jg-money">{{ cashWaterfall.paidLabel }}</strong>（{{ cashWaterfall.paidPctText }}）</span>
+              <span><i class="cash-waterfall__dot cash-waterfall__dot--locked" />预留与争议锁定 <strong class="jg-money">{{ cashWaterfall.lockedLabel }}</strong>（{{ cashWaterfall.lockedPctText }}）</span>
+              <span><i class="cash-waterfall__dot cash-waterfall__dot--free" />按现金算最多可分 <strong class="jg-money">{{ cashWaterfall.freeLabel }}</strong>（{{ cashWaterfall.freePctText }}）</span>
             </div>
+            <p
+              v-if="!cashWaterfall.reconciled && cashWaterfall.reconcileWarning"
+              class="cash-waterfall__warning"
+              role="status"
+            >
+              {{ cashWaterfall.reconcileWarning }}
+            </p>
           </section>
 
           <div
@@ -1329,6 +1338,7 @@ import {
   createProjectExpenseForm,
   createReceiptForm,
   filterOperatingMetricItems,
+  isHistoricalPaidSuspectIncomplete,
   isZeroOperatingMetricValue,
   formatOperatingCents as formatCents,
   glossaryTermForOperatingLabel,
@@ -1540,47 +1550,6 @@ const isSelfOperatedProject = computed(
 const generalContractorCompany = computed(
   () => overview.value?.generalContractorCompany ?? null
 );
-const integrityBadge = computed<{ label: string; theme: "success" | "warning" } | null>(() => {
-  if (message.value) return null;
-  const current = overview.value;
-  if (!current) return null;
-  const statusLabel = current.operatingProjection.integrity.statusLabel;
-  if (!statusLabel) return null;
-  const hasContractingEntity = Boolean(
-    current.constructionEnterprise || current.generalContractorCompany
-  );
-  const evidence = current.operatingProjection.evidence;
-  const totalFactCount =
-    (evidence?.A?.factCount ?? 0) +
-    (evidence?.B?.factCount ?? 0) +
-    (evidence?.C?.factCount ?? 0);
-  const hasRecords =
-    current.counts.contracts > 0 ||
-    current.counts.settlements > 0 ||
-    current.counts.payments > 0 ||
-    totalFactCount > 0;
-  const hasCashOrOperatingActivity = [
-    current.cash.actualReceiptsCents,
-    current.cash.actualPaidCents,
-    current.cash.availableFundsCents,
-    current.business.operatingIncomeCents,
-    current.business.operatingCostCents
-  ].some((value) => {
-    if (!value) return false;
-    try {
-      return BigInt(value) !== 0n;
-    } catch {
-      return false;
-    }
-  });
-  if (!hasContractingEntity && !hasRecords && !hasCashOrOperatingActivity) {
-    return { label: "经营账暂未启用或暂无数据", theme: "warning" };
-  }
-  return {
-    label: statusLabel,
-    theme: current.operatingProjection.integrity.moneyComplete ? "success" : "warning"
-  };
-});
 const visibleOperatingProjectionExportOptions = computed(() =>
   buildOperatingProjectionExportOptions(isSelfOperatedProject.value)
 );
@@ -1637,11 +1606,61 @@ const cockpitHeroKpis = computed(() => {
     return {
       ...kpi,
       to: target.to,
-      hint: target.hint
+      hint: kpi.warningHint ?? target.hint
     };
   });
 });
 const cashWaterfall = computed(() => buildCashWaterfall(metricsOverview.value));
+const integrityBadge = computed<{ label: string; theme: "success" | "warning" } | null>(() => {
+  if (message.value) return null;
+  const current = overview.value;
+  if (!current) return null;
+  const statusLabel = current.operatingProjection.integrity.statusLabel;
+  if (!statusLabel) return null;
+  const hasContractingEntity = Boolean(
+    current.constructionEnterprise || current.generalContractorCompany
+  );
+  const evidence = current.operatingProjection.evidence;
+  const totalFactCount =
+    (evidence?.A?.factCount ?? 0) +
+    (evidence?.B?.factCount ?? 0) +
+    (evidence?.C?.factCount ?? 0);
+  const hasRecords =
+    current.counts.contracts > 0 ||
+    current.counts.settlements > 0 ||
+    current.counts.payments > 0 ||
+    totalFactCount > 0;
+  const hasCashOrOperatingActivity = [
+    current.cash.actualReceiptsCents,
+    current.cash.actualPaidCents,
+    current.cash.availableFundsCents,
+    current.business.operatingIncomeCents,
+    current.business.operatingCostCents
+  ].some((value) => {
+    if (!value) return false;
+    try {
+      return BigInt(value) !== 0n;
+    } catch {
+      return false;
+    }
+  });
+  if (!hasContractingEntity && !hasRecords && !hasCashOrOperatingActivity) {
+    return { label: "经营账暂未启用或暂无数据", theme: "warning" };
+  }
+  if (!current.operatingProjection.integrity.moneyComplete) {
+    return {
+      label: statusLabel,
+      theme: "warning"
+    };
+  }
+  if (isHistoricalPaidSuspectIncomplete(current) || !cashWaterfall.value.reconciled) {
+    return { label: "历史已付可能未补录完，可分配金额仅供参考", theme: "warning" };
+  }
+  return {
+    label: statusLabel === "已确认收支及资金金额完整" ? "系统内账目无冲突" : statusLabel,
+    theme: "success"
+  };
+});
 const showZeroMetrics = ref(false);
 const cashItems = computed(() => buildCashItems(metricsOverview.value));
 const businessItems = computed(() => buildBusinessItems(metricsOverview.value));
@@ -4406,17 +4425,12 @@ function setExpenseActionError(messageText: string) {
 
 .cockpit-kpi-card--interactive {
   cursor: pointer;
-  transition:
-    border-color var(--jg-duration-fast) var(--jg-ease-standard),
-    background-color var(--jg-duration-fast) var(--jg-ease-standard),
-    transform var(--jg-duration-fast) var(--jg-ease-standard);
+  transition: background-color var(--jg-duration-fast) var(--jg-ease-standard);
 }
 
 .cockpit-kpi-link:hover .cockpit-kpi-card--interactive,
 .cockpit-kpi-link:focus-visible .cockpit-kpi-card--interactive {
-  border-color: var(--jg-color-brand);
-  background: var(--jg-color-bg-brand-soft);
-  transform: translateY(-1px);
+  background: var(--jg-color-bg-muted);
 }
 
 .cockpit-kpi-card__head {
@@ -4431,27 +4445,17 @@ function setExpenseActionError(messageText: string) {
   color: var(--jg-color-text-secondary);
 }
 
-.cockpit-kpi-card__arrow {
+.cockpit-kpi-card__hint {
   font-size: var(--jg-font-size-meta);
   color: var(--jg-color-text-tertiary);
-  transition:
-    color var(--jg-duration-fast) var(--jg-ease-standard),
-    transform var(--jg-duration-fast) var(--jg-ease-standard);
 }
 
-.cockpit-kpi-link:hover .cockpit-kpi-card__arrow,
-.cockpit-kpi-link:focus-visible .cockpit-kpi-card__arrow {
-  color: var(--jg-color-brand);
-  transform: translateX(2px);
+.cockpit-kpi-card__hint.is-warning {
+  color: var(--jg-status-warning-ink);
 }
 
-.cockpit-kpi-card__hint {
-  font-size: var(--jg-font-size-mini);
-  color: var(--jg-color-text-tertiary);
-}
-
-.cockpit-kpi-link:hover .cockpit-kpi-card__hint,
-.cockpit-kpi-link:focus-visible .cockpit-kpi-card__hint {
+.cockpit-kpi-link:hover .cockpit-kpi-card__hint:not(.is-warning),
+.cockpit-kpi-link:focus-visible .cockpit-kpi-card__hint:not(.is-warning) {
   color: var(--jg-color-brand);
 }
 
@@ -4462,8 +4466,8 @@ function setExpenseActionError(messageText: string) {
   color: var(--jg-color-text-primary);
 }
 
-.cockpit-kpi-card__value.is-brand {
-  color: var(--jg-color-brand);
+.cockpit-kpi-card__value.is-muted {
+  color: var(--jg-color-text-secondary);
 }
 
 .cockpit-kpi-card__meta {
@@ -4484,9 +4488,9 @@ function setExpenseActionError(messageText: string) {
   display: grid;
   gap: var(--jg-space-sm);
   padding: var(--jg-space-md);
-  background: var(--jg-color-bg-subtle);
+  background: var(--jg-color-bg-surface);
   border: var(--jg-border-width-base) solid var(--jg-color-border);
-  border-radius: var(--jg-radius-control);
+  border-radius: var(--jg-radius-panel);
 }
 
 .cash-waterfall__head {
@@ -4510,6 +4514,7 @@ function setExpenseActionError(messageText: string) {
 
 .cash-waterfall__track {
   display: flex;
+  gap: var(--jg-border-width-accent);
   width: 100%;
   height: var(--jg-space-sm-plus);
   border-radius: var(--jg-radius-control);
@@ -4522,12 +4527,16 @@ function setExpenseActionError(messageText: string) {
   min-width: 0;
 }
 
+.cash-waterfall__seg--has-value {
+  min-width: 3px;
+}
+
 .cash-waterfall__seg--paid {
-  background: var(--jg-color-brand);
+  background: var(--jg-data-spent);
 }
 
 .cash-waterfall__seg--locked {
-  background: var(--jg-color-warning);
+  background: var(--jg-color-border-strong);
 }
 
 .cash-waterfall__seg--free {
@@ -4557,15 +4566,25 @@ function setExpenseActionError(messageText: string) {
 }
 
 .cash-waterfall__dot--paid {
-  background: var(--jg-color-brand);
+  background: var(--jg-data-spent);
 }
 
 .cash-waterfall__dot--locked {
-  background: var(--jg-color-warning);
+  background: var(--jg-color-border-strong);
 }
 
 .cash-waterfall__dot--free {
   background: var(--jg-color-success);
+}
+
+.cash-waterfall__warning {
+  margin: 0;
+  padding: var(--jg-space-xs) var(--jg-space-sm);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-warning-soft);
+  color: var(--jg-status-warning-ink);
+  font-size: var(--jg-font-size-meta);
+  line-height: var(--jg-line-height-body);
 }
 
 h1,

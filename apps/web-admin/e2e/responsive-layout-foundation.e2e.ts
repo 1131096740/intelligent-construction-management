@@ -108,7 +108,7 @@ test("keeps navigation, page content, and confirmation controls usable across de
   await page.getByPlaceholder("请输入手机号").fill("13900000000");
   await page.getByPlaceholder("请输入密码").fill("Responsive@2026");
   await page.getByRole("button", { name: "登录" }).click();
-  await expect(page.getByRole("heading", { name: "工作台" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "首页" })).toBeVisible();
 
   const pageErrors: string[] = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));
@@ -273,7 +273,7 @@ test("keeps navigation, page content, and confirmation controls usable across de
   await expect(page.locator(".navigation-drawer")).toHaveCount(0);
   await expect(page.locator(".t-drawer__content-wrapper")).toHaveCount(0);
   await page.goto("/首页");
-  await expect(page.getByRole("heading", { name: "工作台" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "首页" })).toBeVisible();
 
   for (const viewport of [{ width: 320, height: 568 }, { width: 844, height: 390 }, { width: 1024, height: 600 }]) {
     await page.setViewportSize(viewport);

@@ -9,7 +9,7 @@
   --jg-color-bg-sidebar: #ffffff;
   --jg-color-bg-muted: #f7f8fa;
   --jg-color-bg-zebra: #fafbfc;
-  --jg-color-bg-table-hover: #f0f5ff;
+  --jg-color-bg-table-hover: #f7f8fa;
   --jg-color-bg-subtle: #f2f3f5;
   --jg-color-bg-document-tray: #e5e6eb;
   --jg-color-bg-hover: #f2f3f5;
@@ -21,6 +21,7 @@
   /* Crisp neutral borders (WCAG 1.4.11 >= 3:1 for interactive control border) */
   --jg-color-border: #e5e6eb;
   --jg-color-border-subtle: #f2f3f5;
+  --jg-color-border-control: #c9cdd4;
   --jg-color-border-strong: #86909c;
 
   /* Solid ink text hierarchy */
@@ -28,6 +29,7 @@
   --jg-color-text-secondary: #4e5969;
   --jg-color-text-tertiary: #646e7b;
   --jg-color-text-muted: #646e7b;
+  --jg-color-text-disabled: #a9aeb8;
   --jg-color-text-zero: #646e7b;
   --jg-color-text-inverse: #ffffff;
   --jg-color-watermark: rgba(29, 33, 41, 0.055);
@@ -129,18 +131,30 @@
   --jg-space-xl: 24px;
   --jg-space-xxl: 32px;
 
-  /* Refined enterprise radii (2.0: 6/8/10px) */
+  /* Refined enterprise radii (2.0: 2/4/6/8/10px) */
+  --jg-radius-paper: 2px;
+  --jg-radius-tag: 4px;
   --jg-radius-control: 6px;
   --jg-radius-panel: 8px;
   --jg-radius-overlay: 10px;
   --jg-radius-pill: 999px;
 
-  /* Subtle elevation for primary cards & popovers (max 2 visual layers) */
-  --jg-shadow-card: 0 1px 2px rgba(17, 24, 39, 0.04), 0 1px 3px rgba(17, 24, 39, 0.03);
+  /* Flat ledger elevation — border-led surfaces, ink-tinted overlays only */
+  --jg-shadow-card: none;
+  --jg-shadow-sticky: 0 1px 0 var(--jg-color-border), 0 4px 12px rgba(29, 33, 41, 0.06);
   --jg-shadow-popover: 0 8px 24px rgba(17, 24, 39, 0.12);
+  --jg-shadow-overlay: 0 12px 32px rgba(29, 33, 41, 0.14), 0 2px 6px rgba(29, 33, 41, 0.06);
   --jg-shadow-paper: 0 2px 6px rgba(29, 33, 41, 0.1);
   --jg-shadow-scroll-left: linear-gradient(to right, rgba(29, 33, 41, 0.08), rgba(29, 33, 41, 0));
   --jg-shadow-scroll-right: linear-gradient(to left, rgba(29, 33, 41, 0.08), rgba(29, 33, 41, 0));
+
+  /* Financial dashboard & accounting rule semantic tokens */
+  --jg-metric-hero-size: 28px;
+  --jg-data-spent: var(--jg-color-text-secondary);
+  --jg-data-reserved: var(--jg-color-border-control);
+  --jg-data-available: var(--jg-color-success);
+  --jg-rule-subtotal: 1px solid var(--jg-color-text-primary);
+  --jg-rule-total-bottom: 3px double var(--jg-color-text-primary);
 
   /* Motion tokens — restrained functional micro-interactions only */
   --jg-duration-fast: 120ms;
@@ -200,21 +214,65 @@
   --jg-border-width-base: 1px;
   --jg-border-width-accent: 2px;
 
-  /* TDesign theme alignment */
+  /* TDesign theme alignment — unified Arco cool-gray & #165dff brand bridge */
+  --td-gray-color-1: #f7f8fa;
+  --td-gray-color-2: #f2f3f5;
+  --td-gray-color-3: #e5e6eb;
+  --td-gray-color-4: #d9dce2;
+  --td-gray-color-5: #c9cdd4;
+  --td-gray-color-6: #a9aeb8;
+  --td-gray-color-7: #86909c;
+  --td-gray-color-8: #6b7785;
+  --td-gray-color-9: #4e5969;
+  --td-gray-color-10: #3d4756;
+  --td-gray-color-11: #2e3745;
+  --td-gray-color-12: #272e3b;
+  --td-gray-color-13: #1d2129;
+  --td-gray-color-14: #14171f;
+  --td-brand-color-1: #e8f3ff;
+  --td-brand-color-2: #bedaff;
+  --td-brand-color-3: #94bfff;
+  --td-brand-color-4: #6aa1ff;
+  --td-brand-color-5: #4080ff;
+  --td-brand-color-6: #4080ff;
+  --td-brand-color-7: #165dff;
+  --td-brand-color-8: #0e42d2;
+  --td-brand-color-9: #0932a8;
   --td-brand-color: var(--jg-color-brand);
   --td-brand-color-hover: var(--jg-color-brand-hover);
   --td-brand-color-active: var(--jg-color-brand-active);
+  --td-brand-color-focus: var(--td-brand-color-2);
+  --td-brand-color-disabled: var(--td-brand-color-3);
   --td-brand-color-light: var(--jg-color-bg-brand-soft);
+  --td-brand-color-light-hover: var(--td-brand-color-2);
   --td-text-color-primary: var(--jg-color-text-primary);
   --td-text-color-secondary: var(--jg-color-text-secondary);
   --td-text-color-placeholder: var(--jg-color-text-tertiary);
+  --td-text-color-disabled: var(--jg-color-text-disabled);
+  --td-text-color-anti: var(--jg-color-text-inverse);
+  --td-text-color-brand: var(--jg-color-brand);
+  --td-text-color-link: var(--jg-color-brand);
   --td-text-color-watermark: var(--jg-color-watermark);
   --td-bg-color-page: var(--jg-color-bg-page);
   --td-bg-color-container: var(--jg-color-bg-surface);
-  --td-bg-color-secondarycontainer: var(--jg-color-bg-muted);
   --td-bg-color-container-hover: var(--jg-color-bg-hover);
+  --td-bg-color-container-active: var(--jg-color-border);
+  --td-bg-color-container-select: var(--jg-color-bg-surface);
+  --td-bg-color-secondarycontainer: var(--jg-color-bg-muted);
+  --td-bg-color-secondarycontainer-hover: var(--jg-color-bg-subtle);
+  --td-bg-color-secondarycontainer-active: var(--jg-color-border);
+  --td-bg-color-component: var(--jg-color-bg-subtle);
+  --td-bg-color-component-hover: var(--jg-color-border);
+  --td-bg-color-component-active: var(--jg-color-border-control);
+  --td-bg-color-component-disabled: var(--jg-color-bg-muted);
+  --td-bg-color-secondarycomponent: var(--jg-color-border);
+  --td-bg-color-secondarycomponent-hover: var(--jg-color-border-control);
+  --td-bg-color-secondarycomponent-active: var(--jg-color-text-disabled);
+  --td-bg-color-specialcomponent: var(--jg-color-bg-surface);
+  --td-border-level-1-color: var(--jg-color-border);
+  --td-border-level-2-color: var(--jg-color-border-control);
   --td-component-stroke: var(--jg-color-border);
-  --td-component-border: var(--jg-color-border-strong);
+  --td-component-border: var(--jg-color-border);
   --td-success-color: var(--jg-color-success);
   --td-success-color-light: var(--jg-color-bg-success-soft);
   --td-warning-color: var(--jg-color-warning);
@@ -223,7 +281,18 @@
   --td-error-color-hover: var(--jg-color-danger-hover);
   --td-error-color-active: var(--jg-color-danger-active);
   --td-error-color-light: var(--jg-color-bg-danger-soft);
+  --td-radius-small: var(--jg-radius-tag);
   --td-radius-default: var(--jg-radius-control);
+  --td-radius-medium: var(--jg-radius-panel);
+  --td-radius-large: var(--jg-radius-overlay);
+  --td-radius-extraLarge: var(--jg-radius-overlay);
+  --td-shadow-1: 0 2px 8px rgba(29, 33, 41, 0.08), 0 1px 2px rgba(29, 33, 41, 0.04);
+  --td-shadow-2: var(--jg-shadow-popover);
+  --td-shadow-3: var(--jg-shadow-overlay);
+  --td-shadow-inset-top: inset 0 1px 0 var(--jg-color-border);
+  --td-shadow-inset-right: inset 1px 0 0 var(--jg-color-border);
+  --td-shadow-inset-bottom: inset 0 -1px 0 var(--jg-color-border);
+  --td-shadow-inset-left: inset -1px 0 0 var(--jg-color-border);
   --td-font-family: var(--jg-font-family-sans);
   --td-font-family-medium: var(--jg-font-family-sans);
   --td-font-size-body-small: var(--jg-font-size-meta);
@@ -282,6 +351,24 @@
 }
 
 /* Scoped light-tag ink contrast (WCAG AA >= 4.5:1) without darkening solid semantic fills */
+.t-tag {
+  border-radius: var(--jg-radius-tag);
+}
+
+.t-dialog__header {
+  font-size: var(--jg-font-size-section-title);
+  font-weight: var(--jg-font-weight-semibold);
+}
+
+/* Preserve WCAG 1.4.11 >= 3:1 (3.24:1) control border contrast for inputs inside body forms */
+.t-form .t-input,
+.t-form .t-textarea__inner,
+.t-form .t-select-input,
+.t-form .t-input-number,
+.t-form .t-range-input {
+  --td-border-level-2-color: var(--jg-color-border-strong);
+}
+
 .t-tag--light.t-tag--default {
   background: var(--jg-color-bg-subtle);
   color: var(--jg-color-text-secondary);
@@ -311,12 +398,13 @@
   color: var(--jg-color-text-tertiary);
 }
 
-/* Global 2.0 table ergonomics: soft zebra striping, brand-tinted hover, aligned tabular amounts */
+/* Global table ergonomics: neutral hover, opt-in zebra (.jg-table--zebra), aligned tabular amounts */
 .t-table tbody > tr > td {
   transition: background-color var(--jg-transition-fast);
 }
 
-.t-table tbody > tr:nth-child(even) > td {
+.jg-table--zebra .t-table tbody > tr:nth-child(even) > td,
+.t-table.jg-table--zebra tbody > tr:nth-child(even) > td {
   background: var(--jg-color-bg-zebra);
 }
 
@@ -355,14 +443,6 @@
   border: var(--jg-border-width-base) solid var(--jg-color-border);
   border-radius: var(--jg-radius-panel);
   box-shadow: var(--jg-shadow-card);
-}
-
-.content .t-card {
-  box-shadow: var(--jg-shadow-card);
-}
-
-.content .t-card .t-card {
-  box-shadow: none;
 }
 
 .jg-panel-header {
@@ -451,10 +531,10 @@
 }
 
 .jg-ledger-card__table .t-table th {
-  background: var(--jg-color-bg-muted);
-  color: var(--jg-color-text-secondary);
-  font-size: var(--jg-font-size-compact);
-  font-weight: var(--jg-font-weight-semibold);
+  background: var(--jg-color-bg-surface);
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+  font-weight: var(--jg-font-weight-medium);
   line-height: var(--jg-line-height-compact);
   white-space: nowrap;
   word-break: keep-all;
@@ -467,7 +547,9 @@
   font-size: var(--jg-font-size-body);
 }
 
-.jg-ledger-card__table .t-table tbody tr:nth-child(even) > td {
+.jg-table--zebra .jg-ledger-card__table .t-table tbody tr:nth-child(even) > td,
+.jg-ledger-card__table.jg-table--zebra .t-table tbody tr:nth-child(even) > td,
+.jg-ledger-card__table .t-table.jg-table--zebra tbody tr:nth-child(even) > td {
   background: var(--jg-color-bg-zebra);
 }
 
@@ -498,7 +580,7 @@
 .jg-paper-sheet {
   background: var(--jg-color-bg-surface);
   border: var(--jg-border-width-base) solid var(--jg-color-border);
-  border-radius: 2px;
+  border-radius: var(--jg-radius-paper);
   box-shadow: var(--jg-shadow-paper);
   overflow: hidden;
 }

@@ -9,7 +9,7 @@
     </JgPageHeader>
 
     <section class="jg-ledger-card party-form" aria-labelledby="party-form-title">
-      <div class="jg-ledger-card__tabs party-form__head">
+      <div class="jg-panel-header">
         <h2 id="party-form-title">单位资料</h2>
       </div>
       <div class="party-form__body">
@@ -83,19 +83,19 @@
           </t-form-item>
           <div class="party-form__actions">
             <t-button
+              variant="outline"
+              :disabled="submitting"
+              @click="requestClose"
+            >
+              取消
+            </t-button>
+            <t-button
               theme="primary"
               type="submit"
               :loading="submitting"
               :disabled="!loadedDefinition || submitting || recoveryVisible"
             >
               确认创建
-            </t-button>
-            <t-button
-              variant="outline"
-              :disabled="submitting"
-              @click="requestClose"
-            >
-              取消
             </t-button>
           </div>
         </t-form>
@@ -978,17 +978,6 @@ onBeforeUnmount(() => {
   overflow: hidden;
 }
 
-.party-form__head {
-  padding: 12px 16px;
-}
-
-.party-form__head h2 {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--jg-color-text-primary);
-}
-
 .party-form__body {
   padding: 20px 24px 24px;
 }
@@ -1008,6 +997,7 @@ onBeforeUnmount(() => {
 .party-form__actions {
   display: flex;
   flex-wrap: wrap;
+  justify-content: flex-end;
   gap: var(--jg-space-sm);
   grid-column: 1 / -1;
   margin-top: var(--jg-space-sm);

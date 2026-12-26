@@ -85,21 +85,20 @@ async function submit() {
     </p>
     <div class="project-create-form__actions">
       <t-button
+        v-if="showCancel"
+        variant="outline"
+        :disabled="busy || saving"
+        @click="emit('cancel')"
+      >
+        取消
+      </t-button>
+      <t-button
         v-if="createActions.includes('create_project')"
         theme="primary"
         :disabled="!definition || busy || saving"
         @click="submit"
       >
         {{ busy || saving ? "新增中" : pendingConfirmation ? "确认同名并新增" : "新增项目" }}
-      </t-button>
-      <t-button
-        v-if="showCancel"
-        variant="outline"
-        class="project-create-form__cancel"
-        :disabled="busy || saving"
-        @click="emit('cancel')"
-      >
-        取消
       </t-button>
     </div>
   </div>
@@ -116,9 +115,5 @@ async function submit() {
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--jg-space-sm);
-}
-
-.project-create-form__cancel {
-  order: -1;
 }
 </style>

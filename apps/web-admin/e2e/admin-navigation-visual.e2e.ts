@@ -109,7 +109,7 @@ test("keeps the active navigation inside the sidebar and strengthens group headi
   await page.getByPlaceholder("请输入手机号").fill("13900000000");
   await page.getByPlaceholder("请输入密码").fill("Navigation@2026");
   await page.getByRole("button", { name: "登录" }).click();
-  await expect(page.getByRole("heading", { name: "工作台" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "首页" })).toBeVisible();
 
   const aside = page.locator(".aside");
   const activeItem = page.locator(".aside .business-navigation__item.is-active");

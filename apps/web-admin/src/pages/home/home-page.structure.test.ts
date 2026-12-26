@@ -36,8 +36,10 @@ describe("home page information architecture (UI-01/UI-02/UI-03)", () => {
     expect(source.indexOf("id=\"new-business\"")).toBeGreaterThan(projectSection);
   });
 
-  it("shows the workbench title without header actions", () => {
-    expect(source).toContain('<JgPageHeader title="工作台" />');
+  it("shows the home title without header actions", () => {
+    expect(source).toContain('<JgPageHeader title="首页" />');
+    expect(source).toContain('title="我的待办"');
+    expect(source).toContain('aria-label="我的待办"');
     expect(source).not.toContain("startNewBusiness");
     expect(source).not.toContain('@click="loadSummary"');
     expect(source).toContain('@action="loadSummary"');

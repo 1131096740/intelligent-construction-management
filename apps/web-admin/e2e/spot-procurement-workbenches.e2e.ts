@@ -2915,7 +2915,7 @@ test("spot procurement request SMS retry uses its own current duty and original 
   await page.getByPlaceholder("请输入手机号").fill("13900000000");
   await page.getByPlaceholder("请输入密码").fill("E2e@2026");
   await page.getByRole("button", { name: "登录" }).click();
-  await expect(page.getByRole("heading", { name: "工作台" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "首页" })).toBeVisible();
   await page.goto("/零星采购/procurement-1");
   const panel = page.getByRole("region", { name: "零星采购申请待办短信" });
   await expect(panel.getByRole("button", { name: "重新发送" })).toHaveCount(1);

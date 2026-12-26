@@ -272,7 +272,7 @@ function handleTabChange(next: string | number) {
   padding: var(--jg-space-md);
   border: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
   border-radius: var(--jg-radius-control);
-  background: var(--jg-color-bg-subtle);
+  background: var(--jg-color-bg-surface);
 }
 
 .sr-only {

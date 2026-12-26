@@ -31,7 +31,7 @@ async function login(page:Page,writes:Array<{path:string;body:Record<string,unkn
   await page.getByPlaceholder("请输入手机号").fill("13900000000");
   await page.getByPlaceholder("请输入密码").fill("Local-test-only");
   await page.getByRole("button", { name: "登录", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "工作台", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "首页", exact: true })).toBeVisible();
 }
 test("三类合同在原台账、财务和项目页使用相同分类；手机保留双方主体", async ({ page }, info) => {
   await login(page);

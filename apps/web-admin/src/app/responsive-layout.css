@@ -214,13 +214,13 @@ body {
   position: sticky;
   top: 0;
   z-index: var(--jg-z-table-sticky);
-  background: var(--jg-color-bg-muted);
+  background: var(--jg-color-bg-surface);
 }
 
 .jg-ledger-table--viewport .t-table thead th.t-table__cell--fixed-left,
 .jg-ledger-table--viewport .t-table thead th.t-table__cell--fixed-right {
   z-index: var(--jg-z-table-sticky-fixed);
-  background: var(--jg-color-bg-muted);
+  background: var(--jg-color-bg-surface);
 }
 
 /* 全局收口 TDesign 表格、局部加载、分隔线、拖拽线与吸底滚动条层级至 <= 36（严格低于汇总栏 37 / 批量栏 38 / 手机悬浮条 39 / 顶栏 40） */
