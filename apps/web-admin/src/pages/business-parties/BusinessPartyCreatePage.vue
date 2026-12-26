@@ -83,19 +83,19 @@
           </t-form-item>
           <div class="party-form__actions">
             <t-button
+              variant="outline"
+              :disabled="submitting"
+              @click="requestClose"
+            >
+              取消
+            </t-button>
+            <t-button
               theme="primary"
               type="submit"
               :loading="submitting"
               :disabled="!loadedDefinition || submitting || recoveryVisible"
             >
               确认创建
-            </t-button>
-            <t-button
-              variant="outline"
-              :disabled="submitting"
-              @click="requestClose"
-            >
-              取消
             </t-button>
           </div>
         </t-form>
@@ -1008,6 +1008,7 @@ onBeforeUnmount(() => {
 .party-form__actions {
   display: flex;
   flex-wrap: wrap;
+  justify-content: flex-end;
   gap: var(--jg-space-sm);
   grid-column: 1 / -1;
   margin-top: var(--jg-space-sm);

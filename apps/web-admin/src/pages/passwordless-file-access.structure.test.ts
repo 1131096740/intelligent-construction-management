@@ -1,13 +1,12 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 const readSrc = (relativePath: string) =>
   readFileSync(new URL(`../${relativePath}`, import.meta.url), "utf8");
 
 describe("Issue #671 passwordless file access & high-risk write password preservation", () => {
-  it("removes promptSensitiveActionReason completely", () => {
-    const confirmHelper = readSrc("pages/confirm-sensitive-action.ts");
-    expect(confirmHelper).not.toContain("promptSensitiveActionReason");
+  it("removes legacy confirm-sensitive-action helper and promptSensitiveActionReason completely", () => {
+    expect(existsSync(new URL("./confirm-sensitive-action.ts", import.meta.url))).toBe(false);
   });
 
   it("removes legacy download password and manual download-reason popups across file view/download surfaces", () => {

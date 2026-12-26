@@ -44,7 +44,7 @@
             #operation
           >
             <t-button
-              theme="primary"
+              variant="outline"
               size="small"
               :disabled="submitting"
               @click="goToCreateDepartment"

@@ -664,7 +664,7 @@ onMounted(() => {
 <template>
   <JgWorkbenchShell
     class="funds-workbench"
-    title="全部付款总览"
+    title="资金办理工作台"
     skeleton="ledger"
   >
     <template #actions>
@@ -705,10 +705,10 @@ onMounted(() => {
       v-model:active-tab="view"
       class="funds-ledger"
       :tabs="workbenchTabs"
-      title="全部付款总览"
+      title="资金办理工作台"
       :count-text="ledgerCountText"
       table-width-mode="standard"
-      aria-label="全部付款总览台账"
+      aria-label="资金办理工作台台账"
     >
       <template #toolbar>
         <JgFilterBar

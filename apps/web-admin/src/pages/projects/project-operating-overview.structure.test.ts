@@ -395,9 +395,26 @@ describe("project operating overview structure", () => {
     expect(source).toContain("/资金账户/内部银行总表");
   });
 
-  it("guards integrityBadge against load errors and unconfigured empty projects", () => {
+  it("guards integrityBadge against load errors, unconfigured empty projects, suspect incomplete paid data, and waterfall mismatches", () => {
     expect(source).toContain('if (message.value) return null;');
     expect(source).toContain('label: "经营账暂未启用或暂无数据", theme: "warning"');
+    expect(source).toContain("isHistoricalPaidSuspectIncomplete(current) || !cashWaterfall.value.reconciled");
+    expect(source).toContain('label: "历史已付可能未补录完，可分配金额仅供参考", theme: "warning"');
+    expect(source).toContain('statusLabel === "已确认收支及资金金额完整" ? "系统内账目无冲突" : statusLabel');
+  });
+
+  it("removes brand-blue hero card emphasis, 11px hints, arrow pseudo-icons, and upgrades cash waterfall display", () => {
+    expect(source).not.toContain("cockpit-kpi-card__arrow");
+    expect(source).toMatch(/\.cockpit-kpi-card__hint\s*\{[^}]*font-size:\s*var\(--jg-font-size-meta\);/s);
+    expect(source).toMatch(/\.cockpit-kpi-card__value\.is-brand\s*\{[^}]*color:\s*var\(--jg-color-text-primary\);/s);
+    expect(source).toMatch(/\.cockpit-kpi-card__value\.is-muted\s*\{[^}]*color:\s*var\(--jg-color-text-secondary\);/s);
+    expect(source).toContain("cashWaterfall.paidPctText");
+    expect(source).toContain("cashWaterfall.lockedPctText");
+    expect(source).toContain("cashWaterfall.freePctText");
+    expect(source).toContain("cashWaterfall.reconcileWarning");
+    expect(source).toContain("cash-waterfall__seg--has-value");
+    expect(source).toMatch(/\.cash-waterfall__seg--locked\s*\{[^}]*background:\s*var\(--jg-color-border-strong\);/s);
+    expect(source).toMatch(/\.cash-waterfall\s*\{[^}]*background:\s*var\(--jg-color-bg-surface\);/s);
   });
 
   it("isolates missing receipt definition from rendering broken password/submit controls, gates takeover write UI, adds expense detail error navigation, and wraps paid drawer table in jg-table-region", () => {

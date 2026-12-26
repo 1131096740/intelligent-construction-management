@@ -613,4 +613,71 @@ describe("ProjectOperatingOverviewPage self-operated general contractor flow", (
       scope.stop();
     }
   });
+
+  it("prevents false-green integrityBadge when historical paid is suspect incomplete or waterfall mismatches, and displays honest copy when clean", async () => {
+    // 1. Suspect incomplete historical paid (3004万 cost vs 10.4万 actualPaid) -> MUST be warning
+    const suspectOverview = makeOverview("external_construction_enterprise");
+    suspectOverview.operatingProjection.integrity = {
+      statusLabel: "已确认收支及资金金额完整",
+      moneyComplete: true,
+      notices: []
+    };
+    suspectOverview.cash.actualReceiptsCents = "4424000000";
+    suspectOverview.cash.actualPaidCents = "10400000";
+    suspectOverview.cash.availableFundsCents = "4404000000";
+    suspectOverview.business.operatingCostCents = "3004000000";
+    suspectOverview.operatingProjection.operating.payableCents = "916000000";
+
+    runtime.route.query.projectId = "proj-ext";
+    runtime.fetchProjectOperatingOverview.mockResolvedValueOnce(suspectOverview);
+
+    const first = setupOverviewPage();
+    try {
+      await (first.state.loadProjects as () => Promise<void>)();
+      await nextTick();
+
+      expect((first.state.integrityBadge as { value: { label: string; theme: string } | null }).value).toEqual({
+        label: "历史已付可能未补录完，可分配金额仅供参考",
+        theme: "warning"
+      });
+      const kpis = (
+        first.state.cockpitHeroKpis as {
+          value: Array<{ label: string; tone: string; hint: string }>;
+        }
+      ).value;
+      expect(kpis[0]?.label).toBe("按现金算最多可分");
+      expect(kpis[0]?.tone).toBe("muted");
+      expect(kpis[0]?.hint).toBe("口径核对修复中，请勿据此分配（已录已实付偏低，仅供参考）");
+    } finally {
+      first.scope.stop();
+    }
+
+    // 2. Truly reconciled and complete -> replaces verbose backend copy with honest "系统内账目无冲突"
+    const cleanOverview = makeOverview("self_operated");
+    cleanOverview.operatingProjection.integrity = {
+      statusLabel: "已确认收支及资金金额完整",
+      moneyComplete: true,
+      notices: []
+    };
+    cleanOverview.cash.actualReceiptsCents = "1000000";
+    cleanOverview.cash.actualPaidCents = "600000";
+    cleanOverview.cash.availableFundsCents = "400000";
+    cleanOverview.business.operatingCostCents = "600000";
+
+    runtime.route.query.projectId = "proj-self";
+    runtime.fetchProjectOperatingOverview.mockResolvedValueOnce(cleanOverview);
+
+    const second = setupOverviewPage();
+    try {
+      await (second.state.loadProjects as () => Promise<void>)();
+      await nextTick();
+
+      expect((second.state.integrityBadge as { value: { label: string; theme: string } | null }).value).toEqual({
+        label: "系统内账目无冲突",
+        theme: "success"
+      });
+    } finally {
+      second.scope.stop();
+    }
+  });
 });

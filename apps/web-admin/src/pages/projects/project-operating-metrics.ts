@@ -54,7 +54,8 @@ export interface CockpitHeroKpi {
   label: string;
   value: string;
   meta: string;
-  tone: "" | "brand";
+  tone: "" | "muted";
+  warningHint?: string;
 }
 
 export interface CashWaterfallSummary {
@@ -62,6 +63,11 @@ export interface CashWaterfallSummary {
   paidPct: number;
   lockedPct: number;
   freePct: number;
+  paidPctText: string;
+  lockedPctText: string;
+  freePctText: string;
+  reconciled: boolean;
+  reconcileWarning: string | null;
   baseLabel: string;
   paidLabel: string;
   lockedLabel: string;
@@ -154,7 +160,7 @@ export function buildOperatingProjectionExportOptions(
 }
 
 export const OPERATING_LABEL_GLOSSARY_MAP: Record<string, string> = {
-  可分配利润现金上限: "经营净现金流",
+  按现金算最多可分: "经营净现金流",
   可用资金: "经营净现金流",
   已实付: "实付净额",
   审批中预占: "在途占用",
@@ -222,6 +228,57 @@ export function parsePositiveCentsBigInt(value: string | null | undefined): bigi
   }
 }
 
+function parsePositiveYuanToCentsBigInt(value: string | null | undefined): bigint {
+  if (!value) return 0n;
+  const trimmed = value.trim().replaceAll(",", "");
+  const match = /^(-?)(\d+)(?:\.(\d+))?$/u.exec(trimmed);
+  if (!match || match[1] === "-") return 0n;
+  const whole = BigInt(match[2]);
+  const frac2 = BigInt((match[3] ?? "").padEnd(2, "0").slice(0, 2));
+  return whole * 100n + frac2;
+}
+
+function resolveOperatingCostCents(
+  overview: Pick<ProjectOperatingMetricsSource, "business" | "operatingProjection"> | null | undefined
+): bigint {
+  if (!overview) return 0n;
+  const fromBusinessCents = parsePositiveCentsBigInt(overview.business?.operatingCostCents);
+  if (fromBusinessCents > 0n) return fromBusinessCents;
+  const fromBusinessYuan = parsePositiveYuanToCentsBigInt(overview.business?.operatingCostYuan);
+  if (fromBusinessYuan > 0n) return fromBusinessYuan;
+  const fromProjCents = parsePositiveCentsBigInt(
+    overview.operatingProjection?.operating?.confirmedCostCents
+  );
+  if (fromProjCents > 0n) return fromProjCents;
+  return parsePositiveYuanToCentsBigInt(
+    overview.operatingProjection?.operating?.confirmedCostYuan
+  );
+}
+
+export function isHistoricalPaidSuspectIncomplete(
+  overview: Pick<ProjectOperatingMetricsSource, "cash" | "business" | "operatingProjection"> | null | undefined
+): boolean {
+  if (!overview) return false;
+  if (overview.operatingProjection?.integrity?.moneyComplete === false) {
+    return true;
+  }
+  const operatingCost = resolveOperatingCostCents(overview);
+  const actualPaid = parsePositiveCentsBigInt(overview.cash?.actualPaidCents);
+  return operatingCost > 0n && actualPaid * 2n < operatingCost;
+}
+
+function formatWaterfallPctText(part: bigint, total: bigint): string {
+  if (total <= 0n || part <= 0n) return "0%";
+  if (part * 1000n < total) return "<0.1%";
+  let tenths = (part * 1000n + total / 2n) / total;
+  if (part < total && tenths >= 1000n) {
+    tenths = 999n;
+  }
+  const whole = tenths / 10n;
+  const frac = tenths % 10n;
+  return `${whole.toString()}.${frac.toString()}%`;
+}
+
 function formatReceivable(
   yuan: string | null | undefined,
   cents: string | null | undefined
@@ -238,7 +295,7 @@ export function buildSummaryItems(
     { label: "合同", value: String(counts.contracts) },
     { label: "结算", value: String(counts.settlements) },
     { label: "付款", value: String(counts.payments) },
-    { label: "可分配利润现金上限", value: formatOperatingCents(overview?.cash.availableFundsCents ?? null) }
+    { label: "按现金算最多可分", value: formatOperatingCents(overview?.cash.availableFundsCents ?? null) }
   ];
 }
 
@@ -280,12 +337,16 @@ export function buildCockpitHeroKpis(
   const costText = business.operatingCostYuan
     ? formatOperatingYuan(business.operatingCostYuan)
     : formatOperatingCents(business.operatingCostCents ?? null);
+  const paidSuspectIncomplete = isHistoricalPaidSuspectIncomplete(overview);
   return [
     {
-      label: "可分配利润现金上限",
+      label: "按现金算最多可分",
       value: formatOperatingCents(cash.availableFundsCents ?? null),
       meta: `实际到账 ${formatOperatingCents(cash.actualReceiptsCents ?? null)} · 已实付 ${formatOperatingCents(cash.actualPaidCents ?? "0")}`,
-      tone: "brand"
+      tone: paidSuspectIncomplete ? "muted" : "",
+      ...(paidSuspectIncomplete
+        ? { warningHint: "口径核对修复中，请勿据此分配（已录已实付偏低，仅供参考）" }
+        : {})
     },
     {
       label: "当前经营毛利",
@@ -296,7 +357,7 @@ export function buildCockpitHeroKpis(
       tone: ""
     },
     {
-      label: "可分配利润上限",
+      label: "按利润算最多可分",
       value: formatOperatingCents(proj.distribution.currentDistributableProfitCents ?? null),
       meta: `预留与争议锁定 ${formatOperatingCents(lockedCents)}`,
       tone: ""
@@ -319,6 +380,11 @@ export function buildCashWaterfall(
       paidPct: 0,
       lockedPct: 0,
       freePct: 0,
+      paidPctText: "0%",
+      lockedPctText: "0%",
+      freePctText: "0%",
+      reconciled: true,
+      reconcileWarning: null,
       baseLabel: "—",
       paidLabel: "—",
       lockedLabel: "—",
@@ -329,13 +395,26 @@ export function buildCashWaterfall(
   const locked = computeCashCeilingLockedCents(overview.operatingProjection);
   const free = parsePositiveCentsBigInt(overview.cash.availableFundsCents);
   const sum = paid + locked + free;
+  const rawActualReceipts = overview.cash.actualReceiptsCents?.trim() ?? "";
+  const hasActualReceipts = /^-?\d+$/u.test(rawActualReceipts);
+  const actualReceipts = hasActualReceipts ? BigInt(rawActualReceipts) : sum;
+  const diff = sum >= actualReceipts ? sum - actualReceipts : actualReceipts - sum;
+  const reconciled = diff <= 100n;
+  const reconcileWarning = reconciled
+    ? null
+    : "三项合计与到账参考存在差额（口径核对修复中）";
   if (sum <= 0n) {
     return {
       total: 0,
       paidPct: 0,
       lockedPct: 0,
       freePct: 0,
-      baseLabel: "¥0.00",
+      paidPctText: "0%",
+      lockedPctText: "0%",
+      freePctText: "0%",
+      reconciled,
+      reconcileWarning,
+      baseLabel: hasActualReceipts ? formatOperatingCents(rawActualReceipts) : "¥0.00",
       paidLabel: "¥0.00",
       lockedLabel: "¥0.00",
       freeLabel: "¥0.00"
@@ -349,6 +428,11 @@ export function buildCashWaterfall(
     paidPct,
     lockedPct,
     freePct,
+    paidPctText: formatWaterfallPctText(paid, sum),
+    lockedPctText: formatWaterfallPctText(locked, sum),
+    freePctText: formatWaterfallPctText(free, sum),
+    reconciled,
+    reconcileWarning,
     baseLabel: formatOperatingCents(overview.cash.actualReceiptsCents ?? sum.toString()),
     paidLabel: formatOperatingCents(paid.toString()),
     lockedLabel: formatOperatingCents(locked.toString()),
@@ -368,7 +452,7 @@ export function buildCashItems(
       : [{ label: "已确认施工企业拨款", value: formatOperatingCents(cash?.affiliateRemittanceCents ?? null) }]),
     { label: "历史收款口径", value: formatOperatingCents(cash?.legacyReceiptsCents ?? null) },
     { label: "供应商退款", value: formatOperatingCents(cash?.supplierRefundsCents ?? null) },
-    { label: "可分配利润现金上限", value: formatOperatingCents(cash?.availableFundsCents ?? null) },
+    { label: "按现金算最多可分", value: formatOperatingCents(cash?.availableFundsCents ?? null) },
     { label: "已实付", value: formatOperatingCents(cash?.actualPaidCents ?? "0") },
     { label: "审批中预占", value: formatOperatingCents(cash?.approvalPendingOccupancyCents ?? null) },
     { label: "已批待付款", value: formatOperatingCents(cash?.approvedPendingPaymentCents ?? null) },

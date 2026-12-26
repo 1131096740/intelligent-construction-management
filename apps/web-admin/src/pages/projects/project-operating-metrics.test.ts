@@ -12,8 +12,11 @@ import {
   buildProfitAndLossItems,
   buildReceivablePayableItems,
   buildSubjectFundsItems,
+  buildSummaryItems,
   createProjectExpenseForm,
   filterOperatingMetricItems,
+  glossaryTermForOperatingLabel,
+  isHistoricalPaidSuspectIncomplete,
   isProfitIncomplete,
   isSelfOperatedOverview,
   isZeroOperatingMetricValue,
@@ -430,7 +433,7 @@ describe("project-operating-metrics pure calculations", () => {
     const selfCashLabels = buildCashItems(selfOperated).map((i) => i.label);
     expect(selfCashLabels).not.toContain("已确认施工企业拨款");
     expect(selfCashLabels).toContain("我方实际到账");
-    expect(selfCashLabels).toContain("可分配利润现金上限");
+    expect(selfCashLabels).toContain("按现金算最多可分");
 
     const selfBusinessLabels = buildBusinessItems(selfOperated).map((i) => i.label);
     expect(selfBusinessLabels).not.toContain("对上合同额（内部往来，不并入下游合同额）");
@@ -467,7 +470,7 @@ describe("project-operating-metrics pure calculations", () => {
     );
   });
 
-  it("P1-12: labels cashCeilingCents accurately as 可分配利润现金上限 and reads V2 Yuan metrics without showing 暂无数据", () => {
+  it("P1-12: labels cashCeilingCents accurately as 按现金算最多可分 and reads V2 Yuan metrics without showing 暂无数据", () => {
     const v2Overview = {
       counts: { contracts: 1, settlements: 1, payments: 1 },
       cash: {
@@ -529,8 +532,15 @@ describe("project-operating-metrics pure calculations", () => {
     } as unknown as ProjectOperatingOverviewReadModel;
 
     const kpis = buildCockpitHeroKpis(v2Overview);
-    expect(kpis[0]?.label).toBe("可分配利润现金上限");
+    expect(kpis[0]?.label).toBe("按现金算最多可分");
     expect(kpis[0]?.value).toBe("¥2,000.00");
+    expect(kpis[0]?.tone).toBe("");
+    expect(kpis[2]?.label).toBe("按利润算最多可分");
+    expect(buildSummaryItems(v2Overview)).toContainEqual({
+      label: "按现金算最多可分",
+      value: "¥2,000.00"
+    });
+    expect(glossaryTermForOperatingLabel("按现金算最多可分")).toBe("经营净现金流");
 
     const rpItems = buildReceivablePayableItems(v2Overview);
     expect(rpItems).toContainEqual({ label: "已确认收入", value: "¥12,345.6789" });
@@ -568,5 +578,121 @@ describe("project-operating-metrics pure calculations", () => {
     const expanded = filterOperatingMetricItems(items, true);
     expect(expanded.hiddenZeroCount).toBe(0);
     expect(expanded.visibleItems).toHaveLength(4);
+  });
+
+  it("detects suspect incomplete historical paid records and mutes Card 1 without brand highlight", () => {
+    // 3,004 万经营成本，仅 10.4 万已实付，即使后端 moneyComplete=true 也必须识别异常
+    const suspectOverview = {
+      counts: { contracts: 5, settlements: 3, payments: 1 },
+      cash: {
+        actualReceiptsCents: "4424000000",
+        availableFundsCents: "4404000000",
+        actualPaidCents: "10400000",
+        approvalPendingOccupancyCents: "0",
+        approvedPendingPaymentCents: "0"
+      },
+      business: {
+        operatingIncomeCents: "4424000000",
+        operatingCostCents: "3004000000",
+        grossProfitCents: "1420000000"
+      },
+      operatingProjection: {
+        integrity: { moneyComplete: true, statusLabel: "已确认收支及资金金额完整" },
+        operating: { payableCents: "916000000", nonOperatingIncomeCents: "0" },
+        actualFunds: { companyAdvanceForProjectCents: "0" },
+        restrictions: {
+          necessaryExpenseReserveCents: "0",
+          projectDisputedFundsCents: "0",
+          estimatedClearingExpenseCents: "0",
+          constructionEnterpriseFrozenFundsCents: "0",
+          openUncoveredReconciliationCents: "0",
+          temporaryProfitDistributionCents: "0"
+        },
+        distribution: { currentDistributableProfitCents: "504000000" }
+      }
+    } as unknown as ProjectOperatingOverviewReadModel;
+
+    expect(isHistoricalPaidSuspectIncomplete(suspectOverview)).toBe(true);
+    const kpis = buildCockpitHeroKpis(suspectOverview);
+    expect(kpis[0]?.label).toBe("按现金算最多可分");
+    expect(kpis[0]?.tone).toBe("muted");
+    expect(kpis[0]?.warningHint).toBe("口径核对修复中，请勿据此分配（已录已实付偏低，仅供参考）");
+    expect(kpis[2]?.label).toBe("按利润算最多可分");
+    expect(kpis.every((kpi) => (kpi.tone as string) !== "brand")).toBe(true);
+
+    // V2 Yuan 路径且 moneyComplete=false 时同样返回 true
+    const v2Incomplete = {
+      cash: { actualPaidCents: "100000" },
+      business: { operatingCostCents: null, operatingCostYuan: "1000.00" },
+      operatingProjection: { integrity: { moneyComplete: false } }
+    } as unknown as ProjectOperatingOverviewReadModel;
+    expect(isHistoricalPaidSuspectIncomplete(v2Incomplete)).toBe(true);
+
+    // 零成本新项目且 moneyComplete=true 不误报
+    const emptyComplete = {
+      cash: { actualPaidCents: "0" },
+      business: { operatingCostCents: "0" },
+      operatingProjection: { integrity: { moneyComplete: true } }
+    } as unknown as ProjectOperatingOverviewReadModel;
+    expect(isHistoricalPaidSuspectIncomplete(emptyComplete)).toBe(false);
+  });
+
+  it("formats 1-decimal and <0.1% waterfall percentages without truncating 0.195% to 0% and flags unreconciled totals", () => {
+    // 195 / 100000 = 0.195% -> 0.2%; 50 / 100000 = 0.05% -> <0.1%; sum matches actualReceipts
+    const tinyBalanced = {
+      cash: {
+        actualPaidCents: "195",
+        availableFundsCents: "99755",
+        actualReceiptsCents: "100000"
+      },
+      operatingProjection: {
+        restrictions: {
+          necessaryExpenseReserveCents: "50"
+        }
+      }
+    } as unknown as ProjectOperatingOverviewReadModel;
+
+    const balanced = buildCashWaterfall(tinyBalanced);
+    expect(balanced.paidPctText).toBe("0.2%");
+    expect(balanced.lockedPctText).toBe("<0.1%");
+    expect(balanced.freePctText).toBe("99.8%");
+    expect(balanced.reconciled).toBe(true);
+    expect(balanced.reconcileWarning).toBeNull();
+
+    // 真实零值显示 0%，误差 > 100 分输出差额预警
+    const unreconciled = {
+      cash: {
+        actualPaidCents: "10400000",
+        availableFundsCents: "4404000000",
+        actualReceiptsCents: "4424000000"
+      },
+      operatingProjection: {
+        operating: { payableCents: "916000000" },
+        restrictions: {}
+      }
+    } as unknown as ProjectOperatingOverviewReadModel;
+
+    const mismatch = buildCashWaterfall(unreconciled);
+    expect(mismatch.paidPctText).toBe("0.2%");
+    expect(mismatch.lockedPctText).toBe("17.2%");
+    expect(mismatch.freePctText).toBe("82.6%");
+    expect(mismatch.reconciled).toBe(false);
+    expect(mismatch.reconcileWarning).toBe("三项合计与到账参考存在差额（口径核对修复中）");
+
+    // 误差在 100 分（1 元）以内允许对平；0 值项文案为 "0%"
+    const withinTolerance = {
+      cash: {
+        actualPaidCents: "0",
+        availableFundsCents: "100000",
+        actualReceiptsCents: "100100"
+      },
+      operatingProjection: { restrictions: {} }
+    } as unknown as ProjectOperatingOverviewReadModel;
+    const tol = buildCashWaterfall(withinTolerance);
+    expect(tol.paidPctText).toBe("0%");
+    expect(tol.lockedPctText).toBe("0%");
+    expect(tol.freePctText).toBe("100.0%");
+    expect(tol.reconciled).toBe(true);
+    expect(tol.reconcileWarning).toBeNull();
   });
 });
