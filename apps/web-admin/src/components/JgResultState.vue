@@ -37,6 +37,7 @@ const emit = defineEmits<{
 }>();
 
 const state = computed(() => resolveJgResultState(props));
+const normalizedEmptyTitle = computed(() => props.emptyTitle.trim().replace(/。+$/u, ""));
 const visibleEmptyActions = computed(() => normalizeJgResultStateActions(props.emptyActions));
 const skeletonRowCount = computed(() => Math.max(2, Math.min(10, Math.round(props.skeletonRows))));
 const tableSkeletonRowCol = computed(() => [
@@ -124,7 +125,7 @@ const cardSkeletonRowCol = [
 
     <t-empty
       v-else-if="state === 'empty'"
-      :title="emptyTitle"
+      :title="normalizedEmptyTitle"
       :description="emptyDescription"
     >
       <template #action>
@@ -183,6 +184,13 @@ const cardSkeletonRowCol = [
   display: grid;
   gap: var(--jg-space-md);
   min-width: 0;
+}
+
+.jg-result-state :deep(.t-empty__description) {
+  max-inline-size: var(--jg-layout-readable-line);
+  margin-inline: auto;
+  line-height: var(--jg-line-height-relaxed);
+  hanging-punctuation: first allow-end;
 }
 
 .jg-result-state__loading {

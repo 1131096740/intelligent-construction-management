@@ -4,6 +4,7 @@ const SCIENTIFIC_PATTERN = /^(-?)(\d+)(?:\.(\d+))?[eE]([+-]?\d+)$/u;
 
 export type JgAmountUnit = "yuan" | "cents";
 export type JgAmountTone = "neutral" | "auto" | "inflow" | "outflow" | "risk";
+export type JgAmountSize = "body" | "summary" | "hero";
 
 export interface JgAmountFormatOptions {
   value?: string | number | bigint | null;
@@ -16,6 +17,9 @@ export interface JgAmountFormatOptions {
 export interface JgAmountView {
   displayText: string;
   exactText: string;
+  signText: string;
+  symbolText: string;
+  numberText: string;
   hasSubCentPrecision: boolean;
   isZero: boolean;
   isNegative: boolean;
@@ -65,6 +69,9 @@ function makeEmptyView(emptyText: string): JgAmountView {
   return {
     displayText: emptyText,
     exactText: emptyText,
+    signText: "",
+    symbolText: "",
+    numberText: emptyText,
     hasSubCentPrecision: false,
     isZero: false,
     isNegative: false,
@@ -81,6 +88,9 @@ function formatCentsString(raw: string, prefix: string, emptyText: string): JgAm
     return {
       displayText: raw,
       exactText: raw,
+      signText: "",
+      symbolText: "",
+      numberText: raw,
       hasSubCentPrecision: false,
       isZero: false,
       isNegative: false,
@@ -98,10 +108,14 @@ function formatCentsString(raw: string, prefix: string, emptyText: string): JgAm
   const fracPart = padded.slice(-2);
   const visualSign = isNegative ? VISUAL_MINUS : "";
   const asciiSign = isNegative ? "-" : "";
-  const displayText = `${visualSign}${prefix}${groupDigits(intPart)}.${fracPart}`;
+  const numberText = `${groupDigits(intPart)}.${fracPart}`;
+  const displayText = `${visualSign}${prefix}${numberText}`;
   return {
     displayText,
     exactText: displayText,
+    signText: visualSign,
+    symbolText: prefix,
+    numberText,
     hasSubCentPrecision: false,
     isZero,
     isNegative,
@@ -135,6 +149,9 @@ export function resolveJgAmountView(options: JgAmountFormatOptions): JgAmountVie
     return {
       displayText: raw,
       exactText: raw,
+      signText: "",
+      symbolText: "",
+      numberText: raw,
       hasSubCentPrecision: false,
       isZero: false,
       isNegative: false,
@@ -155,10 +172,14 @@ export function resolveJgAmountView(options: JgAmountFormatOptions): JgAmountVie
 
   if (!hasSubCentPrecision) {
     const frac2 = rawFraction.length <= 2 ? rawFraction.padEnd(2, "0") : rawFraction.slice(0, 2);
-    const displayText = `${visualSign}${prefix}${groupDigits(normalizedInteger)}.${frac2}`;
+    const numberText = `${groupDigits(normalizedInteger)}.${frac2}`;
+    const displayText = `${visualSign}${prefix}${numberText}`;
     return {
       displayText,
       exactText: displayText,
+      signText: visualSign,
+      symbolText: prefix,
+      numberText,
       hasSubCentPrecision: false,
       isZero,
       isNegative,
@@ -180,11 +201,15 @@ export function resolveJgAmountView(options: JgAmountFormatOptions): JgAmountVie
   const roundedInt = stripLeadingZeros(roundedStr.slice(0, -2));
   const roundedFrac = roundedStr.slice(-2);
   const displaySign = roundedCents === 0n ? "" : visualSign;
-  const displayText = `${displaySign}${prefix}${groupDigits(roundedInt)}.${roundedFrac}`;
+  const numberText = `${groupDigits(roundedInt)}.${roundedFrac}`;
+  const displayText = `${displaySign}${prefix}${numberText}`;
 
   return {
     displayText,
     exactText,
+    signText: displaySign,
+    symbolText: prefix,
+    numberText,
     hasSubCentPrecision: true,
     isZero: false,
     isNegative,
@@ -192,6 +217,11 @@ export function resolveJgAmountView(options: JgAmountFormatOptions): JgAmountVie
     tooltipText: `精确金额：${exactText}`,
     copyValue: `${asciiSign}${normalizedInteger}.${exactFrac}`
   };
+}
+
+export function resolveJgAmountSizeClass(size?: JgAmountSize): string | undefined {
+  if (!size) return undefined;
+  return `jg-amount--size-${size}`;
 }
 
 export function resolveJgAmountToneClass(

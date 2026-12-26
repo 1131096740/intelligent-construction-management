@@ -161,6 +161,28 @@ const formatRecordAction = (rawAction: string): string => {
   }
   return "流程处理";
 };
+const isNegativeRecordAction = (rawAction: string): boolean => {
+  const label = formatRecordAction(rawAction);
+  return label === "已驳回" || label === "退回修改" || label === "退回上一节点";
+};
+const formatRecordActionTheme = (
+  rawAction: string
+): "success" | "danger" | "warning" | "primary" | "default" => {
+  const label = formatRecordAction(rawAction);
+  if (label === "审批通过" || label === "自动通过" || label === "已确认" || label === "已完成") {
+    return "success";
+  }
+  if (label === "已驳回" || label === "退回修改" || label === "退回上一节点") {
+    return "danger";
+  }
+  if (label === "已撤回" || label === "已作废" || label === "已放弃") {
+    return "default";
+  }
+  if (label === "转办审批" || label === "委托代办") {
+    return "warning";
+  }
+  return "primary";
+};
 const isCoreApprovalRecord = (entry: ApprovalHistoryEntryWithDelegation): boolean => {
   const lower = entry.action.trim().toLowerCase();
   if (!lower) return false;
@@ -769,19 +791,40 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
           <li
             v-for="entry in coreApprovalRecords(flow)"
             :key="entry.id"
+            class="approval-progress__record-item"
+            :class="{ 'approval-progress__record-item--rejected': isNegativeRecordAction(entry.action) }"
           >
-            <time :datetime="entry.createdAt">{{ formatRecordTimestamp(entry.createdAt) }}</time>
-            · {{ entry.actor.name }}
-            <t-tag
-              v-if="historyDelegationBadge(entry)"
-              size="small"
-              theme="warning"
-              variant="light"
-              class="approval-progress__delegation-badge"
+            <div class="approval-progress__record-head">
+              <strong class="approval-progress__record-actor">{{ entry.actor.name }}</strong>
+              <t-tag
+                size="small"
+                variant="light"
+                :theme="formatRecordActionTheme(entry.action)"
+                class="approval-progress__record-action"
+              >
+                {{ formatRecordAction(entry.action) }}
+              </t-tag>
+              <t-tag
+                v-if="historyDelegationBadge(entry)"
+                size="small"
+                theme="warning"
+                variant="light"
+                class="approval-progress__delegation-badge"
+              >
+                {{ historyDelegationBadge(entry) }}
+              </t-tag>
+              <time
+                class="approval-progress__record-time"
+                :datetime="entry.createdAt"
+              >{{ formatRecordTimestamp(entry.createdAt) }}</time>
+            </div>
+            <p
+              v-if="entry.comment"
+              class="approval-progress__record-comment jg-readable-prose"
+              :class="{ 'approval-progress__record-comment--rejected': isNegativeRecordAction(entry.action) }"
             >
-              {{ historyDelegationBadge(entry) }}
-            </t-tag>
-            · {{ formatRecordAction(entry.action) }}<span v-if="entry.comment">：{{ entry.comment }}</span>
+              {{ entry.comment }}
+            </p>
           </li>
         </ul>
       </section>
@@ -828,10 +871,10 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
 </template>
 
 <style scoped>
-.approval-progress { display: grid; gap: 16px; min-width: 0; padding: 20px 24px; background: var(--jg-color-bg-panel); border: var(--jg-border-width-base) solid var(--jg-color-border); border-radius: var(--jg-radius-panel); overflow-wrap: anywhere; }
-.approval-progress__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--jg-space-sm); padding-bottom: 12px; border-bottom: var(--jg-border-width-base) solid var(--jg-color-border); }
-.approval-progress__head h2 { margin: 0; font-size: 15px; font-weight: 600; color: var(--jg-color-text-primary); }
-.approval-progress__flow { container: approval-flow / inline-size; min-width: 0; padding-top: 12px; border-top: var(--jg-border-width-base) solid var(--jg-color-border); }
+.approval-progress { display: grid; gap: var(--jg-space-lg); min-width: 0; padding: var(--jg-space-lg-plus) var(--jg-space-xl); background: var(--jg-color-bg-panel); border: var(--jg-border-width-base) solid var(--jg-color-border); border-radius: var(--jg-radius-panel); overflow-wrap: anywhere; }
+.approval-progress__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--jg-space-sm); padding-bottom: var(--jg-space-md); border-bottom: var(--jg-border-width-base) solid var(--jg-color-border); }
+.approval-progress__head h2 { margin: 0; font-size: var(--jg-font-size-section-title); font-weight: var(--jg-font-weight-semibold); color: var(--jg-color-text-primary); }
+.approval-progress__flow { container: approval-flow / inline-size; min-width: 0; padding-top: var(--jg-space-md); border-top: var(--jg-border-width-base) solid var(--jg-color-border); }
 .approval-progress__flow:first-of-type { padding-top: 0; border-top: 0; }
 .approval-progress__flow-head {
   display: flex;
@@ -894,7 +937,7 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
 .approval-progress__remind-content .approval-progress__remind-hint {
   color: var(--jg-color-text-secondary);
   font-size: var(--jg-font-size-meta);
-  line-height: 1.45;
+  line-height: var(--jg-line-height-compact);
 }
 .approval-progress__remind-content :deep(.t-checkbox-group) { display: grid; gap: var(--jg-space-xs); }
 .approval-progress .approval-progress__remind-status {
@@ -949,19 +992,61 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
   border-top: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
 }
 .approval-progress__records-title {
-  margin: 0 0 var(--jg-space-xs);
+  margin: 0 0 var(--jg-space-sm);
   color: var(--jg-color-text-primary);
   font-size: var(--jg-font-size-body);
   font-weight: var(--jg-font-weight-semibold);
 }
 .approval-progress__records-list {
   display: grid;
-  gap: var(--jg-space-xs);
+  gap: var(--jg-space-md);
   margin: 0;
-  padding-left: var(--jg-space-lg);
-  color: var(--jg-color-text-secondary);
+  padding: 0;
+  list-style: none;
+}
+.approval-progress__record-item {
+  display: grid;
+  gap: var(--jg-space-xs);
+  padding-bottom: var(--jg-space-sm);
+  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
+}
+.approval-progress__record-item:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+.approval-progress__record-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-xs) var(--jg-space-sm);
+  line-height: var(--jg-line-height-compact);
+}
+.approval-progress__record-actor {
+  color: var(--jg-color-text-primary);
+  font-size: var(--jg-font-size-compact);
+  font-weight: var(--jg-font-weight-semibold);
+}
+.approval-progress__record-time {
+  margin-inline-start: auto;
+  color: var(--jg-color-text-tertiary);
   font-size: var(--jg-font-size-meta);
   font-variant-numeric: tabular-nums lining-nums;
+  white-space: nowrap;
+}
+.approval-progress .approval-progress__record-comment {
+  margin: 0;
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-body);
+  line-height: var(--jg-line-height-relaxed);
+  max-inline-size: var(--jg-layout-readable-line);
+  overflow-wrap: break-word;
+}
+.approval-progress .approval-progress__record-comment--rejected {
+  padding: var(--jg-space-xs) var(--jg-space-sm);
+  border-inline-start: var(--jg-border-width-accent) solid var(--jg-color-danger);
+  border-radius: 0 var(--jg-radius-control) var(--jg-radius-control) 0;
+  background: var(--jg-color-bg-danger-soft);
+  color: var(--jg-color-text-primary);
 }
 .approval-progress__nodes--diagram > li::after {
   position: absolute;
@@ -1024,7 +1109,7 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
   gap: var(--jg-space-sm);
   color: var(--jg-color-text-secondary);
   font-size: var(--jg-font-size-meta);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 .approval-progress__parallel-completion progress {
   appearance: none;
@@ -1092,7 +1177,7 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
   margin: 0;
   text-align: end;
   font-size: var(--jg-font-size-meta);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 .approval-progress__nodes--parallel > li > small,
 .approval-progress__nodes--parallel > li > :deep(.duty-sms-status) {
@@ -1128,7 +1213,7 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
   background: var(--jg-color-bg-danger-soft);
   color: var(--jg-color-danger);
   font-size: var(--jg-font-size-meta);
-  line-height: 1.45;
+  line-height: var(--jg-line-height-compact);
   overflow-wrap: anywhere;
 }
 .approval-progress__nodes--diagram > li[data-status="已提交"] .approval-progress__node-status,

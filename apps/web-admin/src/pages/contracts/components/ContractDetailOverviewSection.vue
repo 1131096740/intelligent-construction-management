@@ -33,10 +33,12 @@
         <div
           v-for="item in contractSummary.terms"
           :key="item.label"
-          :class="{ 'contract-terms__long': ['质量要求', '结算方式', '付款条款'].includes(item.label) }"
+          :class="{ 'contract-terms__long': isLongTermLabel(item.label) }"
         >
           <dt>{{ item.label }}</dt>
-          <dd>{{ item.value }}</dd>
+          <dd :class="{ 'jg-readable-prose': isLongTermLabel(item.label) }">
+            {{ item.value }}
+          </dd>
         </div>
       </dl>
     </template>
@@ -102,11 +104,11 @@
       <t-table
         row-key="id"
         size="small"
-        :columns="billColumns"
+        :columns="alignedBillColumns"
         :data="notionBillRows"
       >
         <template
-          v-for="column in billColumns"
+          v-for="column in alignedBillColumns"
           :key="column.colKey"
           #[column.colKey]="{ row }"
         >
@@ -126,7 +128,10 @@
               {{ option }}
             </t-tag>
           </t-space>
-          <span v-else>{{ formatNotionBillCell(column.source, row.cells[column.source.id]) || '—' }}</span>
+          <span
+            v-else
+            :class="{ 'contract-bill-cell--numeric': column.source.type === 'number' }"
+          >{{ formatNotionBillCell(column.source, row.cells[column.source.id]) || '—' }}</span>
         </template>
         <template #footerSummary>
           <t-space
@@ -150,7 +155,7 @@
     <header class="section-heading">
       <h2>补充条款</h2>
     </header>
-    <p class="contract-clauses">
+    <p class="contract-clauses jg-readable-prose">
       {{ extraClausesText }}
     </p>
   </section>
@@ -276,6 +281,10 @@ function isMonoFactLabel(label: string) {
   return /(?:银行账号|统一社会信用代码|税号|编号|单号)/.test(label);
 }
 
+function isLongTermLabel(label: string) {
+  return ["质量要求", "结算方式", "付款条款"].includes(label);
+}
+
 const ContinuousPdfPreview = defineAsyncComponent(
   () => import("../../../components/files/ContinuousPdfPreview.vue")
 );
@@ -294,6 +303,7 @@ export interface ContractOverviewBillColumn {
   colKey: string;
   title: string;
   width: number;
+  align?: "left" | "right" | "center";
   source: Parameters<typeof formatNotionBillCell>[0];
 }
 
@@ -345,6 +355,13 @@ const emit = defineEmits<{
 
 const activeDocumentKey = ref<string | null>(null);
 const isCompact = useCompactViewport();
+
+const alignedBillColumns = computed(() =>
+  props.billColumns.map((column) => ({
+    ...column,
+    align: column.align ?? (column.source.type === "number" ? ("right" as const) : ("left" as const))
+  }))
+);
 
 const visibleDocumentGroups = computed(() => {
   if (!props.inlineGalleryItems.length) {
@@ -465,8 +482,15 @@ function multiSelectValues(value: unknown): string[] {
 
 .contract-terms__long dd,
 .contract-clauses {
+  max-inline-size: var(--jg-layout-readable-line);
+  line-height: var(--jg-line-height-relaxed);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.contract-bill-cell--numeric {
+  font-variant-numeric: tabular-nums lining-nums;
+  white-space: nowrap;
 }
 
 .contract-clauses,
@@ -564,7 +588,7 @@ function multiSelectValues(value: unknown): string[] {
 
 .contract-bill-mobile__total-item strong {
   color: var(--jg-color-text-primary);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 @media (max-width: 767px) {

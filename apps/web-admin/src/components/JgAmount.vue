@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import {
+  resolveJgAmountSizeClass,
   resolveJgAmountToneClass,
   resolveJgAmountView,
+  type JgAmountSize,
   type JgAmountTone,
   type JgAmountUnit
 } from "./jg-amount.config";
@@ -15,6 +17,7 @@ const props = withDefaults(defineProps<{
   prefix?: string;
   emptyText?: string;
   tone?: JgAmountTone;
+  size?: JgAmountSize;
   align?: "right" | "left";
   copyable?: boolean;
   copyLabel?: string;
@@ -25,6 +28,7 @@ const props = withDefaults(defineProps<{
   prefix: "¥",
   emptyText: "—",
   tone: "neutral",
+  size: undefined,
   align: "right",
   copyable: false,
   copyLabel: "金额"
@@ -41,9 +45,11 @@ const view = computed(() =>
 );
 
 const toneClass = computed(() => resolveJgAmountToneClass(view.value, props.tone));
+const sizeClass = computed(() => resolveJgAmountSizeClass(props.size));
 const rootClasses = computed(() => [
   "jg-amount",
   toneClass.value,
+  sizeClass.value,
   props.align === "left" ? "jg-amount--left" : "jg-amount--right"
 ]);
 </script>
@@ -69,11 +75,19 @@ const rootClasses = computed(() => [
       :display-text="view.displayText"
       :label="copyLabel"
       :mono="false"
-    />
+    >
+      <span class="jg-amount__value"><template v-if="view.signText">{{ view.signText }}</template><span
+        v-if="view.symbolText"
+        class="jg-amount__symbol"
+      >{{ view.symbolText }}</span>{{ view.numberText }}</span>
+    </JgCopyText>
     <span
       v-else
       class="jg-amount__value"
-    >{{ view.displayText }}</span>
+    ><template v-if="view.signText">{{ view.signText }}</template><span
+      v-if="view.symbolText"
+      class="jg-amount__symbol"
+    >{{ view.symbolText }}</span>{{ view.numberText }}</span>
     <span
       v-if="view.hasSubCentPrecision"
       class="jg-amount__sr-only"
@@ -101,6 +115,25 @@ const rootClasses = computed(() => [
 .jg-amount--left {
   justify-content: flex-start;
   text-align: left;
+}
+
+.jg-amount--size-body {
+  font-size: var(--jg-font-size-body);
+  line-height: var(--jg-line-height-body);
+}
+
+.jg-amount--size-summary {
+  font-size: var(--jg-font-size-summary-value);
+  font-weight: var(--jg-font-weight-semibold);
+  line-height: var(--jg-line-height-tight);
+  letter-spacing: var(--jg-letter-spacing-title);
+}
+
+.jg-amount--size-hero {
+  font-size: var(--jg-font-size-hero-amount);
+  font-weight: var(--jg-font-weight-bold);
+  line-height: var(--jg-line-height-none);
+  letter-spacing: var(--jg-letter-spacing-display);
 }
 
 .jg-amount--zero {
@@ -134,6 +167,12 @@ const rootClasses = computed(() => [
 
 .jg-amount__value {
   white-space: nowrap;
+}
+
+.jg-amount__symbol {
+  font-size: 0.88em;
+  margin-inline-end: 0.08em;
+  font-weight: var(--jg-font-weight-medium);
 }
 
 .jg-amount__sr-only {

@@ -369,6 +369,10 @@
 :where(.jg-approval-detail-shell) .detail-grid dd {
   margin: var(--jg-space-xs) 0 0;
   color: var(--jg-color-text-primary);
+  font-size: var(--jg-font-size-body);
+  font-weight: var(--jg-font-weight-medium);
+  line-height: var(--jg-line-height-compact);
+  font-variant-numeric: tabular-nums lining-nums;
   overflow-wrap: anywhere;
 }
 

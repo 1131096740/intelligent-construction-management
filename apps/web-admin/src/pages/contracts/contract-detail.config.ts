@@ -7,7 +7,8 @@ import {
   type RoleKey
 } from "@jiangkong/shared-domain";
 import type { PrimaryTableCol } from "tdesign-vue-next";
-import { formatRmbUppercaseFromCents } from "../../lib/rmb-uppercase";
+import { formatCentsDisplay, formatYuanDisplay } from "../../lib/money";
+import { formatRmbUppercaseFromTenThousandths } from "../../lib/rmb-uppercase";
 import { LEDGER_PENDING_HANDLER_COLUMN_TITLE, sanitizeLedgerDisplayText } from "../../lib/ledger-plain-text";
 import type { BusinessStatusSummaryItem } from "../../components/business-status-summary.config";
 import type { SimpleContractForm, SimpleContractParty } from "../../api/contract-detail.api";
@@ -213,16 +214,18 @@ export function simpleContractRelationshipLabel(relationship: SimpleContractForm
   return relationship ? CONTRACT_RELATIONSHIP_LABELS[keys[relationship]] : "";
 }
 
-const yuanFormatter = new Intl.NumberFormat("zh-CN", {
-  style: "currency", currency: "CNY", minimumFractionDigits: 2, maximumFractionDigits: 2
-});
-
-export function formatContractDetailYuan(amount: number) {
-  return yuanFormatter.format(amount);
+export function formatContractDetailYuan(amount: number | string | null | undefined): string {
+  if (amount === null || amount === undefined) return "—";
+  if (typeof amount === "number") {
+    if (!Number.isFinite(amount)) return "—";
+    return formatYuanDisplay(amount.toFixed(4), { mode: "summary" });
+  }
+  return formatYuanDisplay(amount, { mode: "summary" });
 }
 
-function uppercaseContractAmount(cents: number) {
-  const formatted = formatRmbUppercaseFromCents(cents);
+function uppercaseContractTenThousandths(units: bigint): string {
+  if (units < 0n) return "—";
+  const formatted = formatRmbUppercaseFromTenThousandths(units);
   return formatted ? `人民币${formatted}` : "—";
 }
 
@@ -245,34 +248,8 @@ function parseDisplayYuan4Units(raw: string): bigint | null {
 function formatYuan4Display(units: bigint): string {
   const negative = units < 0n;
   const abs = negative ? -units : units;
-  const whole = (abs / 10_000n).toString().replace(/\B(?=(\d{3})+(?!\d))/gu, ",");
-  const frac = (abs % 10_000n).toString().padStart(4, "0");
-  return `${negative ? "-" : ""}¥${whole}.${frac}`;
-}
-
-function uppercaseFromYuan4Units(units: bigint): string {
-  if (units < 0n) return "—";
-  const cents = units / 100n;
-  const low = Number(units % 100n);
-  const base = formatRmbUppercaseFromCents(Number(cents));
-  if (!base) return "—";
-  if (low === 0) return `人民币${base}`;
-  const digits = "零壹贰叁肆伍陆柒捌玖";
-  const li = Math.floor(low / 10);
-  const hao = low % 10;
-  const hadFen = (cents % 10n) !== 0n;
-  const hadJiao = ((cents / 10n) % 10n) !== 0n;
-  const hadWhole = cents >= 100n;
-  let suffix = "";
-  if (li > 0) {
-    if (!hadFen && (hadWhole || hadJiao)) suffix += "零";
-    suffix += `${digits[li]}厘`;
-  }
-  if (hao > 0) {
-    if ((li === 0 && !hadFen && (hadWhole || hadJiao)) || (li === 0 && hadFen)) suffix += "零";
-    suffix += `${digits[hao]}毫`;
-  }
-  return `人民币${base.replace(/整$/u, "")}${suffix}`;
+  const decimalText = `${negative ? "-" : ""}${(abs / 10_000n).toString()}.${(abs % 10_000n).toString().padStart(4, "0")}`;
+  return formatYuanDisplay(decimalText, { mode: "fixed4" });
 }
 
 export function simpleContractSummary(
@@ -299,7 +276,7 @@ export function simpleContractSummary(
       contractAmountUppercase = "—";
     } else if (effectiveUnits !== null) {
       contractAmountDisplay = formatYuan4Display(effectiveUnits);
-      contractAmountUppercase = uppercaseFromYuan4Units(effectiveUnits);
+      contractAmountUppercase = uppercaseContractTenThousandths(effectiveUnits);
     } else {
       contractAmountDisplay = effectiveBaseAmountItem.value || "待确定";
       contractAmountUppercase = "—";
@@ -311,8 +288,10 @@ export function simpleContractSummary(
     }
   } else {
     const amountCents = isUncapped || form.amountYuan === null ? null : Math.round(form.amountYuan * 100);
-    contractAmountDisplay = isUncapped ? "无固定总价" : amountCents === null ? "待确定" : formatContractDetailYuan(amountCents / 100);
-    contractAmountUppercase = isUncapped || amountCents === null ? "—" : uppercaseContractAmount(amountCents);
+    contractAmountDisplay =
+      isUncapped ? "无固定总价" : amountCents === null ? "待确定" : formatCentsDisplay(String(amountCents));
+    contractAmountUppercase =
+      isUncapped || amountCents === null ? "—" : uppercaseContractTenThousandths(BigInt(amountCents) * 100n);
   }
 
   const partyFacts = (party: SimpleContractParty) => [

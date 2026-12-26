@@ -260,7 +260,7 @@
           <span
             v-if="!isUnchangedSupplement && form.amountYuan !== null"
             class="supporting"
-          >人民币大写 {{ capitalAmount }}</span>
+          >人民币大写：{{ capitalAmount }}<template v-if="amountScaleHint">（{{ amountScaleHint }}）</template></span>
           <t-tag
             v-if="billPriced && !isUnchangedSupplement"
             size="small"
@@ -297,11 +297,11 @@
         >
           <div>
             <dt>不含税总金额</dt>
-            <dd>¥ {{ formatNotionBillMoney(bill.totalAmountExclTaxYuan) }}</dd>
+            <dd>¥{{ formatNotionBillMoney(bill.totalAmountExclTaxYuan) }}</dd>
           </div>
           <div>
             <dt>税金合计</dt>
-            <dd>¥ {{ formatNotionBillMoney(bill.totalTaxAmountYuan) }}</dd>
+            <dd>¥{{ formatNotionBillMoney(bill.totalTaxAmountYuan) }}</dd>
           </div>
         </dl>
         <label>税率 <t-select
@@ -472,7 +472,12 @@ import {
   pricingModeToAmountNature,
   resolvePricingModeValue
 } from "../../../lib/contract-pricing-mode";
-import { formatRmbUppercase } from "../../../lib/rmb-uppercase";
+import { formatYuanDisplay } from "../../../lib/money";
+import {
+  formatMoneyScaleHintFromCents,
+  formatRmbUppercase,
+  parseYuanToTenThousandthsBigInt
+} from "../../../lib/rmb-uppercase";
 import {
   applyCounterpartyBankAutoFill,
   fetchCounterpartyBankInfo,
@@ -650,16 +655,21 @@ const originalAmountNum = computed(() => {
   const parsed = Number(orig.currentEffectiveAmountYuan);
   return Number.isFinite(parsed) ? parsed : null;
 });
+function formatStep1Currency(amount: number): string {
+  if (!Number.isFinite(amount)) return "—";
+  return formatYuanDisplay(amount.toFixed(4), { mode: "summary" });
+}
+
 const originalAmountDisplay = computed(() => {
   if (!props.originalContract) return "—";
   if (props.originalContract.isUnlimited) return "无固定总价";
-  return originalAmountNum.value !== null ? `¥ ${formatNotionBillMoney(originalAmountNum.value)}` : "待核对";
+  return originalAmountNum.value !== null ? formatStep1Currency(originalAmountNum.value) : "待核对";
 });
 const signedDeltaDisplay = computed(() => {
-  if (isUnchangedSupplement.value) return "¥ 0.00（金额不变）";
+  if (isUnchangedSupplement.value) return "¥0.00（金额不变）";
   if (form.value.amountYuan === null || !Number.isFinite(form.value.amountYuan)) return "待填写";
   const sign = effectiveChangeDirection.value === "decrease" ? "-" : "+";
-  return `${sign} ¥ ${formatNotionBillMoney(form.value.amountYuan)}`;
+  return `${sign}${formatStep1Currency(form.value.amountYuan)}`;
 });
 const decreaseExceedsOriginal = computed(() => {
   if (!isChangeSupplement.value || effectiveChangeDirection.value !== "decrease") return false;
@@ -668,12 +678,12 @@ const decreaseExceedsOriginal = computed(() => {
 });
 const postChangeAmountDisplay = computed(() => {
   if (originalAmountNum.value === null) return "";
-  if (isUnchangedSupplement.value) return `¥ ${formatNotionBillMoney(originalAmountNum.value)}`;
+  if (isUnchangedSupplement.value) return formatStep1Currency(originalAmountNum.value);
   if (form.value.amountYuan === null || !Number.isFinite(form.value.amountYuan)) return "";
   const delta = effectiveChangeDirection.value === "decrease" ? -form.value.amountYuan : form.value.amountYuan;
   const next = originalAmountNum.value + delta;
-  if (Math.round(next * 10000) < 0) return "低于 ¥ 0.00（超出上限）";
-  return `¥ ${formatNotionBillMoney(next)}`;
+  if (Math.round(next * 10000) < 0) return "低于 ¥0.00（超出上限）";
+  return formatStep1Currency(next);
 });
 
 function onChangeDirectionSelect(value: unknown) {
@@ -849,6 +859,12 @@ const capitalAmount = computed(() => {
   if (form.value.amountYuan === null || form.value.amountYuan === undefined) return "";
   return formatRmbUppercase(form.value.amountYuan) ?? "";
 });
+const amountScaleHint = computed(() => {
+  if (form.value.amountYuan === null || form.value.amountYuan === undefined) return "";
+  const units = parseYuanToTenThousandthsBigInt(form.value.amountYuan);
+  if (units === null) return "";
+  return formatMoneyScaleHintFromCents(units / 100n);
+});
 </script>
 
 <style scoped>
@@ -863,13 +879,13 @@ const capitalAmount = computed(() => {
 .full { grid-column: 1 / -1; min-width: 0; }
 .party { display: grid; gap: var(--jg-space-md); min-width: 0; align-content: start; padding: var(--jg-space-md);
   background: var(--jg-color-bg-muted); border: 1px solid var(--jg-color-border-subtle); border-radius: var(--jg-radius-panel); }
-.bank-autofill-hint { color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); line-height: 1.45; }
+.bank-autofill-hint { color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); line-height: var(--jg-line-height-compact); }
 .party h3 { margin: 0; padding-bottom: var(--jg-space-xs); border-bottom: 1px solid var(--jg-color-border);
   color: var(--jg-color-text-primary); font-size: var(--jg-font-size-body); font-weight: var(--jg-font-weight-semibold); }
 label { display: grid; gap: var(--jg-space-xs); min-width: 0; color: var(--jg-color-text-secondary);
   font-size: var(--jg-font-size-meta); font-weight: var(--jg-font-weight-medium); }
 label :deep(.t-date-picker), label :deep(.t-input-number) { width: 100%; }
-.supporting { color: var(--jg-color-brand); font-size: var(--jg-font-size-meta); font-weight: var(--jg-font-weight-medium); }
+.supporting { color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); font-weight: var(--jg-font-weight-medium); }
 .party-warning { color: var(--jg-color-danger); font-size: var(--jg-font-size-meta); font-weight: var(--jg-font-weight-medium); }
 .amount-field { display: grid; justify-items: start; gap: var(--jg-space-xs); }
 .amount-field label { width: 100%; }
@@ -879,7 +895,7 @@ label :deep(.t-date-picker), label :deep(.t-input-number) { width: 100%; }
   border: 1px solid var(--jg-color-border-subtle); border-radius: var(--jg-radius-control); }
 .bill-tax-totals dt { color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); }
 .bill-tax-totals dd { margin: 0; color: var(--jg-color-text-primary); font-size: var(--jg-font-size-body);
-  font-weight: var(--jg-font-weight-semibold); font-variant-numeric: tabular-nums; }
+  font-weight: var(--jg-font-weight-semibold); font-variant-numeric: tabular-nums lining-nums; }
 @media (max-width: 1023px) { .form-layout { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 767px) { .fields, .parties { grid-template-columns: minmax(0, 1fr); } }
 </style>

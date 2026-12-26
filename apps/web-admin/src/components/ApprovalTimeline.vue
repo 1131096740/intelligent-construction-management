@@ -32,11 +32,14 @@
         </div>
         <p
           v-if="item.selfReview && item.selfReviewReason"
-          class="approval-timeline__self-review-reason"
+          class="approval-timeline__self-review-reason jg-readable-prose"
         >
           自审原因：{{ item.selfReviewReason }}
         </p>
-        <p v-if="item.comment">
+        <p
+          v-if="item.comment"
+          class="approval-timeline__comment jg-readable-prose"
+        >
           {{ item.comment }}
         </p>
       </div>
