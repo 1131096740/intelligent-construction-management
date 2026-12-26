@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import * as fs from "node:fs";
+import { createRequire } from "node:module";
 import * as path from "node:path";
 import { PrismaClient } from "@prisma/client";
 import { AuditService } from "../audit/audit.service";
@@ -15,9 +16,11 @@ const pre423Url = process.env.ISSUE917_PG16_PRE423_DATABASE_URL?.trim();
 const pg = ownerUrl && runtimeUrl && task407Url && pre423Url ? test : test.skip;
 
 const TERMINAL_MIGRATION = "20261225020000_explicit_status_machines_for_auditlog_backed_models";
-const TERMINAL_CHECKSUM = "3dd66bc63720423138963180fa234552ef7165b79fe9923be15b4344108751e6";
-const CANDIDATE423 = "8344f2026b7b3da733d3cfdb2dec2c9941946a4e73b3daf867eceb08c80df813";
+const TERMINAL_CHECKSUM = "e18c65de27acef25bb11bb0ffd7e767b01ee7014ce746f12d2cfb927ab189ccd";
+const CANDIDATE423 = "866eb5b2e9848cacf55b5ae3e34d682d7d84b96d2777287f7f00f3d3acb98750";
 const MIGRATIONS_ROOT = path.resolve(__dirname, "../../prisma/migrations");
+const STAGED_TAIL_PATH = path.resolve(__dirname, "../../prisma/local-staged-tail-qualification.cjs");
+const GATE_353_PATH = path.resolve(__dirname, "../../prisma/dynamic-gate-353.cjs");
 const MIGRATION_423_SQL = path.resolve(
   MIGRATIONS_ROOT,
   "20261225020000_explicit_status_machines_for_auditlog_backed_models/migration.sql"
@@ -189,6 +192,52 @@ async function createStageInTx(
   return id;
 }
 
+describe("#917 Migration #423 静态契约：显式收回 DELETE/TRUNCATE 且哈希与动态门同步", () => {
+  it("revokes UPDATE, DELETE, TRUNCATE from jiangkong_runtime on both append-only tables and syncs CANDIDATE423", () => {
+    const sql = fs.readFileSync(MIGRATION_423_SQL, "utf8");
+    expect(sql).toContain(
+      'REVOKE UPDATE, DELETE, TRUNCATE ON TABLE public."PublicCashHandover" FROM jiangkong_runtime;'
+    );
+    expect(sql).toContain(
+      'REVOKE UPDATE, DELETE, TRUNCATE ON TABLE public."ProjectCloseDecisionSubmission" FROM jiangkong_runtime;'
+    );
+
+    const migDirs = fs
+      .readdirSync(MIGRATIONS_ROOT, { withFileTypes: true })
+      .filter((d) => d.isDirectory())
+      .map((d) => d.name)
+      .sort((a, b) => a.localeCompare(b, "en"));
+    expect(migDirs.length).toBeGreaterThanOrEqual(423);
+    const ledger423 = migDirs.slice(0, 423).map((name) => ({
+      name,
+      sha256: createHash("sha256")
+        .update(fs.readFileSync(path.join(MIGRATIONS_ROOT, name, "migration.sql")))
+        .digest("hex"),
+      finished: true,
+      rolledBack: false
+    }));
+    const last = ledger423[ledger423.length - 1]!;
+    expect(last.name).toBe(TERMINAL_MIGRATION);
+    expect(last.sha256).toBe(TERMINAL_CHECKSUM);
+    expect(sha256(JSON.stringify(ledger423))).toBe(CANDIDATE423);
+
+    const stagedTail = fs.readFileSync(STAGED_TAIL_PATH, "utf8");
+    expect(stagedTail).toContain(`CANDIDATE423='${CANDIDATE423}'`);
+
+    const requireFromHere = createRequire(__filename);
+    const gate353 = requireFromHere(GATE_353_PATH) as {
+      matchesBaseline423: (baseline: unknown) => boolean;
+    };
+    expect(
+      gate353.matchesBaseline423({
+        expectedDirectoryCount: 423,
+        terminalMigration: TERMINAL_MIGRATION,
+        terminalMigrationChecksum: TERMINAL_CHECKSUM
+      })
+    ).toBe(true);
+  });
+});
+
 describe("#917 真实 PostgreSQL 16 显式状态机迁移、DB 级防线与受限角色集成验证", () => {
   let ownerDb: PrismaClient | undefined;
   let runtimeDb: PrismaClient | undefined;
@@ -236,8 +285,8 @@ describe("#917 真实 PostgreSQL 16 显式状态机迁移、DB 级防线与受�
         .filter((d) => d.isDirectory())
         .map((d) => d.name)
         .sort((a, b) => a.localeCompare(b, "en"));
-      expect(migDirs).toHaveLength(423);
-      const ledgerRows = migDirs.map((name) => ({
+      expect(migDirs.length).toBeGreaterThanOrEqual(423);
+      const ledgerRows = migDirs.slice(0, 423).map((name) => ({
         name,
         sha256: createHash("sha256")
           .update(fs.readFileSync(path.join(MIGRATIONS_ROOT, name, "migration.sql")))
@@ -518,8 +567,78 @@ describe("#917 真实 PostgreSQL 16 显式状态机迁移、DB 级防线与受�
       >`SELECT "id", "action", "businessType", "businessId" FROM public."AuditLog" ORDER BY "id" ASC`;
       expect(auditSnapshotBefore).toHaveLength(8);
 
+      // 2e. 模拟生产库 pg_default_acl（arwd）：在 #423 执行前授予 jiangkong_runtime 默认建表 arwd
+      //     以及 PublicCashHandover / ProjectCloseDecisionSubmission 的 SELECT/INSERT/UPDATE/DELETE/TRUNCATE，
+      //     验证 #423 能干净收回 DELETE/TRUNCATE 且自检断言全部通过。
+      await pre423Db!.$executeRawUnsafe(
+        `ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO jiangkong_runtime`
+      );
+      await pre423Db!.$executeRawUnsafe(
+        `GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE ON TABLE public."PublicCashHandover", public."ProjectCloseDecisionSubmission" TO jiangkong_runtime`
+      );
+      const [preAcl] = await pre423Db!.$queryRaw<
+        Array<{ ho_del: boolean; ho_trunc: boolean; sub_del: boolean; sub_trunc: boolean }>
+      >`
+        SELECT
+          has_table_privilege('jiangkong_runtime', 'public."PublicCashHandover"', 'DELETE') AS ho_del,
+          has_table_privilege('jiangkong_runtime', 'public."PublicCashHandover"', 'TRUNCATE') AS ho_trunc,
+          has_table_privilege('jiangkong_runtime', 'public."ProjectCloseDecisionSubmission"', 'DELETE') AS sub_del,
+          has_table_privilege('jiangkong_runtime', 'public."ProjectCloseDecisionSubmission"', 'TRUNCATE') AS sub_trunc
+      `;
+      expect(preAcl).toEqual({
+        ho_del: true,
+        ho_trunc: true,
+        sub_del: true,
+        sub_trunc: true
+      });
+
       // 3. 第 1 次执行 Migration #423 SQL
       applyMigration423Sql(pre423Url!);
+
+      const [postAcl] = await pre423Db!.$queryRaw<
+        Array<{
+          ho_sel: boolean;
+          ho_ins: boolean;
+          ho_status_upd: boolean;
+          ho_delivered_upd: boolean;
+          ho_del: boolean;
+          ho_trunc: boolean;
+          sub_sel: boolean;
+          sub_ins: boolean;
+          sub_status_upd: boolean;
+          sub_amount_upd: boolean;
+          sub_del: boolean;
+          sub_trunc: boolean;
+        }>
+      >`
+        SELECT
+          has_table_privilege('jiangkong_runtime', 'public."PublicCashHandover"', 'SELECT') AS ho_sel,
+          has_table_privilege('jiangkong_runtime', 'public."PublicCashHandover"', 'INSERT') AS ho_ins,
+          has_column_privilege('jiangkong_runtime', 'public."PublicCashHandover"', 'status', 'UPDATE') AS ho_status_upd,
+          has_column_privilege('jiangkong_runtime', 'public."PublicCashHandover"', 'deliveredYuan', 'UPDATE') AS ho_delivered_upd,
+          has_table_privilege('jiangkong_runtime', 'public."PublicCashHandover"', 'DELETE') AS ho_del,
+          has_table_privilege('jiangkong_runtime', 'public."PublicCashHandover"', 'TRUNCATE') AS ho_trunc,
+          has_table_privilege('jiangkong_runtime', 'public."ProjectCloseDecisionSubmission"', 'SELECT') AS sub_sel,
+          has_table_privilege('jiangkong_runtime', 'public."ProjectCloseDecisionSubmission"', 'INSERT') AS sub_ins,
+          has_column_privilege('jiangkong_runtime', 'public."ProjectCloseDecisionSubmission"', 'status', 'UPDATE') AS sub_status_upd,
+          has_column_privilege('jiangkong_runtime', 'public."ProjectCloseDecisionSubmission"', 'amountSnapshot', 'UPDATE') AS sub_amount_upd,
+          has_table_privilege('jiangkong_runtime', 'public."ProjectCloseDecisionSubmission"', 'DELETE') AS sub_del,
+          has_table_privilege('jiangkong_runtime', 'public."ProjectCloseDecisionSubmission"', 'TRUNCATE') AS sub_trunc
+      `;
+      expect(postAcl).toEqual({
+        ho_sel: true,
+        ho_ins: true,
+        ho_status_upd: true,
+        ho_delivered_upd: false,
+        ho_del: false,
+        ho_trunc: false,
+        sub_sel: true,
+        sub_ins: true,
+        sub_status_upd: true,
+        sub_amount_upd: false,
+        sub_del: false,
+        sub_trunc: false
+      });
 
       const readBackfilledSnapshot = async () => {
         const [fms, batches, handovers, subs, preTriggers, audits] = await Promise.all([

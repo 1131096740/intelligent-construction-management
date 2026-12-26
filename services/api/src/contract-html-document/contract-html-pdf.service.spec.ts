@@ -164,6 +164,16 @@ describe("合同正文 A4 PDF", () => {
     expect(cleanDoc).toContain("Source Han Serif SC");
     expect(cleanDoc).toContain("Noto Serif CJK SC");
     expect(cleanDoc).toContain("LXGW WenKai");
+    for (const selector of ["body", "h1", "h2", "h3"]) {
+      const match = cleanDoc.match(new RegExp(`\\b${selector}\\s*\\{[^}]*font-family:\\s*([^;]+);`, "u"));
+      expect(match).not.toBeNull();
+      expect(match![1].indexOf("Noto Sans CJK SC")).toBeGreaterThan(-1);
+      expect(match![1].indexOf("Noto Sans CJK SC")).toBeLessThan(match![1].indexOf("Noto Sans SC"));
+      if (selector !== "h2") {
+        expect(match![1].indexOf("Noto Serif CJK SC")).toBeGreaterThan(-1);
+        expect(match![1].indexOf("Noto Serif CJK SC")).toBeLessThan(match![1].indexOf("Noto Sans CJK SC"));
+      }
+    }
     expect(cleanDoc).toMatch(/body\s*\{[^}]*overflow-wrap:\s*break-word;/u);
     expect(cleanDoc).toMatch(/\bp\s*\{[^}]*orphans:\s*3;\s*widows:\s*3;/u);
     expect(cleanDoc).toContain(".bill-table td.num-col, .bill-table p.num-col { text-align: right; white-space: nowrap; overflow-wrap: normal; font-variant-numeric: tabular-nums lining-nums; }");

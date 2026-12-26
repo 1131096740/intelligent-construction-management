@@ -1685,11 +1685,11 @@ BEGIN
     END IF;
 
     -- Narrow to column-scoped UPDATE only (preserving SELECT/INSERT, zero DELETE/TRUNCATE).
-    REVOKE UPDATE ON TABLE public."PublicCashHandover" FROM jiangkong_runtime;
+    REVOKE UPDATE, DELETE, TRUNCATE ON TABLE public."PublicCashHandover" FROM jiangkong_runtime;
     GRANT UPDATE ("status", "withdrawnAt", "withdrawnByUserId", "withdrawReason")
       ON TABLE public."PublicCashHandover" TO jiangkong_runtime;
 
-    REVOKE UPDATE ON TABLE public."ProjectCloseDecisionSubmission" FROM jiangkong_runtime;
+    REVOKE UPDATE, DELETE, TRUNCATE ON TABLE public."ProjectCloseDecisionSubmission" FROM jiangkong_runtime;
     GRANT UPDATE ("status", "withdrawnAt", "withdrawnByUserId", "withdrawReason")
       ON TABLE public."ProjectCloseDecisionSubmission" TO jiangkong_runtime;
 

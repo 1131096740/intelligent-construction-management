@@ -21,6 +21,7 @@ import {
 import { sharedChromiumPool } from "./shared-chromium.service";
 import {
   VOUCHER_EMPTY_TEXT,
+  VOUCHER_PDF_TOKENS,
   buildPdfHeaderTemplate,
   buildPdfPageNumberFooterTemplate,
   buildVoucherBaseCss,
@@ -124,9 +125,49 @@ describe("html-to-pdf shared helper", () => {
     expect(PDF_LATIN_UNICODE_RANGE).not.toContain("2014");
     expect(PDF_LATIN_UNICODE_RANGE).not.toContain("2026");
 
+    const parseStack = (stack: string) =>
+      stack.split(",").map((item) => item.trim().replace(/^["']|["']$/gu, ""));
+
     expect(DEFAULT_CJK_FONT_STACK.startsWith('"JG PDF Inter"')).toBe(true);
     expect(DEFAULT_SERIF_TITLE_FONT_STACK.startsWith('"Liberation Serif", "JG PDF Serif"')).toBe(true);
     expect(PDF_FOOTER_SYSTEM_FONT_STACK).toContain("Noto Sans SC");
+
+    // Sans-serif stacks must prioritize full-weight system CJK fonts ahead of Regular-only "Noto Sans SC"
+    for (const stack of [
+      DEFAULT_CJK_FONT_STACK,
+      PDF_FOOTER_SYSTEM_FONT_STACK,
+      VOUCHER_PDF_TOKENS.monoFontStack
+    ]) {
+      const fonts = parseStack(stack);
+      const notoSansCjkIdx = fonts.indexOf("Noto Sans CJK SC");
+      const sourceHanSansIdx = fonts.indexOf("Source Han Sans SC");
+      const notoSansScIdx = fonts.indexOf("Noto Sans SC");
+      expect(notoSansCjkIdx).toBeGreaterThan(-1);
+      expect(sourceHanSansIdx).toBeGreaterThan(-1);
+      expect(notoSansScIdx).toBeGreaterThan(-1);
+      expect(notoSansCjkIdx).toBeLessThan(notoSansScIdx);
+      expect(sourceHanSansIdx).toBeLessThan(notoSansScIdx);
+    }
+
+    // Serif title stack must keep Songti/Serif CJK fonts strictly ahead of any sans-serif CJK fallback
+    const serifFonts = parseStack(DEFAULT_SERIF_TITLE_FONT_STACK);
+    const serifNotoCjkIdx = serifFonts.indexOf("Noto Serif CJK SC");
+    const serifSourceHanIdx = serifFonts.indexOf("Source Han Serif SC");
+    const serifSongtiIdx = serifFonts.indexOf("Songti SC");
+    const serifSimSunIdx = serifFonts.indexOf("SimSun");
+    const serifFallbackSansCjkIdx = serifFonts.indexOf("Noto Sans CJK SC");
+    const serifFallbackSansScIdx = serifFonts.indexOf("Noto Sans SC");
+    expect(serifSongtiIdx).toBeGreaterThan(-1);
+    expect(serifNotoCjkIdx).toBeGreaterThan(-1);
+    expect(serifSourceHanIdx).toBeGreaterThan(-1);
+    expect(serifSimSunIdx).toBeGreaterThan(-1);
+    expect(serifFallbackSansCjkIdx).toBeGreaterThan(-1);
+    expect(serifFallbackSansScIdx).toBeGreaterThan(-1);
+    expect(serifSongtiIdx).toBeLessThan(serifFallbackSansCjkIdx);
+    expect(serifNotoCjkIdx).toBeLessThan(serifFallbackSansCjkIdx);
+    expect(serifSourceHanIdx).toBeLessThan(serifFallbackSansCjkIdx);
+    expect(serifSimSunIdx).toBeLessThan(serifFallbackSansCjkIdx);
+    expect(serifFallbackSansCjkIdx).toBeLessThan(serifFallbackSansScIdx);
 
     const optionalCss = await getOptionalInlineFontFaceCss();
     expect(optionalCss).toContain('font-family: "JG PDF Inter"');

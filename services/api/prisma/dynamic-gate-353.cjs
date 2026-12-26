@@ -826,7 +826,7 @@ function unadmittedGroups423(groups) {
 function matchesBaseline423(baseline) {
   return baseline?.expectedDirectoryCount===423&&
     baseline.terminalMigration==='20261225020000_explicit_status_machines_for_auditlog_backed_models'&&
-    baseline.terminalMigrationChecksum==='3dd66bc63720423138963180fa234552ef7165b79fe9923be15b4344108751e6';
+    baseline.terminalMigrationChecksum==='e18c65de27acef25bb11bb0ffd7e767b01ee7014ce746f12d2cfb927ab189ccd';
 }
 function commandFor424(groupId,sha,shard) {
   return commandFor423(groupId,sha,shard);

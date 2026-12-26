@@ -28,7 +28,7 @@ export const VOUCHER_PDF_TOKENS = {
   bodyFontStack: DEFAULT_CJK_FONT_STACK,
   titleFontStack: DEFAULT_SERIF_TITLE_FONT_STACK,
   monoFontStack:
-    '"JG PDF Inter", "Inter", ui-monospace, SFMono-Regular, Menlo, Consolas, "Noto Sans SC", monospace',
+    '"JG PDF Inter", "Inter", ui-monospace, SFMono-Regular, Menlo, Consolas, "Noto Sans CJK SC", "Source Han Sans SC", "Noto Sans SC", monospace',
   footerSystemFontStack: PDF_FOOTER_SYSTEM_FONT_STACK
 } as const;
 
