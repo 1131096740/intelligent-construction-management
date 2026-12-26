@@ -7,6 +7,7 @@ import {
   createRequestAbortSignal,
   excelExportConcurrencyGate,
   LEDGER_DATE_FORMAT,
+  LEDGER_DEFAULT_FONT_NAME,
   streamLedgerWorkbook,
   type LedgerExcelColumn
 } from "./ledger-excel";
@@ -109,6 +110,18 @@ describe("Wave 3A (#663): True streaming Excel exports (WorkbookWriter + Concurr
     // Date cell preserved
     expect(mainSheet.getRow(2).getCell(5).value).toBeInstanceOf(Date);
     expect(mainSheet.getRow(2).getCell(5).numFmt).toBe(LEDGER_DATE_FORMAT);
+
+    // Cross-platform default font and numeric column width buffer preserved in streamed workbooks
+    expect(mainSheet.getRow(1).getCell(1).font?.name).toBe(LEDGER_DEFAULT_FONT_NAME);
+    expect(mainSheet.getRow(1).getCell(1).font?.bold).toBe(true);
+    expect(mainSheet.getRow(2).getCell(1).font?.name).toBe(LEDGER_DEFAULT_FONT_NAME);
+    expect(mainSheet.getRow(2).getCell(3).font?.name).toBe(LEDGER_DEFAULT_FONT_NAME);
+    expect(mainSheet.getRow(5).getCell(1).font?.name).toBe(LEDGER_DEFAULT_FONT_NAME);
+    expect(mainSheet.getRow(5).getCell(3).font?.name).toBe(LEDGER_DEFAULT_FONT_NAME);
+    expect(mainSheet.getRow(5).getCell(3).font?.bold).toBe(true);
+    expect(mainSheet.getColumn(1).width).toBe(20);
+    expect(mainSheet.getColumn(3).width).toBeGreaterThanOrEqual(22);
+    expect(mainSheet.getColumn(4).width).toBeGreaterThanOrEqual(22);
 
     // Second sheet negative currency + formula escape
     const secondSheet = workbook.getWorksheet("汇总附表")!;

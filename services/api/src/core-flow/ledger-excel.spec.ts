@@ -1,6 +1,7 @@
 import * as ExcelJS from "exceljs";
 import {
   LEDGER_DATE_FORMAT,
+  LEDGER_DEFAULT_FONT_NAME,
   LEDGER_MONEY_FORMAT,
   buildLedgerWorkbook,
   escapeSpreadsheetText,
@@ -34,6 +35,40 @@ describe("ledger-excel", () => {
     expect(updatedAt.value).toBeInstanceOf(Date);
     expect((updatedAt.value as Date).toISOString()).toBe("2026-11-20T01:30:00.000Z");
     expect(updatedAt.numFmt).toBe(LEDGER_DATE_FORMAT);
+
+    // Cross-platform default font (Microsoft YaHei) applied across header, data, and totals rows
+    expect(sheet.getRow(1).getCell(1).font?.name).toBe(LEDGER_DEFAULT_FONT_NAME);
+    expect(sheet.getRow(1).getCell(1).font?.bold).toBe(true);
+    expect(sheet.getRow(2).getCell(1).font?.name).toBe(LEDGER_DEFAULT_FONT_NAME);
+    expect(sheet.getRow(2).getCell(1).font?.bold).not.toBe(true);
+    expect(amount.font?.name).toBe(LEDGER_DEFAULT_FONT_NAME);
+    expect(sheet.getRow(3).getCell(1).font?.name).toBe(LEDGER_DEFAULT_FONT_NAME);
+    expect(sheet.getRow(3).getCell(1).font?.bold).toBe(true);
+    expect(sheet.getRow(3).getCell(2).font?.name).toBe(LEDGER_DEFAULT_FONT_NAME);
+    expect(sheet.getRow(3).getCell(2).font?.bold).toBe(true);
+
+    // Numeric money column gets width buffer (>= 22) while text/date columns keep configured widths
+    expect(sheet.getColumn(1).width).toBe(20);
+    expect(sheet.getColumn(2).width).toBeGreaterThanOrEqual(22);
+    expect(sheet.getColumn(3).width).toBe(18);
+  });
+
+  it("buffers explicit numeric column widths to prevent ### truncation in Windows Excel", async () => {
+    const buffer = await buildLedgerWorkbook({
+      sheetName: "金额列宽测试",
+      columns: [
+        { header: "单号", key: "code", width: 16 },
+        { header: "窄金额（元）", key: "narrow", width: 16, kind: "number" },
+        { header: "宽金额（元）", key: "wide", width: 24, kind: "number" }
+      ],
+      rows: [{ code: "HT-1", narrow: "999999999.9999", wide: "123456789.0123" }]
+    });
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(buffer as unknown as ExcelJS.Buffer);
+    const sheet = workbook.getWorksheet("金额列宽测试")!;
+    expect(sheet.getColumn(1).width).toBe(16);
+    expect(sheet.getColumn(2).width).toBe(22);
+    expect(sheet.getColumn(3).width).toBe(28);
   });
 
   it("round-trips high precision amounts and totals through Excel", async () => {

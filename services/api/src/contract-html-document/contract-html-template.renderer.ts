@@ -127,6 +127,10 @@ function articleHeading(articleIndex: number, title: string) {
 
 const paragraph = (value: string) => `<p>${e(value)}</p>`;
 const row = (values: string[]) => `<tr>${values.map((value) => `<td><p>${shown(value)}</p></td>`).join("")}</tr>`;
+const billRow = (values: string[]) => `<tr>${values.map((value, index) => {
+  const cls = index >= 4 ? ' class="num-col"' : index === 0 || index === 3 ? ' class="center-col"' : "";
+  return `<td${cls}><p${cls}>${shown(value)}</p></td>`;
+}).join("")}</tr>`;
 const header = (values: string[]) => `<thead><tr>${values.map((value) => `<th><p>${e(value)}</p></th>`).join("")}</tr></thead>`;
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 
@@ -430,7 +434,7 @@ export function renderContractHtmlTemplate(
   ].filter(Boolean).join("");
   const bills = form.simple ? renderNotionBill(form.simple.notionBill) : normalized.bills.map((bill) => `<h3>${e(bill.name)}</h3><table class="bill-table">
     ${header(["序号", "项目名称", "规格型号", "单位", "数量", bill.priceLabel, "含税金额（元）"])}
-    <tbody>${bill.rows.map((item, index) => row([String(index + 1), ...item])).join("")}</tbody></table>`).join("");
+    <tbody>${bill.rows.map((item, index) => billRow([String(index + 1), ...item])).join("")}</tbody></table>`).join("");
   const stages = normalized.stages.length ? `<ol>${normalized.stages.map((stage) =>
     `<li>${paragraph([
       stage.name,
@@ -497,11 +501,11 @@ export function renderContractHtmlTemplate(
 const BOQ_HEADER_LABELS: Partial<Record<string, string>> = {
   spec: "规格<br>型号",
   taxRate: "税率",
-  unitPriceExclTax: "不含税<br>单价(元)",
-  unitPriceInclTax: "含税<br>单价(元)",
-  amountExclTax: "不含税<br>合价(元)",
-  taxAmount: "税金<br>(元)",
-  amountInclTax: "含税<br>合价(元)"
+  unitPriceExclTax: "不含税<br>单价（元）",
+  unitPriceInclTax: "含税<br>单价（元）",
+  amountExclTax: "不含税<br>合价（元）",
+  taxAmount: "税金<br>（元）",
+  amountInclTax: "含税<br>合价（元）"
 };
 const BOQ_MONEY_KEYS = new Set(["unitPriceExclTax", "unitPriceInclTax", "amountExclTax", "taxAmount", "amountInclTax"]);
 const BOQ_NUM_KEYS = new Set(["quantity", "unitPriceExclTax", "unitPriceInclTax", "amountExclTax", "taxAmount", "amountInclTax"]);

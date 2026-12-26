@@ -50,7 +50,7 @@
 
 ### 场景 C：正式发布与应急回滚（必须先获所有者确认）
 - **发布前**：确认候选已合并 `main` 且 GitHub CI 全绿；若含数据库迁移，先在隔离副本演练升级并确认运行角色权限；上线前务必先执行备份并保存 `.rollback-<日期>-pre-<sha>/` 旧运行目录。
-- **PDF 系统字体基线（一次性初始化）**：共享 Chromium PDF 渲染默认使用系统本机字体（不再每次向 HTML 注入 10.6 MB Base64 字体）。Linux 服务器虽已由 API 自动挂载 `FONTCONFIG_FILE` 兜底，但正式生效前仍建议安装系统字体到 fontconfig 标准目录：
+- **PDF 系统字体基线（一次性初始化）**：共享 Chromium PDF 渲染默认使用系统本机字体（不再每次向 HTML 注入 10.6 MB Base64 字体）。Linux 服务器虽已由 API 自动挂载 `FONTCONFIG_FILE` 兜底，但正式生效前仍建议安装系统字体到 fontconfig 标准目录（Wave 4B 离线补装开源真粗体与宋体详见下方「场景 E」）：
   ```bash
   sudo install -d -m 755 /usr/local/share/fonts/jiangkong
   sudo install -m 644 /srv/jiangkong/apps/api/assets/fonts/NotoSansSC-Regular.otf /usr/local/share/fonts/jiangkong/
@@ -111,6 +111,31 @@
   - 看最近运行记录：`journalctl -u jiangkong-daily-reconciliation.service -n 30 --no-pager`。
   - 系统健康页未展示对账卡片时，按顺序核查：① `/etc/jiangkong/api.env` 已配置 `SYSTEM_HEALTH_RECONCILIATION_RECEIPT_FILE` 且已重启 `jiangkong-api`；② 状态目录为 `0755 jiangkong-reconcile:jiangkong-reconcile` 且回执文件为 `0644`（若此前旧版本在 `root` 下创建过目录或写成了 `0600`/`0640`，需修正目录属主并重跑一次脚本原子恢复 `0644`）；③ 回执里的 `executedAt` 未超过 36 小时。
   - 安全停用/回滚：`sudo systemctl disable --now jiangkong-daily-reconciliation.timer`（零业务影响，不影响在线 API 与数据库；如需回滚单元/环境文件，还原旧单元后 `sudo systemctl daemon-reload`，若需移除卡片则还原 `api.env` 备份并重启 `jiangkong-api`）。
+
+### 场景 E：Wave 4B 生产宿主机离线开源字体维护（写入前须获所有者确认）
+- **目的与边界**：在 `jgzg-prod` 宿主机离线补装开源（OFL 1.1）中文字重与宋体，消除 Chromium PDF 假粗体（faux bold）并恢复审批单、对账单、凭证单与合同正文 HTML PDF 的真宋体与真粗体层级，同时发布包体积 `0 MB` 增重。**严禁删除或替换应用自带的 `/srv/jiangkong/apps/api/assets/fonts/NotoSansSC-Regular.otf`**（PDF 矢量水印与页码硬依赖该 CFF 字体），亦不触碰已冻结的正式合同 Word 母版 1.0。
+- **离线放置与缓存刷新**（先将核验无误的开源字体文件传至临时目录如 `/tmp/wave4b-fonts/`，获所有者确认后执行）：
+  ```bash
+  sudo install -d -m 755 /usr/local/share/fonts/jiangkong
+  sudo install -m 644 \
+    /tmp/wave4b-fonts/NotoSansCJKsc-Bold.otf \
+    /tmp/wave4b-fonts/NotoSerifCJKsc-Regular.otf \
+    /tmp/wave4b-fonts/NotoSerifCJKsc-Bold.otf \
+    /usr/local/share/fonts/jiangkong/
+  sudo fc-cache -fv
+  ```
+- **只读验收**：
+  ```bash
+  fc-match "Noto Sans CJK SC:weight=bold"
+  fc-match "Noto Serif CJK SC"
+  fc-match "Noto Serif CJK SC:weight=bold"
+  ```
+  确认以上三条均命中 `/usr/local/share/fonts/jiangkong/` 下对应 `.otf` 文件，再抽检审批单/对账单/合同正文 PDF 导出正常。
+- **秒级回滚**（移除独立宿主机字体目录并刷新缓存，API 自动无缝回退至随包自带的 `NotoSansSC-Regular.otf`，无需重启数据库或回滚代码）：
+  ```bash
+  sudo rm -rf /usr/local/share/fonts/jiangkong
+  sudo fc-cache -fv
+  ```
 
 ## 4. 本地仓库卫生规范
 

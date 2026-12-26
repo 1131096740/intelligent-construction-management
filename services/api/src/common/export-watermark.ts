@@ -1,5 +1,5 @@
 import * as ExcelJS from "exceljs";
-import { escapeSpreadsheetText } from "../core-flow/ledger-excel";
+import { escapeSpreadsheetText, LEDGER_DEFAULT_FONT_NAME } from "../core-flow/ledger-excel";
 import {
   formatMaskedPhoneTail,
   formatShanghaiWatermarkTimestamp,
@@ -89,7 +89,7 @@ export function applyExcelWorkbookWatermark(
       const row = sheet.getRow(noteRowIndex);
       row.getCell(1).value = escapeSpreadsheetText(watermarkText);
       row.getCell(1).font = {
-        name: "PingFang SC",
+        name: LEDGER_DEFAULT_FONT_NAME,
         size: 9,
         italic: true,
         color: { argb: "FF86909C" }

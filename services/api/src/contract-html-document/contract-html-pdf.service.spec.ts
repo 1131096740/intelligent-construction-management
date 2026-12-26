@@ -6,6 +6,7 @@ import sharpModule = require("sharp");
 import { ConcurrencyGate } from "../common/concurrency-gate";
 import { OfficeAttachmentValidationError } from "../contract-document/libreoffice-converter";
 import * as pdfCjkCmap from "../pdf/pdf-cjk-cmap";
+import * as pdfCjkVectorOverlay from "../pdf/pdf-cjk-vector-overlay";
 import type { SharedChromiumService } from "../pdf/shared-chromium.service";
 import {
   buildContractHtmlPrintDocument,
@@ -163,8 +164,18 @@ describe("合同正文 A4 PDF", () => {
     expect(cleanDoc).toContain("Source Han Serif SC");
     expect(cleanDoc).toContain("Noto Serif CJK SC");
     expect(cleanDoc).toContain("LXGW WenKai");
+    expect(cleanDoc).toMatch(/body\s*\{[^}]*overflow-wrap:\s*break-word;/u);
+    expect(cleanDoc).toMatch(/\bp\s*\{[^}]*orphans:\s*3;\s*widows:\s*3;/u);
+    expect(cleanDoc).toContain(".bill-table td.num-col, .bill-table p.num-col { text-align: right; white-space: nowrap; overflow-wrap: normal; font-variant-numeric: tabular-nums lining-nums; }");
+    expect(cleanDoc).toContain(".info-table td, .info-table td p { font-variant-numeric: tabular-nums lining-nums; }");
+    expect(cleanDoc).toContain("@bottom-center");
     expect(cleanDoc).toMatch(/\.signature-table p\s*\{[^}]*white-space:\s*normal;[^}]*overflow-wrap:\s*anywhere;/u);
     expect(cleanDoc).not.toContain("contract-pdf-watermark");
+
+    const suppressedFooterDoc = buildContractHtmlPrintDocument("<p>含附件正文</p>", { suppressPageFooter: true });
+    expect(suppressedFooterDoc).not.toContain("@bottom-center");
+    expect(suppressedFooterDoc).not.toContain("counter(page)");
+    expect(suppressedFooterDoc).not.toContain("counter(pages)");
 
     const draftDoc = buildContractHtmlPrintDocument("<p>正文草稿</p>", { draftWatermark: true });
     expect(draftDoc).toContain("contract-pdf-watermark");
@@ -366,8 +377,8 @@ describe("合同正文 A4 PDF", () => {
           doMatrices.push([...ctm]);
         }
       }
-      // First Do is titleOverlay, second Do is embedded source page
-      expect(doMatrices).toHaveLength(2);
+      // First Do is titleOverlay, second Do is embedded source page, third Do is unified pageNumberOverlay
+      expect(doMatrices).toHaveLength(3);
       const embedCtm = doMatrices[1];
       // Visual bottom-left and visual top-right of the source page must map to bottom-left and top-right of the upright frame
       const srcVisualBl: [number, number] = sourceRotation === 90
@@ -494,6 +505,128 @@ describe("合同正文 A4 PDF", () => {
       }
     } finally {
       spy.mockRestore();
+    }
+  });
+
+  it("含附件合并时关闭正文 CSS @bottom-center 页码，改由 pdf-lib 统一压印连续总页码且无双重重叠", async () => {
+    const attachmentPdf = await PDFDocument.create();
+    attachmentPdf.addPage([595.28, 841.89]);
+    attachmentPdf.addPage([595.28, 841.89]);
+    const attachmentPdfBytes = Buffer.from(await attachmentPdf.save());
+    const tinyPng = await sharp({
+      create: { width: 240, height: 120, channels: 3, background: { r: 30, g: 120, b: 200 } }
+    }).png().toBuffer();
+
+    // 1. Mocked Chromium verification: HTML sent to Chromium must NOT contain @bottom-center when attachments exist,
+    //    and unified vector overlay receives exact continuous page labels across body + attachments.
+    const capturedHtmls: string[] = [];
+    const mockBodyPdf = await PDFDocument.create();
+    mockBodyPdf.addPage([595.28, 841.89]);
+    const mockBodyBytes = Buffer.from(await mockBodyPdf.save());
+    const mockChromium = {
+      pool: {
+        withContext: jest.fn(async (callback: (context: unknown) => Promise<Uint8Array>) => {
+          const page = {
+            route: jest.fn().mockResolvedValue(undefined),
+            setContent: jest.fn(async (content: string) => {
+              capturedHtmls.push(content);
+            }),
+            pdf: jest.fn().mockResolvedValue(mockBodyBytes),
+            close: jest.fn().mockResolvedValue(undefined)
+          };
+          return callback({ newPage: jest.fn().mockResolvedValue(page) });
+        }),
+        close: jest.fn().mockResolvedValue(undefined)
+      }
+    } as unknown as SharedChromiumService;
+
+    const overlaySpy = jest.spyOn(pdfCjkVectorOverlay, "buildCjkVectorOverlayPdf");
+    const cmapSpy = jest.spyOn(pdfCjkCmap, "normalizePdfToUnicodeCmaps");
+    try {
+      const mockedService = new ContractHtmlPdfService(mockChromium);
+      await mockedService.render("<h1>材料采购合同</h1><p>甲方乙方签约条款</p>", [
+        { originalName: "营业执照.pdf", mimeType: "application/pdf", buffer: attachmentPdfBytes },
+        { originalName: "资质照片.png", mimeType: "image/png", buffer: tinyPng }
+      ]);
+
+      expect(capturedHtmls).toHaveLength(1);
+      expect(capturedHtmls[0]).not.toContain("@bottom-center");
+      expect(capturedHtmls[0]).not.toContain("counter(page)");
+      expect(capturedHtmls[0]).not.toContain("counter(pages)");
+      expect(cmapSpy).toHaveBeenCalledTimes(1);
+
+      const pageNumberCall = overlaySpy.mock.calls.find(
+        ([pages]) => pages.length === 4 && pages[0]?.items?.[0]?.text === "第 1 页 / 共 4 页"
+      );
+      expect(pageNumberCall).toBeDefined();
+      const stampedTexts = pageNumberCall![0].map((spec) => spec.items[0]?.text);
+      expect(stampedTexts).toEqual([
+        "第 1 页 / 共 4 页",
+        "第 2 页 / 共 4 页",
+        "第 3 页 / 共 4 页",
+        "第 4 页 / 共 4 页"
+      ]);
+    } finally {
+      overlaySpy.mockRestore();
+      cmapSpy.mockRestore();
+    }
+
+    // 2. Real Chromium verification: body HTML intentionally omits "第/共/页", proving CSS @bottom-center
+    //    emitted ZERO footer glyphs onto body pages (no double page numbers), while every merged page
+    //    receives the unified vector footer XObject and byte-deterministic output.
+    const browserPdf = new ContractHtmlPdfService();
+    const realOverlaySpy = jest.spyOn(pdfCjkVectorOverlay, "buildCjkVectorOverlayPdf");
+    const realCmapSpy = jest.spyOn(pdfCjkCmap, "normalizePdfToUnicodeCmaps");
+    try {
+      const bodyHtmlWithoutFooterChars = "<h1>材料采购合同</h1><p>甲方乙方签约条款与价款约定</p>";
+      const [firstMerged, secondMerged] = await Promise.all([
+        browserPdf.render(bodyHtmlWithoutFooterChars, [
+          { originalName: "营业执照.pdf", mimeType: "application/pdf", buffer: attachmentPdfBytes },
+          { originalName: "资质照片.png", mimeType: "image/png", buffer: tinyPng }
+        ]),
+        browserPdf.render(bodyHtmlWithoutFooterChars, [
+          { originalName: "营业执照.pdf", mimeType: "application/pdf", buffer: attachmentPdfBytes },
+          { originalName: "资质照片.png", mimeType: "image/png", buffer: tinyPng }
+        ])
+      ]);
+      expect(firstMerged.equals(secondMerged)).toBe(true);
+      expect(realCmapSpy).toHaveBeenCalledTimes(2);
+
+      const mergedPdf = await PDFDocument.load(firstMerged);
+      expect(mergedPdf.getPageCount()).toBe(4);
+      for (const page of mergedPdf.getPages()) {
+        expect(page.node.Resources()?.toString()).toContain("/XObject");
+      }
+
+      const fontMaps = mergedPdf.context.enumerateIndirectObjects()
+        .map(([, object]) => object)
+        .filter((object): object is PDFRawStream => object instanceof PDFRawStream &&
+          object.dict.get(PDFName.of("Filter"))?.toString() === "/FlateDecode" &&
+          object.getContentsSize() < 32_000)
+        .map((stream) => Buffer.from(decodePDFRawStream(stream).decode()).toString())
+        .filter((value) => value.includes("begincmap"))
+        .join("\n")
+        .toUpperCase();
+      // Since body HTML omits 第/共/页 and CSS @bottom-center is suppressed, none of those glyphs
+      // appear in Chromium's embedded font CMaps (proving zero overlapping CSS footer on body pages).
+      for (const codePoint of ["7B2C", "5171", "9875", "2EDA"]) {
+        expect(fontMaps).not.toContain(`<${codePoint}>`);
+      }
+
+      const realUnifiedCalls = realOverlaySpy.mock.calls.filter(
+        ([pages]) => pages.length === 4 && pages[0]?.items?.[0]?.text === "第 1 页 / 共 4 页"
+      );
+      expect(realUnifiedCalls).toHaveLength(2);
+      expect(realUnifiedCalls[0][0].map((spec) => spec.items[0]?.text)).toEqual([
+        "第 1 页 / 共 4 页",
+        "第 2 页 / 共 4 页",
+        "第 3 页 / 共 4 页",
+        "第 4 页 / 共 4 页"
+      ]);
+    } finally {
+      realOverlaySpy.mockRestore();
+      realCmapSpy.mockRestore();
+      await browserPdf.onModuleDestroy();
     }
   });
 });

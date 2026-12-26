@@ -270,7 +270,7 @@ defineExpose({ saveBody, requestGenerate, requestPdf, body, busy });
   background: var(--jg-color-bg-panel);
   filter: drop-shadow(var(--jg-shadow-paper));
   color: var(--jg-color-text-primary);
-  font-family: "Times New Roman", "仿宋_GB2312", "FangSong_GB2312", "FangSong", "STFangsong", "Songti SC", serif;
+  font-family: "Liberation Serif", "Times New Roman", "仿宋_GB2312", "FangSong_GB2312", "FangSong", "STFangsong", "Source Han Serif SC", "Noto Serif CJK SC", "Noto Serif SC", "Songti SC", "Noto Sans SC", "Noto Sans CJK SC", "PingFang SC", serif;
   font-size: 14pt;
   line-height: 25pt;
   font-synthesis: weight style;
@@ -280,11 +280,11 @@ defineExpose({ saveBody, requestGenerate, requestPdf, body, busy });
   min-height: calc(var(--contract-paper-height) - 2px);
   padding: clamp(var(--jg-space-md), 5vw, var(--contract-paper-block-margin))
     clamp(var(--jg-space-sm), 4vw, var(--contract-paper-inline-margin));
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 .word-paper :deep(.tiptap:focus-visible) { outline: 2px solid var(--td-brand-color); outline-offset: -2px; }
 .word-paper :deep(h1) {
-  font-family: "Times New Roman", "方正小标宋简体", "FZXiaoBiaoSong-B05S", "Songti SC", "STSong", "SimSun", serif;
+  font-family: "Liberation Serif", "Times New Roman", "方正小标宋简体", "FZXiaoBiaoSong-B05S", "Source Han Serif SC", "Noto Serif CJK SC", "Noto Serif SC", "Songti SC", "STSong", "SimSun", "Noto Sans SC", "Noto Sans CJK SC", "PingFang SC", serif;
   font-size: 22pt;
   font-weight: 400;
   line-height: 25pt;
@@ -293,7 +293,7 @@ defineExpose({ saveBody, requestGenerate, requestPdf, body, busy });
   margin: 0 0 12pt;
 }
 .word-paper :deep(h2) {
-  font-family: "Times New Roman", "方正黑体简体", "FZHei-B01S", "黑体", "SimHei", "Heiti SC", "STHeiti", sans-serif;
+  font-family: "Liberation Sans", "Times New Roman", "方正黑体简体", "FZHei-B01S", "黑体", "SimHei", "Source Han Sans SC", "Noto Sans CJK SC", "Noto Sans SC", "WenQuanYi Zen Hei", "Heiti SC", "STHeiti", "PingFang SC", sans-serif;
   font-size: 14pt;
   font-weight: 400;
   line-height: 25pt;
@@ -301,7 +301,7 @@ defineExpose({ saveBody, requestGenerate, requestPdf, body, busy });
   margin: 6pt 0 0;
 }
 .word-paper :deep(h3) {
-  font-family: "Times New Roman", "楷体_GB2312", "KaiTi_GB2312", "KaiTi", "Kaiti SC", "STKaiti", serif;
+  font-family: "Liberation Serif", "Times New Roman", "楷体_GB2312", "KaiTi_GB2312", "KaiTi", "LXGW WenKai", "Kaiti SC", "STKaiti", "Source Han Serif SC", "Noto Serif CJK SC", "Noto Serif SC", "Noto Sans SC", "Noto Sans CJK SC", "PingFang SC", serif;
   font-size: 14pt;
   font-weight: 400;
   line-height: 25pt;
@@ -337,11 +337,26 @@ defineExpose({ saveBody, requestGenerate, requestPdf, body, busy });
 .word-paper :deep(th p) { text-align: center; }
 .word-paper :deep(.info-table tr > :first-child),
 .word-paper :deep(.info-table tr > :first-child p) { text-align: center; }
+.word-paper :deep(.info-table td),
+.word-paper :deep(.info-table td p) { font-variant-numeric: tabular-nums lining-nums; }
+.word-paper :deep(.info-table td.num-col),
+.word-paper :deep(.info-table p.num-col) { text-align: right; white-space: nowrap; overflow-wrap: normal; font-variant-numeric: tabular-nums lining-nums; }
+.word-paper :deep(.bill-table) { font-size: 9pt; }
+.word-paper :deep(.bill-table td.num-col),
+.word-paper :deep(.bill-table p.num-col) { text-align: right; white-space: nowrap; overflow-wrap: normal; font-variant-numeric: tabular-nums lining-nums; }
+.word-paper :deep(.bill-table td.center-col),
+.word-paper :deep(.bill-table p.center-col) { text-align: center; white-space: nowrap; overflow-wrap: normal; }
+.word-paper :deep(.bill-table:not(.notion-bill-table) tr > :first-child),
+.word-paper :deep(.bill-table:not(.notion-bill-table) tr > :first-child p) { text-align: center; font-variant-numeric: tabular-nums lining-nums; }
+.word-paper :deep(.bill-table:not(.notion-bill-table) tbody td:nth-child(n+5)),
+.word-paper :deep(.bill-table:not(.notion-bill-table) tbody td:nth-child(n+5) p),
+.word-paper :deep(.bill-table:not(.notion-bill-table) tfoot td:nth-child(n+5)),
+.word-paper :deep(.bill-table:not(.notion-bill-table) tfoot td:nth-child(n+5) p) { text-align: right; font-variant-numeric: tabular-nums lining-nums; }
 .word-paper :deep(.notion-bill-table) { font-size: 8.5pt; line-height: 1.35; }
 .word-paper :deep(.notion-bill-table th),
 .word-paper :deep(.notion-bill-table td) { padding: 1.2mm 0.8mm; vertical-align: middle; }
 .word-paper :deep(.notion-bill-table td.num-col),
-.word-paper :deep(.notion-bill-table p.num-col) { text-align: right; white-space: nowrap; overflow-wrap: normal; font-variant-numeric: tabular-nums; }
+.word-paper :deep(.notion-bill-table p.num-col) { text-align: right; white-space: nowrap; overflow-wrap: normal; font-variant-numeric: tabular-nums lining-nums; }
 .word-paper :deep(.notion-bill-table td.center-col),
 .word-paper :deep(.notion-bill-table p.center-col) { text-align: center; white-space: nowrap; overflow-wrap: normal; }
 .word-paper :deep(.signature-table) { font-size: 12pt; line-height: 24pt; }

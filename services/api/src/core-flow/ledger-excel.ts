@@ -55,6 +55,32 @@ export interface LedgerExcelPrintOptions {
 
 export const LEDGER_MONEY_FORMAT = "#,##0.0000";
 export const LEDGER_DATE_FORMAT = "yyyy-mm-dd";
+export const LEDGER_DEFAULT_FONT_NAME = "Microsoft YaHei";
+
+const DEFAULT_COLUMN_WIDTH = 18;
+const NUMERIC_COLUMN_WIDTH_BUFFER = 4;
+const NUMERIC_COLUMN_MIN_WIDTH = 22;
+
+const HEADER_ROW_FONT: Partial<ExcelJS.Font> = {
+  name: LEDGER_DEFAULT_FONT_NAME,
+  bold: true,
+  color: { argb: "FF1F2329" }
+};
+const DATA_CELL_FONT: Partial<ExcelJS.Font> = {
+  name: LEDGER_DEFAULT_FONT_NAME
+};
+const TOTALS_ROW_FONT: Partial<ExcelJS.Font> = {
+  name: LEDGER_DEFAULT_FONT_NAME,
+  bold: true
+};
+
+function resolveLedgerColumnWidth<Row>(column: LedgerExcelColumn<Row>): number {
+  const baseWidth = column.width ?? DEFAULT_COLUMN_WIDTH;
+  if (column.kind === "number") {
+    return Math.max(NUMERIC_COLUMN_MIN_WIDTH, baseWidth + NUMERIC_COLUMN_WIDTH_BUFFER);
+  }
+  return baseWidth;
+}
 
 const FORMULA_PREFIX = /^[\s\p{Cc}\p{Cf}]*[=+\-@]/u;
 
@@ -151,7 +177,7 @@ export function appendLedgerWorksheet<Row extends Record<string, unknown>>(
   sheet.columns = input.columns.map((column) => ({
     header: escapeSpreadsheetText(column.header),
     key: String(column.key),
-    width: column.width ?? 18
+    width: resolveLedgerColumnWidth(column)
   }));
   sheet.views = [{ state: "frozen", ySplit: 1 }];
   sheet.autoFilter = {
@@ -161,7 +187,7 @@ export function appendLedgerWorksheet<Row extends Record<string, unknown>>(
 
   const header = sheet.getRow(1);
   header.height = 24;
-  header.font = { bold: true, color: { argb: "FF1F2329" } };
+  header.font = HEADER_ROW_FONT;
   header.fill = {
     type: "pattern",
     pattern: "solid",
@@ -174,9 +200,11 @@ export function appendLedgerWorksheet<Row extends Record<string, unknown>>(
       input.columns.map((column) => row[column.key as keyof Row] ?? null)
     );
     worksheetRow.height = 22;
+    worksheetRow.font = DATA_CELL_FONT;
     worksheetRow.alignment = { vertical: "middle", wrapText: true };
     input.columns.forEach((column, index) => {
       const cell = worksheetRow.getCell(index + 1);
+      cell.font = DATA_CELL_FONT;
       applyLedgerCell(cell, column, row[column.key as keyof Row]);
     });
   }
@@ -446,7 +474,7 @@ export async function streamLedgerWorkbook(
         sheet.columns = sheetInput.columns.map((column) => ({
           header: escapeSpreadsheetText(column.header),
           key: String(column.key),
-          width: column.width ?? 18
+          width: resolveLedgerColumnWidth(column)
         }));
         sheet.autoFilter = {
           from: { row: 1, column: 1 },
@@ -465,7 +493,7 @@ export async function streamLedgerWorkbook(
 
         const header = sheet.getRow(1);
         header.height = 24;
-        header.font = { bold: true, color: { argb: "FF1F2329" } };
+        header.font = HEADER_ROW_FONT;
         header.fill = {
           type: "pattern",
           pattern: "solid",
@@ -473,7 +501,9 @@ export async function streamLedgerWorkbook(
         };
         header.alignment = { vertical: "middle", horizontal: "center" };
         sheetInput.columns.forEach((_, index) => {
-          header.getCell(index + 1).border = THIN_CELL_BORDER;
+          const cell = header.getCell(index + 1);
+          cell.font = HEADER_ROW_FONT;
+          cell.border = THIN_CELL_BORDER;
         });
         header.commit();
 
@@ -493,10 +523,12 @@ export async function streamLedgerWorkbook(
             sheetInput.columns.map((column) => row[String(column.key)] ?? null)
           );
           worksheetRow.height = 22;
+          worksheetRow.font = DATA_CELL_FONT;
           worksheetRow.alignment = { vertical: "middle", wrapText: true };
           sheetInput.columns.forEach((column, index) => {
             const cell = worksheetRow.getCell(index + 1);
             const rawValue = row[String(column.key)];
+            cell.font = DATA_CELL_FONT;
             applyLedgerCell(cell, column, rawValue);
             cell.border = THIN_CELL_BORDER;
             if (column.total === "sum" && sheetInput.totals !== false) {
@@ -524,7 +556,7 @@ export async function streamLedgerWorkbook(
           const totalsOptions = sheetInput.totals ?? {};
           const totalsRow = sheet.addRow(sheetInput.columns.map(() => null));
           totalsRow.height = 24;
-          totalsRow.font = { bold: true };
+          totalsRow.font = TOTALS_ROW_FONT;
           totalsRow.fill = {
             type: "pattern",
             pattern: "solid",
@@ -534,7 +566,7 @@ export async function streamLedgerWorkbook(
             ? `${totalsOptions.label ?? "合计"}（${totalsOptions.note}）`
             : (totalsOptions.label ?? "合计");
           totalsRow.getCell(1).value = escapeSpreadsheetText(label);
-          totalsRow.getCell(1).font = { bold: true };
+          totalsRow.getCell(1).font = TOTALS_ROW_FONT;
           for (const column of sumColumns) {
             const colIdx = columnIndex(sheetInput.columns, column);
             const sum = runningSums.get(colIdx) ?? null;
@@ -542,10 +574,12 @@ export async function streamLedgerWorkbook(
             const cell = totalsRow.getCell(colIdx);
             writeLedgerDecimal(cell, sum, column.numFmt ?? LEDGER_MONEY_FORMAT);
             cell.alignment = { vertical: "middle", horizontal: "right" };
-            cell.font = { bold: true };
+            cell.font = TOTALS_ROW_FONT;
           }
           sheetInput.columns.forEach((_, index) => {
-            totalsRow.getCell(index + 1).border = THIN_CELL_BORDER;
+            const cell = totalsRow.getCell(index + 1);
+            cell.font = TOTALS_ROW_FONT;
+            cell.border = THIN_CELL_BORDER;
           });
           totalsRow.commit();
         }
@@ -630,7 +664,7 @@ function appendTotalsRow<Row>(
 ) {
   const totalsRow = sheet.addRow(columns.map(() => null));
   totalsRow.height = 24;
-  totalsRow.font = { bold: true };
+  totalsRow.font = TOTALS_ROW_FONT;
   totalsRow.fill = {
     type: "pattern",
     pattern: "solid",
@@ -638,7 +672,7 @@ function appendTotalsRow<Row>(
   };
   const label = options.note ? `${options.label ?? "合计"}（${options.note}）` : (options.label ?? "合计");
   totalsRow.getCell(1).value = escapeSpreadsheetText(label);
-  totalsRow.getCell(1).font = { bold: true };
+  totalsRow.getCell(1).font = TOTALS_ROW_FONT;
   for (const column of sumColumns) {
     const index = columnIndex(columns, column);
     let sum: LedgerDecimal | null = null;
@@ -660,7 +694,7 @@ function appendTotalsRow<Row>(
     const cell = totalsRow.getCell(index);
     writeLedgerDecimal(cell, sum, column.numFmt ?? LEDGER_MONEY_FORMAT);
     cell.alignment = { vertical: "middle", horizontal: "right" };
-    cell.font = { bold: true };
+    cell.font = TOTALS_ROW_FONT;
   }
 }
 

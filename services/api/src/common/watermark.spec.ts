@@ -215,8 +215,9 @@ describe("PDF and Excel dynamic watermarks", () => {
     expect(sheet.getRow(1).getCell(1).value).toBe("合同编号");
     expect(sheet.getRow(2).getCell(1).value).toBe("HT-2026-001");
     expect(sheet.getRow(3).getCell(2).value).toBe(50000);
-    // Confidentiality row appended cleanly below totals
+    // Confidentiality row appended cleanly below totals using cross-platform Microsoft YaHei font
     expect(sheet.getRow(5).getCell(1).value).toBe(watermarkText);
+    expect(sheet.getRow(5).getCell(1).font?.name).toBe("Microsoft YaHei");
 
     // Round-trip buffer watermark works cleanly too
     const rawWorkbook = new ExcelJS.Workbook();
