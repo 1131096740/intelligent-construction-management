@@ -1,3 +1,37 @@
+<script lang="ts">
+const STANDALONE_AMOUNT_RE =
+  /^[+-−≈~]?\s*[¥￥]\s*[+-−]?\d[\d,]*(?:\.\d+)?(?:\s*元)?$/u;
+const TRAILING_AMOUNT_RE =
+  /^(.*?)(?:\s*[·•]\s*|\s+)([+-−≈~]?\s*[¥￥]\s*[+-−]?\d[\d,]*(?:\.\d+)?(?:\s*元)?)$/u;
+
+export function splitStickySummary(
+  summaryLabel: string,
+  summaryAmount = ""
+): { title: string; amount: string } {
+  const trimmedLabel = summaryLabel.trim();
+  const trimmedAmount = summaryAmount.trim();
+  if (trimmedAmount) {
+    return { title: trimmedLabel, amount: trimmedAmount };
+  }
+  if (!trimmedLabel) {
+    return { title: "", amount: "" };
+  }
+  if (STANDALONE_AMOUNT_RE.test(trimmedLabel)) {
+    return { title: "", amount: trimmedLabel };
+  }
+  const match = TRAILING_AMOUNT_RE.exec(trimmedLabel);
+  if (!match) {
+    return { title: trimmedLabel, amount: "" };
+  }
+  const title = match[1]?.trim() ?? "";
+  const amount = match[2]?.trim() ?? "";
+  if (!title) {
+    return { title: "", amount: trimmedLabel };
+  }
+  return { title, amount };
+}
+</script>
+
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import JgActionButton from "./JgActionButton.vue";
@@ -6,6 +40,7 @@ const props = withDefaults(
   defineProps<{
     visible?: boolean;
     summaryLabel?: string;
+    summaryAmount?: string;
     primaryLabel?: string;
     secondaryLabel?: string;
     primaryTheme?: "primary" | "success" | "warning" | "danger";
@@ -22,6 +57,7 @@ const props = withDefaults(
   {
     visible: true,
     summaryLabel: "",
+    summaryAmount: "",
     primaryLabel: "通过",
     secondaryLabel: "驳回",
     primaryTheme: "primary",
@@ -35,6 +71,10 @@ const props = withDefaults(
     showSecondary: true,
     ariaLabel: "移动端快捷审批操作栏"
   }
+);
+
+const parsedSummary = computed(() =>
+  splitStickySummary(props.summaryLabel, props.summaryAmount)
 );
 
 const emit = defineEmits<{
@@ -103,10 +143,18 @@ onBeforeUnmount(() => {
       :aria-label="ariaLabel"
     >
       <div
-        v-if="summaryLabel"
+        v-if="parsedSummary.title || parsedSummary.amount"
         class="jg-mobile-sticky-bar__summary"
       >
-        {{ summaryLabel }}
+        <span
+          v-if="parsedSummary.title"
+          class="jg-mobile-sticky-bar__summary-title"
+          :title="parsedSummary.title"
+        >{{ parsedSummary.title }}</span>
+        <span
+          v-if="parsedSummary.amount"
+          class="jg-mobile-sticky-bar__summary-amount"
+        >{{ parsedSummary.amount }}</span>
       </div>
       <div class="jg-mobile-sticky-bar__actions">
         <slot>
@@ -175,14 +223,32 @@ onBeforeUnmount(() => {
   }
 
   .jg-mobile-sticky-bar__summary {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--jg-space-sm);
+    min-width: 0;
     color: var(--jg-color-text-secondary);
     font-size: var(--jg-font-size-meta);
-    font-variant-numeric: tabular-nums;
+    font-variant-numeric: tabular-nums lining-nums;
     padding-bottom: var(--jg-space-xs);
     border-bottom: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
+  }
+
+  .jg-mobile-sticky-bar__summary-title {
+    flex: 1 1 auto;
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .jg-mobile-sticky-bar__summary-amount {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    color: var(--jg-color-text-primary);
+    font-weight: var(--jg-font-weight-semibold);
+    font-variant-numeric: tabular-nums lining-nums;
   }
 
   .jg-mobile-sticky-bar__actions {

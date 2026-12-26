@@ -54,6 +54,13 @@ describe("payment-financial-panel.helpers", () => {
     expect(formatSignedCentsDelta(-5050n)).toBe("-¥50.50");
     expect(formatSignedCentsDelta(0n)).toBe("¥0.00");
     expect(formatCentsDisplay("123456")).toBe("¥1,234.56");
+    expect(formatCentsDisplay(20000n)).toBe("¥200.00");
+    expect(formatCentsDisplay(-5050n)).toBe("-¥50.50");
+    // NUM-05: 空值默认严守 "—"，绝不静默伪造为 ¥0.00；仅明确「无记录即零」时显式传 emptyText
+    expect(formatCentsDisplay(null)).toBe("—");
+    expect(formatCentsDisplay(undefined)).toBe("—");
+    expect(formatCentsDisplay("")).toBe("—");
+    expect(formatCentsDisplay(null, { emptyText: "¥0.00" })).toBe("¥0.00");
     expect(centsToPlainYuanInput("123456")).toBe("1234.56");
     expect(correctionStatusLabel("pending_confirm")).toBe("待财务主管复核");
     expect(correctionStatusLabel("confirmed")).toBe("已确认生效");

@@ -137,14 +137,17 @@ function groupIntegerDigits(digits: string): string {
  * 负号统一置于币符前：`-¥1,280.50`。
  */
 export function formatCentsDisplay(
-  value: string | null | undefined,
+  value: string | bigint | null | undefined,
   options: CentsDisplayOptions = {}
 ): string {
   const { emptyText = "—", currencyPrefix = "¥" } = options;
-  if (value === null || value === undefined || value.trim() === "") {
+  if (value === null || value === undefined) {
     return emptyText;
   }
-  const trimmed = value.trim();
+  const trimmed = typeof value === "bigint" ? value.toString() : value.trim();
+  if (trimmed === "") {
+    return emptyText;
+  }
   const formatted = centsTextToYuanText(trimmed);
   if (formatted.startsWith("-")) {
     return `-${currencyPrefix}${formatted.slice(1)}`;

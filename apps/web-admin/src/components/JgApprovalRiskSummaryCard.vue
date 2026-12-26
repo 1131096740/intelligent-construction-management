@@ -7,7 +7,7 @@ import {
   type RiskLevel
 } from "../api/approval-insights.api";
 import { formatUnknownApiError } from "../api/error-message";
-import { centsTextToYuanText } from "../lib/money";
+import { formatCentsDisplay } from "../lib/money";
 import { formatMoneyInputRmbHint } from "../lib/rmb-uppercase";
 import JgBusinessRecordLink from "./JgBusinessRecordLink.vue";
 import JgCopyText from "./JgCopyText.vue";
@@ -114,7 +114,7 @@ const riskBadge = computed<{ theme: "success" | "warning" | "danger"; label: str
 const heroAmountDisplay = computed(() => {
   const cents = summary.value?.amountCents;
   if (!cents) return "待明确";
-  return `¥${centsTextToYuanText(cents)}`;
+  return formatCentsDisplay(cents);
 });
 
 const heroRmbUppercase = computed(() => {
@@ -155,7 +155,7 @@ const duplicateNearMatches = computed(() => summary.value?.duplicateRadar?.nearD
 function formatMetricValue(metric: { valueCents?: string | null; valueText?: string | null }): string {
   if (metric.valueText) return metric.valueText;
   if (metric.valueCents !== null && metric.valueCents !== undefined) {
-    return `¥${centsTextToYuanText(metric.valueCents)}`;
+    return formatCentsDisplay(metric.valueCents);
   }
   return "—";
 }
@@ -281,7 +281,7 @@ function completenessTheme(status: string): "success" | "warning" | "default" {
         <div class="risk-progress__meta">
           <span>{{ summary.progress.label }}</span>
           <strong class="jg-money">
-            ¥{{ centsTextToYuanText(summary.progress.currentCents) }} / ¥{{ centsTextToYuanText(summary.progress.totalCents) }}（{{ summary.progress.percent }}%）
+            {{ formatCentsDisplay(summary.progress.currentCents) }} / {{ formatCentsDisplay(summary.progress.totalCents) }}（{{ summary.progress.percent }}%）
           </strong>
         </div>
         <div
@@ -493,6 +493,11 @@ function completenessTheme(status: string): "success" | "warning" | "default" {
   color: var(--jg-color-text-primary);
   font-size: var(--jg-font-size-hero-amount);
   font-weight: var(--jg-font-weight-bold);
+  line-height: 1.15;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: keep-all;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .jg-risk-card__hero-rmb {
@@ -557,6 +562,10 @@ function completenessTheme(status: string): "success" | "warning" | "default" {
   color: var(--jg-color-text-primary);
   font-size: var(--jg-font-size-stat);
   font-weight: var(--jg-font-weight-semibold);
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: keep-all;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .risk-metric__sublabel {
@@ -721,8 +730,11 @@ function completenessTheme(status: string): "success" | "warning" | "default" {
   .jg-risk-card__hero-amount {
     min-width: 0;
     max-width: 100%;
-    white-space: normal;
-    overflow-wrap: anywhere;
+    font-size: clamp(18px, 5.2vw, 22px);
+    line-height: 1.15;
+    white-space: nowrap;
+    overflow-wrap: normal;
+    word-break: keep-all;
   }
 
   .jg-risk-card__metrics {
@@ -735,8 +747,9 @@ function completenessTheme(status: string): "success" | "warning" | "default" {
 
   .risk-metric__value {
     font-size: var(--jg-font-size-body);
-    white-space: normal;
-    overflow-wrap: anywhere;
+    white-space: nowrap;
+    overflow-wrap: normal;
+    word-break: keep-all;
   }
 
   .jg-risk-card__metrics > .risk-metric:last-child:nth-child(odd) {

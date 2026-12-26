@@ -77,4 +77,42 @@ describe("executive @media print stylesheet (#675 M3)", () => {
     expect(printCss).toContain(".jg-modal-dialog__footer");
     expect(printCss).toContain("body:has(.jg-statement-dialog--visible) > :not(.jg-statement-dialog--visible)");
   });
+
+  it("suppresses internal watermark and controlled page margins for external statements, protects table money/code cells, and sets orphans/widows without deprecated word-break", () => {
+    expect(printCss).toContain("@page external-statement");
+    const externalPageBlock = printCss.match(/@page\s+external-statement\s*\{[\s\S]*?\n\}/u)?.[0] ?? "";
+    expect(externalPageBlock).toContain("@top-left");
+    expect(externalPageBlock).toContain("@bottom-right");
+    expect(externalPageBlock).toMatch(/@top-left\s*\{\s*content:\s*none;\s*\}/u);
+    expect(externalPageBlock).toMatch(/@bottom-right\s*\{\s*content:\s*none;\s*\}/u);
+    expect(externalPageBlock).toContain("counter(page)");
+    expect(externalPageBlock).toContain("counter(pages)");
+
+    // Named page must be attached on top-level body rather than deep .jg-statement-sheet to avoid leading blank pages
+    expect(printCss).toMatch(/body:has\(\.jg-statement-dialog--visible\)\s*\{\s*page:\s*external-statement;\s*\}/u);
+    expect(printCss).not.toMatch(/\.jg-statement-sheet[^{]*\{[^}]*page:\s*external-statement/u);
+
+    // External statements must disable the internal diagonal confidentiality watermark
+    expect(printCss).toMatch(
+      /body:has\(\.jg-statement-dialog--visible\)::after\s*\{[^}]*display:\s*none\s*!important;[^}]*content:\s*none\s*!important;/u
+    );
+
+    // Pagination orphan/widow protection for prose blocks
+    expect(printCss).toMatch(/p,\s*dd,\s*li\s*\{[^}]*orphans:\s*3;[^}]*widows:\s*3;/u);
+
+    // Table money and code cells must not be split across lines in print
+    const moneyPrintBlock =
+      printCss.match(/\.t-table td \.jg-money[\s\S]*?\{[\s\S]*?\}/u)?.[0] ?? "";
+    expect(moneyPrintBlock).toContain(".t-table td .jg-amount");
+    expect(moneyPrintBlock).toContain(".t-table td .jg-mono-code");
+    expect(moneyPrintBlock).toContain(".t-table td.jg-col-role--money");
+    expect(moneyPrintBlock).toContain("white-space: nowrap !important;");
+    expect(moneyPrintBlock).toContain("overflow-wrap: normal !important;");
+    expect(moneyPrintBlock).toContain("word-break: keep-all !important;");
+    expect(moneyPrintBlock).toContain("font-variant-numeric: tabular-nums lining-nums;");
+
+    // Deprecated word-break: break-word must be replaced by overflow-wrap: break-word
+    expect(printCss).not.toMatch(/word-break:\s*break-word/u);
+    expect(printCss).toContain("overflow-wrap: break-word !important;");
+  });
 });

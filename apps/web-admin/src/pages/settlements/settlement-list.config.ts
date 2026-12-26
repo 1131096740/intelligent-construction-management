@@ -10,7 +10,7 @@ import type {
 import type { PersonalTableSort } from "../../app/personal-table-preferences";
 import type { JgLedgerColumnDefinition } from "../../app/use-table-preferences";
 import type { JgFilterChip } from "../../components/JgFilterBar.vue";
-import { centsTextToYuanText } from "../../lib/money";
+import { formatCentsDisplay } from "../../lib/money";
 import { formatBeijingDateTime } from "../../lib/date-display";
 import {
   LEDGER_PENDING_HANDLER_COLUMN_TITLE,
@@ -344,15 +344,9 @@ export function toSettlementSourceLinePreviewRows(
   return rows.map((row) => ({
     ...row,
     itemCode: row.itemCode ?? "-",
-    contractAmount:
-      row.contractAmountCents === null
-        ? "—"
-        : `¥${centsTextToYuanText(row.contractAmountCents)}`,
-    settledAmount: `¥${centsTextToYuanText(row.settledAmountCents)}`,
-    remainingAmount:
-      row.remainingAmountCents === null
-        ? "—"
-        : `¥${centsTextToYuanText(row.remainingAmountCents)}`,
+    contractAmount: formatCentsDisplay(row.contractAmountCents),
+    settledAmount: formatCentsDisplay(row.settledAmountCents),
+    remainingAmount: formatCentsDisplay(row.remainingAmountCents),
     statusText: row.exception?.message ?? (row.provisional ? "暂估项，结算时需重点核对" : "可用")
   }));
 }

@@ -530,7 +530,7 @@ import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgFilterBar, { type JgFilterChip } from "../../components/JgFilterBar.vue";
 import JgLedgerCard from "../../components/JgLedgerCard.vue";
 import type { JgLedgerCardTab } from "../../components/jg-ledger-card.config";
-import { centsTextToYuanText } from "../../lib/money";
+import { formatCentsDisplay } from "../../lib/money";
 import type {
   PaymentFilterKey,
   PaymentLedgerFilters,
@@ -679,8 +679,8 @@ const partiallyPaidCount = computed<number | null>(() => {
 
 const summaryValues = computed(() => {
   const values: Array<string | number | null> = [
-    `¥${centsTextToYuanText(ledgerSummary.value.formalRequestedAmountCents)}`,
-    `¥${centsTextToYuanText(ledgerSummary.value.formalPaidAmountCents)}`,
+    formatCentsDisplay(ledgerSummary.value.formalRequestedAmountCents),
+    formatCentsDisplay(ledgerSummary.value.formalPaidAmountCents),
     ledgerSummary.value.pendingApproval,
     ledgerSummary.value.pendingPayment,
     partiallyPaidCount.value,
@@ -985,7 +985,7 @@ function isIntraDomainPaymentPath(detailPath?: string): boolean {
 }
 
 function formatPaidAmount(amountCents: string | undefined) {
-  return amountCents == null ? "—" : `¥${centsTextToYuanText(amountCents)}`;
+  return formatCentsDisplay(amountCents);
 }
 
 function ledgerQueryParams(filters: PaymentLedgerFilters) {

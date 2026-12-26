@@ -135,7 +135,7 @@ describe("Issue #670 — 6-scenario default new-tab navigation & brand-unity inv
   });
 
   it("Scenario 5: standalone PDF/file readers support opening in a new tab with noopener,noreferrer and zero legacy window.open leaks exist", () => {
-    expect(readSrc("lib/pdf-print.ts")).toContain("openUrlInNewTab");
+    expect(readSrc("lib/pdf-print.ts")).toContain("openBlobInNewTab");
     expect(readSrc("pages/approval-center/ApprovalDocumentPreview.vue")).toContain("openBlobInNewTab");
     expect(readSrc("pages/approval-center/ApprovalDocumentPreview.vue")).toContain("新标签页阅读");
     expect(readSrc("components/approval/ApprovalDocumentDownload.vue")).toContain("openBlobInNewTab");

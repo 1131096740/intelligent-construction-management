@@ -44,7 +44,7 @@ import {
   LEDGER_PENDING_HANDLER_COLUMN_TITLE,
   sanitizeLedgerDisplayText
 } from "../../lib/ledger-plain-text";
-import { centsTextToYuanText } from "../../lib/money";
+import { centsTextToYuanText, formatCentsDisplay } from "../../lib/money";
 import {
   resolveFundsWorkbenchPayeeDisplay,
   resolveFundsWorkbenchPayerDisplay
@@ -497,7 +497,7 @@ const batchSelectionSummaryText = computed(() => {
     (sum, item) => sum + BigInt(item.remainingAmountCents ?? "0"),
     0n
   );
-  return `${payeeName} · 合并实付总额 ¥${centsTextToYuanText(totalCents.toString())}`;
+  return `${payeeName} · 合并实付总额 ${formatCentsDisplay(totalCents)}`;
 });
 
 function startBatchPayment() {
@@ -518,7 +518,7 @@ function statusTone(row: FundsWorkbenchItem) {
   return "default" as const;
 }
 function amount(value: string | null) {
-  return value === null ? "待核对" : `¥${centsTextToYuanText(value)}`;
+  return formatCentsDisplay(value, { emptyText: "待核对" });
 }
 function projectText(row: FundsWorkbenchItem) { return row.project ? `${row.project.code} · ${row.project.name} · ${row.sourceDocument}` : row.sourceDocument; }
 const mobileRows = computed(() => pagedRows.value.map((row) => ({

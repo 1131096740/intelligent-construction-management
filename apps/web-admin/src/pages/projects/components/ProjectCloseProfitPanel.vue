@@ -369,6 +369,7 @@ import {
 import { formatUnknownApiError } from "../../../api/error-message";
 import {
   centsTextToYuanText,
+  formatCentsDisplay,
   signedYuanTextToCentsText,
   yuanTextToCentsText
 } from "../../../lib/money";
@@ -1041,7 +1042,7 @@ function stageStatusLabel(status: ProjectCloseStageStatus) {
 
 function formatCents(value: unknown) {
   if (typeof value !== "string" || !/^-?[0-9]+$/u.test(value)) return "—";
-  return `¥${centsTextToYuanText(value)}`;
+  return formatCentsDisplay(value);
 }
 
 function formatDateTime(value: string) {

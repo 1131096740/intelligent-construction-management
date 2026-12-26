@@ -172,6 +172,14 @@ describe("formatCentsDisplay", () => {
     expect(formatCentsDisplay("-9223372036854775808")).toBe("-¥92,233,720,368,547,758.08");
   });
 
+  it("accepts bigint cents values directly with exact precision and sign before currency prefix", () => {
+    expect(formatCentsDisplay(0n)).toBe("¥0.00");
+    expect(formatCentsDisplay(20000n)).toBe("¥200.00");
+    expect(formatCentsDisplay(-1250000n)).toBe("-¥12,500.00");
+    expect(formatCentsDisplay(9007199254740993n)).toBe("¥90,071,992,547,409.93");
+    expect(formatCentsDisplay(-9223372036854775808n)).toBe("-¥92,233,720,368,547,758.08");
+  });
+
   it("returns emptyText for null, undefined, or blank input", () => {
     expect(formatCentsDisplay(null)).toBe("—");
     expect(formatCentsDisplay(undefined, { emptyText: "待核对" })).toBe("待核对");
