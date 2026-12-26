@@ -126,7 +126,7 @@ test("排版零容忍 2（hardcodedFontFamily）：拦截业务页硬编码 font
   assert.match(violations[0].message, /font-family/);
 
   const ok =
-    '<template><div /></template><style scoped>.x { font-family: var(--jg-font-family-sans); } .y { font-family: inherit; }</style>';
+    '<template><div /></template><style scoped>.x { font-family: var(--jg-font-family-sans); --card-font-family: "Songti SC", serif; } .y { font-family: inherit; }</style>';
   assert.deepEqual(findUiRuleViolations(pagePath, ok, WEB_ADMIN_ROOT), []);
 
   for (const allowlisted of [
@@ -160,6 +160,8 @@ test("排版棘轮 3–8：覆盖 wordBreakBreakAll / unsafeCurrencyConcat / har
     "<style scoped>",
     "  .a { word-break: break-all; font-weight: 600; line-height: 1.5; letter-spacing: 0.04em; }",
     "  .b { word-break: break-word; font-weight: 500; line-height: 22px; }",
+    "  .c { font-weight: bold; } .d { font-weight: 550; } .e { font-weight: bolder; } .f { font-weight: lighter; }",
+    "  .custom-vars { --card-font-family: Arial, sans-serif; --card-font-weight: 600; --card-line-height: 1.5; --card-letter-spacing: 0.02em; --card-word-break: break-all; }",
     "  .ok { font-weight: var(--jg-font-weight-semibold); line-height: var(--jg-line-height-compact); letter-spacing: var(--jg-letter-spacing-label); }",
     "  sup { line-height: 0; }",
     "</style>"
@@ -168,7 +170,7 @@ test("排版棘轮 3–8：覆盖 wordBreakBreakAll / unsafeCurrencyConcat / har
   const metrics = scanFileRatchetMetrics("src/pages/sample/TypographyCase.vue", sampleVue);
   assert.equal(metrics.wordBreakBreakAll, 1);
   assert.equal(metrics.unsafeCurrencyConcat, 2);
-  assert.equal(metrics.hardcodedFontWeight, 2);
+  assert.equal(metrics.hardcodedFontWeight, 6);
   assert.equal(metrics.hardcodedLineHeight, 2);
   assert.equal(metrics.deprecatedWordBreak, 1);
   assert.equal(metrics.hardcodedLetterSpacing, 1);

@@ -686,7 +686,7 @@ export function findUiRuleViolations(filePath, source, rootDir = ROOT) {
 
   // 14. 排版零容忍：禁止白名单外页面/组件硬编码 font-family（必须走 --jg-font-family-sans / mono）
   if (!hardcodedFontFamilyAllowlistedFiles.has(relative)) {
-    for (const match of cleanStyle.matchAll(/\bfont-family\s*:\s*([^;}\n]+)/gi)) {
+    for (const match of cleanStyle.matchAll(/(?<![-\w])font-family\s*:\s*([^;}\n]+)/gi)) {
       const val = match[1].trim().replace(/\s*!important\s*$/i, "");
       const isKeyword = /^(?:inherit|initial|unset|revert)$/i.test(val);
       const isToken = /^var\(\s*--jg-font-family-[a-z0-9-]+(?:\s*,[^)]+)?\)$/i.test(val);
@@ -996,22 +996,22 @@ export function scanFileRatchetMetrics(relative, source) {
       }
     }
 
-    for (const _ of cleanStyle.matchAll(/\bword-break\s*:\s*break-all\b/gi)) {
+    for (const _ of cleanStyle.matchAll(/(?<![-\w])word-break\s*:\s*break-all\b/gi)) {
       wordBreakBreakAll += 1;
     }
 
-    for (const _ of cleanStyle.matchAll(/\bword-break\s*:\s*break-word\b/gi)) {
+    for (const _ of cleanStyle.matchAll(/(?<![-\w])word-break\s*:\s*break-word\b/gi)) {
       deprecatedWordBreak += 1;
     }
 
     if (!hardcodedFontWeightAllowlistedFiles.has(relative)) {
-      for (const _ of cleanStyle.matchAll(/\bfont-weight\s*:\s*[1-9]00\b/gi)) {
+      for (const _ of cleanStyle.matchAll(/(?<![-\w])font-weight\s*:\s*(?:[1-9]\d{2}|bold|bolder|lighter)\b/gi)) {
         hardcodedFontWeight += 1;
       }
     }
 
     if (!hardcodedLineHeightAllowlistedFiles.has(relative)) {
-      for (const match of cleanStyle.matchAll(/\bline-height\s*:\s*([^;}\n]+)/gi)) {
+      for (const match of cleanStyle.matchAll(/(?<![-\w])line-height\s*:\s*([^;}\n]+)/gi)) {
         const val = match[1].trim().replace(/\s*!important\s*$/i, "");
         if (/^(?:normal|inherit|initial|unset|revert|0|0px)$/i.test(val)) continue;
         if (/^var\(\s*--jg-line-height-[a-z0-9-]+(?:\s*,[^)]+)?\)$/i.test(val)) continue;
@@ -1020,7 +1020,7 @@ export function scanFileRatchetMetrics(relative, source) {
     }
 
     if (!hardcodedLetterSpacingAllowlistedFiles.has(relative)) {
-      for (const match of cleanStyle.matchAll(/\bletter-spacing\s*:\s*([^;}\n]+)/gi)) {
+      for (const match of cleanStyle.matchAll(/(?<![-\w])letter-spacing\s*:\s*([^;}\n]+)/gi)) {
         const val = match[1].trim().replace(/\s*!important\s*$/i, "");
         if (/^(?:normal|inherit|initial|unset|revert|0|0px|0em)$/i.test(val)) continue;
         if (/^var\(\s*--jg-letter-spacing-[a-z0-9-]+(?:\s*,[^)]+)?\)$/i.test(val)) continue;
