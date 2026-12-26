@@ -83,7 +83,7 @@
       </template>
 
       <template
-        v-if="error || downloadError || selectedItems.length"
+        v-if="error || downloadError || printNotice || selectedItems.length"
         #banners
       >
         <div
@@ -107,6 +107,13 @@
           v-if="downloadError"
           theme="error"
           :message="downloadError"
+        />
+        <t-alert
+          v-if="printNotice"
+          theme="info"
+          :message="printNotice"
+          close
+          @close="printNotice = ''"
         />
         <div
           v-if="selectedItems.length"
@@ -699,6 +706,7 @@ async function closePreview() {
 function displayDate(value: string) { return formatBeijingDateTime(value); }
 const downloadingId = ref<string | null>(null);
 const downloadError = ref("");
+const printNotice = ref("");
 let loadGeneration = 0;
 function recordSeenFilterOptions(rows: ApprovalDocumentItem[]) {
   const nextApplicants = new Set(seenApplicants.value);
@@ -782,6 +790,7 @@ async function batchExport(mode: "print" | "download") {
   if (!first) return;
   batchBusy.value = mode;
   downloadError.value = "";
+  printNotice.value = "";
   try {
     const payload = selectedItems.value.map((item) => ({
       businessType: item.businessType,
@@ -790,7 +799,16 @@ async function batchExport(mode: "print" | "download") {
     }));
     const { blob, fileName } = await batchMergeRetainedApprovalFormsWithCapability(first, payload);
     if (mode === "print") {
-      printPdfBlob(blob);
+      const printResult = printPdfBlob(blob, {
+        fileName,
+        afterAsyncGesture: true,
+        onFallback: (fallbackBlob) => {
+          saveBlob(fallbackBlob, fileName);
+        }
+      });
+      if (printResult.mode === "download_fallback" && printResult.message) {
+        printNotice.value = printResult.message;
+      }
     } else {
       saveBlob(blob, fileName);
     }

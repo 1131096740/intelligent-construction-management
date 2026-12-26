@@ -53,9 +53,20 @@ describe("ledger sticky headers and exact BigInt totals (#675 M3)", () => {
 
   it("parses and sums 3-4 decimal yuan amounts exactly with BigInt instead of silently dropping them", () => {
     expect(parseDisplayAmountToTenThousandths("¥12,345.6789")).toBe(123456789n);
+    expect(parseDisplayAmountToTenThousandths("¥12，345.67")).toBe(123456700n);
+    expect(parseDisplayAmountToTenThousandths("12,345.67 元")).toBe(123456700n);
     expect(parseDisplayAmountToTenThousandths("100.5")).toBe(1005000n);
     expect(parseDisplayAmountToTenThousandths("25.125 元")).toBe(251250n);
     expect(parseDisplayAmountToTenThousandths("-¥0.0001")).toBe(-1n);
+    // 兼容 <JgAmount> 输出的规范数学减号 U+2212 与展示容错前缀 ≈/~
+    expect(parseDisplayAmountToTenThousandths("\u2212¥12,500.00")).toBe(-125000000n);
+    expect(parseDisplayAmountToTenThousandths("≈¥1,234.57")).toBe(12345700n);
+    expect(parseDisplayAmountToTenThousandths("≈\u2212¥1,234.57")).toBe(-12345700n);
+    expect(parseDisplayAmountToTenThousandths("~ ¥500.25")).toBe(5002500n);
+    // 严守前导单次币符剥离，拒绝畸形多币符与非金额占位文本
+    expect(parseDisplayAmountToTenThousandths("¥100¥200")).toBeNull();
+    expect(parseDisplayAmountToTenThousandths("100¥200")).toBeNull();
+    expect(parseDisplayAmountToTenThousandths("—")).toBeNull();
     expect(parseDisplayAmountToTenThousandths("10.12345")).toBeNull();
     expect(parseDisplayAmountToTenThousandths("无固定总价")).toBeNull();
 

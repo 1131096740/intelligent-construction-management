@@ -7,6 +7,7 @@ import { compileScript, compileStyle, parse } from "vue/compiler-sfc";
 import ts from "typescript";
 import { describe, expect, it, vi } from "vitest";
 import * as errorMessage from "../api/error-message";
+import * as dateDisplay from "../lib/date-display";
 import * as dutySmsStatus from "../lib/duty-sms-status";
 import type { DutySmsStatus } from "../api/duty-sms.api";
 
@@ -341,6 +342,7 @@ describe("Issue #504：侧栏截断、审批单 PDF 按钮与并签待办短信�
         };
       }
       if (name === "../auth/auth.store") return { useAuthStore: () => ({ user: { id: "u-init" } }) };
+      if (name === "../lib/date-display") return dateDisplay;
       if (name === "./DutySmsStatusPanel.vue") return { default: defineComponent({ render: () => null }) };
       if (name === "./approval/ApprovalDocumentDownload.vue") return { default: defineComponent({ render: () => null }) };
       if (name === "./JgActionButton.vue") {
@@ -528,6 +530,7 @@ describe("Issue #504：侧栏截断、审批单 PDF 按钮与并签待办短信�
         };
       }
       if (name === "../auth/auth.store") return { useAuthStore: () => ({ user: { id: "u-init" } }) };
+      if (name === "../lib/date-display") return dateDisplay;
       if (name === "./DutySmsStatusPanel.vue") return { default: defineComponent({ render: () => null }) };
       if (name === "./approval/ApprovalDocumentDownload.vue") return { default: defineComponent({ render: () => null }) };
       if (name === "./JgActionButton.vue") {
@@ -1030,5 +1033,52 @@ describe("Issue #504：侧栏截断、审批单 PDF 按钮与并签待办短信�
     expect(finishedText).not.toContain("CUSTOM_SYSTEM_STEP");
     expect(finishedText).not.toContain("Invalid Date");
     finishedMount.app.unmount();
+
+    // 11. 节点时间显示跨日与跨年日期（不再只显示 HH:mm 丢失日期信息）
+    const nowRef = new Date("2026-12-26T04:00:00.000Z"); // Beijing 2026-12-26 12:00
+    expect(dateDisplay.formatBeijingNodeTimestamp("2026-12-25T16:15:00.000Z", { now: nowRef })).toBe("今天 00:15");
+    expect(dateDisplay.formatBeijingNodeTimestamp("2026-12-26T01:30:00.000Z", { now: nowRef })).toBe("今天 09:30");
+    expect(dateDisplay.formatBeijingNodeTimestamp("2026-12-20T01:30:00.000Z", { now: nowRef })).toBe("12-20 09:30");
+    expect(dateDisplay.formatBeijingNodeTimestamp("2025-12-31T15:45:00.000Z", { now: nowRef })).toBe("2025-12-31 23:45");
+    expect(dateDisplay.formatBeijingNodeTimestamp("2025-12-31T16:10:00.000Z", { now: nowRef })).toBe("01-01 00:10");
+    expect(dateDisplay.formatBeijingNodeTimestamp("invalid-time", { now: nowRef })).toBe("—");
+
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(nowRef);
+      fetchApprovalProgress.mockResolvedValueOnce({
+        ...baseFlow,
+        id: "inst-cross-day-year",
+        createdAt: "2025-12-31T02:15:00.000Z", // Beijing 2025-12-31 10:15 (cross-year)
+        nodes: [
+          {
+            name: "合同部主管审核",
+            mode: "或签",
+            status: "已通过",
+            participants: [{ id: "u-cd", name: "陈主管" }],
+            pending: [],
+            legacyRoster: false,
+            signatures: [{ id: "u-cd", name: "陈主管", role: "contract_director", signedAt: "2026-12-23T01:45:00.000Z" }] // Beijing 12-23 09:45 (cross-day)
+          },
+          {
+            name: "财务主管审核",
+            mode: "或签",
+            status: "已通过",
+            participants: [{ id: "u-fin", name: "桂主管" }],
+            pending: [],
+            legacyRoster: false,
+            signatures: [{ id: "u-fin", name: "桂主管", role: "finance_director", signedAt: "2026-12-26T00:05:00.000Z" }] // Beijing 今天 08:05 (same-day)
+          }
+        ]
+      });
+      const datedMount = await mountWithProps({ instanceId: "inst-cross-day-year" });
+      const datedText = collectText(datedMount.root);
+      expect(datedText).toContain("2025-12-31 10:15");
+      expect(datedText).toContain("12-23 09:45");
+      expect(datedText).toContain("今天 08:05");
+      datedMount.app.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

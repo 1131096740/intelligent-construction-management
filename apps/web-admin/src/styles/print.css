@@ -23,6 +23,25 @@
   }
 }
 
+@page external-statement {
+  size: A4;
+  margin: 12mm 12mm 14mm 12mm;
+
+  @top-left {
+    content: none;
+  }
+
+  @bottom-center {
+    content: "第 " counter(page) " 页 / 共 " counter(pages) " 页";
+    font-size: 8.5pt;
+    color: var(--jg-color-text-secondary);
+  }
+
+  @bottom-right {
+    content: none;
+  }
+}
+
 @media print {
   html,
   body,
@@ -138,6 +157,13 @@
   h4 {
     break-after: avoid;
     page-break-after: avoid;
+  }
+
+  p,
+  dd,
+  li {
+    orphans: 3;
+    widows: 3;
   }
 
   /* Allow large cards/panels to flow naturally while keeping compact summary blocks intact */
@@ -256,11 +282,34 @@
     color: var(--jg-color-text-primary) !important;
     border-color: var(--jg-color-border-strong) !important;
     white-space: normal !important;
-    overflow-wrap: anywhere !important;
-    word-break: break-word !important;
+    overflow-wrap: break-word !important;
   }
 
-  /* When printing the counterparty statement dialog, hide underlying page and unclip the dialog across A4 pages */
+  .t-table td .jg-money,
+  .t-table td .jg-money--zero,
+  .t-table td .jg-money--inflow,
+  .t-table td .jg-money--outflow,
+  .t-table td .jg-money--risk,
+  .t-table td .jg-amount,
+  .t-table td .jg-mono-code,
+  .t-table td.jg-col-role--money {
+    white-space: nowrap !important;
+    overflow-wrap: normal !important;
+    word-break: keep-all !important;
+    font-variant-numeric: tabular-nums lining-nums;
+  }
+
+  /* When printing the counterparty statement dialog, switch top-level body to external-statement named page,
+     suppress internal diagonal confidentiality watermark, hide underlying page and unclip the dialog across A4 pages */
+  body:has(.jg-statement-dialog--visible) {
+    page: external-statement;
+  }
+
+  body:has(.jg-statement-dialog--visible)::after {
+    display: none !important;
+    content: none !important;
+  }
+
   body:has(.jg-statement-dialog--visible) > :not(.jg-statement-dialog--visible) {
     display: none !important;
   }

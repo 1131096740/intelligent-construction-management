@@ -56,8 +56,11 @@ export function parseCentsString(value: string | number | bigint | null | undefi
 }
 
 /**
- * 将展示金额文本（如 "¥12,345.67"、"12,345.6789 元"、"-¥500.00"）精确解析为万分之一元整数 BigInt。
+ * 将展示金额文本（如 "¥12,345.67"、"12,345.6789 元"、"-¥500.00"、"−¥500.00"）精确解析为万分之一元整数 BigInt。
  * 支持最多 4 位小数，严禁经过浮点数；非法、待定、无固定总价或占位文本返回 null。
+ *
+ * NUM-03 精度红线：对前导近似符 `≈`/`~` 的剥离仅作展示文本容错解析，
+ * 严禁用已舍入为 2 位小数的 `≈` 展示文本反算正式业务合计；正式财务合计必须直接聚合原始分值或 4 位原值。
  */
 export function parseDisplayAmountToTenThousandths(
   text: string | null | undefined
@@ -65,8 +68,10 @@ export function parseDisplayAmountToTenThousandths(
   if (typeof text !== "string") return null;
   const cleaned = text
     .trim()
+    .replace(/^[≈~]\s*/u, "")
+    .replace(/\u2212/gu, "-")
     .replace(/[,，\s]/gu, "")
-    .replace(/([+-]?)[¥￥]/u, "$1")
+    .replace(/^([+-]?)[¥￥]/u, "$1")
     .replace(/元$/u, "");
   if (!cleaned) return null;
   const match = /^([+-]?)(\d+)(?:\.(\d{1,4}))?$/u.exec(cleaned);

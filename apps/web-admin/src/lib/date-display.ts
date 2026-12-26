@@ -166,6 +166,43 @@ export function formatBeijingTime(
 }
 
 /**
+ * 格式化审批流程图节点时间（按北京时间 Asia/Shanghai 与参照时刻比较）：
+ * - 同日：`今天 HH:mm`
+ * - 同年跨日：`MM-DD HH:mm`
+ * - 跨年：`YYYY-MM-DD HH:mm`
+ * 无效或空时间返回 `emptyText`（默认 `—`）。
+ */
+export function formatBeijingNodeTimestamp(
+  value: string | Date | null | undefined,
+  options: { now?: Date; emptyText?: string } = {}
+): string {
+  const { now = new Date(), emptyText = "—" } = options;
+  if (value === null || value === undefined) return emptyText;
+  const raw = typeof value === "string" ? value.trim() : value;
+  if (typeof raw === "string" && !raw) return emptyText;
+
+  const instant = parseInstant(raw);
+  if (!instant) return emptyText;
+
+  const targetParts = formatBeijingParts(instant);
+  const nowInstant = Number.isFinite(now.getTime()) ? now : new Date();
+  const nowParts = formatBeijingParts(nowInstant);
+  const hm = `${targetParts.hour}:${targetParts.minute}`;
+
+  if (
+    targetParts.year === nowParts.year &&
+    targetParts.month === nowParts.month &&
+    targetParts.day === nowParts.day
+  ) {
+    return `今天 ${hm}`;
+  }
+  if (targetParts.year === nowParts.year) {
+    return `${targetParts.month}-${targetParts.day} ${hm}`;
+  }
+  return `${targetParts.year}-${targetParts.month}-${targetParts.day} ${hm}`;
+}
+
+/**
  * 拆分北京时间的日期与时分秒，并保留原始 ISO UTC 字符串供审计 Tooltip / 追溯详情 / 导出对账。
  */
 export function splitBeijingDateTime(

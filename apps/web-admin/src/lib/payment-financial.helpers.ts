@@ -1,8 +1,10 @@
-import { centsTextToYuanText, yuanTextToCentsText } from "./money";
+import { centsTextToYuanText, formatCentsDisplay, yuanTextToCentsText } from "./money";
 import type {
   PaymentExecutionCorrectionItem,
   PaymentRefundCapabilityExecution
 } from "../api/payment-financial.api";
+
+export { formatCentsDisplay };
 
 export interface CorrectionImpactPreview {
   deltaCents: bigint;
@@ -14,18 +16,9 @@ export interface CorrectionImpactPreview {
 
 export function formatSignedCentsDelta(deltaCents: bigint): string {
   if (deltaCents === 0n) return "¥0.00";
-  const sign = deltaCents > 0n ? "+" : "-";
-  const abs = deltaCents > 0n ? deltaCents : -deltaCents;
-  return `${sign}¥${centsTextToYuanText(abs.toString())}`;
-}
-
-export function formatCentsDisplay(cents: string | bigint | null | undefined): string {
-  if (cents === null || cents === undefined || cents === "") return "¥0.00";
-  const raw = typeof cents === "bigint" ? cents.toString() : cents.trim();
-  if (!/^-?\d+$/u.test(raw)) return "¥0.00";
-  const value = BigInt(raw);
-  const abs = value < 0n ? -value : value;
-  return `${value < 0n ? "-" : ""}¥${centsTextToYuanText(abs.toString())}`;
+  return deltaCents > 0n
+    ? `+${formatCentsDisplay(deltaCents)}`
+    : formatCentsDisplay(deltaCents);
 }
 
 export function centsToPlainYuanInput(cents: string | null | undefined): string {

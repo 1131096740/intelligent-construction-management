@@ -381,18 +381,30 @@ const showDetailPanels = computed(() => {
             </dd>
             <dd
               v-else
-              class="jg-money"
+              class="account-card__money-group"
             >
-              {{ formatPlanMoney(affiliateOverview.frozenFundsCents, "¥0.00") }}
-              / {{ formatPlanMoney(affiliateOverview.necessaryExpenseReserveCents, "¥0.00") }}
-              / {{ formatPlanMoney(affiliateOverview.disputedFundsCents, "¥0.00") }}
+              <span class="jg-money">{{ formatPlanMoney(affiliateOverview.frozenFundsCents, "¥0.00") }}</span>
+              <span
+                class="account-card__money-sep"
+                aria-hidden="true"
+              >/</span>
+              <span class="jg-money">{{ formatPlanMoney(affiliateOverview.necessaryExpenseReserveCents, "¥0.00") }}</span>
+              <span
+                class="account-card__money-sep"
+                aria-hidden="true"
+              >/</span>
+              <span class="jg-money">{{ formatPlanMoney(affiliateOverview.disputedFundsCents, "¥0.00") }}</span>
             </dd>
           </div>
           <div class="account-card__metric">
             <dt>既有表外已批待付 / 他表在审</dt>
-            <dd class="jg-money--outflow">
-              {{ formatPlanMoney(affiliateOverview.existingApprovedPendingCents, "¥0.00") }}
-              / {{ formatPlanMoney(affiliateOverview.otherInApprovalPlansCents, "¥0.00") }}
+            <dd class="account-card__money-group">
+              <span class="jg-money--outflow">{{ formatPlanMoney(affiliateOverview.existingApprovedPendingCents, "¥0.00") }}</span>
+              <span
+                class="account-card__money-sep"
+                aria-hidden="true"
+              >/</span>
+              <span class="jg-money--outflow">{{ formatPlanMoney(affiliateOverview.otherInApprovalPlansCents, "¥0.00") }}</span>
             </dd>
           </div>
         </dl>
@@ -557,6 +569,36 @@ const showDetailPanels = computed(() => {
   font-size: var(--jg-font-size-stat);
   font-weight: var(--jg-font-weight-semibold);
   overflow-wrap: anywhere;
+}
+
+.account-card__metric dd.jg-money,
+.account-card__metric dd.jg-money--outflow,
+.account-card__metric dd.jg-money--risk {
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: keep-all;
+}
+
+.account-card__metric dd.account-card__money-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--jg-space-xs) var(--jg-space-sm);
+  min-width: 0;
+  overflow-wrap: normal;
+}
+
+.account-card__money-group .jg-money,
+.account-card__money-group .jg-money--outflow {
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: keep-all;
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+.account-card__money-sep {
+  color: var(--jg-color-text-tertiary);
+  font-weight: var(--jg-font-weight-regular);
 }
 
 .account-card__unknown {

@@ -11,7 +11,7 @@ import type {
 } from "../../api/core-flow-read.api";
 import type { FundReceiptOpeningTreatment } from "../../api/fund-account-advance.api";
 import type { SensitiveActionFact } from "../../components/sensitive-action-dialog.config";
-import { centsTextToYuanText, formatYuanDisplay, yuanTextToCentsText } from "../../lib/money";
+import { formatCentsDisplay, formatYuanDisplay, yuanTextToCentsText } from "../../lib/money";
 import { subtypeOptionsFor } from "./project-expense.config";
 import {
   formatExecutiveMoneyCents,
@@ -205,10 +205,7 @@ export function glossaryTermForOperatingLabel(label: string): string | undefined
 }
 
 export function formatOperatingCents(value: string | null): string {
-  if (value === null) {
-    return "暂无数据";
-  }
-  return `¥${centsTextToYuanText(value)}`;
+  return formatCentsDisplay(value, { emptyText: "暂无数据" });
 }
 
 function formatOperatingYuan(value: string | null | undefined, emptyText = "暂无数据"): string {

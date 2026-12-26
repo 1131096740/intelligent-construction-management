@@ -1,6 +1,10 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useAuthStore } from "../auth/auth.store";
+import {
+  formatBeijingNodeTimestamp,
+  splitBeijingDateTime
+} from "../lib/date-display";
 import DutySmsStatusPanel from "./DutySmsStatusPanel.vue";
 import ApprovalDocumentDownload from "./approval/ApprovalDocumentDownload.vue";
 import JgActionButton from "./JgActionButton.vue";
@@ -101,28 +105,8 @@ const nodePeople = (flow: ApprovalProgress, node: ApprovalProgress["nodes"][numb
   const list = node.pending.length ? node.pending : node.participants;
   return names(list, isActiveFlow(flow) ? "暂无有效人员" : "未分配审批人");
 };
-const time = (value: string) => {
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return "—";
-  return parsed.toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false });
-};
-const formatRecordTimestamp = (value: string) => {
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return "—";
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Shanghai",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hour12: false
-  }).formatToParts(parsed);
-  const pick = (type: string) => parts.find((part) => part.type === type)?.value ?? "00";
-  const hour = pick("hour") === "24" ? "00" : pick("hour");
-  return `${pick("year")}-${pick("month")}-${pick("day")} ${hour}:${pick("minute")}:${pick("second")}`;
-};
+const time = (value: string) => splitBeijingDateTime(value)?.full ?? "—";
+const formatRecordTimestamp = (value: string) => splitBeijingDateTime(value)?.full ?? "—";
 const formatRecordAction = (rawAction: string): string => {
   const normalized = rawAction.trim();
   const lower = normalized.toLowerCase();
@@ -184,15 +168,10 @@ const isCoreApprovalRecord = (entry: ApprovalHistoryEntryWithDelegation): boolea
 const coreApprovalRecords = (flow: ApprovalProgress) =>
   (flow.history as ApprovalHistoryEntryWithDelegation[]).filter(isCoreApprovalRecord);
 const minuteDateTime = (value: string) => {
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return "—";
-  return parsed.toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", dateStyle: "short", timeStyle: "short", hour12: false });
+  const parts = splitBeijingDateTime(value);
+  return parts ? `${parts.date} ${parts.time.slice(0, 5)}` : "—";
 };
-const shortTime = (value: string) => {
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return "—";
-  return parsed.toLocaleTimeString("zh-CN", { timeZone: "Asia/Shanghai", hour: "2-digit", minute: "2-digit", hour12: false });
-};
+const formatNodeTimestamp = (value: string) => formatBeijingNodeTimestamp(value);
 
 function parallelResult(flow: ApprovalProgress) {
   if (flow.status === "approved") return "审批已通过";
@@ -669,7 +648,7 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
                 class="approval-progress__signed-time"
                 :datetime="flow.createdAt"
                 :title="time(flow.createdAt)"
-              >{{ shortTime(flow.createdAt) }}</time>
+              >{{ formatNodeTimestamp(flow.createdAt) }}</time>
             </div>
           </li>
           <li
@@ -707,11 +686,11 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
             <template v-if="flow.parallelCompletion">
               <span class="approval-progress__node-status">{{ node.status === '处理中' ? '待审批' : node.status }}</span>
               <p v-if="node.rejection" class="approval-progress__signed-time">
-                <time :datetime="node.rejection.actedAt" :title="time(node.rejection.actedAt)">{{ shortTime(node.rejection.actedAt) }}</time>
+                <time :datetime="node.rejection.actedAt" :title="time(node.rejection.actedAt)">{{ formatNodeTimestamp(node.rejection.actedAt) }}</time>
               </p>
               <p v-else-if="node.signatures?.length" class="approval-progress__signed-time">
                 <template v-for="(signature, signatureIndex) in node.signatures" :key="signature.id">
-                  <span v-if="signatureIndex" aria-hidden="true">、</span><time :datetime="signature.signedAt" :title="time(signature.signedAt)">{{ shortTime(signature.signedAt) }}</time>
+                  <span v-if="signatureIndex" aria-hidden="true">、</span><time :datetime="signature.signedAt" :title="time(signature.signedAt)">{{ formatNodeTimestamp(signature.signedAt) }}</time>
                 </template>
               </p>
             </template>
@@ -722,13 +701,13 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
                 class="approval-progress__signed-time"
                 :datetime="node.rejection.actedAt"
                 :title="time(node.rejection.actedAt)"
-              >{{ shortTime(node.rejection.actedAt) }}</time>
+              >{{ formatNodeTimestamp(node.rejection.actedAt) }}</time>
               <span
                 v-else-if="node.signatures?.length"
                 class="approval-progress__signed-time"
               >
                 <template v-for="(signature, signatureIndex) in node.signatures" :key="signature.id">
-                  <span v-if="signatureIndex" aria-hidden="true">、</span><time :datetime="signature.signedAt" :title="time(signature.signedAt)">{{ shortTime(signature.signedAt) }}</time>
+                  <span v-if="signatureIndex" aria-hidden="true">、</span><time :datetime="signature.signedAt" :title="time(signature.signedAt)">{{ formatNodeTimestamp(signature.signedAt) }}</time>
                 </template>
               </span>
             </div>
@@ -960,7 +939,7 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
 .approval-progress__node-footer .approval-progress__signed-time {
   color: var(--jg-color-text-secondary);
   font-size: var(--jg-font-size-meta);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
   white-space: nowrap;
 }
 .approval-progress__records {
@@ -981,7 +960,7 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
   padding-left: var(--jg-space-lg);
   color: var(--jg-color-text-secondary);
   font-size: var(--jg-font-size-meta);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 .approval-progress__nodes--diagram > li::after {
   position: absolute;

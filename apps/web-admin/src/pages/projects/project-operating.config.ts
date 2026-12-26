@@ -8,7 +8,6 @@ import type {
   ProjectOptionReadModel
 } from "../../api/core-flow-read.api";
 import {
-  centsTextToYuanText,
   formatCentsDisplay,
   formatYuanDisplay
 } from "../../lib/money";
@@ -124,7 +123,7 @@ function centsTextToMicroUnits(value: string | null | undefined): bigint | null 
 }
 
 export function formatExecutiveMoneyCents(value: MoneyCents | null): string {
-  return value === null ? "—" : `¥${centsTextToYuanText(value)}`;
+  return formatCentsDisplay(value);
 }
 
 export function formatNonOperatingIncome(

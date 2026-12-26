@@ -154,7 +154,10 @@ const emit = defineEmits<{
         v-for="(fact, index) in facts"
         :key="fact.key ?? `${fact.label}-${index}`"
         class="jg-mobile-record-card__fact"
-        :class="{ 'jg-mobile-record-card__fact--full': fact.fullWidth }"
+        :class="{
+          'jg-mobile-record-card__fact--full': fact.fullWidth,
+          'jg-mobile-record-card__fact--money': fact.amountCents !== undefined || fact.amount !== undefined
+        }"
       >
         <dt>{{ fact.label }}</dt>
         <dd :class="{ 'jg-mobile-record-card__fact-mono': fact.mono }">
@@ -322,7 +325,8 @@ const emit = defineEmits<{
   min-width: 0;
 }
 
-.jg-mobile-record-card__fact--full {
+.jg-mobile-record-card__fact--full,
+.jg-mobile-record-card__fact--money {
   grid-column: 1 / -1;
 }
 
@@ -341,10 +345,15 @@ const emit = defineEmits<{
   overflow-wrap: anywhere;
 }
 
+.jg-mobile-record-card__amount-value,
+.jg-mobile-record-card__amount-value :deep(.jg-amount),
+.jg-mobile-record-card__amount-value :deep(.jg-money),
 .jg-mobile-record-card__fact dd :deep(.jg-amount),
 .jg-mobile-record-card__fact dd :deep(.jg-money) {
-  white-space: normal;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: keep-all;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .jg-mobile-record-card__fact-mono {

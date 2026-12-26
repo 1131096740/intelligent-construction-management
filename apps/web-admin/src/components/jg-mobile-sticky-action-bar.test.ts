@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { createSSRApp, defineComponent, h } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { describe, expect, it } from "vitest";
-import JgMobileStickyActionBar from "./JgMobileStickyActionBar.vue";
+import JgMobileStickyActionBar, { splitStickySummary } from "./JgMobileStickyActionBar.vue";
 
 const srcRoot = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
 const readSrc = (relativePath: string) => fs.readFileSync(path.join(srcRoot, relativePath), "utf8");
@@ -47,11 +47,40 @@ describe("JgMobileStickyActionBar and live todo badge (#675 M3)", () => {
     const html = await renderToString(visibleApp);
     expect(html).toContain("jg-mobile-sticky-bar");
     expect(html).toContain("jg-no-print");
-    expect(html).toContain("付款审批 · ¥50,000.00");
+    expect(html).toContain("jg-mobile-sticky-bar__summary-title");
+    expect(html).toContain("付款审批");
+    expect(html).toContain("jg-mobile-sticky-bar__summary-amount");
+    expect(html).toContain("¥50,000.00");
     expect(html).toContain("通过");
     expect(html).toContain("驳回");
     expect(html).toContain("请先完成复核检查");
     expect(html).toContain("jg-disabled-btn-wrap");
+
+    // Explicit summaryAmount prop + negative/approx trailing amount parsing stay backward-compatible
+    expect(splitStickySummary("超长合同进度款付款审批单 · -¥12,500,000.00")).toEqual({
+      title: "超长合同进度款付款审批单",
+      amount: "-¥12,500,000.00"
+    });
+    expect(splitStickySummary("付款审批 · ≈\u2212¥12,500.00")).toEqual({
+      title: "付款审批",
+      amount: "≈\u2212¥12,500.00"
+    });
+    expect(splitStickySummary("付款审批 · ≈-¥12,500.00")).toEqual({
+      title: "付款审批",
+      amount: "≈-¥12,500.00"
+    });
+    // Guard against unescaped range bug in character classes (must NOT match letters before/after ¥)
+    expect(splitStickySummary("A¥100")).toEqual({ title: "A¥100", amount: "" });
+    expect(splitStickySummary("¥A100")).toEqual({ title: "¥A100", amount: "" });
+    expect(splitStickySummary("付款 A¥100")).toEqual({ title: "付款 A¥100", amount: "" });
+    expect(splitStickySummary("付款审批", "¥88,000.00")).toEqual({
+      title: "付款审批",
+      amount: "¥88,000.00"
+    });
+    expect(splitStickySummary("合同审批办理")).toEqual({
+      title: "合同审批办理",
+      amount: ""
+    });
 
     const hiddenApp = createSSRApp(JgMobileStickyActionBar, { visible: false });
     hiddenApp.component("t-button", TButtonStub);
@@ -73,6 +102,10 @@ describe("JgMobileStickyActionBar and live todo badge (#675 M3)", () => {
     expect(source).toContain("var(--jg-color-border-subtle)");
     expect(source).toContain("@media print");
     expect(source).toContain('html[data-keyboard="open"]');
+    expect(source).toContain(".jg-mobile-sticky-bar__summary-title");
+    expect(source).toContain(".jg-mobile-sticky-bar__summary-amount");
+    expect(source).toContain("flex: 0 0 auto;");
+    expect(source).toContain("font-variant-numeric: tabular-nums lining-nums;");
   });
 
   it("wires JgMobileStickyActionBar onto core approval and fund detail pages", () => {

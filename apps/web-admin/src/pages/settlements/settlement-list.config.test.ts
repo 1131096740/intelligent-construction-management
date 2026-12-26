@@ -288,7 +288,7 @@ describe("settlement ledger page configuration", () => {
       itemCode: "-",
       contractAmount: "¥90,071,992,547,409.93",
       settledAmount: "¥90,071,992,547,409.94",
-      remainingAmount: "¥-0.01",
+      remainingAmount: "-¥0.01",
       statusText: "已超过 0.01 元"
     });
   });

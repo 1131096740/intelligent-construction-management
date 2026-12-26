@@ -12,7 +12,7 @@ import JgPageHeader from "../../components/JgPageHeader.vue";
 import JgLedgerTable from "../../components/JgLedgerTable.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import { formatBeijingDateTime } from "../../lib/date-display";
-import { centsTextToYuanText } from "../../lib/money";
+import { formatCentsDisplay } from "../../lib/money";
 import { useUrlQuerySync } from "../../lib/url-query-sync";
 import {
   fetchGlobalInvoiceCapabilities,
@@ -156,7 +156,7 @@ const invoiceRows = computed<GlobalInvoiceTableRow[]>(() =>
       issueDate: invoice.issueDate,
       directionLabel: invoiceDirectionLabel(invoice.direction),
       totalAmountCents: invoice.totalAmountCents,
-      amountText: `¥${centsTextToYuanText(invoice.totalAmountCents)}`,
+      amountText: formatCentsDisplay(invoice.totalAmountCents),
       statusLabel: invoiceStatusLabel(invoice.status),
       allocationCountNumber: invoice.allocations.length,
       allocationCount: `${invoice.allocations.length} 笔`
@@ -185,7 +185,7 @@ const impactRows = computed<GlobalInvoiceImpactTableRow[]>(() =>
         impact.invalidatedInvoice?.invoiceCode ||
         "未显示编号",
       invalidatedAmountCents: impact.invalidatedAmountCents,
-      invalidatedAmountText: `¥${centsTextToYuanText(impact.invalidatedAmountCents)}`,
+      invalidatedAmountText: formatCentsDisplay(impact.invalidatedAmountCents),
       reasonLabel: impactReasonLabel(impact.reasonCode),
       resolutionStatus: impact.resolution ? "已解决" : "待修复",
       createdAt: impact.createdAt
