@@ -8,6 +8,7 @@ import {
   RECEIPT_PDF_BUSINESS_TYPE,
   RECEIPT_PDF_TEMPLATE_KEY,
   SpotProcurementReceiptPdfService,
+  buildSpotProcurementReceiptHtml,
   renderSpotProcurementReceiptPdf,
   type ReceiptPdfRenderInput,
   type ReceiptPdfSnapshot
@@ -735,6 +736,33 @@ describe("SpotProcurementReceiptPdfService", () => {
     expect(extracted).toContain("物资主管丙");
     expect(extracted).toContain("材料/卸货现场照片（1/2）");
     expect(extracted).toContain("乙方送货单（2/2）");
+
+    // Every page including photo evidence pages must carry procurement code header & page numbers
+    const totalPages = pdf.getPageCount();
+    const items = pdfPublicTextItems(buffer);
+    for (let p = 1; p <= totalPages; p += 1) {
+      const pageCompact = items
+        .filter((item) => item.page === p)
+        .map((item) => item.text)
+        .join("")
+        .replace(/\s+/gu, "");
+      expect(pageCompact).toContain("采购单号：LXCG-2026-001");
+      expect(pageCompact).toContain(`第${p}页/共${totalPages}页`);
+    }
+  });
+
+  it("明细表升级至 8.5pt、取消僵硬 34pt 行高并采用 V3 右对齐 tabular-nums 样式", () => {
+    const html = buildSpotProcurementReceiptHtml(renderInput(), []);
+    expect(html).toContain("font-size: 8.5pt;");
+    expect(html).not.toContain("font-size: 7pt;");
+    expect(html).not.toContain("height: 34pt;");
+    expect(html).toContain("border-collapse: separate");
+    expect(html).toContain("tabular-nums lining-nums");
+    expect(html).toContain("line-break: strict");
+    expect(html).toContain('<th class="v-align-right">审批数量</th>');
+    expect(html).toContain('<th class="v-align-right">实际成本</th>');
+    expect(html).toContain("¥72.00");
+    expect(html).not.toContain("￥");
   });
 
   it("损坏的证据图片不会静默降级，必须拒绝生成历史收货单 PDF", async () => {

@@ -3,6 +3,7 @@ import { renderExpenseClaimApprovalForm } from "../expense-claim/expense-claim-a
 import { sharedChromiumPool, type SharedChromiumContext } from "../pdf/shared-chromium.service";
 import { renderSpotProcurementApprovalForm } from "../spot-procurement/spot-procurement-form-renderer";
 import {
+  buildApprovalA4FooterTemplate,
   buildApprovalFormV3Html,
   closeApprovalPdfBrowser,
   renderApprovalFormV3Pdf
@@ -380,6 +381,172 @@ describe("Approval PDF V3.1 formal凭证版式、A4/A5纸张约束与零英文�
       expect(sourceHanSerifIdx).toBeLessThan(notoSansIdx);
       expect(simSunIdx).toBeLessThan(notoSansIdx);
       expect(fontList[fontList.length - 1]).toBe("serif");
+    }
+  });
+
+  it("uses separate-border cell frames, tabular-nums on .cell-money, line-break: strict, Latin-first font stack, and 14mm A4 bottom margin", () => {
+    const a4Html = buildApprovalFormV3Html({
+      paper: "A4_PORTRAIT",
+      title: "合同审批单",
+      code: "HT-2026-CSS-01",
+      infoFields: [{ label: "合同金额", value: "1,000,000.00 元", emphasis: "money" }],
+      approvals: []
+    });
+    expect(a4Html).toContain("margin: 12mm 13mm 14mm 13mm;");
+    expect(a4Html).toContain("border-collapse: separate;");
+    expect(a4Html).not.toContain("border-collapse: collapse;");
+    expect(a4Html).toContain("line-break: strict;");
+    expect(a4Html).toContain('"JG PDF Inter"');
+    expect(a4Html).toMatch(/\.cell-money\s*\{[^}]*font-variant-numeric:\s*tabular-nums lining-nums;/u);
+    expect(a4Html).toMatch(/\.cell-money\s*\{[^}]*font-feature-settings:\s*"tnum" 1,\s*"lnum" 1;/u);
+
+    const a5Html = buildApprovalFormV3Html({
+      paper: "A5_LANDSCAPE",
+      title: "费用报销审批单",
+      code: "BX-2026-CSS-01",
+      infoFields: [{ label: "申请金额", value: "1,200.00 元", emphasis: "money" }],
+      approvals: []
+    });
+    expect(a5Html).toContain("margin: 6mm 9mm;");
+    expect(a5Html).toContain("border-collapse: separate;");
+    expect(a5Html).not.toContain("border-collapse: collapse;");
+
+    const footerTpl = buildApprovalA4FooterTemplate();
+    expect(footerTpl).toContain("font-size:7.5pt");
+    expect(footerTpl).toContain("Noto Sans SC");
+    expect(footerTpl).toContain("pageNumber");
+    expect(footerTpl).toContain("totalPages");
+  });
+
+  it("enables displayHeaderFooter pagination on A4 multi-page Project Fund Plan (zero balances, watermark intact) and strictly disables footer on A5", async () => {
+    const fundPlanDoc = buildV3DocumentFromRenderInput({
+      businessType: "project_fund_plan",
+      title: "项目资金计划审批单",
+      companyName: "",
+      businessCode: "ZJJH-20261226-009",
+      applicantName: "李经办",
+      summary: [],
+      nodes: [{ name: "董事长/总经理", mode: "any", roleKeys: ["chairman", "general_manager"] }],
+      logs: [
+        {
+          approvedRoleKey: "chairman",
+          name: "王董事长",
+          position: "董事长",
+          signedAt: "2026-12-26 11:00",
+          comment: "同意按计划执行",
+          relationship: "",
+          signature: PNG_1X1
+        }
+      ],
+      projectFundPlan: {
+        projectName: "锦江新城二期项目",
+        planTitle: "锦江新城二期 第52周资金计划",
+        periodLabel: "按周",
+        periodRange: "2026-12-21 ~ 2026-12-27",
+        remark: "岁末材料与劳务结算款",
+        hideAffiliateSection: false,
+        accountSubtotals: [
+          { accountName: "建工一公司", itemCount: 22, plannedAmountText: "2,200,000.00 元" }
+        ],
+        ourCompanyTotalText: "2,200,000.00 元",
+        ourCompanyTotalCents: 220_000_000n,
+        ourCompanyItems: Array.from({ length: 22 }, (_, idx) => ({
+          lineNo: idx + 1,
+          contractName: `主体施工分包及大宗材料供应合同第 ${idx + 1} 标段`,
+          payeeName: `成都示范建材供应链有限公司第 ${idx + 1} 分部`,
+          sourceTypeLabel: "已签结算付款",
+          plannedPayerAccountName: "建工一公司",
+          requestedAmountText: "100,000.00 元",
+          paymentMatterOrRemark: `第 ${idx + 1} 期进度款与主体钢材混凝土结算款项`
+        })),
+        affiliateTotalText: "300,000.00 元",
+        affiliateTotalCents: 30_000_000n,
+        affiliateItems: Array.from({ length: 6 }, (_, idx) => ({
+          lineNo: 23 + idx,
+          contractName: `表外周转材料租赁合同 ${idx + 1}`,
+          payeeName: `宏达设备租赁公司 ${idx + 1}`,
+          sourceTypeLabel: "施工企业直接付款",
+          plannedPayerAccountName: null,
+          requestedAmountText: "50,000.00 元",
+          paymentMatterOrRemark: "月度租赁费用"
+        }))
+      }
+    });
+    fundPlanDoc.watermarkLines = ["内部受控审批单", "ZJJH-20261226-009"];
+
+    const a4Buf = await renderApprovalFormV3Pdf(fundPlanDoc);
+    const a4Pdf = await PDFDocument.load(a4Buf);
+    const totalPages = a4Pdf.getPageCount();
+    expect(totalPages).toBeGreaterThanOrEqual(2);
+    for (const page of a4Pdf.getPages()) {
+      expect(page.getWidth()).toBeCloseTo(595.28, 0);
+      expect(page.getHeight()).toBeCloseTo(841.89, 0);
+    }
+
+    const items = pdfPublicTextItems(a4Buf);
+    for (let p = 1; p <= totalPages; p += 1) {
+      const pageCompact = items
+        .filter((i) => i.page === p)
+        .map((i) => i.text)
+        .join("")
+        .replace(/\s+/gu, "");
+      expect(pageCompact).toContain(`第${p}页/共${totalPages}页`);
+    }
+
+    const fullText = extractText(a4Buf);
+    expect(fullText).toContain("签名");
+    expect(fullText).not.toContain("电子签名");
+    expect(fullText).not.toContain("当前可用余额");
+    expect(fullText).not.toContain("综合净剩余");
+    expect(fullText).not.toContain("施工企业留存资金");
+    expect(fullText).toContain("内部受控审批单");
+    expect(fullText).toContain("2,200,000.00 元");
+    expect(detectUnexpectedEnglishTokens(fullText)).toEqual([]);
+
+    // Verify displayHeaderFooter toggle via spy for A4 vs A5
+    const basePdf = await PDFDocument.create();
+    basePdf.addPage([595.28, 419.53]);
+    const baseBytes = Buffer.from(await basePdf.save());
+    const pdfMock = jest.fn().mockResolvedValue(baseBytes);
+    const withContextSpy = jest
+      .spyOn(sharedChromiumPool, "withContext")
+      .mockImplementation(async (run) =>
+        run({
+          newPage: jest.fn().mockResolvedValue({
+            route: jest.fn().mockResolvedValue(undefined),
+            setContent: jest.fn().mockResolvedValue(undefined),
+            pdf: pdfMock,
+            close: jest.fn().mockResolvedValue(undefined)
+          })
+        } as unknown as SharedChromiumContext)
+      );
+    try {
+      await renderApprovalFormV3Pdf({
+        paper: "A5_LANDSCAPE",
+        title: "用章审批单",
+        code: "YZ-2026-001",
+        infoFields: [{ label: "用章事由", value: "合同盖章" }],
+        approvals: []
+      });
+      expect(pdfMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ displayHeaderFooter: false })
+      );
+
+      await renderApprovalFormV3Pdf({
+        paper: "A4_PORTRAIT",
+        title: "合同审批单",
+        code: "HT-2026-001",
+        infoFields: [{ label: "合同名称", value: "测试合同" }],
+        approvals: []
+      });
+      expect(pdfMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          displayHeaderFooter: true,
+          margin: { top: "12mm", right: "13mm", bottom: "14mm", left: "13mm" }
+        })
+      );
+    } finally {
+      withContextSpy.mockRestore();
     }
   });
 

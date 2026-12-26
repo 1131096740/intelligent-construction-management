@@ -9,19 +9,43 @@ import {
   DEFAULT_CHROMIUM_RENDER_TIMEOUT_MS,
   resolveChromiumRenderTimeoutMs,
   sharedChromiumPool,
+  type SharedChromiumPdfMargin,
   type SharedChromiumPool
 } from "./shared-chromium.service";
 
 const sharp = sharpModule as unknown as typeof import("sharp").default;
-const FONT_PATH = resolve(__dirname, "../../assets/fonts/NotoSansSC-Regular.otf");
+const FONTS_DIR = resolve(__dirname, "../../assets/fonts");
+const FONT_PATH = resolve(FONTS_DIR, "NotoSansSC-Regular.otf");
+const INTER_LATIN_VAR_FONT_PATH = resolve(FONTS_DIR, "inter-latin-digits-var.woff2");
+const JG_SERIF_REGULAR_FONT_PATH = resolve(FONTS_DIR, "jg-serif-latin-regular.woff2");
+const JG_SERIF_BOLD_FONT_PATH = resolve(FONTS_DIR, "jg-serif-latin-bold.woff2");
+
+/**
+ * 精准拉丁/数字/财务工程符号码位范围：
+ * 覆盖基础拉丁、数字、半角 ¥(U+00A5)、°±²³×÷、短破折号 –、‰、→、数学减号 −、≈、≠、≤≥；
+ * 严禁覆盖汉字、中文标点、全角 ￥(U+FFE5)、全角破折号 —(U+2014) 与省略号 …(U+2026)。
+ */
+export const PDF_LATIN_UNICODE_RANGE =
+  "U+0020-007E, U+00A0, U+00A5, U+00B0-00B3, U+00D7, U+00F7, U+2013, U+2030, U+2192, U+2212, U+2248, U+2260, U+2264-2265";
 
 export const DEFAULT_CJK_FONT_STACK =
-  '"Noto Sans SC", "Noto Sans CJK SC", "Heiti SC", "STHeiti", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "WenQuanYi Zen Hei", "WenQuanYi Micro Hei", "Jiangkong Chinese", sans-serif';
+  '"JG PDF Inter", "Inter", "Noto Sans SC", "Noto Sans CJK SC", "Heiti SC", "STHeiti", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "WenQuanYi Zen Hei", "WenQuanYi Micro Hei", "Jiangkong Chinese", sans-serif';
+
+export const DEFAULT_SERIF_TITLE_FONT_STACK =
+  '"Liberation Serif", "JG PDF Serif", "Songti SC", "STSong", "Noto Serif CJK SC", "Source Han Serif SC", "SimSun", "Noto Sans SC", "Jiangkong Chinese", serif';
+
+/**
+ * Chromium `headerTemplate` / `footerTemplate` 运行于独立隔离帧，不继承主文档 `@font-face`，
+ * 因此必须显式使用宿主机/操作系统可用字体栈。
+ */
+export const PDF_FOOTER_SYSTEM_FONT_STACK =
+  "'Inter', 'Noto Sans SC', 'Noto Sans CJK SC', 'PingFang SC', 'Microsoft YaHei', sans-serif";
 
 export const OFFLINE_PDF_CSP_META =
   '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; font-src data:; img-src data:; style-src \'unsafe-inline\'; base-uri \'none\'; form-action \'none\'" />';
 
-let sharedInlineFontFaceCss: Promise<string> | undefined;
+let sharedBundledLatinFontFaceCss: Promise<string> | undefined;
+const sharedInlineCjkFontFaceCssByFamily = new Map<string, Promise<string>>();
 
 export function escapeHtml(value: string | number | null | undefined): string {
   return String(value ?? "")
@@ -37,19 +61,61 @@ export function formatMultilineHtml(value: string | number | null | undefined): 
 }
 
 /**
- * 默认依赖 OS / fontconfig 磁盘映射的 Noto Sans SC（避免每次渲染向 HTML 注入 10.6 MB Base64）；
- * 仅在显式开启 PDF_INLINE_FONT_FALLBACK=true 时回退为内联 @font-face。
+ * 读取并进程级缓存内置的轻量开源西文/数字 WOFF2 字体（合计 ~65 KB），
+ * 以 `data:font/woff2;base64,...` 内联 `@font-face` + 精准 `unicode-range` 供全断网 Chromium（macOS 与 Linux 一致）渲染，
+ * 严不拦截汉字及中文标点。
  */
-export async function getOptionalInlineFontFaceCss(): Promise<string> {
+export async function getBundledPdfLatinFontFaceCss(): Promise<string> {
+  sharedBundledLatinFontFaceCss ??= Promise.all([
+    readFile(INTER_LATIN_VAR_FONT_PATH).catch(() => null),
+    readFile(JG_SERIF_REGULAR_FONT_PATH).catch(() => null),
+    readFile(JG_SERIF_BOLD_FONT_PATH).catch(() => null)
+  ]).then(([interBuf, serifRegBuf, serifBoldBuf]) => {
+    const rules: string[] = [];
+    if (interBuf) {
+      rules.push(
+        `@font-face { font-family: "JG PDF Inter"; src: url(data:font/woff2;base64,${interBuf.toString("base64")}) format("woff2"); font-weight: 400 700; font-style: normal; font-display: block; unicode-range: ${PDF_LATIN_UNICODE_RANGE}; }`
+      );
+    }
+    if (serifRegBuf) {
+      rules.push(
+        `@font-face { font-family: "JG PDF Serif"; src: url(data:font/woff2;base64,${serifRegBuf.toString("base64")}) format("woff2"); font-weight: 400; font-style: normal; font-display: block; unicode-range: ${PDF_LATIN_UNICODE_RANGE}; }`
+      );
+    }
+    if (serifBoldBuf) {
+      rules.push(
+        `@font-face { font-family: "JG PDF Serif"; src: url(data:font/woff2;base64,${serifBoldBuf.toString("base64")}) format("woff2"); font-weight: 700; font-style: normal; font-display: block; unicode-range: ${PDF_LATIN_UNICODE_RANGE}; }`
+      );
+    }
+    return rules.join("\n");
+  });
+  return sharedBundledLatinFontFaceCss;
+}
+
+/**
+ * 默认返回进程级缓存的轻量西文/数字 WOFF2 `@font-face`（~65 KB 源文件，中文仍走 OS / fontconfig 磁盘映射，
+ * 避免每次渲染向 HTML 注入 10.6 MB 中文字体 Base64）；
+ * 仅在显式开启 PDF_INLINE_FONT_FALLBACK=true 时额外拼接内联中文字体 `@font-face`。
+ */
+export async function getOptionalInlineFontFaceCss(options?: {
+  cjkFontFamily?: string;
+}): Promise<string> {
+  const latinCss = await getBundledPdfLatinFontFaceCss();
   if (process.env.PDF_INLINE_FONT_FALLBACK !== "true") {
-    return "";
+    return latinCss;
   }
-  sharedInlineFontFaceCss ??= readFile(FONT_PATH).then(
-    (font) =>
-      `@font-face { font-family: "Jiangkong Chinese"; src: url(data:font/otf;base64,${font.toString("base64")}) format("opentype"); font-weight: 100 900; font-style: normal; font-display: block; }`,
-    () => ""
-  );
-  return sharedInlineFontFaceCss;
+  const family = options?.cjkFontFamily?.trim() || "Jiangkong Chinese";
+  let cjkPromise = sharedInlineCjkFontFaceCssByFamily.get(family);
+  if (!cjkPromise) {
+    cjkPromise = readFile(FONT_PATH).then(
+      (font) =>
+        `@font-face { font-family: "${family}"; src: url(data:font/otf;base64,${font.toString("base64")}) format("opentype"); font-weight: 100 900; font-style: normal; font-display: block; }`,
+      () => ""
+    );
+    sharedInlineCjkFontFaceCssByFamily.set(family, cjkPromise);
+  }
+  const cjkCss = await cjkPromise;
+  return [latinCss, cjkCss].filter(Boolean).join("\n");
 }
 
 export function detectRasterImageMime(buffer: Buffer): "image/png" | "image/jpeg" | "image/webp" | null {
@@ -122,6 +188,10 @@ export interface RenderOfflineHtmlToPdfOptions {
   failureMessage?: string;
   scale?: number;
   fitSinglePage?: boolean;
+  displayHeaderFooter?: boolean;
+  headerTemplate?: string;
+  footerTemplate?: string;
+  margin?: SharedChromiumPdfMargin;
   pageSize?: { width: number; height: number };
   normalizeBoxes?: boolean;
   normalizeCmaps?: boolean;
@@ -168,7 +238,17 @@ export async function renderOfflineHtmlToPdf(
               page.pdf({
                 preferCSSPageSize: true,
                 printBackground: true,
-                ...(scale !== undefined ? { scale } : {})
+                ...(scale !== undefined ? { scale } : {}),
+                ...(options.displayHeaderFooter !== undefined
+                  ? { displayHeaderFooter: options.displayHeaderFooter }
+                  : {}),
+                ...(options.headerTemplate !== undefined
+                  ? { headerTemplate: options.headerTemplate }
+                  : {}),
+                ...(options.footerTemplate !== undefined
+                  ? { footerTemplate: options.footerTemplate }
+                  : {}),
+                ...(options.margin !== undefined ? { margin: options.margin } : {})
               }),
               new Promise<never>((_resolve, reject) => {
                 pdfTimeout = setTimeout(() => reject(new Error(timeoutMessage)), pdfPrintTimeoutMs);

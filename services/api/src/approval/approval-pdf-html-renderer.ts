@@ -1,7 +1,10 @@
 import { BadRequestException, ServiceUnavailableException } from "@nestjs/common";
-import { readFile } from "node:fs/promises";
-import { resolve } from "node:path";
 import { PDFDocument } from "pdf-lib";
+import {
+  DEFAULT_CJK_FONT_STACK,
+  DEFAULT_SERIF_TITLE_FONT_STACK,
+  getOptionalInlineFontFaceCss
+} from "../pdf/html-to-pdf";
 import { normalizePdfToUnicodeCmaps } from "../pdf/pdf-cjk-cmap";
 import {
   DEFAULT_CHROMIUM_PDF_PRINT_TIMEOUT_MS,
@@ -9,9 +12,9 @@ import {
   resolveChromiumRenderTimeoutMs,
   sharedChromiumPool
 } from "../pdf/shared-chromium.service";
+import { buildPdfPageNumberFooterTemplate } from "../pdf/voucher-pdf-styles";
 import { sanitizeApprovalPdfValue } from "./approval-pdf-labels";
 
-const FONT_PATH = resolve(__dirname, "../../assets/fonts/NotoSansSC-Regular.otf");
 const PDF_EPOCH = new Date("2000-01-01T00:00:00.000Z");
 
 export type ApprovalPdfPaper = "A4_PORTRAIT" | "A5_LANDSCAPE";
@@ -181,7 +184,7 @@ function buildInfoRowsHtml(
   }
 
   return `
-    <table class="doc-table info-table">
+    <table class="doc-table no-thead info-table">
       <colgroup>
         <col style="width:14%" /><col style="width:36%" />
         <col style="width:14%" /><col style="width:36%" />
@@ -202,17 +205,17 @@ function buildSummaryTableHtml(table: ApprovalPdfSummaryTable | undefined, isA5:
     const totalRowSpan = table.rows.length + 1;
     const headerCells = table.columns.map((col) => `<th style="padding:${headPad}">${escapeHtml(col.header)}</th>`).join("");
     const dataRows = table.rows.map((row) =>
-      `<tr>${row.map((cell, idx) => {
+      `<tr class="rowspan-continuation">${row.map((cell, idx) => {
         const align = table.columns[idx]?.align ?? "center";
         return `<td class="num" style="padding:${cellPad};text-align:${align}">${formatMultiline(sanitizeApprovalPdfValue(cell))}</td>`;
       }).join("")}</tr>`
     ).join("");
     return `
-      <table class="doc-table summary-table">
+      <table class="doc-table no-thead summary-table">
         <colgroup>${colgroup}</colgroup>
         <tbody>
           <tr>
-            <td rowspan="${totalRowSpan}" class="cell-label" style="padding:${cellPad}">${formatMultiline(table.sideLabel)}</td>
+            <td rowspan="${totalRowSpan}" class="cell-label cell-rowspan-full" style="padding:${cellPad}">${formatMultiline(table.sideLabel)}</td>
             ${headerCells}
           </tr>
           ${dataRows}
@@ -329,7 +332,7 @@ function buildAttachmentsHtml(attachments: readonly string[] | undefined, isA5: 
     .map((name, idx) => `${idx + 1}. ${sanitizeApprovalPdfValue(name, "附件")}`)
     .join(isA5 ? "；" : "\n");
   return `
-    <table class="doc-table attach-table">
+    <table class="doc-table no-thead attach-table">
       <colgroup>
         <col style="width:14%" />
         <col style="width:86%" />
@@ -376,7 +379,7 @@ export function buildApprovalFormV3Html(doc: ApprovalPdfV3Document, fontFaceCss 
 
   const pageCss = isA5
     ? "@page { size: 595.28pt 419.53pt; margin: 6mm 9mm; }"
-    : "@page { size: 595.28pt 841.89pt; margin: 12mm 13mm; }";
+    : "@page { size: 595.28pt 841.89pt; margin: 12mm 13mm 14mm 13mm; }";
 
   const baseFont = isA5
     ? density === "ultra"
@@ -419,17 +422,22 @@ export function buildApprovalFormV3Html(doc: ApprovalPdfV3Document, fontFaceCss 
     * { box-sizing: border-box; }
     html, body { margin: 0; padding: 0; background: #ffffff; color: #0f172a; }
     body {
-      font-family: "Noto Sans SC", "Noto Sans CJK SC", "Heiti SC", "STHeiti", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "WenQuanYi Zen Hei", "WenQuanYi Micro Hei", "Approval Chinese", sans-serif;
+      font-family: ${DEFAULT_CJK_FONT_STACK};
       font-size: ${baseFont};
       line-height: 1.42;
+      line-break: strict;
       font-synthesis: weight style;
       -webkit-print-color-adjust: exact;
       print-color-adjust: exact;
     }
+    p, dd, li { orphans: 3; widows: 3; }
     .sheet { position: relative; width: 100%; }
-    .num { font-variant-numeric: tabular-nums; }
+    .num {
+      font-variant-numeric: tabular-nums lining-nums;
+      font-feature-settings: "tnum" 1, "lnum" 1;
+    }
     .doc-title {
-      font-family: "Liberation Serif", "Songti SC", "STSong", "Noto Serif CJK SC", "Source Han Serif SC", "SimSun", "Noto Sans SC", "Approval Chinese", serif;
+      font-family: ${DEFAULT_SERIF_TITLE_FONT_STACK};
       font-size: ${titleFont};
       font-weight: 700;
       letter-spacing: 0.06em;
@@ -466,25 +474,69 @@ export function buildApprovalFormV3Html(doc: ApprovalPdfV3Document, fontFaceCss 
       border: 1.5px double #92400e; color: #92400e; background: rgba(251, 191, 36, 0.06);
       padding: 1.5px 7px; font-size: 8.5pt; font-weight: 700; letter-spacing: 0.06em; line-height: 1.2; white-space: nowrap;
     }
-    .unified-form { border: 1.5px solid #111827; width: 100%; }
-    .doc-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
-    .doc-table + .doc-table { border-top: 1.25px solid #1f2937; }
+    /*
+     * 单元格级四边外框绘制法（border-collapse: separate + 容器无外框）：
+     * 彻底消除 A4 多页审批单跨页断框、左右竖线毛刺与右边界裁切；
+     * 重复表头 thead 每页顶部自带完整 1.5px 封口黑线。
+     */
+    .unified-form { width: 100%; }
+    .doc-table {
+      width: 100%;
+      border-collapse: separate;
+      border-spacing: 0;
+      table-layout: fixed;
+      border: none;
+    }
+    .unified-form > .doc-table + .doc-table,
+    .unified-form > .doc-table + .table-section-title {
+      margin-top: ${isA5 ? "-1.5px" : "5px"};
+    }
+    .table-section-title + .doc-table {
+      margin-top: 0;
+    }
     .doc-table th, .doc-table td {
-      border-right: 0.75px solid #64748b;
-      border-bottom: 0.75px solid #64748b;
+      border-right: 0.75px solid #475569;
+      border-bottom: 0.75px solid #475569;
       vertical-align: middle;
       word-break: break-word;
       overflow-wrap: anywhere;
     }
-    .doc-table tr > :last-child { border-right: none; }
-    .doc-table tbody tr:last-child td { border-bottom: none; }
+    .doc-table tr:not(.rowspan-continuation) > :first-child {
+      border-left: 1.5px solid #111827;
+    }
+    .doc-table tr > :last-child {
+      border-right: 1.5px solid #111827;
+    }
+    .doc-table thead th {
+      border-top: 1.5px solid #111827;
+      border-bottom: 1px solid #334155;
+    }
+    .doc-table.no-thead tbody tr:first-child > th,
+    .doc-table.no-thead tbody tr:first-child > td {
+      border-top: 1.5px solid #111827;
+    }
+    .doc-table tbody tr:last-child > th,
+    .doc-table tbody tr:last-child > td,
+    .doc-table .cell-rowspan-full {
+      border-bottom: 1.5px solid #111827;
+    }
     .doc-table th {
       background: #f1f5f9; color: #1e293b; font-weight: 600; text-align: center;
-      border-bottom: 0.9px solid #475569; font-size: ${isA5 ? "8.5pt" : "9.5pt"};
+      font-size: ${isA5 ? "8.5pt" : "9.5pt"};
     }
     .cell-label { background: #f8fafc; color: #334155; font-weight: 500; text-align: center; }
     .cell-strong { font-weight: 600; color: #0f172a; }
-    .cell-money { font-weight: 700; color: #020617; font-size: ${isA5 ? "10.5pt" : "12pt"}; }
+    .cell-money {
+      font-weight: 700;
+      color: #020617;
+      font-size: ${isA5 ? "10.5pt" : "12pt"};
+      font-variant-numeric: tabular-nums lining-nums;
+      font-feature-settings: "tnum" 1, "lnum" 1;
+    }
+    .summary-table .cell-money {
+      font-size: ${isA5 ? "9.5pt" : "10pt"};
+      white-space: nowrap;
+    }
     .money-row td:not(.cell-label) { background: #fcfcfd; }
     .sig-table thead, .summary-table thead { display: table-header-group; }
     .summary-table tbody tr { break-inside: avoid; page-break-inside: avoid; }
@@ -492,7 +544,10 @@ export function buildApprovalFormV3Html(doc: ApprovalPdfV3Document, fontFaceCss 
       background: #e2e8f0; color: #0f172a; font-weight: 700;
       font-size: ${isA5 ? "8.5pt" : "9.5pt"};
       padding: ${isA5 ? "3px 6px" : "5px 10px"};
-      border-top: 1.25px solid #1f2937; border-bottom: 0.75px solid #475569;
+      border-top: 1.5px solid #111827;
+      border-left: 1.5px solid #111827;
+      border-right: 1.5px solid #111827;
+      border-bottom: none;
       break-after: avoid; page-break-after: avoid;
     }
     .sig-row { break-inside: avoid; page-break-inside: avoid; height: ${sigMinHeight}; }
@@ -541,29 +596,26 @@ export function buildApprovalFormV3Html(doc: ApprovalPdfV3Document, fontFaceCss 
 </html>`;
 }
 
-let sharedFontFace: Promise<string> | undefined;
+/**
+ * 构建 A4 竖向审批单独立帧页脚模板（`第 X 页 / 共 Y 页`，`7.5pt`）。
+ * Chromium `footerTemplate` 运行于独立隔离帧，不继承主文档 `@font-face`，显式声明系统字体栈。
+ */
+export function buildApprovalA4FooterTemplate(): string {
+  return buildPdfPageNumberFooterTemplate({ fontSize: "7.5pt", paddingX: "13mm" });
+}
 
 export async function closeApprovalPdfBrowser(): Promise<void> {
   await sharedChromiumPool.close();
 }
 
 async function getFontFaceCss(): Promise<string> {
-  // Rely on OS / fontconfig Noto Sans SC by default (eliminating 10.6 MB Base64 HTML injection per render).
-  if (process.env.PDF_INLINE_FONT_FALLBACK !== "true") {
-    return "";
-  }
-  sharedFontFace ??= readFile(FONT_PATH).then(
-    (font) =>
-      `@font-face { font-family: "Approval Chinese"; src: url(data:font/otf;base64,${font.toString("base64")}) format("opentype"); font-weight: 100 900; font-style: normal; font-display: block; }`,
-    () => ""
-  );
-  return sharedFontFace;
+  return getOptionalInlineFontFaceCss({ cjkFontFamily: "Jiangkong Chinese" });
 }
 
 /**
  * 渲染新版 V3.1 正式凭证级审批单 PDF：
- * - A4 竖向：合同审批单、项目付款审批表；
- * - A5 横向：其余全部审批单，且自动严控为单页（A5 绝不溢出到第 2 页）。
+ * - A4 竖向：合同审批单、项目付款审批表、多页《项目资金计划审批单》（底边距 14mm，带页码且跨页不断框）；
+ * - A5 横向：其余全部审批单，严守 `displayHeaderFooter: false` 且自动严控为单页（A5 绝不溢出到第 2 页）。
  */
 export async function renderApprovalFormV3Pdf(doc: ApprovalPdfV3Document): Promise<Buffer> {
   return renderQueuedV3Pdf(doc);
@@ -572,6 +624,7 @@ export async function renderApprovalFormV3Pdf(doc: ApprovalPdfV3Document): Promi
 async function renderQueuedV3Pdf(doc: ApprovalPdfV3Document): Promise<Buffer> {
   const fontFace = await getFontFaceCss();
   const html = buildApprovalFormV3Html(doc, fontFace);
+  const isA4 = doc.paper === "A4_PORTRAIT";
   const setContentTimeoutMs = resolveChromiumRenderTimeoutMs(
     process.env.PDF_CHROMIUM_RENDER_TIMEOUT_MS,
     DEFAULT_CHROMIUM_RENDER_TIMEOUT_MS
@@ -592,7 +645,24 @@ async function renderQueuedV3Pdf(doc: ApprovalPdfV3Document): Promise<Buffer> {
 
           const renderWithScale = async (scale: number) => {
             const bytes = await Promise.race([
-              page.pdf({ preferCSSPageSize: true, printBackground: true, scale }),
+              page.pdf(
+                isA4
+                  ? {
+                      preferCSSPageSize: true,
+                      printBackground: true,
+                      scale,
+                      displayHeaderFooter: true,
+                      headerTemplate: "<span></span>",
+                      footerTemplate: buildApprovalA4FooterTemplate(),
+                      margin: { top: "12mm", right: "13mm", bottom: "14mm", left: "13mm" }
+                    }
+                  : {
+                      preferCSSPageSize: true,
+                      printBackground: true,
+                      scale,
+                      displayHeaderFooter: false
+                    }
+              ),
               new Promise<never>((_resolve, reject) => {
                 pdfTimeout = setTimeout(() => reject(new Error("审批单 PDF 生成超时")), pdfPrintTimeoutMs);
                 pdfTimeout.unref?.();

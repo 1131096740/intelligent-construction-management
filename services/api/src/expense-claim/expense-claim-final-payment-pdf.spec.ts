@@ -1,7 +1,10 @@
 import { PDFDocument } from "pdf-lib";
 import { pdfPublicTextItems } from "../approval/approval-pdf-text.test-support";
 import { sharedChromiumPool } from "../pdf/shared-chromium.service";
-import { renderExpenseClaimFinalPaymentPdf } from "./expense-claim-final-payment-pdf";
+import {
+  buildExpenseClaimFinalPaymentHtml,
+  renderExpenseClaimFinalPaymentPdf
+} from "./expense-claim-final-payment-pdf";
 
 function extractPdfText(buffer: Buffer): string {
   return pdfPublicTextItems(buffer)
@@ -153,5 +156,47 @@ describe("renderExpenseClaimFinalPaymentPdf", () => {
     expect(compact).toContain("建工<智管>&公司");
     expect(compact).toContain("材料垫付<含税>&运输");
     expect(compact).toContain("付款主体8");
+    expect(compact).toContain("¥600.00");
+    expect(compact).not.toContain("￥");
+    expect(compact).not.toContain("第1页/共");
+  });
+
+  it("uses V3 single colgroup/colspan table, half-width ¥, tabular-nums right-aligned amounts, and no -0.6pt table stitch hack", () => {
+    const html = buildExpenseClaimFinalPaymentHtml({
+      claimType: "incidental_expense",
+      code: "LXFY-20261226-001",
+      companyName: "四川建工有限公司",
+      paymentSubjectName: "四川建工有限公司",
+      projectName: "锦江项目",
+      applicantName: "陈工",
+      reason: "临时零星材料搬运费",
+      requestedAmountCents: 350_000n,
+      loanOffsetAmountCents: 50_000n,
+      companyPayableAmountCents: 300_000n,
+      paidAmountCents: 300_000n,
+      payments: [
+        {
+          paidAt: new Date("2026-12-26T00:00:00.000Z"),
+          paymentMethod: "bank_transfer",
+          amountCents: 300_000n,
+          note: "一次付清",
+          paymentBatch: { code: "PL-001", claimCount: 2, totalAmountCents: 500_000n }
+        }
+      ]
+    });
+
+    expect(html).not.toContain("-0.6pt");
+    expect(html).not.toContain("grid-table");
+    expect(html).not.toContain("￥");
+    expect(html).toContain('class="v-table no-thead info-table"');
+    expect(html).toContain('colspan="5"');
+    expect(html).toContain('colspan="3"');
+    expect(html).toContain('class="v-amount v-num"');
+    expect(html).toContain("tabular-nums lining-nums");
+    expect(html).toContain("border-collapse: separate");
+    expect(html).toContain("¥3,500.00");
+    expect(html).toContain("¥3,000.00");
+    expect(html).toContain("¥5,000.00");
+    expect(html).toContain("line-break: strict");
   });
 });

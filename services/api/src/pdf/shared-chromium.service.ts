@@ -157,6 +157,9 @@ export async function cleanupStaleChromiumTmpDirs(
  * Generates a lightweight fontconfig overlay on Linux that includes OS system fonts
  * plus our bundled NotoSansSC-Regular.otf directory so Chromium mmaps the CJK font
  * directly from disk once at startup instead of injecting 10.6 MB of Base64 CSS per render.
+ * Note: bundled lightweight `.woff2` Latin/digit subsets in the same directory are loaded via
+ * cached `data:font/woff2;base64,...` `@font-face` rules (allowed by offline `font-src data:` CSP)
+ * so both Linux and macOS render identical Latin/digit typography with precise `unicode-range`.
  */
 async function ensureLinuxFontconfigFile(): Promise<string | null> {
   if (process.platform !== "linux") {

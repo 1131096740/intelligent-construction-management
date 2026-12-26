@@ -7,13 +7,19 @@ import { PrismaService } from "../database/prisma.service";
 import { FileService } from "../file/file.service";
 import { dbMoneyToBigInt, formatMoneyCentsAsYuan } from "../money/decimal-money";
 import {
-  DEFAULT_CJK_FONT_STACK,
   OFFLINE_PDF_CSP_META,
   escapeHtml,
   getOptionalInlineFontFaceCss,
   renderOfflineHtmlToPdf,
   validateRasterImageToDataUri
 } from "../pdf/html-to-pdf";
+import {
+  VOUCHER_PDF_TOKENS,
+  buildPdfHeaderTemplate,
+  buildPdfPageNumberFooterTemplate,
+  buildVoucherBaseCss,
+  formatVoucherCurrency
+} from "../pdf/voucher-pdf-styles";
 import {
   SPOT_PROCUREMENT_BUSINESS_TYPES,
   SPOT_PROCUREMENT_RECEIPT_MAX_PHOTO_COUNT,
@@ -919,53 +925,69 @@ export async function renderSpotProcurementReceiptPdf(
   const html = buildSpotProcurementReceiptHtml(input, photoDataUris, fontFaceCss);
   return renderOfflineHtmlToPdf(html, {
     pageSize: { width: A4_LANDSCAPE_WIDTH_PT, height: A4_LANDSCAPE_HEIGHT_PT },
+    displayHeaderFooter: true,
+    headerTemplate: buildPdfHeaderTemplate({
+      leftText: "项目零星材料历史收货单",
+      rightText: `采购单号：${input.procurementCode}（V${input.procurementVersionNo} / R${input.receiptRevisionNo}）`,
+      fontSize: "7.5pt",
+      paddingX: "11mm"
+    }),
+    footerTemplate: buildPdfPageNumberFooterTemplate({
+      fontSize: "7.5pt",
+      paddingX: "11mm"
+    }),
+    margin: { top: "13mm", right: "11mm", bottom: "13mm", left: "11mm" },
     unavailableMessage: "历史收货单 PDF 渲染服务暂未就绪，请联系管理员",
     timeoutMessage: "历史收货单 PDF 生成超时，请稍后重试",
     failureMessage: "历史收货单 PDF 生成失败，请稍后重试"
   });
 }
 
-function buildSpotProcurementReceiptHtml(
+export function buildSpotProcurementReceiptHtml(
   input: ReceiptPdfRenderInput,
   photoDataUris: readonly string[],
-  fontFaceCss: string
+  fontFaceCss = ""
 ): string {
-  const margin = 32;
-  const contentWidth = A4_LANDSCAPE_WIDTH_PT - margin * 2;
-  const contentHeight = A4_LANDSCAPE_HEIGHT_PT - margin * 2;
+  const marginVmm = 13;
+  const marginHmm = 11;
+  const marginVpt = (marginVmm * 72) / 25.4;
+  const marginHpt = (marginHmm * 72) / 25.4;
+  const contentWidth = A4_LANDSCAPE_WIDTH_PT - marginHpt * 2;
+  const contentHeight = Math.floor(A4_LANDSCAPE_HEIGHT_PT - marginVpt * 2) - 4;
   const sceneCount = input.photos.filter((photo) => photo.category === "material_scene").length;
   const deliveryCount = input.photos.filter((photo) => photo.category === "delivery_note").length;
 
   const infoTable1 = buildReceiptKeyValueTableHtml([
-    ["项目", `${input.projectName}（${input.projectCode}）`, "采购编号", input.procurementCode],
     [
-      "采购版本 / 收货修订",
-      `V${input.procurementVersionNo} / R${input.receiptRevisionNo}`,
-      "供应商",
-      input.supplierName
+      { label: "项目", value: `${input.projectName}（${input.projectCode}）`, strong: true },
+      { label: "采购编号", value: input.procurementCode, mono: true, strong: true }
     ],
-    ["采购经办人", input.handlerName, "实际提交人", input.submittedByName],
     [
-      "提交时间",
-      formatOptionalDateTime(input.submittedAt),
-      "生成时间",
-      formatDateTime(input.generatedAt)
+      { label: "采购版本 / 收货修订", value: `V${input.procurementVersionNo} / R${input.receiptRevisionNo}`, numeric: true },
+      { label: "供应商", value: input.supplierName, strong: true }
     ],
-    ["委托关系", input.delegationSummary, "收货备注", display(input.receiptNote)]
+    [
+      { label: "采购经办人", value: input.handlerName },
+      { label: "实际提交人", value: input.submittedByName }
+    ],
+    [
+      { label: "提交时间", value: formatOptionalDateTime(input.submittedAt), numeric: true },
+      { label: "生成时间", value: formatDateTime(input.generatedAt), numeric: true }
+    ],
+    [
+      { label: "委托关系", value: input.delegationSummary },
+      { label: "收货备注", value: display(input.receiptNote) }
+    ]
   ]);
 
   const infoTable2 = buildReceiptKeyValueTableHtml([
     [
-      "采购审批金额",
-      formatYuan(input.approvedAmountCents),
-      "本次采购实际成本",
-      formatYuan(input.actualCostCents)
+      { label: "采购审批金额", value: formatYuan(input.approvedAmountCents), money: true },
+      { label: "本次采购实际成本", value: formatYuan(input.actualCostCents), money: true }
     ],
     [
-      "差异金额",
-      formatYuan(input.differenceAmountCents),
-      "照片 / 送货单",
-      `${sceneCount} / ${deliveryCount}`
+      { label: "差异金额", value: formatYuan(input.differenceAmountCents), money: true },
+      { label: "照片 / 送货单", value: `${sceneCount} / ${deliveryCount}`, numeric: true }
     ]
   ]);
 
@@ -973,16 +995,12 @@ function buildSpotProcurementReceiptHtml(
 
   const reviewTable = buildReceiptKeyValueTableHtml([
     [
-      "复核结论",
-      input.review?.conclusion ?? "待复核",
-      "复核人",
-      input.review?.reviewerName ?? "—"
+      { label: "复核结论", value: input.review?.conclusion ?? "待复核", strong: true },
+      { label: "复核人", value: input.review?.reviewerName ?? "—" }
     ],
     [
-      "复核时间",
-      input.review ? formatDateTime(input.review.reviewedAt) : "—",
-      "复核意见",
-      display(input.review?.comment)
+      { label: "复核时间", value: input.review ? formatDateTime(input.review.reviewedAt) : "—", numeric: true },
+      { label: "复核意见", value: display(input.review?.comment) }
     ]
   ]);
 
@@ -1003,8 +1021,11 @@ function buildSpotProcurementReceiptHtml(
         .join("&nbsp;&nbsp;&nbsp;&nbsp;");
       return `
         <section class="photo-page">
-          <div class="photo-title">${escapeHtml(`${category}（${index + 1}/${input.photos.length}）`)}</div>
-          <div class="photo-caption">${captionItems}</div>
+          <div class="photo-header">
+            <div class="photo-title">${escapeHtml(`${category}（${index + 1}/${input.photos.length}）`)}</div>
+            <div class="photo-meta v-mono">采购单号：${escapeHtml(input.procurementCode)} · R${photo.receiptRevisionNo}</div>
+          </div>
+          <div class="photo-caption v-num">${captionItems}</div>
           <div class="photo-frame">
             <img class="photo-img" src="${photoDataUris[index]}" alt="" />
           </div>
@@ -1012,6 +1033,17 @@ function buildSpotProcurementReceiptHtml(
       `;
     })
     .join("");
+
+  const baseCss = buildVoucherBaseCss({
+    fontSize: "9pt",
+    lineHeight: "1.42",
+    titleFontSize: "17pt",
+    outerBorderWidth: VOUCHER_PDF_TOKENS.outerBorderWidth,
+    cellPadding: "4.5pt 6pt",
+    theadFontSize: "8.5pt",
+    labelFontSize: "8.5pt"
+  });
+  const badgeColor = statusColor(input.receiptStatus);
 
   return `<!DOCTYPE html>
 <html lang="zh-CN">
@@ -1023,154 +1055,113 @@ function buildSpotProcurementReceiptHtml(
     ${fontFaceCss}
     @page {
       size: ${A4_LANDSCAPE_WIDTH_PT}pt ${A4_LANDSCAPE_HEIGHT_PT}pt;
-      margin: ${margin}pt;
+      margin: ${marginVmm}mm ${marginHmm}mm ${marginVmm}mm ${marginHmm}mm;
     }
-    * { box-sizing: border-box; }
-    html, body {
-      margin: 0;
-      padding: 0;
-      background: #ffffff;
-      color: #000000;
-      font-family: ${DEFAULT_CJK_FONT_STACK};
-      -webkit-print-color-adjust: exact;
-      print-color-adjust: exact;
+    ${baseCss}
+    .receipt-header {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: end;
+      gap: 8px;
+      margin-bottom: 8pt;
     }
-    .doc-header {
-      position: relative;
-      text-align: center;
-      margin-bottom: 10pt;
-    }
-    .doc-title {
-      font-size: 18pt;
-      line-height: 1.3;
-      color: #000000;
-      margin: 0;
-      font-weight: 400;
-    }
-    .doc-status {
-      position: absolute;
-      top: 4pt;
-      right: 0;
-      width: 110pt;
-      text-align: right;
-      font-size: 9pt;
-      line-height: 1.3;
-      color: ${statusColor(input.receiptStatus)};
-    }
-    .kv-table {
-      width: 100%;
-      border-collapse: collapse;
-      table-layout: fixed;
-    }
-    .kv-table + .kv-table {
-      margin-top: 10pt;
-    }
-    .kv-table td {
-      border: 0.5pt solid #718096;
-      padding: 5pt 4pt;
-      vertical-align: top;
-      word-break: break-word;
-      overflow-wrap: anywhere;
-      color: #000000;
-      height: 26pt;
-    }
-    .kv-label {
-      background: #edf2f7;
-      font-size: 8pt;
-      line-height: 1.35;
-      text-align: center;
-    }
-    .kv-value {
-      font-size: 9pt;
-      line-height: 1.35;
+    .receipt-header-left {
+      font-size: 8.4pt;
+      color: ${VOUCHER_PDF_TOKENS.textMuted};
       text-align: left;
     }
+    .receipt-header-left strong {
+      color: ${VOUCHER_PDF_TOKENS.textPrimary};
+      font-weight: 600;
+    }
+    .receipt-header-center {
+      text-align: center;
+    }
+    .receipt-header-right {
+      display: flex;
+      justify-content: flex-end;
+      align-items: center;
+    }
+    .doc-status {
+      border: 1.25px solid ${badgeColor};
+      color: ${badgeColor};
+      padding: 1.5px 7px;
+      font-size: 8.5pt;
+      font-weight: 600;
+      line-height: 1.25;
+      white-space: nowrap;
+    }
+    .kv-table + .kv-table {
+      margin-top: 7pt;
+    }
+    .kv-table th.v-label {
+      text-align: left;
+      padding-left: 7pt;
+    }
     .section-block {
-      margin-top: 12pt;
+      margin-top: 9pt;
     }
     .section-review {
-      margin-top: 12pt;
-      break-inside: avoid;
-      page-break-inside: avoid;
-    }
-    .section-heading {
-      font-size: 11pt;
-      line-height: 1.35;
-      color: #000000;
-      margin: 0 0 5pt 0;
-      font-weight: 400;
-      break-after: avoid;
-      page-break-after: avoid;
-    }
-    .material-table {
-      width: 100%;
-      border-collapse: collapse;
-      table-layout: fixed;
-    }
-    .material-table thead {
-      display: table-header-group;
-    }
-    .material-table tr {
+      margin-top: 9pt;
       break-inside: avoid;
       page-break-inside: avoid;
     }
     .material-table th,
     .material-table td {
-      border: 0.5pt solid #718096;
-      padding: 5pt 4pt;
-      vertical-align: top;
-      word-break: break-word;
-      overflow-wrap: anywhere;
-      color: #000000;
-      font-weight: 400;
+      padding: 5pt 4.5pt;
+      font-size: 8.5pt;
+      line-height: 1.42;
     }
-    .material-table th {
-      background: #edf2f7;
-      font-size: 8pt;
-      line-height: 1.35;
-      height: 28pt;
-    }
-    .material-table td {
-      font-size: 7pt;
-      line-height: 1.35;
-      height: 34pt;
-    }
-    .align-center { text-align: center; }
-    .align-right { text-align: right; }
     .photo-page {
       page-break-before: always;
       break-before: page;
       width: 100%;
-      height: ${contentHeight - 0.5}pt;
+      height: ${contentHeight}pt;
       display: flex;
       flex-direction: column;
       overflow: hidden;
     }
-    .photo-title {
-      font-size: 14pt;
-      line-height: 1.35;
-      text-align: center;
-      color: #000000;
+    .photo-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      border-bottom: 1.5px solid ${VOUCHER_PDF_TOKENS.outerBorderColor};
+      padding-bottom: 4pt;
       flex-shrink: 0;
     }
+    .photo-title {
+      font-size: 13pt;
+      font-weight: 700;
+      line-height: 1.3;
+      color: ${VOUCHER_PDF_TOKENS.textPrimary};
+    }
+    .photo-meta {
+      font-size: 8.5pt;
+      color: ${VOUCHER_PDF_TOKENS.textSecondary};
+    }
     .photo-caption {
-      margin-top: 6pt;
-      font-size: 9pt;
-      line-height: 1.4;
+      margin-top: 5pt;
+      font-size: 8.8pt;
+      line-height: 1.42;
       text-align: left;
-      color: #000000;
+      color: ${VOUCHER_PDF_TOKENS.textSecondary};
+      background: ${VOUCHER_PDF_TOKENS.labelBg};
+      border: 0.75px solid ${VOUCHER_PDF_TOKENS.innerBorderColor};
+      padding: 4pt 7pt;
       flex-shrink: 0;
       word-break: break-word;
       overflow-wrap: anywhere;
     }
     .photo-frame {
-      margin-top: 10pt;
+      margin-top: 8pt;
       flex: 1;
       min-height: 0;
       display: flex;
       align-items: center;
       justify-content: center;
       overflow: hidden;
+      border: 0.75px solid #cbd5e1;
+      padding: 4pt;
     }
     .photo-img {
       max-width: 100%;
@@ -1181,95 +1172,105 @@ function buildSpotProcurementReceiptHtml(
   </style>
 </head>
 <body>
-  <header class="doc-header">
-    <h1 class="doc-title">项目零星材料历史收货单</h1>
-    <div class="doc-status">${escapeHtml(receiptStatusLabel(input.receiptStatus))}</div>
-  </header>
-  ${infoTable1}
-  ${infoTable2}
-  <section class="section-block">
-    <h2 class="section-heading">最终收货明细</h2>
-    ${materialTable}
-  </section>
-  <section class="section-review">
-    <h2 class="section-heading">物资主管复核</h2>
-    ${reviewTable}
-  </section>
-  ${photoPagesHtml}
+  <div class="v-sheet">
+    <header class="receipt-header">
+      <div class="receipt-header-left">采购单号：<strong class="v-mono">${escapeHtml(input.procurementCode)}</strong>（V${input.procurementVersionNo} / R${input.receiptRevisionNo}）</div>
+      <div class="receipt-header-center"><h1 class="v-title">项目零星材料历史收货单</h1></div>
+      <div class="receipt-header-right"><span class="doc-status">${escapeHtml(receiptStatusLabel(input.receiptStatus))}</span></div>
+    </header>
+    ${infoTable1}
+    ${infoTable2}
+    <section class="section-block">
+      <h2 class="v-section-heading">一、最终收货明细</h2>
+      ${materialTable}
+    </section>
+    <section class="section-review">
+      <h2 class="v-section-heading">二、物资主管复核</h2>
+      ${reviewTable}
+    </section>
+    ${photoPagesHtml}
+  </div>
 </body>
 </html>`;
 }
 
-function buildReceiptKeyValueTableHtml(rows: string[][]): string {
-  const valueWidth = (A4_LANDSCAPE_WIDTH_PT - 64) / 2 - 92;
+type ReceiptKvPair = {
+  label: string;
+  value: string;
+  strong?: boolean;
+  mono?: boolean;
+  numeric?: boolean;
+  money?: boolean;
+};
+
+function buildReceiptKeyValueTableHtml(rows: Array<[ReceiptKvPair, ReceiptKvPair]>): string {
   const colgroup = `
-    <col style="width:92pt;" />
-    <col style="width:${valueWidth}pt;" />
-    <col style="width:92pt;" />
-    <col style="width:${valueWidth}pt;" />
+    <col style="width:14%" />
+    <col style="width:36%" />
+    <col style="width:14%" />
+    <col style="width:36%" />
   `;
+  const renderValClass = (pair: ReceiptKvPair): string => {
+    if (pair.money) return "v-amount v-num";
+    const classes: string[] = [];
+    if (pair.mono) classes.push("v-mono");
+    else if (pair.numeric) classes.push("v-num");
+    if (pair.strong) classes.push("v-strong");
+    return classes.join(" ");
+  };
   const body = rows
-    .map(
-      (row) =>
-        `<tr>${row
-          .map(
-            (value, index) =>
-              `<td class="${index % 2 === 0 ? "kv-label" : "kv-value"}">${escapeHtml(value)}</td>`
-          )
-          .join("")}</tr>`
-    )
+    .map(([left, right]) => {
+      const rowClass = left.money || right.money ? ' class="v-money-row"' : "";
+      const leftCls = renderValClass(left);
+      const rightCls = renderValClass(right);
+      return `<tr${rowClass}><th class="v-label">${escapeHtml(left.label)}</th><td${leftCls ? ` class="${leftCls}"` : ""}>${escapeHtml(left.value)}</td><th class="v-label">${escapeHtml(right.label)}</th><td${rightCls ? ` class="${rightCls}"` : ""}>${escapeHtml(right.value)}</td></tr>`;
+    })
     .join("");
-  return `<table class="kv-table"><colgroup>${colgroup}</colgroup><tbody>${body}</tbody></table>`;
+  return `<table class="v-table no-thead kv-table"><colgroup>${colgroup}</colgroup><tbody>${body}</tbody></table>`;
 }
 
 function buildReceiptMaterialTableHtml(lines: ReceiptPdfLine[], contentWidth: number): string {
-  const headers = [
-    "序号",
-    "材料",
-    "规格",
-    "单位",
-    "审批数量",
-    "合格",
-    "不合格",
-    "附赠",
-    "差异",
-    "实际成本",
-    "说明"
+  const headers: Array<{ label: string; align: "left" | "center" | "right" }> = [
+    { label: "序号", align: "center" },
+    { label: "材料", align: "left" },
+    { label: "规格", align: "left" },
+    { label: "单位", align: "center" },
+    { label: "审批数量", align: "right" },
+    { label: "合格", align: "right" },
+    { label: "不合格", align: "right" },
+    { label: "附赠", align: "right" },
+    { label: "差异", align: "right" },
+    { label: "实际成本", align: "right" },
+    { label: "说明", align: "left" }
   ];
-  const baseWidths = [30, 78, 72, 36, 60, 60, 60, 60, 92, 70];
+  const baseWidths = [30, 82, 74, 34, 62, 60, 58, 56, 86, 74];
   const fixedSum = baseWidths.reduce((sum, width) => sum + width, 0);
   const widths = [...baseWidths, Math.max(contentWidth - fixedSum, 120)];
   const colgroup = widths.map((w) => `<col style="width:${w}pt;" />`).join("");
   const headRow = headers
-    .map(
-      (label, index) =>
-        `<th class="${index >= 4 && index <= 9 ? "align-right" : "align-center"}">${escapeHtml(label)}</th>`
-    )
+    .map((col) => `<th class="v-align-${col.align}">${escapeHtml(col.label)}</th>`)
     .join("");
   const bodyRows = lines
     .map((line) => {
-      const cells = [
-        String(line.sortOrder),
-        line.materialName,
-        display(line.specification),
-        line.unit,
-        line.approvedQuantity,
-        line.qualifiedQuantity,
-        line.unqualifiedQuantity,
-        line.freeGiftQuantity,
-        line.discrepancy,
-        formatYuan(line.actualCostCents),
-        `冻结单价：${line.frozenUnitPrice}；${line.note}`
+      const cells: Array<{ text: string; cls: string }> = [
+        { text: String(line.sortOrder), cls: "v-align-center v-num" },
+        { text: line.materialName, cls: "v-align-left v-strong" },
+        { text: display(line.specification), cls: "v-align-left" },
+        { text: line.unit, cls: "v-align-center" },
+        { text: line.approvedQuantity, cls: "v-align-right v-num" },
+        { text: line.qualifiedQuantity, cls: "v-align-right v-num" },
+        { text: line.unqualifiedQuantity, cls: "v-align-right v-num" },
+        { text: line.freeGiftQuantity, cls: "v-align-right v-num" },
+        { text: line.discrepancy, cls: "v-align-right v-num" },
+        { text: formatYuan(line.actualCostCents), cls: "v-amount v-num" },
+        { text: `冻结单价：${line.frozenUnitPrice}；${line.note}`, cls: "v-align-left" }
       ];
       return `<tr>${cells
-        .map(
-          (value, index) =>
-            `<td class="${index >= 4 && index <= 9 ? "align-right" : "align-center"}">${escapeHtml(value)}</td>`
-        )
+        .map((cell) => `<td class="${cell.cls}">${escapeHtml(cell.text)}</td>`)
         .join("")}</tr>`;
     })
     .join("");
-  return `<table class="material-table"><colgroup>${colgroup}</colgroup><thead><tr>${headRow}</tr></thead><tbody>${bodyRows}</tbody></table>`;
+  return `<table class="v-table material-table"><colgroup>${colgroup}</colgroup><thead><tr>${headRow}</tr></thead><tbody>${bodyRows}</tbody></table>`;
 }
 
 function assertSourceCoordinates(input: {
@@ -1561,7 +1562,7 @@ function safeFilePart(value: string): string {
 }
 
 function formatYuan(cents: bigint): string {
-  return `${formatMoneyCentsAsYuan(cents)} 元`;
+  return formatVoucherCurrency(formatMoneyCentsAsYuan(cents));
 }
 
 function display(value: string | null | undefined): string {
