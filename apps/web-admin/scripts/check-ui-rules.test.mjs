@@ -149,7 +149,37 @@ test("排版零容忍 2（hardcodedFontFamily）：拦截业务页硬编码 font
   }
 });
 
-test("排版棘轮 3–8：覆盖 wordBreakBreakAll / unsafeCurrencyConcat / hardcodedFontWeight / hardcodedLineHeight / deprecatedWordBreak / hardcodedLetterSpacing 与白名单豁免", () => {
+test("排版零容忍 3（wordBreakBreakAll）：零容忍拦截 CSS 与 Vue 中的 word-break: break-all，放行自定义变量与 overflow-wrap", () => {
+  const vuePath = path.join(WEB_ADMIN_ROOT, "src/pages/sample/BreakAllCase.vue");
+  const badVue = [
+    "<template><div /></template>",
+    "<style scoped>",
+    "  .code { word-break: break-all; }",
+    "  .file { word-break: break-all !important; }",
+    "</style>"
+  ].join("\n");
+  const vueViolations = findUiRuleViolations(vuePath, badVue, WEB_ADMIN_ROOT);
+  assert.equal(vueViolations.length, 1);
+  assert.match(vueViolations[0].message, /word-break: break-all/);
+  assert.match(vueViolations[0].message, /2 处/);
+
+  const cssPath = path.join(WEB_ADMIN_ROOT, "src/app/sample-break-all.css");
+  const badCss = ".x { word-break: break-all; }";
+  const cssViolations = findUiRuleViolations(cssPath, badCss, WEB_ADMIN_ROOT);
+  assert.equal(cssViolations.length, 1);
+  assert.match(cssViolations[0].message, /word-break: break-all/);
+
+  const okVue = [
+    "<template><div /></template>",
+    "<style scoped>",
+    "  /* word-break: break-all 注释不触发 */",
+    "  .ok { --card-word-break: break-all; overflow-wrap: anywhere; word-break: keep-all; }",
+    "</style>"
+  ].join("\n");
+  assert.deepEqual(findUiRuleViolations(vuePath, okVue, WEB_ADMIN_ROOT), []);
+});
+
+test("排版棘轮 4–8：覆盖 unsafeCurrencyConcat / hardcodedFontWeight / hardcodedLineHeight / deprecatedWordBreak / hardcodedLetterSpacing 与白名单豁免", () => {
   const sampleVue = [
     '<script setup lang="ts">',
     "const badA = `¥${amount}`;",
@@ -158,7 +188,7 @@ test("排版棘轮 3–8：覆盖 wordBreakBreakAll / unsafeCurrencyConcat / har
     "</script>",
     "<template><div /></template>",
     "<style scoped>",
-    "  .a { word-break: break-all; font-weight: 600; line-height: 1.5; letter-spacing: 0.04em; }",
+    "  .a { font-weight: 600; line-height: 1.5; letter-spacing: 0.04em; }",
     "  .b { word-break: break-word; font-weight: 500; line-height: 22px; }",
     "  .c { font-weight: bold; } .d { font-weight: 550; } .e { font-weight: bolder; } .f { font-weight: lighter; }",
     "  .custom-vars { --card-font-family: Arial, sans-serif; --card-font-weight: 600; --card-line-height: 1.5; --card-letter-spacing: 0.02em; --card-word-break: break-all; }",
@@ -168,7 +198,6 @@ test("排版棘轮 3–8：覆盖 wordBreakBreakAll / unsafeCurrencyConcat / har
   ].join("\n");
 
   const metrics = scanFileRatchetMetrics("src/pages/sample/TypographyCase.vue", sampleVue);
-  assert.equal(metrics.wordBreakBreakAll, 1);
   assert.equal(metrics.unsafeCurrencyConcat, 2);
   assert.equal(metrics.hardcodedFontWeight, 6);
   assert.equal(metrics.hardcodedLineHeight, 2);
@@ -232,7 +261,6 @@ test("排版棘轮 3–8：覆盖 wordBreakBreakAll / unsafeCurrencyConcat / har
 
   // 单向棘轮阻断超限 + 识别可收紧
   const baseline = buildUiBaselineDocument({
-    wordBreakBreakAll: { "src/a.vue": 1 },
     unsafeCurrencyConcat: { "src/a.ts": 1 },
     hardcodedFontWeight: { "src/a.vue": 2 },
     hardcodedLineHeight: { "src/a.vue": 1 },
@@ -241,7 +269,6 @@ test("排版棘轮 3–8：覆盖 wordBreakBreakAll / unsafeCurrencyConcat / har
   });
   const evalRes = evaluateUiBaseline(
     {
-      wordBreakBreakAll: { "src/a.vue": 2 },
       unsafeCurrencyConcat: { "src/a.ts": 2 },
       hardcodedFontWeight: { "src/a.vue": 1 },
       hardcodedLineHeight: { "src/a.vue": 2 },
@@ -250,15 +277,14 @@ test("排版棘轮 3–8：覆盖 wordBreakBreakAll / unsafeCurrencyConcat / har
     },
     baseline
   );
-  assert.equal(evalRes.failures.length, 5);
+  assert.equal(evalRes.failures.length, 4);
   assert.deepEqual(
     evalRes.failures.map((f) => f.rule).sort(),
     [
       "deprecatedWordBreak",
       "hardcodedLetterSpacing",
       "hardcodedLineHeight",
-      "unsafeCurrencyConcat",
-      "wordBreakBreakAll"
+      "unsafeCurrencyConcat"
     ]
   );
   assert.equal(evalRes.shrinkable.length, 1);

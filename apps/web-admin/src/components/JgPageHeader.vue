@@ -144,8 +144,10 @@ function handleBack() {
 .jg-page-header h1 {
   color: var(--jg-color-text-primary);
   font-size: var(--jg-font-size-page-title);
-  font-weight: var(--jg-font-weight-bold);
+  font-weight: var(--jg-font-weight-semibold);
   line-height: var(--jg-line-height-title);
+  letter-spacing: var(--jg-letter-spacing-title);
+  text-wrap: balance;
 }
 
 .jg-page-header p {

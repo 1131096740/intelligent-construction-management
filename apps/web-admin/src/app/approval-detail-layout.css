@@ -73,7 +73,7 @@
 :where(.jg-approval-detail-shell) .section-heading h2 {
   font-size: var(--jg-font-size-section-title);
   font-weight: var(--jg-font-weight-semibold);
-  line-height: 1.4;
+  line-height: var(--jg-line-height-title);
   color: var(--jg-color-text-primary);
 }
 
@@ -109,7 +109,8 @@
   color: var(--jg-color-text-primary);
   font-size: var(--jg-font-size-body);
   font-weight: var(--jg-font-weight-medium);
-  line-height: 1.45;
+  line-height: var(--jg-line-height-compact);
+  font-variant-numeric: tabular-nums lining-nums;
   overflow-wrap: anywhere;
 }
 
@@ -126,7 +127,7 @@
   min-height: 40px;
   padding: 6px 0;
   border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
-  font-size: 13px;
+  font-size: var(--jg-font-size-compact);
   color: var(--jg-color-text-primary);
 }
 
@@ -211,10 +212,15 @@
 }
 
 :where(.jg-approval-detail-shell) .action-group,
-:where(.jg-approval-detail-shell) .action-fields,
-:where(.jg-approval-detail-shell) .action-field {
+:where(.jg-approval-detail-shell) .action-fields {
   display: grid;
   gap: var(--jg-space-sm);
+  min-width: 0;
+}
+
+:where(.jg-approval-detail-shell) .action-field {
+  display: grid;
+  gap: var(--jg-space-xs);
   min-width: 0;
 }
 
@@ -255,9 +261,10 @@
 }
 
 :where(.jg-approval-detail-shell) .action-field > span {
-  color: var(--jg-color-text-secondary);
-  font-size: var(--jg-font-size-body);
+  color: var(--jg-color-text-primary);
+  font-size: var(--jg-font-size-compact);
   font-weight: var(--jg-font-weight-medium);
+  line-height: var(--jg-line-height-compact);
 }
 
 :where(.jg-approval-detail-shell) .action-field b {
@@ -294,14 +301,17 @@
   height: var(--jg-layout-table-row-height);
   background: var(--jg-color-bg-muted);
   color: var(--jg-color-text-secondary);
-  font-size: var(--jg-font-size-meta);
+  font-size: var(--jg-font-size-compact);
   font-weight: var(--jg-font-weight-semibold);
+  line-height: var(--jg-line-height-compact);
+  white-space: nowrap;
+  word-break: keep-all;
 }
 
 :where(.jg-approval-detail-shell) .table-panel .t-table td {
   height: var(--jg-layout-table-row-height);
   font-size: var(--jg-font-size-table-secondary);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 :where(.jg-approval-detail-shell) .detail-panel,

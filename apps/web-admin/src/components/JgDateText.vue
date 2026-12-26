@@ -58,7 +58,7 @@ const titleAttr = computed(() => {
 <style scoped>
 .jg-date-text {
   font-family: var(--jg-font-family-sans);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
   white-space: nowrap;
 }
 

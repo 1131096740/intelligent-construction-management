@@ -2113,6 +2113,472 @@ test("enterprise UI geometry sentinels enforce filter width, header alignment, z
   }
 });
 
+async function assertTypographyGeometrySentinels(
+  page: Page,
+  contextLabel: string,
+  options: {
+    expectMobileCards?: boolean;
+    expectSingleLineTruncated?: boolean;
+    checkMobileAmountNoWrap?: boolean;
+  } = {}
+) {
+  const {
+    expectMobileCards = false,
+    expectSingleLineTruncated = false,
+    checkMobileAmountNoWrap = true
+  } = options;
+
+  const report = await page.evaluate(() => {
+    const docScrollWidth = document.documentElement.scrollWidth;
+    const innerWidth = window.innerWidth;
+
+    const isVisibleElement = (el: HTMLElement) => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return false;
+      const style = window.getComputedStyle(el);
+      return style.display !== "none" && style.visibility !== "hidden" && style.opacity !== "0";
+    };
+
+    const countVisualTextLines = (el: HTMLElement): number => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const rects = Array.from(range.getClientRects()).filter((r) => r.width > 0.5 && r.height > 0.5);
+      if (rects.length === 0) return 0;
+      const bands: Array<{ top: number; bottom: number }> = [];
+      for (const rect of rects) {
+        const existing = bands.find(
+          (band) => Math.min(band.bottom, rect.bottom) - Math.max(band.top, rect.top) > 1
+        );
+        if (existing) {
+          existing.top = Math.min(existing.top, rect.top);
+          existing.bottom = Math.max(existing.bottom, rect.bottom);
+        } else {
+          bands.push({ top: rect.top, bottom: rect.bottom });
+        }
+      }
+      return bands.length;
+    };
+
+    const amountItems: Array<{
+      text: string;
+      lineCount: number;
+      right: number;
+      whiteSpace: string;
+    }> = [];
+    for (const el of document.querySelectorAll<HTMLElement>(".jg-amount, .jg-money")) {
+      if (el.querySelector(".jg-amount, .jg-money")) continue;
+      if (!isVisibleElement(el)) continue;
+      const text = (el.textContent ?? "").trim();
+      if (!text) continue;
+      const rect = el.getBoundingClientRect();
+      const style = window.getComputedStyle(el);
+      amountItems.push({
+        text,
+        lineCount: countVisualTextLines(el),
+        right: Math.round(rect.right * 100) / 100,
+        whiteSpace: style.whiteSpace
+      });
+    }
+
+    const mobileCardCount = Array.from(
+      document.querySelectorAll<HTMLElement>(".jg-mobile-record-card")
+    ).filter(isVisibleElement).length;
+
+    const mobileCardValues: Array<{ selector: string; text: string; fontSize: number }> = [];
+    for (const el of document.querySelectorAll<HTMLElement>(
+      ".jg-mobile-record-card__title, .jg-mobile-record-card__amount-value, .jg-mobile-record-card__fact dd"
+    )) {
+      if (!isVisibleElement(el)) continue;
+      const text = (el.textContent ?? "").trim();
+      if (!text) continue;
+      mobileCardValues.push({
+        selector: el.className || el.tagName.toLowerCase(),
+        text,
+        fontSize: Math.round(parseFloat(window.getComputedStyle(el).fontSize) * 100) / 100
+      });
+    }
+
+    const mobileCardLabels: Array<{ selector: string; text: string; fontSize: number }> = [];
+    for (const el of document.querySelectorAll<HTMLElement>(
+      ".jg-mobile-record-card__amount-label, .jg-mobile-record-card__fact dt, .jg-mobile-record-card__code"
+    )) {
+      if (!isVisibleElement(el)) continue;
+      const text = (el.textContent ?? "").trim();
+      if (!text) continue;
+      mobileCardLabels.push({
+        selector: el.className || el.tagName.toLowerCase(),
+        text,
+        fontSize: Math.round(parseFloat(window.getComputedStyle(el).fontSize) * 100) / 100
+      });
+    }
+
+    const hasDirectText = (el: HTMLElement) =>
+      Array.from(el.childNodes).some(
+        (node) => node.nodeType === Node.TEXT_NODE && (node.textContent ?? "").trim().length > 0
+      );
+
+    const singleLineTruncated: Array<{
+      className: string;
+      text: string;
+      fontSize: number;
+      lineHeight: number;
+      ratio: number;
+    }> = [];
+    for (const el of document.body.querySelectorAll<HTMLElement>("*")) {
+      const rect = el.getBoundingClientRect();
+      if (rect.width <= 4 || rect.height <= 4) continue;
+      const style = window.getComputedStyle(el);
+      if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") continue;
+      const hidesOverflow =
+        style.overflowX === "hidden" || style.overflowY === "hidden" || style.overflow === "hidden";
+      if (!hidesOverflow || style.whiteSpace !== "nowrap") continue;
+      if (style.textOverflow !== "ellipsis" && el.scrollWidth <= el.clientWidth + 1) continue;
+      if (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SVG") continue;
+      const text = (el.textContent ?? "").trim();
+      if (!text) continue;
+      if (!hasDirectText(el) && el.querySelector("*")) continue;
+      const fontSize = parseFloat(style.fontSize);
+      const parsedLineHeight = parseFloat(style.lineHeight);
+      if (!Number.isFinite(fontSize) || fontSize <= 0) continue;
+      const lineHeight = Number.isFinite(parsedLineHeight) ? parsedLineHeight : fontSize * 1.25;
+      singleLineTruncated.push({
+        className: typeof el.className === "string" ? el.className : el.tagName.toLowerCase(),
+        text: text.slice(0, 40),
+        fontSize: Math.round(fontSize * 100) / 100,
+        lineHeight: Math.round(lineHeight * 100) / 100,
+        ratio: Math.round((lineHeight / fontSize) * 1000) / 1000
+      });
+    }
+
+    return {
+      docScrollWidth,
+      innerWidth,
+      amountItems,
+      mobileCardCount,
+      mobileCardValues,
+      mobileCardLabels,
+      singleLineTruncated
+    };
+  });
+
+  // 哨兵 5：移动端零横向溢出与金额单行不断裂
+  expect(
+    report.docScrollWidth,
+    `${contextLabel}: 整页不得发生横向溢出（scrollWidth=${report.docScrollWidth}, innerWidth=${report.innerWidth}）`
+  ).toBeLessThanOrEqual(report.innerWidth + 1);
+
+  if (checkMobileAmountNoWrap) {
+    expect(
+      report.amountItems.length,
+      `${contextLabel}: 预期至少检测到 1 个可见 .jg-amount / .jg-money 金额元素`
+    ).toBeGreaterThan(0);
+    for (const item of report.amountItems) {
+      expect(
+        item.lineCount,
+        `${contextLabel}: 金额 "${item.text}" 必须单行完整呈现（检测到 ${item.lineCount} 行, white-space=${item.whiteSpace}）`
+      ).toBe(1);
+      expect(
+        item.right,
+        `${contextLabel}: 金额 "${item.text}" 右边缘 (${item.right}px) 不得超出视口宽度 (${report.innerWidth}px)`
+      ).toBeLessThanOrEqual(report.innerWidth + 1);
+    }
+  }
+
+  // 哨兵 6：移动端记录卡最小可读字号与单行截断防降部裁切
+  if (expectMobileCards) {
+    expect(
+      report.mobileCardCount,
+      `${contextLabel}: 预期至少检测到 1 张可见移动端记录卡 .jg-mobile-record-card`
+    ).toBeGreaterThan(0);
+    expect(
+      report.mobileCardValues.length,
+      `${contextLabel}: 预期至少检测到 1 个移动端记录卡关键值`
+    ).toBeGreaterThan(0);
+    for (const val of report.mobileCardValues) {
+      expect(
+        val.fontSize,
+        `${contextLabel}: 移动端记录卡关键值 (${val.selector}: "${val.text}") 计算字号 (${val.fontSize}px) 不得低于 14px`
+      ).toBeGreaterThanOrEqual(14);
+    }
+    expect(
+      report.mobileCardLabels.length,
+      `${contextLabel}: 预期至少检测到 1 个移动端记录卡标签`
+    ).toBeGreaterThan(0);
+    for (const label of report.mobileCardLabels) {
+      expect(
+        label.fontSize,
+        `${contextLabel}: 移动端记录卡标签 (${label.selector}: "${label.text}") 计算字号 (${label.fontSize}px) 不得低于 12px`
+      ).toBeGreaterThanOrEqual(12);
+    }
+  }
+
+  if (expectSingleLineTruncated) {
+    expect(
+      report.singleLineTruncated.length,
+      `${contextLabel}: 预期至少检测到 1 个可见单行截断文本元素`
+    ).toBeGreaterThan(0);
+  }
+  for (const item of report.singleLineTruncated) {
+    expect(
+      item.ratio,
+      `${contextLabel}: 单行截断文本 (${item.className}: "${item.text}") 行高比 (${item.lineHeight}/${item.fontSize}=${item.ratio}) 不得低于 1.24 防降部裁切`
+    ).toBeGreaterThanOrEqual(1.24);
+  }
+}
+
+test("typography geometry sentinels enforce mobile single-line amounts, readable card sizes, descender clearance, and zero font-load CLS", async ({ page }) => {
+  await page.addInitScript(() => {
+    const win = window as unknown as {
+      __jgClsScore?: number;
+      __jgClsEntries?: Array<{ value: number; startTime: number }>;
+    };
+    win.__jgClsScore = 0;
+    win.__jgClsEntries = [];
+    if (typeof PerformanceObserver === "undefined") return;
+    try {
+      const observer = new PerformanceObserver((list) => {
+        for (const entry of list.getEntries()) {
+          const shift = entry as PerformanceEntry & { value?: number; hadRecentInput?: boolean };
+          if (!shift.hadRecentInput && typeof shift.value === "number") {
+            win.__jgClsScore = (win.__jgClsScore ?? 0) + shift.value;
+            win.__jgClsEntries?.push({
+              value: Math.round(shift.value * 10000) / 10000,
+              startTime: Math.round(shift.startTime)
+            });
+          }
+        }
+      });
+      observer.observe({ type: "layout-shift", buffered: true });
+    } catch {
+      // Non-Chromium engines may not expose layout-shift observer.
+    }
+  });
+
+  await page.route((url) => url.pathname.startsWith("/api/"), (route) => route.fulfill({ json: {} }));
+  await page.route("**/api/approval-delegations/user-options", (route) =>
+    route.fulfill({ contentType: "application/json", body: JSON.stringify([]) })
+  );
+  await page.route("**/api/auth/login", (route) =>
+    route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({
+        user: {
+          id: "e2e-user",
+          name: "E2E 用户",
+          phone: "13900000000",
+          mustChangePassword: false,
+          roleKeys: ["contract_director", "contract_staff"],
+          globalRoleKeys: ["contract_director", "contract_staff"]
+        },
+        tokens: { accessToken: "e2e-access-token", refreshToken: "e2e-refresh-token", expiresIn: 900 }
+      })
+    })
+  );
+  await routeCoreDetailMocks(page);
+  await page.route((url) => url.pathname === "/api/approval-insights/risk-summary", (route) =>
+    route.fulfill({
+      json: {
+        businessType: "contract",
+        businessId: "HT-E2E-001",
+        businessCode: "HT-E2E-001",
+        title: "E2E 钢材采购合同风控摘要",
+        projectName: "西山区草海片区市政配套工程",
+        amountCents: "12345678900",
+        amountLabel: "合同金额",
+        metrics: [
+          { key: "settled", label: "累计已结算", valueCents: "8765432100", tone: "default" },
+          { key: "paid", label: "累计已实付", valueCents: "5432109800", tone: "success" }
+        ],
+        progress: null,
+        completeness: {
+          archiveStatus: "complete",
+          archiveLabel: "已归档确认",
+          invoiceStatus: "not_required",
+          invoiceLabel: "暂无需发票"
+        },
+        counterparty: null,
+        riskFlags: [],
+        overallRiskLevel: "clear",
+        duplicateRadar: {
+          hasDuplicates: false,
+          fileHashMatches: [],
+          nearDuplicateMatches: []
+        }
+      }
+    })
+  );
+  await mockRead(page, "/api/projects", [
+    { id: "proj-typo-1", code: "GC-2026-001", name: "西山区草海片区市政配套工程" }
+  ]);
+  await mockRead(page, "/api/external-contract-applications", []);
+  await mockRead(page, "/api/projects/owner-contracts/ledger", {
+    contracts: [],
+    summary: { effectiveFixedTotalCents: "0" }
+  });
+  await mockRead(page, "/api/contract-relationship-ledger", {
+    rows: [],
+    totals: [],
+    companies: [],
+    asOf: "2026-12-26",
+    readAt: "2026-12-26T08:00:00Z"
+  });
+  await page.route((url) => url.pathname === "/api/settlements/workbench", (route) =>
+    route.fulfill({
+      json: {
+        rows: [
+          {
+            id: "settle-typo-1",
+            projectId: "proj-typo-1",
+            settlementNo: "JS-TYPO-2026-0001",
+            contractNo: "HT-TYPO-2026-0001",
+            contractName: "西山区草海片区市政配套钢材采购框架合同",
+            counterparty: "云南建工钢材供应链有限公司",
+            project: "西山区草海片区市政配套工程",
+            period: "2026-12",
+            amount: "¥12,805,000.00",
+            paymentTermsVersion: "v1",
+            currentNode: "待归档确认",
+            nodeTone: "primary",
+            ownerDepartment: "合同部",
+            pendingOwner: "合同主管",
+            stalledFor: "1 天",
+            returnReason: "—",
+            nextAction: "查看详情",
+            updatedAt: "2026-12-26",
+            lifecycleKind: "formal",
+            revision: 1,
+            lifecycleUpdatedAt: "2026-12-26T08:00:00.000Z"
+          }
+        ],
+        view: "formal_ledger",
+        summary: { formal_ledger: 1, my_drafts: 0, returned_for_revision: 0, ended: 0 },
+        meta: { page: 1, pageSize: 20, total: 1, totalPages: 1 }
+      }
+    })
+  );
+  await page.route((url) => url.pathname === "/api/contracts/lifecycle-ledger", (route) =>
+    route.fulfill({
+      json: {
+        rows: [
+          {
+            id: "contract-typo-1",
+            contractVersionId: "cv-typo-1",
+            contractNo: "HT-TYPO-2026-0001",
+            name: "西山区草海片区市政配套钢材采购框架合同",
+            project: "西山区草海片区市政配套工程",
+            counterparty: "云南建工钢材供应链有限公司",
+            amount: "¥36,800,000.00",
+            version: "原合同 v1",
+            currentNode: "已生效",
+            nodeTone: "success",
+            ownerDepartment: "合同部",
+            pendingOwner: "—",
+            stalledFor: "—",
+            returnReason: "—",
+            nextAction: "查看详情",
+            updatedAt: "2026-12-26",
+            lifecycleKind: "formal",
+            draftRevision: 1,
+            lifecycleUpdatedAt: "2026-12-26T08:00:00.000Z"
+          }
+        ],
+        summary: { formal_ledger: 1, my_drafts: 0, returned_for_revision: 0, ended: 0 },
+        meta: { page: 1, pageSize: 20, total: 1, totalPages: 1 }
+      }
+    })
+  );
+
+  // 哨兵 7：冷启动首屏与 document.fonts.ready 期间累积 layout-shift < 0.01
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/login");
+  await expect(page.getByRole("button", { name: "登录" })).toBeVisible();
+  const coldFontCls = await page.evaluate(async () => {
+    await document.fonts.ready;
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+    );
+    const win = window as unknown as {
+      __jgClsScore?: number;
+      __jgClsEntries?: Array<{ value: number; startTime: number }>;
+    };
+    const loadedFamilies = Array.from(document.fonts)
+      .filter((font) => font.status === "loaded")
+      .map((font) => font.family.replace(/["']/g, ""));
+    return {
+      score: Math.round((win.__jgClsScore ?? 0) * 10000) / 10000,
+      entries: win.__jgClsEntries ?? [],
+      loadedFamilies
+    };
+  });
+  expect(
+    coldFontCls.score,
+    `冷启动首屏 /login 字体加载累积 CLS (${coldFontCls.score}, entries=${JSON.stringify(coldFontCls.entries)}) 不得 >= 0.01`
+  ).toBeLessThan(0.01);
+
+  // 登录并验证桌面单行截断降部与自托管字体就绪
+  await page.getByPlaceholder("请输入手机号").fill("13900000000");
+  await page.getByPlaceholder("请输入密码").fill("E2e@2026");
+  await page.getByRole("button", { name: "登录" }).click();
+  await expect(page.getByRole("heading", { name: "工作台" })).toBeVisible();
+
+  await page.goto("/结算工作台?view=formal_ledger");
+  await expect(page.getByRole("heading", { name: "结算工作台" })).toBeVisible();
+  await expect(page.locator(".jg-mono-code").first()).toBeVisible();
+  const workbenchFontState = await page.evaluate(async () => {
+    await document.fonts.ready;
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+    );
+    const win = window as unknown as {
+      __jgClsScore?: number;
+      __jgClsEntries?: Array<{ value: number; startTime: number }>;
+    };
+    const loadedJgInter = Array.from(document.fonts).some(
+      (font) => font.family.replace(/["']/g, "") === "JG Inter" && font.status === "loaded"
+    );
+    return {
+      score: Math.round((win.__jgClsScore ?? 0) * 10000) / 10000,
+      entries: win.__jgClsEntries ?? [],
+      loadedJgInter
+    };
+  });
+  expect(workbenchFontState.loadedJgInter, "自托管 JG Inter 字体应已完成加载").toBe(true);
+  expect(
+    workbenchFontState.score,
+    `结算工作台首屏与字体加载累积 CLS (${workbenchFontState.score}, entries=${JSON.stringify(workbenchFontState.entries)}) 不得 >= 0.01`
+  ).toBeLessThan(0.01);
+  await assertTypographyGeometrySentinels(page, "/结算工作台 @ 1280x800", {
+    checkMobileAmountNoWrap: false,
+    expectSingleLineTruncated: true
+  });
+
+  // 哨兵 5 & 6：390×844 移动端代表页金额不断行、零横向溢出、最小可读字号与单行截断降部检查
+  await page.setViewportSize({ width: 390, height: 844 });
+
+  await page.goto("/结算工作台?view=formal_ledger");
+  await expect(page.getByRole("heading", { name: "结算工作台" })).toBeVisible();
+  await expect(page.locator(".jg-mobile-record-card").first()).toBeVisible();
+  await assertTypographyGeometrySentinels(page, "/结算工作台 @ 390x844", {
+    expectMobileCards: true,
+    expectSingleLineTruncated: true
+  });
+
+  await page.goto("/合同工作台?view=formal_ledger");
+  await expect(page.getByRole("heading", { name: "合同工作台" })).toBeVisible();
+  await expect(page.locator(".jg-mobile-record-card").first()).toBeVisible();
+  await assertTypographyGeometrySentinels(page, "/合同工作台 @ 390x844", {
+    expectMobileCards: true,
+    expectSingleLineTruncated: true
+  });
+
+  await page.goto("/合同管理/HT-E2E-001");
+  await expect(page.locator(".jg-risk-card__hero-amount")).toBeVisible();
+  await assertTypographyGeometrySentinels(page, "/合同管理/HT-E2E-001 @ 390x844", {
+    expectMobileCards: false,
+    expectSingleLineTruncated: true
+  });
+});
+
 test("Phase 3 boss finance reports hub and slimmed 5-domain finance navigation render cleanly", async ({ page }) => {
   await routeCoreDetailMocks(page);
   await mockRead(page, "/api/finance-reports/counterparties", {

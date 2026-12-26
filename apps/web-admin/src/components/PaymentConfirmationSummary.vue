@@ -121,6 +121,7 @@ const missingItems = computed(() => normalizedItems.value.filter((item) => item.
   background: var(--jg-color-bg-muted);
   color: var(--jg-color-text-secondary);
   font-size: var(--jg-font-size-meta);
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .payment-confirmation-summary__missing strong {
@@ -146,9 +147,10 @@ const missingItems = computed(() => normalizedItems.value.filter((item) => item.
   align-items: center;
   gap: var(--jg-space-sm);
   margin-top: var(--jg-space-xs);
-  color: var(--jg-color-text-secondary);
+  color: var(--jg-color-text-primary);
   font-size: var(--jg-font-size-body);
   font-weight: var(--jg-font-weight-medium);
+  font-variant-numeric: tabular-nums lining-nums;
   overflow-wrap: anywhere;
 }
 

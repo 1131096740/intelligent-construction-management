@@ -783,7 +783,7 @@ onBeforeUnmount(() => {
 .expense-gallery__file-name {
   color: var(--jg-color-text-primary);
   font-size: var(--jg-font-size-body);
-  word-break: break-all;
+  overflow-wrap: anywhere;
 }
 
 .expense-gallery__submeta {

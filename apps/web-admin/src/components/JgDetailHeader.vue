@@ -146,6 +146,8 @@ const visibleFacts = computed(() =>
   font-size: var(--jg-font-size-page-title);
   font-weight: var(--jg-font-weight-semibold);
   line-height: var(--jg-line-height-title);
+  letter-spacing: var(--jg-letter-spacing-title);
+  text-wrap: balance;
 }
 
 .jg-detail-header__title-row :deep(.t-tag) {
@@ -163,7 +165,7 @@ const visibleFacts = computed(() =>
   margin: var(--jg-space-xs) 0 0;
   padding-top: var(--jg-space-md-plus);
   border-top: var(--jg-border-width-base) solid var(--jg-color-border);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .jg-detail-header__facts > div {

@@ -483,6 +483,7 @@ const showDetailPanels = computed(() => {
 .plan-balance-overview__sector-amount {
   font-size: var(--jg-font-size-summary-value);
   font-weight: var(--jg-font-weight-bold);
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .plan-balance-overview__risk-banner {
@@ -568,6 +569,7 @@ const showDetailPanels = computed(() => {
   margin: 0;
   font-size: var(--jg-font-size-stat);
   font-weight: var(--jg-font-weight-semibold);
+  font-variant-numeric: tabular-nums lining-nums;
   overflow-wrap: anywhere;
 }
 
@@ -613,6 +615,7 @@ const showDetailPanels = computed(() => {
   border-top: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
   color: var(--jg-color-text-tertiary);
   font-size: var(--jg-font-size-meta);
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .plan-balance-overview__subtotals {
@@ -655,11 +658,13 @@ const showDetailPanels = computed(() => {
 .subtotal-item__count {
   color: var(--jg-color-text-tertiary);
   font-size: var(--jg-font-size-meta);
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .subtotal-item__amount {
   font-size: var(--jg-font-size-stat);
   font-weight: var(--jg-font-weight-semibold);
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .affiliate-funds-card__sub {

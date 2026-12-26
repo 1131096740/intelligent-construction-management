@@ -417,8 +417,9 @@ function toggleExpanded() {
 .jg-filter-bar__header h2 {
   margin: 0;
   color: var(--jg-color-text-secondary);
-  font-size: var(--jg-font-size-meta);
+  font-size: var(--jg-font-size-compact);
   font-weight: var(--jg-font-weight-semibold);
+  line-height: var(--jg-line-height-compact);
 }
 
 .jg-filter-bar__header p {

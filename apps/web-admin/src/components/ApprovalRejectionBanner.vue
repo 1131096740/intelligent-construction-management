@@ -143,16 +143,19 @@ watch(
   gap: var(--jg-space-xs) var(--jg-space-md);
   margin: 0;
   font-size: var(--jg-font-size-meta);
+  font-variant-numeric: tabular-nums lining-nums;
   color: var(--jg-color-text-secondary);
 }
 .approval-rejection-banner__meta strong {
   color: var(--jg-color-text-primary);
 }
 .approval-rejection-banner__comment {
+  max-inline-size: var(--jg-layout-readable-line);
   margin: 0;
   color: var(--jg-color-danger);
   font-size: var(--jg-font-size-body);
-  line-height: 1.5;
+  line-height: var(--jg-line-height-relaxed);
+  font-variant-numeric: tabular-nums lining-nums;
   overflow-wrap: anywhere;
 }
 .approval-rejection-banner__actions {

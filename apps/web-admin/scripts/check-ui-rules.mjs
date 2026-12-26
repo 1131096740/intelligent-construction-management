@@ -700,6 +700,15 @@ export function findUiRuleViolations(filePath, source, rootDir = ROOT) {
     }
   }
 
+  // 15. 排版零容忍：禁止高危断行 word-break: break-all（防金额/单号/文件名腰斩）
+  const breakAllMatches = [...cleanStyle.matchAll(/(?<![-\w])word-break\s*:\s*break-all\b/gi)];
+  if (breakAllMatches.length > 0) {
+    violations.push({
+      file: relative,
+      message: `禁止高危断行 word-break: break-all（检测到 ${breakAllMatches.length} 处，防金额/单号腰斩，请改用 overflow-wrap: break-word / anywhere 或单行省略）`
+    });
+  }
+
   return [...violations, ...responsiveViolations];
 }
 
@@ -964,7 +973,6 @@ export function scanFileRatchetMetrics(relative, source) {
   let legacyTokenAlias = 0;
   let directTdVar = 0;
   let nonstandardBreakpoints = 0;
-  let wordBreakBreakAll = 0;
   let unsafeCurrencyConcat = 0;
   let hardcodedFontWeight = 0;
   let hardcodedLineHeight = 0;
@@ -994,10 +1002,6 @@ export function scanFileRatchetMetrics(relative, source) {
       if (!OFFICIAL_MEDIA_BREAKPOINTS.has(Number(match[1]))) {
         nonstandardBreakpoints += 1;
       }
-    }
-
-    for (const _ of cleanStyle.matchAll(/(?<![-\w])word-break\s*:\s*break-all\b/gi)) {
-      wordBreakBreakAll += 1;
     }
 
     for (const _ of cleanStyle.matchAll(/(?<![-\w])word-break\s*:\s*break-word\b/gi)) {
@@ -1056,7 +1060,6 @@ export function scanFileRatchetMetrics(relative, source) {
     legacyTokenAlias,
     directTdVar,
     nonstandardBreakpoints,
-    wordBreakBreakAll,
     unsafeCurrencyConcat,
     hardcodedFontWeight,
     hardcodedLineHeight,
@@ -1078,7 +1081,6 @@ export function scanUiRatchetMetrics(sourceDir = DEFAULT_SOURCE_DIR, rootDir = R
   const legacyTokenAlias = {};
   const directTdVar = {};
   const nonstandardBreakpoints = {};
-  const wordBreakBreakAll = {};
   const unsafeCurrencyConcat = {};
   const hardcodedFontWeight = {};
   const hardcodedLineHeight = {};
@@ -1096,7 +1098,6 @@ export function scanUiRatchetMetrics(sourceDir = DEFAULT_SOURCE_DIR, rootDir = R
     if (m.legacyTokenAlias > 0) legacyTokenAlias[relative] = m.legacyTokenAlias;
     if (m.directTdVar > 0) directTdVar[relative] = m.directTdVar;
     if (m.nonstandardBreakpoints > 0) nonstandardBreakpoints[relative] = m.nonstandardBreakpoints;
-    if (m.wordBreakBreakAll > 0) wordBreakBreakAll[relative] = m.wordBreakBreakAll;
     if (m.unsafeCurrencyConcat > 0) unsafeCurrencyConcat[relative] = m.unsafeCurrencyConcat;
     if (m.hardcodedFontWeight > 0) hardcodedFontWeight[relative] = m.hardcodedFontWeight;
     if (m.hardcodedLineHeight > 0) hardcodedLineHeight[relative] = m.hardcodedLineHeight;
@@ -1114,7 +1115,6 @@ export function scanUiRatchetMetrics(sourceDir = DEFAULT_SOURCE_DIR, rootDir = R
       legacyTokenAlias: sortObjectKeys(legacyTokenAlias),
       directTdVar: sortObjectKeys(directTdVar),
       nonstandardBreakpoints: sortObjectKeys(nonstandardBreakpoints),
-      wordBreakBreakAll: sortObjectKeys(wordBreakBreakAll),
       unsafeCurrencyConcat: sortObjectKeys(unsafeCurrencyConcat),
       hardcodedFontWeight: sortObjectKeys(hardcodedFontWeight),
       hardcodedLineHeight: sortObjectKeys(hardcodedLineHeight),
@@ -1140,7 +1140,6 @@ export function buildUiBaselineDocument(observed) {
       legacyTokenAlias: sumMap(observed.legacyTokenAlias),
       directTdVar: sumMap(observed.directTdVar),
       nonstandardBreakpoints: sumMap(observed.nonstandardBreakpoints),
-      wordBreakBreakAll: sumMap(observed.wordBreakBreakAll),
       unsafeCurrencyConcat: sumMap(observed.unsafeCurrencyConcat),
       hardcodedFontWeight: sumMap(observed.hardcodedFontWeight),
       hardcodedLineHeight: sumMap(observed.hardcodedLineHeight),
@@ -1155,7 +1154,6 @@ export function buildUiBaselineDocument(observed) {
       legacyTokenAlias: observed.legacyTokenAlias ?? {},
       directTdVar: observed.directTdVar ?? {},
       nonstandardBreakpoints: observed.nonstandardBreakpoints ?? {},
-      wordBreakBreakAll: observed.wordBreakBreakAll ?? {},
       unsafeCurrencyConcat: observed.unsafeCurrencyConcat ?? {},
       hardcodedFontWeight: observed.hardcodedFontWeight ?? {},
       hardcodedLineHeight: observed.hardcodedLineHeight ?? {},
@@ -1173,7 +1171,6 @@ const COUNT_RATCHET_META = [
   ["legacyTokenAlias", "旧版 Token 别名（请使用规范 --jg-color-*/--jg-font-size-*/--jg-radius-* Token）"],
   ["directTdVar", "直接引用 --td-* 底层变量（请通过 --jg-* 设计 Token 映射）"],
   ["nonstandardBreakpoints", "非标准 @media 断点（官方仅允许 767/768/1023/1024/1280/1281px）"],
-  ["wordBreakBreakAll", "高危断行 word-break: break-all（防金额/单号腰斩，请改用 overflow-wrap: break-word / anywhere 或单行省略）"],
   ["unsafeCurrencyConcat", "原始货币模板拼接 ¥${ / ￥${（防负号错位 ¥-12,500.00，请改用 formatCentsDisplay 或 <JgAmount>）"],
   ["hardcodedFontWeight", "硬编码数字字重（请使用 --jg-font-weight-regular/medium/semibold/bold）"],
   ["hardcodedLineHeight", "硬编码行高（请使用 --jg-line-height-none/tight/title/compact/body/relaxed）"],
@@ -1545,6 +1542,14 @@ export function runSelfTest() {
     path.join(ROOT, "src/pages/contracts/FontFamilyBad.vue"),
     "<template><div /></template><style>.x { font-family: Arial, sans-serif; }</style>"
   );
+  const wordBreakBreakAllBad = findUiRuleViolations(
+    path.join(ROOT, "src/pages/contracts/BreakAllBad.vue"),
+    "<template><div /></template><style>.x { word-break: break-all; }</style>"
+  );
+  const wordBreakBreakAllOk = findUiRuleViolations(
+    path.join(ROOT, "src/pages/contracts/BreakAllOk.vue"),
+    "<template><div /></template><style>.x { --card-word-break: break-all; overflow-wrap: anywhere; }</style>"
+  );
   const typographyRatchetMetrics = scanFileRatchetMetrics(
     "src/pages/contracts/TypographyRatchetSample.vue",
     [
@@ -1552,7 +1557,7 @@ export function runSelfTest() {
       "const msg = `¥${amount}`;",
       "</script>",
       "<style scoped>",
-      "  .a { word-break: break-all; font-weight: 600; line-height: 1.5; letter-spacing: 0.05em; }",
+      "  .a { font-weight: 600; line-height: 1.5; letter-spacing: 0.05em; }",
       "  .b { word-break: break-word; }",
       "</style>"
     ].join("\n")
@@ -1605,7 +1610,8 @@ export function runSelfTest() {
     externalFontHtmlBad.length >= 1,
     externalFontCssBad.length >= 1,
     hardcodedFontFamilyBad.length === 1 && hardcodedFontFamilyBad[0].message.includes("font-family"),
-    typographyRatchetMetrics.wordBreakBreakAll === 1,
+    wordBreakBreakAllBad.length === 1 && wordBreakBreakAllBad[0].message.includes("word-break: break-all"),
+    wordBreakBreakAllOk.length === 0,
     typographyRatchetMetrics.unsafeCurrencyConcat === 1,
     typographyRatchetMetrics.hardcodedFontWeight === 1,
     typographyRatchetMetrics.hardcodedLineHeight === 1,

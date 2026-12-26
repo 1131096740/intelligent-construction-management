@@ -108,6 +108,7 @@ const normalizedItems = computed(() => normalizeBusinessStatusSummaryItems(props
   font-size: var(--jg-font-size-summary-value);
   font-weight: var(--jg-font-weight-semibold);
   line-height: var(--jg-line-height-tight);
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .business-status-summary__value--primary {
