@@ -135,9 +135,68 @@ export function resolveJgBusinessGridPasteFocus(
 
 export function parseJgBusinessGridClipboardText(text: string): string[][] | null {
   if (!text) return null;
-  const rows = text.replaceAll("\r\n", "\n").replaceAll("\r", "\n").split("\n");
-  if (rows.at(-1) === "") rows.pop();
-  return rows.length > 0 ? rows.map((row) => row.split("\t")) : null;
+  const normalized = text.replaceAll("\r\n", "\n").replaceAll("\r", "\n");
+  const rows: string[][] = [];
+  let currentRow: string[] = [];
+  let field = "";
+  let inQuotes = false;
+  let fieldStarted = false;
+
+  for (let i = 0; i < normalized.length; i += 1) {
+    const ch = normalized[i]!;
+    if (inQuotes) {
+      if (ch === '"') {
+        if (normalized[i + 1] === '"') {
+          field += '"';
+          i += 1;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        field += ch;
+      }
+      continue;
+    }
+
+    if (!fieldStarted && ch === '"') {
+      inQuotes = true;
+      fieldStarted = true;
+      continue;
+    }
+
+    if (ch === "\t") {
+      currentRow.push(field);
+      field = "";
+      fieldStarted = false;
+      continue;
+    }
+
+    if (ch === "\n") {
+      currentRow.push(field);
+      rows.push(currentRow);
+      currentRow = [];
+      field = "";
+      fieldStarted = false;
+      continue;
+    }
+
+    field += ch;
+    fieldStarted = true;
+  }
+
+  if (fieldStarted || field.length > 0 || currentRow.length > 0) {
+    currentRow.push(field);
+    rows.push(currentRow);
+  }
+
+  return rows.length > 0 ? rows : null;
+}
+
+function escapeClipboardCell(value: string): string {
+  if (value.includes("\t") || value.includes("\n") || value.includes("\r") || value.includes('"')) {
+    return `"${value.replaceAll('"', '""')}"`;
+  }
+  return value;
 }
 
 export function serializeJgBusinessGridRange(
@@ -152,7 +211,7 @@ export function serializeJgBusinessGridRange(
     const cells: string[] = [];
     for (let c = range.minCol; c <= range.maxCol; c += 1) {
       const col = columns[c];
-      cells.push(col ? String(row[col.prop] ?? "") : "");
+      cells.push(col ? escapeClipboardCell(String(row[col.prop] ?? "")) : "");
     }
     lines.push(cells.join("\t"));
   }

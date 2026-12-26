@@ -1,5 +1,10 @@
 import { PDFDocument as PdfLibDocument } from "pdf-lib";
 import { buildCjkVectorOverlayPdf } from "../pdf/pdf-cjk-vector-overlay";
+import {
+  getPdfDisplayedPageGeometry,
+  mapFullPageOverlayToPdfPage,
+  type PdfDisplayedPageGeometry
+} from "../pdf/pdf-page-rotation";
 
 export interface WatermarkActor {
   name?: string | null;
@@ -104,9 +109,11 @@ export async function applyDynamicPdfWatermark(
 
     const uniqueSizes: Array<{ width: number; height: number }> = [];
     const sizeIndexByKey = new Map<string, number>();
-    const pageOverlayIndices: number[] = [];
+    const pagePlacements: Array<{ overlayIndex: number; geometry: PdfDisplayedPageGeometry }> = [];
     for (const page of pages) {
-      const { width, height } = page.getSize();
+      const geometry = getPdfDisplayedPageGeometry(page);
+      const width = geometry.displayedWidth;
+      const height = geometry.displayedHeight;
       const key = `${width.toFixed(2)}x${height.toFixed(2)}`;
       let idx = sizeIndexByKey.get(key);
       if (idx === undefined) {
@@ -114,7 +121,7 @@ export async function applyDynamicPdfWatermark(
         sizeIndexByKey.set(key, idx);
         uniqueSizes.push({ width, height });
       }
-      pageOverlayIndices.push(idx);
+      pagePlacements.push({ overlayIndex: idx, geometry });
     }
 
     const overlayBytes = await buildCjkVectorOverlayPdf(
@@ -159,7 +166,8 @@ export async function applyDynamicPdfWatermark(
       uniqueSizes.map((_, index) => index)
     );
     pages.forEach((page, index) => {
-      page.drawPage(overlays[pageOverlayIndices[index]], { x: 0, y: 0 });
+      const { overlayIndex, geometry } = pagePlacements[index];
+      page.drawPage(overlays[overlayIndex], mapFullPageOverlayToPdfPage(geometry));
     });
 
     return {

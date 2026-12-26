@@ -5,7 +5,8 @@ import {
   expandJgBusinessGridPaste,
   normalizeLivePreviewDecimalText,
   parseJgBusinessGridClipboardText,
-  resolveJgBusinessGridPasteFocus
+  resolveJgBusinessGridPasteFocus,
+  serializeJgBusinessGridRange
 } from "./jg-business-grid.config";
 
 describe("JgBusinessGrid edit adapter", () => {
@@ -199,6 +200,40 @@ describe("JgBusinessGrid clipboard parser", () => {
   it("drops only the terminal clipboard newline and rejects empty text", () => {
     expect(parseJgBusinessGridClipboardText("a\tb\n")).toEqual([["a", "b"]]);
     expect(parseJgBusinessGridClipboardText("")).toBeNull();
+  });
+
+  it("parses RFC-4180 Excel TSV with quoted newlines, escaped quotes, embedded tabs, and mixed empty cells", () => {
+    const excelTsv = '镀锌钢管\t"DN25\n热浸镀锌"\t米\t10\t25\r\n"6""阀门"\t"含""引号""规格"\t个\t2\t50\r\n';
+    expect(parseJgBusinessGridClipboardText(excelTsv)).toEqual([
+      ["镀锌钢管", "DN25\n热浸镀锌", "米", "10", "25"],
+      ['6"阀门', '含"引号"规格', "个", "2", "50"]
+    ]);
+
+    expect(parseJgBusinessGridClipboardText('""\t\t"含\t制表符"\t\n"末尾\n换行"\t\n')).toEqual([
+      ["", "", "含\t制表符", ""],
+      ["末尾\n换行", ""]
+    ]);
+
+    expect(parseJgBusinessGridClipboardText('6"阀门\t普通字段\t\n\n第三行\tB')).toEqual([
+      ['6"阀门', "普通字段", ""],
+      [""],
+      ["第三行", "B"]
+    ]);
+
+    const serialized = serializeJgBusinessGridRange(
+      [
+        { name: '6"阀门', spec: "DN25\n热浸镀锌", note: "含\t制表符" }
+      ],
+      [
+        { prop: "name", name: "名称" },
+        { prop: "spec", name: "规格" },
+        { prop: "note", name: "备注" }
+      ],
+      { minRow: 0, maxRow: 0, minCol: 0, maxCol: 2 }
+    );
+    expect(parseJgBusinessGridClipboardText(serialized)).toEqual([
+      ['6"阀门', "DN25\n热浸镀锌", "含\t制表符"]
+    ]);
   });
 });
 

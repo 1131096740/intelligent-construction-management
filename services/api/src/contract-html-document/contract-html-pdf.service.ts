@@ -16,6 +16,11 @@ import {
 } from "../file/office-preview-pdf";
 import { buildCjkVectorOverlayPdf } from "../pdf/pdf-cjk-vector-overlay";
 import {
+  getPdfDisplayedPageGeometry,
+  mapFullPageOverlayToPdfPage,
+  mapRotatedEmbeddedPageToUprightFrame
+} from "../pdf/pdf-page-rotation";
+import {
   findSharedChromiumExecutable,
   SharedChromiumService,
   sharedChromiumPool,
@@ -328,9 +333,9 @@ export class ContractHtmlPdfService implements OnModuleDestroy {
         const bottomMarginPt = 16;
         for (let pageIndex = 0; pageIndex < sourcePages.length; pageIndex += 1) {
           const srcPage = sourcePages[pageIndex];
-          const { width: rawWidth, height: rawHeight } = srcPage.getSize();
-          const pageWidth = rawWidth > 0 ? rawWidth : A4_PORTRAIT_WIDTH_PT;
-          const pageHeight = rawHeight > 0 ? rawHeight : A4_PORTRAIT_HEIGHT_PT;
+          const srcGeometry = getPdfDisplayedPageGeometry(srcPage);
+          const pageWidth = srcGeometry.displayedWidth > 0 ? srcGeometry.displayedWidth : A4_PORTRAIT_WIDTH_PT;
+          const pageHeight = srcGeometry.displayedHeight > 0 ? srcGeometry.displayedHeight : A4_PORTRAIT_HEIGHT_PT;
           const label = sourcePages.length > 1
             ? `${baseLabel}（${pageIndex + 1}/${sourcePages.length}）`
             : baseLabel;
@@ -341,11 +346,21 @@ export class ContractHtmlPdfService implements OnModuleDestroy {
           const [titleOverlay] = await pdf.embedPdf(titlePdfBytes, [0]);
           if (!srcPage.node.Contents()) {
             const [copiedPage] = await pdf.copyPages(source, [pageIndex]);
-            copiedPage.drawPage(titleOverlay, { x: 0, y: 0 });
+            copiedPage.drawPage(titleOverlay, mapFullPageOverlayToPdfPage(getPdfDisplayedPageGeometry(copiedPage)));
             pdf.addPage(copiedPage);
             continue;
           }
-          const [embeddedPage] = await pdf.embedPages([srcPage]);
+          const embedBoxes = srcGeometry.crop.width > 0 && srcGeometry.crop.height > 0
+            ? [
+                {
+                  left: srcGeometry.crop.x,
+                  bottom: srcGeometry.crop.y,
+                  right: srcGeometry.crop.x + srcGeometry.crop.width,
+                  top: srcGeometry.crop.y + srcGeometry.crop.height
+                }
+              ]
+            : [];
+          const [embeddedPage] = await pdf.embedPages([srcPage], embedBoxes);
           const page = pdf.addPage([pageWidth, pageHeight]);
           page.drawPage(titleOverlay, { x: 0, y: 0 });
           const maxFrameWidth = Math.max(72, pageWidth - sideMarginPt * 2);
@@ -353,12 +368,25 @@ export class ContractHtmlPdfService implements OnModuleDestroy {
             72,
             pageHeight - headerTopMarginPt - headerHeightPt - headerGapPt - bottomMarginPt
           );
-          const scale = Math.min(maxFrameWidth / embeddedPage.width, maxFrameHeight / embeddedPage.height);
-          const drawWidth = embeddedPage.width * scale;
-          const drawHeight = embeddedPage.height * scale;
-          const x = sideMarginPt + (maxFrameWidth - drawWidth) / 2;
-          const y = bottomMarginPt + (maxFrameHeight - drawHeight) / 2;
-          page.drawPage(embeddedPage, { x, y, width: drawWidth, height: drawHeight });
+          const quarterTurn = srcGeometry.rotation === 90 || srcGeometry.rotation === 270;
+          const embeddedVisualWidth = quarterTurn ? embeddedPage.height : embeddedPage.width;
+          const embeddedVisualHeight = quarterTurn ? embeddedPage.width : embeddedPage.height;
+          const scale = Math.min(maxFrameWidth / embeddedVisualWidth, maxFrameHeight / embeddedVisualHeight);
+          const visualDrawWidth = embeddedVisualWidth * scale;
+          const visualDrawHeight = embeddedVisualHeight * scale;
+          const frameX = sideMarginPt + (maxFrameWidth - visualDrawWidth) / 2;
+          const frameY = bottomMarginPt + (maxFrameHeight - visualDrawHeight) / 2;
+          page.drawPage(
+            embeddedPage,
+            mapRotatedEmbeddedPageToUprightFrame({
+              sourceRotation: srcGeometry.rotation,
+              embeddedWidth: embeddedPage.width,
+              embeddedHeight: embeddedPage.height,
+              frameX,
+              frameY,
+              scale
+            })
+          );
         }
         return;
       }

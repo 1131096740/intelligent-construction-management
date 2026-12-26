@@ -661,9 +661,13 @@ export function renderQrSvgDataUrl(text: string, options: QrSvgOptions = {}): st
     }
   }
 
+  // Intentionally omit shape-rendering="crispEdges": WebKit/CoreGraphics maps it to
+  // disabled antialiasing, which at non-integer px/module ratios (e.g. 1x DPR displays)
+  // expands dark <path> strokes and narrows adjacent 1-module white gaps enough to break
+  // Apple Vision and CoreImage QR decoding.
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${width}" ` +
-    `viewBox="0 0 ${viewBoxSize} ${viewBoxSize}" shape-rendering="crispEdges">` +
+    `viewBox="0 0 ${viewBoxSize} ${viewBoxSize}">` +
     `<rect width="100%" height="100%" fill="#ffffff"/>` +
     `<path fill="#000000" d="${pathSegments.join("")}"/>` +
     `</svg>`;

@@ -48,12 +48,14 @@ function stopCellClick() {
     </Checkbox>
     <span
       v-if="!header"
+      class="grid-selection__index"
       aria-hidden="true"
     >{{ (rowIndex ?? 0) + 1 }}</span>
   </span>
 </template>
 
 <style scoped>
-.grid-selection { display: flex; align-items: center; gap: var(--jg-space-xs); height: 100%; }
+.grid-selection { display: flex; align-items: center; gap: var(--jg-space-xs); height: 100%; white-space: nowrap; flex-shrink: 0; }
+.grid-selection__index { white-space: nowrap; font-variant-numeric: tabular-nums; flex-shrink: 0; }
 .grid-selection__label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 </style>

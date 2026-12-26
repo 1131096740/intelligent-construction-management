@@ -1,5 +1,10 @@
 import { PDFDocument as PdfFile } from "pdf-lib";
 import { buildCjkVectorOverlayPdf } from "../pdf/pdf-cjk-vector-overlay";
+import {
+  getPdfDisplayedPageGeometry,
+  mapFullPageOverlayToPdfPage,
+  type PdfDisplayedPageGeometry
+} from "../pdf/pdf-page-rotation";
 
 export const FORM_V6_MARKER = "建工智管审批单V6";
 export const EXPENSE_FORM_V7_MARKER = "建工智管费用审批单V7";
@@ -18,9 +23,11 @@ export async function watermarkApprovalPdfDocument(pdf: PdfFile, lines: readonly
   if (!pages.length) return Buffer.from(await pdf.save());
   const uniqueSizes: Array<{ width: number; height: number }> = [];
   const sizeIndexByKey = new Map<string, number>();
-  const pageOverlayIndices: number[] = [];
+  const pagePlacements: Array<{ overlayIndex: number; geometry: PdfDisplayedPageGeometry }> = [];
   for (const page of pages) {
-    const { width, height } = page.getSize();
+    const geometry = getPdfDisplayedPageGeometry(page);
+    const width = geometry.displayedWidth;
+    const height = geometry.displayedHeight;
     const key = `${width.toFixed(2)}x${height.toFixed(2)}`;
     let idx = sizeIndexByKey.get(key);
     if (idx === undefined) {
@@ -28,7 +35,7 @@ export async function watermarkApprovalPdfDocument(pdf: PdfFile, lines: readonly
       sizeIndexByKey.set(key, idx);
       uniqueSizes.push({ width, height });
     }
-    pageOverlayIndices.push(idx);
+    pagePlacements.push({ overlayIndex: idx, geometry });
   }
   const text = lines.join("  ·  ");
   const overlayBytes = await buildCjkVectorOverlayPdf(
@@ -55,7 +62,10 @@ export async function watermarkApprovalPdfDocument(pdf: PdfFile, lines: readonly
     overlayBytes,
     uniqueSizes.map((_, index) => index)
   );
-  pages.forEach((page, index) => page.drawPage(overlays[pageOverlayIndices[index]], { x: 0, y: 0 }));
+  pages.forEach((page, index) => {
+    const { overlayIndex, geometry } = pagePlacements[index];
+    page.drawPage(overlays[overlayIndex], mapFullPageOverlayToPdfPage(geometry));
+  });
   return Buffer.from(await pdf.save());
 }
 

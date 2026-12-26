@@ -6,8 +6,7 @@ const runtime = vi.hoisted(() => ({
   beforeUnmount: [] as Array<() => unknown>,
   createCanvasSignatureHandoff: vi.fn(),
   getCanvasSignatureCapabilities: vi.fn(),
-  getCanvasSignatureHandoff: vi.fn(),
-  toDataURL: vi.fn()
+  getCanvasSignatureHandoff: vi.fn()
 }));
 
 vi.mock("vue", async (original) => ({
@@ -17,16 +16,13 @@ vi.mock("vue", async (original) => ({
   useSSRContext: () => ({ modules: new Set<string>() })
 }));
 
-vi.mock("qrcode", () => ({
-  toDataURL: runtime.toDataURL
-}));
-
 vi.mock("../api/core-flow-read.api", () => ({
   createCanvasSignatureHandoff: runtime.createCanvasSignatureHandoff,
   getCanvasSignatureCapabilities: runtime.getCanvasSignatureCapabilities,
   getCanvasSignatureHandoff: runtime.getCanvasSignatureHandoff
 }));
 
+import { encodeQrMatrix } from "../lib/qrcode-svg";
 import JgSignatureHandoff from "./JgSignatureHandoff.vue";
 
 function deferred<T>() {
@@ -75,12 +71,10 @@ describe("JgSignatureHandoff polling race regression", () => {
     runtime.createCanvasSignatureHandoff.mockReset();
     runtime.getCanvasSignatureCapabilities.mockReset();
     runtime.getCanvasSignatureHandoff.mockReset();
-    runtime.toDataURL.mockReset();
 
     runtime.getCanvasSignatureCapabilities.mockResolvedValue({
       availableActions: ["create_canvas_signature_handoff"]
     });
-    runtime.toDataURL.mockResolvedValue("data:image/png;base64,qr");
 
     nextTimerId = 1;
     activeTimers.clear();
@@ -232,6 +226,30 @@ describe("JgSignatureHandoff polling race regression", () => {
     expect(activeTimers.size).toBe(0);
     expect(bindings.qrCodeUrl.value).toBe("");
     expect(emit).not.toHaveBeenCalled();
+
+    scope.stop();
+  });
+
+  it("renders a scannable SVG QR data URL with ISO 4-module quiet zone and without crispEdges", async () => {
+    const expiresAt = new Date(Date.now() + 5 * 60_000).toISOString();
+    runtime.createCanvasSignatureHandoff.mockResolvedValueOnce({
+      token: "opaque-token-0123456789abcdef0123456789abc",
+      expiresAt
+    });
+
+    const { bindings, scope } = setupHandoff();
+    for (const hook of runtime.mounted) {
+      await hook();
+    }
+
+    await bindings.createAuthorizedCanvasSignatureHandoff();
+
+    const prefix = "data:image/svg+xml;charset=utf-8,";
+    expect(bindings.qrCodeUrl.value.startsWith(prefix)).toBe(true);
+    const svg = decodeURIComponent(bindings.qrCodeUrl.value.slice(prefix.length));
+    const expectedViewBox = encodeQrMatrix(bindings.handoffUrl.value).size + 4 * 2;
+    expect(svg).toContain(`viewBox="0 0 ${expectedViewBox} ${expectedViewBox}"`);
+    expect(svg).not.toContain("crispEdges");
 
     scope.stop();
   });

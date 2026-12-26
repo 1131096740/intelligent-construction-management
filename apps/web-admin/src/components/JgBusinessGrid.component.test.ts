@@ -657,7 +657,7 @@ describe("JgBusinessGrid flagship Excel interactions", () => {
 
     // compositionend finalizes "镀锌方管"
     input.value = "镀锌方管";
-    invokeHandler(g.editorHost(), "onCompositionend", makeEvent({ target: input }));
+    invokeHandler(g.editorHost(), "onCompositionendCapture", makeEvent({ target: input }));
     await nextTick();
     expect(g.liveEdits.at(-1)).toEqual({ rowIndex: 0, prop: "name", value: "镀锌方管" });
     expect(g.editorInputs.at(-1)).toEqual({ pending: true, edited: true });
@@ -666,6 +666,86 @@ describe("JgBusinessGrid flagship Excel interactions", () => {
     await g.gridApi().commitActiveEdit();
     expect(g.source.value[0]?.name).toBe("镀锌方管");
     expect(g.editorHost().props["data-jg-editor"]).toBeUndefined();
+
+    // Regression: compositionstart must preserve DOM input value & focusout must reset composing so Escape/Enter never lock
+    invokeHandler(g.cell(0, 0), "onDblclick", makeEvent({}));
+    await nextTick();
+    expect(g.editorInput().value).toBe("镀锌方管");
+    invokeHandler(g.editorHost(), "onCompositionstartCapture", makeEvent({}));
+    expect(g.editorInput().value).toBe("镀锌方管");
+    // Simulate focus leaving mid-composition without compositionend
+    invokeHandler(g.editorHost(), "onFocusout", makeEvent({ relatedTarget: null }));
+    await nextTick();
+    expect(g.editorHost().props["data-jg-editor"]).toBeUndefined();
+    // Re-opening editor and pressing Escape must work immediately (composing was reset)
+    invokeHandler(g.cell(0, 0), "onDblclick", makeEvent({}));
+    await nextTick();
+    expect(g.editorHost().props["data-jg-editor"]).toBe("true");
+    invokeHandler(g.editorHost(), "onKeydownCapture", makeEvent({ key: "Escape" }));
+    await nextTick();
+    expect(g.editorHost().props["data-jg-editor"]).toBeUndefined();
+
+    g.unmount();
+  });
+
+  it("unconditionally intercepts Ctrl/Cmd+Z and Ctrl/Cmd+Y/Shift+Z in navigation mode even when stack is empty so redo stays intact", async () => {
+    const g = mountGrid({
+      source: [
+        { name: "初始材料", spec: "S1", qty: "1", total: "10" }
+      ],
+      columns: baseColumns
+    });
+
+    // Click (0, 0) and Delete to create 1 undo entry
+    invokeHandler(g.cell(0, 0), "onMousedown", makeEvent({ button: 0, target: g.cell(0, 0) }));
+    emitWindowEvent("mouseup", makeEvent({}));
+    await nextTick();
+    invokeHandler(g.editorHost(), "onKeydownCapture", makeEvent({ key: "Delete" }));
+    await nextTick();
+    expect(g.source.value[0]?.name).toBe("");
+
+    // First Ctrl+Z undoes back to "初始材料" (stack is now empty)
+    const undo1 = makeEvent({ key: "z", ctrlKey: true, shiftKey: false });
+    invokeHandler(g.editorHost(), "onKeydownCapture", undo1);
+    await nextTick();
+    expect(undo1.defaultPrevented).toBe(true);
+    expect(undo1.propagationStopped).toBe(true);
+    expect(g.source.value[0]?.name).toBe("初始材料");
+
+    // Extra Ctrl+Z when undo stack is empty MUST still preventDefault & stopPropagation and MUST NOT open editor!
+    const extraUndo = makeEvent({ key: "z", ctrlKey: true, shiftKey: false });
+    invokeHandler(g.editorHost(), "onKeydownCapture", extraUndo);
+    await nextTick();
+    expect(extraUndo.defaultPrevented).toBe(true);
+    expect(extraUndo.propagationStopped).toBe(true);
+    expect(g.editorHost().props["data-jg-editor"]).toBeUndefined();
+
+    // Subsequent Ctrl+Y redoes cleanly!
+    const redo1 = makeEvent({ key: "y", ctrlKey: true, shiftKey: false });
+    invokeHandler(g.editorHost(), "onKeydownCapture", redo1);
+    await nextTick();
+    expect(redo1.defaultPrevented).toBe(true);
+    expect(redo1.propagationStopped).toBe(true);
+    expect(g.source.value[0]?.name).toBe("");
+
+    // Extra Cmd+Shift+Z when redo stack is empty MUST also preventDefault & stopPropagation
+    const extraRedo = makeEvent({ key: "z", metaKey: true, shiftKey: true });
+    invokeHandler(g.editorHost(), "onKeydownCapture", extraRedo);
+    await nextTick();
+    expect(extraRedo.defaultPrevented).toBe(true);
+    expect(extraRedo.propagationStopped).toBe(true);
+    expect(g.editorHost().props["data-jg-editor"]).toBeUndefined();
+
+    // Undo again and verify Cmd+Shift+Z redoes cleanly after extra empty-stack undo
+    invokeHandler(g.editorHost(), "onKeydownCapture", makeEvent({ key: "z", metaKey: true, shiftKey: false }));
+    invokeHandler(g.editorHost(), "onKeydownCapture", makeEvent({ key: "z", metaKey: true, shiftKey: false }));
+    await nextTick();
+    expect(g.source.value[0]?.name).toBe("初始材料");
+    expect(g.editorHost().props["data-jg-editor"]).toBeUndefined();
+
+    invokeHandler(g.editorHost(), "onKeydownCapture", makeEvent({ key: "z", metaKey: true, shiftKey: true }));
+    await nextTick();
+    expect(g.source.value[0]?.name).toBe("");
 
     g.unmount();
   });
