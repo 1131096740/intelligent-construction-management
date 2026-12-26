@@ -12,6 +12,7 @@ import {useAuthStore} from "../../auth/auth.store";
 import * as config from "./delegation-list.config";
 import * as dateDisplay from "../../lib/date-display";
 import * as errors from "../../api/error-message";
+import * as sharedDomain from "@jiangkong/shared-domain";
 import * as sensitiveDialogConfig from "../../components/sensitive-action-dialog.config";
 import * as tablePrefsModule from "../../app/use-table-preferences";
 import * as jgLedgerConfig from "../../components/jg-ledger-table.config";
@@ -92,6 +93,7 @@ const page = compile("./DelegationListPage.vue", {
   "../../components/jg-ledger-table.config": jgLedgerConfig,
   "../../components/SensitiveActionDialog.vue": {
     default: compile("../../components/SensitiveActionDialog.vue", {
+      "@jiangkong/shared-domain": sharedDomain,
       "./sensitive-action-dialog.config": sensitiveDialogConfig
     })
   },
