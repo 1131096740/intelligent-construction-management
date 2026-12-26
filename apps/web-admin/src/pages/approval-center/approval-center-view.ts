@@ -416,6 +416,40 @@ export function resolveHandlerAndProxy(
   };
 }
 
+const PREFORMATTED_YUAN_AMOUNT_RE =
+  /^([-+−]?)\s*[¥￥]\s*([-+−]?)\s*(\d[\d,]*(?:\.\d+)?)(?:\s*元)?$/u;
+const PREFORMATTED_YUAN_SUFFIX_RE =
+  /^([-+−]?)\s*(\d[\d,]*(?:\.\d+)?)\s*元$/u;
+
+export function normalizeApprovalAmount(
+  amountText: string | null | undefined
+): string | null {
+  const trimmed = cleanText(amountText);
+  if (!trimmed || trimmed === "—" || trimmed === "-") return null;
+  const symbolMatch = PREFORMATTED_YUAN_AMOUNT_RE.exec(trimmed);
+  if (symbolMatch) {
+    const signRaw = symbolMatch[1] || symbolMatch[2] || "";
+    const sign = signRaw === "-" || signRaw === "−" ? "-" : "";
+    return `${sign}${symbolMatch[3]}`;
+  }
+  const suffixMatch = PREFORMATTED_YUAN_SUFFIX_RE.exec(trimmed);
+  if (suffixMatch) {
+    const sign = suffixMatch[1] === "-" || suffixMatch[1] === "−" ? "-" : "";
+    return `${sign}${suffixMatch[2]}`;
+  }
+  return trimmed;
+}
+
+export function shouldShowParallelCompletionText(
+  row: Pick<ApprovalCenterRow, "parallelCompletionText" | "currentHandlerSubtitle">
+): boolean {
+  const text = cleanText(row.parallelCompletionText);
+  if (!text) return false;
+  const sanitizedSubtitle = sanitizeLedgerDisplayText(row.currentHandlerSubtitle, "");
+  if (!sanitizedSubtitle) return true;
+  return !sanitizedSubtitle.includes(text) && !/已批\s*\d+\s*\/\s*\d+/u.test(sanitizedSubtitle);
+}
+
 export function formatCentsToYuanText(amountCents?: number | string | bigint | null): string {
   if (amountCents === null || amountCents === undefined || amountCents === "") return "";
   if (typeof amountCents === "number") {
@@ -885,9 +919,15 @@ export function sortApprovalCenterRows(
   tab: ApprovalCenterTabKey
 ): ApprovalCenterRow[] {
   const activeSort = sort ?? defaultApprovalCenterSort(tab);
+  const prioritizeOverdue =
+    tab === "pendingApproval" &&
+    (sort === null || (activeSort.key === "submittedAt" && activeSort.direction === "asc"));
   return rows
     .map((row, index) => ({ row, index }))
     .sort((left, right) => {
+      if (prioritizeOverdue && left.row.overdue !== right.row.overdue) {
+        return left.row.overdue ? -1 : 1;
+      }
       let diff = 0;
       if (activeSort.key === "submittedAt") {
         diff = compareNullableNumbers(left.row.submittedAtMs, right.row.submittedAtMs, activeSort.direction);

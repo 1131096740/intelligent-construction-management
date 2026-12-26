@@ -3,10 +3,12 @@ import { describe, expect, it } from "vitest";
 
 const source = readFileSync(new URL("./ApprovalCenterPage.vue", import.meta.url), "utf8");
 
-describe("ApprovalCenterPage 1440px first-screen columns, URL query & quick presets", () => {
-  it("wires useUrlTableQuery with canonical reset and quick filter presets", () => {
+describe("ApprovalCenterPage 1440px first-screen columns, split peek pane, URL query & quick presets", () => {
+  it("wires useUrlTableQuery with canonical reset, ?peek sync, and quick filter presets", () => {
     expect(source).toContain("useUrlTableQuery");
     expect(source).toContain("useUrlQuerySync");
+    expect(source).toContain('readSingleRouteQuery(route.query, "peek")');
+    expect(source).toContain('peek: { type: "string", state: peekRowId, debounceMs: 0 }');
     expect(source).toContain("只看逾期");
     expect(source).toContain("待复核/归档");
     expect(source).toContain(':show-reset="true"');
@@ -15,28 +17,58 @@ describe("ApprovalCenterPage 1440px first-screen columns, URL query & quick pres
     expect(source).toContain('normalizeLegacyProject: () => ""');
   });
 
-  it("reorders default visible columns and keeps project/payee/handler visible by default", () => {
-    expect(source).toContain("schemaVersion: 3");
+  it("sets schemaVersion 4 with business-first 6 columns, JgAmount, and optional atomic columns in column settings", () => {
+    expect(source).toContain("schemaVersion: 4");
     expect(source).toContain("approvalCenterDesktopColumns.value");
-    expect(source).toContain("projectName: { defaultVisible: true, defaultWidth: 180, minWidth: 140 }");
-    expect(source).toContain("payeeName: { defaultVisible: true, defaultWidth: 164, minWidth: 132 }");
-    expect(source).toContain("handlerName: { defaultVisible: true, defaultWidth: 116, minWidth: 96 }");
+    expect(source).toContain('summary: { label: "事由与归属"');
+    expect(source).toContain('amountText: { label: "金额（元）"');
+    expect(source).toContain("<JgAmount");
+    expect(source).toContain("normalizeApprovalAmount(row.amountText)");
+    expect(source).toContain("hide-symbol");
+    expect(source).toContain(':current-user-name="auth.user?.name"');
+    expect(source).toContain("projectName: { defaultVisible: false");
+    expect(source).toContain("payeeName: { defaultVisible: false");
+    expect(source).toContain("handlerName: { defaultVisible: false");
+    expect(source).toContain('businessCode: { label: "单号", defaultVisible: false');
+    expect(source).toContain("businessTypeLabel: { defaultVisible: false");
     const orderMatch = source.match(
       /const APPROVAL_CENTER_FIRST_SCREEN_ORDER = \[([\s\S]*?)\];/
     );
     expect(orderMatch).not.toBeNull();
     const order = Array.from(orderMatch?.[1].matchAll(/"([^"]+)"/g) ?? []).map((m) => m[1]);
-    expect(order.slice(0, 7)).toEqual([
-      "businessCode",
-      "status",
+    expect(order.slice(0, 5)).toEqual([
+      "summary",
       "amountText",
       "currentNode",
-      "summary",
-      "businessTypeLabel",
+      "status",
       "submittedAt"
     ]);
     expect(order.at(-1)).toBe("operation");
     expect(source).not.toContain('v-show="!compactRecords || mobileFiltersExpanded"');
+  });
+
+  it("mounts in-page desktop JgApprovalPeekPane split layout with keyboard shortcuts and zero t-drawer", () => {
+    expect(source).toContain("<JgApprovalPeekPane");
+    expect(source).not.toContain("<t-drawer");
+    expect(source).toContain("approval-row--peek-active");
+    expect(source).toContain(
+      "grid-template-columns: minmax(0, 1fr) clamp(var(--jg-layout-review-pane-min), 32vw, var(--jg-layout-review-pane-max));"
+    );
+    expect(source).toContain("@container jg-page (width >= 1120px)");
+    expect(source).toContain("ArrowDown");
+    expect(source).toContain("ArrowUp");
+    expect(source).toContain("Escape");
+  });
+
+  it("eliminates raw t-tag and warning buttons, suppresses duplicate counts, and fixes mobile card navigation & rejection alert", () => {
+    expect(source).not.toMatch(/<t-tag(?=\s|\/?>)/u);
+    expect(source).not.toContain('theme="warning"');
+    expect(source).toContain("<JgStatusTag");
+    expect(source).toContain(':total-content="false"');
+    expect(source).toContain(':risk="row.overdue || row.isRejected"');
+    expect(source).toContain(':new-tab="false"');
+    expect(source).toContain("approval-mobile-rejected");
+    expect(source).toContain("shouldShowParallelCompletionText");
   });
 
   it("uses a single continuous approval button without toggle switch or row-click queue hijacking", () => {

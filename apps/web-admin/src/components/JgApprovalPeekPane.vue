@@ -1,0 +1,439 @@
+<script setup lang="ts">
+import { computed } from "vue";
+import { formatBeijingDateTime } from "../lib/date-display";
+import {
+  normalizeApprovalAmount,
+  resolveApprovalActionGroup,
+  type ApprovalCenterRow,
+  type ApprovalCenterTabKey
+} from "../pages/approval-center/approval-center-view";
+import JgAmount from "./JgAmount.vue";
+import JgBusinessRecordLink from "./JgBusinessRecordLink.vue";
+import JgCopyText from "./JgCopyText.vue";
+import JgPendingHandlerCell from "./JgPendingHandlerCell.vue";
+import JgStatusTag from "./JgStatusTag.vue";
+
+defineOptions({
+  name: "JgApprovalPeekPane"
+});
+
+const props = withDefaults(
+  defineProps<{
+    row: ApprovalCenterRow;
+    activeView: ApprovalCenterTabKey;
+    currentUserName?: string | null;
+    canWithdraw?: boolean;
+    resolveTarget?: (row: ApprovalCenterRow) => string;
+  }>(),
+  {
+    currentUserName: undefined,
+    canWithdraw: false,
+    resolveTarget: undefined
+  }
+);
+
+const emit = defineEmits<{
+  close: [];
+  "open-progress": [row: ApprovalCenterRow];
+  withdraw: [row: ApprovalCenterRow];
+}>();
+
+const normalizedAmount = computed(() => normalizeApprovalAmount(props.row.amountText));
+
+const isReviewItem = computed(() => {
+  if (props.row.actionGroup === "review") return true;
+  if (props.row.workItem) {
+    return resolveApprovalActionGroup(props.row.workItem) === "review";
+  }
+  return false;
+});
+
+const hasProjectName = computed(
+  () => Boolean(props.row.projectName && props.row.projectName !== "—")
+);
+
+const resolvedTargetPath = computed(() => {
+  if (props.resolveTarget) {
+    return props.resolveTarget(props.row);
+  }
+  return props.row.targetPath ?? "";
+});
+
+const overdueDisplayText = computed(() => props.row.overdueText || "已逾期");
+
+const showStayedSubtext = computed(
+  () => Boolean(props.row.stayedText && props.row.stayedText !== props.row.submittedAtText)
+);
+
+const reminderText = computed(() => {
+  if (props.activeView !== "pendingApproval" || !props.row.latestInAppReminder) {
+    return "";
+  }
+  const reminder = props.row.latestInAppReminder;
+  const timeText = formatBeijingDateTime(reminder.remindedAt);
+  const head = `${reminder.actorName}于 ${timeText} 催办`;
+  return reminder.note ? `${head}：${reminder.note}` : head;
+});
+</script>
+
+<template>
+  <aside
+    class="jg-approval-peek-pane"
+    aria-label="审批事项快览"
+  >
+    <header class="jg-approval-peek-pane__header">
+      <div class="jg-approval-peek-pane__eyebrow">
+        <span class="jg-approval-peek-pane__eyebrow-item">{{ row.businessTypeLabel }}</span>
+        <span
+          v-if="hasProjectName"
+          class="jg-approval-peek-pane__eyebrow-item"
+        >{{ row.projectName }}</span>
+        <span
+          v-if="isReviewItem"
+          class="jg-approval-peek-pane__eyebrow-review"
+        >待复核确认</span>
+      </div>
+      <t-button
+        variant="text"
+        theme="default"
+        size="small"
+        class="jg-approval-peek-pane__close"
+        aria-label="收起快览"
+        @click="emit('close')"
+      >
+        收起
+      </t-button>
+    </header>
+
+    <div class="jg-approval-peek-pane__body">
+      <h3 class="jg-approval-peek-pane__title">
+        {{ row.summary }}
+      </h3>
+
+      <div class="jg-approval-peek-pane__hero">
+        <JgAmount
+          :value="normalizedAmount"
+          size="summary"
+          align="left"
+        />
+        <div class="jg-approval-peek-pane__status-row">
+          <JgStatusTag
+            variant="dot"
+            :label="row.statusLabel"
+            :tone="row.statusTheme"
+          />
+          <span
+            v-if="row.overdue"
+            class="jg-approval-peek-pane__overdue"
+          >{{ overdueDisplayText }}</span>
+          <span
+            v-if="row.parallelCompletionText"
+            class="jg-approval-peek-pane__parallel"
+          >{{ row.parallelCompletionText }}</span>
+        </div>
+      </div>
+
+      <div
+        v-if="row.isRejected && row.nextAction"
+        class="jg-approval-peek-pane__notice jg-approval-peek-pane__notice--danger"
+        role="alert"
+      >
+        <span class="jg-approval-peek-pane__notice-title">单据已被退回</span>
+        <span class="jg-approval-peek-pane__notice-body">下一步：{{ row.nextAction }}</span>
+      </div>
+
+      <div
+        v-if="reminderText"
+        class="jg-approval-peek-pane__notice jg-approval-peek-pane__notice--reminder"
+        role="note"
+      >
+        <span class="jg-approval-peek-pane__notice-title">站内催办提醒</span>
+        <span class="jg-approval-peek-pane__notice-body">{{ reminderText }}</span>
+      </div>
+
+      <dl class="jg-approval-peek-pane__facts">
+        <div class="jg-approval-peek-pane__fact">
+          <dt>经办人</dt>
+          <dd>
+            <span>{{ row.handlerName }}</span>
+            <span
+              v-if="row.proxyApplicantSubtitle"
+              class="jg-approval-peek-pane__sub"
+            >{{ row.proxyApplicantSubtitle }}</span>
+          </dd>
+        </div>
+
+        <div class="jg-approval-peek-pane__fact">
+          <dt>收款人 / 相对方</dt>
+          <dd>{{ row.payeeName }}</dd>
+        </div>
+
+        <div class="jg-approval-peek-pane__fact">
+          <dt>所属项目</dt>
+          <dd>{{ row.projectName }}</dd>
+        </div>
+
+        <div class="jg-approval-peek-pane__fact">
+          <dt>业务单号</dt>
+          <dd>
+            <JgCopyText
+              :text="row.businessCode"
+              label="业务单号"
+              mono
+            />
+          </dd>
+        </div>
+
+        <div class="jg-approval-peek-pane__fact">
+          <dt>提交时间</dt>
+          <dd>
+            <time
+              v-if="row.submittedAt"
+              :datetime="row.submittedAt"
+            >{{ row.submittedAtText }}</time>
+            <span v-else>{{ row.submittedAtText }}</span>
+            <span
+              v-if="showStayedSubtext"
+              class="jg-approval-peek-pane__sub"
+            >{{ row.stayedText }}</span>
+          </dd>
+        </div>
+
+        <div class="jg-approval-peek-pane__fact">
+          <dt>当前待办人</dt>
+          <dd>
+            <JgPendingHandlerCell
+              :names="row.currentHandlerNames"
+              :mode="row.currentHandlerMode"
+              :subtitle="row.currentHandlerSubtitle"
+              :fallback="row.currentNode"
+              :current-user-name="currentUserName"
+            />
+          </dd>
+        </div>
+      </dl>
+    </div>
+
+    <footer class="jg-approval-peek-pane__footer">
+      <div class="jg-approval-peek-pane__actions">
+        <JgBusinessRecordLink
+          v-if="resolvedTargetPath"
+          :to="resolvedTargetPath"
+          :new-tab="true"
+          appearance="button-primary"
+          size="medium"
+          label="查看原单"
+        />
+        <t-button
+          variant="outline"
+          theme="default"
+          size="medium"
+          @click="emit('open-progress', row)"
+        >
+          查看进度
+        </t-button>
+        <t-button
+          v-if="canWithdraw"
+          variant="outline"
+          theme="default"
+          size="medium"
+          @click="emit('withdraw', row)"
+        >
+          撤回审批
+        </t-button>
+      </div>
+      <p class="jg-approval-peek-pane__shortcuts">
+        ↑↓ 切换 · O 打开原单 · Esc 收起
+      </p>
+    </footer>
+  </aside>
+</template>
+
+<style scoped>
+.jg-approval-peek-pane {
+  position: sticky;
+  top: var(--jg-space-md);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  max-height: calc(100dvh - var(--jg-layout-header-height) - var(--jg-space-xl));
+  background: var(--jg-color-bg-surface);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-panel);
+  box-shadow: var(--jg-shadow-card);
+  overflow: hidden;
+}
+
+.jg-approval-peek-pane__header {
+  flex-shrink: 0;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--jg-space-sm);
+  padding: var(--jg-space-md) var(--jg-space-lg) var(--jg-space-sm);
+  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
+}
+
+.jg-approval-peek-pane__eyebrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--jg-space-sm);
+  row-gap: var(--jg-space-xs);
+  min-width: 0;
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+  line-height: var(--jg-line-height-compact);
+}
+
+.jg-approval-peek-pane__eyebrow-item {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.jg-approval-peek-pane__eyebrow-review {
+  color: var(--jg-status-warning-ink);
+  font-weight: var(--jg-font-weight-medium);
+  white-space: nowrap;
+}
+
+.jg-approval-peek-pane__close {
+  flex: 0 0 auto;
+  color: var(--jg-color-text-secondary);
+}
+
+.jg-approval-peek-pane__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  align-content: start;
+  gap: var(--jg-space-md);
+  padding: var(--jg-space-md) var(--jg-space-lg);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.jg-approval-peek-pane__title {
+  margin: 0;
+  color: var(--jg-color-text-primary);
+  font-size: var(--jg-font-size-summary-value);
+  font-weight: var(--jg-font-weight-semibold);
+  line-height: var(--jg-line-height-title);
+  letter-spacing: var(--jg-letter-spacing-title);
+  overflow-wrap: anywhere;
+}
+
+.jg-approval-peek-pane__hero {
+  display: grid;
+  gap: var(--jg-space-sm);
+  padding-bottom: var(--jg-space-md);
+  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
+}
+
+.jg-approval-peek-pane__status-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--jg-space-md);
+  row-gap: var(--jg-space-xs);
+}
+
+.jg-approval-peek-pane__overdue {
+  color: var(--jg-color-danger);
+  font-size: var(--jg-font-size-meta);
+  font-weight: var(--jg-font-weight-medium);
+  line-height: var(--jg-line-height-compact);
+  white-space: nowrap;
+}
+
+.jg-approval-peek-pane__parallel {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+  line-height: var(--jg-line-height-compact);
+  white-space: nowrap;
+}
+
+.jg-approval-peek-pane__notice {
+  display: grid;
+  gap: var(--jg-space-xs);
+  padding: var(--jg-space-sm) var(--jg-space-md);
+  border-radius: var(--jg-radius-control);
+  font-size: var(--jg-font-size-meta);
+  line-height: var(--jg-line-height-body);
+  overflow-wrap: anywhere;
+}
+
+.jg-approval-peek-pane__notice--danger {
+  background: var(--jg-color-bg-danger-soft);
+  color: var(--jg-color-danger);
+}
+
+.jg-approval-peek-pane__notice--reminder {
+  background: var(--jg-color-bg-warning-soft);
+  color: var(--jg-status-warning-ink);
+}
+
+.jg-approval-peek-pane__notice-title {
+  font-weight: var(--jg-font-weight-semibold);
+}
+
+.jg-approval-peek-pane__facts {
+  display: grid;
+  gap: var(--jg-space-md);
+  margin: 0;
+  min-width: 0;
+}
+
+.jg-approval-peek-pane__fact {
+  display: grid;
+  gap: var(--jg-space-xs);
+  min-width: 0;
+}
+
+.jg-approval-peek-pane__fact dt {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+  line-height: var(--jg-line-height-compact);
+}
+
+.jg-approval-peek-pane__fact dd {
+  display: grid;
+  gap: var(--jg-space-xs);
+  margin: 0;
+  min-width: 0;
+  color: var(--jg-color-text-primary);
+  font-size: var(--jg-font-size-body);
+  line-height: var(--jg-line-height-body);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.jg-approval-peek-pane__sub {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+  line-height: var(--jg-line-height-compact);
+}
+
+.jg-approval-peek-pane__footer {
+  flex-shrink: 0;
+  display: grid;
+  gap: var(--jg-space-sm);
+  padding: var(--jg-space-md) var(--jg-space-lg);
+  background: var(--jg-color-bg-surface);
+  border-top: var(--jg-border-width-base) solid var(--jg-color-border);
+}
+
+.jg-approval-peek-pane__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-sm);
+}
+
+.jg-approval-peek-pane__shortcuts {
+  margin: 0;
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+  line-height: var(--jg-line-height-compact);
+}
+</style>

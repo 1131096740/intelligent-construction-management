@@ -23,6 +23,7 @@ import {
   filterApprovalItems,
   formatCentsToYuanText,
   isRejectedWorkItem,
+  normalizeApprovalAmount,
   overdueBadgeText,
   paginateApprovalItems,
   parallelCompletionText,
@@ -32,6 +33,7 @@ import {
   resolveApprovalWorkItemTargetPath,
   resolveHandlerAndProxy,
   resolveNextApprovalCenterTabSort,
+  shouldShowParallelCompletionText,
   workItemToApprovalCenterRow
 } from "./approval-center-view";
 
@@ -490,6 +492,129 @@ describe("审批中心统一清单行模型：状态精准化、代填区分、�
     expect(
       filterAndSortApprovalCenterRows(rows, emptyApprovalCenterFilters, { key: "amountText", direction: "desc" }, "pendingApproval").map((r) => r.id)
     ).toEqual(["approval:late", "approval:mid", "approval:early", "approval:no-time"]);
+  });
+
+  it("待我审批默认排序下逾期事项优先置顶，再按最早提交（停留最久）升序；显式切列排序不受逾期置顶干预", () => {
+    const rows = [
+      workItemToApprovalCenterRow(
+        item({
+          id: "approval:normal-earliest",
+          overdue: false,
+          submittedAt: "2026-12-01T08:00:00.000Z",
+          amountText: "¥90,000.00"
+        })
+      ),
+      workItemToApprovalCenterRow(
+        item({
+          id: "approval:overdue-newer",
+          overdue: true,
+          submittedAt: "2026-12-10T08:00:00.000Z",
+          amountText: "¥2,000.00"
+        })
+      ),
+      workItemToApprovalCenterRow(
+        item({
+          id: "approval:overdue-older",
+          overdue: true,
+          submittedAt: "2026-12-05T08:00:00.000Z",
+          amountText: "¥1,000.00"
+        })
+      ),
+      workItemToApprovalCenterRow(
+        item({
+          id: "approval:normal-later",
+          overdue: false,
+          submittedAt: "2026-12-12T08:00:00.000Z",
+          amountText: "¥50,000.00"
+        })
+      )
+    ];
+
+    expect(
+      filterAndSortApprovalCenterRows(rows, emptyApprovalCenterFilters, null, "pendingApproval").map((r) => r.id)
+    ).toEqual([
+      "approval:overdue-older",
+      "approval:overdue-newer",
+      "approval:normal-earliest",
+      "approval:normal-later"
+    ]);
+
+    expect(
+      filterAndSortApprovalCenterRows(
+        rows,
+        emptyApprovalCenterFilters,
+        { key: "submittedAt", direction: "asc" },
+        "pendingApproval"
+      ).map((r) => r.id)
+    ).toEqual([
+      "approval:overdue-older",
+      "approval:overdue-newer",
+      "approval:normal-earliest",
+      "approval:normal-later"
+    ]);
+
+    expect(
+      filterAndSortApprovalCenterRows(
+        rows,
+        emptyApprovalCenterFilters,
+        { key: "submittedAt", direction: "desc" },
+        "pendingApproval"
+      ).map((r) => r.id)
+    ).toEqual([
+      "approval:normal-later",
+      "approval:overdue-newer",
+      "approval:overdue-older",
+      "approval:normal-earliest"
+    ]);
+
+    expect(
+      filterAndSortApprovalCenterRows(
+        rows,
+        emptyApprovalCenterFilters,
+        { key: "amountText", direction: "desc" },
+        "pendingApproval"
+      ).map((r) => r.id)
+    ).toEqual([
+      "approval:normal-earliest",
+      "approval:normal-later",
+      "approval:overdue-newer",
+      "approval:overdue-older"
+    ]);
+  });
+
+  it("normalizeApprovalAmount 规范化预格式化金额文本并保留非金额文案，shouldShowParallelCompletionText 去重副行多人审批进度", () => {
+    expect(normalizeApprovalAmount("¥1,200.00")).toBe("1,200.00");
+    expect(normalizeApprovalAmount("-¥1,250.50")).toBe("-1,250.50");
+    expect(normalizeApprovalAmount("¥-1,250.50")).toBe("-1,250.50");
+    expect(normalizeApprovalAmount("500元")).toBe("500");
+    expect(normalizeApprovalAmount("—")).toBeNull();
+    expect(normalizeApprovalAmount("")).toBeNull();
+    expect(normalizeApprovalAmount("共 15 条")).toBe("共 15 条");
+
+    expect(
+      shouldShowParallelCompletionText({
+        parallelCompletionText: "已批 1/4",
+        currentHandlerSubtitle: "多人审批（已批 1/4）"
+      })
+    ).toBe(false);
+    expect(
+      shouldShowParallelCompletionText({
+        parallelCompletionText: "已批 1/4",
+        currentHandlerSubtitle: "并联审批（并联完成 1/4）"
+      })
+    ).toBe(false);
+    expect(
+      shouldShowParallelCompletionText({
+        parallelCompletionText: "已批 1/4",
+        currentHandlerSubtitle: "财务主管审批"
+      })
+    ).toBe(true);
+    expect(
+      shouldShowParallelCompletionText({
+        parallelCompletionText: "",
+        currentHandlerSubtitle: null
+      })
+    ).toBe(false);
   });
 
   it("默认倒序视图（我发起的/我参与的/我可查看）点击提交时间表头触发 none 时顺滑切到升序，再点回到倒序", () => {
