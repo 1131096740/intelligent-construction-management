@@ -1,114 +1,71 @@
 <template>
   <section class="project-operating-page jg-responsive-detail">
-    <header class="cockpit-header">
-      <div class="cockpit-header__main">
-        <div class="cockpit-header__identity">
-          <h1>项目经营</h1>
-          <label class="project-picker">
-            <span class="sr-only">当前项目</span>
-            <t-select
-              v-model="selectedProjectId"
-              filterable
-              :disabled="loadingProjects || projectSwitching || projects.length === 0"
-              :options="projectSelectOptions"
-              :popup-props="projectSelectPopupProps"
-              aria-label="选择当前项目"
-              placeholder="选择项目"
-              @change="handleProjectChange"
-            />
-          </label>
-          <t-tag
-            v-if="isSelfOperatedProject"
-            size="small"
-            variant="light"
-            theme="primary"
-          >
-            我方自营总包 · {{ generalContractorCompany?.name || "总包公司" }}
-          </t-tag>
-          <t-tag
-            v-if="integrityBadge"
-            size="small"
-            variant="light"
-            :theme="integrityBadge.theme"
-          >
-            {{ integrityBadge.label }}
-          </t-tag>
-          <dl
-            v-if="overview?.operatingProjection.asOf.businessDate"
-            class="project-as-of"
-          >
-            <dt>基准日</dt>
-            <dd>{{ overview.operatingProjection.asOf.businessDate }}</dd>
-          </dl>
-        </div>
-        <div class="cockpit-header__actions">
-          <t-button
-            v-if="canManageProjects"
-            theme="primary"
-            size="medium"
-            @click="openProjectCreateDialog"
-          >
-            新建项目
-          </t-button>
-          <JgBusinessRecordLink
-            v-if="selectedProjectId && canOpenPaymentPlans"
-            :to="paymentPlanEntryLocation"
-            appearance="button-outline"
-            size="medium"
-            :label="canCreatePaymentPlan ? '发起资金计划' : '项目资金计划'"
-          />
-          <JgBusinessRecordLink
-            v-if="selectedProjectId"
-            :to="{ path: '/业主结算与收款', query: { projectId: selectedProjectId } }"
-            appearance="button-outline"
-            size="medium"
-            label="业主结算与收款"
-          />
-          <t-dropdown
-            v-if="headerMoreActionOptions.length"
-            :options="headerMoreActionOptions"
-            trigger="click"
-            @click="handleHeaderMoreAction"
-          >
-            <t-button
-              variant="outline"
-              size="medium"
-            >
-              更多操作
-            </t-button>
-          </t-dropdown>
-        </div>
-      </div>
-    </header>
-
-    <section
-      v-if="overview"
-      class="cockpit-kpi-strip"
-      aria-label="项目核心经营指标"
+    <JgPeriodContextBar
+      title="项目经营"
+      :as-of-date="overview?.operatingProjection.asOf.businessDate ?? null"
+      :mode-label="headerModeLabel"
+      :integrity-label="integrityBadge?.label"
+      :integrity-tone="integrityBadge?.theme ?? 'default'"
     >
-      <RouterLink
-        v-for="kpi in cockpitHeroKpis"
-        :key="kpi.label"
-        :to="kpi.to"
-        class="cockpit-kpi-link"
-        :aria-label="`${kpi.label} ${kpi.value}，${kpi.hint}`"
-      >
-        <article class="cockpit-kpi-card cockpit-kpi-card--interactive">
-          <div class="cockpit-kpi-card__head">
-            <span class="cockpit-kpi-card__label">{{ kpi.label }}</span>
-          </div>
-          <strong
-            class="cockpit-kpi-card__value jg-money"
-            :class="kpi.tone ? `is-${kpi.tone}` : ''"
-          >{{ kpi.value }}</strong>
-          <span class="cockpit-kpi-card__meta">{{ kpi.meta }}</span>
-          <span
-            class="cockpit-kpi-card__hint"
-            :class="{ 'is-warning': Boolean(kpi.warningHint) }"
-          >{{ kpi.hint }}</span>
-        </article>
-      </RouterLink>
-    </section>
+      <template #picker>
+        <label class="project-picker">
+          <span class="sr-only">当前项目</span>
+          <t-select
+            v-model="selectedProjectId"
+            filterable
+            :disabled="loadingProjects || projectSwitching || projects.length === 0"
+            :options="projectSelectOptions"
+            :popup-props="projectSelectPopupProps"
+            aria-label="选择当前项目"
+            placeholder="选择项目"
+            @change="handleProjectChange"
+          />
+        </label>
+      </template>
+      <template #actions>
+        <t-button
+          v-if="canManageProjects"
+          variant="outline"
+          size="medium"
+          @click="openProjectCreateDialog"
+        >
+          新建项目
+        </t-button>
+        <JgBusinessRecordLink
+          v-if="selectedProjectId && canOpenPaymentPlans"
+          :to="paymentPlanEntryLocation"
+          appearance="button-outline"
+          size="medium"
+          :label="canCreatePaymentPlan ? '发起资金计划' : '项目资金计划'"
+        />
+        <JgBusinessRecordLink
+          v-if="selectedProjectId"
+          :to="{ path: '/业主结算与收款', query: { projectId: selectedProjectId } }"
+          appearance="button-outline"
+          size="medium"
+          label="业主结算与收款"
+        />
+        <t-dropdown
+          v-if="headerMoreActionOptions.length"
+          :options="headerMoreActionOptions"
+          trigger="click"
+          @click="handleHeaderMoreAction"
+        >
+          <t-button
+            variant="outline"
+            size="medium"
+          >
+            更多操作
+          </t-button>
+        </t-dropdown>
+      </template>
+    </JgPeriodContextBar>
+
+    <JgMetricStrip
+      v-if="overview"
+      :items="cockpitHeroKpis"
+      aria-label="项目核心经营指标"
+    />
 
     <t-alert
       v-if="projectMessage"
@@ -144,47 +101,14 @@
         label="项目概览"
       >
         <div class="overview-tab-stack">
-          <section
+          <JgStatusBar
             v-if="overview && cashWaterfall.total > 0"
-            class="cash-waterfall"
-            aria-label="项目资金水位拆解"
-          >
-            <div class="cash-waterfall__head">
-              <span class="cash-waterfall__title">项目资金水位拆解</span>
-              <span class="cash-waterfall__meta jg-money">
-                到账参考 {{ cashWaterfall.baseLabel }} · 按现金算最多可分 {{ cashWaterfall.freeLabel }}
-              </span>
-            </div>
-            <div class="cash-waterfall__track">
-              <div
-                v-if="cashWaterfall.paidPctText !== '0%'"
-                class="cash-waterfall__seg cash-waterfall__seg--paid cash-waterfall__seg--has-value"
-                :style="{ width: `${cashWaterfall.paidPct}%` }"
-              />
-              <div
-                v-if="cashWaterfall.lockedPctText !== '0%'"
-                class="cash-waterfall__seg cash-waterfall__seg--locked cash-waterfall__seg--has-value"
-                :style="{ width: `${cashWaterfall.lockedPct}%` }"
-              />
-              <div
-                v-if="cashWaterfall.freePctText !== '0%'"
-                class="cash-waterfall__seg cash-waterfall__seg--free cash-waterfall__seg--has-value"
-                :style="{ width: `${cashWaterfall.freePct}%` }"
-              />
-            </div>
-            <div class="cash-waterfall__legend">
-              <span><i class="cash-waterfall__dot cash-waterfall__dot--paid" />已实付 <strong class="jg-money">{{ cashWaterfall.paidLabel }}</strong>（{{ cashWaterfall.paidPctText }}）</span>
-              <span><i class="cash-waterfall__dot cash-waterfall__dot--locked" />预留与争议锁定 <strong class="jg-money">{{ cashWaterfall.lockedLabel }}</strong>（{{ cashWaterfall.lockedPctText }}）</span>
-              <span><i class="cash-waterfall__dot cash-waterfall__dot--free" />按现金算最多可分 <strong class="jg-money">{{ cashWaterfall.freeLabel }}</strong>（{{ cashWaterfall.freePctText }}）</span>
-            </div>
-            <p
-              v-if="!cashWaterfall.reconciled && cashWaterfall.reconcileWarning"
-              class="cash-waterfall__warning"
-              role="status"
-            >
-              {{ cashWaterfall.reconcileWarning }}
-            </p>
-          </section>
+            title="项目资金水位拆解"
+            :meta="`到账参考 ${cashWaterfall.baseLabel} · 按现金算最多可分 ${cashWaterfall.freeLabel}`"
+            :segments="cashWaterfallSegments"
+            :reconciled="cashWaterfall.reconciled"
+            :reconcile-warning="cashWaterfall.reconcileWarning"
+          />
 
           <div
             v-if="overview && totalZeroDetailMetricCount > 0"
@@ -213,68 +137,33 @@
             v-if="overview"
             class="overview-grid overview-metrics"
           >
-            <section class="panel">
-              <h2>现金口径 <JgBusinessHelp term="经营净现金流" /></h2>
-              <dl v-if="filteredCashItems.visibleItems.length">
-                <div
-                  v-for="item in filteredCashItems.visibleItems"
-                  :key="item.label"
-                >
-                  <dt>
-                    {{ item.label }}
-                    <JgBusinessHelp
-                      v-if="glossaryTermForOperatingLabel(item.label)"
-                      :term="glossaryTermForOperatingLabel(item.label)"
-                    />
-                  </dt>
-                  <dd class="jg-money">
-                    {{ item.value }}
-                  </dd>
-                </div>
-              </dl>
-              <p
-                v-else-if="filteredCashItems.hiddenZeroCount > 0"
-                class="overview-metrics__zero-note"
-              >
-                本区块 {{ filteredCashItems.hiddenZeroCount }} 项明细当前均为 ¥0.00
-              </p>
-            </section>
+            <JgAccountingTable
+              title="现金口径"
+              help-term="经营净现金流"
+              :items="cashAccountingItems"
+              :hidden-zero-count="filteredCashItems.hiddenZeroCount"
+            />
 
-            <section class="panel">
-              <h2>经营口径 <JgBusinessHelp term="含税合同额" /></h2>
-              <dl v-if="filteredBusinessItems.visibleItems.length">
-                <div
-                  v-for="item in filteredBusinessItems.visibleItems"
-                  :key="item.label"
-                >
-                  <dt>
-                    {{ item.label }}
-                    <JgBusinessHelp
-                      v-if="glossaryTermForOperatingLabel(item.label)"
-                      :term="glossaryTermForOperatingLabel(item.label)"
-                    />
-                  </dt>
-                  <dd class="jg-money">
-                    {{ item.value }}
-                  </dd>
-                </div>
-              </dl>
-              <p
-                v-else-if="filteredBusinessItems.hiddenZeroCount > 0"
-                class="overview-metrics__zero-note"
-              >
-                本区块 {{ filteredBusinessItems.hiddenZeroCount }} 项明细当前均为 ¥0.00
-              </p>
-              <t-button
+            <JgAccountingTable
+              title="经营口径"
+              help-term="含税合同额"
+              :items="businessAccountingItems"
+              :hidden-zero-count="filteredBusinessItems.hiddenZeroCount"
+            >
+              <template
                 v-if="overview?.constructionEnterprisePaid && !isSelfOperatedProject"
-                variant="text"
-                theme="primary"
-                size="medium"
-                @click="constructionPaidVisible = true"
+                #footer
               >
-                查看施工企业已付明细
-              </t-button>
-            </section>
+                <t-button
+                  variant="text"
+                  theme="primary"
+                  size="medium"
+                  @click="constructionPaidVisible = true"
+                >
+                  查看施工企业已付明细
+                </t-button>
+              </template>
+            </JgAccountingTable>
           </div>
 
           <ProjectExecutiveSummaryPanel
@@ -1201,7 +1090,7 @@
 import { canPerform, normalizeBusinessAmount, type RoleKey } from "@jiangkong/shared-domain";
 import type { DropdownOption, UploadFile } from "tdesign-vue-next";
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
-import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from "vue-router";
+import { useRoute, useRouter, type RouteLocationRaw } from "vue-router";
 import {
   OPERATING_PROJECTION_ROW_STATUSES,
   OPERATING_PROJECTION_ROW_STATUS_LABELS,
@@ -1278,10 +1167,17 @@ import {
 import { useAuthStore } from "../../auth/auth.store";
 import DurableFilePicker from "../../components/DurableFilePicker.vue";
 import { PRIVATE_FILE_UPLOAD_MAX_BYTES } from "../../components/file-upload-policy.config";
+import JgAccountingTable, {
+  type JgAccountingRowEmphasis,
+  type JgAccountingTableItem
+} from "../../components/JgAccountingTable.vue";
 import JgBusinessHelp from "../../components/JgBusinessHelp.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
+import JgMetricStrip from "../../components/JgMetricStrip.vue";
 import JgMoneyInput from "../../components/JgMoneyInput.vue";
+import JgPeriodContextBar from "../../components/JgPeriodContextBar.vue";
 import JgResultState from "../../components/JgResultState.vue";
+import JgStatusBar, { type JgStatusBarSegment } from "../../components/JgStatusBar.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import type { SensitiveActionFact } from "../../components/sensitive-action-dialog.config";
 import { openRouteInNewTab } from "../../lib/new-tab-navigation";
@@ -1550,6 +1446,11 @@ const isSelfOperatedProject = computed(
 const generalContractorCompany = computed(
   () => overview.value?.generalContractorCompany ?? null
 );
+const headerModeLabel = computed(() =>
+  isSelfOperatedProject.value
+    ? `我方自营总包 · ${generalContractorCompany.value?.name || "总包公司"}`
+    : undefined
+);
 const visibleOperatingProjectionExportOptions = computed(() =>
   buildOperatingProjectionExportOptions(isSelfOperatedProject.value)
 );
@@ -1605,12 +1506,39 @@ const cockpitHeroKpis = computed(() => {
     };
     return {
       ...kpi,
+      isHero: idx === 0,
       to: target.to,
       hint: kpi.warningHint ?? target.hint
     };
   });
 });
 const cashWaterfall = computed(() => buildCashWaterfall(metricsOverview.value));
+const cashWaterfallSegments = computed<JgStatusBarSegment[]>(() => [
+  {
+    key: "paid",
+    label: "已实付",
+    amountLabel: cashWaterfall.value.paidLabel,
+    pct: cashWaterfall.value.paidPct,
+    pctText: cashWaterfall.value.paidPctText,
+    tone: "spent"
+  },
+  {
+    key: "locked",
+    label: "预留与争议锁定",
+    amountLabel: cashWaterfall.value.lockedLabel,
+    pct: cashWaterfall.value.lockedPct,
+    pctText: cashWaterfall.value.lockedPctText,
+    tone: "locked"
+  },
+  {
+    key: "free",
+    label: "按现金算最多可分",
+    amountLabel: cashWaterfall.value.freeLabel,
+    pct: cashWaterfall.value.freePct,
+    pctText: cashWaterfall.value.freePctText,
+    tone: "free"
+  }
+]);
 const integrityBadge = computed<{ label: string; theme: "success" | "warning" } | null>(() => {
   if (message.value) return null;
   const current = overview.value;
@@ -1670,6 +1598,67 @@ const profitAndLossItems = computed(() => buildProfitAndLossItems(metricsOvervie
 const evidenceItems = computed(() => buildEvidenceItems(metricsOverview.value));
 const filteredCashItems = computed(() => filterOperatingMetricItems(cashItems.value, showZeroMetrics.value));
 const filteredBusinessItems = computed(() => filterOperatingMetricItems(businessItems.value, showZeroMetrics.value));
+const CASH_ACCOUNTING_META: Record<
+  string,
+  { group: string; emphasis?: JgAccountingRowEmphasis }
+> = {
+  我方实际到账: { group: "inflow" },
+  已确认施工企业拨款: { group: "inflow" },
+  历史收款口径: { group: "inflow" },
+  供应商退款: { group: "inflow" },
+  按现金算最多可分: { group: "available", emphasis: "subtotal" },
+  已实付: { group: "outflow" },
+  审批中预占: { group: "outflow" },
+  已批待付款: { group: "outflow" },
+  财务已记出账: { group: "outflow" }
+};
+const BUSINESS_ACCOUNTING_META: Record<
+  string,
+  { group: string; emphasis?: JgAccountingRowEmphasis }
+> = {
+  生效合同额: { group: "contract" },
+  "对上合同额（内部往来，不并入下游合同额）": { group: "contract" },
+  生效结算额: { group: "contract" },
+  结算可付额: { group: "contract" },
+  业主已结算: { group: "owner" },
+  业主已付: { group: "owner" },
+  业主未付: { group: "owner" },
+  未结算业主预付款: { group: "owner" },
+  施工企业扣款: { group: "owner" },
+  待核对到账差额: { group: "owner" },
+  经营收入: { group: "income", emphasis: "subtotal" },
+  "营业外收入（其他收入）": { group: "income" },
+  "项目对外支付（我方直接付下游）": { group: "payment" },
+  "施工企业已付金额（与项目对外支付不可相加）": { group: "payment" },
+  "项目对外支付（施工企业直接付下游 + 我方付下游）": { group: "payment" },
+  施工企业超付提示: { group: "payment" },
+  经营成本: { group: "cost-profit", emphasis: "subtotal" },
+  毛利: { group: "cost-profit", emphasis: "total" }
+};
+const cashAccountingItems = computed<JgAccountingTableItem[]>(() =>
+  filteredCashItems.value.visibleItems.map((item) => {
+    const meta = CASH_ACCOUNTING_META[item.label];
+    return {
+      label: item.label,
+      value: item.value,
+      helpTerm: glossaryTermForOperatingLabel(item.label),
+      group: meta?.group,
+      emphasis: meta?.emphasis
+    };
+  })
+);
+const businessAccountingItems = computed<JgAccountingTableItem[]>(() =>
+  filteredBusinessItems.value.visibleItems.map((item) => {
+    const meta = BUSINESS_ACCOUNTING_META[item.label];
+    return {
+      label: item.label,
+      value: item.value,
+      helpTerm: glossaryTermForOperatingLabel(item.label),
+      group: meta?.group,
+      emphasis: meta?.emphasis
+    };
+  })
+);
 const allDetailMetricItems = computed(() => [
   ...cashItems.value,
   ...businessItems.value,
@@ -4366,117 +4355,6 @@ function setExpenseActionError(messageText: string) {
   min-width: 0;
 }
 
-.cockpit-header {
-  background: var(--jg-color-bg-surface);
-  border: var(--jg-border-width-base) solid var(--jg-color-border);
-  border-radius: var(--jg-radius-panel);
-  overflow: hidden;
-}
-
-.cockpit-header__main {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--jg-space-sm) var(--jg-space-md);
-  padding: var(--jg-space-md) var(--jg-space-lg);
-}
-
-.cockpit-header__identity {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--jg-space-sm) var(--jg-space-md);
-  min-width: 0;
-}
-
-.cockpit-header__actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--jg-space-sm);
-}
-
-.cockpit-kpi-strip {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--jg-space-sm);
-}
-
-.cockpit-kpi-link {
-  display: block;
-  min-width: 0;
-  color: inherit;
-  text-decoration: none;
-  border-radius: var(--jg-radius-panel);
-}
-
-.cockpit-kpi-card {
-  display: grid;
-  align-content: start;
-  gap: var(--jg-space-xs);
-  height: 100%;
-  padding: var(--jg-space-md);
-  background: var(--jg-color-bg-surface);
-  border: var(--jg-border-width-base) solid var(--jg-color-border);
-  border-radius: var(--jg-radius-panel);
-  min-width: 0;
-}
-
-.cockpit-kpi-card--interactive {
-  cursor: pointer;
-  transition: background-color var(--jg-duration-fast) var(--jg-ease-standard);
-}
-
-.cockpit-kpi-link:hover .cockpit-kpi-card--interactive,
-.cockpit-kpi-link:focus-visible .cockpit-kpi-card--interactive {
-  background: var(--jg-color-bg-muted);
-}
-
-.cockpit-kpi-card__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--jg-space-xs);
-}
-
-.cockpit-kpi-card__label {
-  font-size: var(--jg-font-size-meta);
-  color: var(--jg-color-text-secondary);
-}
-
-.cockpit-kpi-card__hint {
-  font-size: var(--jg-font-size-meta);
-  color: var(--jg-color-text-tertiary);
-}
-
-.cockpit-kpi-card__hint.is-warning {
-  color: var(--jg-status-warning-ink);
-}
-
-.cockpit-kpi-link:hover .cockpit-kpi-card__hint:not(.is-warning),
-.cockpit-kpi-link:focus-visible .cockpit-kpi-card__hint:not(.is-warning) {
-  color: var(--jg-color-brand);
-}
-
-.cockpit-kpi-card__value {
-  font-size: var(--jg-font-size-page-title);
-  line-height: var(--jg-line-height-tight);
-  font-weight: var(--jg-font-weight-semibold);
-  color: var(--jg-color-text-primary);
-}
-
-.cockpit-kpi-card__value.is-muted {
-  color: var(--jg-color-text-secondary);
-}
-
-.cockpit-kpi-card__meta {
-  font-size: var(--jg-font-size-meta);
-  color: var(--jg-color-text-tertiary);
-  overflow-wrap: anywhere;
-  font-variant-numeric: tabular-nums;
-}
-
 .overview-tab-stack {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -4484,118 +4362,9 @@ function setExpenseActionError(messageText: string) {
   padding-top: var(--jg-space-md);
 }
 
-.cash-waterfall {
-  display: grid;
-  gap: var(--jg-space-sm);
-  padding: var(--jg-space-md);
-  background: var(--jg-color-bg-surface);
-  border: var(--jg-border-width-base) solid var(--jg-color-border);
-  border-radius: var(--jg-radius-panel);
-}
-
-.cash-waterfall__head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--jg-space-xs);
-}
-
-.cash-waterfall__title {
-  font-size: var(--jg-font-size-body);
-  font-weight: var(--jg-font-weight-semibold);
-  color: var(--jg-color-text-primary);
-}
-
-.cash-waterfall__meta {
-  font-size: var(--jg-font-size-meta);
-  color: var(--jg-color-text-secondary);
-}
-
-.cash-waterfall__track {
-  display: flex;
-  gap: var(--jg-border-width-accent);
-  width: 100%;
-  height: var(--jg-space-sm-plus);
-  border-radius: var(--jg-radius-control);
-  overflow: hidden;
-  background: var(--jg-color-bg-muted);
-}
-
-.cash-waterfall__seg {
-  height: 100%;
-  min-width: 0;
-}
-
-.cash-waterfall__seg--has-value {
-  min-width: 3px;
-}
-
-.cash-waterfall__seg--paid {
-  background: var(--jg-data-spent);
-}
-
-.cash-waterfall__seg--locked {
-  background: var(--jg-color-border-strong);
-}
-
-.cash-waterfall__seg--free {
-  background: var(--jg-color-success);
-}
-
-.cash-waterfall__legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--jg-space-xs) var(--jg-space-lg);
-  font-size: var(--jg-font-size-meta);
-  color: var(--jg-color-text-secondary);
-}
-
-.cash-waterfall__legend strong {
-  color: var(--jg-color-text-primary);
-  font-weight: var(--jg-font-weight-semibold);
-}
-
-.cash-waterfall__dot {
-  display: inline-block;
-  width: var(--jg-layout-dot-sm);
-  height: var(--jg-layout-dot-sm);
-  margin-right: var(--jg-space-xs);
-  border-radius: var(--jg-radius-control);
-  vertical-align: middle;
-}
-
-.cash-waterfall__dot--paid {
-  background: var(--jg-data-spent);
-}
-
-.cash-waterfall__dot--locked {
-  background: var(--jg-color-border-strong);
-}
-
-.cash-waterfall__dot--free {
-  background: var(--jg-color-success);
-}
-
-.cash-waterfall__warning {
-  margin: 0;
-  padding: var(--jg-space-xs) var(--jg-space-sm);
-  border-radius: var(--jg-radius-control);
-  background: var(--jg-color-bg-warning-soft);
-  color: var(--jg-status-warning-ink);
-  font-size: var(--jg-font-size-meta);
-  line-height: var(--jg-line-height-body);
-}
-
-h1,
 h2,
 p {
   margin: 0;
-}
-
-h1 {
-  font-size: var(--jg-font-size-page-title);
-  line-height: var(--jg-line-height-title);
 }
 
 h2 {
@@ -4630,77 +4399,18 @@ dt,
   width: 100%;
 }
 
-.project-as-of {
-  display: inline-flex;
-  align-items: baseline;
-  gap: var(--jg-space-xs);
-  margin: 0;
-  font-size: var(--jg-font-size-meta);
-  color: var(--jg-color-text-tertiary);
-}
-
-.project-as-of dd {
-  margin: 0;
-  font-weight: var(--jg-font-weight-medium);
-  color: var(--jg-color-text-secondary);
-  font-variant-numeric: tabular-nums;
-}
-
-.overview-metrics dl {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 0;
-  margin: var(--jg-space-sm) 0 0;
-}
-
-.overview-metrics dl div {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--jg-space-md);
-  padding: var(--jg-space-xs) 0;
-  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
-  overflow-wrap: anywhere;
-}
-
-.overview-metrics dl div:last-child {
-  border-bottom: 0;
-  padding-bottom: 0;
-}
-
-.overview-metrics dt {
-  font-size: var(--jg-font-size-meta);
-  color: var(--jg-color-text-secondary);
-}
-
-.overview-metrics dd {
-  margin: 0;
-  color: var(--jg-color-text-primary);
-  font-weight: var(--jg-font-weight-semibold);
-}
-
-.overview-metrics__zero-note {
-  margin: var(--jg-space-md) 0 0;
-  font-size: var(--jg-font-size-meta);
-  color: var(--jg-color-text-secondary);
-}
-
 .operating-zero-toggle-bar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--jg-space-sm);
-  padding: var(--jg-space-sm) var(--jg-space-md);
-  border: var(--jg-border-width-base) solid var(--jg-color-border);
-  border-radius: var(--jg-radius-panel);
-  background: var(--jg-color-bg-muted);
+  padding: var(--jg-space-xs) 0;
 }
 
 .operating-zero-toggle-bar__text {
   font-size: var(--jg-font-size-meta);
-  color: var(--jg-color-text-secondary);
+  color: var(--jg-color-text-tertiary);
 }
 
 .project-operating-tabs {
@@ -4805,8 +4515,8 @@ dt,
   align-items: center;
   justify-content: center;
   border-radius: var(--jg-radius-control);
-  background: var(--jg-color-bg-brand-soft);
-  color: var(--jg-color-brand);
+  background: var(--jg-color-bg-subtle);
+  color: var(--jg-color-text-secondary);
   font-size: var(--jg-font-size-meta);
   font-variant-numeric: tabular-nums;
 }
@@ -4924,7 +4634,6 @@ dt,
 }
 
 @container jg-page (max-width: 1100px) {
-  .cockpit-kpi-strip,
   .summary-strip,
   .project-entry-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -4932,15 +4641,6 @@ dt,
 }
 
 @container jg-page (max-width: 840px) {
-  .cockpit-header__main {
-    padding: var(--jg-space-md);
-  }
-
-  .cockpit-header__identity,
-  .cockpit-header__actions {
-    width: 100%;
-  }
-
   .project-picker {
     width: 100%;
     min-width: 0;
@@ -4957,7 +4657,6 @@ dt,
 }
 
 @container jg-page (max-width: 620px) {
-  .cockpit-kpi-strip,
   .summary-strip,
   .project-entry-grid,
   .overview-metrics,
@@ -4969,25 +4668,12 @@ dt,
     padding: 0 var(--jg-space-md) var(--jg-space-md);
   }
 
-  .overview-metrics dl div {
-    display: grid;
-  }
-
   .receipt-description {
     grid-column: auto;
   }
 }
 
 @media (max-width: 767px) {
-  .cockpit-header__main {
-    padding: var(--jg-space-md);
-  }
-
-  .cockpit-header__identity,
-  .cockpit-header__actions {
-    width: 100%;
-  }
-
   .project-picker {
     width: 100%;
     min-width: 0;
@@ -4999,7 +4685,6 @@ dt,
   }
 
   .overview-grid:not(.overview-metrics),
-  .cockpit-kpi-strip,
   .summary-strip,
   .project-entry-grid,
   .overview-metrics,
@@ -5009,10 +4694,6 @@ dt,
 
   .project-operating-tabs {
     padding: 0 var(--jg-space-md) var(--jg-space-md);
-  }
-
-  .overview-metrics dl div {
-    display: grid;
   }
 
   .receipt-description {
