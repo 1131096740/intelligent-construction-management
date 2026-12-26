@@ -1,12 +1,81 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { describe, expect, it } from "vitest";
+import { effectScope, reactive, type Ref } from "vue";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { parseJgMoneyInput } from "../../components/jg-money-input.config";
+
+vi.mock("vue", async (original) => ({
+  ...(await original<typeof import("vue")>()),
+  onMounted: () => undefined,
+  useSSRContext: () => ({ modules: new Set<string>() })
+}));
+
+vi.mock("vue-router", () => ({
+  useRoute: () => reactive({ path: "/历史合同接管", fullPath: "/历史合同接管", query: {} }),
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  onBeforeRouteLeave: () => undefined,
+  onBeforeRouteUpdate: () => undefined
+}));
+
+vi.mock("tdesign-vue-next", () => ({
+  MessagePlugin: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() }
+}));
+
+vi.mock("../../auth/auth.store", () => ({
+  useAuthStore: () => ({
+    user: { id: "u-1", roleKeys: ["contract_staff", "finance_staff", "finance_director"] }
+  })
+}));
+
+import ContractTakeoverPage from "./ContractTakeoverPage.vue";
 
 const pagesRoot = resolve(__dirname, "..");
 
 function readPage(relPath: string): string {
   return readFileSync(resolve(pagesRoot, relPath), "utf8");
+}
+
+interface TakeoverSetupBindings {
+  projectId: Ref<string>;
+  form: Ref<{
+    contractName: string;
+    contractTypeKey: string;
+    contractRelationship: string;
+    partyA: { name: string };
+    partyB: { name: string };
+    amountYuan: number | null;
+    amountNature?: string;
+  }>;
+  signedScans: Ref<Array<{ id: string }>>;
+  historicalSettledYuan: Ref<number>;
+  historicalSettledYuanText: Ref<string>;
+  historicalPaidYuan: Ref<number>;
+  historicalPaidYuanText: Ref<string>;
+  historicalInvoicedYuanText: Ref<string>;
+  error: Ref<string>;
+  submitConfirmVisible: Ref<boolean>;
+  cashierSubmitVisible: Ref<boolean>;
+  financeConfirmVisible: Ref<boolean>;
+  canSubmitReview: Ref<boolean>;
+  checks: Ref<Array<{ label: string; ready: boolean }>>;
+  handleHistoricalSettledInput: (value: string) => void;
+  handleHistoricalPaidInput: (value: string) => void;
+  openSubmitConfirmDialog: () => void;
+  openCashierSubmitDialog: () => void;
+  openFinanceConfirmDialog: () => void;
+}
+
+function setupTakeoverPage() {
+  const scope = effectScope();
+  const setupFn = (
+    ContractTakeoverPage as unknown as {
+      setup: (p: Record<string, unknown>, ctx: { emit: () => void; expose: () => void }) => TakeoverSetupBindings;
+    }
+  ).setup;
+  const bindings = scope.run(() =>
+    setupFn({}, { emit: () => undefined, expose: () => undefined })
+  )!;
+  return { scope, bindings };
 }
 
 describe("Wave 2E core domain money inputs converged to <JgMoneyInput>", () => {
@@ -28,6 +97,10 @@ describe("Wave 2E core domain money inputs converged to <JgMoneyInput>", () => {
     { path: "loan-ledger/components/OutboundLoanWriteOffModal.vue", count: 1, maxDecimals: 4, signed: false }
   ] as const;
 
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
   it("uses <JgMoneyInput> with explicit unit, decimal precision, and signedness across all 15 migrated pages (23 fields)", () => {
     let totalCount = 0;
     for (const item of migratedFiles) {
@@ -46,13 +119,16 @@ describe("Wave 2E core domain money inputs converged to <JgMoneyInput>", () => {
     expect(totalCount).toBe(23);
   });
 
-  it("keeps non-money fields (tax rates, codes, passwords) as plain <t-input> and removes manual unsafe currency concat", () => {
+  it("keeps non-money fields (tax rates, codes, passwords) as plain <t-input> and removes stale CSS & unsafe currency concat", () => {
     const extCreate = readPage("contracts/ExternalContractCreatePage.vue");
     expect(extCreate).toContain('<t-input v-model="taxRatePercent"');
 
     const taxFacts = readPage("contracts/EffectiveContractTaxFacts.vue");
     expect(taxFacts).not.toContain("<JgMoneyInput");
     expect(taxFacts).toContain('v-model="taxRate"');
+
+    const takeover = readPage("contracts/ContractTakeoverPage.vue");
+    expect(takeover).not.toContain(".t-input-number");
 
     for (const cleanedFile of [
       "contracts/ContractLegacyDebtOffsetFormPage.vue",
@@ -91,5 +167,79 @@ describe("Wave 2E core domain money inputs converged to <JgMoneyInput>", () => {
       required: true
     });
     expect(unsigned2RejectsNegative.valid).toBe(false);
+  });
+
+  it("blocks ContractTakeoverPage dialogs and checklist readiness on invalid or oversized opening amounts instead of displaying stale values", () => {
+    const { scope, bindings } = setupTakeoverPage();
+
+    // Prepare core fields and scans so only settled amount validity decides readiness
+    bindings.projectId.value = "proj-1";
+    bindings.form.value.contractName = "测试历史合同";
+    bindings.form.value.partyA.name = "甲方";
+    bindings.form.value.partyB.name = "乙方";
+    bindings.form.value.amountYuan = 50000;
+    bindings.signedScans.value = [{ id: "scan-1" }];
+
+    // 1. Cashier enters 1000 then changes to invalid 1000.123 / -50 / oversized
+    bindings.handleHistoricalPaidInput("1000");
+    expect(bindings.historicalPaidYuan.value).toBe(1000);
+    bindings.handleHistoricalPaidInput("1000.123");
+    bindings.openCashierSubmitDialog();
+    expect(bindings.cashierSubmitVisible.value).toBe(false);
+    expect(bindings.error.value).toContain("最多保留两位小数");
+
+    bindings.handleHistoricalPaidInput("-50");
+    bindings.openCashierSubmitDialog();
+    expect(bindings.cashierSubmitVisible.value).toBe(false);
+    expect(bindings.error.value).toContain("非负数字");
+
+    bindings.handleHistoricalPaidInput("99999999999999.99");
+    bindings.openCashierSubmitDialog();
+    expect(bindings.cashierSubmitVisible.value).toBe(false);
+    expect(bindings.error.value).toContain("超出系统可保存范围");
+
+    bindings.handleHistoricalPaidInput("2500.50");
+    bindings.openCashierSubmitDialog();
+    expect(bindings.cashierSubmitVisible.value).toBe(true);
+    expect(bindings.historicalPaidYuan.value).toBe(2500.5);
+    expect(bindings.error.value).toBe("");
+
+    // 2. Finance director enters invalid or oversized historicalInvoicedYuanText
+    bindings.historicalInvoicedYuanText.value = "-50";
+    bindings.openFinanceConfirmDialog();
+    expect(bindings.financeConfirmVisible.value).toBe(false);
+    expect(bindings.error.value).toContain("期初已收票金额");
+
+    bindings.historicalInvoicedYuanText.value = "99999999999999.99";
+    bindings.openFinanceConfirmDialog();
+    expect(bindings.financeConfirmVisible.value).toBe(false);
+    expect(bindings.error.value).toContain("超出系统可保存范围");
+
+    bindings.historicalInvoicedYuanText.value = "12800.50";
+    bindings.openFinanceConfirmDialog();
+    expect(bindings.financeConfirmVisible.value).toBe(true);
+    expect(bindings.error.value).toBe("");
+
+    // 3. Contract staff enters invalid historicalSettledYuanText -> checklist ready=false & submit blocked
+    bindings.handleHistoricalSettledInput("1000");
+    expect(bindings.canSubmitReview.value).toBe(true);
+    expect(bindings.checks.value[2]?.ready).toBe(true);
+
+    bindings.handleHistoricalSettledInput("1000.123");
+    expect(bindings.canSubmitReview.value).toBe(false);
+    expect(bindings.checks.value[2]?.ready).toBe(false);
+    expect(bindings.checks.value[2]?.label).toContain("请返回第 1 步修正");
+    bindings.openSubmitConfirmDialog();
+    expect(bindings.submitConfirmVisible.value).toBe(false);
+    expect(bindings.error.value).toContain("接管前历史已结算金额");
+
+    bindings.handleHistoricalSettledInput("12000.25");
+    expect(bindings.canSubmitReview.value).toBe(true);
+    expect(bindings.checks.value[2]?.ready).toBe(true);
+    bindings.openSubmitConfirmDialog();
+    expect(bindings.submitConfirmVisible.value).toBe(true);
+    expect(bindings.historicalSettledYuan.value).toBe(12000.25);
+
+    scope.stop();
   });
 });
