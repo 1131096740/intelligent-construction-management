@@ -66,13 +66,13 @@ export const DEFAULT_DRAFT_WATERMARK_TEXT = "草稿 · 仅供内部审阅";
 
 // Open-source commercial-safe serif/kai/sans fallback stack before bundled NotoSansSC-Regular.otf (no proprietary fonts committed).
 const OFFICIAL_BODY_FONT_STACK =
-  '"Liberation Serif", "Times New Roman", "仿宋_GB2312", "FangSong_GB2312", "FangSong", "STFangsong", "Source Han Serif SC", "Noto Serif CJK SC", "Noto Serif SC", "Songti SC", "Noto Sans SC", "Noto Sans CJK SC", "PingFang SC", serif';
+  '"Liberation Serif", "Times New Roman", "仿宋_GB2312", "FangSong_GB2312", "FangSong", "STFangsong", "Source Han Serif SC", "Noto Serif CJK SC", "Noto Serif SC", "Songti SC", "Noto Sans CJK SC", "Source Han Sans SC", "Noto Sans SC", "PingFang SC", serif';
 const OFFICIAL_TITLE_FONT_STACK =
-  '"Liberation Serif", "Times New Roman", "方正小标宋简体", "FZXiaoBiaoSong-B05S", "Source Han Serif SC", "Noto Serif CJK SC", "Noto Serif SC", "Songti SC", "STSong", "SimSun", "Noto Sans SC", "Noto Sans CJK SC", "PingFang SC", serif';
+  '"Liberation Serif", "Times New Roman", "方正小标宋简体", "FZXiaoBiaoSong-B05S", "Source Han Serif SC", "Noto Serif CJK SC", "Noto Serif SC", "Songti SC", "STSong", "SimSun", "Noto Sans CJK SC", "Source Han Sans SC", "Noto Sans SC", "PingFang SC", serif';
 const OFFICIAL_H2_FONT_STACK =
-  '"Liberation Sans", "Times New Roman", "方正黑体简体", "FZHei-B01S", "黑体", "SimHei", "Source Han Sans SC", "Noto Sans CJK SC", "Noto Sans SC", "WenQuanYi Zen Hei", "Heiti SC", "STHeiti", "PingFang SC", sans-serif';
+  '"Liberation Sans", "Times New Roman", "方正黑体简体", "FZHei-B01S", "黑体", "SimHei", "Noto Sans CJK SC", "Source Han Sans SC", "Noto Sans SC", "WenQuanYi Zen Hei", "Heiti SC", "STHeiti", "PingFang SC", sans-serif';
 const OFFICIAL_H3_FONT_STACK =
-  '"Liberation Serif", "Times New Roman", "楷体_GB2312", "KaiTi_GB2312", "KaiTi", "LXGW WenKai", "Kaiti SC", "STKaiti", "Source Han Serif SC", "Noto Serif CJK SC", "Noto Serif SC", "Noto Sans SC", "Noto Sans CJK SC", "PingFang SC", serif';
+  '"Liberation Serif", "Times New Roman", "楷体_GB2312", "KaiTi_GB2312", "KaiTi", "LXGW WenKai", "Kaiti SC", "STKaiti", "Source Han Serif SC", "Noto Serif CJK SC", "Noto Serif SC", "Noto Sans CJK SC", "Source Han Sans SC", "Noto Sans SC", "PingFang SC", serif';
 
 const PDF_EPOCH = new Date("2000-01-01T00:00:00.000Z");
 
@@ -102,7 +102,7 @@ function buildWatermarkBackgroundUri(label: string): string {
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="220" viewBox="0 0 320 220">` +
     `<text x="160" y="110" fill="#000000" fill-opacity="0.06" font-size="18" ` +
-    `font-family="Source Han Serif SC, Noto Serif CJK SC, Noto Sans SC, sans-serif" ` +
+    `font-family="Source Han Serif SC, Noto Serif CJK SC, Noto Sans CJK SC, Source Han Sans SC, Noto Sans SC, sans-serif" ` +
     `text-anchor="middle" transform="rotate(-28 160 110)">${safeLabel}</text></svg>`;
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }

@@ -29,17 +29,17 @@ export const PDF_LATIN_UNICODE_RANGE =
   "U+0020-007E, U+00A0, U+00A5, U+00B0-00B3, U+00D7, U+00F7, U+2013, U+2030, U+2192, U+2212, U+2248, U+2260, U+2264-2265";
 
 export const DEFAULT_CJK_FONT_STACK =
-  '"JG PDF Inter", "Inter", "Noto Sans SC", "Noto Sans CJK SC", "Heiti SC", "STHeiti", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "WenQuanYi Zen Hei", "WenQuanYi Micro Hei", "Jiangkong Chinese", sans-serif';
+  '"JG PDF Inter", "Inter", "Noto Sans CJK SC", "Source Han Sans SC", "Noto Sans SC", "Heiti SC", "STHeiti", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "WenQuanYi Zen Hei", "WenQuanYi Micro Hei", "Jiangkong Chinese", sans-serif';
 
 export const DEFAULT_SERIF_TITLE_FONT_STACK =
-  '"Liberation Serif", "JG PDF Serif", "Songti SC", "STSong", "Noto Serif CJK SC", "Source Han Serif SC", "SimSun", "Noto Sans SC", "Jiangkong Chinese", serif';
+  '"Liberation Serif", "JG PDF Serif", "Songti SC", "STSong", "Noto Serif CJK SC", "Source Han Serif SC", "SimSun", "Noto Sans CJK SC", "Source Han Sans SC", "Noto Sans SC", "Jiangkong Chinese", serif';
 
 /**
  * Chromium `headerTemplate` / `footerTemplate` 运行于独立隔离帧，不继承主文档 `@font-face`，
  * 因此必须显式使用宿主机/操作系统可用字体栈。
  */
 export const PDF_FOOTER_SYSTEM_FONT_STACK =
-  "'Inter', 'Noto Sans SC', 'Noto Sans CJK SC', 'PingFang SC', 'Microsoft YaHei', sans-serif";
+  "'Inter', 'Noto Sans CJK SC', 'Source Han Sans SC', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif";
 
 export const OFFLINE_PDF_CSP_META =
   '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; font-src data:; img-src data:; style-src \'unsafe-inline\'; base-uri \'none\'; form-action \'none\'" />';

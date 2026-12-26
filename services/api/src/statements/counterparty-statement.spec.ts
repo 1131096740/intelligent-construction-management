@@ -1004,7 +1004,9 @@ describe("CounterpartyStatementService & PDF rendering", () => {
     const footer = buildStatementFooterTemplate();
     expect(footer).toContain("font-size:7.5pt");
     expect(footer).not.toContain("8.5px");
+    expect(footer).toContain("Noto Sans CJK SC");
     expect(footer).toContain("Noto Sans SC");
+    expect(footer.indexOf("Noto Sans CJK SC")).toBeLessThan(footer.indexOf("Noto Sans SC"));
     expect(footer).toContain("Inter");
     expect(footer).toContain("pageNumber");
     expect(footer).toContain("totalPages");
@@ -1019,6 +1021,21 @@ describe("CounterpartyStatementService & PDF rendering", () => {
     expect(html).toContain("widows: 3;");
     expect(html).toContain('"JG PDF Inter"');
     expect(html).toContain("tabular-nums lining-nums");
+    const bodyFontMatch = html.match(/body\s*\{[^}]*font-family:\s*([^;]+);/u);
+    expect(bodyFontMatch).not.toBeNull();
+    expect(bodyFontMatch![1].indexOf("Noto Sans CJK SC")).toBeGreaterThan(-1);
+    expect(bodyFontMatch![1].indexOf("Noto Sans CJK SC")).toBeLessThan(
+      bodyFontMatch![1].indexOf("Noto Sans SC")
+    );
+    const titleFontMatch = html.match(/\.doc-title\s*\{[^}]*font-family:\s*([^;]+);/u);
+    expect(titleFontMatch).not.toBeNull();
+    expect(titleFontMatch![1].indexOf("Noto Serif CJK SC")).toBeGreaterThan(-1);
+    expect(titleFontMatch![1].indexOf("Noto Serif CJK SC")).toBeLessThan(
+      titleFontMatch![1].indexOf("Noto Sans CJK SC")
+    );
+    expect(titleFontMatch![1].indexOf("Noto Sans CJK SC")).toBeLessThan(
+      titleFontMatch![1].indexOf("Noto Sans SC")
+    );
 
     try {
       const pdfBytes = await renderCounterpartyStatementPdf(statement);

@@ -368,6 +368,8 @@ describe("Approval PDF V3.1 formal凭证版式、A4/A5纸张约束与零英文�
       const sourceHanSerifIdx = fontList.indexOf("Source Han Serif SC");
       const songtiIdx = fontList.indexOf("Songti SC");
       const simSunIdx = fontList.indexOf("SimSun");
+      const notoSansCjkIdx = fontList.indexOf("Noto Sans CJK SC");
+      const sourceHanSansIdx = fontList.indexOf("Source Han Sans SC");
       const notoSansIdx = fontList.indexOf("Noto Sans SC");
 
       expect(fontList[0]).toBe("Liberation Serif");
@@ -375,12 +377,28 @@ describe("Approval PDF V3.1 formal凭证版式、A4/A5纸张约束与零英文�
       expect(notoSerifIdx).toBeGreaterThan(-1);
       expect(sourceHanSerifIdx).toBeGreaterThan(-1);
       expect(simSunIdx).toBeGreaterThan(-1);
+      expect(notoSansCjkIdx).toBeGreaterThan(-1);
+      expect(sourceHanSansIdx).toBeGreaterThan(-1);
       expect(notoSansIdx).toBeGreaterThan(-1);
+      expect(songtiIdx).toBeLessThan(notoSansCjkIdx);
+      expect(notoSerifIdx).toBeLessThan(notoSansCjkIdx);
+      expect(sourceHanSerifIdx).toBeLessThan(notoSansCjkIdx);
+      expect(simSunIdx).toBeLessThan(notoSansCjkIdx);
       expect(songtiIdx).toBeLessThan(notoSansIdx);
       expect(notoSerifIdx).toBeLessThan(notoSansIdx);
       expect(sourceHanSerifIdx).toBeLessThan(notoSansIdx);
       expect(simSunIdx).toBeLessThan(notoSansIdx);
+      expect(notoSansCjkIdx).toBeLessThan(notoSansIdx);
+      expect(sourceHanSansIdx).toBeLessThan(notoSansIdx);
       expect(fontList[fontList.length - 1]).toBe("serif");
+
+      const bodyMatch = html.match(/body\s*\{[^}]*font-family:\s*([^;]+);/u);
+      expect(bodyMatch).not.toBeNull();
+      const bodyFonts = bodyMatch![1].split(",").map((item) => item.trim().replace(/^["']|["']$/gu, ""));
+      expect(bodyFonts.indexOf("Noto Sans CJK SC")).toBeGreaterThan(-1);
+      expect(bodyFonts.indexOf("Source Han Sans SC")).toBeGreaterThan(-1);
+      expect(bodyFonts.indexOf("Noto Sans CJK SC")).toBeLessThan(bodyFonts.indexOf("Noto Sans SC"));
+      expect(bodyFonts.indexOf("Source Han Sans SC")).toBeLessThan(bodyFonts.indexOf("Noto Sans SC"));
     }
   });
 
@@ -413,7 +431,9 @@ describe("Approval PDF V3.1 formal凭证版式、A4/A5纸张约束与零英文�
 
     const footerTpl = buildApprovalA4FooterTemplate();
     expect(footerTpl).toContain("font-size:7.5pt");
+    expect(footerTpl).toContain("Noto Sans CJK SC");
     expect(footerTpl).toContain("Noto Sans SC");
+    expect(footerTpl.indexOf("Noto Sans CJK SC")).toBeLessThan(footerTpl.indexOf("Noto Sans SC"));
     expect(footerTpl).toContain("pageNumber");
     expect(footerTpl).toContain("totalPages");
   });
