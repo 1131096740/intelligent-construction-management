@@ -1,3 +1,8 @@
+import {
+  canRunProjectFundDisputeAction,
+  canTransitionProjectFundDisputeStatus,
+  type ProjectFundDisputeWorkflowAction
+} from "@jiangkong/shared-domain";
 import type {
   ProjectFundDisputeCapabilities,
   ProjectFundDisputeEntryReadModel
@@ -8,27 +13,36 @@ export function projectFundDisputeActions(
   capabilities: ProjectFundDisputeCapabilities,
   currentUserId?: string | null
 ) {
-  const isOwner =
-    currentUserId && entry.preparedByUserId
-      ? entry.preparedByUserId === currentUserId
-      : true;
-  const isEditableStatus = entry.status === "draft" || entry.status === "returned";
+  const canRun = (
+    action: ProjectFundDisputeWorkflowAction,
+    hasRoleCapability: boolean
+  ) =>
+    canRunProjectFundDisputeAction({
+      action,
+      status: entry.status,
+      actorUserId: currentUserId,
+      preparedByUserId: entry.preparedByUserId,
+      submittedByUserId: entry.submittedByUserId,
+      attestedByUserId: entry.attestedByUserId,
+      hasRoleCapability,
+      allowUnknownOwner: true,
+      allowMissingAttestationActor: true
+    });
+
   return {
-    edit: capabilities.prepare && isEditableStatus && isOwner,
-    submit: capabilities.submit && isEditableStatus,
+    edit: canRun("edit", capabilities.prepare),
+    submit: canRun("submit", capabilities.submit),
     withdraw:
-      entry.status === "submitted" &&
-      (entry.canWithdraw !== undefined
-        ? entry.canWithdraw
-        : (capabilities.prepare || capabilities.submit) && isOwner),
+      entry.canWithdraw !== undefined
+        ? canTransitionProjectFundDisputeStatus("withdraw", entry.status) && entry.canWithdraw
+        : canRun("withdraw", capabilities.prepare || capabilities.submit),
     abandon:
-      isEditableStatus &&
-      (entry.canAbandon !== undefined
-        ? entry.canAbandon
-        : capabilities.prepare && isOwner),
-    attest: capabilities.attest && entry.status === "submitted",
-    confirm: capabilities.confirm && entry.status === "attested",
-    return: capabilities.return && (entry.status === "submitted" || entry.status === "attested")
+      entry.canAbandon !== undefined
+        ? canTransitionProjectFundDisputeStatus("abandon", entry.status) && entry.canAbandon
+        : canRun("abandon", capabilities.prepare),
+    attest: canRun("attest", capabilities.attest),
+    confirm: canRun("confirm", capabilities.confirm),
+    return: canRun("return", capabilities.return)
   };
 }
 

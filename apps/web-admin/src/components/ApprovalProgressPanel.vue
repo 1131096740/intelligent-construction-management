@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isReturnToPreviousAction } from "@jiangkong/shared-domain";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useAuthStore } from "../auth/auth.store";
 import {
@@ -113,7 +114,7 @@ const formatRecordAction = (rawAction: string): string => {
   if (lower === "approve" || lower === "approved" || normalized === "同意" || normalized === "通过" || normalized === "同意通过") {
     return "审批通过";
   }
-  if (lower === "return_to_previous" || lower === "reject_previous" || normalized.includes("退回上一")) {
+  if (isReturnToPreviousAction(lower) || normalized.includes("退回上一")) {
     return "退回上一节点";
   }
   if (lower === "return_to_applicant" || lower === "returned" || lower === "return" || normalized === "退回" || normalized === "退回修改") {

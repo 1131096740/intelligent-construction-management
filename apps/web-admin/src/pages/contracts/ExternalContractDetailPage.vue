@@ -24,7 +24,11 @@ import {
   getPrivateFileDownloadTicketCapability
 } from "../../api/private-file.api";
 import { formatUnknownApiError } from "../../api/error-message";
-import { chinaDateOnly, EXTERNAL_CONTRACT_FILE_READ_ROLE_KEYS } from "@jiangkong/shared-domain";
+import {
+  chinaDateOnly,
+  EXTERNAL_CONTRACT_FILE_READ_ROLE_KEYS,
+  isReturnToPreviousAction
+} from "@jiangkong/shared-domain";
 import { useAuthStore } from "../../auth/auth.store";
 import { APPROVAL_SUBMIT_SMS_DIGEST_HINT } from "../../lib/duty-sms-status";
 import { formatBeijingDate } from "../../lib/date-display";
@@ -309,7 +313,8 @@ const canReadExternalContractFiles = computed(() => {
     row.approvalInstance?.actionLogs?.some(
       (log) =>
         log.actorUserId === userId &&
-        ["approve", "reject", "reject_previous", "return_to_applicant"].includes(log.action)
+        (["approve", "reject", "return_to_applicant"].includes(log.action) ||
+          isReturnToPreviousAction(log.action))
     )
   ) {
     return true;

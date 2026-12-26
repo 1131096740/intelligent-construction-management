@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isPasswordFieldErrorCode } from "@jiangkong/shared-domain";
 import { computed, ref, watch } from "vue";
 import {
   sensitiveActionValidationErrors,
@@ -18,6 +19,8 @@ const props = withDefaults(defineProps<{
   reasonLabel?: string;
   loading?: boolean;
   error?: string;
+  errorCode?: string | null;
+  errorField?: "password" | "reason" | null;
 }>(), {
   facts: () => [],
   confirmText: "确认",
@@ -26,7 +29,9 @@ const props = withDefaults(defineProps<{
   requirePassword: false,
   reasonLabel: "操作原因",
   loading: false,
-  error: ""
+  error: "",
+  errorCode: null,
+  errorField: null
 });
 
 const emit = defineEmits<{
@@ -47,9 +52,15 @@ const visible = computed({
 const visibleFacts = computed(() =>
   (props.facts ?? []).filter((fact) => fact.label.trim() && fact.value.trim())
 );
-const reasonStatus = computed(() => (reasonError.value ? "error" : "default"));
+const reasonStatus = computed(() =>
+  reasonError.value || (props.requireReason && props.errorField === "reason")
+    ? "error"
+    : "default"
+);
 const passwordStatus = computed(() =>
-  passwordError.value || (props.requirePassword && Boolean(props.error) && /密码/.test(props.error))
+  passwordError.value ||
+  (props.requirePassword &&
+    (props.errorField === "password" || isPasswordFieldErrorCode(props.errorCode)))
     ? "error"
     : "default"
 );

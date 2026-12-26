@@ -60,6 +60,24 @@ describe("clearing workbench state", () => {
       return: false,
       reopen: true
     });
+
+    expect(clearingEventActions(event("draft"), allCapabilities)).toEqual({
+      edit: true,
+      submit: true,
+      attest: false,
+      confirm: false,
+      return: false,
+      reopen: false
+    });
+
+    expect(clearingEventActions(event("confirmed"), allCapabilities)).toEqual({
+      edit: false,
+      submit: false,
+      attest: false,
+      confirm: false,
+      return: false,
+      reopen: false
+    });
   });
 
   it("requires a named attest before offering B-level confirmation", () => {

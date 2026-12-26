@@ -34,6 +34,9 @@ describe("system governance readonly configuration", () => {
     expect(dictionaryGroupById("payment_status")?.entries.map((entry) => entry.key)).toEqual(
       PAYMENT_REQUEST_STATUSES
     );
+    expect(
+      dictionaryGroupById("payment_status")?.entries.find((entry) => entry.key === "abandoned")
+    ).toMatchObject({ label: "已放弃" });
   });
 
   it("documents reimbursement and spot purchase as project expense dictionaries", () => {

@@ -1,3 +1,7 @@
+import {
+  canRunClearingEventAction,
+  type ClearingEventWorkflowAction
+} from "@jiangkong/shared-domain";
 import type {
   ClearingCapabilities,
   ClearingCaseReadModel,
@@ -25,20 +29,23 @@ export function clearingEventActions(
   const currentVersion = event.versions.find(
     (version) => version.versionNo === event.currentVersionNo
   );
+  const evidenceLevel = currentVersion?.evidenceLevel ?? null;
+  const hasAttestation = Boolean(currentVersion?.attestation);
+  const canRun = (action: ClearingEventWorkflowAction, hasRoleCapability: boolean) =>
+    canRunClearingEventAction({
+      action,
+      workflowStatus: event.workflowStatus,
+      evidenceLevel,
+      hasAttestation,
+      hasRoleCapability
+    });
   return {
-    edit: capabilities.prepare && event.workflowStatus === "draft",
-    submit: capabilities.submit && event.workflowStatus === "draft",
-    attest:
-      capabilities.attest &&
-      event.workflowStatus === "submitted" &&
-      currentVersion?.evidenceLevel === "B" &&
-      !currentVersion.attestation,
-    confirm:
-      capabilities.confirm &&
-      event.workflowStatus === "submitted" &&
-      (currentVersion?.evidenceLevel !== "B" || Boolean(currentVersion.attestation)),
-    return: capabilities.return && event.workflowStatus === "submitted",
-    reopen: capabilities.reopen && event.workflowStatus === "returned"
+    edit: canRun("edit", capabilities.prepare),
+    submit: canRun("submit", capabilities.submit),
+    attest: canRun("attest", capabilities.attest),
+    confirm: canRun("confirm", capabilities.confirm),
+    return: canRun("return", capabilities.return),
+    reopen: canRun("reopen", capabilities.reopen)
   };
 }
 

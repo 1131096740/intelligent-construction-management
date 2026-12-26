@@ -6,6 +6,7 @@ import { createRenderer, defineComponent, h, nextTick } from "vue";
 import { compileScript, compileStyle, parse } from "vue/compiler-sfc";
 import ts from "typescript";
 import { describe, expect, it, vi } from "vitest";
+import * as sharedDomain from "@jiangkong/shared-domain";
 import * as errorMessage from "../api/error-message";
 import * as dateDisplay from "../lib/date-display";
 import * as dutySmsStatus from "../lib/duty-sms-status";
@@ -332,7 +333,7 @@ describe("Issue #504：侧栏截断、审批单 PDF 按钮与并签待办短信�
     const exports = {} as { default: Vue.Component };
     new Function("require", "exports", compiled)((name: string) => {
       if (name === "vue") return Vue;
-      if (name === "@jiangkong/shared-domain") return { chinaDateTimeInput: () => "2026-12-09 09:00" };
+      if (name === "@jiangkong/shared-domain") return { ...sharedDomain, chinaDateTimeInput: () => "2026-12-09 09:00" };
       if (name === "../api/approval-progress.api") {
         return {
           ApprovalProgressApiError: class extends Error { status = 400; },
@@ -343,6 +344,7 @@ describe("Issue #504：侧栏截断、审批单 PDF 按钮与并签待办短信�
       }
       if (name === "../auth/auth.store") return { useAuthStore: () => ({ user: { id: "u-init" } }) };
       if (name === "../lib/date-display") return dateDisplay;
+      if (name === "@jiangkong/shared-domain") return sharedDomain;
       if (name === "./DutySmsStatusPanel.vue") return { default: defineComponent({ render: () => null }) };
       if (name === "./approval/ApprovalDocumentDownload.vue") return { default: defineComponent({ render: () => null }) };
       if (name === "./JgActionButton.vue") {
@@ -531,6 +533,7 @@ describe("Issue #504：侧栏截断、审批单 PDF 按钮与并签待办短信�
       }
       if (name === "../auth/auth.store") return { useAuthStore: () => ({ user: { id: "u-init" } }) };
       if (name === "../lib/date-display") return dateDisplay;
+      if (name === "@jiangkong/shared-domain") return sharedDomain;
       if (name === "./DutySmsStatusPanel.vue") return { default: defineComponent({ render: () => null }) };
       if (name === "./approval/ApprovalDocumentDownload.vue") return { default: defineComponent({ render: () => null }) };
       if (name === "./JgActionButton.vue") {

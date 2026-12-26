@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { DetailActionReadModel } from "@jiangkong/shared-domain";
 import { computed, ref } from "vue";
+import { extractApiErrorCode } from "../api/error-message";
 import JgActionButton from "./JgActionButton.vue";
 import SensitiveActionDialog from "./SensitiveActionDialog.vue";
 import {
@@ -50,10 +51,12 @@ const allBlockedReasons = computed(() =>
 const selectedAction = ref<BusinessDraftActionItem | null>(null);
 const loading = ref(false);
 const error = ref("");
+const errorCode = ref<string | null>(null);
 
 function selectAction(action: BusinessDraftActionItem) {
   if (!action.enabled || loading.value) return;
   error.value = "";
+  errorCode.value = null;
   selectedAction.value = action;
 }
 
@@ -61,6 +64,7 @@ function closeDialog() {
   if (loading.value) return;
   selectedAction.value = null;
   error.value = "";
+  errorCode.value = null;
 }
 
 async function executeAction(values: { reason: string; password: string }) {
@@ -69,12 +73,14 @@ async function executeAction(values: { reason: string; password: string }) {
 
   loading.value = true;
   error.value = "";
+  errorCode.value = null;
   try {
     await props.execute({ action: action.key, ...values });
     selectedAction.value = null;
     emit("completed", action.key);
   } catch (cause) {
     error.value = cause instanceof Error ? cause.message : "操作未完成，请稍后重试";
+    errorCode.value = extractApiErrorCode(cause);
   } finally {
     loading.value = false;
   }
@@ -121,6 +127,7 @@ async function executeAction(values: { reason: string; password: string }) {
     :require-password="selectedAction?.requirePassword"
     :loading="loading"
     :error="error"
+    :error-code="errorCode"
     @update:model-value="(value) => { if (!value) closeDialog(); }"
     @cancel="closeDialog"
     @confirm="executeAction"

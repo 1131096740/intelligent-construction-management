@@ -59,4 +59,21 @@ describe("necessary expense reserve workbench state", () => {
     expect(necessaryExpenseReserveStatusLabels.abandoned).toBe("已放弃");
     expect(necessaryExpenseReserveStatusLabels.cancelled).toBe("已取消");
   });
+
+  it("enforces authoritative shared-domain owner and self-conflict rules", () => {
+    expect(
+      necessaryExpenseReserveActions(
+        entry("submitted", { preparedByUserId: "u-1" }),
+        all,
+        "u-1"
+      )
+    ).toEqual(expect.objectContaining({ attest: false, withdraw: true }));
+    expect(
+      necessaryExpenseReserveActions(
+        entry("draft", { preparedByUserId: "u-1" }),
+        all,
+        "u-2"
+      )
+    ).toEqual(expect.objectContaining({ edit: false, abandon: false, submit: true }));
+  });
 });

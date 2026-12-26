@@ -699,6 +699,7 @@
       :reason-label="sensitiveAction.reasonLabel"
       :loading="Boolean(archiveActionBusy)"
       :error="sensitiveAction.error"
+      :error-code="sensitiveAction.errorCode"
       @confirm="executeSensitiveAction"
     />
     <template #mobile-sticky>
@@ -716,7 +717,10 @@
 
 <script setup lang="ts">
 import {
+  canCreatePaymentFromSettlementStatus,
   canPerform,
+  isSettlementPendingArchiveStatus,
+  normalizeSettlementStatus,
   type CoreFlowTone,
   type SettlementDetailReadModel
 } from "@jiangkong/shared-domain";
@@ -740,7 +744,7 @@ import { formatCentsBigIntYuan, sumDisplayAmounts } from "../../lib/ledger-total
 import type { UploadFile } from "tdesign-vue-next";
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { formatUnknownApiError } from "../../api/error-message";
+import { extractApiErrorCode, formatUnknownApiError } from "../../api/error-message";
 import { buildRecordPageTitle, usePageTitle } from "../../lib/use-page-title";
 import { useAuthStore } from "../../auth/auth.store";
 import {
@@ -773,7 +777,7 @@ import {
   buildSettlementDetailHeader,
   formatSettlementPaymentRequestStatus,
   formatSettlementTriggerCondition,
-  isGovernedSettlementEvidence,
+  isGovernedSettlementSignatureFlow,
   isSettlementDraftExcelAvailable,
   isSettlementNonPayable,
   isSettlementRemainingRequestableExhausted,
@@ -816,6 +820,7 @@ interface SensitiveActionState {
   requirePassword: boolean;
   reasonLabel: string;
   error: string;
+  errorCode: string | null;
 }
 
 const route = useRoute();
@@ -867,6 +872,7 @@ async function checkSettlementActionStolenError(
 const settlementDetail = ref<SettlementDetailWithEnhancedFields | null>(null);
 const detailLoading = ref(false);
 const settlementDetailLoadError = ref("");
+const settlementDetailLoadErrorStatus = ref<number | null>(null);
 const activeTab = ref("overview");
 const archiveActionBusy = ref("");
 const headerApprovalDocAvailable = ref(false);
@@ -884,7 +890,8 @@ const sensitiveAction = reactive<SensitiveActionState>({
   requireReason: false,
   requirePassword: false,
   reasonLabel: "操作原因",
-  error: ""
+  error: "",
+  errorCode: null
 });
 const settlementArchiveForm = reactive({
   archiveFileId: "",
@@ -993,9 +1000,14 @@ const settlementDetailHeaderView = computed(() => {
       contractCode: settlementContractCodeView.value || null
     }
   );
+  const createPaymentRequestedAsNextStep =
+    settlementDetail.value.primaryAction === "create_payment" ||
+    settlementDetail.value.availableActions.some(
+      (action) => action.key === "create_payment" && action.enabled
+    );
   const nextStep =
     (settlementNonPayableState.value !== null || settlementRemainingRequestableExhausted.value) &&
-    /创建付款申请/.test(header.nextStep)
+    createPaymentRequestedAsNextStep
       ? settlementNoPayableReason.value
       : header.nextStep;
   return {
@@ -1034,14 +1046,23 @@ const settlementPayableCalculationView = computed(() => settlementDetail.value?.
   items: [],
   note: "详情读取成功后显示本期可付金额、已申请付款、已实付和剩余可申请金额。"
 });
-const settlementNonPayableState = computed(() =>
-  isSettlementNonPayable(settlementPayableCalculationView.value.items)
-);
-const settlementRemainingRequestableExhausted = computed(() =>
-  isSettlementRemainingRequestableExhausted(settlementPayableCalculationView.value.items)
-);
+const settlementNonPayableState = computed<"negative" | "zero" | null>(() => {
+  const payableState = settlementDetail.value?.paymentEligibility?.payableState;
+  if (payableState === "non_payable_negative") return "negative";
+  if (payableState === "non_payable_zero") return "zero";
+  if (payableState === "available" || payableState === "exhausted") return null;
+  return isSettlementNonPayable(settlementPayableCalculationView.value.items);
+});
+const settlementRemainingRequestableExhausted = computed(() => {
+  const payableState = settlementDetail.value?.paymentEligibility?.payableState;
+  if (payableState !== undefined) return payableState === "exhausted";
+  return isSettlementRemainingRequestableExhausted(settlementPayableCalculationView.value.items);
+});
 const settlementNoPayableReason = computed(() =>
-  settlementNoPayableMessage(settlementPayableCalculationView.value.items)
+  settlementNoPayableMessage(
+    settlementPayableCalculationView.value.items,
+    settlementDetail.value?.paymentEligibility
+  )
 );
 const settlementLinesView = computed(() => settlementDetail.value?.settlementLines ?? []);
 const settlementLinesFootData = computed(() => {
@@ -1060,25 +1081,41 @@ const settlementLinesFootData = computed(() => {
   ];
 });
 const settlementPaymentBlockMessageView = computed(() => {
-  const rawMessage =
-    settlementDetail.value?.paymentBlockMessage ?? "详情读取成功后显示付款申请规则。";
-  if (
-    settlementNonPayableState.value !== null &&
-    /全额|质保金|可按绑定付款条款|可按剩余可付/.test(rawMessage)
-  ) {
-    return settlementNoPayableReason.value;
+  const detail = settlementDetail.value;
+  const rawMessage = detail?.paymentBlockMessage ?? "详情读取成功后显示付款申请规则。";
+  if (detail?.paymentEligibility) {
+    if (detail.paymentBlockMessage.trim()) return detail.paymentBlockMessage;
+    return detail.paymentEligibility.blocked ? settlementNoPayableReason.value : rawMessage;
   }
-  if (
-    (settlementNonPayableState.value !== null || settlementRemainingRequestableExhausted.value) &&
-    !/尚未|不可|暂不可|未生效|阻塞|限制/.test(rawMessage)
-  ) {
+  const hasPayableRestriction =
+    settlementNonPayableState.value !== null || settlementRemainingRequestableExhausted.value;
+  const legacyCreatePaymentOpen =
+    detail?.primaryAction === "create_payment" ||
+    detail?.availableActions.some((action) => action.key === "create_payment" && action.enabled) === true ||
+    (detail?.status !== undefined &&
+      canCreatePaymentFromSettlementStatus(normalizeSettlementStatus(detail.status)));
+  if (hasPayableRestriction && legacyCreatePaymentOpen) {
     return settlementNoPayableReason.value;
   }
   return rawMessage;
 });
-const settlementPaymentBlocked = computed(() =>
-  /尚未|不可|暂不可|未生效|阻塞|限制|无需发起付款申请/.test(settlementPaymentBlockMessageView.value)
-);
+const settlementPaymentBlocked = computed(() => {
+  const detail = settlementDetail.value;
+  if (!detail) return true;
+  if (detail.paymentEligibility) {
+    return detail.paymentEligibility.blocked;
+  }
+  if (settlementNonPayableState.value !== null || settlementRemainingRequestableExhausted.value) {
+    return true;
+  }
+  if (detail.status) {
+    return !canCreatePaymentFromSettlementStatus(normalizeSettlementStatus(detail.status));
+  }
+  const createPaymentAction = detail.availableActions.find(
+    (action) => action.key === "create_payment"
+  );
+  return createPaymentAction ? !createPaymentAction.enabled : true;
+});
 const settlementDualStatusSummary = computed(() => {
   const steps = settlementEffectivenessStepsView.value;
   if (!steps.length) return [];
@@ -1101,10 +1138,14 @@ const settlementContractLinkRoute = computed(() => {
   return null;
 });
 const showSettlementArchiveProgress = computed(() => {
-  const status = currentSettlementStatusLabel.value;
+  const detail = settlementDetail.value;
+  if (!detail) return false;
+  if (typeof detail.archiveProgressVisible === "boolean") {
+    return detail.archiveProgressVisible || isSettlementActionEnabled("confirm_archive");
+  }
   return (
-    status.includes("待归档") ||
-    status.includes("归档确认") ||
+    isSettlementPendingArchiveStatus(detail.status) ||
+    detail.status === "approved_pending_archive" ||
     isSettlementActionEnabled("confirm_archive")
   );
 });
@@ -1131,19 +1172,16 @@ const settlementSignatureEvidenceFilesView = computed(() =>
   )
 );
 const isGovernedSignatureFlow = computed(() =>
-  isGovernedSettlementEvidence(settlementDetail.value?.archiveFiles ?? []) ||
-  settlementDetail.value?.availableActions.some(
-    (action) => action.key === "retry_signed_document_generation"
-  ) === true ||
-  settlementDetailMetaView.value.some(
-    (item) => item.label === "当前状态" && /(?:系统生成最终|最终结算文件)/u.test(item.value)
-  )
+  isGovernedSettlementSignatureFlow(settlementDetail.value)
 );
 const settlementSignatureGenerationStateView = computed(() =>
   settlementSignatureGenerationState(
     settlementDetail.value?.archiveFiles ?? [],
     settlementDetail.value?.availableActions ?? [],
-    settlementDetailMetaView.value.find((item) => item.label === "当前状态")?.value ?? ""
+    {
+      signatureGenerationState: settlementDetail.value?.signatureGenerationState,
+      status: settlementDetail.value?.status
+    }
   )
 );
 const settlementArchiveFileOptions = computed(() => settlementArchiveFilesView.value
@@ -1186,11 +1224,13 @@ const settlementHeaderPrimaryAction = computed(() => {
   return action?.enabled ? action : null;
 });
 const canRunSettlementAction = computed(() => Boolean(settlementDetail.value?.settlementId));
-const currentSettlementStatusLabel = computed(
-  () => settlementDetailMetaView.value.find((item) => item.label === "当前状态")?.value ?? ""
-);
 const canDownloadSettlementDraftExcel = computed(
-  () => canRunSettlementAction.value && isSettlementDraftExcelAvailable(currentSettlementStatusLabel.value)
+  () =>
+    canRunSettlementAction.value &&
+    isSettlementDraftExcelAvailable({
+      draftExcelAvailable: settlementDetail.value?.draftExcelAvailable,
+      status: settlementDetail.value?.status
+    })
 );
 const userRoleKeys = computed(() => [
   ...(auth.user?.roleKeys ?? []),
@@ -1221,7 +1261,7 @@ const settlementArchiveFileSummary = computed(() => buildFileUploadSummary(
   CORE_ARCHIVE_UPLOAD_POLICY.limitText
 ));
 const loadErrorState = computed<"error" | "permission">(() =>
-  /无权|无权限|403|不可见/.test(settlementDetailLoadError.value) ? "permission" : "error"
+  settlementDetailLoadErrorStatus.value === 403 ? "permission" : "error"
 );
 const actionFeedbackState = computed<"success" | "error">(() =>
   archiveActionMessageTone.value === "success" ? "success" : "error"
@@ -1275,6 +1315,7 @@ async function reloadSettlementDetail() {
   detailLoading.value = true;
   try {
     settlementDetailLoadError.value = "";
+    settlementDetailLoadErrorStatus.value = null;
     const serverDetail = await fetchSettlementDetail(settlementId);
     if (requestId !== settlementDetailRequestId || settlementId !== routeSettlementId()) return false;
     const detail = structuredClone(serverDetail);
@@ -1296,6 +1337,10 @@ async function reloadSettlementDetail() {
   } catch (error) {
     if (requestId !== settlementDetailRequestId || settlementId !== routeSettlementId()) return false;
     settlementDetail.value = null;
+    settlementDetailLoadErrorStatus.value =
+      typeof (error as { status?: unknown })?.status === "number"
+        ? (error as { status: number }).status
+        : null;
     const reason = formatUnknownApiError(error, "读取结算详情失败");
     settlementDetailLoadError.value = `未能读取结算详情：${reason}。当前页面数据不能用于业务判断，请确认账号权限和网络状态后重试。`;
     return false;
@@ -1327,6 +1372,7 @@ function clearSettlementDetailTransientState() {
   settlementDetailRequestId += 1;
   settlementDetail.value = null;
   settlementDetailLoadError.value = "";
+  settlementDetailLoadErrorStatus.value = null;
   activeTab.value = "overview";
   archiveActionMessage.value = "";
   archiveActionBusy.value = "";
@@ -1334,6 +1380,7 @@ function clearSettlementDetailTransientState() {
   sensitiveAction.visible = false;
   sensitiveAction.kind = null;
   sensitiveAction.error = "";
+  sensitiveAction.errorCode = null;
   settlementArchiveForm.archiveFileId = "";
   settlementArchiveForm.downloadFileId = "";
 }
@@ -1384,7 +1431,8 @@ function openSensitiveAction(
     requireReason: config.requireReason ?? false,
     requirePassword: config.requirePassword ?? false,
     reasonLabel: config.reasonLabel ?? "操作原因",
-    error: ""
+    error: "",
+    errorCode: null
   });
 }
 
@@ -1392,7 +1440,7 @@ async function runArchiveAction(
   key: string,
   action: () => Promise<unknown>,
   options: { checkStolenContext?: ContinuousApprovalCompletionContext } = {}
-): Promise<{ succeeded: boolean; handledAsStolen: boolean }> {
+): Promise<{ succeeded: boolean; handledAsStolen: boolean; errorCode: string | null }> {
   archiveActionBusy.value = key;
   archiveActionMessage.value = "";
   try {
@@ -1400,20 +1448,20 @@ async function runArchiveAction(
     await reloadSettlementDetail();
     archiveActionMessageTone.value = "success";
     archiveActionMessage.value = "操作已提交，结算详情已刷新。";
-    return { succeeded: true, handledAsStolen: false };
+    return { succeeded: true, handledAsStolen: false, errorCode: null };
   } catch (error) {
     if (options.checkStolenContext) {
       const stolenCheck = await checkSettlementActionStolenError(error, options.checkStolenContext);
       if (stolenCheck.handledAsStolen) {
         archiveActionMessageTone.value = "success";
         archiveActionMessage.value = stolenCheck.errorMessage;
-        return { succeeded: false, handledAsStolen: true };
+        return { succeeded: false, handledAsStolen: true, errorCode: null };
       }
     }
     archiveActionMessageTone.value = "danger";
     const reason = formatUnknownApiError(error, "操作失败");
     archiveActionMessage.value = `操作未完成：${reason}。已保留当前输入，请核对后重试。`;
-    return { succeeded: false, handledAsStolen: false };
+    return { succeeded: false, handledAsStolen: false, errorCode: extractApiErrorCode(error) };
   } finally {
     archiveActionBusy.value = "";
   }
@@ -1615,11 +1663,14 @@ async function requestGovernedSettlementFileDownload(fileId: string) {
 
 async function executeSensitiveAction(values: { reason: string; password: string }) {
   sensitiveAction.error = "";
+  sensitiveAction.errorCode = null;
   const actionKind = sensitiveAction.kind;
-  let result: { succeeded: boolean; handledAsStolen: boolean } = {
+  let result: { succeeded: boolean; handledAsStolen: boolean; errorCode: string | null } = {
     succeeded: false,
-    handledAsStolen: false
+    handledAsStolen: false,
+    errorCode: null
   };
+  let caughtErrorCode: string | null = null;
   try {
     switch (actionKind) {
       case "archiveConfirm":
@@ -1651,12 +1702,14 @@ async function executeSensitiveAction(values: { reason: string; password: string
         throw new Error("未识别的结算操作，请关闭对话框后重试");
     }
   } catch (error) {
+    caughtErrorCode = extractApiErrorCode(error);
     setActionError(error, "操作未完成，请刷新后重试。");
   }
 
   if (result.handledAsStolen) {
     sensitiveAction.visible = false;
     sensitiveAction.kind = null;
+    sensitiveAction.errorCode = null;
     progressRefreshCounter.value += 1;
     return;
   }
@@ -1664,6 +1717,7 @@ async function executeSensitiveAction(values: { reason: string; password: string
   if (result.succeeded) {
     sensitiveAction.visible = false;
     sensitiveAction.kind = null;
+    sensitiveAction.errorCode = null;
     progressRefreshCounter.value += 1;
     // 仅业务归档确认完成后上报连审；generationRegeneration 属于渲染修复重生成，不得误触发连审完成
     if (actionKind === "archiveConfirm") {
@@ -1675,6 +1729,7 @@ async function executeSensitiveAction(values: { reason: string; password: string
     return;
   }
   sensitiveAction.error = archiveActionMessage.value || "操作未完成，请核对信息后重试。";
+  sensitiveAction.errorCode = caughtErrorCode ?? result.errorCode;
 }
 
 async function performSettlementFileDownload() {
