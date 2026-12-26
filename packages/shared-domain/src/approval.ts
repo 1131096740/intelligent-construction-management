@@ -4,6 +4,8 @@ export type ApprovalNodeMode = (typeof APPROVAL_NODE_MODES)[number];
 export const APPROVAL_ACTIONS = [
   "submit",
   "approve",
+  "return_to_previous",
+  /** Legacy persisted audit/action alias kept for historical read compatibility. */
   "reject_previous",
   "return_to_applicant",
   "withdraw",
@@ -15,6 +17,35 @@ export const APPROVAL_ACTIONS = [
 ] as const;
 
 export type ApprovalAction = (typeof APPROVAL_ACTIONS)[number];
+
+/** Historical approval action values mapped to their canonical action name. */
+export const LEGACY_APPROVAL_ACTION_ALIASES = Object.freeze({
+  reject_previous: "return_to_previous"
+} as const satisfies Readonly<Partial<Record<ApprovalAction, ApprovalAction>>>);
+
+/** DB read-compatibility list for historical + canonical return-to-previous action rows. */
+export const RETURN_TO_PREVIOUS_APPROVAL_ACTION_DB_VALUES = Object.freeze([
+  "return_to_previous",
+  "reject_previous"
+] as const satisfies readonly ApprovalAction[]);
+
+export function normalizeApprovalAction(action: ApprovalAction): ApprovalAction;
+export function normalizeApprovalAction(action: string): string;
+export function normalizeApprovalAction(action: string): string {
+  return (
+    LEGACY_APPROVAL_ACTION_ALIASES[
+      action as keyof typeof LEGACY_APPROVAL_ACTION_ALIASES
+    ] ?? action
+  );
+}
+
+export function isReturnToPreviousAction(
+  action: string | null | undefined
+): boolean {
+  return (
+    action === "return_to_previous" || action === "reject_previous"
+  );
+}
 
 /**
  * 审批超时催办（最小模型）。

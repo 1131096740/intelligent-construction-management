@@ -4,9 +4,13 @@ import {
   APPROVAL_NODE_MODES,
   DEFAULT_APPROVAL_REMINDER_INTERVAL_HOURS,
   DEFAULT_APPROVAL_SLA_HOURS,
+  LEGACY_APPROVAL_ACTION_ALIASES,
+  RETURN_TO_PREVIOUS_APPROVAL_ACTION_DB_VALUES,
   approvalElapsedHours,
   canRemindApproval,
-  isApprovalOverdue
+  isApprovalOverdue,
+  isReturnToPreviousAction,
+  normalizeApprovalAction
 } from "./approval";
 
 describe("approval domain constants", () => {
@@ -21,6 +25,26 @@ describe("approval domain constants", () => {
 
   it("includes a remind action for overdue approval nudges", () => {
     expect(APPROVAL_ACTIONS).toContain("remind");
+  });
+
+  it("reconciles canonical return_to_previous with legacy reject_previous read compatibility", () => {
+    expect(APPROVAL_ACTIONS).toContain("return_to_previous");
+    expect(APPROVAL_ACTIONS).toContain("reject_previous");
+    expect(LEGACY_APPROVAL_ACTION_ALIASES).toEqual({
+      reject_previous: "return_to_previous"
+    });
+    expect(RETURN_TO_PREVIOUS_APPROVAL_ACTION_DB_VALUES).toEqual([
+      "return_to_previous",
+      "reject_previous"
+    ]);
+    expect(normalizeApprovalAction("reject_previous")).toBe("return_to_previous");
+    expect(normalizeApprovalAction("return_to_previous")).toBe("return_to_previous");
+    expect(normalizeApprovalAction("approve")).toBe("approve");
+    expect(isReturnToPreviousAction("return_to_previous")).toBe(true);
+    expect(isReturnToPreviousAction("reject_previous")).toBe(true);
+    expect(isReturnToPreviousAction("return_to_applicant")).toBe(false);
+    expect(isReturnToPreviousAction(null)).toBe(false);
+    expect(isReturnToPreviousAction(undefined)).toBe(false);
   });
 });
 

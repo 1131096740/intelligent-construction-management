@@ -1,5 +1,6 @@
 import type { BusinessAction } from "./permissions";
 import type { MoneyCents } from "./money";
+import type { SettlementStatus } from "./statuses";
 import type {
   ContractLifecycleCapabilities,
   ContractLifecycleStage
@@ -450,10 +451,46 @@ export interface SettlementLineReadModel {
   remark: string;
 }
 
+export type SettlementPaymentPayableState =
+  | "available"
+  | "exhausted"
+  | "non_payable_negative"
+  | "non_payable_zero";
+
+export type SettlementPaymentBlockCode =
+  | "none"
+  | "not_effective"
+  | "non_payable_negative"
+  | "non_payable_zero"
+  | "non_payable_zero_retention_withheld"
+  | "remaining_exhausted"
+  | "remaining_exhausted_retention_pending"
+  | "fully_paid";
+
+export interface SettlementPaymentEligibilityReadModel {
+  canCreatePayment: boolean;
+  blocked: boolean;
+  blockCode: SettlementPaymentBlockCode;
+  payableState: SettlementPaymentPayableState;
+  hasRetentionWithheld: boolean;
+}
+
+export type SettlementSignatureGenerationStateReadModel =
+  | "waiting"
+  | "generating"
+  | "failed"
+  | "completed";
+
 export interface SettlementDetailReadModel {
   businessEntryHistory?: import("./business-entry-definition").BusinessEntryFrozenSnapshot[];
   id: string;
   settlementId: string;
+  status?: SettlementStatus;
+  governanceVersion?: number;
+  paymentEligibility?: SettlementPaymentEligibilityReadModel;
+  archiveProgressVisible?: boolean;
+  draftExcelAvailable?: boolean;
+  signatureGenerationState?: SettlementSignatureGenerationStateReadModel;
   projectName?: string | null;
   contractCode?: string | null;
   contractName?: string | null;

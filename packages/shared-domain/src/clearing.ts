@@ -64,6 +64,164 @@ export function clearingActionRoles(action: ClearingAction): readonly RoleKey[] 
   return CLEARING_ACTION_ROLES[action];
 }
 
+export const CLEARING_EVENT_WORKFLOW_ACTIONS = Object.freeze([
+  "edit",
+  "submit",
+  "withdraw",
+  "attest",
+  "confirm",
+  "return",
+  "reopen"
+] as const);
+
+export type ClearingEventWorkflowAction =
+  (typeof CLEARING_EVENT_WORKFLOW_ACTIONS)[number];
+
+export interface ClearingEventTransitionRule {
+  readonly fromStatuses: readonly ClearingWorkflowStatus[];
+  readonly nextStatus: ClearingWorkflowStatus;
+  readonly allowedRoles: readonly RoleKey[];
+  readonly requiresOwner: boolean;
+  readonly requiresEvidenceLevelB?: boolean;
+  readonly requiresUnattested?: boolean;
+  readonly requiresAttestationWhenEvidenceLevelB?: boolean;
+}
+
+export const CLEARING_EVENT_TRANSITIONS: Readonly<
+  Record<ClearingEventWorkflowAction, ClearingEventTransitionRule>
+> = Object.freeze({
+  edit: Object.freeze({
+    fromStatuses: Object.freeze(["draft"] as const),
+    nextStatus: "draft",
+    allowedRoles: CLEARING_ACTION_ROLES.prepare,
+    requiresOwner: false
+  }),
+  submit: Object.freeze({
+    fromStatuses: Object.freeze(["draft"] as const),
+    nextStatus: "submitted",
+    allowedRoles: CLEARING_ACTION_ROLES.submit,
+    requiresOwner: false
+  }),
+  withdraw: Object.freeze({
+    fromStatuses: Object.freeze(["submitted"] as const),
+    nextStatus: "draft",
+    allowedRoles: CLEARING_ACTION_ROLES.submit,
+    requiresOwner: true
+  }),
+  attest: Object.freeze({
+    fromStatuses: Object.freeze(["submitted"] as const),
+    nextStatus: "submitted",
+    allowedRoles: CLEARING_ACTION_ROLES.attest,
+    requiresOwner: false,
+    requiresEvidenceLevelB: true,
+    requiresUnattested: true
+  }),
+  confirm: Object.freeze({
+    fromStatuses: Object.freeze(["submitted"] as const),
+    nextStatus: "confirmed",
+    allowedRoles: CLEARING_ACTION_ROLES.confirm,
+    requiresOwner: false,
+    requiresAttestationWhenEvidenceLevelB: true
+  }),
+  return: Object.freeze({
+    fromStatuses: Object.freeze(["submitted"] as const),
+    nextStatus: "returned",
+    allowedRoles: CLEARING_ACTION_ROLES.return,
+    requiresOwner: false
+  }),
+  reopen: Object.freeze({
+    fromStatuses: Object.freeze(["returned"] as const),
+    nextStatus: "draft",
+    allowedRoles: CLEARING_ACTION_ROLES.reopen,
+    requiresOwner: false
+  })
+});
+
+export type ClearingEventTransitionDenyReason =
+  | "role_forbidden"
+  | "owner_required"
+  | "invalid_status"
+  | "evidence_level_b_required"
+  | "already_attested"
+  | "attestation_required";
+
+export interface ClearingEventActionEvaluationInput {
+  action: ClearingEventWorkflowAction;
+  workflowStatus: string;
+  evidenceLevel?: string | null;
+  hasAttestation?: boolean;
+  actorUserId?: string | null;
+  ownerUserId?: string | null;
+  actorRoles?: readonly RoleKey[];
+  hasRoleCapability?: boolean;
+  /** UI display fallback when actor/owner IDs are absent; defaults to false (fail-closed). */
+  allowUnknownOwner?: boolean;
+}
+
+export type ClearingEventTransitionEvaluation =
+  | { ok: true; nextStatus: ClearingWorkflowStatus }
+  | { ok: false; reason: ClearingEventTransitionDenyReason };
+
+export function canTransitionClearingEventStatus(
+  action: ClearingEventWorkflowAction,
+  workflowStatus: string
+): boolean {
+  return CLEARING_EVENT_TRANSITIONS[action].fromStatuses.includes(
+    workflowStatus as ClearingWorkflowStatus
+  );
+}
+
+export function evaluateClearingEventTransition(
+  input: ClearingEventActionEvaluationInput
+): ClearingEventTransitionEvaluation {
+  const rule = CLEARING_EVENT_TRANSITIONS[input.action];
+  const hasRole =
+    input.actorRoles !== undefined
+      ? rule.allowedRoles.some((role) => input.actorRoles!.includes(role))
+      : input.hasRoleCapability === true;
+  if (!hasRole) {
+    return { ok: false, reason: "role_forbidden" };
+  }
+
+  if (rule.requiresOwner) {
+    if (input.actorUserId && input.ownerUserId) {
+      if (input.actorUserId !== input.ownerUserId) {
+        return { ok: false, reason: "owner_required" };
+      }
+    } else if (!input.allowUnknownOwner) {
+      return { ok: false, reason: "owner_required" };
+    }
+  }
+
+  if (!rule.fromStatuses.includes(input.workflowStatus as ClearingWorkflowStatus)) {
+    return { ok: false, reason: "invalid_status" };
+  }
+
+  if (rule.requiresEvidenceLevelB && input.evidenceLevel !== "B") {
+    return { ok: false, reason: "evidence_level_b_required" };
+  }
+
+  if (rule.requiresUnattested && input.hasAttestation === true) {
+    return { ok: false, reason: "already_attested" };
+  }
+
+  if (
+    rule.requiresAttestationWhenEvidenceLevelB &&
+    input.evidenceLevel === "B" &&
+    input.hasAttestation !== true
+  ) {
+    return { ok: false, reason: "attestation_required" };
+  }
+
+  return { ok: true, nextStatus: rule.nextStatus };
+}
+
+export function canRunClearingEventAction(
+  input: ClearingEventActionEvaluationInput
+): boolean {
+  return evaluateClearingEventTransition(input).ok;
+}
+
 export function isClearingEventKind(value: unknown): value is ClearingEventKind {
   return CLEARING_EVENT_KINDS.includes(value as ClearingEventKind);
 }

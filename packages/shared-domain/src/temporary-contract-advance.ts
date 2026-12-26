@@ -1,6 +1,7 @@
 import type { ContractAdvanceWarningReadModel } from "./core-flow-read-model";
 
 export const TEMPORARY_CONTRACT_ADVANCE_STATUSES = [
+  "draft",
   "approval_pending",
   "returned_for_revision",
   "abandoned",
@@ -17,6 +18,7 @@ export type TemporaryContractAdvanceStatus =
 export const TEMPORARY_CONTRACT_ADVANCE_STATUS_LABELS: Readonly<
   Record<TemporaryContractAdvanceStatus, string>
 > = Object.freeze({
+  draft: "草稿",
   approval_pending: "特批审批中",
   returned_for_revision: "退回待修订",
   abandoned: "已放弃",

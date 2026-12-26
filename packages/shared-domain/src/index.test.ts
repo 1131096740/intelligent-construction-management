@@ -1,21 +1,38 @@
 import { describe, expect, it } from "vitest";
 import {
+  ASYNC_DOCUMENT_JOB_SUCCESS_DB_VALUES,
   BANK_FEE_CATEGORIES,
   CANONICAL_CONTRACT_TYPE_KEYS,
+  CLEARING_EVENT_TRANSITIONS,
   EMPLOYEE_LOAN_BORROWER_KINDS,
+  LEGACY_APPROVAL_ACTION_ALIASES,
+  NECESSARY_EXPENSE_RESERVE_TRANSITIONS,
+  PROJECT_FUND_DISPUTE_TRANSITIONS,
+  SENSITIVE_ACTION_ERROR_CODES,
+  SETTLEMENT_PENDING_ARCHIVE_DB_VALUES,
   UPWARD_CONTRACT_TYPE_KEYS,
   buildContributorKey,
   buildEmployeeLoanBorrowerKey,
   buildOutboundLoanCounterpartyKey,
+  canRunClearingEventAction,
+  canRunNecessaryExpenseReserveAction,
+  canRunProjectFundDisputeAction,
   canonicalContractTypeLabel,
   contractInvoiceTypeLabel,
   evaluateOutboundLoanOverdue,
+  isAsyncDocumentJobSucceeded,
   isContractBillCustomColumn,
   isDirectPaymentContract,
+  isPasswordFieldErrorCode,
+  isReturnToPreviousAction,
+  isSettlementPendingArchiveStatus,
   isSettlementRequiredContract,
+  normalizeApprovalAction,
+  normalizeAsyncDocumentJobStatus,
   normalizeContractTypeKey,
   normalizeContributorName,
   normalizeExternalLoanBorrowerName,
+  normalizeSettlementStatus,
   normalizeTaxRatePercent,
   OPERATING_FACT_KINDS,
   OPERATING_SUBJECT_KINDS,
@@ -112,5 +129,26 @@ describe("shared-domain public entry", () => {
     expect(Object.keys(ROLE_LABELS)).toHaveLength(ROLE_KEYS.length);
     expect(roleLabel("engineering_foreman")).toBe("施工员");
     expect(roleLabel("engineering_tech")).toBe("技术负责人");
+  });
+
+  it("exports workflow transitions, vocabulary normalizers, and sensitive action error codes", () => {
+    expect(PROJECT_FUND_DISPUTE_TRANSITIONS.withdraw.nextStatus).toBe("draft");
+    expect(NECESSARY_EXPENSE_RESERVE_TRANSITIONS.abandon.nextStatus).toBe("abandoned");
+    expect(CLEARING_EVENT_TRANSITIONS.reopen.nextStatus).toBe("draft");
+    expect(typeof canRunProjectFundDisputeAction).toBe("function");
+    expect(typeof canRunNecessaryExpenseReserveAction).toBe("function");
+    expect(typeof canRunClearingEventAction).toBe("function");
+    expect(LEGACY_APPROVAL_ACTION_ALIASES.reject_previous).toBe("return_to_previous");
+    expect(normalizeApprovalAction("reject_previous")).toBe("return_to_previous");
+    expect(isReturnToPreviousAction("return_to_previous")).toBe(true);
+    expect(SETTLEMENT_PENDING_ARCHIVE_DB_VALUES).toContain("archive_pending");
+    expect(normalizeSettlementStatus("archive_pending")).toBe("pending_archive_confirm");
+    expect(isSettlementPendingArchiveStatus("archive_pending")).toBe(true);
+    expect(ASYNC_DOCUMENT_JOB_SUCCESS_DB_VALUES).toEqual(["succeeded", "success"]);
+    expect(normalizeAsyncDocumentJobStatus("success")).toBe("succeeded");
+    expect(isAsyncDocumentJobSucceeded("success")).toBe(true);
+    expect(
+      isPasswordFieldErrorCode(SENSITIVE_ACTION_ERROR_CODES.INVALID_CONFIRMATION_PASSWORD)
+    ).toBe(true);
   });
 });
