@@ -1,4 +1,7 @@
-import { SpotProcurementPaymentArchiveService } from "./spot-procurement-payment-archive.service";
+import {
+  SpotProcurementPaymentArchiveService,
+  buildPaymentArchiveDetailHtml
+} from "./spot-procurement-payment-archive.service";
 import { PDFDocument } from "pdf-lib";
 import { pdfPublicTextItems } from "../approval/approval-pdf-text.test-support";
 import { sharedChromiumPool } from "../pdf/shared-chromium.service";
@@ -307,6 +310,124 @@ describe("SpotProcurementPaymentArchiveService", () => {
       }
       const uniqueKeys = new Set(createdRows.map((row) => `${row.archiveId}:${row.fileRole}:${row.sortOrder}`));
       expect(uniqueKeys.size).toBe(createdRows.length);
+    }
+  });
+
+  it("renders V3 paired-column info, right-aligned tabular material amounts, top-right code, and multi-page pagination", async () => {
+    const manyLines = Array.from({ length: 28 }, (_, idx) => ({
+      materialName: `镀锌钢管 DN${20 + idx}`,
+      specification: `Φ${25 + idx}×3.0`,
+      unit: "根",
+      quantity: String(10 + idx),
+      unitPrice: "125.50",
+      amountCents: BigInt((10 + idx) * 12550),
+      expectedInvoiceCondition: "vat_special",
+      vatRateLabel: "13%"
+    }));
+    const detailInput = {
+      snapshot: {
+        trigger: "payment.execution.record",
+        paymentCode: "LXFK-20261226-088",
+        projectName: "锦江新城二期项目",
+        handlerName: "周洋",
+        merchantName: "成都兴源五金机电",
+        payeeName: "成都兴源五金机电",
+        merchantPayeeMismatchNote: null,
+        payerCompanyName: "四川建工智管建筑工程有限公司",
+        approvalAmountCents: "8500000",
+        paidAmountCents: "8500000",
+        refundAmountCents: "0",
+        netPaidAmountCents: "8500000",
+        remainingAmountCents: "0",
+        paymentStatus: "paid",
+        generatedAt: "2026-12-26T08:00:00.000Z"
+      },
+      version: { reason: "主体安装管材零星补料" },
+      paymentLines: manyLines,
+      channels: [
+        {
+          type: "bank_transfer",
+          accountName: "成都兴源五金机电",
+          accountNumber: "6222021001001234567",
+          bankName: "工商银行成都高新支行",
+          note: null,
+          primary: true
+        }
+      ],
+      attachmentDirectory: ["1. 商家报价单", "2. 商家发票"],
+      methods: ["bank_transfer"],
+      executions: [
+        {
+          amountCents: 8_500_000n,
+          paidAt: new Date("2026-12-26T00:00:00.000Z"),
+          method: "bank_transfer",
+          voidedAt: null
+        }
+      ],
+      refund: null
+    };
+
+    const html = buildPaymentArchiveDetailHtml(detailInput);
+    expect(html).toContain("border-collapse: separate");
+    expect(html).toContain("tabular-nums lining-nums");
+    expect(html).toContain('<th class="v-align-right">数量</th>');
+    expect(html).toContain('<th class="v-align-right">单价（元）</th>');
+    expect(html).toContain('<th class="v-align-right">金额（元）</th>');
+    expect(html).toContain('<td class="v-align-right v-num v-nowrap">10 根</td>');
+    expect(html).toContain("¥85,000.00");
+    expect(html).not.toContain("￥");
+
+    const a5 = await PDFDocument.create();
+    a5.addPage([595.28, 419.53]);
+    const a5Buf = Buffer.from(await a5.save());
+    const archiveTx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: "pay-multi" }]),
+      spotProcurementPaymentArchive: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        create: jest.fn().mockResolvedValue({ id: "archive-multi", versionNo: 1 })
+      },
+      spotProcurementPaymentArchiveFile: { createMany: jest.fn().mockResolvedValue({ count: 3 }) }
+    };
+    const prisma = {
+      $transaction: jest
+        .fn()
+        .mockImplementationOnce(async (cb: (tx: unknown) => unknown) => cb({}))
+        .mockImplementationOnce(async (cb: (tx: unknown) => unknown) => cb(archiveTx))
+    };
+    const files = {
+      uploadPrivateFile: jest
+        .fn()
+        .mockResolvedValueOnce({ id: "detail-multi" })
+        .mockResolvedValueOnce({ id: "pkg-multi" }),
+      getFileBuffer: jest.fn().mockResolvedValue({ file: { id: "a5-orig" }, buffer: a5Buf })
+    };
+    const service = new SpotProcurementPaymentArchiveService(
+      prisma as never,
+      files as never,
+      { record: jest.fn().mockResolvedValue(undefined) } as never
+    );
+    (service as unknown as { loadSource: jest.Mock }).loadSource = jest.fn().mockResolvedValue({
+      payment: { code: "LXFK-20261226-088" },
+      approvalOriginalFileId: "a5-orig",
+      snapshot: detailInput.snapshot,
+      files: [{ fileId: "a5-orig", fileRole: "payment_approval_original_pdf", sortOrder: 1 }],
+      detail: detailInput
+    });
+
+    await service.createVersion("pay-multi", "finance-1", "payment.execution.record");
+    const detailBuf = files.uploadPrivateFile.mock.calls[0][0].buffer as Buffer;
+    const detailPdf = await PDFDocument.load(detailBuf);
+    const totalPages = detailPdf.getPageCount();
+    expect(totalPages).toBeGreaterThanOrEqual(2);
+    const items = pdfPublicTextItems(detailBuf);
+    for (let p = 1; p <= totalPages; p += 1) {
+      const pageText = items
+        .filter((i) => i.page === p)
+        .map((i) => i.text)
+        .join("")
+        .replace(/\s+/gu, "");
+      expect(pageText).toContain("单据编号：LXFK-20261226-088");
+      expect(pageText).toContain(`第${p}页/共${totalPages}页`);
     }
   });
 });

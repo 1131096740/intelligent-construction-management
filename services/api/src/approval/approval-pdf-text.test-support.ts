@@ -13,14 +13,18 @@ export function pdfPublicTextItems(buffer: Buffer) {
       const content=await (await doc.getPage(page)).getTextContent();
       for(const item of content.items) {
         if(!("str" in item) || !item.str) continue;
-        if(!item.str.trim() && (!item.width || item.width <= 0.1)) continue;
         const x=item.transform[4], y=item.transform[5], width=typeof item.width==="number"?item.width:0;
+        const fontSize=Math.max(Math.hypot(item.transform[0], item.transform[1]), typeof item.height==="number"?item.height:0, 8);
+        const isSpace=!item.str.trim();
+        if(isSpace && (width<=0.1 || width>fontSize*0.65)) continue;
         const prev=items[items.length-1];
-        if(prev && prev.page===page && Math.abs(prev.y-y)<1 && x-prev.endX>=-1 && x-prev.endX<2.5) {
+        const minX=prev ? (prev.spaceStartX!==undefined ? prev.spaceStartX : prev.endX-1) : 0;
+        if(prev && prev.page===page && Math.abs(prev.y-y)<1 && x>=minX && x-prev.endX<2.5) {
           prev.text+=item.str;
-          prev.endX=Math.max(prev.endX, x+width);
+          prev.endX=prev.spaceStartX!==undefined && !isSpace ? x+width : Math.max(prev.endX, x+width);
+          prev.spaceStartX=isSpace ? x : undefined;
         } else {
-          items.push({page,text:item.str,x,y,endX:x+width});
+          items.push({page,text:item.str,x,y,endX:x+width,spaceStartX:isSpace ? x : undefined});
         }
       }
     }

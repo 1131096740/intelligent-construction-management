@@ -7,12 +7,20 @@ import { PrismaService } from "../database/prisma.service";
 import { FileService } from "../file/file.service";
 import { dbMoneyToBigInt, formatMoneyCentsAsYuan } from "../money/decimal-money";
 import {
-  DEFAULT_CJK_FONT_STACK,
   OFFLINE_PDF_CSP_META,
   escapeHtml,
   getOptionalInlineFontFaceCss,
   renderOfflineHtmlToPdf
 } from "../pdf/html-to-pdf";
+import {
+  VOUCHER_EMPTY_TEXT,
+  VOUCHER_PDF_TOKENS,
+  buildPdfHeaderTemplate,
+  buildPdfPageNumberFooterTemplate,
+  buildVoucherBaseCss,
+  formatVoucherCurrency,
+  formatVoucherDisplay
+} from "../pdf/voucher-pdf-styles";
 import { SPOT_PROCUREMENT_APPROVAL_ORIGINAL_TEMPLATE_KEY } from "./spot-procurement-form-renderer";
 
 const A4_PORTRAIT_WIDTH_PT = 595.28;
@@ -438,7 +446,7 @@ async function mergeArchivePdf(
   return Buffer.from(await packagePdf.save());
 }
 
-async function renderPaymentArchiveDetail(input: {
+export type PaymentArchiveDetailInput = {
   snapshot: ArchiveSnapshot;
   version: { reason: string };
   paymentLines: Array<{
@@ -468,9 +476,12 @@ async function renderPaymentArchiveDetail(input: {
     voidedAt: Date | null;
   }>;
   refund: { amountCents: bigint; receivedAt: Date; method: string } | null;
-}): Promise<Buffer> {
-  const fontFaceCss = await getOptionalInlineFontFaceCss();
-  const contentWidth = A4_PORTRAIT_WIDTH_PT - 76;
+};
+
+export function buildPaymentArchiveDetailHtml(
+  input: PaymentArchiveDetailInput,
+  fontFaceCss = ""
+): string {
   const resolvedPayerDisplay =
     input.snapshot.payerCompanyName?.trim() ||
     (input.snapshot.payerAccountKind === "public_cash"
@@ -478,106 +489,161 @@ async function renderPaymentArchiveDetail(input: {
       : input.snapshot.payerAccountKind === "pending"
         ? "待付款时确定"
         : "未确认");
-  const rows: Array<[string, string]> = [
-    ["项目名称", input.snapshot.projectName],
-    ["付款申请编号", input.snapshot.paymentCode],
-    ...(input.snapshot.handlerName?.trim() ? [["经办人", input.snapshot.handlerName.trim()] as [string, string]] : []),
-    ["实际商户", input.snapshot.merchantName ?? "未填写"],
-    ["收款对象", input.snapshot.payeeName ?? "未填写"],
-    ["商户/收款对象差异说明", input.snapshot.merchantPayeeMismatchNote ?? "无"],
-    ["付款主体", resolvedPayerDisplay],
-    ["付款事由", input.version.reason],
-    ["审批金额", yuan(input.snapshot.approvalAmountCents)],
-    ["累计实付", yuan(input.snapshot.paidAmountCents)],
-    ["退款金额", yuan(input.snapshot.refundAmountCents)],
-    ["净付金额", yuan(input.snapshot.netPaidAmountCents)],
-    ["剩余金额", yuan(input.snapshot.remainingAmountCents)],
-    ["当前状态", paymentStatusLabel(input.snapshot.paymentStatus)],
-    ["拟付款方式", input.methods.map(paymentMethodLabel).join("、") || "未填写"],
-    ["更新触发", archiveTriggerLabel(input.snapshot.trigger)]
-  ];
+  const statusDisplay = paymentStatusLabel(input.snapshot.paymentStatus);
+  const triggerDisplay = archiveTriggerLabel(input.snapshot.trigger);
+  const methodsDisplay = input.methods.map(paymentMethodLabel).join("、") || "未填写";
+  const handlerName = input.snapshot.handlerName?.trim();
 
-  const pairRowsHtml = rows
-    .map(
-      ([label, value]) => `
-        <tr>
-          <td class="pair-label">${escapeHtml(label)}</td>
-          <td class="pair-value">${escapeHtml(value)}</td>
-        </tr>
-      `
-    )
-    .join("");
+  const infoRowsHtml = `
+    <tr>
+      <th class="v-label">项目名称</th>
+      <td class="v-strong">${escapeHtml(formatVoucherDisplay(input.snapshot.projectName))}</td>
+      <th class="v-label">付款申请编号</th>
+      <td class="v-mono v-strong">${escapeHtml(input.snapshot.paymentCode)}</td>
+    </tr>
+    <tr>
+      <th class="v-label">实际商户</th>
+      <td>${escapeHtml(input.snapshot.merchantName ?? "未填写")}</td>
+      <th class="v-label">收款对象</th>
+      <td class="v-strong">${escapeHtml(input.snapshot.payeeName ?? "未填写")}</td>
+    </tr>
+    <tr>
+      <th class="v-label">付款主体</th>
+      <td class="v-strong">${escapeHtml(resolvedPayerDisplay)}</td>
+      <th class="v-label">${handlerName ? "经办人" : "当前状态"}</th>
+      <td>${escapeHtml(handlerName || statusDisplay)}</td>
+    </tr>
+    ${
+      handlerName
+        ? `
+    <tr>
+      <th class="v-label">当前状态</th>
+      <td class="v-strong">${escapeHtml(statusDisplay)}</td>
+      <th class="v-label">更新触发</th>
+      <td>${escapeHtml(triggerDisplay)}</td>
+    </tr>
+    <tr>
+      <th class="v-label">拟付款方式</th>
+      <td colspan="3">${escapeHtml(methodsDisplay)}</td>
+    </tr>
+    `
+        : `
+    <tr>
+      <th class="v-label">拟付款方式</th>
+      <td>${escapeHtml(methodsDisplay)}</td>
+      <th class="v-label">更新触发</th>
+      <td>${escapeHtml(triggerDisplay)}</td>
+    </tr>
+    `
+    }
+    <tr>
+      <th class="v-label">付款事由</th>
+      <td colspan="3">${escapeHtml(formatVoucherDisplay(input.version.reason))}</td>
+    </tr>
+    <tr>
+      <th class="v-label">商户/收款对象差异说明</th>
+      <td colspan="3">${escapeHtml(input.snapshot.merchantPayeeMismatchNote ?? "无")}</td>
+    </tr>
+    <tr class="v-money-row">
+      <th class="v-label">审批金额</th>
+      <td class="v-amount v-num">${escapeHtml(currencyYuan(input.snapshot.approvalAmountCents))}</td>
+      <th class="v-label">累计实付</th>
+      <td class="v-amount v-num">${escapeHtml(currencyYuan(input.snapshot.paidAmountCents))}</td>
+    </tr>
+    <tr class="v-money-row">
+      <th class="v-label">退款金额</th>
+      <td class="v-amount v-num">${escapeHtml(currencyYuan(input.snapshot.refundAmountCents))}</td>
+      <th class="v-label">净付金额</th>
+      <td class="v-amount v-num">${escapeHtml(currencyYuan(input.snapshot.netPaidAmountCents))}</td>
+    </tr>
+    <tr class="v-money-row">
+      <th class="v-label">剩余金额</th>
+      <td colspan="3" class="v-amount v-num">${escapeHtml(currencyYuan(input.snapshot.remainingAmountCents))}</td>
+    </tr>
+  `;
 
-  const materialBaseWidths = [36, 148, 74, 64, 70];
-  const materialColWidths = [
-    ...materialBaseWidths,
-    Math.max(contentWidth - materialBaseWidths.reduce((sum, w) => sum + w, 0), 92)
-  ];
-  const materialColgroup = materialColWidths.map((w) => `<col style="width:${w}pt;" />`).join("");
-  const materialHeaders = ["序号", "材料", "数量", "单价", "金额", "预计票据"];
-  const materialHeaderHtml = materialHeaders
-    .map(
-      (label, index) =>
-        `<th class="${index === 1 || index === 5 ? "align-left" : "align-center"}">${escapeHtml(label)}</th>`
-    )
-    .join("");
-  const materialRowsHtml = input.paymentLines
-    .map((line, index) => {
-      const material = [line.materialName, line.specification].filter(Boolean).join(" ");
-      const cells = [
-        String(index + 1),
-        material,
-        `${line.quantity} ${line.unit}`,
-        line.unitPrice,
-        formatMoneyCentsAsYuan(line.amountCents),
-        [expectedInvoiceConditionLabel(line.expectedInvoiceCondition), line.vatRateLabel]
-          .filter(Boolean)
-          .join("；")
-      ];
-      return `<tr>${cells
-        .map(
-          (value, cellIdx) =>
-            `<td class="${cellIdx === 1 || cellIdx === 5 ? "align-left" : "align-center"}">${escapeHtml(value)}</td>`
-        )
-        .join("")}</tr>`;
-    })
-    .join("");
+  const materialTotalCents = input.paymentLines.reduce(
+    (sum, line) => sum + line.amountCents,
+    0n
+  );
+  const materialRowsHtml = input.paymentLines.length
+    ? `
+      ${input.paymentLines
+        .map((line, index) => {
+          const material = [line.materialName, line.specification].filter(Boolean).join(" ");
+          const invoiceText =
+            [expectedInvoiceConditionLabel(line.expectedInvoiceCondition), line.vatRateLabel]
+              .filter(Boolean)
+              .join("；") || VOUCHER_EMPTY_TEXT;
+          return `
+            <tr>
+              <td class="v-align-center v-num">${index + 1}</td>
+              <td class="v-align-left">${escapeHtml(material)}</td>
+              <td class="v-align-right v-num v-nowrap">${escapeHtml(`${line.quantity} ${line.unit}`)}</td>
+              <td class="v-align-right v-num v-nowrap">${escapeHtml(line.unitPrice)}</td>
+              <td class="v-amount v-num">${escapeHtml(formatMoneyCentsAsYuan(line.amountCents))}</td>
+              <td class="v-align-left">${escapeHtml(invoiceText)}</td>
+            </tr>
+          `;
+        })
+        .join("")}
+      <tr class="v-total-row">
+        <td colspan="4" class="v-align-left">合计（共 ${input.paymentLines.length} 项材料）</td>
+        <td class="v-amount v-num">${escapeHtml(formatVoucherCurrency(formatMoneyCentsAsYuan(materialTotalCents)))}</td>
+        <td class="v-align-left">${VOUCHER_EMPTY_TEXT}</td>
+      </tr>
+    `
+    : `<tr><td colspan="6" class="v-empty">暂无付款材料明细</td></tr>`;
 
-  const channelRowsHtml = input.channels
-    .map((channel, index) => {
-      const value = [
-        `${index + 1}. ${paymentMethodLabel(channel.type)}${channel.primary ? "（主渠道）" : ""}`,
-        channel.accountName ? `户名：${channel.accountName}` : null,
-        channel.accountNumber ? `账号：${channel.accountNumber}` : null,
-        channel.bankName ? `开户行：${channel.bankName}` : null,
-        channel.note ? `备注：${channel.note}` : null
-      ]
-        .filter(Boolean)
-        .join("；");
-      return `<tr><td class="text-row-cell">${escapeHtml(value)}</td></tr>`;
-    })
-    .join("");
+  const channelRowsHtml = input.channels.length
+    ? input.channels
+        .map((channel, index) => {
+          const value = [
+            `${index + 1}. ${paymentMethodLabel(channel.type)}${channel.primary ? "（主渠道）" : ""}`,
+            channel.accountName ? `户名：${channel.accountName}` : null,
+            channel.accountNumber ? `账号：${channel.accountNumber}` : null,
+            channel.bankName ? `开户行：${channel.bankName}` : null,
+            channel.note ? `备注：${channel.note}` : null
+          ]
+            .filter(Boolean)
+            .join("；");
+          return `<tr><td class="v-align-left">${escapeHtml(value)}</td></tr>`;
+        })
+        .join("")
+    : `<tr><td class="v-empty">暂无收款渠道记录</td></tr>`;
 
   const attachmentRowsHtml = input.attachmentDirectory.length
     ? input.attachmentDirectory
-        .map((entry) => `<tr><td class="text-row-cell">${escapeHtml(entry)}</td></tr>`)
+        .map((entry) => `<tr><td class="v-align-left">${escapeHtml(entry)}</td></tr>`)
         .join("")
-    : `<tr><td class="text-row-cell">无（附件为可选资料）</td></tr>`;
+    : `<tr><td class="v-align-left">无（附件为可选资料）</td></tr>`;
 
   const executionRows = input.executions.map(
     (execution, index) =>
-      `${index + 1}. ${formatDate(execution.paidAt)} ${paymentMethodLabel(execution.method)} ${yuan(execution.amountCents)}${execution.voidedAt ? "（已作废）" : ""}`
+      `${index + 1}. ${formatDate(execution.paidAt)} ${paymentMethodLabel(execution.method)} ${currencyYuan(execution.amountCents)}${execution.voidedAt ? "（已作废）" : ""}`
   );
   if (input.refund) {
     executionRows.push(
-      `退款：${formatDate(input.refund.receivedAt)} ${paymentMethodLabel(input.refund.method)} ${yuan(input.refund.amountCents)}`
+      `退款：${formatDate(input.refund.receivedAt)} ${paymentMethodLabel(input.refund.method)} ${currencyYuan(input.refund.amountCents)}`
     );
   }
-  const executionRowsHtml = executionRows
-    .map((text) => `<tr><td class="text-row-cell">${escapeHtml(text)}</td></tr>`)
-    .join("");
+  const executionRowsHtml = executionRows.length
+    ? executionRows
+        .map((text) => `<tr><td class="v-align-left v-num">${escapeHtml(text)}</td></tr>`)
+        .join("")
+    : `<tr><td class="v-empty">暂无实际付款与退款记录</td></tr>`;
 
-  const html = `<!DOCTYPE html>
+  const baseCss = buildVoucherBaseCss({
+    fontSize: "8.8pt",
+    lineHeight: "1.42",
+    titleFontSize: "17pt",
+    outerBorderWidth: VOUCHER_PDF_TOKENS.outerBorderWidth,
+    cellPadding: "4.5px 7px",
+    theadFontSize: "8.3pt",
+    labelFontSize: "8.3pt"
+  });
+
+  return `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
@@ -587,134 +653,122 @@ async function renderPaymentArchiveDetail(input: {
     ${fontFaceCss}
     @page {
       size: ${A4_PORTRAIT_WIDTH_PT}pt ${A4_PORTRAIT_HEIGHT_PT}pt;
-      margin: 34pt 38pt 38pt 38pt;
+      margin: 14mm 12mm 14mm 12mm;
     }
-    * { box-sizing: border-box; }
-    html, body {
-      margin: 0;
-      padding: 0;
-      background: #ffffff;
-      color: #111111;
-      font-family: ${DEFAULT_CJK_FONT_STACK};
-      -webkit-print-color-adjust: exact;
-      print-color-adjust: exact;
-    }
-    .doc-title {
-      margin: 0 0 10pt 0;
-      font-size: 18pt;
-      font-weight: 400;
-      line-height: 1.3;
-      text-align: center;
-      color: #111111;
-    }
-    .section-heading {
-      margin: 10pt 0 5pt 0;
-      font-size: 11pt;
-      font-weight: 400;
-      line-height: 1.35;
-      color: #111111;
-      break-after: avoid;
-      page-break-after: avoid;
-    }
-    .grid-table {
-      width: 100%;
-      border-collapse: collapse;
-      table-layout: fixed;
-    }
-    .grid-table thead {
-      display: table-header-group;
-    }
-    .grid-table tr {
-      break-inside: avoid;
-      page-break-inside: avoid;
-    }
-    .grid-table th,
-    .grid-table td {
-      border: 0.75pt solid #111111;
-      vertical-align: top;
-      color: #111111;
-      font-weight: 400;
-      word-break: break-word;
-      overflow-wrap: anywhere;
-    }
-    .pair-label {
-      padding: 5pt 5pt;
-      font-size: 9pt;
-      line-height: 1.35;
-      text-align: center;
-      height: 23pt;
-    }
-    .pair-value {
-      padding: 5pt 5pt;
-      font-size: 9pt;
-      line-height: 1.35;
+    ${baseCss}
+    .info-table th.v-label {
       text-align: left;
-      height: 23pt;
+      padding-left: 8px;
     }
     .material-table th,
     .material-table td {
-      padding: 5pt 3pt;
-      font-size: 8pt;
-      line-height: 1.35;
-      height: 28pt;
+      font-size: 8.3pt;
+      padding: 4.5px 6px;
     }
-    .align-left { text-align: left; }
-    .align-center { text-align: center; }
-    .text-row-cell {
-      padding: 5pt 5pt;
-      font-size: 9pt;
-      line-height: 1.35;
-      text-align: left;
-      height: 22pt;
-    }
-    .doc-footer {
-      margin-top: 12pt;
+    .status-pill {
+      border: 1px solid #1e293b;
+      color: #1e293b;
+      padding: 1px 6px;
       font-size: 8pt;
-      line-height: 1.4;
-      color: #555555;
+      font-weight: 600;
+      white-space: nowrap;
     }
   </style>
 </head>
 <body>
-  <h1 class="doc-title">项目零星付款明细附页</h1>
-  <table class="grid-table">
-    <colgroup>
-      <col style="width:100pt;" />
-      <col style="width:${contentWidth - 100}pt;" />
-    </colgroup>
-    <tbody>${pairRowsHtml}</tbody>
-  </table>
+  <div class="v-sheet">
+    <header class="v-header">
+      <h1 class="v-title">项目零星付款明细附页</h1>
+      <div class="v-meta-bar">
+        <span>项目：<strong>${escapeHtml(formatVoucherDisplay(input.snapshot.projectName))}</strong></span>
+        <span>单据编号：<strong class="v-mono">${escapeHtml(input.snapshot.paymentCode)}</strong>&nbsp;&nbsp;<span class="status-pill">${escapeHtml(statusDisplay)}</span></span>
+      </div>
+    </header>
 
-  <h2 class="section-heading">付款材料明细</h2>
-  <table class="grid-table material-table">
-    <colgroup>${materialColgroup}</colgroup>
-    <thead><tr>${materialHeaderHtml}</tr></thead>
-    <tbody>${materialRowsHtml}</tbody>
-  </table>
+    <table class="v-table no-thead info-table">
+      <colgroup>
+        <col style="width:17%" />
+        <col style="width:33%" />
+        <col style="width:17%" />
+        <col style="width:33%" />
+      </colgroup>
+      <tbody>${infoRowsHtml}</tbody>
+    </table>
 
-  <h2 class="section-heading">收款渠道</h2>
-  ${channelRowsHtml ? `<table class="grid-table"><tbody>${channelRowsHtml}</tbody></table>` : ""}
+    <section class="v-section">
+      <h2 class="v-section-heading">一、付款材料明细</h2>
+      <table class="v-table material-table">
+        <colgroup>
+          <col style="width:7%" />
+          <col style="width:28%" />
+          <col style="width:14%" />
+          <col style="width:14%" />
+          <col style="width:16%" />
+          <col style="width:21%" />
+        </colgroup>
+        <thead>
+          <tr>
+            <th class="v-align-center">序号</th>
+            <th class="v-align-left">材料及规格</th>
+            <th class="v-align-right">数量</th>
+            <th class="v-align-right">单价（元）</th>
+            <th class="v-align-right">金额（元）</th>
+            <th class="v-align-left">预计票据</th>
+          </tr>
+        </thead>
+        <tbody>${materialRowsHtml}</tbody>
+      </table>
+    </section>
 
-  <h2 class="section-heading">付款依据附件目录</h2>
-  <table class="grid-table"><tbody>${attachmentRowsHtml}</tbody></table>
+    <section class="v-section">
+      <h2 class="v-section-heading">二、收款渠道</h2>
+      <table class="v-table no-thead"><tbody>${channelRowsHtml}</tbody></table>
+    </section>
 
-  <h2 class="section-heading">实际付款与退款</h2>
-  ${executionRowsHtml ? `<table class="grid-table"><tbody>${executionRowsHtml}</tbody></table>` : ""}
+    <section class="v-section">
+      <h2 class="v-section-heading">三、付款依据附件目录</h2>
+      <table class="v-table no-thead"><tbody>${attachmentRowsHtml}</tbody></table>
+    </section>
 
-  <div class="doc-footer">本附页为付款凭证包明细；A5 审批原件及附件、付款凭证、发票以关联文件形式永久保存。</div>
+    <section class="v-section">
+      <h2 class="v-section-heading">四、实际付款与退款</h2>
+      <table class="v-table no-thead"><tbody>${executionRowsHtml}</tbody></table>
+    </section>
+
+    <div class="v-footer-note">本附页为付款凭证包明细；A5 审批原件及附件、付款凭证、发票以关联文件形式永久保存。</div>
+  </div>
 </body>
 </html>`;
+}
+
+async function renderPaymentArchiveDetail(input: PaymentArchiveDetailInput): Promise<Buffer> {
+  const fontFaceCss = await getOptionalInlineFontFaceCss();
+  const html = buildPaymentArchiveDetailHtml(input, fontFaceCss);
 
   return renderOfflineHtmlToPdf(html, {
     pageSize: { width: A4_PORTRAIT_WIDTH_PT, height: A4_PORTRAIT_HEIGHT_PT },
+    displayHeaderFooter: true,
+    headerTemplate: buildPdfHeaderTemplate({
+      leftText: "项目零星付款明细附页",
+      rightText: `单据编号：${input.snapshot.paymentCode}`,
+      fontSize: "7.5pt",
+      paddingX: "12mm"
+    }),
+    footerTemplate: buildPdfPageNumberFooterTemplate({
+      fontSize: "7.5pt",
+      paddingX: "12mm"
+    }),
+    margin: { top: "14mm", right: "12mm", bottom: "14mm", left: "12mm" },
     unavailableMessage: "付款明细附页 PDF 渲染服务暂未就绪，请联系管理员",
     timeoutMessage: "付款明细附页 PDF 生成超时，请稍后重试",
     failureMessage: "付款明细附页 PDF 生成失败，请稍后重试"
   });
 }
 
-function yuan(value: string | bigint) {
-  return `${formatMoneyCentsAsYuan(typeof value === "bigint" ? value : BigInt(value))} 元`;
+function currencyYuan(value: string | bigint) {
+  return formatVoucherCurrency(
+    formatMoneyCentsAsYuan(typeof value === "bigint" ? value : BigInt(value))
+  );
 }
 
 function formatDate(value: Date) {

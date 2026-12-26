@@ -1,7 +1,13 @@
 import { BadRequestException, ForbiddenException, NotFoundException, ServiceUnavailableException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { PDFDocument } from "pdf-lib";
-import { buildCounterpartyStatementHtml, renderCounterpartyStatementPdf } from "./counterparty-statement-pdf";
+import {
+  buildCounterpartyStatementHtml,
+  buildStatementFooterTemplate,
+  renderCounterpartyStatementPdf
+} from "./counterparty-statement-pdf";
+import { pdfPublicTextItems } from "../approval/approval-pdf-text.test-support";
+import { sharedChromiumPool } from "../pdf/shared-chromium.service";
 import {
   CounterpartyStatementService,
   resolveAsOfDateRange,
@@ -992,5 +998,47 @@ describe("CounterpartyStatementService & PDF rendering", () => {
     await expect(bridged.service.getStatement("HT-BC-2026-001", actor)).rejects.toThrow(
       "变更补充协议载体"
     );
+  });
+
+  it("calibrates statement footer to 7.5pt isolated-frame font stack, enables line-break: strict and Latin-first stack, and preserves zero internal watermark in real Chromium PDF", async () => {
+    const footer = buildStatementFooterTemplate();
+    expect(footer).toContain("font-size:7.5pt");
+    expect(footer).not.toContain("8.5px");
+    expect(footer).toContain("Noto Sans SC");
+    expect(footer).toContain("Inter");
+    expect(footer).toContain("pageNumber");
+    expect(footer).toContain("totalPages");
+    expect(footer).not.toContain("内部");
+    expect(footer).not.toContain("严禁外传");
+
+    const { service } = buildFixture("finance_director");
+    const statement = await service.getStatement("HT-2026-018", actor, { asOfDate: "2026-12-10" });
+    const html = buildCounterpartyStatementHtml(statement);
+    expect(html).toContain("line-break: strict;");
+    expect(html).toContain("orphans: 3;");
+    expect(html).toContain("widows: 3;");
+    expect(html).toContain('"JG PDF Inter"');
+    expect(html).toContain("tabular-nums lining-nums");
+
+    try {
+      const pdfBytes = await renderCounterpartyStatementPdf(statement);
+      const doc = await PDFDocument.load(pdfBytes);
+      expect(doc.getPageCount()).toBeGreaterThanOrEqual(1);
+      expect(doc.getPage(0).getWidth()).toBeCloseTo(595.28, 0);
+      expect(doc.getPage(0).getHeight()).toBeCloseTo(841.89, 0);
+
+      const compact = pdfPublicTextItems(pdfBytes)
+        .map((item) => item.text)
+        .join("")
+        .replace(/\s+/gu, "");
+      expect(compact).toContain("工程款对账单");
+      expect(compact).toContain(`第1页/共${doc.getPageCount()}页`);
+      // External counterparty statement must NEVER carry internal control watermarks
+      expect(compact).not.toContain("内部机密");
+      expect(compact).not.toContain("内部受控");
+      expect(compact).not.toContain("严禁外传");
+    } finally {
+      await sharedChromiumPool.close();
+    }
   });
 });

@@ -1,9 +1,13 @@
 import { ServiceUnavailableException } from "@nestjs/common";
-import { readFile } from "node:fs/promises";
-import { resolve } from "node:path";
 import { PDFDocument } from "pdf-lib";
+import {
+  DEFAULT_CJK_FONT_STACK,
+  DEFAULT_SERIF_TITLE_FONT_STACK,
+  getOptionalInlineFontFaceCss
+} from "../pdf/html-to-pdf";
 import { normalizePdfToUnicodeCmaps } from "../pdf/pdf-cjk-cmap";
 import { sharedChromiumPool, type SharedChromiumPool } from "../pdf/shared-chromium.service";
+import { buildPdfPageNumberFooterTemplate } from "../pdf/voucher-pdf-styles";
 import type { CounterpartyStatementReadModel } from "./counterparty-statement.service";
 
 export const COUNTERPARTY_STATEMENT_PDF_TIMEOUT_MS = 20_000;
@@ -16,24 +20,9 @@ export const COUNTERPARTY_STATEMENT_LEGAL_DECLARATIONS: readonly string[] = [
   "本对账单一式两份，甲乙双方各执一份，自双方授权代表签字并加盖公章（或财务专用章）之日起生效；正文超过一页时，双方须加盖骑缝章。"
 ];
 
-const FONT_PATH = resolve(__dirname, "../../assets/fonts/NotoSansSC-Regular.otf");
 const A4_WIDTH_PT = 595.28;
 const A4_HEIGHT_PT = 841.89;
 const SECTION_NUMERALS = ["一", "二", "三", "四", "五", "六"] as const;
-
-let sharedFontFaceCss: Promise<string> | undefined;
-
-async function getOptionalInlineFontFaceCss(): Promise<string> {
-  if (process.env.PDF_INLINE_FONT_FALLBACK !== "true") {
-    return "";
-  }
-  sharedFontFaceCss ??= readFile(FONT_PATH).then(
-    (font) =>
-      `@font-face { font-family: "Statement Chinese"; src: url(data:font/otf;base64,${font.toString("base64")}) format("opentype"); font-weight: 100 900; font-style: normal; font-display: block; }`,
-    () => ""
-  );
-  return sharedFontFaceCss;
-}
 
 function escapeHtml(value: string | number | null | undefined): string {
   return String(value ?? "")
@@ -319,11 +308,16 @@ export function buildCounterpartyStatementHtml(
       color: #0f172a;
     }
     body {
-      font-family: "Noto Sans SC", "Noto Sans CJK SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "WenQuanYi Zen Hei", "Statement Chinese", sans-serif;
+      font-family: ${DEFAULT_CJK_FONT_STACK};
       font-size: 9pt;
       line-height: 1.4;
+      line-break: strict;
       -webkit-print-color-adjust: exact;
       print-color-adjust: exact;
+    }
+    p, dd, li {
+      orphans: 3;
+      widows: 3;
     }
     .sheet {
       width: 100%;
@@ -334,7 +328,7 @@ export function buildCounterpartyStatementHtml(
       margin-bottom: 7px;
     }
     .doc-title {
-      font-family: "Songti SC", "STSong", "SimSun", "Noto Serif CJK SC", "Noto Sans SC", "Statement Chinese", serif;
+      font-family: ${DEFAULT_SERIF_TITLE_FONT_STACK};
       font-size: 18pt;
       font-weight: 700;
       letter-spacing: 0.18em;
@@ -509,12 +503,14 @@ export function buildCounterpartyStatementHtml(
       white-space: nowrap;
     }
     .num {
-      font-variant-numeric: tabular-nums;
+      font-variant-numeric: tabular-nums lining-nums;
+      font-feature-settings: "tnum" 1, "lnum" 1;
     }
     .mono {
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-family: "JG PDF Inter", "Inter", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
       font-size: 8.2pt;
-      font-variant-numeric: tabular-nums;
+      font-variant-numeric: tabular-nums lining-nums;
+      font-feature-settings: "tnum" 1, "lnum" 1;
     }
     .amount {
       text-align: right;
@@ -855,12 +851,12 @@ export function buildCounterpartyStatementHtml(
 </html>`;
 }
 
-function buildStatementFooterTemplate(): string {
-  return `
-    <div style="width:100%;text-align:center;font-family:'Noto Sans SC','PingFang SC','Microsoft YaHei',sans-serif;font-size:8.5px;color:#475569;box-sizing:border-box;">
-      第 <span class="pageNumber"></span> 页 / 共 <span class="totalPages"></span> 页
-    </div>
-  `.trim();
+/**
+ * 构建对外《工程款对账单》独立帧页脚模板（字号 7.5pt，仅页码，无任何内控文字）。
+ * Chromium `footerTemplate` 运行于独立隔离帧，不继承主文档 `@font-face`，须显式声明系统字体栈。
+ */
+export function buildStatementFooterTemplate(): string {
+  return buildPdfPageNumberFooterTemplate({ fontSize: "7.5pt", paddingX: "12mm" });
 }
 
 export interface RenderCounterpartyStatementPdfOptions {
