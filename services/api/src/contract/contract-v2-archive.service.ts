@@ -21,7 +21,7 @@ import { Prisma } from "@prisma/client";
 import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { PDFDocument } from "pdf-lib";
-import { chinaDateOnly } from "@jiangkong/shared-domain";
+import { chinaDateOnly, isAsyncDocumentJobSucceeded } from "@jiangkong/shared-domain";
 import { PrismaService } from "../database/prisma.service";
 import { FileService } from "../file/file.service";
 import {
@@ -633,7 +633,7 @@ export class ContractV2ArchiveService {
           const generated = await tx.contractGeneratedDocument.findUnique({ where: { id: String(snapshot.generatedDocumentId) } });
           const refs = Array.isArray(snapshot.files) ? snapshot.files.map(object) : [];
           const trace = object(generated?.inputSnapshot), layout = object(snapshot.layoutSnapshot), mapping = object(trace.layoutSourceMapping);
-          if (!generated || generated.contractVersionId !== versionId || generated.status !== "success" || generated.sourceRevision !== snapshot.draftRevision || generated.layoutTemplateVersionId !== snapshot.layoutTemplateVersionId || trace.documentContentRevision !== snapshot.documentContentRevision || trace.documentContentFingerprint !== snapshot.documentContentFingerprint || trace.templateFileId !== layout.docxFileId || mapping.sourceSha256 !== snapshot.sourceSha256 || refs.length !== 2 || !generated.docxFileId || !generated.pdfFileId || generated.docxFileId === generated.pdfFileId || refs[0].fileId !== generated.docxFileId || refs[1].fileId !== generated.pdfFileId) conflict("本轮Word及PDF生成来源不完整");
+          if (!generated || generated.contractVersionId !== versionId || !isAsyncDocumentJobSucceeded(generated.status) || generated.sourceRevision !== snapshot.draftRevision || generated.layoutTemplateVersionId !== snapshot.layoutTemplateVersionId || trace.documentContentRevision !== snapshot.documentContentRevision || trace.documentContentFingerprint !== snapshot.documentContentFingerprint || trace.templateFileId !== layout.docxFileId || mapping.sourceSha256 !== snapshot.sourceSha256 || refs.length !== 2 || !generated.docxFileId || !generated.pdfFileId || generated.docxFileId === generated.pdfFileId || refs[0].fileId !== generated.docxFileId || refs[1].fileId !== generated.pdfFileId) conflict("本轮Word及PDF生成来源不完整");
           await this.lockArchiveFiles(tx, input.fileIds, refs.map(ref => String(ref.fileId)));
 
           for (const ref of refs) {

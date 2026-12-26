@@ -14,8 +14,10 @@ import { filterVisibleDraftRecords } from "../common/draft-visibility";
 import {
   ACTION_REQUIRED_ROLES,
   NECESSARY_EXPENSE_RESERVE_SOURCE_TYPE,
+  NECESSARY_EXPENSE_RESERVE_TRANSITION_ACTIONS,
   ROLE_LABELS,
   canPerform,
+  canTransitionNecessaryExpenseReserveStatus,
   resolveEffectiveRoleKeys,
   type BusinessAction,
   type NecessaryExpenseReserveTransitionAction,
@@ -30,6 +32,7 @@ import { isPostgresSerializationFailure } from "../project/project-operating-con
 import {
   assertNecessaryExpenseReserveDraft,
   assertNecessaryExpenseReserveTransition,
+  assertNecessaryExpenseReserveWorkflowAction,
   buildNecessaryExpenseReserveIdentity,
   buildNecessaryExpenseReserveFingerprint,
   sha256Jcs,
@@ -400,7 +403,7 @@ export class NecessaryExpenseReserveService {
         ? await this.requireCompatibleReserve(tx, draft.reserveId, draft, identity)
         : await this.createReserve(tx, draft, identity, context, actor.userId);
       const entry = draft.entryId
-        ? await this.updateDraft(tx, reserve.id, draft, fingerprint, actor.userId)
+        ? await this.updateDraft(tx, reserve.id, draft, fingerprint, actor.userId, roles)
         : await this.createEntry(tx, reserve.id, draft, fingerprint, actor.userId);
       const result = this.publicEntry({ ...entry, replacements: [] });
       await this.audit.record(tx, {
@@ -700,12 +703,15 @@ export class NecessaryExpenseReserveService {
         }
         return this.commandReceiptResult(priorReceipt.resultSnapshot);
       }
-      if (entry.status !== "submitted") {
-        if (entry.status === "attested" || entry.status === "confirmed") {
-          throw new ConflictException("该必要准备分录已进入复核或确认状态，不可撤回");
-        }
-        throw new ConflictException("当前状态不可撤回，请刷新后核对");
-      }
+      const targetStatus = assertNecessaryExpenseReserveWorkflowAction({
+        action: "withdraw",
+        status: entry.status,
+        preparedByUserId: entry.preparedByUserId,
+        submittedByUserId: entry.submittedByUserId,
+        attestedByUserId: entry.attestedByUserId,
+        actorUserId: actor.userId,
+        actorRoles: roles
+      });
       if (validated.expectedRevision !== undefined && entry.draftRevision !== validated.expectedRevision) {
         throw new ConflictException("必要准备草稿修订已变化，请刷新后重试");
       }
@@ -717,7 +723,7 @@ export class NecessaryExpenseReserveService {
       const updated = await tx.projectNecessaryExpenseReserveEntry.update({
         where: { id: entry.id },
         data: {
-          status: "draft",
+          status: targetStatus,
           submittedByUserId: null,
           submittedAt: null
         },
@@ -735,7 +741,7 @@ export class NecessaryExpenseReserveService {
           revision: entry.draftRevision,
           fingerprint: entry.fingerprint,
           previousStatus: entry.status,
-          nextStatus: "draft",
+          nextStatus: targetStatus,
           reason: validated.reason ?? null,
           amountCents: entry.amountCents.toString(),
           occurredAt: entry.occurredAt.toISOString().slice(0, 10),
@@ -801,9 +807,15 @@ export class NecessaryExpenseReserveService {
         }
         return this.commandReceiptResult(priorReceipt.resultSnapshot);
       }
-      if (entry.status !== "draft" && entry.status !== "returned") {
-        throw new ConflictException("仅草稿或已退回状态的必要准备分录可以放弃");
-      }
+      const targetStatus = assertNecessaryExpenseReserveWorkflowAction({
+        action: "abandon",
+        status: entry.status,
+        preparedByUserId: entry.preparedByUserId,
+        submittedByUserId: entry.submittedByUserId,
+        attestedByUserId: entry.attestedByUserId,
+        actorUserId: actor.userId,
+        actorRoles: roles
+      });
       if (validated.expectedRevision !== undefined && entry.draftRevision !== validated.expectedRevision) {
         throw new ConflictException("必要准备草稿修订已变化，请刷新后重试");
       }
@@ -813,7 +825,7 @@ export class NecessaryExpenseReserveService {
       const updated = await tx.projectNecessaryExpenseReserveEntry.update({
         where: { id: entry.id },
         data: {
-          status: "abandoned",
+          status: targetStatus,
           attestedByUserId: null,
           attestedAt: null,
           confirmedByUserId: null,
@@ -833,7 +845,7 @@ export class NecessaryExpenseReserveService {
           revision: entry.draftRevision,
           fingerprint: entry.fingerprint,
           previousStatus: entry.status,
-          nextStatus: "abandoned",
+          nextStatus: targetStatus,
           reason: validated.reason ?? null,
           amountCents: entry.amountCents.toString(),
           occurredAt: entry.occurredAt.toISOString().slice(0, 10),
@@ -921,7 +933,7 @@ export class NecessaryExpenseReserveService {
     if (
       !editableEntry ||
       editableEntry.reserveId !== reserveId ||
-      !new Set(["draft", "returned"]).has(editableEntry.status) ||
+      !canTransitionNecessaryExpenseReserveStatus("edit", editableEntry.status) ||
       entryCount !== 1
     ) {
       throw new ConflictException("必要准备事项说明已冻结，不能由后续或非草稿分录改写");
@@ -990,16 +1002,20 @@ export class NecessaryExpenseReserveService {
     reserveId: string,
     draft: ValidatedNecessaryExpenseReserveDraft,
     fingerprint: string,
-    actorUserId: string
+    actorUserId: string,
+    actorRoles: readonly RoleKey[]
   ) {
     const entry = await tx.projectNecessaryExpenseReserveEntry.findUnique({ where: { id: draft.entryId } });
     if (!entry || entry.reserveId !== reserveId) throw new NotFoundException("必要准备草稿不存在");
-    if (!new Set(["draft", "returned"]).has(entry.status)) {
-      throw new ConflictException("已提交或已确认的必要准备分录不能覆盖修改");
-    }
-    if (entry.preparedByUserId !== actorUserId) {
-      throw new ForbiddenException("必要准备草稿只能由原准备人继续修改");
-    }
+    const targetStatus = assertNecessaryExpenseReserveWorkflowAction({
+      action: "edit",
+      status: entry.status,
+      preparedByUserId: entry.preparedByUserId,
+      submittedByUserId: entry.submittedByUserId,
+      attestedByUserId: entry.attestedByUserId,
+      actorUserId,
+      actorRoles
+    });
     if (
       entry.entryKind !== draft.entryKind ||
       entry.adjustsEntryId !== (draft.adjustsEntryId ?? null)
@@ -1019,7 +1035,7 @@ export class NecessaryExpenseReserveService {
         evidenceLevel: draft.evidenceLevel,
         evidenceFileId: draft.evidenceFileId,
         evidenceSha256: draft.evidenceSha256,
-        status: "draft",
+        status: targetStatus,
         fingerprint,
         payloadSnapshot: this.draftReplacementSnapshot(draft),
         submittedByUserId: null,
@@ -1691,10 +1707,11 @@ export class NecessaryExpenseReserveService {
         !nonPristineEntryIds?.has(entry.id)
       : undefined;
     const canWithdraw = actorUserId
-      ? entry.status === "submitted" && entry.preparedByUserId === actorUserId
+      ? canTransitionNecessaryExpenseReserveStatus("withdraw", entry.status) &&
+        entry.preparedByUserId === actorUserId
       : undefined;
     const canAbandon = actorUserId
-      ? (entry.status === "draft" || entry.status === "returned") &&
+      ? canTransitionNecessaryExpenseReserveStatus("abandon", entry.status) &&
         entry.preparedByUserId === actorUserId
       : undefined;
     const entryCreatedAt = entry.createdAt instanceof Date
@@ -1828,6 +1845,9 @@ function isDatabaseSerializationFailure(error: unknown): boolean {
 
 function validateTransitionCommand(command: NecessaryExpenseReserveTransitionCommand) {
   requiredText(command.entryId, "必要准备分录不能为空");
+  if (!NECESSARY_EXPENSE_RESERVE_TRANSITION_ACTIONS.includes(command.action)) {
+    throw new BadRequestException("必要准备动作不正确");
+  }
   if (!Number.isSafeInteger(command.expectedRevision) || command.expectedRevision < 1) {
     throw new BadRequestException("记录版本号必须为正整数，请刷新页面后重试");
   }

@@ -462,7 +462,7 @@ describe("ContractDocumentProcessor", () => {
       expect(convert).toHaveBeenCalled();
       expect(prisma.tx.contractGeneratedDocument.updateMany).toHaveBeenCalledWith(expect.objectContaining({
         data: expect.objectContaining({
-          status: "success",
+          status: "succeeded",
           inputSnapshot: { ...inputSnapshot, inspection: expect.any(Object) }
         })
       }));
@@ -1097,7 +1097,7 @@ describe("ContractDocumentProcessor", () => {
         sourceRevision: 8
       },
       data: expect.objectContaining({
-        status: "success",
+        status: "succeeded",
         docxFileId: "docx-file",
         pdfFileId: "pdf-file",
         completedAt: expect.any(Date),
@@ -1116,7 +1116,7 @@ describe("ContractDocumentProcessor", () => {
         id: { not: "document-1" },
         contractVersionId: "version-1",
         purpose: "negotiation",
-        status: { in: ["success", "stale"] },
+        status: { in: ["succeeded", "success", "stale"] },
         docxFileId: { not: null },
         pdfFileId: { not: null }
       },
@@ -1225,7 +1225,7 @@ describe("ContractDocumentProcessor", () => {
     expect(prisma.tx.contractGeneratedDocument.updateMany).toHaveBeenCalledWith({
       where: { id: "document-1", status: "processing", sourceRevision: 3 },
       data: expect.objectContaining({
-        status: "success",
+        status: "succeeded",
         docxFileId: "docx-file",
         pdfFileId: "pdf-file"
       })
@@ -1270,7 +1270,7 @@ describe("ContractDocumentProcessor", () => {
     });
     expect(prisma.tx.contractGeneratedDocument.updateMany).not.toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({ status: "success" })
+        data: expect.objectContaining({ status: "succeeded" })
       })
     );
     expect(files.discardUnlinkedGeneratedFiles).toHaveBeenCalledWith(
@@ -1993,7 +1993,7 @@ describe("ContractDocumentProcessor", () => {
     await processor.processNext();
 
     expect(prisma.tx.contractGeneratedDocument.updateMany).toHaveBeenCalledWith(
-      expect.objectContaining({ data: expect.objectContaining({ status: "success" }) })
+      expect.objectContaining({ data: expect.objectContaining({ status: "succeeded" }) })
     );
     expect(prisma.tx.contractVersion.updateMany).toHaveBeenCalledWith({
       where: {
@@ -2376,7 +2376,7 @@ describe("ContractDocumentProcessor", () => {
     await processor.processNext();
 
     expect(prisma.tx.contractGeneratedDocument.updateMany).toHaveBeenCalledWith(
-      expect.objectContaining({ data: expect.objectContaining({ status: "success" }) })
+      expect.objectContaining({ data: expect.objectContaining({ status: "succeeded" }) })
     );
     expect(audit.record).not.toHaveBeenCalled();
     expect(prisma.tx.contractGeneratedDocument.findFirst).not.toHaveBeenCalled();
@@ -2524,7 +2524,7 @@ describe("ContractDocumentProcessor", () => {
     const returnedBeforeRelease = stopped;
     release();await work;await shutdown;
     expect(returnedBeforeRelease).toBe(false);
-    expect(prisma.tx.contractGeneratedDocument.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: "success" }) }));
+    expect(prisma.tx.contractGeneratedDocument.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: "succeeded" }) }));
     expect(audit.record).toHaveBeenCalledWith(prisma.tx, expect.objectContaining({ action: "contract.document.success" }));
     await expect(processor.processNext()).resolves.toBe(false);
     await expect(processor.onModuleDestroy()).resolves.toBeUndefined();

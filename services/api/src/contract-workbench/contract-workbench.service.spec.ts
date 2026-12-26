@@ -4629,7 +4629,7 @@ describe("ContractWorkbenchService", () => {
     expect(tx.contractGeneratedDocument.updateMany).toHaveBeenCalledWith({
       where: {
         contractVersionId: "version-1",
-        status: { in: ["queued", "processing", "success"] }
+        status: { in: ["queued", "processing", "succeeded", "success"] }
       },
       data: { status: "stale" }
     });

@@ -400,7 +400,7 @@ it("generates a V2 document on native docx4j, approves it, confirms the automati
       return downloaded.bytes;
     };
     const job = await owner.contractGeneratedDocument.findUniqueOrThrow({ where: { id: generated.generationId } });
-    expect(job).toMatchObject({ status: "success", engineVersion: CONTRACT_BODY_DOCX4J_ENGINE_VERSION,
+    expect(job).toMatchObject({ status: "succeeded", engineVersion: CONTRACT_BODY_DOCX4J_ENGINE_VERSION,
       docxFileId: generated.docxFileId, pdfFileId: generated.pdfFileId });
     const [docxFact, pdfFact] = await Promise.all([generated.docxFileId, generated.pdfFileId].map(id =>
       owner.fileObject.findUniqueOrThrow({ where: { id }, select: { contentSha256: true } })));

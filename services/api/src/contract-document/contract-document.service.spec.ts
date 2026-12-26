@@ -1185,7 +1185,7 @@ describe("ContractDocumentService", () => {
     await expect(service.list("version-1", "owner-1")).resolves.toEqual([
       expect.objectContaining({
         id: "document-1",
-        status: "success",
+        status: "succeeded",
         sourceRevision: 6,
         ...documentContentCoordinates
       })
@@ -1456,7 +1456,7 @@ describe("ContractDocumentService", () => {
       })
     ).resolves.toEqual({
       generationId: "document-existing",
-      status: "success",
+      status: "succeeded",
       sourceRevision: 7,
       documentContentRevision: 3,
       documentContentFingerprint
@@ -1869,7 +1869,7 @@ describe("ContractDocumentService", () => {
     expect(tx.contractGeneratedDocument.updateMany).toHaveBeenCalledWith({
       where: {
         contractVersionId: "version-1",
-        status: { in: ["queued", "processing", "success"] }
+        status: { in: ["queued", "processing", "succeeded", "success"] }
       },
       data: { status: "stale" }
     });
@@ -1907,7 +1907,7 @@ describe("ContractDocumentService", () => {
     expect(tx.contractGeneratedDocument.updateMany).toHaveBeenCalledWith({
       where: {
         contractVersionId: "version-1",
-        status: { in: ["queued", "processing", "success"] }
+        status: { in: ["queued", "processing", "succeeded", "success"] }
       },
       data: { status: "stale" }
     });
@@ -2119,7 +2119,7 @@ describe("ContractDocumentService", () => {
     await expect(makeService(tx).service.retry("old-document", "owner-1")).rejects.toThrow("当前文书已有按附件顺序生成的版本");
     expect(findFirst).toHaveBeenCalledWith({
       where: expect.objectContaining({
-        contractVersionId: "version-1", purpose: "draft", status: "success",
+        contractVersionId: "version-1", purpose: "draft", status: { in: ["succeeded", "success"] },
         AND: [
           { inputSnapshot: { path: ["attachmentOrderVersion"], equals: "upload-ordered-mixed-attachments-v1" } },
           { inputSnapshot: { path: ["documentContentRevision"], equals: documentContentCoordinates.documentContentRevision } },
@@ -2307,7 +2307,7 @@ describe("ContractDocumentService", () => {
     expect(tx.contractGeneratedDocument.updateMany).toHaveBeenCalledWith({
       where: {
         contractVersionId: "version-1",
-        status: { in: ["queued", "processing", "success"] }
+        status: { in: ["queued", "processing", "succeeded", "success"] }
       },
       data: { status: "stale" }
     });

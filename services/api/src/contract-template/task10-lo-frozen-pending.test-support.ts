@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { isAsyncDocumentJobSucceeded } from "@jiangkong/shared-domain";
 import { mkdtemp, readFile, realpath, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -84,7 +85,7 @@ export async function runFrozenPendingLoCase(kind: "legacy" | "offline") {
     const uploads=jest.spyOn(server!.files,"uploadPrivateFile"), audits=jest.spyOn(server!.moduleRef.get(AuditService),"record");
     const after=await phase("actual-pending-worker",130000,async()=>{expect(await server!.processor.processNext()).toBe(true);return prepared.get(prepared.path);});
     const job=after.find((item:{id:string})=>item.id===prepared.jobId);
-    if(kind==="legacy")expect(job.inputSnapshot).toEqual(job.status==="success" ? {...prepared.frozen,inspection:{pageCount:1,pageSizes:["A4_portrait"],warnings:[]}} : prepared.frozen);
+    if(kind==="legacy")expect(job.inputSnapshot).toEqual(isAsyncDocumentJobSucceeded(job.status) ? {...prepared.frozen,inspection:{pageCount:1,pageSizes:["A4_portrait"],warnings:[]}} : prepared.frozen);
     const outputCalls=await Promise.all(uploads.mock.calls.map(async(call,index)=>({name:call[0].originalName,mime:call[0].mimeType,sha256:sha(call[0].buffer),fileId:(await uploads.mock.results[index].value).id})));
     for (const [index, call] of uploads.mock.calls.entries()) await writeFile(join(directory, "worker-output-"+index+(call[0].mimeType==="application/pdf"?".pdf":".docx")),call[0].buffer);
     const jobAudits=audits.mock.calls.map(call=>call[1]).filter(event=>event.businessId===prepared.jobId);
@@ -95,7 +96,7 @@ export async function runFrozenPendingLoCase(kind: "legacy" | "offline") {
       else {expect(job.hasPreviewPdf).toBe(false);expect(job.comparison.status).toBe("failed");expect(jobAudits.filter(x=>x.action==="contract.offline_revision.process_failure")).toHaveLength(1);}
       expect(jobAudits.filter(x=>x.action.endsWith("success"))).toHaveLength(0);
     } else {
-      expect(job.status).toBe(kind==="legacy"?"success":"succeeded");
+      expect(job.status).toBe("succeeded");
       expect(uploads).toHaveBeenCalledTimes(kind==="legacy"?2:1);
       expect(jobAudits.filter(x=>x.action===(kind==="legacy"?"contract.document.success":"contract.offline_revision.process_success"))).toHaveLength(1);
       expect(jobAudits.filter(x=>x.action.includes("failure"))).toHaveLength(0);

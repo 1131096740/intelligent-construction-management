@@ -981,7 +981,7 @@ describe("ContractDraftAggregateService.saveAggregate", () => {
       const result = await service.saveAggregate("cv-1", "owner-1", leaseToken, aggregateInput() as never);
       fingerprints.push(String(result.documentContentFingerprint));
       expect(result.documentContentRevision).toBe(8);
-      expect(tx.contractGeneratedDocument.updateMany).toHaveBeenCalledWith({ where: { contractVersionId: "cv-1", status: { in: ["queued", "processing", "success"] } }, data: { status: "stale" } });
+      expect(tx.contractGeneratedDocument.updateMany).toHaveBeenCalledWith({ where: { contractVersionId: "cv-1", status: { in: ["queued", "processing", "succeeded", "success"] } }, data: { status: "stale" } });
     }
     expect(fingerprints[0]).not.toBe(fingerprints[1]);
   });
@@ -999,7 +999,7 @@ describe("ContractDraftAggregateService.saveAggregate", () => {
     expect(changed.tx.contractGeneratedDocument.updateMany).toHaveBeenCalledWith({
       where: {
         contractVersionId: "cv-1",
-        status: { in: ["queued", "processing", "success"] }
+        status: { in: ["queued", "processing", "succeeded", "success"] }
       },
       data: { status: "stale" }
     });

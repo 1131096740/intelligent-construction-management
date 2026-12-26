@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { isAsyncDocumentJobSucceeded } from "@jiangkong/shared-domain";
 import { REVIEWED_MATERIAL_SOURCE_SHA256, REVIEWED_MECHANICAL_SOURCE_SHA256 } from "../contract-document/contract-body-document";
 import { confirmedLayoutSourceMapping } from "../contract-template/layout-field-mapping";
 import {
@@ -166,7 +167,7 @@ export async function runTask12GeneratedDocument(input: Input, port: Port) {
     const matching = documents.filter(document => document.id === generationId);
     const currentDocument = matching[0];
     requireStage(matching.length === 1 && currentDocument.purpose === "draft" && hasTrace(currentDocument), "DOCUMENT");
-    if (currentDocument.status === "success") {
+    if (typeof currentDocument.status === "string" && isAsyncDocumentJobSucceeded(currentDocument.status)) {
       const { docxFileId, pdfFileId } = currentDocument;
       requireStage(current.latestDraftPreviewDocumentId === generationId &&
         isId(docxFileId) && isId(pdfFileId) && docxFileId !== pdfFileId, "DOCUMENT");

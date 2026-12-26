@@ -9,11 +9,14 @@ import {
   NECESSARY_EXPENSE_RESERVE_ENTRY_KINDS,
   NECESSARY_EXPENSE_RESERVE_REASON_KINDS,
   NECESSARY_EXPENSE_RESERVE_SOURCE_TYPE,
+  canTransitionNecessaryExpenseReserveStatus,
+  evaluateNecessaryExpenseReserveTransition,
   type NecessaryExpenseReserveEntryKind,
   type NecessaryExpenseReserveFundHolderKind,
   type NecessaryExpenseReserveReasonKind,
   type NecessaryExpenseReserveStatus,
   type NecessaryExpenseReserveTransitionAction,
+  type NecessaryExpenseReserveWorkflowAction,
   type RoleKey
 } from "@jiangkong/shared-domain";
 
@@ -201,6 +204,75 @@ export function buildNecessaryExpenseReserveFingerprint(
   });
 }
 
+export function assertNecessaryExpenseReserveWorkflowAction(input: {
+  action: NecessaryExpenseReserveWorkflowAction;
+  status: string;
+  preparedByUserId: string;
+  submittedByUserId?: string | null;
+  attestedByUserId?: string | null;
+  actorUserId: string;
+  actorRoles: readonly RoleKey[];
+}): NecessaryExpenseReserveStatus {
+  if (
+    input.action === "edit" &&
+    !canTransitionNecessaryExpenseReserveStatus("edit", input.status)
+  ) {
+    throw new ConflictException("已提交或已确认的必要准备分录不能覆盖修改");
+  }
+  const evaluation = evaluateNecessaryExpenseReserveTransition({
+    action: input.action,
+    status: input.status,
+    actorUserId: input.actorUserId,
+    actorRoles: input.actorRoles,
+    preparedByUserId: input.preparedByUserId,
+    submittedByUserId: input.submittedByUserId,
+    attestedByUserId: input.attestedByUserId
+  });
+  if (evaluation.ok) {
+    return evaluation.nextStatus;
+  }
+  if (evaluation.reason === "role_forbidden") {
+    throw new ForbiddenException("当前岗位不能执行该必要准备动作");
+  }
+  if (evaluation.reason === "owner_required") {
+    if (input.action === "withdraw") {
+      throw new ForbiddenException("仅原编制人可以撤回该必要准备分录");
+    }
+    if (input.action === "abandon") {
+      throw new ForbiddenException("仅原编制人可以放弃该必要准备分录");
+    }
+    throw new ForbiddenException("必要准备草稿只能由原准备人继续修改");
+  }
+  if (evaluation.reason === "invalid_status") {
+    if (input.action === "edit") {
+      throw new ConflictException("已提交或已确认的必要准备分录不能覆盖修改");
+    }
+    if (input.action === "submit") {
+      throw new ConflictException("当前状态不能提交");
+    }
+    if (input.action === "withdraw") {
+      if (input.status === "attested" || input.status === "confirmed") {
+        throw new ConflictException("该必要准备分录已进入复核或确认状态，不可撤回");
+      }
+      throw new ConflictException("当前状态不可撤回，请刷新后核对");
+    }
+    if (input.action === "abandon") {
+      throw new ConflictException("仅草稿或已退回状态的必要准备分录可以放弃");
+    }
+    if (input.action === "attest") {
+      throw new ConflictException("只有待见证分录可以见证");
+    }
+    if (input.action === "confirm") {
+      throw new ConflictException("必要准备必须先由独立项目经理见证");
+    }
+    throw new ConflictException("只有待见证或待确认分录可以退回");
+  }
+  if (evaluation.reason === "attestation_required") {
+    throw new ConflictException("必要准备必须先由独立项目经理见证");
+  }
+  throw new ConflictException("准备人与项目经理见证人必须是不同自然人");
+}
+
 export function assertNecessaryExpenseReserveTransition(input: {
   action: NecessaryExpenseReserveTransitionAction;
   status: NecessaryExpenseReserveStatus;
@@ -214,38 +286,7 @@ export function assertNecessaryExpenseReserveTransition(input: {
   if (!SHA256.test(input.expectedFingerprint) || input.fingerprint !== input.expectedFingerprint) {
     throw new ConflictException("必要准备冻结指纹已变化，请刷新后重试");
   }
-  const requiredRoleByAction: Record<NecessaryExpenseReserveTransitionAction, RoleKey> = {
-    submit: input.actorRoles.includes("finance_director") ? "finance_director" : "finance_accountant",
-    attest: "project_manager",
-    confirm: "finance_director",
-    return: "finance_director"
-  };
-  if (!input.actorRoles.includes(requiredRoleByAction[input.action])) {
-    throw new ForbiddenException("当前岗位不能执行该必要准备动作");
-  }
-  if (input.action === "submit" && !new Set(["draft", "returned"]).has(input.status)) {
-    throw new ConflictException("当前状态不能提交");
-  }
-  if (input.action === "attest") {
-    if (input.status !== "submitted") throw new ConflictException("只有待见证分录可以见证");
-    if (input.preparedByUserId === input.actorUserId) {
-      throw new ConflictException("准备人与项目经理见证人必须是不同自然人");
-    }
-  }
-  if (input.action === "confirm") {
-    if (input.status !== "attested" || !input.attestedByUserId) {
-      throw new ConflictException("必要准备必须先由独立项目经理见证");
-    }
-  }
-  if (input.action === "return" && !new Set(["submitted", "attested"]).has(input.status)) {
-    throw new ConflictException("只有待见证或待确认分录可以退回");
-  }
-  return {
-    submit: "submitted",
-    attest: "attested",
-    confirm: "confirmed",
-    return: "returned"
-  }[input.action] as NecessaryExpenseReserveStatus;
+  return assertNecessaryExpenseReserveWorkflowAction(input);
 }
 
 export function hashEconomicAdvisoryCoordinate(economicIdentityKey: string): string {

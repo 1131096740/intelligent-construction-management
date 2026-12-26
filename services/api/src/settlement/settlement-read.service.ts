@@ -8,9 +8,14 @@ import { BadRequestException, ForbiddenException, Injectable, NotFoundException,
 import { Prisma } from "@prisma/client";
 import {
   CONTRACT_SETTLEMENT_LEDGER_EXPORT_ROLE_KEYS,
+  SETTLEMENT_IN_APPROVAL_DB_VALUES,
+  SETTLEMENT_PENDING_ARCHIVE_DB_VALUES,
   SETTLEMENT_STATUSES,
   contractInvoiceTypeLabel,
   contractTaxModeLabel,
+  isSettlementInApprovalStatus,
+  isSettlementPendingArchiveStatus,
+  normalizeSettlementStatus,
   type ContractInvoiceType,
   type BusinessEntryFrozenSnapshot,
   type BusinessEntrySceneDefinition,
@@ -20,6 +25,10 @@ import {
   type DraftLedgerView,
   type LifecycleLedgerPage,
   type RoleKey,
+  type SettlementPaymentEligibilityReadModel,
+  type SettlementPaymentPayableState,
+  type SettlementSignatureGenerationStateReadModel,
+  type SettlementStatus,
   type SettlementWorkbenchLedgerPage,
   type SettlementWorkbenchView,
   type SettlementDetailReadModel
@@ -101,8 +110,7 @@ const SETTLEMENT_WORKBENCH_ARCHIVE_STATUS_SET = new Set<string>(
 const SETTLEMENT_PENDING_ARCHIVE_STATUSES = new Set<string>([
   "pending_generation",
   "approved_pending_archive",
-  "archive_pending",
-  "pending_archive_confirm"
+  ...SETTLEMENT_PENDING_ARCHIVE_DB_VALUES
 ]);
 const SETTLEMENT_ARCHIVED_STATUSES = new Set<string>([
   "effective",
@@ -1587,7 +1595,7 @@ export class SettlementReadService {
     const generationFailed = this.signedDocumentGenerationNeedsRetry(generationClaim);
     const status = this.statusView(settlement.status, generationFailed);
     const roleKeys = await this.actorRoleKeys(actorUserId, settlement.projectId);
-    const approvalPending = ["in_approval", "approval_pending"].includes(settlement.status);
+    const approvalPending = isSettlementInApprovalStatus(settlement.status);
     const approvalDocument = actorUserId && this.approvalForms
       ? approvalPending
         ? { available: await this.settlementDocuments?.canDownloadPendingApprovalPdf(settlement.id, actorUserId) ?? false, incomplete: true }
@@ -1669,10 +1677,35 @@ export class SettlementReadService {
       (reason) => !reason.includes(NOT_CURRENT_APPROVER_REASON)
     );
 
+    const paymentEligibility = this.buildPaymentEligibility(
+      settlement.status,
+      payableState,
+      retentionWithheldCents
+    );
+    const archiveProgressVisible =
+      settlement.status === "approved_pending_archive" ||
+      isSettlementPendingArchiveStatus(settlement.status) ||
+      availableActions.some((action) => action.key === "confirm_archive" && action.enabled);
+    const draftExcelAvailable =
+      isSettlementInApprovalStatus(settlement.status) ||
+      settlement.status === "approval_rejected";
+    const signatureGenerationState = this.signatureGenerationState(
+      settlement.status,
+      generationFailed,
+      archiveFiles,
+      availableActions
+    );
+
     return {
       id: settlement.code,
       businessEntryHistory,
       settlementId: settlement.id,
+      status: normalizeSettlementStatus(settlement.status) as SettlementStatus,
+      governanceVersion: settlement.governanceVersion ?? 0,
+      paymentEligibility,
+      archiveProgressVisible,
+      draftExcelAvailable,
+      signatureGenerationState,
       projectName: projectRow?.name ?? null,
       contractCode: resolvedContractCode,
       contractName: contract.name ?? null,
@@ -1755,7 +1788,7 @@ export class SettlementReadService {
       withdrawApprovalContext: null,
       lifecycleUpdatedAt: settlement.updatedAt.toISOString(),
       primaryAction: primaryActionKey(availableActions),
-      disabledReasons: ["in_approval", "approval_pending"].includes(settlement.status)
+      disabledReasons: isSettlementInApprovalStatus(settlement.status)
         ? ["旧结算审批已停止办理，历史记录可查"]
         : filteredDisabledReasons,
       chainLinks: [
@@ -1771,6 +1804,18 @@ export class SettlementReadService {
     return {
       id: settlementId,
       settlementId: "settlement-sample",
+      status: "pending_archive_confirm",
+      governanceVersion: 0,
+      paymentEligibility: {
+        canCreatePayment: false,
+        blocked: true,
+        blockCode: "not_effective",
+        payableState: "available",
+        hasRetentionWithheld: true
+      },
+      archiveProgressVisible: true,
+      draftExcelAvailable: false,
+      signatureGenerationState: "waiting",
       title: "JS-2026-018 · 5月材料结算单",
       meta: [
         { label: "当前状态", value: "待归档确认", tone: "primary" },
@@ -2404,7 +2449,7 @@ export class SettlementReadService {
       ];
     }
 
-    if (status === "archive_pending" || status === "pending_archive_confirm") {
+    if (isSettlementPendingArchiveStatus(status)) {
       return [
         { label: "结算审批", status: "已通过", tone: "success" },
         { label: "签字盖章归档上传", status: "已上传", tone: "success" },
@@ -2427,7 +2472,7 @@ export class SettlementReadService {
     }
 
     return [
-      ["in_approval", "approval_pending"].includes(status)
+      isSettlementInApprovalStatus(status)
         ? { label: "历史审批", status: "已停止办理", tone: "default" }
         : { label: "结算审批", status: "处理中", tone: "primary" },
       { label: "签字盖章归档上传", status: "未开始", tone: "default" },
@@ -2515,6 +2560,99 @@ export class SettlementReadService {
     if (!trimmed) return "按合同约定节点执行";
     if (labels[trimmed]) return labels[trimmed];
     return /[\u4e00-\u9fff]/u.test(trimmed) ? trimmed : "按合同约定节点执行";
+  }
+
+  private buildPaymentEligibility(
+    status: string,
+    payableState: SettlementPaymentPayableState,
+    retentionWithheldCents = 0n
+  ): SettlementPaymentEligibilityReadModel {
+    const hasRetentionWithheld = retentionWithheldCents > 0n;
+    if (status === "effective" || status === "partially_paid") {
+      if (payableState === "non_payable_negative") {
+        return {
+          canCreatePayment: false,
+          blocked: true,
+          blockCode: "non_payable_negative",
+          payableState,
+          hasRetentionWithheld
+        };
+      }
+      if (payableState === "non_payable_zero") {
+        return {
+          canCreatePayment: false,
+          blocked: true,
+          blockCode: hasRetentionWithheld
+            ? "non_payable_zero_retention_withheld"
+            : "non_payable_zero",
+          payableState,
+          hasRetentionWithheld
+        };
+      }
+      if (payableState === "exhausted") {
+        return {
+          canCreatePayment: false,
+          blocked: true,
+          blockCode: hasRetentionWithheld
+            ? "remaining_exhausted_retention_pending"
+            : "remaining_exhausted",
+          payableState,
+          hasRetentionWithheld
+        };
+      }
+      return {
+        canCreatePayment: true,
+        blocked: false,
+        blockCode: "none",
+        payableState,
+        hasRetentionWithheld
+      };
+    }
+    if (status === "paid") {
+      return {
+        canCreatePayment: false,
+        blocked: false,
+        blockCode: "fully_paid",
+        payableState,
+        hasRetentionWithheld
+      };
+    }
+    return {
+      canCreatePayment: false,
+      blocked: true,
+      blockCode: "not_effective",
+      payableState,
+      hasRetentionWithheld
+    };
+  }
+
+  private signatureGenerationState(
+    status: string,
+    generationFailed: boolean,
+    archiveFiles: SettlementDetailReadModel["archiveFiles"],
+    availableActions: DetailActionReadModel[]
+  ): SettlementSignatureGenerationStateReadModel {
+    const finalFile = archiveFiles.find(
+      (file) => file.purposeKey === "final_internal_signed_copy"
+    );
+    if (finalFile?.generationStatus === "completed" && finalFile.canDownload) {
+      return "completed";
+    }
+    if (
+      (status === "pending_generation" && generationFailed) ||
+      availableActions.some((action) => action.key === "retry_signed_document_generation") ||
+      finalFile?.generationStatus === "failed"
+    ) {
+      return "failed";
+    }
+    if (
+      status === "pending_generation" ||
+      finalFile?.downloadability === "pending_generation" ||
+      ["pending", "generating"].includes(finalFile?.generationStatus ?? "")
+    ) {
+      return "generating";
+    }
+    return finalFile?.canDownload ? "completed" : "waiting";
   }
 
   private paymentBlockMessage(
@@ -2628,10 +2766,11 @@ export class SettlementReadService {
       return pendingSettlementIds.has(settlement.id);
     }
     if (view === "my_drafts") return false;
-    if (view === "in_approval") return ["in_approval", "approval_pending"].includes(settlement.status);
+    if (view === "in_approval") {
+      return (SETTLEMENT_IN_APPROVAL_DB_VALUES as readonly string[]).includes(settlement.status);
+    }
     if (view === "pending_archive") {
-      return ["pending_generation", "approved_pending_archive", "archive_pending", "pending_archive_confirm"]
-        .includes(settlement.status);
+      return SETTLEMENT_PENDING_ARCHIVE_STATUSES.has(settlement.status);
     }
     return ["effective", "partially_paid", "paid"].includes(settlement.status);
   }

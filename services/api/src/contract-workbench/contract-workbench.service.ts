@@ -20,11 +20,13 @@ import {
 import { Prisma, type ContractVersion } from "@prisma/client";
 import { isDeepStrictEqual } from "node:util";
 import {
+  ASYNC_DOCUMENT_JOB_SUCCESS_DB_VALUES,
   CONTRACT_INVOICE_TYPES,
   CONTRACT_TAX_MODES,
   contractInvoiceTypeLabel,
   contractPricingPolicy,
   isContractSettlementMode,
+  normalizeAsyncDocumentJobStatus,
   normalizeTaxRatePercent,
   normalizeBusinessAmount,
   type ContractBillDefinition,
@@ -1715,7 +1717,7 @@ export class ContractWorkbenchService {
       await tx.contractGeneratedDocument.updateMany({
         where: {
           contractVersionId,
-          status: { in: ["queued", "processing", "success"] }
+          status: { in: ["queued", "processing", ...ASYNC_DOCUMENT_JOB_SUCCESS_DB_VALUES] }
         },
         data: { status: "stale" }
       });
@@ -2170,13 +2172,13 @@ export class ContractWorkbenchService {
       const { inputSnapshot, ...publicDocument } = document;
       const trace = this.generatedDocumentContentTrace(inputSnapshot);
       const contentStale =
-        ["queued", "processing", "success"].includes(document.status) &&
+        ["queued", "processing", ...ASYNC_DOCUMENT_JOB_SUCCESS_DB_VALUES].includes(document.status) &&
         (trace.documentContentRevision !== version.documentContentRevision ||
           trace.documentContentFingerprint !== version.documentContentFingerprint);
       return {
         ...publicDocument,
         ...trace,
-        status: contentStale ? "stale" : document.status
+        status: contentStale ? "stale" : normalizeAsyncDocumentJobStatus(document.status)
       };
     });
     const selection = this.companySelectionFromDraft(version.draftData);
@@ -2200,7 +2202,7 @@ export class ContractWorkbenchService {
       return documentsWithContentTrace;
     }
     return documentsWithContentTrace.map((document) =>
-      ["queued", "processing", "success"].includes(document.status)
+      ["queued", "processing", ...ASYNC_DOCUMENT_JOB_SUCCESS_DB_VALUES].includes(document.status)
         ? { ...document, status: "stale" }
         : document
     );

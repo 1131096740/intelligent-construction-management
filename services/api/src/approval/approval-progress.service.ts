@@ -26,7 +26,13 @@ import { BadRequestException, ConflictException, ForbiddenException, GoneExcepti
 import { Prisma, type ApprovalInstance } from "@prisma/client";
 import { loadAllPositionsCached, loadPositionsByIdsCached } from "../auth/position-catalog-cache";
 import { getRequestAuthContext } from "../auth/request-auth-context";
-import { GLOBAL_BUSINESS_ROLE_KEYS, resolveEffectiveRoleKeys, type RoleKey } from "@jiangkong/shared-domain";
+import {
+  GLOBAL_BUSINESS_ROLE_KEYS,
+  RETURN_TO_PREVIOUS_APPROVAL_ACTION_DB_VALUES,
+  isReturnToPreviousAction,
+  resolveEffectiveRoleKeys,
+  type RoleKey
+} from "@jiangkong/shared-domain";
 import { createHash, randomUUID } from "node:crypto";
 import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../database/prisma.service";
@@ -1881,7 +1887,7 @@ export class ApprovalProgressService {
       }
       return fallbackResolved;
     });
-    const participants = new Set([instance.applicantUserId, ...nodeIds.flat(), ...logs.filter(l => ["approve", "reject", "reject_previous", "return_to_previous", "return_to_applicant", "transfer", "delegate"].includes(l.action)).map(l => l.actorUserId)]);
+    const participants = new Set([instance.applicantUserId, ...nodeIds.flat(), ...logs.filter(l => ["approve", "reject", ...RETURN_TO_PREVIOUS_APPROVAL_ACTION_DB_VALUES, "return_to_applicant", "transfer", "delegate"].includes(l.action)).map(l => l.actorUserId)]);
     // 实办人代表委托人/被转审人办理后，原委托人仍可查看本轮结果，事务内已记录 representedUserId。
     for (const log of logs) {
       if (log.action !== "approve" || typeof log.representedUserId !== "string" || log.representedUserId === log.actorUserId) continue;
@@ -2093,7 +2099,7 @@ export class ApprovalProgressService {
           const buckets = rawNodes.map(() => [] as typeof roundLogs);
           let cursor = 0;
           for (const log of roundLogs) {
-            if (log.action === "reject_previous" || log.action === "return_to_previous") {
+            if (isReturnToPreviousAction(log.action)) {
               cursor = Math.max(0, cursor - 1);
               for (let i = cursor; i < buckets.length; i += 1) buckets[i] = [];
             } else if (log.action === "approve") {
