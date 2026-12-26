@@ -34,7 +34,6 @@ import { ContractEffectiveTaxService } from "./contract-effective-tax.service";
 import { ContractSignedChangeNotificationService } from "./contract-signed-change-notification.service";
 import { ContractSignedChangeService } from "./contract-signed-change.service";
 import { ContractService } from "./contract.service";
-import { ContractStatusService } from "./contract-status.service";
 import { ContractApprovalRouteService } from "./contract-approval-route.service";
 import { ContractFormalFileService } from "./contract-formal-file.service";
 import { ContractAuthorizationService } from "./contract-authorization.service";
@@ -93,7 +92,6 @@ import { ContractVersionActivationService } from "./contract-version-activation.
         runtime.issuer && runtime.executor && !Object.is(runtime.issuer, runtime.executor)
           ? nativeUpwardDirectArchiveAuthority(storage, runtime.issuer, runtime.executor) : undefined
     },
-    ContractStatusService,
     ContractReadService,
     { provide: CONTRACT_VERSION_FILE_READ_AUTHORITY, useExisting: ContractReadService },
     ContractApprovalRouteService,
@@ -110,7 +108,6 @@ import { ContractVersionActivationService } from "./contract-version-activation.
     ContractApprovalRouteService,
     ContractV2SubmissionService,
     ContractV2ArchiveService,
-    ContractStatusService,
     ContractReadService,
     CONTRACT_VERSION_FILE_READ_AUTHORITY,
     ContractFormalFileService,

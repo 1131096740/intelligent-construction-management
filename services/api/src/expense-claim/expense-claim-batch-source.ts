@@ -61,9 +61,6 @@ export function assertEmployeeAdvanceBatchSource(
   if (!input.applicantUserId || input.applicantUserId !== input.actorUserId) {
     throw new BadRequestException("原采购批次垫付报销只能由垫付人本人发起");
   }
-  if (batch.status === "voided") {
-    throw new ConflictException("实际采购批次已作废，不能发起垫付报销");
-  }
   if (!CLAIMABLE_BATCH_STATUSES.has(batch.status)) {
     throw new ConflictException("实际采购批次当前状态不能发起垫付报销，请刷新后核对");
   }

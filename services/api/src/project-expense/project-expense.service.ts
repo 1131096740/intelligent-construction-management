@@ -241,8 +241,7 @@ const REIMBURSEMENT_APPROVAL_NODES = [
 const PROJECT_EXPENSE_RECEIPT_CONFIRMABLE_STATUSES = new Set([
   "approved_pending_payment",
   "partially_paid",
-  "paid",
-  "payment_blocked"
+  "paid"
 ]);
 
 const SPOT_PURCHASE_APPROVAL_NODES = [
@@ -502,7 +501,6 @@ export class ProjectExpenseService {
       let approvalPending = 0;
       let approvedPendingPayment = 0;
       let paidCount = 0;
-      let paymentBlocked = 0;
       let totalRequestedCents = 0n;
       let totalPaidCents = 0n;
       let formalTotal = 0;
@@ -522,7 +520,6 @@ export class ProjectExpenseService {
           approvedPendingPayment += count;
         }
         if (group.status === "paid") paidCount += count;
-        if (group.status === "payment_blocked") paymentBlocked += count;
         if (group.status === "draft") {
           continue;
         }
@@ -550,7 +547,7 @@ export class ProjectExpenseService {
           approvalPending,
           approvedPendingPayment,
           paid: paidCount,
-          paymentBlocked,
+          paymentBlocked: 0,
           totalRequestedCents: moneyCentsToApi(totalRequestedCents),
           totalPaidCents: moneyCentsToApi(totalPaidCents)
         },
@@ -668,7 +665,7 @@ export class ProjectExpenseService {
         ["approved_pending_payment", "partially_paid"].includes(row.status)
       ).length,
       paid: rows.filter((row) => row.status === "paid").length,
-      paymentBlocked: rows.filter((row) => row.status === "payment_blocked").length,
+      paymentBlocked: 0,
       totalRequestedCents: moneyCentsToApi(
         sumDbMoneyToBigInt(rows.map((row) => row.requestedAmountCents), "项目支出申请合计")
       ),
@@ -957,7 +954,7 @@ export class ProjectExpenseService {
       !retired &&
       financeRoleAccess.actorActive &&
       financeRoleAccess.canRecordFinance &&
-      ["partially_paid", "paid", "payment_blocked"].includes(
+      ["partially_paid", "paid"].includes(
         expense.status
       ) &&
       paidAmountCents > 0n &&
@@ -3040,7 +3037,7 @@ export class ProjectExpenseService {
             );
           }
           if (
-            !["partially_paid", "paid", "payment_blocked"].includes(
+            !["partially_paid", "paid"].includes(
               request.status
             ) ||
             request.paidAmountCents <= 0n

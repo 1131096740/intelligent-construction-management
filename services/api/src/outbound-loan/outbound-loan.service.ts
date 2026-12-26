@@ -4,6 +4,12 @@ import {
   filterVisibleDraftRecords
 } from "../common/draft-visibility";
 import {
+  CLEARED_SIX_STATE_RETURN_FIELDS,
+  canSixStateReviewTransition,
+  initialSixStateReviewStatus,
+  sixStateReviewStateAfterAction
+} from "../common/six-state-review-lifecycle";
+import {
   chinaDateOnly,
   evaluateOutboundLoanOverdue,
   parseOutboundLoanCounterpartyKey,
@@ -3048,7 +3054,7 @@ export class OutboundLoanService {
               id: recordId,
               code,
               entryMode: "backfill",
-              status: governance.directConfirm ? "confirmed" : "pending_review",
+              status: initialSixStateReviewStatus({ directConfirm: governance.directConfirm }),
               revision: 1,
               counterpartyKey: borrower.counterpartyKey,
               borrowerKind: borrower.borrowerKind,
@@ -3242,9 +3248,11 @@ export class OutboundLoanService {
           where: { id },
           include: LOAN_DETAIL_INCLUDE
         });
-        if (existing.status !== "pending_review") {
-          throw new ConflictException("只有待财务主管复核状态的补录记录允许确认生效");
-        }
+        const nextStatus = sixStateReviewStateAfterAction(
+          existing.status,
+          "confirm",
+          "只有待财务主管复核状态的补录记录允许确认生效"
+        );
         if (existing.revision !== input.expectedRevision) {
           throw new ConflictException("单据版本已变化，请刷新后再确认");
         }
@@ -3368,7 +3376,7 @@ export class OutboundLoanService {
         await tx.outboundLoan.update({
           where: { id: existing.id },
           data: {
-            status: "confirmed",
+            status: nextStatus,
             confirmedAt: now,
             confirmedByUserId: actorId,
             reviewNote,
@@ -3486,9 +3494,11 @@ export class OutboundLoanService {
         );
 
         const existing = await tx.outboundLoan.findUniqueOrThrow({ where: { id } });
-        if (existing.status !== "pending_review") {
-          throw new ConflictException("只有待财务主管复核状态的补录记录可以退回");
-        }
+        const nextStatus = sixStateReviewStateAfterAction(
+          existing.status,
+          "return",
+          "只有待财务主管复核状态的补录记录可以退回"
+        );
         if (existing.revision !== input.expectedRevision) {
           throw new ConflictException("单据版本已变化，请刷新后再退回");
         }
@@ -3496,7 +3506,7 @@ export class OutboundLoanService {
         await tx.outboundLoan.update({
           where: { id: existing.id },
           data: {
-            status: "returned",
+            status: nextStatus,
             returnedAt: new Date(),
             returnedByUserId: actorId,
             returnReason
@@ -3570,12 +3580,11 @@ export class OutboundLoanService {
         if (existing.createdByUserId !== actorId) {
           throw new ForbiddenException("仅原制单人可撤回待复核的补录已出借记录");
         }
-        if (existing.status === "confirmed") {
-          throw new ConflictException("该补录已出借记录已复核生效，不可撤回");
-        }
-        if (existing.status !== "pending_review") {
-          throw new ConflictException("只有待财务主管复核状态的补录记录可以撤回");
-        }
+        const nextStatus = sixStateReviewStateAfterAction(existing.status, "withdraw", (state) =>
+          state === "confirmed"
+            ? "该补录已出借记录已复核生效，不可撤回"
+            : "只有待财务主管复核状态的补录记录可以撤回"
+        );
         if (existing.revision !== input.expectedRevision) {
           throw new ConflictException("单据版本已变化，请刷新后再撤回");
         }
@@ -3583,7 +3592,7 @@ export class OutboundLoanService {
         await tx.outboundLoan.update({
           where: { id: existing.id },
           data: {
-            status: "draft"
+            status: nextStatus
           }
         });
 
@@ -3596,7 +3605,7 @@ export class OutboundLoanService {
             code: existing.code,
             revision: existing.revision,
             previousStatus: existing.status,
-            nextStatus: "draft",
+            nextStatus,
             reason
           }
         });
@@ -3683,9 +3692,11 @@ export class OutboundLoanService {
         if (existing.createdByUserId !== actorId) {
           throw new ForbiddenException("仅原制单人可以编辑补录已出借草稿");
         }
-        if (existing.status !== "draft") {
-          throw new ConflictException("只有草稿状态的补录记录支持直接保存草稿");
-        }
+        const nextStatus = sixStateReviewStateAfterAction(
+          existing.status,
+          "edit_draft",
+          "只有草稿状态的补录记录支持直接保存草稿"
+        );
         if (existing.revision !== input.expectedRevision) {
           throw new ConflictException("单据版本已变化，请刷新后再保存");
         }
@@ -3845,7 +3856,7 @@ export class OutboundLoanService {
         await tx.outboundLoan.update({
           where: { id: existing.id },
           data: {
-            status: "draft",
+            status: nextStatus,
             revision: nextRevision,
             counterpartyKey: borrower.counterpartyKey,
             borrowerKind: borrower.borrowerKind,
@@ -3986,9 +3997,11 @@ export class OutboundLoanService {
         );
 
         const existing = await tx.outboundLoan.findUniqueOrThrow({ where: { id } });
-        if (!["draft", "returned"].includes(existing.status)) {
-          throw new ConflictException("只有草稿或已退回状态的补录记录允许修改重提");
-        }
+        const nextStatus = sixStateReviewStateAfterAction(
+          existing.status,
+          "resubmit",
+          "只有草稿或已退回状态的补录记录允许修改重提"
+        );
         if (existing.createdByUserId !== actorId) {
           throw new ForbiddenException("仅原制单人可以修改重提该补录记录");
         }
@@ -4143,7 +4156,7 @@ export class OutboundLoanService {
         await tx.outboundLoan.update({
           where: { id: existing.id },
           data: {
-            status: "pending_review",
+            status: nextStatus,
             revision: nextRevision,
             counterpartyKey: borrower.counterpartyKey,
             borrowerKind: borrower.borrowerKind,
@@ -4168,9 +4181,7 @@ export class OutboundLoanService {
             evidenceReference,
             evidenceFileId,
             note,
-            returnedAt: null,
-            returnedByUserId: null,
-            returnReason: null,
+            ...CLEARED_SIX_STATE_RETURN_FIELDS,
             payloadFingerprint
           }
         });
@@ -4243,9 +4254,11 @@ export class OutboundLoanService {
         );
 
         const existing = await tx.outboundLoan.findUniqueOrThrow({ where: { id } });
-        if (!["draft", "returned"].includes(existing.status)) {
-          throw new ConflictException("只有草稿或已退回状态的补录记录可以作废放弃");
-        }
+        const nextStatus = sixStateReviewStateAfterAction(
+          existing.status,
+          "cancel",
+          "只有草稿或已退回状态的补录记录可以作废放弃"
+        );
         if (existing.createdByUserId !== actorId) {
           throw new ForbiddenException("仅原制单人可以作废放弃该补录记录");
         }
@@ -4267,7 +4280,7 @@ export class OutboundLoanService {
         await tx.outboundLoan.update({
           where: { id: existing.id },
           data: {
-            status: "cancelled",
+            status: nextStatus,
             cancelledAt: new Date(),
             cancelledByUserId: actorId,
             cancelReason
@@ -4397,12 +4410,14 @@ export class OutboundLoanService {
               backfillAllocations: { select: { sourceBatchId: true, amountYuan: true } }
             }
           });
-          if (existing.status === "reversed" || existing.reversedAt !== null) {
+          if (existing.reversedAt !== null) {
             throw new ConflictException("该笔补录已出借记录已冲销，请勿重复操作");
           }
-          if (existing.status !== "confirmed") {
-            throw new ConflictException("只有已生效状态的补录已出借记录可以冲销作废");
-          }
+          const nextStatus = sixStateReviewStateAfterAction(existing.status, "reverse", (state) =>
+            state === "reversed"
+              ? "该笔补录已出借记录已冲销，请勿重复操作"
+              : "只有已生效状态的补录已出借记录可以冲销作废"
+          );
 
           const fundingChannel = existing.fundingChannel as OutboundLoanFundingChannel;
           const isCustodian =
@@ -4466,7 +4481,7 @@ export class OutboundLoanService {
           await tx.outboundLoan.update({
             where: { id: existing.id },
             data: {
-              status: "reversed",
+              status: nextStatus,
               reversedAt,
               reversedByUserId: actorId,
               reversalReason: reason,
@@ -5187,7 +5202,7 @@ export class OutboundLoanService {
     let canReverseBackfill = false;
     let backfillReversalBlockedReason: string | null = null;
 
-    if (row.entryMode === "backfill" && row.status === "confirmed") {
+    if (row.entryMode === "backfill" && canSixStateReviewTransition(row.status, "reverse")) {
       const channel = row.fundingChannel as OutboundLoanFundingChannel;
       const ctx = row.accountId ? contextsByAccountId.get(row.accountId) : undefined;
       const isCustodian = ctx?.isCustodian ?? false;
@@ -5410,24 +5425,28 @@ export class OutboundLoanService {
         ["approved_pending_disbursement", "partially_disbursed"].includes(row.status) &&
         roles.some((r) => OUTBOUND_LOAN_DISBURSE_ROLES.includes(r)),
       canConfirmBackfill:
-        row.entryMode === "backfill" && row.status === "pending_review" && isFinanceDirector,
+        row.entryMode === "backfill" &&
+        canSixStateReviewTransition(row.status, "confirm") &&
+        isFinanceDirector,
       canReturnBackfill:
-        row.entryMode === "backfill" && row.status === "pending_review" && isFinanceDirector,
+        row.entryMode === "backfill" &&
+        canSixStateReviewTransition(row.status, "return") &&
+        isFinanceDirector,
       canWithdrawBackfill:
         row.entryMode === "backfill" &&
-        row.status === "pending_review" &&
+        canSixStateReviewTransition(row.status, "withdraw") &&
         row.createdByUserId === actorId,
       canEditBackfillDraft:
         row.entryMode === "backfill" &&
-        row.status === "draft" &&
+        canSixStateReviewTransition(row.status, "edit_draft") &&
         row.createdByUserId === actorId,
       canResubmitBackfill:
         row.entryMode === "backfill" &&
-        ["draft", "returned"].includes(row.status) &&
+        canSixStateReviewTransition(row.status, "resubmit") &&
         row.createdByUserId === actorId,
       canCancelBackfill:
         row.entryMode === "backfill" &&
-        ["draft", "returned"].includes(row.status) &&
+        canSixStateReviewTransition(row.status, "cancel") &&
         row.createdByUserId === actorId,
       canReverseBackfill,
       backfillReversalBlockedReason,

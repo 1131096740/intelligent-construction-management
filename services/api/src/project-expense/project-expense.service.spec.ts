@@ -793,8 +793,7 @@ describe("ProjectExpenseService", () => {
   it.each([
     "approved_pending_payment",
     "partially_paid",
-    "paid",
-    "payment_blocked"
+    "paid"
   ] as const)(
     "历史零星采购申请人在 %s 可以读取详情且没有收货写动作",
     async (status) => {

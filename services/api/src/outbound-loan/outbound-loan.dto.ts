@@ -18,6 +18,10 @@ import {
   type OutboundLoanBorrowerKind,
   type OutboundLoanFundingChannel
 } from "@jiangkong/shared-domain";
+import {
+  SIX_STATE_REVIEW_STATUSES,
+  type SixStateReviewStatus
+} from "../common/six-state-review-lifecycle";
 
 export const OUTBOUND_LOAN_ENTRY_MODES = ["approval", "backfill"] as const;
 export type OutboundLoanEntryMode = (typeof OUTBOUND_LOAN_ENTRY_MODES)[number];
@@ -65,15 +69,13 @@ export const OUTBOUND_LOAN_ALL_STATUSES = [
 ] as const;
 export type OutboundLoanStatus = (typeof OUTBOUND_LOAN_ALL_STATUSES)[number];
 
-export const OUTBOUND_LOAN_FIVE_STATE_LIST = [
-  "draft",
-  "pending_review",
-  "returned",
-  "confirmed",
-  "reversed",
-  "cancelled"
-] as const;
-export type OutboundLoanFiveState = (typeof OUTBOUND_LOAN_FIVE_STATE_LIST)[number];
+export const OUTBOUND_LOAN_SIX_STATE_LIST = SIX_STATE_REVIEW_STATUSES;
+export type OutboundLoanSixState = SixStateReviewStatus;
+
+/** @deprecated Use OUTBOUND_LOAN_SIX_STATE_LIST / SIX_STATE_REVIEW_STATUSES instead. */
+export const OUTBOUND_LOAN_FIVE_STATE_LIST = OUTBOUND_LOAN_SIX_STATE_LIST;
+/** @deprecated Use OutboundLoanSixState / SixStateReviewStatus instead. */
+export type OutboundLoanFiveState = OutboundLoanSixState;
 
 const UUID_OR_ID_MAX = 128;
 
@@ -1087,8 +1089,8 @@ export class ReverseOutboundLoanRepaymentDto {
 
 export class ListOutboundLoanRepaymentsQueryDto {
   @IsOptional()
-  @IsIn(OUTBOUND_LOAN_FIVE_STATE_LIST)
-  status?: OutboundLoanFiveState;
+  @IsIn(OUTBOUND_LOAN_SIX_STATE_LIST)
+  status?: OutboundLoanSixState;
 
   @IsOptional()
   @IsIn(OUTBOUND_LOAN_FUNDING_CHANNELS)

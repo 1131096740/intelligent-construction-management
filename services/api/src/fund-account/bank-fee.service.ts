@@ -4,6 +4,12 @@ import {
   withDraftOwnerOnlyWhere
 } from "../common/draft-visibility";
 import {
+  CLEARED_SIX_STATE_RETURN_FIELDS,
+  canSixStateReviewTransition,
+  initialSixStateReviewStatus,
+  sixStateReviewStateAfterAction
+} from "../common/six-state-review-lifecycle";
+import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
@@ -691,12 +697,15 @@ export class BankFeeService {
         plannedAllocations = deduction.allocations;
       }
 
+      const initialStatus = initialSixStateReviewStatus({
+        directConfirm: governance.directConfirm
+      });
       const bankFeeId = randomUUID();
       await tx.bankFeeRegistration.create({
         data: {
           id: bankFeeId,
           code,
-          status: governance.directConfirm ? "confirmed" : "pending_review",
+          status: initialStatus,
           revision: 1,
           entryMode: "standalone",
           feeCategory: normalized.feeCategory,
@@ -758,7 +767,7 @@ export class BankFeeService {
           amountCents: normalized.amountCents.toString(),
           amountYuan: normalized.amountYuan2,
           occurredOn: normalized.occurredOn,
-          status: governance.directConfirm ? "confirmed" : "pending_review",
+          status: initialStatus,
           registrationId
         }
       });
@@ -794,11 +803,11 @@ export class BankFeeService {
         return this.loadFormattedDetail(tx, id, actorId, roles);
       }
 
-      if (locked.status !== "pending_review") {
-        throw new ConflictException(
-          "仅待财务主管复核状态的银行手续费单可确认生效"
-        );
-      }
+      const nextStatus = sixStateReviewStateAfterAction(
+        locked.status,
+        "confirm",
+        "仅待财务主管复核状态的银行手续费单可确认生效"
+      );
       if (locked.revision !== input.expectedRevision) {
         throw new ConflictException("该银行手续费单已被修改，请刷新后重试");
       }
@@ -812,7 +821,7 @@ export class BankFeeService {
       await tx.bankFeeRegistration.update({
         where: { id: locked.id },
         data: {
-          status: "confirmed",
+          status: nextStatus,
           confirmedAt: now,
           confirmedByUserId: actorId,
           reviewNote
@@ -854,11 +863,11 @@ export class BankFeeService {
       }
 
       const locked = await this.lockBankFeeRow(tx, id);
-      if (locked.status !== "pending_review") {
-        throw new ConflictException(
-          "仅待财务主管复核状态的银行手续费单可以退回"
-        );
-      }
+      const nextStatus = sixStateReviewStateAfterAction(
+        locked.status,
+        "return",
+        "仅待财务主管复核状态的银行手续费单可以退回"
+      );
       if (locked.revision !== input.expectedRevision) {
         throw new ConflictException("该银行手续费单已被修改，请刷新后重试");
       }
@@ -866,7 +875,7 @@ export class BankFeeService {
       await tx.bankFeeRegistration.update({
         where: { id: locked.id },
         data: {
-          status: "returned",
+          status: nextStatus,
           returnedAt: now,
           returnedByUserId: actorId,
           returnReason
@@ -906,11 +915,11 @@ export class BankFeeService {
       if (locked.createdByUserId !== actorId) {
         throw new ForbiddenException("仅原制单人可撤回待复核的银行手续费单");
       }
-      if (locked.status !== "pending_review") {
-        throw new ConflictException(
-          "仅待财务主管复核状态的银行手续费单可以撤回"
-        );
-      }
+      const nextStatus = sixStateReviewStateAfterAction(
+        locked.status,
+        "withdraw",
+        "仅待财务主管复核状态的银行手续费单可以撤回"
+      );
       if (
         input.expectedRevision !== undefined &&
         locked.revision !== input.expectedRevision
@@ -921,7 +930,7 @@ export class BankFeeService {
       await tx.bankFeeRegistration.update({
         where: { id: locked.id },
         data: {
-          status: "draft"
+          status: nextStatus
         }
       });
 
@@ -962,11 +971,11 @@ export class BankFeeService {
       if (locked.createdByUserId !== actorId) {
         throw new ForbiddenException("仅原制单人可编辑草稿状态的银行手续费单");
       }
-      if (locked.status !== "draft") {
-        throw new ConflictException(
-          "仅草稿状态的银行手续费单可以保存草稿修改"
-        );
-      }
+      const nextStatus = sixStateReviewStateAfterAction(
+        locked.status,
+        "edit_draft",
+        "仅草稿状态的银行手续费单可以保存草稿修改"
+      );
       if (
         input.expectedRevision !== undefined &&
         locked.revision !== input.expectedRevision
@@ -1056,7 +1065,7 @@ export class BankFeeService {
       await tx.bankFeeRegistration.update({
         where: { id: locked.id },
         data: {
-          status: "draft",
+          status: nextStatus,
           feeCategory: normalized.feeCategory,
           accountId: account.id,
           scopeKey: account.scopeKey,
@@ -1108,11 +1117,11 @@ export class BankFeeService {
       if (locked.createdByUserId !== actorId) {
         throw new ForbiddenException("仅原制单人可修改重提银行手续费单");
       }
-      if (locked.status !== "returned" && locked.status !== "draft") {
-        throw new ConflictException(
-          "仅草稿或已退回待修改状态的银行手续费单可以重提"
-        );
-      }
+      const nextStatus = sixStateReviewStateAfterAction(
+        locked.status,
+        "resubmit",
+        "仅草稿或已退回待修改状态的银行手续费单可以重提"
+      );
       if (
         input.expectedRevision !== undefined &&
         locked.revision !== input.expectedRevision
@@ -1203,7 +1212,7 @@ export class BankFeeService {
       await tx.bankFeeRegistration.update({
         where: { id: locked.id },
         data: {
-          status: "pending_review",
+          status: nextStatus,
           revision: nextRevision,
           feeCategory: normalized.feeCategory,
           accountId: account.id,
@@ -1216,9 +1225,7 @@ export class BankFeeService {
           evidenceReference: normalized.evidenceReference,
           evidenceFileId: normalized.evidenceFileId,
           note: normalized.note,
-          returnedAt: null,
-          returnedByUserId: null,
-          returnReason: null,
+          ...CLEARED_SIX_STATE_RETURN_FIELDS,
           payloadFingerprint: fingerprint
         }
       });
@@ -1264,11 +1271,11 @@ export class BankFeeService {
       if (locked.createdByUserId !== actorId) {
         throw new ForbiddenException("仅原制单人可作废放弃银行手续费单");
       }
-      if (locked.status !== "returned" && locked.status !== "draft") {
-        throw new ConflictException(
-          "仅草稿或已退回待修改状态的银行手续费单可以作废放弃"
-        );
-      }
+      const nextStatus = sixStateReviewStateAfterAction(
+        locked.status,
+        "cancel",
+        "仅草稿或已退回待修改状态的银行手续费单可以作废放弃"
+      );
       if (
         input.expectedRevision !== undefined &&
         locked.revision !== input.expectedRevision
@@ -1283,7 +1290,7 @@ export class BankFeeService {
       await tx.bankFeeRegistration.update({
         where: { id: locked.id },
         data: {
-          status: "cancelled",
+          status: nextStatus,
           cancelledAt: now,
           cancelledByUserId: actorId,
           cancelReason
@@ -1489,7 +1496,7 @@ export class BankFeeService {
       data: {
         id: bankFeeId,
         code,
-        status: "confirmed",
+        status: initialSixStateReviewStatus({ directConfirm: true }),
         revision: 1,
         entryMode: "attached_to_payment",
         feeCategory: normalized.feeCategory,
@@ -1647,19 +1654,22 @@ export class BankFeeService {
     const { locked, actorId, expectedRegistrationId, reason, idempotencyKey, auditAction, now } =
       params;
 
-    if (locked.status === "reversed") {
-      if (
-        locked.reversalIdempotencyKey === idempotencyKey &&
-        locked.reversalReason === reason
-      ) {
-        return;
-      }
-      throw new ConflictException("该笔银行手续费已冲销作废，请勿重复操作");
+    if (
+      locked.status === "reversed" &&
+      locked.reversalIdempotencyKey === idempotencyKey &&
+      locked.reversalReason === reason
+    ) {
+      return;
     }
 
-    if (locked.status !== "confirmed") {
-      throw new ConflictException("仅已生效状态的银行手续费单允许冲销作废");
-    }
+    const nextStatus = sixStateReviewStateAfterAction(
+      locked.status,
+      "reverse",
+      (status) =>
+        status === "reversed"
+          ? "该笔银行手续费已冲销作废，请勿重复操作"
+          : "仅已生效状态的银行手续费单允许冲销作废"
+    );
 
     let reversalRegistrationId: string | null = null;
     if (locked.openingTreatment === "post_opening_deduct") {
@@ -1763,7 +1773,7 @@ export class BankFeeService {
     await tx.bankFeeRegistration.update({
       where: { id: locked.id },
       data: {
-        status: "reversed",
+        status: nextStatus,
         reversedAt: now,
         reversedByUserId: actorId,
         reversalReason: reason,
@@ -2327,16 +2337,16 @@ export class BankFeeService {
           : null
       })),
       availableActions: {
-        canConfirm: isFinanceDirector && status === "pending_review",
-        canReturn: isFinanceDirector && status === "pending_review",
-        canWithdraw: isCreator && status === "pending_review",
-        canEditDraft: isCreator && status === "draft",
-        canResubmit: isCreator && (status === "returned" || status === "draft"),
-        canCancel: isCreator && (status === "returned" || status === "draft"),
+        canConfirm: isFinanceDirector && canSixStateReviewTransition(status, "confirm"),
+        canReturn: isFinanceDirector && canSixStateReviewTransition(status, "return"),
+        canWithdraw: isCreator && canSixStateReviewTransition(status, "withdraw"),
+        canEditDraft: isCreator && canSixStateReviewTransition(status, "edit_draft"),
+        canResubmit: isCreator && canSixStateReviewTransition(status, "resubmit"),
+        canCancel: isCreator && canSixStateReviewTransition(status, "cancel"),
         canReverse:
-          isFinanceDirector && status === "confirmed" && reversalEval.reversible,
+          isFinanceDirector && canSixStateReviewTransition(status, "reverse") && reversalEval.reversible,
         reverseBlockedReason:
-          status === "confirmed" && !reversalEval.reversible
+          canSixStateReviewTransition(status, "reverse") && !reversalEval.reversible
             ? reversalEval.blockedReason
             : null
       }

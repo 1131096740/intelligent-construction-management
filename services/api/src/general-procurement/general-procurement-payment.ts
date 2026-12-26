@@ -32,7 +32,6 @@ export async function prepareProcurementPayment(
     if (!input.generalProcurementRequestKey) throw new BadRequestException("请从实际采购批次发起付款并携带请款提交标识");
     const batch = await tx.actualPurchaseBatch.findUnique({ where: { id: input.actualPurchaseBatchId } });
     if (!batch || batch.kind !== "general" || batch.procurementId !== id) throw new BadRequestException("实际采购批次不属于该综合采购申请");
-    if (batch.status === "voided") throw new ConflictException("实际采购批次已作废，不能发起付款");
     const batchCompanyMismatch = input.paymentSubjectKind === undefined && batch.companyEntityId != null && batch.companyEntityId !== input.companyEntityId;
     if (batch.projectId !== input.projectId || batchCompanyMismatch) throw new BadRequestException("付款项目或费用承担公司必须与实际采购批次一致");
     if ((input.applicantUserId && input.applicantUserId !== actorUserId) || input.lines) throw new BadRequestException("综合采购批次付款请使用当前综合部经办人及采购原始资料");

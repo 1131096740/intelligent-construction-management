@@ -828,6 +828,17 @@ function matchesBaseline423(baseline) {
     baseline.terminalMigration==='20261225020000_explicit_status_machines_for_auditlog_backed_models'&&
     baseline.terminalMigrationChecksum==='3dd66bc63720423138963180fa234552ef7165b79fe9923be15b4344108751e6';
 }
+function commandFor424(groupId,sha,shard) {
+  return commandFor423(groupId,sha,shard);
+}
+function unadmittedGroups424(groups) {
+  return unadmittedGroups423(groups);
+}
+function matchesBaseline424(baseline) {
+  return baseline?.expectedDirectoryCount===424&&
+    baseline.terminalMigration==='20261225030000_project_owner_contract_trigger_and_takeover_guard'&&
+    baseline.terminalMigrationChecksum==='3dd9e39265aa39245c83ada1f981b237b262892cb7fd48e4cdbef6b6dd96256f';
+}
 module.exports={commandFor353,unadmittedGroups353,matchesBaseline353,issue418Tests353,
   commandFor354,unadmittedGroups354,matchesBaseline354,
   commandFor355,unadmittedGroups355,matchesBaseline355,
@@ -897,4 +908,5 @@ module.exports={commandFor353,unadmittedGroups353,matchesBaseline353,issue418Tes
   commandFor420,unadmittedGroups420,matchesBaseline420,
   commandFor421,unadmittedGroups421,matchesBaseline421,
   commandFor422,unadmittedGroups422,matchesBaseline422,
-  commandFor423,unadmittedGroups423,matchesBaseline423};
+  commandFor423,unadmittedGroups423,matchesBaseline423,
+  commandFor424,unadmittedGroups424,matchesBaseline424};

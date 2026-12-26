@@ -149,8 +149,7 @@ describe("ProjectExpenseService legacy spot-purchase receipt confirmation", () =
   it.each([
     "approved_pending_payment",
     "partially_paid",
-    "paid",
-    "payment_blocked"
+    "paid"
   ] as const)(
     "confirms receipt in %s without requiring payment or finance records",
     async (status) => {

@@ -3,7 +3,10 @@ import { Prisma } from "@prisma/client";
 import { plainToInstance } from "class-transformer";
 import { validate } from "class-validator";
 import { CreateOfflinePaidBackfillDto, ResubmitOfflinePaidBackfillDto } from "./offline-paid-backfill.dto";
-import { OfflinePaidBackfillService } from "./offline-paid-backfill.service";
+import {
+  OfflinePaidBackfillService,
+  resolveOfflineBackfillLoanOffsetState
+} from "./offline-paid-backfill.service";
 
 const dec = (v: string) => new Prisma.Decimal(v);
 
@@ -1334,5 +1337,157 @@ describe("OfflinePaidBackfillService", () => {
         idempotencyKey: "11111111-1111-4111-8111-111111119902"
       })
     ).rejects.toThrow("余额核对更正");
+  });
+});
+
+describe("resolveOfflineBackfillLoanOffsetState", () => {
+  it("returns null status and zero amounts for non-employee_loan types", () => {
+    expect(
+      resolveOfflineBackfillLoanOffsetState({
+        businessType: "expense_reimbursement",
+        openingTreatment: "included_in_opening",
+        paidAmountCents: 100000n,
+        loanOffsetStatus: "full",
+        loanOffsetAmountCents: "100000",
+        loanRepaidAmountCents: "0",
+        invoiceFileId: null
+      })
+    ).toEqual({
+      loanOffsetStatus: null,
+      loanOffsetAmountCents: 0n,
+      loanRepaidAmountCents: 0n,
+      remainingLoanAmountCents: 0n
+    });
+  });
+
+  it("resolves none (default), full, and valid partial states matching DB check invariants", () => {
+    expect(
+      resolveOfflineBackfillLoanOffsetState({
+        businessType: "employee_loan",
+        openingTreatment: "post_opening_deduct",
+        paidAmountCents: 500000n
+      })
+    ).toEqual({
+      loanOffsetStatus: "none",
+      loanOffsetAmountCents: 0n,
+      loanRepaidAmountCents: 0n,
+      remainingLoanAmountCents: 500000n
+    });
+
+    expect(
+      resolveOfflineBackfillLoanOffsetState({
+        businessType: "employee_loan",
+        openingTreatment: "included_in_opening",
+        paidAmountCents: 500000n,
+        loanOffsetStatus: "full",
+        invoiceFileId: "file-inv-1"
+      })
+    ).toEqual({
+      loanOffsetStatus: "full",
+      loanOffsetAmountCents: 500000n,
+      loanRepaidAmountCents: 0n,
+      remainingLoanAmountCents: 0n
+    });
+
+    expect(
+      resolveOfflineBackfillLoanOffsetState({
+        businessType: "employee_loan",
+        openingTreatment: "included_in_opening",
+        paidAmountCents: 500000n,
+        loanOffsetStatus: "partial",
+        loanOffsetAmountCents: "200000",
+        loanRepaidAmountCents: "100000",
+        invoiceFileId: "file-inv-2"
+      })
+    ).toEqual({
+      loanOffsetStatus: "partial",
+      loanOffsetAmountCents: 200000n,
+      loanRepaidAmountCents: 100000n,
+      remainingLoanAmountCents: 200000n
+    });
+
+    expect(
+      resolveOfflineBackfillLoanOffsetState({
+        businessType: "employee_loan",
+        openingTreatment: "included_in_opening",
+        paidAmountCents: 500000n,
+        loanOffsetStatus: "partial",
+        loanOffsetAmountCents: "0",
+        loanRepaidAmountCents: "150000",
+        invoiceFileId: null
+      })
+    ).toEqual({
+      loanOffsetStatus: "partial",
+      loanOffsetAmountCents: 0n,
+      loanRepaidAmountCents: 150000n,
+      remainingLoanAmountCents: 350000n
+    });
+  });
+
+  it("rejects missing invoice, post_opening_deduct repaid>0, zero partial, overflow, and invalid status", () => {
+    expect(() =>
+      resolveOfflineBackfillLoanOffsetState({
+        businessType: "employee_loan",
+        openingTreatment: "included_in_opening",
+        paidAmountCents: 500000n,
+        loanOffsetStatus: "full",
+        invoiceFileId: null
+      })
+    ).toThrow(new BadRequestException("员工暂支已全部发票冲抵结清时，请上传发票/冲抵凭据"));
+
+    expect(() =>
+      resolveOfflineBackfillLoanOffsetState({
+        businessType: "employee_loan",
+        openingTreatment: "post_opening_deduct",
+        paidAmountCents: 500000n,
+        loanOffsetStatus: "partial",
+        loanOffsetAmountCents: "0",
+        loanRepaidAmountCents: "10000"
+      })
+    ).toThrow(BadRequestException);
+
+    expect(() =>
+      resolveOfflineBackfillLoanOffsetState({
+        businessType: "employee_loan",
+        openingTreatment: "included_in_opening",
+        paidAmountCents: 500000n,
+        loanOffsetStatus: "partial",
+        loanOffsetAmountCents: "0",
+        loanRepaidAmountCents: "0"
+      })
+    ).toThrow(new BadRequestException("部分冲抵时，已发票冲抵金额与已退回金额不能同时为 0"));
+
+    expect(() =>
+      resolveOfflineBackfillLoanOffsetState({
+        businessType: "employee_loan",
+        openingTreatment: "included_in_opening",
+        paidAmountCents: 500000n,
+        loanOffsetStatus: "partial",
+        loanOffsetAmountCents: "300000",
+        loanRepaidAmountCents: "300000",
+        invoiceFileId: "file-inv-3"
+      })
+    ).toThrow(new BadRequestException("已冲抵金额与已退回金额合计不能超过原暂支金额"));
+
+    expect(() =>
+      resolveOfflineBackfillLoanOffsetState({
+        businessType: "employee_loan",
+        openingTreatment: "included_in_opening",
+        paidAmountCents: 500000n,
+        loanOffsetStatus: "partial",
+        loanOffsetAmountCents: "100000",
+        loanRepaidAmountCents: "0",
+        invoiceFileId: null
+      })
+    ).toThrow(new BadRequestException("填写了已发票冲抵金额，请上传对应发票/冲抵凭据"));
+
+    expect(() =>
+      resolveOfflineBackfillLoanOffsetState({
+        businessType: "employee_loan",
+        openingTreatment: "included_in_opening",
+        paidAmountCents: 500000n,
+        loanOffsetStatus: "unknown" as unknown as "none"
+      })
+    ).toThrow(new BadRequestException("无效的员工暂支冲抵状态"));
   });
 });

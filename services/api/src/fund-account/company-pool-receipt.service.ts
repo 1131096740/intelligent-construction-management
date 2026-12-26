@@ -4,6 +4,12 @@ import {
   withDraftOwnerOnlyWhere
 } from "../common/draft-visibility";
 import {
+  CLEARED_SIX_STATE_RETURN_FIELDS,
+  canSixStateReviewTransition,
+  initialSixStateReviewStatus,
+  sixStateReviewStateAfterAction
+} from "../common/six-state-review-lifecycle";
+import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
@@ -671,9 +677,9 @@ export class CompanyPoolReceiptService {
             registeredBalanceYuan = posted.balanceYuan;
           }
 
-          const status: FundReceiptStatus = governance.directConfirm
-            ? "confirmed"
-            : "pending_review";
+          const status = initialSixStateReviewStatus({
+            directConfirm: governance.directConfirm
+          });
           const reviewNote = governance.directConfirm
             ? governance.actorTrack === "custodian"
               ? "公共现金在任保管人经本人登录密码二次确认一步生效"
@@ -807,9 +813,11 @@ export class CompanyPoolReceiptService {
           where: { id }
         });
         if (!existing) throw new NotFoundException("统筹资金入账记录不存在");
-        if (existing.status !== "pending_review") {
-          throw new ConflictException("只有待财务主管复核状态的统筹资金入账记录可以复核确认");
-        }
+        const nextStatus = sixStateReviewStateAfterAction(
+          existing.status,
+          "confirm",
+          "只有待财务主管复核状态的统筹资金入账记录可以复核确认"
+        );
         if (existing.revision !== input.expectedRevision) {
           throw new ConflictException("单据版本已变化，请刷新后再复核");
         }
@@ -849,7 +857,7 @@ export class CompanyPoolReceiptService {
         await tx.companyPoolReceipt.update({
           where: { id: existing.id },
           data: {
-            status: "confirmed",
+            status: nextStatus,
             anchorAsOfDate,
             registrationId,
             sourceBatchId,
@@ -926,9 +934,11 @@ export class CompanyPoolReceiptService {
           where: { id }
         });
         if (!existing) throw new NotFoundException("统筹资金入账记录不存在");
-        if (existing.status !== "pending_review") {
-          throw new ConflictException("只有待财务主管复核状态的统筹资金入账记录可以退回");
-        }
+        const nextStatus = sixStateReviewStateAfterAction(
+          existing.status,
+          "return",
+          "只有待财务主管复核状态的统筹资金入账记录可以退回"
+        );
         if (existing.revision !== input.expectedRevision) {
           throw new ConflictException("单据版本已变化，请刷新后再处理");
         }
@@ -936,7 +946,7 @@ export class CompanyPoolReceiptService {
         await tx.companyPoolReceipt.update({
           where: { id: existing.id },
           data: {
-            status: "returned",
+            status: nextStatus,
             returnedAt: new Date(),
             returnedByUserId: actorId,
             returnReason
@@ -1010,11 +1020,11 @@ export class CompanyPoolReceiptService {
             "仅原制单人可以撤回待复核的统筹资金入账记录"
           );
         }
-        if (existing.status !== "pending_review") {
-          throw new ConflictException(
-            "只有待财务主管复核状态的统筹资金入账记录可以撤回"
-          );
-        }
+        const nextStatus = sixStateReviewStateAfterAction(
+          existing.status,
+          "withdraw",
+          "只有待财务主管复核状态的统筹资金入账记录可以撤回"
+        );
         if (
           input.expectedRevision !== undefined &&
           existing.revision !== input.expectedRevision
@@ -1025,7 +1035,7 @@ export class CompanyPoolReceiptService {
         await tx.companyPoolReceipt.update({
           where: { id: existing.id },
           data: {
-            status: "draft"
+            status: nextStatus
           }
         });
 
@@ -1088,11 +1098,11 @@ export class CompanyPoolReceiptService {
             "仅原制单人可以编辑草稿状态的统筹资金入账记录"
           );
         }
-        if (existing.status !== "draft") {
-          throw new ConflictException(
-            "只有草稿状态的统筹资金入账记录允许保存草稿修改"
-          );
-        }
+        const nextStatus = sixStateReviewStateAfterAction(
+          existing.status,
+          "edit_draft",
+          "只有草稿状态的统筹资金入账记录允许保存草稿修改"
+        );
         if (
           input.expectedRevision !== undefined &&
           existing.revision !== input.expectedRevision
@@ -1194,7 +1204,7 @@ export class CompanyPoolReceiptService {
         await tx.companyPoolReceipt.update({
           where: { id: existing.id },
           data: {
-            status: "draft",
+            status: nextStatus,
             openingTreatment,
             anchorAsOfDate: current.asOfDate,
             accountId: account.id,
@@ -1272,9 +1282,11 @@ export class CompanyPoolReceiptService {
         if (existing.createdByUserId !== actorId) {
           throw new ForbiddenException("仅原制单人可以修改重提统筹资金入账记录");
         }
-        if (existing.status !== "returned" && existing.status !== "draft") {
-          throw new ConflictException("只有草稿或已退回状态的统筹资金入账记录允许修改重提");
-        }
+        const nextStatus = sixStateReviewStateAfterAction(
+          existing.status,
+          "resubmit",
+          "只有草稿或已退回状态的统筹资金入账记录允许修改重提"
+        );
         if (
           input.expectedRevision !== undefined &&
           existing.revision !== input.expectedRevision
@@ -1372,7 +1384,7 @@ export class CompanyPoolReceiptService {
         await tx.companyPoolReceipt.update({
           where: { id: existing.id },
           data: {
-            status: "pending_review",
+            status: nextStatus,
             openingTreatment,
             anchorAsOfDate: current.asOfDate,
             revision: nextRevision,
@@ -1392,9 +1404,7 @@ export class CompanyPoolReceiptService {
             note: normalized.note,
             custodianUserId:
               accountKind === "public_cash" && isCustodian ? actorId : null,
-            returnedAt: null,
-            returnedByUserId: null,
-            returnReason: null,
+            ...CLEARED_SIX_STATE_RETURN_FIELDS,
             payloadFingerprint: fingerprint
           }
         });
@@ -1464,9 +1474,11 @@ export class CompanyPoolReceiptService {
         if (existing.createdByUserId !== actorId) {
           throw new ForbiddenException("仅原制单人可以作废放弃统筹资金入账记录");
         }
-        if (existing.status !== "returned" && existing.status !== "draft") {
-          throw new ConflictException("只有草稿或已退回状态的统筹资金入账记录可以作废放弃");
-        }
+        const nextStatus = sixStateReviewStateAfterAction(
+          existing.status,
+          "cancel",
+          "只有草稿或已退回状态的统筹资金入账记录可以作废放弃"
+        );
         if (
           input.expectedRevision !== undefined &&
           existing.revision !== input.expectedRevision
@@ -1481,7 +1493,7 @@ export class CompanyPoolReceiptService {
         await tx.companyPoolReceipt.update({
           where: { id: existing.id },
           data: {
-            status: "cancelled",
+            status: nextStatus,
             cancelledAt: new Date(),
             cancelledByUserId: actorId,
             cancelReason
@@ -1568,29 +1580,32 @@ export class CompanyPoolReceiptService {
           });
           if (!existing) throw new NotFoundException("统筹资金入账记录不存在");
 
-          if (existing.status === "reversed") {
-            if (
-              existing.reversalIdempotencyKey === idempotencyKey &&
-              existing.reversedByUserId === actorId
-            ) {
-              const reg = existing.reversalRegistrationId
-                ? await tx.fundAccountBalanceRegistration.findUnique({
-                    where: { id: existing.reversalRegistrationId },
-                    select: { balanceYuan: true }
-                  })
-                : null;
-              return this.mutationView(existing, reg?.balanceYuan ?? null);
-            }
-            throw new ConflictException("该笔统筹资金入账已冲销，无需重复操作");
+          if (
+            existing.status === "reversed" &&
+            existing.reversalIdempotencyKey === idempotencyKey &&
+            existing.reversedByUserId === actorId
+          ) {
+            const reg = existing.reversalRegistrationId
+              ? await tx.fundAccountBalanceRegistration.findUnique({
+                  where: { id: existing.reversalRegistrationId },
+                  select: { balanceYuan: true }
+                })
+              : null;
+            return this.mutationView(existing, reg?.balanceYuan ?? null);
           }
-          if (onlyReplay) {
+          if (existing.status !== "reversed" && onlyReplay) {
             throw new ConflictException(
               "统筹资金入账冲销状态已变化，请保留原提交凭据核对"
             );
           }
-          if (existing.status !== "confirmed") {
-            throw new ConflictException("仅已生效统筹资金入账支持冲销作废");
-          }
+          const nextStatus = sixStateReviewStateAfterAction(
+            existing.status,
+            "reverse",
+            (status) =>
+              status === "reversed"
+                ? "该笔统筹资金入账已冲销，无需重复操作"
+                : "仅已生效统筹资金入账支持冲销作废"
+          );
 
           const accountKind = existing.accountKind as "public_cash" | "company";
           const isCustodian =
@@ -1740,7 +1755,7 @@ export class CompanyPoolReceiptService {
           const updated = await tx.companyPoolReceipt.update({
             where: { id: existing.id },
             data: {
-              status: "reversed",
+              status: nextStatus,
               reversedAt: now,
               reversedByUserId: actorId,
               reversalReason: reason,
@@ -2107,13 +2122,13 @@ export class CompanyPoolReceiptService {
       reversedAt: row.reversedAt?.toISOString() ?? null,
       reversedByName: row.reversedBy?.name ?? null,
       reversalReason: row.reversalReason,
-      canConfirm: status === "pending_review" && isFinanceDirector,
-      canReturn: status === "pending_review" && isFinanceDirector,
-      canWithdraw: status === "pending_review" && isCreator,
-      canEditDraft: status === "draft" && isCreator,
-      canResubmit: (status === "returned" || status === "draft") && isCreator,
-      canCancel: (status === "returned" || status === "draft") && isCreator,
-      canReverse: status === "confirmed" && hasReverseRole,
+      canConfirm: canSixStateReviewTransition(status, "confirm") && isFinanceDirector,
+      canReturn: canSixStateReviewTransition(status, "return") && isFinanceDirector,
+      canWithdraw: canSixStateReviewTransition(status, "withdraw") && isCreator,
+      canEditDraft: canSixStateReviewTransition(status, "edit_draft") && isCreator,
+      canResubmit: canSixStateReviewTransition(status, "resubmit") && isCreator,
+      canCancel: canSixStateReviewTransition(status, "cancel") && isCreator,
+      canReverse: canSixStateReviewTransition(status, "reverse") && hasReverseRole,
       reversible,
       reverseBlockedReason
     };

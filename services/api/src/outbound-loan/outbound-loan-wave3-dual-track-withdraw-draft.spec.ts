@@ -1,7 +1,12 @@
 import { ConflictException, ForbiddenException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
+import { SIX_STATE_REVIEW_STATUSES } from "../common/six-state-review-lifecycle";
 import * as rollingLedger from "./outbound-loan-rolling-ledger";
 import * as inboundRollingLedger from "./inbound-bilateral-rolling-ledger";
+import {
+  OUTBOUND_LOAN_FIVE_STATE_LIST,
+  OUTBOUND_LOAN_SIX_STATE_LIST
+} from "./outbound-loan.dto";
 import { OutboundLoanService } from "./outbound-loan.service";
 import { OutboundLoanRepaymentService } from "./outbound-loan-repayment.service";
 import { LoanBilateralOffsetService } from "./loan-bilateral-offset.service";
@@ -189,7 +194,9 @@ function createBackfillHarness(initialRow = makeBackfillRow()) {
     registeredFundTransferLine: { findMany: jest.fn().mockResolvedValue([]) },
     fundAccountBalanceRegistrationSource: { findMany: jest.fn().mockResolvedValue([]) },
     outboundLoan: {
-      findUnique: jest.fn(async () => ({ ...row, backfillAllocations: allocations })),
+      findUnique: jest.fn(async ({ where }: { where?: { reversalIdempotencyKey?: string } } = {}) =>
+        where?.reversalIdempotencyKey ? null : { ...row, backfillAllocations: allocations }
+      ),
       findUniqueOrThrow: jest.fn(async () => ({ ...row, backfillAllocations: allocations })),
       update: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
         row = {
@@ -323,14 +330,25 @@ function createRepaymentHarness(initialRow = makeRepaymentRow()) {
       }))
     },
     userPosition: {
-      findMany: jest.fn(async () => [{ positionId: "pos-fs" }])
+      findMany: jest.fn(async ({ where }: { where?: { userId?: string } } = {}) =>
+        where?.userId === "director-1" ? [{ positionId: "pos-fd" }] : [{ positionId: "pos-fs" }]
+      )
     },
     position: {
-      findMany: jest.fn(async () => [{ id: "pos-fs", key: "finance_staff" }])
+      findMany: jest.fn(async ({ where }: { where?: { id?: { in?: string[] } } } = {}) => {
+        const all = [
+          { id: "pos-fs", key: "finance_staff" },
+          { id: "pos-fd", key: "finance_director" }
+        ];
+        const ids = where?.id?.in;
+        return ids?.length ? all.filter((p) => ids.includes(p.id)) : all;
+      })
     },
     companyEntity: { findFirst: jest.fn().mockResolvedValue(null) },
     outboundLoanRepayment: {
-      findUnique: jest.fn(async () => ({ ...row })),
+      findUnique: jest.fn(async ({ where }: { where?: { reversalIdempotencyKey?: string } } = {}) =>
+        where?.reversalIdempotencyKey ? null : { ...row }
+      ),
       findUniqueOrThrow: jest.fn(async () => ({ ...row })),
       update: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
         row = {
@@ -427,10 +445,19 @@ function createBilateralHarness(initialRow = makeBilateralRow()) {
       }))
     },
     userPosition: {
-      findMany: jest.fn(async () => [{ positionId: "pos-fs" }])
+      findMany: jest.fn(async ({ where }: { where?: { userId?: string } } = {}) =>
+        where?.userId === "director-1" ? [{ positionId: "pos-fd" }] : [{ positionId: "pos-fs" }]
+      )
     },
     position: {
-      findMany: jest.fn(async () => [{ id: "pos-fs", key: "finance_staff" }])
+      findMany: jest.fn(async ({ where }: { where?: { id?: { in?: string[] } } } = {}) => {
+        const all = [
+          { id: "pos-fs", key: "finance_staff" },
+          { id: "pos-fd", key: "finance_director" }
+        ];
+        const ids = where?.id?.in;
+        return ids?.length ? all.filter((p) => ids.includes(p.id)) : all;
+      })
     },
     businessParty: {
       findUnique: jest.fn(async ({ where }: { where: { id: string } }) =>
@@ -438,7 +465,9 @@ function createBilateralHarness(initialRow = makeBilateralRow()) {
       )
     },
     loanBilateralOffsetRecord: {
-      findUnique: jest.fn(async () => ({ ...row })),
+      findUnique: jest.fn(async ({ where }: { where?: { reversalIdempotencyKey?: string } } = {}) =>
+        where?.reversalIdempotencyKey ? null : { ...row }
+      ),
       findUniqueOrThrow: jest.fn(async () => ({ ...row })),
       update: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
         row = {
@@ -827,6 +856,342 @@ describe("Wave 3: OutboundLoan Backfill (D6), Repayment (D7), Bilateral Offset (
       biCtrl.saveDraft("b-1", { id: "u1" } as never, { expectedRevision: 1 } as never);
       expect(biSvc.withdraw).toHaveBeenCalledWith("u1", "b-1", { expectedRevision: 1 });
       expect(biSvc.saveDraft).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("Issue #919: explicit six-state review transition guards & return-field clearing", () => {
+    it("exports OUTBOUND_LOAN_SIX_STATE_LIST and deprecated alias matching SIX_STATE_REVIEW_STATUSES", () => {
+      expect(OUTBOUND_LOAN_SIX_STATE_LIST).toBe(SIX_STATE_REVIEW_STATUSES);
+      expect(OUTBOUND_LOAN_FIVE_STATE_LIST).toBe(SIX_STATE_REVIEW_STATUSES);
+    });
+
+    it("enforces all 7 six-state guards and clears return fields on OutboundLoan backfill", async () => {
+      const hConfirm = createBackfillHarness(makeBackfillRow({ status: "draft" }));
+      await expect(
+        hConfirm.service.confirmBackfill("director-1", "bf-1", {
+          expectedRevision: 1,
+          reviewNote: "复核确认"
+        })
+      ).rejects.toThrow("只有待财务主管复核状态的补录记录允许确认生效");
+
+      const hReturn = createBackfillHarness(makeBackfillRow({ status: "confirmed" }));
+      await expect(
+        hReturn.service.returnBackfill("director-1", "bf-1", {
+          expectedRevision: 1,
+          returnReason: "信息有误"
+        })
+      ).rejects.toThrow("只有待财务主管复核状态的补录记录可以退回");
+
+      const hWithdrawConfirmed = createBackfillHarness(makeBackfillRow({ status: "confirmed" }));
+      await expect(
+        hWithdrawConfirmed.service.withdrawBackfill("cashier-1", "bf-1", { expectedRevision: 1 })
+      ).rejects.toThrow("该补录已出借记录已复核生效，不可撤回");
+
+      const hWithdrawReturned = createBackfillHarness(makeBackfillRow({ status: "returned" }));
+      await expect(
+        hWithdrawReturned.service.withdrawBackfill("cashier-1", "bf-1", { expectedRevision: 1 })
+      ).rejects.toThrow("只有待财务主管复核状态的补录记录可以撤回");
+
+      const hSaveDraft = createBackfillHarness(makeBackfillRow({ status: "returned" }));
+      await expect(
+        hSaveDraft.service.saveBackfillDraft("cashier-1", "bf-1", {
+          expectedRevision: 1,
+          borrowerKind: "person",
+          borrowerName: "张三",
+          amountYuan: "50000.00",
+          disbursedOn: "2026-12-15",
+          fundingChannel: "company",
+          openingTreatment: "post_opening_deduct",
+          scopeKey: "company:co-1",
+          reason: "历史项目借支",
+          evidenceReference: "银行回单 BH-001"
+        })
+      ).rejects.toThrow("只有草稿状态的补录记录支持直接保存草稿");
+
+      const hResubmitFromReturned = createBackfillHarness(
+        makeBackfillRow({
+          status: "returned",
+          returnedAt: new Date("2026-12-23T02:00:00Z"),
+          returnedByUserId: "director-1",
+          returnReason: "请补全银行回单"
+        })
+      );
+      const resubmitted = await hResubmitFromReturned.service.resubmitBackfill(
+        "cashier-1",
+        "bf-1",
+        {
+          expectedRevision: 1,
+          borrowerKind: "person",
+          borrowerName: "张三",
+          amountYuan: "50000.00",
+          disbursedOn: "2026-12-15",
+          fundingChannel: "company",
+          openingTreatment: "post_opening_deduct",
+          scopeKey: "company:co-1",
+          reason: "历史项目借支",
+          evidenceReference: "银行回单 BH-002"
+        }
+      );
+      expect(resubmitted.status).toBe("pending_review");
+      expect(resubmitted.returnedAt).toBeNull();
+      expect(resubmitted.returnReason).toBeNull();
+      expect(hResubmitFromReturned.getRow().returnedByUserId).toBeNull();
+
+      const hResubmitInvalid = createBackfillHarness(makeBackfillRow({ status: "pending_review" }));
+      await expect(
+        hResubmitInvalid.service.resubmitBackfill("cashier-1", "bf-1", {
+          expectedRevision: 1,
+          borrowerKind: "person",
+          borrowerName: "张三",
+          amountYuan: "50000.00",
+          disbursedOn: "2026-12-15",
+          fundingChannel: "company",
+          openingTreatment: "post_opening_deduct",
+          scopeKey: "company:co-1",
+          reason: "历史项目借支",
+          evidenceReference: "银行回单 BH-002"
+        })
+      ).rejects.toThrow("只有草稿或已退回状态的补录记录允许修改重提");
+
+      const hCancelInvalid = createBackfillHarness(makeBackfillRow({ status: "confirmed" }));
+      await expect(
+        hCancelInvalid.service.cancelBackfill("cashier-1", "bf-1", {
+          expectedRevision: 1,
+          cancelReason: "不需要"
+        })
+      ).rejects.toThrow("只有草稿或已退回状态的补录记录可以作废放弃");
+
+      const hReverseAlready = createBackfillHarness(makeBackfillRow({ status: "reversed" }));
+      await expect(
+        hReverseAlready.service.reverseBackfill("director-1", "bf-1", {
+          idempotencyKey: "rev-idem-1",
+          reason: "重录",
+          confirmationPassword: "pwd"
+        })
+      ).rejects.toThrow("该笔补录已出借记录已冲销，请勿重复操作");
+
+      const hReversePending = createBackfillHarness(makeBackfillRow({ status: "pending_review" }));
+      await expect(
+        hReversePending.service.reverseBackfill("director-1", "bf-1", {
+          idempotencyKey: "rev-idem-2",
+          reason: "重录",
+          confirmationPassword: "pwd"
+        })
+      ).rejects.toThrow("只有已生效状态的补录已出借记录可以冲销作废");
+    });
+
+    it("enforces all 7 six-state guards and clears return fields on OutboundLoanRepaymentService", async () => {
+      const hConfirm = createRepaymentHarness(makeRepaymentRow({ status: "draft" }));
+      await expect(
+        hConfirm.service.confirm("director-1", "repay-1", {
+          expectedRevision: 1,
+          reviewNote: "复核确认"
+        })
+      ).rejects.toThrow("只有待财务主管复核状态的收回本金记录允许确认生效");
+
+      const hReturn = createRepaymentHarness(makeRepaymentRow({ status: "confirmed" }));
+      await expect(
+        hReturn.service.returnRecord("director-1", "repay-1", {
+          expectedRevision: 1,
+          returnReason: "金额错误"
+        })
+      ).rejects.toThrow("只有待财务主管复核状态的收回本金记录可以退回");
+
+      const hWithdrawConfirmed = createRepaymentHarness(makeRepaymentRow({ status: "confirmed" }));
+      await expect(
+        hWithdrawConfirmed.service.withdraw("cashier-1", "repay-1", { expectedRevision: 1 })
+      ).rejects.toThrow("该收回本金记录已复核生效，不可撤回");
+
+      const hWithdrawReturned = createRepaymentHarness(makeRepaymentRow({ status: "returned" }));
+      await expect(
+        hWithdrawReturned.service.withdraw("cashier-1", "repay-1", { expectedRevision: 1 })
+      ).rejects.toThrow("只有待财务主管复核状态的收回本金记录可以撤回");
+
+      const hSaveDraft = createRepaymentHarness(makeRepaymentRow({ status: "returned" }));
+      await expect(
+        hSaveDraft.service.saveDraft("cashier-1", "repay-1", {
+          expectedRevision: 1,
+          borrowerKind: "person",
+          borrowerName: "张三",
+          amountYuan: "15000.00",
+          receivedOn: "2026-12-08",
+          receiptChannel: "external_channel",
+          openingTreatment: "included_in_opening",
+          externalChannelLabel: "老现金手工账",
+          evidenceReference: "收款凭据 R-001"
+        })
+      ).rejects.toThrow("只有草稿状态的收回本金记录支持直接保存草稿");
+
+      const hResubmitFromReturned = createRepaymentHarness(
+        makeRepaymentRow({
+          status: "returned",
+          returnedAt: new Date("2026-12-23T02:00:00Z"),
+          returnedByUserId: "director-1",
+          returnReason: "请核对日期"
+        })
+      );
+      const resubmitted = await hResubmitFromReturned.service.resubmit("cashier-1", "repay-1", {
+        expectedRevision: 1,
+        borrowerKind: "person",
+        borrowerName: "张三",
+        amountYuan: "15000.00",
+        receivedOn: "2026-12-08",
+        receiptChannel: "external_channel",
+        openingTreatment: "included_in_opening",
+        externalChannelLabel: "老现金手工账",
+        evidenceReference: "收款凭据 R-002"
+      });
+      expect(resubmitted.status).toBe("pending_review");
+      expect(resubmitted.returnedAt).toBeNull();
+      expect(resubmitted.returnReason).toBeNull();
+      expect(hResubmitFromReturned.getRow().returnedByUserId).toBeNull();
+
+      const hCancelInvalid = createRepaymentHarness(makeRepaymentRow({ status: "pending_review" }));
+      await expect(
+        hCancelInvalid.service.cancel("cashier-1", "repay-1", {
+          expectedRevision: 1,
+          cancelReason: "取消"
+        })
+      ).rejects.toThrow("只有草稿或已退回状态的收回本金记录可以作废放弃");
+
+      const hReverseAlready = createRepaymentHarness(
+        makeRepaymentRow({ status: "confirmed", reversedAt: new Date("2026-12-23T03:00:00Z") })
+      );
+      await expect(
+        hReverseAlready.service.reverse("director-1", "repay-1", {
+          idempotencyKey: "rev-repay-1",
+          reason: "重录",
+          confirmationPassword: "pwd"
+        })
+      ).rejects.toThrow("该笔收回本金记录已冲销，请勿重复操作");
+
+      const hReverseDraft = createRepaymentHarness(makeRepaymentRow({ status: "draft" }));
+      await expect(
+        hReverseDraft.service.reverse("director-1", "repay-1", {
+          idempotencyKey: "rev-repay-2",
+          reason: "重录",
+          confirmationPassword: "pwd"
+        })
+      ).rejects.toThrow("只有已生效状态的收回本金记录可以冲销作废");
+    });
+
+    it("enforces all 7 six-state guards and clears return fields on LoanBilateralOffsetService", async () => {
+      const hConfirm = createBilateralHarness(makeBilateralRow({ status: "draft" }));
+      await expect(
+        hConfirm.service.confirm("director-1", "bi-1", {
+          expectedRevision: 1,
+          confirmationPassword: "pwd"
+        })
+      ).rejects.toThrow("仅待复核状态的双向互抵单据可以复核确认");
+
+      const hReturn = createBilateralHarness(makeBilateralRow({ status: "confirmed" }));
+      await expect(
+        hReturn.service.returnRecord("director-1", "bi-1", {
+          expectedRevision: 1,
+          returnReason: "核对金额"
+        })
+      ).rejects.toThrow("仅待复核状态的双向互抵单据可以退回修改");
+
+      const hWithdrawConfirmed = createBilateralHarness(makeBilateralRow({ status: "confirmed" }));
+      await expect(
+        hWithdrawConfirmed.service.withdraw("cashier-1", "bi-1", { expectedRevision: 1 })
+      ).rejects.toThrow("该双向互抵单据已复核生效，不可撤回");
+
+      const hWithdrawReturned = createBilateralHarness(makeBilateralRow({ status: "returned" }));
+      await expect(
+        hWithdrawReturned.service.withdraw("cashier-1", "bi-1", { expectedRevision: 1 })
+      ).rejects.toThrow("仅待复核状态的双向互抵单据可以撤回");
+
+      const hSaveDraft = createBilateralHarness(makeBilateralRow({ status: "returned" }));
+      await expect(
+        hSaveDraft.service.saveDraft("cashier-1", "bi-1", {
+          expectedRevision: 1,
+          amountYuan: "10000.00",
+          offsetOn: "2026-12-20",
+          basisText: "双方对账互抵确认单"
+        })
+      ).rejects.toThrow("仅草稿状态的双向互抵单据支持直接保存草稿");
+
+      jest.spyOn(rollingLedger, "acquireContributorLocksInOrder").mockResolvedValue(undefined);
+      jest
+        .spyOn(rollingLedger, "loadSingleOutboundLoanRollingSnapshot")
+        .mockResolvedValue({
+          meta: {
+            borrowerKind: "person",
+            borrowerName: "李四",
+            borrowerBusinessPartyId: null,
+            borrowerUserId: null
+          },
+          ledger: {
+            counterpartyKey: "person:李四",
+            origins: [],
+            summary: { netRemainingPrincipalYuan: "30000.0000" }
+          }
+        } as never);
+      jest
+        .spyOn(inboundRollingLedger, "loadSingleInboundRollingSnapshotWithBilateralOffsets")
+        .mockResolvedValue({
+          ledger: {
+            origins: [],
+            summary: {
+              totalAvailableForFormalApplyYuan: "30000.0000",
+              netRemainingPrincipalYuan: "30000.0000"
+            }
+          },
+          bilateralSummary: {
+            totalConfirmedYuan: "0.0000",
+            confirmedCount: 0,
+            totalPendingYuan: "0.0000",
+            pendingCount: 0
+          }
+        } as never);
+
+      const hResubmitFromReturned = createBilateralHarness(
+        makeBilateralRow({
+          status: "returned",
+          returnedAt: new Date("2026-12-23T02:00:00Z"),
+          returnedByUserId: "director-1",
+          returnReason: "请补录附件"
+        })
+      );
+      const resubmitted = await hResubmitFromReturned.service.resubmit("cashier-1", "bi-1", {
+        expectedRevision: 1,
+        amountYuan: "10000.00",
+        offsetOn: "2026-12-20",
+        basisText: "补录后的互抵依据"
+      });
+      expect(resubmitted.status).toBe("pending_review");
+      expect(resubmitted.returnedAt).toBeNull();
+      expect(resubmitted.returnReason).toBeNull();
+      expect(hResubmitFromReturned.getRow().returnedByUserId).toBeNull();
+
+      const hCancelInvalid = createBilateralHarness(makeBilateralRow({ status: "pending_review" }));
+      await expect(
+        hCancelInvalid.service.cancel("cashier-1", "bi-1", {
+          expectedRevision: 1,
+          cancelReason: "放弃"
+        })
+      ).rejects.toThrow("仅草稿或已退回状态的双向互抵单据可以作废放弃");
+
+      const hReverseAlready = createBilateralHarness(makeBilateralRow({ status: "reversed" }));
+      await expect(
+        hReverseAlready.service.reverse("director-1", "bi-1", {
+          expectedRevision: 1,
+          idempotencyKey: "rev-bi-1",
+          reason: "重录",
+          confirmationPassword: "pwd"
+        })
+      ).rejects.toThrow("该笔双向互抵记录已冲销，请勿重复操作");
+
+      const hReversePending = createBilateralHarness(makeBilateralRow({ status: "pending_review" }));
+      await expect(
+        hReversePending.service.reverse("director-1", "bi-1", {
+          expectedRevision: 1,
+          idempotencyKey: "rev-bi-2",
+          reason: "重录",
+          confirmationPassword: "pwd"
+        })
+      ).rejects.toThrow("仅已生效状态的双向互抵记录可以冲销");
     });
   });
 });
