@@ -114,18 +114,34 @@ const hasNamedGroups = computed(() =>
 );
 
 const groupedFields = computed<BusinessEntryFieldGroup[]>(() => {
-  const buckets = new Map<string, BusinessEntryFieldGroup>();
+  const result: BusinessEntryFieldGroup[] = [];
+  const namedGroups = new Map<string, BusinessEntryFieldGroup>();
+  let ungroupedIndex = 0;
+
   for (const field of visibleFields.value) {
     const title = (field.group ?? "").trim();
-    const key = title || "__ungrouped__";
-    let group = buckets.get(key);
-    if (!group) {
-      group = { key, title, fields: [] };
-      buckets.set(key, group);
+    if (title) {
+      let group = namedGroups.get(title);
+      if (!group) {
+        group = { key: `group:${title}`, title, fields: [] };
+        namedGroups.set(title, group);
+        result.push(group);
+      }
+      group.fields.push(field);
+    } else {
+      const previous = result[result.length - 1];
+      if (previous && !previous.title) {
+        previous.fields.push(field);
+      } else {
+        result.push({
+          key: `__ungrouped__${ungroupedIndex++}`,
+          title: "",
+          fields: [field]
+        });
+      }
     }
-    group.fields.push(field);
   }
-  return Array.from(buckets.values());
+  return result;
 });
 
 function updateField(key: string, value: unknown) {

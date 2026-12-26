@@ -495,6 +495,27 @@ describe("V3 foundation components", () => {
     expect(daysHtml).toContain("（天）");
     expect(daysHtml).toContain('placeholder="例如 180"');
     expect(daysHtml).toContain("填写合同约定的日历工期天数");
+    expect(daysHtml).toContain("jg-business-help");
+
+    const { html: dedupHelpHtml } = await renderComponent(BusinessEntryFieldControl, {
+      field: {
+        ...makeField("text"),
+        key: "dedupHintField",
+        label: "口径说明字段",
+        description: "与下方提示完全一致的口径说明",
+        example: "示例",
+        display: {
+          formHint: "与下方提示完全一致的口径说明",
+          gridColumn: "口径说明字段",
+          mobilePriority: 3,
+          readonlyText: "—"
+        }
+      },
+      modelValue: ""
+    });
+    expect(dedupHelpHtml).toContain('class="business-entry-field__hint"');
+    expect(dedupHelpHtml).toContain("与下方提示完全一致的口径说明");
+    expect(dedupHelpHtml).not.toContain("jg-business-help");
 
     const phoneField: BusinessEntryFieldDefinition = {
       ...makeField("text"),

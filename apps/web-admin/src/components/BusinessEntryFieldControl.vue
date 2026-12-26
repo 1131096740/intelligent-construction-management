@@ -83,6 +83,14 @@ const shortExample = computed(() => {
 const persistentHint = computed(() =>
   isGenericPromptHint.value ? "" : normalizedFormHint.value
 );
+const showBusinessHelp = computed(() => {
+  const description = (props.field.description ?? "").trim();
+  return Boolean(
+    description &&
+    description !== props.field.label.trim() &&
+    description !== persistentHint.value
+  );
+});
 const resolvedPlaceholder = computed(() => {
   if (props.field.type === "money") {
     return shortExample.value || "0.00";
@@ -112,7 +120,7 @@ const resolvedPlaceholder = computed(() => {
       >*</span>
       <small v-if="showUnitInLabel">（{{ field.unit }}）</small>
       <JgBusinessHelp
-        v-if="field.description && field.description !== field.label"
+        v-if="showBusinessHelp"
         :label="field.label"
         :text="field.description"
       />

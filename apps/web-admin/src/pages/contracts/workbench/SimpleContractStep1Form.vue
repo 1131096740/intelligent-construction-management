@@ -446,7 +446,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { formatNotionBillMoney, hasBillPrice, isDirectPaymentContract, notionBillTaxPresets, notionBillTaxRates, readBillTaxRate } from "@jiangkong/shared-domain";
 import { toastError } from "../../../lib/feedback-toast";
 import {
@@ -732,14 +732,34 @@ function parseNonNegativeYuan4(raw: string): number | null {
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
 }
 
-const advanceLimitDraft = ref<string | null>(null);
-const amountDraft = ref<string | null>(null);
+interface MoneyDraftState {
+  raw: string;
+  formRef: SimpleContractForm | undefined;
+  versionId: string;
+}
+
+const advanceLimitDraft = ref<MoneyDraftState | null>(null);
+const amountDraft = ref<MoneyDraftState | null>(null);
+
+watch(
+  () => [form.value, props.versionId] as const,
+  () => {
+    amountDraft.value = null;
+    advanceLimitDraft.value = null;
+  }
+);
 
 const advanceLimitInputText = computed(() => {
   const current = form.value?.advanceLimitYuan;
   const normalized = typeof current === "number" && Number.isFinite(current) && current > 0 ? current : null;
-  if (advanceLimitDraft.value !== null && parsePositiveYuan2(advanceLimitDraft.value) === normalized) {
-    return advanceLimitDraft.value;
+  const draft = advanceLimitDraft.value;
+  if (
+    draft !== null &&
+    draft.formRef === form.value &&
+    draft.versionId === props.versionId &&
+    parsePositiveYuan2(draft.raw) === normalized
+  ) {
+    return draft.raw;
   }
   return formatNumericYuanForInput(normalized, 2);
 });
@@ -747,21 +767,27 @@ const advanceLimitInputText = computed(() => {
 const amountInputText = computed(() => {
   const current = form.value?.amountYuan;
   const normalized = typeof current === "number" && Number.isFinite(current) && current >= 0 ? current : null;
-  if (amountDraft.value !== null && parseNonNegativeYuan4(amountDraft.value) === normalized) {
-    return amountDraft.value;
+  const draft = amountDraft.value;
+  if (
+    draft !== null &&
+    draft.formRef === form.value &&
+    draft.versionId === props.versionId &&
+    parseNonNegativeYuan4(draft.raw) === normalized
+  ) {
+    return draft.raw;
   }
   return formatNumericYuanForInput(normalized, 4);
 });
 
 function onAdvanceLimitInput(raw: string) {
   if (props.disabled) return;
-  advanceLimitDraft.value = raw;
+  advanceLimitDraft.value = { raw, formRef: form.value, versionId: props.versionId };
   form.value.advanceLimitYuan = parsePositiveYuan2(raw);
 }
 
 function onAmountInput(raw: string) {
   if (isUnchangedSupplement.value || isUncapped.value || billPriced.value) return;
-  amountDraft.value = raw;
+  amountDraft.value = { raw, formRef: form.value, versionId: props.versionId };
   form.value.amountYuan = parseNonNegativeYuan4(raw);
 }
 

@@ -352,4 +352,64 @@ describe("business entry adapter components", () => {
     expect(html.indexOf("单据编号")).toBeLessThan(html.indexOf("业务摘要"));
     expect(html.indexOf("业务摘要")).toBeLessThan(html.indexOf("金额信息"));
   });
+
+  it("preserves non-adjacent ungrouped field positions while merging adjacent ungrouped fields and aggregating named groups", async () => {
+    const mixedDef: BusinessEntrySceneDefinition = {
+      ...definition,
+      fields: [
+        {
+          ...fieldBase,
+          key: "leadingA",
+          label: "前置无分组A",
+          type: "text",
+          excel: { column: "前置无分组A", paste: "single", errorLocation: "cell" }
+        },
+        {
+          ...fieldBase,
+          key: "leadingB",
+          label: "前置无分组B",
+          type: "text",
+          excel: { column: "前置无分组B", paste: "single", errorLocation: "cell" }
+        },
+        {
+          ...fieldBase,
+          key: "baseCode",
+          label: "基础编号",
+          type: "text",
+          group: "基础信息",
+          excel: { column: "基础编号", paste: "single", errorLocation: "cell" }
+        },
+        {
+          ...fieldBase,
+          key: "tailC",
+          label: "末尾无分组C",
+          type: "text",
+          excel: { column: "末尾无分组C", paste: "single", errorLocation: "cell" }
+        },
+        {
+          ...fieldBase,
+          key: "baseName",
+          label: "基础名称",
+          type: "text",
+          group: "基础信息",
+          excel: { column: "基础名称", paste: "single", errorLocation: "cell" }
+        }
+      ]
+    };
+    const html = await renderComponent(BusinessEntryForm, {
+      definition: mixedDef,
+      modelValue: {
+        sceneKey: mixedDef.key,
+        definitionVersion: mixedDef.version,
+        target,
+        values: {}
+      }
+    });
+    expect(html.indexOf("前置无分组A")).toBeLessThan(html.indexOf("前置无分组B"));
+    expect(html.indexOf("前置无分组B")).toBeLessThan(html.indexOf("基础信息"));
+    expect(html.indexOf("基础信息")).toBeLessThan(html.indexOf("基础编号"));
+    expect(html.indexOf("基础编号")).toBeLessThan(html.indexOf("基础名称"));
+    expect(html.indexOf("基础名称")).toBeLessThan(html.indexOf("末尾无分组C"));
+    expect(html.match(/class="business-entry-form__group"/gu)?.length).toBe(3);
+  });
 });
