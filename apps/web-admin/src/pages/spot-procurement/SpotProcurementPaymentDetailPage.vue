@@ -85,7 +85,8 @@ import { statusSemanticToTone } from "../../components/jg-status-tag.config";
 import EvidenceFileCards from "../../components/EvidenceFileCards.vue";
 import { CORE_ARCHIVE_UPLOAD_POLICY } from "../../components/file-upload-policy.config";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
-import { centsTextToInputYuanText, centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
+import JgMoneyInput from "../../components/JgMoneyInput.vue";
+import { centsTextToInputYuanText, centsTextToYuanText, formatCentsDisplay, formatYuanDisplay, yuanTextToCentsText } from "../../lib/money";
 import DirectSpotPaymentDialog from "./components/DirectSpotPaymentDialog.vue";
 import PaymentCompositionCard from "./components/PaymentCompositionCard.vue";
 import PaymentApplicationStepper, {
@@ -774,7 +775,7 @@ async function loadAllExecutionVoucherPreviews(record: SpotProcurementPaymentExe
 
 function money(value: string | null | undefined) {
   if (value === null || value === undefined) return "待确定";
-  try { return `¥${centsTextToYuanText(value)}`; } catch { return "金额异常"; }
+  return formatCentsDisplay(value, { emptyText: "金额异常" });
 }
 
 const CENTS_INT_TEXT_PATTERN = /^-?\d+$/u;
@@ -1795,7 +1796,7 @@ function payerAccountOptions() {
 
 function formatPayerAccountOptionLabel(account: FundAccount) {
   const asOf = formatBeijingDate(account.asOfDate, "未核对");
-  const bal = account.balanceYuan !== null ? `余额 ¥${account.balanceYuan}` : "余额待核对";
+  const bal = account.balanceYuan !== null ? `余额 ${formatYuanDisplay(account.balanceYuan)}` : "余额待核对";
   return `${account.name}（核对日 ${asOf} · ${bal}）`;
 }
 
@@ -3374,10 +3375,11 @@ function canInvalidateInvoiceRow(row: {
           >
             <label class="payment-review-confirmation__field">
               <span>调整后供应商余额抵扣金额（元，仅退回申请人时生效）</span>
-              <t-input
+              <JgMoneyInput
                 v-model="legacyAdjustedSupplierBalanceAmountYuan"
+                unit="yuan"
+                :max-decimals="2"
                 :disabled="actionBusy"
-                inputmode="decimal"
                 placeholder="请输入非负金额，最多两位小数"
               />
               <small>当前已确认为财务主管环节；该金额将随退回动作留存。</small>

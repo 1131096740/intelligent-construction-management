@@ -3,6 +3,7 @@ import { computed, defineAsyncComponent, ref } from "vue";
 import { calculateBusinessLineAmount, type BusinessEntrySceneDefinition, type GeneralProcurementRequestLine } from "@jiangkong/shared-domain";
 import { vInputMode } from "../../../lib/input-mode";
 import JgBusinessGridRowActionsCell from "../../../components/JgBusinessGridRowActionsCell.vue";
+import JgMoneyInput from "../../../components/JgMoneyInput.vue";
 import {
   applyJgBusinessGridLiveEdit,
   createJgBusinessGridTemplate,
@@ -23,10 +24,7 @@ function formatYuan(raw: string | null): string {
   if (!raw) return "待确定";
   const trimmed = raw.trim();
   if (!/^-?\d+(?:\.\d+)?$/u.test(trimmed)) return raw;
-  const [integerPart = "0", fractionPart = ""] = trimmed.split(".");
-  const normalizedFraction = fractionPart.replace(/0+$/u, "");
-  const displayFraction = normalizedFraction.length >= 2 ? normalizedFraction : normalizedFraction.padEnd(2, "0");
-  return `¥${integerPart}.${displayFraction}`;
+  return formatYuanDisplay(trimmed);
 }
 function resolveLineEstimatedRaw(line: GeneralProcurementRequestLine): string | null {
   const rawEstimated = normalizeLivePreviewDecimalText(line.estimatedAmount ?? "");
@@ -270,22 +268,22 @@ function update(rows: JgBusinessGridRow[]) {
             <div class="request-grid__field-row">
               <label class="request-grid__field">
                 <span>预计单价（元）</span>
-                <t-input
-                  v-input-mode="'decimal'"
-                  :value="line.unitPrice ?? ''"
+                <JgMoneyInput
+                  :model-value="line.unitPrice ?? ''"
+                  unit="yuan"
+                  :max-decimals="4"
                   placeholder="可留空"
-                  suffix="元"
-                  @change="updateLineField(index, 'unitPrice', $event)"
+                  @update:model-value="updateLineField(index, 'unitPrice', $event)"
                 />
               </label>
               <label class="request-grid__field">
                 <span>预计总价（元）</span>
-                <t-input
-                  v-input-mode="'decimal'"
-                  :value="line.estimatedAmount ?? ''"
+                <JgMoneyInput
+                  :model-value="line.estimatedAmount ?? ''"
+                  unit="yuan"
+                  :max-decimals="4"
                   placeholder="留空自动计算"
-                  suffix="元"
-                  @change="updateLineField(index, 'estimatedAmount', $event)"
+                  @update:model-value="updateLineField(index, 'estimatedAmount', $event)"
                 />
               </label>
             </div>

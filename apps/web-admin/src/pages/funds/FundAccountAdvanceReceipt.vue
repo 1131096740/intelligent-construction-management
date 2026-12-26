@@ -8,6 +8,7 @@ import type { FundAccount } from "../../api/fund-account.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import { useAuthStore } from "../../auth/auth.store";
 import { formatYuanDisplay } from "../../lib/money";
+import JgMoneyInput from "../../components/JgMoneyInput.vue";
 
 const props = defineProps<{ accounts: FundAccount[]; projects: Array<{ id: string; name: string }>; projectId?: string }>();
 const emit = defineEmits<{ saved: [] }>();
@@ -350,9 +351,12 @@ watch(() => [props.projectId, accountOptions.value.length] as const, ([projectId
           />
         </t-form-item>
         <t-form-item label="到账金额（元，最多四位小数）">
-          <t-input
+          <JgMoneyInput
             v-model="form.amountYuan"
-            inputmode="decimal"
+            unit="yuan"
+            :max-decimals="4"
+            required
+            :disabled="busy"
           />
         </t-form-item>
         <t-form-item label="实际到账日期">

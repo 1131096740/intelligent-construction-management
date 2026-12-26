@@ -810,8 +810,10 @@
       <div class="review-form">
         <label>
           <span>申请额度金额（元） <b aria-hidden="true">*</b></span>
-          <t-input
+          <JgMoneyInput
             v-model="draftEditForm.amountYuan"
+            unit="yuan"
+            required
             :disabled="draftActionBusy"
             placeholder="例如：50000.00"
           />
@@ -918,6 +920,7 @@ import type { ApprovalProgress } from "../../../api/approval-progress.api";
 import JgBusinessHelp from "../../../components/JgBusinessHelp.vue";
 import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
 import JgLedgerTable from "../../../components/JgLedgerTable.vue";
+import JgMoneyInput from "../../../components/JgMoneyInput.vue";
 import { JgLedgerSummaryCell } from "../../../components/jg-ledger-table.config";
 import JgPendingHandlerCell from "../../../components/JgPendingHandlerCell.vue";
 import { useCompactViewport } from "../../../composables/useCompactViewport";
@@ -935,7 +938,7 @@ import {
   shallowRef,
   watch
 } from "vue";
-import { centsTextToInputYuanText, centsTextToYuanText, yuanTextToCentsText } from "../../../lib/money";
+import { centsTextToInputYuanText, formatCentsDisplay, yuanTextToCentsText } from "../../../lib/money";
 import {
   abandonProjectFinancingQuota,
   createProjectFinancingQuotaTerminationExecutionState,
@@ -1915,7 +1918,7 @@ function errorMessage(error: unknown, fallback: string) {
 }
 
 function formatMoney(value: string): string {
-  return `¥${centsTextToYuanText(value)}`;
+  return formatCentsDisplay(value);
 }
 
 function formatDate(value: string): string {

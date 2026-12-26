@@ -33,6 +33,7 @@ describe("ExpenseClaimLineEditor mobile card inputs", () => {
       placeholder: string;
       type: string;
       onChange?: (val: unknown) => void;
+      onUpdateModelValue?: (val: unknown) => void;
     }> = [];
     const capturedSelects: Array<{
       onChange?: (val: unknown) => void;
@@ -60,17 +61,19 @@ describe("ExpenseClaimLineEditor mobile card inputs", () => {
       defineComponent({
         props: {
           value: { type: String, default: "" },
+          modelValue: { type: String, default: "" },
           placeholder: { type: String, default: "" },
           type: { type: String, default: "text" },
           onChange: { type: Function, default: undefined }
         },
-        setup(props) {
+        setup(props, { attrs }) {
           capturedInputs.push({
             placeholder: props.placeholder,
             type: props.type,
-            onChange: props.onChange as ((val: unknown) => void) | undefined
+            onChange: props.onChange as ((val: unknown) => void) | undefined,
+            onUpdateModelValue: attrs["onUpdate:modelValue"] as ((val: unknown) => void) | undefined
           });
-          return () => h("input", { value: props.value, placeholder: props.placeholder });
+          return () => h("input", { value: props.modelValue || props.value, placeholder: props.placeholder });
         }
       })
     );
@@ -127,8 +130,8 @@ describe("ExpenseClaimLineEditor mobile card inputs", () => {
     await renderToString(app);
 
     const amountControl = capturedInputs.find((item) => item.placeholder === "如 128.50");
-    expect(amountControl?.onChange).toBeTypeOf("function");
-    amountControl!.onChange!("356.80");
+    expect(amountControl?.onUpdateModelValue).toBeTypeOf("function");
+    amountControl!.onUpdateModelValue!("356.80");
     expect(lines.value[0]?.amountYuan).toBe("356.80");
 
     const categoryControl = capturedInputs.find((item) => item.placeholder.includes("差旅费"));
