@@ -1,0 +1,25 @@
+/* 自托管开源 Inter Variable（v4.1，SIL OFL 1.1）拉丁/数字/财务工程符号子集（~33 KB） */
+@font-face {
+  font-family: "JG Inter";
+  src: url("../assets/fonts/inter-latin-digits-var.woff2") format("woff2");
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+  /* 覆盖：基础拉丁/数字/半角¥/度°/±/²³/×/÷/短破折号–/千分号‰/箭头→/数学减号−/约等≈/不等号≠/≤≥
+     严格排除：汉字、中文标点、U+FFE5(全角￥)、U+2026(…)、U+2014(—) */
+  unicode-range: U+0020-007E, U+00A0, U+00A5, U+00B0-00B3, U+00D7, U+00F7,
+    U+2013, U+2030, U+2192, U+2212, U+2248, U+2260, U+2264-2265;
+}
+
+/* 零 CLS 回退度量校准：仅对存在 local("Arial") 的 Windows/macOS/iOS 生效，Android/鸿蒙自然落至相近系统字体；
+   严禁混入 local("Roboto")，且必须与 "JG Inter" 声明完全一致的 unicode-range，防止劫持中文全角引号与标点 */
+@font-face {
+  font-family: "JG Inter Fallback";
+  src: local("Arial");
+  size-adjust: 106.92%;
+  ascent-override: 90.61%;
+  descent-override: 22.56%;
+  line-gap-override: 0%;
+  unicode-range: U+0020-007E, U+00A0, U+00A5, U+00B0-00B3, U+00D7, U+00F7,
+    U+2013, U+2030, U+2192, U+2212, U+2248, U+2260, U+2264-2265;
+}

@@ -1,14 +1,130 @@
-body { background: var(--jg-color-bg-page); color: var(--jg-color-text-primary); font-family: var(--jg-font-family-sans); line-height: var(--jg-line-height-body); }
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  background: var(--jg-color-bg-page);
+  color: var(--jg-color-text-primary);
+  font-family: var(--jg-font-family-sans);
+  font-size: var(--jg-font-size-body);
+  line-height: var(--jg-line-height-body);
+  text-autospace: normal;
+  line-break: strict;
+}
+
+/* 显式收敛 text-autospace 继承边界：输入控件、富文本合同纸面、等宽编码禁止自动加空隙 */
+input,
+textarea,
+[contenteditable="true"],
+.jg-mono-code,
+pre,
+code,
+.word-paper {
+  text-autospace: no-autospace;
+}
+
 *, *::before, *::after { box-sizing: border-box; }
-.content h1 { line-height: var(--jg-line-height-title); overflow-wrap: anywhere; }
+
+/* 标题均衡折行与短说明防孤字 */
+.content h1 {
+  line-height: var(--jg-line-height-title);
+  overflow-wrap: anywhere;
+}
+
+.content h1,
+.content h2,
+.jg-modal-dialog__title,
+.t-dialog__header {
+  text-wrap: balance;
+}
+
+.jg-page-header p,
+.jg-action-page__subtitle,
+.t-empty__description,
+.t-alert__description {
+  text-wrap: pretty;
+}
+
+/* 中文严禁假斜体：全局零特异性仅重置 font-style，绝不触碰 color/font-weight（保护红色必填 * 与微标签） */
+:where(:lang(zh)) em {
+  font-style: normal;
+}
+
+/* 长文精读区：52 字舒适阅读行宽、宽松行高与标点微悬挂 */
+.jg-readable-prose {
+  max-inline-size: var(--jg-layout-readable-line);
+  line-height: var(--jg-line-height-relaxed);
+  hanging-punctuation: first allow-end;
+}
+
+.jg-readable-prose em {
+  font-style: normal;
+  font-weight: var(--jg-font-weight-semibold);
+  color: var(--jg-color-text-primary);
+}
+
+/* 上下标零行高污染（保护工程高频 m² / m³ 与脚注） */
+sup,
+sub {
+  vertical-align: baseline;
+  font-size: 0.75em;
+  line-height: 0;
+  position: relative;
+}
+
+sup {
+  top: -0.45em;
+}
+
+sub {
+  bottom: -0.25em;
+}
+
+/* 行内等宽单号/编码：防视觉偏重，仅在编码区启用斜杠 0(zero) 与区分 l/I(cv05) */
+.jg-mono-code {
+  font-family: var(--jg-font-family-mono);
+  font-variant-numeric: tabular-nums lining-nums;
+  font-feature-settings: "zero" 1, "cv05" 1;
+  letter-spacing: var(--jg-letter-spacing-code);
+  white-space: nowrap;
+}
+
+p .jg-mono-code,
+dd .jg-mono-code {
+  font-size: 0.92em;
+}
+
+ol > li::marker {
+  font-variant-numeric: tabular-nums;
+}
+
+.jg-inline-highlight {
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+.t-pagination,
+.t-statistic {
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
 .content .t-card { border-color: var(--jg-color-border); border-radius: var(--jg-radius-panel); }
-.content .t-table th { background: var(--jg-color-bg-muted); white-space: nowrap; word-break: keep-all; }
+.content .t-table th {
+  background: var(--jg-color-bg-muted);
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-compact);
+  font-weight: var(--jg-font-weight-semibold);
+  line-height: var(--jg-line-height-compact);
+  white-space: nowrap;
+  word-break: keep-all;
+}
 .content .t-table td { vertical-align: top; }
 .t-form__label { line-height: var(--jg-line-height-body); }
 .t-input, .t-select, .t-textarea { max-width: 100%; }
 .t-input__wrap:not(.t-input--auto-width) > .t-input > .t-input__inner { width: 100%; }
 .t-select__wrap, .t-input__wrap:not(.t-input--auto-width), .t-date-picker, .t-date-range-picker { min-width: 0; max-width: 100%; }
-.t-input__inner, .t-textarea__inner { font-variant-numeric: tabular-nums; }
+.t-input__inner, .t-textarea__inner { font-variant-numeric: tabular-nums lining-nums; }
 .jg-business-help-content { max-width: min(340px, calc(100vw - 32px)); white-space: normal; padding: var(--jg-space-md) var(--jg-space-lg); font-size: var(--jg-font-size-body); line-height: var(--jg-line-height-body); overflow-wrap: anywhere; }
 .jg-core-business-nav { display: flex; flex-wrap: wrap; gap: var(--jg-space-sm); }
 .jg-core-business-nav .t-button { min-height: 36px; }
@@ -25,7 +141,7 @@ body { background: var(--jg-color-bg-page); color: var(--jg-color-text-primary);
   .t-button__text { line-height: var(--jg-line-height-body); }
   .t-input:not(.t-input--auto-width), .t-select__wrap, .t-date-picker { width: 100%; min-width: 0; }
   .t-input, .t-input.t-size-s, .t-select .t-input, .t-date-picker .t-input, .t-input-number { height: 44px; }
-  .t-input__inner, .t-textarea__inner, .t-select-input input { font-size: 16px; }
+  .t-input__inner, .t-textarea__inner, .t-select-input input { font-size: var(--jg-font-size-card-title); }
   .t-textarea__inner { min-height: 96px; }
   .t-form__item { margin-bottom: var(--jg-space-section); }
   .content .t-card__body { padding: var(--jg-space-lg); }

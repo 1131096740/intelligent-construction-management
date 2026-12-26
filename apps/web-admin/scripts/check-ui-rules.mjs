@@ -241,6 +241,110 @@ const highZIndexOverlayAllowlistedFiles = new Set([
   "src/components/JgIdleLockDialog.vue"
 ]);
 
+const hardcodedFontFamilyAllowlistedFiles = new Set([
+  "src/app/design-tokens.css",
+  "src/app/fonts.css",
+  "src/pages/contracts/workbench/ContractWordEditor.vue",
+  "src/pages/contracts/components/ContractCounterpartyStatementDialog.vue",
+  "src/components/JgSignaturePanel.vue",
+  "src/styles/print.css"
+]);
+
+const unsafeCurrencyConcatAllowlistedFiles = new Set([
+  "src/lib/money.ts",
+  "src/components/jg-amount.config.ts"
+]);
+
+const hardcodedFontWeightAllowlistedFiles = new Set([
+  "src/app/design-tokens.css",
+  "src/app/fonts.css",
+  "src/pages/contracts/workbench/ContractWordEditor.vue"
+]);
+
+const hardcodedLineHeightAllowlistedFiles = new Set([
+  "src/app/design-tokens.css",
+  "src/pages/contracts/workbench/ContractWordEditor.vue",
+  "src/styles/print.css"
+]);
+
+const hardcodedLetterSpacingAllowlistedFiles = new Set([
+  "src/app/design-tokens.css",
+  "src/pages/contracts/components/ContractCounterpartyStatementDialog.vue",
+  "src/components/JgSignaturePanel.vue",
+  "src/styles/print.css"
+]);
+
+function stripNonTemplateComments(source) {
+  return source
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/^\s*\/\/.*$/gm, "");
+}
+
+export function findExternalFontUrlViolations(filePath, source, rootDir = ROOT) {
+  const relative = relativePath(filePath, rootDir);
+  const isHtml = relative.endsWith(".html");
+  const isVue = relative.endsWith(".vue");
+  const isCss = relative.endsWith(".css");
+  if (!isHtml && !isVue && !isCss) return [];
+
+  const cleanHtml = isHtml
+    ? stripHtmlComments(source)
+    : isVue
+      ? stripHtmlComments(extractTemplateBlock(source))
+      : "";
+  const cleanStyle = isHtml
+    ? stripCssComments(
+        [...cleanHtml.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/gi)].map((m) => m[1]).join("\n")
+      )
+    : stripCssComments(extractStyleBlocks(relative, source));
+
+  const violations = [];
+  const addOnce = (message) => {
+    if (!violations.some((v) => v.message === message)) {
+      violations.push({ file: relative, message });
+    }
+  };
+
+  const combined = `${cleanHtml}\n${cleanStyle}`;
+  if (/fonts\.googleapis\.com|fonts\.gstatic\.com/i.test(combined)) {
+    addOnce("禁止引用 Google Fonts 外部字体 URL（生产 Nginx 强制 font-src 'self' data:）");
+  }
+
+  if (/@import\s+(?:url\(\s*)?["']?\s*(?:https?:)?\/\//i.test(cleanStyle)) {
+    addOnce("禁止通过 @import 引入外部 http(s) 样式或字体资源");
+  }
+
+  for (const faceMatch of cleanStyle.matchAll(/@font-face\s*\{([^}]*)\}/gi)) {
+    if (/url\(\s*["']?\s*(?:https?:)?\/\//i.test(faceMatch[1])) {
+      addOnce("禁止 @font-face 引用外部 http(s) 字体 URL，请使用本地自托管资源");
+      break;
+    }
+  }
+
+  if (/url\(\s*["']?\s*(?:https?:)?\/\/[^)"']+\.(?:woff2?|ttf|otf|eot)(?:[?#][^)"']*)?["']?\s*\)/i.test(cleanStyle)) {
+    addOnce("禁止在样式中引用外部 http(s) 字体文件 URL");
+  }
+
+  if (cleanHtml) {
+    for (const linkMatch of cleanHtml.matchAll(/<link\b[^>]*>/gi)) {
+      const tag = linkMatch[0];
+      const hrefMatch = tag.match(/\bhref\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
+      const href = (hrefMatch?.[1] ?? hrefMatch?.[2] ?? "").trim();
+      if (!/^(?:https?:)?\/\//i.test(href)) continue;
+      const isFontLink =
+        /\bas\s*=\s*(?:"font"|'font')/i.test(tag) ||
+        /(?:fonts\.googleapis\.com|fonts\.gstatic\.com|use\.typekit\.net|fonts\.bunny\.net)/i.test(href) ||
+        /\.(?:woff2?|ttf|otf|eot)(?:[?#]|$)/i.test(href);
+      if (isFontLink) {
+        addOnce(`禁止通过 <link> 引入外部字体 URL（检测到 ${href}）`);
+      }
+    }
+  }
+
+  return violations;
+}
+
 function hasExplicitValidAttach(tag) {
   const match = tag.match(/\s(:|v-bind:)?attach\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
   if (!match) return false;
@@ -339,10 +443,11 @@ export function findResponsiveRuleViolations(relative, source, type = responsive
 
 export function findUiRuleViolations(filePath, source, rootDir = ROOT) {
   const relative = relativePath(filePath, rootDir);
+  const externalFontViolations = findExternalFontUrlViolations(filePath, source, rootDir);
   const responsiveViolations = findResponsiveRuleViolations(relative, source);
-  if (relative === DESIGN_TOKENS_FILE) return responsiveViolations;
+  if (relative === DESIGN_TOKENS_FILE) return [...externalFontViolations, ...responsiveViolations];
 
-  const violations = [];
+  const violations = [...externalFontViolations];
   const isVue = relative.endsWith(".vue");
   const { content: rawTemplate, offset: templateOffset } = isVue
     ? extractTemplateBlockWithOffset(source)
@@ -579,6 +684,22 @@ export function findUiRuleViolations(filePath, source, rootDir = ROOT) {
     }
   }
 
+  // 14. 排版零容忍：禁止白名单外页面/组件硬编码 font-family（必须走 --jg-font-family-sans / mono）
+  if (!hardcodedFontFamilyAllowlistedFiles.has(relative)) {
+    for (const match of cleanStyle.matchAll(/\bfont-family\s*:\s*([^;}\n]+)/gi)) {
+      const val = match[1].trim().replace(/\s*!important\s*$/i, "");
+      const isKeyword = /^(?:inherit|initial|unset|revert)$/i.test(val);
+      const isToken = /^var\(\s*--jg-font-family-[a-z0-9-]+(?:\s*,[^)]+)?\)$/i.test(val);
+      if (!isKeyword && !isToken) {
+        violations.push({
+          file: relative,
+          message: `禁止硬编码 font-family（检测到 ${match[0].trim()}），请使用 var(--jg-font-family-sans) 或 var(--jg-font-family-mono)`
+        });
+        break;
+      }
+    }
+  }
+
   return [...violations, ...responsiveViolations];
 }
 
@@ -785,7 +906,12 @@ export function findStaleRegistryEntryViolations(
     ["responsiveGovernedFiles", responsiveGovernedFiles.keys()],
     ["gridOverflowGovernedSelectors", gridOverflowGovernedSelectors.keys()],
     ["businessDrawerAllowlistedFiles", businessDrawerAllowlistedFiles],
-    ["highZIndexOverlayAllowlistedFiles", highZIndexOverlayAllowlistedFiles]
+    ["highZIndexOverlayAllowlistedFiles", highZIndexOverlayAllowlistedFiles],
+    ["hardcodedFontFamilyAllowlistedFiles", hardcodedFontFamilyAllowlistedFiles],
+    ["unsafeCurrencyConcatAllowlistedFiles", unsafeCurrencyConcatAllowlistedFiles],
+    ["hardcodedFontWeightAllowlistedFiles", hardcodedFontWeightAllowlistedFiles],
+    ["hardcodedLineHeightAllowlistedFiles", hardcodedLineHeightAllowlistedFiles],
+    ["hardcodedLetterSpacingAllowlistedFiles", hardcodedLetterSpacingAllowlistedFiles]
   ]
 ) {
   const violations = [];
@@ -826,8 +952,11 @@ function sortObjectKeys(obj) {
  * 扫描单个文件的存量棘轮指标。
  */
 export function scanFileRatchetMetrics(relative, source) {
+  const isStyleFile = /\.(vue|css)$/.test(relative);
+  const isScriptOrTemplateFile = /\.(vue|ts)$/.test(relative);
+  const isTestFile = /\.(?:test|spec)\.[cm]?[jt]s$/.test(relative);
   const isTokens = relative === DESIGN_TOKENS_FILE;
-  const cleanStyle = isTokens ? "" : stripCssComments(extractStyleBlocks(relative, source));
+  const cleanStyle = isStyleFile && !isTokens ? stripCssComments(extractStyleBlocks(relative, source)) : "";
   const script = relative.endsWith(".vue") ? extractScriptBlocks(relative, source) : "";
 
   let hardcodedFontSize = 0;
@@ -835,8 +964,14 @@ export function scanFileRatchetMetrics(relative, source) {
   let legacyTokenAlias = 0;
   let directTdVar = 0;
   let nonstandardBreakpoints = 0;
+  let wordBreakBreakAll = 0;
+  let unsafeCurrencyConcat = 0;
+  let hardcodedFontWeight = 0;
+  let hardcodedLineHeight = 0;
+  let deprecatedWordBreak = 0;
+  let hardcodedLetterSpacing = 0;
 
-  if (!isTokens) {
+  if (isStyleFile && !isTokens) {
     for (const match of cleanStyle.matchAll(/\bfont-size\s*:\s*(\d+(?:\.\d+)?)px\b/gi)) {
       if (Number(match[1]) >= 11) hardcodedFontSize += 1;
     }
@@ -860,6 +995,45 @@ export function scanFileRatchetMetrics(relative, source) {
         nonstandardBreakpoints += 1;
       }
     }
+
+    for (const _ of cleanStyle.matchAll(/\bword-break\s*:\s*break-all\b/gi)) {
+      wordBreakBreakAll += 1;
+    }
+
+    for (const _ of cleanStyle.matchAll(/\bword-break\s*:\s*break-word\b/gi)) {
+      deprecatedWordBreak += 1;
+    }
+
+    if (!hardcodedFontWeightAllowlistedFiles.has(relative)) {
+      for (const _ of cleanStyle.matchAll(/\bfont-weight\s*:\s*[1-9]00\b/gi)) {
+        hardcodedFontWeight += 1;
+      }
+    }
+
+    if (!hardcodedLineHeightAllowlistedFiles.has(relative)) {
+      for (const match of cleanStyle.matchAll(/\bline-height\s*:\s*([^;}\n]+)/gi)) {
+        const val = match[1].trim().replace(/\s*!important\s*$/i, "");
+        if (/^(?:normal|inherit|initial|unset|revert|0|0px)$/i.test(val)) continue;
+        if (/^var\(\s*--jg-line-height-[a-z0-9-]+(?:\s*,[^)]+)?\)$/i.test(val)) continue;
+        hardcodedLineHeight += 1;
+      }
+    }
+
+    if (!hardcodedLetterSpacingAllowlistedFiles.has(relative)) {
+      for (const match of cleanStyle.matchAll(/\bletter-spacing\s*:\s*([^;}\n]+)/gi)) {
+        const val = match[1].trim().replace(/\s*!important\s*$/i, "");
+        if (/^(?:normal|inherit|initial|unset|revert|0|0px|0em)$/i.test(val)) continue;
+        if (/^var\(\s*--jg-letter-spacing-[a-z0-9-]+(?:\s*,[^)]+)?\)$/i.test(val)) continue;
+        hardcodedLetterSpacing += 1;
+      }
+    }
+  }
+
+  if (isScriptOrTemplateFile && !isTestFile && !unsafeCurrencyConcatAllowlistedFiles.has(relative)) {
+    const cleanSource = stripNonTemplateComments(source);
+    for (const _ of cleanSource.matchAll(/[¥￥]\s*\$\{/g)) {
+      unsafeCurrencyConcat += 1;
+    }
   }
 
   const deprecatedImports = [];
@@ -882,6 +1056,12 @@ export function scanFileRatchetMetrics(relative, source) {
     legacyTokenAlias,
     directTdVar,
     nonstandardBreakpoints,
+    wordBreakBreakAll,
+    unsafeCurrencyConcat,
+    hardcodedFontWeight,
+    hardcodedLineHeight,
+    deprecatedWordBreak,
+    hardcodedLetterSpacing,
     deprecatedImports,
     missingResponsiveSkeleton
   };
@@ -891,16 +1071,23 @@ export function scanFileRatchetMetrics(relative, source) {
  * 扫描整个源码目录，汇总全部存量棘轮指标。
  */
 export function scanUiRatchetMetrics(sourceDir = DEFAULT_SOURCE_DIR, rootDir = ROOT) {
-  const files = listSourceFiles(sourceDir, /\.(vue|css)$/);
+  const styleFiles = listSourceFiles(sourceDir, /\.(vue|css)$/);
+  const allFiles = listSourceFiles(sourceDir, /\.(vue|css|ts)$/);
   const hardcodedFontSize = {};
   const hardcodedSpacing = {};
   const legacyTokenAlias = {};
   const directTdVar = {};
   const nonstandardBreakpoints = {};
+  const wordBreakBreakAll = {};
+  const unsafeCurrencyConcat = {};
+  const hardcodedFontWeight = {};
+  const hardcodedLineHeight = {};
+  const deprecatedWordBreak = {};
+  const hardcodedLetterSpacing = {};
   const deprecatedComponentImports = {};
   const pagesMissingResponsiveSkeleton = [];
 
-  for (const filePath of files) {
+  for (const filePath of allFiles) {
     const relative = relativePath(filePath, rootDir);
     const source = fs.readFileSync(filePath, "utf8");
     const m = scanFileRatchetMetrics(relative, source);
@@ -909,18 +1096,30 @@ export function scanUiRatchetMetrics(sourceDir = DEFAULT_SOURCE_DIR, rootDir = R
     if (m.legacyTokenAlias > 0) legacyTokenAlias[relative] = m.legacyTokenAlias;
     if (m.directTdVar > 0) directTdVar[relative] = m.directTdVar;
     if (m.nonstandardBreakpoints > 0) nonstandardBreakpoints[relative] = m.nonstandardBreakpoints;
+    if (m.wordBreakBreakAll > 0) wordBreakBreakAll[relative] = m.wordBreakBreakAll;
+    if (m.unsafeCurrencyConcat > 0) unsafeCurrencyConcat[relative] = m.unsafeCurrencyConcat;
+    if (m.hardcodedFontWeight > 0) hardcodedFontWeight[relative] = m.hardcodedFontWeight;
+    if (m.hardcodedLineHeight > 0) hardcodedLineHeight[relative] = m.hardcodedLineHeight;
+    if (m.deprecatedWordBreak > 0) deprecatedWordBreak[relative] = m.deprecatedWordBreak;
+    if (m.hardcodedLetterSpacing > 0) hardcodedLetterSpacing[relative] = m.hardcodedLetterSpacing;
     if (m.deprecatedImports.length > 0) deprecatedComponentImports[relative] = m.deprecatedImports;
     if (m.missingResponsiveSkeleton) pagesMissingResponsiveSkeleton.push(relative);
   }
 
   return {
-    scannedFiles: files.length,
+    scannedFiles: styleFiles.length,
     observed: {
       hardcodedFontSize: sortObjectKeys(hardcodedFontSize),
       hardcodedSpacing: sortObjectKeys(hardcodedSpacing),
       legacyTokenAlias: sortObjectKeys(legacyTokenAlias),
       directTdVar: sortObjectKeys(directTdVar),
       nonstandardBreakpoints: sortObjectKeys(nonstandardBreakpoints),
+      wordBreakBreakAll: sortObjectKeys(wordBreakBreakAll),
+      unsafeCurrencyConcat: sortObjectKeys(unsafeCurrencyConcat),
+      hardcodedFontWeight: sortObjectKeys(hardcodedFontWeight),
+      hardcodedLineHeight: sortObjectKeys(hardcodedLineHeight),
+      deprecatedWordBreak: sortObjectKeys(deprecatedWordBreak),
+      hardcodedLetterSpacing: sortObjectKeys(hardcodedLetterSpacing),
       deprecatedComponentImports: sortObjectKeys(deprecatedComponentImports),
       pagesMissingResponsiveSkeleton: pagesMissingResponsiveSkeleton.sort()
     }
@@ -928,8 +1127,8 @@ export function scanUiRatchetMetrics(sourceDir = DEFAULT_SOURCE_DIR, rootDir = R
 }
 
 export function buildUiBaselineDocument(observed) {
-  const sumMap = (m) => Object.values(m).reduce((acc, n) => acc + n, 0);
-  const sumArrMap = (m) => Object.values(m).reduce((acc, arr) => acc + arr.length, 0);
+  const sumMap = (m) => Object.values(m ?? {}).reduce((acc, n) => acc + n, 0);
+  const sumArrMap = (m) => Object.values(m ?? {}).reduce((acc, arr) => acc + arr.length, 0);
 
   return {
     schemaVersion: 1,
@@ -941,17 +1140,29 @@ export function buildUiBaselineDocument(observed) {
       legacyTokenAlias: sumMap(observed.legacyTokenAlias),
       directTdVar: sumMap(observed.directTdVar),
       nonstandardBreakpoints: sumMap(observed.nonstandardBreakpoints),
+      wordBreakBreakAll: sumMap(observed.wordBreakBreakAll),
+      unsafeCurrencyConcat: sumMap(observed.unsafeCurrencyConcat),
+      hardcodedFontWeight: sumMap(observed.hardcodedFontWeight),
+      hardcodedLineHeight: sumMap(observed.hardcodedLineHeight),
+      deprecatedWordBreak: sumMap(observed.deprecatedWordBreak),
+      hardcodedLetterSpacing: sumMap(observed.hardcodedLetterSpacing),
       deprecatedComponentImports: sumArrMap(observed.deprecatedComponentImports),
-      pagesMissingResponsiveSkeleton: observed.pagesMissingResponsiveSkeleton.length
+      pagesMissingResponsiveSkeleton: (observed.pagesMissingResponsiveSkeleton ?? []).length
     },
     ratchets: {
-      hardcodedFontSize: observed.hardcodedFontSize,
-      hardcodedSpacing: observed.hardcodedSpacing,
-      legacyTokenAlias: observed.legacyTokenAlias,
-      directTdVar: observed.directTdVar,
-      nonstandardBreakpoints: observed.nonstandardBreakpoints,
-      deprecatedComponentImports: observed.deprecatedComponentImports,
-      pagesMissingResponsiveSkeleton: observed.pagesMissingResponsiveSkeleton
+      hardcodedFontSize: observed.hardcodedFontSize ?? {},
+      hardcodedSpacing: observed.hardcodedSpacing ?? {},
+      legacyTokenAlias: observed.legacyTokenAlias ?? {},
+      directTdVar: observed.directTdVar ?? {},
+      nonstandardBreakpoints: observed.nonstandardBreakpoints ?? {},
+      wordBreakBreakAll: observed.wordBreakBreakAll ?? {},
+      unsafeCurrencyConcat: observed.unsafeCurrencyConcat ?? {},
+      hardcodedFontWeight: observed.hardcodedFontWeight ?? {},
+      hardcodedLineHeight: observed.hardcodedLineHeight ?? {},
+      deprecatedWordBreak: observed.deprecatedWordBreak ?? {},
+      hardcodedLetterSpacing: observed.hardcodedLetterSpacing ?? {},
+      deprecatedComponentImports: observed.deprecatedComponentImports ?? {},
+      pagesMissingResponsiveSkeleton: observed.pagesMissingResponsiveSkeleton ?? []
     }
   };
 }
@@ -961,7 +1172,13 @@ const COUNT_RATCHET_META = [
   ["hardcodedSpacing", "硬编码间距（padding/margin/gap 请使用 --jg-space-* Token）"],
   ["legacyTokenAlias", "旧版 Token 别名（请使用规范 --jg-color-*/--jg-font-size-*/--jg-radius-* Token）"],
   ["directTdVar", "直接引用 --td-* 底层变量（请通过 --jg-* 设计 Token 映射）"],
-  ["nonstandardBreakpoints", "非标准 @media 断点（官方仅允许 767/768/1023/1024/1280/1281px）"]
+  ["nonstandardBreakpoints", "非标准 @media 断点（官方仅允许 767/768/1023/1024/1280/1281px）"],
+  ["wordBreakBreakAll", "高危断行 word-break: break-all（防金额/单号腰斩，请改用 overflow-wrap: break-word / anywhere 或单行省略）"],
+  ["unsafeCurrencyConcat", "原始货币模板拼接 ¥${ / ￥${（防负号错位 ¥-12,500.00，请改用 formatCentsDisplay 或 <JgAmount>）"],
+  ["hardcodedFontWeight", "硬编码数字字重（请使用 --jg-font-weight-regular/medium/semibold/bold）"],
+  ["hardcodedLineHeight", "硬编码行高（请使用 --jg-line-height-none/tight/title/compact/body/relaxed）"],
+  ["deprecatedWordBreak", "已废弃 word-break: break-word（请改用标准 overflow-wrap: break-word / anywhere）"],
+  ["hardcodedLetterSpacing", "硬编码字距（请使用 --jg-letter-spacing-display/title/normal/label/code）"]
 ];
 
 /**
@@ -1316,6 +1533,30 @@ export function runSelfTest() {
     path.join(ROOT, "src/app/dead-fullscreen-sample.css"),
     ".t-dialog:not(.t-dialog--full-screen) { padding: var(--jg-space-md); }"
   );
+  const externalFontHtmlBad = findExternalFontUrlViolations(
+    path.join(ROOT, "index.html"),
+    '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter" />'
+  );
+  const externalFontCssBad = findUiRuleViolations(
+    path.join(ROOT, "src/app/fonts.css"),
+    '@font-face { font-family: "Bad"; src: url("https://cdn.example.com/inter.woff2") format("woff2"); }'
+  );
+  const hardcodedFontFamilyBad = findUiRuleViolations(
+    path.join(ROOT, "src/pages/contracts/FontFamilyBad.vue"),
+    "<template><div /></template><style>.x { font-family: Arial, sans-serif; }</style>"
+  );
+  const typographyRatchetMetrics = scanFileRatchetMetrics(
+    "src/pages/contracts/TypographyRatchetSample.vue",
+    [
+      "<script setup lang=\"ts\">",
+      "const msg = `¥${amount}`;",
+      "</script>",
+      "<style scoped>",
+      "  .a { word-break: break-all; font-weight: 600; line-height: 1.5; letter-spacing: 0.05em; }",
+      "  .b { word-break: break-word; }",
+      "</style>"
+    ].join("\n")
+  );
 
   const checks = [
     bad.length >= 2,
@@ -1360,7 +1601,16 @@ export function runSelfTest() {
     overlayRulesBad.some((v) => v.message.includes(":z-index") && v.message.includes("2800")),
     overlayRulesOk.length === 0,
     lockDialogAllowlistedOk.length === 0,
-    deadCssSelectorBad.length === 1 && deadCssSelectorBad[0].message.includes(".t-dialog--full-screen")
+    deadCssSelectorBad.length === 1 && deadCssSelectorBad[0].message.includes(".t-dialog--full-screen"),
+    externalFontHtmlBad.length >= 1,
+    externalFontCssBad.length >= 1,
+    hardcodedFontFamilyBad.length === 1 && hardcodedFontFamilyBad[0].message.includes("font-family"),
+    typographyRatchetMetrics.wordBreakBreakAll === 1,
+    typographyRatchetMetrics.unsafeCurrencyConcat === 1,
+    typographyRatchetMetrics.hardcodedFontWeight === 1,
+    typographyRatchetMetrics.hardcodedLineHeight === 1,
+    typographyRatchetMetrics.deprecatedWordBreak === 1,
+    typographyRatchetMetrics.hardcodedLetterSpacing === 1
   ];
 
   if (checks.some((okCheck) => !okCheck)) {
@@ -1415,12 +1665,19 @@ function main() {
   }
 
   const styleAndTemplateFiles = listSourceFiles(sourceDir, /\.(vue|css)$/);
+  const indexHtmlPath = path.join(effectiveRootDir, "index.html");
+  const indexHtmlExternalFontViolations = fs.existsSync(indexHtmlPath)
+    ? findExternalFontUrlViolations(indexHtmlPath, fs.readFileSync(indexHtmlPath, "utf8"), effectiveRootDir)
+    : [];
   const definedTokens = collectDefinedDesignTokensFromSources(
     styleAndTemplateFiles.map((filePath) => fs.readFileSync(filePath, "utf8"))
   );
-  const uiViolations = styleAndTemplateFiles.flatMap((filePath) =>
-    findUiRuleViolations(filePath, fs.readFileSync(filePath, "utf8"), effectiveRootDir)
-  );
+  const uiViolations = [
+    ...indexHtmlExternalFontViolations,
+    ...styleAndTemplateFiles.flatMap((filePath) =>
+      findUiRuleViolations(filePath, fs.readFileSync(filePath, "utf8"), effectiveRootDir)
+    )
+  ];
   const gridOverflowViolations = styleAndTemplateFiles.flatMap((filePath) =>
     findGridOverflowRuleViolations(filePath, fs.readFileSync(filePath, "utf8"))
   );
