@@ -61,6 +61,18 @@ describe("JgMobileStickyActionBar and live todo badge (#675 M3)", () => {
       title: "超长合同进度款付款审批单",
       amount: "-¥12,500,000.00"
     });
+    expect(splitStickySummary("付款审批 · ≈\u2212¥12,500.00")).toEqual({
+      title: "付款审批",
+      amount: "≈\u2212¥12,500.00"
+    });
+    expect(splitStickySummary("付款审批 · ≈-¥12,500.00")).toEqual({
+      title: "付款审批",
+      amount: "≈-¥12,500.00"
+    });
+    // Guard against unescaped range bug in character classes (must NOT match letters before/after ¥)
+    expect(splitStickySummary("A¥100")).toEqual({ title: "A¥100", amount: "" });
+    expect(splitStickySummary("¥A100")).toEqual({ title: "¥A100", amount: "" });
+    expect(splitStickySummary("付款 A¥100")).toEqual({ title: "付款 A¥100", amount: "" });
     expect(splitStickySummary("付款审批", "¥88,000.00")).toEqual({
       title: "付款审批",
       amount: "¥88,000.00"

@@ -44,7 +44,7 @@ import {
   LEDGER_PENDING_HANDLER_COLUMN_TITLE,
   sanitizeLedgerDisplayText
 } from "../../lib/ledger-plain-text";
-import { centsTextToYuanText, formatCentsDisplay } from "../../lib/money";
+import { formatCentsDisplay } from "../../lib/money";
 import {
   resolveFundsWorkbenchPayeeDisplay,
   resolveFundsWorkbenchPayerDisplay
@@ -476,7 +476,7 @@ const payeeQuickSelectGroups = computed(() => {
       );
       return {
         ...group,
-        totalYuan: centsTextToYuanText(totalCents.toString())
+        totalYuan: formatCentsDisplay(totalCents)
       };
     });
 });
@@ -768,7 +768,7 @@ onMounted(() => {
             variant="outline"
             @click="selectAllByPayeeGroup(group.items)"
           >
-            {{ group.payeeName }}（{{ group.items.length }} 张待付，共 ¥{{ group.totalYuan }}）
+            {{ group.payeeName }}（{{ group.items.length }} 张待付，共 {{ group.totalYuan }}）
           </t-button>
         </div>
 

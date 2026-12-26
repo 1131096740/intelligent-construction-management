@@ -1,8 +1,11 @@
 <script lang="ts">
-const STANDALONE_AMOUNT_RE =
-  /^[+-−≈~]?\s*[¥￥]\s*[+-−]?\d[\d,]*(?:\.\d+)?(?:\s*元)?$/u;
-const TRAILING_AMOUNT_RE =
-  /^(.*?)(?:\s*[·•]\s*|\s+)([+-−≈~]?\s*[¥￥]\s*[+-−]?\d[\d,]*(?:\.\d+)?(?:\s*元)?)$/u;
+const AMOUNT_TOKEN_SOURCE =
+  "(?:[≈~]\\s*)?(?:[-+\\u2212]\\s*[¥￥]|[¥￥]\\s*[-+\\u2212]?)\\s*\\d[\\d,]*(?:\\.\\d+)?(?:\\s*元)?";
+const STANDALONE_AMOUNT_RE = new RegExp(`^${AMOUNT_TOKEN_SOURCE}$`, "u");
+const TRAILING_AMOUNT_RE = new RegExp(
+  `^(.*?)(?:\\s*[·•]\\s*|\\s+)(${AMOUNT_TOKEN_SOURCE})$`,
+  "u"
+);
 
 export function splitStickySummary(
   summaryLabel: string,

@@ -195,4 +195,45 @@ describe("pdf-print", () => {
       "noopener,noreferrer"
     );
   });
+
+  it("normalizes empty-MIME PDF blobs to application/pdf on Safari while honestly reporting download_fallback for non-PDF MIME", () => {
+    const emptyMimePdf = new Blob(["%PDF-1.7"]);
+    const open = vi.fn().mockReturnValue(null);
+    const { documentRef, createdAnchors } = createFakeDocument();
+
+    const pdfResult = printPdfBlob(emptyMimePdf, {
+      fileName: "无类型头审批单.pdf",
+      userAgent: SAFARI_MAC_UA,
+      windowRef: { open, setTimeout: vi.fn() as unknown as Window["setTimeout"] },
+      documentRef,
+      createObjectURL: (b) => {
+        expect(b.type).toBe("application/pdf");
+        return "blob:https://example.invalid/normalized-pdf";
+      },
+      revokeObjectURL: vi.fn()
+    });
+    expect(pdfResult.ok).toBe(true);
+    expect(pdfResult.mode).toBe("new_tab");
+    expect(open).toHaveBeenCalledWith(
+      "blob:https://example.invalid/normalized-pdf",
+      "_blank",
+      "noopener,noreferrer"
+    );
+
+    open.mockClear();
+    const htmlBlob = new Blob(["<script>alert(1)</script>"], { type: "text/html" });
+    const htmlResult = printPdfBlob(htmlBlob, {
+      fileName: "unexpected.html",
+      userAgent: SAFARI_MAC_UA,
+      windowRef: { open, setTimeout: vi.fn() as unknown as Window["setTimeout"] },
+      documentRef,
+      createObjectURL: () => "blob:https://example.invalid/safe-download",
+      revokeObjectURL: vi.fn()
+    });
+    expect(htmlResult.ok).toBe(true);
+    expect(htmlResult.mode).toBe("download_fallback");
+    expect(open).not.toHaveBeenCalled();
+    expect(createdAnchors).toHaveLength(1);
+    expect(createdAnchors[0]!.download).toBe("unexpected.html");
+  });
 });

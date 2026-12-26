@@ -180,10 +180,13 @@ describe("formatCentsDisplay", () => {
     expect(formatCentsDisplay(-9223372036854775808n)).toBe("-¥92,233,720,368,547,758.08");
   });
 
-  it("returns emptyText for null, undefined, or blank input", () => {
+  it("returns emptyText safely for null, undefined, blank, or malformed non-integer input without throwing or faking zero", () => {
     expect(formatCentsDisplay(null)).toBe("—");
     expect(formatCentsDisplay(undefined, { emptyText: "待核对" })).toBe("待核对");
     expect(formatCentsDisplay("   ")).toBe("—");
+    expect(formatCentsDisplay("abc")).toBe("—");
+    expect(formatCentsDisplay("12.34")).toBe("—");
+    expect(formatCentsDisplay("abc", { emptyText: "待核对" })).toBe("待核对");
   });
 });
 

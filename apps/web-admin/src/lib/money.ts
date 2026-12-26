@@ -145,7 +145,7 @@ export function formatCentsDisplay(
     return emptyText;
   }
   const trimmed = typeof value === "bigint" ? value.toString() : value.trim();
-  if (trimmed === "") {
+  if (trimmed === "" || !CENTS_TEXT_PATTERN.test(trimmed)) {
     return emptyText;
   }
   const formatted = centsTextToYuanText(trimmed);

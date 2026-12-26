@@ -119,13 +119,35 @@ function openForPrintOrFallback(
   fileName: string,
   options: PrintPdfBlobOptions
 ): PrintPdfResult {
-  const opened = openBlobInNewTab(blob, {
+  // 仅当调用方传入空 MIME（如 new Blob([pdfBytes])）时补全为 application/pdf；
+  // 绝不改写显式非空非 PDF 类型（如 text/html），保持 openBlobInNewTab 安全降级策略。
+  const normalizedBlob = blob.type.trim()
+    ? blob
+    : new Blob([blob], { type: "application/pdf" });
+
+  let downgradedToDownload = false;
+  const opened = openBlobInNewTab(normalizedBlob, {
     fileName,
     windowRef: options.windowRef,
     documentRef: options.documentRef,
     createObjectURL: options.createObjectURL,
-    revokeObjectURL: options.revokeObjectURL
+    revokeObjectURL: options.revokeObjectURL,
+    downloadFallback: (safeBlob, downloadName) => {
+      downgradedToDownload = true;
+      if (options.onFallback) {
+        options.onFallback(safeBlob, "new_tab_failed");
+      } else {
+        triggerPdfDownloadFallback(safeBlob, downloadName, options);
+      }
+    }
   });
+  if (downgradedToDownload) {
+    return {
+      ok: true,
+      mode: "download_fallback",
+      message: "当前文件类型不支持新标签页直接打印，已自动转为安全下载。"
+    };
+  }
   if (opened) {
     return {
       ok: true,
@@ -133,7 +155,7 @@ function openForPrintOrFallback(
       message: "已在新标签页打开 PDF，请使用浏览器打印功能打印。"
     };
   }
-  return runFallback(blob, fileName, "new_tab_failed", options);
+  return runFallback(normalizedBlob, fileName, "new_tab_failed", options);
 }
 
 /**
