@@ -55,6 +55,11 @@ export interface ContractHtmlPdfRenderOptions {
   draftWatermark?: boolean;
   /** Optional custom watermark label; defaults to DEFAULT_DRAFT_WATERMARK_TEXT when draftWatermark is true. */
   watermarkText?: string | null;
+  /**
+   * Suppress CSS `@page { @bottom-center }` page numbering when merged attachments are present
+   * and `pdf-lib` stamps unified continuous `第 X 页 / 共 N 页` page numbers across all pages.
+   */
+  suppressPageFooter?: boolean;
 }
 
 export const DEFAULT_DRAFT_WATERMARK_TEXT = "草稿 · 仅供内部审阅";
@@ -116,22 +121,25 @@ export function buildContractHtmlPrintDocument(html: string, options: ContractHt
   const watermarkMarkup = watermarkLabel
     ? '<div class="contract-pdf-watermark" aria-hidden="true"></div>'
     : "";
+  const pageFooterCss = options.suppressPageFooter
+    ? ""
+    : `
+      @bottom-center {
+        content: "第 " counter(page) " 页 / 共 " counter(pages) " 页";
+        font: 9pt ${OFFICIAL_BODY_FONT_STACK};
+      }`;
   return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; font-src data:; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
   <style>
     @page {
-      size: A4; margin: 25mm 30mm 25mm 30mm;
-      @bottom-center {
-        content: "第 " counter(page) " 页 / 共 " counter(pages) " 页";
-        font: 9pt ${OFFICIAL_BODY_FONT_STACK};
-      }
+      size: A4; margin: 25mm 30mm 25mm 30mm;${pageFooterCss}
     }
     * { box-sizing: border-box; }
     body {
       margin: 0; color: #000000;
       font-family: ${OFFICIAL_BODY_FONT_STACK};
       font-size: 14pt; line-height: 25pt;
-      font-synthesis: weight style; overflow-wrap: anywhere; -webkit-print-color-adjust: exact; print-color-adjust: exact;
+      font-synthesis: weight style; overflow-wrap: break-word; -webkit-print-color-adjust: exact; print-color-adjust: exact;
     }
     h1,h2,h3,h4 { margin: 0; line-height: 25pt; break-after: avoid; font-weight: 400; }
     h1 {
@@ -149,7 +157,7 @@ export function buildContractHtmlPrintDocument(html: string, options: ContractHt
     h4 { font-size: 14pt; text-indent: 2em; }
     .contract-title { text-align: center; text-indent: 0; }
     .contract-meta { text-indent: 0; text-align: left; margin: 0; }
-    p { margin: 0; text-indent: 2em; text-align: justify; text-justify: inter-ideograph; line-break: strict; line-height: 25pt; }
+    p { margin: 0; text-indent: 2em; text-align: justify; text-justify: inter-ideograph; line-break: strict; line-height: 25pt; orphans: 3; widows: 3; }
     ol,ul { padding-left: 2em; margin: 0; }
     li { line-height: 25pt; text-align: justify; }
     li > p { margin: 0; text-indent: 0; }
@@ -168,10 +176,16 @@ export function buildContractHtmlPrintDocument(html: string, options: ContractHt
     .bill-table { font-size: 9pt; }
     .info-table tr > :first-child { width: 28%; text-align: center; }
     .info-table tr > :first-child p { text-align: center; }
+    .info-table td, .info-table td p { font-variant-numeric: tabular-nums lining-nums; }
+    .info-table td.num-col, .info-table p.num-col { text-align: right; white-space: nowrap; overflow-wrap: normal; font-variant-numeric: tabular-nums lining-nums; }
     .bill-table tr > :first-child { width: 9%; }
+    .bill-table td.num-col, .bill-table p.num-col { text-align: right; white-space: nowrap; overflow-wrap: normal; font-variant-numeric: tabular-nums lining-nums; }
+    .bill-table td.center-col, .bill-table p.center-col { text-align: center; white-space: nowrap; overflow-wrap: normal; }
+    .bill-table:not(.notion-bill-table) tr > :first-child, .bill-table:not(.notion-bill-table) tr > :first-child p { text-align: center; font-variant-numeric: tabular-nums lining-nums; }
+    .bill-table:not(.notion-bill-table) tbody td:nth-child(n+5), .bill-table:not(.notion-bill-table) tbody td:nth-child(n+5) p, .bill-table:not(.notion-bill-table) tfoot td:nth-child(n+5), .bill-table:not(.notion-bill-table) tfoot td:nth-child(n+5) p { text-align: right; font-variant-numeric: tabular-nums lining-nums; }
     .notion-bill-table { font-size: 8.5pt; line-height: 1.35; }
     .notion-bill-table th, .notion-bill-table td { padding: 1.2mm 0.8mm; overflow-wrap: anywhere; vertical-align: middle; }
-    .notion-bill-table td.num-col, .notion-bill-table p.num-col { text-align: right; white-space: nowrap; overflow-wrap: normal; font-variant-numeric: tabular-nums; }
+    .notion-bill-table td.num-col, .notion-bill-table p.num-col { text-align: right; white-space: nowrap; overflow-wrap: normal; font-variant-numeric: tabular-nums lining-nums; }
     .notion-bill-table td.center-col, .notion-bill-table p.center-col { text-align: center; white-space: nowrap; overflow-wrap: normal; }
     .notion-bill-table tr > :first-child { width: auto; }
     .notion-bill-table tr:has(> :nth-child(11):last-child) > :first-child { width: 11%; }
@@ -223,6 +237,45 @@ async function renderAppendixTitleOverlayPdf(
   );
 }
 
+async function stampUnifiedPageNumbers(pdf: PDFDocument): Promise<void> {
+  const pages = pdf.getPages();
+  const totalPages = pages.length;
+  if (totalPages === 0) return;
+
+  const geometries = pages.map((page) => getPdfDisplayedPageGeometry(page));
+  const overlaySpecs = geometries.map((geometry, index) => {
+    const width = geometry.displayedWidth > 0 ? geometry.displayedWidth : A4_PORTRAIT_WIDTH_PT;
+    const height = geometry.displayedHeight > 0 ? geometry.displayedHeight : A4_PORTRAIT_HEIGHT_PT;
+    const sideMargin = Math.min(24, width * 0.1);
+    return {
+      width,
+      height,
+      items: [
+        {
+          text: `第 ${index + 1} 页 / 共 ${totalPages} 页`,
+          x: sideMargin,
+          y: Math.max(8, height - 25),
+          width: Math.max(40, width - sideMargin * 2),
+          fontSize: 9,
+          color: "#000000",
+          align: "center" as const,
+          lineBreak: false,
+          ellipsis: true
+        }
+      ]
+    };
+  });
+
+  const overlayBytes = await buildCjkVectorOverlayPdf(overlaySpecs, { metadataDate: PDF_EPOCH });
+  const embeddedOverlays = await pdf.embedPdf(
+    overlayBytes,
+    overlaySpecs.map((_, index) => index)
+  );
+  pages.forEach((page, index) => {
+    page.drawPage(embeddedOverlays[index], mapFullPageOverlayToPdfPage(geometries[index]));
+  });
+}
+
 @Injectable()
 export class ContractHtmlPdfService implements OnModuleDestroy {
   private readonly logger = new Logger(ContractHtmlPdfService.name);
@@ -246,6 +299,10 @@ export class ContractHtmlPdfService implements OnModuleDestroy {
     options: ContractHtmlPdfRenderOptions = {}
   ): Promise<Buffer> {
     const sanitized = sanitizeContractHtml(html);
+    const hasAttachments = attachments.length > 0;
+    const printOptions: ContractHtmlPdfRenderOptions = hasAttachments
+      ? { ...options, suppressPageFooter: true }
+      : options;
     return this.renderGate.run(async () => {
       let bodyBytes: Uint8Array;
       try {
@@ -255,7 +312,7 @@ export class ContractHtmlPdfService implements OnModuleDestroy {
             const page = await context.newPage();
             try {
               await page.route("**/*", (route) => route.abort());
-              await page.setContent(buildContractHtmlPrintDocument(sanitized.html, options), { waitUntil: "load", timeout: 15_000 });
+              await page.setContent(buildContractHtmlPrintDocument(sanitized.html, printOptions), { waitUntil: "load", timeout: 15_000 });
               return await Promise.race([
                 page.pdf({ preferCSSPageSize: true, printBackground: true }),
                 new Promise<never>((_resolve, reject) => {
@@ -281,6 +338,9 @@ export class ContractHtmlPdfService implements OnModuleDestroy {
       }
       for (let index = 0; index < attachments.length; index += 1) {
         await this.appendAttachment(pdf, attachments[index], index + 1);
+      }
+      if (hasAttachments) {
+        await stampUnifiedPageNumbers(pdf);
       }
       normalizePdfToUnicodeCmaps(pdf);
       pdf.setCreationDate(PDF_EPOCH);
@@ -332,7 +392,7 @@ export class ContractHtmlPdfService implements OnModuleDestroy {
         const headerHeightPt = 18;
         const headerGapPt = 8;
         const sideMarginPt = 16;
-        const bottomMarginPt = 16;
+        const bottomMarginPt = 28;
         for (let pageIndex = 0; pageIndex < sourcePages.length; pageIndex += 1) {
           const srcPage = sourcePages[pageIndex];
           const srcGeometry = getPdfDisplayedPageGeometry(srcPage);

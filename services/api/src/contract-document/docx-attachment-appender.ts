@@ -248,10 +248,13 @@ function tableRowXml(heightTwips: number, widthTwips: number, content: string): 
   );
 }
 
+const ATTACHMENT_LABEL_RUN_FONTS =
+  '<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="黑体" w:cs="Times New Roman"/>';
+
 function labelParagraph(label: string): string {
   return (
     '<w:p><w:pPr><w:jc w:val="center"/><w:spacing w:after="120"/></w:pPr>' +
-    `<w:r><w:rPr><w:b/><w:sz w:val="24"/></w:rPr><w:t>${escapeXml(
+    `<w:r><w:rPr>${ATTACHMENT_LABEL_RUN_FONTS}<w:b/><w:sz w:val="24"/><w:szCs w:val="24"/></w:rPr><w:t>${escapeXml(
       label
     )}</w:t></w:r></w:p>`
   );

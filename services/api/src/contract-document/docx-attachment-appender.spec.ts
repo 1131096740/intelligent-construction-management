@@ -134,6 +134,27 @@ describe("DOCX image attachment appender", () => {
     expect(docx.documentXml).toContain("身份证人像面");
     expect(docx.documentXml).toContain("身份证国徽面");
     expect(docx.relationshipsXml.match(/relationships\/image/g)).toHaveLength(2);
+    // New attachment labelParagraph declares explicit official contract w:rFonts before w:b, without touching body runs
+    const expectedFonts =
+      '<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="黑体" w:cs="Times New Roman"/>';
+    expect(docx.documentXml).toContain(
+      `<w:rPr>${expectedFonts}<w:b/><w:sz w:val="24"/><w:szCs w:val="24"/></w:rPr><w:t>身份证人像面</w:t>`
+    );
+    expect(docx.documentXml).toContain(
+      `<w:rPr>${expectedFonts}<w:b/><w:sz w:val="24"/><w:szCs w:val="24"/></w:rPr><w:t>身份证国徽面</w:t>`
+    );
+    expect(docx.documentXml).toContain('<w:p><w:r><w:t>合同正文</w:t></w:r></w:p>');
+  });
+
+  it("declares explicit w:rFonts on single-sided identity card labelParagraph without modifying body text", () => {
+    const result = appendDocxImageAttachments(createDocx(), [
+      { name: "法人身份证人像面.png", type: "png", buffer: PNG }
+    ]);
+    const docx = readDocx(result);
+    expect(docx.documentXml).toContain(
+      '<w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="黑体" w:cs="Times New Roman"/><w:b/><w:sz w:val="24"/><w:szCs w:val="24"/></w:rPr><w:t>身份证人像面</w:t>'
+    );
+    expect(docx.documentXml).toContain('<w:p><w:r><w:t>合同正文</w:t></w:r></w:p>');
   });
 
   it.each([

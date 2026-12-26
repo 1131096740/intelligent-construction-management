@@ -56,6 +56,10 @@ describe("合同正文模板", () => {
       "13%", "钢筋", "1,234.56元", "壹仟贰佰叁拾肆元伍角陆分", "验收完成后30日内支付", "50%",
       "采用可回收包装", "经双方书面确认"
     ]) expect(html).toContain(text);
+    // 普通清单（bill-table）序号/单位居中，数量/单价/含税金额右对齐 num-col
+    expect(html).toContain('<td class="center-col"><p class="center-col">1</p></td>');
+    expect(html).toContain('<td class="center-col"><p class="center-col">吨</p></td>');
+    expect(html).toContain('<td class="num-col"><p class="num-col">2</p></td><td class="num-col"><p class="num-col">617.28</p></td><td class="num-col"><p class="num-col">1,234.56</p></td>');
   });
 
   it("忽略无关资料与空白变动，识别实际关键信息调整并允许更换模板", () => {
@@ -96,6 +100,12 @@ describe("合同正文模板", () => {
     expect(html).toContain("税金：¥1,300.00元");
     expect(html).toContain('<td class="center-col"><p class="center-col">13%</p></td>');
     expect(html).toContain('<td class="num-col"><p class="num-col"><strong>10,000.00</strong></p></td><td class="num-col"><p class="num-col"><strong>1,300.00</strong></p></td><td class="num-col"><p class="num-col"><strong>11,300.00</strong></p></td>');
+    expect(html).toContain("不含税<br>单价（元）");
+    expect(html).toContain("含税<br>单价（元）");
+    expect(html).toContain("不含税<br>合价（元）");
+    expect(html).toContain("税金<br>（元）");
+    expect(html).toContain("含税<br>合价（元）");
+    expect(html).not.toContain("(元)");
     expect(html).toContain("<strong>甲方盖章</strong></p><p>甲建设公司</p>");
   });
 

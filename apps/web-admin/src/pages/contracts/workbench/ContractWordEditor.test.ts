@@ -182,6 +182,13 @@ describe("合同正文编辑器", () => {
     expect(editorSource).toContain('context-label="合同正文 PDF 打印预览"');
     expect(editorSource).toContain(':allow-download="true"');
     expect(editorSource).not.toContain("<iframe");
+    // 对齐后端合同 HTML PDF 字体栈与清单/信息表等宽数字右对齐
+    expect(editorSource).toContain('"Liberation Serif"');
+    expect(editorSource).toContain('"Noto Serif CJK SC"');
+    expect(editorSource).toContain('"LXGW WenKai"');
+    expect(editorSource).toMatch(/\.word-paper :deep\(\.tiptap\)\s*\{[^}]*overflow-wrap:\s*break-word;/u);
+    expect(editorSource).toContain(".word-paper :deep(.bill-table td.num-col)");
+    expect(editorSource).toContain("font-variant-numeric: tabular-nums lining-nums;");
   });
 
   it("从已保存的关键信息首次生成，也会在重生成前确认可能覆盖的正文", async () => {
