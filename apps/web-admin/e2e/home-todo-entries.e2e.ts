@@ -105,7 +105,7 @@ test("home todo groups, projects and position entries hold from 320 to 1920", as
   await page.getByPlaceholder("请输入手机号").fill("13900000000");
   await page.getByPlaceholder("请输入密码").fill("HomeMatrix@2026");
   await page.getByRole("button", { name: "登录" }).click();
-  await expect(page.getByRole("heading", { name: "工作台", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "首页", exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "按办理动作看待办" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "我的项目" })).toBeVisible();
 

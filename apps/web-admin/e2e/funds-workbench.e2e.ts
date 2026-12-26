@@ -10,7 +10,7 @@ test("统一资金办理工作台只读取服务端聚合并按视图和来源�
   await login(page);
 
   await page.goto("/统一资金办理工作台");
-  await expect(page.getByRole("heading", { name: "统一资金办理工作台" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "资金办理工作台" })).toBeVisible();
   await expect(page.getByText("BX-20260723-001", { exact: true })).toBeVisible();
   await expect(page.getByRole("cell", { name: "费用报销补付", exact: true }).first()).toBeVisible();
   await expect(page.getByText("实际付款仍在各来源的受控流程中办理", { exact: false })).toBeVisible();
@@ -47,7 +47,7 @@ test("手机资金办理在原入口显示金额、状态与来源单据", async
   await login(page);
   await page.goto("/统一资金办理工作台");
 
-  await expect(page.getByRole("heading", { name: "统一资金办理工作台" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "资金办理工作台" })).toBeVisible();
   const reimbursement = page.getByRole("article").filter({ hasText: "BX-20260723-001" });
   await expect(reimbursement.getByText("现场交通")).toBeVisible();
   await expect(reimbursement.getByText("已批待付")).toBeVisible();
@@ -127,5 +127,5 @@ async function login(page: Page) {
   await page.getByPlaceholder("请输入密码").fill("E2e@2026");
   await page.getByRole("button", { name: "登录" }).click();
   await expect(page).toHaveURL(new URL("/首页", page.url()).href);
-  await expect(page.getByRole("heading", { name: "工作台" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "首页" })).toBeVisible();
 }

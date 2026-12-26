@@ -333,7 +333,7 @@ test("旧版草稿保留核对入口且不会触发提交或旧就绪检查", as
   await page.getByPlaceholder("请输入手机号").fill("13900000000");
   await page.getByPlaceholder("请输入密码").fill("E2e@2026");
   await page.getByRole("button", { name: "登录", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "工作台", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "首页", exact: true })).toBeVisible();
   await page.goto(`/合同工作台/${contractId}?versionId=${versionId}`);
   await expect(page.getByRole("heading", { name: "历史合同草稿", exact: true })).toBeVisible();
   await expect(page.getByText(reason, { exact: true })).toBeVisible();

@@ -134,7 +134,7 @@ async function openDetail(page: Page, options: { archive?: boolean; scope?: "out
   await page.getByPlaceholder("请输入手机号").fill("13900000000");
   await page.getByPlaceholder("请输入密码").fill("Synthetic@2026");
   await page.getByRole("button", { name: "登录", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "工作台", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "首页", exact: true })).toBeVisible();
   await page.goto(`/contracts/${CODE}`);
   await expect(page.getByRole("heading", { name: /当前签章合同/u }).first()).toBeVisible();
   await expectHealthyProgress(page);

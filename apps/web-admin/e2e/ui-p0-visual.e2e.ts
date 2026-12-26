@@ -507,7 +507,7 @@ test("captures the UI P0 enterprise sample and reproducible states", async ({ pa
   await login(page);
 
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "工作台" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "首页" })).toBeVisible();
   await captureRequiredViewports(page, "home", "home-normal");
 
   await page.goto("/付款管理");
@@ -576,7 +576,7 @@ async function login(page: Page) {
   await page.getByPlaceholder("请输入手机号").fill("13900000000");
   await page.getByPlaceholder("请输入密码").fill("UiP0@2026");
   await page.getByRole("button", { name: "登录" }).click();
-  await expect(page.getByRole("heading", { name: "工作台" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "首页" })).toBeVisible();
 }
 
 async function captureRequiredViewports(page: Page, compactPrefix: string, widePrefix: string) {
