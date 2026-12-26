@@ -27,6 +27,8 @@ import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
 import {
   buildPoolComponentBreakdownRows,
   formatInternalBankAmount,
+  formatInternalBankAmountTitle,
+  formatInternalBankStatusLabel,
   internalBankAmountClass,
   internalBankStatusTagTheme,
   type PoolComponentBreakdownRow
@@ -59,33 +61,33 @@ function physicalBalanceText(row: InternalBankPhysicalAccountItem): string {
 
 function mobilePhysicalAccountFacts(row: InternalBankPhysicalAccountItem): JgMobileRecordFact[] {
   return [
-    { key: "asOfDate", label: "最近核对日期", value: row.asOfDate || "—", mono: true },
-    { key: "heldTransfer", label: "在途转款冻结", value: formatInternalBankAmount(row.heldTransferAmountYuan), mono: true },
+    { key: "asOfDate", label: "最近核对日期", value: row.asOfDate || "—" },
+    { key: "heldTransfer", label: "在途转款冻结", amount: row.heldTransferAmountYuan },
     { key: "custodian", label: "保管口径", value: row.custodianLabel || "—", fullWidth: true }
   ];
 }
 
 function mobileProjectPositionFacts(row: InternalBankProjectPositionItem): JgMobileRecordFact[] {
   return [
-    { key: "opening", label: "期初基准归属", value: formatInternalBankAmount(row.openingAttributedYuan), mono: true },
-    { key: "inflow", label: "期间实收进池", value: formatInternalBankAmount(row.inflowYuan), mono: true },
-    { key: "outflow", label: "期间从池实付", value: formatInternalBankAmount(row.outflowYuan), mono: true },
+    { key: "opening", label: "期初基准归属", amount: row.openingAttributedYuan },
+    { key: "inflow", label: "期间实收进池", amount: row.inflowYuan, amountTone: "inflow" },
+    { key: "outflow", label: "期间从池实付", amount: row.outflowYuan, amountTone: "outflow" },
     {
       key: "netPosition",
       label: "期间净头寸",
-      value: formatInternalBankAmount(row.netPositionYuan, { signed: true }),
-      mono: true
+      amount: row.netPositionYuan,
+      amountTone: "auto"
     },
-    { key: "flowCount", label: "动余额笔数", value: `${row.flowCount} 笔`, mono: true }
+    { key: "flowCount", label: "动余额笔数", value: `${row.flowCount} 笔` }
   ];
 }
 
 function mobileFlowFacts(row: InternalBankProjectFlowItem): JgMobileRecordFact[] {
   return [
-    { key: "occurredDate", label: "业务日期", value: row.occurredDate || "—", mono: true },
+    { key: "occurredDate", label: "业务日期", value: row.occurredDate || "—" },
     { key: "accountName", label: "出入账户", value: row.accountName || "—" },
     { key: "parties", label: "收付双方", value: `${row.payerName} → ${row.payeeName}`, fullWidth: true },
-    { key: "originalAmount", label: "原单总额", value: formatInternalBankAmount(row.originalAmountYuan), mono: true }
+    { key: "originalAmount", label: "原单总额", amount: row.originalAmountYuan }
   ];
 }
 
@@ -181,7 +183,7 @@ const projectPositionColumns: PrimaryTableCol<InternalBankProjectPositionItem>[]
 const poolBreakdownColumns: PrimaryTableCol<PoolComponentBreakdownRow>[] = [
   { colKey: "groupLabel", title: "资金池构成", width: 160 },
   { colKey: "itemName", title: "核算项目", minWidth: 220 },
-  { colKey: "detailText", title: "组成明细说明", minWidth: 320, ellipsis: true },
+  { colKey: "detailText", title: "组成明细说明", minWidth: 360 },
   { colKey: "amountYuan", title: "对资金池净额", width: 180, align: "right" }
 ];
 
@@ -371,7 +373,7 @@ onMounted(() => {
           class="ib-kpi-card"
           :bordered="true"
         >
-          <div class="ib-kpi-card__label">项目占用资金池合计（-）</div>
+          <div class="ib-kpi-card__label">项目占用资金池合计（−）</div>
           <div class="ib-kpi-card__value ib-amount--negative">
             {{ formatInternalBankAmount(ledger.deficitTotalYuan) }}
           </div>
@@ -525,7 +527,7 @@ onMounted(() => {
               :key="row.projectId"
               :title="row.projectName"
               :code="row.projectCode || undefined"
-              :status-label="row.netPositionStatusLabel"
+              :status-label="formatInternalBankStatusLabel(row.netPositionStatusLabel)"
               :status-tone="internalBankStatusTagTheme(row.netPositionStatus)"
               :amount="row.comprehensivePositionYuan"
               amount-label="综合净头寸（含期初）"
@@ -572,7 +574,7 @@ onMounted(() => {
           @row-click="handleProjectRowClick"
         >
           <template #projectCode="{ row }">
-            <span class="ib-mono">{{ row.projectCode || "—" }}</span>
+            <span class="jg-mono-code">{{ row.projectCode || "—" }}</span>
           </template>
           <template #projectName="{ row }">
             <div class="ib-project-cell">
@@ -598,7 +600,10 @@ onMounted(() => {
             </span>
           </template>
           <template #outflowYuan="{ row }">
-            <span class="ib-mono ib-amount--negative">
+            <span
+              class="ib-mono jg-money--outflow"
+              :title="formatInternalBankAmountTitle(row.outflowYuan)"
+            >
               {{ formatInternalBankAmount(row.outflowYuan) }}
             </span>
           </template>
@@ -606,6 +611,7 @@ onMounted(() => {
             <span
               class="ib-mono ib-amount-strong"
               :class="internalBankAmountClass(row.netPositionYuan)"
+              :title="formatInternalBankAmountTitle(row.netPositionYuan)"
             >
               {{ formatInternalBankAmount(row.netPositionYuan, { signed: true }) }}
             </span>
@@ -616,7 +622,7 @@ onMounted(() => {
               variant="light"
               :theme="internalBankStatusTagTheme(row.netPositionStatus)"
             >
-              {{ row.netPositionStatusLabel }}
+              {{ formatInternalBankStatusLabel(row.netPositionStatusLabel) }}
             </t-tag>
           </template>
           <template #comprehensivePositionYuan="{ row }">
@@ -689,7 +695,10 @@ onMounted(() => {
             </div>
             <div class="ib-drawer-summary__item">
               <span class="ib-drawer-summary__label">期间从池实付</span>
-              <strong class="ib-mono ib-amount--negative">
+              <strong
+                class="ib-mono jg-money--outflow"
+                :title="formatInternalBankAmountTitle(projectFlows.project.outflowYuan)"
+              >
                 {{ formatInternalBankAmount(projectFlows.project.outflowYuan) }}
               </strong>
             </div>
@@ -734,7 +743,7 @@ onMounted(() => {
                 :status-label="row.businessKindLabel"
                 :amount="row.signedChangeYuan"
                 amount-label="进出池现金变动"
-                amount-tone="auto"
+                :amount-tone="row.flowCategory === 'inflow' ? 'inflow' : 'outflow'"
                 :facts="mobileFlowFacts(row)"
               >
                 <template
@@ -779,7 +788,8 @@ onMounted(() => {
             <template #signedChangeYuan="{ row }">
               <span
                 class="ib-mono ib-amount-strong"
-                :class="internalBankAmountClass(row.signedChangeYuan)"
+                :class="row.flowCategory === 'inflow' ? 'ib-amount--positive' : 'jg-money--outflow'"
+                :title="formatInternalBankAmountTitle(row.signedChangeYuan)"
               >
                 {{ formatInternalBankAmount(row.signedChangeYuan, { signed: true }) }}
               </span>
@@ -847,10 +857,14 @@ onMounted(() => {
             scroll-mode="natural"
             empty="暂无数据"
           >
+            <template #detailText="{ row }">
+              <span class="ib-pool-detail-text">{{ row.detailText }}</span>
+            </template>
             <template #amountYuan="{ row }">
               <span
                 class="ib-mono ib-amount-strong"
                 :class="internalBankAmountClass(row.amountYuan)"
+                :title="formatInternalBankAmountTitle(row.amountYuan)"
               >
                 {{ formatInternalBankAmount(row.amountYuan, { signed: row.signed }) }}
               </span>
@@ -900,7 +914,8 @@ onMounted(() => {
 }
 
 .ib-kpi-card__value {
-  font-family: var(--jg-font-family-mono);
+  font-family: var(--jg-font-family-sans);
+  font-variant-numeric: tabular-nums lining-nums;
   font-size: var(--jg-font-size-hero-amount);
   font-weight: var(--jg-font-weight-bold);
   line-height: var(--jg-line-height-tight);
@@ -952,8 +967,17 @@ onMounted(() => {
 }
 
 .ib-mono {
-  font-family: var(--jg-font-family-mono);
-  font-variant-numeric: tabular-nums;
+  font-family: var(--jg-font-family-sans);
+  font-variant-numeric: tabular-nums lining-nums;
+  white-space: nowrap;
+}
+
+.ib-pool-detail-text {
+  display: block;
+  white-space: normal;
+  overflow-wrap: break-word;
+  line-height: var(--jg-line-height-body);
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .ib-amount-strong {
@@ -961,7 +985,7 @@ onMounted(() => {
 }
 
 .ib-amount--positive {
-  color: var(--jg-color-success);
+  color: var(--jg-status-success-ink);
 }
 
 .ib-amount--negative {

@@ -92,13 +92,13 @@
     <div v-else-if="statement" class="jg-statement-canvas">
       <article class="jg-statement-sheet">
         <header class="jg-statement-sheet__head">
-          <h2 class="jg-statement-sheet__title">工 程 款 对 账 单</h2>
+          <h2 class="jg-statement-sheet__title">工程款对账单</h2>
           <div class="jg-statement-sheet__meta">
             <span class="jg-statement-mono">
               对账单编号：<strong>{{ statement.statementNo }}</strong>
             </span>
             <span class="jg-statement-num">
-              对账基准日：<strong>{{ statement.asOfDate }}</strong>
+              对账基准日：<strong><JgDateText :value="statement.asOfDate" /></strong>
             </span>
             <span>金额单位：<strong>人民币（元）</strong></span>
           </div>
@@ -231,6 +231,12 @@
                   {{ row.sequenceLabel }}
                 </span>
               </template>
+              <template #confirmedAt="{ row }">
+                <JgDateText
+                  v-if="!row.isTotal"
+                  :value="row.confirmedAt"
+                />
+              </template>
               <template #amountDeltaDisplay="{ row }">
                 <span class="jg-statement-num jg-statement-amount">{{ row.amountDeltaDisplay }}</span>
               </template>
@@ -254,6 +260,12 @@
                 <span :class="row.isTotal ? 'jg-statement-total-label' : 'jg-statement-num'">
                   {{ row.indexLabel }}
                 </span>
+              </template>
+              <template #effectiveDate="{ row }">
+                <JgDateText
+                  v-if="!row.isTotal"
+                  :value="row.effectiveDate"
+                />
               </template>
               <template #code="{ row }">
                 <span :class="row.isTotal ? 'jg-statement-total-label' : 'jg-statement-mono'">
@@ -291,7 +303,10 @@
                 </span>
               </template>
               <template #paidDate="{ row }">
-                <span class="jg-statement-mono">{{ row.paidDate }}</span>
+                <JgDateText
+                  v-if="!row.isTotal"
+                  :value="row.paidDate"
+                />
               </template>
               <template #amountDisplay="{ row }">
                 <span
@@ -326,7 +341,10 @@
                 </span>
               </template>
               <template #issueDate="{ row }">
-                <span class="jg-statement-mono">{{ row.issueDate }}</span>
+                <JgDateText
+                  v-if="!row.isTotal"
+                  :value="row.issueDate"
+                />
               </template>
               <template #invoiceNumber="{ row }">
                 <span class="jg-statement-mono">{{ row.invoiceNumber }}</span>
@@ -371,7 +389,18 @@
                 </div>
                 <div class="jg-statement-seal-footer">
                   <span>（加盖公章或财务专用章）</span>
-                  <span>日期：____年__月__日</span>
+                  <span class="jg-statement-seal-date">
+                    日期：<span
+                      class="jg-statement-seal-date__blank jg-statement-seal-date__blank--year"
+                      aria-hidden="true"
+                    />年<span
+                      class="jg-statement-seal-date__blank"
+                      aria-hidden="true"
+                    />月<span
+                      class="jg-statement-seal-date__blank"
+                      aria-hidden="true"
+                    />日
+                  </span>
                 </div>
               </div>
             </div>
@@ -396,7 +425,18 @@
                 </div>
                 <div class="jg-statement-seal-footer">
                   <span>（加盖公章或财务专用章）</span>
-                  <span>日期：____年__月__日</span>
+                  <span class="jg-statement-seal-date">
+                    日期：<span
+                      class="jg-statement-seal-date__blank jg-statement-seal-date__blank--year"
+                      aria-hidden="true"
+                    />年<span
+                      class="jg-statement-seal-date__blank"
+                      aria-hidden="true"
+                    />月<span
+                      class="jg-statement-seal-date__blank"
+                      aria-hidden="true"
+                    />日
+                  </span>
                 </div>
               </div>
             </div>
@@ -415,6 +455,7 @@ import {
   type CounterpartyStatementReadModel
 } from "../../../api/counterparty-statement.api";
 import { formatUnknownApiError } from "../../../api/error-message";
+import JgDateText from "../../../components/JgDateText.vue";
 
 const props = defineProps<{
   visible: boolean;
@@ -573,7 +614,7 @@ const supplementalTableRows = computed(() => {
       rowKey: `sup-${item.sequenceNo}`,
       sequenceLabel: `补协 #${item.sequenceNo}`,
       summary: item.summary,
-      confirmedAt: item.confirmedAt ?? "—",
+      confirmedAt: item.confirmedAt ?? null,
       amountDeltaDisplay: item.amountDeltaDisplay,
       isTotal: false
     })),
@@ -597,7 +638,7 @@ const settlementTableRows = computed(() => {
       indexLabel: String(idx + 1),
       code: item.code,
       periodLabel: item.periodLabel,
-      effectiveDate: item.effectiveDate ?? "—",
+      effectiveDate: item.effectiveDate ?? null,
       amountDisplay: item.amountDisplay,
       retentionWithheldDisplay: item.retentionWithheldDisplay ?? "0.00",
       payableAmountDisplay: item.payableAmountDisplay ?? item.amountDisplay,
@@ -816,11 +857,12 @@ watch(
   margin: 0;
   display: inline-block;
   padding: 0 var(--jg-space-lg) var(--jg-space-xs);
-  font-family: "Songti SC", "STSong", "SimSun", serif;
+  font-family: "Songti SC", "STSong", "Noto Serif CJK SC", "Source Han Serif SC", "SimSun", serif;
   font-size: var(--jg-font-size-hero-amount);
   font-weight: var(--jg-font-weight-bold);
   color: var(--jg-color-text-primary);
-  letter-spacing: 5px;
+  letter-spacing: 0.35em;
+  text-indent: 0.35em;
   border-bottom: 3px double var(--jg-color-text-primary);
   line-height: var(--jg-line-height-tight);
 }
@@ -898,7 +940,7 @@ watch(
   font-size: var(--jg-font-size-body);
   font-weight: var(--jg-font-weight-medium);
   color: var(--jg-color-text-primary);
-  word-break: break-word;
+  overflow-wrap: break-word;
 }
 
 .jg-statement-section {
@@ -1056,11 +1098,11 @@ watch(
 
 .jg-statement-mono {
   font-family: var(--jg-font-family-mono);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .jg-statement-num {
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .jg-statement-amount {
@@ -1182,11 +1224,29 @@ watch(
 
 .jg-statement-seal-footer {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: baseline;
-  gap: var(--jg-space-sm);
+  gap: var(--jg-space-xs) var(--jg-space-sm);
   font-size: var(--jg-font-size-meta);
   color: var(--jg-color-text-secondary);
+}
+
+.jg-statement-seal-date {
+  display: inline-flex;
+  align-items: baseline;
+  white-space: nowrap;
+}
+
+.jg-statement-seal-date__blank {
+  display: inline-block;
+  width: 2em;
+  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border-strong);
+  margin-inline: 0.15em;
+}
+
+.jg-statement-seal-date__blank--year {
+  width: 3.2em;
 }
 
 @media (max-width: 767px) {
@@ -1229,6 +1289,16 @@ watch(
     border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
     justify-content: flex-start;
     text-align: left;
+  }
+
+  .jg-statement-summary-cell dd {
+    align-items: flex-start;
+  }
+
+  .jg-statement-conclusion__value {
+    justify-content: flex-start;
+    text-align: left;
+    flex-wrap: wrap;
   }
 
   .jg-statement-seal-box + .jg-statement-seal-box {

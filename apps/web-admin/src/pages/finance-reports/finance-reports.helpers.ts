@@ -6,6 +6,11 @@ import type {
   InterCompanyNetPairRow,
   ProjectsOverviewModeFilter
 } from "../../api/finance-reports.api";
+import {
+  formatCentsDisplay,
+  formatYuanDisplay,
+  sumDecimalYuanTexts
+} from "../../lib/money";
 
 export type FinanceReportTabKey = "counterparties" | "projects" | "companies" | "overhead";
 
@@ -91,68 +96,165 @@ export function buildOverheadYearOptions(baseYear = new Date().getFullYear()): A
   return years;
 }
 
-export function parseReportAmountNumber(raw: string | null | undefined): number | null {
+const VISUAL_MINUS = "\u2212";
+const REPORT_DECIMAL_PATTERN = /^([+-]?)(\d+)(?:\.(\d+))?$/u;
+
+interface ParsedReportDecimal {
+  negative: boolean;
+  isZero: boolean;
+  normalized: string;
+  whole: string;
+  fraction: string;
+  hasSubCentPrecision: boolean;
+}
+
+function parseReportDecimal(raw: string | null | undefined): ParsedReportDecimal | null {
   if (raw === null || raw === undefined) return null;
-  const cleaned = raw.trim().replace(/[¥￥,\s]/gu, "");
+  const cleaned = raw
+    .trim()
+    .replace(/\u2212/gu, "-")
+    .replace(/[,，\s]/gu, "")
+    .replace(/^([+-]?)[¥￥]/u, "$1");
   if (!cleaned) return null;
-  const numeric = Number(cleaned);
+  const match = REPORT_DECIMAL_PATTERN.exec(cleaned);
+  if (!match) return null;
+  const [, rawSign, rawWhole, rawFraction = ""] = match;
+  const whole = rawWhole.replace(/^0+(?=\d)/u, "");
+  const isZero = whole === "0" && /^0*$/u.test(rawFraction);
+  const negative = rawSign === "-" && !isZero;
+  const normalized = `${negative ? "-" : ""}${whole}${rawFraction ? `.${rawFraction}` : ""}`;
+  const hasSubCentPrecision =
+    rawFraction.length > 2 && !/^0+$/u.test(rawFraction.slice(2));
+  return {
+    negative,
+    isZero,
+    normalized,
+    whole,
+    fraction: rawFraction,
+    hasSubCentPrecision
+  };
+}
+
+function toVisualMinus(text: string): string {
+  return text.startsWith("-") ? `${VISUAL_MINUS}${text.slice(1)}` : text;
+}
+
+export function hasReportAmountValue(raw: string | null | undefined): boolean {
+  return parseReportDecimal(raw) !== null;
+}
+
+export function parseReportAmountNumber(raw: string | null | undefined): number | null {
+  const parsed = parseReportDecimal(raw);
+  if (!parsed) return null;
+  const numeric = Number(parsed.normalized);
   return Number.isFinite(numeric) ? numeric : null;
 }
 
 export function formatReportYuan(
   raw: string | null | undefined,
-  options?: { signed?: boolean; emptyText?: string }
+  options?: { signed?: boolean; emptyText?: string; exact?: boolean }
 ): string {
   const emptyText = options?.emptyText ?? "—";
   if (raw === null || raw === undefined || raw.trim() === "") {
     return emptyText;
   }
-  const numeric = parseReportAmountNumber(raw);
-  if (numeric === null) {
+  const parsed = parseReportDecimal(raw);
+  if (!parsed) {
     return raw;
   }
-  const absFormatted = Math.abs(numeric).toLocaleString("zh-CN", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2
+  const exactAscii = formatYuanDisplay(parsed.normalized, {
+    mode: "summary",
+    emptyText
   });
-  if (numeric < 0) {
-    return `-¥${absFormatted}`;
+  if (!parsed.hasSubCentPrecision || options?.exact) {
+    const exactDisplay = toVisualMinus(exactAscii);
+    if (!parsed.isZero && !parsed.negative && options?.signed) {
+      return `+${exactDisplay}`;
+    }
+    return exactDisplay;
   }
-  if (numeric > 0 && options?.signed) {
-    return `+¥${absFormatted}`;
-  }
-  return `¥${absFormatted}`;
+  const unscaled = BigInt(`${parsed.whole}${parsed.fraction}`);
+  const divisor = 10n ** BigInt(parsed.fraction.length - 2);
+  const quotient = unscaled / divisor;
+  const remainder = unscaled % divisor;
+  const roundedAbsCents = remainder * 2n >= divisor ? quotient + 1n : quotient;
+  const signedRoundedCents =
+    roundedAbsCents === 0n ? 0n : parsed.negative ? -roundedAbsCents : roundedAbsCents;
+  const roundedDisplay = toVisualMinus(formatCentsDisplay(signedRoundedCents, { emptyText }));
+  const signPrefix = signedRoundedCents > 0n && options?.signed ? "+" : "";
+  return `≈${signPrefix}${roundedDisplay}`;
+}
+
+export function formatReportYuanTitle(raw: string | null | undefined): string | undefined {
+  const parsed = parseReportDecimal(raw);
+  if (!parsed || !parsed.hasSubCentPrecision) return undefined;
+  return `精确金额：${formatReportYuan(raw, { exact: true })}`;
 }
 
 export function reportAmountToneClass(
   raw: string | null | undefined,
   options?: { invert?: boolean }
 ): "fr-amount--positive" | "fr-amount--negative" | "fr-amount--neutral" {
-  const numeric = parseReportAmountNumber(raw);
-  if (numeric === null || numeric === 0) {
+  const parsed = parseReportDecimal(raw);
+  if (!parsed || parsed.isZero) {
     return "fr-amount--neutral";
   }
-  const positive = options?.invert ? numeric < 0 : numeric > 0;
+  const positive = options?.invert ? parsed.negative : !parsed.negative;
   return positive ? "fr-amount--positive" : "fr-amount--negative";
+}
+
+/**
+ * 应付/待付余额视觉降噪口径：
+ * - 正常正数应付回归主墨黑（`jg-money--outflow`），避免满屏刺眼红；
+ * - 仅负余额（超付/多付异常）标红预警（`fr-amount--negative`）。
+ */
+export function reportPayableToneClass(
+  raw: string | null | undefined
+): "fr-amount--negative" | "jg-money--outflow" | "fr-amount--neutral" {
+  const parsed = parseReportDecimal(raw);
+  if (!parsed || parsed.isZero) {
+    return "fr-amount--neutral";
+  }
+  return parsed.negative ? "fr-amount--negative" : "jg-money--outflow";
+}
+
+/**
+ * 常规费用/净费用视觉降噪口径：
+ * - 常规日常费用支出回归主墨黑（`jg-money--outflow`）；
+ * - 负值（营业外收入大于费用形成净收益）标绿（`fr-amount--positive`）；零值淡灰。
+ */
+export function reportExpenseToneClass(
+  raw: string | null | undefined
+): "fr-amount--positive" | "jg-money--outflow" | "fr-amount--muted" {
+  const parsed = parseReportDecimal(raw);
+  if (!parsed || parsed.isZero) {
+    return "fr-amount--muted";
+  }
+  return parsed.negative ? "fr-amount--positive" : "jg-money--outflow";
 }
 
 export function internalBankPositionTag(raw: string | null | undefined): {
   label: string;
   theme: "success" | "danger" | "default";
 } {
-  const numeric = parseReportAmountNumber(raw);
-  if (numeric === null || numeric === 0) {
+  const parsed = parseReportDecimal(raw);
+  if (!parsed || parsed.isZero) {
     return { label: "资金持平", theme: "default" };
   }
-  if (numeric > 0) {
+  if (!parsed.negative) {
     return { label: "存池结余", theme: "success" };
   }
   return { label: "占用资金池", theme: "danger" };
 }
 
 export function isNonZeroYuan(raw: string | null | undefined): boolean {
-  const numeric = parseReportAmountNumber(raw);
-  return numeric !== null && Math.abs(numeric) >= 0.005;
+  const parsed = parseReportDecimal(raw);
+  return parsed !== null && !parsed.isZero;
+}
+
+export function isNegativeYuan(raw: string | null | undefined): boolean {
+  const parsed = parseReportDecimal(raw);
+  return Boolean(parsed?.negative);
 }
 
 export interface CompanyMatrixGridRow {
@@ -252,33 +354,23 @@ export function buildReportDrilldownQuery(
 }
 
 export function sumReportYuanStrings(values: ReadonlyArray<string | null | undefined>): string {
-  const parsed: Array<{ negative: boolean; whole: string; frac: string }> = [];
-  let maxScale = 2;
+  const normalizedValues: string[] = [];
   for (const raw of values) {
-    if (!raw) continue;
-    const cleaned = raw.trim().replace(/[¥￥,\s]/gu, "");
-    const match = /^([+-]?)(\d+)(?:\.(\d+))?$/u.exec(cleaned);
-    if (!match) continue;
-    const [, sign, whole, frac = ""] = match;
-    parsed.push({ negative: sign === "-", whole, frac });
-    if (frac.length > maxScale) {
-      maxScale = frac.length;
+    const parsed = parseReportDecimal(raw);
+    if (parsed) {
+      normalizedValues.push(parsed.normalized);
     }
   }
-  let totalScaled = 0n;
-  for (const item of parsed) {
-    const scaleFactor = 10n ** BigInt(maxScale);
-    const fracScaled = BigInt((item.frac || "").padEnd(maxScale, "0"));
-    const magnitude = BigInt(item.whole) * scaleFactor + fracScaled;
-    totalScaled += item.negative ? -magnitude : magnitude;
+  const sum = sumDecimalYuanTexts(normalizedValues);
+  if (sum === null) {
+    return "0.00";
   }
-  const negative = totalScaled < 0n;
-  const absDigits = (negative ? -totalScaled : totalScaled).toString().padStart(maxScale + 1, "0");
-  const whole = absDigits.slice(0, -maxScale);
-  const fracRaw = absDigits.slice(-maxScale);
-  const fracTrimmed = fracRaw.replace(/0+$/u, "");
-  const frac = fracTrimmed.length >= 2 ? fracTrimmed : fracRaw.slice(0, 2).padEnd(2, "0");
-  return `${negative ? "-" : ""}${whole}.${frac}`;
+  const dotIdx = sum.indexOf(".");
+  if (dotIdx < 0) {
+    return `${sum}.00`;
+  }
+  const fracLen = sum.length - dotIdx - 1;
+  return fracLen < 2 ? `${sum}${"0".repeat(2 - fracLen)}` : sum;
 }
 
 export interface VerifiedBalanceAggregate {
@@ -296,7 +388,7 @@ export function summarizeRegisteredBalances(
   const verified: string[] = [];
   let pendingCount = 0;
   for (const raw of values) {
-    if (parseReportAmountNumber(raw) === null) {
+    if (!hasReportAmountValue(raw)) {
       pendingCount += 1;
     } else {
       verified.push(raw as string);

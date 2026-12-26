@@ -2,31 +2,101 @@ import type {
   InternalBankLedgerResponse,
   InternalBankPositionStatus
 } from "../../api/internal-bank.api";
+import { formatCentsDisplay, formatYuanDisplay } from "../../lib/money";
+
+const VISUAL_MINUS = "\u2212";
+const INTERNAL_BANK_DECIMAL_PATTERN = /^([+-]?)(\d+)(?:\.(\d+))?$/u;
+
+interface ParsedInternalBankDecimal {
+  negative: boolean;
+  isZero: boolean;
+  normalized: string;
+  whole: string;
+  fraction: string;
+  hasSubCentPrecision: boolean;
+}
+
+function parseInternalBankDecimal(
+  raw: string | null | undefined
+): ParsedInternalBankDecimal | null {
+  if (raw === null || raw === undefined) return null;
+  const cleaned = raw
+    .trim()
+    .replace(/\u2212/gu, "-")
+    .replace(/[,，\s]/gu, "")
+    .replace(/^([+-]?)[¥￥]/u, "$1");
+  if (!cleaned) return null;
+  const match = INTERNAL_BANK_DECIMAL_PATTERN.exec(cleaned);
+  if (!match) return null;
+  const [, rawSign, rawWhole, rawFraction = ""] = match;
+  const whole = rawWhole.replace(/^0+(?=\d)/u, "");
+  const isZero = whole === "0" && /^0*$/u.test(rawFraction);
+  const negative = rawSign === "-" && !isZero;
+  const normalized = `${negative ? "-" : ""}${whole}${rawFraction ? `.${rawFraction}` : ""}`;
+  const hasSubCentPrecision =
+    rawFraction.length > 2 && !/^0+$/u.test(rawFraction.slice(2));
+  return {
+    negative,
+    isZero,
+    normalized,
+    whole,
+    fraction: rawFraction,
+    hasSubCentPrecision
+  };
+}
+
+function toVisualMinus(text: string): string {
+  return text.startsWith("-") ? `${VISUAL_MINUS}${text.slice(1)}` : text;
+}
 
 export function formatInternalBankAmount(
   raw: string | null | undefined,
-  options?: { signed?: boolean; emptyText?: string }
+  options?: { signed?: boolean; emptyText?: string; exact?: boolean }
 ): string {
   const emptyText = options?.emptyText ?? "—";
   if (raw === null || raw === undefined || raw.trim() === "") {
     return emptyText;
   }
-  const cleaned = raw.trim().replace(/[¥￥,\s]/gu, "");
-  const numeric = Number(cleaned);
-  if (!Number.isFinite(numeric)) {
+  const parsed = parseInternalBankDecimal(raw);
+  if (!parsed) {
     return raw;
   }
-  const absFormatted = Math.abs(numeric).toLocaleString("zh-CN", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2
+  const exactAscii = formatYuanDisplay(parsed.normalized, {
+    mode: "summary",
+    emptyText
   });
-  if (numeric < 0) {
-    return `-¥${absFormatted}`;
+  if (!parsed.hasSubCentPrecision || options?.exact) {
+    const exactDisplay = toVisualMinus(exactAscii);
+    if (!parsed.isZero && !parsed.negative && options?.signed) {
+      return `+${exactDisplay}`;
+    }
+    return exactDisplay;
   }
-  if (numeric > 0 && options?.signed) {
-    return `+¥${absFormatted}`;
-  }
-  return `¥${absFormatted}`;
+  const unscaled = BigInt(`${parsed.whole}${parsed.fraction}`);
+  const divisor = 10n ** BigInt(parsed.fraction.length - 2);
+  const quotient = unscaled / divisor;
+  const remainder = unscaled % divisor;
+  const roundedAbsCents = remainder * 2n >= divisor ? quotient + 1n : quotient;
+  const signedRoundedCents =
+    roundedAbsCents === 0n ? 0n : parsed.negative ? -roundedAbsCents : roundedAbsCents;
+  const roundedDisplay = toVisualMinus(formatCentsDisplay(signedRoundedCents, { emptyText }));
+  const signPrefix = signedRoundedCents > 0n && options?.signed ? "+" : "";
+  return `≈${signPrefix}${roundedDisplay}`;
+}
+
+export function formatInternalBankAmountTitle(
+  raw: string | null | undefined
+): string | undefined {
+  const parsed = parseInternalBankDecimal(raw);
+  if (!parsed || !parsed.hasSubCentPrecision) return undefined;
+  return `精确金额：${formatInternalBankAmount(raw, { exact: true })}`;
+}
+
+export function formatInternalBankStatusLabel(
+  label: string | null | undefined
+): string {
+  if (!label) return "—";
+  return label.replace(/（-）/gu, `（${VISUAL_MINUS}）`);
 }
 
 export function internalBankStatusTagTheme(
@@ -40,10 +110,9 @@ export function internalBankStatusTagTheme(
 export function internalBankAmountClass(
   raw: string | null | undefined
 ): "ib-amount--positive" | "ib-amount--negative" | "ib-amount--neutral" {
-  if (!raw) return "ib-amount--neutral";
-  const numeric = Number(raw.trim().replace(/[¥￥,\s]/gu, ""));
-  if (!Number.isFinite(numeric) || numeric === 0) return "ib-amount--neutral";
-  return numeric > 0 ? "ib-amount--positive" : "ib-amount--negative";
+  const parsed = parseInternalBankDecimal(raw);
+  if (!parsed || parsed.isZero) return "ib-amount--neutral";
+  return parsed.negative ? "ib-amount--negative" : "ib-amount--positive";
 }
 
 export interface PoolComponentBreakdownRow {

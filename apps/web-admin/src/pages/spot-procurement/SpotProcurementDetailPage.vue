@@ -552,10 +552,10 @@ function closeDraftLifecycleDialog() {
 const materialFields = computed(() => [
   { colKey: "specification", title: "型号", width: 160 },
   { colKey: "unit", title: "单位", width: 90 },
-  { colKey: "quantity", title: "数量", width: 120 },
+  { colKey: "quantity", title: "数量", width: 120, align: "right" as const },
   ...(detail.value?.currentVersion.requestProtocolVersion === 2 ? [
-    { colKey: "estimatedUnitPrice", title: "预计单价（元）", width: 140 },
-    { colKey: "estimatedAmount", title: "预计金额（元）", width: 140 }
+    { colKey: "estimatedUnitPrice", title: "预计单价（元）", width: 140, align: "right" as const },
+    { colKey: "estimatedAmount", title: "预计金额（元）", width: 140, align: "right" as const }
   ] as const : []),
   { colKey: "note", title: "备注", width: 180 }
 ] as const);

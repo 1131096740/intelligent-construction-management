@@ -235,7 +235,7 @@ const companyTransferColumns = [
   { colKey: "code", title: "单号与状态", minWidth: 190 },
   { colKey: "companies", title: "出款公司 → 收款公司", minWidth: 230 },
   { colKey: "amountYuan", title: "单据金额", width: 136, align: "right" as const },
-  { colKey: "progress", title: "已收净额 / 在途 / 剩余未还", minWidth: 210 },
+  { colKey: "progress", title: "已收净额 / 在途 / 剩余未还", minWidth: 210, align: "right" as const },
   { colKey: "currentHandler", title: LEDGER_PENDING_HANDLER_COLUMN_TITLE, minWidth: 160 },
   { colKey: "reason", title: "调剂事由", minWidth: 180 },
   { colKey: "actions", title: "操作", width: 120, fixed: "right" as const }
@@ -1659,8 +1659,8 @@ onMounted(() => {
               </template>
 
               <template #progress="{ row }">
-                <div class="loan-ledger__cell-stack">
-                  <span class="loan-ledger__sub">
+                <div class="loan-ledger__cell-stack loan-ledger__cell-stack--right">
+                  <span class="loan-ledger__sub jg-money">
                     实收净额 {{ formatLoanLedgerYuan(row.netReceivedYuan) }}
                     <template v-if="isPositiveYuan(row.inTransitYuan)">
                       · 在途 {{ formatLoanLedgerYuan(row.inTransitYuan) }}
@@ -1668,7 +1668,7 @@ onMounted(() => {
                   </span>
                   <span
                     v-if="row.kind === 'loan' && row.remainingLoanYuan !== null"
-                    class="loan-ledger__sub"
+                    class="loan-ledger__sub jg-money"
                   >
                     已还 {{ formatLoanLedgerYuan(row.repaidAgainstLoanYuan) }} · 剩余未还 {{ formatLoanLedgerYuan(row.remainingLoanYuan) }}
                   </span>

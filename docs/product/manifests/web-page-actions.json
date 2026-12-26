@@ -12,11 +12,11 @@
     "registeredActionCount": 738,
     "pageActionCount": 106,
     "backgroundActionCount": 632,
-    "reachableVueFileCount": 328,
+    "reachableVueFileCount": 329,
     "routeRootCount": 131,
     "totalVueFileCount": 337,
     "parsedVueFileCount": 337,
-    "reachableProductionModuleCount": 603,
+    "reachableProductionModuleCount": 604,
     "templateEventDirectiveCount": 3130,
     "propCallbackDirectiveCount": 1,
     "coveredProductionMutationConsumerCount": 732,
@@ -27,7 +27,7 @@
   },
   "evidence": {
     "totalProductionModuleCount": 625,
-    "reachableProductionModuleCount": 603,
+    "reachableProductionModuleCount": 604,
     "totalVueFileCount": 337,
     "parsedVueFileCount": 337
   },

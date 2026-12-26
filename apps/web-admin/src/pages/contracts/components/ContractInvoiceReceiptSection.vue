@@ -172,7 +172,7 @@
               </span>
             </template>
             <template #taxInfo="{ row }">
-              <span>{{ formatTaxInfo(row) }}</span>
+              <span class="jg-money">{{ formatTaxInfo(row) }}</span>
             </template>
             <template #status="{ row }">
               <t-tag
@@ -804,7 +804,7 @@ const receiptColumns = [
   { colKey: "invoiceType", title: "票种", width: 120 },
   { colKey: "invoiceNumber", title: "发票号码", width: 150 },
   { colKey: "amountCents", title: "含税金额", width: 130, align: "right" as const },
-  { colKey: "taxInfo", title: "税率 / 税额", width: 130 },
+  { colKey: "taxInfo", title: "税率 / 税额", width: 130, align: "right" as const },
   { colKey: "status", title: "状态", width: 100 },
   { colKey: "note", title: "备注与附件", minWidth: 180 },
   { colKey: "createdByName", title: "登记人", width: 92 },
