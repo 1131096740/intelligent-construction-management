@@ -14,10 +14,12 @@ import {
   contractSettlementBlockMessage,
   detailEvidenceKinds,
   contractOverviewBaseInfo,
+  formatContractDetailYuan,
   matchesContractIdentity,
   normalizeAndFilterContractChainLinks,
   resolveContractHeaderNextStep,
   richContractTypeLabels,
+  simpleContractSummary,
   type DetailMetaItem
 } from "./contract-detail.config";
 
@@ -344,5 +346,57 @@ describe("contract detail page configuration", () => {
     expect(listPage).toContain("resolveContractRowRelationshipLabel");
     expect(listPage).toContain('return "待确认分类";');
     expect(listPage).not.toContain('return "表内（我方签约）";');
+  });
+
+  it("formats contract amounts via pure string/BigInt money helpers and delegates 4-decimal uppercase to rmb-uppercase", () => {
+    expect(formatContractDetailYuan(1200000)).toBe("¥1,200,000.00");
+    expect(formatContractDetailYuan(12500.005)).toBe("¥12,500.0050");
+    expect(formatContractDetailYuan(-1250.5)).toBe("-¥1,250.50");
+    expect(formatContractDetailYuan("90071992547409.9345")).toBe("¥90,071,992,547,409.9345");
+
+    const summary = simpleContractSummary(
+      {
+        contractTypeKey: "material_purchase",
+        contractRelationship: "in_ledger",
+        contractName: "钢材采购合同",
+        contractNo: "HT-2026-088",
+        amountNature: "fixed",
+        amountYuan: 10050.06,
+        advanceLimitYuan: null,
+        taxRatePercent: "13",
+        invoiceType: "增值税专用发票",
+        pricingMode: "tax_inclusive",
+        signDate: "2026-06-01",
+        startDate: "2026-06-02",
+        endDate: "2026-12-31",
+        deliveryLocation: "昆明工地",
+        qualityRequirement: "国标一等品",
+        settlementMethod: "按实结算",
+        paymentTermsText: "货到验收付款",
+        extraClausesText: "",
+        partyA: { name: "甲方公司" },
+        partyB: { name: "乙方公司" }
+      } as never,
+      [
+        { label: "合同金额", value: "¥12500.0050" },
+        { label: "原版本合同金额", value: "¥10050.0600" }
+      ]
+    );
+    expect(summary.terms.find((item) => item.label === "合同金额")?.value).toBe("¥12,500.0050");
+    expect(summary.terms.find((item) => item.label === "原合同金额")?.value).toBe("¥10,050.0600");
+    expect(summary.terms.find((item) => item.label === "金额大写")?.value).toBe("人民币壹万贰仟伍佰元零伍厘");
+
+    const configSource = readFileSync(new URL("./contract-detail.config.ts", import.meta.url), "utf8");
+    expect(configSource).not.toContain("Intl.NumberFormat");
+    expect(configSource).not.toContain("uppercaseFromYuan4Units");
+    expect(configSource).toContain("formatRmbUppercaseFromTenThousandths");
+
+    const overviewSource = readFileSync(
+      new URL("./components/ContractDetailOverviewSection.vue", import.meta.url),
+      "utf8"
+    );
+    expect(overviewSource).toContain("jg-readable-prose");
+    expect(overviewSource).toContain("alignedBillColumns");
+    expect(overviewSource).toContain('column.source.type === "number" ? ("right" as const) : ("left" as const)');
   });
 });

@@ -5,6 +5,7 @@ import {
   centsTextToInputYuanText,
   centsTextToYuanText,
   formatCentsDisplay,
+  formatPercentFromBps,
   formatYuanDisplay,
   signedYuanTextToCentsText,
   yuanTextToCentsText
@@ -213,5 +214,35 @@ describe("formatYuanDisplay", () => {
     expect(formatYuanDisplay("40.0000", { mode: "exact" })).toBe("¥40.0000");
     expect(formatYuanDisplay("40", { mode: "fixed4" })).toBe("¥40.0000");
     expect(formatYuanDisplay(null, { emptyText: "余额待核对" })).toBe("余额待核对");
+  });
+});
+
+describe("formatPercentFromBps", () => {
+  it("omits meaningless .00 for integer percentages while formatting fractional bps cleanly", () => {
+    expect(formatPercentFromBps(0)).toBe("0%");
+    expect(formatPercentFromBps(-0)).toBe("0%");
+    expect(formatPercentFromBps(900)).toBe("9%");
+    expect(formatPercentFromBps(1300)).toBe("13%");
+    expect(formatPercentFromBps(10000)).toBe("100%");
+    expect(formatPercentFromBps("1300")).toBe("13%");
+    expect(formatPercentFromBps(1300n)).toBe("13%");
+    expect(formatPercentFromBps(-300)).toBe("-3%");
+
+    expect(formatPercentFromBps(1350)).toBe("13.50%");
+    expect(formatPercentFromBps(1305)).toBe("13.05%");
+    expect(formatPercentFromBps(1325)).toBe("13.25%");
+    expect(formatPercentFromBps(-50)).toBe("-0.50%");
+    expect(formatPercentFromBps(1350, { fractionMode: "trim" })).toBe("13.5%");
+    expect(formatPercentFromBps(1325, { fractionMode: "trim" })).toBe("13.25%");
+    expect(formatPercentFromBps(1300, { fractionMode: "trim" })).toBe("13%");
+  });
+
+  it("returns emptyText for null, undefined, blank, non-integer, or malformed inputs", () => {
+    expect(formatPercentFromBps(null)).toBe("—");
+    expect(formatPercentFromBps(undefined, { emptyText: "未填" })).toBe("未填");
+    expect(formatPercentFromBps("")).toBe("—");
+    expect(formatPercentFromBps("abc")).toBe("—");
+    expect(formatPercentFromBps(13.5)).toBe("—");
+    expect(formatPercentFromBps(Number.NaN)).toBe("—");
   });
 });

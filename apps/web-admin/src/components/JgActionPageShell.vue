@@ -89,7 +89,7 @@ function handleBack() {
           </h1>
           <p
             v-if="subtitle"
-            class="jg-action-page__subtitle"
+            class="jg-action-page__subtitle jg-readable-prose"
           >
             {{ subtitle }}
           </p>
@@ -185,10 +185,11 @@ function handleBack() {
 }
 
 .jg-action-page__subtitle {
+  max-inline-size: var(--jg-layout-readable-line);
   margin: 0;
   color: var(--jg-color-text-tertiary);
   font-size: var(--jg-font-size-body);
-  line-height: var(--jg-line-height-body);
+  line-height: var(--jg-line-height-relaxed);
 }
 
 .jg-action-page__header-actions {

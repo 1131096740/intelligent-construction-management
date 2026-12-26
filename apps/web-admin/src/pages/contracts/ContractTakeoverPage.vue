@@ -130,7 +130,7 @@
               <span
                 v-else
                 class="amount-num"
-              >¥ {{ formatMoney(row.amountYuan) }}</span>
+              >{{ formatCurrency(row.amountYuan) }}</span>
             </template>
             <template #opening="{ row }">
               <span class="amount-num">已结 {{ formatMoney(row.historicalSettledYuan) }} / {{ row.contractRelationship === "upward" ? "已收" : "已付" }} {{ formatMoney(row.historicalPaidYuan) }}</span>
@@ -257,7 +257,7 @@
               </div>
             </div>
             <strong class="takeover-mobile-card__amount amount-num">
-              {{ row.amountNature === 'uncapped' || row.amountYuan === null ? '无固定总价' : `¥ ${formatMoney(row.amountYuan)}` }}
+              {{ row.amountNature === 'uncapped' || row.amountYuan === null ? '无固定总价' : formatCurrency(row.amountYuan) }}
             </strong>
             <div class="takeover-mobile-card__chips">
               <t-tag
@@ -546,13 +546,13 @@
         v-else-if="snapshot?.takeover.takeoverStatus === 'pending_finance_review'"
         theme="info"
         :message="canFinanceReview
-          ? `出纳${snapshot.takeover.cashierFilledByName ? `（${snapshot.takeover.cashierFilledByName}）` : ''}已于 ${snapshot.takeover.cashierFilledAt ? dateFormat.format(new Date(snapshot.takeover.cashierFilledAt)) : '—'} 填报期初${isUpwardContract ? '已收' : '已付'} ¥${formatMoney(historicalPaidYuan)}${snapshot.takeover.cashierNote ? `（备注：${snapshot.takeover.cashierNote}）` : ''}。请只读核对合同金额、历史已结与期初${isUpwardContract ? '已收' : '已付'}，无误后转合同部主管复核；如有误可退回出纳或退回合同员。`
-          : `出纳${snapshot.takeover.cashierFilledByName ? `（${snapshot.takeover.cashierFilledByName}）` : ''}已填报期初${isUpwardContract ? '已收' : '已付'} ¥${formatMoney(historicalPaidYuan)}，当前等待财务主管复核。`"
+          ? `出纳${snapshot.takeover.cashierFilledByName ? `（${snapshot.takeover.cashierFilledByName}）` : ''}已于 ${snapshot.takeover.cashierFilledAt ? dateFormat.format(new Date(snapshot.takeover.cashierFilledAt)) : '—'} 填报期初${isUpwardContract ? '已收' : '已付'} ${formatCurrency(historicalPaidYuan)}${snapshot.takeover.cashierNote ? `（备注：${snapshot.takeover.cashierNote}）` : ''}。请只读核对合同金额、历史已结与期初${isUpwardContract ? '已收' : '已付'}，无误后转合同部主管复核；如有误可退回出纳或退回合同员。`
+          : `出纳${snapshot.takeover.cashierFilledByName ? `（${snapshot.takeover.cashierFilledByName}）` : ''}已填报期初${isUpwardContract ? '已收' : '已付'} ${formatCurrency(historicalPaidYuan)}，当前等待财务主管复核。`"
       />
       <t-alert
         v-else-if="snapshot?.takeover.takeoverStatus === 'pending_review' && (snapshot.takeover.financeReviewedByName || snapshot.takeover.financeConfirmedByName)"
         theme="success"
-        :message="`出纳（${snapshot.takeover.cashierFilledByName || '出纳'}）已填报、财务主管（${snapshot.takeover.financeReviewedByName || snapshot.takeover.financeConfirmedByName}）已于 ${(snapshot.takeover.financeReviewedAt || snapshot.takeover.financeConfirmedAt) ? dateFormat.format(new Date((snapshot.takeover.financeReviewedAt || snapshot.takeover.financeConfirmedAt)!)) : ''} 复核确认期初金额（历史已结 ¥${formatMoney(historicalSettledYuan)} / ${isUpwardContract ? '历史已收' : '历史已付'} ¥${formatMoney(historicalPaidYuan)}），请合同部主管复核后归档生效。`"
+        :message="`出纳（${snapshot.takeover.cashierFilledByName || '出纳'}）已填报、财务主管（${snapshot.takeover.financeReviewedByName || snapshot.takeover.financeConfirmedByName}）已于 ${(snapshot.takeover.financeReviewedAt || snapshot.takeover.financeConfirmedAt) ? dateFormat.format(new Date((snapshot.takeover.financeReviewedAt || snapshot.takeover.financeConfirmedAt)!)) : ''} 复核确认期初金额（历史已结 ${formatCurrency(historicalSettledYuan)} / ${isUpwardContract ? '历史已收' : '历史已付'} ${formatCurrency(historicalPaidYuan)}），请合同部主管复核后归档生效。`"
       />
       <t-alert
         v-if="isUpwardContract"
@@ -652,7 +652,7 @@
                 <div class="opening-locked-box">
                   <span class="opening-locked-box__label">{{ isUpwardContract ? "接管前历史已收金额（元，施工企业已付我方）" : "接管前历史已付金额（元）" }}</span>
                   <strong class="opening-locked-box__value">
-                    {{ snapshot?.takeover.cashierFilledAt ? `¥ ${formatMoney(historicalPaidYuan)}（出纳 ${snapshot.takeover.cashierFilledByName || ""} 已填报）` : "提交后由出纳填写" }}
+                    {{ snapshot?.takeover.cashierFilledAt ? `${formatCurrency(historicalPaidYuan)}（出纳 ${snapshot.takeover.cashierFilledByName || ""} 已填报）` : "提交后由出纳填写" }}
                   </strong>
                   <small class="opening-locked-box__hint">合同员不可代填实付/实收金额，推送后由出纳核对流水填写，再经财务主管复核。</small>
                 </div>
@@ -733,13 +733,13 @@
             <div>
               <dt>合同金额（合同员已锁定）</dt>
               <dd class="amount-num">
-                {{ form.amountNature === 'uncapped' ? '无固定总价' : `¥ ${formatMoney(form.amountYuan ?? 0)}` }}
+                {{ form.amountNature === 'uncapped' ? '无固定总价' : formatCurrency(form.amountYuan ?? 0) }}
               </dd>
             </div>
             <div>
               <dt>接管前历史已结算金额（合同员已锁定）</dt>
               <dd class="amount-num">
-                {{ isDirectPaymentContractType ? "不适用（0.00）" : `¥ ${formatMoney(historicalSettledYuan)}` }}
+                {{ isDirectPaymentContractType ? "不适用（0.00）" : formatCurrency(historicalSettledYuan) }}
               </dd>
             </div>
           </dl>
@@ -781,19 +781,19 @@
             <div>
               <dt>合同总金额（含税）</dt>
               <dd class="amount-num">
-                {{ form.amountNature === 'uncapped' ? '无固定总价' : `¥ ${formatMoney(form.amountYuan ?? 0)}` }}
+                {{ form.amountNature === 'uncapped' ? '无固定总价' : formatCurrency(form.amountYuan ?? 0) }}
               </dd>
             </div>
             <div>
               <dt>接管前历史已结算金额</dt>
               <dd class="amount-num">
-                {{ isDirectPaymentContractType ? "不适用（0.00）" : `¥ ${formatMoney(historicalSettledYuan)}` }}
+                {{ isDirectPaymentContractType ? "不适用（0.00）" : formatCurrency(historicalSettledYuan) }}
               </dd>
             </div>
             <div>
               <dt>{{ isUpwardContract ? "出纳填报历史已收金额" : "出纳填报历史已付金额" }}</dt>
               <dd class="amount-num">
-                ¥ {{ formatMoney(historicalPaidYuan) }}
+                {{ formatCurrency(historicalPaidYuan) }}
               </dd>
             </div>
             <div>
@@ -870,10 +870,10 @@
               <dt>合同总金额（含税）</dt>
               <dd class="amount-num">
                 <template v-if="form.amountNature === 'uncapped'">
-                  无固定总价<span v-if="form.advanceLimitYuan && form.advanceLimitYuan > 0">（约定预付款上限 ¥{{ formatMoney(form.advanceLimitYuan) }}）</span>
+                  无固定总价<span v-if="form.advanceLimitYuan && form.advanceLimitYuan > 0">（约定预付款上限 {{ formatCurrency(form.advanceLimitYuan) }}）</span>
                 </template>
                 <template v-else>
-                  ¥ {{ formatMoney(form.amountYuan ?? 0) }}
+                  {{ formatCurrency(form.amountYuan ?? 0) }}
                 </template>
               </dd>
             </div>
@@ -884,7 +884,7 @@
             <div>
               <dt>{{ isUpwardContract ? "接管前历史已结 / 已收（施工企业已付我方）" : "接管前历史已结 / 已付" }}</dt>
               <dd class="amount-num">
-                ¥ {{ formatMoney(historicalSettledYuan) }} / ¥ {{ formatMoney(historicalPaidYuan) }}
+                {{ formatCurrency(historicalSettledYuan) }} / {{ formatCurrency(historicalPaidYuan) }}
                 <span
                   v-if="snapshot?.takeover.financeConfirmedByName"
                   class="finance-badge"
@@ -894,7 +894,7 @@
             <div v-if="!isUpwardContract && historicalInvoicedYuan > 0">
               <dt>接管前期初已收票金额</dt>
               <dd class="amount-num">
-                ¥ {{ formatMoney(historicalInvoicedYuan) }}
+                {{ formatCurrency(historicalInvoicedYuan) }}
               </dd>
             </div>
             <div>
@@ -1157,8 +1157,8 @@
       v-model="cashierSubmitVisible"
       title="出纳提交期初已付金额至财务主管复核"
       :description="isUpwardContract
-        ? `确认填报对上合同接管前历史已收（施工企业已付我方）¥${formatMoney(historicalPaidYuan)}？提交后将立即推送财务主管只读复核。`
-        : `确认填报接管前历史已付 ¥${formatMoney(historicalPaidYuan)}（如无历史付款则为 ¥0.00）？提交后将立即推送财务主管只读复核。`"
+        ? `确认填报对上合同接管前历史已收（施工企业已付我方）${formatCurrency(historicalPaidYuan)}？提交后将立即推送财务主管只读复核。`
+        : `确认填报接管前历史已付 ${formatCurrency(historicalPaidYuan)}（如无历史付款则为 ¥0.00）？提交后将立即推送财务主管只读复核。`"
       confirm-text="确认提交财务主管复核"
       confirm-theme="primary"
       require-password
@@ -1184,8 +1184,8 @@
       v-model="financeConfirmVisible"
       title="确认期初金额并转合同部主管"
       :description="isUpwardContract
-        ? `确认核对无误：历史已结算 ¥${formatMoney(historicalSettledYuan)}、出纳填报历史已收 ¥${formatMoney(historicalPaidYuan)}？确认后将流转至合同部主管复核并归档入对上正式台账。`
-        : `确认核对无误：历史已结算 ¥${formatMoney(historicalSettledYuan)}、出纳填报历史已付 ¥${formatMoney(historicalPaidYuan)}${historicalInvoicedYuanText.trim() ? `、期初已收票 ¥${historicalInvoicedYuanText.trim()}` : ''}？确认后将流转至合同部主管复核并归档入账。`"
+        ? `确认核对无误：历史已结算 ${formatCurrency(historicalSettledYuan)}、出纳填报历史已收 ${formatCurrency(historicalPaidYuan)}？确认后将流转至合同部主管复核并归档入对上正式台账。`
+        : `确认核对无误：历史已结算 ${formatCurrency(historicalSettledYuan)}、出纳填报历史已付 ${formatCurrency(historicalPaidYuan)}${historicalInvoicedYuanText.trim() ? `、期初已收票 ${formatYuanDisplay(historicalInvoicedYuanText.trim())}` : ''}？确认后将流转至合同部主管复核并归档入账。`"
       confirm-text="确认并转合同部主管"
       confirm-theme="primary"
       require-password
@@ -1334,7 +1334,7 @@ import {
   type SimpleContractForm
 } from "../../api/simple-contract-workbench.api";
 import { fetchContractCreateCapabilities } from "../../api/contract-workbench.api";
-import { yuanTextToCentsText } from "../../lib/money";
+import { formatYuanDisplay, yuanTextToCentsText } from "../../lib/money";
 import {
   abandonSimpleTakeover,
   approveSimpleTakeoverReview,
@@ -2059,13 +2059,18 @@ const checks = computed(() => [
   { label: "核心信息完整（项目、合同名称、甲乙方单位、合同金额或无固定总价）", ready: hasCore.value },
   { label: `已签合同扫描件已上传（当前 ${signedScans.value.length} 份，需 1~20 份）`, ready: hasScans.value && pendingScans.value.length === 0 },
   {
-    label: `接管前历史期初金额（已结 ¥${formatMoney(historicalSettledYuan.value)} / ${isUpwardContract.value ? "已收" : "已付"} ¥${formatMoney(historicalPaidYuan.value)}，合同员可不填，由财务填写或核对确认）`,
+    label: `接管前历史期初金额（已结 ${formatCurrency(historicalSettledYuan.value)} / ${isUpwardContract.value ? "已收" : "已付"} ${formatCurrency(historicalPaidYuan.value)}，合同员可不填，由财务填写或核对确认）`,
     ready: true
   }
 ]);
 
 function formatMoney(value: number) {
   return formatNotionBillMoney(value);
+}
+
+function formatCurrency(value: number) {
+  if (!Number.isFinite(value)) return "—";
+  return formatYuanDisplay(value.toFixed(4), { mode: "summary" });
 }
 
 function statusText(status: SimpleTakeoverStatus | string) {

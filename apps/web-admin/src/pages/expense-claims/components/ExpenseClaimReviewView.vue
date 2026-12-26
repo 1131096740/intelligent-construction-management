@@ -147,7 +147,7 @@ const rejectConfirmText = computed(() =>
         </div>
         <div class="expense-review-evidence__wide-field">
           <dt>事由</dt>
-          <dd class="expense-review-evidence__reason">
+          <dd class="expense-review-evidence__reason jg-readable-prose">
             {{ detail.reason }}
           </dd>
         </div>
@@ -306,6 +306,10 @@ const rejectConfirmText = computed(() =>
 .expense-review-evidence__fields dd {
   margin: 0;
   color: var(--jg-color-text-primary);
+  font-size: var(--jg-font-size-body);
+  font-weight: var(--jg-font-weight-medium);
+  line-height: var(--jg-line-height-compact);
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .expense-review-evidence__applicant {
@@ -324,10 +328,12 @@ const rejectConfirmText = computed(() =>
   grid-column: 1 / -1;
 }
 
-.expense-review-evidence__reason {
+.expense-review-evidence__fields .expense-review-evidence__reason {
+  max-inline-size: var(--jg-layout-readable-line);
   padding: var(--jg-space-md);
   border-radius: var(--jg-radius-control);
   background: var(--jg-color-bg-muted);
+  line-height: var(--jg-line-height-relaxed);
   white-space: pre-wrap;
 }
 

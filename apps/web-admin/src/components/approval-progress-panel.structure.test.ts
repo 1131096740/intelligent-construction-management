@@ -718,6 +718,19 @@ describe("Issue #504：侧栏截断、审批单 PDF 按钮与并签待办短信�
     expect(delegatedText).toContain("审批通过");
     expect(delegatedText).toContain("退回上一节点");
     expect(delegatedText).not.toContain("请尽快审批");
+    const recordComments = findNodes(
+      delegated.root,
+      (item) => item.tag === "p" && String(item.props.class ?? "").includes("approval-progress__record-comment")
+    );
+    expect(recordComments).toHaveLength(2);
+    expect(String(recordComments[0]?.props.class ?? "")).toContain("jg-readable-prose");
+    expect(String(recordComments[1]?.props.class ?? "")).toContain("approval-progress__record-comment--rejected");
+    expect(source).toContain("approval-progress__record-head");
+    expect(source).toContain("approval-progress__record-actor");
+    expect(source).toContain("approval-progress__record-time");
+    expect(source).not.toContain("padding: 20px 24px;");
+    expect(source).not.toContain("font-size: 15px;");
+    expect(source).not.toContain("font-weight: 600;");
     delegated.app.unmount();
 
     // 2. 付款单（payment_request）串行流展示「提交付款申请」，且兼容传入 presentation="diagram"

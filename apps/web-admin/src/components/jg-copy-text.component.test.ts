@@ -124,4 +124,30 @@ describe("clipboard and JgCopyText", () => {
     expect(source).toContain("overflow: visible;");
     expect(source).toContain(':title="tooltipContent"');
   });
+
+  it("supports custom default slot content while preserving clipboard copy trigger", async () => {
+    const app = createSSRApp({
+      render() {
+        return h(
+          JgCopyText,
+          { text: "1320000.50", label: "金额", mono: false },
+          {
+            default: () =>
+              h("span", { class: "custom-amount-slot" }, [
+                h("span", { class: "jg-amount__symbol" }, "¥"),
+                "1,320,000.50"
+              ])
+          }
+        );
+      }
+    });
+    app.component("t-tooltip", TTooltipStub);
+    app.component("t-button", TButtonStub);
+
+    const html = await renderToString(app);
+    expect(html).toContain("custom-amount-slot");
+    expect(html).toContain('<span class="jg-amount__symbol">¥</span>1,320,000.50');
+    expect(html).toContain('data-aria-label="复制金额：1320000.50"');
+    expect(html).toContain("t-button-stub");
+  });
 });

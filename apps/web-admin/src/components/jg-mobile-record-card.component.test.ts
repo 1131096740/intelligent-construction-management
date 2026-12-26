@@ -58,13 +58,15 @@ describe("JgMobileRecordCard", () => {
       primaryActionNewTab: true
     });
 
+    const plainText = html.replace(/<[^>]+>/g, "");
     expect(html).toContain("云南钢材供应有限公司");
     expect(html).toContain("FK-2026-001");
     expect(html).toContain("西山区示范项目 · 主体钢筋合同");
     expect(html).toContain("jg-status-tag--warning");
     expect(html).toContain("已批待付");
-    expect(html).toContain("¥120,000.50");
-    expect(html).toContain("¥50,000.00");
+    expect(html).toContain("jg-amount__symbol");
+    expect(plainText).toContain("¥120,000.50");
+    expect(plainText).toContain("¥50,000.00");
     expect(html).toContain("jg-mobile-record-card__fact--full");
     expect(html).toContain("查看原单");
     expect(html).toContain('href="/付款管理/FK-2026-001"');
@@ -108,10 +110,11 @@ describe("JgMobileRecordCard", () => {
       ]
     });
 
-    expect(html).toContain("¥1,234,567.89");
-    expect(html).not.toContain("¥¥");
-    expect(html).not.toContain("¥1234567.89");
-    expect(html).toContain("\u2212¥5,000.00");
-    expect(html).toContain("—");
+    const plainText = html.replace(/<[^>]+>/g, "");
+    expect(plainText).toContain("¥1,234,567.89");
+    expect(plainText).not.toContain("¥¥");
+    expect(plainText).not.toContain("¥1234567.89");
+    expect(plainText).toContain("\u2212¥5,000.00");
+    expect(plainText).toContain("—");
   });
 });

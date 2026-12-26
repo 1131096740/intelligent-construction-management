@@ -194,10 +194,11 @@ const visibleFacts = computed(() =>
 }
 
 .jg-detail-header__fact--amount dd {
-  color: var(--jg-color-brand);
-  font-size: var(--jg-font-size-page-title);
+  color: var(--jg-color-text-primary);
+  font-size: var(--jg-font-size-hero-amount);
   font-weight: var(--jg-font-weight-bold);
-  line-height: var(--jg-line-height-tight);
+  line-height: var(--jg-line-height-none);
+  letter-spacing: var(--jg-letter-spacing-display);
 }
 
 .jg-detail-header__actions {

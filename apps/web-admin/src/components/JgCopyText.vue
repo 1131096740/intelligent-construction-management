@@ -70,7 +70,7 @@ onBeforeUnmount(() => {
     <span
       class="jg-copy-text__value"
       :class="{ 'jg-mono-code': mono }"
-    >{{ visibleText }}</span>
+    ><slot>{{ visibleText }}</slot></span>
     <t-tooltip
       v-if="canCopy"
       :content="tooltipContent"
@@ -109,7 +109,7 @@ onBeforeUnmount(() => {
 .jg-copy-text__value {
   min-width: 0;
   overflow-wrap: anywhere;
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .jg-copy-text__trigger {
@@ -133,7 +133,7 @@ onBeforeUnmount(() => {
 
 .jg-copy-text__trigger--copied,
 .jg-copy-text__trigger--copied:hover {
-  color: var(--jg-color-success);
+  color: var(--jg-status-success-ink);
   background: var(--jg-color-bg-success-soft);
 }
 

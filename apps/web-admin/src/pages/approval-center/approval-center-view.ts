@@ -4,6 +4,7 @@ import type { PersonalTableSort } from "../../app/personal-table-preferences";
 import type { JgLedgerColumnDefinition } from "../../app/use-table-preferences";
 import { resolveBusinessRecordRoute } from "../../lib/business-record-route";
 import { formatBeijingDateTime } from "../../lib/date-display";
+import { formatCentsDisplay } from "../../lib/money";
 import {
   LEDGER_PENDING_HANDLER_COLUMN_TITLE,
   sanitizeLedgerDisplayText
@@ -415,17 +416,13 @@ export function resolveHandlerAndProxy(
   };
 }
 
-export function formatCentsToYuanText(amountCents?: number | string | null): string {
+export function formatCentsToYuanText(amountCents?: number | string | bigint | null): string {
   if (amountCents === null || amountCents === undefined || amountCents === "") return "";
-  const numeric = typeof amountCents === "number" ? amountCents : Number(String(amountCents).trim());
-  if (!Number.isFinite(numeric)) return "";
-  const yuan = numeric / 100;
-  const sign = yuan < 0 ? "-" : "";
-  const formatted = Math.abs(yuan).toLocaleString("zh-CN", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2
-  });
-  return `${sign}¥${formatted}`;
+  if (typeof amountCents === "number") {
+    if (!Number.isFinite(amountCents)) return "";
+    return formatCentsDisplay(String(Math.round(amountCents)), { emptyText: "" });
+  }
+  return formatCentsDisplay(amountCents, { emptyText: "" });
 }
 
 export function parseApprovalAmountSortValue(

@@ -68,6 +68,12 @@ const descriptionParts = computed(() => splitRequestIdHint(props.description));
   min-width: 0;
 }
 
+.business-feedback :deep(.t-alert__description) {
+  max-inline-size: var(--jg-layout-readable-line);
+  line-height: var(--jg-line-height-relaxed);
+  hanging-punctuation: first allow-end;
+}
+
 .business-feedback__action {
   flex: 0 0 auto;
 }
@@ -80,6 +86,6 @@ const descriptionParts = computed(() => splitRequestIdHint(props.description));
   padding-inline: var(--jg-space-xs);
   color: var(--jg-color-text-tertiary);
   font-size: var(--jg-font-size-meta);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 </style>

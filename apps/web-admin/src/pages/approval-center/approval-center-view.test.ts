@@ -21,6 +21,7 @@ import {
   enrichStartedByMeRowsWithWithdraw,
   filterAndSortApprovalCenterRows,
   filterApprovalItems,
+  formatCentsToYuanText,
   isRejectedWorkItem,
   overdueBadgeText,
   paginateApprovalItems,
@@ -847,5 +848,23 @@ describe("审批中心统一清单行模型：状态精准化、代填区分、�
       businessType: "settlement_archive",
       businessId: "s-9"
     });
+  });
+
+  it("formats cents via pure string/BigInt money helpers without Number().toLocaleString() precision loss", () => {
+    expect(formatCentsToYuanText(2580000)).toBe("¥25,800.00");
+    expect(formatCentsToYuanText("185050")).toBe("¥1,850.50");
+    expect(formatCentsToYuanText("-125000")).toBe("-¥1,250.00");
+    expect(formatCentsToYuanText(0)).toBe("¥0.00");
+    expect(formatCentsToYuanText("9007199254740993")).toBe("¥90,071,992,547,409.93");
+    expect(formatCentsToYuanText(null)).toBe("");
+    expect(formatCentsToYuanText("")).toBe("");
+    expect(formatCentsToYuanText("invalid")).toBe("");
+
+    const source = readFileSync(
+      fileURLToPath(new URL("./approval-center-view.ts", import.meta.url)),
+      "utf8"
+    );
+    expect(source).not.toContain(".toLocaleString(");
+    expect(source).toContain("formatCentsDisplay");
   });
 });

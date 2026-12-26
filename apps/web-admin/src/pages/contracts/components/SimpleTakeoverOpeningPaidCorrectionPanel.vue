@@ -43,25 +43,25 @@
       <dl class="opening-paid-metrics">
         <div>
           <dt>{{ isUpward ? "当前历史已收总额" : "当前历史已付总额" }}</dt>
-          <dd class="amount-num">¥ {{ centsToYuanText(state.currentHistoricalPaidTotalCents) }}</dd>
+          <dd class="amount-num">{{ formatCentsAmount(state.currentHistoricalPaidTotalCents) }}</dd>
         </div>
         <div v-if="state.isSettlementContract">
           <dt>{{ isUpward ? "其中：核销期初结算" : "其中：核销期初结算" }}</dt>
-          <dd class="amount-num">¥ {{ centsToYuanText(state.currentHistoricalPaidCents) }}</dd>
+          <dd class="amount-num">{{ formatCentsAmount(state.currentHistoricalPaidCents) }}</dd>
         </div>
         <div v-if="state.isSettlementContract && BigInt(state.currentHistoricalAdvancePaidCents) > 0n">
           <dt>{{ isUpward ? "其中：超结历史已收" : "其中：历史预付余额（已抵扣）" }}</dt>
           <dd class="amount-num">
-            ¥ {{ centsToYuanText(state.currentHistoricalAdvancePaidCents) }}
+            {{ formatCentsAmount(state.currentHistoricalAdvancePaidCents) }}
             <span
               v-if="!isUpward && BigInt(state.currentHistoricalAdvanceDeductedCents) > 0n"
               class="metric-sub"
-            >（已抵扣 ¥ {{ centsToYuanText(state.currentHistoricalAdvanceDeductedCents) }}）</span>
+            >（已抵扣 {{ formatCentsAmount(state.currentHistoricalAdvanceDeductedCents) }}）</span>
           </dd>
         </div>
         <div v-if="state.maxAllowedHistoricalPaidCents !== null">
           <dt>当前允许更正上限</dt>
-          <dd class="amount-num">¥ {{ centsToYuanText(state.maxAllowedHistoricalPaidCents) }}</dd>
+          <dd class="amount-num">{{ formatCentsAmount(state.maxAllowedHistoricalPaidCents) }}</dd>
         </div>
       </dl>
 
@@ -89,11 +89,11 @@
         <dl class="correction-diff-grid">
           <div>
             <dt>更正前</dt>
-            <dd class="amount-num">¥ {{ centsToYuanText(pendingItem.beforeTotalPaidCents) }}</dd>
+            <dd class="amount-num">{{ formatCentsAmount(pendingItem.beforeTotalPaidCents) }}</dd>
           </div>
           <div>
             <dt>更正后</dt>
-            <dd class="amount-num">¥ {{ centsToYuanText(pendingItem.afterTotalPaidCents) }}</dd>
+            <dd class="amount-num">{{ formatCentsAmount(pendingItem.afterTotalPaidCents) }}</dd>
           </div>
           <div>
             <dt>差额</dt>
@@ -170,7 +170,7 @@
                   {{ item.status === "confirmed" ? "已复核生效" : "已驳回" }}
                 </t-tag>
                 <span class="amount-num">
-                  ¥ {{ centsToYuanText(item.beforeTotalPaidCents) }} → ¥ {{ centsToYuanText(item.afterTotalPaidCents) }}
+                  {{ formatCentsAmount(item.beforeTotalPaidCents) }} → {{ formatCentsAmount(item.afterTotalPaidCents) }}
                   （{{ formatSignedDelta(item.deltaTotalCents) }}）
                 </span>
               </div>
@@ -229,18 +229,18 @@
 
         <div class="submit-current-row">
           <span>当前{{ isUpward ? "历史已收" : "历史已付" }}总额：</span>
-          <strong class="amount-num">¥ {{ centsToYuanText(state?.currentHistoricalPaidTotalCents ?? "0") }}</strong>
+          <strong class="amount-num">{{ formatCentsAmount(state?.currentHistoricalPaidTotalCents ?? "0") }}</strong>
           <span
             v-if="state && BigInt(state.minAllowedHistoricalPaidCents) > 0n"
             class="meta-text"
           >
-            （下限 ¥ {{ centsToYuanText(state.minAllowedHistoricalPaidCents) }}）
+            （下限 {{ formatCentsAmount(state.minAllowedHistoricalPaidCents) }}）
           </span>
           <span
             v-if="state && state.maxAllowedHistoricalPaidCents !== null"
             class="meta-text"
           >
-            （上限 ¥ {{ centsToYuanText(state.maxAllowedHistoricalPaidCents) }}）
+            （上限 {{ formatCentsAmount(state.maxAllowedHistoricalPaidCents) }}）
           </span>
         </div>
 
@@ -383,7 +383,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import type { RequestMethodResponse, UploadFile } from "tdesign-vue-next";
-import { formatNotionBillMoney } from "@jiangkong/shared-domain";
 import { saveBlob } from "../../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../../api/error-message";
 import {
@@ -400,6 +399,7 @@ import SensitiveActionDialog from "../../../components/SensitiveActionDialog.vue
 import { formatBeijingDateTime } from "../../../lib/date-display";
 import { toastSuccess } from "../../../lib/feedback-toast";
 import { vInputMode } from "../../../lib/input-mode";
+import { formatCentsDisplay } from "../../../lib/money";
 import { openBlobInNewTab } from "../../../lib/new-tab-navigation";
 
 const props = defineProps<{
@@ -444,9 +444,8 @@ const historyItems = computed(
   () => state.value?.items.filter((item) => item.status !== "submitted") ?? []
 );
 
-function centsToYuanText(centsText: string): string {
-  const num = Number(BigInt(centsText || "0")) / 100;
-  return formatNotionBillMoney(num);
+function formatCentsAmount(cents: string | bigint): string {
+  return formatCentsDisplay(cents || "0", { emptyText: "¥0.00" });
 }
 
 function yuanToCentsBigInt(yuan: number | undefined): bigint | null {
@@ -458,10 +457,9 @@ function yuanToCentsBigInt(yuan: number | undefined): bigint | null {
 
 function formatSignedDelta(deltaCentsText: string): string {
   const value = BigInt(deltaCentsText || "0");
-  if (value === 0n) return "¥ 0.00";
-  const prefix = value > 0n ? "+¥ " : "-¥ ";
-  const absVal = value < 0n ? -value : value;
-  return `${prefix}${formatNotionBillMoney(Number(absVal) / 100)}`;
+  if (value === 0n) return "¥0.00";
+  if (value > 0n) return `+${formatCentsDisplay(value)}`;
+  return formatCentsDisplay(value);
 }
 
 function formatTime(iso: string | null | undefined): string {
@@ -483,11 +481,11 @@ const draftDeltaSummary = computed(() => {
     const nextAdvance = draftTargetCents.value - nextNormal;
     const splitText =
       nextAdvance > 0n
-        ? `（核销期初结算 ¥${centsToYuanText(nextNormal.toString())}，${props.isUpward ? "超结已收" : "历史预付"} ¥${centsToYuanText(nextAdvance.toString())}）`
-        : `（核销期初结算 ¥${centsToYuanText(nextNormal.toString())}）`;
-    return `预计${direction} ¥${centsToYuanText(absDelta.toString())}${splitText}`;
+        ? `（核销期初结算 ${formatCentsAmount(nextNormal)}，${props.isUpward ? "超结已收" : "历史预付"} ${formatCentsAmount(nextAdvance)}）`
+        : `（核销期初结算 ${formatCentsAmount(nextNormal)}）`;
+    return `预计${direction} ${formatCentsAmount(absDelta)}${splitText}`;
   }
-  return `预计${direction} ¥${centsToYuanText(absDelta.toString())}`;
+  return `预计${direction} ${formatCentsAmount(absDelta)}`;
 });
 
 const canConfirmSubmit = computed(() => {
@@ -501,7 +499,7 @@ const canConfirmSubmit = computed(() => {
 const approveDescription = computed(() => {
   if (!reviewTarget.value) return "";
   const label = props.isUpward ? "历史已收" : "历史已付";
-  return `确认将接管前${label}从 ¥${centsToYuanText(reviewTarget.value.beforeTotalPaidCents)} 更正为 ¥${centsToYuanText(reviewTarget.value.afterTotalPaidCents)}（${formatSignedDelta(reviewTarget.value.deltaTotalCents)}）？复核通过后将立即联动合同额度与项目经营总账，不会修改当前银行账户余额。`;
+  return `确认将接管前${label}从 ${formatCentsAmount(reviewTarget.value.beforeTotalPaidCents)} 更正为 ${formatCentsAmount(reviewTarget.value.afterTotalPaidCents)}（${formatSignedDelta(reviewTarget.value.deltaTotalCents)}）？复核通过后将立即联动合同额度与项目经营总账，不会修改当前银行账户余额。`;
 });
 
 async function loadData() {

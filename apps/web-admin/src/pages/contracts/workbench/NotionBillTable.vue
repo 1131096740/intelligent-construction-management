@@ -453,9 +453,9 @@
       aria-live="polite"
     >
       <span>共 {{ modelValue.rows.length }} 项</span>
-      <span>不含税合价合计：<strong>¥ {{ formatNotionBillMoney(modelValue.totalAmountExclTaxYuan) }}</strong></span>
-      <span>税金合计：<strong>¥ {{ formatNotionBillMoney(modelValue.totalTaxAmountYuan) }}</strong></span>
-      <span>含税合价合计：<strong>¥ {{ formatNotionBillMoney(modelValue.totalAmountInclTaxYuan) }}</strong></span>
+      <span>不含税合价合计：<strong>¥{{ formatNotionBillMoney(modelValue.totalAmountExclTaxYuan) }}</strong></span>
+      <span>税金合计：<strong>¥{{ formatNotionBillMoney(modelValue.totalTaxAmountYuan) }}</strong></span>
+      <span>含税合价合计：<strong>¥{{ formatNotionBillMoney(modelValue.totalAmountInclTaxYuan) }}</strong></span>
     </div>
   </section>
 </template>

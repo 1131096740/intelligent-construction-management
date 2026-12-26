@@ -234,3 +234,49 @@ export function sumDecimalYuanTexts(
   const fracOut = paddedAbs.slice(-maxScale).replace(/0+$/u, "");
   return `${negative ? "-" : ""}${intOut}${fracOut ? `.${fracOut}` : ""}`;
 }
+
+export interface PercentDisplayOptions {
+  emptyText?: string;
+  /**
+   * - `fixed2`（默认）：非整数基点固定保留 2 位小数（如 `1350 -> "13.50%"`，`1305 -> "13.05%"`），整数去 `.00`（`1300 -> "13%"`）
+   * - `trim`：非整数基点去除末尾多余零（如 `1350 -> "13.5%"`，`1325 -> "13.25%"`），整数同样去 `.00`
+   */
+  fractionMode?: "fixed2" | "trim";
+}
+
+/**
+ * 纯 BigInt/整数格式化基点百分比（100 bps = 1%）：
+ * 整数自动省略无意义 `.00`（如 `1300 -> "13%"`、`0 -> "0%"`），带小数按模式保留 2 位或精确位（如 `1350 -> "13.50%"`）。
+ */
+export function formatPercentFromBps(
+  bps: number | string | bigint | null | undefined,
+  options: PercentDisplayOptions = {}
+): string {
+  const { emptyText = "—", fractionMode = "fixed2" } = options;
+  if (bps === null || bps === undefined) return emptyText;
+
+  let value: bigint;
+  if (typeof bps === "bigint") {
+    value = bps;
+  } else if (typeof bps === "number") {
+    if (!Number.isFinite(bps) || !Number.isInteger(bps)) return emptyText;
+    value = BigInt(bps);
+  } else {
+    const trimmed = bps.trim();
+    if (!CENTS_TEXT_PATTERN.test(trimmed)) return emptyText;
+    value = BigInt(trimmed);
+  }
+
+  const negative = value < 0n;
+  const abs = negative ? -value : value;
+  const whole = abs / 100n;
+  const frac = abs % 100n;
+  const sign = negative && abs !== 0n ? "-" : "";
+
+  if (frac === 0n) {
+    return `${sign}${whole.toString()}%`;
+  }
+  const fracText = frac.toString().padStart(2, "0");
+  const normalizedFrac = fractionMode === "trim" ? fracText.replace(/0+$/u, "") : fracText;
+  return `${sign}${whole.toString()}.${normalizedFrac}%`;
+}

@@ -1,7 +1,9 @@
+import { readFileSync } from "node:fs";
 import { createSSRApp, defineComponent, h } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { describe, expect, it } from "vitest";
 import {
+  resolveJgAmountSizeClass,
   resolveJgAmountToneClass,
   resolveJgAmountView
 } from "./jg-amount.config";
@@ -95,28 +97,76 @@ describe("JgAmount", () => {
     expect(resolveJgAmountView({ value: null }).displayText).toBe("—");
   });
 
-  it("renders SSR markup with approx marker, tooltip, screen-reader exact text, and optional copy", async () => {
+  it("exposes signText, symbolText, numberText parts and resolves size classes", () => {
+    expect(resolveJgAmountView({ value: "1320000" })).toMatchObject({
+      signText: "",
+      symbolText: "¥",
+      numberText: "1,320,000.00"
+    });
+    expect(resolveJgAmountView({ cents: "-123450" })).toMatchObject({
+      signText: "−",
+      symbolText: "¥",
+      numberText: "1,234.50"
+    });
+    expect(resolveJgAmountView({ value: "88.5", prefix: "" })).toMatchObject({
+      signText: "",
+      symbolText: "",
+      numberText: "88.50"
+    });
+    expect(resolveJgAmountView({ value: null })).toMatchObject({
+      signText: "",
+      symbolText: "",
+      numberText: "—"
+    });
+    expect(resolveJgAmountSizeClass(undefined)).toBeUndefined();
+    expect(resolveJgAmountSizeClass("body")).toBe("jg-amount--size-body");
+    expect(resolveJgAmountSizeClass("summary")).toBe("jg-amount--size-summary");
+    expect(resolveJgAmountSizeClass("hero")).toBe("jg-amount--size-hero");
+  });
+
+  it("renders SSR markup with approx marker, symbol span, size class, copyable slot, and unified success-ink green", async () => {
     const app = createSSRApp(JgAmount, {
       value: "1320000.1234",
       tone: "inflow",
+      size: "hero",
       copyable: true
     });
     app.component("t-tooltip", TTooltipStub);
     app.component("t-button", TButtonStub);
     const html = await renderToString(app);
+    const plainText = html.replace(/<[^>]+>/g, "");
     expect(html).toContain("≈");
-    expect(html).toContain("¥1,320,000.12");
+    expect(html).toMatch(/<span class="jg-amount__symbol"[^>]*>¥<\/span>1,320,000\.12/);
+    expect(plainText).toContain("¥1,320,000.12");
     expect(html).toContain("精确金额：¥1,320,000.1234");
     expect(html).toContain("jg-amount--inflow");
+    expect(html).toContain("jg-amount--size-hero");
     expect(html).toContain("t-button-stub");
 
-    const zeroApp = createSSRApp(JgAmount, { value: "0.0000", tone: "risk" });
+    const zeroApp = createSSRApp(JgAmount, { value: "0.0000", tone: "risk", size: "summary" });
     zeroApp.component("t-tooltip", TTooltipStub);
     zeroApp.component("t-button", TButtonStub);
     const zeroHtml = await renderToString(zeroApp);
-    expect(zeroHtml).toContain("¥0.00");
+    expect(zeroHtml).toMatch(/<span class="jg-amount__symbol"[^>]*>¥<\/span>0\.00/);
     expect(zeroHtml).toContain("jg-amount--zero");
+    expect(zeroHtml).toContain("jg-amount--size-summary");
     expect(zeroHtml).not.toContain("jg-amount--risk");
     expect(zeroHtml).not.toContain("≈");
+
+    const negApp = createSSRApp(JgAmount, { cents: "-123450", size: "body" });
+    negApp.component("t-tooltip", TTooltipStub);
+    negApp.component("t-button", TButtonStub);
+    const negHtml = await renderToString(negApp);
+    expect(negHtml).toContain("−");
+    expect(negHtml).toMatch(/<span class="jg-amount__symbol"[^>]*>¥<\/span>1,234\.50/);
+    expect(negHtml.replace(/<[^>]+>/g, "")).toContain("−¥1,234.50");
+    expect(negHtml).toContain("jg-amount--size-body");
+
+    const sfcSource = readFileSync(new URL("./JgAmount.vue", import.meta.url), "utf8");
+    expect(sfcSource).toContain("var(--jg-status-success-ink)");
+    expect(sfcSource).not.toContain("var(--jg-color-success)");
+    expect(sfcSource).toContain("var(--jg-letter-spacing-display)");
+    expect(sfcSource).toContain("font-size: 0.88em;");
+    expect(sfcSource).toContain("margin-inline-end: 0.08em;");
   });
 });
