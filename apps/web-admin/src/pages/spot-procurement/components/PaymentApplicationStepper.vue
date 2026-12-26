@@ -5,8 +5,8 @@ import type {
   SpotProcurementPaymentDetailReadModel,
   SpotProcurementPaymentMethod
 } from "../../../api/spot-procurement.api";
-import { centsTextToYuanText } from "../../../lib/money";
-import { calculateSpotProcurementLineAmountCents } from "../../../lib/money";
+import { calculateSpotProcurementLineAmountCents, formatCentsDisplay } from "../../../lib/money";
+import JgMoneyInput from "../../../components/JgMoneyInput.vue";
 import { SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY } from "../../../components/file-upload-policy.config";
 
 export type PaymentApplicationLineDraft = {
@@ -118,7 +118,7 @@ const previewAmount = computed(() => {
       (sum, line) => sum + BigInt(calculateSpotProcurementLineAmountCents(line.paymentQuantity, line.unitPrice)),
       0n
     );
-    return `¥${centsTextToYuanText(cents.toString())}`;
+    return formatCentsDisplay(cents);
   } catch {
     return "待完善";
   }
@@ -332,8 +332,11 @@ function snapshot() {
             v-model="line.paymentQuantity"
             placeholder="最多 2 位小数"
           /></label>
-          <label><span>含税/无票单价</span><t-input
+          <label><span>含税/无票单价</span><JgMoneyInput
             v-model="line.unitPrice"
+            unit="yuan"
+            :max-decimals="2"
+            required
             placeholder="最多 2 位小数"
           /></label>
           <label><span>预计发票/凭据</span><t-select

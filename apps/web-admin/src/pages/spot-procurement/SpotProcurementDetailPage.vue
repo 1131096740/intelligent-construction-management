@@ -81,6 +81,7 @@ import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
 import JgImageCompressToggle from "../../components/JgImageCompressToggle.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import JgDetailHeader from "../../components/JgDetailHeader.vue";
+import JgMoneyInput from "../../components/JgMoneyInput.vue";
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
 import EvidenceFileCards from "../../components/EvidenceFileCards.vue";
 import JgDetailTabs from "../../components/JgDetailTabs.vue";
@@ -3601,7 +3602,15 @@ onBeforeUnmount(() => {
             tips="照片将在提交保存时一并上传。"
           />
         </label>
-        <label v-if="detail?.currentVersion.requestProtocolVersion === 2"><span>申请预计总金额（元，可空）</span><t-input v-model="editForm.estimatedTotalAmount" /></label>
+        <label v-if="detail?.currentVersion.requestProtocolVersion === 2">
+          <span>申请预计总金额（元，可空）</span>
+          <JgMoneyInput
+            v-model="editForm.estimatedTotalAmount"
+            unit="yuan"
+            :max-decimals="4"
+            placeholder="未确定请留空；仅供采购核对"
+          />
+        </label>
         <ProcurementLineEditor ref="editLineEditorRef" :key="editGridSession" v-model="editForm.lines" @editor-input="editEditorInput" />
         <t-alert
           v-if="editError"

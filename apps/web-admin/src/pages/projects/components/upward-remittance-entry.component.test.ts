@@ -1533,7 +1533,7 @@ describe("upward remittance Phase A frontend components and composable", () => {
       { label: "我方二公司 · HT-2", value: "contract-2" },
       { label: "我方二公司 · HT-3 · 无结算预收合同", value: "contract-3" }
     ]);
-    expect(collectText(switchDialog)).toContain("最新累计结算：2026-08 · ¥1000.00");
+    expect(collectText(switchDialog)).toContain("最新累计结算：2026-08 · ¥1,000.00");
     expect(collectText(switchDialog)).not.toContain("发票管理");
 
     // Switch to contract-2 (co-2, 2 settlements, no invoices) -> auto-binds latest settlement & clears stale invoice, submits without invoice
@@ -1541,7 +1541,7 @@ describe("upward remittance Phase A frontend components and composable", () => {
     await flush();
     const afterDrawerSwitchSelects = findNodes(switchDialog, (n) => n.tag === "TSelect");
     expect(afterDrawerSwitchSelects[1]!.props.modelValue).toBe("");
-    expect(collectText(switchDialog)).toContain("最新累计结算：2026-09累计 · ¥3500.00");
+    expect(collectText(switchDialog)).toContain("最新累计结算：2026-09累计 · ¥3,500.00");
     expect(collectText(switchDialog)).not.toContain("请先在「发票管理」录入");
 
     const switchReasonInput = findNodes(switchDialog, (n) => n.tag === "TInput")[2]!;

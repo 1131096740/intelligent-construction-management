@@ -5,7 +5,7 @@ import {
   canonicalContractTypeLabel,
   type UpwardContractTypeKey
 } from "@jiangkong/shared-domain";
-import { yuanTextToCentsText, centsTextToYuanText } from "../../../lib/money";
+import { formatCentsDisplay, yuanTextToCentsText } from "../../../lib/money";
 import { formatBeijingDate, todayBeijingDate } from "../../../lib/date-display";
 import {
   CONTRACT_PRICING_MODE_OPTIONS,
@@ -46,6 +46,7 @@ import {
   type CompanyEntityModel
 } from "../../../api/company-entity.api";
 import JgFullscreenActionPage from "../../../components/JgFullscreenActionPage.vue";
+import JgMoneyInput from "../../../components/JgMoneyInput.vue";
 import JgLedgerTable from "../../../components/JgLedgerTable.vue";
 import JgMobileRecordCard, { type JgMobileRecordFact } from "../../../components/JgMobileRecordCard.vue";
 import { JgLedgerSummaryCell } from "../../../components/jg-ledger-table.config";
@@ -244,7 +245,7 @@ const sortedContracts = computed(() => {
 
 function formatContractAmount(row: ProjectAffiliateCompanyContractReadModel): string {
   if (row.amountCents != null) {
-    return `¥${centsTextToYuanText(row.amountCents)}`;
+    return formatCentsDisplay(row.amountCents);
   }
   return row.amountNature === "uncapped" ? "无固定总价" : "待确认金额";
 }
@@ -921,11 +922,18 @@ function errorMessage(error: unknown, fallback: string) {
           :options="CONTRACT_PRICING_MODE_OPTIONS"
           @change="onPricingModeChange"
         />
-        <t-input
+        <label
           v-if="form.amountNature === 'fixed'"
-          v-model="form.amountYuan"
-          label="对上合同额（元）"
-        />
+          class="affiliate-company-contract__field"
+        >
+          <span class="jg-field-label">对上合同额（元）</span>
+          <JgMoneyInput
+            v-model="form.amountYuan"
+            unit="yuan"
+            required
+            placeholder="填写对上合同额（元）"
+          />
+        </label>
         <label class="affiliate-company-contract__field">
           <span class="jg-field-label">双方权利义务摘要</span>
           <t-textarea

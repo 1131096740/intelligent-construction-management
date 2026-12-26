@@ -25,6 +25,7 @@ describe("GeneralProcurementRequestGrid mobile card form", () => {
     const capturedInputs: Array<{
       placeholder: string;
       onChange?: (val: unknown) => void;
+      onUpdateModelValue?: (val: unknown) => void;
     }> = [];
 
     function renderGrid(readonly = false) {
@@ -47,15 +48,17 @@ describe("GeneralProcurementRequestGrid mobile card form", () => {
         defineComponent({
           props: {
             value: { type: String, default: "" },
+            modelValue: { type: String, default: "" },
             placeholder: { type: String, default: "" },
             onChange: { type: Function, default: undefined }
           },
-          setup(props) {
+          setup(props, { attrs }) {
             capturedInputs.push({
               placeholder: props.placeholder,
-              onChange: props.onChange as ((val: unknown) => void) | undefined
+              onChange: props.onChange as ((val: unknown) => void) | undefined,
+              onUpdateModelValue: attrs["onUpdate:modelValue"] as ((val: unknown) => void) | undefined
             });
-            return () => h("input", { value: props.value, placeholder: props.placeholder });
+            return () => h("input", { value: props.modelValue || props.value, placeholder: props.placeholder });
           }
         })
       );
@@ -95,7 +98,7 @@ describe("GeneralProcurementRequestGrid mobile card form", () => {
     const nullableInputs = capturedInputs.filter((item) => item.placeholder === "可留空");
     nullableInputs[0]!.onChange!("3");
     await renderGrid(false);
-    capturedInputs.filter((item) => item.placeholder === "可留空")[1]!.onChange!("120");
+    capturedInputs.filter((item) => item.placeholder === "可留空")[1]!.onUpdateModelValue!("120");
 
     const updatedHtml = await renderGrid(false);
     expect(lines.value[0]?.name).toBe("复印纸");

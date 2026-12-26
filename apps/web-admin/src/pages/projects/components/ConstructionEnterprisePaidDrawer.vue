@@ -25,7 +25,8 @@ import { formatUnknownApiError } from "../../../api/error-message";
 import JgBusinessHelp from "../../../components/JgBusinessHelp.vue";
 import JgSlideDrawer from "../../../components/JgSlideDrawer.vue";
 import { useCompactViewport } from "../../../composables/useCompactViewport";
-import { centsTextToInputYuanText, centsTextToYuanText, yuanTextToCentsText } from "../../../lib/money";
+import { centsTextToInputYuanText, formatCentsDisplay, yuanTextToCentsText } from "../../../lib/money";
+import JgMoneyInput from "../../../components/JgMoneyInput.vue";
 import { formatBeijingDate } from "../../../lib/date-display";
 
 const props = defineProps<{
@@ -218,7 +219,7 @@ const remittanceFundLinkageNotice = computed(() => {
 });
 
 function formatYuan(value: string | null | undefined) {
-  return value ? `¥${centsTextToYuanText(value)}` : "—";
+  return formatCentsDisplay(value);
 }
 function sourceLabel(entry: ProjectConstructionEnterprisePaidEntryReadModel) {
   return entry.kind === "downstream_payment" ? "施工企业付下游" : "施工企业转我方";
@@ -813,8 +814,10 @@ async function submitCorrectionConfirmation() {
         />
         <label>
           更正后金额（元）
-          <t-input
+          <JgMoneyInput
             v-model="correctionForm.amountYuan"
+            unit="yuan"
+            required
             :disabled="correctionStage === 'confirm'"
           />
         </label>

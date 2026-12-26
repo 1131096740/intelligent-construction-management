@@ -3,6 +3,7 @@ import { computed, ref } from "vue";
 import { chinaDateOnly, type BusinessEntryDraftPayload, type BusinessEntrySceneDefinition } from "@jiangkong/shared-domain";
 import { vInputMode } from "../../../lib/input-mode";
 import BusinessEntryGrid from "../../../components/BusinessEntryGrid.vue";
+import JgMoneyInput from "../../../components/JgMoneyInput.vue";
 import type { JgBusinessGridLiveEdit } from "../../../components/jg-business-grid.config";
 
 export interface ExpenseClaimLineDraft extends Record<string, string> {
@@ -160,13 +161,14 @@ defineExpose({ emptyLine, commitActiveEdit });
           </label>
           <label class="expense-claim-line-editor__field">
             <span>金额（元）*</span>
-            <t-input
-              v-input-mode="'decimal'"
-              :value="line.amountYuan"
+            <JgMoneyInput
+              :model-value="line.amountYuan"
+              unit="yuan"
+              :max-decimals="4"
+              required
               :readonly="readonly"
               placeholder="如 128.50"
-              suffix="元"
-              @change="updateLineField(index, 'amountYuan', $event)"
+              @update:model-value="updateLineField(index, 'amountYuan', $event)"
             />
           </label>
           <label class="expense-claim-line-editor__field">
