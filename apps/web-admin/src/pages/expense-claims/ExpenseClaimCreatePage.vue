@@ -37,7 +37,7 @@ import {
   type SelectableAdvanceProcurement,
   type SelectablePurchaseBatch
 } from "../../api/expense-claim.api";
-import { centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
+import { centsTextToYuanText, formatCentsDisplay, formatYuanDisplay, yuanTextToCentsText } from "../../lib/money";
 import { formatBeijingDate } from "../../lib/date-display";
 import { normalizeExpensePaymentMethod } from "../../lib/expense-payee-display";
 import {
@@ -53,9 +53,13 @@ import { formatCompressionFeedback, smartCompressFiles } from "../../lib/image-c
 import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
 import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vue";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
+import JgAmount from "../../components/JgAmount.vue";
 import JgBusinessHelp from "../../components/JgBusinessHelp.vue";
+import JgFormActionBar from "../../components/JgFormActionBar.vue";
 import JgImageCompressToggle from "../../components/JgImageCompressToggle.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
+import JgStatusTag from "../../components/JgStatusTag.vue";
+import JgSubmitResult, { resolveApprovalSmsTimingHint } from "../../components/JgSubmitResult.vue";
 import { SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY } from "../../components/file-upload-policy.config";
 import {
   applyJgBusinessGridLiveEdit,
@@ -116,6 +120,22 @@ const loadingOptions = ref(false);
 const saving = ref(false);
 const submittingAfterSave = ref(false);
 const error = ref("");
+
+interface SubmittedExpenseResult {
+  id: string;
+  code: string;
+  detailPath: string;
+  subtitle: string;
+  claimTypeLabel: string;
+  scopeLabel: string;
+  amountText?: string;
+  amountCents?: string;
+  attachedCount: number;
+  approvalRoute: string[];
+  smsTimingHint: string;
+}
+
+const submittedResult = ref<SubmittedExpenseResult | null>(null);
 
 const canEditCurrentDraft = computed(() =>
   !isEditMode.value || Boolean(editDetail.value?.canEditReturnedDraft)
@@ -814,12 +834,12 @@ const externalLoanOffsetPreview = computed(() =>
 const externalLoanOffsetPreviewMessage = computed(() => {
   const preview = externalLoanOffsetPreview.value;
   if (!preview) return "";
-  const availableText = `¥${centsTextToYuanText(preview.availableOffsetAmountCents)}`;
+  const availableText = formatCentsDisplay(preview.availableOffsetAmountCents);
   if (!preview.requestedAmountCents) {
     return `「${preview.borrowerName}」当前范围未清可冲抵备用金余额 ${availableText}，填写费用明细金额后提交将自动冲抵。`;
   }
-  const offsetText = `¥${centsTextToYuanText(preview.estimatedOffsetAmountCents)}`;
-  const payableText = `¥${centsTextToYuanText(preview.estimatedPayableAmountCents)}`;
+  const offsetText = formatCentsDisplay(preview.estimatedOffsetAmountCents);
+  const payableText = formatCentsDisplay(preview.estimatedPayableAmountCents);
   return `「${preview.borrowerName}」当前范围未清可冲抵备用金余额 ${availableText}；本次提交后预计自动冲抵 ${offsetText}，预计剩余应付 ${payableText}。`;
 });
 function parseLoanCents(value?: string | null): bigint {
@@ -1085,6 +1105,7 @@ async function loadOptions() {
   recoveryReady = false;
   recovery = undefined;
   recoveryOwner = owner;
+  submittedResult.value = null;
   loadingOptions.value = true;
   error.value = "";
   try {
@@ -1657,6 +1678,154 @@ function incidentalPayeeError(): string {
   return form.claimType === "incidental_expense" && !form.payeeName.trim() ? "无合同直接付款收款对象必填" : "";
 }
 
+const missingRequiredSummary = computed(() => {
+  const missing: string[] = [];
+  if (form.claimType === "loan" && form.loanFundingChannel !== "public_cash" && form.loanFundingChannel !== "company") {
+    missing.push("放款渠道");
+  }
+  if (form.claimType === "incidental_expense" && !isLinkedIncidentalCategoryLocked.value && !form.incidentalExpenseCategory) {
+    missing.push("费用分类");
+  }
+  if (form.claimType !== "loan") {
+    if (!resolvedPaymentSubject.value.kind || (!form.projectId && resolvedPaymentSubject.value.kind === "pending")) {
+      missing.push(form.projectId ? "拟付款主体" : "承担与付款主体");
+    }
+  }
+  if (form.applicantMode === "no_account") {
+    if (!form.applicantName.trim()) {
+      missing.push(form.claimType === "loan" ? "借款人姓名" : "报销人姓名");
+    }
+  } else if (!form.applicantUserId) {
+    missing.push("报销人/借款人");
+  }
+  if (!form.reason.trim()) {
+    missing.push(form.claimType === "loan" ? "借款事由" : form.claimType === "reimbursement" ? "报销事由" : "费用事由");
+  }
+  if (form.claimType === "reimbursement") {
+    const lines = previewLines.value;
+    if (!lines.length) {
+      missing.push("费用明细");
+    } else {
+      const hasIncompleteLineMeta = lines.some(
+        (line) => !line.expenseCategory.trim() || !line.occurredOn.trim() || !line.purpose.trim()
+      );
+      if (hasIncompleteLineMeta) missing.push("明细类别与用途");
+      const hasInvalidLineAmount = !lineTotalYuan.value || lines.some((line) => {
+        try {
+          parseExpenseAmountYuan(normalizeLivePreviewDecimalText(line.amountYuan), "费用金额");
+          return false;
+        } catch {
+          return true;
+        }
+      });
+      if (hasInvalidLineAmount) missing.push("明细金额");
+      if (lines.some((line) => line.evidenceType === "none" && !line.noEvidenceReason.trim())) {
+        missing.push("无凭证原因");
+      }
+    }
+  } else {
+    let validAmount = false;
+    const rawAmount = form.requestedAmountYuan.trim();
+    if (rawAmount) {
+      try {
+        validAmount = BigInt(yuanTextToCentsText(rawAmount)) > 0n;
+      } catch {
+        validAmount = false;
+      }
+    }
+    if (!validAmount) {
+      missing.push(form.claimType === "loan" ? "借款金额" : "付款金额");
+    }
+  }
+  if (form.claimType === "incidental_expense" && !form.payeeName.trim()) {
+    missing.push("收款对象");
+  }
+  return {
+    count: missing.length,
+    items: missing,
+    summary: missing.slice(0, 3).join("、") + (missing.length > 3 ? ` 等 ${missing.length} 项` : "")
+  };
+});
+
+const actionBarAmountText = computed(() => {
+  if (form.claimType === "reimbursement") {
+    return lineTotalYuan.value ?? "";
+  }
+  const raw = form.requestedAmountYuan.trim();
+  if (!raw) return "";
+  try {
+    yuanTextToCentsText(raw);
+    return raw;
+  } catch {
+    return "";
+  }
+});
+
+const actionBarDraftHint = computed(() => {
+  if (isEditMode.value) {
+    return "修改草稿需点击「保存草稿」或「保存并提交审批」才会同步到系统。";
+  }
+  return "仅存本机，点「保存草稿」才存入系统。";
+});
+
+function claimTypeDisplayLabel(claimType: ClaimType): string {
+  if (claimType === "loan") return "暂支备用金 / 借款";
+  if (claimType === "incidental_expense") return "无合同直接付款";
+  return "员工报销";
+}
+
+function resolveCurrentScopeLabel(): string {
+  if (form.projectId) {
+    const matched =
+      availableProjects.value.find((item) => item.id === form.projectId) ??
+      options.value?.projects.find((item) => item.id === form.projectId);
+    return matched ? `${matched.code} · ${matched.name}` : "指定项目";
+  }
+  return form.claimType === "loan" ? "无项目（通用备用金）" : "公司日常";
+}
+
+function buildSubmittedApprovalRoute(): string[] {
+  const includeDeputyGm =
+    form.claimType === "reimbursement" &&
+    (selectedProcurementKind.value === "general" || selectedPurchaseBatch.value?.kind === "general");
+  return [
+    ...(form.projectId ? ["项目经理"] : []),
+    "综合部主管",
+    "财务主管",
+    ...(includeDeputyGm ? ["副总经理"] : []),
+    "董事长/总经理任一人"
+  ];
+}
+
+async function createAnotherClaim() {
+  submittedResult.value = null;
+  bypassLeaveGuard = false;
+  fieldErrors.reason = "";
+  fieldErrors.applicantName = "";
+  fieldErrors.applicantUserId = "";
+  fieldErrors.paymentSubjectChoice = "";
+  fieldErrors.incidentalExpenseCategory = "";
+  recoveryMessage.value = "";
+  recoveryConflict.value = false;
+  submissionUncertain.value = false;
+  const queryClaimType = parseQueryClaimType(route.query.type ?? route.query.claimType);
+  resetForm(queryClaimType ?? "reimbursement");
+  const owner = auth.user?.id ?? "";
+  recoveryOwner = owner;
+  if (owner) {
+    recovery = localBusinessForm(localStorage, owner, "expense-create");
+    try {
+      recovery.syncRevision();
+    } catch {
+      /* ignore localStorage revision sync error on reset */
+    }
+  }
+  await nextTick();
+  initialFormDigest = formDigest();
+  recoveryReady = Boolean(recovery);
+  void loadSelectableProcurements();
+}
+
 function validateAll(): string {
   if (form.claimType === "loan" && form.loanFundingChannel !== "public_cash" && form.loanFundingChannel !== "company") {
     return "请选择放款渠道（现金或公司）";
@@ -2062,11 +2231,37 @@ async function save(submitImmediately = false) {
     if (submitImmediately) {
       try {
         await submitExpenseClaimWithCapability(claim.id);
+        const detailPath = `/费用与报销/${encodeURIComponent(claim.id)}`;
+        const subtitle =
+          attachedCount > 0
+            ? `已随单附 ${attachedCount} 份发票/凭证，如需补充资料可在单据详情页继续上传。`
+            : "当前未上传发票/凭证，审批与财务核对前可随时前往单据详情页补充上传。";
+        const submittedAmountText =
+          claim.requestedAmountYuan ||
+          (form.claimType === "reimbursement"
+            ? (lineTotalYuan.value ?? "")
+            : form.requestedAmountYuan.trim());
+        submittedResult.value = {
+          id: claim.id,
+          code: claim.code || claim.id,
+          detailPath,
+          subtitle,
+          claimTypeLabel: claimTypeDisplayLabel(form.claimType),
+          scopeLabel: resolveCurrentScopeLabel(),
+          amountText: submittedAmountText || undefined,
+          amountCents: !submittedAmountText && claim.requestedAmountCents ? claim.requestedAmountCents : undefined,
+          attachedCount,
+          approvalRoute: buildSubmittedApprovalRoute(),
+          smsTimingHint: resolveApprovalSmsTimingHint()
+        };
         toastSuccess(
           attachedCount > 0
             ? `已创建并提交审批（已附 ${attachedCount} 份发票/凭证），如需补传资料可在详情页继续追加；${APPROVAL_SUBMIT_SMS_DIGEST_HINT}`
             : `已创建并提交审批，如需补传发票照片可在详情页继续上传；${APPROVAL_SUBMIT_SMS_DIGEST_HINT}`
         );
+        bypassLeaveGuard = true;
+        window?.scrollTo?.({ top: 0, behavior: "smooth" });
+        return;
       } catch (submitError) {
         toastWarning(
           `草稿已保存，但自动提交未完成：${formatUnknownApiError(submitError, "请在详情页点击提交审批")}`
@@ -2157,7 +2352,7 @@ function cancelLeavePage() {
 }
 
 onBeforeRouteLeave((to) => {
-  if (bypassLeaveGuard) return true;
+  if (bypassLeaveGuard || submittedResult.value) return true;
   if (saving.value) return false;
   if (!hasUnsavedChanges.value) return true;
   pendingLeaveTarget.value = to.fullPath;
@@ -2167,6 +2362,7 @@ onBeforeRouteLeave((to) => {
 
 function handleBeforeUnload(event: BeforeUnloadEvent) {
   recoverySaver.flush(false);
+  if (submittedResult.value) return;
   if (!saving.value && !hasUnsavedChanges.value) return;
   event.preventDefault();
   event.returnValue = "";
@@ -2192,21 +2388,55 @@ onBeforeUnmount(() => {
 
 <template>
   <JgActionPageShell
-    :title="shellTitle"
-    :subtitle="shellSubtitle"
-    :business-code="isEditMode ? (editDetail?.code ?? '') : ''"
-    :status-label="isEditMode ? editStatusLabel : ''"
-    :status-tone="isEditMode ? editStatusTone : 'default'"
+    :title="submittedResult ? '费用申请已提交审批' : shellTitle"
+    :subtitle="submittedResult ? '单据已进入审批流程，您可查看详情核对进度、继续填写新单或返回工作台。' : shellSubtitle"
+    :business-code="submittedResult ? submittedResult.code : (isEditMode ? (editDetail?.code ?? '') : '')"
+    :status-label="submittedResult ? '审批中' : (isEditMode ? editStatusLabel : '')"
+    :status-tone="submittedResult ? 'primary' : (isEditMode ? editStatusTone : 'default')"
     :back-label="isEditMode ? '返回费用详情' : '返回费用与报销工作台'"
     :busy="saving"
+    :loading="!submittedResult && loadingOptions && !options"
+    loading-label="正在准备费用填报表单…"
+    :sticky-footer="!submittedResult"
     wide
     @back="requestBack"
   >
+    <JgSubmitResult
+      v-if="submittedResult"
+      title="费用申请已提交审批"
+      :subtitle="submittedResult.subtitle"
+      :business-code="submittedResult.code"
+      :amount-text="submittedResult.amountText"
+      :amount-cents="submittedResult.amountCents"
+      :business-type-label="submittedResult.claimTypeLabel"
+      :scope-label="submittedResult.scopeLabel"
+      :approval-route="submittedResult.approvalRoute"
+      :sms-timing-hint="submittedResult.smsTimingHint"
+      primary-action-label="查看单据详情"
+      :primary-action-to="submittedResult.detailPath"
+      create-another-label="再填一单"
+      secondary-action-label="返回费用与报销工作台"
+      :secondary-action-to="workbenchPath"
+      @create-another="createAnotherClaim"
+    />
+
     <section
+      v-else
       ref="formContainerRef"
       class="expense-claim-create jg-surface-panel"
       :inert="saving || undefined"
     >
+      <p
+        v-if="options && (!isEditMode || editDetail) && canEditCurrentDraft"
+        class="recovery-message"
+      >
+        <template v-if="!isEditMode">
+          带 <span class="jg-required-mark" aria-hidden="true">*</span> 为必填项，系统会自动暂存到本机，点击「保存草稿」才存入系统。
+        </template>
+        <template v-else>
+          带 <span class="jg-required-mark" aria-hidden="true">*</span> 为必填项，修改完成后请点击底部「保存草稿」或「保存并提交审批」。
+        </template>
+      </p>
       <ApprovalRejectionBanner
         v-if="isEditMode && editDetail"
         business-type="expense_claim"
@@ -2237,7 +2467,7 @@ onBeforeUnmount(() => {
         >
           <t-button
             size="small"
-            theme="warning"
+            theme="default"
             variant="outline"
           >
             忽略旧暂存，以当前页面继续保存
@@ -2295,7 +2525,7 @@ onBeforeUnmount(() => {
         />
       </div>
 
-      <t-loading :loading="loadingOptions" :delay="200">
+      <t-loading :loading="loadingOptions && Boolean(options)" :delay="200">
         <t-alert
           v-if="isEditMode && editDetail && !canEditCurrentDraft"
           theme="warning"
@@ -2312,7 +2542,7 @@ onBeforeUnmount(() => {
               theme="info"
               message="本草稿已绑定历史采购批次或对公采购直付来源，业务类型与所属项目保持锁定，其余字段和附件均可正常修改。"
             />
-            <t-form label-align="top">
+            <t-form label-align="top" required-mark-position="left">
               <t-form-item
                 label="业务类型"
                 required-mark
@@ -2669,7 +2899,7 @@ onBeforeUnmount(() => {
             </h2>
 
             <template v-if="form.claimType === 'reimbursement'">
-              <t-form label-align="top">
+              <t-form label-align="top" required-mark-position="left">
                 <t-form-item
                   label="报销事由"
                   required-mark
@@ -2687,15 +2917,16 @@ onBeforeUnmount(() => {
 
               <div class="expense-claim-create__categories">
                 <span>常用费用类别（点选快速填入）：</span>
-                <t-tag
+                <t-button
                   v-for="category in expenseCategoryOptions"
                   :key="category.name"
-                  variant="light"
-                  class="expense-claim-create__category-tag"
+                  size="small"
+                  theme="default"
+                  variant="outline"
                   @click="addLineWithCategory(category.name)"
                 >
                   {{ category.name }}{{ category.usageCount ? `（${category.usageCount}）` : "" }}
-                </t-tag>
+                </t-button>
               </div>
 
               <t-alert
@@ -2722,7 +2953,7 @@ onBeforeUnmount(() => {
                     <span>{{ item.categoryLabel }}</span>
                     <span>{{ item.reason }}</span>
                     <span class="jg-money">
-                      {{ item.estimatedAmount != null ? `预计 ¥${item.estimatedAmount}` : "预计金额待明确" }}
+                      {{ item.estimatedAmount != null ? `预计 ${formatYuanDisplay(item.estimatedAmount)}` : "预计金额待明确" }}
                     </span>
                   </li>
                 </ul>
@@ -2747,7 +2978,12 @@ onBeforeUnmount(() => {
               <div class="expense-claim-create__total-bar">
                 <span>申请合计金额（由明细自动汇总）</span>
                 <strong class="jg-money">
-                  {{ lineTotalYuan ? `¥${lineTotalYuan}` : "待填写明细金额" }}
+                  <JgAmount
+                    v-if="lineTotalYuan"
+                    :value="lineTotalYuan"
+                    align="left"
+                  />
+                  <span v-else>待填写明细金额</span>
                 </strong>
               </div>
             </template>
@@ -2770,7 +3006,7 @@ onBeforeUnmount(() => {
             <h2 class="expense-claim-create__card-title">
               3. 收款信息
             </h2>
-            <t-form label-align="top">
+            <t-form label-align="top" required-mark-position="left">
               <t-form-item label="收款方式">
                 <t-radio-group v-model="form.paymentMethod">
                   <t-radio value="bank_transfer">
@@ -2813,14 +3049,12 @@ onBeforeUnmount(() => {
                   text="发票或凭证为选填项，不阻断提交。建议在此直接上传发票/收据照片以便审批与财务核对，也可后续在详情页补传。"
                 />
               </h2>
-              <t-tag
+              <JgStatusTag
                 v-if="displayedAttachmentCount > 0"
-                theme="success"
-                variant="light"
+                :label="`已上传 ${displayedAttachmentCount} 份`"
+                tone="success"
                 size="small"
-              >
-                已上传 {{ displayedAttachmentCount }} 份
-              </t-tag>
+              />
             </div>
 
             <div class="expense-claim-create__uploader">
@@ -2928,32 +3162,29 @@ onBeforeUnmount(() => {
       </t-loading>
     </section>
 
-    <template #footer>
-      <t-button
-        variant="outline"
-        :disabled="saving"
-        @click="requestBack"
-      >
-        {{ isEditMode ? "取消并返回" : "取消" }}
-      </t-button>
-      <t-button
-        v-if="canEditCurrentDraft"
-        variant="outline"
-        :loading="saving && !submittingAfterSave"
+    <template
+      v-if="!submittedResult"
+      #footer
+    >
+      <JgFormActionBar
+        :missing-count="canEditCurrentDraft ? missingRequiredSummary.count : undefined"
+        :missing-summary="canEditCurrentDraft ? missingRequiredSummary.summary : ''"
+        :amount-text="actionBarAmountText"
+        amount-label="本单合计"
+        :draft-hint="actionBarDraftHint"
+        :cancel-label="isEditMode ? '取消并返回' : '取消'"
+        draft-label="保存草稿"
+        :show-draft="canEditCurrentDraft"
+        primary-label="保存并提交审批"
+        :show-primary="canEditCurrentDraft"
+        :busy="saving"
+        :draft-loading="saving && !submittingAfterSave"
+        :primary-loading="saving && submittingAfterSave"
         :disabled="loadingOptions || saving || attachmentUploading || (!isEditMode && submissionUncertain)"
-        @click="save(false)"
-      >
-        保存草稿
-      </t-button>
-      <t-button
-        v-if="canEditCurrentDraft"
-        theme="primary"
-        :loading="saving && submittingAfterSave"
-        :disabled="loadingOptions || saving || attachmentUploading || (!isEditMode && submissionUncertain)"
-        @click="save(true)"
-      >
-        保存并提交审批
-      </t-button>
+        @cancel="requestBack"
+        @save-draft="save(false)"
+        @submit="save(true)"
+      />
     </template>
   </JgActionPageShell>
 
@@ -3058,14 +3289,14 @@ onBeforeUnmount(() => {
 }
 
 .expense-claim-create__type-card.is-active {
-  border-color: var(--jg-color-brand);
+  border-color: var(--jg-color-focus-outline);
   background: var(--jg-color-bg-brand-soft);
 }
 
 .expense-claim-create__type-desc {
   color: var(--jg-color-text-tertiary);
   font-size: var(--jg-font-size-meta);
-  line-height: 1.4;
+  line-height: var(--jg-line-height-compact);
 }
 
 .expense-claim-create__hint {
@@ -3081,10 +3312,6 @@ onBeforeUnmount(() => {
   align-items: center;
   color: var(--jg-color-text-secondary);
   font-size: var(--jg-font-size-meta);
-}
-
-.expense-claim-create__category-tag {
-  cursor: pointer;
 }
 
 .expense-claim-create__total-bar {

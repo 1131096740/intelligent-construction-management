@@ -225,6 +225,74 @@ describe("ExpenseClaimCreatePage 一屏上传发票与凭证体验", () => {
       })
     );
     expect(runtime.submitExpenseClaim).toHaveBeenCalledWith("claim-1");
+    // Wave 2B: 新建提交审批成功后停留结果页，不再瞬间跳走
+    expect(runtime.replace).not.toHaveBeenCalled();
+    const extended = setupResult as unknown as {
+      submittedResult: {
+        value: {
+          id: string;
+          code: string;
+          detailPath: string;
+          attachedCount: number;
+          approvalRoute: string[];
+          smsTimingHint: string;
+        } | null;
+      };
+      missingRequiredSummary: { value: { count: number; summary: string } };
+      createAnotherClaim: () => Promise<void>;
+    };
+    expect(extended.submittedResult.value).toEqual(
+      expect.objectContaining({
+        id: "claim-1",
+        code: "BX-20261215-001",
+        detailPath: "/费用与报销/claim-1",
+        attachedCount: 1,
+        approvalRoute: ["综合部主管", "财务主管", "董事长/总经理任一人"]
+      })
+    );
+    expect(extended.submittedResult.value?.smsTimingHint).toContain("短信");
+
+    // 点击“再填一单”后干净重置表单并重新计数必填缺项
+    await extended.createAnotherClaim();
+    await flushAll();
+    expect(extended.submittedResult.value).toBeNull();
+    expect(setupResult.form.reason).toBe("");
+    expect(setupResult.form.attachments).toHaveLength(0);
+    expect(extended.missingRequiredSummary.value.count).toBeGreaterThan(0);
+    scope.stop();
+  });
+
+  it("自动提交失败兜底仍跳转详情页，不卡死在新建页", async () => {
+    runtime.submitExpenseClaim.mockRejectedValueOnce(new Error("审批节点暂缺有效候选人"));
+
+    const scope = effectScope();
+    const setupResult = scope.run(() =>
+      ExpenseClaimCreatePage.setup!(
+        { mode: "create" },
+        { attrs: {}, slots: {}, emit: () => undefined, expose: () => undefined }
+      )
+    ) as unknown as {
+      form: {
+        reason: string;
+        lines: Array<{ expenseCategory: string; purpose: string; amountYuan: string }>;
+      };
+      submittedResult: { value: unknown };
+      loadOptions: () => Promise<void>;
+      save: (submitImmediately?: boolean) => Promise<void>;
+    };
+
+    await setupResult.loadOptions();
+    await flushAll();
+
+    setupResult.form.reason = "自动提交失败兜底验证";
+    setupResult.form.lines[0]!.expenseCategory = "交通费";
+    setupResult.form.lines[0]!.purpose = "市内交通";
+    setupResult.form.lines[0]!.amountYuan = "60.00";
+    await flushAll();
+
+    await setupResult.save(true);
+    expect(setupResult.submittedResult.value).toBeNull();
+    expect(runtime.replace).toHaveBeenCalledWith("/费用与报销/claim-1");
     scope.stop();
   });
 
