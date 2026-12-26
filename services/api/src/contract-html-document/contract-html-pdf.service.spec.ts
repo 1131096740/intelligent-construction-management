@@ -5,6 +5,7 @@ import { decodePDFRawStream, degrees, PDFArray, PDFDocument, PDFName, PDFRawStre
 import sharpModule = require("sharp");
 import { ConcurrencyGate } from "../common/concurrency-gate";
 import { OfficeAttachmentValidationError } from "../contract-document/libreoffice-converter";
+import * as pdfCjkCmap from "../pdf/pdf-cjk-cmap";
 import type { SharedChromiumService } from "../pdf/shared-chromium.service";
 import {
   buildContractHtmlPrintDocument,
@@ -53,9 +54,10 @@ describe("合同正文 A4 PDF", () => {
         .map((stream) => Buffer.from(decodePDFRawStream(stream).decode()).toString())
         .filter((value) => value.includes("begincmap"))
         .join("\n");
-      // 第、页、共 only appear in the printed margin, proving the Chinese footer was embedded.
-      for (const codePoint of ["7B2C", "5171"]) expect(fontMaps.toUpperCase()).toContain(`<${codePoint}>`);
-      expect(fontMaps).toMatch(/<(?:9875|2eda)>/iu);
+      // 第、页、共 only appear in the printed margin, proving the Chinese footer was embedded
+      // and Kangxi radical ⻚ (U+2EDA) was normalized to standard 页 (U+9875).
+      for (const codePoint of ["7B2C", "5171", "9875"]) expect(fontMaps.toUpperCase()).toContain(`<${codePoint}>`);
+      expect(fontMaps.toUpperCase()).not.toContain("<2EDA>");
       expect(requests).toBe(0);
     } finally {
       await browserPdf.onModuleDestroy();
@@ -395,5 +397,103 @@ describe("合同正文 A4 PDF", () => {
     const blankPage = mergedPdf.getPage(4);
     expect(blankPage.getRotation().angle).toBe(90);
     expect(blankPage.node.Resources()?.toString()).toContain("/XObject");
+  });
+
+  it("保存合同 PDF 前调用 normalizePdfToUnicodeCmaps，将正文与附件中的康熙部首 ToUnicode CMap 规范化为标准汉字", async () => {
+    const extractCmapText = async (bytes: Buffer): Promise<string> => {
+      const loaded = await PDFDocument.load(bytes);
+      return loaded.context
+        .enumerateIndirectObjects()
+        .map(([, object]) => object)
+        .filter(
+          (object): object is PDFRawStream =>
+            object instanceof PDFRawStream && object.getContentsSize() <= 128_000
+        )
+        .map((stream) => {
+          const filter = stream.dict.get(PDFName.of("Filter"))?.toString();
+          const decoded = filter === "/FlateDecode" ? decodePDFRawStream(stream).decode() : stream.getContents();
+          return Buffer.from(decoded).toString("latin1");
+        })
+        .filter((text) => text.includes("begincmap") && text.includes("endcmap"))
+        .join("\n")
+        .toUpperCase();
+    };
+
+    const bodyPdf = await PDFDocument.create();
+    const bodyPage = bodyPdf.addPage([595.28, 841.89]);
+    const bodyCmap = [
+      "/CIDInit /ProcSet findresource begin",
+      "12 dict begin",
+      "begincmap",
+      "1 begincodespacerange",
+      "<0000> <FFFF>",
+      "endcodespacerange",
+      "4 beginbfchar",
+      "<0001> <2F2F>", // ⼯ -> 工 (5DE5)
+      "<0002> <2F45>", // ⽅ -> 方 (65B9)
+      "<0003> <2EDA>", // ⻚ -> 页 (9875)
+      "<0004> <2ED3>", // ⻓ -> 长 (957F)
+      "endbfchar",
+      "1 beginbfrange",
+      "<0010> <0011> [<2F08> <2FA6>]", // ⼈ -> 人 (4EBA), ⾦ -> 金 (91D1)
+      "endbfrange",
+      "endcmap",
+      "end",
+      "end"
+    ].join("\n");
+    const bodyCmapRef = bodyPdf.context.register(bodyPdf.context.flateStream(Buffer.from(bodyCmap, "latin1")));
+    bodyPage.node.set(PDFName.of("JGTestCmap"), bodyCmapRef);
+    const bodyBytes = Buffer.from(await bodyPdf.save());
+
+    const attachmentPdf = await PDFDocument.create();
+    const attachmentPage = attachmentPdf.addPage([595.28, 841.89]);
+    const attachmentCmap = [
+      "begincmap",
+      "2 beginbfchar",
+      "<0005> <2F47>", // ⽇ -> 日 (65E5)
+      "<0006> <2EC5>", // ⻅ -> 见 (89C1)
+      "endbfchar",
+      "endcmap"
+    ].join("\n");
+    const attachmentCmapRef = attachmentPdf.context.register(
+      attachmentPdf.context.flateStream(Buffer.from(attachmentCmap, "latin1"))
+    );
+    attachmentPage.node.set(PDFName.of("JGAttachmentCmap"), attachmentCmapRef);
+    const attachmentBytes = Buffer.from(await attachmentPdf.save());
+
+    const mockChromium = {
+      pool: {
+        withContext: jest.fn(async (callback: (context: unknown) => Promise<Uint8Array>) => {
+          const page = {
+            route: jest.fn().mockResolvedValue(undefined),
+            setContent: jest.fn().mockResolvedValue(undefined),
+            pdf: jest.fn().mockResolvedValue(bodyBytes),
+            close: jest.fn().mockResolvedValue(undefined)
+          };
+          return callback({ newPage: jest.fn().mockResolvedValue(page) });
+        }),
+        close: jest.fn().mockResolvedValue(undefined)
+      }
+    } as unknown as SharedChromiumService;
+
+    const spy = jest.spyOn(pdfCjkCmap, "normalizePdfToUnicodeCmaps");
+    try {
+      const service = new ContractHtmlPdfService(mockChromium);
+      const output = await service.render("<p>工程合同正文</p>", [
+        { originalName: "资质附件.pdf", mimeType: "application/pdf", buffer: attachmentBytes }
+      ]);
+
+      expect(spy).toHaveBeenCalledTimes(1);
+
+      const cmapText = await extractCmapText(output);
+      for (const expectedCodePoint of ["5DE5", "65B9", "9875", "957F", "4EBA", "91D1", "65E5", "89C1"]) {
+        expect(cmapText).toContain(`<${expectedCodePoint}>`);
+      }
+      for (const kangxiRadical of ["2F2F", "2F45", "2EDA", "2ED3", "2F08", "2FA6", "2F47", "2EC5"]) {
+        expect(cmapText).not.toContain(`<${kangxiRadical}>`);
+      }
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

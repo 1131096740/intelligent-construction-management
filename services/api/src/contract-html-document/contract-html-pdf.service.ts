@@ -14,6 +14,7 @@ import {
   OFFICE_PREVIEW_PDF_CONVERTER,
   type OfficePreviewPdfConverter
 } from "../file/office-preview-pdf";
+import { normalizePdfToUnicodeCmaps } from "../pdf/pdf-cjk-cmap";
 import { buildCjkVectorOverlayPdf } from "../pdf/pdf-cjk-vector-overlay";
 import {
   getPdfDisplayedPageGeometry,
@@ -281,6 +282,7 @@ export class ContractHtmlPdfService implements OnModuleDestroy {
       for (let index = 0; index < attachments.length; index += 1) {
         await this.appendAttachment(pdf, attachments[index], index + 1);
       }
+      normalizePdfToUnicodeCmaps(pdf);
       pdf.setCreationDate(PDF_EPOCH);
       pdf.setModificationDate(PDF_EPOCH);
       return Buffer.from(await pdf.save());

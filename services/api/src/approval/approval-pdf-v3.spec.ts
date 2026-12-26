@@ -2,7 +2,11 @@ import { PDFDocument } from "pdf-lib";
 import { renderExpenseClaimApprovalForm } from "../expense-claim/expense-claim-approval-form-renderer";
 import { sharedChromiumPool, type SharedChromiumContext } from "../pdf/shared-chromium.service";
 import { renderSpotProcurementApprovalForm } from "../spot-procurement/spot-procurement-form-renderer";
-import { closeApprovalPdfBrowser, renderApprovalFormV3Pdf } from "./approval-pdf-html-renderer";
+import {
+  buildApprovalFormV3Html,
+  closeApprovalPdfBrowser,
+  renderApprovalFormV3Pdf
+} from "./approval-pdf-html-renderer";
 import { detectUnexpectedEnglishTokens } from "./approval-pdf-labels";
 import { pdfPublicTextItems } from "./approval-pdf-text.test-support";
 import { buildV3DocumentFromRenderInput } from "./approval-pdf-v3-mapper";
@@ -345,6 +349,38 @@ describe("Approval PDF V3.1 formal凭证版式、A4/A5纸张约束与零英文�
       label: "计划付款日期",
       value: "2026-12-30"
     });
+  });
+
+  it("prioritizes Songti/Serif CJK fonts ahead of Noto Sans SC in .doc-title across A4 and A5 approval forms", () => {
+    for (const paper of ["A4_PORTRAIT", "A5_LANDSCAPE"] as const) {
+      const html = buildApprovalFormV3Html({
+        paper,
+        title: "合同审批单",
+        code: "HT-2026-FONT-01",
+        infoFields: [{ label: "合同名称", value: "字体优先级测试" }],
+        approvals: []
+      });
+      const match = html.match(/\.doc-title\s*\{[^}]*font-family:\s*([^;]+);/u);
+      expect(match).not.toBeNull();
+      const fontList = match![1].split(",").map((item) => item.trim().replace(/^["']|["']$/gu, ""));
+      const notoSerifIdx = fontList.indexOf("Noto Serif CJK SC");
+      const sourceHanSerifIdx = fontList.indexOf("Source Han Serif SC");
+      const songtiIdx = fontList.indexOf("Songti SC");
+      const simSunIdx = fontList.indexOf("SimSun");
+      const notoSansIdx = fontList.indexOf("Noto Sans SC");
+
+      expect(fontList[0]).toBe("Liberation Serif");
+      expect(songtiIdx).toBeGreaterThan(-1);
+      expect(notoSerifIdx).toBeGreaterThan(-1);
+      expect(sourceHanSerifIdx).toBeGreaterThan(-1);
+      expect(simSunIdx).toBeGreaterThan(-1);
+      expect(notoSansIdx).toBeGreaterThan(-1);
+      expect(songtiIdx).toBeLessThan(notoSansIdx);
+      expect(notoSerifIdx).toBeLessThan(notoSansIdx);
+      expect(sourceHanSerifIdx).toBeLessThan(notoSansIdx);
+      expect(simSunIdx).toBeLessThan(notoSansIdx);
+      expect(fontList[fontList.length - 1]).toBe("serif");
+    }
   });
 
   it("applies bounded PDF_CHROMIUM_RENDER_TIMEOUT_MS to setContent and preserves 30s default when unset or invalid", async () => {

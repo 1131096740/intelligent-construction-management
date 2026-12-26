@@ -429,7 +429,7 @@ export function buildApprovalFormV3Html(doc: ApprovalPdfV3Document, fontFaceCss 
     .sheet { position: relative; width: 100%; }
     .num { font-variant-numeric: tabular-nums; }
     .doc-title {
-      font-family: "Songti SC", "STSong", "SimSun", "Noto Sans SC", "Noto Sans CJK SC", "PingFang SC", "WenQuanYi Zen Hei", "Noto Serif CJK SC", "Approval Chinese", serif;
+      font-family: "Liberation Serif", "Songti SC", "STSong", "Noto Serif CJK SC", "Source Han Serif SC", "SimSun", "Noto Sans SC", "Approval Chinese", serif;
       font-size: ${titleFont};
       font-weight: 700;
       letter-spacing: 0.06em;
