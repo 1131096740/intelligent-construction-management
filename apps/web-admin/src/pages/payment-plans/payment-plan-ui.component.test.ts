@@ -20,6 +20,8 @@ import {
   resolveApprovalWorkItemTargetPath
 } from "../approval-center/approval-center-view";
 import { adminNavigationGroups, webAdminRoutes } from "../../routes/route-records";
+import * as jgAmountConfig from "../../components/jg-amount.config";
+import * as jgStatusTagConfig from "../../components/jg-status-tag.config";
 import * as paymentPlanHelpers from "./payment-plan.helpers";
 
 interface TestNode {
@@ -151,11 +153,50 @@ const PaymentPlanCandidateDialogClient = compileSfc(
   }
 );
 
+const JgCopyTextStub = defineComponent({
+  name: "JgCopyText",
+  setup(_, { slots, attrs }) {
+    return () => h("span", attrs, slots.default?.());
+  }
+});
+
+const JgAmountClient = compileSfc(
+  "../../components/JgAmount.vue",
+  (name) => {
+    if (name === "./jg-amount.config") return jgAmountConfig;
+    if (name === "./JgCopyText.vue") return { __esModule: true, default: JgCopyTextStub };
+    throw new Error(`Unexpected JgAmount dep: ${name}`);
+  }
+);
+
+const JgStatusTagClient = compileSfc(
+  "../../components/JgStatusTag.vue",
+  (name) => {
+    if (name === "./jg-status-tag.config") return jgStatusTagConfig;
+    throw new Error(`Unexpected JgStatusTag dep: ${name}`);
+  }
+);
+
+const JgMobileRecordCardClient = compileSfc(
+  "../../components/JgMobileRecordCard.vue",
+  (name) => {
+    if (name === "./JgAmount.vue") return { __esModule: true, default: JgAmountClient };
+    if (name === "./JgBusinessRecordLink.vue") {
+      return { __esModule: true, default: JgBusinessRecordLinkStub };
+    }
+    if (name === "./JgStatusTag.vue") return { __esModule: true, default: JgStatusTagClient };
+    throw new Error(`Unexpected JgMobileRecordCard dep: ${name}`);
+  }
+);
+
 const PaymentPlanMobileItemCardsClient = compileSfc(
   "./components/PaymentPlanMobileItemCards.vue",
   (name) => {
     if (name === "../../../components/JgBusinessRecordLink.vue") {
       return { __esModule: true, default: JgBusinessRecordLinkStub };
+    }
+    if (name === "../../../components/JgMobileRecordCard.vue") {
+      return { __esModule: true, default: JgMobileRecordCardClient };
     }
     if (name === "../payment-plan.helpers") return paymentPlanHelpers;
     throw new Error(`Unexpected dep: ${name}`);
@@ -188,6 +229,13 @@ const TTagStub = defineComponent({
   name: "TTag",
   setup(_, { slots, attrs }) {
     return () => h("t-tag-stub", attrs, slots.default?.());
+  }
+});
+
+const TTooltipStub = defineComponent({
+  name: "TTooltip",
+  setup(_, { slots, attrs }) {
+    return () => h("t-tooltip-stub", attrs, slots.default?.());
   }
 });
 
@@ -281,6 +329,7 @@ function mountComponent(component: Component, props: Record<string, unknown>) {
   });
   app.component("t-button", TButtonStub);
   app.component("t-tag", TTagStub);
+  app.component("t-tooltip", TTooltipStub);
   app.component("t-alert", TAlertStub);
   app.component("t-dialog", TDialogStub);
   app.component("t-tabs", TTabsStub);
@@ -775,6 +824,31 @@ describe("PaymentPlanMobileItemCards compact 3-layer mobile experience", () => {
     expect(detailsText).toContain("按合同约定首付 20%");
     expect(detailsText).toContain("查看原合同与附件");
     expect(detailsText).toContain("FK-20261218-001");
+    expect(walk(container).some((n) => hasClass(n, "jg-mobile-record-card"))).toBe(true);
+    expect(walk(container).some((n) => hasClass(n, "jg-amount--size-summary"))).toBe(true);
+    unmount();
+  });
+
+  it("eliminates 11px mini labels and highlights over-max-payable cards via JgMobileRecordCard risk state", () => {
+    const mobileSource = readLocalSource("./components/PaymentPlanMobileItemCards.vue");
+    expect(mobileSource).toContain("<JgMobileRecordCard");
+    expect(mobileSource).not.toContain("--jg-font-size-mini");
+
+    const riskItem: PaymentPlanItemDetail = {
+      ...sampleItem,
+      id: "item-risk",
+      requestedAmountCents: "300000",
+      maxPayableCents: "200000"
+    };
+    const { container, unmount } = mountComponent(PaymentPlanMobileItemCardsClient, {
+      items: [riskItem],
+      subjectType: "our_company",
+      projectId: "proj-1"
+    });
+
+    expect(walk(container).some((n) => hasClass(n, "jg-mobile-record-card--risk"))).toBe(true);
+    expect(walk(container).some((n) => hasClass(n, "jg-amount--risk"))).toBe(true);
+    expect(textOf(container)).toContain("本次申请金额高于当前实时可付余额");
     unmount();
   });
 });

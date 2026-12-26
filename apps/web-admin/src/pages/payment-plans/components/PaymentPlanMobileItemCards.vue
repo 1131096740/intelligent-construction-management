@@ -2,13 +2,16 @@
 import { ref } from "vue";
 import type { PaymentPlanItemDetail } from "@jiangkong/shared-domain";
 import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
+import JgMobileRecordCard, {
+  type JgMobileRecordFact
+} from "../../../components/JgMobileRecordCard.vue";
 import {
   formatPlanMoney,
   paymentPlanSourceLabel,
   safeBigInt
 } from "../payment-plan.helpers";
 
-defineProps<{
+const props = defineProps<{
   items: readonly PaymentPlanItemDetail[];
   subjectType: "our_company" | "affiliate";
   projectId: string;
@@ -49,6 +52,41 @@ function paymentStatusLabel(status: string | null): string {
       return "待提交";
   }
 }
+
+function buildItemFacts(item: PaymentPlanItemDetail): JgMobileRecordFact[] {
+  const hasPaidAmount = Boolean(item.paidAmountCents && safeBigInt(item.paidAmountCents) > 0n);
+  const progressText = hasPaidAmount
+    ? `${paymentStatusLabel(item.paymentRequestStatus)} · 已付 ${formatPlanMoney(item.paidAmountCents)}`
+    : paymentStatusLabel(item.paymentRequestStatus);
+
+  return [
+    {
+      key: "contract",
+      label: "关联合同",
+      value: item.contractNameSnapshot
+    },
+    {
+      key: "payer",
+      label: props.subjectType === "our_company" ? "拟出款账户" : "付款主体",
+      value:
+        props.subjectType === "our_company"
+          ? (item.plannedPayerAccountNameSnapshot || "未指定")
+          : "施工企业对外支付"
+    },
+    {
+      key: "maxPayable",
+      label: "实时可付参考",
+      amountCents: item.maxPayableCents ?? null,
+      amountTone: isOverMaxPayable(item) ? "risk" : "outflow"
+    },
+    {
+      key: "execution",
+      label: "执行进度",
+      value: progressText,
+      fullWidth: hasPaidAmount
+    }
+  ];
+}
 </script>
 
 <template>
@@ -56,96 +94,45 @@ function paymentStatusLabel(status: string | null): string {
     class="plan-mobile-cards"
     :data-testid="`plan-mobile-cards-${subjectType}`"
   >
-    <article
+    <JgMobileRecordCard
       v-for="item in items"
       :key="item.id"
       class="plan-mobile-card"
       :class="{ 'plan-mobile-card--risk': isOverMaxPayable(item) }"
+      :risk="isOverMaxPayable(item)"
+      :title="item.payeeNameSnapshot"
+      :amount-cents="item.requestedAmountCents"
+      amount-label="本次申请"
+      :amount-tone="isOverMaxPayable(item) ? 'risk' : 'outflow'"
+      :facts="buildItemFacts(item)"
     >
-      <!-- 第一层：收款方 + 类型标签 + 右上角本次申请粗体金额 -->
-      <header class="plan-mobile-card__top">
-        <div class="plan-mobile-card__identity">
-          <strong class="plan-mobile-card__payee">{{ item.payeeNameSnapshot }}</strong>
-          <div class="plan-mobile-card__tags">
-            <t-tag
-              size="small"
-              variant="light"
-              :theme="subjectType === 'our_company' ? 'primary' : 'warning'"
-            >
-              {{ paymentPlanSourceLabel(item.sourceType) }}
-            </t-tag>
-            <t-tag
-              v-if="item.sourceType === 'contract_advance'"
-              size="small"
-              variant="light"
-              theme="warning"
-            >
-              预付款
-            </t-tag>
-          </div>
-        </div>
-        <div class="plan-mobile-card__amount-box">
-          <span class="plan-mobile-card__amount-label">本次申请</span>
-          <strong
-            class="plan-mobile-card__amount"
-            :class="isOverMaxPayable(item) ? 'jg-money--risk' : 'jg-money--outflow'"
-          >
-            {{ formatPlanMoney(item.requestedAmountCents) }}
-          </strong>
-        </div>
-      </header>
-
-      <!-- 第二层：2x2 关键数 -->
-      <dl class="plan-mobile-card__grid">
-        <div class="plan-mobile-card__cell">
-          <dt>关联合同</dt>
-          <dd>{{ item.contractNameSnapshot }}</dd>
-        </div>
-        <div class="plan-mobile-card__cell">
-          <dt>{{ subjectType === "our_company" ? "拟出款账户" : "付款主体" }}</dt>
-          <dd>
-            {{
-              subjectType === "our_company"
-                ? (item.plannedPayerAccountNameSnapshot || "未指定")
-                : "施工企业对外支付"
-            }}
-          </dd>
-        </div>
-        <div class="plan-mobile-card__cell">
-          <dt>实时可付参考</dt>
-          <dd :class="isOverMaxPayable(item) ? 'jg-money--risk' : 'jg-money--outflow'">
-            {{ formatPlanMoney(item.maxPayableCents) }}
-          </dd>
-        </div>
-        <div class="plan-mobile-card__cell">
-          <dt>执行进度</dt>
-          <dd>
-            {{ paymentStatusLabel(item.paymentRequestStatus) }}
-            <template v-if="item.paidAmountCents && safeBigInt(item.paidAmountCents) > 0n">
-              · 已付 {{ formatPlanMoney(item.paidAmountCents) }}
-            </template>
-          </dd>
-        </div>
-      </dl>
-
-      <t-alert
-        v-if="isOverMaxPayable(item)"
-        theme="error"
-        message="本次申请金额高于当前实时可付余额，请注意核对。"
-      />
-
-      <!-- 第三层：展开依据与附件折叠区 -->
-      <footer class="plan-mobile-card__footer">
-        <t-button
+      <template #tags>
+        <t-tag
           size="small"
-          variant="text"
-          theme="primary"
-          :aria-expanded="expandedIds.has(item.id)"
-          data-testid="plan-mobile-card-expand-btn"
-          @click="toggleExpanded(item.id)"
+          variant="light"
+          :theme="subjectType === 'our_company' ? 'primary' : 'warning'"
         >
-          {{ expandedIds.has(item.id) ? "收起依据与附件" : "展开依据与附件" }}
-        </t-button>
+          {{ paymentPlanSourceLabel(item.sourceType) }}
+        </t-tag>
+        <t-tag
+          v-if="item.sourceType === 'contract_advance'"
+          size="small"
+          variant="light"
+          theme="warning"
+        >
+          预付款
+        </t-tag>
+      </template>
+
+      <template
+        v-if="isOverMaxPayable(item) || expandedIds.has(item.id)"
+        #extra
+      >
+        <t-alert
+          v-if="isOverMaxPayable(item)"
+          theme="error"
+          message="本次申请金额高于当前实时可付余额，请注意核对。"
+        />
 
         <div
           v-if="expandedIds.has(item.id)"
@@ -198,8 +185,21 @@ function paymentStatusLabel(status: string | null): string {
             />
           </div>
         </div>
-      </footer>
-    </article>
+      </template>
+
+      <template #actions>
+        <t-button
+          size="small"
+          variant="text"
+          theme="primary"
+          :aria-expanded="expandedIds.has(item.id)"
+          data-testid="plan-mobile-card-expand-btn"
+          @click="toggleExpanded(item.id)"
+        >
+          {{ expandedIds.has(item.id) ? "收起依据与附件" : "展开依据与附件" }}
+        </t-button>
+      </template>
+    </JgMobileRecordCard>
   </div>
 </template>
 
@@ -210,112 +210,15 @@ function paymentStatusLabel(status: string | null): string {
   gap: var(--jg-space-sm);
 }
 
-.plan-mobile-card {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--jg-space-sm);
-  padding: var(--jg-space-md);
-  background: var(--jg-color-bg-surface);
-  border: var(--jg-border-width-base) solid var(--jg-color-border);
-  border-radius: var(--jg-radius-control);
-}
-
-.plan-mobile-card--risk {
-  border-color: var(--jg-color-danger);
-}
-
-.plan-mobile-card__top {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--jg-space-sm);
-}
-
-.plan-mobile-card__identity {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--jg-space-xs);
-  min-width: 0;
-  flex: 1 1 160px;
-}
-
-.plan-mobile-card__payee {
-  color: var(--jg-color-text-primary);
-  font-size: var(--jg-font-size-body);
-  font-weight: var(--jg-font-weight-semibold);
-  overflow-wrap: anywhere;
-}
-
-.plan-mobile-card__tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--jg-space-xs);
-}
-
-.plan-mobile-card__amount-box {
-  display: grid;
-  justify-items: end;
-  flex-shrink: 0;
-}
-
-.plan-mobile-card__amount-label {
-  color: var(--jg-color-text-tertiary);
-  font-size: var(--jg-font-size-mini);
-}
-
-.plan-mobile-card__amount {
-  font-size: var(--jg-font-size-page-title);
-  font-weight: var(--jg-font-weight-bold);
-  line-height: var(--jg-line-height-tight);
-}
-
-.plan-mobile-card__grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--jg-space-sm);
-  margin: 0;
-  padding-top: var(--jg-space-xs);
-  border-top: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
-}
-
-.plan-mobile-card__cell {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--jg-space-xs);
-  min-width: 0;
-}
-
-.plan-mobile-card__cell dt {
-  color: var(--jg-color-text-tertiary);
-  font-size: var(--jg-font-size-mini);
-}
-
-.plan-mobile-card__cell dd {
-  margin: 0;
-  color: var(--jg-color-text-primary);
-  font-size: var(--jg-font-size-meta);
-  font-weight: var(--jg-font-weight-medium);
-  overflow-wrap: anywhere;
-}
-
-.plan-mobile-card__footer {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--jg-space-xs);
-  padding-top: var(--jg-space-xs);
-  border-top: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
-}
-
 .plan-mobile-card__details {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--jg-space-xs);
-  padding: var(--jg-space-sm);
+  padding: var(--jg-space-sm) var(--jg-space-md);
   border-radius: var(--jg-radius-control);
   background: var(--jg-color-bg-muted);
   color: var(--jg-color-text-secondary);
-  font-size: var(--jg-font-size-meta);
+  font-size: var(--jg-font-size-body);
   line-height: var(--jg-line-height-body);
 }
 

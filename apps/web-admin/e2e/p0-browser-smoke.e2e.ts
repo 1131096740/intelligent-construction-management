@@ -2367,14 +2367,208 @@ test("typography geometry sentinels enforce mobile single-line amounts, readable
           name: "E2E 用户",
           phone: "13900000000",
           mustChangePassword: false,
-          roleKeys: ["contract_director", "contract_staff"],
-          globalRoleKeys: ["contract_director", "contract_staff"]
+          roleKeys: ["contract_director", "contract_staff", "project_manager"],
+          globalRoleKeys: ["contract_director", "contract_staff", "project_manager"]
         },
         tokens: { accessToken: "e2e-access-token", refreshToken: "e2e-refresh-token", expiresIn: 900 }
       })
     })
   );
   await routeCoreDetailMocks(page);
+  await mockApprovalProgress(page, [
+    { businessType: "contract_version", businessId: "contract-version-e2e" },
+    { businessType: "contract_archive", businessId: "contract-version-e2e" },
+    { businessType: "settlement", businessId: "settlement-e2e" },
+    { businessType: "settlement_archive", businessId: "settlement-e2e" },
+    { businessType: "payment_request", businessId: "FK-E2E-001" },
+    { businessType: "project_fund_plan", businessId: "plan-typo-1" }
+  ]);
+  await page.route((url) => url.pathname === "/api/me/work-items", (route) =>
+    route.fulfill({
+      json: {
+        generatedAt: "2026-12-26T08:00:00.000Z",
+        visibleProjectCount: 1,
+        queues: {
+          pending: [
+            {
+              id: "wi-typo-1",
+              queue: "pending",
+              businessType: "payment_request",
+              businessId: "FK-TYPO-001",
+              businessCode: "FK-TYPO-2026-0001",
+              title: "西山区市政钢筋第 2 期进度款付款审批",
+              projectName: "西山区草海片区市政配套工程",
+              payeeName: "云南建工钢材供应链有限公司",
+              handlerName: "王经办",
+              applicantName: "王经办",
+              amountText: "¥12,805,000.00",
+              currentNode: "合同主管审批",
+              currentHandlerNames: ["合同主管"],
+              currentHandlerMode: "single",
+              statusLabel: "审批中",
+              stayedText: "已停留 2 小时",
+              submittedAt: "2026-12-26T06:00:00.000Z",
+              nextAction: "前往办理",
+              targetPath: "/付款管理/FK-TYPO-001",
+              tone: "primary",
+              canHandle: true
+            }
+          ],
+          blocked: [],
+          started: [],
+          drafts: []
+        },
+        approvalCenter: {
+          pendingApproval: [
+            {
+              id: "ac-typo-1",
+              queue: "pending",
+              businessType: "payment_request",
+              businessId: "FK-TYPO-001",
+              businessCode: "FK-TYPO-2026-0001",
+              title: "西山区市政钢筋第 2 期进度款付款审批",
+              projectName: "西山区草海片区市政配套工程",
+              payeeName: "云南建工钢材供应链有限公司",
+              handlerName: "王经办",
+              applicantName: "王经办",
+              amountText: "¥12,805,000.00",
+              currentNode: "合同主管审批",
+              currentHandlerNames: ["合同主管"],
+              currentHandlerMode: "single",
+              statusLabel: "审批中",
+              stayedText: "已停留 2 小时",
+              submittedAt: "2026-12-26T06:00:00.000Z",
+              nextAction: "前往办理",
+              targetPath: "/付款管理/FK-TYPO-001",
+              tone: "primary",
+              canHandle: true
+            }
+          ],
+          startedByMe: [],
+          handledByMe: [],
+          delegatedToMe: [],
+          overdueReminder: []
+        }
+      }
+    })
+  );
+  await page.route((url) => url.pathname === "/api/project-fund-plans/create-capability", (route) =>
+    route.fulfill({
+      json: {
+        canCreate: true,
+        eligibleProjects: [{ id: "proj-typo-1", code: "GC-2026-001", name: "西山区草海片区市政配套工程" }]
+      }
+    })
+  );
+  await page.route((url) => url.pathname === "/api/project-fund-plans", (route) =>
+    route.fulfill({
+      json: {
+        items: [
+          {
+            id: "plan-typo-1",
+            code: "ZJJH-2026-0001",
+            projectId: "proj-typo-1",
+            projectName: "西山区草海片区市政配套工程",
+            title: "草海片区 2026-12 第 4 周资金计划",
+            periodType: "weekly",
+            periodStartDate: "2026-12-21",
+            periodEndDate: "2026-12-27",
+            status: "in_approval",
+            ourCompanyTotalCents: "1280500000",
+            affiliateTotalCents: "360000000",
+            itemCount: 2,
+            createdByUserName: "李项目经理",
+            updatedAt: "2026-12-26T08:00:00.000Z"
+          }
+        ],
+        nextCursor: null
+      }
+    })
+  );
+  await page.route((url) => url.pathname === "/api/project-fund-plans/plan-typo-1", (route) =>
+    route.fulfill({
+      json: {
+        plan: {
+          id: "plan-typo-1",
+          code: "ZJJH-2026-0001",
+          projectId: "proj-typo-1",
+          projectName: "西山区草海片区市政配套工程",
+          title: "草海片区 2026-12 第 4 周资金计划",
+          periodType: "weekly",
+          periodStartDate: "2026-12-21",
+          periodEndDate: "2026-12-27",
+          status: "in_approval",
+          ourCompanyTotalCents: "1280500000",
+          affiliateTotalCents: "0",
+          hideAffiliateSection: true,
+          submissionCount: 1,
+          currentApprovalInstanceId: null,
+          createdByUserName: "李项目经理",
+          remark: "本周优先支付主体钢材进度款",
+          voidReason: null,
+          voidedAt: null,
+          updatedAt: "2026-12-26T08:00:00.000Z"
+        },
+        ourCompanyItems: [
+          {
+            id: "plan-item-1",
+            lineNo: 1,
+            paymentSubjectType: "our_company",
+            sourceType: "signed_settlement",
+            contractId: "HT-E2E-001",
+            contractVersionId: "contract-version-e2e",
+            affiliateContractLedgerId: null,
+            affiliateContractFactId: null,
+            settlementId: "settlement-e2e",
+            signedSettlementId: null,
+            affiliateSettlementFactId: null,
+            contractTypeKeySnapshot: "material_purchase",
+            contractNameSnapshot: "西山区草海片区市政配套钢材采购框架合同",
+            payeeNameSnapshot: "云南建工钢材供应链有限公司",
+            plannedPayerAccountScopeKey: "company:co-1",
+            plannedPayerAccountNameSnapshot: "云南建工总公司基本户",
+            requestedAmountCents: "1280500000",
+            paymentMatter: "主体工程第 2 期钢筋进度款",
+            amountCalculationExplanation: "按已确认结算单全额安排",
+            remark: "本周急付",
+            paymentRequestId: null,
+            paymentRequestCode: null,
+            paymentRequestStatus: "approval_pending",
+            paidAmountCents: "0",
+            remainingWithdrawnCents: null,
+            lastPaymentRequestId: null,
+            maxPayableCents: "1500000000"
+          }
+        ],
+        affiliateItems: [],
+        accountSubtotals: [
+          {
+            scopeKey: "company:co-1",
+            accountName: "云南建工总公司基本户",
+            itemCount: 1,
+            plannedAmountCents: "1280500000"
+          }
+        ],
+        balancePreview: {
+          balanceVisibility: "hidden",
+          accountBalances: null,
+          affiliateFunds: null
+        },
+        availableActions: {
+          canEdit: false,
+          canSubmit: false,
+          canWithdraw: false,
+          canDeleteOrVoid: false,
+          canApprove: false,
+          canReject: false,
+          canPreviewPdf: false,
+          canDownloadPdf: false
+        },
+        approvalProgress: null,
+        rejectionBanner: null
+      }
+    })
+  );
   await page.route((url) => url.pathname === "/api/approval-insights/risk-summary", (route) =>
     route.fulfill({
       json: {
@@ -2552,8 +2746,51 @@ test("typography geometry sentinels enforce mobile single-line amounts, readable
     expectSingleLineTruncated: true
   });
 
+  // Wave 3A 桌面端守卫：审批中心桌面视口严禁双挂载移动端卡片 DOM
+  await page.goto("/审批中心");
+  await expect(page.getByRole("heading", { name: "审批中心" })).toBeVisible();
+  await expect(page.locator(".approval-table-desktop")).toBeVisible();
+  await expect(page.locator(".approval-mobile-cards")).toHaveCount(0);
+
   // 哨兵 5 & 6：390×844 移动端代表页金额不断行、零横向溢出、最小可读字号与单行截断降部检查
   await page.setViewportSize({ width: 390, height: 844 });
+
+  await page.goto("/首页");
+  await expect(page.getByRole("heading", { name: "工作台" })).toBeVisible();
+  await expect(page.locator(".home-item-cards .jg-mobile-record-card").first()).toBeVisible();
+  const homeOverviewStatFontSize = await page
+    .locator(".home-role-stat__value")
+    .first()
+    .evaluate((el) => parseFloat(window.getComputedStyle(el).fontSize));
+  expect(homeOverviewStatFontSize, "首页角色概览统计数字计算字号不得低于 18px").toBeGreaterThanOrEqual(18);
+  await assertTypographyGeometrySentinels(page, "/首页 @ 390x844", {
+    expectMobileCards: true,
+    expectSingleLineTruncated: true
+  });
+
+  await page.goto("/审批中心");
+  await expect(page.getByRole("heading", { name: "审批中心" })).toBeVisible();
+  await expect(page.locator(".approval-table-desktop")).toHaveCount(0);
+  await expect(page.locator(".approval-mobile-cards .jg-mobile-record-card").first()).toBeVisible();
+  await assertTypographyGeometrySentinels(page, "/审批中心 @ 390x844", {
+    expectMobileCards: true,
+    expectSingleLineTruncated: false
+  });
+
+  await page.goto("/项目资金计划");
+  await expect(page.getByRole("heading", { name: "项目资金计划", exact: true })).toBeVisible();
+  await expect(page.locator(".business-mobile-cards .jg-mobile-record-card.business-mobile-card").first()).toBeVisible();
+  await assertTypographyGeometrySentinels(page, "/项目资金计划 (BusinessMobileCards) @ 390x844", {
+    expectMobileCards: true,
+    expectSingleLineTruncated: false
+  });
+
+  await page.goto("/项目资金计划/plan-typo-1");
+  await expect(page.locator(".plan-mobile-cards .jg-mobile-record-card").first()).toBeVisible();
+  await assertTypographyGeometrySentinels(page, "/项目资金计划/plan-typo-1 (PaymentPlanMobileItemCards) @ 390x844", {
+    expectMobileCards: true,
+    expectSingleLineTruncated: false
+  });
 
   await page.goto("/结算工作台?view=formal_ledger");
   await expect(page.getByRole("heading", { name: "结算工作台" })).toBeVisible();

@@ -117,4 +117,42 @@ describe("JgMobileRecordCard", () => {
     expect(plainText).toContain("\u2212¥5,000.00");
     expect(plainText).toContain("—");
   });
+
+  it("supports summary-sized JgAmount, yuan-suffix normalization, risk highlight, custom prefix/tone, and title/code/footer-lead/facts slots", async () => {
+    expect(normalizeMobileCardAmount("12,345.67 元")).toBe("12,345.67");
+    expect(normalizeMobileCardAmount("-12,345.67 元")).toBe("-12,345.67");
+
+    const html = await renderCard(
+      {
+        title: "风险款项卡片",
+        amount: "12,345.67 元",
+        amountLabel: "本次申请",
+        amountPrefix: "+¥",
+        amountTone: "inflow",
+        risk: true,
+        facts: [
+          { key: "handler", label: "经办人", value: "李经办", subtext: "申请人：张申请" }
+        ]
+      },
+      {
+        title: () => h("span", { class: "custom-title" }, "自定义标题槽"),
+        code: () => h("span", { class: "jg-mono-code" }, "HT-2026-999"),
+        "footer-lead": () => h("span", { class: "lead-owner" }, "当前待办人：财务主管"),
+        actions: () => h("button", { class: "custom-action" }, "办理")
+      }
+    );
+
+    const plainText = html.replace(/<[^>]+>/g, "");
+    expect(html).toContain("jg-mobile-record-card--risk");
+    expect(html).toContain("jg-amount--size-summary");
+    expect(html).toContain("jg-amount--inflow");
+    expect(plainText).toContain("+¥12,345.67");
+    expect(html).toContain("自定义标题槽");
+    expect(html).toContain("HT-2026-999");
+    expect(html).toContain("jg-mobile-record-card__fact-subtext");
+    expect(html).toContain("申请人：张申请");
+    expect(html).toContain("jg-mobile-record-card__footer-lead");
+    expect(html).toContain("当前待办人：财务主管");
+    expect(html).toContain("办理");
+  });
 });

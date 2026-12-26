@@ -64,4 +64,11 @@ describe("ApprovalCenterPage 1440px first-screen columns, URL query & quick pres
     expect(source).toContain("broadcastWorkItemsMutated");
     expect(source).toContain("撤回审批");
   });
+
+  it("mutually excludes desktop table and mobile cards using compactRecords without desktop double-mount", () => {
+    expect(source).toMatch(/<div\s+v-if="!compactRecords"\s+class="approval-table-desktop"/u);
+    expect(source).toMatch(/<ul\s+v-if="compactRecords"\s+class="approval-mobile-cards"/u);
+    const desktopStyle = source.match(/\.approval-table-desktop\s*\{([^}]*)\}/u)?.[1] ?? "";
+    expect(desktopStyle).not.toContain("display: none");
+  });
 });

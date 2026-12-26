@@ -142,13 +142,13 @@ const emit = defineEmits<{
   font-size: var(--jg-font-size-section-title);
   font-weight: var(--jg-font-weight-semibold);
   color: var(--jg-color-text-primary);
-  line-height: 1.35;
+  line-height: var(--jg-line-height-title);
 }
 .home-role-overview__subtitle {
   margin: 0;
   font-size: var(--jg-font-size-meta);
   color: var(--jg-color-text-secondary);
-  line-height: 1.5;
+  line-height: var(--jg-line-height-body);
 }
 .home-role-overview__stats {
   display: flex;
@@ -178,13 +178,14 @@ const emit = defineEmits<{
   display: grid;
   justify-items: center;
   gap: var(--jg-space-xs);
-  line-height: 1.25;
+  line-height: var(--jg-line-height-tight);
 }
 .home-role-stat__value {
-  font-size: var(--jg-font-size-section-title);
+  font-size: var(--jg-font-size-summary-value);
   font-weight: var(--jg-font-weight-semibold);
+  line-height: var(--jg-line-height-tight);
   color: var(--jg-color-text-primary);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 .home-role-stat__label {
   font-size: var(--jg-font-size-meta);
@@ -240,12 +241,12 @@ const emit = defineEmits<{
   font-size: var(--jg-font-size-body);
   font-weight: var(--jg-font-weight-medium);
   color: var(--jg-color-text-primary);
-  line-height: 1.35;
+  line-height: var(--jg-line-height-title);
 }
 .home-role-action__body small {
   font-size: var(--jg-font-size-meta);
   color: var(--jg-color-text-tertiary);
-  line-height: 1.4;
+  line-height: var(--jg-line-height-compact);
 }
 .home-role-action__arrow {
   flex: 0 0 auto;

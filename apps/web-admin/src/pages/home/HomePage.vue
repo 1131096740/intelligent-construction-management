@@ -160,31 +160,64 @@
           :class="{ 'home-item-cards--single': visibleRows.length === 1 }"
           :aria-busy="loading"
         >
-          <article v-for="row in visibleRows" :key="row.id" class="home-item-card">
-            <header>
-              <h3>{{ row.title }}</h3>
-              <t-tag size="small" variant="light" :theme="row.statusTone">{{ row.statusLabel }}</t-tag>
-            </header>
-            <div class="home-item-summary">
-              <strong v-if="row.amountText" class="home-item-amount jg-money">{{ row.amountText }}</strong>
-              <p class="home-item-meta">{{ row.businessCode }} · {{ row.businessTypeLabel }}</p>
-            </div>
-            <dl class="home-item-facts">
-              <div v-if="row.mobileSummaryText" class="home-item-facts__full">
+          <JgMobileRecordCard
+            v-for="row in visibleRows"
+            :key="row.id"
+            class="home-item-card"
+            :title="row.title"
+            :status-label="row.statusLabel"
+            :status-tone="row.statusTone"
+            :amount="row.amountText && row.amountText !== '—' ? row.amountText : undefined"
+          >
+            <template
+              v-if="row.businessCode"
+              #code
+            >
+              <span
+                class="jg-mono-code home-item-code"
+                :title="row.businessCode"
+              >{{ row.businessCode }}</span>
+            </template>
+            <template #tags>
+              <t-tag
+                size="small"
+                theme="default"
+                variant="light-outline"
+              >
+                {{ row.businessTypeLabel }}
+              </t-tag>
+            </template>
+            <template #facts>
+              <div
+                v-if="row.mobileSummaryText"
+                class="jg-mobile-record-card__fact jg-mobile-record-card__fact--full"
+              >
                 <dt>事由</dt>
                 <dd>{{ row.mobileSummaryText }}</dd>
               </div>
-              <div><dt>项目</dt><dd>{{ row.projectName || "—" }}</dd></div>
-              <div><dt>收款人/相对方</dt><dd>{{ row.payeeName || "—" }}</dd></div>
-              <div>
+              <div class="jg-mobile-record-card__fact">
+                <dt>项目</dt>
+                <dd>{{ row.projectName || "—" }}</dd>
+              </div>
+              <div class="jg-mobile-record-card__fact">
+                <dt>收款人/相对方</dt>
+                <dd>{{ row.payeeName || "—" }}</dd>
+              </div>
+              <div class="jg-mobile-record-card__fact">
                 <dt>经办人</dt>
                 <dd class="home-item-fact-stack">
                   <span>{{ row.displayHandlerName }}</span>
                   <span v-if="row.proxyApplicantNote" class="home-item-subtext">{{ row.proxyApplicantNote }}</span>
                 </dd>
               </div>
-              <div v-if="row.contractRelationshipLabel && row.contractRelationshipLabel.trim()"><dt>合同分类</dt><dd>{{ row.contractRelationshipLabel }}</dd></div>
-              <div>
+              <div
+                v-if="row.contractRelationshipLabel && row.contractRelationshipLabel.trim()"
+                class="jg-mobile-record-card__fact"
+              >
+                <dt>合同分类</dt>
+                <dd>{{ row.contractRelationshipLabel }}</dd>
+              </div>
+              <div class="jg-mobile-record-card__fact">
                 <dt>提交时间</dt>
                 <dd class="home-item-fact-stack">
                   <template v-if="row.submittedAtText">
@@ -194,17 +227,17 @@
                   <span v-else>{{ row.stayedText || "—" }}</span>
                 </dd>
               </div>
-            </dl>
-            <footer>
-              <div>
-                <p class="card-current-label">当前待办人</p>
-                <JgPendingHandlerCell
-                  :names="row.currentHandlerNames"
-                  :mode="row.currentHandlerMode"
-                  :subtitle="row.currentHandlerSubtitle"
-                  :fallback="row.currentNode"
-                />
-              </div>
+            </template>
+            <template #footer-lead>
+              <p class="card-current-label">当前待办人</p>
+              <JgPendingHandlerCell
+                :names="row.currentHandlerNames"
+                :mode="row.currentHandlerMode"
+                :subtitle="row.currentHandlerSubtitle"
+                :fallback="row.currentNode"
+              />
+            </template>
+            <template #actions>
               <div class="home-item-card__actions">
                 <t-button
                   v-if="deletableDraftIdOf(row)"
@@ -223,8 +256,8 @@
                   :label="row.nextAction"
                 />
               </div>
-            </footer>
-          </article>
+            </template>
+          </JgMobileRecordCard>
         </div>
 
         <JgLedgerTable
@@ -444,6 +477,7 @@ import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgFilterBar, { type JgFilterChip } from "../../components/JgFilterBar.vue";
 import JgLedgerCard from "../../components/JgLedgerCard.vue";
 import JgLedgerTable from "../../components/JgLedgerTable.vue";
+import JgMobileRecordCard from "../../components/JgMobileRecordCard.vue";
 import JgPendingHandlerCell from "../../components/JgPendingHandlerCell.vue";
 import { JgLedgerSummaryCell } from "../../components/jg-ledger-table.config";
 import type { JgLedgerCardTab } from "../../components/jg-ledger-card.config";
@@ -960,62 +994,32 @@ onMounted(() => {
   line-height: var(--jg-line-height-tight);
   color: var(--jg-color-text-tertiary);
 }
-.home-item-cards { display: grid; gap: var(--jg-space-sm); padding: var(--jg-space-md); }
-
-.home-item-card {
-  display: flex;
-  flex-direction: column;
-  gap: var(--jg-space-xs);
-  min-width: 0;
-  padding: var(--jg-space-md);
-  border: var(--jg-border-width-base) solid var(--jg-color-border);
-  border-radius: var(--jg-radius-panel);
-  background: var(--jg-color-bg-surface);
-  overflow-wrap: anywhere;
-}
-.home-item-card header, .home-item-card footer {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: center;
-  gap: var(--jg-space-sm);
-}
-.home-item-card h3 { margin: 0; min-width: 0; font-size: var(--jg-font-size-body); color: var(--jg-color-text-primary); }
-.home-item-summary {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--jg-space-xs) var(--jg-space-sm);
-}
-.home-item-amount {
-  font-size: var(--jg-font-size-section-title);
-  font-weight: var(--jg-font-weight-semibold);
-  color: var(--jg-color-text-primary);
-  font-variant-numeric: tabular-nums;
-}
-.home-item-meta { margin: 0; font-size: var(--jg-font-size-meta); color: var(--jg-color-text-tertiary); font-family: var(--jg-font-family-mono); }
-.home-item-facts {
+.home-item-cards {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--jg-space-xs) var(--jg-space-md);
-  margin: var(--jg-space-xs) 0;
+  align-items: start;
+  gap: var(--jg-space-sm);
+  padding: var(--jg-space-md);
 }
-.home-item-facts__full {
-  grid-column: 1 / -1;
+.home-item-code {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: var(--jg-line-height-compact);
+  vertical-align: bottom;
 }
 .home-item-fact-stack {
   display: flex;
   flex-direction: column;
   gap: var(--jg-space-xs);
 }
-.home-item-facts dt { font-size: var(--jg-font-size-meta); color: var(--jg-color-text-tertiary); }
-.home-item-facts dd { margin: 0; font-variant-numeric: tabular-nums; }
-.home-item-card footer { margin-top: auto; min-height: 52px; padding-top: var(--jg-space-xs); border-top: var(--jg-border-width-base) solid var(--jg-color-border-subtle); }
-.home-item-card footer > div { min-width: 0; padding-block: var(--jg-space-xs); }
-.card-current-label { margin: 0; font-size: var(--jg-font-size-meta); color: var(--jg-color-text-tertiary); }
-.home-item-card footer :deep(.t-button) { min-height: 44px; }
-.home-item-card footer :deep(.t-link) { min-height: 44px; }
+.card-current-label {
+  margin: 0;
+  font-size: var(--jg-font-size-meta);
+  line-height: var(--jg-line-height-compact);
+  color: var(--jg-color-text-tertiary);
+}
 
 .draft-aging-filter {
   display: flex;
@@ -1045,7 +1049,6 @@ onMounted(() => {
     min-width: 0;
   }
   .home-item-cards { padding: var(--jg-space-sm-plus); }
-  .home-item-card { padding: var(--jg-space-sm-plus) var(--jg-space-md); }
 }
 @media (max-width: 767px) {
   .home-page { gap: var(--jg-space-md); }
@@ -1056,7 +1059,6 @@ onMounted(() => {
     min-width: 0;
   }
   .home-item-cards { padding: var(--jg-space-sm-plus); }
-  .home-item-card { padding: var(--jg-space-sm-plus) var(--jg-space-md); }
 }
 @container jg-content (width >= 680px) {
   .home-item-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }

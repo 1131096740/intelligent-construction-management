@@ -1,6 +1,7 @@
-<script setup lang="ts">
+<script lang="ts">
 import type { RouteLocationRaw } from "vue-router";
-import JgBusinessRecordLink from "./JgBusinessRecordLink.vue";
+import type { JgAmountTone } from "./jg-amount.config";
+import type { JgMobileRecordFact } from "./JgMobileRecordCard.vue";
 
 export interface BusinessMobileCard {
   id: string;
@@ -14,7 +15,179 @@ export interface BusinessMobileCard {
   nextAction: string;
   to?: RouteLocationRaw | null;
 }
-withDefaults(
+
+export interface ParsedBusinessMobileCardAmount {
+  amount: string;
+  amountLabel: string;
+  amountPrefix: string;
+  amountTone: JgAmountTone;
+}
+
+const SIGNED_CURRENCY_RE = /^([-+−]?)\s*[¥￥]\s*([-+−]?)\s*(\d[\d,]*(?:\.\d+)?)(?:\s*元)?$/u;
+const YUAN_SUFFIX_RE = /^([-+−]?)\s*(\d[\d,]*(?:\.\d+)?)\s*元$/u;
+const PLAIN_NUMBER_RE = /^([-+−]?)\s*(\d[\d,]*(?:\.\d+)?)$/u;
+const LABELED_AMOUNT_RE =
+  /^([^\d¥￥\-+−\s]{1,12})\s+((?:[-+−]?\s*[¥￥]\s*[-+−]?\s*\d[\d,]*(?:\.\d+)?(?:\s*元)?)|(?:[-+−]?\s*\d[\d,]*(?:\.\d+)?(?:\s*元)?))$/u;
+
+const LONG_PROSE_LABELS = new Set([
+  "退回原因",
+  "驳回意见",
+  "付款事由",
+  "事由摘要",
+  "业务摘要",
+  "急付原因",
+  "准备原因/依据",
+  "资金分类明细",
+  "说明",
+  "采购材料 / 事由"
+]);
+
+function resolvePrefixAndTone(
+  rawSign: string,
+  label: string
+): { sign: string; amountPrefix: string; amountTone: JgAmountTone } {
+  const isPositive = rawSign === "+";
+  const isNegative = rawSign === "-" || rawSign === "−";
+  if (isNegative) {
+    return {
+      sign: "-",
+      amountPrefix: "¥",
+      amountTone: "outflow"
+    };
+  }
+  if (label === "流入" || label === "收入" || isPositive) {
+    return {
+      sign: "",
+      amountPrefix: isPositive ? "+¥" : "¥",
+      amountTone: "inflow"
+    };
+  }
+  if (label === "流出" || label === "支出") {
+    return {
+      sign: "",
+      amountPrefix: "¥",
+      amountTone: "outflow"
+    };
+  }
+  return {
+    sign: "",
+    amountPrefix: "¥",
+    amountTone: "neutral"
+  };
+}
+
+export function parseBusinessMobileCardAmount(
+  rawAmount: string | undefined
+): ParsedBusinessMobileCardAmount | null {
+  if (!rawAmount) return null;
+  const trimmed = rawAmount.trim();
+  if (!trimmed) return null;
+
+  const labeledMatch = LABELED_AMOUNT_RE.exec(trimmed);
+  if (labeledMatch) {
+    const label = labeledMatch[1];
+    const body = labeledMatch[2].trim();
+    const currMatch = SIGNED_CURRENCY_RE.exec(body);
+    if (currMatch) {
+      const rawSign = currMatch[1] || currMatch[2] || "";
+      const { sign, amountPrefix, amountTone } = resolvePrefixAndTone(rawSign, label);
+      return {
+        amountLabel: label,
+        amount: `${sign}${currMatch[3]}`,
+        amountPrefix,
+        amountTone
+      };
+    }
+    const suffixMatch = YUAN_SUFFIX_RE.exec(body);
+    if (suffixMatch) {
+      const rawSign = suffixMatch[1] || "";
+      const { sign, amountPrefix, amountTone } = resolvePrefixAndTone(rawSign, label);
+      return {
+        amountLabel: label,
+        amount: `${sign}${suffixMatch[2]}`,
+        amountPrefix,
+        amountTone
+      };
+    }
+    const plainMatch = PLAIN_NUMBER_RE.exec(body);
+    if (plainMatch) {
+      const rawSign = plainMatch[1] || "";
+      const { sign, amountPrefix, amountTone } = resolvePrefixAndTone(rawSign, label);
+      return {
+        amountLabel: label,
+        amount: `${sign}${plainMatch[2]}`,
+        amountPrefix,
+        amountTone
+      };
+    }
+  }
+
+  const currMatch = SIGNED_CURRENCY_RE.exec(trimmed);
+  if (currMatch) {
+    const rawSign = currMatch[1] || currMatch[2] || "";
+    const { sign, amountPrefix, amountTone } = resolvePrefixAndTone(rawSign, "");
+    return {
+      amountLabel: "",
+      amount: `${sign}${currMatch[3]}`,
+      amountPrefix,
+      amountTone
+    };
+  }
+
+  const suffixMatch = YUAN_SUFFIX_RE.exec(trimmed);
+  if (suffixMatch) {
+    const rawSign = suffixMatch[1] || "";
+    const { sign, amountPrefix, amountTone } = resolvePrefixAndTone(rawSign, "");
+    return {
+      amountLabel: "",
+      amount: `${sign}${suffixMatch[2]}`,
+      amountPrefix,
+      amountTone
+    };
+  }
+
+  return {
+    amountLabel: "",
+    amount: trimmed,
+    amountPrefix: "¥",
+    amountTone: "neutral"
+  };
+}
+
+export function mapBusinessMobileCardFacts(
+  facts?: ReadonlyArray<{ label: string; value: string }>
+): JgMobileRecordFact[] {
+  if (!facts?.length) return [];
+  return facts.map((fact, index) => {
+    const rawValue = fact.value?.trim() ?? "";
+    const currMatch = SIGNED_CURRENCY_RE.exec(rawValue);
+    if (currMatch) {
+      const rawSign = currMatch[1] || currMatch[2] || "";
+      const { sign, amountPrefix, amountTone } = resolvePrefixAndTone(rawSign, "");
+      return {
+        key: `${fact.label}-${index}`,
+        label: fact.label,
+        amount: `${sign}${currMatch[3]}`,
+        amountPrefix,
+        amountTone
+      };
+    }
+    return {
+      key: `${fact.label}-${index}`,
+      label: fact.label,
+      value: fact.value,
+      fullWidth: LONG_PROSE_LABELS.has(fact.label) || rawValue.length > 24
+    };
+  });
+}
+</script>
+
+<script setup lang="ts">
+import { computed } from "vue";
+import JgBusinessRecordLink from "./JgBusinessRecordLink.vue";
+import JgMobileRecordCard from "./JgMobileRecordCard.vue";
+
+const props = withDefaults(
   defineProps<{
     items: BusinessMobileCard[];
     loading?: boolean;
@@ -28,6 +201,14 @@ withDefaults(
   }
 );
 const emit = defineEmits<{ open: [id: string] }>();
+
+const normalizedItems = computed(() =>
+  props.items.map((item) => ({
+    item,
+    parsedAmount: parseBusinessMobileCardAmount(item.amount),
+    facts: mapBusinessMobileCardFacts(item.facts)
+  }))
+);
 </script>
 
 <template>
@@ -38,6 +219,7 @@ const emit = defineEmits<{ open: [id: string] }>();
     <p
       v-if="loading"
       role="status"
+      class="business-mobile-cards__loading"
     >
       正在读取记录，请稍候…
     </p>
@@ -46,114 +228,98 @@ const emit = defineEmits<{ open: [id: string] }>();
       :title="emptyText"
       description="可调整筛选条件后再次查看。"
     />
-    <article
-      v-for="item in items"
-      v-show="!loading"
-      :key="item.id"
-      class="business-mobile-card"
-    >
-      <div class="business-mobile-card__heading">
-        <div
+    <template v-else>
+      <JgMobileRecordCard
+        v-for="{ item, parsedAmount, facts } in normalizedItems"
+        :key="item.id"
+        class="business-mobile-card"
+        :title="item.title"
+        :code="item.code"
+        :subtitle="item.meta"
+        :status-label="item.status"
+        :status-tone="item.tone || 'default'"
+        :amount="parsedAmount?.amount"
+        :amount-label="parsedAmount?.amountLabel ?? ''"
+        :amount-prefix="parsedAmount?.amountPrefix ?? '¥'"
+        :amount-tone="parsedAmount?.amountTone ?? 'neutral'"
+        :facts="facts"
+      >
+        <template
           v-if="$slots.selection"
-          class="business-mobile-card__selection"
+          #selection
         >
           <slot
             name="selection"
             :item="item"
           />
-        </div>
-        <h3
-          v-if="item.to"
-          class="business-mobile-card__title"
-        >
+        </template>
+        <template #title>
           <JgBusinessRecordLink
+            v-if="item.to"
             :new-tab="newTab"
             :to="item.to"
             appearance="block"
             :label="item.title"
           />
-        </h3>
-        <h3
-          v-else
-          class="business-mobile-card__title"
-          @click="emit('open', item.id)"
-        >
-          {{ item.title }}
-        </h3>
-        <t-tag
-          v-if="item.status"
-          :theme="item.tone || 'default'"
-          variant="light"
-        >
-          {{ item.status }}
-        </t-tag>
-      </div>
-      <strong
-        v-if="item.amount"
-        class="business-mobile-card__amount"
-      >{{ item.amount }}</strong>
-      <p
-        v-if="item.code"
-        class="business-mobile-card__code"
-      >
-        {{ item.code }}
-      </p>
-      <p v-if="item.meta">
-        {{ item.meta }}
-      </p>
-      <dl v-if="item.facts?.length">
-        <div
-          v-for="fact in item.facts"
-          :key="fact.label"
-        >
-          <dt>{{ fact.label }}</dt><dd>{{ fact.value }}</dd>
-        </div>
-      </dl>
-      <footer>
-        <slot
-          name="actions"
-          :item="item"
-        />
-        <JgBusinessRecordLink
-          v-if="item.to"
-          :to="item.to"
-          appearance="mobile-primary"
-          class="business-mobile-card__action"
-          :label="item.nextAction"
-          :new-tab="newTab"
-        />
-        <t-button
-          v-else
-          variant="outline"
-          theme="primary"
-          class="business-mobile-card__action"
-          @click="emit('open', item.id)"
-        >
-          {{ item.nextAction }}
-        </t-button>
-      </footer>
-    </article>
+          <span
+            v-else
+            class="business-mobile-card__title-trigger"
+            @click="emit('open', item.id)"
+          >
+            {{ item.title }}
+          </span>
+        </template>
+        <template #actions>
+          <slot
+            name="actions"
+            :item="item"
+          />
+          <JgBusinessRecordLink
+            v-if="item.to"
+            :to="item.to"
+            appearance="mobile-primary"
+            class="business-mobile-card__action"
+            :label="item.nextAction"
+            :new-tab="newTab"
+          />
+          <t-button
+            v-else
+            variant="outline"
+            theme="primary"
+            class="business-mobile-card__action"
+            @click="emit('open', item.id)"
+          >
+            {{ item.nextAction }}
+          </t-button>
+        </template>
+      </JgMobileRecordCard>
+    </template>
   </div>
 </template>
 
 <style scoped>
-.business-mobile-cards { display: none; }
+.business-mobile-cards {
+  display: none;
+  gap: var(--jg-space-md);
+}
+
+.business-mobile-cards__loading {
+  margin: 0;
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+}
+
+.business-mobile-card__title-trigger {
+  cursor: pointer;
+}
+
+.business-mobile-card__action {
+  min-height: 44px;
+}
+
 @media (max-width: 767px) {
-  .business-mobile-cards { display: grid; gap: var(--jg-space-md); }
-  .business-mobile-card { min-width: 0; padding: var(--jg-space-lg); border: var(--jg-border-width-base) solid var(--jg-color-border); border-radius: var(--jg-radius-panel); background: var(--jg-color-bg-surface); }
-  .business-mobile-card__heading { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--jg-space-sm); }
-  .business-mobile-card__selection { flex: 0 0 auto; padding-top: 2px; }
-  .business-mobile-card__title { flex: 1 1 160px; min-width: 0; }
-  .business-mobile-card__heading :deep(.t-tag) { flex: 0 0 auto; max-width: 100%; }
-  h3 { margin: 0; min-width: 0; overflow-wrap: anywhere; font-size: var(--jg-font-size-section-title); line-height: var(--jg-line-height-body); cursor: pointer; }
-  p { margin: var(--jg-space-xs) 0; color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); overflow-wrap: anywhere; }
-  dl { margin: var(--jg-space-md) 0; display: grid; gap: var(--jg-space-sm); }
-  dl > div { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: var(--jg-space-sm); font-size: var(--jg-font-size-body); }
-  dt { color: var(--jg-color-text-tertiary); }
-  dd { margin: 0; overflow-wrap: anywhere; }
-  footer { display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: var(--jg-space-sm); margin-top: var(--jg-space-md); }
-  .business-mobile-card__code { font-family: var(--jg-font-family-mono); font-variant-numeric: tabular-nums; }
-  .business-mobile-card__amount { display: block; margin-top: var(--jg-space-sm); font-size: var(--jg-font-size-summary-value); font-weight: var(--jg-font-weight-bold); color: var(--jg-color-brand); font-variant-numeric: tabular-nums; line-height: var(--jg-line-height-tight); }
-  .business-mobile-card__action { min-height: 44px; }
+  .business-mobile-cards {
+    display: grid;
+  }
 }
 </style>

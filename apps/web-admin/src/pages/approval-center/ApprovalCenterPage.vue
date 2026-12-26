@@ -458,6 +458,7 @@
           </div>
 
           <ul
+            v-if="compactRecords"
             class="approval-mobile-cards"
             aria-label="审批事项移动端卡片列表"
           >
@@ -1653,7 +1654,6 @@ p {
 }
 
 .approval-table-desktop {
-  display: none;
   min-width: 0;
 }
 
@@ -1802,7 +1802,7 @@ p {
 
 .approval-progress-dialog__facts > div {
   display: grid;
-  gap: 2px;
+  gap: var(--jg-space-xs);
 }
 
 .approval-progress-dialog__facts dt {
@@ -1825,16 +1825,6 @@ p {
 @container jg-page (width >= 680px) {
   .approval-mobile-cards {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@container jg-page (width >= 1080px) {
-  .approval-table-desktop {
-    display: block;
-  }
-
-  .approval-mobile-cards {
-    display: none;
   }
 }
 
