@@ -13,11 +13,14 @@ body {
   line-break: strict;
 }
 
-/* 显式收敛 text-autospace 继承边界：输入控件、富文本合同纸面、等宽编码禁止自动加空隙 */
+/* 显式收敛 text-autospace 继承边界：输入控件、富文本合同纸面、等宽编码与金额/日期禁止自动加空隙 */
 input,
 textarea,
 [contenteditable="true"],
 .jg-mono-code,
+.jg-money,
+.jg-amount,
+.jg-date-text,
 pre,
 code,
 .word-paper {
@@ -64,8 +67,8 @@ code,
   color: var(--jg-color-text-primary);
 }
 
-/* 上下标零行高污染（保护工程高频 m² / m³ 与脚注） */
-sup,
+/* 上下标零行高污染（保护工程高频 m² / m³ 与脚注，同时豁免 TDesign 角标 <sup class="t-badge--*">） */
+sup:not([class*="t-badge"]),
 sub {
   vertical-align: baseline;
   font-size: 0.75em;
@@ -73,7 +76,7 @@ sub {
   position: relative;
 }
 
-sup {
+sup:not([class*="t-badge"]) {
   top: -0.45em;
 }
 
@@ -103,13 +106,14 @@ ol > li::marker {
 
 .content .t-card { border-color: var(--jg-color-border); border-radius: var(--jg-radius-panel); }
 .content .t-table th {
-  background: var(--jg-color-bg-muted);
-  color: var(--jg-color-text-secondary);
-  font-size: var(--jg-font-size-compact);
-  font-weight: var(--jg-font-weight-semibold);
+  background: transparent;
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+  font-weight: var(--jg-font-weight-medium);
   line-height: var(--jg-line-height-compact);
   white-space: nowrap;
   word-break: keep-all;
+  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
 }
 .content .t-table td { vertical-align: top; }
 .t-form__label { line-height: var(--jg-line-height-body); }

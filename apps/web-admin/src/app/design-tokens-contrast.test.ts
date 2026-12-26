@@ -50,20 +50,59 @@ describe("design tokens WCAG AA contrast & mobile viewport (P0-21 / P0-26)", () 
     expect(indexHtml).toContain("viewport-fit=cover");
   });
 
-  it("defines 2.0 elevation, radii, motion, zebra/hover table tokens and AA zero-amount ink", () => {
+  it("defines flat ledger elevation, radii, motion, neutral hover table tokens and AA zero-amount ink", () => {
     expect(tokensCss).toContain("--jg-color-bg-page: #f4f5f7;");
     expect(tokensCss).toContain("--jg-color-bg-zebra: #fafbfc;");
-    expect(tokensCss).toContain("--jg-color-bg-table-hover: #f0f5ff;");
+    expect(tokensCss).toContain("--jg-color-bg-table-hover: #f7f8fa;");
+    expect(tokensCss).toContain("--jg-radius-paper: 2px;");
+    expect(tokensCss).toContain("--jg-radius-tag: 4px;");
     expect(tokensCss).toContain("--jg-radius-control: 6px;");
     expect(tokensCss).toContain("--jg-radius-panel: 8px;");
     expect(tokensCss).toContain("--jg-radius-overlay: 10px;");
-    expect(tokensCss).toContain("--jg-shadow-card:");
+    expect(tokensCss).toContain("--jg-shadow-card: none;");
+    expect(tokensCss).toContain("--jg-shadow-sticky:");
+    expect(tokensCss).toContain("--jg-shadow-overlay:");
     expect(tokensCss).toContain("--jg-transition-fast: 160ms cubic-bezier(0.2, 0, 0, 1);");
     expect(tokensCss).toContain("--jg-transition-fast: 0.01ms linear;");
 
     const zeroHex = readHexToken("--jg-color-text-zero");
     expect(zeroHex).toBe("#646e7b");
     expect(contrastRatio(zeroHex, "#ffffff")).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("protects watermark & table-secondary red lines, shields TDesign badges from sup reset, and bridges TDesign to Arco tokens", () => {
+    const cleanTokens = stripCssComments(tokensCss);
+    const cleanLayout = stripCssComments(businessLayoutCss);
+
+    // Red lines: watermark and table-secondary font-size must never change
+    expect(cleanTokens).toContain("--jg-color-watermark: rgba(29, 33, 41, 0.055);");
+    expect(cleanTokens).toContain("--td-text-color-watermark: var(--jg-color-watermark);");
+    expect(cleanTokens).toContain("--jg-font-size-table-secondary: 14px;");
+
+    // Wave 0 P0: sup typography reset must never hijack TDesign <sup class="t-badge--*">
+    expect(cleanLayout).toContain('sup:not([class*="t-badge"]),');
+    expect(cleanLayout).toMatch(/sup:not\(\[class\*="t-badge"\]\)\s*\{\s*top:\s*-0\.45em;\s*\}/);
+    expect(cleanLayout).not.toMatch(/(?:^|\n)\s*sup\s*[,{]/);
+
+    // text-autospace exemption covers money, amount, and date-text
+    expect(cleanLayout).toMatch(/\.jg-money,\s*\.jg-amount,\s*\.jg-date-text,[\s\S]*?text-autospace:\s*no-autospace;/);
+
+    // TDesign border bridge fix + Arco #165dff brand bridge (zero #0052d9)
+    expect(cleanTokens).toContain("--td-component-border: var(--jg-color-border);");
+    expect(cleanTokens).toContain("--td-border-level-1-color: var(--jg-color-border);");
+    expect(cleanTokens).toContain("--td-border-level-2-color: var(--jg-color-border-control);");
+    expect(cleanTokens).toContain("--td-brand-color-7: #165dff;");
+    expect(cleanTokens).toContain("--td-brand-color-focus: var(--td-brand-color-2);");
+    expect(cleanTokens).not.toMatch(/#0052d9/i);
+
+    // Body form inputs retain >= 3:1 control border contrast
+    expect(cleanTokens).toMatch(
+      /\.t-form\s+\.t-input,\s*\.t-form\s+\.t-textarea__inner,\s*\.t-form\s+\.t-select-input\s*\{[^}]*--jg-color-border-strong/s
+    );
+
+    // Zebra striping is opt-in via .jg-table--zebra rather than global on all .t-table rows
+    expect(cleanTokens).toContain(".jg-table--zebra .t-table tbody > tr:nth-child(even) > td");
+    expect(cleanTokens).not.toMatch(/(?:^|\n)\.t-table tbody > tr:nth-child\(even\) > td/);
   });
 
   it("keeps all 21+ enterprise text/surface pairs plus --jg-status-success-ink and --jg-color-text-tertiary at WCAG AA (>= 4.5:1)", () => {

@@ -446,6 +446,31 @@ function toggleExpanded() {
   min-width: 0;
 }
 
+.jg-filter-bar :deep(.t-input),
+.jg-filter-bar :deep(.t-select-input .t-input),
+.jg-filter-bar :deep(.t-range-input) {
+  background: var(--jg-color-bg-subtle);
+  border-color: transparent;
+  transition: background-color var(--jg-transition-fast), border-color var(--jg-transition-fast);
+}
+
+.jg-filter-bar :deep(.t-input:hover),
+.jg-filter-bar :deep(.t-select-input:hover .t-input),
+.jg-filter-bar :deep(.t-range-input:hover) {
+  background: var(--jg-color-border);
+  border-color: transparent;
+}
+
+.jg-filter-bar :deep(.t-input:focus-within),
+.jg-filter-bar :deep(.t-input.t-input--focused),
+.jg-filter-bar :deep(.t-select-input--popup-visible .t-input),
+.jg-filter-bar :deep(.t-select-input:focus-within .t-input),
+.jg-filter-bar :deep(.t-range-input:focus-within),
+.jg-filter-bar :deep(.t-range-input.t-is-focused) {
+  background: var(--jg-color-bg-surface);
+  border-color: var(--jg-color-brand);
+}
+
 .jg-filter-bar__keyword,
 :where(.jg-filter-bar__filters :deep(.filter-field--keyword)) {
   flex: 0 1 var(--jg-layout-filter-keyword-width);

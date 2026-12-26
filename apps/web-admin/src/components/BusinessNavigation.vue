@@ -422,9 +422,12 @@ function iconForPath(path: string): JgNavIconName {
   outline-offset: 2px;
 }
 .business-navigation__item.is-active {
-  background: var(--jg-color-bg-brand-soft);
+  background: var(--jg-color-bg-subtle);
+  color: var(--jg-color-text-primary);
+  font-weight: var(--jg-font-weight-semibold);
+}
+.business-navigation__item.is-active :deep(.jg-nav-icon) {
   color: var(--jg-color-brand);
-  font-weight: var(--jg-font-weight-medium);
 }
 .business-navigation--collapsed .business-navigation__item {
   justify-content: center;
