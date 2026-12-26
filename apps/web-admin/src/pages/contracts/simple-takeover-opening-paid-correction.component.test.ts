@@ -69,7 +69,7 @@ type SetupResult = {
   pendingItem: Ref<SimpleOpeningPaidCorrectionView | null>;
   historyItems: Ref<SimpleOpeningPaidCorrectionView[]>;
   submitDialogVisible: Ref<boolean>;
-  draftAmountYuan: Ref<number | undefined>;
+  draftAmountYuan: Ref<string>;
   draftReason: Ref<string>;
   uploadedFileId: Ref<string>;
   canConfirmSubmit: Ref<boolean>;
@@ -135,9 +135,10 @@ describe("SimpleTakeoverOpeningPaidCorrectionPanel", () => {
 
     bindings.openSubmitDialog();
     expect(bindings.submitDialogVisible.value).toBe(true);
+    expect(bindings.draftAmountYuan.value).toBe("40000.00");
     expect(bindings.canConfirmSubmit.value).toBe(false);
 
-    bindings.draftAmountYuan.value = 75000;
+    bindings.draftAmountYuan.value = "75000";
     bindings.draftReason.value = "补录一笔接管前历史预付款";
     // 缺少必填附件时不可提交
     expect(bindings.canConfirmSubmit.value).toBe(false);

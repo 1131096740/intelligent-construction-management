@@ -33,7 +33,7 @@ import { formatUnknownApiError } from "../../api/error-message";
 import { APPROVAL_SUBMIT_SMS_DIGEST_HINT } from "../../lib/duty-sms-status";
 import { centsTextToInputYuanText, yuanTextToCentsText } from "../../lib/money";
 import { vInputMode } from "../../lib/input-mode";
-import { formatMoneyInputRmbHint } from "../../lib/rmb-uppercase";
+import JgMoneyInput from "../../components/JgMoneyInput.vue";
 import { useUnsavedChangesGuard } from "../../lib/unsaved-changes-guard";
 import {
   CONTRACT_PRICING_MODE_OPTIONS,
@@ -704,11 +704,13 @@ onMounted(() => {
           </t-form-item>
 
           <t-form-item v-if="amountNature === 'fixed'" label="合同金额（元）" required-mark>
-            <t-input
+            <JgMoneyInput
               v-model="amountYuan"
-              v-input-mode="'decimal'"
+              unit="yuan"
+              required
+              :disabled="loading || saving"
               placeholder="例如：500000.00"
-              :tips="formatMoneyInputRmbHint(amountYuan)"
+              aria-label="合同金额（元）"
             />
           </t-form-item>
 
@@ -785,11 +787,13 @@ onMounted(() => {
           </t-space>
           <div v-if="advanceAllowed" class="ext-grid-2 ext-mt">
             <t-form-item label="预付款上限（元）" required-mark>
-              <t-input
+              <JgMoneyInput
                 v-model="advanceLimitYuan"
-                v-input-mode="'decimal'"
+                unit="yuan"
+                required
+                :disabled="loading || saving"
                 placeholder="例如：50000.00"
-                :tips="formatMoneyInputRmbHint(advanceLimitYuan)"
+                aria-label="预付款上限（元）"
               />
             </t-form-item>
             <t-form-item label="预付款约定摘要" required-mark>

@@ -39,7 +39,7 @@ import {
 import { uploadOutboundLoanRepaymentEvidenceFile } from "../../api/outbound-loan.api";
 import { fetchFundAccounts, type FundAccountsReadModel } from "../../api/fund-account.api";
 import { formatUnknownApiError } from "../../api/error-message";
-import { centsTextToYuanText, formatYuanDisplay, yuanTextToCentsText } from "../../lib/money";
+import { centsTextToYuanText, formatCentsDisplay, formatYuanDisplay, yuanTextToCentsText } from "../../lib/money";
 import { parseYuanToTenThousandthsBigInt } from "../../lib/rmb-uppercase";
 import { formatBeijingDate } from "../../lib/date-display";
 import { openRouteInNewTab } from "../../lib/new-tab-navigation";
@@ -50,6 +50,7 @@ import { parseOptionalBankFeeYuanToCentsString } from "../../lib/bank-fee-input"
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgImageCompressToggle from "../../components/JgImageCompressToggle.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
+import JgMoneyInput from "../../components/JgMoneyInput.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import { smartCompressImage } from "../../lib/image-compression";
 import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
@@ -968,7 +969,7 @@ function prepare() {
   } else if (form.treatment === "not_included" && selectedAllocationCents !== cashPaidCents) {
     if (sourceAllocations.length && selectedAllocationCents < cashPaidCents) {
       const gap = (cashPaidCents - selectedAllocationCents).toString();
-      throw new Error(`本次实付仍有 ¥${centsTextToYuanText(gap)} 的来源待核对。请保留实际金额并确认资金来源。`);
+      throw new Error(`本次实付仍有 ${formatCentsDisplay(gap)} 的来源待核对。请保留实际金额并确认资金来源。`);
     }
     throw new Error(outboundLoanOffsetCommand ? "来源分摊合计必须等于本次实际打款金额（不含抵扣借款），请逐项填写" : "来源分摊合计必须等于本次实付金额，请逐项填写");
   }
@@ -1386,11 +1387,12 @@ onMounted(async () => {
       <div class="registered-payment__fields">
         <label :aria-label="form.offsetEnabled ? '实际打款金额（现金/转账，元）' : '实付金额（元）'">
           <span>{{ form.offsetEnabled ? '实际打款金额（现金/转账，元）' : '实付金额（元）' }}</span>
-          <t-input
+          <JgMoneyInput
             v-model="form.amountYuan"
-            inputmode="decimal"
-            :placeholder="form.offsetEnabled ? '填 0 表示全额抵扣借款' : ''"
+            unit="yuan"
+            :placeholder="form.offsetEnabled ? '填 0 表示全额抵扣借款' : '0.00'"
             :disabled="locked"
+            :aria-label="form.offsetEnabled ? '实际打款金额（现金/转账，元）' : '实付金额（元）'"
           />
         </label>
         <label aria-label="实际付款日期"><span>实际付款日期</span><t-date-picker
@@ -1623,16 +1625,19 @@ onMounted(async () => {
             :key="source.id"
             class="registered-payment__source"
           >
-            <span>{{ source.sourceName || '出资来源待核对' }} · {{ source.id && projectAdvanceSourceIds.has(source.id) ? '已核实本公司自有资金' : projectLabel(source) }} · {{ source.amountYuan === null ? '可用分摊待核对（未知）' : `可用 ¥${source.amountYuan}` }}</span>
-            <label :aria-label="`来源分摊金额${index+1}`"><span>本次使用金额（元）</span><t-input
-              v-model="allocations[source.id!]"
-              inputmode="decimal"
+            <span>{{ source.sourceName || '出资来源待核对' }} · {{ source.id && projectAdvanceSourceIds.has(source.id) ? '已核实本公司自有资金' : projectLabel(source) }} · {{ source.amountYuan === null ? '可用分摊待核对（未知）' : `可用 ${formatYuanDisplay(source.amountYuan)}` }}</span>
+            <label :aria-label="`来源分摊金额${index+1}`"><span>本次使用金额（元）</span><JgMoneyInput
+              :model-value="allocations[source.id!] ?? ''"
+              unit="yuan"
+              align="right"
               :disabled="locked || source.pendingAllocation || source.amountYuan === null"
+              :aria-label="`来源分摊金额${index+1}`"
+              @update:model-value="(val: string) => { allocations[source.id!] = val; }"
             /></label>
           </div>
         </template>
       </section>
-      <t-alert v-if="definiteAdvanceGap" theme="warning" :message="`项目资金差额 ¥${centsTextToYuanText(definiteAdvanceGap)} 待核对`" />
+      <t-alert v-if="definiteAdvanceGap" theme="warning" :message="`项目资金差额 ${formatCentsDisplay(definiteAdvanceGap)} 待核对`" />
       <fieldset v-if="advanceEditable" class="registered-payment__basis">
         <legend>确认由公司补足项目差额</legend>
         <t-checkbox v-model="form.advanceConfirmed" :disabled="locked">本次实际使用已核实的付款公司自有资金补足差额</t-checkbox>
@@ -1878,7 +1883,7 @@ onMounted(async () => {
       v-if="registrationPermission && registrationPermission.canRegisterPayment && registrationAllowed && registrationCommandMatches"
       v-model="confirmation"
       title="确认登记系统外已支付的款项"
-      :description="`本次实际付款 ¥${frozenCommand ? centsTextToYuanText(frozenCommand.amountCents) : '—'}，登记后更新已付金额和共同待办，请核实金额、日期、付款资金与来源。`"
+      :description="`本次实际付款 ${frozenCommand ? formatCentsDisplay(frozenCommand.amountCents) : '—'}，登记后更新已付金额和共同待办，请核实金额、日期、付款资金与来源。`"
       :confirm-text="confirmDialogButtonLabel"
       confirm-theme="primary"
       :loading="saving"
@@ -1918,7 +1923,7 @@ onMounted(async () => {
         <p>公司补差核对依据：{{ frozenCommand.confirmedProjectAdvance.evidence }}</p>
       </template>
       <p v-if="confirmationFundBasis">
-        本次核对余额：{{ confirmationFundBasis.balanceYuan === null ? '待核对（未知）' : `¥${confirmationFundBasis.balanceYuan}` }}；核对日期：{{ confirmationFundBasis.asOfDate || '待核对' }}
+        本次核对余额：{{ confirmationFundBasis.balanceYuan === null ? '待核对（未知）' : formatYuanDisplay(confirmationFundBasis.balanceYuan) }}；核对日期：{{ confirmationFundBasis.asOfDate || '待核对' }}
       </p>
     </SensitiveActionDialog>
   </section>

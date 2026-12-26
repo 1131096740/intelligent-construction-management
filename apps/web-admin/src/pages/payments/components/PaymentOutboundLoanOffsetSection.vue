@@ -98,7 +98,7 @@
           />
         </label>
 
-        <label aria-label="本次抵扣借款金额（元）">
+        <div class="offset-section__field">
           <span class="offset-section__amount-label">
             <span>本次抵扣借款金额（元）<span class="jg-required-mark" aria-hidden="true">*</span></span>
             <t-button
@@ -109,17 +109,19 @@
               :disabled="disabled"
               @click="$emit('update:offsetAmountYuan', suggestedMaxOffsetYuan)"
             >
-              按上限填入（¥{{ suggestedMaxOffsetYuan }}）
+              按上限填入（{{ formatYuanDisplay(suggestedMaxOffsetYuan) }}）
             </t-button>
           </span>
-          <t-input
-            :value="offsetAmountYuan"
-            inputmode="decimal"
+          <JgMoneyInput
+            :model-value="offsetAmountYuan"
+            unit="yuan"
+            required
             :disabled="disabled"
             placeholder="输入本次抵扣借款本金（元）"
-            @change="onOffsetAmountChange"
+            aria-label="本次抵扣借款金额（元）"
+            @update:model-value="onOffsetAmountChange"
           />
-        </label>
+        </div>
       </div>
 
       <section
@@ -193,19 +195,19 @@
         <div class="offset-section__formula-values">
           <span>
             本次冲抵合同应付：
-            <strong>{{ breakdown.totalSettlementCents !== null ? `¥${centsTextToYuanText(breakdown.totalSettlementCents.toString())}` : '待核对' }}</strong>
+            <strong>{{ breakdown.totalSettlementCents !== null ? formatCentsDisplay(breakdown.totalSettlementCents) : '待核对' }}</strong>
           </span>
           <span>
             实际打款：
-            <strong>{{ breakdown.cashPaidCents !== null ? `¥${centsTextToYuanText(breakdown.cashPaidCents.toString())}` : '待核对' }}</strong>
+            <strong>{{ breakdown.cashPaidCents !== null ? formatCentsDisplay(breakdown.cashPaidCents) : '待核对' }}</strong>
           </span>
           <span>
             抵扣借款：
-            <strong>{{ breakdown.offsetAmountCents !== null ? `¥${centsTextToYuanText(breakdown.offsetAmountCents.toString())}` : '待核对' }}</strong>
+            <strong>{{ breakdown.offsetAmountCents !== null ? formatCentsDisplay(breakdown.offsetAmountCents) : '待核对' }}</strong>
           </span>
           <span>
             合同剩余可付净余额：
-            <strong>¥{{ centsTextToYuanText(remainingPayableCents) }}</strong>
+            <strong>{{ formatCentsDisplay(remainingPayableCents) }}</strong>
           </span>
         </div>
         <p
@@ -219,12 +221,12 @@
       <t-alert
         v-if="breakdown.exceedsBorrowerRemaining && selectedCandidate"
         theme="error"
-        :message="`抵扣借款金额不能超过所选借款人当前净待还本金（¥${centsTextToYuanText(selectedCandidate.maxOffsetCents)}）。`"
+        :message="`抵扣借款金额不能超过所选借款人当前净待还本金（${formatCentsDisplay(selectedCandidate.maxOffsetCents)}）。`"
       />
       <t-alert
         v-if="breakdown.exceedsContractRemaining"
         theme="error"
-        :message="`实际打款与抵扣借款之和不能超过合同当前剩余可付净余额（¥${centsTextToYuanText(remainingPayableCents)}）。`"
+        :message="`实际打款与抵扣借款之和不能超过合同当前剩余可付净余额（${formatCentsDisplay(remainingPayableCents)}）。`"
       />
 
       <label
@@ -351,7 +353,8 @@ import type {
   PaymentOutboundLoanOffsetOptionsReadModel
 } from "../../../api/registered-payment-execution.api";
 import { CORE_ARCHIVE_UPLOAD_POLICY } from "../../../components/file-upload-policy.config";
-import { centsTextToYuanText, formatYuanDisplay, yuanTextToCentsText } from "../../../lib/money";
+import JgMoneyInput from "../../../components/JgMoneyInput.vue";
+import { centsTextToYuanText, formatCentsDisplay, formatYuanDisplay, yuanTextToCentsText } from "../../../lib/money";
 import {
   CROSS_COMPANY_INTER_ENTITY_NOTICE,
   CROSS_PARTY_DIRECTOR_ONLY_NOTICE,
@@ -432,7 +435,7 @@ const candidateSelectOptions = computed(() => {
       item.overdueOriginCount > 0 ? ` · 已逾期${item.maxOverdueDays}天` : "";
     return {
       value: item.counterpartyKey,
-      label: `${prefix}${item.borrowerName}（净待还 ¥${centsTextToYuanText(item.maxOffsetCents)}${overdueText}）`
+      label: `${prefix}${item.borrowerName}（净待还 ${formatCentsDisplay(item.maxOffsetCents)}${overdueText}）`
     };
   });
 });
@@ -613,6 +616,7 @@ function clearEvidence() {
 }
 
 .offset-section__fields label,
+.offset-section__field,
 .offset-section__wide-field {
   display: grid;
   gap: var(--jg-space-xs);

@@ -128,7 +128,8 @@ describe("historical takeover two-step workbench structure", () => {
 
     expect(page).toContain("canCashierFill");
     expect(page).toContain("提交后由出纳填写");
-    expect(page).toContain(':decimal-places="2"');
+    expect(page).toContain("<JgMoneyInput");
+    expect(page).toContain('unit="yuan"');
     expect(page).toContain("提交财务主管复核");
     expect(page).toContain("退回合同员");
     expect(page).toContain("退回出纳重新核填期初已付/已收");

@@ -29,13 +29,12 @@ import DurableFilePicker from "../../components/DurableFilePicker.vue";
 import FundSourceAutoPoolFieldset from "../../components/FundSourceAutoPoolFieldset.vue";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
 import JgFormDraftBar from "../../components/JgFormDraftBar.vue";
+import JgMoneyInput from "../../components/JgMoneyInput.vue";
 import { useServerFormDraft } from "../../composables/useServerFormDraft";
 import { parseOptionalBankFeeYuanToCentsString } from "../../lib/bank-fee-input";
 import { toastSuccess } from "../../lib/feedback-toast";
 import { notifySaveDraftAndStartNextResult } from "../../lib/form-draft-next";
-import { vInputMode } from "../../lib/input-mode";
 import { readSingleRouteQuery } from "../../lib/new-tab-navigation";
-import { formatMoneyInputRmbHint } from "../../lib/rmb-uppercase";
 import { useUnsavedChangesGuard } from "../../lib/use-unsaved-changes-guard";
 import {
   extractDraftAttachmentMeta,
@@ -247,8 +246,6 @@ const showBankFeeField = computed(
     form.openingTreatment === "post_opening_deduct" &&
     openingPolicy.willDirectConfirm.value
 );
-
-const amountRmbHint = computed(() => formatMoneyInputRmbHint(form.amountYuan));
 
 const draftEnabled = computed(() => !isResubmit.value);
 const formDraft = useServerFormDraft({
@@ -1101,16 +1098,15 @@ onMounted(initPage);
         <div class="outbound-loan-backfill-form__grid">
           <div class="outbound-loan-backfill-form__field">
             <label class="outbound-loan-backfill-form__label">原出借本金全额（元，必填）</label>
-            <t-input
+            <JgMoneyInput
               v-model="form.amountYuan"
-              v-input-mode="'decimal'"
+              unit="yuan"
+              :max-decimals="4"
+              required
               placeholder="例如 80000.00"
               :disabled="submitting || !canSubmitForm"
+              aria-label="原出借本金全额（元）"
             />
-            <span
-              v-if="amountRmbHint"
-              class="outbound-loan-backfill-form__hint"
-            >{{ amountRmbHint }}</span>
           </div>
 
           <div class="outbound-loan-backfill-form__field">

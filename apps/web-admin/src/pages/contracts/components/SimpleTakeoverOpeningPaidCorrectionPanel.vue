@@ -245,13 +245,12 @@
         </div>
 
         <t-form-item :label="isUpward ? '更正后的接管前历史已收金额（元）' : '更正后的接管前历史已付金额（元）'">
-          <t-input-number
+          <JgMoneyInput
             v-model="draftAmountYuan"
-            :min="0"
-            :decimal-places="2"
-            theme="normal"
-            v-input-mode="'decimal'"
+            unit="yuan"
+            required
             :disabled="submitting"
+            :aria-label="isUpward ? '更正后的接管前历史已收金额（元）' : '更正后的接管前历史已付金额（元）'"
           />
           <p
             v-if="draftDeltaSummary"
@@ -395,11 +394,11 @@ import {
   type SimpleOpeningPaidCorrectionView
 } from "../../../api/simple-contract-takeover.api";
 import ContinuousPdfPreview from "../../../components/files/ContinuousPdfPreview.vue";
+import JgMoneyInput from "../../../components/JgMoneyInput.vue";
 import SensitiveActionDialog from "../../../components/SensitiveActionDialog.vue";
 import { formatBeijingDateTime } from "../../../lib/date-display";
 import { toastSuccess } from "../../../lib/feedback-toast";
-import { vInputMode } from "../../../lib/input-mode";
-import { formatCentsDisplay } from "../../../lib/money";
+import { centsTextToInputYuanText, formatCentsDisplay, yuanTextToCentsText } from "../../../lib/money";
 import { openBlobInNewTab } from "../../../lib/new-tab-navigation";
 
 const props = defineProps<{
@@ -419,7 +418,7 @@ let loadSeq = 0;
 const submitDialogVisible = ref(false);
 const submitting = ref(false);
 const submitError = ref("");
-const draftAmountYuan = ref<number | undefined>(0);
+const draftAmountYuan = ref("0");
 const draftReason = ref("");
 const uploadedFileId = ref("");
 const uploadingFile = ref(false);
@@ -448,13 +447,6 @@ function formatCentsAmount(cents: string | bigint): string {
   return formatCentsDisplay(cents || "0", { emptyText: "¥0.00" });
 }
 
-function yuanToCentsBigInt(yuan: number | undefined): bigint | null {
-  if (typeof yuan !== "number" || !Number.isFinite(yuan) || yuan < 0) return null;
-  const rounded = Math.round(yuan * 100);
-  if (!Number.isSafeInteger(rounded) || rounded < 0) return null;
-  return BigInt(rounded);
-}
-
 function formatSignedDelta(deltaCentsText: string): string {
   const value = BigInt(deltaCentsText || "0");
   if (value === 0n) return "¥0.00";
@@ -466,7 +458,16 @@ function formatTime(iso: string | null | undefined): string {
   return iso ? formatBeijingDateTime(iso) : "—";
 }
 
-const draftTargetCents = computed(() => yuanToCentsBigInt(draftAmountYuan.value));
+const draftTargetCents = computed<bigint | null>(() => {
+  const trimmed = draftAmountYuan.value.trim();
+  if (!trimmed) return null;
+  try {
+    const cents = BigInt(yuanTextToCentsText(trimmed));
+    return cents >= 0n ? cents : null;
+  } catch {
+    return null;
+  }
+});
 
 const draftDeltaSummary = computed(() => {
   if (!state.value || draftTargetCents.value === null) return "";
@@ -530,7 +531,9 @@ watch(
 function openSubmitDialog() {
   if (!state.value) return;
   submitError.value = "";
-  draftAmountYuan.value = state.value.currentHistoricalPaidYuan;
+  draftAmountYuan.value = centsTextToInputYuanText(
+    state.value.currentHistoricalPaidTotalCents || "0"
+  );
   draftReason.value = "";
   uploadedFileId.value = "";
   uploadFileList.value = [];

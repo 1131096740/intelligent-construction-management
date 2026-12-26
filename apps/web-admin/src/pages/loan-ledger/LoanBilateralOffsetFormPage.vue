@@ -25,13 +25,12 @@ import BusinessStatusSummary from "../../components/BusinessStatusSummary.vue";
 import DurableFilePicker from "../../components/DurableFilePicker.vue";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
 import JgFormDraftBar from "../../components/JgFormDraftBar.vue";
+import JgMoneyInput from "../../components/JgMoneyInput.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import { useServerFormDraft } from "../../composables/useServerFormDraft";
 import { toastSuccess } from "../../lib/feedback-toast";
 import { notifySaveDraftAndStartNextResult } from "../../lib/form-draft-next";
-import { vInputMode } from "../../lib/input-mode";
 import { readSingleRouteQuery } from "../../lib/new-tab-navigation";
-import { formatMoneyInputRmbHint } from "../../lib/rmb-uppercase";
 import { useUnsavedChangesGuard } from "../../lib/use-unsaved-changes-guard";
 import {
   extractDraftAttachmentMeta,
@@ -158,8 +157,6 @@ const selectedCandidate = computed<LoanBilateralOffsetCandidate | null>(() => {
 const canDirectConfirm = computed(
   () => !isResubmit.value && Boolean(options.value?.actorPermissions.canDirectConfirm)
 );
-
-const amountRmbHint = computed(() => formatMoneyInputRmbHint(form.amountYuan));
 
 const hasRouteDraftId = computed(() => Boolean(readSingleRouteQuery(route.query, "draftId")));
 
@@ -798,16 +795,15 @@ onMounted(initPage);
                 按上限全额互抵
               </t-button>
             </div>
-            <t-input
+            <JgMoneyInput
               v-model="form.amountYuan"
-              v-input-mode="'decimal'"
+              unit="yuan"
+              :max-decimals="4"
+              required
               placeholder="例如 20000.00"
               :disabled="submitting"
+              aria-label="本次互抵金额（元）"
             />
-            <span
-              v-if="amountRmbHint"
-              class="bilateral-form__hint"
-            >{{ amountRmbHint }}</span>
           </div>
         </div>
 

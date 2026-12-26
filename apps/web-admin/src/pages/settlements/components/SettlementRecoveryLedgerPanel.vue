@@ -154,10 +154,13 @@
           label="回收金额（元）"
           required-mark
         >
-          <t-input
+          <JgMoneyInput
             v-model="recordForm.amountYuan"
+            unit="yuan"
+            required
+            :disabled="submitting"
             placeholder="例如 100.00"
-            inputmode="decimal"
+            aria-label="回收金额（元）"
           />
         </t-form-item>
         <t-form-item
@@ -295,9 +298,10 @@ import {
 } from "../../../api/settlement-recovery.api";
 import { formatUnknownApiError } from "../../../api/error-message";
 import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
+import JgMoneyInput from "../../../components/JgMoneyInput.vue";
 import { formatBeijingDate, todayBeijingDate } from "../../../lib/date-display";
 import { toastSuccess } from "../../../lib/feedback-toast";
-import { centsTextToYuanText } from "../../../lib/money";
+import { formatCentsDisplay } from "../../../lib/money";
 
 const props = withDefaults(defineProps<{ settlementId: string; canRecord?: boolean; downloadBusy?: boolean }>(), {
   canRecord: false,
@@ -342,7 +346,7 @@ function relatedPaymentRoute(paymentId: string | null | undefined): string | nul
   return normalized ? `/付款管理/${encodeURIComponent(normalized)}` : null;
 }
 
-function yuan(value: string) { return `¥${centsTextToYuanText(value)}`; }
+function yuan(value: string) { return formatCentsDisplay(value); }
 function dateText(value: string) { return formatBeijingDate(value); }
 function statusLabel(status: SettlementRecoveryReadModel["balance"]["status"]) { return ({ open: "待处理", partially_resolved: "部分已处理", resolved: "已处理完毕" })[status]; }
 function statusTheme(status: SettlementRecoveryReadModel["balance"]["status"]) { return status === "resolved" ? "success" as const : status === "partially_resolved" ? "warning" as const : "primary" as const; }

@@ -21,12 +21,11 @@ import { useAuthStore } from "../../auth/auth.store";
 import DurableFilePicker from "../../components/DurableFilePicker.vue";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
 import JgFormDraftBar from "../../components/JgFormDraftBar.vue";
+import JgMoneyInput from "../../components/JgMoneyInput.vue";
 import { useServerFormDraft } from "../../composables/useServerFormDraft";
 import { toastSuccess } from "../../lib/feedback-toast";
 import { notifySaveDraftAndStartNextResult } from "../../lib/form-draft-next";
-import { vInputMode } from "../../lib/input-mode";
 import { readSingleRouteQuery } from "../../lib/new-tab-navigation";
-import { formatMoneyInputRmbHint } from "../../lib/rmb-uppercase";
 import { useUnsavedChangesGuard } from "../../lib/use-unsaved-changes-guard";
 import { formatYuanDisplay } from "../../lib/money";
 import {
@@ -34,10 +33,6 @@ import {
   formatDraftAmountText,
   readDraftString
 } from "../../lib/form-draft-helpers";
-
-function formatLedgerMoney(value: string | null | undefined): string {
-  return formatYuanDisplay(value, { currencyPrefix: "" });
-}
 
 const route = useRoute();
 const router = useRouter();
@@ -122,14 +117,14 @@ const projectOptions = computed(() =>
 
 const insideContractOptions = computed(() =>
   (options.value?.insideContracts ?? []).map((c) => ({
-    label: `${c.code || "无编号"} · ${c.name}（剩余可抵扣 ¥${formatLedgerMoney(c.remainingOffsettableYuan)}）`,
+    label: `${c.code || "无编号"} · ${c.name}（剩余可抵扣 ${formatYuanDisplay(c.remainingOffsettableYuan)}）`,
     value: c.id
   }))
 );
 
 const outsideContractOptions = computed(() =>
   (options.value?.outsideContracts ?? []).map((c) => ({
-    label: `${c.code} · ${c.counterparty}（剩余可抵扣 ¥${formatLedgerMoney(c.remainingOffsettableYuan)}）`,
+    label: `${c.code} · ${c.counterparty}（剩余可抵扣 ${formatYuanDisplay(c.remainingOffsettableYuan)}）`,
     value: c.selectionKey
   }))
 );
@@ -175,8 +170,6 @@ const selectedContractQuota = computed(() => {
 const directConfirmRequiresPassword = computed(
   () => !isResubmit.value && Boolean(options.value?.directConfirmRequiresPassword)
 );
-
-const amountRmbHint = computed(() => formatMoneyInputRmbHint(form.amountYuan));
 
 const draftEnabled = computed(() => !isResubmit.value);
 const formDraft = useServerFormDraft({
@@ -734,7 +727,7 @@ watch(
             v-if="selectedContractQuota"
             theme="info"
             class="section-alert"
-            :message="`本合同累计已确认结算成本 ¥${formatLedgerMoney(selectedContractQuota.settled)}，已占用冲减额 ¥${formatLedgerMoney(selectedContractQuota.occupied)}，剩余可抵扣上限 ¥${formatLedgerMoney(selectedContractQuota.remaining)}（超额将被系统拦截防止负成本）。`"
+            :message="`本合同累计已确认结算成本 ${formatYuanDisplay(selectedContractQuota.settled)}，已占用冲减额 ${formatYuanDisplay(selectedContractQuota.occupied)}，剩余可抵扣上限 ${formatYuanDisplay(selectedContractQuota.remaining)}（超额将被系统拦截防止负成本）。`"
           />
 
           <div class="form-grid">
@@ -755,12 +748,14 @@ watch(
             </t-form-item>
 
             <t-form-item label="抵扣核销金额（元）" required>
-              <t-input
+              <JgMoneyInput
                 v-model="form.amountYuan"
-                v-input-mode="'decimal'"
+                unit="yuan"
+                required
+                :disabled="submitting"
                 placeholder="请输入正数金额，最多两位小数"
+                aria-label="抵扣核销金额（元）"
               />
-              <div v-if="amountRmbHint" class="field-hint">{{ amountRmbHint }}</div>
             </t-form-item>
 
             <t-form-item label="核销发生日期" required>

@@ -432,7 +432,7 @@
             theme="primary"
             :disabled="!canSubmitReview || busy"
             :loading="operation === 'submit'"
-            @click="submitConfirmVisible = true"
+            @click="openSubmitConfirmDialog"
           >
             推送财务核对
           </t-button>
@@ -441,7 +441,7 @@
               theme="primary"
               :disabled="busy"
               :loading="operation === 'cashier_submit'"
-              @click="cashierSubmitVisible = true"
+              @click="openCashierSubmitDialog"
             >
               提交财务主管复核
             </t-button>
@@ -459,7 +459,7 @@
               theme="primary"
               :disabled="busy"
               :loading="operation === 'finance_confirm'"
-              @click="financeConfirmVisible = true"
+              @click="openFinanceConfirmDialog"
             >
               确认期初并转主管
             </t-button>
@@ -639,14 +639,12 @@
             >
               <div class="opening-fields">
                 <label>接管前历史已结算金额（元）{{ isDirectPaymentContractType ? "（直接付款合同不适用）" : "" }}
-                  <t-input-number
-                    :model-value="isDirectPaymentContractType ? 0 : historicalSettledYuan"
-                    :min="0"
-                    :decimal-places="2"
-                    theme="normal"
-                    v-input-mode="'decimal'"
+                  <JgMoneyInput
+                    :model-value="isDirectPaymentContractType ? '0' : historicalSettledYuanText"
+                    unit="yuan"
                     :disabled="isDirectPaymentContractType || !editable || busy"
-                    @change="(val: unknown) => historicalSettledYuan = isDirectPaymentContractType ? 0 : (typeof val === 'number' && Number.isFinite(val) ? val : 0)"
+                    aria-label="接管前历史已结算金额（元）"
+                    @update:model-value="handleHistoricalSettledInput"
                   />
                 </label>
                 <div class="opening-locked-box">
@@ -745,14 +743,12 @@
           </dl>
           <div class="opening-fields">
             <label>{{ isUpwardContract ? "接管前历史已收金额（元，施工企业已付我方）" : "接管前历史已付金额（元）" }}
-              <t-input-number
-                :model-value="historicalPaidYuan"
-                :min="0"
-                :decimal-places="2"
-                theme="normal"
-                v-input-mode="'decimal'"
+              <JgMoneyInput
+                :model-value="historicalPaidYuanText"
+                unit="yuan"
                 :disabled="busy"
-                @change="(val: unknown) => historicalPaidYuan = typeof val === 'number' && Number.isFinite(val) ? val : 0"
+                :aria-label="isUpwardContract ? '接管前历史已收金额（元）' : '接管前历史已付金额（元）'"
+                @update:model-value="handleHistoricalPaidInput"
               />
             </label>
             <label>出纳填报备注（选填）
@@ -812,10 +808,12 @@
           </dl>
           <div class="opening-fields">
             <label v-if="!isUpwardContract">期初已收票金额（元，选填）
-              <t-input
+              <JgMoneyInput
                 v-model="historicalInvoicedYuanText"
+                unit="yuan"
                 :disabled="busy"
                 placeholder="选填接管前累计已收到发票金额（如无或暂不填可留空，归档后仍可补录）"
+                aria-label="期初已收票金额（元，选填）"
                 data-testid="takeover-finance-historical-invoiced-input"
               />
             </label>
@@ -884,7 +882,7 @@
             <div>
               <dt>{{ isUpwardContract ? "接管前历史已结 / 已收（施工企业已付我方）" : "接管前历史已结 / 已付" }}</dt>
               <dd class="amount-num">
-                {{ formatCurrency(historicalSettledYuan) }} / {{ formatCurrency(historicalPaidYuan) }}
+                {{ historicalSettledParsed.valid ? formatCurrency(historicalSettledParsed.yuanNumber) : "待修正" }} / {{ historicalPaidParsed.valid ? formatCurrency(historicalPaidParsed.yuanNumber) : "待修正" }}
                 <span
                   v-if="snapshot?.takeover.financeConfirmedByName"
                   class="finance-badge"
@@ -1073,7 +1071,7 @@
             theme="primary"
             :disabled="!canSubmitReview || busy"
             :loading="operation === 'submit'"
-            @click="submitConfirmVisible = true"
+            @click="openSubmitConfirmDialog"
           >
             推送财务核对
           </t-button>
@@ -1082,7 +1080,7 @@
               theme="primary"
               :disabled="busy"
               :loading="operation === 'cashier_submit'"
-              @click="cashierSubmitVisible = true"
+              @click="openCashierSubmitDialog"
             >
               提交财务主管复核
             </t-button>
@@ -1100,7 +1098,7 @@
               theme="primary"
               :disabled="busy"
               :loading="operation === 'finance_confirm'"
-              @click="financeConfirmVisible = true"
+              @click="openFinanceConfirmDialog"
             >
               确认期初金额并转合同部主管
             </t-button>
@@ -1157,8 +1155,8 @@
       v-model="cashierSubmitVisible"
       title="出纳提交期初已付金额至财务主管复核"
       :description="isUpwardContract
-        ? `确认填报对上合同接管前历史已收（施工企业已付我方）${formatCurrency(historicalPaidYuan)}？提交后将立即推送财务主管只读复核。`
-        : `确认填报接管前历史已付 ${formatCurrency(historicalPaidYuan)}（如无历史付款则为 ¥0.00）？提交后将立即推送财务主管只读复核。`"
+        ? `确认填报对上合同接管前历史已收（施工企业已付我方）${historicalPaidParsed.valid ? formatCurrency(historicalPaidParsed.yuanNumber) : '—'}？提交后将立即推送财务主管只读复核。`
+        : `确认填报接管前历史已付 ${historicalPaidParsed.valid ? formatCurrency(historicalPaidParsed.yuanNumber) : '—'}（如无历史付款则为 ¥0.00）？提交后将立即推送财务主管只读复核。`"
       confirm-text="确认提交财务主管复核"
       confirm-theme="primary"
       require-password
@@ -1185,7 +1183,7 @@
       title="确认期初金额并转合同部主管"
       :description="isUpwardContract
         ? `确认核对无误：历史已结算 ${formatCurrency(historicalSettledYuan)}、出纳填报历史已收 ${formatCurrency(historicalPaidYuan)}？确认后将流转至合同部主管复核并归档入对上正式台账。`
-        : `确认核对无误：历史已结算 ${formatCurrency(historicalSettledYuan)}、出纳填报历史已付 ${formatCurrency(historicalPaidYuan)}${historicalInvoicedYuanText.trim() ? `、期初已收票 ${formatYuanDisplay(historicalInvoicedYuanText.trim())}` : ''}？确认后将流转至合同部主管复核并归档入账。`"
+        : `确认核对无误：历史已结算 ${formatCurrency(historicalSettledYuan)}、出纳填报历史已付 ${formatCurrency(historicalPaidYuan)}${historicalInvoicedParsed.valid && !historicalInvoicedParsed.empty ? `、期初已收票 ${formatYuanDisplay(historicalInvoicedParsed.normalizedYuanText)}` : ''}？确认后将流转至合同部主管复核并归档入账。`"
       confirm-text="确认并转合同部主管"
       confirm-theme="primary"
       require-password
@@ -1367,9 +1365,9 @@ import type { PersonalTableSort } from "../../app/personal-table-preferences";
 import { useTablePreferences, type JgLedgerColumnDefinition } from "../../app/use-table-preferences";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgLedgerTable from "../../components/JgLedgerTable.vue";
+import JgMoneyInput from "../../components/JgMoneyInput.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import { formatBeijingDateTime } from "../../lib/date-display";
-import { vInputMode } from "../../lib/input-mode";
 import { resolveNextDefaultDescTableSort } from "./contract-list.config";
 import SimpleContractAttachments from "./workbench/SimpleContractAttachments.vue";
 import SimpleContractStep1Form from "./workbench/SimpleContractStep1Form.vue";
@@ -1623,10 +1621,74 @@ const form = ref<SimpleContractForm>(emptyTakeoverForm());
 const notionBill = ref<NotionBillDocument>(emptyNotionBill());
 const signedScans = ref<SimpleContractFile[]>([]);
 const pendingScans = ref<Array<{ id: string; file: File }>>([]);
+const MAX_SAFE_OPENING_CENTS = BigInt(Number.MAX_SAFE_INTEGER);
+
+type ParsedOpeningYuanResult =
+  | { valid: true; empty: boolean; yuanNumber: number; normalizedYuanText: string }
+  | { valid: false; error: string };
+
+function parseOptionalNonNegativeOpeningYuan(
+  raw: string,
+  fieldLabel: string
+): ParsedOpeningYuanResult {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return { valid: true, empty: true, yuanNumber: 0, normalizedYuanText: "" };
+  }
+  try {
+    const cents = BigInt(yuanTextToCentsText(trimmed));
+    if (cents < 0n) {
+      return { valid: false, error: `${fieldLabel}必须是非负数字，最多保留两位小数` };
+    }
+    if (cents > MAX_SAFE_OPENING_CENTS) {
+      return { valid: false, error: `${fieldLabel}超出系统可保存范围` };
+    }
+    return {
+      valid: true,
+      empty: false,
+      yuanNumber: Number(cents) / 100,
+      normalizedYuanText: trimmed
+    };
+  } catch {
+    return { valid: false, error: `${fieldLabel}必须是非负数字，最多保留两位小数` };
+  }
+}
+
+function numberToEditableYuanText(value: number): string {
+  if (!Number.isFinite(value) || value === 0) return "0";
+  return value.toFixed(2);
+}
+
 const historicalSettledYuan = ref(0);
+const historicalSettledYuanText = ref("0");
 const historicalPaidYuan = ref(0);
+const historicalPaidYuanText = ref("0");
 const historicalInvoicedYuan = ref(0);
 const historicalInvoicedYuanText = ref("");
+
+function handleHistoricalSettledInput(value: string) {
+  if (isDirectPaymentContractType.value) {
+    historicalSettledYuanText.value = "0";
+    historicalSettledYuan.value = 0;
+    return;
+  }
+  historicalSettledYuanText.value = value;
+  const parsed = parseOptionalNonNegativeOpeningYuan(value, "接管前历史已结算金额");
+  if (parsed.valid) {
+    historicalSettledYuan.value = parsed.yuanNumber;
+  }
+}
+
+function handleHistoricalPaidInput(value: string) {
+  historicalPaidYuanText.value = value;
+  const parsed = parseOptionalNonNegativeOpeningYuan(
+    value,
+    isUpwardContract.value ? "接管前历史已收金额" : "接管前历史已付金额"
+  );
+  if (parsed.valid) {
+    historicalPaidYuan.value = parsed.yuanNumber;
+  }
+}
 const cashierNote = ref("");
 const financeReviewNote = ref("");
 const savedAt = ref("");
@@ -1786,7 +1848,9 @@ const currentTakeoverSignature = computed(() =>
     form: form.value,
     notionBill: notionBill.value,
     historicalSettledYuan: historicalSettledYuan.value,
+    historicalSettledYuanText: historicalSettledYuanText.value,
     historicalPaidYuan: historicalPaidYuan.value,
+    historicalPaidYuanText: historicalPaidYuanText.value,
     pendingScanCount: pendingScans.value.length
   })
 );
@@ -2038,6 +2102,22 @@ const canContractReview = computed(() => Boolean(snapshot.value?.canContractRevi
 const canReview = canContractReview;
 const isDirectPaymentContractType = computed(() => isDirectPaymentContract(form.value.contractTypeKey));
 const isUpwardContract = computed(() => form.value.contractRelationship === "upward");
+const historicalSettledParsed = computed<ParsedOpeningYuanResult>(() =>
+  isDirectPaymentContractType.value
+    ? { valid: true, empty: false, yuanNumber: 0, normalizedYuanText: "0" }
+    : parseOptionalNonNegativeOpeningYuan(historicalSettledYuanText.value, "接管前历史已结算金额")
+);
+const historicalPaidParsed = computed<ParsedOpeningYuanResult>(() =>
+  parseOptionalNonNegativeOpeningYuan(
+    historicalPaidYuanText.value,
+    isUpwardContract.value ? "接管前历史已收金额" : "接管前历史已付金额"
+  )
+);
+const historicalInvoicedParsed = computed<ParsedOpeningYuanResult>(() =>
+  isUpwardContract.value
+    ? { valid: true, empty: true, yuanNumber: 0, normalizedYuanText: "" }
+    : parseOptionalNonNegativeOpeningYuan(historicalInvoicedYuanText.value, "期初已收票金额")
+);
 const projectContractingMode = ref<ProjectContractingMode>("unconfigured");
 const isSelfOperatedProject = computed(() => projectContractingMode.value === "self_operated");
 const canSave = computed(() => Boolean(projectId.value && form.value.contractName.trim()));
@@ -2049,7 +2129,13 @@ const hasCore = computed(() => Boolean(
   (form.value.amountNature === "uncapped" || Math.round((form.value.amountYuan ?? 0) * 100) > 0)
 ));
 const hasScans = computed(() => signedScans.value.length > 0 || pendingScans.value.length > 0);
-const canSubmitReview = computed(() => editable.value && hasCore.value && signedScans.value.length > 0 && pendingScans.value.length === 0);
+const canSubmitReview = computed(() =>
+  editable.value &&
+  hasCore.value &&
+  signedScans.value.length > 0 &&
+  pendingScans.value.length === 0 &&
+  historicalSettledParsed.value.valid
+);
 const projectName = computed(() =>
   snapshot.value?.takeover.projectName ||
   projects.value.find(item => item.value === projectId.value)?.label ||
@@ -2059,8 +2145,10 @@ const checks = computed(() => [
   { label: "核心信息完整（项目、合同名称、甲乙方单位、合同金额或无固定总价）", ready: hasCore.value },
   { label: `已签合同扫描件已上传（当前 ${signedScans.value.length} 份，需 1~20 份）`, ready: hasScans.value && pendingScans.value.length === 0 },
   {
-    label: `接管前历史期初金额（已结 ${formatCurrency(historicalSettledYuan.value)} / ${isUpwardContract.value ? "已收" : "已付"} ${formatCurrency(historicalPaidYuan.value)}，合同员可不填，由财务填写或核对确认）`,
-    ready: true
+    label: historicalSettledParsed.value.valid
+      ? `接管前历史期初金额（已结 ${formatCurrency(historicalSettledParsed.value.yuanNumber)} / ${isUpwardContract.value ? "已收" : "已付"} ${historicalPaidParsed.value.valid ? formatCurrency(historicalPaidParsed.value.yuanNumber) : "待修正"}，合同员可不填，由财务填写或核对确认）`
+      : `接管前历史期初金额（${historicalSettledParsed.value.error}，请返回第 1 步修正）`,
+    ready: historicalSettledParsed.value.valid
   }
 ]);
 
@@ -2138,7 +2226,9 @@ function applySnapshot(next: SimpleTakeoverSnapshot) {
   notionBill.value = next.notionBill;
   signedScans.value = next.signedScans;
   historicalSettledYuan.value = next.takeover.historicalSettledYuan;
+  historicalSettledYuanText.value = numberToEditableYuanText(next.takeover.historicalSettledYuan);
   historicalPaidYuan.value = next.takeover.historicalPaidYuan;
+  historicalPaidYuanText.value = numberToEditableYuanText(next.takeover.historicalPaidYuan);
   const openingInvoicedYuan =
     (next.takeover as { historicalInvoicedYuan?: number }).historicalInvoicedYuan ?? 0;
   historicalInvoicedYuan.value = openingInvoicedYuan;
@@ -2297,7 +2387,9 @@ function startCreate(initialRelationship?: SimpleContractForm["contractRelations
   signedScans.value = [];
   pendingScans.value = [];
   historicalSettledYuan.value = 0;
+  historicalSettledYuanText.value = "0";
   historicalPaidYuan.value = 0;
+  historicalPaidYuanText.value = "0";
   historicalInvoicedYuan.value = 0;
   historicalInvoicedYuanText.value = "";
   savedAt.value = "";
@@ -2403,6 +2495,7 @@ watch(() => form.value.contractTypeKey, nextType => {
   if (!editable.value) return;
   if (isDirectPaymentContract(nextType)) {
     historicalSettledYuan.value = 0;
+    historicalSettledYuanText.value = "0";
   }
 });
 
@@ -2429,6 +2522,11 @@ async function ensureSavedDraft(): Promise<string | null> {
     error.value = "自营总包项目仅办理表内合同，无表外/对上合同";
     return null;
   }
+  if (!historicalSettledParsed.value.valid) {
+    error.value = historicalSettledParsed.value.error;
+    return null;
+  }
+  historicalSettledYuan.value = historicalSettledParsed.value.yuanNumber;
   error.value = "";
   operation.value = "save";
   try {
@@ -2594,6 +2692,16 @@ async function handleBillExport() {
   }
 }
 
+function openSubmitConfirmDialog() {
+  if (!historicalSettledParsed.value.valid) {
+    error.value = historicalSettledParsed.value.error;
+    return;
+  }
+  error.value = "";
+  historicalSettledYuan.value = historicalSettledParsed.value.yuanNumber;
+  submitConfirmVisible.value = true;
+}
+
 async function handleSubmitReview() {
   submitConfirmError.value = "";
   const saved = await saveDraft();
@@ -2616,12 +2724,27 @@ async function handleSubmitReview() {
   }
 }
 
+function openCashierSubmitDialog() {
+  if (!historicalPaidParsed.value.valid) {
+    error.value = historicalPaidParsed.value.error;
+    return;
+  }
+  error.value = "";
+  historicalPaidYuan.value = historicalPaidParsed.value.yuanNumber;
+  cashierSubmitVisible.value = true;
+}
+
 function openCashierRejectDialog() {
   cashierRejectVisible.value = true;
 }
 
 async function handleCashierSubmit(payload: { password: string }) {
   if (!takeoverId.value) return;
+  if (!historicalPaidParsed.value.valid) {
+    cashierSubmitError.value = historicalPaidParsed.value.error;
+    return;
+  }
+  historicalPaidYuan.value = historicalPaidParsed.value.yuanNumber;
   const currentId = takeoverId.value;
   operation.value = "cashier_submit";
   cashierSubmitError.value = "";
@@ -2674,6 +2797,15 @@ async function handleCashierReject(payload: { reason: string }) {
   }
 }
 
+function openFinanceConfirmDialog() {
+  if (!historicalInvoicedParsed.value.valid) {
+    error.value = historicalInvoicedParsed.value.error;
+    return;
+  }
+  error.value = "";
+  financeConfirmVisible.value = true;
+}
+
 function openFinanceRejectDialog() {
   financeRejectVisible.value = true;
 }
@@ -2681,17 +2813,14 @@ function openFinanceRejectDialog() {
 async function handleFinanceConfirm(payload: { reason: string; password: string }) {
   if (!takeoverId.value) return;
   const currentId = takeoverId.value;
-  let trimmedInvoicedYuan: string | undefined;
-  if (!isUpwardContract.value && historicalInvoicedYuanText.value.trim()) {
-    const candidate = historicalInvoicedYuanText.value.trim();
-    try {
-      yuanTextToCentsText(candidate);
-    } catch {
-      financeConfirmError.value = "期初已收票金额必须是非负数字，最多保留两位小数";
-      return;
-    }
-    trimmedInvoicedYuan = candidate;
+  if (!historicalInvoicedParsed.value.valid) {
+    financeConfirmError.value = historicalInvoicedParsed.value.error;
+    return;
   }
+  const trimmedInvoicedYuan =
+    !isUpwardContract.value && !historicalInvoicedParsed.value.empty
+      ? historicalInvoicedParsed.value.normalizedYuanText
+      : undefined;
   operation.value = "finance_confirm";
   financeConfirmError.value = "";
   try {
@@ -2949,7 +3078,6 @@ onMounted(async () => {
 .takeover-step :deep(.t-card__body) { padding: var(--jg-space-lg); }
 .opening-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--jg-space-md); }
 .opening-fields label, .reject-label { display: grid; gap: var(--jg-space-xs); color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); font-weight: var(--jg-font-weight-medium); }
-.opening-fields :deep(.t-input-number) { width: 100%; }
 .opening-locked-box { display: grid; gap: var(--jg-space-xs); padding: var(--jg-space-sm-plus) var(--jg-space-md); background: var(--jg-color-bg-muted); border: 1px dashed var(--jg-color-border); border-radius: var(--jg-radius-control); }
 .opening-locked-box strong { color: var(--jg-color-text-primary); font-size: var(--jg-font-size-body); font-weight: var(--jg-font-weight-semibold); }
 .opening-locked-box span { color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); line-height: var(--jg-line-height-body); }

@@ -56,6 +56,28 @@ function compileClientSignedChanges(): Vue.Component {
       })
     },
     "../../components/JgInlineFileGallery.vue": { default: defineComponent({ setup: () => () => h("div") }) },
+    "../../components/JgMoneyInput.vue": {
+      default: defineComponent({
+        props: {
+          modelValue: { type: String, default: "" },
+          placeholder: { type: String, default: "" },
+          unit: { type: String, default: "yuan" },
+          maxDecimals: { type: Number, default: 2 },
+          signed: { type: Boolean, default: false }
+        },
+        emits: ["update:modelValue"],
+        setup(props, { emit }) {
+          return () => h("input", {
+            modelValue: props.modelValue,
+            placeholder: props.placeholder,
+            unit: props.unit,
+            maxDecimals: props.maxDecimals,
+            signed: props.signed,
+            "onUpdate:modelValue": (v: unknown) => emit("update:modelValue", v)
+          });
+        }
+      })
+    },
     "../../lib/feedback-toast": { toastSuccess: vi.fn() },
     "../../lib/money": moneyModule,
     "../../lib/use-unsaved-changes-guard": {
