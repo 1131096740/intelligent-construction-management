@@ -140,6 +140,8 @@ withDefaults(defineProps<{
   font-size: var(--jg-font-size-page-title);
   font-weight: var(--jg-font-weight-semibold);
   line-height: var(--jg-line-height-title);
+  letter-spacing: var(--jg-letter-spacing-title);
+  text-wrap: balance;
   color: var(--jg-color-text-primary);
 }
 

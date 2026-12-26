@@ -663,16 +663,16 @@ function handleRejectConfirm() {
 .jg-inline-approval__field {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--jg-space-xs);
   min-width: 0;
 }
 
 .jg-inline-approval__label {
   margin: 0;
+  margin-bottom: var(--jg-space-xs);
   color: var(--jg-color-text-primary);
-  font-size: var(--jg-font-size-body);
+  font-size: var(--jg-font-size-compact);
   font-weight: var(--jg-font-weight-medium);
-  line-height: var(--jg-line-height-body);
+  line-height: var(--jg-line-height-compact);
 }
 
 .jg-inline-approval__actions {

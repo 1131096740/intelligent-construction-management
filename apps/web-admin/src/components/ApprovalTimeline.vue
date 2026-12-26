@@ -106,12 +106,14 @@ function formatTime(value: string) {
   color: var(--jg-color-text-tertiary);
   font-size: var(--jg-font-size-meta);
   font-style: normal;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .approval-timeline__body p {
   margin: 0;
   color: var(--jg-color-text-secondary);
-  line-height: 1.6;
+  line-height: var(--jg-line-height-relaxed);
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .approval-timeline__self-review-reason {

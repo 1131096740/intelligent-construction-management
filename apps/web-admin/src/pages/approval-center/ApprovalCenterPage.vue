@@ -362,15 +362,17 @@
               <template #businessCode="{ row }">
                 <JgBusinessRecordLink
                   v-if="row.targetPath"
-                  class="jg-mono-code approval-code-link"
+                  class="approval-code-link"
                   :to="resolveRowTarget(row)"
                   :new-tab="true"
+                  mono
                   size="small"
                   :label="row.businessCode"
                 />
                 <span
                   v-else
-                  class="jg-mono-code"
+                  class="jg-mono-code approval-code-link"
+                  :title="row.businessCode"
                 >{{ row.businessCode }}</span>
               </template>
 
@@ -1677,13 +1679,19 @@ p {
 }
 
 .approval-amount-text {
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
   font-weight: var(--jg-font-weight-medium);
   color: var(--jg-color-text-primary);
 }
 
 .approval-code-link {
-  word-break: break-all;
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: var(--jg-line-height-compact);
+  vertical-align: bottom;
 }
 
 .approval-row-actions {

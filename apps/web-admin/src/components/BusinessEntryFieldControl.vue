@@ -156,15 +156,17 @@ const resolvedPlaceholder = computed(() => {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   min-width: 0;
-  gap: var(--jg-space-xs);
 }
 
 .business-entry-field__label {
   display: inline-flex;
   align-items: center;
   flex-wrap: wrap;
-  color: var(--jg-color-text-secondary);
-  font-size: var(--jg-font-size-meta);
+  margin-bottom: var(--jg-space-xs);
+  color: var(--jg-color-text-primary);
+  font-size: var(--jg-font-size-compact);
+  font-weight: var(--jg-font-weight-medium);
+  line-height: var(--jg-line-height-compact);
 }
 
 .business-entry-field__required {
@@ -180,6 +182,7 @@ const resolvedPlaceholder = computed(() => {
 }
 
 .business-entry-field__error {
+  margin-top: var(--jg-space-xs);
   color: var(--jg-color-danger);
   font-size: var(--jg-font-size-meta);
 }

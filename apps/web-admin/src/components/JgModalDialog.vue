@@ -267,9 +267,10 @@ function handleDiscardDialogClose() {
 .jg-modal-dialog__title {
   margin: 0;
   color: var(--jg-color-text-primary);
-  font-size: var(--jg-font-size-section-title);
+  font-size: var(--jg-font-size-card-title);
   font-weight: var(--jg-font-weight-semibold);
   line-height: var(--jg-line-height-title);
+  letter-spacing: var(--jg-letter-spacing-title);
   overflow-wrap: anywhere;
 }
 

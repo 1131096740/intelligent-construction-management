@@ -70,6 +70,10 @@ const groups = computed(() => {
 .business-entry-readonly__fields dd {
   margin: 0;
   color: var(--jg-color-text-primary);
+  font-size: var(--jg-font-size-body);
+  line-height: var(--jg-line-height-body);
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 @media (max-width: 767px) {

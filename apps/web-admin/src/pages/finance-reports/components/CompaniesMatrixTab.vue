@@ -792,6 +792,7 @@ onMounted(() => {
   font-size: var(--jg-font-size-summary-value);
   font-weight: var(--jg-font-weight-bold);
   line-height: var(--jg-line-height-tight);
+  font-variant-numeric: tabular-nums lining-nums;
   color: var(--jg-color-text-primary);
 }
 
@@ -855,6 +856,7 @@ onMounted(() => {
 
 .fr-balance-cell__date {
   font-size: var(--jg-font-size-meta);
+  font-variant-numeric: tabular-nums lining-nums;
   color: var(--jg-color-text-tertiary);
 }
 
@@ -914,6 +916,7 @@ onMounted(() => {
 
 .fr-matrix-cell__sub {
   font-size: var(--jg-font-size-mini);
+  font-variant-numeric: tabular-nums lining-nums;
   color: var(--jg-color-text-tertiary);
 }
 

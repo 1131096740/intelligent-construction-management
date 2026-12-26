@@ -2,15 +2,14 @@
   "schemaVersion": 1,
   "description": "建工智管 UI/设计系统存量棘轮基线：只许减、不许增。任何未登记违例或计数超限立即阻断 CI；清理存量后运行 node scripts/check-ui-rules.mjs --update-baseline 收紧基线。",
   "summary": {
-    "hardcodedFontSize": 69,
+    "hardcodedFontSize": 68,
     "hardcodedSpacing": 241,
     "legacyTokenAlias": 0,
     "directTdVar": 9,
     "nonstandardBreakpoints": 0,
-    "wordBreakBreakAll": 2,
     "unsafeCurrencyConcat": 158,
     "hardcodedFontWeight": 46,
-    "hardcodedLineHeight": 47,
+    "hardcodedLineHeight": 38,
     "deprecatedWordBreak": 25,
     "hardcodedLetterSpacing": 1,
     "deprecatedComponentImports": 0,
@@ -18,7 +17,6 @@
   },
   "ratchets": {
     "hardcodedFontSize": {
-      "src/app/approval-detail-layout.css": 1,
       "src/components/ApprovalProgressPanel.vue": 1,
       "src/components/ContractFinancialBalances.vue": 1,
       "src/components/JgSignaturePanel.vue": 2,
@@ -109,10 +107,6 @@
       "src/pages/contracts/workbench/ContractWordEditor.vue": 3
     },
     "nonstandardBreakpoints": {},
-    "wordBreakBreakAll": {
-      "src/pages/approval-center/ApprovalCenterPage.vue": 1,
-      "src/pages/expense-claims/components/ExpenseClaimAttachmentGallery.vue": 1
-    },
     "unsafeCurrencyConcat": {
       "src/api/error-message.ts": 2,
       "src/components/FundSourceAutoPoolFieldset.vue": 3,
@@ -213,18 +207,13 @@
       "src/pages/settlements/components/SettlementRecoveryLedgerPanel.vue": 1
     },
     "hardcodedLineHeight": {
-      "src/app/AdminLayout.vue": 3,
       "src/app/WorkItemNotifications.vue": 1,
-      "src/app/approval-detail-layout.css": 2,
       "src/components/ApprovalProgressPanel.vue": 2,
-      "src/components/ApprovalRejectionBanner.vue": 1,
-      "src/components/ApprovalTimeline.vue": 1,
       "src/components/BusinessActionPanel.vue": 1,
       "src/components/BusinessLauncher.vue": 1,
       "src/components/BusinessNavigation.vue": 1,
       "src/components/ContractFinancialBalances.vue": 2,
       "src/components/FundSourceAutoPoolFieldset.vue": 1,
-      "src/components/JgApprovalRiskSummaryCard.vue": 2,
       "src/components/JgBusinessRecordLink.vue": 1,
       "src/components/JgContractDiffView.vue": 1,
       "src/components/JgFormDraftBar.vue": 2,

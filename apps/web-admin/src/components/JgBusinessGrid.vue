@@ -1645,10 +1645,12 @@ defineExpose({
 
 .jg-business-grid__header-cell {
   color: var(--jg-color-text-secondary);
-  font-size: var(--jg-font-size-meta);
+  font-size: var(--jg-font-size-compact);
   font-weight: var(--jg-font-weight-semibold);
+  line-height: var(--jg-line-height-compact);
   border-right-color: var(--jg-color-border);
   white-space: nowrap;
+  word-break: keep-all;
 }
 
 .jg-business-grid__header-cell--active {
@@ -1702,6 +1704,7 @@ defineExpose({
 
 .jg-business-grid__cell {
   cursor: cell;
+  font-variant-numeric: tabular-nums lining-nums;
   transition: background-color var(--jg-transition-fast);
 }
 
@@ -1717,6 +1720,7 @@ defineExpose({
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .jg-business-grid__cell--in-range {
@@ -1818,6 +1822,7 @@ defineExpose({
 .jg-business-grid__text-input :deep(.t-input__inner) {
   color: var(--jg-color-text-primary);
   font-size: var(--jg-font-size-body);
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .jg-business-grid__spacer {

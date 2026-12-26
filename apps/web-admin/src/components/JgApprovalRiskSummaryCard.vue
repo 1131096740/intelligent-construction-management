@@ -493,7 +493,8 @@ function completenessTheme(status: string): "success" | "warning" | "default" {
   color: var(--jg-color-text-primary);
   font-size: var(--jg-font-size-hero-amount);
   font-weight: var(--jg-font-weight-bold);
-  line-height: 1.15;
+  line-height: var(--jg-line-height-none);
+  letter-spacing: var(--jg-letter-spacing-display);
   white-space: nowrap;
   overflow-wrap: normal;
   word-break: keep-all;
@@ -601,6 +602,7 @@ function completenessTheme(status: string): "success" | "warning" | "default" {
   gap: var(--jg-space-xs);
   color: var(--jg-color-text-secondary);
   font-size: var(--jg-font-size-meta);
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .risk-progress__track {
@@ -731,7 +733,7 @@ function completenessTheme(status: string): "success" | "warning" | "default" {
     min-width: 0;
     max-width: 100%;
     font-size: clamp(18px, 5.2vw, 22px);
-    line-height: 1.15;
+    line-height: var(--jg-line-height-none);
     white-space: nowrap;
     overflow-wrap: normal;
     word-break: keep-all;
