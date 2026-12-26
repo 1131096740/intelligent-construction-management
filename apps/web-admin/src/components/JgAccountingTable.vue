@@ -178,15 +178,14 @@ function rowClasses(item: JgAccountingTableItem, index: number): string[] {
   margin-top: var(--jg-space-md-plus);
 }
 
-.jg-accounting-table__row--subtotal {
+.jg-accounting-table__row--subtotal:not(:first-child),
+.jg-accounting-table__row--total:not(:first-child) {
   padding-top: var(--jg-space-sm);
   border-top: var(--jg-border-width-base) solid var(--jg-color-border);
 }
 
 .jg-accounting-table__row--total {
-  padding-top: var(--jg-space-sm);
   padding-bottom: var(--jg-space-xs);
-  border-top: var(--jg-border-width-base) solid var(--jg-color-border);
   border-bottom: 3px double var(--jg-color-border-strong);
 }
 

@@ -1,14 +1,10 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch, type CSSProperties } from "vue";
 import type { BusinessSummaryTone } from "./business-status-summary.config";
 import type { JgAmountTone } from "./jg-amount.config";
 import JgAmount from "./JgAmount.vue";
 import JgCopyText from "./JgCopyText.vue";
 import JgStatusTag from "./JgStatusTag.vue";
-
-defineOptions({
-  inheritAttrs: false
-});
 
 export interface JgDetailHeaderPartyFact {
   label: string;
@@ -62,14 +58,25 @@ const emit = defineEmits<{
   "primary-action": [];
 }>();
 
+function isValidExplicitCents(value?: string | number | bigint | null): boolean {
+  if (value === undefined || value === null) return false;
+  if (typeof value === "bigint") return true;
+  if (typeof value === "number") return Number.isSafeInteger(value);
+  const normalized = value.trim().replace(/\u2212/gu, "-");
+  return /^[+-]?\d+$/u.test(normalized);
+}
+
 function parseDisplayYuanAmount(raw?: string): string | null {
   if (!raw) return null;
-  const trimmed = raw.trim();
+  const trimmed = raw.trim().replace(/\u2212/gu, "-");
   if (!/[¥￥]/u.test(trimmed) && !/^[+-]?\d[\d,]*(?:\.\d{1,4})?$/u.test(trimmed)) {
     return null;
   }
   const cleaned = trimmed.replace(/[¥￥,\s]/gu, "").replace(/元$/u, "");
-  return /^[+-]?\d+(?:\.\d{1,4})?$/u.test(cleaned) ? cleaned : null;
+  if (!/^[+-]?\d+(?:\.\d{1,4})?$/u.test(cleaned)) {
+    return null;
+  }
+  return cleaned.startsWith("+") ? cleaned.slice(1) : cleaned;
 }
 
 const visibleEyebrowItems = computed(() =>
@@ -87,14 +94,12 @@ const visiblePartyFacts = computed(() =>
 const visibleKpiItems = computed(() =>
   props.kpiItems
     .filter((item) => {
-      const hasCents =
-        item.cents !== undefined && item.cents !== null && String(item.cents).trim() !== "";
+      const hasCents = isValidExplicitCents(item.cents);
       const hasValue = Boolean(item.value && item.value.trim() && item.value.trim() !== "-");
       return Boolean(item.label.trim() && (hasCents || hasValue));
     })
     .map((item) => {
-      const hasCents =
-        item.cents !== undefined && item.cents !== null && String(item.cents).trim() !== "";
+      const hasCents = isValidExplicitCents(item.cents);
       const parsedYuan = hasCents ? null : parseDisplayYuanAmount(item.value);
       return {
         ...item,
@@ -146,7 +151,11 @@ const stickyPrimaryAmount = computed(() => {
 
 const headerRef = ref<HTMLElement | null>(null);
 const isStickyCollapsed = ref(false);
+const stickyBarStyle = ref<CSSProperties>({});
 let collapseObserver: IntersectionObserver | null = null;
+let geometryResizeObserver: ResizeObserver | null = null;
+let activeScrollRoot: HTMLElement | null = null;
+let windowResizeBound = false;
 
 function resolveScrollRoot(el: HTMLElement): HTMLElement | null {
   if (typeof window === "undefined" || typeof window.getComputedStyle !== "function") {
@@ -163,15 +172,59 @@ function resolveScrollRoot(el: HTMLElement): HTMLElement | null {
   return null;
 }
 
+function resolveDesktopTopOffsetPx(): number {
+  if (
+    typeof window === "undefined" ||
+    typeof document === "undefined" ||
+    typeof window.getComputedStyle !== "function"
+  ) {
+    return 52;
+  }
+  const styles = window.getComputedStyle(document.documentElement);
+  const headerHeight = Number.parseFloat(styles.getPropertyValue("--jg-layout-header-height")) || 52;
+  const continuousOffset =
+    Number.parseFloat(styles.getPropertyValue("--jg-layout-continuous-bar-offset")) || 0;
+  return Math.max(0, Math.round(headerHeight + continuousOffset));
+}
+
+function syncStickyBarGeometry() {
+  const target = headerRef.value;
+  if (!target || typeof window === "undefined") {
+    stickyBarStyle.value = {};
+    return;
+  }
+  const rect = target.getBoundingClientRect();
+  if (rect.width <= 0) {
+    return;
+  }
+  const nextStyle: CSSProperties = {
+    left: `${Math.round(rect.left)}px`,
+    width: `${Math.round(rect.width)}px`
+  };
+  if (activeScrollRoot) {
+    const rootTop = Math.max(0, Math.round(activeScrollRoot.getBoundingClientRect().top));
+    nextStyle.top = `${rootTop}px`;
+  }
+  stickyBarStyle.value = nextStyle;
+}
+
 function teardownCollapseObserver() {
   collapseObserver?.disconnect();
   collapseObserver = null;
+  geometryResizeObserver?.disconnect();
+  geometryResizeObserver = null;
+  activeScrollRoot = null;
+  if (windowResizeBound && typeof window !== "undefined") {
+    window.removeEventListener("resize", syncStickyBarGeometry);
+    windowResizeBound = false;
+  }
 }
 
 function setupCollapseObserver() {
   teardownCollapseObserver();
   if (!props.collapsible) {
     isStickyCollapsed.value = false;
+    stickyBarStyle.value = {};
     return;
   }
   const target = headerRef.value;
@@ -179,20 +232,42 @@ function setupCollapseObserver() {
     return;
   }
   const scrollRoot = resolveScrollRoot(target);
+  activeScrollRoot = scrollRoot;
+  const topMarginPx = scrollRoot ? 0 : resolveDesktopTopOffsetPx();
   collapseObserver = new IntersectionObserver(
     (entries) => {
       const entry = entries[entries.length - 1];
       if (!entry) return;
-      const rootTop = entry.rootBounds ? entry.rootBounds.top : 0;
-      isStickyCollapsed.value =
-        !entry.isIntersecting && entry.boundingClientRect.bottom <= rootTop + 1;
+      const rootTop = entry.rootBounds
+        ? entry.rootBounds.top
+        : scrollRoot
+          ? scrollRoot.getBoundingClientRect().top
+          : topMarginPx;
+      const collapsed = !entry.isIntersecting && entry.boundingClientRect.bottom <= rootTop + 1;
+      isStickyCollapsed.value = collapsed;
+      if (collapsed) {
+        syncStickyBarGeometry();
+      }
     },
     {
       root: scrollRoot,
+      rootMargin: topMarginPx > 0 ? `-${topMarginPx}px 0px 0px 0px` : "0px",
       threshold: 0
     }
   );
   collapseObserver.observe(target);
+  if (typeof ResizeObserver !== "undefined") {
+    geometryResizeObserver = new ResizeObserver(() => {
+      if (isStickyCollapsed.value) {
+        syncStickyBarGeometry();
+      }
+    });
+    geometryResizeObserver.observe(target);
+  }
+  if (typeof window !== "undefined") {
+    window.addEventListener("resize", syncStickyBarGeometry, { passive: true });
+    windowResizeBound = true;
+  }
 }
 
 watch([() => props.collapsible, headerRef], setupCollapseObserver, { flush: "post" });
@@ -203,7 +278,6 @@ onBeforeUnmount(teardownCollapseObserver);
 <template>
   <header
     ref="headerRef"
-    v-bind="$attrs"
     class="jg-detail-header business-detail-header"
   >
     <div class="jg-detail-header__layout">
@@ -321,53 +395,55 @@ onBeforeUnmount(teardownCollapseObserver);
         <dd>{{ fact.value }}</dd>
       </div>
     </dl>
-  </header>
-
-  <div
-    v-if="collapsible && isStickyCollapsed"
-    class="jg-detail-header__sticky-bar jg-no-print"
-    role="region"
-    :aria-label="`${title} 吸顶摘要栏`"
-    data-testid="jg-detail-header-sticky-bar"
-  >
-    <div class="jg-detail-header__sticky-main">
-      <span
-        class="jg-detail-header__sticky-title"
-        :title="title"
-      >{{ title }}</span>
-      <JgStatusTag
-        :label="status"
-        :tone="statusTone"
-        variant="dot"
-        size="small"
-      />
-    </div>
-    <div class="jg-detail-header__sticky-right">
+    <Teleport to="body">
       <div
-        v-if="stickyPrimaryAmount"
-        class="jg-detail-header__sticky-amount"
+        v-if="collapsible && isStickyCollapsed"
+        class="jg-detail-header__sticky-bar jg-no-print"
+        :style="stickyBarStyle"
+        role="region"
+        :aria-label="`${title} 吸顶摘要栏`"
+        data-testid="jg-detail-header-sticky-bar"
       >
-        <JgAmount
-          v-if="stickyPrimaryAmount.hasCents || stickyPrimaryAmount.parsedYuan !== null"
-          :cents="stickyPrimaryAmount.hasCents ? stickyPrimaryAmount.cents : undefined"
-          :value="stickyPrimaryAmount.hasCents ? undefined : stickyPrimaryAmount.parsedYuan"
-          :tone="stickyPrimaryAmount.tone"
-          size="body"
-          align="right"
-        />
-        <span v-else>{{ stickyPrimaryAmount.rawText }}</span>
+        <div class="jg-detail-header__sticky-main">
+          <span
+            class="jg-detail-header__sticky-title"
+            :title="title"
+          >{{ title }}</span>
+          <JgStatusTag
+            :label="status"
+            :tone="statusTone"
+            variant="dot"
+            size="small"
+          />
+        </div>
+        <div class="jg-detail-header__sticky-right">
+          <div
+            v-if="stickyPrimaryAmount"
+            class="jg-detail-header__sticky-amount"
+          >
+            <JgAmount
+              v-if="stickyPrimaryAmount.hasCents || stickyPrimaryAmount.parsedYuan !== null"
+              :cents="stickyPrimaryAmount.hasCents ? stickyPrimaryAmount.cents : undefined"
+              :value="stickyPrimaryAmount.hasCents ? undefined : stickyPrimaryAmount.parsedYuan"
+              :tone="stickyPrimaryAmount.tone"
+              size="body"
+              align="right"
+            />
+            <span v-else>{{ stickyPrimaryAmount.rawText }}</span>
+          </div>
+          <t-button
+            v-if="primaryActionLabel"
+            theme="primary"
+            size="small"
+            :disabled="primaryActionDisabled"
+            @click="emit('primary-action')"
+          >
+            {{ primaryActionLabel }}
+          </t-button>
+        </div>
       </div>
-      <t-button
-        v-if="primaryActionLabel"
-        theme="primary"
-        size="small"
-        :disabled="primaryActionDisabled"
-        @click="emit('primary-action')"
-      >
-        {{ primaryActionLabel }}
-      </t-button>
-    </div>
-  </div>
+    </Teleport>
+  </header>
 </template>
 
 <style scoped>
@@ -612,9 +688,9 @@ onBeforeUnmount(teardownCollapseObserver);
 }
 
 .jg-detail-header__sticky-bar {
-  position: sticky;
+  position: fixed;
   top: calc(var(--jg-layout-header-height) + var(--jg-layout-continuous-bar-offset, 0px));
-  z-index: var(--jg-z-summary-bar);
+  z-index: var(--jg-z-sticky-bar);
   box-sizing: border-box;
   display: flex;
   align-items: center;
@@ -731,8 +807,8 @@ onBeforeUnmount(teardownCollapseObserver);
   }
 
   .jg-detail-header__sticky-bar {
-    top: 0;
     padding: var(--jg-space-xs) var(--jg-space-md);
+    border-radius: 0;
   }
 }
 </style>

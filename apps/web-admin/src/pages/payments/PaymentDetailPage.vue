@@ -1528,7 +1528,7 @@ const paymentHeaderPartyFacts = computed<JgDetailHeaderPartyFact[]>(() => {
   }
   const currentNode = paymentDetailHeaderView.value.currentNode;
   if (currentNode && currentNode !== "-" && currentNode !== paymentDetailHeaderView.value.status) {
-    facts.push({ label: "当前节点", value: currentNode });
+    facts.push({ label: "当前待办人", value: currentNode });
   }
   return facts;
 });

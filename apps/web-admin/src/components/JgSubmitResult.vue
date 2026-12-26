@@ -2,10 +2,14 @@
 export const NON_WORKING_HOURS_SMS_TIMING_HINT =
   "当前为非工作时段，审批人最早将于下一个工作日 09:30 收到短信通知；如为急件，可点击下方查看详情发送短信催办。";
 
+export const EARLY_WORKDAY_SMS_TIMING_HINT =
+  "当前为工作时段前，审批人最早将于今日 09:30 收到定时汇总短信通知（工作日 09:30 / 14:30 两次汇总）；如为急件，可点击下方查看详情发送短信催办。";
+
 /**
  * 按北京时间（Asia/Shanghai, 固定 UTC+8）判断短信到达时段：
+ * - 工作日 00:00–08:29：提示审批人最早将于今日 09:30 收到定时汇总短信；
  * - 工作日 08:30–18:00：展示工作时段汇总提醒说明与下一次汇总节点；
- * - 非工作时段（周末或晚间/清晨）：明示审批人最早将于下一个工作日 09:30 收到短信通知，并提示急件可去详情页手动短信催办。
+ * - 周末或工作日 18:00 及以后：明示审批人最早将于下一个工作日 09:30 收到短信通知，并提示急件可去详情页手动短信催办。
  */
 export function resolveApprovalSmsTimingHint(now: Date = new Date()): string {
   const validDate = Number.isNaN(now.getTime()) ? new Date() : now;
@@ -13,10 +17,12 @@ export function resolveApprovalSmsTimingHint(now: Date = new Date()): string {
   const dayOfWeek = beijing.getUTCDay();
   const minutesOfDay = beijing.getUTCHours() * 60 + beijing.getUTCMinutes();
   const isWorkday = dayOfWeek >= 1 && dayOfWeek <= 5;
-  const isWorkingHours = isWorkday && minutesOfDay >= 8 * 60 + 30 && minutesOfDay < 18 * 60;
 
-  if (!isWorkingHours) {
+  if (!isWorkday || minutesOfDay >= 18 * 60) {
     return NON_WORKING_HOURS_SMS_TIMING_HINT;
+  }
+  if (minutesOfDay < 8 * 60 + 30) {
+    return EARLY_WORKDAY_SMS_TIMING_HINT;
   }
   if (minutesOfDay < 9 * 60 + 30) {
     return "当前为工作时段，系统将于今日 09:30 定时汇总短信通知审批人（工作日 09:30 / 14:30 两次汇总）；如为急件，可点击下方查看详情发送短信催办。";
@@ -35,7 +41,7 @@ import JgAmount from "./JgAmount.vue";
 import JgCopyText from "./JgCopyText.vue";
 import JgNavIcon from "./JgNavIcon.vue";
 
-const LEADING_CURRENCY_AMOUNT_RE = /^[¥￥]\s*(-?\d[\d,]*(?:\.\d+)?)$/u;
+const LEADING_CURRENCY_AMOUNT_RE = /^(?:([+-])\s*[¥￥]|[¥￥]\s*([+-])?)\s*(\d[\d,]*(?:\.\d+)?)$/u;
 
 const props = withDefaults(defineProps<{
   title?: string;
@@ -90,10 +96,14 @@ const hasCentsAmount = computed(
 
 const normalizedAmountValue = computed(() => {
   if (typeof props.amountText !== "string") return undefined;
-  const trimmed = props.amountText.trim();
+  const trimmed = props.amountText.trim().replace(/\u2212/gu, "-");
   if (!trimmed) return "";
   const currencyMatch = LEADING_CURRENCY_AMOUNT_RE.exec(trimmed);
-  return currencyMatch ? currencyMatch[1] : trimmed;
+  if (currencyMatch) {
+    const sign = (currencyMatch[1] ?? currencyMatch[2] ?? "") === "-" ? "-" : "";
+    return `${sign}${currencyMatch[3]}`;
+  }
+  return trimmed.startsWith("+") ? trimmed.slice(1) : trimmed;
 });
 
 const showAmount = computed(

@@ -155,6 +155,8 @@ describe("financial-report primitives (JgPeriodContextBar / JgMetricStrip / JgSt
 
     const stripSource = primitiveSources[1].content;
     expect(stripSource).toContain("grid-template-columns: minmax(0, 1.55fr) repeat(3, minmax(0, 1fr));");
+    expect(stripSource).toContain("overflow: hidden;");
+    expect(stripSource).toContain("white-space: normal;");
     expect(stripSource).toContain("border-inline-start: var(--jg-border-width-base) solid var(--jg-color-border-subtle);");
     expect(stripSource).toMatch(/\.jg-metric-strip__value\.is-muted\s*\{[^}]*color:\s*var\(--jg-color-text-secondary\);/s);
     expect(stripSource).toContain("var(--jg-font-size-hero-amount)");
@@ -291,6 +293,8 @@ describe("financial-report primitives (JgPeriodContextBar / JgMetricStrip / JgSt
     expect(zeroHtml).toContain("本区块 7 项明细当前均为 ¥0.00");
 
     const tableSource = primitiveSources[3].content;
+    expect(tableSource).toContain(".jg-accounting-table__row--subtotal:not(:first-child)");
+    expect(tableSource).toContain(".jg-accounting-table__row--total:not(:first-child)");
     expect(tableSource).toContain("border-top: var(--jg-border-width-base) solid var(--jg-color-border);");
     expect(tableSource).toContain("border-bottom: 3px double var(--jg-color-border-strong);");
     expect(tableSource).toContain("margin-top: var(--jg-space-sm);");

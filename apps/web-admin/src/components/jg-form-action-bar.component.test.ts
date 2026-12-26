@@ -139,13 +139,28 @@ describe("JgFormActionBar", () => {
     expect(busyCaptured[2]?.loading).toBe(true);
   });
 
-  it("adheres to sticky bar tokens, safe-area padding, >=44px mobile touch height, and zero reversed order or warning buttons", () => {
+  it("normalizes sign-before-symbol negative amounts (-¥1,200.00) cleanly", async () => {
+    const captured: CapturedButton[] = [];
+    const app = createSSRApp(JgFormActionBar, {
+      amountText: "-¥1,200.00"
+    });
+    app.component("t-button", createTButtonStub(captured));
+    app.component("t-tooltip", defineComponent({ setup: (_, { slots }) => () => h("span", slots.default?.()) }));
+    const html = await renderToString(app);
+    expect(html).toContain("1,200");
+    expect(html).toContain(".00");
+    expect(html).not.toContain("-¥¥");
+  });
+
+  it("adheres to sticky bar tokens, soft-keyboard static fallback, >=44px mobile touch height, and zero double safe-area gap or warning buttons", () => {
     const sfc = readFileSync(new URL("./JgFormActionBar.vue", import.meta.url), "utf8");
     expect(sfc).toContain("position: sticky;");
     expect(sfc).toContain("bottom: 0;");
     expect(sfc).toContain("z-index: var(--jg-z-sticky-bar);");
     expect(sfc).toContain("box-shadow: var(--jg-shadow-sticky);");
-    expect(sfc).toContain("env(safe-area-inset-bottom)");
+    expect(sfc).toContain('html[data-keyboard="open"]');
+    expect(sfc).toContain("position: static;");
+    expect(sfc).not.toContain("env(safe-area-inset-bottom)");
     expect(sfc).toContain("min-height: 44px;");
     expect(sfc).not.toContain("order: -1");
     expect(sfc).not.toContain('theme="warning"');

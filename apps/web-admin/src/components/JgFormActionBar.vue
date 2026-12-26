@@ -2,7 +2,7 @@
 import { computed } from "vue";
 import JgAmount from "./JgAmount.vue";
 
-const LEADING_CURRENCY_AMOUNT_RE = /^[¥￥]\s*(-?\d[\d,]*(?:\.\d+)?)$/u;
+const LEADING_CURRENCY_AMOUNT_RE = /^(?:([+-])\s*[¥￥]|[¥￥]\s*([+-])?)\s*(\d[\d,]*(?:\.\d+)?)$/u;
 
 const props = withDefaults(defineProps<{
   missingCount?: number;
@@ -50,10 +50,14 @@ const hasCentsAmount = computed(
 
 const normalizedAmountValue = computed(() => {
   if (typeof props.amountText !== "string") return undefined;
-  const trimmed = props.amountText.trim();
+  const trimmed = props.amountText.trim().replace(/\u2212/gu, "-");
   if (!trimmed) return "";
   const currencyMatch = LEADING_CURRENCY_AMOUNT_RE.exec(trimmed);
-  return currencyMatch ? currencyMatch[1] : trimmed;
+  if (currencyMatch) {
+    const sign = (currencyMatch[1] ?? currencyMatch[2] ?? "") === "-" ? "-" : "";
+    return `${sign}${currencyMatch[3]}`;
+  }
+  return trimmed.startsWith("+") ? trimmed.slice(1) : trimmed;
 });
 
 const showAmount = computed(
@@ -270,8 +274,12 @@ const isPrimaryDisabled = computed(() => props.disabled || props.busy || props.d
 
 @media (max-width: 767px) {
   .jg-form-action-bar {
-    padding: var(--jg-space-md) var(--jg-space-lg) max(var(--jg-space-md), env(safe-area-inset-bottom));
+    padding: var(--jg-space-md) var(--jg-space-lg);
     border-radius: 0;
+  }
+
+  :global(html[data-keyboard="open"] .jg-form-action-bar) {
+    position: static;
   }
 
   .jg-form-action-bar__meta {

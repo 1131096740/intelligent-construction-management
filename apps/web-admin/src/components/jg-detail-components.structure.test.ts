@@ -47,20 +47,26 @@ describe("Jg detail component compatibility layer", () => {
     expect(source("JgStatusTag")).toContain("<t-tag");
   });
 
-  it("supports JgDetailHeader V2 two-zone layout, dot status, JgAmount KPI dock, and 48px collapsible sticky bar", async () => {
+  it("supports JgDetailHeader V2 single-root two-zone layout, dot status, JgAmount KPI dock, and 48px teleported sticky bar without $attrs spread", async () => {
     const headerSource = source("JgDetailHeader");
     expect(headerSource).toContain("IntersectionObserver");
+    expect(headerSource).toContain("rootMargin:");
+    expect(headerSource).toContain('<Teleport to="body">');
+    expect(headerSource).toContain("position: fixed;");
     expect(headerSource).toContain("min-height: 48px;");
     expect(headerSource).toContain("box-shadow: var(--jg-shadow-sticky);");
     expect(headerSource).toContain(
       "top: calc(var(--jg-layout-header-height) + var(--jg-layout-continuous-bar-offset, 0px));"
     );
-    expect(headerSource).toContain("z-index: var(--jg-z-summary-bar);");
+    expect(headerSource).toContain("z-index: var(--jg-z-sticky-bar);");
     expect(headerSource).toContain("background: var(--jg-color-bg-muted);");
     expect(headerSource).toContain("column-gap: var(--jg-space-xxl);");
     expect(headerSource).not.toContain("border-inline-start:");
+    expect(headerSource).not.toContain("$attrs");
+    expect(headerSource).not.toContain("inheritAttrs: false");
 
     const app = createSSRApp(JgDetailHeader, {
+      class: "expense-claim-detail__header",
       businessCode: "FK-2026-088",
       title: "钢材采购合同 · 5月材料结算付款申请",
       subtitle: "按当期已生效结算单 80% 申请进度款",
@@ -84,7 +90,8 @@ describe("Jg detail component compatibility layer", () => {
           isHero: true
         },
         { label: "已实付", cents: "0" },
-        { label: "待付余额", cents: "25600000" }
+        { label: "待付余额", cents: "25600000" },
+        { label: "红字冲回", cents: "abc", value: "−¥1,200.50" }
       ]
     });
     app.component("TButton", PassthroughStub);
@@ -92,6 +99,8 @@ describe("Jg detail component compatibility layer", () => {
     app.component("TTag", PassthroughStub);
     const html = await renderToString(app);
 
+    expect(html.trim().startsWith("<header")).toBe(true);
+    expect(html).toContain("expense-claim-detail__header");
     expect(html).toContain("jg-detail-header");
     expect(html).toContain("昆明示范项目");
     expect(html).toContain("合同 HT-2026-018");
@@ -102,6 +111,8 @@ describe("Jg detail component compatibility layer", () => {
     expect(html).toContain("jg-amount__fraction");
     expect(html).toContain("人民币大写：贰拾伍万陆仟元整");
     expect(html).toContain("待付余额");
+    expect(html).toContain("1,200");
+    expect(html).toContain(".50");
   });
 
   it("uses core detail components in the contract detail page without fake task cards or raw fetch", () => {

@@ -122,6 +122,7 @@ function resolveAriaLabel(item: JgMetricStripItem): string {
   align-content: start;
   gap: var(--jg-space-xs);
   min-width: 0;
+  overflow: hidden;
   padding: var(--jg-space-md) var(--jg-space-lg);
   color: inherit;
   text-decoration: none;
@@ -155,12 +156,14 @@ function resolveAriaLabel(item: JgMetricStripItem): string {
 }
 
 .jg-metric-strip__value {
+  max-width: 100%;
   color: var(--jg-color-text-primary);
   font-size: var(--jg-font-size-summary-value);
   font-weight: var(--jg-font-weight-semibold);
   line-height: var(--jg-line-height-tight);
   letter-spacing: var(--jg-letter-spacing-title);
   font-variant-numeric: tabular-nums lining-nums;
+  white-space: normal;
   overflow-wrap: anywhere;
 }
 

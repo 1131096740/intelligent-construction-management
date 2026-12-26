@@ -1691,6 +1691,12 @@ const missingRequiredSummary = computed(() => {
       missing.push(form.projectId ? "拟付款主体" : "承担与付款主体");
     }
   }
+  if (lockedToSelfApplicant.value && !isSelfApplicant.value) {
+    missing.push("须由垫付人本人发起");
+  }
+  if (form.linkedProcurementKeys.length > 0 && form.applicantMode === "no_account") {
+    missing.push("报销人（关联采购仅限系统内人员）");
+  }
   if (form.applicantMode === "no_account") {
     if (!form.applicantName.trim()) {
       missing.push(form.claimType === "loan" ? "借款人姓名" : "报销人姓名");
@@ -1710,6 +1716,23 @@ const missingRequiredSummary = computed(() => {
         (line) => !line.expenseCategory.trim() || !line.occurredOn.trim() || !line.purpose.trim()
       );
       if (hasIncompleteLineMeta) missing.push("明细类别与用途");
+      const hasInvalidOccurredOn = lines.some(
+        (line) => Boolean(line.occurredOn.trim()) && !normalizeDateOnlyInput(line.occurredOn)
+      );
+      if (hasInvalidOccurredOn) missing.push("发生日期格式");
+      const hasInvalidReceiptCount = lines.some(
+        (line) => !/^\d+$/.test(line.receiptCount) || Number(line.receiptCount) > 10000
+      );
+      if (hasInvalidReceiptCount) missing.push("单据张数");
+      const hasInvalidQuantity = lines.some((line) => {
+        try {
+          validateExpenseQuantity(line.quantity, "费用明细");
+          return false;
+        } catch {
+          return true;
+        }
+      });
+      if (hasInvalidQuantity) missing.push("数量格式");
       const hasInvalidLineAmount = !lineTotalYuan.value || lines.some((line) => {
         try {
           parseExpenseAmountYuan(normalizeLivePreviewDecimalText(line.amountYuan), "费用金额");
@@ -1717,13 +1740,27 @@ const missingRequiredSummary = computed(() => {
         } catch {
           return true;
         }
-      });
+      }) || (() => {
+        try {
+          parseExpenseAmountYuan(lineTotalYuan.value, "申请合计金额");
+          return false;
+        } catch {
+          return true;
+        }
+      })();
       if (hasInvalidLineAmount) missing.push("明细金额");
       if (lines.some((line) => line.evidenceType === "none" && !line.noEvidenceReason.trim())) {
         missing.push("无凭证原因");
       }
     }
   } else {
+    if (
+      form.claimType === "loan" &&
+      form.loanExpectedClearanceOn.trim() &&
+      !normalizeDateOnlyInput(form.loanExpectedClearanceOn)
+    ) {
+      missing.push("预计清账日期格式");
+    }
     let validAmount = false;
     const rawAmount = form.requestedAmountYuan.trim();
     if (rawAmount) {
@@ -1798,6 +1835,8 @@ function buildSubmittedApprovalRoute(): string[] {
 }
 
 async function createAnotherClaim() {
+  const generation = ++optionsLoadGeneration;
+  const owner = auth.user?.id ?? "";
   submittedResult.value = null;
   bypassLeaveGuard = false;
   fieldErrors.reason = "";
@@ -1809,18 +1848,32 @@ async function createAnotherClaim() {
   recoveryConflict.value = false;
   submissionUncertain.value = false;
   const queryClaimType = parseQueryClaimType(route.query.type ?? route.query.claimType);
-  resetForm(queryClaimType ?? "reimbursement");
-  const owner = auth.user?.id ?? "";
-  recoveryOwner = owner;
-  if (owner) {
-    recovery = localBusinessForm(localStorage, owner, "expense-create");
+  hydratingOptions = true;
+  try {
     try {
-      recovery.syncRevision();
+      const refreshed = await fetchExpenseClaimCreateOptions();
+      if (generation === optionsLoadGeneration && auth.user?.id === owner) {
+        options.value = refreshed;
+        expenseCategoryOptions.value = refreshed.expenseCategories ?? [];
+      }
     } catch {
-      /* ignore localStorage revision sync error on reset */
+      /* keep existing options when silent refresh fails */
     }
+    if (generation !== optionsLoadGeneration || auth.user?.id !== owner) return;
+    resetForm(queryClaimType ?? "reimbursement");
+    recoveryOwner = owner;
+    if (owner) {
+      recovery = localBusinessForm(localStorage, owner, "expense-create");
+      try {
+        recovery.syncRevision();
+      } catch {
+        /* ignore localStorage revision sync error on reset */
+      }
+    }
+    await nextTick();
+  } finally {
+    hydratingOptions = false;
   }
-  await nextTick();
   initialFormDigest = formDigest();
   recoveryReady = Boolean(recovery);
   void loadSelectableProcurements();
@@ -3207,7 +3260,7 @@ onBeforeUnmount(() => {
     v-model:visible="clearProcurementConfirmVisible"
     :header="scopeChangeDialogHeader"
     :body="scopeChangeDialogBody"
-    :confirm-btn="{ content: scopeChangeConfirmText, theme: 'warning' }"
+    :confirm-btn="{ content: scopeChangeConfirmText, theme: 'primary' }"
     :cancel-btn="scopeChangeCancelText"
     :close-on-overlay-click="false"
     @confirm="confirmClearProcurementSelection"

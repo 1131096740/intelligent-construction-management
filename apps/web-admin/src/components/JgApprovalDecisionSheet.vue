@@ -39,11 +39,24 @@ export function extractBankAccountTail4(
   return compact.length >= 4 ? compact.slice(-4) : compact;
 }
 
+export function isValidExplicitCents(value?: string | number | bigint | null): boolean {
+  if (value === null || value === undefined) return false;
+  if (typeof value === "bigint") return true;
+  if (typeof value === "number") return Number.isSafeInteger(value);
+  const normalized = value.trim().replace(/\u2212/gu, "-");
+  return /^[+-]?\d+$/u.test(normalized);
+}
+
 export function extractNumericYuanText(raw?: string | null): string | null {
   if (!raw) return null;
-  const cleaned = raw.trim().replace(/[¥￥,\s]/gu, "").replace(/元$/u, "");
+  const cleaned = raw
+    .trim()
+    .replace(/\u2212/gu, "-")
+    .replace(/[¥￥,\s]/gu, "")
+    .replace(/元$/u, "");
   if (!cleaned) return null;
-  return /^[+-]?\d+(?:\.\d{1,4})?$/u.test(cleaned) ? cleaned : null;
+  if (!/^[+-]?\d+(?:\.\d{1,4})?$/u.test(cleaned)) return null;
+  return cleaned.startsWith("+") ? cleaned.slice(1) : cleaned;
 }
 </script>
 
@@ -156,9 +169,7 @@ const bankTail4 = computed(() =>
   extractBankAccountTail4(props.payeeBankAccount, props.payeeBankTail4)
 );
 
-const hasExplicitCents = computed(
-  () => props.amountCents !== null && props.amountCents !== undefined && String(props.amountCents).trim() !== ""
-);
+const hasExplicitCents = computed(() => isValidExplicitCents(props.amountCents));
 
 const parsedAmountYuan = computed(() =>
   hasExplicitCents.value ? null : extractNumericYuanText(props.amountText)
@@ -416,6 +427,7 @@ function handleDialogClose() {
         </p>
         <ApprovalSelfReviewFields
           :required="requiresSelfReview"
+          :disabled="busy"
           :self-review-reason="selfReviewReasonModel"
           :confirmation-password="confirmationPasswordModel"
           @update:self-review-reason="(value: string) => { selfReviewReasonModel = value; }"

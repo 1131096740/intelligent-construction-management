@@ -7,7 +7,9 @@ import { describe, expect, it, vi } from "vitest";
 import * as rmbUppercaseModule from "../lib/rmb-uppercase";
 import {
   DEFAULT_APPROVAL_QUICK_COMMENTS,
-  extractBankAccountTail4
+  extractBankAccountTail4,
+  extractNumericYuanText,
+  isValidExplicitCents
 } from "./JgApprovalDecisionSheet.vue";
 import * as jgAmountConfig from "./jg-amount.config";
 import * as jgStatusTagConfig from "./jg-status-tag.config";
@@ -460,6 +462,39 @@ describe("JgApprovalDecisionSheet", () => {
     const fieldsIdx = blockText.indexOf("本人单据审批确认");
     expect(noticeIdx).toBeGreaterThanOrEqual(0);
     expect(fieldsIdx).toBeGreaterThan(noticeIdx);
+
+    app.unmount();
+  });
+
+  it("normalizes Unicode minus, leading plus, and invalid amountCents fallback cleanly", () => {
+    expect(extractNumericYuanText("−¥1,200.50")).toBe("-1200.50");
+    expect(extractNumericYuanText("+¥1,200.50")).toBe("1200.50");
+    expect(isValidExplicitCents("25600000")).toBe(true);
+    expect(isValidExplicitCents("abc")).toBe(false);
+    expect(isValidExplicitCents(Number.NaN)).toBe(false);
+
+    const { root, app } = mountSheet(() =>
+      h(JgApprovalDecisionSheetClient, {
+        visible: true,
+        payeeName: "昆明钢材公司",
+        amountCents: "abc",
+        amountText: "−¥1,200.50",
+        requiresSelfReview: true,
+        busy: true
+      })
+    );
+
+    const rmbNode = walk(root).find((node) => node.props["data-testid"] === "decision-sheet-rmb-uppercase");
+    expect(textOf(rmbNode!).trim()).toContain("壹仟贰佰元伍角");
+
+    const selfReviewTextarea = walk(root).find(
+      (node) => node.tag === "t-textarea" && node.props.placeholder === "请填写独立的自审原因"
+    );
+    const selfReviewPassword = walk(root).find(
+      (node) => node.tag === "t-input" && node.props.placeholder === "请输入当前密码"
+    );
+    expect(selfReviewTextarea?.props.disabled).toBe(true);
+    expect(selfReviewPassword?.props.disabled).toBe(true);
 
     app.unmount();
   });

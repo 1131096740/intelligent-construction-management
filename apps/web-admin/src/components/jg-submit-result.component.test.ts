@@ -4,6 +4,7 @@ import { routerKey } from "vue-router";
 import { renderToString } from "vue/server-renderer";
 import { describe, expect, it, vi } from "vitest";
 import JgSubmitResult, {
+  EARLY_WORKDAY_SMS_TIMING_HINT,
   NON_WORKING_HOURS_SMS_TIMING_HINT,
   resolveApprovalSmsTimingHint
 } from "./JgSubmitResult.vue";
@@ -61,9 +62,25 @@ describe("resolveApprovalSmsTimingHint (北京时间 Asia/Shanghai)", () => {
     expect(afternoon).toContain("下一个工作日 09:30");
   });
 
-  it("explicitly discloses non-working-hours next workday 09:30 SMS arrival on weekends and late/early hours", () => {
-    // 2026-12-26 (周六) 11:00 北京时间 = 03:00 UTC
-    expect(resolveApprovalSmsTimingHint(new Date("2026-12-26T03:00:00.000Z"))).toBe(
+  it("distinguishes early workday 00:00-08:29 (今日 09:30) from weekends and evenings (下一个工作日 09:30)", () => {
+    // 2026-12-21 (周一) 08:29 北京时间 = 00:29 UTC -> 今日 09:30
+    expect(resolveApprovalSmsTimingHint(new Date("2026-12-21T00:29:00.000Z"))).toBe(
+      EARLY_WORKDAY_SMS_TIMING_HINT
+    );
+    expect(EARLY_WORKDAY_SMS_TIMING_HINT).toContain("今日 09:30");
+
+    // 2026-12-23 (周三) 07:50 北京时间 = 2026-12-22 23:50 UTC -> 今日 09:30
+    expect(resolveApprovalSmsTimingHint(new Date("2026-12-22T23:50:00.000Z"))).toBe(
+      EARLY_WORKDAY_SMS_TIMING_HINT
+    );
+
+    // 2026-12-25 (周五) 18:01 北京时间 = 10:01 UTC -> 下一个工作日 09:30
+    expect(resolveApprovalSmsTimingHint(new Date("2026-12-25T10:01:00.000Z"))).toBe(
+      NON_WORKING_HOURS_SMS_TIMING_HINT
+    );
+
+    // 2026-12-26 (周六) 09:00 北京时间 = 01:00 UTC
+    expect(resolveApprovalSmsTimingHint(new Date("2026-12-26T01:00:00.000Z"))).toBe(
       NON_WORKING_HOURS_SMS_TIMING_HINT
     );
     // 2026-12-27 (周日) 15:00 北京时间 = 07:00 UTC
@@ -72,10 +89,6 @@ describe("resolveApprovalSmsTimingHint (北京时间 Asia/Shanghai)", () => {
     );
     // 2026-12-23 (周三) 20:30 北京时间 = 12:30 UTC
     expect(resolveApprovalSmsTimingHint(new Date("2026-12-23T12:30:00.000Z"))).toBe(
-      NON_WORKING_HOURS_SMS_TIMING_HINT
-    );
-    // 2026-12-23 (周三) 07:50 北京时间 = 2026-12-22 23:50 UTC
-    expect(resolveApprovalSmsTimingHint(new Date("2026-12-22T23:50:00.000Z"))).toBe(
       NON_WORKING_HOURS_SMS_TIMING_HINT
     );
     expect(NON_WORKING_HOURS_SMS_TIMING_HINT).toContain(
