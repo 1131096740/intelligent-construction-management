@@ -1527,7 +1527,12 @@ const paymentHeaderPartyFacts = computed<JgDetailHeaderPartyFact[]>(() => {
     facts.push({ label: "经办人", value: handlerName });
   }
   const currentNode = paymentDetailHeaderView.value.currentNode;
-  if (currentNode && currentNode !== "-" && currentNode !== paymentDetailHeaderView.value.status) {
+  if (
+    currentNode &&
+    currentNode !== "-" &&
+    currentNode !== paymentDetailHeaderView.value.status &&
+    currentNode !== paymentDetailHeaderView.value.nextStep
+  ) {
     facts.push({ label: "当前待办人", value: currentNode });
   }
   return facts;

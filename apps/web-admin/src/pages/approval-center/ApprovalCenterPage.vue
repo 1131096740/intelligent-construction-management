@@ -1024,8 +1024,34 @@ function handleResetTablePreferences() {
   tabSortOverrides.value = next;
 }
 
+const SPLIT_PEEK_PRIMARY_COLUMN_KEYS = new Set(["summary", "amountText", "status"]);
+
+const splitAwareResolvedColumns = computed(() => {
+  const cols = tablePrefs.resolvedColumns.value;
+  if (!activePeekRow.value) {
+    return cols;
+  }
+  const compactCols = cols
+    .filter((col) => SPLIT_PEEK_PRIMARY_COLUMN_KEYS.has(String(col.colKey)))
+    .map((col) => {
+      const key = String(col.colKey);
+      const next = { ...col };
+      delete next.fixed;
+      if (key === "summary") {
+        next.width = undefined;
+        next.minWidth = 220;
+      } else if (key === "amountText") {
+        next.width = 118;
+      } else if (key === "status") {
+        next.width = 156;
+      }
+      return next;
+    });
+  return compactCols.length > 0 ? compactCols : cols;
+});
+
 const activeTablePreferences: JgLedgerTablePreferencesBinding<ApprovalCenterRow> = {
-  resolvedColumns: tablePrefs.resolvedColumns,
+  resolvedColumns: splitAwareResolvedColumns,
   columnSettingsOptions: tablePrefs.columnSettingsOptions,
   visibleColumnKeys: tablePrefs.visibleColumnKeys,
   columnOrder: tablePrefs.columnOrder,
