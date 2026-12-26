@@ -1,6 +1,7 @@
 import { createApp } from "vue";
 import { createStoreRegistry } from "./stores/reactive-store";
 import "tdesign-vue-next/es/style/index.css";
+import "./app/fonts.css";
 import "./app/design-tokens.css";
 import "./app/responsive-layout.css";
 import "./app/business-layout.css";

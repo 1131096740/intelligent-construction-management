@@ -77,30 +77,45 @@
   --jg-color-danger-active: #8f1420;
   --jg-color-info: #165dff;
 
-  /* Enterprise typography scale */
+  /* Enterprise typography scale (B2B 1px optical ladder: 11/12/13/14/15/16/18/20/24px) */
   --jg-font-size-hero-amount: 24px;
   --jg-font-size-page-title: 20px;
   --jg-font-size-summary-value: 18px;
-  --jg-font-size-summary-label: 12px;
+  --jg-font-size-card-title: 16px;
   --jg-font-size-section-title: 15px;
-  --jg-font-size-subtitle: 14px;
   --jg-font-size-stat: 15px;
-  --jg-font-size-table-secondary: 14px;
   --jg-font-size-body: 14px;
+  --jg-font-size-subtitle: 14px;
+  --jg-font-size-table-secondary: 14px;
+  --jg-font-size-compact: 13px;
   --jg-font-size-meta: 12px;
+  --jg-font-size-summary-label: 12px;
   --jg-font-size-mini: 11px;
 
-  --jg-font-family-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue",
-    "Microsoft YaHei", Arial, sans-serif;
-  --jg-font-family-mono: ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
+  --jg-font-family-sans: "JG Inter", "JG Inter Fallback", -apple-system, BlinkMacSystemFont,
+    "Segoe UI", "PingFang SC", "Hiragino Sans GB", "HarmonyOS Sans SC", "MiSans",
+    "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", system-ui, Arial, sans-serif;
+  --jg-font-family-mono: ui-monospace, "SFMono-Regular", "Cascadia Mono", Menlo, Monaco,
+    Consolas, "DejaVu Sans Mono", "Liberation Mono", "PingFang SC", "Microsoft YaHei", monospace;
   --jg-font-weight-regular: 400;
   --jg-font-weight-medium: 500;
   --jg-font-weight-semibold: 600;
   --jg-font-weight-bold: 700;
 
+  /* Dual-rhythm unitless line-height scale (scan vs. prose reading) */
+  --jg-line-height-none: 1.15;
   --jg-line-height-tight: 1.25;
-  --jg-line-height-body: 1.55;
   --jg-line-height-title: 1.35;
+  --jg-line-height-compact: 1.42;
+  --jg-line-height-body: 1.55;
+  --jg-line-height-relaxed: 1.68;
+
+  /* Size-coupled optical letter-spacing scale */
+  --jg-letter-spacing-display: -0.02em;
+  --jg-letter-spacing-title: -0.01em;
+  --jg-letter-spacing-normal: 0em;
+  --jg-letter-spacing-label: 0.02em;
+  --jg-letter-spacing-code: 0.015em;
 
   /* Spacing */
   --jg-space-xs: 4px;
@@ -210,6 +225,16 @@
   --td-error-color-light: var(--jg-color-bg-danger-soft);
   --td-radius-default: var(--jg-radius-control);
   --td-font-family: var(--jg-font-family-sans);
+  --td-font-family-medium: var(--jg-font-family-sans);
+  --td-font-size-body-small: var(--jg-font-size-meta);
+  --td-font-size-body-medium: var(--jg-font-size-body);
+  --td-font-size-body-large: var(--jg-font-size-card-title);
+  --td-font-size-title-small: var(--jg-font-size-body);
+  --td-font-size-title-medium: var(--jg-font-size-card-title);
+  --td-font-size-title-large: var(--jg-font-size-summary-value);
+  --td-font-size-title-extraLarge: var(--jg-font-size-page-title);
+  --td-font-title-medium: var(--jg-font-weight-semibold) var(--td-font-size-title-medium) /
+    var(--td-line-height-title-medium) var(--td-font-family-medium);
 }
 
 @keyframes jg-skeleton-pulse {
@@ -428,8 +453,9 @@
 .jg-ledger-card__table .t-table th {
   background: var(--jg-color-bg-muted);
   color: var(--jg-color-text-secondary);
-  font-size: 13px;
+  font-size: var(--jg-font-size-compact);
   font-weight: var(--jg-font-weight-semibold);
+  line-height: var(--jg-line-height-compact);
   white-space: nowrap;
   word-break: keep-all;
   border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
@@ -479,7 +505,9 @@
 
 .jg-mono-code {
   font-family: var(--jg-font-family-mono);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
+  font-feature-settings: "zero" 1, "cv05" 1;
+  letter-spacing: var(--jg-letter-spacing-code);
   white-space: nowrap;
 }
 
@@ -567,9 +595,9 @@
   display: block;
   margin-bottom: var(--jg-space-xs);
   color: var(--jg-color-text-primary);
-  font-size: 13px;
+  font-size: var(--jg-font-size-compact);
   font-weight: var(--jg-font-weight-medium);
-  line-height: 1.4;
+  line-height: var(--jg-line-height-compact);
 }
 
 .jg-required-mark {

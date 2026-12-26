@@ -63,25 +63,26 @@
 
 ### 4.1 视觉气质、品牌徽标与 WCAG AA Token 体系
 
-- **飞书 / Arco 级纯中性灰黑 + 克制企业蓝**：全站采用纯中性灰画布（`#f2f3f5`）、纯白平整面板（`#ffffff`）、实黑高对比正文（`#1d2129`）、`4px` 控件/面板圆角与 `1px #e5e6eb` 细边框；禁止自定义渐变、装饰性卡片阴影（`hover-shadow`/`shadow`）、淡底图标小方框与花哨动效。
+- **飞书 / Arco 级纯中性灰黑 + 克制企业蓝**：全站采用纯中性灰画布（`#f4f5f7`）、纯白平整面板（`#ffffff`）、实黑高对比正文（`#1d2129`）、`6/8/10px` 精致圆角（`--jg-radius-control: 6px`、`--jg-radius-panel: 8px`、`--jg-radius-overlay: 10px`）、`1px #e5e6eb` 细边框与极克制的主卡片微阴影（`--jg-shadow-card`，嵌套次级卡片零阴影）；禁止自定义渐变、装饰性卡片投影（`hover-shadow`/`shadow`）、淡底图标小方框与花哨动效。
 - **单一品牌标识**：浏览器标题统一为 `建工智管`（[`index.html`](../../apps/web-admin/index.html)），标签页图标（[`favicon.svg`](../../apps/web-admin/public/favicon.svg) / [`favicon-512.png`](../../apps/web-admin/public/favicon-512.png)）与导航/登录壳层（[`AdminLayout.vue`](../../apps/web-admin/src/app/AdminLayout.vue)、[`AuthPageShell.vue`](../../apps/web-admin/src/pages/login/AuthPageShell.vue)）统一使用纯矢量立体三柱建筑徽标组件 [`JgBrandMark.vue`](../../apps/web-admin/src/components/JgBrandMark.vue)（配色由 `--jg-color-brand-mark-dark` / `--jg-color-brand-mark-light` 驱动）。
 - **核心 Token 与 WCAG AA（正文/标签 `>= 4.5:1`，控件描边 `>= 3:1`）**：
 
 | 角色 | 规范 Token | 色值 | 使用场景 |
 | --- | --- | --- | --- |
-| 画布 / 表面 / 浅底 | `--jg-color-bg-page` / `surface` / `muted` | `#f2f3f5` / `#ffffff` / `#f7f8fa` | 主画布 / 面板顶栏侧栏 / 表头静态摘要 |
+| 画布 / 表面 / 浅底 | `--jg-color-bg-page` / `surface` / `muted` | `#f4f5f7` / `#ffffff` / `#f7f8fa` | 主画布 / 面板顶栏侧栏 / 表头静态摘要 |
 | 文档阅览底盘 | `--jg-color-bg-document-tray` | `#e5e6eb` | 多页 PDF 与凭证原件托盘 |
 | 品牌主色与浅底 | `--jg-color-brand` / `hover` / `active` / `bg-brand-soft` | `#165dff` / `#0e42d2` / `#0932a8` / `#e8f3ff` | 主按钮、激活项、链接与选中态 |
 | 边框体系 | `--jg-color-border` / `subtle` / `strong` | `#e5e6eb` / `#f2f3f5` / `#86909c` | 细边框、分隔线、强描边（`>= 3:1`） |
 | 文字体系 | `--jg-color-text-primary` / `secondary` / `tertiary` | `#1d2129` / `#4e5969` / `#646e7b` | 标题金额正文 / 表头次级 / 元信息占位（`>= 4.5:1`） |
 | 成功 / 警告 / 危险 | `--jg-color-success` / `warning` / `danger` | `#008026` / `#b85000` / `#cb2634` | 配合 `--jg-status-*-ink` 与 `--jg-color-bg-*-soft` |
 
-- **字阶、金额与单号排版**：
-  - 字阶：`--jg-font-size-hero-amount`（`24px`/`20px`）、`page-title`（`20px`/`19px`）、`section-title`（`15px`）、`body`（`14px`）、`meta`（`12px`）、最小允许 `--jg-font-size-mini`（`11px`，`<11px` 门禁零容忍）。
-  - **金额排版**：全站金额/数量/单号/日期启用 `tabular-nums`，**表格金额列 100% 右对齐**；入账 `.jg-money--inflow`（绿色 `+¥`）、常规业务出账 `.jg-money--outflow`（深黑 `-¥`，禁止标红）、亏损/赤字/逾期 `.jg-money--risk`（红色 `-¥`）。
-  - **等宽单号防截断**：`.jg-mono-code` 单行省略号配合 `title` 悬停完整编号。
-- **间距、圆角、滚动阴影与极简动效**：
-  - 间距 `--jg-space-*`（`4/8/10/12/14/16/20/24/32px`）；面板与控件统一 `4px` 圆角，浮层 `6px`，仅纸张原件使用 `--jg-shadow-paper`；宽表与固定列在 `responsive-layout.css` 自动注入 `14px` 渐变滚动投影（`--jg-shadow-scroll-right` / `left`）。
+- **字体栈、B2B 光学字阶、金额与单号排版**：
+  - **字体栈与零 CLS 加载**：[`fonts.css`](../../apps/web-admin/src/app/fonts.css) 自托管开源 `Inter Variable`（SIL OFL 1.1）拉丁/数字/财务符号 `.woff2` 子集（`"JG Inter"`，保留 `wght`/`opsz` 可变轴与 `tnum`/`cv05`/`zero`/`kern`，双向精确 `unicode-range` 严禁拦截汉字与中文标点），配套 `"JG Inter Fallback"` 度量校准（`local("Arial")` + `size-adjust: 106.92%`）防加载跳动；中文完整由跨平台原生系统栈（苹方 / 鸿蒙 / MiSans / 微软雅黑 / 思源黑体，`system-ui` 置后防老 Windows 误映宋体）渲染。
+  - **B2B `1px` 光学字阶与双节奏行高/字距**：`--jg-font-size-hero-amount`（`24px`/`20px`）、`page-title`（`20px`/`19px`）、`summary-value`（`18px`）、`card-title`（`16px`）、`section-title`（`15px`）、`body`（`14px`）、`compact`（`13px`，表头/表单标签/扫读元信息）、`meta`（`12px`）、最小允许 `--jg-font-size-mini`（`11px`，`<11px` 门禁零容忍）；行高统一无单位倍数（`none: 1.15`、`tight: 1.25`、`title: 1.35`、`compact: 1.42`、`body: 1.55`、`relaxed: 1.68`）；字距反向耦合字号（`display: -0.02em`、`title: -0.01em`、`normal: 0em`、`label: 0.02em`、`code: 0.015em`）。
+  - **金额排版**：全站金额/数量/单号/日期启用 `tabular-nums lining-nums`，**表格金额列 100% 右对齐**；入账 `.jg-money--inflow`（绿色 `+¥`）、常规业务出账 `.jg-money--outflow`（深黑 `-¥`，禁止标红）、亏损/赤字/逾期 `.jg-money--risk`（红色 `-¥`）。
+  - **等宽单号防截断**：`.jg-mono-code` 启用 `tabular-nums lining-nums`、`font-feature-settings: "zero" 1, "cv05" 1` 与 `--jg-letter-spacing-code`，单行省略号配合 `title` 悬停完整编号；内联于正文/描述段时缩放 `0.92em` 平衡灰度。
+- **间距、圆角、微阴影、滚动阴影与极简动效**：
+  - 间距 `--jg-space-*`（`4/8/10/12/14/16/20/24/32px`）；控件 `6px`（`--jg-radius-control`）、面板 `8px`（`--jg-radius-panel`）、浮层 `10px`（`--jg-radius-overlay`）；主卡片与浮层统一使用 `--jg-shadow-card` / `--jg-shadow-popover`（纸张原件使用 `--jg-shadow-paper`）；宽表与固定列在 `responsive-layout.css` 自动注入 `14px` 渐变滚动投影（`--jg-shadow-scroll-right` / `left`）。
   - 仅允许 `120ms / 180ms / 240ms` 三档动效时长与 `jg-skeleton-pulse`；强制遵守 `prefers-reduced-motion: reduce`；图标内置于 [`JgNavIcon.vue`](../../apps/web-admin/src/components/JgNavIcon.vue)，零外部 CDN 依赖。
 
 ### 4.2 官方 3 档断点（4 区间）、4 类骨架与移动端 3 级深化（`UI-08`）
@@ -111,6 +112,19 @@
   - **L1（`<t-popconfirm>` 轻确认）**：撤回草稿、删除草稿/明细行/附件/条款、结束临时填写、退出登录。
   - **L2（`SensitiveActionDialog` 免密码 + 必填原因）**：驳回/退回、撤销委托、停用主体/人员、强制下线设备、发布模板版式、作废单据、放弃表外草稿。
   - **L3（`SensitiveActionDialog` 必填登录密码 + 结构化 `facts` 核对卡）**：登记实付/合并实付、终审入账、冲红/期初更正、暂付转挂/转费用、现金交接/接收、项目收口分润确认、敏感财务全量导出。
+
+### 4.4 建工智管排版十条红线
+
+1. **间距先于分割线**：模块与字段分组优先用 `4px / 16px / 24px`（4:1–6:1）亲密间距，禁止随意堆砌 `<t-divider>` 或卡片套卡片。
+2. **金额统一组件与红黑语义**：一律使用 `<JgAmount>` / `<JgMoneyInput>` / `lib/money.ts`，严禁 `` `¥${...}` `` 拼接和 JS `Number()` 格式化；常规支出/应付保持深黑，仅异常风险标红；空值严禁显零；严禁用已舍入的 `≈` 展示文本反算正式合计。
+3. **全域等宽对齐数字**：金额、KPI、日期、页码、表格与表单输入统一无衬线 + `tabular-nums lining-nums`，金额列右对齐；等宽代码字体与斜杠 `0`（`zero`）仅限编号/税号/流水号，绝不用于金额或中文文本。
+4. **双节奏与 52 字阅读行宽**：扫读元数据用 `12–13px / 1.42`，精读长文本（条款、事由、审批意见）用 `14px / 1.68` + `--jg-layout-readable-line`（`52ic`）。
+5. **中文纯 CSS 混排与原值神圣**：依赖 `text-autospace: normal` 实现中西文空隙（并在输入/编辑/编码区关闭 `no-autospace`），严禁 JS 修改合同号/发票号/名称等业务原值加空格；中文禁止假斜体（全局仅用零特异性 `:where(:lang(zh)) em` 重置 `font-style`）；数值与单位用 `&nbsp;` 绑定。
+6. **移动端可读与防断行底线**：手机正文值 `>= 14px`、标签 `>= 12px`、KPI `>= 18px`；严禁对金额使用 `word-break: break-all` 或 `overflow-wrap: anywhere`；跨日时间必须带 `MM-DD`。
+7. **禁外链字体与重型在线中文字库**：遵守生产 CSP `font-src 'self' data:`，只允许零外链原生中文字体栈 + 极轻量自托管西文/数字子集（主字体与回退字体双向限 `unicode-range` 并配 `size-adjust` 防 CLS）。
+8. **标点与词典唯一真相**：中文表头/文案一律全角括号 `（）` 与全角空值 `—`；角色名 100% 取自 `packages/shared-domain/src/roles.ts`。
+9. **正式文书与冻结红线**：严禁触碰正式合同 Word 母版 1.0、`docx4j` 锁文件和 `NotoSansSC-Regular.otf` 原件；严守 A5 单页、资金计划零余额与对外无内控水印红线。
+10. **基线同步铁律**：清理任何 UI 存量违规必在同提交运行 `node apps/web-admin/scripts/check-ui-rules.mjs --update-baseline` 并通过 `apps/web-admin/src/app/check-ui-rules.test.ts`（`--strict-baseline`）。
 
 ---
 
