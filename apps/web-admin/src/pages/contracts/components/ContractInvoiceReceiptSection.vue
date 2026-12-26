@@ -482,11 +482,14 @@
 
         <div class="invoice-form-row">
           <t-form-item
-            :label="createForm.entryKind === 'red_offset' ? '红冲含税金额（元，填正数）' : '含税金额（元）'"
+            :label="createForm.entryKind === 'red_offset' ? '红冲含税金额（填正数）' : '含税金额'"
             required-mark
           >
-            <t-input
+            <JgMoneyInput
               v-model="createForm.amountYuanText"
+              unit="yuan"
+              :max-decimals="2"
+              required
               placeholder="例如 12800.50"
               data-testid="invoice-amount-input"
             />
@@ -509,9 +512,11 @@
               :options="taxRateOptions"
             />
           </t-form-item>
-          <t-form-item :label="createForm.entryKind === 'red_offset' ? '红冲税额（元，选填正数）' : '税额（元，选填）'">
-            <t-input
+          <t-form-item :label="createForm.entryKind === 'red_offset' ? '红冲税额（选填正数）' : '税额（选填）'">
+            <JgMoneyInput
               v-model="createForm.taxAmountYuanText"
+              unit="yuan"
+              :max-decimals="2"
               placeholder="可选，不超过含税金额"
             />
           </t-form-item>
@@ -551,53 +556,19 @@
     </t-dialog>
 
     <!-- 财务主管作废二次确认弹窗 -->
-    <t-dialog
-      v-model:visible="voidDialogVisible"
-      attach="body"
-      header="确认作废收票记录（不可撤销）"
-      width="480px"
-      :confirm-btn="{ content: '二次确认并作废', theme: 'danger', loading: submittingVoid }"
-      :cancel-btn="{ content: '取消', disabled: submittingVoid }"
+    <SensitiveActionDialog
+      v-model="voidDialogVisible"
+      title="确认作废收票记录（不可撤销）"
+      description="作废后该笔收票记录将永久锁定不可恢复，并记入审计日志。请核对单据信息并填写作废原因。"
+      :facts="voidDialogFacts"
+      confirm-text="二次确认并作废"
+      confirm-theme="danger"
+      require-reason
+      reason-label="作废原因"
+      :loading="submittingVoid"
+      :error="voidError"
       @confirm="handleSubmitVoid"
-    >
-      <t-alert
-        v-if="voidError"
-        theme="error"
-        :message="voidError"
-        class="invoice-banner"
-      />
-      <t-alert
-        theme="warning"
-        message="作废后该笔收票记录将永久锁定不可恢复，并记入审计日志。请核对单据信息并填写作废原因。"
-        class="invoice-banner"
-      />
-      <div
-        v-if="voidTarget"
-        class="invoice-void-target"
-      >
-        <div>单据类型：{{ voidTarget.entryKind === "red_offset" ? "红冲收票" : "收票登记" }}</div>
-        <div>开票日期：{{ voidTarget.invoiceDate }}</div>
-        <div>发票号码：{{ voidTarget.invoiceNumber || "—" }}</div>
-        <div>含税金额：{{ formatCentsDisplay(voidTarget.amountCents) }}</div>
-      </div>
-      <t-form
-        label-align="top"
-        class="invoice-dialog-form"
-      >
-        <t-form-item
-          label="作废原因（必填）"
-          required-mark
-        >
-          <t-textarea
-            v-model="voidReason"
-            :maxlength="500"
-            :autosize="{ minRows: 2, maxRows: 4 }"
-            placeholder="请填写明确作废原因（例如重复登记、错挂合同）"
-            data-testid="invoice-void-reason-input"
-          />
-        </t-form-item>
-      </t-form>
-    </t-dialog>
+    />
 
     <!-- 历史合同接管期初已收票补录弹窗 -->
     <t-dialog
@@ -628,11 +599,14 @@
           <strong>{{ formatCentsDisplay(ledger?.historicalInvoicedCents ?? "0") }}</strong>
         </t-form-item>
         <t-form-item
-          label="更新后期初已收票金额（元，非负）"
+          label="更新后期初已收票金额（非负）"
           required-mark
         >
-          <t-input
+          <JgMoneyInput
             v-model="historicalAmountYuanText"
+            unit="yuan"
+            :max-decimals="2"
+            required
             placeholder="例如 50000.00"
             data-testid="invoice-historical-amount-input"
           />
@@ -678,6 +652,9 @@ import {
   formatCentsDisplay,
   yuanTextToCentsText
 } from "../../../lib/money";
+import JgMoneyInput from "../../../components/JgMoneyInput.vue";
+import SensitiveActionDialog from "../../../components/SensitiveActionDialog.vue";
+import type { SensitiveActionFact } from "../../../components/sensitive-action-dialog.config";
 
 const props = withDefaults(
   defineProps<{
@@ -1077,6 +1054,22 @@ const submittingVoid = ref(false);
 const voidError = ref("");
 const voidReason = ref("");
 const voidTarget = ref<ContractInvoiceReceiptItemView | null>(null);
+const voidDialogFacts = computed<SensitiveActionFact[]>(() => {
+  if (!voidTarget.value) return [];
+  return [
+    {
+      label: "单据类型",
+      value: voidTarget.value.entryKind === "red_offset" ? "红冲收票" : "收票登记"
+    },
+    { label: "开票日期", value: voidTarget.value.invoiceDate || "—" },
+    { label: "发票号码", value: voidTarget.value.invoiceNumber || "—" },
+    {
+      label: "含税金额",
+      value: formatCentsDisplay(voidTarget.value.amountCents),
+      emphasis: true
+    }
+  ];
+});
 
 function openVoidDialog(row: ContractInvoiceReceiptItemView) {
   voidError.value = "";
@@ -1085,13 +1078,15 @@ function openVoidDialog(row: ContractInvoiceReceiptItemView) {
   voidDialogVisible.value = true;
 }
 
-async function handleSubmitVoid() {
+async function handleSubmitVoid(payload?: { reason?: string; password?: string }) {
   if (!voidTarget.value) return;
-  const trimmedReason = voidReason.value.trim();
+  const rawReason = payload?.reason !== undefined ? payload.reason : voidReason.value;
+  const trimmedReason = rawReason.trim();
   if (!trimmedReason) {
     voidError.value = "请填写作废原因";
     return;
   }
+  voidReason.value = trimmedReason;
   voidError.value = "";
   submittingVoid.value = true;
   try {
@@ -1373,19 +1368,6 @@ defineExpose({
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--jg-space-md);
-}
-
-.invoice-void-target {
-  display: flex;
-  flex-direction: column;
-  gap: var(--jg-space-xs);
-  padding: var(--jg-space-md);
-  margin-bottom: var(--jg-space-md);
-  border: 1px solid var(--jg-color-border);
-  border-radius: var(--jg-radius-control);
-  background: var(--jg-color-bg-muted);
-  font-size: var(--jg-font-size-body);
-  color: var(--jg-color-text-primary);
 }
 
 @media (max-width: 767px) {

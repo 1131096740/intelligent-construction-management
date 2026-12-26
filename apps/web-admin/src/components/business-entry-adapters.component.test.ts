@@ -267,4 +267,149 @@ describe("business entry adapter components", () => {
     expect(html).toContain("待办理");
     expect(html).not.toContain("pending");
   });
+
+  it("renders flat fields without group headers when no field defines group, and spans long_text across full grid", async () => {
+    const flatDef: BusinessEntrySceneDefinition = {
+      ...definition,
+      fields: [
+        {
+          ...fieldBase,
+          key: "title",
+          label: "单据标题",
+          type: "text",
+          excel: { column: "单据标题", paste: "single", errorLocation: "cell" }
+        },
+        {
+          ...fieldBase,
+          key: "remark",
+          label: "详细说明",
+          type: "long_text",
+          excel: { column: "详细说明", paste: "single", errorLocation: "cell" }
+        }
+      ]
+    };
+    const html = await renderComponent(BusinessEntryForm, {
+      definition: flatDef,
+      modelValue: {
+        sceneKey: flatDef.key,
+        definitionVersion: flatDef.version,
+        target,
+        values: { title: "测试", remark: "长文本" }
+      }
+    });
+    expect(html).not.toContain("business-entry-form--grouped");
+    expect(html).not.toContain("business-entry-form__group-title");
+    expect(html).toContain("business-entry-form__field--full");
+  });
+
+  it("aggregates fields by field.group with section titles and no extra dividers, while keeping long_text full-width", async () => {
+    const groupedDef: BusinessEntrySceneDefinition = {
+      ...definition,
+      fields: [
+        {
+          ...fieldBase,
+          key: "code",
+          label: "单据编号",
+          type: "text",
+          group: "基础信息",
+          excel: { column: "单据编号", paste: "single", errorLocation: "cell" }
+        },
+        {
+          ...fieldBase,
+          key: "amount",
+          label: "申请金额",
+          type: "money",
+          unit: "元",
+          precision: 2,
+          group: "金额信息",
+          excel: { column: "申请金额", paste: "single", errorLocation: "cell" }
+        },
+        {
+          ...fieldBase,
+          key: "summary",
+          label: "业务摘要",
+          type: "long_text",
+          group: "基础信息",
+          excel: { column: "业务摘要", paste: "single", errorLocation: "cell" }
+        }
+      ]
+    };
+    const html = await renderComponent(BusinessEntryForm, {
+      definition: groupedDef,
+      modelValue: {
+        sceneKey: groupedDef.key,
+        definitionVersion: groupedDef.version,
+        target,
+        values: { code: "DOC-1", amount: "1000.00", summary: "说明" }
+      }
+    });
+    expect(html).toContain("business-entry-form--grouped");
+    expect(html).toContain("business-entry-form__group-title");
+    expect(html).toContain("基础信息");
+    expect(html).toContain("金额信息");
+    expect(html).not.toContain("t-divider");
+    expect(html).toContain("business-entry-form__field--full");
+    expect(html.indexOf("单据编号")).toBeLessThan(html.indexOf("业务摘要"));
+    expect(html.indexOf("业务摘要")).toBeLessThan(html.indexOf("金额信息"));
+  });
+
+  it("preserves non-adjacent ungrouped field positions while merging adjacent ungrouped fields and aggregating named groups", async () => {
+    const mixedDef: BusinessEntrySceneDefinition = {
+      ...definition,
+      fields: [
+        {
+          ...fieldBase,
+          key: "leadingA",
+          label: "前置无分组A",
+          type: "text",
+          excel: { column: "前置无分组A", paste: "single", errorLocation: "cell" }
+        },
+        {
+          ...fieldBase,
+          key: "leadingB",
+          label: "前置无分组B",
+          type: "text",
+          excel: { column: "前置无分组B", paste: "single", errorLocation: "cell" }
+        },
+        {
+          ...fieldBase,
+          key: "baseCode",
+          label: "基础编号",
+          type: "text",
+          group: "基础信息",
+          excel: { column: "基础编号", paste: "single", errorLocation: "cell" }
+        },
+        {
+          ...fieldBase,
+          key: "tailC",
+          label: "末尾无分组C",
+          type: "text",
+          excel: { column: "末尾无分组C", paste: "single", errorLocation: "cell" }
+        },
+        {
+          ...fieldBase,
+          key: "baseName",
+          label: "基础名称",
+          type: "text",
+          group: "基础信息",
+          excel: { column: "基础名称", paste: "single", errorLocation: "cell" }
+        }
+      ]
+    };
+    const html = await renderComponent(BusinessEntryForm, {
+      definition: mixedDef,
+      modelValue: {
+        sceneKey: mixedDef.key,
+        definitionVersion: mixedDef.version,
+        target,
+        values: {}
+      }
+    });
+    expect(html.indexOf("前置无分组A")).toBeLessThan(html.indexOf("前置无分组B"));
+    expect(html.indexOf("前置无分组B")).toBeLessThan(html.indexOf("基础信息"));
+    expect(html.indexOf("基础信息")).toBeLessThan(html.indexOf("基础编号"));
+    expect(html.indexOf("基础编号")).toBeLessThan(html.indexOf("基础名称"));
+    expect(html.indexOf("基础名称")).toBeLessThan(html.indexOf("末尾无分组C"));
+    expect(html.match(/class="business-entry-form__group"/gu)?.length).toBe(3);
+  });
 });

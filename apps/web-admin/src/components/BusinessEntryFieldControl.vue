@@ -19,8 +19,12 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{ "update:modelValue": [value: unknown] }>();
 const instanceUid = getCurrentInstance()?.uid ?? 0;
 const labelId = `jg-entry-field-label-${instanceUid}-${props.field.key}`;
+const hintId = `jg-entry-field-hint-${instanceUid}-${props.field.key}`;
 const selectOptions = computed(() => props.options ?? props.field.options ?? []);
 const controlStatus = computed(() => (props.error ? "error" : "default"));
+const showUnitInLabel = computed(
+  () => Boolean(props.field.unit) && props.field.type !== "money"
+);
 const booleanOptions = [
   { label: "是", value: true },
   { label: "否", value: false }
@@ -40,13 +44,66 @@ const isSelectionControl = computed(() =>
   usesSearchSelect.value
 );
 const COMBINED_HINT_PREFIX = "请选择或填写";
-const resolvedPlaceholder = computed(() => {
+const GENERIC_EXAMPLES = new Set([
+  "示例",
+  "按资料填写",
+  "按真实资料填写",
+  "从业务选项中选择",
+  "-",
+  "—"
+]);
+const normalizedFormHint = computed(() => {
   const rawHint = (props.field.display.formHint ?? "").trim();
+  if (!rawHint) return "";
   if (rawHint.startsWith(COMBINED_HINT_PREFIX)) {
     const suffix = rawHint.slice(COMBINED_HINT_PREFIX.length) || props.field.label;
     return isSelectionControl.value ? `请选择${suffix}` : `请输入${suffix}`;
   }
   return rawHint;
+});
+const isGenericPromptHint = computed(() => {
+  const hint = normalizedFormHint.value;
+  if (!hint) return true;
+  const label = props.field.label.trim();
+  return (
+    hint === "请填写" ||
+    hint === "请输入" ||
+    hint === "请选择" ||
+    hint === `请填写${label}` ||
+    hint === `请输入${label}` ||
+    hint === `请选择${label}`
+  );
+});
+const shortExample = computed(() => {
+  const raw = (props.field.example ?? "").trim();
+  if (!raw || raw.length > 24) return "";
+  if (GENERIC_EXAMPLES.has(raw) || raw === `${props.field.label}示例`) return "";
+  return raw;
+});
+const persistentHint = computed(() =>
+  isGenericPromptHint.value ? "" : normalizedFormHint.value
+);
+const showBusinessHelp = computed(() => {
+  const description = (props.field.description ?? "").trim();
+  return Boolean(
+    description &&
+    description !== props.field.label.trim() &&
+    description !== persistentHint.value
+  );
+});
+const resolvedPlaceholder = computed(() => {
+  if (props.field.type === "money") {
+    return shortExample.value || "0.00";
+  }
+  if (shortExample.value && !isSelectionControl.value) {
+    return `例如 ${shortExample.value}`;
+  }
+  if (isGenericPromptHint.value && normalizedFormHint.value) {
+    return normalizedFormHint.value;
+  }
+  return isSelectionControl.value
+    ? `请选择${props.field.label}`
+    : `请输入${props.field.label}`;
 });
 </script>
 
@@ -61,9 +118,9 @@ const resolvedPlaceholder = computed(() => {
         class="business-entry-field__required"
         aria-hidden="true"
       >*</span>
-      <small v-if="field.unit">（{{ field.unit }}）</small>
+      <small v-if="showUnitInLabel">（{{ field.unit }}）</small>
       <JgBusinessHelp
-        v-if="field.description && field.description !== field.label"
+        v-if="showBusinessHelp"
         :label="field.label"
         :text="field.description"
       />
@@ -144,6 +201,11 @@ const resolvedPlaceholder = computed(() => {
       @update:model-value="emit('update:modelValue', String($event))"
     />
     <small
+      v-if="persistentHint"
+      :id="hintId"
+      class="business-entry-field__hint"
+    >{{ persistentHint }}</small>
+    <small
       v-if="error && field.type !== 'money'"
       class="business-entry-field__error"
       role="alert"
@@ -175,10 +237,16 @@ const resolvedPlaceholder = computed(() => {
   font-weight: var(--jg-font-weight-semibold);
 }
 
-.business-entry-field__label small,
-.business-entry-field__hint {
+.business-entry-field__label small {
   color: var(--jg-color-text-tertiary);
   font-size: var(--jg-font-size-meta);
+}
+
+.business-entry-field__hint {
+  margin-top: var(--jg-space-xs);
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+  line-height: var(--jg-line-height-compact);
 }
 
 .business-entry-field__error {

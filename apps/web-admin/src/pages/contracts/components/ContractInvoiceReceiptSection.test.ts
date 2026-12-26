@@ -139,7 +139,7 @@ interface ExposedSection {
   voidReason: Ref<string>;
   voidError: Ref<string>;
   openVoidDialog: (row: ContractInvoiceReceiptItemView) => void;
-  handleSubmitVoid: () => Promise<void>;
+  handleSubmitVoid: (payload?: { reason?: string; password?: string }) => Promise<void>;
   historicalDialogVisible: Ref<boolean>;
   historicalAmountYuanText: Ref<string>;
   historicalReason: Ref<string>;
@@ -360,12 +360,41 @@ describe("ContractInvoiceReceiptSection", () => {
     scope.stop();
   });
 
-  it("right-aligns amount and tax rate/amount columns in receipt table", () => {
+  it("right-aligns amount and tax rate/amount columns in receipt table, uses JgMoneyInput for money fields, and routes voiding through SensitiveActionDialog", async () => {
     const source = readFileSync(
       new URL("./ContractInvoiceReceiptSection.vue", import.meta.url),
       "utf8"
     );
     expect(source).toContain('{ colKey: "amountCents", title: "含税金额", width: 130, align: "right" as const }');
     expect(source).toContain('{ colKey: "taxInfo", title: "税率 / 税额", width: 130, align: "right" as const }');
+    expect(source.match(/<JgMoneyInput\b/gu)?.length).toBe(3);
+    expect(source).toContain("<SensitiveActionDialog");
+    expect(source).toContain("require-reason");
+
+    mocks.fetchReceipts.mockResolvedValue(
+      sampleLedger({ canCreate: true, canVoid: true, canEditHistoricalInvoiced: true })
+    );
+    mocks.voidReceipt.mockResolvedValue({
+      receipt: sampleItem({ status: "voided", voidReason: "重复入账" }),
+      summary: {
+        historicalInvoicedCents: "30000",
+        activeReceiptsNetCents: "0",
+        legacyInvoiceRecordCents: "0",
+        totalInvoicedCents: "30000"
+      }
+    });
+
+    const { scope, exposed } = mountSection({
+      contractId: "ct-1",
+      userRoleKeys: ["finance_director"]
+    });
+    await flushMicrotasks();
+
+    exposed.openVoidDialog(sampleItem());
+    await exposed.handleSubmitVoid({ reason: "重复入账", password: "" });
+    expect(mocks.voidReceipt).toHaveBeenCalledWith("ct-1", "rcpt-1", {
+      voidReason: "重复入账"
+    });
+    scope.stop();
   });
 });

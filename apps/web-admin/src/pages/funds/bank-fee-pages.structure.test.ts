@@ -30,7 +30,7 @@ describe("公司银行扣费全屏工作页、5 处出款随单输入框与路�
     expect(formSource).toContain('direction: "deduct"');
     expect(formSource).toContain("computeStandaloneBankFeePreview");
     expect(formSource).toContain("manualAdjustOpen");
-    expect(formSource).toContain("formatMoneyInputRmbHint");
+    expect(formSource).toContain("JgMoneyInput");
     expect(formSource).toContain("openingPolicy.requiresPasswordForCreate.value");
     expect(formSource).toContain('autocomplete="off"');
     expect(formSource).toContain("uploadBankFeeEvidenceWithCapability");

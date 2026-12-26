@@ -50,7 +50,8 @@ async function renderFieldset(props: {
         return h(FundSourceAutoPoolFieldset, {
           accountKind: props.accountKind,
           accountName: props.accountName ?? "云南署舜建筑有限公司",
-          availableBalanceYuan: props.availableBalanceYuan ?? "2000.0000",
+          availableBalanceYuan:
+            props.availableBalanceYuan === undefined ? "2000.0000" : props.availableBalanceYuan,
           sources: props.sources ?? SAMPLE_SOURCES,
           manualMode: props.manualMode ?? false,
           allocations: props.allocations ?? {},
@@ -78,7 +79,7 @@ describe("FundSourceAutoPoolFieldset", () => {
     expect(html).toContain("系统已自动按统一资金池顺序扣减，日常付款无需手工勾选来源批次。");
     expect(html).toContain("查看/微调来源明细");
     expect(html).not.toContain("fund-source-auto-pool-manual-panel");
-    expect(html).not.toContain("一标段回款 · 可用 ¥800.0000");
+    expect(html).not.toContain("一标段回款 · 可用 ¥800.00");
   });
 
   it("shows auto-allocation priority copy for company accounts and reveals batch inputs when expanded", async () => {
@@ -105,8 +106,32 @@ describe("FundSourceAutoPoolFieldset", () => {
     expect(expandedHtml).toContain("手工微调来源");
     expect(expandedHtml).toContain("收起并恢复自动扣减");
     expect(expandedHtml).toContain("fund-source-auto-pool-manual-panel");
-    expect(expandedHtml).toContain("一标段回款 · 可用 ¥800.0000");
-    expect(expandedHtml).toContain("基本户滚存/待核对余额 · 可用 ¥1200.0000");
+    expect(expandedHtml).toContain("一标段回款 · 可用 ¥800.00");
+    expect(expandedHtml).toContain("基本户滚存/待核对余额 · 可用 ¥1,200.00");
+  });
+
+  it("formats high-precision and >MAX_SAFE_INTEGER balances without JS Number precision loss", async () => {
+    const fourDecimalHtml = await renderFieldset({
+      accountKind: "public_cash",
+      availableBalanceYuan: "15738.2655",
+      manualMode: false
+    });
+    expect(fourDecimalHtml).toContain("公共现金当前可用余额 ¥15,738.2655");
+
+    const hugeBalanceHtml = await renderFieldset({
+      accountKind: "company",
+      accountName: "超大规模测试公司",
+      availableBalanceYuan: "9007199254740993.25",
+      manualMode: false
+    });
+    expect(hugeBalanceHtml).toContain("超大规模测试公司 · 可用余额 ¥9,007,199,254,740,993.25");
+
+    const unknownBalanceHtml = await renderFieldset({
+      accountKind: "public_cash",
+      availableBalanceYuan: null,
+      manualMode: false
+    });
+    expect(unknownBalanceHtml).toContain("公共现金当前可用余额 待核对");
   });
 
   it("displays cross-company compliance redline notice when isCrossCompanyProxy is true", async () => {

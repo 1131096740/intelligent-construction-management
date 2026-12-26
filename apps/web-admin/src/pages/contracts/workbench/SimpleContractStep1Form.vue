@@ -224,15 +224,13 @@
           <label
             v-if="isInLedger && !isDirectPayment"
           >预付款固定上限（元，选填）
-            <t-input-number
-              :model-value="form.advanceLimitYuan ?? undefined"
+            <JgMoneyInput
+              :model-value="advanceLimitInputText"
+              unit="yuan"
+              :max-decimals="2"
               :disabled="disabled"
-              :min="0"
-              :decimal-places="2"
-              theme="normal"
-              v-input-mode="'decimal'"
               placeholder="不填则禁止发起合同预付款；如需预付请填写固定金额上限"
-              @change="onAdvanceLimitChange"
+              @update:model-value="onAdvanceLimitInput"
             />
           </label>
           <span
@@ -244,23 +242,19 @@
           v-else
           class="full amount-field"
         >
-          <label><span class="field-label">{{ isChangeSupplement ? "本次增减金额（元）" : "合同总金额（含税）" }}<span class="required-mark" aria-hidden="true">*</span></span>
-            <t-input-number
-              :model-value="isUnchangedSupplement ? 0 : (form.amountYuan ?? undefined)"
+          <label><span class="field-label">{{ isChangeSupplement ? "本次增减金额" : "合同总金额（含税）" }}<span class="required-mark" aria-hidden="true">*</span></span>
+            <JgMoneyInput
+              :model-value="isUnchangedSupplement ? '0.00' : amountInputText"
+              unit="yuan"
+              :max-decimals="4"
               :disabled="disabled || isUnchangedSupplement"
               :readonly="billPriced && !isUnchangedSupplement"
-              :min="0"
-              :decimal-places="4"
-              theme="normal"
-              v-input-mode="'decimal'"
+              :required="!isUnchangedSupplement"
+              :show-rmb-hint="!isUnchangedSupplement"
               :placeholder="isUnchangedSupplement ? '金额不变（0.00）' : isChangeSupplement ? '填写本次增减金额（正数）' : '填写合同总金额（最多四位小数）'"
-              @change="onAmountChange"
+              @update:model-value="onAmountInput"
             />
           </label>
-          <span
-            v-if="!isUnchangedSupplement && form.amountYuan !== null"
-            class="supporting"
-          >人民币大写：{{ capitalAmount }}<template v-if="amountScaleHint">（{{ amountScaleHint }}）</template></span>
           <t-tag
             v-if="billPriced && !isUnchangedSupplement"
             size="small"
@@ -452,7 +446,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { formatNotionBillMoney, hasBillPrice, isDirectPaymentContract, notionBillTaxPresets, notionBillTaxRates, readBillTaxRate } from "@jiangkong/shared-domain";
 import { toastError } from "../../../lib/feedback-toast";
 import {
@@ -464,7 +458,6 @@ import {
   type SimpleOriginalContractSummary
 } from "../../../api/simple-contract-workbench.api";
 import { formatUnknownApiError } from "../../../api/error-message";
-import { vInputMode } from "../../../lib/input-mode";
 import {
   CONTRACT_PRICING_MODE_OPTIONS,
   FIXED_CONTRACT_PRICING_MODE_OPTIONS,
@@ -474,15 +467,11 @@ import {
 } from "../../../lib/contract-pricing-mode";
 import { formatYuanDisplay } from "../../../lib/money";
 import {
-  formatMoneyScaleHintFromCents,
-  formatRmbUppercase,
-  parseYuanToTenThousandthsBigInt
-} from "../../../lib/rmb-uppercase";
-import {
   applyCounterpartyBankAutoFill,
   fetchCounterpartyBankInfo,
   isPayeeAccountNameMismatch
 } from "../../../lib/counterparty-bank-autofill";
+import JgMoneyInput from "../../../components/JgMoneyInput.vue";
 import NotionBillTable from "./NotionBillTable.vue";
 import SimpleContractAttachments from "./SimpleContractAttachments.vue";
 import { contractTypeOptions } from "./use-simple-contract-workbench";
@@ -574,6 +563,7 @@ function onContractTypeChange(value: unknown) {
   if (props.disabled || typeof value !== "string") return;
   form.value.contractTypeKey = value as SimpleContractForm["contractTypeKey"];
   if (isDirectPaymentContract(value)) {
+    advanceLimitDraft.value = null;
     form.value.advanceLimitYuan = null;
   }
 }
@@ -690,6 +680,7 @@ function onChangeDirectionSelect(value: unknown) {
   if (props.disabled) return;
   if (value !== "increase" && value !== "decrease" && value !== "unchanged") return;
   form.value.changeDirection = value;
+  amountDraft.value = null;
   if (value === "unchanged") {
     form.value.amountYuan = 0;
   } else if (form.value.amountYuan === 0) {
@@ -708,6 +699,8 @@ function onPricingModeChange(value: unknown) {
   form.value.pricingMode = next;
   const nextNature = pricingModeToAmountNature(next);
   form.value.amountNature = nextNature;
+  amountDraft.value = null;
+  advanceLimitDraft.value = null;
   if (nextNature === "uncapped") {
     form.value.amountYuan = null;
   } else {
@@ -718,14 +711,84 @@ function onPricingModeChange(value: unknown) {
   }
 }
 
-function onAdvanceLimitChange(value: unknown) {
-  if (props.disabled) return;
-  form.value.advanceLimitYuan = typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null;
+function formatNumericYuanForInput(value: number | null | undefined, maxDecimals: 2 | 4): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) return "";
+  const fixed = value.toFixed(maxDecimals);
+  if (maxDecimals === 2) return fixed;
+  return fixed.replace(/(\.\d{2}\d*?)0+$/u, "$1");
 }
 
-function onAmountChange(value: unknown) {
+function parsePositiveYuan2(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!trimmed || !/^\d+(?:\.\d{1,2})?$/u.test(trimmed)) return null;
+  const parsed = Number(trimmed);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+}
+
+function parseNonNegativeYuan4(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!trimmed || !/^\d+(?:\.\d{1,4})?$/u.test(trimmed)) return null;
+  const parsed = Number(trimmed);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+}
+
+interface MoneyDraftState {
+  raw: string;
+  formRef: SimpleContractForm | undefined;
+  versionId: string;
+}
+
+const advanceLimitDraft = ref<MoneyDraftState | null>(null);
+const amountDraft = ref<MoneyDraftState | null>(null);
+
+watch(
+  () => [form.value, props.versionId] as const,
+  () => {
+    amountDraft.value = null;
+    advanceLimitDraft.value = null;
+  }
+);
+
+const advanceLimitInputText = computed(() => {
+  const current = form.value?.advanceLimitYuan;
+  const normalized = typeof current === "number" && Number.isFinite(current) && current > 0 ? current : null;
+  const draft = advanceLimitDraft.value;
+  if (
+    draft !== null &&
+    draft.formRef === form.value &&
+    draft.versionId === props.versionId &&
+    parsePositiveYuan2(draft.raw) === normalized
+  ) {
+    return draft.raw;
+  }
+  return formatNumericYuanForInput(normalized, 2);
+});
+
+const amountInputText = computed(() => {
+  const current = form.value?.amountYuan;
+  const normalized = typeof current === "number" && Number.isFinite(current) && current >= 0 ? current : null;
+  const draft = amountDraft.value;
+  if (
+    draft !== null &&
+    draft.formRef === form.value &&
+    draft.versionId === props.versionId &&
+    parseNonNegativeYuan4(draft.raw) === normalized
+  ) {
+    return draft.raw;
+  }
+  return formatNumericYuanForInput(normalized, 4);
+});
+
+function onAdvanceLimitInput(raw: string) {
+  if (props.disabled) return;
+  advanceLimitDraft.value = { raw, formRef: form.value, versionId: props.versionId };
+  form.value.advanceLimitYuan = parsePositiveYuan2(raw);
+}
+
+function onAmountInput(raw: string) {
   if (isUnchangedSupplement.value || isUncapped.value || billPriced.value) return;
-  form.value.amountYuan = typeof value === "number" && Number.isFinite(value) ? value : null;
+  amountDraft.value = { raw, formRef: form.value, versionId: props.versionId };
+  form.value.amountYuan = parseNonNegativeYuan4(raw);
 }
 
 function onTaxRateChange(value: unknown) {
@@ -854,17 +917,6 @@ function editParty(key: "partyA" | "partyB", name: string) {
   const { contactName, contactPhone, bankName, bankAccountName, bankAccountNo } = form.value[key];
   form.value[key] = { name, companyId: null, contactName, contactPhone, bankName, bankAccountName, bankAccountNo };
 }
-
-const capitalAmount = computed(() => {
-  if (form.value.amountYuan === null || form.value.amountYuan === undefined) return "";
-  return formatRmbUppercase(form.value.amountYuan) ?? "";
-});
-const amountScaleHint = computed(() => {
-  if (form.value.amountYuan === null || form.value.amountYuan === undefined) return "";
-  const units = parseYuanToTenThousandthsBigInt(form.value.amountYuan);
-  if (units === null) return "";
-  return formatMoneyScaleHintFromCents(units / 100n);
-});
 </script>
 
 <style scoped>
@@ -884,7 +936,7 @@ const amountScaleHint = computed(() => {
   color: var(--jg-color-text-primary); font-size: var(--jg-font-size-body); font-weight: var(--jg-font-weight-semibold); }
 label { display: grid; gap: var(--jg-space-xs); min-width: 0; color: var(--jg-color-text-secondary);
   font-size: var(--jg-font-size-meta); font-weight: var(--jg-font-weight-medium); }
-label :deep(.t-date-picker), label :deep(.t-input-number) { width: 100%; }
+label :deep(.t-date-picker) { width: 100%; }
 .supporting { color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); font-weight: var(--jg-font-weight-medium); }
 .party-warning { color: var(--jg-color-danger); font-size: var(--jg-font-size-meta); font-weight: var(--jg-font-weight-medium); }
 .amount-field { display: grid; justify-items: start; gap: var(--jg-space-xs); }

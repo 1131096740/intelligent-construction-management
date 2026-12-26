@@ -24,9 +24,13 @@
         v-model="work"
         :maxlength="2000"
       /></label>
-      <label>履约金额（元）<t-input
+      <label>履约金额<JgMoneyInput
         v-model="amount"
+        unit="yuan"
+        :max-decimals="4"
+        required
         placeholder="最多四位小数"
+        :disabled="busy"
       /></label>
       <t-button
         theme="primary"
@@ -191,9 +195,13 @@
           v-model="reviseWork"
           :maxlength="2000"
         /></label>
-        <label>履约金额（元）<t-input
+        <label>履约金额<JgMoneyInput
           v-model="reviseAmount"
+          unit="yuan"
+          :max-decimals="4"
+          required
           placeholder="最多四位小数"
+          :disabled="busy"
         /></label>
         <t-alert
           v-if="error"
@@ -259,6 +267,7 @@ import { computed, ref, watch } from "vue";
 import { normalizeBusinessAmount } from "@jiangkong/shared-domain";
 import type { ApprovalProgress } from "../../api/approval-progress.api";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
+import JgMoneyInput from "../../components/JgMoneyInput.vue";
 import { fetchWorkCompletions, reviewWorkCompletion, reviseWorkCompletionDraft, saveWorkCompletionDraft,
   submitWorkCompletion, withdrawWorkCompletion, type WorkCompletionEntry } from "../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../api/error-message";

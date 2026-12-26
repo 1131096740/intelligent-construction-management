@@ -1,4 +1,4 @@
-import { createSSRApp, defineComponent, h, nextTick, reactive, type Component, type Ref } from "vue";
+import { createRenderer, createSSRApp, defineComponent, h, nextTick, reactive, ssrContextKey, type Component, type Ref } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { describe, expect, it, vi } from "vitest";
 import type { NotionBillDocument } from "@jiangkong/shared-domain";
@@ -17,7 +17,11 @@ vi.mock("../../../api/simple-contract-workbench.api", async (importOriginal) => 
 type Step1Bindings = {
   visibleContractTypeOptions: Ref<Array<{ label: string; value: string }>>;
   isDirectPayment: Ref<boolean>;
+  advanceLimitInputText: Ref<string>;
+  amountInputText: Ref<string>;
   onContractTypeChange: (value: unknown) => void;
+  onAdvanceLimitInput: (raw: string) => void;
+  onAmountInput: (raw: string) => void;
   onTaxRateChange: (value: unknown) => void;
   onInvoiceTypeChange: (value: unknown) => void;
 };
@@ -174,5 +178,133 @@ describe("SimpleContractStep1Form contract type options", () => {
     expect(step1Src).not.toContain("Boolean(versionId) || projectLocked");
     expect(step1Src).toContain('data-testid="simple-contract-project-switch-dialog"');
     expect(step1Src).toContain("confirmProjectSwitch");
+  });
+
+  it("uses JgMoneyInput for contract amount and advance limit and keeps numeric model values synchronized", async () => {
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+    const step1Src = fs.readFileSync(path.resolve(__dirname, "./SimpleContractStep1Form.vue"), "utf8");
+    expect(step1Src.match(/<JgMoneyInput\b/gu)?.length).toBe(2);
+    expect(step1Src).not.toContain("<t-input-number");
+
+    const { form, bindings } = await mountStep1(
+      makeForm({ amountNature: "fixed", pricingMode: "固定总价", amountYuan: null, advanceLimitYuan: null }),
+      "new_contract"
+    );
+
+    bindings.onAmountInput("240000.1234");
+    expect(form.amountYuan).toBe(240000.1234);
+    expect(bindings.amountInputText.value).toBe("240000.1234");
+
+    bindings.onAmountInput("240000.");
+    expect(form.amountYuan).toBeNull();
+    expect(bindings.amountInputText.value).toBe("240000.");
+
+    form.amountYuan = 339;
+    await nextTick();
+    expect(bindings.amountInputText.value).toBe("339.00");
+
+    bindings.onAdvanceLimitInput("50000.50");
+    expect(form.advanceLimitYuan).toBe(50000.5);
+    bindings.onAdvanceLimitInput("");
+    expect(form.advanceLimitYuan).toBeNull();
+  });
+
+  it("resets dirty money draft text when switching form object or versionId", async () => {
+    type Node = { tag: string; children: Node[] };
+    const makeNode = (tag: string): Node => ({ tag, children: [] });
+    const renderer = createRenderer<Node, Node>({
+      createElement: makeNode,
+      createText: () => makeNode("text"),
+      createComment: () => makeNode("comment"),
+      insert: (child, parent) => { parent.children.push(child); },
+      remove: () => undefined,
+      setText: () => undefined,
+      setElementText: () => undefined,
+      parentNode: () => null,
+      nextSibling: () => null,
+      patchProp: () => undefined
+    });
+
+    let captured: Step1Bindings | undefined;
+    const sfc = SimpleContractStep1Form as unknown as Component & {
+      setup: (props: Record<string, unknown>, ctx: Record<string, unknown>) => Step1Bindings;
+    };
+    const Wrapped = defineComponent({
+      ...sfc,
+      setup(props, ctx) {
+        const result = sfc.setup(props, ctx);
+        captured = result;
+        return result;
+      }
+    });
+
+    const bill = reactive(emptyNotionBill() as NotionBillDocument);
+    const state = reactive({
+      versionId: "ver-a",
+      form: makeForm({
+        amountNature: "fixed",
+        pricingMode: "固定总价",
+        amountYuan: null,
+        advanceLimitYuan: null
+      })
+    });
+
+    const app = renderer.createApp({
+      render() {
+        return h(Wrapped, {
+          projectId: "proj-1",
+          projects: [{ label: "示范项目", value: "proj-1" }],
+          versionId: state.versionId,
+          files: [],
+          pending: [],
+          mode: "new_contract",
+          form: state.form,
+          bill,
+          "onUpdate:form": (next: SimpleContractForm) => { state.form = next; },
+          "onUpdate:bill": (next: NotionBillDocument) => Object.assign(bill, next)
+        });
+      }
+    });
+    app.provide(ssrContextKey, { modules: new Set() });
+    for (const name of [
+      "TCard", "TSelect", "TInput", "TTextarea", "TInputNumber", "TDatePicker",
+      "TAlert", "TTag", "TRadioGroup", "TRadioButton", "TButton",
+      "TPopconfirm", "TTable", "TDialog", "TLoading"
+    ]) {
+      app.component(name, defineComponent({ setup(_, { slots }) { return () => h("div", slots.default?.()); } }));
+    }
+    app.mount(makeNode("root"));
+    if (!captured) throw new Error("SimpleContractStep1Form setup did not run");
+
+    // Type invalid incomplete text in draft A (both forms have amountYuan: null / advanceLimitYuan: null)
+    captured.onAmountInput("240000.");
+    captured.onAdvanceLimitInput("50000.123");
+    expect(captured.amountInputText.value).toBe("240000.");
+    expect(captured.advanceLimitInputText.value).toBe("50000.123");
+
+    // Switch to draft B by replacing form reference
+    state.form = makeForm({
+      amountNature: "fixed",
+      pricingMode: "固定总价",
+      amountYuan: null,
+      advanceLimitYuan: null
+    });
+    await nextTick();
+    expect(captured.amountInputText.value).toBe("");
+    expect(captured.advanceLimitInputText.value).toBe("");
+
+    // Type invalid text again, then switch versionId on the same form object
+    captured.onAmountInput("100.12345");
+    captured.onAdvanceLimitInput("88.");
+    expect(captured.amountInputText.value).toBe("100.12345");
+    expect(captured.advanceLimitInputText.value).toBe("88.");
+
+    state.versionId = "ver-b";
+    await nextTick();
+    expect(captured.amountInputText.value).toBe("");
+    expect(captured.advanceLimitInputText.value).toBe("");
+
+    app.unmount();
   });
 });

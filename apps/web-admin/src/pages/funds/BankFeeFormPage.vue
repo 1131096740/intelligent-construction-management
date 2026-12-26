@@ -30,12 +30,11 @@ import { useAuthStore } from "../../auth/auth.store";
 import DurableFilePicker from "../../components/DurableFilePicker.vue";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
 import JgFormDraftBar from "../../components/JgFormDraftBar.vue";
+import JgMoneyInput from "../../components/JgMoneyInput.vue";
 import { useServerFormDraft } from "../../composables/useServerFormDraft";
 import { toastSuccess } from "../../lib/feedback-toast";
 import { notifySaveDraftAndStartNextResult } from "../../lib/form-draft-next";
-import { vInputMode } from "../../lib/input-mode";
 import { readSingleRouteQuery } from "../../lib/new-tab-navigation";
-import { formatMoneyInputRmbHint } from "../../lib/rmb-uppercase";
 import { useUnsavedChangesGuard } from "../../lib/use-unsaved-changes-guard";
 import {
   bankFeeAllocationTierLabel,
@@ -199,8 +198,6 @@ const categoryOptions = computed(() =>
 const costAttributionLabel = computed(
   () => options.value?.costAttributionLabel || BANK_FEE_COST_ATTRIBUTION_LABEL
 );
-
-const amountRmbHint = computed(() => formatMoneyInputRmbHint(form.amountYuan));
 
 const isPostOpeningDeduct = computed(
   () => !isResubmit.value && form.openingTreatment === "post_opening_deduct"
@@ -1000,17 +997,15 @@ onMounted(initPage);
           </div>
 
           <div class="bank-fee-form__field">
-            <label>银行扣费金额（元，必填，最多两位小数）</label>
-            <t-input
+            <label>银行扣费金额（必填，最多两位小数）</label>
+            <JgMoneyInput
               v-model="form.amountYuan"
-              v-input-mode="'decimal'"
+              unit="yuan"
+              :max-decimals="2"
+              required
               placeholder="例如 50.00"
               :disabled="submitting"
             />
-            <span
-              v-if="amountRmbHint"
-              class="bank-fee-form__hint"
-            >{{ amountRmbHint }}</span>
           </div>
         </div>
 
@@ -1129,11 +1124,15 @@ onMounted(initPage);
               </span>
             </div>
             <div class="bank-fee-form__manual-input">
-              <t-input
-                v-model="manualAllocationInputs[source.id]"
-                v-input-mode="'decimal'"
+              <JgMoneyInput
+                :model-value="manualAllocationInputs[source.id] ?? ''"
+                unit="yuan"
+                :max-decimals="2"
+                align="right"
+                :show-rmb-hint="false"
                 placeholder="0.00"
                 :disabled="submitting"
+                @update:model-value="manualAllocationInputs[source.id] = $event"
               />
             </div>
           </div>

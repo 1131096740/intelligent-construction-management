@@ -453,7 +453,17 @@ describe("V3 foundation components", () => {
     }
 
     const { html: moneyHtml } = await renderComponent(BusinessEntryFieldControl, {
-      field: makeField("money"),
+      field: {
+        ...makeField("money"),
+        unit: "元",
+        example: "50000.00",
+        display: {
+          formHint: "按合同约定含税总额填写，最多两位小数",
+          gridColumn: "字段_money",
+          mobilePriority: 1,
+          readonlyText: "—"
+        }
+      },
       modelValue: "50000",
       error: "金额超限"
     });
@@ -461,6 +471,51 @@ describe("V3 foundation components", () => {
     expect(moneyHtml).toContain("50,000");
     expect(moneyHtml).toContain('status="error"');
     expect(moneyHtml).toContain("金额超限");
+    expect(moneyHtml).not.toContain("（元）");
+    expect(moneyHtml).toContain('placeholder="50000.00"');
+    expect(moneyHtml).toContain('class="business-entry-field__hint"');
+    expect(moneyHtml).toContain("按合同约定含税总额填写，最多两位小数");
+
+    const { html: daysHtml } = await renderComponent(BusinessEntryFieldControl, {
+      field: {
+        ...makeField("number"),
+        key: "durationDays",
+        label: "工期",
+        unit: "天",
+        example: "180",
+        display: {
+          formHint: "填写合同约定的日历工期天数",
+          gridColumn: "工期",
+          mobilePriority: 2,
+          readonlyText: "—"
+        }
+      },
+      modelValue: ""
+    });
+    expect(daysHtml).toContain("（天）");
+    expect(daysHtml).toContain('placeholder="例如 180"');
+    expect(daysHtml).toContain("填写合同约定的日历工期天数");
+    expect(daysHtml).toContain("jg-business-help");
+
+    const { html: dedupHelpHtml } = await renderComponent(BusinessEntryFieldControl, {
+      field: {
+        ...makeField("text"),
+        key: "dedupHintField",
+        label: "口径说明字段",
+        description: "与下方提示完全一致的口径说明",
+        example: "示例",
+        display: {
+          formHint: "与下方提示完全一致的口径说明",
+          gridColumn: "口径说明字段",
+          mobilePriority: 3,
+          readonlyText: "—"
+        }
+      },
+      modelValue: ""
+    });
+    expect(dedupHelpHtml).toContain('class="business-entry-field__hint"');
+    expect(dedupHelpHtml).toContain("与下方提示完全一致的口径说明");
+    expect(dedupHelpHtml).not.toContain("jg-business-help");
 
     const phoneField: BusinessEntryFieldDefinition = {
       ...makeField("text"),
@@ -470,7 +525,7 @@ describe("V3 foundation components", () => {
         formHint: "请选择或填写手机号",
         gridColumn: "手机号",
         mobilePriority: 1,
-        readonlyText: "-"
+        readonlyText: "—"
       }
     };
     const { html: phoneHtml } = await renderComponent(BusinessEntryFieldControl, {
@@ -478,6 +533,7 @@ describe("V3 foundation components", () => {
       modelValue: ""
     });
     expect(phoneHtml).toContain('placeholder="请输入手机号"');
+    expect(phoneHtml).not.toContain('class="business-entry-field__hint"');
 
     const deptField: BusinessEntryFieldDefinition = {
       ...makeField("text"),
@@ -487,7 +543,7 @@ describe("V3 foundation components", () => {
         formHint: "请选择或填写所属部门",
         gridColumn: "所属部门",
         mobilePriority: 1,
-        readonlyText: "-"
+        readonlyText: "—"
       }
     };
     const { html: deptHtml } = await renderComponent(BusinessEntryFieldControl, {
@@ -496,6 +552,12 @@ describe("V3 foundation components", () => {
       options: [{ label: "综合部", value: "dept-1" }]
     });
     expect(deptHtml).toContain('placeholder="请选择所属部门"');
+    expect(deptHtml).not.toContain('class="business-entry-field__hint"');
+
+    const formSource = readFileSync(new URL("./BusinessEntryForm.vue", import.meta.url), "utf8");
+    expect(formSource).toContain("grid-column: 1 / -1;");
+    expect(formSource).toContain("max-inline-size: 64ic;");
+    expect(source).toContain("line-height: var(--jg-line-height-compact);");
   });
 
   it("JgPageHeader V2, JgDetailHeader, and JgWorkbenchShell V2 compose cleanly without legacy aliases", async () => {

@@ -30,7 +30,7 @@
           </span>
           <span>上传：{{ file.uploadedByName }} · {{ formatTime(file.uploadedAt) }}</span>
           <span v-if="file.confirmedAt">
-            确认：{{ file.confirmedByName ?? "-" }} · {{ formatTime(file.confirmedAt) }}
+            确认：{{ file.confirmedByName ?? "—" }} · {{ formatTime(file.confirmedAt) }}
           </span>
           <span class="evidence-tag-item">
             下载：

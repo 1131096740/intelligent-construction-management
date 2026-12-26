@@ -4,7 +4,7 @@ import { normalizeBusinessStatusSummaryItems } from "./business-status-summary.c
 describe("normalizeBusinessStatusSummaryItems", () => {
   it("normalizes blank values and default tone", () => {
     expect(normalizeBusinessStatusSummaryItems([{ label: " 当前状态 ", value: " " }])).toEqual([
-      { label: "当前状态", value: "-", tone: "default" }
+      { label: "当前状态", value: "—", tone: "default" }
     ]);
   });
 
