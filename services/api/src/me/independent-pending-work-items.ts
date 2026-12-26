@@ -324,6 +324,9 @@ export async function independentPendingWorkItems(
           applicationCode: true,
           applicationType: true,
           contractName: true,
+          affiliateNameSnapshot: true,
+          companyEntityNameSnapshot: true,
+          counterpartyName: true,
           amountCents: true,
           status: true,
           applicantUserId: true,
@@ -334,6 +337,8 @@ export async function independentPendingWorkItems(
       for (const row of rows) {
         if (!visibleProjectSet.has(row.projectId)) continue;
         const typeLabel = row.applicationType === "outside" ? "表外合同" : "对上合同";
+        const extPayerName = row.affiliateNameSnapshot?.trim() || row.companyEntityNameSnapshot?.trim() || null;
+        const extPayeeName = row.counterpartyName?.trim() || null;
         if (row.status === "approved_pending_seal") {
           if (mode === "pending" && !canSeal) continue;
           pushItem(
@@ -346,6 +351,8 @@ export async function independentPendingWorkItems(
               businessCode: row.applicationCode,
               businessStatus: row.status,
               title: `${typeLabel}用章确认：${row.contractName}`,
+              payerName: extPayerName,
+              payeeName: extPayeeName,
               projectId: row.projectId,
               projectName: projectName(row.projectId),
               amountText: formatCents(row.amountCents, "无固定总价"),
@@ -368,6 +375,8 @@ export async function independentPendingWorkItems(
               businessCode: row.applicationCode,
               businessStatus: row.status,
               title: `${typeLabel}上传签章归档件：${row.contractName}`,
+              payerName: extPayerName,
+              payeeName: extPayeeName,
               projectId: row.projectId,
               projectName: projectName(row.projectId),
               amountText: formatCents(row.amountCents, "无固定总价"),
@@ -391,6 +400,8 @@ export async function independentPendingWorkItems(
               businessCode: row.applicationCode,
               businessStatus: row.status,
               title: `${typeLabel}归档确认：${row.contractName}`,
+              payerName: extPayerName,
+              payeeName: extPayeeName,
               projectId: row.projectId,
               projectName: projectName(row.projectId),
               amountText: formatCents(row.amountCents, "无固定总价"),
@@ -601,6 +612,7 @@ export async function independentPendingWorkItems(
             businessCode: row.companyNameSnapshot || "成本归属确认",
             businessStatus: row.status,
             title: `公共现金成本归属确认：${row.companyNameSnapshot || row.reason}`,
+            payerName: row.companyNameSnapshot?.trim() || null,
             projectId: row.projectId,
             projectName: projectName(row.projectId),
             amountText: formatCents(row.attributedAmountCents),
@@ -640,6 +652,7 @@ export async function independentPendingWorkItems(
           factType: true,
           entryKind: true,
           basisType: true,
+          affiliateNameSnapshot: true,
           counterpartyName: true,
           amountCents: true,
           recordedByUserId: true,
@@ -655,6 +668,7 @@ export async function independentPendingWorkItems(
         if (mode === "pending" && requiresDirector && !financeDirectorProjectSet.has(row.projectId)) {
           continue;
         }
+        const isRemittance = row.factType === "affiliate_remittance_to_company";
         pushItem(
           {
             id: `${mode === "started" ? "started:" : ""}${isCorrection ? "project-construction-payment-correction:upstream:" : "project-upstream-fund-fact:"}${row.id}`,
@@ -669,6 +683,12 @@ export async function independentPendingWorkItems(
             title: isCorrection
               ? `施工企业资金更正确认：${row.counterpartyName}`
               : `上游资金信息确认：${row.counterpartyName}`,
+            payerName: isRemittance
+              ? (row.affiliateNameSnapshot?.trim() || null)
+              : (row.counterpartyName?.trim() || null),
+            payeeName: isRemittance
+              ? (row.counterpartyName?.trim() || null)
+              : (row.affiliateNameSnapshot?.trim() || null),
             projectId: row.projectId,
             projectName: projectName(row.projectId),
             amountText: formatCents(row.amountCents),
@@ -697,6 +717,7 @@ export async function independentPendingWorkItems(
           id: true,
           projectId: true,
           externalContractReference: true,
+          affiliateNameSnapshot: true,
           counterpartyName: true,
           amountCents: true,
           recordedByUserId: true,
@@ -717,6 +738,8 @@ export async function independentPendingWorkItems(
             businessCode: row.externalContractReference || "表外合同记录",
             businessStatus: row.status,
             title: `施工企业合同信息确认：${row.counterpartyName}`,
+            payerName: row.affiliateNameSnapshot?.trim() || null,
+            payeeName: row.counterpartyName?.trim() || null,
             projectId: row.projectId,
             projectName: projectName(row.projectId),
             amountText: formatCents(row.amountCents, "无固定总价"),
@@ -745,6 +768,7 @@ export async function independentPendingWorkItems(
           id: true,
           projectId: true,
           periodLabel: true,
+          affiliateNameSnapshot: true,
           counterpartyName: true,
           amountCents: true,
           recordedByUserId: true,
@@ -765,6 +789,8 @@ export async function independentPendingWorkItems(
             businessCode: row.periodLabel || "表外结算记录",
             businessStatus: row.status,
             title: `施工企业结算信息确认：${row.counterpartyName}`,
+            payerName: row.affiliateNameSnapshot?.trim() || null,
+            payeeName: row.counterpartyName?.trim() || null,
             projectId: row.projectId,
             projectName: projectName(row.projectId),
             amountText: formatCents(row.amountCents),
@@ -794,6 +820,7 @@ export async function independentPendingWorkItems(
           projectId: true,
           entryKind: true,
           basisType: true,
+          affiliateNameSnapshot: true,
           counterpartyName: true,
           externalPaymentReference: true,
           amountCents: true,
@@ -824,6 +851,8 @@ export async function independentPendingWorkItems(
             title: isCorrection
               ? `施工企业付款更正确认：${row.counterpartyName}`
               : `施工企业付款信息确认：${row.counterpartyName}`,
+            payerName: row.affiliateNameSnapshot?.trim() || null,
+            payeeName: row.counterpartyName?.trim() || null,
             projectId: row.projectId,
             projectName: projectName(row.projectId),
             amountText: formatCents(row.amountCents),
@@ -853,6 +882,8 @@ export async function independentPendingWorkItems(
           projectId: true,
           contractReference: true,
           contractName: true,
+          affiliateNameSnapshot: true,
+          companyEntityNameSnapshot: true,
           amountCents: true,
           recordedByUserId: true,
           status: true,
@@ -872,6 +903,8 @@ export async function independentPendingWorkItems(
             businessCode: row.contractReference || "挂靠公司合同",
             businessStatus: row.status,
             title: `挂靠公司合同确认：${row.contractName}`,
+            payerName: row.affiliateNameSnapshot?.trim() || null,
+            payeeName: row.companyEntityNameSnapshot?.trim() || null,
             projectId: row.projectId,
             projectName: projectName(row.projectId),
             amountText: formatCents(row.amountCents, "无固定总价"),
@@ -901,6 +934,7 @@ export async function independentPendingWorkItems(
           projectId: true,
           periodLabel: true,
           approvingPartyName: true,
+          affiliateNameSnapshot: true,
           approvedAmountCents: true,
           recordedByUserId: true,
           status: true,
@@ -921,6 +955,8 @@ export async function independentPendingWorkItems(
             businessCode: row.periodLabel || "上游结算",
             businessStatus: row.status,
             title: `上游结算确认：${row.approvingPartyName}（${row.periodLabel}）`,
+            payerName: row.approvingPartyName?.trim() || null,
+            payeeName: row.affiliateNameSnapshot?.trim() || null,
             projectId: row.projectId,
             projectName: projectName(row.projectId),
             amountText: formatCents(row.approvedAmountCents),
@@ -950,6 +986,9 @@ export async function independentPendingWorkItems(
           projectId: true,
           contractCode: true,
           contractName: true,
+          ownerName: true,
+          generalContractorNameSnapshot: true,
+          affiliateNameSnapshot: true,
           amountCents: true,
           recordedByUserId: true,
           status: true,
@@ -970,6 +1009,8 @@ export async function independentPendingWorkItems(
             businessCode: row.contractCode || "业主主合同",
             businessStatus: row.status,
             title: `业主主合同确认：${row.contractName}`,
+            payerName: row.ownerName?.trim() || null,
+            payeeName: row.generalContractorNameSnapshot?.trim() || row.affiliateNameSnapshot?.trim() || null,
             projectId: row.projectId,
             projectName: projectName(row.projectId),
             amountText: formatCents(row.amountCents, "无固定总价"),

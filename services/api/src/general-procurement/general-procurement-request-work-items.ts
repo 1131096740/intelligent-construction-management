@@ -117,6 +117,7 @@ export async function generalRequestWorkItems(tx: Prisma.TransactionClient, visi
         summary,
         submittedAt,
         handlerName: applicantName,
+        payerName: row.companyNameSnapshot?.trim() || null,
         payeeName: null,
         projectId: row.projectId ?? undefined, projectName, businessCode: row.code,
         businessType: "general_procurement", businessId: row.id, amountText: row.estimatedAmount == null ? "预计金额待明确" : `整单独立预计 ¥${generalRequestEstimateText(row.estimatedAmount)}`,

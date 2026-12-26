@@ -429,6 +429,10 @@ describe("rejectedApprovalCorrectionWorkItems", () => {
             handledByNameSnapshot: "代填经办人李四",
             applicantUserId: "user-real-applicant",
             applicantNameSnapshot: "报销人张三",
+            paymentSubject: "company",
+            paymentSubjectNameSnapshot: "云南建工总公司",
+            loanFundingChannel: null,
+            companyEntityNameSnapshot: "云南建工总公司",
             payeeNameSnapshot: "收款人张三",
             submittedAt,
             createdAt: submittedAt,
@@ -444,6 +448,7 @@ describe("rejectedApprovalCorrectionWorkItems", () => {
             code: "FK-REJ-1",
             projectId: "proj-1",
             contractId: "c-rej-1",
+            affiliateContractFactId: null,
             paymentMatter: "主体结构二期款",
             amountCalculationExplanation: null,
             status: "draft",
@@ -459,6 +464,7 @@ describe("rejectedApprovalCorrectionWorkItems", () => {
             code: "HT-REJ-1",
             temporaryCode: null,
             name: "主楼劳务合同",
+            companyEntityName: "云南建工总公司",
             counterparty: "丙劳务公司"
           }
         ])
@@ -478,6 +484,7 @@ describe("rejectedApprovalCorrectionWorkItems", () => {
           businessType: "expense_claim",
           submittedAt: submittedAt.toISOString(),
           summary: "现场设备维修费",
+          payerName: "云南建工总公司",
           payeeName: "收款人张三",
           applicantName: "报销人张三",
           handlerName: "代填经办人李四"
@@ -486,6 +493,7 @@ describe("rejectedApprovalCorrectionWorkItems", () => {
           businessType: "payment_request",
           submittedAt: submittedAt.toISOString(),
           summary: "主楼劳务合同 · 主体结构二期款",
+          payerName: "云南建工总公司",
           payeeName: "丙劳务公司",
           applicantName: "代填经办人李四",
           handlerName: "代填经办人李四"

@@ -37,6 +37,25 @@ async function loadUserNames(tx: Prisma.TransactionClient, userIds: Array<string
   return new Map(users.map(u => [u.id, u.name]));
 }
 
+function extractTransferPartyName(frozenParties: unknown, side: "source" | "destination"): string | null {
+  if (!frozenParties || typeof frozenParties !== "object" || Array.isArray(frozenParties)) return null;
+  const parties = frozenParties as Record<string, unknown>;
+  const rawNested = side === "source"
+    ? (parties.sourceCompany ?? parties.source ?? parties.fromCompany)
+    : (parties.destinationCompany ?? parties.destination ?? parties.toCompany);
+  const nested = rawNested && typeof rawNested === "object" && !Array.isArray(rawNested)
+    ? (rawNested as Record<string, unknown>)
+    : null;
+  const nestedName = typeof nested?.name === "string" ? nested.name.trim() : "";
+  if (nestedName) return nestedName;
+  const keys = side === "source" ? ["sourceCompanyName", "fromCompanyName"] : ["destinationCompanyName", "toCompanyName"];
+  for (const key of keys) {
+    const val = typeof parties[key] === "string" ? (parties[key] as string).trim() : "";
+    if (val) return val;
+  }
+  return null;
+}
+
 export async function companyTransferWorkItems(tx: Prisma.TransactionClient, actor: string, visibility: ProjectVisibilityService): Promise<WorkItem[]> {
   const roles = await companyTransferRoles(tx, actor);
   const projectRoles = await tx.$queryRaw<Array<{ projectId: string; roleKey: string }>>`SELECT DISTINCT up."projectId", p.key AS "roleKey" FROM "UserPosition" up JOIN "Position" p ON p.id=up."positionId" JOIN "User" u ON u.id=up."userId" WHERE u."isActive"=TRUE AND up."userId"=${actor} AND up."projectId" IS NOT NULL AND p.key IN ('finance_staff','finance_director','project_manager') UNION SELECT pm."projectId", pm."positionKey" AS "roleKey" FROM "ProjectMember" pm JOIN "User" u ON u.id=pm."userId" WHERE u."isActive"=TRUE AND pm."userId"=${actor} AND pm."positionKey" IN ('finance_staff','finance_director','project_manager')`;
@@ -61,6 +80,8 @@ export async function companyTransferWorkItems(tx: Prisma.TransactionClient, act
     const v2Path = `/公司互转台账?recordId=${encodeURIComponent(r.id)}`;
     const path = `/公司互转台账?transferId=${encodeURIComponent(r.id)}`;
     const applicantName = userNameById.get(r.applicantUserId) ?? "经办人";
+    const payerName = extractTransferPartyName(r.frozenParties, "source");
+    const payeeName = extractTransferPartyName(r.frozenParties, "destination");
     if (isV2 && r.status === "submitted") {
       const approval = r.approvalInstanceId ? await tx.approvalInstance.findUnique({ where: { id: r.approvalInstanceId } }) : null;
       const amountText = `${formatMoneyCentsAsPlainYuan(r.amountCents)} 元`;
@@ -81,6 +102,8 @@ export async function companyTransferWorkItems(tx: Prisma.TransactionClient, act
             nodeIndex: duty.nodeIndex,
             dutyStepKey: `${itemId}:${r.status}`,
             title: "公司间互转审批",
+            payerName,
+            payeeName,
             projectId: r.sourceProjectId ?? undefined,
             projectName: r.sourceProjectId || r.destinationProjectId ? "项目资金" : "公司自有资金",
             amountText,
@@ -116,6 +139,8 @@ export async function companyTransferWorkItems(tx: Prisma.TransactionClient, act
           businessId: r.id,
           businessCode: r.code,
           title: duty.label,
+          payerName,
+          payeeName,
           projectId: r.sourceProjectId ?? undefined,
           projectName: r.sourceProjectId || r.destinationProjectId ? "项目资金" : "公司自有资金",
           amountText: `${formatMoneyCentsAsPlainYuan(duty.amountCents)} 元`,
@@ -140,7 +165,7 @@ export async function companyTransferWorkItems(tx: Prisma.TransactionClient, act
           const itemId = `company_transfer:${r.id}:${duty.nodeIndex}`;
           items.push({ [workItemNoticeAt]:r.createdAt,id: itemId, type: "approval", actionGroup: "approval", businessType: "company_transfer",
             businessId: r.id, businessCode: r.code, businessStatus: r.status, nodeIndex: duty.nodeIndex, dutyStepKey: `${itemId}:${r.status}`,
-            title: "公司代付款归还审批", projectId: r.sourceProjectId,
+            title: "公司代付款归还审批", payerName, payeeName, projectId: r.sourceProjectId,
             projectName: "项目资金", amountText, currentNode: nodeName, stayedText: `申请于 ${chinaDateOnly(r.createdAt)}`,
             nextAction: "核对原代付、双方和付款依据", targetPath: path, tone: "warning", applicantName, canHandle: true });
         }
@@ -150,7 +175,7 @@ export async function companyTransferWorkItems(tx: Prisma.TransactionClient, act
     }
     const comprehensiveOutgoing = parallel && roles.includes("comprehensive_director") && !!r.sourceProjectId &&
       (await visibility.visibleProjectIdsInTransaction(tx, actor)).includes(r.sourceProjectId);
-    const base = {businessType:"company_transfer",businessId:r.id,businessCode:r.code,
+    const base = {businessType:"company_transfer",businessId:r.id,businessCode:r.code,payerName,payeeName,
       projectId:r.sourceProjectId ?? undefined,projectName:r.sourceProjectId || r.destinationProjectId ? "项目资金" : "公司自有资金",
       stayedText:`申请于 ${chinaDateOnly(r.createdAt)}`,targetPath:"/公司互转台账",tone:"warning" as const,applicantName,canHandle:true};
     if (r.status === "submitted" && r.approvalInstanceId) {

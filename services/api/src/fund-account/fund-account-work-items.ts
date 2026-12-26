@@ -54,7 +54,7 @@ export async function fundReviewWorkItems(prisma: PrismaService, userId: string,
         const company = duty.account.companyEntityId ? await tx.companyEntity.findUnique({ where: { id: duty.account.companyEntityId }, select: { name: true } }) : null;
         const waiting = mode === "started" && !(await fundReviewerAvailable(tx));
         items.push({ [workItemNoticeAt]: row.createdAt, id: `fund-review:${duty.round.id}`, type: "approval", actionGroup: "review", businessType: FUND_REVIEW_BUSINESS_TYPE, businessId: row.id,
-          title: `${company?.name ?? "公共现金"}余额核对更正`, projectName: duty.account.kind === "public_cash" ? "公共现金" : "公司登记余额", businessCode: "余额核对更正",
+          title: `${company?.name ?? "公共现金"}余额核对更正`, payerName: company?.name ?? (duty.account.kind === "public_cash" ? "公共现金" : null), projectName: duty.account.kind === "public_cash" ? "公共现金" : "公司登记余额", businessCode: "余额核对更正",
           amountText: row.balanceYuan === null ? "余额待核对" : `核对余额 ¥${row.balanceYuan.toFixed(4)}`, currentNode: waiting ? "财务主管待配置" : "财务主管余额核对复核", stayedText: "",
           nextAction: mode === "started" ? "查看原单及复核状态" : "复核余额更正", targetPath: mode === "started" ? "/资金账户" : `/资金余额复核/${encodeURIComponent(row.id)}`, tone: mode === "started" ? "primary" : "warning",
           applicantName: applicantNames.get(row.createdByUserId) ?? "经办人", canHandle: mode !== "started" });
@@ -84,10 +84,12 @@ export async function fundTransferWorkItems(prisma: PrismaService, userId: strin
       if (!duty) return [];
       const action = fundTransferDutyLabel(duty);
       const company = row.sourceAccount.company?.name ?? row.destinationAccount.company?.name;
+      const payerName = row.sourceAccount.kind === "public_cash" ? "公共现金" : (row.sourceAccount.company?.name ?? null);
+      const payeeName = row.destinationAccount.kind === "public_cash" ? "公共现金" : (row.destinationAccount.company?.name ?? null);
       return [{
         [workItemNoticeAt]: row.actions[0]?.createdAt ?? row.createdAt, id: `fund-transfer:${row.id}:${row.revision}`, type: "approval", actionGroup: "review",
         businessType: "registered_fund_transfer", businessId: row.id, businessCode: "资金账户转款",
-        title: action, projectName: company ?? "资金账户", amountText: `${row.amountYuan.toFixed(4)} 元`,
+        title: action, payerName, payeeName, projectName: company ?? "资金账户", amountText: `${row.amountYuan.toFixed(4)} 元`,
         currentNode: action, nextAction: action, stayedText: "", targetPath: FUND_TRANSFER_TARGET, tone: "warning",
         applicantName: applicantNames.get(row.createdByUserId) ?? "经办人", canHandle: true
       }];
@@ -175,6 +177,8 @@ export async function fundHistoricalReceiptWorkItems(
               status: true,
               revision: true,
               attributionScope: true,
+              linkedCompanyNameSnapshot: true,
+              counterpartyName: true,
               netCashReceivedCents: true,
               receivedOn: true,
               createdByUserId: true,
@@ -246,6 +250,7 @@ export async function fundHistoricalReceiptWorkItems(
               paidAmountCents: true,
               paidOn: true,
               accountNameSnapshot: true,
+              payeeName: true,
               projectId: true,
               projectNameSnapshot: true,
               summary: true,
@@ -393,6 +398,7 @@ export async function fundHistoricalReceiptWorkItems(
               code: true,
               status: true,
               revision: true,
+              linkedCompanyNameSnapshot: true,
               supplierName: true,
               legacyProjectName: true,
               amountCents: true,
@@ -448,6 +454,8 @@ export async function fundHistoricalReceiptWorkItems(
         title: isPending
           ? `${isPoolScope ? "多项目混池现金回流" : "项目现金回流"}待复核（${row.code}）`
           : `${isPoolScope ? "多项目混池现金回流" : "项目现金回流"}已退回待修改（${row.code}）`,
+        payerName: row.counterpartyName?.trim() || null,
+        payeeName: row.linkedCompanyNameSnapshot?.trim() || null,
         projectName: row.project?.name ?? "多项目混池（公司统筹）",
         projectId: row.project?.id,
         amountText: `¥${formatMoneyCentsAsYuan(row.netCashReceivedCents)}`,
@@ -475,6 +483,8 @@ export async function fundHistoricalReceiptWorkItems(
         title: isPending
           ? `老项目旧欠抵扣核销待复核（${row.code} · ${row.legacyProjectName}）`
           : `老项目旧欠抵扣核销已退回待修改（${row.code}）`,
+        payerName: row.linkedCompanyNameSnapshot?.trim() || null,
+        payeeName: row.supplierName?.trim() || null,
         projectName: row.project?.name ?? row.legacyProjectName,
         projectId: row.project?.id,
         amountText: `¥${formatMoneyCentsAsYuan(row.amountCents)}`,
@@ -502,6 +512,8 @@ export async function fundHistoricalReceiptWorkItems(
         title: isPending
           ? `${row.accountNameSnapshot}统筹资金入账待复核（${row.code}）`
           : `${row.accountNameSnapshot}统筹资金入账已退回待修改（${row.code}）`,
+        payerName: row.payerName?.trim() || null,
+        payeeName: row.accountNameSnapshot?.trim() || null,
         projectName: `公司统筹 · ${row.sourceLabel}`,
         amountText: `¥${formatMoneyCentsAsYuan(row.amountCents)}`,
         currentNode: isPending ? "财务主管复核" : "已退回待修改",
@@ -532,6 +544,8 @@ export async function fundHistoricalReceiptWorkItems(
         title: isPending
           ? `${accountName}垫资/借款待复核（${row.code}）`
           : `${accountName}垫资/借款已退回待修改（${row.code}）`,
+        payerName: row.contributorNameSnapshot?.trim() || null,
+        payeeName: accountName,
         projectName: row.project?.name ?? accountName,
         projectId: row.project?.id,
         amountText: formatDecimalAmountText(row.amountYuan),
@@ -559,6 +573,8 @@ export async function fundHistoricalReceiptWorkItems(
         title: isPending
           ? `${row.accountNameSnapshot}营业外收入待复核（${row.code}）`
           : `${row.accountNameSnapshot}营业外收入已退回待修改（${row.code}）`,
+        payerName: row.payerName?.trim() || null,
+        payeeName: row.accountNameSnapshot?.trim() || null,
         projectName: row.projectNameSnapshot ?? "公司日常",
         ...(row.projectId ? { projectId: row.projectId } : {}),
         amountText: `¥${formatMoneyCentsAsYuan(row.amountCents)}`,
@@ -586,6 +602,8 @@ export async function fundHistoricalReceiptWorkItems(
         title: isPending
           ? `${row.accountNameSnapshot}线下已付补录待复核（${row.code}）`
           : `${row.accountNameSnapshot}线下已付补录已退回待修改（${row.code}）`,
+        payerName: row.accountNameSnapshot?.trim() || null,
+        payeeName: row.payeeName?.trim() || null,
         projectName: row.projectNameSnapshot ?? "公司日常",
         ...(row.projectId ? { projectId: row.projectId } : {}),
         amountText: `¥${formatMoneyCentsAsYuan(row.paidAmountCents)}`,
@@ -623,6 +641,10 @@ export async function fundHistoricalReceiptWorkItems(
         title: isPending
           ? `${channelLabel}已归还本金补录待复核（${row.code}）`
           : `${channelLabel}已归还本金补录已退回待修改（${row.code}）`,
+        payerName: channelLabel,
+        payeeName: row.thirdPartyPayeeEnabled && row.actualPayeeName?.trim()
+          ? row.actualPayeeName.trim()
+          : (row.contributorNameSnapshot?.trim() || null),
         projectName: `冲抵出资方：${contributor}${thirdPartyLabel}`,
         amountText: formatDecimalAmountText(row.amountYuan),
         currentNode: isPending ? "财务主管复核" : "已退回待修改",
@@ -651,6 +673,7 @@ export async function fundHistoricalReceiptWorkItems(
         title: isPending
           ? `${accountName}${categoryLabel}待复核（${row.code}）`
           : `${accountName}${categoryLabel}已退回待修改（${row.code}）`,
+        payerName: accountName,
         projectName: BANK_FEE_COST_ATTRIBUTION_LABEL,
         amountText: `¥${formatMoneyCentsAsYuan(row.amountCents)}`,
         currentNode: isPending ? "财务主管复核" : "已退回待修改",
@@ -683,6 +706,8 @@ export async function fundHistoricalReceiptWorkItems(
         title: isPending
           ? `${channelLabel}补录已出借待复核（${row.code}）`
           : `${channelLabel}补录已出借已退回待修改（${row.code}）`,
+        payerName: channelLabel,
+        payeeName: borrower,
         projectName: row.projectNameSnapshot?.trim()
           ? `${row.projectNameSnapshot.trim()} · 借款人：${borrower}`
           : `借款人：${borrower}（公司层面出借）`,
@@ -722,6 +747,10 @@ export async function fundHistoricalReceiptWorkItems(
         title: isPending
           ? `${channelLabel}收回出借本金待复核（${row.code}）`
           : `${channelLabel}收回出借本金已退回待修改（${row.code}）`,
+        payerName: row.thirdPartyPayerEnabled && row.actualPayerName?.trim()
+          ? row.actualPayerName.trim()
+          : borrower,
+        payeeName: channelLabel,
         projectName: `借款人：${borrower}${thirdPartyLabel}`,
         ...(row.projectId ? { projectId: row.projectId } : {}),
         amountText: formatDecimalAmountText(row.amountYuan),
@@ -750,6 +779,7 @@ export async function fundHistoricalReceiptWorkItems(
         title: isPending
           ? `${counterparty} · 双向显式互抵待复核（${row.code}）`
           : `${counterparty} · 双向显式互抵已退回待修改（${row.code}）`,
+        payeeName: counterparty,
         projectName: `往来对象：${counterparty}`,
         amountText: formatDecimalAmountText(row.amountYuan),
         currentNode: isPending ? "财务主管复核" : "已退回待修改",
@@ -812,6 +842,7 @@ export async function outboundLoanDisbursementWorkItems(
         status: true,
         revision: true,
         borrowerNameSnapshot: true,
+        accountNameSnapshot: true,
         projectId: true,
         projectNameSnapshot: true,
         amountYuan: true,
@@ -844,6 +875,8 @@ export async function outboundLoanDisbursementWorkItems(
         title: isPublicCash
           ? `${borrower} · 对外出借待公共现金放款（${row.code}）`
           : `${borrower} · 对外出借待出纳放款（${row.code}）`,
+        payerName: isPublicCash ? "公共现金" : (row.accountNameSnapshot?.trim() || null),
+        payeeName: borrower,
         projectName: row.projectNameSnapshot?.trim() || "公司层面出借",
         ...(row.projectId ? { projectId: row.projectId } : {}),
         amountText: `待放款 ${formatDecimalAmountText(remainingYuan)}`,

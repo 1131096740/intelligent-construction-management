@@ -1717,4 +1717,297 @@ describe('驳回/退回节点与未审批候选人展示口径', () => {
       businessId: 'plan-uuid-1'
     });
   });
+
+  it('returns bilateral payerName and payeeName pairs across payment, contract, settlement, expense claim, temporary advance, company transfer, and spot payment', async () => {
+    const now = new Date('2026-12-26T09:00:00.000Z');
+    const instance = {
+      id: 'inst-bilateral',
+      businessType: 'payment_request',
+      businessId: 'pay-inside-1',
+      flowType: 'payment.approve',
+      status: 'in_progress',
+      currentNodeIndex: 0,
+      applicantUserId: 'owner',
+      frozenNodes: [{ name: '项目经理', mode: 'any', roleKeys: ['project_manager'], approvedRoleKeys: [] }],
+      createdAt: now,
+      updatedAt: now
+    };
+    const db: Record<string, unknown> = {
+      approvalInstance: { findUnique: jest.fn(async () => instance) },
+      project: { findUnique: jest.fn(async () => ({ name: '双向主体项目', isActive: true })) },
+      user: { findMany: jest.fn(async () => [{ id: 'owner', name: '经办人甲', phone: '13800000001', isActive: true }]) },
+      position: { findMany: jest.fn(async () => [{ id: 'pos-pm', key: 'project_manager' }]) },
+      userPosition: { findMany: jest.fn(async () => []) },
+      projectMember: { findMany: jest.fn(async () => []) },
+      approvalActionLog: { findMany: jest.fn(async () => []) },
+      approvalDelegation: { findMany: jest.fn(async () => []) },
+      paymentRequest: {
+        findUnique: jest.fn(async ({ where }: { where: { id: string } }) => {
+          if (where.id === 'pay-inside-1') {
+            return {
+              projectId: 'proj-1',
+              contractId: 'contract-1',
+              affiliateContractFactId: null,
+              code: 'FK-IN-01',
+              status: 'approval_pending',
+              paymentMatter: '幕墙二期进度款',
+              amountCalculationExplanation: null,
+              requestedAmountCents: 320000n,
+              createdAt: now
+            };
+          }
+          if (where.id === 'pay-aff-1') {
+            return {
+              projectId: 'proj-1',
+              contractId: null,
+              affiliateContractFactId: 'aff-fact-1',
+              code: 'FK-AFF-01',
+              status: 'approval_pending',
+              paymentMatter: '表外劳务款',
+              amountCalculationExplanation: null,
+              requestedAmountCents: 180000n,
+              createdAt: now
+            };
+          }
+          return {
+            projectId: 'proj-1',
+            contractId: null,
+            affiliateContractFactId: 'aff-fact-fallback',
+            code: 'FK-AFF-02',
+            status: 'approval_pending',
+            paymentMatter: '表外兜底款',
+            amountCalculationExplanation: null,
+            requestedAmountCents: 90000n,
+            createdAt: now
+          };
+        })
+      },
+      contract: {
+        findUnique: jest.fn(async () => ({
+          projectId: 'proj-1',
+          code: 'HT-2026-001',
+          temporaryCode: null,
+          name: '主体钢结构分包合同',
+          companyEntityName: '云南建工总承包有限公司',
+          counterparty: '西南钢结构工程有限公司',
+          voidedAt: null,
+          ownerUserId: 'owner'
+        }))
+      },
+      contractVersion: {
+        findUnique: jest.fn(async () => ({
+          contractId: 'contract-1',
+          status: 'in_approval',
+          amountCents: 1500000n,
+          numericProtocolVersion: 2,
+          documentContentRevision: 1,
+          documentContentFingerprint: 'fp-1',
+          signingSubjectType: 'our_company',
+          companyEntityNameSnapshot: '云南建工总承包有限公司',
+          affiliateNameSnapshot: null
+        }))
+      },
+      settlement: {
+        findUnique: jest.fn(async () => ({
+          projectId: 'proj-1',
+          contractId: 'contract-1',
+          code: 'JS-2026-001',
+          periodLabel: '2026年12月结算',
+          amountCents: 450000n,
+          preparedByUserId: 'owner',
+          createdAt: now
+        }))
+      },
+      projectAffiliateContractFact: {
+        findUnique: jest.fn(async ({ where }: { where: { id: string } }) =>
+          where.id === 'aff-fact-1'
+            ? {
+                externalContractReference: 'BW-2026-01',
+                counterpartyName: '表外分包商乙',
+                affiliateNameSnapshot: '合作施工企业甲',
+                affiliateAssignmentId: 'assign-1'
+              }
+            : {
+                externalContractReference: 'BW-2026-02',
+                counterpartyName: '表外分包商丙',
+                affiliateNameSnapshot: null,
+                affiliateAssignmentId: 'assign-fallback'
+              }
+        )
+      },
+      expenseClaim: {
+        findUnique: jest.fn(async ({ where }: { where: { id: string } }) => {
+          if (where.id === 'exp-company-1') {
+            return {
+              projectId: 'proj-1',
+              code: 'FY-CO-01',
+              reason: '办公设备采购',
+              requestedAmountCents: 66000n,
+              applicantUserId: 'owner',
+              applicantNameSnapshot: '报销人甲',
+              handledByUserId: 'owner',
+              handledByNameSnapshot: '经办人甲',
+              paymentSubject: 'company',
+              paymentSubjectNameSnapshot: '云南建工一分公司',
+              loanFundingChannel: null,
+              companyEntityNameSnapshot: '云南建工总承包有限公司',
+              payeeNameSnapshot: '科技设备商行',
+              submittedAt: now,
+              createdAt: now,
+              status: 'approval_pending',
+              approvalInstanceId: 'inst-bilateral',
+              claimType: 'incidental_expense',
+              generalProcurementId: null,
+              linkedProcurementKind: null,
+              actualPurchaseBatchId: null
+            };
+          }
+          return {
+            projectId: 'proj-1',
+            code: 'FY-CASH-01',
+            reason: '工地应急差旅费',
+            requestedAmountCents: 12000n,
+            applicantUserId: 'owner',
+            applicantNameSnapshot: '报销员工张三',
+            handledByUserId: 'owner',
+            handledByNameSnapshot: '经办人甲',
+            paymentSubject: 'public_cash',
+            paymentSubjectNameSnapshot: null,
+            loanFundingChannel: null,
+            companyEntityNameSnapshot: null,
+            payeeNameSnapshot: null,
+            submittedAt: now,
+            createdAt: now,
+            status: 'approval_pending',
+            approvalInstanceId: 'inst-bilateral',
+            claimType: 'reimbursement',
+            generalProcurementId: null,
+            linkedProcurementKind: null,
+            actualPurchaseBatchId: null
+          };
+        })
+      },
+      temporaryContractAdvance: {
+        findUnique: jest.fn(async () => ({
+          projectId: 'proj-1',
+          code: 'ZFK-2026-01',
+          status: 'approval_pending',
+          applicantUserId: 'owner',
+          payerCompanyNameSnapshot: '云南建工总承包有限公司',
+          payeeNameSnapshot: '急付劳务分包队',
+          expectedContractSummary: '基础土方合同',
+          urgencyReason: '节前应急',
+          requestedAmountCents: 200000n,
+          createdAt: now
+        }))
+      },
+      companyTransfer: {
+        findUnique: jest.fn(async () => ({
+          code: 'HZ-2026-01',
+          status: 'submitted',
+          approvalInstanceId: 'inst-bilateral',
+          applicantUserId: 'owner',
+          reason: '项目资金调拨',
+          amountCents: 500000n,
+          frozenParties: {
+            sourceCompany: { name: '付款母公司A' },
+            destinationCompany: { name: '收款子公司B' }
+          },
+          createdAt: now
+        }))
+      },
+      spotProcurementPayment: {
+        findUnique: jest.fn(async () => ({
+          projectId: 'proj-1',
+          code: 'LCFK-2026-01',
+          status: 'approval_pending',
+          handlerUserId: 'owner',
+          createdByUserId: 'owner',
+          settlementAmountCents: 88000n,
+          supplierBalanceAmountCents: 0n,
+          payerCompanyNameSnapshot: null,
+          payerAccountKind: 'public_cash',
+          originalDebtorCompanyName: '原承担公司',
+          payeeNameSnapshot: '五金建材门市部',
+          merchantNameSnapshot: null,
+          paymentNote: '现场辅材结款',
+          submittedAt: now,
+          createdAt: now
+        }))
+      }
+    };
+    const sms = { available: () => false };
+    const service = new ApprovalProgressService(db as never, sms as never);
+
+    // 1. Inside contract payment_request
+    expect(await service.detail('inst-bilateral', 'owner')).toMatchObject({
+      payerName: '云南建工总承包有限公司',
+      payeeName: '西南钢结构工程有限公司'
+    });
+
+    // 2. Affiliate payment_request (snapshot present, zero extra queries)
+    instance.businessId = 'pay-aff-1';
+    expect(await service.detail('inst-bilateral', 'owner')).toMatchObject({
+      payerName: '合作施工企业甲',
+      payeeName: '表外分包商乙'
+    });
+
+    // 3. Affiliate payment_request without projectAffiliateAssignment mock safely returns null payerName
+    instance.businessId = 'pay-aff-fallback';
+    expect(await service.detail('inst-bilateral', 'owner')).toMatchObject({
+      payerName: null,
+      payeeName: '表外分包商丙'
+    });
+
+    // 4. Contract version & settlement
+    instance.businessType = 'contract_version';
+    instance.businessId = 'ver-1';
+    expect(await service.detail('inst-bilateral', 'owner')).toMatchObject({
+      payerName: '云南建工总承包有限公司',
+      payeeName: '西南钢结构工程有限公司'
+    });
+    instance.businessType = 'settlement';
+    instance.businessId = 'set-1';
+    expect(await service.detail('inst-bilateral', 'owner')).toMatchObject({
+      payerName: '云南建工总承包有限公司',
+      payeeName: '西南钢结构工程有限公司'
+    });
+
+    // 5. Expense claim (company subject + public_cash with payee fallback to applicantName)
+    instance.businessType = 'expense_claim';
+    instance.businessId = 'exp-company-1';
+    expect(await service.detail('inst-bilateral', 'owner')).toMatchObject({
+      payerName: '云南建工一分公司',
+      payeeName: '科技设备商行'
+    });
+    instance.businessId = 'exp-cash-1';
+    expect(await service.detail('inst-bilateral', 'owner')).toMatchObject({
+      payerName: '公共现金',
+      payeeName: '报销员工张三'
+    });
+
+    // 6. Temporary contract advance
+    instance.businessType = 'temporary_contract_advance';
+    instance.businessId = 'tca-1';
+    expect(await service.detail('inst-bilateral', 'owner')).toMatchObject({
+      payerName: '云南建工总承包有限公司',
+      payeeName: '急付劳务分包队'
+    });
+
+    // 7. Company transfer
+    instance.businessType = 'company_transfer';
+    instance.businessId = 'ct-1';
+    expect(await service.detail('inst-bilateral', 'owner')).toMatchObject({
+      payerName: '付款母公司A',
+      payeeName: '收款子公司B'
+    });
+
+    // 8. Spot procurement payment (public_cash)
+    instance.businessType = 'spot_procurement_payment';
+    instance.businessId = 'sp-pay-1';
+    expect(await service.detail('inst-bilateral', 'owner')).toMatchObject({
+      payerName: '公共现金',
+      payeeName: '五金建材门市部'
+    });
+  });
 });

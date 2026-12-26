@@ -535,6 +535,7 @@ describe('独立审核 view=viewable 与合并排序列表', () => {
     subject.kind = 'contract_archive';
     subject.title = '合同归档确认';
     subject.summary = '主楼装饰装修分包合同';
+    subject.payerName = '云南建工总承包有限公司';
     subject.payeeName = '戊装饰工程有限公司';
     subject.amountCents = 980000n;
     subject.targetPath = '/合同管理/contract-archive-1';
@@ -551,11 +552,84 @@ describe('独立审核 view=viewable 与合并排序列表', () => {
       targetPath: '/合同管理/contract-archive-1',
       amountCents: '980000',
       amountText: '¥9,800.00',
+      payerName: '云南建工总承包有限公司',
       payeeName: '戊装饰工程有限公司',
       applicantName: '人员0',
       handlerName: '人员0',
       submittedAt: submittedAt.toISOString(),
       resultLabel: '已通过'
+    });
+  });
+
+  it('真实独立审批源适配器对称提取 payerName 与 payeeName', async () => {
+    const actual = jest.requireActual('./independent-approval-progress.sources') as typeof import('./independent-approval-progress.sources');
+    const now = new Date('2026-12-26T08:00:00.000Z');
+    const archiveSource = actual.SOURCES.find(item => item.kind === 'contract_archive')!;
+    const debtCorrectionSource = actual.SOURCES.find(item => item.kind === 'company_transfer_original_debt_correction')!;
+    const mockDb = {
+      contractVersion: {
+        findUnique: jest.fn(async () => ({
+          id: 'ver-1',
+          contractId: 'c-1',
+          status: 'pending_archive_confirm',
+          contractGovernanceVersion: 0,
+          signingSubjectType: 'our_company',
+          companyEntityNameSnapshot: '甲建工集团',
+          createdAt: now,
+          updatedAt: now
+        }))
+      },
+      contract: {
+        findUnique: jest.fn(async () => ({
+          id: 'c-1',
+          projectId: 'proj-1',
+          code: 'HT-01',
+          name: '钢结构合同',
+          companyEntityName: '甲建工集团',
+          counterparty: '乙钢构公司',
+          ownerUserId: 'owner'
+        }))
+      },
+      approvalInstance: { findMany: jest.fn(async () => [{ applicantUserId: 'owner' }]) },
+      contractArchiveFile: { findMany: jest.fn(async () => [{ status: 'pending_confirm', uploadedByUserId: 'staff-1' }]) },
+      contractV2ArchiveReview: { findMany: jest.fn(async () => []) },
+      auditLog: { findMany: jest.fn(async () => []) },
+      companyTransferOriginalDebtCorrection: {
+        findUnique: jest.fn(async () => ({
+          id: 'corr-1',
+          status: 'pending',
+          outgoingEventId: 'ev-1',
+          requestedByUserId: 'owner',
+          requestedAt: now,
+          createdAt: now
+        }))
+      },
+      companyTransferEvent: {
+        findUnique: jest.fn(async () => ({ id: 'ev-1', transferId: 'tr-1' }))
+      },
+      companyTransfer: {
+        findUnique: jest.fn(async () => ({
+          id: 'tr-1',
+          code: 'HZ-01',
+          sourceProjectId: 'proj-1',
+          frozenParties: {
+            source: { name: '转出公司甲' },
+            destination: { name: '转入公司乙' }
+          }
+        }))
+      }
+    };
+
+    const archiveSubject = await archiveSource.load(mockDb as never, 'ver-1');
+    expect(archiveSubject).toMatchObject({
+      payerName: '甲建工集团',
+      payeeName: '乙钢构公司'
+    });
+
+    const corrSubject = await debtCorrectionSource.load(mockDb as never, 'corr-1');
+    expect(corrSubject).toMatchObject({
+      payerName: '转出公司甲',
+      payeeName: '转入公司乙'
     });
   });
 });

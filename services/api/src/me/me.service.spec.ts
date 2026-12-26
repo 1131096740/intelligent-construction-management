@@ -5086,4 +5086,330 @@ describe("MeService takeover handover continuation", () => {
       })
     );
   });
+
+  it("populates bilateral payerName and payeeName across payment, contract/settlement, expense claim (company & public_cash), temporary advance, and company transfer work items", async () => {
+    const submittedAt = new Date("2026-12-26T08:00:00.000Z");
+    const updatedAt = new Date("2026-12-26T09:00:00.000Z");
+    const prisma = {
+      approvalInstance: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "inst-pay-1",
+            businessType: "payment_request",
+            businessId: "pay-1",
+            flowType: "payment.approve",
+            status: "in_progress",
+            currentNodeIndex: 0,
+            frozenNodes: [{ name: "项目经理审批", roleKeys: ["project_manager"], assignments: [] }],
+            applicantUserId: "u-handler",
+            createdAt: submittedAt,
+            updatedAt
+          },
+          {
+            id: "inst-contract-1",
+            businessType: "contract_version",
+            businessId: "ver-1",
+            flowType: "contract.approve",
+            status: "in_progress",
+            currentNodeIndex: 0,
+            frozenNodes: [{ name: "项目经理审批", roleKeys: ["project_manager"], assignments: [] }],
+            applicantUserId: "u-handler",
+            createdAt: submittedAt,
+            updatedAt
+          },
+          {
+            id: "inst-settlement-1",
+            businessType: "settlement",
+            businessId: "set-1",
+            flowType: "settlement.governed.approve",
+            status: "in_progress",
+            currentNodeIndex: 0,
+            frozenNodes: [{ name: "项目经理审批", roleKeys: ["project_manager"], assignments: [] }],
+            applicantUserId: "u-handler",
+            createdAt: submittedAt,
+            updatedAt
+          },
+          {
+            id: "inst-exp-co",
+            businessType: "expense_claim",
+            businessId: "exp-co",
+            flowType: "expense_claim.approve",
+            status: "in_progress",
+            currentNodeIndex: 0,
+            frozenNodes: [{ name: "项目经理审批", roleKeys: ["project_manager"], assignments: [] }],
+            applicantUserId: "u-handler",
+            createdAt: submittedAt,
+            updatedAt
+          },
+          {
+            id: "inst-exp-cash",
+            businessType: "expense_claim",
+            businessId: "exp-cash",
+            flowType: "expense_claim.approve",
+            status: "in_progress",
+            currentNodeIndex: 0,
+            frozenNodes: [{ name: "项目经理审批", roleKeys: ["project_manager"], assignments: [] }],
+            applicantUserId: "u-handler",
+            createdAt: submittedAt,
+            updatedAt
+          },
+          {
+            id: "inst-adv-1",
+            businessType: "temporary_contract_advance",
+            businessId: "adv-1",
+            flowType: "temporary_contract_advance.approve",
+            status: "in_progress",
+            currentNodeIndex: 0,
+            frozenNodes: [{ name: "项目经理审批", roleKeys: ["project_manager"], assignments: [] }],
+            applicantUserId: "u-handler",
+            createdAt: submittedAt,
+            updatedAt
+          }
+        ])
+      },
+      approvalDelegation: { findMany: jest.fn().mockResolvedValue([]) },
+      generalProcurement: { findMany: jest.fn().mockResolvedValue([]) },
+      expenseClaim: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "exp-co",
+            projectId: "p-1",
+            code: "FY-CO-01",
+            reason: "现场材料零星采购",
+            requestedAmountCents: 25000n,
+            paymentSubject: "company",
+            paymentSubjectNameSnapshot: "云南建工二分公司",
+            loanFundingChannel: null,
+            companyEntityNameSnapshot: "云南建工总公司",
+            applicantNameSnapshot: "申请人甲",
+            handledByNameSnapshot: "经办人乙",
+            payeeNameSnapshot: "五金商行",
+            submittedAt,
+            createdAt: submittedAt,
+            claimType: "incidental_expense",
+            generalProcurementId: null,
+            linkedProcurementKind: null,
+            actualPurchaseBatchId: null,
+            approvalInstanceId: "inst-exp-co",
+            status: "approval_pending",
+            companyPayableAmountCents: 25000n,
+            fundedAmountCents: 0n,
+            approvedAt: updatedAt,
+            updatedAt
+          },
+          {
+            id: "exp-cash",
+            projectId: "p-1",
+            code: "FY-CASH-01",
+            reason: "出差住宿报销",
+            requestedAmountCents: 12000n,
+            paymentSubject: "public_cash",
+            paymentSubjectNameSnapshot: null,
+            loanFundingChannel: null,
+            companyEntityNameSnapshot: null,
+            applicantNameSnapshot: "报销人王五",
+            handledByNameSnapshot: "报销人王五",
+            payeeNameSnapshot: null,
+            submittedAt,
+            createdAt: submittedAt,
+            claimType: "reimbursement",
+            generalProcurementId: null,
+            linkedProcurementKind: null,
+            actualPurchaseBatchId: null,
+            approvalInstanceId: "inst-exp-cash",
+            status: "approval_pending",
+            companyPayableAmountCents: 12000n,
+            fundedAmountCents: 0n,
+            approvedAt: updatedAt,
+            updatedAt
+          }
+        ])
+      },
+      temporaryContractAdvance: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "adv-1",
+            code: "ZFK-2026-009",
+            projectId: "p-1",
+            payerCompanyNameSnapshot: "云南建工总公司",
+            payeeNameSnapshot: "应急施工班组",
+            expectedContractSummary: "临电施工合同",
+            urgencyReason: "抢工急付",
+            requestedAmountCents: 80000n,
+            approvedAmountCents: 80000n,
+            paidAmountCents: 0n,
+            applicantUserId: "u-handler",
+            createdAt: submittedAt,
+            updatedAt
+          }
+        ])
+      },
+      contractVersion: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "ver-1",
+            contractId: "c-1",
+            amountCents: 500000n,
+            numericProtocolVersion: 1,
+            status: "in_approval",
+            signingSubjectType: "our_company",
+            companyEntityNameSnapshot: "云南建工总公司",
+            affiliateNameSnapshot: null,
+            documentContentRevision: 1,
+            documentContentFingerprint: "fp-1"
+          }
+        ])
+      },
+      settlement: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "set-1",
+            projectId: "p-1",
+            contractId: "c-1",
+            code: "JS-2026-009",
+            periodLabel: "12月进度结算",
+            amountCents: 180000n
+          }
+        ])
+      },
+      paymentRequest: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "pay-1",
+            projectId: "p-1",
+            contractId: "c-1",
+            affiliateContractFactId: null,
+            code: "FK-2026-009",
+            paymentMatter: "12月进度款",
+            amountCalculationExplanation: null,
+            requestedAmountCents: 150000n
+          }
+        ])
+      },
+      contract: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "c-1",
+            projectId: "p-1",
+            code: "HT-2026-009",
+            temporaryCode: null,
+            name: "主体劳务分包合同",
+            companyEntityName: "云南建工总公司",
+            counterparty: "甲劳务有限公司",
+            voidedAt: null
+          }
+        ])
+      },
+      companyTransfer: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "tr-1",
+            code: "HZ-2026-009",
+            reason: "子公司往来调拨",
+            status: "submitted",
+            amountCents: 300000n,
+            frozenParties: {
+              sourceCompany: { name: "转出公司甲" },
+              destinationCompany: { name: "转入公司乙" }
+            },
+            sourceProjectId: "p-1",
+            destinationProjectId: null,
+            requiresParallelRepaymentApproval: false,
+            createdAt: submittedAt
+          }
+        ])
+      },
+      projectExpenseRequest: { findMany: jest.fn().mockResolvedValue([]) },
+      spotProcurementVersion: { findMany: jest.fn().mockResolvedValue([]) },
+      spotProcurementLine: { findMany: jest.fn().mockResolvedValue([]) },
+      spotProcurement: { findMany: jest.fn().mockResolvedValue([]) },
+      spotProcurementPayment: { findMany: jest.fn().mockResolvedValue([]) },
+      project: { findMany: jest.fn().mockResolvedValue([{ id: "p-1", name: "测试工程项目", isActive: true }]) },
+      projectRosterMember: { groupBy: jest.fn().mockResolvedValue([]) },
+      user: {
+        findUnique: jest.fn().mockResolvedValue({ id: "pm-1", name: "项目经理", isActive: true }),
+        findMany: jest.fn().mockResolvedValue([
+          { id: "u-handler", name: "经办人周七" },
+          { id: "pm-1", name: "项目经理" }
+        ])
+      },
+      userPosition: { findMany: jest.fn().mockResolvedValue([]) },
+      projectMember: { findMany: jest.fn().mockResolvedValue([{ userId: "pm-1", projectId: "p-1", positionKey: "project_manager" }]) },
+      position: { findMany: jest.fn().mockResolvedValue([]) }
+    };
+
+    const service = new MeService(prisma as never, {} as never) as unknown as {
+      approvalWorkItems(scopes: Array<{ projectId: string; roleKeys: string[] }>, userId: string, mode: string, evaluatedAt: Date): Promise<WorkItem[]>;
+      temporaryContractAdvanceExecutionWorkItems(scopes: Array<{ projectId: string; roleKeys: string[] }>, names: Map<string, string>): Promise<WorkItem[]>;
+      startedCompanyTransferWorkItems(userId: string, names: Map<string, string>): Promise<WorkItem[]>;
+    };
+
+    const pending = await service.approvalWorkItems(
+      [{ projectId: "p-1", roleKeys: ["project_manager"] }],
+      "pm-1",
+      "pending",
+      updatedAt
+    );
+
+    expect(pending).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          businessType: "payment_request",
+          payerName: "云南建工总公司",
+          payeeName: "甲劳务有限公司"
+        }),
+        expect.objectContaining({
+          businessType: "contract_version",
+          payerName: "云南建工总公司",
+          payeeName: "甲劳务有限公司"
+        }),
+        expect.objectContaining({
+          businessType: "settlement",
+          payerName: "云南建工总公司",
+          payeeName: "甲劳务有限公司"
+        }),
+        expect.objectContaining({
+          businessType: "expense_claim",
+          businessId: "exp-co",
+          payerName: "云南建工二分公司",
+          payeeName: "五金商行"
+        }),
+        expect.objectContaining({
+          businessType: "expense_claim",
+          businessId: "exp-cash",
+          payerName: "公共现金",
+          payeeName: "报销人王五"
+        }),
+        expect.objectContaining({
+          businessType: "temporary_contract_advance",
+          payerName: "云南建工总公司",
+          payeeName: "应急施工班组"
+        })
+      ])
+    );
+
+    const advanceExecItems = await service.temporaryContractAdvanceExecutionWorkItems(
+      [{ projectId: "p-1", roleKeys: ["finance_staff"] }],
+      new Map([["p-1", "测试工程项目"]])
+    );
+    expect(advanceExecItems).toEqual([
+      expect.objectContaining({
+        businessType: "temporary_contract_advance",
+        payerName: "云南建工总公司",
+        payeeName: "应急施工班组"
+      })
+    ]);
+
+    const startedTransfers = await service.startedCompanyTransferWorkItems(
+      "u-handler",
+      new Map([["p-1", "测试工程项目"]])
+    );
+    expect(startedTransfers).toEqual([
+      expect.objectContaining({
+        businessType: "company_transfer",
+        payerName: "转出公司甲",
+        payeeName: "转入公司乙"
+      })
+    ]);
+  });
 });

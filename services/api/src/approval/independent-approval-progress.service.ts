@@ -637,6 +637,7 @@ export class IndependentApprovalProgressService {
       (typeof subject.summary === 'string' && subject.summary.trim() ? subject.summary.trim() : null) ??
       (subject.businessCode && subject.businessCode !== subject.title ? subject.businessCode : subject.title);
     const amount = formatApprovalProgressAmount(subject.amountCents);
+    const payerName = typeof subject.payerName === 'string' && subject.payerName.trim() ? subject.payerName.trim() : null;
     const payeeName = typeof subject.payeeName === 'string' && subject.payeeName.trim() ? subject.payeeName.trim() : null;
     const submittedAt = (subject.submittedAt ?? subject.createdAt).toISOString();
     const resultLabel = resolveApprovalProgressResultLabel(subject.status);
@@ -680,6 +681,7 @@ export class IndependentApprovalProgressService {
       targetPath: targetPath ?? null,
       amountCents: amount.amountCents,
       amountText: amount.amountText,
+      payerName,
       payeeName,
       applicantName: applicant.name,
       handlerName,
