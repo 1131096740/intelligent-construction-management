@@ -7,14 +7,17 @@ export interface JgMobileRecordFact {
   key?: string;
   label: string;
   value?: string | number | null;
+  subtext?: string | null;
   amount?: string | number | bigint | null;
   amountCents?: string | number | bigint | null;
+  amountPrefix?: string;
   amountTone?: JgAmountTone;
   mono?: boolean;
   fullWidth?: boolean;
 }
 
-const PREFORMATTED_YUAN_RE = /^([-+−]?)\s*[¥￥]\s*([-+−]?)\s*(\d[\d,]*(?:\.\d+)?)$/u;
+const PREFORMATTED_YUAN_RE = /^([-+−]?)\s*[¥￥]\s*([-+−]?)\s*(\d[\d,]*(?:\.\d+)?)(?:\s*元)?$/u;
+const PREFORMATTED_YUAN_SUFFIX_RE = /^([-+−]?)\s*(\d[\d,]*(?:\.\d+)?)\s*元$/u;
 
 export function normalizeMobileCardAmount(
   value: string | number | bigint | null | undefined
@@ -22,10 +25,17 @@ export function normalizeMobileCardAmount(
   if (typeof value !== "string") return value;
   const trimmed = value.trim();
   const match = PREFORMATTED_YUAN_RE.exec(trimmed);
-  if (!match) return value;
-  const signRaw = match[1] || match[2] || "";
-  const sign = signRaw === "-" || signRaw === "−" ? "-" : "";
-  return `${sign}${match[3]}`;
+  if (match) {
+    const signRaw = match[1] || match[2] || "";
+    const sign = signRaw === "-" || signRaw === "−" ? "-" : "";
+    return `${sign}${match[3]}`;
+  }
+  const suffixMatch = PREFORMATTED_YUAN_SUFFIX_RE.exec(trimmed);
+  if (suffixMatch) {
+    const sign = suffixMatch[1] === "-" || suffixMatch[1] === "−" ? "-" : "";
+    return `${sign}${suffixMatch[2]}`;
+  }
+  return value;
 }
 </script>
 
@@ -43,8 +53,10 @@ withDefaults(defineProps<{
   amount?: string | number | bigint | null;
   amountCents?: string | number | bigint | null;
   amountLabel?: string;
+  amountPrefix?: string;
   amountTone?: JgAmountTone;
   amountEmptyText?: string;
+  risk?: boolean;
   facts?: readonly JgMobileRecordFact[];
   primaryActionLabel?: string;
   primaryActionTo?: RouteLocationRaw | null;
@@ -60,8 +72,10 @@ withDefaults(defineProps<{
   amount: undefined,
   amountCents: undefined,
   amountLabel: "",
+  amountPrefix: "¥",
   amountTone: "neutral",
   amountEmptyText: "—",
+  risk: false,
   facts: () => [],
   primaryActionLabel: undefined,
   primaryActionTo: undefined,
@@ -79,6 +93,7 @@ const emit = defineEmits<{
 <template>
   <article
     class="jg-mobile-record-card"
+    :class="{ 'jg-mobile-record-card--risk': risk }"
     :aria-label="ariaLabel || title"
   >
     <header class="jg-mobile-record-card__header">
@@ -90,12 +105,17 @@ const emit = defineEmits<{
       </div>
       <div class="jg-mobile-record-card__heading">
         <h3 class="jg-mobile-record-card__title">
-          {{ title }}
+          <slot name="title">
+            {{ title }}
+          </slot>
         </h3>
         <span
-          v-if="code"
+          v-if="code || $slots.code"
           class="jg-mobile-record-card__code"
-        >{{ code }}</span>
+          :title="code || undefined"
+        >
+          <slot name="code">{{ code }}</slot>
+        </span>
       </div>
       <div
         v-if="statusLabel || $slots.tags"
@@ -112,10 +132,12 @@ const emit = defineEmits<{
     </header>
 
     <p
-      v-if="subtitle"
+      v-if="subtitle || $slots.subtitle"
       class="jg-mobile-record-card__subtitle"
     >
-      {{ subtitle }}
+      <slot name="subtitle">
+        {{ subtitle }}
+      </slot>
     </p>
 
     <div
@@ -131,15 +153,19 @@ const emit = defineEmits<{
           <JgAmount
             v-if="amountCents !== undefined"
             :cents="amountCents"
+            :prefix="amountPrefix"
             :tone="amountTone"
             :empty-text="amountEmptyText"
+            size="summary"
             align="left"
           />
           <JgAmount
             v-else
             :value="normalizeMobileCardAmount(amount)"
+            :prefix="amountPrefix"
             :tone="amountTone"
             :empty-text="amountEmptyText"
+            size="summary"
             align="left"
           />
         </strong>
@@ -147,37 +173,45 @@ const emit = defineEmits<{
     </div>
 
     <dl
-      v-if="facts.length"
+      v-if="facts.length || $slots.facts"
       class="jg-mobile-record-card__facts"
     >
-      <div
-        v-for="(fact, index) in facts"
-        :key="fact.key ?? `${fact.label}-${index}`"
-        class="jg-mobile-record-card__fact"
-        :class="{
-          'jg-mobile-record-card__fact--full': fact.fullWidth,
-          'jg-mobile-record-card__fact--money': fact.amountCents !== undefined || fact.amount !== undefined
-        }"
-      >
-        <dt>{{ fact.label }}</dt>
-        <dd :class="{ 'jg-mobile-record-card__fact-mono': fact.mono }">
-          <JgAmount
-            v-if="fact.amountCents !== undefined"
-            :cents="fact.amountCents"
-            :tone="fact.amountTone ?? 'neutral'"
-            align="left"
-          />
-          <JgAmount
-            v-else-if="fact.amount !== undefined"
-            :value="normalizeMobileCardAmount(fact.amount)"
-            :tone="fact.amountTone ?? 'neutral'"
-            align="left"
-          />
-          <template v-else>
-            {{ fact.value === null || fact.value === undefined || fact.value === "" ? "—" : fact.value }}
-          </template>
-        </dd>
-      </div>
+      <slot name="facts">
+        <div
+          v-for="(fact, index) in facts"
+          :key="fact.key ?? `${fact.label}-${index}`"
+          class="jg-mobile-record-card__fact"
+          :class="{
+            'jg-mobile-record-card__fact--full': fact.fullWidth,
+            'jg-mobile-record-card__fact--money': fact.amountCents !== undefined || fact.amount !== undefined
+          }"
+        >
+          <dt>{{ fact.label }}</dt>
+          <dd :class="{ 'jg-mobile-record-card__fact-mono': fact.mono }">
+            <JgAmount
+              v-if="fact.amountCents !== undefined"
+              :cents="fact.amountCents"
+              :prefix="fact.amountPrefix ?? '¥'"
+              :tone="fact.amountTone ?? 'neutral'"
+              align="left"
+            />
+            <JgAmount
+              v-else-if="fact.amount !== undefined"
+              :value="normalizeMobileCardAmount(fact.amount)"
+              :prefix="fact.amountPrefix ?? '¥'"
+              :tone="fact.amountTone ?? 'neutral'"
+              align="left"
+            />
+            <template v-else>
+              <span>{{ fact.value === null || fact.value === undefined || fact.value === "" ? "—" : fact.value }}</span>
+              <span
+                v-if="fact.subtext"
+                class="jg-mobile-record-card__fact-subtext"
+              >{{ fact.subtext }}</span>
+            </template>
+          </dd>
+        </div>
+      </slot>
     </dl>
 
     <div
@@ -188,9 +222,15 @@ const emit = defineEmits<{
     </div>
 
     <footer
-      v-if="$slots.actions || primaryActionLabel"
+      v-if="$slots['footer-lead'] || $slots.actions || primaryActionLabel"
       class="jg-mobile-record-card__footer"
     >
+      <div
+        v-if="$slots['footer-lead']"
+        class="jg-mobile-record-card__footer-lead"
+      >
+        <slot name="footer-lead" />
+      </div>
       <slot name="actions">
         <JgBusinessRecordLink
           v-if="primaryActionLabel && primaryActionTo"
@@ -221,6 +261,7 @@ const emit = defineEmits<{
 .jg-mobile-record-card {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  align-content: start;
   gap: var(--jg-space-sm);
   min-width: 0;
   max-width: 100%;
@@ -229,6 +270,10 @@ const emit = defineEmits<{
   border: var(--jg-border-width-base) solid var(--jg-color-border);
   border-radius: var(--jg-radius-panel);
   overflow-wrap: anywhere;
+}
+
+.jg-mobile-record-card--risk {
+  border-color: var(--jg-color-danger);
 }
 
 .jg-mobile-record-card__header {
@@ -265,8 +310,9 @@ const emit = defineEmits<{
   color: var(--jg-color-text-tertiary);
   font-family: var(--jg-font-family-mono);
   font-size: var(--jg-font-size-meta);
-  font-variant-numeric: tabular-nums;
-  line-height: var(--jg-line-height-tight);
+  font-variant-numeric: tabular-nums lining-nums;
+  line-height: var(--jg-line-height-compact);
+  letter-spacing: var(--jg-letter-spacing-code);
   overflow-wrap: anywhere;
 }
 
@@ -306,9 +352,10 @@ const emit = defineEmits<{
   display: block;
   color: var(--jg-color-text-primary);
   font-size: var(--jg-font-size-summary-value);
-  font-weight: var(--jg-font-weight-bold);
+  font-weight: var(--jg-font-weight-semibold);
   line-height: var(--jg-line-height-tight);
-  font-variant-numeric: tabular-nums;
+  letter-spacing: var(--jg-letter-spacing-title);
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .jg-mobile-record-card__facts {
@@ -319,30 +366,43 @@ const emit = defineEmits<{
   min-width: 0;
 }
 
-.jg-mobile-record-card__fact {
+.jg-mobile-record-card__fact,
+.jg-mobile-record-card__facts :slotted(.jg-mobile-record-card__fact) {
   display: grid;
   gap: var(--jg-space-xs);
   min-width: 0;
 }
 
 .jg-mobile-record-card__fact--full,
-.jg-mobile-record-card__fact--money {
+.jg-mobile-record-card__fact--money,
+.jg-mobile-record-card__facts :slotted(.jg-mobile-record-card__fact--full),
+.jg-mobile-record-card__facts :slotted(.jg-mobile-record-card__fact--money) {
   grid-column: 1 / -1;
 }
 
-.jg-mobile-record-card__fact dt {
+.jg-mobile-record-card__fact dt,
+.jg-mobile-record-card__facts :slotted(dt) {
   color: var(--jg-color-text-tertiary);
   font-size: var(--jg-font-size-meta);
-  line-height: var(--jg-line-height-tight);
+  line-height: var(--jg-line-height-compact);
 }
 
-.jg-mobile-record-card__fact dd {
+.jg-mobile-record-card__fact dd,
+.jg-mobile-record-card__facts :slotted(dd) {
   min-width: 0;
   margin: 0;
   color: var(--jg-color-text-primary);
   font-size: var(--jg-font-size-body);
   line-height: var(--jg-line-height-body);
+  font-variant-numeric: tabular-nums lining-nums;
   overflow-wrap: anywhere;
+}
+
+.jg-mobile-record-card__fact-subtext {
+  display: block;
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+  line-height: var(--jg-line-height-compact);
 }
 
 .jg-mobile-record-card__amount-value,
@@ -358,7 +418,7 @@ const emit = defineEmits<{
 
 .jg-mobile-record-card__fact-mono {
   font-family: var(--jg-font-family-mono);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .jg-mobile-record-card__extra {
@@ -375,6 +435,12 @@ const emit = defineEmits<{
   gap: var(--jg-space-sm);
   padding-top: var(--jg-space-sm);
   border-top: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
+}
+
+.jg-mobile-record-card__footer-lead {
+  flex: 1 1 140px;
+  min-width: 0;
+  margin-inline-end: auto;
 }
 
 .jg-mobile-record-card__action,

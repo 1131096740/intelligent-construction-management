@@ -14,8 +14,12 @@ describe("UI P0 business components", () => {
     expect(source("JgDetailHeader")).toContain("申请金额");
     expect(source("JgDetailHeader")).toContain("grid-column: 1 / -1;");
     const mobileCards = source("BusinessMobileCards");
-    expect(mobileCards.indexOf("business-mobile-card__amount")).toBeLessThan(
-      mobileCards.indexOf("<footer")
+    const mobileRecordCard = source("JgMobileRecordCard");
+    expect(mobileCards).toContain("<JgMobileRecordCard");
+    expect(mobileCards).not.toContain("color: var(--jg-color-brand)");
+    expect(mobileCards).not.toContain("76px");
+    expect(mobileRecordCard.indexOf("jg-mobile-record-card__amount-box")).toBeLessThan(
+      mobileRecordCard.indexOf("<footer")
     );
     expect(source("JgFilterBar")).toContain("container-name: jg-filter-bar");
   });

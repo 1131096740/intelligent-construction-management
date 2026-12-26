@@ -14,6 +14,10 @@ const projects = readFileSync(
   fileURLToPath(new URL("./HomeProjectSection.vue", import.meta.url)),
   "utf8"
 );
+const roleOverview = readFileSync(
+  fileURLToPath(new URL("./HomeRoleOverview.vue", import.meta.url)),
+  "utf8"
+);
 
 describe("home page information architecture (UI-01/UI-02/UI-03)", () => {
   it("puts the personal todo list before projects and new-business entry, with action groups outside filters", () => {
@@ -127,5 +131,14 @@ describe("home page information architecture (UI-01/UI-02/UI-03)", () => {
     expect(source).toContain('aria-label="按分组筛选"');
     expect(source).toContain('aria-label="按状态筛选"');
     expect(source).toContain('aria-label="按排序方式筛选"');
+  });
+
+  it("unifies mobile work item cards onto JgMobileRecordCard without applying mono font to Chinese labels, and upgrades HomeRoleOverview stats to 18px", () => {
+    expect(source).toContain("<JgMobileRecordCard");
+    expect(source).toContain('class="jg-mono-code home-item-code"');
+    expect(source).not.toMatch(/\.home-item-meta[\s\S]{0,120}--jg-font-family-mono/);
+    expect(roleOverview).toMatch(
+      /\.home-role-stat__value\s*\{[^}]*font-size:\s*var\(--jg-font-size-summary-value\);[^}]*font-variant-numeric:\s*tabular-nums lining-nums;/s
+    );
   });
 });
