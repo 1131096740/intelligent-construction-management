@@ -86,7 +86,8 @@ const paymentStatusLabels = {
   approved_pending_payment: "已批待付",
   partially_paid: "部分实付",
   paid: "已付清",
-  voided: "已作废"
+  voided: "已作废",
+  abandoned: "已放弃"
 } satisfies Record<PaymentRequestStatus, string>;
 
 const contractVersionStatuses = CONTRACT_VERSION_STATUSES;

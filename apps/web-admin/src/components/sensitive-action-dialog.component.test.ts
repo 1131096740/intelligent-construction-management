@@ -5,6 +5,7 @@ import * as Vue from "vue";
 import { createRenderer, defineComponent, h, nextTick, ref, ssrContextKey } from "vue";
 import { compileScript, compileTemplate, parse } from "vue/compiler-sfc";
 import ts from "typescript";
+import { SENSITIVE_ACTION_ERROR_CODES } from "@jiangkong/shared-domain";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import SensitiveActionDialog from "./SensitiveActionDialog.vue";
 import type { SensitiveActionFact } from "./sensitive-action-dialog.config";
@@ -102,10 +103,14 @@ function mountDialog(options: {
   requirePassword?: boolean;
   loading?: boolean;
   error?: string;
+  errorCode?: string | null;
+  errorField?: "password" | "reason" | null;
 }) {
   const visible = ref(options.modelValue ?? true);
   const loading = ref(options.loading ?? false);
   const error = ref(options.error ?? "");
+  const errorCode = ref<string | null>(options.errorCode ?? null);
+  const errorField = ref<"password" | "reason" | null>(options.errorField ?? null);
   const onConfirm = vi.fn();
   const onCancel = vi.fn();
 
@@ -126,6 +131,8 @@ function mountDialog(options: {
           requirePassword: options.requirePassword ?? false,
           loading: loading.value,
           error: error.value,
+          errorCode: errorCode.value,
+          errorField: errorField.value,
           onConfirm,
           onCancel
         });
@@ -160,7 +167,7 @@ function mountDialog(options: {
   }
   app.mount(root);
   cleanup.push(() => app.unmount());
-  return { root, visible, loading, error, onConfirm, onCancel };
+  return { root, visible, loading, error, errorCode, errorField, onConfirm, onCancel };
 }
 
 afterEach(() => {
@@ -274,5 +281,41 @@ describe("SensitiveActionDialog component upgrades (PR-P0-2)", () => {
     await nextTick();
 
     expect(onConfirm).toHaveBeenCalledTimes(1);
+  });
+
+  it("highlights password or reason field via structured errorCode/errorField without Chinese regex guessing", async () => {
+    const source = readFileSync(new URL("./SensitiveActionDialog.vue", import.meta.url), "utf8");
+    expect(source).not.toContain("/密码/");
+
+    const { root, error, errorCode, errorField } = mountDialog({
+      requireReason: true,
+      requirePassword: true,
+      error: "操作策略变更，含密码字样但非密码错误"
+    });
+    const textarea = allNodes(root).find((node) => node.tag === "t-textarea-stub")!;
+    const passwordInput = allNodes(root).find((node) => node.tag === "t-input-stub")!;
+    expect(passwordInput.props.status).toBe("default");
+    expect(textarea.props.status).toBe("default");
+
+    error.value = "身份核验未通过";
+    errorCode.value = SENSITIVE_ACTION_ERROR_CODES.INVALID_CONFIRMATION_PASSWORD;
+    await nextTick();
+    expect(passwordInput.props.status).toBe("error");
+    expect(textarea.props.status).toBe("default");
+
+    errorCode.value = SENSITIVE_ACTION_ERROR_CODES.PASSWORD_CONFIRMATION_RATE_LIMITED;
+    await nextTick();
+    expect(passwordInput.props.status).toBe("error");
+
+    errorCode.value = null;
+    errorField.value = "reason";
+    await nextTick();
+    expect(passwordInput.props.status).toBe("default");
+    expect(textarea.props.status).toBe("error");
+
+    errorField.value = "password";
+    await nextTick();
+    expect(passwordInput.props.status).toBe("error");
+    expect(textarea.props.status).toBe("default");
   });
 });

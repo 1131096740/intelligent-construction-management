@@ -1,4 +1,5 @@
 import { ForbiddenException, Injectable } from "@nestjs/common";
+import { ASYNC_DOCUMENT_JOB_SUCCESS_DB_VALUES } from "@jiangkong/shared-domain";
 import { Prisma } from "@prisma/client";
 import { PrismaService } from "../database/prisma.service";
 import { nonReceiptBusinessFileBindingIds } from "../file/file-business-binding";
@@ -83,7 +84,7 @@ export class DraftRetentionService {
       this.prisma.contractGeneratedDocument.findMany({
         where: {
           purpose: "draft",
-          status: { in: ["success", "stale"] }
+          status: { in: [...ASYNC_DOCUMENT_JOB_SUCCESS_DB_VALUES, "stale"] }
         },
         orderBy: [
           { contractVersionId: "asc" },

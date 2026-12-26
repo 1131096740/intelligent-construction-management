@@ -1,4 +1,4 @@
-import { ARCHIVE_READ_ROLE_KEYS } from "@jiangkong/shared-domain";
+import { ARCHIVE_READ_ROLE_KEYS, ASYNC_DOCUMENT_JOB_SUCCESS_DB_VALUES } from "@jiangkong/shared-domain";
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional } from "@nestjs/common";
 import type { FileObject, Prisma } from "@prisma/client";
 import type { Readable } from "node:stream";
@@ -324,7 +324,7 @@ export class ArchiveBundleService {
       }
       const generated = await this.prisma.contractGeneratedDocument.findFirst({
         where: {
-          contractVersionId: id, status: "success", purpose: { not: "draft" },
+          contractVersionId: id, status: { in: [...ASYNC_DOCUMENT_JOB_SUCCESS_DB_VALUES] }, purpose: { not: "draft" },
           OR: [{ docxFileId: { not: null } }, { pdfFileId: { not: null } }]
         },
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],

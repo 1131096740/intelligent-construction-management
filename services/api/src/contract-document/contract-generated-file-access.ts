@@ -1,4 +1,5 @@
 import { ForbiddenException } from "@nestjs/common";
+import { isAsyncDocumentJobSucceeded } from "@jiangkong/shared-domain";
 import type { ModuleRef } from "@nestjs/core";
 import type { FileObject, Prisma } from "@prisma/client";
 import { CONTRACT_VERSION_FILE_READ_AUTHORITY, type ContractVersionFileReadAuthority } from "../contract/contract-version-file-read-authority";
@@ -15,7 +16,7 @@ export async function assertGeneratedContractFileAccess(
   const denied = () => new ForbiddenException("当前账号无权读取该合同文档");
   if (documents.length !== 1) throw denied();
   const document = documents[0];
-  if (!["success", "stale", "superseded"].includes(document.status) || !document.docxFileId || !document.pdfFileId || document.docxFileId === document.pdfFileId) throw denied();
+  if (!(isAsyncDocumentJobSucceeded(document.status) || ["stale", "superseded"].includes(document.status)) || !document.docxFileId || !document.pdfFileId || document.docxFileId === document.pdfFileId) throw denied();
   const expectedType = file.id === document.pdfFileId ? "application/pdf" : "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
   if (file.mimeType !== expectedType || !moduleRef) throw denied();
   let authority: ContractVersionFileReadAuthority;

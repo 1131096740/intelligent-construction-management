@@ -42,13 +42,36 @@ describe("local business form recovery", () => {
     expect(attachmentMutation).not.toHaveBeenCalled();
     expect(localBusinessForm(storage, "owner", "form").restore()).toBeUndefined();
   });
-  it("does not call a business API when cross-tab locking is unavailable", async () => {
+  it("falls back safely without navigator.locks while preserving serialization and CAS conflict detection", async () => {
     vi.stubGlobal("navigator", {});
-    const local = localBusinessForm(memoryStorage(), "owner", "form");
-    local.restore(); local.save({ reason: "仍在本机" });
-    const submit = vi.fn(async () => undefined);
-    await expect(local.submit(submit)).rejects.toThrow("浏览器暂不支持");
-    expect(submit).not.toHaveBeenCalled();
+    const storage = memoryStorage();
+    const a = localBusinessForm<{ reason: string; uncertain?: boolean }>(storage, "owner", "form");
+    a.restore();
+    a.save({ reason: "仍在本机" });
+    const b = localBusinessForm<{ reason: string; uncertain?: boolean }>(storage, "owner", "form");
+    b.restore();
+
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const submitting = a.submit(async () => {
+      a.save({ reason: "仍在本机", uncertain: true });
+      await gate;
+      a.complete({ reason: "仍在本机" });
+      return "submitted";
+    });
+    const staleTabSubmit = vi.fn(async () => "should-not-run");
+    const queued = b.submit(staleTabSubmit);
+    const conflictAssertion = expect(queued).rejects.toThrow(LocalBusinessFormConflictError);
+
+    release();
+    await expect(submitting).resolves.toBe("submitted");
+    await conflictAssertion;
+    expect(staleTabSubmit).not.toHaveBeenCalled();
+    expect(localBusinessForm(storage, "owner", "form").restore()).toBeUndefined();
+    // Fallback lock lease is cleaned up, leaving only the completed tombstone entry.
+    expect(storage.length).toBe(1);
   });
   it("recovers project and request identity on refresh, isolated by account and form", () => {
     const storage = memoryStorage();

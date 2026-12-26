@@ -81,3 +81,4 @@ export * from "./bank-fee";
 export * from "./employee-loan-borrower";
 export * from "./fund-source-auto-allocation";
 export * from "./payment-plan";
+export * from "./sensitive-action-error";

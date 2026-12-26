@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   CORE_FLOW_READ_ENDPOINTS,
-  type ContractPaymentApplicationPreviewReadModel
+  type ContractPaymentApplicationPreviewReadModel,
+  type SettlementDetailReadModel
 } from "./core-flow-read-model";
 
 describe("core flow read model contract", () => {
@@ -83,5 +84,47 @@ describe("core flow read model contract", () => {
     expect(preview.genericContractCapacity.contractAmountCents).toBe("500000");
     expect(preview.genericContractCapacity.contractRemainingCents).toBe("500000");
     expect(preview.directPaymentSummary.amountNature).toBe("fixed_limit");
+  });
+
+  it("supports additive structured settlement detail signals without breaking legacy shape", () => {
+    const settlement = {
+      id: "settlement-1",
+      settlementId: "settlement-1",
+      status: "pending_archive_confirm",
+      governanceVersion: 2,
+      paymentEligibility: {
+        canCreatePayment: false,
+        blocked: true,
+        blockCode: "not_effective",
+        payableState: "available",
+        hasRetentionWithheld: false
+      },
+      archiveProgressVisible: true,
+      draftExcelAvailable: false,
+      signatureGenerationState: "completed",
+      title: "JS-2026-001",
+      meta: [],
+      baseInfo: [],
+      taxFactSummary: [],
+      effectivenessSteps: [],
+      archiveResponsibilities: [],
+      paymentRules: [],
+      settlementLines: [],
+      payableCalculation: { items: [], note: "" },
+      paymentBlockMessage: "结算尚未生效",
+      archiveFiles: [],
+      approvalTimeline: [],
+      availableActions: [],
+      availableActionKeys: [],
+      lifecycleUpdatedAt: "2026-12-26T00:00:00.000Z",
+      withdrawApprovalContext: null,
+      primaryAction: null,
+      disabledReasons: [],
+      chainLinks: []
+    } satisfies SettlementDetailReadModel;
+
+    expect(settlement.status).toBe("pending_archive_confirm");
+    expect(settlement.paymentEligibility?.blockCode).toBe("not_effective");
+    expect(settlement.signatureGenerationState).toBe("completed");
   });
 });

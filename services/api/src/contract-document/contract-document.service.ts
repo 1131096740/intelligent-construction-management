@@ -26,8 +26,10 @@ import {
   NotFoundException
 } from "@nestjs/common";
 import {
+  ASYNC_DOCUMENT_JOB_SUCCESS_DB_VALUES,
   businessAmountFromLegacyCents,
   calculateBusinessLineAmount,
+  normalizeAsyncDocumentJobStatus,
   sumBusinessAmounts,
   CONTRACT_INVOICE_TYPES,
   contractInvoiceTypeLabel,
@@ -94,7 +96,7 @@ export interface ContractDocumentInputSnapshot {
   }>;
 }
 
-const ACTIVE_DOCUMENT_STATUSES = ["queued", "processing", "success"];
+const ACTIVE_DOCUMENT_STATUSES = ["queued", "processing", ...ASYNC_DOCUMENT_JOB_SUCCESS_DB_VALUES];
 const SHA256_PATTERN = /^[a-f0-9]{64}$/u;
 const EDITABLE_VERSION_STATUSES = ["draft"];
 const APPROVED_EXTERNAL_VERSION_STATUSES = [
@@ -421,7 +423,7 @@ export class ContractDocumentService {
           where: { idempotencyKey: contestedKey }
         });
         if (existing && ACTIVE_DOCUMENT_STATUSES.includes(existing.status)) {
-          return existing;
+          return { ...existing, status: normalizeAsyncDocumentJobStatus(existing.status) };
         }
         if (existing) {
           throw new BadRequestException("上一次文档生成失败，请先重试失败记录");
@@ -571,7 +573,9 @@ export class ContractDocumentService {
       const winner = await this.prisma.contractGeneratedDocument.findUnique({
         where: { idempotencyKey: contestedKey }
       });
-      if (winner && ACTIVE_DOCUMENT_STATUSES.includes(winner.status)) return winner;
+      if (winner && ACTIVE_DOCUMENT_STATUSES.includes(winner.status)) {
+        return { ...winner, status: normalizeAsyncDocumentJobStatus(winner.status) };
+      }
       if (winner) throw new BadRequestException("上一次文档生成失败，请先重试失败记录");
       throw error;
     }
@@ -600,7 +604,7 @@ export class ContractDocumentService {
     const documentContent = this.documentContentSnapshot(document.inputSnapshot);
     return {
       generationId: document.id,
-      status: document.status,
+      status: normalizeAsyncDocumentJobStatus(document.status),
       sourceRevision: document.sourceRevision,
       documentContentRevision: documentContent.revision,
       documentContentFingerprint: documentContent.fingerprint
@@ -634,7 +638,7 @@ export class ContractDocumentService {
         return {
           ...document,
           ...trace,
-          status: contentStale ? "stale" : document.status
+          status: contentStale ? "stale" : normalizeAsyncDocumentJobStatus(document.status)
         };
       });
     });
@@ -725,7 +729,7 @@ export class ContractDocumentService {
             where: {
               contractVersionId: version.id,
               purpose: document.purpose,
-              status: "success",
+              status: { in: [...ASYNC_DOCUMENT_JOB_SUCCESS_DB_VALUES] },
               AND: [
                 { inputSnapshot: { path: ["attachmentOrderVersion"], equals: UPLOAD_ORDERED_ATTACHMENTS_VERSION } },
                 { inputSnapshot: { path: ["documentContentRevision"], equals: snapshot.documentContentRevision } },

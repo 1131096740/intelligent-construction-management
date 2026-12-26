@@ -11,6 +11,7 @@ import { PAYMENT_TEXT_AGREEMENT_BASIS, readTextAgreementContractLimit } from "..
 import { isRetiredProjectEmployeeLoan } from "../project-expense/project-employee-loan-retirement";
 import { isPendingLegacyContractCutover, readLegacyContractSignature } from "../contract/contract-approval-cutover";
 import { isDeepStrictEqual } from "node:util";
+import { isReturnToPreviousAction } from "@jiangkong/shared-domain";
 import { contractPendingApprovalSnapshot, contractRoundSubmissionSnapshot } from "../contract/contract-parallel-duty-access";
 import { hasVersionedApprovalNodes, isParallelApprovalRound } from "./parallel-approval-protocol";
 import { ApprovalProgressService } from "./approval-progress.service";
@@ -211,7 +212,7 @@ function pendingSerialApprovalEvidence<T extends ApprovalEvidenceAction>(
   for (const log of logs) {
     if (["submit", "resubmit", "payer_changed_reapproval"].includes(log.action)) {
       approvals.length = 0;
-    } else if (log.action === "reject_previous" || log.action === "return_to_previous") {
+    } else if (isReturnToPreviousAction(log.action)) {
       if (approvals.length > 0) approvals.pop();
     } else if (["reject", "return_to_applicant", "withdraw", "terminate", "void", "abandon"].includes(log.action)) {
       approvals.length = 0;

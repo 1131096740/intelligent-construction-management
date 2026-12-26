@@ -5,6 +5,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { ApprovalInstance, Contract, ContractSealTask, ContractVersion, Prisma } from "@prisma/client";
 import {
   chinaDateOnly,
+  isAsyncDocumentJobSucceeded,
   type ContractV2LifecycleActionReadModel,
   type ContractV2LifecycleReadModel,
   type ContractV2PendingArchiveReviewReadModel,
@@ -308,7 +309,7 @@ export async function readContractV2LifecycleContext(
     const generated = await tx.contractGeneratedDocument.findUnique({ where: { id: generatedId } });
     const trace = object(generated?.inputSnapshot), layout = object(snapshot.layoutSnapshot), mapping = object(trace?.layoutSourceMapping);
     const refs = Array.isArray(snapshot.files) ? snapshot.files.map(object) : [];
-    if (!generated || generated.contractVersionId !== version.id || generated.status !== "success" || generated.sourceRevision !== snapshot.draftRevision || generated.layoutTemplateVersionId !== snapshot.layoutTemplateVersionId || trace?.documentContentRevision !== snapshot.documentContentRevision || trace?.documentContentFingerprint !== snapshot.documentContentFingerprint || trace?.templateFileId !== layout?.docxFileId || mapping?.sourceSha256 !== snapshot.sourceSha256 || refs.length !== 2 || refs.some(ref => !ref) || !generated.docxFileId || !generated.pdfFileId || generated.docxFileId === generated.pdfFileId) return unavailable("当前Word及PDF审批文书来源尚未就绪");
+    if (!generated || generated.contractVersionId !== version.id || !isAsyncDocumentJobSucceeded(generated.status) || generated.sourceRevision !== snapshot.draftRevision || generated.layoutTemplateVersionId !== snapshot.layoutTemplateVersionId || trace?.documentContentRevision !== snapshot.documentContentRevision || trace?.documentContentFingerprint !== snapshot.documentContentFingerprint || trace?.templateFileId !== layout?.docxFileId || mapping?.sourceSha256 !== snapshot.sourceSha256 || refs.length !== 2 || refs.some(ref => !ref) || !generated.docxFileId || !generated.pdfFileId || generated.docxFileId === generated.pdfFileId) return unavailable("当前Word及PDF审批文书来源尚未就绪");
     if (refs.some(ref => !ref || typeof ref.fileId !== "string" || !ref.fileId.trim() || typeof ref.contentSha256 !== "string" || !/^[a-f0-9]{64}$/u.test(ref.contentSha256) || typeof ref.sizeBytes !== "number" || !Number.isInteger(ref.sizeBytes) || ref.sizeBytes <= 0)) return unavailable("当前审批文书的文件校验元数据不完整");
     const word = refs.filter(ref => ref?.mimeType === "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
     const pdf = refs.filter(ref => ref?.mimeType === "application/pdf");

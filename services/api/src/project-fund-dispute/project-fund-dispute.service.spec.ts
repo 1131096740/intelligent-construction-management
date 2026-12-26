@@ -1077,4 +1077,54 @@ describe("ProjectFundDisputeService public business seam", () => {
       idempotencyKey: "33333333-3333-4333-8333-333333333333"
     }, { userId: "finance-staff-1" })).rejects.toThrow("不支持施工企业与参与公司资金归属争议");
   });
+
+  it("enforces authoritative shared-domain workflow guards for edit, withdraw, and abandon (#920)", async () => {
+    const { assertProjectFundDisputeWorkflowAction } = await import("./project-fund-dispute.domain");
+
+    expect(
+      assertProjectFundDisputeWorkflowAction({
+        action: "withdraw",
+        status: "submitted",
+        preparedByUserId: "u-prep",
+        actorUserId: "u-prep",
+        actorRoles: ["contract_staff"]
+      })
+    ).toBe("draft");
+    expect(() =>
+      assertProjectFundDisputeWorkflowAction({
+        action: "withdraw",
+        status: "attested",
+        preparedByUserId: "u-prep",
+        actorUserId: "u-prep",
+        actorRoles: ["contract_staff"]
+      })
+    ).toThrow("该争议资金分录已进入复核或确认状态，不可撤回");
+    expect(() =>
+      assertProjectFundDisputeWorkflowAction({
+        action: "abandon",
+        status: "submitted",
+        preparedByUserId: "u-prep",
+        actorUserId: "u-prep",
+        actorRoles: ["contract_staff"]
+      })
+    ).toThrow("仅草稿或已退回状态的争议资金分录可以放弃");
+    expect(() =>
+      assertProjectFundDisputeWorkflowAction({
+        action: "edit",
+        status: "draft",
+        preparedByUserId: "u-prep",
+        actorUserId: "u-other",
+        actorRoles: ["contract_staff"]
+      })
+    ).toThrow("争议资金草稿只能由原准备人继续修改");
+    expect(() =>
+      assertProjectFundDisputeWorkflowAction({
+        action: "withdraw",
+        status: "submitted",
+        preparedByUserId: "u-prep",
+        actorUserId: "u-prep",
+        actorRoles: ["project_manager"]
+      })
+    ).toThrow("当前岗位不能执行该争议资金动作");
+  });
 });

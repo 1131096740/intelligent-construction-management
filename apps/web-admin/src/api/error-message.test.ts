@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   appendRequestIdHint,
+  extractApiErrorCode,
   extractApiErrorMessage,
   extractResponseRequestId,
   formatApiErrorMessage,
@@ -9,6 +10,7 @@ import {
   readApiErrorResponse,
   splitRequestIdHint
 } from "./error-message";
+import { CoreFlowApiError } from "./core-flow-http.helpers";
 
 describe("API error messages", () => {
   it("maps backend permission errors to Chinese business messages", () => {
@@ -393,5 +395,40 @@ describe("extractApiErrorMessage and readApiErrorResponse", () => {
     await expect(readApiErrorMessageFromResponse(consumedRes, "提交失败")).resolves.toBe(
       "提交失败：填写内容或操作条件未通过校验，请核对后重试。"
     );
+  });
+
+  it("extracts structured error codes from API errors, nested payloads, causes, and responses", async () => {
+    expect(
+      extractApiErrorCode(
+        new CoreFlowApiError("当前密码不正确", 400, "INVALID_CONFIRMATION_PASSWORD")
+      )
+    ).toBe("INVALID_CONFIRMATION_PASSWORD");
+    expect(extractApiErrorCode({ code: "  PASSWORD_CONFIRMATION_RATE_LIMITED  " })).toBe(
+      "PASSWORD_CONFIRMATION_RATE_LIMITED"
+    );
+    expect(
+      extractApiErrorCode({ payload: { code: "PASSWORD_CONFIRMATION_TOO_LONG" } })
+    ).toBe("PASSWORD_CONFIRMATION_TOO_LONG");
+    expect(
+      extractApiErrorCode(
+        new Error("包装错误", {
+          cause: new CoreFlowApiError("当前密码不正确", 400, "INVALID_CONFIRMATION_PASSWORD")
+        })
+      )
+    ).toBe("INVALID_CONFIRMATION_PASSWORD");
+    expect(extractApiErrorCode({ code: "   " })).toBeNull();
+    expect(extractApiErrorCode(new Error("普通错误"))).toBeNull();
+    expect(extractApiErrorCode(null)).toBeNull();
+
+    const codedRes = new Response(
+      JSON.stringify({
+        message: "当前密码不正确",
+        code: "INVALID_CONFIRMATION_PASSWORD"
+      }),
+      { status: 400, headers: { "Content-Type": "application/json" } }
+    );
+    const parts = await readApiErrorResponse(codedRes, "确认失败");
+    expect(parts.code).toBe("INVALID_CONFIRMATION_PASSWORD");
+    expect(parts.message).toBe("当前密码不正确");
   });
 });

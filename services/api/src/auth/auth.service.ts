@@ -4,12 +4,17 @@ import {
   UnauthorizedException,
   BadRequestException,
   ConflictException,
+  HttpException,
   Optional,
   ServiceUnavailableException,
   type OnApplicationShutdown
 } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
-import { ROLE_KEYS, type RoleKey } from "@jiangkong/shared-domain";
+import {
+  ROLE_KEYS,
+  SENSITIVE_ACTION_ERROR_CODES,
+  type RoleKey
+} from "@jiangkong/shared-domain";
 import { Prisma, type User } from "@prisma/client";
 import { AuditService } from "../audit/audit.service";
 import { formatUserAgentLabel, getCurrentRequestContext } from "../common/request-id";
@@ -983,7 +988,10 @@ export class AuthService implements OnApplicationShutdown {
     const oldPasswordMatched = await bcryptCompareAsync(input.oldPassword, storedUser.passwordHash);
 
     if (!oldPasswordMatched) {
-      throw new BadRequestException("当前密码不正确，请重新输入");
+      throw new BadRequestException({
+        message: "当前密码不正确，请重新输入",
+        code: SENSITIVE_ACTION_ERROR_CODES.INVALID_CONFIRMATION_PASSWORD
+      });
     }
 
     if (await bcryptCompareAsync(input.newPassword, storedUser.passwordHash)) {
@@ -1048,7 +1056,10 @@ export class AuthService implements OnApplicationShutdown {
 
     const passwordMatched = await bcryptCompareAsync(input.currentPassword, storedUser.passwordHash);
     if (!passwordMatched) {
-      throw new BadRequestException("当前密码不正确，请重新输入");
+      throw new BadRequestException({
+        message: "当前密码不正确，请重新输入",
+        code: SENSITIVE_ACTION_ERROR_CODES.INVALID_CONFIRMATION_PASSWORD
+      });
     }
 
     const name = input.name.trim();
@@ -1128,12 +1139,18 @@ export class AuthService implements OnApplicationShutdown {
     });
 
     if (!user?.isActive || !user.passwordHash) {
-      throw new UnauthorizedException("当前密码不正确，请重新输入");
+      throw new UnauthorizedException({
+        message: "当前密码不正确，请重新输入",
+        code: SENSITIVE_ACTION_ERROR_CODES.INVALID_CONFIRMATION_PASSWORD
+      });
     }
 
     const passwordMatched = await bcryptCompareAsync(password, user.passwordHash);
     if (!passwordMatched) {
-      throw new BadRequestException("当前密码不正确，请重新输入");
+      throw new BadRequestException({
+        message: "当前密码不正确，请重新输入",
+        code: SENSITIVE_ACTION_ERROR_CODES.INVALID_CONFIRMATION_PASSWORD
+      });
     }
 
     return { passwordHash: user.passwordHash };
@@ -1152,7 +1169,10 @@ export class AuthService implements OnApplicationShutdown {
       where: { id: userId }
     });
     if (!user?.isActive || !user.passwordHash || !timingSafeDigestEqual(user.passwordHash, verifiedPasswordHash)) {
-      throw new UnauthorizedException("当前密码不正确，请重新输入");
+      throw new UnauthorizedException({
+        message: "当前密码不正确，请重新输入",
+        code: SENSITIVE_ACTION_ERROR_CODES.INVALID_CONFIRMATION_PASSWORD
+      });
     }
     return { ok: true };
   }
@@ -1169,13 +1189,19 @@ export class AuthService implements OnApplicationShutdown {
     });
 
     if (!user?.isActive || !user.passwordHash) {
-      throw new UnauthorizedException("当前密码不正确，请重新输入");
+      throw new UnauthorizedException({
+        message: "当前密码不正确，请重新输入",
+        code: SENSITIVE_ACTION_ERROR_CODES.INVALID_CONFIRMATION_PASSWORD
+      });
     }
 
     const passwordMatched = await bcryptCompareAsync(password, user.passwordHash);
 
     if (!passwordMatched) {
-      throw new BadRequestException("当前密码不正确，请重新输入");
+      throw new BadRequestException({
+        message: "当前密码不正确，请重新输入",
+        code: SENSITIVE_ACTION_ERROR_CODES.INVALID_CONFIRMATION_PASSWORD
+      });
     }
 
     return { ok: true };
@@ -1188,7 +1214,10 @@ export class AuthService implements OnApplicationShutdown {
 
   private assertPasswordByteLength(password: string) {
     if (typeof password === "string" && Buffer.byteLength(password, "utf8") > 72) {
-      throw new BadRequestException("密码不能超过72个英文字符或24个汉字");
+      throw new BadRequestException({
+        message: "密码不能超过72个英文字符或24个汉字",
+        code: SENSITIVE_ACTION_ERROR_CODES.PASSWORD_CONFIRMATION_TOO_LONG
+      });
     }
   }
 
@@ -1215,14 +1244,38 @@ export class AuthService implements OnApplicationShutdown {
   private async takePasswordConfirmationRateLimit(userId: string): Promise<void> {
     const limiter = this.resolvePasswordConfirmationRateLimiter();
     if (!limiter) return;
-    await limiter.take([
-      {
-        scope: "password-confirm-user",
-        value: userId,
-        seconds: 900,
-        max: 20
+    try {
+      await limiter.take([
+        {
+          scope: "password-confirm-user",
+          value: userId,
+          seconds: 900,
+          max: 20
+        }
+      ]);
+    } catch (error) {
+      if (error instanceof HttpException && error.getStatus() === 429) {
+        const response = error.getResponse();
+        const message =
+          typeof response === "string"
+            ? response
+            : typeof response === "object" &&
+                response !== null &&
+                "message" in response &&
+                typeof (response as { message?: unknown }).message === "string"
+              ? (response as { message: string }).message
+              : error.message;
+        throw new HttpException(
+          {
+            statusCode: 429,
+            message,
+            code: SENSITIVE_ACTION_ERROR_CODES.PASSWORD_CONFIRMATION_RATE_LIMITED
+          },
+          429
+        );
       }
-    ]);
+      throw error;
+    }
   }
 
   private async enforcePasswordConfirmationGuard(userId: string, password: string): Promise<void> {

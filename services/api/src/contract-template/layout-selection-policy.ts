@@ -1,4 +1,5 @@
 import { BadRequestException } from "@nestjs/common";
+import { ASYNC_DOCUMENT_JOB_SUCCESS_DB_VALUES } from "@jiangkong/shared-domain";
 import type { Prisma } from "@prisma/client";
 import { createHash } from "node:crypto";
 import type { FileService } from "../file/file.service";
@@ -36,7 +37,7 @@ export async function readSelectableLayoutSource(
     // Absence is not a legacy marker. Require a prior successful immutable job
     // from the exact source and complete, hashed private DOCX/PDF file facts.
     const historical = await tx.contractGeneratedDocument.findFirst({
-      where: { layoutTemplateVersionId: layout.id, status: "success", docxFileId: { not: null }, pdfFileId: { not: null } },
+      where: { layoutTemplateVersionId: layout.id, status: { in: [...ASYNC_DOCUMENT_JOB_SUCCESS_DB_VALUES] }, docxFileId: { not: null }, pdfFileId: { not: null } },
       orderBy: { createdAt: "asc" }
     });
     const snapshot = historical?.inputSnapshot;

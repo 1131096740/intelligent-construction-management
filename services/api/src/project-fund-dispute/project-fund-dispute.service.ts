@@ -17,6 +17,7 @@ import {
   PROJECT_FUND_DISPUTE_SOURCE_TYPE,
   ROLE_LABELS,
   canPerform,
+  canTransitionProjectFundDisputeStatus,
   resolveEffectiveRoleKeys,
   type BusinessAction,
   type ProjectFundDisputeTransitionAction,
@@ -32,6 +33,7 @@ import { isPostgresSerializationFailure } from "../project/project-operating-con
 import {
   assertProjectFundDisputeDraft,
   assertProjectFundDisputeTransition,
+  assertProjectFundDisputeWorkflowAction,
   buildProjectFundDisputeIdentity,
   buildProjectFundDisputeFingerprint,
   sha256Jcs,
@@ -375,7 +377,7 @@ export class ProjectFundDisputeService {
         ? await this.requireCompatibleDispute(tx, draft.disputeId, draft, identity)
         : await this.createDispute(tx, draft, identity, context, actor.userId);
       const entry = draft.entryId
-        ? await this.updateDraft(tx, dispute.id, draft, fingerprint, actor.userId)
+        ? await this.updateDraft(tx, dispute.id, draft, fingerprint, actor.userId, roles)
         : await this.createEntry(tx, dispute.id, draft, fingerprint, actor.userId);
       const result = this.publicEntry({ ...entry, replacements: [] });
       await this.audit.record(tx, {
@@ -676,12 +678,15 @@ export class ProjectFundDisputeService {
         }
         return this.commandReceiptResult(priorReceipt.resultSnapshot);
       }
-      if (entry.status !== "submitted") {
-        if (entry.status === "attested" || entry.status === "confirmed") {
-          throw new ConflictException("该争议资金分录已进入复核或确认状态，不可撤回");
-        }
-        throw new ConflictException("当前状态不可撤回，请刷新后核对");
-      }
+      const targetStatus = assertProjectFundDisputeWorkflowAction({
+        action: "withdraw",
+        status: entry.status,
+        preparedByUserId: entry.preparedByUserId,
+        submittedByUserId: entry.submittedByUserId,
+        attestedByUserId: entry.attestedByUserId,
+        actorUserId: actor.userId,
+        actorRoles: roles
+      });
       if (validated.expectedRevision !== undefined && entry.draftRevision !== validated.expectedRevision) {
         throw new ConflictException("争议资金草稿修订已变化，请刷新后重试");
       }
@@ -693,7 +698,7 @@ export class ProjectFundDisputeService {
       const updated = await tx.projectFundDisputeEntry.update({
         where: { id: entry.id },
         data: {
-          status: "draft",
+          status: targetStatus,
           submittedByUserId: null,
           submittedAt: null
         },
@@ -711,7 +716,7 @@ export class ProjectFundDisputeService {
           revision: entry.draftRevision,
           fingerprint: entry.fingerprint,
           previousStatus: entry.status,
-          nextStatus: "draft",
+          nextStatus: targetStatus,
           reason: validated.reason ?? null,
           amountCents: entry.amountCents.toString(),
           occurredAt: entry.occurredAt.toISOString().slice(0, 10),
@@ -777,9 +782,15 @@ export class ProjectFundDisputeService {
         }
         return this.commandReceiptResult(priorReceipt.resultSnapshot);
       }
-      if (entry.status !== "draft" && entry.status !== "returned") {
-        throw new ConflictException("仅草稿或已退回状态的争议资金分录可以放弃");
-      }
+      const targetStatus = assertProjectFundDisputeWorkflowAction({
+        action: "abandon",
+        status: entry.status,
+        preparedByUserId: entry.preparedByUserId,
+        submittedByUserId: entry.submittedByUserId,
+        attestedByUserId: entry.attestedByUserId,
+        actorUserId: actor.userId,
+        actorRoles: roles
+      });
       if (validated.expectedRevision !== undefined && entry.draftRevision !== validated.expectedRevision) {
         throw new ConflictException("争议资金草稿修订已变化，请刷新后重试");
       }
@@ -789,7 +800,7 @@ export class ProjectFundDisputeService {
       const updated = await tx.projectFundDisputeEntry.update({
         where: { id: entry.id },
         data: {
-          status: "abandoned",
+          status: targetStatus,
           attestedByUserId: null,
           attestedAt: null,
           confirmedByUserId: null,
@@ -809,7 +820,7 @@ export class ProjectFundDisputeService {
           revision: entry.draftRevision,
           fingerprint: entry.fingerprint,
           previousStatus: entry.status,
-          nextStatus: "abandoned",
+          nextStatus: targetStatus,
           reason: validated.reason ?? null,
           amountCents: entry.amountCents.toString(),
           occurredAt: entry.occurredAt.toISOString().slice(0, 10),
@@ -901,7 +912,7 @@ export class ProjectFundDisputeService {
     if (
       !editableEntry ||
       editableEntry.disputeId !== disputeId ||
-      !new Set(["draft", "returned"]).has(editableEntry.status) ||
+      !canTransitionProjectFundDisputeStatus("edit", editableEntry.status) ||
       entryCount !== 1
     ) {
       throw new ConflictException("争议资金事项说明已冻结，不能由后续或非草稿分录改写");
@@ -971,16 +982,20 @@ export class ProjectFundDisputeService {
     disputeId: string,
     draft: ValidatedProjectFundDisputeDraft,
     fingerprint: string,
-    actorUserId: string
+    actorUserId: string,
+    actorRoles: readonly RoleKey[]
   ) {
     const entry = await tx.projectFundDisputeEntry.findUnique({ where: { id: draft.entryId } });
     if (!entry || entry.disputeId !== disputeId) throw new NotFoundException("争议资金草稿不存在");
-    if (!new Set(["draft", "returned"]).has(entry.status)) {
-      throw new ConflictException("已提交或已确认的争议资金分录不能覆盖修改");
-    }
-    if (entry.preparedByUserId !== actorUserId) {
-      throw new ForbiddenException("争议资金草稿只能由原准备人继续修改");
-    }
+    const targetStatus = assertProjectFundDisputeWorkflowAction({
+      action: "edit",
+      status: entry.status,
+      preparedByUserId: entry.preparedByUserId,
+      submittedByUserId: entry.submittedByUserId,
+      attestedByUserId: entry.attestedByUserId,
+      actorUserId,
+      actorRoles
+    });
     if (
       entry.entryKind !== draft.entryKind ||
       entry.adjustsEntryId !== (draft.adjustsEntryId ?? null)
@@ -1001,7 +1016,7 @@ export class ProjectFundDisputeService {
         evidenceLevel: draft.evidenceLevel,
         evidenceFileId: draft.evidenceFileId,
         evidenceSha256: draft.evidenceSha256,
-        status: "draft",
+        status: targetStatus,
         fingerprint,
         payloadSnapshot: this.draftReplacementSnapshot(draft),
         submittedByUserId: null,
@@ -1716,10 +1731,11 @@ export class ProjectFundDisputeService {
         !nonPristineEntryIds?.has(entry.id)
       : undefined;
     const canWithdraw = actorUserId
-      ? entry.status === "submitted" && entry.preparedByUserId === actorUserId
+      ? canTransitionProjectFundDisputeStatus("withdraw", entry.status) &&
+        entry.preparedByUserId === actorUserId
       : undefined;
     const canAbandon = actorUserId
-      ? (entry.status === "draft" || entry.status === "returned") &&
+      ? canTransitionProjectFundDisputeStatus("abandon", entry.status) &&
         entry.preparedByUserId === actorUserId
       : undefined;
     return {

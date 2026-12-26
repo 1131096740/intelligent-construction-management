@@ -763,4 +763,54 @@ describe("NecessaryExpenseReserveService public business seam", () => {
       idempotencyKey: "11111111-1111-4111-8111-111111111111"
     }, { userId: "finance-staff-1" })).rejects.toThrow("自营总包项目无外部施工企业");
   });
+
+  it("enforces authoritative shared-domain workflow guards for edit, withdraw, and abandon (#920)", async () => {
+    const { assertNecessaryExpenseReserveWorkflowAction } = await import("./necessary-expense-reserve.domain");
+
+    expect(
+      assertNecessaryExpenseReserveWorkflowAction({
+        action: "withdraw",
+        status: "submitted",
+        preparedByUserId: "u-prep",
+        actorUserId: "u-prep",
+        actorRoles: ["finance_accountant"]
+      })
+    ).toBe("draft");
+    expect(() =>
+      assertNecessaryExpenseReserveWorkflowAction({
+        action: "withdraw",
+        status: "attested",
+        preparedByUserId: "u-prep",
+        actorUserId: "u-prep",
+        actorRoles: ["finance_accountant"]
+      })
+    ).toThrow("该必要准备分录已进入复核或确认状态，不可撤回");
+    expect(() =>
+      assertNecessaryExpenseReserveWorkflowAction({
+        action: "abandon",
+        status: "submitted",
+        preparedByUserId: "u-prep",
+        actorUserId: "u-prep",
+        actorRoles: ["finance_accountant"]
+      })
+    ).toThrow("仅草稿或已退回状态的必要准备分录可以放弃");
+    expect(() =>
+      assertNecessaryExpenseReserveWorkflowAction({
+        action: "edit",
+        status: "draft",
+        preparedByUserId: "u-prep",
+        actorUserId: "u-other",
+        actorRoles: ["finance_accountant"]
+      })
+    ).toThrow("必要准备草稿只能由原准备人继续修改");
+    expect(() =>
+      assertNecessaryExpenseReserveWorkflowAction({
+        action: "abandon",
+        status: "draft",
+        preparedByUserId: "u-prep",
+        actorUserId: "u-prep",
+        actorRoles: ["project_manager"]
+      })
+    ).toThrow("当前岗位不能执行该必要准备动作");
+  });
 });

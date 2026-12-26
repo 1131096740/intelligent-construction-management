@@ -82,7 +82,7 @@ describe("task10 frozen table-layout version through public worker result", () =
       const after = await fetch(`${draft.base}/workbench`, { headers: draft.headers });
       expect(after.status).toBe(200);
       expect((await after.json()).version.latestDraftPreviewDocumentId).toBe(old.id);
-      expect(documents.find((item: { id: string }) => item.id === old.id)).toMatchObject({ status: "success", docxFileId: previousFiles[0], pdfFileId: previousFiles[1], inputSnapshot: oldSnapshot });
+      expect(documents.find((item: { id: string }) => item.id === old.id)).toMatchObject({ status: "succeeded", docxFileId: previousFiles[0], pdfFileId: previousFiles[1], inputSnapshot: oldSnapshot });
     } finally {
       if (originalManifest === undefined) delete process.env.CONTRACT_DOCX4J_RUNTIME_MANIFEST;
       else process.env.CONTRACT_DOCX4J_RUNTIME_MANIFEST = originalManifest;

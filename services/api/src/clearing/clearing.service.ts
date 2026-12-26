@@ -16,7 +16,11 @@ import {
   type ClearingEventVersion
 } from "@prisma/client";
 import {
+  CLEARING_EVENT_TRANSITIONS,
   canPerform,
+  canRunClearingEventAction,
+  canTransitionClearingEventStatus,
+  evaluateClearingEventTransition,
   isClearingCategory,
   isClearingEventKind,
   type BusinessAction,
@@ -274,9 +278,14 @@ export class ClearingService {
                 handlerName: userNameById.get(event.createdByUserId) ?? null,
                 businessReason: extractEventReason(event.versions),
                 canWithdraw:
-                  event.workflowStatus === "submitted" &&
-                  event.versions?.[0]?.workflowStatus === "submitted" &&
-                  event.versions?.[0]?.createdByUserId === actorUserId,
+                  canRunClearingEventAction({
+                    action: "withdraw",
+                    workflowStatus: event.workflowStatus,
+                    actorUserId,
+                    ownerUserId: event.versions?.[0]?.createdByUserId,
+                    hasRoleCapability: true
+                  }) &&
+                  canTransitionClearingEventStatus("withdraw", event.versions?.[0]?.workflowStatus ?? ""),
                 canDeleteDraft:
                   event.workflowStatus === "draft" &&
                   event.currentVersionNo === 1 &&
@@ -372,10 +381,15 @@ export class ClearingService {
                 const latest = event.versions?.find((v) => v.versionNo === event.currentVersionNo)
                   ?? event.versions?.[event.versions.length - 1];
                 return Boolean(
-                  event.workflowStatus === "submitted" &&
-                  latest?.workflowStatus === "submitted" &&
-                  latest.createdByUserId === actorUserId &&
-                  !latest.confirmation
+                  canRunClearingEventAction({
+                    action: "withdraw",
+                    workflowStatus: event.workflowStatus,
+                    actorUserId,
+                    ownerUserId: latest?.createdByUserId,
+                    hasRoleCapability: true
+                  }) &&
+                  canTransitionClearingEventStatus("withdraw", latest?.workflowStatus ?? "") &&
+                  !latest?.confirmation
                 );
               })(),
               canDeleteDraft:
@@ -819,7 +833,12 @@ export class ClearingService {
       if (replay) return replay;
       const event = await this.lockEvent(tx, eventId);
       assertRevision(event.revision, input.expectedRevision);
-      if (event.workflowStatus !== "draft") {
+      const submitTransition = evaluateClearingEventTransition({
+        action: "submit",
+        workflowStatus: event.workflowStatus,
+        hasRoleCapability: true
+      });
+      if (!submitTransition.ok) {
         throw new ConflictException("只有草稿事件可以提交；已退回事件必须先显式重开");
       }
       await this.revalidateIdentity(
@@ -908,11 +927,18 @@ export class ClearingService {
       if (replay) return replay;
       const event = await this.lockEvent(tx, eventId);
       assertRevision(event.revision, input.expectedRevision);
-      if (event.workflowStatus !== "submitted") {
+      if (!canTransitionClearingEventStatus("attest", event.workflowStatus)) {
         throw new ConflictException("只有已提交的 B 级证据可以实名核验");
       }
       const version = await this.currentVersion(tx, event);
-      if (version.workflowStatus !== "submitted" || version.evidenceLevel !== "B") {
+      const preAttestTransition = evaluateClearingEventTransition({
+        action: "attest",
+        workflowStatus: version.workflowStatus,
+        evidenceLevel: version.evidenceLevel,
+        hasAttestation: false,
+        hasRoleCapability: true
+      });
+      if (!preAttestTransition.ok) {
         throw new BadRequestException("只有当前 B 级已提交版本可以实名核验");
       }
       if (reconciliationIntentFrom(version.payloadSnapshot)) {
@@ -939,7 +965,16 @@ export class ClearingService {
       const existing = await tx.clearingEvidenceAttestation.findUnique({
         where: { eventVersionId: version.id }
       });
-      if (existing) throw new ConflictException("当前 B 级版本已经完成实名核验");
+      const attestTransition = evaluateClearingEventTransition({
+        action: "attest",
+        workflowStatus: event.workflowStatus,
+        evidenceLevel: version.evidenceLevel,
+        hasAttestation: Boolean(existing),
+        hasRoleCapability: true
+      });
+      if (!attestTransition.ok) {
+        throw new ConflictException("当前 B 级版本已经完成实名核验");
+      }
       await tx.clearingEvidenceAttestation.create({
         data: {
           eventVersionId: version.id,
@@ -989,7 +1024,12 @@ export class ClearingService {
       if (replay) return replay;
       const event = await this.lockEvent(tx, eventId);
       assertRevision(event.revision, input.expectedRevision);
-      if (event.workflowStatus !== "draft") {
+      const reviseTransition = evaluateClearingEventTransition({
+        action: "edit",
+        workflowStatus: event.workflowStatus,
+        hasRoleCapability: true
+      });
+      if (!reviseTransition.ok) {
         throw new ConflictException("只有草稿事件可以修订；已退回事件必须先显式重开");
       }
       if (event.kind !== input.kind) throw new BadRequestException("清分事件类型冻结后不能修改");
@@ -1109,9 +1149,13 @@ export class ClearingService {
         throw new ConflictException("清算技术反向动作与冻结事件类型已漂移");
       }
       assertRevision(event.revision, input.expectedRevision);
-      if (event.workflowStatus !== "submitted") throw new ConflictException("只有已提交事件可以确认");
+      if (!canTransitionClearingEventStatus("confirm", event.workflowStatus)) {
+        throw new ConflictException("只有已提交事件可以确认");
+      }
       const version = await this.currentVersion(tx, event);
-      if (version.workflowStatus !== "submitted") throw new ConflictException("当前事件版本不是已提交版本");
+      if (!canTransitionClearingEventStatus("confirm", version.workflowStatus)) {
+        throw new ConflictException("当前事件版本不是已提交版本");
+      }
       const reconciliationIntent = reconciliationIntentFrom(version.payloadSnapshot);
       assertRequiredReconciliationIntent(event.kind, reconciliationIntent);
       if (reconciliationIntent) {
@@ -1130,11 +1174,23 @@ export class ClearingService {
         attestation = await tx.clearingEvidenceAttestation.findUnique({
           where: { eventVersionId: version.id }
         });
-        if (!attestation) {
+      }
+      const confirmTransition = evaluateClearingEventTransition({
+        action: "confirm",
+        workflowStatus: event.workflowStatus,
+        evidenceLevel: version.evidenceLevel,
+        hasAttestation: Boolean(attestation),
+        hasRoleCapability: true
+      });
+      if (!confirmTransition.ok) {
+        if (confirmTransition.reason === "attestation_required") {
           throw new BadRequestException(
             "B级证据缺少独立实名复核声明，不允许直接确认"
           );
         }
+        throw new ConflictException("只有已提交事件可以确认");
+      }
+      if (attestation) {
         if (
           reconciliationIntent &&
           input.attestationId &&
@@ -1332,11 +1388,11 @@ export class ClearingService {
       if (input?.expectedRevision !== undefined) {
         assertRevision(event.revision, input.expectedRevision);
       }
-      if (event.workflowStatus !== "submitted") {
+      if (!canTransitionClearingEventStatus("withdraw", event.workflowStatus)) {
         throw new ConflictException("只有已提交待确认状态的清算事件可以撤回；已确认或草稿事件不可撤回");
       }
       const current = await this.currentVersion(tx, event);
-      if (current.workflowStatus !== "submitted") {
+      if (!canTransitionClearingEventStatus("withdraw", current.workflowStatus)) {
         throw new ConflictException("当前清算事件版本不是已提交状态，不可撤回");
       }
       if (typeof (tx as unknown as { clearingConfirmation?: { findUnique?: unknown } }).clearingConfirmation?.findUnique === "function") {
@@ -1348,8 +1404,18 @@ export class ClearingService {
           throw new ConflictException("该清算事件已确认生效，不可撤回");
         }
       }
-      if (current.createdByUserId !== identity.actualUserId) {
-        throw new ForbiddenException("仅原提交发起人本人可撤回该清算事件");
+      const withdrawTransition = evaluateClearingEventTransition({
+        action: "withdraw",
+        workflowStatus: current.workflowStatus,
+        actorUserId: identity.actualUserId,
+        ownerUserId: current.createdByUserId,
+        hasRoleCapability: true
+      });
+      if (!withdrawTransition.ok) {
+        if (withdrawTransition.reason === "owner_required") {
+          throw new ForbiddenException("仅原提交发起人本人可撤回该清算事件");
+        }
+        throw new ConflictException("当前清算事件版本不是已提交状态，不可撤回");
       }
       await this.revalidateIdentity(identity, "clearing.submit", "clearing_event", eventId);
       const nextVersionNo = event.currentVersionNo + 1;
@@ -1450,19 +1516,27 @@ export class ClearingService {
       if (replay) return replay;
       const event = await this.lockEvent(tx, eventId);
       assertRevision(event.revision, input.expectedRevision);
-      if (targetStatus === "returned" && event.workflowStatus !== "submitted") {
-        throw new ConflictException("只有已提交事件可以退回");
+      const workflowAction = targetStatus === "returned" ? "return" : "reopen";
+      const workflowTransition = evaluateClearingEventTransition({
+        action: workflowAction,
+        workflowStatus: event.workflowStatus,
+        hasRoleCapability: true
+      });
+      if (!workflowTransition.ok) {
+        throw new ConflictException(
+          workflowAction === "return"
+            ? "只有已提交事件可以退回"
+            : "只有已退回事件可以重开"
+        );
       }
-      if (targetStatus === "draft" && event.workflowStatus !== "returned") {
-        throw new ConflictException("只有已退回事件可以重开");
-      }
+      const nextStatus = CLEARING_EVENT_TRANSITIONS[workflowAction].nextStatus;
       await this.revalidateIdentity(identity, action, "clearing_event", eventId);
       const updated = await tx.clearingEvent.update({
         where: { id: event.id },
-        data: { workflowStatus: targetStatus, revision: { increment: 1 } }
+        data: { workflowStatus: nextStatus, revision: { increment: 1 } }
       });
       await tx.clearingCase.update({ where: { id: event.clearingCaseId }, data: { revision: { increment: 1 } } });
-      const result = { id: event.id, revision: updated.revision, workflowStatus: targetStatus };
+      const result = { id: event.id, revision: updated.revision, workflowStatus: nextStatus };
       await this.receipt(tx, input, auditAction, event.id, fingerprint, identity, result);
       await this.audit.record(tx, {
         actorUserId,

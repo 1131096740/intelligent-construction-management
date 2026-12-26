@@ -1,4 +1,11 @@
-import type { DetailActionReadModel, EvidenceFileReadModel } from "@jiangkong/shared-domain";
+import {
+  isSettlementInApprovalStatus,
+  type DetailActionReadModel,
+  type EvidenceFileReadModel,
+  type SettlementDetailReadModel,
+  type SettlementPaymentEligibilityReadModel,
+  type SettlementSignatureGenerationStateReadModel
+} from "@jiangkong/shared-domain";
 import type { PrimaryTableCol } from "tdesign-vue-next";
 import { formatLedgerStatusToken } from "../../lib/ledger-plain-text";
 import { parseDisplayAmountToCents } from "../../lib/ledger-totals";
@@ -12,15 +19,24 @@ export const SETTLEMENT_NON_PAYABLE_NEGATIVE_MESSAGE =
 export const SETTLEMENT_NON_PAYABLE_ZERO_MESSAGE =
   "当前本期可付金额为 ¥0.00，无正向可付余额，无需发起付款申请";
 
-const DRAFT_EXCEL_AVAILABLE_SETTLEMENT_STATUSES = new Set([
-  "审批中",
-  "审批退回"
-]);
+export interface SettlementDraftExcelEligibilityInput {
+  status?: string | null;
+  draftExcelAvailable?: boolean | null;
+}
 
 /** 与后端 exportDraftExcel 允许状态（approval_pending / in_approval / approval_rejected）保持一致。 */
-export function isSettlementDraftExcelAvailable(statusLabel: string | null | undefined): boolean {
-  const normalized = typeof statusLabel === "string" ? statusLabel.trim() : "";
-  return DRAFT_EXCEL_AVAILABLE_SETTLEMENT_STATUSES.has(normalized);
+export function isSettlementDraftExcelAvailable(
+  statusOrOptions: SettlementDraftExcelEligibilityInput | string | null | undefined
+): boolean {
+  if (statusOrOptions && typeof statusOrOptions === "object") {
+    if (typeof statusOrOptions.draftExcelAvailable === "boolean") {
+      return statusOrOptions.draftExcelAvailable;
+    }
+    return isSettlementDraftExcelAvailable(statusOrOptions.status);
+  }
+  const normalized = typeof statusOrOptions === "string" ? statusOrOptions.trim() : "";
+  if (!normalized) return false;
+  return isSettlementInApprovalStatus(normalized) || normalized === "approval_rejected";
 }
 
 /** 识别负数/追回款或零应付结算（无正向可付金额，不属于“已全额申请”）。 */
@@ -57,8 +73,36 @@ export function isSettlementRemainingRequestableExhausted(
 
 /** 返回不可继续发起付款申请时的准确中文提示，避免负数/零应付或无质保金场景误报质保金文案。 */
 export function settlementNoPayableMessage(
-  items: readonly { label: string; value: string }[]
+  items: readonly { label: string; value: string }[],
+  eligibility?: SettlementPaymentEligibilityReadModel | null
 ): string {
+  if (eligibility) {
+    if (
+      eligibility.blockCode === "non_payable_negative" ||
+      eligibility.payableState === "non_payable_negative"
+    ) {
+      return SETTLEMENT_NON_PAYABLE_NEGATIVE_MESSAGE;
+    }
+    if (
+      eligibility.blockCode === "non_payable_zero" ||
+      eligibility.blockCode === "non_payable_zero_retention_withheld" ||
+      eligibility.payableState === "non_payable_zero"
+    ) {
+      return SETTLEMENT_NON_PAYABLE_ZERO_MESSAGE;
+    }
+    if (
+      eligibility.blockCode === "remaining_exhausted_retention_pending" ||
+      (eligibility.payableState === "exhausted" && eligibility.hasRetentionWithheld)
+    ) {
+      return SETTLEMENT_REMAINING_EXHAUSTED_MESSAGE;
+    }
+    if (
+      eligibility.blockCode === "remaining_exhausted" ||
+      eligibility.payableState === "exhausted"
+    ) {
+      return SETTLEMENT_REMAINING_EXHAUSTED_NO_RETENTION_MESSAGE;
+    }
+  }
   const nonPayable = isSettlementNonPayable(items);
   if (nonPayable === "negative") return SETTLEMENT_NON_PAYABLE_NEGATIVE_MESSAGE;
   if (nonPayable === "zero") return SETTLEMENT_NON_PAYABLE_ZERO_MESSAGE;
@@ -153,7 +197,12 @@ export const settlementSignatureEvidenceKinds = [
 ] as const;
 
 export type SettlementSignatureEvidenceKind = typeof settlementSignatureEvidenceKinds[number];
-export type SettlementSignatureGenerationState = "waiting" | "generating" | "failed" | "completed";
+export type SettlementSignatureGenerationState = SettlementSignatureGenerationStateReadModel;
+
+export interface SettlementSignatureGenerationStateOptions {
+  signatureGenerationState?: SettlementSignatureGenerationState | null;
+  status?: string | null;
+}
 
 export interface SettlementSignatureEvidenceSlot {
   kind: SettlementSignatureEvidenceKind;
@@ -167,6 +216,27 @@ export function isGovernedSettlementEvidence(files: readonly EvidenceFileReadMod
   return files.some((file) =>
     file.purposeKey === "counterparty_signed_original" ||
     file.purposeKey === "final_internal_signed_copy"
+  );
+}
+
+/** 仅依据结构化治理版本、生成中状态、治理证据或重试动作判断是否为受控内部签名流（绝不因默认 signatureGenerationState 误判旧版结算）。 */
+export function isGovernedSettlementSignatureFlow(
+  detail:
+    | Pick<
+        SettlementDetailReadModel,
+        "governanceVersion" | "status" | "archiveFiles" | "availableActions"
+      >
+    | null
+    | undefined
+): boolean {
+  if (!detail) return false;
+  return (
+    (typeof detail.governanceVersion === "number" && detail.governanceVersion >= 1) ||
+    detail.status === "pending_generation" ||
+    isGovernedSettlementEvidence(detail.archiveFiles ?? []) ||
+    detail.availableActions.some(
+      (action) => action.key === "retry_signed_document_generation"
+    )
   );
 }
 
@@ -194,17 +264,30 @@ export function buildSettlementSignatureEvidenceSlots(
 export function settlementSignatureGenerationState(
   files: readonly EvidenceFileReadModel[],
   actions: readonly DetailActionReadModel[],
-  statusLabel: string
+  context?: SettlementSignatureGenerationStateOptions | string | null
 ): SettlementSignatureGenerationState {
+  const structuredState =
+    typeof context === "object" && context !== null
+      ? context.signatureGenerationState
+      : undefined;
+  if (structuredState) return structuredState;
+  const status =
+    typeof context === "object" && context !== null
+      ? context.status
+      : typeof context === "string"
+        ? context
+        : undefined;
   const finalFile = files.find((file) => file.purposeKey === "final_internal_signed_copy");
   if (finalFile?.generationStatus === "completed" && finalFile.canDownload) return "completed";
   if (actions.some((action) => action.key === "retry_signed_document_generation")) return "failed";
-  if (finalFile?.generationStatus === "failed" || statusLabel.includes("生成失败")) return "failed";
+  if (finalFile?.generationStatus === "failed") return "failed";
   if (
+    status === "pending_generation" ||
     finalFile?.downloadability === "pending_generation" ||
-    ["pending", "generating"].includes(finalFile?.generationStatus ?? "") ||
-    statusLabel.includes("生成")
-  ) return "generating";
+    ["pending", "generating"].includes(finalFile?.generationStatus ?? "")
+  ) {
+    return "generating";
+  }
   return finalFile?.canDownload ? "completed" : "waiting";
 }
 

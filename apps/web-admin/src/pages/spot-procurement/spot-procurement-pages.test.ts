@@ -148,6 +148,7 @@ type ProcurementDetailPageBindings = {
   confirmAbnormalTerminationAction: () => Promise<unknown>;
   detail: MutableValue<unknown>;
   editForm: {
+    projectId: string;
     applicationDepartment: string;
     applicationName: string;
     requestedArrivalAt: string;
@@ -166,6 +167,11 @@ type ProcurementDetailPageBindings = {
       note: string;
     }>;
   };
+  editError: MutableValue<string>;
+  editVisible: MutableValue<boolean>;
+  handleEditProjectSelectChange: (rawNextProjectId: unknown) => void;
+  confirmEditProjectSwitch: () => Promise<unknown>;
+  discardEdit: () => void;
   openAbnormalTerminationConfirm: () => void;
   openAbnormalTerminationRequest: () => void;
   openEdit: (mode?: "draft" | "version") => Promise<unknown>;
@@ -1487,6 +1493,109 @@ describe("spot procurement web pages", () => {
     expect(detail).toContain('data-testid="spot-edit-project-switch-dialog"');
     expect(detail).toContain("canEditProjectInDraft");
     expect(detail).toContain("fetchSpotProcurementCreateProjectOptions");
+    expect(detail).toContain("createDebouncedRecoverySaver");
+    expect(detail).toContain(':error-code="confirmation.errorCode"');
     expect(detail).toMatch(/withdraw:\s*\{[\s\S]*?requireReason:\s*false[\s\S]*?requirePassword:\s*false/u);
+  });
+
+  it("awaits target project definitions BEFORE mutating editForm.projectId so failed/closed switches never trigger stray autosave", async () => {
+    vi.useFakeTimers();
+    spotPageRuntime.route.params.procurementId = "procurement-a";
+    spotPageRuntime.updateDraft.mockReset().mockResolvedValue({ draftRevision: 4 });
+    spotPageRuntime.fetchDefinitions.mockReset();
+
+    const editableDetail = {
+      procurement: {
+        id: "procurement-a",
+        code: "LCG-002",
+        status: "draft",
+        project: { id: "proj-1", code: "P1", name: "原项目" }
+      },
+      versions: [{ id: "version-a", status: "draft" }],
+      currentVersion: {
+        id: "version-a",
+        draftRevision: 3,
+        requestProtocolVersion: 2,
+        applicationDepartment: "工程部",
+        applicationName: "张三",
+        requestedArrivalAt: "2026-12-30T00:00:00.000Z",
+        estimatedTotalAmount: "500.00",
+        reason: "施工急用",
+        note: "备注"
+      },
+      lines: [
+        {
+          id: "line-1",
+          materialName: "膨胀螺栓",
+          specification: "M12",
+          unit: "套",
+          quantity: "10",
+          estimatedUnitPrice: "50.00",
+          estimatedAmount: "500.00",
+          note: ""
+        }
+      ],
+      attachments: [],
+      availableActions: [
+        { key: "edit_draft", label: "编辑草稿", enabled: true, disabledReason: null }
+      ]
+    };
+
+    const { bindings, scope } = setupPage<ProcurementDetailPageBindings>(
+      SpotProcurementDetailPage
+    );
+
+    try {
+      spotPageRuntime.fetchDetail.mockReset().mockResolvedValue(structuredClone(editableDetail));
+      bindings.detail.value = structuredClone(editableDetail);
+      bindings.spotProcurementCapability.value = structuredClone(editableDetail);
+
+      await bindings.openEdit("draft");
+      expect(bindings.editForm.projectId).toBe("proj-1");
+
+      // 1) Failed/unauthorized project switch: must keep original projectId and NOT fire 800ms autosave
+      const failingDefs = deferred<{ application: { version: number }; line: { version: number } }>();
+      spotPageRuntime.fetchDefinitions.mockReturnValueOnce(failingDefs.promise);
+      bindings.handleEditProjectSelectChange("proj-unauthorized");
+      const failedSwitch = bindings.confirmEditProjectSwitch();
+
+      // While awaiting definitions, projectId MUST NOT be mutated prematurely
+      expect(bindings.editForm.projectId).toBe("proj-1");
+
+      failingDefs.reject(new Error("当前账号暂无该项目或当前审批环节的处理权限。"));
+      await failedSwitch;
+      await nextTick();
+      vi.advanceTimersByTime(1_000);
+
+      expect(bindings.editForm.projectId).toBe("proj-1");
+      expect(bindings.editError.value).toContain("暂无该项目");
+      expect(spotPageRuntime.updateDraft).not.toHaveBeenCalled();
+
+      // 2) Successful project switch: updates projectId ONLY after definitions resolve
+      const okDefs = deferred<{ application: { version: number }; line: { version: number } }>();
+      spotPageRuntime.fetchDefinitions.mockReturnValueOnce(okDefs.promise);
+      bindings.handleEditProjectSelectChange("proj-2");
+      const okSwitch = bindings.confirmEditProjectSwitch();
+      expect(bindings.editForm.projectId).toBe("proj-1");
+
+      okDefs.resolve({ application: { version: 2 }, line: { version: 2 } });
+      await okSwitch;
+      await nextTick();
+      expect(bindings.editForm.projectId).toBe("proj-2");
+      expect(bindings.editError.value).toBe("");
+
+      // 3) Discarding edit modal while a project switch is in flight ignores stale resolution
+      const staleDefs = deferred<{ application: { version: number }; line: { version: number } }>();
+      spotPageRuntime.fetchDefinitions.mockReturnValueOnce(staleDefs.promise);
+      bindings.handleEditProjectSelectChange("proj-3");
+      const staleSwitch = bindings.confirmEditProjectSwitch();
+      bindings.discardEdit();
+      staleDefs.resolve({ application: { version: 3 }, line: { version: 3 } });
+      await staleSwitch;
+      expect(bindings.editForm.projectId).toBe("proj-2");
+    } finally {
+      scope.stop();
+      vi.useRealTimers();
+    }
   });
 });

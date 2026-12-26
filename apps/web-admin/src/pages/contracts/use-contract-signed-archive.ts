@@ -5,6 +5,14 @@ import {
   type ContractSealConfirmationV2Payload, type ContractSignedArchiveV2Payload
 } from "../../api/core-flow-read.api";
 import { PRIVATE_FILE_UPLOAD_MAX_BYTES } from "../../components/file-upload-policy.config";
+import {
+  readVersionedStorageEnvelope,
+  resolveBrowserStorage,
+  safeJsonParse,
+  safeStorageRead,
+  safeStorageRemove,
+  writeVersionedStorageEnvelope
+} from "../../lib/local-recovery-storage";
 
 export interface ContractSigningCompletion { actor: string; versionId: string; kind: "seal" | "seal_by_other" | "archive" }
 
@@ -92,19 +100,47 @@ export function useContractSignedArchive(input: {
     sealIntent.value = null; archiveIntent.value = null; files.value = []; message.value = ""; storageBlocked.value = false; archiveResettable.value = false; hydrating.value = true;
     try {
       if (!input.actor.value || !input.detail.value) return;
-      const sealRaw = localStorage.getItem(storageKey("seal")), archiveRaw = localStorage.getItem(storageKey("archive"));
-      if (sealRaw) {
-        const saved = JSON.parse(sealRaw) as SealIntent;
-        if (saved.schemaVersion !== 1 || saved.actor !== input.actor.value || saved.versionId !== input.detail.value.contractVersionId || !validCoordinates(saved.body) ||
-          Object.keys(saved.body).length !== 5 || saved.body.confirmed !== true) throw new Error();
-        sealIntent.value = saved; message.value = "盖章结果待核对，请查询本次办理结果";
+      const storage = resolveBrowserStorage("local");
+      if (!storage) throw new Error();
+      const expectedScope = { actor: input.actor.value, versionId: input.detail.value.contractVersionId };
+      const sealResult = readVersionedStorageEnvelope<SealIntent>(storage, storageKey("seal"), {
+        schemaVersion: 1,
+        expectedScope,
+        validate: (record) => {
+          const saved = record as unknown as SealIntent;
+          if (!validCoordinates(saved.body) || Object.keys(saved.body).length !== 5 || saved.body.confirmed !== true) {
+            return null;
+          }
+          return saved;
+        }
+      });
+      if (sealResult.status === "ok") {
+        sealIntent.value = sealResult.value;
+        message.value = "盖章结果待核对，请查询本次办理结果";
+      } else if (sealResult.status !== "missing") {
+        throw new Error();
       }
-      if (archiveRaw) {
-        if (archiveRaw.length > 32_768) throw new Error();
-        const saved = JSON.parse(archiveRaw) as ArchiveIntent;
-        if (saved.schemaVersion !== 1 || saved.actor !== input.actor.value || saved.versionId !== input.detail.value.contractVersionId || !validArchiveBody(saved.body) ||
-          !fingerprint.test(saved.requestSha256) || !Array.isArray(saved.files) || saved.files.length !== saved.body.fileIds.length || saved.files.some((file, index) => !object(file) || file.fileId !== saved.body.fileIds[index] || typeof file.name !== "string" || !file.name || file.name.length > 1024) ||
-          (saved.resettable !== undefined && typeof saved.resettable !== "boolean")) throw new Error();
+      const archiveResult = readVersionedStorageEnvelope<ArchiveIntent>(storage, storageKey("archive"), {
+        schemaVersion: 1,
+        maxBytes: 32_768,
+        expectedScope,
+        validate: (record) => {
+          const saved = record as unknown as ArchiveIntent;
+          if (
+            !validArchiveBody(saved.body) ||
+            !fingerprint.test(saved.requestSha256) ||
+            !Array.isArray(saved.files) ||
+            saved.files.length !== saved.body.fileIds.length ||
+            saved.files.some((file, index) => !object(file) || file.fileId !== saved.body.fileIds[index] || typeof file.name !== "string" || !file.name || file.name.length > 1024) ||
+            (saved.resettable !== undefined && typeof saved.resettable !== "boolean")
+          ) {
+            return null;
+          }
+          return saved;
+        }
+      });
+      if (archiveResult.status === "ok") {
+        const saved = archiveResult.value;
         const expected = await archiveRequestSha(saved);
         if (!current(started) || sequence !== hydrateSequence) return;
         if (saved.requestSha256 !== expected) throw new Error();
@@ -114,6 +150,8 @@ export function useContractSignedArchive(input: {
         message.value = saved.resettable === true
           ? "上次归档请求未通过校验，请核对后重新选择签章 PDF 或查询结果"
           : "归档结果待核对，请保留本次原请求并查询结果";
+      } else if (archiveResult.status !== "missing") {
+        throw new Error();
       }
     } catch { if (current(started) && sequence === hydrateSequence) { storageBlocked.value = true; message.value = "本机办理记录无法核对，已停止发起新操作"; } }
     finally { if (current(started) && sequence === hydrateSequence) hydrating.value = false; }
@@ -126,8 +164,11 @@ export function useContractSignedArchive(input: {
   const canContinueArchive = computed(() => !!archiveIntent.value && !sealIntent.value && !busy.value && !hydrating.value && !storageBlocked.value && !input.externalBusy.value && archiveEligible(context.value));
   const canClearArchiveIntent = computed(() => !!archiveIntent.value && archiveResettable.value && !busy.value && !hydrating.value && !storageBlocked.value && !input.externalBusy.value);
   function persist(kind: "seal" | "archive", value: SealIntent | ArchiveIntent) {
-    if (localStorage.getItem(storageKey(kind))) { storageBlocked.value = true; throw new Error(); }
-    localStorage.setItem(storageKey(kind), JSON.stringify(value));
+    const storage = resolveBrowserStorage("local");
+    const key = storageKey(kind);
+    const existing = safeStorageRead(storage, key);
+    if (!existing.ok || existing.value) { storageBlocked.value = true; throw new Error(); }
+    if (!writeVersionedStorageEnvelope(storage, key, value)) { storageBlocked.value = true; throw new Error(); }
   }
   function syncSavedArchiveResettable(intent: ArchiveIntent, resettable: boolean) {
     const nextIntent: ArchiveIntent = resettable
@@ -140,26 +181,34 @@ export function useContractSignedArchive(input: {
         requestSha256: intent.requestSha256,
         files: intent.files
       };
-    const raw = localStorage.getItem(storageKey("archive"));
-    if (raw) {
-      const saved = JSON.parse(raw) as ArchiveIntent;
+    const storage = resolveBrowserStorage("local");
+    const key = storageKey("archive");
+    const read = safeStorageRead(storage, key);
+    if (!read.ok) { storageBlocked.value = true; throw new Error(); }
+    if (read.value) {
+      const parsed = safeJsonParse<ArchiveIntent>(read.value);
+      if (!parsed.ok) { storageBlocked.value = true; throw new Error(); }
+      const saved = parsed.value;
       const matches = "requestSha256" in saved && saved.requestSha256 === intent.requestSha256 &&
         "idempotencyKey" in saved.body && saved.body.idempotencyKey === intent.body.idempotencyKey;
-      if (!matches) { storageBlocked.value = true; throw new Error(); }
-      localStorage.setItem(storageKey("archive"), JSON.stringify(nextIntent));
+      if (!matches || !writeVersionedStorageEnvelope(storage, key, nextIntent)) { storageBlocked.value = true; throw new Error(); }
     }
     archiveIntent.value = nextIntent;
     archiveResettable.value = resettable;
   }
   function removeSaved(kind: "seal" | "archive", intent: SealIntent | ArchiveIntent) {
-    const raw = localStorage.getItem(storageKey(kind));
-    if (!raw) return;
-    const saved = JSON.parse(raw) as SealIntent | ArchiveIntent;
+    const storage = resolveBrowserStorage("local");
+    const key = storageKey(kind);
+    const read = safeStorageRead(storage, key);
+    if (!read.ok) { storageBlocked.value = true; throw new Error(); }
+    if (!read.value) return;
+    const parsed = safeJsonParse<SealIntent | ArchiveIntent>(read.value);
+    if (!parsed.ok) { storageBlocked.value = true; throw new Error(); }
+    const saved = parsed.value;
     const matches = kind === "archive" ? "requestSha256" in saved && "requestSha256" in intent && saved.requestSha256 === intent.requestSha256 &&
       "idempotencyKey" in saved.body && "idempotencyKey" in intent.body && saved.body.idempotencyKey === intent.body.idempotencyKey :
       saved.actor === intent.actor && saved.versionId === intent.versionId && JSON.stringify(saved.body) === JSON.stringify(intent.body);
-    if (!matches) { storageBlocked.value = true; throw new Error(); }
-    localStorage.removeItem(storageKey(kind));
+    if (!matches || !safeStorageRemove(storage, key)) { storageBlocked.value = true; throw new Error(); }
   }
   async function readSeal(intent: SealIntent, started: OperationScope) {
     const fresh = await fetchContractDetail(input.routeContractId.value, { versionId: intent.versionId });

@@ -852,6 +852,7 @@
       :confirm-theme="sensitiveAction.confirmTheme"
       :loading="archiveActionBusy === 'withdrawApproval'"
       :error="sensitiveAction.error"
+      :error-code="sensitiveAction.errorCode"
       @confirm="confirmContractWithdrawal"
     />
 
@@ -865,6 +866,7 @@
       :require-password="sensitiveAction.requirePassword"
       :loading="Boolean(archiveActionBusy)"
       :error="sensitiveAction.error"
+      :error-code="sensitiveAction.errorCode"
       @confirm="confirmContractArchiveAction"
     />
 
@@ -877,6 +879,7 @@
       :confirm-theme="sensitiveAction.confirmTheme"
       :loading="Boolean(archiveActionBusy)"
       :error="sensitiveAction.error"
+      :error-code="sensitiveAction.errorCode"
       @confirm="confirmFinalContractUpload"
     />
 
@@ -891,6 +894,7 @@
       :reason-label="sensitiveAction.reasonLabel"
       :loading="Boolean(archiveActionBusy)"
       :error="sensitiveAction.error"
+      :error-code="sensitiveAction.errorCode"
       @confirm="confirmFinalContractReturn"
     />
 
@@ -903,6 +907,7 @@
       :confirm-theme="sensitiveAction.confirmTheme"
       :loading="Boolean(archiveActionBusy)"
       :error="sensitiveAction.error"
+      :error-code="sensitiveAction.errorCode"
       @confirm="confirmFinalContractConfirmation"
     />
 
@@ -915,6 +920,7 @@
       :confirm-theme="sensitiveAction.confirmTheme"
       :loading="Boolean(archiveActionBusy)"
       :error="sensitiveAction.error"
+      :error-code="sensitiveAction.errorCode"
       @confirm="confirmContractTransfer"
     />
 
@@ -927,6 +933,7 @@
       :confirm-theme="sensitiveAction.confirmTheme"
       :loading="Boolean(archiveActionBusy)"
       :error="sensitiveAction.error"
+      :error-code="sensitiveAction.errorCode"
       @confirm="confirmContractDelegate"
     />
 
@@ -1000,7 +1007,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowR
 import { useRoute, useRouter } from "vue-router";
 import { downloadContractArchiveBundle, getArchiveBundleCapability } from "../../api/archive-bundle.api";
 import { fetchSimpleContractFile, type ContractDetailResponse } from "../../api/contract-detail.api";
-import { formatUnknownApiError } from "../../api/error-message";
+import { extractApiErrorCode, formatUnknownApiError } from "../../api/error-message";
 import { buildRecordPageTitle, usePageTitle } from "../../lib/use-page-title";
 import { useUnsavedChangesGuard } from "../../lib/use-unsaved-changes-guard";
 import { fetchContractCounterpartyScan, fetchContractRichBodyPdfBlob } from "../../api/contract-workbench.api";
@@ -1308,6 +1315,7 @@ interface SensitiveActionState {
   targetContractVersionId: string;
   targetFormalFileId: string;
   error: string;
+  errorCode: string | null;
 }
 
 interface SigningMaterialChangeSubmissionContext
@@ -1679,7 +1687,8 @@ const sensitiveAction = reactive<SensitiveActionState>({
   targetRouteContractId: "",
   targetContractVersionId: "",
   targetFormalFileId: "",
-  error: ""
+  error: "",
+  errorCode: null
 });
 const contractArchiveForm = reactive({
   archiveFileId: "",
@@ -2601,6 +2610,7 @@ function clearContractActionTransientState() {
   sensitiveAction.visible = false;
   sensitiveAction.kind = null;
   sensitiveAction.error = "";
+  sensitiveAction.errorCode = null;
   contractFileDownloadCapabilityRequestId += 1;
   contractFileDownloadAction.value = null;
   contractFileDownloadTargetId.value = "";
@@ -2673,7 +2683,8 @@ function openSensitiveAction(
     targetRouteContractId: routeContractId(),
     targetContractVersionId: config.targetContractVersionId ?? currentContractVersionId(),
     targetFormalFileId: config.targetFormalFileId ?? "",
-    error: ""
+    error: "",
+    errorCode: null
   });
 }
 
@@ -3120,6 +3131,7 @@ function beginContractLifecycleAction(key: string) {
   archiveActionBusy.value = key;
   archiveActionMessage.value = "";
   sensitiveAction.error = "";
+  sensitiveAction.errorCode = null;
 }
 
 async function completeContractLifecycleAction() {
@@ -3134,6 +3146,7 @@ function failContractLifecycleAction(error: unknown) {
   const reason = formatUnknownApiError(error, "未知错误");
   archiveActionMessage.value = `操作未完成：${reason}。已保留当前输入，请核对后重试。`;
   sensitiveAction.error = archiveActionMessage.value;
+  sensitiveAction.errorCode = extractApiErrorCode(error);
   return false;
 }
 
@@ -3151,6 +3164,7 @@ function finishSensitiveContractAction(succeeded: boolean) {
   contractFileDownloadTargetId.value = "";
   sensitiveAction.visible = false;
   sensitiveAction.kind = null;
+  sensitiveAction.errorCode = null;
   return true;
 }
 
@@ -3905,6 +3919,7 @@ function captureContractWithdrawalContext(): ContractApprovalWithdrawalActionCon
   archiveActionBusy.value = "withdrawApproval";
   archiveActionMessage.value = "";
   sensitiveAction.error = "";
+  sensitiveAction.errorCode = null;
   return Object.freeze({
     action: "withdraw",
     ownerScope: contractWithdrawalOwnerScope(dialog),
@@ -3975,6 +3990,7 @@ function staleContractWithdrawal(
   archiveActionMessage.value =
     "合同撤回资格或审批坐标已变化，本次没有提交；请关闭对话框并刷新详情。";
   sensitiveAction.error = archiveActionMessage.value;
+  sensitiveAction.errorCode = null;
 }
 
 async function failContractWithdrawal(
@@ -4000,6 +4016,7 @@ async function failContractWithdrawal(
   const message = formatUnknownApiError(error, "未知错误");
   archiveActionMessage.value = `合同审批撤回未完成：${message}`;
   sensitiveAction.error = archiveActionMessage.value;
+  sensitiveAction.errorCode = extractApiErrorCode(error);
 }
 
 function finishContractWithdrawal(

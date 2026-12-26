@@ -29,7 +29,7 @@ import {
 import { Prisma, type ContractBillRow } from "@prisma/client";
 import { readDeletedDraftRow, deletedRowPublicOriginalValues } from "../contract-bill/contract-bill-row-undo";
 import type { BusinessEntrySceneDefinition } from "@jiangkong/shared-domain";
-import { businessAmountFromLegacyCents, contractPricingPolicy, normalizeBusinessAmount, sumBusinessAmounts } from "@jiangkong/shared-domain";
+import { ASYNC_DOCUMENT_JOB_SUCCESS_DB_VALUES, businessAmountFromLegacyCents, contractPricingPolicy, normalizeBusinessAmount, sumBusinessAmounts } from "@jiangkong/shared-domain";
 import { createHash } from "node:crypto";
 import { AuditService } from "../audit/audit.service";
 import { timingSafeDigestEqual } from "../auth/token-digest";
@@ -1118,7 +1118,7 @@ export class ContractDraftAggregateService {
             await tx.contractGeneratedDocument.updateMany({
               where: {
                 contractVersionId,
-                status: { in: ["queued", "processing", "success"] }
+                status: { in: ["queued", "processing", ...ASYNC_DOCUMENT_JOB_SUCCESS_DB_VALUES] }
               },
               data: { status: "stale" }
             });

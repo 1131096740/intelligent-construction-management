@@ -254,6 +254,30 @@ export interface ApiErrorResponseParts {
   message: string;
   payload: unknown;
   requestId: string | null;
+  code: string | null;
+}
+
+export function extractApiErrorCode(error: unknown, depth = 0): string | null {
+  if (!error || typeof error !== "object" || depth > 3) {
+    return null;
+  }
+  const candidate = error as {
+    code?: unknown;
+    payload?: unknown;
+    cause?: unknown;
+  };
+  if (typeof candidate.code === "string") {
+    const trimmed = candidate.code.trim();
+    if (trimmed) return trimmed;
+  }
+  if (candidate.payload && typeof candidate.payload === "object") {
+    const fromPayload = extractApiErrorCode(candidate.payload, depth + 1);
+    if (fromPayload) return fromPayload;
+  }
+  if (candidate.cause && typeof candidate.cause === "object") {
+    return extractApiErrorCode(candidate.cause, depth + 1);
+  }
+  return null;
 }
 
 export async function readApiErrorResponse(
@@ -300,7 +324,8 @@ export async function readApiErrorResponse(
   return {
     message: extractApiErrorMessage(payload, response.status, fallback, requestId),
     payload,
-    requestId
+    requestId,
+    code: extractApiErrorCode(payload)
   };
 }
 

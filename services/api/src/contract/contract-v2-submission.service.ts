@@ -25,6 +25,7 @@ import { assertGeneratedUpwardSealCompletionContinuity, assertGeneratedUpwardSea
 import { BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, Optional, ServiceUnavailableException } from "@nestjs/common";
 import { Prisma, type Contract, type ContractDraftSubmissionRequest, type ContractVersion } from "@prisma/client";
 import { createHash } from "node:crypto";
+import { isAsyncDocumentJobSucceeded } from "@jiangkong/shared-domain";
 import { PrismaService } from "../database/prisma.service";
 import { FileService } from "../file/file.service";
 import { AuditService } from "../audit/audit.service";
@@ -486,7 +487,7 @@ export class ContractV2SubmissionService {
     const document = await tx.contractGeneratedDocument.findUnique({ where: { id: input.generatedDocumentId } });
     const trace = document?.inputSnapshot as Prisma.JsonObject | undefined;
     const sourceMapping = trace?.layoutSourceMapping as Prisma.JsonObject | undefined;
-    if (!document || document.contractVersionId !== contractVersionId || document.status !== "success" || document.layoutTemplateVersionId !== layout.id || document.sourceRevision !== version.draftRevision || trace?.documentContentRevision !== version.documentContentRevision || trace?.documentContentFingerprint !== version.documentContentFingerprint || trace?.templateFileId !== layout.docxFileId || sourceMapping?.sourceSha256 !== mapping.sourceSha256 || !document.docxFileId || !document.pdfFileId || document.docxFileId === document.pdfFileId) conflict("当前正文的Word和PDF尚未就绪，请生成当前版本后再提交");
+    if (!document || document.contractVersionId !== contractVersionId || !isAsyncDocumentJobSucceeded(document.status) || document.layoutTemplateVersionId !== layout.id || document.sourceRevision !== version.draftRevision || trace?.documentContentRevision !== version.documentContentRevision || trace?.documentContentFingerprint !== version.documentContentFingerprint || trace?.templateFileId !== layout.docxFileId || sourceMapping?.sourceSha256 !== mapping.sourceSha256 || !document.docxFileId || !document.pdfFileId || document.docxFileId === document.pdfFileId) conflict("当前正文的Word和PDF尚未就绪，请生成当前版本后再提交");
     const files = [];
     for (const [id, mime] of [[document.docxFileId, "application/vnd.openxmlformats-officedocument.wordprocessingml.document"], [document.pdfFileId, "application/pdf"]]) {
       await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "FileObject" WHERE "id" = ${id} FOR SHARE`);

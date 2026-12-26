@@ -59,4 +59,28 @@ describe("project fund dispute workbench state", () => {
     expect(projectFundDisputeStatusLabels.abandoned).toBe("已放弃");
     expect(projectFundDisputeStatusLabels.cancelled).toBe("已取消");
   });
+
+  it("enforces authoritative shared-domain owner and self-conflict rules", () => {
+    expect(
+      projectFundDisputeActions(
+        entry("submitted", { preparedByUserId: "u-1", submittedByUserId: "u-1" }),
+        all,
+        "u-1"
+      )
+    ).toEqual(expect.objectContaining({ attest: false, withdraw: true }));
+    expect(
+      projectFundDisputeActions(
+        entry("attested", { preparedByUserId: "u-1", attestedByUserId: "u-2" }),
+        all,
+        "u-2"
+      )
+    ).toEqual(expect.objectContaining({ confirm: false }));
+    expect(
+      projectFundDisputeActions(
+        entry("draft", { preparedByUserId: "u-1" }),
+        all,
+        "u-2"
+      )
+    ).toEqual(expect.objectContaining({ edit: false, abandon: false, submit: true }));
+  });
 });

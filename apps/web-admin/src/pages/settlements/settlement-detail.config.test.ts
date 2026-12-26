@@ -6,6 +6,7 @@ import {
   buildSettlementSignatureEvidenceSlots,
   formatSettlementPaymentRequestStatus,
   formatSettlementTriggerCondition,
+  isGovernedSettlementSignatureFlow,
   isSettlementDraftExcelAvailable,
   isSettlementNonPayable,
   isSettlementRemainingRequestableExhausted,
@@ -131,7 +132,51 @@ describe("settlement detail page configuration", () => {
       kind: "primary",
       enabled: true,
       disabledReason: null
-    }], "最终结算文件生成失败")).toBe("failed");
+    }], { status: "pending_generation" })).toBe("failed");
+    expect(
+      settlementSignatureGenerationState([original], [], {
+        signatureGenerationState: "completed"
+      })
+    ).toBe("completed");
+    expect(
+      settlementSignatureGenerationState([original], [], {
+        status: "pending_generation"
+      })
+    ).toBe("generating");
+    expect(
+      settlementSignatureGenerationState([original], [], "最终结算文件生成失败")
+    ).toBe("waiting");
+
+    expect(
+      isGovernedSettlementSignatureFlow({
+        governanceVersion: 0,
+        status: "pending_archive_confirm",
+        archiveFiles: [],
+        availableActions: []
+      })
+    ).toBe(false);
+    expect(
+      isGovernedSettlementSignatureFlow({
+        governanceVersion: 1,
+        status: "approval_pending",
+        archiveFiles: [],
+        availableActions: []
+      })
+    ).toBe(true);
+    expect(
+      isGovernedSettlementSignatureFlow({
+        governanceVersion: 0,
+        status: "pending_generation",
+        archiveFiles: [],
+        availableActions: []
+      })
+    ).toBe(true);
+    expect(
+      isGovernedSettlementSignatureFlow({
+        archiveFiles: [original],
+        availableActions: []
+      })
+    ).toBe(true);
   });
 
   it("shows settlement detail metadata tied to contract version", () => {
@@ -295,15 +340,56 @@ describe("settlement detail page configuration", () => {
   });
 
   it("aligns draft Excel download visibility with backend approval_pending/in_approval/approval_rejected and avoids retention wording for negative or zero payable settlements", () => {
-    expect(isSettlementDraftExcelAvailable("审批中")).toBe(true);
-    expect(isSettlementDraftExcelAvailable("审批退回")).toBe(true);
-    expect(isSettlementDraftExcelAvailable("草稿")).toBe(false);
-    expect(isSettlementDraftExcelAvailable("已退回")).toBe(false);
-    expect(isSettlementDraftExcelAvailable("退回待修改")).toBe(false);
-    expect(isSettlementDraftExcelAvailable("已撤回")).toBe(false);
-    expect(isSettlementDraftExcelAvailable("已生效")).toBe(false);
-    expect(isSettlementDraftExcelAvailable("部分已付款")).toBe(false);
-    expect(isSettlementDraftExcelAvailable("已付款")).toBe(false);
+    expect(isSettlementDraftExcelAvailable("approval_pending")).toBe(true);
+    expect(isSettlementDraftExcelAvailable("in_approval")).toBe(true);
+    expect(isSettlementDraftExcelAvailable("approval_rejected")).toBe(true);
+    expect(isSettlementDraftExcelAvailable({ draftExcelAvailable: true, status: "draft" })).toBe(true);
+    expect(isSettlementDraftExcelAvailable({ draftExcelAvailable: false, status: "approval_pending" })).toBe(false);
+    expect(isSettlementDraftExcelAvailable({ status: "approval_pending" })).toBe(true);
+    expect(isSettlementDraftExcelAvailable("draft")).toBe(false);
+    expect(isSettlementDraftExcelAvailable("withdrawn")).toBe(false);
+    expect(isSettlementDraftExcelAvailable("effective")).toBe(false);
+    expect(isSettlementDraftExcelAvailable("partially_paid")).toBe(false);
+    expect(isSettlementDraftExcelAvailable("paid")).toBe(false);
+    expect(isSettlementDraftExcelAvailable("审批中")).toBe(false);
+    expect(isSettlementDraftExcelAvailable("审批退回")).toBe(false);
+
+    expect(
+      settlementNoPayableMessage([], {
+        canCreatePayment: false,
+        blocked: true,
+        blockCode: "non_payable_negative",
+        payableState: "non_payable_negative",
+        hasRetentionWithheld: false
+      })
+    ).toBe(SETTLEMENT_NON_PAYABLE_NEGATIVE_MESSAGE);
+    expect(
+      settlementNoPayableMessage([], {
+        canCreatePayment: false,
+        blocked: true,
+        blockCode: "non_payable_zero_retention_withheld",
+        payableState: "non_payable_zero",
+        hasRetentionWithheld: true
+      })
+    ).toBe(SETTLEMENT_NON_PAYABLE_ZERO_MESSAGE);
+    expect(
+      settlementNoPayableMessage([], {
+        canCreatePayment: false,
+        blocked: true,
+        blockCode: "remaining_exhausted_retention_pending",
+        payableState: "exhausted",
+        hasRetentionWithheld: true
+      })
+    ).toBe(SETTLEMENT_REMAINING_EXHAUSTED_MESSAGE);
+    expect(
+      settlementNoPayableMessage([], {
+        canCreatePayment: false,
+        blocked: true,
+        blockCode: "remaining_exhausted",
+        payableState: "exhausted",
+        hasRetentionWithheld: false
+      })
+    ).toBe(SETTLEMENT_REMAINING_EXHAUSTED_NO_RETENTION_MESSAGE);
 
     const positiveExhaustedWithRetention = [
       { label: "本期结算金额", value: "¥300,000.00" },
@@ -360,5 +446,13 @@ describe("settlement detail page configuration", () => {
     expect(source).toContain("settlementNonPayableState");
     expect(source).toContain("settlementRemainingRequestableExhausted");
     expect(source).toContain("settlementNoPayableMessage");
+    expect(source).toContain(':error-code="sensitiveAction.errorCode"');
+    expect(source).not.toContain("/创建付款申请/");
+    expect(source).not.toContain("/全额|质保金");
+    expect(source).not.toContain("/尚未|不可|暂不可");
+    expect(source).not.toContain('status.includes("待归档")');
+    expect(source).not.toContain("系统生成最终");
+    expect(source).not.toContain("signatureGenerationState !== undefined");
+    expect(source).not.toContain("governanceVersion >= 2");
   });
 });

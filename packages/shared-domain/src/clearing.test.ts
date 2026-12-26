@@ -2,8 +2,13 @@ import { describe, expect, it } from "vitest";
 
 import {
   CLEARING_EVENT_KINDS,
+  CLEARING_EVENT_TRANSITIONS,
+  CLEARING_EVENT_WORKFLOW_ACTIONS,
   CLEARING_WORKFLOW_STATUSES,
+  canRunClearingEventAction,
+  canTransitionClearingEventStatus,
   clearingActionRoles,
+  evaluateClearingEventTransition,
   isClearingEventKind,
   isClearingWorkflowStatus,
   reduceClearingReconciliationRisk
@@ -52,6 +57,110 @@ describe("clearing shared contract", () => {
   it("fails closed for unknown event kinds and workflow states", () => {
     expect(isClearingEventKind("free_negative_adjustment")).toBe(false);
     expect(isClearingWorkflowStatus("auto_released")).toBe(false);
+  });
+
+  it("enforces authoritative clearing event transitions and B-level evidence attestation rules", () => {
+    expect(CLEARING_EVENT_WORKFLOW_ACTIONS).toEqual([
+      "edit",
+      "submit",
+      "withdraw",
+      "attest",
+      "confirm",
+      "return",
+      "reopen"
+    ]);
+    expect(CLEARING_EVENT_TRANSITIONS.submit.fromStatuses).toEqual(["draft"]);
+    expect(CLEARING_EVENT_TRANSITIONS.reopen.fromStatuses).toEqual(["returned"]);
+    expect(canTransitionClearingEventStatus("withdraw", "submitted")).toBe(true);
+    expect(canTransitionClearingEventStatus("withdraw", "confirmed")).toBe(false);
+
+    expect(
+      evaluateClearingEventTransition({
+        action: "attest",
+        workflowStatus: "submitted",
+        evidenceLevel: "B",
+        hasAttestation: false,
+        actorRoles: ["finance_accountant"]
+      })
+    ).toEqual({ ok: true, nextStatus: "submitted" });
+
+    expect(
+      evaluateClearingEventTransition({
+        action: "attest",
+        workflowStatus: "submitted",
+        evidenceLevel: "A",
+        hasAttestation: false,
+        actorRoles: ["finance_accountant"]
+      })
+    ).toEqual({ ok: false, reason: "evidence_level_b_required" });
+
+    expect(
+      evaluateClearingEventTransition({
+        action: "attest",
+        workflowStatus: "submitted",
+        evidenceLevel: "B",
+        hasAttestation: true,
+        actorRoles: ["finance_accountant"]
+      })
+    ).toEqual({ ok: false, reason: "already_attested" });
+
+    expect(
+      evaluateClearingEventTransition({
+        action: "confirm",
+        workflowStatus: "submitted",
+        evidenceLevel: "B",
+        hasAttestation: false,
+        actorRoles: ["finance_director"]
+      })
+    ).toEqual({ ok: false, reason: "attestation_required" });
+
+    expect(
+      evaluateClearingEventTransition({
+        action: "confirm",
+        workflowStatus: "submitted",
+        evidenceLevel: "B",
+        hasAttestation: true,
+        actorRoles: ["finance_director"]
+      })
+    ).toEqual({ ok: true, nextStatus: "confirmed" });
+
+    expect(
+      canRunClearingEventAction({
+        action: "confirm",
+        workflowStatus: "submitted",
+        evidenceLevel: "A",
+        hasAttestation: false,
+        hasRoleCapability: true
+      })
+    ).toBe(true);
+
+    expect(
+      evaluateClearingEventTransition({
+        action: "withdraw",
+        workflowStatus: "submitted",
+        actorUserId: "u-1",
+        ownerUserId: "u-1",
+        actorRoles: ["finance_accountant"]
+      })
+    ).toEqual({ ok: true, nextStatus: "draft" });
+
+    expect(
+      evaluateClearingEventTransition({
+        action: "withdraw",
+        workflowStatus: "submitted",
+        actorUserId: "u-2",
+        ownerUserId: "u-1",
+        actorRoles: ["finance_accountant"]
+      })
+    ).toEqual({ ok: false, reason: "owner_required" });
+
+    expect(
+      evaluateClearingEventTransition({
+        action: "reopen",
+        workflowStatus: "returned",
+        actorRoles: ["finance_director"]
+      })
+    ).toEqual({ ok: true, nextStatus: "draft" });
   });
 
   it("replays explicit reconciliation coverage and resolution as of the requested instant", () => {

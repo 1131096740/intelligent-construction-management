@@ -9,11 +9,14 @@ import {
   PROJECT_FUND_DISPUTE_ENTRY_KINDS,
   PROJECT_FUND_DISPUTE_KINDS,
   PROJECT_FUND_DISPUTE_SOURCE_TYPE,
+  canTransitionProjectFundDisputeStatus,
+  evaluateProjectFundDisputeTransition,
   type ProjectFundDisputeEntryKind,
   type ProjectFundDisputeFundHolderKind,
   type ProjectFundDisputeKind,
   type ProjectFundDisputeStatus,
   type ProjectFundDisputeTransitionAction,
+  type ProjectFundDisputeWorkflowAction,
   type RoleKey
 } from "@jiangkong/shared-domain";
 
@@ -220,6 +223,78 @@ export function buildProjectFundDisputeFingerprint(
   });
 }
 
+export function assertProjectFundDisputeWorkflowAction(input: {
+  action: ProjectFundDisputeWorkflowAction;
+  status: string;
+  preparedByUserId: string;
+  submittedByUserId?: string | null;
+  attestedByUserId?: string | null;
+  actorUserId: string;
+  actorRoles: readonly RoleKey[];
+}): ProjectFundDisputeStatus {
+  if (
+    input.action === "edit" &&
+    !canTransitionProjectFundDisputeStatus("edit", input.status)
+  ) {
+    throw new ConflictException("已提交或已确认的争议资金分录不能覆盖修改");
+  }
+  const evaluation = evaluateProjectFundDisputeTransition({
+    action: input.action,
+    status: input.status,
+    actorUserId: input.actorUserId,
+    actorRoles: input.actorRoles,
+    preparedByUserId: input.preparedByUserId,
+    submittedByUserId: input.submittedByUserId,
+    attestedByUserId: input.attestedByUserId
+  });
+  if (evaluation.ok) {
+    return evaluation.nextStatus;
+  }
+  if (evaluation.reason === "role_forbidden") {
+    throw new ForbiddenException("当前岗位不能执行该争议资金动作");
+  }
+  if (evaluation.reason === "owner_required") {
+    if (input.action === "withdraw") {
+      throw new ForbiddenException("仅原编制人可以撤回该争议资金分录");
+    }
+    if (input.action === "abandon") {
+      throw new ForbiddenException("仅原编制人可以放弃该争议资金分录");
+    }
+    throw new ForbiddenException("争议资金草稿只能由原准备人继续修改");
+  }
+  if (evaluation.reason === "invalid_status") {
+    if (input.action === "edit") {
+      throw new ConflictException("已提交或已确认的争议资金分录不能覆盖修改");
+    }
+    if (input.action === "submit") {
+      throw new ConflictException("当前状态不能提交");
+    }
+    if (input.action === "withdraw") {
+      if (input.status === "attested" || input.status === "confirmed") {
+        throw new ConflictException("该争议资金分录已进入复核或确认状态，不可撤回");
+      }
+      throw new ConflictException("当前状态不可撤回，请刷新后核对");
+    }
+    if (input.action === "abandon") {
+      throw new ConflictException("仅草稿或已退回状态的争议资金分录可以放弃");
+    }
+    if (input.action === "attest") {
+      throw new ConflictException("只有待见证分录可以见证");
+    }
+    if (input.action === "confirm") {
+      throw new ConflictException("争议资金必须先由项目经理或合同总监独立见证");
+    }
+    throw new ConflictException("只有待见证或待确认分录可以退回");
+  }
+  if (evaluation.reason === "attestation_required") {
+    throw new ConflictException("争议资金必须先由项目经理或合同总监独立见证");
+  }
+  if (input.action === "attest") {
+    throw new ConflictException("准备人、提交人与争议见证人必须是不同自然人");
+  }
+  throw new ConflictException("争议资金确认人不能与准备人、提交人或见证人为同一人");
+}
+
 export function assertProjectFundDisputeTransition(input: {
   action: ProjectFundDisputeTransitionAction;
   status: ProjectFundDisputeStatus;
@@ -234,45 +309,7 @@ export function assertProjectFundDisputeTransition(input: {
   if (!SHA256.test(input.expectedFingerprint) || input.fingerprint !== input.expectedFingerprint) {
     throw new ConflictException("争议资金冻结指纹已变化，请刷新后重试");
   }
-  const allowedRolesByAction: Record<ProjectFundDisputeTransitionAction, readonly RoleKey[]> = {
-    submit: ["contract_staff", "contract_director", "finance_accountant", "finance_director"],
-    attest: ["project_manager", "contract_director"],
-    confirm: ["finance_director"],
-    return: ["finance_director"]
-  };
-  if (!allowedRolesByAction[input.action].some((role) => input.actorRoles.includes(role))) {
-    throw new ForbiddenException("当前岗位不能执行该争议资金动作");
-  }
-  if (input.action === "submit" && !new Set(["draft", "returned"]).has(input.status)) {
-    throw new ConflictException("当前状态不能提交");
-  }
-  if (input.action === "attest") {
-    if (input.status !== "submitted") throw new ConflictException("只有待见证分录可以见证");
-    if (input.preparedByUserId === input.actorUserId || input.submittedByUserId === input.actorUserId) {
-      throw new ConflictException("准备人、提交人与争议见证人必须是不同自然人");
-    }
-  }
-  if (input.action === "confirm") {
-    if (input.status !== "attested" || !input.attestedByUserId) {
-      throw new ConflictException("争议资金必须先由项目经理或合同总监独立见证");
-    }
-    if (
-      input.actorUserId === input.preparedByUserId ||
-      input.actorUserId === input.submittedByUserId ||
-      input.actorUserId === input.attestedByUserId
-    ) {
-      throw new ConflictException("争议资金确认人不能与准备人、提交人或见证人为同一人");
-    }
-  }
-  if (input.action === "return" && !new Set(["submitted", "attested"]).has(input.status)) {
-    throw new ConflictException("只有待见证或待确认分录可以退回");
-  }
-  return {
-    submit: "submitted",
-    attest: "attested",
-    confirm: "confirmed",
-    return: "returned"
-  }[input.action] as ProjectFundDisputeStatus;
+  return assertProjectFundDisputeWorkflowAction(input);
 }
 
 export function hashEconomicAdvisoryCoordinate(economicIdentityKey: string): string {

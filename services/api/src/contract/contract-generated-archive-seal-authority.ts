@@ -1,4 +1,5 @@
 import { ConflictException } from "@nestjs/common";
+import { isAsyncDocumentJobSucceeded } from "@jiangkong/shared-domain";
 import type { ApprovalInstance, Contract, ContractSealTask, ContractVersion, Prisma } from "@prisma/client";
 import { isDeepStrictEqual } from "node:util";
 import { resolveGovernedFinalArchiveAccess } from "./contract-final-archive-access";
@@ -122,7 +123,7 @@ export async function assertGeneratedArchiveSealSources(tx: Prisma.TransactionCl
   const trace = object(generated?.inputSnapshot), layout = object(snapshot.layoutSnapshot);
   const [word, pdf] = scope.files;
   const files = await tx.fileObject.findMany({ where: { id: { in: [word.fileId, pdf.fileId] } } });
-  if (!generated || generated.status !== "success" || generated.contractVersionId !== scope.contractVersionId
+  if (!generated || !isAsyncDocumentJobSucceeded(generated.status) || generated.contractVersionId !== scope.contractVersionId
     || generated.sourceRevision !== scope.sourceRevision || generated.layoutTemplateVersionId !== scope.layoutTemplateVersionId
     || trace.documentContentRevision !== scope.documentContentRevision || trace.documentContentFingerprint !== scope.documentContentFingerprint
     || !isId(layout.docxFileId) || trace.templateFileId !== layout.docxFileId

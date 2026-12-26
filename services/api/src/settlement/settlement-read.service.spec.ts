@@ -2040,4 +2040,121 @@ describe("SettlementReadService", () => {
       legacyArchivePendingActions.find((action) => action.key === "confirm_archive")
     ).toBeUndefined();
   });
+
+  it("exposes structured paymentEligibility, signatureGenerationState, and sampleDetail signals (#920)", () => {
+    const service = new SettlementReadService({} as never) as unknown as {
+      buildPaymentEligibility(
+        status: string,
+        payableState: "available" | "exhausted" | "non_payable_negative" | "non_payable_zero",
+        retentionWithheldCents?: bigint
+      ): {
+        canCreatePayment: boolean;
+        blocked: boolean;
+        blockCode: string;
+        payableState: string;
+        hasRetentionWithheld: boolean;
+      };
+      signatureGenerationState(
+        status: string,
+        generationFailed: boolean,
+        archiveFiles: Array<{
+          purposeKey?: string;
+          generationStatus?: string;
+          downloadability?: string;
+          canDownload?: boolean;
+        }>,
+        availableActions: Array<{ key: string }>
+      ): string;
+      sampleDetail(settlementId: string): {
+        status?: string;
+        governanceVersion?: number;
+        paymentEligibility?: { blockCode: string; blocked: boolean; canCreatePayment: boolean };
+        archiveProgressVisible?: boolean;
+        draftExcelAvailable?: boolean;
+        signatureGenerationState?: string;
+      };
+    };
+
+    expect(service.buildPaymentEligibility("effective", "available", 0n)).toEqual({
+      canCreatePayment: true,
+      blocked: false,
+      blockCode: "none",
+      payableState: "available",
+      hasRetentionWithheld: false
+    });
+    expect(service.buildPaymentEligibility("effective", "non_payable_negative", 0n)).toEqual({
+      canCreatePayment: false,
+      blocked: true,
+      blockCode: "non_payable_negative",
+      payableState: "non_payable_negative",
+      hasRetentionWithheld: false
+    });
+    expect(service.buildPaymentEligibility("effective", "non_payable_zero", 5000n)).toEqual({
+      canCreatePayment: false,
+      blocked: true,
+      blockCode: "non_payable_zero_retention_withheld",
+      payableState: "non_payable_zero",
+      hasRetentionWithheld: true
+    });
+    expect(service.buildPaymentEligibility("effective", "non_payable_zero", 0n)).toEqual({
+      canCreatePayment: false,
+      blocked: true,
+      blockCode: "non_payable_zero",
+      payableState: "non_payable_zero",
+      hasRetentionWithheld: false
+    });
+    expect(service.buildPaymentEligibility("partially_paid", "exhausted", 5000n)).toEqual({
+      canCreatePayment: false,
+      blocked: true,
+      blockCode: "remaining_exhausted_retention_pending",
+      payableState: "exhausted",
+      hasRetentionWithheld: true
+    });
+    expect(service.buildPaymentEligibility("partially_paid", "exhausted", 0n)).toEqual({
+      canCreatePayment: false,
+      blocked: true,
+      blockCode: "remaining_exhausted",
+      payableState: "exhausted",
+      hasRetentionWithheld: false
+    });
+    expect(service.buildPaymentEligibility("paid", "exhausted", 0n)).toEqual({
+      canCreatePayment: false,
+      blocked: false,
+      blockCode: "fully_paid",
+      payableState: "exhausted",
+      hasRetentionWithheld: false
+    });
+    expect(service.buildPaymentEligibility("pending_archive_confirm", "available", 0n)).toEqual({
+      canCreatePayment: false,
+      blocked: true,
+      blockCode: "not_effective",
+      payableState: "available",
+      hasRetentionWithheld: false
+    });
+
+    expect(service.signatureGenerationState("pending_generation", true, [], [])).toBe("failed");
+    expect(service.signatureGenerationState("pending_generation", false, [], [])).toBe("generating");
+    expect(
+      service.signatureGenerationState(
+        "pending_archive_confirm",
+        false,
+        [{ purposeKey: "final_internal_signed_copy", generationStatus: "completed", canDownload: true }],
+        []
+      )
+    ).toBe("completed");
+    expect(service.signatureGenerationState("effective", false, [], [])).toBe("waiting");
+
+    expect(service.sampleDetail("JS-2026-018")).toMatchObject({
+      status: "pending_archive_confirm",
+      governanceVersion: 0,
+      paymentEligibility: {
+        canCreatePayment: false,
+        blocked: true,
+        blockCode: "not_effective"
+      },
+      archiveProgressVisible: true,
+      draftExcelAvailable: false,
+      signatureGenerationState: "waiting"
+    });
+  });
 });

@@ -107,7 +107,7 @@ describe("task10 frozen semantic version through public generation reuse", () =>
     expect(listed.status).toBe(200);
     const documents = await listed.json();
     const historical = documents.find((item: { id: string }) => item.id === old.id);
-    expect(historical).toMatchObject({ status: "success", idempotencyKey: legacyKey, docxFileId: oldFiles[0].id, pdfFileId: oldFiles[1].id, inputSnapshot: oldSnapshot });
+    expect(historical).toMatchObject({ status: "succeeded", idempotencyKey: legacyKey, docxFileId: oldFiles[0].id, pdfFileId: oldFiles[1].id, inputSnapshot: oldSnapshot });
     expect(await downloadHashes()).toEqual(oldFiles.map(file => file.sha256));
     const after = await fetch(`${draft.base}/workbench`, { headers: draft.headers });
     expect(after.status).toBe(200);

@@ -1,4 +1,9 @@
 import type { SpotProcurementPaymentMethod } from "../../api/spot-procurement.api";
+import {
+  readVersionedStorageEnvelope,
+  safeStorageRemove,
+  writeVersionedStorageEnvelope
+} from "../../lib/local-recovery-storage";
 
 const SCHEMA_VERSION = 2;
 export const SPOT_PAYMENT_LOCAL_DRAFT_TTL_MS = 2 * 60 * 60 * 1_000;
@@ -93,13 +98,8 @@ export function writeSpotPaymentLocalDraft(
       }))
     }
   };
-  try {
-    storage.setItem(storageKey(paymentId, userId), JSON.stringify(value));
-    return true;
-  } catch {
-    // A blocked or full sessionStorage must never prevent the normal form flow.
-    return false;
-  }
+  // A blocked or full sessionStorage must never prevent the normal form flow.
+  return writeVersionedStorageEnvelope(storage, storageKey(paymentId, userId), value);
 }
 
 export function readSpotPaymentLocalDraft(
@@ -109,41 +109,34 @@ export function readSpotPaymentLocalDraft(
   now = Date.now()
 ): SpotPaymentLocalDraft | null {
   const key = storageKey(paymentId, userId);
-  let raw: string | null;
-  try {
-    raw = storage.getItem(key);
-  } catch {
-    return null;
-  }
-  if (!raw) return null;
-  try {
-    const value = JSON.parse(raw) as Partial<SpotPaymentLocalDraft>;
-    if (
-      value.schemaVersion !== SCHEMA_VERSION ||
-      value.paymentId !== paymentId ||
-      value.userId !== userId ||
-      typeof value.savedAt !== "number" ||
-      typeof value.expiresAt !== "number" ||
-      value.expiresAt <= now ||
-      ![0, 1, 2, 3].includes(value.resumeStep as number) ||
-      !isSafeDraft(value.draft)
-    ) {
-      safeRemove(storage, key);
-      return null;
+  const result = readVersionedStorageEnvelope<SpotPaymentLocalDraft>(storage, key, {
+    schemaVersion: SCHEMA_VERSION,
+    expectedScope: { paymentId, userId },
+    expiresAtField: "expiresAt",
+    now,
+    removeOnInvalid: true,
+    validate: (record) => {
+      const value = record as Partial<SpotPaymentLocalDraft>;
+      if (
+        typeof value.savedAt !== "number" ||
+        typeof value.expiresAt !== "number" ||
+        ![0, 1, 2, 3].includes(value.resumeStep as number) ||
+        !isSafeDraft(value.draft)
+      ) {
+        return null;
+      }
+      return {
+        schemaVersion: SCHEMA_VERSION,
+        paymentId,
+        userId,
+        savedAt: value.savedAt,
+        expiresAt: value.expiresAt,
+        resumeStep: value.resumeStep as 0 | 1 | 2 | 3,
+        draft: rebuildSafeDraft(value.draft)
+      };
     }
-    return {
-      schemaVersion: SCHEMA_VERSION,
-      paymentId,
-      userId,
-      savedAt: value.savedAt as number,
-      expiresAt: value.expiresAt,
-      resumeStep: value.resumeStep as 0 | 1 | 2 | 3,
-      draft: rebuildSafeDraft(value.draft as SpotPaymentLocalDraft["draft"])
-    };
-  } catch {
-    safeRemove(storage, key);
-    return null;
-  }
+  });
+  return result.status === "ok" ? result.value : null;
 }
 
 export function clearSpotPaymentLocalDraft(
@@ -151,12 +144,7 @@ export function clearSpotPaymentLocalDraft(
   paymentId: string,
   userId: string
 ) {
-  safeRemove(storage, storageKey(paymentId, userId));
-}
-
-function safeRemove(storage: Storage, key: string) {
-  try { storage.removeItem(key); }
-  catch { /* Storage cleanup is best effort. */ }
+  safeStorageRemove(storage, storageKey(paymentId, userId));
 }
 
 function rebuildSafeDraft(draft: SpotPaymentLocalDraft["draft"]): SpotPaymentLocalDraft["draft"] {

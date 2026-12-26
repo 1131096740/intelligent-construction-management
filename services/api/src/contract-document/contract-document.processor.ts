@@ -18,6 +18,7 @@ import {
   OnApplicationShutdown
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
+import { ASYNC_DOCUMENT_JOB_SUCCESS_DB_VALUES } from "@jiangkong/shared-domain";
 import { AuditService } from "../audit/audit.service";
 import {
   CONTRACT_DOCUMENT_JOBS_CHANNEL,
@@ -990,7 +991,7 @@ export class ContractDocumentProcessor
             sourceRevision: job.sourceRevision
           },
           data: {
-            status: "success",
+            status: "succeeded",
             docxFileId: docxFile.id,
             pdfFileId: pdfFile.id,
             completedAt,
@@ -1026,7 +1027,7 @@ export class ContractDocumentProcessor
                   id: version.latestDraftPreviewDocumentId,
                   contractVersionId: job.contractVersionId,
                   purpose: "draft",
-                  status: { in: ["success", "stale"] },
+                  status: { in: [...ASYNC_DOCUMENT_JOB_SUCCESS_DB_VALUES, "stale"] },
                   docxFileId: { not: null },
                   pdfFileId: { not: null }
                 }
@@ -1034,7 +1035,7 @@ export class ContractDocumentProcessor
                   id: { not: job.id },
                   contractVersionId: job.contractVersionId,
                   purpose: job.purpose,
-                  status: { in: ["success", "stale"] },
+                  status: { in: [...ASYNC_DOCUMENT_JOB_SUCCESS_DB_VALUES, "stale"] },
                   docxFileId: { not: null },
                   pdfFileId: { not: null }
                 },

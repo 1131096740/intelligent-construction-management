@@ -2,7 +2,8 @@ import * as bcrypt from "bcryptjs";
 import { createHmac } from "node:crypto";
 import { SmsVerificationService } from "./sms-verification.service";
 import { AuthRateLimitService } from "./auth-rate-limit.service";
-import { BadRequestException, UnauthorizedException } from "@nestjs/common";
+import { BadRequestException, HttpException, UnauthorizedException } from "@nestjs/common";
+import { SENSITIVE_ACTION_ERROR_CODES } from "@jiangkong/shared-domain";
 import { randomUUID } from "node:crypto";
 import { createApiValidationPipe } from "../validation/api-validation";
 import { AuthService } from "./auth.service";
@@ -1261,5 +1262,78 @@ describe("AuthService", () => {
       serviceWithSyntheticDb.preparePasswordConfirmation("user-synth", "Synthetic@2026")
     ).resolves.toEqual({ passwordHash: hash });
     expect(syntheticPrisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it("attaches structured SENSITIVE_ACTION_ERROR_CODES on password confirmation failures without altering status or message (#920)", async () => {
+    const hash = await bcrypt.hash("Correct@2026", 10);
+    prisma.user.findUnique.mockResolvedValue({
+      id: "user-code-1",
+      name: "复核人",
+      phone: "13800000099",
+      passwordHash: hash,
+      sessionVersion: 0,
+      mustChangePassword: false,
+      isActive: true
+    });
+
+    const captureError = async (fn: () => Promise<unknown>): Promise<HttpException> => {
+      try {
+        await fn();
+      } catch (err) {
+        return err as HttpException;
+      }
+      throw new Error("Expected exception");
+    };
+
+    const badConfirm = await captureError(() => service.confirmPassword("user-code-1", "wrong-pass"));
+    expect(badConfirm).toBeInstanceOf(BadRequestException);
+    expect(badConfirm.message).toBe("当前密码不正确，请重新输入");
+    expect(badConfirm.getResponse()).toMatchObject({
+      message: "当前密码不正确，请重新输入",
+      code: SENSITIVE_ACTION_ERROR_CODES.INVALID_CONFIRMATION_PASSWORD
+    });
+
+    const badPrepare = await captureError(() => service.preparePasswordConfirmation("user-code-1", "wrong-pass"));
+    expect(badPrepare).toBeInstanceOf(BadRequestException);
+    expect(badPrepare.getResponse()).toMatchObject({
+      message: "当前密码不正确，请重新输入",
+      code: SENSITIVE_ACTION_ERROR_CODES.INVALID_CONFIRMATION_PASSWORD
+    });
+
+    const badTx = await captureError(() =>
+      service.assertConfirmedPasswordInTransaction(prisma as never, "user-code-1", "stale-hash")
+    );
+    expect(badTx).toBeInstanceOf(UnauthorizedException);
+    expect(badTx.getResponse()).toMatchObject({
+      message: "当前密码不正确，请重新输入",
+      code: SENSITIVE_ACTION_ERROR_CODES.INVALID_CONFIRMATION_PASSWORD
+    });
+
+    const tooLong = await captureError(() =>
+      service.preparePasswordConfirmation("user-code-1", "a".repeat(73))
+    );
+    expect(tooLong).toBeInstanceOf(BadRequestException);
+    expect(tooLong.getResponse()).toMatchObject({
+      message: "密码不能超过72个英文字符或24个汉字",
+      code: SENSITIVE_ACTION_ERROR_CODES.PASSWORD_CONFIRMATION_TOO_LONG
+    });
+
+    const rateLimitedService = new AuthService(
+      prisma as never,
+      tokens,
+      undefined,
+      undefined,
+      {
+        take: jest.fn().mockRejectedValue(new HttpException("操作过于频繁，请稍后再试或联系管理员", 429))
+      } as never
+    );
+    const rateLimited = await captureError(() =>
+      rateLimitedService.confirmPassword("user-code-1", "Correct@2026")
+    );
+    expect(rateLimited.getStatus()).toBe(429);
+    expect(rateLimited.getResponse()).toMatchObject({
+      message: "操作过于频繁，请稍后再试或联系管理员",
+      code: SENSITIVE_ACTION_ERROR_CODES.PASSWORD_CONFIRMATION_RATE_LIMITED
+    });
   });
 });

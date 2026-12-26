@@ -40,6 +40,7 @@ import {
 } from "vue";
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from "vue-router";
 import { formatUnknownApiError } from "../../api/error-message";
+import { createDebouncedRecoverySaver } from "../../lib/local-recovery-storage";
 import { resolveInlineApprovalReturnDecision } from "../../lib/approval-return-decision";
 import {
   abandonSpotProcurementDraft,
@@ -200,18 +201,19 @@ function editEditorInput(state: {pending: boolean; edited: boolean}) {
   editEditorPending.value = state.pending;
   editEditorBuffered.value = state.pending && (editEditorBuffered.value || state.edited);
   if (editEditorBuffered.value) {
-    clearTimeout(editSaveTimer);
+    editAutosaveSaver.cancel();
     editSaveStatus.value = "当前单元格尚未确认，请按Tab或Enter后保存";
   } else queueEditSave();
 }
 function closeEdit() {
   if (actionBusy.value) return;
-  clearTimeout(editSaveTimer);
+  editAutosaveSaver.cancel();
   if (hasUnsavedEdit.value) editCloseConfirm.value = true;
   else discardEdit();
 }
 function discardEdit() {
-  clearTimeout(editSaveTimer);
+  editProjectSwitchRequestId += 1;
+  editAutosaveSaver.cancel();
   editCloseConfirm.value = false;
   editVisible.value = false;
   editSession.value = null;
@@ -231,14 +233,20 @@ onBeforeRouteLeave(guardEditNavigation);
 onBeforeRouteUpdate(guardEditNavigation);
 const confirmedEditSave = ref<{versionId: string; draftRevision: number} | null>(null);
 const serverDraftCheck = ref("");
-let editSaveTimer: ReturnType<typeof setTimeout> | undefined;
+const editAutosaveSaver = createDebouncedRecoverySaver(() => {
+  if (!actionBusy.value && editVisible.value) {
+    void saveDraft(true);
+    return true;
+  }
+  return false;
+}, 800);
 const savedEditSignature = ref("");
 const editSignature = () => JSON.stringify(editForm);
 function queueEditSave() {
-  clearTimeout(editSaveTimer);
+  editAutosaveSaver.cancel();
   if (!editSessionCurrent(editSession.value) || editEditorBuffered.value || editCloseConfirm.value || !editVisible.value || editMode.value !== "draft" || detail.value?.currentVersion.requestProtocolVersion !== 2 || editSaveBlocked.value || editSignature() === savedEditSignature.value) return;
   editSaveStatus.value = "有待保存修改";
-  editSaveTimer = setTimeout(() => {if (!actionBusy.value && editVisible.value) void saveDraft(true);}, 800);
+  editAutosaveSaver.schedule();
 }
 async function checkServerDraft() {
   const current = detail.value;
@@ -302,15 +310,40 @@ function cancelEditProjectSwitch() {
   editProjectSwitchVisible.value = false;
   pendingEditProjectId.value = "";
 }
+let editProjectSwitchRequestId = 0;
+function readStructuredErrorCode(error: unknown): string | null {
+  if (!error || typeof error !== "object" || !("code" in error)) return null;
+  const code = (error as { code?: unknown }).code;
+  return typeof code === "string" && code.trim().length > 0 ? code.trim() : null;
+}
 async function confirmEditProjectSwitch() {
   const nextProjectId = pendingEditProjectId.value;
   editProjectSwitchVisible.value = false;
   pendingEditProjectId.value = "";
   if (!nextProjectId || nextProjectId === editForm.projectId) return;
-  editForm.projectId = nextProjectId;
+  const session = editSession.value;
+  if (!editVisible.value || !editSessionCurrent(session)) return;
+  editAutosaveSaver.cancel();
+  const requestId = ++editProjectSwitchRequestId;
   try {
     await fetchSpotProcurementApplicationDefinitions(nextProjectId);
+    if (
+      requestId !== editProjectSwitchRequestId ||
+      !editVisible.value ||
+      !editSessionCurrent(session)
+    ) {
+      return;
+    }
+    editError.value = "";
+    editForm.projectId = nextProjectId;
   } catch (error) {
+    if (
+      requestId !== editProjectSwitchRequestId ||
+      !editVisible.value ||
+      !editSessionCurrent(session)
+    ) {
+      return;
+    }
     editError.value = formatUnknownApiError(error, "读取目标项目采购配置失败，请核对权限后重试");
   }
 }
@@ -326,7 +359,8 @@ const confirmation = reactive({
   requireReason: false,
   requirePassword: false,
   reasonLabel: "操作原因",
-  error: ""
+  error: "",
+  errorCode: null as string | null
 });
 const reviewConfirmation = reactive({
   dialogGeneration: -1,
@@ -344,9 +378,11 @@ const withdrawalConfirmation = reactive({
 });
 const abnormalTerminationRequestVisible = ref(false);
 const abnormalTerminationRequestError = ref("");
+const abnormalTerminationRequestErrorCode = ref<string | null>(null);
 const abnormalTerminationRequestProcurementId = ref("");
 const abnormalTerminationConfirmVisible = ref(false);
 const abnormalTerminationConfirmError = ref("");
+const abnormalTerminationConfirmErrorCode = ref<string | null>(null);
 const abnormalTerminationConfirmProcurementId = ref("");
 let detailRouteGeneration = 0;
 let detailLoadRequestId = 0;
@@ -495,6 +531,7 @@ const abnormalTerminationConfirmDescription = computed(() => {
 const draftLifecycleDialogVisible = ref(false);
 const draftLifecycleAction = ref<"delete_pristine_draft" | "abandon_application" | null>(null);
 const draftLifecycleError = ref("");
+const draftLifecycleErrorCode = ref<string | null>(null);
 const draftLifecycleFacts = computed(() => [
   { label: "申请单号", value: detail.value?.procurement.code ?? "—" },
   { label: "采购事由", value: detail.value?.currentVersion.reason ?? "零星采购申请" },
@@ -503,12 +540,14 @@ const draftLifecycleFacts = computed(() => [
 function openDraftLifecycleDialog(action: "delete_pristine_draft" | "abandon_application") {
   draftLifecycleAction.value = action;
   draftLifecycleError.value = "";
+  draftLifecycleErrorCode.value = null;
   draftLifecycleDialogVisible.value = true;
 }
 function closeDraftLifecycleDialog() {
   draftLifecycleDialogVisible.value = false;
   draftLifecycleAction.value = null;
   draftLifecycleError.value = "";
+  draftLifecycleErrorCode.value = null;
 }
 const materialFields = computed(() => [
   { colKey: "specification", title: "型号", width: 160 },
@@ -1001,6 +1040,7 @@ function invalidateWithdrawalDialog(close: boolean) {
   if (close && confirmation.kind === "withdraw") {
     confirmation.visible = false;
     confirmation.error = "";
+    confirmation.errorCode = null;
   }
 }
 
@@ -1072,6 +1112,8 @@ async function openEdit(mode: "draft" | "version" = "draft") {
   const actionKey = mode === "version" ? "create_version" : "edit_draft";
   if (!current || !actionEnabled(actionKey)) return;
   editMode.value = mode;
+  editProjectSwitchRequestId += 1;
+  editAutosaveSaver.cancel();
   editEditorPending.value = false;
   editEditorBuffered.value = false;
   editCloseConfirm.value = false;
@@ -1114,7 +1156,7 @@ async function openEdit(mode: "draft" | "version" = "draft") {
 }
 
 async function saveDraft(automatic = false) {
-  clearTimeout(editSaveTimer);
+  editAutosaveSaver.cancel();
   const session = editSession.value;
   if (!automatic) {
     await editLineEditorRef.value?.commitActiveEdit?.();
@@ -1329,6 +1371,7 @@ async function executeDraftAction(values: { reason: string; password: string }) 
   if (!current || !action) return;
   actionBusy.value = true;
   draftLifecycleError.value = "";
+  draftLifecycleErrorCode.value = null;
   try {
     await abandonSpotProcurementDraftWithCapability(current.procurement.id, {
       action,
@@ -1340,6 +1383,7 @@ async function executeDraftAction(values: { reason: string; password: string }) 
     else await loadDetail();
   } catch (error) {
     draftLifecycleError.value = formatUnknownApiError(error, "操作未完成，请稍后重试");
+    draftLifecycleErrorCode.value = readStructuredErrorCode(error);
   } finally {
     actionBusy.value = false;
   }
@@ -1569,7 +1613,7 @@ function openConfirmation(kind: ActionKind) {
     Exclude<ActionKind, "download">,
     Omit<
       typeof confirmation,
-      "visible" | "kind" | "procurementId" | "error"
+      "visible" | "kind" | "procurementId" | "error" | "errorCode"
     >
   > = {
     withdraw: {
@@ -1604,7 +1648,8 @@ function openConfirmation(kind: ActionKind) {
     visible: true,
     kind,
     procurementId: current.procurement.id,
-    error: ""
+    error: "",
+    errorCode: null
   });
 }
 
@@ -1958,10 +2003,12 @@ function captureWithdrawalContext():
   ) {
     confirmation.error =
       "撤回上下文已失效，请重新打开撤回确认";
+    confirmation.errorCode = null;
     return null;
   }
   if (actionBusy.value || withdrawalBusyOwnerId !== 0) {
     confirmation.error = "当前撤回正在提交，请等待本次操作完成";
+    confirmation.errorCode = null;
     return null;
   }
   const context = Object.freeze({
@@ -1980,6 +2027,7 @@ function captureWithdrawalContext():
   withdrawalBusyOwnerId = context.operationId;
   actionBusy.value = true;
   confirmation.error = "";
+  confirmation.errorCode = null;
   return context;
 }
 
@@ -2019,6 +2067,7 @@ function completeWithdrawal(
   if (!withdrawalContextIsCurrent(context)) return;
   confirmation.visible = false;
   confirmation.error = "";
+  confirmation.errorCode = null;
   showSuccess(
     "采购审批已撤回，并已生成新的可修改采购草稿。"
   );
@@ -2032,6 +2081,7 @@ function failWithdrawal(
   if (!withdrawalContextIsCurrent(context)) return;
   confirmation.error =
     formatUnknownApiError(error, "采购审批撤回失败");
+  confirmation.errorCode = readStructuredErrorCode(error);
 }
 
 function finishWithdrawal(
@@ -2303,6 +2353,7 @@ function openAbnormalTerminationRequest() {
   }
   abnormalTerminationRequestProcurementId.value = current.procurement.id;
   abnormalTerminationRequestError.value = "";
+  abnormalTerminationRequestErrorCode.value = null;
   abnormalTerminationRequestVisible.value = true;
 }
 
@@ -2320,6 +2371,7 @@ function openAbnormalTerminationConfirm() {
   }
   abnormalTerminationConfirmProcurementId.value = current.procurement.id;
   abnormalTerminationConfirmError.value = "";
+  abnormalTerminationConfirmErrorCode.value = null;
   abnormalTerminationConfirmVisible.value = true;
 }
 
@@ -2400,6 +2452,7 @@ function failAbnormalTerminationRequest(
   }
   abnormalTerminationRequestError.value =
     formatUnknownApiError(error, "异常终止发起失败");
+  abnormalTerminationRequestErrorCode.value = readStructuredErrorCode(error);
 }
 
 async function completeAbnormalTerminationConfirm(
@@ -2456,9 +2509,11 @@ async function failAbnormalTerminationConfirm(
   if (stolenCheck.handledAsStolen) {
     abnormalTerminationConfirmVisible.value = false;
     abnormalTerminationConfirmError.value = "";
+    abnormalTerminationConfirmErrorCode.value = null;
     return;
   }
   abnormalTerminationConfirmError.value = stolenCheck.errorMessage;
+  abnormalTerminationConfirmErrorCode.value = readStructuredErrorCode(error);
 }
 
 function finishAbnormalTerminationAction(
@@ -2481,6 +2536,7 @@ function requestAbnormalTerminationAction(values: { reason: string }) {
   );
   actionBusy.value = true;
   abnormalTerminationRequestError.value = "";
+  abnormalTerminationRequestErrorCode.value = null;
   return request
     .then(() => completeAbnormalTerminationRequest(context))
     .catch((error) => failAbnormalTerminationRequest(error, context))
@@ -2501,6 +2557,7 @@ function confirmAbnormalTerminationAction() {
   );
   actionBusy.value = true;
   abnormalTerminationConfirmError.value = "";
+  abnormalTerminationConfirmErrorCode.value = null;
   return request
     .then(() => completeAbnormalTerminationConfirm(context))
     .catch((error) => failAbnormalTerminationConfirm(error, context))
@@ -2609,12 +2666,17 @@ function clearDetailRouteContext() {
   confirmation.visible = false;
   confirmation.procurementId = "";
   confirmation.error = "";
+  confirmation.errorCode = null;
   abnormalTerminationRequestVisible.value = false;
   abnormalTerminationRequestError.value = "";
+  abnormalTerminationRequestErrorCode.value = null;
   abnormalTerminationRequestProcurementId.value = "";
   abnormalTerminationConfirmVisible.value = false;
   abnormalTerminationConfirmError.value = "";
+  abnormalTerminationConfirmErrorCode.value = null;
   abnormalTerminationConfirmProcurementId.value = "";
+  editProjectSwitchRequestId += 1;
+  editAutosaveSaver.cancel();
 }
 
 const isMobile = useCompactViewport();
@@ -2639,7 +2701,8 @@ onBeforeUnmount(() => {
   unregisterContinuousDraftHandler?.();
   unregisterContinuousDraftHandler = null;
   if (typeof window !== "undefined") window.removeEventListener("beforeunload", beforeEditUnload);
-  clearTimeout(editSaveTimer);
+  editProjectSwitchRequestId += 1;
+  editAutosaveSaver.cancel();
   reviewComponentActive = false;
   withdrawalComponentActive = false;
   clearDetailRouteContext();
@@ -3589,6 +3652,7 @@ onBeforeUnmount(() => {
       :reason-label="confirmation.reasonLabel"
       :loading="actionBusy"
       :error="confirmation.error"
+      :error-code="confirmation.errorCode"
       @confirm="confirmWithdrawal"
     />
     <SensitiveActionDialog
@@ -3603,6 +3667,7 @@ onBeforeUnmount(() => {
       :reason-label="confirmation.reasonLabel"
       :loading="actionBusy"
       :error="confirmation.error"
+      :error-code="confirmation.errorCode"
       @confirm="confirmAction"
     />
     <t-dialog
@@ -3678,6 +3743,7 @@ onBeforeUnmount(() => {
       reason-label="放弃原因"
       :loading="actionBusy"
       :error="draftLifecycleError"
+      :error-code="draftLifecycleErrorCode"
       @confirm="executeDraftAction"
       @cancel="closeDraftLifecycleDialog"
     />
@@ -3693,6 +3759,7 @@ onBeforeUnmount(() => {
       reason-label="异常终止原因"
       :loading="actionBusy"
       :error="abnormalTerminationRequestError"
+      :error-code="abnormalTerminationRequestErrorCode"
       @confirm="requestAbnormalTerminationAction"
     />
     <SensitiveActionDialog
@@ -3706,6 +3773,7 @@ onBeforeUnmount(() => {
       :require-password="false"
       :loading="actionBusy"
       :error="abnormalTerminationConfirmError"
+      :error-code="abnormalTerminationConfirmErrorCode"
       @confirm="confirmAbnormalTerminationAction"
     />
     <ApprovalProgressPanel

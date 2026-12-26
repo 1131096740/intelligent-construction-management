@@ -845,6 +845,7 @@
       :reason-label="sensitiveAction.reasonLabel"
       :loading="actionBusy === 'execution'"
       :error="sensitiveAction.error"
+      :error-code="sensitiveAction.errorCode"
       @confirm="confirmPaymentExecution"
       @cancel="cancelPaymentExecution"
     />
@@ -860,8 +861,9 @@
       :reason-label="sensitiveAction.reasonLabel"
       :loading="Boolean(actionBusy)"
       :error="sensitiveAction.error"
+      :error-code="sensitiveAction.errorCode"
       @confirm="executeSensitiveAction"
-      @cancel="sensitiveAction.error = ''"
+      @cancel="sensitiveAction.error = ''; sensitiveAction.errorCode = null"
     />
     <ApprovalProgressPanel
       :business-type="paymentProgressBusinessType"
@@ -926,7 +928,7 @@ import {
 } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { apiFetch } from "../../api/api-fetch";
-import { formatUnknownApiError } from "../../api/error-message";
+import { extractApiErrorCode, formatUnknownApiError } from "../../api/error-message";
 import { resolveInlineApprovalReturnDecision } from "../../lib/approval-return-decision";
 import { fetchPaymentPlanDetail } from "../../api/payment-plan.api";
 import {
@@ -1027,6 +1029,7 @@ interface SensitiveActionState {
   requirePassword: boolean;
   reasonLabel: string;
   error: string;
+  errorCode: string | null;
   withdrawal?: { paymentId: string; expectedApprovalInstanceId?: string };
   delegation?: { paymentId: string; body: Parameters<typeof delegatePaymentApproval>[1] };
 }
@@ -1296,8 +1299,10 @@ const sensitiveAction = reactive<SensitiveActionState>({
   requireReason: false,
   requirePassword: false,
   reasonLabel: "操作原因",
-  error: ""
+  error: "",
+  errorCode: null
 });
+const lastActionErrorCode = ref<string | null>(null);
 const paymentReviewConfirmation =
   reactive<PaymentReviewConfirmationState>({
     dialogGeneration: -1,
@@ -2023,6 +2028,7 @@ function invalidatePaymentExecutionDialog(close: boolean) {
     sensitiveAction.visible = false;
     sensitiveAction.kind = null;
     sensitiveAction.error = "";
+    sensitiveAction.errorCode = null;
   }
 }
 
@@ -2054,6 +2060,7 @@ function clearPaymentDetailTransientState() {
   sensitiveAction.withdrawal = undefined;
   sensitiveAction.delegation = undefined;
   sensitiveAction.error = "";
+  sensitiveAction.errorCode = null;
   useRequestedApprovalAmount();
   paymentActionForm.approvalComment = "";
   paymentActionForm.selfReviewReason = "";
@@ -2113,6 +2120,7 @@ function selectedUploadFile(files: UploadFile[]) {
 function setActionError(error: unknown, fallback: string) {
   actionMessageTone.value = "danger";
   actionMessage.value = `${formatUnknownApiError(error, fallback)}。请修正后重试。`;
+  lastActionErrorCode.value = extractApiErrorCode(error);
 }
 
 function openSensitiveAction(
@@ -2133,7 +2141,8 @@ function openSensitiveAction(
     reasonLabel: config.reasonLabel ?? "操作原因",
     withdrawal: config.withdrawal,
     delegation: config.delegation,
-    error: ""
+    error: "",
+    errorCode: null
   });
 }
 
@@ -2588,6 +2597,7 @@ function confirmPaymentExecution(values: {
   actionBusy.value = "execution";
   actionMessage.value = "";
   sensitiveAction.error = "";
+  sensitiveAction.errorCode = null;
   const request = recordPaymentExecutionWithUpload(
     selection.paymentId,
     {
@@ -2620,6 +2630,7 @@ function confirmPaymentExecution(values: {
       sensitiveAction.visible = false;
       sensitiveAction.kind = null;
       sensitiveAction.error = "";
+      sensitiveAction.errorCode = null;
       actionMessageTone.value = "success";
       actionMessage.value =
         "实际付款已登记，付款详情已刷新。";
@@ -2636,6 +2647,7 @@ function confirmPaymentExecution(values: {
         actionMessage.value =
           `操作未完成：${reason}。已保留当前凭证与防重复提交凭证，可直接重试。`;
         sensitiveAction.error = reason;
+        sensitiveAction.errorCode = extractApiErrorCode(error);
       }
       return { status: "failed" as const };
     })
@@ -2764,6 +2776,8 @@ async function requestPaymentFileDownload(fileId = paymentActionForm.downloadFil
 
 async function executeSensitiveAction(values: { reason: string; password: string }) {
   sensitiveAction.error = "";
+  sensitiveAction.errorCode = null;
+  lastActionErrorCode.value = null;
   const actionKind = sensitiveAction.kind;
   let succeeded = false;
   let handledAsStolen = false;
@@ -2827,11 +2841,13 @@ async function executeSensitiveAction(values: { reason: string; password: string
     return;
   }
   sensitiveAction.error = actionMessage.value || "操作未完成，请核对信息后重试。";
+  sensitiveAction.errorCode = lastActionErrorCode.value;
 }
 
 async function runPaymentAction(key: string, action: () => Promise<unknown>) {
   actionBusy.value = key;
   actionMessage.value = "";
+  lastActionErrorCode.value = null;
   try {
     await action();
     await reloadPaymentDetail();
@@ -2842,6 +2858,7 @@ async function runPaymentAction(key: string, action: () => Promise<unknown>) {
     actionMessageTone.value = "danger";
     const reason = formatUnknownApiError(error, "未知错误");
     actionMessage.value = `操作未完成：${reason}。已保留当前输入，请核对后重试。`;
+    lastActionErrorCode.value = extractApiErrorCode(error);
     return false;
   } finally {
     actionBusy.value = "";
