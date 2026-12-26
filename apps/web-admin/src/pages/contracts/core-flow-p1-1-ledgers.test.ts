@@ -72,18 +72,11 @@ describe("PR-P1-1 core flow ledgers (JgLedgerCard + JgFilterBar V2)", () => {
     expect(source).toContain(":show-reset=\"true\"");
     expect(source).not.toContain("恢复默认 8 列");
     expect(defaultPaymentLedgerColumnKeys).toEqual([
-      "paymentNo",
-      "project",
-      "contractName",
-      "paymentMatter",
+      "matterSummary",
       "counterparty",
-      "initiatorName",
       "requestedAmount",
-      "paidAmountCents",
-      "approvalStatus",
-      "paymentStatus",
-      "pendingOwner",
-      "createdAt"
+      "initiatorName",
+      "paymentStatus"
     ]);
     expect(paymentLedgerColumns.every((col) => col.ellipsis !== true)).toBe(true);
     const paymentNoCol = paymentLedgerColumns.find((col) => col.colKey === "paymentNo");

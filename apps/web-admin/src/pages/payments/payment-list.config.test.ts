@@ -152,7 +152,8 @@ describe("payment ledger page configuration", () => {
       "initiatorName",
       "createdAtIso",
       "paymentStatus",
-      "approvalStatus"
+      "approvalStatus",
+      "pendingOwner"
     ]);
     expect(
       expandPaymentExportColumnKeys([
@@ -164,6 +165,7 @@ describe("payment ledger page configuration", () => {
         "createdAt",
         "paymentStatus",
         "approvalStatus",
+        "pendingOwner",
         "updatedAt",
         "operation"
       ])
@@ -178,6 +180,7 @@ describe("payment ledger page configuration", () => {
       "createdAtIso",
       "paymentStatus",
       "approvalStatus",
+      "pendingOwner",
       "updatedAtIso"
     ]);
 

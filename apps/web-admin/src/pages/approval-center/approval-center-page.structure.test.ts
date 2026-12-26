@@ -25,7 +25,10 @@ describe("ApprovalCenterPage 1440px first-screen columns, split peek pane, URL q
     expect(source).toContain("<JgAmount");
     expect(source).toContain("normalizeApprovalAmount(row.amountText)");
     expect(source).toContain("hide-symbol");
-    expect(source).toContain(':current-user-name="auth.user?.name"');
+    expect(source).toContain(':current-user-name="currentUserNameForRow(row)"');
+    expect(source).toContain('status-variant="dot"');
+    expect(source).toContain('hasVisibleModalDialog()');
+    expect(source).toContain("operation: { defaultWidth: 216, minWidth: 204 }");
     expect(source).toContain("projectName: { defaultVisible: false");
     expect(source).toContain("payeeName: { defaultVisible: false");
     expect(source).toContain("handlerName: { defaultVisible: false");

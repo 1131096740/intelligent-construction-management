@@ -65,6 +65,12 @@ const showStayedSubtext = computed(
   () => Boolean(props.row.stayedText && props.row.stayedText !== props.row.submittedAtText)
 );
 
+const showHeroParallelCompletion = computed(() => {
+  const completion = props.row.parallelCompletionText?.trim();
+  if (!completion) return false;
+  return !(props.row.currentHandlerSubtitle ?? "").includes(completion);
+});
+
 const reminderText = computed(() => {
   if (props.activeView !== "pendingApproval" || !props.row.latestInAppReminder) {
     return "";
@@ -127,7 +133,7 @@ const reminderText = computed(() => {
             class="jg-approval-peek-pane__overdue"
           >{{ overdueDisplayText }}</span>
           <span
-            v-if="row.parallelCompletionText"
+            v-if="showHeroParallelCompletion"
             class="jg-approval-peek-pane__parallel"
           >{{ row.parallelCompletionText }}</span>
         </div>

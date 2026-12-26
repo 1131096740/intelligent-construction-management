@@ -25,7 +25,7 @@
       title="审批事项"
       table-width-mode="auto"
       aria-label="审批中心台账"
-      @update:active-tab="(value) => { activeView = value as ApprovalCenterTabKey; }"
+      @update:active-tab="handleActiveTabChange"
     >
       <template
         v-if="showContinuousApprovalControls || hasAnyFilter"
@@ -319,7 +319,7 @@
                       :mode="row.currentHandlerMode"
                       :subtitle="row.currentHandlerSubtitle"
                       :fallback="row.currentNode"
-                      :current-user-name="auth.user?.name"
+                      :current-user-name="currentUserNameForRow(row)"
                     />
                     <span
                       v-if="shouldShowParallelCompletionText(row)"
@@ -462,7 +462,7 @@
               v-if="activePeekRow"
               :row="activePeekRow"
               :active-view="activeView"
-              :current-user-name="auth.user?.name"
+              :current-user-name="currentUserNameForRow(activePeekRow)"
               :can-withdraw="canWithdrawRow(activePeekRow)"
               :resolve-target="resolveRowTarget"
               @close="closePeekPane"
@@ -487,12 +487,19 @@
                 :code="row.businessCode"
                 :status-label="row.statusLabel"
                 :status-tone="row.statusTheme"
+                status-variant="dot"
                 :risk="row.overdue || row.isRejected"
                 :amount="row.amountText && row.amountText !== '—' ? row.amountText : undefined"
                 :amount-label="row.amountText && row.amountText !== '—' ? '涉及金额' : ''"
                 :facts="mobileApprovalFacts(row)"
               >
                 <template #tags>
+                  <JgStatusTag
+                    v-if="activeView === 'pendingApproval' && filters.actionGroup === 'all' && row.actionGroup === 'review'"
+                    variant="dot"
+                    label="待复核确认"
+                    tone="warning"
+                  />
                   <JgStatusTag
                     v-if="row.overdue"
                     variant="dot"
@@ -529,7 +536,7 @@
                       :mode="row.currentHandlerMode"
                       :subtitle="row.currentHandlerSubtitle"
                       :fallback="row.currentNode"
-                      :current-user-name="auth.user?.name"
+                      :current-user-name="currentUserNameForRow(row)"
                     />
                     <span
                       v-if="shouldShowParallelCompletionText(row)"
@@ -597,6 +604,8 @@
             :total-content="false"
             :page-size-options="APPROVAL_CENTER_PAGE_SIZE_OPTIONS"
             show-page-size
+            @current-change="handlePaginationChange"
+            @page-size-change="handlePaginationChange"
           />
         </div>
       </template>
@@ -630,7 +639,7 @@
             <JgBusinessRecordLink
               v-if="progressDialogRow.targetPath"
               :to="resolveRowTarget(progressDialogRow)"
-              :new-tab="true"
+              :new-tab="!compactRecords"
               appearance="button-outline"
               size="small"
               label="查看原单"
@@ -711,7 +720,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { hasNavigationEntryAccess } from "@jiangkong/shared-domain";
 import type { TableSort } from "tdesign-vue-next";
@@ -940,7 +949,7 @@ const APPROVAL_CENTER_FIRST_SCREEN_OVERRIDES: Partial<
     }
   >
 > = {
-  summary: { label: "事由与归属", defaultWidth: 320, minWidth: 240, defaultVisible: true },
+  summary: { label: "事由与归属", defaultWidth: 280, minWidth: 220, defaultVisible: true },
   amountText: { label: "金额（元）", defaultWidth: 132, minWidth: 112, defaultVisible: true },
   currentNode: { label: "当前待办人", defaultWidth: 148, minWidth: 120, defaultVisible: true },
   status: { label: "状态 / 进度", defaultWidth: 164, minWidth: 152, defaultVisible: true },
@@ -952,7 +961,7 @@ const APPROVAL_CENTER_FIRST_SCREEN_OVERRIDES: Partial<
   businessTypeLabel: { defaultVisible: false, defaultWidth: 112, minWidth: 96 },
   applicantName: { defaultVisible: false },
   updatedAt: { defaultVisible: false },
-  operation: { defaultWidth: 168, minWidth: 148 }
+  operation: { defaultWidth: 216, minWidth: 204 }
 };
 const APPROVAL_CENTER_FIRST_SCREEN_ORDER = [
   "summary",
@@ -1172,27 +1181,45 @@ const activeDataLoaded = computed(() => {
 
 const activePeekRow = computed<ApprovalCenterRow | null>(() => {
   if (compactRecords.value || !peekRowId.value) return null;
-  return filteredRows.value.find((row) => row.id === peekRowId.value) ?? null;
+  return pagedRows.value.find((row) => row.id === peekRowId.value) ?? null;
 });
 
-watch(activeView, () => {
+function handleActiveTabChange(value: string) {
+  activeView.value = value as ApprovalCenterTabKey;
   peekRowId.value = "";
-});
+}
 
-watch([filteredRows, activeDataLoaded], ([rows, loaded]) => {
-  if (!loaded || !peekRowId.value) return;
-  if (!rows.some((row) => row.id === peekRowId.value)) {
+function handlePaginationChange() {
+  peekRowId.value = "";
+}
+
+function currentUserNameForRow(row: ApprovalCenterRow): string | undefined {
+  return row.canHandle || activeView.value === "pendingApproval" ? auth.user?.name : undefined;
+}
+
+watch([filteredRows, activeDataLoaded, peekRowId], ([rows, loaded, targetPeekId]) => {
+  if (!loaded || !targetPeekId) return;
+  const matchIdx = rows.findIndex((row) => row.id === targetPeekId);
+  if (matchIdx < 0) {
     peekRowId.value = "";
+    return;
+  }
+  const targetPage = Math.floor(matchIdx / pageSize.value) + 1;
+  if (currentPage.value !== targetPage) {
+    currentPage.value = targetPage;
   }
 });
 
 const INTERACTIVE_ROW_CLICK_SELECTOR =
-  "a, button, input, select, textarea, [role='button'], [role='link'], .t-button, .t-link, .jg-copy-text__trigger, .jg-ledger-summary-cell__toggle";
+  "a, button, input, select, textarea, label, [role='button'], [role='link'], .t-button, .t-link, .t-checkbox, .t-table__expand-box, .jg-copy-text__trigger, .jg-ledger-summary-cell__toggle";
 
 function handleTableRowClick(context: unknown) {
   if (!context || typeof context !== "object") return;
   const { row, e } = context as { row?: ApprovalCenterRow; e?: MouseEvent };
   if (!row) return;
+  if (e?.defaultPrevented || e?.metaKey || e?.ctrlKey || e?.shiftKey || e?.altKey) return;
+  const selectedText = typeof window !== "undefined" ? window.getSelection?.()?.toString().trim() : "";
+  if (selectedText) return;
   const target = e?.target;
   if (target && typeof (target as HTMLElement).closest === "function") {
     if ((target as HTMLElement).closest(INTERACTIVE_ROW_CLICK_SELECTOR)) {
@@ -1210,12 +1237,33 @@ function closePeekPane() {
   peekRowId.value = "";
 }
 
+function hasVisibleModalDialog(): boolean {
+  if (typeof document === "undefined") return false;
+  const dialogs = document.querySelectorAll<HTMLElement>(".t-dialog__ctx .t-dialog");
+  for (const dialog of dialogs) {
+    if (dialog.offsetParent !== null || window.getComputedStyle(dialog).display !== "none") {
+      return true;
+    }
+  }
+  return false;
+}
+
+function scrollActivePeekRowIntoView() {
+  void nextTick(() => {
+    if (typeof document === "undefined") return;
+    document
+      .querySelector<HTMLElement>(".approval-table-desktop tbody tr.approval-row--peek-active")
+      ?.scrollIntoView?.({ block: "nearest" });
+  });
+}
+
 function handlePeekKeydown(event: KeyboardEvent) {
   if (
     compactRecords.value ||
     focusedReview.value ||
     progressDialogRow.value ||
     withdrawDialogRow.value ||
+    hasVisibleModalDialog() ||
     !pagedRows.value.length
   ) {
     return;
@@ -1236,11 +1284,12 @@ function handlePeekKeydown(event: KeyboardEvent) {
     if (nextRow) {
       event.preventDefault();
       peekRowId.value = nextRow.id;
+      scrollActivePeekRowIntoView();
     }
     return;
   }
 
-  if ((event.key === "o" || event.key === "O") && activePeekRow.value) {
+  if ((event.key === "o" || event.key === "O") && !event.repeat && activePeekRow.value) {
     const target = resolveRowTarget(activePeekRow.value);
     if (target) {
       event.preventDefault();
@@ -1420,6 +1469,7 @@ function resetFilters() {
     () => {
       filters.value = { ...emptyApprovalCenterFilters };
       syncedApprovalProjectId.value = "";
+      peekRowId.value = "";
     },
     { preserveKeys: ["view"] }
   );

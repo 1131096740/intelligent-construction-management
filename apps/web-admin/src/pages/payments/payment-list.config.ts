@@ -423,6 +423,9 @@ export function expandPaymentExportColumnKeys(visibleColumnKeys: readonly string
       if (!visibleSet.has("approvalStatus")) {
         pushUnique("approvalStatus");
       }
+      if (!visibleSet.has("pendingOwner")) {
+        pushUnique("pendingOwner");
+      }
       continue;
     }
     if (key === "initiatorName") {

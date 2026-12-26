@@ -267,6 +267,17 @@ describe("JgPendingHandlerCell", () => {
     expect(tooltip.props.content).toBe("杨济旭、杨颖、马利江、赵敏");
     expect(collectText(tooltip).trim()).toBe("你、杨颖 等 4 人");
 
+    // Truncated list promotes self when self is at index >= previewCount, keeping original tooltip order
+    const truncatedLateSelf = mountCell({
+      names: ["杨颖", "马利江", "赵敏", "杨济旭"],
+      mode: "all",
+      currentUserName: "杨济旭"
+    });
+    await nextTick();
+    const lateTooltip = findNodes(truncatedLateSelf, (node) => node.tag === "TTooltip")[0];
+    expect(lateTooltip.props.content).toBe("杨颖、马利江、赵敏、杨济旭");
+    expect(collectText(lateTooltip).trim()).toBe("你、杨颖 等 4 人");
+
     // Backward-compatible when currentUserName is omitted or unmatched
     const withoutSelf = mountCell({
       names: ["杨济旭", "杨颖", "马利江"],

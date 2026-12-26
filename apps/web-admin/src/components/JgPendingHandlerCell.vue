@@ -58,10 +58,23 @@ interface PendingHandlerNameItem {
 
 const visibleNameItems = computed<PendingHandlerNameItem[]>(() => {
   if (!hasNames.value) return [];
-  const source = isTruncated.value
-    ? sanitizedNames.value.slice(0, Math.max(1, effectiveMaxVisible.value - 1))
-    : sanitizedNames.value;
   const selfName = normalizedCurrentUserName.value;
+  let source: string[];
+  if (isTruncated.value) {
+    const previewCount = Math.max(1, effectiveMaxVisible.value - 1);
+    const baseSlice = sanitizedNames.value.slice(0, previewCount);
+    if (
+      selfName &&
+      sanitizedNames.value.includes(selfName) &&
+      !baseSlice.includes(selfName)
+    ) {
+      source = [selfName, ...sanitizedNames.value.filter((n) => n !== selfName).slice(0, Math.max(0, previewCount - 1))];
+    } else {
+      source = baseSlice;
+    }
+  } else {
+    source = sanitizedNames.value;
+  }
   return source.map((name) => {
     const isSelf = Boolean(selfName) && name === selfName;
     return {

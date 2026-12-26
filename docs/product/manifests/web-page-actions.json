@@ -12,12 +12,12 @@
     "registeredActionCount": 738,
     "pageActionCount": 106,
     "backgroundActionCount": 632,
-    "reachableVueFileCount": 329,
+    "reachableVueFileCount": 331,
     "routeRootCount": 131,
-    "totalVueFileCount": 337,
-    "parsedVueFileCount": 337,
-    "reachableProductionModuleCount": 604,
-    "templateEventDirectiveCount": 3137,
+    "totalVueFileCount": 339,
+    "parsedVueFileCount": 339,
+    "reachableProductionModuleCount": 606,
+    "templateEventDirectiveCount": 3148,
     "propCallbackDirectiveCount": 1,
     "coveredProductionMutationConsumerCount": 732,
     "candidateProductionMutationConsumerCount": 732,
@@ -26,10 +26,10 @@
     "blockerCount": 0
   },
   "evidence": {
-    "totalProductionModuleCount": 624,
-    "reachableProductionModuleCount": 604,
-    "totalVueFileCount": 337,
-    "parsedVueFileCount": 337
+    "totalProductionModuleCount": 626,
+    "reachableProductionModuleCount": 606,
+    "totalVueFileCount": 339,
+    "parsedVueFileCount": 339
   },
   "actions": [
     {
@@ -225,7 +225,7 @@
         "event": "call",
         "handler": "withdrawApprovalInstanceWithCapability",
         "kind": "background_call",
-        "sourceLine": 1365,
+        "sourceLine": 1534,
         "sourceColumn": 0
       },
       "semantic": "business_write",

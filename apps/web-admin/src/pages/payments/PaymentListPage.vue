@@ -252,7 +252,7 @@
           <template #requestedAmount="{ row }">
             <div
               v-if="row?.__isFoot || !row?.id"
-              class="payment-amount-cell payment-amount-cell--foot"
+              class="payment-amount-cell"
             >
               <span>{{ row?.requestedAmount || "—" }}</span>
               <span
@@ -280,7 +280,7 @@
             </div>
           </template>
           <template #requestedAmountFoot="{ row }">
-            <div class="payment-amount-cell payment-amount-cell--foot">
+            <div class="payment-amount-cell">
               <JgAmount
                 v-if="row?.requestedTotalCents !== null && row?.requestedTotalCents !== undefined"
                 :cents="row.requestedTotalCents"
@@ -365,7 +365,7 @@
             />
           </template>
           <template #paidAmountFoot="{ row }">
-            <div class="payment-amount-cell payment-amount-cell--foot">
+            <div class="payment-amount-cell">
               <JgAmount
                 v-if="row?.paidTotalCents !== null && row?.paidTotalCents !== undefined"
                 :cents="row.paidTotalCents"
@@ -806,13 +806,24 @@ const summaryValues = computed(() => {
 const filteredPaymentLedgerRows = computed(() => paymentLedgerRows.value);
 const paymentPageFootData = computed(() => {
   if (!filteredPaymentLedgerRows.value.length) return [];
+  const resolvedCols = paymentTablePrefs.resolvedColumns.value;
+  const hasVisibleAmountCol = resolvedCols.some(
+    (col) => col.colKey === "requestedAmount" || col.colKey === "paidAmountCents"
+  );
+  if (!hasVisibleAmountCol) return [];
   const requested = sumDisplayAmounts(
     filteredPaymentLedgerRows.value.map((row) => row.requestedAmount)
   );
   const paid = sumCentsValues(
     filteredPaymentLedgerRows.value.map((row) => row.paidAmountCents)
   );
-  const firstColKey = String(paymentTablePrefs.resolvedColumns.value[0]?.colKey ?? "matterSummary");
+  const labelCol = resolvedCols.find(
+    (col) =>
+      col.colKey !== "requestedAmount" &&
+      col.colKey !== "paidAmountCents" &&
+      col.colKey !== "operation"
+  );
+  const firstColKey = String(labelCol?.colKey ?? "matterSummary");
   return [
     {
       __isFoot: true,

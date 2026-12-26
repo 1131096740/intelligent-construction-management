@@ -322,6 +322,12 @@ describe("JgApprovalPeekPane", () => {
     const dotStatus = findNodes(container, (node) => node.props["data-variant"] === "dot");
     expect(dotStatus).toHaveLength(1);
 
+    // Parallel completion is not duplicated in hero status row when handler subtitle already contains it
+    const heroParallel = findNodes(container, (node) =>
+      String(node.props.class ?? "").includes("jg-approval-peek-pane__parallel")
+    );
+    expect(heroParallel).toHaveLength(0);
+
     // Primary link uses button-primary appearance with resolved href
     const primaryLink = findNodes(
       container,

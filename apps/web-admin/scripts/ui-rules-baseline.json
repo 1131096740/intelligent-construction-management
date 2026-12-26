@@ -3,20 +3,20 @@
   "description": "建工智管 UI/设计系统存量棘轮基线：只许减、不许增。任何未登记违例或计数超限立即阻断 CI；清理存量后运行 node scripts/check-ui-rules.mjs --update-baseline 收紧基线。",
   "summary": {
     "hardcodedFontSize": 66,
-    "hardcodedSpacing": 234,
+    "hardcodedSpacing": 233,
     "legacyTokenAlias": 0,
     "directTdVar": 9,
     "nonstandardBreakpoints": 0,
     "unsafeCurrencyConcat": 80,
     "hardcodedFontWeight": 44,
     "hardcodedLineHeight": 29,
-    "deprecatedWordBreak": 22,
+    "deprecatedWordBreak": 20,
     "hardcodedLetterSpacing": 1,
     "deprecatedComponentImports": 0,
     "pagesMissingResponsiveSkeleton": 5,
-    "pageScopedStyleLines": 13565,
-    "rawTagInPages": 471,
-    "warningButtonInPages": 98,
+    "pageScopedStyleLines": 13354,
+    "rawTagInPages": 456,
+    "warningButtonInPages": 96,
     "brandColorInPages": 109,
     "pseudoIconOrAbbrev": 0
   },
@@ -85,7 +85,6 @@
       "src/pages/necessary-expense-reserves/NecessaryExpenseReserveWorkbenchPage.vue": 1,
       "src/pages/organization/EmployeeManagementPage.vue": 1,
       "src/pages/organization/OrganizationManagementPage.vue": 13,
-      "src/pages/payments/PaymentListPage.vue": 1,
       "src/pages/project-fund-disputes/ProjectFundDisputeWorkbenchPage.vue": 1,
       "src/pages/projects/HistoryExpensePage.vue": 3,
       "src/pages/projects/ProjectOperatingTakeoverPage.vue": 2,
@@ -206,7 +205,6 @@
     "deprecatedWordBreak": {
       "src/app/responsive-layout.css": 5,
       "src/components/JgMoneyInput.vue": 1,
-      "src/components/JgPendingHandlerCell.vue": 2,
       "src/pages/approval-center/ApprovalDocumentsPage.vue": 2,
       "src/pages/clearing/ClearingWorkbenchPage.vue": 1,
       "src/pages/funds/BankFeeDetailPage.vue": 1,
@@ -231,7 +229,7 @@
       "src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
     ],
     "pageScopedStyleLines": {
-      "src/pages/approval-center/ApprovalCenterPage.vue": 244,
+      "src/pages/approval-center/ApprovalCenterPage.vue": 238,
       "src/pages/approval-center/ApprovalDocumentsPage.vue": 163,
       "src/pages/archives/ArchiveListPage.vue": 204,
       "src/pages/audit/AuditLogPage.vue": 271,
@@ -309,7 +307,7 @@
       "src/pages/payment-plans/PaymentPlanFormPage.vue": 204,
       "src/pages/payment-plans/PaymentPlanListPage.vue": 42,
       "src/pages/payments/PaymentDetailPage.vue": 169,
-      "src/pages/payments/PaymentListPage.vue": 353,
+      "src/pages/payments/PaymentListPage.vue": 148,
       "src/pages/payments/PaymentWorkbenchPage.vue": 300,
       "src/pages/project-fund-disputes/ProjectFundDisputeWorkbenchPage.vue": 156,
       "src/pages/projects/HistoryExpensePage.vue": 206,
@@ -336,7 +334,6 @@
       "src/pages/temporary-contract-advances/TemporaryContractAdvanceListPage.vue": 176
     },
     "rawTagInPages": {
-      "src/pages/approval-center/ApprovalCenterPage.vue": 10,
       "src/pages/approval-center/ApprovalDocumentsPage.vue": 4,
       "src/pages/archives/ArchiveListPage.vue": 2,
       "src/pages/audit/AuditLogPage.vue": 12,
@@ -430,7 +427,6 @@
       "src/pages/payment-plans/components/PaymentPlanBalanceOverview.vue": 6,
       "src/pages/payment-plans/components/PaymentPlanCandidateDialog.vue": 4,
       "src/pages/payment-plans/components/PaymentPlanMobileItemCards.vue": 2,
-      "src/pages/payments/PaymentListPage.vue": 5,
       "src/pages/payments/PaymentWorkbenchPage.vue": 1,
       "src/pages/payments/RegisteredPaymentExecutionPanel.vue": 3,
       "src/pages/payments/components/PaymentDetailOverviewTab.vue": 2,
@@ -473,7 +469,6 @@
       "src/pages/temporary-contract-advances/TemporaryContractAdvanceListPage.vue": 3
     },
     "warningButtonInPages": {
-      "src/pages/approval-center/ApprovalCenterPage.vue": 2,
       "src/pages/clearing/ClearingWorkbenchPage.vue": 1,
       "src/pages/contracts/ContractLegacyDebtOffsetDetailPage.vue": 3,
       "src/pages/contracts/ContractSignedArchiveDualReviewSection.vue": 1,
