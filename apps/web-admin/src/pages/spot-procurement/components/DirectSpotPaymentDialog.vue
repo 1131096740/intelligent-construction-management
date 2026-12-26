@@ -24,6 +24,7 @@ import {
   SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY,
   spotProcurementQuotationFileError
 } from "../../../components/file-upload-policy.config";
+import JgMoneyInput from "../../../components/JgMoneyInput.vue";
 import { useAuthStore } from "../../../auth/auth.store";
 import {
   calculateSpotProcurementLineAmountCents,
@@ -980,12 +981,12 @@ async function submit(submitImmediately: boolean) {
 
         <label class="field">
           <span>本次付款申请金额（元）*</span>
-          <t-input
+          <JgMoneyInput
             v-model="form.requestedAmountYuan"
-            v-input-mode="'decimal'"
-            :status="!isEditMode && settlementContext?.isRemainingExhausted && !form.requestedAmountYuan.trim() ? 'warning' : undefined"
+            unit="yuan"
+            required
             :placeholder="requestedAmountPlaceholder"
-            @change="onRequestedAmountChange"
+            @update:model-value="onRequestedAmountChange"
           />
           <small
             v-if="!isEditMode && settlementContext?.isRemainingExhausted"
@@ -1169,22 +1170,25 @@ async function submit(submitImmediately: boolean) {
           </label>
           <label class="line-field">
             <span class="line-field__label">单价(元)</span>
-            <t-input
-              v-model="line.unitPrice"
-              v-input-mode="'decimal'"
+            <JgMoneyInput
+              :model-value="line.unitPrice"
+              unit="yuan"
+              :max-decimals="4"
               size="small"
+              :show-rmb-hint="false"
               placeholder="单价(元)"
-              @change="onLineMetricChange(line)"
+              @update:model-value="(val) => { line.unitPrice = val; onLineMetricChange(line); }"
             />
           </label>
           <label class="line-field">
             <span class="line-field__label">小计(元)</span>
-            <t-input
-              v-model="line.amountYuan"
-              v-input-mode="'decimal'"
+            <JgMoneyInput
+              :model-value="line.amountYuan"
+              unit="yuan"
               size="small"
+              :show-rmb-hint="false"
               placeholder="小计(元)"
-              @change="recomputeTotalFromLines"
+              @update:model-value="(val) => { line.amountYuan = val; recomputeTotalFromLines(); }"
             />
           </label>
           <t-button

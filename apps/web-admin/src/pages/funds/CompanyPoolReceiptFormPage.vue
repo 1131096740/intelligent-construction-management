@@ -25,12 +25,11 @@ import { useAuthStore } from "../../auth/auth.store";
 import DurableFilePicker from "../../components/DurableFilePicker.vue";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
 import JgFormDraftBar from "../../components/JgFormDraftBar.vue";
+import JgMoneyInput from "../../components/JgMoneyInput.vue";
 import { useServerFormDraft } from "../../composables/useServerFormDraft";
 import { toastSuccess } from "../../lib/feedback-toast";
 import { notifySaveDraftAndStartNextResult } from "../../lib/form-draft-next";
-import { vInputMode } from "../../lib/input-mode";
 import { readSingleRouteQuery } from "../../lib/new-tab-navigation";
-import { formatMoneyInputRmbHint } from "../../lib/rmb-uppercase";
 import { useUnsavedChangesGuard } from "../../lib/use-unsaved-changes-guard";
 import { formatLedgerMoney } from "./fund-account-ledger.helpers";
 import {
@@ -183,7 +182,6 @@ const willDirectConfirm = computed(() => {
     : selectedAccountMeta.value.directConfirmForHistorical;
 });
 
-const amountRmbHint = computed(() => formatMoneyInputRmbHint(form.amountYuan));
 
 const draftEnabled = computed(() => !isResubmit.value);
 const formDraft = useServerFormDraft({
@@ -720,12 +718,12 @@ watch(
             </t-form-item>
 
             <t-form-item label="入账金额（元）" required>
-              <t-input
+              <JgMoneyInput
                 v-model="form.amountYuan"
-                v-input-mode="'decimal'"
+                unit="yuan"
+                required
                 placeholder="请输入正数金额，最多两位小数"
               />
-              <div v-if="amountRmbHint" class="field-hint">{{ amountRmbHint }}</div>
             </t-form-item>
           </div>
 

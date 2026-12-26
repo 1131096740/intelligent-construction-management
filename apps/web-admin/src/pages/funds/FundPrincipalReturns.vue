@@ -19,6 +19,7 @@ import BankFeeOptionalField from "../../components/BankFeeOptionalField.vue";
 import DirectorProxyPaymentField from "../../components/DirectorProxyPaymentField.vue";
 import { parseOptionalBankFeeYuanToCentsString } from "../../lib/bank-fee-input";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
+import JgMoneyInput from "../../components/JgMoneyInput.vue";
 import { fetchFundAccounts, type FundAccount } from "../../api/fund-account.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import {
@@ -1324,10 +1325,11 @@ async function submitReversePayment() {
           v-if="selected.kind !== 'act' || selected.action === 'reduce' || selected.action === 'edit_draft' || selected.action === 'save_draft' || selected.action === 'resubmit'"
           :label="selected.kind === 'act' && selected.action === 'reduce' ? '核减后的批准总额（元）' : '金额（元）'"
         >
-          <t-input
+          <JgMoneyInput
             v-model="form.amount"
+            unit="yuan"
+            :max-decimals="4"
             placeholder="最多四位小数"
-            inputmode="decimal"
           />
         </t-form-item>
         <template v-if="selected.kind === 'pay'">
@@ -1352,10 +1354,12 @@ async function submitReversePayment() {
             :key="source.id"
             :label="`来源 ${index + 1} · ${source.sourceName || '待核对来源'} · 可用 ${formatYuanDisplay(source.amountYuan)}`"
           >
-            <t-input
-              v-model="allocations[source.id!]"
+            <JgMoneyInput
+              :model-value="allocations[source.id!] ?? ''"
+              unit="yuan"
+              :max-decimals="4"
               placeholder="本次使用金额（元）"
-              inputmode="decimal"
+              @update:model-value="(val) => (allocations[source.id!] = val)"
             />
           </t-form-item>
           <DirectorProxyPaymentField

@@ -22,6 +22,7 @@ describe("ProcurementLineEditor mobile cards and currency formatting", () => {
     const capturedInputs: Array<{
       placeholder: string;
       onChange?: (val: unknown) => void;
+      onUpdateModelValue?: (val: unknown) => void;
     }> = [];
 
     function createApp() {
@@ -43,15 +44,17 @@ describe("ProcurementLineEditor mobile cards and currency formatting", () => {
         defineComponent({
           props: {
             value: { type: String, default: "" },
+            modelValue: { type: String, default: "" },
             placeholder: { type: String, default: "" },
             onChange: { type: Function, default: undefined }
           },
-          setup(props) {
+          setup(props, { attrs }) {
             capturedInputs.push({
               placeholder: props.placeholder,
-              onChange: props.onChange as ((val: unknown) => void) | undefined
+              onChange: props.onChange as ((val: unknown) => void) | undefined,
+              onUpdateModelValue: attrs["onUpdate:modelValue"] as ((val: unknown) => void) | undefined
             });
-            return () => h("input", { value: props.value, placeholder: props.placeholder });
+            return () => h("input", { value: props.modelValue || props.value, placeholder: props.placeholder });
           }
         })
       );
@@ -91,8 +94,8 @@ describe("ProcurementLineEditor mobile cards and currency formatting", () => {
     qtyInput!.onChange!("4");
     await renderToString(createApp());
     const unitPriceInput = capturedInputs.filter((item) => item.placeholder === "可留空")[1];
-    expect(unitPriceInput?.onChange).toBeTypeOf("function");
-    unitPriceInput!.onChange!("25.5");
+    expect(unitPriceInput?.onUpdateModelValue).toBeTypeOf("function");
+    unitPriceInput!.onUpdateModelValue!("25.5");
 
     const updatedHtml = await renderToString(createApp());
     expect(updatedHtml).toContain("小计：¥102.00");

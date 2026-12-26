@@ -255,6 +255,7 @@ import BusinessRecordCard from "../components/BusinessRecordCard.vue";
 import JgCopyText from "../components/JgCopyText.vue";
 import JgBusinessRecordLink from "../components/JgBusinessRecordLink.vue";
 import JgLedgerTable from "../components/JgLedgerTable.vue";
+import JgMoneyInput from "../components/JgMoneyInput.vue";
 import LedgerColumnSettings from "../components/LedgerColumnSettings.vue";
 import SettingsPage from "./settings/SettingsPage.vue";
 import JgActiveSessionsPanel from "./settings/components/JgActiveSessionsPanel.vue";
@@ -278,6 +279,7 @@ for (const [comp, rel] of [
   [JgCopyText, "../components/JgCopyText.vue"],
   [JgBusinessRecordLink, "../components/JgBusinessRecordLink.vue"],
   [JgLedgerTable, "../components/JgLedgerTable.vue"],
+  [JgMoneyInput, "../components/JgMoneyInput.vue"],
   [LedgerColumnSettings, "../components/LedgerColumnSettings.vue"],
   [SettingsPage, "./settings/SettingsPage.vue"],
   [JgActiveSessionsPanel, "./settings/components/JgActiveSessionsPanel.vue"],

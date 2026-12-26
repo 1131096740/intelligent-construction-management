@@ -5,6 +5,7 @@ import * as Vue from "vue";
 import { createRenderer, defineComponent, h, nextTick, ref } from "vue";
 import { compileScript, parse } from "vue/compiler-sfc";
 import ts from "typescript";
+import { formatCentsDisplay } from "../../../lib/money";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CoreFlowApiError } from "../../../api/core-flow-http.helpers";
 import type { UpwardRemittanceCompanyContext } from "../../../api/fund-account.api";
@@ -506,6 +507,7 @@ describe("upward remittance Phase A frontend components and composable", () => {
           return {
             centsTextToInputYuanText: (v: string) => (Number(v) / 100).toFixed(2),
             centsTextToYuanText: (v: string) => (Number(v) / 100).toFixed(2),
+            formatCentsDisplay,
             yuanTextToCentsText: (v: string) => String(Math.round(Number(v) * 100))
           };
         }
@@ -570,6 +572,16 @@ describe("upward remittance Phase A frontend components and composable", () => {
         if (name === "../../../components/JgBusinessHelp.vue") {
           return { default: defineComponent({ setup: () => () => h("span") }) };
         }
+        if (name === "../../../components/JgMoneyInput.vue") {
+          return {
+            default: defineComponent({
+              inheritAttrs: false,
+              setup(_, { attrs }) {
+                return () => h("TInput", attrs);
+              }
+            })
+          };
+        }
         if (name === "../../../composables/useCompactViewport") {
           return { useCompactViewport: () => ref(false) };
         }
@@ -631,7 +643,7 @@ describe("upward remittance Phase A frontend components and composable", () => {
     (contractSelect.props["onUpdate:modelValue"] as (v: string) => void)("contract-1");
     await flush();
     expect(contextMock).toHaveBeenCalledWith("co-1", "2026-08-15");
-    expect(collectText(staffRoot)).toContain("最新累计结算：2026-08（第2期累计） · ¥2500.00");
+    expect(collectText(staffRoot)).toContain("最新累计结算：2026-08（第2期累计） · ¥2,500.00");
     expect(collectText(staffRoot)).not.toContain("2026-07（第1期累计）");
 
     // Required validations: missing amount -> blocked
@@ -763,6 +775,7 @@ describe("upward remittance Phase A frontend components and composable", () => {
         return {
           centsTextToInputYuanText: (v: string) => (Number(v) / 100).toFixed(2),
           centsTextToYuanText: (v: string) => (Number(v) / 100).toFixed(2),
+          formatCentsDisplay,
           yuanTextToCentsText: (v: string) => String(Math.round(Number(v) * 100))
         };
       }
@@ -834,6 +847,16 @@ describe("upward remittance Phase A frontend components and composable", () => {
       if (name === "../../../components/JgBusinessHelp.vue") {
         return { default: defineComponent({ setup: () => () => h("span") }) };
       }
+      if (name === "../../../components/JgMoneyInput.vue") {
+        return {
+          default: defineComponent({
+            inheritAttrs: false,
+            setup(_, { attrs }) {
+              return () => h("TInput", attrs);
+            }
+          })
+        };
+      }
       throw new Error(`Unexpected dependency in ConstructionEnterprisePaymentDialog: ${name}`);
     });
 
@@ -858,7 +881,7 @@ describe("upward remittance Phase A frontend components and composable", () => {
     // 1. Select takeover contract -> auto-binds latest settlement, optional invoice stays collapsed
     (contractSelect.props["onUpdate:modelValue"] as (v: string) => void)("contract-takeover-sand");
     await flush();
-    expect(collectText(root)).toContain("最新累计结算：2026-08累计结算 · ¥300000.00");
+    expect(collectText(root)).toContain("最新累计结算：2026-08累计结算 · ¥300,000.00");
 
     // Expand optional section and select an invoice, then switch to co-2 contract (no settlements, no invoices)
     const toggleBtn = findNodes(root, (n) => n.tag === "TButton" && collectText(n).includes("展开更多选填项"))[0]!;
@@ -866,7 +889,7 @@ describe("upward remittance Phase A frontend components and composable", () => {
     await flush();
     const invoiceSelect = findNodes(root, (n) => n.tag === "TSelect")[1]!;
     expect(invoiceSelect.props.options).toEqual([
-      { label: "01100/668899 · ¥150000.00", value: "inv-sand-1" }
+      { label: "01100/668899 · ¥150,000.00", value: "inv-sand-1" }
     ]);
     (invoiceSelect.props["onUpdate:modelValue"] as (v: string) => void)("inv-sand-1");
     await flush();
@@ -911,7 +934,7 @@ describe("upward remittance Phase A frontend components and composable", () => {
     recordUpstreamMock.mockClear();
     (contractSelect.props["onUpdate:modelValue"] as (v: string) => void)("contract-takeover-sand");
     await flush();
-    expect(collectText(root)).toContain("最新累计结算：2026-08累计结算 · ¥300000.00");
+    expect(collectText(root)).toContain("最新累计结算：2026-08累计结算 · ¥300,000.00");
     (evidenceTextarea.props["onUpdate:modelValue"] as (v: string) => void)("工行回单 T-101");
     (passwordInput.props["onUpdate:modelValue"] as (v: string) => void)("cashier-pw");
     await flush();
@@ -1209,6 +1232,7 @@ describe("upward remittance Phase A frontend components and composable", () => {
           return {
             centsTextToInputYuanText: (v: string) => (Number(v) / 100).toFixed(2),
             centsTextToYuanText: (v: string) => (Number(v) / 100).toFixed(2),
+            formatCentsDisplay,
             yuanTextToCentsText: (v: string) => String(Math.round(Number(v) * 100))
           };
         }
@@ -1288,6 +1312,16 @@ describe("upward remittance Phase A frontend components and composable", () => {
         }
         if (name === "../../../components/JgBusinessHelp.vue") {
           return { default: defineComponent({ setup: () => () => h("span") }) };
+        }
+        if (name === "../../../components/JgMoneyInput.vue") {
+          return {
+            default: defineComponent({
+              inheritAttrs: false,
+              setup(_, { attrs }) {
+                return () => h("TInput", attrs);
+              }
+            })
+          };
         }
         if (name === "../../../composables/useCompactViewport") {
           return { useCompactViewport: () => ref(false) };

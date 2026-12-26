@@ -53,7 +53,8 @@ import {
 } from "../../../api/core-flow-read.api";
 import SensitiveActionDialog from "../../../components/SensitiveActionDialog.vue";
 import { formatUnknownApiError } from "../../../api/error-message";
-import { centsTextToInputYuanText, centsTextToYuanText, yuanTextToCentsText } from "../../../lib/money";
+import { centsTextToInputYuanText, formatCentsDisplay, yuanTextToCentsText } from "../../../lib/money";
+import JgMoneyInput from "../../../components/JgMoneyInput.vue";
 import {
   CONTRACT_PRICING_MODE_OPTIONS,
   pricingModeToAmountNature,
@@ -1203,7 +1204,7 @@ function required(value: string, label: string) {
 }
 
 function formatMoney(value: string | null) {
-  return value === null ? "无固定总价" : `¥${centsTextToYuanText(value)}`;
+  return formatCentsDisplay(value, { emptyText: "无固定总价" });
 }
 
 function formatDate(value: string) {
@@ -1837,11 +1838,17 @@ function errorMessage(error: unknown, fallback: string) {
             :options="pricingModeOptions"
             :disabled="recordMode !== 'original'"
           />
-          <t-input
+          <label
             v-if="pricingModeToAmountNature(contractForm.pricingMode) === 'fixed'"
-            v-model="contractForm.amountYuan"
-            label="合同金额（元）"
-          />
+            class="affiliate-ledger__field"
+          >
+            <span class="jg-field-label">合同金额（元）</span>
+            <JgMoneyInput
+              v-model="contractForm.amountYuan"
+              unit="yuan"
+              required
+            />
+          </label>
           <label
             v-if="!isDirectPaymentContract(contractForm.contractType)"
             class="affiliate-ledger__switch-field"
@@ -1853,11 +1860,15 @@ function errorMessage(error: unknown, fallback: string) {
             />
           </label>
           <template v-if="!isDirectPaymentContract(contractForm.contractType) && contractForm.advanceAllowed">
-            <t-input
-              v-model="contractForm.advanceLimitYuan"
-              label="预付款上限（元）"
-              :disabled="recordMode !== 'original'"
-            />
+            <label class="affiliate-ledger__field">
+              <span class="jg-field-label">预付款上限（元）</span>
+              <JgMoneyInput
+                v-model="contractForm.advanceLimitYuan"
+                unit="yuan"
+                required
+                :disabled="recordMode !== 'original'"
+              />
+            </label>
             <label class="affiliate-ledger__field">
               <span class="jg-field-label">预付款约定摘要</span>
               <t-textarea
@@ -1909,10 +1920,14 @@ function errorMessage(error: unknown, fallback: string) {
             v-model="settlementForm.periodLabel"
             label="结算期间"
           />
-          <t-input
-            v-model="settlementForm.amountYuan"
-            label="结算金额（元）"
-          />
+          <label class="affiliate-ledger__field">
+            <span class="jg-field-label">结算金额（元）</span>
+            <JgMoneyInput
+              v-model="settlementForm.amountYuan"
+              unit="yuan"
+              required
+            />
+          </label>
         </template>
 
         <template v-else>
@@ -1957,10 +1972,14 @@ function errorMessage(error: unknown, fallback: string) {
             label="付款日期"
             value-type="YYYY-MM-DD"
           />
-          <t-input
-            v-model="paymentForm.amountYuan"
-            label="付款金额（元）"
-          />
+          <label class="affiliate-ledger__field">
+            <span class="jg-field-label">付款金额（元）</span>
+            <JgMoneyInput
+              v-model="paymentForm.amountYuan"
+              unit="yuan"
+              required
+            />
+          </label>
           <t-input
             v-if="recordMode === 'original'"
             v-model="paymentForm.externalPaymentReference"

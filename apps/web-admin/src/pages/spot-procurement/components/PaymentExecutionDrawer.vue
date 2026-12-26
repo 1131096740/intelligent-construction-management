@@ -7,8 +7,9 @@ import type {
   SpotProcurementPaymentMethod
 } from "../../../api/spot-procurement.api";
 import { CORE_ARCHIVE_UPLOAD_POLICY } from "../../../components/file-upload-policy.config";
+import JgMoneyInput from "../../../components/JgMoneyInput.vue";
 import JgSlideDrawer from "../../../components/JgSlideDrawer.vue";
-import { centsTextToYuanText } from "../../../lib/money";
+import { centsTextToYuanText, formatCentsDisplay } from "../../../lib/money";
 import {
   defaultSpotPaymentExecutionDraft,
   spotPaymentExecutionVoucherLabel
@@ -157,7 +158,7 @@ function validateFacts() {
     ? BigInt(props.remainingAmountCents)
     : 0n;
   if (cents === null || cents <= 0n) return "本次实际付款金额必须大于 0，且最多 2 位小数";
-  if (cents > remaining) return `本次实际付款不能超过剩余待付 ¥${centsTextToYuanText(remaining.toString())}`;
+  if (cents > remaining) return `本次实际付款不能超过剩余待付 ${formatCentsDisplay(remaining.toString())}`;
   if (!form.paidAt) return "请填写实际付款时间";
   const selectedChannel = props.paymentChannels.find(
     (channel) => channel.id === form.paymentChannelId
@@ -243,8 +244,10 @@ function setInnerInputLabel(
           <div><dt>剩余待付</dt><dd>¥{{ remainingAmountCents ? centsTextToYuanText(remainingAmountCents) : "0.00" }}</dd></div>
           <div><dt>凭证要求</dt><dd>{{ voucherLabel }}</dd></div>
         </dl>
-        <label><span>本次实际付款金额</span><t-input
+        <label><span>本次实际付款金额</span><JgMoneyInput
           v-model="form.amountYuan"
+          unit="yuan"
+          required
           placeholder="元，最多 2 位小数"
           :disabled="locked"
         /></label>
@@ -365,8 +368,10 @@ function setInnerInputLabel(
           <div><dt>剩余待付</dt><dd>¥{{ remainingAmountCents ? centsTextToYuanText(remainingAmountCents) : "0.00" }}</dd></div>
           <div><dt>凭证要求</dt><dd>{{ voucherLabel }}</dd></div>
         </dl>
-        <label><span>本次实际付款金额</span><t-input
+        <label><span>本次实际付款金额</span><JgMoneyInput
           v-model="form.amountYuan"
+          unit="yuan"
+          required
           placeholder="元，最多 2 位小数"
           :disabled="locked"
         /></label>

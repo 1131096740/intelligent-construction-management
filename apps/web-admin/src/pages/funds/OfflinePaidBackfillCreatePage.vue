@@ -27,6 +27,7 @@ import { formatUnknownApiError } from "../../api/error-message";
 import { broadcastWorkItemsMutated } from "../../app/work-item-sync";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
 import JgFormDraftBar from "../../components/JgFormDraftBar.vue";
+import JgMoneyInput from "../../components/JgMoneyInput.vue";
 import { useServerFormDraft } from "../../composables/useServerFormDraft";
 import type { UserFormDraftAttachmentInput } from "../../api/user-form-draft.api";
 import { notifySaveDraftAndStartNextResult } from "../../lib/form-draft-next";
@@ -37,9 +38,7 @@ import {
   findExternalLoanBorrowerByName,
   findSameNameSystemUser
 } from "../../lib/external-loan-borrower";
-import { vInputMode } from "../../lib/input-mode";
 import { readSingleRouteQuery } from "../../lib/new-tab-navigation";
-import { formatMoneyInputRmbHint } from "../../lib/rmb-uppercase";
 import { useUnsavedChangesGuard } from "../../lib/unsaved-changes-guard";
 import { formatLedgerMoney } from "./fund-account-ledger.helpers";
 import {
@@ -505,7 +504,7 @@ const formDraft = useServerFormDraft({
             : "出资方待核对";
           if (allocCents !== null && availCents !== null && allocCents > availCents) {
             warnings.push(
-              `资金来源池「${sourceLabel}」当前可用余额（${formatLedgerMoney(currentSource.amountYuan)}）低于草稿原分配金额（¥${rawAmount.trim()}），请调整来源分配`
+              `资金来源池「${sourceLabel}」当前可用余额（${formatLedgerMoney(currentSource.amountYuan)}）低于草稿原分配金额（${formatLedgerMoney(rawAmount.trim())}），请调整来源分配`
             );
           } else {
             const prevBal = savedBalances[sourceId];
@@ -1091,11 +1090,11 @@ const backfillLeaveGuard = useUnsavedChangesGuard({
               label="实际付款金额（元）"
               required-mark
             >
-              <t-input
+              <JgMoneyInput
                 v-model="form.paidAmountYuan"
-                v-input-mode="'decimal'"
+                unit="yuan"
+                required
                 placeholder="例如：5481.00"
-                :tips="formatMoneyInputRmbHint(form.paidAmountYuan)"
               />
             </t-form-item>
 
@@ -1221,22 +1220,20 @@ const backfillLeaveGuard = useUnsavedChangesGuard({
               class="backfill-grid"
             >
               <t-form-item label="已开发票冲抵金额（元，计入成本）">
-                <t-input
+                <JgMoneyInput
                   v-model="form.loanOffsetAmountYuan"
-                  v-input-mode="'decimal'"
+                  unit="yuan"
                   placeholder="例如：3000.00"
-                  :tips="formatMoneyInputRmbHint(form.loanOffsetAmountYuan)"
                 />
               </t-form-item>
               <t-form-item
                 v-if="form.openingTreatment === 'included_in_opening'"
                 label="已退回现金金额（元，仅历史已含核对余额内单据填写）"
               >
-                <t-input
+                <JgMoneyInput
                   v-model="form.loanRepaidAmountYuan"
-                  v-input-mode="'decimal'"
+                  unit="yuan"
                   placeholder="例如：500.00"
-                  :tips="formatMoneyInputRmbHint(form.loanRepaidAmountYuan)"
                 />
               </t-form-item>
             </div>

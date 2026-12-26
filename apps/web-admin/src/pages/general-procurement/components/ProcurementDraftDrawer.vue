@@ -8,6 +8,7 @@ import { formatUnknownApiError } from "../../../api/error-message";
 import GeneralProcurementRequestGrid from "./GeneralProcurementRequestGrid.vue";
 import LegacyProcurementDraftDrawer from "./LegacyProcurementDraftDrawer.vue";
 import JgBusinessHelp from "../../../components/JgBusinessHelp.vue";
+import JgMoneyInput from "../../../components/JgMoneyInput.vue";
 import JgSlideDrawer from "../../../components/JgSlideDrawer.vue";
 const props = defineProps<{ visible: boolean; detail?: ProcurementDetail }>();
 const emit = defineEmits<{ "update:visible": [value: boolean]; saved: [id: string]; "dirty-change": [dirty: boolean] }>();
@@ -227,19 +228,16 @@ async function updateProcurementWithCapability(id: string, body: Parameters<type
       </div>
       <div class="request-field">
         <label class="request-field__label">整单预计金额（元）</label>
-        <t-input
+        <JgMoneyInput
           v-model="estimate"
+          unit="yuan"
+          :max-decimals="4"
           :disabled="busy || !!pendingPayload"
-          :status="estimateError ? 'error' : undefined"
+          :error="estimateError"
           placeholder="选填，预计金额（元）"
           aria-label="整单独立预计金额"
           @blur="handleEstimateBlur"
         />
-        <small
-          v-if="estimateError"
-          class="request-field__error"
-          role="alert"
-        >{{ estimateError }}</small>
       </div>
       <div class="request-field">
         <label class="request-field__label">用途说明</label>

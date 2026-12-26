@@ -9,6 +9,7 @@ import { formatUnknownApiError } from "../../api/error-message";
 import BankFeeOptionalField from "../../components/BankFeeOptionalField.vue";
 import ApprovalWithdrawDialog, { type ApprovalWithdrawFact } from "../../components/ApprovalWithdrawDialog.vue";
 import DutySmsStatusPanel from "../../components/DutySmsStatusPanel.vue";
+import JgMoneyInput from "../../components/JgMoneyInput.vue";
 import { parseOptionalBankFeeYuanToCentsString } from "../../lib/bank-fee-input";
 import { formatYuanDisplay } from "../../lib/money";
 import { useAuthStore } from "../../auth/auth.store";
@@ -612,12 +613,14 @@ async function submit(proposal: FundTransferCommand | null) {
           :key="source.id"
         >
           {{ sourceLabel(source) }}
-          <t-input
-            v-model="allocations[source.id]"
+          <JgMoneyInput
+            :model-value="allocations[source.id] ?? ''"
+            unit="yuan"
+            :max-decimals="4"
             :aria-label="`转出金额：${sourceLabel(source)}`"
-            inputmode="decimal"
             placeholder="未使用的来源留空"
             :disabled="busy"
+            @update:model-value="(val) => (allocations[source.id] = val)"
           />
         </label>
         <p v-if="origin && !sourceRows.length">
@@ -713,12 +716,14 @@ async function submit(proposal: FundTransferCommand | null) {
           :key="source.id"
         >
           {{ sourceLabel(source) }}
-          <t-input
-            v-model="allocations[source.id]"
+          <JgMoneyInput
+            :model-value="allocations[source.id] ?? ''"
+            unit="yuan"
+            :max-decimals="4"
             :aria-label="`草稿转出金额：${sourceLabel(source)}`"
-            inputmode="decimal"
             placeholder="未使用的来源留空"
             :disabled="busy"
+            @update:model-value="(val) => (allocations[source.id] = val)"
           />
         </label>
         <label>

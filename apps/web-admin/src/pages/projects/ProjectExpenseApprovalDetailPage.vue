@@ -511,9 +511,9 @@
             class="execution-field"
           >
             <span>{{ detail.isParallel ? "董事长/总经理批准金额" : "终审批准金额" }}</span>
-            <t-input
+            <JgMoneyInput
               v-model="form.approvedAmountYuan"
-              inputmode="decimal"
+              unit="yuan"
               :placeholder="detail.isParallel ? '批准金额（元，不填则按申请金额）' : '终审批准金额（元，不填则按申请金额）'"
             />
           </label>
@@ -704,7 +704,7 @@ import {
   resubmitProjectExpenseDraft,
   updateProjectExpenseDraft
 } from "../../api/project-expense.api";
-import { centsTextToInputYuanText, centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
+import { centsTextToInputYuanText, formatCentsDisplay, yuanTextToCentsText } from "../../lib/money";
 import { projectExpenseApprovedAmountCents } from "./project-expense-approval.config";
 
 interface ProjectExpenseExecutionSelection {
@@ -1216,7 +1216,7 @@ function routeParam(value: string | string[] | undefined) {
 }
 
 function formatCents(value: string) {
-  return `¥${centsTextToYuanText(value)}`;
+  return formatCentsDisplay(value);
 }
 
 async function loadDetail(): Promise<boolean> {
