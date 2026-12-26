@@ -957,6 +957,23 @@ function sortObjectKeys(obj) {
   return out;
 }
 
+function extractVisibleTemplateText(source) {
+  const cleanTemplate = stripHtmlComments(extractTemplateBlock(source));
+  if (!cleanTemplate) return "";
+  return cleanTemplate
+    .replace(/\{\{[\s\S]*?\}\}/g, " ")
+    .replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<(?:[^>"']|"[^"]*"|'[^']*')*>/g, " ");
+}
+
+const RAW_T_TAG_RE = /<t-tag(?=\s|\/?>)/gi;
+const T_BUTTON_OPEN_TAG_RE = /<t-button(?=\s|\/?>)(?:[^>"']|"[^"]*"|'[^']*')*>/gi;
+const WARNING_BUTTON_THEME_RE =
+  /\s(?:(?::|v-bind:)?theme)\s*=\s*(?:"(?:'warning'|warning)"|'(?:"warning"|warning)')/i;
+const PAGE_BRAND_COLOR_RE = /var\(\s*--jg-color-brand(?=[-\s,)])/gi;
+const PSEUDO_ICON_OR_ABBREV_RE = /[◐✔✗↗◉]|[¥￥]\d+(?:\.\d+)?k\b|逾\d+d\b/gi;
+
 /**
  * 扫描单个文件的存量棘轮指标。
  */
@@ -965,7 +982,10 @@ export function scanFileRatchetMetrics(relative, source) {
   const isScriptOrTemplateFile = /\.(vue|ts)$/.test(relative);
   const isTestFile = /\.(?:test|spec)\.[cm]?[jt]s$/.test(relative);
   const isTokens = relative === DESIGN_TOKENS_FILE;
+  const isPageVue = /^src\/pages\/.*Page\.vue$/.test(relative);
+  const isPagesVue = /^src\/pages\/.*\.vue$/.test(relative);
   const cleanStyle = isStyleFile && !isTokens ? stripCssComments(extractStyleBlocks(relative, source)) : "";
+  const cleanTemplate = isPagesVue ? stripHtmlComments(extractTemplateBlock(source)) : "";
   const script = relative.endsWith(".vue") ? extractScriptBlocks(relative, source) : "";
 
   let hardcodedFontSize = 0;
@@ -978,6 +998,11 @@ export function scanFileRatchetMetrics(relative, source) {
   let hardcodedLineHeight = 0;
   let deprecatedWordBreak = 0;
   let hardcodedLetterSpacing = 0;
+  let pageScopedStyleLines = 0;
+  let rawTagInPages = 0;
+  let warningButtonInPages = 0;
+  let brandColorInPages = 0;
+  let pseudoIconOrAbbrev = 0;
 
   if (isStyleFile && !isTokens) {
     for (const match of cleanStyle.matchAll(/\bfont-size\s*:\s*(\d+(?:\.\d+)?)px\b/gi)) {
@@ -1051,8 +1076,35 @@ export function scanFileRatchetMetrics(relative, source) {
     deprecatedImports.sort();
   }
 
-  const missingResponsiveSkeleton =
-    /^src\/pages\/.*Page\.vue$/.test(relative) && !RESPONSIVE_SKELETON_RE.test(source);
+  if (isPageVue && cleanStyle) {
+    pageScopedStyleLines = cleanStyle
+      .split(/\r?\n/)
+      .filter((line) => line.trim().length > 0).length;
+  }
+
+  if (isPagesVue) {
+    if (cleanTemplate) {
+      for (const _ of cleanTemplate.matchAll(RAW_T_TAG_RE)) {
+        rawTagInPages += 1;
+      }
+      for (const match of cleanTemplate.matchAll(T_BUTTON_OPEN_TAG_RE)) {
+        if (WARNING_BUTTON_THEME_RE.test(match[0])) {
+          warningButtonInPages += 1;
+        }
+      }
+      const visibleText = extractVisibleTemplateText(source);
+      for (const _ of visibleText.matchAll(PSEUDO_ICON_OR_ABBREV_RE)) {
+        pseudoIconOrAbbrev += 1;
+      }
+    }
+    if (cleanStyle) {
+      for (const _ of cleanStyle.matchAll(PAGE_BRAND_COLOR_RE)) {
+        brandColorInPages += 1;
+      }
+    }
+  }
+
+  const missingResponsiveSkeleton = isPageVue && !RESPONSIVE_SKELETON_RE.test(source);
 
   return {
     hardcodedFontSize,
@@ -1065,6 +1117,11 @@ export function scanFileRatchetMetrics(relative, source) {
     hardcodedLineHeight,
     deprecatedWordBreak,
     hardcodedLetterSpacing,
+    pageScopedStyleLines,
+    rawTagInPages,
+    warningButtonInPages,
+    brandColorInPages,
+    pseudoIconOrAbbrev,
     deprecatedImports,
     missingResponsiveSkeleton
   };
@@ -1086,6 +1143,11 @@ export function scanUiRatchetMetrics(sourceDir = DEFAULT_SOURCE_DIR, rootDir = R
   const hardcodedLineHeight = {};
   const deprecatedWordBreak = {};
   const hardcodedLetterSpacing = {};
+  const pageScopedStyleLines = {};
+  const rawTagInPages = {};
+  const warningButtonInPages = {};
+  const brandColorInPages = {};
+  const pseudoIconOrAbbrev = {};
   const deprecatedComponentImports = {};
   const pagesMissingResponsiveSkeleton = [];
 
@@ -1103,6 +1165,11 @@ export function scanUiRatchetMetrics(sourceDir = DEFAULT_SOURCE_DIR, rootDir = R
     if (m.hardcodedLineHeight > 0) hardcodedLineHeight[relative] = m.hardcodedLineHeight;
     if (m.deprecatedWordBreak > 0) deprecatedWordBreak[relative] = m.deprecatedWordBreak;
     if (m.hardcodedLetterSpacing > 0) hardcodedLetterSpacing[relative] = m.hardcodedLetterSpacing;
+    if (m.pageScopedStyleLines > 0) pageScopedStyleLines[relative] = m.pageScopedStyleLines;
+    if (m.rawTagInPages > 0) rawTagInPages[relative] = m.rawTagInPages;
+    if (m.warningButtonInPages > 0) warningButtonInPages[relative] = m.warningButtonInPages;
+    if (m.brandColorInPages > 0) brandColorInPages[relative] = m.brandColorInPages;
+    if (m.pseudoIconOrAbbrev > 0) pseudoIconOrAbbrev[relative] = m.pseudoIconOrAbbrev;
     if (m.deprecatedImports.length > 0) deprecatedComponentImports[relative] = m.deprecatedImports;
     if (m.missingResponsiveSkeleton) pagesMissingResponsiveSkeleton.push(relative);
   }
@@ -1120,6 +1187,11 @@ export function scanUiRatchetMetrics(sourceDir = DEFAULT_SOURCE_DIR, rootDir = R
       hardcodedLineHeight: sortObjectKeys(hardcodedLineHeight),
       deprecatedWordBreak: sortObjectKeys(deprecatedWordBreak),
       hardcodedLetterSpacing: sortObjectKeys(hardcodedLetterSpacing),
+      pageScopedStyleLines: sortObjectKeys(pageScopedStyleLines),
+      rawTagInPages: sortObjectKeys(rawTagInPages),
+      warningButtonInPages: sortObjectKeys(warningButtonInPages),
+      brandColorInPages: sortObjectKeys(brandColorInPages),
+      pseudoIconOrAbbrev: sortObjectKeys(pseudoIconOrAbbrev),
       deprecatedComponentImports: sortObjectKeys(deprecatedComponentImports),
       pagesMissingResponsiveSkeleton: pagesMissingResponsiveSkeleton.sort()
     }
@@ -1146,7 +1218,12 @@ export function buildUiBaselineDocument(observed) {
       deprecatedWordBreak: sumMap(observed.deprecatedWordBreak),
       hardcodedLetterSpacing: sumMap(observed.hardcodedLetterSpacing),
       deprecatedComponentImports: sumArrMap(observed.deprecatedComponentImports),
-      pagesMissingResponsiveSkeleton: (observed.pagesMissingResponsiveSkeleton ?? []).length
+      pagesMissingResponsiveSkeleton: (observed.pagesMissingResponsiveSkeleton ?? []).length,
+      pageScopedStyleLines: sumMap(observed.pageScopedStyleLines),
+      rawTagInPages: sumMap(observed.rawTagInPages),
+      warningButtonInPages: sumMap(observed.warningButtonInPages),
+      brandColorInPages: sumMap(observed.brandColorInPages),
+      pseudoIconOrAbbrev: sumMap(observed.pseudoIconOrAbbrev)
     },
     ratchets: {
       hardcodedFontSize: observed.hardcodedFontSize ?? {},
@@ -1160,7 +1237,12 @@ export function buildUiBaselineDocument(observed) {
       deprecatedWordBreak: observed.deprecatedWordBreak ?? {},
       hardcodedLetterSpacing: observed.hardcodedLetterSpacing ?? {},
       deprecatedComponentImports: observed.deprecatedComponentImports ?? {},
-      pagesMissingResponsiveSkeleton: observed.pagesMissingResponsiveSkeleton ?? []
+      pagesMissingResponsiveSkeleton: observed.pagesMissingResponsiveSkeleton ?? [],
+      pageScopedStyleLines: observed.pageScopedStyleLines ?? {},
+      rawTagInPages: observed.rawTagInPages ?? {},
+      warningButtonInPages: observed.warningButtonInPages ?? {},
+      brandColorInPages: observed.brandColorInPages ?? {},
+      pseudoIconOrAbbrev: observed.pseudoIconOrAbbrev ?? {}
     }
   };
 }
@@ -1175,7 +1257,12 @@ const COUNT_RATCHET_META = [
   ["hardcodedFontWeight", "硬编码数字字重（请使用 --jg-font-weight-regular/medium/semibold/bold）"],
   ["hardcodedLineHeight", "硬编码行高（请使用 --jg-line-height-none/tight/title/compact/body/relaxed）"],
   ["deprecatedWordBreak", "已废弃 word-break: break-word（请改用标准 overflow-wrap: break-word / anywhere）"],
-  ["hardcodedLetterSpacing", "硬编码字距（请使用 --jg-letter-spacing-display/title/normal/label/code）"]
+  ["hardcodedLetterSpacing", "硬编码字距（请使用 --jg-letter-spacing-display/title/normal/label/code）"],
+  ["pageScopedStyleLines", "页面私有 <style> 非空行数（请复用 Jg* 母组件与全局样式，不要逐页写私有皮肤）"],
+  ["rawTagInPages", "页面模板裸用 <t-tag>（状态标签请统一收敛到 <JgStatusTag>）"],
+  ["warningButtonInPages", "页面模板 <t-button theme=\"warning\">（退回/撤回操作请改用中性描边按钮，退役褐橙警告按钮）"],
+  ["brandColorInPages", "页面 <style> 中使用 var(--jg-color-brand*)（守住蓝色预算制，防页面私自滥用品牌蓝）"],
+  ["pseudoIconOrAbbrev", "页面模板禁用 Unicode 伪图标（◐/✔/✗/↗/◉）或英文金额/逾期缩写（¥12k/逾3d），请改用标准图标与中文财务表述"]
 ];
 
 /**
@@ -1563,6 +1650,102 @@ export function runSelfTest() {
     ].join("\n")
   );
 
+  // Wave 1 「一纸一墨一印」5 项新棘轮正反自检
+  const wave1BadPageMetrics = scanFileRatchetMetrics(
+    "src/pages/sample/Wave1BadPage.vue",
+    [
+      "<template>",
+      '  <main class="jg-responsive-ledger">',
+      '    <!-- <t-tag theme="warning" variant="light">注释忽略</t-tag> -->',
+      '    <!-- <t-button theme="warning">注释忽略</t-button> -->',
+      "    <!-- ◐ ✔ ✗ ↗ ◉ ¥12k 逾3d 注释忽略 -->",
+      '    <t-tag theme="success" variant="light">生效</t-tag>',
+      "    <t-table>",
+      '      <template #status><t-tag theme="default">草稿</t-tag></template>',
+      "    </t-table>",
+      '    <t-tag-input :value="tags" />',
+      '    <t-button theme="warning" variant="outline">退回</t-button>',
+      "    <t-button",
+      '      v-if="count > 0"',
+      '      theme="warning"',
+      '      variant="text"',
+      "    >撤回</t-button>",
+      '    <t-button theme="default" variant="outline">取消</t-button>',
+      "    <span>◐ 进行中 ✔ 通过 ✗ 驳回 ↗ 外链 ◉ 待办</span>",
+      "    <span>¥12.5k / 逾3d</span>",
+      "    <span>{{ status === '✔' ? '正常' : '正常' }}</span>",
+      "  </main>",
+      "</template>",
+      "<style scoped>",
+      "  /* 注释行不计入 pageScopedStyleLines 与 brandColorInPages: var(--jg-color-brand) */",
+      "  .a {",
+      "    color: var(--jg-color-brand);",
+      "    border-color: var(--jg-color-brand-hover);",
+      "    background: var(--jg-color-bg-brand-soft);",
+      "  }",
+      "</style>"
+    ].join("\n")
+  );
+  const wave1CleanPageMetrics = scanFileRatchetMetrics(
+    "src/pages/sample/Wave1CleanPage.vue",
+    [
+      "<template>",
+      '  <main class="jg-responsive-ledger">',
+      '    <JgStatusTag status="effective" />',
+      '    <t-button theme="default" variant="outline">退回</t-button>',
+      '    <t-button data-theme="warning" variant="outline">说明</t-button>',
+      "    <span>逾期 3 天 / 12,500.00 元 / ¥12kg</span>",
+      "  </main>",
+      "</template>",
+      "<style scoped>",
+      "  /* 仅注释，不含任何实际样式行 */",
+      "</style>"
+    ].join("\n")
+  );
+  const wave1SubComponentMetrics = scanFileRatchetMetrics(
+    "src/pages/sample/components/Wave1SubPanel.vue",
+    [
+      "<template>",
+      '  <t-tag theme="default">子面板标签</t-tag>',
+      '  <t-button theme="warning" variant="outline">撤回</t-button>',
+      "  <span>¥8k</span>",
+      "</template>",
+      "<style scoped>",
+      "  .x { color: var(--jg-color-brand); }",
+      "</style>"
+    ].join("\n")
+  );
+  const wave1SharedComponentMetrics = scanFileRatchetMetrics(
+    "src/components/Wave1SharedWidget.vue",
+    [
+      "<template>",
+      '  <t-tag theme="default">公共组件豁免</t-tag>',
+      '  <t-button theme="warning" variant="outline">公共按钮</t-button>',
+      "  <span>✔ ¥12k 逾3d</span>",
+      "</template>",
+      "<style scoped>",
+      "  .x { color: var(--jg-color-brand); }",
+      "</style>"
+    ].join("\n")
+  );
+  const wave1Baseline = buildUiBaselineDocument({
+    pageScopedStyleLines: { "src/pages/a/APage.vue": 10 },
+    rawTagInPages: { "src/pages/a/APage.vue": 2 },
+    warningButtonInPages: { "src/pages/a/APage.vue": 1 },
+    brandColorInPages: { "src/pages/a/APage.vue": 2 },
+    pseudoIconOrAbbrev: {}
+  });
+  const wave1Evaluation = evaluateUiBaseline(
+    {
+      pageScopedStyleLines: { "src/pages/a/APage.vue": 10, "src/pages/new/NewPage.vue": 1 },
+      rawTagInPages: { "src/pages/a/APage.vue": 1 },
+      warningButtonInPages: { "src/pages/a/APage.vue": 2 },
+      brandColorInPages: { "src/pages/a/APage.vue": 3 },
+      pseudoIconOrAbbrev: { "src/pages/a/APage.vue": 1 }
+    },
+    wave1Baseline
+  );
+
   const checks = [
     bad.length >= 2,
     ok.length === 0,
@@ -1616,7 +1799,39 @@ export function runSelfTest() {
     typographyRatchetMetrics.hardcodedFontWeight === 1,
     typographyRatchetMetrics.hardcodedLineHeight === 1,
     typographyRatchetMetrics.deprecatedWordBreak === 1,
-    typographyRatchetMetrics.hardcodedLetterSpacing === 1
+    typographyRatchetMetrics.hardcodedLetterSpacing === 1,
+    // Wave 1 新棘轮正反自检断言
+    wave1BadPageMetrics.pageScopedStyleLines === 5,
+    wave1BadPageMetrics.rawTagInPages === 2,
+    wave1BadPageMetrics.warningButtonInPages === 2,
+    wave1BadPageMetrics.brandColorInPages === 2,
+    wave1BadPageMetrics.pseudoIconOrAbbrev === 7,
+    wave1CleanPageMetrics.pageScopedStyleLines === 0,
+    wave1CleanPageMetrics.rawTagInPages === 0,
+    wave1CleanPageMetrics.warningButtonInPages === 0,
+    wave1CleanPageMetrics.brandColorInPages === 0,
+    wave1CleanPageMetrics.pseudoIconOrAbbrev === 0,
+    wave1SubComponentMetrics.pageScopedStyleLines === 0,
+    wave1SubComponentMetrics.rawTagInPages === 1,
+    wave1SubComponentMetrics.warningButtonInPages === 1,
+    wave1SubComponentMetrics.brandColorInPages === 1,
+    wave1SubComponentMetrics.pseudoIconOrAbbrev === 1,
+    wave1SharedComponentMetrics.pageScopedStyleLines === 0,
+    wave1SharedComponentMetrics.rawTagInPages === 0,
+    wave1SharedComponentMetrics.warningButtonInPages === 0,
+    wave1SharedComponentMetrics.brandColorInPages === 0,
+    wave1SharedComponentMetrics.pseudoIconOrAbbrev === 0,
+    wave1Baseline.summary.pageScopedStyleLines === 10,
+    wave1Baseline.summary.rawTagInPages === 2,
+    wave1Baseline.summary.warningButtonInPages === 1,
+    wave1Baseline.summary.brandColorInPages === 2,
+    wave1Baseline.summary.pseudoIconOrAbbrev === 0,
+    wave1Evaluation.failures.length === 4,
+    wave1Evaluation.failures.some((f) => f.rule === "pageScopedStyleLines" && f.file === "src/pages/new/NewPage.vue"),
+    wave1Evaluation.failures.some((f) => f.rule === "warningButtonInPages"),
+    wave1Evaluation.failures.some((f) => f.rule === "brandColorInPages"),
+    wave1Evaluation.failures.some((f) => f.rule === "pseudoIconOrAbbrev"),
+    wave1Evaluation.shrinkable.length === 1 && wave1Evaluation.shrinkable[0].rule === "rawTagInPages"
   ];
 
   if (checks.some((okCheck) => !okCheck)) {
@@ -1727,6 +1942,8 @@ function main() {
     ...ratchetEvaluation.failures
   ];
 
+  const summary = buildUiBaselineDocument(ratchetScan.observed).summary;
+
   if (isJson) {
     console.log(
       JSON.stringify(
@@ -1734,7 +1951,7 @@ function main() {
           scannedFiles: ratchetScan.scannedFiles,
           violations,
           shrinkable: ratchetEvaluation.shrinkable,
-          summary: buildUiBaselineDocument(ratchetScan.observed).summary
+          summary
         },
         null,
         2
@@ -1769,6 +1986,9 @@ function main() {
         `提示：有 ${ratchetEvaluation.shrinkable.length} 项存量棘轮条目已下降，可运行 node scripts/check-ui-rules.mjs --update-baseline 收紧基线。`
       );
     }
+    console.log(
+      `全站 UI 统一度仪表：页面私有CSS=${summary.pageScopedStyleLines}行 | 裸t-tag=${summary.rawTagInPages} | 警告按钮=${summary.warningButtonInPages} | 页面品牌蓝=${summary.brandColorInPages} | 伪图标/缩写=${summary.pseudoIconOrAbbrev} | 原始货币拼接=${summary.unsafeCurrencyConcat} | 缺骨架页=${summary.pagesMissingResponsiveSkeleton}`
+    );
   }
 }
 
