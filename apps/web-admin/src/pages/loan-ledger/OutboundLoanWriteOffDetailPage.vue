@@ -28,8 +28,8 @@ import DurableFilePicker from "../../components/DurableFilePicker.vue";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
+import JgMoneyInput from "../../components/JgMoneyInput.vue";
 import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
-import { vInputMode } from "../../lib/input-mode";
 import { borrowerKindLabel, formatLoanLedgerYuan } from "./loan-ledger.helpers";
 import { formatOutboundLoanRoleLabel } from "./components/OutboundLoanFormHelpers";
 import OutboundLoanApprovalPanel, {
@@ -686,11 +686,14 @@ onMounted(load);
             </div>
             <div class="outbound-loan-write-off-detail__field">
               <label class="outbound-loan-write-off-detail__label">拟核销金额（元，必填）</label>
-              <t-input
+              <JgMoneyInput
                 v-model="draftForm.amountYuan"
-                v-input-mode="'decimal'"
+                unit="yuan"
+                :max-decimals="4"
+                required
                 placeholder="例如 5000.00"
                 :disabled="draftBusy"
+                aria-label="拟核销金额（元）"
               />
             </div>
             <div class="outbound-loan-write-off-detail__field">

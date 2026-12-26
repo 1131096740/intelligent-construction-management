@@ -21,14 +21,13 @@ import BankFeeOptionalField from "../../../components/BankFeeOptionalField.vue";
 import DirectorProxyPaymentField from "../../../components/DirectorProxyPaymentField.vue";
 import DurableFilePicker from "../../../components/DurableFilePicker.vue";
 import FundSourceAutoPoolFieldset from "../../../components/FundSourceAutoPoolFieldset.vue";
+import JgMoneyInput from "../../../components/JgMoneyInput.vue";
 import { parseOptionalBankFeeYuanToCentsString } from "../../../lib/bank-fee-input";
-import { vInputMode } from "../../../lib/input-mode";
 import {
   normalizeDirectorProxyReason,
   resolvePaymentSubmitLabel,
   validateDirectorProxyReason
 } from "../../../lib/payment-execution-role";
-import { formatMoneyInputRmbHint } from "../../../lib/rmb-uppercase";
 import {
   formatAccountBalanceYuan as formatLedgerMoney,
   formatTenThousandthsToDecimal,
@@ -168,8 +167,6 @@ const openingPolicy = useOutboundLoanDeductOpeningTreatment({
   occurredOn: paidOnRef,
   openingTreatment: openingTreatmentRef
 });
-
-const amountRmbHint = computed(() => formatMoneyInputRmbHint(form.amountYuan));
 
 const normalizedPositiveAmount = computed<string | null>(() => {
   const raw = form.amountYuan.trim();
@@ -526,16 +523,15 @@ async function submitDisbursement() {
 
         <div class="outbound-loan-disbursement__field">
           <label class="outbound-loan-disbursement__label">本次放款金额（元，必填）</label>
-          <t-input
+          <JgMoneyInput
             v-model="form.amountYuan"
-            v-input-mode="'decimal'"
+            unit="yuan"
+            :max-decimals="4"
+            required
             placeholder="输入本次实际放款金额"
             :disabled="submitting"
+            aria-label="本次放款金额（元）"
           />
-          <span
-            v-if="amountRmbHint"
-            class="outbound-loan-disbursement__hint"
-          >{{ amountRmbHint }}</span>
         </div>
 
         <div class="outbound-loan-disbursement__field">

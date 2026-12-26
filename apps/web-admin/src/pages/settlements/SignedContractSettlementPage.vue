@@ -53,13 +53,16 @@
             />
           </t-form-item>
           <t-form-item label="本期金额（元）">
-            <t-input
+            <JgMoneyInput
               v-model="amount"
-              v-input-mode="'decimal'"
-              placeholder="例如：30000.00（负数冲减须 ≤ -0.01 元）"
-              :status="amountValidationError ? 'error' : 'default'"
-              :tips="amountValidationError || formatMoneyInputRmbHint(amount)"
+              unit="yuan"
+              :max-decimals="4"
+              signed
+              required
+              :error="amountValidationError"
               :disabled="busy || readOnly"
+              placeholder="例如：30000.00（负数冲减须 ≤ -0.01 元）"
+              aria-label="本期金额（元）"
             />
           </t-form-item>
         </div>
@@ -121,28 +124,36 @@
                 </t-radio-group>
               </t-form-item>
               <t-form-item label="送审/扣前金额（元，选填）">
-                <t-input
+                <JgMoneyInput
                   v-model="grossAmountYuan"
-                  v-input-mode="'decimal'"
+                  unit="yuan"
+                  :max-decimals="4"
                   placeholder="填写后自动计算：审定净额 = 扣前 − 扣款"
                   :disabled="busy || readOnly || isNegativeSettlement"
+                  aria-label="送审/扣前金额（元，选填）"
                 />
               </t-form-item>
               <t-form-item label="扣款金额（元，选填）">
-                <t-input
+                <JgMoneyInput
                   v-model="deductionAmountYuan"
-                  v-input-mode="'decimal'"
+                  unit="yuan"
+                  :max-decimals="4"
                   placeholder="例如：500.00"
                   :disabled="busy || readOnly || isNegativeSettlement"
+                  aria-label="扣款金额（元，选填）"
                 />
               </t-form-item>
-              <t-form-item label="质保金扣留（元，选填）">
-                <t-input
+              <t-form-item
+                label="质保金扣留（元，选填）"
+                :help="isUpwardContract ? '对上合同不可扣留质保金' : undefined"
+              >
+                <JgMoneyInput
                   v-model="retentionAmountYuan"
-                  v-input-mode="'decimal'"
+                  unit="yuan"
+                  :max-decimals="4"
                   placeholder="例如：1500.00"
-                  :tips="isUpwardContract ? '对上合同不可扣留质保金' : ''"
                   :disabled="busy || readOnly || isNegativeSettlement || isUpwardContract"
+                  aria-label="质保金扣留（元，选填）"
                 />
               </t-form-item>
             </div>
@@ -485,6 +496,7 @@ import JgPageHeader from "../../components/JgPageHeader.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgImageCompressToggle from "../../components/JgImageCompressToggle.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
+import JgMoneyInput from "../../components/JgMoneyInput.vue";
 import JgInvoiceSlotCard, {
   createEmptyInvoiceSlotDraft,
   formatInvoiceSlotSummary,
@@ -499,9 +511,8 @@ import { fetchProjects, saveBlob } from "../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import { formatCompressionFeedback, smartCompressFiles } from "../../lib/image-compression";
 import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
-import { vInputMode } from "../../lib/input-mode";
 import { formatYuanDisplay } from "../../lib/money";
-import { formatMoneyInputRmbHint, parseYuanToTenThousandthsBigInt } from "../../lib/rmb-uppercase";
+import { parseYuanToTenThousandthsBigInt } from "../../lib/rmb-uppercase";
 import { useUnsavedChangesGuard } from "../../lib/unsaved-changes-guard";
 import {
   deleteSignedSettlement,

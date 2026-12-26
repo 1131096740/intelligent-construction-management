@@ -639,14 +639,12 @@
             >
               <div class="opening-fields">
                 <label>接管前历史已结算金额（元）{{ isDirectPaymentContractType ? "（直接付款合同不适用）" : "" }}
-                  <t-input-number
-                    :model-value="isDirectPaymentContractType ? 0 : historicalSettledYuan"
-                    :min="0"
-                    :decimal-places="2"
-                    theme="normal"
-                    v-input-mode="'decimal'"
+                  <JgMoneyInput
+                    :model-value="isDirectPaymentContractType ? '0' : historicalSettledYuanText"
+                    unit="yuan"
                     :disabled="isDirectPaymentContractType || !editable || busy"
-                    @change="(val: unknown) => historicalSettledYuan = isDirectPaymentContractType ? 0 : (typeof val === 'number' && Number.isFinite(val) ? val : 0)"
+                    aria-label="接管前历史已结算金额（元）"
+                    @update:model-value="handleHistoricalSettledInput"
                   />
                 </label>
                 <div class="opening-locked-box">
@@ -745,14 +743,12 @@
           </dl>
           <div class="opening-fields">
             <label>{{ isUpwardContract ? "接管前历史已收金额（元，施工企业已付我方）" : "接管前历史已付金额（元）" }}
-              <t-input-number
-                :model-value="historicalPaidYuan"
-                :min="0"
-                :decimal-places="2"
-                theme="normal"
-                v-input-mode="'decimal'"
+              <JgMoneyInput
+                :model-value="historicalPaidYuanText"
+                unit="yuan"
                 :disabled="busy"
-                @change="(val: unknown) => historicalPaidYuan = typeof val === 'number' && Number.isFinite(val) ? val : 0"
+                :aria-label="isUpwardContract ? '接管前历史已收金额（元）' : '接管前历史已付金额（元）'"
+                @update:model-value="handleHistoricalPaidInput"
               />
             </label>
             <label>出纳填报备注（选填）
@@ -812,10 +808,12 @@
           </dl>
           <div class="opening-fields">
             <label v-if="!isUpwardContract">期初已收票金额（元，选填）
-              <t-input
+              <JgMoneyInput
                 v-model="historicalInvoicedYuanText"
+                unit="yuan"
                 :disabled="busy"
                 placeholder="选填接管前累计已收到发票金额（如无或暂不填可留空，归档后仍可补录）"
+                aria-label="期初已收票金额（元，选填）"
                 data-testid="takeover-finance-historical-invoiced-input"
               />
             </label>
@@ -1367,9 +1365,9 @@ import type { PersonalTableSort } from "../../app/personal-table-preferences";
 import { useTablePreferences, type JgLedgerColumnDefinition } from "../../app/use-table-preferences";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgLedgerTable from "../../components/JgLedgerTable.vue";
+import JgMoneyInput from "../../components/JgMoneyInput.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import { formatBeijingDateTime } from "../../lib/date-display";
-import { vInputMode } from "../../lib/input-mode";
 import { resolveNextDefaultDescTableSort } from "./contract-list.config";
 import SimpleContractAttachments from "./workbench/SimpleContractAttachments.vue";
 import SimpleContractStep1Form from "./workbench/SimpleContractStep1Form.vue";
@@ -1623,10 +1621,52 @@ const form = ref<SimpleContractForm>(emptyTakeoverForm());
 const notionBill = ref<NotionBillDocument>(emptyNotionBill());
 const signedScans = ref<SimpleContractFile[]>([]);
 const pendingScans = ref<Array<{ id: string; file: File }>>([]);
+function numberToEditableYuanText(value: number): string {
+  if (!Number.isFinite(value) || value === 0) return "0";
+  return value.toFixed(2);
+}
+
 const historicalSettledYuan = ref(0);
+const historicalSettledYuanText = ref("0");
 const historicalPaidYuan = ref(0);
+const historicalPaidYuanText = ref("0");
 const historicalInvoicedYuan = ref(0);
 const historicalInvoicedYuanText = ref("");
+
+function handleHistoricalSettledInput(value: string) {
+  if (isDirectPaymentContractType.value) {
+    historicalSettledYuanText.value = "0";
+    historicalSettledYuan.value = 0;
+    return;
+  }
+  historicalSettledYuanText.value = value;
+  const trimmed = value.trim();
+  if (!trimmed) {
+    historicalSettledYuan.value = 0;
+    return;
+  }
+  try {
+    const cents = BigInt(yuanTextToCentsText(trimmed));
+    historicalSettledYuan.value = Number(cents) / 100;
+  } catch {
+    // Field-level error is shown by JgMoneyInput; ensureSavedDraft blocks invalid submit.
+  }
+}
+
+function handleHistoricalPaidInput(value: string) {
+  historicalPaidYuanText.value = value;
+  const trimmed = value.trim();
+  if (!trimmed) {
+    historicalPaidYuan.value = 0;
+    return;
+  }
+  try {
+    const cents = BigInt(yuanTextToCentsText(trimmed));
+    historicalPaidYuan.value = Number(cents) / 100;
+  } catch {
+    // Field-level error is shown by JgMoneyInput; handleCashierSubmit blocks invalid submit.
+  }
+}
 const cashierNote = ref("");
 const financeReviewNote = ref("");
 const savedAt = ref("");
@@ -2138,7 +2178,9 @@ function applySnapshot(next: SimpleTakeoverSnapshot) {
   notionBill.value = next.notionBill;
   signedScans.value = next.signedScans;
   historicalSettledYuan.value = next.takeover.historicalSettledYuan;
+  historicalSettledYuanText.value = numberToEditableYuanText(next.takeover.historicalSettledYuan);
   historicalPaidYuan.value = next.takeover.historicalPaidYuan;
+  historicalPaidYuanText.value = numberToEditableYuanText(next.takeover.historicalPaidYuan);
   const openingInvoicedYuan =
     (next.takeover as { historicalInvoicedYuan?: number }).historicalInvoicedYuan ?? 0;
   historicalInvoicedYuan.value = openingInvoicedYuan;
@@ -2297,7 +2339,9 @@ function startCreate(initialRelationship?: SimpleContractForm["contractRelations
   signedScans.value = [];
   pendingScans.value = [];
   historicalSettledYuan.value = 0;
+  historicalSettledYuanText.value = "0";
   historicalPaidYuan.value = 0;
+  historicalPaidYuanText.value = "0";
   historicalInvoicedYuan.value = 0;
   historicalInvoicedYuanText.value = "";
   savedAt.value = "";
@@ -2403,6 +2447,7 @@ watch(() => form.value.contractTypeKey, nextType => {
   if (!editable.value) return;
   if (isDirectPaymentContract(nextType)) {
     historicalSettledYuan.value = 0;
+    historicalSettledYuanText.value = "0";
   }
 });
 
@@ -2428,6 +2473,15 @@ async function ensureSavedDraft(): Promise<string | null> {
   if (isSelfOperatedProject.value && form.value.contractRelationship !== "in_ledger") {
     error.value = "自营总包项目仅办理表内合同，无表外/对上合同";
     return null;
+  }
+  if (!isDirectPaymentContractType.value && historicalSettledYuanText.value.trim()) {
+    try {
+      const cents = BigInt(yuanTextToCentsText(historicalSettledYuanText.value.trim()));
+      historicalSettledYuan.value = Number(cents) / 100;
+    } catch {
+      error.value = "接管前历史已结算金额必须是非负数字，最多保留两位小数";
+      return null;
+    }
   }
   error.value = "";
   operation.value = "save";
@@ -2622,6 +2676,19 @@ function openCashierRejectDialog() {
 
 async function handleCashierSubmit(payload: { password: string }) {
   if (!takeoverId.value) return;
+  if (historicalPaidYuanText.value.trim()) {
+    try {
+      const cents = BigInt(yuanTextToCentsText(historicalPaidYuanText.value.trim()));
+      historicalPaidYuan.value = Number(cents) / 100;
+    } catch {
+      cashierSubmitError.value = isUpwardContract.value
+        ? "接管前历史已收金额必须是非负数字，最多保留两位小数"
+        : "接管前历史已付金额必须是非负数字，最多保留两位小数";
+      return;
+    }
+  } else {
+    historicalPaidYuan.value = 0;
+  }
   const currentId = takeoverId.value;
   operation.value = "cashier_submit";
   cashierSubmitError.value = "";

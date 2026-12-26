@@ -169,9 +169,15 @@
           v-model="summary"
           :maxlength="1000"
         /></label>
-        <label>增减金额（元）<t-input
+        <label>增减金额（元）<JgMoneyInput
           v-model="delta"
+          unit="yuan"
+          :max-decimals="4"
+          signed
+          required
+          :disabled="busy"
           placeholder="增项填正数，减项填负数，无变更填 0"
+          aria-label="增减金额（元）"
         /></label>
         <label>
           新付款约定（选填）
@@ -210,9 +216,15 @@
           v-model="summary"
           :maxlength="1000"
         /></label>
-        <label>增减金额（元）<t-input
+        <label>增减金额（元）<JgMoneyInput
           v-model="delta"
+          unit="yuan"
+          :max-decimals="4"
+          signed
+          required
+          :disabled="busy"
           placeholder="增项填正数，减项填负数，无变更填 0"
+          aria-label="增减金额（元）"
         /></label>
         <label>
           新付款约定（选填）
@@ -312,6 +324,7 @@ import { useContinuousApprovalStore } from "../../stores/continuous-approval.sto
 import { normalizeBusinessAmount } from "@jiangkong/shared-domain";
 import { formatUnknownApiError } from "../../api/error-message";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
+import JgMoneyInput from "../../components/JgMoneyInput.vue";
 import { toastSuccess } from "../../lib/feedback-toast";
 import { formatYuanDisplay } from "../../lib/money";
 import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";

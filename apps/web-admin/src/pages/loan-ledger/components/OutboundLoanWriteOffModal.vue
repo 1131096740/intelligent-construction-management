@@ -14,8 +14,7 @@ import {
 } from "../../../api/outbound-loan.api";
 import { useAuthStore } from "../../../auth/auth.store";
 import DurableFilePicker from "../../../components/DurableFilePicker.vue";
-import { vInputMode } from "../../../lib/input-mode";
-import { formatMoneyInputRmbHint } from "../../../lib/rmb-uppercase";
+import JgMoneyInput from "../../../components/JgMoneyInput.vue";
 import { formatLoanLedgerYuan, parseYuanTenThousandths } from "../loan-ledger.helpers";
 
 export interface OutboundLoanWriteOffTarget {
@@ -66,8 +65,6 @@ const dialogVisible = computed({
   get: () => props.visible,
   set: (value: boolean) => emit("update:visible", value)
 });
-
-const amountRmbHint = computed(() => formatMoneyInputRmbHint(form.amountYuan));
 
 const lossAttributionHint = computed(() => {
   const t = props.target;
@@ -270,16 +267,15 @@ async function submitWriteOff() {
 
       <div class="outbound-loan-write-off-modal__field">
         <label class="outbound-loan-write-off-modal__label">拟核销金额（元，必填，可部分或全额核销）</label>
-        <t-input
+        <JgMoneyInput
           v-model="form.amountYuan"
-          v-input-mode="'decimal'"
+          unit="yuan"
+          :max-decimals="4"
+          required
           placeholder="输入拟核销金额"
           :disabled="submitting"
+          aria-label="拟核销金额（元）"
         />
-        <span
-          v-if="amountRmbHint"
-          class="outbound-loan-write-off-modal__hint"
-        >{{ amountRmbHint }}</span>
       </div>
 
       <div class="outbound-loan-write-off-modal__field">
