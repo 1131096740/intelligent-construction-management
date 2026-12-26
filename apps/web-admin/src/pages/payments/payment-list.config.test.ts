@@ -38,6 +38,9 @@ describe("payment ledger page configuration", () => {
       "审批/实付状态",
       "关键词"
     ]);
+    expect(paymentFilterFields.find((field) => field.key === "keyword")?.placeholder).toBe(
+      "编号/合同/付款方/收款方/事由/经办人"
+    );
   });
 
   it("separates approval progress from actual payment execution summaries", () => {
@@ -54,7 +57,7 @@ describe("payment ledger page configuration", () => {
   it("uses 6-column elastic dual-track defaults within 1044px while preserving all atomic optional columns and untruncated cells", () => {
     expect(paymentLedgerColumns.map((column) => column.title)).toEqual([
       "事项与归属",
-      "交易对象",
+      "付款方 / 收款方",
       "申请金额（元）",
       "经办与日期",
       "状态与待办",
@@ -133,7 +136,7 @@ describe("payment ledger page configuration", () => {
     const requested = paymentLedgerColumns.find((col) => col.colKey === "requestedAmount");
     const paid = paymentLedgerColumns.find((col) => col.colKey === "paidAmountCents");
     const fixedCols = paymentLedgerColumns.filter((col) => col.fixed);
-    expect(Number(requested?.width)).toBeGreaterThanOrEqual(164);
+    expect(Number(requested?.width)).toBeGreaterThanOrEqual(152);
     expect(Number(paid?.width)).toBeGreaterThanOrEqual(164);
     expect(requested?.align).toBe("right");
     expect(paid?.align).toBe("right");
@@ -214,14 +217,17 @@ describe("payment ledger page configuration", () => {
     expect(formatPaymentDateTime("")).toBe("—");
   });
 
-  it("integrates PaymentListPage with JgLedgerTable + JgRecordSummaryCell + schemaVersion 7 without raw t-tags, duplicate counts, or legacy gray table headers", () => {
+  it("integrates PaymentListPage with JgLedgerTable + JgRecordSummaryCell + JgPartyPair + schemaVersion 8 without raw t-tags, duplicate counts, or legacy gray table headers", () => {
     const ledgerSource = readFileSync(new URL("./PaymentListPage.vue", import.meta.url), "utf8");
     expect(ledgerSource).toContain("<JgLedgerTable");
     expect(ledgerSource).toContain("<JgRecordSummaryCell");
     expect(ledgerSource).toContain("<JgLedgerSummaryCell");
+    expect(ledgerSource).toContain("<JgPartyPair");
     expect(ledgerSource).toContain("useTablePreferences");
     expect(ledgerSource).toContain('pageId: "payment-ledger"');
-    expect(ledgerSource).toContain("schemaVersion: 7");
+    expect(ledgerSource).toContain("schemaVersion: 8");
+    expect(ledgerSource).toContain('label: "付款方（付款单位）"');
+    expect(ledgerSource).toContain('label: "收款方（收款单位）"');
     expect(ledgerSource).toContain('status-variant="dot"');
     expect(ledgerSource).toContain(':total-content="false"');
     expect(ledgerSource).toContain("expandPaymentExportColumnKeys");
@@ -257,6 +263,7 @@ describe("payment ledger page configuration", () => {
       paymentRow({
         id: "payment-1",
         projectId: "project-1",
+        signingParty: "云南建工总公司",
         approvalStatus: "已批待付",
         paymentStatus: "部分付款",
         paymentNo: "FK-001"
@@ -264,6 +271,7 @@ describe("payment ledger page configuration", () => {
       paymentRow({
         id: "payment-2",
         projectId: "project-2",
+        signingParty: "滇中建材子公司",
         approvalStatus: "审批中",
         paymentStatus: "未付款",
         paymentNo: "FK-002"
@@ -278,6 +286,13 @@ describe("payment ledger page configuration", () => {
         keyword: "FK-001"
       }).map((row) => row.id)
     ).toEqual(["payment-1"]);
+
+    expect(
+      filterPaymentLedgerRows(rows, {
+        ...emptyPaymentLedgerFilters(),
+        keyword: "滇中建材子公司"
+      }).map((row) => row.id)
+    ).toEqual(["payment-2"]);
   });
 
   it("normalizes canonical English status drill-down tokens from finance reports", async () => {

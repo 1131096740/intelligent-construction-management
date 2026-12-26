@@ -10,6 +10,7 @@ import {
 import JgAmount from "./JgAmount.vue";
 import JgBusinessRecordLink from "./JgBusinessRecordLink.vue";
 import JgCopyText from "./JgCopyText.vue";
+import JgPartyPair from "./JgPartyPair.vue";
 import JgPendingHandlerCell from "./JgPendingHandlerCell.vue";
 import JgStatusTag from "./JgStatusTag.vue";
 
@@ -139,6 +140,19 @@ const reminderText = computed(() => {
         </div>
       </div>
 
+      <section
+        class="jg-approval-peek-pane__parties"
+        aria-label="交易双方"
+      >
+        <JgPartyPair
+          :payer-name="row.payerName"
+          :payee-name="row.payeeName"
+          :payer-label="row.payerLabel"
+          :payee-label="row.payeeLabel"
+          layout="detail"
+        />
+      </section>
+
       <div
         v-if="row.isRejected && row.nextAction"
         class="jg-approval-peek-pane__notice jg-approval-peek-pane__notice--danger"
@@ -167,11 +181,6 @@ const reminderText = computed(() => {
               class="jg-approval-peek-pane__sub"
             >{{ row.proxyApplicantSubtitle }}</span>
           </dd>
-        </div>
-
-        <div class="jg-approval-peek-pane__fact">
-          <dt>收款人 / 相对方</dt>
-          <dd>{{ row.payeeName }}</dd>
         </div>
 
         <div class="jg-approval-peek-pane__fact">
@@ -334,6 +343,14 @@ const reminderText = computed(() => {
   gap: var(--jg-space-sm);
   padding-bottom: var(--jg-space-md);
   border-bottom: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
+}
+
+.jg-approval-peek-pane__parties {
+  padding: var(--jg-space-sm) var(--jg-space-md);
+  background: var(--jg-color-bg-muted);
+  border: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
+  border-radius: var(--jg-radius-control);
+  min-width: 0;
 }
 
 .jg-approval-peek-pane__status-row {

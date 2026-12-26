@@ -110,6 +110,10 @@ describe("JgSubmitResult", () => {
       amountText: "2680.50",
       businessTypeLabel: "员工报销",
       scopeLabel: "XM-01 · 贵阳中心项目",
+      payerLabel: "承担与付款主体",
+      payerName: "云南建工集团有限公司",
+      payeeLabel: "报销人（收款方）",
+      payeeName: "张三",
       approvalRoute: ["项目经理", "综合部主管", "财务主管", "董事长/总经理任一人"],
       smsTimingHint: NON_WORKING_HOURS_SMS_TIMING_HINT,
       primaryActionLabel: "查看单据详情",
@@ -130,6 +134,10 @@ describe("JgSubmitResult", () => {
     expect(html).toContain(".50");
     expect(html).toContain("员工报销");
     expect(html).toContain("XM-01 · 贵阳中心项目");
+    expect(html).toContain("承担与付款主体");
+    expect(html).toContain("云南建工集团有限公司");
+    expect(html).toContain("报销人（收款方）");
+    expect(html).toContain("张三");
     expect(html).toContain("项目经理");
     expect(html).toContain("综合部主管");
     expect(html).toContain("财务主管");

@@ -289,7 +289,7 @@ export function formatContractDrilldownMoneyCents(value: string | null): string 
 }
 
 export const contractDrilldownTableColumns: PrimaryTableCol<ProjectContractDrilldownRowReadModel>[] = [
-  { colKey: "contract", title: "合同名称 / 编号 / 相对方", minWidth: 240 },
+  { colKey: "contract", title: "合同名称 / 编号 / 甲乙方", minWidth: 260 },
   { colKey: "category", title: "分类", width: 176 },
   { colKey: "contractAmount", title: "合同额", width: 144, align: "right" },
   { colKey: "settled", title: "已结算 / 已结", width: 136, align: "right" },

@@ -48,6 +48,7 @@ export interface ApprovalProgress {
   summary?: string | null;
   amountCents?: number | string | null;
   amountText?: string | null;
+  payerName?: string | null;
   payeeName?: string | null;
   handlerName?: string | null;
   applicantName?: string | null;

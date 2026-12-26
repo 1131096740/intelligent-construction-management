@@ -989,6 +989,8 @@ describe("JgInlineApprovalPanel", () => {
             showReject: true,
             decisionSummary: {
               title: "钢材采购合同 · 5月进度款",
+              payerName: "云南建工总公司",
+              payerLabel: "付款方 / 付款单位",
               payeeName: "云南钢材供应链有限公司",
               payeeBankAccount: "6222 0210 0112 3456 789",
               amountText: "¥256,000.00",
@@ -1028,6 +1030,8 @@ describe("JgInlineApprovalPanel", () => {
     );
     expect(sheet).toBeDefined();
     expect(sheet?.props["data-intent"]).toBe("return");
+    expect(textOf(sheet!)).toContain("付款方 / 付款单位");
+    expect(textOf(sheet!)).toContain("云南建工总公司");
     expect(textOf(sheet!)).toContain("云南钢材供应链有限公司");
     expect(textOf(sheet!)).toContain("银行尾号 6789");
     expect(textOf(sheet!)).toContain("人民币大写：贰拾伍万陆仟元整");

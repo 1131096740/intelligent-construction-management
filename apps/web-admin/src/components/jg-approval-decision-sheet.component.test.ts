@@ -323,13 +323,16 @@ describe("JgApprovalDecisionSheet", () => {
     expect(extractBankAccountTail4("")).toBe("");
   });
 
-  it("renders full payee name, bank tail 4, exact JgAmount, and >=14px RMB uppercase", () => {
+  it("renders full payer name above payee name, bank tail 4, exact JgAmount, and >=14px RMB uppercase", () => {
     const { root, app } = mountSheet(() =>
       h(JgApprovalDecisionSheetClient, {
         visible: true,
         title: "钢材采购合同 · 5月材料结算付款申请",
         nodeLabel: "总经理审批",
+        payerName: "云南建工集团有限公司",
+        payerLabel: "付款方 / 付款单位",
         payeeName: "云南滇中建工建材供应链管理有限责任公司昆明分公司",
+        payeeLabel: "收款户名 / 收款方",
         payeeBankAccount: "6222 0210 0112 3456 789",
         amountCents: "25600000",
         showApprove: true,
@@ -341,6 +344,20 @@ describe("JgApprovalDecisionSheet", () => {
     const dialog = walk(root).find((node) => node.tag === "t-dialog");
     expect(dialog?.props.attach).toBe("body");
     expect(dialog?.props.footer).toBe(false);
+
+    const summarySection = walk(root).find((node) => node.props["data-testid"] === "decision-sheet-summary");
+    const summaryText = textOf(summarySection!);
+    const payerIdx = summaryText.indexOf("云南建工集团有限公司");
+    const payeeIdx = summaryText.indexOf("云南滇中建工建材供应链管理有限责任公司昆明分公司");
+    const tailIdx = summaryText.indexOf("银行尾号 6789");
+    const rmbIdx = summaryText.indexOf("人民币大写：贰拾伍万陆仟元整");
+    expect(payerIdx).toBeGreaterThanOrEqual(0);
+    expect(payeeIdx).toBeGreaterThan(payerIdx);
+    expect(tailIdx).toBeGreaterThan(payeeIdx);
+    expect(rmbIdx).toBeGreaterThan(tailIdx);
+
+    const payerNode = walk(root).find((node) => node.props["data-testid"] === "decision-sheet-payer");
+    expect(textOf(payerNode!)).toBe("云南建工集团有限公司");
 
     const payeeNode = walk(root).find((node) => node.props["data-testid"] === "decision-sheet-payee");
     expect(textOf(payeeNode!)).toBe("云南滇中建工建材供应链管理有限责任公司昆明分公司");

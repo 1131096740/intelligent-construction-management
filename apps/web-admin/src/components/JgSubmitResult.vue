@@ -53,6 +53,10 @@ const props = withDefaults(defineProps<{
   amountLabel?: string;
   businessTypeLabel?: string;
   scopeLabel?: string;
+  payerLabel?: string;
+  payerName?: string;
+  payeeLabel?: string;
+  payeeName?: string;
   approvalRoute?: readonly string[];
   smsTimingHint?: string;
   primaryActionLabel?: string;
@@ -71,6 +75,10 @@ const props = withDefaults(defineProps<{
   amountLabel: "提交金额",
   businessTypeLabel: "",
   scopeLabel: "",
+  payerLabel: "付款方 / 承担主体",
+  payerName: "",
+  payeeLabel: "收款方 / 报销人",
+  payeeName: "",
   approvalRoute: () => [],
   smsTimingHint: undefined,
   primaryActionLabel: "查看单据详情",
@@ -109,6 +117,11 @@ const normalizedAmountValue = computed(() => {
 const showAmount = computed(
   () => props.amountCents !== undefined || (typeof props.amountText === "string" && props.amountText.trim().length > 0)
 );
+
+const resolvedPayerLabel = computed(() => props.payerLabel.trim() || "付款方 / 承担主体");
+const resolvedPayerName = computed(() => props.payerName.trim());
+const resolvedPayeeLabel = computed(() => props.payeeLabel.trim() || "收款方 / 报销人");
+const resolvedPayeeName = computed(() => props.payeeName.trim());
 
 const normalizedRoute = computed(() =>
   props.approvalRoute.map((item) => item.trim()).filter(Boolean)
@@ -232,6 +245,22 @@ function handleSecondaryAction() {
       >
         <dt>所属项目 / 范围</dt>
         <dd>{{ scopeLabel }}</dd>
+      </div>
+      <div
+        v-if="resolvedPayerName"
+        class="jg-submit-result__fact"
+        data-testid="submit-result-payer"
+      >
+        <dt>{{ resolvedPayerLabel }}</dt>
+        <dd>{{ resolvedPayerName }}</dd>
+      </div>
+      <div
+        v-if="resolvedPayeeName"
+        class="jg-submit-result__fact"
+        data-testid="submit-result-payee"
+      >
+        <dt>{{ resolvedPayeeLabel }}</dt>
+        <dd>{{ resolvedPayeeName }}</dd>
       </div>
     </dl>
 

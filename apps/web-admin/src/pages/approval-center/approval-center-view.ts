@@ -218,6 +218,55 @@ const GENERIC_APPROVAL_TITLES = new Set<string>([
   "审批事项"
 ]);
 
+const CONTRACT_PARTY_BUSINESS_TYPES = new Set([
+  "contract_version",
+  "contract",
+  "contract_seal",
+  "contract_archive",
+  "contract_takeover",
+  "takeover_review",
+  "settlement",
+  "settlement_archive",
+  "contract_work_completion",
+  "external_contract_application",
+  "external_contract_seal",
+  "external_contract_archive",
+  "archive"
+]);
+
+const OUTBOUND_LOAN_PARTY_BUSINESS_TYPES = new Set([
+  "outbound_loan",
+  "outbound_loan_write_off",
+  "outbound_loan_backfill",
+  "outbound_loan_repayment",
+  "loan_bilateral_offset"
+]);
+
+export function resolveApprovalPartyLabels(businessType: string): {
+  payerLabel: string;
+  payeeLabel: string;
+} {
+  const key = cleanText(businessType);
+  if (
+    CONTRACT_PARTY_BUSINESS_TYPES.has(key) ||
+    key.startsWith("contract_") ||
+    key.startsWith("settlement_") ||
+    key.startsWith("external_contract_")
+  ) {
+    return { payerLabel: "甲方", payeeLabel: "乙方" };
+  }
+  if (key === "company_transfer") {
+    return { payerLabel: "调出方", payeeLabel: "调入方" };
+  }
+  if (OUTBOUND_LOAN_PARTY_BUSINESS_TYPES.has(key) || key.startsWith("outbound_loan")) {
+    return { payerLabel: "出借方", payeeLabel: "借款方" };
+  }
+  if (key === "expense_claim") {
+    return { payerLabel: "付款/承担方", payeeLabel: "收款/报销人" };
+  }
+  return { payerLabel: "付款方", payeeLabel: "收款方" };
+}
+
 function cleanText(value: string | null | undefined): string {
   return typeof value === "string" ? value.trim() : "";
 }
@@ -534,7 +583,10 @@ export interface ApprovalCenterRow extends Record<string, unknown> {
   summary: string;
   title: string;
   projectName: string;
+  payerName: string;
+  payerLabel: string;
   payeeName: string;
+  payeeLabel: string;
   handlerName: string;
   applicantName: string;
   proxyApplicantSubtitle: string;
@@ -613,12 +665,17 @@ export function workItemToApprovalCenterRow(item: WorkItemReadModel): ApprovalCe
     currentNode: cleanText(item.currentNode)
   });
 
+  const businessType = cleanText(item.businessType);
+  const partyLabels = resolveApprovalPartyLabels(
+    businessType || (item.type === "archive" || item.type === "contract_takeover" ? item.type : "")
+  );
+
   return {
     id: item.id,
     source: "work_item",
     progressInstanceId,
     progressBusinessType: resolvedProgressBusinessType || undefined,
-    businessType: cleanText(item.businessType),
+    businessType,
     businessId: cleanText(item.businessId) || undefined,
     businessTypeLabel,
     statusKey,
@@ -627,7 +684,10 @@ export function workItemToApprovalCenterRow(item: WorkItemReadModel): ApprovalCe
     summary,
     title: cleanText(item.title) || summary,
     projectName: cleanText(item.projectName) || "—",
+    payerName: cleanText(item.payerName) || cleanText(item.signingParty) || "—",
+    payerLabel: partyLabels.payerLabel,
     payeeName: cleanText(item.payeeName) || "—",
+    payeeLabel: partyLabels.payeeLabel,
     handlerName: people.handlerName,
     applicantName: people.applicantName,
     proxyApplicantSubtitle: people.proxyApplicantSubtitle,
@@ -735,11 +795,14 @@ export function approvalProgressToApprovalCenterRow(item: ApprovalProgress): App
         : null;
   const progressHandlerSubtitle = backendHandlerSubtitle || fallbackHandlerSubtitle;
 
+  const businessType = cleanText(item.businessType);
+  const partyLabels = resolveApprovalPartyLabels(businessType);
+
   return {
     id: item.id,
     source: "progress",
     progressInstanceId: item.id,
-    businessType: cleanText(item.businessType),
+    businessType,
     businessId: cleanText(item.businessId) || undefined,
     businessTypeLabel,
     statusKey,
@@ -748,7 +811,10 @@ export function approvalProgressToApprovalCenterRow(item: ApprovalProgress): App
     summary,
     title: cleanText(item.title) || summary,
     projectName: cleanText(item.projectName) || "—",
+    payerName: cleanText(item.payerName) || "—",
+    payerLabel: partyLabels.payerLabel,
     payeeName: cleanText(item.payeeName) || "—",
+    payeeLabel: partyLabels.payeeLabel,
     handlerName: people.handlerName,
     applicantName: people.applicantName,
     proxyApplicantSubtitle: people.proxyApplicantSubtitle,
@@ -814,9 +880,13 @@ export function enrichStartedByMeRowsWithWithdraw(
         ? byBusinessKey.get(`${row.businessType}:${row.businessId}`)
         : undefined);
     if (!matched) return row;
+    const matchedPayerName = cleanText(matched.payerName);
+    const matchedPayeeName = cleanText(matched.payeeName);
     return {
       ...row,
       progressInstanceId: row.progressInstanceId ?? matched.id,
+      payerName: row.payerName !== "—" ? row.payerName : (matchedPayerName || row.payerName),
+      payeeName: row.payeeName !== "—" ? row.payeeName : (matchedPayeeName || row.payeeName),
       canWithdraw: matched.canWithdraw === true,
       withdrawHint: cleanText(matched.withdrawHint) || null,
       progressItem: row.progressItem ?? matched
@@ -829,7 +899,9 @@ export const APPROVAL_CENTER_COLUMNS: readonly JgLedgerColumnDefinition<Approval
   { key: "businessTypeLabel", label: "业务类型", defaultWidth: 136, minWidth: 112, cellRole: "short" },
   { key: "summary", label: "事由 / 具体事项", defaultWidth: 280, minWidth: 200, cellRole: "summary" },
   { key: "projectName", label: "项目", defaultWidth: 230, minWidth: 180, cellRole: "full-name" },
-  { key: "payeeName", label: "收款人 / 相对方", defaultWidth: 180, minWidth: 140, cellRole: "full-name" },
+  { key: "parties", label: "交易双方", defaultWidth: 224, minWidth: 188, cellRole: "full-name" },
+  { key: "payerName", label: "甲方 / 付款方", defaultVisible: false, defaultWidth: 180, minWidth: 140, cellRole: "full-name" },
+  { key: "payeeName", label: "乙方 / 收款方", defaultWidth: 180, minWidth: 140, cellRole: "full-name" },
   { key: "handlerName", label: "经办人", defaultWidth: 136, minWidth: 108, cellRole: "short" },
   { key: "amountText", label: "金额", defaultWidth: 140, minWidth: 120, cellRole: "money", align: "right", sortable: true },
   { key: "businessCode", label: "业务编号", defaultWidth: 184, minWidth: 152, cellRole: "code" },
@@ -981,6 +1053,7 @@ export function filterAndSortApprovalCenterRows(
       row.title,
       row.businessCode,
       row.projectName,
+      row.payerName,
       row.payeeName,
       row.handlerName,
       row.applicantName,
@@ -1121,6 +1194,8 @@ export function filterApprovalItems(
         item.title,
         item.businessCode,
         item.projectName,
+        item.payerName,
+        item.signingParty,
         item.payeeName,
         item.handlerName,
         item.applicantName,

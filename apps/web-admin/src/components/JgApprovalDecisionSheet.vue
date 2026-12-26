@@ -5,7 +5,10 @@ export type ApprovalDecisionReturnTarget = "applicant" | "previous";
 
 export interface JgApprovalDecisionSummary {
   title?: string;
+  payerName?: string;
+  payerLabel?: string;
   payeeName?: string;
+  payeeLabel?: string;
   payeeBankAccount?: string;
   payeeBankTail4?: string;
   amountText?: string;
@@ -76,7 +79,10 @@ const props = withDefaults(
     visible: boolean;
     title?: string;
     nodeLabel?: string;
+    payerName?: string;
+    payerLabel?: string;
     payeeName?: string;
+    payeeLabel?: string;
     payeeBankAccount?: string;
     payeeBankTail4?: string;
     amountText?: string;
@@ -113,7 +119,10 @@ const props = withDefaults(
   {
     title: "审批确认",
     nodeLabel: "",
+    payerName: "",
+    payerLabel: "付款方 / 付款单位",
     payeeName: "",
+    payeeLabel: "收款户名 / 收款方",
     payeeBankAccount: "",
     payeeBankTail4: "",
     amountText: "",
@@ -164,7 +173,10 @@ const emit = defineEmits<{
 const resolvedTitle = computed(() => props.title.trim() || "审批确认");
 const normalizedNodeLabel = computed(() => props.nodeLabel.trim());
 const normalizedError = computed(() => props.error.trim());
+const resolvedPayerName = computed(() => props.payerName.trim());
+const resolvedPayerLabel = computed(() => props.payerLabel.trim() || "付款方 / 付款单位");
 const resolvedPayeeName = computed(() => props.payeeName.trim());
+const resolvedPayeeLabel = computed(() => props.payeeLabel.trim() || "收款户名 / 收款方");
 const bankTail4 = computed(() =>
   extractBankAccountTail4(props.payeeBankAccount, props.payeeBankTail4)
 );
@@ -184,7 +196,7 @@ const hasAmountDisplay = computed(() =>
 );
 
 const hasSummaryRecitation = computed(() =>
-  Boolean(resolvedPayeeName.value || bankTail4.value || hasAmountDisplay.value)
+  Boolean(resolvedPayerName.value || resolvedPayeeName.value || bankTail4.value || hasAmountDisplay.value)
 );
 
 const rmbUppercaseText = computed(() => {
@@ -316,14 +328,25 @@ function handleDialogClose() {
       <section
         v-if="hasSummaryRecitation"
         class="jg-decision-sheet__summary"
-        aria-label="核心收款与金额复核"
+        aria-label="核心付款方、收款方与金额复核"
         data-testid="decision-sheet-summary"
       >
+        <div
+          v-if="resolvedPayerName"
+          class="jg-decision-sheet__summary-block"
+        >
+          <span class="jg-decision-sheet__summary-label">{{ resolvedPayerLabel }}</span>
+          <span
+            class="jg-decision-sheet__payer-name"
+            data-testid="decision-sheet-payer"
+          >{{ resolvedPayerName }}</span>
+        </div>
+
         <div
           v-if="resolvedPayeeName || bankTail4"
           class="jg-decision-sheet__summary-block"
         >
-          <span class="jg-decision-sheet__summary-label">收款户名 / 收款方</span>
+          <span class="jg-decision-sheet__summary-label">{{ resolvedPayeeLabel }}</span>
           <div class="jg-decision-sheet__payee-row">
             <span
               class="jg-decision-sheet__payee-name"
@@ -569,12 +592,13 @@ function handleDialogClose() {
   min-width: 0;
 }
 
+.jg-decision-sheet__payer-name,
 .jg-decision-sheet__payee-name {
   color: var(--jg-color-text-primary);
   font-size: var(--jg-font-size-body);
   font-weight: var(--jg-font-weight-semibold);
   line-height: var(--jg-line-height-body);
-  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
 }
 
 .jg-decision-sheet__bank-tail {

@@ -128,6 +128,10 @@ interface SubmittedExpenseResult {
   subtitle: string;
   claimTypeLabel: string;
   scopeLabel: string;
+  payerLabel: string;
+  payerName: string;
+  payeeLabel: string;
+  payeeName: string;
   amountText?: string;
   amountCents?: string;
   attachedCount: number;
@@ -1821,6 +1825,80 @@ function resolveCurrentScopeLabel(): string {
   return form.claimType === "loan" ? "无项目（通用备用金）" : "公司日常";
 }
 
+function resolveSubmittedPartySummary(): {
+  payerLabel: string;
+  payerName: string;
+  payeeLabel: string;
+  payeeName: string;
+} {
+  const claimType = form.claimType;
+  const payerLabel =
+    claimType === "loan"
+      ? "放款主体"
+      : claimType === "incidental_expense"
+        ? "付款单位"
+        : "承担与付款主体";
+  const payeeLabel =
+    claimType === "loan"
+      ? "借款人（收款方）"
+      : claimType === "incidental_expense"
+        ? "收款对象"
+        : "报销人（收款方）";
+
+  let payerName = "";
+  if (claimType === "loan") {
+    payerName =
+      form.loanFundingChannel === "public_cash"
+        ? "公共现金"
+        : "待财务明确付款主体";
+  } else {
+    const subject = resolvedPaymentSubject.value;
+    if (subject.kind === "public_cash") {
+      payerName = "公共现金";
+    } else if (subject.kind === "pending") {
+      payerName = "待财务明确付款主体";
+    } else if (subject.kind === "company") {
+      const matchedCompany = companyOptions.value.find(
+        (item) => item.value === subject.companyEntityId
+      );
+      payerName = matchedCompany?.label?.trim() || "待财务明确付款主体";
+    } else {
+      payerName = "待财务明确付款主体";
+    }
+  }
+
+  let applicantName = "";
+  if (form.applicantMode === "no_account") {
+    applicantName = form.applicantName.trim();
+  } else {
+    const targetUserId =
+      form.applicantMode === "self"
+        ? (options.value?.selfApplicantUserId || auth.user?.id || "")
+        : form.applicantUserId;
+    const matchedUser = options.value?.applicantUsers.find((user) => user.id === targetUserId);
+    applicantName =
+      matchedUser?.name?.trim() ||
+      (form.applicantMode === "self" ? (auth.user?.name?.trim() ?? "") : "");
+  }
+
+  const explicitPayee = form.payeeName.trim() || form.payeeAccountName.trim();
+  let payeeName = "";
+  if (claimType === "incidental_expense") {
+    payeeName = explicitPayee || applicantName;
+  } else if (applicantName && explicitPayee && explicitPayee !== applicantName) {
+    payeeName = `${applicantName}（收款：${explicitPayee}）`;
+  } else {
+    payeeName = applicantName || explicitPayee;
+  }
+
+  return {
+    payerLabel,
+    payerName,
+    payeeLabel,
+    payeeName
+  };
+}
+
 function buildSubmittedApprovalRoute(): string[] {
   const includeDeputyGm =
     form.claimType === "reimbursement" &&
@@ -2294,6 +2372,7 @@ async function save(submitImmediately = false) {
           (form.claimType === "reimbursement"
             ? (lineTotalYuan.value ?? "")
             : form.requestedAmountYuan.trim());
+        const submittedParties = resolveSubmittedPartySummary();
         submittedResult.value = {
           id: claim.id,
           code: claim.code || claim.id,
@@ -2301,6 +2380,7 @@ async function save(submitImmediately = false) {
           subtitle,
           claimTypeLabel: claimTypeDisplayLabel(form.claimType),
           scopeLabel: resolveCurrentScopeLabel(),
+          ...submittedParties,
           amountText: submittedAmountText || undefined,
           amountCents: !submittedAmountText && claim.requestedAmountCents ? claim.requestedAmountCents : undefined,
           attachedCount,
@@ -2463,6 +2543,10 @@ onBeforeUnmount(() => {
       :amount-cents="submittedResult.amountCents"
       :business-type-label="submittedResult.claimTypeLabel"
       :scope-label="submittedResult.scopeLabel"
+      :payer-label="submittedResult.payerLabel"
+      :payer-name="submittedResult.payerName"
+      :payee-label="submittedResult.payeeLabel"
+      :payee-name="submittedResult.payeeName"
       :approval-route="submittedResult.approvalRoute"
       :sms-timing-hint="submittedResult.smsTimingHint"
       primary-action-label="查看单据详情"

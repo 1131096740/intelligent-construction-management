@@ -237,6 +237,8 @@ describe("payment detail page configuration", () => {
 
     expect(detailPage).toContain('ref="inlineApprovalPanelRef"');
     expect(detailPage).toContain(':decision-summary="paymentApprovalDecisionSummary"');
+    expect(detailPage).toContain('label: isAffiliatePayment.value ? "付款主体（施工企业）" : "甲方（付款单位）"');
+    expect(detailPage).toContain('const payerLabel = isAffiliatePayment.value ? "付款方（施工企业）" : "付款方 / 付款单位"');
     expect(detailPage).toContain("inlineApprovalPanelRef.value?.openDecisionSheet");
     expect(detailPage).toContain("openMobileApprovalDecision('approve')");
     expect(detailPage).toContain("openMobileApprovalDecision('return')");

@@ -56,8 +56,8 @@
           v-model:expanded="filtersOpen"
           filter-mode="client-all"
           embedded
-          keyword-placeholder="搜索事由、单号、项目、经办人或收款人"
-          keyword-aria-label="搜索审批事由、单号、项目、经办人或收款人"
+          keyword-placeholder="搜索事由、单号、项目、付款方、收款方或经办人"
+          keyword-aria-label="搜索审批事由、单号、项目、付款方、收款方或经办人"
           :active-filter-count="activeAdvancedFilterCount"
           :active-chips="activeFilterChips"
           :has-active-filters="hasAnyFilter"
@@ -305,6 +305,16 @@
                   </div>
                 </template>
 
+                <template #parties="{ row }">
+                  <JgPartyPair
+                    :payer-name="row.payerName"
+                    :payee-name="row.payeeName"
+                    :payer-label="row.payerLabel"
+                    :payee-label="row.payeeLabel"
+                    layout="stack"
+                  />
+                </template>
+
                 <template #amountText="{ row }">
                   <JgAmount
                     :value="normalizeApprovalAmount(row.amountText)"
@@ -366,6 +376,10 @@
 
                 <template #projectName="{ row }">
                   <span>{{ row.projectName }}</span>
+                </template>
+
+                <template #payerName="{ row }">
+                  <span>{{ row.payerName }}</span>
                 </template>
 
                 <template #payeeName="{ row }">
@@ -654,7 +668,11 @@
               <dd>{{ progressDialogRow.projectName }}</dd>
             </div>
             <div>
-              <dt>收款人/相对方</dt>
+              <dt>{{ progressDialogRow.payerLabel }}</dt>
+              <dd>{{ progressDialogRow.payerName }}</dd>
+            </div>
+            <div>
+              <dt>{{ progressDialogRow.payeeLabel }}</dt>
               <dd>{{ progressDialogRow.payeeName }}</dd>
             </div>
             <div>
@@ -754,6 +772,7 @@ import JgLedgerCard from "../../components/JgLedgerCard.vue";
 import type { JgLedgerCardTab } from "../../components/jg-ledger-card.config";
 import JgLedgerTable from "../../components/JgLedgerTable.vue";
 import JgMobileRecordCard, { type JgMobileRecordFact } from "../../components/JgMobileRecordCard.vue";
+import JgPartyPair from "../../components/JgPartyPair.vue";
 import JgPendingHandlerCell from "../../components/JgPendingHandlerCell.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
 import { formatBeijingDateTime } from "../../lib/date-display";
@@ -937,7 +956,7 @@ const approvalUrlQuery = useUrlTableQuery({
   }
 });
 
-// 桌面首屏 6 列回归业务标的：事由与归属 → 金额（元） → 当前待办人 → 状态 / 进度 → 提交时间 → 操作；其余原子列保留在列设置供按需勾选
+// 桌面首屏 7 列回归业务标的：事由与归属 → 交易双方 → 金额（元） → 当前待办人 → 状态 / 进度 → 提交时间 → 操作（总宽 1166px，1440/1280 均 0px 横向滚动）；其余原子列保留在列设置供按需勾选
 const APPROVAL_CENTER_FIRST_SCREEN_OVERRIDES: Partial<
   Record<
     string,
@@ -949,27 +968,31 @@ const APPROVAL_CENTER_FIRST_SCREEN_OVERRIDES: Partial<
     }
   >
 > = {
-  summary: { label: "事由与归属", defaultWidth: 280, minWidth: 220, defaultVisible: true },
-  amountText: { label: "金额（元）", defaultWidth: 132, minWidth: 112, defaultVisible: true },
-  currentNode: { label: "当前待办人", defaultWidth: 148, minWidth: 120, defaultVisible: true },
-  status: { label: "状态 / 进度", defaultWidth: 164, minWidth: 152, defaultVisible: true },
-  submittedAt: { defaultWidth: 148, minWidth: 132, defaultVisible: true },
+  summary: { label: "事由与归属", defaultWidth: 256, minWidth: 204, defaultVisible: true },
+  parties: { label: "交易双方", defaultWidth: 224, minWidth: 188, defaultVisible: true },
+  amountText: { label: "金额（元）", defaultWidth: 118, minWidth: 104, defaultVisible: true },
+  currentNode: { label: "当前待办人", defaultWidth: 128, minWidth: 108, defaultVisible: true },
+  status: { label: "状态 / 进度", defaultWidth: 148, minWidth: 138, defaultVisible: true },
+  submittedAt: { defaultWidth: 116, minWidth: 104, defaultVisible: true },
   projectName: { defaultVisible: false, defaultWidth: 180, minWidth: 140 },
+  payerName: { defaultVisible: false, defaultWidth: 164, minWidth: 132 },
   payeeName: { defaultVisible: false, defaultWidth: 164, minWidth: 132 },
   handlerName: { defaultVisible: false, defaultWidth: 116, minWidth: 96 },
   businessCode: { label: "单号", defaultVisible: false, defaultWidth: 156, minWidth: 132 },
   businessTypeLabel: { defaultVisible: false, defaultWidth: 112, minWidth: 96 },
   applicantName: { defaultVisible: false },
   updatedAt: { defaultVisible: false },
-  operation: { defaultWidth: 216, minWidth: 204 }
+  operation: { defaultWidth: 176, minWidth: 168 }
 };
 const APPROVAL_CENTER_FIRST_SCREEN_ORDER = [
   "summary",
+  "parties",
   "amountText",
   "currentNode",
   "status",
   "submittedAt",
   "projectName",
+  "payerName",
   "payeeName",
   "handlerName",
   "businessCode",
@@ -990,7 +1013,7 @@ const approvalCenterDesktopColumns = computed(() => {
 
 const tablePrefs = useTablePreferences<ApprovalCenterRow>({
   pageId: "approval-center",
-  schemaVersion: 4,
+  schemaVersion: 5,
   userId: () => auth.user?.id,
   columns: approvalCenterDesktopColumns.value
 });
@@ -1426,9 +1449,18 @@ function mobileApprovalFacts(row: ApprovalCenterRow): JgMobileRecordFact[] {
   const handlerDisplay = row.proxyApplicantSubtitle
     ? `${row.handlerName}（${row.proxyApplicantSubtitle}）`
     : row.handlerName;
+  const hasAnyParty =
+    (Boolean(row.payerName) && row.payerName !== "—") ||
+    (Boolean(row.payeeName) && row.payeeName !== "—");
+  const partyFacts: JgMobileRecordFact[] = hasAnyParty
+    ? [
+        { key: "payerName", label: row.payerLabel, value: row.payerName, fullWidth: true },
+        { key: "payeeName", label: row.payeeLabel, value: row.payeeName, fullWidth: true }
+      ]
+    : [];
   return [
+    ...partyFacts,
     { key: "projectName", label: "项目", value: row.projectName, fullWidth: true },
-    { key: "payeeName", label: "收款人/相对方", value: row.payeeName },
     { key: "handlerName", label: "经办人", value: handlerDisplay },
     { key: "submittedAt", label: "提交时间", value: row.submittedAtText, mono: true, fullWidth: true }
   ];

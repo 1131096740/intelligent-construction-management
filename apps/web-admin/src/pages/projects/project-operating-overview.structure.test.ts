@@ -367,10 +367,17 @@ describe("project operating overview structure", () => {
     expect(metricsSource).toContain("summary?.unknownContractCount");
   });
 
-  it("renders all active contracts in the drilldown TDesign table with upward distinction and detail navigation", () => {
+  it("renders all active contracts in the drilldown TDesign table with upward distinction, bilateral parties via JgPartyPair, and detail navigation", () => {
     expect(drilldownPanelSource).toContain("<t-table");
     expect(drilldownPanelSource).toContain(':columns="contractDrilldownTableColumns"');
     expect(source).toContain(':rows="overview.contractDrilldown ?? []"');
+    expect(source).toContain(':our-company-name="generalContractorCompany?.name || overview?.constructionEnterprise?.name || \'\'"');
+    expect(drilldownPanelSource).toContain("ourCompanyName?: string");
+    expect(drilldownPanelSource).toContain("<JgPartyPair");
+    expect(drilldownPanelSource).toContain('payer-label="甲方"');
+    expect(drilldownPanelSource).toContain('payee-label="乙方"');
+    expect(drilldownPanelSource).toContain("resolveContractParties(row)");
+    expect(drilldownPanelSource.match(/<t-tag\b/gi) ?? []).toHaveLength(3);
     expect(drilldownPanelSource).toContain("contractDrilldownCategoryBadge(row)");
     expect(drilldownPanelSource).toContain("formatContractDrilldownAmount(row)");
     expect(drilldownPanelSource).toContain("contractDrilldownPaidHints(row)");

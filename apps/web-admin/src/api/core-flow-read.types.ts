@@ -1511,6 +1511,7 @@ export interface ProjectContractDrilldownRowReadModel {
   approvalPendingRequestCents: string;
   approvedPendingPaymentCents: string;
   counterpartyName?: string;
+  signingParty?: string | null;
   contractRelationship?: "inside" | "outside" | "upward" | "unclassified";
   isInternalUpward?: boolean;
   amountNature?: "fixed" | "uncapped";
@@ -2389,6 +2390,7 @@ export interface WorkItemReadModel {
   summary?: string | null;
   handlerName?: string | null;
   applicantName?: string | null;
+  payerName?: string | null;
   payeeName?: string | null;
   businessStatus?: string;
   overdue?: boolean;

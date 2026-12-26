@@ -23,6 +23,7 @@ import JgApprovalPeekPane from "./JgApprovalPeekPane.vue";
 import JgBusinessRecordLink from "./JgBusinessRecordLink.vue";
 import JgCopyText from "./JgCopyText.vue";
 import JgNavIcon from "./JgNavIcon.vue";
+import JgPartyPair from "./JgPartyPair.vue";
 import JgPendingHandlerCell from "./JgPendingHandlerCell.vue";
 import JgStatusTag from "./JgStatusTag.vue";
 
@@ -77,6 +78,10 @@ attachClientRender(
   new URL("./JgBusinessRecordLink.vue", import.meta.url)
 );
 attachClientRender(
+  JgPartyPair as unknown as Record<string, unknown>,
+  new URL("./JgPartyPair.vue", import.meta.url)
+);
+attachClientRender(
   JgPendingHandlerCell as unknown as Record<string, unknown>,
   new URL("./JgPendingHandlerCell.vue", import.meta.url)
 );
@@ -87,6 +92,7 @@ attachClientRender(
     "./JgAmount.vue": JgAmount,
     "./JgBusinessRecordLink.vue": JgBusinessRecordLink,
     "./JgCopyText.vue": JgCopyText,
+    "./JgPartyPair.vue": JgPartyPair,
     "./JgPendingHandlerCell.vue": JgPendingHandlerCell,
     "./JgStatusTag.vue": JgStatusTag
   }
@@ -190,6 +196,7 @@ function makeRow(overrides: Partial<WorkItemReadModel> = {}): ApprovalCenterRow 
     tone: "warning",
     applicantName: "王报销",
     handlerName: "李经办",
+    payerName: "云南建工集团有限公司",
     payeeName: "云南昆钢建材供应链股份有限公司",
     businessStatus: "in_progress",
     overdue: true,
@@ -304,7 +311,14 @@ describe("JgApprovalPeekPane", () => {
     expect(text).toContain("已批 1/4");
     expect(text).toContain("李经办");
     expect(text).toContain("申请人：王报销");
+    expect(text).toContain("付款方");
+    expect(text).toContain("云南建工集团有限公司");
+    expect(text).toContain("收款方");
     expect(text).toContain("云南昆钢建材供应链股份有限公司");
+    expect(text).not.toContain("收款人 / 相对方");
+    // Bilateral party pair renders in detail layout directly below amount hero
+    const partyPair = findNodes(container, (node) => node.props["data-testid"] === "jg-party-pair")[0];
+    expect(partyPair?.props["data-layout"]).toBe("detail");
     expect(text).toContain("滇中新区示范段二期工程总承包项目");
     expect(text).toContain("FK-2026-0091");
     expect(text).toContain("2026-12-10 16:30");

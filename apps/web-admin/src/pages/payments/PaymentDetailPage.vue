@@ -1512,7 +1512,7 @@ const paymentHeaderPartyFacts = computed<JgDetailHeaderPartyFact[]>(() => {
     findPaymentBaseInfoValue(["施工企业（签约甲方）", "付款主体", "我方付款主体", "甲方"]);
   if (payerName) {
     facts.push({
-      label: isAffiliatePayment.value ? "付款主体（施工企业）" : "甲方",
+      label: isAffiliatePayment.value ? "付款主体（施工企业）" : "甲方（付款单位）",
       value: payerName
     });
   }
@@ -1645,6 +1645,10 @@ const paymentApprovalDecisionSummary = computed<JgApprovalDecisionSummary>(() =>
       // invalid adjusted amount is validated on confirm
     }
   }
+  const payerName =
+    detail?.payerCompanyName?.trim() ||
+    findPaymentBaseInfoValue(["施工企业（签约甲方）", "付款主体", "我方付款主体", "甲方"]);
+  const payerLabel = isAffiliatePayment.value ? "付款方（施工企业）" : "付款方 / 付款单位";
   const payeeName =
     detail?.payeeAccountName?.trim() ||
     detail?.payeeName?.trim() ||
@@ -1655,6 +1659,8 @@ const paymentApprovalDecisionSummary = computed<JgApprovalDecisionSummary>(() =>
 
   return {
     title: paymentDetailHeaderView.value.title,
+    payerName,
+    payerLabel,
     payeeName,
     payeeBankAccount,
     amountText,

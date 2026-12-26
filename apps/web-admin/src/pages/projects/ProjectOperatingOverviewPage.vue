@@ -301,6 +301,7 @@
               :rows="overview.contractDrilldown ?? []"
               :project-id="selectedProjectId"
               :is-self-operated="isSelfOperatedProject"
+              :our-company-name="generalContractorCompany?.name || overview?.constructionEnterprise?.name || ''"
             >
               <template #actions="{ row }">
                 <div class="drilldown-actions">

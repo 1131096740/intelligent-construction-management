@@ -356,7 +356,9 @@ describe("PaymentListPage & RegisteredPaymentExecutionPanel table refactor", () 
     expect(html).toContain("西山区示范项目");
     expect(html).toContain("主体结构钢筋采购合同");
     expect(html).toContain("云南钢材供应有限公司");
-    expect(html).toContain("付款方 建工总公司");
+    expect(html).toContain('data-testid="jg-party-pair"');
+    expect(plainText).toContain("付款方 建工总公司");
+    expect(plainText).toContain("收款方 云南钢材供应有限公司");
     expect(plainText).toContain("120,000.00");
     expect(plainText).toContain("已实付");
     expect(plainText).toContain("50,000.00");
@@ -611,5 +613,63 @@ describe("PaymentListPage & RegisteredPaymentExecutionPanel table refactor", () 
         keyword: "混凝土"
       })
     );
+  });
+
+  it("clearly displays 待确定 as payer instead of hiding signingParty when unconfirmed", async () => {
+    mocks.fetchPaymentLifecycleLedger.mockResolvedValueOnce({
+      rows: [
+        {
+          id: "pay-pending-payer",
+          paymentNo: "FK-2026-301",
+          contractId: "con-3",
+          contractNo: "HT-2026-301",
+          contractName: "临时机械租赁合同",
+          settlementNo: "JS-2026-301",
+          projectId: "proj-1",
+          project: "西山区示范项目",
+          signingParty: "待确定",
+          counterparty: "昆明机械租赁有限公司",
+          paymentMatter: "机械台班费用结算款",
+          initiatorName: "张经办",
+          requestedAmount: "¥30,000.00",
+          requestedAmountCents: "3000000",
+          paidAmountCents: "0",
+          approvalStatus: "审批中",
+          approvalTone: "primary",
+          paymentStatus: "未付款",
+          paymentTone: "default",
+          currentNode: "财务主管",
+          ownerDepartment: "财务部",
+          pendingOwner: "财务主管",
+          stalledFor: "1天",
+          returnReason: "—",
+          nextAction: "查看",
+          createdAt: "2026-12-10T02:00:00.000Z",
+          updatedAt: "2026-12-11T04:00:00.000Z",
+          lifecycleKind: "formal_record",
+          ledgerView: "formal_ledger",
+          lifecycleUpdatedAt: "2026-12-11T04:00:00.000Z",
+          availableActions: [],
+          blockedReasons: []
+        }
+      ],
+      view: "formal_ledger",
+      hasPersistentDraft: false,
+      pagination: { page: 1, pageSize: 20, total: 1, totalPages: 1 },
+      viewCounts: { formal_ledger: 1, my_drafts: 0, returned_for_revision: 0, ended: 0 },
+      statistics: {
+        formalRequestedAmountCents: "3000000",
+        formalPaidAmountCents: "0",
+        pendingApproval: 1,
+        pendingPayment: 0,
+        paid: 0
+      },
+      columns: []
+    });
+
+    const { html } = await renderComponent(PaymentListPage);
+    const plainText = html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+    expect(plainText).toContain("付款方 待确定");
+    expect(plainText).toContain("收款方 昆明机械租赁有限公司");
   });
 });

@@ -29,6 +29,7 @@ import {
   parallelCompletionText,
   readApprovalCenterQuery,
   resolveApprovalCurrentNode,
+  resolveApprovalPartyLabels,
   resolveApprovalProgressDrawerTarget,
   resolveApprovalWorkItemTargetPath,
   resolveHandlerAndProxy,
@@ -111,7 +112,7 @@ describe("审批中心四视图与筛选", () => {
     expect(approvalCenterTabs.some(tab => tab.key === ("overdueReminder" as never))).toBe(false);
   });
 
-  it("统一列结构包含 11 个默认列与 2 个默认隐藏可选列，无 ellipsis 截断且操作列固定右侧", () => {
+  it("统一列结构包含 12 个默认列（含复合交易双方列）与 3 个默认隐藏可选列，无 ellipsis 截断且操作列固定右侧", () => {
     const defaultVisible = APPROVAL_CENTER_COLUMNS
       .filter((col) => col.required || col.defaultVisible !== false)
       .map((col) => col.key);
@@ -124,6 +125,7 @@ describe("审批中心四视图与筛选", () => {
       "businessTypeLabel",
       "summary",
       "projectName",
+      "parties",
       "payeeName",
       "handlerName",
       "amountText",
@@ -132,8 +134,11 @@ describe("审批中心四视图与筛选", () => {
       "currentNode",
       "operation"
     ]);
-    expect(defaultHidden).toEqual(["applicantName", "updatedAt"]);
+    expect(defaultHidden).toEqual(["payerName", "applicantName", "updatedAt"]);
     expect(APPROVAL_CENTER_COLUMNS.every((col) => !col.ellipsis)).toBe(true);
+    expect(APPROVAL_CENTER_COLUMNS.find((col) => col.key === "parties")?.label).toBe("交易双方");
+    expect(APPROVAL_CENTER_COLUMNS.find((col) => col.key === "payerName")?.label).toBe("甲方 / 付款方");
+    expect(APPROVAL_CENTER_COLUMNS.find((col) => col.key === "payeeName")?.label).toBe("乙方 / 收款方");
 
     const opCol = APPROVAL_CENTER_COLUMNS.find((col) => col.key === "operation");
     expect(opCol).toMatchObject({
@@ -991,5 +996,74 @@ describe("审批中心统一清单行模型：状态精准化、代填区分、�
     );
     expect(source).not.toContain(".toLocaleString(");
     expect(source).toContain("formatCentsDisplay");
+  });
+
+  it("resolves domain-accurate bilateral party labels and maps & searches payerName across work items and progress rows", () => {
+    expect(resolveApprovalPartyLabels("contract_version")).toEqual({ payerLabel: "甲方", payeeLabel: "乙方" });
+    expect(resolveApprovalPartyLabels("settlement")).toEqual({ payerLabel: "甲方", payeeLabel: "乙方" });
+    expect(resolveApprovalPartyLabels("contract_seal")).toEqual({ payerLabel: "甲方", payeeLabel: "乙方" });
+    expect(resolveApprovalPartyLabels("contract_work_completion")).toEqual({ payerLabel: "甲方", payeeLabel: "乙方" });
+    expect(resolveApprovalPartyLabels("external_contract_application")).toEqual({ payerLabel: "甲方", payeeLabel: "乙方" });
+    expect(resolveApprovalPartyLabels("company_transfer")).toEqual({ payerLabel: "调出方", payeeLabel: "调入方" });
+    expect(resolveApprovalPartyLabels("outbound_loan")).toEqual({ payerLabel: "出借方", payeeLabel: "借款方" });
+    expect(resolveApprovalPartyLabels("outbound_loan_write_off")).toEqual({ payerLabel: "出借方", payeeLabel: "借款方" });
+    expect(resolveApprovalPartyLabels("expense_claim")).toEqual({ payerLabel: "付款/承担方", payeeLabel: "收款/报销人" });
+    expect(resolveApprovalPartyLabels("payment_request")).toEqual({ payerLabel: "付款方", payeeLabel: "收款方" });
+    expect(resolveApprovalPartyLabels("temporary_contract_advance")).toEqual({ payerLabel: "付款方", payeeLabel: "收款方" });
+    expect(resolveApprovalPartyLabels("spot_procurement_payment")).toEqual({ payerLabel: "付款方", payeeLabel: "收款方" });
+
+    const workItemWithPayer = workItemToApprovalCenterRow(
+      item({
+        id: "approval:payer-1",
+        businessType: "payment_request",
+        payerName: "云南建工集团有限公司",
+        payeeName: "昆钢贸易有限公司"
+      })
+    );
+    expect(workItemWithPayer.payerName).toBe("云南建工集团有限公司");
+    expect(workItemWithPayer.payerLabel).toBe("付款方");
+    expect(workItemWithPayer.payeeLabel).toBe("收款方");
+
+    const workItemFromSigningParty = workItemToApprovalCenterRow(
+      item({
+        id: "approval:payer-2",
+        businessType: "contract_version",
+        signingParty: "滇中建设总公司",
+        payeeName: "昆明混凝土有限公司"
+      })
+    );
+    expect(workItemFromSigningParty.payerName).toBe("滇中建设总公司");
+    expect(workItemFromSigningParty.payerLabel).toBe("甲方");
+    expect(workItemFromSigningParty.payeeLabel).toBe("乙方");
+
+    const progressWithPayer = approvalProgressToApprovalCenterRow(
+      progressItem({
+        id: "prog-transfer-1",
+        businessType: "company_transfer",
+        payerName: "宏盛建设总公司",
+        payeeName: "宏盛建材子公司"
+      })
+    );
+    expect(progressWithPayer.payerName).toBe("宏盛建设总公司");
+    expect(progressWithPayer.payerLabel).toBe("调出方");
+    expect(progressWithPayer.payeeLabel).toBe("调入方");
+
+    expect(
+      filterAndSortApprovalCenterRows(
+        [workItemWithPayer, workItemFromSigningParty, progressWithPayer],
+        { ...emptyApprovalCenterFilters, keyword: "滇中建设总公司" },
+        null,
+        "pendingApproval"
+      ).map((r) => r.id)
+    ).toEqual(["approval:payer-2"]);
+
+    expect(
+      filterAndSortApprovalCenterRows(
+        [workItemWithPayer, workItemFromSigningParty, progressWithPayer],
+        { ...emptyApprovalCenterFilters, keyword: "宏盛建设总公司" },
+        null,
+        "participated"
+      ).map((r) => r.id)
+    ).toEqual(["prog-transfer-1"]);
   });
 });

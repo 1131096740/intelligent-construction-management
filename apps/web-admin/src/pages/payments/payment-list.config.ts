@@ -150,7 +150,7 @@ export const paymentFilterFields: PaymentFilterField[] = [
   {
     key: "keyword",
     label: "关键词",
-    placeholder: "编号/合同/收款方/事由/经办人",
+    placeholder: "编号/合同/付款方/收款方/事由/经办人",
     type: "keyword"
   }
 ];
@@ -189,24 +189,24 @@ export const PAYMENT_LEDGER_COLUMN_DEFINITIONS: readonly JgLedgerColumnDefinitio
       label: "事项与归属",
       required: true,
       cellRole: "full-name",
-      defaultWidth: 296,
-      minWidth: 240
+      defaultWidth: 268,
+      minWidth: 220
     },
     {
       key: "counterparty",
-      label: "交易对象",
+      label: "付款方 / 收款方",
       defaultVisible: true,
       cellRole: "full-name",
-      defaultWidth: 192,
-      minWidth: 156
+      defaultWidth: 236,
+      minWidth: 192
     },
     {
       key: "requestedAmount",
       label: "申请金额（元）",
       defaultVisible: true,
       cellRole: "money",
-      defaultWidth: 168,
-      minWidth: 148,
+      defaultWidth: 152,
+      minWidth: 136,
       align: "right",
       sortable: true,
       foot: "requestedAmountFoot"
@@ -216,7 +216,7 @@ export const PAYMENT_LEDGER_COLUMN_DEFINITIONS: readonly JgLedgerColumnDefinitio
       label: "经办与日期",
       defaultVisible: true,
       cellRole: "short",
-      defaultWidth: 124,
+      defaultWidth: 120,
       minWidth: 100,
       sortable: true
     },
@@ -225,7 +225,7 @@ export const PAYMENT_LEDGER_COLUMN_DEFINITIONS: readonly JgLedgerColumnDefinitio
       label: "状态与待办",
       defaultVisible: true,
       cellRole: "full-name",
-      defaultWidth: 156,
+      defaultWidth: 150,
       minWidth: 136
     },
     {

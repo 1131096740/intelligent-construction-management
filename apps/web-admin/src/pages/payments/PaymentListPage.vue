@@ -63,8 +63,8 @@
           v-model:expanded="showFilters"
           filter-mode="server"
           embedded
-          keyword-placeholder="搜索编号 / 合同 / 收款方 / 事由 / 经办人"
-          keyword-aria-label="搜索付款编号、合同、收款方、事由或经办人"
+          keyword-placeholder="搜索编号 / 合同 / 付款方 / 收款方 / 事由 / 经办人"
+          keyword-aria-label="搜索付款编号、合同、付款方、收款方、事由或经办人"
           :active-filter-count="activeAdvancedFilterCount"
           :active-chips="activeFilterChips"
           :has-active-filters="hasActiveFilters"
@@ -239,15 +239,13 @@
             </JgRecordSummaryCell>
           </template>
           <template #counterparty="{ row }">
-            <div class="payment-dual-cell">
-              <span class="payment-dual-cell__primary">{{ row.counterparty || "—" }}</span>
-              <span
-                v-if="row.signingParty && row.signingParty !== '待确定'"
-                class="payment-dual-cell__sub"
-              >
-                付款方 {{ row.signingParty }}
-              </span>
-            </div>
+            <JgPartyPair
+              :payer-name="row.signingParty"
+              :payee-name="row.counterparty"
+              payer-label="付款方"
+              payee-label="收款方"
+              layout="stack"
+            />
           </template>
           <template #requestedAmount="{ row }">
             <div
@@ -607,6 +605,7 @@ import {
   sumDisplayAmounts
 } from "../../lib/ledger-totals";
 import { sanitizeLedgerDisplayText } from "../../lib/ledger-plain-text";
+import JgPartyPair from "../../components/JgPartyPair.vue";
 import JgPendingHandlerCell from "../../components/JgPendingHandlerCell.vue";
 import JgRecordSummaryCell from "../../components/JgRecordSummaryCell.vue";
 import { openRouteInNewTab } from "../../lib/new-tab-navigation";
@@ -743,7 +742,7 @@ function routeLifecycleView(value: unknown): DraftLedgerView {
 const activeView = ref<DraftLedgerView>(routeLifecycleView(route.query.view));
 const paymentTablePrefs = useTablePreferences<PaymentLedgerRow>({
   pageId: "payment-ledger",
-  schemaVersion: 7,
+  schemaVersion: 8,
   userId: () => auth.user?.id,
   columns: PAYMENT_LEDGER_COLUMN_DEFINITIONS,
   defaultSort: DEFAULT_PAYMENT_LEDGER_SORT
@@ -1081,15 +1080,13 @@ function formatMobilePendingHandler(row: PaymentLedgerRow & PaymentLifecycleLedg
 }
 
 function mobilePaymentFacts(row: PaymentLedgerRow & PaymentLifecycleLedgerRow): JgMobileRecordFact[] {
-  const facts: JgMobileRecordFact[] = [];
-  if (row.signingParty && row.signingParty !== "待确定") {
-    facts.push({ key: "signingParty", label: "付款主体", value: row.signingParty });
-  }
-  facts.push(
+  const facts: JgMobileRecordFact[] = [
+    { key: "signingParty", label: "付款方（付款单位）", value: row.signingParty || "待确定", fullWidth: true },
+    { key: "counterparty", label: "收款方（收款单位）", value: row.counterparty || "—", fullWidth: true },
     { key: "initiatorName", label: "经办人", value: row.initiatorName || "—" },
     { key: "pendingOwner", label: "当前待办人", value: formatMobilePendingHandler(row) },
     { key: "createdAt", label: "提交时间", value: row.createdAt ? formatPaymentDateTime(row.createdAt) : "—", mono: true }
-  );
+  ];
   if (row.paymentMatter && row.paymentMatter !== "—") {
     facts.push({ key: "paymentMatter", label: "付款事由", value: row.paymentMatter, fullWidth: true });
   }
