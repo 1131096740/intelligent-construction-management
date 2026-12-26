@@ -6,6 +6,11 @@ import { registerApprovalDraftHandler } from "../lib/use-unsaved-changes-guard";
 import { useContinuousApprovalStore } from "../stores/continuous-approval.store";
 import ApprovalSelfReviewFields from "./ApprovalSelfReviewFields.vue";
 import JgActionButton from "./JgActionButton.vue";
+import JgApprovalDecisionSheet, {
+  type ApprovalDecisionSheetIntent,
+  type JgApprovalDecisionSummary
+} from "./JgApprovalDecisionSheet.vue";
+import JgStatusTag from "./JgStatusTag.vue";
 import { buildApprovalSelfReviewPayload } from "./approval-self-review.config";
 
 export type InlineApprovalReturnTarget = "applicant" | "previous";
@@ -53,6 +58,7 @@ const props = withDefaults(
     confirmationPassword?: string;
     extraValidationError?: string;
     resetKey?: string | number;
+    decisionSummary?: JgApprovalDecisionSummary;
     testId?: string;
   }>(),
   {
@@ -88,6 +94,7 @@ const props = withDefaults(
     confirmationPassword: undefined,
     extraValidationError: "",
     resetKey: undefined,
+    decisionSummary: undefined,
     testId: "jg-inline-approval-panel"
   }
 );
@@ -109,6 +116,8 @@ const internalConfirmationPassword = ref("");
 const validationError = ref("");
 const rejectConfirmVisible = ref(false);
 const selectedReturnTarget = ref<InlineApprovalReturnTarget>("applicant");
+const decisionSheetVisible = ref(false);
+const decisionSheetIntent = ref<ApprovalDecisionSheetIntent>("approve");
 
 const injectedRoute = inject(routeLocationKey, null);
 
@@ -119,6 +128,8 @@ function reset() {
   validationError.value = "";
   rejectConfirmVisible.value = false;
   selectedReturnTarget.value = "applicant";
+  decisionSheetVisible.value = false;
+  decisionSheetIntent.value = "approve";
   if (props.comment !== undefined && props.comment !== "") {
     emit("update:comment", "");
   }
@@ -128,6 +139,12 @@ function reset() {
   if (props.confirmationPassword !== undefined && props.confirmationPassword !== "") {
     emit("update:confirmationPassword", "");
   }
+}
+
+function openDecisionSheet(intent: ApprovalDecisionSheetIntent = "approve") {
+  validationError.value = "";
+  decisionSheetIntent.value = intent;
+  decisionSheetVisible.value = true;
 }
 
 watch(
@@ -179,7 +196,8 @@ onBeforeUnmount(() => {
 });
 
 defineExpose({
-  reset
+  reset,
+  openDecisionSheet
 });
 
 const showReturnTargetSelector = computed(
@@ -266,8 +284,11 @@ watch(
 
 watch(
   [() => props.busy, () => props.rejectDisabled, () => props.rejectRequireConfirm],
-  () => {
+  ([nextBusy], [prevBusy]) => {
     rejectConfirmVisible.value = false;
+    if (prevBusy && !nextBusy && !activeErrorMessage.value) {
+      decisionSheetVisible.value = false;
+    }
   }
 );
 
@@ -372,6 +393,10 @@ function handleRejectConfirm() {
   if (!payload) return;
   emit("reject", payload);
 }
+
+const resolvedDecisionSheetTitle = computed(
+  () => props.decisionSummary?.title?.trim() || props.title
+);
 </script>
 
 <template>
@@ -390,15 +415,14 @@ function handleRejectConfirm() {
           <h3 class="jg-inline-approval__title">
             {{ title }}
           </h3>
-          <t-tag
+          <JgStatusTag
             v-if="normalizedNodeLabel"
-            theme="primary"
-            variant="light"
+            :label="normalizedNodeLabel"
+            tone="primary"
             size="small"
+            :dot="false"
             class="jg-inline-approval__node-tag"
-          >
-            {{ normalizedNodeLabel }}
-          </t-tag>
+          />
         </div>
         <p
           v-if="normalizedNextStepHint"
@@ -515,7 +539,7 @@ function handleRejectConfirm() {
         <JgActionButton
           v-if="showReturn"
           class="jg-inline-approval__btn"
-          theme="warning"
+          theme="default"
           variant="outline"
           :loading="busy"
           :disabled="returnDisabled || busy"
@@ -574,6 +598,42 @@ function handleRejectConfirm() {
         <slot name="actions-extra" />
       </div>
     </footer>
+
+    <JgApprovalDecisionSheet
+      v-model:visible="decisionSheetVisible"
+      v-model:comment="commentModel"
+      v-model:return-target="selectedReturnTarget"
+      v-model:self-review-reason="selfReviewReasonModel"
+      v-model:confirmation-password="confirmationPasswordModel"
+      :title="resolvedDecisionSheetTitle"
+      :node-label="normalizedNodeLabel"
+      :payee-name="decisionSummary?.payeeName ?? ''"
+      :payee-bank-account="decisionSummary?.payeeBankAccount ?? ''"
+      :payee-bank-tail4="decisionSummary?.payeeBankTail4 ?? ''"
+      :amount-text="decisionSummary?.amountText ?? ''"
+      :amount-cents="decisionSummary?.amountCents ?? null"
+      :amount-label="decisionSummary?.amountLabel ?? '本次审批金额'"
+      :initial-intent="decisionSheetIntent"
+      :comment-placeholder="commentPlaceholder"
+      :busy="busy"
+      :error="activeErrorMessage"
+      :show-approve="showApprove"
+      :approve-disabled="approveDisabled"
+      :approve-disabled-reason="approveDisabledReason"
+      :show-return="showReturn"
+      :return-disabled="returnDisabled"
+      :return-disabled-reason="returnDisabledReason"
+      :show-reject="showReject"
+      :reject-disabled="rejectDisabled"
+      :reject-disabled-reason="rejectDisabledReason"
+      :can-return-to-previous="canReturnToPrevious"
+      :return-to-applicant-label="returnToApplicantLabel"
+      :return-to-previous-label="returnToPreviousLabel"
+      :requires-self-review="requiresSelfReview"
+      @approve="handleApproveConfirm"
+      @return="handleReturnClick"
+      @reject="handleRejectConfirm"
+    />
   </section>
 </template>
 

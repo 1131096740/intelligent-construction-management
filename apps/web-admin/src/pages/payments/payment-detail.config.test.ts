@@ -225,4 +225,25 @@ describe("payment detail page configuration", () => {
       nextStep: "归档查阅"
     });
   });
+
+  it("adopts JgDetailHeader V2, embedded decision-sheet mobile fast approval, and eliminates dead review CSS / brand blue", () => {
+    const detailPage = readFileSync(new URL("./PaymentDetailPage.vue", import.meta.url), "utf8");
+    const headerBlock = detailPage.match(/<JgDetailHeader[\s\S]*?<\/JgDetailHeader>/)?.[0] ?? "";
+    expect(headerBlock).toContain("collapsible");
+    expect(headerBlock).toContain('status-variant="dot"');
+    expect(headerBlock).toContain(':eyebrow-items="paymentHeaderEyebrowItems"');
+    expect(headerBlock).toContain(':party-facts="paymentHeaderPartyFacts"');
+    expect(headerBlock).toContain(':kpi-items="paymentHeaderKpiItems"');
+
+    expect(detailPage).toContain('ref="inlineApprovalPanelRef"');
+    expect(detailPage).toContain(':decision-summary="paymentApprovalDecisionSummary"');
+    expect(detailPage).toContain("inlineApprovalPanelRef.value?.openDecisionSheet");
+    expect(detailPage).toContain("openMobileApprovalDecision('approve')");
+    expect(detailPage).toContain("openMobileApprovalDecision('return')");
+    expect(detailPage).not.toContain("<JgApprovalDecisionSheet");
+    expect(detailPage).not.toContain(".payment-review-facts");
+
+    const styleBlock = detailPage.match(/<style[^>]*>([\s\S]*?)<\/style>/i)?.[1] ?? "";
+    expect(styleBlock).not.toContain("--jg-color-brand");
+  });
 });

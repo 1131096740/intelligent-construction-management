@@ -29,7 +29,7 @@ import {
 import { confirmAndPrepareContinuousApprovalNavigation } from "../lib/use-unsaved-changes-guard";
 import { useWorkItemsStore } from "./work-items.store";
 
-export const CONTINUOUS_APPROVAL_COUNTDOWN_MS = 1200;
+export const CONTINUOUS_APPROVAL_COUNTDOWN_MS = 2500;
 const STOLEN_CHECK_HTTP_STATUSES = new Set([400, 403, 409]);
 
 export type ContinuousApprovalPhase =
@@ -882,7 +882,7 @@ export const useContinuousApprovalStore = defineReactiveStore("continuous-approv
 
       this.persistSession();
 
-      // 4) 决策下一步：1.2s 倒计时 / 暂缓汇总转折态 / 全部完成态
+      // 4) 决策下一步：2.5s 倒计时 / 暂缓汇总转折态 / 全部完成态
       const nextPending = this.pendingEntries[0] ?? null;
       if (nextPending) {
         this.startCountdown(nextPending);

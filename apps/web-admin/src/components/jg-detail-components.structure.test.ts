@@ -1,5 +1,8 @@
 import { readFileSync } from "node:fs";
+import { createSSRApp, defineComponent, h } from "vue";
+import { renderToString } from "vue/server-renderer";
 import { describe, expect, it } from "vitest";
+import JgDetailHeader from "./JgDetailHeader.vue";
 import { toJgStatusTagView } from "./jg-status-tag.config";
 
 function source(name: string) {
@@ -12,6 +15,13 @@ function contractDetailSource() {
     "utf8"
   );
 }
+
+const PassthroughStub = defineComponent({
+  inheritAttrs: false,
+  setup(_props, { slots }) {
+    return () => h("span", slots.default?.());
+  }
+});
 
 describe("Jg detail component compatibility layer", () => {
   it("normalizes an empty status label without changing its semantic tone", () => {
@@ -35,6 +45,63 @@ describe("Jg detail component compatibility layer", () => {
     expect(source("JgDetailTabs")).toContain("top: 0;");
     expect(source("JgDetailTabs")).toContain("overflow-x: auto");
     expect(source("JgStatusTag")).toContain("<t-tag");
+  });
+
+  it("supports JgDetailHeader V2 two-zone layout, dot status, JgAmount KPI dock, and 48px collapsible sticky bar", async () => {
+    const headerSource = source("JgDetailHeader");
+    expect(headerSource).toContain("IntersectionObserver");
+    expect(headerSource).toContain("min-height: 48px;");
+    expect(headerSource).toContain("box-shadow: var(--jg-shadow-sticky);");
+    expect(headerSource).toContain(
+      "top: calc(var(--jg-layout-header-height) + var(--jg-layout-continuous-bar-offset, 0px));"
+    );
+    expect(headerSource).toContain("z-index: var(--jg-z-summary-bar);");
+    expect(headerSource).toContain("background: var(--jg-color-bg-muted);");
+    expect(headerSource).toContain("column-gap: var(--jg-space-xxl);");
+    expect(headerSource).not.toContain("border-inline-start:");
+
+    const app = createSSRApp(JgDetailHeader, {
+      businessCode: "FK-2026-088",
+      title: "钢材采购合同 · 5月材料结算付款申请",
+      subtitle: "按当期已生效结算单 80% 申请进度款",
+      status: "审批中",
+      statusTone: "primary",
+      statusVariant: "dot",
+      owner: "李经办",
+      currentNode: "总经理审批",
+      nextStep: "等待付款审批",
+      collapsible: true,
+      eyebrowItems: ["昆明示范项目", "合同 HT-2026-018"],
+      partyFacts: [
+        { label: "甲方", value: "云南滇中建工集团有限公司" },
+        { label: "乙方（收款方）", value: "云南滇中建工建材供应链管理有限责任公司昆明分公司" }
+      ],
+      kpiItems: [
+        {
+          label: "本次申请金额",
+          cents: "25600000",
+          subtitle: "人民币大写：贰拾伍万陆仟元整",
+          isHero: true
+        },
+        { label: "已实付", cents: "0" },
+        { label: "待付余额", cents: "25600000" }
+      ]
+    });
+    app.component("TButton", PassthroughStub);
+    app.component("TTooltip", PassthroughStub);
+    app.component("TTag", PassthroughStub);
+    const html = await renderToString(app);
+
+    expect(html).toContain("jg-detail-header");
+    expect(html).toContain("昆明示范项目");
+    expect(html).toContain("合同 HT-2026-018");
+    expect(html).toContain("按当期已生效结算单 80% 申请进度款");
+    expect(html).toContain('data-variant="dot"');
+    expect(html).toContain("云南滇中建工建材供应链管理有限责任公司昆明分公司");
+    expect(html).toContain("jg-detail-header__kpi-dock");
+    expect(html).toContain("jg-amount__fraction");
+    expect(html).toContain("人民币大写：贰拾伍万陆仟元整");
+    expect(html).toContain("待付余额");
   });
 
   it("uses core detail components in the contract detail page without fake task cards or raw fetch", () => {

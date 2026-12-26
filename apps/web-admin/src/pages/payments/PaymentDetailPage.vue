@@ -21,6 +21,8 @@
         </t-button>
       </div>
       <JgDetailHeader
+        collapsible
+        status-variant="dot"
         :business-code="paymentDetailHeaderView.businessCode"
         :title="paymentDetailHeaderView.title"
         :status="paymentDetailHeaderView.status"
@@ -29,6 +31,9 @@
         :current-node="paymentDetailHeaderView.currentNode"
         :next-step="paymentDetailHeaderView.nextStep"
         :requested-amount="paymentRequestedAmountView"
+        :eyebrow-items="paymentHeaderEyebrowItems"
+        :party-facts="paymentHeaderPartyFacts"
+        :kpi-items="paymentHeaderKpiItems"
         :primary-action-label="paymentHeaderPrimaryActionLabel"
         :primary-action-disabled="detailLoading"
         @primary-action="openPrimaryAction"
@@ -232,9 +237,11 @@
           >
             <JgInlineApprovalPanel
               v-if="paymentReviewActionEnabled('review_approval') && paymentReviewEnabled"
+              ref="inlineApprovalPanelRef"
               v-model:comment="paymentActionForm.approvalComment"
               v-model:self-review-reason="paymentActionForm.selfReviewReason"
               v-model:confirmation-password="paymentActionForm.selfReviewPassword"
+              :decision-summary="paymentApprovalDecisionSummary"
               title="付款审批"
               :node-label="paymentReviewNodeView !== '-' ? paymentReviewNodeView : ''"
               :next-step-hint="
@@ -878,11 +885,12 @@
         :summary-label="`付款审批 · ${paymentRequestedAmountView}`"
         primary-label="去审批通过"
         :secondary-label="paymentApprovalCapability?.reviewApprovalContext?.canReturnForRevision ? '去退回修改' : '去填写驳回'"
+        :secondary-theme="paymentApprovalCapability?.reviewApprovalContext?.canReturnForRevision ? 'default' : 'danger'"
         :show-secondary="Boolean(!parallelPaymentReview || paymentApprovalCapability?.reviewApprovalContext?.canReturnForRevision)"
         :primary-loading="actionBusy === 'approval'"
         :secondary-loading="actionBusy === 'approval'"
-        @primary="scrollToPaymentApprovalPanel(false)"
-        @secondary="scrollToPaymentApprovalPanel(true)"
+        @primary="openMobileApprovalDecision('approve')"
+        @secondary="openMobileApprovalDecision('return')"
       />
     </template>
   </JgApprovalDetailShell>
@@ -912,6 +920,10 @@ import {
 import JgInlineApprovalPanel, {
   type JgInlineApprovalActionPayload
 } from "../../components/JgInlineApprovalPanel.vue";
+import type {
+  ApprovalDecisionSheetIntent,
+  JgApprovalDecisionSummary
+} from "../../components/JgApprovalDecisionSheet.vue";
 import JgMobileRecordCard, { type JgMobileRecordFact } from "../../components/JgMobileRecordCard.vue";
 import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
 import JgResultState from "../../components/JgResultState.vue";
@@ -960,7 +972,10 @@ import {
   type PaymentLifecycleDetailReadModel,
   type PreparePaymentApprovalReviewActionResult
 } from "../../api/core-flow-read.api";
-import JgDetailHeader from "../../components/JgDetailHeader.vue";
+import JgDetailHeader, {
+  type JgDetailHeaderKpiItem,
+  type JgDetailHeaderPartyFact
+} from "../../components/JgDetailHeader.vue";
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
 import { useAuthStore } from "../../auth/auth.store";
 import DutySmsStatusPanel from "../../components/DutySmsStatusPanel.vue";
@@ -991,7 +1006,16 @@ import {
   PDF_ARCHIVE_UPLOAD_POLICY
 } from "../../components/file-upload-policy.config";
 import { buildFileUploadSummary } from "../../components/file-upload-summary.config";
-import { centsTextToInputYuanText, centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
+import {
+  centsTextToInputYuanText,
+  formatCentsDisplay,
+  yuanTextToCentsText
+} from "../../lib/money";
+import {
+  formatRmbUppercase,
+  formatRmbUppercaseFromCents,
+  parseYuanToCentsBigInt
+} from "../../lib/rmb-uppercase";
 import { formatBeijingDate, formatBeijingDateTime } from "../../lib/date-display";
 import { buildRecordPageTitle, usePageTitle } from "../../lib/use-page-title";
 import type {
@@ -1316,6 +1340,10 @@ const paymentReviewConfirmation =
     payeeName: ""
   });
 const editingApprovedAmount = ref(false);
+const inlineApprovalPanelRef = ref<{
+  reset: () => void;
+  openDecisionSheet: (intent?: ApprovalDecisionSheetIntent) => void;
+} | null>(null);
 const paymentActionForm = reactive({
   bankReceiptReference:"",
   directorProxyReason: "",
@@ -1446,6 +1474,188 @@ const paymentDetailHeaderView = computed(() => {
       contractName: paymentDetail.value.contractName ?? null
     }
   );
+});
+
+function findPaymentBaseInfoValue(labels: readonly string[]): string {
+  for (const label of labels) {
+    const match = paymentBaseInfoView.value.find((item) => item.label === label);
+    if (match?.value?.trim() && match.value.trim() !== "-") {
+      return match.value.trim();
+    }
+  }
+  return "";
+}
+
+const paymentHeaderEyebrowItems = computed<string[]>(() => {
+  const detail = paymentDetail.value;
+  if (!detail) return [];
+  const items: string[] = [];
+  const projectName =
+    detail.projectName?.trim() || findPaymentBaseInfoValue(["所属项目", "项目名称", "项目"]);
+  if (projectName) items.push(projectName);
+  const contractCode = detail.contractCode?.trim();
+  if (contractCode) items.push(`合同 ${contractCode}`);
+  if (detail.paymentPlanCode?.trim()) {
+    items.push(`资金计划 ${detail.paymentPlanCode.trim()}`);
+  } else if (isAffiliatePayment.value) {
+    items.push("施工企业直接付款");
+  }
+  return items;
+});
+
+const paymentHeaderPartyFacts = computed<JgDetailHeaderPartyFact[]>(() => {
+  const detail = paymentDetail.value;
+  if (!detail) return [];
+  const facts: JgDetailHeaderPartyFact[] = [];
+  const payerName =
+    detail.payerCompanyName?.trim() ||
+    findPaymentBaseInfoValue(["施工企业（签约甲方）", "付款主体", "我方付款主体", "甲方"]);
+  if (payerName) {
+    facts.push({
+      label: isAffiliatePayment.value ? "付款主体（施工企业）" : "甲方",
+      value: payerName
+    });
+  }
+  const payeeName =
+    detail.payeeName?.trim() ||
+    findPaymentBaseInfoValue(["下游收款单位", "收款方", "收款方名称", "收款单位", "乙方"]);
+  if (payeeName) {
+    facts.push({ label: "乙方（收款方）", value: payeeName });
+  }
+  const handlerName = paymentApplicantNameView.value || paymentDetailHeaderView.value.owner;
+  if (handlerName && handlerName !== "-") {
+    facts.push({ label: "经办人", value: handlerName });
+  }
+  const currentNode = paymentDetailHeaderView.value.currentNode;
+  if (currentNode && currentNode !== "-" && currentNode !== paymentDetailHeaderView.value.status) {
+    facts.push({ label: "当前节点", value: currentNode });
+  }
+  return facts;
+});
+
+const paymentHeaderKpiItems = computed<JgDetailHeaderKpiItem[]>(() => {
+  const detail = paymentDetail.value;
+  if (!detail) return [];
+  const items: JgDetailHeaderKpiItem[] = [];
+  const requestedRaw = paymentRequestedAmountView.value;
+  const requestedCents = paymentRequestedAmountInput.value
+    ? parseYuanToCentsBigInt(paymentRequestedAmountInput.value)
+    : null;
+  const rmbUpper =
+    requestedCents !== null
+      ? formatRmbUppercaseFromCents(requestedCents)
+      : paymentRequestedAmountInput.value
+        ? formatRmbUppercase(paymentRequestedAmountInput.value)
+        : null;
+
+  if (requestedRaw && requestedRaw !== "-") {
+    items.push({
+      label: "本次申请金额",
+      ...(requestedCents !== null ? { cents: requestedCents.toString() } : { value: requestedRaw }),
+      ...(rmbUpper ? { subtitle: `人民币大写：${rmbUpper}` } : {}),
+      isHero: true
+    });
+  }
+
+  const approvedAmountRaw = findPaymentBaseInfoValue(["批准金额"]);
+  const approvedCents = approvedAmountRaw ? parseYuanToCentsBigInt(approvedAmountRaw) : null;
+  if (approvedAmountRaw && approvedAmountRaw !== requestedRaw) {
+    items.push({
+      label: "批准金额",
+      ...(approvedCents !== null ? { cents: approvedCents.toString() } : { value: approvedAmountRaw })
+    });
+  }
+
+  const paidCentsStr =
+    detail.paidAmountCents !== undefined && detail.paidAmountCents !== null
+      ? String(detail.paidAmountCents).trim()
+      : "";
+  const paidAmountFallback = findPaymentBaseInfoValue(["本笔已付金额", "已付金额"]);
+  if (paidCentsStr && /^-?\d+$/u.test(paidCentsStr)) {
+    const paidBigInt = BigInt(paidCentsStr);
+    items.push({
+      label: "已实付",
+      cents: paidCentsStr,
+      tone: paidBigInt > 0n ? "inflow" : "neutral"
+    });
+  } else if (paidAmountFallback) {
+    items.push({
+      label: "已实付",
+      value: paidAmountFallback
+    });
+  }
+
+  const remainderCentsStr = detail.remainderWithdrawalContext?.remainingAmountCents;
+  const hasWithdrawnRemainder = Boolean(findPaymentBaseInfoValue(["已撤回余款"]));
+  const isEndedWithoutPayment = /^(?:已作废|已放弃|已驳回|已退回)/u.test(
+    paymentDetailHeaderView.value.status.trim()
+  );
+  if (remainderCentsStr && /^-?\d+$/u.test(remainderCentsStr)) {
+    items.push({
+      label: "待付余额",
+      cents: remainderCentsStr
+    });
+  } else if (
+    !hasWithdrawnRemainder &&
+    !isEndedWithoutPayment &&
+    paidCentsStr &&
+    /^-?\d+$/u.test(paidCentsStr)
+  ) {
+    const payableCents = approvedCents ?? requestedCents;
+    if (payableCents !== null) {
+      const paidBigInt = BigInt(paidCentsStr);
+      const remainingBigInt = payableCents > paidBigInt ? payableCents - paidBigInt : 0n;
+      items.push({
+        label: "待付余额",
+        cents: remainingBigInt.toString()
+      });
+    }
+  }
+
+  const nextStep = paymentDetailHeaderView.value.nextStep;
+  if (nextStep && nextStep !== "-" && nextStep !== paymentDetailHeaderView.value.status) {
+    items.push({
+      label: "下一步",
+      value: nextStep
+    });
+  }
+
+  return items;
+});
+
+const paymentApprovalDecisionSummary = computed<JgApprovalDecisionSummary>(() => {
+  const detail = paymentDetail.value;
+  let amountText = paymentRequestedAmountView.value;
+  let amountCents: string | null = paymentRequestedAmountInput.value
+    ? (parseYuanToCentsBigInt(paymentRequestedAmountInput.value)?.toString() ?? null)
+    : null;
+  if (canAdjustApprovedAmount.value && paymentActionForm.approvedAmountYuan.trim()) {
+    try {
+      const adjusted = optionalYuanAmount(paymentActionForm.approvedAmountYuan, "审批金额");
+      if (adjusted) {
+        amountCents = adjusted;
+        amountText = formatCents(adjusted);
+      }
+    } catch {
+      // invalid adjusted amount is validated on confirm
+    }
+  }
+  const payeeName =
+    detail?.payeeAccountName?.trim() ||
+    detail?.payeeName?.trim() ||
+    paymentReviewPayeeView.value;
+  const payeeBankAccount =
+    detail?.payeeBankAccount?.trim() ||
+    findPaymentBaseInfoValue(["收款银行账号", "银行账号", "收款账号"]);
+
+  return {
+    title: paymentDetailHeaderView.value.title,
+    payeeName,
+    payeeBankAccount,
+    amountText,
+    amountCents,
+    amountLabel: "本次审批金额"
+  };
 });
 usePageTitle(
   () =>
@@ -2099,7 +2309,7 @@ function optionalYuanAmount(raw: string, label: string) {
 }
 
 function formatCents(amountCents: string) {
-  return `¥${centsTextToYuanText(amountCents)}`;
+  return formatCentsDisplay(amountCents);
 }
 
 function requiredText(raw: string, label: string) {
@@ -2149,6 +2359,14 @@ function openSensitiveAction(
 function useRequestedApprovalAmount() {
   editingApprovedAmount.value = false;
   paymentActionForm.approvedAmountYuan = "";
+}
+
+function openMobileApprovalDecision(intent: ApprovalDecisionSheetIntent) {
+  if (inlineApprovalPanelRef.value?.openDecisionSheet) {
+    inlineApprovalPanelRef.value.openDecisionSheet(intent);
+    return;
+  }
+  void scrollToPaymentApprovalPanel(intent !== "approve");
 }
 
 async function scrollToPaymentApprovalPanel(focusComment: boolean) {
@@ -3178,22 +3396,6 @@ onBeforeUnmount(() => {
   gap: var(--jg-space-md);
 }
 
-.payment-detail-page--review :deep(.jg-detail-header__facts:empty),
-.payment-detail-page--review :deep(.jg-detail-header__actions:empty) {
-  display: none;
-}
-
-.payment-review-facts {
-  display: grid;
-  gap: var(--jg-space-md) var(--jg-space-lg);
-  margin: 0;
-  padding: var(--jg-space-md);
-  border: var(--jg-border-width-base) solid var(--jg-color-border);
-  border-radius: var(--jg-radius-panel);
-  background: var(--jg-color-bg-surface);
-  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1fr) minmax(0, 1.65fr) minmax(0, 1fr);
-}
-
 .payment-review-fixed-amount {
   margin: 0;
 }
@@ -3210,51 +3412,26 @@ onBeforeUnmount(() => {
   min-width: 0;
 }
 
-.payment-review-facts dt,
 .payment-review-fixed-amount dt {
   color: var(--jg-color-text-secondary);
   font-size: var(--jg-font-size-meta);
 }
 
-.payment-review-facts dd,
 .payment-review-fixed-amount dd {
   margin: var(--jg-space-xs) 0 0;
   color: var(--jg-color-text-primary);
   overflow-wrap: anywhere;
-}
-
-.payment-review-facts__amount {
-  color: var(--jg-color-brand);
-  font-size: var(--jg-font-size-hero-amount);
-  font-weight: var(--jg-font-weight-bold);
-  font-variant-numeric: tabular-nums;
-  line-height: 1.2;
-}
-
-.payment-review-fixed-amount dd {
   font-weight: var(--jg-font-weight-semibold);
   font-variant-numeric: tabular-nums;
 }
 
-@container jg-page (max-width: 840px) {
-  .payment-review-facts {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
 @container jg-page (max-width: 620px) {
-  .payment-review-facts__matter,
-  .payment-review-facts__node {
-    grid-column: 1 / -1;
-  }
-
   .payment-detail-page--review .detail-navigation {
     padding-inline: 0;
   }
 }
 
-.content-panel,
-.content-panel--plain {
+.content-panel {
   overflow: hidden;
 }
 
@@ -3285,15 +3462,6 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 767px) {
-  .payment-review-facts {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .payment-review-facts__matter,
-  .payment-review-facts__node {
-    grid-column: 1 / -1;
-  }
-
   .payment-detail-page--review .detail-navigation {
     padding-inline: 0;
   }
@@ -3356,9 +3524,6 @@ onBeforeUnmount(() => {
   padding: var(--jg-space-lg);
   margin: 0;
   border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
-}
-.payment-detail-page :deep(.t-table td) {
-  font-variant-numeric: tabular-nums;
 }
 
 .payment-nowrap {
