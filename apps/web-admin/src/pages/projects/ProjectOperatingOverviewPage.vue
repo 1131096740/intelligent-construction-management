@@ -1653,7 +1653,7 @@ const integrityBadge = computed<{ label: string; theme: "success" | "warning" } 
       theme: "warning"
     };
   }
-  if (isHistoricalPaidSuspectIncomplete(current) || !cashWaterfall.value.reconciled) {
+  if (isHistoricalPaidSuspectIncomplete(metricsOverview.value) || !cashWaterfall.value.reconciled) {
     return { label: "历史已付可能未补录完，可分配金额仅供参考", theme: "warning" };
   }
   return {
