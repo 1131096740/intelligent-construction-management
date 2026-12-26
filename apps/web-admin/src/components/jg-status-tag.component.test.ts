@@ -37,13 +37,13 @@ describe("JgStatusTag", () => {
     expect(html).toContain("已生效");
   });
 
-  it("allows hiding the dot when dot=false and falls back to '-' for blank labels", async () => {
+  it("allows hiding the dot when dot=false and falls back to '—' for blank labels", async () => {
     const app = createSSRApp(JgStatusTag, { label: "   ", tone: "warning", dot: false });
     app.component("t-tag", TTagStub);
     const html = await renderToString(app);
     expect(html).toContain('data-variant="light"');
     expect(html).toContain("jg-status-tag--warning");
     expect(html).not.toContain("jg-status-tag__dot");
-    expect(html).toContain(">-</span>");
+    expect(html).toContain(">—</span>");
   });
 });

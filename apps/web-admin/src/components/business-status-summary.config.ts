@@ -17,7 +17,7 @@ export function normalizeBusinessStatusSummaryItems(
   items: readonly BusinessStatusSummaryItem[]
 ): BusinessStatusSummaryItem[] {
   return items.map((item) => {
-    const value = String(item.value ?? "").trim() || "-";
+    const value = String(item.value ?? "").trim() || "—";
     const rawTone = item.tone ?? "default";
     const tone: BusinessSummaryTone =
       isZeroSummaryValue(value) && (rawTone === "warning" || rawTone === "danger" || rawTone === "primary")

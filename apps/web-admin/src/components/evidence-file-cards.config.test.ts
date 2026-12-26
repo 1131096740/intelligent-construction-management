@@ -1,4 +1,7 @@
+import { createSSRApp, defineComponent, h } from "vue";
+import { renderToString } from "vue/server-renderer";
 import { describe, expect, it } from "vitest";
+import EvidenceFileCards from "./EvidenceFileCards.vue";
 import { toEvidenceFileCardView } from "./evidence-file-cards.config";
 
 describe("evidence file card view helpers", () => {
@@ -54,5 +57,35 @@ describe("evidence file card view helpers", () => {
     expect(toEvidenceFileCardView({ statusLabel: "已失效", canDownload: false }).statusTheme).toBe(
       "default"
     );
+  });
+
+  it("renders full-width em dash '—' when confirmedByName is missing in EvidenceFileCards", async () => {
+    const app = createSSRApp(EvidenceFileCards, {
+      files: [
+        {
+          recordId: "ev-1",
+          fileName: "归档合同.pdf",
+          purpose: "双方签章件",
+          sizeBytes: 2048,
+          statusLabel: "已确认",
+          uploadedByName: "张三",
+          uploadedAt: "2026-12-24T08:00:00.000Z",
+          confirmedByName: null,
+          confirmedAt: "2026-12-24T09:00:00.000Z",
+          canDownload: false
+        }
+      ]
+    });
+    app.component(
+      "TTag",
+      defineComponent({
+        setup(_props, { slots }) {
+          return () => h("span", slots.default?.());
+        }
+      })
+    );
+    const html = await renderToString(app);
+    expect(html).toContain("确认：—");
+    expect(html).not.toContain("确认：- ");
   });
 });

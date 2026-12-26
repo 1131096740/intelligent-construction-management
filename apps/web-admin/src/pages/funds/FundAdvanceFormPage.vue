@@ -25,11 +25,10 @@ import { formatUnknownApiError } from "../../api/error-message";
 import { broadcastWorkItemsMutated } from "../../app/work-item-sync";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
 import JgFormDraftBar from "../../components/JgFormDraftBar.vue";
+import JgMoneyInput from "../../components/JgMoneyInput.vue";
 import { useServerFormDraft } from "../../composables/useServerFormDraft";
 import { notifySaveDraftAndStartNextResult } from "../../lib/form-draft-next";
-import { vInputMode } from "../../lib/input-mode";
 import { readSingleRouteQuery } from "../../lib/new-tab-navigation";
-import { formatMoneyInputRmbHint } from "../../lib/rmb-uppercase";
 import { formatLedgerMoney } from "./fund-account-ledger.helpers";
 import {
   extractDraftAttachmentMeta,
@@ -195,8 +194,6 @@ const projectOptions = computed(() => [
     value: project.id
   }))
 ]);
-
-const amountRmbHint = computed(() => formatMoneyInputRmbHint(form.amountYuan));
 
 const draftEnabled = computed(() => !isResubmit.value);
 const formDraft = useServerFormDraft({
@@ -841,17 +838,15 @@ onMounted(initPage);
 
         <div class="fund-receipt-form__grid">
           <div class="fund-receipt-form__field">
-            <label>全额借入本金金额（元，必填）</label>
-            <t-input
+            <label>全额借入本金金额（必填）</label>
+            <JgMoneyInput
               v-model="form.amountYuan"
-              v-input-mode="'decimal'"
+              unit="yuan"
+              :max-decimals="4"
+              required
               placeholder="例如 100000.00"
               :disabled="submitting"
             />
-            <span
-              v-if="amountRmbHint"
-              class="fund-receipt-form__hint"
-            >{{ amountRmbHint }}</span>
           </div>
         </div>
 

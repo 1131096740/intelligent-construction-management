@@ -2,6 +2,7 @@
 import { computed, ref, watch } from "vue";
 import type {
   BusinessEntryDraftPayload,
+  BusinessEntryFieldDefinition,
   BusinessEntrySceneDefinition
 } from "@jiangkong/shared-domain";
 import {
@@ -102,6 +103,31 @@ const visibleFields = computed(() => {
   return props.fieldOrder ? props.fieldOrder.flatMap(key => fields.filter(field => field.key === key)) : fields;
 });
 
+interface BusinessEntryFieldGroup {
+  key: string;
+  title: string;
+  fields: BusinessEntryFieldDefinition[];
+}
+
+const hasNamedGroups = computed(() =>
+  visibleFields.value.some((field) => Boolean(field.group?.trim()))
+);
+
+const groupedFields = computed<BusinessEntryFieldGroup[]>(() => {
+  const buckets = new Map<string, BusinessEntryFieldGroup>();
+  for (const field of visibleFields.value) {
+    const title = (field.group ?? "").trim();
+    const key = title || "__ungrouped__";
+    let group = buckets.get(key);
+    if (!group) {
+      group = { key, title, fields: [] };
+      buckets.set(key, group);
+    }
+    group.fields.push(field);
+  }
+  return Array.from(buckets.values());
+});
+
 function updateField(key: string, value: unknown) {
   userInteracted.value = true;
   const values = visibleBusinessEntryValues(props.definition, normalizeBusinessEntryValues(
@@ -127,19 +153,50 @@ defineExpose({
 <template>
   <section
     class="business-entry-form"
+    :class="{ 'business-entry-form--grouped': hasNamedGroups }"
     :aria-label="`${definition.name}单条业务表单`"
   >
     <slot name="leading" />
-    <BusinessEntryFieldControl
-      v-for="field in visibleFields"
-      :key="field.key"
-      :field="field"
-      :model-value="modelValue.values[field.key]"
-      :disabled="readonly"
-      :error="errorMap.get(field.key)"
-      :options="optionsByField[field.key]"
-      @update:model-value="updateField(field.key, $event)"
-    />
+    <template v-if="hasNamedGroups">
+      <div
+        v-for="group in groupedFields"
+        :key="group.key"
+        class="business-entry-form__group"
+      >
+        <h3
+          v-if="group.title"
+          class="business-entry-form__group-title"
+        >
+          {{ group.title }}
+        </h3>
+        <div class="business-entry-form__grid">
+          <BusinessEntryFieldControl
+            v-for="field in group.fields"
+            :key="field.key"
+            :class="{ 'business-entry-form__field--full': field.type === 'long_text' }"
+            :field="field"
+            :model-value="modelValue.values[field.key]"
+            :disabled="readonly"
+            :error="errorMap.get(field.key)"
+            :options="optionsByField[field.key]"
+            @update:model-value="updateField(field.key, $event)"
+          />
+        </div>
+      </div>
+    </template>
+    <template v-else>
+      <BusinessEntryFieldControl
+        v-for="field in visibleFields"
+        :key="field.key"
+        :class="{ 'business-entry-form__field--full': field.type === 'long_text' }"
+        :field="field"
+        :model-value="modelValue.values[field.key]"
+        :disabled="readonly"
+        :error="errorMap.get(field.key)"
+        :options="optionsByField[field.key]"
+        @update:model-value="updateField(field.key, $event)"
+      />
+    </template>
     <slot name="trailing" />
   </section>
 </template>
@@ -151,7 +208,47 @@ defineExpose({
   gap: var(--jg-space-md);
 }
 
+.business-entry-form--grouped {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--jg-space-xl);
+}
+
+.business-entry-form__group {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--jg-space-md);
+  min-width: 0;
+}
+
+.business-entry-form__group-title {
+  margin: 0;
+  color: var(--jg-color-text-primary);
+  font-size: var(--jg-font-size-section-title);
+  font-weight: var(--jg-font-weight-semibold);
+  line-height: var(--jg-line-height-title);
+  text-wrap: balance;
+}
+
+.business-entry-form__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--jg-space-md);
+  min-width: 0;
+}
+
+.business-entry-form__field--full {
+  grid-column: 1 / -1;
+}
+
+.business-entry-form__field--full :deep(.t-textarea),
+.business-entry-form__field--full :deep(textarea) {
+  max-inline-size: 64ic;
+}
+
 @media (max-width: 767px) {
-  .business-entry-form { grid-template-columns: minmax(0, 1fr); }
+  .business-entry-form,
+  .business-entry-form__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 </style>

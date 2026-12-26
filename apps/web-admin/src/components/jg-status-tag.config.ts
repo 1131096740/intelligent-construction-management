@@ -32,7 +32,7 @@ export function toJgStatusTagView(
   tone: BusinessSummaryTone = "default"
 ): JgStatusTagView {
   return {
-    label: label.trim() || "-",
+    label: label.trim() || "—",
     tone
   };
 }

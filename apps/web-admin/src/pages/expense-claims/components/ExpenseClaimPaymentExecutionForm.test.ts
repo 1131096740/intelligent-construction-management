@@ -230,7 +230,7 @@ describe("ExpenseClaimPaymentExecutionForm 与报销详情拆解视图", () => {
     registerTDesignStubs(manualApp);
     const manualHtml = await renderToString(manualApp);
     expect(manualHtml).toContain("收起并恢复自动扣减");
-    expect(manualHtml).toContain("期初现金 · 可用 ¥50000.00");
+    expect(manualHtml).toContain("期初现金 · 可用 ¥50,000.00");
   });
 
   it("仅填写收款户名而未填收款对象时，实付收款条兜底展示收款户名而不显示未填写", async () => {

@@ -2,6 +2,7 @@
 import { computed } from "vue";
 import JgMoneyInput from "./JgMoneyInput.vue";
 import { vInputMode } from "../lib/input-mode";
+import { formatYuanDisplay } from "../lib/money";
 
 export interface FundSourcePoolRow {
   id: string;
@@ -42,14 +43,9 @@ const emit = defineEmits<{
 
 const isPublicCash = computed(() => props.accountKind === "public_cash");
 
-const formattedBalance = computed(() => {
-  if (props.availableBalanceYuan === null || props.availableBalanceYuan === "") {
-    return "待核对";
-  }
-  const num = Number(props.availableBalanceYuan);
-  if (!Number.isFinite(num)) return `¥${props.availableBalanceYuan}`;
-  return `¥${num.toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-});
+const formattedBalance = computed(() =>
+  formatYuanDisplay(props.availableBalanceYuan, { emptyText: "待核对" })
+);
 
 const headlineText = computed(() => {
   if (isPublicCash.value) {
@@ -153,7 +149,7 @@ function updateLine(sourceId: string, value: string) {
         <t-form-item
           v-for="source in sources"
           :key="source.id"
-          :label="`${source.label}${source.subLabel ? ` · ${source.subLabel}` : ''} · 可用 ¥${source.amountYuan}`"
+          :label="`${source.label}${source.subLabel ? ` · ${source.subLabel}` : ''} · 可用 ${formatYuanDisplay(source.amountYuan)}`"
         >
           <JgMoneyInput
             v-if="unit === 'cents'"
@@ -224,7 +220,7 @@ function updateLine(sourceId: string, value: string) {
   margin: 0;
   font-size: var(--jg-font-size-meta);
   color: var(--jg-color-text-secondary);
-  line-height: 1.5;
+  line-height: var(--jg-line-height-body);
 }
 
 .jg-auto-pool-fieldset__summary-actions {

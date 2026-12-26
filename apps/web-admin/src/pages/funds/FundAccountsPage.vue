@@ -47,6 +47,7 @@ import { useUnsavedChangesGuard } from "../../lib/use-unsaved-changes-guard";
 import BusinessStatusSummary from "../../components/BusinessStatusSummary.vue";
 import DutySmsStatusPanel from "../../components/DutySmsStatusPanel.vue";
 import JgFormDraftListPanel from "../../components/JgFormDraftListPanel.vue";
+import JgMoneyInput from "../../components/JgMoneyInput.vue";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
 import PublicCashCustodianSetupAlert from "../../components/PublicCashCustodianSetupAlert.vue";
@@ -2200,11 +2201,14 @@ onMounted(load);
         label-align="top"
         class="fund-accounts__form"
       >
-        <t-form-item label="系统登记余额（元，未知留空）">
-          <t-input
+        <t-form-item label="系统登记余额（未知留空）">
+          <JgMoneyInput
             v-model="form.balanceYuan"
+            unit="yuan"
+            :max-decimals="4"
             aria-label="系统登记余额"
             placeholder="未知请留空，最多四位小数"
+            :disabled="saving"
           />
         </t-form-item>
         <t-form-item
@@ -2272,10 +2276,14 @@ onMounted(load);
           :key="index"
           :title="`来源归属 ${index + 1}`"
         >
-          <t-form-item label="来源金额（元）">
-            <t-input
+          <t-form-item label="来源金额">
+            <JgMoneyInput
               v-model="source.amountYuan"
+              unit="yuan"
+              :max-decimals="4"
               :aria-label="`来源金额${index + 1}`"
+              placeholder="最多四位小数"
+              :disabled="saving"
             />
           </t-form-item>
           <t-form-item

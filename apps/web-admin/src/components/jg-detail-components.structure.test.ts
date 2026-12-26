@@ -16,7 +16,7 @@ function contractDetailSource() {
 describe("Jg detail component compatibility layer", () => {
   it("normalizes an empty status label without changing its semantic tone", () => {
     expect(toJgStatusTagView("  ", "warning")).toEqual({
-      label: "-",
+      label: "—",
       tone: "warning"
     });
   });

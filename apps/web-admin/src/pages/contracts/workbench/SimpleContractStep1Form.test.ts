@@ -17,7 +17,11 @@ vi.mock("../../../api/simple-contract-workbench.api", async (importOriginal) => 
 type Step1Bindings = {
   visibleContractTypeOptions: Ref<Array<{ label: string; value: string }>>;
   isDirectPayment: Ref<boolean>;
+  advanceLimitInputText: Ref<string>;
+  amountInputText: Ref<string>;
   onContractTypeChange: (value: unknown) => void;
+  onAdvanceLimitInput: (raw: string) => void;
+  onAmountInput: (raw: string) => void;
   onTaxRateChange: (value: unknown) => void;
   onInvoiceTypeChange: (value: unknown) => void;
 };
@@ -174,5 +178,35 @@ describe("SimpleContractStep1Form contract type options", () => {
     expect(step1Src).not.toContain("Boolean(versionId) || projectLocked");
     expect(step1Src).toContain('data-testid="simple-contract-project-switch-dialog"');
     expect(step1Src).toContain("confirmProjectSwitch");
+  });
+
+  it("uses JgMoneyInput for contract amount and advance limit and keeps numeric model values synchronized", async () => {
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+    const step1Src = fs.readFileSync(path.resolve(__dirname, "./SimpleContractStep1Form.vue"), "utf8");
+    expect(step1Src.match(/<JgMoneyInput\b/gu)?.length).toBe(2);
+    expect(step1Src).not.toContain("<t-input-number");
+
+    const { form, bindings } = await mountStep1(
+      makeForm({ amountNature: "fixed", pricingMode: "固定总价", amountYuan: null, advanceLimitYuan: null }),
+      "new_contract"
+    );
+
+    bindings.onAmountInput("240000.1234");
+    expect(form.amountYuan).toBe(240000.1234);
+    expect(bindings.amountInputText.value).toBe("240000.1234");
+
+    bindings.onAmountInput("240000.");
+    expect(form.amountYuan).toBeNull();
+    expect(bindings.amountInputText.value).toBe("240000.");
+
+    form.amountYuan = 339;
+    await nextTick();
+    expect(bindings.amountInputText.value).toBe("339.00");
+
+    bindings.onAdvanceLimitInput("50000.50");
+    expect(form.advanceLimitYuan).toBe(50000.5);
+    bindings.onAdvanceLimitInput("");
+    expect(form.advanceLimitYuan).toBeNull();
   });
 });
