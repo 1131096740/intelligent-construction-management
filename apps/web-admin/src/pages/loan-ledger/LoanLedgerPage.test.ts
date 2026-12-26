@@ -432,5 +432,8 @@ describe("LoanLedgerPage", () => {
     expect(source).not.toContain("原垫资 {{ formatLoanLedgerYuan(origin.principalYuan) }}");
     expect(source).toContain("origin.historicalRepaidYuan");
     expect(source).toContain("origin.originalAmountYuan");
+    expect(source).toContain(
+      '{ colKey: "progress", title: "已收净额 / 在途 / 剩余未还", minWidth: 210, align: "right" as const }'
+    );
   });
 });

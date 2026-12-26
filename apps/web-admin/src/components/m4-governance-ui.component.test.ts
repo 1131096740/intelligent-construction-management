@@ -315,7 +315,11 @@ describe("M4 Governance & Statement UI components", () => {
       contractKey: "contract-1",
       preloaded: statement
     });
-    expect(html).toContain("工 程 款 对 账 单");
+    expect(html).toContain("工程款对账单");
+    expect(html).not.toContain("工 程 款 对 账 单");
+    expect(html).toContain("jg-date-text");
+    expect(html).toContain("jg-statement-seal-date__blank");
+    expect(html).not.toContain("____年__月__日");
     expect(html).toContain("DZD-HT-2026-018-20261210");
     expect(html).toContain("叁万伍仟元整");
     expect(html).toContain("导出正式 PDF");
@@ -328,6 +332,16 @@ describe("M4 Governance & Statement UI components", () => {
     expect(html).toContain("乙方核对确认（盖章）");
     expect(html).not.toContain("已上传凭证");
     expect(html).not.toContain("待补凭证");
+
+    const dialogSource = readFileSync(
+      fileURLToPath(new URL("../pages/contracts/components/ContractCounterpartyStatementDialog.vue", import.meta.url)),
+      "utf8"
+    );
+    expect(dialogSource).toContain("letter-spacing: 0.35em;");
+    expect(dialogSource).toContain('"Noto Serif CJK SC", "Source Han Serif SC"');
+    expect(dialogSource).toContain("<JgDateText");
+    expect(dialogSource).toMatch(/\.jg-statement-seal-footer\s*\{[^}]*flex-wrap:\s*wrap;/);
+    expect(dialogSource).toMatch(/\.jg-statement-summary-cell dd\s*\{\s*align-items:\s*flex-start;/);
   });
 
   it("removes retired 小程序登录 wording from system governance readonly config", () => {

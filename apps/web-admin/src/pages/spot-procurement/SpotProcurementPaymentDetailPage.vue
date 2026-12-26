@@ -610,10 +610,10 @@ const materialColumns = [
   { colKey: "materialName", title: "材料名称", width: 165 },
   { colKey: "specification", title: "型号", width: 135 },
   { colKey: "unit", title: "单位", width: 76 },
-  { colKey: "approvedQuantity", title: "审批数量", width: 100 },
-  { colKey: "paymentQuantity", title: "付款数量", width: 100 },
-  { colKey: "unitPrice", title: "含税/无票单价", width: 120 },
-  { colKey: "amountCents", title: "金额", width: 118 },
+  { colKey: "approvedQuantity", title: "审批数量", width: 100, align: "right" as const },
+  { colKey: "paymentQuantity", title: "付款数量", width: 100, align: "right" as const },
+  { colKey: "unitPrice", title: "含税/无票单价", width: 120, align: "right" as const },
+  { colKey: "amountCents", title: "金额", width: 118, align: "right" as const },
   { colKey: "expectedInvoiceCondition", title: "预计发票/凭据", width: 150 }
 ];
 const executionLockedAttempt = computed<PaymentExecutionLockedAttempt | null>(() => executionAttempt.value ? ({
@@ -3091,9 +3091,9 @@ function canInvalidateInvoiceRow(row: {
                 { colKey: 'materialName', title: '材料名称', width: 180 },
                 { colKey: 'specification', title: '规格型号', width: 140 },
                 { colKey: 'unit', title: '单位', width: 80 },
-                { colKey: 'quantity', title: '实际数量', width: 100 },
-                { colKey: 'unitPrice', title: '实际单价(元)', width: 120 },
-                { colKey: 'amountCents', title: '金额', width: 120 },
+                { colKey: 'quantity', title: '实际数量', width: 100, align: 'right' },
+                { colKey: 'unitPrice', title: '实际单价（元）', width: 120, align: 'right' },
+                { colKey: 'amountCents', title: '金额', width: 120, align: 'right' },
                 { colKey: 'note', title: '备注', width: 160 }
               ]"
               :data="detail.actualLines"
@@ -3148,7 +3148,7 @@ function canInvalidateInvoiceRow(row: {
                   <dd>{{ row.quantity ?? "—" }} {{ row.unit ?? "" }}</dd>
                 </div>
                 <div>
-                  <dt>实际单价(元)</dt>
+                  <dt>实际单价（元）</dt>
                   <dd>{{ row.unitPrice ?? "—" }}</dd>
                 </div>
                 <div
@@ -3464,7 +3464,7 @@ function canInvalidateInvoiceRow(row: {
               row-key="id"
               size="small"
               :data="detail.executions"
-              :columns="[{colKey:'paidAt',title:'付款时间',width:180},{colKey:'amountCents',title:'实付金额',width:130},{colKey:'paymentMethodLabel',title:'方式',width:110},{colKey:'executedBy',title:'登记人',width:110},{colKey:'actualPayer',title:'实际付款账户',minWidth:160},{colKey:'vouchers',title:'凭证',width:150},{colKey:'active',title:'状态',width:100}]"
+              :columns="[{colKey:'paidAt',title:'付款时间',width:180},{colKey:'amountCents',title:'实付金额',width:130,align:'right'},{colKey:'paymentMethodLabel',title:'方式',width:110},{colKey:'executedBy',title:'登记人',width:110},{colKey:'actualPayer',title:'实际付款账户',minWidth:160},{colKey:'vouchers',title:'凭证',width:150},{colKey:'active',title:'状态',width:100}]"
             >
               <template #paidAt="{row}">
                 {{ dateTime(row.paidAt) }}
@@ -3767,7 +3767,7 @@ function canInvalidateInvoiceRow(row: {
               size="small"
               table-layout="fixed"
               :data="detail.procurementMaterials"
-              :columns="[{colKey:'sortOrder',title:'序号',width:68},{colKey:'materialName',title:'材料名称',width:180},{colKey:'specification',title:'规格型号',width:150},{colKey:'unit',title:'单位',width:80},{colKey:'approvedQuantity',title:'审批数量',width:110},{colKey:'note',title:'备注',width:180}]"
+              :columns="[{colKey:'sortOrder',title:'序号',width:68},{colKey:'materialName',title:'材料名称',width:180},{colKey:'specification',title:'规格型号',width:150},{colKey:'unit',title:'单位',width:80},{colKey:'approvedQuantity',title:'审批数量',width:110,align:'right'},{colKey:'note',title:'备注',width:180}]"
               :scroll="{ x: 800 }"
             >
               <template #specification="{row}">

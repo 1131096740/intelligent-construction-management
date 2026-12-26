@@ -25,8 +25,11 @@ import {
   PROJECT_MODE_FILTER_OPTIONS,
   buildReportDrilldownQuery,
   formatReportYuan,
+  formatReportYuanTitle,
   internalBankPositionTag,
+  isNonZeroYuan,
   reportAmountToneClass,
+  reportPayableToneClass,
   resolveReportDrilldownTarget
 } from "../finance-reports.helpers";
 
@@ -112,9 +115,37 @@ interface ReportKpiCard {
   label: string;
   value: string;
   meta?: string;
+  metaTone?: "warning";
   tone: string;
   hint: string;
   to: RouteLocationRaw | null;
+}
+
+function lockedFundsBreakdownItems(row: ProjectsOverviewComparisonRow): Array<{
+  key: string;
+  label: string;
+  amount: string;
+}> {
+  const candidates = [
+    { key: "reserve", label: "留存", raw: row.necessaryExpenseReserveYuan },
+    { key: "dispute", label: "争议", raw: row.projectDisputedFundsYuan },
+    { key: "frozen", label: "冻结", raw: row.constructionEnterpriseFrozenYuan }
+  ];
+  return candidates
+    .filter((item) => isNonZeroYuan(item.raw))
+    .map((item) => ({
+      key: item.key,
+      label: item.label,
+      amount: formatReportYuan(item.raw ?? "0.00")
+    }));
+}
+
+function lockedFundsTooltip(row: ProjectsOverviewComparisonRow): string {
+  return [
+    `必要留存 ${formatReportYuan(row.necessaryExpenseReserveYuan ?? "0.00")}`,
+    `争议资金 ${formatReportYuan(row.projectDisputedFundsYuan ?? "0.00")}`,
+    `施工企业冻结 ${formatReportYuan(row.constructionEnterpriseFrozenYuan ?? "0.00")}`
+  ].join(" · ");
 }
 
 const summaryCards = computed<ReportKpiCard[]>(() => {
@@ -133,6 +164,7 @@ const summaryCards = computed<ReportKpiCard[]>(() => {
     label: string;
     value: string;
     meta?: string;
+    metaTone?: "warning";
     tone: string;
     hint: string;
     to: RouteLocationRaw;
@@ -144,6 +176,7 @@ const summaryCards = computed<ReportKpiCard[]>(() => {
       label: "对比项目数",
       value: `${s.projectCount} 个`,
       meta: (s.incompleteProjectCount ?? 0) > 0 ? `含 ${s.incompleteProjectCount} 个待核定项目` : undefined,
+      metaTone: (s.incompleteProjectCount ?? 0) > 0 ? "warning" : undefined,
       tone: "fr-amount--brand",
       hint: "进入项目经营",
       to: { path: "/项目经营", query: projectQuery }
@@ -168,6 +201,7 @@ const summaryCards = computed<ReportKpiCard[]>(() => {
       label: "已确认成本合计",
       value: allCostIncomplete ? "待核定" : formatReportYuan(s.totalConfirmedCostYuan),
       meta: costIncomplete > 0 ? `含 ${costIncomplete} 个待核定项目（未计入汇总）` : undefined,
+      metaTone: costIncomplete > 0 ? "warning" : undefined,
       tone: allCostIncomplete ? "fr-amount--muted" : "fr-amount--neutral",
       hint: "钻取结算台账",
       to: { path: "/结算台账", query: projectQuery }
@@ -178,6 +212,7 @@ const summaryCards = computed<ReportKpiCard[]>(() => {
         ? "待核定"
         : formatReportYuan(s.totalOperatingProfitYuan, { signed: true }),
       meta: profitIncomplete > 0 ? `含 ${profitIncomplete} 个待核定项目（未计入汇总）` : undefined,
+      metaTone: profitIncomplete > 0 ? "warning" : undefined,
       tone: allProfitIncomplete ? "fr-amount--muted" : reportAmountToneClass(s.totalOperatingProfitYuan),
       hint: "查看公司分账",
       to: { path: "/财务报表中心", query: { tab: "companies" } }
@@ -208,9 +243,10 @@ const summaryCards = computed<ReportKpiCard[]>(() => {
       label: "应付未付合计",
       value: allPayableIncomplete ? "待核定" : formatReportYuan(s.totalUnpaidPayableYuan),
       meta: payableIncomplete > 0 ? `含 ${payableIncomplete} 个待核定项目（未计入汇总）` : undefined,
+      metaTone: payableIncomplete > 0 ? "warning" : undefined,
       tone: allPayableIncomplete
         ? "fr-amount--muted"
-        : reportAmountToneClass(s.totalUnpaidPayableYuan, { invert: true }),
+        : reportPayableToneClass(s.totalUnpaidPayableYuan),
       hint: "钻取付款台账",
       to: { path: "/付款管理", query: projectQuery }
     },
@@ -218,7 +254,7 @@ const summaryCards = computed<ReportKpiCard[]>(() => {
       label: "内部银行净头寸合计",
       value: formatReportYuan(s.totalInternalBankNetPositionYuan, { signed: true }),
       meta:
-        s.totalLockedFundsYuan && s.totalLockedFundsYuan !== "0.00"
+        isNonZeroYuan(s.totalLockedFundsYuan)
           ? `另含锁定/受限资金 ${formatReportYuan(s.totalLockedFundsYuan)}`
           : "期初归属 + 实收进池 − 从池实付",
       tone: reportAmountToneClass(s.totalInternalBankNetPositionYuan),
@@ -240,6 +276,7 @@ const summaryCards = computed<ReportKpiCard[]>(() => {
       label: card.label,
       value: card.value,
       meta: card.meta,
+      metaTone: card.metaTone,
       tone: card.tone,
       hint: resolved.hint,
       to: resolved.to
@@ -261,7 +298,7 @@ const columns: PrimaryTableCol<ProjectsOverviewComparisonRow>[] = [
   { colKey: "affiliateRetainedYuan", title: "施工企业留存", width: 164, align: "right" },
   { colKey: "externalPaidYuan", title: "对外实付", width: 164, align: "right" },
   { colKey: "unpaidPayableYuan", title: "应付未付", width: 164, align: "right" },
-  { colKey: "totalLockedFundsYuan", title: "锁定/受限资金", width: 184, align: "right" },
+  { colKey: "totalLockedFundsYuan", title: "锁定/受限资金", width: 200, align: "right" },
   { colKey: "internalBankOpeningAttributedYuan", title: "内部银行期初归属", width: 168, align: "right" },
   { colKey: "internalBankInflowYuan", title: "内部银行进池", width: 164, align: "right" },
   { colKey: "internalBankOutflowYuan", title: "内部银行实付", width: 164, align: "right" },
@@ -406,6 +443,7 @@ onMounted(() => {
             <div
               v-if="item.meta"
               class="fr-kpi-card__meta"
+              :class="{ 'fr-kpi-card__meta--warning': item.metaTone === 'warning' }"
             >
               {{ item.meta }}
             </div>
@@ -433,6 +471,7 @@ onMounted(() => {
             <div
               v-if="item.meta"
               class="fr-kpi-card__meta"
+              :class="{ 'fr-kpi-card__meta--warning': item.metaTone === 'warning' }"
             >
               {{ item.meta }}
             </div>
@@ -605,23 +644,37 @@ onMounted(() => {
             :class="
               row.unpaidPayableYuan === null
                 ? 'fr-amount--muted'
-                : reportAmountToneClass(row.unpaidPayableYuan, { invert: true })
+                : reportPayableToneClass(row.unpaidPayableYuan)
             "
+            :title="formatReportYuanTitle(row.unpaidPayableYuan)"
           >
             {{ row.unpaidPayableYuan !== null ? formatReportYuan(row.unpaidPayableYuan) : "待核定" }}
           </span>
         </template>
         <template #totalLockedFundsYuan="{ row }">
           <div class="fr-locked-cell">
-            <span class="fr-mono">{{ formatReportYuan(row.totalLockedFundsYuan ?? "0.00") }}</span>
             <span
-              v-if="row.totalLockedFundsYuan && row.totalLockedFundsYuan !== '0.00'"
-              class="fr-locked-cell__sub"
+              class="fr-mono"
+              :title="formatReportYuanTitle(row.totalLockedFundsYuan)"
             >
-              留存 {{ formatReportYuan(row.necessaryExpenseReserveYuan ?? "0.00") }}
-              / 争议 {{ formatReportYuan(row.projectDisputedFundsYuan ?? "0.00") }}
-              / 冻结 {{ formatReportYuan(row.constructionEnterpriseFrozenYuan ?? "0.00") }}
+              {{ formatReportYuan(row.totalLockedFundsYuan ?? "0.00") }}
             </span>
+            <t-tooltip
+              v-if="isNonZeroYuan(row.totalLockedFundsYuan)"
+              :content="lockedFundsTooltip(row)"
+              placement="top"
+            >
+              <div class="fr-locked-cell__sub">
+                <span
+                  v-for="item in lockedFundsBreakdownItems(row)"
+                  :key="item.key"
+                  class="fr-locked-cell__item"
+                >
+                  <span>{{ item.label }}</span>
+                  <span class="fr-mono">{{ item.amount }}</span>
+                </span>
+              </div>
+            </t-tooltip>
           </div>
         </template>
         <template #internalBankOpeningAttributedYuan="{ row }">
@@ -736,12 +789,17 @@ onMounted(() => {
   font-size: var(--jg-font-size-summary-value);
   font-weight: var(--jg-font-weight-bold);
   line-height: var(--jg-line-height-tight);
+  font-variant-numeric: tabular-nums lining-nums;
   color: var(--jg-color-text-primary);
 }
 
 .fr-kpi-card__meta {
   margin-top: var(--jg-space-xs);
-  font-size: var(--jg-font-size-mini);
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-tertiary);
+}
+
+.fr-kpi-card__meta--warning {
   color: var(--jg-color-warning);
 }
 
@@ -793,7 +851,7 @@ onMounted(() => {
 }
 
 .fr-amount--positive {
-  color: var(--jg-color-success);
+  color: var(--jg-status-success-ink);
 }
 
 .fr-amount--negative {
@@ -816,10 +874,21 @@ onMounted(() => {
 }
 
 .fr-locked-cell__sub {
-  font-size: var(--jg-font-size-mini);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--jg-space-xs);
+  font-size: var(--jg-font-size-meta);
+  line-height: var(--jg-line-height-compact);
   color: var(--jg-color-text-tertiary);
-  white-space: normal;
-  text-align: right;
+  cursor: help;
+}
+
+.fr-locked-cell__item {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--jg-space-xs);
+  white-space: nowrap;
 }
 
 @media (max-width: 1280px) {
@@ -830,10 +899,6 @@ onMounted(() => {
 
   .fr-kpi-grid--five :deep(.t-card__body) {
     padding: var(--jg-space-sm) var(--jg-space-md);
-  }
-
-  .fr-kpi-grid--five .fr-kpi-card__value {
-    font-size: var(--jg-font-size-section-title);
   }
 }
 
@@ -859,7 +924,7 @@ onMounted(() => {
   }
 
   .fr-kpi-grid--five .fr-kpi-card__value {
-    font-size: var(--jg-font-size-body);
+    font-size: clamp(17px, 4.6vw, 20px);
   }
 }
 

@@ -32,8 +32,10 @@ import { useUrlTableQuery } from "../../../lib/use-url-table-query";
 import {
   buildReportDrilldownQuery,
   formatReportYuan,
+  formatReportYuanTitle,
+  isNegativeYuan,
   isNonZeroYuan,
-  reportAmountToneClass,
+  reportPayableToneClass,
   resolveCounterpartyPayableAndRetention,
   resolveReportDrilldownTarget,
   sumReportYuanStrings
@@ -57,7 +59,7 @@ function mobileCounterpartyFacts(row: CounterpartyGlobalLedgerRow): JgMobileReco
       key: "uninvoiced",
       label: "欠票金额",
       amount: row.uninvoicedYuan,
-      amountTone: isNonZeroYuan(row.uninvoicedYuan) ? "risk" : "neutral"
+      amountTone: "neutral"
     },
     ...(isNonZeroYuan(row.tempAdvanceOpenYuan)
       ? [{ key: "tempAdvanceOpen", label: "待补合同暂付款", amount: row.tempAdvanceOpenYuan }]
@@ -203,7 +205,7 @@ function mobileDetailContractFacts(row: CounterpartyDetailContractItem): JgMobil
       key: "uninvoiced",
       label: "欠票",
       amount: row.uninvoicedYuan ?? "0.00",
-      amountTone: isNonZeroYuan(row.uninvoicedYuan) ? "risk" : "neutral"
+      amountTone: "neutral"
     },
     { key: "legacyDebtOffset", label: "旧欠抵扣", amount: row.legacyDebtOffsetYuan }
   ];
@@ -294,7 +296,7 @@ const summaryCards = computed<ReportKpiCard[]>(() => {
       label: "应付未付合计",
       value: formatReportYuan(s.totalUnpaidPayableYuan),
       meta: "= 累计结算 − 质保金扣留 − 累计已付",
-      tone: reportAmountToneClass(s.totalUnpaidPayableYuan, { invert: true }),
+      tone: reportPayableToneClass(s.totalUnpaidPayableYuan),
       hint: "钻取待付台账",
       to: { path: "/付款管理", query: baseQuery }
     },
@@ -310,7 +312,7 @@ const summaryCards = computed<ReportKpiCard[]>(() => {
       label: "采购应付未付",
       value: formatReportYuan(s.totalProcurementUnpaidYuan ?? "0.00"),
       meta: "零星/综合采购已确认直付未付（已扣已付/报销/退款）",
-      tone: reportAmountToneClass(s.totalProcurementUnpaidYuan ?? "0.00", { invert: true }),
+      tone: reportPayableToneClass(s.totalProcurementUnpaidYuan ?? "0.00"),
       hint: "查看零星采购",
       to: { path: "/零星采购工作台", query: baseQuery }
     },
@@ -361,8 +363,8 @@ const summaryCards = computed<ReportKpiCard[]>(() => {
     {
       label: "欠票合计",
       value: formatReportYuan(s.totalUninvoicedYuan),
-      meta: "= max(0, 累计已付 − 累计已收票)（含期初已收票 + 合同收票登记 + 历史发票）",
-      tone: "fr-amount--warning",
+      meta: "已付超已收票差额（不足零按 0 计；含期初与历史发票）",
+      tone: isNonZeroYuan(s.totalUninvoicedYuan) ? "fr-amount--warning" : "fr-amount--neutral",
       hint: "点击合同查看或登记收票",
       to: { path: "/合同台账", query: baseQuery },
       fallbackTo: null,
@@ -713,7 +715,7 @@ onMounted(() => {
             :title="row.counterpartyName"
             :amount="row.unpaidPayableYuan"
             amount-label="应付未付"
-            :amount-tone="isNonZeroYuan(row.unpaidPayableYuan) ? 'risk' : 'neutral'"
+            :amount-tone="isNegativeYuan(row.unpaidPayableYuan) ? 'risk' : 'outflow'"
             :facts="mobileCounterpartyFacts(row)"
           >
             <template
@@ -794,7 +796,8 @@ onMounted(() => {
         <template #unpaidPayableYuan="{ row }">
           <span
             class="fr-mono fr-amount-strong"
-            :class="reportAmountToneClass(row.unpaidPayableYuan, { invert: true })"
+            :class="reportPayableToneClass(row.unpaidPayableYuan)"
+            :title="formatReportYuanTitle(row.unpaidPayableYuan)"
           >
             {{ formatReportYuan(row.unpaidPayableYuan) }}
           </span>
@@ -810,7 +813,8 @@ onMounted(() => {
         <template #procurementUnpaidYuan="{ row }">
           <span
             class="fr-mono"
-            :class="reportAmountToneClass(row.procurementUnpaidYuan, { invert: true })"
+            :class="reportPayableToneClass(row.procurementUnpaidYuan)"
+            :title="formatReportYuanTitle(row.procurementUnpaidYuan)"
           >
             {{ formatReportYuan(row.procurementUnpaidYuan) }}
           </span>
@@ -833,7 +837,8 @@ onMounted(() => {
         <template #uninvoicedYuan="{ row }">
           <span
             class="fr-mono"
-            :class="reportAmountToneClass(row.uninvoicedYuan, { invert: true })"
+            :class="isNonZeroYuan(row.uninvoicedYuan) ? 'fr-amount--warning' : 'fr-amount--neutral'"
+            :title="formatReportYuanTitle(row.uninvoicedYuan)"
           >
             {{ formatReportYuan(row.uninvoicedYuan) }}
           </span>
@@ -890,7 +895,8 @@ onMounted(() => {
             <span class="fr-detail-strip__label">应付未付</span>
             <strong
               class="fr-mono"
-              :class="reportAmountToneClass(activeRow.unpaidPayableYuan, { invert: true })"
+              :class="reportPayableToneClass(activeRow.unpaidPayableYuan)"
+              :title="formatReportYuanTitle(activeRow.unpaidPayableYuan)"
             >
               {{ formatReportYuan(activeRow.unpaidPayableYuan) }}
             </strong>
@@ -946,7 +952,7 @@ onMounted(() => {
                   :title="`${row.contractCode} · ${row.contractName}`"
                   :amount="row.unpaidPayableYuan"
                   amount-label="应付未付"
-                  :amount-tone="isNonZeroYuan(row.unpaidPayableYuan) ? 'risk' : 'neutral'"
+                  :amount-tone="isNegativeYuan(row.unpaidPayableYuan) ? 'risk' : 'outflow'"
                   :facts="mobileDetailContractFacts(row)"
                   primary-action-label="查看合同/收票"
                   :primary-action-to="`/合同管理/${encodeURIComponent(row.contractId)}?tab=funds`"
@@ -1003,7 +1009,8 @@ onMounted(() => {
               <template #unpaidPayableYuan="{ row }">
                 <span
                   class="fr-mono fr-amount-strong"
-                  :class="reportAmountToneClass(row.unpaidPayableYuan, { invert: true })"
+                  :class="reportPayableToneClass(row.unpaidPayableYuan)"
+                  :title="formatReportYuanTitle(row.unpaidPayableYuan)"
                 >
                   {{ formatReportYuan(row.unpaidPayableYuan) }}
                 </span>
@@ -1014,7 +1021,8 @@ onMounted(() => {
               <template #uninvoicedYuan="{ row }">
                 <span
                   class="fr-mono"
-                  :class="reportAmountToneClass(row.uninvoicedYuan ?? '0.00', { invert: true })"
+                  :class="isNonZeroYuan(row.uninvoicedYuan) ? 'fr-amount--warning' : 'fr-amount--neutral'"
+                  :title="formatReportYuanTitle(row.uninvoicedYuan)"
                 >
                   {{ formatReportYuan(row.uninvoicedYuan ?? "0.00") }}
                 </span>
@@ -1096,7 +1104,7 @@ onMounted(() => {
                 :title="row.code"
                 :amount="row.openBalanceYuan"
                 amount-label="未转挂余额"
-                amount-tone="risk"
+                amount-tone="outflow"
                 :facts="mobileDetailOpenTempAdvanceFacts(row)"
                 primary-action-label="查看暂付款"
                 :primary-action-to="`/待补合同暂付款/${encodeURIComponent(row.id)}`"
@@ -1149,7 +1157,7 @@ onMounted(() => {
                 :title="row.code"
                 :amount="row.unpaidAmountYuan"
                 amount-label="应付未付"
-                amount-tone="risk"
+                :amount-tone="isNegativeYuan(row.unpaidAmountYuan) ? 'risk' : 'outflow'"
                 :facts="mobileDetailProcurementUnpaidFacts(row)"
                 primary-action-label="查看采购"
                 :primary-action-to="procurementUnpaidDetailPath(row)"
@@ -1190,7 +1198,11 @@ onMounted(() => {
                 <span class="fr-mono">{{ formatReportYuan(row.paidAmountYuan) }}</span>
               </template>
               <template #unpaidAmountYuan="{ row }">
-                <span class="fr-mono fr-amount-strong fr-amount--negative">
+                <span
+                  class="fr-mono fr-amount-strong"
+                  :class="reportPayableToneClass(row.unpaidAmountYuan)"
+                  :title="formatReportYuanTitle(row.unpaidAmountYuan)"
+                >
                   {{ formatReportYuan(row.unpaidAmountYuan) }}
                 </span>
               </template>
@@ -1480,13 +1492,14 @@ onMounted(() => {
   font-size: var(--jg-font-size-summary-value);
   font-weight: var(--jg-font-weight-bold);
   line-height: var(--jg-line-height-tight);
+  font-variant-numeric: tabular-nums lining-nums;
   color: var(--jg-color-text-primary);
 }
 
 .fr-kpi-card__meta {
   margin-top: var(--jg-space-xs);
-  font-size: var(--jg-font-size-mini);
-  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-tertiary);
 }
 
 .fr-kpi-card__hint {
@@ -1527,7 +1540,7 @@ onMounted(() => {
 }
 
 .fr-amount--positive {
-  color: var(--jg-color-success);
+  color: var(--jg-status-success-ink);
 }
 
 .fr-amount--negative {
@@ -1615,7 +1628,7 @@ onMounted(() => {
   }
 
   .fr-kpi-grid--four .fr-kpi-card__value {
-    font-size: var(--jg-font-size-body);
+    font-size: clamp(17px, 4.6vw, 20px);
   }
 
   .fr-detail-body {

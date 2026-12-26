@@ -23,9 +23,12 @@ import {
   findPairDirectedBreakdown,
   formatNetPairHeadline,
   formatReportYuan,
+  formatReportYuanTitle,
+  hasReportAmountValue,
+  isNegativeYuan,
   isNonZeroYuan,
-  parseReportAmountNumber,
   reportAmountToneClass,
+  reportPayableToneClass,
   resolveReportDrilldownTarget,
   sumReportYuanStrings,
   summarizeRegisteredBalances,
@@ -41,7 +44,7 @@ function mobileCompanyFacts(row: CompanySubledgerSummaryRow): JgMobileRecordFact
       key: "registeredBalance",
       label: "银行实盘余额",
       value:
-        parseReportAmountNumber(row.registeredBalanceYuan) !== null
+        hasReportAmountValue(row.registeredBalanceYuan)
           ? formatReportYuan(row.registeredBalanceYuan)
           : "待核对"
     },
@@ -173,14 +176,14 @@ const summaryCards = computed<CompanyKpiCard[]>(() => {
       tone:
         unpaidSummary.totalYuan === null
           ? "fr-amount--muted"
-          : reportAmountToneClass(unpaidSummary.totalYuan, { invert: true }),
+          : reportPayableToneClass(unpaidSummary.totalYuan),
       hint: "钻取付款台账",
       to: { path: "/付款管理" }
     },
     {
       label: "法人间待轧差总额",
       value: formatReportYuan(totalNetDebt),
-      tone: isNonZeroYuan(totalNetDebt) ? "fr-amount--negative" : "fr-amount--neutral",
+      tone: "fr-amount--neutral",
       hint: "查看公司互转",
       to: { path: "/公司互转台账" }
     }
@@ -227,7 +230,7 @@ const matrixGridColumns = computed<PrimaryTableCol<CompanyMatrixGridRow>[]>(() =
   return [
     {
       colKey: "debtorCompanyName",
-      title: "欠款方（行） \\ 债权方（列）",
+      title: "欠款方（行）/ 债权方（列）",
       minWidth: 210,
       fixed: "left"
     },
@@ -459,7 +462,7 @@ onMounted(() => {
             <div class="fr-balance-cell">
               <span class="fr-mono fr-amount-strong">
                 {{
-                  parseReportAmountNumber(row.registeredBalanceYuan) !== null
+                  hasReportAmountValue(row.registeredBalanceYuan)
                     ? formatReportYuan(row.registeredBalanceYuan)
                     : "待核对"
                 }}
@@ -508,8 +511,9 @@ onMounted(() => {
               :class="
                 row.unpaidPayableYuan === null
                   ? 'fr-muted'
-                  : reportAmountToneClass(row.unpaidPayableYuan, { invert: true })
+                  : reportPayableToneClass(row.unpaidPayableYuan)
               "
+              :title="formatReportYuanTitle(row.unpaidPayableYuan)"
             >
               {{ row.unpaidPayableYuan !== null ? formatReportYuan(row.unpaidPayableYuan) : "待核定" }}
             </span>
@@ -644,7 +648,8 @@ onMounted(() => {
             >
               <span
                 class="fr-mono fr-amount-strong"
-                :class="reportAmountToneClass(row.cells[company.companyId]?.totalDebtYuan, { invert: true })"
+                :class="reportPayableToneClass(row.cells[company.companyId]?.totalDebtYuan)"
+                :title="formatReportYuanTitle(row.cells[company.companyId]?.totalDebtYuan)"
               >
                 {{ formatReportYuan(row.cells[company.companyId]?.totalDebtYuan) }}
               </span>
@@ -683,7 +688,7 @@ onMounted(() => {
             :title="`${row.debtorCompanyName} 欠 ${row.creditorCompanyName}`"
             :amount="row.totalDebtYuan"
             amount-label="欠款合计"
-            amount-tone="risk"
+            :amount-tone="isNegativeYuan(row.totalDebtYuan) ? 'risk' : 'outflow'"
             :facts="mobileMatrixDetailFacts(row)"
           />
         </div>
@@ -710,7 +715,11 @@ onMounted(() => {
             <span class="fr-mono">{{ formatReportYuan(row.companyAdvanceYuan ?? "0.00") }}</span>
           </template>
           <template #totalDebtYuan="{ row }">
-            <span class="fr-mono fr-amount-strong fr-amount--negative">
+            <span
+              class="fr-mono fr-amount-strong"
+              :class="reportPayableToneClass(row.totalDebtYuan)"
+              :title="formatReportYuanTitle(row.totalDebtYuan)"
+            >
               {{ formatReportYuan(row.totalDebtYuan) }}
             </span>
           </template>
@@ -915,7 +924,7 @@ onMounted(() => {
 }
 
 .fr-matrix-cell__sub {
-  font-size: var(--jg-font-size-mini);
+  font-size: var(--jg-font-size-meta);
   font-variant-numeric: tabular-nums lining-nums;
   color: var(--jg-color-text-tertiary);
 }
@@ -937,7 +946,7 @@ onMounted(() => {
 }
 
 .fr-amount--positive {
-  color: var(--jg-color-success);
+  color: var(--jg-status-success-ink);
 }
 
 .fr-amount--negative {
@@ -967,6 +976,10 @@ onMounted(() => {
   .fr-pair-grid,
   .fr-kpi-grid--four {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .fr-kpi-grid--four .fr-kpi-card__value {
+    font-size: clamp(17px, 4.6vw, 20px);
   }
 }
 

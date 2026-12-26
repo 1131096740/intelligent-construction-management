@@ -112,6 +112,18 @@ describe("SpotProcurementDetailPage partial pricing summary label", () => {
     expect(procurementDetailSource).not.toContain("预计金额合计：<strong>{{ spotLinesEstimatedSummary.totalDisplay }}</strong>");
     expect(procurementDetailSource).not.toContain("预计金额合计：{{ spotLinesEstimatedSummary.totalDisplay }}");
   });
+
+  it("right-aligns numeric and money columns in SpotProcurementDetailPage and SpotProcurementPaymentDetailPage bare t-tables", () => {
+    expect(procurementDetailSource).toContain('{ colKey: "quantity", title: "数量", width: 120, align: "right" as const }');
+    expect(procurementDetailSource).toContain('{ colKey: "estimatedUnitPrice", title: "预计单价（元）", width: 140, align: "right" as const }');
+    expect(procurementDetailSource).toContain('{ colKey: "estimatedAmount", title: "预计金额（元）", width: 140, align: "right" as const }');
+
+    expect(paymentDetailSource).toContain('{ colKey: "unitPrice", title: "含税/无票单价", width: 120, align: "right" as const }');
+    expect(paymentDetailSource).toContain('{ colKey: "amountCents", title: "金额", width: 118, align: "right" as const }');
+    expect(paymentDetailSource).toContain("{ colKey: 'unitPrice', title: '实际单价（元）', width: 120, align: 'right' }");
+    expect(paymentDetailSource).toContain("{ colKey: 'amountCents', title: '金额', width: 120, align: 'right' }");
+    expect(paymentDetailSource).toContain("{colKey:'amountCents',title:'实付金额',width:130,align:'right'}");
+  });
 });
 
 describe("SpotProcurementWorkbenchPage estimatedTotalAmount precision", () => {

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { effectScope, type Ref } from "vue";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import ContractInvoiceReceiptSection from "./ContractInvoiceReceiptSection.vue";
@@ -357,5 +358,14 @@ describe("ContractInvoiceReceiptSection", () => {
     expect(emitted.length).toBeGreaterThanOrEqual(2);
 
     scope.stop();
+  });
+
+  it("right-aligns amount and tax rate/amount columns in receipt table", () => {
+    const source = readFileSync(
+      new URL("./ContractInvoiceReceiptSection.vue", import.meta.url),
+      "utf8"
+    );
+    expect(source).toContain('{ colKey: "amountCents", title: "含税金额", width: 130, align: "right" as const }');
+    expect(source).toContain('{ colKey: "taxInfo", title: "税率 / 税额", width: 130, align: "right" as const }');
   });
 });

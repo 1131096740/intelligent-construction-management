@@ -10,6 +10,8 @@ import { webAdminRoutes } from "../../routes/route-records";
 import {
   buildPoolComponentBreakdownRows,
   formatInternalBankAmount,
+  formatInternalBankAmountTitle,
+  formatInternalBankStatusLabel,
   internalBankAmountClass,
   internalBankStatusTagTheme
 } from "./internal-bank-ledger.helpers";
@@ -210,11 +212,20 @@ describe("internal-bank-ledger helpers & page", () => {
     scope.stop();
   });
 
-  it("formats signed and unsigned amounts, themes, and 4-part pool breakdown rows", () => {
+  it("formats signed and unsigned amounts via BigInt, normalizes status minus, and builds 5 pool breakdown rows", () => {
     expect(formatInternalBankAmount("400000.00")).toBe("¥400,000.00");
     expect(formatInternalBankAmount("400000.00", { signed: true })).toBe("+¥400,000.00");
-    expect(formatInternalBankAmount("-200000.00", { signed: true })).toBe("-¥200,000.00");
+    expect(formatInternalBankAmount("-200000.00", { signed: true })).toBe("−¥200,000.00");
+    expect(formatInternalBankAmount("-0.0000")).toBe("¥0.00");
     expect(formatInternalBankAmount(null)).toBe("—");
+    expect(formatInternalBankAmount("9007199254740993.12")).toBe("¥9,007,199,254,740,993.12");
+    expect(formatInternalBankAmount("1234.5600")).toBe("¥1,234.56");
+    expect(formatInternalBankAmount("1234.5678")).toBe("≈¥1,234.57");
+    expect(formatInternalBankAmount("-25.5001")).toBe("≈−¥25.50");
+    expect(formatInternalBankAmountTitle("1234.5678")).toBe("精确金额：¥1,234.5678");
+    expect(formatInternalBankAmountTitle("1234.5600")).toBeUndefined();
+    expect(formatInternalBankStatusLabel("占用资金池（-）")).toBe("占用资金池（−）");
+    expect(formatInternalBankStatusLabel("存池结余（+）")).toBe("存池结余（+）");
 
     expect(internalBankStatusTagTheme("surplus")).toBe("success");
     expect(internalBankStatusTagTheme("deficit")).toBe("danger");
@@ -223,6 +234,7 @@ describe("internal-bank-ledger helpers & page", () => {
     expect(internalBankAmountClass("100.00")).toBe("ib-amount--positive");
     expect(internalBankAmountClass("-50.00")).toBe("ib-amount--negative");
     expect(internalBankAmountClass("0.00")).toBe("ib-amount--neutral");
+    expect(internalBankAmountClass("-0.0000")).toBe("ib-amount--neutral");
 
     const rows = buildPoolComponentBreakdownRows(sampleLedger);
     expect(rows).toHaveLength(5);
@@ -285,6 +297,21 @@ describe("internal-bank-ledger helpers & page", () => {
     expect(source).not.toMatch(/<table\b/i);
     expect(source).not.toMatch(/<button\b/i);
     expect(source).not.toMatch(/<input\b/i);
+
+    // Wave 2A: sans tabular-nums for money/Chinese, de-noised routine outflow, unwrapped detailText, unified （+）/（−）, BigInt money helper
+    const helpersSource = readFileSync(
+      new URL("./internal-bank-ledger.helpers.ts", import.meta.url),
+      "utf8"
+    );
+    expect(helpersSource).toContain("../../lib/money");
+    expect(helpersSource).not.toContain(".toLocaleString(");
+    expect(source).not.toContain("font-family: var(--jg-font-family-mono);");
+    expect(source).toContain("font-variant-numeric: tabular-nums lining-nums;");
+    expect(source).toContain("ib-mono jg-money--outflow");
+    expect(source).toContain("项目占用资金池合计（−）");
+    expect(source).not.toContain("项目占用资金池合计（-）");
+    expect(source).not.toMatch(/colKey:\s*"detailText"[^}]*ellipsis:\s*true/);
+    expect(source).toContain("ib-pool-detail-text");
   });
 
   it("shows pending verification KPI and warning banner when opening balances are unverified (0/2)", async () => {

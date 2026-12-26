@@ -9,9 +9,14 @@ import {
   findPairDirectedBreakdown,
   formatNetPairHeadline,
   formatReportYuan,
+  formatReportYuanTitle,
   internalBankPositionTag,
+  isNegativeYuan,
+  isNonZeroYuan,
   normalizeFinanceReportTab,
   reportAmountToneClass,
+  reportExpenseToneClass,
+  reportPayableToneClass,
   resolveCounterpartyPayableAndRetention,
   resolveReportDrilldownTarget,
   sumReportYuanStrings,
@@ -33,17 +38,49 @@ describe("finance-reports helpers", () => {
     expect(normalizeFinanceReportTab(undefined)).toBe("counterparties");
   });
 
-  it("formats yuan amounts, signs, and tone classes accurately", () => {
+  it("formats yuan amounts, signs, sub-cent precision, BigInt precision, and tone classes accurately", () => {
     expect(formatReportYuan("123456.7")).toBe("¥123,456.70");
-    expect(formatReportYuan("-9800.5")).toBe("-¥9,800.50");
+    expect(formatReportYuan("-9800.5")).toBe("−¥9,800.50");
     expect(formatReportYuan("500", { signed: true })).toBe("+¥500.00");
     expect(formatReportYuan("0.00", { signed: true })).toBe("¥0.00");
+    expect(formatReportYuan("-0.0000")).toBe("¥0.00");
     expect(formatReportYuan(null)).toBe("—");
+
+    // BigInt lossless formatting beyond Number.MAX_SAFE_INTEGER
+    expect(formatReportYuan("9007199254740993.12")).toBe("¥9,007,199,254,740,993.12");
+    expect(formatReportYuan("-9007199254740993.1234")).toBe("≈−¥9,007,199,254,740,993.12");
+
+    // 4-decimal sub-cent precision displays ≈ instead of silent rounding, while .xx00 stays clean
+    expect(formatReportYuan("1234.5600")).toBe("¥1,234.56");
+    expect(formatReportYuan("1234.5678")).toBe("≈¥1,234.57");
+    expect(formatReportYuan("-25.5001")).toBe("≈−¥25.50");
+    expect(formatReportYuan("500.1234", { signed: true })).toBe("≈+¥500.12");
+    expect(formatReportYuan("0.0049")).toBe("≈¥0.00");
+    expect(formatReportYuan("-0.0049")).toBe("≈¥0.00");
+    expect(formatReportYuan("1234.5678", { exact: true })).toBe("¥1,234.5678");
+    expect(formatReportYuan("-25.5001", { exact: true })).toBe("−¥25.5001");
+    expect(formatReportYuanTitle("1234.5678")).toBe("精确金额：¥1,234.5678");
+    expect(formatReportYuanTitle("-25.5001")).toBe("精确金额：−¥25.5001");
+    expect(formatReportYuanTitle("1234.5600")).toBeUndefined();
+
+    expect(isNonZeroYuan("0.0035")).toBe(true);
+    expect(isNonZeroYuan("-0.0000")).toBe(false);
+    expect(isNegativeYuan("-0.01")).toBe(true);
+    expect(isNegativeYuan("-0.0000")).toBe(false);
+    expect(isNegativeYuan("100.00")).toBe(false);
 
     expect(reportAmountToneClass("100.00")).toBe("fr-amount--positive");
     expect(reportAmountToneClass("-100.00")).toBe("fr-amount--negative");
     expect(reportAmountToneClass("100.00", { invert: true })).toBe("fr-amount--negative");
     expect(reportAmountToneClass("0.00")).toBe("fr-amount--neutral");
+
+    // Visual de-noising: routine payable & routine expense stay primary ink; only overpaid/loss goes red
+    expect(reportPayableToneClass("50000.00")).toBe("jg-money--outflow");
+    expect(reportPayableToneClass("-500.00")).toBe("fr-amount--negative");
+    expect(reportPayableToneClass("0.00")).toBe("fr-amount--neutral");
+    expect(reportExpenseToneClass("12000.00")).toBe("jg-money--outflow");
+    expect(reportExpenseToneClass("-3000.00")).toBe("fr-amount--positive");
+    expect(reportExpenseToneClass("0.00")).toBe("fr-amount--muted");
 
     expect(internalBankPositionTag("25000.00")).toEqual({ label: "存池结余", theme: "success" });
     expect(internalBankPositionTag("-12000.00")).toEqual({ label: "占用资金池", theme: "danger" });
@@ -450,5 +487,39 @@ describe("FinanceReportsHubPage and 4 report tabs structure & UI governance", ()
     expect(counterpartiesSource).toContain('{ colKey: "retentionWithheldYuan", title: "质保金扣留"');
     expect(counterpartiesSource).toContain("?tab=funds");
     expect(companiesSource).toContain("期初已收票、合同收票登记及历史项目进项票");
+  });
+
+  it("enforces Wave 2A typography unification, visual de-noising, plain business copy, and BigInt money helpers", () => {
+    const helpersSource = readLocal("./finance-reports.helpers.ts");
+    expect(helpersSource).toContain("../../lib/money");
+    expect(helpersSource).not.toContain(".toLocaleString(");
+
+    // Unified 18px desktop KPI values across all 4 tabs; mobile KPI stays clamp(17px, 4.6vw, 20px)
+    for (const tabSource of [counterpartiesSource, projectsSource, companiesSource, overheadSource]) {
+      expect(tabSource).toContain("font-size: var(--jg-font-size-summary-value);");
+      expect(tabSource).not.toContain("font-size: var(--jg-font-size-hero-amount);");
+      expect(tabSource).toContain("font-size: clamp(17px, 4.6vw, 20px);");
+    }
+
+    // Tab 1 plain business copy for uninvoiced formula & de-noised payable tone
+    expect(counterpartiesSource).toContain("已付超已收票差额（不足零按 0 计；含期初与历史发票）");
+    expect(counterpartiesSource).not.toContain("max(0, 累计已付");
+    expect(counterpartiesSource).toContain("reportPayableToneClass(");
+
+    // Tab 2 neutral meta at 12px tertiary (warning only on warning rows) & uncrowded locked-funds tooltip
+    expect(projectsSource).toContain("fr-kpi-card__meta--warning");
+    expect(projectsSource).toContain("fr-locked-cell__item");
+    expect(projectsSource).toContain("lockedFundsTooltip");
+    expect(projectsSource).toContain("reportPayableToneClass(");
+
+    // Tab 3 slash header replacing raw backslash
+    expect(companiesSource).toContain('title: "欠款方（行）/ 债权方（列）"');
+    expect(companiesSource).not.toContain('title: "欠款方（行） \\\\ 债权方（列）"');
+    expect(companiesSource).toContain("reportPayableToneClass(");
+
+    // Tab 4 routine expenses use primary ink (jg-money--outflow), preserving red for bad_debt_loss only
+    expect(overheadSource).toContain("reportExpenseToneClass(");
+    expect(overheadSource).toContain("row.category === 'bad_debt_loss' ? 'fr-amount--negative' : 'jg-money--outflow'");
+    expect(overheadSource).toContain("row.category === 'bad_debt_loss' ? 'risk' : 'outflow'");
   });
 });

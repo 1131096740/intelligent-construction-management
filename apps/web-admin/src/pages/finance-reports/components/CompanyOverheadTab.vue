@@ -27,8 +27,10 @@ import {
   buildOverheadYearOptions,
   buildReportDrilldownQuery,
   formatReportYuan,
+  formatReportYuanTitle,
+  isNegativeYuan,
   isNonZeroYuan,
-  reportAmountToneClass,
+  reportExpenseToneClass,
   resolveReportDrilldownTarget
 } from "../finance-reports.helpers";
 
@@ -209,7 +211,7 @@ const summaryCards = computed<OverheadKpiCard[]>(() => {
       label: "公司净费用（扣营业外）",
       value: formatReportYuan(s.netCompanyOverheadYuan),
       meta: `总费用 ${formatReportYuan(s.totalOverheadExpenseYuan)} − 营业外收入 ${formatReportYuan(s.nonOperatingIncomeYuan)}`,
-      tone: reportAmountToneClass(s.netCompanyOverheadYuan, { invert: true }),
+      tone: reportExpenseToneClass(s.netCompanyOverheadYuan),
       hint: "核查收支流水",
       to: { path: "/资金流水", query: periodQuery }
     }
@@ -484,7 +486,7 @@ onMounted(() => {
               :title="row.month"
               :amount="row.netCompanyOverheadYuan"
               amount-label="净公司费用"
-              amount-tone="auto"
+              :amount-tone="isNegativeYuan(row.netCompanyOverheadYuan) ? 'inflow' : 'outflow'"
               :facts="mobileMonthlyFacts(row)"
             />
           </template>
@@ -542,7 +544,8 @@ onMounted(() => {
           <template #netCompanyOverheadYuan="{ row }">
             <span
               class="fr-mono fr-amount-strong"
-              :class="reportAmountToneClass(row.netCompanyOverheadYuan, { invert: true })"
+              :class="reportExpenseToneClass(row.netCompanyOverheadYuan)"
+              :title="formatReportYuanTitle(row.netCompanyOverheadYuan)"
             >
               {{ formatReportYuan(row.netCompanyOverheadYuan) }}
             </span>
@@ -567,7 +570,7 @@ onMounted(() => {
               :status-tone="row.direction === 'income' ? 'success' : 'warning'"
               :amount="row.amountYuan"
               amount-label="金额"
-              :amount-tone="isNonZeroYuan(row.amountYuan) ? (row.direction === 'income' ? 'inflow' : 'risk') : 'neutral'"
+              :amount-tone="isNonZeroYuan(row.amountYuan) ? (row.direction === 'income' ? 'inflow' : row.category === 'bad_debt_loss' ? 'risk' : 'outflow') : 'neutral'"
               :facts="mobileRecentOverheadFacts(row)"
               :primary-action-label="safeDetailPath(row) ? '查看原单' : undefined"
               :primary-action-to="safeDetailPath(row)"
@@ -604,7 +607,8 @@ onMounted(() => {
           <template #amountYuan="{ row }">
             <span
               class="fr-mono fr-amount-strong"
-              :class="isNonZeroYuan(row.amountYuan) ? (row.direction === 'income' ? 'fr-amount--positive' : 'fr-amount--negative') : 'fr-amount--muted'"
+              :class="isNonZeroYuan(row.amountYuan) ? (row.direction === 'income' ? 'fr-amount--positive' : row.category === 'bad_debt_loss' ? 'fr-amount--negative' : 'jg-money--outflow') : 'fr-amount--muted'"
+              :title="formatReportYuanTitle(row.amountYuan)"
             >
               {{ formatReportYuan(row.amountYuan) }}
             </span>
@@ -724,9 +728,10 @@ onMounted(() => {
 }
 
 .fr-kpi-card__value {
-  font-size: var(--jg-font-size-hero-amount);
+  font-size: var(--jg-font-size-summary-value);
   font-weight: var(--jg-font-weight-bold);
   line-height: var(--jg-line-height-tight);
+  font-variant-numeric: tabular-nums lining-nums;
   color: var(--jg-color-text-primary);
 }
 
@@ -756,7 +761,7 @@ onMounted(() => {
 }
 
 .fr-amount--positive {
-  color: var(--jg-color-success);
+  color: var(--jg-status-success-ink);
 }
 
 .fr-amount--negative {
@@ -784,6 +789,10 @@ onMounted(() => {
 @media (max-width: 767px) {
   .fr-kpi-grid--three {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .fr-kpi-grid--three .fr-kpi-card__value {
+    font-size: clamp(17px, 4.6vw, 20px);
   }
 }
 
