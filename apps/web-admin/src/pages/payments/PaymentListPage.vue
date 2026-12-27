@@ -451,6 +451,7 @@
             v-for="row in filteredPaymentLedgerRows"
             :key="row.id"
             :title="paymentMatterTitle(row)"
+            :code="row.paymentNo || undefined"
             :subtitle="mobilePaymentSubtitle(row)"
             :status-label="sanitizeLedgerDisplayText(row.paymentStatus, '—')"
             :status-tone="statusTagTheme(row.paymentTone)"
@@ -1078,7 +1079,6 @@ function paymentNatureSummaryText(row: PaymentLedgerRow & PaymentLifecycleLedger
 
 function mobilePaymentSubtitle(row: PaymentLedgerRow & PaymentLifecycleLedgerRow): string {
   return [
-    row.paymentNo,
     row.project,
     paymentNatureSummaryText(row)
   ]

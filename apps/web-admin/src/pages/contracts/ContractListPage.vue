@@ -477,6 +477,7 @@
             >
               <JgMobileRecordCard
                 :title="formalLedgerOnly ? row.contractNo : row.name"
+                :code="formalLedgerOnly ? undefined : (row.contractNo || undefined)"
                 :subtitle="mobileContractSubtitle(row)"
                 :status-label="visibleContractColumnKeys.includes('currentNode') ? sanitizeLedgerDisplayText(row.currentNode, '—') : undefined"
                 :status-tone="statusTagTheme(row.nodeTone)"
@@ -1106,7 +1107,7 @@ function formatContractTimestamp(value?: string | null): string {
 function mobileContractSubtitle(row: ContractLedgerRow & ContractLifecycleLedgerRow): string {
   const relationship = resolveContractRowRelationshipLabel(row);
   return [
-    props.formalLedgerOnly ? row.name : row.contractNo,
+    props.formalLedgerOnly ? row.name : "",
     row.project,
     relationship && relationship !== "—" ? relationship : ""
   ]

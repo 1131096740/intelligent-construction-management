@@ -761,8 +761,10 @@ describe("PaymentListPage & RegisteredPaymentExecutionPanel table refactor", () 
     expect(html).toContain('data-layout="compact"');
     expect(html).toContain('data-testid="jg-mobile-record-card-secondary-amounts"');
     expect(html).toContain('data-testid="jg-mobile-record-card-footer-meta"');
+    expect(html).toContain('class="jg-mobile-record-card__code"');
     expect(plainText).toContain("支付第 2 期主体钢筋进度款，附验收单与发票清单");
-    expect(plainText).toContain("FK-2026-001 · 西山区示范项目");
+    expect(plainText).toContain("FK-2026-001");
+    expect(plainText).toContain("西山区示范项目 · 表内 · 材料采购 · 结算付款");
     expect(plainText).toContain("付款方 建工总公司");
     expect(plainText).toContain("收款方 云南钢材供应有限公司");
     expect(plainText).toContain("已实付");

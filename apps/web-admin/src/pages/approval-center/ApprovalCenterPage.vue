@@ -521,6 +521,7 @@
             >
               <JgMobileRecordCard
                 :title="row.summary"
+                :code="row.businessCode && row.businessCode !== '—' ? row.businessCode : undefined"
                 :subtitle="mobileApprovalSubtitle(row)"
                 :status-label="row.statusLabel"
                 :status-tone="row.statusTheme"
@@ -1518,7 +1519,6 @@ function shouldShowScopeInMeta(row: ApprovalCenterRow): boolean {
 
 function mobileApprovalSubtitle(row: ApprovalCenterRow): string {
   return [
-    row.businessCode && row.businessCode !== "—" ? row.businessCode : "",
     row.scopeDisplayText && row.scopeDisplayText !== "—" ? row.scopeDisplayText : "",
     row.businessTypeLabel
   ]

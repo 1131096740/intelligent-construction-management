@@ -344,7 +344,6 @@ function mobileFundFlowTitle(row: FundFlowDisplayRow): string {
 
 function mobileFundFlowSubtitle(row: FundFlowDisplayRow): string {
   return [
-    row.sourceBusinessCode && row.sourceBusinessCode !== "—" ? row.sourceBusinessCode : "",
     row.projectText,
     row.sourceTypeLabel
   ]
@@ -691,6 +690,7 @@ onBeforeUnmount(() => {
             v-for="row in displayRows"
             :key="row.id"
             :title="mobileFundFlowTitle(row)"
+            :code="row.sourceBusinessCode && row.sourceBusinessCode !== '—' ? row.sourceBusinessCode : undefined"
             :subtitle="mobileFundFlowSubtitle(row)"
             :status-label="`${row.directionLabel} · ${row.typeLabel}`"
             :status-tone="row.directionLabel === '流入' ? 'success' : 'default'"
