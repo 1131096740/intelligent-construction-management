@@ -237,6 +237,18 @@ describe("useFocusTrap", () => {
     trapA.handleKeydown(escEvent());
     expect(onEscapeA).toHaveBeenCalledTimes(1);
 
+    // 4. Visible .jg-touch-image-viewer overlay defers Escape so closing viewer never closes dialog underneath
+    const touchViewerEl = {
+      isConnected: true,
+      hidden: false,
+      style: { display: "grid", visibility: "visible", zIndex: "2550" },
+      getAttribute: () => null,
+      classList: { contains: (cls: string) => cls === "jg-touch-image-viewer" }
+    } as unknown as HTMLElement;
+    siblingDialogs = [dialogCtxA, dialogCtxB, touchViewerEl];
+    trapA.handleKeydown(escEvent());
+    expect(onEscapeA).toHaveBeenCalledTimes(1);
+
     // Cleanup global stack
     trapA.deactivate(false);
     trapB.deactivate(false);

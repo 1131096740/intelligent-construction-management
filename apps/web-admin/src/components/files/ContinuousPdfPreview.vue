@@ -10,8 +10,11 @@ import {
 import {
   buildPdfDocumentInit,
   classifyPdfPreviewError,
+  isCompactPdfViewport,
+  isMobileOrWeChatPdfFallback,
   isRenderingCancelledError,
   logPdfPreviewError,
+  readPdfPreviewViewportWidth,
   type PdfDocumentInitOptions,
   type PdfPreviewErrorKind
 } from "./pdf-preview-helpers";
@@ -100,6 +103,11 @@ let lastRenderedWidth = 0;
 
 const injectedFullscreen = inject<boolean>("jg-pdf-preview-fullscreen", false);
 const isFullscreen = computed(() => props.fullscreen || injectedFullscreen);
+const viewportWidth = ref<number | undefined>(readPdfPreviewViewportWidth());
+const isCompactViewport = computed(() => isCompactPdfViewport(viewportWidth.value));
+const hideNewTabBlobButton = computed(() =>
+  isMobileOrWeChatPdfFallback(undefined, viewportWidth.value)
+);
 const previewLabel = computed(() => props.contextLabel.trim() || "PDF 文档");
 const pageNumbers = computed(() =>
   Array.from({ length: pageCount.value }, (_, index) => index + 1)
@@ -603,7 +611,15 @@ watch(
   { immediate: true, flush: "post" }
 );
 
+function syncViewportWidth() {
+  viewportWidth.value = readPdfPreviewViewportWidth();
+}
+
 onMounted(() => {
+  syncViewportWidth();
+  if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+    window.addEventListener("resize", syncViewportWidth);
+  }
   if (typeof ResizeObserver === "undefined" || !trayRef.value) return;
   resizeObserver = new ResizeObserver(() => {
     if (resizeTimer) clearTimeout(resizeTimer);
@@ -626,6 +642,9 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   isUnmounted = true;
+  if (typeof window !== "undefined" && typeof window.removeEventListener === "function") {
+    window.removeEventListener("resize", syncViewportWidth);
+  }
   if (resizeTimer) {
     clearTimeout(resizeTimer);
     resizeTimer = undefined;
@@ -664,8 +683,9 @@ onBeforeUnmount(() => {
             共 {{ pageCount }} 页
           </template>
         </t-tag>
-        <template v-if="isLongDocument && displayMode === 'scrollable-reader'">
+        <template v-if="!isCompactViewport && isLongDocument && displayMode === 'scrollable-reader'">
           <t-button
+            class="jg-continuous-pdf__desktop-only"
             size="small"
             variant="text"
             :disabled="busy || currentPage <= 1"
@@ -674,6 +694,7 @@ onBeforeUnmount(() => {
             上一页
           </t-button>
           <t-button
+            class="jg-continuous-pdf__desktop-only"
             size="small"
             variant="text"
             :disabled="busy || currentPage >= pageCount"
@@ -683,7 +704,8 @@ onBeforeUnmount(() => {
           </t-button>
         </template>
         <t-button
-          v-if="isLongDocument"
+          v-if="!isCompactViewport && isLongDocument"
+          class="jg-continuous-pdf__desktop-only"
           size="small"
           variant="text"
           theme="primary"
@@ -718,6 +740,8 @@ onBeforeUnmount(() => {
           放大
         </t-button>
         <t-button
+          v-if="!isCompactViewport"
+          class="jg-continuous-pdf__desktop-only"
           size="small"
           variant="text"
           :disabled="busy || !pageCount"
@@ -726,6 +750,8 @@ onBeforeUnmount(() => {
           适宽
         </t-button>
         <t-button
+          v-if="!isCompactViewport"
+          class="jg-continuous-pdf__desktop-only"
           size="small"
           variant="text"
           :disabled="busy || !pageCount"
@@ -734,7 +760,8 @@ onBeforeUnmount(() => {
           适页
         </t-button>
         <t-button
-          v-if="blob && showOpenInNewTab"
+          v-if="blob && showOpenInNewTab && !hideNewTabBlobButton"
+          class="jg-continuous-pdf__desktop-only"
           size="small"
           variant="outline"
           @click="openFullTab"
@@ -937,6 +964,15 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 767px) {
+  .jg-continuous-pdf__desktop-only {
+    display: none;
+  }
+
+  .jg-continuous-pdf__toolbar {
+    gap: var(--jg-space-xs);
+    padding: var(--jg-space-xs);
+  }
+
   .jg-continuous-pdf__toolbar :deep(.t-button) {
     min-height: 44px;
   }

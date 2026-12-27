@@ -1,7 +1,12 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, getCurrentInstance, provide } from "vue";
+import { computed, defineAsyncComponent, getCurrentInstance, onBeforeUnmount, onMounted, provide, ref } from "vue";
 import { openBlobInNewTab } from "../../lib/new-tab-navigation";
 import { printPdfBlob } from "../../lib/pdf-print";
+import {
+  isCompactPdfViewport,
+  isMobileOrWeChatPdfFallback,
+  readPdfPreviewViewportWidth
+} from "./pdf-preview-helpers";
 
 const ContinuousPdfPreview = defineAsyncComponent(() => import("./ContinuousPdfPreview.vue"));
 provide("jg-pdf-preview-fullscreen", true);
@@ -62,8 +67,30 @@ const emit = defineEmits<{
 }>();
 
 const instance = getCurrentInstance();
+const viewportWidth = ref<number | undefined>(readPdfPreviewViewportWidth());
+const isCompactViewport = computed(() => isCompactPdfViewport(viewportWidth.value));
+const hideNewTabBlobButton = computed(() =>
+  isMobileOrWeChatPdfFallback(undefined, viewportWidth.value)
+);
 const canUseBlob = computed(() => Boolean(props.blob) && !props.loading);
 const effectiveAriaLabel = computed(() => props.ariaLabel || props.title);
+
+function syncViewportWidth() {
+  viewportWidth.value = readPdfPreviewViewportWidth();
+}
+
+onMounted(() => {
+  syncViewportWidth();
+  if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+    window.addEventListener("resize", syncViewportWidth);
+  }
+});
+
+onBeforeUnmount(() => {
+  if (typeof window !== "undefined" && typeof window.removeEventListener === "function") {
+    window.removeEventListener("resize", syncViewportWidth);
+  }
+});
 
 function closePreview() {
   emit("update:visible", false);
@@ -132,7 +159,8 @@ function handleDownload() {
             {{ closeLabel }}
           </t-button>
           <t-button
-            v-if="showOpenInNewTab"
+            v-if="showOpenInNewTab && !hideNewTabBlobButton"
+            class="jg-pdf-preview__desktop-only"
             theme="default"
             variant="outline"
             :disabled="!canUseBlob"
@@ -141,7 +169,8 @@ function handleDownload() {
             {{ openInNewTabLabel }}
           </t-button>
           <t-button
-            v-if="showPrint"
+            v-if="showPrint && !isCompactViewport"
+            class="jg-pdf-preview__desktop-only"
             theme="default"
             variant="outline"
             :disabled="!canUseBlob"
@@ -319,6 +348,10 @@ function handleDownload() {
 }
 
 @media (max-width: 767px) {
+  .jg-pdf-preview__desktop-only {
+    display: none;
+  }
+
   .jg-pdf-preview__bar {
     padding:
       max(var(--jg-space-sm), env(safe-area-inset-top))

@@ -3,7 +3,8 @@ import * as Vue from "vue";
 import { createRenderer, defineComponent, h, nextTick } from "vue";
 import { compileScript, parse } from "vue/compiler-sfc";
 import ts from "typescript";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import * as pdfPreviewHelpers from "./pdf-preview-helpers";
 
 type StubNode = {
   tag: string;
@@ -74,7 +75,8 @@ function compilePreviewDialog(deps: {
   const moduleMap: Record<string, unknown> = {
     vue: Vue,
     "../../lib/new-tab-navigation": { openBlobInNewTab: deps.openBlobInNewTab },
-    "../../lib/pdf-print": { printPdfBlob: deps.printPdfBlob }
+    "../../lib/pdf-print": { printPdfBlob: deps.printPdfBlob },
+    "./pdf-preview-helpers": pdfPreviewHelpers
   };
   new Function("require", "exports", compiled)((name: string) => {
     if (Object.hasOwn(moduleMap, name)) return moduleMap[name];
@@ -84,6 +86,10 @@ function compilePreviewDialog(deps: {
 }
 
 describe("JgPdfPreviewDialog", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   it("renders full-screen t-dialog with canonical toolbar buttons and default blob actions", async () => {
     const openBlobInNewTab = vi.fn();
     const printPdfBlob = vi.fn();
@@ -234,5 +240,41 @@ describe("JgPdfPreviewDialog", () => {
     expect(dialogSource).toContain('provide("jg-pdf-preview-fullscreen", true)');
     expect(continuousSource).toContain("jg-continuous-pdf--fullscreen");
     expect(continuousSource).toContain("max-height: none;");
+  });
+
+  it("hides blob new-tab button and desktop print button on <= 767px mobile, and hides blob new-tab button in WeChat", async () => {
+    const Comp = compilePreviewDialog({ openBlobInNewTab: vi.fn(), printPdfBlob: vi.fn() });
+    const blob = new Blob(["pdf"], { type: "application/pdf" });
+
+    const mountAndListButtons = async () => {
+      const root = mk("root");
+      const app = renderer.createApp(
+        defineComponent({
+          render: () =>
+            h(Comp, {
+              visible: true,
+              title: "合同原件预览",
+              url: "blob:mobile-pdf",
+              blob
+            })
+        })
+      );
+      app.component("TDialog", defineComponent({ setup(_, { slots }) { return () => h("t-dialog", {}, slots.default?.()); } }));
+      app.component("TButton", defineComponent({ setup(_, { slots }) { return () => h("t-button", {}, slots.default?.()); } }));
+      app.component("TAlert", defineComponent({ setup() { return () => h("t-alert"); } }));
+      app.mount(root);
+      await nextTick();
+      const labels = walk(root).filter((n) => n.tag === "t-button").map((n) => textOf(n).trim());
+      app.unmount();
+      return labels;
+    };
+
+    vi.stubGlobal("window", { innerWidth: 390, addEventListener: vi.fn(), removeEventListener: vi.fn() });
+    vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0)" });
+    expect(await mountAndListButtons()).toEqual(["关闭预览", "下载 PDF"]);
+
+    vi.stubGlobal("window", { innerWidth: 1280, addEventListener: vi.fn(), removeEventListener: vi.fn() });
+    vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 MicroMessenger/8.0.47" });
+    expect(await mountAndListButtons()).toEqual(["关闭预览", "打印", "下载 PDF"]);
   });
 });

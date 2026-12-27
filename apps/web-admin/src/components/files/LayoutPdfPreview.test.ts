@@ -234,4 +234,39 @@ describe("样张预览关闭与文件切换", () => {
     expect(canvasNode.height).toBe(0);
     errSpy.mockRestore();
   });
+
+  it("hides desktop fit-width button on <= 767px mobile while keeping pagination and zoom controls", async () => {
+    vi.stubGlobal("window", {
+      devicePixelRatio: 1,
+      innerWidth: 390,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn()
+    });
+    const fixture = documentFixture(false);
+    pdf.getDocument.mockReturnValueOnce(fixture.loading as never);
+    const root = node("root");
+    const app = renderer.createApp(
+      defineComponent({
+        setup: () => () => h(LayoutPdfPreview, { url: "blob:mobile-layout", allowZoom: true })
+      })
+    );
+    app.component("TButton", defineComponent({ setup: (_props, { slots }) => () => h("button", slots.default?.()) }));
+    app.component("TAlert", defineComponent({ setup: () => () => h("aside") }));
+    app.mount(root);
+    let mounted = true;
+    cleanup.push(() => { if (mounted) app.unmount(); });
+    await vi.waitFor(() => expect(fixture.page.render).toHaveBeenCalledOnce());
+    await flush();
+
+    const walkNodes = (target: Node): Node[] => [target, ...target.children.flatMap(walkNodes)];
+    const btnLabels = walkNodes(root)
+      .filter((n) => n.tag === "button")
+      .map((n) => (n.text + n.children.map((c) => c.text).join("")).trim());
+    expect(btnLabels).toEqual(["上一页", "下一页", "缩小", "放大"]);
+    expect(btnLabels).not.toContain("适宽");
+
+    app.unmount();
+    mounted = false;
+    await flush();
+  });
 });

@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as errorMessage from "../api/error-message";
 import * as inlineGalleryHelpers from "../lib/inline-file-gallery";
 import type { InlineFileGalleryItem } from "../lib/inline-file-gallery";
+import * as pdfPreviewHelpers from "./files/pdf-preview-helpers";
 
 interface TestNode {
   tag: string;
@@ -111,6 +112,26 @@ function compileGallery(deps: {
         default: defineComponent({ render: () => h("span", { class: "jg-nav-icon-stub" }) })
       };
     }
+    if (name === "./JgTouchImageViewer.vue") {
+      return {
+        __esModule: true,
+        default: defineComponent({
+          name: "JgTouchImageViewer",
+          props: ["visible", "index", "images", "titles", "zIndex", "closeOnEscKeydown"],
+          render() {
+            return h("div", {
+              class: "jg-touch-image-viewer-stub",
+              "data-visible": String(Boolean(this.visible)),
+              "data-index": String(this.index ?? 0),
+              "data-count": String(Array.isArray(this.images) ? this.images.length : 0),
+              "data-titles": Array.isArray(this.titles) ? this.titles.join("|") : "",
+              "data-z-index": String(this.zIndex ?? "")
+            });
+          }
+        })
+      };
+    }
+    if (name === "./files/pdf-preview-helpers") return pdfPreviewHelpers;
     if (name === "./files/ContinuousPdfPreview.vue") {
       return {
         __esModule: true,
@@ -216,18 +237,6 @@ describe("JgInlineFileGallery", () => {
         });
       }
     }));
-    app.component("t-image-viewer", defineComponent({
-      props: ["visible", "index", "images", "zIndex"],
-      render() {
-        return h("div", {
-          class: "t-image-viewer-stub",
-          "data-visible": String(Boolean(this.visible)),
-          "data-index": String(this.index ?? 0),
-          "data-count": String(Array.isArray(this.images) ? this.images.length : 0),
-          "data-z-index": String(this.zIndex ?? "")
-        });
-      }
-    }));
   }
 
   it("renders 0ms local upload previews immediately even when canDownload is false, never creates ObjectURL for raw DOCX, and clamps lightbox on removal", async () => {
@@ -299,33 +308,34 @@ describe("JgInlineFileGallery", () => {
     // Only 3 ObjectURLs allocated (2 images + 1 PDF); raw DOCX NEVER leaks an ObjectURL!
     expect(createUrlSpy).toHaveBeenCalledTimes(3);
 
-    // Clicking second image opens <t-image-viewer> lightbox at index 1
+    // Clicking second image opens <JgTouchImageViewer> lightbox at index 1 with image titles
     (imgs[1]!.props.onClick as () => void)();
     await flush();
-    const viewer = walk(root).find((node) => node.props.class === "t-image-viewer-stub");
+    const viewer = walk(root).find((node) => node.props.class === "jg-touch-image-viewer-stub");
     expect(viewer?.props["data-visible"]).toBe("true");
     expect(viewer?.props["data-index"]).toBe("1");
+    expect(viewer?.props["data-titles"]).toBe("现场拍照.jpg|现场拍照2.jpg");
     expect(viewer?.props["data-z-index"]).toBe("2550");
 
     // Removing the second image clamps viewerIndex 1 -> 0 and revokes its URL
     items.value = items.value.filter((item) => item.id !== "local-img-2");
     await flush();
     expect(revokeUrlSpy).toHaveBeenCalledWith("blob:gallery-2-image/jpeg");
-    const clampedViewer = walk(root).find((node) => node.props.class === "t-image-viewer-stub");
+    const clampedViewer = walk(root).find((node) => node.props.class === "jg-touch-image-viewer-stub");
     expect(clampedViewer?.props["data-index"]).toBe("0");
 
     // Removing the last image resets viewerVisible to false; re-adding image does NOT reopen lightbox
     items.value = items.value.filter((item) => item.id !== "local-img");
     await flush();
     expect(revokeUrlSpy).toHaveBeenCalledWith("blob:gallery-1-image/jpeg");
-    expect(walk(root).find((node) => node.props.class === "t-image-viewer-stub")).toBeUndefined();
+    expect(walk(root).find((node) => node.props.class === "jg-touch-image-viewer-stub")).toBeUndefined();
 
     items.value = [
       ...items.value,
       { id: "local-img-3", fileName: "新拍.jpg", mimeType: "image/jpeg", localFile: localPhoto, canDownload: false }
     ];
     await flush();
-    const reopenedViewer = walk(root).find((node) => node.props.class === "t-image-viewer-stub");
+    const reopenedViewer = walk(root).find((node) => node.props.class === "jg-touch-image-viewer-stub");
     expect(reopenedViewer?.props["data-visible"]).toBe("false");
 
     // Removing all remaining items revokes PDF and new image ObjectURLs cleanly
@@ -766,6 +776,38 @@ describe("JgInlineFileGallery", () => {
     });
     expect(walk(root).find((node) => node.tag === "button" && textOf(node).includes("重试"))).toBeUndefined();
     expect(walk(root).find((node) => node.tag === "button" && textOf(node).includes("下载"))).toBeUndefined();
+
+    app.unmount();
+  });
+
+  it("hides blob new-tab image button on mobile/WeChat while keeping 大图查看 touch viewer trigger", async () => {
+    vi.stubGlobal("window", { innerWidth: 390, addEventListener: vi.fn(), removeEventListener: vi.fn() });
+    vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 MicroMessenger/8.0.47" });
+    const Gallery = compileGallery({
+      downloadPrivateFileByTicket: downloadMock,
+      openBlobInNewTab
+    });
+    const localPhoto = new File([new Uint8Array(64)], "微信拍照.jpg", { type: "image/jpeg" });
+    const root = makeNode("root");
+    const app = renderer.createApp(
+      defineComponent({
+        render: () =>
+          h(Gallery, {
+            items: [
+              { id: "wx-img", fileName: "微信拍照.jpg", mimeType: "image/jpeg", localFile: localPhoto }
+            ]
+          })
+      })
+    );
+    registerStubs(app);
+    app.mount(root);
+    await flush();
+
+    const buttons = walk(root)
+      .filter((node) => node.tag === "button")
+      .map((node) => textOf(node).trim());
+    expect(buttons).toContain("大图查看");
+    expect(buttons).not.toContain("新标签页查看");
 
     app.unmount();
   });
