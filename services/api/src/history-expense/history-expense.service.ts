@@ -375,40 +375,25 @@ export class HistoryExpenseService {
         { ownerFields: ["createdByUserId"] }
       ) as Prisma.OperatingTakeoverBatchWhereInput,
       orderBy: { createdAt: "desc" },
-      include: {
-        rows: {
-          select: {
-            id: true,
-            reviewStatus: true,
-            generatedFactId: true,
-            valuesSnapshot: true
-          }
-        },
-        activation: true
-      }
+      include: { rows: { select: { reviewStatus: true, generatedFactId: true } }, activation: true }
     });
     const batches = filterVisibleDraftRecords(rawBatches, {
       actorUserId,
       getStatus: (batch) => batch.status,
       getOwnerUserIds: (batch) => [batch.createdByUserId]
     });
-    return batches.map((batch) => {
-      const supersededRowIds = supersededHistoryExpenseRowIds(batch.rows);
-      return {
-        id: batch.id,
-        batchNo: batch.batchNo,
-        status: batch.status,
-        statusLabel: BATCH_STATUS_LABELS[batch.status] ?? "待核对",
-        revision: batch.revision,
-        totalRows: batch.totalRows,
-        activatedRows: batch.rows.filter(
-          (row) => row.generatedFactId && !supersededRowIds.has(row.id)
-        ).length,
-        pendingRows: batch.rows.filter((row) => row.reviewStatus === "pending").length,
-        createdAt: batch.createdAt?.toISOString() ?? null,
-        activatedAt: batch.activatedAt?.toISOString() ?? null
-      };
-    });
+    return batches.map((batch) => ({
+      id: batch.id,
+      batchNo: batch.batchNo,
+      status: batch.status,
+      statusLabel: BATCH_STATUS_LABELS[batch.status] ?? "待核对",
+      revision: batch.revision,
+      totalRows: batch.totalRows,
+      activatedRows: batch.rows.filter((row) => row.generatedFactId).length,
+      pendingRows: batch.rows.filter((row) => row.reviewStatus === "pending").length,
+      createdAt: batch.createdAt?.toISOString() ?? null,
+      activatedAt: batch.activatedAt?.toISOString() ?? null
+    }));
   }
 
   async detail(projectId: string, batchId: string, actorUserId: string): Promise<HistoryExpenseBatchView> {
@@ -460,9 +445,7 @@ export class HistoryExpenseService {
       revision: batch.revision,
       importFingerprint: batch.importFingerprint,
       totalRows: batch.totalRows,
-      activatedRows: batch.rows.filter(
-        (row) => row.generatedFactId && !supersededRowIds.has(row.id)
-      ).length,
+      activatedRows: batch.rows.filter((row) => row.generatedFactId).length,
       pendingRows: batch.rows.filter((row) => row.reviewStatus === "pending").length,
       verifiedRows: batch.rows.filter((row) => row.reviewStatus === "verified").length,
       createdAt: batch.createdAt?.toISOString() ?? null,

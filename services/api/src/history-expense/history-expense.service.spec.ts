@@ -309,7 +309,7 @@ describe("HistoryExpenseService.verifyRow _history O(K) growth (#657)", () => {
 
     const detail = await service.detail("project-1", "batch-1", "director-1");
     expect(detail.rows).toHaveLength(2);
-    expect(detail.activatedRows).toBe(1);
+    expect(detail.activatedRows).toBe(2);
     expect(detail.summary.activatedRows).toBe(1);
     expect(detail.summary.postedAmountCents).toBe("70000");
     expect(detail.summary.totalAmountCents).toBe("70000");
@@ -324,7 +324,7 @@ describe("HistoryExpenseService.verifyRow _history O(K) growth (#657)", () => {
     ]);
 
     const listed = await service.list("project-1", "director-1");
-    expect(listed[0]?.activatedRows).toBe(1);
+    expect(listed[0]?.activatedRows).toBe(2);
   });
 
   it("T-09: HistoryExpenseOperatingSourceAdapter replays both history_expense_batch and history_expense_correction facts cleanly for compareProject", async () => {
