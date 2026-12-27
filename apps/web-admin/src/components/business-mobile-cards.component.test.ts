@@ -98,9 +98,11 @@ function compileBusinessMobileCardsClient(): Component {
     if (name === "./jg-status-tag.config") return jgStatusTagConfig;
     throw new Error(`Unexpected JgStatusTag dep: ${name}`);
   });
+  const JgPartyPairMod = compileClientSfc("./JgPartyPair.vue");
   const JgMobileRecordCardMod = compileClientSfc("./JgMobileRecordCard.vue", (name) => {
     if (name === "./JgAmount.vue") return JgAmountMod;
     if (name === "./JgBusinessRecordLink.vue") return { default: LinkStub };
+    if (name === "./JgPartyPair.vue") return JgPartyPairMod;
     if (name === "./JgStatusTag.vue") return JgStatusTagMod;
     throw new Error(`Unexpected JgMobileRecordCard dep: ${name}`);
   });

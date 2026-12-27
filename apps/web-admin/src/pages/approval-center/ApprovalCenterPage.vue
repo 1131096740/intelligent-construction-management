@@ -60,6 +60,10 @@
           v-model:expanded="filtersOpen"
           filter-mode="client-all"
           embedded
+          mobile-drawer
+          mobile-drawer-title="筛选审批事项"
+          :mobile-result-count="filteredRows.length"
+          :mobile-active-filter-count="activeFilterCount"
           keyword-placeholder="搜索事由、单号、项目、付款方、收款方、经办人或采购人"
           keyword-aria-label="搜索审批事由、单号、项目、付款方、收款方、经办人或采购人"
           :active-filter-count="activeAdvancedFilterCount"
@@ -69,6 +73,45 @@
           @reset="resetFilters"
           @remove-chip="removeFilterChip"
         >
+          <template
+            v-if="compactRecords && showAnyQuickChips"
+            #mobile-quick
+          >
+            <t-space
+              size="small"
+              class="approval-quick-chips"
+              role="group"
+              aria-label="审批快捷筛选"
+            >
+              <t-button
+                v-if="showOverdueQuickChip"
+                size="small"
+                :variant="filters.overdueOnly ? 'base' : 'outline'"
+                :theme="filters.overdueOnly ? 'danger' : 'default'"
+                @click="toggleOverduePreset"
+              >
+                只看逾期
+              </t-button>
+              <t-button
+                v-if="showApprovalGroupQuickChip"
+                size="small"
+                :variant="filters.actionGroup === 'approval' ? 'base' : 'outline'"
+                :theme="filters.actionGroup === 'approval' ? 'primary' : 'default'"
+                @click="applyApprovalActionPreset('approval')"
+              >
+                待审批（{{ pendingActionGroupCounts.approval }}）
+              </t-button>
+              <t-button
+                v-if="showReviewGroupQuickChip"
+                size="small"
+                :variant="filters.actionGroup === 'review' ? 'base' : 'outline'"
+                :theme="filters.actionGroup === 'review' ? 'primary' : 'default'"
+                @click="applyApprovalActionPreset('review')"
+              >
+                待复核/归档（{{ pendingActionGroupCounts.review }}）
+              </t-button>
+            </t-space>
+          </template>
           <template #primary>
             <div
               v-if="!compactRecords"
@@ -187,41 +230,6 @@
                 aria-label="按经办人、采购人或报销人筛选"
               />
             </div>
-            <t-space
-              v-if="compactRecords && showAnyQuickChips"
-              size="small"
-              class="approval-quick-chips"
-              role="group"
-              aria-label="审批快捷筛选"
-            >
-              <t-button
-                v-if="showOverdueQuickChip"
-                size="small"
-                :variant="filters.overdueOnly ? 'base' : 'outline'"
-                :theme="filters.overdueOnly ? 'danger' : 'default'"
-                @click="toggleOverduePreset"
-              >
-                只看逾期
-              </t-button>
-              <t-button
-                v-if="showApprovalGroupQuickChip"
-                size="small"
-                :variant="filters.actionGroup === 'approval' ? 'base' : 'outline'"
-                :theme="filters.actionGroup === 'approval' ? 'primary' : 'default'"
-                @click="applyApprovalActionPreset('approval')"
-              >
-                待审批（{{ pendingActionGroupCounts.approval }}）
-              </t-button>
-              <t-button
-                v-if="showReviewGroupQuickChip"
-                size="small"
-                :variant="filters.actionGroup === 'review' ? 'base' : 'outline'"
-                :theme="filters.actionGroup === 'review' ? 'primary' : 'default'"
-                @click="applyApprovalActionPreset('review')"
-              >
-                待复核/归档（{{ pendingActionGroupCounts.review }}）
-              </t-button>
-            </t-space>
           </template>
         </JgFilterBar>
       </template>
@@ -513,23 +521,22 @@
             >
               <JgMobileRecordCard
                 :title="row.summary"
+                :code="row.businessCode && row.businessCode !== '—' ? row.businessCode : undefined"
                 :subtitle="mobileApprovalSubtitle(row)"
-                :code="row.businessCode"
                 :status-label="row.statusLabel"
                 :status-tone="row.statusTheme"
                 status-variant="dot"
                 :risk="row.overdue || row.isRejected"
                 :amount="row.amountText && row.amountText !== '—' ? row.amountText : undefined"
-                :amount-label="row.amountText && row.amountText !== '—' ? '涉及金额' : ''"
-                :facts="mobileApprovalFacts(row)"
+                :parties="mobileApprovalParties(row)"
+                :facts="mobileApprovalInlineFacts(row)"
+                facts-layout="inline"
+                :footer-meta="mobileApprovalFooterMeta(row)"
               >
-                <template #tags>
-                  <JgStatusTag
-                    v-if="activeView === 'pendingApproval' && filters.actionGroup === 'all' && row.actionGroup === 'review'"
-                    variant="dot"
-                    label="待复核确认"
-                    tone="warning"
-                  />
+                <template
+                  v-if="row.overdue || (activeView === 'pendingApproval' && filters.actionGroup === 'all' && row.actionGroup === 'review')"
+                  #tags
+                >
                   <JgStatusTag
                     v-if="row.overdue"
                     variant="dot"
@@ -537,14 +544,16 @@
                     tone="danger"
                   />
                   <JgStatusTag
-                    v-if="activeView === 'pendingApproval' && row.latestInAppReminder"
+                    v-else-if="activeView === 'pendingApproval' && filters.actionGroup === 'all' && row.actionGroup === 'review'"
                     variant="dot"
-                    label="已催办"
+                    label="待复核确认"
                     tone="warning"
-                    :aria-label="inAppReminderSummaryText(row.latestInAppReminder)"
                   />
                 </template>
-                <template #extra>
+                <template
+                  v-if="(row.isRejected && row.nextAction) || (activeView === 'pendingApproval' && row.latestInAppReminder)"
+                  #extra
+                >
                   <div
                     v-if="row.isRejected && row.nextAction"
                     class="approval-mobile-rejected"
@@ -559,22 +568,31 @@
                   >
                     {{ inAppReminderSummaryText(row.latestInAppReminder) }}
                   </div>
-                  <div class="approval-mobile-handler">
-                    <span class="approval-mobile-handler__label">当前待办人</span>
-                    <JgPendingHandlerCell
-                      :names="row.currentHandlerNames"
-                      :mode="row.currentHandlerMode"
-                      :subtitle="row.currentHandlerSubtitle"
-                      :fallback="row.currentNode"
-                      :current-user-name="currentUserNameForRow(row)"
-                    />
-                    <span
-                      v-if="shouldShowParallelCompletionText(row)"
-                      class="approval-cell-sub"
-                    > · {{ row.parallelCompletionText }}</span>
-                  </div>
                 </template>
                 <template #actions>
+                  <t-dropdown
+                    v-if="row.targetPath && canWithdrawRow(row)"
+                    :options="[{ content: '查看进度', value: 'progress' }, { content: '撤回审批', value: 'withdraw' }]"
+                    trigger="click"
+                    @click="handleMobileCardSecondaryAction(row, $event)"
+                  >
+                    <t-button
+                      variant="text"
+                      theme="default"
+                      size="small"
+                    >
+                      更多
+                    </t-button>
+                  </t-dropdown>
+                  <t-button
+                    v-else-if="row.targetPath"
+                    variant="text"
+                    theme="default"
+                    size="small"
+                    @click="openProgressDialog(row)"
+                  >
+                    进度
+                  </t-button>
                   <JgBusinessRecordLink
                     v-if="row.targetPath"
                     :to="resolveRowTarget(row)"
@@ -585,21 +603,13 @@
                     label="查看原单"
                   />
                   <t-button
+                    v-else
                     variant="outline"
-                    theme="default"
+                    theme="primary"
                     size="small"
                     @click="openProgressDialog(row)"
                   >
                     查看进度
-                  </t-button>
-                  <t-button
-                    v-if="canWithdrawRow(row)"
-                    variant="outline"
-                    theme="default"
-                    size="small"
-                    @click="openWithdrawDialog(row)"
-                  >
-                    撤回审批
                   </t-button>
                 </template>
               </JgMobileRecordCard>
@@ -786,7 +796,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { hasNavigationEntryAccess } from "@jiangkong/shared-domain";
-import type { TableSort } from "tdesign-vue-next";
+import type { DropdownOption, TableSort } from "tdesign-vue-next";
 import { resolveRolePersona } from "../../routes/navigation-menu";
 import { formatUnknownApiError } from "../../api/error-message";
 import {
@@ -816,7 +826,10 @@ import JgFilterBar, { type JgFilterChip } from "../../components/JgFilterBar.vue
 import JgLedgerCard from "../../components/JgLedgerCard.vue";
 import type { JgLedgerCardTab } from "../../components/jg-ledger-card.config";
 import JgLedgerTable from "../../components/JgLedgerTable.vue";
-import JgMobileRecordCard, { type JgMobileRecordFact } from "../../components/JgMobileRecordCard.vue";
+import JgMobileRecordCard, {
+  type JgMobileRecordFact,
+  type JgMobileRecordParties
+} from "../../components/JgMobileRecordCard.vue";
 import JgPartyPair from "../../components/JgPartyPair.vue";
 import JgPendingHandlerCell from "../../components/JgPendingHandlerCell.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
@@ -1505,50 +1518,56 @@ function shouldShowScopeInMeta(row: ApprovalCenterRow): boolean {
 }
 
 function mobileApprovalSubtitle(row: ApprovalCenterRow): string {
-  return [row.businessTypeLabel, ...rowVisibleSummaryTags(row)]
+  return [
+    row.scopeDisplayText && row.scopeDisplayText !== "—" ? row.scopeDisplayText : "",
+    row.businessTypeLabel
+  ]
     .filter(Boolean)
     .join(" · ");
 }
 
-function mobileApprovalFacts(row: ApprovalCenterRow): JgMobileRecordFact[] {
+function mobileApprovalParties(row: ApprovalCenterRow): JgMobileRecordParties | null {
   const hasAnyParty =
     (Boolean(row.payerName) && row.payerName !== "—") ||
     (Boolean(row.payeeName) && row.payeeName !== "—");
-  const partyFacts: JgMobileRecordFact[] = hasAnyParty
-    ? [
-        { key: "payerName", label: row.payerLabel, value: row.payerName, fullWidth: true },
-        { key: "payeeName", label: row.payeeLabel, value: row.payeeName, fullWidth: true }
-      ]
-    : [];
-  const peopleFacts: JgMobileRecordFact[] = [
-    { key: "handlerName", label: "经办人", value: row.peoplePrimaryText }
-  ];
-  if (row.purchaserName && row.purchaserName !== row.handlerName) {
-    peopleFacts.push({ key: "purchaserName", label: "采购人", value: row.purchaserName });
+  if (!hasAnyParty) return null;
+  return {
+    payerName: row.payerName,
+    payeeName: row.payeeName,
+    payerLabel: row.payerLabel,
+    payeeLabel: row.payeeLabel
+  };
+}
+
+function mobileApprovalInlineFacts(row: ApprovalCenterRow): JgMobileRecordFact[] {
+  const facts: JgMobileRecordFact[] = [];
+  const handlerNames = (row.currentHandlerNames ?? []).map((n) => n.trim()).filter(Boolean);
+  const handlerSummary = handlerNames.length > 0 ? handlerNames.join("、") : row.currentNode;
+  if (activeView.value !== "pendingApproval" && handlerSummary && handlerSummary !== "—") {
+    facts.push({ key: "handler", label: "当前待办", value: handlerSummary });
   }
-  if (
-    row.applicantName &&
-    row.applicantName !== "—" &&
-    row.applicantName !== row.handlerName &&
-    row.applicantName !== row.purchaserName
-  ) {
-    peopleFacts.push({
-      key: "applicantName",
-      label: row.applicantRoleLabel,
-      value: row.applicantName
-    });
+  if (shouldShowParallelCompletionText(row) && row.parallelCompletionText) {
+    facts.push({ key: "parallel", label: "", value: row.parallelCompletionText });
   }
+  return facts;
+}
+
+function mobileApprovalFooterMeta(row: ApprovalCenterRow): string {
   return [
-    ...partyFacts,
-    ...peopleFacts,
-    {
-      key: "projectName",
-      label: row.projectName !== "—" ? "所属项目" : "业务归属",
-      value: row.scopeDisplayText,
-      fullWidth: true
-    },
-    { key: "submittedAt", label: "提交时间", value: row.submittedAtText, mono: true, fullWidth: true }
-  ];
+    row.peoplePrimaryText && row.peoplePrimaryText !== "—" ? row.peoplePrimaryText : "",
+    row.submittedAtText && row.submittedAtText !== "—" ? row.submittedAtText : ""
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+function handleMobileCardSecondaryAction(row: ApprovalCenterRow, option: DropdownOption) {
+  const action = String(option.value ?? "");
+  if (action === "progress") {
+    openProgressDialog(row);
+  } else if (action === "withdraw") {
+    openWithdrawDialog(row);
+  }
 }
 
 const activeFilterChips = computed<JgFilterChip[]>(() => {

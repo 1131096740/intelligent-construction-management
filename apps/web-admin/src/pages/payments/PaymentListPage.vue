@@ -63,6 +63,10 @@
           v-model:expanded="showFilters"
           filter-mode="server"
           embedded
+          mobile-drawer
+          mobile-drawer-title="筛选付款记录"
+          :mobile-result-count="lifecycleMeta.total"
+          :mobile-active-filter-count="mobileActivePaymentFilterCount"
           keyword-placeholder="搜索编号 / 合同 / 付款方 / 收款方 / 事由 / 经办人"
           keyword-aria-label="搜索付款编号、合同、付款方、收款方、事由或经办人"
           :active-filter-count="activeAdvancedFilterCount"
@@ -75,6 +79,21 @@
           @reset="resetPaymentFilters"
           @remove-chip="removeFilterChip"
         >
+          <template
+            v-if="activeView === 'formal_ledger'"
+            #mobile-quick
+          >
+            <t-button
+              v-for="statusLabel in MOBILE_PAYMENT_QUICK_STATUSES"
+              :key="statusLabel"
+              size="small"
+              :variant="paymentFilters.status === statusLabel ? 'base' : 'outline'"
+              :theme="paymentFilters.status === statusLabel ? 'primary' : 'default'"
+              @click="togglePaymentQuickStatus(statusLabel)"
+            >
+              {{ statusLabel }}
+            </t-button>
+          </template>
           <template #primary>
             <div class="payment-filter-select payment-filter-select--project">
               <t-select
@@ -431,16 +450,24 @@
           <JgMobileRecordCard
             v-for="row in filteredPaymentLedgerRows"
             :key="row.id"
-            :title="row.counterparty || row.paymentNo"
-            :code="row.counterparty ? row.paymentNo : undefined"
+            :title="paymentMatterTitle(row)"
+            :code="row.paymentNo || undefined"
             :subtitle="mobilePaymentSubtitle(row)"
             :status-label="sanitizeLedgerDisplayText(row.paymentStatus, '—')"
             :status-tone="statusTagTheme(row.paymentTone)"
             status-variant="dot"
-            :facts="mobilePaymentFacts(row)"
+            :amount="row.requestedAmount"
+            :secondary-amounts="mobilePaymentSecondaryAmounts(row)"
+            :parties="mobilePaymentParties(row)"
+            :facts="mobilePaymentInlineFacts(row)"
+            facts-layout="inline"
+            :footer-meta="mobilePaymentFooterMeta(row)"
             :aria-label="row.paymentNo"
           >
-            <template #tags>
+            <template
+              v-if="secondaryApprovalStatusText(row) || row.sourceLabel"
+              #tags
+            >
               <JgStatusTag
                 v-if="secondaryApprovalStatusText(row)"
                 variant="dot"
@@ -449,33 +476,11 @@
                 size="small"
               />
               <span
-                v-if="row.sourceLabel"
+                v-else-if="row.sourceLabel"
                 class="payment-source-eyebrow"
               >
                 {{ row.sourceLabel }}
               </span>
-            </template>
-            <template #amount>
-              <div class="payment-mobile-amounts">
-                <div>
-                  <span class="payment-mobile-amounts__label">申请金额</span>
-                  <strong class="payment-mobile-amounts__value">
-                    <JgAmount
-                      :value="normalizeMobileCardAmount(row.requestedAmount)"
-                      align="left"
-                    />
-                  </strong>
-                </div>
-                <div>
-                  <span class="payment-mobile-amounts__label">已实付金额</span>
-                  <strong class="payment-mobile-amounts__value">
-                    <JgAmount
-                      :cents="row.paidAmountCents"
-                      align="left"
-                    />
-                  </strong>
-                </div>
-              </div>
             </template>
             <template
               v-if="row.paymentPlanId || row.plannedFundAccountLabel"
@@ -628,7 +633,9 @@ import BusinessFeedback from "../../components/BusinessFeedback.vue";
 import JgAmount from "../../components/JgAmount.vue";
 import JgMobileRecordCard, {
   normalizeMobileCardAmount,
-  type JgMobileRecordFact
+  type JgMobileRecordFact,
+  type JgMobileRecordParties,
+  type JgMobileRecordSecondaryAmount
 } from "../../components/JgMobileRecordCard.vue";
 import JgPageHeader from "../../components/JgPageHeader.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
@@ -888,6 +895,17 @@ const paymentTabs = computed<JgLedgerCardTab[]>(() => [
 const activeAdvancedFilterCount = computed(() =>
   [paymentFilters.dateFrom, paymentFilters.dateTo].filter((value) => Boolean(value.trim())).length
 );
+const mobileActivePaymentFilterCount = computed(() =>
+  [paymentFilters.projectId, paymentFilters.status, paymentFilters.dateFrom, paymentFilters.dateTo]
+    .filter((value) => Boolean(value.trim()))
+    .length
+);
+const MOBILE_PAYMENT_QUICK_STATUSES = ["审批中", "已批待付", "部分付款", "已付款"] as const;
+
+function togglePaymentQuickStatus(statusLabel: string) {
+  paymentFilters.status = paymentFilters.status === statusLabel ? "" : statusLabel;
+  applyPaymentFilters();
+}
 const hasActiveFilters = computed(() =>
   Boolean(
     paymentFilters.keyword.trim() ||
@@ -1061,9 +1079,37 @@ function paymentNatureSummaryText(row: PaymentLedgerRow & PaymentLifecycleLedger
 
 function mobilePaymentSubtitle(row: PaymentLedgerRow & PaymentLifecycleLedgerRow): string {
   return [
-    paymentNatureSummaryText(row),
     row.project,
-    row.contractName && row.contractName !== "—" ? row.contractName : ""
+    paymentNatureSummaryText(row)
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+function mobilePaymentParties(row: PaymentLedgerRow & PaymentLifecycleLedgerRow): JgMobileRecordParties {
+  return {
+    payerName: row.signingParty || "待确定",
+    payeeName: row.counterparty || "—",
+    payerLabel: "付款方",
+    payeeLabel: "收款方"
+  };
+}
+
+function mobilePaymentSecondaryAmounts(
+  row: PaymentLedgerRow & PaymentLifecycleLedgerRow
+): JgMobileRecordSecondaryAmount[] {
+  return [
+    {
+      label: "已实付",
+      value: formatCentsDisplay(row.paidAmountCents)
+    }
+  ];
+}
+
+function mobilePaymentFooterMeta(row: PaymentLedgerRow & PaymentLifecycleLedgerRow): string {
+  return [
+    row.initiatorName || "—",
+    row.createdAt ? formatPaymentDateTime(row.createdAt) : ""
   ]
     .filter(Boolean)
     .join(" · ");
@@ -1093,18 +1139,11 @@ function formatMobilePendingHandler(row: PaymentLedgerRow & PaymentLifecycleLedg
   return sanitizeLedgerDisplayText(row.currentNode, "—");
 }
 
-function mobilePaymentFacts(row: PaymentLedgerRow & PaymentLifecycleLedgerRow): JgMobileRecordFact[] {
-  const facts: JgMobileRecordFact[] = [
-    { key: "signingParty", label: "付款方（付款单位）", value: row.signingParty || "待确定", fullWidth: true },
-    { key: "counterparty", label: "收款方（收款单位）", value: row.counterparty || "—", fullWidth: true },
-    { key: "initiatorName", label: "经办人", value: row.initiatorName || "—" },
-    { key: "pendingOwner", label: "当前待办人", value: formatMobilePendingHandler(row) },
-    { key: "createdAt", label: "提交时间", value: row.createdAt ? formatPaymentDateTime(row.createdAt) : "—", mono: true }
+function mobilePaymentInlineFacts(row: PaymentLedgerRow & PaymentLifecycleLedgerRow): JgMobileRecordFact[] {
+  if (!hasPaymentPendingHandler(row)) return [];
+  return [
+    { key: "pendingOwner", label: "当前待办", value: formatMobilePendingHandler(row) }
   ];
-  if (row.paymentMatter && row.paymentMatter !== "—") {
-    facts.push({ key: "paymentMatter", label: "付款事由", value: row.paymentMatter, fullWidth: true });
-  }
-  return facts;
 }
 
 function isIntraDomainPaymentPath(detailPath?: string): boolean {

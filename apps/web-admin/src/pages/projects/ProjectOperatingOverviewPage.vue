@@ -24,7 +24,7 @@
       </template>
       <template #actions>
         <t-button
-          v-if="canManageProjects"
+          v-if="canManageProjects && (!isCompact || !selectedProjectId)"
           variant="outline"
           theme="default"
           size="medium"
@@ -33,7 +33,7 @@
           新建项目
         </t-button>
         <JgBusinessRecordLink
-          v-if="selectedProjectId && canOpenPaymentPlans"
+          v-if="!isCompact && selectedProjectId && canOpenPaymentPlans"
           :to="paymentPlanEntryLocation"
           appearance="button-outline"
           theme="default"
@@ -1175,6 +1175,7 @@ import {
   type ProjectCloseProfitWorkbenchReadModel
 } from "../../api/project-close-profit.api";
 import { useAuthStore } from "../../auth/auth.store";
+import { useCompactViewport } from "../../composables/useCompactViewport";
 import DurableFilePicker from "../../components/DurableFilePicker.vue";
 import { PRIVATE_FILE_UPLOAD_MAX_BYTES } from "../../components/file-upload-policy.config";
 import JgAccountingTable, {
@@ -1482,6 +1483,7 @@ const metricsOverview = computed(() => {
   };
 });
 
+const isCompact = useCompactViewport();
 const summaryItems = computed(() => buildSummaryItems(metricsOverview.value));
 const cockpitHeroKpis = computed(() => {
   const rawKpis = buildCockpitHeroKpis(metricsOverview.value);
@@ -1509,7 +1511,7 @@ const cockpitHeroKpis = computed(() => {
       hint: "钻取付款台账"
     }
   ];
-  return rawKpis.map((kpi, idx) => {
+  const mapped = rawKpis.map((kpi, idx) => {
     const target = targets[idx] ?? {
       to: { path: route.path, query: projectQuery },
       hint: "查看详情"
@@ -1521,6 +1523,28 @@ const cockpitHeroKpis = computed(() => {
       hint: kpi.warningHint ?? target.hint
     };
   });
+  if (isCompact.value && mapped.length === 4) {
+    const cashCeiling = mapped[0];
+    const profitCeiling = mapped[2];
+    const cashVal = cashCeiling?.value?.trim() ?? "";
+    const profitVal = profitCeiling?.value?.trim() ?? "";
+    const hasIdenticalCeiling =
+      Boolean(cashVal) &&
+      cashVal !== "—" &&
+      cashVal !== "暂无数据" &&
+      cashVal === profitVal;
+    if (hasIdenticalCeiling && cashCeiling) {
+      return [
+        {
+          ...cashCeiling,
+          label: "最多可分（现金/利润同额）"
+        },
+        mapped[1]!,
+        mapped[3]!
+      ];
+    }
+  }
+  return mapped;
 });
 const cashWaterfall = computed(() => buildCashWaterfall(metricsOverview.value));
 const cashWaterfallSegments = computed<JgStatusBarSegment[]>(() => [
@@ -2155,6 +2179,15 @@ const paymentPlanEntryLocation = computed(() => ({
 
 const headerMoreActionOptions = computed<DropdownOption[]>(() => {
   const options: DropdownOption[] = [];
+  if (isCompact.value && selectedProjectId.value && canOpenPaymentPlans.value) {
+    options.push({
+      content: canCreatePaymentPlan.value ? "发起资金计划" : "项目资金计划",
+      value: "payment-plan"
+    });
+  }
+  if (isCompact.value && canManageProjects.value && selectedProjectId.value) {
+    options.push({ content: "新建项目", value: "project-create" });
+  }
   if (canManageProjects.value && selectedProjectId.value) {
     options.push({ content: "项目改名", value: "project-rename" });
   }
@@ -2190,6 +2223,12 @@ function openProjectCreateDialog() {
 
 function handleHeaderMoreAction(option: DropdownOption) {
   switch (option.value) {
+    case "payment-plan":
+      void router.push(paymentPlanEntryLocation.value);
+      break;
+    case "project-create":
+      openProjectCreateDialog();
+      break;
     case "project-rename":
       projectRenameDialogVisible.value = true;
       break;

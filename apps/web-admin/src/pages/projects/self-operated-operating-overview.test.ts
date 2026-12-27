@@ -1,5 +1,6 @@
 import { effectScope, nextTick, reactive } from "vue";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { resetCompactViewportCacheForTests } from "../../composables/useCompactViewport";
 import ProjectOperatingOverviewPage from "./ProjectOperatingOverviewPage.vue";
 
 const runtime = vi.hoisted(() => ({
@@ -751,6 +752,65 @@ describe("ProjectOperatingOverviewPage self-operated general contractor flow", (
       expect(cashRows.find((row) => row.label === "已实付（全周期累计）")?.helpTerm).toBe("实付净额");
     } finally {
       run.scope.stop();
+    }
+  });
+
+  it("merges identical cash/profit ceiling KPIs into 3 items and folds secondary header actions on compact mobile viewports while preserving desktop 4 items", async () => {
+    resetCompactViewportCacheForTests();
+    vi.stubGlobal("window", {
+      matchMedia: () => ({
+        matches: true,
+        media: "(max-width: 767px)",
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn()
+      }),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn()
+    });
+    runtime.authUser.roleKeys = ["general_manager"];
+    runtime.authUser.globalRoleKeys = ["general_manager"];
+
+    const jgxm001 = makeOverview("external_construction_enterprise");
+    jgxm001.operatingProjection.integrity = {
+      statusLabel: "已确认收支及资金金额完整",
+      moneyComplete: true,
+      notices: []
+    };
+    jgxm001.cash.availableFundsCents = "2324305100";
+    jgxm001.operatingProjection.distribution.currentDistributableProfitCents = "2324305100";
+
+    runtime.route.query.projectId = "proj-ext";
+    runtime.fetchProjectOperatingOverview.mockResolvedValueOnce(jgxm001);
+
+    const run = setupOverviewPage();
+    try {
+      await (run.state.loadProjects as () => Promise<void>)();
+      await nextTick();
+
+      const kpis = (
+        run.state.cockpitHeroKpis as {
+          value: Array<{ label: string; value: string; isHero?: boolean }>;
+        }
+      ).value;
+      expect(kpis).toHaveLength(3);
+      expect(kpis[0]).toMatchObject({
+        label: "最多可分（现金/利润同额）",
+        value: "¥23,243,051.00",
+        isHero: true
+      });
+      expect(kpis[1]?.label).toBe("当前经营毛利");
+      expect(kpis[2]?.label).toBe("下游应付余额");
+
+      const moreOptions = (
+        run.state.headerMoreActionOptions as {
+          value: Array<{ content: string; value: string }>;
+        }
+      ).value;
+      expect(moreOptions.some((opt) => opt.value === "project-create")).toBe(true);
+    } finally {
+      run.scope.stop();
+      resetCompactViewportCacheForTests();
+      vi.unstubAllGlobals();
     }
   });
 });

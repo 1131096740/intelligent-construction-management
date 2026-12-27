@@ -204,7 +204,51 @@ describe("fund flow source routing", () => {
       handleKeywordSearch: () => void;
       handleSortChange: (ctx?: { sortBy?: string; descending?: boolean } | null) => void;
       tablePrefs: { sort: Ref<{ key: string; direction: string } | null>; onSortChange: (v: unknown) => void };
+      mobileFundFlowTitle: (row: FundFlowRow & { descriptionText: string }) => string;
+      mobileFundFlowParties: (row: FundFlowRow) => {
+        payerName?: string | null;
+        payeeName?: string | null;
+        payerLabel?: string;
+        payeeLabel?: string;
+      };
     };
+
+    expect(
+      vm.mobileFundFlowTitle({
+        ...makeRow({ description: "主体钢筋第2期进度款" }),
+        descriptionText: "主体钢筋第2期进度款"
+      })
+    ).toBe("主体钢筋第2期进度款");
+    expect(
+      vm.mobileFundFlowParties(
+        makeRow({
+          direction: "out",
+          directionLabel: "流出",
+          holderName: "云南建工总公司",
+          counterpartyName: "昆明钢材供应链有限公司"
+        })
+      )
+    ).toEqual({
+      payerName: "云南建工总公司",
+      payeeName: "昆明钢材供应链有限公司",
+      payerLabel: "付款方",
+      payeeLabel: "收款方"
+    });
+    expect(
+      vm.mobileFundFlowParties(
+        makeRow({
+          direction: "in",
+          directionLabel: "流入",
+          holderName: "云南建工总公司",
+          counterpartyName: "西山区建设投资业主"
+        })
+      )
+    ).toEqual({
+      payerName: "西山区建设投资业主",
+      payeeName: "云南建工总公司",
+      payerLabel: "付款方",
+      payeeLabel: "收款方"
+    });
 
     expect(
       vm.sourceLocation(

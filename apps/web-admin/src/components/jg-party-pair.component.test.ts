@@ -1,8 +1,67 @@
 import { readFileSync } from "node:fs";
-import { createSSRApp, h } from "vue";
+import * as Vue from "vue";
+import { createRenderer, createSSRApp, defineComponent, h, type Component } from "vue";
+import { compileScript, parse } from "vue/compiler-sfc";
 import { renderToString } from "vue/server-renderer";
-import { describe, expect, it } from "vitest";
+import ts from "typescript";
+import { describe, expect, it, vi } from "vitest";
 import JgPartyPair, { normalizePartyDisplayValue } from "./JgPartyPair.vue";
+
+type StubNode = {
+  tag: string;
+  text: string;
+  props: Record<string, unknown>;
+  children: StubNode[];
+  parent: StubNode | null;
+};
+
+const mk = (tag: string, text = ""): StubNode => ({
+  tag,
+  text,
+  props: {},
+  children: [],
+  parent: null
+});
+
+const clientRenderer = createRenderer<StubNode, StubNode>({
+  createElement: mk,
+  createText: (text) => mk("text", text),
+  createComment: (text) => mk("comment", text),
+  insert(el, parent) {
+    el.parent = parent;
+    parent.children.push(el);
+  },
+  remove(el) {
+    if (el.parent) el.parent.children = el.parent.children.filter((item) => item !== el);
+  },
+  setText(el, text) { el.text = text; },
+  setElementText(el, text) { el.text = text; },
+  parentNode: (el) => el.parent,
+  nextSibling: () => null,
+  patchProp(el, key, _prev, next) { el.props[key] = next; }
+});
+
+function walkNodes(node: StubNode): StubNode[] {
+  return [node, ...node.children.flatMap(walkNodes)];
+}
+
+function compilePartyPairClient(): Component {
+  const source = readFileSync(new URL("./JgPartyPair.vue", import.meta.url), "utf8");
+  const { descriptor } = parse(source, { filename: "JgPartyPair.vue" });
+  const script = compileScript(descriptor, {
+    id: "jg_party_pair_test",
+    inlineTemplate: true
+  });
+  const compiled = ts.transpileModule(script.content, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS }
+  }).outputText;
+  const exports: Record<string, unknown> = {};
+  new Function("require", "exports", compiled)((name: string) => {
+    if (name === "vue") return Vue;
+    throw new Error(`Unexpected JgPartyPair dep: ${name}`);
+  }, exports);
+  return exports.default as Component;
+}
 
 async function renderPair(props: Record<string, unknown>) {
   const app = createSSRApp({
@@ -107,5 +166,65 @@ describe("JgPartyPair", () => {
     expect(style).toContain("overflow-wrap: anywhere;");
     expect(style).toContain("color: var(--jg-color-text-tertiary);");
     expect(style).toContain("font-size: var(--jg-font-size-meta);");
+  });
+
+  it("supports layout='compact' with single-line ellipsis, accessible title, fixed-width aligned labels, and click/keyboard expand toggle", async () => {
+    const html = await renderPair({
+      payerName: "云南建工集团有限公司第一建筑工程分公司",
+      payeeName: "云南昆钢建材供应链股份有限公司昆明高新区分公司",
+      payerLabel: "甲方",
+      payeeLabel: "乙方",
+      layout: "compact"
+    });
+    expect(html).toContain("jg-party-pair--compact");
+    expect(html).toContain('data-layout="compact"');
+    expect(html).toContain('data-expanded="false"');
+    expect(html).toContain('role="button"');
+    expect(html).toContain('tabindex="0"');
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).toContain(
+      'title="甲方：云南建工集团有限公司第一建筑工程分公司 / 乙方：云南昆钢建材供应链股份有限公司昆明高新区分公司"'
+    );
+
+    const JgPartyPairClient = compilePartyPairClient();
+    const root = mk("root");
+    const app = clientRenderer.createApp(
+      defineComponent({
+        render: () =>
+          h(JgPartyPairClient, {
+            payerName: "云南建工集团有限公司第一建筑工程分公司",
+            payeeName: "云南昆钢建材供应链股份有限公司昆明高新区分公司",
+            layout: "compact"
+          })
+      })
+    );
+    app.mount(root);
+    const pairNode = walkNodes(root).find((n) => n.props["data-testid"] === "jg-party-pair");
+    expect(pairNode).toBeDefined();
+    expect(pairNode!.props["data-expanded"]).toBe("false");
+
+    const stopPropagation = vi.fn();
+    (pairNode!.props.onClick as (e: { stopPropagation: () => void }) => void)({ stopPropagation });
+    await Vue.nextTick();
+    expect(stopPropagation).toHaveBeenCalledTimes(1);
+    expect(pairNode!.props["data-expanded"]).toBe("true");
+    expect(pairNode!.props["aria-expanded"]).toBe("true");
+
+    const preventDefault = vi.fn();
+    (pairNode!.props.onKeydown as (e: { key: string; preventDefault: () => void; stopPropagation: () => void }) => void)({
+      key: "Enter",
+      preventDefault,
+      stopPropagation
+    });
+    await Vue.nextTick();
+    expect(pairNode!.props["data-expanded"]).toBe("false");
+    app.unmount();
+
+    const source = readFileSync(new URL("./JgPartyPair.vue", import.meta.url), "utf8");
+    const style = source.match(/<style[^>]*>([\s\S]*?)<\/style>/i)?.[1] ?? "";
+    expect(style).toContain(".jg-party-pair--compact");
+    expect(style).toContain("text-overflow: ellipsis;");
+    expect(style).toContain("white-space: nowrap;");
+    expect(style).not.toMatch(/box-shadow\s*:/i);
   });
 });

@@ -16,85 +16,78 @@
       />
       <div
         class="classification-hub__subtotals"
+        role="group"
         aria-label="分口径独立小计（对上与业主主合同不并入下游总额）"
       >
-        <t-card
-          :bordered="true"
+        <t-button
+          variant="outline"
           class="subtotal-card"
           :class="{ 'is-active': selectedCategory === 'inside' }"
-          role="button"
-          tabindex="0"
+          :aria-pressed="selectedCategory === 'inside'"
+          data-subtotal-category="inside"
           @click="emit('update:selectedCategory', 'inside')"
-          @keydown.enter.prevent="emit('update:selectedCategory', 'inside')"
-          @keydown.space.prevent="emit('update:selectedCategory', 'inside')"
         >
-          <div class="subtotal-card__body">
+          <span class="subtotal-card__body">
             <span class="subtotal-card__title">表内合同（我方与下游）</span>
             <strong class="subtotal-card__value">{{ insideCount }} 份</strong>
             <span class="subtotal-card__meta">
               {{ insideKnownAmountText ? `已生效固定额 ${insideKnownAmountText}` : "以正式台账为准" }}
             </span>
-          </div>
-        </t-card>
+          </span>
+        </t-button>
 
-        <t-card
+        <t-button
           v-if="!isSelectedProjectSelfOperated"
-          :bordered="true"
+          variant="outline"
           class="subtotal-card"
           :class="{ 'is-active': selectedCategory === 'outside' }"
-          role="button"
-          tabindex="0"
+          :aria-pressed="selectedCategory === 'outside'"
+          data-subtotal-category="outside"
           @click="emit('update:selectedCategory', 'outside')"
-          @keydown.enter.prevent="emit('update:selectedCategory', 'outside')"
-          @keydown.space.prevent="emit('update:selectedCategory', 'outside')"
         >
-          <div class="subtotal-card__body">
+          <span class="subtotal-card__body">
             <span class="subtotal-card__title">表外合同（施工企业与下游）</span>
             <strong class="subtotal-card__value">{{ outsideRows.length }} 份</strong>
             <span class="subtotal-card__meta">
               {{ outsideKnownAmountText }} · 审批/归档中 {{ outsidePendingCount }} 份
             </span>
-          </div>
-        </t-card>
+          </span>
+        </t-button>
 
-        <t-card
+        <t-button
           v-if="!isSelectedProjectSelfOperated"
-          :bordered="true"
+          variant="outline"
           class="subtotal-card"
           :class="{ 'is-active': selectedCategory === 'upward' }"
-          role="button"
-          tabindex="0"
+          :aria-pressed="selectedCategory === 'upward'"
+          data-subtotal-category="upward"
           @click="emit('update:selectedCategory', 'upward')"
-          @keydown.enter.prevent="emit('update:selectedCategory', 'upward')"
-          @keydown.space.prevent="emit('update:selectedCategory', 'upward')"
         >
-          <div class="subtotal-card__body">
+          <span class="subtotal-card__body">
             <span class="subtotal-card__title">对上合同（施工企业与我方）</span>
             <strong class="subtotal-card__value">{{ upwardRows.length }} 份</strong>
             <span class="subtotal-card__meta">
               单独小计 {{ upwardKnownAmountText }}（不并入下游总额）
             </span>
-          </div>
-        </t-card>
+          </span>
+        </t-button>
 
-        <t-card
-          :bordered="true"
+        <t-button
+          variant="outline"
           class="subtotal-card"
           :class="{ 'is-active': selectedCategory === 'owner' }"
-          role="button"
-          tabindex="0"
+          :aria-pressed="selectedCategory === 'owner'"
+          data-subtotal-category="owner"
           @click="emit('update:selectedCategory', 'owner')"
-          @keydown.enter.prevent="emit('update:selectedCategory', 'owner')"
-          @keydown.space.prevent="emit('update:selectedCategory', 'owner')"
         >
-          <div class="subtotal-card__body">
+          <span class="subtotal-card__body">
             <span class="subtotal-card__title">业主主合同（业主与施工企业）</span>
             <strong class="subtotal-card__value">{{ ownerContracts.length }} 份</strong>
             <span class="subtotal-card__meta">
               有效总包额 {{ ownerEffectiveTotalText }}（下游超额预警基准）
             </span>
-          </div>
-        </t-card>
+          </span>
+        </t-button>
       </div>
 
       <BusinessFeedback
@@ -229,6 +222,10 @@
         v-model:expanded="showMoreHubFilters"
         filter-mode="client-all"
         embedded
+        mobile-drawer
+        mobile-drawer-title="筛选分类合同"
+        :mobile-result-count="activeHubResultCount"
+        :mobile-active-filter-count="mobileHubActiveFilterCount"
         keyword-placeholder="搜索合同编号、名称、项目或甲乙方"
         keyword-aria-label="搜索分类合同编号、名称、项目或甲乙方"
         :active-filter-count="activeHubAdvancedCount"
@@ -909,6 +906,19 @@ const hubStatusOptions = computed(() => {
 const activeHubAdvancedCount = computed(() =>
   (props.selectedCategory === "outside" || props.selectedCategory === "upward") && hubFilters.sourceKey ? 1 : 0
 );
+const mobileHubActiveFilterCount = computed(() =>
+  [
+    hubFilters.projectName,
+    hubFilters.statusLabel,
+    activeHubAdvancedCount.value > 0 ? hubFilters.sourceKey : ""
+  ].filter(Boolean).length
+);
+const activeHubResultCount = computed(() => {
+  if (props.selectedCategory === "outside") return sortedOutsideRows.value.length;
+  if (props.selectedCategory === "upward") return sortedUpwardRows.value.length;
+  if (props.selectedCategory === "owner") return sortedOwnerContracts.value.length;
+  return null;
+});
 const hasActiveHubFilters = computed(() =>
   Boolean(hubFilters.keyword.trim() || hubFilters.projectName || hubFilters.statusLabel || activeHubAdvancedCount.value > 0)
 );
@@ -1233,8 +1243,24 @@ defineExpose({ refresh: loadAll });
 }
 
 .subtotal-card {
-  cursor: pointer;
+  height: auto;
+  width: 100%;
+  min-width: 0;
+  justify-content: flex-start;
+  align-items: flex-start;
+  text-align: left;
+  white-space: normal;
+  padding: var(--jg-space-md);
+  border-radius: var(--jg-radius-panel);
+  border-color: var(--jg-color-border);
   background: var(--jg-color-bg-muted);
+  cursor: pointer;
+}
+
+.subtotal-card :deep(.t-button__text) {
+  display: block;
+  width: 100%;
+  min-width: 0;
 }
 
 .subtotal-card.is-active {
@@ -1245,11 +1271,15 @@ defineExpose({ refresh: loadAll });
 .subtotal-card__body {
   display: grid;
   gap: var(--jg-space-xs);
+  width: 100%;
+  min-width: 0;
+  text-align: left;
   color: var(--jg-color-text-primary);
 }
 
 .subtotal-card__title {
   font-size: var(--jg-font-size-meta);
+  font-weight: var(--jg-font-weight-regular);
   color: var(--jg-color-text-secondary);
 }
 
@@ -1261,6 +1291,7 @@ defineExpose({ refresh: loadAll });
 
 .subtotal-card__meta {
   font-size: var(--jg-font-size-meta);
+  font-weight: var(--jg-font-weight-regular);
   color: var(--jg-color-text-tertiary);
 }
 
@@ -1315,7 +1346,27 @@ defineExpose({ refresh: loadAll });
 
 @media (max-width: 767px) {
   .classification-hub__subtotals {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--jg-space-xs);
+  }
+
+  .subtotal-card {
+    min-height: 52px;
+    padding: var(--jg-space-sm) var(--jg-space-sm-plus);
+  }
+
+  .subtotal-card__title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .subtotal-card__value {
+    font-size: var(--jg-font-size-body);
+  }
+
+  .subtotal-card__meta {
+    display: none;
   }
 
   .classification-hub__filter-select,

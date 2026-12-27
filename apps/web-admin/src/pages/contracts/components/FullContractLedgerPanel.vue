@@ -12,18 +12,21 @@
 
     <div
       class="full-contract-ledger__subtotals"
+      role="group"
       aria-label="4 类合同独立分口径小计"
     >
-      <t-card
+      <t-button
         v-for="card in subtotalCards"
         :key="card.key"
-        :bordered="true"
+        variant="outline"
         class="subtotal-card"
         :class="{ 'is-active': filters.relationship === card.key }"
+        :aria-pressed="filters.relationship === card.key"
+        :data-subtotal-category="card.key"
         @click="toggleCategoryCard(card.key)"
       >
-        <div class="subtotal-card__body">
-          <div class="subtotal-card__head">
+        <span class="subtotal-card__body">
+          <span class="subtotal-card__head">
             <span class="subtotal-card__title">
               <span>{{ card.titleMain }}</span>
               <span
@@ -39,7 +42,7 @@
             >
               {{ card.shortLabel }}
             </t-tag>
-          </div>
+          </span>
           <strong class="subtotal-card__value">{{ card.count }} 份</strong>
           <span class="subtotal-card__meta">
             {{ card.amountPrefix }} {{ card.amountText }}
@@ -47,8 +50,8 @@
           <span class="subtotal-card__note">
             {{ card.unknownCount > 0 ? `另含 ${card.unknownCount} 份无固定总价（不计作 ¥0.00）` : card.boundaryNote }}
           </span>
-        </div>
-      </t-card>
+        </span>
+      </t-button>
     </div>
 
     <section
@@ -69,19 +72,23 @@
       </div>
 
       <JgFilterBar
+        v-model:keyword="filters.keyword"
+        v-model:expanded="showMoreFilters"
         title="全口径合同总台账筛选"
         filter-mode="server"
+        keyword-placeholder="搜索合同编号、名称、项目或甲乙方"
+        keyword-aria-label="搜索合同编号、名称、项目或甲乙方"
+        :active-filter-count="activeMobileFilterCount"
+        :has-active-filters="hasActiveFilters"
+        :show-search-button="!isCompact"
+        :loading="loading"
+        :mobile-drawer="true"
+        :mobile-result-count="displayedRows.length"
         embedded
+        @search="loadLedger"
+        @reset="resetFilters"
       >
         <template #actions>
-          <t-button
-            variant="outline"
-            size="small"
-            :aria-expanded="showMoreFilters"
-            @click="showMoreFilters = !showMoreFilters"
-          >
-            {{ showMoreFilters ? "收起筛选" : "更多筛选" }}
-          </t-button>
           <t-button
             v-if="canExportLedger"
             variant="outline"
@@ -92,34 +99,8 @@
           >
             导出当前筛选
           </t-button>
-          <t-button
-            variant="text"
-            size="small"
-            @click="resetFilters"
-          >
-            重置
-          </t-button>
-          <t-button
-            theme="primary"
-            variant="outline"
-            size="small"
-            :loading="loading"
-            @click="loadLedger"
-          >
-            查询
-          </t-button>
         </template>
 
-        <label class="filter-field filter-field--keyword">
-          <span class="sr-only">关键词</span>
-          <t-input
-            v-model="filters.keyword"
-            placeholder="搜索合同编号、名称、项目或甲乙方"
-            aria-label="搜索合同编号、名称、项目或甲乙方"
-            clearable
-            @enter="loadLedger"
-          />
-        </label>
         <label class="filter-field filter-field--select">
           <span class="sr-only">合同分类</span>
           <t-select
@@ -139,7 +120,7 @@
             @change="loadLedger"
           />
         </label>
-        <label :class="['filter-field', 'filter-field--select', { 'jg-desktop-record-list': !showMoreFilters }]">
+        <label class="filter-field filter-field--select">
           <span class="sr-only">所属项目</span>
           <t-select
             v-model="filters.projectId"
@@ -151,44 +132,37 @@
             @change="loadLedger"
           />
         </label>
-        <label
-          v-show="showMoreFilters"
-          class="filter-field"
-        >
-          <span>开始日期</span>
-          <t-date-picker
-            v-model="filters.dateFrom"
-            value-type="YYYY-MM-DD"
-            aria-label="筛选开始日期"
-            clearable
-            @change="loadLedger"
-          />
-        </label>
-        <label
-          v-show="showMoreFilters"
-          class="filter-field"
-        >
-          <span>结束日期</span>
-          <t-date-picker
-            v-model="filters.dateTo"
-            value-type="YYYY-MM-DD"
-            aria-label="筛选结束日期"
-            clearable
-            @change="loadLedger"
-          />
-        </label>
-        <label
-          v-show="showMoreFilters"
-          class="filter-field"
-        >
-          <span>排序</span>
-          <t-select
-            v-model="filters.sort"
-            :options="sortOptions"
-            aria-label="选择排序方式"
-            @change="onFilterSortChange"
-          />
-        </label>
+        <template #advanced>
+          <label class="filter-field">
+            <span>开始日期</span>
+            <t-date-picker
+              v-model="filters.dateFrom"
+              value-type="YYYY-MM-DD"
+              aria-label="筛选开始日期"
+              clearable
+              @change="loadLedger"
+            />
+          </label>
+          <label class="filter-field">
+            <span>结束日期</span>
+            <t-date-picker
+              v-model="filters.dateTo"
+              value-type="YYYY-MM-DD"
+              aria-label="筛选结束日期"
+              clearable
+              @change="loadLedger"
+            />
+          </label>
+          <label class="filter-field">
+            <span>排序</span>
+            <t-select
+              v-model="filters.sort"
+              :options="sortOptions"
+              aria-label="选择排序方式"
+              @change="onFilterSortChange"
+            />
+          </label>
+        </template>
       </JgFilterBar>
 
       <BusinessFeedback
@@ -292,13 +266,29 @@
           class="jg-mobile-record-list full-contract-mobile-list"
           :aria-busy="loading"
         >
-          <BusinessMobileCards
-            v-if="loading || displayedRows.length"
-            :items="mobileLedgerCards"
-            :loading="loading"
-          />
+          <div
+            v-if="displayedRows.length"
+            class="full-contract-mobile-cards"
+          >
+            <JgMobileRecordCard
+              v-for="row in displayedRows"
+              :key="row.id"
+              :title="row.name || row.reference || '已入账合同'"
+              :code="row.reference && row.reference !== '—' ? row.reference : undefined"
+              :subtitle="mobileRowSubtitle(row)"
+              :status-label="row.statusLabel || '已生效'"
+              status-tone="success"
+              status-variant="dot"
+              :amount="formatRowAmount(row)"
+              :parties="mobileRowParties(row)"
+              :footer-meta="mobileRowFooterMeta(row)"
+              :primary-action-label="rowOperationLabel(row)"
+              :primary-action-to="rowDetailTarget(row)"
+              primary-action-theme="primary"
+            />
+          </div>
           <JgResultState
-            v-else
+            v-else-if="!loading"
             empty-title="当前筛选条件下暂无已入账合同"
             empty-description="可切换合同分类、入账来源或清空关键词后重试；草稿与审批中合同请前往「合同工作台」查看。"
           />
@@ -334,7 +324,7 @@ import { useAuthStore } from "../../../auth/auth.store";
 import type { PersonalTableSort } from "../../../app/personal-table-preferences";
 import { useTablePreferences, type JgLedgerColumnDefinition } from "../../../app/use-table-preferences";
 import BusinessFeedback from "../../../components/BusinessFeedback.vue";
-import BusinessMobileCards, { type BusinessMobileCard } from "../../../components/BusinessMobileCards.vue";
+import JgMobileRecordCard, { type JgMobileRecordParties } from "../../../components/JgMobileRecordCard.vue";
 import JgResultState from "../../../components/JgResultState.vue";
 import JgBusinessHelp from "../../../components/JgBusinessHelp.vue";
 import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
@@ -529,29 +519,40 @@ const displayedRows = computed(() => {
   return rows.filter((row) => row.relationship === filters.relationship);
 });
 
-const mobileLedgerCards = computed<BusinessMobileCard[]>(() =>
-  displayedRows.value.map((row) => ({
-    id: row.id,
-    title: row.name || row.reference || "已入账合同",
-    code: row.reference || "—",
-    meta: [relationshipShortLabel(row.relationship), sourceModeLabel(row.sourceMode)]
-      .filter((item) => item && item !== "—")
-      .join(" · "),
-    status: row.statusLabel || "已生效",
-    tone: "success",
-    amount: formatRowAmount(row),
-    facts: [
-      { label: "所属项目", value: row.projectName || "—" },
-      { label: "甲方", value: row.signingParty || "—" },
-      { label: "乙方", value: resolveCounterpartyName(row) },
-      { label: "经办人", value: row.initiatorName || "—" },
-      { label: "创建时间", value: formatBeijingDateTime(row.createdAt) },
-      { label: "生效日期", value: formatBeijingDate(row.occurredAt) }
-    ],
-    nextAction: rowOperationLabel(row),
-    to: rowDetailTarget(row)
-  }))
+const activeMobileFilterCount = computed(() =>
+  [filters.relationship, filters.sourceMode, filters.projectId, filters.dateFrom, filters.dateTo, filters.sort].filter(
+    Boolean
+  ).length
 );
+
+const hasActiveFilters = computed(
+  () => activeMobileFilterCount.value > 0 || Boolean(filters.keyword.trim())
+);
+
+function mobileRowSubtitle(row: ContractRelationshipLedgerRow): string {
+  return [
+    row.projectName || "",
+    relationshipShortLabel(row.relationship),
+    sourceModeLabel(row.sourceMode)
+  ]
+    .filter((item) => item && item !== "—")
+    .join(" · ");
+}
+
+function mobileRowParties(row: ContractRelationshipLedgerRow): JgMobileRecordParties {
+  return {
+    payerName: row.signingParty || "—",
+    payeeName: resolveCounterpartyName(row),
+    payerLabel: "甲方",
+    payeeLabel: "乙方"
+  };
+}
+
+function mobileRowFooterMeta(row: ContractRelationshipLedgerRow): string {
+  return [row.initiatorName || "", formatBeijingDate(row.occurredAt || row.createdAt)]
+    .filter((item) => item && item !== "—")
+    .join(" · ");
+}
 
 const subtotalCards = computed(() => {
   const byRel = new Map((ledger.value?.totals ?? []).map((item) => [item.relationship, item]));
@@ -859,17 +860,30 @@ onMounted(() => {
   }
 }
 
-@media (max-width: 767px) {
-  .full-contract-ledger__subtotals {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
 .subtotal-card {
-  cursor: pointer;
+  width: 100%;
+  height: auto;
+  padding: var(--jg-space-md);
+  justify-content: flex-start;
+  align-items: stretch;
+  text-align: left;
+  white-space: normal;
+  background: var(--jg-color-bg-surface);
   border-color: var(--jg-color-border);
   border-radius: var(--jg-radius-panel);
   transition: border-color var(--jg-duration-fast) var(--jg-ease-standard);
+}
+
+.subtotal-card :deep(.t-button__text) {
+  display: block;
+  width: 100%;
+  min-width: 0;
+}
+
+.full-contract-mobile-cards {
+  display: grid;
+  gap: var(--jg-space-sm);
+  padding: var(--jg-space-sm);
 }
 
 .subtotal-card.is-active {
@@ -978,6 +992,25 @@ onMounted(() => {
 }
 
 @media (max-width: 767px) {
+  .full-contract-ledger__subtotals {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--jg-space-xs);
+  }
+
+  .subtotal-card {
+    padding: var(--jg-space-sm) var(--jg-space-sm-plus);
+  }
+
+  .subtotal-card__scope,
+  .subtotal-card__note,
+  .subtotal-card__tag {
+    display: none;
+  }
+
+  .subtotal-card__value {
+    font-size: var(--jg-font-size-body);
+  }
+
   .filter-field,
   .filter-field--select,
   .filter-field--keyword {

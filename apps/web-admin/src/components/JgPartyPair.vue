@@ -1,5 +1,5 @@
 <script lang="ts">
-export type JgPartyPairLayout = "stack" | "inline" | "detail";
+export type JgPartyPairLayout = "stack" | "inline" | "detail" | "compact";
 
 export interface JgPartyPairProps {
   payerName?: string | null;
@@ -21,7 +21,7 @@ export function normalizePartyDisplayValue(value?: string | null): string {
 </script>
 
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref, watch } from "vue";
 
 defineOptions({
   name: "JgPartyPair"
@@ -46,14 +46,63 @@ const resolvedPayeeLabel = computed(() => props.payeeLabel.trim() || "收款方"
 const hasPayer = computed(() => Boolean(resolvedPayer.value));
 const hasPayee = computed(() => Boolean(resolvedPayee.value || resolvedPayeeSubtext.value));
 const isEmpty = computed(() => !hasPayer.value && !hasPayee.value);
+
+const isCompact = computed(() => props.layout === "compact");
+const isCompactInteractive = computed(() => isCompact.value && !isEmpty.value);
+const expanded = ref(false);
+
+watch(
+  () => props.layout,
+  (next) => {
+    if (next !== "compact") {
+      expanded.value = false;
+    }
+  }
+);
+
+const compactTitle = computed(() => {
+  if (!isCompactInteractive.value) return undefined;
+  const parts: string[] = [];
+  if (hasPayer.value) {
+    parts.push(`${resolvedPayerLabel.value}：${resolvedPayer.value}`);
+  }
+  if (hasPayee.value) {
+    const payeeFull = [resolvedPayee.value || props.emptyText, resolvedPayeeSubtext.value]
+      .filter(Boolean)
+      .join(" ");
+    parts.push(`${resolvedPayeeLabel.value}：${payeeFull}`);
+  }
+  return parts.join(" / ");
+});
+
+function handleCompactClick(event: MouseEvent) {
+  if (!isCompactInteractive.value) return;
+  event.stopPropagation();
+  expanded.value = !expanded.value;
+}
+
+function handleCompactKeydown(event: KeyboardEvent) {
+  if (!isCompactInteractive.value) return;
+  if (event.key !== "Enter" && event.key !== " " && event.key !== "Spacebar") return;
+  event.preventDefault();
+  event.stopPropagation();
+  expanded.value = !expanded.value;
+}
 </script>
 
 <template>
   <div
     class="jg-party-pair"
-    :class="`jg-party-pair--${layout}`"
+    :class="[`jg-party-pair--${layout}`, { 'is-expanded': isCompact && expanded }]"
     :data-layout="layout"
+    :data-expanded="isCompact ? (expanded ? 'true' : 'false') : undefined"
+    :role="isCompactInteractive ? 'button' : undefined"
+    :tabindex="isCompactInteractive ? 0 : undefined"
+    :aria-expanded="isCompactInteractive ? (expanded ? 'true' : 'false') : undefined"
+    :title="compactTitle"
     data-testid="jg-party-pair"
+    @click="handleCompactClick"
+    @keydown="handleCompactKeydown"
   >
     <span
       v-if="isEmpty"
@@ -69,6 +118,7 @@ const isEmpty = computed(() => !hasPayer.value && !hasPayee.value);
         <span class="jg-party-pair__label">{{ resolvedPayerLabel }}</span>
         <span
           class="jg-party-pair__name"
+          :title="isCompact ? resolvedPayer : undefined"
           data-testid="jg-party-pair-payer"
         >{{ resolvedPayer }}</span>
       </div>
@@ -81,6 +131,7 @@ const isEmpty = computed(() => !hasPayer.value && !hasPayee.value);
         <div class="jg-party-pair__value">
           <span
             class="jg-party-pair__name"
+            :title="isCompact ? (resolvedPayee || emptyText) : undefined"
             data-testid="jg-party-pair-payee"
           >{{ resolvedPayee || emptyText }}</span>
           <span
@@ -172,5 +223,56 @@ const isEmpty = computed(() => !hasPayer.value && !hasPayee.value);
   font-size: var(--jg-font-size-meta);
   font-weight: var(--jg-font-weight-regular);
   line-height: var(--jg-line-height-compact);
+}
+
+.jg-party-pair--compact {
+  gap: var(--jg-space-xs);
+  cursor: pointer;
+  border-radius: var(--jg-radius-tag);
+}
+
+.jg-party-pair--compact:focus-visible {
+  outline: var(--jg-border-width-accent) solid var(--jg-color-focus-outline);
+  outline-offset: var(--jg-border-width-accent);
+}
+
+.jg-party-pair--compact .jg-party-pair__row {
+  align-items: baseline;
+  gap: var(--jg-space-sm);
+}
+
+.jg-party-pair--compact .jg-party-pair__label {
+  flex: 0 0 3.2em;
+  width: 3.2em;
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+  line-height: var(--jg-line-height-tight);
+}
+
+.jg-party-pair--compact .jg-party-pair__value {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.jg-party-pair--compact .jg-party-pair__name {
+  font-size: var(--jg-font-size-compact);
+  line-height: var(--jg-line-height-tight);
+}
+
+.jg-party-pair--compact:not(.is-expanded) .jg-party-pair__value {
+  flex-wrap: nowrap;
+  overflow: hidden;
+}
+
+.jg-party-pair--compact:not(.is-expanded) .jg-party-pair__name {
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.jg-party-pair--compact:not(.is-expanded) .jg-party-pair__subtext {
+  flex: 0 0 auto;
+  white-space: nowrap;
 }
 </style>

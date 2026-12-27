@@ -140,4 +140,42 @@ describe("JgMetricStrip C-tier hero elevation, financial amount grammar, and met
     expect(barSource).toContain('class="jg-period-context-bar jg-surface-panel"');
     expect(barStyle).not.toMatch(/\bbox-shadow\s*:/i);
   });
+
+  it("sets data-count and data-mobile-layout for 2x2 even grid vs odd full-width lead-span with mobile CSS rules", async () => {
+    const html4 = await renderMetricStrip({
+      items: [
+        { label: "指标一", value: "¥23,243,051.00", isHero: true, to: "/资金账户/内部银行总表" },
+        { label: "指标二", value: "¥12,000,000.00" },
+        { label: "指标三", value: "¥2,800,000.00" },
+        { label: "指标四", value: "¥9,160,000.00", to: "/付款管理" }
+      ]
+    });
+    expect(html4).toContain('data-count="4"');
+    expect(html4).toContain('data-mobile-layout="grid-2"');
+
+    const html3 = await renderMetricStrip({
+      items: [
+        { label: "最多可分（现金/利润同额）", value: "¥23,243,051.00", isHero: true, to: "/资金账户/内部银行总表" },
+        { label: "当前经营毛利", value: "¥29,795,511.44" },
+        { label: "下游应付余额", value: "¥9,240,699.07", to: "/付款管理" }
+      ]
+    });
+    expect(html3).toContain('data-count="3"');
+    expect(html3).toContain('data-mobile-layout="lead-span"');
+
+    const html1 = await renderMetricStrip({
+      items: [{ label: "单指标", value: "¥100.00", isHero: true }]
+    });
+    expect(html1).toContain('data-count="1"');
+    expect(html1).toContain('data-mobile-layout="single"');
+
+    const stripSource = readFileSync(new URL("./JgMetricStrip.vue", import.meta.url), "utf8");
+    const stripStyle = stripSource.match(/<style[^>]*>([\s\S]*?)<\/style>/i)?.[1] ?? "";
+    expect(stripStyle).toContain("grid-template-columns: repeat(2, minmax(0, 1fr));");
+    expect(stripStyle).toContain('[data-mobile-layout="lead-span"] .jg-metric-strip__cell:first-child');
+    expect(stripStyle).toContain("grid-column: 1 / -1;");
+    expect(stripStyle).toContain(".jg-metric-strip__meta,\n  .jg-metric-strip__hint:not(.is-warning)");
+    expect(stripStyle).toContain('content: "\\203A";');
+    expect(stripStyle).toContain("clamp(var(--jg-font-size-section-title)");
+  });
 });

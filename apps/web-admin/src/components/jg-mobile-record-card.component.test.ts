@@ -184,4 +184,59 @@ describe("JgMobileRecordCard", () => {
     expect(amountBoxBlock).not.toContain("background: var(--jg-color-bg-muted)");
     expect(amountBoxBlock).not.toContain("border-radius:");
   });
+
+  it("supports 3-second compact card props: parties (JgPartyPair compact), secondaryAmounts (max 2), inline facts, footerMeta, and B9 title clamp", async () => {
+    const html = await renderCard({
+      title: "支付主体结构钢筋第二期进度款及验收资料核销申请单超长标题验证",
+      subtitle: "FK-2026-088 · 西山区示范项目 · 表内材料采购",
+      statusLabel: "部分付款",
+      statusTone: "primary",
+      statusVariant: "dot",
+      amount: "¥120,000.00",
+      secondaryAmounts: [
+        { label: "已实付", value: "¥50,000.00" },
+        { label: "余额", value: "¥70,000.00", tone: "risk" },
+        { label: "超出忽略项", value: "¥999.00" }
+      ],
+      parties: {
+        payerName: "云南建工集团有限公司",
+        payeeName: "云南钢材供应有限公司",
+        payerLabel: "付款方",
+        payeeLabel: "收款方"
+      },
+      facts: [
+        { key: "pending", label: "当前待办", value: "财务总监" },
+        { key: "empty", label: "忽略项", value: "—" }
+      ],
+      factsLayout: "inline",
+      footerMeta: "王经办 · 2026-12-10 10:00",
+      primaryActionLabel: "查看原单",
+      primaryActionTo: "/付款管理/pay-88"
+    });
+
+    const plainText = html.replace(/<[^>]+>/g, "");
+    expect(html).toContain("jg-mobile-record-card--compact");
+    expect(html).toContain('data-testid="jg-mobile-record-card-parties"');
+    expect(html).toContain('data-layout="compact"');
+    expect(html).toContain("云南建工集团有限公司");
+    expect(html).toContain("云南钢材供应有限公司");
+    expect(html).toContain('data-testid="jg-mobile-record-card-secondary-amounts"');
+    expect(plainText).toContain("已实付");
+    expect(plainText).toContain("¥50,000.00");
+    expect(plainText).toContain("余额");
+    expect(plainText).toContain("¥70,000.00");
+    expect(plainText).not.toContain("超出忽略项");
+    expect(html).toContain('data-testid="jg-mobile-record-card-facts-inline"');
+    expect(plainText).toContain("当前待办 财务总监");
+    expect(plainText).not.toContain("忽略项");
+    expect(html).not.toContain('class="jg-mobile-record-card__facts"');
+    expect(html).toContain('data-testid="jg-mobile-record-card-footer-meta"');
+    expect(plainText).toContain("王经办 · 2026-12-10 10:00");
+
+    const source = readFileSync(new URL("./JgMobileRecordCard.vue", import.meta.url), "utf8");
+    expect(source).toContain("flex: 1 1 0;");
+    expect(source).toContain("-webkit-line-clamp: 2;");
+    expect(source).toContain("flex: 0 0 auto;");
+    expect(source).toContain("max-width: 44%;");
+  });
 });

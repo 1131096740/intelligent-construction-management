@@ -404,8 +404,8 @@ describe("contract ledger page configuration", () => {
     expect(source).toContain("schemaVersion: 4");
     expect(source).toContain("sumDisplayAmountsScaled");
     expect(source).toContain("formatTenThousandthsBigIntYuan");
-    expect(source).toContain('if (row.partyA || row.signingParty)');
-    expect(source).toContain('if (row.initiatorName)');
+    expect(source).toContain("row.partyA || row.signingParty");
+    expect(source).toContain("row.initiatorName");
     expect(source).toContain("<JgLedgerSummaryCell");
     expect(source).not.toContain("height: 52px");
     expect(source).not.toContain("contract-column-popup");
@@ -441,6 +441,28 @@ describe("contract ledger page configuration", () => {
         keyword: "钢材"
       }).map((row) => row.id)
     ).toEqual(["contract-1"]);
+  });
+
+  it("wires mobile-drawer, 3-second mobile cards, and 2x2 semantic button subtotal chips across ContractListPage & ClassificationHub", () => {
+    const listSource = readFileSync(new URL("./ContractListPage.vue", import.meta.url), "utf8");
+    expect(listSource).toContain("mobile-drawer");
+    expect(listSource).toContain('mobile-drawer-title="筛选合同记录"');
+    expect(listSource).toContain("#mobile-quick");
+    expect(listSource).toContain(':parties="mobileContractParties(row)"');
+    expect(listSource).toContain(':footer-meta="mobileContractFooterMeta(row)"');
+    expect(listSource).toContain('status-variant="dot"');
+
+    const hubSource = readFileSync(
+      new URL("./components/ContractWorkbenchClassificationHub.vue", import.meta.url),
+      "utf8"
+    );
+    expect(hubSource).toContain("mobile-drawer");
+    expect(hubSource).not.toContain('<t-card\n          :bordered="true"\n          class="subtotal-card"');
+    expect(hubSource.match(/class="subtotal-card"/g)).toHaveLength(4);
+    expect(hubSource.match(/:aria-pressed="selectedCategory === '/g)).toHaveLength(4);
+    expect(hubSource).toMatch(
+      /@media\s*\(max-width:\s*767px\)\s*\{[\s\S]*\.classification-hub__subtotals\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/u
+    );
   });
 });
 
