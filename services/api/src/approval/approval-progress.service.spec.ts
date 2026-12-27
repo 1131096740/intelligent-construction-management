@@ -2010,4 +2010,397 @@ describe('驳回/退回节点与未审批候选人展示口径', () => {
       payeeName: '五金建材门市部'
     });
   });
+
+  it('enriches 3-second summary metadata (summaryTags, purchaserName, businessTypeLabel, summary, projectName) across all document types', async () => {
+    const now = new Date('2026-12-27T04:00:00.000Z');
+    const instance = {
+      id: 'inst-summary-1',
+      businessType: 'contract_version',
+      businessId: 'ver-orig',
+      flowType: 'contract.approve',
+      status: 'in_progress',
+      currentNodeIndex: 0,
+      applicantUserId: 'owner',
+      frozenNodes: [{ name: '项目经理', mode: 'any', roleKeys: ['project_manager'], approvedRoleKeys: [] }],
+      createdAt: now,
+      updatedAt: now
+    };
+    const db: Record<string, unknown> = {
+      approvalInstance: { findUnique: jest.fn(async () => instance) },
+      project: { findUnique: jest.fn(async ({ where }: { where: { id: string } }) => ({ name: where.id === 'proj-1' ? '昆明一标段' : '其他项目', isActive: true })) },
+      user: { findMany: jest.fn(async () => [{ id: 'owner', name: '经办人甲', phone: '13800000001', isActive: true }]) },
+      position: { findMany: jest.fn(async () => [{ id: 'pos-pm', key: 'project_manager' }]) },
+      userPosition: { findMany: jest.fn(async () => []) },
+      projectMember: { findMany: jest.fn(async () => []) },
+      approvalActionLog: { findMany: jest.fn(async () => []) },
+      approvalDelegation: { findMany: jest.fn(async () => []) },
+      contractVersion: {
+        findUnique: jest.fn(async ({ where }: { where: { id: string } }) => {
+          if (where.id === 'ver-orig') {
+            return {
+              contractId: 'c-mat',
+              status: 'in_approval',
+              amountCents: 500000n,
+              numericProtocolVersion: 2,
+              documentContentRevision: 1,
+              documentContentFingerprint: 'fp-1',
+              signingSubjectType: 'our_company',
+              settlementMode: 'settlement_required',
+              companyEntityNameSnapshot: '云南建工总公司',
+              affiliateNameSnapshot: null,
+              changeType: 'original',
+              changeDirection: null,
+              changeReason: null,
+              invoiceType: 'vat_special',
+              defaultTaxRatePercent: '13.000000'
+            };
+          }
+          if (where.id === 'ver-change') {
+            return {
+              contractId: 'c-mat',
+              status: 'in_approval',
+              amountCents: 650000n,
+              numericProtocolVersion: 2,
+              documentContentRevision: 2,
+              documentContentFingerprint: 'fp-2',
+              signingSubjectType: 'our_company',
+              settlementMode: 'settlement_required',
+              companyEntityNameSnapshot: '云南建工总公司',
+              affiliateNameSnapshot: null,
+              changeType: 'change',
+              changeDirection: 'increase',
+              changeReason: '增补地下室钢筋用量',
+              invoiceType: 'vat_special',
+              defaultTaxRatePercent: '13'
+            };
+          }
+          return {
+            contractId: 'c-aff-equip',
+            status: 'effective',
+            signingSubjectType: 'affiliate',
+            settlementMode: 'settlement_required',
+            companyEntityNameSnapshot: null,
+            affiliateNameSnapshot: '中建表外施工企业'
+          };
+        })
+      },
+      contract: {
+        findUnique: jest.fn(async ({ where }: { where: { id: string } }) =>
+          where.id === 'c-aff-equip'
+            ? {
+                projectId: 'proj-1',
+                code: 'HT-EQ-01',
+                temporaryCode: null,
+                name: '塔吊租赁表外合同',
+                contractTypeKey: 'equipment_rental',
+                companyEntityName: '内部核算主体',
+                counterparty: '起重机械租赁公司',
+                voidedAt: null,
+                ownerUserId: 'owner'
+              }
+            : {
+                projectId: 'proj-1',
+                code: 'HT-MAT-01',
+                temporaryCode: null,
+                name: '主楼钢筋采购合同',
+                contractTypeKey: 'material_purchase',
+                companyEntityName: '云南建工总公司',
+                counterparty: '西南钢材贸易公司',
+                voidedAt: null,
+                ownerUserId: 'owner'
+              }
+        )
+      },
+      externalContractApplication: {
+        findUnique: jest.fn(async ({ where }: { where: { id: string } }) => ({
+          projectId: 'proj-1',
+          applicationCode: where.id === 'ext-out' ? 'BW-001' : 'DS-001',
+          applicationType: where.id === 'ext-out' ? 'outside' : 'upward',
+          contractTypeKey: where.id === 'ext-out' ? 'labor_subcontract' : 'professional_subcontract',
+          contractName: where.id === 'ext-out' ? '主体劳务分包协议' : '二标段幕墙总包合同',
+          summary: where.id === 'ext-out' ? '地下室至主体封顶木工班组' : '外立面石材及玻璃幕墙',
+          taxRateBps: 900,
+          affiliateNameSnapshot: '中铁表外总包单位',
+          companyEntityNameSnapshot: '云南建工总公司',
+          counterpartyName: '华南分包公司',
+          amountCents: 900000n,
+          status: 'in_approval',
+          approvalInstanceId: 'inst-summary-1',
+          applicantUserId: 'owner',
+          createdAt: now
+        }))
+      },
+      settlement: {
+        findUnique: jest.fn(async () => ({
+          projectId: 'proj-1',
+          contractId: 'c-aff-equip',
+          contractVersionId: 'ver-aff-equip',
+          code: 'JS-EQ-01',
+          periodLabel: '2026年12月租赁结算',
+          amountCents: 120000n,
+          preparedByUserId: 'owner',
+          createdAt: now
+        }))
+      },
+      paymentRequest: {
+        findUnique: jest.fn(async () => ({
+          projectId: 'proj-1',
+          contractId: 'c-mat',
+          contractVersionId: 'ver-orig',
+          settlementId: null,
+          affiliateContractFactId: null,
+          sourceType: 'contract_advance',
+          paymentSubjectType: 'our_company',
+          code: 'FK-ADV-01',
+          status: 'approval_pending',
+          paymentMatter: '首期备料预付款',
+          amountCalculationExplanation: null,
+          requestedAmountCents: 200000n,
+          createdAt: now
+        }))
+      },
+      spotProcurementVersion: {
+        findUnique: jest.fn(async () => ({
+          procurementId: 'sp-1',
+          status: 'approval_pending',
+          handlerUserId: 'owner',
+          reason: '路面抢修补料',
+          note: null,
+          totalAmountCents: 86000n,
+          estimatedTotalAmount: null,
+          supplierNameSnapshot: '昆明建材门市',
+          applicationNameSnapshot: '现场申请人赵六',
+          purchaserNameSnapshot: '采购员老李',
+          submittedAt: now,
+          createdAt: now
+        }))
+      },
+      spotProcurement: {
+        findUnique: jest.fn(async () => ({
+          projectId: 'proj-1',
+          code: 'LXCG-2026-08',
+          status: 'approval_pending',
+          applicantUserId: 'owner',
+          handlerUserId: 'owner',
+          supplierNameSnapshot: '昆明建材门市'
+        }))
+      },
+      spotProcurementLine: {
+        findMany: jest.fn(async () => [
+          { id: 'spl-1', materialName: '沥青', invoiceMode: 'invoice', invoiceType: 'vat_special', vatRateLabelSnapshot: '13%' },
+          { id: 'spl-2', materialName: '碎石', invoiceMode: 'invoice', invoiceType: 'vat_special', vatRateLabelSnapshot: '13%' }
+        ])
+      },
+      spotProcurementPayment: {
+        findUnique: jest.fn(async () => ({
+          projectId: 'proj-1',
+          procurementVersionId: 'sp-ver-1',
+          code: 'LXFK-2026-08',
+          status: 'approval_pending',
+          handlerUserId: 'owner',
+          createdByUserId: 'owner',
+          settlementAmountCents: 86000n,
+          supplierBalanceAmountCents: 0n,
+          payerCompanyNameSnapshot: '云南建工总公司',
+          payerAccountKind: 'company',
+          originalDebtorCompanyName: null,
+          payeeNameSnapshot: '昆明建材门市',
+          merchantNameSnapshot: null,
+          paymentNote: '现场加急结款',
+          submittedAt: now,
+          createdAt: now
+        }))
+      },
+      spotProcurementPaymentLine: {
+        findMany: jest.fn(async () => [
+          { procurementLineId: 'spl-1', expectedInvoiceCondition: 'vat_special', vatRateLabelSnapshot: '13%' },
+          { procurementLineId: 'spl-2', expectedInvoiceCondition: 'no_invoice', vatRateLabelSnapshot: null }
+        ])
+      },
+      expenseClaim: {
+        findUnique: jest.fn(async () => ({
+          projectId: null,
+          code: 'BX-HQ-01',
+          reason: '赴北京投标差旅报销',
+          requestedAmountCents: 35000n,
+          applicantUserId: 'owner',
+          applicantNameSnapshot: '出差人张三',
+          handledByUserId: 'owner',
+          handledByNameSnapshot: '出差人张三',
+          paymentSubject: 'company',
+          paymentSubjectNameSnapshot: '云南建工总公司',
+          loanFundingChannel: null,
+          companyEntityNameSnapshot: '云南建工总公司',
+          payeeNameSnapshot: null,
+          submittedAt: now,
+          createdAt: now,
+          status: 'approval_pending',
+          approvalInstanceId: 'inst-summary-1',
+          claimType: 'reimbursement',
+          generalProcurementId: null,
+          linkedProcurementKind: null,
+          actualPurchaseBatchId: null
+        }))
+      },
+      expenseClaimLine: {
+        findMany: jest.fn(async () => [
+          { evidenceType: 'invoice', receiptCount: 2, expenseCategory: '差旅费' },
+          { evidenceType: 'invoice', receiptCount: 1, expenseCategory: '交通费' }
+        ])
+      },
+      generalProcurement: {
+        findUnique: jest.fn(async () => ({
+          projectId: null,
+          code: 'ZHCG-2026-02',
+          status: 'approval_pending',
+          approvalInstanceId: 'inst-summary-1',
+          requestProtocolVersion: 1,
+          scope: 'company_daily',
+          companyNameSnapshot: '云南建工总公司',
+          category: 'office_supplies',
+          applicantUserId: 'owner',
+          applicantNameSnapshot: '行政王芳',
+          reason: '总部月度办公补货',
+          requestedAmountCents: 15000n,
+          estimatedAmount: null,
+          lines: [
+            { id: '1', name: 'A4打印纸' },
+            { id: '2', name: '黑色签字笔' },
+            { id: '3', name: '文件夹' }
+          ],
+          createdAt: now
+        }))
+      },
+      companyTransfer: {
+        findUnique: jest.fn(async ({ where }: { where: { id: string } }) => ({
+          code: where.id === 'ct-repay' ? 'HZ-RP-01' : 'HZ-OWN-01',
+          status: 'submitted',
+          approvalInstanceId: 'inst-summary-1',
+          applicantUserId: 'owner',
+          reason: where.id === 'ct-repay' ? '归还总公司代付材料款' : '集团内部资金调度',
+          amountCents: 500000n,
+          sourceProjectId: where.id === 'ct-repay' ? 'proj-1' : null,
+          destinationProjectId: null,
+          requiresParallelRepaymentApproval: where.id === 'ct-repay',
+          frozenParties: {
+            sourceCompany: { name: '调出公司A' },
+            destinationCompany: { name: '调入公司B' }
+          },
+          createdAt: now
+        }))
+      },
+      temporaryContractAdvance: {
+        findUnique: jest.fn(async () => ({
+          projectId: 'proj-1',
+          code: 'ZFK-2026-08',
+          status: 'approval_pending',
+          applicantUserId: 'owner',
+          payerCompanyNameSnapshot: '云南建工总公司',
+          payeeNameSnapshot: '临时施工队',
+          expectedContractSummary: '临建硬化合同',
+          urgencyReason: '雨季抢工',
+          requestedAmountCents: 100000n,
+          createdAt: now
+        }))
+      }
+    };
+    const service = new ApprovalProgressService(db as never, { available: () => false } as never);
+
+    // Contract original & major change increase
+    expect(await service.detail('inst-summary-1', 'owner')).toMatchObject({
+      summary: '主楼钢筋采购合同',
+      summaryTags: ['表内', '材料采购', '新签', '专票 13%']
+    });
+    instance.businessId = 'ver-change';
+    expect(await service.detail('inst-summary-1', 'owner')).toMatchObject({
+      summary: '【变更·调增】主楼钢筋采购合同 · 增补地下室钢筋用量',
+      summaryTags: ['表内', '材料采购', '重大变更·调增', '专票 13%']
+    });
+
+    // External contract outside & upward
+    instance.businessType = 'external_contract_application';
+    instance.businessId = 'ext-out';
+    expect(await service.detail('inst-summary-1', 'owner')).toMatchObject({
+      businessTypeLabel: '表外合同审批',
+      summary: '主体劳务分包协议 · 地下室至主体封顶木工班组',
+      summaryTags: ['表外', '劳务分包', '税率 9%']
+    });
+    instance.businessId = 'ext-up';
+    expect(await service.detail('inst-summary-1', 'owner')).toMatchObject({
+      businessTypeLabel: '对上合同审批',
+      summary: '二标段幕墙总包合同 · 外立面石材及玻璃幕墙',
+      summaryTags: ['对上', '专业分包', '税率 9%']
+    });
+
+    // Affiliate settlement prefers affiliateNameSnapshot & exposes tags
+    instance.businessType = 'settlement';
+    instance.businessId = 'set-aff-1';
+    expect(await service.detail('inst-summary-1', 'owner')).toMatchObject({
+      payerName: '中建表外施工企业',
+      summaryTags: ['表外', '设备租赁']
+    });
+
+    // Payment request advance
+    instance.businessType = 'payment_request';
+    instance.businessId = 'pay-adv-1';
+    expect(await service.detail('inst-summary-1', 'owner')).toMatchObject({
+      summaryTags: ['合同预付', '表内', '材料采购']
+    });
+
+    // Spot procurement application
+    instance.businessType = 'spot_procurement_version';
+    instance.businessId = 'sp-ver-1';
+    expect(await service.detail('inst-summary-1', 'owner')).toMatchObject({
+      purchaserName: '采购员老李',
+      applicantName: '现场申请人赵六',
+      summaryTags: ['专票 13%']
+    });
+
+    // Spot procurement payment with material list + purchaser + mixed invoices
+    instance.businessType = 'spot_procurement_payment';
+    instance.businessId = 'sp-pay-1';
+    expect(await service.detail('inst-summary-1', 'owner')).toMatchObject({
+      purchaserName: '采购员老李',
+      applicantName: '现场申请人赵六',
+      summary: '沥青、碎石 · 现场加急结款',
+      summaryTags: ['混合票据']
+    });
+
+    // Expense claim (company daily + 3 invoice receipts + preserves '费用报销')
+    instance.businessType = 'expense_claim';
+    instance.businessId = 'bx-hq-1';
+    expect(await service.detail('inst-summary-1', 'owner')).toMatchObject({
+      businessTypeLabel: '费用报销',
+      summaryTags: ['公司日常', '有发票（3张）', '差旅费']
+    });
+
+    // General procurement with category + item summary
+    instance.businessType = 'general_procurement';
+    instance.businessId = 'gp-1';
+    expect(await service.detail('inst-summary-1', 'owner')).toMatchObject({
+      summary: '总部月度办公补货 · A4打印纸、黑色签字笔等3项',
+      summaryTags: ['办公用品', '公司日常']
+    });
+
+    // Company transfer (project-scoped repayment + own-fund internal transfer)
+    instance.businessType = 'company_transfer';
+    instance.businessId = 'ct-repay';
+    expect(await service.detail('inst-summary-1', 'owner')).toMatchObject({
+      projectName: '昆明一标段',
+      businessTypeLabel: '代付归还审批',
+      summaryTags: ['代付归还']
+    });
+    instance.businessId = 'ct-own';
+    expect(await service.detail('inst-summary-1', 'owner')).toMatchObject({
+      businessTypeLabel: '公司互转审批',
+      summaryTags: ['内部互转', '公司自有资金']
+    });
+
+    // Temporary contract advance
+    instance.businessType = 'temporary_contract_advance';
+    instance.businessId = 'tca-1';
+    expect(await service.detail('inst-summary-1', 'owner')).toMatchObject({
+      summaryTags: ['待补合同暂付']
+    });
+  });
 });

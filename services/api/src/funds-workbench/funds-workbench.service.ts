@@ -1,6 +1,14 @@
 import { BadRequestException, Injectable, PayloadTooLargeException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { computeExpensePayeeIdentity, resolveExpensePayeeName, type RoleKey } from "@jiangkong/shared-domain";
+import {
+  buildPaymentSummaryTags,
+  buildSummaryTags,
+  cleanSummaryText,
+  formatItemListSummary,
+  summarizeExpenseClaimLines,
+  summarizeSpotPaymentInvoiceTag
+} from "../common/document-summary-metadata";
 import { loadActiveApprovalSummaries, type ActiveApprovalSummary } from "../approval/active-approval-summary";
 import {
   resolveRoleHolderNamesBatch,
@@ -92,6 +100,10 @@ type FundRow = {
   currentHandlerNames?: string[];
   currentHandlerMode?: PendingHandlerMode;
   currentHandlerSubtitle?: string;
+  summaryTags?: string[];
+  purchaserName?: string | null;
+  materialSummary?: string | null;
+  invoiceSummary?: string | null;
 };
 
 @Injectable()
@@ -177,7 +189,7 @@ export class FundsWorkbenchService {
               },
               select: {
                 id: true, code: true, projectId: true, settlementId: true, contractId: true, contractVersionId: true,
-                affiliateContractFactId: true, paymentPlanId: true, paymentMatter: true, sourceType: true, status: true,
+                affiliateContractFactId: true, paymentPlanId: true, paymentMatter: true, sourceType: true, paymentSubjectType: true, status: true,
                 requestedAmountCents: true, paidAmountCents: true, createdAt: true, updatedAt: true
               },
               take: remaining + 1
@@ -304,6 +316,7 @@ export class FundsWorkbenchService {
                         code: true,
                         temporaryCode: true,
                         name: true,
+                        contractTypeKey: true,
                         ownerUserId: true,
                         companyEntityName: true,
                         counterparty: true
@@ -412,6 +425,7 @@ export class FundsWorkbenchService {
                       select: {
                         id: true,
                         signingSubjectType: true,
+                        settlementMode: true,
                         companyEntityNameSnapshot: true,
                         affiliateNameSnapshot: true
                       },
@@ -425,6 +439,7 @@ export class FundsWorkbenchService {
                 where: { id: { in: string[] } };
                 select: {
                   id: true;
+                  contractType: true;
                   externalContractReference: true;
                   description: true;
                   recordedByUserId: true;
@@ -434,6 +449,7 @@ export class FundsWorkbenchService {
                 take: number;
               }) => Promise<Array<{
                 id: string;
+                contractType?: string | null;
                 externalContractReference?: string | null;
                 description?: string | null;
                 recordedByUserId?: string | null;
@@ -453,6 +469,7 @@ export class FundsWorkbenchService {
                       where: { id: { in: ids } },
                       select: {
                         id: true,
+                        contractType: true,
                         externalContractReference: true,
                         description: true,
                         recordedByUserId: true,
@@ -593,6 +610,149 @@ export class FundsWorkbenchService {
                 take: remaining + 1
               }))).map((file) => file.id))
             : new Set<string>();
+          // Read-only summary enrichment sub-tables: run serially under queryBudget so interactive tx & budget never race.
+          const referencedSpotVersionIds = [
+            ...new Set(
+              spotPayments
+                .map((payment) => payment.procurementVersionId)
+                .filter((id): id is string => typeof id === "string" && id.length > 0)
+            )
+          ];
+          const spotSummaryClient = tx as unknown as {
+            spotProcurementVersion?: {
+              findMany?: (args: {
+                where: { id: { in: string[] } };
+                select: { id: true; purchaserNameSnapshot: true; applicationNameSnapshot: true };
+                take: number;
+              }) => Promise<Array<{
+                id: string;
+                purchaserNameSnapshot?: string | null;
+                applicationNameSnapshot?: string | null;
+              }>>;
+            };
+            spotProcurementLine?: {
+              findMany?: (args: {
+                where: { versionId: { in: string[] } };
+                orderBy: { sortOrder: "asc" };
+                select: { id: true; versionId: true; materialName: true };
+                take: number;
+              }) => Promise<Array<{
+                id: string;
+                versionId: string;
+                materialName: string;
+              }>>;
+            };
+            spotProcurementPaymentLine?: {
+              findMany?: (args: {
+                where: { paymentId: { in: string[] } };
+                orderBy: { sortOrder: "asc" };
+                select: {
+                  paymentId: true;
+                  procurementLineId: true;
+                  expectedInvoiceCondition: true;
+                  vatRateLabelSnapshot: true;
+                };
+                take: number;
+              }) => Promise<Array<{
+                paymentId: string;
+                procurementLineId?: string | null;
+                expectedInvoiceCondition?: string | null;
+                vatRateLabelSnapshot?: string | null;
+              }>>;
+            };
+            expenseClaimLine?: {
+              findMany?: (args: {
+                where: { expenseClaimId: { in: string[] } };
+                orderBy: { sortOrder: "asc" };
+                select: {
+                  expenseClaimId: true;
+                  evidenceType: true;
+                  receiptCount: true;
+                  expenseCategory: true;
+                };
+                take: number;
+              }) => Promise<Array<{
+                expenseClaimId: string;
+                evidenceType?: string | null;
+                receiptCount?: number | null;
+                expenseCategory?: string | null;
+              }>>;
+            };
+          };
+          const spotProcurementVersions =
+            referencedSpotVersionIds.length &&
+            typeof spotSummaryClient.spotProcurementVersion?.findMany === "function"
+              ? await collectFundsInBatches(
+                  referencedSpotVersionIds,
+                  queryBudget,
+                  (ids, _index, remaining) =>
+                    spotSummaryClient.spotProcurementVersion!.findMany!({
+                      where: { id: { in: ids } },
+                      select: {
+                        id: true,
+                        purchaserNameSnapshot: true,
+                        applicationNameSnapshot: true
+                      },
+                      take: remaining + 1
+                    })
+                )
+              : [];
+          const spotProcurementLines =
+            referencedSpotVersionIds.length &&
+            typeof spotSummaryClient.spotProcurementLine?.findMany === "function"
+              ? await collectFundsInBatches(
+                  referencedSpotVersionIds,
+                  queryBudget,
+                  (ids, _index, remaining) =>
+                    spotSummaryClient.spotProcurementLine!.findMany!({
+                      where: { versionId: { in: ids } },
+                      orderBy: { sortOrder: "asc" },
+                      select: { id: true, versionId: true, materialName: true },
+                      take: remaining + 1
+                    })
+                )
+              : [];
+          const spotProcurementPaymentLines =
+            spotPaymentIds.length &&
+            typeof spotSummaryClient.spotProcurementPaymentLine?.findMany === "function"
+              ? await collectFundsInBatches(
+                  spotPaymentIds,
+                  queryBudget,
+                  (ids, _index, remaining) =>
+                    spotSummaryClient.spotProcurementPaymentLine!.findMany!({
+                      where: { paymentId: { in: ids } },
+                      orderBy: { sortOrder: "asc" },
+                      select: {
+                        paymentId: true,
+                        procurementLineId: true,
+                        expectedInvoiceCondition: true,
+                        vatRateLabelSnapshot: true
+                      },
+                      take: remaining + 1
+                    })
+                )
+              : [];
+          const expenseIds = expenses.map((expense) => expense.id);
+          const expenseClaimLines =
+            expenseIds.length &&
+            typeof spotSummaryClient.expenseClaimLine?.findMany === "function"
+              ? await collectFundsInBatches(
+                  expenseIds,
+                  queryBudget,
+                  (ids, _index, remaining) =>
+                    spotSummaryClient.expenseClaimLine!.findMany!({
+                      where: { expenseClaimId: { in: ids } },
+                      orderBy: { sortOrder: "asc" },
+                      select: {
+                        expenseClaimId: true,
+                        evidenceType: true,
+                        receiptCount: true,
+                        expenseCategory: true
+                      },
+                      take: remaining + 1
+                    })
+                )
+              : [];
           const pendingApprovalPaymentIds = payments
             .filter((payment) => payment.status === "approval_pending" && !payment.paymentPlanId)
             .map((payment) => payment.id);
@@ -726,6 +886,10 @@ export class FundsWorkbenchService {
             payments,
             spotPayments,
             expenses,
+            spotProcurementVersions,
+            spotProcurementLines,
+            spotProcurementPaymentLines,
+            expenseClaimLines,
             awaitingRefundDiscrepancies,
             executions,
             executionVouchers,
@@ -764,6 +928,10 @@ export class FundsWorkbenchService {
       payments,
       spotPayments,
       expenses,
+      spotProcurementVersions,
+      spotProcurementLines,
+      spotProcurementPaymentLines,
+      expenseClaimLines,
       awaitingRefundDiscrepancies,
       executions,
       executionVouchers,
@@ -854,6 +1022,31 @@ export class FundsWorkbenchService {
     const spotProcurementById = new Map(
       spotProcurements.map((procurement) => [procurement.id, procurement])
     );
+    const spotVersionById = new Map(
+      spotProcurementVersions.map((version) => [version.id, version])
+    );
+    const spotLinesByVersionId = new Map<string, Array<{ id: string; materialName: string }>>();
+    const spotLineNameById = new Map<string, string>();
+    for (const line of spotProcurementLines) {
+      const list = spotLinesByVersionId.get(line.versionId) ?? [];
+      list.push({ id: line.id, materialName: line.materialName });
+      spotLinesByVersionId.set(line.versionId, list);
+      if (line.id) {
+        spotLineNameById.set(line.id, line.materialName);
+      }
+    }
+    const spotPaymentLinesByPaymentId = new Map<string, typeof spotProcurementPaymentLines>();
+    for (const line of spotProcurementPaymentLines) {
+      const list = spotPaymentLinesByPaymentId.get(line.paymentId) ?? [];
+      list.push(line);
+      spotPaymentLinesByPaymentId.set(line.paymentId, list);
+    }
+    const expenseClaimLinesByClaimId = new Map<string, typeof expenseClaimLines>();
+    for (const line of expenseClaimLines) {
+      const list = expenseClaimLinesByClaimId.get(line.expenseClaimId) ?? [];
+      list.push(line);
+      expenseClaimLinesByClaimId.set(line.expenseClaimId, list);
+    }
     const paymentPlanById = new Map(paymentPlans.map((plan) => [plan.id, plan]));
     const paymentPlanItemByRequestId = new Map(
       paymentPlanItems
@@ -954,6 +1147,10 @@ export class FundsWorkbenchService {
           paid,
           projectById,
           spotProcurementById,
+          spotVersionById,
+          spotLinesByVersionId,
+          spotLineNameById,
+          spotPaymentLinesByPaymentId,
           userNameById,
           pendingRefund,
           pendingEvidenceSpotPaymentIds.has(payment.id),
@@ -1002,6 +1199,7 @@ export class FundsWorkbenchService {
           paid,
           projectById,
           userNameById,
+          expenseClaimLinesByClaimId.get(expense.id) ?? [],
           pendingExpenseClaimIds.has(expense.id),
           canRecordPayment
         ).map((row) => ({
@@ -1051,6 +1249,7 @@ export class FundsWorkbenchService {
       paymentPlanId?: string | null;
       paymentMatter?: string | null;
       sourceType: string;
+      paymentSubjectType?: string | null;
       status: string;
       requestedAmountCents: bigint;
       paidAmountCents?: bigint | null;
@@ -1066,6 +1265,7 @@ export class FundsWorkbenchService {
         code?: string | null;
         temporaryCode?: string | null;
         name?: string | null;
+        contractTypeKey?: string | null;
         ownerUserId?: string | null;
         companyEntityName: string | null;
         counterparty: string;
@@ -1077,6 +1277,7 @@ export class FundsWorkbenchService {
       {
         id: string;
         signingSubjectType: string | null;
+        settlementMode?: string | null;
         companyEntityNameSnapshot: string | null;
         affiliateNameSnapshot: string | null;
       }
@@ -1085,6 +1286,7 @@ export class FundsWorkbenchService {
       string,
       {
         id: string;
+        contractType?: string | null;
         externalContractReference?: string | null;
         description?: string | null;
         recordedByUserId?: string | null;
@@ -1173,6 +1375,28 @@ export class FundsWorkbenchService {
       (affiliateFact?.recordedByUserId ? userNameById.get(affiliateFact.recordedByUserId) : undefined) ??
       applicantName;
     const plannedAccountName = parentPlanItem?.plannedPayerAccountNameSnapshot?.trim() || null;
+    const summaryTags = buildPaymentSummaryTags({
+      sourceType: payment.sourceType,
+      settlementId: payment.settlementId,
+      signingSubjectType: version?.signingSubjectType,
+      paymentSubjectType: payment.paymentSubjectType,
+      affiliateContractFactId: payment.affiliateContractFactId,
+      contractTypeKey: contract?.contractTypeKey ?? affiliateFact?.contractType,
+      settlementMode: version?.settlementMode,
+      order: "subject_first"
+    });
+    const extra: Partial<FundRow> = {
+      ...(summaryTags?.length ? { summaryTags } : {}),
+      ...(payment.paymentPlanId
+        ? {
+            paymentPlanId: payment.paymentPlanId,
+            paymentPlanCode: parentPlan?.code ?? null,
+            paymentPlanTitle: parentPlan?.title ?? null,
+            plannedFundAccountLabel: plannedAccountName,
+            plannedPayerAccountNameSnapshot: plannedAccountName
+          }
+        : {})
+    };
     return this.row({
       id: payment.id,
       code: payment.code,
@@ -1196,17 +1420,7 @@ export class FundsWorkbenchService {
       canRecordPayment,
       createdAt: payment.createdAt ?? payment.updatedAt,
       updatedAt: payment.updatedAt,
-      ...(payment.paymentPlanId
-        ? {
-            extra: {
-              paymentPlanId: payment.paymentPlanId,
-              paymentPlanCode: parentPlan?.code ?? null,
-              paymentPlanTitle: parentPlan?.title ?? null,
-              plannedFundAccountLabel: plannedAccountName,
-              plannedPayerAccountNameSnapshot: plannedAccountName
-            }
-          }
-        : {})
+      ...(Object.keys(extra).length ? { extra } : {})
     });
   }
 
@@ -1215,7 +1429,7 @@ export class FundsWorkbenchService {
     handlerUserId?: string | null; createdByUserId?: string | null;
     companyPaymentAmountCents: bigint; paymentNote: string | null;
     payeeNameSnapshot: string | null; payerCompanyNameSnapshot: string | null; payerAccountKind?: string | null; updatedAt: Date;
-  }, paidAmountCents: bigint | null, projectById: Map<string, { id: string; code: string; name: string }>, spotProcurementById: Map<string, { id: string; code: string }>, userNameById: Map<string, string>, pendingRefund: boolean, pendingEvidence: boolean, pendingMyAction: boolean, canRecordPayment: boolean): FundRow {
+  }, paidAmountCents: bigint | null, projectById: Map<string, { id: string; code: string; name: string }>, spotProcurementById: Map<string, { id: string; code: string }>, spotVersionById: Map<string, { id: string; purchaserNameSnapshot?: string | null; applicationNameSnapshot?: string | null }>, spotLinesByVersionId: Map<string, Array<{ id: string; materialName: string }>>, spotLineNameById: Map<string, string>, spotPaymentLinesByPaymentId: Map<string, Array<{ procurementLineId?: string | null; expectedInvoiceCondition?: string | null; vatRateLabelSnapshot?: string | null }>>, userNameById: Map<string, string>, pendingRefund: boolean, pendingEvidence: boolean, pendingMyAction: boolean, canRecordPayment: boolean): FundRow {
     const payerName =
       payment.payerCompanyNameSnapshot ??
       (payment.payerAccountKind === "public_cash"
@@ -1224,13 +1438,36 @@ export class FundsWorkbenchService {
           ? "待付款时确定"
           : null);
     const procurementCode = spotProcurementById.get(payment.procurementId)?.code?.trim() || null;
+    const spotVersion = spotVersionById.get(payment.procurementVersionId);
+    const purchaserName = cleanSummaryText(spotVersion?.purchaserNameSnapshot);
+    const versionApplicantName = cleanSummaryText(spotVersion?.applicationNameSnapshot);
     const handlerName =
       (payment.handlerUserId ? userNameById.get(payment.handlerUserId) : undefined) ??
       (payment.createdByUserId ? userNameById.get(payment.createdByUserId) : undefined) ??
+      purchaserName ??
       null;
     const applicantName =
       (payment.createdByUserId ? userNameById.get(payment.createdByUserId) : undefined) ??
+      versionApplicantName ??
       handlerName;
+    const paymentLines = spotPaymentLinesByPaymentId.get(payment.id) ?? [];
+    const paidMaterialNames = paymentLines
+      .map((line) => (line.procurementLineId ? spotLineNameById.get(line.procurementLineId) : undefined))
+      .filter((name): name is string => Boolean(name));
+    const versionMaterialNames = (spotLinesByVersionId.get(payment.procurementVersionId) ?? []).map(
+      (line) => line.materialName
+    );
+    const materialSummary = formatItemListSummary(
+      paidMaterialNames.length ? paidMaterialNames : versionMaterialNames
+    );
+    const invoiceSummary = summarizeSpotPaymentInvoiceTag(paymentLines);
+    const summaryTags = buildSummaryTags([invoiceSummary, materialSummary]);
+    const extra: Partial<FundRow> = {
+      ...(summaryTags?.length ? { summaryTags } : {}),
+      ...(purchaserName ? { purchaserName } : {}),
+      ...(materialSummary ? { materialSummary } : {}),
+      ...(invoiceSummary ? { invoiceSummary } : {})
+    };
     return this.row({
       id: payment.id,
       code: payment.code,
@@ -1250,7 +1487,8 @@ export class FundsWorkbenchService {
       pendingMyAction,
       canRecordPayment,
       createdAt: payment.createdAt ?? payment.updatedAt,
-      updatedAt: payment.updatedAt
+      updatedAt: payment.updatedAt,
+      ...(Object.keys(extra).length ? { extra } : {})
     });
   }
 
@@ -1262,7 +1500,7 @@ export class FundsWorkbenchService {
     payeeAccountNameSnapshot?: string | null; payeeBankNameSnapshot?: string | null; payeeBankAccountSnapshot?: string | null;
     requestedAmountCents: bigint;
     companyPayableAmountCents: bigint; createdAt?: Date; updatedAt: Date;
-  }, paidAmountCents: bigint | null, projectById: Map<string, { id: string; code: string; name: string }>, userNameById: Map<string, string>, pendingMyAction: boolean, canRecordPayment: boolean): FundRow[] {
+  }, paidAmountCents: bigint | null, projectById: Map<string, { id: string; code: string; name: string }>, userNameById: Map<string, string>, expenseLines: ReadonlyArray<{ evidenceType?: string | null; receiptCount?: number | null; expenseCategory?: string | null }>, pendingMyAction: boolean, canRecordPayment: boolean): FundRow[] {
     const project = expense.projectId ? projectById.get(expense.projectId) ?? null : null;
     const expensePayerName =
       expense.paymentSubjectNameSnapshot ??
@@ -1287,7 +1525,18 @@ export class FundsWorkbenchService {
       (expense.handledByUserId ? userNameById.get(expense.handledByUserId) : undefined) ??
       applicantName;
     const createdAt = expense.createdAt ?? expense.updatedAt;
-    const batchPaymentMeta = {
+    const lineSummary = summarizeExpenseClaimLines(expenseLines);
+    const invoiceSummary = lineSummary.invoiceSummary;
+    const summaryTags = buildSummaryTags([
+      expense.projectId ? null : "公司日常",
+      invoiceSummary,
+      lineSummary.primaryCategory
+    ]);
+    const summaryExtra: Partial<FundRow> = {
+      ...(summaryTags?.length ? { summaryTags } : {}),
+      ...(invoiceSummary ? { invoiceSummary } : {})
+    };
+    const batchPaymentMeta: Partial<FundRow> = {
       paymentSubject: expense.paymentSubject ?? null,
       originalDebtorCompanyId: expense.companyEntityNameSnapshot?.trim() ? (expense.companyEntityId ?? null) : null,
       payeeIdentityKey: payeeIdentity.payeeIdentityKey || null,
@@ -1295,7 +1544,8 @@ export class FundsWorkbenchService {
       applicantPhoneSnapshot: expense.applicantPhoneSnapshot ?? null,
       payeeAccountNameSnapshot: expense.payeeAccountNameSnapshot ?? null,
       payeeBankNameSnapshot: expense.payeeBankNameSnapshot ?? null,
-      payeeBankAccountSnapshot: expense.payeeBankAccountSnapshot ?? null
+      payeeBankAccountSnapshot: expense.payeeBankAccountSnapshot ?? null,
+      ...summaryExtra
     };
     if (expense.claimType === "reimbursement" && expense.companyPayableAmountCents > 0n) {
       return [this.row({
@@ -1363,7 +1613,8 @@ export class FundsWorkbenchService {
         pendingMyAction,
         canRecordPayment,
         createdAt,
-        updatedAt: expense.updatedAt
+        updatedAt: expense.updatedAt,
+        ...(Object.keys(summaryExtra).length ? { extra: summaryExtra } : {})
       })];
     }
     return [];

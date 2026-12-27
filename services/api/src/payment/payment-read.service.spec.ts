@@ -4595,4 +4595,174 @@ describe("PaymentReadService", () => {
       ).rejects.toThrow("对上合同为施工企业向我方拨款合同，不支持下游付款或资金计划业务");
     }
   });
+
+  it("exposes contractTypeLabel and paymentSourceLabel across settlement, advance, direct, affiliate, and historical takeover ledger rows", async () => {
+    const now = new Date("2026-12-27T04:00:00.000Z");
+    const prisma = {
+      paymentRequest: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "pay-set",
+            projectId: "project-1",
+            contractId: "c-mat",
+            contractVersionId: "cv-mat",
+            settlementId: "set-1",
+            signedSettlementId: null,
+            affiliateContractFactId: null,
+            affiliateSettlementFactId: null,
+            sourceType: "settlement",
+            paymentSubjectType: "our_company",
+            code: "FK-SET-01",
+            status: "approved_pending_payment",
+            requestedAmountCents: 100_000n,
+            approvedAmountCents: 100_000n,
+            paidAmountCents: 0n,
+            paymentMatter: "材料一期结算款",
+            createdAt: now,
+            updatedAt: now
+          },
+          {
+            id: "pay-adv",
+            projectId: "project-1",
+            contractId: "c-eq",
+            contractVersionId: "cv-eq",
+            settlementId: null,
+            signedSettlementId: null,
+            affiliateContractFactId: null,
+            affiliateSettlementFactId: null,
+            sourceType: "contract_advance",
+            paymentSubjectType: "our_company",
+            code: "FK-ADV-01",
+            status: "approved_pending_payment",
+            requestedAmountCents: 50_000n,
+            approvedAmountCents: 50_000n,
+            paidAmountCents: 0n,
+            paymentMatter: "设备进场预付",
+            createdAt: now,
+            updatedAt: now
+          },
+          {
+            id: "pay-due",
+            projectId: "project-1",
+            contractId: "c-direct",
+            contractVersionId: "cv-direct",
+            settlementId: null,
+            signedSettlementId: null,
+            affiliateContractFactId: null,
+            affiliateSettlementFactId: null,
+            sourceType: "contract_due",
+            paymentSubjectType: "our_company",
+            code: "FK-DUE-01",
+            status: "approved_pending_payment",
+            requestedAmountCents: 30_000n,
+            approvedAmountCents: 30_000n,
+            paidAmountCents: 0n,
+            paymentMatter: "按约定节点直付",
+            createdAt: now,
+            updatedAt: now
+          },
+          {
+            id: "pay-aff-set",
+            projectId: "project-1",
+            contractId: null,
+            contractVersionId: null,
+            settlementId: null,
+            signedSettlementId: null,
+            affiliateContractFactId: "aff-fact-1",
+            affiliateSettlementFactId: "aff-set-1",
+            sourceType: "affiliate_settlement_fact",
+            paymentSubjectType: "affiliate",
+            code: "FK-AFF-SET",
+            status: "approved_pending_payment",
+            requestedAmountCents: 80_000n,
+            approvedAmountCents: 80_000n,
+            paidAmountCents: 0n,
+            paymentMatter: "表外劳务结算付款",
+            createdAt: now,
+            updatedAt: now
+          },
+          {
+            id: "pay-aff-direct",
+            projectId: "project-1",
+            contractId: null,
+            contractVersionId: null,
+            settlementId: null,
+            signedSettlementFactId: null,
+            affiliateContractFactId: "aff-fact-2",
+            affiliateSettlementFactId: null,
+            sourceType: "affiliate_direct_payment",
+            paymentSubjectType: "affiliate",
+            code: "FK-AFF-DIR",
+            status: "approved_pending_payment",
+            requestedAmountCents: 60_000n,
+            approvedAmountCents: 60_000n,
+            paidAmountCents: 0n,
+            paymentMatter: "表外专业分包直付",
+            createdAt: now,
+            updatedAt: now
+          }
+        ])
+      },
+      contractTakeover: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "tk-1",
+            projectId: "project-1",
+            contractId: "c-mat",
+            contractVersionId: "cv-mat",
+            takeoverStatus: "confirmed",
+            takeoverLevel: "full",
+            historicalInitialSettlementId: null,
+            historicalPaidCents: 200_000n,
+            historicalAdvancePaidCents: 0n,
+            historicalAdvanceDeductedCents: 0n,
+            historicalProxyPaidCents: 0n,
+            activatedAt: now,
+            createdAt: now
+          }
+        ])
+      },
+      contractTakeoverHistoricalPayment: { findMany: jest.fn().mockResolvedValue([]) },
+      contractTakeoverHistoricalPaymentVoucher: { findMany: jest.fn().mockResolvedValue([]) },
+      settlement: { findMany: jest.fn().mockResolvedValue([{ id: "set-1", code: "JS-001" }]) },
+      project: { findMany: jest.fn().mockResolvedValue([{ id: "project-1", name: "测试项目" }]) },
+      contract: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "c-mat", code: "HT-MAT", name: "钢筋采购合同", contractTypeKey: "material_purchase", companyEntityName: "建工总公司", counterparty: "钢材厂", voidedAt: null },
+          { id: "c-eq", code: "HT-EQ", name: "机械租赁合同", contractTypeKey: "equipment_rental", companyEntityName: "建工总公司", counterparty: "租赁公司", voidedAt: null },
+          { id: "c-direct", code: "HT-DIR", name: "咨询服务合同", contractTypeKey: "other", companyEntityName: "建工总公司", counterparty: "咨询机构", voidedAt: null }
+        ])
+      },
+      contractVersion: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "cv-mat", signingSubjectType: "our_company", settlementMode: "settlement_required", companyEntityNameSnapshot: "建工总公司", affiliateNameSnapshot: null, draftData: {} },
+          { id: "cv-eq", signingSubjectType: "our_company", settlementMode: "settlement_required", companyEntityNameSnapshot: "建工总公司", affiliateNameSnapshot: null, draftData: {} },
+          { id: "cv-direct", signingSubjectType: "our_company", settlementMode: "direct_payment", companyEntityNameSnapshot: "建工总公司", affiliateNameSnapshot: null, draftData: {} }
+        ])
+      },
+      projectAffiliateContractFact: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "aff-fact-1", ledgerId: "l-1", contractType: "labor_subcontract", externalContractReference: "BW-LB-01", counterpartyName: "劳务公司", affiliateNameSnapshot: "表外施工企业" },
+          { id: "aff-fact-2", ledgerId: "l-2", contractType: "professional_subcontract", externalContractReference: "BW-PR-01", counterpartyName: "幕墙公司", affiliateNameSnapshot: "表外施工企业" }
+        ])
+      },
+      projectAffiliateSettlementFact: {
+        findMany: jest.fn().mockResolvedValue([{ id: "aff-set-1", periodLabel: "2026年12月" }])
+      },
+      paymentExecution: { findMany: jest.fn().mockResolvedValue([]) }
+    };
+    const service = new PaymentReadService(withSignedAgreementLookup(prisma));
+    const ledger = await service.listRecent(50);
+
+    expect(ledger.rows).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ paymentNo: "FK-SET-01", contractTypeLabel: "材料采购", paymentSourceLabel: "结算付款" }),
+        expect.objectContaining({ paymentNo: "FK-ADV-01", contractTypeLabel: "设备租赁", paymentSourceLabel: "合同预付款" }),
+        expect.objectContaining({ paymentNo: "FK-DUE-01", contractTypeLabel: "直接付款合同", paymentSourceLabel: "按合同约定直付" }),
+        expect.objectContaining({ paymentNo: "FK-AFF-SET", contractTypeLabel: "劳务分包", paymentSourceLabel: "表外结算付款" }),
+        expect.objectContaining({ paymentNo: "FK-AFF-DIR", contractTypeLabel: "专业分包", paymentSourceLabel: "表外直接付款" }),
+        expect.objectContaining({ id: "simple-opening-paid:tk-1", contractTypeLabel: "材料采购", paymentSourceLabel: "历史接管期初" })
+      ])
+    );
+  });
 });
