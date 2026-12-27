@@ -367,10 +367,17 @@ describe("project operating overview structure", () => {
     expect(metricsSource).toContain("summary?.unknownContractCount");
   });
 
-  it("renders all active contracts in the drilldown TDesign table with upward distinction and detail navigation", () => {
+  it("renders all active contracts in the drilldown TDesign table with upward distinction, bilateral parties via JgPartyPair, and detail navigation", () => {
     expect(drilldownPanelSource).toContain("<t-table");
     expect(drilldownPanelSource).toContain(':columns="contractDrilldownTableColumns"');
     expect(source).toContain(':rows="overview.contractDrilldown ?? []"');
+    expect(source).toContain(':our-company-name="generalContractorCompany?.name || overview?.constructionEnterprise?.name || \'\'"');
+    expect(drilldownPanelSource).toContain("ourCompanyName?: string");
+    expect(drilldownPanelSource).toContain("<JgPartyPair");
+    expect(drilldownPanelSource).toContain('payer-label="甲方"');
+    expect(drilldownPanelSource).toContain('payee-label="乙方"');
+    expect(drilldownPanelSource).toContain("resolveContractParties(row)");
+    expect(drilldownPanelSource.match(/<t-tag\b/gi) ?? []).toHaveLength(3);
     expect(drilldownPanelSource).toContain("contractDrilldownCategoryBadge(row)");
     expect(drilldownPanelSource).toContain("formatContractDrilldownAmount(row)");
     expect(drilldownPanelSource).toContain("contractDrilldownPaidHints(row)");
@@ -403,19 +410,42 @@ describe("project operating overview structure", () => {
     expect(source).toContain('statusLabel === "已确认收支及资金金额完整" ? "系统内账目无冲突" : statusLabel');
   });
 
-  it("removes brand-blue hero card emphasis, 11px hints, arrow pseudo-icons, and upgrades cash waterfall display", () => {
+  it("composes the cockpit header, metric strip, cash status bar, and accounting tables through shared financial-report primitives without raw tags or brand-blue page emphasis", () => {
+    const periodContextBarSource = readLocal("../../components/JgPeriodContextBar.vue");
+    const metricStripSource = readLocal("../../components/JgMetricStrip.vue");
+    const statusBarSource = readLocal("../../components/JgStatusBar.vue");
+    const accountingTableSource = readLocal("../../components/JgAccountingTable.vue");
+
+    expect(source).toContain("<JgPeriodContextBar");
+    expect(source).toContain("<JgMetricStrip");
+    expect(source).toContain("<JgStatusBar");
+    expect(source.match(/<JgAccountingTable\b/g)).toHaveLength(2);
+    expect(source).not.toMatch(/<t-tag\b/i);
     expect(source).not.toContain("cockpit-kpi-card__arrow");
-    expect(source).toMatch(/\.cockpit-kpi-card__hint\s*\{[^}]*font-size:\s*var\(--jg-font-size-meta\);/s);
     expect(source).not.toContain("cockpit-kpi-card__value.is-brand");
-    expect(source).toMatch(/\.cockpit-kpi-card__value\.is-muted\s*\{[^}]*color:\s*var\(--jg-color-text-secondary\);/s);
-    expect(source).toMatch(/\.cash-waterfall__seg--paid\s*\{[^}]*background:\s*var\(--jg-data-spent\);/s);
-    expect(source).toContain("cashWaterfall.paidPctText");
-    expect(source).toContain("cashWaterfall.lockedPctText");
-    expect(source).toContain("cashWaterfall.freePctText");
+    expect(source).not.toContain("var(--jg-color-brand");
+    expect(source).toContain("isHero: idx === 0");
+    expect(source).toContain('data-testid="toggle-zero-operating-metrics"');
+
+    expect(source).toContain('title="项目资金水位拆解"');
+    expect(source).toContain("cashWaterfall.baseLabel");
+    expect(source).toContain("cashWaterfall.value.paidLabel");
+    expect(source).toContain("cashWaterfall.value.lockedLabel");
+    expect(source).toContain("cashWaterfall.value.freeLabel");
+    expect(source).toContain("cashWaterfall.value.paidPctText");
+    expect(source).toContain("cashWaterfall.value.lockedPctText");
+    expect(source).toContain("cashWaterfall.value.freePctText");
     expect(source).toContain("cashWaterfall.reconcileWarning");
-    expect(source).toContain("cash-waterfall__seg--has-value");
-    expect(source).toMatch(/\.cash-waterfall__seg--locked\s*\{[^}]*background:\s*var\(--jg-color-border-strong\);/s);
-    expect(source).toMatch(/\.cash-waterfall\s*\{[^}]*background:\s*var\(--jg-color-bg-surface\);/s);
+
+    expect(periodContextBarSource).toContain('<JgStatusTag');
+    expect(periodContextBarSource).toContain('variant="dot"');
+    expect(metricStripSource).toMatch(/\.jg-metric-strip__hint\s*\{[^}]*font-size:\s*var\(--jg-font-size-meta\);/s);
+    expect(metricStripSource).toMatch(/\.jg-metric-strip__value\.is-muted\s*\{[^}]*color:\s*var\(--jg-color-text-secondary\);/s);
+    expect(statusBarSource).toMatch(/\.jg-status-bar__seg--spent\s*\{[^}]*background:\s*var\(--jg-data-spent\);/s);
+    expect(statusBarSource).toMatch(/\.jg-status-bar__seg--locked\s*\{[^}]*background:\s*var\(--jg-color-border-strong\);/s);
+    expect(statusBarSource).toContain("jg-status-bar__seg--has-value");
+    expect(statusBarSource).toMatch(/\.jg-status-bar\s*\{[^}]*background:\s*var\(--jg-color-bg-surface\);/s);
+    expect(accountingTableSource).toContain("border-bottom: 3px double var(--jg-color-border-strong);");
   });
 
   it("isolates missing receipt definition from rendering broken password/submit controls, gates takeover write UI, adds expense detail error navigation, and wraps paid drawer table in jg-table-region", () => {

@@ -164,7 +164,8 @@ describe("useContinuousApprovalStore", () => {
     expect(store.countdownTarget?.id).toBe("approval:inst-2");
   });
 
-  it("handles 1.2s countdown auto-jump, cancel (留在本页), drawer pause, hidden pause, download cancel, and screen-lock cancel", async () => {
+  it("handles 2.5s countdown auto-jump, cancel (留在本页), drawer pause, hidden pause, download cancel, and screen-lock cancel", async () => {
+    expect(CONTINUOUS_APPROVAL_COUNTDOWN_MS).toBe(2500);
     const store = useContinuousApprovalStore();
     const router = createMockRouter();
     store.bindRouter(router, scrollResetSpy);
@@ -178,13 +179,13 @@ describe("useContinuousApprovalStore", () => {
     router.push.mockClear();
     scrollResetSpy.mockClear();
 
-    // 1. Normal 1.2s auto-jump
+    // 1. Normal 2.5s auto-jump
     mockFetchWorkItems.mockResolvedValueOnce(workItemsResponse([items[1]!, items[2]!]));
     await store.notifyActionCompleted({ workItemId: "wi-1" });
     expect(store.phase).toBe("countdown");
     expect(store.countdownTarget?.id).toBe("wi-2");
 
-    // Advance 1199ms -> not jumped yet
+    // Advance 2499ms -> not jumped yet
     await vi.advanceTimersByTimeAsync(CONTINUOUS_APPROVAL_COUNTDOWN_MS - 1);
     expect(router.push).not.toHaveBeenCalled();
 
@@ -330,7 +331,7 @@ describe("useContinuousApprovalStore", () => {
     expect(store.errorMessage).toContain("网络请求超时");
     expect(store.handledCount).toBe(0);
 
-    // Retry succeeds -> proceeds to 1.2s countdown
+    // Retry succeeds -> proceeds to 2.5s countdown
     mockFetchWorkItems.mockResolvedValueOnce(workItemsResponse([items[1]!]));
     await store.retryVerification();
     expect(store.phase).toBe("countdown");
@@ -518,7 +519,7 @@ describe("useContinuousApprovalStore", () => {
     expect(store.phase).toBe("reviewing");
     expect(store.currentId).toBe("wi-1");
 
-    // 2. 409 conflict and wi-1 is GONE from fresh pending -> auto-skip and start 1.2s countdown to wi-2
+    // 2. 409 conflict and wi-1 is GONE from fresh pending -> auto-skip and start 2.5s countdown to wi-2
     mockFetchWorkItems.mockResolvedValueOnce(workItemsResponse([items[1]!]));
     const conflictErr = new CoreFlowApiError("节点已被他人审批", 409, "CONFLICT");
     const stolenResult = await store.handleActionErrorAndCheckStolen(conflictErr);

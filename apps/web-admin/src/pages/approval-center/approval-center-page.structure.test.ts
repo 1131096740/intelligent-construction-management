@@ -3,10 +3,12 @@ import { describe, expect, it } from "vitest";
 
 const source = readFileSync(new URL("./ApprovalCenterPage.vue", import.meta.url), "utf8");
 
-describe("ApprovalCenterPage 1440px first-screen columns, URL query & quick presets", () => {
-  it("wires useUrlTableQuery with canonical reset and quick filter presets", () => {
+describe("ApprovalCenterPage 1440px first-screen columns, split peek pane, URL query & quick presets", () => {
+  it("wires useUrlTableQuery with canonical reset, ?peek sync, and quick filter presets", () => {
     expect(source).toContain("useUrlTableQuery");
     expect(source).toContain("useUrlQuerySync");
+    expect(source).toContain('readSingleRouteQuery(route.query, "peek")');
+    expect(source).toContain('peek: { type: "string", state: peekRowId, debounceMs: 0 }');
     expect(source).toContain("只看逾期");
     expect(source).toContain("待复核/归档");
     expect(source).toContain(':show-reset="true"');
@@ -15,28 +17,73 @@ describe("ApprovalCenterPage 1440px first-screen columns, URL query & quick pres
     expect(source).toContain('normalizeLegacyProject: () => ""');
   });
 
-  it("reorders default visible columns and keeps project/payee/handler visible by default", () => {
-    expect(source).toContain("schemaVersion: 3");
+  it("sets schemaVersion 6 with business-first 7 bilateral columns including 经办与提交 (1168px total <= 1183px), JgPartyPair, JgAmount, summaryTags, and optional atomic columns in column settings", () => {
+    expect(source).toContain("schemaVersion: 6");
     expect(source).toContain("approvalCenterDesktopColumns.value");
-    expect(source).toContain("projectName: { defaultVisible: true, defaultWidth: 180, minWidth: 140 }");
-    expect(source).toContain("payeeName: { defaultVisible: true, defaultWidth: 164, minWidth: 132 }");
-    expect(source).toContain("handlerName: { defaultVisible: true, defaultWidth: 116, minWidth: 96 }");
+    expect(source).toContain('summary: { label: "事由与归属", defaultWidth: 252, minWidth: 204, defaultVisible: true }');
+    expect(source).toContain('parties: { label: "交易双方", defaultWidth: 224, minWidth: 188, defaultVisible: true }');
+    expect(source).toContain('amountText: { label: "金额（元）", defaultWidth: 114, minWidth: 100, defaultVisible: true }');
+    expect(source).toContain('submittedAt: { label: "经办与提交", defaultWidth: 148, minWidth: 140, defaultVisible: true }');
+    expect(source).toContain('currentNode: { label: "当前待办人", defaultWidth: 122, minWidth: 108, defaultVisible: true }');
+    expect(source).toContain('status: { label: "状态 / 进度", defaultWidth: 144, minWidth: 136, defaultVisible: true }');
+    expect(source).toContain("<JgPartyPair");
+    expect(source).toContain("<JgAmount");
+    expect(source).toContain("normalizeApprovalAmount(row.amountText)");
+    expect(source).toContain("hide-symbol");
+    expect(source).toContain("peoplePrimaryText");
+    expect(source).toContain("rowVisibleSummaryTags");
+    expect(source).toContain("isSummaryRiskTag");
+    expect(source).toContain(':current-user-name="currentUserNameForRow(row)"');
+    expect(source).toContain('status-variant="dot"');
+    expect(source).toContain('hasVisibleModalDialog()');
+    expect(source).toContain("operation: { defaultWidth: 164, minWidth: 156 }");
+    expect(source).toContain("projectName: { defaultVisible: false");
+    expect(source).toContain("payerName: { defaultVisible: false");
+    expect(source).toContain("payeeName: { defaultVisible: false");
+    expect(source).toContain("handlerName: { defaultVisible: false");
+    expect(source).toContain("purchaserName: { defaultVisible: false");
+    expect(source).toContain('businessCode: { label: "单号", defaultVisible: false');
+    expect(source).toContain("businessTypeLabel: { defaultVisible: false");
+    expect(source).toContain('keyword-placeholder="搜索事由、单号、项目、付款方、收款方、经办人或采购人"');
     const orderMatch = source.match(
       /const APPROVAL_CENTER_FIRST_SCREEN_ORDER = \[([\s\S]*?)\];/
     );
     expect(orderMatch).not.toBeNull();
     const order = Array.from(orderMatch?.[1].matchAll(/"([^"]+)"/g) ?? []).map((m) => m[1]);
-    expect(order.slice(0, 7)).toEqual([
-      "businessCode",
-      "status",
-      "amountText",
-      "currentNode",
+    expect(order.slice(0, 6)).toEqual([
       "summary",
-      "businessTypeLabel",
-      "submittedAt"
+      "parties",
+      "amountText",
+      "submittedAt",
+      "currentNode",
+      "status"
     ]);
     expect(order.at(-1)).toBe("operation");
     expect(source).not.toContain('v-show="!compactRecords || mobileFiltersExpanded"');
+  });
+
+  it("mounts in-page desktop JgApprovalPeekPane split layout with keyboard shortcuts and zero t-drawer", () => {
+    expect(source).toContain("<JgApprovalPeekPane");
+    expect(source).not.toContain("<t-drawer");
+    expect(source).toContain("approval-row--peek-active");
+    expect(source).toContain(
+      "grid-template-columns: minmax(0, 1fr) clamp(var(--jg-layout-review-pane-min), 32vw, var(--jg-layout-review-pane-max));"
+    );
+    expect(source).toContain("@container jg-page (width >= 1120px)");
+    expect(source).toContain("ArrowDown");
+    expect(source).toContain("ArrowUp");
+    expect(source).toContain("Escape");
+  });
+
+  it("eliminates raw t-tag and warning buttons, suppresses duplicate counts, and fixes mobile card navigation & rejection alert", () => {
+    expect(source).not.toMatch(/<t-tag(?=\s|\/?>)/u);
+    expect(source).not.toContain('theme="warning"');
+    expect(source).toContain("<JgStatusTag");
+    expect(source).toContain(':total-content="false"');
+    expect(source).toContain(':risk="row.overdue || row.isRejected"');
+    expect(source).toContain(':new-tab="false"');
+    expect(source).toContain("approval-mobile-rejected");
+    expect(source).toContain("shouldShowParallelCompletionText");
   });
 
   it("uses a single continuous approval button without toggle switch or row-click queue hijacking", () => {

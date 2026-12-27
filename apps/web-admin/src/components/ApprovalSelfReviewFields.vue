@@ -10,12 +10,14 @@
     />
     <t-textarea
       v-model="reasonModel"
+      :disabled="disabled"
       placeholder="请填写独立的自审原因"
     />
     <t-input
       v-model="passwordModel"
       type="password"
       autocomplete="current-password"
+      :disabled="disabled"
       placeholder="请输入当前密码"
     />
   </div>
@@ -24,11 +26,17 @@
 <script setup lang="ts">
 import { computed } from "vue";
 
-const props = defineProps<{
-  required: boolean;
-  selfReviewReason: string;
-  confirmationPassword: string;
-}>();
+const props = withDefaults(
+  defineProps<{
+    required: boolean;
+    selfReviewReason: string;
+    confirmationPassword: string;
+    disabled?: boolean;
+  }>(),
+  {
+    disabled: false
+  }
+);
 
 const emit = defineEmits<{
   "update:selfReviewReason": [value: string];

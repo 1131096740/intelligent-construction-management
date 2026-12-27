@@ -975,7 +975,7 @@ describe("web admin routes", () => {
       { label: "资金办理工作台", path: "/统一资金办理工作台" },
       { label: "项目资金计划", path: "/项目资金计划" },
       { label: "资金账户", path: "/资金账户" },
-      { label: "付款台账", path: "/付款管理" },
+      { label: "合同付款台账", path: "/付款管理" },
       { label: "付款工作台", path: "/付款工作台" },
       { label: "统一借款总台账", path: "/借款总台账" },
       { label: "资金流水明细账", path: "/资金流水" },
@@ -1030,7 +1030,7 @@ describe("web admin routes", () => {
       "资金办理工作台",
       "项目资金计划",
       "资金账户",
-      "付款台账",
+      "合同付款台账",
       "付款工作台",
       "统一借款总台账",
       "资金流水明细账",
@@ -1060,6 +1060,7 @@ describe("web admin routes", () => {
     expect(childRoute("必要费用准备")?.meta?.title).toBe("收尾与质保预留金");
     expect(childRoute("一般争议资金")?.meta?.title).toBe("争议冻结资金");
     expect(childRoute("财务报表中心")?.meta?.title).toBe("财务报表中心");
+    expect(childRoute("付款管理")?.meta?.title).toBe("合同付款台账");
   });
 
   it("ensures every non-redirect route defines a non-empty meta.title", () => {
@@ -1204,7 +1205,7 @@ describe("web admin routes", () => {
       "资金办理工作台",
       "项目资金计划",
       "资金账户",
-      "付款台账",
+      "合同付款台账",
       "付款工作台",
       "统一借款总台账",
       "资金流水明细账",
@@ -1224,7 +1225,7 @@ describe("web admin routes", () => {
       "内部银行总表",
       "项目资金计划",
       "资金账户",
-      "付款台账",
+      "合同付款台账",
       "付款工作台",
       "统一借款总台账",
       "资金流水明细账",

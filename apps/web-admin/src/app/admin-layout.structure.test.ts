@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   AUTO_COLLAPSE_SIDEBAR_MEDIA_QUERY,
   COMPACT_NAVIGATION_MEDIA_QUERY,
+  isMobileFocusSubpageRoute,
   readExplicitSidebarPreference,
   resolveSidebarCollapsedState,
   sidebarCollapsedStorageKey
@@ -146,5 +147,20 @@ describe("admin navigation accessibility and responsive boundary", () => {
     expect(layout).toMatch(/\.header-breadcrumb__current\s*\{[^}]*min-width:\s*0;[^}]*overflow:\s*hidden;[^}]*text-overflow:\s*ellipsis;/s);
     expect(layout).toMatch(/\.header-tools\s*\{[^}]*flex:\s*0 1 auto;[^}]*min-width:\s*0;/s);
     expect(navigation).toMatch(/\.business-navigation__badge\s*:deep\(\.t-badge--circle\)[\s\S]*position:\s*static;\s*transform:\s*none;/);
+  });
+
+  it("hides mobile bottom tab bar on secondary focus subpages and prevents badge top clipping", () => {
+    expect(isMobileFocusSubpageRoute({ path: "/首页", params: {}, meta: {} })).toBe(false);
+    expect(isMobileFocusSubpageRoute({ path: "/审批中心", params: {}, meta: {} })).toBe(false);
+    expect(isMobileFocusSubpageRoute({ path: "/项目经营", params: {}, meta: {} })).toBe(false);
+    expect(isMobileFocusSubpageRoute({ path: "/付款管理", params: {}, meta: {} })).toBe(false);
+    expect(isMobileFocusSubpageRoute({ path: "/费用与报销工作台/新建", params: {}, meta: {} })).toBe(true);
+    expect(isMobileFocusSubpageRoute({ path: "/付款管理/pay-1", params: { paymentId: "pay-1" }, meta: {} })).toBe(true);
+    expect(isMobileFocusSubpageRoute({ path: "/合同管理/c-1", params: { contractId: "c-1" }, meta: {} })).toBe(true);
+    expect(isMobileFocusSubpageRoute({ path: "/费用与报销/claim-1/修改草稿", params: { claimId: "claim-1" }, meta: {} })).toBe(true);
+    expect(layout).toContain("admin-shell--mobile-focus-subpage");
+    expect(layout).toContain("mobile-bottom__icon-slot");
+    expect(layout).toContain("mobile-bottom__badge");
+    expect(layout).toContain("overflow: visible;");
   });
 });

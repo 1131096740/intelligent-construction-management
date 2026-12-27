@@ -38,6 +38,7 @@ describe("JgActionPageShell backTo navigation fallback", () => {
     app.provide(routerKey, { push } as never);
     app.component("t-button", TButtonStub);
     app.component("t-tag", defineComponent({ setup: (_, { slots }) => () => h("span", slots.default?.()) }));
+    app.component("t-skeleton", defineComponent({ setup: () => () => h("div") }));
 
     const html = await renderToString(app);
     expect(html).toContain("返回资金账户");
@@ -59,11 +60,107 @@ describe("JgActionPageShell backTo navigation fallback", () => {
     app.provide(routerKey, { push } as never);
     app.component("t-button", TButtonStub);
     app.component("t-tag", defineComponent({ setup: (_, { slots }) => () => h("span", slots.default?.()) }));
+    app.component("t-skeleton", defineComponent({ setup: () => () => h("div") }));
 
     await renderToString(app);
     expect(capturedClicks).toHaveLength(1);
     capturedClicks[0]();
     expect(onBack).toHaveBeenCalledTimes(1);
     expect(push).not.toHaveBeenCalled();
+  });
+
+  it("renders form skeleton cards when loading=true and replaces body slot cleanly", async () => {
+    capturedClicks.length = 0;
+    const skeletonCalls: Array<{ animation: string; loading: boolean }> = [];
+    const TSkeletonStub = defineComponent({
+      name: "TSkeleton",
+      props: {
+        animation: { type: String, default: "" },
+        loading: { type: Boolean, default: false }
+      },
+      setup(props) {
+        skeletonCalls.push({ animation: props.animation, loading: props.loading });
+        return () => h("div", { class: "t-skeleton-stub", "data-animation": props.animation });
+      }
+    });
+
+    const app = createSSRApp(
+      defineComponent({
+        render() {
+          return h(
+            JgActionPageShell,
+            {
+              title: "新建费用申请",
+              loading: true,
+              loadingLabel: "正在准备费用表单…"
+            },
+            {
+              default: () => h("div", { class: "real-form-body" }, "真实表单正文")
+            }
+          );
+        }
+      })
+    );
+    app.component("t-button", TButtonStub);
+    app.component("t-tag", defineComponent({ setup: (_, { slots }) => () => h("span", slots.default?.()) }));
+    app.component("t-skeleton", TSkeletonStub);
+
+    const html = await renderToString(app);
+    expect(html).toContain("jg-action-page__skeleton");
+    expect(html).toContain("正在准备费用表单…");
+    expect(html).toContain('data-animation="gradient"');
+    expect(html).not.toContain("real-form-body");
+    expect(skeletonCalls.length).toBeGreaterThanOrEqual(2);
+    expect(skeletonCalls.every((call) => call.animation === "gradient" && call.loading)).toBe(true);
+  });
+
+  it("flattens #footer without jg-surface-panel wrapper when stickyFooter=true while keeping default footer box backward compatible", async () => {
+    const stickyApp = createSSRApp(
+      defineComponent({
+        render() {
+          return h(
+            JgActionPageShell,
+            {
+              title: "吸底表单",
+              stickyFooter: true
+            },
+            {
+              default: () => h("div", "表单内容"),
+              footer: () => h("div", { class: "custom-sticky-bar" }, "吸底操作栏")
+            }
+          );
+        }
+      })
+    );
+    stickyApp.component("t-button", TButtonStub);
+    stickyApp.component("t-tag", defineComponent({ setup: (_, { slots }) => () => h("span", slots.default?.()) }));
+    stickyApp.component("t-skeleton", defineComponent({ setup: () => () => h("div") }));
+    const stickyHtml = await renderToString(stickyApp);
+    expect(stickyHtml).toContain("jg-action-page--sticky-footer");
+    expect(stickyHtml).toContain("custom-sticky-bar");
+    expect(stickyHtml).not.toContain("jg-action-page__footer");
+
+    const defaultApp = createSSRApp(
+      defineComponent({
+        render() {
+          return h(
+            JgActionPageShell,
+            {
+              title: "默认页脚表单"
+            },
+            {
+              default: () => h("div", "表单内容"),
+              footer: () => h("div", { class: "default-footer-btn" }, "提交")
+            }
+          );
+        }
+      })
+    );
+    defaultApp.component("t-button", TButtonStub);
+    defaultApp.component("t-tag", defineComponent({ setup: (_, { slots }) => () => h("span", slots.default?.()) }));
+    defaultApp.component("t-skeleton", defineComponent({ setup: () => () => h("div") }));
+    const defaultHtml = await renderToString(defaultApp);
+    expect(defaultHtml).toContain("jg-action-page__footer jg-surface-panel");
+    expect(defaultHtml).toContain("default-footer-btn");
   });
 });

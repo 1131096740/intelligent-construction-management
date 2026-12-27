@@ -108,7 +108,10 @@ const testRenderer = createRenderer<TestNode, TestNode>({
 });
 
 function collectText(node: TestNode): string {
-  return [node.text, ...node.children.map(collectText)].filter(Boolean).join(" ");
+  if (node.tag === "comment") return "";
+  if (node.tag === "text") return node.text;
+  const joiner = node.tag === "div" || node.tag === "root" ? " " : "";
+  return [node.text, ...node.children.map(collectText)].filter(Boolean).join(joiner);
 }
 
 function findNodes(node: TestNode, predicate: (item: TestNode) => boolean): TestNode[] {
@@ -222,5 +225,72 @@ describe("JgPendingHandlerCell", () => {
     await nextTick();
     expect(collectText(emptyContainer)).toContain("—");
     expect(collectText(emptyContainer)).toContain("待审核");
+  });
+
+  it("renders each name in an unbreakable nowrap span and highlights currentUserName as 你 with full names preserved in title/tooltip", async () => {
+    const sfcSource = readFileSync(
+      fileURLToPath(new URL("./JgPendingHandlerCell.vue", import.meta.url)),
+      "utf8"
+    );
+    expect(sfcSource).toMatch(/\.jg-pending-handler-cell__name\s*\{[^}]*white-space:\s*nowrap/s);
+    expect(sfcSource).toMatch(/\.jg-pending-handler-cell__name\s*\{[^}]*word-break:\s*keep-all/s);
+
+    const container = mountCell({
+      names: ["杨济旭", "杨颖", "马利江"],
+      mode: "all",
+      currentUserName: "杨济旭"
+    });
+    await nextTick();
+
+    const primary = findNodes(container, (node) =>
+      String(node.props.class ?? "").includes("jg-pending-handler-cell__primary")
+    )[0];
+    const nameNodes = findNodes(container, (node) =>
+      String(node.props.class ?? "").includes("jg-pending-handler-cell__name")
+    );
+    expect(nameNodes).toHaveLength(3);
+    expect(collectText(primary).trim()).toBe("你、杨颖、马利江");
+    expect(primary.props.title).toBe("杨济旭、杨颖、马利江");
+    expect(nameNodes[0]?.props["data-is-self"]).toBe("true");
+    expect(String(nameNodes[0]?.props.class ?? "")).toContain("jg-pending-handler-cell__name--self");
+    expect(nameNodes[1]?.props["data-is-self"]).toBeUndefined();
+    expect(nameNodes[2]?.props["data-is-self"]).toBeUndefined();
+
+    // Truncated list highlights self in preview while keeping full original name list in tooltip
+    const truncated = mountCell({
+      names: ["杨济旭", "杨颖", "马利江", "赵敏"],
+      mode: "all",
+      currentUserName: "杨济旭"
+    });
+    await nextTick();
+    const tooltip = findNodes(truncated, (node) => node.tag === "TTooltip")[0];
+    expect(tooltip.props.content).toBe("杨济旭、杨颖、马利江、赵敏");
+    expect(collectText(tooltip).trim()).toBe("你、杨颖 等 4 人");
+
+    // Truncated list promotes self when self is at index >= previewCount, keeping original tooltip order
+    const truncatedLateSelf = mountCell({
+      names: ["杨颖", "马利江", "赵敏", "杨济旭"],
+      mode: "all",
+      currentUserName: "杨济旭"
+    });
+    await nextTick();
+    const lateTooltip = findNodes(truncatedLateSelf, (node) => node.tag === "TTooltip")[0];
+    expect(lateTooltip.props.content).toBe("杨颖、马利江、赵敏、杨济旭");
+    expect(collectText(lateTooltip).trim()).toBe("你、杨颖 等 4 人");
+
+    // Backward-compatible when currentUserName is omitted or unmatched
+    const withoutSelf = mountCell({
+      names: ["杨济旭", "杨颖", "马利江"],
+      mode: "all"
+    });
+    await nextTick();
+    const withoutSelfPrimary = findNodes(withoutSelf, (node) =>
+      String(node.props.class ?? "").includes("jg-pending-handler-cell__primary")
+    )[0];
+    expect(collectText(withoutSelfPrimary).trim()).toBe("杨济旭、杨颖、马利江");
+    expect(withoutSelfPrimary.props.title).toBeUndefined();
+    expect(
+      findNodes(withoutSelf, (node) => node.props["data-is-self"] === "true")
+    ).toHaveLength(0);
   });
 });

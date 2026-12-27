@@ -267,6 +267,9 @@ describe("PaymentListPage & RegisteredPaymentExecutionPanel table refactor", () 
           project: "西山区示范项目",
           signingParty: "建工总公司",
           counterparty: "云南钢材供应有限公司",
+          contractRelationshipLabel: "表内",
+          contractTypeLabel: "材料采购",
+          paymentSourceLabel: "结算付款",
           paymentMatter: "支付第 2 期主体钢筋进度款，附验收单与发票清单",
           initiatorName: "王经办",
           requestedAmount: "¥120,000.00",
@@ -347,12 +350,28 @@ describe("PaymentListPage & RegisteredPaymentExecutionPanel table refactor", () 
     });
   });
 
-  it("renders PaymentListPage with default key decision columns, zero ellipsis, and forwards header sort changes", async () => {
-    const { html, captured } = await renderComponent(PaymentListPage);
+  it("renders PaymentListPage with 6 elastic dual-track columns, zero ellipsis, footer totals, row-click navigation, and header sort forwarding", async () => {
+    const { html, captured, router } = await renderComponent(PaymentListPage);
+    const plainText = html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
 
+    expect(html).toContain("支付第 2 期主体钢筋进度款，附验收单与发票清单");
+    expect(html).toContain("表内 · 材料采购 · 结算付款");
+    expect(html).toContain("FK-2026-001");
+    expect(html).toContain("西山区示范项目");
     expect(html).toContain("主体结构钢筋采购合同");
     expect(html).toContain("云南钢材供应有限公司");
-    expect(html).toContain("¥50,000.00");
+    expect(html).toContain('data-testid="jg-party-pair"');
+    expect(plainText).toContain("付款方 建工总公司");
+    expect(plainText).toContain("收款方 云南钢材供应有限公司");
+    expect(plainText).toContain("120,000.00");
+    expect(plainText).toContain("已实付");
+    expect(plainText).toContain("50,000.00");
+    expect(html).toContain("王经办");
+    expect(html).toContain("2026-12-10 10:00");
+    expect(html).toContain("jg-status-tag--dot");
+    expect(html).toContain("部分付款");
+    expect(html).toContain("已批待付");
+    expect(html).toContain("出纳");
 
     expect(mocks.fetchPaymentLifecycleLedger).toHaveBeenCalledWith(
       "formal_ledger",
@@ -366,19 +385,24 @@ describe("PaymentListPage & RegisteredPaymentExecutionPanel table refactor", () 
     const columns = (tableCall!.attrs.columns as Array<{ colKey: string; ellipsis?: unknown }>) ?? [];
     expect(columns.every((col) => col.ellipsis === false)).toBe(true);
     expect(columns.map((col) => col.colKey)).toEqual([
-      "paymentNo",
-      "project",
-      "contractName",
-      "paymentMatter",
+      "matterSummary",
       "counterparty",
-      "initiatorName",
       "requestedAmount",
-      "paidAmountCents",
-      "approvalStatus",
+      "initiatorName",
       "paymentStatus",
-      "pendingOwner",
-      "createdAt",
       "operation"
+    ]);
+
+    const footData = (tableCall!.attrs["foot-data"] ?? tableCall!.attrs.footData) as
+      | Array<Record<string, unknown>>
+      | undefined;
+    expect(footData).toEqual([
+      expect.objectContaining({
+        __isFoot: true,
+        matterSummary: "本页合计（1 笔）",
+        requestedAmount: "120,000.00",
+        paidAmountCents: "50,000.00"
+      })
     ]);
 
     const onSortChange = tableCall!.attrs.onSortChange as (sort: {
@@ -393,6 +417,15 @@ describe("PaymentListPage & RegisteredPaymentExecutionPanel table refactor", () 
       1,
       20,
       expect.objectContaining({ sort: "createdAt:asc" })
+    );
+
+    onSortChange({ sortBy: "initiatorName", descending: true });
+    await flushPromises();
+    expect(mocks.fetchPaymentLifecycleLedger).toHaveBeenLastCalledWith(
+      "formal_ledger",
+      1,
+      20,
+      expect.objectContaining({ sort: "createdAt:desc" })
     );
 
     onSortChange({ sortBy: "requestedAmount", descending: false });
@@ -422,6 +455,22 @@ describe("PaymentListPage & RegisteredPaymentExecutionPanel table refactor", () 
       20,
       expect.objectContaining({ sort: "createdAt:desc" })
     );
+
+    // Row click opens payment detail while ignoring clicks inside interactive links/buttons
+    const pushSpy = vi.spyOn(router, "push");
+    const onRowClick = tableCall!.attrs.onRowClick as ((ctx: unknown) => void) | undefined;
+    expect(onRowClick).toBeDefined();
+    onRowClick?.({
+      row: { id: "pay-1" },
+      e: { target: { closest: () => ({}) } }
+    });
+    expect(pushSpy).not.toHaveBeenCalled();
+
+    onRowClick?.({
+      row: { id: "pay-1" },
+      e: { target: { closest: () => null } }
+    });
+    expect(pushSpy).toHaveBeenCalledWith("/付款管理/pay-1");
   });
 
   it("renders RegisteredPaymentExecutionPanel with projectName, payeeName, paymentMatter, and direct JgBusinessRecordLink to payment details", async () => {
@@ -568,5 +617,125 @@ describe("PaymentListPage & RegisteredPaymentExecutionPanel table refactor", () 
         keyword: "混凝土"
       })
     );
+  });
+
+  it("clearly displays 待确定 as payer instead of hiding signingParty when unconfirmed", async () => {
+    mocks.fetchPaymentLifecycleLedger.mockResolvedValueOnce({
+      rows: [
+        {
+          id: "pay-pending-payer",
+          paymentNo: "FK-2026-301",
+          contractId: "con-3",
+          contractNo: "HT-2026-301",
+          contractName: "临时机械租赁合同",
+          settlementNo: "JS-2026-301",
+          projectId: "proj-1",
+          project: "西山区示范项目",
+          signingParty: "待确定",
+          counterparty: "昆明机械租赁有限公司",
+          paymentMatter: "机械台班费用结算款",
+          initiatorName: "张经办",
+          requestedAmount: "¥30,000.00",
+          requestedAmountCents: "3000000",
+          paidAmountCents: "0",
+          approvalStatus: "审批中",
+          approvalTone: "primary",
+          paymentStatus: "未付款",
+          paymentTone: "default",
+          currentNode: "财务主管",
+          ownerDepartment: "财务部",
+          pendingOwner: "财务主管",
+          stalledFor: "1天",
+          returnReason: "—",
+          nextAction: "查看",
+          createdAt: "2026-12-10T02:00:00.000Z",
+          updatedAt: "2026-12-11T04:00:00.000Z",
+          lifecycleKind: "formal_record",
+          ledgerView: "formal_ledger",
+          lifecycleUpdatedAt: "2026-12-11T04:00:00.000Z",
+          availableActions: [],
+          blockedReasons: []
+        }
+      ],
+      view: "formal_ledger",
+      hasPersistentDraft: false,
+      pagination: { page: 1, pageSize: 20, total: 1, totalPages: 1 },
+      viewCounts: { formal_ledger: 1, my_drafts: 0, returned_for_revision: 0, ended: 0 },
+      statistics: {
+        formalRequestedAmountCents: "3000000",
+        formalPaidAmountCents: "0",
+        pendingApproval: 1,
+        pendingPayment: 0,
+        paid: 0
+      },
+      columns: []
+    });
+
+    const { html } = await renderComponent(PaymentListPage);
+    const plainText = html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+    expect(plainText).toContain("付款方 待确定");
+    expect(plainText).toContain("收款方 昆明机械租赁有限公司");
+  });
+
+  it("deduplicates sourceLabel and paymentSourceLabel for historical takeover rows while exposing relationship and contract type", async () => {
+    mocks.fetchPaymentLifecycleLedger.mockResolvedValueOnce({
+      rows: [
+        {
+          id: "pay-hist-1",
+          paymentNo: "FK-HIST-001",
+          contractId: "con-hist-1",
+          contractNo: "HT-HIST-001",
+          contractName: "历史接管劳务分包合同",
+          settlementNo: "—",
+          projectId: "proj-1",
+          project: "西山区示范项目",
+          signingParty: "建工总公司",
+          counterparty: "滇中劳务公司",
+          contractRelationshipLabel: "表内",
+          contractTypeLabel: "劳务分包",
+          sourceLabel: "历史接管期初",
+          paymentSourceLabel: "历史接管期初",
+          paymentMatter: "历史接管期初已付",
+          initiatorName: "系统接管",
+          requestedAmount: "¥80,000.00",
+          requestedAmountCents: "8000000",
+          paidAmountCents: "8000000",
+          approvalStatus: "已通过",
+          approvalTone: "success",
+          paymentStatus: "已付款",
+          paymentTone: "success",
+          currentNode: "已完成",
+          ownerDepartment: "财务部",
+          pendingOwner: "—",
+          stalledFor: "—",
+          returnReason: "—",
+          nextAction: "查看",
+          createdAt: "2026-12-01T02:00:00.000Z",
+          updatedAt: "2026-12-01T02:00:00.000Z",
+          lifecycleKind: "formal_record",
+          ledgerView: "formal_ledger",
+          lifecycleUpdatedAt: "2026-12-01T02:00:00.000Z",
+          availableActions: [],
+          blockedReasons: []
+        }
+      ],
+      view: "formal_ledger",
+      hasPersistentDraft: false,
+      pagination: { page: 1, pageSize: 20, total: 1, totalPages: 1 },
+      viewCounts: { formal_ledger: 1, my_drafts: 0, returned_for_revision: 0, ended: 0 },
+      statistics: {
+        formalRequestedAmountCents: "8000000",
+        formalPaidAmountCents: "8000000",
+        pendingApproval: 0,
+        pendingPayment: 0,
+        paid: 1
+      },
+      columns: []
+    });
+
+    const { html } = await renderComponent(PaymentListPage);
+    expect(html).toContain("表内 · 劳务分包");
+    expect(html.match(/历史接管期初/g)?.length).toBeGreaterThanOrEqual(1);
+    expect(html).not.toContain("表内 · 劳务分包 · 历史接管期初");
   });
 });

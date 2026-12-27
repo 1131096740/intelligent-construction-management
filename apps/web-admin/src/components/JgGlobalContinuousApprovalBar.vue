@@ -165,7 +165,7 @@ function handleDismissNotice() {
     >
       <div class="jg-global-continuous-bar__notice-text">
         <span v-if="!store.countdownPaused">
-          1.2 秒后自动前往下一条：{{ store.countdownTarget.title }}
+          2.5 秒后自动前往下一条：{{ store.countdownTarget.title }}
         </span>
         <span v-else>
           {{ store.countdownPauseReason || "自动跳转已暂停" }} · 下一条：{{ store.countdownTarget.title }}
@@ -247,22 +247,36 @@ function handleDismissNotice() {
 
     <div
       v-else-if="store.phase === 'completed'"
-      class="jg-global-continuous-bar__notice jg-global-continuous-bar__notice--success"
+      class="jg-global-continuous-bar__notice jg-global-continuous-bar__notice--success jg-global-continuous-bar__completed-card"
       role="status"
       data-testid="continuous-bar-completed"
     >
-      <div class="jg-global-continuous-bar__notice-text">
-        <span>
-          {{ store.remainingGlobalCount > 0
-            ? `本批连续审批已全部完成，您还有 ${store.remainingGlobalCount} 条其他可连审待办。`
-            : "审批已提交，当前待办已全部处理完毕。" }}
-        </span>
-        <span
-          v-if="store.autoSkippedCount > 0 && store.statusMessage"
-          class="jg-global-continuous-bar__sub-note"
-        >
-          （{{ store.statusMessage }}）
-        </span>
+      <div
+        class="jg-global-continuous-bar__completed-summary"
+        data-testid="continuous-bar-completed-summary"
+      >
+        <div class="jg-global-continuous-bar__completed-metrics">
+          <span class="jg-global-continuous-bar__completed-title">本轮连审小结</span>
+          <span class="jg-global-continuous-bar__completed-stat jg-money">
+            已处理 {{ store.handledCount }} 单
+          </span>
+          <span class="jg-global-continuous-bar__completed-stat jg-money">
+            暂缓 {{ deferredCount }} 单
+          </span>
+        </div>
+        <div class="jg-global-continuous-bar__notice-text">
+          <span>
+            {{ store.remainingGlobalCount > 0
+              ? `本批连续审批已全部完成，您还有 ${store.remainingGlobalCount} 条其他可连审待办。`
+              : "审批已提交，当前待办已全部处理完毕。" }}
+          </span>
+          <span
+            v-if="store.autoSkippedCount > 0 && store.statusMessage"
+            class="jg-global-continuous-bar__sub-note"
+          >
+            （{{ store.statusMessage }}）
+          </span>
+        </div>
       </div>
       <div class="jg-global-continuous-bar__notice-actions">
         <t-button
@@ -278,6 +292,7 @@ function handleDismissNotice() {
           :theme="store.remainingGlobalCount > 0 ? 'default' : 'primary'"
           :variant="store.remainingGlobalCount > 0 ? 'outline' : 'base'"
           size="small"
+          data-testid="continuous-bar-return-center-btn"
           @click="handleExitBatch"
         >
           返回审批中心
@@ -431,6 +446,37 @@ function handleDismissNotice() {
 .jg-global-continuous-bar__notice--success {
   background: var(--jg-color-bg-success-soft);
   color: var(--jg-status-success-ink);
+}
+
+.jg-global-continuous-bar__completed-card {
+  padding-block: var(--jg-space-sm);
+}
+
+.jg-global-continuous-bar__completed-summary {
+  display: grid;
+  gap: var(--jg-space-xs);
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.jg-global-continuous-bar__completed-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--jg-space-md);
+  row-gap: var(--jg-space-xs);
+}
+
+.jg-global-continuous-bar__completed-title {
+  color: var(--jg-color-text-primary);
+  font-size: var(--jg-font-size-compact);
+  font-weight: var(--jg-font-weight-semibold);
+}
+
+.jg-global-continuous-bar__completed-stat {
+  color: var(--jg-status-success-ink);
+  font-size: var(--jg-font-size-compact);
+  font-weight: var(--jg-font-weight-semibold);
 }
 
 .jg-global-continuous-bar__notice--error {

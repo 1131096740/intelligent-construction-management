@@ -119,6 +119,11 @@ async function renderFundsPage(items: FundsWorkbenchItem[], compact: boolean) {
           { "data-stub": "TTable" },
           (props.data ?? []).map((row) =>
             h("div", { "data-row-code": row.code }, [
+              h("span", { "data-col": "matterSummary" }, slots.matterSummary?.({ row })),
+              h("span", { "data-col": "parties" }, slots.parties?.({ row })),
+              h("span", { "data-col": "progress" }, slots.progress?.({ row })),
+              h("span", { "data-col": "handlerAndTime" }, slots.handlerAndTime?.({ row })),
+              h("span", { "data-col": "status" }, slots.status?.({ row })),
               h("span", { "data-col": "reason" }, slots.reason?.({ row })),
               h("span", { "data-col": "payeeName" }, slots.payeeName?.({ row })),
               h("span", { "data-col": "payerName" }, slots.payerName?.({ row })),
@@ -130,7 +135,7 @@ async function renderFundsPage(items: FundsWorkbenchItem[], compact: boolean) {
     }
   });
   for (const name of [
-    "TButton", "TSelect", "TCheckbox", "TPagination", "TAlert", "TInput", "TTag",
+    "TButton", "TSelect", "TCheckbox", "TPagination", "TAlert", "TInput", "TTag", "TTooltip", "TLink",
     "RouterLink", "TRadioGroup", "TRadioButton", "TPopup", "TInputNumber", "TTabs", "TTabPanel"
   ]) {
     app.component(name, {
@@ -229,7 +234,119 @@ describe("FundsWorkbenchPage 收款对象列统一兜底展示", () => {
     expect(mobileHtml).toContain("大理机械租赁部");
     expect(mobileHtml).toContain("外部业主发包方公司");
     expect(mobileHtml).toContain("来源单据补全");
-    expect(mobileHtml).toContain("王经办（申请人：李申请）");
+    expect(mobileHtml).toContain("王经办（代办）");
+    expect(mobileHtml).toContain("李申请");
+  });
+
+  it("零采/报销/无合同直付清晰展示双相对方、3 秒摘要标签、材料与发票信息及采购人/报销人智能去重", async () => {
+    const items = [
+      makeRow({
+        id: "spot-1",
+        code: "LCFK-20261216-001",
+        source: "spot_procurement_payment",
+        project: { id: "proj-1", code: "XM-01", name: "示范项目" },
+        sourceDocument: "零星材料采购",
+        reason: "零星材料付款",
+        materialSummary: "水泥 20 吨、中砂 15 方",
+        invoiceSummary: "专票 13%",
+        summaryTags: ["专票 13%", "材料直付"],
+        payerName: "建工总公司",
+        payeeName: "昆钢建材店",
+        effectivePayeeName: "昆钢建材店",
+        handlerName: "赵六",
+        purchaserName: "王五",
+        createdAt: "2026-12-16T02:00:00.000Z"
+      }),
+      makeRow({
+        id: "spot-same-1",
+        code: "LCFK-20261216-002",
+        source: "spot_procurement_payment",
+        project: null,
+        sourceDocument: "零星材料采购",
+        reason: "补购阀门管件",
+        materialSummary: "PPR 管件一批",
+        summaryTags: ["无票"],
+        payerName: "建工总公司",
+        payeeName: "五金机电部",
+        effectivePayeeName: "五金机电部",
+        handlerName: "王五",
+        purchaserName: "王五",
+        createdAt: "2026-12-16T03:00:00.000Z"
+      }),
+      makeRow({
+        id: "bx-proxy-1",
+        code: "BX-20261216-003",
+        source: "expense_reimbursement",
+        project: null,
+        sourceDocument: "员工报销",
+        reason: "外勤差旅费",
+        summaryTags: ["有发票（3张）", "公司日常"],
+        payerName: "建工总公司",
+        payeeName: "张三",
+        effectivePayeeName: "张三",
+        handlerName: "李四",
+        applicantName: "张三",
+        createdAt: "2026-12-16T04:00:00.000Z"
+      })
+    ];
+
+    const desktopHtml = stripVueComments(await renderFundsPage(items, false));
+    expect(desktopHtml).toContain("公司互转台账");
+    expect(desktopHtml).toContain("水泥 20 吨、中砂 15 方");
+    expect(desktopHtml).toContain("专票 13%");
+    expect(desktopHtml).toContain("采购人：王五");
+    expect(desktopHtml).toContain("王五（采购）");
+    expect(desktopHtml).toContain("李四（代办）");
+    expect(desktopHtml).toContain("报销人：张三");
+    expect(desktopHtml).toContain("付款/承担方");
+    expect(desktopHtml).toContain("收款/报销人");
+    expect(desktopHtml).toContain("公司日常");
+    expect(desktopHtml).toContain("funds-tag--risk");
+
+    const mobileHtml = stripVueComments(await renderFundsPage(items, true));
+    expect(mobileHtml).toContain("jg-mobile-record-card");
+    expect(mobileHtml).toContain("水泥 20 吨、中砂 15 方");
+    expect(mobileHtml).toContain("采购人");
+    expect(mobileHtml).toContain("王五（采购）");
+    expect(mobileHtml).toContain("报销人");
+    expect(mobileHtml).toContain("付款/承担方");
+    expect(mobileHtml).toContain("收款/报销人");
+    expect(mobileHtml).toContain("公司日常");
+  });
+
+  it("关键词搜索覆盖 purchaserName、materialSummary、invoiceSummary 与 summaryTags", () => {
+    const pageComponent = FundsWorkbenchPage as Component & {
+      setup?: NonNullable<typeof FundsWorkbenchPage.setup>;
+    };
+    const scope = effectScope();
+    const vm = scope.run(() =>
+      pageComponent.setup!(
+        {} as never,
+        { attrs: {}, slots: {}, emit: () => undefined, expose: () => undefined }
+      )
+    ) as unknown as {
+      rows: Ref<FundsWorkbenchItem[]>;
+      keyword: Ref<string>;
+      filteredRows: Ref<FundsWorkbenchItem[]>;
+    };
+
+    vm.rows.value = [
+      makeRow({
+        id: "spot-search",
+        code: "LCFK-999",
+        source: "spot_procurement_payment",
+        materialSummary: "镀锌钢管 50 根",
+        invoiceSummary: "专票 13%",
+        summaryTags: ["含无票明细"],
+        purchaserName: "孙采购"
+      })
+    ];
+
+    for (const term of ["孙采购", "镀锌钢管", "专票 13%", "含无票明细"]) {
+      vm.keyword.value = term;
+      expect(vm.filteredRows.value.map((r) => r.id)).toEqual(["spot-search"]);
+    }
+    scope.stop();
   });
 
   it("支持默认 createdAt DESC 表头顺滑排序（desc -> undefined -> asc）并透传 sort 给后端接口", () => {

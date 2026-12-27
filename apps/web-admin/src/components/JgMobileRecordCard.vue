@@ -50,6 +50,7 @@ withDefaults(defineProps<{
   subtitle?: string;
   statusLabel?: string;
   statusTone?: BusinessSummaryTone;
+  statusVariant?: "light" | "dot";
   amount?: string | number | bigint | null;
   amountCents?: string | number | bigint | null;
   amountLabel?: string;
@@ -69,6 +70,7 @@ withDefaults(defineProps<{
   subtitle: undefined,
   statusLabel: undefined,
   statusTone: "default",
+  statusVariant: "light",
   amount: undefined,
   amountCents: undefined,
   amountLabel: "",
@@ -125,6 +127,7 @@ const emit = defineEmits<{
           v-if="statusLabel"
           :label="statusLabel"
           :tone="statusTone"
+          :variant="statusVariant"
           size="small"
         />
         <slot name="tags" />
@@ -337,9 +340,8 @@ const emit = defineEmits<{
 .jg-mobile-record-card__amount-box {
   display: grid;
   gap: var(--jg-space-xs);
-  padding: var(--jg-space-sm) var(--jg-space-md);
-  background: var(--jg-color-bg-muted);
-  border-radius: var(--jg-radius-control);
+  padding-bottom: var(--jg-space-sm);
+  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
   min-width: 0;
 }
 

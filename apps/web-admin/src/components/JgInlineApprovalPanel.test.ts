@@ -6,7 +6,10 @@ import * as vueRouter from "vue-router";
 import ts from "typescript";
 import { describe, expect, it, vi } from "vitest";
 import * as useUnsavedChangesGuardModule from "../lib/use-unsaved-changes-guard";
+import * as rmbUppercaseModule from "../lib/rmb-uppercase";
 import * as approvalSelfReviewConfig from "./approval-self-review.config";
+import * as jgAmountConfig from "./jg-amount.config";
+import * as jgStatusTagConfig from "./jg-status-tag.config";
 
 interface TestNode {
   tag: string;
@@ -96,6 +99,45 @@ function compileSfc(
 const continuousApprovalSignalState = Vue.reactive({ sameRecordNextStepSignal: 0 });
 const ApprovalSelfReviewFieldsClient = compileSfc("./ApprovalSelfReviewFields.vue");
 const JgActionButtonClient = compileSfc("./JgActionButton.vue");
+const JgStatusTagClient = compileSfc("./JgStatusTag.vue", (name: string) => {
+  if (name === "./jg-status-tag.config") {
+    return jgStatusTagConfig;
+  }
+  throw new Error(`Unexpected dependency in JgStatusTag: ${name}`);
+});
+const JgCopyTextStub = defineComponent({
+  name: "JgCopyText",
+  setup(_props, { slots }) {
+    return () => h("span", slots.default?.());
+  }
+});
+const JgAmountClient = compileSfc("./JgAmount.vue", (name: string) => {
+  if (name === "./jg-amount.config") {
+    return jgAmountConfig;
+  }
+  if (name === "./JgCopyText.vue") {
+    return { __esModule: true, default: JgCopyTextStub };
+  }
+  throw new Error(`Unexpected dependency in JgAmount: ${name}`);
+});
+const JgApprovalDecisionSheetClient = compileSfc("./JgApprovalDecisionSheet.vue", (name: string) => {
+  if (name === "../lib/rmb-uppercase") {
+    return rmbUppercaseModule;
+  }
+  if (name === "./ApprovalSelfReviewFields.vue") {
+    return { __esModule: true, default: ApprovalSelfReviewFieldsClient };
+  }
+  if (name === "./JgActionButton.vue") {
+    return { __esModule: true, default: JgActionButtonClient };
+  }
+  if (name === "./JgAmount.vue") {
+    return { __esModule: true, default: JgAmountClient };
+  }
+  if (name === "./JgStatusTag.vue") {
+    return { __esModule: true, default: JgStatusTagClient };
+  }
+  throw new Error(`Unexpected dependency in JgApprovalDecisionSheet: ${name}`);
+});
 const JgInlineApprovalPanelClient = compileSfc("./JgInlineApprovalPanel.vue", (name: string) => {
   if (name === "../stores/reactive-store") {
     return { getActiveStoreRegistry: () => ({}) };
@@ -114,6 +156,12 @@ const JgInlineApprovalPanelClient = compileSfc("./JgInlineApprovalPanel.vue", (n
   }
   if (name === "./JgActionButton.vue") {
     return { __esModule: true, default: JgActionButtonClient };
+  }
+  if (name === "./JgStatusTag.vue") {
+    return { __esModule: true, default: JgStatusTagClient };
+  }
+  if (name === "./JgApprovalDecisionSheet.vue") {
+    return { __esModule: true, default: JgApprovalDecisionSheetClient };
   }
   if (name === "./approval-self-review.config") {
     return approvalSelfReviewConfig;
@@ -293,6 +341,26 @@ const TRadioStub = defineComponent({
   }
 });
 
+const TDialogStub = defineComponent({
+  name: "TDialog",
+  inheritAttrs: false,
+  props: {
+    visible: { type: Boolean, default: false },
+    attach: { type: String, default: "" },
+    footer: { type: [Boolean, Object], default: false }
+  },
+  emits: ["update:visible", "close"],
+  setup(props, { attrs, slots }) {
+    return () =>
+      props.visible
+        ? h("t-dialog", { ...attrs, visible: props.visible, attach: props.attach, footer: props.footer }, [
+            slots.header?.(),
+            slots.default?.()
+          ])
+        : null;
+  }
+});
+
 function mountPanel(
   props: Record<string, unknown> = {},
   slots: Record<string, () => Vue.VNodeChild> = {}
@@ -312,6 +380,7 @@ function mountPanel(
   app.component("TTooltip", TTooltipStub);
   app.component("TRadioGroup", TRadioGroupStub);
   app.component("TRadio", TRadioStub);
+  app.component("TDialog", TDialogStub);
   app.mount(root);
   return { root, app };
 }
@@ -411,6 +480,7 @@ describe("JgInlineApprovalPanel", () => {
     controlledApp.component("TTooltip", TTooltipStub);
     controlledApp.component("TRadioGroup", TRadioGroupStub);
     controlledApp.component("TRadio", TRadioStub);
+    controlledApp.component("TDialog", TDialogStub);
     controlledApp.mount(controlledRoot);
 
     const controlledTextarea = walk(controlledRoot).find(
@@ -671,6 +741,7 @@ describe("JgInlineApprovalPanel", () => {
     app.component("TTooltip", TTooltipStub);
     app.component("TRadioGroup", TRadioGroupStub);
     app.component("TRadio", TRadioStub);
+    app.component("TDialog", TDialogStub);
     app.mount(root);
 
     // Server error renders immediately
@@ -803,6 +874,7 @@ describe("JgInlineApprovalPanel", () => {
     app.component("TTooltip", TTooltipStub);
     app.component("TRadioGroup", TRadioGroupStub);
     app.component("TRadio", TRadioStub);
+    app.component("TDialog", TDialogStub);
     app.mount(root);
 
     const fillSensitiveFields = async () => {
@@ -895,11 +967,127 @@ describe("JgInlineApprovalPanel", () => {
     app.unmount();
   });
 
+  it("opens embedded JgApprovalDecisionSheet via openDecisionSheet() and reuses inline validation & events", async () => {
+    const panelRef = ref<{
+      reset: () => void;
+      openDecisionSheet: (intent?: "approve" | "return" | "reject") => void;
+    } | null>(null);
+    const onApprove = vi.fn();
+    const onReturn = vi.fn();
+    const onReject = vi.fn();
+
+    const root = makeNode("root");
+    const app = renderer.createApp(
+      defineComponent({
+        render: () =>
+          h(JgInlineApprovalPanelClient, {
+            ref: panelRef,
+            title: "付款审批",
+            nodeLabel: "董事长审批",
+            showApprove: true,
+            showReturn: true,
+            showReject: true,
+            decisionSummary: {
+              title: "钢材采购合同 · 5月进度款",
+              payerName: "云南建工总公司",
+              payerLabel: "付款方 / 付款单位",
+              payeeName: "云南钢材供应链有限公司",
+              payeeBankAccount: "6222 0210 0112 3456 789",
+              amountText: "¥256,000.00",
+              amountCents: "25600000"
+            },
+            onApprove,
+            onReturn,
+            onReject
+          })
+      })
+    );
+    app.component("TTag", TTagStub);
+    app.component("TAlert", TAlertStub);
+    app.component("TTextarea", TTextareaStub);
+    app.component("TInput", TInputStub);
+    app.component("TButton", TButtonStub);
+    app.component("TPopconfirm", TPopconfirmStub);
+    app.component("TTooltip", TTooltipStub);
+    app.component("TRadioGroup", TRadioGroupStub);
+    app.component("TRadio", TRadioStub);
+    app.component("TDialog", TDialogStub);
+    app.mount(root);
+
+    // Inline return button uses neutral outline (zero theme="warning")
+    const inlineReturnBtn = walk(root).find(
+      (node) => node.tag === "t-button" && node.props["data-action"] === "return"
+    );
+    expect(inlineReturnBtn?.props.theme).toBe("default");
+    expect(walk(root).find((node) => node.props["data-testid"] === "jg-approval-decision-sheet")).toBeUndefined();
+
+    // Open sheet via exposed openDecisionSheet()
+    panelRef.value?.openDecisionSheet("return");
+    await nextTick();
+
+    const sheet = walk(root).find(
+      (node) => node.props["data-testid"] === "jg-approval-decision-sheet"
+    );
+    expect(sheet).toBeDefined();
+    expect(sheet?.props["data-intent"]).toBe("return");
+    expect(textOf(sheet!)).toContain("付款方 / 付款单位");
+    expect(textOf(sheet!)).toContain("云南建工总公司");
+    expect(textOf(sheet!)).toContain("云南钢材供应链有限公司");
+    expect(textOf(sheet!)).toContain("银行尾号 6789");
+    expect(textOf(sheet!)).toContain("人民币大写：贰拾伍万陆仟元整");
+
+    // Empty comment blocks sheet return and displays inline error inside sheet
+    const sheetReturnBtn = walk(sheet!).find(
+      (node) => node.tag === "t-button" && node.props["data-sheet-action"] === "return"
+    )!;
+    (sheetReturnBtn.props.onClick as () => void)();
+    await nextTick();
+    expect(onReturn).not.toHaveBeenCalled();
+    expect(
+      walk(sheet!).find((node) => node.props["data-testid"] === "decision-sheet-error")?.props.message
+    ).toBe("请填写退回原因");
+
+    // Tap quick comment chip "请补发票" -> return emits with comment
+    const chip = walk(sheet!).find(
+      (node) => node.tag === "t-button" && node.props["data-quick-comment"] === "请补发票"
+    )!;
+    (chip.props.onClick as () => void)();
+    await nextTick();
+    (sheetReturnBtn.props.onClick as () => void)();
+    await nextTick();
+    expect(onReturn).toHaveBeenCalledWith({
+      comment: "请补发票",
+      selfReviewReason: "",
+      confirmationPassword: ""
+    });
+
+    // Sheet approve emits approve with current comment
+    const sheetApproveBtn = walk(sheet!).find(
+      (node) => node.tag === "t-button" && node.props["data-sheet-action"] === "approve"
+    )!;
+    (sheetApproveBtn.props.onClick as () => void)();
+    await nextTick();
+    expect(onApprove).toHaveBeenCalledWith({
+      comment: "请补发票",
+      selfReviewReason: "",
+      confirmationPassword: ""
+    });
+
+    // reset() closes decision sheet
+    panelRef.value?.reset();
+    await nextTick();
+    expect(walk(root).find((node) => node.props["data-testid"] === "jg-approval-decision-sheet")).toBeUndefined();
+
+    app.unmount();
+  });
+
   it("enforces zero-modal architecture, --jg-* tokens, and mobile <= 767px full-width 44px touch targets", () => {
     const source = readFileSync(new URL("./JgInlineApprovalPanel.vue", import.meta.url), "utf8");
     expect(source).not.toMatch(/<t-dialog\b/i);
     expect(source).not.toMatch(/<t-drawer\b/i);
+    expect(source).not.toMatch(/theme="warning"/i);
     expect(source).toContain("<t-popconfirm");
+    expect(source).toContain("<JgApprovalDecisionSheet");
     expect(source).toContain("var(--jg-color-brand)");
     expect(source).toContain("var(--jg-color-bg-surface)");
     expect(source).toContain("var(--jg-color-border)");

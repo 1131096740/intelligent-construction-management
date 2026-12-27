@@ -225,6 +225,78 @@ describe("ExpenseClaimCreatePage 一屏上传发票与凭证体验", () => {
       })
     );
     expect(runtime.submitExpenseClaim).toHaveBeenCalledWith("claim-1");
+    // Wave 2B: 新建提交审批成功后停留结果页，不再瞬间跳走
+    expect(runtime.replace).not.toHaveBeenCalled();
+    const extended = setupResult as unknown as {
+      submittedResult: {
+        value: {
+          id: string;
+          code: string;
+          detailPath: string;
+          attachedCount: number;
+          approvalRoute: string[];
+          smsTimingHint: string;
+        } | null;
+      };
+      missingRequiredSummary: { value: { count: number; summary: string } };
+      createAnotherClaim: () => Promise<void>;
+    };
+    expect(extended.submittedResult.value).toEqual(
+      expect.objectContaining({
+        id: "claim-1",
+        code: "BX-20261215-001",
+        detailPath: "/费用与报销/claim-1",
+        payerLabel: "承担与付款主体",
+        payerName: "宏盛建设",
+        payeeLabel: "报销人（收款方）",
+        payeeName: "测试员工",
+        attachedCount: 1,
+        approvalRoute: ["综合部主管", "财务主管", "董事长/总经理任一人"]
+      })
+    );
+    expect(extended.submittedResult.value?.smsTimingHint).toContain("短信");
+
+    // 点击“再填一单”后干净重置表单并重新计数必填缺项
+    await extended.createAnotherClaim();
+    await flushAll();
+    expect(extended.submittedResult.value).toBeNull();
+    expect(setupResult.form.reason).toBe("");
+    expect(setupResult.form.attachments).toHaveLength(0);
+    expect(extended.missingRequiredSummary.value.count).toBeGreaterThan(0);
+    scope.stop();
+  });
+
+  it("自动提交失败兜底仍跳转详情页，不卡死在新建页", async () => {
+    runtime.submitExpenseClaim.mockRejectedValueOnce(new Error("审批节点暂缺有效候选人"));
+
+    const scope = effectScope();
+    const setupResult = scope.run(() =>
+      ExpenseClaimCreatePage.setup!(
+        { mode: "create" },
+        { attrs: {}, slots: {}, emit: () => undefined, expose: () => undefined }
+      )
+    ) as unknown as {
+      form: {
+        reason: string;
+        lines: Array<{ expenseCategory: string; purpose: string; amountYuan: string }>;
+      };
+      submittedResult: { value: unknown };
+      loadOptions: () => Promise<void>;
+      save: (submitImmediately?: boolean) => Promise<void>;
+    };
+
+    await setupResult.loadOptions();
+    await flushAll();
+
+    setupResult.form.reason = "自动提交失败兜底验证";
+    setupResult.form.lines[0]!.expenseCategory = "交通费";
+    setupResult.form.lines[0]!.purpose = "市内交通";
+    setupResult.form.lines[0]!.amountYuan = "60.00";
+    await flushAll();
+
+    await setupResult.save(true);
+    expect(setupResult.submittedResult.value).toBeNull();
+    expect(runtime.replace).toHaveBeenCalledWith("/费用与报销/claim-1");
     scope.stop();
   });
 
@@ -376,5 +448,83 @@ describe("ExpenseClaimCreatePage 一屏上传发票与凭证体验", () => {
     expect(source).toContain('image/*,.pdf,.doc,.docx,.xls,.xlsx');
     expect(source).toContain("async function uploadExpenseClaimPreCreateAttachmentWithCapability(");
     expect(source).toContain("uploadExpenseClaimPreCreateDraftAttachmentFile");
+    expect(source).toContain(':payer-label="submittedResult.payerLabel"');
+    expect(source).toContain(':payer-name="submittedResult.payerName"');
+    expect(source).toContain(':payee-label="submittedResult.payeeLabel"');
+    expect(source).toContain(':payee-name="submittedResult.payeeName"');
+  });
+
+  it("提交结果页按业务类型准确解析付款方（公共现金/待财务明确付款主体/公司）与收款方", async () => {
+    const scope = effectScope();
+    const setupResult = scope.run(() =>
+      ExpenseClaimCreatePage.setup!(
+        { mode: "create" },
+        { attrs: {}, slots: {}, emit: () => undefined, expose: () => undefined }
+      )
+    ) as unknown as {
+      form: {
+        claimType: "reimbursement" | "loan" | "incidental_expense";
+        loanFundingChannel: "company" | "public_cash";
+        paymentSubjectChoice: string;
+        incidentalExpenseCategory: string;
+        projectId: string;
+        reason: string;
+        requestedAmountYuan: string;
+        payeeName: string;
+      };
+      submittedResult: {
+        value: {
+          payerLabel: string;
+          payerName: string;
+          payeeLabel: string;
+          payeeName: string;
+        } | null;
+      };
+      loadOptions: () => Promise<void>;
+      save: (submitImmediately?: boolean) => Promise<void>;
+      createAnotherClaim: () => Promise<void>;
+    };
+
+    await setupResult.loadOptions();
+    await flushAll();
+
+    // 1. 借款（公共现金）
+    setupResult.form.claimType = "loan";
+    setupResult.form.loanFundingChannel = "public_cash";
+    setupResult.form.reason = "现场备用金借款";
+    setupResult.form.requestedAmountYuan = "2000.00";
+    await flushAll();
+    await setupResult.save(true);
+    expect(setupResult.submittedResult.value).toEqual(
+      expect.objectContaining({
+        payerLabel: "放款主体",
+        payerName: "公共现金",
+        payeeLabel: "借款人（收款方）",
+        payeeName: "测试员工"
+      })
+    );
+
+    // 2. 无合同直接付款（项目待付款时确定）
+    await setupResult.createAnotherClaim();
+    await flushAll();
+    setupResult.form.claimType = "incidental_expense";
+    setupResult.form.incidentalExpenseCategory = "temporary_service";
+    setupResult.form.projectId = "proj-1";
+    setupResult.form.paymentSubjectChoice = "pending";
+    setupResult.form.payeeName = "昆明吊装服务队";
+    setupResult.form.reason = "临时吊车台班费";
+    setupResult.form.requestedAmountYuan = "1500.00";
+    await flushAll();
+    await setupResult.save(true);
+    expect(setupResult.submittedResult.value).toEqual(
+      expect.objectContaining({
+        payerLabel: "付款单位",
+        payerName: "待财务明确付款主体",
+        payeeLabel: "收款对象",
+        payeeName: "昆明吊装服务队"
+      })
+    );
+
+    scope.stop();
   });
 });

@@ -14,6 +14,9 @@ const props = withDefaults(defineProps<{
   backLabel?: string;
   busy?: boolean;
   wide?: boolean;
+  loading?: boolean;
+  loadingLabel?: string;
+  stickyFooter?: boolean;
 }>(), {
   subtitle: "",
   businessCode: "",
@@ -22,8 +25,43 @@ const props = withDefaults(defineProps<{
   backTo: null,
   backLabel: "返回",
   busy: false,
-  wide: false
+  wide: false,
+  loading: false,
+  loadingLabel: "正在准备表单…",
+  stickyFooter: false
 });
+
+const formSkeletonSections = [
+  [
+    { width: "26%", height: "20px" },
+    [
+      { width: "32%", height: "56px" },
+      { width: "32%", height: "56px" },
+      { width: "32%", height: "56px" }
+    ],
+    [
+      { width: "48%", height: "36px" },
+      { width: "48%", height: "36px" }
+    ]
+  ],
+  [
+    { width: "22%", height: "20px" },
+    { width: "100%", height: "68px" },
+    [
+      { width: "22%", height: "32px" },
+      { width: "34%", height: "32px" },
+      { width: "22%", height: "32px" },
+      { width: "18%", height: "32px" }
+    ]
+  ],
+  [
+    { width: "18%", height: "20px" },
+    [
+      { width: "48%", height: "36px" },
+      { width: "48%", height: "36px" }
+    ]
+  ]
+];
 
 const emit = defineEmits<{
   back: [];
@@ -47,7 +85,10 @@ function handleBack() {
 </script>
 
 <template>
-  <section class="jg-action-page jg-responsive-flow">
+  <section
+    class="jg-action-page jg-responsive-flow"
+    :class="{ 'jg-action-page--sticky-footer': stickyFooter }"
+  >
     <div :class="['jg-action-page__container', { 'jg-responsive-flow__content': !wide }]">
       <div class="jg-action-page__nav">
         <t-button
@@ -102,12 +143,39 @@ function handleBack() {
         </div>
       </header>
 
-      <div class="jg-action-page__body">
-        <slot />
+      <div
+        class="jg-action-page__body"
+        :aria-busy="loading || undefined"
+      >
+        <section
+          v-if="loading"
+          class="jg-action-page__skeleton jg-surface-panel"
+          role="status"
+          :aria-label="loadingLabel"
+        >
+          <p class="jg-action-page__skeleton-label">
+            {{ loadingLabel }}
+          </p>
+          <div
+            v-for="(sectionRows, sectionIdx) in formSkeletonSections"
+            :key="sectionIdx"
+            class="jg-action-page__skeleton-card"
+          >
+            <t-skeleton
+              animation="gradient"
+              :loading="true"
+              :row-col="sectionRows"
+            />
+          </div>
+        </section>
+        <slot v-else />
       </div>
 
+      <template v-if="$slots.footer && stickyFooter">
+        <slot name="footer" />
+      </template>
       <footer
-        v-if="$slots.footer"
+        v-else-if="$slots.footer"
         class="jg-action-page__footer jg-surface-panel"
       >
         <slot name="footer" />
@@ -122,6 +190,10 @@ function handleBack() {
   grid-template-columns: minmax(0, 1fr);
   gap: var(--jg-space-lg);
   padding-bottom: var(--jg-space-xxl);
+}
+
+.jg-action-page--sticky-footer {
+  padding-bottom: 0;
 }
 
 .jg-action-page__container {
@@ -206,6 +278,28 @@ function handleBack() {
   min-width: 0;
 }
 
+.jg-action-page__skeleton {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--jg-space-lg);
+  min-width: 0;
+  padding: var(--jg-space-xl);
+}
+
+.jg-action-page__skeleton-label {
+  margin: 0;
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+  line-height: var(--jg-line-height-compact);
+}
+
+.jg-action-page__skeleton-card {
+  padding: var(--jg-space-lg);
+  border: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
+  border-radius: var(--jg-radius-panel);
+  background: var(--jg-color-bg-surface);
+}
+
 .jg-action-page__footer {
   display: flex;
   flex-wrap: wrap;
@@ -218,6 +312,14 @@ function handleBack() {
 @media (max-width: 767px) {
   .jg-action-page__header {
     padding: var(--jg-space-lg);
+  }
+
+  .jg-action-page__skeleton {
+    padding: var(--jg-space-md);
+  }
+
+  .jg-action-page__skeleton-card {
+    padding: var(--jg-space-md);
   }
 
   .jg-action-page__footer {

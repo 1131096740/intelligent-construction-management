@@ -26,6 +26,10 @@ export interface FundsWorkbenchItem {
   payerName: string | null;
   handlerName?: string | null;
   applicantName?: string | null;
+  purchaserName?: string | null;
+  summaryTags?: string[];
+  materialSummary?: string | null;
+  invoiceSummary?: string | null;
   requestedAmountCents: string;
   paidAmountCents: string | null;
   remainingAmountCents: string | null;

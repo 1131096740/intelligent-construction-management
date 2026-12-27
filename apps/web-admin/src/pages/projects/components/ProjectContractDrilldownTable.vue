@@ -3,6 +3,7 @@ import { computed } from "vue";
 import type { ProjectContractDrilldownRowReadModel } from "../../../api/core-flow-read.api";
 import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
 import JgMobileRecordCard, { type JgMobileRecordFact } from "../../../components/JgMobileRecordCard.vue";
+import JgPartyPair from "../../../components/JgPartyPair.vue";
 import { useCompactViewport } from "../../../composables/useCompactViewport";
 import {
   contractDrilldownCategoryBadge,
@@ -18,8 +19,10 @@ const props = withDefaults(defineProps<{
   rows: ProjectContractDrilldownRowReadModel[];
   projectId: string;
   isSelfOperated?: boolean;
+  ourCompanyName?: string;
 }>(), {
-  isSelfOperated: false
+  isSelfOperated: false,
+  ourCompanyName: ""
 });
 
 const isCompact = useCompactViewport();
@@ -36,14 +39,33 @@ function contractDrilldownRowClassName({ row }: { row: Record<string, unknown> }
     : "";
 }
 
+function resolveContractParties(row: ProjectContractDrilldownRowReadModel): {
+  partyA: string;
+  partyB: string;
+} {
+  // 后端契约与全量合同台账保持一致：表内/表外/对上合同均约定 signingParty=甲方（表内为我方公司，表外/对上为施工企业），counterpartyName=乙方（下游相对方，或对上合同时的我方公司）。
+  return {
+    partyA: row.signingParty?.trim() || props.ourCompanyName.trim() || "",
+    partyB: row.counterpartyName?.trim() || ""
+  };
+}
+
 function mobileDrilldownFacts(row: ProjectContractDrilldownRowReadModel): JgMobileRecordFact[] {
-  const facts: JgMobileRecordFact[] = [
+  const { partyA, partyB } = resolveContractParties(row);
+  const facts: JgMobileRecordFact[] = [];
+  if (partyA || partyB) {
+    facts.push(
+      { key: "partyA", label: "甲方", value: partyA || "—", fullWidth: true },
+      { key: "partyB", label: "乙方", value: partyB || "—", fullWidth: true }
+    );
+  }
+  facts.push(
     { key: "contractAmount", label: "合同金额", value: formatContractDrilldownAmount(row), mono: true },
     { key: "settled", label: "已结算", value: formatContractDrilldownMoneyCents(row.settledCents), mono: true },
     { key: "paid", label: isContractDrilldownUpward(row) ? "已收" : "已付", value: formatContractDrilldownMoneyCents(row.paidCents), mono: true },
     { key: "approvalPending", label: "审批中申请", value: formatContractDrilldownMoneyCents(row.approvalPendingRequestCents), mono: true },
     { key: "approvedPending", label: "已批准待付", value: formatContractDrilldownMoneyCents(row.approvedPendingPaymentCents), mono: true }
-  ];
+  );
   const paidHints = contractDrilldownPaidHints(row);
   if (paidHints.length) {
     facts.push({
@@ -86,7 +108,6 @@ function mobileDrilldownFacts(row: ProjectContractDrilldownRowReadModel): JgMobi
         :class="{ 'drilldown-card--upward': isContractDrilldownUpward(row) }"
         :title="row.contractName"
         :code="row.contractCode || undefined"
-        :subtitle="row.counterpartyName || undefined"
         :status-label="contractDrilldownCategoryBadge(row).label"
         :status-tone="contractDrilldownCategoryBadge(row).theme"
         :amount-label="isContractDrilldownUpward(row) ? '未收余额' : '未付余额'"
@@ -171,8 +192,14 @@ function mobileDrilldownFacts(row: ProjectContractDrilldownRowReadModel): JgMobi
                 v-else
                 class="jg-mono-code"
               >{{ row.contractCode || "—" }}</span>
-              <span v-if="row.counterpartyName">· {{ row.counterpartyName }}</span>
             </div>
+            <JgPartyPair
+              :payer-name="resolveContractParties(row).partyA"
+              :payee-name="resolveContractParties(row).partyB"
+              payer-label="甲方"
+              payee-label="乙方"
+              layout="stack"
+            />
           </div>
         </template>
 

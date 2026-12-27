@@ -250,8 +250,14 @@ describe("ProjectOperatingOverviewPage ?tab=affiliate-business deep-link", () =>
     expect(source).toContain('value="relationship-ledger"');
     expect(source).toContain('label="签约关系对账"');
     expect(source).toContain("visitedTabs.has('relationship-ledger')");
-    expect(source).toContain("cockpit-kpi-card--interactive");
-    expect(source).toContain("cockpit-kpi-link");
+    const metricStripSource = readFileSync(
+      new URL("../../components/JgMetricStrip.vue", import.meta.url),
+      "utf8"
+    );
+    expect(source).toContain("<JgMetricStrip");
+    expect(source).toContain(':items="cockpitHeroKpis"');
+    expect(metricStripSource).toContain("jg-metric-strip__cell--interactive");
+    expect(metricStripSource).toContain("<RouterLink");
     expect(source).toContain("path: '/结算台账', query: { projectId: selectedProjectId }");
     expect(source).not.toContain("path: '/结算工作台', query: { project: selectedProjectId }");
   });

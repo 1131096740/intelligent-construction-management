@@ -14,6 +14,7 @@ export interface JgPendingHandlerCellProps {
   subtitle?: string | null;
   fallback?: string | null;
   maxVisible?: number;
+  currentUserName?: string | null;
 }
 
 defineOptions({
@@ -25,13 +26,17 @@ const props = withDefaults(defineProps<JgPendingHandlerCellProps>(), {
   mode: undefined,
   subtitle: undefined,
   fallback: undefined,
-  maxVisible: 3
+  maxVisible: 3,
+  currentUserName: undefined
 });
 
 const injectedDensity = inject(JG_LEDGER_TABLE_DENSITY_KEY, null);
 
 const isExpanded = computed(() => injectedDensity?.value === "expanded");
 const sanitizedNames = computed(() => sanitizeLedgerNameList(props.names));
+const normalizedCurrentUserName = computed(() =>
+  sanitizeLedgerDisplayText(props.currentUserName, "")
+);
 const separator = computed(() => (props.mode === "any" ? " / " : "、"));
 const effectiveMaxVisible = computed(() =>
   typeof props.maxVisible === "number" && Number.isFinite(props.maxVisible) && props.maxVisible >= 1
@@ -45,6 +50,51 @@ const isTruncated = computed(
   () => !isExpanded.value && sanitizedNames.value.length > effectiveMaxVisible.value
 );
 
+interface PendingHandlerNameItem {
+  raw: string;
+  label: string;
+  isSelf: boolean;
+}
+
+const visibleNameItems = computed<PendingHandlerNameItem[]>(() => {
+  if (!hasNames.value) return [];
+  const selfName = normalizedCurrentUserName.value;
+  let source: string[];
+  if (isTruncated.value) {
+    const previewCount = Math.max(1, effectiveMaxVisible.value - 1);
+    const baseSlice = sanitizedNames.value.slice(0, previewCount);
+    if (
+      selfName &&
+      sanitizedNames.value.includes(selfName) &&
+      !baseSlice.includes(selfName)
+    ) {
+      source = [selfName, ...sanitizedNames.value.filter((n) => n !== selfName).slice(0, Math.max(0, previewCount - 1))];
+    } else {
+      source = baseSlice;
+    }
+  } else {
+    source = sanitizedNames.value;
+  }
+  return source.map((name) => {
+    const isSelf = Boolean(selfName) && name === selfName;
+    return {
+      raw: name,
+      label: isSelf ? "你" : name,
+      isSelf
+    };
+  });
+});
+
+const hasSelfMatch = computed(() =>
+  Boolean(normalizedCurrentUserName.value) &&
+  sanitizedNames.value.includes(normalizedCurrentUserName.value)
+);
+
+const fallbackText = computed(() => {
+  const cleanFallback = sanitizeLedgerDisplayText(props.fallback, "");
+  return cleanFallback || "—";
+});
+
 const primaryText = computed(() => {
   if (hasNames.value) {
     if (isTruncated.value) {
@@ -54,11 +104,10 @@ const primaryText = computed(() => {
     }
     return fullNamesText.value;
   }
-  const cleanFallback = sanitizeLedgerDisplayText(props.fallback, "");
-  return cleanFallback || "—";
+  return fallbackText.value;
 });
 
-const isMutedPrimary = computed(() => !hasNames.value && primaryText.value === "—");
+const isMutedPrimary = computed(() => !hasNames.value && fallbackText.value === "—");
 
 const secondaryText = computed(() => {
   const cleanSubtitle = sanitizeLedgerDisplayText(props.subtitle, "");
@@ -76,15 +125,42 @@ const secondaryText = computed(() => {
       placement="top"
     >
       <span class="jg-pending-handler-cell__primary jg-pending-handler-cell__primary--truncated">
-        {{ primaryText }}
+        <template
+          v-for="(item, index) in visibleNameItems"
+          :key="`${item.raw}-${index}`"
+        ><span
+          class="jg-pending-handler-cell__name"
+          :class="{ 'jg-pending-handler-cell__name--self': item.isSelf }"
+          :data-is-self="item.isSelf ? 'true' : undefined"
+        >{{ item.label }}</span><span
+          v-if="index < visibleNameItems.length - 1"
+          class="jg-pending-handler-cell__sep"
+        >{{ separator }}</span></template><span class="jg-pending-handler-cell__more"> 等 {{ sanitizedNames.length }} 人</span>
       </span>
     </t-tooltip>
+    <span
+      v-else-if="hasNames"
+      class="jg-pending-handler-cell__primary"
+      :title="hasSelfMatch ? fullNamesText : undefined"
+    >
+      <template
+        v-for="(item, index) in visibleNameItems"
+        :key="`${item.raw}-${index}`"
+      ><span
+        class="jg-pending-handler-cell__name"
+        :class="{ 'jg-pending-handler-cell__name--self': item.isSelf }"
+        :data-is-self="item.isSelf ? 'true' : undefined"
+      >{{ item.label }}</span><span
+        v-if="index < visibleNameItems.length - 1"
+        class="jg-pending-handler-cell__sep"
+      >{{ separator }}</span></template>
+    </span>
     <span
       v-else
       class="jg-pending-handler-cell__primary"
       :class="{ 'jg-pending-handler-cell__primary--muted': isMutedPrimary }"
     >
-      {{ primaryText }}
+      {{ fallbackText }}
     </span>
     <span
       v-if="secondaryText"
@@ -108,8 +184,22 @@ const secondaryText = computed(() => {
   font-size: var(--jg-font-size-body);
   line-height: var(--jg-line-height-body);
   white-space: normal;
-  word-break: break-word;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
+}
+
+.jg-pending-handler-cell__name {
+  white-space: nowrap;
+  word-break: keep-all;
+}
+
+.jg-pending-handler-cell__name--self {
+  font-weight: var(--jg-font-weight-semibold);
+  color: var(--jg-color-text-primary);
+}
+
+.jg-pending-handler-cell__more {
+  white-space: nowrap;
+  word-break: keep-all;
 }
 
 .jg-pending-handler-cell__primary--muted {
@@ -125,7 +215,6 @@ const secondaryText = computed(() => {
   font-size: var(--jg-font-size-meta);
   line-height: var(--jg-line-height-tight);
   white-space: normal;
-  word-break: break-word;
   overflow-wrap: anywhere;
 }
 </style>
