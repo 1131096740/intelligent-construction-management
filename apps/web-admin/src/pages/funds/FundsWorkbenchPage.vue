@@ -47,7 +47,7 @@ import {
   isSummaryRiskTag,
   normalizeSummaryTags,
   resolveApprovalPeopleSummary
-} from "../approval-center/approval-center-view";
+} from "../../lib/document-summary-display";
 import {
   LEDGER_PENDING_HANDLER_COLUMN_TITLE,
   sanitizeLedgerDisplayText

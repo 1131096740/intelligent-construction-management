@@ -13,6 +13,7 @@ import { compileScript, compileTemplate, parse } from "vue/compiler-sfc";
 import ts from "typescript";
 import { describe, expect, it, vi } from "vitest";
 import type { WorkItemReadModel } from "../api/core-flow-read.api";
+import type { ApprovalPeekRow } from "../lib/document-summary-display";
 import {
   workItemToApprovalCenterRow,
   type ApprovalCenterRow,
@@ -218,10 +219,10 @@ function mountPeekPane(props: {
   activeView: ApprovalCenterTabKey;
   currentUserName?: string | null;
   canWithdraw?: boolean;
-  resolveTarget?: (row: ApprovalCenterRow) => string;
+  resolveTarget?: (row: ApprovalPeekRow) => string;
   onClose?: () => void;
-  onOpenProgress?: (row: ApprovalCenterRow) => void;
-  onWithdraw?: (row: ApprovalCenterRow) => void;
+  onOpenProgress?: (row: ApprovalPeekRow) => void;
+  onWithdraw?: (row: ApprovalPeekRow) => void;
 }) {
   const container = makeNode("root");
   const app = testRenderer.createApp({

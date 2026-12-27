@@ -1,14 +1,14 @@
-<script setup lang="ts">
+<script setup lang="ts" generic="T extends ApprovalPeekRow = ApprovalPeekRow">
 import { computed } from "vue";
 import { formatBeijingDateTime } from "../lib/date-display";
 import {
+  isApprovalPeekReviewItem,
   isSummaryRiskTag,
   normalizeApprovalAmount,
-  resolveApprovalActionGroup,
   resolveVisibleSummaryTags,
-  type ApprovalCenterRow,
-  type ApprovalCenterTabKey
-} from "../pages/approval-center/approval-center-view";
+  type ApprovalPeekRow,
+  type ApprovalPeekTabKey
+} from "../lib/document-summary-display";
 import JgAmount from "./JgAmount.vue";
 import JgBusinessRecordLink from "./JgBusinessRecordLink.vue";
 import JgCopyText from "./JgCopyText.vue";
@@ -22,11 +22,11 @@ defineOptions({
 
 const props = withDefaults(
   defineProps<{
-    row: ApprovalCenterRow;
-    activeView: ApprovalCenterTabKey;
+    row: T;
+    activeView: ApprovalPeekTabKey;
     currentUserName?: string | null;
     canWithdraw?: boolean;
-    resolveTarget?: (row: ApprovalCenterRow) => string;
+    resolveTarget?: (row: T) => string;
   }>(),
   {
     currentUserName: undefined,
@@ -37,19 +37,13 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   close: [];
-  "open-progress": [row: ApprovalCenterRow];
-  withdraw: [row: ApprovalCenterRow];
+  "open-progress": [row: T];
+  withdraw: [row: T];
 }>();
 
 const normalizedAmount = computed(() => normalizeApprovalAmount(props.row.amountText));
 
-const isReviewItem = computed(() => {
-  if (props.row.actionGroup === "review") return true;
-  if (props.row.workItem) {
-    return resolveApprovalActionGroup(props.row.workItem) === "review";
-  }
-  return false;
-});
+const isReviewItem = computed(() => isApprovalPeekReviewItem(props.row));
 
 const hasProjectName = computed(
   () => Boolean(props.row.projectName && props.row.projectName !== "—")
