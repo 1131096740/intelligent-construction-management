@@ -436,4 +436,91 @@ describe("LoanLedgerPage", () => {
       '{ colKey: "progress", title: "已收净额 / 在途 / 剩余未还", minWidth: 210, align: "right" as const }'
     );
   });
+
+  it("移动端 6 张台账视图全面接入 JgMobileRecordCard 并准确构造双相对方/余额/状态/项目卡片事实", () => {
+    const pagePath = path.resolve(
+      fileURLToPath(new URL("./LoanLedgerPage.vue", import.meta.url))
+    );
+    const source = readFileSync(pagePath, "utf8");
+    const mobileStart = source.indexOf("<template #mobile>");
+    expect(mobileStart).toBeGreaterThan(-1);
+    const mobileBlock = source.slice(mobileStart);
+    const mobileCardMatches = mobileBlock.match(/<JgMobileRecordCard\b/g) ?? [];
+    expect(mobileCardMatches).toHaveLength(6);
+    expect(mobileBlock).not.toContain('class="loan-ledger__mobile-card"');
+
+    const page = mountSetup() as PageBindings & {
+      mobileOutboundBorrowerFacts: (row: unknown) => Array<{ key?: string; label: string; amount?: unknown; value?: unknown }>;
+      mobileOutboundLoanFacts: (row: unknown) => Array<{ key?: string; label: string; amount?: unknown; value?: unknown }>;
+      mobileEmployeeLoanFacts: (row: unknown) => Array<{ key?: string; label: string; amount?: unknown; value?: unknown }>;
+      mobileInboundFacts: (row: unknown) => Array<{ key?: string; label: string; amount?: unknown; value?: unknown }>;
+      mobileCompanyTransferFacts: (row: unknown) => Array<{ key?: string; label: string; amount?: unknown; value?: unknown }>;
+      mobileInternalAdvanceFacts: (row: unknown) => Array<{ key?: string; label: string; amount?: unknown; value?: unknown }>;
+    };
+
+    const borrowerFacts = page.mobileOutboundBorrowerFacts({
+      totalPrincipalYuan: "100000.00",
+      totalConfirmedRepaymentYuan: "20000.00",
+      totalConfirmedContractOffsetYuan: "5000.00",
+      totalConfirmedBilateralOffsetYuan: "0.00",
+      totalConfirmedWriteOffYuan: "0.00",
+      isOverdue: true,
+      overdueAmountYuan: "30000.00",
+      excessReceivedYuan: "0.00"
+    });
+    expect(borrowerFacts.map((f) => f.label)).toContain("累计借出");
+    expect(borrowerFacts.map((f) => f.label)).toContain("逾期金额");
+
+    const loanFacts = page.mobileOutboundLoanFacts({
+      projectName: "昆明示范项目",
+      amountYuan: "80000.00",
+      confirmedPrincipalYuan: "80000.00",
+      expectedRepayOn: "2027-01-31",
+      confirmedWriteOffYuan: "0.00"
+    });
+    expect(loanFacts.find((f) => f.key === "project")?.value).toBe("昆明示范项目");
+    expect(loanFacts.find((f) => f.key === "expectedRepayOn")?.value).toBe("2027-01-31");
+
+    const employeeFacts = page.mobileEmployeeLoanFacts({
+      projectName: "示范项目A",
+      fundedAmountYuan: "30000.00",
+      offsetAmountYuan: "10000.00",
+      repaidAmountYuan: "5000.00",
+      reservedOffsetAmountYuan: "2000.00",
+      expectedClearanceOn: "2027-02-01"
+    });
+    expect(employeeFacts.find((f) => f.key === "funded")?.amount).toBe("30000.00");
+    expect(employeeFacts.find((f) => f.key === "expectedClearanceOn")?.value).toBe("2027-02-01");
+
+    const inboundFacts = page.mobileInboundFacts({
+      totalPrincipalYuan: "120000.00",
+      totalFormalPaidYuan: "20000.00",
+      totalFormalReservedYuan: "0.00",
+      totalBackfillRepaidYuan: "10000.00",
+      totalBilateralOffsetYuan: "5000.00",
+      excessRepaidYuan: "0.00"
+    });
+    expect(inboundFacts.find((f) => f.key === "totalPrincipal")?.amount).toBe("120000.00");
+
+    const transferFacts = page.mobileCompanyTransferFacts({
+      kind: "loan",
+      sourceProjectName: "公司统筹",
+      destinationProjectName: "项目B",
+      netReceivedYuan: "50000.00",
+      inTransitYuan: "0.00",
+      repaidAgainstLoanYuan: "10000.00",
+      remainingLoanYuan: "40000.00",
+      originalTransferCode: null
+    });
+    expect(transferFacts.find((f) => f.key === "projects")?.value).toBe("公司统筹 → 项目B");
+    expect(transferFacts.find((f) => f.key === "remaining")?.amount).toBe("40000.00");
+
+    const advanceFacts = page.mobileInternalAdvanceFacts({
+      totalPrincipalYuan: "15000.00",
+      totalFormalPaidYuan: "0.00",
+      totalFormalReservedYuan: "0.00",
+      totalBackfillRepaidYuan: "0.00"
+    });
+    expect(advanceFacts.find((f) => f.key === "totalPrincipal")?.amount).toBe("15000.00");
+  });
 });

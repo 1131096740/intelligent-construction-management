@@ -5,6 +5,7 @@ import type { UploadFile } from "tdesign-vue-next";
 import { businessAmountToPaymentCents, chinaDateOnly, normalizeBusinessAmount, sumBusinessAmounts } from "@jiangkong/shared-domain";
 import { toastError, toastSuccess, toastWarning } from "../../lib/feedback-toast";
 import { useAuthStore } from "../../auth/auth.store";
+import { useCompactViewport } from "../../composables/useCompactViewport";
 import { formatUnknownApiError } from "../../api/error-message";
 import { APPROVAL_SUBMIT_SMS_DIGEST_HINT } from "../../lib/duty-sms-status";
 import {
@@ -101,6 +102,7 @@ const ATTACHMENT_CATEGORY_OPTIONS: Array<{ label: string; value: ExpenseClaimAtt
 const route = useRoute();
 const router = useRouter();
 const auth = useAuthStore();
+const isCompact = useCompactViewport();
 const workbenchPath = "/费用与报销工作台";
 
 const editClaimId = computed(() => {
@@ -207,8 +209,26 @@ const displayedAttachmentCount = computed(() =>
 );
 const formContainerRef = ref<HTMLElement | null>(null);
 const errorAlertRef = ref<HTMLElement | null>(null);
-const lineEditorRef = ref<{ commitActiveEdit?: () => Promise<void> } | null>(null);
+const cameraFileInputRef = ref<HTMLInputElement | null>(null);
+const lineEditorRef = ref<{
+  commitActiveEdit?: () => Promise<void>;
+  scrollToAndFocusLine?: (targetIndex: number) => Promise<void> | void;
+} | null>(null);
 const lineLiveEdit = ref<JgBusinessGridLiveEdit | null>(null);
+const localDraftSavedAt = ref("");
+
+function formatDraftSavedClock(now = new Date()): string {
+  try {
+    return new Intl.DateTimeFormat("zh-CN", {
+      timeZone: "Asia/Shanghai",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false
+    }).format(now);
+  } catch {
+    return `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+  }
+}
 const fieldErrors = reactive({
   reason: "",
   applicantName: "",
@@ -398,6 +418,22 @@ async function handleAttachmentUploadChange(files: UploadFile[]) {
   await uploadCreateAttachments(rawFiles);
 }
 
+function triggerCameraCapture() {
+  if (saving.value || attachmentUploading.value) return;
+  const input = cameraFileInputRef.value;
+  if (!input) return;
+  input.value = "";
+  input.click();
+}
+
+async function handleCameraCaptureChange(event: Event) {
+  const input = event.target as HTMLInputElement | null;
+  const picked = input?.files ? Array.from(input.files) : [];
+  if (input) input.value = "";
+  if (!picked.length) return;
+  await handleAttachmentUploadChange(picked.map((file) => ({ raw: file }) as UploadFile));
+}
+
 async function uploadExpenseClaimPreCreateAttachmentWithCapability(file: File) {
   const capability = await fetchExpenseClaimCreateOptions();
   const operationAllowed = capability.availableActions.includes("create_expense_claim");
@@ -573,6 +609,7 @@ function writeRecoveryNow() {
   try {
     recovery.save({ form, submissionUncertain: submissionUncertain.value });
     recoveryConflict.value = false;
+    localDraftSavedAt.value = formatDraftSavedClock();
     recoveryMessage.value = "填写已按当前账号自动暂存在本机，尚未提交审批。";
     return true;
   } catch (saveError) {
@@ -593,6 +630,7 @@ function adoptCurrentRecovery() {
     recovery.takeover({ form, submissionUncertain: submissionUncertain.value });
     recoveryConflict.value = false;
     error.value = "";
+    localDraftSavedAt.value = formatDraftSavedClock();
     recoveryMessage.value = "已忽略旧暂存并以当前页面继续暂存，现在可以正常保存或提交。";
   } catch {
     recoveryMessage.value = "本机暂存未成功，请保留当前页面并检查浏览器存储。";
@@ -1665,9 +1703,11 @@ function addLineWithCategory(name: string) {
     !form.lines[0].amountYuan.trim()
   ) {
     form.lines = [{ ...form.lines[0], expenseCategory: name }];
+    void lineEditorRef.value?.scrollToAndFocusLine?.(0);
     return;
   }
   form.lines = [...form.lines, { ...emptyLine(), expenseCategory: name }];
+  void lineEditorRef.value?.scrollToAndFocusLine?.(form.lines.length - 1);
 }
 
 watch(() => form.applicantMode, (mode) => {
@@ -1809,6 +1849,19 @@ const actionBarDraftHint = computed(() => {
   return "仅存本机，点「保存草稿」才存入系统。";
 });
 
+const mobileDraftStatusText = computed(() => {
+  if (recoveryConflict.value) {
+    return "另一页面已更新暂存，请到顶部确认后再继续保存";
+  }
+  if (localDraftSavedAt.value) {
+    return `已暂存本机（${localDraftSavedAt.value}）· 点「保存草稿」存入系统`;
+  }
+  if (recoveryMessage.value) {
+    return recoveryMessage.value;
+  }
+  return "已开启本机自动暂存 · 点「保存草稿」存入系统";
+});
+
 function claimTypeDisplayLabel(claimType: ClaimType): string {
   if (claimType === "loan") return "暂支备用金 / 借款";
   if (claimType === "incidental_expense") return "无合同直接付款";
@@ -1923,6 +1976,7 @@ async function createAnotherClaim() {
   fieldErrors.paymentSubjectChoice = "";
   fieldErrors.incidentalExpenseCategory = "";
   recoveryMessage.value = "";
+  localDraftSavedAt.value = "";
   recoveryConflict.value = false;
   submissionUncertain.value = false;
   const queryClaimType = parseQueryClaimType(route.query.type ?? route.query.claimType);
@@ -2883,7 +2937,7 @@ onBeforeUnmount(() => {
                     format="YYYY-MM-DD"
                     aria-label="预计清账日期"
                     clearable
-                    allow-input
+                    :allow-input="!isCompact"
                     placeholder="选择或输入预计清账日期"
                     class="expense-claim-create__date-picker"
                   />
@@ -3221,6 +3275,28 @@ onBeforeUnmount(() => {
                     选择或拍照上传发票/凭证
                   </t-button>
                 </t-upload>
+                <template v-if="isCompact">
+                  <!-- ui-rules-ignore: native-file-input; Android WeChat camera-only capture trigger -->
+                  <input
+                    ref="cameraFileInputRef"
+                    type="file"
+                    accept="image/*"
+                    capture="environment"
+                    class="expense-claim-create__camera-input"
+                    aria-label="拍照上传发票或凭证"
+                    data-testid="expense-claim-camera-input"
+                    @change="handleCameraCaptureChange"
+                  >
+                  <t-button
+                    theme="primary"
+                    :loading="attachmentUploading"
+                    :disabled="saving || attachmentUploading"
+                    data-testid="expense-claim-camera-upload-btn"
+                    @click="triggerCameraCapture"
+                  >
+                    拍照上传
+                  </t-button>
+                </template>
               </div>
 
               <JgImageCompressToggle
@@ -3279,6 +3355,7 @@ onBeforeUnmount(() => {
 
             <JgInlineFileGallery
               v-if="isEditMode ? localUploadingItems.length > 0 : galleryAttachmentItems.length > 0"
+              class="expense-claim-create__gallery"
               :items="isEditMode ? localUploadingItems : galleryAttachmentItems"
               :busy="saving || attachmentUploading"
               preview-reason="新建费用申请附件预览"
@@ -3303,25 +3380,40 @@ onBeforeUnmount(() => {
       v-if="!submittedResult"
       #footer
     >
-      <JgFormActionBar
-        :missing-count="canEditCurrentDraft ? missingRequiredSummary.count : undefined"
-        :missing-summary="canEditCurrentDraft ? missingRequiredSummary.summary : ''"
-        :amount-text="actionBarAmountText"
-        amount-label="本单合计"
-        :draft-hint="actionBarDraftHint"
-        :cancel-label="isEditMode ? '取消并返回' : '取消'"
-        draft-label="保存草稿"
-        :show-draft="canEditCurrentDraft"
-        primary-label="保存并提交审批"
-        :show-primary="canEditCurrentDraft"
-        :busy="saving"
-        :draft-loading="saving && !submittingAfterSave"
-        :primary-loading="saving && submittingAfterSave"
-        :disabled="loadingOptions || saving || attachmentUploading || (!isEditMode && submissionUncertain)"
-        @cancel="requestBack"
-        @save-draft="save(false)"
-        @submit="save(true)"
-      />
+      <div class="expense-claim-create__sticky-footer">
+        <div
+          v-if="!isEditMode && canEditCurrentDraft"
+          class="expense-claim-create__mobile-draft-hint"
+          role="status"
+          aria-live="polite"
+          data-testid="expense-claim-mobile-draft-hint"
+        >
+          <span
+            class="expense-claim-create__mobile-draft-dot"
+            aria-hidden="true"
+          />
+          <span>{{ mobileDraftStatusText }}</span>
+        </div>
+        <JgFormActionBar
+          :missing-count="canEditCurrentDraft ? missingRequiredSummary.count : undefined"
+          :missing-summary="canEditCurrentDraft ? missingRequiredSummary.summary : ''"
+          :amount-text="actionBarAmountText"
+          amount-label="本单合计"
+          :draft-hint="actionBarDraftHint"
+          :cancel-label="isEditMode ? '取消并返回' : '取消'"
+          draft-label="保存草稿"
+          :show-draft="canEditCurrentDraft"
+          primary-label="保存并提交审批"
+          :show-primary="canEditCurrentDraft"
+          :busy="saving"
+          :draft-loading="saving && !submittingAfterSave"
+          :primary-loading="saving && submittingAfterSave"
+          :disabled="loadingOptions || saving || attachmentUploading || (!isEditMode && submissionUncertain)"
+          @cancel="requestBack"
+          @save-draft="save(false)"
+          @submit="save(true)"
+        />
+      </div>
     </template>
   </JgActionPageShell>
 
@@ -3380,9 +3472,19 @@ onBeforeUnmount(() => {
   align-items: stretch;
 }
 
-.expense-claim-create__date-picker {
-  width: 100%;
-  min-width: 0;
+.expense-claim-create__date-picker { width: 100%; min-width: 0; }
+.expense-claim-create__sticky-footer {
+  display: contents;
+}
+.expense-claim-create__mobile-draft-hint { display: none; }
+
+.expense-claim-create__camera-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+  overflow: hidden;
 }
 
 .expense-claim-create__card {
@@ -3396,24 +3498,9 @@ onBeforeUnmount(() => {
   background: var(--jg-color-bg-surface);
 }
 
-.expense-claim-create__recovery-actions {
-  display: grid;
-  justify-items: start;
-  gap: var(--jg-space-sm);
-}
-
-.expense-claim-create__card-title {
-  margin: 0;
-  color: var(--jg-color-text-primary);
-  font-size: var(--jg-font-size-section-title);
-}
-
-.expense-claim-create__type-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--jg-space-sm);
-  width: 100%;
-}
+.expense-claim-create__recovery-actions { display: grid; justify-items: start; gap: var(--jg-space-sm); }
+.expense-claim-create__card-title { margin: 0; color: var(--jg-color-text-primary); font-size: var(--jg-font-size-section-title); }
+.expense-claim-create__type-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--jg-space-sm); width: 100%; }
 
 .expense-claim-create__type-card {
   display: grid;
@@ -3463,17 +3550,8 @@ onBeforeUnmount(() => {
   color: var(--jg-color-text-primary);
 }
 
-.recovery-message {
-  margin: 0;
-  color: var(--jg-color-text-tertiary);
-  font-size: var(--jg-font-size-meta);
-}
-
-.expense-claim-create__bank-hint {
-  margin: var(--jg-space-xs) 0 0;
-  color: var(--jg-color-text-secondary);
-  font-size: var(--jg-font-size-meta);
-}
+.recovery-message { margin: 0; color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); }
+.expense-claim-create__bank-hint { margin: var(--jg-space-xs) 0 0; color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); }
 
 .expense-claim-create__ref-card {
   display: grid;
@@ -3603,34 +3681,42 @@ onBeforeUnmount(() => {
   min-width: 0;
 }
 
-.expense-claim-create__failed-attachments {
-  display: grid;
-  gap: var(--jg-space-sm);
-}
-
-.expense-claim-create__failed-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--jg-space-sm);
-}
+.expense-claim-create__failed-attachments { display: grid; gap: var(--jg-space-sm); }
+.expense-claim-create__failed-actions { display: flex; flex-wrap: wrap; gap: var(--jg-space-sm); }
 
 @media (max-width: 767px) {
-  .expense-claim-create {
-    padding: var(--jg-space-md);
-    gap: var(--jg-space-md);
+  .expense-claim-create { padding: var(--jg-space-md); gap: var(--jg-space-md); }
+  .expense-claim-create__card { padding: var(--jg-space-md); }
+  .expense-claim-create__type-grid { grid-template-columns: minmax(0, 1fr); }
+  .expense-claim-create__uploader-controls :deep(.t-select__wrap) { flex: 1 1 100%; width: 100%; }
+  .expense-claim-create__gallery :deep(.jg-inline-gallery__image-grid) { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--jg-space-xs); }
+  .expense-claim-create__gallery :deep(.jg-inline-gallery__image-stage) { min-height: 84px; padding: var(--jg-space-xs); }
+  .expense-claim-create__gallery :deep(.jg-inline-gallery__image) { height: 84px; }
+  .expense-claim-create__gallery :deep(.jg-inline-gallery__image-footer) { padding: var(--jg-space-xs); gap: var(--jg-space-xs); }
+  .expense-claim-create__gallery :deep(.jg-inline-gallery__file-name) { font-size: var(--jg-font-size-mini); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .expense-claim-create__gallery :deep(.jg-inline-gallery__meta) { display: none; }
+  .expense-claim-create__gallery :deep(.jg-inline-gallery__actions .t-button) { min-height: 32px; padding-inline: var(--jg-space-xs); font-size: var(--jg-font-size-meta); }
+  .expense-claim-create__sticky-footer { position: sticky; bottom: 0; z-index: var(--jg-z-sticky-bar); display: grid; }
+  .expense-claim-create__sticky-footer :deep(.jg-form-action-bar) { position: static; }
+  .expense-claim-create__mobile-draft-hint {
+    display: flex;
+    align-items: center;
+    gap: var(--jg-space-xs);
+    margin-inline: calc(var(--jg-layout-content-padding-compact) * -1);
+    padding: var(--jg-space-xs) var(--jg-layout-content-padding-compact);
+    background: var(--jg-color-bg-muted);
+    border-top: var(--jg-border-width-base) solid var(--jg-color-border);
+    color: var(--jg-color-text-secondary);
+    font-size: var(--jg-font-size-meta);
+    line-height: var(--jg-line-height-compact);
   }
-
-  .expense-claim-create__card {
-    padding: var(--jg-space-md);
+  .expense-claim-create__mobile-draft-dot {
+    flex: 0 0 auto;
+    width: 6px;
+    height: 6px;
+    border-radius: var(--jg-radius-pill);
+    background: var(--jg-status-success-ink);
   }
-
-  .expense-claim-create__type-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .expense-claim-create__uploader-controls :deep(.t-select__wrap) {
-    flex: 1 1 100%;
-    width: 100%;
-  }
+  :global(html[data-keyboard="open"] .expense-claim-create__sticky-footer) { position: static; }
 }
 </style>

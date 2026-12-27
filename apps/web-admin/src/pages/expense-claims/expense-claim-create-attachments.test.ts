@@ -527,4 +527,66 @@ describe("ExpenseClaimCreatePage 一屏上传发票与凭证体验", () => {
 
     scope.stop();
   });
+
+  it("手机端提供独立拍照上传入口（复用同一上传链路）、3 列缩略图宫格、日期防弹键盘、添加行自动聚焦与已暂存可见提示", async () => {
+    const source = readFileSync(new URL("./ExpenseClaimCreatePage.vue", import.meta.url), "utf8");
+    expect(source).toContain(':allow-input="!isCompact"');
+    expect(source).not.toMatch(/\n\s+allow-input\s*\n/);
+    expect(source).toContain('accept="image/*"');
+    expect(source).toContain('capture="environment"');
+    expect(source).toContain('data-testid="expense-claim-camera-upload-btn"');
+    expect(source).toContain("拍照上传");
+    expect(source).toContain("grid-template-columns: repeat(3, minmax(0, 1fr))");
+    expect(source).toContain('data-testid="expense-claim-mobile-draft-hint"');
+
+    const scope = effectScope();
+    const setupResult = scope.run(() =>
+      ExpenseClaimCreatePage.setup!(
+        { mode: "create" },
+        { attrs: {}, slots: {}, emit: () => undefined, expose: () => undefined }
+      )
+    ) as unknown as {
+      form: {
+        lines: Array<{ expenseCategory: string }>;
+        attachments: Array<{ fileId: string; originalName: string }>;
+      };
+      lineEditorRef: { value: { scrollToAndFocusLine?: (idx: number) => void } | null };
+      mobileDraftStatusText: { value: string };
+      loadOptions: () => Promise<void>;
+      handleCameraCaptureChange: (event: Event) => Promise<void>;
+      addLineWithCategory: (name: string) => void;
+      writeRecoveryNow: () => boolean;
+    };
+
+    await setupResult.loadOptions();
+    await flushAll();
+
+    // 1. 拍照上传复用同一上传管线
+    const photoFile = new File(["jpg-bytes"], "site-invoice.jpg", { type: "image/jpeg" });
+    runtime.uploadPreCreateAttachment.mockResolvedValueOnce({
+      id: "cam-file-1",
+      originalName: "site-invoice.jpg",
+      mimeType: "image/jpeg",
+      sizeBytes: photoFile.size
+    });
+    const fakeInput = { files: [photoFile], value: "C:\\fakepath\\site-invoice.jpg" };
+    await setupResult.handleCameraCaptureChange({ target: fakeInput } as unknown as Event);
+    expect(fakeInput.value).toBe("");
+    expect(runtime.uploadPreCreateAttachment).toHaveBeenCalledWith(photoFile, "site-invoice.jpg");
+    expect(setupResult.form.attachments.some((a) => a.fileId === "cam-file-1")).toBe(true);
+
+    // 2. 点击常用类别添加新行触发 scrollToAndFocusLine
+    const scrollToAndFocusLine = vi.fn();
+    setupResult.lineEditorRef.value = { scrollToAndFocusLine };
+    setupResult.addLineWithCategory("差旅费");
+    expect(scrollToAndFocusLine).toHaveBeenCalledWith(0);
+    setupResult.addLineWithCategory("餐费");
+    expect(scrollToAndFocusLine).toHaveBeenCalledWith(1);
+
+    // 3. 手机端已暂存轻提示展示时间与说明
+    expect(setupResult.writeRecoveryNow()).toBe(true);
+    expect(setupResult.mobileDraftStatusText.value).toContain("已暂存本机");
+
+    scope.stop();
+  });
 });

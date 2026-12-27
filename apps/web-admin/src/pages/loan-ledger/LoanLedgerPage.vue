@@ -8,12 +8,17 @@ import {
   fetchLoanLedgerInbound,
   fetchLoanLedgerOutbound,
   fetchLoanLedgerSummary,
+  type LoanLedgerCompanyTransferItem,
   type LoanLedgerCompanyTransferKind,
   type LoanLedgerCompanyTransfersResponse,
+  type LoanLedgerEmployeeLoanItem,
   type LoanLedgerEmployeeLoansResponse,
+  type LoanLedgerInboundItem,
   type LoanLedgerInboundResponse,
+  type LoanLedgerOutboundBorrowerItem,
   type LoanLedgerOutboundByBorrowerResponse,
   type LoanLedgerOutboundByLoanResponse,
+  type LoanLedgerOutboundLoanItem,
   type LoanLedgerOutboundView,
   type LoanLedgerSummaryResponse,
   type OutboundLoanEntryMode
@@ -28,6 +33,7 @@ import JgFilterBar from "../../components/JgFilterBar.vue";
 import JgFormDraftListPanel from "../../components/JgFormDraftListPanel.vue";
 import JgLedgerCard from "../../components/JgLedgerCard.vue";
 import JgLedgerTable from "../../components/JgLedgerTable.vue";
+import JgMobileRecordCard, { type JgMobileRecordFact } from "../../components/JgMobileRecordCard.vue";
 import JgPendingHandlerCell from "../../components/JgPendingHandlerCell.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
@@ -525,6 +531,113 @@ function toggleInternalAdvanceExpand(contributorKey: string) {
 
 function goTo(path: string) {
   void router.push(path);
+}
+
+function hasLoanPendingHandler(row: {
+  currentHandlerNames?: string[];
+  currentHandlerSubtitle?: string | null;
+}): boolean {
+  return Boolean(
+    (row.currentHandlerNames ?? []).some((name) => Boolean(name && name.trim())) ||
+      row.currentHandlerSubtitle?.trim()
+  );
+}
+
+function mobileOutboundBorrowerFacts(row: LoanLedgerOutboundBorrowerItem): JgMobileRecordFact[] {
+  const facts: JgMobileRecordFact[] = [
+    { key: "totalPrincipal", label: "累计借出", amount: row.totalPrincipalYuan },
+    { key: "repayment", label: "直接收回", amount: row.totalConfirmedRepaymentYuan },
+    { key: "contractOffset", label: "合同抵扣", amount: row.totalConfirmedContractOffsetYuan },
+    { key: "bilateralOffset", label: "双向互抵", amount: row.totalConfirmedBilateralOffsetYuan }
+  ];
+  if (isPositiveYuan(row.totalConfirmedWriteOffYuan)) {
+    facts.push({ key: "writeOff", label: "坏账核销", amount: row.totalConfirmedWriteOffYuan });
+  }
+  if (row.isOverdue) {
+    facts.push({ key: "overdueAmount", label: "逾期金额", amount: row.overdueAmountYuan, amountTone: "risk" });
+  }
+  if (isPositiveYuan(row.excessReceivedYuan)) {
+    facts.push({ key: "excessReceived", label: "超收待核对", amount: row.excessReceivedYuan });
+  }
+  return facts;
+}
+
+function mobileOutboundLoanFacts(row: LoanLedgerOutboundLoanItem): JgMobileRecordFact[] {
+  const facts: JgMobileRecordFact[] = [
+    { key: "project", label: "所属项目", value: row.projectName || "公司层面", fullWidth: true },
+    { key: "amount", label: "申请总额", amount: row.amountYuan },
+    { key: "principal", label: "实放本金", amount: row.confirmedPrincipalYuan },
+    {
+      key: "expectedRepayOn",
+      label: "约定归还日",
+      value: row.expectedRepayOn || "未约定归还日",
+      mono: Boolean(row.expectedRepayOn)
+    }
+  ];
+  if (isPositiveYuan(row.confirmedWriteOffYuan)) {
+    facts.push({ key: "writeOff", label: "已核销", amount: row.confirmedWriteOffYuan });
+  }
+  return facts;
+}
+
+function mobileEmployeeLoanFacts(row: LoanLedgerEmployeeLoanItem): JgMobileRecordFact[] {
+  const facts: JgMobileRecordFact[] = [
+    { key: "project", label: "所属项目", value: row.projectName || "无项目（通用备用金）", fullWidth: true },
+    { key: "funded", label: "累计放款", amount: row.fundedAmountYuan },
+    { key: "offset", label: "报销冲抵", amount: row.offsetAmountYuan },
+    { key: "repaid", label: "退回余款", amount: row.repaidAmountYuan },
+    { key: "reserved", label: "在途报销占用", amount: row.reservedOffsetAmountYuan }
+  ];
+  if (row.expectedClearanceOn) {
+    facts.push({ key: "expectedClearanceOn", label: "约定清账日", value: row.expectedClearanceOn, mono: true });
+  }
+  return facts;
+}
+
+function mobileInboundFacts(row: LoanLedgerInboundItem): JgMobileRecordFact[] {
+  const facts: JgMobileRecordFact[] = [
+    { key: "totalPrincipal", label: "累计借入", amount: row.totalPrincipalYuan },
+    { key: "formalPaid", label: "正式已还", amount: row.totalFormalPaidYuan },
+    { key: "formalReserved", label: "在途占额", amount: row.totalFormalReservedYuan },
+    { key: "backfill", label: "补录已还", amount: row.totalBackfillRepaidYuan },
+    { key: "bilateral", label: "双向互抵", amount: row.totalBilateralOffsetYuan }
+  ];
+  if (isPositiveYuan(row.excessRepaidYuan)) {
+    facts.push({ key: "excessRepaid", label: "超还待核对", amount: row.excessRepaidYuan });
+  }
+  return facts;
+}
+
+function mobileCompanyTransferFacts(row: LoanLedgerCompanyTransferItem): JgMobileRecordFact[] {
+  const facts: JgMobileRecordFact[] = [
+    {
+      key: "projects",
+      label: "往来项目",
+      value: `${row.sourceProjectName} → ${row.destinationProjectName}`,
+      fullWidth: true
+    },
+    { key: "netReceived", label: "实收净额", amount: row.netReceivedYuan }
+  ];
+  if (isPositiveYuan(row.inTransitYuan)) {
+    facts.push({ key: "inTransit", label: "在途调剂", amount: row.inTransitYuan });
+  }
+  if (row.kind === "loan" && row.remainingLoanYuan !== null) {
+    facts.push({ key: "repaid", label: "已还金额", amount: row.repaidAgainstLoanYuan });
+    facts.push({ key: "remaining", label: "剩余未还", amount: row.remainingLoanYuan });
+  }
+  if (row.originalTransferCode) {
+    facts.push({ key: "originalCode", label: "归还原单", value: row.originalTransferCode, mono: true });
+  }
+  return facts;
+}
+
+function mobileInternalAdvanceFacts(row: LoanLedgerInboundItem): JgMobileRecordFact[] {
+  return [
+    { key: "totalPrincipal", label: "累计垫资", amount: row.totalPrincipalYuan },
+    { key: "formalPaid", label: "正式已还", amount: row.totalFormalPaidYuan },
+    { key: "formalReserved", label: "在途占额", amount: row.totalFormalReservedYuan },
+    { key: "backfill", label: "补录已还", amount: row.totalBackfillRepaidYuan }
+  ];
 }
 
 watch(outboundView, () => {
@@ -1826,39 +1939,60 @@ onMounted(() => {
           <div
             v-if="outboundView === 'by_borrower'"
             class="loan-ledger__mobile-list"
+            aria-label="对外出借按借款人移动端卡片列表"
           >
-            <article
+            <JgMobileRecordCard
               v-for="row in outboundBorrowerData?.items ?? []"
               :key="row.counterpartyKey"
-              class="loan-ledger__mobile-card"
+              :title="row.borrowerName"
+              :subtitle="`共 ${row.loanCount} 笔出借单 / ${row.originCount} 条有效放款来源`"
+              :risk="row.isOverdue"
+              :amount="row.netRemainingPrincipalYuan"
+              amount-label="当前净待还"
+              :amount-tone="row.isOverdue ? 'risk' : 'neutral'"
+              :facts="mobileOutboundBorrowerFacts(row)"
             >
-              <div class="loan-ledger__mobile-head">
-                <div class="loan-ledger__inline-tags">
-                  <strong>{{ row.borrowerName }}</strong>
-                  <t-tag
-                    size="small"
-                    theme="default"
-                    variant="light"
+              <template #tags>
+                <t-tag
+                  size="small"
+                  theme="default"
+                  variant="light"
+                >
+                  {{ borrowerKindLabel(row.borrowerKind) }}
+                </t-tag>
+                <t-tag
+                  v-if="row.isOverdue"
+                  size="small"
+                  theme="danger"
+                  variant="light"
+                >
+                  已逾期 {{ row.maxOverdueDays }} 天 · {{ row.overdueCount }} 笔
+                </t-tag>
+              </template>
+              <template
+                v-if="expandedBorrowerKeys.includes(row.counterpartyKey)"
+                #extra
+              >
+                <div class="loan-ledger__expanded-list">
+                  <div
+                    v-for="origin in row.origins"
+                    :key="`${origin.originKind}:${origin.originId}`"
+                    class="loan-ledger__expanded-item"
                   >
-                    {{ borrowerKindLabel(row.borrowerKind) }}
-                  </t-tag>
-                  <t-tag
-                    v-if="row.isOverdue"
-                    size="small"
-                    theme="danger"
-                    variant="light"
-                  >
-                    已逾期 {{ row.maxOverdueDays }} 天
-                  </t-tag>
+                    <div class="loan-ledger__mobile-origin-info">
+                      <span class="jg-mono-code">{{ origin.code || origin.originId }}</span>
+                      <span class="loan-ledger__sub">
+                        {{ origin.occurredOn }} · {{ origin.projectName || "公司层面" }} · {{ fundingChannelLabel(origin.fundingChannel) }} · 待还 {{ formatLoanLedgerYuan(origin.remainingPrincipalYuan) }}
+                      </span>
+                    </div>
+                    <JgBusinessRecordLink
+                      :to="origin.detailRoute"
+                      label="查看原单"
+                    />
+                  </div>
                 </div>
-                <strong :class="row.isOverdue ? 'jg-money--risk' : 'jg-money'">
-                  {{ formatLoanLedgerYuan(row.netRemainingPrincipalYuan) }}
-                </strong>
-              </div>
-              <p class="loan-ledger__sub">
-                累计借出 {{ formatLoanLedgerYuan(row.totalPrincipalYuan) }} · 已收回 {{ formatLoanLedgerYuan(row.totalConfirmedRepaymentYuan) }} · 合同抵扣 {{ formatLoanLedgerYuan(row.totalConfirmedContractOffsetYuan) }}
-              </p>
-              <div class="loan-ledger__mobile-actions">
+              </template>
+              <template #actions>
                 <t-button
                   variant="outline"
                   size="small"
@@ -1875,48 +2009,39 @@ onMounted(() => {
                 >
                   登记收回本金
                 </t-button>
-              </div>
-              <div
-                v-if="expandedBorrowerKeys.includes(row.counterpartyKey)"
-                class="loan-ledger__expanded-list"
-              >
-                <div
-                  v-for="origin in row.origins"
-                  :key="`${origin.originKind}:${origin.originId}`"
-                  class="loan-ledger__expanded-item"
-                >
-                  <span>{{ origin.code || origin.originId }} · 待还 {{ formatLoanLedgerYuan(origin.remainingPrincipalYuan) }}</span>
-                  <JgBusinessRecordLink
-                    :to="origin.detailRoute"
-                    label="查看原单"
-                  />
-                </div>
-              </div>
-            </article>
+              </template>
+            </JgMobileRecordCard>
           </div>
 
           <div
             v-else
             class="loan-ledger__mobile-list"
+            aria-label="对外出借按单据移动端卡片列表"
           >
-            <article
+            <JgMobileRecordCard
               v-for="row in outboundLoanData?.items ?? []"
               :key="row.id"
-              class="loan-ledger__mobile-card"
+              :title="row.borrowerName"
+              :code="row.code"
+              :subtitle="row.reason || undefined"
+              :status-label="sanitizeLedgerDisplayText(row.statusLabel, '—')"
+              :status-tone="outboundStatusTagTheme(row.status)"
+              :risk="row.isOverdue"
+              :amount="row.remainingPrincipalYuan"
+              amount-label="当前剩余待还"
+              :amount-tone="row.isOverdue ? 'risk' : 'neutral'"
+              :facts="mobileOutboundLoanFacts(row)"
+              primary-action-label="查看详情"
+              :primary-action-to="row.detailRoute"
             >
-              <div class="loan-ledger__mobile-head">
-                <strong class="jg-mono-code">{{ row.code }}</strong>
+              <template #tags>
                 <t-tag
                   size="small"
-                  :theme="outboundStatusTagTheme(row.status)"
+                  theme="default"
                   variant="light"
                 >
-                  {{ sanitizeLedgerDisplayText(row.statusLabel, "—") }}
+                  {{ outboundEntryModeLabel(row.entryMode) }}
                 </t-tag>
-              </div>
-              <div class="loan-ledger__inline-tags">
-                <strong>{{ row.borrowerName }}</strong>
-                <span class="loan-ledger__sub">{{ row.projectName }}</span>
                 <t-tag
                   v-if="row.isOverdue"
                   size="small"
@@ -1925,17 +2050,21 @@ onMounted(() => {
                 >
                   已逾期 {{ row.overdueDays }} 天
                 </t-tag>
-              </div>
-              <p class="loan-ledger__sub">
-                申请 {{ formatLoanLedgerYuan(row.amountYuan) }} · 剩余待还 {{ formatLoanLedgerYuan(row.remainingPrincipalYuan) }}
-              </p>
-              <div class="loan-ledger__mobile-actions">
-                <JgBusinessRecordLink
-                  :to="row.detailRoute"
-                  label="查看详情"
-                />
-              </div>
-            </article>
+              </template>
+              <template
+                v-if="hasLoanPendingHandler(row)"
+                #extra
+              >
+                <div class="loan-ledger__mobile-handler">
+                  <span class="loan-ledger__sub">当前待办人</span>
+                  <JgPendingHandlerCell
+                    :names="row.currentHandlerNames"
+                    :mode="row.currentHandlerMode"
+                    :subtitle="row.currentHandlerSubtitle"
+                  />
+                </div>
+              </template>
+            </JgMobileRecordCard>
           </div>
         </JgResultState>
 
@@ -1947,28 +2076,26 @@ onMounted(() => {
           empty-title="暂无符合条件的员工暂支备用金记录"
           @retry="loadEmployeeLoans"
         >
-          <div class="loan-ledger__mobile-list">
-            <article
+          <div
+            class="loan-ledger__mobile-list"
+            aria-label="员工暂支备用金移动端卡片列表"
+          >
+            <JgMobileRecordCard
               v-for="row in employeeData?.items ?? []"
               :key="row.loanAccountId"
-              class="loan-ledger__mobile-card"
-            >
-              <div class="loan-ledger__mobile-head">
-                <strong>{{ row.employeeName }}</strong>
-                <strong :class="row.isOverdue ? 'jg-money--risk' : 'jg-money'">
-                  {{ formatLoanLedgerYuan(row.balanceAmountYuan) }}
-                </strong>
-              </div>
-              <p class="loan-ledger__sub">
-                {{ row.projectName }} · 累计放款 {{ formatLoanLedgerYuan(row.fundedAmountYuan) }} · 报销冲抵 {{ formatLoanLedgerYuan(row.offsetAmountYuan) }}
-              </p>
-              <div class="loan-ledger__mobile-actions">
-                <JgBusinessRecordLink
-                  :to="row.detailRoute"
-                  label="查看原报销单"
-                />
-              </div>
-            </article>
+              :title="row.employeeName"
+              :code="row.latestClaimCode || undefined"
+              :subtitle="row.companyEntityName || undefined"
+              :status-label="row.isOverdue ? `已逾期 ${row.overdueDays} 天` : isPositiveYuan(row.balanceAmountYuan) ? '未清余额' : '已清账'"
+              :status-tone="row.isOverdue ? 'danger' : isPositiveYuan(row.balanceAmountYuan) ? 'warning' : 'success'"
+              :risk="row.isOverdue"
+              :amount="row.balanceAmountYuan"
+              amount-label="当前未清余额"
+              :amount-tone="row.isOverdue ? 'risk' : 'neutral'"
+              :facts="mobileEmployeeLoanFacts(row)"
+              primary-action-label="查看原报销单"
+              :primary-action-to="row.detailRoute"
+            />
           </div>
         </JgResultState>
 
@@ -1982,27 +2109,61 @@ onMounted(() => {
           :empty-actions="permissions.canOpenFundAccounts ? [{ label: '前往资金账户', to: '/资金账户?tab=advance-receipts', primary: true }] : []"
           @retry="loadInbound"
         >
-          <div class="loan-ledger__mobile-list">
-            <article
+          <div
+            class="loan-ledger__mobile-list"
+            aria-label="外部垫资借入移动端卡片列表"
+          >
+            <JgMobileRecordCard
               v-for="row in inboundData?.items ?? []"
               :key="row.contributorKey"
-              class="loan-ledger__mobile-card"
+              :title="row.contributorName"
+              :subtitle="`共 ${row.originCount} 笔有效借入来源`"
+              :status-label="contributorKindLabel(row.contributorKind)"
+              status-tone="default"
+              :amount="row.netRemainingPrincipalYuan"
+              amount-label="当前净待还"
+              :facts="mobileInboundFacts(row)"
             >
-              <div class="loan-ledger__mobile-head">
-                <strong>{{ row.contributorName }}</strong>
-                <strong class="jg-money">{{ formatLoanLedgerYuan(row.netRemainingPrincipalYuan) }}</strong>
-              </div>
-              <p class="loan-ledger__sub">
-                累计借入 {{ formatLoanLedgerYuan(row.totalPrincipalYuan) }} · 补录已还 {{ formatLoanLedgerYuan(row.totalBackfillRepaidYuan) }} · 双向互抵 {{ formatLoanLedgerYuan(row.totalBilateralOffsetYuan) }}
-              </p>
-              <div class="loan-ledger__mobile-actions">
+              <template
+                v-if="expandedInboundKeys.includes(row.contributorKey)"
+                #extra
+              >
+                <div class="loan-ledger__expanded-list">
+                  <div
+                    v-for="origin in row.origins"
+                    :key="`${origin.sourceKind}:${origin.sourceId}`"
+                    class="loan-ledger__expanded-item"
+                  >
+                    <div class="loan-ledger__mobile-origin-info">
+                      <span class="jg-mono-code">{{ origin.code || origin.sourceId }}</span>
+                      <span class="loan-ledger__sub">
+                        {{ origin.occurredOn }} · {{ origin.projectName || "公司层面" }} · 原借入 {{ formatLoanLedgerYuan(origin.effectivePrincipalYuan) }} · 剩余 {{ formatLoanLedgerYuan(origin.remainingPrincipalYuan) }}
+                      </span>
+                    </div>
+                    <JgBusinessRecordLink
+                      :to="origin.detailRoute"
+                      label="查看原单"
+                    />
+                  </div>
+                </div>
+              </template>
+              <template #actions>
+                <t-button
+                  variant="outline"
+                  size="small"
+                  @click="toggleInboundExpand(row.contributorKey)"
+                >
+                  {{ expandedInboundKeys.includes(row.contributorKey) ? "收起来源" : `查看 ${row.originCount} 条来源` }}
+                </t-button>
                 <JgBusinessRecordLink
                   v-if="permissions.canOpenFundAccounts"
                   :to="row.detailRoute"
+                  appearance="button-outline"
+                  size="small"
                   label="前往资金账户"
                 />
-              </div>
-            </article>
+              </template>
+            </JgMobileRecordCard>
           </div>
         </JgResultState>
 
@@ -2014,39 +2175,58 @@ onMounted(() => {
           empty-title="暂无符合条件的公司内部互转与内部垫资记录"
           @retry="loadCompanyTransfers"
         >
-          <div class="loan-ledger__mobile-list">
-            <article
+          <div
+            class="loan-ledger__mobile-list"
+            aria-label="公司内部互转与垫资移动端卡片列表"
+          >
+            <JgMobileRecordCard
               v-for="row in companyTransferData?.items ?? []"
               :key="row.id"
-              class="loan-ledger__mobile-card"
+              :title="`${row.sourceCompanyName} → ${row.destinationCompanyName}`"
+              :code="row.code"
+              :subtitle="row.reason || undefined"
+              :status-label="sanitizeLedgerDisplayText(row.statusLabel, '—')"
+              :status-tone="companyTransferStatusTagTheme(row.status)"
+              :amount="row.amountYuan"
+              amount-label="单据金额"
+              :facts="mobileCompanyTransferFacts(row)"
+              primary-action-label="查看互转单"
+              :primary-action-to="resolveCompanyTransferDetailRoute(row)"
             >
-              <div class="loan-ledger__mobile-head">
-                <strong class="jg-mono-code">{{ row.code }}</strong>
+              <template #tags>
                 <t-tag
                   size="small"
-                  :theme="companyTransferStatusTagTheme(row.status)"
+                  theme="default"
                   variant="light"
                 >
-                  {{ sanitizeLedgerDisplayText(row.statusLabel, "—") }}
+                  {{ row.kindLabel }}
                 </t-tag>
-              </div>
-              <p class="loan-ledger__sub">
-                {{ row.sourceCompanyName }} → {{ row.destinationCompanyName }} · {{ formatLoanLedgerYuan(row.amountYuan) }}
-              </p>
-              <div class="loan-ledger__mobile-actions">
-                <JgBusinessRecordLink
-                  :to="resolveCompanyTransferDetailRoute(row)"
-                  label="查看互转单"
-                />
-              </div>
-            </article>
-            <article
+              </template>
+              <template
+                v-if="hasLoanPendingHandler(row)"
+                #extra
+              >
+                <div class="loan-ledger__mobile-handler">
+                  <span class="loan-ledger__sub">当前待办人</span>
+                  <JgPendingHandlerCell
+                    :names="row.currentHandlerNames"
+                    :mode="row.currentHandlerMode"
+                    :subtitle="row.currentHandlerSubtitle"
+                  />
+                </div>
+              </template>
+            </JgMobileRecordCard>
+
+            <JgMobileRecordCard
               v-for="row in companyTransferData?.internalCompanyAdvances ?? []"
               :key="row.contributorKey"
-              class="loan-ledger__mobile-card"
+              :title="row.contributorName"
+              :subtitle="`共 ${row.originCount} 笔内部垫资来源（内部隔离，不计入对外应付借入总额）`"
+              :amount="row.netRemainingPrincipalYuan"
+              amount-label="当前净待还"
+              :facts="mobileInternalAdvanceFacts(row)"
             >
-              <div class="loan-ledger__mobile-head">
-                <strong>{{ row.contributorName }}</strong>
+              <template #tags>
                 <t-tag
                   size="small"
                   theme="default"
@@ -2054,20 +2234,47 @@ onMounted(() => {
                 >
                   我方内部公司垫资
                 </t-tag>
-              </div>
-              <p class="loan-ledger__sub">
-                累计垫资 {{ formatLoanLedgerYuan(row.totalPrincipalYuan) }} · 当前净待还 {{ formatLoanLedgerYuan(row.netRemainingPrincipalYuan) }}
-              </p>
-              <div
-                v-if="permissions.canOpenFundAccounts"
-                class="loan-ledger__mobile-actions"
+              </template>
+              <template
+                v-if="expandedInternalAdvanceKeys.includes(row.contributorKey)"
+                #extra
               >
+                <div class="loan-ledger__expanded-list">
+                  <div
+                    v-for="origin in row.origins"
+                    :key="`${origin.sourceKind}:${origin.sourceId}`"
+                    class="loan-ledger__expanded-item"
+                  >
+                    <div class="loan-ledger__mobile-origin-info">
+                      <span class="jg-mono-code">{{ origin.code || origin.sourceId }}</span>
+                      <span class="loan-ledger__sub">
+                        {{ origin.occurredOn }} · {{ origin.projectName || "公司层面" }} · 原垫资 {{ formatLoanLedgerYuan(origin.effectivePrincipalYuan) }} · 剩余 {{ formatLoanLedgerYuan(origin.remainingPrincipalYuan) }}
+                      </span>
+                    </div>
+                    <JgBusinessRecordLink
+                      :to="origin.detailRoute"
+                      label="查看原单"
+                    />
+                  </div>
+                </div>
+              </template>
+              <template #actions>
+                <t-button
+                  variant="outline"
+                  size="small"
+                  @click="toggleInternalAdvanceExpand(row.contributorKey)"
+                >
+                  {{ expandedInternalAdvanceKeys.includes(row.contributorKey) ? "收起来源" : `查看 ${row.originCount} 条来源` }}
+                </t-button>
                 <JgBusinessRecordLink
+                  v-if="permissions.canOpenFundAccounts"
                   :to="row.detailRoute"
+                  appearance="button-outline"
+                  size="small"
                   label="资金账户"
                 />
-              </div>
-            </article>
+              </template>
+            </JgMobileRecordCard>
           </div>
         </JgResultState>
       </template>
@@ -2286,21 +2493,23 @@ onMounted(() => {
   gap: var(--jg-space-sm);
 }
 
-.loan-ledger__mobile-card {
+.loan-ledger__mobile-handler {
   display: grid;
   gap: var(--jg-space-xs);
-  padding: var(--jg-space-md);
-  background: var(--jg-color-bg-surface);
-  border: var(--jg-border-width-base) solid var(--jg-color-border);
-  border-radius: var(--jg-radius-panel);
+  min-width: 0;
+  padding-top: var(--jg-space-xs);
+  border-top: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
 }
 
-.loan-ledger__mobile-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--jg-space-sm);
+.loan-ledger__mobile-origin-info {
+  display: grid;
+  gap: var(--jg-space-xs);
+  min-width: 0;
+  flex: 1 1 180px;
+}
+
+.loan-ledger__mobile-origin-info > .jg-mono-code {
+  color: var(--jg-color-text-primary);
 }
 
 .loan-ledger__draft-panels {
@@ -2313,12 +2522,11 @@ onMounted(() => {
   display: none;
 }
 
-.loan-ledger__mobile-actions {
+.loan-ledger__mobile-list :deep(.jg-mobile-record-card__footer) {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--jg-space-sm);
-  padding-top: var(--jg-space-xs);
 }
 
 @media (max-width: 767px) {

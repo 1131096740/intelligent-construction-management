@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, nextTick, ref } from "vue";
 import { chinaDateOnly, type BusinessEntryDraftPayload, type BusinessEntrySceneDefinition } from "@jiangkong/shared-domain";
+import { useCompactViewport } from "../../../composables/useCompactViewport";
 import { vInputMode } from "../../../lib/input-mode";
 import BusinessEntryGrid from "../../../components/BusinessEntryGrid.vue";
 import JgMoneyInput from "../../../components/JgMoneyInput.vue";
@@ -24,6 +25,8 @@ const emit = defineEmits<{
   "live-edit": [edit: JgBusinessGridLiveEdit | null];
 }>();
 const entryGridRef = ref<{ commitActiveEdit?: () => Promise<void> } | null>(null);
+const mobileCardsContainerRef = ref<HTMLElement | null>(null);
+const isCompact = useCompactViewport();
 
 const definition = computed(() => ({ ...props.definition, fields: props.definition.fields.filter((field) => field.scope === "line") }));
 const drafts = computed<BusinessEntryDraftPayload[]>({
@@ -71,7 +74,26 @@ const evidenceTypeOptions = [
   { label: "暂无凭证（需填原因）", value: "none" }
 ];
 
-function addLine() { emit("update:modelValue", [...props.modelValue, emptyLine()]); }
+async function scrollToAndFocusLine(targetIndex: number) {
+  await nextTick();
+  if (!isCompact.value) return;
+  const container = mobileCardsContainerRef.value;
+  if (!container || typeof container.querySelectorAll !== "function") return;
+  const cards = container.querySelectorAll<HTMLElement>(".expense-claim-line-editor__card");
+  const targetCard = cards[targetIndex] ?? cards[cards.length - 1];
+  if (!targetCard) return;
+  targetCard.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+  const focusTarget = targetCard.querySelector<HTMLElement>(
+    "input:not([disabled]):not([readonly]), textarea:not([disabled]):not([readonly])"
+  );
+  focusTarget?.focus?.({ preventScroll: true });
+}
+
+function addLine() {
+  const nextIndex = props.modelValue.length;
+  emit("update:modelValue", [...props.modelValue, emptyLine()]);
+  void scrollToAndFocusLine(nextIndex);
+}
 
 function removeLine(index: number) {
   if (props.modelValue.length <= 1) return;
@@ -96,7 +118,7 @@ async function commitActiveEdit() {
   await entryGridRef.value?.commitActiveEdit?.();
 }
 
-defineExpose({ emptyLine, commitActiveEdit });
+defineExpose({ emptyLine, commitActiveEdit, scrollToAndFocusLine });
 </script>
 
 <template>
@@ -129,6 +151,7 @@ defineExpose({ emptyLine, commitActiveEdit });
       />
     </div>
     <div
+      ref="mobileCardsContainerRef"
       class="expense-claim-line-editor__mobile"
       aria-label="移动端费用明细卡片"
     >
@@ -187,7 +210,7 @@ defineExpose({ emptyLine, commitActiveEdit });
               :disabled="readonly"
               value-type="YYYY-MM-DD"
               format="YYYY-MM-DD"
-              allow-input
+              :allow-input="!isCompact"
               placeholder="选择或输入发生日期"
               @change="updateLineField(index, 'occurredOn', $event)"
             />

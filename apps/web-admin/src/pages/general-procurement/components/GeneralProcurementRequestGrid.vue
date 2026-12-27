@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, ref } from "vue";
 import { calculateBusinessLineAmount, type BusinessEntrySceneDefinition, type GeneralProcurementRequestLine } from "@jiangkong/shared-domain";
+import { useCompactViewport } from "../../../composables/useCompactViewport";
 import { vInputMode } from "../../../lib/input-mode";
 import JgBusinessGridRowActionsCell from "../../../components/JgBusinessGridRowActionsCell.vue";
 import JgMoneyInput from "../../../components/JgMoneyInput.vue";
@@ -19,6 +20,7 @@ const emit = defineEmits<{ "update:lines": [lines: GeneralProcurementRequestLine
 const rootRef = ref<HTMLElement | null>(null);
 const gridRef = ref<{ commitActiveEdit?: () => Promise<void> } | null>(null);
 const liveEdit = ref<JgBusinessGridLiveEdit | null>(null);
+const isCompact = useCompactViewport();
 const widths: Record<string, number> = { name: 180, specification: 160, unit: 80, quantity: 120, unitPrice: 140, estimatedAmount: 140, requiredOn: 140, note: 220 };
 function formatYuan(raw: string | null): string {
   if (!raw) return "待确定";
@@ -297,7 +299,7 @@ function update(rows: JgBusinessGridRow[]) {
                   :value="line.requiredOn ?? ''"
                   value-type="YYYY-MM-DD"
                   format="YYYY-MM-DD"
-                  allow-input
+                  :allow-input="!isCompact"
                   placeholder="选填到位日期"
                   @change="updateLineField(index, 'requiredOn', $event)"
                 />

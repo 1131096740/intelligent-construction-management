@@ -1,6 +1,6 @@
-import { createSSRApp, defineComponent, h, ref } from "vue";
+import { createSSRApp, defineComponent, h, nextTick, ref } from "vue";
 import { renderToString } from "vue/server-renderer";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { BusinessEntrySceneDefinition } from "@jiangkong/shared-domain";
 import ExpenseClaimLineEditor, { type ExpenseClaimLineDraft } from "./ExpenseClaimLineEditor.vue";
 
@@ -151,5 +151,131 @@ describe("ExpenseClaimLineEditor mobile card inputs", () => {
     expect(datePicker?.onChange).toBeTypeOf("function");
     datePicker!.onChange!("2026-12-20");
     expect(lines.value[0]?.occurredOn).toBe("2026-12-20");
+  });
+
+  it("sets allow-input=false on compact mobile viewports and scrolls + focuses newly added line card", async () => {
+    const lines = ref<ExpenseClaimLineDraft[]>([makeLine()]);
+    const capturedAllowInput: boolean[] = [];
+    const listeners = new Set<(event: { matches: boolean }) => void>();
+    let compactMatches = false;
+    const originalWindow = globalThis.window;
+
+    Object.defineProperty(globalThis, "window", {
+      configurable: true,
+      writable: true,
+      value: {
+        matchMedia: () => ({
+          get matches() {
+            return compactMatches;
+          },
+          addEventListener: (_type: string, cb: (event: { matches: boolean }) => void) => {
+            listeners.add(cb);
+          },
+          removeEventListener: (_type: string, cb: (event: { matches: boolean }) => void) => {
+            listeners.delete(cb);
+          }
+        })
+      }
+    });
+
+    async function captureDateAllowInput(nextCompact: boolean) {
+      compactMatches = nextCompact;
+      for (const listener of listeners) {
+        listener({ matches: nextCompact });
+      }
+      capturedAllowInput.length = 0;
+      const app = createSSRApp({
+        setup() {
+          return () => h(ExpenseClaimLineEditor, { definition, modelValue: lines.value });
+        }
+      });
+      app.component("TInput", defineComponent({ setup() { return () => h("input"); } }));
+      app.component("TSelect", defineComponent({ setup() { return () => h("select"); } }));
+      app.component("TButton", defineComponent({ setup(_, { slots }) { return () => h("button", slots.default?.()); } }));
+      app.component("BusinessEntryGrid", defineComponent({ setup() { return () => h("div"); } }));
+      app.component(
+        "TDatePicker",
+        defineComponent({
+          props: { allowInput: { type: Boolean, default: false } },
+          setup(props) {
+            capturedAllowInput.push(props.allowInput);
+            return () => h("input");
+          }
+        })
+      );
+      await renderToString(app);
+      return [...capturedAllowInput];
+    }
+
+    try {
+      expect(await captureDateAllowInput(false)).toEqual([true]);
+      expect(await captureDateAllowInput(true)).toEqual([false]);
+
+      // Verify smooth scrollIntoView + focus on newly added mobile card (compactMatches is true)
+      const emitted: ExpenseClaimLineDraft[][] = [];
+      let editorBindings: {
+        mobileCardsContainerRef: { value: unknown };
+        addLine: () => void;
+      } | null = null;
+
+      const setupFn = (
+        ExpenseClaimLineEditor as unknown as {
+          setup: (
+            props: { definition: BusinessEntrySceneDefinition; modelValue: ExpenseClaimLineDraft[] },
+            ctx: { emit: (event: string, value: ExpenseClaimLineDraft[]) => void; expose: () => void }
+          ) => {
+            mobileCardsContainerRef: { value: unknown };
+            addLine: () => void;
+          };
+        }
+      ).setup;
+
+      const harnessApp = createSSRApp({
+        setup() {
+          editorBindings = setupFn(
+            { definition, modelValue: lines.value },
+            {
+              emit: (_event, next) => {
+                emitted.push(next);
+              },
+              expose: () => undefined
+            }
+          );
+          return () => h("div");
+        }
+      });
+      await renderToString(harnessApp);
+      expect(editorBindings).not.toBeNull();
+
+      const scrollIntoView = vi.fn();
+      const focus = vi.fn();
+      const fakeCard = {
+        scrollIntoView,
+        querySelector: vi.fn(() => ({ focus }))
+      };
+      editorBindings!.mobileCardsContainerRef.value = {
+        querySelectorAll: vi.fn(() => [{ scrollIntoView: vi.fn(), querySelector: vi.fn() }, fakeCard])
+      };
+
+      editorBindings!.addLine();
+      await nextTick();
+      expect(emitted).toHaveLength(1);
+      expect(emitted[0]).toHaveLength(2);
+      expect(scrollIntoView).toHaveBeenCalledWith({ behavior: "smooth", block: "nearest" });
+      expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+    } finally {
+      for (const listener of listeners) {
+        listener({ matches: false });
+      }
+      if (originalWindow === undefined) {
+        Reflect.deleteProperty(globalThis, "window");
+      } else {
+        Object.defineProperty(globalThis, "window", {
+          configurable: true,
+          writable: true,
+          value: originalWindow
+        });
+      }
+    }
   });
 });
