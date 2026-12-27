@@ -22,6 +22,7 @@ export interface JgMobileRecordParties {
   payerLabel?: string;
   payeeLabel?: string;
   payeeSubtext?: string | null;
+  allowSingleSide?: boolean;
 }
 
 export interface JgMobileRecordSecondaryAmount {
@@ -279,6 +280,7 @@ const inlineFactItems = computed(() =>
         :payer-label="parties.payerLabel"
         :payee-label="parties.payeeLabel"
         :payee-subtext="parties.payeeSubtext"
+        :allow-single-side="parties.allowSingleSide"
         layout="compact"
       />
     </div>

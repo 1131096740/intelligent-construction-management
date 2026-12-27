@@ -34,5 +34,8 @@ describe("ApprovalDelegationController authorization wiring", () => {
 
     controller.revoke("delegation-4", { id: "user-a" } as never, { reason: "   " }, "   ");
     expect(revoke).toHaveBeenCalledWith("delegation-4", "user-a", undefined);
+
+    controller.revoke("delegation-5", { id: "user-a" } as never, undefined, ["a", "b"] as never);
+    expect(revoke).toHaveBeenCalledWith("delegation-5", "user-a", undefined);
   });
 });

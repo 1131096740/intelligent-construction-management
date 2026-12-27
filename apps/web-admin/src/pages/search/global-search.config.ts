@@ -143,6 +143,7 @@ export interface GlobalSearchItem {
   payeeName?: string;
   payerLabel?: string;
   payeeLabel?: string;
+  allowSingleSide?: boolean;
   amountValue?: string | null;
   project: string;
   status: string;
@@ -456,6 +457,7 @@ export function buildGlobalSearchItems(input: GlobalSearchSources): GlobalSearch
         summary: joinSearchParts([row.receiptWorkbench?.materialSummary, row.reason]) || undefined,
         payeeName: cleanSearchPart(row.supplierName) || undefined,
         payeeLabel: "供应商",
+        allowSingleSide: true,
         amountValue: resolveSearchYuanValue(row.estimatedTotalAmount, undefined),
         project: cleanSearchPart(row.project?.name) || "—",
         status: statusText,
@@ -498,6 +500,7 @@ export function buildGlobalSearchItems(input: GlobalSearchSources): GlobalSearch
         payeeName: cleanSearchPart(row.supplierName) || undefined,
         payerLabel: "归属公司",
         payeeLabel: "供应商",
+        allowSingleSide: !cleanSearchPart(row.supplierName),
         amountValue: resolveSearchYuanValue(row.estimatedAmount, row.requestedAmountCents),
         project: cleanSearchPart(row.projectName) || cleanSearchPart(row.companyName) || "公司日常",
         status: statusText,

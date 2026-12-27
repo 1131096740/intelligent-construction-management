@@ -22,6 +22,18 @@ const OUTBOUND_LOAN_PARTY_BUSINESS_TYPES = new Set([
   "loan_bilateral_offset"
 ]);
 
+const SINGLE_SIDE_APPROVAL_BUSINESS_TYPES = new Set([
+  "operating_cost_attribution",
+  "operating_cost_attribution_confirmation",
+  "spot_procurement_version",
+  "general_procurement"
+]);
+
+export function isSingleSideApprovalBusinessType(businessType: string | null | undefined): boolean {
+  const key = typeof businessType === "string" ? businessType.trim() : "";
+  return SINGLE_SIDE_APPROVAL_BUSINESS_TYPES.has(key);
+}
+
 export function resolveApprovalPartyLabels(businessType: string): {
   payerLabel: string;
   payeeLabel: string;

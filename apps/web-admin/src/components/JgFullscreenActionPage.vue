@@ -180,7 +180,12 @@ defineExpose({ requestClose });
 watch(() => props.visible, async (open) => {
   if (open) {
     if (!locked) {
-      returnFocusTarget = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      returnFocusTarget =
+        typeof document !== "undefined" &&
+        typeof HTMLElement !== "undefined" &&
+        document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null;
       releaseScrollLock = acquireBodyScrollLock({ lockContent: true });
       pushFullscreenStack();
       attachEscListener();

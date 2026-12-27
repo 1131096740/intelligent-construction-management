@@ -243,4 +243,18 @@ describe("JgPartyPair", () => {
     expect(style).toContain("white-space: nowrap;");
     expect(style).not.toMatch(/box-shadow\s*:/i);
   });
+
+  it("omits empty side without fallback when allowSingleSide is enabled for unilateral records", async () => {
+    const html = await renderPair({
+      payerName: null,
+      payeeName: "昆明宏达五金建材经营部",
+      payeeLabel: "供应商",
+      allowSingleSide: true
+    });
+    expect(html).not.toContain('data-party-role="payer"');
+    expect(html).not.toContain("待确定");
+    expect(html).toContain('data-party-role="payee"');
+    expect(html).toContain("供应商");
+    expect(html).toContain("昆明宏达五金建材经营部");
+  });
 });

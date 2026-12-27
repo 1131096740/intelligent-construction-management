@@ -55,6 +55,7 @@
     --jg-shadow-paper: none;
     --jg-shadow-segment-thumb: none;
     --jg-shadow-button-primary: none;
+    --jg-layout-continuous-bar-offset: 0px !important;
     --td-shadow-1: none;
     --td-shadow-2: none;
     --td-shadow-3: none;
@@ -76,6 +77,14 @@
     color: var(--jg-color-text-primary) !important;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
+  }
+
+  /* Reset sticky aside scrolling on landscape print so right column is never clipped */
+  .detail-cockpit__aside {
+    position: static !important;
+    top: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
   }
 
   /* Anti-leak traceability watermark on every printed page (subtle gray diagonal SVG, readable over digits) */

@@ -1019,7 +1019,7 @@ watch(
         :draft-loading="isEntityDraft ? savingEntityDraft : formDraft.status.value === 'saving'"
         :primary-loading="submitting"
         :draft-disabled="uploading || savingEntityDraft || (!isResubmit && formDraft.status.value === 'conflict')"
-        :primary-disabled="uploading || savingEntityDraft"
+        :primary-disabled="uploading || savingEntityDraft || Boolean(openingPolicy.datePolicyError.value)"
         data-testid="company-pool-submit-btn"
         @cancel="router.push('/资金账户?tab=company-pool-receipts')"
         @save-draft="handleActionBarSaveDraft"

@@ -334,6 +334,7 @@
                     :payee-name="row.payeeName"
                     :payer-label="row.payerLabel"
                     :payee-label="row.payeeLabel"
+                    :allow-single-side="isSingleSideApprovalBusinessType(row.businessType)"
                     layout="stack"
                   />
                 </template>
@@ -833,6 +834,7 @@ import JgMobileRecordCard, {
 import JgPartyPair from "../../components/JgPartyPair.vue";
 import JgPendingHandlerCell from "../../components/JgPendingHandlerCell.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
+import { isSingleSideApprovalBusinessType } from "../../lib/approval-party-labels";
 import { formatBeijingDateTime } from "../../lib/date-display";
 import { toastSuccess } from "../../lib/feedback-toast";
 import { sanitizeLedgerDisplayText } from "../../lib/ledger-plain-text";
@@ -1540,7 +1542,8 @@ function mobileApprovalParties(row: ApprovalCenterRow): JgMobileRecordParties | 
     payerName: row.payerName,
     payeeName: row.payeeName,
     payerLabel: row.payerLabel,
-    payeeLabel: row.payeeLabel
+    payeeLabel: row.payeeLabel,
+    allowSingleSide: isSingleSideApprovalBusinessType(row.businessType)
   };
 }
 

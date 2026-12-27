@@ -2,6 +2,7 @@ export type ApprovalPeekTabKey = "pendingApproval" | "startedByMe" | "participat
 export type ApprovalPeekStatusTheme = "default" | "primary" | "warning" | "danger" | "success";
 
 export interface ApprovalPeekRow {
+  businessType?: string;
   businessTypeLabel: string;
   projectName: string;
   scopeDisplayText?: string;
