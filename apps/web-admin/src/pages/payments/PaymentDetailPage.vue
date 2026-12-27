@@ -20,50 +20,72 @@
           {{ paymentDetailBackTarget.label }}
         </t-button>
       </div>
-      <JgDetailHeader
-        collapsible
-        status-variant="dot"
-        :business-code="paymentDetailHeaderView.businessCode"
-        :title="paymentDetailHeaderView.title"
-        :status="paymentDetailHeaderView.status"
-        :status-tone="paymentDetailHeaderView.statusTone"
-        :owner="paymentDetailHeaderView.owner"
-        :current-node="paymentDetailHeaderView.currentNode"
-        :next-step="paymentDetailHeaderView.nextStep"
-        :requested-amount="paymentRequestedAmountView"
-        :eyebrow-items="paymentHeaderEyebrowItems"
-        :party-facts="paymentHeaderPartyFacts"
-        :kpi-items="paymentHeaderKpiItems"
-        :primary-action-label="paymentHeaderPrimaryActionLabel"
-        :primary-action-disabled="detailLoading"
-        @primary-action="openPrimaryAction"
+      <div
+        ref="paymentHeaderWrapRef"
+        class="payment-header-wrap"
       >
-        <template #actions>
-          <ApprovalDocumentDownload
-            v-if="paymentDetail"
-            business-type="payment_request"
-            :business-id="paymentDetail.paymentId || paymentDetail.id"
-            :refresh-key="`${paymentDetail.paymentId || paymentDetail.id}:${paymentDetail.lifecycleUpdatedAt ?? ''}:${paymentDetailHeaderView.status}:${paymentDetail.approvalTimeline.length ?? 0}:${paymentDetail.reviewApprovalContext?.expectedApprovalInstanceId ?? ''}:${progressRefreshCounter}`"
-            @availability-change="headerApprovalDocAvailable = $event.available"
-          />
-          <t-button
-            v-if="!headerApprovalDocAvailable && isPaymentActionEnabled('download_approval_form')"
-            variant="outline"
-            :loading="actionBusy === 'approvalForm'"
-            @click="requestApprovalFormDownload"
+        <JgDetailHeader
+          collapsible
+          status-variant="dot"
+          :business-code="paymentDetailHeaderView.businessCode"
+          :title="paymentDetailHeaderView.title"
+          :status="paymentDetailHeaderView.status"
+          :status-tone="paymentDetailHeaderView.statusTone"
+          :owner="paymentDetailHeaderView.owner"
+          :current-node="paymentDetailHeaderView.currentNode"
+          :next-step="paymentDetailHeaderView.nextStep"
+          :requested-amount="paymentRequestedAmountView"
+          :eyebrow-items="paymentHeaderEyebrowItems"
+          :party-facts="paymentHeaderPartyFacts"
+          :kpi-items="paymentHeaderKpiItems"
+          :primary-action-label="paymentHeaderPrimaryActionLabel"
+          :primary-action-disabled="detailLoading"
+          @primary-action="openPrimaryAction"
+        >
+          <template #actions>
+            <ApprovalDocumentDownload
+              v-if="paymentDetail"
+              business-type="payment_request"
+              :business-id="paymentDetail.paymentId || paymentDetail.id"
+              :refresh-key="`${paymentDetail.paymentId || paymentDetail.id}:${paymentDetail.lifecycleUpdatedAt ?? ''}:${paymentDetailHeaderView.status}:${paymentDetail.approvalTimeline.length ?? 0}:${paymentDetail.reviewApprovalContext?.expectedApprovalInstanceId ?? ''}:${progressRefreshCounter}`"
+              @availability-change="headerApprovalDocAvailable = $event.available"
+            />
+            <t-button
+              v-if="!headerApprovalDocAvailable && isPaymentActionEnabled('download_approval_form')"
+              variant="outline"
+              :loading="actionBusy === 'approvalForm'"
+              @click="requestApprovalFormDownload"
+            >
+              {{ paymentDetail?.availableActions.find(action => action.key === "download_approval_form")?.label ?? "下载审批单 PDF" }}
+            </t-button>
+            <JgActionButton
+              class="payment-header-audit-btn"
+              variant="text"
+              :disabled="detailLoading || !paymentDetail"
+              :disabled-reason="detailLoading ? '正在读取付款详情，请稍候' : !paymentDetail ? '付款详情尚未加载' : ''"
+              @click="openChainLink('/audit')"
+            >
+              审计记录
+            </JgActionButton>
+          </template>
+        </JgDetailHeader>
+        <div
+          v-if="paymentDetail && paymentMobileSummarySignals.length"
+          class="payment-mobile-signals"
+          role="status"
+          aria-label="付款首屏核查摘要"
+          data-testid="payment-mobile-signals"
+        >
+          <span
+            v-for="signal in paymentMobileSummarySignals"
+            :key="signal.key"
+            class="payment-mobile-signals__item"
+            :class="`payment-mobile-signals__item--${signal.tone}`"
           >
-            {{ paymentDetail?.availableActions.find(action => action.key === "download_approval_form")?.label ?? "下载审批单 PDF" }}
-          </t-button>
-          <JgActionButton
-            variant="text"
-            :disabled="detailLoading || !paymentDetail"
-            :disabled-reason="detailLoading ? '正在读取付款详情，请稍候' : !paymentDetail ? '付款详情尚未加载' : ''"
-            @click="openChainLink('/audit')"
-          >
-            审计记录
-          </JgActionButton>
-        </template>
-      </JgDetailHeader>
+            {{ signal.label }}
+          </span>
+        </div>
+      </div>
     </template>
 
     <BusinessFeedback
@@ -882,7 +904,7 @@
     <template #mobile-sticky>
       <JgMobileStickyActionBar
         :visible="Boolean(paymentDetail && paymentReviewEnabled)"
-        :summary-label="`付款审批 · ${paymentRequestedAmountView}`"
+        :summary-label="paymentMobileStickySummaryLabel"
         primary-label="去审批通过"
         :secondary-label="paymentApprovalCapability?.reviewApprovalContext?.canReturnForRevision ? '去退回修改' : '去填写驳回'"
         :secondary-theme="paymentApprovalCapability?.reviewApprovalContext?.canReturnForRevision ? 'default' : 'danger'"
@@ -982,6 +1004,7 @@ import DutySmsStatusPanel from "../../components/DutySmsStatusPanel.vue";
 import EvidenceFileCards from "../../components/EvidenceFileCards.vue";
 import JgImageCompressToggle from "../../components/JgImageCompressToggle.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
+import { resolveInvoiceRequirementLabel } from "../../components/JgInvoiceSlotCard.vue";
 import { smartCompressImage } from "../../lib/image-compression";
 import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
 import JgMoneyInput from "../../components/JgMoneyInput.vue";
@@ -1139,6 +1162,34 @@ async function checkPaymentActionStolenError(
 }
 const router = useRouter();
 const isCompact = useCompactViewport();
+const paymentHeaderWrapRef = ref<HTMLElement | null>(null);
+const paymentHeaderInView = ref(true);
+let paymentHeaderObserver: IntersectionObserver | null = null;
+
+function teardownPaymentHeaderObserver() {
+  paymentHeaderObserver?.disconnect();
+  paymentHeaderObserver = null;
+}
+
+function setupPaymentHeaderObserver() {
+  teardownPaymentHeaderObserver();
+  const target = paymentHeaderWrapRef.value;
+  if (!target || typeof IntersectionObserver === "undefined") {
+    paymentHeaderInView.value = true;
+    return;
+  }
+  paymentHeaderObserver = new IntersectionObserver(
+    (entries) => {
+      const entry = entries[entries.length - 1];
+      if (!entry) return;
+      paymentHeaderInView.value = Boolean(entry.isIntersecting);
+    },
+    { threshold: 0.05 }
+  );
+  paymentHeaderObserver.observe(target);
+}
+
+watch(paymentHeaderWrapRef, setupPaymentHeaderObserver, { flush: "post" });
 
 function coverageRowTone(status: string): "default" | "primary" | "warning" | "danger" | "success" {
   if (status.includes("已入账") || status.includes("已覆盖") || status.includes("完成")) return "success";
@@ -1618,7 +1669,7 @@ const paymentHeaderKpiItems = computed<JgDetailHeaderKpiItem[]>(() => {
   }
 
   const nextStep = paymentDetailHeaderView.value.nextStep;
-  if (nextStep && nextStep !== "-" && nextStep !== paymentDetailHeaderView.value.status) {
+  if (!isCompact.value && nextStep && nextStep !== "-" && nextStep !== paymentDetailHeaderView.value.status) {
     items.push({
       label: "下一步",
       value: nextStep
@@ -1626,6 +1677,84 @@ const paymentHeaderKpiItems = computed<JgDetailHeaderKpiItem[]>(() => {
   }
 
   return items;
+});
+
+type PaymentMobileSignalTone = "success" | "warning" | "danger" | "default";
+
+const paymentMobileSummarySignals = computed<
+  Array<{ key: string; label: string; tone: PaymentMobileSignalTone }>
+>(() => {
+  const detail = paymentDetail.value;
+  if (!detail) return [];
+  const signals: Array<{ key: string; label: string; tone: PaymentMobileSignalTone }> = [];
+
+  if (detail.advanceWarning?.exceedsThreshold) {
+    signals.push({
+      key: "risk",
+      label: detail.advanceWarning.label?.trim() || "预付超 30% 提醒",
+      tone: "danger"
+    });
+  } else if (detail.advanceWarning?.unlimitedContractTotal) {
+    signals.push({
+      key: "risk",
+      label: detail.advanceWarning.label?.trim() || "无固定总价合同",
+      tone: "warning"
+    });
+  } else if ((detail.blockedReasons?.length ?? 0) > 0) {
+    signals.push({
+      key: "risk",
+      label: "存在办理提醒",
+      tone: "warning"
+    });
+  } else {
+    signals.push({
+      key: "risk",
+      label: "风控正常",
+      tone: "success"
+    });
+  }
+
+  const attachmentCount = paymentEvidenceFilesView.value.length;
+  signals.push({
+    key: "attachments",
+    label: `附件 ${attachmentCount} 份`,
+    tone: attachmentCount > 0 ? "default" : "warning"
+  });
+
+  const agreementText = paymentBaseInfoView.value
+    .filter((item) => item.label.includes("付款约定"))
+    .map((item) => item.value)
+    .join("；");
+  const rawInvoiceRequirement = findPaymentBaseInfoValue(["发票要求"]);
+  const resolvedInvoice = resolveInvoiceRequirementLabel(rawInvoiceRequirement, agreementText);
+  const hasInvoiceFile = paymentEvidenceFilesView.value.some(
+    (file) => /发票/u.test(file.purpose || "") || /发票/u.test(file.fileName || "")
+  );
+  const hasRecordedInvoiceInfo = Boolean(
+    findPaymentBaseInfoValue(["发票辅助信息", "发票号码", "发票号"]) ||
+      /(?:发票号|专票|普票|增值税(?:专用|普通)发票)/u.test(detail.amountCalculationExplanation ?? "")
+  );
+
+  if (resolvedInvoice.hasConflict) {
+    signals.push({ key: "invoice", label: "发票口径待核对", tone: "warning" });
+  } else if (hasInvoiceFile || hasRecordedInvoiceInfo) {
+    signals.push({ key: "invoice", label: "含发票", tone: "success" });
+  } else if (resolvedInvoice.label === "不要求发票") {
+    signals.push({ key: "invoice", label: "不要求发票", tone: "default" });
+  } else {
+    signals.push({
+      key: "invoice",
+      label: "未录发票",
+      tone: resolvedInvoice.label === "需提供发票" ? "warning" : "default"
+    });
+  }
+
+  return signals;
+});
+
+const paymentMobileStickySummaryLabel = computed(() => {
+  if (!paymentDetail.value || paymentHeaderInView.value) return "";
+  return `付款审批 · ${paymentRequestedAmountView.value}`;
 });
 
 const paymentApprovalDecisionSummary = computed<JgApprovalDecisionSummary>(() => {
@@ -3387,9 +3516,11 @@ async function performPaymentFileDownload() {
 }
 
 onMounted(async () => {
+  setupPaymentHeaderObserver();
   await reloadPaymentDetail();
 });
 onBeforeUnmount(() => {
+  teardownPaymentHeaderObserver();
   paymentReviewComponentActive = false;
   paymentExecutionComponentActive = false;
   clearPaymentDetailTransientState();
@@ -3403,13 +3534,16 @@ onBeforeUnmount(() => {
   margin-bottom: var(--jg-space-xs);
 }
 
-.payment-detail-page--review {
-  gap: var(--jg-space-md);
+.payment-header-wrap {
+  display: grid;
+  gap: var(--jg-space-xs);
+  min-width: 0;
 }
-
-.payment-review-fixed-amount {
-  margin: 0;
+.payment-mobile-signals {
+  display: none;
 }
+.payment-detail-page--review { gap: var(--jg-space-md); }
+.payment-review-fixed-amount { margin: 0; }
 
 .payment-review-amount {
   display: flex;
@@ -3473,20 +3607,38 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 767px) {
-  .payment-detail-page--review .detail-navigation {
-    padding-inline: 0;
+  .payment-header-audit-btn {
+    display: none;
   }
-
+  .payment-mobile-signals {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--jg-space-xs);
+    padding: var(--jg-space-xs) var(--jg-space-md);
+    background: var(--jg-color-bg-surface);
+    border: var(--jg-border-width-base) solid var(--jg-color-border);
+    border-radius: var(--jg-radius-panel);
+  }
+  .payment-mobile-signals__item {
+    display: inline-flex;
+    align-items: center;
+    padding: var(--jg-space-xs) var(--jg-space-sm);
+    border-radius: var(--jg-radius-pill);
+    font-size: var(--jg-font-size-meta);
+    font-weight: var(--jg-font-weight-medium);
+    line-height: var(--jg-line-height-tight);
+  }
+  .payment-mobile-signals__item--success { background: var(--jg-color-bg-success-soft); color: var(--jg-status-success-ink); }
+  .payment-mobile-signals__item--warning { background: var(--jg-color-bg-warning-soft); color: var(--jg-status-warning-ink); }
+  .payment-mobile-signals__item--danger { background: var(--jg-color-bg-danger-soft); color: var(--jg-color-danger); }
+  .payment-mobile-signals__item--default { background: var(--jg-color-bg-subtle); color: var(--jg-color-text-secondary); }
+  .payment-detail-page--review .detail-navigation { padding-inline: 0; }
   .action-grid,
-  .action-fields {
-    grid-template-columns: minmax(0, 1fr);
-  }
+  .action-fields { grid-template-columns: minmax(0, 1fr); }
 }
 
-.payment-action-section {
-  display: grid;
-  gap: var(--jg-space-lg);
-}
+.payment-action-section { display: grid; gap: var(--jg-space-lg); }
 
 .payment-execution-cta {
   display: flex;
@@ -3500,43 +3652,13 @@ onBeforeUnmount(() => {
   background: var(--jg-color-bg-muted);
 }
 
-.payment-execution-cta > div {
-  display: grid;
-  gap: var(--jg-space-xs);
-}
-
-.payment-execution-cta strong {
-  color: var(--jg-color-text-primary);
-  font-size: var(--jg-font-size-body);
-}
-
-.payment-execution-cta span {
-  color: var(--jg-color-text-secondary);
-  font-size: var(--jg-font-size-meta);
-}
-
-.payment-inline-approval-wrap {
-  grid-column: 1 / -1;
-  min-width: 0;
-}
-
-.payment-plan-banner-actions {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--jg-space-xs);
-}
-
-.table-panel {
-  padding: 0;
-}
-
-.table-panel .section-heading {
-  padding: var(--jg-space-lg);
-  margin: 0;
-  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
-}
-
+.payment-execution-cta > div { display: grid; gap: var(--jg-space-xs); }
+.payment-execution-cta strong { color: var(--jg-color-text-primary); font-size: var(--jg-font-size-body); }
+.payment-execution-cta span { color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); }
+.payment-inline-approval-wrap { grid-column: 1 / -1; min-width: 0; }
+.payment-plan-banner-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-xs); }
+.table-panel { padding: 0; }
+.table-panel .section-heading { padding: var(--jg-space-lg); margin: 0; border-bottom: var(--jg-border-width-base) solid var(--jg-color-border); }
 .payment-nowrap {
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
@@ -3547,5 +3669,4 @@ onBeforeUnmount(() => {
   gap: var(--jg-space-sm);
   padding: var(--jg-space-md);
 }
-
 </style>

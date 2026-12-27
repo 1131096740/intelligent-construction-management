@@ -444,6 +444,88 @@ describe("payment approve/reject page ownership", () => {
     expect(bindings.actionBusy.value).toBe("");
     scope.stop();
   });
+
+  it("derives mobile first-screen risk/attachment/invoice signals from real payment fields and deduplicates sticky amount while header is visible", () => {
+    const { bindings, scope } = setupPage();
+    const extended = bindings as PaymentPageBindings & {
+      paymentHeaderInView: MutableValue<boolean>;
+      paymentMobileStickySummaryLabel: MutableValue<string>;
+      paymentMobileSummarySignals: MutableValue<Array<{ key: string; label: string; tone: string }>>;
+    };
+
+    // 1. Default normal risk, 0 attachments, requires invoice -> 未录发票; sticky label suppressed while header in view
+    bindings.paymentDetail.value = {
+      ...paymentDetail(),
+      baseInfo: [
+        { label: "申请金额", value: "¥80,000.00" },
+        { label: "发票要求", value: "需提供发票" }
+      ],
+      evidenceFiles: []
+    };
+    expect(extended.paymentMobileSummarySignals.value).toEqual([
+      { key: "risk", label: "风控正常", tone: "success" },
+      { key: "attachments", label: "附件 0 份", tone: "warning" },
+      { key: "invoice", label: "未录发票", tone: "warning" }
+    ]);
+    expect(extended.paymentHeaderInView.value).toBe(true);
+    expect(extended.paymentMobileStickySummaryLabel.value).toBe("");
+
+    // Scrolling header out of view reveals sticky summary amount
+    extended.paymentHeaderInView.value = false;
+    expect(extended.paymentMobileStickySummaryLabel.value).toBe("付款审批 · ¥80,000.00");
+
+    // 2. Advance warning + invoice evidence file -> 预付提醒 + 附件 1 份 + 含发票
+    bindings.paymentDetail.value = {
+      ...paymentDetail(),
+      advanceWarning: {
+        exceedsThreshold: true,
+        unlimitedContractTotal: false,
+        label: "预付超 30% 重点关注",
+        message: "累计预付比例偏高"
+      },
+      baseInfo: [
+        { label: "申请金额", value: "¥120,000.00" },
+        { label: "发票要求", value: "需提供发票" }
+      ],
+      evidenceFiles: [
+        {
+          recordId: "ev-1",
+          fileId: "file-1",
+          fileName: "增值税专用发票.pdf",
+          purpose: "付款发票附件",
+          canDownload: true
+        }
+      ]
+    };
+    expect(extended.paymentMobileSummarySignals.value).toEqual([
+      { key: "risk", label: "预付超 30% 重点关注", tone: "danger" },
+      { key: "attachments", label: "附件 1 份", tone: "default" },
+      { key: "invoice", label: "含发票", tone: "success" }
+    ]);
+
+    // 3. Unlimited contract total + 不要求发票
+    bindings.paymentDetail.value = {
+      ...paymentDetail(),
+      advanceWarning: {
+        exceedsThreshold: false,
+        unlimitedContractTotal: true,
+        label: "无固定总价合同",
+        message: "按实结算"
+      },
+      baseInfo: [
+        { label: "申请金额", value: "¥30,000.00" },
+        { label: "发票要求", value: "不要求发票" }
+      ],
+      evidenceFiles: []
+    };
+    expect(extended.paymentMobileSummarySignals.value).toEqual([
+      { key: "risk", label: "无固定总价合同", tone: "warning" },
+      { key: "attachments", label: "附件 0 份", tone: "warning" },
+      { key: "invoice", label: "不要求发票", tone: "default" }
+    ]);
+
+    scope.stop();
+  });
 });
 
 function setupReviewPage(

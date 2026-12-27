@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { getActiveStoreRegistry } from "../../stores/reactive-store";
 import { FUND_ACCOUNT_READ_ROLE_KEYS } from "@jiangkong/shared-domain";
 import { type PrimaryTableCol } from "tdesign-vue-next";
@@ -135,6 +135,19 @@ const reconciliationBannerTheme = computed<"success" | "warning">(
 const reconciliationBannerTitle = computed(() => physicalAccountSummary.value.bannerTitle);
 const cutoffExclusionNote = computed(() => physicalAccountSummary.value.cutoffExclusionNote);
 
+function safeProjectCount(value: unknown): number {
+  if (typeof value === "number" && Number.isFinite(value) && value >= 0) {
+    return Math.trunc(value);
+  }
+  if (typeof value === "string" && /^\d+$/u.test(value.trim())) {
+    return Number(value.trim());
+  }
+  return 0;
+}
+
+const surplusProjectCount = computed(() => safeProjectCount(ledger.value?.surplusProjectCount ?? 0));
+const deficitProjectCount = computed(() => safeProjectCount(ledger.value?.deficitProjectCount ?? 0));
+
 const physicalAccountColumns: PrimaryTableCol<InternalBankPhysicalAccountItem>[] = [
   { colKey: "accountName", title: "资金账户名称", minWidth: 200, ellipsis: true },
   { colKey: "accountKind", title: "账户类型", width: 140 },
@@ -177,6 +190,14 @@ const flowColumns: PrimaryTableCol<InternalBankProjectFlowItem>[] = [
 let ledgerRequestSeq = 0;
 let flowsRequestSeq = 0;
 let lastRequestedFlowsKey: string | null = null;
+let mobileKeywordTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clearMobileKeywordTimer() {
+  if (mobileKeywordTimer !== null) {
+    clearTimeout(mobileKeywordTimer);
+    mobileKeywordTimer = null;
+  }
+}
 
 function normalizeAsOfDate(raw: string | null | undefined): string | undefined {
   const trimmed = raw?.trim() ?? "";
@@ -192,6 +213,7 @@ function syncExpandedProjectFlowsForCurrentDate(): Promise<void> | undefined {
 }
 
 async function loadLedger() {
+  clearMobileKeywordTimer();
   const requestSeq = ++ledgerRequestSeq;
   const normalizedAsOfDate = normalizeAsOfDate(filters.asOfDate);
   loading.value = true;
@@ -305,6 +327,22 @@ watch(
   }
 );
 
+watch(
+  () => filters.keyword,
+  () => {
+    if (!isCompact.value) return;
+    clearMobileKeywordTimer();
+    mobileKeywordTimer = setTimeout(() => {
+      mobileKeywordTimer = null;
+      void loadLedger();
+    }, 300);
+  }
+);
+
+onBeforeUnmount(() => {
+  clearMobileKeywordTimer();
+});
+
 function handleProjectRowClick(context: unknown) {
   const row = (context as { row?: InternalBankProjectPositionItem } | null)?.row;
   if (row?.projectId) {
@@ -343,7 +381,7 @@ onMounted(() => {
         filter-mode="server"
         :embedded="false"
         keyword-placeholder="搜索项目编号或项目名称"
-        :show-search-button="true"
+        :show-search-button="!isCompact"
         :has-active-filters="hasActiveFilters"
         :loading="loading"
         @search="loadLedger"
@@ -399,7 +437,7 @@ onMounted(() => {
             {{ formatInternalBankAmount(ledger.surplusTotalYuan, { signed: true }) }}
           </div>
           <div class="ib-kpi-card__meta">
-            共 {{ ledger.surplusProjectCount }} 个项目当前在集团资金池有结余
+            共 {{ surplusProjectCount }} 个项目当前在集团资金池有结余
           </div>
         </t-card>
 
@@ -412,7 +450,7 @@ onMounted(() => {
             {{ formatInternalBankAmount(ledger.deficitTotalYuan) }}
           </div>
           <div class="ib-kpi-card__meta">
-            共 {{ ledger.deficitProjectCount }} 个项目当前占用资金池（后续回款自动冲抵）
+            共 {{ deficitProjectCount }} 个项目当前占用资金池（后续回款自动冲抵）
           </div>
         </t-card>
       </section>

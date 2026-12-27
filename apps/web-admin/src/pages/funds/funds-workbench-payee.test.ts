@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { createStoreRegistry, setActiveStoreRegistry } from "../../stores/reactive-store";
 import { createSSRApp, defineComponent, effectScope, h, ref, type Component, type Ref, type Slots } from "vue";
 import { renderToString } from "vue/server-renderer";
@@ -421,5 +422,16 @@ describe("FundsWorkbenchPage 收款对象列统一兜底展示", () => {
     );
 
     scope.stop();
+  });
+
+  it("手机端修复页签汉字裁断（隐藏桌面箭头、允许横滑防切字）并将卡片勾选复选框热区扩大至 ≥44px", async () => {
+    const mobileHtml = stripVueComments(await renderFundsPage([makeRow({ id: "c-tap", code: "BX-TAP-1" })], true));
+    expect(mobileHtml).toContain("funds-selection-trigger--mobile");
+
+    const source = readFileSync(new URL("./FundsWorkbenchPage.vue", import.meta.url), "utf8");
+    expect(source).toContain(".funds-ledger :deep(.t-tabs__operations) { display: none; }");
+    expect(source).toContain("overflow-x: auto;");
+    expect(source).toContain(".funds-ledger :deep(.t-tabs__nav-item) { flex: 0 0 auto; white-space: nowrap; }");
+    expect(source).toContain("min-width: 44px; min-height: 44px;");
   });
 });

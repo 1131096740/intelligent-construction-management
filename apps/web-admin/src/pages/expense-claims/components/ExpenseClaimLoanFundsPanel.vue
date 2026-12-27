@@ -38,6 +38,7 @@ import { planOperationalAutoAllocations } from "../../../lib/registered-operatio
 import { CORE_ARCHIVE_UPLOAD_POLICY } from "../../../components/file-upload-policy.config";
 import { parseOptionalBankFeeYuanToCentsString } from "../../../lib/bank-fee-input";
 import { useAuthStore } from "../../../auth/auth.store";
+import { useCompactViewport } from "../../../composables/useCompactViewport";
 import {
   canExecuteFundAccount,
   normalizeDirectorProxyReason,
@@ -59,6 +60,7 @@ const emit = defineEmits<{
 }>();
 
 const auth = useAuthStore();
+const isCompact = useCompactViewport();
 const effectiveRoles = computed(() => resolveEffectiveRoleKeys(auth.user));
 const error = ref("");
 const channelError = ref("");
@@ -1052,7 +1054,7 @@ async function generateFinalDisbursementPdf() {
               v-model="disburseForm.paidAt"
               value-type="YYYY-MM-DD"
               format="YYYY-MM-DD"
-              allow-input
+              :allow-input="!isCompact"
               placeholder="选择或输入放款日期"
             />
           </t-form-item>
@@ -1202,7 +1204,7 @@ async function generateFinalDisbursementPdf() {
               v-model="repayForm.repaidAt"
               value-type="YYYY-MM-DD"
               format="YYYY-MM-DD"
-              allow-input
+              :allow-input="!isCompact"
               placeholder="选择或输入退还收款日期"
             />
           </t-form-item>

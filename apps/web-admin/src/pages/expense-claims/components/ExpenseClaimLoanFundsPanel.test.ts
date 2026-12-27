@@ -216,4 +216,11 @@ describe("暂支备用金 / 借款前端页面与资金办理组件约束", () =
     expect(cashHtml).not.toContain("<dt>开户银行</dt>");
     expect(cashHtml).not.toContain("<dt>银行账号</dt>");
   });
+
+  it("放款与退还日期选择器在手机端禁用 allow-input 避免软键盘与日历同时弹出，桌面端仍保留", () => {
+    const dynamicAllowInputMatches = loanPanel.match(/:allow-input="!isCompact"/g) ?? [];
+    expect(dynamicAllowInputMatches).toHaveLength(2);
+    expect(loanPanel).not.toMatch(/\n\s+allow-input\s*\n/);
+    expect(loanPanel).toContain("useCompactViewport");
+  });
 });

@@ -116,4 +116,76 @@ describe("GeneralProcurementRequestGrid mobile card form", () => {
     const partialHtml = await renderGrid(true);
     expect(partialHtml).toContain("已核价 1/2 项小计：¥360.00");
   });
+
+  it("disables date picker allow-input on compact mobile viewports while preserving keyboard entry on desktop", async () => {
+    const lines = ref<GeneralProcurementRequestLine[]>([makeLine()]);
+    const capturedAllowInput: boolean[] = [];
+    const listeners = new Set<(event: { matches: boolean }) => void>();
+    let compactMatches = false;
+    const originalWindow = globalThis.window;
+
+    Object.defineProperty(globalThis, "window", {
+      configurable: true,
+      writable: true,
+      value: {
+        matchMedia: () => ({
+          get matches() {
+            return compactMatches;
+          },
+          addEventListener: (_type: string, cb: (event: { matches: boolean }) => void) => {
+            listeners.add(cb);
+          },
+          removeEventListener: (_type: string, cb: (event: { matches: boolean }) => void) => {
+            listeners.delete(cb);
+          }
+        })
+      }
+    });
+
+    async function captureDatePickerAllowInput(nextCompact: boolean) {
+      compactMatches = nextCompact;
+      for (const listener of listeners) {
+        listener({ matches: nextCompact });
+      }
+      capturedAllowInput.length = 0;
+      const app = createSSRApp({
+        setup() {
+          return () => h(GeneralProcurementRequestGrid, { lines: lines.value });
+        }
+      });
+      app.component("TInput", defineComponent({ setup() { return () => h("input"); } }));
+      app.component("TButton", defineComponent({ setup(_, { slots }) { return () => h("button", slots.default?.()); } }));
+      app.component("JgBusinessGrid", defineComponent({ setup() { return () => h("div"); } }));
+      app.component(
+        "TDatePicker",
+        defineComponent({
+          props: { allowInput: { type: Boolean, default: false } },
+          setup(props) {
+            capturedAllowInput.push(props.allowInput);
+            return () => h("input");
+          }
+        })
+      );
+      await renderToString(app);
+      return [...capturedAllowInput];
+    }
+
+    try {
+      expect(await captureDatePickerAllowInput(false)).toEqual([true]);
+      expect(await captureDatePickerAllowInput(true)).toEqual([false]);
+    } finally {
+      for (const listener of listeners) {
+        listener({ matches: false });
+      }
+      if (originalWindow === undefined) {
+        Reflect.deleteProperty(globalThis, "window");
+      } else {
+        Object.defineProperty(globalThis, "window", {
+          configurable: true,
+          writable: true,
+          value: originalWindow
+        });
+      }
+    }
+  });
 });

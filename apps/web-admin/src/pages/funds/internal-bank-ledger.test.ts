@@ -662,4 +662,33 @@ describe("internal-bank-ledger helpers & page", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(bindings.projectFlows.value).toBeNull();
   });
+
+  it("falls back surplusProjectCount/deficitProjectCount to 0 when missing and hides redundant search button on mobile", async () => {
+    const missingCountsLedger = {
+      ...sampleLedger,
+      surplusProjectCount: undefined as unknown as number,
+      deficitProjectCount: null as unknown as number
+    };
+    mockFetchLedger.mockResolvedValueOnce(missingCountsLedger);
+
+    const component = InternalBankLedgerPage as unknown as {
+      setup: (props: Record<string, never>, ctx: { expose: () => void; emit: () => void }) => SetupBindings & {
+        surplusProjectCount: Ref<number>;
+        deficitProjectCount: Ref<number>;
+      };
+    };
+    const bindings = scope.run(() => component.setup({}, { expose() {}, emit() {} }))!;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(bindings.surplusProjectCount.value).toBe(0);
+    expect(bindings.deficitProjectCount.value).toBe(0);
+
+    const source = readFileSync(
+      new URL("./InternalBankLedgerPage.vue", import.meta.url),
+      "utf8"
+    );
+    expect(source).toContain(':show-search-button="!isCompact"');
+    expect(source).toContain("共 {{ surplusProjectCount }} 个项目当前在集团资金池有结余");
+    expect(source).toContain("共 {{ deficitProjectCount }} 个项目当前占用资金池（后续回款自动冲抵）");
+  });
 });

@@ -330,12 +330,23 @@ describe("continuous approval queue helpers, bridge & JgGlobalContinuousApproval
     store.viewingEntryId = "wi-1";
     expect(await renderBar()).toContain("当前查看：已处理 · 可前往第 2 条");
 
-    // Simulate 2.5s countdown prompt
+    // Simulate 2.5s countdown prompt (both top bar and mobile bottom toast)
     store.phase = "countdown";
     store.countdownPaused = false;
     store.countdownTarget = store.entries[1]!;
     const countdownText = await renderBar();
     expect(countdownText).toContain("2.5 秒后自动前往下一条：单据2");
+    expect(countdownText).toContain('data-testid="continuous-bar-mobile-countdown-toast"');
+    expect(countdownText).toContain("立即下一条");
+    expect(countdownText).toContain("留在本页");
+
+    // Verify mobile toast uses sticky-bar z-index token (below watermark) and fixed bottom layout only on <=767px
+    const barSource = readFileSync(
+      new URL("./JgGlobalContinuousApprovalBar.vue", import.meta.url),
+      "utf8"
+    );
+    expect(barSource).toContain("z-index: var(--jg-z-sticky-bar);");
+    expect(barSource).toContain("position: fixed;");
 
     // Simulate batch completed summary card (已处理 X 单 + 暂缓 Y 单 + 返回审批中心)
     store.entries[0]!.status = "completed";
@@ -347,6 +358,7 @@ describe("continuous approval queue helpers, bridge & JgGlobalContinuousApproval
     expect(completedText).toContain("已处理 1 单");
     expect(completedText).toContain("暂缓 1 单");
     expect(completedText).toContain("返回审批中心");
+    expect(completedText).not.toContain('data-testid="continuous-bar-mobile-countdown-toast"');
 
     store.resetSession({ clearStorage: true });
   });

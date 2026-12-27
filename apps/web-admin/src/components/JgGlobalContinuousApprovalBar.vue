@@ -347,6 +347,42 @@ function handleDismissNotice() {
         </t-button>
       </div>
     </div>
+
+    <div
+      v-if="store.phase === 'countdown' && store.countdownTarget"
+      class="jg-global-continuous-bar__mobile-toast jg-no-print"
+      role="status"
+      aria-live="polite"
+      aria-label="连续审批跳转倒计时提示"
+      data-testid="continuous-bar-mobile-countdown-toast"
+    >
+      <div class="jg-global-continuous-bar__mobile-toast-text">
+        <span v-if="!store.countdownPaused">
+          2.5 秒后自动前往下一条：{{ store.countdownTarget.title }}
+        </span>
+        <span v-else>
+          {{ store.countdownPauseReason || "自动跳转已暂停" }} · 下一条：{{ store.countdownTarget.title }}
+        </span>
+      </div>
+      <div class="jg-global-continuous-bar__mobile-toast-actions">
+        <t-button
+          variant="outline"
+          size="small"
+          data-testid="continuous-bar-mobile-stay-btn"
+          @click="handleStayOnPage"
+        >
+          留在本页
+        </t-button>
+        <t-button
+          theme="primary"
+          size="small"
+          data-testid="continuous-bar-mobile-jump-now-btn"
+          @click="handleGoToCountdownTargetNow"
+        >
+          立即下一条
+        </t-button>
+      </div>
+    </div>
   </section>
 </template>
 
@@ -503,6 +539,10 @@ function handleDismissNotice() {
   flex: 0 0 auto;
 }
 
+.jg-global-continuous-bar__mobile-toast {
+  display: none;
+}
+
 @media (max-width: 1280px) {
   .jg-global-continuous-bar__main,
   .jg-global-continuous-bar__notice {
@@ -545,6 +585,40 @@ function handleDismissNotice() {
 
   .jg-global-continuous-bar__notice {
     padding: var(--jg-space-xs) var(--jg-layout-content-padding-compact);
+  }
+
+  .jg-global-continuous-bar__mobile-toast {
+    position: fixed;
+    left: var(--jg-space-md);
+    right: var(--jg-space-md);
+    bottom: calc(
+      var(
+        --jg-mobile-bottom-chrome-offset,
+        calc(var(--jg-layout-mobile-bottom-nav-height, 60px) + env(safe-area-inset-bottom))
+      ) + var(--jg-space-md)
+    );
+    z-index: var(--jg-z-sticky-bar);
+    display: grid;
+    gap: var(--jg-space-sm);
+    padding: var(--jg-space-sm) var(--jg-space-md);
+    background: var(--jg-color-bg-surface);
+    border: var(--jg-border-width-base) solid var(--jg-color-border-control);
+    border-radius: var(--jg-radius-overlay);
+    box-shadow: var(--jg-shadow-popover);
+  }
+
+  .jg-global-continuous-bar__mobile-toast-text {
+    color: var(--jg-color-text-primary);
+    font-size: var(--jg-font-size-compact);
+    font-weight: var(--jg-font-weight-medium);
+    line-height: var(--jg-line-height-compact);
+    overflow-wrap: anywhere;
+  }
+
+  .jg-global-continuous-bar__mobile-toast-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--jg-space-sm);
   }
 }
 </style>

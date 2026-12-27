@@ -1074,7 +1074,7 @@ onMounted(() => {
                 :content="rowBatchSelectionDisabledReason(row) || '选择加入合并实付'"
                 placement="top"
               >
-                <span class="funds-selection-trigger">
+                <span class="funds-selection-trigger funds-selection-trigger--mobile">
                   <t-checkbox
                     :checked="selectedMap.has(row.id)"
                     :disabled="Boolean(rowBatchSelectionDisabledReason(row))"
@@ -1172,23 +1172,22 @@ onMounted(() => {
 
 <style scoped>
 .funds-workbench__filter-field { flex: 0 1 200px; min-width: 160px; max-width: 240px; }
-.funds-batch-quick-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-xs) var(--jg-space-sm); }
-.funds-batch-quick-bar__label { color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); font-weight: var(--jg-font-weight-medium); }
+.funds-batch-quick-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-xs) var(--jg-space-sm); } .funds-batch-quick-bar__label { color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); font-weight: var(--jg-font-weight-medium); }
 .funds-matter-cell, .funds-stack-cell, .funds-plan-meta, .funds-mobile-amounts, .funds-mobile-amounts__pair { display: grid; gap: var(--jg-space-xs); min-width: 0; }
 .funds-matter-cell__tags, .funds-matter-cell__meta { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--jg-space-xs); row-gap: var(--jg-space-xs); font-size: var(--jg-font-size-meta); line-height: var(--jg-line-height-compact); }
-.funds-matter-cell__tags { color: var(--jg-color-text-secondary); }
-.funds-matter-cell__meta { column-gap: var(--jg-space-sm); color: var(--jg-color-text-tertiary); }
+.funds-matter-cell__tags { color: var(--jg-color-text-secondary); } .funds-matter-cell__meta { column-gap: var(--jg-space-sm); color: var(--jg-color-text-tertiary); }
 .funds-cell-sep, .funds-cell-sub, .funds-plan-meta { color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); line-height: var(--jg-line-height-compact); }
 .funds-cell-primary { color: var(--jg-color-text-primary); font-weight: var(--jg-font-weight-medium); line-height: var(--jg-line-height-compact); }
-.funds-tag--risk { color: var(--jg-status-warning-ink); font-weight: var(--jg-font-weight-medium); }
-.funds-tabular { white-space: nowrap; font-variant-numeric: tabular-nums; }
-.funds-progress-cell { display: grid; justify-items: end; gap: var(--jg-space-xs); font-variant-numeric: tabular-nums; }
-.funds-progress-cell .funds-cell-sub { display: inline-flex; align-items: baseline; gap: var(--jg-space-xs); white-space: nowrap; }
-.funds-row-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-xs); }
-.funds-selection-trigger { display: inline-flex; align-items: center; justify-content: center; }
+.funds-tag--risk { color: var(--jg-status-warning-ink); font-weight: var(--jg-font-weight-medium); } .funds-tabular { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.funds-progress-cell { display: grid; justify-items: end; gap: var(--jg-space-xs); font-variant-numeric: tabular-nums; } .funds-progress-cell .funds-cell-sub { display: inline-flex; align-items: baseline; gap: var(--jg-space-xs); white-space: nowrap; }
+.funds-row-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-xs); } .funds-selection-trigger { display: inline-flex; align-items: center; justify-content: center; }
 .funds-mobile-list { display: grid; gap: var(--jg-space-sm); padding: var(--jg-space-sm); }
-
 @media (max-width: 767px) {
   .funds-workbench__filter-field { flex: 1 1 100%; max-width: 100%; }
+  .funds-ledger :deep(.jg-ledger-card__tabs) { padding-inline: var(--jg-space-sm); } .funds-ledger :deep(.jg-ledger-card-v3__header-main) { flex: 1 1 100%; width: 100%; }
+  .funds-ledger :deep(.t-tabs__operations) { display: none; } .funds-ledger :deep(.t-tabs__nav-scroll) { overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; padding-inline-end: var(--jg-space-lg); }
+  .funds-ledger :deep(.t-tabs__nav-wrap) { display: flex; flex-wrap: nowrap; width: max-content; }
+  .funds-ledger :deep(.t-tabs__nav-item) { flex: 0 0 auto; white-space: nowrap; } .funds-ledger :deep(.t-tabs__nav-item-text-wrapper) { overflow: visible; text-overflow: clip; white-space: nowrap; }
+  .funds-selection-trigger--mobile, .funds-selection-trigger--mobile :deep(.t-checkbox) { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; }
 }
 </style>
