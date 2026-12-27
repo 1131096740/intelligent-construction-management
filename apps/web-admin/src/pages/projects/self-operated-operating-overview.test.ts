@@ -680,4 +680,77 @@ describe("ProjectOperatingOverviewPage self-operated general contractor flow", (
       second.scope.stop();
     }
   });
+
+  it("renders honest affiliate cockpit state for reconciled JGXM-001 with dynamic 下游应付占用, 39.0%/17.3%/43.6% waterfall, and uncollapsed 施工企业已转我方", async () => {
+    const jgxm001 = makeOverview("external_construction_enterprise") as ReturnType<typeof makeOverview> & {
+      cash: ReturnType<typeof makeOverview>["cash"] & { historicalOpeningPaidCents?: string | null };
+    };
+    jgxm001.operatingProjection.integrity = {
+      statusLabel: "已确认收支及资金金额完整",
+      moneyComplete: true,
+      notices: []
+    };
+    jgxm001.cash.actualReceiptsCents = "5328241408";
+    jgxm001.cash.affiliateRemittanceCents = "0";
+    jgxm001.cash.actualPaidCents = "2079866401";
+    jgxm001.cash.historicalOpeningPaidCents = "2069464101";
+    jgxm001.cash.financeRecordedOutflowCents = "10402300";
+    jgxm001.cash.availableFundsCents = "2324305100";
+    jgxm001.business.operatingIncomeCents = "5983487452";
+    jgxm001.business.operatingCostCents = "3003936308";
+    jgxm001.business.grossProfitCents = "2979551144";
+    jgxm001.operatingProjection.operating.payableCents = "924069907";
+    jgxm001.operatingProjection.distribution.currentDistributableProfitCents = "2324305100";
+
+    runtime.route.query.projectId = "proj-ext";
+    runtime.fetchProjectOperatingOverview.mockResolvedValueOnce(jgxm001);
+
+    const run = setupOverviewPage();
+    try {
+      await (run.state.loadProjects as () => Promise<void>)();
+      await nextTick();
+
+      expect((run.state.integrityBadge as { value: { label: string; theme: string } | null }).value).toEqual({
+        label: "系统内账目无冲突",
+        theme: "success"
+      });
+
+      const kpis = (
+        run.state.cockpitHeroKpis as {
+          value: Array<{ label: string; value: string; meta: string; tone: string }>;
+        }
+      ).value;
+      expect(kpis[0]?.tone).toBe("");
+      expect(kpis[0]?.meta).toBe("项目累计实收 ¥53,282,414.08 · 已实付 ¥20,798,664.01");
+      expect(kpis[2]?.meta).toBe("下游应付占用 ¥9,240,699.07");
+
+      const segments = (
+        run.state.cashWaterfallSegments as {
+          value: Array<{ key: string; label: string; pctText: string; detail?: string | null }>;
+        }
+      ).value;
+      expect(segments.map((s) => ({ key: s.key, label: s.label, pctText: s.pctText }))).toEqual([
+        { key: "paid", label: "已实付", pctText: "39.0%" },
+        { key: "locked", label: "下游应付占用", pctText: "17.3%" },
+        { key: "free", label: "按现金算最多可分", pctText: "43.6%" }
+      ]);
+
+      const cashRows = (
+        run.state.cashAccountingItems as {
+          value: Array<{ label: string; value: string; group?: string; helpTerm?: string }>;
+        }
+      ).value;
+      expect(cashRows.map((row) => ({ label: row.label, value: row.value, group: row.group }))).toEqual([
+        { label: "项目累计实收（含业主付施工企业）", value: "¥53,282,414.08", group: "inflow" },
+        { label: "施工企业已转我方", value: "¥0.00", group: "inflow" },
+        { label: "按现金算最多可分", value: "¥23,243,051.00", group: "available" },
+        { label: "已实付（全周期累计）", value: "¥20,798,664.01", group: "outflow" },
+        { label: "其中：历史接管期初已付", value: "¥20,694,641.01", group: "outflow" },
+        { label: "其中：财务已记出账（上线后）", value: "¥104,023.00", group: "outflow" }
+      ]);
+      expect(cashRows.find((row) => row.label === "已实付（全周期累计）")?.helpTerm).toBe("实付净额");
+    } finally {
+      run.scope.stop();
+    }
+  });
 });

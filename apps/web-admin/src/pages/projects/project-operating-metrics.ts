@@ -68,10 +68,21 @@ export interface CashWaterfallSummary {
   freePctText: string;
   reconciled: boolean;
   reconcileWarning: string | null;
+  baseTitle: string;
   baseLabel: string;
   paidLabel: string;
+  lockedTitle: string;
+  lockedBreakdownText: string | null;
   lockedLabel: string;
   freeLabel: string;
+}
+
+export interface CashCeilingLockedBreakdown {
+  payableCents: bigint;
+  otherLockedCents: bigint;
+  totalLockedCents: bigint;
+  segmentLabel: string;
+  detailSummary: string | null;
 }
 
 export interface ReceiptFormState {
@@ -163,6 +174,7 @@ export const OPERATING_LABEL_GLOSSARY_MAP: Record<string, string> = {
   按现金算最多可分: "经营净现金流",
   可用资金: "经营净现金流",
   已实付: "实付净额",
+  "已实付（全周期累计）": "实付净额",
   审批中预占: "在途占用",
   已批待付款: "已批待付",
   已批待付: "已批待付",
@@ -176,9 +188,21 @@ export const OPERATING_LABEL_GLOSSARY_MAP: Record<string, string> = {
   应付未付: "应付未付"
 };
 
+const ALWAYS_VISIBLE_OPERATING_METRIC_LABELS = new Set<string>([
+  "施工企业已转我方",
+  "其中：财务已记出账（上线后）"
+]);
+
 export function isZeroOperatingMetricValue(value: string): boolean {
   const normalized = value.trim();
   return /^[+-]?¥0(?:\.0{1,4})?(?:\s*（[^）]*）)?$/.test(normalized);
+}
+
+export function isCollapsibleZeroOperatingMetricItem(item: OperatingMetricItem): boolean {
+  if (ALWAYS_VISIBLE_OPERATING_METRIC_LABELS.has(item.label)) {
+    return false;
+  }
+  return isZeroOperatingMetricValue(item.value);
 }
 
 export function filterOperatingMetricItems(
@@ -197,7 +221,7 @@ export function filterOperatingMetricItems(
   const visibleItems: OperatingMetricItem[] = [];
   let hiddenZeroCount = 0;
   for (const item of items) {
-    if (isZeroOperatingMetricValue(item.value)) {
+    if (isCollapsibleZeroOperatingMetricItem(item)) {
       hiddenZeroCount += 1;
     } else {
       visibleItems.push(item);
@@ -299,30 +323,76 @@ export function buildSummaryItems(
   ];
 }
 
-function computeCashCeilingLockedCents(
+function hasNonZeroCents(value: string | null | undefined): boolean {
+  const trimmed = value?.trim() ?? "";
+  if (!trimmed || !/^-?\d+$/u.test(trimmed)) return false;
+  return BigInt(trimmed) !== 0n;
+}
+
+export function computeCashCeilingLockedBreakdown(
   proj: ProjectOperatingMetricsSource["operatingProjection"] | null | undefined
-): bigint {
-  if (!proj) return 0n;
-  return (
+): CashCeilingLockedBreakdown {
+  if (!proj) {
+    return {
+      payableCents: 0n,
+      otherLockedCents: 0n,
+      totalLockedCents: 0n,
+      segmentLabel: "预留与争议锁定",
+      detailSummary: null
+    };
+  }
+  const payableCents = parsePositiveCentsBigInt(proj.operating?.payableCents);
+  const otherLockedCents =
     parsePositiveCentsBigInt(proj.restrictions?.necessaryExpenseReserveCents) +
     parsePositiveCentsBigInt(proj.restrictions?.projectDisputedFundsCents) +
     parsePositiveCentsBigInt(proj.restrictions?.estimatedClearingExpenseCents) +
     parsePositiveCentsBigInt(proj.restrictions?.constructionEnterpriseFrozenFundsCents) +
     parsePositiveCentsBigInt(proj.restrictions?.openUncoveredReconciliationCents) +
     parsePositiveCentsBigInt(proj.actualFunds?.companyAdvanceForProjectCents) +
-    parsePositiveCentsBigInt(proj.operating?.payableCents) +
-    parsePositiveCentsBigInt(proj.restrictions?.temporaryProfitDistributionCents)
-  );
+    parsePositiveCentsBigInt(proj.restrictions?.temporaryProfitDistributionCents);
+  const totalLockedCents = payableCents + otherLockedCents;
+
+  if (payableCents > 0n && otherLockedCents === 0n) {
+    return {
+      payableCents,
+      otherLockedCents,
+      totalLockedCents,
+      segmentLabel: "下游应付占用",
+      detailSummary: null
+    };
+  }
+  if (payableCents > 0n && otherLockedCents > 0n) {
+    return {
+      payableCents,
+      otherLockedCents,
+      totalLockedCents,
+      segmentLabel: "下游应付及预留锁定",
+      detailSummary: `含应付 ${formatOperatingCents(payableCents.toString())} · 预留与争议 ${formatOperatingCents(otherLockedCents.toString())}`
+    };
+  }
+  return {
+    payableCents,
+    otherLockedCents,
+    totalLockedCents,
+    segmentLabel: "预留与争议锁定",
+    detailSummary: null
+  };
 }
 
 export function buildCockpitHeroKpis(
   overview: ProjectOperatingMetricsSource | null
 ): CockpitHeroKpi[] {
   if (!overview) return [];
+  const selfOperated = isSelfOperatedOverview(overview);
   const cash = overview.cash;
   const business = overview.business;
   const proj = overview.operatingProjection;
-  const lockedCents = computeCashCeilingLockedCents(proj).toString();
+  const lockedBreakdown = computeCashCeilingLockedBreakdown(proj);
+  const lockedAmountText = formatOperatingCents(lockedBreakdown.totalLockedCents.toString());
+  const lockedMeta = lockedBreakdown.detailSummary
+    ? `${lockedBreakdown.segmentLabel} ${lockedAmountText}（${lockedBreakdown.detailSummary}）`
+    : `${lockedBreakdown.segmentLabel} ${lockedAmountText}`;
+  const receiptsPrefix = selfOperated ? "我方实际到账" : "项目累计实收";
   const grossProfitText = business.grossProfitYuan
     ? formatOperatingYuan(business.grossProfitYuan)
     : formatOperatingCents(business.grossProfitCents ?? null);
@@ -348,7 +418,7 @@ export function buildCockpitHeroKpis(
     {
       label: "按现金算最多可分",
       value: formatOperatingCents(cash.availableFundsCents ?? null),
-      meta: `实际到账 ${formatOperatingCents(cash.actualReceiptsCents ?? null)} · 已实付 ${formatOperatingCents(cash.actualPaidCents ?? "0")}`,
+      meta: `${receiptsPrefix} ${formatOperatingCents(cash.actualReceiptsCents ?? null)} · 已实付 ${formatOperatingCents(cash.actualPaidCents ?? "0")}`,
       tone: cashCeilingWarningHint ? "muted" : "",
       ...(cashCeilingWarningHint ? { warningHint: cashCeilingWarningHint } : {})
     },
@@ -363,7 +433,7 @@ export function buildCockpitHeroKpis(
     {
       label: "按利润算最多可分",
       value: formatOperatingCents(proj.distribution.currentDistributableProfitCents ?? null),
-      meta: `预留与争议锁定 ${formatOperatingCents(lockedCents)}`,
+      meta: lockedMeta,
       tone: ""
     },
     {
@@ -389,14 +459,20 @@ export function buildCashWaterfall(
       freePctText: "0%",
       reconciled: true,
       reconcileWarning: null,
+      baseTitle: "到账参考",
       baseLabel: "—",
       paidLabel: "—",
+      lockedTitle: "预留与争议锁定",
+      lockedBreakdownText: null,
       lockedLabel: "—",
       freeLabel: "—"
     };
   }
+  const selfOperated = isSelfOperatedOverview(overview);
+  const baseTitle = selfOperated ? "我方实际到账" : "项目累计实收";
   const paid = parsePositiveCentsBigInt(overview.cash.actualPaidCents);
-  const locked = computeCashCeilingLockedCents(overview.operatingProjection);
+  const lockedBreakdown = computeCashCeilingLockedBreakdown(overview.operatingProjection);
+  const locked = lockedBreakdown.totalLockedCents;
   const free = parsePositiveCentsBigInt(overview.cash.availableFundsCents);
   const sum = paid + locked + free;
   const rawActualReceipts = overview.cash.actualReceiptsCents?.trim() ?? "";
@@ -419,15 +495,31 @@ export function buildCashWaterfall(
       freePctText: "0%",
       reconciled,
       reconcileWarning,
+      baseTitle,
       baseLabel: hasActualReceipts ? formatOperatingCents(rawActualReceipts) : "¥0.00",
       paidLabel: "¥0.00",
+      lockedTitle: lockedBreakdown.segmentLabel,
+      lockedBreakdownText: lockedBreakdown.detailSummary,
       lockedLabel: "¥0.00",
       freeLabel: "¥0.00"
     };
   }
-  const paidPct = Number((paid * 100n) / sum);
-  const lockedPct = Number((locked * 100n) / sum);
-  const freePct = Math.max(0, 100 - paidPct - lockedPct);
+  let paidPct: number;
+  let lockedPct: number;
+  let freePct: number;
+  if (free > 0n) {
+    paidPct = Number((paid * 100n) / sum);
+    lockedPct = Number((locked * 100n) / sum);
+    freePct = Math.max(0, 100 - paidPct - lockedPct);
+  } else if (locked > 0n) {
+    paidPct = Number((paid * 100n) / sum);
+    lockedPct = Math.max(0, 100 - paidPct);
+    freePct = 0;
+  } else {
+    paidPct = 100;
+    lockedPct = 0;
+    freePct = 0;
+  }
   return {
     total: Number(sum),
     paidPct,
@@ -438,8 +530,11 @@ export function buildCashWaterfall(
     freePctText: formatWaterfallPctText(free, sum),
     reconciled,
     reconcileWarning,
+    baseTitle,
     baseLabel: hasActualReceipts ? formatOperatingCents(rawActualReceipts) : formatOperatingCents(sum.toString()),
     paidLabel: formatOperatingCents(paid.toString()),
+    lockedTitle: lockedBreakdown.segmentLabel,
+    lockedBreakdownText: lockedBreakdown.detailSummary,
     lockedLabel: formatOperatingCents(locked.toString()),
     freeLabel: formatOperatingCents(free.toString())
   };
@@ -450,18 +545,36 @@ export function buildCashItems(
 ): OperatingMetricItem[] {
   const cash = overview?.cash;
   const selfOperated = isSelfOperatedOverview(overview);
+  const showHistoricalOpeningSplit = hasNonZeroCents(cash?.historicalOpeningPaidCents);
   return [
-    { label: "我方实际到账", value: formatOperatingCents(cash?.actualReceiptsCents ?? null) },
+    {
+      label: selfOperated ? "我方实际到账" : "项目累计实收（含业主付施工企业）",
+      value: formatOperatingCents(cash?.actualReceiptsCents ?? null)
+    },
     ...(selfOperated
       ? []
-      : [{ label: "已确认施工企业拨款", value: formatOperatingCents(cash?.affiliateRemittanceCents ?? null) }]),
+      : [{ label: "施工企业已转我方", value: formatOperatingCents(cash?.affiliateRemittanceCents ?? null) }]),
     { label: "历史收款口径", value: formatOperatingCents(cash?.legacyReceiptsCents ?? null) },
     { label: "供应商退款", value: formatOperatingCents(cash?.supplierRefundsCents ?? null) },
     { label: "按现金算最多可分", value: formatOperatingCents(cash?.availableFundsCents ?? null) },
-    { label: "已实付", value: formatOperatingCents(cash?.actualPaidCents ?? "0") },
+    { label: "已实付（全周期累计）", value: formatOperatingCents(cash?.actualPaidCents ?? "0") },
+    ...(showHistoricalOpeningSplit
+      ? [
+          {
+            label: "其中：历史接管期初已付",
+            value: formatOperatingCents(cash?.historicalOpeningPaidCents ?? null)
+          },
+          {
+            label: "其中：财务已记出账（上线后）",
+            value: formatOperatingCents(cash?.financeRecordedOutflowCents ?? null)
+          }
+        ]
+      : []),
     { label: "审批中预占", value: formatOperatingCents(cash?.approvalPendingOccupancyCents ?? null) },
     { label: "已批待付款", value: formatOperatingCents(cash?.approvedPendingPaymentCents ?? null) },
-    { label: "财务已记出账", value: formatOperatingCents(cash?.financeRecordedOutflowCents ?? null) }
+    ...(showHistoricalOpeningSplit
+      ? []
+      : [{ label: "财务已记出账", value: formatOperatingCents(cash?.financeRecordedOutflowCents ?? null) }])
   ];
 }
 

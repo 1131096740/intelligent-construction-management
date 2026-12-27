@@ -13,9 +13,11 @@ import {
   buildReceivablePayableItems,
   buildSubjectFundsItems,
   buildSummaryItems,
+  computeCashCeilingLockedBreakdown,
   createProjectExpenseForm,
   filterOperatingMetricItems,
   glossaryTermForOperatingLabel,
+  isCollapsibleZeroOperatingMetricItem,
   isHistoricalPaidSuspectIncomplete,
   isProfitIncomplete,
   isSelfOperatedOverview,
@@ -226,13 +228,15 @@ describe("project-operating-metrics pure calculations", () => {
     // Locked = 10000 + 5000 + 5000 + 12000 + 8000 + 10000 + 15000 + 5000 = 70000 (¥700.00)
     const waterfall = buildCashWaterfall(overview);
     expect(waterfall.lockedLabel).toBe("¥700.00");
+    expect(waterfall.lockedTitle).toBe("下游应付及预留锁定");
+    expect(waterfall.lockedBreakdownText).toBe("含应付 ¥150.00 · 预留与争议 ¥550.00");
     expect(waterfall.total).toBe(100000);
     expect(waterfall.paidPct).toBe(20);
     expect(waterfall.lockedPct).toBe(70);
     expect(waterfall.freePct).toBe(10);
 
     const kpis = buildCockpitHeroKpis(overview);
-    expect(kpis[2]?.meta).toContain("¥700.00");
+    expect(kpis[2]?.meta).toBe("下游应付及预留锁定 ¥700.00（含应付 ¥150.00 · 预留与争议 ¥550.00）");
   });
 
   it("builds evidence and executive summary items cleanly", () => {
@@ -431,9 +435,11 @@ describe("project-operating-metrics pure calculations", () => {
     expect(isSelfOperatedOverview(baseOverview)).toBe(false);
 
     const selfCashLabels = buildCashItems(selfOperated).map((i) => i.label);
-    expect(selfCashLabels).not.toContain("已确认施工企业拨款");
+    expect(selfCashLabels).not.toContain("施工企业已转我方");
+    expect(selfCashLabels).not.toContain("项目累计实收（含业主付施工企业）");
     expect(selfCashLabels).toContain("我方实际到账");
     expect(selfCashLabels).toContain("按现金算最多可分");
+    expect(selfCashLabels).toContain("已实付（全周期累计）");
 
     const selfBusinessLabels = buildBusinessItems(selfOperated).map((i) => i.label);
     expect(selfBusinessLabels).not.toContain("对上合同额（内部往来，不并入下游合同额）");
@@ -462,8 +468,11 @@ describe("project-operating-metrics pure calculations", () => {
     expect(selfExports).not.toContain("construction_enterprise_funds_reconciliation");
     expect(selfExports).toContain("project_operating_ledger_detail");
 
-    // Legacy / external mode preserves all external items
-    expect(buildCashItems(baseOverview).map((i) => i.label)).toContain("已确认施工企业拨款");
+    // Legacy / external mode preserves honest affiliate items and never mislabels owner payments as 我方实际到账
+    const extCashLabels = buildCashItems(baseOverview).map((i) => i.label);
+    expect(extCashLabels).toContain("项目累计实收（含业主付施工企业）");
+    expect(extCashLabels).toContain("施工企业已转我方");
+    expect(extCashLabels).not.toContain("我方实际到账");
     expect(buildSubjectFundsItems(baseOverview).map((i) => i.label)).toContain("施工企业账上项目资金");
     expect(buildOperatingProjectionExportOptions(false).map((o) => o.value)).toContain(
       "construction_enterprise_funds_reconciliation"
@@ -724,5 +733,304 @@ describe("project-operating-metrics pure calculations", () => {
     const deficit = buildCashWaterfall(legitimateDeficit);
     expect(deficit.reconciled).toBe(true);
     expect(deficit.reconcileWarning).toBeNull();
+
+    // 当 free === 0 时，不会因整数向下取整给 freePct 凭空分配 1%
+    const zeroFree = buildCashWaterfall({
+      cash: { actualPaidCents: "1", availableFundsCents: "0", actualReceiptsCents: "3" },
+      operatingProjection: { operating: { payableCents: "2" }, restrictions: {} }
+    } as unknown as ProjectOperatingOverviewReadModel);
+    expect(zeroFree.freePct).toBe(0);
+    expect(zeroFree.paidPct + zeroFree.lockedPct + zeroFree.freePct).toBe(100);
+  });
+
+  it("distinguishes affiliate vs self-operated receipt labels and keeps ¥0.00 施工企业已转我方 visible without collapsing", () => {
+    const base = {
+      counts: { contracts: 1, settlements: 1, payments: 1 },
+      cash: {
+        actualReceiptsCents: "5328241408",
+        legacyReceiptsCents: "0",
+        affiliateRemittanceCents: "0",
+        supplierRefundsCents: "0",
+        availableFundsCents: "2324305100",
+        actualPaidCents: "2079866401",
+        approvalPendingOccupancyCents: "0",
+        approvedPendingPaymentCents: "0",
+        financeRecordedOutflowCents: "10402300"
+      },
+      business: {
+        operatingIncomeCents: "5983487452",
+        operatingCostCents: "3003936308",
+        grossProfitCents: "2979551144"
+      },
+      operatingProjection: {
+        integrity: { moneyComplete: true },
+        operating: { payableCents: "924069907", nonOperatingIncomeCents: "0" },
+        actualFunds: { companyAdvanceForProjectCents: "0" },
+        restrictions: {
+          necessaryExpenseReserveCents: "0",
+          projectDisputedFundsCents: "0",
+          estimatedClearingExpenseCents: "0",
+          constructionEnterpriseFrozenFundsCents: "0",
+          openUncoveredReconciliationCents: "0",
+          temporaryProfitDistributionCents: "0"
+        },
+        distribution: { currentDistributableProfitCents: "2324305100" }
+      }
+    } as unknown as ProjectOperatingOverviewReadModel;
+
+    const affiliateOverview = {
+      ...base,
+      contractingMode: "external_construction_enterprise" as const
+    };
+    const affiliateCash = buildCashItems(affiliateOverview);
+    expect(affiliateCash[0]).toEqual({
+      label: "项目累计实收（含业主付施工企业）",
+      value: "¥53,282,414.08"
+    });
+    expect(affiliateCash[1]).toEqual({
+      label: "施工企业已转我方",
+      value: "¥0.00"
+    });
+
+    // Even when showZeroItems = false, 施工企业已转我方 (¥0.00) must stay visible and not be counted as hidden
+    expect(isCollapsibleZeroOperatingMetricItem({ label: "施工企业已转我方", value: "¥0.00" })).toBe(false);
+    const filteredAffiliateCash = filterOperatingMetricItems(affiliateCash, false);
+    expect(filteredAffiliateCash.visibleItems).toContainEqual({
+      label: "施工企业已转我方",
+      value: "¥0.00"
+    });
+    expect(filteredAffiliateCash.hiddenZeroCount).toBe(4); // 历史收款口径 / 供应商退款 / 审批中预占 / 已批待付款
+
+    const affiliateKpis = buildCockpitHeroKpis(affiliateOverview);
+    expect(affiliateKpis[0]?.meta).toBe("项目累计实收 ¥53,282,414.08 · 已实付 ¥20,798,664.01");
+    expect(buildCashWaterfall(affiliateOverview).baseTitle).toBe("项目累计实收");
+
+    const selfOverview = {
+      ...base,
+      contractingMode: "self_operated" as const
+    };
+    const selfCash = buildCashItems(selfOverview);
+    expect(selfCash[0]).toEqual({
+      label: "我方实际到账",
+      value: "¥53,282,414.08"
+    });
+    expect(selfCash.some((item) => item.label === "施工企业已转我方")).toBe(false);
+    expect(buildCockpitHeroKpis(selfOverview)[0]?.meta).toBe(
+      "我方实际到账 ¥53,282,414.08 · 已实付 ¥20,798,664.01"
+    );
+    expect(buildCashWaterfall(selfOverview).baseTitle).toBe("我方实际到账");
+  });
+
+  it("splits historicalOpeningPaidCents and post-go-live finance outflow under 已实付（全周期累计） and degrades cleanly when omitted", () => {
+    const withHistorical = {
+      contractingMode: "external_construction_enterprise" as const,
+      cash: {
+        actualReceiptsCents: "5328241408",
+        legacyReceiptsCents: "0",
+        affiliateRemittanceCents: "0",
+        supplierRefundsCents: "0",
+        availableFundsCents: "2324305100",
+        actualPaidCents: "2079866401",
+        historicalOpeningPaidCents: "2069464101",
+        approvalPendingOccupancyCents: "0",
+        approvedPendingPaymentCents: "0",
+        financeRecordedOutflowCents: "10402300"
+      }
+    } as unknown as ProjectOperatingOverviewReadModel;
+
+    const splitItems = buildCashItems(withHistorical);
+    const paidIdx = splitItems.findIndex((item) => item.label === "已实付（全周期累计）");
+    expect(paidIdx).toBeGreaterThan(-1);
+    expect(splitItems[paidIdx]).toEqual({
+      label: "已实付（全周期累计）",
+      value: "¥20,798,664.01"
+    });
+    expect(splitItems[paidIdx + 1]).toEqual({
+      label: "其中：历史接管期初已付",
+      value: "¥20,694,641.01"
+    });
+    expect(splitItems[paidIdx + 2]).toEqual({
+      label: "其中：财务已记出账（上线后）",
+      value: "¥104,023.00"
+    });
+    // Does not duplicate standalone 财务已记出账 when already expanded inline
+    expect(splitItems.some((item) => item.label === "财务已记出账")).toBe(false);
+    expect(glossaryTermForOperatingLabel("已实付（全周期累计）")).toBe("实付净额");
+
+    // When historicalOpeningPaidCents > 0 and post-go-live outflow is ¥0.00, keep post-go-live line visible for clear math
+    const zeroPostGoLive = {
+      ...withHistorical,
+      cash: {
+        ...withHistorical.cash,
+        actualPaidCents: "2069464101",
+        financeRecordedOutflowCents: "0"
+      }
+    } as unknown as ProjectOperatingOverviewReadModel;
+    const filteredZeroPost = filterOperatingMetricItems(buildCashItems(zeroPostGoLive), false);
+    expect(filteredZeroPost.visibleItems).toContainEqual({
+      label: "其中：财务已记出账（上线后）",
+      value: "¥0.00"
+    });
+
+    // Legacy API response without historicalOpeningPaidCents (or 0 / null) degrades without error
+    for (const omittedValue of [undefined, null, "0"] as const) {
+      const legacy = {
+        ...withHistorical,
+        cash: {
+          ...withHistorical.cash,
+          historicalOpeningPaidCents: omittedValue
+        }
+      } as unknown as ProjectOperatingOverviewReadModel;
+      const legacyItems = buildCashItems(legacy);
+      expect(legacyItems).toContainEqual({
+        label: "已实付（全周期累计）",
+        value: "¥20,798,664.01"
+      });
+      expect(legacyItems).toContainEqual({
+        label: "财务已记出账",
+        value: "¥104,023.00"
+      });
+      expect(legacyItems.some((item) => item.label === "其中：历史接管期初已付")).toBe(false);
+      expect(legacyItems.some((item) => item.label === "其中：财务已记出账（上线后）")).toBe(false);
+    }
+  });
+
+  it("dynamically labels locked funds as 下游应付占用, 预留与争议锁定, or 下游应付及预留锁定", () => {
+    const makeProj = (payable: string, reserve: string) =>
+      ({
+        operating: { payableCents: payable, nonOperatingIncomeCents: "0" },
+        actualFunds: { companyAdvanceForProjectCents: "0" },
+        restrictions: {
+          necessaryExpenseReserveCents: reserve,
+          projectDisputedFundsCents: "0",
+          estimatedClearingExpenseCents: "0",
+          constructionEnterpriseFrozenFundsCents: "0",
+          openUncoveredReconciliationCents: "0",
+          temporaryProfitDistributionCents: "0"
+        },
+        distribution: { currentDistributableProfitCents: "100000" }
+      }) as unknown as ProjectOperatingOverviewReadModel["operatingProjection"];
+
+    // 1. Only payable > 0 -> 下游应付占用 (never 预留与争议锁定)
+    const onlyPayable = computeCashCeilingLockedBreakdown(makeProj("924069907", "0"));
+    expect(onlyPayable.segmentLabel).toBe("下游应付占用");
+    expect(onlyPayable.detailSummary).toBeNull();
+    expect(onlyPayable.totalLockedCents).toBe(924069907n);
+
+    // 2. Only otherLocked > 0 -> 预留与争议锁定
+    const onlyReserve = computeCashCeilingLockedBreakdown(makeProj("0", "500000"));
+    expect(onlyReserve.segmentLabel).toBe("预留与争议锁定");
+    expect(onlyReserve.detailSummary).toBeNull();
+    expect(onlyReserve.totalLockedCents).toBe(500000n);
+
+    // 3. Both > 0 -> 下游应付及预留锁定 + breakdown detail
+    const both = computeCashCeilingLockedBreakdown(makeProj("300000", "200000"));
+    expect(both.segmentLabel).toBe("下游应付及预留锁定");
+    expect(both.detailSummary).toBe("含应付 ¥3,000.00 · 预留与争议 ¥2,000.00");
+    expect(both.totalLockedCents).toBe(500000n);
+
+    // 4. Both === 0 -> 预留与争议锁定 (¥0.00)
+    const neither = computeCashCeilingLockedBreakdown(makeProj("0", "0"));
+    expect(neither.segmentLabel).toBe("预留与争议锁定");
+    expect(neither.detailSummary).toBeNull();
+    expect(neither.totalLockedCents).toBe(0n);
+
+    // Verify Hero KPI card 3 meta for payable-only case
+    const payableOnlyOverview = {
+      contractingMode: "external_construction_enterprise" as const,
+      cash: {
+        actualReceiptsCents: "1000000",
+        availableFundsCents: "500000",
+        actualPaidCents: "200000",
+        approvalPendingOccupancyCents: "0",
+        approvedPendingPaymentCents: "0"
+      },
+      business: {
+        operatingIncomeCents: "1000000",
+        operatingCostCents: "500000",
+        grossProfitCents: "500000"
+      },
+      operatingProjection: makeProj("300000", "0")
+    } as unknown as ProjectOperatingOverviewReadModel;
+    const kpis = buildCockpitHeroKpis(payableOnlyOverview);
+    expect(kpis[2]?.meta).toBe("下游应付占用 ¥3,000.00");
+    expect(kpis[2]?.meta).not.toContain("预留与争议锁定");
+    expect(buildCashWaterfall(payableOnlyOverview).lockedTitle).toBe("下游应付占用");
+  });
+
+  it("reconciles JGXM-001 real Wave 3A data with 39.0% / 17.3% / 43.6% waterfall, reconciled=true, and isHistoricalPaidSuspectIncomplete=false", () => {
+    const jgxm001 = {
+      contractingMode: "external_construction_enterprise" as const,
+      counts: { contracts: 12, settlements: 10, payments: 4 },
+      cash: {
+        actualReceiptsCents: "5328241408",
+        legacyReceiptsCents: "0",
+        affiliateRemittanceCents: "0",
+        supplierRefundsCents: "0",
+        availableFundsCents: "2324305100",
+        actualPaidCents: "2079866401",
+        historicalOpeningPaidCents: "2069464101",
+        approvalPendingOccupancyCents: "0",
+        approvedPendingPaymentCents: "0",
+        financeRecordedOutflowCents: "10402300"
+      },
+      business: {
+        operatingIncomeCents: "5983487452",
+        operatingCostCents: "3003936308",
+        grossProfitCents: "2979551144"
+      },
+      operatingProjection: {
+        integrity: { moneyComplete: true, statusLabel: "已确认收支及资金金额完整" },
+        operating: { payableCents: "924069907", nonOperatingIncomeCents: "0" },
+        actualFunds: {
+          companyAdvanceForProjectCents: "0",
+          historicalOpeningPaidCents: "2069464101",
+          cumulativePaidCents: "2079866401"
+        },
+        restrictions: {
+          necessaryExpenseReserveCents: "0",
+          projectDisputedFundsCents: "0",
+          estimatedClearingExpenseCents: "0",
+          constructionEnterpriseFrozenFundsCents: "0",
+          openUncoveredReconciliationCents: "0",
+          temporaryProfitDistributionCents: "0"
+        },
+        distribution: { currentDistributableProfitCents: "2324305100" }
+      }
+    } as unknown as ProjectOperatingOverviewReadModel;
+
+    expect(isHistoricalPaidSuspectIncomplete(jgxm001)).toBe(false);
+
+    const waterfall = buildCashWaterfall(jgxm001);
+    expect(waterfall.reconciled).toBe(true);
+    expect(waterfall.reconcileWarning).toBeNull();
+    expect(waterfall.baseTitle).toBe("项目累计实收");
+    expect(waterfall.baseLabel).toBe("¥53,282,414.08");
+    expect(waterfall.paidLabel).toBe("¥20,798,664.01");
+    expect(waterfall.lockedTitle).toBe("下游应付占用");
+    expect(waterfall.lockedBreakdownText).toBeNull();
+    expect(waterfall.lockedLabel).toBe("¥9,240,699.07");
+    expect(waterfall.freeLabel).toBe("¥23,243,051.00");
+    expect(waterfall.paidPctText).toBe("39.0%");
+    expect(waterfall.lockedPctText).toBe("17.3%");
+    expect(waterfall.freePctText).toBe("43.6%");
+    expect(waterfall.paidPct + waterfall.lockedPct + waterfall.freePct).toBe(100);
+
+    const kpis = buildCockpitHeroKpis(jgxm001);
+    expect(kpis[0]?.tone).toBe("");
+    expect(kpis[0]?.warningHint).toBeUndefined();
+    expect(kpis[0]?.value).toBe("¥23,243,051.00");
+    expect(kpis[0]?.meta).toBe("项目累计实收 ¥53,282,414.08 · 已实付 ¥20,798,664.01");
+    expect(kpis[2]?.meta).toBe("下游应付占用 ¥9,240,699.07");
+
+    const visibleCash = filterOperatingMetricItems(buildCashItems(jgxm001), false).visibleItems;
+    expect(visibleCash).toEqual([
+      { label: "项目累计实收（含业主付施工企业）", value: "¥53,282,414.08" },
+      { label: "施工企业已转我方", value: "¥0.00" },
+      { label: "按现金算最多可分", value: "¥23,243,051.00" },
+      { label: "已实付（全周期累计）", value: "¥20,798,664.01" },
+      { label: "其中：历史接管期初已付", value: "¥20,694,641.01" },
+      { label: "其中：财务已记出账（上线后）", value: "¥104,023.00" }
+    ]);
   });
 });
