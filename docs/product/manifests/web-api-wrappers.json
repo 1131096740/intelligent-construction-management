@@ -14063,6 +14063,7 @@
         }
       ],
       "productionConsumers": [
+        "apps/web-admin/src/pages/funds/FundPrincipalReturnDetailPage.vue",
         "apps/web-admin/src/pages/funds/FundPrincipalReturns.vue",
         "apps/web-admin/src/pages/funds/principal-return-command.ts"
       ],

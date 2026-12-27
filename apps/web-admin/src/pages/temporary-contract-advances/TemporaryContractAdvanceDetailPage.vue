@@ -221,7 +221,7 @@ const headerPartyFacts = computed<JgDetailHeaderPartyFact[]>(() => {
     { label: "收款方", value: row.payeeNameSnapshot },
     { label: "发起经办人", value: row.applicantName },
     ...(approval.value?.currentNodeName
-      ? [{ label: "当前节点", value: mainTargetNodeName.value }]
+      ? [{ label: "当前进度", value: mainTargetNodeName.value }]
       : [])
   ];
 });

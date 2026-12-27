@@ -249,6 +249,10 @@ import JgInlineApprovalPanel from "../components/JgInlineApprovalPanel.vue";
 import JgActionButton from "../components/JgActionButton.vue";
 import ApprovalSelfReviewFields from "../components/ApprovalSelfReviewFields.vue";
 import JgPageHeader from "../components/JgPageHeader.vue";
+import JgDetailHeader from "../components/JgDetailHeader.vue";
+import JgStatusTag from "../components/JgStatusTag.vue";
+import JgAmount from "../components/JgAmount.vue";
+import JgNavIcon from "../components/JgNavIcon.vue";
 import JgFilterBar from "../components/JgFilterBar.vue";
 import BusinessFeedback from "../components/BusinessFeedback.vue";
 import BusinessRecordCard from "../components/BusinessRecordCard.vue";
@@ -273,6 +277,10 @@ for (const [comp, rel] of [
   [JgActionButton, "../components/JgActionButton.vue"],
   [ApprovalSelfReviewFields, "../components/ApprovalSelfReviewFields.vue"],
   [JgPageHeader, "../components/JgPageHeader.vue"],
+  [JgDetailHeader, "../components/JgDetailHeader.vue"],
+  [JgStatusTag, "../components/JgStatusTag.vue"],
+  [JgAmount, "../components/JgAmount.vue"],
+  [JgNavIcon, "../components/JgNavIcon.vue"],
   [JgFilterBar, "../components/JgFilterBar.vue"],
   [BusinessFeedback, "../components/BusinessFeedback.vue"],
   [BusinessRecordCard, "../components/BusinessRecordCard.vue"],

@@ -581,7 +581,7 @@ const generalHeaderPartyFacts = computed<JgDetailHeaderPartyFact[]>(() => {
     { label: "申请人", value: row.applicantName }
   ];
   if (row.currentNodeName && row.currentNodeName !== row.statusLabel) {
-    facts.push({ label: "当前节点", value: row.currentNodeName });
+    facts.push({ label: "当前进度", value: row.currentNodeName });
   }
   if (nextStep.value) {
     facts.push({ label: "下一步", value: nextStep.value });
