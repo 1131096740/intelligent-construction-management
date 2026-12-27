@@ -42,10 +42,14 @@ import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import type { ApprovalProgress } from "../../api/approval-progress.api";
 import JgActionButton from "../../components/JgActionButton.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
+import JgDetailHeader, {
+  type JgDetailHeaderKpiItem,
+  type JgDetailHeaderPartyFact
+} from "../../components/JgDetailHeader.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
-import JgPageHeader from "../../components/JgPageHeader.vue";
 import JgMoneyInput from "../../components/JgMoneyInput.vue";
+import JgStatusTag from "../../components/JgStatusTag.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import DirectorProxyPaymentField from "../../components/DirectorProxyPaymentField.vue";
 import type { SensitiveActionFact } from "../../components/sensitive-action-dialog.config";
@@ -198,6 +202,67 @@ const mainTargetNodeIndex = computed(
 const mainTargetNodeName = computed(
   () => selectedMainDuty.value?.name ?? approval.value?.currentNodeName ?? "待审批节点"
 );
+
+const headerEyebrowItems = computed<string[]>(() => {
+  const row = item.value;
+  if (!row) return [];
+  return [
+    `${row.projectCode} ${row.projectName}`.trim(),
+    row.isOverdue ? `超期 ${row.overdueDays} 天未补签` : ""
+  ].filter(Boolean);
+});
+
+const headerPartyFacts = computed<JgDetailHeaderPartyFact[]>(() => {
+  const row = item.value;
+  if (!row) return [];
+  return [
+    { label: "所属项目", value: `${row.projectCode} ${row.projectName}`.trim() },
+    { label: "付款方（我方主体）", value: row.payerCompanyNameSnapshot },
+    { label: "收款方", value: row.payeeNameSnapshot },
+    { label: "发起经办人", value: row.applicantName },
+    ...(approval.value?.currentNodeName
+      ? [{ label: "当前节点", value: mainTargetNodeName.value }]
+      : [])
+  ];
+});
+
+const headerKpiItems = computed<JgDetailHeaderKpiItem[]>(() => {
+  const row = item.value;
+  if (!row) return [];
+  return [
+    {
+      label: row.approvedAmountCents ? "批准暂付金额" : "申请暂付金额",
+      cents: row.approvedAmountCents ?? row.requestedAmountCents,
+      isHero: true,
+      tone: "outflow"
+    },
+    { label: "财务已实付", cents: row.paidAmountCents },
+    {
+      label: "未核销余额",
+      cents: row.openBalanceCents,
+      tone: row.isOverdue && row.openBalanceCents !== "0" ? "risk" : "neutral"
+    },
+    { label: "预计补签日期", value: row.expectedSignDate }
+  ];
+});
+
+const headerCurrentNode = computed(() => {
+  const row = item.value;
+  if (!row) return "";
+  if (row.status === "approval_pending") return mainTargetNodeName.value;
+  return row.statusLabel;
+});
+
+const headerNextStep = computed(() => {
+  const row = item.value;
+  if (!row) return "";
+  if (row.status === "approval_pending") return `等待${mainTargetNodeName.value}审批`;
+  if (row.status === "approved_pending_payment" || row.status === "partially_paid") return "由财务人员登记银行实付及回单";
+  if (row.status === "paid_open") return "请通过补签合同转挂、对方退款或审批转无合同费用完成核销";
+  if (row.status === "closed") return "暂付款已全部核销闭环";
+  if (row.status === "draft" || row.status === "returned_for_revision") return "修改内容后重新提交审批或放弃";
+  return "历史记录已保留完整留痕";
+});
 
 function centsToPlainYuan(cents: string): string {
   return centsTextToYuanText(cents).replaceAll(",", "");
@@ -1761,37 +1826,39 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="temp-detail-page">
-    <JgPageHeader
-      :title="item ? item.code : '待补合同暂付款详情'"
-      :subtitle="item ? `${item.projectCode} ${item.projectName} · 收款方：${item.payeeNameSnapshot}` : '正在加载暂付款详情...'"
+  <div class="temp-detail-page jg-responsive-detail">
+    <JgDetailHeader
+      collapsible
+      :business-code="item?.code ?? String(route.params.advanceId ?? '待补合同暂付款')"
+      :title="item ? `${item.payeeNameSnapshot} · 待补合同暂付款` : '待补合同暂付款详情'"
+      :status="item?.statusLabel ?? (loadError ? '加载失败' : '加载中')"
+      :status-tone="item ? (item.isOverdue ? 'danger' : statusTagTheme(item.status)) : 'default'"
+      :eyebrow-items="headerEyebrowItems"
+      :subtitle="item?.expectedContractSummary || '正在加载暂付款详情...'"
+      :party-facts="headerPartyFacts"
+      :kpi-items="headerKpiItems"
+      :owner="item?.applicantName || '经办人'"
+      :current-node="headerCurrentNode"
+      :next-step="headerNextStep"
+      back-to="/待补合同暂付款"
       back-label="返回暂付款台账"
-      @back="router.push('/待补合同暂付款')"
     >
-      <template
-        v-if="item"
-        #actions
-      >
+      <template #actions>
         <ApprovalDocumentDownload
+          v-if="item"
           business-type="temporary_contract_advance"
           :business-id="item.id"
           :refresh-key="`${item.id}:${item.status}:${item.updatedAt}:${approval?.instanceId ?? ''}:${approval?.updatedAt ?? ''}`"
         />
-        <t-tag
-          :theme="item.isOverdue ? 'danger' : statusTagTheme(item.status)"
-          variant="light"
+        <t-button
+          variant="outline"
+          size="small"
+          @click="router.push('/待补合同暂付款')"
         >
-          {{ item.statusLabel }}
-        </t-tag>
-        <t-tag
-          v-if="item.isOverdue"
-          theme="danger"
-          variant="light"
-        >
-          超期 {{ item.overdueDays }} 天未补签
-        </t-tag>
+          返回暂付款台账
+        </t-button>
       </template>
-    </JgPageHeader>
+    </JgDetailHeader>
 
     <t-alert
       v-if="loadError"
@@ -2097,16 +2164,25 @@ onBeforeUnmount(() => {
               </t-button>
             </t-upload>
             <div class="file-chip-list">
-              <t-tag
+              <div
                 v-for="att in reviseAttachments"
                 :key="att.id"
-                closable
-                variant="light"
-                theme="primary"
-                @close="reviseAttachments = reviseAttachments.filter((a) => a.id !== att.id)"
+                class="upload-inline"
               >
-                {{ att.originalName }}
-              </t-tag>
+                <JgStatusTag
+                  :label="att.originalName"
+                  tone="primary"
+                  size="small"
+                />
+                <t-button
+                  size="small"
+                  variant="text"
+                  theme="danger"
+                  @click="reviseAttachments = reviseAttachments.filter((a) => a.id !== att.id)"
+                >
+                  移除
+                </t-button>
+              </div>
             </div>
           </div>
           <div class="action-row">
@@ -2182,15 +2258,13 @@ onBeforeUnmount(() => {
               class="section-subtitle"
             >
               {{ isMainApprovalParallel ? '当前审批岗位' : '当前待办人' }}：{{ mainTargetNodeName }}
-              <t-tag
+              <JgStatusTag
                 v-if="isMainApprovalParallel"
-                theme="primary"
-                variant="outline"
+                label="多人审批"
+                tone="primary"
                 size="small"
                 class="inline-link"
-              >
-                多人审批
-              </t-tag>
+              />
             </div>
             <div
               v-if="canAdjustMainApprovedAmount"
@@ -2229,7 +2303,6 @@ onBeforeUnmount(() => {
               </t-button>
               <t-button
                 v-if="approval.canReturn"
-                theme="warning"
                 variant="outline"
                 :loading="approveSubmitting"
                 @click="openMainApprovalConfirm('return_to_applicant')"
@@ -2238,7 +2311,6 @@ onBeforeUnmount(() => {
               </t-button>
               <t-button
                 v-if="mainCanReturnToPrevious"
-                theme="warning"
                 variant="outline"
                 :loading="approveSubmitting"
                 @click="openMainApprovalConfirm('return_to_previous')"
@@ -2262,7 +2334,6 @@ onBeforeUnmount(() => {
             class="action-row"
           >
             <t-button
-              theme="warning"
               variant="outline"
               :loading="withdrawSubmitting"
               @click="openWithdrawApprovalDialog"
@@ -2322,13 +2393,12 @@ onBeforeUnmount(() => {
                   上传银行打款回单
                 </t-button>
               </t-upload>
-              <t-tag
+              <JgStatusTag
                 v-if="execVoucher"
-                theme="success"
-                variant="light"
-              >
-                已上传：{{ execVoucher.originalName }}
-              </t-tag>
+                :label="`已上传：${execVoucher.originalName}`"
+                tone="success"
+                size="small"
+              />
             </div>
           </div>
           <div class="field-group">
@@ -2526,13 +2596,12 @@ onBeforeUnmount(() => {
                         上传银行退款回单
                       </t-button>
                     </t-upload>
-                    <t-tag
+                    <JgStatusTag
                       v-if="refundVoucher"
-                      theme="success"
-                      variant="light"
-                    >
-                      已上传：{{ refundVoucher.originalName }}
-                    </t-tag>
+                      :label="`已上传：${refundVoucher.originalName}`"
+                      tone="success"
+                      size="small"
+                    />
                   </div>
                 </div>
                 <div class="field-group">
@@ -2646,14 +2715,12 @@ onBeforeUnmount(() => {
                   class="inline-link"
                   :label="`${conv.contractCode} ${conv.contractName}`"
                 />
-                <t-tag
+                <JgStatusTag
                   v-if="conv.advanceWarningExceeded"
-                  theme="danger"
-                  variant="light"
+                  label="超 30% 红警"
+                  tone="danger"
                   size="small"
-                >
-                  超 30% 红警
-                </t-tag>
+                />
                 <div class="history-row__meta">
                   {{ conv.convertedByName }} 于 {{ formatBeijingDate(conv.convertedAt) }} 转挂 · {{ conv.note }}
                 </div>
@@ -2709,14 +2776,12 @@ onBeforeUnmount(() => {
               <div class="history-row">
                 <div>
                   <strong>{{ conv.code }} · {{ formatCentsDisplay(conv.amountCents) }}</strong>
-                  <t-tag
-                    :theme="statusTagTheme(conv.status)"
-                    variant="light"
+                  <JgStatusTag
+                    :label="conv.statusLabel"
+                    :tone="statusTagTheme(conv.status)"
                     size="small"
                     class="inline-link"
-                  >
-                    {{ conv.statusLabel }}
-                  </t-tag>
+                  />
                   <div class="history-row__meta">
                     类别：{{ conv.costCategoryLabel }} · 申请人：{{ conv.requestedByName }} · 原因：{{ conv.reason }}
                   </div>
@@ -2758,15 +2823,13 @@ onBeforeUnmount(() => {
                   class="section-subtitle"
                 >
                   {{ isExpenseApprovalParallel(conv) ? '待办审批岗位' : '待办审批节点' }}：{{ getSelectedExpenseDuty(conv)?.name ?? conv.approval.currentNodeName }}
-                  <t-tag
+                  <JgStatusTag
                     v-if="isExpenseApprovalParallel(conv)"
-                    theme="primary"
-                    variant="outline"
+                    label="多人审批"
+                    tone="primary"
                     size="small"
                     class="inline-link"
-                  >
-                    多人审批
-                  </t-tag>
+                  />
                 </div>
                 <t-input
                   v-model="expenseReviewComments[conv.id]"
@@ -2788,7 +2851,6 @@ onBeforeUnmount(() => {
                   </t-button>
                   <t-button
                     v-if="expenseCanReturnToPreviousById[conv.id]"
-                    theme="warning"
                     variant="outline"
                     size="small"
                     :loading="expenseReviewBusyId === conv.id"
@@ -2814,7 +2876,6 @@ onBeforeUnmount(() => {
               >
                 <t-button
                   v-if="canWithdrawExpenseConversion(conv)"
-                  theme="warning"
                   variant="outline"
                   size="small"
                   :disabled="expenseDraftActionBusy"

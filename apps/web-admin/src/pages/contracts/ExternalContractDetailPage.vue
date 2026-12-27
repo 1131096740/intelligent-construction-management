@@ -44,10 +44,15 @@ import {
   useContinuousApprovalStore,
   type ContinuousApprovalCompletionContext
 } from "../../stores/continuous-approval.store";
+import JgDetailHeader, {
+  type JgDetailHeaderKpiItem,
+  type JgDetailHeaderPartyFact
+} from "../../components/JgDetailHeader.vue";
 import JgInlineApprovalPanel, {
   type JgInlineApprovalActionPayload
 } from "../../components/JgInlineApprovalPanel.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
+import JgStatusTag from "../../components/JgStatusTag.vue";
 import { useCompactViewport } from "../../composables/useCompactViewport";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import type { SensitiveActionFact } from "../../components/sensitive-action-dialog.config";
@@ -236,6 +241,75 @@ const typeBadgeText = computed(() =>
     ? "表外合同（施工企业与下游签约）"
     : "对上合同（施工企业与我方公司签约）"
 );
+
+const headerEyebrowItems = computed<string[]>(() => {
+  const row = detail.value;
+  if (!row) return [];
+  return [
+    typeBadgeText.value,
+    "新签审批",
+    `${row.project.name}（${row.project.code}）`,
+    row.paperContractNumber && row.paperContractNumber !== row.applicationCode
+      ? `审批单号 ${row.applicationCode}`
+      : ""
+  ].filter(Boolean);
+});
+
+const headerPartyFacts = computed<JgDetailHeaderPartyFact[]>(() => {
+  const row = detail.value;
+  if (!row) return [];
+  const facts: JgDetailHeaderPartyFact[] = [
+    { label: "所属项目", value: `${row.project.name}（${row.project.code}）` },
+    { label: "甲方（施工企业）", value: row.affiliateNameSnapshot },
+    {
+      label: row.applicationType === "upward" ? "乙方（我方参与公司）" : "乙方（下游合作单位）",
+      value: row.counterpartyName
+    },
+    { label: "经办人", value: row.applicantName }
+  ];
+  if (selectedDuty.value?.name) {
+    facts.push({ label: "当前待办岗位", value: selectedDuty.value.name });
+  }
+  return facts;
+});
+
+const headerKpiItems = computed<JgDetailHeaderKpiItem[]>(() => {
+  const row = detail.value;
+  if (!row) return [];
+  const items: JgDetailHeaderKpiItem[] = [
+    row.amountNature === "uncapped" || !row.amountCents
+      ? { label: "合同金额", value: "无固定总价（按实结算）", isHero: true }
+      : { label: "合同金额", cents: row.amountCents, isHero: true },
+    {
+      label: "合同类型",
+      value: EXTERNAL_CONTRACT_TYPE_LABELS[row.contractTypeKey] ?? contractTypeLabel(row.contractTypeKey)
+    },
+    {
+      label: "实际签订日期",
+      value: row.signedAt ? formatBeijingDate(row.signedAt) : "待双签归档登记"
+    }
+  ];
+  return items;
+});
+
+const headerCurrentNode = computed(() => {
+  const row = detail.value;
+  if (!row) return "";
+  if (selectedDuty.value?.name) return selectedDuty.value.name;
+  return statusLabel.value;
+});
+
+const headerNextStep = computed(() => {
+  const row = detail.value;
+  if (!row) return "";
+  if (row.status === "draft" || row.status === "returned_for_revision") return "核对合同内容与草稿附件后提交审批";
+  if (row.status === "in_approval") return "等待当前审批岗位办理";
+  if (row.status === "approved_pending_seal") return "等待综合部主管确认线下用章完成";
+  if (row.status === "seal_approved_pending_archive") return "上传双方签章原件扫描件并提交归档";
+  if (row.status === "pending_archive_confirm") return "等待合同部主管确认归档生效";
+  if (row.status === "effective") return "合同已正式生效入账，附件与审批单可随时查阅";
+  return "流程已结束，历史记录保留留痕";
+});
 
 const currentStepIndex = computed(() => {
   const s = detail.value?.status;
@@ -749,83 +823,81 @@ onMounted(() => {
 </script>
 
 <template>
-  <section class="ext-detail-page">
+  <section class="ext-detail-page jg-responsive-detail">
     <t-alert v-if="errorText" theme="error" :message="errorText" />
 
+    <JgDetailHeader
+      v-if="detail"
+      collapsible
+      :business-code="detail.paperContractNumber || detail.applicationCode"
+      :title="detail.contractName"
+      :status="statusLabel"
+      :status-tone="statusTheme"
+      :eyebrow-items="headerEyebrowItems"
+      :subtitle="detail.summary"
+      :party-facts="headerPartyFacts"
+      :kpi-items="headerKpiItems"
+      :owner="detail.applicantName"
+      :current-node="headerCurrentNode"
+      :next-step="headerNextStep"
+      back-to="/合同工作台"
+      back-label="返回合同工作台"
+    >
+      <template #actions>
+        <t-button
+          v-if="detail.availableActions.includes('edit')"
+          variant="outline"
+          @click="router.push(`/合同工作台/表外对上新建?editId=${encodeURIComponent(detail.id)}`)"
+        >
+          编辑草稿
+        </t-button>
+        <t-button
+          v-if="detail.availableActions.includes('submit')"
+          theme="primary"
+          :loading="busy"
+          @click="handleSubmit"
+        >
+          提交审批
+        </t-button>
+        <t-button
+          v-if="detail.availableActions.includes('withdraw')"
+          variant="outline"
+          :loading="busy"
+          data-testid="ext-detail-withdraw-btn"
+          @click="openWithdrawDialog"
+        >
+          撤回修改
+        </t-button>
+        <t-button
+          v-if="detail.availableActions.includes('abandon')"
+          theme="danger"
+          variant="outline"
+          :loading="busy"
+          @click="openAbandonDialog"
+        >
+          放弃申请
+        </t-button>
+        <ApprovalDocumentDownload
+          business-type="external_contract_application"
+          :business-id="detail.id"
+          :approval-instance-id="detail.approvalInstance?.id"
+          :refresh-key="`${detail.id}:${detail.status}:${detail.approvalInstance?.id ?? ''}:${detail.approvalInstance?.actionLogs?.length ?? 0}`"
+          @availability-change="headerApprovalDocAvailable = $event.available"
+        />
+        <t-button
+          v-if="!headerApprovalDocAvailable && canDownloadFallbackApprovalPdf"
+          variant="outline"
+          :loading="downloadingApprovalPdf"
+          :disabled="busy"
+          @click="handleDownloadApprovalPdf"
+        >
+          下载审批单 PDF
+        </t-button>
+        <t-button variant="outline" @click="router.push('/合同工作台')">返回合同工作台</t-button>
+      </template>
+    </JgDetailHeader>
+
     <t-card v-if="detail" :bordered="true">
-      <div class="ext-detail-header">
-        <div>
-          <t-space align="center" break-line>
-            <h2 class="ext-detail-title">{{ detail.contractName }}</h2>
-            <t-tag :theme="detail.applicationType === 'outside' ? 'warning' : 'primary'" variant="light">
-              {{ typeBadgeText }}
-            </t-tag>
-            <t-tag :theme="statusTheme" variant="light-outline">{{ statusLabel }}</t-tag>
-            <t-tag theme="default" variant="outline">新签审批</t-tag>
-          </t-space>
-          <p class="ext-detail-meta">
-            审批单号：{{ detail.applicationCode }}
-            <span v-if="detail.paperContractNumber"> · 纸面合同号：{{ detail.paperContractNumber }}</span>
-            · 项目：{{ detail.project.name }}（{{ detail.project.code }}）
-            · 经办人：{{ detail.applicantName }}
-          </p>
-        </div>
-
-        <t-space break-line>
-          <t-button
-            v-if="detail.availableActions.includes('edit')"
-            variant="outline"
-            @click="router.push(`/合同工作台/表外对上新建?editId=${encodeURIComponent(detail.id)}`)"
-          >
-            编辑草稿
-          </t-button>
-          <t-button
-            v-if="detail.availableActions.includes('submit')"
-            theme="primary"
-            :loading="busy"
-            @click="handleSubmit"
-          >
-            提交审批
-          </t-button>
-          <t-button
-            v-if="detail.availableActions.includes('withdraw')"
-            theme="warning"
-            variant="outline"
-            :loading="busy"
-            data-testid="ext-detail-withdraw-btn"
-            @click="openWithdrawDialog"
-          >
-            撤回修改
-          </t-button>
-          <t-button
-            v-if="detail.availableActions.includes('abandon')"
-            theme="danger"
-            variant="outline"
-            :loading="busy"
-            @click="openAbandonDialog"
-          >
-            放弃申请
-          </t-button>
-          <ApprovalDocumentDownload
-            business-type="external_contract_application"
-            :business-id="detail.id"
-            :approval-instance-id="detail.approvalInstance?.id"
-            :refresh-key="`${detail.id}:${detail.status}:${detail.approvalInstance?.id ?? ''}:${detail.approvalInstance?.actionLogs?.length ?? 0}`"
-            @availability-change="headerApprovalDocAvailable = $event.available"
-          />
-          <t-button
-            v-if="!headerApprovalDocAvailable && canDownloadFallbackApprovalPdf"
-            variant="outline"
-            :loading="downloadingApprovalPdf"
-            :disabled="busy"
-            @click="handleDownloadApprovalPdf"
-          >
-            下载审批单 PDF
-          </t-button>
-          <t-button variant="outline" @click="router.push('/合同工作台')">返回合同工作台</t-button>
-        </t-space>
-      </div>
-
       <t-steps :current="currentStepIndex" readonly class="ext-steps">
         <t-step-item title="起草与上传文档" />
         <t-step-item title="我方审批链审批" />
@@ -982,8 +1054,8 @@ onMounted(() => {
             </t-form-item>
             <t-form-item v-else-if="pendingDuties.length === 1" label="当前审批岗位">
               <t-space align="center" size="small" break-line>
-                <t-tag theme="primary" variant="light">{{ pendingDuties[0].name }}</t-tag>
-                <t-tag v-if="detail.reviewContext.isParallel" theme="default" variant="outline">多人审批</t-tag>
+                <JgStatusTag :label="pendingDuties[0].name" tone="primary" size="small" />
+                <JgStatusTag v-if="detail.reviewContext.isParallel" label="多人审批" tone="default" size="small" />
               </t-space>
             </t-form-item>
 
@@ -1199,41 +1271,20 @@ onMounted(() => {
   flex-direction: column;
   gap: var(--jg-space-md);
 }
-.ext-detail-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  flex-wrap: wrap;
-  gap: var(--jg-space-md);
-}
-.ext-detail-header > div {
-  min-width: 0;
-}
-.ext-detail-title {
-  margin: 0;
-  font-size: 20px;
-  overflow-wrap: anywhere;
-}
-.ext-detail-meta {
-  margin: var(--jg-space-xs) 0 0;
-  color: var(--jg-color-text-secondary);
-  font-size: 13px;
-  overflow-wrap: anywhere;
-}
 .ext-withdraw-dialog-body {
   display: flex;
   flex-direction: column;
   gap: var(--jg-space-md);
 }
 .ext-steps {
-  margin-top: var(--jg-space-lg);
+  margin-top: var(--jg-space-xs);
 }
 .ext-section {
   margin-top: var(--jg-space-lg);
 }
 .ext-block-title {
   margin: 0 0 var(--jg-space-sm);
-  font-size: 15px;
+  font-size: var(--jg-font-size-section-title);
 }
 .ext-file-list {
   display: flex;
@@ -1248,7 +1299,7 @@ onMounted(() => {
   gap: var(--jg-space-sm);
   padding: var(--jg-space-xs) var(--jg-space-sm);
   background: var(--jg-color-bg-panel);
-  border-radius: 4px;
+  border-radius: var(--jg-radius-control);
 }
 .ext-file-row > span {
   flex: 1 1 160px;
@@ -1259,18 +1310,6 @@ onMounted(() => {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
   gap: var(--jg-space-md);
-}
-.ext-upload-trigger {
-  display: inline-flex;
-  align-items: center;
-  padding: var(--jg-space-xs) var(--jg-space-md);
-  border: 1px dashed var(--td-brand-color);
-  border-radius: 4px;
-  color: var(--td-brand-color);
-  cursor: pointer;
-}
-.ext-file-input {
-  display: none;
 }
 .ext-hint {
   margin: 0 0 var(--jg-space-sm);

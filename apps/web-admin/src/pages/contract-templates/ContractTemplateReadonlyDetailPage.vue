@@ -1,16 +1,21 @@
 <template>
   <section class="template-reading-page jg-responsive-ledger">
-    <JgPageHeader
+    <JgDetailHeader
+      :business-code="detail?.template.code ?? String(route.params.templateId ?? '合同模板')"
       :title="detail?.template.name ?? '合同模板版本'"
-      :description="detail ? `${detail.template.code} · ${contractTypeLabel(detail.template.contractTypeKey)}` : '查看已发布模板版本。'"
+      status="只读查阅"
+      status-tone="default"
+      :eyebrow-items="headerEyebrowItems"
+      :subtitle="detail ? `${detail.template.code} · ${contractTypeLabel(detail.template.contractTypeKey)}已发布模板版本结构与变更说明` : '查看已发布模板版本。'"
+      :party-facts="headerPartyFacts"
+      :kpi-items="headerKpiItems"
+      owner="合同部主管"
+      current-node="已发布版本只读查阅"
+      next-step="核对字段、清单、条款与附件配置"
+      back-to="/合同模板库"
+      back-label="返回模板库"
     >
       <template #actions>
-        <t-tag
-          size="small"
-          variant="light"
-        >
-          只读查阅
-        </t-tag>
         <t-button
           variant="outline"
           size="small"
@@ -19,7 +24,7 @@
           返回模板库
         </t-button>
       </template>
-    </JgPageHeader>
+    </JgDetailHeader>
 
     <t-alert
       v-if="message"
@@ -48,12 +53,11 @@
               V{{ row.versionNo }}
             </template>
             <template #status>
-              <t-tag
-                theme="success"
-                variant="light"
-              >
-                已发布
-              </t-tag>
+              <JgStatusTag
+                label="已发布"
+                tone="success"
+                size="small"
+              />
             </template>
             <template #schema="{ row }">
               字段 {{ row.schema.fields.length }} · 清单 {{ row.schema.bills.length }} · 条款 {{ row.schema.clauses.length }} · 附件 {{ row.schema.attachments.length }}
@@ -75,12 +79,11 @@
           bordered
         >
           <template #actions>
-            <t-tag
-              theme="success"
-              variant="light"
-            >
-              已发布
-            </t-tag>
+            <JgStatusTag
+              label="已发布"
+              tone="success"
+              size="small"
+            />
           </template>
           <dl>
             <dt>字段</dt>
@@ -105,7 +108,11 @@
 <script setup lang="ts">
 import { formatUnknownApiError } from "../../api/error-message";
 import TemplateReadingResults from "./TemplateReadingResults.vue";
-import JgPageHeader from "../../components/JgPageHeader.vue";
+import JgDetailHeader, {
+  type JgDetailHeaderKpiItem,
+  type JgDetailHeaderPartyFact
+} from "../../components/JgDetailHeader.vue";
+import JgStatusTag from "../../components/JgStatusTag.vue";
 import JgLedgerTable from "../../components/JgLedgerTable.vue";
 import { JgLedgerSummaryCell } from "../../components/jg-ledger-table.config";
 import { useAuthStore } from "../../auth/auth.store";
@@ -138,6 +145,31 @@ const message = ref("");
 const publishedVersions = computed(() =>
   (detail.value?.versions ?? []).filter((version) => version.status === "published")
 );
+const headerEyebrowItems = computed<string[]>(() => {
+  if (!detail.value) return ["合同模板库"];
+  return ["合同模板库", contractTypeLabel(detail.value.template.contractTypeKey)];
+});
+const headerPartyFacts = computed<JgDetailHeaderPartyFact[]>(() => {
+  if (!detail.value) return [];
+  return [
+    { label: "合同类型", value: contractTypeLabel(detail.value.template.contractTypeKey) },
+    { label: "适用范围", value: "全公司标准合同起草模板" },
+    { label: "管理责任岗位", value: "合同部主管" },
+    { label: "查阅方式", value: "只读查阅" }
+  ];
+});
+const headerKpiItems = computed<JgDetailHeaderKpiItem[]>(() => {
+  const versions = publishedVersions.value;
+  const latest = versions.reduce<ContractTemplateVersionReadModel | null>(
+    (acc, item) => (!acc || item.versionNo > acc.versionNo ? item : acc),
+    null
+  );
+  return [
+    { label: "已发布版本数", value: `${versions.length} 个`, isHero: true },
+    ...(latest ? [{ label: "最新版本", value: `V${latest.versionNo}` }] : []),
+    ...(latest?.publishedAt ? [{ label: "最新发布时间", value: formatDateTime(latest.publishedAt) }] : [])
+  ];
+});
 const tablePrefs = useTablePreferences<ContractTemplateVersionReadModel>({
   pageId: "contract-template-readonly-detail",
   schemaVersion: 2,

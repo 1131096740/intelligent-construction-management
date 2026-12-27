@@ -32,7 +32,12 @@ import DurableFilePicker from "../../components/DurableFilePicker.vue";
 import JgActionButton from "../../components/JgActionButton.vue";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
+import JgDetailHeader, {
+  type JgDetailHeaderKpiItem,
+  type JgDetailHeaderPartyFact
+} from "../../components/JgDetailHeader.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
+import JgStatusTag from "../../components/JgStatusTag.vue";
 import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
 import { formatCentsDisplay } from "../../lib/money";
 import {
@@ -147,6 +152,58 @@ const showDisbursementPanel = computed(
 const approvalRefreshKey = computed(() =>
   detail.value ? `${detail.value.id}:${detail.value.status}:${detail.value.revision}` : ""
 );
+
+const headerEyebrowItems = computed<string[]>(() => {
+  const row = detail.value;
+  if (!row) return [];
+  return [
+    "审批型对外出借",
+    row.preferredFundingChannel ? `预计渠道：${fundingChannelLabel(row.preferredFundingChannel)}` : "",
+    row.overdue?.isOverdue ? `已逾期 ${row.overdue.overdueDays} 天` : ""
+  ].filter(Boolean);
+});
+
+const headerPartyFacts = computed<JgDetailHeaderPartyFact[]>(() => {
+  const row = detail.value;
+  if (!row) return [];
+  return [
+    { label: "关联项目", value: row.projectNameSnapshot || "公司层面出借（未挂项目）" },
+    { label: "借款人", value: `${row.borrowerNameSnapshot}（${borrowerKindLabel(row.borrowerKind)}）` },
+    { label: "发起人", value: row.createdBy?.name || "—" },
+    { label: "约定归还日期", value: row.expectedRepayOn || "未约定" }
+  ];
+});
+
+const headerKpiItems = computed<JgDetailHeaderKpiItem[]>(() => {
+  const row = detail.value;
+  if (!row) return [];
+  return [
+    { label: "申请 / 批准金额", value: row.amountYuan, isHero: true, tone: "outflow" },
+    { label: "累计已放款", value: row.disbursedYuan },
+    { label: "剩余可放款", value: row.remainingToDisburseYuan },
+    ...(row.borrowerRollingSummary
+      ? [{ label: "借款人净待还", value: row.borrowerRollingSummary.netRemainingPrincipalYuan }]
+      : [])
+  ];
+});
+
+const headerCurrentNode = computed(() => {
+  const status = detail.value?.status;
+  if (status === "approval_pending") return "对外出借审批中";
+  if (status === "approved_pending_disbursement" || status === "partially_disbursed") return "待财务放款执行";
+  if (status === "disbursed") return "已全额放款";
+  if (status === "draft") return "草稿待提交";
+  return detail.value?.statusLabel || "办理中";
+});
+
+const headerNextStep = computed(() => {
+  const status = detail.value?.status;
+  if (status === "approval_pending") return "等待当前审批岗位办理并留存签名";
+  if (status === "approved_pending_disbursement" || status === "partially_disbursed") return "由财务人员登记实际放款与回单";
+  if (status === "disbursed") return "已放款计入往来台账，可跟踪收回或坏账核销";
+  if (status === "draft") return "完善内容后重新提交审批或放弃";
+  return "历史记录已保留完整留痕";
+});
 
 function formatTime(iso: string | null | undefined): string {
   return iso ? chinaDateTimeInput(new Date(iso)) : "—";
@@ -676,23 +733,13 @@ onBeforeUnmount(() => {
 
 <template>
   <JgActionPageShell
+    :class="{ 'detail-shell--unified-header': Boolean(!loading && detail) }"
     title="对外出借详情"
     subtitle="查看对外出借多人审批进度、滚动本金摘要、分次实付放款、放款冲销与坏账核销留痕。"
     :business-code="detail?.code"
     back-to="/借款总台账"
     back-label="返回借款总台账"
   >
-    <template
-      v-if="detail"
-      #header-actions
-    >
-      <ApprovalDocumentDownload
-        business-type="outbound_loan"
-        :business-id="detail.id"
-        :approval-instance-id="detail.approvalInstanceId"
-        :refresh-key="approvalRefreshKey"
-      />
-    </template>
     <t-alert
       v-if="loadError"
       theme="error"
@@ -708,65 +755,57 @@ onBeforeUnmount(() => {
       v-if="!loading && detail"
       class="outbound-loan-detail"
     >
+      <JgDetailHeader
+        collapsible
+        :business-code="detail.code"
+        :title="`对外出借 · ${detail.borrowerNameSnapshot}`"
+        :status="detail.statusLabel"
+        :status-tone="outboundStatusTagTheme(detail.status)"
+        :eyebrow-items="headerEyebrowItems"
+        :subtitle="detail.reason"
+        :party-facts="headerPartyFacts"
+        :kpi-items="headerKpiItems"
+        :owner="detail.createdBy?.name || '经办人'"
+        :current-node="headerCurrentNode"
+        :next-step="headerNextStep"
+        back-to="/借款总台账"
+        back-label="返回借款总台账"
+      >
+        <template #actions>
+          <ApprovalDocumentDownload
+            business-type="outbound_loan"
+            :business-id="detail.id"
+            :approval-instance-id="detail.approvalInstanceId"
+            :refresh-key="approvalRefreshKey"
+          />
+          <JgBusinessRecordLink
+            :to="{ path: '/借款总台账', query: { tab: 'outbound', counterpartyKey: detail.counterpartyKey } }"
+            appearance="button-outline"
+            size="small"
+            label="查看借款人汇总台账"
+          />
+          <t-button
+            v-if="detail.canResubmitApproval"
+            theme="primary"
+            size="small"
+            @click="router.push(`/借款总台账/对外出借/${encodeURIComponent(detail.id)}/修改`)"
+          >
+            {{ detail.status === "draft" ? "编辑草稿 / 重提审批" : "修改并重新提交" }}
+          </t-button>
+          <t-button
+            v-if="detail.canAbandonDraft"
+            theme="danger"
+            variant="outline"
+            size="small"
+            :disabled="actionBusy"
+            @click="abandonReason = ''; actionError = ''; abandonDialogVisible = true"
+          >
+            放弃申请
+          </t-button>
+        </template>
+      </JgDetailHeader>
+
       <t-card :bordered="true">
-        <div class="outbound-loan-detail__head">
-          <div class="outbound-loan-detail__tags">
-            <t-tag
-              :theme="outboundStatusTagTheme(detail.status)"
-              variant="light"
-            >
-              {{ detail.statusLabel }}
-            </t-tag>
-            <t-tag
-              theme="primary"
-              variant="outline"
-            >
-              审批型对外出借
-            </t-tag>
-            <t-tag
-              v-if="detail.preferredFundingChannel"
-              theme="default"
-              variant="light"
-            >
-              预计渠道：{{ fundingChannelLabel(detail.preferredFundingChannel) }}
-            </t-tag>
-            <t-tag
-              v-if="detail.overdue?.isOverdue"
-              theme="danger"
-              variant="light"
-            >
-              已逾期 {{ detail.overdue.overdueDays }} 天
-            </t-tag>
-          </div>
-
-          <div class="outbound-loan-detail__actions">
-            <JgBusinessRecordLink
-              :to="{ path: '/借款总台账', query: { tab: 'outbound', counterpartyKey: detail.counterpartyKey } }"
-              appearance="button-outline"
-              size="small"
-              label="查看借款人汇总台账"
-            />
-            <t-button
-              v-if="detail.canResubmitApproval"
-              theme="primary"
-              size="small"
-              @click="router.push(`/借款总台账/对外出借/${encodeURIComponent(detail.id)}/修改`)"
-            >
-              {{ detail.status === "draft" ? "编辑草稿 / 重提审批" : "修改并重新提交" }}
-            </t-button>
-            <t-button
-              v-if="detail.canAbandonDraft"
-              theme="danger"
-              variant="outline"
-              size="small"
-              :disabled="actionBusy"
-              @click="abandonReason = ''; actionError = ''; abandonDialogVisible = true"
-            >
-              放弃申请
-            </t-button>
-          </div>
-        </div>
-
         <dl class="outbound-loan-detail__kv">
           <div>
             <dt>借款人</dt>
@@ -911,27 +950,21 @@ onBeforeUnmount(() => {
             <div class="outbound-loan-detail__disb-head">
               <div class="outbound-loan-detail__tags">
                 <strong class="jg-mono-code">{{ disb.code }}</strong>
-                <t-tag
-                  :theme="disb.status === 'confirmed' ? 'success' : 'danger'"
-                  variant="light"
+                <JgStatusTag
+                  :label="disb.status === 'confirmed' ? '已放款生效' : '已冲销'"
+                  :tone="disb.status === 'confirmed' ? 'success' : 'danger'"
                   size="small"
-                >
-                  {{ disb.status === "confirmed" ? "已放款生效" : "已冲销" }}
-                </t-tag>
-                <t-tag
-                  theme="default"
-                  variant="outline"
+                />
+                <JgStatusTag
+                  :label="disb.openingTreatmentLabel"
+                  tone="default"
                   size="small"
-                >
-                  {{ disb.openingTreatmentLabel }}
-                </t-tag>
-                <t-tag
-                  theme="default"
-                  variant="light"
+                />
+                <JgStatusTag
+                  :label="`${disb.accountNameSnapshot}（${disb.fundingChannelLabel}）`"
+                  tone="default"
                   size="small"
-                >
-                  {{ disb.accountNameSnapshot }}（{{ disb.fundingChannelLabel }}）
-                </t-tag>
+                />
               </div>
 
               <div class="outbound-loan-detail__actions">
@@ -950,7 +983,6 @@ onBeforeUnmount(() => {
                       disb.status === 'confirmed' &&
                       isPositiveYuan(originByDisbursementId(disb.id)?.availableForWriteOffYuan)
                   "
-                  theme="warning"
                   variant="outline"
                   size="small"
                   @click="openWriteOffModalForDisbursement(disb)"
@@ -1060,13 +1092,11 @@ onBeforeUnmount(() => {
           >
             <div class="outbound-loan-detail__tags">
               <strong class="jg-mono-code">{{ wo.code }}</strong>
-              <t-tag
-                :theme="writeOffStatusTheme(wo.status)"
-                variant="light"
+              <JgStatusTag
+                :label="wo.statusLabel"
+                :tone="writeOffStatusTheme(wo.status)"
                 size="small"
-              >
-                {{ wo.statusLabel }}
-              </t-tag>
+              />
               <span class="jg-amount">{{ formatLoanLedgerYuan(wo.amountYuan) }}</span>
               <span class="outbound-loan-detail__hint">损失归属：{{ lossAttributionLabel(wo.lossAttributionScope) }}</span>
             </div>
@@ -1226,13 +1256,16 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.detail-shell--unified-header :deep(.jg-action-page__header) {
+  display: none;
+}
+
 .outbound-loan-detail {
   display: flex;
   flex-direction: column;
   gap: var(--jg-space-lg);
 }
 
-.outbound-loan-detail__head,
 .outbound-loan-detail__disb-head {
   display: flex;
   flex-wrap: wrap;
@@ -1274,7 +1307,8 @@ onBeforeUnmount(() => {
 }
 
 .outbound-loan-detail__disb-list,
-.outbound-loan-detail__wo-list {
+.outbound-loan-detail__wo-list,
+.outbound-loan-detail__dialog {
   display: flex;
   flex-direction: column;
   gap: var(--jg-space-md);
@@ -1318,18 +1352,7 @@ onBeforeUnmount(() => {
   font-size: var(--jg-font-size-body);
 }
 
-.outbound-loan-detail__wo-reason {
-  margin: 0;
-  font-size: var(--jg-font-size-body);
-  color: var(--jg-color-text-secondary);
-}
-
-.outbound-loan-detail__dialog {
-  display: flex;
-  flex-direction: column;
-  gap: var(--jg-space-md);
-}
-
+.outbound-loan-detail__wo-reason,
 .outbound-loan-detail__dialog p {
   margin: 0;
   font-size: var(--jg-font-size-body);
@@ -1344,7 +1367,6 @@ onBeforeUnmount(() => {
   }
 
   .outbound-loan-detail :deep(.t-card__title) {
-    word-break: break-word;
     overflow-wrap: anywhere;
   }
 

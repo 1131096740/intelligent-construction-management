@@ -30,8 +30,13 @@ import BusinessStatusSummary from "../../components/BusinessStatusSummary.vue";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
+import JgDetailHeader, {
+  type JgDetailHeaderKpiItem,
+  type JgDetailHeaderPartyFact
+} from "../../components/JgDetailHeader.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
+import JgStatusTag from "../../components/JgStatusTag.vue";
 import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
 import {
   borrowerKindLabel,
@@ -133,6 +138,61 @@ const withdrawFacts = computed<ApprovalWithdrawFact[]>(() => {
     { label: "本次互抵金额", value: formatLoanLedgerYuan(detail.value.amountYuan), emphasis: true },
     { label: "互抵日期", value: detail.value.offsetOn }
   ];
+});
+
+const headerEyebrowItems = computed<string[]>(() => {
+  const row = detail.value;
+  if (!row) return [];
+  return [
+    "不动资金账户余额",
+    borrowerKindLabel(row.counterpartyKind),
+    !hasAnyActionControl.value ? "只读查看" : ""
+  ].filter(Boolean);
+});
+
+const headerPartyFacts = computed<JgDetailHeaderPartyFact[]>(() => {
+  const row = detail.value;
+  if (!row) return [];
+  return [
+    { label: "往来对象", value: `${row.counterpartyName}（${borrowerKindLabel(row.counterpartyKind)}）` },
+    { label: "资金账户影响", value: "不动资金账户余额（借出/借入双边对抵）" },
+    { label: "制单人", value: row.createdBy?.name || "—" }
+  ];
+});
+
+const headerKpiItems = computed<JgDetailHeaderKpiItem[]>(() => {
+  const row = detail.value;
+  if (!row) return [];
+  return [
+    { label: "本次双向互抵金额", value: row.amountYuan, isHero: true },
+    { label: "互抵日期", value: row.offsetOn },
+    ...(row.outboundRollingSummary
+      ? [{ label: "借出侧净待还", value: row.outboundRollingSummary.netRemainingPrincipalYuan }]
+      : []),
+    ...(row.inboundRollingSummary
+      ? [{ label: "借入侧净待还", value: row.inboundRollingSummary.netRemainingPrincipalYuan }]
+      : [])
+  ];
+});
+
+const headerCurrentNode = computed(() => {
+  const status = detail.value?.status;
+  if (status === "pending_review") return "财务主管复核";
+  if (status === "draft") return "草稿待提交";
+  if (status === "returned") return "已退回待修改";
+  if (status === "confirmed") return "已复核生效";
+  if (status === "reversed") return "已冲销作废";
+  if (status === "cancelled") return "已放弃";
+  return detail.value?.statusLabel || "办理中";
+});
+
+const headerNextStep = computed(() => {
+  const status = detail.value?.status;
+  if (status === "pending_review") return "等待财务主管密码确认复核生效";
+  if (status === "draft") return "核对互抵对象与金额后重新提交或放弃";
+  if (status === "returned") return "按退回原因修改后重新提交";
+  if (status === "confirmed") return "已同步冲抵借出与借入双边台账";
+  return "历史记录已保留完整留痕";
 });
 
 function formatTime(iso: string | null | undefined): string {
@@ -473,6 +533,7 @@ onMounted(load);
 
 <template>
   <JgActionPageShell
+    :class="{ 'detail-shell--unified-header': Boolean(!loading && detail) }"
     title="同人双向显式互抵详情"
     subtitle="核对双向互抵金额、日期、双方确认依据与附件、双边台账当前余额及 5 态审计留痕。"
     :business-code="detail?.code"
@@ -497,101 +558,86 @@ onMounted(load);
       v-if="!loading && detail"
       class="bilateral-detail"
     >
+      <JgDetailHeader
+        collapsible
+        :business-code="detail.code"
+        :title="`同人双向显式互抵 · ${detail.counterpartyName}`"
+        :status="detail.statusLabel"
+        :status-tone="statusTone"
+        :eyebrow-items="headerEyebrowItems"
+        :subtitle="detail.basisText"
+        :party-facts="headerPartyFacts"
+        :kpi-items="headerKpiItems"
+        :owner="detail.createdBy?.name || '经办人'"
+        :current-node="headerCurrentNode"
+        :next-step="headerNextStep"
+        back-to="/借款总台账"
+        back-label="返回借款总台账"
+      >
+        <template #actions>
+          <JgBusinessRecordLink
+            :to="{
+              path: '/借款总台账',
+              query: { tab: 'outbound', counterpartyKey: detail.counterpartyKey }
+            }"
+            appearance="button-outline"
+            size="small"
+            label="查看对外出借台账"
+          />
+          <t-button
+            v-if="detail.canConfirm"
+            theme="primary"
+            :disabled="busy"
+            @click="openConfirmDialog"
+          >
+            复核确认生效
+          </t-button>
+          <t-button
+            v-if="detail.canReturn"
+            variant="outline"
+            :disabled="busy"
+            @click="openReturnDialog"
+          >
+            退回修改
+          </t-button>
+          <t-button
+            v-if="detail.canWithdraw"
+            variant="outline"
+            :disabled="busy"
+            @click="openWithdrawDialog"
+          >
+            撤回至草稿
+          </t-button>
+          <t-button
+            v-if="detail.canResubmit"
+            theme="primary"
+            :disabled="busy"
+            @click="router.push(`/借款总台账/双向互抵/${encodeURIComponent(detail.id)}/修改`)"
+          >
+            {{ detail.status === "draft" ? "编辑草稿 / 重新提交" : "修改并重新提交" }}
+          </t-button>
+          <t-button
+            v-if="detail.canCancel"
+            theme="danger"
+            variant="outline"
+            :disabled="busy"
+            @click="openCancelDialog"
+          >
+            {{ detail.status === "draft" ? "放弃草稿" : "放弃退回单" }}
+          </t-button>
+          <t-button
+            v-if="detail.canReverse"
+            theme="danger"
+            variant="outline"
+            :disabled="busy"
+            @click="openReverseDialog"
+          >
+            冲销作废
+          </t-button>
+        </template>
+      </JgDetailHeader>
+
       <t-card :bordered="true">
-        <div class="bilateral-detail__head">
-          <div class="bilateral-detail__tags">
-            <t-tag
-              :theme="statusTone"
-              variant="light"
-            >
-              {{ detail.statusLabel }}
-            </t-tag>
-            <t-tag
-              theme="default"
-              variant="outline"
-            >
-              不动资金账户余额
-            </t-tag>
-            <t-tag
-              theme="default"
-              variant="light"
-            >
-              {{ borrowerKindLabel(detail.counterpartyKind) }}
-            </t-tag>
-          </div>
-
-          <div class="bilateral-detail__actions">
-            <JgBusinessRecordLink
-              :to="{
-                path: '/借款总台账',
-                query: { tab: 'outbound', counterpartyKey: detail.counterpartyKey }
-              }"
-              appearance="button-outline"
-              size="small"
-              label="查看对外出借台账"
-            />
-            <t-button
-              v-if="detail.canConfirm"
-              theme="primary"
-              :disabled="busy"
-              @click="openConfirmDialog"
-            >
-              复核确认生效
-            </t-button>
-            <t-button
-              v-if="detail.canReturn"
-              theme="warning"
-              variant="outline"
-              :disabled="busy"
-              @click="openReturnDialog"
-            >
-              退回修改
-            </t-button>
-            <t-button
-              v-if="detail.canWithdraw"
-              theme="warning"
-              variant="outline"
-              :disabled="busy"
-              @click="openWithdrawDialog"
-            >
-              撤回至草稿
-            </t-button>
-            <t-button
-              v-if="detail.canResubmit"
-              theme="primary"
-              :disabled="busy"
-              @click="router.push(`/借款总台账/双向互抵/${encodeURIComponent(detail.id)}/修改`)"
-            >
-              {{ detail.status === "draft" ? "编辑草稿 / 重新提交" : "修改并重新提交" }}
-            </t-button>
-            <t-button
-              v-if="detail.canCancel"
-              theme="danger"
-              variant="outline"
-              :disabled="busy"
-              @click="openCancelDialog"
-            >
-              {{ detail.status === "draft" ? "放弃草稿" : "放弃退回单" }}
-            </t-button>
-            <t-button
-              v-if="detail.canReverse"
-              theme="danger"
-              variant="outline"
-              :disabled="busy"
-              @click="openReverseDialog"
-            >
-              冲销作废
-            </t-button>
-            <t-tag
-              v-if="!hasAnyActionControl"
-              theme="default"
-              variant="light"
-            >
-              只读查看
-            </t-tag>
-          </div>
-        </div>
-
         <t-alert
           v-if="detail.status === 'draft'"
           theme="info"
@@ -691,13 +737,11 @@ onMounted(load);
             class="bilateral-detail__timeline-item"
           >
             <div class="bilateral-detail__timeline-head">
-              <t-tag
-                :theme="step.tone"
-                variant="light"
+              <JgStatusTag
+                :label="step.label"
+                :tone="step.tone"
                 size="small"
-              >
-                {{ step.label }}
-              </t-tag>
+              />
               <strong>{{ step.actorName }}</strong>
               <span class="jg-mono-code bilateral-detail__hint">{{ formatTime(step.timestamp) }}</span>
             </div>
@@ -865,27 +909,14 @@ onMounted(load);
 </template>
 
 <style scoped>
+.detail-shell--unified-header :deep(.jg-action-page__header) {
+  display: none;
+}
+
 .bilateral-detail {
   display: flex;
   flex-direction: column;
   gap: var(--jg-space-lg);
-}
-
-.bilateral-detail__head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--jg-space-md);
-  margin-bottom: var(--jg-space-md);
-}
-
-.bilateral-detail__tags,
-.bilateral-detail__actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--jg-space-sm);
 }
 
 .bilateral-detail__kv {
@@ -905,7 +936,7 @@ onMounted(load);
   margin: 0;
   font-size: var(--jg-font-size-body);
   color: var(--jg-color-text-primary);
-  word-break: break-word;
+  overflow-wrap: break-word;
 }
 
 .bilateral-detail__hint {
@@ -944,7 +975,7 @@ onMounted(load);
   margin: 0;
   font-size: var(--jg-font-size-body);
   color: var(--jg-color-text-secondary);
-  word-break: break-word;
+  overflow-wrap: break-word;
 }
 
 .bilateral-detail__dialog-body {

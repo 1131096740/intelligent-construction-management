@@ -29,8 +29,13 @@ import ApprovalWithdrawDialog, {
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
 import FundSourceAutoPoolFieldset from "../../components/FundSourceAutoPoolFieldset.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
+import JgDetailHeader, {
+  type JgDetailHeaderKpiItem,
+  type JgDetailHeaderPartyFact
+} from "../../components/JgDetailHeader.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
+import JgStatusTag from "../../components/JgStatusTag.vue";
 import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
 import { centsTextToInputYuanText, yuanTextToCentsText } from "../../lib/money";
 import { formatLedgerMoney } from "./fund-account-ledger.helpers";
@@ -108,6 +113,59 @@ const statusTone = computed(() => {
   if (s === "pending_review") return "warning" as const;
   if (s === "returned" || s === "reversed") return "danger" as const;
   return "default" as const;
+});
+
+const headerEyebrowItems = computed<string[]>(() => {
+  const current = detail.value;
+  if (!current) return [];
+  return [
+    "线下补录",
+    current.openingTreatment === "post_opening_deduct" ? "核对后实付（扣减余额）" : "已含期初（不重扣）",
+    current.expenseCategory || ""
+  ].filter(Boolean);
+});
+
+const headerPartyFacts = computed<JgDetailHeaderPartyFact[]>(() => {
+  const current = detail.value;
+  if (!current) return [];
+  return [
+    { label: "归属项目", value: current.projectName },
+    { label: "实际付款账户", value: current.accountName },
+    { label: "收款方 / 借款人", value: current.payeeName },
+    { label: "补录制单人", value: current.createdByName }
+  ];
+});
+
+const headerKpiItems = computed<JgDetailHeaderKpiItem[]>(() => {
+  const current = detail.value;
+  if (!current) return [];
+  return [
+    { label: "实际付款金额", value: current.paidAmountYuan, isHero: true, tone: "outflow" },
+    { label: "实际付款日期", value: current.paidOn },
+    ...(current.businessType === "employee_loan"
+      ? [{ label: "挂账暂支余额", value: current.remainingLoanAmountYuan }]
+      : [])
+  ];
+});
+
+const headerCurrentNode = computed(() => {
+  const status = detail.value?.status;
+  if (status === "pending_review") return "财务主管复核";
+  if (status === "draft") return "草稿待提交";
+  if (status === "returned") return "已退回待修改";
+  if (status === "confirmed") return "已复核生效";
+  if (status === "reversed") return "已冲销作废";
+  if (status === "cancelled") return "已放弃";
+  return statusLabelDisplay.value || "办理中";
+});
+
+const headerNextStep = computed(() => {
+  const status = detail.value?.status;
+  if (status === "pending_review") return "等待财务主管复核确认生效";
+  if (status === "draft") return "核对补录内容与凭据后重新提交或放弃";
+  if (status === "returned") return "按退回原因修改后重新提交";
+  if (status === "confirmed") return "已生效入账并计入对应资金与项目台账";
+  return "历史记录已保留审计留痕";
 });
 
 const eligibleConfirmSources = computed(() => {
@@ -548,6 +606,7 @@ onMounted(load);
 
 <template>
   <JgActionPageShell
+    :class="{ 'detail-shell--unified-header': Boolean(!loading && detail) }"
     :title="detail ? `${detail.businessTypeLabel} · 线下补录详情` : '线下已付补录详情'"
     :business-code="detail?.code ?? ''"
     :status-label="statusLabelDisplay"
@@ -556,94 +615,6 @@ onMounted(load);
     :busy="busy"
     @back="router.push('/费用与报销工作台')"
   >
-    <template #header-extra>
-      <div
-        v-if="detail"
-        class="backfill-detail__header-actions"
-      >
-        <JgBusinessRecordLink
-          :new-tab="true"
-          :to="{ path: '/资金账户', query: { tab: 'history', account: detail.scopeKey } }"
-          appearance="button-outline"
-          size="small"
-          label="查看资金明细账"
-        />
-        <t-button
-          v-if="detail.canWithdraw"
-          variant="outline"
-          theme="warning"
-          size="small"
-          data-testid="offline-backfill-withdraw-btn"
-          @click="openWithdrawDialog"
-        >
-          撤回
-        </t-button>
-        <t-button
-          v-if="detail.status === 'draft' && detail.canEditDraft"
-          theme="primary"
-          size="small"
-          data-testid="offline-backfill-edit-draft-btn"
-          @click="router.push(`/线下已付补录/${encodeURIComponent(detail.id)}/修改`)"
-        >
-          编辑草稿
-        </t-button>
-        <t-button
-          v-if="detail.status === 'draft' && detail.canResubmit"
-          variant="outline"
-          theme="primary"
-          size="small"
-          data-testid="offline-backfill-resubmit-draft-btn"
-          @click="router.push(`/线下已付补录/${encodeURIComponent(detail.id)}/修改`)"
-        >
-          重新提交
-        </t-button>
-        <t-button
-          v-if="detail.status === 'returned' && detail.canResubmit"
-          theme="primary"
-          size="small"
-          @click="router.push(`/线下已付补录/${encodeURIComponent(detail.id)}/修改`)"
-        >
-          修改并重新提交
-        </t-button>
-        <t-button
-          v-if="detail.canCancel"
-          variant="outline"
-          theme="danger"
-          size="small"
-          data-testid="offline-backfill-cancel-btn"
-          @click="openCancelDialog"
-        >
-          放弃
-        </t-button>
-        <t-button
-          v-if="detail.canReturn"
-          variant="outline"
-          theme="warning"
-          size="small"
-          @click="openReturnDialog"
-        >
-          退回修改
-        </t-button>
-        <t-button
-          v-if="detail.canConfirm"
-          theme="primary"
-          size="small"
-          @click="openConfirmDialog"
-        >
-          复核确认生效
-        </t-button>
-        <t-button
-          v-if="detail.canReverse"
-          variant="outline"
-          theme="danger"
-          size="small"
-          @click="openReverseDialog"
-        >
-          冲销作废
-        </t-button>
-      </div>
-    </template>
-
     <t-alert
       v-if="loadError"
       theme="error"
@@ -660,6 +631,104 @@ onMounted(load);
         v-if="!loading && detail"
         class="backfill-detail"
       >
+      <JgDetailHeader
+        collapsible
+        :business-code="detail.code"
+        :title="`${detail.businessTypeLabel} · 线下补录详情`"
+        :status="statusLabelDisplay"
+        :status-tone="statusTone"
+        :eyebrow-items="headerEyebrowItems"
+        :subtitle="detail.summary || detail.reason"
+        :party-facts="headerPartyFacts"
+        :kpi-items="headerKpiItems"
+        :owner="detail.createdByName"
+        :current-node="headerCurrentNode"
+        :next-step="headerNextStep"
+        back-to="/费用与报销工作台"
+        back-label="返回费用与报销"
+      >
+        <template #actions>
+          <JgBusinessRecordLink
+            :new-tab="true"
+            :to="{ path: '/资金账户', query: { tab: 'history', account: detail.scopeKey } }"
+            appearance="button-outline"
+            size="small"
+            label="查看资金明细账"
+          />
+          <t-button
+            v-if="detail.canWithdraw"
+            variant="outline"
+            size="small"
+            data-testid="offline-backfill-withdraw-btn"
+            @click="openWithdrawDialog"
+          >
+            撤回
+          </t-button>
+          <t-button
+            v-if="detail.status === 'draft' && detail.canEditDraft"
+            theme="primary"
+            size="small"
+            data-testid="offline-backfill-edit-draft-btn"
+            @click="router.push(`/线下已付补录/${encodeURIComponent(detail.id)}/修改`)"
+          >
+            编辑草稿
+          </t-button>
+          <t-button
+            v-if="detail.status === 'draft' && detail.canResubmit"
+            variant="outline"
+            theme="primary"
+            size="small"
+            data-testid="offline-backfill-resubmit-draft-btn"
+            @click="router.push(`/线下已付补录/${encodeURIComponent(detail.id)}/修改`)"
+          >
+            重新提交
+          </t-button>
+          <t-button
+            v-if="detail.status === 'returned' && detail.canResubmit"
+            theme="primary"
+            size="small"
+            @click="router.push(`/线下已付补录/${encodeURIComponent(detail.id)}/修改`)"
+          >
+            修改并重新提交
+          </t-button>
+          <t-button
+            v-if="detail.canCancel"
+            variant="outline"
+            theme="danger"
+            size="small"
+            data-testid="offline-backfill-cancel-btn"
+            @click="openCancelDialog"
+          >
+            放弃
+          </t-button>
+          <t-button
+            v-if="detail.canReturn"
+            variant="outline"
+            size="small"
+            @click="openReturnDialog"
+          >
+            退回修改
+          </t-button>
+          <t-button
+            v-if="detail.canConfirm"
+            theme="primary"
+            size="small"
+            @click="openConfirmDialog"
+          >
+            复核确认生效
+          </t-button>
+          <t-button
+            v-if="detail.canReverse"
+            variant="outline"
+            theme="danger"
+            size="small"
+            @click="openReverseDialog"
+          >
+            冲销作废
+          </t-button>
+        </template>
+      </JgDetailHeader>
+
       <t-alert
         v-if="detail.status === 'draft'"
         theme="info"
@@ -684,13 +753,11 @@ onMounted(load);
       <section class="jg-surface-panel backfill-detail__card">
         <div class="backfill-detail__card-head">
           <h3>单据核心信息</h3>
-          <t-tag
-            theme="warning"
-            variant="light"
+          <JgStatusTag
+            label="线下补录"
+            tone="warning"
             size="small"
-          >
-            线下补录
-          </t-tag>
+          />
         </div>
         <dl class="backfill-detail__kv">
           <div><dt>补录编号</dt><dd class="jg-mono-code">{{ detail.code }}</dd></div>
@@ -724,14 +791,12 @@ onMounted(load);
             <dt>收款方 / 借款人</dt>
             <dd class="backfill-detail__payee">
               <span>{{ detail.payeeName }}</span>
-              <t-tag
+              <JgStatusTag
                 v-if="detail.businessType === 'employee_loan' && !detail.loanBorrowerUserId"
+                label="非系统内人员"
+                tone="warning"
                 size="small"
-                variant="light"
-                theme="warning"
-              >
-                非系统内人员
-              </t-tag>
+              />
               <small
                 v-if="detail.businessType === 'employee_loan' && !detail.loanBorrowerUserId && detail.loanBorrowerPhone"
                 class="backfill-detail__phone"
@@ -1020,15 +1085,13 @@ onMounted(load);
 </template>
 
 <style scoped>
+.detail-shell--unified-header :deep(.jg-action-page__header) {
+  display: none;
+}
+
 .backfill-detail {
   display: grid;
   gap: var(--jg-space-md);
-}
-
-.backfill-detail__header-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--jg-space-xs);
 }
 
 .backfill-detail__card {

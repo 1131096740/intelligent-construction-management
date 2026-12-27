@@ -38,7 +38,12 @@ import JgActionButton from "../../components/JgActionButton.vue";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
+import JgDetailHeader, {
+  type JgDetailHeaderKpiItem,
+  type JgDetailHeaderPartyFact
+} from "../../components/JgDetailHeader.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
+import JgStatusTag from "../../components/JgStatusTag.vue";
 import { parseOptionalBankFeeYuanToCentsString } from "../../lib/bank-fee-input";
 import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
 import { formatCentsDisplay } from "../../lib/money";
@@ -226,6 +231,61 @@ const withdrawFacts = computed<ApprovalWithdrawFact[]>(() => {
     { label: "原出借本金", value: formatLoanLedgerYuan(detail.value.amountYuan), emphasis: true },
     { label: "出款渠道", value: fundingChannelSummary(detail.value) }
   ];
+});
+
+const headerEyebrowItems = computed<string[]>(() => {
+  const row = detail.value;
+  if (!row) return [];
+  return [
+    row.openingTreatmentLabel || "",
+    row.fundingChannelLabel || "",
+    row.overdue?.isOverdue ? `已逾期 ${row.overdue.overdueDays} 天` : "",
+    row.anchorAsOfDate ? `基准核对日 ${row.anchorAsOfDate}` : ""
+  ].filter(Boolean);
+});
+
+const headerPartyFacts = computed<JgDetailHeaderPartyFact[]>(() => {
+  const row = detail.value;
+  if (!row) return [];
+  return [
+    { label: "关联项目", value: row.projectNameSnapshot || "公司层面出借（未挂项目）" },
+    { label: "出款渠道与账户", value: fundingChannelSummary(row) },
+    { label: "借款人", value: `${row.borrowerNameSnapshot}（${borrowerKindLabel(row.borrowerKind)}）` },
+    { label: "制单人", value: row.createdBy?.name || "—" }
+  ];
+});
+
+const headerKpiItems = computed<JgDetailHeaderKpiItem[]>(() => {
+  const row = detail.value;
+  if (!row) return [];
+  return [
+    { label: "原出借本金", value: row.amountYuan, isHero: true, tone: "outflow" },
+    ...(backfillOrigin.value
+      ? [{ label: "本笔剩余待还", value: backfillOrigin.value.remainingPrincipalYuan }]
+      : []),
+    { label: "实际出借日期", value: row.disbursedOn || "—" },
+    { label: "约定归还日期", value: row.expectedRepayOn || "未约定" }
+  ];
+});
+
+const headerCurrentNode = computed(() => {
+  const status = detail.value?.status;
+  if (status === "pending_review") return "财务主管复核";
+  if (status === "draft") return "草稿待提交";
+  if (status === "returned") return "已退回待修改";
+  if (status === "confirmed") return "已复核生效";
+  if (status === "reversed") return "已冲销作废";
+  if (status === "cancelled") return "已放弃";
+  return detail.value?.statusLabel || "办理中";
+});
+
+const headerNextStep = computed(() => {
+  const status = detail.value?.status;
+  if (status === "pending_review") return "等待财务主管复核确认生效";
+  if (status === "draft") return "核对补录内容后重新提交或放弃";
+  if (status === "returned") return "按退回原因修改后重新提交";
+  if (status === "confirmed") return "已纳入借款人滚动往来台账，可跟踪收回或坏账核销";
+  return "历史记录已保留完整留痕";
 });
 
 async function withdrawOutboundLoanBackfillWithCapability(
@@ -711,6 +771,7 @@ onBeforeUnmount(() => {
 
 <template>
   <JgActionPageShell
+    :class="{ 'detail-shell--unified-header': Boolean(!loading && detail) }"
     title="补录已出借详情"
     subtitle="核对历史/线下已出借补录单据、出款渠道余额口径、复核与冲销留痕，以及已确认补录单的坏账核销入口。"
     :business-code="detail?.code"
@@ -732,122 +793,100 @@ onBeforeUnmount(() => {
       v-if="!loading && detail"
       class="outbound-loan-backfill-detail"
     >
+      <JgDetailHeader
+        collapsible
+        :business-code="detail.code"
+        :title="`补录已出借 · ${detail.borrowerNameSnapshot}`"
+        :status="detail.statusLabel"
+        :status-tone="outboundStatusTagTheme(detail.status)"
+        :eyebrow-items="headerEyebrowItems"
+        :subtitle="detail.reason || detail.evidenceReference || ''"
+        :party-facts="headerPartyFacts"
+        :kpi-items="headerKpiItems"
+        :owner="detail.createdBy?.name || '经办人'"
+        :current-node="headerCurrentNode"
+        :next-step="headerNextStep"
+        back-to="/借款总台账"
+        back-label="返回借款总台账"
+      >
+        <template #actions>
+          <JgBusinessRecordLink
+            v-if="detail.scopeKey && detail.fundingChannel !== 'external_channel'"
+            :new-tab="true"
+            :to="{ path: '/资金账户', query: { tab: 'history', account: detail.scopeKey } }"
+            appearance="button-outline"
+            size="small"
+            label="查看资金明细账"
+          />
+          <t-button
+            v-if="detail.canConfirmBackfill"
+            theme="primary"
+            :disabled="busy"
+            @click="openConfirmDialog"
+          >
+            复核确认生效
+          </t-button>
+          <t-button
+            v-if="detail.canReturnBackfill"
+            variant="outline"
+            :disabled="busy"
+            @click="openReturnDialog"
+          >
+            退回修改
+          </t-button>
+          <t-button
+            v-if="detail.canWithdrawBackfill"
+            variant="outline"
+            :disabled="busy"
+            @click="openWithdrawDialog"
+          >
+            撤回至草稿
+          </t-button>
+          <t-button
+            v-if="detail.canResubmitBackfill"
+            theme="primary"
+            :disabled="busy"
+            @click="router.push(`/借款总台账/补录已出借/${encodeURIComponent(detail.id)}/修改`)"
+          >
+            {{ detail.status === "draft" ? "编辑草稿 / 重新提交" : "修改并重新提交" }}
+          </t-button>
+          <t-button
+            v-if="detail.canCancelBackfill"
+            theme="danger"
+            variant="outline"
+            :disabled="busy"
+            @click="openCancelDialog"
+          >
+            {{ detail.status === "draft" ? "放弃草稿" : "放弃退回单" }}
+          </t-button>
+          <t-button
+            v-if="canOpenWriteOffModal"
+            variant="outline"
+            :disabled="busy"
+            @click="openWriteOffModal"
+          >
+            发起坏账核销
+          </t-button>
+          <JgActionButton
+            v-if="detail.status === 'confirmed' && (detail.canReverseBackfill || detail.backfillReversalBlockedReason)"
+            theme="danger"
+            variant="outline"
+            :disabled="busy || !detail.canReverseBackfill"
+            :disabled-reason="
+              busy
+                ? '正在提交操作，请稍候'
+                : !detail.canReverseBackfill
+                  ? (detail.backfillReversalBlockedReason || '当前补录单暂不可冲销作废')
+                  : ''
+            "
+            @click="openReverseDialog"
+          >
+            冲销作废
+          </JgActionButton>
+        </template>
+      </JgDetailHeader>
+
       <t-card :bordered="true">
-        <div class="outbound-loan-backfill-detail__head">
-          <div class="outbound-loan-backfill-detail__tags">
-            <t-tag
-              :theme="outboundStatusTagTheme(detail.status)"
-              variant="light"
-            >
-              {{ detail.statusLabel }}
-            </t-tag>
-            <t-tag
-              v-if="detail.openingTreatmentLabel"
-              :theme="detail.openingTreatment === 'post_opening_deduct' ? 'primary' : 'default'"
-              variant="outline"
-            >
-              {{ detail.openingTreatmentLabel }}
-            </t-tag>
-            <t-tag
-              v-if="detail.fundingChannelLabel"
-              theme="default"
-              variant="light"
-            >
-              {{ detail.fundingChannelLabel }}
-            </t-tag>
-            <t-tag
-              v-if="detail.overdue?.isOverdue"
-              theme="danger"
-              variant="light"
-            >
-              已逾期 {{ detail.overdue.overdueDays }} 天
-            </t-tag>
-            <span
-              v-if="detail.anchorAsOfDate"
-              class="jg-mono-code"
-            >基准核对日 {{ detail.anchorAsOfDate }}</span>
-          </div>
-
-          <div class="outbound-loan-backfill-detail__actions">
-            <JgBusinessRecordLink
-              v-if="detail.scopeKey && detail.fundingChannel !== 'external_channel'"
-              :new-tab="true"
-              :to="{ path: '/资金账户', query: { tab: 'history', account: detail.scopeKey } }"
-              appearance="button-outline"
-              size="small"
-              label="查看资金明细账"
-            />
-            <t-button
-              v-if="detail.canConfirmBackfill"
-              theme="primary"
-              :disabled="busy"
-              @click="openConfirmDialog"
-            >
-              复核确认生效
-            </t-button>
-            <t-button
-              v-if="detail.canReturnBackfill"
-              theme="warning"
-              variant="outline"
-              :disabled="busy"
-              @click="openReturnDialog"
-            >
-              退回修改
-            </t-button>
-            <t-button
-              v-if="detail.canWithdrawBackfill"
-              theme="warning"
-              variant="outline"
-              :disabled="busy"
-              @click="openWithdrawDialog"
-            >
-              撤回至草稿
-            </t-button>
-            <t-button
-              v-if="detail.canResubmitBackfill"
-              theme="primary"
-              :disabled="busy"
-              @click="router.push(`/借款总台账/补录已出借/${encodeURIComponent(detail.id)}/修改`)"
-            >
-              {{ detail.status === "draft" ? "编辑草稿 / 重新提交" : "修改并重新提交" }}
-            </t-button>
-            <t-button
-              v-if="detail.canCancelBackfill"
-              theme="danger"
-              variant="outline"
-              :disabled="busy"
-              @click="openCancelDialog"
-            >
-              {{ detail.status === "draft" ? "放弃草稿" : "放弃退回单" }}
-            </t-button>
-            <t-button
-              v-if="canOpenWriteOffModal"
-              theme="warning"
-              variant="outline"
-              :disabled="busy"
-              @click="openWriteOffModal"
-            >
-              发起坏账核销
-            </t-button>
-            <JgActionButton
-              v-if="detail.status === 'confirmed' && (detail.canReverseBackfill || detail.backfillReversalBlockedReason)"
-              theme="danger"
-              variant="outline"
-              :disabled="busy || !detail.canReverseBackfill"
-              :disabled-reason="
-                busy
-                  ? '正在提交操作，请稍候'
-                  : !detail.canReverseBackfill
-                    ? (detail.backfillReversalBlockedReason || '当前补录单暂不可冲销作废')
-                    : ''
-              "
-              @click="openReverseDialog"
-            >
-              冲销作废
-            </JgActionButton>
-          </div>
-        </div>
-
         <t-alert
           v-if="detail.status === 'draft'"
           theme="info"
@@ -988,13 +1027,11 @@ onBeforeUnmount(() => {
           >
             <div class="outbound-loan-backfill-detail__tags">
               <strong class="jg-mono-code">{{ wo.code }}</strong>
-              <t-tag
-                :theme="writeOffStatusTheme(wo.status)"
-                variant="light"
+              <JgStatusTag
+                :label="wo.statusLabel"
+                :tone="writeOffStatusTheme(wo.status)"
                 size="small"
-              >
-                {{ wo.statusLabel }}
-              </t-tag>
+              />
               <span class="jg-amount">{{ formatLoanLedgerYuan(wo.amountYuan) }}</span>
               <span class="outbound-loan-backfill-detail__hint">损失归属：{{ lossAttributionLabel(wo.lossAttributionScope) }}</span>
             </div>
@@ -1231,23 +1268,17 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.detail-shell--unified-header :deep(.jg-action-page__header) {
+  display: none;
+}
+
 .outbound-loan-backfill-detail {
   display: flex;
   flex-direction: column;
   gap: var(--jg-space-lg);
 }
 
-.outbound-loan-backfill-detail__head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--jg-space-sm);
-  margin-bottom: var(--jg-space-md);
-}
-
-.outbound-loan-backfill-detail__tags,
-.outbound-loan-backfill-detail__actions {
+.outbound-loan-backfill-detail__tags {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
