@@ -392,14 +392,14 @@ function mobileFundFlowSubtitle(row: FundFlowDisplayRow): string {
 function mobileFundFlowParties(row: FundFlowDisplayRow): JgMobileRecordParties {
   const counterparty = row.counterpartyName?.trim() || "—";
   const holder = row.holderName?.trim() || "—";
-  const allowSingleSide = counterparty === "—";
+  const singleSideOpt = counterparty === "—" ? { allowSingleSide: true } : {};
   if (row.directionLabel === "流入") {
     return {
       payerName: counterparty,
       payeeName: holder,
       payerLabel: "付款方",
       payeeLabel: "收款方",
-      allowSingleSide
+      ...singleSideOpt
     };
   }
   return {
@@ -407,7 +407,7 @@ function mobileFundFlowParties(row: FundFlowDisplayRow): JgMobileRecordParties {
     payeeName: counterparty,
     payerLabel: "付款方",
     payeeLabel: "收款方",
-    allowSingleSide
+    ...singleSideOpt
   };
 }
 
