@@ -182,14 +182,14 @@ const DEFAULT_FUNDS_SORT: PersonalTableSort = {
   direction: "desc"
 };
 
-// 首屏 7 列标准台账（总宽 52+272+228+148+144+152+148 = 1144px <= 1183px/1198px，1440/1280 均 0px 横向滚动）；其余原子列保留在列设置供按需勾选
+// 首屏 7 列标准台账（总宽 52+248+214+136+140+128+172 = 1090px <= 1183px/1198px，1440/1280 均 0px 横向滚动且操作列完整无裁切）；其余原子列保留在列设置供按需勾选
 const FUNDS_WORKBENCH_COLUMNS: JgLedgerColumnDefinition<FundsWorkbenchItem>[] = [
   { key: "selection", label: "选单", required: true, fixed: "left", defaultWidth: 52, align: "center", resizable: false },
-  { key: "matterSummary", label: "事项与来源", required: true, defaultWidth: 272, minWidth: 220, cellRole: "full-name" },
-  { key: "parties", label: "付款方 / 收款方", defaultVisible: true, defaultWidth: 228, minWidth: 192, cellRole: "full-name" },
-  { key: "progress", label: "应付 / 已付（元）", defaultVisible: true, defaultWidth: 148, minWidth: 132, cellRole: "money", align: "right", sortable: true },
-  { key: "handlerAndTime", label: "经办与提交", defaultVisible: true, defaultWidth: 144, minWidth: 128, cellRole: "short", sortable: true },
-  { key: "status", label: "状态与待办", defaultVisible: true, defaultWidth: 152, minWidth: 136, cellRole: "full-name" },
+  { key: "matterSummary", label: "事项与来源", required: true, defaultWidth: 248, minWidth: 210, cellRole: "full-name" },
+  { key: "parties", label: "付款方 / 收款方", defaultVisible: true, defaultWidth: 214, minWidth: 188, cellRole: "full-name" },
+  { key: "progress", label: "应付 / 已付（元）", defaultVisible: true, defaultWidth: 136, minWidth: 124, cellRole: "money", align: "right", sortable: true },
+  { key: "handlerAndTime", label: "经办与提交", defaultVisible: true, defaultWidth: 140, minWidth: 124, cellRole: "short", sortable: true },
+  { key: "status", label: "状态与待办", defaultVisible: true, defaultWidth: 128, minWidth: 112, cellRole: "full-name" },
   { key: "code", label: "业务编号", defaultVisible: false, defaultWidth: 160, cellRole: "code" },
   { key: "source", label: "来源", defaultVisible: false, defaultWidth: 140, cellRole: "short" },
   { key: "project", label: "项目 / 来源单据", defaultVisible: false, defaultWidth: 240, cellRole: "full-name" },
@@ -201,7 +201,7 @@ const FUNDS_WORKBENCH_COLUMNS: JgLedgerColumnDefinition<FundsWorkbenchItem>[] = 
   { key: "currentHandler", label: LEDGER_PENDING_HANDLER_COLUMN_TITLE, defaultVisible: false, defaultWidth: 160, cellRole: "short" },
   { key: "createdAt", label: "提交时间", defaultVisible: false, defaultWidth: 165, cellRole: "time", sortable: true },
   { key: "updatedAt", label: "更新时间", defaultVisible: false, defaultWidth: 165, cellRole: "time", sortable: true },
-  { key: "actions", label: "操作", required: true, fixed: "right", defaultWidth: 148, minWidth: 140, cellRole: "actions", resizable: false }
+  { key: "actions", label: "操作", required: true, fixed: "right", defaultWidth: 172, minWidth: 164, cellRole: "actions", resizable: false }
 ];
 
 const tablePrefs = useTablePreferences<FundsWorkbenchItem>({
@@ -1085,7 +1085,7 @@ onMounted(() => {
             </template>
             <template #amount>
               <div class="funds-mobile-amounts">
-                <div>
+                <div class="funds-stack-cell">
                   <span class="funds-cell-sub">应付总额</span>
                   <JgAmount
                     :cents="row.requestedAmountCents"
@@ -1184,7 +1184,7 @@ onMounted(() => {
 .funds-tabular { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .funds-progress-cell { display: grid; justify-items: end; gap: var(--jg-space-xs); font-variant-numeric: tabular-nums; }
 .funds-progress-cell .funds-cell-sub { display: inline-flex; align-items: baseline; gap: var(--jg-space-xs); white-space: nowrap; }
-.funds-row-actions { display: inline-flex; align-items: center; gap: var(--jg-space-xs); white-space: nowrap; }
+.funds-row-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-xs); }
 .funds-selection-trigger { display: inline-flex; align-items: center; justify-content: center; }
 .funds-mobile-list { display: grid; gap: var(--jg-space-sm); padding: var(--jg-space-sm); }
 

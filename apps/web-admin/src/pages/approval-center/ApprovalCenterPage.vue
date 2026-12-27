@@ -1491,7 +1491,7 @@ function inAppReminderSummaryText(
 }
 
 function rowVisibleSummaryTags(row: ApprovalCenterRow): string[] {
-  return resolveVisibleSummaryTags(row.summaryTags, row.businessTypeLabel, 3);
+  return resolveVisibleSummaryTags(row.summaryTags, row.businessTypeLabel, 4);
 }
 
 function shouldShowScopeInMeta(row: ApprovalCenterRow): boolean {

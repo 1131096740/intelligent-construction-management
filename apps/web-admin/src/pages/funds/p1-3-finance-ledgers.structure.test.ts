@@ -41,7 +41,7 @@ describe("PR-P1-3 财务资金主台账筛选补齐、金额排版语义与上�
     expect(source).toContain("schemaVersion: 6");
     expect(source).toContain("selectedProjectId");
     expect(source).toContain("公司互转台账");
-    expect(source).toContain('{ key: "matterSummary", label: "事项与来源", required: true, defaultWidth: 272, minWidth: 220, cellRole: "full-name" }');
+    expect(source).toContain('{ key: "matterSummary", label: "事项与来源", required: true, defaultWidth: 248, minWidth: 210, cellRole: "full-name" }');
     expect(source).toContain('{ key: "code", label: "业务编号", defaultVisible: false, defaultWidth: 160, cellRole: "code" }');
     expect(source).not.toContain("<BusinessMobileCards");
     expect(source).not.toContain("<t-tag");

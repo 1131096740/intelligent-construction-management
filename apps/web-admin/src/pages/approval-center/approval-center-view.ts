@@ -496,11 +496,11 @@ export function isSummaryRiskTag(tag: string): boolean {
 export function resolveVisibleSummaryTags(
   tags: readonly string[] | undefined,
   businessTypeLabel?: string | null,
-  limit = 3
+  limit = 4
 ): string[] {
   const typeLabel = cleanText(businessTypeLabel);
   return normalizeSummaryTags(tags)
-    .filter((tag) => tag !== typeLabel)
+    .filter((tag) => tag !== typeLabel && !(typeLabel && tag.length >= 2 && typeLabel.includes(tag)))
     .slice(0, limit);
 }
 
