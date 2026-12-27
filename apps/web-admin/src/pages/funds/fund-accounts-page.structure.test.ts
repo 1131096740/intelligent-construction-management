@@ -638,7 +638,9 @@ describe("FundAccountsPage：财务主管待复核显性提示与一键处理复
     expect(collectText(returnedBanner)).toContain("YYW-20261204-002");
     expect(collectText(returnedBanner)).toContain("修改并重提");
 
-    expect(collectText(root)).toContain("含历史收款补录");
+    expect(collectText(root)).toContain("日常实时入账和历史收款补录");
+    const pageSource = fs.readFileSync(path.join(srcRoot, "pages/funds/FundAccountsPage.vue"), "utf8");
+    expect(pageSource).toContain("grid-template-columns: repeat(2, minmax(0, 1fr))");
     app.unmount();
   });
 

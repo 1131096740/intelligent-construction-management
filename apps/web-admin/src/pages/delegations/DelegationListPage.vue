@@ -172,23 +172,20 @@
           <template #summary="{ row }">
             <JgLedgerSummaryCell :text="row.summary || row.scopeLabel" />
           </template>
-          <template #fromUserName="{ row }">
-            {{ formatDelegationUserName(row.fromUserName) }}
-          </template>
-          <template #toUserName="{ row }">
-            {{ formatDelegationUserName(row.toUserName) }}
+          <template #parties="{ row }">
+            <JgPartyPair
+              :payer-name="formatDelegationUserName(row.fromUserName)"
+              :payee-name="formatDelegationUserName(row.toUserName)"
+              payer-label="委托人"
+              payee-label="受托人"
+              layout="compact"
+            />
           </template>
           <template #scopeLabel="{ row }">
-            <div class="delegation-scope-cell">
-              <span>{{ row.scopeLabel }}</span>
-              <JgPartyPair
-                :payer-name="formatDelegationUserName(row.fromUserName)"
-                :payee-name="formatDelegationUserName(row.toUserName)"
-                payer-label="委托人"
-                payee-label="受托人"
-                layout="inline"
-              />
-            </div>
+            <span
+              class="delegation-scope-text"
+              :title="row.scopeLabel"
+            >{{ row.scopeLabel }}</span>
           </template>
           <template #startsAt="{ row }">
             {{ formatDelegationTime(row.startsAt) }}
@@ -405,7 +402,7 @@ const hasActiveFilters = computed(() =>
 );
 const delegationTablePrefs = useTablePreferences<DelegationLedgerRow>({
   pageId: "delegation-ledger",
-  schemaVersion: 4,
+  schemaVersion: 5,
   userId: () => auth.user?.id,
   columns: DELEGATION_LEDGER_COLUMN_DEFINITIONS,
   defaultSort: DELEGATION_LEDGER_DEFAULT_SORT
@@ -655,9 +652,7 @@ onMounted(() => void loadDelegations());
   gap: var(--jg-space-xs);
 }
 
-.delegation-ledger-panel {
-  min-width: 0;
-}
+.delegation-ledger-panel { min-width: 0; }
 
 .delegation-table-count {
   font-size: var(--jg-font-size-meta);
@@ -680,10 +675,12 @@ onMounted(() => void loadDelegations());
   color: var(--jg-color-text-secondary);
 }
 
-.delegation-scope-cell {
-  display: grid;
-  gap: var(--jg-space-xs);
+.delegation-scope-text {
+  display: block;
   min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .delegation-table-wrap {

@@ -1107,9 +1107,11 @@ function mobilePaymentSecondaryAmounts(
 }
 
 function mobilePaymentFooterMeta(row: PaymentLedgerRow & PaymentLifecycleLedgerRow): string {
+  const initiator = sanitizeLedgerDisplayText(row.initiatorName, "");
+  const createdAt = row.createdAt ? formatPaymentDateTime(row.createdAt) : "";
   return [
-    row.initiatorName || "—",
-    row.createdAt ? formatPaymentDateTime(row.createdAt) : ""
+    initiator && initiator !== "—" ? `经办人：${initiator}` : "",
+    createdAt && createdAt !== "—" ? createdAt : ""
   ]
     .filter(Boolean)
     .join(" · ");

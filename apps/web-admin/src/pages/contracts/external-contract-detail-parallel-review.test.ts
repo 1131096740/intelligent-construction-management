@@ -120,11 +120,13 @@ vi.mock("../../stores/continuous-approval.store", () => ({
 }));
 
 import ApprovalSelfReviewFields from "../../components/ApprovalSelfReviewFields.vue";
+import BusinessFeedback from "../../components/BusinessFeedback.vue";
 import JgActionButton from "../../components/JgActionButton.vue";
 import JgAmount from "../../components/JgAmount.vue";
 import JgCopyText from "../../components/JgCopyText.vue";
 import JgDetailHeader from "../../components/JgDetailHeader.vue";
 import JgInlineApprovalPanel from "../../components/JgInlineApprovalPanel.vue";
+import JgResultState from "../../components/JgResultState.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import ExternalContractDetailPage from "./ExternalContractDetailPage.vue";
@@ -132,6 +134,14 @@ import ExternalContractDetailPage from "./ExternalContractDetailPage.vue";
 attachClientRender(
   ApprovalSelfReviewFields as unknown as Record<string, unknown>,
   new URL("../../components/ApprovalSelfReviewFields.vue", import.meta.url)
+);
+attachClientRender(
+  BusinessFeedback as unknown as Record<string, unknown>,
+  new URL("../../components/BusinessFeedback.vue", import.meta.url)
+);
+attachClientRender(
+  JgResultState as unknown as Record<string, unknown>,
+  new URL("../../components/JgResultState.vue", import.meta.url)
 );
 attachClientRender(
   JgActionButton as unknown as Record<string, unknown>,
@@ -249,7 +259,9 @@ function mountPage() {
     ["TRadioGroup", "t-radio-group-stub"],
     ["TRadioButton", "t-radio-button-stub"],
     ["TPopconfirm", "t-popconfirm-stub"],
-    ["TTooltip", "t-tooltip-stub"]
+    ["TTooltip", "t-tooltip-stub"],
+    ["TSkeleton", "t-skeleton-stub"],
+    ["TLoading", "t-loading-stub"]
   ];
 
   for (const [name, tag] of stubNames) {
@@ -262,6 +274,7 @@ function mountPage() {
             if (name === "TDialog" && attrs.visible === false) return null;
             return h(tag, attrs, [
               ...(slots.default?.() ?? []),
+              ...(slots.operation?.() ?? []),
               ...(slots.footer?.() ?? [])
             ]);
           };
@@ -754,5 +767,37 @@ describe("ExternalContractDetailPage visual flowchart & parallel multi-duty revi
         }
       ]
     });
+  });
+
+  it("keeps top detail-back-bar visible on error with JgResultState retry, avoids duplicate header back button, and disables edit button when busy", async () => {
+    mocks.getExternalContractApplicationDetail
+      .mockRejectedValueOnce(new Error("详情接口暂不可用"))
+      .mockResolvedValueOnce(makeDetail({ availableActions: ["edit"] }));
+
+    const root = mountPage();
+    await flush();
+
+    // Error state preserves top back bar and renders JgResultState retry
+    expect(allNodes(root).some((n) => n.props.class === "detail-back-bar")).toBe(true);
+    expect(nodeText(root)).toContain("← 返回合同工作台");
+    expect(nodeText(root)).toContain("详情接口暂不可用");
+
+    const retryBtn = allNodes(root).find(
+      (n) => n.tag === "t-button-stub" && nodeText(n).includes("重新加载")
+    );
+    expect(retryBtn).toBeDefined();
+    (retryBtn!.props.onClick as () => void)();
+    await flush();
+
+    // Loaded state shows exactly one back button (top bar only, not duplicated in #actions)
+    const backButtons = allNodes(root).filter(
+      (n) => n.tag === "t-button-stub" && nodeText(n).includes("返回合同工作台")
+    );
+    expect(backButtons).toHaveLength(1);
+    const editBtn = allNodes(root).find(
+      (n) => n.tag === "t-button-stub" && nodeText(n).includes("编辑草稿")
+    );
+    expect(editBtn).toBeDefined();
+    expect(editBtn?.props.disabled).toBe(false);
   });
 });

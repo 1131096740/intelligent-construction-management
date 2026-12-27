@@ -769,7 +769,7 @@ describe("PaymentListPage & RegisteredPaymentExecutionPanel table refactor", () 
     expect(plainText).toContain("收款方 云南钢材供应有限公司");
     expect(plainText).toContain("已实付");
     expect(plainText).toContain("50,000.00");
-    expect(plainText).toContain("王经办 · 2026-12-10 10:00");
+    expect(plainText).toContain("经办人：王经办 · 2026-12-10 10:00");
     resetCompactViewportCacheForTests();
   });
 });

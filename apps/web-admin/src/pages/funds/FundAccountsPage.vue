@@ -1306,7 +1306,7 @@ onMounted(load);
       v-if="!isTargetReview && canOperateFundTabs && activeGroup !== 'receipts'"
       class="fund-accounts__receipt-hint"
     >
-      提示：各类收款入账均支持日常实时入账与含历史收款补录（切换到「收款入账」页签可查看明细并直接新建）。
+      提示：各类收款入账均支持日常实时入账和历史收款补录（切换到「收款入账」页签可查看明细并直接新建）。
     </p>
     <section
       v-if="!isTargetReview && (totalTodoBannerCount > 0 || todoDetailsError)"
@@ -2911,32 +2911,11 @@ onMounted(load);
   white-space: nowrap;
 }
 
-.fund-accounts__review {
-  display: grid;
-  gap: var(--jg-space-md);
-  min-width: 0;
-}
-
-.fund-accounts__review h2,
-.fund-accounts__review p {
-  margin: 0;
-}
-
-.fund-accounts__review h2 {
-  font-size: var(--jg-font-size-section-title);
-}
-
-.fund-accounts__payment {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: var(--jg-space-sm);
-}
-
-.fund-accounts__payment strong {
-  overflow-wrap: anywhere;
-}
-
+.fund-accounts__review { display: grid; gap: var(--jg-space-md); min-width: 0; }
+.fund-accounts__review h2, .fund-accounts__review p { margin: 0; }
+.fund-accounts__review h2 { font-size: var(--jg-font-size-section-title); }
+.fund-accounts__payment { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--jg-space-sm); }
+.fund-accounts__payment strong { overflow-wrap: anywhere; }
 .fund-accounts__top-actions {
   display: flex;
   flex-wrap: wrap;
@@ -2944,12 +2923,27 @@ onMounted(load);
   gap: var(--jg-space-sm);
 }
 
-.fund-accounts__dialog-error {
-  margin-bottom: var(--jg-space-sm);
+@media (max-width: 767px) {
+  .fund-accounts__top-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: stretch;
+    gap: var(--jg-space-xs);
+  }
+  .fund-accounts__top-actions > * { min-width: 0; width: 100%; }
+  .fund-accounts__top-actions :deep(.fund-advance) { display: contents; }
+  .fund-accounts__top-actions :deep(.fund-advance > .t-alert) { grid-column: 1 / -1; }
+  .fund-accounts__top-actions :deep(.t-button) {
+    width: 100%;
+    height: auto;
+    min-height: 44px;
+    padding: var(--jg-space-xs) var(--jg-space-sm);
+    white-space: normal;
+    line-height: var(--jg-line-height-compact);
+    text-align: center;
+  }
+  .fund-accounts__top-actions :deep(.t-button__text) { white-space: normal; }
 }
-
-p,
-li {
-  overflow-wrap: anywhere;
-}
+.fund-accounts__dialog-error { margin-bottom: var(--jg-space-sm); }
+p, li { overflow-wrap: anywhere; }
 </style>

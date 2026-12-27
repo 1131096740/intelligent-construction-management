@@ -127,15 +127,31 @@ describe("JgPartyPair", () => {
     expect(htmlCustom).toContain("暂无双方信息");
   });
 
-  it("renders valid side(s) clearly when only one side is present or when payerName is 待确定", async () => {
+  it("renders both rows with explicit fallback text when only one side is present or when payerName is 待确定", async () => {
     const onlyPayee = await renderPair({
       payerName: "—",
       payeeName: "顺丰速运有限公司"
     });
-    expect(onlyPayee).not.toContain('data-party-role="payer"');
+    expect(onlyPayee).toContain('data-party-role="payer"');
+    expect(onlyPayee).toContain("付款方");
+    expect(onlyPayee).toContain("待确定");
+    expect(onlyPayee).toContain('data-fallback="true"');
     expect(onlyPayee).toContain('data-party-role="payee"');
     expect(onlyPayee).toContain("收款方");
     expect(onlyPayee).toContain("顺丰速运有限公司");
+
+    const onlyPayerCustomFallback = await renderPair({
+      payerName: "云南建工集团有限公司",
+      payeeName: "",
+      payerLabel: "甲方",
+      payeeLabel: "乙方",
+      emptyFallback: "未登记"
+    });
+    expect(onlyPayerCustomFallback).toContain('data-party-role="payer"');
+    expect(onlyPayerCustomFallback).toContain("云南建工集团有限公司");
+    expect(onlyPayerCustomFallback).toContain('data-party-role="payee"');
+    expect(onlyPayerCustomFallback).toContain("乙方");
+    expect(onlyPayerCustomFallback).toContain("未登记");
 
     const pendingPayer = await renderPair({
       payerName: "待确定",

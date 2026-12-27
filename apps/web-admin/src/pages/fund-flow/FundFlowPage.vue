@@ -121,6 +121,20 @@ useUrlQuerySync({
   }
 });
 
+function clearLegacyProjectIdQuery() {
+  if (route.query.projectId === undefined) return;
+  const legacyValue = typeof route.query.projectId === "string" ? route.query.projectId.trim() : "";
+  if (legacyValue && legacyValue === projectId.value) return;
+  const nextQuery = { ...route.query };
+  delete nextQuery.projectId;
+  if (projectId.value) {
+    nextQuery.project = projectId.value;
+  } else {
+    delete nextQuery.project;
+  }
+  void router.replace({ path: route.path, query: nextQuery, hash: route.hash });
+}
+
 watch(
   () => route.query.projectId,
   (nextProjectId) => {
@@ -359,9 +373,17 @@ function mobileFundFlowTitle(row: FundFlowDisplayRow): string {
 }
 
 function mobileFundFlowSubtitle(row: FundFlowDisplayRow): string {
+  const title = mobileFundFlowTitle(row);
+  const sourceLabel = row.sourceTypeLabel?.trim() || "";
+  const includeSource = Boolean(
+    sourceLabel &&
+    sourceLabel !== "—" &&
+    !title.includes(sourceLabel) &&
+    !row.projectText.includes(sourceLabel)
+  );
   return [
     row.projectText,
-    row.sourceTypeLabel
+    includeSource ? sourceLabel : ""
   ]
     .filter(Boolean)
     .join(" · ");
@@ -403,10 +425,9 @@ function mobileFundFlowAmountPrefix(row: FundFlowDisplayRow): string {
 }
 
 function mobileFundFlowFooterMeta(row: FundFlowDisplayRow): string {
-  return [
-    row.handlerText !== "—" ? row.handlerText : "",
-    row.occurredText
-  ]
+  const handler = row.handlerText && row.handlerText !== "—" ? `经办人：${row.handlerText}` : "";
+  const occurred = row.occurredText && row.occurredText !== "—" ? row.occurredText : "";
+  return [handler, occurred]
     .filter(Boolean)
     .join(" · ");
 }
@@ -520,6 +541,7 @@ onMounted(async () => {
   ]);
 });
 watch([projectId], async () => {
+  clearLegacyProjectIdQuery();
   page.value = 1;
   await Promise.all([loadCompanies(), load()]);
 });

@@ -254,6 +254,7 @@ import JgStatusTag from "../components/JgStatusTag.vue";
 import JgAmount from "../components/JgAmount.vue";
 import JgNavIcon from "../components/JgNavIcon.vue";
 import JgFilterBar from "../components/JgFilterBar.vue";
+import JgResultState from "../components/JgResultState.vue";
 import BusinessFeedback from "../components/BusinessFeedback.vue";
 import BusinessRecordCard from "../components/BusinessRecordCard.vue";
 import JgCopyText from "../components/JgCopyText.vue";
@@ -282,6 +283,7 @@ for (const [comp, rel] of [
   [JgAmount, "../components/JgAmount.vue"],
   [JgNavIcon, "../components/JgNavIcon.vue"],
   [JgFilterBar, "../components/JgFilterBar.vue"],
+  [JgResultState, "../components/JgResultState.vue"],
   [BusinessFeedback, "../components/BusinessFeedback.vue"],
   [BusinessRecordCard, "../components/BusinessRecordCard.vue"],
   [JgCopyText, "../components/JgCopyText.vue"],

@@ -9,6 +9,7 @@ export interface JgPartyPairProps {
   payeeSubtext?: string | null;
   layout?: JgPartyPairLayout;
   emptyText?: string;
+  emptyFallback?: string;
 }
 
 const EMPTY_PARTY_PLACEHOLDERS = new Set(["", "-", "—"]);
@@ -34,7 +35,8 @@ const props = withDefaults(defineProps<JgPartyPairProps>(), {
   payeeLabel: "收款方",
   payeeSubtext: null,
   layout: "stack",
-  emptyText: "—"
+  emptyText: "—",
+  emptyFallback: "待确定"
 });
 
 const resolvedPayer = computed(() => normalizePartyDisplayValue(props.payerName));
@@ -42,10 +44,13 @@ const resolvedPayee = computed(() => normalizePartyDisplayValue(props.payeeName)
 const resolvedPayeeSubtext = computed(() => normalizePartyDisplayValue(props.payeeSubtext));
 const resolvedPayerLabel = computed(() => props.payerLabel.trim() || "付款方");
 const resolvedPayeeLabel = computed(() => props.payeeLabel.trim() || "收款方");
+const resolvedFallback = computed(() => normalizePartyDisplayValue(props.emptyFallback) || "待确定");
 
 const hasPayer = computed(() => Boolean(resolvedPayer.value));
 const hasPayee = computed(() => Boolean(resolvedPayee.value || resolvedPayeeSubtext.value));
 const isEmpty = computed(() => !hasPayer.value && !hasPayee.value);
+const displayPayer = computed(() => resolvedPayer.value || resolvedFallback.value);
+const displayPayee = computed(() => resolvedPayee.value || resolvedFallback.value);
 
 const isCompact = computed(() => props.layout === "compact");
 const isCompactInteractive = computed(() => isCompact.value && !isEmpty.value);
@@ -62,17 +67,13 @@ watch(
 
 const compactTitle = computed(() => {
   if (!isCompactInteractive.value) return undefined;
-  const parts: string[] = [];
-  if (hasPayer.value) {
-    parts.push(`${resolvedPayerLabel.value}：${resolvedPayer.value}`);
-  }
-  if (hasPayee.value) {
-    const payeeFull = [resolvedPayee.value || props.emptyText, resolvedPayeeSubtext.value]
-      .filter(Boolean)
-      .join(" ");
-    parts.push(`${resolvedPayeeLabel.value}：${payeeFull}`);
-  }
-  return parts.join(" / ");
+  const payeeFull = [displayPayee.value, resolvedPayeeSubtext.value]
+    .filter(Boolean)
+    .join(" ");
+  return [
+    `${resolvedPayerLabel.value}：${displayPayer.value}`,
+    `${resolvedPayeeLabel.value}：${payeeFull}`
+  ].join(" / ");
 });
 
 function handleCompactClick(event: MouseEvent) {
@@ -111,19 +112,18 @@ function handleCompactKeydown(event: KeyboardEvent) {
     >{{ emptyText }}</span>
     <template v-else>
       <div
-        v-if="hasPayer"
         class="jg-party-pair__row"
         data-party-role="payer"
       >
         <span class="jg-party-pair__label">{{ resolvedPayerLabel }}</span>
         <span
           class="jg-party-pair__name"
-          :title="isCompact ? resolvedPayer : undefined"
+          :data-fallback="!hasPayer ? 'true' : undefined"
+          :title="isCompact ? displayPayer : undefined"
           data-testid="jg-party-pair-payer"
-        >{{ resolvedPayer }}</span>
+        >{{ displayPayer }}</span>
       </div>
       <div
-        v-if="hasPayee"
         class="jg-party-pair__row"
         data-party-role="payee"
       >
@@ -131,9 +131,10 @@ function handleCompactKeydown(event: KeyboardEvent) {
         <div class="jg-party-pair__value">
           <span
             class="jg-party-pair__name"
-            :title="isCompact ? (resolvedPayee || emptyText) : undefined"
+            :data-fallback="!resolvedPayee ? 'true' : undefined"
+            :title="isCompact ? displayPayee : undefined"
             data-testid="jg-party-pair-payee"
-          >{{ resolvedPayee || emptyText }}</span>
+          >{{ displayPayee }}</span>
           <span
             v-if="resolvedPayeeSubtext"
             class="jg-party-pair__subtext jg-mono-code"
@@ -216,6 +217,11 @@ function handleCompactKeydown(event: KeyboardEvent) {
   line-height: var(--jg-line-height-compact);
   white-space: normal;
   overflow-wrap: anywhere;
+}
+
+.jg-party-pair__name[data-fallback="true"] {
+  color: var(--jg-color-text-tertiary);
+  font-weight: var(--jg-font-weight-regular);
 }
 
 .jg-party-pair__subtext {

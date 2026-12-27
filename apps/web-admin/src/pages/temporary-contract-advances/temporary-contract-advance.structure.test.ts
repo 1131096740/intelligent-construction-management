@@ -117,4 +117,31 @@ describe("TemporaryContractAdvance web-admin pages (#560)", () => {
     expect(style).toMatch(/\.temp-advance-ledger-card\s*:deep\(\.t-card__body\)\s*\{[^}]*min-width\s*:\s*0[^}]*max-width\s*:\s*100%/s);
     expect(style).toMatch(/\.temp-advance-toolbar\s*\{[^}]*grid-template-columns\s*:\s*minmax\(0,\s*1fr\)[^}]*min-width\s*:\s*0/s);
   });
+
+  it("guards mobile loading/empty states, error subtitle, principal return back link, general procurement copy, and approval history null actor", () => {
+    expect(listPage).toContain('<t-loading');
+    expect(listPage).toContain(':loading="loading"');
+    expect(listPage).toContain('<t-empty');
+    expect(listPage).toContain("当前条件下暂无暂付款记录");
+    expect(detailPage).toContain("loadError ? '' : loading ? '正在加载暂付款详情...' : ''");
+
+    const principalReturnDetail = readFileSync(
+      resolve(__dirname, "../funds/FundPrincipalReturnDetailPage.vue"),
+      "utf8"
+    );
+    expect(principalReturnDetail).toContain('back-to="/资金账户?tab=principal-returns"');
+
+    const generalProcDetail = readFileSync(
+      resolve(__dirname, "../general-procurement/GeneralProcurementDetailPage.vue"),
+      "utf8"
+    );
+    expect(generalProcDetail).toContain('nodeName.endsWith("审批") ? `等待${nodeName}` : `等待${nodeName}审批`');
+    expect(generalProcDetail).toContain("toastWarning(message)");
+
+    const approvalPanel = readFileSync(
+      resolve(__dirname, "../../components/ApprovalProgressPanel.vue"),
+      "utf8"
+    );
+    expect(approvalPanel).toContain('entry.actor?.name || "—"');
+  });
 });

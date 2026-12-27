@@ -1735,6 +1735,9 @@ async function loadNavigationBadges(requestId: number, userId: string, offset: n
     scroll-padding-bottom: calc(var(--jg-layout-mobile-bottom-nav-height) + var(--jg-space-md) + env(safe-area-inset-bottom));
     padding-bottom: 0;
   }
+  .admin-shell--mobile-focus-subpage .content :deep(.jg-responsive-detail:not(:has(.jg-mobile-sticky-bar))) {
+    padding-bottom: max(var(--jg-space-xl), env(safe-area-inset-bottom));
+  }
   :global(.t-dialog__ctx.mobile-quick-action-sheet .quick-action-grid) {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: var(--jg-space-sm);

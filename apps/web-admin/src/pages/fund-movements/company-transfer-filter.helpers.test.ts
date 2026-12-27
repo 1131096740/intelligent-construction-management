@@ -117,6 +117,19 @@ describe("company-transfer-filter.helpers", () => {
   it("wires JgFilterBar, JgMobileRecordCard, JgPartyPair, JgAmount, and JgStatusTag in CompanyTransferPage without raw t-tag or warning buttons", () => {
     const source = readFileSync(new URL("./CompanyTransferPage.vue", import.meta.url), "utf8");
     expect(source).toContain("<JgFilterBar");
+    expect(source).toContain('filter-mode="server"');
+    expect(source).not.toContain('filter-mode="client-all"');
+    expect(source).toContain("transfer-filter-select");
+    expect(source).toContain("transfer-filter-date");
+    expect(source).toContain('data-testid="transfer-page-filter-hint"');
+    expect(source).toContain("当前页匹配");
+    expect(source).toContain("isMobileApprovalProgressVisible");
+    expect(source).toContain("autoShowMobileApprovalProgress");
+    expect(source).toContain("formatOnBehalfRepaymentText");
+    expect(source).toContain("原债务公司（待核对）");
+    expect(source).toContain("退回上一位审批人");
+    expect(source).toContain('label: "已到账"');
+    expect(source).toContain('label: "已退回"');
     expect(source).toContain("<JgMobileRecordCard");
     expect(source).toContain("<JgPartyPair");
     expect(source).toContain("<JgAmount");

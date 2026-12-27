@@ -60,5 +60,9 @@ describe("FND-23 fund flow page", () => {
     expect(source).toContain(':secondary-amounts="mobileFundFlowSecondaryAmounts(row)"');
     expect(source).toContain(':footer-meta="mobileFundFlowFooterMeta(row)"');
     expect(source).not.toContain("title: `${row.typeLabel} · ${row.occurredText}`");
+    expect(source).toContain("clearLegacyProjectIdQuery");
+    expect(source).toContain("delete nextQuery.projectId");
+    expect(source).toContain("经办人：${row.handlerText}");
+    expect(source).toContain("!title.includes(sourceLabel)");
   });
 });
