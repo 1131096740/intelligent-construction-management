@@ -104,7 +104,7 @@
           <JgStatusBar
             v-if="overview && cashWaterfall.total > 0"
             title="项目资金水位拆解"
-            :meta="`到账参考 ${cashWaterfall.baseLabel} · 按现金算最多可分 ${cashWaterfall.freeLabel}`"
+            :meta="`${cashWaterfall.baseTitle} ${cashWaterfall.baseLabel} · 按现金算最多可分 ${cashWaterfall.freeLabel}`"
             :segments="cashWaterfallSegments"
             :reconciled="cashWaterfall.reconciled"
             :reconcile-warning="cashWaterfall.reconcileWarning"
@@ -1235,8 +1235,8 @@ import {
   createProjectExpenseForm,
   createReceiptForm,
   filterOperatingMetricItems,
+  isCollapsibleZeroOperatingMetricItem,
   isHistoricalPaidSuspectIncomplete,
-  isZeroOperatingMetricValue,
   formatOperatingCents as formatCents,
   glossaryTermForOperatingLabel,
   operatingProjectionExportOptions,
@@ -1525,11 +1525,12 @@ const cashWaterfallSegments = computed<JgStatusBarSegment[]>(() => [
   },
   {
     key: "locked",
-    label: "预留与争议锁定",
+    label: cashWaterfall.value.lockedTitle,
     amountLabel: cashWaterfall.value.lockedLabel,
     pct: cashWaterfall.value.lockedPct,
     pctText: cashWaterfall.value.lockedPctText,
-    tone: "locked"
+    tone: "locked",
+    detail: cashWaterfall.value.lockedBreakdownText
   },
   {
     key: "free",
@@ -1604,11 +1605,14 @@ const CASH_ACCOUNTING_META: Record<
   { group: string; emphasis?: JgAccountingRowEmphasis }
 > = {
   我方实际到账: { group: "inflow" },
-  已确认施工企业拨款: { group: "inflow" },
+  "项目累计实收（含业主付施工企业）": { group: "inflow" },
+  施工企业已转我方: { group: "inflow" },
   历史收款口径: { group: "inflow" },
   供应商退款: { group: "inflow" },
   按现金算最多可分: { group: "available", emphasis: "subtotal" },
-  已实付: { group: "outflow" },
+  "已实付（全周期累计）": { group: "outflow" },
+  "其中：历史接管期初已付": { group: "outflow" },
+  "其中：财务已记出账（上线后）": { group: "outflow" },
   审批中预占: { group: "outflow" },
   已批待付款: { group: "outflow" },
   财务已记出账: { group: "outflow" }
@@ -1669,7 +1673,7 @@ const allDetailMetricItems = computed(() => [
   ...evidenceItems.value
 ]);
 const totalZeroDetailMetricCount = computed(() =>
-  allDetailMetricItems.value.filter((item) => isZeroOperatingMetricValue(item.value)).length
+  allDetailMetricItems.value.filter((item) => isCollapsibleZeroOperatingMetricItem(item)).length
 );
 const visibleNonZeroDetailMetricCount = computed(
   () => allDetailMetricItems.value.length - totalZeroDetailMetricCount.value

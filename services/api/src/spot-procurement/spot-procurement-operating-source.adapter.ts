@@ -734,6 +734,46 @@ export class SpotProcurementPaymentExecutionOperatingSourceAdapter
           kind: "downstream_counterparty" as const,
           id: requiredJsonText(source, "payeeId", "零采实际付款")
         };
+    const isIncludedInOpening = source.openingTreatment === "included_in_opening";
+    const impacts: OperatingSourceFactInput["input"]["impacts"] = isIncludedInOpening
+      ? [
+          {
+            idempotencyKey: `${snapshot.sourceType}:${snapshot.sourceBusinessId}:opening_paid`,
+            sourceImpactKey: "opening_paid_notice",
+            impactKind: "evidence_gap_notice",
+            amountCents,
+            direction: "notice",
+            subjectRole: "payee",
+            subject: payee,
+            description:
+              "零星采购期初已付实付（已含资金期初，不扣减当前余额，零采不另设应付故不产生应付核减）",
+            impactSnapshot: sourceJson({ openingTreatment: "included_in_opening" })
+          }
+        ]
+      : [
+          {
+            idempotencyKey: `${snapshot.sourceType}:${snapshot.sourceBusinessId}:funds`,
+            sourceImpactKey: isPublicCash
+              ? "public_cash_funds_decrease"
+              : isCompanyPayer
+                ? "company_project_funds_decrease"
+                : "construction_enterprise_funds_decrease",
+            impactKind: isPublicCash
+              ? "public_cash_funds_decrease"
+              : isCompanyPayer
+                ? "company_project_funds_decrease"
+                : "construction_enterprise_funds_decrease",
+            amountCents,
+            direction: "decrease",
+            subjectRole: "actual_payer",
+            subject: actualPayer,
+            description: isPublicCash
+              ? "零星采购实际付款减少公共现金"
+              : isCompanyPayer
+                ? "零星采购实际付款减少我方公司项目资金"
+                : "零星采购实际付款减少施工企业项目资金"
+          }
+        ];
     return {
       entryKind: "original",
       input: {
@@ -777,30 +817,7 @@ export class SpotProcurementPaymentExecutionOperatingSourceAdapter
         subjects: { actualPayer, payee, ...(typeof source.originalDebtorCompanyId === "string" ? {
           debtor: { kind: "participating_company" as const, id: source.originalDebtorCompanyId },
         } : {}) },
-        impacts: [
-          {
-            idempotencyKey: `${snapshot.sourceType}:${snapshot.sourceBusinessId}:funds`,
-            sourceImpactKey: isPublicCash
-              ? "public_cash_funds_decrease"
-              : isCompanyPayer
-                ? "company_project_funds_decrease"
-                : "construction_enterprise_funds_decrease",
-            impactKind: isPublicCash
-              ? "public_cash_funds_decrease"
-              : isCompanyPayer
-                ? "company_project_funds_decrease"
-                : "construction_enterprise_funds_decrease",
-            amountCents,
-            direction: "decrease",
-            subjectRole: "actual_payer",
-            subject: actualPayer,
-            description: isPublicCash
-              ? "零星采购实际付款减少公共现金"
-              : isCompanyPayer
-                ? "零星采购实际付款减少我方公司项目资金"
-                : "零星采购实际付款减少施工企业项目资金"
-          }
-        ]
+        impacts
       }
     };
   }
@@ -902,6 +919,9 @@ export class SpotProcurementPaymentExecutionOperatingSourceAdapter
         ...(execution.registeredOperationalPayment ? {
           registeredOperationalPaymentId: execution.registeredOperationalPayment.id,
           originalDebtorCompanyId: execution.registeredOperationalPayment.originalDebtorCompanyId,
+          ...(execution.registeredOperationalPayment.openingTreatment === "included_in_opening"
+            ? { openingTreatment: "included_in_opening" }
+            : {}),
         } : {}),
         payeeId,
         payeeUserId: payment.payeeUserId,

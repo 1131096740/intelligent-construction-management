@@ -8,6 +8,7 @@ export interface JgStatusBarSegment {
   pct: number;
   pctText: string;
   tone: JgStatusBarTone;
+  detail?: string | null;
 }
 </script>
 
@@ -53,6 +54,12 @@ function segmentWidthStyle(segment: JgStatusBarSegment): { width: string } {
     : 0;
   return { width: `${clamped}%` };
 }
+
+function segmentTitle(segment: JgStatusBarSegment): string {
+  const base = `${segment.label} ${segment.amountLabel}（${segment.pctText}）`;
+  const detail = segment.detail?.trim();
+  return detail ? `${base}：${detail}` : base;
+}
 </script>
 
 <template>
@@ -81,7 +88,7 @@ function segmentWidthStyle(segment: JgStatusBarSegment): { width: string } {
         :class="`jg-status-bar__seg--${seg.tone}`"
         :data-segment-key="seg.key"
         :style="segmentWidthStyle(seg)"
-        :title="`${seg.label} ${seg.amountLabel}（${seg.pctText}）`"
+        :title="segmentTitle(seg)"
       />
     </div>
 
@@ -90,6 +97,7 @@ function segmentWidthStyle(segment: JgStatusBarSegment): { width: string } {
         v-for="seg in segments"
         :key="seg.key"
         class="jg-status-bar__legend-item"
+        :title="segmentTitle(seg)"
       >
         <span
           class="jg-status-bar__dot"
@@ -99,6 +107,12 @@ function segmentWidthStyle(segment: JgStatusBarSegment): { width: string } {
         <span>{{ seg.label }}</span>
         <strong class="jg-status-bar__legend-amount jg-money">{{ seg.amountLabel }}</strong>
         <span class="jg-status-bar__legend-pct">（{{ seg.pctText }}）</span>
+        <span
+          v-if="seg.detail"
+          class="jg-status-bar__legend-detail"
+        >
+          {{ seg.detail }}
+        </span>
       </span>
     </div>
 
@@ -201,6 +215,12 @@ function segmentWidthStyle(segment: JgStatusBarSegment): { width: string } {
 
 .jg-status-bar__legend-pct {
   color: var(--jg-color-text-tertiary);
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+.jg-status-bar__legend-detail {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
   font-variant-numeric: tabular-nums lining-nums;
 }
 

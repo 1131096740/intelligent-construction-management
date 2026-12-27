@@ -232,17 +232,31 @@ describe("financial-report primitives (JgPeriodContextBar / JgMetricStrip / JgSt
           tone: "spent"
         },
         {
+          key: "locked",
+          label: "下游应付及预留锁定",
+          amountLabel: "¥300.00",
+          pct: 30,
+          pctText: "30.0%",
+          tone: "locked",
+          detail: "含应付 ¥200.00 · 预留与争议 ¥100.00"
+        },
+        {
           key: "free",
           label: "按现金算最多可分",
-          amountLabel: "¥500.00",
-          pct: 50,
-          pctText: "50.0%",
+          amountLabel: "¥200.00",
+          pct: 20,
+          pctText: "20.0%",
           tone: "free"
         }
       ]
     });
     expect(cleanHtml).not.toContain('role="status"');
     expect(cleanHtml).not.toContain("不应显示");
+    expect(cleanHtml).toContain("下游应付及预留锁定");
+    expect(cleanHtml).toContain("含应付 ¥200.00 · 预留与争议 ¥100.00");
+    expect(cleanHtml).toContain(
+      'title="下游应付及预留锁定 ¥300.00（30.0%）：含应付 ¥200.00 · 预留与争议 ¥100.00"'
+    );
 
     const barSource = primitiveSources[2].content;
     expect(barSource).toContain("height: var(--jg-space-sm);");

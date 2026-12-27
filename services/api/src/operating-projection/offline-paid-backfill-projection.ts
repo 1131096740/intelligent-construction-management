@@ -21,6 +21,8 @@ export interface ActiveOfflinePaidBackfillRow {
   paidOn: string;
   paidAmountCents: bigint;
   loanOffsetAmountCents: bigint;
+  loanRepaidAmountCents?: bigint;
+  remainingLoanAmountCents?: bigint;
   costCategoryCode: string | null;
   payeeName: string;
   summary: string;
@@ -99,6 +101,8 @@ export async function loadActiveOfflinePaidBackfills(
       paidOn: true,
       paidAmountCents: true,
       loanOffsetAmountCents: true,
+      loanRepaidAmountCents: true,
+      remainingLoanAmountCents: true,
       costCategoryCode: true,
       payeeName: true,
       summary: true,
@@ -107,7 +111,7 @@ export async function loadActiveOfflinePaidBackfills(
     orderBy: [{ paidOn: "asc" }, { confirmedAt: "asc" }, { id: "asc" }]
   });
   const activeRows = rows.filter(
-    (row): row is ActiveOfflinePaidBackfillRow =>
+    (row): row is typeof row & { projectId: string; confirmedAt: Date } =>
       row.projectId !== null && row.confirmedAt !== null
   );
   const companyIds = [
@@ -130,16 +134,17 @@ export async function loadActiveOfflinePaidBackfills(
   return activeRows.map((row) => ({
     ...row,
     companyNameSnapshot:
-      row.companyNameSnapshot ??
-      (row.companyEntityId ? companyNameById.get(row.companyEntityId) ?? null : null)
+      row.companyEntityId ? companyNameById.get(row.companyEntityId) ?? null : null
   }));
 }
 
 /**
- * Projects one confirmed offline paid backfill record into project confirmed_cost and
- * (when openingTreatment === "post_opening_deduct") real cash outflow impacts:
+ * Projects one confirmed offline paid backfill record into project confirmed_cost,
+ * employee loan receivable_increase, and (when openingTreatment === "post_opening_deduct")
+ * real cash outflow impacts:
  * - For expense_reimbursement / incidental_expense / spot_procurement_payment: books paidAmountCents as confirmed_cost;
- * - For employee_loan: books ONLY loanOffsetAmountCents as confirmed_cost (un-offset loan stays receivable);
+ * - For employee_loan: books loanOffsetAmountCents as confirmed_cost and remaining un-offset loan as
+ *   receivable_increase so later employee repayments/offsets never drive project receivable negative;
  * - For post_opening_deduct: emits company_project_funds_decrease (for participating company) or
  *   public_cash_funds_decrease (for public cash) matching the real fund account debit.
  */
@@ -150,11 +155,21 @@ export function offlinePaidBackfillProjectionFacts(
 ): ProjectionFactInput[] {
   const costAmountCents =
     row.businessType === "employee_loan" ? row.loanOffsetAmountCents : row.paidAmountCents;
+  const computedRemainingLoanCents =
+    row.businessType === "employee_loan"
+      ? row.paidAmountCents - row.loanOffsetAmountCents - (row.loanRepaidAmountCents ?? 0n)
+      : 0n;
+  const receivableLoanCents =
+    row.businessType === "employee_loan"
+      ? (row.remainingLoanAmountCents !== undefined
+          ? (row.remainingLoanAmountCents > 0n ? row.remainingLoanAmountCents : 0n)
+          : (computedRemainingLoanCents > 0n ? computedRemainingLoanCents : 0n))
+      : 0n;
   const fundsOutflowCents =
     row.openingTreatment === "post_opening_deduct" && row.paidAmountCents > 0n
       ? row.paidAmountCents
       : 0n;
-  if (costAmountCents <= 0n && fundsOutflowCents <= 0n) return [];
+  if (costAmountCents <= 0n && receivableLoanCents <= 0n && fundsOutflowCents <= 0n) return [];
 
   const resolvedCompanyName =
     row.accountKind === "company" && row.companyEntityId
@@ -197,6 +212,20 @@ export function offlinePaidBackfillProjectionFacts(
     });
   }
 
+  if (receivableLoanCents > 0n) {
+    impacts.push({
+      id: `offline-backfill:loan:${row.id}:impact`,
+      impactKind: "receivable_increase",
+      amountCents: receivableLoanCents,
+      direction: "increase",
+      subjectRole: companySubject ? "creditor" : null,
+      subjectKind: companySubject ? "participating_company" : null,
+      subjectId: companySubject ? companySubject.id : null,
+      costCategoryCode: null,
+      description: `线下已付补录员工暂支挂账应收（${row.code}·${row.payeeName}）：${row.summary}`
+    });
+  }
+
   if (fundsOutflowCents > 0n) {
     if (row.accountKind === "public_cash") {
       impacts.push({
@@ -230,8 +259,9 @@ export function offlinePaidBackfillProjectionFacts(
 
   if (!impacts.length) return [];
 
+  const totalEconomicCents = costAmountCents + receivableLoanCents;
   const factAmountCents =
-    fundsOutflowCents > costAmountCents ? fundsOutflowCents : costAmountCents;
+    fundsOutflowCents > totalEconomicCents ? fundsOutflowCents : totalEconomicCents;
 
   return [
     {
@@ -265,7 +295,7 @@ export function offlinePaidBackfillProjectionFacts(
         openingTreatment: row.openingTreatment
       },
       debtorSubject: null,
-      creditorSubject: null,
+      creditorSubject: receivableLoanCents > 0n ? companySubject : null,
       costBearingCompanySubject: companySubject,
       actualPayerSubject,
       subjectReferences: companySubject

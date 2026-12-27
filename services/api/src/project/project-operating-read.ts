@@ -448,6 +448,7 @@ export async function getOperatingFundsOverview(deps: Pick<ProjectDependencies, 
           project,
           writtenCount,
           oralCount,
+          affiliateDeductionRows,
           contracts,
           settlements,
           payments,
@@ -477,6 +478,21 @@ export async function getOperatingFundsOverview(deps: Pick<ProjectDependencies, 
             tx.projectUpstreamFundFact.count({
               where: { projectId, basisType: "oral" }
             }),
+            typeof tx.projectUpstreamFundFact?.findMany === "function"
+              ? tx.projectUpstreamFundFact.findMany({
+                  where: {
+                    projectId,
+                    factType: "affiliate_deduction",
+                    status: "confirmed",
+                    occurredAt: { lte: context.cutoffAt },
+                    confirmedAt: { lte: context.readAt }
+                  },
+                  select: {
+                    amountCents: true,
+                    effectDirection: true
+                  }
+                })
+              : Promise.resolve([]),
             tx.contract.count({ where: { projectId, voidedAt: null } }),
             tx.settlement.count({ where: { projectId } }),
             tx.paymentRequest.count({ where: { projectId } }),
@@ -998,6 +1014,12 @@ export async function getOperatingFundsOverview(deps: Pick<ProjectDependencies, 
               }
             : null;
 
+        const confirmedAffiliateDeductionCents = affiliateDeductionRows.reduce(
+          (sum, row) =>
+            sum + (row.effectDirection === "decrease" ? -row.amountCents : row.amountCents),
+          0n
+        );
+
         return {
           project: project
             ? {
@@ -1012,6 +1034,7 @@ export async function getOperatingFundsOverview(deps: Pick<ProjectDependencies, 
           generalContractorCompany,
           writtenCount,
           oralCount,
+          confirmedAffiliateDeductionCents,
           contracts,
           settlements,
           payments,
@@ -1037,6 +1060,7 @@ export async function getOperatingFundsOverview(deps: Pick<ProjectDependencies, 
     generalContractorCompany,
     writtenCount,
     oralCount,
+    confirmedAffiliateDeductionCents,
     contracts,
     settlements,
     payments,
@@ -1130,7 +1154,11 @@ export async function getOperatingFundsOverview(deps: Pick<ProjectDependencies, 
       affiliateRemittanceCents: constructionEnterprisePaidSummary.remittanceCents,
       supplierRefundsCents: null,
       availableFundsCents: projection.distribution.cashCeilingCents,
-      actualPaidCents: projection.actualFunds.confirmedProjectOutflowsCents,
+      actualPaidCents:
+        projection.actualFunds.cumulativePaidCents ??
+        projection.actualFunds.confirmedProjectOutflowsCents,
+      historicalOpeningPaidCents:
+        projection.actualFunds.historicalOpeningPaidCents ?? "0",
       approvalPendingOccupancyCents: approvalPendingOccupancyCents.toString(),
       approvedPendingPaymentCents: approvedPendingPaymentCents.toString(),
       financeRecordedOutflowCents: projection.actualFunds.confirmedProjectOutflowsCents
@@ -1171,8 +1199,7 @@ export async function getOperatingFundsOverview(deps: Pick<ProjectDependencies, 
     upstreamFunds: {
       ownerPaymentCents: null,
       affiliateRemittanceCents: constructionEnterprisePaidSummary.remittanceCents,
-      affiliateDeductionCents:
-        projection.restrictions.estimatedClearingExpenseCents ?? null,
+      affiliateDeductionCents: moneyCentsToApi(confirmedAffiliateDeductionCents),
       unreconciledReceiptDifferenceCents:
         projection.restrictions.openUncoveredReconciliationCents,
       writtenCount,

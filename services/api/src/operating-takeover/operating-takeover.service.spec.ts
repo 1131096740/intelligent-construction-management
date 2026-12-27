@@ -880,4 +880,220 @@ describe("OperatingTakeoverService", () => {
     }
   });
 
+  it("T-07: excludes LSFY- history expense batches from list/detail, maps affiliate remittance as fund_movement, and emits payable_increase for unpaid expenses & employee_advance", async () => {
+    const findMany = jest.fn().mockResolvedValue([
+      {
+        id: "b-ot",
+        projectId: "project-1",
+        batchNo: "OT-20261220-001",
+        sourceFileId: null,
+        sourceFileName: null,
+        sceneKeys: ["owner_settlement"],
+        status: "under_review",
+        revision: 1,
+        importFingerprint: "fp-ot",
+        totalRows: 1,
+        readyRows: 1,
+        blockedRows: 0,
+        warningRows: 0,
+        createdByUserId: "u-1",
+        activatedAt: null,
+        activatedByUserId: null,
+        createdAt: new Date("2026-12-20T00:00:00.000Z")
+      },
+      {
+        id: "b-lsfy",
+        projectId: "project-1",
+        batchNo: "LSFY-20261220-001",
+        sourceFileId: null,
+        sourceFileName: null,
+        sceneKeys: ["historical_expense"],
+        status: "under_review",
+        revision: 1,
+        importFingerprint: "fp-lsfy",
+        totalRows: 1,
+        readyRows: 1,
+        blockedRows: 0,
+        warningRows: 0,
+        createdByUserId: "u-1",
+        activatedAt: null,
+        activatedByUserId: null,
+        createdAt: new Date("2026-12-20T00:00:00.000Z")
+      }
+    ]);
+    const findFirst = jest.fn().mockResolvedValue({
+      id: "b-lsfy",
+      projectId: "project-1",
+      batchNo: "LSFY-20261220-001",
+      status: "under_review",
+      createdByUserId: "u-1",
+      rows: [],
+      attachmentGroups: [],
+      issues: [],
+      confirmations: [],
+      activation: null
+    });
+    const prisma = {
+      project: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "project-1",
+          operatingLedgerEffectiveDate: new Date("2026-10-16T00:00:00.000Z"),
+          contractingMode: "external_construction_enterprise",
+          generalContractorCompanyEntityId: null
+        })
+      },
+      operatingTakeoverBatch: { findMany, findFirst }
+    };
+    const service = new OperatingTakeoverService(
+      prisma as never,
+      {} as never,
+      { effectiveRoleKeys: jest.fn().mockResolvedValue(["finance_director"]) } as never,
+      {} as never,
+      {} as never,
+      {} as never
+    );
+
+    const listed = await service.list("project-1", "u-1");
+    expect(listed.map((b) => b.batchNo)).toEqual(["OT-20261220-001"]);
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          NOT: { batchNo: { startsWith: "LSFY-" } }
+        })
+      })
+    );
+    await expect(service.detail("project-1", "b-lsfy", "u-1")).rejects.toThrow("历史接管批次不存在");
+
+    const tx = {
+      project: prisma.project,
+      projectAffiliateAssignment: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: "assignment-1",
+          businessPartyId: "ce-1",
+          businessPartyVersionId: "ce-v1",
+          affiliateNameSnapshot: "施工企业甲",
+          affiliateCreditCodeSnapshot: "91530000CE"
+        })
+      },
+      projectParticipatingCompany: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: "ppc-1",
+          companyEntityId: "co-1",
+          companyNameSnapshot: "云南署舜建筑有限公司"
+        })
+      },
+      businessParty: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: "supplier-1",
+          name: "劳务分包队",
+          status: "active"
+        })
+      }
+    };
+    const factInputFn = (service as unknown as {
+      factInput: (
+        t: unknown,
+        pid: string,
+        b: unknown,
+        r: unknown,
+        actor: string
+      ) => Promise<{
+        input: {
+          factKind: string;
+          impacts: Array<{ impactKind: string; direction: string; amountCents: bigint; subject?: unknown }>;
+        };
+      }>;
+    }).factInput.bind(service);
+    const batch = { id: "b-ot", batchNo: "OT-20261220-001", confirmations: [] };
+
+    const remittance = await factInputFn(
+      tx,
+      "project-1",
+      batch,
+      {
+        id: "row-remit-1",
+        rowNo: 1,
+        sceneKey: "construction_enterprise_company_payment",
+        occurredAt: new Date("2026-08-10T00:00:00.000Z"),
+        valuesSnapshot: {
+          businessRef: "REMIT-1",
+          payeeName: "云南署舜建筑有限公司",
+          sourceDescription: "施工企业拨款"
+        },
+        evidenceLevel: "A",
+        revision: 1,
+        amountCents: 500_000n
+      },
+      "u-1"
+    );
+    expect(remittance.input.factKind).toBe("fund_movement");
+
+    const unpaidExpense = await factInputFn(
+      tx,
+      "project-1",
+      batch,
+      {
+        id: "row-unpaid-1",
+        rowNo: 2,
+        sceneKey: "historical_expense",
+        occurredAt: new Date("2026-08-10T00:00:00.000Z"),
+        valuesSnapshot: {
+          businessRef: "EXP-UNPAID-1",
+          costBearingCompanyName: "云南署舜建筑有限公司",
+          counterpartyName: "劳务分包队",
+          paymentStatus: "unpaid",
+          costCategoryCode: "crew_and_labor",
+          sourceDescription: "未付历史零星人工费"
+        },
+        evidenceLevel: "A",
+        revision: 1,
+        amountCents: 100_000n
+      },
+      "u-1"
+    );
+    expect(unpaidExpense.input.impacts).toEqual([
+      expect.objectContaining({ impactKind: "confirmed_cost", direction: "increase", amountCents: 100_000n }),
+      expect.objectContaining({
+        impactKind: "payable_increase",
+        direction: "increase",
+        amountCents: 100_000n,
+        subject: { kind: "downstream_counterparty", id: "supplier-1" }
+      })
+    ]);
+
+    const employeeOutOfPocket = await factInputFn(
+      tx,
+      "project-1",
+      batch,
+      {
+        id: "row-emp-adv-1",
+        rowNo: 3,
+        sceneKey: "employee_advance",
+        occurredAt: new Date("2026-08-10T00:00:00.000Z"),
+        valuesSnapshot: {
+          businessRef: "EMP-ADV-1",
+          employeeName: "张三",
+          entryType: "expense_advance",
+          costBearingCompanyName: "云南署舜建筑有限公司",
+          counterpartyName: "劳务分包队",
+          costCategoryCode: "project_daily_expense",
+          sourceDescription: "员工垫付未报销"
+        },
+        evidenceLevel: "A",
+        revision: 1,
+        amountCents: 50_000n
+      },
+      "u-1"
+    );
+    expect(employeeOutOfPocket.input.impacts).toEqual([
+      expect.objectContaining({ impactKind: "confirmed_cost", direction: "increase", amountCents: 50_000n }),
+      expect.objectContaining({
+        impactKind: "payable_increase",
+        direction: "increase",
+        amountCents: 50_000n,
+        subject: { kind: "employee", id: "employee:张三" }
+      })
+    ]);
+  });
+
 });

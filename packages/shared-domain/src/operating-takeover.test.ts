@@ -33,6 +33,11 @@ describe("operating takeover scene catalog", () => {
 
     expect(expense?.requiredProfessions).toEqual(["finance"]);
     expect(downstreamPayment?.requiredProfessions).toEqual(["contract", "finance"]);
+
+    const companyPayment = OPERATING_TAKEOVER_SCENE_DEFINITIONS.find(
+      (scene) => scene.key === "construction_enterprise_company_payment"
+    );
+    expect(companyPayment?.defaultFactKind).toBe("fund_movement");
   });
 
   it("derives view from operating_takeover.read and edit/import strictly from operating_takeover.manage without accountant write leakage", () => {

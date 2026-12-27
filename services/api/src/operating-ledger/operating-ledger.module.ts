@@ -89,6 +89,11 @@ import {
 } from "../project-fund-dispute/project-fund-dispute-operating-source.adapter";
 import { TEMPORARY_CONTRACT_ADVANCE_OPERATING_SOURCE_TYPE } from "../temporary-contract-advance/temporary-contract-advance.domain";
 import { TemporaryContractAdvanceOperatingSourceAdapter } from "../temporary-contract-advance/temporary-contract-advance-operating-source.adapter";
+import {
+  HISTORY_EXPENSE_CORRECTION_SOURCE_TYPE,
+  HISTORY_EXPENSE_SOURCE_TYPE
+} from "../history-expense/history-expense.domain";
+import { HistoryExpenseOperatingSourceAdapter } from "../history-expense/history-expense.service";
 
 export const OPERATING_SOURCE_TYPES = Object.freeze([
   "contract_version",
@@ -121,6 +126,8 @@ export const OPERATING_SOURCE_TYPES = Object.freeze([
   SPOT_PROCUREMENT_INVOICE_RECORD_SOURCE_TYPE,
   CONTRACT_TAKEOVER_HISTORICAL_PAYMENT_SOURCE_TYPE,
   OPERATING_TAKEOVER_SOURCE_TYPE,
+  HISTORY_EXPENSE_SOURCE_TYPE,
+  HISTORY_EXPENSE_CORRECTION_SOURCE_TYPE,
   NECESSARY_EXPENSE_RESERVE_SOURCE_TYPE,
   PROJECT_FUND_DISPUTE_SOURCE_TYPE,
   TEMPORARY_CONTRACT_ADVANCE_OPERATING_SOURCE_TYPE
@@ -158,6 +165,8 @@ export function createOperatingSourceRegistry(): OperatingSourceAdapterRegistry 
       new SpotProcurementInvoiceOperatingSourceAdapter(),
       new ContractTakeoverHistoricalPaymentOperatingSourceAdapter(),
       new OperatingTakeoverSourceAdapter(),
+      new HistoryExpenseOperatingSourceAdapter(HISTORY_EXPENSE_SOURCE_TYPE),
+      new HistoryExpenseOperatingSourceAdapter(HISTORY_EXPENSE_CORRECTION_SOURCE_TYPE),
       new NecessaryExpenseReserveOperatingSourceAdapter(),
       new ProjectFundDisputeOperatingSourceAdapter(),
       new TemporaryContractAdvanceOperatingSourceAdapter()

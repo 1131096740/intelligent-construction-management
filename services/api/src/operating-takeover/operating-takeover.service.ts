@@ -52,6 +52,7 @@ import {
   jsonValue,
   normalizeTakeoverRow,
   OPERATING_TAKEOVER_SOURCE_TYPE,
+  parseAmountCents,
   parseDateOnly,
   sceneDefinition,
   textValue
@@ -332,17 +333,20 @@ export class OperatingTakeoverService {
     await this.assertProjectAction(projectId, actorUserId, "operating_takeover.read");
     const rawBatches = await this.prisma.operatingTakeoverBatch.findMany({
       where: withDraftOwnerOnlyWhere(
-        { projectId },
+        { projectId, NOT: { batchNo: { startsWith: "LSFY-" } } },
         actorUserId,
         { ownerFields: ["createdByUserId"] }
       ) as Prisma.OperatingTakeoverBatchWhereInput,
       orderBy: { createdAt: "desc" }
     });
-    const batches = filterVisibleDraftRecords(rawBatches, {
-      actorUserId,
-      getStatus: (batch) => batch.status,
-      getOwnerUserIds: (batch) => [batch.createdByUserId]
-    });
+    const batches = filterVisibleDraftRecords(
+      rawBatches.filter((batch) => !isHistoryExpenseBatchNo(batch.batchNo)),
+      {
+        actorUserId,
+        getStatus: (batch) => batch.status,
+        getOwnerUserIds: (batch) => [batch.createdByUserId]
+      }
+    );
     return batches.map((batch) => this.serializeBatch(batch));
   }
 
@@ -358,7 +362,7 @@ export class OperatingTakeoverService {
         activation: true
       }
     });
-    if (!batch) throw new NotFoundException("历史接管批次不存在，请刷新后重试");
+    if (!batch || isHistoryExpenseBatchNo(batch.batchNo)) throw new NotFoundException("历史接管批次不存在，请刷新后重试");
     if (
       !canReadDraftRecord({
         status: batch.status,
@@ -496,7 +500,7 @@ export class OperatingTakeoverService {
     await this.assertProjectAction(projectId, actorUserId, "operating_takeover.manage");
     const project = await this.project(projectId);
     const current = await this.prisma.operatingTakeoverRow.findFirst({ where: { id: rowId, batchId, batch: { projectId } }, include: { batch: true } });
-    if (!current) throw new NotFoundException("历史接管行不存在，请刷新后重试");
+    if (!current || isHistoryExpenseBatchNo(current.batch.batchNo)) throw new NotFoundException("历史接管行不存在，请刷新后重试");
     if (current.batch.status === "activated") throw new ConflictException("批次已激活，只能追加更正或冲销，不能修改原接管行");
     if (current.revision !== input.expectedRevision) throw new ConflictException("接管行版本已变化，请刷新后再修改");
     const checked = await this.evaluateRows(projectId, actorUserId, [{ sceneKey: current.sceneKey, definitionVersion: current.definitionVersion, values: input.values }], project.operatingLedgerEffectiveDate, await this.existingRows(projectId, rowId), undefined, project.contractingMode);
@@ -546,7 +550,7 @@ export class OperatingTakeoverService {
         return idempotent;
       }
       const batch = await tx.operatingTakeoverBatch.findFirst({ where: { id: batchId, projectId }, include: { rows: { orderBy: [{ rowNo: "asc" }, { id: "asc" }] } } });
-      if (!batch) throw new NotFoundException("历史接管批次不存在，请刷新后重试");
+      if (!batch || isHistoryExpenseBatchNo(batch.batchNo)) throw new NotFoundException("历史接管批次不存在，请刷新后重试");
       if (batch.status === "activated") throw new ConflictException("批次已激活，不能重复确认");
       if (batch.status === "draft") throw new ConflictException("批次当前处于草稿状态，请等待发起人重新提交后再确认");
       if (batch.revision !== input.expectedRevision) throw new ConflictException("批次版本已变化，请刷新后再确认");
@@ -577,7 +581,7 @@ export class OperatingTakeoverService {
         where: { id: batchId, projectId },
         include: { rows: { orderBy: [{ rowNo: "asc" }, { id: "asc" }] }, confirmations: { orderBy: { confirmedAt: "desc" } }, activation: true }
       });
-      if (!batch) throw new NotFoundException("历史接管批次不存在，请刷新后重试");
+      if (!batch || isHistoryExpenseBatchNo(batch.batchNo)) throw new NotFoundException("历史接管批次不存在，请刷新后重试");
       if (batch.activation) return batch.activation;
       if (batch.status === "activated") throw new ConflictException("批次已激活，请刷新后重试");
       if (batch.status === "draft") throw new ConflictException("批次当前处于草稿状态，请等待发起人重新提交并确认后再激活");
@@ -653,7 +657,7 @@ export class OperatingTakeoverService {
         where: { id: batchId, projectId },
         include: { confirmations: true, activation: true }
       });
-      if (!batch) throw new NotFoundException("历史接管批次不存在，请刷新后重试");
+      if (!batch || isHistoryExpenseBatchNo(batch.batchNo)) throw new NotFoundException("历史接管批次不存在，请刷新后重试");
       if (batch.createdByUserId !== actorUserId) {
         throw new ForbiddenException("仅原历史经营接管批次发起人本人可撤回");
       }
@@ -706,7 +710,7 @@ export class OperatingTakeoverService {
           activation: true
         }
       });
-      if (!batch) throw new NotFoundException("历史接管批次不存在，请刷新后重试");
+      if (!batch || isHistoryExpenseBatchNo(batch.batchNo)) throw new NotFoundException("历史接管批次不存在，请刷新后重试");
       if (batch.createdByUserId !== actorUserId) {
         throw new ForbiddenException("仅原历史经营接管批次发起人本人可重新提交复核");
       }
@@ -742,8 +746,8 @@ export class OperatingTakeoverService {
     if (!textValue(input.purpose) || !input.fileIds.length) throw new BadRequestException("附件用途和附件不能为空");
     const result = await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "OperatingTakeoverBatch" WHERE "id" = ${batchId} AND "projectId" = ${projectId} FOR UPDATE`);
-      const batch = await tx.operatingTakeoverBatch.findFirst({ where: { id: batchId, projectId }, select: { id: true } });
-      if (!batch) throw new NotFoundException("历史接管批次不存在，请刷新后重试");
+      const batch = await tx.operatingTakeoverBatch.findFirst({ where: { id: batchId, projectId }, select: { id: true, batchNo: true } });
+      if (!batch || isHistoryExpenseBatchNo(batch.batchNo)) throw new NotFoundException("历史接管批次不存在，请刷新后重试");
       if (input.rowId) {
         const row = await tx.operatingTakeoverRow.findFirst({ where: { id: input.rowId, batchId }, select: { id: true } });
         if (!row) throw new BadRequestException("附件行不属于当前历史接管批次");
@@ -1041,7 +1045,28 @@ export class OperatingTakeoverService {
       case "fund_movement": return { actualPayer: await participant(values.actualPayerName), payee: await participant(values.payeeName) };
       case "invoice_tax_settlement": return { payee: await party(values.counterpartyName, "downstream_counterparty") };
       case "financial_reconciliation": return { payee: await party(values.counterpartyName, "downstream_counterparty") };
-      default: return { costBearingCompany: await participant(values.costBearingCompanyName) };
+      default: {
+        const costBearingCompany = await participant(values.costBearingCompanyName);
+        const paymentStatus = textValue(values.paymentStatus);
+        const payeeText = textValue(values.payeeName ?? values.counterpartyName);
+        if (
+          (paymentStatus === "unpaid" || paymentStatus === "partially_paid") &&
+          payeeText &&
+          typeof tx.businessParty?.findFirst === "function"
+        ) {
+          const foundPayee = await tx.businessParty.findFirst({
+            where: { name: payeeText, status: "active" },
+            select: { id: true }
+          });
+          if (foundPayee) {
+            return {
+              costBearingCompany,
+              payee: { kind: "downstream_counterparty", id: foundPayee.id }
+            };
+          }
+        }
+        return { costBearingCompany };
+      }
     }
   }
 
@@ -1053,7 +1078,7 @@ export class OperatingTakeoverService {
     if (!normalizedSourceBusinessId) {
       throw new BadRequestException("历史接管影响分录缺少来源业务行标识");
     }
-    const impact = (key: string, impactKind: OperatingImpactKind, direction: "increase" | "decrease" | "notice", subjectRole?: OperatingSubjectRole, subject?: OperatingSubjectReference): OperatingImpactInput => ({ idempotencyKey: `${normalizedSourceBusinessId}:${key}:${amountCents.toString()}`, sourceImpactKey: key, impactKind, direction, amountCents, subjectRole, subject, costCategoryCode: textValue(values.costCategoryCode) as PrimaryCostCategoryCode | undefined, description: textValue(values.sourceDescription), impactSnapshot: { sceneKey } });
+    const impact = (key: string, impactKind: OperatingImpactKind, direction: "increase" | "decrease" | "notice", subjectRole?: OperatingSubjectRole, subject?: OperatingSubjectReference, overrideAmountCents: bigint = amountCents): OperatingImpactInput => ({ idempotencyKey: `${normalizedSourceBusinessId}:${key}:${overrideAmountCents.toString()}`, sourceImpactKey: key, impactKind, direction, amountCents: overrideAmountCents, subjectRole, subject, costCategoryCode: textValue(values.costCategoryCode) as PrimaryCostCategoryCode | undefined, description: textValue(values.sourceDescription), impactSnapshot: { sceneKey } });
     switch (sceneKey) {
       case "owner_settlement": return [impact("income", "confirmed_income", "increase", "creditor", subjects.creditor), impact("receivable", "receivable_increase", "increase", "debtor", subjects.debtor)];
       case "owner_payment": return [impact("receivable", "receivable_decrease", "decrease", "actual_payer", subjects.actualPayer), impact("funds", isSelfOperated ? "company_project_funds_increase" : "construction_enterprise_funds_increase", "increase", "payee", subjects.payee)];
@@ -1072,7 +1097,7 @@ export class OperatingTakeoverService {
       }
       case "employee_advance": {
         const entryType = textValue(values.entryType);
-        if (entryType === "expense_advance") return [impact("cost", "confirmed_cost", "increase", "cost_bearing_company", subjects.costBearingCompany), impact("receivable", "receivable_increase", "increase", "creditor", subjects.creditor)];
+        if (entryType === "expense_advance") return [impact("cost", "confirmed_cost", "increase", "cost_bearing_company", subjects.costBearingCompany), impact("payable", "payable_increase", "increase", "payee", subjects.debtor)];
         if (entryType === "disbursement") return [impact("receivable", "receivable_increase", "increase", "creditor", subjects.creditor), impact("funds", "company_project_funds_decrease", "decrease", "actual_payer", subjects.actualPayer)];
         if (entryType === "offset") return [impact("receivable", "receivable_decrease", "decrease", "creditor", subjects.creditor)];
         if (entryType === "repayment") return [impact("receivable", "receivable_decrease", "decrease", "creditor", subjects.creditor), impact("funds", "company_project_funds_increase", "increase", "payee", subjects.payee)];
@@ -1084,7 +1109,42 @@ export class OperatingTakeoverService {
       case "fund_movement": return [impact("out", "company_project_funds_decrease", "decrease", "actual_payer", subjects.actualPayer), impact("in", "company_project_funds_increase", "increase", "payee", subjects.payee)];
       case "invoice_tax_settlement": return [impact("invoice", "invoice_reference", "notice", "payee", subjects.payee)];
       case "financial_reconciliation": return [impact("gap", "evidence_gap_notice", "notice")];
-      default: return [impact("cost", "confirmed_cost", "increase", "cost_bearing_company", subjects.costBearingCompany)];
+      default: {
+        const paymentStatus = textValue(values.paymentStatus);
+        const expenseImpacts: OperatingImpactInput[] = [
+          impact("cost", "confirmed_cost", "increase", "cost_bearing_company", subjects.costBearingCompany)
+        ];
+        if (paymentStatus === "unpaid") {
+          expenseImpacts.push(
+            impact(
+              "payable",
+              "payable_increase",
+              "increase",
+              subjects.payee ? "payee" : undefined,
+              subjects.payee
+            )
+          );
+        } else if (paymentStatus === "partially_paid") {
+          const paidText = textValue(values.paidAmountYuan);
+          if (paidText) {
+            const paidCents = parseAmountCents(paidText);
+            const remainingCents = amountCents - paidCents;
+            if (remainingCents > 0n) {
+              expenseImpacts.push(
+                impact(
+                  "payable",
+                  "payable_increase",
+                  "increase",
+                  subjects.payee ? "payee" : undefined,
+                  subjects.payee,
+                  remainingCents
+                )
+              );
+            }
+          }
+        }
+        return expenseImpacts;
+      }
     }
   }
 
@@ -1201,6 +1261,10 @@ export class OperatingTakeoverService {
       createdAt: batch.createdAt?.toISOString() ?? null
     };
   }
+}
+
+function isHistoryExpenseBatchNo(batchNo: string | null | undefined): boolean {
+  return typeof batchNo === "string" && batchNo.startsWith("LSFY-");
 }
 
 function batchRowsSnapshot(

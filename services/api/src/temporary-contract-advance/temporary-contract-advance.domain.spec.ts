@@ -237,12 +237,68 @@ describe("temporary-contract-advance domain & operating adapter (#560)", () => {
     ]);
 
     const bind = adapter.toOperatingFactInput(
-      makeSnapshot("bind:b1", { eventKind: "contract_bind" })
+      makeSnapshot("bind:b1", {
+        eventKind: "contract_bind",
+        contractId: "contract-1",
+        contractVersionId: "contract-ver-1"
+      })
     );
     expect(bind.input.factKind).toBe("fund_movement");
     expect(bind.input.direction).toBe("neutral");
-    expect(bind.input.impacts.map((i) => [i.impactKind, i.direction])).toEqual([
-      ["receivable_decrease", "decrease"]
+    expect(bind.input.subjects.debtor).toEqual({ kind: "participating_company", id: "company-1" });
+    expect(bind.input.impacts.map((i) => [i.impactKind, i.direction, i.subjectRole])).toEqual([
+      ["receivable_decrease", "decrease", "creditor"],
+      ["payable_decrease", "decrease", "payee"]
+    ]);
+    expect(bind.input.impacts[1]).toEqual(
+      expect.objectContaining({
+        sourceImpactKey: "payable:contract-1",
+        subject: { kind: "downstream_counterparty", id: "party-ver-1" },
+        impactSnapshot: expect.objectContaining({
+          contractId: "contract-1",
+          contractVersionId: "contract-ver-1",
+          temporaryAdvanceId: "adv-1"
+        })
+      })
+    );
+
+    // T-06: included_in_opening skips funds_decrease while keeping receivable_increase
+    const execIncluded = adapter.toOperatingFactInput(
+      makeSnapshot("exec:opening-1", {
+        eventKind: "execution",
+        openingTreatment: "included_in_opening"
+      })
+    );
+    expect(execIncluded.input.impacts.map((i) => [i.impactKind, i.direction])).toEqual([
+      ["receivable_increase", "increase"]
+    ]);
+
+    // T-06: public_cash channel emits public_cash_funds_decrease (never company_project_funds_decrease)
+    const execPublicCash = adapter.toOperatingFactInput(
+      makeSnapshot("exec:cash-1", {
+        eventKind: "execution",
+        fundingChannel: "public_cash"
+      })
+    );
+    expect(execPublicCash.input.subjects.actualPayer).toEqual({
+      kind: "public_cash",
+      id: "public_cash"
+    });
+    expect(execPublicCash.input.impacts.map((i) => [i.impactKind, i.direction, i.subject])).toEqual([
+      ["public_cash_funds_decrease", "decrease", { kind: "public_cash", id: "public_cash" }],
+      ["receivable_increase", "increase", { kind: "participating_company", id: "company-1" }]
+    ]);
+
+    // T-06: public_cash + included_in_opening also skips public_cash_funds_decrease
+    const execPublicCashOpening = adapter.toOperatingFactInput(
+      makeSnapshot("exec:cash-opening-1", {
+        eventKind: "execution",
+        fundingChannel: "public_cash",
+        openingTreatment: "included_in_opening"
+      })
+    );
+    expect(execPublicCashOpening.input.impacts.map((i) => i.impactKind)).toEqual([
+      "receivable_increase"
     ]);
 
     const refund = adapter.toOperatingFactInput(
@@ -286,5 +342,90 @@ describe("temporary-contract-advance domain & operating adapter (#560)", () => {
         })
       )
     ).toThrow("不受支持");
+  });
+
+  it("extracts public_cash fundingChannel and openingTreatment from execution rows in readSourceSnapshot (T-06)", async () => {
+    const adapter = new TemporaryContractAdvanceOperatingSourceAdapter();
+    const tx = {
+      project: {
+        findUnique: jest.fn().mockResolvedValue({
+          operatingLedgerEffectiveDate: new Date("2026-01-01T00:00:00.000Z")
+        })
+      },
+      projectAffiliateAssignment: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: "aff-assign-1",
+          businessPartyVersionId: "aff-ver-1",
+          affiliateNameSnapshot: "施工总包企业",
+          affiliateCreditCodeSnapshot: "91520100MA00000001"
+        })
+      },
+      temporaryContractAdvanceExecution: {
+        findFirst: jest
+          .fn()
+          .mockResolvedValueOnce({
+            id: "exec-pub-1",
+            amountCents: 500_000n,
+            paidAt: new Date("2026-12-08T08:00:00.000Z"),
+            voucherFileId: "v-1",
+            executedByUserId: "keeper-1",
+            companyEntityIdSnapshot: "company-1",
+            openingTreatment: "not_included",
+            account: { kind: "public_cash", companyEntityId: null },
+            createdAt: new Date("2026-12-08T08:00:00.000Z"),
+            advance: {
+              id: "adv-1",
+              code: "ZFK-20261208-0001",
+              projectId: "project-1",
+              payeeBusinessPartyVersionId: "party-ver-1",
+              payeeNameSnapshot: "贵州恒兴建材有限公司"
+            }
+          })
+          .mockResolvedValueOnce({
+            id: "exec-open-1",
+            amountCents: 600_000n,
+            paidAt: new Date("2026-11-01T08:00:00.000Z"),
+            voucherFileId: "v-2",
+            executedByUserId: "cashier-1",
+            companyEntityIdSnapshot: "company-1",
+            openingTreatment: "included_in_opening",
+            account: { kind: "company", companyEntityId: "company-1" },
+            createdAt: new Date("2026-12-08T08:00:00.000Z"),
+            advance: {
+              id: "adv-1",
+              code: "ZFK-20261208-0001",
+              projectId: "project-1",
+              payeeBusinessPartyVersionId: "party-ver-1",
+              payeeNameSnapshot: "贵州恒兴建材有限公司"
+            }
+          })
+      }
+    };
+
+    const pubSnap = await adapter.readSourceSnapshot(tx as never, {
+      projectId: "project-1",
+      sourceType: TEMPORARY_CONTRACT_ADVANCE_OPERATING_SOURCE_TYPE,
+      sourceBusinessId: "exec:exec-pub-1"
+    });
+    expect(pubSnap?.sourceSnapshot).toMatchObject({
+      fundingChannel: "public_cash"
+    });
+    expect(pubSnap?.sourceSnapshot).not.toHaveProperty("openingTreatment");
+    const pubFact = adapter.toOperatingFactInput(pubSnap!);
+    expect(pubFact.input.impacts.map((i) => i.impactKind)).toEqual([
+      "public_cash_funds_decrease",
+      "receivable_increase"
+    ]);
+
+    const openSnap = await adapter.readSourceSnapshot(tx as never, {
+      projectId: "project-1",
+      sourceType: TEMPORARY_CONTRACT_ADVANCE_OPERATING_SOURCE_TYPE,
+      sourceBusinessId: "exec:exec-open-1"
+    });
+    expect(openSnap?.sourceSnapshot).toMatchObject({
+      openingTreatment: "included_in_opening"
+    });
+    const openFact = adapter.toOperatingFactInput(openSnap!);
+    expect(openFact.input.impacts.map((i) => i.impactKind)).toEqual(["receivable_increase"]);
   });
 });

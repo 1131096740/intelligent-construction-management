@@ -428,14 +428,24 @@ describe("project operating overview structure", () => {
     expect(source).toContain('data-testid="toggle-zero-operating-metrics"');
 
     expect(source).toContain('title="项目资金水位拆解"');
+    expect(source).toContain("cashWaterfall.baseTitle");
     expect(source).toContain("cashWaterfall.baseLabel");
     expect(source).toContain("cashWaterfall.value.paidLabel");
+    expect(source).toContain("cashWaterfall.value.lockedTitle");
+    expect(source).toContain("cashWaterfall.value.lockedBreakdownText");
     expect(source).toContain("cashWaterfall.value.lockedLabel");
     expect(source).toContain("cashWaterfall.value.freeLabel");
     expect(source).toContain("cashWaterfall.value.paidPctText");
     expect(source).toContain("cashWaterfall.value.lockedPctText");
     expect(source).toContain("cashWaterfall.value.freePctText");
     expect(source).toContain("cashWaterfall.reconcileWarning");
+    expect(source).not.toContain('label: "预留与争议锁定"');
+    expect(source).toContain('"项目累计实收（含业主付施工企业）": { group: "inflow" }');
+    expect(source).toContain('施工企业已转我方: { group: "inflow" }');
+    expect(source).toContain('"已实付（全周期累计）": { group: "outflow" }');
+    expect(source).toContain('"其中：历史接管期初已付": { group: "outflow" }');
+    expect(source).toContain('"其中：财务已记出账（上线后）": { group: "outflow" }');
+    expect(source).toContain("isCollapsibleZeroOperatingMetricItem");
 
     expect(periodContextBarSource).toContain('<JgStatusTag');
     expect(periodContextBarSource).toContain('variant="dot"');

@@ -23,11 +23,20 @@ import { evaluateHistoryExpenseRows, normalizeHistoryExpenseInputRows } from "./
 import { exportHistoryExpenseTemplate, parseHistoryExpenseExcel } from "./history-expense-excel";
 import {
   type AppendOperatingFactInput,
+  type OperatingFactEntryKind,
+  type OperatingFactSubjects,
   type OperatingFactWriteResult,
   type OperatingImpactInput,
+  type OperatingLedgerTransaction,
   OperatingLedgerService,
   type OperatingSubjectReference
 } from "../operating-ledger/operating-ledger.service";
+import type {
+  OperatingSourceAdapter,
+  OperatingSourceFactInput,
+  OperatingSourceLocator,
+  OperatingSourceSnapshot
+} from "../operating-ledger/operating-source-adapter";
 import {
   HISTORY_EXPENSE_PAYMENT_STATUSES,
   HISTORY_EXPENSE_PAYMENT_STATUS_LABELS,
@@ -408,8 +417,10 @@ export class HistoryExpenseService {
       throw new ForbiddenException("当前账号无权查看他人历史费用草稿批次");
     }
     const rows = batch.rows.map((row) => this.serializeRow(row));
+    const supersededRowIds = supersededHistoryExpenseRowIds(batch.rows);
+    const effectiveRowsForSummary = rows.filter((row) => !supersededRowIds.has(row.id));
     const summary = summarizeHistoryExpenseRows(
-      rows.map((row) => ({
+      effectiveRowsForSummary.map((row) => ({
         reviewStatus: row.reviewStatus,
         posted: row.generatedFactId !== null,
         amountCents: BigInt(row.amountCents ?? "0"),
@@ -1476,6 +1487,26 @@ export class HistoryExpenseService {
   }
 }
 
+function supersededHistoryExpenseRowIds(
+  rows: ReadonlyArray<{
+    id?: string;
+    generatedFactId: string | null;
+    valuesSnapshot?: Prisma.JsonValue | null;
+  }>
+): Set<string> {
+  const superseded = new Set<string>();
+  for (const row of rows) {
+    if (!row.generatedFactId) continue;
+    const rawValues = row.valuesSnapshot;
+    if (!rawValues || typeof rawValues !== "object" || Array.isArray(rawValues)) continue;
+    const meta = correctionMeta(rawValues as Record<string, unknown>);
+    if (meta?.originalRowId) {
+      superseded.add(meta.originalRowId);
+    }
+  }
+  return superseded;
+}
+
 function correctionMeta(values: Record<string, unknown>): {
   originalRowId?: string;
   originalFactId?: string;
@@ -1491,4 +1522,211 @@ function snapshotFingerprint(value: Prisma.JsonValue): string | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
   const fingerprintValue = (value as Record<string, Prisma.JsonValue>).fingerprint;
   return typeof fingerprintValue === "string" ? fingerprintValue : undefined;
+}
+
+type StoredHistoryExpenseFact = Prisma.OperatingFactGetPayload<{
+  include: { impacts: true };
+}>;
+
+const HISTORY_EXPENSE_ENTRY_KINDS: ReadonlySet<OperatingFactEntryKind> = new Set([
+  "original",
+  "correction",
+  "reversal"
+]);
+
+function stripDerivedImpactSubjectSnapshot(
+  value: Prisma.JsonValue | null | undefined
+): Prisma.InputJsonObject | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const entries = Object.entries(value as Record<string, Prisma.InputJsonValue>).filter(
+    ([key]) => key !== "subjectSnapshot"
+  );
+  return entries.length > 0 ? (Object.fromEntries(entries) as Prisma.InputJsonObject) : undefined;
+}
+
+function storedFactSubjects(fact: StoredHistoryExpenseFact): OperatingFactSubjects {
+  const subjects: OperatingFactSubjects = {};
+  if (fact.debtorSubjectKind && fact.debtorSubjectId) {
+    subjects.debtor = {
+      kind: fact.debtorSubjectKind as OperatingSubjectReference["kind"],
+      id: fact.debtorSubjectId
+    };
+  }
+  if (fact.creditorSubjectKind && fact.creditorSubjectId) {
+    subjects.creditor = {
+      kind: fact.creditorSubjectKind as OperatingSubjectReference["kind"],
+      id: fact.creditorSubjectId
+    };
+  }
+  if (fact.approvedPayerSubjectKind && fact.approvedPayerSubjectId) {
+    subjects.approvedPayer = {
+      kind: fact.approvedPayerSubjectKind as OperatingSubjectReference["kind"],
+      id: fact.approvedPayerSubjectId
+    };
+  }
+  if (fact.actualPayerSubjectKind && fact.actualPayerSubjectId) {
+    subjects.actualPayer = {
+      kind: fact.actualPayerSubjectKind as OperatingSubjectReference["kind"],
+      id: fact.actualPayerSubjectId
+    };
+  }
+  if (fact.payeeSubjectKind && fact.payeeSubjectId) {
+    subjects.payee = {
+      kind: fact.payeeSubjectKind as OperatingSubjectReference["kind"],
+      id: fact.payeeSubjectId
+    };
+  }
+  if (fact.costBearingCompanySubjectKind && fact.costBearingCompanySubjectId) {
+    subjects.costBearingCompany = {
+      kind: fact.costBearingCompanySubjectKind as OperatingSubjectReference["kind"],
+      id: fact.costBearingCompanySubjectId
+    };
+  }
+  return subjects;
+}
+
+export class HistoryExpenseOperatingSourceAdapter implements OperatingSourceAdapter {
+  private readonly persistedFactBySnapshot = new WeakMap<
+    OperatingSourceSnapshot,
+    StoredHistoryExpenseFact
+  >();
+
+  constructor(
+    readonly sourceType:
+      | typeof HISTORY_EXPENSE_SOURCE_TYPE
+      | typeof HISTORY_EXPENSE_CORRECTION_SOURCE_TYPE
+  ) {}
+
+  async readProjectSnapshots(
+    tx: OperatingLedgerTransaction,
+    projectId: string
+  ): Promise<readonly OperatingSourceSnapshot[]> {
+    if (typeof tx.operatingFact?.findMany !== "function") return [];
+    const facts = await tx.operatingFact.findMany({
+      where: { projectId, sourceType: this.sourceType, status: "confirmed" },
+      include: { impacts: true },
+      orderBy: [{ occurredAt: "asc" }, { id: "asc" }]
+    });
+    return facts.map((fact) => this.wrapStoredFact(fact));
+  }
+
+  async readSourceSnapshot(
+    tx: OperatingLedgerTransaction,
+    locator: OperatingSourceLocator
+  ): Promise<OperatingSourceSnapshot | null> {
+    if (typeof tx.operatingFact?.findFirst !== "function") return null;
+    const fact = await tx.operatingFact.findFirst({
+      where: {
+        projectId: locator.projectId,
+        sourceType: this.sourceType,
+        sourceBusinessId: locator.sourceBusinessId,
+        status: "confirmed"
+      },
+      include: { impacts: true }
+    });
+    return fact ? this.wrapStoredFact(fact) : null;
+  }
+
+  toOperatingFactInput(snapshot: OperatingSourceSnapshot): OperatingSourceFactInput {
+    const stored = this.persistedFactBySnapshot.get(snapshot);
+    if (!stored) {
+      throw new BadRequestException("历史费用来源快照缺少已确认经营事实，无法重放");
+    }
+    const rawEntryKind = stored.entryKind ?? "original";
+    if (!HISTORY_EXPENSE_ENTRY_KINDS.has(rawEntryKind as OperatingFactEntryKind)) {
+      throw new BadRequestException("历史费用经营事实登记类型不正确");
+    }
+    const entryKind = rawEntryKind as OperatingFactEntryKind;
+    if (entryKind !== "original" && !stored.adjustsFactId) {
+      throw new BadRequestException("历史费用更正或冲销事实必须引用原经营事实");
+    }
+    if (stored.amountCents === null || stored.confirmedAt === null) {
+      throw new BadRequestException("历史费用经营事实金额或确认时间不完整");
+    }
+    const impacts: OperatingImpactInput[] = stored.impacts.map((impact) => {
+      if (impact.amountCents === null) {
+        throw new BadRequestException("历史费用经营影响分录缺少金额");
+      }
+      const impactSnapshot = stripDerivedImpactSubjectSnapshot(impact.impactSnapshot);
+      return {
+        idempotencyKey: impact.idempotencyKey,
+        sourceImpactKey: impact.sourceImpactKey,
+        impactKind: impact.impactKind as OperatingImpactInput["impactKind"],
+        direction: impact.direction as OperatingImpactInput["direction"],
+        amountCents: impact.amountCents,
+        ...(impact.subjectRole
+          ? { subjectRole: impact.subjectRole as OperatingImpactInput["subjectRole"] }
+          : {}),
+        ...(impact.subjectKind && impact.subjectId
+          ? {
+              subject: {
+                kind: impact.subjectKind as OperatingSubjectReference["kind"],
+                id: impact.subjectId
+              }
+            }
+          : {}),
+        ...(impact.costCategoryCode
+          ? { costCategoryCode: impact.costCategoryCode as OperatingImpactInput["costCategoryCode"] }
+          : {}),
+        ...(impact.fundPurpose ? { fundPurpose: impact.fundPurpose } : {}),
+        ...(impact.description ? { description: impact.description } : {}),
+        ...(impactSnapshot ? { impactSnapshot } : {})
+      };
+    });
+    const basisSnapshot =
+      stored.basisSnapshot &&
+      typeof stored.basisSnapshot === "object" &&
+      !Array.isArray(stored.basisSnapshot)
+        ? (stored.basisSnapshot as Prisma.InputJsonObject)
+        : undefined;
+    const input: AppendOperatingFactInput = {
+      projectId: snapshot.projectId,
+      sourceType: snapshot.sourceType,
+      sourceBusinessId: snapshot.sourceBusinessId,
+      sourceBusinessCode: snapshot.sourceBusinessCode,
+      sourceVersion: snapshot.sourceVersion,
+      idempotencyKey: stored.idempotencyKey,
+      occurredAt: stored.occurredAt,
+      confirmedAt: stored.confirmedAt,
+      confirmedByUserId: stored.confirmedByUserId,
+      factKind: stored.factKind as AppendOperatingFactInput["factKind"],
+      operatingLevel: stored.operatingLevel as AppendOperatingFactInput["operatingLevel"],
+      evidenceLevel: stored.evidenceLevel as AppendOperatingFactInput["evidenceLevel"],
+      amountCents: stored.amountCents,
+      currencyCode: stored.currencyCode,
+      direction: stored.direction as AppendOperatingFactInput["direction"],
+      isBeforeOperatingLedgerEffectiveDate: stored.isBeforeOperatingLedgerEffectiveDate,
+      affiliateAssignmentId: stored.affiliateAssignmentId,
+      affiliateBusinessPartyVersionId: stored.affiliateBusinessPartyVersionId,
+      affiliateNameSnapshot: stored.affiliateNameSnapshot,
+      ...(stored.affiliateCreditCodeSnapshot
+        ? { affiliateCreditCodeSnapshot: stored.affiliateCreditCodeSnapshot }
+        : {}),
+      ...(stored.historicalTakeoverBatchId
+        ? { historicalTakeoverBatchId: stored.historicalTakeoverBatchId }
+        : {}),
+      sourceSnapshot: snapshot.sourceSnapshot,
+      ...(basisSnapshot ? { basisSnapshot } : {}),
+      subjects: storedFactSubjects(stored),
+      impacts,
+      ...(entryKind !== "original" && stored.adjustsFactId
+        ? { adjustsFactId: stored.adjustsFactId }
+        : {})
+    };
+    return { entryKind, input };
+  }
+
+  private wrapStoredFact(fact: StoredHistoryExpenseFact): OperatingSourceSnapshot {
+    const snapshot: OperatingSourceSnapshot = {
+      projectId: fact.projectId,
+      sourceType: fact.sourceType,
+      sourceBusinessId: fact.sourceBusinessId,
+      sourceBusinessCode: fact.sourceBusinessCode,
+      sourceVersion: fact.sourceVersion,
+      status: "confirmed",
+      sourceSnapshot: fact.sourceSnapshot as Prisma.InputJsonObject
+    };
+    this.persistedFactBySnapshot.set(snapshot, fact);
+    return snapshot;
+  }
 }

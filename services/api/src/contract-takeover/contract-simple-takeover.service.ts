@@ -2881,7 +2881,10 @@ export class ContractSimpleTakeoverService {
               );
             }
             const shouldAppendSimpleOpeningPaid = isSettlementContract
-              ? normalAllocatedCents > 0n && Boolean(historicalInitialSettlementId)
+              ? signingSubjectType === "upward"
+                ? normalAllocatedCents > 0n && Boolean(historicalInitialSettlementId)
+                : (normalAllocatedCents > 0n && Boolean(historicalInitialSettlementId)) ||
+                  excessAllocatedCents > 0n
               : signingSubjectType !== "upward" && historicalPaidTotalCents > 0n;
             if (shouldAppendSimpleOpeningPaid) {
               await this.operatingSources.appendConfirmedSourceIfEnabledInTransaction(

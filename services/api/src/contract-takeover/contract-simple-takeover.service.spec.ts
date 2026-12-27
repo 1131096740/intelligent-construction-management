@@ -986,6 +986,39 @@ describe("ContractSimpleTakeoverService unit tests", () => {
     expect(snap.takeover.historicalPaidYuan).toBe(50000);
   });
 
+  it("T-02: appends simple-opening-paid operating fact even when settled is 0 and pure advance paid > 0", async () => {
+    const tx = makeApproveTx({
+      contractTypeKey: "material_purchase",
+      amountYuan: 100000,
+      historicalSettledYuan: 0,
+      historicalPaidYuan: 30000,
+      operatingLedgerEffectiveDate: new Date("2026-01-01T00:00:00Z")
+    });
+    const { service, operatingSources } = await buildService(tx);
+    await service.approveReview("takeover-1", "director-1", { confirmationPassword: "pw" });
+
+    expect(tx.settlement.create).not.toHaveBeenCalled();
+    expect(tx.contractTakeover.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          historicalSettledCents: 0n,
+          historicalPaidCents: 0n,
+          historicalAdvancePaidCents: 3_000_000n,
+          historicalInitialSettlementId: null
+        })
+      })
+    );
+    expect(operatingSources.appendConfirmedSourceIfEnabledInTransaction).toHaveBeenCalledWith(
+      tx,
+      {
+        projectId: "proj-1",
+        sourceType: "contract_takeover_historical_payment",
+        sourceBusinessId: "simple-opening-paid:takeover-1"
+      },
+      "director-1"
+    );
+  });
+
   it.each([
     "material_purchase",
     "equipment_rental",

@@ -77,7 +77,7 @@ describe("POL-08 construction-enterprise operating source adapters", () => {
     expect(input.impacts.some((impact) => impact.impactKind === "payable_increase")).toBe(false);
   });
 
-  it("maps an owner payment to construction-enterprise funds without income or company cash", async () => {
+  it("maps an owner payment to construction-enterprise funds and reduces receivable even without upstreamSettlementId", async () => {
     const adapter = new ProjectUpstreamFundFactOperatingSourceAdapter();
     const snapshot = await adapter.readSourceSnapshot(
       upstreamFundTx() as never,
@@ -100,17 +100,23 @@ describe("POL-08 construction-enterprise operating source adapters", () => {
         impactKind: "construction_enterprise_funds_increase",
         amountCents: 1_000_00n,
         direction: "increase"
+      }),
+      expect.objectContaining({
+        impactKind: "receivable_decrease",
+        amountCents: 1_000_00n,
+        direction: "decrease"
       })
     ]);
     expect(input.impacts.some((impact) => impact.impactKind === "confirmed_income")).toBe(false);
     expect(input.impacts.some((impact) => impact.impactKind.startsWith("company_") || impact.impactKind === "company_project_funds_increase")).toBe(false);
   });
 
-  it("uses an explicitly linked owner settlement to reduce the receivable", async () => {
+  it("uses an explicitly linked owner settlement to reduce the receivable with decrease direction and reverses cleanly", async () => {
     const adapter = new ProjectUpstreamFundFactOperatingSourceAdapter();
     const tx = upstreamFundTx();
+    const base = await tx.projectUpstreamFundFact.findFirst();
     tx.projectUpstreamFundFact.findFirst.mockResolvedValue({
-      ...(await tx.projectUpstreamFundFact.findFirst()),
+      ...base,
       upstreamSettlementId: "upstream-settlement-1"
     });
     const snapshot = await adapter.readSourceSnapshot(tx as never, {
@@ -121,14 +127,45 @@ describe("POL-08 construction-enterprise operating source adapters", () => {
 
     const { input } = adapter.toOperatingFactInput(snapshot!);
 
-    expect(input.impacts).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          impactKind: "receivable_decrease",
-          amountCents: 1_000_00n
-        })
-      ])
-    );
+    expect(input.impacts).toEqual([
+      expect.objectContaining({
+        impactKind: "construction_enterprise_funds_increase",
+        amountCents: 1_000_00n,
+        direction: "increase"
+      }),
+      expect.objectContaining({
+        impactKind: "receivable_decrease",
+        amountCents: 1_000_00n,
+        direction: "decrease"
+      })
+    ]);
+
+    tx.projectUpstreamFundFact.findFirst.mockResolvedValue({
+      ...base,
+      entryKind: "reversal",
+      adjustsFactId: "fund-fact-1",
+      effectDirection: "decrease",
+      upstreamSettlementId: null
+    });
+    const reversalSnapshot = await adapter.readSourceSnapshot(tx as never, {
+      projectId: "project-1",
+      sourceType: adapter.sourceType,
+      sourceBusinessId: "fund-fact-1"
+    });
+    const reversal = adapter.toOperatingFactInput(reversalSnapshot!);
+    expect(reversal.entryKind).toBe("reversal");
+    expect(reversal.input.impacts).toEqual([
+      expect.objectContaining({
+        impactKind: "construction_enterprise_funds_increase",
+        amountCents: 1_000_00n,
+        direction: "decrease"
+      }),
+      expect.objectContaining({
+        impactKind: "receivable_decrease",
+        amountCents: 1_000_00n,
+        direction: "increase"
+      })
+    ]);
   });
 
   it("maps a company remittance with immutable contract, settlement, invoice, and payable lineage", async () => {

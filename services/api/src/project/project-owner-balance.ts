@@ -94,7 +94,11 @@ export async function readProjectOwnerBalance(
             CASE WHEN a."businessPartyId" IS NOT NULL THEN 'ce:' || a."businessPartyId" END
         END AS contractor,
         CASE WHEN i.direction IN ('increase', 'decrease') THEN
-          CASE WHEN i.direction = 'decrease' THEN -1 ELSE 1 END *
+          CASE
+            WHEN i."impactKind" = 'receivable_decrease'
+              THEN CASE WHEN i.direction = 'decrease' THEN 1 ELSE -1 END
+            ELSE CASE WHEN i.direction = 'decrease' THEN -1 ELSE 1 END
+          END *
           CASE i."numericProtocolVersion" WHEN 1 THEN i."amountCents"::numeric / 100
             WHEN 2 THEN i."amountYuan" END
         END AS amount
@@ -114,7 +118,26 @@ export async function readProjectOwnerBalance(
             f."factKind" = 'owner_payment'
             AND f."actualPayerSubjectKind" = 'owner'
             AND (
-              (p."contractingMode" = 'self_operated' AND i."impactKind" = 'company_project_funds_increase')
+              (
+                p."contractingMode" = 'self_operated'
+                AND (
+                  i."impactKind" = 'company_project_funds_increase'
+                  OR (
+                    f."sourceType" = 'project_upstream_fund_fact'
+                    AND f."sourceSnapshot" ->> 'factType' = 'owner_payment_to_company'
+                    AND f."sourceSnapshot" ->> 'fundOpeningTreatment' = 'included_in_opening'
+                    AND i."impactKind" = 'receivable_decrease'
+                    AND NOT EXISTS (
+                      SELECT 1
+                      FROM "OperatingImpactEntry" i2
+                      WHERE i2."factId" = f.id
+                        AND i2."projectId" = f."projectId"
+                        AND i2."impactKind" = 'company_project_funds_increase'
+                        AND i2."createdAt" <= ${readAt}
+                    )
+                  )
+                )
+              )
               OR (p."contractingMode" <> 'self_operated' AND i."impactKind" = 'construction_enterprise_funds_increase')
             )
           )

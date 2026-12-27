@@ -265,18 +265,16 @@ export class ProjectUpstreamFundFactOperatingSourceAdapter
         subject: creditor,
         description: "业主实际付款增加施工企业项目资金"
       });
-      if (optionalJsonText(source, "upstreamSettlementId")) {
-        impacts.push({
-          idempotencyKey: `${snapshot.sourceType}:${snapshot.sourceBusinessId}:receivable`,
-          sourceImpactKey: "receivable_decrease",
-          impactKind: "receivable_decrease",
-          amountCents,
-          direction: effectDirection,
-          subjectRole: "creditor",
-          subject: creditor,
-          description: "业主实际付款冲减施工企业应收"
-        });
-      }
+      impacts.push({
+        idempotencyKey: `${snapshot.sourceType}:${snapshot.sourceBusinessId}:receivable`,
+        sourceImpactKey: "receivable_decrease",
+        impactKind: "receivable_decrease",
+        amountCents,
+        direction: effectDirection === "increase" ? "decrease" : "increase",
+        subjectRole: "creditor",
+        subject: creditor,
+        description: "业主实际付款冲减施工企业应收"
+      });
     } else if (factType === "owner_payment_to_company") {
       factKind = "owner_payment";
       operatingLevel = "project";

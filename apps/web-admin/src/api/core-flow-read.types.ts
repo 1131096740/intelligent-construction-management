@@ -1426,6 +1426,8 @@ export interface OperatingProjectionAggregateReadModel {
     nonNegativeUsableCashStartCents: string;
     confirmedProjectInflowsCents: string;
     confirmedProjectOutflowsCents: string;
+    historicalOpeningPaidCents?: string;
+    cumulativePaidCents?: string;
     constructionEnterprisePaidCents?: string;
     projectExternalPaidCents?: string;
     companyAdvanceForProjectCents: string;
@@ -1554,6 +1556,7 @@ export interface ProjectOperatingOverviewReadModel {
     supplierRefundsCents: string | null;
     availableFundsCents: string | null;
     actualPaidCents: string;
+    historicalOpeningPaidCents?: string | null;
     approvalPendingOccupancyCents: string | null;
     approvedPendingPaymentCents: string | null;
     financeRecordedOutflowCents: string | null;

@@ -1,4 +1,9 @@
-import { resolveOwnerSettlementAdjustment, summarizeProjectOwnerBalance, type OwnerBalancePosting } from "./project-owner-balance";
+import {
+  readProjectOwnerBalance,
+  resolveOwnerSettlementAdjustment,
+  summarizeProjectOwnerBalance,
+  type OwnerBalancePosting
+} from "./project-owner-balance";
 
 const posting = (kind: OwnerBalancePosting["kind"], amountYuan: string, ownerId = "owner",
   constructionEnterpriseId = "enterprise"): OwnerBalancePosting => ({ kind, amountYuan, ownerId, constructionEnterpriseId });
@@ -58,5 +63,49 @@ describe("owner settlement adjustment", () => {
 
   it.each(["", "0", "-0.0000", "1.23456", "1e2"])("rejects an invalid or zero adjustment (%j)", amountYuan => {
     expect(() => resolveOwnerSettlementAdjustment("0.0000", amountYuan)).toThrow();
+  });
+});
+
+describe("Wave 3A: readProjectOwnerBalance includes self-operated included_in_opening owner receipts", () => {
+  it("matches owner_payment_to_company(included_in_opening) receivable_decrease with inverted sign and anti-double-count guard", async () => {
+    const capturedSql: string[] = [];
+    const tx = {
+      $queryRaw: jest.fn(async (strings: TemplateStringsArray) => {
+        capturedSql.push(strings.join("?"));
+        return [
+          {
+            kind: "settlement",
+            ownerId: "owner:市政公司",
+            constructionEnterpriseId: "co:gc-1",
+            amountYuan: "500000.0000"
+          },
+          {
+            kind: "receipt",
+            ownerId: "owner:市政公司",
+            constructionEnterpriseId: "co:gc-1",
+            amountYuan: "300000.0000"
+          }
+        ];
+      })
+    };
+
+    const result = await readProjectOwnerBalance(
+      tx as never,
+      "proj-self-1",
+      new Date("2026-12-27T00:00:00.000Z"),
+      new Date("2026-12-27T00:00:00.000Z")
+    );
+
+    expect(result).toEqual({
+      settlementYuan: "500000.0000",
+      receivedYuan: "300000.0000",
+      outstandingYuan: "200000.0000",
+      advanceYuan: "0.0000"
+    });
+    expect(capturedSql[0]).toContain("owner_payment_to_company");
+    expect(capturedSql[0]).toContain("included_in_opening");
+    expect(capturedSql[0]).toContain("receivable_decrease");
+    expect(capturedSql[0]).toContain("WHEN i.direction = 'decrease' THEN 1 ELSE -1 END");
+    expect(capturedSql[0]).toContain("NOT EXISTS");
   });
 });

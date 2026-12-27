@@ -174,7 +174,7 @@ const SCENE_METADATA: Readonly<Record<OperatingTakeoverSceneKey, {
     name: "施工企业向我方公司付款",
     description: "接管施工企业向我方参与公司付款的事实。",
     requiredProfessions: ["finance"],
-    defaultFactKind: "owner_payment"
+    defaultFactKind: "fund_movement"
   },
   construction_enterprise_downstream_payment: {
     name: "施工企业直接向下游付款",

@@ -576,6 +576,94 @@ describe("POL-06 expense operating source adapters", () => {
     expect(tx.expenseClaim.findUnique).not.toHaveBeenCalled();
   });
 
+  it("skips offline-backfilled employee loan entries in readProjectSnapshots, readSourceSnapshot, and funds_decrease (T-08)", async () => {
+    const adapter = new EmployeeProjectLoanEntryOperatingSourceAdapter();
+    const findMany = jest.fn().mockResolvedValue([
+      {
+        id: "loan-backfill-1",
+        loanAccountId: "loan-acc-1",
+        entryType: "disbursement",
+        amountCents: 80000n,
+        balanceDeltaCents: 80000n,
+        sourceExpenseClaimId: null,
+        sourceOfflineBackfillId: "offline-backfill-1",
+        sourceRepaymentId: null,
+        sourceReservationId: null,
+        reversalOfEntryId: null,
+        voucherFileId: null,
+        paymentMethod: null,
+        fundingChannel: "company",
+        fundAccountId: "fund-acc-1",
+        occurredAt: new Date("2026-12-10T00:00:00.000Z"),
+        createdByUserId: "cashier-1",
+        note: "线下补录暂支",
+        createdAt: new Date("2026-12-10T01:00:00.000Z")
+      }
+    ]);
+    const findUnique = jest.fn().mockResolvedValue({
+      id: "loan-backfill-1",
+      loanAccountId: "loan-acc-1",
+      entryType: "disbursement",
+      amountCents: 80000n,
+      balanceDeltaCents: 80000n,
+      sourceOfflineBackfillId: "offline-backfill-1"
+    });
+    const tx = {
+      employeeProjectLoanAccount: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "loan-acc-1",
+            projectId: "project-1",
+            userId: "emp-1",
+            companyEntityId: "company-1"
+          }
+        ]),
+        findUnique: jest.fn()
+      },
+      employeeProjectLoanEntry: { findMany, findUnique }
+    };
+
+    await expect(adapter.readProjectSnapshots(tx as never, "project-1")).resolves.toEqual([]);
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          sourceOfflineBackfillId: null
+        })
+      })
+    );
+    await expect(
+      adapter.readSourceSnapshot(tx as never, {
+        projectId: "project-1",
+        sourceType: "employee_project_loan_entry",
+        sourceBusinessId: "loan-backfill-1"
+      })
+    ).resolves.toBeNull();
+    expect(tx.employeeProjectLoanAccount.findUnique).not.toHaveBeenCalled();
+
+    // Defense-in-depth: direct snapshot with sourceOfflineBackfillId never emits funds_decrease
+    const mapped = adapter.toOperatingFactInput(
+      snapshot("employee_project_loan_entry", "loan-backfill-direct-1", {
+        loanAccountId: "loan-acc-1",
+        employeeUserId: "emp-1",
+        companyEntityId: "company-1",
+        entryType: "disbursement",
+        sourceOfflineBackfillId: "offline-backfill-1",
+        amountCents: "80000",
+        balanceDeltaCents: "80000",
+        occurredAt: "2026-12-10T00:00:00.000Z",
+        confirmedByUserId: "cashier-1",
+        confirmedAt: "2026-12-10T01:00:00.000Z"
+      })
+    );
+    expect(mapped.input.impacts).toEqual([
+      expect.objectContaining({
+        impactKind: "receivable_increase",
+        amountCents: 80000n
+      })
+    ]);
+    expect(mapped.input.impacts.some((i) => i.impactKind.includes("funds_decrease"))).toBe(false);
+  });
+
   it("replays upward-corrected incidental_expense without throwing BadRequestException and keeps original approved payable", async () => {
     const adapter = new ExpenseClaimApprovalOperatingSourceAdapter();
     const tx = {
