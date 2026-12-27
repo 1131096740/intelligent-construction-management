@@ -3,7 +3,8 @@
     class="admin-shell"
     :class="{
       'admin-shell--home': homeChrome,
-      'admin-shell--continuous-approval': showGlobalContinuousBar
+      'admin-shell--continuous-approval': showGlobalContinuousBar,
+      'admin-shell--mobile-focus-subpage': isMobileFocusSubpage
     }"
   >
     <a
@@ -297,13 +298,16 @@
           @click="go('/审批中心')"
         >
           <span class="mobile-bottom__item">
-            <t-badge
-              :count="approvalTodoCount"
-              :max-count="99"
-              size="small"
-            >
-              <JgNavIcon name="approval" :size="18" />
-            </t-badge>
+            <span class="mobile-bottom__icon-slot">
+              <t-badge
+                class="mobile-bottom__badge"
+                :count="approvalTodoCount"
+                :max-count="99"
+                size="small"
+              >
+                <JgNavIcon name="approval" :size="18" />
+              </t-badge>
+            </span>
             <span>待办审批</span>
           </span>
         </t-button>
@@ -596,6 +600,7 @@ import { resolveBreadcrumbGroupLabel } from "./business-navigation";
 import {
   AUTO_COLLAPSE_SIDEBAR_MEDIA_QUERY,
   COMPACT_NAVIGATION_MEDIA_QUERY,
+  isMobileFocusSubpageRoute,
   readExplicitSidebarPreference,
   resolveSidebarCollapsedState,
   sidebarCollapsedStorageKey
@@ -619,6 +624,7 @@ const compactNavigationQuery = window.matchMedia(COMPACT_NAVIGATION_MEDIA_QUERY)
 const autoCollapseSidebarQuery = window.matchMedia(AUTO_COLLAPSE_SIDEBAR_MEDIA_QUERY);
 const compactNavigation = ref(compactNavigationQuery.matches);
 const homeChrome = computed(() => route.path === "/首页");
+const isMobileFocusSubpage = computed(() => isMobileFocusSubpageRoute(route));
 const navigationOpen = ref(false);
 const quickActionOpen = ref(false);
 const commandPaletteOpen = ref(false);
@@ -1484,6 +1490,34 @@ async function loadNavigationBadges(requestId: number, userId: string, offset: n
   line-height: var(--jg-line-height-tight);
   font-variant-numeric: tabular-nums lining-nums;
 }
+.mobile-bottom__icon-slot {
+  position: relative;
+  display: inline-flex;
+  align-items: flex-end;
+  justify-content: center;
+  inline-size: 26px;
+  block-size: 22px;
+}
+.mobile-bottom__badge :deep(.t-badge--circle),
+.mobile-bottom__badge :deep(.t-badge--round) {
+  top: -3px;
+  right: -6px;
+  transform: translate(35%, -25%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 var(--jg-space-xs);
+  font-size: var(--jg-font-size-mini);
+  line-height: var(--jg-line-height-none);
+  border: 1.5px solid var(--jg-color-bg-surface);
+  box-sizing: border-box;
+}
+.mobile-bottom .is-active .mobile-bottom__badge :deep(.t-badge--circle),
+.mobile-bottom .is-active .mobile-bottom__badge :deep(.t-badge--round) {
+  border-color: var(--jg-color-bg-brand-soft);
+}
 
 .skip-link { position: fixed; top: 8px; left: 8px; z-index: var(--jg-z-skip-link); padding: var(--jg-space-sm) var(--jg-space-md); background: var(--jg-color-text-primary); color: var(--jg-color-text-inverse); border-radius: var(--jg-radius-control); transform: translateY(-160%); }
 .skip-link:focus-visible { transform: translateY(0); }
@@ -1559,10 +1593,21 @@ async function loadNavigationBadges(requestId: number, userId: string, offset: n
   }
   .content { flex: 1 1 0%; min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; -webkit-overflow-scrolling: touch; scroll-padding-bottom: calc(var(--jg-layout-mobile-bottom-nav-height) + var(--jg-space-lg-plus)); padding: var(--jg-space-md) var(--jg-layout-content-padding-compact) var(--jg-space-xl); }
   .mobile-bottom { box-sizing: border-box; flex: 0 0 auto; display: flex; align-items: center; height: calc(var(--jg-layout-mobile-bottom-nav-height) + env(safe-area-inset-bottom)); min-height: calc(var(--jg-layout-mobile-bottom-nav-height) + env(safe-area-inset-bottom)); gap: var(--jg-space-xs); padding: var(--jg-space-xs) var(--jg-space-sm) calc(var(--jg-space-xs) + env(safe-area-inset-bottom)); border-top: var(--jg-border-width-base) solid var(--jg-color-border); background: var(--jg-color-bg-surface); }
-  .mobile-bottom .t-button { flex: 1; box-sizing: border-box; height: 48px; padding: var(--jg-space-xs); min-height: var(--jg-layout-table-row-height); color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); }
+  .mobile-bottom .t-button { flex: 1; box-sizing: border-box; height: 48px; padding: var(--jg-space-xs); min-height: var(--jg-layout-table-row-height); overflow: visible; color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); }
+  .mobile-bottom .t-button :deep(.t-button__text) { overflow: visible; }
   .mobile-bottom .is-active { color: var(--jg-color-brand); font-weight: var(--jg-font-weight-semibold); background: var(--jg-color-bg-brand-soft); }
   .mobile-bottom__create { color: var(--jg-color-brand); font-weight: var(--jg-font-weight-semibold); }
   .mobile-bottom__plus { display: inline-grid; place-items: center; inline-size: 24px; block-size: 24px; border-radius: 50%; background: var(--jg-color-brand); color: var(--jg-color-text-inverse); font-size: var(--jg-font-size-body); font-weight: var(--jg-font-weight-bold); line-height: var(--jg-line-height-none); }
+  .admin-shell--mobile-focus-subpage {
+    --jg-mobile-bottom-chrome-offset: 0px;
+    --jg-mobile-sticky-safe-bottom: env(safe-area-inset-bottom);
+  }
+  .admin-shell--mobile-focus-subpage .mobile-bottom { display: none; }
+  .admin-shell--mobile-focus-subpage .header-nav-toggle { display: inline-flex; }
+  .admin-shell--mobile-focus-subpage .content {
+    scroll-padding-bottom: calc(var(--jg-layout-mobile-bottom-nav-height) + var(--jg-space-md) + env(safe-area-inset-bottom));
+    padding-bottom: 0;
+  }
   html[data-keyboard="open"] .mobile-bottom { display: none; }
 }
 .jg-screen-watermark-layer {

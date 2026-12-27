@@ -122,13 +122,29 @@ const isPrimaryDisabled = computed(() => props.disabled || props.busy || props.d
             class="jg-form-action-bar__progress-dot"
             aria-hidden="true"
           />
-          <span v-if="normalizedMissingCount > 0">
-            还差 {{ normalizedMissingCount }} 项必填未完善<span
-              v-if="trimmedMissingSummary"
-              class="jg-form-action-bar__missing-summary"
-            >（{{ trimmedMissingSummary }}）</span>
+          <span
+            v-if="normalizedMissingCount > 0"
+            class="jg-form-action-bar__progress-text"
+          >
+            <span class="jg-form-action-bar__progress-full">
+              还差 {{ normalizedMissingCount }} 项必填未完善<span
+                v-if="trimmedMissingSummary"
+                class="jg-form-action-bar__missing-summary"
+              >（{{ trimmedMissingSummary }}）</span>
+            </span>
+            <span
+              class="jg-form-action-bar__progress-compact"
+            >差 {{ normalizedMissingCount }} 项</span>
           </span>
-          <span v-else>必填项已填写完整</span>
+          <span
+            v-else
+            class="jg-form-action-bar__progress-text"
+          >
+            <span class="jg-form-action-bar__progress-full">必填项已填写完整</span>
+            <span
+              class="jg-form-action-bar__progress-compact"
+            >已填齐</span>
+          </span>
         </div>
       </div>
 
@@ -255,6 +271,10 @@ const isPrimaryDisabled = computed(() => props.disabled || props.busy || props.d
   font-weight: var(--jg-font-weight-regular);
 }
 
+.jg-form-action-bar__progress-compact {
+  display: none;
+}
+
 .jg-form-action-bar__draft-hint {
   margin: 0;
   color: var(--jg-color-text-tertiary);
@@ -274,25 +294,70 @@ const isPrimaryDisabled = computed(() => props.disabled || props.busy || props.d
 
 @media (max-width: 767px) {
   .jg-form-action-bar {
-    padding: var(--jg-space-md) var(--jg-space-lg);
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--jg-space-sm);
+    margin-inline: calc(var(--jg-layout-content-padding-compact) * -1);
+    padding: var(--jg-space-sm) var(--jg-layout-content-padding-compact) max(var(--jg-space-sm), var(--jg-mobile-sticky-safe-bottom, 0px));
     border-radius: 0;
-  }
-
-  :global(html[data-keyboard="open"] .jg-form-action-bar) {
-    position: static;
+    box-shadow: none;
   }
 
   .jg-form-action-bar__meta {
-    flex: 1 1 100%;
+    flex: 1 1 auto;
+    min-width: 0;
+    gap: 0;
+  }
+
+  .jg-form-action-bar__summary {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--jg-space-xs);
+  }
+
+  .jg-form-action-bar__amount {
+    flex-wrap: wrap;
+    column-gap: var(--jg-space-xs);
+    row-gap: 0;
+  }
+
+  .jg-form-action-bar__amount :deep(.jg-amount--size-summary) {
+    font-size: var(--jg-font-size-card-title);
+    line-height: var(--jg-line-height-tight);
+  }
+
+  .jg-form-action-bar__progress {
+    font-size: var(--jg-font-size-meta);
+    white-space: nowrap;
+  }
+
+  .jg-form-action-bar__progress-full,
+  .jg-form-action-bar__missing-summary,
+  .jg-form-action-bar__draft-hint,
+  .jg-form-action-bar__btn--cancel {
+    display: none;
+  }
+
+  .jg-form-action-bar__progress-compact {
+    display: inline;
   }
 
   .jg-form-action-bar__actions {
-    flex: 1 1 100%;
+    flex: 0 0 auto;
+    flex-wrap: nowrap;
     justify-content: flex-end;
+    gap: var(--jg-space-sm);
   }
 
   .jg-form-action-bar__actions :deep(.t-button) {
     min-height: 44px;
+    padding-inline: var(--jg-space-md);
+    white-space: nowrap;
+  }
+
+  :global(html[data-keyboard="open"] .jg-form-action-bar) {
+    position: static;
   }
 }
 

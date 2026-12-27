@@ -208,7 +208,10 @@ onBeforeUnmount(() => {
     right: 0;
     top: calc(
       var(--jg-visible-top, 0px) + var(--jg-visible-height, 100dvh) -
-        var(--jg-layout-mobile-bottom-nav-height, 60px) - env(safe-area-inset-bottom)
+        var(
+          --jg-mobile-bottom-chrome-offset,
+          calc(var(--jg-layout-mobile-bottom-nav-height, 60px) + env(safe-area-inset-bottom))
+        )
     );
     bottom: auto;
     transform: translateY(-100%);
@@ -219,7 +222,7 @@ onBeforeUnmount(() => {
     padding:
       var(--jg-space-sm)
       max(var(--jg-space-md), env(safe-area-inset-right))
-      var(--jg-space-sm)
+      max(var(--jg-space-sm), var(--jg-mobile-sticky-safe-bottom, 0px))
       max(var(--jg-space-md), env(safe-area-inset-left));
     background: var(--jg-color-bg-panel);
     border-top: var(--jg-border-width-base) solid var(--jg-color-border);

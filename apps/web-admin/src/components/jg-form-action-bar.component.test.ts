@@ -152,7 +152,7 @@ describe("JgFormActionBar", () => {
     expect(html).not.toContain("-¥¥");
   });
 
-  it("adheres to sticky bar tokens, soft-keyboard static fallback, >=44px mobile touch height, and zero double safe-area gap or warning buttons", () => {
+  it("adheres to sticky bar tokens, soft-keyboard static fallback, slim full-bleed mobile single-row bar, >=44px mobile touch height, and zero warning buttons", () => {
     const sfc = readFileSync(new URL("./JgFormActionBar.vue", import.meta.url), "utf8");
     expect(sfc).toContain("position: sticky;");
     expect(sfc).toContain("bottom: 0;");
@@ -160,7 +160,8 @@ describe("JgFormActionBar", () => {
     expect(sfc).toContain("box-shadow: var(--jg-shadow-sticky);");
     expect(sfc).toContain('html[data-keyboard="open"]');
     expect(sfc).toContain("position: static;");
-    expect(sfc).not.toContain("env(safe-area-inset-bottom)");
+    expect(sfc).toContain("margin-inline: calc(var(--jg-layout-content-padding-compact) * -1);");
+    expect(sfc).toContain("var(--jg-mobile-sticky-safe-bottom, 0px)");
     expect(sfc).toContain("min-height: 44px;");
     expect(sfc).not.toContain("order: -1");
     expect(sfc).not.toContain('theme="warning"');
