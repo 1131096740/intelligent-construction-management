@@ -104,9 +104,13 @@ describe("FinanceReportsController", () => {
       counterpartyKey: "party:bp-1"
     });
 
-    await controller.getProjectsOverview(actor, { mode: "self_operated_general_contractor" });
+    await controller.getProjectsOverview(actor, {
+      mode: "self_operated_general_contractor",
+      projectId: "proj-drill-1"
+    });
     expect(serviceMock.getProjectsOverviewReport).toHaveBeenCalledWith("u-chairman", {
-      mode: "self_operated_general_contractor"
+      mode: "self_operated_general_contractor",
+      projectId: "proj-drill-1"
     });
 
     await controller.getCompaniesMatrix(actor);
@@ -129,8 +133,13 @@ describe("FinanceReportsController", () => {
       })
     );
 
-    const stream2 = await controller.exportProjectsOverviewExcel(actor, response, {});
+    const stream2 = await controller.exportProjectsOverviewExcel(actor, response, {
+      projectId: "proj-drill-1"
+    });
     expect(stream2).toBeInstanceOf(StreamableFile);
+    expect(serviceMock.exportProjectsOverviewExcel).toHaveBeenCalledWith("u-chairman", {
+      projectId: "proj-drill-1"
+    });
 
     const stream3 = await controller.exportCompaniesMatrixExcel(actor, response);
     expect(stream3).toBeInstanceOf(StreamableFile);

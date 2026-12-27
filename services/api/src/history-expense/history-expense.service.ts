@@ -748,6 +748,11 @@ export class HistoryExpenseService {
           keyPrefix: reversalImpactKeys,
           reverse: true
         });
+        const reversalHasPayable = reversalImpacts.some(
+          (impact) =>
+            impact.impactKind === "payable_increase" ||
+            impact.impactKind === "payable_decrease"
+        );
         const reversalInput: AppendOperatingFactInput = {
           projectId,
           sourceType: HISTORY_EXPENSE_CORRECTION_SOURCE_TYPE,
@@ -784,7 +789,10 @@ export class HistoryExpenseService {
             },
             originalValues: canonicalize(originalValues) as Prisma.InputJsonObject
           },
-          subjects: { costBearingCompany: originalCompany },
+          subjects: {
+            costBearingCompany: originalCompany,
+            ...(reversalHasPayable ? { debtor: originalCompany } : {})
+          },
           impacts: reversalImpacts,
           adjustsFactId: original.generatedFactId
         };
@@ -1182,6 +1190,11 @@ export class HistoryExpenseService {
         payerSourcePending: payerCompanyName === null
       }
     };
+    const hasPayableImpact = impacts.some(
+      (impact) =>
+        impact.impactKind === "payable_increase" ||
+        impact.impactKind === "payable_decrease"
+    );
     return {
       projectId,
       sourceType: HISTORY_EXPENSE_SOURCE_TYPE,
@@ -1205,7 +1218,10 @@ export class HistoryExpenseService {
       affiliateCreditCodeSnapshot: assignment.affiliateCreditCodeSnapshot ?? undefined,
       historicalTakeoverBatchId: batch.id,
       sourceSnapshot,
-      subjects: { costBearingCompany },
+      subjects: {
+        costBearingCompany,
+        ...(hasPayableImpact ? { debtor: costBearingCompany } : {})
+      },
       impacts
     };
   }

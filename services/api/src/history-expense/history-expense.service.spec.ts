@@ -440,4 +440,144 @@ describe("HistoryExpenseService.verifyRow _history O(K) growth (#657)", () => {
     expect(mappedRev.input.adjustsFactId).toBe("fact-1");
     expect(mappedRev.input.impacts[0]?.direction).toBe("decrease");
   });
+
+  it("Wave 3B: writes debtor subject on unpaid/partially_paid history expense facts while omitting debtor for paid rows", async () => {
+    const service = new HistoryExpenseService(
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never
+    );
+    const tx = {
+      projectAffiliateAssignment: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: "aff-1",
+          businessPartyVersionId: "aff-v1",
+          affiliateNameSnapshot: "施工企业甲",
+          affiliateCreditCodeSnapshot: null
+        })
+      },
+      projectParticipatingCompany: {
+        findFirst: jest.fn().mockResolvedValue({ companyEntityId: "company-a" }),
+        findMany: jest.fn().mockResolvedValue([{ companyEntityId: "company-a" }])
+      },
+      businessParty: {
+        findFirst: jest.fn().mockResolvedValue({ id: "party-1" })
+      }
+    };
+    const batch = { id: "batch-1", batchNo: "LSFY-20260710-001" };
+    const confirmation = {
+      confirmedAt: new Date("2026-07-10T00:00:00.000Z"),
+      confirmedByUserId: "director-1"
+    };
+    const effectiveDate = new Date("2026-08-01T00:00:00.000Z");
+
+    const buildFactInput = (
+      service as unknown as {
+        factInput: (
+          ...args: unknown[]
+        ) => Promise<{
+          subjects: {
+            costBearingCompany?: { kind: string; id: string };
+            debtor?: { kind: string; id: string };
+          };
+          impacts: Array<{ impactKind: string }>;
+        }>;
+      }
+    ).factInput.bind(service);
+
+    const unpaidFact = await buildFactInput(
+      tx,
+      "project-1",
+      batch,
+      {
+        id: "row-unpaid",
+        rowNo: 1,
+        occurredAt: new Date("2026-07-01T00:00:00.000Z"),
+        amountCents: 100_000n,
+        revision: 1,
+        valuesSnapshot: {
+          businessRef: "HIS-UNPAID",
+          occurredAt: "2026-07-01",
+          amountYuan: "1000.00",
+          purpose: "未付历史费用",
+          costCategoryCode: "material",
+          paymentStatus: "unpaid",
+          paidAmountYuan: null,
+          costBearingCompanyName: "承担公司A",
+          sourceDescription: "收据"
+        }
+      },
+      confirmation,
+      effectiveDate
+    );
+    expect(unpaidFact.impacts.some((i) => i.impactKind === "payable_increase")).toBe(true);
+    expect(unpaidFact.subjects.debtor).toEqual({
+      kind: "participating_company",
+      id: "company-a"
+    });
+
+    const partialFact = await buildFactInput(
+      tx,
+      "project-1",
+      batch,
+      {
+        id: "row-partial",
+        rowNo: 2,
+        occurredAt: new Date("2026-07-02T00:00:00.000Z"),
+        amountCents: 100_000n,
+        revision: 1,
+        valuesSnapshot: {
+          businessRef: "HIS-PARTIAL",
+          occurredAt: "2026-07-02",
+          amountYuan: "1000.00",
+          purpose: "部分已付历史费用",
+          costCategoryCode: "material",
+          paymentStatus: "partially_paid",
+          paidAmountYuan: "400.00",
+          costBearingCompanyName: "承担公司A",
+          sourceDescription: "收据"
+        }
+      },
+      confirmation,
+      effectiveDate
+    );
+    expect(partialFact.impacts.some((i) => i.impactKind === "payable_increase")).toBe(true);
+    expect(partialFact.subjects.debtor).toEqual({
+      kind: "participating_company",
+      id: "company-a"
+    });
+
+    const paidFact = await buildFactInput(
+      tx,
+      "project-1",
+      batch,
+      {
+        id: "row-paid",
+        rowNo: 3,
+        occurredAt: new Date("2026-07-03T00:00:00.000Z"),
+        amountCents: 100_000n,
+        revision: 1,
+        valuesSnapshot: {
+          businessRef: "HIS-PAID",
+          occurredAt: "2026-07-03",
+          amountYuan: "1000.00",
+          purpose: "已付历史费用",
+          costCategoryCode: "material",
+          paymentStatus: "paid",
+          paidAmountYuan: "1000.00",
+          costBearingCompanyName: "承担公司A",
+          sourceDescription: "发票"
+        }
+      },
+      confirmation,
+      effectiveDate
+    );
+    expect(paidFact.impacts.some((i) => i.impactKind === "payable_increase")).toBe(false);
+    expect(paidFact.subjects.debtor).toBeUndefined();
+    expect(paidFact.subjects.costBearingCompany).toEqual({
+      kind: "participating_company",
+      id: "company-a"
+    });
+  });
 });
