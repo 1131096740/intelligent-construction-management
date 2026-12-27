@@ -699,7 +699,7 @@ body {
   .t-radio-group.t-radio-group--filled .t-radio-button.t-is-checked {
     background: var(--jg-color-bg-surface);
     color: var(--jg-color-text-primary);
-    box-shadow: var(--jg-shadow-card);
+    box-shadow: var(--jg-shadow-segment-thumb);
   }
 
   .t-radio-group.t-radio-group--primary-filled .t-radio-button.t-is-checked {

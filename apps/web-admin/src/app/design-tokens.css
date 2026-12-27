@@ -7,6 +7,7 @@
   --jg-color-bg-panel: #ffffff;
   --jg-color-bg-surface: #ffffff;
   --jg-color-bg-sidebar: #ffffff;
+  --jg-color-bg-inset: #f7f8fa;
   --jg-color-bg-muted: #f7f8fa;
   --jg-color-bg-zebra: #fafbfc;
   --jg-color-bg-table-hover: #f7f8fa;
@@ -20,6 +21,7 @@
 
   /* Crisp neutral borders (WCAG 1.4.11 >= 3:1 for interactive control border) */
   --jg-color-border: #e5e6eb;
+  --jg-color-border-surface: var(--jg-color-border);
   --jg-color-border-subtle: #f2f3f5;
   --jg-color-border-control: #c9cdd4;
   --jg-color-border-strong: #86909c;
@@ -141,7 +143,13 @@
 
   /* Flat ledger elevation — border-led surfaces, ink-tinted overlays only */
   --jg-shadow-card: none;
+  --jg-shadow-card-hover: none;
+  --jg-shadow-hero: none;
   --jg-shadow-sticky: 0 1px 0 var(--jg-color-border), 0 4px 12px rgba(29, 33, 41, 0.06);
+  --jg-shadow-sticky-bottom: none;
+  --jg-shadow-button-primary: none;
+  --jg-shadow-pin-edge: none;
+  --jg-shadow-segment-thumb: 0 1px 2px rgba(29, 33, 41, 0.08), 0 0 0 1px rgba(29, 33, 41, 0.04);
   --jg-shadow-popover: 0 8px 24px rgba(17, 24, 39, 0.12);
   --jg-shadow-overlay: 0 12px 32px rgba(29, 33, 41, 0.14), 0 2px 6px rgba(29, 33, 41, 0.06);
   --jg-shadow-paper: 0 2px 6px rgba(29, 33, 41, 0.1);

@@ -845,7 +845,7 @@ watch(
   padding: var(--jg-space-xl);
   background: var(--jg-color-bg-surface);
   border: var(--jg-border-width-base) solid var(--jg-color-border-strong);
-  box-shadow: var(--jg-shadow-card);
+  box-shadow: var(--jg-shadow-paper);
   color: var(--jg-color-text-primary);
 }
 

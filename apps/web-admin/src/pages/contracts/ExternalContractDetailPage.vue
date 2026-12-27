@@ -1321,7 +1321,7 @@ onMounted(() => {
     background: var(--jg-color-bg-panel);
     color: var(--jg-color-brand);
     border-radius: var(--jg-radius-control);
-    box-shadow: var(--jg-shadow-card);
+    box-shadow: var(--jg-shadow-segment-thumb);
   }
 }
 </style>
