@@ -122,6 +122,10 @@ describe("expense claim extracted read-only cards", () => {
 
     const html = await renderExpenseComponent(ExpenseClaimNonLoanFundsCard, { detail });
     expect(html).toContain("公司补付明细");
+    expect(html).toContain("公司应付总额");
+    expect(html).toContain("剩余待付");
+    expect(html).not.toContain("公司待付");
+    expect(html).toContain("¥0.00");
     expect(html).toContain("¥100.00");
     expect(html).toContain("¥256.00");
     expect(html).toContain("建工一分公司");
@@ -129,5 +133,56 @@ describe("expense claim extracted read-only cards", () => {
     expect(html).toContain('target="_blank"');
     expect(html).toContain('rel="noopener noreferrer"');
     expect(html).toContain("已生成");
+  });
+
+  it("Wave 4A Item 8: computes net paid and non-negative remaining payable after refunds and re-payment", async () => {
+    // Paid ¥1,000 then refunded ¥300 -> net paid ¥700, remaining ¥300
+    const refundedHtml = await renderExpenseComponent(ExpenseClaimNonLoanFundsCard, {
+      detail: {
+        claimType: "reimbursement",
+        projectId: "proj-1",
+        loanOffsetAmountCents: "0",
+        companyPayableAmountCents: "100000",
+        fundedAmountCents: "100000",
+        paymentCapacity: {
+          payableCents: "100000",
+          fundedAmountCents: "100000",
+          refundedCents: "30000",
+          netPaidCents: "70000",
+          remainingPayableCents: "30000",
+          overpaidCents: "0",
+          status: "partially_paid",
+          costConfirmed: true
+        },
+        paymentMethod: "银行转账",
+        finalPaymentPdf: null,
+        paymentExecutions: []
+      } as unknown as ExpenseClaimDetailReadModel
+    });
+    expect(refundedHtml).toContain("公司应付总额");
+    expect(refundedHtml).toContain("¥1,000.00");
+    expect(refundedHtml).toContain("累计退款");
+    expect(refundedHtml).toContain("¥300.00");
+    expect(refundedHtml).toContain("¥700.00");
+    expect(refundedHtml).toContain("剩余待付");
+    expect(refundedHtml).not.toContain("-¥");
+
+    // Re-paid ¥300 after ¥300 refund (gross funded = ¥1,300, refunded = ¥300, net paid = ¥1,000) -> remaining MUST be ¥0.00 (never -¥300.00!)
+    const repaidHtml = await renderExpenseComponent(ExpenseClaimNonLoanFundsCard, {
+      detail: {
+        claimType: "reimbursement",
+        projectId: "proj-1",
+        loanOffsetAmountCents: "0",
+        companyPayableAmountCents: "100000",
+        fundedAmountCents: "130000",
+        refundedAmountCents: "30000",
+        paymentMethod: "银行转账",
+        finalPaymentPdf: null,
+        paymentExecutions: []
+      } as unknown as ExpenseClaimDetailReadModel
+    });
+    expect(repaidHtml).toContain("¥1,000.00");
+    expect(repaidHtml).toContain("¥0.00");
+    expect(repaidHtml).not.toContain("-¥");
   });
 });

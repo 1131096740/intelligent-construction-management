@@ -77,7 +77,14 @@ import JgInlineApprovalPanel, {
 } from "../../components/JgInlineApprovalPanel.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import LinkedProcurementsSummaryCard from "./components/LinkedProcurementsSummaryCard.vue";
-import { displayExpenseAmount, parseExpenseAmountYuan, validateExpenseQuantity } from "./expense-claim-money";
+import {
+  computeExpenseClaimFundsSummary,
+  displayExpenseAmount,
+  parseExpenseAmountYuan,
+  resolveExpenseClaimHeaderCurrentNode,
+  resolveExpenseClaimHeaderNextStep,
+  validateExpenseQuantity
+} from "./expense-claim-money";
 import type { ExpenseClaimLineDraft } from "./components/ExpenseClaimLineEditor.vue";
 import ExpenseClaimLinesCards from "./components/ExpenseClaimLinesCards.vue";
 import ExpenseClaimNonLoanFundsCard from "./components/ExpenseClaimNonLoanFundsCard.vue";
@@ -310,6 +317,14 @@ const paymentForm = ref({ amountCents: "", paidAt: chinaDateOnly(new Date()), pa
 const paymentDirectorProxyReason = ref("");
 const paymentBankFeeYuan = ref("");
 const paymentSubjectForm = ref({ choice: "", costBearingToProject: false, reason: "" });
+const reversePaymentTarget = ref<ExpenseClaimDetailReadModel["paymentExecutions"][number] | null>(null);
+const reversePaymentSubmitting = ref(false);
+const reversePaymentError = ref("");
+const reversePaymentForm = ref({
+  reason: "",
+  confirmationPassword: "",
+  idempotencyKey: ""
+});
 watch(
   () => paymentSubjectForm.value.choice,
   (choice) => {
@@ -347,6 +362,10 @@ watch([() => route.params.claimId, () => auth.user?.id], () => {
   paymentVisible.value = false;
   paymentConfirmVisible.value = false;
   paymentDialogError.value = "";
+  reversePaymentTarget.value = null;
+  reversePaymentSubmitting.value = false;
+  reversePaymentError.value = "";
+  reversePaymentForm.value = { reason: "", confirmationPassword: "", idempotencyKey: "" };
   leaveActionConfirmVisible.value = false;
   pendingActionLeaveTarget.value = null;
   draftEditorVisible.value = false;
@@ -459,7 +478,7 @@ const paymentActionLabel = computed(() => frozenPayment.value ? "核对原实际
 const workbenchRemaining = computed(() => {
   const claim = detail.value;
   if (!claim) return "0";
-  return String(BigInt(claim.claimType === "loan" ? claim.requestedAmountCents : claim.companyPayableAmountCents) - BigInt(claim.fundedAmountCents));
+  return computeExpenseClaimFundsSummary(claim).remainingPayableCents;
 });
 const workbenchPaymentRecords = computed(() => {
   const claim = detail.value;
@@ -972,15 +991,6 @@ async function abandonExpenseClaimWithCapability(
   return abandonExpenseClaim(claimId, body);
 }
 
-const reversePaymentTarget = ref<ExpenseClaimDetailReadModel["paymentExecutions"][number] | null>(null);
-const reversePaymentSubmitting = ref(false);
-const reversePaymentError = ref("");
-const reversePaymentForm = ref({
-  reason: "",
-  confirmationPassword: "",
-  idempotencyKey: ""
-});
-
 async function reverseExpenseClaimPaymentExecutionWithCapability(
   claimId: string,
   executionId: string,
@@ -1015,6 +1025,11 @@ function closeReversePaymentExecutionDialog() {
 
 async function submitReversePaymentExecution() {
   if (!detail.value || !reversePaymentTarget.value || reversePaymentSubmitting.value) return;
+  if (!detail.value.paymentExecutions.some((item) => item.id === reversePaymentTarget.value?.id)) {
+    reversePaymentTarget.value = null;
+    reversePaymentError.value = "";
+    return;
+  }
   const reason = reversePaymentForm.value.reason.trim();
   const confirmationPassword = reversePaymentForm.value.confirmationPassword.trim();
   if (!reason) {
@@ -1564,10 +1579,10 @@ function initPayment() {
     cashOnly.value ||
     (detail.value.paymentSubject === "public_cash" && detail.value.fundsPermissions?.canRecordPublicCashPayment)
   );
+  const remainingPayableCents = computeExpenseClaimFundsSummary(detail.value).remainingPayableCents;
   paymentForm.value = {
     amountCents: pending?.amountCents ?? (props.workbenchAction ? workbenchRemaining.value === "0" ? "" : workbenchRemaining.value
-      : detail.value.companyPayableAmountCents === detail.value.fundedAmountCents ? "" :
-        String(BigInt(detail.value.companyPayableAmountCents) - BigInt(detail.value.fundedAmountCents))),
+      : remainingPayableCents === "0" ? "" : remainingPayableCents),
     paidAt: pending?.paidAt ?? chinaDateOnly(new Date()),
     paymentMethod: pending?.paymentMethod ?? (preferPublicCash ? "现金" : "银行转账"),
     note: pending?.note ?? ""
@@ -1680,7 +1695,7 @@ function selectedFunding(): ExpenseRegisteredFundingInput | undefined {
 
 const paymentRemainingHint = computed(() => {
   if (!detail.value) return "";
-  const remainingCents = String(BigInt(detail.value.companyPayableAmountCents) - BigInt(detail.value.fundedAmountCents));
+  const remainingCents = computeExpenseClaimFundsSummary(detail.value).remainingPayableCents;
   return `${isPublicCashPaymentContext.value ? "仅登记本次真实公共现金实付" : "仅登记本次真实公司补付"}；当前剩余待付 ${amount(remainingCents)}`;
 });
 
@@ -2851,8 +2866,8 @@ watch(
           :status="detail.status === 'offset_completed' && detail.requestedAmountYuan && detail.requestedAmountCents === '0' ? '审批通过，无需付款' : statusLabel(detail.status, Boolean(detail.latestRejection))"
           :status-tone="tone(detail.status, Boolean(detail.latestRejection))"
           :owner="detailHeaderOwner"
-          :current-node="detail.approval?.currentNodeName ?? (detail.latestRejection ? `${detail.latestRejection.nodeName}·${detail.latestRejection.actorName}已驳回` : detail.status === 'draft' ? '待提交' : '流程已结束')"
-          :next-step="detail.status === 'draft' ? (detail.latestRejection ? '修改并重新提交' : '经办人提交') : ''"
+          :current-node="resolveExpenseClaimHeaderCurrentNode(detail)"
+          :next-step="resolveExpenseClaimHeaderNextStep(detail)"
           :requested-amount="displayExpenseAmount(detail.requestedAmountYuan, detail.requestedAmountCents)"
         >
           <template #actions>

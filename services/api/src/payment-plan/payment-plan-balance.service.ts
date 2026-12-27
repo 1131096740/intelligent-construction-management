@@ -192,10 +192,19 @@ export class PaymentPlanBalanceService {
         where: {
           status: { in: ["approved_pending_payment", "partially_paid"] },
           paymentSubjectType: "our_company",
-          remainingWithdrawnCents: null
+          remainingWithdrawnCents: null,
+          ...(excludePlanId
+            ? {
+                OR: [
+                  { paymentPlanId: null },
+                  { paymentPlanId: { not: excludePlanId } }
+                ]
+              }
+            : {})
         },
         select: {
           id: true,
+          paymentPlanId: true,
           approvedAmountCents: true,
           requestedAmountCents: true,
           paidAmountCents: true,
@@ -361,6 +370,7 @@ export class PaymentPlanBalanceService {
     };
 
     for (const payment of pendingPayments) {
+      if (excludePlanId && payment.paymentPlanId === excludePlanId) continue;
       const target = payment.approvedAmountCents ?? payment.requestedAmountCents;
       const remaining = target - payment.paidAmountCents;
       if (remaining <= 0n) continue;
@@ -536,9 +546,18 @@ export class PaymentPlanBalanceService {
             projectId,
             paymentSubjectType: "affiliate",
             status: { in: ["approved_pending_payment", "partially_paid"] },
-            remainingWithdrawnCents: null
+            remainingWithdrawnCents: null,
+            ...(excludePlanId
+              ? {
+                  OR: [
+                    { paymentPlanId: null },
+                    { paymentPlanId: { not: excludePlanId } }
+                  ]
+                }
+              : {})
           },
           select: {
+            paymentPlanId: true,
             approvedAmountCents: true,
             requestedAmountCents: true,
             paidAmountCents: true
@@ -589,6 +608,7 @@ export class PaymentPlanBalanceService {
     }
 
     const existingApprovedPendingCents = pendingAffiliatePayments.reduce((sum, p) => {
+      if (excludePlanId && p.paymentPlanId === excludePlanId) return sum;
       const rem = (p.approvedAmountCents ?? p.requestedAmountCents) - p.paidAmountCents;
       return rem > 0n ? sum + rem : sum;
     }, 0n);

@@ -149,6 +149,7 @@ export interface FundAdvanceRecord {
   accountName: string;
   companyEntityId: string | null;
   registrationId: string | null;
+  currentAccountRegistrationId?: string | null;
   sourceBatchId: string | null;
   isCompanyOwned: boolean;
   contributorKind: FundAdvanceContributorKind;

@@ -154,11 +154,16 @@ const openingTreatmentRef = computed({
   }
 });
 
+const allowPostOpeningOnResubmit = computed(
+  () => selectedAccountMeta.value?.kind === "company"
+);
+
 const openingPolicy = useFundAccountOpeningTreatment({
   account: selectedAccount,
   receivedOn: receivedOnRef,
   openingTreatment: openingTreatmentRef,
   isResubmit,
+  allowPostOpeningOnResubmit,
   receiptLabel: "统筹资金入账"
 });
 
@@ -415,6 +420,10 @@ async function saveEntityDraft() {
     submitError.value = "请填写实际到账核对依据说明";
     return;
   }
+  if (openingPolicy.datePolicyError.value) {
+    submitError.value = openingPolicy.datePolicyError.value;
+    return;
+  }
 
   savingEntityDraft.value = true;
   try {
@@ -464,6 +473,10 @@ async function submit() {
   }
   if (!form.evidenceReference.trim()) {
     submitError.value = "请填写实际到账核对依据说明";
+    return;
+  }
+  if (openingPolicy.datePolicyError.value) {
+    submitError.value = openingPolicy.datePolicyError.value;
     return;
   }
   if (requiresPasswordNow.value && !form.confirmationPassword.trim()) {
@@ -554,6 +567,7 @@ onMounted(async () => {
       form.evidenceReference = detail.evidenceReference;
       form.note = detail.note ?? "";
       evidenceFile.value = detail.evidenceFile;
+      await nextTick();
       initialFormSnapshot.value = serializeFormSnapshot();
     } else {
       const queryDraftId = readSingleRouteQuery(route.query, "draftId");

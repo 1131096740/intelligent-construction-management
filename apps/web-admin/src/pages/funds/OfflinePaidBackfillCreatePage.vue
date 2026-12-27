@@ -162,6 +162,16 @@ const isBeforeOpeningDate = computed(() =>
   Boolean(selectedAccount.value && form.paidOn && form.paidOn < selectedAccount.value.asOfDate)
 );
 
+const isAfterOpeningDate = computed(() =>
+  Boolean(selectedAccount.value && form.paidOn && form.paidOn > selectedAccount.value.asOfDate)
+);
+
+const postOpeningDeductDisabled = computed(
+  () => !canDeductCurrentBalance.value || isBeforeOpeningDate.value
+);
+
+const includedInOpeningDisabled = computed(() => isAfterOpeningDate.value);
+
 const eligibleSources = computed(() => {
   const account = selectedAccount.value;
   if (!account) return [];
@@ -249,14 +259,18 @@ watch(
     if (applyingDraftState.value) return;
     const account = selectedAccount.value;
     if (!account) return;
-    if (!account.allowedOpeningTreatments.includes("post_opening_deduct")) {
+    if (form.paidOn && form.paidOn < account.asOfDate) {
       form.openingTreatment = "included_in_opening";
       return;
     }
-    if (form.paidOn && form.paidOn < account.asOfDate) {
+    if (form.paidOn && form.paidOn > account.asOfDate) {
+      if (account.allowedOpeningTreatments.includes("post_opening_deduct")) {
+        form.openingTreatment = "post_opening_deduct";
+      }
+      return;
+    }
+    if (!account.allowedOpeningTreatments.includes("post_opening_deduct")) {
       form.openingTreatment = "included_in_opening";
-    } else if (form.paidOn && form.paidOn > account.asOfDate && !isResubmit.value) {
-      form.openingTreatment = "post_opening_deduct";
     }
   }
 );
@@ -677,6 +691,16 @@ function buildBackfillSubmissionPayload(requirePassword: boolean) {
     submitError.value = "请选择付款账户";
     return null;
   }
+  if (isAfterOpeningDate.value && form.openingTreatment === "included_in_opening") {
+    submitError.value = !canDeductCurrentBalance.value
+      ? `付款日期（${form.paidOn}）晚于该账户最近余额核对日（${selectedAccount.value.asOfDate}），不可选择「已含在当前核对余额内（不动余额）」；核对后扣减公共现金实时余额须由当前现金保管人（综合部主管）本人办理`
+      : `付款日期（${form.paidOn}）晚于该账户最近余额核对日（${selectedAccount.value.asOfDate}），该笔支出尚未包含在当前核对余额内，不能选择「已含在当前核对余额内（不动余额）」，请选择「最近余额核对之后实付（扣减当前账户余额）」`;
+    return null;
+  }
+  if (isBeforeOpeningDate.value && form.openingTreatment === "post_opening_deduct") {
+    submitError.value = `付款日期（${form.paidOn}）早于该账户最近余额核对日（${selectedAccount.value.asOfDate}），该笔支出已含在当前核对余额内，不能重复扣减当前余额`;
+    return null;
+  }
   if (!paidAmountCents.value || paidAmountCents.value <= 0n) {
     submitError.value = "请填写有效的实际付款金额（最多两位小数）";
     return null;
@@ -857,6 +881,14 @@ onMounted(async () => {
       form.scopeKey = detail.scopeKey;
       form.openingTreatment = detail.openingTreatment;
       form.paidOn = detail.paidOn;
+      if (
+        selectedAccount.value &&
+        form.paidOn &&
+        form.paidOn > selectedAccount.value.asOfDate &&
+        selectedAccount.value.allowedOpeningTreatments.includes("post_opening_deduct")
+      ) {
+        form.openingTreatment = "post_opening_deduct";
+      }
       form.paidAmountYuan = detail.paidAmountYuan;
       form.bankFeeYuan = detail.plannedBankFeeCents
         ? centsTextToInputYuanText(detail.plannedBankFeeCents)
@@ -1051,20 +1083,33 @@ const backfillLeaveGuard = useUnsavedChangesGuard({
             <t-radio-group v-model="form.openingTreatment">
               <t-radio
                 value="post_opening_deduct"
-                :disabled="!canDeductCurrentBalance || isBeforeOpeningDate"
+                :disabled="postOpeningDeductDisabled"
               >
                 最近余额核对之后实付（扣减当前账户余额，记入变动流水）
               </t-radio>
-              <t-radio value="included_in_opening">
+              <t-radio
+                value="included_in_opening"
+                :disabled="includedInOpeningDisabled"
+              >
                 已含在当前核对余额内（仅补录归档与成本/暂支，绝不重复扣减当前余额）
               </t-radio>
             </t-radio-group>
           </t-form-item>
 
           <t-alert
-            v-if="selectedAccount && !canDeductCurrentBalance"
+            v-if="selectedAccount && isAfterOpeningDate && !canDeductCurrentBalance"
+            theme="error"
+            :message="`付款日期（${form.paidOn}）晚于该账户最近余额核对日（${selectedAccount.asOfDate}），不可选择「已含在当前核对余额内（不动余额）」；核对后扣减公共现金实时余额须由当前现金保管人（综合部主管）本人办理。`"
+          />
+          <t-alert
+            v-else-if="selectedAccount && !canDeductCurrentBalance"
             theme="info"
             message="出纳可协助补录公共现金「已含在当前核对余额内」的历史单据（提交后由财务主管复核生效）；核对后扣减公共现金实时余额须由当前现金保管人（综合部主管）本人办理。"
+          />
+          <t-alert
+            v-else-if="isAfterOpeningDate"
+            theme="info"
+            :message="`付款日期（${form.paidOn}）晚于该账户最近余额核对日（${selectedAccount?.asOfDate}），该笔支出尚未含在当前核对余额内，系统已禁用「不动余额」并锁定为「最近余额核对之后实付（扣减当前账户余额）」。`"
           />
           <t-alert
             v-else-if="isSameDayAsOpening"

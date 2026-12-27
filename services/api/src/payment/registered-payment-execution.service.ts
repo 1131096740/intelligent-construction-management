@@ -306,11 +306,33 @@ export class RegisteredPaymentExecutionService {
         }
       }
 
+      const supportedExecutionIds = supportedExecutions.map((execution) => execution.id);
+      const offsetByExecutionId = new Map<string, { cashPaidCents: bigint }>();
+      const offsetClient = (tx as unknown as {
+        paymentExecutionOutboundLoanOffset?: {
+          findMany?: (args: {
+            where: { paymentExecutionId: { in: string[] } };
+            select: { paymentExecutionId: true; cashPaidCents: true };
+          }) => Promise<Array<{ paymentExecutionId: string; cashPaidCents: bigint }>>;
+        };
+      }).paymentExecutionOutboundLoanOffset;
+      if (supportedExecutionIds.length > 0 && typeof offsetClient?.findMany === "function") {
+        const offsets = await offsetClient.findMany({
+          where: { paymentExecutionId: { in: supportedExecutionIds } },
+          select: { paymentExecutionId: true, cashPaidCents: true }
+        });
+        for (const row of offsets) {
+          offsetByExecutionId.set(row.paymentExecutionId, { cashPaidCents: row.cashPaidCents });
+        }
+      }
+
       const items = [];
       for (const execution of supportedExecutions) {
         const request = requestById.get(execution.paymentRequestId);
         if (!request) continue;
         const receipt = fundingByExecutionId.get(execution.id);
+        const outboundOffset = offsetByExecutionId.get(execution.id);
+        const isZeroCashFullOffset = Boolean(outboundOffset && outboundOffset.cashPaidCents === 0n);
         const snapshot = receipt?.actualPayerSnapshot;
         const actualPayerName = receipt
           ? (receipt.actualPayerKind === "public_cash"
@@ -318,10 +340,12 @@ export class RegisteredPaymentExecutionService {
               : snapshot && typeof snapshot === "object" && !Array.isArray(snapshot) && typeof snapshot.name === "string" && snapshot.name.trim()
                 ? snapshot.name
                 : "\u4ed8\u6b3e\u8d44\u91d1\u8d44\u6599\u5f85\u6838\u5bf9")
-          : (execution.companyEntityNameSnapshot?.trim() || "历史实付账户待核对");
+          : isZeroCashFullOffset
+            ? "对外出借全额抵扣（0元打款）"
+            : (execution.companyEntityNameSnapshot?.trim() || "历史实付账户待核对");
         const resolvedVoucherFileId =
           execution.voucherFileId ?? supplementaryVoucherByExecutionId.get(execution.id) ?? null;
-        const voucherPending = resolvedVoucherFileId === null;
+        const voucherPending = isZeroCashFullOffset ? false : resolvedVoucherFileId === null;
         const projectName = projectNameCache.get(request.projectId) ?? null;
         let payeeName: string | null = null;
         if (request.contractId && canBatchContracts) {
@@ -338,7 +362,7 @@ export class RegisteredPaymentExecutionService {
         items.push({executionId:execution.id,paymentId:request.id,paymentRequestId:request.id,code:request.code,projectId:request.projectId,
           projectName,payeeName,paymentMatter,createdAt:createdAtIso,
           amountCents:execution.amountCents.toString(),paidAt:chinaDateOnly(execution.paidAt),registeredByName:actorNameById.get(execution.executedByUserId)??"原登记人",actualPayerName,
-          voucherPending,canSupplementVoucher:Boolean(receipt && execution.voucherFileId === null && voucherPending),resultKey:execution.idempotencyKey});
+          voucherPending,canSupplementVoucher:Boolean(!isZeroCashFullOffset && receipt && execution.voucherFileId === null && voucherPending),resultKey:execution.idempotencyKey});
       }
       return {items,total:items.length};
     });

@@ -108,6 +108,7 @@ import {
   RegisteredPaymentNotificationService
 } from "../payment/registered-payment-notification.service";
 import { PaymentPlanBalanceService } from "./payment-plan-balance.service";
+import { computePaymentPlanDetailMaxPayableMap } from "./payment-plan-detail-capacity";
 import {
   buildPaymentPlanFrozenNodes,
   type PaymentPlanFrozenApprovalNode
@@ -2797,6 +2798,12 @@ export class PaymentPlanService {
       }
     }
 
+    const maxPayableByItemId = await computePaymentPlanDetailMaxPayableMap(
+      this.prisma,
+      plan,
+      ineligibleItemIds
+    );
+
     const toItemDetail = (
       item: (typeof plan.items)[number]
     ): PaymentPlanItemDetail => ({
@@ -2828,7 +2835,7 @@ export class PaymentPlanService {
         ? item.paymentRequest.remainingWithdrawnCents.toString()
         : null,
       lastPaymentRequestId: item.lastPaymentRequestId,
-      maxPayableCents: ineligibleItemIds.has(item.id) ? "0" : null
+      maxPayableCents: maxPayableByItemId.get(item.id) ?? null
     });
 
     const ourCompanyItems = plan.items

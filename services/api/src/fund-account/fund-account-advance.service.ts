@@ -1868,6 +1868,7 @@ export class FundAccountAdvanceService {
       accountName: accountKind === "public_cash" ? "公共现金" : (row.account.company?.name ?? row.account.scopeKey),
       companyEntityId: row.account.companyEntityId,
       registrationId: row.registrationId,
+      currentAccountRegistrationId: context?.currentConfirmed?.id ?? null,
       sourceBatchId: row.sourceBatchId,
       isCompanyOwned,
       contributorKind: row.contributorKind as FundAdvanceContributorKind,

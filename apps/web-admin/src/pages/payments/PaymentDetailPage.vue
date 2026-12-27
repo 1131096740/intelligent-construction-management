@@ -470,7 +470,7 @@
             class="action-grid"
           >
             <div
-              v-if="!registeredExecutionCapability?.supportedDomain && isPaymentActionEnabled('record_execution')"
+              v-if="!isAffiliatePayment && !registeredExecutionCapability?.supportedDomain && isPaymentActionEnabled('record_execution')"
               class="action-group"
             >
               <div class="action-title">
@@ -1982,7 +1982,7 @@ function paymentReviewActionEnabled(key: "review_approval") {
   );
 }
 function paymentExecutionActionEnabled() {
-  return !registeredExecutionCapability.value?.supportedDomain && Boolean(
+  return !isAffiliatePayment.value && !registeredExecutionCapability.value?.supportedDomain && Boolean(
     paymentApprovalCapability.value?.availableActions.some(
       (action) =>
         action.key === "record_execution" && action.enabled
@@ -2047,7 +2047,7 @@ const showPaymentAssistanceActions = computed(
 );
 const hasSecondaryActionGrid = computed(
   () =>
-    (!registeredExecutionCapability.value?.supportedDomain && isPaymentActionEnabled("record_execution")) ||
+    (!isAffiliatePayment.value && !registeredExecutionCapability.value?.supportedDomain && isPaymentActionEnabled("record_execution")) ||
     isPaymentActionEnabled("record_finance") ||
     isPaymentActionEnabled("archive_pdf") ||
     showPaymentAssistanceActions.value

@@ -179,6 +179,23 @@ export interface ExpenseClaimDetailReadModel extends Omit<ExpenseClaimListItemRe
     canReverseLoanRepayment: boolean;
     canReversePaymentExecution?: boolean;
   };
+  paymentCapacity?: {
+    payableCents: string;
+    fundedAmountCents: string;
+    refundedCents: string;
+    netPaidCents: string;
+    remainingPayableCents: string;
+    overpaidCents: string;
+    status: string;
+    costConfirmed: boolean;
+  };
+  paymentRefunds?: Array<{
+    id: string;
+    expenseClaimPaymentExecutionId?: string | null;
+    amountCents: string;
+    receivedAt?: string;
+    reason?: string | null;
+  }>;
   paymentExecutions: Array<{
     id: string;
     amountCents: string;
