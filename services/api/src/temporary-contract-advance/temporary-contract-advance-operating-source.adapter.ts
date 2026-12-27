@@ -76,7 +76,10 @@ export class TemporaryContractAdvanceOperatingSourceAdapter implements Operating
     const [executions, conversions, refunds, expenses] = await Promise.all([
       client.temporaryContractAdvanceExecution.findMany({
         where: { advance: { projectId } },
-        include: { advance: true },
+        include: {
+          advance: true,
+          account: { select: { kind: true, companyEntityId: true } }
+        },
         orderBy: [{ paidAt: "asc" }, { createdAt: "asc" }, { id: "asc" }]
       }),
       client.temporaryContractAdvanceContractConversion.findMany({
@@ -129,7 +132,10 @@ export class TemporaryContractAdvanceOperatingSourceAdapter implements Operating
       const id = locator.sourceBusinessId.slice(5);
       const row = await client.temporaryContractAdvanceExecution?.findFirst({
         where: { id, advance: { projectId: locator.projectId } },
-        include: { advance: true }
+        include: {
+          advance: true,
+          account: { select: { kind: true, companyEntityId: true } }
+        }
       });
       return row ? this.buildExecutionSnapshot(tx, effectiveDate, row) : null;
     }
@@ -222,47 +228,73 @@ export class TemporaryContractAdvanceOperatingSourceAdapter implements Operating
     };
 
     if (eventKind === "execution") {
+      const isPublicCash =
+        source.fundingChannel === "public_cash" || source.actualPayerKind === "public_cash";
+      const isIncludedInOpening = source.openingTreatment === "included_in_opening";
+      const actualPayer: OperatingSubjectReference = isPublicCash
+        ? { kind: "public_cash", id: "public_cash" }
+        : company;
+      const impacts: AppendOperatingFactInput["impacts"] = [];
+      if (!isIncludedInOpening) {
+        impacts.push({
+          idempotencyKey: `${snapshot.sourceType}:${snapshot.sourceBusinessId}:funds`,
+          sourceImpactKey: "funds",
+          impactKind: isPublicCash
+            ? "public_cash_funds_decrease"
+            : "company_project_funds_decrease",
+          amountCents,
+          direction: "decrease",
+          subjectRole: "actual_payer",
+          subject: actualPayer,
+          description: isPublicCash
+            ? "待补合同暂付款通过公共现金实际支出扣减公共现金"
+            : "待补合同暂付款实际支出扣减项目资金"
+        });
+      }
+      impacts.push({
+        idempotencyKey: `${snapshot.sourceType}:${snapshot.sourceBusinessId}:receivable`,
+        sourceImpactKey: "receivable",
+        impactKind: "receivable_increase",
+        amountCents,
+        direction: "increase",
+        subjectRole: "creditor",
+        subject: company,
+        description: "未签合同急付形成待补合同暂付往来（不确认成本）"
+      });
       const input: AppendOperatingFactInput = {
         ...commonBase,
         factKind: "downstream_payment",
         direction: "outflow",
         subjects: {
-          actualPayer: company,
+          actualPayer,
           payee: counterparty,
           creditor: company
         },
-        impacts: [
-          {
-            idempotencyKey: `${snapshot.sourceType}:${snapshot.sourceBusinessId}:funds`,
-            sourceImpactKey: "funds",
-            impactKind: "company_project_funds_decrease",
-            amountCents,
-            direction: "decrease",
-            subjectRole: "actual_payer",
-            subject: company,
-            description: "待补合同暂付款实际支出扣减项目资金"
-          },
-          {
-            idempotencyKey: `${snapshot.sourceType}:${snapshot.sourceBusinessId}:receivable`,
-            sourceImpactKey: "receivable",
-            impactKind: "receivable_increase",
-            amountCents,
-            direction: "increase",
-            subjectRole: "creditor",
-            subject: company,
-            description: "未签合同急付形成待补合同暂付往来（不确认成本）"
-          }
-        ]
+        impacts
       };
       return { entryKind: "original", input };
     }
 
     if (eventKind === "contract_bind") {
+      const contractId =
+        typeof source.contractId === "string" && source.contractId.trim()
+          ? source.contractId.trim()
+          : null;
+      const contractVersionId =
+        typeof source.contractVersionId === "string" && source.contractVersionId.trim()
+          ? source.contractVersionId.trim()
+          : null;
+      const temporaryAdvanceId = requiredJsonText(
+        source,
+        "temporaryAdvanceId",
+        "待补合同暂付款"
+      );
       const input: AppendOperatingFactInput = {
         ...commonBase,
         factKind: "fund_movement",
         direction: "neutral",
         subjects: {
+          debtor: company,
           actualPayer: company,
           payee: counterparty,
           creditor: company
@@ -277,6 +309,21 @@ export class TemporaryContractAdvanceOperatingSourceAdapter implements Operating
             subjectRole: "creditor",
             subject: company,
             description: "补签合同生效并转挂为合同预付款，冲销待补合同暂付往来"
+          },
+          {
+            idempotencyKey: `${snapshot.sourceType}:${snapshot.sourceBusinessId}:payable`,
+            sourceImpactKey: contractId ? `payable:${contractId}` : "payable",
+            impactKind: "payable_decrease",
+            amountCents,
+            direction: "decrease",
+            subjectRole: "payee",
+            subject: counterparty,
+            description: "补签合同生效并转挂为合同预付款，核减目标合同下游应付",
+            impactSnapshot: sourceJson({
+              temporaryAdvanceId,
+              ...(contractId ? { contractId } : {}),
+              ...(contractVersionId ? { contractVersionId } : {})
+            })
           }
         ]
       };
@@ -384,6 +431,8 @@ export class TemporaryContractAdvanceOperatingSourceAdapter implements Operating
       voucherFileId: string;
       executedByUserId: string;
       companyEntityIdSnapshot: string;
+      openingTreatment?: string | null;
+      account?: { kind: string; companyEntityId: string | null } | null;
       createdAt: Date;
       advance: {
         id: string;
@@ -398,6 +447,7 @@ export class TemporaryContractAdvanceOperatingSourceAdapter implements Operating
       projectId: row.advance.projectId,
       occurredAt: row.paidAt
     });
+    const isPublicCash = row.account?.kind === "public_cash";
     return {
       projectId: row.advance.projectId,
       sourceType: this.sourceType,
@@ -411,6 +461,10 @@ export class TemporaryContractAdvanceOperatingSourceAdapter implements Operating
         temporaryAdvanceId: row.advance.id,
         executionId: row.id,
         companyEntityId: row.companyEntityIdSnapshot,
+        ...(isPublicCash ? { fundingChannel: "public_cash" } : {}),
+        ...(row.openingTreatment === "included_in_opening"
+          ? { openingTreatment: "included_in_opening" }
+          : {}),
         counterpartySubjectId: this.counterpartySubjectId(row.advance),
         payeeNameSnapshot: row.advance.payeeNameSnapshot,
         voucherFileId: row.voucherFileId,

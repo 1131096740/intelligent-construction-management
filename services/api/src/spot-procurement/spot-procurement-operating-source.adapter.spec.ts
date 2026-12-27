@@ -355,6 +355,42 @@ describe("POL-07 spot procurement operating sources", () => {
         sourceBusinessId: "exec-opening-1"
       })
     ).resolves.toBeNull();
+
+    // Defense-in-depth: direct snapshot with openingTreatment=included_in_opening skips funds_decrease and never emits spurious payable_decrease
+    const mappedOpening = adapter.toOperatingFactInput(
+      snapshot("spot_procurement_payment_execution", "exec-opening-direct-1", {
+        paymentId: "pay-1",
+        procurementId: "proc-1",
+        procurementCode: "LXCG-2026-0001",
+        openingTreatment: "included_in_opening",
+        amountCents: "8800",
+        paidAt: "2026-11-01T00:00:00.000Z",
+        confirmedAt: "2026-12-10T00:00:00.000Z",
+        executedByUserId: "keeper-1",
+        paymentType: "company_direct",
+        payerCompanyEntityId: "company-1",
+        payeeId: "downstream:供应商甲",
+        voucherFileIds: ["v-1"]
+      })
+    );
+    expect(mappedOpening.input.factKind).toBe("downstream_payment");
+    expect(mappedOpening.input.amountCents).toBe(8800n);
+    expect(mappedOpening.input.sourceSnapshot).toMatchObject({
+      openingTreatment: "included_in_opening"
+    });
+    expect(mappedOpening.input.impacts).toEqual([
+      expect.objectContaining({
+        impactKind: "evidence_gap_notice",
+        direction: "notice",
+        amountCents: 8800n
+      })
+    ]);
+    expect(mappedOpening.input.impacts.some((i) => i.impactKind.includes("funds_decrease"))).toBe(
+      false
+    );
+    expect(mappedOpening.input.impacts.some((i) => i.impactKind === "payable_decrease")).toBe(
+      false
+    );
   });
 
   it("maps self_operated receipt, approval, payment fallback, and refund to general contractor participating_company", () => {

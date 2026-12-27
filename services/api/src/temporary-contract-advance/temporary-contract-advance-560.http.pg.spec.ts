@@ -676,15 +676,17 @@ describe("Issue #560: Phase 2 TemporaryContractAdvance real PG16 366-migration f
         expect(afterBind.contractConversions[0]!.advanceCumulativeRatioBps).toBe(3333);
         const bindId = afterBind.contractConversions[0]!.id;
 
-        // Verify bind operating impact: receivable_decrease ONLY (NO cash outflow, NO cost!)
+        // Verify bind operating impact: receivable_decrease + payable_decrease (NO cash outflow, NO cost!)
         const bindImpacts = await runtimePrisma.operatingImpactEntry.findMany({
           where: {
             projectId: project1.id,
             sourceType: "temporary_contract_advance_event",
             sourceBusinessId: `bind:${bindId}`
-          }
+          },
+          orderBy: { impactKind: "asc" }
         });
         expect(bindImpacts.map((i) => [i.impactKind, i.direction, i.amountCents])).toEqual([
+          ["payable_decrease", "decrease", 10_000_000n],
           ["receivable_decrease", "decrease", 10_000_000n]
         ]);
 

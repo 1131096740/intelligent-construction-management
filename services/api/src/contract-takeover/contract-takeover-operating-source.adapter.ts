@@ -62,6 +62,7 @@ const SIMPLE_TAKEOVER_SETTLEMENT_TYPE_KEYS = new Set([
 
 type SimpleOpeningPaidMode =
   | "settlement_payable_offset"
+  | "advance_opening_paid"
   | "generic_historical_cost"
   | "upward_receivable_offset";
 
@@ -526,6 +527,13 @@ export class ContractTakeoverHistoricalPaymentOperatingSourceAdapter
         kind: "downstream_counterparty",
         id: requiredJsonText(source, "payeeVersionId", "历史合同期初已付")
       };
+      const payableOffsetCents =
+        source.normalPaidCents !== undefined && source.normalPaidCents !== null
+          ? requiredJsonMoney(source, "normalPaidCents", "历史合同期初正常已付")
+          : amountCents;
+      if (payableOffsetCents <= 0n || payableOffsetCents > amountCents) {
+        throw new BadRequestException("历史合同期初已付正常核销金额不正确");
+      }
       return {
         entryKind: "original",
         input: {
@@ -544,11 +552,50 @@ export class ContractTakeoverHistoricalPaymentOperatingSourceAdapter
               idempotencyKey: `${snapshot.sourceType}:${snapshot.sourceBusinessId}:payable:${settlementId}`,
               sourceImpactKey: `payable:${settlementId}`,
               impactKind: "payable_decrease",
-              amountCents,
+              amountCents: payableOffsetCents,
               direction: "decrease",
               subjectRole: "payee",
               subject: payee,
               description: "历史合同接管期初已付核销期初应付，不扣减当前项目可用资金"
+            }
+          ]
+        }
+      };
+    }
+
+    if (mode === "advance_opening_paid") {
+      const payee: OperatingSubjectReference = {
+        kind: "downstream_counterparty",
+        id: requiredJsonText(source, "payeeVersionId", "历史合同期初预付")
+      };
+      return {
+        entryKind: "original",
+        input: {
+          ...baseCommon,
+          factKind: "downstream_payment",
+          operatingLevel: "project",
+          direction: "outflow",
+          subjects: {
+            debtor: approvedPayer,
+            approvedPayer,
+            actualPayer: approvedPayer,
+            payee
+          },
+          impacts: [
+            {
+              idempotencyKey: `${snapshot.sourceType}:${snapshot.sourceBusinessId}:advance_opening_paid`,
+              sourceImpactKey: "advance_opening_paid_notice",
+              impactKind: "evidence_gap_notice",
+              amountCents,
+              direction: "notice",
+              subjectRole: "payee",
+              subject: payee,
+              description:
+                "历史合同接管超结算期初预付款（无对应期初结算可核销，不扣减当前项目可用资金）",
+              impactSnapshot: sourceJson({
+                mode: "advance_opening_paid",
+                historicalAdvancePaidCents: amountCents.toString()
+              })
             }
           ]
         }
@@ -1056,7 +1103,7 @@ export class ContractTakeoverHistoricalPaymentOperatingSourceAdapter
       BigInt(takeover.historicalAdvancePaidCents ?? 0n) -
       appliedDeltas.advanceDeltaCents;
     const originalBookingCents =
-      mode === "generic_historical_cost"
+      mode === "generic_historical_cost" || mode === "settlement_payable_offset"
         ? originalNormalCents + originalAdvanceCents
         : originalNormalCents;
 
@@ -1295,11 +1342,15 @@ export class ContractTakeoverHistoricalPaymentOperatingSourceAdapter
       mode = "upward_receivable_offset";
       bookingAmountCents = normalPaidCents;
     } else if (isSettlementContract) {
-      if (normalPaidCents <= 0n || !takeover.historicalInitialSettlementId) {
+      if (normalPaidCents > 0n && takeover.historicalInitialSettlementId) {
+        mode = "settlement_payable_offset";
+        bookingAmountCents = totalPaidCents;
+      } else if (advancePaidCents > 0n) {
+        mode = "advance_opening_paid";
+        bookingAmountCents = advancePaidCents;
+      } else {
         return null;
       }
-      mode = "settlement_payable_offset";
-      bookingAmountCents = normalPaidCents;
     } else {
       mode = "generic_historical_cost";
       bookingAmountCents = totalPaidCents;
@@ -1334,7 +1385,9 @@ export class ContractTakeoverHistoricalPaymentOperatingSourceAdapter
         ? "对上历史期初已收"
         : mode === "generic_historical_cost"
           ? "历史期初已付成本"
-          : "历史期初已付";
+          : mode === "advance_opening_paid"
+            ? "历史期初预付"
+            : "历史期初已付";
 
     return {
       projectId: takeover.projectId,
@@ -1361,6 +1414,8 @@ export class ContractTakeoverHistoricalPaymentOperatingSourceAdapter
         contractName: contract.name,
         counterparty: contract.counterparty,
         amountCents: bookingAmountCents.toString(),
+        normalPaidCents: normalPaidCents.toString(),
+        advancePaidCents: advancePaidCents.toString(),
         totalHistoricalPaidCents: totalPaidCents.toString(),
         historicalAdvancePaidCents: advancePaidCents.toString(),
         paidAt: occurredAt.toISOString(),

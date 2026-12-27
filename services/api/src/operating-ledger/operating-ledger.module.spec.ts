@@ -38,6 +38,8 @@ describe("OperatingLedgerModule formal source registry", () => {
       "spot_procurement_invoice_record",
       "contract_takeover_historical_payment",
       "operating_takeover",
+      "history_expense_batch",
+      "history_expense_correction",
       "project_necessary_expense_reserve_entry",
       "project_fund_dispute_entry",
       "temporary_contract_advance_event"
@@ -53,6 +55,12 @@ describe("OperatingLedgerModule formal source registry", () => {
     );
     expect(registry.require("project_fund_dispute_entry").sourceType).toBe(
       "project_fund_dispute_entry"
+    );
+    expect(registry.require("history_expense_batch").sourceType).toBe(
+      "history_expense_batch"
+    );
+    expect(registry.require("history_expense_correction").sourceType).toBe(
+      "history_expense_correction"
     );
     expect(() => registry.assertComplete()).not.toThrow();
     expect(() => registry.require("finance_record")).toThrow(

@@ -89,6 +89,7 @@ type EmployeeProjectLoanEntryRow = {
   amountCents: bigint;
   balanceDeltaCents: bigint;
   sourceExpenseClaimId: string | null;
+  sourceOfflineBackfillId?: string | null;
   sourceRepaymentId: string | null;
   sourceReservationId: string | null;
   reversalOfEntryId: string | null;
@@ -598,17 +599,20 @@ export class EmployeeProjectLoanEntryOperatingSourceAdapter
     const rows = await tx.employeeProjectLoanEntry.findMany({
       where: {
         loanAccountId: { in: accounts.map((account) => account.id) },
-        entryType: { in: [...LOAN_ENTRY_TYPES] }
+        entryType: { in: [...LOAN_ENTRY_TYPES] },
+        sourceOfflineBackfillId: null
       },
       orderBy: [{ occurredAt: "asc" }, { id: "asc" }]
     });
     const snapshots = await Promise.all(
       rows.map(async (row) => {
-        const account = accountById.get(row.loanAccountId);
+        const entryRow = row as EmployeeProjectLoanEntryRow;
+        if (entryRow.sourceOfflineBackfillId) return null;
+        const account = accountById.get(entryRow.loanAccountId);
         if (!account) throw new BadRequestException("员工借款分录缺少借款账户");
-        const companyId = await this.resolveOperatingCompanyId(tx, row as EmployeeProjectLoanEntryRow, account);
+        const companyId = await this.resolveOperatingCompanyId(tx, entryRow, account);
         if (!companyId) return null;
-        return this.snapshot(tx, row as EmployeeProjectLoanEntryRow, account, companyId);
+        return this.snapshot(tx, entryRow, account, companyId);
       })
     );
     return snapshots.filter((item): item is OperatingSourceSnapshot => item !== null);
@@ -621,7 +625,11 @@ export class EmployeeProjectLoanEntryOperatingSourceAdapter
     const row = await tx.employeeProjectLoanEntry.findUnique({
       where: { id: locator.sourceBusinessId }
     });
-    if (!row || !LOAN_ENTRY_TYPES.includes(row.entryType as (typeof LOAN_ENTRY_TYPES)[number])) {
+    if (
+      !row ||
+      (row as EmployeeProjectLoanEntryRow).sourceOfflineBackfillId ||
+      !LOAN_ENTRY_TYPES.includes(row.entryType as (typeof LOAN_ENTRY_TYPES)[number])
+    ) {
       return null;
     }
     const account = await tx.employeeProjectLoanAccount.findUnique({
@@ -728,6 +736,10 @@ export class EmployeeProjectLoanEntryOperatingSourceAdapter
     if (entryType === "disbursement") {
       assertLoanDelta(source, amountCents, "借款发放");
       const isIncludedInOpening = source.openingTreatment === "included_in_opening";
+      const isOfflineBackfill =
+        typeof source.sourceOfflineBackfillId === "string" &&
+        source.sourceOfflineBackfillId.trim().length > 0;
+      const skipFundsDecrease = isIncludedInOpening || isOfflineBackfill;
       return {
         entryKind: "original",
         input: formalInput({
@@ -736,7 +748,7 @@ export class EmployeeProjectLoanEntryOperatingSourceAdapter
           subjects: { ...base.subjects, actualPayer: company, payee: employee },
           impacts: [
             receivableImpact(snapshot, company, amountCents, "increase"),
-            ...(!isIncludedInOpening
+            ...(!skipFundsDecrease
               ? [companyFundsImpact(snapshot, company, amountCents, "decrease")]
               : [])
           ]

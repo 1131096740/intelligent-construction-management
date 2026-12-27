@@ -1,4 +1,11 @@
-import { HistoryExpenseService } from "./history-expense.service";
+import {
+  HistoryExpenseOperatingSourceAdapter,
+  HistoryExpenseService
+} from "./history-expense.service";
+import {
+  HISTORY_EXPENSE_CORRECTION_SOURCE_TYPE,
+  HISTORY_EXPENSE_SOURCE_TYPE
+} from "./history-expense.domain";
 
 describe("HistoryExpenseService.verifyRow _history O(K) growth (#657)", () => {
   it("strips nested _history before appending so 20 consecutive edits stay linear O(K) while preserving full edit history", async () => {
@@ -204,5 +211,233 @@ describe("HistoryExpenseService.verifyRow _history O(K) growth (#657)", () => {
         note: "会计不得写入"
       })
     ).rejects.toThrow("当前岗位无权办理历史费用");
+  });
+
+  it("T-09: excludes superseded original rows from batch summary after correction (1000 -> 700 reports 700, not 1700)", async () => {
+    const originalRow = {
+      id: "row-orig-1",
+      rowNo: 1,
+      businessRef: "HIS-001",
+      occurredAt: new Date("2026-07-01T00:00:00.000Z"),
+      amountCents: 100_000n,
+      valuesSnapshot: {
+        businessRef: "HIS-001",
+        occurredAt: "2026-07-01",
+        amountYuan: "1000.00",
+        purpose: "原入账费用",
+        costCategoryCode: "material",
+        paymentStatus: "paid",
+        paidAmountYuan: "1000.00",
+        costBearingCompanyName: "承担公司A",
+        sourceDescription: "原始票据"
+      },
+      reviewStatus: "activated",
+      reviewConclusion: "已入账",
+      duplicateStatus: "none",
+      duplicateNote: null,
+      revision: 1,
+      generatedFactId: "fact-orig-1",
+      issues: []
+    };
+    const correctedRow = {
+      id: "row-corr-2",
+      rowNo: 2,
+      businessRef: "HIS-001",
+      occurredAt: new Date("2026-07-01T00:00:00.000Z"),
+      amountCents: 70_000n,
+      valuesSnapshot: {
+        businessRef: "HIS-001",
+        occurredAt: "2026-07-01",
+        amountYuan: "700.00",
+        purpose: "更正后费用",
+        costCategoryCode: "material",
+        paymentStatus: "paid",
+        paidAmountYuan: "700.00",
+        costBearingCompanyName: "承担公司A",
+        sourceDescription: "更正票据",
+        _correction: {
+          originalRowId: "row-orig-1",
+          originalRowNo: 1,
+          originalFactId: "fact-orig-1",
+          originalAmountCents: "100000",
+          reason: "原金额多录 300 元"
+        }
+      },
+      reviewStatus: "activated",
+      reviewConclusion: "更正原行 #1：原金额多录 300 元",
+      duplicateStatus: "none",
+      duplicateNote: null,
+      revision: 1,
+      generatedFactId: "fact-corr-2",
+      issues: []
+    };
+    const batch = {
+      id: "batch-1",
+      projectId: "project-1",
+      batchNo: "LSFY-20260710-001",
+      sourceFileId: null,
+      sourceFileName: null,
+      status: "activated",
+      revision: 3,
+      importFingerprint: "fp-1",
+      totalRows: 2,
+      createdByUserId: "director-1",
+      createdAt: new Date("2026-07-10T00:00:00.000Z"),
+      activatedAt: new Date("2026-07-11T00:00:00.000Z"),
+      rows: [originalRow, correctedRow],
+      confirmations: [],
+      activation: { id: "act-1" }
+    };
+    const prisma = {
+      project: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "project-1",
+          operatingLedgerEffectiveDate: new Date("2026-08-01T00:00:00.000Z")
+        })
+      },
+      operatingTakeoverBatch: {
+        findFirst: jest.fn().mockResolvedValue(batch),
+        findMany: jest.fn().mockResolvedValue([batch])
+      }
+    };
+    const service = new HistoryExpenseService(
+      prisma as never,
+      { effectiveRoleKeys: jest.fn().mockResolvedValue(["finance_director"]) } as never,
+      { record: jest.fn() } as never,
+      {} as never
+    );
+
+    const detail = await service.detail("project-1", "batch-1", "director-1");
+    expect(detail.rows).toHaveLength(2);
+    expect(detail.activatedRows).toBe(1);
+    expect(detail.summary.activatedRows).toBe(1);
+    expect(detail.summary.postedAmountCents).toBe("70000");
+    expect(detail.summary.totalAmountCents).toBe("70000");
+    expect(detail.summary.paidAmountCents).toBe("70000");
+    expect(detail.summary.categories).toEqual([
+      expect.objectContaining({
+        code: "material",
+        rowCount: 1,
+        amountCents: "70000",
+        postedAmountCents: "70000"
+      })
+    ]);
+
+    const listed = await service.list("project-1", "director-1");
+    expect(listed[0]?.activatedRows).toBe(1);
+  });
+
+  it("T-09: HistoryExpenseOperatingSourceAdapter replays both history_expense_batch and history_expense_correction facts cleanly for compareProject", async () => {
+    const batchAdapter = new HistoryExpenseOperatingSourceAdapter(HISTORY_EXPENSE_SOURCE_TYPE);
+    const correctionAdapter = new HistoryExpenseOperatingSourceAdapter(
+      HISTORY_EXPENSE_CORRECTION_SOURCE_TYPE
+    );
+    const storedOriginal = {
+      id: "fact-1",
+      projectId: "project-1",
+      sourceType: HISTORY_EXPENSE_SOURCE_TYPE,
+      sourceBusinessId: "row-1",
+      sourceBusinessCode: "LSFY-1-1",
+      sourceVersion: 1,
+      idempotencyKey: "history_expense_batch:row-1:1",
+      occurredAt: new Date("2026-07-01T00:00:00.000Z"),
+      confirmedAt: new Date("2026-07-10T00:00:00.000Z"),
+      confirmedByUserId: "director-1",
+      factKind: "expense",
+      operatingLevel: "project",
+      evidenceLevel: "B",
+      amountCents: 100_000n,
+      currencyCode: "CNY",
+      direction: "outflow",
+      isBeforeOperatingLedgerEffectiveDate: true,
+      affiliateAssignmentId: "aff-1",
+      affiliateBusinessPartyVersionId: "aff-ver-1",
+      affiliateNameSnapshot: "施工企业甲",
+      affiliateCreditCodeSnapshot: null,
+      historicalTakeoverBatchId: "batch-1",
+      entryKind: "original",
+      adjustsFactId: null,
+      sourceSnapshot: { batchId: "batch-1", sceneKey: "historical_expense" },
+      basisSnapshot: null,
+      debtorSubjectKind: null,
+      debtorSubjectId: null,
+      creditorSubjectKind: null,
+      creditorSubjectId: null,
+      approvedPayerSubjectKind: null,
+      approvedPayerSubjectId: null,
+      actualPayerSubjectKind: null,
+      actualPayerSubjectId: null,
+      payeeSubjectKind: null,
+      payeeSubjectId: null,
+      costBearingCompanySubjectKind: "participating_company",
+      costBearingCompanySubjectId: "company-1",
+      impacts: [
+        {
+          idempotencyKey: "history_expense_batch:row-1:confirmed_cost",
+          sourceImpactKey: "confirmed_cost",
+          impactKind: "confirmed_cost",
+          direction: "increase",
+          amountCents: 100_000n,
+          subjectRole: "cost_bearing_company",
+          subjectKind: "participating_company",
+          subjectId: "company-1",
+          costCategoryCode: "material",
+          fundPurpose: null,
+          description: "历史材料费",
+          impactSnapshot: {
+            sceneKey: "historical_expense",
+            reversed: false,
+            subjectSnapshot: { kind: "participating_company", id: "company-1" }
+          }
+        }
+      ]
+    };
+    const storedReversal = {
+      ...storedOriginal,
+      id: "fact-rev-1",
+      sourceType: HISTORY_EXPENSE_CORRECTION_SOURCE_TYPE,
+      sourceBusinessId: "row-1:correction:2:reversal",
+      sourceBusinessCode: "LSFY-1-2-冲销",
+      sourceVersion: 2,
+      idempotencyKey: "history_expense_correction:row-1:1:reversal:2",
+      direction: "inflow",
+      entryKind: "reversal",
+      adjustsFactId: "fact-1",
+      impacts: [
+        {
+          ...storedOriginal.impacts[0],
+          idempotencyKey: "history_expense_correction:reversal:row-2:row-1:confirmed_cost:reversal",
+          direction: "decrease",
+          impactSnapshot: { sceneKey: "historical_expense", reversed: true }
+        }
+      ]
+    };
+
+    const tx = {
+      operatingFact: {
+        findMany: jest
+          .fn()
+          .mockResolvedValueOnce([storedOriginal])
+          .mockResolvedValueOnce([storedReversal]),
+        findFirst: jest.fn().mockResolvedValue(storedReversal)
+      }
+    };
+
+    const batchSnaps = await batchAdapter.readProjectSnapshots(tx as never, "project-1");
+    expect(batchSnaps).toHaveLength(1);
+    const mappedOrig = batchAdapter.toOperatingFactInput(batchSnaps[0]!);
+    expect(mappedOrig.entryKind).toBe("original");
+    expect(mappedOrig.input.amountCents).toBe(100_000n);
+    expect(mappedOrig.input.impacts[0]?.impactSnapshot).toEqual({
+      sceneKey: "historical_expense",
+      reversed: false
+    });
+
+    const corrSnaps = await correctionAdapter.readProjectSnapshots(tx as never, "project-1");
+    expect(corrSnaps).toHaveLength(1);
+    const mappedRev = correctionAdapter.toOperatingFactInput(corrSnaps[0]!);
+    expect(mappedRev.entryKind).toBe("reversal");
+    expect(mappedRev.input.adjustsFactId).toBe("fact-1");
+    expect(mappedRev.input.impacts[0]?.direction).toBe("decrease");
   });
 });
