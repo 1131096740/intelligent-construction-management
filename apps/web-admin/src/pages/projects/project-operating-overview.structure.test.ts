@@ -420,6 +420,11 @@ describe("project operating overview structure", () => {
     expect(source).toContain("<JgMetricStrip");
     expect(source).toContain("<JgStatusBar");
     expect(source.match(/<JgAccountingTable\b/g)).toHaveLength(2);
+    expect(source).toContain('class="project-operating-tabs jg-surface-panel"');
+    expect(source).toContain('class="summary-item jg-surface-inset"');
+    expect(source).toContain('class="panel project-entry-panel jg-surface-inset"');
+    expect(source).toContain('class="gap-panel overview-gap-panel jg-surface-inset"');
+    expect(source).toContain('class="project-entry jg-elevation-tile"');
     expect(source).not.toMatch(/<t-tag\b/i);
     expect(source).not.toContain("cockpit-kpi-card__arrow");
     expect(source).not.toContain("cockpit-kpi-card__value.is-brand");

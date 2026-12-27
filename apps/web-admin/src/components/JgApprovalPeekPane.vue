@@ -334,9 +334,9 @@ const reminderText = computed(() => {
   min-width: 0;
   max-height: calc(100dvh - var(--jg-layout-header-height) - var(--jg-space-xl));
   background: var(--jg-color-bg-surface);
-  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border: var(--jg-border-width-base) solid var(--jg-color-border-surface);
   border-radius: var(--jg-radius-panel);
-  box-shadow: var(--jg-shadow-card);
+  box-shadow: var(--jg-shadow-hero);
   overflow: hidden;
 }
 
@@ -428,10 +428,17 @@ const reminderText = computed(() => {
 
 .jg-approval-peek-pane__parties {
   padding: var(--jg-space-sm) var(--jg-space-md);
-  background: var(--jg-color-bg-muted);
-  border: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
+  background: var(--jg-color-bg-inset);
+  border: var(--jg-border-width-base) solid transparent;
   border-radius: var(--jg-radius-control);
   min-width: 0;
+}
+
+@media (max-width: 767px) {
+  .jg-approval-peek-pane__parties {
+    background: var(--jg-color-bg-surface);
+    border-color: var(--jg-color-border);
+  }
 }
 
 .jg-approval-peek-pane__status-row {

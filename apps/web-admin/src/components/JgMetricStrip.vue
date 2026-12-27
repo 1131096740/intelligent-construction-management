@@ -13,6 +13,45 @@ export interface JgMetricStripItem {
   to?: RouteLocationRaw;
   isHero?: boolean;
 }
+
+export interface ParsedMetricCurrencyValue {
+  sign: string;
+  currency: string;
+  integer: string;
+  fraction: string;
+}
+
+export interface MetricMetaSegment {
+  text: string;
+  nowrap: boolean;
+}
+
+const METRIC_CURRENCY_VALUE_RE = /^([+\-\u2212])?(¥)([\d,]+)(\.\d+)$/u;
+const MAX_NOWRAP_META_SEGMENT_LEN = 24;
+
+export function parseMetricCurrencyValue(value: string): ParsedMetricCurrencyValue | null {
+  const match = METRIC_CURRENCY_VALUE_RE.exec(value);
+  if (!match) return null;
+  return {
+    sign: match[1] ?? "",
+    currency: match[2]!,
+    integer: match[3]!,
+    fraction: match[4]!
+  };
+}
+
+export function resolveMetricMetaSegments(meta?: string): MetricMetaSegment[] {
+  if (!meta || !meta.includes("·")) return [];
+  const parts = meta
+    .split(/\s*·\s*/u)
+    .map((part) => part.trim())
+    .filter(Boolean);
+  if (parts.length <= 1) return [];
+  return parts.map((text) => ({
+    text,
+    nowrap: text.length <= MAX_NOWRAP_META_SEGMENT_LEN
+  }));
+}
 </script>
 
 <script setup lang="ts">
@@ -45,7 +84,7 @@ function resolveAriaLabel(item: JgMetricStripItem): string {
 <template>
   <section
     v-if="items.length"
-    class="jg-metric-strip"
+    class="jg-metric-strip jg-elevation-hero"
     :aria-label="ariaLabel"
   >
     <template
@@ -67,11 +106,21 @@ function resolveAriaLabel(item: JgMetricStripItem): string {
             item.isHero ? 'jg-metric-strip__value--hero' : '',
             item.tone ? `is-${item.tone}` : ''
           ]"
-        >{{ item.value }}</strong>
+        ><template v-if="parseMetricCurrencyValue(item.value)"><template v-if="parseMetricCurrencyValue(item.value)!.sign">{{ parseMetricCurrencyValue(item.value)!.sign }}</template><span class="jg-metric-strip__currency">{{ parseMetricCurrencyValue(item.value)!.currency }}</span>{{ parseMetricCurrencyValue(item.value)!.integer }}<span class="jg-metric-strip__fraction">{{ parseMetricCurrencyValue(item.value)!.fraction }}</span></template><template v-else>{{ item.value }}</template></strong>
         <span
           v-if="item.meta"
           class="jg-metric-strip__meta"
-        >{{ item.meta }}</span>
+        ><template v-if="resolveMetricMetaSegments(item.meta).length"><template
+          v-for="(segment, segIdx) in resolveMetricMetaSegments(item.meta)"
+          :key="`${segIdx}-${segment.text}`"
+        ><span
+          v-if="segIdx > 0"
+          class="jg-metric-strip__meta-sep"
+          aria-hidden="true"
+        > · </span><span
+          class="jg-metric-strip__meta-segment"
+          :class="{ 'jg-metric-strip__meta-segment--nowrap': segment.nowrap }"
+        >{{ segment.text }}</span></template></template><template v-else>{{ item.meta }}</template></span>
         <span
           v-if="resolveHintText(item)"
           class="jg-metric-strip__hint"
@@ -91,11 +140,21 @@ function resolveAriaLabel(item: JgMetricStripItem): string {
             item.isHero ? 'jg-metric-strip__value--hero' : '',
             item.tone ? `is-${item.tone}` : ''
           ]"
-        >{{ item.value }}</strong>
+        ><template v-if="parseMetricCurrencyValue(item.value)"><template v-if="parseMetricCurrencyValue(item.value)!.sign">{{ parseMetricCurrencyValue(item.value)!.sign }}</template><span class="jg-metric-strip__currency">{{ parseMetricCurrencyValue(item.value)!.currency }}</span>{{ parseMetricCurrencyValue(item.value)!.integer }}<span class="jg-metric-strip__fraction">{{ parseMetricCurrencyValue(item.value)!.fraction }}</span></template><template v-else>{{ item.value }}</template></strong>
         <span
           v-if="item.meta"
           class="jg-metric-strip__meta"
-        >{{ item.meta }}</span>
+        ><template v-if="resolveMetricMetaSegments(item.meta).length"><template
+          v-for="(segment, segIdx) in resolveMetricMetaSegments(item.meta)"
+          :key="`${segIdx}-${segment.text}`"
+        ><span
+          v-if="segIdx > 0"
+          class="jg-metric-strip__meta-sep"
+          aria-hidden="true"
+        > · </span><span
+          class="jg-metric-strip__meta-segment"
+          :class="{ 'jg-metric-strip__meta-segment--nowrap': segment.nowrap }"
+        >{{ segment.text }}</span></template></template><template v-else>{{ item.meta }}</template></span>
         <span
           v-if="resolveHintText(item)"
           class="jg-metric-strip__hint"
@@ -112,7 +171,7 @@ function resolveAriaLabel(item: JgMetricStripItem): string {
   grid-template-columns: minmax(0, 1.55fr) repeat(3, minmax(0, 1fr));
   min-width: 0;
   background: var(--jg-color-bg-surface);
-  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border: var(--jg-border-width-base) solid var(--jg-color-border-surface);
   border-radius: var(--jg-radius-panel);
   overflow: hidden;
 }
@@ -138,14 +197,24 @@ function resolveAriaLabel(item: JgMetricStripItem): string {
   transition: background-color var(--jg-duration-fast) var(--jg-ease-standard);
 }
 
-.jg-metric-strip__cell--interactive:hover,
-.jg-metric-strip__cell--interactive:focus-visible {
-  background: var(--jg-color-bg-table-hover);
+@media (hover: hover) {
+  .jg-metric-strip__cell--interactive:hover {
+    background: var(--jg-color-bg-table-hover);
+  }
+
+  .jg-metric-strip__cell--interactive:hover .jg-metric-strip__hint:not(.is-warning) {
+    color: var(--jg-color-text-primary);
+  }
 }
 
 .jg-metric-strip__cell--interactive:focus-visible {
+  background: var(--jg-color-bg-table-hover);
   outline: var(--jg-border-width-accent) solid var(--jg-color-focus-outline);
   outline-offset: calc(var(--jg-border-width-accent) * -1);
+}
+
+.jg-metric-strip__cell--interactive:focus-visible .jg-metric-strip__hint:not(.is-warning) {
+  color: var(--jg-color-text-primary);
 }
 
 .jg-metric-strip__label {
@@ -167,6 +236,19 @@ function resolveAriaLabel(item: JgMetricStripItem): string {
   overflow-wrap: anywhere;
 }
 
+.jg-metric-strip__currency {
+  font-size: 0.88em;
+  font-weight: var(--jg-font-weight-medium);
+  color: var(--jg-color-text-secondary);
+  margin-inline-end: 0.08em;
+  vertical-align: baseline;
+}
+
+.jg-metric-strip__fraction {
+  color: var(--jg-color-text-tertiary);
+  vertical-align: baseline;
+}
+
 .jg-metric-strip__value--hero {
   font-size: var(--jg-metric-hero-size, var(--jg-font-size-hero-amount));
   font-weight: var(--jg-font-weight-bold);
@@ -174,31 +256,63 @@ function resolveAriaLabel(item: JgMetricStripItem): string {
   letter-spacing: var(--jg-letter-spacing-display);
 }
 
+.jg-metric-strip__value--hero .jg-metric-strip__currency {
+  font-size: 0.62em;
+  font-weight: var(--jg-font-weight-medium);
+  color: var(--jg-color-text-secondary);
+  margin-inline-end: 0.08em;
+}
+
+.jg-metric-strip__value--hero .jg-metric-strip__fraction {
+  font-size: 0.62em;
+  font-weight: var(--jg-font-weight-semibold);
+  color: var(--jg-color-text-tertiary);
+}
+
 .jg-metric-strip__value.is-muted {
   color: var(--jg-color-text-secondary);
+}
+
+.jg-metric-strip__value.is-muted .jg-metric-strip__currency,
+.jg-metric-strip__value.is-muted .jg-metric-strip__fraction {
+  color: var(--jg-color-text-tertiary);
 }
 
 .jg-metric-strip__value.is-danger {
   color: var(--jg-color-danger);
 }
 
+.jg-metric-strip__value.is-danger .jg-metric-strip__currency,
+.jg-metric-strip__value.is-danger .jg-metric-strip__fraction {
+  color: inherit;
+  opacity: 0.72;
+}
+
 .jg-metric-strip__meta {
   color: var(--jg-color-text-tertiary);
   font-size: var(--jg-font-size-meta);
   line-height: var(--jg-line-height-compact);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
   font-variant-numeric: tabular-nums lining-nums;
+}
+
+.jg-metric-strip__meta-segment {
+  display: inline-block;
+  max-width: 100%;
+}
+
+.jg-metric-strip__meta-segment--nowrap {
+  white-space: nowrap;
+}
+
+.jg-metric-strip__meta-sep {
+  white-space: pre;
 }
 
 .jg-metric-strip__hint {
   color: var(--jg-color-text-tertiary);
   font-size: var(--jg-font-size-meta);
   line-height: var(--jg-line-height-compact);
-}
-
-.jg-metric-strip__cell--interactive:hover .jg-metric-strip__hint:not(.is-warning),
-.jg-metric-strip__cell--interactive:focus-visible .jg-metric-strip__hint:not(.is-warning) {
-  color: var(--jg-color-text-primary);
 }
 
 .jg-metric-strip__hint.is-warning {

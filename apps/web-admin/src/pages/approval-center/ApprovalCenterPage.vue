@@ -17,16 +17,20 @@
       :viewer="route.query.reviewScope === 'viewable'"
     />
 
-    <JgLedgerCard
+    <div
       v-if="!focusedReview"
-      :active-tab="activeView"
-      class="approval-workbench-card"
-      :tabs="approvalLedgerTabs"
-      title="审批事项"
-      table-width-mode="auto"
-      aria-label="审批中心台账"
-      @update:active-tab="handleActiveTabChange"
+      class="approval-workbench-split"
+      :class="{ 'approval-workbench-split--open': Boolean(activePeekRow) }"
     >
+      <JgLedgerCard
+        :active-tab="activeView"
+        class="approval-workbench-card"
+        :tabs="approvalLedgerTabs"
+        title="审批事项"
+        table-width-mode="auto"
+        aria-label="审批中心台账"
+        @update:active-tab="handleActiveTabChange"
+      >
       <template
         v-if="showContinuousApprovalControls || hasAnyFilter"
         #tabs-extra
@@ -269,7 +273,6 @@
           <div
             v-if="!compactRecords"
             class="approval-table-desktop"
-            :class="{ 'approval-table-desktop--split': Boolean(activePeekRow) }"
           >
             <div class="approval-table-desktop__main">
               <JgLedgerTable
@@ -496,18 +499,6 @@
                 </template>
               </JgLedgerTable>
             </div>
-
-            <JgApprovalPeekPane
-              v-if="activePeekRow"
-              :row="activePeekRow"
-              :active-view="activeView"
-              :current-user-name="currentUserNameForRow(activePeekRow)"
-              :can-withdraw="canWithdrawRow(activePeekRow)"
-              :resolve-target="resolveRowTarget"
-              @close="closePeekPane"
-              @open-progress="openProgressDialog"
-              @withdraw="openWithdrawDialog"
-            />
           </div>
 
           <ul
@@ -648,7 +639,20 @@
           />
         </div>
       </template>
-    </JgLedgerCard>
+      </JgLedgerCard>
+
+      <JgApprovalPeekPane
+        v-if="activePeekRow"
+        :row="activePeekRow"
+        :active-view="activeView"
+        :current-user-name="currentUserNameForRow(activePeekRow)"
+        :can-withdraw="canWithdrawRow(activePeekRow)"
+        :resolve-target="resolveRowTarget"
+        @close="closePeekPane"
+        @open-progress="openProgressDialog"
+        @withdraw="openWithdrawDialog"
+      />
+    </div>
 
     <t-dialog
       :visible="Boolean(progressDialogRow)"
@@ -2000,15 +2004,15 @@ onBeforeUnmount(() => {
   margin-top: var(--jg-space-xs);
 }
 
+.approval-workbench-split,
 .approval-table-desktop {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   min-width: 0;
 }
 
-.approval-table-desktop--split {
-  gap: var(--jg-space-md);
-  padding: var(--jg-space-sm) var(--jg-space-md) var(--jg-space-md) 0;
+.approval-workbench-split--open {
+  gap: var(--jg-space-lg);
 }
 
 .approval-table-desktop__main,
@@ -2147,7 +2151,7 @@ onBeforeUnmount(() => {
 }
 
 @container jg-page (width >= 1120px) {
-  .approval-table-desktop--split {
+  .approval-workbench-split--open {
     grid-template-columns: minmax(0, 1fr) clamp(var(--jg-layout-review-pane-min), 32vw, var(--jg-layout-review-pane-max));
     align-items: start;
   }

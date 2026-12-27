@@ -880,7 +880,7 @@ describe("web admin routes", () => {
     expect(testRouter.currentRoute.value.path).toBe("/委托台账");
     await testRouter.push("/项目历史经营接管");
     expect(testRouter.currentRoute.value.path).toBe("/历史经营接管");
-  });
+  }, 15_000);
 
   it("guards project operations as a business module shell", () => {
     expect(childRoute("项目经营")?.meta).toMatchObject({

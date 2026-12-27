@@ -533,6 +533,25 @@
   box-shadow: var(--jg-shadow-card-hover);
 }
 
+@media screen {
+  .jg-elevation-hero {
+    border-color: var(--jg-color-border-surface);
+  }
+}
+
+.jg-surface-inset {
+  background: var(--jg-color-bg-inset);
+  border: var(--jg-border-width-base) solid transparent;
+  border-radius: var(--jg-radius-panel);
+}
+
+@media (max-width: 767px) {
+  .jg-surface-inset {
+    background: var(--jg-color-bg-surface);
+    border-color: var(--jg-color-border);
+  }
+}
+
 .jg-ledger-card__tabs {
   display: flex;
   flex-wrap: wrap;

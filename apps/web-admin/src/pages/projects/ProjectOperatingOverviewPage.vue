@@ -26,6 +26,7 @@
         <t-button
           v-if="canManageProjects"
           variant="outline"
+          theme="default"
           size="medium"
           @click="openProjectCreateDialog"
         >
@@ -35,6 +36,7 @@
           v-if="selectedProjectId && canOpenPaymentPlans"
           :to="paymentPlanEntryLocation"
           appearance="button-outline"
+          theme="default"
           size="medium"
           :label="canCreatePaymentPlan ? '发起资金计划' : '项目资金计划'"
         />
@@ -42,6 +44,7 @@
           v-if="selectedProjectId"
           :to="{ path: '/业主结算与收款', query: { projectId: selectedProjectId } }"
           appearance="button-outline"
+          theme="default"
           size="medium"
           label="业主结算与收款"
         />
@@ -53,6 +56,7 @@
         >
           <t-button
             variant="outline"
+            theme="default"
             size="medium"
           >
             更多操作
@@ -93,7 +97,7 @@
       v-if="overview || canViewExecutiveOverview || financingQuotaWorkbench || financingQuotaError || ((activeTab === 'affiliate-business' || activeTab === 'relationship-ledger') && Boolean(selectedProjectId)) || ((canReadProjectExpenseLedger || canCreateProjectExpense || canRecordUpstreamFunds || canReadCostAttribution || canRequestCostAttribution || canReviewCostAttribution) && selectedProjectId)"
       v-model="activeTab"
       scroll-position="center"
-      class="project-operating-tabs"
+      class="project-operating-tabs jg-surface-panel"
       @change="handleOperatingTabChange"
     >
       <t-tab-panel
@@ -182,7 +186,7 @@
               <div
                 v-for="item in summaryItems"
                 :key="item.label"
-                class="summary-item"
+                class="summary-item jg-surface-inset"
               >
                 <span>
                   {{ item.label }}
@@ -195,7 +199,7 @@
               </div>
             </div>
 
-            <section class="panel project-entry-panel">
+            <section class="panel project-entry-panel jg-surface-inset">
               <div class="panel-head">
                 <h2>项目业务入口</h2>
                 <p>从当前项目进入合同、结算、付款、资料、审批和审计</p>
@@ -204,7 +208,8 @@
                 <t-button
                   v-if="canOpenOwnerSettlement && selectedProjectId"
                   variant="outline"
-                  class="project-entry"
+                  theme="default"
+                  class="project-entry jg-elevation-tile"
                   @click="openOwnerSettlement"
                 >
                   <span class="project-entry__content">
@@ -215,7 +220,8 @@
                 <t-button
                   v-if="canWriteCurrentProjectUpstreamFunds && selectedProjectId"
                   variant="outline"
-                  class="project-entry"
+                  theme="default"
+                  class="project-entry jg-elevation-tile"
                   @click="openOwnerPayment"
                 >
                   <span class="project-entry__content">
@@ -230,7 +236,8 @@
                 <t-button
                   v-if="canRecordConstructionPayments && selectedProjectId && !isSelfOperatedProject"
                   variant="outline"
-                  class="project-entry"
+                  theme="default"
+                  class="project-entry jg-elevation-tile"
                   @click="constructionPaymentVisible = true"
                 >
                   <span class="project-entry__content">
@@ -245,7 +252,8 @@
                 <t-button
                   v-if="canRecordConstructionDeductions && selectedProjectId && !isSelfOperatedProject"
                   variant="outline"
-                  class="project-entry"
+                  theme="default"
+                  class="project-entry jg-elevation-tile"
                   @click="constructionDeductionVisible = true"
                 >
                   <span class="project-entry__content">
@@ -257,7 +265,8 @@
                   v-for="entry in projectBusinessEntries"
                   :key="entry.label"
                   variant="outline"
-                  class="project-entry"
+                  theme="default"
+                  class="project-entry jg-elevation-tile"
                   @click="go(entry.path)"
                 >
                   <span class="project-entry__content">
@@ -320,7 +329,7 @@
               </template>
             </ProjectContractDrilldownTable>
 
-            <section class="gap-panel overview-gap-panel">
+            <section class="gap-panel overview-gap-panel jg-surface-inset">
               <h2>数据缺口</h2>
               <p v-if="overview.dataGaps.length === 0">
                 当前项目暂未发现待补齐的数据。
@@ -4421,9 +4430,6 @@ dt,
 .project-operating-tabs {
   width: 100%;
   min-width: 0;
-  background: var(--jg-color-bg-surface);
-  border: var(--jg-border-width-base) solid var(--jg-color-border);
-  border-radius: var(--jg-radius-panel);
   padding: 0 var(--jg-space-lg) var(--jg-space-lg);
 }
 
@@ -4442,9 +4448,6 @@ dt,
 .summary-item,
 .panel,
 .gap-panel {
-  background: var(--jg-color-bg-surface);
-  border: var(--jg-border-width-base) solid var(--jg-color-border);
-  border-radius: var(--jg-radius-panel);
   padding: var(--jg-space-md);
 }
 
@@ -4590,10 +4593,7 @@ dt,
 }
 
 .overview-gap-panel {
-  border: var(--jg-border-width-base) solid var(--jg-color-border);
-  border-radius: var(--jg-radius-panel);
   padding: var(--jg-space-md-plus);
-  background: var(--jg-color-bg-muted);
 }
 
 .overview-gap-panel p {
