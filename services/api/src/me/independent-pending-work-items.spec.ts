@@ -1079,4 +1079,45 @@ describe("independentPendingWorkItems", () => {
     expect(formatStayedDuration(new Date("2026-12-19T12:00:00.000Z"), now)).toBe("已停留 1 天");
     expect(formatStayedDuration(new Date("2026-12-17T11:00:00.000Z"), now)).toBe("已停留 3 天");
   });
+
+  it("R1 Audit Item 11: sets payerName=affiliateNameSnapshot and payeeName=counterpartyName for affiliate_deduction upstream fund facts", async () => {
+    const prisma = {
+      projectUpstreamFundFact: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "uf-ded-1",
+            projectId: "p-1",
+            factType: "affiliate_deduction",
+            entryKind: "original",
+            basisType: "written",
+            affiliateNameSnapshot: "中建表外施工企业",
+            counterpartyName: "税务代扣收款方",
+            amountCents: 25_000n,
+            recordedByUserId: "u-staff",
+            status: "pending_confirm",
+            createdAt: T1,
+            updatedAt: T1
+          }
+        ])
+      }
+    };
+
+    const items = await independentPendingWorkItems({
+      prisma: prisma as never,
+      userId: "u-fd",
+      scopes: [{ projectId: "p-1", roleKeys: ["finance_director"] }],
+      globalRoleKeys: [],
+      projectNameById: PROJECT_NAMES,
+      evaluatedAt: NOW,
+      mode: "pending"
+    });
+
+    expect(items).toEqual([
+      expect.objectContaining({
+        businessId: "uf-ded-1",
+        payerName: "中建表外施工企业",
+        payeeName: "税务代扣收款方"
+      })
+    ]);
+  });
 });

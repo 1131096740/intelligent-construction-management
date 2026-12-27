@@ -38,6 +38,17 @@ const mobileCardsContainerRef = ref<HTMLElement | null>(null);
 const isCompact = useCompactViewport();
 const pendingDeletedLine = ref<DeletedExpenseClaimLineSnapshot | null>(null);
 let undoTimer: ReturnType<typeof setTimeout> | undefined;
+let nextLineKeySeq = 0;
+const lineKeyMap = new WeakMap<ExpenseClaimLineDraft, string>();
+
+function getLineKey(line: ExpenseClaimLineDraft): string {
+  let key = lineKeyMap.get(line);
+  if (!key) {
+    key = `expense-line-${++nextLineKeySeq}`;
+    lineKeyMap.set(line, key);
+  }
+  return key;
+}
 
 const definition = computed(() => ({ ...props.definition, fields: props.definition.fields.filter((field) => field.scope === "line") }));
 const drafts = computed<BusinessEntryDraftPayload[]>({
@@ -63,19 +74,20 @@ function emptyLine(): ExpenseClaimLineDraft {
 
 function updateLineField(index: number, field: keyof ExpenseClaimLineDraft, value: unknown) {
   const text = String(value ?? "");
-  const next = props.modelValue.map((line, lineIndex) =>
-    lineIndex === index
-      ? {
-          ...line,
-          [field]:
-            field === "evidenceType"
-              ? text === "none" || text === "receipt_or_other"
-                ? text
-                : "invoice"
-              : text
-        }
-      : line
-  );
+  const next = props.modelValue.map((line, lineIndex) => {
+    if (lineIndex !== index) return line;
+    const updated: ExpenseClaimLineDraft = {
+      ...line,
+      [field]:
+        field === "evidenceType"
+          ? text === "none" || text === "receipt_or_other"
+            ? text
+            : "invoice"
+          : text
+    };
+    lineKeyMap.set(updated, getLineKey(line));
+    return updated;
+  });
   emit("update:modelValue", next);
 }
 
@@ -134,6 +146,7 @@ function removeLine(index: number) {
   if (!target) return;
   clearUndoState();
   const snapshot: ExpenseClaimLineDraft = { ...target };
+  lineKeyMap.set(snapshot, getLineKey(target));
   pendingDeletedLine.value = {
     line: snapshot,
     index,
@@ -152,6 +165,7 @@ function undoRemoveLine() {
   if (!pending || props.readonly) return;
   const insertAt = Math.max(0, Math.min(pending.index, props.modelValue.length));
   const restoredLine: ExpenseClaimLineDraft = { ...pending.line };
+  lineKeyMap.set(restoredLine, getLineKey(pending.line));
   const next = [
     ...props.modelValue.slice(0, insertAt),
     restoredLine,
@@ -176,17 +190,24 @@ if (getCurrentInstance()) {
 }
 
 function replaceLines(value: Record<string, string>[]) {
-  emit("update:modelValue", value.map((line) => ({
-    expenseCategory: line.expenseCategory ?? "",
-    occurredOn: line.occurredOn ?? "",
-    purpose: line.purpose ?? "",
-    quantity: line.quantity ?? "",
-    receiptCount: line.receiptCount ?? "0",
-    amountYuan: line.amountYuan ?? "",
-    evidenceType: line.evidenceType === "none" || line.evidenceType === "receipt_or_other" ? line.evidenceType : "invoice",
-    noEvidenceReason: line.noEvidenceReason ?? "",
-    remark: line.remark ?? ""
-  })));
+  emit("update:modelValue", value.map((line, index) => {
+    const nextLine: ExpenseClaimLineDraft = {
+      expenseCategory: line.expenseCategory ?? "",
+      occurredOn: line.occurredOn ?? "",
+      purpose: line.purpose ?? "",
+      quantity: line.quantity ?? "",
+      receiptCount: line.receiptCount ?? "0",
+      amountYuan: line.amountYuan ?? "",
+      evidenceType: line.evidenceType === "none" || line.evidenceType === "receipt_or_other" ? line.evidenceType : "invoice",
+      noEvidenceReason: line.noEvidenceReason ?? "",
+      remark: line.remark ?? ""
+    };
+    const prev = value.length === props.modelValue.length ? props.modelValue[index] : undefined;
+    if (prev) {
+      lineKeyMap.set(nextLine, getLineKey(prev));
+    }
+    return nextLine;
+  }));
 }
 
 async function commitActiveEdit() {
@@ -269,7 +290,7 @@ defineExpose({
     >
       <article
         v-for="(line, index) in modelValue"
-        :key="index"
+        :key="getLineKey(line)"
         class="expense-claim-line-editor__card"
       >
         <div class="expense-claim-line-editor__card-head">
@@ -453,7 +474,9 @@ defineExpose({
 .expense-claim-line-editor__undo-bar {
   position: sticky;
   top: var(--jg-space-xs);
-  z-index: 2;
+  z-index: 20;
+  isolation: isolate;
+  overflow: hidden;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -461,10 +484,21 @@ defineExpose({
   gap: var(--jg-space-sm);
   padding: var(--jg-space-sm) var(--jg-space-md);
   border: var(--jg-border-width-base) solid var(--jg-color-warning);
+  border-left-width: var(--jg-space-xs);
   border-radius: var(--jg-radius-control);
-  background: var(--jg-color-bg-warning-soft);
+  background: var(--jg-color-bg-surface);
+  box-shadow: var(--jg-shadow-card);
   color: var(--jg-color-text-primary);
   font-size: var(--jg-font-size-compact);
+}
+.expense-claim-line-editor__undo-bar::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--jg-color-bg-warning-soft);
+  opacity: 0.72;
+  pointer-events: none;
 }
 .expense-claim-line-editor__undo-text {
   flex: 1 1 0%;
@@ -481,6 +515,18 @@ defineExpose({
   .expense-claim-line-editor > header { flex-direction: column; align-items: stretch; }
   .expense-claim-line-editor__desktop { display: none; }
   .expense-claim-line-editor__mobile { display: grid; }
+  .expense-claim-line-editor__undo-bar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .expense-claim-line-editor__undo-text {
+    flex: none;
+    width: 100%;
+  }
+  .expense-claim-line-editor__undo-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
   .expense-claim-line-editor__undo-bar :deep(.t-button) { min-height: 44px; }
 }
 </style>

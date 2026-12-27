@@ -3421,6 +3421,7 @@ describe("FinanceReportsService", () => {
       expect(report.rows).toHaveLength(1);
       // Contract: 350,000; Settled: 120,000 + 80,000 = 200,000; Payable: 120,000 + 75,000 = 195,000;
       // Paid: 110,000 - 10,000 = 100,000; Unpaid: 195,000 - 100,000 = 95,000
+      // Off-book construction enterprise contract invoices go to affiliate, so our uninvoicedYuan is 0.00
       expect(report.rows[0]).toMatchObject({
         counterpartyName: "宏图劳务分包队",
         projectCount: 1,
@@ -3432,8 +3433,159 @@ describe("FinanceReportsService", () => {
         paidCashYuan: "100000.00",
         paidTotalYuan: "100000.00",
         unpaidPayableYuan: "95000.00",
-        uninvoicedYuan: "100000.00"
+        uninvoicedYuan: "0.00"
       });
+    });
+
+    it("R1 Audit Item 6: Boss Report 1 computes uninvoicedYuan strictly from on-book company payments and sets off-book affiliate contract rows to 0.00", async () => {
+      const tx = makeBaseTx(["chairman"]);
+      (tx.project as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        { id: "p-mix", code: "XM-MIX", name: "混合口径项目", contractingMode: "affiliate", isActive: true }
+      ]);
+      (tx.contract as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        {
+          id: "c-onbook",
+          projectId: "p-mix",
+          code: "HT-IN-1",
+          temporaryCode: null,
+          name: "我方签约材料合同",
+          contractTypeKey: "material_purchase",
+          counterparty: "混签供应商",
+          companyEntityId: "co-1",
+          companyEntityName: "我方公司",
+          voidedAt: null
+        },
+        {
+          id: "c-sys-aff",
+          projectId: "p-mix",
+          code: "HT-AFF-1",
+          temporaryCode: null,
+          name: "系统表外施工企业合同",
+          contractTypeKey: "labor_subcontract",
+          counterparty: "混签供应商",
+          companyEntityId: null,
+          companyEntityName: null,
+          voidedAt: null
+        }
+      ]);
+      (tx.contractVersion as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        {
+          id: "cv-onbook",
+          contractId: "c-onbook",
+          versionNo: 1,
+          status: "effective",
+          signingSubjectType: "our_company",
+          amountCents: 100_000_00n,
+          amountYuan: null,
+          companyEntityIdSnapshot: "co-1",
+          companyEntityNameSnapshot: "我方公司",
+          affiliateNameSnapshot: null,
+          draftData: {}
+        },
+        {
+          id: "cv-sys-aff",
+          contractId: "c-sys-aff",
+          versionNo: 1,
+          status: "effective",
+          signingSubjectType: "affiliate",
+          amountCents: 50_000_00n,
+          amountYuan: null,
+          companyEntityIdSnapshot: null,
+          companyEntityNameSnapshot: null,
+          affiliateAssignmentId: "aa-1",
+          affiliateBusinessPartyVersionId: "bpv-aff-1",
+          affiliateNameSnapshot: "中建表外施工企业",
+          draftData: {}
+        }
+      ]);
+      (tx.settlement as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        { id: "s-onbook", contractId: "c-onbook", code: "JS-1", amountCents: 100_000_00n, payableAmountCents: 100_000_00n },
+        { id: "s-sys-aff", contractId: "c-sys-aff", code: "JS-2", amountCents: 50_000_00n, payableAmountCents: 50_000_00n }
+      ]);
+      (tx.paymentRequest as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        { id: "pr-onbook", contractId: "c-onbook", status: "paid" },
+        { id: "pr-sys-aff", contractId: "c-sys-aff", status: "paid" }
+      ]);
+      (tx.paymentExecution as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        { id: "pe-onbook", paymentRequestId: "pr-onbook", amountCents: 100_000_00n, paidAt: fixedNow },
+        { id: "pe-sys-aff", paymentRequestId: "pr-sys-aff", amountCents: 50_000_00n, paidAt: fixedNow }
+      ]);
+      // Only our on-book contract received 40,000 input invoice
+      (tx.invoiceRecord as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        { id: "inv-onbook", sourceBusinessId: "c-onbook", totalAmountCents: 40_000_00n }
+      ]);
+      // Plus an off-book ProjectAffiliateContractFact paid 80,000 by construction enterprise
+      (tx.projectAffiliateContractFact as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        {
+          id: "af-c-mix",
+          projectId: "p-mix",
+          ledgerId: "led-mix",
+          entryKind: "original",
+          effectDirection: "increase",
+          status: "confirmed",
+          voidedAt: null,
+          contractType: "labor_subcontract",
+          externalContractReference: "BW-MIX-01",
+          counterpartyName: "混签供应商",
+          affiliateNameSnapshot: "中建表外施工企业",
+          amountNature: "fixed",
+          amountCents: 80_000_00n,
+          description: "表外补充劳务合同"
+        }
+      ]);
+      (tx.projectAffiliateSettlementFact as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        {
+          id: "af-s-mix",
+          projectId: "p-mix",
+          contractLedgerId: "led-mix",
+          affiliateCompanyContractId: null,
+          entryKind: "original",
+          effectDirection: "increase",
+          status: "confirmed",
+          periodLabel: "第1期",
+          amountCents: 80_000_00n
+        }
+      ]);
+      (tx.projectAffiliatePaymentFact as Record<string, jest.Mock>).findMany.mockResolvedValue([
+        {
+          id: "af-p-mix",
+          projectId: "p-mix",
+          contractLedgerId: "led-mix",
+          entryKind: "original",
+          effectDirection: "increase",
+          status: "confirmed",
+          amountCents: 80_000_00n
+        }
+      ]);
+
+      const service = new FinanceReportsService(
+        makePrisma(tx) as never,
+        { getProjectView: jest.fn(), getCompanyView: jest.fn() } as never,
+        { getSummary: jest.fn() } as never
+      );
+
+      const report = await service.getCounterpartiesReport("u-boss", {}, fixedNow);
+      expect(report.rows).toHaveLength(1);
+      // Total paid across all 3 contracts = 100k + 50k + 80k = 230k;
+      // On-book paid = 100k; invoiced = 40k => uninvoiced = 60k (strictly excludes 50k + 80k off-book!)
+      expect(report.rows[0]).toMatchObject({
+        counterpartyName: "混签供应商",
+        contractCount: 3,
+        paidTotalYuan: "230000.00",
+        invoicedYuan: "40000.00",
+        uninvoicedYuan: "60000.00"
+      });
+      expect(report.summary.totalUninvoicedYuan).toBe("60000.00");
+
+      const detail = await service.getCounterpartyDetail("u-boss", {
+        counterpartyKey: report.rows[0]!.counterpartyKey
+      });
+      const onBookRow = detail.contracts.find((c) => c.contractId === "c-onbook");
+      const sysAffRow = detail.contracts.find((c) => c.contractId === "c-sys-aff");
+      const factAffRow = detail.contracts.find((c) => c.contractId === "af-c-mix");
+      expect(onBookRow?.uninvoicedYuan).toBe("60000.00");
+      expect(sysAffRow?.uninvoicedYuan).toBe("0.00");
+      expect(factAffRow?.uninvoicedYuan).toBe("0.00");
     });
 
     it("Tab 2: supports ?projectId= drilldown with visibility check, Wave 3A opening owner receipt, and strict pending-cost summary reconciliation", async () => {

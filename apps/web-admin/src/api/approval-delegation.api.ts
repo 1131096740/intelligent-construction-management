@@ -104,8 +104,10 @@ export function createApprovalDelegation(body: CreateApprovalDelegationPayload) 
 
 export function revokeApprovalDelegation(delegationId: string, reason?: string) {
   const normalizedReason = typeof reason === "string" ? reason.trim() : "";
+  const encodedId = encodeURIComponent(delegationId);
+  const query = normalizedReason ? `?reason=${encodeURIComponent(normalizedReason)}` : "";
   return deleteJson<ApprovalDelegationReadModel>(
-    `/approval-delegations/${delegationId}`,
+    `/approval-delegations/${encodedId}${query}`,
     normalizedReason ? { reason: normalizedReason } : undefined
   );
 }

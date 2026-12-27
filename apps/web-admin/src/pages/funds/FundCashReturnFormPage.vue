@@ -368,7 +368,9 @@ function handleActionBarSaveDraft() {
 
 async function handleCreateAnother() {
   submittedResult.value = null;
+  unsavedGuard.resetSubmitted();
   await resetFormForNextEntry();
+  formDraft.resetDraftState?.();
 }
 
 
@@ -528,10 +530,11 @@ async function handleManualSaveDraft() {
 }
 
 async function resetFormForNextEntry() {
+  const isCompanyPool = form.attributionScope === "company_pool";
   applyingDraftState.value = true;
   try {
     form.projectId = "";
-    form.sourceKind = "inside_contract";
+    form.sourceKind = isCompanyPool ? "other" : "inside_contract";
     form.contractId = "";
     form.outsideSelectionKey = "";
     form.linkedCompanyEntityId = "";
@@ -541,7 +544,7 @@ async function resetFormForNextEntry() {
     form.handlingFeeYuan = "0";
     form.receivedOn = chinaDateOnly();
     form.openingTreatment = "post_opening_add";
-    form.reduceOriginalCost = true;
+    form.reduceOriginalCost = !isCompanyPool;
     form.evidenceReference = "";
     form.note = "";
     form.confirmationPassword = "";
@@ -552,6 +555,9 @@ async function resetFormForNextEntry() {
     stagedEvidenceFiles.value = [];
     draftRecheckWarnings.value = [];
     submitError.value = "";
+    if (isCompanyPool) {
+      await loadProjectOptions("", false);
+    }
     await nextTick();
   } finally {
     applyingDraftState.value = false;
@@ -1163,7 +1169,10 @@ onMounted(initPage);
             {{ openingPolicy.postOpeningDisabledReason.value }}
           </p>
           <p
-            v-if="openingPolicy.includedInOpeningDisabledReason.value"
+            v-if="
+              openingPolicy.includedInOpeningDisabledReason.value &&
+                openingPolicy.includedInOpeningDisabledReason.value !== openingPolicy.postOpeningDisabledReason.value
+            "
             class="fund-receipt-form__hint"
           >
             {{ openingPolicy.includedInOpeningDisabledReason.value }}
@@ -1428,7 +1437,8 @@ onMounted(initPage);
         :busy="submitting || savingEntityDraft"
         :draft-loading="isDraftEntityEdit ? savingEntityDraft : formDraft.status.value === 'saving'"
         :primary-loading="submitting"
-        :disabled="savingEntityDraft || uploading || Boolean(openingPolicy.datePolicyError.value) || (!isResubmit && formDraft.status.value === 'conflict')"
+        :draft-disabled="savingEntityDraft || uploading || (!isResubmit && formDraft.status.value === 'conflict')"
+        :primary-disabled="savingEntityDraft || uploading || Boolean(openingPolicy.datePolicyError.value)"
         @cancel="router.push('/资金账户?tab=cash-returns')"
         @save-draft="handleActionBarSaveDraft"
         @submit="submit"

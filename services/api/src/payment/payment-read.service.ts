@@ -4843,8 +4843,8 @@ const PAYMENT_LEDGER_COLUMNS: LedgerExcelColumn<Record<string, unknown>>[] = [
   { header: "付款来源", key: "settlementNo", width: 20 },
   { header: "付款事由", key: "paymentMatter", width: 28 },
   { header: "发起人 / 经办人", key: "initiatorName", width: 16 },
-  { header: "签约方（甲方）", key: "signingParty", width: 26, required: true },
-  { header: "相对方（乙方）", key: "counterparty", width: 26, required: true },
+  { header: "付款方（签约主体）", key: "signingParty", width: 26, required: true },
+  { header: "收款方（相对方）", key: "counterparty", width: 26, required: true },
   {
     header: "申请金额（元）",
     key: "requestedAmountYuan",

@@ -2142,6 +2142,16 @@ describe('驳回/退回节点与未审批候选人展示口径', () => {
           createdAt: now
         }))
       },
+      contractWorkCompletion: {
+        findUnique: jest.fn(async () => ({
+          contractVersionId: 'ver-aff-equip',
+          status: 'approval_pending',
+          createdByUserId: 'owner',
+          work: '表外租赁月度履约确认',
+          amountYuan: '68000.00',
+          createdAt: now
+        }))
+      },
       paymentRequest: {
         findUnique: jest.fn(async () => ({
           projectId: 'proj-1',
@@ -2338,6 +2348,14 @@ describe('驳回/退回节点与未审批候选人展示口径', () => {
     expect(await service.detail('inst-summary-1', 'owner')).toMatchObject({
       payerName: '中建表外施工企业',
       summaryTags: ['表外', '设备租赁']
+    });
+
+    // R1 Audit Item 11: contract_work_completion on affiliate contract prefers affiliateNameSnapshot
+    instance.businessType = 'contract_work_completion';
+    instance.businessId = 'cwc-aff-1';
+    expect(await service.detail('inst-summary-1', 'owner')).toMatchObject({
+      payerName: '中建表外施工企业',
+      summary: '表外租赁月度履约确认'
     });
 
     // Payment request advance

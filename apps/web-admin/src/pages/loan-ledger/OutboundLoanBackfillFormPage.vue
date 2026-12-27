@@ -488,6 +488,12 @@ async function handleManualSaveDraft() {
 async function resetFormForNextEntry() {
   applyingDraftState.value = true;
   try {
+    let refreshError = "";
+    try {
+      options.value = await fetchOutboundLoanOptions();
+    } catch (failure) {
+      refreshError = formatUnknownApiError(failure, "刷新最新出款账户与来源批次选项失败，请重试");
+    }
     form.borrowerKind = "";
     form.borrowerBusinessPartyId = "";
     form.borrowerUserId = "";
@@ -518,7 +524,7 @@ async function resetFormForNextEntry() {
     evidenceFile.value = null;
     stagedEvidenceFiles.value = [];
     draftRecheckWarnings.value = [];
-    submitError.value = "";
+    submitError.value = refreshError;
     await nextTick();
   } finally {
     applyingDraftState.value = false;
@@ -914,7 +920,9 @@ function handleActionBarSaveDraft() {
 
 async function handleCreateAnother() {
   submittedResult.value = null;
+  unsavedGuard.resetSubmitted();
   await resetFormForNextEntry();
+  formDraft.resetDraftState?.();
 }
 
 async function saveEntityDraft() {
@@ -1417,7 +1425,10 @@ onBeforeUnmount(() => {
             {{ openingPolicy.postOpeningDisabledReason.value }}
           </p>
           <p
-            v-if="openingPolicy.includedInOpeningDisabledReason.value"
+            v-if="
+              openingPolicy.includedInOpeningDisabledReason.value &&
+                openingPolicy.includedInOpeningDisabledReason.value !== openingPolicy.postOpeningDisabledReason.value
+            "
             class="outbound-loan-backfill-form__hint"
           >
             {{ openingPolicy.includedInOpeningDisabledReason.value }}
@@ -1590,7 +1601,8 @@ onBeforeUnmount(() => {
         :busy="submitting || savingEntityDraft"
         :draft-loading="isEntityDraft ? savingEntityDraft : formDraft.status.value === 'saving'"
         :primary-loading="submitting"
-        :disabled="uploading || !canSubmitForm || Boolean(openingPolicy.datePolicyError.value) || (!isResubmit && formDraft.status.value === 'conflict')"
+        :draft-disabled="uploading || savingEntityDraft || (!isResubmit && formDraft.status.value === 'conflict')"
+        :primary-disabled="uploading || savingEntityDraft || !canSubmitForm || Boolean(openingPolicy.datePolicyError.value)"
         @cancel="router.push(isResubmit && editId ? `/借款总台账/补录已出借/${encodeURIComponent(editId)}` : '/借款总台账')"
         @save-draft="handleActionBarSaveDraft"
         @submit="submit"

@@ -578,8 +578,17 @@ async function resetFormForNextEntry() {
   const preservedScopeKey = form.scopeKey;
   applyingDraftState.value = true;
   try {
+    let refreshError = "";
+    try {
+      options.value = await fetchOfflinePaidBackfillOptions();
+    } catch (failure) {
+      refreshError = formatUnknownApiError(failure, "刷新最新付款账户与来源池选项失败，请重试");
+    }
+    const accounts = options.value?.accounts ?? [];
     form.businessType = "expense_reimbursement";
-    form.scopeKey = preservedScopeKey;
+    form.scopeKey = preservedScopeKey && accounts.some(a => a.scopeKey === preservedScopeKey)
+      ? preservedScopeKey
+      : (accounts[0]?.scopeKey ?? "");
     form.paidOn = chinaDateOnly();
     form.openingTreatment = selectedAccount.value?.allowedOpeningTreatments.includes("post_opening_deduct")
       ? "post_opening_deduct"
@@ -604,6 +613,7 @@ async function resetFormForNextEntry() {
     form.combinedApprovalAndPaymentProof = false;
     form.confirmationPassword = "";
     form.idempotencyKey = crypto.randomUUID();
+    manualSourceMode.value = false;
     approvalProofFile.value = null;
     paymentVoucherFile.value = null;
     invoiceFile.value = null;
@@ -616,7 +626,7 @@ async function resetFormForNextEntry() {
       delete allocationInputs[key];
     }
     draftRecheckWarnings.value = [];
-    submitError.value = "";
+    submitError.value = refreshError;
     syncSingleEligibleSource();
     await nextTick();
   } finally {
@@ -892,7 +902,9 @@ function handleActionBarSaveDraft() {
 
 async function handleCreateAnother() {
   submittedResult.value = null;
+  backfillLeaveGuard.resetSubmitted();
   await resetFormForNextEntry();
+  formDraft.resetDraftState?.();
 }
 
 async function submit() {
@@ -1655,7 +1667,8 @@ const backfillLeaveGuard = useUnsavedChangesGuard({
         :busy="submitting || savingEntityDraft"
         :draft-loading="isDraftEdit ? savingEntityDraft : formDraft.status.value === 'saving'"
         :primary-loading="submitting"
-        :disabled="uploadingSlot !== null || savingEntityDraft || (!isResubmit && formDraft.status.value === 'conflict')"
+        :draft-disabled="uploadingSlot !== null || savingEntityDraft || (!isResubmit && formDraft.status.value === 'conflict')"
+        :primary-disabled="uploadingSlot !== null || savingEntityDraft"
         :data-testid="isDraftEdit ? 'offline-backfill-save-draft-btn' : 'offline-backfill-action-bar'"
         @cancel="goBack"
         @save-draft="handleActionBarSaveDraft"

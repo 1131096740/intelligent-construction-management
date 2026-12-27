@@ -225,7 +225,9 @@ function handleActionBarSaveDraft() {
 
 async function handleCreateAnother() {
   submittedResult.value = null;
+  unsavedGuard.resetSubmitted();
   await resetFormForNextEntry();
+  formDraft.resetDraftState?.();
 }
 
 
@@ -348,7 +350,20 @@ async function handleManualSaveDraft() {
 
 async function resetFormForNextEntry() {
   const preservedScopeKey = form.scopeKey;
-  form.scopeKey = preservedScopeKey;
+  let refreshError = "";
+  try {
+    options.value = await fetchNonOperatingIncomeOptions();
+  } catch (failure) {
+    refreshError = formatUnknownApiError(failure, "刷新最新账户选项失败，请重试");
+  }
+  const accounts = options.value?.accounts ?? [];
+  if (preservedScopeKey && accounts.some(acc => acc.scopeKey === preservedScopeKey)) {
+    form.scopeKey = preservedScopeKey;
+  } else if (accounts.length === 1) {
+    form.scopeKey = accounts[0]!.scopeKey;
+  } else {
+    form.scopeKey = "";
+  }
   form.receivedOn = chinaDateOnly();
   form.openingTreatment = selectedAccount.value?.allowedOpeningTreatments?.includes("post_opening_add")
     ? "post_opening_add"
@@ -364,7 +379,7 @@ async function resetFormForNextEntry() {
   evidenceFile.value = null;
   stagedEvidenceFiles.value = [];
   draftRecheckWarnings.value = [];
-  submitError.value = "";
+  submitError.value = refreshError;
   await nextTick();
 }
 
@@ -853,7 +868,10 @@ onMounted(initPage);
             {{ openingPolicy.postOpeningDisabledReason.value }}
           </p>
           <p
-            v-if="openingPolicy.includedInOpeningDisabledReason.value"
+            v-if="
+              openingPolicy.includedInOpeningDisabledReason.value &&
+                openingPolicy.includedInOpeningDisabledReason.value !== openingPolicy.postOpeningDisabledReason.value
+            "
             class="fund-receipt-form__hint"
           >
             {{ openingPolicy.includedInOpeningDisabledReason.value }}
@@ -1020,7 +1038,8 @@ onMounted(initPage);
         :busy="submitting || savingEntityDraft"
         :draft-loading="isEntityDraft ? savingEntityDraft : formDraft.status.value === 'saving'"
         :primary-loading="submitting"
-        :disabled="uploading || savingEntityDraft || Boolean(openingPolicy.datePolicyError.value) || (!isResubmit && formDraft.status.value === 'conflict')"
+        :draft-disabled="uploading || savingEntityDraft || (!isResubmit && formDraft.status.value === 'conflict')"
+        :primary-disabled="uploading || savingEntityDraft || Boolean(openingPolicy.datePolicyError.value)"
         @cancel="router.push('/资金账户?tab=non-operating-income')"
         @save-draft="handleActionBarSaveDraft"
         @submit="submit"

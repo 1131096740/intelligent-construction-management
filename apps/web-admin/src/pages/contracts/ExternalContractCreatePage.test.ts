@@ -72,6 +72,7 @@ vi.mock("../../api/project-operating-profile.api", () => ({
 type CreateBindings = {
   applicationType: Ref<"outside" | "upward">;
   contractTypeKey: Ref<string>;
+  contractName: Ref<string>;
   contractTypeOptions: Ref<Array<{ label: string; value: string }>>;
   advanceAllowed: Ref<boolean>;
   advanceLimitYuan: Ref<string>;
@@ -231,5 +232,81 @@ describe("ExternalContractCreatePage contract type options and legacy hydration"
     expect(createSrc).toContain('data-testid="ext-project-switch-dialog"');
     expect(detailSrc).toContain('data-testid="ext-detail-withdraw-dialog"');
     expect(detailSrc).toContain("原因选填，免密码");
+  });
+
+  it("reloads target draft when editId changes from A to B and resets to blank create mode when editId clears", async () => {
+    const makeDetail = (id: string, name: string) => ({
+      id,
+      applicationCode: `BW-2026-${id}`,
+      paperContractNumber: null,
+      applicationType: "outside" as const,
+      project: { id: "proj-1", name: "测试项目", code: "XM-01", isActive: true },
+      contractTypeKey: "material_purchase",
+      contractName: name,
+      affiliateAssignmentId: "aff-1",
+      affiliateNameSnapshot: "施工企业A",
+      affiliateCreditCodeSnapshot: null,
+      counterpartyName: `${name}-乙方`,
+      counterpartyVersionId: null,
+      counterpartyContactName: null,
+      counterpartyContactPhone: null,
+      counterpartyBankName: null,
+      counterpartyBankAccountName: null,
+      counterpartyBankAccountNo: null,
+      companyEntityId: null,
+      companyEntityNameSnapshot: null,
+      companyEntityCreditCodeSnapshot: null,
+      amountNature: "fixed" as const,
+      amountCents: "1000000",
+      taxRateBps: 900,
+      summary: `${name}摘要`,
+      paymentTermsSummary: "按期结算",
+      advanceAllowed: false,
+      advanceLimitCents: null,
+      advanceTermsSummary: null,
+      status: "draft" as const,
+      applicantUserId: "u1",
+      applicantName: "经办人",
+      applicantRoleKey: "contract_staff",
+      draftFiles: [],
+      signedFiles: [],
+      approvalInstance: null,
+      ownerContractRisk: {
+        status: "clear" as const,
+        ownerContractAmountCents: "0",
+        downstreamContractAmountCents: "0",
+        excessAmountCents: "0",
+        requiresExplicitConfirmation: false,
+        message: ""
+      },
+      reviewContext: { canReview: false, isLastApprovalNode: false, isSelfReview: false },
+      availableActions: ["edit"]
+    });
+
+    mocks.getDetail.mockImplementation(async (id: string) =>
+      id === "app-A" ? makeDetail("app-A", "合同甲") : makeDetail("app-B", "合同乙")
+    );
+
+    routeState.query = { editId: "app-A" };
+    const { scope, bindings } = setupCreatePage();
+    try {
+      await bindings.loadInitialData();
+      expect(bindings.contractName.value).toBe("合同甲");
+
+      // Switch route query from ?editId=app-A to ?editId=app-B
+      routeState.query = { editId: "app-B" };
+      await vi.waitFor(() => {
+        expect(bindings.contractName.value).toBe("合同乙");
+      });
+      expect(mocks.getDetail).toHaveBeenCalledWith("app-B");
+
+      // Switch from ?editId=app-B back to create mode (no editId)
+      routeState.query = {};
+      await vi.waitFor(() => {
+        expect(bindings.contractName.value).toBe("");
+      });
+    } finally {
+      scope.stop();
+    }
   });
 });

@@ -226,7 +226,9 @@ function handleActionBarSaveDraft() {
 
 async function handleCreateAnother() {
   submittedResult.value = null;
+  unsavedGuard.resetSubmitted();
   await resetFormForNextEntry();
+  formDraft.resetDraftState?.();
 }
 
 const draftEnabled = computed(() => !isResubmit.value);
@@ -969,7 +971,8 @@ watch(
         :busy="submitting || savingEntityDraft"
         :draft-loading="isDraftEdit ? savingEntityDraft : formDraft.status.value === 'saving'"
         :primary-loading="submitting"
-        :disabled="uploading || savingEntityDraft || (!isResubmit && formDraft.status.value === 'conflict')"
+        :draft-disabled="uploading || savingEntityDraft || (!isResubmit && formDraft.status.value === 'conflict')"
+        :primary-disabled="uploading || savingEntityDraft"
         :data-testid="isDraftEdit ? 'legacy-offset-save-draft-btn' : 'legacy-offset-submit-btn'"
         @cancel="router.push('/合同管理/老项目旧欠抵扣')"
         @save-draft="handleActionBarSaveDraft"

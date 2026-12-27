@@ -26,6 +26,7 @@ export interface ActiveOfflinePaidBackfillRow {
   costCategoryCode: string | null;
   payeeName: string;
   summary: string;
+  loanEntryId?: string | null;
   confirmedAt: Date;
 }
 
@@ -106,6 +107,7 @@ export async function loadActiveOfflinePaidBackfills(
       costCategoryCode: true,
       payeeName: true,
       summary: true,
+      loanEntryId: true,
       confirmedAt: true
     },
     orderBy: [{ paidOn: "asc" }, { confirmedAt: "asc" }, { id: "asc" }]

@@ -3434,4 +3434,231 @@ describe("Wave 3A：全周期历史期初已付、负余额不吞没、期初对
     // 现金上限抵消 100,000 单边扣减，仍保持 350,000（400,000 - 50,000）不蒸发！
     expect(affView.distribution.cashCeilingCents).toBe("350000");
   });
+
+  it("R1 Audit Item 2: includes temporary_contract_advance_event (execution, included_in_opening) in historicalOpeningPaid, cumulativePaid, projectExternalPaid, and cashCeiling with reversal support", () => {
+    const ownerCash = fact({
+      id: "r1-2-owner",
+      projectId: "jgxm-001",
+      sourceType: "project_upstream_fund_fact",
+      sourceBusinessId: "uf-owner-r1-2",
+      factKind: "owner_payment",
+      amountCents: 1_000_000n,
+      direction: "inflow",
+      impacts: [{
+        id: "imp-r1-2-owner",
+        impactKind: "company_project_funds_increase",
+        amountCents: 1_000_000n,
+        direction: "increase",
+        subjectKind: "participating_company",
+        subjectId: "co-1"
+      }]
+    });
+    const openingAdvanceExec = fact({
+      id: "r1-2-tca-exec",
+      projectId: "jgxm-001",
+      sourceType: "temporary_contract_advance_event",
+      sourceBusinessId: "exec:tca-1",
+      factKind: "downstream_payment",
+      amountCents: 250_000n,
+      direction: "outflow",
+      sourceSnapshot: {
+        eventKind: "execution",
+        openingTreatment: "included_in_opening",
+        contractRelationship: "non_contract"
+      },
+      impacts: [{
+        id: "imp-r1-2-tca-rec",
+        impactKind: "receivable_increase",
+        amountCents: 250_000n,
+        direction: "increase",
+        subjectKind: "participating_company",
+        subjectId: "co-1"
+      }]
+    });
+    const openingAdvanceReversal = fact({
+      id: "r1-2-tca-rev",
+      projectId: "jgxm-001",
+      sourceType: "temporary_contract_advance_event",
+      sourceBusinessId: "exec:tca-1:rev",
+      factKind: "downstream_payment",
+      entryKind: "reversal",
+      amountCents: 50_000n,
+      direction: "inflow",
+      sourceSnapshot: {
+        eventKind: "execution",
+        openingTreatment: "included_in_opening",
+        contractRelationship: "non_contract"
+      },
+      impacts: [{
+        id: "imp-r1-2-tca-rev-rec",
+        impactKind: "receivable_decrease",
+        amountCents: 50_000n,
+        direction: "decrease",
+        subjectKind: "participating_company",
+        subjectId: "co-1"
+      }]
+    });
+    // Non-execution contract_bind must NOT be double-counted as opening paid
+    const contractBind = fact({
+      id: "r1-2-tca-bind",
+      projectId: "jgxm-001",
+      sourceType: "temporary_contract_advance_event",
+      sourceBusinessId: "bind:conv-1",
+      factKind: "fund_movement",
+      amountCents: 100_000n,
+      direction: "neutral",
+      sourceSnapshot: {
+        eventKind: "contract_bind",
+        openingTreatment: "included_in_opening"
+      },
+      impacts: [{
+        id: "imp-r1-2-bind-rec",
+        impactKind: "receivable_decrease",
+        amountCents: 100_000n,
+        direction: "decrease",
+        subjectKind: "participating_company",
+        subjectId: "co-1"
+      }]
+    });
+
+    const { direct } = streamAndDirect([
+      ownerCash,
+      openingAdvanceExec,
+      openingAdvanceReversal,
+      contractBind
+    ]);
+    // Net opening advance paid = 250,000 - 50,000 = 200,000
+    expect(direct.actualFunds.historicalOpeningPaidCents).toBe("200000");
+    expect(direct.actualFunds.cumulativePaidCents).toBe("200000");
+    expect(direct.actualFunds.projectExternalPaidCents).toBe("200000");
+    // cashStartForCeiling = 1,000,000 - 200,000 = 800,000
+    expect(direct.distribution.cashCeilingCents).toBe("800000");
+  });
+
+  it("R1 Audit Item 3: uses simpleMode (including simpleOpeningPaidCorrectionMode) for settlement_payable_offset positive and negative corrections", () => {
+    const ownerCash = fact({
+      id: "r1-3-owner",
+      projectId: "jgxm-001",
+      sourceType: "project_upstream_fund_fact",
+      sourceBusinessId: "uf-owner-r1-3",
+      factKind: "owner_payment",
+      amountCents: 1_000_000n,
+      direction: "inflow",
+      impacts: [{
+        id: "imp-r1-3-owner",
+        impactKind: "company_project_funds_increase",
+        amountCents: 1_000_000n,
+        direction: "increase",
+        subjectKind: "participating_company",
+        subjectId: "co-1"
+      }]
+    });
+    // Positive correction with normal 100,000 (payable_decrease) + advance 50,000 -> total 150,000
+    const posCorr = fact({
+      id: "r1-3-corr-pos",
+      projectId: "jgxm-001",
+      sourceType: "contract_takeover_historical_payment",
+      sourceBusinessId: "simple-opening-paid-correction:corr-1",
+      factKind: "downstream_payment",
+      entryKind: "correction",
+      amountCents: 150_000n,
+      direction: "outflow",
+      sourceSnapshot: {
+        simpleOpeningPaidCorrectionMode: "settlement_payable_offset",
+        contractRelationship: "inside"
+      },
+      impacts: [{
+        id: "imp-r1-3-pos-pay",
+        impactKind: "payable_decrease",
+        amountCents: 100_000n,
+        direction: "decrease"
+      }]
+    });
+    // Negative correction reducing normal 40,000 (payable_increase) + advance 20,000 -> total -60,000
+    const negCorr = fact({
+      id: "r1-3-corr-neg",
+      projectId: "jgxm-001",
+      sourceType: "contract_takeover_historical_payment",
+      sourceBusinessId: "simple-opening-paid-correction:corr-2",
+      factKind: "downstream_payment",
+      entryKind: "correction",
+      amountCents: 60_000n,
+      direction: "inflow",
+      sourceSnapshot: {
+        simpleOpeningPaidCorrectionMode: "settlement_payable_offset",
+        contractRelationship: "inside"
+      },
+      impacts: [{
+        id: "imp-r1-3-neg-pay",
+        impactKind: "payable_increase",
+        amountCents: 40_000n,
+        direction: "increase"
+      }]
+    });
+
+    const { direct } = streamAndDirect([ownerCash, posCorr, negCorr]);
+    // Net = +150,000 - 60,000 = +90,000 (previously fell back to payableSignedCents: +100,000 - 40,000 = +60,000)
+    expect(direct.actualFunds.historicalOpeningPaidCents).toBe("90000");
+    expect(direct.actualFunds.cumulativePaidCents).toBe("90000");
+    expect(direct.actualFunds.projectExternalPaidCents).toBe("90000");
+    expect(direct.distribution.cashCeilingCents).toBe("910000");
+  });
+
+  it("R1 Audit Item 4: retains legacy operating_takeover construction_enterprise_company_payment facts even when persisted with factKind='owner_payment'", () => {
+    const legacyTakeoverRemit = fact({
+      id: "r1-4-legacy-remit",
+      projectId: "jgxm-001",
+      sourceType: "operating_takeover",
+      sourceBusinessId: "ot-row-remit-1",
+      factKind: "owner_payment",
+      amountCents: 80_000n,
+      direction: "inflow",
+      sourceSnapshot: {
+        sceneKey: "construction_enterprise_company_payment"
+      },
+      impacts: [
+        {
+          id: "imp-r1-4-ce-dec",
+          impactKind: "construction_enterprise_funds_decrease",
+          amountCents: 80_000n,
+          direction: "decrease",
+          subjectKind: "construction_enterprise",
+          subjectId: "ce-1"
+        },
+        {
+          id: "imp-r1-4-co-inc",
+          impactKind: "company_project_funds_increase",
+          amountCents: 80_000n,
+          direction: "increase",
+          subjectKind: "participating_company",
+          subjectId: "co-1"
+        }
+      ]
+    });
+    const ownerPaymentReversal = fact({
+      id: "r1-4-owner-rev",
+      projectId: "jgxm-001",
+      sourceType: "operating_takeover",
+      sourceBusinessId: "ot-row-owner-rev",
+      factKind: "owner_payment",
+      entryKind: "reversal",
+      amountCents: 30_000n,
+      direction: "inflow",
+      sourceSnapshot: {
+        sceneKey: "owner_payment"
+      },
+      impacts: [{
+        id: "imp-r1-4-owner-rev",
+        impactKind: "construction_enterprise_funds_increase",
+        amountCents: 30_000n,
+        direction: "decrease",
+        subjectKind: "construction_enterprise",
+        subjectId: "ce-1"
+      }]
+    });
+
+    const { direct } = streamAndDirect([legacyTakeoverRemit, ownerPaymentReversal]);
+    // Legacy construction_enterprise_company_payment (80,000) is kept; owner_payment reversal (30,000) stays excluded
+    expect(direct.actualFunds.constructionEnterprisePaidCents).toBe("80000");
+  });
 });

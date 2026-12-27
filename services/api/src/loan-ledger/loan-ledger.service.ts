@@ -621,6 +621,7 @@ export class LoanLedgerService {
             loan.status === "cancelled" ||
             loan.status === "reversed" ||
             loan.status === "rejected" ||
+            loan.status === "returned" ||
             loan.status === "withdrawn";
           if (!excludedFromSummaryTotal) {
             totalLoanAmount = totalLoanAmount.plus(loan.amountYuan.toFixed(4));

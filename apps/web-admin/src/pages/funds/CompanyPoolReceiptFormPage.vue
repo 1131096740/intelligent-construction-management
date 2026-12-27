@@ -68,9 +68,31 @@ const submitError = ref("");
 const editRevision = ref(1);
 const editCode = ref("");
 const editStatus = ref<CompanyPoolReceiptStatus>("returned");
+const editStatusLabel = ref("");
 const editCanEditDraft = ref(false);
+const editCanResubmit = ref(false);
 const savingEntityDraft = ref(false);
 const isEntityDraft = computed(() => isResubmit.value && editStatus.value === "draft");
+const isReadonlyResubmitBlocked = computed(
+  () =>
+    isResubmit.value &&
+    !loading.value &&
+    !loadError.value &&
+    !editCanResubmit.value &&
+    !editCanEditDraft.value
+);
+const canShowEditableForm = computed(
+  () => !loading.value && !loadError.value && !isReadonlyResubmitBlocked.value
+);
+const pageTitle = computed(() => {
+  if (isEntityDraft.value) {
+    return editCode.value ? `编辑统筹资金入账草稿（${editCode.value}）` : "编辑统筹资金入账草稿";
+  }
+  if (isResubmit.value) {
+    return editCode.value ? `修改重提统筹资金入账（${editCode.value}）` : "修改重提统筹资金入账";
+  }
+  return "系统外老项目回款 / 公司统筹自有资金入账";
+});
 const returnReasonBanner = ref("");
 const options = ref<CompanyPoolReceiptOptions | null>(null);
 const evidenceFile = ref<FundReceiptEvidenceFile | null>(null);
@@ -241,7 +263,9 @@ function handleActionBarSaveDraft() {
 
 async function handleCreateAnother() {
   submittedResult.value = null;
+  unsavedGuard.resetSubmitted();
   await resetFormForNextEntry();
+  formDraft.resetDraftState?.();
 }
 
 
@@ -352,7 +376,20 @@ async function handleManualSaveDraft() {
 
 async function resetFormForNextEntry() {
   const preservedScopeKey = form.scopeKey;
-  form.scopeKey = preservedScopeKey;
+  let refreshError = "";
+  try {
+    options.value = await fetchCompanyPoolReceiptOptions();
+  } catch (failure) {
+    refreshError = formatUnknownApiError(failure, "刷新最新统筹资金账户选项失败，请重试");
+  }
+  const accounts = options.value?.accounts ?? [];
+  if (preservedScopeKey && accounts.some((acc) => acc.scopeKey === preservedScopeKey)) {
+    form.scopeKey = preservedScopeKey;
+  } else if (accounts.length > 0) {
+    form.scopeKey = accounts[0]!.scopeKey;
+  } else {
+    form.scopeKey = "";
+  }
   form.receivedOn = chinaDateOnly();
   form.openingTreatment = selectedAccount.value?.allowedOpeningTreatments?.includes("post_opening_add")
     ? "post_opening_add"
@@ -368,7 +405,7 @@ async function resetFormForNextEntry() {
   evidenceFile.value = null;
   stagedEvidenceFiles.value = [];
   draftRecheckWarnings.value = [];
-  submitError.value = "";
+  submitError.value = refreshError;
   await nextTick();
 }
 
@@ -629,7 +666,7 @@ async function submit() {
   }
 }
 
-onMounted(async () => {
+async function initPage() {
   loading.value = true;
   loadError.value = "";
   try {
@@ -639,7 +676,9 @@ onMounted(async () => {
       editRevision.value = detail.revision;
       editCode.value = detail.code;
       editStatus.value = detail.status;
+      editStatusLabel.value = detail.statusLabel ?? "";
       editCanEditDraft.value = Boolean(detail.canEditDraft);
+      editCanResubmit.value = Boolean(detail.canResubmit);
       returnReasonBanner.value = detail.returnReason ?? "";
       form.scopeKey = detail.scopeKey;
       form.receivedOn = detail.receivedOn;
@@ -678,7 +717,9 @@ onMounted(async () => {
   } finally {
     loading.value = false;
   }
-});
+}
+
+onMounted(initPage);
 
 watch(
   () => readSingleRouteQuery(route.query, "draftId"),
@@ -692,20 +733,14 @@ watch(
 
 <template>
   <JgActionPageShell
-    :title="
-      isEntityDraft
-        ? `编辑统筹资金入账草稿（${editCode}）`
-        : isResubmit
-          ? `修改重提统筹资金入账（${editCode}）`
-          : '系统外老项目回款 / 公司统筹自有资金入账'
-    "
+    :title="pageTitle"
     subtitle="核对日后实收实时增加目标账户余额并形成公司统筹资金池批次（全站合同款/报销/零星采购全可用）；绝不产生外部借款待还本金，绝不计入系统内新项目利润。"
     :business-code="submittedResult ? submittedResult.code : editCode"
     :status-label="submittedResult ? submittedResult.statusLabel : ''"
     :status-tone="submittedResult ? submittedResult.statusTone : 'default'"
     back-label="返回资金账户"
     :busy="submitting || savingEntityDraft"
-    :sticky-footer="!submittedResult && !loading && !loadError"
+    :sticky-footer="!submittedResult && canShowEditableForm"
     @back="router.push('/资金账户?tab=company-pool-receipts')"
   >
     <JgSubmitResult
@@ -746,7 +781,44 @@ watch(
       class="section-alert"
       :message="`退回原因：${returnReasonBanner}`"
     />
-    <t-alert v-if="loadError" theme="error" class="section-alert" :message="loadError" />
+    <t-alert
+      v-if="loadError"
+      theme="error"
+      class="section-alert"
+      :message="loadError"
+    >
+      <template #operation>
+        <t-button
+          size="small"
+          variant="outline"
+          @click="initPage"
+        >
+          重试
+        </t-button>
+      </template>
+    </t-alert>
+    <t-alert
+      v-if="isReadonlyResubmitBlocked"
+      theme="warning"
+      class="section-alert"
+      title="当前单据不可修改或重新提交"
+      :message="
+        editStatusLabel
+          ? `该笔统筹资金入账当前状态为「${editStatusLabel}」，或当前岗位无编辑/重提权限，已自动切换为只读提示。`
+          : '该笔统筹资金入账当前状态或岗位不允许修改重提，请前往详情页查看最新状态。'
+      "
+    >
+      <template #operation>
+        <t-button
+          v-if="editId"
+          size="small"
+          variant="outline"
+          @click="router.push(`/资金账户/统筹资金入账/${encodeURIComponent(editId)}`)"
+        >
+          前往查看详情
+        </t-button>
+      </template>
+    </t-alert>
     <t-alert v-if="submitError" theme="error" class="section-alert" :message="submitError" />
 
     <t-loading :loading="loading">
@@ -775,7 +847,7 @@ watch(
         title="草稿恢复后已按最新账户核对日复检，请确认后再提交"
         :message="draftRecheckWarnings.join('；')"
       />
-      <t-card :bordered="true">
+      <t-card v-if="!loadError && !isReadonlyResubmitBlocked" :bordered="true">
         <t-form label-align="top" @submit="submit">
           <div class="form-grid">
             <t-form-item label="入账资金账户" required>
@@ -931,7 +1003,7 @@ watch(
     </template>
 
     <template
-      v-if="!submittedResult && !loading && !loadError"
+      v-if="!submittedResult && canShowEditableForm"
       #footer
     >
       <JgFormActionBar
@@ -946,7 +1018,8 @@ watch(
         :busy="submitting || savingEntityDraft"
         :draft-loading="isEntityDraft ? savingEntityDraft : formDraft.status.value === 'saving'"
         :primary-loading="submitting"
-        :disabled="uploading || savingEntityDraft || (!isResubmit && formDraft.status.value === 'conflict')"
+        :draft-disabled="uploading || savingEntityDraft || (!isResubmit && formDraft.status.value === 'conflict')"
+        :primary-disabled="uploading || savingEntityDraft"
         data-testid="company-pool-submit-btn"
         @cancel="router.push('/资金账户?tab=company-pool-receipts')"
         @save-draft="handleActionBarSaveDraft"

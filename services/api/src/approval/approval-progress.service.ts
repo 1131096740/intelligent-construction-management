@@ -1344,8 +1344,15 @@ export class ApprovalProgressService {
         const completion = await db.contractWorkCompletion.findUnique({ where: { id }, select: {
           contractVersionId: true, status: true, createdByUserId: true, work: true, amountYuan: true, createdAt: true
         } });
-        const version = completion ? await db.contractVersion.findUnique({ where: { id: completion.contractVersionId }, select: { contractId: true } }) : null;
+        const version = completion ? await db.contractVersion.findUnique({ where: { id: completion.contractVersionId }, select: { contractId: true, signingSubjectType: true, affiliateNameSnapshot: true, companyEntityNameSnapshot: true } }) : null;
         const contract = version ? await db.contract.findUnique({ where: { id: version.contractId }, select: { projectId: true, code: true, name: true, counterparty: true, companyEntityName: true, ownerUserId: true } }) : null;
+        const payerName =
+          version?.signingSubjectType === "affiliate" || version?.signingSubjectType === "upward"
+            ? (cleanProgressText(version.affiliateNameSnapshot) ??
+                cleanProgressText(contract?.companyEntityName) ??
+                cleanProgressText(version.companyEntityNameSnapshot))
+            : (cleanProgressText(contract?.companyEntityName) ??
+                cleanProgressText(version?.companyEntityNameSnapshot));
         return contract ? {
           projectId: contract.projectId,
           code: contract.code ?? "合同履约确认",
@@ -1356,7 +1363,7 @@ export class ApprovalProgressService {
           _meta: {
             summary: cleanProgressText(completion!.work) ?? cleanProgressText(contract.name),
             amountCents: decimalYuanToCents(completion!.amountYuan),
-            payerName: cleanProgressText(contract.companyEntityName),
+            payerName,
             payeeName: cleanProgressText(contract.counterparty),
             handlerUserId: cleanProgressText(completion!.createdByUserId) ?? cleanProgressText(contract.ownerUserId),
             submittedAt: toProgressIso(completion!.createdAt),
