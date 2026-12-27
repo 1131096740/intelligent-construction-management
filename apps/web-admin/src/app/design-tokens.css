@@ -3,10 +3,11 @@
   --jg-export-panel-width: 520px;
 
   /* Lark / Arco pure neutral enterprise palette (zero Tailwind blue-gray cast) */
-  --jg-color-bg-page: #f4f5f7;
+  --jg-color-bg-page: #eff1f5;
   --jg-color-bg-panel: #ffffff;
   --jg-color-bg-surface: #ffffff;
   --jg-color-bg-sidebar: #ffffff;
+  --jg-color-bg-inset: #f5f6f9;
   --jg-color-bg-muted: #f7f8fa;
   --jg-color-bg-zebra: #fafbfc;
   --jg-color-bg-table-hover: #f7f8fa;
@@ -20,6 +21,7 @@
 
   /* Crisp neutral borders (WCAG 1.4.11 >= 3:1 for interactive control border) */
   --jg-color-border: #e5e6eb;
+  --jg-color-border-surface: rgba(29, 33, 41, 0.09);
   --jg-color-border-subtle: #f2f3f5;
   --jg-color-border-control: #c9cdd4;
   --jg-color-border-strong: #86909c;
@@ -139,12 +141,18 @@
   --jg-radius-overlay: 10px;
   --jg-radius-pill: 999px;
 
-  /* Flat ledger elevation — border-led surfaces, ink-tinted overlays only */
+  /* Micro-elevation shadow tokens — base defaults are none (safe for print/non-screen); screen values set in @media screen */
   --jg-shadow-card: none;
-  --jg-shadow-sticky: 0 1px 0 var(--jg-color-border), 0 4px 12px rgba(29, 33, 41, 0.06);
-  --jg-shadow-popover: 0 8px 24px rgba(17, 24, 39, 0.12);
-  --jg-shadow-overlay: 0 12px 32px rgba(29, 33, 41, 0.14), 0 2px 6px rgba(29, 33, 41, 0.06);
-  --jg-shadow-paper: 0 2px 6px rgba(29, 33, 41, 0.1);
+  --jg-shadow-card-hover: none;
+  --jg-shadow-hero: none;
+  --jg-shadow-sticky: none;
+  --jg-shadow-sticky-bottom: none;
+  --jg-shadow-button-primary: none;
+  --jg-shadow-pin-edge: none;
+  --jg-shadow-segment-thumb: none;
+  --jg-shadow-popover: none;
+  --jg-shadow-overlay: none;
+  --jg-shadow-paper: none;
   --jg-shadow-scroll-left: linear-gradient(to right, rgba(29, 33, 41, 0.08), rgba(29, 33, 41, 0));
   --jg-shadow-scroll-right: linear-gradient(to left, rgba(29, 33, 41, 0.08), rgba(29, 33, 41, 0));
 
@@ -306,6 +314,22 @@
     var(--td-line-height-title-medium) var(--td-font-family-medium);
 }
 
+/* Desktop C-tier calibrated micro-elevation (cold neutral ink 29, 33, 41 only; zero print ink bleed) */
+@media screen {
+  :root {
+    --jg-shadow-card: 0 1px 2px rgba(29, 33, 41, 0.04), 0 2px 8px -2px rgba(29, 33, 41, 0.05);
+    --jg-shadow-card-hover: 0 2px 6px -1px rgba(29, 33, 41, 0.06), 0 8px 20px -8px rgba(29, 33, 41, 0.11);
+    --jg-shadow-hero: 0 0 0 1px rgba(29, 33, 41, 0.07), 0 2px 4px -1px rgba(29, 33, 41, 0.05), 0 12px 28px -12px rgba(29, 33, 41, 0.14);
+    --jg-shadow-sticky: 0 1px 0 rgba(29, 33, 41, 0.06), 0 6px 16px -8px rgba(29, 33, 41, 0.11);
+    --jg-shadow-sticky-bottom: 0 -1px 0 rgba(29, 33, 41, 0.06), 0 -8px 20px -12px rgba(29, 33, 41, 0.12);
+    --jg-shadow-button-primary: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 1px 2px rgba(29, 33, 41, 0.16);
+    --jg-shadow-segment-thumb: 0 1px 2px rgba(29, 33, 41, 0.08), 0 0 0 1px rgba(29, 33, 41, 0.04);
+    --jg-shadow-popover: inset 0 0 0 1px rgba(29, 33, 41, 0.06), 0 2px 4px -1px rgba(29, 33, 41, 0.05), 0 8px 18px -4px rgba(29, 33, 41, 0.1), 0 16px 32px -12px rgba(29, 33, 41, 0.08);
+    --jg-shadow-overlay: inset 0 0 0 1px rgba(29, 33, 41, 0.08), 0 4px 8px -2px rgba(29, 33, 41, 0.06), 0 12px 28px -6px rgba(29, 33, 41, 0.12), 0 24px 48px -12px rgba(29, 33, 41, 0.14);
+    --jg-shadow-paper: 0 2px 6px rgba(29, 33, 41, 0.1);
+  }
+}
+
 @keyframes jg-skeleton-pulse {
   0%, 100% {
     opacity: 1;
@@ -430,6 +454,9 @@
     --jg-layout-header-height: 56px;
     --jg-font-size-page-title: 19px;
     --jg-font-size-hero-amount: 20px;
+    --jg-shadow-card: none;
+    --jg-shadow-hero: none;
+    --jg-shadow-card-hover: none;
   }
 
   .admin-shell--continuous-approval {
@@ -440,7 +467,7 @@
 /* Shared Arco / Lark enterprise structural surfaces */
 .jg-surface-panel {
   background: var(--jg-color-bg-surface);
-  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border: var(--jg-border-width-base) solid var(--jg-color-border-surface);
   border-radius: var(--jg-radius-panel);
   box-shadow: var(--jg-shadow-card);
 }
@@ -470,10 +497,40 @@
   grid-template-columns: minmax(0, 1fr);
   min-width: 0;
   background: var(--jg-color-bg-surface);
-  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border: var(--jg-border-width-base) solid var(--jg-color-border-surface);
   border-radius: var(--jg-radius-panel);
   box-shadow: var(--jg-shadow-card);
   overflow: clip;
+}
+
+/* Zero-specificity nested double-shadow guard: suppress inner card elevation while preserving 1px hairline border */
+:where(.jg-surface-panel, .jg-ledger-card, .content .t-card) :where(.jg-surface-panel, .jg-ledger-card, .t-card) {
+  --jg-shadow-card: none;
+}
+
+/* Reusable C-tier elevation utilities (shadow & border-color only; never transform to avoid CJK subpixel blur) */
+.jg-elevation-hero {
+  box-shadow: var(--jg-shadow-hero);
+}
+
+.jg-elevation-tile {
+  border-color: var(--jg-color-border-surface);
+  box-shadow: var(--jg-shadow-card);
+  transition:
+    box-shadow var(--jg-duration-fast) var(--jg-ease-standard),
+    border-color var(--jg-duration-fast) var(--jg-ease-standard);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .jg-elevation-tile:hover {
+    border-color: var(--jg-color-border-control);
+    box-shadow: var(--jg-shadow-card-hover);
+  }
+}
+
+.jg-elevation-tile:focus-visible {
+  border-color: var(--jg-color-border-control);
+  box-shadow: var(--jg-shadow-card-hover);
 }
 
 .jg-ledger-card__tabs {

@@ -115,4 +115,41 @@ describe("executive @media print stylesheet (#675 M3)", () => {
     expect(printCss).not.toMatch(/word-break:\s*break-word/u);
     expect(printCss).toContain("overflow-wrap: break-word !important;");
   });
+
+  it("zeroes all C-tier elevation shadow & surface background tokens via :root in @media print and outlines core surface blocks", () => {
+    const printRootBlock = printCss.match(/@media\s+print\s*\{\s*:root\s*\{([^}]*)\}/u)?.[1] ?? "";
+    expect(printRootBlock).toBeTruthy();
+
+    for (const shadowToken of [
+      "--jg-shadow-card: none;",
+      "--jg-shadow-card-hover: none;",
+      "--jg-shadow-hero: none;",
+      "--jg-shadow-sticky: none;",
+      "--jg-shadow-sticky-bottom: none;",
+      "--jg-shadow-pin-edge: none;",
+      "--jg-shadow-popover: none;",
+      "--jg-shadow-overlay: none;",
+      "--jg-shadow-paper: none;",
+      "--jg-shadow-segment-thumb: none;",
+      "--jg-shadow-button-primary: none;",
+      "--td-shadow-1: none;",
+      "--td-shadow-2: none;",
+      "--td-shadow-3: none;",
+      "--jg-color-bg-page: var(--jg-color-bg-surface);",
+      "--jg-color-bg-inset: var(--jg-color-bg-surface);"
+    ]) {
+      expect(printRootBlock, `@media print :root must reset ${shadowToken}`).toContain(shadowToken);
+    }
+
+    for (const surfaceSelector of [
+      ".jg-metric-strip",
+      ".jg-approval-peek-pane",
+      ".jg-detail-header",
+      ".jg-ledger-card"
+    ]) {
+      expect(printCss, `print.css must include ${surfaceSelector} in white solid-border print rules`).toContain(
+        surfaceSelector
+      );
+    }
+  });
 });

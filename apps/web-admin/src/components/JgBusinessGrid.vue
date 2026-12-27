@@ -1694,12 +1694,12 @@ defineExpose({
 
 .jg-business-grid__cell--pin-start-edge {
   border-right: var(--jg-border-width-base) solid var(--jg-color-border-strong);
-  box-shadow: var(--jg-shadow-card);
+  box-shadow: var(--jg-shadow-pin-edge);
 }
 
 .jg-business-grid__cell--pin-end-edge {
   border-left: var(--jg-border-width-base) solid var(--jg-color-border-strong);
-  box-shadow: var(--jg-shadow-card);
+  box-shadow: var(--jg-shadow-pin-edge);
 }
 
 .jg-business-grid__cell {
@@ -1823,6 +1823,12 @@ defineExpose({
   color: var(--jg-color-text-primary);
   font-size: var(--jg-font-size-body);
   font-variant-numeric: tabular-nums lining-nums;
+}
+
+@media (max-width: 767px) {
+  .jg-business-grid__text-input :deep(.t-input__inner) {
+    font-size: var(--jg-font-size-card-title);
+  }
 }
 
 .jg-business-grid__spacer {
