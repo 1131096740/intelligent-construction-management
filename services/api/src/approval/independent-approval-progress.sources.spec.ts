@@ -974,5 +974,33 @@ describe("V2 contract seal/archive, takeover pending_finance, construction payme
     });
     expect(deductionRes?.payerName).toBe("中建表外施工企业");
     expect(deductionRes?.payeeName).toBe("税务代扣收款方");
+
+    // 8. fund_advance_receipt & bank_fee_registration populate both payer and payee
+    const advanceRes = await load("fund_advance_receipt", {
+      registeredFundAdvanceReceipt: [
+        row({
+          status: "pending_review",
+          code: "DZJK-202612-001",
+          contributorNameSnapshot: "昆明滇池劳务公司",
+          accountNameSnapshot: "云南建工智管基本户",
+          createdByUserId: "u-staff"
+        })
+      ]
+    });
+    expect(advanceRes?.payerName).toBe("昆明滇池劳务公司");
+    expect(advanceRes?.payeeName).toBe("云南建工智管基本户");
+
+    const bankFeeRes = await load("bank_fee_registration", {
+      bankFeeRegistration: [
+        row({
+          status: "pending_review",
+          code: "SXF-202612-001",
+          accountNameSnapshot: "云南建工智管基本户",
+          createdByUserId: "u-staff"
+        })
+      ]
+    });
+    expect(bankFeeRes?.payerName).toBe("云南建工智管基本户");
+    expect(bankFeeRes?.payeeName).toBe("开户银行");
   });
 });

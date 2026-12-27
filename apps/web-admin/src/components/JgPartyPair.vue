@@ -10,6 +10,7 @@ export interface JgPartyPairProps {
   layout?: JgPartyPairLayout;
   emptyText?: string;
   emptyFallback?: string;
+  allowSingleSide?: boolean;
 }
 
 const EMPTY_PARTY_PLACEHOLDERS = new Set(["", "-", "—"]);
@@ -36,7 +37,8 @@ const props = withDefaults(defineProps<JgPartyPairProps>(), {
   payeeSubtext: null,
   layout: "stack",
   emptyText: "—",
-  emptyFallback: "待确定"
+  emptyFallback: "待确定",
+  allowSingleSide: false
 });
 
 const resolvedPayer = computed(() => normalizePartyDisplayValue(props.payerName));
@@ -49,6 +51,8 @@ const resolvedFallback = computed(() => normalizePartyDisplayValue(props.emptyFa
 const hasPayer = computed(() => Boolean(resolvedPayer.value));
 const hasPayee = computed(() => Boolean(resolvedPayee.value || resolvedPayeeSubtext.value));
 const isEmpty = computed(() => !hasPayer.value && !hasPayee.value);
+const showPayerRow = computed(() => !props.allowSingleSide || hasPayer.value);
+const showPayeeRow = computed(() => !props.allowSingleSide || hasPayee.value);
 const displayPayer = computed(() => resolvedPayer.value || resolvedFallback.value);
 const displayPayee = computed(() => resolvedPayee.value || resolvedFallback.value);
 
@@ -67,13 +71,17 @@ watch(
 
 const compactTitle = computed(() => {
   if (!isCompactInteractive.value) return undefined;
-  const payeeFull = [displayPayee.value, resolvedPayeeSubtext.value]
-    .filter(Boolean)
-    .join(" ");
-  return [
-    `${resolvedPayerLabel.value}：${displayPayer.value}`,
-    `${resolvedPayeeLabel.value}：${payeeFull}`
-  ].join(" / ");
+  const parts: string[] = [];
+  if (showPayerRow.value) {
+    parts.push(`${resolvedPayerLabel.value}：${displayPayer.value}`);
+  }
+  if (showPayeeRow.value) {
+    const payeeFull = [displayPayee.value, resolvedPayeeSubtext.value]
+      .filter(Boolean)
+      .join(" ");
+    parts.push(`${resolvedPayeeLabel.value}：${payeeFull}`);
+  }
+  return parts.join(" / ");
 });
 
 function handleCompactClick(event: MouseEvent) {
@@ -112,6 +120,7 @@ function handleCompactKeydown(event: KeyboardEvent) {
     >{{ emptyText }}</span>
     <template v-else>
       <div
+        v-if="showPayerRow"
         class="jg-party-pair__row"
         data-party-role="payer"
       >
@@ -124,6 +133,7 @@ function handleCompactKeydown(event: KeyboardEvent) {
         >{{ displayPayer }}</span>
       </div>
       <div
+        v-if="showPayeeRow"
         class="jg-party-pair__row"
         data-party-role="payee"
       >

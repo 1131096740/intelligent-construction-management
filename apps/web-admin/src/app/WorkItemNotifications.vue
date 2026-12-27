@@ -9,7 +9,10 @@ import JgNavIcon from "../components/JgNavIcon.vue";
 import JgPartyPair from "../components/JgPartyPair.vue";
 import JgStatusTag from "../components/JgStatusTag.vue";
 import { useFocusTrap } from "../lib/use-focus-trap";
-import { resolveApprovalPartyLabels } from "../lib/approval-party-labels";
+import {
+  isSingleSideApprovalBusinessType,
+  resolveApprovalPartyLabels
+} from "../lib/approval-party-labels";
 
 const props = defineProps<{
   header?: boolean;
@@ -65,7 +68,8 @@ function resolveNoticeParties(item: WorkItemReadModel) {
     payerName: payerName || null,
     payeeName: payeeName || null,
     payerLabel: labels.payerLabel,
-    payeeLabel: labels.payeeLabel
+    payeeLabel: labels.payeeLabel,
+    allowSingleSide: isSingleSideApprovalBusinessType(item.businessType)
   };
 }
 
@@ -261,6 +265,7 @@ function resolveNoticeTone(item: WorkItemReadModel): BusinessSummaryTone {
                 :payee-name="resolveNoticeParties(item)?.payeeName"
                 :payer-label="resolveNoticeParties(item)?.payerLabel"
                 :payee-label="resolveNoticeParties(item)?.payeeLabel"
+                :allow-single-side="resolveNoticeParties(item)?.allowSingleSide"
                 layout="inline"
                 class="work-notices__item-parties"
               />

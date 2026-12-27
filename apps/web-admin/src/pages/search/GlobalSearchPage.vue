@@ -200,6 +200,7 @@
                     :payee-name="row.payeeName"
                     :payer-label="row.payerLabel"
                     :payee-label="row.payeeLabel"
+                    :allow-single-side="row.allowSingleSide"
                     layout="inline"
                   />
                   <JgAmount
@@ -739,7 +740,8 @@ function searchResultParties(row: GlobalSearchItem): JgMobileRecordParties | nul
     payerName: row.payerName,
     payeeName: row.payeeName,
     payerLabel: row.payerLabel,
-    payeeLabel: row.payeeLabel
+    payeeLabel: row.payeeLabel,
+    allowSingleSide: row.allowSingleSide
   };
 }
 

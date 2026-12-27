@@ -874,11 +874,15 @@ function fundHistoricalReceipt(
                 ? (str(row, "borrowerNameSnapshot") || null)
                 : kind === "principal_repayment_backfill"
                   ? (str(row, "actualPayeeName") || str(row, "contributorNameSnapshot") || null)
-                  : kind === "contract_legacy_debt_offset"
-                    ? (str(row, "supplierName") || null)
-                    : kind === "project_cash_return"
-                      ? (str(row, "linkedCompanyNameSnapshot") || null)
-                      : null;
+                  : kind === "fund_advance_receipt"
+                    ? (str(row, "accountNameSnapshot") || null)
+                    : kind === "bank_fee_registration"
+                      ? "开户银行"
+                      : kind === "contract_legacy_debt_offset"
+                        ? (str(row, "supplierName") || null)
+                        : kind === "project_cash_return"
+                          ? (str(row, "linkedCompanyNameSnapshot") || null)
+                          : null;
       return one(row, identity, {
         projectId: str(row, "projectId") || null,
         applicant: str(row, "createdByUserId"),

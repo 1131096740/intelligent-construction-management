@@ -315,7 +315,10 @@ const commentFieldLabel = computed(() => {
   return "审批意见（选填）";
 });
 
-function buildValidatedPayload(requiredCommentMessage?: string): JgInlineApprovalActionPayload | null {
+function buildValidatedPayload(
+  requiredCommentMessage?: string,
+  includeReturnTarget = true
+): JgInlineApprovalActionPayload | null {
   const trimmedComment = commentModel.value.trim();
   if (requiredCommentMessage && !trimmedComment) {
     validationError.value = requiredCommentMessage;
@@ -328,6 +331,11 @@ function buildValidatedPayload(requiredCommentMessage?: string): JgInlineApprova
     return null;
   }
 
+  const returnTargetExtra =
+    includeReturnTarget && showReturnTargetSelector.value
+      ? { returnTarget: effectiveReturnTarget.value }
+      : {};
+
   if (props.requiresSelfReview) {
     try {
       const selfReview = buildApprovalSelfReviewPayload(true, {
@@ -339,7 +347,7 @@ function buildValidatedPayload(requiredCommentMessage?: string): JgInlineApprova
         comment: trimmedComment,
         selfReviewReason: selfReview.selfReviewReason ?? "",
         confirmationPassword: selfReview.confirmationPassword ?? "",
-        ...(showReturnTargetSelector.value ? { returnTarget: effectiveReturnTarget.value } : {})
+        ...returnTargetExtra
       };
     } catch (err) {
       validationError.value = err instanceof Error ? err.message : "请完善自审确认信息";
@@ -352,34 +360,34 @@ function buildValidatedPayload(requiredCommentMessage?: string): JgInlineApprova
     comment: trimmedComment,
     selfReviewReason: "",
     confirmationPassword: "",
-    ...(showReturnTargetSelector.value ? { returnTarget: effectiveReturnTarget.value } : {})
+    ...returnTargetExtra
   };
 }
 
 function handleApproveConfirm() {
   if (props.busy || props.approveDisabled) return;
-  const payload = buildValidatedPayload();
+  const payload = buildValidatedPayload(undefined, false);
   if (!payload) return;
   emit("approve", payload);
 }
 
 function handleReturnClick() {
   if (props.busy || props.returnDisabled) return;
-  const payload = buildValidatedPayload("请填写退回原因");
+  const payload = buildValidatedPayload("请填写退回原因", true);
   if (!payload) return;
   emit("return", payload);
 }
 
 function handleRejectClick() {
   if (props.busy || props.rejectDisabled) return;
-  const payload = buildValidatedPayload("请填写驳回原因");
+  const payload = buildValidatedPayload("请填写驳回原因", rejectFollowsReturnTarget.value);
   if (!payload) return;
   emit("reject", payload);
 }
 
 function handleRejectTriggerClick() {
   if (props.busy || props.rejectDisabled) return;
-  const payload = buildValidatedPayload("请填写驳回原因");
+  const payload = buildValidatedPayload("请填写驳回原因", rejectFollowsReturnTarget.value);
   if (!payload) {
     rejectConfirmVisible.value = false;
   }
@@ -394,7 +402,7 @@ function handleRejectPopconfirmVisibleChange(nextVisible: boolean) {
     rejectConfirmVisible.value = false;
     return;
   }
-  const payload = buildValidatedPayload("请填写驳回原因");
+  const payload = buildValidatedPayload("请填写驳回原因", rejectFollowsReturnTarget.value);
   rejectConfirmVisible.value = Boolean(payload);
 }
 
@@ -402,14 +410,14 @@ function handleRejectConfirm() {
   rejectConfirmVisible.value = false;
   sheetRejectConfirmVisible.value = false;
   if (props.busy || props.rejectDisabled) return;
-  const payload = buildValidatedPayload("请填写驳回原因");
+  const payload = buildValidatedPayload("请填写驳回原因", rejectFollowsReturnTarget.value);
   if (!payload) return;
   emit("reject", payload);
 }
 
 function handleDecisionSheetReject() {
   if (props.busy || props.rejectDisabled) return;
-  const payload = buildValidatedPayload("请填写驳回原因");
+  const payload = buildValidatedPayload("请填写驳回原因", rejectFollowsReturnTarget.value);
   if (!payload) {
     sheetRejectConfirmVisible.value = false;
     return;

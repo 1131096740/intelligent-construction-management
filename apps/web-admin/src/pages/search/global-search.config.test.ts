@@ -345,6 +345,28 @@ describe("global search configuration", () => {
     expect(pageSource).toContain("<JgAmount");
     expect(pageSource).toContain("<JgStatusTag");
     expect(pageSource).not.toContain("<t-tag");
+
+    const spotItems = buildGlobalSearchItems({
+      ...sampleSources(),
+      spotProcurements: [
+        {
+          id: "sp-1",
+          code: "LXCG-202612-001",
+          supplierName: "昆明宏达五金建材经营部",
+          reason: "工地零星五金采购",
+          estimatedTotalAmount: "1200.00",
+          status: "approval_pending",
+          statusLabel: "审批中",
+          updatedAt: "2026-12-27 10:00",
+          project: { id: "p-1", code: "XM-01", name: "昆明项目A" }
+        } as never
+      ]
+    });
+    expect(spotItems.find((item) => item.id === "spot:sp-1")).toMatchObject({
+      payeeName: "昆明宏达五金建材经营部",
+      payeeLabel: "供应商",
+      allowSingleSide: true
+    });
   });
 });
 

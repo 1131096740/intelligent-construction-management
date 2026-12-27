@@ -1194,6 +1194,58 @@ describe("JgInlineApprovalPanel", () => {
     app.unmount();
   });
 
+  it("keeps final reject free of returnTarget when showReturn and showReject are both enabled even after selecting previous returnTarget", async () => {
+    const onReject = vi.fn();
+    const onReturn = vi.fn();
+    const { root, app } = mountPanel({
+      title: "付款审批",
+      showApprove: true,
+      showReturn: true,
+      showReject: true,
+      canReturnToPrevious: true,
+      rejectRequireConfirm: false,
+      comment: "不符合同约定，直接驳回",
+      onReject,
+      onReturn
+    });
+
+    const radioGroup = walk(root).find((node) => node.tag === "t-radio-group");
+    expect(radioGroup).toBeDefined();
+    (radioGroup!.props.onSelectValue as (val: string) => void)("previous");
+    await nextTick();
+
+    const rejectBtn = walk(root).find(
+      (node) => node.tag === "t-button" && node.props["data-action"] === "reject"
+    );
+    const returnBtn = walk(root).find(
+      (node) => node.tag === "t-button" && node.props["data-action"] === "return"
+    );
+    expect(rejectBtn).toBeDefined();
+    expect(returnBtn).toBeDefined();
+
+    (rejectBtn!.props.onClick as () => void)();
+    await nextTick();
+    expect(onReject).toHaveBeenCalledTimes(1);
+    expect(onReject).toHaveBeenCalledWith({
+      comment: "不符合同约定，直接驳回",
+      selfReviewReason: "",
+      confirmationPassword: ""
+    });
+    expect(onReject.mock.calls[0][0]).not.toHaveProperty("returnTarget");
+
+    (returnBtn!.props.onClick as () => void)();
+    await nextTick();
+    expect(onReturn).toHaveBeenCalledTimes(1);
+    expect(onReturn).toHaveBeenCalledWith({
+      comment: "不符合同约定，直接驳回",
+      selfReviewReason: "",
+      confirmationPassword: "",
+      returnTarget: "previous"
+    });
+
+    app.unmount();
+  });
+
   it("enforces zero-modal architecture, --jg-* tokens, and mobile <= 767px full-width 44px touch targets", () => {
     const source = readFileSync(new URL("./JgInlineApprovalPanel.vue", import.meta.url), "utf8");
     expect(source).not.toMatch(/<t-dialog\b/i);

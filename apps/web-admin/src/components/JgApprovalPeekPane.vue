@@ -1,5 +1,6 @@
 <script setup lang="ts" generic="T extends ApprovalPeekRow = ApprovalPeekRow">
 import { computed } from "vue";
+import { isSingleSideApprovalBusinessType } from "../lib/approval-party-labels";
 import { formatBeijingDateTime } from "../lib/date-display";
 import {
   isApprovalPeekReviewItem,
@@ -196,6 +197,7 @@ const reminderText = computed(() => {
           :payee-name="row.payeeName"
           :payer-label="row.payerLabel"
           :payee-label="row.payeeLabel"
+          :allow-single-side="isSingleSideApprovalBusinessType(row.businessType)"
           layout="detail"
         />
       </section>

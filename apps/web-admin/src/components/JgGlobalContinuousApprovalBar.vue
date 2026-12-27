@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
-import { resolveApprovalPartyLabels } from "../lib/approval-party-labels";
+import {
+  isSingleSideApprovalBusinessType,
+  resolveApprovalPartyLabels
+} from "../lib/approval-party-labels";
 import { useContinuousApprovalStore } from "../stores/continuous-approval.store";
 import JgAmount from "./JgAmount.vue";
 import { normalizeMobileCardAmount } from "./JgMobileRecordCard.vue";
@@ -298,6 +301,7 @@ function handleDismissNotice() {
         :payee-name="activeEntry.payeeName"
         :payer-label="activeEntryPartyLabels.payerLabel"
         :payee-label="activeEntryPartyLabels.payeeLabel"
+        :allow-single-side="isSingleSideApprovalBusinessType(activeEntry.businessType)"
         layout="inline"
       />
       <span
