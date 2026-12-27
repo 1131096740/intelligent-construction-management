@@ -10,6 +10,42 @@ export interface JgStatusBarSegment {
   tone: JgStatusBarTone;
   detail?: string | null;
 }
+export interface JgStatusBarMetaToken {
+  text: string;
+  isAmount: boolean;
+}
+
+export interface JgStatusBarMetaItem {
+  raw: string;
+  tokens: readonly JgStatusBarMetaToken[];
+}
+
+const META_AMOUNT_RE = /(?:[+-−]\s*)?[¥￥]\s*\d[\d,]*(?:\.\d+)?/gu;
+
+export function parseStatusBarMetaItems(meta?: string | null): JgStatusBarMetaItem[] {
+  const trimmed = (meta ?? "").trim();
+  if (!trimmed) return [];
+  return trimmed
+    .split(/\s*·\s*/u)
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .map((raw) => {
+      const tokens: JgStatusBarMetaToken[] = [];
+      let lastIndex = 0;
+      for (const match of raw.matchAll(META_AMOUNT_RE)) {
+        const index = match.index ?? 0;
+        if (index > lastIndex) {
+          tokens.push({ text: raw.slice(lastIndex, index), isAmount: false });
+        }
+        tokens.push({ text: match[0], isAmount: true });
+        lastIndex = index + match[0].length;
+      }
+      if (lastIndex < raw.length) {
+        tokens.push({ text: raw.slice(lastIndex), isAmount: false });
+      }
+      return { raw, tokens };
+    });
+}
 </script>
 
 <script setup lang="ts">
@@ -43,6 +79,7 @@ function isNonZeroSegment(segment: JgStatusBarSegment): boolean {
 }
 
 const visibleTrackSegments = computed(() => props.segments.filter(isNonZeroSegment));
+const metaItems = computed(() => parseStatusBarMetaItems(props.meta));
 const normalizedWarning = computed(() => props.reconcileWarning?.trim() || "");
 const showReconcileWarning = computed(
   () => props.reconciled === false && Boolean(normalizedWarning.value)
@@ -70,10 +107,34 @@ function segmentTitle(segment: JgStatusBarSegment): string {
     <div class="jg-status-bar__head">
       <span class="jg-status-bar__title">{{ title }}</span>
       <span
-        v-if="meta"
-        class="jg-status-bar__meta jg-money"
+        v-if="metaItems.length"
+        class="jg-status-bar__meta"
       >
-        {{ meta }}
+        <template
+          v-for="(item, idx) in metaItems"
+          :key="`${idx}:${item.raw}`"
+        >
+          <span
+            v-if="idx > 0"
+            class="jg-status-bar__meta-sep"
+            aria-hidden="true"
+          >·</span>
+          <span class="jg-status-bar__meta-item">
+            <template
+              v-for="(token, tokenIdx) in item.tokens"
+              :key="tokenIdx"
+            >
+              <span
+                v-if="token.isAmount"
+                class="jg-status-bar__meta-amount jg-money"
+              >{{ token.text }}</span>
+              <span
+                v-else
+                class="jg-status-bar__meta-text"
+              >{{ token.text }}</span>
+            </template>
+          </span>
+        </template>
       </span>
     </div>
 
@@ -153,9 +214,38 @@ function segmentTitle(segment: JgStatusBarSegment): string {
 }
 
 .jg-status-bar__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--jg-space-xs);
+  row-gap: var(--jg-space-xs);
+  min-width: 0;
+  max-width: 100%;
   color: var(--jg-color-text-secondary);
   font-size: var(--jg-font-size-meta);
   line-height: var(--jg-line-height-compact);
+  font-variant-numeric: tabular-nums lining-nums;
+  white-space: normal;
+}
+
+.jg-status-bar__meta-item {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.jg-status-bar__meta-text {
+  overflow-wrap: break-word;
+}
+
+.jg-status-bar__meta-amount {
+  white-space: nowrap;
+}
+
+.jg-status-bar__meta-sep {
+  color: var(--jg-color-text-tertiary);
 }
 
 .jg-status-bar__track {
@@ -204,8 +294,11 @@ function segmentTitle(segment: JgStatusBarSegment): string {
 
 .jg-status-bar__legend-item {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--jg-space-xs);
+  min-width: 0;
+  max-width: 100%;
 }
 
 .jg-status-bar__legend-amount {

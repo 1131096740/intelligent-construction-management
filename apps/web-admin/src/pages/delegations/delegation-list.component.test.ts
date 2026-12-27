@@ -11,6 +11,7 @@ const api = { listApprovalDelegations, fetchApprovalDelegationDutyOptions, fetch
 import {useAuthStore} from "../../auth/auth.store";
 import * as config from "./delegation-list.config";
 import * as dateDisplay from "../../lib/date-display";
+import * as mobileShellHeaderLib from "../../lib/mobile-shell-header";
 import * as errors from "../../api/error-message";
 import * as sharedDomain from "@jiangkong/shared-domain";
 import * as sensitiveDialogConfig from "../../components/sensitive-action-dialog.config";
@@ -58,6 +59,7 @@ const page = compile("./DelegationListPage.vue", {
   "../../components/JgPageHeader.vue": {
     default: compile("../../components/JgPageHeader.vue", {
       "vue-router": { routerKey: Symbol("router") },
+      "../lib/mobile-shell-header": mobileShellHeaderLib,
       "./JgBusinessHelp.vue": { default: defineComponent({ props: ["term", "text", "title", "label", "placement"], setup: () => () => null }) }
     })
   },

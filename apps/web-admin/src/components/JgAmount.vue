@@ -194,10 +194,31 @@ const rootClasses = computed(() => [
   color: var(--jg-color-text-tertiary);
 }
 
+.jg-amount--size-hero .jg-amount__symbol {
+  font-size: 0.62em;
+  font-weight: var(--jg-font-weight-medium);
+  color: var(--jg-color-text-secondary);
+  margin-inline-end: 0.08em;
+  vertical-align: baseline;
+}
+
+.jg-amount--size-hero .jg-amount__fraction {
+  font-size: 0.62em;
+  font-weight: var(--jg-font-weight-semibold);
+  color: var(--jg-color-text-tertiary);
+  vertical-align: baseline;
+}
+
 .jg-amount--inflow .jg-amount__fraction,
 .jg-amount--risk .jg-amount__fraction {
   color: inherit;
   opacity: 0.72;
+}
+
+.jg-amount--inflow.jg-amount--size-hero .jg-amount__symbol,
+.jg-amount--risk.jg-amount--size-hero .jg-amount__symbol {
+  color: inherit;
+  opacity: 0.78;
 }
 
 .jg-amount__suffix {

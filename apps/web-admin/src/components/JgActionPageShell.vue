@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { getCurrentInstance, inject } from "vue";
+import { computed, getCurrentInstance, inject, useSlots } from "vue";
 import { routerKey, type RouteLocationRaw } from "vue-router";
+import { useMobileShellHeader } from "../lib/mobile-shell-header";
 import type { BusinessSummaryTone } from "./business-status-summary.config";
 import JgStatusTag from "./JgStatusTag.vue";
 
@@ -69,10 +70,15 @@ const emit = defineEmits<{
 
 const instance = getCurrentInstance();
 const router = inject(routerKey, null);
+const slots = useSlots();
+
+const hasCustomBackListener = computed(() => Boolean(instance?.vnode.props?.onBack));
+const isMobileHeaderTitleOnly = computed(
+  () => !props.businessCode && !props.statusLabel && !slots["header-actions"]
+);
 
 function handleBack() {
-  const hasBackListener = Boolean(instance?.vnode.props?.onBack);
-  if (hasBackListener) {
+  if (hasCustomBackListener.value) {
     emit("back");
     return;
   }
@@ -82,6 +88,15 @@ function handleBack() {
   }
   emit("back");
 }
+
+useMobileShellHeader(() => ({
+  title: props.title,
+  backTo: props.backTo,
+  backLabel: props.backLabel,
+  hasBack: true,
+  onBack: hasCustomBackListener.value ? handleBack : null,
+  priority: 20
+}));
 </script>
 
 <template>
@@ -90,8 +105,12 @@ function handleBack() {
     :class="{ 'jg-action-page--sticky-footer': stickyFooter }"
   >
     <div :class="['jg-action-page__container', { 'jg-responsive-flow__content': !wide }]">
-      <div class="jg-action-page__nav">
+      <div
+        class="jg-action-page__nav"
+        :class="{ 'jg-action-page__nav--back-only': !$slots['header-extra'] }"
+      >
         <t-button
+          class="jg-action-page__back-btn"
           theme="primary"
           variant="text"
           :disabled="busy"
@@ -107,7 +126,10 @@ function handleBack() {
         </div>
       </div>
 
-      <header class="jg-action-page__header jg-surface-panel">
+      <header
+        class="jg-action-page__header jg-surface-panel"
+        :class="{ 'jg-action-page__header--title-only': isMobileHeaderTitleOnly }"
+      >
         <div class="jg-action-page__title-block">
           <div
             v-if="businessCode || statusLabel"
@@ -310,8 +332,28 @@ function handleBack() {
 }
 
 @media (max-width: 767px) {
+  .jg-action-page__back-btn,
+  .jg-action-page__nav--back-only,
+  .jg-action-page__subtitle {
+    display: none;
+  }
+
   .jg-action-page__header {
-    padding: var(--jg-space-lg);
+    padding: var(--jg-space-md);
+  }
+
+  .jg-action-page__title-block h1,
+  .jg-action-page__header--title-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: 0;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
   }
 
   .jg-action-page__skeleton {

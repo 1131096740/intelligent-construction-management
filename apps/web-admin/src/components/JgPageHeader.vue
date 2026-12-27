@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, inject } from "vue";
+import { computed, inject, useSlots } from "vue";
 import { routerKey, type RouteLocationRaw } from "vue-router";
+import { useMobileShellHeader } from "../lib/mobile-shell-header";
 import JgBusinessHelp from "./JgBusinessHelp.vue";
 
 export interface JgPageHeaderProps {
@@ -30,6 +31,7 @@ const emit = defineEmits<{
 }>();
 
 const router = inject(routerKey, null);
+const slots = useSlots();
 
 const resolvedSubtitle = computed(() => props.subtitle.trim() || props.description.trim());
 const showBackButton = computed(() => Boolean(props.backTo || props.backLabel.trim()));
@@ -38,6 +40,8 @@ const resolvedHelpTitle = computed(() => props.helpTitle.trim() || undefined);
 const resolvedHelpText = computed(() => props.helpText.trim() || undefined);
 const resolvedHelpTerm = computed(() => props.helpTerm.trim() || undefined);
 const hasInlineHelp = computed(() => Boolean(resolvedHelpText.value || resolvedHelpTerm.value));
+const hasMobileVisibleHelp = computed(() => Boolean(hasInlineHelp.value || slots.help));
+const isMobileHeaderSrOnly = computed(() => !slots.actions && !hasMobileVisibleHelp.value);
 
 function handleBack() {
   emit("back");
@@ -45,12 +49,27 @@ function handleBack() {
     void router.push(props.backTo);
   }
 }
+
+useMobileShellHeader(() => ({
+  title: props.title,
+  backTo: props.backTo,
+  backLabel: props.backLabel.trim(),
+  hasBack: showBackButton.value,
+  onBack: !props.backTo && props.backLabel.trim() ? handleBack : null,
+  priority: 10
+}));
 </script>
 
 <template>
-  <header class="jg-page-header">
+  <header
+    class="jg-page-header"
+    :class="{ 'jg-page-header--sr-only-mobile': isMobileHeaderSrOnly }"
+  >
     <div class="jg-page-header__layout">
-      <div class="jg-page-header__main">
+      <div
+        class="jg-page-header__main"
+        :class="{ 'jg-page-header__main--mobile-sr-only': !hasMobileVisibleHelp }"
+      >
         <t-button
           v-if="showBackButton"
           class="jg-page-header__back"
@@ -183,14 +202,58 @@ function handleBack() {
 }
 
 @media (max-width: 767px) {
+  .jg-page-header--sr-only-mobile {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: 0;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+  }
+
   .jg-page-header__layout {
     align-items: stretch;
     flex-direction: column;
-    gap: var(--jg-space-md);
+    gap: var(--jg-space-sm);
   }
 
   .jg-page-header__main {
     flex: 0 1 auto;
+  }
+
+  .jg-page-header__main--mobile-sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: 0;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  .jg-page-header h1 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: 0;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  .jg-page-header p,
+  .jg-page-header__back {
+    display: none;
   }
 
   .jg-page-header__actions {

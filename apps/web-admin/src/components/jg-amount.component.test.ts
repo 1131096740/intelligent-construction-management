@@ -279,5 +279,11 @@ describe("JgAmount", () => {
     expect(sfcSource).toContain("margin-inline-end: 0.08em;");
     expect(sfcSource).toContain(".jg-amount__fraction");
     expect(sfcSource).toContain("color: var(--jg-color-text-tertiary);");
+    expect(sfcSource).toMatch(
+      /\.jg-amount--size-hero\s+\.jg-amount__symbol\s*\{[^}]*font-size:\s*0\.62em;[^}]*font-weight:\s*var\(--jg-font-weight-medium\);[^}]*color:\s*var\(--jg-color-text-secondary\);[^}]*margin-inline-end:\s*0\.08em;/s
+    );
+    expect(sfcSource).toMatch(
+      /\.jg-amount--size-hero\s+\.jg-amount__fraction\s*\{[^}]*font-size:\s*0\.62em;[^}]*font-weight:\s*var\(--jg-font-weight-semibold\);[^}]*color:\s*var\(--jg-color-text-tertiary\);/s
+    );
   });
 });

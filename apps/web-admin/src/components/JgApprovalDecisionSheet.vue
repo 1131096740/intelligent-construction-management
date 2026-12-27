@@ -5,6 +5,8 @@ export type ApprovalDecisionReturnTarget = "applicant" | "previous";
 
 export interface JgApprovalDecisionSummary {
   title?: string;
+  nodeName?: string;
+  handlerName?: string;
   payerName?: string;
   payerLabel?: string;
   payeeName?: string;
@@ -23,6 +25,65 @@ export const DEFAULT_APPROVAL_QUICK_COMMENTS = [
   "收款人不对",
   "附件看不清"
 ] as const;
+
+const APPROVAL_NODE_KEYWORD_RE =
+  /(?:审批|复核|核对|确认|归档|用印|签认|会签|终审|初审|节点|岗位|主管|经理|总监|董事长|总经理|副总|财务|出纳|会计|合同|预算|材料|工程|综合|经办)/u;
+
+export function appendApprovalQuickComment(current: string, chip: string): string {
+  const trimmedChip = chip.trim();
+  if (!trimmedChip) return current;
+  const trimmedCurrent = current.trim();
+  if (!trimmedCurrent) return trimmedChip;
+  const parts = trimmedCurrent
+    .split(/[；;]+/u)
+    .map((item) => item.trim())
+    .filter(Boolean);
+  if (parts.includes(trimmedChip)) {
+    return trimmedCurrent;
+  }
+  const separator = /[；;，,。！!？?\s]$/u.test(trimmedCurrent) ? " " : "；";
+  return `${trimmedCurrent}${separator}${trimmedChip}`;
+}
+
+export function resolveDecisionSheetHeaderNode(options: {
+  nodeName?: string | null;
+  nodeLabel?: string | null;
+  handlerName?: string | null;
+  panelTitle?: string | null;
+}): { nodeBadge: string; handlerHint: string } {
+  const explicitNode = (options.nodeName ?? "").trim();
+  const rawLabel = (options.nodeLabel ?? "").trim();
+  const explicitHandler = (options.handlerName ?? "").trim();
+  const fallbackPanel = (options.panelTitle ?? "").trim();
+
+  if (explicitNode) {
+    const inferredHandler =
+      explicitHandler ||
+      (rawLabel && rawLabel !== explicitNode && !APPROVAL_NODE_KEYWORD_RE.test(rawLabel) ? rawLabel : "");
+    return {
+      nodeBadge: explicitNode,
+      handlerHint: inferredHandler
+    };
+  }
+
+  if (rawLabel) {
+    if (APPROVAL_NODE_KEYWORD_RE.test(rawLabel)) {
+      return {
+        nodeBadge: rawLabel,
+        handlerHint: explicitHandler && explicitHandler !== rawLabel ? explicitHandler : ""
+      };
+    }
+    return {
+      nodeBadge: fallbackPanel || "审批办理",
+      handlerHint: explicitHandler || rawLabel
+    };
+  }
+
+  return {
+    nodeBadge: "",
+    handlerHint: explicitHandler
+  };
+}
 
 export function extractBankAccountTail4(
   payeeBankAccount?: string | null,
@@ -64,7 +125,7 @@ export function extractNumericYuanText(raw?: string | null): string | null {
 </script>
 
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import {
   formatRmbUppercase,
   formatRmbUppercaseFromCents
@@ -78,7 +139,10 @@ const props = withDefaults(
   defineProps<{
     visible: boolean;
     title?: string;
+    panelTitle?: string;
+    nodeName?: string;
     nodeLabel?: string;
+    handlerName?: string;
     payerName?: string;
     payerLabel?: string;
     payeeName?: string;
@@ -108,6 +172,10 @@ const props = withDefaults(
     rejectDisabled?: boolean;
     rejectDisabledReason?: string;
     rejectConsequenceHint?: string;
+    rejectRequireConfirm?: boolean;
+    rejectConfirmVisible?: boolean;
+    rejectConfirmText?: string;
+    rejectConfirmBtn?: string;
     canReturnToPrevious?: boolean;
     returnTarget?: ApprovalDecisionReturnTarget;
     returnToApplicantLabel?: string;
@@ -118,7 +186,10 @@ const props = withDefaults(
   }>(),
   {
     title: "审批确认",
+    panelTitle: "",
+    nodeName: "",
     nodeLabel: "",
+    handlerName: "",
     payerName: "",
     payerLabel: "付款方 / 付款单位",
     payeeName: "",
@@ -148,6 +219,10 @@ const props = withDefaults(
     rejectDisabled: false,
     rejectDisabledReason: "",
     rejectConsequenceHint: "整单作废，不可重提",
+    rejectRequireConfirm: false,
+    rejectConfirmVisible: undefined,
+    rejectConfirmText: "否决作废后本轮审批将终止，确认继续？",
+    rejectConfirmBtn: "确认否决作废",
     canReturnToPrevious: false,
     returnTarget: "applicant",
     returnToApplicantLabel: "退回原发起人修改重提",
@@ -164,14 +239,26 @@ const emit = defineEmits<{
   "update:returnTarget": [value: ApprovalDecisionReturnTarget];
   "update:selfReviewReason": [value: string];
   "update:confirmationPassword": [value: string];
+  "update:rejectConfirmVisible": [value: boolean];
   approve: [];
   return: [];
   reject: [];
+  "reject-confirm": [];
   close: [];
 }>();
 
+const commentTextareaRef = ref<{ focus?: () => void; $el?: HTMLElement } | null>(null);
+const internalRejectConfirmVisible = ref(false);
+
 const resolvedTitle = computed(() => props.title.trim() || "审批确认");
-const normalizedNodeLabel = computed(() => props.nodeLabel.trim());
+const headerNodeDisplay = computed(() =>
+  resolveDecisionSheetHeaderNode({
+    nodeName: props.nodeName,
+    nodeLabel: props.nodeLabel,
+    handlerName: props.handlerName,
+    panelTitle: props.panelTitle
+  })
+);
 const normalizedError = computed(() => props.error.trim());
 const resolvedPayerName = computed(() => props.payerName.trim());
 const resolvedPayerLabel = computed(() => props.payerLabel.trim() || "付款方 / 付款单位");
@@ -261,13 +348,89 @@ const effectiveRejectConsequenceHint = computed(() =>
     : props.rejectConsequenceHint
 );
 
+const effectiveRejectConfirmText = computed(() =>
+  rejectFollowsReturnTarget.value
+    ? "确认退回上一审批节点重审？上一节点处理人将收到重审待办，单据内容保持锁定。"
+    : props.rejectConfirmText
+);
+
+const effectiveRejectConfirmBtn = computed(() =>
+  rejectFollowsReturnTarget.value ? "确认退回上一节点" : props.rejectConfirmBtn
+);
+
+const rejectConfirmOpen = computed<boolean>({
+  get: () =>
+    props.rejectConfirmVisible !== undefined
+      ? props.rejectConfirmVisible
+      : internalRejectConfirmVisible.value,
+  set: (value: boolean) => {
+    internalRejectConfirmVisible.value = value;
+    emit("update:rejectConfirmVisible", value);
+  }
+});
+
+function focusCommentInput() {
+  const target = commentTextareaRef.value;
+  if (!target) return;
+  if (typeof target.focus === "function") {
+    target.focus();
+    return;
+  }
+  const rootEl = target.$el;
+  if (rootEl && typeof rootEl.querySelector === "function") {
+    rootEl.querySelector<HTMLTextAreaElement>("textarea")?.focus();
+  }
+}
+
+watch(
+  [() => props.visible, () => props.initialIntent],
+  async ([nextVisible, nextIntent]) => {
+    if (!nextVisible) {
+      rejectConfirmOpen.value = false;
+      return;
+    }
+    if (nextIntent === "return" || nextIntent === "reject") {
+      await nextTick();
+      focusCommentInput();
+    }
+  },
+  { immediate: true }
+);
+
 function applyQuickComment(text: string) {
   if (props.busy) return;
-  commentModel.value = text;
+  commentModel.value = appendApprovalQuickComment(commentModel.value, text);
+}
+
+function handleRejectTrigger() {
+  if (props.busy || props.rejectDisabled) return;
+  if (props.rejectConfirmVisible === undefined && props.rejectRequireConfirm) {
+    rejectConfirmOpen.value = true;
+    return;
+  }
+  emit("reject");
+}
+
+function handleRejectConfirmSubmit() {
+  if (props.busy || props.rejectDisabled) return;
+  rejectConfirmOpen.value = false;
+  if (props.rejectConfirmVisible === undefined) {
+    emit("reject");
+  } else {
+    emit("reject-confirm");
+  }
+}
+
+function handleRejectConfirmCancel() {
+  if (props.busy) return;
+  rejectConfirmOpen.value = false;
 }
 
 function handleVisibleChange(nextVisible: boolean) {
   if (!nextVisible && props.busy) return;
+  if (!nextVisible) {
+    rejectConfirmOpen.value = false;
+  }
   emit("update:visible", nextVisible);
   if (!nextVisible) {
     emit("close");
@@ -276,6 +439,7 @@ function handleVisibleChange(nextVisible: boolean) {
 
 function handleDialogClose() {
   if (props.busy) return;
+  rejectConfirmOpen.value = false;
   emit("update:visible", false);
   emit("close");
 }
@@ -293,23 +457,33 @@ function handleDialogClose() {
     :close-btn="!busy"
     :close-on-overlay-click="!busy"
     :close-on-esc-keydown="!busy"
-    :z-index="2560"
+    :z-index="2555"
     :aria-label="resolvedTitle"
     @update:visible="handleVisibleChange"
     @close="handleDialogClose"
   >
     <template #header>
       <div class="jg-decision-sheet__header">
-        <h2 class="jg-decision-sheet__title">
-          {{ resolvedTitle }}
-        </h2>
-        <JgStatusTag
-          v-if="normalizedNodeLabel"
-          :label="normalizedNodeLabel"
-          tone="primary"
-          variant="dot"
-          size="small"
-        />
+        <div class="jg-decision-sheet__header-main">
+          <h2 class="jg-decision-sheet__title">
+            {{ resolvedTitle }}
+          </h2>
+          <JgStatusTag
+            v-if="headerNodeDisplay.nodeBadge"
+            :label="headerNodeDisplay.nodeBadge"
+            tone="primary"
+            variant="dot"
+            size="small"
+            data-testid="decision-sheet-node-badge"
+          />
+        </div>
+        <span
+          v-if="headerNodeDisplay.handlerHint"
+          class="jg-decision-sheet__handler-hint"
+          data-testid="decision-sheet-handler-hint"
+        >
+          待办人：{{ headerNodeDisplay.handlerHint }}
+        </span>
       </div>
     </template>
 
@@ -389,7 +563,7 @@ function handleDialogClose() {
       </section>
 
       <div class="jg-decision-sheet__opinion">
-        <span class="jg-decision-sheet__field-label">快捷意见（点选即填入，可继续修改）</span>
+        <span class="jg-decision-sheet__field-label">快捷意见（点选即追加，可继续修改）</span>
         <div
           class="jg-decision-sheet__quick-list"
           role="group"
@@ -410,6 +584,7 @@ function handleDialogClose() {
           </t-button>
         </div>
         <t-textarea
+          ref="commentTextareaRef"
           v-model="commentModel"
           :placeholder="commentPlaceholder"
           :disabled="busy"
@@ -458,59 +633,59 @@ function handleDialogClose() {
         />
       </div>
 
-      <div class="jg-decision-sheet__actions">
+      <div
+        v-if="showReject"
+        class="jg-decision-sheet__danger-zone"
+        data-testid="decision-sheet-danger-zone"
+      >
+        <JgActionButton
+          class="jg-decision-sheet__reject-link"
+          theme="danger"
+          variant="text"
+          :loading="busy"
+          :disabled="rejectDisabled || busy"
+          :disabled-reason="busy ? '正在提交审批，请稍候' : rejectDisabledReason"
+          data-sheet-action="reject"
+          @click="handleRejectTrigger"
+        >
+          {{ effectiveRejectLabel }}
+        </JgActionButton>
+        <span
+          class="jg-decision-sheet__consequence"
+          data-testid="decision-sheet-reject-hint"
+        >
+          {{ effectiveRejectConsequenceHint }}
+        </span>
+      </div>
+
+      <div
+        v-if="showApprove || showReturn"
+        class="jg-decision-sheet__actions"
+        data-testid="decision-sheet-primary-actions"
+      >
         <div
-          v-if="showReturn || showReject"
-          class="jg-decision-sheet__secondary-actions"
+          v-if="showReturn"
+          class="jg-decision-sheet__secondary-item"
           data-testid="decision-sheet-secondary-actions"
         >
-          <div
-            v-if="showReturn"
-            class="jg-decision-sheet__secondary-item"
+          <JgActionButton
+            class="jg-decision-sheet__secondary-btn"
+            theme="default"
+            variant="outline"
+            :loading="busy"
+            :disabled="returnDisabled || busy"
+            :disabled-reason="busy ? '正在提交审批，请稍候' : returnDisabledReason"
+            data-sheet-action="return"
+            @click="emit('return')"
           >
-            <JgActionButton
-              class="jg-decision-sheet__secondary-btn"
-              theme="default"
-              variant="outline"
-              :loading="busy"
-              :disabled="returnDisabled || busy"
-              :disabled-reason="busy ? '正在提交审批，请稍候' : returnDisabledReason"
-              data-sheet-action="return"
-              @click="emit('return')"
-            >
-              {{ effectiveReturnLabel }}
-            </JgActionButton>
-            <span
-              class="jg-decision-sheet__consequence"
-              data-testid="decision-sheet-return-hint"
-            >
-              {{ effectiveReturnConsequenceHint }}
-            </span>
-          </div>
-
-          <div
-            v-if="showReject"
-            class="jg-decision-sheet__secondary-item"
+            {{ effectiveReturnLabel }}
+          </JgActionButton>
+          <span
+            class="jg-decision-sheet__consequence"
+            data-testid="decision-sheet-return-hint"
           >
-            <JgActionButton
-              class="jg-decision-sheet__secondary-btn"
-              theme="danger"
-              variant="outline"
-              :loading="busy"
-              :disabled="rejectDisabled || busy"
-              :disabled-reason="busy ? '正在提交审批，请稍候' : rejectDisabledReason"
-              data-sheet-action="reject"
-              @click="emit('reject')"
-            >
-              {{ effectiveRejectLabel }}
-            </JgActionButton>
-            <span
-              class="jg-decision-sheet__consequence"
-              data-testid="decision-sheet-reject-hint"
-            >
-              {{ effectiveRejectConsequenceHint }}
-            </span>
-          </div>
+            {{ effectiveReturnConsequenceHint }}
+          </span>
         </div>
 
         <div
@@ -532,16 +707,80 @@ function handleDialogClose() {
       </div>
     </div>
   </t-dialog>
+
+  <t-dialog
+    v-if="rejectConfirmOpen"
+    :visible="rejectConfirmOpen"
+    attach="body"
+    placement="center"
+    width="min(400px, 90vw)"
+    class="jg-approval-reject-confirm-ctx"
+    :footer="false"
+    :close-btn="!busy"
+    :close-on-overlay-click="!busy"
+    :close-on-esc-keydown="!busy"
+    :z-index="2560"
+    :aria-label="effectiveRejectLabel"
+    data-testid="decision-sheet-reject-confirm-dialog"
+    @update:visible="(next: boolean) => { if (!next) handleRejectConfirmCancel(); }"
+    @close="handleRejectConfirmCancel"
+  >
+    <template #header>
+      <h3 class="jg-decision-sheet__confirm-title">
+        {{ effectiveRejectLabel }}确认
+      </h3>
+    </template>
+    <div class="jg-decision-sheet__confirm-body">
+      <p class="jg-decision-sheet__confirm-text">
+        {{ effectiveRejectConfirmText }}
+      </p>
+      <div class="jg-decision-sheet__confirm-actions">
+        <t-button
+          variant="outline"
+          theme="default"
+          class="jg-decision-sheet__confirm-btn"
+          :disabled="busy"
+          data-testid="decision-sheet-reject-confirm-cancel"
+          @click="handleRejectConfirmCancel"
+        >
+          取消
+        </t-button>
+        <t-button
+          theme="danger"
+          class="jg-decision-sheet__confirm-btn"
+          :loading="busy"
+          :disabled="busy"
+          data-testid="decision-sheet-reject-confirm-submit"
+          @click="handleRejectConfirmSubmit"
+        >
+          {{ effectiveRejectConfirmBtn }}
+        </t-button>
+      </div>
+    </div>
+  </t-dialog>
 </template>
 
 <style scoped>
 .jg-decision-sheet__header {
+  display: grid;
+  gap: var(--jg-space-xs);
+  min-width: 0;
+  padding-right: var(--jg-space-xl);
+}
+
+.jg-decision-sheet__header-main {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--jg-space-sm);
   min-width: 0;
-  padding-right: var(--jg-space-xl);
+}
+
+.jg-decision-sheet__handler-hint {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+  font-weight: var(--jg-font-weight-regular);
+  line-height: var(--jg-line-height-compact);
 }
 
 .jg-decision-sheet__title {
@@ -663,19 +902,31 @@ function handleDialogClose() {
   line-height: var(--jg-line-height-body);
 }
 
+.jg-decision-sheet__danger-zone {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-sm);
+  padding-top: var(--jg-space-sm);
+  border-top: var(--jg-border-width-base) dashed var(--jg-color-border);
+}
+
+.jg-decision-sheet__reject-link {
+  min-height: 44px;
+  padding-inline: var(--jg-space-xs);
+}
+
 .jg-decision-sheet__actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--jg-space-lg);
-  padding-top: var(--jg-space-sm);
+  padding: var(--jg-space-md) 0 max(var(--jg-space-sm), env(safe-area-inset-bottom));
+  background: var(--jg-color-bg-surface);
   border-top: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
-}
-
-.jg-decision-sheet__secondary-actions {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
-  gap: var(--jg-space-lg);
-  min-width: 0;
 }
 
 .jg-decision-sheet__secondary-item {
@@ -704,9 +955,52 @@ function handleDialogClose() {
   min-height: 44px;
 }
 
+.jg-decision-sheet__confirm-title {
+  margin: 0;
+  color: var(--jg-color-text-primary);
+  font-size: var(--jg-font-size-section-title);
+  font-weight: var(--jg-font-weight-semibold);
+  line-height: var(--jg-line-height-title);
+}
+
+.jg-decision-sheet__confirm-body {
+  display: grid;
+  gap: var(--jg-space-lg);
+}
+
+.jg-decision-sheet__confirm-text {
+  margin: 0;
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-body);
+  line-height: var(--jg-line-height-body);
+}
+
+.jg-decision-sheet__confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--jg-space-sm);
+}
+
+.jg-decision-sheet__confirm-btn {
+  min-height: 44px;
+}
+
 @media (max-width: 767px) {
   .jg-decision-sheet__header {
     padding-right: var(--jg-space-lg);
+  }
+
+  .jg-decision-sheet__actions {
+    padding: var(--jg-space-md) 0 max(var(--jg-space-md), env(safe-area-inset-bottom));
+  }
+
+  .jg-decision-sheet__confirm-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .jg-decision-sheet__confirm-btn {
+    width: 100%;
   }
 
   :global(.t-dialog__ctx.jg-approval-decision-sheet-ctx .t-dialog__position) {
@@ -715,11 +1009,13 @@ function handleDialogClose() {
   }
 
   :global(.t-dialog__ctx.jg-approval-decision-sheet-ctx .t-dialog.jg-approval-decision-sheet) {
+    display: flex;
+    flex-direction: column;
     width: 100% !important;
     max-width: 100vw;
     max-height: var(--jg-visible-height, 100dvh);
     margin: 0;
-    padding: var(--jg-space-md) var(--jg-space-lg) max(var(--jg-space-lg), env(safe-area-inset-bottom));
+    padding: var(--jg-space-md) var(--jg-space-lg) 0;
     border-radius: var(--jg-radius-overlay) var(--jg-radius-overlay) 0 0;
   }
 
@@ -731,7 +1027,14 @@ function handleDialogClose() {
   }
 
   :global(html[data-keyboard="open"] .t-dialog__ctx.jg-approval-decision-sheet-ctx .t-dialog.jg-approval-decision-sheet) {
-    padding-bottom: var(--jg-space-md);
+    max-height: var(--jg-visible-height, 100dvh);
+    padding-bottom: 0;
+  }
+
+  html[data-keyboard="open"] .jg-decision-sheet__actions {
+    padding-top: var(--jg-space-sm);
+    padding-bottom: var(--jg-space-sm);
+    gap: var(--jg-space-sm);
   }
 }
 </style>

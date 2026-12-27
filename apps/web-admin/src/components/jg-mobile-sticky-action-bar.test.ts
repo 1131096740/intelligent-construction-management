@@ -87,6 +87,22 @@ describe("JgMobileStickyActionBar and live todo badge (#675 M3)", () => {
     hiddenApp.component("t-tooltip", TTooltipStub);
     const hiddenHtml = await renderToString(hiddenApp);
     expect(hiddenHtml).not.toContain("jg-mobile-sticky-bar");
+
+    // summaryVisibility="hidden" and showSummary=false hide the redundant summary row while keeping action buttons
+    const noSummaryApp = createSSRApp(JgMobileStickyActionBar, {
+      visible: true,
+      summaryLabel: "付款审批 · ¥50,000.00",
+      summaryVisibility: "hidden",
+      primaryLabel: "通过",
+      secondaryLabel: "退回"
+    });
+    noSummaryApp.component("t-button", TButtonStub);
+    noSummaryApp.component("t-tooltip", TTooltipStub);
+    const noSummaryHtml = await renderToString(noSummaryApp);
+    expect(noSummaryHtml).toContain("jg-mobile-sticky-bar");
+    expect(noSummaryHtml).not.toContain("jg-mobile-sticky-bar__summary");
+    expect(noSummaryHtml).toContain("jg-mobile-sticky-bar__slot--secondary");
+    expect(noSummaryHtml).toContain("jg-mobile-sticky-bar__slot--primary");
   });
 
   it("enforces < 768px mobile display, non-overlapping bottom nav offset, safe-area inset, >= 44px tap targets, and print hiding", () => {
@@ -106,6 +122,9 @@ describe("JgMobileStickyActionBar and live todo badge (#675 M3)", () => {
     expect(source).toContain(".jg-mobile-sticky-bar__summary-amount");
     expect(source).toContain("flex: 0 0 auto;");
     expect(source).toContain("font-variant-numeric: tabular-nums lining-nums;");
+    expect(source).toContain("IntersectionObserver");
+    expect(source).toContain("flex: 1 1 0;");
+    expect(source).toContain("flex: 2 1 0;");
   });
 
   it("wires JgMobileStickyActionBar onto core approval and fund detail pages", () => {

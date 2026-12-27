@@ -292,6 +292,12 @@ describe("JgApprovalPeekPane", () => {
     expect(sfcSource).not.toContain("<t-drawer");
     expect(sfcSource).not.toContain("theme=\"warning\"");
     expect(sfcSource).toContain("↑↓ 切换 · O 打开原单 · Esc 收起");
+    expect(sfcSource).toMatch(
+      /\.jg-approval-peek-pane\s*\{[^}]*border:\s*var\(--jg-border-width-base\)\s+solid\s+var\(--jg-color-border-surface\);[^}]*border-radius:\s*var\(--jg-radius-panel\);[^}]*box-shadow:\s*var\(--jg-shadow-hero\);/s
+    );
+    expect(sfcSource).toMatch(
+      /\.jg-approval-peek-pane__parties\s*\{[^}]*background:\s*var\(--jg-color-bg-inset\);[^}]*border:\s*var\(--jg-border-width-base\)\s+solid\s+transparent;/s
+    );
 
     const row = makeRow({ actionGroup: "review" });
     const container = mountPeekPane({
