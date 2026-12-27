@@ -491,6 +491,7 @@ describe("Outbound loan forms, details, backfill, and write-off pages", () => {
       };
       submitError: Ref<string>;
       approvalFlowSummary: Ref<string>;
+      submittedResult: Ref<{ code: string; detailPath: string } | null>;
       submit: () => Promise<void>;
     }>(OutboundLoanFormPage as unknown as { setup: (...args: unknown[]) => unknown });
 
@@ -517,7 +518,11 @@ describe("Outbound loan forms, details, backfill, and write-off pages", () => {
         reason: "项目周转借款"
       })
     );
-    expect(runtime.replace).toHaveBeenCalledWith("/借款总台账/对外出借/ol-1");
+    expect(runtime.replace).not.toHaveBeenCalled();
+    expect(vm.submittedResult.value).toMatchObject({
+      code: "OL-20261215-001",
+      detailPath: "/借款总台账/对外出借/ol-1"
+    });
     stop();
   });
 
@@ -571,6 +576,7 @@ describe("Outbound loan forms, details, backfill, and write-off pages", () => {
       };
       allocationInputs: Record<string, string>;
       submitError: Ref<string>;
+      submittedResult: Ref<{ code: string; detailPath: string } | null>;
       submit: () => Promise<void>;
     }>(OutboundLoanBackfillFormPage as unknown as { setup: (...args: unknown[]) => unknown });
 
@@ -604,7 +610,11 @@ describe("Outbound loan forms, details, backfill, and write-off pages", () => {
         confirmationPassword: "DirectorSecret123!"
       })
     );
-    expect(runtime.replace).toHaveBeenCalledWith("/借款总台账/补录已出借/ol-bf-1");
+    expect(runtime.replace).not.toHaveBeenCalled();
+    expect(vm.submittedResult.value).toMatchObject({
+      code: "OLB-20261215-001",
+      detailPath: "/借款总台账/补录已出借/ol-bf-1"
+    });
     stop();
   });
 

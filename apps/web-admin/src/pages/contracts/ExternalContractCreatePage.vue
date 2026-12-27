@@ -33,7 +33,10 @@ import { formatUnknownApiError } from "../../api/error-message";
 import { APPROVAL_SUBMIT_SMS_DIGEST_HINT } from "../../lib/duty-sms-status";
 import { centsTextToInputYuanText, yuanTextToCentsText } from "../../lib/money";
 import { vInputMode } from "../../lib/input-mode";
+import JgActionPageShell from "../../components/JgActionPageShell.vue";
+import JgFormActionBar from "../../components/JgFormActionBar.vue";
 import JgMoneyInput from "../../components/JgMoneyInput.vue";
+import JgSubmitResult, { resolveApprovalSmsTimingHint } from "../../components/JgSubmitResult.vue";
 import { useUnsavedChangesGuard } from "../../lib/unsaved-changes-guard";
 import {
   CONTRACT_PRICING_MODE_OPTIONS,
@@ -95,7 +98,23 @@ const isSelfOperatedProject = ref(false);
 let projectScopeSeq = 0;
 const loading = ref(false);
 const saving = ref(false);
+const submittingForApproval = ref(false);
 const errorText = ref("");
+const submittedResult = ref<{
+  code: string;
+  title: string;
+  subtitle: string;
+  amountCents?: string;
+  amountText?: string;
+  businessTypeLabel: string;
+  scopeLabel: string;
+  payerName: string;
+  payeeLabel: string;
+  payeeName: string;
+  approvalRoute: string[];
+  smsTimingHint: string;
+  detailPath: string;
+} | null>(null);
 const typeSwitchDialogVisible = ref(false);
 const pendingApplicationType = ref<ExternalContractApplicationType | "">("");
 const projectSwitchDialogVisible = ref(false);
@@ -489,6 +508,60 @@ function confirmProjectSwitch() {
   projectId.value = next;
 }
 
+const missingRequiredItems = computed(() => {
+  const items: string[] = [];
+  if (!projectId.value) items.push("所属项目");
+  if (applicationType.value === "outside" && !counterpartyName.value.trim()) {
+    items.push("乙方（下游合作单位）");
+  }
+  if (applicationType.value === "upward" && !companyEntityId.value) {
+    items.push("乙方（我方参与公司）");
+  }
+  if (!contractName.value.trim()) items.push("合同名称");
+  if (amountNature.value === "fixed" && !amountYuan.value.trim()) {
+    items.push("合同金额（元）");
+  }
+  if (!summary.value.trim()) items.push("合同主要内容与权利义务摘要");
+  if (!draftFiles.value.length) items.push("待审合同文档附件");
+  return items;
+});
+
+const actionBarAmountCents = computed(() => {
+  if (amountNature.value !== "fixed" || !amountYuan.value.trim()) return undefined;
+  try {
+    return yuanTextToCentsText(amountYuan.value.trim()) || undefined;
+  } catch {
+    return undefined;
+  }
+});
+
+function handleCreateAnother() {
+  submittedResult.value = null;
+  contractName.value = "";
+  paperContractNumber.value = "";
+  counterpartyName.value = "";
+  counterpartyVersionId.value = "";
+  counterpartyContactName.value = "";
+  counterpartyContactPhone.value = "";
+  counterpartyBankName.value = "";
+  counterpartyBankAccountName.value = "";
+  counterpartyBankAccountNo.value = "";
+  companyEntityId.value = "";
+  pricingMode.value = "固定总价";
+  amountYuan.value = "";
+  taxRatePercent.value = "";
+  summary.value = "";
+  paymentTermsSummary.value = "";
+  advanceAllowed.value = false;
+  advanceLimitYuan.value = "";
+  advanceTermsSummary.value = "";
+  draftFiles.value = [];
+  pendingUploadFiles.value = [];
+  errorText.value = "";
+  initialFormSignature.value = currentFormSignature.value;
+  leaveGuard.resetSubmitted();
+}
+
 async function handleSave(andSubmit: boolean) {
   errorText.value = "";
   if (andSubmit && !draftFiles.value.length) {
@@ -496,28 +569,58 @@ async function handleSave(andSubmit: boolean) {
     return;
   }
   saving.value = true;
+  submittingForApproval.value = andSubmit;
   try {
     const payload = buildPayload();
     let appId = editId.value;
+    let applicationCode = "";
     if (appId) {
       await updateExternalContractApplication(appId, payload);
     } else {
       const created = await createExternalContractApplication(payload);
       appId = created.id;
+      applicationCode = created.applicationCode;
     }
 
     if (andSubmit) {
-      await submitExternalContractApplication(appId);
+      const submitted = await submitExternalContractApplication(appId);
+      applicationCode = submitted.applicationCode || applicationCode;
       toastSuccess(`已提交我方审批，审批人将在审批中心收到待办；${APPROVAL_SUBMIT_SMS_DIGEST_HINT}`);
-    } else {
-      toastSuccess("合同申请草稿已保存");
+      leaveGuard.markSubmitted();
+      const projectName = projects.value.find((p) => p.id === projectId.value)?.name ?? "";
+      const payeeName =
+        applicationType.value === "outside"
+          ? counterpartyName.value.trim()
+          : (companyEntities.value.find((c) => c.id === companyEntityId.value)?.name ?? "");
+      submittedResult.value = {
+        code: applicationCode,
+        title: applicationType.value === "outside" ? "表外合同申请已提交审批" : "对上合同申请已提交审批",
+        subtitle:
+          applicationType.value === "outside"
+            ? "已进入审批中心串联审批流程，终审通过后待双方签章并上传扫描件归档生效。"
+            : "已进入审批中心串联审批流程，终审通过后经综合部确认用章并归档生效。",
+        amountCents: payload.amountCents,
+        amountText: payload.amountNature === "uncapped" ? "无固定总价敞口" : undefined,
+        businessTypeLabel: applicationType.value === "outside" ? "表外合同（送审）" : "对上合同（送审）",
+        scopeLabel: projectName,
+        payerName: constructionEnterpriseName.value,
+        payeeLabel: applicationType.value === "outside" ? "乙方（下游合作单位）" : "乙方（我方参与公司）",
+        payeeName,
+        approvalRoute: ["合同送审提交", "审批中心串联审批", "终审通过后签章归档"],
+        smsTimingHint: resolveApprovalSmsTimingHint(),
+        detailPath: `/合同工作台/表外对上/${encodeURIComponent(appId)}`
+      };
+      return;
     }
+
+    toastSuccess("合同申请草稿已保存");
     leaveGuard.markSubmitted();
     await router.push(`/合同工作台/表外对上/${encodeURIComponent(appId)}`);
   } catch (err) {
     errorText.value = formatUnknownApiError(err, andSubmit ? "保存并提交审批失败" : "保存草稿失败");
   } finally {
     saving.value = false;
+    submittingForApproval.value = false;
   }
 }
 
@@ -530,25 +633,48 @@ onMounted(() => {
 </script>
 
 <template>
-  <section class="ext-create-page">
-    <t-card :bordered="true" class="ext-create-card">
-      <div class="ext-create-header">
-        <div>
-          <t-button
-            variant="text"
-            size="small"
-            @click="router.push('/合同工作台')"
-          >
-            ← 返回合同工作台
-          </t-button>
-          <h2 class="ext-create-title">
-            {{ editId ? "编辑表外 / 对上合同（送审）" : "新建表外 / 对上合同（送审）" }}
-          </h2>
-          <p class="ext-create-subtitle">
-            新建合同（送审）· 适用于尚未签章的表外合同（施工企业 ↔ 下游）或对上合同（施工企业 ↔ 我方），上传合同草稿走完审批后再盖章归档。
-          </p>
-        </div>
-      </div>
+  <JgActionPageShell
+    :title="editId ? '编辑表外 / 对上合同（送审）' : '新建表外 / 对上合同（送审）'"
+    subtitle="新建合同（送审）· 适用于尚未签章的表外合同（施工企业 ↔ 下游）或对上合同（施工企业 ↔ 我方），上传合同草稿走完审批后再盖章归档。"
+    :business-code="submittedResult ? submittedResult.code : ''"
+    :status-label="submittedResult ? '审批中' : ''"
+    :status-tone="submittedResult ? 'primary' : 'default'"
+    back-to="/合同工作台"
+    back-label="返回合同工作台"
+    :busy="saving"
+    :sticky-footer="!submittedResult"
+    wide
+  >
+    <JgSubmitResult
+      v-if="submittedResult"
+      :title="submittedResult.title"
+      :subtitle="submittedResult.subtitle"
+      :business-code="submittedResult.code"
+      :amount-cents="submittedResult.amountCents"
+      :amount-text="submittedResult.amountText"
+      amount-label="合同金额"
+      :business-type-label="submittedResult.businessTypeLabel"
+      :scope-label="submittedResult.scopeLabel"
+      payer-label="甲方（施工企业）"
+      :payer-name="submittedResult.payerName"
+      :payee-label="submittedResult.payeeLabel"
+      :payee-name="submittedResult.payeeName"
+      :approval-route="submittedResult.approvalRoute"
+      :sms-timing-hint="submittedResult.smsTimingHint"
+      primary-action-label="查看单据详情"
+      :primary-action-to="submittedResult.detailPath"
+      create-another-label="继续新建"
+      :show-create-another="!editId"
+      secondary-action-label="返回合同工作台"
+      secondary-action-to="/合同工作台"
+      @create-another="handleCreateAnother"
+    />
+
+    <div
+      v-else
+      class="ext-create-page"
+    >
+      <t-card :bordered="true" class="ext-create-card">
 
       <t-alert
         v-if="errorText"
@@ -840,28 +966,33 @@ onMounted(() => {
           </div>
         </div>
 
-        <div class="ext-actions">
-          <t-space break-line>
-            <t-button
-              variant="outline"
-              :loading="saving"
-              :disabled="loading || saving || isSelfOperatedProject"
-              @click="handleSave(false)"
-            >
-              保存草稿
-            </t-button>
-            <t-button
-              theme="primary"
-              :loading="saving"
-              :disabled="loading || saving || isSelfOperatedProject"
-              @click="handleSave(true)"
-            >
-              保存并提交审批
-            </t-button>
-          </t-space>
-        </div>
       </t-form>
     </t-card>
+    </div>
+
+    <template
+      v-if="!submittedResult"
+      #footer
+    >
+      <JgFormActionBar
+        :missing-count="missingRequiredItems.length"
+        :missing-items="missingRequiredItems"
+        :amount-cents="actionBarAmountCents"
+        :amount-text="amountNature === 'uncapped' ? '无固定总价' : undefined"
+        amount-label="合同金额"
+        cancel-label="取消"
+        draft-label="保存草稿"
+        :show-draft="true"
+        primary-label="保存并提交审批"
+        :busy="saving"
+        :draft-loading="saving && !submittingForApproval"
+        :primary-loading="saving && submittingForApproval"
+        :disabled="loading || saving || uploadingFile || isSelfOperatedProject"
+        @cancel="router.push('/合同工作台')"
+        @save-draft="handleSave(false)"
+        @submit="handleSave(true)"
+      />
+    </template>
 
     <t-dialog
       attach="body"
@@ -898,7 +1029,7 @@ onMounted(() => {
         切换所属项目将自动刷新甲方施工企业并重置原项目专属的我方参与公司选择，已上传待审合同文档将继续保留，确认切换？
       </p>
     </t-dialog>
-  </section>
+  </JgActionPageShell>
 </template>
 
 <style scoped>
@@ -906,24 +1037,6 @@ onMounted(() => {
   display: flex;
   flex-direction: column;
   gap: var(--jg-space-md);
-}
-.ext-create-header {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: var(--jg-space-md);
-  margin-bottom: var(--jg-space-md);
-}
-.ext-create-title {
-  margin: 0;
-  font-size: 20px;
-  color: var(--jg-color-text-primary);
-}
-.ext-create-subtitle {
-  margin: var(--jg-space-xs) 0 0;
-  color: var(--jg-color-text-secondary);
-  font-size: 13px;
 }
 .ext-alert {
   margin-bottom: var(--jg-space-md);
@@ -999,11 +1112,6 @@ onMounted(() => {
   flex: 1 1 160px;
   min-width: 0;
   overflow-wrap: anywhere;
-}
-.ext-actions {
-  margin-top: var(--jg-space-lg);
-  display: flex;
-  justify-content: flex-end;
 }
 @media (max-width: 767px) {
   .ext-grid-2,

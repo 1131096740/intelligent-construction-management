@@ -24,9 +24,12 @@ import { useAuthStore } from "../../auth/auth.store";
 import BusinessStatusSummary from "../../components/BusinessStatusSummary.vue";
 import DurableFilePicker from "../../components/DurableFilePicker.vue";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
+import JgFormActionBar from "../../components/JgFormActionBar.vue";
 import JgFormDraftBar from "../../components/JgFormDraftBar.vue";
 import JgMoneyInput from "../../components/JgMoneyInput.vue";
 import JgResultState from "../../components/JgResultState.vue";
+import JgStatusTag from "../../components/JgStatusTag.vue";
+import JgSubmitResult from "../../components/JgSubmitResult.vue";
 import { useServerFormDraft } from "../../composables/useServerFormDraft";
 import { toastSuccess } from "../../lib/feedback-toast";
 import { notifySaveDraftAndStartNextResult } from "../../lib/form-draft-next";
@@ -64,10 +67,23 @@ const isResubmit = computed(() => Boolean(editId.value));
 
 const loading = ref(true);
 const submitting = ref(false);
+const savingEntityDraft = ref(false);
 const uploading = ref(false);
 const loadError = ref("");
 const submitError = ref("");
 const queryPreselectWarning = ref("");
+const submittedResult = ref<{
+  code: string;
+  statusLabel: string;
+  statusTone: "success" | "primary";
+  title: string;
+  subtitle: string;
+  amountText: string;
+  counterpartyName: string;
+  approvalRoute: string[];
+  smsTimingHint: string;
+  detailPath: string;
+} | null>(null);
 
 const editRevision = ref(1);
 const editCode = ref("");
@@ -281,12 +297,60 @@ const postOffsetPreview = computed(() =>
 );
 
 const canSubmitForm = computed(() => {
-  if (uploading.value || submitting.value) return false;
+  if (uploading.value || submitting.value || savingEntityDraft.value) return false;
   if (!selectedCandidate.value) return false;
   if (isFutureOffsetDate.value) return false;
   if (postOffsetPreview.value?.exceedsMaxOffset) return false;
   return true;
 });
+
+const showFooterActionBar = computed(
+  () =>
+    !submittedResult.value &&
+    !loading.value &&
+    !loadError.value &&
+    (isResubmit.value ||
+      eligibleCandidates.value.length > 0 ||
+      Boolean(formDraft.draftId.value) ||
+      hasRouteDraftId.value)
+);
+
+const missingRequiredItems = computed(() => {
+  const items: string[] = [];
+  if (!form.counterpartyKey.trim() || !selectedCandidate.value) items.push("可互抵往来对象");
+  if (!form.offsetOn.trim()) items.push("互抵日期");
+  if (!normalizedPositiveAmount.value) items.push("本次互抵金额");
+  if (!form.basisText.trim()) items.push("双方互抵依据");
+  if (canDirectConfirm.value && !form.confirmationPassword.trim()) {
+    items.push("本人登录密码二次确认");
+  }
+  return items;
+});
+
+const actionBarAmountText = computed(() =>
+  form.amountYuan.trim() ? formatLoanLedgerYuan(form.amountYuan.trim()) : undefined
+);
+
+const primaryActionLabel = computed(() =>
+  isResubmit.value
+    ? "保存并重新提交财务主管复核"
+    : canDirectConfirm.value
+      ? "确认互抵并立即生效"
+      : "提交财务主管复核"
+);
+
+function handleActionBarSaveDraft() {
+  if (isEntityDraft.value) {
+    void saveEntityDraft();
+    return;
+  }
+  void handleManualSaveDraft();
+}
+
+async function handleCreateAnother() {
+  submittedResult.value = null;
+  await resetFormForNextEntry();
+}
 
 function handleBack() {
   if (isResubmit.value && editId.value) {
@@ -421,7 +485,7 @@ async function saveEntityDraft() {
   if (!isEntityDraft.value || !editId.value) return;
   const validated = validateBilateralFields();
   if (!validated) return;
-  submitting.value = true;
+  savingEntityDraft.value = true;
   try {
     const keepExistingEvidenceFile =
       Boolean(initialEvidenceFileId.value) &&
@@ -444,7 +508,7 @@ async function saveEntityDraft() {
   } catch (failure) {
     submitError.value = formatUnknownApiError(failure, "双向互抵草稿保存失败，请核对后重试");
   } finally {
-    submitting.value = false;
+    savingEntityDraft.value = false;
   }
 }
 
@@ -495,7 +559,18 @@ async function submit() {
       });
       unsavedGuard.markSubmitted();
       toastSuccess(`双向互抵单 ${updated.code} 已修改并重新提交财务主管复核`);
-      await router.replace(`/借款总台账/双向互抵/${encodeURIComponent(updated.id)}`);
+      submittedResult.value = {
+        code: updated.code,
+        statusLabel: "待财务复核",
+        statusTone: "primary",
+        title: "双方欠款互抵已重新提交复核",
+        subtitle: "已提交财务主管复核，审核确认后将按借出先后顺序对抵双边台账（不动资金账户余额）。",
+        amountText: formatLoanLedgerYuan(normalizedAmount),
+        counterpartyName: selectedCandidate.value?.counterpartyName ?? editCounterpartyName.value,
+        approvalRoute: ["修改重提", "财务主管复核确认"],
+        smsTimingHint: "本单据已进入待财务主管复核队列，财务主管可在借款总台账办理复核；可点击下方「查看单据详情」查阅。",
+        detailPath: `/借款总台账/双向互抵/${encodeURIComponent(updated.id)}`
+      };
       return;
     }
 
@@ -518,12 +593,28 @@ async function submit() {
 
     await formDraft.consumeDraft();
     unsavedGuard.markSubmitted();
+    const confirmed = created.status === "confirmed";
     toastSuccess(
-      created.status === "confirmed"
+      confirmed
         ? `双向互抵单 ${created.code} 已一步生效，借出与借入双边台账已同步冲抵`
         : `双向互抵单 ${created.code} 已提交财务主管复核`
     );
-    await router.replace(`/借款总台账/双向互抵/${encodeURIComponent(created.id)}`);
+    submittedResult.value = {
+      code: created.code,
+      statusLabel: confirmed ? "已生效" : "待财务复核",
+      statusTone: confirmed ? "success" : "primary",
+      title: confirmed ? "双方欠款互抵已立即生效" : "双方欠款互抵已提交复核",
+      subtitle: confirmed
+        ? "借出与借入双边台账已同步冲抵，不动任何资金账户余额；如需核对凭证或冲销请前往详情页。"
+        : "已提交财务主管复核，复核确认前不会扣减双边待还本金；您可在详情页跟进进度。",
+      amountText: formatLoanLedgerYuan(normalizedAmount),
+      counterpartyName: selectedCandidate.value?.counterpartyName ?? "",
+      approvalRoute: confirmed ? [] : ["制单提交", "财务主管复核确认"],
+      smsTimingHint: confirmed
+        ? "本单据已直接生效入账，无需等待审批短信通知；可点击下方「查看单据详情」查阅归档确认单。"
+        : "本单据已进入待财务主管复核队列，财务主管可在借款总台账办理复核；可点击下方「查看单据详情」跟进进度。",
+      detailPath: `/借款总台账/双向互抵/${encodeURIComponent(created.id)}`
+    };
   } catch (failure) {
     submitError.value = formatUnknownApiError(failure, "双向显式互抵提交失败，请核对后重试");
   } finally {
@@ -636,11 +727,55 @@ onMounted(initPage);
   <JgActionPageShell
     :title="isEntityDraft ? '编辑双方欠款互抵草稿' : isResubmit ? '修改并重新提交双方欠款互抵' : '发起双方欠款互抵'"
     subtitle="同一往来对象既有对外出借又有外部垫资借入时默认分开记账；经双方确认后可不动任何资金账户余额，按借出先后顺序自动对抵。"
-    :business-code="editCode"
+    :business-code="submittedResult ? submittedResult.code : editCode"
+    :status-label="submittedResult ? submittedResult.statusLabel : ''"
+    :status-tone="submittedResult ? submittedResult.statusTone : 'default'"
     back-label="返回借款总台账"
-    :busy="submitting"
+    :busy="submitting || savingEntityDraft"
+    :sticky-footer="showFooterActionBar"
     @back="handleBack"
   >
+    <template
+      v-if="isEntityDraft && !submittedResult"
+      #header-actions
+    >
+      <t-popconfirm
+        theme="danger"
+        content="确认放弃后，本单据状态将变更为「已放弃」，不可再编辑或提交，操作记录将留痕备查。"
+        @confirm="abandonEntityDraft"
+      >
+        <t-button
+          variant="outline"
+          theme="danger"
+          :disabled="submitting || savingEntityDraft || uploading"
+        >
+          放弃草稿
+        </t-button>
+      </t-popconfirm>
+    </template>
+
+    <JgSubmitResult
+      v-if="submittedResult"
+      :title="submittedResult.title"
+      :subtitle="submittedResult.subtitle"
+      :business-code="submittedResult.code"
+      :amount-text="submittedResult.amountText"
+      amount-label="本次互抵金额"
+      business-type-label="双方欠款互抵"
+      payer-label="往来对象"
+      :payer-name="submittedResult.counterpartyName"
+      :approval-route="submittedResult.approvalRoute"
+      :sms-timing-hint="submittedResult.smsTimingHint"
+      primary-action-label="查看单据详情"
+      :primary-action-to="submittedResult.detailPath"
+      create-another-label="继续发起互抵"
+      :show-create-another="!isResubmit"
+      secondary-action-label="返回借款总台账"
+      secondary-action-to="/借款总台账"
+      @create-another="handleCreateAnother"
+    />
+
+    <template v-else>
     <t-alert
       v-if="loadError"
       theme="error"
@@ -691,7 +826,19 @@ onMounted(initPage);
         v-if="!isResubmit"
         :draft="formDraft"
         :disabled="submitting || uploading"
-      />
+      >
+        <template #actions>
+          <t-button
+            size="small"
+            variant="outline"
+            :loading="formDraft.status.value === 'saving'"
+            :disabled="submitting || uploading || formDraft.status.value === 'conflict'"
+            @click="handleSaveDraftAndStartNext"
+          >
+            存稿并录下一笔
+          </t-button>
+        </template>
+      </JgFormDraftBar>
       <t-alert
         v-if="draftRecheckWarnings.length"
         theme="warning"
@@ -725,13 +872,11 @@ onMounted(initPage);
         >
           <div class="bilateral-form__preview-head">
             <strong>双边可互抵额度实时核对：{{ selectedCandidate.counterpartyName }}</strong>
-            <t-tag
-              theme="default"
-              variant="light"
-              size="small"
-            >
-              {{ bilateralDirectionLabel(selectedCandidate.referenceNetDirection) }} · {{ formatLoanLedgerYuan(selectedCandidate.referenceNetDiffYuan) }}
-            </t-tag>
+            <JgStatusTag
+              :label="`${bilateralDirectionLabel(selectedCandidate.referenceNetDirection)} · ${formatLoanLedgerYuan(selectedCandidate.referenceNetDiffYuan)}`"
+              tone="default"
+              :dot="false"
+            />
           </div>
 
           <BusinessStatusSummary
@@ -929,75 +1074,32 @@ onMounted(initPage);
           theme="error"
           :message="submitError"
         />
-
-        <div class="bilateral-form__actions">
-          <t-button
-            variant="outline"
-            :disabled="submitting"
-            @click="handleBack"
-          >
-            取消返回
-          </t-button>
-          <t-button
-            v-if="isEntityDraft"
-            variant="outline"
-            theme="primary"
-            :loading="submitting"
-            :disabled="!canSubmitForm"
-            @click="saveEntityDraft"
-          >
-            保存草稿
-          </t-button>
-          <t-popconfirm
-            v-if="isEntityDraft"
-            theme="danger"
-            content="确认放弃后，本单据状态将变更为「已放弃」，不可再编辑或提交，操作记录将留痕备查。"
-            @confirm="abandonEntityDraft"
-          >
-            <t-button
-              variant="outline"
-              theme="danger"
-              :disabled="submitting || uploading"
-            >
-              放弃草稿
-            </t-button>
-          </t-popconfirm>
-          <t-button
-            v-if="!isResubmit"
-            variant="outline"
-            theme="primary"
-            :loading="formDraft.status.value === 'saving'"
-            :disabled="submitting || uploading || formDraft.status.value === 'conflict'"
-            @click="handleManualSaveDraft"
-          >
-            保存草稿
-          </t-button>
-          <t-button
-            v-if="!isResubmit"
-            variant="outline"
-            :loading="formDraft.status.value === 'saving'"
-            :disabled="submitting || uploading || formDraft.status.value === 'conflict'"
-            @click="handleSaveDraftAndStartNext"
-          >
-            存稿并录下一笔
-          </t-button>
-          <t-button
-            theme="primary"
-            :loading="submitting"
-            :disabled="!canSubmitForm"
-            @click="submit"
-          >
-            {{
-              isResubmit
-                ? '保存并重新提交财务主管复核'
-                : canDirectConfirm
-                  ? '确认互抵并立即生效'
-                  : '提交财务主管复核'
-            }}
-          </t-button>
-        </div>
       </t-card>
     </div>
+    </template>
+
+    <template
+      v-if="showFooterActionBar"
+      #footer
+    >
+      <JgFormActionBar
+        :missing-count="missingRequiredItems.length"
+        :missing-items="missingRequiredItems"
+        :amount-text="actionBarAmountText"
+        amount-label="本次互抵金额"
+        cancel-label="取消返回"
+        draft-label="保存草稿"
+        :show-draft="!isResubmit || isEntityDraft"
+        :primary-label="primaryActionLabel"
+        :busy="submitting || savingEntityDraft"
+        :draft-loading="isEntityDraft ? savingEntityDraft : formDraft.status.value === 'saving'"
+        :primary-loading="submitting"
+        :disabled="!canSubmitForm || (!isResubmit && formDraft.status.value === 'conflict')"
+        @cancel="handleBack"
+        @save-draft="handleActionBarSaveDraft"
+        @submit="submit"
+      />
+    </template>
   </JgActionPageShell>
 </template>
 
@@ -1092,13 +1194,5 @@ onMounted(initPage);
   font-size: var(--jg-font-size-body);
   color: var(--jg-color-text-primary);
   overflow-wrap: anywhere;
-}
-
-.bilateral-form__actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: var(--jg-space-md);
-  margin-top: var(--jg-space-md);
 }
 </style>
