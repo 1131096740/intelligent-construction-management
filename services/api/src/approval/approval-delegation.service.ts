@@ -605,6 +605,9 @@ export class ApprovalDelegationService {
     }
 
     const normalizedReason = typeof reason === "string" ? reason.trim() : "";
+    if (normalizedReason.length > 500) {
+      throw new BadRequestException("撤销原因最多填写 500 个字");
+    }
     const delegation = await this.prisma.approvalDelegation.findUnique({ where: { id } });
 
     if (!delegation) {

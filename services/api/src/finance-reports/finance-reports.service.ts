@@ -604,6 +604,7 @@ interface MutableCounterpartyBucket {
   payableCents: bigint;
   paidCashCents: bigint;
   paidLoanOffsetCents: bigint;
+  onBookPaidCents: bigint;
   tempAdvanceOpenCents: bigint;
   procurementUnpaidCents: bigint;
   legacyDebtOffsetCents: bigint;
@@ -726,7 +727,7 @@ export class FinanceReportsService {
       const paidTotalCents = bucket.paidCashCents + bucket.paidLoanOffsetCents;
       const unpaidPayableCents = bucket.payableCents - paidTotalCents;
       const retentionWithheldCents = bucket.settledCents - bucket.payableCents;
-      const uninvoicedCents = maxZero(paidTotalCents - bucket.invoicedCents);
+      const uninvoicedCents = maxZero(bucket.onBookPaidCents - bucket.invoicedCents);
 
       const hasAnyBalance =
         unpaidPayableCents !== 0n ||
@@ -1076,6 +1077,7 @@ export class FinanceReportsService {
             payableCents: 0n,
             paidCashCents: 0n,
             paidLoanOffsetCents: 0n,
+            onBookPaidCents: 0n,
             tempAdvanceOpenCents: 0n,
             procurementUnpaidCents: 0n,
             legacyDebtOffsetCents: 0n,
@@ -1598,13 +1600,18 @@ export class FinanceReportsService {
           paidCashCents += proxy.amountCents;
         }
 
-        const contractInvoicedCents =
-          invoiceSummariesByContractId.get(contract.id)?.totalInvoicedCents ?? 0n;
+        const isOffBookAffiliateContract =
+          effectiveVersion.signingSubjectType === "affiliate" || relationship === "outside";
+        const contractInvoicedCents = isOffBookAffiliateContract
+          ? 0n
+          : (invoiceSummariesByContractId.get(contract.id)?.totalInvoicedCents ?? 0n);
 
         const paidTotalCents = paidCashCents + paidLoanOffsetCents;
         const unpaidPayableCents = payableCents - paidTotalCents;
         const retentionWithheldCents = settledCents - payableCents;
-        const contractUninvoicedCents = maxZero(paidTotalCents - contractInvoicedCents);
+        const contractUninvoicedCents = isOffBookAffiliateContract
+          ? 0n
+          : maxZero(paidTotalCents - contractInvoicedCents);
         const contractLegacyOffsetCents = legacyOffsetCentsByContractId.get(contract.id) ?? 0n;
 
         bucket.contractAmountCents += contractAmountCents;
@@ -1612,6 +1619,9 @@ export class FinanceReportsService {
         bucket.payableCents += payableCents;
         bucket.paidCashCents += paidCashCents;
         bucket.paidLoanOffsetCents += paidLoanOffsetCents;
+        if (!isOffBookAffiliateContract) {
+          bucket.onBookPaidCents += paidTotalCents;
+        }
         bucket.invoicedCents += contractInvoicedCents;
 
         const companyName =
@@ -1831,7 +1841,6 @@ export class FinanceReportsService {
 
           const unpaidPayableCents = payableCents - paidCashCents;
           const retentionWithheldCents = settledCents - payableCents;
-          const contractUninvoicedCents = maxZero(paidCashCents);
           const contractProjectName = projectNameById.get(original.projectId) ?? "未命名项目";
           const contractCode =
             original.externalContractReference?.trim() || original.ledgerId.slice(0, 8);
@@ -1856,7 +1865,7 @@ export class FinanceReportsService {
             unpaidPayableYuan: centsToYuan(unpaidPayableCents),
             legacyDebtOffsetYuan: centsToYuan(contractLegacyOffsetCents),
             invoicedYuan: "0.00",
-            uninvoicedYuan: centsToYuan(contractUninvoicedCents)
+            uninvoicedYuan: "0.00"
           });
         }
       }

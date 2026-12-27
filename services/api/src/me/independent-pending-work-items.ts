@@ -668,7 +668,9 @@ export async function independentPendingWorkItems(
         if (mode === "pending" && requiresDirector && !financeDirectorProjectSet.has(row.projectId)) {
           continue;
         }
-        const isRemittance = row.factType === "affiliate_remittance_to_company";
+        const isAffiliateOutflow =
+          row.factType === "affiliate_remittance_to_company" ||
+          row.factType === "affiliate_deduction";
         pushItem(
           {
             id: `${mode === "started" ? "started:" : ""}${isCorrection ? "project-construction-payment-correction:upstream:" : "project-upstream-fund-fact:"}${row.id}`,
@@ -683,10 +685,10 @@ export async function independentPendingWorkItems(
             title: isCorrection
               ? `施工企业资金更正确认：${row.counterpartyName}`
               : `上游资金信息确认：${row.counterpartyName}`,
-            payerName: isRemittance
+            payerName: isAffiliateOutflow
               ? (row.affiliateNameSnapshot?.trim() || null)
               : (row.counterpartyName?.trim() || null),
-            payeeName: isRemittance
+            payeeName: isAffiliateOutflow
               ? (row.counterpartyName?.trim() || null)
               : (row.affiliateNameSnapshot?.trim() || null),
             projectId: row.projectId,

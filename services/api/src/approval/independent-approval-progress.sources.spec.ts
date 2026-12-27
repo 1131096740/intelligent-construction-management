@@ -885,4 +885,94 @@ describe("V2 contract seal/archive, takeover pending_finance, construction payme
     });
     expect(activatedHistBatch?.status).toBe("approved");
   });
+
+  it("R1 Audit Item 11: resolves affiliateNameSnapshot as payerName across all 6 contract follow-up approval sources and fixes affiliate_deduction payer/payee direction", async () => {
+    const affContract = row({
+      id: "c-aff",
+      projectId: "p-1",
+      code: "HT-AFF-01",
+      name: "表外劳务分包合同",
+      companyEntityName: "我方公司（不应误显）",
+      counterparty: "劳务分包商乙",
+      ownerUserId: "u-staff"
+    });
+    const affVersion = row({
+      id: "cv-aff-1",
+      contractId: "c-aff",
+      versionNo: 1,
+      status: "effective",
+      signingSubjectType: "affiliate",
+      affiliateNameSnapshot: "中建表外施工企业",
+      companyEntityNameSnapshot: "我方公司（不应误显）"
+    });
+
+    // 1. settlement_archive
+    const settlementArchiveRes = await load("settlement_archive", {
+      settlement: [row({ contractId: "c-aff", contractVersionId: "cv-aff-1", status: "pending_archive_confirm", code: "JS-AFF-1", periodLabel: "第1期", preparedByUserId: "u-staff" })],
+      contract: [affContract],
+      contractVersion: [affVersion],
+      settlementArchiveFile: [row({ settlementId: "item", status: "pending_confirm", uploadedByUserId: "u-staff" })]
+    });
+    expect(settlementArchiveRes?.payerName).toBe("中建表外施工企业");
+    expect(settlementArchiveRes?.payeeName).toBe("劳务分包商乙");
+
+    // 2. tax_fact_review
+    const taxRes = await load("tax_fact_review", {
+      contractTaxFactRevision: [row({ contractId: "c-aff", contractVersionId: "cv-aff-1", status: "pending_finance_review", submittedAt: at, submittedByUserId: "u-staff" })],
+      contract: [affContract],
+      contractVersion: [affVersion]
+    });
+    expect(taxRes?.payerName).toBe("中建表外施工企业");
+
+    // 3. takeover_correction
+    const takeoverCorrRes = await load("takeover_correction", {
+      contractTakeoverCorrection: [row({ takeoverId: "tk-aff", status: "submitted", submittedAt: at, submittedByUserId: "u-staff", correctionScope: "historical_settlement" })],
+      contractTakeover: [row({ id: "tk-aff", contractId: "c-aff", contractVersionId: "cv-aff-1", takeoverStatus: "confirmed" })],
+      contract: [affContract],
+      contractVersion: [affVersion]
+    });
+    expect(takeoverCorrRes?.payerName).toBe("中建表外施工企业");
+
+    // 4. takeover_review
+    const takeoverRevRes = await load("takeover_review", {
+      contractTakeover: [row({ contractId: "c-aff", contractVersionId: "cv-aff-1", takeoverStatus: "pending_review", submittedAt: at, submittedByUserId: "u-staff" })],
+      contract: [affContract],
+      contractVersion: [affVersion]
+    });
+    expect(takeoverRevRes?.payerName).toBe("中建表外施工企业");
+
+    // 5. takeover_contract_confirmation / takeover_finance_confirmation
+    const takeoverContractSide = await load("takeover_contract_confirmation", {
+      contractTakeover: [row({ contractId: "c-aff", contractVersionId: "cv-aff-1", activatedAt: null, createdByUserId: "u-staff" })],
+      contractTakeoverContractFacts: [row({ takeoverId: "item", revision: 1, financeBasisRevision: 1, confirmedRevision: null, updatedByUserId: "u-staff" })],
+      contractTakeoverFinanceFacts: [row({ takeoverId: "item", revision: 1, basedOnFinanceBasisRevision: 1, confirmedRevision: null, updatedByUserId: "u-staff" })],
+      contract: [affContract],
+      contractVersion: [affVersion]
+    });
+    expect(takeoverContractSide?.payerName).toBe("中建表外施工企业");
+
+    // 6. contract_signed_change (looks up effective version by contractId when contractVersionId is absent)
+    const signedChangeRes = await load("contract_signed_change", {
+      contractSignedChange: [row({ contractId: "c-aff", status: "pending_review", submittedByUserId: "u-staff", amountDeltaYuan: "1000.00" })],
+      contract: [affContract],
+      contractVersion: [affVersion]
+    });
+    expect(signedChangeRes?.payerName).toBe("中建表外施工企业");
+
+    // 7. upstream_fund affiliate_deduction: payer is construction enterprise, payee is deduction counterparty
+    const deductionRes = await load("upstream_fund", {
+      projectUpstreamFundFact: [
+        row({
+          factType: "affiliate_deduction",
+          status: "pending_confirm",
+          affiliateNameSnapshot: "中建表外施工企业",
+          counterpartyName: "税务代扣收款方",
+          recordedByUserId: "u-staff",
+          basisType: "written"
+        })
+      ]
+    });
+    expect(deductionRes?.payerName).toBe("中建表外施工企业");
+    expect(deductionRes?.payeeName).toBe("税务代扣收款方");
+  });
 });

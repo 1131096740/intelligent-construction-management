@@ -40,6 +40,7 @@ describe("SettlementReadService", () => {
           settlementNo: "JS-2026-031",
           contractNo: "HT-2026-009",
           contractName: "总部综合楼施工合同",
+          signingParty: "四川建工智管建筑工程有限公司",
           counterparty: "承建单位甲",
           initiatorName: "合同员甲",
           project: "总部综合楼",
@@ -1818,6 +1819,7 @@ describe("SettlementReadService", () => {
           settlementNo: "JS-1",
           contractNo: "HT-1",
           contractName: "测试合同",
+          signingParty: "四川建工智管建筑工程有限公司",
           counterparty: "测试供应商",
           initiatorName: "张总工",
           project: "项目一",
@@ -2155,6 +2157,123 @@ describe("SettlementReadService", () => {
       archiveProgressVisible: true,
       draftExcelAvailable: false,
       signatureGenerationState: "waiting"
+    });
+  });
+
+  it("R1 Audit Item 13: exposes signingParty and counterparty on listRecent & workbenchLedger and supports keyword matching on signingParty", async () => {
+    const now = new Date("2026-12-20T00:00:00.000Z");
+    const prisma = {
+      settlement: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "set-aff-1",
+            code: "JS-AFF-001",
+            contractId: "c-aff-1",
+            contractVersionId: "cv-aff-1",
+            projectId: "p-1",
+            periodLabel: "2026年12月",
+            status: "effective",
+            amountCents: 100_000n,
+            payableAmountCents: 100_000n,
+            paymentTermsVersionId: "ptv-1",
+            preparedByUserId: "u-1",
+            createdAt: now,
+            updatedAt: now
+          },
+          {
+            id: "set-our-1",
+            code: "JS-OUR-001",
+            contractId: "c-our-1",
+            contractVersionId: "cv-our-1",
+            projectId: "p-1",
+            periodLabel: "2026年12月",
+            status: "effective",
+            amountCents: 200_000n,
+            payableAmountCents: 200_000n,
+            paymentTermsVersionId: "ptv-2",
+            preparedByUserId: "u-1",
+            createdAt: now,
+            updatedAt: now
+          }
+        ])
+      },
+      settlementDraft: { findMany: jest.fn().mockResolvedValue([]) },
+      contract: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "c-aff-1",
+            code: "HT-AFF-01",
+            temporaryCode: null,
+            name: "表外劳务合同",
+            companyEntityName: "我方公司",
+            counterparty: "宏达劳务队"
+          },
+          {
+            id: "c-our-1",
+            code: "HT-OUR-01",
+            temporaryCode: null,
+            name: "表内材料合同",
+            companyEntityName: "建工智管主体公司",
+            counterparty: "海螺水泥"
+          }
+        ])
+      },
+      contractVersion: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "cv-aff-1",
+            signingSubjectType: "affiliate",
+            affiliateNameSnapshot: "云南建投施工企业",
+            companyEntityNameSnapshot: "我方公司"
+          },
+          {
+            id: "cv-our-1",
+            signingSubjectType: "our_company",
+            affiliateNameSnapshot: null,
+            companyEntityNameSnapshot: "建工智管主体公司"
+          }
+        ])
+      },
+      paymentTermsVersion: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "ptv-1", versionNo: 1 },
+          { id: "ptv-2", versionNo: 1 }
+        ])
+      },
+      project: {
+        findMany: jest.fn().mockResolvedValue([{ id: "p-1", name: "示范项目" }])
+      },
+      user: {
+        findMany: jest.fn().mockResolvedValue([{ id: "u-1", name: "合同员甲" }])
+      },
+      paymentRequest: { findMany: jest.fn().mockResolvedValue([]) }
+    };
+
+    const service = new SettlementReadService(prisma as never);
+    const recent = await service.listRecent(20, ["p-1"]);
+    expect(recent.rows).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          settlementNo: "JS-AFF-001",
+          signingParty: "云南建投施工企业",
+          counterparty: "宏达劳务队"
+        }),
+        expect.objectContaining({
+          settlementNo: "JS-OUR-001",
+          signingParty: "建工智管主体公司",
+          counterparty: "海螺水泥"
+        })
+      ])
+    );
+
+    const workbench = await service.workbenchLedger("all", 1, 20, ["p-1"], "u-1", {
+      keyword: "云南建投"
+    });
+    expect(workbench.rows).toHaveLength(1);
+    expect(workbench.rows[0]).toMatchObject({
+      settlementNo: "JS-AFF-001",
+      signingParty: "云南建投施工企业",
+      counterparty: "宏达劳务队"
     });
   });
 });

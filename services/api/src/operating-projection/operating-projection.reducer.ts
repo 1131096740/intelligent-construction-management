@@ -1058,6 +1058,24 @@ function jsonYuanAsCents(value: unknown): bigint | null {
   }
 }
 
+function isExcludedFromConstructionEnterprisePaid(
+  fact: Pick<ProjectionFactInput, "sourceType" | "factKind" | "sourceSnapshot"> | undefined
+): boolean {
+  if (!fact) return false;
+  if (fact.factKind === "construction_enterprise_deduction") return true;
+  if (fact.factKind === "owner_payment") {
+    const source = jsonRecord(fact.sourceSnapshot);
+    if (
+      fact.sourceType === "operating_takeover" &&
+      jsonText(source.sceneKey) === "construction_enterprise_company_payment"
+    ) {
+      return false;
+    }
+    return true;
+  }
+  return false;
+}
+
 function signedOpeningFactAmount(
   fact: Pick<ProjectionFactInput, "amountCents" | "entryKind" | "direction">
 ): bigint {
@@ -1151,7 +1169,7 @@ function classifyFactOpeningAdjustments(params: {
       jsonText(source.contractRelationship) === "upward";
     if (!isUpward) {
       if (fact.factKind === "downstream_payment") {
-        if (jsonText(source.simpleOpeningPaidMode) === "settlement_payable_offset") {
+        if (simpleMode === "settlement_payable_offset") {
           openingPaid = signedOpeningFactAmount(fact);
         } else if (params.payableImpactCount > 0) {
           openingPaid = -params.payableSignedCents;
@@ -1254,6 +1272,16 @@ function classifyFactOpeningAdjustments(params: {
       params.payableImpactCount > 0
         ? -params.payableSignedCents
         : signedOpeningFactAmount(fact);
+  }
+  // ⑧ 待补合同暂付款执行（已含期初，无现金分录；仅产生 receivable_increase）
+  else if (
+    fact.sourceType === "temporary_contract_advance_event" &&
+    jsonText(source.eventKind) === "execution" &&
+    (jsonText(source.openingTreatment) === "included_in_opening" ||
+      jsonText(jsonRecord(source.registeredFunding).openingTreatment) === "included_in_opening") &&
+    params.matchingImpactCount > 0
+  ) {
+    openingPaid = signedOpeningFactAmount(fact);
   }
 
   return {
@@ -2455,7 +2483,7 @@ export class OperatingProjectionStreamAccumulator {
           cashDelta.inflowCents + publicCashDelta.inflowCents;
         this.confirmedProjectOutflowsCents +=
           cashDelta.outflowCents + publicCashDelta.outflowCents;
-        if (fact.factKind !== "construction_enterprise_deduction" && fact.factKind !== "owner_payment") {
+        if (!isExcludedFromConstructionEnterprisePaid(fact)) {
           this.constructionEnterprisePaidCents += nonNegative(-state.constructionEnterpriseFundsNetCents);
         }
         if (tracksProjectExternalPaid(fact)) {
@@ -3854,8 +3882,8 @@ function reduceLegacyOperatingProjection(
   const constructionEnterprisePaid = input.aggregateSeed?.constructionEnterprisePaidCents ??
     Array.from(constructionEnterpriseFundsNetByFact.entries())
       .reduce((sum, [factId, value]) => {
-        const kind = input.facts.find((row) => row.id === factId)?.factKind;
-        return kind === "construction_enterprise_deduction" || kind === "owner_payment"
+        const matchedFact = input.facts.find((row) => row.id === factId);
+        return isExcludedFromConstructionEnterprisePaid(matchedFact)
           ? sum
           : sum + nonNegative(-value);
       }, 0n);

@@ -49,6 +49,7 @@ export class ApprovalDelegationController {
     @Body() body?: RevokeApprovalDelegationDto,
     @Query("reason") queryReason?: string
   ) {
-    return this.delegations.revoke(delegationId, user.id, body?.reason ?? queryReason);
+    const reason = body?.reason?.trim() || queryReason?.trim() || "";
+    return this.delegations.revoke(delegationId, user.id, reason || undefined);
   }
 }
