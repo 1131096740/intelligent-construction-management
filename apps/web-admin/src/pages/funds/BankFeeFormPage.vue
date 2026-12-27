@@ -29,8 +29,11 @@ import { broadcastWorkItemsMutated } from "../../app/work-item-sync";
 import { useAuthStore } from "../../auth/auth.store";
 import DurableFilePicker from "../../components/DurableFilePicker.vue";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
+import JgFormActionBar from "../../components/JgFormActionBar.vue";
 import JgFormDraftBar from "../../components/JgFormDraftBar.vue";
 import JgMoneyInput from "../../components/JgMoneyInput.vue";
+import JgStatusTag from "../../components/JgStatusTag.vue";
+import JgSubmitResult from "../../components/JgSubmitResult.vue";
 import { useServerFormDraft } from "../../composables/useServerFormDraft";
 import { toastSuccess } from "../../lib/feedback-toast";
 import { notifySaveDraftAndStartNextResult } from "../../lib/form-draft-next";
@@ -88,6 +91,19 @@ const manualAdjustOpen = ref(false);
 const manualAllocationInputs = reactive<Record<string, string>>({});
 const draftRecheckWarnings = ref<string[]>([]);
 const applyingDraftState = ref(false);
+const submittedResult = ref<{
+  code: string;
+  statusLabel: string;
+  statusTone: "success" | "primary";
+  title: string;
+  subtitle: string;
+  amountText: string;
+  scopeLabel: string;
+  categoryLabel: string;
+  approvalRoute: string[];
+  smsTimingHint: string;
+  detailPath: string;
+} | null>(null);
 
 const form = reactive({
   scopeKey: "",
@@ -194,6 +210,46 @@ const categoryOptions = computed(() =>
         label: BANK_FEE_CATEGORY_LABELS[value]
       }))
 );
+
+const missingRequiredItems = computed(() => {
+  const items: string[] = [];
+  if (!form.scopeKey) items.push("我方公司对公资金账户");
+  if (!form.occurredOn) items.push("实际扣费日期");
+  if (!form.feeCategory) items.push("费用类别");
+  if (!form.amountYuan.trim()) items.push("银行扣费金额");
+  if (!form.evidenceReference.trim()) items.push("银行扣费摘要 / 核对说明");
+  if (openingPolicy.requiresPasswordForCreate.value && !form.confirmationPassword.trim()) {
+    items.push("本人当前密码二次确认");
+  }
+  return items;
+});
+
+const actionBarAmountText = computed(() =>
+  form.amountYuan.trim() ? formatLedgerMoney(form.amountYuan.trim()) : undefined
+);
+
+const primaryActionLabel = computed(() =>
+  isEntityDraft.value
+    ? "重新提交复核"
+    : isResubmit.value
+      ? "保存修改并重提复核"
+      : openingPolicy.willDirectConfirm.value
+        ? "确认并登记银行扣费"
+        : "提交财务主管复核"
+);
+
+function handleActionBarSaveDraft() {
+  if (isEntityDraft.value) {
+    void saveEntityDraft();
+    return;
+  }
+  void handleManualSaveDraft();
+}
+
+async function handleCreateAnother() {
+  submittedResult.value = null;
+  await resetFormForNextEntry();
+}
 
 const costAttributionLabel = computed(
   () => options.value?.costAttributionLabel || BANK_FEE_COST_ATTRIBUTION_LABEL
@@ -717,7 +773,21 @@ async function submit() {
       unsavedGuard.markSubmitted();
       broadcastWorkItemsMutated(auth.user?.id, `/bank-fees/${updated.id}/resubmit`);
       toastSuccess("已修改并重新提交财务主管复核");
-      await router.replace(`/资金账户/银行扣费/${encodeURIComponent(updated.id)}`);
+      const categoryLabel =
+        categoryOptions.value.find((item) => item.value === form.feeCategory)?.label ?? "银行扣费";
+      submittedResult.value = {
+        code: updated.code,
+        statusLabel: "待财务复核",
+        statusTone: "primary",
+        title: "银行扣费已重新提交复核",
+        subtitle: "已提交财务主管复核，审核确认后将按核对口径生效入账；您可在详情页跟进复核进度。",
+        amountText: formatLedgerMoney(normalizedYuan),
+        scopeLabel: selectedAccountMeta.value?.companyName ?? "",
+        categoryLabel,
+        approvalRoute: ["修改重提", "财务主管复核确认"],
+        smsTimingHint: "本单据已进入待财务主管复核队列，财务主管可在资金账户台账办理复核；可点击下方「查看单据详情」查阅。",
+        detailPath: `/资金账户/银行扣费/${encodeURIComponent(updated.id)}`
+      };
       return;
     }
 
@@ -750,14 +820,37 @@ async function submit() {
     form.confirmationPassword = "";
     await formDraft.consumeDraft();
     unsavedGuard.markSubmitted();
+    const isPending = created.status === "pending_review";
+    const categoryLabel =
+      categoryOptions.value.find((item) => item.value === form.feeCategory)?.label ?? "银行扣费";
     toastSuccess(
-      created.status === "pending_review"
+      isPending
         ? "历史银行扣费已提交财务主管复核（不动余额）"
         : created.openingTreatment === "included_in_opening"
           ? "历史银行扣费已确认生效（不动余额）"
           : "银行扣费已生效，对公户余额与资金明细账已同步更新"
     );
-    await router.replace(`/资金账户/银行扣费/${encodeURIComponent(created.id)}`);
+    submittedResult.value = {
+      code: created.code,
+      statusLabel: isPending ? "待财务复核" : "已生效",
+      statusTone: isPending ? "primary" : "success",
+      title: isPending
+        ? "历史银行扣费已提交复核"
+        : "银行扣费已登记生效",
+      subtitle: isPending
+        ? "历史银行扣费已提交财务主管复核（不动余额），复核确认后正式入账归档。"
+        : created.openingTreatment === "included_in_opening"
+          ? "历史银行扣费已确认生效（不动当前账户余额），归属公司财务费用。"
+          : "银行扣费已直接生效，对公户余额与资金明细账已同步更新。",
+      amountText: formatLedgerMoney(normalizedYuan),
+      scopeLabel: selectedAccountMeta.value?.companyName ?? "",
+      categoryLabel,
+      approvalRoute: isPending ? ["制单提交", "财务主管复核确认"] : [],
+      smsTimingHint: isPending
+        ? "本单据已进入待财务主管复核队列，财务主管可在资金账户台账办理复核；可点击下方「查看单据详情」跟进进度。"
+        : "本单据已直接生效入账，无需等待审批短信通知；可点击下方「查看单据详情」查阅归档凭证。",
+      detailPath: `/资金账户/银行扣费/${encodeURIComponent(created.id)}`
+    };
   } catch (failure) {
     submitError.value = formatUnknownApiError(failure, "银行扣费提交失败，请核对后重试");
   } finally {
@@ -832,10 +925,35 @@ onMounted(initPage);
   <JgActionPageShell
     :title="isEntityDraft ? '编辑银行扣费草稿' : isResubmit ? '修改并重新提交银行扣费' : '登记银行扣费'"
     subtitle="用于记录启用中公司对公户的账户管理月费、网银/U盾年费、短信服务费、电子回单费、转账手续费补录及其他银行直接扣费（不含公共现金）。"
-    :business-code="editCode"
+    :business-code="submittedResult ? submittedResult.code : editCode"
+    :status-label="submittedResult ? submittedResult.statusLabel : ''"
+    :status-tone="submittedResult ? submittedResult.statusTone : 'default'"
     back-to="/资金账户"
     back-label="返回资金账户"
+    :busy="submitting || savingEntityDraft"
+    :sticky-footer="!submittedResult && !loading && !loadError"
   >
+    <JgSubmitResult
+      v-if="submittedResult"
+      :title="submittedResult.title"
+      :subtitle="submittedResult.subtitle"
+      :business-code="submittedResult.code"
+      :amount-text="submittedResult.amountText"
+      amount-label="银行扣费金额"
+      :business-type-label="submittedResult.categoryLabel"
+      :scope-label="submittedResult.scopeLabel"
+      :approval-route="submittedResult.approvalRoute"
+      :sms-timing-hint="submittedResult.smsTimingHint"
+      primary-action-label="查看单据详情"
+      :primary-action-to="submittedResult.detailPath"
+      create-another-label="继续登记"
+      :show-create-another="!isResubmit"
+      secondary-action-label="返回资金账户"
+      secondary-action-to="/资金账户"
+      @create-another="handleCreateAnother"
+    />
+
+    <template v-else>
     <t-alert
       v-if="loadError"
       theme="error"
@@ -862,7 +980,19 @@ onMounted(initPage);
         v-if="!isResubmit"
         :draft="formDraft"
         :disabled="submitting || uploading"
-      />
+      >
+        <template #actions>
+          <t-button
+            size="small"
+            variant="outline"
+            :loading="formDraft.status.value === 'saving'"
+            :disabled="submitting || uploading || formDraft.status.value === 'conflict'"
+            @click="handleSaveDraftAndStartNext"
+          >
+            存稿并录下一笔
+          </t-button>
+        </template>
+      </JgFormDraftBar>
       <t-alert
         v-if="draftRecheckWarnings.length"
         theme="warning"
@@ -1010,12 +1140,11 @@ onMounted(initPage);
         </div>
 
         <div class="bank-fee-form__attribution">
-          <t-tag
-            theme="primary"
-            variant="light"
-          >
-            {{ costAttributionLabel }}
-          </t-tag>
+          <JgStatusTag
+            :label="costAttributionLabel"
+            tone="primary"
+            :dot="false"
+          />
           <span class="bank-fee-form__hint">
             银行扣费统一归属公司财务费用，绝不摊进任何具体项目成本，无需董事长/总经理事前审批。
           </span>
@@ -1078,13 +1207,11 @@ onMounted(initPage);
                   })
                 }}
               </strong>
-              <t-tag
-                size="small"
-                variant="light"
-                theme="default"
-              >
-                {{ bankFeeAllocationTierLabel(item.tier) }}
-              </t-tag>
+              <JgStatusTag
+                :label="bankFeeAllocationTierLabel(item.tier)"
+                tone="default"
+                :dot="false"
+              />
             </div>
             <div class="bank-fee-form__plan-amounts">
               <span>本次扣减：<strong class="jg-money">{{ formatLedgerMoney(item.amountYuan) }}</strong></span>
@@ -1228,63 +1355,32 @@ onMounted(initPage);
           theme="error"
           :message="submitError"
         />
-
-        <div class="bank-fee-form__actions">
-          <t-button
-            variant="outline"
-            :disabled="submitting"
-            @click="router.push('/资金账户')"
-          >
-            取消返回
-          </t-button>
-          <t-button
-            v-if="!isResubmit"
-            variant="outline"
-            theme="primary"
-            :loading="formDraft.status.value === 'saving'"
-            :disabled="submitting || uploading || formDraft.status.value === 'conflict'"
-            @click="handleManualSaveDraft"
-          >
-            保存草稿
-          </t-button>
-          <t-button
-            v-if="!isResubmit"
-            variant="outline"
-            :loading="formDraft.status.value === 'saving'"
-            :disabled="submitting || uploading || formDraft.status.value === 'conflict'"
-            @click="handleSaveDraftAndStartNext"
-          >
-            存稿并录下一笔
-          </t-button>
-          <t-button
-            v-if="isEntityDraft && editCanEditDraft"
-            variant="outline"
-            theme="primary"
-            :loading="savingEntityDraft"
-            :disabled="submitting || uploading || savingEntityDraft"
-            @click="saveEntityDraft"
-          >
-            保存草稿
-          </t-button>
-          <t-button
-            theme="primary"
-            :loading="submitting"
-            :disabled="submitting || uploading || savingEntityDraft || accountMissingOpening || !accountOptions.length"
-            @click="submit"
-          >
-            {{
-              isEntityDraft
-                ? '重新提交复核'
-                : isResubmit
-                  ? '保存修改并重提复核'
-                  : openingPolicy.willDirectConfirm.value
-                    ? '确认并登记银行扣费'
-                    : '提交财务主管复核'
-            }}
-          </t-button>
-        </div>
       </t-card>
     </div>
+    </template>
+
+    <template
+      v-if="!submittedResult && !loading && !loadError"
+      #footer
+    >
+      <JgFormActionBar
+        :missing-count="missingRequiredItems.length"
+        :missing-items="missingRequiredItems"
+        :amount-text="actionBarAmountText"
+        amount-label="扣费金额"
+        cancel-label="取消返回"
+        draft-label="保存草稿"
+        :show-draft="!isResubmit || (isEntityDraft && editCanEditDraft)"
+        :primary-label="primaryActionLabel"
+        :busy="submitting || savingEntityDraft"
+        :draft-loading="isEntityDraft ? savingEntityDraft : formDraft.status.value === 'saving'"
+        :primary-loading="submitting"
+        :disabled="uploading || savingEntityDraft || accountMissingOpening || !accountOptions.length || (!isResubmit && formDraft.status.value === 'conflict')"
+        @cancel="router.push('/资金账户')"
+        @save-draft="handleActionBarSaveDraft"
+        @submit="submit"
+      />
+    </template>
   </JgActionPageShell>
 </template>
 
@@ -1417,14 +1513,6 @@ onMounted(initPage);
 .bank-fee-form__file-name {
   font-size: var(--jg-font-size-meta);
   color: var(--jg-color-text-primary);
-}
-
-.bank-fee-form__actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: var(--jg-space-sm);
-  margin-top: var(--jg-space-md);
 }
 
 :deep(.t-date-picker) {

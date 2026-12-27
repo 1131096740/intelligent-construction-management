@@ -8,7 +8,26 @@
       </template>
     </JgPageHeader>
 
-    <section class="jg-ledger-card party-form" aria-labelledby="party-form-title">
+    <JgSubmitResult
+      v-if="submittedResult"
+      title="合作单位已创建生效"
+      subtitle="合作单位档案 v1 已生成并生效（创建后 v1 不可修改或删除），可前往档案详情查看或继续完善联系与银行资料。"
+      :business-code="submittedResult.creditCode || submittedResult.partyId"
+      :business-code-label="submittedResult.creditCode ? '统一社会信用代码' : '档案编号'"
+      business-type-label="合作单位档案"
+      payer-label="单位名称"
+      :payer-name="submittedResult.name"
+      sms-timing-hint="合作单位建档即时生效，无需等待审批短信通知；可点击下方「查看合作单位档案」继续维护联系与银行信息。"
+      primary-action-label="查看合作单位档案"
+      :primary-action-to="submittedResult.detailPath"
+      create-another-label="继续新建"
+      :show-create-another="true"
+      secondary-action-label="返回合作单位档案"
+      secondary-action-to="/合作单位档案"
+      @create-another="handleCreateAnother"
+    />
+
+    <section v-else class="jg-ledger-card party-form" aria-labelledby="party-form-title">
       <div class="jg-panel-header">
         <h2 id="party-form-title">单位资料</h2>
       </div>
@@ -52,6 +71,7 @@
       <template v-else>
         <t-form
           v-if="createActions !== null && createActions.includes('business_party.create')"
+          ref="partyFormRef"
           layout="vertical"
           label-align="top"
           @submit="prepareCreate"
@@ -81,23 +101,6 @@
               :disabled="submitting || recoveryVisible"
             />
           </t-form-item>
-          <div class="party-form__actions">
-            <t-button
-              variant="outline"
-              :disabled="submitting"
-              @click="requestClose"
-            >
-              取消
-            </t-button>
-            <t-button
-              theme="primary"
-              type="submit"
-              :loading="submitting"
-              :disabled="!loadedDefinition || submitting || recoveryVisible"
-            >
-              确认创建
-            </t-button>
-          </div>
         </t-form>
         <t-alert
           v-else
@@ -107,6 +110,20 @@
       </template>
       </div>
     </section>
+
+    <JgFormActionBar
+      v-if="!submittedResult && !loadingDefinition && createActions !== null && createActions.includes('business_party.create')"
+      :missing-count="missingRequiredItems.length"
+      :missing-items="missingRequiredItems"
+      cancel-label="取消"
+      :show-draft="false"
+      primary-label="确认创建"
+      :busy="submitting"
+      :primary-loading="submitting"
+      :disabled="!loadedDefinition || submitting || recoveryVisible"
+      @cancel="requestClose"
+      @submit="triggerFormSubmit"
+    />
 
     <t-dialog
       attach="body"
@@ -141,7 +158,10 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { useRouter } from "vue-router";
+import type { FormInstanceFunctions } from "tdesign-vue-next";
+import JgFormActionBar from "../../components/JgFormActionBar.vue";
 import JgPageHeader from "../../components/JgPageHeader.vue";
+import JgSubmitResult from "../../components/JgSubmitResult.vue";
 import type { BusinessEntrySceneDefinition } from "@jiangkong/shared-domain";
 import {
   fetchBusinessEntryDefinition,
@@ -185,6 +205,13 @@ import {
 } from "./business-party-create.state";
 
 const router = useRouter();
+const partyFormRef = ref<FormInstanceFunctions | null>(null);
+const submittedResult = ref<{
+  partyId: string;
+  name: string;
+  creditCode: string;
+  detailPath: string;
+} | null>(null);
 const scope = { scope: "global" } as const;
 const form = reactive<BusinessPartyCreateFormValues>({
   name: "",
@@ -242,7 +269,15 @@ const confirmationBody = computed(() => {
   return `请确认规范化资料：单位名称「${values.name}」，统一社会信用代码「${code}」。创建后 v1 不可修改或删除。`;
 });
 
-const isDirty = computed(() => baseline.value !== formSnapshot());
+const isDirty = computed(() => !submittedResult.value && baseline.value !== formSnapshot());
+
+const missingRequiredItems = computed(() =>
+  form.name.trim() ? [] : ["单位名称"]
+);
+
+function triggerFormSubmit() {
+  partyFormRef.value?.submit();
+}
 
 function showFailure(
   stage: "capability" | "probe" | "definition" | "submission" | "validation" | "freeze" | "create",
@@ -895,7 +930,12 @@ async function confirmCreate() {
   resolveConfirmInFlight = null;
   confirmInFlight = null;
   resetNextConfirmFlight();
-  await router.replace(businessPartyDetailPath(partyId));
+  submittedResult.value = {
+    partyId,
+    name: prepared.values.name,
+    creditCode: prepared.values.unifiedSocialCreditCode,
+    detailPath: businessPartyDetailPath(partyId)
+  };
 }
 
 async function initializeCreatePage() {
@@ -964,6 +1004,24 @@ onBeforeUnmount(() => {
   stopRequestFailureSubscription?.();
   stopRequestFailureSubscription = null;
 });
+
+function handleCreateAnother() {
+  submittedResult.value = null;
+  form.name = "";
+  form.unifiedSocialCreditCode = "";
+  fieldErrors.value = [];
+  message.value = "";
+  failureKind.value = null;
+  duplicatePartyId.value = null;
+  normalizedPreview.value = null;
+  draftCreate.value = null;
+  preparedCreate.value = null;
+  recoveryVisible.value = false;
+  recoveryEnvelope.value = null;
+  idempotencyKey.value = newIdempotencyKey();
+  baseline.value = formSnapshot();
+  void loadDefinitionProbe();
+}
 </script>
 
 <style scoped>
@@ -992,15 +1050,6 @@ onBeforeUnmount(() => {
 .party-form :deep(.t-form__item) {
   min-width: 0;
   margin: 0;
-}
-
-.party-form__actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: var(--jg-space-sm);
-  grid-column: 1 / -1;
-  margin-top: var(--jg-space-sm);
 }
 
 .panel {

@@ -34,8 +34,11 @@ import { useAuthStore } from "../../auth/auth.store";
 import BusinessStatusSummary from "../../components/BusinessStatusSummary.vue";
 import DurableFilePicker from "../../components/DurableFilePicker.vue";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
+import JgFormActionBar from "../../components/JgFormActionBar.vue";
 import JgFormDraftBar from "../../components/JgFormDraftBar.vue";
 import JgMoneyInput from "../../components/JgMoneyInput.vue";
+import JgStatusTag from "../../components/JgStatusTag.vue";
+import JgSubmitResult from "../../components/JgSubmitResult.vue";
 import { useServerFormDraft } from "../../composables/useServerFormDraft";
 import { toastSuccess } from "../../lib/feedback-toast";
 import { notifySaveDraftAndStartNextResult } from "../../lib/form-draft-next";
@@ -74,9 +77,23 @@ const isResubmit = computed(() => Boolean(editId.value));
 
 const loading = ref(true);
 const submitting = ref(false);
+const savingEntityDraft = ref(false);
 const uploading = ref(false);
 const loadError = ref("");
 const submitError = ref("");
+const submittedResult = ref<{
+  code: string;
+  statusLabel: string;
+  statusTone: "success" | "primary";
+  title: string;
+  subtitle: string;
+  amountText: string;
+  scopeLabel: string;
+  borrowerName: string;
+  approvalRoute: string[];
+  smsTimingHint: string;
+  detailPath: string;
+} | null>(null);
 
 const editRevision = ref(1);
 const editCode = ref("");
@@ -934,11 +951,63 @@ function buildRepaymentSubmitPayload(): Omit<
   };
 }
 
+const missingRequiredItems = computed(() => {
+  const items: string[] = [];
+  if (!form.borrowerKind) items.push("借款人类型");
+  if (form.borrowerKind === "construction_enterprise" && !form.borrowerBusinessPartyId) {
+    items.push("施工企业借款人");
+  }
+  if (form.borrowerKind === "person" && !form.borrowerUserId && !form.borrowerName.trim()) {
+    items.push("个人借款人姓名");
+  }
+  if (form.borrowerKind === "other" && !form.borrowerName.trim()) {
+    items.push("外部合作单位名称");
+  }
+  if (!normalizedPositiveAmount.value) items.push("本次收回本金金额");
+  if (!form.receivedOn) items.push("实际收款日期");
+  if (form.channelMode === "system" && !form.scopeKey) items.push("实际收款资金账户");
+  if (form.channelMode === "external" && !form.externalChannelLabel.trim()) {
+    items.push("非系统外部历史渠道说明");
+  }
+  if (form.thirdPartyPayerEnabled && !form.actualPayerName.trim()) items.push("实际付款人/单位名称");
+  if (form.thirdPartyPayerEnabled && !form.thirdPartyPayerBasis.trim()) items.push("代还依据");
+  if (!form.evidenceReference.trim()) items.push("核对文字依据");
+  if (openingPolicy.requiresPasswordForCreate.value && !form.confirmationPassword.trim()) {
+    items.push("本人登录密码二次确认");
+  }
+  return items;
+});
+
+const actionBarAmountText = computed(() =>
+  form.amountYuan.trim() ? formatLoanLedgerYuan(form.amountYuan.trim()) : undefined
+);
+
+const primaryActionLabel = computed(() =>
+  isResubmit.value
+    ? "保存并重新提交财务主管复核"
+    : openingPolicy.willDirectConfirm.value
+      ? "确认收回并立即生效"
+      : "提交财务主管复核"
+);
+
+function handleActionBarSaveDraft() {
+  if (isEntityDraft.value) {
+    void saveEntityDraft();
+    return;
+  }
+  void handleManualSaveDraft();
+}
+
+async function handleCreateAnother() {
+  submittedResult.value = null;
+  await resetFormForNextEntry();
+}
+
 async function saveEntityDraft() {
   if (!isEntityDraft.value || !editId.value) return;
   const basePayload = buildRepaymentSubmitPayload();
   if (!basePayload) return;
-  submitting.value = true;
+  savingEntityDraft.value = true;
   try {
     const updated = await saveRepaymentDraftWithCapability(editId.value, {
       expectedRevision: editRevision.value,
@@ -951,7 +1020,7 @@ async function saveEntityDraft() {
   } catch (failure) {
     submitError.value = formatUnknownApiError(failure, "收回本金草稿保存失败，请核对后重试");
   } finally {
-    submitting.value = false;
+    savingEntityDraft.value = false;
   }
 }
 
@@ -982,6 +1051,10 @@ async function submit() {
 
   submitting.value = true;
   try {
+    const channelLabel =
+      form.channelMode === "external"
+        ? form.externalChannelLabel.trim() || "非系统外部渠道"
+        : (selectedAccountMeta.value?.name ?? "");
     if (isResubmit.value && editId.value) {
       const updated = await resubmitRepaymentWithCapability(editId.value, {
         expectedRevision: editRevision.value,
@@ -989,7 +1062,19 @@ async function submit() {
       });
       unsavedGuard.markSubmitted();
       toastSuccess(`收回本金单 ${updated.code} 已修改并重新提交财务主管复核`);
-      await router.replace(`/借款总台账/收回本金/${encodeURIComponent(updated.id)}`);
+      submittedResult.value = {
+        code: updated.code,
+        statusLabel: "待财务复核",
+        statusTone: "primary",
+        title: "收回本金单已重新提交复核",
+        subtitle: "已提交财务主管复核，审核确认后将按借出先后顺序自动抵扣待还本金。",
+        amountText: formatLoanLedgerYuan(basePayload.amountYuan),
+        scopeLabel: channelLabel,
+        borrowerName: currentBorrowerDisplayName.value,
+        approvalRoute: ["修改重提", "财务主管复核确认"],
+        smsTimingHint: "本单据已进入待财务主管复核队列，财务主管可在借款总台账办理复核；可点击下方「查看单据详情」查阅。",
+        detailPath: `/借款总台账/收回本金/${encodeURIComponent(updated.id)}`
+      };
       return;
     }
 
@@ -1010,12 +1095,29 @@ async function submit() {
 
     await formDraft.consumeDraft();
     unsavedGuard.markSubmitted();
+    const confirmed = created.status === "confirmed";
     toastSuccess(
-      created.status === "confirmed"
+      confirmed
         ? `收回本金单 ${created.code} 已一步生效，借款人滚动待还本金已同步更新`
         : `收回本金单 ${created.code} 已提交财务主管复核`
     );
-    await router.replace(`/借款总台账/收回本金/${encodeURIComponent(created.id)}`);
+    submittedResult.value = {
+      code: created.code,
+      statusLabel: confirmed ? "已生效" : "待财务复核",
+      statusTone: confirmed ? "success" : "primary",
+      title: confirmed ? "收回出借本金已立即生效" : "收回出借本金已提交复核",
+      subtitle: confirmed
+        ? "借款人滚动待还本金与资金台账已同步更新；如需核对凭证或冲销请前往详情页。"
+        : "已提交财务主管复核，审核确认后将按借出先后顺序自动冲抵待还本金。",
+      amountText: formatLoanLedgerYuan(basePayload.amountYuan),
+      scopeLabel: channelLabel,
+      borrowerName: currentBorrowerDisplayName.value,
+      approvalRoute: confirmed ? [] : ["制单提交", "财务主管复核确认"],
+      smsTimingHint: confirmed
+        ? "本单据已直接生效入账，无需等待审批短信通知；可点击下方「查看单据详情」查阅归档回单。"
+        : "本单据已进入待财务主管复核队列，财务主管可在借款总台账办理复核；可点击下方「查看单据详情」跟进进度。",
+      detailPath: `/借款总台账/收回本金/${encodeURIComponent(created.id)}`
+    };
   } catch (failure) {
     submitError.value = formatUnknownApiError(failure, "收回本金提交失败，请核对内容后重试");
   } finally {
@@ -1111,11 +1213,56 @@ onMounted(initPage);
   <JgActionPageShell
     :title="isEntityDraft ? '编辑收回本金草稿' : isResubmit ? '修改并重新提交收回本金' : '登记收回出借本金'"
     subtitle="按同一借款人跨项目借出时间从早到晚自动滚动抵扣；超收部分自动挂为待核对差额并优先抵扣后续补录或新出借。"
-    :business-code="editCode"
+    :business-code="submittedResult ? submittedResult.code : editCode"
+    :status-label="submittedResult ? submittedResult.statusLabel : ''"
+    :status-tone="submittedResult ? submittedResult.statusTone : 'default'"
     back-label="返回借款总台账"
-    :busy="submitting"
+    :busy="submitting || savingEntityDraft"
+    :sticky-footer="!submittedResult && !loading && !loadError"
     @back="handleBack"
   >
+    <template
+      v-if="isEntityDraft && !submittedResult"
+      #header-actions
+    >
+      <t-popconfirm
+        theme="danger"
+        content="确认放弃后，本单据状态将变更为「已放弃」，不可再编辑或提交，操作记录将留痕备查。"
+        @confirm="abandonEntityDraft"
+      >
+        <t-button
+          variant="outline"
+          theme="danger"
+          :disabled="submitting || savingEntityDraft || uploading"
+        >
+          放弃草稿
+        </t-button>
+      </t-popconfirm>
+    </template>
+
+    <JgSubmitResult
+      v-if="submittedResult"
+      :title="submittedResult.title"
+      :subtitle="submittedResult.subtitle"
+      :business-code="submittedResult.code"
+      :amount-text="submittedResult.amountText"
+      amount-label="收回本金金额"
+      business-type-label="收回出借本金"
+      :scope-label="submittedResult.scopeLabel"
+      payer-label="借款人"
+      :payer-name="submittedResult.borrowerName"
+      :approval-route="submittedResult.approvalRoute"
+      :sms-timing-hint="submittedResult.smsTimingHint"
+      primary-action-label="查看单据详情"
+      :primary-action-to="submittedResult.detailPath"
+      create-another-label="继续登记"
+      :show-create-another="!isResubmit"
+      secondary-action-label="返回借款总台账"
+      secondary-action-to="/借款总台账"
+      @create-another="handleCreateAnother"
+    />
+
+    <template v-else>
     <t-alert
       v-if="loadError"
       theme="error"
@@ -1148,7 +1295,19 @@ onMounted(initPage);
         v-if="!isResubmit"
         :draft="formDraft"
         :disabled="submitting || uploading"
-      />
+      >
+        <template #actions>
+          <t-button
+            size="small"
+            variant="outline"
+            :loading="formDraft.status.value === 'saving'"
+            :disabled="submitting || uploading || formDraft.status.value === 'conflict'"
+            @click="handleSaveDraftAndStartNext"
+          >
+            存稿并录下一笔
+          </t-button>
+        </template>
+      </JgFormDraftBar>
       <t-alert
         v-if="draftRecheckWarnings.length"
         theme="warning"
@@ -1279,14 +1438,12 @@ onMounted(initPage);
           <div class="repayment-form__preview-header">
             <div class="repayment-form__preview-title">
               <strong>借款人滚动本金与先后顺序抵扣实时预览：{{ currentBorrowerDisplayName || currentCounterpartyKey }}</strong>
-              <t-tag
+              <JgStatusTag
                 v-if="previewData && previewData.overdueSummary.overdueOriginCount > 0"
-                theme="danger"
-                variant="light"
-                size="small"
-              >
-                已逾期 {{ previewData.overdueSummary.overdueOriginCount }} 笔（最长 {{ previewData.overdueSummary.maxOverdueDays }} 天 · {{ formatLoanLedgerYuan(previewData.overdueSummary.overdueAmountYuan) }}）
-              </t-tag>
+                :label="`已逾期 ${previewData.overdueSummary.overdueOriginCount} 笔（最长 ${previewData.overdueSummary.maxOverdueDays} 天 · ${formatLoanLedgerYuan(previewData.overdueSummary.overdueAmountYuan)}）`"
+                tone="danger"
+                :dot="false"
+              />
             </div>
             <span
               v-if="previewLoading"
@@ -1609,75 +1766,32 @@ onMounted(initPage);
           theme="error"
           :message="submitError"
         />
-
-        <div class="repayment-form__actions">
-          <t-button
-            variant="outline"
-            :disabled="submitting"
-            @click="handleBack"
-          >
-            取消返回
-          </t-button>
-          <t-button
-            v-if="isEntityDraft"
-            variant="outline"
-            theme="primary"
-            :loading="submitting"
-            :disabled="uploading || Boolean(openingPolicy.datePolicyError.value)"
-            @click="saveEntityDraft"
-          >
-            保存草稿
-          </t-button>
-          <t-popconfirm
-            v-if="isEntityDraft"
-            theme="danger"
-            content="确认放弃后，本单据状态将变更为「已放弃」，不可再编辑或提交，操作记录将留痕备查。"
-            @confirm="abandonEntityDraft"
-          >
-            <t-button
-              variant="outline"
-              theme="danger"
-              :disabled="submitting || uploading"
-            >
-              放弃草稿
-            </t-button>
-          </t-popconfirm>
-          <t-button
-            v-if="!isResubmit"
-            variant="outline"
-            theme="primary"
-            :loading="formDraft.status.value === 'saving'"
-            :disabled="submitting || uploading || formDraft.status.value === 'conflict'"
-            @click="handleManualSaveDraft"
-          >
-            保存草稿
-          </t-button>
-          <t-button
-            v-if="!isResubmit"
-            variant="outline"
-            :loading="formDraft.status.value === 'saving'"
-            :disabled="submitting || uploading || formDraft.status.value === 'conflict'"
-            @click="handleSaveDraftAndStartNext"
-          >
-            存稿并录下一笔
-          </t-button>
-          <t-button
-            theme="primary"
-            :loading="submitting"
-            :disabled="uploading || Boolean(openingPolicy.datePolicyError.value)"
-            @click="submit"
-          >
-            {{
-              isResubmit
-                ? '保存并重新提交财务主管复核'
-                : openingPolicy.willDirectConfirm.value
-                  ? '确认收回并立即生效'
-                  : '提交财务主管复核'
-            }}
-          </t-button>
-        </div>
       </t-card>
     </div>
+    </template>
+
+    <template
+      v-if="!submittedResult && !loading && !loadError"
+      #footer
+    >
+      <JgFormActionBar
+        :missing-count="missingRequiredItems.length"
+        :missing-items="missingRequiredItems"
+        :amount-text="actionBarAmountText"
+        amount-label="收回本金"
+        cancel-label="取消返回"
+        draft-label="保存草稿"
+        :show-draft="!isResubmit || isEntityDraft"
+        :primary-label="primaryActionLabel"
+        :busy="submitting || savingEntityDraft"
+        :draft-loading="isEntityDraft ? savingEntityDraft : formDraft.status.value === 'saving'"
+        :primary-loading="submitting"
+        :disabled="uploading || Boolean(openingPolicy.datePolicyError.value) || (!isResubmit && formDraft.status.value === 'conflict')"
+        @cancel="handleBack"
+        @save-draft="handleActionBarSaveDraft"
+        @submit="submit"
+      />
+    </template>
   </JgActionPageShell>
 </template>
 
@@ -1812,13 +1926,5 @@ onMounted(initPage);
   font-size: var(--jg-font-size-body);
   color: var(--jg-color-text-primary);
   overflow-wrap: anywhere;
-}
-
-.repayment-form__actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: var(--jg-space-md);
-  margin-top: var(--jg-space-md);
 }
 </style>

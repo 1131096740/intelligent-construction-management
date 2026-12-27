@@ -26,12 +26,14 @@ import type { UserFormDraftDetail, UserFormDraftSummary } from "../../api/user-f
 import ApprovalRejectionBanner, {
   type ApprovalRejectionNotice
 } from "../../components/ApprovalRejectionBanner.vue";
-import JgActionButton from "../../components/JgActionButton.vue";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
+import JgFormActionBar from "../../components/JgFormActionBar.vue";
 import JgFormDraftBar from "../../components/JgFormDraftBar.vue";
 import JgFormDraftListPanel from "../../components/JgFormDraftListPanel.vue";
 import JgMoneyInput from "../../components/JgMoneyInput.vue";
+import JgStatusTag from "../../components/JgStatusTag.vue";
+import JgSubmitResult, { resolveApprovalSmsTimingHint } from "../../components/JgSubmitResult.vue";
 import { useServerFormDraft } from "../../composables/useServerFormDraft";
 import { toastError, toastSuccess } from "../../lib/feedback-toast";
 import { readSingleRouteQuery } from "../../lib/new-tab-navigation";
@@ -93,10 +95,21 @@ const lines = ref<PaymentPlanEditableLine[]>([]);
 
 const candidateDialogVisible = ref(false);
 const projectSwitchDialogVisible = ref(false);
+const submitConfirmVisible = ref(false);
 const pendingProjectId = ref("");
 const batchPayerAccountScopeKey = ref("");
 const expandedLineKeys = ref<Set<string>>(new Set());
 const editBaselineSignature = ref("");
+const submittedResult = ref<{
+  code: string;
+  title: string;
+  subtitle: string;
+  amountCents: string;
+  scopeLabel: string;
+  approvalRoute: string[];
+  smsTimingHint: string;
+  detailPath: string;
+} | null>(null);
 let hydrating = false;
 
 const periodTypeOptions = PAYMENT_PLAN_PERIOD_TYPES.map((value) => ({
@@ -197,6 +210,48 @@ const capacityHealthSummary = computed(() => {
 });
 
 const liveApprovalRoles = computed(() => buildLiveApprovalRoleLabels(lines.value));
+
+const missingRequiredItems = computed(() => {
+  const items: string[] = [];
+  if (!projectId.value) items.push("所属项目");
+  if (!periodStartDate.value || !periodEndDate.value) items.push("计划起止日期");
+  if (lines.value.length === 0) items.push("至少 1 笔可付款合同");
+  if (capacityHealthSummary.value.zeroOrIneligibleCount > 0) items.push("移出失效/可付归零行");
+  if (capacityHealthSummary.value.exceedsMaxCount > 0) items.push("调整超限申请金额");
+  return items;
+});
+
+function requestSubmitConfirm() {
+  formError.value = "";
+  const validationError = validateBeforeSave();
+  if (validationError) {
+    formError.value = validationError;
+    return;
+  }
+  submitConfirmVisible.value = true;
+}
+
+async function confirmSaveAndSubmit() {
+  submitConfirmVisible.value = false;
+  await handleSaveAndSubmit();
+}
+
+function handleCreateAnother() {
+  submittedResult.value = null;
+  projectId.value = "";
+  const nextPeriod = computePeriodDates("weekly");
+  periodType.value = "weekly";
+  periodStartDate.value = nextPeriod.periodStartDate;
+  periodEndDate.value = nextPeriod.periodEndDate;
+  title.value = "";
+  titleManuallyEdited.value = false;
+  remark.value = "";
+  lines.value = [];
+  candidates.value = null;
+  batchPayerAccountScopeKey.value = "";
+  expandedLineKeys.value = new Set();
+  formError.value = "";
+}
 
 const formStateSignature = computed(() =>
   JSON.stringify({
@@ -669,7 +724,20 @@ async function handleSaveAndSubmit() {
     }
     editModeUnsavedGuard.markSubmitted();
     toastSuccess("项目资金计划已提交多人审批");
-    await router.push(`/项目资金计划/${encodeURIComponent(submitted.plan.id)}`);
+    const affiliateSummary =
+      !hideAffiliateSection.value && affiliateLines.value.length > 0
+        ? `（另含表外施工企业付款 ${affiliateLines.value.length} 笔，合计 ${formatPlanMoney(affiliateTotalCents.value, "¥0.00")}，表内与表外独立核算）`
+        : "";
+    submittedResult.value = {
+      code: submitted.plan.code,
+      title: isEditMode.value ? "项目资金计划已重新提交审批" : "项目资金计划已提交多人审批",
+      subtitle: `已锁定关联合同可付额度并启动多人审批${affiliateSummary}，审批通过后将自动按明细进入后续付款办理。`,
+      amountCents: ourCompanyTotalCents.value,
+      scopeLabel: selectedProjectName.value,
+      approvalRoute: liveApprovalRoles.value.map((role) => role.label),
+      smsTimingHint: resolveApprovalSmsTimingHint(),
+      detailPath: `/项目资金计划/${encodeURIComponent(submitted.plan.id)}`
+    };
   } catch (error) {
     formError.value = formatUnknownApiError(error, "提交项目资金计划审批失败");
   } finally {
@@ -772,14 +840,36 @@ onMounted(() => {
         ? '可一键调整超限行、移出失效行或增补本项目合同后重新提交多人审批。'
         : '选择项目与周期后批量勾选本项目合同，表内与表外独立小计、绝不混算。'
     "
-    :business-code="existingDetail?.plan.code"
-    :status-label="existingDetail ? paymentPlanStatusLabel(existingDetail.plan.status) : ''"
-    :status-tone="existingDetail ? paymentPlanStatusTone(existingDetail.plan.status) : 'default'"
+    :business-code="submittedResult ? submittedResult.code : existingDetail?.plan.code"
+    :status-label="submittedResult ? '审批中' : (existingDetail ? paymentPlanStatusLabel(existingDetail.plan.status) : '')"
+    :status-tone="submittedResult ? 'primary' : (existingDetail ? paymentPlanStatusTone(existingDetail.plan.status) : 'default')"
     :back-label="isEditMode ? '返回计划详情' : '返回资金计划台账'"
     :busy="saving || submitting"
+    :sticky-footer="!submittedResult && !blockedCreateReason && !loadError"
     wide
     @back="handleBack"
   >
+    <JgSubmitResult
+      v-if="submittedResult"
+      :title="submittedResult.title"
+      :subtitle="submittedResult.subtitle"
+      :business-code="submittedResult.code"
+      :amount-cents="submittedResult.amountCents"
+      amount-label="表内计划合计"
+      business-type-label="项目资金计划"
+      :scope-label="submittedResult.scopeLabel"
+      :approval-route="submittedResult.approvalRoute"
+      :sms-timing-hint="submittedResult.smsTimingHint"
+      primary-action-label="查看单据详情"
+      :primary-action-to="submittedResult.detailPath"
+      create-another-label="继续新建"
+      :show-create-another="!isEditMode"
+      secondary-action-label="返回资金计划台账"
+      secondary-action-to="/项目资金计划"
+      @create-another="handleCreateAnother"
+    />
+
+    <template v-else>
     <t-alert
       v-if="blockedCreateReason"
       theme="error"
@@ -851,7 +941,7 @@ onMounted(() => {
           <t-button
             v-if="capacityHealthSummary.exceedsMaxCount > 0"
             size="small"
-            theme="warning"
+            theme="default"
             variant="outline"
             data-testid="plan-clamp-exceed-lines-btn"
             @click="clampAllExceedingLines"
@@ -1272,13 +1362,11 @@ onMounted(() => {
                   {{ line.contractCode }}
                 </span>
                 <span class="plan-line-card__contract">{{ line.contractName }}</span>
-                <t-tag
-                  size="small"
-                  variant="light"
-                  theme="warning"
-                >
-                  施工企业对外支付
-                </t-tag>
+                <JgStatusTag
+                  label="施工企业对外支付"
+                  tone="warning"
+                  :dot="false"
+                />
               </div>
               <div class="plan-line-card__head-actions">
                 <t-button
@@ -1430,15 +1518,13 @@ onMounted(() => {
           <strong>预计本轮多人审批岗位（自动按合同类型合并并集，每人仅签 1 次）</strong>
         </div>
         <div class="plan-form__roles-list">
-          <t-tag
+          <JgStatusTag
             v-for="role in liveApprovalRoles"
             :key="role.roleKey"
-            size="small"
-            variant="light"
-            :theme="role.conditional ? 'primary' : 'default'"
-          >
-            {{ role.label }}
-          </t-tag>
+            :label="role.label"
+            :tone="role.conditional ? 'primary' : 'default'"
+            :dot="false"
+          />
         </div>
       </section>
 
@@ -1458,53 +1544,44 @@ onMounted(() => {
         @confirm="handleAddCandidates"
       />
     </template>
+    </template>
 
     <template
-      v-if="!blockedCreateReason && !loadError"
+      v-if="!submittedResult && !blockedCreateReason && !loadError"
       #footer
     >
-      <span
-        v-if="!isEditMode"
-        class="plan-form__footer-hint"
-      >
-        「暂存填写进度」保存在个人草稿箱；「保存计划草稿」将生成正式计划草稿单进入台账。
-      </span>
-      <t-button
-        variant="outline"
-        :disabled="saving || submitting"
-        @click="handleBack"
-      >
-        取消
-      </t-button>
-      <JgActionButton
-        variant="outline"
-        theme="primary"
-        :loading="saving"
-        :disabled="submitting || lines.length === 0"
-        disabled-reason="请先至少选择 1 笔可付款合同"
-        data-testid="plan-save-draft-btn"
-        @click="handleSaveDraftPlan"
-      >
-        保存计划草稿
-      </JgActionButton>
-      <t-popconfirm
-        theme="default"
-        content="提交后将立即锁定关联合同可付额度并启动全体多人审批，确认提交吗？"
-        confirm-btn="确认提交审批"
-        cancel-btn="取消"
-        @confirm="handleSaveAndSubmit"
-      >
-        <JgActionButton
-          theme="primary"
-          :loading="submitting"
-          :disabled="saving || lines.length === 0"
-          disabled-reason="请先至少选择 1 笔可付款合同"
-          data-testid="plan-save-submit-btn"
-        >
-          保存并提交审批
-        </JgActionButton>
-      </t-popconfirm>
+      <JgFormActionBar
+        :missing-count="missingRequiredItems.length"
+        :missing-items="missingRequiredItems"
+        :amount-cents="ourCompanyTotalCents"
+        amount-label="表内计划合计"
+        :draft-hint="!isEditMode ? '「暂存填写进度」保存在个人草稿箱；「保存计划草稿」将生成正式计划草稿单进入台账。' : ''"
+        cancel-label="取消"
+        draft-label="保存计划草稿"
+        :show-draft="true"
+        primary-label="保存并提交审批"
+        :busy="saving || submitting"
+        :draft-loading="saving"
+        :primary-loading="submitting"
+        :disabled="lines.length === 0"
+        @cancel="handleBack"
+        @save-draft="handleSaveDraftPlan"
+        @submit="requestSubmitConfirm"
+      />
     </template>
+
+    <t-dialog
+      attach="body"
+      v-model:visible="submitConfirmVisible"
+      header="确认提交审批"
+      width="min(92vw, 440px)"
+      :confirm-btn="{ content: '确认提交审批', theme: 'primary', loading: submitting }"
+      cancel-btn="取消"
+      :close-on-overlay-click="false"
+      @confirm="confirmSaveAndSubmit"
+    >
+      <p>提交后将立即锁定关联合同可付额度并启动全体多人审批，确认提交吗？</p>
+    </t-dialog>
 
     <t-dialog
       attach="body"
@@ -1539,12 +1616,6 @@ onMounted(() => {
 .plan-form__section > .jg-panel-header h2 {
   min-width: 0;
   overflow-wrap: anywhere;
-}
-
-.plan-form__footer-hint {
-  margin-right: auto;
-  color: var(--jg-color-text-tertiary);
-  font-size: var(--jg-font-size-meta);
 }
 
 .plan-form__header-grid {

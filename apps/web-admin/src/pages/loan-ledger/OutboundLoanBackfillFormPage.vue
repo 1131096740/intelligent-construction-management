@@ -28,8 +28,10 @@ import BankFeeOptionalField from "../../components/BankFeeOptionalField.vue";
 import DurableFilePicker from "../../components/DurableFilePicker.vue";
 import FundSourceAutoPoolFieldset from "../../components/FundSourceAutoPoolFieldset.vue";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
+import JgFormActionBar from "../../components/JgFormActionBar.vue";
 import JgFormDraftBar from "../../components/JgFormDraftBar.vue";
 import JgMoneyInput from "../../components/JgMoneyInput.vue";
+import JgSubmitResult from "../../components/JgSubmitResult.vue";
 import { useServerFormDraft } from "../../composables/useServerFormDraft";
 import { parseOptionalBankFeeYuanToCentsString } from "../../lib/bank-fee-input";
 import { toastSuccess } from "../../lib/feedback-toast";
@@ -67,9 +69,23 @@ const editId = computed(() => (typeof route.params.id === "string" ? route.param
 const isResubmit = computed(() => Boolean(editId.value));
 const loading = ref(true);
 const submitting = ref(false);
+const savingEntityDraft = ref(false);
 const uploading = ref(false);
 const loadError = ref("");
 const submitError = ref("");
+const submittedResult = ref<{
+  code: string;
+  statusLabel: string;
+  statusTone: "success" | "primary";
+  title: string;
+  subtitle: string;
+  amountText: string;
+  scopeLabel: string;
+  borrowerName: string;
+  approvalRoute: string[];
+  smsTimingHint: string;
+  detailPath: string;
+} | null>(null);
 
 const editRevision = ref(1);
 const editCode = ref("");
@@ -836,11 +852,76 @@ function buildBackfillSubmitPayload():
   return { basePayload, bankFeeCents };
 }
 
+const currentBorrowerLabel = computed(() => {
+  if (form.borrowerKind === "construction_enterprise") {
+    return (
+      options.value?.constructionEnterprises.find(
+        (item) => item.id === form.borrowerBusinessPartyId
+      )?.name ?? form.borrowerName.trim()
+    );
+  }
+  return (
+    form.borrowerName.trim() ||
+    (options.value?.employees.find((item) => item.id === form.borrowerUserId)?.name ?? "")
+  );
+});
+
+const missingRequiredItems = computed(() => {
+  const items: string[] = [];
+  if (!form.borrowerKind) items.push("借款人类型");
+  if (form.borrowerKind === "construction_enterprise" && !form.borrowerBusinessPartyId) {
+    items.push("施工企业");
+  }
+  if (form.borrowerKind === "person" && !form.borrowerUserId && !form.borrowerName.trim()) {
+    items.push("借款人姓名");
+  }
+  if (form.borrowerKind === "other" && !form.borrowerName.trim()) {
+    items.push("外部单位名称");
+  }
+  if (!normalizedPositiveAmount.value) items.push("原出借本金全额");
+  if (!form.disbursedOn) items.push("实际出借日期");
+  if (form.channelMode === "system" && !form.scopeKey) items.push("实际出款资金账户");
+  if (form.channelMode === "external" && !form.externalChannelLabel.trim()) {
+    items.push("非系统外部出款渠道说明");
+  }
+  if (!form.reason.trim()) items.push("借款事由");
+  if (!form.evidenceReference.trim()) items.push("实际出款核对文字依据");
+  if (openingPolicy.requiresPasswordForCreate.value && !form.confirmationPassword.trim()) {
+    items.push("本人当前登录密码二次确认");
+  }
+  return items;
+});
+
+const actionBarAmountText = computed(() =>
+  form.amountYuan.trim() ? formatLedgerMoney(form.amountYuan.trim()) : undefined
+);
+
+const primaryActionLabel = computed(() =>
+  isResubmit.value
+    ? "保存并重新提交财务主管复核"
+    : openingPolicy.willDirectConfirm.value
+      ? "确认补录并立即生效"
+      : "提交财务主管复核"
+);
+
+function handleActionBarSaveDraft() {
+  if (isEntityDraft.value) {
+    void saveEntityDraft();
+    return;
+  }
+  void handleManualSaveDraft();
+}
+
+async function handleCreateAnother() {
+  submittedResult.value = null;
+  await resetFormForNextEntry();
+}
+
 async function saveEntityDraft() {
   if (!isEntityDraft.value || !editId.value) return;
   const built = buildBackfillSubmitPayload();
   if (!built) return;
-  submitting.value = true;
+  savingEntityDraft.value = true;
   try {
     const updated = await saveBackfillDraftWithCapability(editId.value, {
       expectedRevision: editRevision.value,
@@ -853,7 +934,7 @@ async function saveEntityDraft() {
   } catch (failure) {
     submitError.value = formatUnknownApiError(failure, "补录草稿保存失败，请核对后重试");
   } finally {
-    submitting.value = false;
+    savingEntityDraft.value = false;
   }
 }
 
@@ -888,6 +969,11 @@ async function submit() {
 
   submitting.value = true;
   try {
+    const channelLabel =
+      form.channelMode === "external"
+        ? form.externalChannelLabel.trim() || "非系统外部渠道"
+        : (selectedAccountMeta.value?.name ?? "");
+
     if (isResubmit.value && editId.value) {
       const updated = await resubmitBackfillWithCapability(editId.value, {
         expectedRevision: editRevision.value,
@@ -895,7 +981,19 @@ async function submit() {
       });
       unsavedGuard.markSubmitted();
       toastSuccess(`补录已出借 ${updated.code} 已修改并重新提交财务主管复核`);
-      await router.replace(`/借款总台账/补录已出借/${encodeURIComponent(updated.id)}`);
+      submittedResult.value = {
+        code: updated.code,
+        statusLabel: "待财务复核",
+        statusTone: "primary",
+        title: "补录已出借已重新提交复核",
+        subtitle: "已提交财务主管复核，审核确认后将正式计入对外出借台账；可前往详情页跟进进度。",
+        amountText: formatLedgerMoney(basePayload.amountYuan),
+        scopeLabel: channelLabel,
+        borrowerName: currentBorrowerLabel.value,
+        approvalRoute: ["修改重提", "财务主管复核确认"],
+        smsTimingHint: "本单据已进入待财务主管复核队列，财务主管可在借款总台账办理复核；可点击下方「查看单据详情」查阅。",
+        detailPath: `/借款总台账/补录已出借/${encodeURIComponent(updated.id)}`
+      };
       return;
     }
 
@@ -912,12 +1010,29 @@ async function submit() {
     });
     await formDraft.consumeDraft();
     unsavedGuard.markSubmitted();
+    const confirmed = created.status === "confirmed";
     toastSuccess(
-      created.status === "confirmed"
+      confirmed
         ? `补录已出借 ${created.code} 已直接确认生效`
         : `补录已出借 ${created.code} 已提交财务主管复核`
     );
-    await router.replace(`/借款总台账/补录已出借/${encodeURIComponent(created.id)}`);
+    submittedResult.value = {
+      code: created.code,
+      statusLabel: confirmed ? "已生效" : "待财务复核",
+      statusTone: confirmed ? "success" : "primary",
+      title: confirmed ? "补录已出借已直接生效" : "补录已出借已提交复核",
+      subtitle: confirmed
+        ? "已直接确认生效，借款人对外出借台账与资金明细已同步更新；如需查验凭证或冲销请前往详情页。"
+        : "已提交财务主管复核，审核确认后正式生效入账；您可在详情页跟进进度。",
+      amountText: formatLedgerMoney(basePayload.amountYuan),
+      scopeLabel: channelLabel,
+      borrowerName: currentBorrowerLabel.value,
+      approvalRoute: confirmed ? [] : ["制单提交", "财务主管复核确认"],
+      smsTimingHint: confirmed
+        ? "本单据已直接生效入账，无需等待审批短信通知；可点击下方「查看单据详情」查阅归档凭证。"
+        : "本单据已进入待财务主管复核队列，财务主管可在借款总台账办理复核；可点击下方「查看单据详情」跟进进度。",
+      detailPath: `/借款总台账/补录已出借/${encodeURIComponent(created.id)}`
+    };
   } catch (failure) {
     submitError.value = formatUnknownApiError(failure, "补录已出借提交失败，请核对后重试");
   } finally {
@@ -1052,10 +1167,56 @@ onBeforeUnmount(() => {
   <JgActionPageShell
     :title="isEntityDraft ? '编辑补录已出借草稿' : isResubmit ? '修改并重新提交补录已出借' : '补录已出借'"
     subtitle="用于补录系统启用前历史旧账或线下已放款的对外出借（按原借出全额补录，已收回部分请另走「登记收回本金」）；免管理层事前审批，执行系统自动核对锁定与双轨财务把关。"
-    :business-code="editCode"
+    :business-code="submittedResult ? submittedResult.code : editCode"
+    :status-label="submittedResult ? submittedResult.statusLabel : ''"
+    :status-tone="submittedResult ? submittedResult.statusTone : 'default'"
     :back-to="isResubmit && editId ? `/借款总台账/补录已出借/${encodeURIComponent(editId)}` : '/借款总台账'"
     :back-label="isResubmit ? '返回补录详情' : '返回借款总台账'"
+    :busy="submitting || savingEntityDraft"
+    :sticky-footer="!submittedResult && !loading && !loadError"
   >
+    <template
+      v-if="isEntityDraft && !submittedResult"
+      #header-actions
+    >
+      <t-popconfirm
+        theme="danger"
+        content="确认放弃后，本单据状态将变更为「已放弃」，不可再编辑或提交，操作记录将留痕备查。"
+        @confirm="abandonEntityDraft"
+      >
+        <t-button
+          variant="outline"
+          theme="danger"
+          :disabled="submitting || savingEntityDraft || uploading"
+        >
+          放弃草稿
+        </t-button>
+      </t-popconfirm>
+    </template>
+
+    <JgSubmitResult
+      v-if="submittedResult"
+      :title="submittedResult.title"
+      :subtitle="submittedResult.subtitle"
+      :business-code="submittedResult.code"
+      :amount-text="submittedResult.amountText"
+      amount-label="原出借本金"
+      business-type-label="补录已出借"
+      :scope-label="submittedResult.scopeLabel"
+      payee-label="借款人"
+      :payee-name="submittedResult.borrowerName"
+      :approval-route="submittedResult.approvalRoute"
+      :sms-timing-hint="submittedResult.smsTimingHint"
+      primary-action-label="查看单据详情"
+      :primary-action-to="submittedResult.detailPath"
+      create-another-label="继续补录"
+      :show-create-another="!isResubmit"
+      secondary-action-label="返回借款总台账"
+      secondary-action-to="/借款总台账"
+      @create-another="handleCreateAnother"
+    />
+
+    <template v-else>
     <t-alert
       v-if="loadError"
       theme="error"
@@ -1094,7 +1255,19 @@ onBeforeUnmount(() => {
         v-if="!isResubmit && canSubmitForm"
         :draft="formDraft"
         :disabled="submitting || uploading"
-      />
+      >
+        <template #actions>
+          <t-button
+            size="small"
+            variant="outline"
+            :loading="formDraft.status.value === 'saving'"
+            :disabled="submitting || uploading || formDraft.status.value === 'conflict'"
+            @click="handleSaveDraftAndStartNext"
+          >
+            存稿并录下一笔
+          </t-button>
+        </template>
+      </JgFormDraftBar>
       <t-alert
         v-if="draftRecheckWarnings.length"
         theme="warning"
@@ -1397,75 +1570,32 @@ onBeforeUnmount(() => {
           theme="error"
           :message="submitError"
         />
-
-        <div class="outbound-loan-backfill-form__actions">
-          <t-button
-            variant="outline"
-            :disabled="submitting"
-            @click="router.push(isResubmit && editId ? `/借款总台账/补录已出借/${encodeURIComponent(editId)}` : '/借款总台账')"
-          >
-            取消返回
-          </t-button>
-          <t-button
-            v-if="isEntityDraft"
-            variant="outline"
-            theme="primary"
-            :loading="submitting"
-            :disabled="uploading || !canSubmitForm || Boolean(openingPolicy.datePolicyError.value)"
-            @click="saveEntityDraft"
-          >
-            保存草稿
-          </t-button>
-          <t-popconfirm
-            v-if="isEntityDraft"
-            theme="danger"
-            content="确认放弃后，本单据状态将变更为「已放弃」，不可再编辑或提交，操作记录将留痕备查。"
-            @confirm="abandonEntityDraft"
-          >
-            <t-button
-              variant="outline"
-              theme="danger"
-              :disabled="submitting || uploading"
-            >
-              放弃草稿
-            </t-button>
-          </t-popconfirm>
-          <t-button
-            v-if="!isResubmit && canSubmitForm"
-            variant="outline"
-            theme="primary"
-            :loading="formDraft.status.value === 'saving'"
-            :disabled="submitting || uploading || formDraft.status.value === 'conflict'"
-            @click="handleManualSaveDraft"
-          >
-            保存草稿
-          </t-button>
-          <t-button
-            v-if="!isResubmit && canSubmitForm"
-            variant="outline"
-            :loading="formDraft.status.value === 'saving'"
-            :disabled="submitting || uploading || formDraft.status.value === 'conflict'"
-            @click="handleSaveDraftAndStartNext"
-          >
-            存稿并录下一笔
-          </t-button>
-          <t-button
-            theme="primary"
-            :loading="submitting"
-            :disabled="uploading || !canSubmitForm || Boolean(openingPolicy.datePolicyError.value)"
-            @click="submit"
-          >
-            {{
-              isResubmit
-                ? "保存并重新提交财务主管复核"
-                : openingPolicy.willDirectConfirm.value
-                  ? "确认补录并立即生效"
-                  : "提交财务主管复核"
-            }}
-          </t-button>
-        </div>
       </t-card>
     </div>
+    </template>
+
+    <template
+      v-if="!submittedResult && !loading && !loadError"
+      #footer
+    >
+      <JgFormActionBar
+        :missing-count="missingRequiredItems.length"
+        :missing-items="missingRequiredItems"
+        :amount-text="actionBarAmountText"
+        amount-label="原出借本金"
+        cancel-label="取消返回"
+        draft-label="保存草稿"
+        :show-draft="(!isResubmit && canSubmitForm) || isEntityDraft"
+        :primary-label="primaryActionLabel"
+        :busy="submitting || savingEntityDraft"
+        :draft-loading="isEntityDraft ? savingEntityDraft : formDraft.status.value === 'saving'"
+        :primary-loading="submitting"
+        :disabled="uploading || !canSubmitForm || Boolean(openingPolicy.datePolicyError.value) || (!isResubmit && formDraft.status.value === 'conflict')"
+        @cancel="router.push(isResubmit && editId ? `/借款总台账/补录已出借/${encodeURIComponent(editId)}` : '/借款总台账')"
+        @save-draft="handleActionBarSaveDraft"
+        @submit="submit"
+      />
+    </template>
   </JgActionPageShell>
 </template>
 
@@ -1565,14 +1695,6 @@ onBeforeUnmount(() => {
   font-size: var(--jg-font-size-body);
   color: var(--jg-color-text-primary);
   overflow-wrap: anywhere;
-}
-
-.outbound-loan-backfill-form__actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: var(--jg-space-md);
-  margin-top: var(--jg-space-md);
 }
 
 @media (max-width: 767px) {
