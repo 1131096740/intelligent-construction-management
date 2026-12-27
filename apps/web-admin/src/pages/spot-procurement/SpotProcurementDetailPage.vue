@@ -1,5 +1,9 @@
 <script setup lang="ts">
 import { useAuthStore } from "../../auth/auth.store";
+import {
+  isFinanceAccountantOnly,
+  resolveEffectiveRoleKeys
+} from "../../lib/payment-execution-role";
 import { businessAmountToPaymentCents, calculateBusinessLineAmount } from "@jiangkong/shared-domain";
 import { formatCentsDisplay, formatYuanDisplay, sumDecimalYuanTexts } from "../../lib/money";
 import ApprovalDocumentDownload from "../../components/approval/ApprovalDocumentDownload.vue";
@@ -992,6 +996,12 @@ function paymentDetailUrl(paymentId: string) {
 function paymentActionLabel(
   payment: SpotProcurementDetailReadModel["payments"][number]
 ) {
+  if (
+    isFinanceAccountantOnly(resolveEffectiveRoleKeys(auth.user)) &&
+    paymentTaskRoute(payment.currentTask.key) === "payer"
+  ) {
+    return "查看付款申请";
+  }
   const presentation = spotPaymentTaskPresentation(payment.currentTask);
   if (
     presentation.actionLabel === "填写" &&

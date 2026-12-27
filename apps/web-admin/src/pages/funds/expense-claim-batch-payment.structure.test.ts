@@ -18,10 +18,10 @@ describe("Epic #707 Phase 2 batch payment web-admin structure & #704 parity", ()
   const expenseClaimApi = readSrc("api/expense-claim.api.ts");
   const fundsWorkbenchApi = readSrc("api/funds-workbench.api.ts");
 
-  it("registers the dedicated fullscreen batch payment route with cashier and comprehensive_director roles", () => {
+  it("registers the dedicated fullscreen batch payment route with cashier, finance_director, and comprehensive_director roles", () => {
     expect(routeRecords).toContain('path: "费用与报销/合并登记实付"');
     expect(routeRecords).toContain("ExpenseClaimBatchPaymentPage.vue");
-    expect(routeRecords).toContain('requiredRoleKeys: ["finance_staff", "comprehensive_director"]');
+    expect(routeRecords).toContain('requiredRoleKeys: ["finance_staff", "finance_director", "comprehensive_director"]');
   });
 
   it("uses fullscreen JgActionPageShell with zero drawers, capability-checked upload/submit, sessionStorage freeze, and password confirmation dialog", () => {

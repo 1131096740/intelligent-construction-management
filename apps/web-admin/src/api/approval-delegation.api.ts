@@ -71,8 +71,17 @@ async function postJson<TResponse>(path: string, body?: unknown, options?: Pick<
   return response.json() as Promise<TResponse>;
 }
 
-async function deleteJson<TResponse>(path: string): Promise<TResponse> {
-  const response = await apiFetch(path, { method: "DELETE" });
+async function deleteJson<TResponse>(path: string, body?: unknown): Promise<TResponse> {
+  const response = await apiFetch(
+    path,
+    body !== undefined
+      ? {
+          method: "DELETE",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body)
+        }
+      : { method: "DELETE" }
+  );
   await ensureOk(response, "操作失败");
   return response.json() as Promise<TResponse>;
 }
@@ -93,8 +102,12 @@ export function createApprovalDelegation(body: CreateApprovalDelegationPayload) 
   return postJson<ApprovalDelegationReadModel>("/approval-delegations", body);
 }
 
-export function revokeApprovalDelegation(delegationId: string) {
-  return deleteJson<ApprovalDelegationReadModel>(`/approval-delegations/${delegationId}`);
+export function revokeApprovalDelegation(delegationId: string, reason?: string) {
+  const normalizedReason = typeof reason === "string" ? reason.trim() : "";
+  return deleteJson<ApprovalDelegationReadModel>(
+    `/approval-delegations/${delegationId}`,
+    normalizedReason ? { reason: normalizedReason } : undefined
+  );
 }
 
 export function fetchApprovalRuleAssignments(projectId?: string) {

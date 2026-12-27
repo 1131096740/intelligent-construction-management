@@ -66,8 +66,8 @@ describe("permission policy table", () => {
     expect(canPerform("operating_takeover.activate", ["finance_director"])).toBe(true);
     expect(canPerform("operating_takeover.manage", ["super_admin"])).toBe(false);
   });
-  it("reserves project operating profile maintenance for finance accountants and directors", () => {
-    expect(canPerform("project.operating_profile.manage", ["finance_accountant"])).toBe(true);
+  it("reserves project operating profile maintenance for finance directors only", () => {
+    expect(canPerform("project.operating_profile.manage", ["finance_accountant"])).toBe(false);
     expect(canPerform("project.operating_profile.manage", ["finance_director"])).toBe(true);
     expect(canPerform("project.operating_profile.manage", ["finance_staff"])).toBe(false);
     expect(canPerform("project.operating_profile.manage", ["project_manager"])).toBe(false);
@@ -106,7 +106,8 @@ describe("permission policy table", () => {
       "spot_procurement.payment.facts.manage",
       "spot_procurement.invoice.manage",
       "spot_procurement.abnormal_termination.request",
-      "temporary_contract_advance.convert_expense"
+      "temporary_contract_advance.convert_expense",
+      "project.operating_profile.manage"
     ] as const) {
       expect(canPerform(strippedFromAccountant, ["finance_accountant"])).toBe(false);
     }

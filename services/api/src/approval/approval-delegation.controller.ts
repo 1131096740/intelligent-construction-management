@@ -4,6 +4,7 @@ import { ServiceScopedAuth } from "../auth/decorators/service-scoped-auth.decora
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { ApprovalDelegationService } from "./approval-delegation.service";
 import { CreateApprovalDelegationDto } from "./dto/create-approval-delegation.dto";
+import { RevokeApprovalDelegationDto } from "./dto/revoke-approval-delegation.dto";
 
 // 委托台账：任何登录用户都可管理自己的委托关系，无需业务审批岗位，故不挂 @RequireProjectRole。
 @Controller("approval-delegations")
@@ -42,7 +43,12 @@ export class ApprovalDelegationController {
   }
 
   @Delete(":delegationId")
-  revoke(@Param("delegationId") delegationId: string, @CurrentUser() user: AuthenticatedUser) {
-    return this.delegations.revoke(delegationId, user.id);
+  revoke(
+    @Param("delegationId") delegationId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body?: RevokeApprovalDelegationDto,
+    @Query("reason") queryReason?: string
+  ) {
+    return this.delegations.revoke(delegationId, user.id, body?.reason ?? queryReason);
   }
 }

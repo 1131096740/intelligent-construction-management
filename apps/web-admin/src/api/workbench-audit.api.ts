@@ -127,6 +127,8 @@ export interface AuditLogQueryParams {
   businessType?: string;
   dateFrom?: string;
   dateTo?: string;
+  sortBy?: string;
+  sortOrder?: "asc" | "desc";
 }
 
 export interface FileDownloadAuditQueryParams {
@@ -140,6 +142,8 @@ export interface FileDownloadAuditQueryParams {
   downloadReason?: string;
   dateFrom?: string;
   dateTo?: string;
+  sortBy?: string;
+  sortOrder?: "asc" | "desc";
 }
 
 export interface AuditLogProjectContext {

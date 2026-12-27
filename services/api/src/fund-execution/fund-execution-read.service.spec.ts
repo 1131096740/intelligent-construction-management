@@ -193,6 +193,7 @@ describe("FundExecutionService read model", () => {
     expect(list[0]).toMatchObject({
       caseRef: "case-new",
       summary: "钢材供应商尾款认领",
+      projectIds: ["proj-1"],
       projectName: "示范项目一",
       counterpartyName: "成都钢材公司",
       handlerName: "财务主管乙",

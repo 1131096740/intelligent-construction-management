@@ -47,6 +47,8 @@ export interface AuditLogListQuery {
   businessType?: string;
   dateFrom?: string;
   dateTo?: string;
+  sortBy?: string;
+  sortOrder?: string;
 }
 
 export interface FileDownloadAuditListQuery {
@@ -60,8 +62,16 @@ export interface FileDownloadAuditListQuery {
   downloadReason?: string;
   dateFrom?: string;
   dateTo?: string;
+  sortBy?: string;
+  sortOrder?: string;
   summaryOnly?: boolean | string;
 }
+
+type AuditRecentSortKey = "occurredAt" | "action" | "businessType" | "actor";
+type AuditDownloadSortKey = "occurredAt" | "actor" | "action" | "fileName";
+type AuditSortOrder = "asc" | "desc";
+
+const SERVER_DERIVED_SORT_MAX_ROWS = 5000;
 
 export interface ResolvedAuditProject {
   id: string;
@@ -176,13 +186,32 @@ export class AuditService {
       keyword: query?.keyword
     });
     const listWhere = mergeWhere(scopeWhere, this.categoryWhere(category));
+    const sort = this.parseRecentSort(query?.sortBy, query?.sortOrder);
+    const canCount = typeof this.prisma.auditLog.count === "function";
 
-    const findArgs: Prisma.AuditLogFindManyArgs = {
-      take: pageSize,
-      orderBy: { createdAt: "desc" },
-      ...(skip > 0 ? { skip } : {}),
-      ...(listWhere ? { where: listWhere } : {})
-    };
+    let precomputedTotal: number | undefined;
+    let useDerivedSort = false;
+    if (sort?.key === "actor") {
+      if (canCount) {
+        precomputedTotal = await this.prisma.auditLog.count(listWhere ? { where: listWhere } : undefined);
+        useDerivedSort = precomputedTotal <= SERVER_DERIVED_SORT_MAX_ROWS;
+      } else {
+        useDerivedSort = true;
+      }
+    }
+
+    const findArgs: Prisma.AuditLogFindManyArgs = useDerivedSort
+      ? {
+          take: SERVER_DERIVED_SORT_MAX_ROWS,
+          orderBy: { createdAt: "desc" },
+          ...(listWhere ? { where: listWhere } : {})
+        }
+      : {
+          take: pageSize,
+          orderBy: this.buildPrismaOrderBy(sort),
+          ...(skip > 0 ? { skip } : {}),
+          ...(listWhere ? { where: listWhere } : {})
+        };
     const logs = await this.prisma.auditLog.findMany(findArgs);
 
     const actorIds = [...new Set(logs.map((log) => log.actorUserId).filter(Boolean))] as string[];
@@ -190,7 +219,7 @@ export class AuditService {
       ? await this.prisma.user.findMany({ where: { id: { in: actorIds } } })
       : [];
     const userById = new Map(users.map((user) => [user.id, user]));
-    const rows = logs.map((log) => {
+    const mappedRows = logs.map((log) => {
       const actor = log.actorUserId ? userById.get(log.actorUserId) : null;
       const actorName = actor?.name ?? "系统";
       const actionLabel = resolveAuditActionLabel(log.action);
@@ -229,10 +258,15 @@ export class AuditService {
         trace: this.trace(log)
       };
     });
+    const rows = useDerivedSort && sort
+      ? this.sortDerivedAuditRows(mappedRows, sort.key, sort.direction).slice(skip, skip + pageSize)
+      : mappedRows;
 
-    const canCount = typeof this.prisma.auditLog.count === "function";
     if (canCount) {
-      const totalPromise = this.prisma.auditLog.count(listWhere ? { where: listWhere } : undefined);
+      const totalPromise =
+        precomputedTotal !== undefined
+          ? Promise.resolve(precomputedTotal)
+          : this.prisma.auditLog.count(listWhere ? { where: listWhere } : undefined);
       const scopeTotalPromise =
         listWhere === scopeWhere
           ? totalPromise
@@ -263,11 +297,11 @@ export class AuditService {
 
     return {
       rows,
-      total: rows.length,
+      total: mappedRows.length,
       page,
       pageSize,
       summary: {
-        total: rows.length,
+        total: mappedRows.length,
         login: logs.filter((log) => matchesAuditActionCategory(log.action, "login")).length,
         approval: logs.filter((log) => matchesAuditActionCategory(log.action, "approval")).length,
         file: logs.filter((log) => matchesAuditActionCategory(log.action, "file")).length,
@@ -343,12 +377,30 @@ export class AuditService {
       };
     }
 
-    const findArgs: Prisma.AuditLogFindManyArgs = {
-      take: pageSize,
-      orderBy: { createdAt: "desc" },
-      where,
-      ...(skip > 0 ? { skip } : {})
-    };
+    const sort = this.parseDownloadSort(query?.sortBy, query?.sortOrder);
+    let precomputedTotal: number | undefined;
+    let useDerivedSort = false;
+    if (sort?.key === "actor" || sort?.key === "fileName") {
+      if (canCount) {
+        precomputedTotal = await this.prisma.auditLog.count({ where });
+        useDerivedSort = precomputedTotal <= SERVER_DERIVED_SORT_MAX_ROWS;
+      } else {
+        useDerivedSort = true;
+      }
+    }
+
+    const findArgs: Prisma.AuditLogFindManyArgs = useDerivedSort
+      ? {
+          take: SERVER_DERIVED_SORT_MAX_ROWS,
+          orderBy: { createdAt: "desc" },
+          where
+        }
+      : {
+          take: pageSize,
+          orderBy: this.buildPrismaOrderBy(sort),
+          where,
+          ...(skip > 0 ? { skip } : {})
+        };
     const logs = await this.prisma.auditLog.findMany(findArgs);
 
     const actorIds = [...new Set(logs.map((log) => log.actorUserId).filter(Boolean))] as string[];
@@ -378,7 +430,7 @@ export class AuditService {
     ]);
     const userById = new Map(users.map((user) => [user.id, user]));
     const fileById = new Map(files.map((file) => [file.id, file]));
-    const rows = logs.map((log) => {
+    const mappedRows = logs.map((log) => {
       const actor = log.actorUserId ? userById.get(log.actorUserId) : null;
       const actorName = actor?.name ?? "系统";
       const metadata = jsonObject(log.metadata);
@@ -458,11 +510,14 @@ export class AuditService {
           : "已按权限记录，未返回文件链接或访问凭证"
       };
     });
+    const rows = useDerivedSort && sort
+      ? this.sortDerivedDownloadRows(mappedRows, sort.key, sort.direction).slice(skip, skip + pageSize)
+      : mappedRows;
 
     const missingReason = rows.filter((row) => row.downloadReason === "未记录原因").length;
     if (canCount) {
       const [total, ticket, downloaded] = await Promise.all([
-        this.prisma.auditLog.count({ where }),
+        precomputedTotal !== undefined ? Promise.resolve(precomputedTotal) : this.prisma.auditLog.count({ where }),
         this.prisma.auditLog.count({
           where: mergeWhere(where, { action: { in: [...FILE_DOWNLOAD_TICKET_ACTIONS] } })
         }),
@@ -492,11 +547,11 @@ export class AuditService {
 
     return {
       rows,
-      total: rows.length,
+      total: mappedRows.length,
       page,
       pageSize,
       summary: {
-        total: rows.length,
+        total: mappedRows.length,
         ticket: logs.filter(
           (log) => log.action === "file.download.ticket" || log.action === "file.preview.ticket"
         ).length,
@@ -505,6 +560,94 @@ export class AuditService {
       },
       ...(resolvedProject ? { project: resolvedProject } : {})
     };
+  }
+
+  private parseSortOrder(raw: string | undefined): AuditSortOrder | undefined {
+    const normalized = raw?.trim().toLowerCase();
+    if (normalized === "asc" || normalized === "desc") return normalized;
+    return undefined;
+  }
+
+  private parseRecentSort(
+    sortBy?: string,
+    sortOrder?: string
+  ): { key: AuditRecentSortKey; direction: AuditSortOrder } | null {
+    const rawKey = sortBy?.trim();
+    const rawOrder = this.parseSortOrder(sortOrder);
+    if (!rawKey && !rawOrder) return null;
+    const key: AuditRecentSortKey =
+      rawKey === "action" || rawKey === "businessType" || rawKey === "actor" || rawKey === "occurredAt"
+        ? rawKey
+        : "occurredAt";
+    return { key, direction: rawOrder ?? "desc" };
+  }
+
+  private parseDownloadSort(
+    sortBy?: string,
+    sortOrder?: string
+  ): { key: AuditDownloadSortKey; direction: AuditSortOrder } | null {
+    const rawKey = sortBy?.trim();
+    const rawOrder = this.parseSortOrder(sortOrder);
+    if (!rawKey && !rawOrder) return null;
+    const key: AuditDownloadSortKey =
+      rawKey === "actor" || rawKey === "action" || rawKey === "fileName" || rawKey === "occurredAt"
+        ? rawKey
+        : "occurredAt";
+    return { key, direction: rawOrder ?? "desc" };
+  }
+
+  private buildPrismaOrderBy(
+    sort: { key: AuditRecentSortKey | AuditDownloadSortKey; direction: AuditSortOrder } | null
+  ): Prisma.AuditLogOrderByWithRelationInput | Prisma.AuditLogOrderByWithRelationInput[] {
+    if (!sort) {
+      return { createdAt: "desc" };
+    }
+    switch (sort.key) {
+      case "action":
+        return [{ action: sort.direction }, { createdAt: "desc" }, { id: "desc" }];
+      case "businessType":
+        return [{ businessType: sort.direction }, { createdAt: "desc" }, { id: "desc" }];
+      case "actor":
+        return [{ actorUserId: sort.direction }, { createdAt: "desc" }, { id: "desc" }];
+      case "occurredAt":
+      default:
+        return [{ createdAt: sort.direction }, { id: sort.direction }];
+    }
+  }
+
+  private sortDerivedAuditRows<T extends { id: string; occurredAt: string; actor: string }>(
+    rows: T[],
+    key: AuditRecentSortKey,
+    direction: AuditSortOrder
+  ): T[] {
+    const factor = direction === "asc" ? 1 : -1;
+    return [...rows].sort((left, right) => {
+      const diff =
+        key === "actor"
+          ? left.actor.localeCompare(right.actor, "zh-Hans-CN", { numeric: true }) * factor
+          : 0;
+      if (diff !== 0) return diff;
+      const timeDiff = Date.parse(right.occurredAt) - Date.parse(left.occurredAt);
+      if (Number.isFinite(timeDiff) && timeDiff !== 0) return timeDiff;
+      return right.id.localeCompare(left.id);
+    });
+  }
+
+  private sortDerivedDownloadRows<T extends { id: string; occurredAt: string; actor: string; fileName: string }>(
+    rows: T[],
+    key: AuditDownloadSortKey,
+    direction: AuditSortOrder
+  ): T[] {
+    const factor = direction === "asc" ? 1 : -1;
+    return [...rows].sort((left, right) => {
+      const leftVal = key === "fileName" ? left.fileName : left.actor;
+      const rightVal = key === "fileName" ? right.fileName : right.actor;
+      const diff = leftVal.localeCompare(rightVal, "zh-Hans-CN", { numeric: true }) * factor;
+      if (diff !== 0) return diff;
+      const timeDiff = Date.parse(right.occurredAt) - Date.parse(left.occurredAt);
+      if (Number.isFinite(timeDiff) && timeDiff !== 0) return timeDiff;
+      return right.id.localeCompare(left.id);
+    });
   }
 
   private hasPositiveParam(raw: string | number | undefined): boolean {

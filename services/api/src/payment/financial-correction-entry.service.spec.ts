@@ -167,4 +167,58 @@ describe("统一更正入口：实际采购批次", () => {
       expect.objectContaining({ key: "record_payment_refund", enabled: true, path: "/付款管理/pay-1?tab=execution" })
     ]);
   });
+
+  it("routes confirmed signed and formal settlements new_signed_settlement action to /结算工作台/已签登记 with projectId and contractId", async () => {
+    const signedHarness = serviceWith({
+      project: { findMany: jest.fn().mockResolvedValue([{ id: "proj-1" }]) },
+      projectMember: { findMany: jest.fn().mockResolvedValue([]) },
+      projectRosterMember: { groupBy: jest.fn().mockResolvedValue([]) },
+      signedContractSettlement: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: "scs-1",
+          projectId: "proj-1",
+          ownerUserId: "user-1",
+          number: "JS-2026-001",
+          contractId: "ct-1",
+          state: "confirmed",
+          amountYuan: "1000.00"
+        })
+      },
+      $queryRaw: jest.fn().mockResolvedValue([])
+    });
+    const signedRes = await signedHarness.service.capability("settlement", "scs-1", "finance-1");
+    expect(signedRes.actions).toEqual([
+      expect.objectContaining({
+        key: "new_signed_settlement",
+        enabled: true,
+        path: "/结算工作台/已签登记?projectId=proj-1&contractId=ct-1"
+      })
+    ]);
+
+    const formalHarness = serviceWith({
+      project: { findMany: jest.fn().mockResolvedValue([{ id: "proj-2" }]) },
+      projectMember: { findMany: jest.fn().mockResolvedValue([]) },
+      projectRosterMember: { groupBy: jest.fn().mockResolvedValue([]) },
+      signedContractSettlement: { findFirst: jest.fn().mockResolvedValue(null) },
+      settlement: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: "st-2",
+          projectId: "proj-2",
+          preparedByUserId: "user-1",
+          code: "JS-2026-002",
+          contractId: "ct-2",
+          status: "effective"
+        })
+      },
+      $queryRaw: jest.fn().mockResolvedValue([])
+    });
+    const formalRes = await formalHarness.service.capability("settlement", "st-2", "finance-1");
+    expect(formalRes.actions).toEqual([
+      expect.objectContaining({
+        key: "new_signed_settlement",
+        enabled: true,
+        path: "/结算工作台/已签登记?projectId=proj-2&contractId=ct-2"
+      })
+    ]);
+  });
 });

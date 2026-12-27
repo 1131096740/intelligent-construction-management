@@ -399,6 +399,7 @@ describe("M4 Governance & Statement UI components", () => {
       "chairman",
       "general_manager",
       "deputy_general_manager",
+      "contract_director",
       "finance_director",
       "finance_accountant",
       "finance_staff",
@@ -409,7 +410,6 @@ describe("M4 Governance & Statement UI components", () => {
     }
     for (const denied of [
       "contract_staff",
-      "contract_director",
       "super_admin",
       "employee",
       "budget_staff"

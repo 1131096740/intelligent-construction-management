@@ -84,7 +84,7 @@ describe("BusinessEntrySceneAccessRegistry", () => {
           ? {
               kind: "business_action",
               action: "project.operating_profile.manage",
-              roleScope: "project"
+              roleScope: "effective"
             }
           : definition.key === "project_upstream_fund_fact"
             ? {

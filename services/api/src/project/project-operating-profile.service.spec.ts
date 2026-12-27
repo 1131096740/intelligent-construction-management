@@ -38,7 +38,7 @@ describe("ProjectOperatingProfileService", () => {
       }]) },
       user: { findUnique: jest.fn().mockResolvedValue({ id: "finance-1", isActive: true }) },
       userPosition: { findMany: jest.fn().mockResolvedValue([]) },
-      projectMember: { findMany: jest.fn().mockResolvedValue([{ positionKey: "finance_accountant" }]) },
+      projectMember: { findMany: jest.fn().mockResolvedValue([{ positionKey: "finance_director" }]) },
       position: { findMany: jest.fn().mockResolvedValue([]) }
     };
     const service = new ProjectOperatingProfileService(prisma as never);
@@ -79,7 +79,7 @@ describe("ProjectOperatingProfileService", () => {
       },
       userPosition: { findMany: jest.fn().mockResolvedValue([]) },
       projectMember: {
-        findMany: jest.fn().mockResolvedValue([{ positionKey: "finance_accountant" }])
+        findMany: jest.fn().mockResolvedValue([{ positionKey: "finance_director" }])
       },
       position: { findMany: jest.fn().mockResolvedValue([]) },
       project: {
@@ -122,7 +122,7 @@ describe("ProjectOperatingProfileService", () => {
       user: { findUnique: jest.fn().mockResolvedValue({ id: "finance-1", isActive: true }) },
       userPosition: { findMany: jest.fn().mockResolvedValue([]) },
       projectMember: {
-        findMany: jest.fn().mockResolvedValue([{ positionKey: "finance_accountant" }])
+        findMany: jest.fn().mockResolvedValue([{ positionKey: "finance_director" }])
       },
       position: { findMany: jest.fn().mockResolvedValue([]) },
       project: {
@@ -149,7 +149,7 @@ describe("ProjectOperatingProfileService", () => {
     const tx = {
       user: { findUnique: jest.fn().mockResolvedValue({ id: "finance-1", isActive: true }) },
       userPosition: { findMany: jest.fn().mockResolvedValue([]) },
-      projectMember: { findMany: jest.fn().mockResolvedValue([{ positionKey: "finance_accountant" }]) },
+      projectMember: { findMany: jest.fn().mockResolvedValue([{ positionKey: "finance_director" }]) },
       position: { findMany: jest.fn().mockResolvedValue([]) },
       project: {
         findUnique: jest.fn().mockResolvedValue({
@@ -787,6 +787,67 @@ describe("ProjectOperatingProfileService", () => {
         })
       ).rejects.toThrow("经营接管完成后不能清空经营接管完成日");
       expect(reviewing.tx.project.update).not.toHaveBeenCalled();
+    });
+
+    it("allows global finance_director to enable operating ledger while denying finance_accountant writes", async () => {
+      const globalDirectorTx = {
+        user: { findUnique: jest.fn().mockResolvedValue({ id: "director-global", isActive: true }) },
+        userPosition: { findMany: jest.fn().mockResolvedValue([{ positionId: "pos-fd" }]) },
+        projectMember: { findMany: jest.fn().mockResolvedValue([]) },
+        position: { findMany: jest.fn().mockResolvedValue([{ key: "finance_director" }]) },
+        project: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "project-1",
+            operatingLedgerEffectiveDate: null,
+            takeoverCompletedDate: null,
+            takeoverStatus: "preparing"
+          }),
+          update: jest.fn().mockResolvedValue({
+            id: "project-1",
+            operatingLedgerEffectiveDate: new Date("2026-12-27T00:00:00.000Z"),
+            takeoverCompletedDate: null,
+            takeoverStatus: "operating_with_takeover"
+          })
+        },
+        auditLog: { create: jest.fn() }
+      };
+      const directorService = new ProjectOperatingProfileService(transactionPrisma(globalDirectorTx) as never);
+      await expect(
+        directorService.updateProfile("project-1", "director-global", {
+          operatingLedgerEffectiveDate: "2026-12-27",
+          takeoverStatus: "operating_with_takeover"
+        })
+      ).resolves.toMatchObject({
+        operatingLedgerEffectiveDate: "2026-12-27",
+        takeoverStatus: "operating_with_takeover"
+      });
+      expect(globalDirectorTx.userPosition.findMany).toHaveBeenCalledWith({
+        where: { userId: "director-global", OR: [{ projectId: null }, { projectId: "project-1" }] },
+        select: { positionId: true }
+      });
+
+      const accountantTx = {
+        user: { findUnique: jest.fn().mockResolvedValue({ id: "acc-1", isActive: true }) },
+        userPosition: { findMany: jest.fn().mockResolvedValue([{ positionId: "pos-fa" }]) },
+        projectMember: { findMany: jest.fn().mockResolvedValue([{ positionKey: "finance_accountant" }]) },
+        position: { findMany: jest.fn().mockResolvedValue([{ key: "finance_accountant" }]) },
+        project: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "project-1",
+            operatingLedgerEffectiveDate: null,
+            takeoverCompletedDate: null,
+            takeoverStatus: "preparing"
+          }),
+          update: jest.fn()
+        }
+      };
+      const accountantService = new ProjectOperatingProfileService(transactionPrisma(accountantTx) as never);
+      await expect(
+        accountantService.updateProfile("project-1", "acc-1", {
+          operatingLedgerEffectiveDate: "2026-12-27"
+        })
+      ).rejects.toThrow("只有财务主管可以维护项目经营档案");
+      expect(accountantTx.project.update).not.toHaveBeenCalled();
     });
   });
 });

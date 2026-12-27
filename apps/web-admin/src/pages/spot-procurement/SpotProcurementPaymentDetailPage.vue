@@ -124,6 +124,7 @@ import { parseOptionalBankFeeYuanToCentsString } from "../../lib/bank-fee-input"
 import {
   canActorExecuteCompanyAccount,
   canExecuteFundAccount,
+  isFinanceAccountantOnly,
   normalizeDirectorProxyReason,
   requiresDirectorProxyReason,
   resolveEffectiveRoleKeys,
@@ -247,6 +248,7 @@ const fundingError = ref("");
 const fundingScopeKey = ref("");
 let latestFundingRequest = 0;
 const effectiveRoles = computed(() => resolveEffectiveRoleKeys(auth.user));
+const isAccountantReadonly = computed(() => isFinanceAccountantOnly(effectiveRoles.value));
 const canRecordCompanyPayment = computed(() =>
   canActorExecuteCompanyAccount(effectiveRoles.value) &&
   (detail.value?.canRecordCompanyPayment ?? true)
@@ -389,7 +391,9 @@ const isLegacyFinanceDirectorReview = computed(() =>
   spotProcurementPaymentCapability.value?.approval.currentRoleKeys.length === 1 &&
   spotProcurementPaymentCapability.value?.approval.currentRoleKeys[0] === "finance_director"
 );
-const payerManagement = computed(() => payment.value?.payerManagement ?? null);
+const payerManagement = computed(() =>
+  isAccountantReadonly.value ? null : payment.value?.payerManagement ?? null
+);
 const approvalApproveDestination = computed(() => {
   const node = detail.value?.approval.currentNodeName ?? "";
   if (node.includes("、")) {
@@ -1175,6 +1179,7 @@ function saveAndExitApplication(
 }
 
 function openPayer(trigger: HTMLElement | null = null) {
+  if (isAccountantReadonly.value) return;
   const current = detail.value;
   if (!current || !current.payment.payerManagement?.visible) return;
   payerOpenedPaymentId = current.payment.id;
@@ -1215,6 +1220,7 @@ function parseSpotPayerChoice(choice: string): { payerAccountKind: SpotPaymentPa
   throw new Error("请选择我方付款主体");
 }
 async function savePayer() {
+  if (isAccountantReadonly.value) return;
   const current = detail.value;
   if (
     !current ||

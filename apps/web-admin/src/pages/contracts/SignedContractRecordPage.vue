@@ -29,14 +29,19 @@
           未签合同请走「新建合同（送审）」；线下已签且无历史结/收付款走本页补录；老项目已有历史结/收付款请走「历史合同接管」。
         </p>
       </div>
-      <div class="signed-record-actions">
+      <div
+        v-if="canCreateContract || canAccessHistoricalTakeover"
+        class="signed-record-actions"
+      >
         <JgBusinessRecordLink
+          v-if="canCreateContract"
           to="/合同工作台/新建"
           appearance="button-outline"
           size="small"
           label="前往新建合同（送审）"
         />
         <JgBusinessRecordLink
+          v-if="canAccessHistoricalTakeover"
           to="/历史合同接管"
           appearance="button-outline"
           size="small"
@@ -155,11 +160,15 @@
 
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onMounted, ref, watch } from "vue";
+import { canPerform, hasNavigationEntryAccess } from "@jiangkong/shared-domain";
+import { useAuthStore } from "../../auth/auth.store";
+import { getActiveStoreRegistry } from "../../stores/reactive-store";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import JgBusinessHelp from "../../components/JgBusinessHelp.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import { useCompactViewport } from "../../composables/useCompactViewport";
 import { useRoute, useRouter } from "vue-router";
+import { fetchProjects } from "../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import {
   fetchProjectOperatingProfile,
@@ -191,6 +200,22 @@ function queryText(raw: unknown): string {
 const route = useRoute();
 const router = useRouter();
 const isCompact = useCompactViewport();
+const auth = getActiveStoreRegistry() ? useAuthStore() : null;
+const actorRoles = computed(() => [
+  ...(auth?.user?.roleKeys ?? []),
+  ...(auth?.user?.globalRoleKeys ?? [])
+]);
+const canCreateContract = computed(() =>
+  !auth?.user || canPerform("contract.create", actorRoles.value)
+);
+const canCreateSignedRecord = computed(() =>
+  !auth?.user ||
+  hasNavigationEntryAccess("signed_contract_record", auth.user.roleKeys, auth.user.globalRoleKeys)
+);
+const canAccessHistoricalTakeover = computed(() =>
+  !auth?.user ||
+  hasNavigationEntryAccess("historical_contract_takeover", auth.user.roleKeys, auth.user.globalRoleKeys)
+);
 
 const activeType = ref<SignedRecordType>(normalizeType(route.query.type));
 const selectedProjectId = ref(queryText(route.query.projectId));
@@ -246,7 +271,13 @@ async function loadProjects() {
   projectsLoading.value = true;
   projectsError.value = "";
   try {
-    const items = await listSimpleContractProjects();
+    let items: Array<{ id: string; code?: string | null; name: string }> = [];
+    if (canCreateSignedRecord.value) {
+      items = await listSimpleContractProjects();
+    }
+    if (!items.length) {
+      items = await fetchProjects();
+    }
     projectOptions.value = items.map((item) => ({
       label: item.code ? `${item.code} · ${item.name}` : item.name,
       value: item.id

@@ -947,6 +947,9 @@ const syncedApprovalProject = computed({
   get: () => filters.value.projectName,
   set: (value: string) => {
     filters.value = { ...filters.value, projectName: value };
+    if (value && syncedApprovalProjectId.value) {
+      syncedApprovalProjectId.value = "";
+    }
   }
 });
 const syncedApprovalBusinessType = computed({
@@ -1252,6 +1255,7 @@ const canStartExpenseClaimFromEmpty = computed(() => {
 
 const effectiveFilters = computed<ApprovalCenterFilters>(() => ({
   ...filters.value,
+  projectId: syncedApprovalProjectId.value.trim(),
   actionGroup: activeView.value === "pendingApproval" ? filters.value.actionGroup : "all",
   overdueOnly: isWorkItemView.value ? filters.value.overdueOnly : false
 }));
@@ -1489,6 +1493,7 @@ const activeAdvancedFilterCount = computed(() => {
 });
 
 const activeFilterCount = computed(() => [
+  syncedApprovalProjectId.value.trim(),
   filters.value.projectName,
   filters.value.businessType,
   filters.value.status,
@@ -1581,6 +1586,19 @@ const activeFilterChips = computed<JgFilterChip[]>(() => {
   if (filters.value.keyword.trim()) {
     chips.push({ key: "keyword", label: "关键词", valueLabel: filters.value.keyword.trim() });
   }
+  if (syncedApprovalProjectId.value.trim() && !filters.value.projectName) {
+    const matchedRow = activeRawRows.value.find(
+      (row) => row.projectId === syncedApprovalProjectId.value.trim()
+    );
+    chips.push({
+      key: "projectId",
+      label: "项目",
+      valueLabel:
+        matchedRow?.projectName && matchedRow.projectName !== "—"
+          ? matchedRow.projectName
+          : "已选项目"
+    });
+  }
   if (filters.value.projectName) {
     chips.push({ key: "projectName", label: "项目", valueLabel: filters.value.projectName });
   }
@@ -1605,6 +1623,7 @@ const activeFilterChips = computed<JgFilterChip[]>(() => {
 function removeFilterChip(key: string) {
   if (key === "actionGroup") filters.value = { ...filters.value, actionGroup: "all" };
   else if (key === "keyword") filters.value = { ...filters.value, keyword: "" };
+  else if (key === "projectId") syncedApprovalProjectId.value = "";
   else if (key === "projectName") filters.value = { ...filters.value, projectName: "" };
   else if (key === "businessType") filters.value = { ...filters.value, businessType: "" };
   else if (key === "status") filters.value = { ...filters.value, status: "" };

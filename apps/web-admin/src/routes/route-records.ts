@@ -3,6 +3,7 @@ import {
   ACTION_REQUIRED_ROLES,
   ARCHIVE_READ_ROLE_KEYS,
   COMPANY_ENTITY_READER_ROLES,
+  CONTRACT_ARCHIVE_FILE_DOWNLOAD_ROLE_KEYS,
   HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS,
   ORGANIZATION_DIRECTORY_READ_ROLE_KEYS,
   SETTLEMENT_TEMPLATE_ADMIN_ROLE_KEYS,
@@ -193,7 +194,7 @@ export const webAdminRoutes: RouteRecordRaw[] = [
         path: "合同工作台/已签补录",
         component: () => import("../pages/contracts/SignedContractRecordPage.vue"),
         meta: { accessMode: "role_scoped",
-          requiredRoleKeys: navigationEntryRoleKeys("signed_contract_record"),
+          requiredRoleKeys: navigationEntryRoleKeys("ledger_contract"),
           title: "已签合同补录"
         }
       },
@@ -384,7 +385,7 @@ export const webAdminRoutes: RouteRecordRaw[] = [
       {
         path: "结算工作台/已签登记",
         component: () => import("../pages/settlements/SignedContractSettlementPage.vue"),
-        meta: { accessMode: "role_scoped", requiredRoleKeys: ["contract_staff", "contract_director"], title: "已签结算登记", activeNavigationPath: "/结算工作台" }
+        meta: { accessMode: "role_scoped", requiredRoleKeys: CONTRACT_ARCHIVE_FILE_DOWNLOAD_ROLE_KEYS, title: "已签结算登记", activeNavigationPath: "/结算工作台" }
       },
       {
         path: "结算工作台/新建",
@@ -1020,7 +1021,7 @@ export const webAdminRoutes: RouteRecordRaw[] = [
         path: "费用与报销/合并登记实付",
         component: () => import("../pages/funds/ExpenseClaimBatchPaymentPage.vue"),
         meta: { accessMode: "role_scoped",
-          requiredRoleKeys: ["finance_staff", "comprehensive_director"],
+          requiredRoleKeys: ["finance_staff", "finance_director", "comprehensive_director"],
           title: "合并登记报销实付",
           activeNavigationPath: "/统一资金办理工作台"
         }

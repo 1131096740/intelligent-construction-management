@@ -145,6 +145,9 @@ it("PUR-01 approved purchase notifies current project materials staff once and s
   expect(intents).toEqual([expect.objectContaining({
     businessLabel:"零星材料待采购",dutyName:"项目物资采购",amountText:"预计 12.0001 元",targetPath:"/零星采购/procurement-1",
   })]);
+  const queuedPurchase = [...notices.values()].find(row => row.metadata.event === "queued" && row.metadata.phase === "purchase");
+  expect(queuedPurchase?.metadata.link).toBe("/零星采购/procurement-1");
+  expect(queuedPurchase?.metadata.link).not.toBe("/零星材料采购");
   expect([...notices.values()].filter(row => row.metadata.event === "accepted")).toHaveLength(1);
 });
 

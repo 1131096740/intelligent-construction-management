@@ -93,6 +93,7 @@ describe("navigation entry access matrix", () => {
       "fund_account",
       "fund_handling_workbench",
       "fund_execution_cases",
+      "fund_movement_workbench",
       "correction_center",
       "project_workbench",
       "archives",
@@ -439,6 +440,36 @@ describe("navigation entry access matrix", () => {
       "super_admin"
     ] as const) {
       expect(visible(denied).has("payment_workbench"), `${denied} 不应可见 payment_workbench`).toBe(false);
+    }
+  });
+
+  it("所有全局级菜单均声明 globalOnly，项目级兼岗（globalRoleKeys 为空）不会看到会被踢回首页的全局入口", () => {
+    const globalOnlyEntries: readonly NavigationEntryKey[] = [
+      "clearing_workbench",
+      "global_invoice_allocation",
+      "employee_management",
+      "organization_governance",
+      "settlement_template_workbench",
+      "fund_account",
+      "loan_ledger",
+      "contract_legacy_debt_offset",
+      "fund_execution_cases",
+      "fund_movement_workbench",
+      "audit_logs",
+      "company_entity"
+    ];
+    for (const entry of globalOnlyEntries) {
+      const roles = navigationEntryRoleKeys(entry) ?? [];
+      expect(roles.length, `${entry} 应具备岗位集合`).toBeGreaterThan(0);
+      const sampleRole = roles[0]!;
+      expect(
+        visibleNavigationEntryKeys([sampleRole], []),
+        `仅项目级 ${sampleRole} 不应看到全局菜单 ${entry}`
+      ).not.toContain(entry);
+      expect(
+        visibleNavigationEntryKeys([sampleRole], [sampleRole]),
+        `全局 ${sampleRole} 应看到全局菜单 ${entry}`
+      ).toContain(entry);
     }
   });
 });

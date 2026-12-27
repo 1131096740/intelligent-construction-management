@@ -1060,8 +1060,7 @@ onMounted(() => {
           <div
             v-if="
               detail.canDirectArchiveConfirm ||
-              detail.availableActions.includes('confirm_archive') ||
-              detail.applicantRoleKey === 'contract_director'
+              detail.availableActions.includes('confirm_archive')
             "
             class="ext-mb"
           >

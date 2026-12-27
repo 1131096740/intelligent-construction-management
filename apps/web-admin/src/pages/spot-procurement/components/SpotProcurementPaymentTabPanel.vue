@@ -32,6 +32,11 @@ import { centsTextToYuanText } from "../../../lib/money";
 import { formatBeijingDateTime } from "../../../lib/date-display";
 import { sanitizeLedgerDisplayText } from "../../../lib/ledger-plain-text";
 import {
+  isFinanceAccountantOnly,
+  resolveEffectiveRoleKeys
+} from "../../../lib/payment-execution-role";
+import {
+  paymentTaskRoute,
   resolveSpotPaymentMerchantPayeeDisplay,
   spotPaymentStatusSemantic,
   spotPaymentTaskPresentation
@@ -40,6 +45,9 @@ import PaymentTaskQueue from "./PaymentTaskQueue.vue";
 
 const router = useRouter();
 const auth = useAuthStore();
+const isAccountantReadonly = computed(() =>
+  isFinanceAccountantOnly(resolveEffectiveRoleKeys(auth.user))
+);
 const isCompact = useCompactViewport(767);
 const loading = ref(false);
 const loadError = ref("");
@@ -222,8 +230,33 @@ function money(cents: string | null | undefined) {
   }
 }
 
+function normalizeTaskForActor(row: SpotProcurementPaymentListItemReadModel) {
+  if (isAccountantReadonly.value && paymentTaskRoute(row.currentTask.key) === "payer") {
+    return {
+      ...row.currentTask,
+      key: "view_only" as const,
+      enabled: true,
+      scope: "none" as const,
+      priority: 0 as const,
+      label: "查看详情",
+      hint: "当前为会计只读查账视图，付款主体由经办/出纳/主管维护。"
+    };
+  }
+  return row.currentTask;
+}
+
+const queueRows = computed<SpotProcurementPaymentListItemReadModel[]>(() =>
+  isAccountantReadonly.value
+    ? rows.value.map((row) =>
+        paymentTaskRoute(row.currentTask.key) === "payer"
+          ? { ...row, currentTask: normalizeTaskForActor(row) }
+          : row
+      )
+    : rows.value
+);
+
 function taskPresentation(row: SpotProcurementPaymentListItemReadModel) {
-  return spotPaymentTaskPresentation(row.currentTask);
+  return spotPaymentTaskPresentation(normalizeTaskForActor(row));
 }
 
 function paymentMatterSummary(row: SpotProcurementPaymentListItemReadModel): string {
@@ -412,7 +445,7 @@ onMounted(() => void Promise.all([loadProjects(), loadPayments()]));
     </h2>
 
     <PaymentTaskQueue
-      :rows="rows"
+      :rows="queueRows"
       :counts="viewCounts"
       :active-view="activeView"
       :loading="loading"

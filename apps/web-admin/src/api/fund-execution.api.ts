@@ -75,6 +75,7 @@ export interface FundExecutionCaseListItem {
   occurredAt: string;
   reason: string;
   summary?: string | null;
+  projectIds?: string[];
   projectName?: string | null;
   counterpartyName?: string | null;
   handlerName?: string | null;

@@ -81,7 +81,13 @@ const router = useRouter();
 const isCompact = useCompactViewport();
 const projects = ref<ProjectOptionReadModel[]>([]);
 const companies = ref<ProjectParticipatingCompanyOption[]>([]);
-const projectId = ref(typeof route.query.project === "string" ? route.query.project : "");
+const projectId = ref(
+  typeof route.query.projectId === "string" && route.query.projectId.trim()
+    ? route.query.projectId.trim()
+    : typeof route.query.project === "string"
+      ? route.query.project.trim()
+      : ""
+);
 const companyEntityId = ref("");
 const dateFrom = ref("");
 const dateTo = ref("");
@@ -114,6 +120,16 @@ useUrlQuerySync({
     });
   }
 });
+
+watch(
+  () => route.query.projectId,
+  (nextProjectId) => {
+    const normalized = typeof nextProjectId === "string" ? nextProjectId.trim() : "";
+    if (normalized && normalized !== projectId.value) {
+      projectId.value = normalized;
+    }
+  }
+);
 const fundFlowPageTotals = computed(() => {
   let inflowCents = 0n;
   let outflowCents = 0n;

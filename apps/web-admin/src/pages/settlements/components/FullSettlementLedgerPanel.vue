@@ -321,6 +321,8 @@ import type {
 import { toastError, toastSuccess } from "../../../lib/feedback-toast";
 import { formatBeijingDate, formatBeijingDateTime } from "../../../lib/date-display";
 import { computed, onMounted, reactive, ref, watch } from "vue";
+import { useRoute } from "vue-router";
+import { readSingleRouteQuery } from "../../../lib/new-tab-navigation";
 import { resolveNextSettlementTableSort } from "../settlement-list.config";
 import {
   exportContractRelationshipLedger,
@@ -354,6 +356,7 @@ defineProps<{
   canExportLedger: boolean;
 }>();
 
+const route = useRoute();
 const auth = useAuthStore();
 const isCompact = useCompactViewport();
 const loading = ref(false);
@@ -376,8 +379,8 @@ const filters = reactive<{
 }>({
   relationship: "",
   sourceMode: "",
-  projectId: "",
-  keyword: "",
+  projectId: readSingleRouteQuery(route.query, "projectId") || readSingleRouteQuery(route.query, "project"),
+  keyword: readSingleRouteQuery(route.query, "q") || readSingleRouteQuery(route.query, "keyword"),
   dateFrom: "",
   dateTo: "",
   sort: ""
@@ -841,6 +844,19 @@ async function loadProjectOptions() {
     // 保持空列表，不影响主台账读取
   }
 }
+
+watch(
+  () => [route.query.projectId, route.query.project, route.query.q, route.query.keyword] as const,
+  () => {
+    const nextProjectId = readSingleRouteQuery(route.query, "projectId") || readSingleRouteQuery(route.query, "project");
+    const nextKeyword = readSingleRouteQuery(route.query, "q") || readSingleRouteQuery(route.query, "keyword");
+    if (nextProjectId !== filters.projectId || nextKeyword !== filters.keyword) {
+      filters.projectId = nextProjectId;
+      filters.keyword = nextKeyword;
+      void loadLedger();
+    }
+  }
+);
 
 onMounted(() => {
   void loadProjectOptions();

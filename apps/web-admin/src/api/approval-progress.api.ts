@@ -33,6 +33,7 @@ export interface ApprovalProgress {
   businessId: string;
   title: string;
   businessCode: string;
+  projectId?: string | null;
   projectName: string;
   applicant: ApprovalPerson;
   status: string;

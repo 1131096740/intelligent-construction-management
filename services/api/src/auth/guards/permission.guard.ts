@@ -374,9 +374,6 @@ export class PermissionGuard implements CanActivate {
     roleScopes: { globalRoleKeys: RoleKey[]; projectRoleKeys: RoleKey[] }
   ) {
     const requiredRoles = ACTION_REQUIRED_ROLES[action];
-    if (action === "project.operating_profile.manage") {
-      return roleScopes.projectRoleKeys.some((role) => requiredRoles.includes(role));
-    }
     return (
       roleScopes.projectRoleKeys.some((role) => requiredRoles.includes(role)) ||
       roleScopes.globalRoleKeys.some((role) => role !== "employee" && requiredRoles.includes(role))
@@ -742,10 +739,19 @@ export class PermissionGuard implements CanActivate {
       if (typeof claimId === "string" && claimId.trim()) {
         const claim = await this.prisma.expenseClaim.findUnique({
           where: { id: claimId.trim() },
-          select: { claimType: true, loanFundingChannel: true }
+          select: { claimType: true, loanFundingChannel: true, paymentSubject: true }
         });
         if (claim?.claimType === "loan" && claim.loanFundingChannel === "public_cash") {
           return "expense_claim.public_cash_disburse";
+        }
+        if (
+          declaredAction === "expense_claim.payment.execute" &&
+          (handler === "dutySmsStatus" || handler === "retryDutySms") &&
+          claim &&
+          claim.claimType !== "loan" &&
+          claim.paymentSubject === "public_cash"
+        ) {
+          return "expense_claim.public_cash_payment.execute";
         }
       }
     }
