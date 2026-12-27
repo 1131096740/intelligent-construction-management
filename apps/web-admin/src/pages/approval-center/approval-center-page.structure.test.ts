@@ -66,6 +66,13 @@ describe("ApprovalCenterPage 1440px first-screen columns, split peek pane, URL q
     expect(source).toContain("<JgApprovalPeekPane");
     expect(source).not.toContain("<t-drawer");
     expect(source).toContain("approval-row--peek-active");
+    expect(source).toContain('class="approval-workbench-split"');
+    expect(source).toContain("approval-workbench-split--open");
+    expect(source).toContain("gap: var(--jg-space-lg);");
+    const ledgerCloseIdx = source.indexOf("</JgLedgerCard>");
+    const peekMountIdx = source.indexOf("<JgApprovalPeekPane");
+    expect(ledgerCloseIdx).toBeGreaterThan(-1);
+    expect(peekMountIdx).toBeGreaterThan(ledgerCloseIdx);
     expect(source).toContain(
       "grid-template-columns: minmax(0, 1fr) clamp(var(--jg-layout-review-pane-min), 32vw, var(--jg-layout-review-pane-max));"
     );

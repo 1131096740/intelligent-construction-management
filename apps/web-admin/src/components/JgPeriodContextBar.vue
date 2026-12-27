@@ -32,7 +32,7 @@ const normalizedAsOfDate = computed(() => props.asOfDate?.trim() || "");
 </script>
 
 <template>
-  <header class="jg-period-context-bar">
+  <header class="jg-period-context-bar jg-surface-panel">
     <div class="jg-period-context-bar__main">
       <div class="jg-period-context-bar__identity">
         <h1 class="jg-period-context-bar__title">
@@ -76,9 +76,6 @@ const normalizedAsOfDate = computed(() => props.asOfDate?.trim() || "");
 
 <style scoped>
 .jg-period-context-bar {
-  background: var(--jg-color-bg-surface);
-  border: var(--jg-border-width-base) solid var(--jg-color-border);
-  border-radius: var(--jg-radius-panel);
   overflow: hidden;
 }
 
@@ -156,6 +153,10 @@ const normalizedAsOfDate = computed(() => props.asOfDate?.trim() || "");
   flex-wrap: wrap;
   align-items: center;
   gap: var(--jg-space-sm);
+}
+
+.jg-period-context-bar__actions :deep(.jg-business-link--button-outline:not(:hover):not(:focus-visible)) {
+  border-color: var(--jg-color-border-control);
 }
 
 @container jg-page (max-width: 840px) {
