@@ -54,6 +54,8 @@ const props = withDefaults(defineProps<{
   draftLoading?: boolean;
   primaryLoading?: boolean;
   disabled?: boolean;
+  draftDisabled?: boolean;
+  primaryDisabled?: boolean;
 }>(), {
   missingCount: undefined,
   missingSummary: "",
@@ -70,7 +72,9 @@ const props = withDefaults(defineProps<{
   busy: false,
   draftLoading: false,
   primaryLoading: false,
-  disabled: false
+  disabled: false,
+  draftDisabled: undefined,
+  primaryDisabled: undefined
 });
 
 const emit = defineEmits<{
@@ -191,8 +195,12 @@ function handleLocateMissingItem(item: JgFormActionBarMissingItem, index: number
   tryAutoLocateMissingField(item);
 }
 
-const isDraftDisabled = computed(() => props.disabled || props.busy || props.primaryLoading);
-const isPrimaryDisabled = computed(() => props.disabled || props.busy || props.draftLoading);
+const isDraftDisabled = computed(
+  () => (props.draftDisabled ?? props.disabled) || props.busy || props.primaryLoading
+);
+const isPrimaryDisabled = computed(
+  () => (props.primaryDisabled ?? props.disabled) || props.busy || props.draftLoading
+);
 </script>
 
 <template>
@@ -201,7 +209,10 @@ const isPrimaryDisabled = computed(() => props.disabled || props.busy || props.d
     role="region"
     aria-label="表单底部操作栏"
   >
-    <div class="jg-form-action-bar__meta">
+    <div
+      v-if="showAmount || hasMissingStatus || trimmedDraftHint"
+      class="jg-form-action-bar__meta"
+    >
       <div
         v-if="showAmount || hasMissingStatus"
         class="jg-form-action-bar__summary"
@@ -398,7 +409,7 @@ const isPrimaryDisabled = computed(() => props.disabled || props.busy || props.d
   background: var(--jg-color-bg-surface);
   border-top: var(--jg-border-width-base) solid var(--jg-color-border);
   border-radius: var(--jg-radius-panel);
-  box-shadow: var(--jg-shadow-sticky);
+  box-shadow: var(--jg-shadow-sticky-bottom);
 }
 
 .jg-form-action-bar__meta {
@@ -583,29 +594,36 @@ const isPrimaryDisabled = computed(() => props.disabled || props.busy || props.d
 
 @media (max-width: 767px) {
   .jg-form-action-bar {
+    flex-direction: column;
     flex-wrap: nowrap;
-    align-items: center;
-    justify-content: space-between;
+    align-items: stretch;
+    justify-content: flex-start;
     gap: var(--jg-space-sm);
     margin-inline: calc(var(--jg-layout-content-padding-compact) * -1);
     padding: var(--jg-space-sm) var(--jg-layout-content-padding-compact) max(var(--jg-space-sm), var(--jg-mobile-sticky-safe-bottom, 0px));
     border-radius: 0;
-    box-shadow: none;
+    box-shadow: var(--jg-shadow-sticky-bottom);
   }
 
   .jg-form-action-bar__meta {
-    flex: 1 1 auto;
+    flex: 0 0 auto;
+    width: 100%;
     min-width: 0;
     gap: 0;
   }
 
   .jg-form-action-bar__summary {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--jg-space-xs);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--jg-space-xs) var(--jg-space-sm);
+    width: 100%;
+    min-width: 0;
   }
 
   .jg-form-action-bar__amount {
+    flex: 1 1 auto;
     flex-wrap: wrap;
     column-gap: var(--jg-space-xs);
     row-gap: 0;
@@ -617,6 +635,8 @@ const isPrimaryDisabled = computed(() => props.disabled || props.busy || props.d
   }
 
   .jg-form-action-bar__progress {
+    flex: 0 0 auto;
+    margin-left: auto;
     font-size: var(--jg-font-size-meta);
     white-space: nowrap;
   }
@@ -640,16 +660,32 @@ const isPrimaryDisabled = computed(() => props.disabled || props.busy || props.d
   }
 
   .jg-form-action-bar__actions {
+    display: flex;
     flex: 0 0 auto;
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
+    align-items: stretch;
     justify-content: flex-end;
+    width: 100%;
     gap: var(--jg-space-sm);
   }
 
   .jg-form-action-bar__actions :deep(.t-button) {
+    height: auto;
     min-height: 44px;
-    padding-inline: var(--jg-space-md);
-    white-space: nowrap;
+    padding: var(--jg-space-xs) var(--jg-space-md);
+    white-space: normal;
+    line-height: var(--jg-line-height-compact);
+    text-align: center;
+  }
+
+  .jg-form-action-bar__btn--draft {
+    flex: 0 1 auto;
+  }
+
+  .jg-form-action-bar__btn--primary {
+    flex: 1 1 0%;
+    min-width: 0;
+    max-width: 100%;
   }
 
   :global(html[data-keyboard="open"] .jg-form-action-bar) {

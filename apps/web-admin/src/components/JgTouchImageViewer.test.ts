@@ -5,6 +5,7 @@ import { createRenderer, defineComponent, h, nextTick, ref } from "vue";
 import { compileScript, parse } from "vue/compiler-sfc";
 import ts from "typescript";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as bodyScrollLock from "../lib/body-scroll-lock";
 
 interface TestNode {
   tag: string;
@@ -96,6 +97,7 @@ function compileTouchImageViewer(): Vue.Component {
   const exports = {} as { default: Vue.Component };
   new Function("require", "exports", compiled)((name: string) => {
     if (name === "vue") return Vue;
+    if (name === "../lib/body-scroll-lock") return bodyScrollLock;
     throw new Error(`Unexpected dependency: ${name}`);
   }, exports);
   return exports.default;
@@ -139,19 +141,29 @@ function findButton(root: TestNode, label: string): TestNode {
 
 describe("JgTouchImageViewer", () => {
   let docKeydownListeners: Array<(e: KeyboardEvent) => void> = [];
+  let winResizeListeners: Array<() => void> = [];
+  let winOrientationListeners: Array<() => void> = [];
   let fakeBodyStyle: { overflow: string };
   let bodyNode: TestNode;
 
   beforeEach(() => {
     docKeydownListeners = [];
+    winResizeListeners = [];
+    winOrientationListeners = [];
     fakeBodyStyle = { overflow: "" };
     bodyNode = makeNode("body");
     activeBodyNode = bodyNode;
     vi.stubGlobal("window", {
       innerWidth: 390,
       innerHeight: 640,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn()
+      addEventListener: vi.fn((type: string, fn: () => void) => {
+        if (type === "resize") winResizeListeners.push(fn);
+        if (type === "orientationchange") winOrientationListeners.push(fn);
+      }),
+      removeEventListener: vi.fn((type: string, fn: () => void) => {
+        if (type === "resize") winResizeListeners = winResizeListeners.filter((item) => item !== fn);
+        if (type === "orientationchange") winOrientationListeners = winOrientationListeners.filter((item) => item !== fn);
+      })
     });
     vi.stubGlobal("document", {
       activeElement: null,
@@ -464,7 +476,7 @@ describe("JgTouchImageViewer", () => {
 
     app.unmount();
 
-    // Structural invariants: touch-action: none, safe-area insets, z-index token, zero bare <button>
+    // Structural invariants: touch-action: none, safe-area insets, z-index token, zero bare <button>, rgba token fallbacks
     const source = readFileSync(new URL("./JgTouchImageViewer.vue", import.meta.url), "utf8");
     expect(source).toContain("touch-action: none;");
     expect(source).toContain("z-index: var(--jg-z-image-viewer, 2550);");
@@ -472,5 +484,81 @@ describe("JgTouchImageViewer", () => {
     expect(source).toContain("env(safe-area-inset-bottom)");
     expect(source).toContain('class="jg-touch-image-viewer"');
     expect(source).not.toMatch(/<button\b/i);
+    expect(source).toContain("var(--jg-viewer-backdrop-bg)");
+    expect(source).toContain("var(--jg-viewer-bar-bg)");
+    expect(source).toContain("var(--jg-viewer-btn-bg)");
+    expect(source).toContain("@touchstart.stop");
+    expect(source).toContain("@touchend.stop");
+    expect(source).toContain("@dblclick.stop");
+  });
+
+  it("isolates nav buttons outside stage, clears lastTapTime on nav switch, re-clamps zoomed pan on resize, and respects reference-counted body scroll lock", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-27T12:00:00Z"));
+    const releaseOuterLock = bodyScrollLock.acquireBodyScrollLock();
+
+    const { app, root, index, visible } = mountViewer({ index: 0 });
+    await nextTick();
+
+    // Nav buttons are siblings outside stage so stage touch handlers never swallow nav taps
+    const stage = findStage(root);
+    const prevBtn = findButton(root, "上一张");
+    const nextBtn = findButton(root, "下一张");
+    expect(walk(stage)).not.toContain(prevBtn);
+    expect(walk(stage)).not.toContain(nextBtn);
+
+    // Tap stage once, then rapidly click Next within 300ms, then tap stage once -> MUST NOT double-tap zoom to 220%
+    const onTouchStart = stage.props.onTouchstart as (e: TouchEvent) => void;
+    const onTouchEnd = stage.props.onTouchend as (e: TouchEvent) => void;
+    onTouchStart(makeTouchEvent("touchstart", [{ clientX: 180, clientY: 240 }]));
+    onTouchEnd(makeTouchEvent("touchend", [], [{ clientX: 180, clientY: 240 }]));
+    vi.advanceTimersByTime(100);
+
+    (nextBtn.props.onClick as (e?: Event) => void)({ stopPropagation: vi.fn() } as unknown as Event);
+    await nextTick();
+    expect(index.value).toBe(1);
+    expect(textOf(root)).toContain("100%");
+
+    vi.advanceTimersByTime(100);
+    onTouchStart(makeTouchEvent("touchstart", [{ clientX: 180, clientY: 240 }]));
+    onTouchEnd(makeTouchEvent("touchend", [], [{ clientX: 180, clientY: 240 }]));
+    await nextTick();
+    expect(textOf(root)).toContain("100%");
+
+    // Zoom to 2x and pan near maxX (195), then widen stage so maxX shrinks to 50 and fire resize
+    (findButton(root, "放大").props.onClick as () => void)();
+    (findButton(root, "放大").props.onClick as () => void)();
+    (findButton(root, "放大").props.onClick as () => void)();
+    (findButton(root, "放大").props.onClick as () => void)();
+    await nextTick();
+    expect(textOf(root)).toContain("200%");
+
+    onTouchStart(makeTouchEvent("touchstart", [{ clientX: 100, clientY: 200 }]));
+    const onTouchMove = stage.props.onTouchmove as (e: TouchEvent) => void;
+    onTouchMove(makeTouchEvent("touchmove", [{ clientX: 400, clientY: 200 }]));
+    onTouchEnd(makeTouchEvent("touchend", [], [{ clientX: 400, clientY: 200 }]));
+    await nextTick();
+    expect((findImg(root).props.style as { transform: string }).transform).toContain("translate3d(195px, 0px, 0)");
+
+    stage.clientWidth = 680;
+    expect(winResizeListeners).toHaveLength(1);
+    expect(winOrientationListeners).toHaveLength(1);
+    for (const listener of [...winResizeListeners]) listener();
+    await nextTick();
+    // effectiveW * 2 - stageW = 390*2 - 680 = 100 => maxX = 50
+    expect((findImg(root).props.style as { transform: string }).transform).toContain("translate3d(50px, 0px, 0)");
+
+    // Closing viewer cleans up resize listeners but keeps body locked while outer lock is active
+    visible.value = false;
+    await nextTick();
+    expect(winResizeListeners).toHaveLength(0);
+    expect(winOrientationListeners).toHaveLength(0);
+    expect(fakeBodyStyle.overflow).toBe("hidden");
+
+    // Releasing outer lock restores body overflow
+    releaseOuterLock();
+    expect(fakeBodyStyle.overflow).toBe("");
+
+    app.unmount();
   });
 });

@@ -120,7 +120,7 @@
       primary-label="确认创建"
       :busy="submitting"
       :primary-loading="submitting"
-      :disabled="!loadedDefinition || submitting || recoveryVisible"
+      :primary-disabled="!draftCreate || !loadedDefinition || loadingDefinition || submitting || recoveryVisible"
       @cancel="requestClose"
       @submit="triggerFormSubmit"
     />
@@ -1014,10 +1014,12 @@ function handleCreateAnother() {
   failureKind.value = null;
   duplicatePartyId.value = null;
   normalizedPreview.value = null;
+  loadedDefinition.value = null;
   draftCreate.value = null;
   preparedCreate.value = null;
   recoveryVisible.value = false;
   recoveryEnvelope.value = null;
+  intentFingerprint.value = "";
   idempotencyKey.value = newIdempotencyKey();
   baseline.value = formSnapshot();
   void loadDefinitionProbe();

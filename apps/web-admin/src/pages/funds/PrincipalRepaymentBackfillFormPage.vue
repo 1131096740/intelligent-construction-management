@@ -503,6 +503,12 @@ async function handleManualSaveDraft() {
 async function resetFormForNextEntry() {
   applyingDraftState.value = true;
   try {
+    let refreshError = "";
+    try {
+      options.value = await fetchPrincipalRepaymentBackfillOptions();
+    } catch (failure) {
+      refreshError = formatUnknownApiError(failure, "刷新最新账户与来源批次选项失败，请重试");
+    }
     form.contributorKind = "";
     form.contributorId = "";
     form.contributorName = "";
@@ -525,7 +531,7 @@ async function resetFormForNextEntry() {
     previewData.value = null;
     previewError.value = "";
     draftRecheckWarnings.value = [];
-    submitError.value = "";
+    submitError.value = refreshError;
     await nextTick();
   } finally {
     applyingDraftState.value = false;
@@ -986,7 +992,9 @@ function handleActionBarSaveDraft() {
 
 async function handleCreateAnother() {
   submittedResult.value = null;
+  unsavedGuard.resetSubmitted();
   await resetFormForNextEntry();
+  formDraft.resetDraftState?.();
 }
 
 async function submit() {
@@ -1491,7 +1499,10 @@ onMounted(initPage);
             {{ openingPolicy.postOpeningDisabledReason.value }}
           </p>
           <p
-            v-if="openingPolicy.includedInOpeningDisabledReason.value"
+            v-if="
+              openingPolicy.includedInOpeningDisabledReason.value &&
+                openingPolicy.includedInOpeningDisabledReason.value !== openingPolicy.postOpeningDisabledReason.value
+            "
             class="principal-backfill-form__hint"
           >
             {{ openingPolicy.includedInOpeningDisabledReason.value }}
@@ -1718,7 +1729,8 @@ onMounted(initPage);
         :busy="submitting || savingEntityDraft"
         :draft-loading="isDraftEdit ? savingEntityDraft : formDraft.status.value === 'saving'"
         :primary-loading="submitting"
-        :disabled="uploading || savingEntityDraft || Boolean(openingPolicy.datePolicyError.value) || (!isResubmit && formDraft.status.value === 'conflict')"
+        :draft-disabled="uploading || savingEntityDraft || (!isResubmit && formDraft.status.value === 'conflict')"
+        :primary-disabled="uploading || savingEntityDraft || Boolean(openingPolicy.datePolicyError.value)"
         :data-testid="isDraftEdit ? 'principal-backfill-save-draft-btn' : 'principal-backfill-action-bar'"
         @cancel="router.push('/资金账户?tab=principal-returns')"
         @save-draft="handleActionBarSaveDraft"

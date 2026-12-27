@@ -1,9 +1,5 @@
 <script lang="ts">
-let openFullscreenPageCount = 0;
 const openFullscreenStack: symbol[] = [];
-let previousBodyOverflow = "";
-let lockedContentEl: HTMLElement | null = null;
-let previousContentOverflow = "";
 
 const HIGHER_OVERLAY_SELECTOR = [
   ".t-dialog__ctx",
@@ -39,40 +35,11 @@ function hasVisibleHigherOverlay(): boolean {
   }
   return false;
 }
-
-function acquireBodyScrollLock() {
-  if (typeof document === "undefined") return;
-  if (openFullscreenPageCount === 0) {
-    previousBodyOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    const contentEl = document.querySelector<HTMLElement>(".content");
-    if (contentEl) {
-      lockedContentEl = contentEl;
-      previousContentOverflow = contentEl.style.overflow;
-      contentEl.style.overflow = "hidden";
-    }
-  }
-  openFullscreenPageCount += 1;
-}
-
-function releaseBodyScrollLock() {
-  if (typeof document === "undefined") return;
-  if (openFullscreenPageCount <= 0) return;
-  openFullscreenPageCount -= 1;
-  if (openFullscreenPageCount === 0) {
-    document.body.style.overflow = previousBodyOverflow;
-    previousBodyOverflow = "";
-    if (lockedContentEl) {
-      lockedContentEl.style.overflow = previousContentOverflow;
-      lockedContentEl = null;
-      previousContentOverflow = "";
-    }
-  }
-}
 </script>
 
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, ref, watch } from "vue";
+import { acquireBodyScrollLock } from "../lib/body-scroll-lock";
 import type { BusinessSummaryTone } from "./business-status-summary.config";
 import JgActionPageShell from "./JgActionPageShell.vue";
 
@@ -118,6 +85,7 @@ const overlayRef = ref<HTMLElement | null>(null);
 const confirmDiscardVisible = ref(false);
 const instanceId = Symbol("jg-fullscreen-action-page");
 let locked = false;
+let releaseScrollLock: (() => void) | null = null;
 let listeningEsc = false;
 let returnFocusTarget: HTMLElement | null = null;
 let lastInnerFocusedEl: HTMLElement | null = null;
@@ -213,7 +181,7 @@ watch(() => props.visible, async (open) => {
   if (open) {
     if (!locked) {
       returnFocusTarget = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-      acquireBodyScrollLock();
+      releaseScrollLock = acquireBodyScrollLock({ lockContent: true });
       pushFullscreenStack();
       attachEscListener();
       locked = true;
@@ -229,7 +197,8 @@ watch(() => props.visible, async (open) => {
     lastInnerFocusedEl = null;
     detachEscListener();
     popFullscreenStack();
-    releaseBodyScrollLock();
+    releaseScrollLock?.();
+    releaseScrollLock = null;
     locked = false;
     const target = returnFocusTarget;
     returnFocusTarget = null;
@@ -244,7 +213,8 @@ onBeforeUnmount(() => {
   detachEscListener();
   popFullscreenStack();
   if (locked) {
-    releaseBodyScrollLock();
+    releaseScrollLock?.();
+    releaseScrollLock = null;
     locked = false;
   }
   confirmDiscardVisible.value = false;

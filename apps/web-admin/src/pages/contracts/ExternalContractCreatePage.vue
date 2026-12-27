@@ -217,7 +217,41 @@ watch(projectId, async (nextProjectId) => {
   }
 }, { immediate: true });
 
+let loadInitialSeq = 0;
+
+function resetFormFieldsForCreateMode() {
+  submittedResult.value = null;
+  applicationType.value = route.query.type === "upward" ? "upward" : "outside";
+  projectId.value = typeof route.query.projectId === "string" ? route.query.projectId : "";
+  contractTypeKey.value = "material_purchase";
+  contractName.value = "";
+  paperContractNumber.value = "";
+  counterpartyName.value = "";
+  counterpartyVersionId.value = "";
+  counterpartyContactName.value = "";
+  counterpartyContactPhone.value = "";
+  counterpartyBankName.value = "";
+  counterpartyBankAccountName.value = "";
+  counterpartyBankAccountNo.value = "";
+  companyEntityId.value = "";
+  pricingMode.value = "固定总价";
+  amountYuan.value = "";
+  taxRatePercent.value = "";
+  summary.value = "";
+  paymentTermsSummary.value = "";
+  advanceAllowed.value = false;
+  advanceLimitYuan.value = "";
+  advanceTermsSummary.value = "";
+  draftFiles.value = [];
+  pendingUploadFiles.value = [];
+  counterpartyBankAutoFillHint.value = "";
+  errorText.value = "";
+}
+
 async function loadInitialData() {
+  const seq = ++loadInitialSeq;
+  const targetEditId = editId.value;
+  submittedResult.value = null;
   loading.value = true;
   errorText.value = "";
   try {
@@ -225,13 +259,15 @@ async function loadInitialData() {
       fetchContractCreateProjects(),
       fetchActiveCompanyEntities().catch(() => [] as CompanyEntityModel[])
     ]);
+    if (seq !== loadInitialSeq || targetEditId !== editId.value) return;
     projects.value = projectList;
     companyEntities.value = companyList;
 
-    if (editId.value) {
+    if (targetEditId) {
       const detail = normalizeExternalContractDetail(
-        await getExternalContractApplicationDetail(editId.value)
+        await getExternalContractApplicationDetail(targetEditId)
       );
+      if (seq !== loadInitialSeq || targetEditId !== editId.value) return;
       applicationType.value = detail.applicationType;
       projectId.value = detail.project.id;
       contractTypeKey.value =
@@ -267,15 +303,29 @@ async function loadInitialData() {
         sizeBytes: f.sizeBytes
       }));
       constructionEnterpriseName.value = detail.affiliateNameSnapshot;
-    } else if (!projectId.value && projectList.length === 1) {
-      projectId.value = projectList[0].id;
+      counterpartyBankAutoFillHint.value = "";
+    } else {
+      resetFormFieldsForCreateMode();
+      if (!projectId.value && projectList.length === 1) {
+        projectId.value = projectList[0].id;
+      }
     }
+    initialFormSignature.value = currentFormSignature.value;
+    leaveGuard.resetSubmitted();
   } catch (err) {
+    if (seq !== loadInitialSeq || targetEditId !== editId.value) return;
     errorText.value = formatUnknownApiError(err, "加载页面基础资料失败");
   } finally {
-    loading.value = false;
+    if (seq === loadInitialSeq) {
+      loading.value = false;
+    }
   }
 }
+
+watch(editId, (nextEditId, prevEditId) => {
+  if (nextEditId === prevEditId) return;
+  void loadInitialData();
+});
 
 const counterpartyBankAutoFillHint = ref("");
 const counterpartyAccountMismatch = computed(() =>
@@ -625,10 +675,7 @@ async function handleSave(andSubmit: boolean) {
 }
 
 onMounted(() => {
-  void loadInitialData().then(() => {
-    initialFormSignature.value = currentFormSignature.value;
-    leaveGuard.resetSubmitted();
-  });
+  void loadInitialData();
 });
 </script>
 

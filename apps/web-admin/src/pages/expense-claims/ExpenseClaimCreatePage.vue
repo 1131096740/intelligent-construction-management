@@ -213,6 +213,7 @@ const cameraFileInputRef = ref<HTMLInputElement | null>(null);
 const lineEditorRef = ref<{
   commitActiveEdit?: () => Promise<void>;
   scrollToAndFocusLine?: (targetIndex: number) => Promise<void> | void;
+  clearUndoState?: () => void;
 } | null>(null);
 const lineLiveEdit = ref<JgBusinessGridLiveEdit | null>(null);
 const localDraftSavedAt = ref("");
@@ -987,6 +988,7 @@ function parseQueryClaimType(raw: unknown): ClaimType | null {
 }
 
 function resetForm(initialType: ClaimType = "reimbursement") {
+  lineEditorRef.value?.clearUndoState?.();
   error.value = "";
   lineLiveEdit.value = null;
   excludedQueryProcurementIds.value = [];
@@ -1391,6 +1393,7 @@ const scopeChangeCancelText = computed(() =>
 );
 
 function applyClaimTypeChange(nextType: ClaimType) {
+  lineEditorRef.value?.clearUndoState?.();
   const prevType = form.claimType;
   if (prevType === "reimbursement" && nextType !== "reimbursement") {
     form.linkedProcurementKeys = [];

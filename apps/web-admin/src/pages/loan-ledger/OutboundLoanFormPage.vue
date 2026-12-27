@@ -59,11 +59,13 @@ const editRevision = ref(1);
 const editCode = ref("");
 const editStatus = ref("");
 const editStatusLabel = ref("");
+const canResubmitApproval = ref(false);
 const canEditDraft = ref(false);
 const canAbandonDraft = ref(false);
 const savingDraft = ref(false);
 const abandonDialogVisible = ref(false);
 const abandonReason = ref("");
+const abandonError = ref("");
 const abandoning = ref(false);
 const options = ref<OutboundLoanOptionsResponse | null>(null);
 const evidenceFile = ref<OutboundLoanPrivateFile | null>(null);
@@ -131,7 +133,24 @@ const projectOptions = computed(() =>
 
 const canApplyCompanyLevel = computed(() => Boolean(options.value?.canApplyCompanyLevel));
 const canSubmitForm = computed(() =>
-  isResubmit.value ? true : Boolean(options.value?.canApplyApproval)
+  isResubmit.value
+    ? (canResubmitApproval.value || canEditDraft.value)
+    : Boolean(options.value?.canApplyApproval)
+);
+const isReadonlyResubmitBlocked = computed(
+  () =>
+    isResubmit.value &&
+    !loading.value &&
+    !loadError.value &&
+    !canResubmitApproval.value &&
+    !canEditDraft.value
+);
+const showFooterActionBar = computed(
+  () =>
+    !submittedResult.value &&
+    !loading.value &&
+    !loadError.value &&
+    !isReadonlyResubmitBlocked.value
 );
 
 const draftEnabled = computed(() => !isResubmit.value);
@@ -335,7 +354,9 @@ function handleActionBarSaveDraft() {
 
 async function handleCreateAnother() {
   submittedResult.value = null;
+  unsavedGuard.resetSubmitted();
   await resetFormForNextEntry();
+  formDraft.resetDraftState?.();
 }
 
 async function uploadCreateOutboundLoanEvidenceWithCapability(
@@ -509,7 +530,7 @@ async function saveDraft() {
 async function confirmAbandonDraft() {
   if (!editId.value || !canAbandonDraft.value) return;
   abandoning.value = true;
-  submitError.value = "";
+  abandonError.value = "";
   try {
     const updated = await abandonDraftOutboundLoanWithCapability(editId.value, {
       expectedRevision: editRevision.value,
@@ -520,7 +541,7 @@ async function confirmAbandonDraft() {
     toastSuccess(`已放弃对外出借草稿 ${updated.code}`);
     await router.replace(`/借款总台账/对外出借/${encodeURIComponent(updated.id)}`);
   } catch (failure) {
-    submitError.value = formatUnknownApiError(failure, "放弃对外出借草稿失败，请刷新重试");
+    abandonError.value = formatUnknownApiError(failure, "放弃对外出借草稿失败，请刷新重试");
   } finally {
     abandoning.value = false;
   }
@@ -592,6 +613,7 @@ async function initPage() {
       editCode.value = detail.code;
       editStatus.value = detail.status;
       editStatusLabel.value = detail.statusLabel;
+      canResubmitApproval.value = Boolean(detail.canResubmitApproval);
       canEditDraft.value = Boolean(detail.canEditDraft);
       canAbandonDraft.value = Boolean(detail.canAbandonDraft);
       form.borrowerKind = detail.borrowerKind;
@@ -647,17 +669,17 @@ onMounted(initPage);
     :back-to="isResubmit && editId ? `/借款总台账/对外出借/${encodeURIComponent(editId)}` : '/借款总台账'"
     :back-label="isResubmit ? '返回出借详情' : '返回借款总台账'"
     :busy="submitting || savingDraft || abandoning"
-    :sticky-footer="!submittedResult && !loading && !loadError"
+    :sticky-footer="showFooterActionBar"
   >
     <template
-      v-if="canAbandonDraft && !submittedResult"
+      v-if="canAbandonDraft && !submittedResult && !isReadonlyResubmitBlocked"
       #header-actions
     >
       <t-button
         theme="danger"
         variant="outline"
         :disabled="submitting || savingDraft || abandoning"
-        @click="abandonReason = ''; abandonDialogVisible = true"
+        @click="abandonReason = ''; abandonError = ''; abandonDialogVisible = true"
       >
         放弃申请
       </t-button>
@@ -699,7 +721,29 @@ onMounted(initPage);
     />
 
     <t-alert
-      v-if="isResubmit && editStatusLabel"
+      v-if="isReadonlyResubmitBlocked"
+      theme="warning"
+      title="当前单据不可修改或重新提交"
+      :message="
+        editStatusLabel
+          ? `当前对外出借单状态为「${editStatusLabel}」，或当前岗位无编辑/重提权限，已自动切换为只读提示。`
+          : '当前对外出借单状态或岗位不允许修改或重新提交，请前往详情页查看最新进度。'
+      "
+    >
+      <template #operation>
+        <t-button
+          v-if="editId"
+          size="small"
+          variant="outline"
+          @click="router.push(`/借款总台账/对外出借/${encodeURIComponent(editId)}`)"
+        >
+          前往查看详情
+        </t-button>
+      </template>
+    </t-alert>
+
+    <t-alert
+      v-else-if="isResubmit && editStatusLabel"
       :theme="editStatus === 'draft' ? 'info' : 'warning'"
       :message="
         editStatus === 'draft'
@@ -709,7 +753,7 @@ onMounted(initPage);
     />
 
     <div
-      v-if="!loading && !loadError"
+      v-if="!loading && !loadError && !isReadonlyResubmitBlocked"
       class="outbound-loan-form"
     >
       <JgFormDraftBar
@@ -891,7 +935,7 @@ onMounted(initPage);
     </template>
 
     <template
-      v-if="!submittedResult && !loading && !loadError"
+      v-if="showFooterActionBar"
       #footer
     >
       <JgFormActionBar
@@ -906,7 +950,8 @@ onMounted(initPage);
         :busy="submitting || savingDraft || abandoning"
         :draft-loading="canEditDraft ? savingDraft : formDraft.status.value === 'saving'"
         :primary-loading="submitting"
-        :disabled="uploading || savingDraft || abandoning || !canSubmitForm || (!isResubmit && formDraft.status.value === 'conflict')"
+        :draft-disabled="uploading || savingDraft || abandoning || (!isResubmit && formDraft.status.value === 'conflict')"
+        :primary-disabled="uploading || savingDraft || abandoning || !canSubmitForm"
         @cancel="router.push(isResubmit && editId ? `/借款总台账/对外出借/${encodeURIComponent(editId)}` : '/借款总台账')"
         @save-draft="handleActionBarSaveDraft"
         @submit="submit"
@@ -925,6 +970,11 @@ onMounted(initPage);
     >
       <div class="outbound-loan-form__field">
         <p>确认放弃后，本单据状态将变更为「已放弃」，不可再编辑或提交，操作记录将留痕备查。</p>
+        <t-alert
+          v-if="abandonError"
+          theme="error"
+          :message="abandonError"
+        />
         <t-textarea
           v-model="abandonReason"
           :autosize="{ minRows: 2, maxRows: 4 }"

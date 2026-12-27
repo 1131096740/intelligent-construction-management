@@ -1416,11 +1416,11 @@ describe("ContinuousPdfPreview (1-3p auto-expand vs 4+p scrollable reader)", () 
     );
   });
 
-  it("hides blob new-tab and non-essential desktop buttons on <= 767px mobile, and hides blob new-tab button in WeChat", async () => {
+  it("keeps fit-width and inline expand-all on <= 767px mobile while hiding blob new-tab/fit-page/pager, and hides blob new-tab in WeChat", async () => {
     const pdfBlob = new Blob(["%PDF-1.4"], { type: "application/pdf" });
     const Comp = compileContinuousPdf({ pdfjs, openBlobInNewTab });
 
-    const mountToolbar = async (opts: { innerWidth: number; userAgent: string }) => {
+    const mountToolbar = async (opts: { innerWidth: number; userAgent: string; fullscreen?: boolean }) => {
       vi.stubGlobal("window", {
         devicePixelRatio: 1,
         innerWidth: opts.innerWidth,
@@ -1440,7 +1440,8 @@ describe("ContinuousPdfPreview (1-3p auto-expand vs 4+p scrollable reader)", () 
               blob: pdfBlob,
               contextLabel: "施工合同.pdf",
               allowDownload: true,
-              downloadLabel: "下载"
+              downloadLabel: "下载",
+              fullscreen: Boolean(opts.fullscreen)
             })
         })
       );
@@ -1467,16 +1468,24 @@ describe("ContinuousPdfPreview (1-3p auto-expand vs 4+p scrollable reader)", () 
       return { buttonLabels, fullText };
     };
 
-    // Mobile narrow viewport (390px): keeps core zoom/download + page badge, hides fit/expand/new-tab buttons
+    // Mobile narrow viewport (390px) inline PDF: keeps 展开全部 6 页 + 缩小/放大/适宽/下载, hides 新标签页/适页/上一页/下一页
     const mobile = await mountToolbar({
       innerWidth: 390,
       userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0)"
     });
     expect(mobile.fullText).toContain("第 1 / 6 页");
-    expect(mobile.buttonLabels).toEqual(["缩小", "放大", "下载"]);
+    expect(mobile.buttonLabels).toEqual(["展开全部 6 页", "缩小", "放大", "适宽", "下载"]);
     expect(mobile.buttonLabels).not.toContain("新标签页全屏阅读");
-    expect(mobile.buttonLabels).not.toContain("适宽");
     expect(mobile.buttonLabels).not.toContain("适页");
+    expect(mobile.buttonLabels).not.toContain("打印");
+
+    // Mobile fullscreen PDF: omits inline 展开全部 (tray already unclipped), keeps 适宽
+    const mobileFullscreen = await mountToolbar({
+      innerWidth: 390,
+      userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0)",
+      fullscreen: true
+    });
+    expect(mobileFullscreen.buttonLabels).toEqual(["缩小", "放大", "适宽", "下载"]);
 
     // WeChat on wide screen (1280px): hides blob new-tab button while retaining desktop fit/nav controls
     const wechatWide = await mountToolbar({

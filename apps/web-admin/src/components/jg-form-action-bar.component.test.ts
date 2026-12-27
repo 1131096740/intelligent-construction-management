@@ -143,6 +143,30 @@ describe("JgFormActionBar", () => {
     expect(busyCaptured[2]?.loading).toBe(true);
   });
 
+  it("splits draftDisabled and primaryDisabled independently so draft conflict never locks formal submit", async () => {
+    const conflictCaptured: CapturedButton[] = [];
+    const conflictApp = createSSRApp(JgFormActionBar, {
+      draftDisabled: true,
+      primaryDisabled: false
+    });
+    conflictApp.component("t-button", createTButtonStub(conflictCaptured));
+    await renderToString(conflictApp);
+    expect(conflictCaptured[0]?.disabled).toBe(false);
+    expect(conflictCaptured[1]?.disabled).toBe(true);
+    expect(conflictCaptured[2]?.disabled).toBe(false);
+
+    const submitBlockedCaptured: CapturedButton[] = [];
+    const submitBlockedApp = createSSRApp(JgFormActionBar, {
+      draftDisabled: false,
+      primaryDisabled: true
+    });
+    submitBlockedApp.component("t-button", createTButtonStub(submitBlockedCaptured));
+    await renderToString(submitBlockedApp);
+    expect(submitBlockedCaptured[0]?.disabled).toBe(false);
+    expect(submitBlockedCaptured[1]?.disabled).toBe(false);
+    expect(submitBlockedCaptured[2]?.disabled).toBe(true);
+  });
+
   it("normalizes sign-before-symbol negative amounts (-¥1,200.00) cleanly", async () => {
     const captured: CapturedButton[] = [];
     const app = createSSRApp(JgFormActionBar, {
@@ -156,17 +180,18 @@ describe("JgFormActionBar", () => {
     expect(html).not.toContain("-¥¥");
   });
 
-  it("adheres to sticky bar tokens, soft-keyboard static fallback, slim full-bleed mobile single-row bar, >=44px mobile touch height, and zero warning buttons", () => {
+  it("adheres to sticky bar tokens, upward shadow, soft-keyboard static fallback, anti-clip two-row mobile layout, >=44px mobile touch height, and zero warning buttons", () => {
     const sfc = readFileSync(new URL("./JgFormActionBar.vue", import.meta.url), "utf8");
     expect(sfc).toContain("position: sticky;");
     expect(sfc).toContain("bottom: 0;");
     expect(sfc).toContain("z-index: var(--jg-z-sticky-bar);");
-    expect(sfc).toContain("box-shadow: var(--jg-shadow-sticky);");
+    expect(sfc).toContain("box-shadow: var(--jg-shadow-sticky-bottom);");
     expect(sfc).toContain('html[data-keyboard="open"]');
     expect(sfc).toContain("position: static;");
     expect(sfc).toContain("margin-inline: calc(var(--jg-layout-content-padding-compact) * -1);");
     expect(sfc).toContain("var(--jg-mobile-sticky-safe-bottom, 0px)");
     expect(sfc).toContain("min-height: 44px;");
+    expect(sfc).toContain("flex-direction: column;");
     expect(sfc).not.toContain("order: -1");
     expect(sfc).not.toContain('theme="warning"');
   });
