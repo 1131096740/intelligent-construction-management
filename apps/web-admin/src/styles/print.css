@@ -43,6 +43,25 @@
 }
 
 @media print {
+  :root {
+    --jg-shadow-card: none;
+    --jg-shadow-card-hover: none;
+    --jg-shadow-hero: none;
+    --jg-shadow-sticky: none;
+    --jg-shadow-sticky-bottom: none;
+    --jg-shadow-pin-edge: none;
+    --jg-shadow-popover: none;
+    --jg-shadow-overlay: none;
+    --jg-shadow-paper: none;
+    --jg-shadow-segment-thumb: none;
+    --jg-shadow-button-primary: none;
+    --td-shadow-1: none;
+    --td-shadow-2: none;
+    --td-shadow-3: none;
+    --jg-color-bg-page: var(--jg-color-bg-surface);
+    --jg-color-bg-inset: var(--jg-color-bg-surface);
+  }
+
   html,
   body,
   #app {
@@ -169,12 +188,16 @@
   /* Allow large cards/panels to flow naturally while keeping compact summary blocks intact */
   .t-card,
   .jg-surface-panel,
+  .jg-ledger-card,
+  .jg-approval-peek-pane,
   .content-panel {
     position: static !important;
     background: var(--jg-color-bg-surface) !important;
     border: var(--jg-border-width-base) solid var(--jg-color-border-strong) !important;
   }
 
+  .jg-metric-strip,
+  .jg-detail-header,
   .jg-ledger-summary-bar,
   .approval-progress-panel,
   .business-status-summary,

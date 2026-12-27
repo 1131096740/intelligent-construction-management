@@ -50,20 +50,84 @@ describe("design tokens WCAG AA contrast & mobile viewport (P0-21 / P0-26)", () 
     expect(indexHtml).toContain("viewport-fit=cover");
   });
 
-  it("defines flat ledger elevation, radii, motion, neutral hover table tokens and AA zero-amount ink", () => {
-    expect(tokensCss).toContain("--jg-color-bg-page: #f4f5f7;");
-    expect(tokensCss).toContain("--jg-color-bg-zebra: #fafbfc;");
-    expect(tokensCss).toContain("--jg-color-bg-table-hover: #f7f8fa;");
-    expect(tokensCss).toContain("--jg-radius-paper: 2px;");
-    expect(tokensCss).toContain("--jg-radius-tag: 4px;");
-    expect(tokensCss).toContain("--jg-radius-control: 6px;");
-    expect(tokensCss).toContain("--jg-radius-panel: 8px;");
-    expect(tokensCss).toContain("--jg-radius-overlay: 10px;");
-    expect(tokensCss).toContain("--jg-shadow-card: none;");
-    expect(tokensCss).toContain("--jg-shadow-sticky:");
-    expect(tokensCss).toContain("--jg-shadow-overlay:");
-    expect(tokensCss).toContain("--jg-transition-fast: 160ms cubic-bezier(0.2, 0, 0, 1);");
-    expect(tokensCss).toContain("--jg-transition-fast: 0.01ms linear;");
+  it("defines C-tier calibrated micro-elevation, inset/surface tokens, radii, motion, neutral hover table tokens and AA zero-amount ink", () => {
+    const cleanTokens = stripCssComments(tokensCss);
+    const cleanLayout = stripCssComments(businessLayoutCss);
+
+    expect(cleanTokens).toContain("--jg-color-bg-page: #eff1f5;");
+    expect(cleanTokens).toContain("--jg-color-bg-inset: #f5f6f9;");
+    expect(cleanTokens).toContain("--jg-color-border-surface: rgba(29, 33, 41, 0.09);");
+    expect(cleanTokens).toContain("--jg-color-bg-zebra: #fafbfc;");
+    expect(cleanTokens).toContain("--jg-color-bg-table-hover: #f7f8fa;");
+    expect(cleanTokens).toContain("--jg-radius-paper: 2px;");
+    expect(cleanTokens).toContain("--jg-radius-tag: 4px;");
+    expect(cleanTokens).toContain("--jg-radius-control: 6px;");
+    expect(cleanTokens).toContain("--jg-radius-panel: 8px;");
+    expect(cleanTokens).toContain("--jg-radius-overlay: 10px;");
+    expect(cleanTokens).toContain("--jg-shadow-card: none;");
+    expect(cleanTokens).toContain("--jg-shadow-pin-edge: none;");
+    expect(cleanTokens).toContain("--jg-transition-fast: 160ms cubic-bezier(0.2, 0, 0, 1);");
+    expect(cleanTokens).toContain("--jg-transition-fast: 0.01ms linear;");
+
+    // Screen micro-elevation tokens use cold neutral ink (29, 33, 41) exclusively, never Tailwind slate (15, 23, 42 / 17, 24, 39)
+    const screenElevationBlock =
+      cleanTokens.match(/@media\s+screen\s*\{\s*:root\s*\{([^}]*)\}\s*\}/u)?.[1] ?? "";
+    expect(screenElevationBlock).toBeTruthy();
+    expect(screenElevationBlock).toContain(
+      "--jg-shadow-card: 0 1px 2px rgba(29, 33, 41, 0.04), 0 2px 8px -2px rgba(29, 33, 41, 0.05);"
+    );
+    expect(screenElevationBlock).toContain(
+      "--jg-shadow-card-hover: 0 2px 6px -1px rgba(29, 33, 41, 0.06), 0 8px 20px -8px rgba(29, 33, 41, 0.11);"
+    );
+    expect(screenElevationBlock).toContain(
+      "--jg-shadow-hero: 0 0 0 1px rgba(29, 33, 41, 0.07), 0 2px 4px -1px rgba(29, 33, 41, 0.05), 0 12px 28px -12px rgba(29, 33, 41, 0.14);"
+    );
+    expect(screenElevationBlock).toContain(
+      "--jg-shadow-sticky: 0 1px 0 rgba(29, 33, 41, 0.06), 0 6px 16px -8px rgba(29, 33, 41, 0.11);"
+    );
+    expect(screenElevationBlock).toContain(
+      "--jg-shadow-sticky-bottom: 0 -1px 0 rgba(29, 33, 41, 0.06), 0 -8px 20px -12px rgba(29, 33, 41, 0.12);"
+    );
+    expect(screenElevationBlock).toContain(
+      "--jg-shadow-button-primary: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 1px 2px rgba(29, 33, 41, 0.16);"
+    );
+    expect(screenElevationBlock).toContain(
+      "--jg-shadow-segment-thumb: 0 1px 2px rgba(29, 33, 41, 0.08), 0 0 0 1px rgba(29, 33, 41, 0.04);"
+    );
+    expect(screenElevationBlock).toContain("--jg-shadow-popover: inset 0 0 0 1px rgba(29, 33, 41,");
+    expect(screenElevationBlock).toContain("--jg-shadow-overlay: inset 0 0 0 1px rgba(29, 33, 41,");
+    expect(screenElevationBlock).not.toMatch(/rgba\(\s*15\s*,\s*23\s*,\s*42/u);
+    expect(screenElevationBlock).not.toMatch(/rgba\(\s*17\s*,\s*24\s*,\s*39/u);
+
+    // Zero-specificity nested double-shadow guard & mobile downgrade
+    expect(cleanTokens).toMatch(
+      /:where\(\.jg-surface-panel,\s*\.jg-ledger-card,\s*\.content \.t-card\)\s+:where\(\.jg-surface-panel,\s*\.jg-ledger-card,\s*\.t-card\)\s*\{\s*--jg-shadow-card:\s*none;\s*\}/u
+    );
+    const mobileTokensBlock =
+      cleanTokens.match(/@media\s*\(max-width:\s*767px\)\s*\{\s*:root\s*\{([^}]*)\}/u)?.[1] ?? "";
+    expect(mobileTokensBlock).toContain("--jg-shadow-card: none;");
+    expect(mobileTokensBlock).toContain("--jg-shadow-hero: none;");
+    expect(mobileTokensBlock).toContain("--jg-shadow-card-hover: none;");
+    expect(mobileTokensBlock).not.toContain("--jg-shadow-segment-thumb");
+    expect(mobileTokensBlock).not.toContain("--jg-shadow-sticky-bottom");
+
+    // Reusable elevation utilities: zero transform displacement to keep CJK typography sharp
+    expect(cleanTokens).toMatch(/\.jg-elevation-hero\s*\{\s*box-shadow:\s*var\(--jg-shadow-hero\);\s*\}/u);
+    const tileBlock = cleanTokens.match(/\.jg-elevation-tile\s*\{([^}]*)\}/u)?.[1] ?? "";
+    expect(tileBlock).toContain("box-shadow: var(--jg-shadow-card);");
+    expect(tileBlock).not.toContain("transform");
+    expect(cleanTokens).toMatch(/\.jg-elevation-tile:hover\s*\{[^}]*box-shadow:\s*var\(--jg-shadow-card-hover\);/u);
+
+    // Business layout binds .content .t-card and medium/large primary buttons (excluding .t-size-s & table buttons)
+    expect(cleanLayout).toMatch(
+      /\.content\s+\.t-card\s*\{[^}]*border-color:\s*var\(--jg-color-border-surface\);[^}]*box-shadow:\s*var\(--jg-shadow-card\);/u
+    );
+    expect(cleanLayout).toMatch(
+      /\.t-button\.t-button--variant-base\.t-button--theme-primary[^{]*:not\(\.t-size-s\)[^{]*\{[^}]*box-shadow:\s*var\(--jg-shadow-button-primary\);/u
+    );
+    expect(cleanLayout).toMatch(
+      /\.t-table\s+\.t-button\.t-button--variant-base\.t-button--theme-primary\s*\{\s*box-shadow:\s*none;\s*\}/u
+    );
 
     const zeroHex = readHexToken("--jg-color-text-zero");
     expect(zeroHex).toBe("#646e7b");
@@ -113,18 +177,21 @@ describe("design tokens WCAG AA contrast & mobile viewport (P0-21 / P0-26)", () 
     const pairs: Array<[string, string]> = [
       ["--jg-color-text-primary", "--jg-color-bg-surface"],
       ["--jg-color-text-primary", "--jg-color-bg-page"],
+      ["--jg-color-text-primary", "--jg-color-bg-inset"],
       ["--jg-color-text-primary", "--jg-color-bg-muted"],
       ["--jg-color-text-primary", "--jg-color-bg-subtle"],
       ["--jg-color-text-primary", "--jg-color-bg-zebra"],
       ["--jg-color-text-primary", "--jg-color-bg-table-hover"],
       ["--jg-color-text-secondary", "--jg-color-bg-surface"],
       ["--jg-color-text-secondary", "--jg-color-bg-page"],
+      ["--jg-color-text-secondary", "--jg-color-bg-inset"],
       ["--jg-color-text-secondary", "--jg-color-bg-muted"],
       ["--jg-color-text-secondary", "--jg-color-bg-subtle"],
       ["--jg-color-text-secondary", "--jg-color-bg-zebra"],
       ["--jg-color-text-secondary", "--jg-color-bg-table-hover"],
       ["--jg-color-text-tertiary", "--jg-color-bg-surface"],
       ["--jg-color-text-tertiary", "--jg-color-bg-page"],
+      ["--jg-color-text-tertiary", "--jg-color-bg-inset"],
       ["--jg-color-text-tertiary", "--jg-color-bg-muted"],
       ["--jg-color-text-tertiary", "--jg-color-bg-subtle"],
       ["--jg-color-text-zero", "--jg-color-bg-surface"],
@@ -148,6 +215,9 @@ describe("design tokens WCAG AA contrast & mobile viewport (P0-21 / P0-26)", () 
       const ratio = contrastRatio(readHexToken(fgToken), readHexToken(bgToken));
       expect(ratio, `${fgToken} on ${bgToken} must meet WCAG AA >= 4.5:1`).toBeGreaterThanOrEqual(4.5);
     }
+
+    expect(readHexToken("--jg-color-bg-page")).toBe("#eff1f5");
+    expect(readHexToken("--jg-color-bg-inset")).toBe("#f5f6f9");
 
     const strongBorderRatio = contrastRatio(
       readHexToken("--jg-color-border-strong"),

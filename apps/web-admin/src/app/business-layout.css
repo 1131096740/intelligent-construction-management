@@ -104,7 +104,17 @@ ol > li::marker {
   font-variant-numeric: tabular-nums lining-nums;
 }
 
-.content .t-card { border-color: var(--jg-color-border); border-radius: var(--jg-radius-panel); }
+.content .t-card {
+  border-color: var(--jg-color-border-surface);
+  border-radius: var(--jg-radius-panel);
+  box-shadow: var(--jg-shadow-card);
+}
+.t-button.t-button--variant-base.t-button--theme-primary:where(:not(.t-size-s):not(.t-is-disabled):not(.t-button--ghost)) {
+  box-shadow: var(--jg-shadow-button-primary);
+}
+.t-table .t-button.t-button--variant-base.t-button--theme-primary {
+  box-shadow: none;
+}
 .content .t-table th {
   background: var(--jg-color-bg-surface);
   color: var(--jg-color-text-tertiary);
