@@ -879,15 +879,15 @@ test("@webkit-mobile expense claim PDF preview attaches to body and keeps top ac
   // 关键防线 1：全屏 PDF 预览弹窗必须直接挂在 document.body 下，杜绝 iOS WKChildScrollView 裁切
   await assertDialogAttachedToBody(page, previewDialog);
 
-  // 关键防线 2：顶部「关闭预览」「下载 PDF」等按钮上/中/下命中点均不得被 .header / .mobile-bottom 遮挡
+  // 关键防线 2：手机端精简 PDF 工具栏（隐藏失效的 blob 新标签页阅读与桌面打印），顶部「关闭预览」「下载 PDF」上/中/下命中点均不得被 .header / .mobile-bottom 遮挡
   const closePreviewBtn = previewDialog.getByRole("button", { name: "关闭预览", exact: true });
   const openNewTabBtn = previewDialog.getByRole("button", { name: "新标签页阅读", exact: true });
   const printBtn = previewDialog.getByRole("button", { name: "打印", exact: true });
   const downloadPdfBtn = previewDialog.getByRole("button", { name: "下载 PDF", exact: true });
+  await expect(openNewTabBtn).toHaveCount(0);
+  await expect(printBtn).toHaveCount(0);
   await assertInteractiveTargetsNotOccludedByMobileChrome(page, [
     closePreviewBtn,
-    openNewTabBtn,
-    printBtn,
     downloadPdfBtn
   ]);
 
