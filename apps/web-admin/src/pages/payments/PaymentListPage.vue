@@ -3,10 +3,10 @@
     ref="paymentPage"
     class="payment-page jg-responsive-ledger"
   >
-    <JgPageHeader title="付款台账">
+    <JgPageHeader title="合同付款台账">
       <template #actions>
         <JgBusinessHelp
-          title="付款台账口径说明"
+          title="合同付款台账口径说明"
           placement="bottom-right"
           text="本页展示合同付款申请及历史合同接管确认的期初已付（标明「历史接管期初」，仅用于台账展示与应付核销、不重复扣减当前可用资金）；费用报销、综合采购付款、零星材料付款与暂支放款请在「资金办理工作台」统一办理。"
         />
@@ -42,7 +42,7 @@
       title="付款记录"
       :count-text="paymentCountText"
       table-width-mode="auto"
-      aria-label="付款台账"
+      aria-label="合同付款台账"
       @update:active-tab="(value) => { activeView = routeLifecycleView(value); }"
     >
       <template #tabs-extra>
@@ -132,7 +132,7 @@
                 :value="paymentTablePrefs.sort.value ? `${paymentTablePrefs.sort.value.key}:${paymentTablePrefs.sort.value.direction}` : ''"
                 :options="mobileSortOptions"
                 size="medium"
-                aria-label="选择付款台账排序方式"
+                aria-label="选择合同付款台账排序方式"
                 @change="changeMobileSort"
               />
             </div>
@@ -148,7 +148,7 @@
           v-if="activeView === 'my_drafts'"
           theme="info"
           title="付款申请草稿保存在系统草稿箱"
-          message="您在付款工作台填写并暂存的草稿不会进入正式付款台账，请前往付款工作台继续编辑或提交。"
+          message="您在付款工作台填写并暂存的草稿不会进入正式合同付款台账，请前往付款工作台继续编辑或提交。"
         >
           <template #operation>
             <t-button
@@ -210,10 +210,10 @@
               :secondary-items="paymentMatterSecondaryItems(row)"
             >
               <template
-                v-if="row.contractRelationshipLabel"
+                v-if="paymentNatureSummaryText(row)"
                 #eyebrow-extra
               >
-                <span>{{ row.contractRelationshipLabel }}</span>
+                <span class="payment-nature-summary">{{ paymentNatureSummaryText(row) }}</span>
               </template>
               <template
                 v-if="row.paymentPlanId || row.plannedFundAccountLabel"
@@ -581,7 +581,7 @@
 
     <LedgerExportDialog
       v-model:visible="showExport"
-      title="导出付款台账"
+      title="导出合同付款台账"
       :row-count="lifecycleMeta.total"
       :filters="exportFilters"
       :columns="exportColumns"
@@ -1046,8 +1046,22 @@ function changeMobileSort(value: unknown) {
   void loadPaymentLedger();
 }
 
+function paymentNatureSummaryText(row: PaymentLedgerRow & PaymentLifecycleLedgerRow): string {
+  const sourceLabel = row.sourceLabel?.trim() || "";
+  const seen = new Set<string>();
+  const parts: string[] = [];
+  for (const raw of [row.contractRelationshipLabel, row.contractTypeLabel, row.paymentSourceLabel]) {
+    const text = raw?.trim() || "";
+    if (!text || text === "-" || text === "—" || text === sourceLabel || seen.has(text)) continue;
+    seen.add(text);
+    parts.push(text);
+  }
+  return parts.join(" · ");
+}
+
 function mobilePaymentSubtitle(row: PaymentLedgerRow & PaymentLifecycleLedgerRow): string {
   return [
+    paymentNatureSummaryText(row),
     row.project,
     row.contractName && row.contractName !== "—" ? row.contractName : ""
   ]
@@ -1181,7 +1195,7 @@ async function confirmExport() {
     });
     showExport.value = false;
   } catch (cause) {
-    exportError.value = formatUnknownApiError(cause, "导出付款台账失败");
+    exportError.value = formatUnknownApiError(cause, "导出合同付款台账失败");
   } finally {
     exporting.value = false;
   }
@@ -1395,13 +1409,8 @@ onMounted(async () => {
   line-height: var(--jg-line-height-body);
 }
 
-.payment-rules,
-.payment-footer-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--jg-space-sm) var(--jg-space-md);
-}
+.payment-nature-summary { color: var(--jg-color-text-secondary); }
+.payment-rules, .payment-footer-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-sm) var(--jg-space-md); }
 
 .payment-rules {
   padding: var(--jg-space-sm) 0;

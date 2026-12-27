@@ -23,6 +23,7 @@ import {
   filterApprovalItems,
   formatCentsToYuanText,
   isRejectedWorkItem,
+  isSummaryRiskTag,
   normalizeApprovalAmount,
   overdueBadgeText,
   paginateApprovalItems,
@@ -30,10 +31,13 @@ import {
   readApprovalCenterQuery,
   resolveApprovalCurrentNode,
   resolveApprovalPartyLabels,
+  resolveApprovalPeopleSummary,
   resolveApprovalProgressDrawerTarget,
+  resolveApprovalScopeDisplayText,
   resolveApprovalWorkItemTargetPath,
   resolveHandlerAndProxy,
   resolveNextApprovalCenterTabSort,
+  resolveVisibleSummaryTags,
   shouldShowParallelCompletionText,
   workItemToApprovalCenterRow
 } from "./approval-center-view";
@@ -112,7 +116,7 @@ describe("审批中心四视图与筛选", () => {
     expect(approvalCenterTabs.some(tab => tab.key === ("overdueReminder" as never))).toBe(false);
   });
 
-  it("统一列结构包含 12 个默认列（含复合交易双方列）与 3 个默认隐藏可选列，无 ellipsis 截断且操作列固定右侧", () => {
+  it("统一列结构包含 12 个默认列（含复合交易双方列）与 4 个默认隐藏可选列（含采购人），无 ellipsis 截断且操作列固定右侧", () => {
     const defaultVisible = APPROVAL_CENTER_COLUMNS
       .filter((col) => col.required || col.defaultVisible !== false)
       .map((col) => col.key);
@@ -134,7 +138,8 @@ describe("审批中心四视图与筛选", () => {
       "currentNode",
       "operation"
     ]);
-    expect(defaultHidden).toEqual(["payerName", "applicantName", "updatedAt"]);
+    expect(defaultHidden).toEqual(["payerName", "purchaserName", "applicantName", "updatedAt"]);
+    expect(APPROVAL_CENTER_COLUMNS.find((col) => col.key === "purchaserName")?.label).toBe("采购人");
     expect(APPROVAL_CENTER_COLUMNS.every((col) => !col.ellipsis)).toBe(true);
     expect(APPROVAL_CENTER_COLUMNS.find((col) => col.key === "parties")?.label).toBe("交易双方");
     expect(APPROVAL_CENTER_COLUMNS.find((col) => col.key === "payerName")?.label).toBe("甲方 / 付款方");
@@ -1065,5 +1070,144 @@ describe("审批中心统一清单行模型：状态精准化、代填区分、�
         "participated"
       ).map((r) => r.id)
     ).toEqual(["prog-transfer-1"]);
+  });
+
+  it("智能去重展示经办人/采购人/报销人，规范化归属与 summaryTags，并纳入关键词与人员筛选及 startedByMe 合并", () => {
+    // 例 1：报销代办
+    expect(
+      resolveApprovalPeopleSummary({
+        handlerName: "李四",
+        applicantName: "张三",
+        businessType: "expense_claim"
+      })
+    ).toMatchObject({
+      peoplePrimaryText: "李四（代办）",
+      peopleSubText: "报销人：张三",
+      showDistinctApplicant: true,
+      applicantRoleLabel: "报销人"
+    });
+
+    // 例 2：零采/综合采购，采购人 ≠ 经办人（且即使 applicantName 也等于采购人也不重复）
+    expect(
+      resolveApprovalPeopleSummary({
+        handlerName: "赵六",
+        applicantName: "王五",
+        purchaserName: "王五",
+        businessType: "spot_procurement_version"
+      })
+    ).toMatchObject({
+      peoplePrimaryText: "赵六",
+      peopleSubText: "采购人：王五",
+      showDistinctPurchaser: true,
+      showDistinctApplicant: false
+    });
+
+    // 例 3：零采/综合采购，采购人 === 经办人（去重不刷两遍）
+    expect(
+      resolveApprovalPeopleSummary({
+        handlerName: "王五",
+        applicantName: "王五",
+        purchaserName: "王五",
+        businessType: "spot_procurement_payment"
+      })
+    ).toMatchObject({
+      peoplePrimaryText: "王五（采购）",
+      peopleSubText: "",
+      isHandlerAlsoPurchaser: true,
+      showDistinctPurchaser: false
+    });
+
+    // 例 4：普通单据同人
+    expect(
+      resolveApprovalPeopleSummary({
+        handlerName: "王五",
+        applicantName: "王五",
+        businessType: "payment_request"
+      })
+    ).toMatchObject({
+      peoplePrimaryText: "王五",
+      peopleSubText: ""
+    });
+
+    // 归属优雅降级
+    expect(resolveApprovalScopeDisplayText("—", ["有发票（3张）", "公司日常"], "expense_claim")).toBe("公司日常");
+    expect(resolveApprovalScopeDisplayText("", [], "company_transfer")).toBe("公司自有资金");
+    expect(resolveApprovalScopeDisplayText("", [], "contract_version")).toBe("公司层面");
+    expect(resolveApprovalScopeDisplayText("一号项目", ["公司日常"], "expense_claim")).toBe("一号项目");
+
+    // 风险词识别与去重裁剪
+    expect(isSummaryRiskTag("含无票明细")).toBe(true);
+    expect(isSummaryRiskTag("无发票")).toBe(true);
+    expect(isSummaryRiskTag("专票 13%")).toBe(false);
+    expect(resolveVisibleSummaryTags(["员工报销", "有发票（3张）", "公司日常", "差旅费", "电子普票"], "员工报销", 3)).toEqual([
+      "有发票（3张）",
+      "公司日常",
+      "差旅费"
+    ]);
+
+    // workItemToApprovalCenterRow 优先采纳 businessTypeLabel，并支持关键词搜 summaryTags / purchaserName 与按采购人筛选
+    const spotRow = workItemToApprovalCenterRow(
+      item({
+        id: "approval:spot-1",
+        businessType: "spot_procurement_payment",
+        businessTypeLabel: "零采付款审批",
+        handlerName: "赵六",
+        applicantName: "王五",
+        purchaserName: "王五",
+        projectName: "",
+        summaryTags: ["专票 13%", "含无票明细", "公司日常"]
+      })
+    );
+    expect(spotRow.businessTypeLabel).toBe("零采付款审批");
+    expect(spotRow.purchaserName).toBe("王五");
+    expect(spotRow.peoplePrimaryText).toBe("赵六");
+    expect(spotRow.peopleSubText).toBe("采购人：王五");
+    expect(spotRow.scopeDisplayText).toBe("公司日常");
+    expect(spotRow.summaryTags).toEqual(["专票 13%", "含无票明细", "公司日常"]);
+
+    const opts = approvalCenterRowFilterOptions([spotRow]);
+    expect(opts.applicants).toEqual(expect.arrayContaining(["赵六", "王五"]));
+    expect(
+      filterAndSortApprovalCenterRows([spotRow], { ...emptyApprovalCenterFilters, keyword: "专票 13%" }, null, "pendingApproval")
+    ).toHaveLength(1);
+    expect(
+      filterAndSortApprovalCenterRows([spotRow], { ...emptyApprovalCenterFilters, keyword: "王五" }, null, "pendingApproval")
+    ).toHaveLength(1);
+    expect(
+      filterAndSortApprovalCenterRows([spotRow], { ...emptyApprovalCenterFilters, applicantName: "王五" }, null, "pendingApproval")
+    ).toHaveLength(1);
+
+    // enrichStartedByMeRowsWithWithdraw 同步合并 summaryTags / purchaserName / businessTypeLabel
+    const startedWithoutMeta = workItemToApprovalCenterRow(
+      item({
+        id: "approval:inst-enrich-1",
+        businessType: "expense_claim",
+        businessId: "ec-enrich-1",
+        title: "费用审批",
+        projectName: "",
+        handlerName: "李四",
+        applicantName: "张三"
+      })
+    );
+    const enriched = enrichStartedByMeRowsWithWithdraw(
+      [startedWithoutMeta],
+      [
+        progressItem({
+          id: "inst-enrich-1",
+          businessType: "expense_claim",
+          businessId: "ec-enrich-1",
+          projectName: "",
+          businessTypeLabel: "员工报销",
+          summaryTags: ["有发票（3张）", "公司日常"],
+          purchaserName: null,
+          canWithdraw: true
+        })
+      ]
+    );
+    expect(enriched[0]?.businessTypeLabel).toBe("员工报销");
+    expect(enriched[0]?.summaryTags).toEqual(["有发票（3张）", "公司日常"]);
+    expect(enriched[0]?.peoplePrimaryText).toBe("李四（代办）");
+    expect(enriched[0]?.peopleSubText).toBe("报销人：张三");
+    expect(enriched[0]?.scopeDisplayText).toBe("公司日常");
   });
 });

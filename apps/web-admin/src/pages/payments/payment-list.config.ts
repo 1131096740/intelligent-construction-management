@@ -56,6 +56,8 @@ export interface PaymentCreateSourceOption {
 export interface PaymentLedgerRow {
   [key: string]: unknown;
   contractRelationshipLabel?: string;
+  contractTypeLabel?: string;
+  paymentSourceLabel?: string;
   projectId?: string;
   signingParty?: string;
   counterparty?: string;
@@ -579,6 +581,9 @@ export function filterPaymentLedgerRows(
       row.paymentNo,
       row.contractNo,
       row.contractName ?? "",
+      row.contractRelationshipLabel ?? "",
+      row.contractTypeLabel ?? "",
+      row.paymentSourceLabel ?? "",
       row.signingParty ?? "",
       row.counterparty ?? "",
       row.paymentMatter ?? "",

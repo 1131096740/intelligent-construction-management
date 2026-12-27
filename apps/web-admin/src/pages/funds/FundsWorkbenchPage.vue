@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import BusinessMobileCards from "../../components/BusinessMobileCards.vue";
 import BatchSelectionActionBar from "../../components/BatchSelectionActionBar.vue";
 import { useCompactViewport } from "../../composables/useCompactViewport";
 import { computed, onMounted, ref, watch } from "vue";
@@ -8,6 +7,7 @@ import type { TableSort } from "tdesign-vue-next";
 import {
   MAX_EXPENSE_CLAIM_PAYMENT_BATCH_SIZE,
   MIN_EXPENSE_CLAIM_PAYMENT_BATCH_SIZE,
+  hasNavigationEntryAccess,
   normAcct,
   normName,
   normPhone
@@ -30,16 +30,24 @@ import {
   useTablePreferences,
   type JgLedgerColumnDefinition
 } from "../../app/use-table-preferences";
+import JgAmount from "../../components/JgAmount.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgFilterBar, { type JgFilterChip } from "../../components/JgFilterBar.vue";
 import JgLedgerCard from "../../components/JgLedgerCard.vue";
 import JgLedgerTable from "../../components/JgLedgerTable.vue";
 import { JgLedgerSummaryCell } from "../../components/jg-ledger-table.config";
+import JgMobileRecordCard, { type JgMobileRecordFact } from "../../components/JgMobileRecordCard.vue";
+import JgPartyPair from "../../components/JgPartyPair.vue";
 import JgPendingHandlerCell from "../../components/JgPendingHandlerCell.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
 import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
 import PublicCashCustodianSetupAlert from "../../components/PublicCashCustodianSetupAlert.vue";
+import {
+  isSummaryRiskTag,
+  normalizeSummaryTags,
+  resolveApprovalPeopleSummary
+} from "../approval-center/approval-center-view";
 import {
   LEDGER_PENDING_HANDLER_COLUMN_TITLE,
   sanitizeLedgerDisplayText
@@ -50,7 +58,6 @@ import {
   resolveFundsWorkbenchPayerDisplay
 } from "../../lib/expense-payee-display";
 import { formatBeijingDateTime } from "../../lib/date-display";
-import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import {
   isFinanceAccountantOnly,
   isFinanceDirectorOnly,
@@ -82,6 +89,13 @@ function rowPaymentActionLabel(row: FundsWorkbenchItem): string {
 const canRegisterConstructionPayment = computed(() =>
   effectiveRoles.value.some((role) =>
     ["comprehensive_director", "finance_accountant", "finance_director"].includes(role)
+  )
+);
+const canOpenCompanyTransferLedger = computed(() =>
+  hasNavigationEntryAccess(
+    "company_transfer_ledger",
+    auth.user?.roleKeys,
+    auth.user?.globalRoleKeys
   )
 );
 const VALID_FUNDS_VIEWS: readonly FundsWorkbenchView[] = [
@@ -145,7 +159,7 @@ const sourceOptions = [
   { label: "合同付款", value: "contract_payment" },
   { label: "零星材料付款", value: "spot_procurement_payment" },
   { label: "费用报销补付", value: "expense_reimbursement" },
-  { label: "零星费用实际付款", value: "incidental_expense" },
+  { label: "无合同直付", value: "incidental_expense" },
   { label: "借款放款", value: "loan_disbursement" }
 ];
 const projectOptions = computed(() => {
@@ -168,26 +182,31 @@ const DEFAULT_FUNDS_SORT: PersonalTableSort = {
   direction: "desc"
 };
 
+// 首屏 7 列标准台账（总宽 52+272+228+148+144+152+148 = 1144px <= 1183px/1198px，1440/1280 均 0px 横向滚动）；其余原子列保留在列设置供按需勾选
 const FUNDS_WORKBENCH_COLUMNS: JgLedgerColumnDefinition<FundsWorkbenchItem>[] = [
-  { key: "selection", label: "选单", required: true, fixed: "left", defaultWidth: 56, align: "center", resizable: false },
-  { key: "code", label: "业务编号", required: true, defaultWidth: 160, cellRole: "code" },
-  { key: "source", label: "来源", defaultWidth: 140, cellRole: "short" },
-  { key: "project", label: "项目 / 来源单据", defaultWidth: 240, cellRole: "full-name" },
-  { key: "progress", label: "金额进度", defaultWidth: 200, cellRole: "money", align: "right", sortable: true },
-  { key: "reason", label: "付款事由", defaultWidth: 280, cellRole: "summary" },
-  { key: "payeeName", label: "收款对象", defaultWidth: 170, cellRole: "full-name" },
-  { key: "status", label: "状态", defaultWidth: 120, cellRole: "short" },
-  { key: "payerName", label: "我方付款主体", defaultVisible: true, defaultWidth: 170, cellRole: "full-name" },
-  { key: "handlerName", label: "经办人", defaultVisible: true, defaultWidth: 140, cellRole: "short" },
-  { key: "currentHandler", label: LEDGER_PENDING_HANDLER_COLUMN_TITLE, defaultVisible: true, defaultWidth: 160, cellRole: "short" },
-  { key: "createdAt", label: "提交时间", defaultVisible: true, defaultWidth: 165, cellRole: "time", sortable: true },
+  { key: "selection", label: "选单", required: true, fixed: "left", defaultWidth: 52, align: "center", resizable: false },
+  { key: "matterSummary", label: "事项与来源", required: true, defaultWidth: 272, minWidth: 220, cellRole: "full-name" },
+  { key: "parties", label: "付款方 / 收款方", defaultVisible: true, defaultWidth: 228, minWidth: 192, cellRole: "full-name" },
+  { key: "progress", label: "应付 / 已付（元）", defaultVisible: true, defaultWidth: 148, minWidth: 132, cellRole: "money", align: "right", sortable: true },
+  { key: "handlerAndTime", label: "经办与提交", defaultVisible: true, defaultWidth: 144, minWidth: 128, cellRole: "short", sortable: true },
+  { key: "status", label: "状态与待办", defaultVisible: true, defaultWidth: 152, minWidth: 136, cellRole: "full-name" },
+  { key: "code", label: "业务编号", defaultVisible: false, defaultWidth: 160, cellRole: "code" },
+  { key: "source", label: "来源", defaultVisible: false, defaultWidth: 140, cellRole: "short" },
+  { key: "project", label: "项目 / 来源单据", defaultVisible: false, defaultWidth: 240, cellRole: "full-name" },
+  { key: "reason", label: "付款事由", defaultVisible: false, defaultWidth: 280, cellRole: "summary" },
+  { key: "payeeName", label: "收款对象", defaultVisible: false, defaultWidth: 170, cellRole: "full-name" },
+  { key: "payerName", label: "我方付款主体", defaultVisible: false, defaultWidth: 170, cellRole: "full-name" },
+  { key: "handlerName", label: "经办人", defaultVisible: false, defaultWidth: 140, cellRole: "short" },
+  { key: "purchaserName", label: "采购人", defaultVisible: false, defaultWidth: 120, cellRole: "short" },
+  { key: "currentHandler", label: LEDGER_PENDING_HANDLER_COLUMN_TITLE, defaultVisible: false, defaultWidth: 160, cellRole: "short" },
+  { key: "createdAt", label: "提交时间", defaultVisible: false, defaultWidth: 165, cellRole: "time", sortable: true },
   { key: "updatedAt", label: "更新时间", defaultVisible: false, defaultWidth: 165, cellRole: "time", sortable: true },
-  { key: "actions", label: "操作", required: true, fixed: "right", defaultWidth: 165, cellRole: "actions", resizable: false }
+  { key: "actions", label: "操作", required: true, fixed: "right", defaultWidth: 148, minWidth: 140, cellRole: "actions", resizable: false }
 ];
 
 const tablePrefs = useTablePreferences<FundsWorkbenchItem>({
   pageId: "funds-workbench",
-  schemaVersion: 5,
+  schemaVersion: 6,
   userId: () => auth.user?.id,
   columns: FUNDS_WORKBENCH_COLUMNS,
   defaultSort: DEFAULT_FUNDS_SORT
@@ -234,6 +253,60 @@ function applicantNoteText(row: FundsWorkbenchItem): string {
   return `申请人：${applicant}`;
 }
 
+function fundsPeopleSummary(row: FundsWorkbenchItem) {
+  return resolveApprovalPeopleSummary({
+    handlerName: row.handlerName,
+    applicantName: row.applicantName,
+    purchaserName: row.purchaserName,
+    businessType: row.source
+  });
+}
+
+function fundsPartyLabels(row: FundsWorkbenchItem): { payerLabel: string; payeeLabel: string } {
+  if (row.source === "expense_reimbursement") {
+    return { payerLabel: "付款/承担方", payeeLabel: "收款/报销人" };
+  }
+  return { payerLabel: "付款方", payeeLabel: "收款方" };
+}
+
+function fundsMatterTitle(row: FundsWorkbenchItem): string {
+  const reason = row.reason?.trim() || "";
+  const material = row.materialSummary?.trim() || "";
+  if (row.source === "spot_procurement_payment" && material) {
+    if (reason && reason !== "零星材料付款" && !material.includes(reason) && !reason.includes(material)) {
+      return `${material} · ${reason}`;
+    }
+    return material;
+  }
+  return reason || row.sourceDocument?.trim() || "—";
+}
+
+function fundsVisibleSummaryTags(row: FundsWorkbenchItem): string[] {
+  const sourceText = sourceLabel(row.source);
+  const rawTags = normalizeSummaryTags(row.summaryTags);
+  const invoice = row.invoiceSummary?.trim() || "";
+  if (invoice && !rawTags.some((tag) => tag === invoice || tag.includes(invoice))) {
+    rawTags.push(invoice);
+  }
+  return rawTags.filter((tag) => tag !== sourceText).slice(0, 3);
+}
+
+function fundsScopeDisplayText(row: FundsWorkbenchItem): string {
+  return row.project?.name?.trim() || "公司日常";
+}
+
+function shouldShowFundsScopeInMeta(row: FundsWorkbenchItem): boolean {
+  if (row.project?.name?.trim()) return true;
+  return !fundsVisibleSummaryTags(row).includes("公司日常");
+}
+
+function hasFundsPendingHandler(row: FundsWorkbenchItem): boolean {
+  return Boolean(
+    (row.currentHandlerNames ?? []).some((name) => Boolean(name && name.trim())) ||
+      row.currentHandlerSubtitle?.trim()
+  );
+}
+
 function submittedAtText(row: FundsWorkbenchItem): string {
   return dateTime(row.createdAt || row.updatedAt);
 }
@@ -249,13 +322,17 @@ const filteredRows = computed(() => {
       row.code,
       row.reason,
       row.sourceDocument,
+      row.materialSummary ?? "",
+      row.invoiceSummary ?? "",
+      ...(row.summaryTags ?? []),
       row.payeeName ?? "",
       row.effectivePayeeName ?? "",
       row.payerName ?? "",
       row.handlerName ?? "",
       row.applicantName ?? "",
+      row.purchaserName ?? "",
       row.project?.code ?? "",
-      row.project?.name ?? "",
+      row.project?.name ?? "公司日常",
       row.statusLabel,
       sourceLabel(row.source)
     ]
@@ -510,63 +587,40 @@ function startBatchPayment() {
 }
 
 function sourceLabel(value: FundsWorkbenchItem["source"]) {
-  return ({ contract_payment: "合同付款", spot_procurement_payment: "零星材料付款", expense_reimbursement: "费用报销补付", incidental_expense: "零星费用实际付款", loan_disbursement: "借款放款" } as Record<string, string>)[value];
+  return ({ contract_payment: "合同付款", spot_procurement_payment: "零星材料付款", expense_reimbursement: "费用报销补付", incidental_expense: "无合同直付", loan_disbursement: "借款放款" } as Record<string, string>)[value];
 }
 function statusTone(row: FundsWorkbenchItem) {
   if (row.statusLabel === "已完成") return "success" as const;
   if (row.pendingEvidence || row.statusLabel === "审批中" || row.statusLabel === "已批待付" || row.statusLabel === "部分支付" || row.statusLabel === "待退款处理" || row.statusLabel === "待补凭证") return "warning" as const;
   return "default" as const;
 }
-function amount(value: string | null) {
-  return formatCentsDisplay(value, { emptyText: "待核对" });
+function mobileFundsSubtitle(row: FundsWorkbenchItem): string {
+  return [sourceLabel(row.source), ...fundsVisibleSummaryTags(row)]
+    .filter(Boolean)
+    .join(" · ");
 }
-function projectText(row: FundsWorkbenchItem) { return row.project ? `${row.project.code} · ${row.project.name} · ${row.sourceDocument}` : row.sourceDocument; }
-const mobileRows = computed(() => pagedRows.value.map((row) => ({
-  id: row.id,
-  title: `${row.code} · ${sourceLabel(row.source)}`,
-  meta: projectText(row),
-  status: row.statusLabel,
-  tone: statusTone(row),
-  facts: [
-    { label: "付款事由", value: row.reason || "—" },
-    { label: "付款主体", value: resolveFundsWorkbenchPayerDisplay(row) },
-    { label: "收款对象", value: resolveFundsWorkbenchPayeeDisplay(row) },
+function mobileFundsFacts(row: FundsWorkbenchItem): JgMobileRecordFact[] {
+  const partyLabels = fundsPartyLabels(row);
+  const people = fundsPeopleSummary(row);
+  const facts: JgMobileRecordFact[] = [
+    { key: "payer", label: partyLabels.payerLabel, value: resolveFundsWorkbenchPayerDisplay(row), fullWidth: true },
+    { key: "payee", label: partyLabels.payeeLabel, value: resolveFundsWorkbenchPayeeDisplay(row), fullWidth: true },
     {
-      label: "经办人",
-      value: applicantNoteText(row) ? `${handlerText(row)}（${applicantNoteText(row)}）` : handlerText(row)
+      key: "scope",
+      label: row.project ? "所属项目" : "业务归属",
+      value: row.project ? `${row.project.code} · ${row.project.name}` : "公司日常",
+      fullWidth: true
     },
-    { label: "应付", value: amount(row.requestedAmountCents) },
-    { label: "已付", value: amount(row.paidAmountCents) },
-    { label: "待办金额", value: amount(row.remainingAmountCents) },
-    ...(row.paymentPlanId
-      ? [
-          {
-            label: "来源资金计划",
-            value: row.paymentPlanCode
-              ? `${row.paymentPlanCode}（打包报批，独立打款）`
-              : "项目资金计划（打包报批，独立打款）"
-          }
-        ]
-      : []),
-    ...(row.plannedFundAccountLabel || row.plannedPayerAccountNameSnapshot
-      ? [
-          {
-            label: "原计划拟出款账户（参考）",
-            value: row.plannedFundAccountLabel || row.plannedPayerAccountNameSnapshot || "—"
-          }
-        ]
-      : []),
-    { label: "提交时间", value: submittedAtText(row) }
-  ],
-  nextAction: rowCanRecordPayment(row) ? rowPaymentActionLabel(row) : "查看原单",
-  to: sourceLocation(row, rowCanRecordPayment(row))
-})));
-function findPagedRow(id: string): FundsWorkbenchItem | undefined {
-  return pagedRows.value.find((row) => row.id === id);
-}
-function openMobileSource(id: string) {
-  const row = rows.value.find((item) => item.id === id);
-  if (row) openSource(row, rowCanRecordPayment(row));
+    { key: "handler", label: "经办人", value: people.peoplePrimaryText }
+  ];
+  if (people.showDistinctPurchaser) {
+    facts.push({ key: "purchaser", label: "采购人", value: people.purchaserName });
+  }
+  if (people.showDistinctApplicant) {
+    facts.push({ key: "applicant", label: people.applicantRoleLabel, value: people.applicantName });
+  }
+  facts.push({ key: "createdAt", label: "提交时间", value: submittedAtText(row), mono: true });
+  return facts;
 }
 function dateTime(value: string) { return formatBeijingDateTime(value); }
 function sourceLocation(row: FundsWorkbenchItem, autoOpenPayment = false) {
@@ -582,9 +636,6 @@ function sourceLocation(row: FundsWorkbenchItem, autoOpenPayment = false) {
     ? { tab: "current", openPayment: "1" }
     : { openPayment: "1" };
   return { path, query };
-}
-function openSource(row: FundsWorkbenchItem, autoOpenPayment = false) {
-  openRouteInNewTab(router, sourceLocation(row, autoOpenPayment));
 }
 async function loadWorkbench() {
   loading.value = true;
@@ -668,6 +719,14 @@ onMounted(() => {
     skeleton="ledger"
   >
     <template #actions>
+      <t-button
+        v-if="canOpenCompanyTransferLedger"
+        variant="outline"
+        size="medium"
+        @click="router.push('/公司互转台账')"
+      >
+        公司互转台账
+      </t-button>
       <JgBusinessRecordLink
         v-if="canRegisterConstructionPayment && !selectedProjectSelfOperated"
         :to="{
@@ -707,7 +766,7 @@ onMounted(() => {
       :tabs="workbenchTabs"
       title="资金办理工作台"
       :count-text="ledgerCountText"
-      table-width-mode="standard"
+      table-width-mode="auto"
       aria-label="资金办理工作台台账"
     >
       <template #toolbar>
@@ -715,8 +774,8 @@ onMounted(() => {
           v-model:keyword="keyword"
           filter-mode="client-all"
           embedded
-          keyword-placeholder="搜索编号 / 收款人 / 事由 / 项目"
-          keyword-aria-label="搜索资金办理单号、收款人、事由或项目"
+          keyword-placeholder="搜索编号 / 付款方 / 收款方 / 事由 / 采购人 / 经办人 / 项目"
+          keyword-aria-label="搜索资金办理单号、付款方、收款方、事由、采购人、经办人或项目"
           :active-chips="activeFilterChips"
           :has-active-filters="hasActiveFilters"
           :show-reset="true"
@@ -798,7 +857,7 @@ onMounted(() => {
           <JgLedgerTable
             row-key="id"
             size="small"
-            table-width-mode="standard"
+            table-width-mode="auto"
             scroll-mode="viewport"
             :preferences="tablePrefs"
             :data="pagedRows"
@@ -820,6 +879,111 @@ onMounted(() => {
                 </span>
               </t-tooltip>
             </template>
+            <template #matterSummary="{ row }">
+              <div class="funds-matter-cell">
+                <JgLedgerSummaryCell :text="fundsMatterTitle(row)" />
+                <div class="funds-matter-cell__tags">
+                  <span>{{ sourceLabel(row.source) }}</span>
+                  <template
+                    v-for="(tag, idx) in fundsVisibleSummaryTags(row)"
+                    :key="`${idx}-${tag}`"
+                  >
+                    <span
+                      class="funds-cell-sep"
+                      aria-hidden="true"
+                    >·</span>
+                    <span :class="{ 'funds-tag--risk': isSummaryRiskTag(tag) }">{{ tag }}</span>
+                  </template>
+                </div>
+                <div class="funds-matter-cell__meta">
+                  <span v-if="shouldShowFundsScopeInMeta(row)">{{ fundsScopeDisplayText(row) }}</span>
+                  <JgBusinessRecordLink
+                    :new-tab="true"
+                    :to="sourceLocation(row)"
+                    :label="row.code"
+                    mono
+                    size="small"
+                    theme="default"
+                  />
+                </div>
+                <div
+                  v-if="row.paymentPlanId"
+                  class="funds-plan-meta"
+                  data-testid="funds-row-payment-plan-source"
+                >
+                  <JgBusinessRecordLink
+                    :new-tab="true"
+                    business-type="project_fund_plan"
+                    :record-id="row.paymentPlanId"
+                    :label="`来自资金计划：${row.paymentPlanCode || '查看计划'}`"
+                    size="small"
+                  />
+                  <span v-if="row.plannedFundAccountLabel || row.plannedPayerAccountNameSnapshot">
+                    原计划拟出款账户（参考）：{{ row.plannedFundAccountLabel || row.plannedPayerAccountNameSnapshot }}（打包报批不等于必须合并打款）
+                  </span>
+                  <span v-else>打包报批不等于必须合并打款</span>
+                </div>
+              </div>
+            </template>
+            <template #parties="{ row }">
+              <JgPartyPair
+                :payer-name="resolveFundsWorkbenchPayerDisplay(row)"
+                :payee-name="resolveFundsWorkbenchPayeeDisplay(row)"
+                :payer-label="fundsPartyLabels(row).payerLabel"
+                :payee-label="fundsPartyLabels(row).payeeLabel"
+                layout="stack"
+              />
+            </template>
+            <template #progress="{ row }">
+              <div class="funds-progress-cell">
+                <JgAmount
+                  :cents="row.requestedAmountCents"
+                  hide-symbol
+                  empty-text="待核对"
+                />
+                <span class="funds-cell-sub">
+                  已付
+                  <JgAmount
+                    :cents="row.paidAmountCents"
+                    hide-symbol
+                    empty-text="待核对"
+                  />
+                </span>
+                <span class="funds-cell-sub">
+                  待办
+                  <JgAmount
+                    :cents="row.remainingAmountCents"
+                    hide-symbol
+                    empty-text="待核对"
+                  />
+                </span>
+              </div>
+            </template>
+            <template #handlerAndTime="{ row }">
+              <div class="funds-stack-cell">
+                <span class="funds-cell-primary">{{ fundsPeopleSummary(row).peoplePrimaryText }}</span>
+                <span
+                  v-if="fundsPeopleSummary(row).peopleSubText"
+                  class="funds-cell-sub"
+                >{{ fundsPeopleSummary(row).peopleSubText }}</span>
+                <span class="funds-cell-sub funds-tabular">{{ submittedAtText(row) }}</span>
+              </div>
+            </template>
+            <template #status="{ row }">
+              <div class="funds-stack-cell">
+                <JgStatusTag
+                  variant="dot"
+                  :label="sanitizeLedgerDisplayText(row.statusLabel, '—')"
+                  :tone="statusTone(row)"
+                />
+                <JgPendingHandlerCell
+                  v-if="hasFundsPendingHandler(row)"
+                  :names="row.currentHandlerNames"
+                  :mode="row.currentHandlerMode"
+                  :subtitle="row.currentHandlerSubtitle"
+                />
+              </div>
+            </template>
             <template #code="{ row }">
               <JgBusinessRecordLink
                 :new-tab="true"
@@ -832,39 +996,9 @@ onMounted(() => {
               {{ sourceLabel(row.source) }}
             </template>
             <template #project="{ row }">
-              <div class="funds-project-cell">
+              <div class="funds-stack-cell">
                 <span v-if="row.project">{{ row.project.code }} · {{ row.project.name }}</span>
-                <span class="funds-project-cell__source">{{ row.sourceDocument }}</span>
-                <div
-                  v-if="row.paymentPlanId"
-                  class="funds-project-cell__plan"
-                  data-testid="funds-row-payment-plan-source"
-                >
-                  <t-tag
-                    size="small"
-                    theme="primary"
-                    variant="light"
-                  >
-                    <JgBusinessRecordLink
-                      :new-tab="true"
-                      business-type="project_fund_plan"
-                      :record-id="row.paymentPlanId"
-                      :label="`来自资金计划：${row.paymentPlanCode || '查看计划'}`"
-                    />
-                  </t-tag>
-                  <span
-                    v-if="row.plannedFundAccountLabel || row.plannedPayerAccountNameSnapshot"
-                    class="funds-project-cell__plan-ref"
-                  >
-                    原计划拟出款账户（参考）：{{ row.plannedFundAccountLabel || row.plannedPayerAccountNameSnapshot }}（打包报批不等于合并打款）
-                  </span>
-                  <span
-                    v-else
-                    class="funds-project-cell__plan-ref"
-                  >
-                    打包报批不等于必须合并打款
-                  </span>
-                </div>
+                <span class="funds-cell-sub">{{ row.sourceDocument }}</span>
               </div>
             </template>
             <template #reason="{ row }">
@@ -877,25 +1011,16 @@ onMounted(() => {
               {{ resolveFundsWorkbenchPayerDisplay(row) }}
             </template>
             <template #handlerName="{ row }">
-              <div class="funds-handler-cell">
+              <div class="funds-stack-cell">
                 <span>{{ handlerText(row) }}</span>
                 <span
                   v-if="applicantNoteText(row)"
-                  class="funds-handler-cell__sub"
+                  class="funds-cell-sub"
                 >{{ applicantNoteText(row) }}</span>
               </div>
             </template>
-            <template #progress="{ row }">
-              <div class="funds-progress-cell">
-                <strong class="jg-money">{{ amount(row.requestedAmountCents) }}</strong>
-                <span class="jg-money">已付 {{ amount(row.paidAmountCents) }} · 待办 {{ amount(row.remainingAmountCents) }}</span>
-              </div>
-            </template>
-            <template #status="{ row }">
-              <JgStatusTag
-                :label="sanitizeLedgerDisplayText(row.statusLabel, '—')"
-                :tone="statusTone(row)"
-              />
+            <template #purchaserName="{ row }">
+              {{ row.purchaserName || "—" }}
             </template>
             <template #currentHandler="{ row }">
               <JgPendingHandlerCell
@@ -929,39 +1054,101 @@ onMounted(() => {
         </div>
         <div
           v-else
-          class="funds-mobile-wrap"
+          class="funds-mobile-list"
+          aria-label="资金办理移动端卡片列表"
         >
-          <BusinessMobileCards
-            :items="mobileRows"
-            :loading="loading"
-            @open="openMobileSource"
+          <JgMobileRecordCard
+            v-for="row in pagedRows"
+            :key="row.id"
+            :title="fundsMatterTitle(row)"
+            :code="row.code"
+            :subtitle="mobileFundsSubtitle(row)"
+            :status-label="sanitizeLedgerDisplayText(row.statusLabel, '—')"
+            :status-tone="statusTone(row)"
+            status-variant="dot"
+            :facts="mobileFundsFacts(row)"
+            :aria-label="row.code"
           >
-            <template #selection="{ item }">
+            <template #selection>
               <t-tooltip
-                v-if="findPagedRow(item.id)"
-                :content="rowBatchSelectionDisabledReason(findPagedRow(item.id)!) || '选择加入合并实付'"
+                :content="rowBatchSelectionDisabledReason(row) || '选择加入合并实付'"
                 placement="top"
               >
                 <span class="funds-selection-trigger">
                   <t-checkbox
-                    :checked="selectedMap.has(item.id)"
-                    :disabled="Boolean(rowBatchSelectionDisabledReason(findPagedRow(item.id)!))"
-                    @change="(checked: boolean) => toggleBatchRowSelection(findPagedRow(item.id)!, checked)"
+                    :checked="selectedMap.has(row.id)"
+                    :disabled="Boolean(rowBatchSelectionDisabledReason(row))"
+                    @change="(checked: boolean) => toggleBatchRowSelection(row, checked)"
                   />
                 </span>
               </t-tooltip>
             </template>
-            <template #actions="{ item }">
+            <template #amount>
+              <div class="funds-mobile-amounts">
+                <div>
+                  <span class="funds-cell-sub">应付总额</span>
+                  <JgAmount
+                    :cents="row.requestedAmountCents"
+                    size="summary"
+                    align="left"
+                    empty-text="待核对"
+                  />
+                </div>
+                <div class="funds-mobile-amounts__pair">
+                  <span class="funds-cell-sub">已付 <JgAmount :cents="row.paidAmountCents" align="left" empty-text="待核对" /></span>
+                  <span class="funds-cell-sub">待办 <JgAmount :cents="row.remainingAmountCents" align="left" empty-text="待核对" /></span>
+                </div>
+              </div>
+            </template>
+            <template
+              v-if="hasFundsPendingHandler(row) || row.paymentPlanId || row.plannedFundAccountLabel || row.plannedPayerAccountNameSnapshot"
+              #extra
+            >
+              <div
+                v-if="hasFundsPendingHandler(row)"
+                class="funds-plan-meta"
+              >
+                <span class="funds-cell-sub">当前待办人</span>
+                <JgPendingHandlerCell
+                  :names="row.currentHandlerNames"
+                  :mode="row.currentHandlerMode"
+                  :subtitle="row.currentHandlerSubtitle"
+                />
+              </div>
+              <div
+                v-if="row.paymentPlanId || row.plannedFundAccountLabel || row.plannedPayerAccountNameSnapshot"
+                class="funds-plan-meta"
+              >
+                <JgBusinessRecordLink
+                  v-if="row.paymentPlanId"
+                  :new-tab="false"
+                  business-type="project_fund_plan"
+                  :record-id="row.paymentPlanId"
+                  :label="`来自资金计划：${row.paymentPlanCode || '查看计划'}`"
+                />
+                <span v-if="row.plannedFundAccountLabel || row.plannedPayerAccountNameSnapshot">
+                  原计划拟出款账户（参考）：{{ row.plannedFundAccountLabel || row.plannedPayerAccountNameSnapshot }}
+                </span>
+              </div>
+            </template>
+            <template #actions>
               <JgBusinessRecordLink
-                v-if="findPagedRow(item.id) && rowCanRecordPayment(findPagedRow(item.id)!)"
-                :to="sourceLocation(findPagedRow(item.id)!)"
+                :to="sourceLocation(row, rowCanRecordPayment(row))"
+                :new-tab="false"
+                appearance="mobile-primary"
+                size="small"
+                :label="rowCanRecordPayment(row) ? rowPaymentActionLabel(row) : '查看原单'"
+              />
+              <JgBusinessRecordLink
+                v-if="rowCanRecordPayment(row)"
+                :to="sourceLocation(row)"
+                :new-tab="false"
                 appearance="button-outline"
                 size="small"
                 label="查看原单"
-                :new-tab="true"
               />
             </template>
-          </BusinessMobileCards>
+          </JgMobileRecordCard>
         </div>
       </JgResultState>
 
@@ -984,105 +1171,24 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.funds-workbench__filter-field {
-  flex: 0 1 200px;
-  min-width: 160px;
-  max-width: 240px;
-}
-
-.funds-batch-quick-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--jg-space-xs) var(--jg-space-sm);
-}
-
-.funds-batch-quick-bar__label {
-  color: var(--jg-color-text-secondary);
-  font-size: var(--jg-font-size-meta);
-  font-weight: var(--jg-font-weight-medium);
-}
-
-.funds-ledger :deep(.t-table th) {
-  background: var(--jg-color-bg-muted);
-  color: var(--jg-color-text-secondary);
-  font-size: var(--jg-font-size-meta);
-  font-weight: var(--jg-font-weight-semibold);
-}
-
-.funds-ledger :deep(.t-table td) {
-  font-size: var(--jg-font-size-body);
-}
-
-.funds-project-cell,
-.funds-handler-cell {
-  display: grid;
-  gap: var(--jg-space-xs);
-}
-
-.funds-project-cell__source,
-.funds-handler-cell__sub {
-  color: var(--jg-color-text-tertiary);
-  font-size: var(--jg-font-size-meta);
-}
-
-.funds-project-cell__plan {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--jg-space-xs);
-}
-
-.funds-project-cell__plan-ref {
-  color: var(--jg-color-text-secondary);
-  font-size: var(--jg-font-size-meta);
-}
-
-.funds-progress-cell {
-  display: grid;
-  justify-items: end;
-  gap: 2px;
-  font-variant-numeric: tabular-nums;
-}
-
-.funds-progress-cell strong {
-  color: var(--jg-color-text-primary);
-  font-weight: var(--jg-font-weight-semibold);
-}
-
-.funds-progress-cell span {
-  color: var(--jg-color-text-tertiary);
-  font-size: var(--jg-font-size-meta);
-  white-space: normal;
-  text-align: right;
-}
-
-.funds-row-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--jg-space-xs);
-  white-space: nowrap;
-}
-
-.funds-selection-trigger {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.funds-mobile-wrap {
-  display: none;
-}
+.funds-workbench__filter-field { flex: 0 1 200px; min-width: 160px; max-width: 240px; }
+.funds-batch-quick-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-xs) var(--jg-space-sm); }
+.funds-batch-quick-bar__label { color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); font-weight: var(--jg-font-weight-medium); }
+.funds-matter-cell, .funds-stack-cell, .funds-plan-meta, .funds-mobile-amounts, .funds-mobile-amounts__pair { display: grid; gap: var(--jg-space-xs); min-width: 0; }
+.funds-matter-cell__tags, .funds-matter-cell__meta { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--jg-space-xs); row-gap: var(--jg-space-xs); font-size: var(--jg-font-size-meta); line-height: var(--jg-line-height-compact); }
+.funds-matter-cell__tags { color: var(--jg-color-text-secondary); }
+.funds-matter-cell__meta { column-gap: var(--jg-space-sm); color: var(--jg-color-text-tertiary); }
+.funds-cell-sep, .funds-cell-sub, .funds-plan-meta { color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); line-height: var(--jg-line-height-compact); }
+.funds-cell-primary { color: var(--jg-color-text-primary); font-weight: var(--jg-font-weight-medium); line-height: var(--jg-line-height-compact); }
+.funds-tag--risk { color: var(--jg-status-warning-ink); font-weight: var(--jg-font-weight-medium); }
+.funds-tabular { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.funds-progress-cell { display: grid; justify-items: end; gap: var(--jg-space-xs); font-variant-numeric: tabular-nums; }
+.funds-progress-cell .funds-cell-sub { display: inline-flex; align-items: baseline; gap: var(--jg-space-xs); white-space: nowrap; }
+.funds-row-actions { display: inline-flex; align-items: center; gap: var(--jg-space-xs); white-space: nowrap; }
+.funds-selection-trigger { display: inline-flex; align-items: center; justify-content: center; }
+.funds-mobile-list { display: grid; gap: var(--jg-space-sm); padding: var(--jg-space-sm); }
 
 @media (max-width: 767px) {
-  .funds-workbench__filter-field {
-    flex: 1 1 100%;
-    max-width: 100%;
-  }
-
-  .funds-mobile-wrap {
-    display: block;
-    padding: var(--jg-space-sm);
-  }
+  .funds-workbench__filter-field { flex: 1 1 100%; max-width: 100%; }
 }
 </style>

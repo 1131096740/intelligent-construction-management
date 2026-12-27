@@ -2,8 +2,10 @@
 import { computed } from "vue";
 import { formatBeijingDateTime } from "../lib/date-display";
 import {
+  isSummaryRiskTag,
   normalizeApprovalAmount,
   resolveApprovalActionGroup,
+  resolveVisibleSummaryTags,
   type ApprovalCenterRow,
   type ApprovalCenterTabKey
 } from "../pages/approval-center/approval-center-view";
@@ -53,6 +55,32 @@ const hasProjectName = computed(
   () => Boolean(props.row.projectName && props.row.projectName !== "—")
 );
 
+const visibleSummaryTags = computed(() =>
+  resolveVisibleSummaryTags(props.row.summaryTags, props.row.businessTypeLabel, 4)
+);
+
+const showDistinctPurchaser = computed(
+  () => Boolean(props.row.purchaserName && props.row.purchaserName !== props.row.handlerName)
+);
+
+const isSamePurchaser = computed(
+  () => Boolean(props.row.purchaserName && props.row.purchaserName === props.row.handlerName)
+);
+
+const showDistinctApplicant = computed(
+  () =>
+    Boolean(
+      props.row.applicantName &&
+        props.row.applicantName !== "—" &&
+        props.row.applicantName !== props.row.handlerName &&
+        props.row.applicantName !== props.row.purchaserName
+    )
+);
+
+const handlerFactDisplay = computed(() =>
+  isSamePurchaser.value ? `${props.row.handlerName}（采购）` : props.row.handlerName
+);
+
 const resolvedTargetPath = computed(() => {
   if (props.resolveTarget) {
     return props.resolveTarget(props.row);
@@ -96,6 +124,10 @@ const reminderText = computed(() => {
           class="jg-approval-peek-pane__eyebrow-item"
         >{{ row.projectName }}</span>
         <span
+          v-else-if="row.scopeDisplayText"
+          class="jg-approval-peek-pane__eyebrow-item"
+        >{{ row.scopeDisplayText }}</span>
+        <span
           v-if="isReviewItem"
           class="jg-approval-peek-pane__eyebrow-review"
         >待复核确认</span>
@@ -116,6 +148,27 @@ const reminderText = computed(() => {
       <h3 class="jg-approval-peek-pane__title">
         {{ row.summary }}
       </h3>
+
+      <div
+        v-if="visibleSummaryTags.length"
+        class="jg-approval-peek-pane__tags"
+        data-testid="peek-summary-tags"
+      >
+        <template
+          v-for="(tag, index) in visibleSummaryTags"
+          :key="`${index}-${tag}`"
+        >
+          <span
+            v-if="index > 0"
+            class="jg-approval-peek-pane__tag-sep"
+            aria-hidden="true"
+          >·</span>
+          <span
+            class="jg-approval-peek-pane__tag"
+            :class="{ 'jg-approval-peek-pane__tag--risk': isSummaryRiskTag(tag) }"
+          >{{ tag }}</span>
+        </template>
+      </div>
 
       <div class="jg-approval-peek-pane__hero">
         <JgAmount
@@ -175,17 +228,31 @@ const reminderText = computed(() => {
         <div class="jg-approval-peek-pane__fact">
           <dt>经办人</dt>
           <dd>
-            <span>{{ row.handlerName }}</span>
-            <span
-              v-if="row.proxyApplicantSubtitle"
-              class="jg-approval-peek-pane__sub"
-            >{{ row.proxyApplicantSubtitle }}</span>
+            <span>{{ handlerFactDisplay }}</span>
           </dd>
         </div>
 
+        <div
+          v-if="showDistinctPurchaser"
+          class="jg-approval-peek-pane__fact"
+          data-testid="peek-fact-purchaser"
+        >
+          <dt>采购人</dt>
+          <dd>{{ row.purchaserName }}</dd>
+        </div>
+
+        <div
+          v-if="showDistinctApplicant"
+          class="jg-approval-peek-pane__fact"
+          data-testid="peek-fact-applicant"
+        >
+          <dt>{{ row.applicantRoleLabel }}</dt>
+          <dd>{{ row.applicantName }}</dd>
+        </div>
+
         <div class="jg-approval-peek-pane__fact">
-          <dt>所属项目</dt>
-          <dd>{{ row.projectName }}</dd>
+          <dt>{{ hasProjectName ? "所属项目" : "业务归属" }}</dt>
+          <dd>{{ row.scopeDisplayText }}</dd>
         </div>
 
         <div class="jg-approval-peek-pane__fact">
@@ -336,6 +403,26 @@ const reminderText = computed(() => {
   line-height: var(--jg-line-height-title);
   letter-spacing: var(--jg-letter-spacing-title);
   overflow-wrap: anywhere;
+}
+
+.jg-approval-peek-pane__tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--jg-space-xs);
+  row-gap: var(--jg-space-xs);
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+  line-height: var(--jg-line-height-compact);
+}
+
+.jg-approval-peek-pane__tag-sep {
+  color: var(--jg-color-text-tertiary);
+}
+
+.jg-approval-peek-pane__tag--risk {
+  color: var(--jg-status-warning-ink);
+  font-weight: var(--jg-font-weight-medium);
 }
 
 .jg-approval-peek-pane__hero {

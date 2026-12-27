@@ -46,12 +46,14 @@ export interface ApprovalProgress {
   targetPath?: string | null;
   businessTypeLabel?: string | null;
   summary?: string | null;
+  summaryTags?: string[];
   amountCents?: number | string | null;
   amountText?: string | null;
   payerName?: string | null;
   payeeName?: string | null;
   handlerName?: string | null;
   applicantName?: string | null;
+  purchaserName?: string | null;
   submittedAt?: string | null;
   resultLabel?: string | null;
   rejection?: ApprovalRoundRejection | null;

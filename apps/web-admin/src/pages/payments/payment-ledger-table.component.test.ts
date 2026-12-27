@@ -267,6 +267,9 @@ describe("PaymentListPage & RegisteredPaymentExecutionPanel table refactor", () 
           project: "西山区示范项目",
           signingParty: "建工总公司",
           counterparty: "云南钢材供应有限公司",
+          contractRelationshipLabel: "表内",
+          contractTypeLabel: "材料采购",
+          paymentSourceLabel: "结算付款",
           paymentMatter: "支付第 2 期主体钢筋进度款，附验收单与发票清单",
           initiatorName: "王经办",
           requestedAmount: "¥120,000.00",
@@ -352,6 +355,7 @@ describe("PaymentListPage & RegisteredPaymentExecutionPanel table refactor", () 
     const plainText = html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
 
     expect(html).toContain("支付第 2 期主体钢筋进度款，附验收单与发票清单");
+    expect(html).toContain("表内 · 材料采购 · 结算付款");
     expect(html).toContain("FK-2026-001");
     expect(html).toContain("西山区示范项目");
     expect(html).toContain("主体结构钢筋采购合同");
@@ -671,5 +675,67 @@ describe("PaymentListPage & RegisteredPaymentExecutionPanel table refactor", () 
     const plainText = html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
     expect(plainText).toContain("付款方 待确定");
     expect(plainText).toContain("收款方 昆明机械租赁有限公司");
+  });
+
+  it("deduplicates sourceLabel and paymentSourceLabel for historical takeover rows while exposing relationship and contract type", async () => {
+    mocks.fetchPaymentLifecycleLedger.mockResolvedValueOnce({
+      rows: [
+        {
+          id: "pay-hist-1",
+          paymentNo: "FK-HIST-001",
+          contractId: "con-hist-1",
+          contractNo: "HT-HIST-001",
+          contractName: "历史接管劳务分包合同",
+          settlementNo: "—",
+          projectId: "proj-1",
+          project: "西山区示范项目",
+          signingParty: "建工总公司",
+          counterparty: "滇中劳务公司",
+          contractRelationshipLabel: "表内",
+          contractTypeLabel: "劳务分包",
+          sourceLabel: "历史接管期初",
+          paymentSourceLabel: "历史接管期初",
+          paymentMatter: "历史接管期初已付",
+          initiatorName: "系统接管",
+          requestedAmount: "¥80,000.00",
+          requestedAmountCents: "8000000",
+          paidAmountCents: "8000000",
+          approvalStatus: "已通过",
+          approvalTone: "success",
+          paymentStatus: "已付款",
+          paymentTone: "success",
+          currentNode: "已完成",
+          ownerDepartment: "财务部",
+          pendingOwner: "—",
+          stalledFor: "—",
+          returnReason: "—",
+          nextAction: "查看",
+          createdAt: "2026-12-01T02:00:00.000Z",
+          updatedAt: "2026-12-01T02:00:00.000Z",
+          lifecycleKind: "formal_record",
+          ledgerView: "formal_ledger",
+          lifecycleUpdatedAt: "2026-12-01T02:00:00.000Z",
+          availableActions: [],
+          blockedReasons: []
+        }
+      ],
+      view: "formal_ledger",
+      hasPersistentDraft: false,
+      pagination: { page: 1, pageSize: 20, total: 1, totalPages: 1 },
+      viewCounts: { formal_ledger: 1, my_drafts: 0, returned_for_revision: 0, ended: 0 },
+      statistics: {
+        formalRequestedAmountCents: "8000000",
+        formalPaidAmountCents: "8000000",
+        pendingApproval: 0,
+        pendingPayment: 0,
+        paid: 1
+      },
+      columns: []
+    });
+
+    const { html } = await renderComponent(PaymentListPage);
+    expect(html).toContain("表内 · 劳务分包");
+    expect(html.match(/历史接管期初/g)?.length).toBeGreaterThanOrEqual(1);
+    expect(html).not.toContain("表内 · 劳务分包 · 历史接管期初");
   });
 });

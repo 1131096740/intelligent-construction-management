@@ -56,8 +56,8 @@
           v-model:expanded="filtersOpen"
           filter-mode="client-all"
           embedded
-          keyword-placeholder="搜索事由、单号、项目、付款方、收款方或经办人"
-          keyword-aria-label="搜索审批事由、单号、项目、付款方、收款方或经办人"
+          keyword-placeholder="搜索事由、单号、项目、付款方、收款方、经办人或采购人"
+          keyword-aria-label="搜索审批事由、单号、项目、付款方、收款方、经办人或采购人"
           :active-filter-count="activeAdvancedFilterCount"
           :active-chips="activeFilterChips"
           :has-active-filters="hasAnyFilter"
@@ -172,15 +172,15 @@
               />
             </div>
             <div class="approval-advanced-field">
-              <span class="approval-advanced-field__label">经办人 / 申请人</span>
+              <span class="approval-advanced-field__label">经办人 / 采购人 / 报销人</span>
               <t-select
                 v-model="filters.applicantName"
                 :options="filterOptions.applicants.map(value => ({ label: value, value }))"
                 size="medium"
                 filterable
                 clearable
-                placeholder="全部经办人 / 申请人"
-                aria-label="按经办人或申请人筛选"
+                placeholder="全部经办人 / 采购人 / 报销人"
+                aria-label="按经办人、采购人或报销人筛选"
               />
             </div>
             <t-space
@@ -293,9 +293,21 @@
                 <template #summary="{ row }">
                   <div class="approval-summary-cell">
                     <JgLedgerSummaryCell :text="row.summary" />
-                    <div class="approval-summary-cell__meta">
+                    <div class="approval-summary-cell__tags">
                       <span>{{ row.businessTypeLabel }}</span>
-                      <span v-if="row.projectName && row.projectName !== '—'">{{ row.projectName }}</span>
+                      <template
+                        v-for="(tag, idx) in rowVisibleSummaryTags(row)"
+                        :key="`${idx}-${tag}`"
+                      >
+                        <span
+                          class="approval-summary-cell__sep"
+                          aria-hidden="true"
+                        >·</span>
+                        <span :class="{ 'approval-summary-cell__tag--risk': isSummaryRiskTag(tag) }">{{ tag }}</span>
+                      </template>
+                    </div>
+                    <div class="approval-summary-cell__meta">
+                      <span v-if="shouldShowScopeInMeta(row)">{{ row.scopeDisplayText }}</span>
                       <span
                         v-if="row.businessCode && row.businessCode !== '—'"
                         class="jg-mono-code"
@@ -396,6 +408,10 @@
                   </div>
                 </template>
 
+                <template #purchaserName="{ row }">
+                  <span>{{ row.purchaserName || "—" }}</span>
+                </template>
+
                 <template #businessCode="{ row }">
                   <JgBusinessRecordLink
                     v-if="row.targetPath"
@@ -415,11 +431,20 @@
 
                 <template #submittedAt="{ row }">
                   <div class="approval-cell-stack">
+                    <span class="approval-people-primary">{{ row.peoplePrimaryText }}</span>
+                    <span
+                      v-if="row.peopleSubText"
+                      class="approval-cell-sub"
+                    >{{ row.peopleSubText }}</span>
                     <time
                       v-if="row.submittedAt"
+                      class="approval-submitted-time"
                       :datetime="row.submittedAt"
                     >{{ row.submittedAtText }}</time>
-                    <span v-else>{{ row.submittedAtText }}</span>
+                    <span
+                      v-else
+                      class="approval-submitted-time"
+                    >{{ row.submittedAtText }}</span>
                     <span
                       v-if="row.submittedAt && row.stayedText"
                       class="approval-cell-sub"
@@ -497,7 +522,7 @@
             >
               <JgMobileRecordCard
                 :title="row.summary"
-                :subtitle="row.businessTypeLabel"
+                :subtitle="mobileApprovalSubtitle(row)"
                 :code="row.businessCode"
                 :status-label="row.statusLabel"
                 :status-tone="row.statusTheme"
@@ -662,10 +687,26 @@
           <p class="approval-progress-dialog__matter">
             {{ progressDialogRow.summary }}
           </p>
+          <div
+            v-if="rowVisibleSummaryTags(progressDialogRow).length"
+            class="approval-summary-cell__tags"
+          >
+            <template
+              v-for="(tag, idx) in rowVisibleSummaryTags(progressDialogRow)"
+              :key="`${idx}-${tag}`"
+            >
+              <span
+                v-if="idx > 0"
+                class="approval-summary-cell__sep"
+                aria-hidden="true"
+              >·</span>
+              <span :class="{ 'approval-summary-cell__tag--risk': isSummaryRiskTag(tag) }">{{ tag }}</span>
+            </template>
+          </div>
           <dl class="approval-progress-dialog__facts">
             <div>
-              <dt>项目</dt>
-              <dd>{{ progressDialogRow.projectName }}</dd>
+              <dt>{{ progressDialogRow.projectName !== "—" ? "项目" : "业务归属" }}</dt>
+              <dd>{{ progressDialogRow.scopeDisplayText }}</dd>
             </div>
             <div>
               <dt>{{ progressDialogRow.payerLabel }}</dt>
@@ -678,11 +719,11 @@
             <div>
               <dt>经办人</dt>
               <dd>
-                {{ progressDialogRow.handlerName }}
+                {{ progressDialogRow.peoplePrimaryText }}
                 <span
-                  v-if="progressDialogRow.proxyApplicantSubtitle"
+                  v-if="progressDialogRow.peopleSubText"
                   class="approval-cell-sub"
-                >（{{ progressDialogRow.proxyApplicantSubtitle }}）</span>
+                >（{{ progressDialogRow.peopleSubText }}）</span>
               </dd>
             </div>
             <div>
@@ -811,11 +852,13 @@ import {
   emptyApprovalCenterFilters,
   enrichStartedByMeRowsWithWithdraw,
   filterAndSortApprovalCenterRows,
+  isSummaryRiskTag,
   normalizeApprovalAmount,
   paginateApprovalItems,
   readApprovalCenterQuery,
   resolveApprovalProgressDrawerTarget,
   resolveNextApprovalCenterTabSort,
+  resolveVisibleSummaryTags,
   shouldShowParallelCompletionText,
   workItemToApprovalCenterRow,
   type ApprovalActionGroupFilter,
@@ -956,7 +999,7 @@ const approvalUrlQuery = useUrlTableQuery({
   }
 });
 
-// 桌面首屏 7 列回归业务标的：事由与归属 → 交易双方 → 金额（元） → 当前待办人 → 状态 / 进度 → 提交时间 → 操作（总宽 1170px，1440/1280 均 0px 横向滚动且提交时间完整无裁切）；其余原子列保留在列设置供按需勾选
+// 桌面首屏 7 列回归业务标的：事由与归属(252) → 交易双方(224) → 金额（元）(114) → 经办与提交(148) → 当前待办人(122) → 状态 / 进度(144) → 操作(164)（总宽 1168px <= 1183px/1198px，1440/1280 均 0px 横向滚动）；其余原子列（含采购人）保留在列设置供按需勾选
 const APPROVAL_CENTER_FIRST_SCREEN_OVERRIDES: Partial<
   Record<
     string,
@@ -968,16 +1011,17 @@ const APPROVAL_CENTER_FIRST_SCREEN_OVERRIDES: Partial<
     }
   >
 > = {
-  summary: { label: "事由与归属", defaultWidth: 240, minWidth: 200, defaultVisible: true },
-  parties: { label: "交易双方", defaultWidth: 232, minWidth: 188, defaultVisible: true },
-  amountText: { label: "金额（元）", defaultWidth: 118, minWidth: 104, defaultVisible: true },
-  currentNode: { label: "当前待办人", defaultWidth: 124, minWidth: 108, defaultVisible: true },
+  summary: { label: "事由与归属", defaultWidth: 252, minWidth: 204, defaultVisible: true },
+  parties: { label: "交易双方", defaultWidth: 224, minWidth: 188, defaultVisible: true },
+  amountText: { label: "金额（元）", defaultWidth: 114, minWidth: 100, defaultVisible: true },
+  submittedAt: { label: "经办与提交", defaultWidth: 148, minWidth: 140, defaultVisible: true },
+  currentNode: { label: "当前待办人", defaultWidth: 122, minWidth: 108, defaultVisible: true },
   status: { label: "状态 / 进度", defaultWidth: 144, minWidth: 136, defaultVisible: true },
-  submittedAt: { defaultWidth: 148, minWidth: 140, defaultVisible: true },
   projectName: { defaultVisible: false, defaultWidth: 180, minWidth: 140 },
   payerName: { defaultVisible: false, defaultWidth: 164, minWidth: 132 },
   payeeName: { defaultVisible: false, defaultWidth: 164, minWidth: 132 },
   handlerName: { defaultVisible: false, defaultWidth: 116, minWidth: 96 },
+  purchaserName: { defaultVisible: false, defaultWidth: 120, minWidth: 96 },
   businessCode: { label: "单号", defaultVisible: false, defaultWidth: 156, minWidth: 132 },
   businessTypeLabel: { defaultVisible: false, defaultWidth: 112, minWidth: 96 },
   applicantName: { defaultVisible: false },
@@ -988,13 +1032,14 @@ const APPROVAL_CENTER_FIRST_SCREEN_ORDER = [
   "summary",
   "parties",
   "amountText",
+  "submittedAt",
   "currentNode",
   "status",
-  "submittedAt",
   "projectName",
   "payerName",
   "payeeName",
   "handlerName",
+  "purchaserName",
   "businessCode",
   "businessTypeLabel",
   "applicantName",
@@ -1013,7 +1058,7 @@ const approvalCenterDesktopColumns = computed(() => {
 
 const tablePrefs = useTablePreferences<ApprovalCenterRow>({
   pageId: "approval-center",
-  schemaVersion: 5,
+  schemaVersion: 6,
   userId: () => auth.user?.id,
   columns: approvalCenterDesktopColumns.value
 });
@@ -1445,10 +1490,23 @@ function inAppReminderSummaryText(
   return reminder.note ? `${head}：${reminder.note}` : head;
 }
 
+function rowVisibleSummaryTags(row: ApprovalCenterRow): string[] {
+  return resolveVisibleSummaryTags(row.summaryTags, row.businessTypeLabel, 3);
+}
+
+function shouldShowScopeInMeta(row: ApprovalCenterRow): boolean {
+  if (row.projectName && row.projectName !== "—") return true;
+  if (!row.scopeDisplayText) return false;
+  return !rowVisibleSummaryTags(row).includes(row.scopeDisplayText);
+}
+
+function mobileApprovalSubtitle(row: ApprovalCenterRow): string {
+  return [row.businessTypeLabel, ...rowVisibleSummaryTags(row)]
+    .filter(Boolean)
+    .join(" · ");
+}
+
 function mobileApprovalFacts(row: ApprovalCenterRow): JgMobileRecordFact[] {
-  const handlerDisplay = row.proxyApplicantSubtitle
-    ? `${row.handlerName}（${row.proxyApplicantSubtitle}）`
-    : row.handlerName;
   const hasAnyParty =
     (Boolean(row.payerName) && row.payerName !== "—") ||
     (Boolean(row.payeeName) && row.payeeName !== "—");
@@ -1458,10 +1516,33 @@ function mobileApprovalFacts(row: ApprovalCenterRow): JgMobileRecordFact[] {
         { key: "payeeName", label: row.payeeLabel, value: row.payeeName, fullWidth: true }
       ]
     : [];
+  const peopleFacts: JgMobileRecordFact[] = [
+    { key: "handlerName", label: "经办人", value: row.peoplePrimaryText }
+  ];
+  if (row.purchaserName && row.purchaserName !== row.handlerName) {
+    peopleFacts.push({ key: "purchaserName", label: "采购人", value: row.purchaserName });
+  }
+  if (
+    row.applicantName &&
+    row.applicantName !== "—" &&
+    row.applicantName !== row.handlerName &&
+    row.applicantName !== row.purchaserName
+  ) {
+    peopleFacts.push({
+      key: "applicantName",
+      label: row.applicantRoleLabel,
+      value: row.applicantName
+    });
+  }
   return [
     ...partyFacts,
-    { key: "projectName", label: "项目", value: row.projectName, fullWidth: true },
-    { key: "handlerName", label: "经办人", value: handlerDisplay },
+    ...peopleFacts,
+    {
+      key: "projectName",
+      label: row.projectName !== "—" ? "所属项目" : "业务归属",
+      value: row.scopeDisplayText,
+      fullWidth: true
+    },
     { key: "submittedAt", label: "提交时间", value: row.submittedAtText, mono: true, fullWidth: true }
   ];
 }
@@ -1935,28 +2016,27 @@ onBeforeUnmount(() => {
   min-width: 0;
 }
 
-.approval-table-desktop :deep(.t-table tbody > tr) {
-  cursor: pointer;
-}
+.approval-table-desktop :deep(.t-table tbody > tr) { cursor: pointer; }
+.approval-table-desktop :deep(.t-table tbody > tr.approval-row--peek-active > td) { background: var(--jg-color-bg-brand-soft); }
+.approval-table-desktop :deep(.t-table tbody > tr.approval-row--peek-active > td:first-child) { border-left: var(--jg-border-width-accent) solid var(--jg-color-focus-outline); }
 
-.approval-table-desktop :deep(.t-table tbody > tr.approval-row--peek-active > td) {
-  background: var(--jg-color-bg-brand-soft);
-}
-
-.approval-table-desktop :deep(.t-table tbody > tr.approval-row--peek-active > td:first-child) {
-  border-left: var(--jg-border-width-accent) solid var(--jg-color-focus-outline);
-}
-
+.approval-summary-cell__tags,
 .approval-summary-cell__meta {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  column-gap: var(--jg-space-sm);
+  column-gap: var(--jg-space-xs);
   row-gap: var(--jg-space-xs);
-  color: var(--jg-color-text-tertiary);
   font-size: var(--jg-font-size-meta);
   line-height: var(--jg-line-height-compact);
 }
+
+.approval-summary-cell__tags { color: var(--jg-color-text-secondary); }
+.approval-summary-cell__meta { column-gap: var(--jg-space-sm); color: var(--jg-color-text-tertiary); }
+.approval-summary-cell__sep { color: var(--jg-color-text-tertiary); }
+.approval-summary-cell__tag--risk { color: var(--jg-status-warning-ink); font-weight: var(--jg-font-weight-medium); }
+.approval-people-primary { color: var(--jg-color-text-primary); font-weight: var(--jg-font-weight-medium); line-height: var(--jg-line-height-compact); }
+.approval-submitted-time { white-space: nowrap; color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); font-variant-numeric: tabular-nums; line-height: var(--jg-line-height-compact); }
 
 .approval-cell-danger,
 .approval-overdue-text,

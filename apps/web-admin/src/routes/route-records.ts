@@ -938,7 +938,7 @@ export const webAdminRoutes: RouteRecordRaw[] = [
       {
         path: "付款管理",
         component: () => import("../pages/payments/PaymentListPage.vue"),
-        meta: { accessMode: "role_scoped", requiredRoleKeys: navigationEntryRoleKeys("ledger_payment"), title: "付款台账" }
+        meta: { accessMode: "role_scoped", requiredRoleKeys: navigationEntryRoleKeys("ledger_payment"), title: "合同付款台账" }
       },
       {
         path: "付款管理/新建",

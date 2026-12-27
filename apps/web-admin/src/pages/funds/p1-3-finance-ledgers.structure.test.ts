@@ -31,13 +31,20 @@ describe("PR-P1-3 财务资金主台账筛选补齐、金额排版语义与上�
     }
   });
 
-  it("FundsWorkbenchPage 补齐项目/关键词筛选与标准分页，接入 JgLedgerTable 释放 code 左固定列并移除底部冗余关系台账", () => {
+  it("FundsWorkbenchPage 升级为 7 列零横向滚动双相对方标准台账，保留批量选单、公司互转入口与列设置原子列并移除底部冗余关系台账", () => {
     const source = readSrc("pages/funds/FundsWorkbenchPage.vue");
     expect(source).toContain("<t-pagination");
     expect(source).toContain("<JgLedgerTable");
+    expect(source).toContain("<JgPartyPair");
+    expect(source).toContain("<JgMobileRecordCard");
     expect(source).toContain("useTablePreferences");
+    expect(source).toContain("schemaVersion: 6");
     expect(source).toContain("selectedProjectId");
-    expect(source).toContain('{ key: "code", label: "业务编号", required: true, defaultWidth: 160, cellRole: "code" }');
+    expect(source).toContain("公司互转台账");
+    expect(source).toContain('{ key: "matterSummary", label: "事项与来源", required: true, defaultWidth: 272, minWidth: 220, cellRole: "full-name" }');
+    expect(source).toContain('{ key: "code", label: "业务编号", defaultVisible: false, defaultWidth: 160, cellRole: "code" }');
+    expect(source).not.toContain("<BusinessMobileCards");
+    expect(source).not.toContain("<t-tag");
     expect(source).not.toContain("ContractRelationshipLedger");
   });
 

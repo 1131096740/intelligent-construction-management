@@ -17,17 +17,22 @@ describe("ApprovalCenterPage 1440px first-screen columns, split peek pane, URL q
     expect(source).toContain('normalizeLegacyProject: () => ""');
   });
 
-  it("sets schemaVersion 5 with business-first 7 bilateral columns (1170px total <= 1183px), JgPartyPair, JgAmount, and optional atomic columns in column settings", () => {
-    expect(source).toContain("schemaVersion: 5");
+  it("sets schemaVersion 6 with business-first 7 bilateral columns including 经办与提交 (1168px total <= 1183px), JgPartyPair, JgAmount, summaryTags, and optional atomic columns in column settings", () => {
+    expect(source).toContain("schemaVersion: 6");
     expect(source).toContain("approvalCenterDesktopColumns.value");
-    expect(source).toContain('summary: { label: "事由与归属", defaultWidth: 240, minWidth: 200, defaultVisible: true }');
-    expect(source).toContain('parties: { label: "交易双方", defaultWidth: 232, minWidth: 188, defaultVisible: true }');
-    expect(source).toContain('amountText: { label: "金额（元）", defaultWidth: 118, minWidth: 104, defaultVisible: true }');
-    expect(source).toContain("submittedAt: { defaultWidth: 148, minWidth: 140, defaultVisible: true }");
+    expect(source).toContain('summary: { label: "事由与归属", defaultWidth: 252, minWidth: 204, defaultVisible: true }');
+    expect(source).toContain('parties: { label: "交易双方", defaultWidth: 224, minWidth: 188, defaultVisible: true }');
+    expect(source).toContain('amountText: { label: "金额（元）", defaultWidth: 114, minWidth: 100, defaultVisible: true }');
+    expect(source).toContain('submittedAt: { label: "经办与提交", defaultWidth: 148, minWidth: 140, defaultVisible: true }');
+    expect(source).toContain('currentNode: { label: "当前待办人", defaultWidth: 122, minWidth: 108, defaultVisible: true }');
+    expect(source).toContain('status: { label: "状态 / 进度", defaultWidth: 144, minWidth: 136, defaultVisible: true }');
     expect(source).toContain("<JgPartyPair");
     expect(source).toContain("<JgAmount");
     expect(source).toContain("normalizeApprovalAmount(row.amountText)");
     expect(source).toContain("hide-symbol");
+    expect(source).toContain("peoplePrimaryText");
+    expect(source).toContain("rowVisibleSummaryTags");
+    expect(source).toContain("isSummaryRiskTag");
     expect(source).toContain(':current-user-name="currentUserNameForRow(row)"');
     expect(source).toContain('status-variant="dot"');
     expect(source).toContain('hasVisibleModalDialog()');
@@ -36,9 +41,10 @@ describe("ApprovalCenterPage 1440px first-screen columns, split peek pane, URL q
     expect(source).toContain("payerName: { defaultVisible: false");
     expect(source).toContain("payeeName: { defaultVisible: false");
     expect(source).toContain("handlerName: { defaultVisible: false");
+    expect(source).toContain("purchaserName: { defaultVisible: false");
     expect(source).toContain('businessCode: { label: "单号", defaultVisible: false');
     expect(source).toContain("businessTypeLabel: { defaultVisible: false");
-    expect(source).toContain('keyword-placeholder="搜索事由、单号、项目、付款方、收款方或经办人"');
+    expect(source).toContain('keyword-placeholder="搜索事由、单号、项目、付款方、收款方、经办人或采购人"');
     const orderMatch = source.match(
       /const APPROVAL_CENTER_FIRST_SCREEN_ORDER = \[([\s\S]*?)\];/
     );
@@ -48,9 +54,9 @@ describe("ApprovalCenterPage 1440px first-screen columns, split peek pane, URL q
       "summary",
       "parties",
       "amountText",
+      "submittedAt",
       "currentNode",
-      "status",
-      "submittedAt"
+      "status"
     ]);
     expect(order.at(-1)).toBe("operation");
     expect(source).not.toContain('v-show="!compactRecords || mobileFiltersExpanded"');

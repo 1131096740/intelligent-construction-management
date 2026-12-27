@@ -310,7 +310,9 @@ describe("JgApprovalPeekPane", () => {
     expect(text).toContain("已逾期 · 已停留 4 天");
     expect(text).toContain("已批 1/4");
     expect(text).toContain("李经办");
-    expect(text).toContain("申请人：王报销");
+    expect(text).toContain("申请人");
+    expect(text).toContain("王报销");
+    expect(findNodes(container, (node) => node.props["data-testid"] === "peek-fact-applicant")).toHaveLength(1);
     expect(text).toContain("付款方");
     expect(text).toContain("云南建工集团有限公司");
     expect(text).toContain("收款方");
@@ -421,5 +423,60 @@ describe("JgApprovalPeekPane", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(onOpenProgress).toHaveBeenCalledWith(row);
     expect(onWithdraw).toHaveBeenCalledWith(row);
+  });
+
+  it("renders summaryTags with risk highlighting, deduplicates same handler/purchaser, and separates distinct purchaser/reimbursement applicant", async () => {
+    const distinctPurchaserRow = makeRow({
+      businessType: "spot_procurement_payment",
+      businessTypeLabel: "零采付款审批",
+      projectName: "",
+      handlerName: "赵六",
+      applicantName: "王五",
+      purchaserName: "王五",
+      summaryTags: ["专票 13%", "含无票明细", "公司日常"]
+    });
+    const c1 = mountPeekPane({ row: distinctPurchaserRow, activeView: "pendingApproval" });
+    await nextTick();
+    const t1 = collectText(c1);
+    expect(t1).toContain("专票 13%");
+    expect(t1).toContain("含无票明细");
+    expect(t1).toContain("公司日常");
+    expect(t1).toContain("业务归属");
+    expect(findNodes(c1, (node) => node.props["data-testid"] === "peek-fact-purchaser")).toHaveLength(1);
+    expect(findNodes(c1, (node) => node.props["data-testid"] === "peek-fact-applicant")).toHaveLength(0);
+    expect(
+      findNodes(c1, (node) => String(node.props.class ?? "").includes("jg-approval-peek-pane__tag--risk"))
+    ).toHaveLength(1);
+
+    const samePurchaserRow = makeRow({
+      businessType: "spot_procurement_version",
+      handlerName: "王五",
+      applicantName: "王五",
+      purchaserName: "王五",
+      summaryTags: ["专票 13%"]
+    });
+    const c2 = mountPeekPane({ row: samePurchaserRow, activeView: "pendingApproval" });
+    await nextTick();
+    const t2 = collectText(c2);
+    expect(t2).toContain("王五（采购）");
+    expect(findNodes(c2, (node) => node.props["data-testid"] === "peek-fact-purchaser")).toHaveLength(0);
+
+    const proxyExpenseRow = makeRow({
+      businessType: "expense_claim",
+      businessTypeLabel: "员工报销",
+      projectName: "",
+      handlerName: "李四",
+      applicantName: "张三",
+      purchaserName: null,
+      summaryTags: ["有发票（3张）", "公司日常"]
+    });
+    const c3 = mountPeekPane({ row: proxyExpenseRow, activeView: "pendingApproval" });
+    await nextTick();
+    const t3 = collectText(c3);
+    expect(t3).toContain("李四");
+    expect(t3).toContain("报销人");
+    expect(t3).toContain("张三");
+    expect(t3).toContain("公司日常");
+    expect(findNodes(c3, (node) => node.props["data-testid"] === "peek-fact-applicant")).toHaveLength(1);
   });
 });

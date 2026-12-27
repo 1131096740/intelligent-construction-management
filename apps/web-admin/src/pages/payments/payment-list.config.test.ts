@@ -272,6 +272,9 @@ describe("payment ledger page configuration", () => {
         id: "payment-2",
         projectId: "project-2",
         signingParty: "滇中建材子公司",
+        contractRelationshipLabel: "表外",
+        contractTypeLabel: "设备租赁",
+        paymentSourceLabel: "合同预付款",
         approvalStatus: "审批中",
         paymentStatus: "未付款",
         paymentNo: "FK-002"
@@ -291,6 +294,20 @@ describe("payment ledger page configuration", () => {
       filterPaymentLedgerRows(rows, {
         ...emptyPaymentLedgerFilters(),
         keyword: "滇中建材子公司"
+      }).map((row) => row.id)
+    ).toEqual(["payment-2"]);
+
+    expect(
+      filterPaymentLedgerRows(rows, {
+        ...emptyPaymentLedgerFilters(),
+        keyword: "设备租赁"
+      }).map((row) => row.id)
+    ).toEqual(["payment-2"]);
+
+    expect(
+      filterPaymentLedgerRows(rows, {
+        ...emptyPaymentLedgerFilters(),
+        keyword: "合同预付款"
       }).map((row) => row.id)
     ).toEqual(["payment-2"]);
   });

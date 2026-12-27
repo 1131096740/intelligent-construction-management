@@ -446,6 +446,162 @@ export function resolveApprovalSummary(input: {
   return title || input.businessTypeLabel || "—";
 }
 
+export interface ApprovalPeopleSummaryInput {
+  handlerName?: string | null;
+  applicantName?: string | null;
+  purchaserName?: string | null;
+  businessType?: string | null;
+  businessTypeLabel?: string | null;
+}
+
+export interface ApprovalPeopleSummary {
+  handlerName: string;
+  applicantName: string;
+  purchaserName: string;
+  peoplePrimaryText: string;
+  peopleSubText: string;
+  showDistinctPurchaser: boolean;
+  isHandlerAlsoPurchaser: boolean;
+  showDistinctApplicant: boolean;
+  applicantRoleLabel: string;
+}
+
+const EMPTY_SUMMARY_PLACEHOLDERS = new Set(["", "-", "—"]);
+
+export function normalizeSummaryTags(tags?: readonly string[] | null): string[] {
+  if (!Array.isArray(tags)) return [];
+  const seen = new Set<string>();
+  const normalized: string[] = [];
+  for (const raw of tags) {
+    const text = cleanText(raw);
+    if (!text || EMPTY_SUMMARY_PLACEHOLDERS.has(text) || seen.has(text)) continue;
+    seen.add(text);
+    normalized.push(text);
+  }
+  return normalized;
+}
+
+export function isSummaryRiskTag(tag: string): boolean {
+  const text = cleanText(tag);
+  if (!text) return false;
+  return (
+    text.includes("无票") ||
+    text.includes("无发票") ||
+    text.includes("待补票") ||
+    text.includes("欠票") ||
+    text.includes("坏账")
+  );
+}
+
+export function resolveVisibleSummaryTags(
+  tags: readonly string[] | undefined,
+  businessTypeLabel?: string | null,
+  limit = 3
+): string[] {
+  const typeLabel = cleanText(businessTypeLabel);
+  return normalizeSummaryTags(tags)
+    .filter((tag) => tag !== typeLabel)
+    .slice(0, limit);
+}
+
+const COMPANY_OWN_FUNDS_BUSINESS_TYPES = new Set([
+  "company_transfer",
+  "fund_account_balance_registration",
+  "registered_principal_return",
+  "outbound_loan",
+  "outbound_loan_write_off",
+  "outbound_loan_backfill",
+  "outbound_loan_repayment",
+  "loan_bilateral_offset"
+]);
+
+const COMPANY_DAILY_BUSINESS_TYPES = new Set([
+  "expense_claim",
+  "general_procurement"
+]);
+
+export function resolveApprovalScopeDisplayText(
+  projectName?: string | null,
+  summaryTags?: readonly string[],
+  businessType?: string | null
+): string {
+  const project = cleanText(projectName);
+  if (project && !EMPTY_SUMMARY_PLACEHOLDERS.has(project)) {
+    return project;
+  }
+  const normalizedTags = normalizeSummaryTags(summaryTags);
+  if (normalizedTags.includes("公司日常")) return "公司日常";
+  if (normalizedTags.includes("公司自有资金")) return "公司自有资金";
+  if (normalizedTags.includes("公司层面")) return "公司层面";
+  const key = cleanText(businessType);
+  if (COMPANY_OWN_FUNDS_BUSINESS_TYPES.has(key) || key.startsWith("outbound_loan")) {
+    return "公司自有资金";
+  }
+  if (COMPANY_DAILY_BUSINESS_TYPES.has(key)) {
+    return "公司日常";
+  }
+  return "公司层面";
+}
+
+export function resolveApprovalPeopleSummary(
+  input: ApprovalPeopleSummaryInput
+): ApprovalPeopleSummary {
+  const rawHandler = cleanText(input.handlerName);
+  const rawApplicant = cleanText(input.applicantName);
+  const rawPurchaser = cleanText(input.purchaserName);
+  const businessType = cleanText(input.businessType);
+  const businessTypeLabel = cleanText(input.businessTypeLabel);
+
+  const handler = rawHandler || rawApplicant || rawPurchaser || "—";
+  const applicant = rawApplicant || rawHandler || "—";
+  const purchaser = rawPurchaser;
+
+  const isExpense =
+    businessType === "expense_claim" ||
+    businessType === "expense_reimbursement" ||
+    businessTypeLabel.includes("报销");
+  const applicantRoleLabel = isExpense ? "报销人" : "申请人";
+
+  const isHandlerAlsoPurchaser = Boolean(purchaser && handler !== "—" && purchaser === handler);
+  const showDistinctPurchaser = Boolean(purchaser && handler !== "—" && purchaser !== handler);
+  const showDistinctApplicant = Boolean(
+    rawApplicant &&
+      handler !== "—" &&
+      rawApplicant !== handler &&
+      rawApplicant !== purchaser
+  );
+
+  let peoplePrimaryText = handler;
+  if (handler !== "—") {
+    if (isHandlerAlsoPurchaser) {
+      peoplePrimaryText = `${handler}（采购）`;
+    } else if (showDistinctApplicant) {
+      peoplePrimaryText = `${handler}（代办）`;
+    }
+  }
+
+  const subParts: string[] = [];
+  if (isExpense) {
+    if (showDistinctApplicant) subParts.push(`${applicantRoleLabel}：${rawApplicant}`);
+    if (showDistinctPurchaser) subParts.push(`采购人：${purchaser}`);
+  } else {
+    if (showDistinctPurchaser) subParts.push(`采购人：${purchaser}`);
+    if (showDistinctApplicant) subParts.push(`${applicantRoleLabel}：${rawApplicant}`);
+  }
+
+  return {
+    handlerName: handler,
+    applicantName: applicant,
+    purchaserName: purchaser,
+    peoplePrimaryText,
+    peopleSubText: subParts.join(" · "),
+    showDistinctPurchaser,
+    isHandlerAlsoPurchaser,
+    showDistinctApplicant,
+    applicantRoleLabel
+  };
+}
+
 export function resolveHandlerAndProxy(
   rawHandlerName?: string | null,
   rawApplicantName?: string | null
@@ -581,14 +737,20 @@ export interface ApprovalCenterRow extends Record<string, unknown> {
   statusLabel: string;
   statusTheme: ApprovalStatusTheme;
   summary: string;
+  summaryTags: string[];
   title: string;
   projectName: string;
+  scopeDisplayText: string;
   payerName: string;
   payerLabel: string;
   payeeName: string;
   payeeLabel: string;
   handlerName: string;
   applicantName: string;
+  purchaserName: string;
+  peoplePrimaryText: string;
+  peopleSubText: string;
+  applicantRoleLabel: string;
   proxyApplicantSubtitle: string;
   amountText: string;
   amountSortValue: number | null;
@@ -629,7 +791,7 @@ export interface ApprovalCenterRow extends Record<string, unknown> {
 export function workItemToApprovalCenterRow(item: WorkItemReadModel): ApprovalCenterRow {
   const businessTypeLabel = approvalBusinessTypeLabel(
     item.businessType,
-    undefined,
+    item.businessTypeLabel,
     item.title,
     item.type
   );
@@ -643,7 +805,20 @@ export function workItemToApprovalCenterRow(item: WorkItemReadModel): ApprovalCe
     projectName: item.projectName,
     businessCode: item.businessCode
   });
-  const people = resolveHandlerAndProxy(item.handlerName, item.applicantName);
+  const summaryTags = normalizeSummaryTags(item.summaryTags);
+  const legacyPeople = resolveHandlerAndProxy(item.handlerName, item.applicantName);
+  const people = resolveApprovalPeopleSummary({
+    handlerName: item.handlerName,
+    applicantName: item.applicantName,
+    purchaserName: item.purchaserName,
+    businessType: item.businessType,
+    businessTypeLabel
+  });
+  const scopeDisplayText = resolveApprovalScopeDisplayText(
+    item.projectName,
+    summaryTags,
+    item.businessType
+  );
   const amountText = cleanText(item.amountText) || "—";
   const submittedAt = cleanText(item.submittedAt) || null;
   const submittedAtMs = parseTimestampMs(submittedAt);
@@ -682,15 +857,21 @@ export function workItemToApprovalCenterRow(item: WorkItemReadModel): ApprovalCe
     statusLabel,
     statusTheme,
     summary,
+    summaryTags,
     title: cleanText(item.title) || summary,
     projectName: cleanText(item.projectName) || "—",
+    scopeDisplayText,
     payerName: cleanText(item.payerName) || cleanText(item.signingParty) || "—",
     payerLabel: partyLabels.payerLabel,
     payeeName: cleanText(item.payeeName) || "—",
     payeeLabel: partyLabels.payeeLabel,
     handlerName: people.handlerName,
     applicantName: people.applicantName,
-    proxyApplicantSubtitle: people.proxyApplicantSubtitle,
+    purchaserName: people.purchaserName,
+    peoplePrimaryText: people.peoplePrimaryText,
+    peopleSubText: people.peopleSubText,
+    applicantRoleLabel: people.applicantRoleLabel,
+    proxyApplicantSubtitle: legacyPeople.proxyApplicantSubtitle,
     amountText,
     amountSortValue: parseApprovalAmountSortValue(undefined, item.amountText),
     businessCode: cleanText(item.businessCode) || "—",
@@ -736,9 +917,22 @@ export function approvalProgressToApprovalCenterRow(item: ApprovalProgress): App
     projectName: item.projectName,
     businessCode: item.businessCode
   });
-  const people = resolveHandlerAndProxy(
+  const summaryTags = normalizeSummaryTags(item.summaryTags);
+  const legacyPeople = resolveHandlerAndProxy(
     item.handlerName,
     item.applicantName ?? item.applicant?.name
+  );
+  const people = resolveApprovalPeopleSummary({
+    handlerName: item.handlerName,
+    applicantName: item.applicantName ?? item.applicant?.name,
+    purchaserName: item.purchaserName,
+    businessType: item.businessType,
+    businessTypeLabel
+  });
+  const scopeDisplayText = resolveApprovalScopeDisplayText(
+    item.projectName,
+    summaryTags,
+    item.businessType
   );
   const formattedAmount = cleanText(item.amountText) || formatCentsToYuanText(item.amountCents);
   const submittedAt = cleanText(item.submittedAt) || cleanText(item.createdAt) || null;
@@ -809,15 +1003,21 @@ export function approvalProgressToApprovalCenterRow(item: ApprovalProgress): App
     statusLabel,
     statusTheme,
     summary,
+    summaryTags,
     title: cleanText(item.title) || summary,
     projectName: cleanText(item.projectName) || "—",
+    scopeDisplayText,
     payerName: cleanText(item.payerName) || "—",
     payerLabel: partyLabels.payerLabel,
     payeeName: cleanText(item.payeeName) || "—",
     payeeLabel: partyLabels.payeeLabel,
     handlerName: people.handlerName,
     applicantName: people.applicantName,
-    proxyApplicantSubtitle: people.proxyApplicantSubtitle,
+    purchaserName: people.purchaserName,
+    peoplePrimaryText: people.peoplePrimaryText,
+    peopleSubText: people.peopleSubText,
+    applicantRoleLabel: people.applicantRoleLabel,
+    proxyApplicantSubtitle: legacyPeople.proxyApplicantSubtitle,
     amountText: formattedAmount || "—",
     amountSortValue: parseApprovalAmountSortValue(item.amountCents, formattedAmount),
     businessCode: cleanText(item.businessCode) || "—",
@@ -882,11 +1082,49 @@ export function enrichStartedByMeRowsWithWithdraw(
     if (!matched) return row;
     const matchedPayerName = cleanText(matched.payerName);
     const matchedPayeeName = cleanText(matched.payeeName);
+    const explicitWorkItemTypeLabel = cleanText(row.workItem?.businessTypeLabel);
+    const matchedTypeLabel = cleanText(matched.businessTypeLabel);
+    const nextBusinessTypeLabel = explicitWorkItemTypeLabel || matchedTypeLabel || row.businessTypeLabel;
+    const matchedSummaryTags = normalizeSummaryTags(matched.summaryTags);
+    const nextSummaryTags = row.summaryTags.length > 0 ? row.summaryTags : matchedSummaryTags;
+    const matchedPurchaserName = cleanText(matched.purchaserName);
+    const nextPurchaserName = row.purchaserName || matchedPurchaserName;
+    const nextHandlerRaw = row.handlerName !== "—" ? row.handlerName : cleanText(matched.handlerName);
+    const nextApplicantRaw =
+      row.applicantName !== "—"
+        ? row.applicantName
+        : cleanText(matched.applicantName ?? matched.applicant?.name);
+    const nextPeople = resolveApprovalPeopleSummary({
+      handlerName: nextHandlerRaw,
+      applicantName: nextApplicantRaw,
+      purchaserName: nextPurchaserName,
+      businessType: row.businessType || matched.businessType,
+      businessTypeLabel: nextBusinessTypeLabel
+    });
+    const nextProjectName =
+      row.projectName !== "—"
+        ? row.projectName
+        : (cleanText(matched.projectName) || "—");
+    const nextScopeDisplayText = resolveApprovalScopeDisplayText(
+      nextProjectName,
+      nextSummaryTags,
+      row.businessType || matched.businessType
+    );
     return {
       ...row,
       progressInstanceId: row.progressInstanceId ?? matched.id,
+      businessTypeLabel: nextBusinessTypeLabel,
+      summaryTags: nextSummaryTags,
+      projectName: nextProjectName,
+      scopeDisplayText: nextScopeDisplayText,
       payerName: row.payerName !== "—" ? row.payerName : (matchedPayerName || row.payerName),
       payeeName: row.payeeName !== "—" ? row.payeeName : (matchedPayeeName || row.payeeName),
+      handlerName: nextPeople.handlerName,
+      applicantName: nextPeople.applicantName,
+      purchaserName: nextPeople.purchaserName,
+      peoplePrimaryText: nextPeople.peoplePrimaryText,
+      peopleSubText: nextPeople.peopleSubText,
+      applicantRoleLabel: nextPeople.applicantRoleLabel,
       canWithdraw: matched.canWithdraw === true,
       withdrawHint: cleanText(matched.withdrawHint) || null,
       progressItem: row.progressItem ?? matched
@@ -903,6 +1141,7 @@ export const APPROVAL_CENTER_COLUMNS: readonly JgLedgerColumnDefinition<Approval
   { key: "payerName", label: "甲方 / 付款方", defaultVisible: false, defaultWidth: 180, minWidth: 140, cellRole: "full-name" },
   { key: "payeeName", label: "乙方 / 收款方", defaultWidth: 180, minWidth: 140, cellRole: "full-name" },
   { key: "handlerName", label: "经办人", defaultWidth: 136, minWidth: 108, cellRole: "short" },
+  { key: "purchaserName", label: "采购人", defaultVisible: false, defaultWidth: 120, minWidth: 96, cellRole: "short" },
   { key: "amountText", label: "金额", defaultWidth: 140, minWidth: 120, cellRole: "money", align: "right", sortable: true },
   { key: "businessCode", label: "业务编号", defaultWidth: 184, minWidth: 152, cellRole: "code" },
   { key: "submittedAt", label: "提交时间", defaultWidth: 164, minWidth: 148, cellRole: "time", sortable: true },
@@ -1036,7 +1275,8 @@ export function filterAndSortApprovalCenterRows(
     if (
       filters.applicantName &&
       row.handlerName !== filters.applicantName &&
-      row.applicantName !== filters.applicantName
+      row.applicantName !== filters.applicantName &&
+      row.purchaserName !== filters.applicantName
     ) {
       return false;
     }
@@ -1050,13 +1290,16 @@ export function filterAndSortApprovalCenterRows(
     if (!keyword) return true;
     return [
       row.summary,
+      ...row.summaryTags,
       row.title,
       row.businessCode,
       row.projectName,
+      row.scopeDisplayText,
       row.payerName,
       row.payeeName,
       row.handlerName,
       row.applicantName,
+      row.purchaserName,
       row.businessTypeLabel,
       row.amountText,
       row.statusLabel,
@@ -1085,7 +1328,7 @@ export function approvalCenterRowFilterOptions(rows: readonly ApprovalCenterRow[
   return {
     projects: uniqueText(rows.map((row) => row.projectName)),
     businessTypes: uniqueText(rows.map((row) => row.businessTypeLabel)),
-    applicants: uniqueText(rows.flatMap((row) => [row.handlerName, row.applicantName])),
+    applicants: uniqueText(rows.flatMap((row) => [row.handlerName, row.applicantName, row.purchaserName])),
     statuses
   };
 }
@@ -1171,13 +1414,14 @@ export function filterApprovalItems(
       if (filters.overdueOnly && item.overdue !== true) return false;
       if (filters.projectName && item.projectName !== filters.projectName) return false;
       if (filters.businessType) {
-        const label = approvalBusinessTypeLabel(item.businessType, undefined, item.title, item.type);
+        const label = approvalBusinessTypeLabel(item.businessType, item.businessTypeLabel, item.title, item.type);
         if (label !== filters.businessType && item.businessType !== filters.businessType) return false;
       }
       if (
         filters.applicantName &&
         item.applicantName !== filters.applicantName &&
-        item.handlerName !== filters.applicantName
+        item.handlerName !== filters.applicantName &&
+        item.purchaserName !== filters.applicantName
       ) {
         return false;
       }
@@ -1191,6 +1435,7 @@ export function filterApprovalItems(
       if (!keyword) return true;
       return [
         item.summary,
+        ...(item.summaryTags ?? []),
         item.title,
         item.businessCode,
         item.projectName,
@@ -1199,8 +1444,9 @@ export function filterApprovalItems(
         item.payeeName,
         item.handlerName,
         item.applicantName,
+        item.purchaserName,
         item.amountText,
-        approvalBusinessTypeLabel(item.businessType),
+        approvalBusinessTypeLabel(item.businessType, item.businessTypeLabel),
         approvalStatusLabel(item.businessStatus)
       ].some(value => (value ?? "").toLowerCase().includes(keyword));
     })
@@ -1237,7 +1483,7 @@ export function approvalFilterOptions(items: readonly WorkItemReadModel[]) {
     Array.from(new Set(values.filter((value): value is string => Boolean(value && value.trim()))));
   return {
     projects: unique(items.map(item => item.projectName)),
-    applicants: unique(items.flatMap(item => [item.handlerName, item.applicantName])),
+    applicants: unique(items.flatMap(item => [item.handlerName, item.applicantName, item.purchaserName])),
     statuses: unique(items.map(item => item.businessStatus))
       .map(status => ({ label: approvalStatusLabel(status), value: status }))
   };

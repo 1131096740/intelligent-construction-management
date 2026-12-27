@@ -86,8 +86,8 @@ const ACTION_CANDIDATES: Record<RolePersonaId, readonly RoleHomeQuickAction[]> =
     },
     {
       path: "/付款管理",
-      label: "付款台账",
-      description: "按项目、审批状态与实付进度检索付款单",
+      label: "合同付款台账",
+      description: "按项目、审批状态与实付进度检索合同付款单",
       icon: "ledger"
     },
     {

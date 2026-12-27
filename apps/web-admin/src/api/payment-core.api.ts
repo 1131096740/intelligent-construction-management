@@ -399,6 +399,8 @@ export type PaymentLifecycleLedgerRow = PaymentLedgerListReadModel["rows"][numbe
   contractId: string;
   signingParty: string;
   counterparty: string;
+  contractTypeLabel?: string;
+  paymentSourceLabel?: string;
   requestedAmountCents: string;
   paidAmountCents: string;
   availableActions: string[];
