@@ -582,11 +582,22 @@ export interface ProjectConstructionEnterpriseDeductionReadModel {
   createdAt: string;
 }
 
+export interface ProjectConstructionEnterpriseDeductionPendingCorrectionReadModel {
+  originalFactId: string;
+  reversalFactId: string;
+  replacementFactId: string;
+  feeName: string;
+  amountCents: string;
+  occurredAt: string;
+  recordedByUserId: string;
+}
+
 export interface ProjectConstructionEnterpriseDeductionListItemReadModel
   extends ProjectConstructionEnterpriseDeductionReadModel {
   signedAmountCents: string;
   hasReversal: boolean;
   correctable: boolean;
+  pendingCorrection?: ProjectConstructionEnterpriseDeductionPendingCorrectionReadModel | null;
 }
 
 export interface ProjectConstructionEnterpriseDeductionPageReadModel {

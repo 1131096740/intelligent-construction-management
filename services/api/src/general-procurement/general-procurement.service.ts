@@ -112,11 +112,18 @@ export class GeneralProcurementService {
     rawQuery?: Record<string, unknown>
   ): Promise<{ buffer: Buffer; fileName: string }> {
     const normalized = normalizeLedgerExportQuery(rawQuery);
+    const rawScope =
+      typeof rawQuery?.scope === "string" ? rawQuery.scope.trim() : undefined;
+    const scope =
+      rawScope === "project" || rawScope === "company_daily" || rawScope === "all"
+        ? rawScope
+        : undefined;
     const query = {
       page: 1,
       pageSize: 1,
       search: normalized.keyword,
-      status: normalized.status ?? "all"
+      status: normalized.status ?? "all",
+      ...(scope ? { scope } : {})
     } as ListGeneralProcurementDto;
     const where = await this.ledgerWhere(actorUserId, query, normalized);
     const rows = await this.prisma.generalProcurement.findMany({

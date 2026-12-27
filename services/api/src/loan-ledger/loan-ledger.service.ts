@@ -35,6 +35,10 @@ import {
   transferTotals
 } from "../company-transfer/company-transfer.domain";
 import { PrismaService } from "../database/prisma.service";
+import {
+  filterVisibleDraftRecords,
+  withDraftOwnerOnlyWhere
+} from "../common/draft-visibility";
 import { runReadOnlyTransaction } from "../database/serializable-transaction";
 import { currentFundCompanyRoles } from "../fund-account/fund-account-duty";
 import { loadActiveApprovalSummaries } from "../approval/active-approval-summary";
@@ -487,7 +491,9 @@ export class LoanLedgerService {
             whereConditions.push({ status: query.status });
           }
         } else if (!includeReversed) {
-          whereConditions.push({ status: { notIn: ["reversed", "cancelled"] } });
+          whereConditions.push({
+            status: { notIn: ["reversed", "cancelled", "abandoned"] }
+          });
         }
         if (query.entryMode) {
           whereConditions.push({ entryMode: query.entryMode });
@@ -499,9 +505,21 @@ export class LoanLedgerService {
           whereConditions.push({ projectId: filterProjectId });
         }
 
-        const loans = await tx.outboundLoan.findMany({
-          where: whereConditions.length ? { AND: whereConditions } : {},
+        const baseWhere: Prisma.OutboundLoanWhereInput = whereConditions.length
+          ? { AND: whereConditions }
+          : {};
+        const rawLoans = await tx.outboundLoan.findMany({
+          where: withDraftOwnerOnlyWhere(
+            baseWhere as Record<string, unknown>,
+            actorId,
+            { ownerFields: ["createdByUserId"] }
+          ) as Prisma.OutboundLoanWhereInput,
           orderBy: [{ createdAt: "desc" }]
+        });
+        const loans = filterVisibleDraftRecords(rawLoans, {
+          actorUserId: actorId,
+          getStatus: (loan) => loan.status,
+          getOwnerUserIds: (loan) => [loan.createdByUserId]
         });
         const pendingApprovalLoanIds = loans
           .filter((loan) => loan.status === "approval_pending")
@@ -597,7 +615,16 @@ export class LoanLedgerService {
           if (query.overdueOnly === "true" && !overdue.isOverdue) continue;
           if (query.onlyOutstanding === "true" && remainingPrincipal.lte(0)) continue;
 
-          totalLoanAmount = totalLoanAmount.plus(loan.amountYuan.toFixed(4));
+          const excludedFromSummaryTotal =
+            loan.status === "draft" ||
+            loan.status === "abandoned" ||
+            loan.status === "cancelled" ||
+            loan.status === "reversed" ||
+            loan.status === "rejected" ||
+            loan.status === "withdrawn";
+          if (!excludedFromSummaryTotal) {
+            totalLoanAmount = totalLoanAmount.plus(loan.amountYuan.toFixed(4));
+          }
           totalPrincipal = totalPrincipal.plus(confirmedPrincipal);
           totalConfirmedWriteOff = totalConfirmedWriteOff.plus(confirmedWriteOff);
           totalPendingWriteOff = totalPendingWriteOff.plus(pendingWriteOff);

@@ -740,7 +740,7 @@ import {
   type ContinuousApprovalCompletionContext
 } from "../../stores/continuous-approval.store";
 import { formatContractVersionLabel } from "../contracts/contract-labels";
-import { formatCentsBigIntYuan, sumDisplayAmounts } from "../../lib/ledger-totals";
+import { formatTenThousandthsBigIntYuan, sumDisplayAmountsScaled } from "../../lib/ledger-totals";
 import type { UploadFile } from "tdesign-vue-next";
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
@@ -1068,15 +1068,17 @@ const settlementLinesView = computed(() => settlementDetail.value?.settlementLin
 const settlementLinesFootData = computed(() => {
   const lines = settlementLinesView.value;
   if (!lines.length) return [];
-  const inclusive = sumDisplayAmounts(lines.map((line) => line.taxInclusiveAmount));
-  const exclusive = sumDisplayAmounts(lines.map((line) => line.taxExclusiveAmount));
-  const tax = sumDisplayAmounts(lines.map((line) => line.taxAmount));
+  const inclusive = sumDisplayAmountsScaled(lines.map((line) => line.taxInclusiveAmount));
+  const exclusive = sumDisplayAmountsScaled(lines.map((line) => line.taxExclusiveAmount));
+  const tax = sumDisplayAmountsScaled(lines.map((line) => line.taxAmount));
   return [
     {
       sourceLabel: `合计（${lines.length} 项）`,
-      taxInclusiveAmount: inclusive.count > 0 ? formatCentsBigIntYuan(inclusive.totalCents) : "—",
-      taxExclusiveAmount: exclusive.count > 0 ? formatCentsBigIntYuan(exclusive.totalCents) : "—",
-      taxAmount: tax.count > 0 ? formatCentsBigIntYuan(tax.totalCents) : "—"
+      taxInclusiveAmount:
+        inclusive.count > 0 ? formatTenThousandthsBigIntYuan(inclusive.totalTenThousandths) : "—",
+      taxExclusiveAmount:
+        exclusive.count > 0 ? formatTenThousandthsBigIntYuan(exclusive.totalTenThousandths) : "—",
+      taxAmount: tax.count > 0 ? formatTenThousandthsBigIntYuan(tax.totalTenThousandths) : "—"
     }
   ];
 });

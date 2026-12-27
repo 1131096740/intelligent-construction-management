@@ -358,8 +358,8 @@ import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
 import { toastError, toastSuccess } from "../../lib/feedback-toast";
 import { sanitizeLedgerDisplayText } from "../../lib/ledger-plain-text";
 import {
-  formatCentsBigIntYuan,
-  sumDisplayAmounts
+  formatTenThousandthsBigIntYuan,
+  sumDisplayAmountsScaled
 } from "../../lib/ledger-totals";
 import { useUrlQuerySync } from "../../lib/url-query-sync";
 import { useUrlTableQuery } from "../../lib/use-url-table-query";
@@ -510,14 +510,14 @@ const emptyStateDescription = computed(() =>
 
 const settlementPageFootData = computed(() => {
   if (!settlementLedgerRows.value.length) return [];
-  const { totalCents, count } = sumDisplayAmounts(
+  const { totalTenThousandths, count } = sumDisplayAmountsScaled(
     settlementLedgerRows.value.map((row) => row.amount)
   );
   const firstColKey = String(settlementTablePrefs.resolvedColumns.value[0]?.colKey ?? "settlementNo");
   return [
     {
       [firstColKey]: `本页合计（${settlementLedgerRows.value.length} 笔）`,
-      amount: count > 0 ? formatCentsBigIntYuan(totalCents) : "—"
+      amount: count > 0 ? formatTenThousandthsBigIntYuan(totalTenThousandths) : "—"
     }
   ];
 });
@@ -794,7 +794,17 @@ function changeLifecyclePageSize(pageSize: number) {
 async function exportSettlementLedger() {
   exportLoading.value = true;
   try {
-    await downloadSettlementLedgerExport();
+    const sortParam = toSettlementSortQueryParam(settlementTablePrefs.sort.value);
+    await downloadSettlementLedgerExport({
+      view: activeView.value,
+      ...(settlementFilters.keyword.trim() ? { keyword: settlementFilters.keyword.trim() } : {}),
+      ...(settlementFilters.projectId ? { projectId: settlementFilters.projectId } : {}),
+      ...(settlementFilters.status ? { status: settlementFilters.status } : {}),
+      ...(settlementFilters.archiveStatus
+        ? { archiveStatus: settlementFilters.archiveStatus }
+        : {}),
+      ...(sortParam ? { sort: sortParam } : {})
+    });
     toastSuccess("结算台账已导出，内容仅包含当前账号可见范围。");
   } catch (error) {
     toastError(formatUnknownApiError(error, "结算台账导出失败，请检查网络与权限后重试。"));

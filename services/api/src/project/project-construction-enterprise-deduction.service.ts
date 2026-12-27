@@ -436,33 +436,85 @@ export class ProjectConstructionEnterpriseDeductionService {
     const originalIds = page
       .filter((fact) => fact.entryKind === "original")
       .map((fact) => fact.id);
-    const reversals = originalIds.length
+    const pendingCorrectionParentIds = page
+      .filter(
+        (fact) =>
+          fact.status === "pending_confirm" &&
+          fact.entryKind === "correction" &&
+          Boolean(fact.adjustsFactId)
+      )
+      .map((fact) => fact.adjustsFactId!);
+    const lookupAdjustsIds = [...new Set([...originalIds, ...pendingCorrectionParentIds])];
+    const adjustments = lookupAdjustsIds.length
       ? await this.prisma.projectUpstreamFundFact.findMany({
           where: {
             projectId,
-            adjustsFactId: { in: originalIds },
-            entryKind: "reversal",
+            adjustsFactId: { in: lookupAdjustsIds },
+            entryKind: { in: ["reversal", "correction"] },
             status: { in: ["pending_confirm", "confirmed"] }
           },
-          select: { adjustsFactId: true }
+          select: {
+            id: true,
+            adjustsFactId: true,
+            entryKind: true,
+            status: true,
+            description: true,
+            amountCents: true,
+            occurredAt: true,
+            recordedByUserId: true
+          }
         })
       : [];
-    const reversedOriginalIds = new Set(
-      reversals
-        .map((reversal) => reversal.adjustsFactId)
-        .filter((id): id is string => Boolean(id))
-    );
+    const reversedOriginalIds = new Set<string>();
+    const pendingReversalByOriginal = new Map<string, (typeof adjustments)[number]>();
+    const pendingReplacementByOriginal = new Map<string, (typeof adjustments)[number]>();
+    for (const adj of adjustments) {
+      if (!adj.adjustsFactId) continue;
+      if (adj.entryKind === "reversal") {
+        reversedOriginalIds.add(adj.adjustsFactId);
+        if (adj.status === "pending_confirm") {
+          pendingReversalByOriginal.set(adj.adjustsFactId, adj);
+        }
+      } else if (adj.entryKind === "correction" && adj.status === "pending_confirm") {
+        pendingReplacementByOriginal.set(adj.adjustsFactId, adj);
+      }
+    }
+    const buildPendingCorrection = (originalFactId: string) => {
+      const reversal = pendingReversalByOriginal.get(originalFactId);
+      const replacement = pendingReplacementByOriginal.get(originalFactId);
+      if (!reversal || !replacement) return null;
+      return {
+        originalFactId,
+        reversalFactId: reversal.id,
+        replacementFactId: replacement.id,
+        feeName: replacement.description ?? "",
+        amountCents: moneyCentsToApi(replacement.amountCents),
+        occurredAt: replacement.occurredAt.toISOString(),
+        recordedByUserId: replacement.recordedByUserId
+      };
+    };
     return {
       projectId,
-      items: page.map((fact) => ({
-        ...toDeductionReadModel(fact),
-        signedAmountCents: moneyCentsToApi(signedAmount(fact)),
-        hasReversal: reversedOriginalIds.has(fact.id),
-        correctable:
-          fact.entryKind === "original" &&
-          fact.status === "confirmed" &&
-          !reversedOriginalIds.has(fact.id)
-      })),
+      items: page.map((fact) => {
+        const pendingCorrection =
+          fact.entryKind === "original"
+            ? buildPendingCorrection(fact.id)
+            : fact.entryKind === "correction" &&
+                fact.status === "pending_confirm" &&
+                fact.adjustsFactId
+              ? buildPendingCorrection(fact.adjustsFactId)
+              : null;
+        return {
+          ...toDeductionReadModel(fact),
+          signedAmountCents: moneyCentsToApi(signedAmount(fact)),
+          hasReversal: reversedOriginalIds.has(fact.id),
+          correctable:
+            fact.entryKind === "original" &&
+            fact.status === "confirmed" &&
+            !reversedOriginalIds.has(fact.id),
+          pendingCorrection
+        };
+      }),
       summary: {
         deductedCents: moneyCentsToApi(
           (confirmedIncrease._sum.amountCents ?? 0n) -

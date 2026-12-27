@@ -1827,11 +1827,33 @@ export class OutboundLoanService {
     return withSerializableRetry(
       this.prisma,
       async (tx) => {
+        const actor =
+          typeof tx.user?.findUnique === "function"
+            ? await tx.user.findUnique({
+                where: { id: actorId },
+                select: { isActive: true }
+              })
+            : { isActive: true };
+        if (!actor?.isActive) {
+          throw new ForbiddenException("仅原申请人、综合部主管或财务人员可补传对外出借协议附件");
+        }
+        const roles = await this.activeRoles(tx, actorId);
         const header = await tx.outboundLoan.findUnique({
           where: { id },
-          select: { id: true, entryMode: true, counterpartyKey: true }
+          select: {
+            id: true,
+            entryMode: true,
+            counterpartyKey: true,
+            createdByUserId: true
+          }
         });
         if (!header) throw new NotFoundException("对外出借单据不存在");
+        const canAttachHeader =
+          header.createdByUserId === actorId ||
+          roles.some((role) => OUTBOUND_LOAN_BACKFILL_WRITE_ROLES.includes(role));
+        if (!canAttachHeader) {
+          throw new ForbiddenException("仅原申请人、综合部主管或财务人员可补传对外出借协议附件");
+        }
         if (header.entryMode !== "approval") {
           throw new ConflictException("仅事前审批型对外出借支持补传协议/借条附件");
         }
@@ -1842,7 +1864,6 @@ export class OutboundLoanService {
         );
 
         const existing = await tx.outboundLoan.findUniqueOrThrow({ where: { id } });
-        const roles = await this.activeRoles(tx, actorId);
         const canAttach =
           existing.createdByUserId === actorId ||
           roles.some((role) => OUTBOUND_LOAN_BACKFILL_WRITE_ROLES.includes(role));
@@ -1888,16 +1909,23 @@ export class OutboundLoanService {
           where: { id: existing.id },
           include: LOAN_DETAIL_INCLUDE
         });
-        const rollingData = await this.loadRollingDataIfAuthorized(tx, roles, {
-          filterCounterpartyKey: updated.counterpartyKey
-        });
-        const attachedBankFees = await this.loadAttachedBankFeesByLoanRows(tx, [updated]);
+        const accountIds = [
+          ...(updated.accountId ? [updated.accountId] : []),
+          ...updated.disbursements.map((disb) => disb.accountId)
+        ];
+        const [contexts, rollingData, attachedBankFees] = await Promise.all([
+          this.loadAccountReversalContexts(tx, accountIds, actorId, roles),
+          this.loadRollingDataIfAuthorized(tx, roles, {
+            filterCounterpartyKey: updated.counterpartyKey
+          }),
+          this.loadAttachedBankFeesByLoanRows(tx, [updated])
+        ]);
         return this.formatLoanView(
           tx,
           updated,
           actorId,
           roles,
-          new Map(),
+          contexts,
           rollingData,
           attachedBankFees
         );
@@ -5408,6 +5436,17 @@ export class OutboundLoanService {
       approvalDuties,
       canApprove: approvalDuties.length > 0,
       canWithdraw: canWithdrawApproval,
+      canAttachEvidence:
+        row.entryMode === "approval" &&
+        !row.evidenceFileId &&
+        [
+          "approval_pending",
+          "approved_pending_disbursement",
+          "partially_disbursed",
+          "disbursed"
+        ].includes(row.status) &&
+        (row.createdByUserId === actorId ||
+          roles.some((role) => OUTBOUND_LOAN_BACKFILL_WRITE_ROLES.includes(role))),
       canEditDraft:
         row.entryMode === "approval" &&
         row.status === "draft" &&

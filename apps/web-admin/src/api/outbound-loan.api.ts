@@ -297,6 +297,7 @@ export interface OutboundLoanRecord {
   currentHandlerSubtitle?: string | null;
   canApprove: boolean;
   canWithdraw: boolean;
+  canAttachEvidence?: boolean;
   canEditDraft?: boolean;
   canAbandonDraft?: boolean;
   canResubmitApproval: boolean;
@@ -841,6 +842,7 @@ export interface OutboundLoanWriteOffRecord {
   currentHandlerSubtitle?: string | null;
   canApprove: boolean;
   canWithdraw: boolean;
+  canAttachEvidence?: boolean;
   canEditDraft?: boolean;
   canResubmit?: boolean;
   canAbandon?: boolean;
