@@ -14,7 +14,8 @@ const runtime = vi.hoisted(() => ({
   beforeUnmount: [] as Array<() => unknown>,
   fetchTemporaryContractAdvanceDetail: vi.fn(),
   fetchTemporaryContractAdvanceCreateOptions: vi.fn(),
-  listBusinessParties: vi.fn()
+  listBusinessParties: vi.fn(),
+  uploadTemporaryContractAdvanceVoucher: vi.fn()
 }));
 
 vi.mock("vue", async (original) => ({
@@ -55,7 +56,7 @@ vi.mock("../../api/temporary-contract-advance.api", () => ({
   saveTemporaryContractAdvanceDraft: vi.fn(),
   updateTemporaryContractAdvanceExpenseConversionDraft: vi.fn(),
   uploadTemporaryContractAdvanceAttachment: vi.fn(),
-  uploadTemporaryContractAdvanceVoucher: vi.fn(),
+  uploadTemporaryContractAdvanceVoucher: runtime.uploadTemporaryContractAdvanceVoucher,
   withdrawTemporaryContractAdvanceApproval: vi.fn(),
   withdrawTemporaryContractAdvanceExpenseConversion: vi.fn()
 }));
@@ -146,6 +147,12 @@ interface DetailBindings {
   loadError: { value: string };
   reviseSummary: { value: string };
   reviseAmountYuan: { value: string };
+  execVoucher: { value: { id: string; originalName: string } | null };
+  refundVoucher: { value: { id: string; originalName: string } | null };
+  execPaidAt: { value: string };
+  refundReceivedAt: { value: string };
+  handleExecVoucherUpload: (files: Array<{ raw?: File; name?: string }>) => Promise<void>;
+  handleRefundVoucherUpload: (files: Array<{ raw?: File; name?: string }>) => Promise<void>;
   loadDetail: () => Promise<void>;
 }
 
@@ -175,6 +182,7 @@ describe("TemporaryContractAdvanceDetailPage loadDetail race regression", () => 
     runtime.fetchTemporaryContractAdvanceDetail.mockReset();
     runtime.fetchTemporaryContractAdvanceCreateOptions.mockReset().mockResolvedValue({ projects: [] });
     runtime.listBusinessParties.mockReset().mockResolvedValue([]);
+    runtime.uploadTemporaryContractAdvanceVoucher.mockReset();
   });
 
   it("ignores stale slow responses across route switch and preserves newer detail & user form edits", async () => {
@@ -273,6 +281,57 @@ describe("TemporaryContractAdvanceDetailPage loadDetail race regression", () => 
     await nextTick();
 
     expect(bindings.detail.value).toBeNull();
+    scope.stop();
+  });
+
+  it("clears cached bank vouchers on record switch and discards late in-flight voucher uploads from previous record", async () => {
+    const adv1 = makeDetail("adv-1", "一号暂付款", "1000000");
+    adv1.capabilities.canExecute = true;
+    adv1.capabilities.canRefund = true;
+    const adv2 = makeDetail("adv-2", "二号暂付款", "2000000");
+    adv2.capabilities.canExecute = true;
+    adv2.capabilities.canRefund = true;
+
+    runtime.fetchTemporaryContractAdvanceDetail
+      .mockResolvedValueOnce(adv1)
+      .mockResolvedValueOnce(adv2);
+
+    const { bindings, scope } = setupDetailPage();
+    for (const hook of runtime.mounted) {
+      await hook();
+    }
+    await nextTick();
+
+    // Populate both bank voucher caches on adv-1
+    bindings.execVoucher.value = { id: "v-exec-1", originalName: "adv1-打款回单.pdf" };
+    bindings.refundVoucher.value = { id: "v-refund-1", originalName: "adv1-退款回单.pdf" };
+    bindings.execPaidAt.value = "2026-12-01";
+    bindings.refundReceivedAt.value = "2026-12-02";
+
+    // Start an in-flight bank voucher upload on adv-1
+    const slowUpload = deferred<{ id: string; originalName: string }>();
+    runtime.uploadTemporaryContractAdvanceVoucher.mockReturnValueOnce(slowUpload.promise);
+    const uploadPromise = bindings.handleExecVoucherUpload([
+      { raw: new File(["pdf"], "adv1-late.pdf", { type: "application/pdf" }), name: "adv1-late.pdf" }
+    ]);
+
+    // Switch to adv-2 before upload finishes
+    runtime.route.params.advanceId = "adv-2";
+    await nextTick();
+    await Promise.resolve();
+    await nextTick();
+
+    expect(bindings.execVoucher.value).toBeNull();
+    expect(bindings.refundVoucher.value).toBeNull();
+
+    // Late upload for adv-1 resolves -> must NOT contaminate adv-2!
+    slowUpload.resolve({ id: "v-stale-1", originalName: "adv1-late.pdf" });
+    await uploadPromise;
+    await nextTick();
+
+    expect(bindings.detail.value?.item.id).toBe("adv-2");
+    expect(bindings.execVoucher.value).toBeNull();
+    expect(bindings.refundVoucher.value).toBeNull();
     scope.stop();
   });
 });

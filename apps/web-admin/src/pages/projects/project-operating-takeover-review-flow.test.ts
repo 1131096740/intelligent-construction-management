@@ -506,4 +506,87 @@ describe("ProjectOperatingTakeoverPage confirmation status, activation gating, d
     expect(source).toContain(':disabled="actionSubmitting || !canActivateNow"');
     expect(source).toContain("confirmationStatusTags");
   });
+
+  it("prompts for confirmation before switching takeover scene when unsaved draft rows or Excel exist", async () => {
+    runtime.route.query.projectId = "project-1";
+    runtime.fetchCapability.mockResolvedValue({
+      projectId: "project-1",
+      scenes: [
+        {
+          key: "owner_settlement",
+          name: "业主历史结算",
+          description: "历史业主结算",
+          version: 1,
+          requiredProfessions: ["contract", "finance"],
+          fields: []
+        },
+        {
+          key: "historical_cost",
+          name: "历史成本补录",
+          description: "历史成本",
+          version: 1,
+          requiredProfessions: ["finance"],
+          fields: []
+        }
+      ],
+      actions: { create: true, manage: true, confirm: true, activate: true, file_upload: true },
+      availableActions: ["create", "manage", "confirm", "activate", "file_upload"],
+      confirmationProfessions: { contract: true, finance: false }
+    });
+
+    const source = readFileSync(
+      new URL("./ProjectOperatingTakeoverPage.vue", import.meta.url),
+      "utf8"
+    );
+    expect(source).toContain('data-testid="takeover-scene-select"');
+    expect(source).toContain('data-testid="takeover-scene-switch-dialog"');
+
+    const { scope, state } = setupPage();
+    try {
+      const load = state.load as () => Promise<void>;
+      const selectedSceneKey = state.selectedSceneKey as { value: string };
+      const draftRows = state.draftRows as {
+        value: Array<{ sceneKey: string; values: Record<string, unknown> }>;
+      };
+      const sceneSwitchDialogVisible = state.sceneSwitchDialogVisible as { value: boolean };
+      const handleSceneSelectChange = state.handleSceneSelectChange as (next: string) => void;
+      const cancelSceneSwitch = state.cancelSceneSwitch as () => void;
+      const confirmSceneSwitch = state.confirmSceneSwitch as () => void;
+
+      await load();
+      expect(selectedSceneKey.value).toBe("owner_settlement");
+
+      // Without draft content, scene switches immediately without dialog
+      handleSceneSelectChange("historical_cost");
+      await nextTick();
+      expect(sceneSwitchDialogVisible.value).toBe(false);
+      expect(selectedSceneKey.value).toBe("historical_cost");
+
+      // With unsaved draft rows, switching scene opens confirmation and keeps draft intact
+      draftRows.value = [{ sceneKey: "historical_cost", values: { businessRef: "COST-001", amountYuan: "1200.00" } }];
+      handleSceneSelectChange("owner_settlement");
+      await nextTick();
+      expect(sceneSwitchDialogVisible.value).toBe(true);
+      expect(selectedSceneKey.value).toBe("historical_cost");
+      expect(draftRows.value).toHaveLength(1);
+
+      // Cancelling preserves scene and draft rows
+      cancelSceneSwitch();
+      await nextTick();
+      expect(sceneSwitchDialogVisible.value).toBe(false);
+      expect(selectedSceneKey.value).toBe("historical_cost");
+      expect(draftRows.value).toHaveLength(1);
+
+      // Confirming switches scene and clears draft rows cleanly
+      handleSceneSelectChange("owner_settlement");
+      expect(sceneSwitchDialogVisible.value).toBe(true);
+      confirmSceneSwitch();
+      await nextTick();
+      expect(sceneSwitchDialogVisible.value).toBe(false);
+      expect(selectedSceneKey.value).toBe("owner_settlement");
+      expect(draftRows.value).toEqual([]);
+    } finally {
+      scope.stop();
+    }
+  });
 });

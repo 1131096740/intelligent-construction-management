@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { chinaDateTimeInput, LOAN_LEDGER_READ_ROLE_KEYS, type RoleKey } from "@jiangkong/shared-domain";
-import { computed, onMounted, reactive, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { getActiveStoreRegistry } from "../../stores/reactive-store";
 import { useRoute, useRouter } from "vue-router";
 import type { UploadFile } from "tdesign-vue-next";
@@ -232,28 +232,40 @@ async function downloadLoanFile(file: OutboundLoanPrivateFile, downloadReason: s
   }
 }
 
+let loadRequestSeq = 0;
+
 async function load() {
-  if (!recordId.value) return;
+  const requestSeq = ++loadRequestSeq;
+  const targetId = recordId.value;
+  if (!targetId) {
+    loading.value = false;
+    return;
+  }
   loading.value = true;
   loadError.value = "";
   try {
     const [loanDetail, writeOffList] = await Promise.all([
-      fetchOutboundLoanDetail(recordId.value),
-      fetchOutboundLoanWriteOffs({ outboundLoanId: recordId.value }).catch(() => ({ items: [] }))
+      fetchOutboundLoanDetail(targetId),
+      fetchOutboundLoanWriteOffs({ outboundLoanId: targetId }).catch(() => ({ items: [] }))
     ]);
+    if (requestSeq !== loadRequestSeq || targetId !== recordId.value) return;
     detail.value = loanDetail;
     writeOffs.value = writeOffList.items;
 
     if (loanDetail.canDisburse && isPositiveYuan(loanDetail.remainingToDisburseYuan)) {
       const opts = await fetchOutboundLoanOptions().catch(() => null);
+      if (requestSeq !== loadRequestSeq || targetId !== recordId.value) return;
       accounts.value = opts?.accounts ?? [];
     } else {
       accounts.value = [];
     }
   } catch (failure) {
+    if (requestSeq !== loadRequestSeq || targetId !== recordId.value) return;
     loadError.value = formatUnknownApiError(failure, "读取对外出借详情失败");
   } finally {
-    loading.value = false;
+    if (requestSeq === loadRequestSeq) {
+      loading.value = false;
+    }
   }
 }
 
@@ -614,6 +626,10 @@ async function handleWriteOffCreated(record: OutboundLoanWriteOffRecord) {
 }
 
 function resetTransientState() {
+  loadRequestSeq += 1;
+  detail.value = null;
+  writeOffs.value = [];
+  accounts.value = [];
   loadError.value = "";
   actionError.value = "";
   evidenceDialogVisible.value = false;
@@ -640,6 +656,9 @@ watch(recordId, () => {
 });
 
 onMounted(load);
+onBeforeUnmount(() => {
+  loadRequestSeq += 1;
+});
 </script>
 
 <template>
