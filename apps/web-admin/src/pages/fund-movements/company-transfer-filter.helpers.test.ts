@@ -1,0 +1,128 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import type { TransferRow } from "../../api/company-transfer.api";
+import {
+  classifyCompanyTransferStatus,
+  COMPANY_TRANSFER_STATUS_OPTIONS,
+  filterCompanyTransferRows,
+  resolveCompanyTransferStatusTone
+} from "./company-transfer-filter.helpers";
+
+function makeTransfer(overrides: Partial<TransferRow> = {}): TransferRow {
+  return {
+    id: "tr-1",
+    code: "HZ-20261220-001",
+    kind: "inter_company_transfer",
+    kindLabel: "公司间互转",
+    status: "pending_approval",
+    statusLabel: "待财务主管审批",
+    sourceCompany: "贵州建工总公司",
+    destinationCompany: "昆明路桥分公司",
+    sourceScope: "昆明高铁站前工程 · 工程款资金",
+    destinationScope: "昆明高铁站前工程 · 调入资金",
+    amountYuan: "80000.00",
+    reason: "昆明项目临时周转调拨",
+    currentHandlerNames: ["张三"],
+    approvalActions: [{ actorName: "王经办", action: "submit" }],
+    registeredExecutions: [],
+    ...overrides
+  } as TransferRow;
+}
+
+describe("company-transfer-filter.helpers", () => {
+  it("classifies transfer statuses and maps semantic tones accurately", () => {
+    expect(COMPANY_TRANSFER_STATUS_OPTIONS.map((item) => item.value)).toEqual([
+      "",
+      "draft",
+      "pending",
+      "approved",
+      "in_progress",
+      "completed",
+      "rejected",
+      "abandoned"
+    ]);
+    expect(classifyCompanyTransferStatus("draft")).toBe("draft");
+    expect(classifyCompanyTransferStatus("pending_approval")).toBe("pending");
+    expect(classifyCompanyTransferStatus("approved_pending_execution")).toBe("approved");
+    expect(classifyCompanyTransferStatus("partially_executed")).toBe("in_progress");
+    expect(classifyCompanyTransferStatus("completed")).toBe("completed");
+    expect(classifyCompanyTransferStatus("returned_for_revision")).toBe("rejected");
+    expect(classifyCompanyTransferStatus("withdrawn")).toBe("abandoned");
+
+    expect(resolveCompanyTransferStatusTone("completed")).toBe("success");
+    expect(resolveCompanyTransferStatusTone("approved_pending_payment")).toBe("primary");
+    expect(resolveCompanyTransferStatusTone("pending_approval")).toBe("warning");
+    expect(resolveCompanyTransferStatusTone("returned")).toBe("danger");
+    expect(resolveCompanyTransferStatusTone("draft")).toBe("default");
+  });
+
+  it("filters rows by multi-term keyword across code, source/destination company, scope, reason, and actor plus status bucket", () => {
+    const rows = [
+      makeTransfer({
+        id: "tr-1",
+        code: "HZ-20261220-001",
+        status: "pending_approval",
+        sourceCompany: "贵州建工总公司",
+        destinationCompany: "昆明路桥分公司",
+        sourceScope: "昆明高铁站前工程",
+        reason: "临时周转调拨",
+        currentHandlerNames: ["张三"]
+      }),
+      makeTransfer({
+        id: "tr-2",
+        code: "HZ-20261220-002",
+        status: "completed",
+        statusLabel: "已完成",
+        sourceCompany: "昆明路桥分公司",
+        destinationCompany: "大理市政公司",
+        sourceScope: "大理市政道路项目",
+        reason: "材料款内部结算",
+        approvalActions: [{ actorName: "李四" } as NonNullable<TransferRow["approvalActions"]>[number]]
+      }),
+      makeTransfer({
+        id: "tr-3",
+        code: "HZ-20261220-003",
+        status: "returned",
+        statusLabel: "已退回待修改",
+        sourceCompany: "贵州建工总公司",
+        destinationCompany: "大理市政公司",
+        sourceScope: "大理市政道路项目",
+        reason: "补充银行回单",
+        registeredExecutions: [{ executedByName: "王五" } as NonNullable<TransferRow["registeredExecutions"]>[number]]
+      })
+    ];
+
+    expect(filterCompanyTransferRows(rows, { keyword: "", status: "" }).map((r) => r.id)).toEqual([
+      "tr-1",
+      "tr-2",
+      "tr-3"
+    ]);
+    expect(filterCompanyTransferRows(rows, { keyword: "HZ-20261220-002", status: "" }).map((r) => r.id)).toEqual([
+      "tr-2"
+    ]);
+    expect(filterCompanyTransferRows(rows, { keyword: "贵州建工 大理市政", status: "" }).map((r) => r.id)).toEqual([
+      "tr-3"
+    ]);
+    expect(filterCompanyTransferRows(rows, { keyword: "李四 材料款", status: "completed" }).map((r) => r.id)).toEqual([
+      "tr-2"
+    ]);
+    expect(filterCompanyTransferRows(rows, { keyword: "昆明", status: "pending" }).map((r) => r.id)).toEqual([
+      "tr-1"
+    ]);
+    expect(filterCompanyTransferRows(rows, { keyword: "王五", status: "rejected" }).map((r) => r.id)).toEqual([
+      "tr-3"
+    ]);
+  });
+
+  it("wires JgFilterBar, JgMobileRecordCard, JgPartyPair, JgAmount, and JgStatusTag in CompanyTransferPage without raw t-tag or warning buttons", () => {
+    const source = readFileSync(new URL("./CompanyTransferPage.vue", import.meta.url), "utf8");
+    expect(source).toContain("<JgFilterBar");
+    expect(source).toContain("<JgMobileRecordCard");
+    expect(source).toContain("<JgPartyPair");
+    expect(source).toContain("<JgAmount");
+    expect(source).toContain("<JgStatusTag");
+    expect(source).toContain("filterCompanyTransferRows");
+    expect(source).not.toContain("<t-tag");
+    expect(source).not.toMatch(/<t-button[^>]*theme="warning"/u);
+  });
+});
