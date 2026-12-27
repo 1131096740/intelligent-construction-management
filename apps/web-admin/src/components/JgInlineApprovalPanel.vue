@@ -28,6 +28,7 @@ const props = withDefaults(
   defineProps<{
     title?: string;
     nodeLabel?: string;
+    approvalNodeName?: string;
     nextStepHint?: string;
     busy?: boolean;
     error?: string;
@@ -64,6 +65,7 @@ const props = withDefaults(
   {
     title: "审批办理",
     nodeLabel: "",
+    approvalNodeName: "",
     nextStepHint: "",
     busy: false,
     error: "",
@@ -83,7 +85,7 @@ const props = withDefaults(
     rejectLabel: "驳回",
     rejectDisabled: false,
     rejectDisabledReason: "",
-    rejectRequireConfirm: false,
+    rejectRequireConfirm: true,
     rejectConfirmText: "确认驳回本次审批？",
     rejectConfirmBtn: "确认驳回",
     canReturnToPrevious: false,
@@ -115,6 +117,7 @@ const internalSelfReviewReason = ref("");
 const internalConfirmationPassword = ref("");
 const validationError = ref("");
 const rejectConfirmVisible = ref(false);
+const sheetRejectConfirmVisible = ref(false);
 const selectedReturnTarget = ref<InlineApprovalReturnTarget>("applicant");
 const decisionSheetVisible = ref(false);
 const decisionSheetIntent = ref<ApprovalDecisionSheetIntent>("approve");
@@ -127,6 +130,7 @@ function reset() {
   internalConfirmationPassword.value = "";
   validationError.value = "";
   rejectConfirmVisible.value = false;
+  sheetRejectConfirmVisible.value = false;
   selectedReturnTarget.value = "applicant";
   decisionSheetVisible.value = false;
   decisionSheetIntent.value = "approve";
@@ -143,6 +147,7 @@ function reset() {
 
 function openDecisionSheet(intent: ApprovalDecisionSheetIntent = "approve") {
   validationError.value = "";
+  sheetRejectConfirmVisible.value = false;
   decisionSheetIntent.value = intent;
   decisionSheetVisible.value = true;
 }
@@ -286,11 +291,18 @@ watch(
   [() => props.busy, () => props.rejectDisabled, () => props.rejectRequireConfirm],
   ([nextBusy], [prevBusy]) => {
     rejectConfirmVisible.value = false;
+    sheetRejectConfirmVisible.value = false;
     if (prevBusy && !nextBusy && !activeErrorMessage.value) {
       decisionSheetVisible.value = false;
     }
   }
 );
+
+watch(decisionSheetVisible, (visible) => {
+  if (!visible) {
+    sheetRejectConfirmVisible.value = false;
+  }
+});
 
 const normalizedNodeLabel = computed(() => props.nodeLabel.trim());
 const normalizedNextStepHint = computed(() => props.nextStepHint.trim());
@@ -388,14 +400,36 @@ function handleRejectPopconfirmVisibleChange(nextVisible: boolean) {
 
 function handleRejectConfirm() {
   rejectConfirmVisible.value = false;
+  sheetRejectConfirmVisible.value = false;
   if (props.busy || props.rejectDisabled) return;
   const payload = buildValidatedPayload("请填写驳回原因");
   if (!payload) return;
   emit("reject", payload);
 }
 
+function handleDecisionSheetReject() {
+  if (props.busy || props.rejectDisabled) return;
+  const payload = buildValidatedPayload("请填写驳回原因");
+  if (!payload) {
+    sheetRejectConfirmVisible.value = false;
+    return;
+  }
+  if (props.rejectRequireConfirm) {
+    sheetRejectConfirmVisible.value = true;
+    return;
+  }
+  emit("reject", payload);
+}
+
+function handleDecisionSheetRejectConfirm() {
+  handleRejectConfirm();
+}
+
 const resolvedDecisionSheetTitle = computed(
   () => props.decisionSummary?.title?.trim() || props.title
+);
+const resolvedDecisionSheetNodeName = computed(
+  () => props.decisionSummary?.nodeName?.trim() || props.approvalNodeName.trim()
 );
 </script>
 
@@ -605,7 +639,10 @@ const resolvedDecisionSheetTitle = computed(
       v-model:return-target="selectedReturnTarget"
       v-model:self-review-reason="selfReviewReasonModel"
       v-model:confirmation-password="confirmationPasswordModel"
+      v-model:reject-confirm-visible="sheetRejectConfirmVisible"
       :title="resolvedDecisionSheetTitle"
+      :panel-title="title"
+      :node-name="resolvedDecisionSheetNodeName"
       :node-label="normalizedNodeLabel"
       :payer-name="decisionSummary?.payerName ?? ''"
       :payer-label="decisionSummary?.payerLabel ?? '付款方 / 付款单位'"
@@ -629,13 +666,17 @@ const resolvedDecisionSheetTitle = computed(
       :show-reject="showReject"
       :reject-disabled="rejectDisabled"
       :reject-disabled-reason="rejectDisabledReason"
+      :reject-require-confirm="rejectRequireConfirm"
+      :reject-confirm-text="effectiveRejectConfirmText"
+      :reject-confirm-btn="effectiveRejectConfirmBtn"
       :can-return-to-previous="canReturnToPrevious"
       :return-to-applicant-label="returnToApplicantLabel"
       :return-to-previous-label="returnToPreviousLabel"
       :requires-self-review="requiresSelfReview"
       @approve="handleApproveConfirm"
       @return="handleReturnClick"
-      @reject="handleRejectConfirm"
+      @reject="handleDecisionSheetReject"
+      @reject-confirm="handleDecisionSheetRejectConfirm"
     />
   </section>
 </template>

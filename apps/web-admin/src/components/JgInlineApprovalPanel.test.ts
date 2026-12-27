@@ -1081,6 +1081,119 @@ describe("JgInlineApprovalPanel", () => {
     app.unmount();
   });
 
+  it("enforces two-step confirmation when rejecting from mobile JgApprovalDecisionSheet if rejectRequireConfirm is true (default or explicit)", async () => {
+    const panelRef = ref<{
+      reset: () => void;
+      openDecisionSheet: (intent?: "approve" | "return" | "reject") => void;
+    } | null>(null);
+    const onReject = vi.fn();
+
+    const root = makeNode("root");
+    const app = renderer.createApp(
+      defineComponent({
+        render: () =>
+          h(JgInlineApprovalPanelClient, {
+            ref: panelRef,
+            title: "付款审批",
+            nodeLabel: "张总",
+            showApprove: true,
+            showReturn: true,
+            showReject: true,
+            rejectConfirmText: "驳回后本轮审批将终止，确认否决？",
+            rejectConfirmBtn: "确认否决作废",
+            decisionSummary: {
+              title: "钢材采购合同 · 5月进度款",
+              nodeName: "董事长审批",
+              payeeName: "云南钢材供应链有限公司",
+              amountCents: "25600000"
+            },
+            onReject
+          })
+      })
+    );
+    app.component("TTag", TTagStub);
+    app.component("TAlert", TAlertStub);
+    app.component("TTextarea", TTextareaStub);
+    app.component("TInput", TInputStub);
+    app.component("TButton", TButtonStub);
+    app.component("TPopconfirm", TPopconfirmStub);
+    app.component("TTooltip", TTooltipStub);
+    app.component("TRadioGroup", TRadioGroupStub);
+    app.component("TRadio", TRadioStub);
+    app.component("TDialog", TDialogStub);
+    app.mount(root);
+
+    panelRef.value?.openDecisionSheet("reject");
+    await nextTick();
+
+    const sheet = walk(root).find(
+      (node) => node.props["data-testid"] === "jg-approval-decision-sheet"
+    )!;
+    const sheetRejectBtn = walk(sheet).find(
+      (node) => node.tag === "t-button" && node.props["data-sheet-action"] === "reject"
+    )!;
+
+    // 1. Empty comment -> blocked with error and confirmation dialog does NOT open
+    (sheetRejectBtn.props.onClick as () => void)();
+    await nextTick();
+    expect(onReject).not.toHaveBeenCalled();
+    expect(
+      walk(root).find((node) => node.props["data-testid"] === "decision-sheet-reject-confirm-dialog")
+    ).toBeUndefined();
+    expect(
+      walk(sheet).find((node) => node.props["data-testid"] === "decision-sheet-error")?.props.message
+    ).toBe("请填写驳回原因");
+
+    // 2. Fill comment -> click reject -> opens secondary confirm dialog WITHOUT emitting reject yet
+    const sheetTextarea = walk(sheet).find(
+      (node) => node.tag === "t-textarea" && node.props["data-testid"] === "decision-sheet-comment"
+    )!;
+    (sheetTextarea.props.onInputValue as (val: string) => void)("金额与结算单不一致，否决作废");
+    await nextTick();
+
+    (sheetRejectBtn.props.onClick as () => void)();
+    await nextTick();
+    expect(onReject).not.toHaveBeenCalled();
+
+    const confirmDialog = walk(root).find(
+      (node) => node.props["data-testid"] === "decision-sheet-reject-confirm-dialog"
+    );
+    expect(confirmDialog).toBeDefined();
+    expect(textOf(confirmDialog!)).toContain("驳回后本轮审批将终止，确认否决？");
+
+    // 3. Clicking cancel closes confirm dialog without submitting
+    const cancelBtn = walk(confirmDialog!).find(
+      (node) => node.props["data-testid"] === "decision-sheet-reject-confirm-cancel"
+    )!;
+    (cancelBtn.props.onClick as () => void)();
+    await nextTick();
+    expect(onReject).not.toHaveBeenCalled();
+    expect(
+      walk(root).find((node) => node.props["data-testid"] === "decision-sheet-reject-confirm-dialog")
+    ).toBeUndefined();
+
+    // 4. Re-click reject -> click confirm -> submits reject exactly once with validated payload
+    (sheetRejectBtn.props.onClick as () => void)();
+    await nextTick();
+    const reopenedDialog = walk(root).find(
+      (node) => node.props["data-testid"] === "decision-sheet-reject-confirm-dialog"
+    )!;
+    const submitBtn = walk(reopenedDialog).find(
+      (node) => node.props["data-testid"] === "decision-sheet-reject-confirm-submit"
+    )!;
+    (submitBtn.props.onClick as () => void)();
+    await nextTick();
+
+    expect(onReject).toHaveBeenCalledTimes(1);
+    expect(onReject).toHaveBeenCalledWith({
+      comment: "金额与结算单不一致，否决作废",
+      selfReviewReason: "",
+      confirmationPassword: ""
+    });
+
+    app.unmount();
+  });
+
   it("enforces zero-modal architecture, --jg-* tokens, and mobile <= 767px full-width 44px touch targets", () => {
     const source = readFileSync(new URL("./JgInlineApprovalPanel.vue", import.meta.url), "utf8");
     expect(source).not.toMatch(/<t-dialog\b/i);

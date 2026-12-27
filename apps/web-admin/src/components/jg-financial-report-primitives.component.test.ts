@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import JgAccountingTable from "./JgAccountingTable.vue";
 import JgMetricStrip from "./JgMetricStrip.vue";
 import JgPeriodContextBar from "./JgPeriodContextBar.vue";
-import JgStatusBar from "./JgStatusBar.vue";
+import JgStatusBar, { parseStatusBarMetaItems } from "./JgStatusBar.vue";
 
 function createPassthroughStub(name: string, tag = "div") {
   return defineComponent({
@@ -266,6 +266,40 @@ describe("financial-report primitives (JgPeriodContextBar / JgMetricStrip / JgSt
     expect(barSource).toContain("background: var(--jg-color-border-strong);");
     expect(barSource).toContain("background: var(--jg-color-success);");
     expect(barSource).toContain("background: var(--jg-color-danger);");
+  });
+
+  it("JgStatusBar allows meta to wrap cleanly at · boundaries while keeping individual amounts unbroken at 390px", async () => {
+    const meta = "到账参考 ¥44,240,000.00 · 剩余可用 ¥23,243,051.00";
+    const parsed = parseStatusBarMetaItems(meta);
+    expect(parsed).toHaveLength(2);
+    expect(parsed[1]?.tokens).toEqual([
+      { text: "剩余可用 ", isAmount: false },
+      { text: "¥23,243,051.00", isAmount: true }
+    ]);
+
+    const html = await renderComponent(JgStatusBar, {
+      title: "资金水位",
+      meta,
+      segments: [
+        {
+          key: "free",
+          label: "剩余可用",
+          amountLabel: "¥23,243,051.00",
+          pct: 52.5,
+          pctText: "52.5%",
+          tone: "free"
+        }
+      ]
+    });
+
+    // Outer meta wrapper must NOT lock the entire string in .jg-money nowrap
+    expect(html).toContain('class="jg-status-bar__meta"');
+    expect(html).not.toContain('class="jg-status-bar__meta jg-money"');
+    expect(html).toContain('class="jg-status-bar__meta-item"');
+    expect(html).toMatch(/class="jg-status-bar__meta-amount jg-money"[^>]*>¥23,243,051\.00<\/span>/);
+
+    const barSource = primitiveSources[2].content;
+    expect(barSource).toMatch(/\.jg-status-bar__meta\s*\{[^}]*flex-wrap:\s*wrap;[^}]*white-space:\s*normal;/s);
   });
 
   it("JgAccountingTable renders borderless grouped rows, subtotal/double-rule total lines, L3 empty dash placeholders, zero-note fallback, and footer slot", async () => {

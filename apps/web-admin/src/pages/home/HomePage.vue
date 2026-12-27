@@ -3,12 +3,155 @@
     <JgPageHeader title="首页" />
 
     <HomeRoleOverview
+      :class="{ 'home-desktop-overview': !roleHomeProfile.isOpsOnly }"
       :profile="roleHomeProfile"
       :user-name="auth.user?.name ?? ''"
       :queue-pills="roleQueuePills"
       :active-queue="activeQueue"
       @select-queue="selectQueueFromOverview"
     />
+
+    <section
+      v-if="workItems && !roleHomeProfile.isOpsOnly"
+      class="home-mobile-hero"
+      aria-label="移动端首页工作台"
+      data-testid="home-mobile-hero"
+    >
+      <div class="home-mobile-greeting">
+        <span class="home-mobile-greeting__badge">{{ roleHomeProfile.badge }}</span>
+        <span
+          v-if="auth.user?.name"
+          class="home-mobile-greeting__name"
+        >你好，{{ auth.user.name }}</span>
+      </div>
+
+      <article
+        class="home-mobile-approval-card jg-surface-panel"
+        data-testid="home-mobile-approval-card"
+      >
+        <div class="home-mobile-approval-card__head">
+          <div class="home-mobile-approval-card__metric">
+            <span class="home-mobile-approval-card__label">待我审批</span>
+            <div class="home-mobile-approval-card__count-row">
+              <strong
+                class="home-mobile-approval-card__count"
+                data-testid="home-mobile-pending-count"
+              >{{ mobilePendingCount }}</strong>
+              <span
+                v-if="mobileOverdueCount > 0"
+                class="home-mobile-approval-card__overdue"
+                data-testid="home-mobile-overdue-badge"
+              >逾期 {{ mobileOverdueCount }} 项</span>
+            </div>
+          </div>
+          <t-button
+            theme="primary"
+            size="small"
+            class="home-mobile-approval-card__cta"
+            data-testid="home-mobile-continuous-btn"
+            @click="enterContinuousApprovalFromHome"
+          >
+            进入连续审批 ›
+          </t-button>
+        </div>
+
+        <ul
+          v-if="mobileHeroPreviewRows.length"
+          class="home-mobile-preview-list"
+          aria-label="待办速览前三条"
+          data-testid="home-mobile-top3-list"
+        >
+          <li
+            v-for="row in mobileHeroPreviewRows"
+            :key="row.id"
+            class="home-mobile-preview-item"
+          >
+            <JgBusinessRecordLink
+              :new-tab="false"
+              :to="row.targetPath"
+              appearance="block"
+              class="home-mobile-preview-link"
+            >
+              <span class="home-mobile-preview-row">
+                <span class="home-mobile-preview-main">
+                  <strong class="home-mobile-preview-title">{{ row.title }}</strong>
+                  <span class="home-mobile-preview-meta">
+                    {{ row.businessTypeLabel }} · {{ row.projectName || row.currentNode || "待办理" }}
+                  </span>
+                </span>
+                <span class="home-mobile-preview-side">
+                  <span
+                    v-if="row.amountText && row.amountText !== '—'"
+                    class="home-mobile-preview-amount jg-money"
+                  >{{ row.amountText }}</span>
+                  <JgNavIcon
+                    name="chevron-right"
+                    :size="14"
+                    class="home-mobile-preview-arrow"
+                  />
+                </span>
+              </span>
+            </JgBusinessRecordLink>
+          </li>
+        </ul>
+        <p
+          v-else
+          class="home-mobile-preview-empty"
+        >
+          当前暂无待你处理的事项
+        </p>
+      </article>
+
+      <div
+        class="home-mobile-stats-3"
+        role="group"
+        aria-label="其他队列速览"
+        data-testid="home-mobile-stats-3"
+      >
+        <t-button
+          v-for="stat in mobileSecondaryStats"
+          :key="stat.id"
+          variant="outline"
+          class="home-mobile-stat"
+          :class="{
+            'is-active': activeQueue === stat.id,
+            'is-danger': stat.id === 'blocked' && stat.count > 0,
+            'is-warning': stat.id === 'drafts' && stat.count > 0
+          }"
+          @click="selectQueueFromOverview(stat.id)"
+        >
+          <span class="home-mobile-stat__inner">
+            <strong class="home-mobile-stat__value">{{ stat.count }}</strong>
+            <span class="home-mobile-stat__label">{{ stat.label }}</span>
+          </span>
+        </t-button>
+      </div>
+
+      <nav
+        v-if="mobileShortcuts.length"
+        class="home-mobile-finance-grid jg-surface-panel"
+        aria-label="高频业务入口"
+        data-testid="home-mobile-finance-grid"
+      >
+        <router-link
+          v-for="entry in mobileShortcuts"
+          :key="entry.path"
+          :to="entry.path"
+          class="home-mobile-shortcut"
+        >
+          <span
+            class="home-mobile-shortcut__icon"
+            aria-hidden="true"
+          >
+            <JgNavIcon
+              :name="entry.icon"
+              :size="18"
+            />
+          </span>
+          <span class="home-mobile-shortcut__label">{{ entry.label }}</span>
+        </router-link>
+      </nav>
+    </section>
 
     <BusinessFeedback
       v-if="errorMessage && !roleHomeProfile.isOpsOnly"
@@ -249,7 +392,7 @@
                   删除
                 </t-button>
                 <JgBusinessRecordLink
-                  :new-tab="true"
+                  :new-tab="!isMobile"
                   :to="row.targetPath"
                   appearance="mobile-primary"
                   :theme="row.canHandle === false ? 'default' : 'primary'"
@@ -453,9 +596,13 @@ import { useRoute, useRouter } from "vue-router";
 import { hasNavigationEntryAccess } from "@jiangkong/shared-domain";
 import { useAuthStore } from "../../auth/auth.store";
 import { useTablePreferences } from "../../app/use-table-preferences";
+import { getActiveStoreRegistry } from "../../stores/reactive-store";
+import { useContinuousApprovalStore } from "../../stores/continuous-approval.store";
 import { useWorkItemsStore } from "../../stores/work-items.store";
 import { installWorkItemsSync } from "../../app/work-item-sync";
-import { useCompactContainer } from "../../composables/useCompactViewport";
+import { useCompactContainer, useMobileViewport } from "../../composables/useCompactViewport";
+import { isEligibleForContinuousApproval } from "../../lib/approval-queue";
+import { visibleAdminNavigationItems } from "../../routes/navigation-menu";
 import { formatUnknownApiError } from "../../api/error-message";
 import {
   fetchProjects,
@@ -478,6 +625,7 @@ import JgFilterBar, { type JgFilterChip } from "../../components/JgFilterBar.vue
 import JgLedgerCard from "../../components/JgLedgerCard.vue";
 import JgLedgerTable from "../../components/JgLedgerTable.vue";
 import JgMobileRecordCard from "../../components/JgMobileRecordCard.vue";
+import JgNavIcon, { type JgNavIconName } from "../../components/JgNavIcon.vue";
 import JgPendingHandlerCell from "../../components/JgPendingHandlerCell.vue";
 import { JgLedgerSummaryCell } from "../../components/jg-ledger-table.config";
 import type { JgLedgerCardTab } from "../../components/jg-ledger-card.config";
@@ -522,6 +670,7 @@ const auth = useAuthStore();
 const workItemsStore = useWorkItemsStore();
 const pageRef = ref<HTMLElement | null>(null);
 const isCompact = useCompactContainer(pageRef, 1080, { inclusive: false, fallbackViewportPx: 1079 });
+const isMobile = useMobileViewport();
 const initialState = readHomeWorkItemQuery(route.query as Record<string, unknown>);
 const loading = ref(false);
 const errorMessage = ref("");
@@ -644,11 +793,89 @@ function selectQueueFromOverview(queueId: typeof activeQueue.value) {
   activeQueue.value = queueId;
   document.getElementById("work-items-panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
 }
-const workItemTabs = computed<JgLedgerCardTab[]>(() =>
+const MOBILE_FINANCE_SHORTCUTS: ReadonlyArray<{ path: string; label: string; icon: JgNavIconName }> = [
+  { path: "/财务报表中心", label: "财务报表", icon: "flow" },
+  { path: "/资金账户/内部银行总表", label: "内部银行", icon: "fund" },
+  { path: "/资金流水", label: "资金流水", icon: "transfer" },
+  { path: "/付款管理", label: "付款台账", icon: "payment" }
+];
+const MOBILE_QUEUE_SHORT_LABELS: Record<"pending" | "blocked" | "started" | "drafts", string> = {
+  pending: "待处理",
+  blocked: "阻塞",
+  started: "我发起",
+  drafts: "草稿"
+};
+const mobilePendingApprovalItems = computed(
+  () => workItems.value?.approvalCenter?.pendingApproval ?? []
+);
+const mobilePendingCount = computed(() => {
+  const approvalMetaCount = workItems.value?.approvalCenterMeta?.pendingApprovalTotal;
+  if (typeof approvalMetaCount === "number") return approvalMetaCount;
+  if (mobilePendingApprovalItems.value.length) return mobilePendingApprovalItems.value.length;
+  return queues.value.find((queue) => queue.id === "pending")?.total ?? 0;
+});
+const mobileOverdueCount = computed(() => {
+  const pendingOverdue = mobilePendingApprovalItems.value.filter((item) => item.overdue).length;
+  if (pendingOverdue > 0) return pendingOverdue;
+  return allRows.value.filter((row) => row.queueId === "pending" && row.overdue).length;
+});
+const mobileSecondaryStats = computed(() =>
+  (["blocked", "started", "drafts"] as const).map((id) => ({
+    id,
+    label: MOBILE_QUEUE_SHORT_LABELS[id],
+    count: queues.value.find((queue) => queue.id === id)?.total ?? 0
+  }))
+);
+const mobileHeroPreviewRows = computed(() =>
+  allRows.value.filter((row) => row.queueId === "pending").slice(0, 3)
+);
+const mobileShortcuts = computed(() => {
+  const visiblePaths = new Set(
+    visibleAdminNavigationItems(auth.user?.roleKeys, auth.user?.globalRoleKeys).map((item) => item.path)
+  );
+  const picked: Array<{ path: string; label: string; icon: JgNavIconName }> = [];
+  for (const item of MOBILE_FINANCE_SHORTCUTS) {
+    if (visiblePaths.has(item.path)) picked.push(item);
+  }
+  for (const action of roleHomeProfile.value.quickActions) {
+    if (picked.length >= 4) break;
+    if (picked.some((item) => item.path === action.path)) continue;
+    picked.push({
+      path: action.path,
+      label: action.label.length > 5 ? action.label.slice(0, 4) : action.label,
+      icon: action.icon
+    });
+  }
+  return picked.slice(0, 4);
+});
+async function enterContinuousApprovalFromHome() {
+  const eligible = mobilePendingApprovalItems.value.filter(isEligibleForContinuousApproval);
+  const userId = auth.user?.id;
+  if (eligible.length && userId && getActiveStoreRegistry()) {
+    const started = await useContinuousApprovalStore().startBatch({
+      items: eligible,
+      userId,
+      filterSummary: "首页待我审批",
+      router
+    });
+    if (started) return;
+  }
+  await router.push("/审批中心");
+}
+const desktopWorkItemTabs = computed<JgLedgerCardTab[]>(() =>
   queues.value.map((queue) => ({
     value: queue.id,
     label: queue.tabLabel
   }))
+);
+const workItemTabs = computed<JgLedgerCardTab[]>(() =>
+  isMobile.value
+    ? queues.value.map((queue) => ({
+        value: queue.id,
+        label: MOBILE_QUEUE_SHORT_LABELS[queue.id],
+        count: queue.total
+      }))
+    : desktopWorkItemTabs.value
 );
 const activeAdvancedFilterCount = computed(() => {
   let count = 0;
@@ -830,10 +1057,18 @@ function viewGroup(groupKey: string) {
 
 function openProject(projectId: string) {
   if (!canOpenProjectOverview.value) return;
+  if (isMobile.value) {
+    void router.push({ path: "/项目经营", query: { projectId } });
+    return;
+  }
   openRouteInNewTab(router, { path: "/项目经营", query: { projectId } });
 }
 
 function go(path: string) {
+  if (isMobile.value) {
+    void router.push(path);
+    return;
+  }
   openRouteInNewTab(router, path);
 }
 
@@ -939,37 +1174,13 @@ onMounted(() => {
   gap: var(--jg-space-lg-plus);
 }
 .home-page :deep(.jg-page-header__actions:empty) { display: none; }
+.home-mobile-hero { display: none; }
 .home-filter-select {
   flex: 0 1 176px;
   min-width: 148px;
 }
-.home-advanced-field {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--jg-space-xs);
-  min-width: 164px;
-}
-.work-items-panel__meta {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--jg-space-sm);
-}
-.work-items-toolbar-meta {
-  font-size: var(--jg-font-size-meta);
-  color: var(--jg-color-text-tertiary);
-  font-variant-numeric: tabular-nums;
-}
-.work-items-heading {
-  margin: 0;
-  font-size: var(--jg-font-size-meta);
-  font-weight: var(--jg-font-weight-semibold);
-  color: var(--jg-color-text-secondary);
-}
-.work-items-count {
-  font-size: var(--jg-font-size-meta);
-  color: var(--jg-color-text-tertiary);
-  font-variant-numeric: tabular-nums;
-}
+.home-advanced-field { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--jg-space-xs); min-width: 164px; }
+.work-items-toolbar-meta { font-size: var(--jg-font-size-meta); color: var(--jg-color-text-tertiary); font-variant-numeric: tabular-nums; }
 .home-action-groups { grid-column: 1 / -1; }
 .work-items-panel__banner { margin: var(--jg-space-md) var(--jg-space-lg) 0; }
 .work-items-panel__empty { padding: var(--jg-space-xl) var(--jg-space-lg); }
@@ -977,23 +1188,10 @@ onMounted(() => {
 .home-table-title { font-weight: var(--jg-font-weight-semibold); color: var(--jg-color-text-primary); }
 .home-table-code { color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); }
 .home-table-amount { font-weight: var(--jg-font-weight-semibold); font-variant-numeric: tabular-nums; }
-.home-table-person,
-.home-table-time {
-  display: flex;
-  flex-direction: column;
-  gap: var(--jg-space-xs);
-  min-width: 0;
-}
-.home-table-time__primary {
-  color: var(--jg-color-text-primary);
-  font-variant-numeric: tabular-nums;
-}
+.home-table-person, .home-table-time { display: flex; flex-direction: column; gap: var(--jg-space-xs); min-width: 0; }
+.home-table-time__primary { color: var(--jg-color-text-primary); font-variant-numeric: tabular-nums; }
 .home-table-subtext,
-.home-item-subtext {
-  font-size: var(--jg-font-size-meta);
-  line-height: var(--jg-line-height-tight);
-  color: var(--jg-color-text-tertiary);
-}
+.home-item-subtext { font-size: var(--jg-font-size-meta); line-height: var(--jg-line-height-tight); color: var(--jg-color-text-tertiary); }
 .home-item-cards {
   display: grid;
   align-items: start;
@@ -1009,55 +1207,104 @@ onMounted(() => {
   line-height: var(--jg-line-height-compact);
   vertical-align: bottom;
 }
-.home-item-fact-stack {
-  display: flex;
-  flex-direction: column;
-  gap: var(--jg-space-xs);
-}
-.card-current-label {
-  margin: 0;
-  font-size: var(--jg-font-size-meta);
-  line-height: var(--jg-line-height-compact);
-  color: var(--jg-color-text-tertiary);
-}
-
-.draft-aging-filter {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--jg-space-sm);
-  align-items: center;
-  padding: var(--jg-space-sm) var(--jg-space-lg);
-  color: var(--jg-color-text-secondary);
-  font-size: var(--jg-font-size-meta);
-  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
-}
-.work-items-panel :deep(.t-table th), .work-items-panel :deep(.t-table td) {
-  padding: var(--jg-space-sm-plus) var(--jg-space-md);
-  font-size: var(--jg-font-size-table-secondary);
-}
-:deep(.t-button:focus-visible), :deep(.t-link:focus-visible),
-:deep(.t-input:focus-within), :deep(.t-select:focus-within) {
-  outline: var(--jg-border-width-accent) solid var(--jg-color-focus-outline);
-  outline-offset: 2px;
-}
+.home-item-fact-stack { display: flex; flex-direction: column; gap: var(--jg-space-xs); }
+.card-current-label { margin: 0; font-size: var(--jg-font-size-meta); line-height: var(--jg-line-height-compact); color: var(--jg-color-text-tertiary); }
+.draft-aging-filter { display: flex; flex-wrap: wrap; gap: var(--jg-space-sm); align-items: center; padding: var(--jg-space-sm) var(--jg-space-lg); color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); border-bottom: var(--jg-border-width-base) solid var(--jg-color-border-subtle); }
+.work-items-panel :deep(.t-table th),
+.work-items-panel :deep(.t-table td) { padding: var(--jg-space-sm-plus) var(--jg-space-md); font-size: var(--jg-font-size-table-secondary); }
+:deep(.t-button:focus-visible),
+:deep(.t-link:focus-visible),
+:deep(.t-input:focus-within),
+:deep(.t-select:focus-within) { outline: var(--jg-border-width-accent) solid var(--jg-color-focus-outline); outline-offset: 2px; }
 @container jg-content (width < 680px) {
   .home-page { gap: var(--jg-space-md); }
   .home-filter-select,
-  .home-advanced-field {
-    flex: 1 1 100%;
-    width: 100%;
-    min-width: 0;
-  }
+  .home-advanced-field { flex: 1 1 100%; width: 100%; min-width: 0; }
   .home-item-cards { padding: var(--jg-space-sm-plus); }
 }
 @media (max-width: 767px) {
   .home-page { gap: var(--jg-space-md); }
-  .home-filter-select,
-  .home-advanced-field {
-    flex: 1 1 100%;
-    width: 100%;
-    min-width: 0;
+  .home-desktop-overview { display: none; }
+  .home-mobile-hero { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--jg-space-sm-plus); min-width: 0; }
+  .home-mobile-greeting { display: flex; align-items: center; gap: var(--jg-space-sm); min-width: 0; }
+  .home-mobile-greeting__badge {
+    padding: var(--jg-space-xs) var(--jg-space-sm);
+    border-radius: var(--jg-radius-tag);
+    background: var(--jg-color-bg-brand-soft);
+    color: var(--jg-color-info);
+    font-size: var(--jg-font-size-mini);
+    font-weight: var(--jg-font-weight-medium);
+    line-height: var(--jg-line-height-none);
+    white-space: nowrap;
   }
+  .home-mobile-greeting__name {
+    color: var(--jg-color-text-secondary);
+    font-size: var(--jg-font-size-compact);
+    line-height: var(--jg-line-height-compact);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .home-mobile-approval-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--jg-space-sm); padding: var(--jg-space-md); }
+  .home-mobile-approval-card__head { display: flex; align-items: center; justify-content: space-between; gap: var(--jg-space-sm); }
+  .home-mobile-approval-card__metric { display: grid; gap: var(--jg-space-xs); min-width: 0; }
+  .home-mobile-approval-card__label { color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); line-height: var(--jg-line-height-none); }
+  .home-mobile-approval-card__count-row { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--jg-space-sm); }
+  .home-mobile-approval-card__count {
+    color: var(--jg-color-text-primary);
+    font-size: var(--jg-metric-hero-size);
+    font-weight: var(--jg-font-weight-bold);
+    line-height: var(--jg-line-height-none);
+    font-variant-numeric: tabular-nums lining-nums;
+  }
+  .home-mobile-approval-card__overdue {
+    padding: var(--jg-space-xs) var(--jg-space-sm);
+    border-radius: var(--jg-radius-pill);
+    background: var(--jg-color-bg-danger-soft);
+    color: var(--jg-color-danger);
+    font-size: var(--jg-font-size-mini);
+    font-weight: var(--jg-font-weight-medium);
+    line-height: var(--jg-line-height-none);
+  }
+  .home-mobile-approval-card__cta { flex: 0 0 auto; white-space: nowrap; }
+  .home-mobile-preview-list {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    margin: 0;
+    padding: var(--jg-space-xs) 0 0;
+    list-style: none;
+    border-top: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
+  }
+  .home-mobile-preview-item + .home-mobile-preview-item { border-top: var(--jg-border-width-base) solid var(--jg-color-border-subtle); }
+  .home-mobile-preview-link { padding: var(--jg-space-sm) 0; }
+  .home-mobile-preview-row { display: flex; align-items: center; justify-content: space-between; gap: var(--jg-space-sm); min-width: 0; }
+  .home-mobile-preview-main { display: grid; gap: var(--jg-space-xs); flex: 1 1 auto; min-width: 0; }
+  .home-mobile-preview-title { color: var(--jg-color-text-primary); font-size: var(--jg-font-size-body); font-weight: var(--jg-font-weight-medium); line-height: var(--jg-line-height-tight); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .home-mobile-preview-meta { color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); line-height: var(--jg-line-height-tight); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .home-mobile-preview-side { display: inline-flex; align-items: center; gap: var(--jg-space-xs); flex: 0 0 auto; }
+  .home-mobile-preview-amount { color: var(--jg-color-text-primary); font-size: var(--jg-font-size-compact); font-weight: var(--jg-font-weight-semibold); }
+  .home-mobile-preview-arrow { color: var(--jg-color-text-tertiary); }
+  .home-mobile-preview-empty { margin: 0; padding-top: var(--jg-space-sm); border-top: var(--jg-border-width-base) solid var(--jg-color-border-subtle); color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); }
+  .home-mobile-stats-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--jg-space-sm); }
+  .home-mobile-stat { width: 100%; height: auto; padding: var(--jg-space-sm) var(--jg-space-xs); border-color: var(--jg-color-border); background: var(--jg-color-bg-surface); border-radius: var(--jg-radius-panel); }
+  .home-mobile-stat.is-active { border-color: var(--jg-color-info); background: var(--jg-color-bg-brand-soft); }
+  .home-mobile-stat.is-danger .home-mobile-stat__value { color: var(--jg-color-danger); }
+  .home-mobile-stat.is-warning .home-mobile-stat__value { color: var(--jg-color-warning); }
+  .home-mobile-stat__inner { display: grid; justify-items: center; gap: var(--jg-space-xs); }
+  .home-mobile-stat__value { color: var(--jg-color-text-primary); font-size: var(--jg-font-size-summary-value); font-weight: var(--jg-font-weight-semibold); line-height: var(--jg-line-height-none); font-variant-numeric: tabular-nums lining-nums; }
+  .home-mobile-stat__label { color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); line-height: var(--jg-line-height-tight); }
+  .home-mobile-finance-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--jg-space-xs); padding: var(--jg-space-sm); }
+  .home-mobile-shortcut { display: grid; justify-items: center; gap: var(--jg-space-xs); padding: var(--jg-space-xs); border-radius: var(--jg-radius-control); text-decoration: none; color: var(--jg-color-text-primary); min-width: 0; }
+  .home-mobile-shortcut__icon { display: grid; place-items: center; inline-size: 36px; block-size: 36px; border-radius: var(--jg-radius-control); background: var(--jg-color-bg-brand-soft); color: var(--jg-color-info); }
+  .home-mobile-shortcut__label { font-size: var(--jg-font-size-meta); line-height: var(--jg-line-height-tight); color: var(--jg-color-text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+  .work-items-panel :deep(.jg-ledger-card__tabs) { padding: 0 var(--jg-space-xs); }
+  .work-items-panel :deep(.t-tabs__btn) { display: none; }
+  .work-items-panel :deep(.t-tabs__nav-scroll) { overflow: hidden; }
+  .work-items-panel :deep(.t-tabs__nav-wrap) { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); width: 100%; transform: none !important; }
+  .work-items-panel :deep(.t-tabs__nav-item) { justify-content: center; padding: 0 var(--jg-space-xs); margin: 0; min-width: 0; font-size: var(--jg-font-size-meta); }
+  .work-items-panel :deep(.t-tabs__nav-item-text-wrapper) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .home-filter-select,
+  .home-advanced-field { flex: 1 1 100%; width: 100%; min-width: 0; }
   .home-item-cards { padding: var(--jg-space-sm-plus); }
 }
 @container jg-content (width >= 680px) {
@@ -1066,9 +1313,7 @@ onMounted(() => {
 }
 @media (max-width: 1023px), (pointer: coarse) {
   .home-page :deep(.t-button),
-  .home-page :deep(.t-link) {
-    min-height: 44px;
-  }
+  .home-page :deep(.t-link) { min-height: 44px; }
 }
 .work-items-footer {
   display: flex;
@@ -1086,18 +1331,7 @@ onMounted(() => {
   justify-content: flex-end;
   gap: var(--jg-space-xs);
 }
-.home-draft-delete-body {
-  display: grid;
-  gap: var(--jg-space-sm);
-}
-.home-draft-delete-title {
-  margin: 0;
-  color: var(--jg-color-text-primary);
-  font-size: var(--jg-font-size-body);
-}
-.home-draft-delete-footer {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--jg-space-sm);
-}
+.home-draft-delete-body { display: grid; gap: var(--jg-space-sm); }
+.home-draft-delete-title { margin: 0; color: var(--jg-color-text-primary); font-size: var(--jg-font-size-body); }
+.home-draft-delete-footer { display: flex; justify-content: flex-end; gap: var(--jg-space-sm); }
 </style>

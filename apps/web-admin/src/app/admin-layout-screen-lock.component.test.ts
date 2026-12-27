@@ -13,6 +13,7 @@ import * as workItemsStoreModule from "../stores/work-items.store";
 import * as idleLockModule from "../lib/idle-lock";
 import * as screenLockStateModule from "../lib/screen-lock-state";
 import * as commandPaletteLib from "../lib/command-palette";
+import * as mobileShellHeaderLib from "../lib/mobile-shell-header";
 import * as feedbackToastModule from "../lib/feedback-toast";
 import * as chunkReloadGuard from "./chunk-reload-guard";
 import * as adminLayoutBreakpoints from "./admin-layout-breakpoints";
@@ -215,6 +216,7 @@ const AdminLayout = compileClientSfc("./AdminLayout.vue", {
   "../lib/idle-lock": idleLockModule,
   "../lib/screen-lock-state": screenLockStateModule,
   "../lib/command-palette": commandPaletteLib,
+  "../lib/mobile-shell-header": mobileShellHeaderLib,
   "../pages/settings/approval-flow-readonly.config": {
     roleLabels: { finance_director: "财务总监", employee: "员工" }
   },

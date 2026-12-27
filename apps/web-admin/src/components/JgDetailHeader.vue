@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch, type CSSProperties } from "vue";
+import type { RouteLocationRaw } from "vue-router";
+import { useMobileShellHeader } from "../lib/mobile-shell-header";
 import type { BusinessSummaryTone } from "./business-status-summary.config";
 import type { JgAmountTone } from "./jg-amount.config";
 import JgAmount from "./JgAmount.vue";
@@ -38,6 +40,8 @@ export interface JgDetailHeaderProps {
   partyFacts?: ReadonlyArray<JgDetailHeaderPartyFact>;
   kpiItems?: ReadonlyArray<JgDetailHeaderKpiItem>;
   collapsible?: boolean;
+  backTo?: RouteLocationRaw | null;
+  backLabel?: string;
 }
 
 const props = withDefaults(defineProps<JgDetailHeaderProps>(), {
@@ -51,8 +55,19 @@ const props = withDefaults(defineProps<JgDetailHeaderProps>(), {
   statusVariant: "light",
   partyFacts: () => [],
   kpiItems: () => [],
-  collapsible: false
+  collapsible: false,
+  backTo: null,
+  backLabel: ""
 });
+
+useMobileShellHeader(() => ({
+  title: props.title,
+  backTo: props.backTo,
+  backLabel: props.backLabel,
+  hasBack: Boolean(props.backTo || props.backLabel.trim()),
+  keepBodyTitleVisible: true,
+  priority: 30
+}));
 
 const emit = defineEmits<{
   "primary-action": [];
@@ -453,6 +468,7 @@ onBeforeUnmount(teardownCollapseObserver);
   background: var(--jg-color-bg-surface);
   border: var(--jg-border-width-base) solid var(--jg-color-border);
   border-radius: var(--jg-radius-panel);
+  box-shadow: var(--jg-shadow-card);
   overflow: hidden;
   container-name: jg-detail-header;
   container-type: inline-size;
@@ -517,6 +533,8 @@ onBeforeUnmount(teardownCollapseObserver);
   font-weight: var(--jg-font-weight-semibold);
   line-height: var(--jg-line-height-title);
   letter-spacing: var(--jg-letter-spacing-title);
+  word-break: keep-all;
+  overflow-wrap: break-word;
   text-wrap: balance;
 }
 
@@ -777,6 +795,10 @@ onBeforeUnmount(teardownCollapseObserver);
 }
 
 @media (max-width: 767px) {
+  .jg-detail-header__subtitle {
+    display: none;
+  }
+
   .jg-detail-header__layout {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--jg-space-md);
