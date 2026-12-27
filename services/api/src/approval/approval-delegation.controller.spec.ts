@@ -28,5 +28,11 @@ describe("ApprovalDelegationController authorization wiring", () => {
 
     controller.revoke("delegation-2", { id: "user-a" } as never, undefined, "临时撤回");
     expect(revoke).toHaveBeenCalledWith("delegation-2", "user-a", "临时撤回");
+
+    controller.revoke("delegation-3", { id: "user-a" } as never, { reason: "   " }, "  代理剥离body回退原因  ");
+    expect(revoke).toHaveBeenCalledWith("delegation-3", "user-a", "代理剥离body回退原因");
+
+    controller.revoke("delegation-4", { id: "user-a" } as never, { reason: "   " }, "   ");
+    expect(revoke).toHaveBeenCalledWith("delegation-4", "user-a", undefined);
   });
 });

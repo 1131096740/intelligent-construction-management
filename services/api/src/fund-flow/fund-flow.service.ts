@@ -1317,6 +1317,23 @@ export class FundFlowService {
       )
     )`;
 
+    const correctedPaymentCashOutflowSql = Prisma.sql`GREATEST(
+      lpc."correctedAmountCents"::bigint - (
+        CASE
+          WHEN olo."id" IS NOT NULL THEN
+            CASE
+              WHEN olo."status" = 'confirmed' AND olo."reversedAt" IS NULL
+                THEN COALESCE(olo."offsetAmountCents", 0)::bigint
+              ELSE 0::bigint
+            END
+          WHEN (f."sourceSnapshot"->'outboundLoanOffset'->>'offsetAmountCents') ~ '^(0|[1-9][0-9]*)$'
+            THEN (f."sourceSnapshot"->'outboundLoanOffset'->>'offsetAmountCents')::bigint
+          ELSE 0::bigint
+        END
+      ),
+      0::bigint
+    )`;
+
     return Prisma.sql`
       WITH latest_payment_correction AS (
         SELECT DISTINCT ON (c."paymentExecutionId")
@@ -1382,7 +1399,7 @@ export class FundFlowService {
               AND f."entryKind" = 'original'
               AND i."direction" = 'decrease'
               AND i."impactKind" IN ('company_project_funds_decrease', 'construction_enterprise_funds_decrease', 'public_cash_funds_decrease')
-              THEN lpc."correctedAmountCents"::bigint
+              THEN ${correctedPaymentCashOutflowSql}
             ELSE COALESCE(i."amountCents", 0)::bigint
           END AS "amountCents",
           f."sourceType" AS "sourceType",
@@ -1398,6 +1415,10 @@ export class FundFlowService {
           ON f."sourceType" = 'payment_execution'
          AND f."entryKind" = 'original'
          AND lpc."paymentExecutionId" = COALESCE(NULLIF(f."paymentExecutionId", ''), NULLIF(f."sourceBusinessId", ''))
+        LEFT JOIN "PaymentExecutionOutboundLoanOffset" olo
+          ON f."sourceType" = 'payment_execution'
+         AND f."entryKind" = 'original'
+         AND olo."paymentExecutionId" = COALESCE(NULLIF(f."paymentExecutionId", ''), NULLIF(f."sourceBusinessId", ''))
         WHERE f."projectId" IN (${Prisma.join(projectIds)})
           AND f."status" = 'confirmed'
           AND f."evidenceLevel" <> 'C'
@@ -1411,7 +1432,7 @@ export class FundFlowService {
                 AND f."entryKind" = 'original'
                 AND i."direction" = 'decrease'
                 AND i."impactKind" IN ('company_project_funds_decrease', 'construction_enterprise_funds_decrease', 'public_cash_funds_decrease')
-                THEN lpc."correctedAmountCents"::bigint
+                THEN ${correctedPaymentCashOutflowSql}
               ELSE COALESCE(i."amountCents", 0)::bigint
             END
           ) <> 0
@@ -2367,6 +2388,24 @@ export class FundFlowService {
           }>
         >;
       };
+      paymentExecutionOutboundLoanOffset?: {
+        findMany?: (args: {
+          where: { paymentExecutionId: { in: string[] } };
+          select: {
+            paymentExecutionId: true;
+            offsetAmountCents: true;
+            status: true;
+            reversedAt: true;
+          };
+        }) => Promise<
+          Array<{
+            paymentExecutionId: string;
+            offsetAmountCents: bigint;
+            status: string;
+            reversedAt: Date | null;
+          }>
+        >;
+      };
     };
 
     const [
@@ -2685,6 +2724,7 @@ export class FundFlowService {
     const [
       paymentExecutions,
       paymentCorrections,
+      paymentOutboundLoanOffsets,
       expenseExecutions,
       employeeLoanEntries,
       spotExecutions,
@@ -2717,6 +2757,17 @@ export class FundFlowService {
               originalPaidAt: true,
               correctedPaidAt: true,
               correctedAmountCents: true
+            }
+          })
+        : Promise.resolve([]),
+      paymentExecutionIds.length && typeof prismaOptional.paymentExecutionOutboundLoanOffset?.findMany === "function"
+        ? prismaOptional.paymentExecutionOutboundLoanOffset.findMany({
+            where: { paymentExecutionId: { in: paymentExecutionIds } },
+            select: {
+              paymentExecutionId: true,
+              offsetAmountCents: true,
+              status: true,
+              reversedAt: true
             }
           })
         : Promise.resolve([]),
@@ -2949,6 +3000,16 @@ export class FundFlowService {
         latestCorrectionByExecutionId.set(correction.paymentExecutionId, correction);
       }
     }
+    const outboundLoanOffsetByExecutionId = new Map<
+      string,
+      { offsetAmountCents: bigint; active: boolean }
+    >();
+    for (const offset of paymentOutboundLoanOffsets) {
+      outboundLoanOffsetByExecutionId.set(offset.paymentExecutionId, {
+        offsetAmountCents: offset.offsetAmountCents,
+        active: offset.status === "confirmed" && offset.reversedAt === null
+      });
+    }
 
     type NormalizedFlowEntry = {
       factId: string;
@@ -3008,9 +3069,21 @@ export class FundFlowService {
           (impact.impactKind === "company_project_funds_decrease" ||
             impact.impactKind === "construction_enterprise_funds_decrease" ||
             impact.impactKind === "public_cash_funds_decrease");
-        const amount = isCorrectedPaymentCashOutflow
-          ? correction!.correctedAmountCents
-          : (impact.amountCents ?? 0n);
+        let amount = impact.amountCents ?? 0n;
+        if (isCorrectedPaymentCashOutflow) {
+          let offsetCents = 0n;
+          const dbOffset = execId ? outboundLoanOffsetByExecutionId.get(execId) : undefined;
+          if (dbOffset) {
+            offsetCents = dbOffset.active ? dbOffset.offsetAmountCents : 0n;
+          } else {
+            const rawSnapshotOffset = record(record(fact.sourceSnapshot).outboundLoanOffset).offsetAmountCents;
+            if (typeof rawSnapshotOffset === "string" && /^(0|[1-9]\d*)$/u.test(rawSnapshotOffset)) {
+              offsetCents = BigInt(rawSnapshotOffset);
+            }
+          }
+          const adjusted = correction!.correctedAmountCents - offsetCents;
+          amount = adjusted > 0n ? adjusted : 0n;
+        }
         if (amount === 0n) continue;
         const direction: "in" | "out" = increase ? "in" : "out";
         const isReversal = isNegativeCashAdjustment(entryKind, impact.impactKind, impact.direction);

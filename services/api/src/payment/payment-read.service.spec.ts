@@ -3362,8 +3362,8 @@ describe("PaymentReadService", () => {
     expect(headers).toEqual([
       "付款编号",
       "项目",
-      "签约方（甲方）",
-      "相对方（乙方）",
+      "付款方（签约主体）",
+      "收款方（相对方）",
       "申请金额（元）"
     ]);
     expect(sheet.getRow(2).getCell(1).value).toBe("FK-001");

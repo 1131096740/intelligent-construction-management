@@ -3241,4 +3241,215 @@ describe("退款经营投影按实际账户收付", () => {
     ).toBe(10000n);
     expect(crossB.operating.payableCents).toBe("0");
   });
+
+  it("R1 Audit Item 5: deduplicates synthetic offline_paid_backfill employee loans already covered by persisted employee_project_loan_entry facts", async () => {
+    const project = { id: "project-opb-dedup", code: "XM-OPB", name: "补录去重测试项目" };
+    const storedLoanFactByLoanId = {
+      id: "fact-loan-by-id",
+      projectId: project.id,
+      sourceType: "employee_project_loan_entry",
+      sourceBusinessId: "loan-entry-1",
+      sourceVersion: 1,
+      sourceBusinessCode: "JK-001",
+      occurredAt: new Date("2026-08-05T04:00:00.000Z"),
+      confirmedAt: new Date("2026-08-05T04:00:00.000Z"),
+      createdAt: new Date("2026-08-05T04:00:00.000Z"),
+      affiliateBusinessPartyVersionId: "aff-v1",
+      affiliateNameSnapshot: "施工企业甲",
+      factKind: "employee_loan",
+      operatingLevel: "participating_company",
+      evidenceLevel: "A",
+      amountCents: 100_000n,
+      amountYuan: null,
+      numericProtocolVersion: 1,
+      direction: "outflow",
+      entryKind: "original",
+      sourceSnapshot: { entryType: "disbursement" },
+      subjectSnapshot: {},
+      status: "confirmed"
+    };
+    const storedLoanFactBySnapshot = {
+      ...storedLoanFactByLoanId,
+      id: "fact-loan-by-snap",
+      sourceBusinessId: "loan-entry-legacy-other",
+      sourceBusinessCode: "JK-002",
+      amountCents: 50_000n,
+      sourceSnapshot: { entryType: "disbursement", sourceOfflineBackfillId: "opb-covered-snap" }
+    };
+    const storedImpacts = [
+      {
+        id: "imp-loan-1-rec",
+        factId: storedLoanFactByLoanId.id,
+        sourceType: storedLoanFactByLoanId.sourceType,
+        sourceBusinessId: storedLoanFactByLoanId.sourceBusinessId,
+        impactKind: "receivable_increase",
+        amountCents: 100_000n,
+        amountYuan: null,
+        numericProtocolVersion: 1,
+        direction: "increase",
+        subjectRole: "creditor",
+        subjectKind: "participating_company",
+        subjectId: "co-1",
+        costCategoryCode: null,
+        fundPurpose: null,
+        description: "员工借款挂账1"
+      },
+      {
+        id: "imp-loan-1-cash",
+        factId: storedLoanFactByLoanId.id,
+        sourceType: storedLoanFactByLoanId.sourceType,
+        sourceBusinessId: storedLoanFactByLoanId.sourceBusinessId,
+        impactKind: "company_project_funds_decrease",
+        amountCents: 100_000n,
+        amountYuan: null,
+        numericProtocolVersion: 1,
+        direction: "decrease",
+        subjectRole: "actual_payer",
+        subjectKind: "participating_company",
+        subjectId: "co-1",
+        costCategoryCode: null,
+        fundPurpose: null,
+        description: "员工借款放款1"
+      },
+      {
+        id: "imp-loan-2-rec",
+        factId: storedLoanFactBySnapshot.id,
+        sourceType: storedLoanFactBySnapshot.sourceType,
+        sourceBusinessId: storedLoanFactBySnapshot.sourceBusinessId,
+        impactKind: "receivable_increase",
+        amountCents: 50_000n,
+        amountYuan: null,
+        numericProtocolVersion: 1,
+        direction: "increase",
+        subjectRole: "creditor",
+        subjectKind: "participating_company",
+        subjectId: "co-1",
+        costCategoryCode: null,
+        fundPurpose: null,
+        description: "员工借款挂账2"
+      },
+      {
+        id: "imp-loan-2-cash",
+        factId: storedLoanFactBySnapshot.id,
+        sourceType: storedLoanFactBySnapshot.sourceType,
+        sourceBusinessId: storedLoanFactBySnapshot.sourceBusinessId,
+        impactKind: "company_project_funds_decrease",
+        amountCents: 50_000n,
+        amountYuan: null,
+        numericProtocolVersion: 1,
+        direction: "decrease",
+        subjectRole: "actual_payer",
+        subjectKind: "participating_company",
+        subjectId: "co-1",
+        costCategoryCode: null,
+        fundPurpose: null,
+        description: "员工借款放款2"
+      }
+    ];
+    const readAt = new Date("2026-08-10T00:00:00.000Z");
+    const tx = {
+      ...emptyProjectionTx(readAt, [project]),
+      offlinePaidBackfillRecord: {
+        findMany: jest.fn().mockResolvedValue([
+          // Covered via loanEntryId === "loan-entry-1" -> MUST be skipped
+          {
+            id: "opb-covered-loan-id",
+            code: "XXBL-01",
+            projectId: project.id,
+            businessType: "employee_loan",
+            accountKind: "company",
+            accountNameSnapshot: "甲公司",
+            companyEntityId: "co-1",
+            openingTreatment: "post_opening_deduct",
+            paidOn: "2026-08-05",
+            paidAmountCents: 100_000n,
+            loanOffsetAmountCents: 0n,
+            loanRepaidAmountCents: 0n,
+            remainingLoanAmountCents: 100_000n,
+            costCategoryCode: null,
+            payeeName: "员工甲",
+            summary: "已落盘员工借款1",
+            loanEntryId: "loan-entry-1",
+            confirmedAt: new Date("2026-08-05T04:00:00.000Z")
+          },
+          // Covered via sourceSnapshot.sourceOfflineBackfillId === "opb-covered-snap" -> MUST be skipped
+          {
+            id: "opb-covered-snap",
+            code: "XXBL-02",
+            projectId: project.id,
+            businessType: "employee_loan",
+            accountKind: "company",
+            accountNameSnapshot: "甲公司",
+            companyEntityId: "co-1",
+            openingTreatment: "post_opening_deduct",
+            paidOn: "2026-08-05",
+            paidAmountCents: 50_000n,
+            loanOffsetAmountCents: 0n,
+            loanRepaidAmountCents: 0n,
+            remainingLoanAmountCents: 50_000n,
+            costCategoryCode: null,
+            payeeName: "员工乙",
+            summary: "已落盘员工借款2",
+            loanEntryId: null,
+            confirmedAt: new Date("2026-08-05T04:00:00.000Z")
+          },
+          // NOT covered by any OperatingFact -> MUST still be projected (+20,000)
+          {
+            id: "opb-uncovered",
+            code: "XXBL-03",
+            projectId: project.id,
+            businessType: "employee_loan",
+            accountKind: "company",
+            accountNameSnapshot: "甲公司",
+            companyEntityId: "co-1",
+            openingTreatment: "post_opening_deduct",
+            paidOn: "2026-08-06",
+            paidAmountCents: 20_000n,
+            loanOffsetAmountCents: 0n,
+            loanRepaidAmountCents: 0n,
+            remainingLoanAmountCents: 20_000n,
+            costCategoryCode: null,
+            payeeName: "员工丙",
+            summary: "未落盘员工借款3",
+            loanEntryId: "loan-entry-new",
+            confirmedAt: new Date("2026-08-06T04:00:00.000Z")
+          }
+        ])
+      },
+      companyEntity: { findMany: jest.fn().mockResolvedValue([{ id: "co-1", name: "甲公司" }]) }
+    };
+    tx.projectParticipatingCompany.findMany.mockResolvedValue([
+      {
+        projectId: project.id,
+        companyEntityId: "co-1",
+        companyEntityVersionId: "co-1-v1",
+        companyNameSnapshot: "甲公司",
+        effectiveFrom: new Date("2026-01-01T00:00:00.000Z"),
+        endedAt: null
+      }
+    ]);
+    tx.operatingFact.findMany.mockImplementation(
+      async (query: { where?: { sourceType?: unknown } }) => {
+        if (query?.where?.sourceType) return [];
+        return [storedLoanFactByLoanId, storedLoanFactBySnapshot];
+      }
+    );
+    tx.operatingImpactEntry.findMany.mockResolvedValue(storedImpacts);
+    const visibility = overviewVisibility([project.id]);
+    visibility.effectiveRoleKeysByProjectInTransaction.mockResolvedValue(
+      new Map([[project.id, ["finance_director"]]])
+    );
+    const service = new OperatingProjectionService(
+      { $transaction: jest.fn(async (fn: (client: unknown) => Promise<unknown>) => fn(tx)) } as never,
+      visibility as never,
+      zeroRiskReader() as never,
+      { record: jest.fn() } as never,
+      { confirmPassword: jest.fn() } as never
+    );
+    const view = await service.getProjectView("finance-1", { projectId: project.id });
+
+    // Total receivable & cash outflow must be 100,000 + 50,000 + 20,000 = 170,000 (NOT 320,000 double-counted!)
+    expect(view.operating.receivableCents).toBe("170000");
+    expect(view.actualFunds.confirmedProjectOutflowsCents).toBe("170000");
+  });
 });

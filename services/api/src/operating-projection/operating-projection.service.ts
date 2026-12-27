@@ -1617,8 +1617,26 @@ export class OperatingProjectionService {
         maxSourceReferenceTotals: MAX_SOURCE_REFERENCE_TOTALS,
         collectPaymentExecutionOutflows: collectRefunds
       });
+      const coveredOfflineBackfillKeys = new Set<string>();
+      const coveredEmployeeLoanEntryKeys = new Set<string>();
       await readOperatingFactsInBatches(tx, projectIds, cutoffAt, readAt, {
         startFacts: (facts) => {
+          for (const fact of facts) {
+            if (fact.evidenceLevel === "C") continue;
+            if (fact.sourceType === "offline_paid_backfill" && fact.sourceBusinessId) {
+              coveredOfflineBackfillKeys.add(`${fact.projectId}\u0000${fact.sourceBusinessId}`);
+            } else if (fact.sourceType === "employee_project_loan_entry") {
+              if (fact.sourceBusinessId) {
+                coveredEmployeeLoanEntryKeys.add(`${fact.projectId}\u0000${fact.sourceBusinessId}`);
+              }
+              const rawLinkedBackfillId = jsonRecord(fact.sourceSnapshot).sourceOfflineBackfillId;
+              if (typeof rawLinkedBackfillId === "string" && rawLinkedBackfillId.trim()) {
+                coveredOfflineBackfillKeys.add(
+                  `${fact.projectId}\u0000${rawLinkedBackfillId.trim()}`
+                );
+              }
+            }
+          }
           const mapped = facts.map((fact) => versionedProjectionFactFromStored(
             input.allowExactCentsForClose ? projectCloseExactCentsRow(fact) : fact,
             projectById,
@@ -1878,6 +1896,13 @@ export class OperatingProjectionService {
       }
       const activeOfflineBackfills = await loadActiveOfflinePaidBackfills(tx, projectIds, cutoffAt, readAt);
       for (const backfill of activeOfflineBackfills) {
+        if (
+          coveredOfflineBackfillKeys.has(`${backfill.projectId}\u0000${backfill.id}`) ||
+          (backfill.loanEntryId &&
+            coveredEmployeeLoanEntryKeys.has(`${backfill.projectId}\u0000${backfill.loanEntryId}`))
+        ) {
+          continue;
+        }
         const project = projectById.get(backfill.projectId);
         if (!project) continue;
         for (const fact of offlinePaidBackfillProjectionFacts(backfill, project, participatingCompanies)) {

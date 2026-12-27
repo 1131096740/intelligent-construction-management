@@ -1696,6 +1696,32 @@ describe("LoanLedgerService", () => {
             createdByUserId: "u-other",
             reversedAt: null,
             createdAt: new Date("2026-11-04T02:00:00Z")
+          },
+          {
+            id: "loan-returned-backfill-1",
+            code: "OL-2026-1005",
+            entryMode: "backfill",
+            status: "returned",
+            counterpartyKey: "person:孙八",
+            borrowerKind: "person",
+            borrowerNameSnapshot: "孙八",
+            borrowerBusinessPartyId: null,
+            borrowerUserId: null,
+            projectId: "proj-1",
+            projectNameSnapshot: "一号楼工程",
+            amountYuan: D("4000.0000"),
+            disbursedYuan: D("0.0000"),
+            disbursedOn: null,
+            expectedRepayOn: "2026-12-31",
+            fundingChannel: null,
+            companyEntityId: null,
+            companyEntity: null,
+            accountId: null,
+            accountNameSnapshot: null,
+            reason: "财务主管退回补录",
+            createdByUserId: "u-other",
+            reversedAt: null,
+            createdAt: new Date("2026-11-05T02:00:00Z")
           }
         ],
         outboundLoanDisbursements: [],
@@ -1711,8 +1737,9 @@ describe("LoanLedgerService", () => {
       const ids = result.items.map((item) => item.id);
       expect(ids).toContain("loan-active-1");
       expect(ids).toContain("loan-own-draft");
+      expect(ids).toContain("loan-returned-backfill-1");
       expect(ids).not.toContain("loan-other-draft");
-      // Summary total strictly excludes draft (5000) and rejected (3000), counting only 10000
+      // Summary total strictly excludes draft (5000), rejected (3000), and returned (4000), counting only 10000
       expect(result.totals.totalLoanAmountYuan).toBe("10000.0000");
     });
   });

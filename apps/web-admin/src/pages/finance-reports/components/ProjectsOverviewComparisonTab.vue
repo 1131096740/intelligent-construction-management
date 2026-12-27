@@ -204,6 +204,35 @@ const summaryCards = computed<ReportKpiCard[]>(() => {
   const allCostIncomplete = s.projectCount > 0 && costIncomplete >= s.projectCount;
   const allProfitIncomplete = s.projectCount > 0 && profitIncomplete >= s.projectCount;
   const allPayableIncomplete = s.projectCount > 0 && payableIncomplete >= s.projectCount;
+  const hasConfirmedPnlProjects =
+    s.confirmedPnlProjectCount !== undefined
+      ? s.confirmedPnlProjectCount > 0
+      : s.projectCount > 0 && !allCostIncomplete && !allProfitIncomplete;
+  const pendingPnlCount =
+    s.confirmedPnlProjectCount !== undefined
+      ? Math.max(0, s.projectCount - s.confirmedPnlProjectCount)
+      : Math.max(costIncomplete, profitIncomplete);
+  const partialConfirmedCostSubtotal =
+    !allCostIncomplete &&
+    s.totalConfirmedCostYuan === null &&
+    hasConfirmedPnlProjects &&
+    s.confirmedProjectsCostYuan !== undefined
+      ? s.confirmedProjectsCostYuan
+      : null;
+  const partialConfirmedProfitSubtotal =
+    !allProfitIncomplete &&
+    s.totalOperatingProfitYuan === null &&
+    hasConfirmedPnlProjects &&
+    s.confirmedProjectsOperatingProfitYuan !== undefined
+      ? s.confirmedProjectsOperatingProfitYuan
+      : null;
+  const effectiveConfirmedCostRaw = s.totalConfirmedCostYuan ?? partialConfirmedCostSubtotal;
+  const effectiveOperatingProfitRaw =
+    s.totalOperatingProfitYuan ?? partialConfirmedProfitSubtotal;
+  const confirmedCostPendingDisplay = allCostIncomplete || effectiveConfirmedCostRaw === null;
+  const operatingProfitPendingDisplay = allProfitIncomplete || effectiveOperatingProfitRaw === null;
+  const costPendingCountForMeta = costIncomplete > 0 ? costIncomplete : pendingPnlCount;
+  const profitPendingCountForMeta = profitIncomplete > 0 ? profitIncomplete : pendingPnlCount;
 
   const rawCards: Array<{
     label: string;
@@ -244,21 +273,39 @@ const summaryCards = computed<ReportKpiCard[]>(() => {
     },
     {
       label: "已确认成本合计",
-      value: allCostIncomplete ? "待核定" : formatReportYuan(s.totalConfirmedCostYuan),
-      meta: costIncomplete > 0 ? `含 ${costIncomplete} 个待核定项目（未计入汇总）` : undefined,
-      metaTone: costIncomplete > 0 ? "warning" : undefined,
-      tone: allCostIncomplete ? "fr-amount--muted" : "fr-amount--neutral",
+      value: confirmedCostPendingDisplay ? "待核定" : formatReportYuan(effectiveConfirmedCostRaw),
+      meta:
+        partialConfirmedCostSubtotal !== null
+          ? `已核定项目小计（另有 ${costPendingCountForMeta} 个项目待核定）`
+          : costPendingCountForMeta > 0
+            ? `含 ${costPendingCountForMeta} 个待核定项目（未计入汇总）`
+            : undefined,
+      metaTone:
+        partialConfirmedCostSubtotal !== null || costPendingCountForMeta > 0
+          ? "warning"
+          : undefined,
+      tone: confirmedCostPendingDisplay ? "fr-amount--muted" : "fr-amount--neutral",
       hint: "钻取结算台账",
       to: { path: "/结算台账", query: projectQuery }
     },
     {
       label: "经营毛利合计",
-      value: allProfitIncomplete
+      value: operatingProfitPendingDisplay
         ? "待核定"
-        : formatReportYuan(s.totalOperatingProfitYuan, { signed: true }),
-      meta: profitIncomplete > 0 ? `含 ${profitIncomplete} 个待核定项目（未计入汇总）` : undefined,
-      metaTone: profitIncomplete > 0 ? "warning" : undefined,
-      tone: allProfitIncomplete ? "fr-amount--muted" : reportAmountToneClass(s.totalOperatingProfitYuan),
+        : formatReportYuan(effectiveOperatingProfitRaw, { signed: true }),
+      meta:
+        partialConfirmedProfitSubtotal !== null
+          ? `已核定项目小计（另有 ${profitPendingCountForMeta} 个项目待核定）`
+          : profitPendingCountForMeta > 0
+            ? `含 ${profitPendingCountForMeta} 个待核定项目（未计入汇总）`
+            : undefined,
+      metaTone:
+        partialConfirmedProfitSubtotal !== null || profitPendingCountForMeta > 0
+          ? "warning"
+          : undefined,
+      tone: operatingProfitPendingDisplay
+        ? "fr-amount--muted"
+        : reportAmountToneClass(effectiveOperatingProfitRaw),
       hint: "查看公司分账",
       to: { path: "/财务报表中心", query: { tab: "companies" } }
     },

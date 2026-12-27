@@ -431,4 +431,114 @@ describe("ProjectConstructionPaymentCorrectionService regressions (Wave 4B Item 
       replacementFactId: "ded-corr-1"
     });
   });
+
+  it("R1 Audit Item 10: blocks confirmCorrection with 409 when affiliate_remittance_to_company or owner_payment_to_company original already has a confirmed reversal", async () => {
+    for (const sourceType of [
+      "affiliate_remittance_to_company",
+      "owner_payment_to_company"
+    ] as const) {
+      const pair = {
+        originalFactId: `orig-${sourceType}`,
+        reversalFactId: `rev-pending-${sourceType}`,
+        replacementFactId: `corr-pending-${sourceType}`
+      };
+      const contractingMode =
+        sourceType === "owner_payment_to_company" ? "self_operated" : "affiliate";
+      const tx = {
+        ...baseRoleMocks(["finance_director"]),
+        $queryRaw: jest.fn(async (query: { sql?: string; strings?: readonly string[] }) => {
+          const text = query.sql ?? (query.strings ? query.strings.join("?") : "");
+          if (text.includes('FROM "Project"')) {
+            return [{ id: PROJECT_ID, contractingMode }];
+          }
+          if (text.includes('FROM "User"')) {
+            return [{ id: ACTOR_ID, isActive: true, name: "财务主管甲" }];
+          }
+          if (text.includes('FROM "HandwrittenSignatureVersion"')) {
+            return [{ id: "sig-v1", fileId: "sig-file-1", contentSha256: "a".repeat(64) }];
+          }
+          if (text.includes('FROM "FileObject"')) {
+            return [{ id: "sig-file-1", storageStatus: "active", contentSha256: "a".repeat(64) }];
+          }
+          return [{ id: pair.originalFactId }];
+        }),
+        projectUpstreamFundFact: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: pair.reversalFactId,
+            recordedByUserId: "other-proposer-1"
+          }),
+          findFirst: jest.fn(
+            async (args: {
+              where?: { entryKind?: string; status?: string; id?: unknown };
+            }) => {
+              if (
+                args.where?.entryKind === "reversal" &&
+                args.where?.status === "pending_confirm"
+              ) {
+                return { id: pair.reversalFactId };
+              }
+              if (
+                args.where?.entryKind === "correction" &&
+                args.where?.status === "pending_confirm"
+              ) {
+                return { id: pair.replacementFactId };
+              }
+              if (
+                args.where?.entryKind === "reversal" &&
+                args.where?.status === "confirmed"
+              ) {
+                return { id: `prior-rev-${sourceType}` };
+              }
+              return null;
+            }
+          ),
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: pair.reversalFactId,
+              projectId: PROJECT_ID,
+              factType: sourceType,
+              entryKind: "reversal",
+              adjustsFactId: pair.originalFactId,
+              status: "pending_confirm",
+              idempotencyKey: `idem-${sourceType}:reversal`,
+              recordedByUserId: "other-proposer-1"
+            },
+            {
+              id: pair.replacementFactId,
+              projectId: PROJECT_ID,
+              factType: sourceType,
+              entryKind: "correction",
+              adjustsFactId: pair.originalFactId,
+              status: "pending_confirm",
+              idempotencyKey: `idem-${sourceType}:correction`,
+              recordedByUserId: "other-proposer-1"
+            }
+          ])
+        }
+      };
+      const prisma = {
+        $transaction: jest.fn(async (fn: (client: unknown) => Promise<unknown>) => fn(tx))
+      };
+      const auth = {
+        confirmPassword: jest.fn().mockResolvedValue(undefined)
+      };
+      const service = new ProjectConstructionPaymentCorrectionService(
+        prisma as never,
+        undefined,
+        auth as never
+      );
+      await expect(
+        service.confirmCorrection(PROJECT_ID, sourceType, pair.originalFactId, ACTOR_ID, {
+          confirmationActionId: `confirm-${sourceType}`,
+          confirmationPassword: "secret"
+        })
+      ).rejects.toThrow(ConflictException);
+      await expect(
+        service.confirmCorrection(PROJECT_ID, sourceType, pair.originalFactId, ACTOR_ID, {
+          confirmationActionId: `confirm-${sourceType}-2`,
+          confirmationPassword: "secret"
+        })
+      ).rejects.toThrow("原记录已冲正，不能重复确认更正");
+    }
+  });
 });

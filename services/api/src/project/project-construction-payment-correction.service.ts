@@ -774,6 +774,19 @@ export class ProjectConstructionPaymentCorrectionService {
           SELECT "id" FROM "ProjectUpstreamFundFact"
           WHERE "id" = ${pair.originalFactId} AND "projectId" = ${projectId} FOR UPDATE
         `);
+        const priorConfirmedReversal = await tx.projectUpstreamFundFact.findFirst({
+          where: {
+            projectId,
+            entryKind: "reversal",
+            adjustsFactId: pair.originalFactId,
+            status: "confirmed",
+            id: { not: pair.reversalFactId }
+          },
+          select: { id: true }
+        });
+        if (priorConfirmedReversal) {
+          throw new ConflictException(`该笔${receiptTransferLabel}原记录已冲正，不能重复确认更正`);
+        }
         const [effectiveBase, reversalFact, replacementFact] = await Promise.all([
           tx.projectUpstreamFundFact.findFirst({
             where: { id: pair.originalFactId, projectId }

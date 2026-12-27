@@ -2540,4 +2540,181 @@ describe("Wave 3B: 资金流水明细账 4 项 P0 口径与导出修复", () => 
       expect(revRow.getCell(colByHeader.get("经办人")!).value).toBe("财务李四");
     }
   });
+
+  it("R1 Audit Item 7: subtracts confirmed outboundLoanOffset when payment correction updates cash outflow in both SQL and in-memory paths", async () => {
+    const facts: MockFact[] = [
+      // Partial offset: original total 100,000 (cash 60,000 + offset 40,000), corrected total 90,000 => net cash outflow = 50,000
+      {
+        id: "f-pay-partial",
+        projectId: "p1",
+        sourceType: "payment_execution",
+        sourceBusinessId: "pe-partial",
+        paymentExecutionId: "pe-partial",
+        sourceBusinessCode: "FK-OFF-1",
+        factKind: "downstream_payment",
+        entryKind: "original",
+        sourceSnapshot: { outboundLoanOffset: { offsetAmountCents: "40000" } },
+        occurredAt: new Date("2026-12-10T02:00:00.000Z"),
+        recordedByUserId: "u-1",
+        affiliateNameSnapshot: "施工企业A",
+        subjectSnapshot: {
+          actualPayer: { id: "co1", name: "甲公司" },
+          payee: { id: "sup-1", name: "抵扣供应商甲" }
+        },
+        impacts: [
+          {
+            id: "i-pay-partial",
+            impactKind: "company_project_funds_decrease",
+            amountCents: 60_000n,
+            direction: "decrease",
+            subjectKind: "participating_company",
+            subjectId: "co1",
+            description: "部分抵扣付款现金支出"
+          }
+        ]
+      },
+      // Reversed offset: DB offset is reversed, so corrected total 75,000 is full cash outflow 75,000 (must NOT leak snapshot)
+      {
+        id: "f-pay-reversed-offset",
+        projectId: "p1",
+        sourceType: "payment_execution",
+        sourceBusinessId: "pe-rev-off",
+        paymentExecutionId: "pe-rev-off",
+        sourceBusinessCode: "FK-OFF-2",
+        factKind: "downstream_payment",
+        entryKind: "original",
+        sourceSnapshot: { outboundLoanOffset: { offsetAmountCents: "20000" } },
+        occurredAt: new Date("2026-12-11T02:00:00.000Z"),
+        recordedByUserId: "u-1",
+        affiliateNameSnapshot: "施工企业A",
+        subjectSnapshot: {
+          actualPayer: { id: "co1", name: "甲公司" },
+          payee: { id: "sup-2", name: "冲销抵扣供应商乙" }
+        },
+        impacts: [
+          {
+            id: "i-pay-reversed-offset",
+            impactKind: "company_project_funds_decrease",
+            amountCents: 80_000n,
+            direction: "decrease",
+            subjectKind: "participating_company",
+            subjectId: "co1",
+            description: "已冲销抵扣付款"
+          }
+        ]
+      },
+      // Corrected total <= offset (corrected 30,000 vs offset 40,000) => clamped to 0 and omitted from cash flow
+      {
+        id: "f-pay-zeroed",
+        projectId: "p1",
+        sourceType: "payment_execution",
+        sourceBusinessId: "pe-zeroed",
+        paymentExecutionId: "pe-zeroed",
+        sourceBusinessCode: "FK-OFF-3",
+        factKind: "downstream_payment",
+        entryKind: "original",
+        sourceSnapshot: { outboundLoanOffset: { offsetAmountCents: "40000" } },
+        occurredAt: new Date("2026-12-12T02:00:00.000Z"),
+        recordedByUserId: "u-1",
+        affiliateNameSnapshot: "施工企业A",
+        subjectSnapshot: {
+          actualPayer: { id: "co1", name: "甲公司" },
+          payee: { id: "sup-3", name: "全额抵扣供应商丙" }
+        },
+        impacts: [
+          {
+            id: "i-pay-zeroed",
+            impactKind: "company_project_funds_decrease",
+            amountCents: 10_000n,
+            direction: "decrease",
+            subjectKind: "participating_company",
+            subjectId: "co1",
+            description: "更正后现金归零"
+          }
+        ]
+      }
+    ];
+
+    const jsPrisma = {
+      $transaction: jest.fn(async (work: (tx: unknown) => Promise<unknown>) => work({})),
+      operatingFact: { findMany: jest.fn().mockResolvedValue(facts) },
+      project: { findMany: jest.fn().mockResolvedValue([{ id: "p1", code: "XM-01", name: "一号项目" }]) },
+      paymentExecution: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "pe-partial", paymentRequestId: "pr-1", companyEntityIdSnapshot: "co1", companyEntityNameSnapshot: "甲公司" },
+          { id: "pe-rev-off", paymentRequestId: "pr-2", companyEntityIdSnapshot: "co1", companyEntityNameSnapshot: "甲公司" },
+          { id: "pe-zeroed", paymentRequestId: "pr-3", companyEntityIdSnapshot: "co1", companyEntityNameSnapshot: "甲公司" }
+        ])
+      },
+      paymentExecutionCorrection: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            paymentExecutionId: "pe-partial",
+            originalPaidAt: new Date("2026-12-10T02:00:00.000Z"),
+            correctedPaidAt: new Date("2026-12-10T02:00:00.000Z"),
+            correctedAmountCents: 90_000n
+          },
+          {
+            paymentExecutionId: "pe-rev-off",
+            originalPaidAt: new Date("2026-12-11T02:00:00.000Z"),
+            correctedPaidAt: new Date("2026-12-11T02:00:00.000Z"),
+            correctedAmountCents: 75_000n
+          },
+          {
+            paymentExecutionId: "pe-zeroed",
+            originalPaidAt: new Date("2026-12-12T02:00:00.000Z"),
+            correctedPaidAt: new Date("2026-12-12T02:00:00.000Z"),
+            correctedAmountCents: 30_000n
+          }
+        ])
+      },
+      paymentExecutionOutboundLoanOffset: {
+        findMany: jest.fn().mockResolvedValue([
+          { paymentExecutionId: "pe-partial", offsetAmountCents: 40_000n, status: "confirmed", reversedAt: null },
+          { paymentExecutionId: "pe-rev-off", offsetAmountCents: 20_000n, status: "reversed", reversedAt: new Date("2026-12-11T03:00:00.000Z") },
+          { paymentExecutionId: "pe-zeroed", offsetAmountCents: 40_000n, status: "confirmed", reversedAt: null }
+        ])
+      },
+      user: { findMany: jest.fn().mockResolvedValue([{ id: "u-1", name: "出纳甲" }]) }
+    };
+
+    const visibility = {
+      visibleProjectIdsInTransaction: jest.fn().mockResolvedValue(["p1"]),
+      effectiveRoleKeysByProjectInTransaction: jest.fn().mockResolvedValue(
+        new Map([["p1", ["finance_director"]]])
+      )
+    };
+    const audit = { record: jest.fn().mockResolvedValue(undefined) };
+    const jsService = new FundFlowService(jsPrisma as never, visibility as never, audit as never);
+    const jsRes = await jsService.list(null, "u-1", {});
+    expect(jsRes.rows.map((item) => ({ code: item.sourceBusinessCode, amountCents: item.amountCents }))).toEqual([
+      { code: "FK-OFF-2", amountCents: "75000" },
+      { code: "FK-OFF-1", amountCents: "50000" }
+    ]);
+    expect(jsRes.summary.outflowCents).toBe("125000");
+
+    // Verify SQL pushdown query joins PaymentExecutionOutboundLoanOffset and applies GREATEST(corrected - offset, 0)
+    const capturedSql: string[] = [];
+    const sqlTx = {
+      $queryRaw: jest.fn(async (query: { sql?: string; strings?: readonly string[] }) => {
+        const text = query.sql ?? (query.strings ? query.strings.join("?") : "");
+        capturedSql.push(text);
+        if (text.includes("totalCount")) {
+          return [{ totalCount: 0, totalInCents: "0", totalOutCents: "0", netCents: "0" }];
+        }
+        return [];
+      }),
+      project: { findMany: jest.fn().mockResolvedValue([{ id: "p1", code: "XM-01", name: "一号项目" }]) }
+    };
+    const sqlPrisma = {
+      $transaction: jest.fn(async (work: (tx: unknown) => Promise<unknown>) => work(sqlTx)),
+      $queryRaw: sqlTx.$queryRaw,
+      operatingFact: { aggregate: jest.fn() },
+      project: sqlTx.project
+    };
+    const sqlService = new FundFlowService(sqlPrisma as never, visibility as never, audit as never);
+    await sqlService.list(null, "u-1", {});
+    expect(capturedSql.some((s) => s.includes('LEFT JOIN "PaymentExecutionOutboundLoanOffset" olo'))).toBe(true);
+    expect(capturedSql.some((s) => s.includes('GREATEST(') && s.includes('olo."offsetAmountCents"'))).toBe(true);
+  });
 });

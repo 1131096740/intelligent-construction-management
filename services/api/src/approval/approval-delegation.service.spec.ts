@@ -642,4 +642,40 @@ describe("ApprovalDelegationService", () => {
       })
     ]);
   });
+
+  it("R1 Audit Item 12: rejects revoke reason longer than 500 chars and accepts trimmed 500-char reason", async () => {
+    const audit = { record: jest.fn().mockResolvedValue(undefined) };
+    const prisma = {
+      approvalDelegation: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "del-len-1",
+          fromUserId: "u-a",
+          toUserId: "u-b",
+          enabled: true,
+          resourceType: null,
+          resourceId: null,
+          actionKey: null
+        }),
+        update: jest.fn().mockResolvedValue({ id: "del-len-1", enabled: false })
+      }
+    };
+    const service = new ApprovalDelegationService(prisma as never, audit as never);
+
+    await expect(
+      service.revoke("del-len-1", "u-a", "字".repeat(501))
+    ).rejects.toThrow("撤销原因最多填写 500 个字");
+    expect(prisma.approvalDelegation.findUnique).not.toHaveBeenCalled();
+
+    const exact500 = `  ${"字".repeat(500)}  `;
+    await expect(service.revoke("del-len-1", "u-a", exact500)).resolves.toMatchObject({
+      id: "del-len-1",
+      enabled: false
+    });
+    expect(audit.record).toHaveBeenCalledWith(
+      prisma,
+      expect.objectContaining({
+        metadata: expect.objectContaining({ reason: "字".repeat(500) })
+      })
+    );
+  });
 });
