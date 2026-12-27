@@ -130,6 +130,7 @@ const COUNTERPARTY_STATEMENT_ROLE_KEYS = new Set<RoleKey>([
   "chairman",
   "general_manager",
   "deputy_general_manager",
+  "contract_director",
   "finance_director",
   "finance_accountant",
   "finance_staff",

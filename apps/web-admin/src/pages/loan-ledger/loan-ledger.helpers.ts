@@ -1,4 +1,4 @@
-import type { RoleKey } from "@jiangkong/shared-domain";
+import { FUND_ACCOUNT_READ_ROLE_KEYS, type RoleKey } from "@jiangkong/shared-domain";
 import type {
   LoanLedgerCompanyTransferItem,
   LoanLedgerSummaryResponse,
@@ -55,12 +55,9 @@ const BILATERAL_OFFSET_WRITE_ROLES: ReadonlySet<RoleKey> = new Set<RoleKey>([
   "finance_staff"
 ]);
 
-const FUND_ACCOUNT_READ_ROLES: ReadonlySet<RoleKey> = new Set<RoleKey>([
-  "finance_staff",
-  "finance_accountant",
-  "finance_director",
-  "comprehensive_director"
-]);
+const FUND_ACCOUNT_READ_ROLES: ReadonlySet<RoleKey> = new Set<RoleKey>(
+  FUND_ACCOUNT_READ_ROLE_KEYS
+);
 
 export function normalizeLoanLedgerTab(raw: unknown): LoanLedgerTabKey {
   if (typeof raw === "string") {

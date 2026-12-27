@@ -6,6 +6,7 @@ import {
   RequireGlobalPositions,
   RequireScopedPositions
 } from "../decorators/require-positions.decorator";
+import { REQUIRED_PROJECT_ACTION_KEY } from "../decorators/require-project-role.decorator";
 import { ServiceScopedAuth } from "../decorators/service-scoped-auth.decorator";
 import { SpotProcurementAccessService } from "../../spot-procurement/spot-procurement-access.service";
 import { PermissionGuard } from "./permission.guard";
@@ -3416,6 +3417,87 @@ describe("PermissionGuard", () => {
           })
         )
       ).rejects.toThrow("当前账号缺少执行该操作所需的岗位权限");
+    });
+
+    it("resolves non-loan public_cash dutySmsStatus/retryDutySms to expense_claim.public_cash_payment.execute for comprehensive_director", async () => {
+      class ExpenseClaimController {
+        dutySmsStatus() {}
+        retryDutySms() {}
+      }
+      const reflector = {
+        getAllAndOverride: jest.fn((key: string) =>
+          key === REQUIRED_PROJECT_ACTION_KEY ? "expense_claim.payment.execute" : undefined
+        )
+      };
+      const prisma = {
+        ...scopedUserPrisma({ globalRoles: ["comprehensive_director"] }),
+        expenseClaim: {
+          findUnique: jest.fn().mockResolvedValue({
+            claimType: "reimbursement",
+            loanFundingChannel: null,
+            paymentSubject: "public_cash"
+          })
+        },
+        project: { findUnique: jest.fn().mockResolvedValue({ id: "proj-1" }) }
+      };
+      const guard = new PermissionGuard(reflector as never, prisma as never);
+      const makeCtx = (handler: () => void) =>
+        ({
+          getHandler: () => handler,
+          getClass: () => ExpenseClaimController,
+          switchToHttp: () => ({
+            getRequest: () => ({
+              user: { id: "comp-dir-1" },
+              params: { claimId: "claim-pub-cash-1" },
+              query: {},
+              body: {}
+            })
+          })
+        }) as unknown as ExecutionContext;
+
+      await expect(guard.canActivate(makeCtx(ExpenseClaimController.prototype.dutySmsStatus))).resolves.toBe(true);
+      await expect(guard.canActivate(makeCtx(ExpenseClaimController.prototype.retryDutySms))).resolves.toBe(true);
+    });
+
+    it("allows global finance_director on project.operating_profile.manage while rejecting finance_accountant", async () => {
+      class ProjectController {
+        updateOperatingProfile() {}
+      }
+      const reflector = {
+        getAllAndOverride: jest.fn((key: string) =>
+          key === REQUIRED_PROJECT_ACTION_KEY ? "project.operating_profile.manage" : undefined
+        )
+      };
+      const makeCtx = (userId: string) =>
+        ({
+          getHandler: () => ProjectController.prototype.updateOperatingProfile,
+          getClass: () => ProjectController,
+          switchToHttp: () => ({
+            getRequest: () => ({
+              user: { id: userId },
+              params: { projectId: "project-a" },
+              query: {},
+              body: {}
+            })
+          })
+        }) as unknown as ExecutionContext;
+
+      const globalDirectorGuard = new PermissionGuard(
+        reflector as never,
+        scopedUserPrisma({ globalRoles: ["finance_director"] }) as never
+      );
+      await expect(globalDirectorGuard.canActivate(makeCtx("global-fd"))).resolves.toBe(true);
+
+      const accountantGuard = new PermissionGuard(
+        reflector as never,
+        scopedUserPrisma({
+          globalRoles: ["finance_accountant"],
+          projectRoles: { "project-a": ["finance_accountant"] }
+        }) as never
+      );
+      await expect(accountantGuard.canActivate(makeCtx("acc-1"))).rejects.toThrow(
+        "当前账号缺少执行该项目操作所需的岗位权限"
+      );
     });
   });
 });

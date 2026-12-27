@@ -554,7 +554,7 @@ describe("internal-bank-ledger helpers & page", () => {
       "utf8"
     );
     const mobileCardBlock = source.slice(
-      source.indexOf('v-for="row in ledger.projects"'),
+      source.indexOf('v-for="row in displayedProjects"'),
       source.indexOf('amount-label="综合净头寸（含期初）"')
     );
     expect(mobileCardBlock).toContain("resolveInternalBankComprehensiveBadge(row).label");

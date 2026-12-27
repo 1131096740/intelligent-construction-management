@@ -155,8 +155,9 @@ export const FUND_EXECUTION_READ_ROLE_KEYS = [
   "chairman"
 ] as const satisfies readonly RoleKey[];
 
-/** 资金移动历史归档只读查阅岗位（保持原会计/财务主管入口并开放董事长只读）。 */
+/** 资金移动历史归档只读查阅岗位（含出纳、会计、财务主管与董事长只读）。 */
 export const FUND_MOVEMENT_READ_ROLE_KEYS = [
+  "finance_staff",
   "finance_accountant",
   "finance_director",
   "chairman"
@@ -266,7 +267,7 @@ const GLOBAL_SEARCH_SIDEBAR_ROLE_KEYS = ROLE_KEYS;
  */
 export type NavigationAccessRule =
   | { kind: "authenticated" }
-  | { kind: "actions"; actions: readonly BusinessAction[] }
+  | { kind: "actions"; actions: readonly BusinessAction[]; globalOnly?: boolean }
   | { kind: "positions"; roles: readonly RoleKey[]; globalOnly?: boolean };
 
 export const NAVIGATION_ENTRY_ACCESS = {
@@ -302,11 +303,11 @@ export const NAVIGATION_ENTRY_ACCESS = {
       "history_expense.correct"
     ]
   },
-  clearing_workbench: { kind: "actions", actions: ["clearing.read"] },
+  clearing_workbench: { kind: "actions", actions: ["clearing.read"], globalOnly: true },
   necessary_expense_reserve: { kind: "actions", actions: ["necessary_expense_reserve.read"] },
   project_fund_dispute: { kind: "actions", actions: ["project_fund_dispute.read"] },
-  global_invoice_allocation: { kind: "actions", actions: ["clearing.read"] },
-  employee_management: { kind: "positions", roles: ORGANIZATION_DIRECTORY_READ_ROLE_KEYS },
+  global_invoice_allocation: { kind: "actions", actions: ["clearing.read"], globalOnly: true },
+  employee_management: { kind: "positions", roles: ORGANIZATION_DIRECTORY_READ_ROLE_KEYS, globalOnly: true },
   organization_governance: {
     kind: "positions",
     roles: ORGANIZATION_DIRECTORY_READ_ROLE_KEYS,
@@ -380,8 +381,8 @@ export const NAVIGATION_ENTRY_ACCESS = {
     ]
   },
 
-  fund_account: { kind: "positions", roles: FUND_ACCOUNT_READ_ROLE_KEYS },
-  loan_ledger: { kind: "positions", roles: LOAN_LEDGER_READ_ROLE_KEYS },
+  fund_account: { kind: "positions", roles: FUND_ACCOUNT_READ_ROLE_KEYS, globalOnly: true },
+  loan_ledger: { kind: "positions", roles: LOAN_LEDGER_READ_ROLE_KEYS, globalOnly: true },
   contract_legacy_debt_offset: {
     kind: "positions",
     roles: [
@@ -395,7 +396,8 @@ export const NAVIGATION_ENTRY_ACCESS = {
       "chairman",
       "general_manager",
       "deputy_general_manager"
-    ]
+    ],
+    globalOnly: true
   },
   correction_center: {
     kind: "positions",
@@ -404,14 +406,15 @@ export const NAVIGATION_ENTRY_ACCESS = {
   fund_handling_workbench: { kind: "positions", roles: FUND_HANDLING_WORKBENCH_READ_ROLE_KEYS },
   fund_execution_cases: {
     kind: "positions",
-    roles: [...new Set<RoleKey>([...FUND_EXECUTION_READ_ROLE_KEYS, ...FINAL_APPROVAL_ROLES, "deputy_general_manager"])]
+    roles: [...new Set<RoleKey>([...FUND_EXECUTION_READ_ROLE_KEYS, ...FINAL_APPROVAL_ROLES, "deputy_general_manager"])],
+    globalOnly: true
   },
   company_transfer_ledger: {
     kind: "actions",
     actions: ["fund_flow.read", "contract.create"]
   },
   fund_flow: { kind: "actions", actions: ["fund_flow.read"] },
-  fund_movement_workbench: { kind: "positions", roles: FUND_MOVEMENT_READ_ROLE_KEYS },
+  fund_movement_workbench: { kind: "positions", roles: FUND_MOVEMENT_READ_ROLE_KEYS, globalOnly: true },
 
   ledger_contract: { kind: "positions", roles: CONTRACT_LEDGER_SIDEBAR_ROLE_KEYS },
   ledger_settlement: { kind: "positions", roles: SENSITIVE_LEDGER_READ_ROLE_KEYS },
@@ -424,7 +427,7 @@ export const NAVIGATION_ENTRY_ACCESS = {
   ledger_expense_claim: { kind: "authenticated" },
 
   archives: { kind: "positions", roles: ARCHIVE_READ_ROLE_KEYS },
-  audit_logs: { kind: "positions", roles: AUDIT_READ_ROLE_KEYS },
+  audit_logs: { kind: "positions", roles: AUDIT_READ_ROLE_KEYS, globalOnly: true },
 
   company_entity: { kind: "positions", roles: COMPANY_ENTITY_READER_ROLES, globalOnly: true },
   business_parties: { kind: "positions", roles: BUSINESS_PARTY_SIDEBAR_ROLE_KEYS },
@@ -457,11 +460,10 @@ export function hasNavigationEntryAccess(
 ): boolean {
   const rule: NavigationAccessRule = NAVIGATION_ENTRY_ACCESS[entry];
   if (rule.kind === "authenticated") return true;
-  if (rule.kind === "positions" && rule.globalOnly) {
-    const roles = navigationEntryRoleKeys(entry) ?? [];
+  const roles = navigationEntryRoleKeys(entry) ?? [];
+  if (rule.globalOnly) {
     return roles.some((role) => globalRoleKeys.includes(role));
   }
-  const roles = navigationEntryRoleKeys(entry) ?? [];
   return roles.some((role) => roleKeys?.includes(role));
 }
 

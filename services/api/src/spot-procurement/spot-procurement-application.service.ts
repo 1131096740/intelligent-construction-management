@@ -918,7 +918,7 @@ export class SpotProcurementApplicationService {
           data: { status: "approved_in_progress", currentVersionId: version.id, approvedAmountCents: null }
         });
         if (version.requestProtocolVersion === 2) {
-          await this.notifications?.queuePurchaseInTransaction(tx, { ...approval, status: "approved" } as never, procurement.projectId, procurement.code);
+          await this.notifications?.queuePurchaseInTransaction(tx, { ...approval, status: "approved" } as never, procurement.projectId, procurement.code, procurement.id);
           await this.recordReviewAudit(tx, actorUserId, version.id, procurement.id, input.decision, approvedRoleKey);
           return this.applicationReadModel({ ...procurement, status: "approved_in_progress" }, { ...version, status: "approved" });
         }

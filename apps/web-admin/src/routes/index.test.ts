@@ -1183,7 +1183,7 @@ describe("web admin routes", () => {
     }
 
     expect(
-      visibleAdminNavigationGroups(["contract_staff"])
+      visibleAdminNavigationGroups(["contract_staff"], ["contract_staff"])
         .find((group) => group.label === "资金与财务")
         ?.items.map((item) => item.label)
     ).toEqual([
@@ -1196,7 +1196,7 @@ describe("web admin routes", () => {
       "老项目旧欠抵扣台账"
     ]);
     expect(
-      visibleAdminNavigationGroups(["finance_staff"])
+      visibleAdminNavigationGroups(["finance_staff"], ["finance_staff"])
         .find((group) => group.label === "资金与财务")
         ?.items.map((item) => item.label)
     ).toEqual([
@@ -1214,10 +1214,11 @@ describe("web admin routes", () => {
       "银行流水认领",
       "统一财务更正",
       "老项目旧欠抵扣台账",
-      "历史费用核实入账"
+      "历史费用核实入账",
+      "历史资金移动（只读）"
     ]);
     expect(
-      visibleAdminNavigationGroups(["finance_accountant"])
+      visibleAdminNavigationGroups(["finance_accountant"], ["finance_accountant"])
         .find((group) => group.label === "资金与财务")
         ?.items.map((item) => item.label)
     ).toEqual([
@@ -1338,10 +1339,10 @@ describe("web admin routes", () => {
     }
   });
 
-  it("shows the fixed funds account entry to company finance (including readonly accountant), comprehensive directors, and chairman", () => {
+  it("shows the fixed funds account entry only to global company finance (including readonly accountant), comprehensive directors, and chairman", () => {
     for (const role of ["finance_staff", "finance_accountant", "finance_director", "comprehensive_director", "chairman"] as const) {
       expect(visibleAdminNavigationGroups([role], [role]).flatMap(group => group.items).some(item => item.path === "/资金账户")).toBe(true);
-      expect(visibleAdminNavigationGroups([role], []).flatMap(group => group.items).some(item => item.path === "/资金账户")).toBe(true);
+      expect(visibleAdminNavigationGroups([role], []).flatMap(group => group.items).some(item => item.path === "/资金账户")).toBe(false);
     }
     for (const role of ["employee", "contract_staff", "super_admin"] as const) {
       expect(visibleAdminNavigationGroups([role], [role]).flatMap(group => group.items).some(item => item.path === "/资金账户")).toBe(false);
@@ -1581,14 +1582,93 @@ describe("web admin routes", () => {
   });
 
   it("keeps the mobile drawer and sidebar on one derived matrix, so dual positions union without duplicates", () => {
-    const dual = visibleAdminNavigationItems(["finance_staff", "contract_staff"]).map((item) => item.path);
-    expect(new Set(dual).size).toBe(new Set(dual).size);
-    const finance = new Set(visibleAdminNavigationItems(["finance_staff"]).map((item) => item.path));
-    const contract = new Set(visibleAdminNavigationItems(["contract_staff"]).map((item) => item.path));
+    const dual = visibleAdminNavigationItems(["finance_staff", "contract_staff"], ["finance_staff", "contract_staff"]).map((item) => item.path);
+    expect(new Set(dual).size).toBe(dual.length);
+    const finance = new Set(visibleAdminNavigationItems(["finance_staff"], ["finance_staff"]).map((item) => item.path));
+    const contract = new Set(visibleAdminNavigationItems(["contract_staff"], ["contract_staff"]).map((item) => item.path));
     for (const path of new Set([...finance, ...contract])) expect(dual).toContain(path);
     expect(dual).toContain("/资金账户");
     expect(dual).toContain("/合同工作台");
+    expect(dual).toContain("/资金移动工作台");
     expect(dual).not.toContain("/审计日志");
+  });
+
+  it("allows read-only ledger roles into signed contract/settlement detail routes and finance_director into batch reimbursement payment", () => {
+    const signedContractRoute = childRoute("合同工作台/已签补录");
+    const signedSettlementRoute = childRoute("结算工作台/已签登记");
+    const batchPaymentRoute = childRoute("费用与报销/合并登记实付");
+    const fundMovementRoute = childRoute("资金移动工作台");
+
+    for (const role of [
+      "chairman",
+      "general_manager",
+      "deputy_general_manager",
+      "finance_director",
+      "finance_accountant",
+      "finance_staff",
+      "project_manager",
+      "contract_director",
+      "contract_staff"
+    ] as const) {
+      expect(
+        resolveRouteAccess(
+          { meta: signedContractRoute?.meta ?? {}, fullPath: "/合同工作台/已签补录?type=owner&projectId=p1" },
+          { isAuthenticated: true, roleKeys: [role], globalRoleKeys: [role] }
+        ),
+        `${role} 应能只读进入已签合同补录详情`
+      ).toBe(true);
+      expect(
+        resolveRouteAccess(
+          { meta: signedSettlementRoute?.meta ?? {}, fullPath: "/结算工作台/已签登记?projectId=p1" },
+          { isAuthenticated: true, roleKeys: [role], globalRoleKeys: [role] }
+        ),
+        `${role} 应能只读进入已签结算登记详情`
+      ).toBe(true);
+    }
+
+    for (const denied of ["employee", "super_admin"] as const) {
+      expect(
+        resolveRouteAccess(
+          { meta: signedContractRoute?.meta ?? {}, fullPath: "/合同工作台/已签补录" },
+          { isAuthenticated: true, roleKeys: [denied], globalRoleKeys: [denied] }
+        )
+      ).toEqual({ path: "/首页" });
+      expect(
+        resolveRouteAccess(
+          { meta: signedSettlementRoute?.meta ?? {}, fullPath: "/结算工作台/已签登记" },
+          { isAuthenticated: true, roleKeys: [denied], globalRoleKeys: [denied] }
+        )
+      ).toEqual({ path: "/首页" });
+    }
+
+    for (const role of ["finance_staff", "finance_director", "comprehensive_director"] as const) {
+      expect(
+        resolveRouteAccess(
+          { meta: batchPaymentRoute?.meta ?? {}, fullPath: "/费用与报销/合并登记实付" },
+          { isAuthenticated: true, roleKeys: [role], globalRoleKeys: [role] }
+        ),
+        `${role} 应能进入合并登记报销实付`
+      ).toBe(true);
+    }
+    expect(
+      resolveRouteAccess(
+        { meta: batchPaymentRoute?.meta ?? {}, fullPath: "/费用与报销/合并登记实付" },
+        { isAuthenticated: true, roleKeys: ["finance_accountant"], globalRoleKeys: ["finance_accountant"] }
+      )
+    ).toEqual({ path: "/首页" });
+
+    expect(
+      resolveRouteAccess(
+        { meta: fundMovementRoute?.meta ?? {}, fullPath: "/资金移动工作台?recordId=mv-1" },
+        { isAuthenticated: true, roleKeys: ["finance_staff"], globalRoleKeys: ["finance_staff"] }
+      )
+    ).toBe(true);
+    expect(
+      resolveRouteAccess(
+        { meta: fundMovementRoute?.meta ?? {}, fullPath: "/资金移动工作台?recordId=mv-1" },
+        { isAuthenticated: true, roleKeys: ["finance_staff"], globalRoleKeys: [] }
+      )
+    ).toEqual({ path: "/首页" });
   });
 
   it("shows historical contract takeover to the approved contract, finance and comprehensive readers", () => {

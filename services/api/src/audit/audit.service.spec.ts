@@ -1034,4 +1034,69 @@ describe("AuditService", () => {
       }
     });
   });
+
+  it("applies server-side sorting across all matched rows for listRecent and listFileDownloads", async () => {
+    const dbFindMany = jest.fn().mockResolvedValue([]);
+    const dbService = new AuditService({
+      auditLog: { findMany: dbFindMany },
+      user: { findMany: jest.fn().mockResolvedValue([]) }
+    } as never);
+
+    await dbService.listRecent(undefined, { page: 2, pageSize: 20, sortBy: "occurredAt", sortOrder: "asc" });
+    expect(dbFindMany).toHaveBeenLastCalledWith({
+      take: 20,
+      skip: 20,
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }]
+    });
+
+    await dbService.listRecent(undefined, { page: 1, pageSize: 20, sortBy: "action", sortOrder: "asc" });
+    expect(dbFindMany).toHaveBeenLastCalledWith({
+      take: 20,
+      orderBy: [{ action: "asc" }, { createdAt: "desc" }, { id: "desc" }]
+    });
+
+    await dbService.listRecent(undefined, { page: 1, pageSize: 20, sortBy: "businessType", sortOrder: "desc" });
+    expect(dbFindMany).toHaveBeenLastCalledWith({
+      take: 20,
+      orderBy: [{ businessType: "desc" }, { createdAt: "desc" }, { id: "desc" }]
+    });
+
+    // Actor sorting across full dataset before pagination slice
+    const actorLogs = [
+      { id: "a1", actorUserId: "u-z", action: "auth.login", businessType: null, businessId: null, ipAddress: null, metadata: null, createdAt: new Date("2026-07-03T08:00:00.000Z") },
+      { id: "a2", actorUserId: "u-a", action: "auth.login", businessType: null, businessId: null, ipAddress: null, metadata: null, createdAt: new Date("2026-07-02T08:00:00.000Z") },
+      { id: "a3", actorUserId: "u-b", action: "auth.login", businessType: null, businessId: null, ipAddress: null, metadata: null, createdAt: new Date("2026-07-01T08:00:00.000Z") }
+    ];
+    const actorService = new AuditService({
+      auditLog: { findMany: jest.fn().mockResolvedValue(actorLogs) },
+      user: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "u-z", name: "赵六" },
+          { id: "u-a", name: "安一" },
+          { id: "u-b", name: "陈二" }
+        ])
+      }
+    } as never);
+    const actorPage1 = await actorService.listRecent(undefined, { page: 1, pageSize: 2, sortBy: "actor", sortOrder: "asc" });
+    expect(actorPage1.rows.map((row) => row.actor)).toEqual(["安一", "陈二"]);
+    expect(actorPage1.total).toBe(3);
+    const actorPage2 = await actorService.listRecent(undefined, { page: 2, pageSize: 2, sortBy: "actor", sortOrder: "asc" });
+    expect(actorPage2.rows.map((row) => row.actor)).toEqual(["赵六"]);
+
+    // File download fileName sorting across full dataset before pagination slice
+    const downloadLogs = [
+      { id: "d1", actorUserId: "u-1", action: "file.download", businessType: "file_object", businessId: "f-1", ipAddress: null, metadata: { originalName: "Z-竣工图.pdf" }, createdAt: new Date("2026-07-03T08:00:00.000Z") },
+      { id: "d2", actorUserId: "u-1", action: "file.download", businessType: "file_object", businessId: "f-2", ipAddress: null, metadata: { originalName: "A-合同正文.pdf" }, createdAt: new Date("2026-07-02T08:00:00.000Z") },
+      { id: "d3", actorUserId: "u-1", action: "file.download", businessType: "file_object", businessId: "f-3", ipAddress: null, metadata: { originalName: "M-结算书.pdf" }, createdAt: new Date("2026-07-01T08:00:00.000Z") }
+    ];
+    const downloadService = new AuditService({
+      auditLog: { findMany: jest.fn().mockResolvedValue(downloadLogs) },
+      user: { findMany: jest.fn().mockResolvedValue([{ id: "u-1", name: "张三" }]) },
+      fileObject: { findMany: jest.fn().mockResolvedValue([]) }
+    } as never);
+    const dlPage1 = await downloadService.listFileDownloads(undefined, { page: 1, pageSize: 2, sortBy: "fileName", sortOrder: "asc" });
+    expect(dlPage1.rows.map((row) => row.fileName)).toEqual(["A-合同正文.pdf", "M-结算书.pdf"]);
+    const dlPage2 = await downloadService.listFileDownloads(undefined, { page: 2, pageSize: 2, sortBy: "fileName", sortOrder: "asc" });
+    expect(dlPage2.rows.map((row) => row.fileName)).toEqual(["Z-竣工图.pdf"]);
+  });
 });

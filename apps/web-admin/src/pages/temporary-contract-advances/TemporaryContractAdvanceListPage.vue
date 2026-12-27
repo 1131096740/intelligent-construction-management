@@ -55,8 +55,12 @@ const isCompact = useCompactViewport();
 const loading = ref(false);
 const loadError = ref("");
 const activeView = ref<TemporaryContractAdvanceWorkbenchView>("all");
-const projectFilter = ref("");
-const keyword = ref("");
+const projectFilter = ref(
+  readSingleRouteQuery(route.query, "projectId") || readSingleRouteQuery(route.query, "project")
+);
+const keyword = ref(
+  readSingleRouteQuery(route.query, "q") || readSingleRouteQuery(route.query, "keyword")
+);
 const listData = ref<TemporaryContractAdvanceListResponseWithHandlers>({
   summary: {
     totalCount: 0,
@@ -671,6 +675,21 @@ const formDraft = useServerFormDraft({
   }),
   applyDraft: applyAdvanceDraft
 });
+
+watch(
+  () => [route.query.projectId, route.query.project, route.query.q, route.query.keyword] as const,
+  () => {
+    const nextProjectId =
+      readSingleRouteQuery(route.query, "projectId") || readSingleRouteQuery(route.query, "project");
+    const nextKeyword =
+      readSingleRouteQuery(route.query, "q") || readSingleRouteQuery(route.query, "keyword");
+    if (nextProjectId !== projectFilter.value || nextKeyword !== keyword.value) {
+      projectFilter.value = nextProjectId;
+      keyword.value = nextKeyword;
+      void loadList();
+    }
+  }
+);
 
 watch(
   () => readSingleRouteQuery(route.query, "draftId"),

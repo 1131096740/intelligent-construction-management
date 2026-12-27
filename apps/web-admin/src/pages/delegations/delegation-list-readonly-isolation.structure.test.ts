@@ -13,7 +13,7 @@ describe("approval delegation keeps writes bound to an authorized duty", () => {
       /fetchApprovalDelegationDutyCapability\(input\.resourceId\)[\s\S]*?capability\.canDelegate[\s\S]*?authorizedResource !== selectedResource[\s\S]*?authorizedAction !== selectedAction[\s\S]*?authorizedType !== selectedType[\s\S]*?return createApprovalDelegation\(input\)/u
     );
     expect(page).toMatch(
-      /fetchApprovalDelegationRevokeCapability\(id\)[\s\S]*?capability\.canRevoke[\s\S]*?return revokeApprovalDelegation\(id\)/u
+      /fetchApprovalDelegationRevokeCapability\(id\)[\s\S]*?capability\.canRevoke[\s\S]*?return revokeApprovalDelegation\(id,\s*reason\)/u
     );
   });
 });

@@ -63,6 +63,7 @@ export const APPROVAL_CENTER_PAGE_SIZE_OPTIONS = [20, 30, 50, 100];
 
 export interface ApprovalCenterFilters {
   keyword: string;
+  projectId?: string;
   projectName: string;
   businessType: string;
   applicantName: string;
@@ -73,6 +74,7 @@ export interface ApprovalCenterFilters {
 
 export const emptyApprovalCenterFilters: ApprovalCenterFilters = {
   keyword: "",
+  projectId: "",
   projectName: "",
   businessType: "",
   applicantName: "",
@@ -100,6 +102,7 @@ export function readApprovalCenterQuery(query: Record<string, unknown>): {
       : "pendingApproval",
     filters: {
       keyword: queryValue(query.keyword),
+      projectId: queryValue(query.projectId),
       projectName: queryValue(query.project),
       businessType: queryValue(query.businessType),
       applicantName: queryValue(query.applicant),
@@ -580,6 +583,7 @@ export interface ApprovalCenterRow extends Record<string, unknown> {
   summary: string;
   summaryTags: string[];
   title: string;
+  projectId?: string;
   projectName: string;
   scopeDisplayText: string;
   payerName: string;
@@ -700,6 +704,7 @@ export function workItemToApprovalCenterRow(item: WorkItemReadModel): ApprovalCe
     summary,
     summaryTags,
     title: cleanText(item.title) || summary,
+    projectId: cleanText(item.projectId) || undefined,
     projectName: cleanText(item.projectName) || "—",
     scopeDisplayText,
     payerName: cleanText(item.payerName) || cleanText(item.signingParty) || "—",
@@ -846,6 +851,7 @@ export function approvalProgressToApprovalCenterRow(item: ApprovalProgress): App
     summary,
     summaryTags,
     title: cleanText(item.title) || summary,
+    projectId: cleanText(item.projectId) || undefined,
     projectName: cleanText(item.projectName) || "—",
     scopeDisplayText,
     payerName: cleanText(item.payerName) || "—",
@@ -1105,6 +1111,7 @@ export function filterAndSortApprovalCenterRows(
       if (row.actionGroup !== filters.actionGroup) return false;
     }
     if (filters.overdueOnly && !row.overdue) return false;
+    if (filters.projectId && row.projectId !== filters.projectId) return false;
     if (filters.projectName && row.projectName !== filters.projectName) return false;
     if (
       filters.businessType &&
@@ -1253,6 +1260,7 @@ export function filterApprovalItems(
         if (resolveApprovalActionGroup(item) !== filters.actionGroup) return false;
       }
       if (filters.overdueOnly && item.overdue !== true) return false;
+      if (filters.projectId && item.projectId !== filters.projectId) return false;
       if (filters.projectName && item.projectName !== filters.projectName) return false;
       if (filters.businessType) {
         const label = approvalBusinessTypeLabel(item.businessType, item.businessTypeLabel, item.title, item.type);

@@ -254,7 +254,7 @@
           "path": "/approval-delegations/:param",
           "normalizedPath": "/approval-delegations/:param",
           "normalizedKey": "DELETE /approval-delegations/:param",
-          "bodyKind": "none",
+          "bodyKind": "json",
           "localCallChains": [
             [
               "revokeApprovalDelegation",
@@ -265,7 +265,8 @@
       ],
       "testConsumers": [
         "apps/web-admin/src/api/core-flow-read.api.test.ts",
-        "apps/web-admin/src/pages/delegations/delegation-list.component.test.ts"
+        "apps/web-admin/src/pages/delegations/delegation-list.component.test.ts",
+        "apps/web-admin/src/pages/wave4c-perms-deeplinks-audit.test.ts"
       ],
       "productionConsumers": [
         "apps/web-admin/src/pages/delegations/DelegationListPage.vue"
@@ -516,7 +517,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 105,
+          "sourceLine": 106,
           "method": "GET",
           "path": "/approval-progress/:param",
           "normalizedPath": "/approval-progress/:param",
@@ -544,7 +545,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 100,
+          "sourceLine": 101,
           "method": "GET",
           "path": "/approval-progress?:param",
           "normalizedPath": "/approval-progress",
@@ -575,7 +576,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 109,
+          "sourceLine": 110,
           "method": "POST",
           "path": "/approval-progress/:param/remind",
           "normalizedPath": "/approval-progress/:param/remind",
@@ -604,7 +605,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 126,
+          "sourceLine": 127,
           "method": "POST",
           "path": "/approval-progress/:param/withdraw",
           "normalizedPath": "/approval-progress/:param/withdraw",
@@ -13277,7 +13278,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 336,
+          "sourceLine": 337,
           "method": "POST",
           "path": "/fund-executions/cases/:param/confirm",
           "normalizedPath": "/fund-executions/cases/:param/confirm",
@@ -13309,7 +13310,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 336,
+          "sourceLine": 337,
           "method": "POST",
           "path": "/fund-executions/cases",
           "normalizedPath": "/fund-executions/cases",
@@ -13340,7 +13341,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 336,
+          "sourceLine": 337,
           "method": "POST",
           "path": "/fund-executions/reversals",
           "normalizedPath": "/fund-executions/reversals",
@@ -13371,7 +13372,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 336,
+          "sourceLine": 337,
           "method": "POST",
           "path": "/fund-executions/cases/:param/draft-deletion",
           "normalizedPath": "/fund-executions/cases/:param/draft-deletion",
@@ -13400,7 +13401,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 322,
+          "sourceLine": 323,
           "method": "GET",
           "path": "/fund-executions/capabilities",
           "normalizedPath": "/fund-executions/capabilities",
@@ -13430,7 +13431,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 322,
+          "sourceLine": 323,
           "method": "GET",
           "path": "/fund-executions/cases/:param",
           "normalizedPath": "/fund-executions/cases/:param",
@@ -13460,7 +13461,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 322,
+          "sourceLine": 323,
           "method": "GET",
           "path": "/fund-executions/cases/:param",
           "normalizedPath": "/fund-executions/cases/:param",
@@ -13488,7 +13489,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 322,
+          "sourceLine": 323,
           "method": "GET",
           "path": "/fund-executions/cases/:param/classification-options",
           "normalizedPath": "/fund-executions/cases/:param/classification-options",
@@ -13518,7 +13519,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 322,
+          "sourceLine": 323,
           "method": "GET",
           "path": "/fund-executions/cases",
           "normalizedPath": "/fund-executions/cases",
@@ -13548,7 +13549,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 322,
+          "sourceLine": 323,
           "method": "GET",
           "path": "/fund-executions/observation-options?:param",
           "normalizedPath": "/fund-executions/observation-options",
@@ -13578,7 +13579,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 322,
+          "sourceLine": 323,
           "method": "GET",
           "path": "/fund-executions/reversal-options",
           "normalizedPath": "/fund-executions/reversal-options",
@@ -13608,7 +13609,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 336,
+          "sourceLine": 337,
           "method": "POST",
           "path": "/fund-executions/cases/:param/return",
           "normalizedPath": "/fund-executions/cases/:param/return",
@@ -13640,7 +13641,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 336,
+          "sourceLine": 337,
           "method": "POST",
           "path": "/fund-executions/cases/:param/approval-actions",
           "normalizedPath": "/fund-executions/cases/:param/approval-actions",
@@ -13671,7 +13672,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 336,
+          "sourceLine": 337,
           "method": "POST",
           "path": "/fund-executions/cases/:param/submit",
           "normalizedPath": "/fund-executions/cases/:param/submit",
@@ -13703,7 +13704,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 336,
+          "sourceLine": 337,
           "method": "PATCH",
           "path": "/fund-executions/cases/:param",
           "normalizedPath": "/fund-executions/cases/:param",
@@ -13733,7 +13734,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 336,
+          "sourceLine": 337,
           "method": "PATCH",
           "path": "/fund-executions/cases/:param/reversal",
           "normalizedPath": "/fund-executions/cases/:param/reversal",
@@ -13763,7 +13764,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 336,
+          "sourceLine": 337,
           "method": "POST",
           "path": "/fund-executions/cases/:param/withdraw",
           "normalizedPath": "/fund-executions/cases/:param/withdraw",
@@ -25047,6 +25048,7 @@
         "apps/web-admin/src/pages/archives/ArchiveListPage.vue",
         "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue",
         "apps/web-admin/src/pages/contracts/ContractListPage.vue",
+        "apps/web-admin/src/pages/contracts/SignedContractRecordPage.vue",
         "apps/web-admin/src/pages/contracts/components/FullContractLedgerPanel.vue",
         "apps/web-admin/src/pages/expense-claims/ExpenseClaimWorkbenchPage.vue",
         "apps/web-admin/src/pages/fund-flow/FundFlowPage.vue",
@@ -32415,7 +32417,8 @@
         }
       ],
       "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+        "apps/web-admin/src/api/core-flow-read.api.test.ts",
+        "apps/web-admin/src/pages/wave4c-perms-deeplinks-audit.test.ts"
       ],
       "productionConsumers": [
         "apps/web-admin/src/pages/audit/AuditLogPage.vue"
@@ -32475,7 +32478,8 @@
         }
       ],
       "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+        "apps/web-admin/src/api/core-flow-read.api.test.ts",
+        "apps/web-admin/src/pages/wave4c-perms-deeplinks-audit.test.ts"
       ],
       "productionConsumers": [
         "apps/web-admin/src/pages/audit/AuditLogPage.vue"

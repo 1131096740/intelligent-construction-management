@@ -32,7 +32,9 @@ describe("loan-ledger.helpers", () => {
     }
 
     expect(resolveLoanLedgerActionPermissions(["finance_accountant"]).canOpenFundAccounts).toBe(true);
-    expect(resolveLoanLedgerActionPermissions(["chairman"]).canOpenFundAccounts).toBe(false);
+    expect(resolveLoanLedgerActionPermissions(["chairman"]).canOpenFundAccounts).toBe(true);
+    expect(resolveLoanLedgerActionPermissions(["general_manager"]).canOpenFundAccounts).toBe(true);
+    expect(resolveLoanLedgerActionPermissions(["deputy_general_manager"]).canOpenFundAccounts).toBe(true);
 
     const comprehensive = resolveLoanLedgerActionPermissions(["comprehensive_director"]);
     expect(comprehensive.isReadOnly).toBe(false);

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import { useRoute, useRouter } from "vue-router";
 import { getActiveStoreRegistry } from "../../stores/reactive-store";
 import { FUND_ACCOUNT_READ_ROLE_KEYS } from "@jiangkong/shared-domain";
 import { type PrimaryTableCol } from "tdesign-vue-next";
@@ -7,6 +8,7 @@ import { useAuthStore } from "../../auth/auth.store";
 import { useCompactViewport } from "../../composables/useCompactViewport";
 import { toastError, toastSuccess } from "../../lib/feedback-toast";
 import { formatUnknownApiError } from "../../api/error-message";
+import { clearRouteQueryKeys, readSingleRouteQuery } from "../../lib/new-tab-navigation";
 import {
   exportInternalBankLedgerExcel,
   fetchInternalBankLedger,
@@ -38,6 +40,8 @@ import {
 } from "./internal-bank-ledger.helpers";
 
 const isCompact = useCompactViewport();
+const route = useRoute() as ReturnType<typeof useRoute> | undefined;
+const router = useRouter() as ReturnType<typeof useRouter> | undefined;
 const auth = getActiveStoreRegistry() ? useAuthStore() : null;
 const canAccessFundAccounts = computed(() => {
   const user = auth?.user;
@@ -91,11 +95,13 @@ function mobileFlowFacts(row: InternalBankProjectFlowItem): JgMobileRecordFact[]
   ];
 }
 
+const initialRouteQuery = route?.query ?? {};
 const filters = reactive({
-  asOfDate: "",
-  keyword: "",
+  asOfDate: readSingleRouteQuery(initialRouteQuery, "asOfDate"),
+  keyword: readSingleRouteQuery(initialRouteQuery, "q") || readSingleRouteQuery(initialRouteQuery, "keyword"),
   onlyWithPosition: false
 });
+const routeProjectId = ref(readSingleRouteQuery(initialRouteQuery, "projectId"));
 
 const loading = ref(false);
 const exporting = ref(false);
@@ -110,8 +116,16 @@ const flowsLoading = ref(false);
 const flowsError = ref("");
 const projectFlows = ref<InternalBankProjectFlowsResponse | null>(null);
 
+const displayedProjects = computed<InternalBankProjectPositionItem[]>(() => {
+  const all = ledger.value?.projects ?? [];
+  const focusedId = routeProjectId.value.trim();
+  if (!focusedId) return all;
+  return all.filter((project) => project.projectId === focusedId);
+});
+
 const hasActiveFilters = computed(
   () =>
+    Boolean(routeProjectId.value.trim()) ||
     Boolean(filters.asOfDate.trim()) ||
     Boolean(filters.keyword.trim()) ||
     filters.onlyWithPosition
@@ -227,6 +241,13 @@ async function loadLedger() {
     });
     if (requestSeq !== ledgerRequestSeq) return;
     ledger.value = response;
+    const focusedId = routeProjectId.value.trim();
+    if (focusedId) {
+      const matched = response.projects.find((item) => item.projectId === focusedId);
+      if (matched && (!flowPanelVisible.value || activeProjectId.value !== matched.projectId)) {
+        void openProjectFlows(matched);
+      }
+    }
   } catch (error) {
     if (requestSeq !== ledgerRequestSeq) return;
     loadError.value = formatUnknownApiError(error, "加载集团资金池与项目内部银行总表失败");
@@ -244,6 +265,13 @@ function handleResetFilters() {
   filters.asOfDate = "";
   filters.keyword = "";
   filters.onlyWithPosition = false;
+  if (routeProjectId.value) {
+    routeProjectId.value = "";
+    closeProjectFlows();
+    if (router && route && typeof router.replace === "function") {
+      clearRouteQueryKeys(router, route, ["projectId"]);
+    }
+  }
   void loadLedger();
 }
 
@@ -349,6 +377,40 @@ function handleProjectRowClick(context: unknown) {
     void openProjectFlows(row);
   }
 }
+
+watch(
+  () => [route?.query?.projectId, route?.query?.asOfDate, route?.query?.q, route?.query?.keyword] as const,
+  ([nextProjectId, nextAsOfDate, nextQ, nextKeyword]) => {
+    const pid = typeof nextProjectId === "string" ? nextProjectId.trim() : "";
+    const date = typeof nextAsOfDate === "string" ? nextAsOfDate.trim() : "";
+    const kw = (typeof nextQ === "string" ? nextQ.trim() : "") || (typeof nextKeyword === "string" ? nextKeyword.trim() : "");
+    let needReload = false;
+    if (pid !== routeProjectId.value) {
+      routeProjectId.value = pid;
+      if (pid) {
+        const matched = ledger.value?.projects.find((item) => item.projectId === pid);
+        if (matched) {
+          void openProjectFlows(matched);
+        } else {
+          needReload = true;
+        }
+      } else {
+        closeProjectFlows();
+      }
+    }
+    if (date && date !== filters.asOfDate) {
+      filters.asOfDate = date;
+      needReload = true;
+    }
+    if (kw && kw !== filters.keyword) {
+      filters.keyword = kw;
+      needReload = true;
+    }
+    if (needReload) {
+      void loadLedger();
+    }
+  }
+);
 
 onMounted(() => {
   void loadLedger();
@@ -593,9 +655,9 @@ onMounted(() => {
             v-if="loading && !(ledger?.projects.length)"
             text="正在加载内部银行总表"
           />
-          <template v-else-if="ledger?.projects.length">
+          <template v-else-if="displayedProjects.length">
             <JgMobileRecordCard
-              v-for="row in ledger.projects"
+              v-for="row in displayedProjects"
               :key="row.projectId"
               :title="row.projectName"
               :code="row.projectCode || undefined"
@@ -638,7 +700,7 @@ onMounted(() => {
         <JgLedgerTable
           v-else
           row-key="projectId"
-          :data="ledger?.projects ?? []"
+          :data="displayedProjects"
           :columns="projectPositionColumns"
           :loading="loading"
           scroll-mode="natural"

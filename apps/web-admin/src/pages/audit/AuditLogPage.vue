@@ -707,9 +707,7 @@ import {
   FILE_DOWNLOAD_AUDIT_COLUMN_DEFINITIONS,
   normalizeAuditActionCategoryQuery,
   readRouteProjectFilter,
-  resolveNextAuditTableSort,
-  sortAuditLogRows,
-  sortFileDownloadAuditRows
+  resolveNextAuditTableSort
 } from "./audit-log.config";
 
 const route = useRoute();
@@ -841,12 +839,7 @@ let lastAppliedDownloadSort: PersonalTableSort | null = downloadTablePrefs.sort.
   ? { ...downloadTablePrefs.sort.value }
   : { ...AUDIT_LEDGER_DEFAULT_SORT };
 
-const sortedAuditRows = computed(() =>
-  sortAuditLogRows(
-    auditRows.value,
-    recentTablePrefs.sort.value ?? AUDIT_LEDGER_DEFAULT_SORT
-  )
-);
+const sortedAuditRows = computed(() => auditRows.value);
 
 const recentActorOptions = computed(() => {
   const values = new Set(knownActors.value);
@@ -883,12 +876,7 @@ function recordRecentFilterOptions(rows: readonly AuditLogRow[]) {
   knownBusinessTypes.value = Array.from(businessTypeSet);
 }
 
-const sortedFileDownloadRows = computed(() =>
-  sortFileDownloadAuditRows(
-    fileDownloadRows.value,
-    downloadTablePrefs.sort.value ?? AUDIT_LEDGER_DEFAULT_SORT
-  )
-);
+const sortedFileDownloadRows = computed(() => fileDownloadRows.value);
 
 let recentReloadTimer: ReturnType<typeof setTimeout> | null = null;
 let downloadReloadTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1144,12 +1132,20 @@ function handleRecentSortChange() {
     recentTablePrefs.setSort(nextSort);
   }
   lastAppliedRecentSort = { ...nextSort };
-  recentPage.value = 1;
+  if (recentPage.value !== 1) {
+    recentPageResetByFilter = true;
+    recentPage.value = 1;
+  }
+  void loadAuditLogs();
 }
 
 function handleRecentResetPreferences() {
   lastAppliedRecentSort = { ...AUDIT_LEDGER_DEFAULT_SORT };
-  recentPage.value = 1;
+  if (recentPage.value !== 1) {
+    recentPageResetByFilter = true;
+    recentPage.value = 1;
+  }
+  void loadAuditLogs();
 }
 
 function handleDownloadSortChange() {
@@ -1165,12 +1161,22 @@ function handleDownloadSortChange() {
     downloadTablePrefs.setSort(nextSort);
   }
   lastAppliedDownloadSort = { ...nextSort };
-  downloadPage.value = 1;
+  if (downloadPage.value !== 1) {
+    downloadPageResetByFilter = true;
+    downloadPage.value = 1;
+  }
+  fileDownloadTabLoaded = true;
+  void loadFileDownloadAudits();
 }
 
 function handleDownloadResetPreferences() {
   lastAppliedDownloadSort = { ...AUDIT_LEDGER_DEFAULT_SORT };
-  downloadPage.value = 1;
+  if (downloadPage.value !== 1) {
+    downloadPageResetByFilter = true;
+    downloadPage.value = 1;
+  }
+  fileDownloadTabLoaded = true;
+  void loadFileDownloadAudits();
 }
 
 function resetRecentFilters() {
@@ -1212,6 +1218,7 @@ onBeforeUnmount(() => {
 async function loadAuditLogs() {
   const requestSeq = ++auditLogsRequestSeq;
   loading.value = true;
+  const activeSort = recentTablePrefs.sort.value ?? AUDIT_LEDGER_DEFAULT_SORT;
   try {
     const result = await fetchAuditLogs({
       page: recentPage.value,
@@ -1223,7 +1230,9 @@ async function loadAuditLogs() {
       businessType: recentFilters.businessType,
       dateFrom: recentFilters.dateFrom,
       dateTo: recentFilters.dateTo,
-      keyword: recentFilters.keyword
+      keyword: recentFilters.keyword,
+      sortBy: activeSort.key,
+      sortOrder: activeSort.direction
     });
     if (requestSeq !== auditLogsRequestSeq) return;
     const rows = result.rows as AuditLogRow[];
@@ -1253,6 +1262,7 @@ async function loadFileDownloadAudits(options: { summaryOnly?: boolean } = {}) {
   if (!summaryOnly) {
     fileDownloadLoading.value = true;
   }
+  const activeSort = downloadTablePrefs.sort.value ?? AUDIT_LEDGER_DEFAULT_SORT;
   try {
     const result = await fetchFileDownloadAudits({
       page: summaryOnly ? 1 : downloadPage.value,
@@ -1263,7 +1273,8 @@ async function loadFileDownloadAudits(options: { summaryOnly?: boolean } = {}) {
       downloadReason: fileDownloadFilters.downloadReason,
       dateFrom: fileDownloadFilters.dateFrom,
       dateTo: fileDownloadFilters.dateTo,
-      keyword: fileDownloadFilters.keyword
+      keyword: fileDownloadFilters.keyword,
+      ...(summaryOnly ? {} : { sortBy: activeSort.key, sortOrder: activeSort.direction })
     });
     if (requestSeq !== fileDownloadRequestSeq) return;
     fileDownloadSummary.value = result.summary;

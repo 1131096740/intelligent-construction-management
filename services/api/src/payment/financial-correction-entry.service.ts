@@ -299,7 +299,7 @@ export class FinancialCorrectionEntryService {
           ? "已确认结算不能直接更正；金额或合同错误请新增正负结算冲减并重新登记。"
           : "结算尚未确认，请回到原结算复核流程处理。",
         actions: confirmed
-          ? [{ key: "new_signed_settlement", label: "新增正负结算", path: `/结算工作台/新建?contractId=${encodeURIComponent(signed.contractId)}`, method: "page" as const, enabled: true }]
+          ? [{ key: "new_signed_settlement", label: "新增正负结算", path: `/结算工作台/已签登记?projectId=${encodeURIComponent(signed.projectId)}&contractId=${encodeURIComponent(signed.contractId)}`, method: "page" as const, enabled: true }]
           : []
       };
     }
@@ -334,7 +334,7 @@ export class FinancialCorrectionEntryService {
         ? "已确认结算不可走更正绕过；请新增正负结算并重新复核。"
         : "结算尚未确认，请回到原结算处理。",
       actions: confirmed
-        ? [{ key: "new_signed_settlement", label: "新增正负结算", path: `/结算工作台/新建?contractId=${encodeURIComponent(settlement.contractId)}`, method: "page" as const, enabled: true }]
+        ? [{ key: "new_signed_settlement", label: "新增正负结算", path: `/结算工作台/已签登记?projectId=${encodeURIComponent(settlement.projectId)}&contractId=${encodeURIComponent(settlement.contractId)}`, method: "page" as const, enabled: true }]
         : []
     };
   }

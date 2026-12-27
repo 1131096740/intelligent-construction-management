@@ -255,6 +255,7 @@ useUrlQuerySync({
       defaultValue: "active",
       debounceMs: 0
     },
+    projectId: { type: "string", state: toRef(filters, "projectId"), debounceMs: 0 },
     status: { type: "string", state: toRef(filters, "status"), debounceMs: 0 },
     q: { type: "string", state: toRef(filters, "keyword") },
     page: { type: "page", state: syncedSpotPage }

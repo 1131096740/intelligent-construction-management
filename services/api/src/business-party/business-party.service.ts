@@ -55,6 +55,7 @@ const BUSINESS_PARTY_DETAIL_READER_ROLES = new Set<RoleKey>([
   "budget_staff",
   "material_director",
   "material_staff",
+  "engineering_department_director",
   "engineering_director"
 ]);
 
