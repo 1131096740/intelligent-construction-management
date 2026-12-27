@@ -1826,4 +1826,238 @@ describe("FundsWorkbenchService", () => {
     expect(takes.refunds).toBe(takes.vouchers - 1);
     expect(takes.corrections).toBe(takes.refunds - 2);
   });
+
+  it("enriches contract, spot payment, and expense rows with summaryTags, purchaserName, materialSummary, and invoiceSummary using serial queryBudget batches", async () => {
+    const now = new Date("2026-12-27T04:00:00.000Z");
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const wrapSerial = <T>(rows: T[]) =>
+      jest.fn(async () => {
+        inFlight += 1;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        inFlight -= 1;
+        return rows;
+      });
+    const tx = {
+      ...prisma,
+      project: { findMany: jest.fn().mockResolvedValue([{ id: "project-1", code: "JG-001", name: "一标段" }]) },
+      contract: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "c-1",
+            code: "HT-2026-01",
+            temporaryCode: null,
+            name: "主楼钢筋采购合同",
+            contractTypeKey: "material_purchase",
+            ownerUserId: "u-owner",
+            companyEntityName: "建工总公司",
+            counterparty: "钢材供应商"
+          }
+        ])
+      },
+      contractVersion: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "cv-1",
+            signingSubjectType: "our_company",
+            settlementMode: "settlement_required",
+            companyEntityNameSnapshot: "建工总公司",
+            affiliateNameSnapshot: null
+          }
+        ])
+      },
+      settlement: { findMany: jest.fn().mockResolvedValue([{ id: "set-1", code: "JS-01" }]) },
+      spotProcurement: { findMany: jest.fn().mockResolvedValue([{ id: "sp-1", code: "LXCG-01" }]) },
+      spotProcurementVersion: {
+        findMany: wrapSerial([
+          { id: "sp-ver-1", purchaserNameSnapshot: "采购员老李", applicationNameSnapshot: "申请人赵六" }
+        ])
+      },
+      spotProcurementLine: {
+        findMany: wrapSerial([
+          { id: "spl-1", versionId: "sp-ver-1", materialName: "沥青" },
+          { id: "spl-2", versionId: "sp-ver-1", materialName: "碎石" },
+          { id: "spl-3", versionId: "sp-ver-1", materialName: "模板" }
+        ])
+      },
+      spotProcurementPaymentLine: {
+        findMany: wrapSerial([
+          { paymentId: "spot-1", procurementLineId: "spl-1", expectedInvoiceCondition: "vat_special", vatRateLabelSnapshot: "13%" },
+          { paymentId: "spot-1", procurementLineId: "spl-2", expectedInvoiceCondition: "vat_special", vatRateLabelSnapshot: "13%" },
+          { paymentId: "spot-1", procurementLineId: "spl-3", expectedInvoiceCondition: "vat_special", vatRateLabelSnapshot: "13%" }
+        ])
+      },
+      expenseClaimLine: {
+        findMany: wrapSerial([
+          { expenseClaimId: "exp-hq", evidenceType: "invoice", receiptCount: 2, expenseCategory: "差旅费" },
+          { expenseClaimId: "exp-hq", evidenceType: "invoice", receiptCount: 1, expenseCategory: "交通费" },
+          { expenseClaimId: "exp-inc", evidenceType: "invoice", receiptCount: 1, expenseCategory: "现场清理" },
+          { expenseClaimId: "exp-inc", evidenceType: "none", receiptCount: 0, expenseCategory: "杂费" }
+        ])
+      },
+      paymentRequest: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "pay-1",
+            code: "FK-01",
+            projectId: "project-1",
+            settlementId: "set-1",
+            contractId: "c-1",
+            contractVersionId: "cv-1",
+            affiliateContractFactId: null,
+            paymentPlanId: null,
+            paymentMatter: "钢筋一期结算款",
+            sourceType: "settlement",
+            paymentSubjectType: "our_company",
+            status: "approved_pending_payment",
+            requestedAmountCents: 100_000n,
+            paidAmountCents: 0n,
+            createdAt: now,
+            updatedAt: now
+          }
+        ])
+      },
+      spotProcurementPayment: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "spot-1",
+            code: "LXFK-01",
+            projectId: "project-1",
+            procurementId: "sp-1",
+            procurementVersionId: "sp-ver-1",
+            status: "approved_pending_payment",
+            createdAt: now,
+            updatedAt: now,
+            handlerUserId: null,
+            createdByUserId: null,
+            companyPaymentAmountCents: 45_000n,
+            paymentNote: null,
+            payeeNameSnapshot: "路桥建材商行",
+            payerCompanyNameSnapshot: "建工总公司",
+            payerAccountKind: "company"
+          }
+        ])
+      },
+      expenseClaim: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "exp-hq",
+            code: "BX-HQ-01",
+            claimType: "reimbursement",
+            loanFundingChannel: null,
+            paymentSubject: "company",
+            status: "approved_pending_payment",
+            projectId: null,
+            reason: "北京投标差旅",
+            companyEntityId: "co-1",
+            applicantUserId: "u-1",
+            handledByUserId: "u-1",
+            companyEntityNameSnapshot: "建工总公司",
+            paymentSubjectNameSnapshot: "建工总公司",
+            payeeNameSnapshot: "张三",
+            applicantNameSnapshot: "张三",
+            requestedAmountCents: 18_000n,
+            companyPayableAmountCents: 18_000n,
+            fundedAmountCents: 0n,
+            createdAt: now,
+            updatedAt: now
+          },
+          {
+            id: "exp-inc",
+            code: "LXFY-01",
+            claimType: "incidental_expense",
+            loanFundingChannel: null,
+            paymentSubject: "company",
+            status: "approved_pending_payment",
+            projectId: "project-1",
+            reason: "现场渣土清运",
+            companyEntityId: "co-1",
+            applicantUserId: "u-1",
+            handledByUserId: "u-1",
+            companyEntityNameSnapshot: "建工总公司",
+            paymentSubjectNameSnapshot: "建工总公司",
+            payeeNameSnapshot: "清运队",
+            applicantNameSnapshot: "经办人",
+            requestedAmountCents: 12_000n,
+            companyPayableAmountCents: 12_000n,
+            fundedAmountCents: 0n,
+            createdAt: now,
+            updatedAt: now
+          },
+          {
+            id: "exp-loan",
+            code: "JK-HQ-01",
+            claimType: "loan",
+            loanFundingChannel: "company",
+            paymentSubject: null,
+            status: "approved_pending_disbursement",
+            projectId: null,
+            reason: "备用金借款",
+            companyEntityId: "co-1",
+            applicantUserId: "u-1",
+            handledByUserId: "u-1",
+            companyEntityNameSnapshot: "建工总公司",
+            paymentSubjectNameSnapshot: null,
+            payeeNameSnapshot: "李四",
+            applicantNameSnapshot: "李四",
+            requestedAmountCents: 30_000n,
+            companyPayableAmountCents: 0n,
+            fundedAmountCents: 0n,
+            createdAt: now,
+            updatedAt: now
+          }
+        ])
+      },
+      spotProcurementDiscrepancy: { findMany: jest.fn().mockResolvedValue([]) },
+      spotProcurementPaymentExecution: { findMany: jest.fn().mockResolvedValue([]) },
+      spotProcurementPaymentExecutionVoucher: { findMany: jest.fn().mockResolvedValue([]) },
+      fileObject: { findMany: jest.fn().mockResolvedValue([]) }
+    };
+
+    operatingProjection.readFundsCompatibilitySnapshot.mockImplementation(
+      async (_actorUserId, _input, readAdditional) => ({
+        integrity: { moneyComplete: true },
+        sourceReferenceTotals: [],
+        additional: await readAdditional(tx, ["project-1"], {
+          readAt: now,
+          moneyComplete: true,
+          sourceReferenceTotals: []
+        })
+      })
+    );
+
+    const result = await service.list("finance-1", { view: "all" });
+    expect(maxInFlight).toBe(1);
+    expect(result.items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          code: "FK-01",
+          summaryTags: ["表内", "材料采购", "结算付款"]
+        }),
+        expect.objectContaining({
+          code: "LXFK-01",
+          reason: "零星材料采购付款",
+          purchaserName: "采购员老李",
+          materialSummary: "沥青、碎石等3项",
+          invoiceSummary: "专票 13%",
+          summaryTags: ["专票 13%", "沥青、碎石等3项"]
+        }),
+        expect.objectContaining({
+          code: "BX-HQ-01",
+          invoiceSummary: "有发票（3张）",
+          summaryTags: ["公司日常", "有发票（3张）", "差旅费"]
+        }),
+        expect.objectContaining({
+          code: "LXFY-01",
+          invoiceSummary: "含无票明细",
+          summaryTags: ["含无票明细", "现场清理"]
+        }),
+        expect.objectContaining({
+          code: "JK-HQ-01",
+          summaryTags: ["公司日常"]
+        })
+      ])
+    );
+  });
 });

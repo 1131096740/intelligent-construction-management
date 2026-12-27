@@ -41,6 +41,7 @@ interface ResolvedRejectedBusiness {
   businessCode: string;
   title: string;
   summary?: string | null;
+  payerName?: string | null;
   payeeName?: string | null;
   applicantName?: string | null;
   handlerName?: string | null;
@@ -50,6 +51,30 @@ interface ResolvedRejectedBusiness {
   amountText: string;
   targetPath: string;
   canResubmit: boolean;
+}
+
+function extractTransferPartyName(frozenParties: unknown, side: "source" | "destination"): string | null {
+  if (!frozenParties || typeof frozenParties !== "object" || Array.isArray(frozenParties)) {
+    return null;
+  }
+  const parties = frozenParties as Record<string, unknown>;
+  const rawNested = side === "source"
+    ? (parties.sourceCompany ?? parties.source ?? parties.fromCompany)
+    : (parties.destinationCompany ?? parties.destination ?? parties.toCompany);
+  const nested =
+    rawNested && typeof rawNested === "object" && !Array.isArray(rawNested)
+      ? (rawNested as Record<string, unknown>)
+      : null;
+  const nestedName = typeof nested?.name === "string" ? nested.name.trim() : "";
+  if (nestedName) return nestedName;
+  const directKeys = side === "source"
+    ? ["sourceCompanyName", "fromCompanyName"]
+    : ["destinationCompanyName", "toCompanyName"];
+  for (const key of directKeys) {
+    const val = typeof parties[key] === "string" ? (parties[key] as string).trim() : "";
+    if (val) return val;
+  }
+  return null;
 }
 
 function truncateComment(comment: string | null | undefined, maxLength = 42): string {
@@ -276,6 +301,7 @@ export async function rejectedApprovalCorrectionWorkItems(
       actionGroup: "supplement",
       title: `【已驳回】${resolved.title}`,
       summary: resolved.summary ?? resolved.title,
+      payerName: resolved.payerName ?? null,
       payeeName: resolved.payeeName ?? null,
       applicantName: resolvedApplicantName,
       handlerName: resolvedHandlerName,
@@ -372,6 +398,10 @@ async function resolveUnresolvedBusinesses(
             handledByNameSnapshot: true,
             applicantUserId: true,
             applicantNameSnapshot: true,
+            paymentSubject: true,
+            paymentSubjectNameSnapshot: true,
+            loanFundingChannel: true,
+            companyEntityNameSnapshot: true,
             payeeNameSnapshot: true,
             submittedAt: true,
             createdAt: true,
@@ -390,7 +420,10 @@ async function resolveUnresolvedBusinesses(
             id: true,
             contractId: true,
             status: true,
-            amountCents: true
+            amountCents: true,
+            signingSubjectType: true,
+            companyEntityNameSnapshot: true,
+            affiliateNameSnapshot: true
           }
         })
       : Promise.resolve([]),
@@ -422,6 +455,7 @@ async function resolveUnresolvedBusinesses(
             code: true,
             projectId: true,
             contractId: true,
+            affiliateContractFactId: true,
             paymentMatter: true,
             amountCalculationExplanation: true,
             status: true,
@@ -474,6 +508,9 @@ async function resolveUnresolvedBusinesses(
             procurementId: true,
             status: true,
             settlementAmountCents: true,
+            payerCompanyNameSnapshot: true,
+            payerAccountKind: true,
+            originalDebtorCompanyName: true,
             payeeNameSnapshot: true
           }
         })
@@ -488,6 +525,7 @@ async function resolveUnresolvedBusinesses(
             expenseType: true,
             expenseSubtype: true,
             paymentSubject: true,
+            counterpartyName: true,
             status: true,
             requestedAmountCents: true
           }
@@ -502,6 +540,7 @@ async function resolveUnresolvedBusinesses(
             reason: true,
             status: true,
             amountCents: true,
+            frozenParties: true,
             sourceProjectId: true
           }
         })
@@ -530,6 +569,8 @@ async function resolveUnresolvedBusinesses(
             applicationCode: true,
             applicationType: true,
             contractName: true,
+            affiliateNameSnapshot: true,
+            companyEntityNameSnapshot: true,
             counterpartyName: true,
             amountCents: true,
             status: true
@@ -546,6 +587,7 @@ async function resolveUnresolvedBusinesses(
             id: true,
             code: true,
             projectId: true,
+            payerCompanyNameSnapshot: true,
             payeeNameSnapshot: true,
             expectedContractSummary: true,
             urgencyReason: true,
@@ -566,7 +608,7 @@ async function resolveUnresolvedBusinesses(
             amountCents: true,
             status: true,
             advance: {
-              select: { id: true, projectId: true, code: true, payeeNameSnapshot: true }
+              select: { id: true, projectId: true, code: true, payerCompanyNameSnapshot: true, payeeNameSnapshot: true }
             }
           }
         })
@@ -675,6 +717,10 @@ async function resolveUnresolvedBusinesses(
             code: true,
             status: true,
             borrowerNameSnapshot: true,
+            accountNameSnapshot: true,
+            fundingChannel: true,
+            preferredFundingChannel: true,
+            externalChannelLabel: true,
             projectId: true,
             projectNameSnapshot: true,
             amountYuan: true
@@ -693,6 +739,8 @@ async function resolveUnresolvedBusinesses(
             code: true,
             status: true,
             borrowerNameSnapshot: true,
+            fundingChannel: true,
+            sourceCompanyEntity: { select: { name: true } },
             projectId: true,
             projectNameSnapshot: true,
             amountYuan: true
@@ -720,11 +768,16 @@ async function resolveUnresolvedBusinesses(
     ...spotVersions.map((v) => v.procurementId),
     ...spotPayments.map((p) => p.procurementId)
   ])];
-  const [contracts, spotProcurements] = await Promise.all([
+  const affiliateFactIds = [...new Set(
+    payments
+      .filter((p) => !p.contractId && typeof p.affiliateContractFactId === "string" && p.affiliateContractFactId.length > 0)
+      .map((p) => p.affiliateContractFactId!)
+  )];
+  const [contracts, spotProcurements, affiliateFacts] = await Promise.all([
     contractIds.length && typeof prisma.contract?.findMany === "function"
       ? prisma.contract.findMany({
           where: { id: { in: contractIds }, voidedAt: null },
-          select: { id: true, projectId: true, code: true, temporaryCode: true, name: true, counterparty: true }
+          select: { id: true, projectId: true, code: true, temporaryCode: true, name: true, counterparty: true, companyEntityName: true }
         })
       : Promise.resolve([]),
     spotProcurementIds.length && typeof prisma.spotProcurement?.findMany === "function"
@@ -732,10 +785,17 @@ async function resolveUnresolvedBusinesses(
           where: { id: { in: spotProcurementIds } },
           select: { id: true, projectId: true, code: true, status: true, supplierNameSnapshot: true }
         })
+      : Promise.resolve([]),
+    affiliateFactIds.length && typeof prisma.projectAffiliateContractFact?.findMany === "function"
+      ? prisma.projectAffiliateContractFact.findMany({
+          where: { id: { in: affiliateFactIds } },
+          select: { id: true, externalContractReference: true, counterpartyName: true, affiliateNameSnapshot: true }
+        })
       : Promise.resolve([])
   ]);
   const contractById = new Map(contracts.map((c) => [c.id, c]));
   const spotById = new Map(spotProcurements.map((s) => [s.id, s]));
+  const affiliateFactById = new Map(affiliateFacts.map((f) => [f.id, f]));
 
   for (const claim of claims) {
     if (!["draft", "rejected"].includes(claim.status) || claim.voidedAt) continue;
@@ -746,14 +806,24 @@ async function resolveUnresolvedBusinesses(
         : claim.claimType === "incidental_expense"
           ? "零星费用"
           : "费用报销";
+    const applicantName = claim.applicantNameSnapshot?.trim() || null;
+    const payerName =
+      claim.paymentSubjectNameSnapshot?.trim() ||
+      (claim.paymentSubject === "public_cash" || claim.loanFundingChannel === "public_cash"
+        ? "公共现金"
+        : claim.companyEntityNameSnapshot?.trim() || null);
+    const payeeName =
+      claim.payeeNameSnapshot?.trim() ||
+      (claim.claimType === "reimbursement" || claim.claimType === "loan" ? applicantName : null);
     result.set(`expense_claim:${claim.id}`, {
       businessId: claim.id,
       businessCode: claim.code,
       title: `${prefix}：${claim.reason || claim.code}`,
       summary: claim.reason?.trim() || claim.code,
-      payeeName: claim.payeeNameSnapshot?.trim() || null,
-      applicantName: claim.applicantNameSnapshot?.trim() || null,
-      handlerName: claim.handledByNameSnapshot?.trim() || claim.applicantNameSnapshot?.trim() || null,
+      payerName,
+      payeeName,
+      applicantName,
+      handlerName: claim.handledByNameSnapshot?.trim() || applicantName,
       submittedAt: (claim.submittedAt ?? claim.createdAt) instanceof Date
         ? (claim.submittedAt ?? claim.createdAt)!.toISOString()
         : null,
@@ -769,11 +839,16 @@ async function resolveUnresolvedBusinesses(
     const contract = contractById.get(version.contractId);
     if (!contract) continue;
     const code = contract.code ?? contract.temporaryCode ?? contract.id;
+    const payerName =
+      version.signingSubjectType === "affiliate" || version.signingSubjectType === "upward"
+        ? (version.affiliateNameSnapshot?.trim() || contract.companyEntityName?.trim() || version.companyEntityNameSnapshot?.trim() || null)
+        : (contract.companyEntityName?.trim() || version.companyEntityNameSnapshot?.trim() || null);
     result.set(`contract_version:${version.id}`, {
       businessId: version.id,
       businessCode: code,
       title: `合同审批：${contract.name}`,
       summary: contract.name,
+      payerName,
       payeeName: contract.counterparty?.trim() || null,
       projectId: contract.projectId,
       amountText: formatAmount(version.amountCents),
@@ -790,6 +865,7 @@ async function resolveUnresolvedBusinesses(
       businessCode: settlement.code,
       title: `结算审批：${contract?.name ?? settlement.periodLabel}`,
       summary: [contract?.name?.trim(), settlement.periodLabel?.trim()].filter(Boolean).join(" · ") || settlement.periodLabel,
+      payerName: contract?.companyEntityName?.trim() || null,
       payeeName: contract?.counterparty?.trim() || null,
       projectId: settlement.projectId,
       amountText: formatAmount(settlement.amountCents),
@@ -801,13 +877,18 @@ async function resolveUnresolvedBusinesses(
   for (const payment of payments) {
     if (!["draft", "rejected"].includes(payment.status)) continue;
     const contract = payment.contractId ? contractById.get(payment.contractId) : undefined;
+    const affiliateFact = !contract && payment.affiliateContractFactId
+      ? affiliateFactById.get(payment.affiliateContractFactId)
+      : undefined;
     const matter = payment.paymentMatter?.trim() || payment.amountCalculationExplanation?.trim() || null;
+    const contractLabel = contract?.name?.trim() || affiliateFact?.externalContractReference?.trim() || null;
     result.set(`payment_request:${payment.id}`, {
       businessId: payment.id,
       businessCode: payment.code,
-      title: `付款审批：${contract?.name ?? payment.code}`,
-      summary: [contract?.name?.trim(), matter].filter(Boolean).join(" · ") || contract?.name?.trim() || payment.code,
-      payeeName: contract?.counterparty?.trim() || null,
+      title: `付款审批：${contractLabel ?? payment.code}`,
+      summary: [contractLabel, matter].filter(Boolean).join(" · ") || contractLabel || payment.code,
+      payerName: contract?.companyEntityName?.trim() || affiliateFact?.affiliateNameSnapshot?.trim() || null,
+      payeeName: contract?.counterparty?.trim() || affiliateFact?.counterpartyName?.trim() || null,
       projectId: payment.projectId,
       amountText: formatAmount(payment.requestedAmountCents),
       targetPath: `/付款管理/${encodeURIComponent(payment.code)}`,
@@ -853,12 +934,18 @@ async function resolveUnresolvedBusinesses(
   for (const payment of spotPayments) {
     if (!["draft", "rejected"].includes(payment.status)) continue;
     const procurement = spotById.get(payment.procurementId);
+    const payer =
+      payment.payerCompanyNameSnapshot?.trim() ||
+      (payment.payerAccountKind === "public_cash"
+        ? "公共现金"
+        : payment.originalDebtorCompanyName?.trim() || null);
     const payee = payment.payeeNameSnapshot?.trim() || procurement?.supplierNameSnapshot?.trim() || null;
     result.set(`spot_procurement_payment:${payment.id}`, {
       businessId: payment.id,
       businessCode: payment.code,
       title: `零星材料付款：${payee || payment.code}`,
       summary: payee ? `零星材料付款（${payee}）` : payment.code,
+      payerName: payer,
       payeeName: payee,
       projectId: payment.projectId,
       amountText: formatAmount(payment.settlementAmountCents),
@@ -869,10 +956,18 @@ async function resolveUnresolvedBusinesses(
 
   for (const expense of projectExpenses) {
     if (isRetiredProjectEmployeeLoan(expense)) continue;
+    const payer =
+      expense.paymentSubject === "public_cash"
+        ? "公共现金"
+        : expense.paymentSubject === "company"
+          ? null
+          : expense.paymentSubject?.trim() || null;
     result.set(`project_expense_request:${expense.id}`, {
       businessId: expense.id,
       businessCode: expense.code,
       title: `项目支出：${expense.paymentSubject || expense.code}`,
+      payerName: payer,
+      payeeName: expense.counterpartyName?.trim() || null,
       projectId: expense.projectId,
       amountText: formatAmount(expense.requestedAmountCents),
       targetPath: `/项目支出/${encodeURIComponent(expense.projectId)}/${encodeURIComponent(expense.id)}`,
@@ -885,6 +980,8 @@ async function resolveUnresolvedBusinesses(
       businessId: transfer.id,
       businessCode: transfer.code,
       title: `公司互转：${transfer.reason || transfer.code}`,
+      payerName: extractTransferPartyName(transfer.frozenParties, "source"),
+      payeeName: extractTransferPartyName(transfer.frozenParties, "destination"),
       projectId: transfer.sourceProjectId,
       projectName: "公司资金互转",
       amountText: formatAmount(transfer.amountCents),
@@ -921,6 +1018,7 @@ async function resolveUnresolvedBusinesses(
       businessCode: app.applicationCode,
       title: `${typeLabel}：${app.contractName}`,
       summary: app.contractName,
+      payerName: app.affiliateNameSnapshot?.trim() || app.companyEntityNameSnapshot?.trim() || null,
       payeeName: app.counterpartyName?.trim() || null,
       projectId: app.projectId,
       amountText: app.amountCents != null ? formatAmount(app.amountCents) : "无固定总价",
@@ -936,6 +1034,7 @@ async function resolveUnresolvedBusinesses(
       businessCode: advance.code,
       title: `待补合同暂付款：${advance.payeeNameSnapshot}`,
       summary: [advance.expectedContractSummary?.trim(), advance.urgencyReason?.trim()].filter(Boolean).join(" · ") || advance.payeeNameSnapshot,
+      payerName: advance.payerCompanyNameSnapshot?.trim() || null,
       payeeName: advance.payeeNameSnapshot?.trim() || null,
       projectId: advance.projectId,
       amountText: formatAmount(advance.requestedAmountCents),
@@ -950,6 +1049,8 @@ async function resolveUnresolvedBusinesses(
       businessId: conversion.id,
       businessCode: conversion.code,
       title: `暂付款转无合同费用：${conversion.advance.payeeNameSnapshot}`,
+      payerName: conversion.advance.payerCompanyNameSnapshot?.trim() || null,
+      payeeName: conversion.advance.payeeNameSnapshot?.trim() || null,
       projectId: conversion.advance.projectId,
       amountText: formatAmount(conversion.amountCents),
       targetPath: `/待补合同暂付款/${encodeURIComponent(conversion.advance.id)}`,
@@ -966,6 +1067,8 @@ async function resolveUnresolvedBusinesses(
       businessId: completion.id,
       businessCode: code,
       title: `履约确认：${completion.work}`,
+      payerName: contract?.companyEntityName?.trim() || null,
+      payeeName: contract?.counterparty?.trim() || null,
       projectId: contract?.projectId ?? null,
       amountText: `${completion.amountYuan.toFixed(2)} 元`,
       targetPath: contract?.code ? `/合同管理/${encodeURIComponent(contract.code)}` : "/合同工作台",
@@ -1005,6 +1108,7 @@ async function resolveUnresolvedBusinesses(
       businessId: application.id,
       businessCode: "垫资本金归还",
       title: `垫资本金归还：${application.contributorName}`,
+      payeeName: application.contributorName?.trim() || null,
       projectId: application.projectId,
       projectName: "公司资金账户",
       amountText: `¥${application.requestedYuan.toFixed(4)}`,
@@ -1033,6 +1137,7 @@ async function resolveUnresolvedBusinesses(
       businessId: correction.id,
       businessCode: "实际采购更正",
       title: `实际采购更正：${correction.batch?.supplierName || correction.reason}`,
+      payeeName: correction.batch?.supplierName?.trim() || null,
       projectId: correction.batch?.projectId ?? null,
       projectName: "公司日常",
       amountText: formatAmount(correction.correctedTotalAmountCents),
@@ -1043,10 +1148,17 @@ async function resolveUnresolvedBusinesses(
 
   for (const loan of outboundLoans) {
     if (!["rejected", "returned"].includes(loan.status)) continue;
+    const payerName =
+      loan.accountNameSnapshot?.trim() ||
+      (loan.fundingChannel === "public_cash" || loan.preferredFundingChannel === "public_cash"
+        ? "公共现金"
+        : loan.externalChannelLabel?.trim() || null);
     result.set(`outbound_loan:${loan.id}`, {
       businessId: loan.id,
       businessCode: loan.code,
       title: `对外出借：${loan.borrowerNameSnapshot}`,
+      payerName,
+      payeeName: loan.borrowerNameSnapshot?.trim() || null,
       projectId: loan.projectId,
       projectName: loan.projectId ? (loan.projectNameSnapshot ?? undefined) : "公司层面出借",
       amountText: `¥${loan.amountYuan.toFixed(4)}`,
@@ -1057,10 +1169,16 @@ async function resolveUnresolvedBusinesses(
 
   for (const writeOff of outboundLoanWriteOffs) {
     if (writeOff.status !== "rejected") continue;
+    const payerName =
+      writeOff.fundingChannel === "public_cash"
+        ? "公共现金"
+        : ((writeOff as { sourceCompanyEntity?: { name?: string | null } | null }).sourceCompanyEntity?.name?.trim() || null);
     result.set(`outbound_loan_write_off:${writeOff.id}`, {
       businessId: writeOff.id,
       businessCode: writeOff.code,
       title: `坏账核销：${writeOff.borrowerNameSnapshot}`,
+      payerName,
+      payeeName: writeOff.borrowerNameSnapshot?.trim() || null,
       projectId: writeOff.projectId,
       projectName: writeOff.projectId
         ? (writeOff.projectNameSnapshot ?? undefined)

@@ -28,11 +28,14 @@ export interface ContractDrilldownContractInput {
   id: string;
   code: string | null;
   name: string;
+  companyEntityName?: string | null;
   counterparty?: string | null;
   source?: string | null;
   contractTypeKey?: string | null;
   effectiveVersion?: {
     signingSubjectType: string | null;
+    companyEntityNameSnapshot?: string | null;
+    affiliateNameSnapshot?: string | null;
     settlementMode?: string | null;
     isHistoricalUpward?: boolean;
     amountLimitType: string | null;
@@ -58,6 +61,7 @@ export interface ContractDrilldownAffiliateContractInput {
   ledgerId: string;
   entryKind?: string | null;
   externalContractReference: string | null;
+  affiliateNameSnapshot?: string | null;
   counterpartyName?: string | null;
   amountNature?: string | null;
   amountCents?: bigint | null;
@@ -71,6 +75,7 @@ export interface ContractDrilldownCompanyContractInput {
   id: string;
   contractName: string | null;
   contractReference?: string | null;
+  affiliateNameSnapshot?: string | null;
   companyEntityNameSnapshot?: string | null;
   amountNature?: string | null;
   amountCents?: bigint | null;
@@ -91,6 +96,7 @@ export interface ContractDrilldownRow {
   unpaidCents: string | null;
   approvalPendingRequestCents: string;
   approvedPendingPaymentCents: string;
+  signingParty?: string | null;
   counterpartyName?: string;
   contractRelationship?: "inside" | "outside" | "upward" | "unclassified";
   isInternalUpward?: boolean;
@@ -179,6 +185,7 @@ export function mergeContractDrilldown(input: {
     {
       ledgerId: string;
       externalContractReference: string | null;
+      affiliateNameSnapshot: string | null;
       counterpartyName: string | null;
       amountCents: bigint | null;
       sourceMode: string | null;
@@ -201,6 +208,7 @@ export function mergeContractDrilldown(input: {
       affiliateById.set(row.ledgerId, {
         ledgerId: row.ledgerId,
         externalContractReference: row.externalContractReference,
+        affiliateNameSnapshot: row.affiliateNameSnapshot ?? null,
         counterpartyName: row.counterpartyName ?? null,
         amountCents: delta,
         sourceMode: row.sourceMode ?? null,
@@ -211,12 +219,15 @@ export function mergeContractDrilldown(input: {
       if (row.entryKind === "original") {
         existing.externalContractReference =
           row.externalContractReference ?? existing.externalContractReference;
+        existing.affiliateNameSnapshot =
+          row.affiliateNameSnapshot ?? existing.affiliateNameSnapshot;
         existing.counterpartyName = row.counterpartyName ?? existing.counterpartyName;
         existing.sourceMode = row.sourceMode ?? existing.sourceMode;
         existing.approvalApplicationId =
           row.approvalApplicationId ?? existing.approvalApplicationId;
       } else {
         existing.externalContractReference ??= row.externalContractReference;
+        existing.affiliateNameSnapshot ??= row.affiliateNameSnapshot ?? null;
         existing.counterpartyName ??= row.counterpartyName ?? null;
         existing.sourceMode ??= row.sourceMode ?? null;
         existing.approvalApplicationId ??= row.approvalApplicationId ?? null;
@@ -290,6 +301,20 @@ export function mergeContractDrilldown(input: {
       const company = companyById.get(contractKey);
 
       if (!includeAllEffective) {
+        const legacySigningParty =
+          (contract
+            ? (contract.effectiveVersion?.signingSubjectType === "affiliate" ||
+              contract.effectiveVersion?.signingSubjectType === "upward"
+                ? (contract.effectiveVersion.affiliateNameSnapshot?.trim() ||
+                    contract.companyEntityName?.trim() ||
+                    contract.effectiveVersion.companyEntityNameSnapshot?.trim())
+                : (contract.effectiveVersion?.companyEntityNameSnapshot?.trim() ||
+                    contract.companyEntityName?.trim()))
+            : affiliate
+              ? affiliate.affiliateNameSnapshot?.trim()
+              : company
+                ? company.affiliateNameSnapshot?.trim()
+                : undefined) || undefined;
         return {
           contractKey,
           contractCode: contract?.code ?? "",
@@ -298,6 +323,7 @@ export function mergeContractDrilldown(input: {
             affiliate?.externalContractReference ??
             company?.contractName ??
             "合同资料待核对",
+          ...(legacySigningParty ? { signingParty: legacySigningParty } : {}),
           contractKindLabel: contract
             ? ("下游合同" as const)
             : affiliate
@@ -422,10 +448,19 @@ export function mergeContractDrilldown(input: {
                 ? ("表内合同" as const)
                 : ("下游合同" as const);
 
+        const contractSigningParty =
+          (contractRelationship === "upward" || contractRelationship === "outside"
+            ? (version?.affiliateNameSnapshot?.trim() ||
+                contract.companyEntityName?.trim() ||
+                version?.companyEntityNameSnapshot?.trim())
+            : (version?.companyEntityNameSnapshot?.trim() ||
+                contract.companyEntityName?.trim())) || undefined;
+
         return {
           contractKey,
           contractCode: contract.code ?? "",
           contractName: contract.name,
+          ...(contractSigningParty ? { signingParty: contractSigningParty } : {}),
           counterpartyName: contract.counterparty ?? "",
           contractKindLabel,
           contractRelationship,
@@ -461,10 +496,12 @@ export function mergeContractDrilldown(input: {
           : targetProjectId
             ? `/合同工作台/已签补录?type=outside&projectId=${encodeURIComponent(targetProjectId)}`
             : undefined;
+        const affiliateSigningParty = affiliate.affiliateNameSnapshot?.trim() || undefined;
         return {
           contractKey,
           contractCode: "",
           contractName: affiliate.externalContractReference ?? "表外合同",
+          ...(affiliateSigningParty ? { signingParty: affiliateSigningParty } : {}),
           counterpartyName: affiliate.counterpartyName ?? "",
           contractKindLabel: "表外合同" as const,
           contractRelationship: "outside" as const,
@@ -503,10 +540,12 @@ export function mergeContractDrilldown(input: {
           : targetProjectId
             ? `/合同工作台/已签补录?type=upward&projectId=${encodeURIComponent(targetProjectId)}`
             : undefined;
+        const companySigningParty = company.affiliateNameSnapshot?.trim() || undefined;
         return {
           contractKey,
           contractCode: company.contractReference ?? "",
           contractName: company.contractName ?? "对上合同",
+          ...(companySigningParty ? { signingParty: companySigningParty } : {}),
           counterpartyName: company.companyEntityNameSnapshot ?? "",
           contractKindLabel: "对上合同" as const,
           contractRelationship: "upward" as const,

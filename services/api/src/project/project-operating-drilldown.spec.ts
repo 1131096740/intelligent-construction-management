@@ -616,4 +616,70 @@ describe("#668 全量在履约合同钻取 (includeAllEffectiveContracts: true)"
       unpaidCents: "7500"
     });
   });
+
+  it("透出 signingParty 给表内、表外及对上合同钻取行以支持双相对方展示", () => {
+    const rows = mergeContractDrilldown({
+      includeAllEffectiveContracts: true,
+      projectId: "proj-1",
+      projectionRows: [],
+      contracts: [
+        {
+          id: "c-inside",
+          code: "HT-IN-1",
+          name: "表内钢筋合同",
+          companyEntityName: "云南建工总公司",
+          counterparty: "华南钢材有限公司",
+          source: "system",
+          contractTypeKey: "material_purchase",
+          effectiveVersion: {
+            signingSubjectType: "our_company",
+            companyEntityNameSnapshot: "云南建工总公司",
+            amountLimitType: "capped",
+            numericProtocolVersion: 2,
+            amountCents: 100000n,
+            amountYuan: "1000.0000"
+          }
+        }
+      ],
+      affiliateContracts: [
+        {
+          ledgerId: "aff-1",
+          entryKind: "original",
+          externalContractReference: "BW-01",
+          affiliateNameSnapshot: "合作施工企业甲",
+          counterpartyName: "表外分包商乙",
+          amountNature: "fixed",
+          amountCents: 50000n,
+          effectDirection: "increase",
+          sourceMode: "post_sign_record"
+        }
+      ],
+      companyContracts: [
+        {
+          id: "up-1",
+          contractReference: "DS-01",
+          contractName: "对上分包协议",
+          affiliateNameSnapshot: "合作施工企业甲",
+          companyEntityNameSnapshot: "云南建工总公司",
+          amountNature: "fixed",
+          amountCents: 200000n,
+          sourceMode: "post_sign_record"
+        }
+      ],
+      paymentRequests: []
+    });
+
+    expect(rows.find((r) => r.contractKey === "c-inside")).toMatchObject({
+      signingParty: "云南建工总公司",
+      counterpartyName: "华南钢材有限公司"
+    });
+    expect(rows.find((r) => r.contractKey === "aff-1")).toMatchObject({
+      signingParty: "合作施工企业甲",
+      counterpartyName: "表外分包商乙"
+    });
+    expect(rows.find((r) => r.contractKey === "up-1")).toMatchObject({
+      signingParty: "合作施工企业甲",
+      counterpartyName: "云南建工总公司"
+    });
+  });
 });

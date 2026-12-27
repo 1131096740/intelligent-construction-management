@@ -1,3 +1,22 @@
+import {
+  buildPaymentSummaryTags,
+  buildSummaryTags,
+  cleanSummaryText,
+  formatContractChangeTag,
+  formatContractInvoiceTaxTag,
+  formatContractSummary,
+  formatContractTypeShortLabel,
+  formatExternalContractSummary,
+  formatGeneralProcurementCategoryLabel,
+  formatGeneralProcurementSummary,
+  formatItemListSummary,
+  formatSigningSubjectTag,
+  formatSpotPaymentSummary,
+  formatTaxRateBpsTag,
+  summarizeExpenseClaimLines,
+  summarizeSpotPaymentInvoiceTag,
+  summarizeSpotProcurementVersionInvoiceTag
+} from "../common/document-summary-metadata";
 import { isLegacySettlementApproval } from "../settlement/legacy-settlement-approval";
 import { isRetiredProjectEmployeeLoan } from "../project-expense/project-employee-loan-retirement";
 import { currentSpotPaymentDuty, spotPaymentDutyAssignments, spotPaymentDutySelect } from "../spot-procurement/spot-payment-execution-duty";
@@ -249,12 +268,16 @@ export interface WorkItem {
   title: string;
   /** 清晰的事由/事项摘要，供工作台与审批中心主列直接展示。 */
   summary?: string | null;
+  /** 简洁中文业务要素标签数组（每项 ≤ 14 字，最多 4 项），供前端 3 秒看清单据性质。 */
+  summaryTags?: string[];
   /** 可序列化的提交/创建时间 ISO 字符串（不依赖会被 JSON 丢弃的 Symbol）。 */
   submittedAt?: string | null;
   projectName: string;
   projectId?: string;
   businessCode: string;
   businessType?: string;
+  /** 差异化业务子类中文名（如员工报销/无合同直付/暂支备用金/表外合同审批/对上合同审批/代付归还审批）。 */
+  businessTypeLabel?: string | null;
   /** 审批进度面板查询专用业务类型（当工作项 businessType 与审批进度引擎类型不一致时提供精确映射）。 */
   progressBusinessType?: string;
   businessId?: string;
@@ -270,6 +293,10 @@ export interface WorkItem {
   applicantName?: string | null;
   /** 经办人（实际提交/跟进人员）。 */
   handlerName?: string | null;
+  /** 采购人姓名（零星采购申请/付款等有采购人快照时填充）。 */
+  purchaserName?: string | null;
+  /** 付款方/甲方/承担主体（公司主体、施工企业或公共现金）。 */
+  payerName?: string | null;
   /** 收款人/相对方（往来单位、供应商或收款方名称）。 */
   payeeName?: string | null;
   businessStatus?: string;
@@ -497,9 +524,13 @@ interface ApprovalBusinessDetail {
   projectId: string | null;
   projectName: string;
   businessCode: string;
+  businessTypeLabel?: string | null;
   title: string;
   summary?: string | null;
+  summaryTags?: string[];
+  payerName?: string | null;
   payeeName?: string | null;
+  purchaserName?: string | null;
   applicantName?: string | null;
   handlerName?: string | null;
   submittedAt?: string | null;
@@ -511,6 +542,88 @@ function cleanOptionalText(value: string | null | undefined): string | null {
   if (typeof value !== "string") return null;
   const trimmed = value.trim();
   return trimmed ? trimmed : null;
+}
+
+function resolveContractPayerName(
+  contract: { companyEntityName?: string | null } | null | undefined,
+  version?: {
+    signingSubjectType?: string | null;
+    companyEntityNameSnapshot?: string | null;
+    affiliateNameSnapshot?: string | null;
+  } | null
+): string | null {
+  if (version?.signingSubjectType === "affiliate" || version?.signingSubjectType === "upward") {
+    return (
+      cleanOptionalText(version.affiliateNameSnapshot) ??
+      cleanOptionalText(contract?.companyEntityName) ??
+      cleanOptionalText(version.companyEntityNameSnapshot)
+    );
+  }
+  return (
+    cleanOptionalText(contract?.companyEntityName) ??
+    cleanOptionalText(version?.companyEntityNameSnapshot)
+  );
+}
+
+function resolveExpenseClaimPayerName(row: {
+  paymentSubjectNameSnapshot?: string | null;
+  paymentSubject?: string | null;
+  loanFundingChannel?: string | null;
+  companyEntityNameSnapshot?: string | null;
+}): string | null {
+  return (
+    cleanOptionalText(row.paymentSubjectNameSnapshot) ??
+    (row.paymentSubject === "public_cash" || row.loanFundingChannel === "public_cash"
+      ? "公共现金"
+      : cleanOptionalText(row.companyEntityNameSnapshot))
+  );
+}
+
+function resolveSpotPaymentPayerName(row: {
+  payerCompanyNameSnapshot?: string | null;
+  payerAccountKind?: string | null;
+  originalDebtorCompanyName?: string | null;
+}): string | null {
+  return (
+    cleanOptionalText(row.payerCompanyNameSnapshot) ??
+    (row.payerAccountKind === "public_cash"
+      ? "公共现金"
+      : cleanOptionalText(row.originalDebtorCompanyName))
+  );
+}
+
+function extractTransferPayerName(frozenParties: unknown): string | null {
+  if (!frozenParties || typeof frozenParties !== "object" || Array.isArray(frozenParties)) {
+    return null;
+  }
+  const parties = frozenParties as Record<string, unknown>;
+  const rawSource = parties.sourceCompany ?? parties.source ?? parties.fromCompany;
+  const source =
+    rawSource && typeof rawSource === "object" && !Array.isArray(rawSource)
+      ? (rawSource as Record<string, unknown>)
+      : null;
+  return (
+    cleanOptionalText(typeof source?.name === "string" ? source.name : null) ??
+    cleanOptionalText(typeof parties.sourceCompanyName === "string" ? parties.sourceCompanyName : null) ??
+    cleanOptionalText(typeof parties.fromCompanyName === "string" ? parties.fromCompanyName : null)
+  );
+}
+
+function extractTransferPayeeName(frozenParties: unknown): string | null {
+  if (!frozenParties || typeof frozenParties !== "object" || Array.isArray(frozenParties)) {
+    return null;
+  }
+  const parties = frozenParties as Record<string, unknown>;
+  const rawDest = parties.destinationCompany ?? parties.destination ?? parties.toCompany;
+  const dest =
+    rawDest && typeof rawDest === "object" && !Array.isArray(rawDest)
+      ? (rawDest as Record<string, unknown>)
+      : null;
+  return (
+    cleanOptionalText(typeof dest?.name === "string" ? dest.name : null) ??
+    cleanOptionalText(typeof parties.destinationCompanyName === "string" ? parties.destinationCompanyName : null) ??
+    cleanOptionalText(typeof parties.toCompanyName === "string" ? parties.toCompanyName : null)
+  );
 }
 
 function toIsoDate(value: Date | string | null | undefined): string | null {
@@ -586,7 +699,23 @@ function finalizeWorkItemMetadata(
     const applicant = cleanOptionalText(item.applicantName);
     item.handlerName = handler ?? applicant ?? null;
     item.applicantName = applicant ?? handler ?? null;
+    item.payerName = cleanOptionalText(item.payerName) ?? cleanOptionalText(item.signingParty);
     item.payeeName = cleanOptionalText(item.payeeName);
+    if (item.purchaserName !== undefined) {
+      const cleanPurchaser = cleanOptionalText(item.purchaserName);
+      if (cleanPurchaser) item.purchaserName = cleanPurchaser;
+      else delete item.purchaserName;
+    }
+    if (item.businessTypeLabel !== undefined) {
+      const cleanLabel = cleanOptionalText(item.businessTypeLabel);
+      if (cleanLabel) item.businessTypeLabel = cleanLabel;
+      else delete item.businessTypeLabel;
+    }
+    if (item.summaryTags !== undefined) {
+      const normalizedTags = buildSummaryTags(item.summaryTags);
+      if (normalizedTags?.length) item.summaryTags = normalizedTags;
+      else delete item.summaryTags;
+    }
     item.currentNode = sanitizeApprovalDisplayText(item.currentNode, "待办理");
     if (!item.dutyStepKey) {
       const stepSuffix = cleanOptionalText(item.businessStatus) ?? item.currentNode;
@@ -2060,7 +2189,7 @@ export class MeService {
               source: { not: "historical_takeover" },
               voidedAt: null
             },
-            select: { id: true, projectId: true, code: true, temporaryCode: true, name: true, counterparty: true }
+            select: { id: true, projectId: true, code: true, temporaryCode: true, name: true, counterparty: true, companyEntityName: true }
           })
         : Promise.resolve([]),
       visibleProjectIds.length
@@ -2134,19 +2263,19 @@ export class MeService {
         ? this.prisma.contractVersion.findMany({
             where: { contractId: { in: contractIds }, status: "draft" },
             orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
-            select: { id: true, contractId: true, amountCents: true, amountYuan: true, numericProtocolVersion: true, changeType: true, draftData: true, createdAt: true, updatedAt: true }
+            select: { id: true, contractId: true, amountCents: true, amountYuan: true, numericProtocolVersion: true, changeType: true, signingSubjectType: true, companyEntityNameSnapshot: true, affiliateNameSnapshot: true, draftData: true, createdAt: true, updatedAt: true }
           })
         : Promise.resolve([]),
       takeoverContractIds.length
         ? this.prisma.contract.findMany({
             where: { id: { in: takeoverContractIds } },
-            select: { id: true, code: true, temporaryCode: true, name: true, counterparty: true }
+            select: { id: true, code: true, temporaryCode: true, name: true, counterparty: true, companyEntityName: true }
           })
         : Promise.resolve([]),
       takeoverVersionIds.length
         ? this.prisma.contractVersion.findMany({
             where: { id: { in: takeoverVersionIds } },
-            select: { id: true, amountCents: true }
+            select: { id: true, amountCents: true, signingSubjectType: true, companyEntityNameSnapshot: true, affiliateNameSnapshot: true }
           })
         : Promise.resolve([]),
       this.myTemplateDraftWorkItems(userId),
@@ -2170,6 +2299,7 @@ export class MeService {
           type: "draft" as const,
           title: contract.name,
           summary: contract.name,
+          payerName: resolveContractPayerName(contract, version),
           payeeName: contract.counterparty ?? null,
           submittedAt: toIsoDate(version.createdAt ?? version.updatedAt),
           projectName: projectNameById.get(contract.projectId) ?? contract.projectId,
@@ -2210,11 +2340,13 @@ export class MeService {
       })),
       ...takeovers.map((takeover) => {
         const contract = takeoverContractById.get(takeover.contractId);
+        const takeoverVersion = takeoverVersionById.get(takeover.contractVersionId);
         return {
           id: `takeover:${takeover.id}`,
           type: "contract_takeover" as const,
           title: contract?.name ?? "历史合同接管",
           summary: contract?.name ?? "历史合同接管",
+          payerName: resolveContractPayerName(contract, takeoverVersion),
           payeeName: contract?.counterparty ?? null,
           submittedAt: toIsoDate(takeover.createdAt ?? takeover.updatedAt),
           projectName: projectNameById.get(takeover.projectId) ?? takeover.projectId,
@@ -2257,6 +2389,7 @@ export class MeService {
         type: "draft" as const,
         title: "零星材料付款草稿",
         summary: draft.paymentNote?.trim() || draft.payeeNameSnapshot?.trim() || draft.merchantNameSnapshot?.trim() || "零星材料付款草稿",
+        payerName: resolveSpotPaymentPayerName(draft),
         payeeName: draft.payeeNameSnapshot?.trim() || draft.merchantNameSnapshot?.trim() || null,
         submittedAt: toIsoDate(draft.createdAt ?? draft.updatedAt),
         projectName: projectNameById.get(draft.projectId) ?? draft.projectId,
@@ -2401,6 +2534,10 @@ export class MeService {
         projectId: true,
         reason: true,
         requestedAmountCents: true,
+        paymentSubject: true,
+        paymentSubjectNameSnapshot: true,
+        loanFundingChannel: true,
+        companyEntityNameSnapshot: true,
         applicantNameSnapshot: true,
         handledByNameSnapshot: true,
         payeeNameSnapshot: true,
@@ -2443,7 +2580,10 @@ export class MeService {
         type: "draft" as const,
         title: reason ? `${label}：${reason}` : `${label}草稿`,
         summary: reason ?? `${label}草稿`,
-        payeeName: cleanOptionalText(draft.payeeNameSnapshot),
+        payerName: resolveExpenseClaimPayerName(draft),
+        payeeName:
+          cleanOptionalText(draft.payeeNameSnapshot) ??
+          (draft.claimType === "reimbursement" || draft.claimType === "loan" ? applicantName : null),
         ...(applicantName ? { applicantName } : {}),
         ...(handlerName ? { handlerName } : {}),
         submittedAt: toIsoDate(draft.createdAt ?? draft.updatedAt),
@@ -2496,6 +2636,7 @@ export class MeService {
         id: true,
         code: true,
         projectId: true,
+        companyNameSnapshot: true,
         reason: true,
         requestedAmountCents: true,
         estimatedAmount: true,
@@ -2540,6 +2681,7 @@ export class MeService {
         type: "draft" as const,
         title: reason ? `综合采购申请：${reason}` : "综合采购申请草稿",
         summary: reason ?? "综合采购申请草稿",
+        payerName: cleanOptionalText(draft.companyNameSnapshot),
         ...(applicantName ? { applicantName, handlerName: applicantName } : {}),
         submittedAt: toIsoDate(draft.createdAt ?? draft.updatedAt),
         projectName: draft.projectId
@@ -2864,8 +3006,10 @@ export class MeService {
             signingSubjectType: true,
             companyEntityIdSnapshot: true,
             companyEntityVersionId: true,
+            companyEntityNameSnapshot: true,
             affiliateAssignmentId: true,
             affiliateBusinessPartyVersionId: true,
+            affiliateNameSnapshot: true,
             draftData: true
           }
         })
@@ -2895,7 +3039,7 @@ export class MeService {
     const contracts = visibleTakeovers.length
       ? await this.prisma.contract.findMany({
           where: { id: { in: [...new Set(visibleTakeovers.map((item) => item.contractId))] } },
-          select: { id: true, code: true, temporaryCode: true, name: true, counterparty: true }
+          select: { id: true, code: true, temporaryCode: true, name: true, counterparty: true, companyEntityName: true }
         })
       : [];
     const contractById = new Map(contracts.map((contract) => [contract.id, contract]));
@@ -2932,6 +3076,8 @@ export class MeService {
         businessId: takeover.id,
         contractRelationshipLabel: CONTRACT_RELATIONSHIP_LABELS[downstreamContractRelationship(version ?? {})],
         title: contract?.name ?? "历史合同接管",
+        payerName: resolveContractPayerName(contract, version),
+        payeeName: cleanOptionalText(contract?.counterparty),
         projectName: projectNameById.get(takeover.projectId) ?? takeover.projectId,
         businessCode: code,
         amountText: this.amountText(version?.amountCents ?? 0n),
@@ -2978,7 +3124,7 @@ export class MeService {
       typeof this.prisma.contract?.findMany === "function"
         ? this.prisma.contract.findMany({
             where: { id: { in: [...new Set(takeovers.map((item) => item.contractId))] } },
-            select: { id: true, code: true, temporaryCode: true, name: true }
+            select: { id: true, code: true, temporaryCode: true, name: true, counterparty: true, companyEntityName: true }
           })
         : Promise.resolve([]),
       typeof this.prisma.contractVersion?.findMany === "function"
@@ -2990,8 +3136,10 @@ export class MeService {
               signingSubjectType: true,
               companyEntityIdSnapshot: true,
               companyEntityVersionId: true,
+              companyEntityNameSnapshot: true,
               affiliateAssignmentId: true,
-              affiliateBusinessPartyVersionId: true
+              affiliateBusinessPartyVersionId: true,
+              affiliateNameSnapshot: true
             }
           })
         : Promise.resolve([])
@@ -3015,6 +3163,8 @@ export class MeService {
         businessId: takeover.id,
         contractRelationshipLabel: CONTRACT_RELATIONSHIP_LABELS[downstreamContractRelationship(version ?? {})],
         title: contract?.name ?? "历史合同接管",
+        payerName: resolveContractPayerName(contract, version),
+        payeeName: cleanOptionalText(contract?.counterparty),
         projectName: projectNameById.get(takeover.projectId) ?? takeover.projectId,
         businessCode: contract?.code ?? contract?.temporaryCode ?? takeover.contractId,
         amountText: this.amountText(version?.amountCents ?? 0n),
@@ -3116,7 +3266,7 @@ export class MeService {
       }),
       this.prisma.contract.findMany({
         where: { id: { in: [...new Set(assigned.map((takeover) => takeover.contractId))] } },
-        select: { id: true, code: true, temporaryCode: true, name: true }
+        select: { id: true, code: true, temporaryCode: true, name: true, counterparty: true, companyEntityName: true }
       }),
       typeof this.prisma.contractVersion?.findMany === "function"
         ? this.prisma.contractVersion.findMany({
@@ -3126,8 +3276,10 @@ export class MeService {
               signingSubjectType: true,
               companyEntityIdSnapshot: true,
               companyEntityVersionId: true,
+              companyEntityNameSnapshot: true,
               affiliateAssignmentId: true,
-              affiliateBusinessPartyVersionId: true
+              affiliateBusinessPartyVersionId: true,
+              affiliateNameSnapshot: true
             }
           })
         : Promise.resolve([])
@@ -3181,15 +3333,17 @@ export class MeService {
     duty: ContractTakeoverHandoverDuty,
     contractById: ReadonlyMap<
       string,
-      { id: string; code: string | null; temporaryCode: string | null; name: string }
+      { id: string; code: string | null; temporaryCode: string | null; name: string; counterparty?: string | null; companyEntityName?: string | null }
     >,
     version:
       | {
           signingSubjectType?: string | null;
           companyEntityIdSnapshot?: string | null;
           companyEntityVersionId?: string | null;
+          companyEntityNameSnapshot?: string | null;
           affiliateAssignmentId?: string | null;
           affiliateBusinessPartyVersionId?: string | null;
+          affiliateNameSnapshot?: string | null;
         }
       | undefined,
     projectNameById: ReadonlyMap<string, string>,
@@ -3209,6 +3363,8 @@ export class MeService {
       businessId: takeover.id,
       contractRelationshipLabel: CONTRACT_RELATIONSHIP_LABELS[downstreamContractRelationship(version ?? {})],
       title: contract?.name ?? "历史合同接管",
+      payerName: resolveContractPayerName(contract, version),
+      payeeName: cleanOptionalText(contract?.counterparty),
       projectName: projectNameById.get(takeover.projectId) ?? takeover.projectId,
       businessCode: code,
       amountText: "",
@@ -3282,7 +3438,7 @@ export class MeService {
       contractIds.length && typeof this.prisma.contract?.findMany === "function"
         ? this.prisma.contract.findMany({
             where: { id: { in: contractIds } },
-            select: { id: true, name: true, counterparty: true }
+            select: { id: true, name: true, counterparty: true, companyEntityName: true }
           })
         : Promise.resolve([]),
       this.applicantNamesById(payments.map((payment) => payment.applicantUserId))
@@ -3308,6 +3464,9 @@ export class MeService {
         title: "登记实际付款",
         summary,
         submittedAt: payment.submittedAt ?? payment.createdAt ?? payment.expectedPaymentUpdatedAt,
+        payerName:
+          cleanOptionalText(contract?.companyEntityName) ??
+          cleanOptionalText((payment as { plannedPayerAccountNameSnapshot?: string | null }).plannedPayerAccountNameSnapshot),
         payeeName: cleanOptionalText(contract?.counterparty),
         applicantName: handlerName ?? undefined,
         handlerName,
@@ -3425,7 +3584,7 @@ export class MeService {
     const claims = await this.prisma.expenseClaim.findMany({
       where: { voidedAt: null, OR: filters },
       orderBy: [{ approvedAt: "desc" }, { id: "asc" }],
-      select: { id: true, projectId: true, code: true, claimType: true, loanFundingChannel: true, paymentSubject: true, status: true,
+      select: { id: true, projectId: true, code: true, claimType: true, loanFundingChannel: true, paymentSubject: true, paymentSubjectNameSnapshot: true, companyEntityNameSnapshot: true, status: true,
         reason: true, applicantNameSnapshot: true, handledByNameSnapshot: true, payeeNameSnapshot: true, submittedAt: true, createdAt: true,
         requestedAmountCents: true, companyPayableAmountCents: true, fundedAmountCents: true, approvedAt: true, updatedAt: true }
     });
@@ -3476,7 +3635,10 @@ export class MeService {
         title,
         summary: cleanOptionalText(claim.reason) ?? title,
         submittedAt: toIsoDate(claim.submittedAt ?? claim.createdAt ?? started),
-        payeeName: cleanOptionalText(claim.payeeNameSnapshot),
+        payerName: resolveExpenseClaimPayerName(claim),
+        payeeName:
+          cleanOptionalText(claim.payeeNameSnapshot) ??
+          (claim.claimType === "reimbursement" || claim.claimType === "loan" ? applicantName : null),
         applicantName: applicantName ?? handlerName ?? undefined,
         handlerName,
         projectName: projectId ? names.get(projectId) ?? "所属项目" : "公司日常（无项目）",
@@ -3507,6 +3669,7 @@ export class MeService {
         id: true,
         code: true,
         projectId: true,
+        payerCompanyNameSnapshot: true,
         payeeNameSnapshot: true,
         expectedContractSummary: true,
         urgencyReason: true,
@@ -3535,6 +3698,7 @@ export class MeService {
         title: `待登记暂付实付（${row.payeeNameSnapshot}）`,
         summary: [cleanOptionalText(row.expectedContractSummary), cleanOptionalText(row.urgencyReason)].filter(Boolean).join(" · ") || cleanOptionalText(row.payeeNameSnapshot),
         submittedAt: toIsoDate(row.createdAt ?? started),
+        payerName: cleanOptionalText(row.payerCompanyNameSnapshot),
         payeeName: cleanOptionalText(row.payeeNameSnapshot),
         applicantName: handlerName ?? undefined,
         handlerName,
@@ -3604,6 +3768,8 @@ export class MeService {
       select: {
         ...spotPaymentDutySelect,
         payerAccountKind: true,
+        payerCompanyNameSnapshot: true,
+        originalDebtorCompanyName: true,
         handlerUserId: true,
         createdByUserId: true,
         payeeNameSnapshot: true,
@@ -3641,6 +3807,7 @@ export class MeService {
         title: isPublicCashPayment ? "登记零星材料现金实付" : "登记零星材料实付与凭证",
         summary: cleanOptionalText(payment.paymentNote) ?? (payeeName ? `零星材料付款（${payeeName}）` : `零星材料付款 ${payment.code}`),
         submittedAt: toIsoDate(payment.submittedAt ?? payment.createdAt ?? payment.updatedAt),
+        payerName: resolveSpotPaymentPayerName(payment),
         payeeName,
         applicantName,
         handlerName,
@@ -3758,7 +3925,7 @@ export class MeService {
       const queue = blocked ? result.blocked : result.pending;
       const itemTime = directorConfirm && pendingV2Review ? pendingV2Review.createdAt : version.updatedAt;
       queue.push({ id: `contract-v2-${seal ? "seal" : directorConfirm ? "archive-confirm" : "archive"}:${version.id}`, type: blocked ? "blocker" : "archive", actionGroup: blocked ? "other" : (seal ? "approval" : directorConfirm ? "review" : "supplement"), businessType: "contract_version", progressBusinessType: seal ? "contract_seal" : "contract_archive", businessId: version.id,
-        title: contract.name, projectName: names.get(contract.projectId) ?? "所属项目", businessCode: code,
+        title: contract.name, payerName: resolveContractPayerName(contract, version), payeeName: cleanOptionalText(contract.counterparty), projectName: names.get(contract.projectId) ?? "所属项目", businessCode: code,
         amountText: version.amountYuan === null ? "金额待确定" : `${version.amountYuan.toFixed(4)} 元`,
         currentNode: blocked
           ? (seal ? "盖章办理暂不可用" : "归档办理暂不可用")
@@ -3793,7 +3960,7 @@ export class MeService {
     }
     const contracts = await this.prisma.contract.findMany({
       where: { projectId: { in: sealProjectIds }, voidedAt: null },
-      select: { id: true, projectId: true, code: true, temporaryCode: true, name: true, ownerUserId: true }
+      select: { id: true, projectId: true, code: true, temporaryCode: true, name: true, counterparty: true, companyEntityName: true, ownerUserId: true }
     });
     if (!contracts.length) return [];
     const contractById = new Map(contracts.map((contract) => [contract.id, contract]));
@@ -3810,6 +3977,8 @@ export class MeService {
         amountCents: true,
         numericProtocolVersion: true,
         signingSubjectType: true,
+        companyEntityNameSnapshot: true,
+        affiliateNameSnapshot: true,
         contractGovernanceVersion: true,
         updatedAt: true
       }
@@ -3873,6 +4042,8 @@ export class MeService {
         projectId: contract.projectId,
         projectName: projectNameById.get(contract.projectId) ?? contract.projectId,
         title: contract.name,
+        payerName: resolveContractPayerName(contract, version),
+        payeeName: cleanOptionalText(contract.counterparty),
         amountText: this.amountText(version.amountCents),
         currentNode: "待同意用章",
         [workItemNoticeAt]: version.updatedAt,
@@ -3900,6 +4071,7 @@ export class MeService {
         reason: true,
         status: true,
         amountCents: true,
+        frozenParties: true,
         sourceProjectId: true,
         destinationProjectId: true,
         requiresParallelRepaymentApproval: true,
@@ -3913,10 +4085,16 @@ export class MeService {
     return submitted.map((row) => {
       const pid = row.sourceProjectId ?? row.destinationProjectId;
       const itemTime = row.createdAt;
+      const isRepayment = Boolean(row.requiresParallelRepaymentApproval);
+      const summaryTags = buildSummaryTags([
+        isRepayment ? "代付归还" : "内部互转",
+        pid ? null : "公司自有资金"
+      ]);
       return {
         id: `company-transfer-started:${row.id}`,
         type: "approval" as const,
         businessType: "company_transfer",
+        businessTypeLabel: isRepayment ? "代付归还审批" : "公司互转审批",
         businessId: row.id,
         businessCode: row.code,
         businessStatus: row.status,
@@ -3924,9 +4102,13 @@ export class MeService {
         projectName: pid
           ? (projectNameById.get(pid) ?? "项目资金")
           : "公司自有资金",
-        title: row.requiresParallelRepaymentApproval
+        title: isRepayment
           ? `公司代付款归还审批：${row.reason || row.code}`
           : `公司互转审批：${row.reason || row.code}`,
+        summary: cleanOptionalText(row.reason) ?? row.code,
+        ...(summaryTags?.length ? { summaryTags } : {}),
+        payerName: extractTransferPayerName(row.frozenParties),
+        payeeName: extractTransferPayeeName(row.frozenParties),
         amountText: `${formatMoneyCentsAsPlainYuan(row.amountCents)} 元`,
         currentNode: row.requiresParallelRepaymentApproval ? "多人审批" : "董事长或总经理任一人审批",
         [workItemNoticeAt]: itemTime,
@@ -3956,7 +4138,7 @@ export class MeService {
 
     const contracts = await this.prisma.contract.findMany({
       where: { projectId: { in: projectIds }, voidedAt: null },
-      select: { id: true, projectId: true, code: true, temporaryCode: true, name: true, counterparty: true, ownerUserId: true }
+      select: { id: true, projectId: true, code: true, temporaryCode: true, name: true, counterparty: true, companyEntityName: true, ownerUserId: true }
     });
     const contractById = new Map(contracts.map((contract) => [contract.id, contract]));
     const versions = contracts.length
@@ -3971,6 +4153,7 @@ export class MeService {
             id: true,
             contractId: true,
             amountCents: true, numericProtocolVersion: true, signingSubjectType: true,
+            companyEntityNameSnapshot: true, affiliateNameSnapshot: true,
             updatedAt: true,
             contractGovernanceVersion: true
           }
@@ -4024,6 +4207,7 @@ export class MeService {
           projectId: contract.projectId,
           title: contract.name,
           summary: contract.name,
+          payerName: resolveContractPayerName(contract, version),
           payeeName: cleanOptionalText(contract.counterparty),
           projectName: projectNameById.get(contract.projectId) ?? contract.projectId,
           businessCode: code,
@@ -4066,7 +4250,7 @@ export class MeService {
       where: {
         id: { in: [...new Set(versions.map((item) => item.contractId))] }
       },
-      select: { id: true, projectId: true, code: true, temporaryCode: true, name: true }
+      select: { id: true, projectId: true, code: true, temporaryCode: true, name: true, counterparty: true, companyEntityName: true }
     }) : [];
     const contractById = new Map(contracts.map((item) => [item.id, item]));
     return versions.flatMap((version) => {
@@ -4081,6 +4265,8 @@ export class MeService {
         businessType: "contract_version",
         businessId: version.id,
         title: contract.name,
+        payerName: cleanOptionalText(contract.companyEntityName),
+        payeeName: cleanOptionalText(contract.counterparty),
         projectName: projectNameById.get(contract.projectId) ?? contract.projectId,
         businessCode: code,
         amountText: this.amountText(version.amountCents),
@@ -4143,7 +4329,7 @@ export class MeService {
         id: { in: [...new Set(versions.map((item) => item.contractId))] },
         projectId: { in: staffProjectIds }
       },
-      select: { id: true, projectId: true, code: true, temporaryCode: true, name: true }
+      select: { id: true, projectId: true, code: true, temporaryCode: true, name: true, counterparty: true, companyEntityName: true }
     }) : [];
     const contractById = new Map(contracts.map((item) => [item.id, item]));
     return versions.flatMap((version) => {
@@ -4157,6 +4343,8 @@ export class MeService {
         businessType: "contract_version",
         businessId: version.id,
         title: contract.name,
+        payerName: cleanOptionalText(contract.companyEntityName),
+        payeeName: cleanOptionalText(contract.counterparty),
         projectName: projectNameById.get(contract.projectId) ?? contract.projectId,
         businessCode: code,
         amountText: this.amountText(version.amountCents),
@@ -4211,7 +4399,7 @@ export class MeService {
     const contracts = settlements.length
       ? await this.prisma.contract.findMany({
           where: { id: { in: [...new Set(settlements.map((settlement) => settlement.contractId))] } },
-          select: { id: true, name: true, counterparty: true }
+          select: { id: true, name: true, counterparty: true, companyEntityName: true }
         })
       : [];
     const contractById = new Map(contracts.map((contract) => [contract.id, contract]));
@@ -4231,6 +4419,7 @@ export class MeService {
         projectId: settlement.projectId,
         title: contract?.name ?? `结算 ${settlement.periodLabel}`,
         summary: [cleanOptionalText(contract?.name), cleanOptionalText(settlement.periodLabel)].filter(Boolean).join(" · ") || `结算 ${settlement.periodLabel}`,
+        payerName: cleanOptionalText(contract?.companyEntityName),
         payeeName: cleanOptionalText(contract?.counterparty),
         projectName: projectNameById.get(settlement.projectId) ?? settlement.projectId,
         businessCode: settlement.code,
@@ -4320,29 +4509,34 @@ export class MeService {
           ]
         }
       },
-      select: { id: true, name: true }
+      select: { id: true, name: true, counterparty: true, companyEntityName: true }
     });
     const contractById = new Map(contracts.map((contract) => [contract.id, contract]));
     return settlements
       .filter((settlement) => failedSettlementIds.has(settlement.id))
-      .map((settlement) => ({
-        id: `settlement-generation-retry:${settlement.id}`,
-        type: "archive" as const,
-        actionGroup: "supplement" as const,
-        title: contractById.get(settlement.contractId)?.name ?? `结算 ${settlement.periodLabel}`,
-        projectName: projectNameById.get(settlement.projectId) ?? settlement.projectId,
-        businessCode: settlement.code,
-        businessType: "settlement",
-        progressBusinessType: "settlement_archive",
-        businessId: settlement.id,
-        amountText: this.amountText(settlement.amountCents),
-        currentNode: "最终结算文件生成失败",
-        [workItemNoticeAt]: settlement.updatedAt,
-        stayedText: this.stayedText(settlement.updatedAt),
-        nextAction: "重试生成结算签名合成件",
-        targetPath: `/结算管理/${encodeURIComponent(settlement.code)}`,
-        tone: "danger" as const
-      }));
+      .map((settlement) => {
+        const contract = contractById.get(settlement.contractId);
+        return {
+          id: `settlement-generation-retry:${settlement.id}`,
+          type: "archive" as const,
+          actionGroup: "supplement" as const,
+          title: contract?.name ?? `结算 ${settlement.periodLabel}`,
+          payerName: cleanOptionalText(contract?.companyEntityName),
+          payeeName: cleanOptionalText(contract?.counterparty),
+          projectName: projectNameById.get(settlement.projectId) ?? settlement.projectId,
+          businessCode: settlement.code,
+          businessType: "settlement",
+          progressBusinessType: "settlement_archive",
+          businessId: settlement.id,
+          amountText: this.amountText(settlement.amountCents),
+          currentNode: "最终结算文件生成失败",
+          [workItemNoticeAt]: settlement.updatedAt,
+          stayedText: this.stayedText(settlement.updatedAt),
+          nextAction: "重试生成结算签名合成件",
+          targetPath: `/结算管理/${encodeURIComponent(settlement.code)}`,
+          tone: "danger" as const
+        };
+      });
   }
 
   private async attachIndependentApprovalReminders(userId: string, pending: WorkItem[], evaluatedAt: Date): Promise<WorkItem[]> {
@@ -4662,13 +4856,20 @@ export class MeService {
           ? parallelDirectDutyEntries.map((entry) => entry.idx).join(",")
           : String(resolvedNodeIndex);
       const approvedStepCount = countApprovedDutySteps(instance.frozenNodes);
+      const detailSummaryTags = detail.summaryTags?.length ? buildSummaryTags(detail.summaryTags) : undefined;
+      const detailPurchaserName = cleanOptionalText(detail.purchaserName);
+      const detailBusinessTypeLabel = cleanOptionalText(detail.businessTypeLabel);
       const workItem: WorkItem = {
         id: `approval:${instance.id}`,
         type: "approval",
         title: detail.title,
         summary: cleanOptionalText(detail.summary) ?? deriveSummaryFromTitle(detail.title),
+        ...(detailSummaryTags?.length ? { summaryTags: detailSummaryTags } : {}),
+        ...(detailBusinessTypeLabel ? { businessTypeLabel: detailBusinessTypeLabel } : {}),
         submittedAt: detail.submittedAt ?? toIsoDate(instance.createdAt ?? instance.updatedAt),
+        payerName: cleanOptionalText(detail.payerName),
         payeeName: cleanOptionalText(detail.payeeName),
+        ...(detailPurchaserName ? { purchaserName: detailPurchaserName } : {}),
         projectName: detail.projectName,
         projectId: detail.projectId ?? undefined,
         businessCode: detail.businessCode,
@@ -4792,13 +4993,20 @@ export class MeService {
         instanceApplicantName ??
         resolvedApplicantName ??
         null;
+      const detailSummaryTags = detail.summaryTags?.length ? buildSummaryTags(detail.summaryTags) : undefined;
+      const detailPurchaserName = cleanOptionalText(detail.purchaserName);
+      const detailBusinessTypeLabel = cleanOptionalText(detail.businessTypeLabel);
       const handledItem: WorkItem = {
         id: `handled-approval:${log.id}`,
         type: "approval",
         title: detail.title,
         summary: cleanOptionalText(detail.summary) ?? deriveSummaryFromTitle(detail.title),
+        ...(detailSummaryTags?.length ? { summaryTags: detailSummaryTags } : {}),
+        ...(detailBusinessTypeLabel ? { businessTypeLabel: detailBusinessTypeLabel } : {}),
         submittedAt: detail.submittedAt ?? toIsoDate(instance.createdAt ?? log.createdAt),
+        payerName: cleanOptionalText(detail.payerName),
         payeeName: cleanOptionalText(detail.payeeName),
+        ...(detailPurchaserName ? { purchaserName: detailPurchaserName } : {}),
         projectName: detail.projectName,
         projectId: detail.projectId ?? undefined,
         businessCode: detail.businessCode,
@@ -4869,6 +5077,10 @@ export class MeService {
                 .toFixed(0)
             )
           : row.requestedAmountCents;
+      const generalSummaryTags = buildSummaryTags([
+        formatGeneralProcurementCategoryLabel(row.category),
+        row.projectId ? null : "公司日常"
+      ]);
       result.set(`general_procurement:${row.id}`, {
         requestProtocolVersion: row.requestProtocolVersion,
         projectId: row.projectId,
@@ -4876,8 +5088,11 @@ export class MeService {
           ? procurementProjectNames.get(row.projectId) ?? "所属项目"
           : "公司日常",
         businessCode: row.code,
+        businessTypeLabel: "综合采购审批",
         title: `综合采购申请：${row.reason || "详见采购清单"}`,
-        summary: cleanOptionalText(row.reason) ?? "详见采购清单",
+        summary: formatGeneralProcurementSummary(row.reason, row.lines, "详见采购清单") ?? "详见采购清单",
+        ...(generalSummaryTags?.length ? { summaryTags: generalSummaryTags } : {}),
+        payerName: cleanOptionalText(row.companyNameSnapshot),
         applicantName: cleanOptionalText(row.applicantNameSnapshot),
         handlerName: cleanOptionalText(row.applicantNameSnapshot),
         submittedAt: toIsoDate(row.createdAt),
@@ -4899,6 +5114,7 @@ export class MeService {
           id: true,
           code: true,
           projectId: true,
+          payerCompanyNameSnapshot: true,
           payeeNameSnapshot: true,
           expectedContractSummary: true,
           urgencyReason: true,
@@ -4912,11 +5128,14 @@ export class MeService {
           projectId: row.projectId,
           projectName: tempProjects.get(row.projectId) ?? "所属项目",
           businessCode: row.code,
+          businessTypeLabel: "待补合同暂付款审批",
           title: `待补合同暂付款：${row.payeeNameSnapshot}（${row.expectedContractSummary}）`,
           summary:
             [cleanOptionalText(row.expectedContractSummary), cleanOptionalText(row.urgencyReason)]
               .filter(Boolean)
               .join(" · ") || cleanOptionalText(row.payeeNameSnapshot),
+          summaryTags: ["待补合同暂付"],
+          payerName: cleanOptionalText(row.payerCompanyNameSnapshot),
           payeeName: cleanOptionalText(row.payeeNameSnapshot),
           submittedAt: toIsoDate(row.createdAt),
           amountCents: row.requestedAmountCents,
@@ -4927,7 +5146,7 @@ export class MeService {
     if (tempExpenseIds.length && typeof this.prisma.temporaryContractAdvanceExpenseConversion?.findMany === "function") {
       const conversions = await this.prisma.temporaryContractAdvanceExpenseConversion.findMany({
         where: { id: { in: tempExpenseIds } },
-        include: { advance: { select: { id: true, projectId: true, code: true, payeeNameSnapshot: true } } }
+        include: { advance: { select: { id: true, projectId: true, code: true, payerCompanyNameSnapshot: true, payeeNameSnapshot: true } } }
       });
       const convProjects = await this.projectNames(conversions.map((row) => row.advance.projectId));
       for (const row of conversions) {
@@ -4937,6 +5156,7 @@ export class MeService {
           businessCode: row.code,
           title: `暂付款转无合同费用：${row.advance.payeeNameSnapshot}（原单 ${row.advance.code}）`,
           summary: cleanOptionalText((row as { reason?: string | null }).reason) ?? `暂付款转无合同费用（原单 ${row.advance.code}）`,
+          payerName: cleanOptionalText(row.advance.payerCompanyNameSnapshot),
           payeeName: cleanOptionalText(row.advance.payeeNameSnapshot),
           submittedAt: toIsoDate((row as { createdAt?: Date | null }).createdAt),
           amountCents: row.amountCents,
@@ -4990,20 +5210,38 @@ export class MeService {
           projectId: true,
           applicationCode: true,
           applicationType: true,
+          contractTypeKey: true,
           contractName: true,
+          summary: true,
+          taxRateBps: true,
+          affiliateNameSnapshot: true,
+          companyEntityNameSnapshot: true,
           counterpartyName: true,
           amountCents: true
         }
       });
       const extProjects = await this.projectNames(externalApps.map((row) => row.projectId));
       for (const row of externalApps) {
-        const typeLabel = row.applicationType === "outside" ? "表外合同审批" : "对上合同审批";
+        const isOutside = row.applicationType === "outside";
+        const typeLabel = isOutside ? "表外合同审批" : "对上合同审批";
+        const extSummaryTags = buildSummaryTags([
+          isOutside ? "表外" : "对上",
+          formatContractTypeShortLabel(
+            row.contractTypeKey,
+            null,
+            isOutside ? "outside" : "upward"
+          ),
+          formatTaxRateBpsTag(row.taxRateBps)
+        ]);
         result.set(`external_contract_application:${row.id}`, {
           projectId: row.projectId,
           projectName: extProjects.get(row.projectId) ?? "所属项目",
           businessCode: row.applicationCode,
+          businessTypeLabel: typeLabel,
           title: `${typeLabel}：${row.contractName}（${row.counterpartyName}）`,
-          summary: cleanOptionalText(row.contractName),
+          summary: formatExternalContractSummary(row.contractName, row.summary, row.applicationCode),
+          ...(extSummaryTags?.length ? { summaryTags: extSummaryTags } : {}),
+          payerName: cleanOptionalText(row.affiliateNameSnapshot) ?? cleanOptionalText(row.companyEntityNameSnapshot),
           payeeName: cleanOptionalText(row.counterpartyName),
           amountCents: row.amountCents,
           targetPath: `/合同工作台/表外对上/${encodeURIComponent(row.id)}`
@@ -5022,6 +5260,10 @@ export class MeService {
           projectId: true,
           projectNameSnapshot: true,
           borrowerNameSnapshot: true,
+          accountNameSnapshot: true,
+          fundingChannel: true,
+          preferredFundingChannel: true,
+          externalChannelLabel: true,
           amountYuan: true,
           reason: true
         }
@@ -5030,6 +5272,11 @@ export class MeService {
         outboundLoans.flatMap((row) => (row.projectId ? [row.projectId] : []))
       );
       for (const row of outboundLoans) {
+        const payerName =
+          cleanOptionalText(row.accountNameSnapshot) ??
+          (row.fundingChannel === "public_cash" || row.preferredFundingChannel === "public_cash"
+            ? "公共现金"
+            : cleanOptionalText(row.externalChannelLabel));
         result.set(`outbound_loan:${row.id}`, {
           projectId: row.projectId,
           projectName: row.projectId
@@ -5038,6 +5285,7 @@ export class MeService {
           businessCode: row.code,
           title: `对外出借审批：${row.borrowerNameSnapshot}（${row.reason || row.code}）`,
           summary: cleanOptionalText(row.reason) ?? row.code,
+          payerName,
           payeeName: cleanOptionalText(row.borrowerNameSnapshot),
           amountCents: BigInt(
             new Prisma.Decimal(row.amountYuan.toString())
@@ -5064,6 +5312,8 @@ export class MeService {
           projectId: true,
           projectNameSnapshot: true,
           borrowerNameSnapshot: true,
+          fundingChannel: true,
+          sourceCompanyEntity: { select: { name: true } },
           amountYuan: true,
           reason: true
         }
@@ -5072,6 +5322,10 @@ export class MeService {
         writeOffs.flatMap((row) => (row.projectId ? [row.projectId] : []))
       );
       for (const row of writeOffs) {
+        const payerName =
+          row.fundingChannel === "public_cash"
+            ? "公共现金"
+            : cleanOptionalText((row as { sourceCompanyEntity?: { name?: string | null } | null }).sourceCompanyEntity?.name);
         result.set(`outbound_loan_write_off:${row.id}`, {
           projectId: row.projectId,
           projectName: row.projectId
@@ -5079,6 +5333,8 @@ export class MeService {
             : "公司日常坏账损失",
           businessCode: row.code,
           title: `坏账核销审批：${row.borrowerNameSnapshot}（${row.reason || row.code}）`,
+          payerName,
+          payeeName: cleanOptionalText(row.borrowerNameSnapshot),
           amountCents: BigInt(
             new Prisma.Decimal(row.amountYuan.toString())
               .mul(100)
@@ -5098,7 +5354,7 @@ export class MeService {
         select: { id: true, contractId: true } });
       const contractIds = [...new Set(versions.map(row => row.contractId))];
       const contracts = contractIds.length ? await this.prisma.contract.findMany({ where: { id: { in: contractIds } },
-        select: { id: true, projectId: true, code: true } }) : [];
+        select: { id: true, projectId: true, code: true, counterparty: true, companyEntityName: true } }) : [];
       const projects = await this.projectNames(contracts.map(row => row.projectId));
       const contractById = new Map(contracts.map(row => [row.id, row]));
       const versionById = new Map(versions.map(row => [row.id, row]));
@@ -5108,6 +5364,8 @@ export class MeService {
         result.set(`contract_work_completion:${row.id}`, { projectId: contract.projectId,
           projectName: projects.get(contract.projectId) ?? "所属项目", businessCode: contract.code,
           title: `履约确认：${row.work}`,
+          payerName: cleanOptionalText(contract.companyEntityName),
+          payeeName: cleanOptionalText(contract.counterparty),
           amountCents: BigInt(new Prisma.Decimal(row.amountYuan.toString()).times(100).toFixed(0)),
           targetPath: approvalDutyTarget("contract", contract.code) });
       }
@@ -5136,13 +5394,15 @@ export class MeService {
         ? this.prisma.contractVersion.findMany({
             where: { id: { in: contractVersionIds } },
             select: { id: true, contractId: true, amountCents: true, numericProtocolVersion: true, status: true,
+              signingSubjectType: true, settlementMode: true, companyEntityNameSnapshot: true, affiliateNameSnapshot: true,
+              changeType: true, changeDirection: true, changeReason: true, invoiceType: true, defaultTaxRatePercent: true,
               documentContentRevision: true, documentContentFingerprint: true }
           })
         : Promise.resolve([]),
       settlementIds.length
         ? this.prisma.settlement.findMany({
             where: { id: { in: settlementIds } },
-            select: { id: true, projectId: true, contractId: true, code: true, periodLabel: true, amountCents: true }
+            select: { id: true, projectId: true, contractId: true, contractVersionId: true, code: true, periodLabel: true, amountCents: true }
           })
         : Promise.resolve([]),
       paymentIds.length
@@ -5152,6 +5412,11 @@ export class MeService {
               id: true,
               projectId: true,
               contractId: true,
+              contractVersionId: true,
+              settlementId: true,
+              affiliateContractFactId: true,
+              sourceType: true,
+              paymentSubjectType: true,
               code: true,
               paymentMatter: true,
               amountCalculationExplanation: true,
@@ -5169,6 +5434,7 @@ export class MeService {
               expenseType: true,
               expenseSubtype: true,
               paymentSubject: true,
+              counterpartyName: true,
               requestedAmountCents: true
             }
           })
@@ -5198,8 +5464,12 @@ export class MeService {
               id: true,
               projectId: true,
               procurementId: true,
+              procurementVersionId: true,
               code: true,
               settlementAmountCents: true,
+              payerCompanyNameSnapshot: true,
+              payerAccountKind: true,
+              originalDebtorCompanyName: true,
               payeeNameSnapshot: true,
               merchantNameSnapshot: true,
               paymentNote: true,
@@ -5209,32 +5479,152 @@ export class MeService {
           })
         : Promise.resolve([])
     ]);
-    const spotVersionLines =
-      spotVersionIds.length && typeof this.prisma.spotProcurementLine?.findMany === "function"
-        ? await this.prisma.spotProcurementLine.findMany({
-            where: { versionId: { in: spotVersionIds } },
+    const loadedSpotVersionIds = new Set(spotVersions.map((version) => version.id));
+    const spotPaymentVersionIds = [
+      ...new Set(
+        spotPayments
+          .map((payment) => payment.procurementVersionId)
+          .filter((id): id is string => typeof id === "string" && id.length > 0)
+      )
+    ];
+    const missingSpotPaymentVersionIds = spotPaymentVersionIds.filter(
+      (id) => !loadedSpotVersionIds.has(id)
+    );
+    const allSpotLineVersionIds = [...new Set([...spotVersionIds, ...spotPaymentVersionIds])];
+    const [spotVersionLines, extraSpotPaymentVersions, spotPaymentLines] = await Promise.all([
+      allSpotLineVersionIds.length && typeof this.prisma.spotProcurementLine?.findMany === "function"
+        ? this.prisma.spotProcurementLine.findMany({
+            where: { versionId: { in: allSpotLineVersionIds } },
             orderBy: { sortOrder: "asc" },
-            select: { versionId: true, materialName: true }
+            select: {
+              id: true,
+              versionId: true,
+              materialName: true,
+              invoiceMode: true,
+              invoiceType: true,
+              vatRateLabelSnapshot: true
+            }
           })
-        : [];
+        : Promise.resolve([]),
+      missingSpotPaymentVersionIds.length &&
+      typeof this.prisma.spotProcurementVersion?.findMany === "function"
+        ? this.prisma.spotProcurementVersion.findMany({
+            where: { id: { in: missingSpotPaymentVersionIds } },
+            select: {
+              id: true,
+              purchaserNameSnapshot: true,
+              applicationNameSnapshot: true
+            }
+          })
+        : Promise.resolve([]),
+      spotPayments.length &&
+      typeof this.prisma.spotProcurementPaymentLine?.findMany === "function"
+        ? this.prisma.spotProcurementPaymentLine.findMany({
+            where: { paymentId: { in: spotPayments.map((payment) => payment.id) } },
+            orderBy: { sortOrder: "asc" },
+            select: {
+              paymentId: true,
+              procurementLineId: true,
+              expectedInvoiceCondition: true,
+              vatRateLabelSnapshot: true
+            }
+          })
+        : Promise.resolve([])
+    ]);
     const spotMaterialNamesByVersionId = new Map<string, string[]>();
+    const spotLinesByVersionId = new Map<string, typeof spotVersionLines>();
+    const spotLineNameById = new Map<string, string>();
     for (const line of spotVersionLines) {
       const list = spotMaterialNamesByVersionId.get(line.versionId) ?? [];
       list.push(line.materialName);
       spotMaterialNamesByVersionId.set(line.versionId, list);
+      const lineList = spotLinesByVersionId.get(line.versionId) ?? [];
+      lineList.push(line);
+      spotLinesByVersionId.set(line.versionId, lineList);
+      if (line.id) {
+        spotLineNameById.set(line.id, line.materialName);
+      }
+    }
+    const spotVersionMetaById = new Map<
+      string,
+      { purchaserNameSnapshot?: string | null; applicationNameSnapshot?: string | null }
+    >();
+    for (const version of spotVersions) {
+      spotVersionMetaById.set(version.id, {
+        purchaserNameSnapshot: version.purchaserNameSnapshot,
+        applicationNameSnapshot: version.applicationNameSnapshot
+      });
+    }
+    for (const version of extraSpotPaymentVersions) {
+      spotVersionMetaById.set(version.id, version);
+    }
+    const spotPaymentLinesByPaymentId = new Map<string, typeof spotPaymentLines>();
+    for (const line of spotPaymentLines) {
+      const list = spotPaymentLinesByPaymentId.get(line.paymentId) ?? [];
+      list.push(line);
+      spotPaymentLinesByPaymentId.set(line.paymentId, list);
     }
     const contractIds = [
       ...versions.map((version) => version.contractId),
       ...settlements.map((settlement) => settlement.contractId),
       ...payments.map((payment) => payment.contractId).filter((id): id is string => typeof id === "string" && id.length > 0)
     ];
-    const contracts = contractIds.length
-      ? await this.prisma.contract.findMany({
-          where: { id: { in: [...new Set(contractIds)] } },
-          select: { id: true, projectId: true, code: true, temporaryCode: true, name: true, counterparty: true, voidedAt: true }
-        })
-      : [];
+    const affiliateFactIds = [
+      ...new Set(
+        payments
+          .filter((payment) => !payment.contractId && typeof payment.affiliateContractFactId === "string" && payment.affiliateContractFactId.length > 0)
+          .map((payment) => payment.affiliateContractFactId!)
+      )
+    ];
+    const loadedContractVersionIds = new Set(versions.map((version) => version.id));
+    const extraContractVersionIds = [
+      ...new Set(
+        [
+          ...settlements.map((settlement) => settlement.contractVersionId),
+          ...payments.map((payment) => payment.contractVersionId)
+        ].filter(
+          (id): id is string =>
+            typeof id === "string" && id.length > 0 && !loadedContractVersionIds.has(id)
+        )
+      )
+    ];
+    const [contracts, affiliateFacts, extraContractVersions] = await Promise.all([
+      contractIds.length
+        ? this.prisma.contract.findMany({
+            where: { id: { in: [...new Set(contractIds)] } },
+            select: { id: true, projectId: true, code: true, temporaryCode: true, name: true, contractTypeKey: true, counterparty: true, companyEntityName: true, voidedAt: true }
+          })
+        : Promise.resolve([]),
+      affiliateFactIds.length && typeof this.prisma.projectAffiliateContractFact?.findMany === "function"
+        ? this.prisma.projectAffiliateContractFact.findMany({
+            where: { id: { in: affiliateFactIds } },
+            select: { id: true, contractType: true, externalContractReference: true, counterpartyName: true, affiliateNameSnapshot: true }
+          })
+        : Promise.resolve([]),
+      extraContractVersionIds.length && typeof this.prisma.contractVersion?.findMany === "function"
+        ? this.prisma.contractVersion.findMany({
+            where: { id: { in: extraContractVersionIds } },
+            select: { id: true, signingSubjectType: true, settlementMode: true, companyEntityNameSnapshot: true, affiliateNameSnapshot: true }
+          })
+        : Promise.resolve([])
+    ]);
     const contractById = new Map(contracts.map((contract) => [contract.id, contract]));
+    const affiliateFactById = new Map(affiliateFacts.map((fact) => [fact.id, fact]));
+    const contractVersionSummaryById = new Map<
+      string,
+      {
+        signingSubjectType?: string | null;
+        settlementMode?: string | null;
+        companyEntityNameSnapshot?: string | null;
+        affiliateNameSnapshot?: string | null;
+      }
+    >();
+    for (const version of versions) {
+      contractVersionSummaryById.set(version.id, version);
+    }
+    for (const version of extraContractVersions) {
+      contractVersionSummaryById.set(version.id, version);
+    }
     const spotProcurementIds = [
       ...spotVersions.map((version) => version.procurementId),
       ...spotPayments.map((payment) => payment.procurementId)
@@ -5264,12 +5654,33 @@ export class MeService {
       const contract = contractById.get(version.contractId);
       if (!contract) continue;
       const code = contract.code ?? contract.temporaryCode ?? contract.id;
+      const relationship =
+        version.signingSubjectType === "affiliate"
+          ? "outside"
+          : version.signingSubjectType === "upward"
+            ? "upward"
+            : "inside";
+      const contractSummaryTags = buildSummaryTags([
+        formatSigningSubjectTag(version.signingSubjectType),
+        formatContractTypeShortLabel(contract.contractTypeKey, version.settlementMode, relationship),
+        formatContractChangeTag(version.changeType, version.changeDirection),
+        formatContractInvoiceTaxTag(version.invoiceType, version.defaultTaxRatePercent)
+      ]);
       result.set(`contract_version:${version.id}`, {
         projectId: contract.projectId,
         projectName: projectNames.get(contract.projectId) ?? contract.projectId,
         businessCode: code,
+        businessTypeLabel: "合同审批",
         title: `合同审批：${contract.name}`,
-        summary: cleanOptionalText(contract.name),
+        summary:
+          formatContractSummary(
+            contract.name,
+            version.changeType,
+            version.changeDirection,
+            version.changeReason
+          ) ?? cleanOptionalText(contract.name),
+        ...(contractSummaryTags?.length ? { summaryTags: contractSummaryTags } : {}),
+        payerName: resolveContractPayerName(contract, version),
         payeeName: cleanOptionalText(contract.counterparty),
         amountCents: version.amountCents,
         ...(version.numericProtocolVersion === 2 ? { contractApprovalVersion: {
@@ -5282,15 +5693,35 @@ export class MeService {
     }
     for (const settlement of settlements) {
       const contract = contractById.get(settlement.contractId);
+      const settlementVersion = settlement.contractVersionId
+        ? contractVersionSummaryById.get(settlement.contractVersionId)
+        : undefined;
+      const settlementRel =
+        settlementVersion?.signingSubjectType === "affiliate"
+          ? "outside"
+          : settlementVersion?.signingSubjectType === "upward"
+            ? "upward"
+            : "inside";
+      const settlementSummaryTags = buildSummaryTags([
+        formatSigningSubjectTag(settlementVersion?.signingSubjectType),
+        formatContractTypeShortLabel(
+          contract?.contractTypeKey,
+          settlementVersion?.settlementMode,
+          settlementRel
+        )
+      ]);
       result.set(`settlement:${settlement.id}`, {
         projectId: settlement.projectId,
         projectName: projectNames.get(settlement.projectId) ?? settlement.projectId,
         businessCode: settlement.code,
+        businessTypeLabel: "结算审批",
         title: `结算审批：${contract?.name ?? settlement.periodLabel}`,
         summary:
           [cleanOptionalText(contract?.name), cleanOptionalText(settlement.periodLabel)]
             .filter(Boolean)
             .join(" · ") || settlement.periodLabel,
+        ...(settlementSummaryTags?.length ? { summaryTags: settlementSummaryTags } : {}),
+        payerName: resolveContractPayerName(contract, settlementVersion),
         payeeName: cleanOptionalText(contract?.counterparty),
         amountCents: settlement.amountCents,
         targetPath: `/结算管理/${encodeURIComponent(settlement.code)}`
@@ -5298,28 +5729,58 @@ export class MeService {
     }
     for (const payment of payments) {
       const contract = payment.contractId ? contractById.get(payment.contractId) : undefined;
+      const paymentVersion = payment.contractVersionId
+        ? contractVersionSummaryById.get(payment.contractVersionId)
+        : undefined;
+      const affiliateFact = !contract && payment.affiliateContractFactId
+        ? affiliateFactById.get(payment.affiliateContractFactId)
+        : undefined;
+      const contractLabel =
+        cleanOptionalText(contract?.name) ??
+        cleanOptionalText(affiliateFact?.externalContractReference);
       const matter =
         cleanOptionalText(payment.paymentMatter) ??
         cleanOptionalText(payment.amountCalculationExplanation);
       const summary =
-        [cleanOptionalText(contract?.name), matter].filter(Boolean).join(" · ") ||
-        cleanOptionalText(contract?.name) ||
+        [contractLabel, matter].filter(Boolean).join(" · ") ||
+        contractLabel ||
         payment.code;
       const title = matter
-        ? `付款审批：${contract?.name ? `${contract.name}（${matter}）` : matter}`
-        : `付款审批：${contract?.name ?? payment.code}`;
+        ? `付款审批：${contractLabel ? `${contractLabel}（${matter}）` : matter}`
+        : `付款审批：${contractLabel ?? payment.code}`;
+      const paymentSummaryTags = buildPaymentSummaryTags({
+        sourceType: payment.sourceType,
+        settlementId: payment.settlementId,
+        signingSubjectType: paymentVersion?.signingSubjectType,
+        paymentSubjectType: payment.paymentSubjectType,
+        affiliateContractFactId: payment.affiliateContractFactId,
+        contractTypeKey: contract?.contractTypeKey ?? affiliateFact?.contractType,
+        settlementMode: paymentVersion?.settlementMode,
+        order: "nature_first"
+      });
       result.set(`payment_request:${payment.id}`, {
         projectId: payment.projectId,
         projectName: projectNames.get(payment.projectId) ?? payment.projectId,
         businessCode: payment.code,
+        businessTypeLabel: "付款审批",
         title,
         summary,
-        payeeName: cleanOptionalText(contract?.counterparty),
+        ...(paymentSummaryTags?.length ? { summaryTags: paymentSummaryTags } : {}),
+        payerName:
+          resolveContractPayerName(contract, paymentVersion) ??
+          cleanOptionalText(affiliateFact?.affiliateNameSnapshot),
+        payeeName: cleanOptionalText(contract?.counterparty) ?? cleanOptionalText(affiliateFact?.counterpartyName),
         amountCents: payment.requestedAmountCents,
         targetPath: `/付款管理/${encodeURIComponent(payment.code)}`
       });
     }
     for (const expense of expenses) {
+      const payerName =
+        expense.paymentSubject === "public_cash"
+          ? "公共现金"
+          : expense.paymentSubject === "company"
+            ? null
+            : cleanOptionalText(expense.paymentSubject);
       result.set(`project_expense_request:${expense.id}`, {
         historicalEmployeeLoan: isRetiredProjectEmployeeLoan(expense),
         projectId: expense.projectId,
@@ -5327,6 +5788,8 @@ export class MeService {
         businessCode: expense.code,
         title: `${projectExpenseApprovalTitle(expense.expenseType)}：${expense.paymentSubject}`,
         summary: cleanOptionalText(expense.paymentSubject),
+        payerName,
+        payeeName: cleanOptionalText(expense.counterpartyName),
         amountCents: expense.requestedAmountCents,
         targetPath: `/项目支出/${expense.projectId}/${expense.id}`
       });
@@ -5360,14 +5823,22 @@ export class MeService {
         ? `零星采购审批：${summaryParts.join(" · ")}`
         : `零星采购审批：${procurement.code}`;
       const applicantName = cleanOptionalText(version.applicationNameSnapshot);
-      const handlerName = cleanOptionalText(version.purchaserNameSnapshot) ?? applicantName;
+      const purchaserName = cleanOptionalText(version.purchaserNameSnapshot);
+      const handlerName = purchaserName ?? applicantName;
+      const spotVersionInvoiceTag = summarizeSpotProcurementVersionInvoiceTag(
+        spotLinesByVersionId.get(version.id) ?? []
+      );
+      const spotVersionSummaryTags = buildSummaryTags([spotVersionInvoiceTag]);
       result.set(`spot_procurement_version:${version.id}`, {
         projectId: procurement.projectId,
         projectName: projectNames.get(procurement.projectId) ?? procurement.projectId,
         businessCode: procurement.code,
+        businessTypeLabel: "零采申请审批",
         title,
         summary,
+        ...(spotVersionSummaryTags?.length ? { summaryTags: spotVersionSummaryTags } : {}),
         payeeName: supplier,
+        purchaserName,
         applicantName,
         handlerName,
         submittedAt: toIsoDate(version.submittedAt ?? version.createdAt),
@@ -5381,15 +5852,35 @@ export class MeService {
         cleanOptionalText(payment.payeeNameSnapshot) ??
         cleanOptionalText(payment.merchantNameSnapshot) ??
         cleanOptionalText(procurement?.supplierNameSnapshot);
+      const versionMeta = payment.procurementVersionId
+        ? spotVersionMetaById.get(payment.procurementVersionId)
+        : undefined;
+      const paymentLines = spotPaymentLinesByPaymentId.get(payment.id) ?? [];
+      const paidMaterialNames = paymentLines
+        .map((line) => (line.procurementLineId ? spotLineNameById.get(line.procurementLineId) : undefined))
+        .filter((name): name is string => Boolean(name));
+      const versionMaterialNames = payment.procurementVersionId
+        ? (spotMaterialNamesByVersionId.get(payment.procurementVersionId) ?? [])
+        : [];
+      const materialSummary = formatItemListSummary(
+        paidMaterialNames.length ? paidMaterialNames : versionMaterialNames
+      );
+      const invoiceTag = summarizeSpotPaymentInvoiceTag(paymentLines);
+      const spotPaymentSummaryTags = buildSummaryTags([invoiceTag]);
+      const purchaserName = cleanSummaryText(versionMeta?.purchaserNameSnapshot);
+      const applicantName = cleanSummaryText(versionMeta?.applicationNameSnapshot);
       result.set(`spot_procurement_payment:${payment.id}`, {
         projectId: payment.projectId,
         projectName: projectNames.get(payment.projectId) ?? payment.projectId,
         businessCode: payment.code,
+        businessTypeLabel: "零采付款审批",
         title: `零星材料付款审批：${payment.payeeNameSnapshot || procurement?.supplierNameSnapshot || payment.code}`,
-        summary:
-          cleanOptionalText(payment.paymentNote) ??
-          (payeeName ? `零星材料付款（${payeeName}）` : payment.code),
+        summary: formatSpotPaymentSummary(materialSummary, payment.paymentNote, payeeName, payment.code),
+        ...(spotPaymentSummaryTags?.length ? { summaryTags: spotPaymentSummaryTags } : {}),
+        payerName: resolveSpotPaymentPayerName(payment),
         payeeName,
+        purchaserName,
+        applicantName,
         submittedAt: toIsoDate(payment.submittedAt ?? payment.createdAt),
         amountCents: payment.settlementAmountCents,
         targetPath: `/零星材料付款/${payment.id}`
@@ -5562,22 +6053,57 @@ export class MeService {
       where: { id: { in: claimIds }, OR: [parallelReimbursementWhere, parallelLoanWhere, projectIncidentalExpenseWhere,
         ...(!expenseOnly ? [{ generalProcurementId: { not: null } }] : [])] },
       select: { id: true, projectId: true, code: true, reason: true, requestedAmountCents: true,
+        paymentSubject: true, paymentSubjectNameSnapshot: true, loanFundingChannel: true, companyEntityNameSnapshot: true,
         applicantNameSnapshot: true, handledByNameSnapshot: true, payeeNameSnapshot: true, submittedAt: true, createdAt: true,
         claimType: true, generalProcurementId: true, linkedProcurementKind: true, actualPurchaseBatchId: true, approvalInstanceId: true, status: true }
     });
-    const projectNames = await this.projectNames(claimRows.flatMap(row => row.projectId ? [row.projectId] : []));
+    const [projectNames, expenseClaimLines] = await Promise.all([
+      this.projectNames(claimRows.flatMap(row => row.projectId ? [row.projectId] : [])),
+      claimRows.length && typeof this.prisma.expenseClaimLine?.findMany === "function"
+        ? this.prisma.expenseClaimLine.findMany({
+            where: { expenseClaimId: { in: claimRows.map(row => row.id) } },
+            orderBy: { sortOrder: "asc" },
+            select: { expenseClaimId: true, evidenceType: true, receiptCount: true, expenseCategory: true }
+          })
+        : Promise.resolve([])
+    ]);
+    const expenseLinesByClaimId = new Map<string, typeof expenseClaimLines>();
+    for (const line of expenseClaimLines) {
+      const list = expenseLinesByClaimId.get(line.expenseClaimId) ?? [];
+      list.push(line);
+      expenseLinesByClaimId.set(line.expenseClaimId, list);
+    }
     for (const row of claimRows) {
       const isReimbursement = row.claimType === "reimbursement";
       const isLoan = row.claimType === "loan";
       const title = isLoan ? "暂支备用金审批" : isReimbursement ? "报销审批" : row.generalProcurementId ? "综合采购付款" : "零星费用审批";
+      const businessTypeLabel = isLoan
+        ? "暂支备用金"
+        : isReimbursement
+          ? "员工报销"
+          : row.generalProcurementId
+            ? "综合采购付款"
+            : "无合同直付";
       const countKey = isReimbursement || isLoan ? "reimbursement" : row.generalProcurementId ? "procurementPayment" : "incidentalExpense";
       const applicantName = cleanOptionalText(row.applicantNameSnapshot);
       const handlerName = cleanOptionalText(row.handledByNameSnapshot) ?? applicantName;
+      const lineSummary = summarizeExpenseClaimLines(expenseLinesByClaimId.get(row.id) ?? []);
+      const expenseSummaryTags = buildSummaryTags([
+        row.projectId ? null : "公司日常",
+        lineSummary.invoiceSummary,
+        lineSummary.primaryCategory
+      ]);
       result.set(`expense_claim:${row.id}`, {
         projectId: row.projectId, projectName: row.projectId ? projectNames.get(row.projectId) ?? "所属项目" : "公司日常",
-        businessCode: row.code, title: `${title}：${row.reason}`,
+        businessCode: row.code,
+        businessTypeLabel,
+        title: `${title}：${row.reason}`,
         summary: cleanOptionalText(row.reason) ?? row.code,
-        payeeName: cleanOptionalText(row.payeeNameSnapshot),
+        ...(expenseSummaryTags?.length ? { summaryTags: expenseSummaryTags } : {}),
+        payerName: resolveExpenseClaimPayerName(row),
+        payeeName:
+          cleanOptionalText(row.payeeNameSnapshot) ??
+          (isReimbursement || isLoan ? applicantName : null),
         applicantName,
         handlerName,
         submittedAt: toIsoDate(row.submittedAt ?? row.createdAt),

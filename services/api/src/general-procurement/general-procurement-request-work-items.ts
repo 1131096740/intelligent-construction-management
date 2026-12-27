@@ -1,3 +1,8 @@
+import {
+  buildSummaryTags,
+  formatGeneralProcurementCategoryLabel,
+  formatGeneralProcurementSummary
+} from "../common/document-summary-metadata";
 import { workItemNoticeAt } from "../me/work-item-notice-order";
 import { generalRequestEstimateText } from "./general-procurement-request-facts";
 import { Prisma } from "@prisma/client";
@@ -101,7 +106,11 @@ export async function generalRequestWorkItems(tx: Prisma.TransactionClient, visi
           (!isParallelApprovalRound(round.frozenNodes) && !isSerialApprovalRound(round.frozenNodes))) continue;
       const projectName = row.projectId ? projectNameById.get(row.projectId) ?? "公司日常" : "公司日常";
       const applicantName = applicantNameById.get(row.applicantUserId) ?? "经办人";
-      const summary = row.reason?.trim() || "详见需求清单";
+      const summary = formatGeneralProcurementSummary(row.reason, row.lines, "详见需求清单") ?? "详见需求清单";
+      const summaryTags = buildSummaryTags([
+        formatGeneralProcurementCategoryLabel(row.category),
+        row.projectId ? null : "公司日常"
+      ]);
       const submittedAtRaw = round.createdAt ?? row.createdAt ?? row.updatedAt;
       const submittedAtDate =
         submittedAtRaw instanceof Date
@@ -114,9 +123,12 @@ export async function generalRequestWorkItems(tx: Prisma.TransactionClient, visi
           ? submittedAtDate.toISOString()
           : null;
       const common = { [workItemNoticeAt]: row.updatedAt, title: `综合采购申请：${row.reason || "详见需求清单"}`,
+        businessTypeLabel: "综合采购审批",
         summary,
+        ...(summaryTags?.length ? { summaryTags } : {}),
         submittedAt,
         handlerName: applicantName,
+        payerName: row.companyNameSnapshot?.trim() || null,
         payeeName: null,
         projectId: row.projectId ?? undefined, projectName, businessCode: row.code,
         businessType: "general_procurement", businessId: row.id, amountText: row.estimatedAmount == null ? "预计金额待明确" : `整单独立预计 ¥${generalRequestEstimateText(row.estimatedAmount)}`,

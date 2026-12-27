@@ -20,6 +20,10 @@ import {
   hasSensitiveLedgerReadRole
 } from "../auth/sensitive-business-read";
 import { loadPositionsByIdsCached } from "../auth/position-catalog-cache";
+import {
+  formatContractTypeShortLabel,
+  formatPaymentLedgerSourceLabel
+} from "../common/document-summary-metadata";
 import { canReadDraftRecord, filterVisibleDraftRecords } from "../common/draft-visibility";
 import type { Prisma } from "@prisma/client";
 import {
@@ -795,6 +799,7 @@ export class PaymentReadService {
               id: true,
               code: true,
               name: true,
+              contractTypeKey: true,
               companyEntityName: true,
               counterparty: true,
               voidedAt: true
@@ -807,6 +812,7 @@ export class PaymentReadService {
             select: {
               id: true,
               ledgerId: true,
+              contractType: true,
               externalContractReference: true,
               counterpartyName: true,
               affiliateNameSnapshot: true
@@ -996,6 +1002,7 @@ export class PaymentReadService {
             select: {
               id: true,
               signingSubjectType: true,
+              settlementMode: true,
               companyEntityNameSnapshot: true,
               affiliateNameSnapshot: true,
               draftData: true
@@ -1156,10 +1163,27 @@ export class PaymentReadService {
         };
       }
 
+      const isAffiliatePayment =
+        Boolean(affiliateContract) ||
+        payment.paymentSubjectType === "affiliate" ||
+        paymentVersion?.signingSubjectType === "affiliate";
+      const contractTypeLabel = formatContractTypeShortLabel(
+        contract?.contractTypeKey ?? affiliateContract?.contractType,
+        paymentVersion?.settlementMode,
+        isAffiliatePayment ? "outside" : "inside"
+      );
+      const paymentSourceLabel = formatPaymentLedgerSourceLabel(
+        payment.sourceType,
+        payment.settlementId,
+        payment.signedSettlementId
+      );
+
       return {
         id: payment.code,
         paymentNo: payment.code,
         ...handlerFields,
+        ...(contractTypeLabel ? { contractTypeLabel } : {}),
+        paymentSourceLabel,
         contractRelationshipLabel: payment.contractVersionId
           ? classificationByVersion.get(payment.contractVersionId) ?? "待确认分类"
           : affiliateContract || payment.paymentSubjectType === "affiliate"
@@ -1317,9 +1341,16 @@ export class PaymentReadService {
       }
       const activatedAt =
         payment.activatedAt ?? takeover.activatedAt ?? payment.updatedAt;
+      const historicalContractTypeLabel = formatContractTypeShortLabel(
+        contract?.contractTypeKey,
+        takeoverVersion?.settlementMode,
+        takeoverVersion?.signingSubjectType === "affiliate" ? "outside" : "inside"
+      );
       return [{
         id: payment.id,
         paymentNo: `历史实付-${payment.sequenceNo}`,
+        ...(historicalContractTypeLabel ? { contractTypeLabel: historicalContractTypeLabel } : {}),
+        paymentSourceLabel: "历史接管期初",
         contractRelationshipLabel: takeover.contractVersionId
           ? (classificationByVersion.get(takeover.contractVersionId) ?? "待确认分类")
           : "待确认分类",
@@ -1403,9 +1434,16 @@ export class PaymentReadService {
         ...(advancePaidCents > 0n ? ["含历史预付"] : []),
         ...(proxyPaidCents > 0n ? ["含总包代付"] : [])
       ];
+      const simpleOpeningContractTypeLabel = formatContractTypeShortLabel(
+        contract?.contractTypeKey,
+        takeoverVersion?.settlementMode,
+        takeoverVersion?.signingSubjectType === "affiliate" ? "outside" : "inside"
+      );
       return [{
         id: `simple-opening-paid:${takeover.id}`,
         paymentNo: contract?.code ? `${contract.code} · 历史期初已付` : "历史期初已付",
+        ...(simpleOpeningContractTypeLabel ? { contractTypeLabel: simpleOpeningContractTypeLabel } : {}),
+        paymentSourceLabel: "历史接管期初",
         contractRelationshipLabel: takeover.contractVersionId
           ? (classificationByVersion.get(takeover.contractVersionId) ?? "待确认分类")
           : "待确认分类",

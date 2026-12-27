@@ -114,6 +114,7 @@ export async function principalReturnWorkItems(
         projectName: row.projectId ? projectNames.get(row.projectId) ?? "关联项目" : "公司日常",
         businessCode: "垫资本金归还",
         title: `${row.contributorName} · 垫资本金归还`,
+        payeeName: row.contributorName?.trim() || null,
         stayedText: "",
         targetPath: `/垫资本金归还/${encodeURIComponent(row.id)}`,
         applicantName: creatorNames.get(row.createdByUserId) ?? "经办人",

@@ -55,6 +55,25 @@ import {
   resolveRetainedApprovalTargetPath
 } from "./retained-approval-summary";
 import {
+  buildPaymentSummaryTags,
+  buildSummaryTags,
+  cleanSummaryText,
+  formatContractChangeTag,
+  formatContractInvoiceTaxTag,
+  formatContractSummary,
+  formatContractTypeShortLabel,
+  formatExternalContractSummary,
+  formatGeneralProcurementCategoryLabel,
+  formatGeneralProcurementSummary,
+  formatItemListSummary,
+  formatSigningSubjectTag,
+  formatSpotPaymentSummary,
+  formatTaxRateBpsTag,
+  summarizeExpenseClaimLines,
+  summarizeSpotPaymentInvoiceTag,
+  summarizeSpotProcurementVersionInvoiceTag
+} from "../common/document-summary-metadata";
+import {
   assertCanWithdrawApprovalInstanceBeforeFirstApproval,
   canWithdrawBeforeFirstApprovalFromLoaded
 } from "./approval-withdrawal-guard";
@@ -175,8 +194,11 @@ const strings = (value: unknown): string[] => Array.isArray(value) ? value.filte
 interface ApprovalProgressBusinessMeta {
   businessTypeLabel?: string | null;
   summary?: string | null;
+  summaryTags?: string[];
   amountCents?: bigint | null;
+  payerName?: string | null;
   payeeName?: string | null;
+  purchaserName?: string | null;
   applicantName?: string | null;
   handlerName?: string | null;
   handlerUserId?: string | null;
@@ -280,6 +302,17 @@ function toOptionalBigInt(value: unknown): bigint | null {
   if (typeof value === "number" && Number.isInteger(value)) return BigInt(value);
   if (typeof value === "string" && /^-?\d+$/u.test(value.trim())) return BigInt(value.trim());
   return null;
+}
+
+function extractTransferPayerName(frozenParties: unknown): string | null {
+  const parties = object(frozenParties);
+  const source = object(parties.sourceCompany ?? parties.source ?? parties.fromCompany);
+  return (
+    cleanProgressText(source.name) ??
+    cleanProgressText(parties.sourceCompanyName) ??
+    cleanProgressText(parties.fromCompanyName) ??
+    null
+  );
 }
 
 function extractTransferPayeeName(frozenParties: unknown): string | null {
@@ -907,7 +940,7 @@ export class ApprovalProgressService {
       case "project_fund_plan": return paymentPlanReminderIntent(tx,instance.businessId,scope);
       case "expense_claim": return expenseReminderIntent(tx,instance.businessId,scope);
       case "company_transfer": return instance.flowType === "company_transfer.approve"
-        ? companyTransferReminderIntent(tx, instance.businessId, instance.id, instance.applicantUserId, scope) : null;
+        ? companyTransferReminderIntent(tx, instance.businessId, instance.id, instance.applicantUserId, { ...scope, projectId: null }) : null;
       case "spot_procurement_version": return instance.flowType === "spot_procurement.approve" ? spotApplicationReminderIntent(tx, instance.businessId, scope) : null;
       case "spot_procurement_payment": return instance.flowType === "spot_procurement.payment.approve" ? spotPaymentReminderIntent(tx, instance.businessId, scope) : null;
       case "general_procurement": {
@@ -924,9 +957,30 @@ export class ApprovalProgressService {
     switch (instance.businessType) {
       case "contract_version": {
         const version = await db.contractVersion.findUnique({ where: { id }, select: {
-          contractId: true, status: true, amountCents: true, numericProtocolVersion: true, documentContentRevision: true, documentContentFingerprint: true
+          contractId: true, status: true, amountCents: true, numericProtocolVersion: true, documentContentRevision: true, documentContentFingerprint: true,
+          signingSubjectType: true, companyEntityNameSnapshot: true, affiliateNameSnapshot: true,
+          changeType: true, changeDirection: true, changeReason: true, invoiceType: true, defaultTaxRatePercent: true, settlementMode: true
         } });
-        const contract = version && await db.contract.findUnique({ where: { id: version.contractId }, select: { projectId: true, code: true, temporaryCode: true, name: true, counterparty: true, voidedAt: true, ownerUserId: true } });
+        const contract = version && await db.contract.findUnique({ where: { id: version.contractId }, select: { projectId: true, code: true, temporaryCode: true, name: true, counterparty: true, companyEntityName: true, contractTypeKey: true, voidedAt: true, ownerUserId: true } });
+        const payerName = contract && version
+          ? (version.signingSubjectType === "affiliate" || version.signingSubjectType === "upward"
+            ? (cleanProgressText(version.affiliateNameSnapshot) ?? cleanProgressText(contract.companyEntityName) ?? cleanProgressText(version.companyEntityNameSnapshot))
+            : (cleanProgressText(contract.companyEntityName) ?? cleanProgressText(version.companyEntityNameSnapshot)))
+          : null;
+        const relationship =
+          version?.signingSubjectType === "affiliate"
+            ? "outside"
+            : version?.signingSubjectType === "upward"
+              ? "upward"
+              : "inside";
+        const summaryTags = contract && version
+          ? buildSummaryTags([
+              formatSigningSubjectTag(version.signingSubjectType),
+              formatContractTypeShortLabel(contract.contractTypeKey, version.settlementMode, relationship),
+              formatContractChangeTag(version.changeType, version.changeDirection),
+              formatContractInvoiceTaxTag(version.invoiceType, version.defaultTaxRatePercent)
+            ])
+          : undefined;
         return contract ? {
           ...contract,
           contractVersionStatus: version.status,
@@ -934,8 +988,13 @@ export class ApprovalProgressService {
           documentContentRevision: version.documentContentRevision,
           documentContentFingerprint: version.documentContentFingerprint,
           _meta: {
-            summary: cleanProgressText(contract.name) ?? cleanProgressText(contract.code) ?? cleanProgressText(contract.temporaryCode),
+            summary:
+              formatContractSummary(contract.name, version.changeType, version.changeDirection, version.changeReason) ??
+              cleanProgressText(contract.code) ??
+              cleanProgressText(contract.temporaryCode),
+            summaryTags,
             amountCents: toOptionalBigInt(version.amountCents),
+            payerName,
             payeeName: cleanProgressText(contract.counterparty),
             handlerUserId: cleanProgressText(contract.ownerUserId),
             targetPath: `/合同管理/${encodeURIComponent(version.contractId)}`
@@ -945,6 +1004,7 @@ export class ApprovalProgressService {
       case "general_procurement": {
         const row = await db.generalProcurement.findUnique({ where: { id }, select: {
           projectId: true, code: true, status: true, approvalInstanceId: true, requestProtocolVersion: true, scope: true,
+          companyNameSnapshot: true, category: true,
           applicantUserId: true, applicantNameSnapshot: true, reason: true, requestedAmountCents: true, estimatedAmount: true, lines: true, createdAt: true
         } });
         if (!row) return null;
@@ -958,11 +1018,17 @@ export class ApprovalProgressService {
             : row.estimatedAmount !== null && row.estimatedAmount !== undefined
               ? decimalYuanToCents(row.estimatedAmount)
               : sumLineEstimatedCents(rawLines) ?? requestedCents;
+        const summaryTags = buildSummaryTags([
+          formatGeneralProcurementCategoryLabel(row.category),
+          row.projectId ? null : "公司日常"
+        ]);
         return {
           ...row,
           _meta: {
-            summary: cleanProgressText(row.reason) ?? cleanProgressText(row.code),
+            summary: formatGeneralProcurementSummary(row.reason, row.lines, row.code),
+            summaryTags,
             amountCents: estimatedCents,
+            payerName: cleanProgressText(row.companyNameSnapshot),
             applicantName: cleanProgressText(row.applicantNameSnapshot),
             handlerName: cleanProgressText(row.applicantNameSnapshot),
             handlerUserId: cleanProgressText(row.applicantUserId),
@@ -973,20 +1039,31 @@ export class ApprovalProgressService {
       }
       case "company_transfer": {
         const row = await db.companyTransfer.findUnique({ where: { id }, select: {
-          code: true, status: true, approvalInstanceId: true, applicantUserId: true, reason: true, amountCents: true, frozenParties: true, createdAt: true
+          code: true, status: true, approvalInstanceId: true, applicantUserId: true, reason: true, amountCents: true, frozenParties: true,
+          sourceProjectId: true, destinationProjectId: true, requiresParallelRepaymentApproval: true, createdAt: true
         } });
-        return row ? {
+        if (!row) return null;
+        const resolvedProjectId = row.sourceProjectId ?? row.destinationProjectId ?? null;
+        const isRepayment = Boolean(row.requiresParallelRepaymentApproval);
+        const summaryTags = buildSummaryTags([
+          isRepayment ? "代付归还" : "内部互转",
+          resolvedProjectId ? null : "公司自有资金"
+        ]);
+        return {
           ...row,
-          projectId: null,
+          projectId: resolvedProjectId,
           _meta: {
+            businessTypeLabel: isRepayment ? "代付归还审批" : "公司互转审批",
             summary: cleanProgressText(row.reason) ?? cleanProgressText(row.code),
+            summaryTags,
             amountCents: toOptionalBigInt(row.amountCents),
+            payerName: extractTransferPayerName(row.frozenParties),
             payeeName: extractTransferPayeeName(row.frozenParties),
             handlerUserId: cleanProgressText(row.applicantUserId),
             submittedAt: toProgressIso(row.createdAt),
             targetPath: `/公司互转台账?transferId=${encodeURIComponent(id)}`
           } satisfies ApprovalProgressBusinessMeta
-        } : null;
+        };
       }
       case "fund_execution_case": {
         const row = await db.fundExecutionCase.findFirst({ where: { caseKey: id }, orderBy: { revision: "desc" }, select: {
@@ -1015,16 +1092,40 @@ export class ApprovalProgressService {
       }
       case "settlement": {
         const row = await db.settlement.findUnique({ where: { id }, select: {
-          projectId: true, contractId: true, code: true, periodLabel: true, amountCents: true, preparedByUserId: true, createdAt: true
+          projectId: true, contractId: true, contractVersionId: true, code: true, periodLabel: true, amountCents: true, preparedByUserId: true, createdAt: true
         } });
         if (!row) return null;
-        const contract =
+        const [contract, version] = await Promise.all([
           row.contractId && typeof db.contract?.findUnique === "function"
-            ? await db.contract.findUnique({
+            ? db.contract.findUnique({
                 where: { id: row.contractId },
-                select: { name: true, counterparty: true }
+                select: { name: true, counterparty: true, companyEntityName: true, contractTypeKey: true }
               })
-            : null;
+            : Promise.resolve(null),
+          row.contractVersionId && typeof db.contractVersion?.findUnique === "function"
+            ? db.contractVersion.findUnique({
+                where: { id: row.contractVersionId },
+                select: { signingSubjectType: true, companyEntityNameSnapshot: true, affiliateNameSnapshot: true, settlementMode: true }
+              })
+            : Promise.resolve(null)
+        ]);
+        const payerName =
+          version?.signingSubjectType === "affiliate" || version?.signingSubjectType === "upward"
+            ? (cleanProgressText(version.affiliateNameSnapshot) ??
+                cleanProgressText(contract?.companyEntityName) ??
+                cleanProgressText(version.companyEntityNameSnapshot))
+            : (cleanProgressText(contract?.companyEntityName) ??
+                cleanProgressText(version?.companyEntityNameSnapshot));
+        const relationship =
+          version?.signingSubjectType === "affiliate"
+            ? "outside"
+            : version?.signingSubjectType === "upward"
+              ? "upward"
+              : "inside";
+        const summaryTags = buildSummaryTags([
+          formatSigningSubjectTag(version?.signingSubjectType),
+          formatContractTypeShortLabel(contract?.contractTypeKey, version?.settlementMode, relationship)
+        ]);
         return {
           ...row,
           _meta: {
@@ -1032,7 +1133,9 @@ export class ApprovalProgressService {
               [cleanProgressText(contract?.name), cleanProgressText(row.periodLabel)].filter(Boolean).join(" · ") ||
               cleanProgressText(row.periodLabel) ||
               cleanProgressText(row.code),
+            summaryTags,
             amountCents: toOptionalBigInt(row.amountCents),
+            payerName,
             payeeName: cleanProgressText(contract?.counterparty),
             handlerUserId: cleanProgressText(row.preparedByUserId),
             submittedAt: toProgressIso(row.createdAt),
@@ -1074,32 +1177,72 @@ export class ApprovalProgressService {
       }
       case "payment_request": {
         const row = await db.paymentRequest.findUnique({ where: { id }, select: {
-          projectId: true, contractId: true, affiliateContractFactId: true, code: true, status: true, paymentMatter: true, amountCalculationExplanation: true, requestedAmountCents: true, createdAt: true
+          projectId: true, contractId: true, contractVersionId: true, settlementId: true, affiliateContractFactId: true,
+          sourceType: true, paymentSubjectType: true,
+          code: true, status: true, paymentMatter: true, amountCalculationExplanation: true, requestedAmountCents: true, createdAt: true
         } });
         if (!row) return null;
-        const contract =
+        const [contract, version] = await Promise.all([
           row.contractId && typeof db.contract?.findUnique === "function"
-            ? await db.contract.findUnique({
+            ? db.contract.findUnique({
                 where: { id: row.contractId },
-                select: { name: true, counterparty: true }
+                select: { name: true, counterparty: true, companyEntityName: true, contractTypeKey: true }
               })
-            : null;
+            : Promise.resolve(null),
+          row.contractVersionId && typeof db.contractVersion?.findUnique === "function"
+            ? db.contractVersion.findUnique({
+                where: { id: row.contractVersionId },
+                select: { signingSubjectType: true, companyEntityNameSnapshot: true, affiliateNameSnapshot: true, settlementMode: true }
+              })
+            : Promise.resolve(null)
+        ]);
         const affiliateFact =
           !contract &&
           row.affiliateContractFactId &&
           typeof db.projectAffiliateContractFact?.findUnique === "function"
             ? await db.projectAffiliateContractFact.findUnique({
                 where: { id: row.affiliateContractFactId },
-                select: { externalContractReference: true, counterpartyName: true }
+                select: { externalContractReference: true, counterpartyName: true, affiliateNameSnapshot: true, affiliateAssignmentId: true, contractType: true }
               })
             : null;
+        let affiliatePayerName = cleanProgressText(affiliateFact?.affiliateNameSnapshot);
+        if (
+          !affiliatePayerName &&
+          affiliateFact?.affiliateAssignmentId &&
+          typeof db.projectAffiliateAssignment?.findUnique === "function"
+        ) {
+          const assignment = await db.projectAffiliateAssignment.findUnique({
+            where: { id: affiliateFact.affiliateAssignmentId },
+            select: { affiliateNameSnapshot: true }
+          });
+          affiliatePayerName = cleanProgressText(assignment?.affiliateNameSnapshot);
+        }
         const matter = cleanProgressText(row.paymentMatter) ?? cleanProgressText(row.amountCalculationExplanation);
         const contractLabel =
           cleanProgressText(contract?.name) ??
           cleanProgressText(affiliateFact?.externalContractReference);
+        const payerName =
+          version?.signingSubjectType === "affiliate"
+            ? (cleanProgressText(version.affiliateNameSnapshot) ??
+                affiliatePayerName ??
+                cleanProgressText(contract?.companyEntityName) ??
+                cleanProgressText(version.companyEntityNameSnapshot))
+            : (cleanProgressText(contract?.companyEntityName) ??
+                cleanProgressText(version?.companyEntityNameSnapshot) ??
+                affiliatePayerName);
         const payeeName =
           cleanProgressText(contract?.counterparty) ??
           cleanProgressText(affiliateFact?.counterpartyName);
+        const summaryTags = buildPaymentSummaryTags({
+          sourceType: row.sourceType,
+          settlementId: row.settlementId,
+          signingSubjectType: version?.signingSubjectType,
+          paymentSubjectType: row.paymentSubjectType,
+          affiliateContractFactId: row.affiliateContractFactId,
+          contractTypeKey: contract?.contractTypeKey ?? affiliateFact?.contractType,
+          settlementMode: version?.settlementMode,
+          order: "nature_first"
+        });
         return {
           ...row,
           _meta: {
@@ -1107,7 +1250,9 @@ export class ApprovalProgressService {
               [contractLabel, matter].filter(Boolean).join(" · ") ||
               contractLabel ||
               cleanProgressText(row.code),
+            summaryTags,
             amountCents: toOptionalBigInt(row.requestedAmountCents),
+            payerName,
             payeeName,
             submittedAt: toProgressIso(row.createdAt),
             targetPath: `/付款管理/${encodeURIComponent(id)}`
@@ -1116,7 +1261,7 @@ export class ApprovalProgressService {
       }
       case "temporary_contract_advance": {
         const row = await db.temporaryContractAdvance.findUnique({ where: { id }, select: {
-          projectId: true, code: true, status: true, applicantUserId: true, payeeNameSnapshot: true,
+          projectId: true, code: true, status: true, applicantUserId: true, payerCompanyNameSnapshot: true, payeeNameSnapshot: true,
           expectedContractSummary: true, urgencyReason: true, requestedAmountCents: true, createdAt: true
         } });
         if (!row) return null;
@@ -1127,7 +1272,9 @@ export class ApprovalProgressService {
               [cleanProgressText(row.expectedContractSummary), cleanProgressText(row.urgencyReason)].filter(Boolean).join(" · ") ||
               cleanProgressText(row.payeeNameSnapshot) ||
               cleanProgressText(row.code),
+            summaryTags: ["待补合同暂付"],
             amountCents: toOptionalBigInt(row.requestedAmountCents),
+            payerName: cleanProgressText(row.payerCompanyNameSnapshot),
             payeeName: cleanProgressText(row.payeeNameSnapshot),
             handlerUserId: cleanProgressText(row.applicantUserId),
             submittedAt: toProgressIso(row.createdAt),
@@ -1139,10 +1286,13 @@ export class ApprovalProgressService {
         const row = await db.externalContractApplication.findUnique({
           where: { id },
           select: {
-            projectId: true, applicationCode: true, applicationType: true, contractName: true, counterpartyName: true,
+            projectId: true, applicationCode: true, applicationType: true, contractTypeKey: true, contractName: true,
+            summary: true, taxRateBps: true,
+            affiliateNameSnapshot: true, companyEntityNameSnapshot: true, counterpartyName: true,
             amountCents: true, status: true, approvalInstanceId: true, applicantUserId: true, createdAt: true
           }
         });
+        const isOutside = row?.applicationType === "outside";
         return row ? {
           projectId: row.projectId,
           code: row.applicationCode,
@@ -1150,9 +1300,15 @@ export class ApprovalProgressService {
           approvalInstanceId: row.approvalInstanceId,
           applicantUserId: row.applicantUserId,
           _meta: {
-            businessTypeLabel: row.applicationType === "outside" ? "表外合同审批" : "对上合同审批",
-            summary: cleanProgressText(row.contractName) ?? cleanProgressText(row.applicationCode),
+            businessTypeLabel: isOutside ? "表外合同审批" : "对上合同审批",
+            summary: formatExternalContractSummary(row.contractName, row.summary, row.applicationCode),
+            summaryTags: buildSummaryTags([
+              isOutside ? "表外" : "对上",
+              formatContractTypeShortLabel(row.contractTypeKey, null, isOutside ? "outside" : "upward"),
+              formatTaxRateBpsTag(row.taxRateBps)
+            ]),
             amountCents: toOptionalBigInt(row.amountCents),
+            payerName: cleanProgressText(row.affiliateNameSnapshot) ?? cleanProgressText(row.companyEntityNameSnapshot),
             payeeName: cleanProgressText(row.counterpartyName),
             handlerUserId: cleanProgressText(row.applicantUserId),
             submittedAt: toProgressIso(row.createdAt),
@@ -1165,7 +1321,7 @@ export class ApprovalProgressService {
           where: { id },
           select: {
             code: true, status: true, amountCents: true, reason: true, requestedByUserId: true, createdAt: true,
-            advance: { select: { id: true, projectId: true, code: true, payeeNameSnapshot: true } }
+            advance: { select: { id: true, projectId: true, code: true, payerCompanyNameSnapshot: true, payeeNameSnapshot: true } }
           }
         });
         return conv ? {
@@ -1176,6 +1332,7 @@ export class ApprovalProgressService {
           _meta: {
             summary: cleanProgressText(conv.reason) ?? `暂付款转无合同费用（原单 ${conv.advance.code}）`,
             amountCents: toOptionalBigInt(conv.amountCents),
+            payerName: cleanProgressText(conv.advance.payerCompanyNameSnapshot),
             payeeName: cleanProgressText(conv.advance.payeeNameSnapshot),
             handlerUserId: cleanProgressText(conv.requestedByUserId),
             submittedAt: toProgressIso(conv.createdAt),
@@ -1188,7 +1345,7 @@ export class ApprovalProgressService {
           contractVersionId: true, status: true, createdByUserId: true, work: true, amountYuan: true, createdAt: true
         } });
         const version = completion ? await db.contractVersion.findUnique({ where: { id: completion.contractVersionId }, select: { contractId: true } }) : null;
-        const contract = version ? await db.contract.findUnique({ where: { id: version.contractId }, select: { projectId: true, code: true, name: true, counterparty: true, ownerUserId: true } }) : null;
+        const contract = version ? await db.contract.findUnique({ where: { id: version.contractId }, select: { projectId: true, code: true, name: true, counterparty: true, companyEntityName: true, ownerUserId: true } }) : null;
         return contract ? {
           projectId: contract.projectId,
           code: contract.code ?? "合同履约确认",
@@ -1199,6 +1356,7 @@ export class ApprovalProgressService {
           _meta: {
             summary: cleanProgressText(completion!.work) ?? cleanProgressText(contract.name),
             amountCents: decimalYuanToCents(completion!.amountYuan),
+            payerName: cleanProgressText(contract.companyEntityName),
             payeeName: cleanProgressText(contract.counterparty),
             handlerUserId: cleanProgressText(completion!.createdByUserId) ?? cleanProgressText(contract.ownerUserId),
             submittedAt: toProgressIso(completion!.createdAt),
@@ -1208,15 +1366,23 @@ export class ApprovalProgressService {
       }
       case "project_expense_request": {
         const row = await db.projectExpenseRequest.findUnique({ where: { id }, select: {
-          projectId: true, code: true, expenseType: true, expenseSubtype: true, paymentSubject: true,
+          projectId: true, code: true, expenseType: true, expenseSubtype: true, paymentSubject: true, counterpartyName: true,
           requestedAmountCents: true, status: true, applicantUserId: true, handlerUserId: true, createdAt: true
         } });
         if (!row) return null;
+        const payerName =
+          row.paymentSubject === "public_cash"
+            ? "公共现金"
+            : row.paymentSubject === "company"
+              ? null
+              : cleanProgressText(row.paymentSubject);
         return {
           ...row,
           _meta: {
             summary: cleanProgressText(row.paymentSubject) ?? cleanProgressText(row.code),
             amountCents: toOptionalBigInt(row.requestedAmountCents),
+            payerName,
+            payeeName: cleanProgressText(row.counterpartyName),
             handlerUserId: cleanProgressText(row.handlerUserId) ?? cleanProgressText(row.applicantUserId),
             submittedAt: toProgressIso(row.createdAt),
             targetPath: `/项目支出/${encodeURIComponent(row.projectId)}/${encodeURIComponent(id)}`
@@ -1228,19 +1394,43 @@ export class ApprovalProgressService {
           projectId: true, code: true, reason: true, requestedAmountCents: true,
           applicantUserId: true, applicantNameSnapshot: true,
           handledByUserId: true, handledByNameSnapshot: true,
+          paymentSubject: true, paymentSubjectNameSnapshot: true, loanFundingChannel: true, companyEntityNameSnapshot: true,
           payeeNameSnapshot: true, submittedAt: true, createdAt: true,
           status: true, approvalInstanceId: true, claimType: true, generalProcurementId: true, linkedProcurementKind: true, actualPurchaseBatchId: true
         } });
         if (!row) return null;
+        const claimLines =
+          typeof db.expenseClaimLine?.findMany === "function"
+            ? await db.expenseClaimLine.findMany({
+                where: { expenseClaimId: id },
+                orderBy: { sortOrder: "asc" },
+                select: { evidenceType: true, receiptCount: true, expenseCategory: true }
+              })
+            : [];
+        const lineSummary = summarizeExpenseClaimLines(claimLines);
         const applicantName = cleanProgressText(row.applicantNameSnapshot);
         const handlerName = cleanProgressText(row.handledByNameSnapshot);
+        const payerName =
+          cleanProgressText(row.paymentSubjectNameSnapshot) ??
+          (row.paymentSubject === "public_cash" || row.loanFundingChannel === "public_cash"
+            ? "公共现金"
+            : cleanProgressText(row.companyEntityNameSnapshot));
+        const payeeName =
+          cleanProgressText(row.payeeNameSnapshot) ??
+          (row.claimType === "reimbursement" || row.claimType === "loan" ? applicantName : null);
         return {
           ...row,
           _meta: {
             businessTypeLabel: resolveExpenseClaimBusinessTypeLabel(row),
             summary: cleanProgressText(row.reason) ?? cleanProgressText(row.code),
+            summaryTags: buildSummaryTags([
+              row.projectId ? null : "公司日常",
+              lineSummary.invoiceSummary,
+              lineSummary.primaryCategory
+            ]),
             amountCents: toOptionalBigInt(row.requestedAmountCents),
-            payeeName: cleanProgressText(row.payeeNameSnapshot),
+            payerName,
+            payeeName,
             applicantName,
             handlerName,
             handlerUserId: cleanProgressText(row.handledByUserId) ?? cleanProgressText(row.applicantUserId),
@@ -1269,7 +1459,10 @@ export class ApprovalProgressService {
                   materialName: true,
                   quantity: true,
                   estimatedUnitPrice: true,
-                  estimatedAmount: true
+                  estimatedAmount: true,
+                  invoiceMode: true,
+                  invoiceType: true,
+                  vatRateLabelSnapshot: true
                 }
               })
             : [];
@@ -1286,7 +1479,9 @@ export class ApprovalProgressService {
               ? decimalYuanToCents(version.estimatedTotalAmount)
               : sumLineEstimatedCents(lines) ?? totalCents;
         const applicantName = cleanProgressText(version.applicationNameSnapshot);
-        const handlerName = cleanProgressText(version.purchaserNameSnapshot) ?? applicantName;
+        const purchaserName = cleanProgressText(version.purchaserNameSnapshot);
+        const handlerName = purchaserName ?? applicantName;
+        const invoiceTag = summarizeSpotProcurementVersionInvoiceTag(lines);
         return {
           ...spot,
           versionStatus: version.status,
@@ -1294,8 +1489,10 @@ export class ApprovalProgressService {
           versionHandlerUserId: version.handlerUserId,
           _meta: {
             summary: summaryParts.join(" · ") || cleanProgressText(version.note) || supplier || cleanProgressText(spot.code),
+            summaryTags: buildSummaryTags([invoiceTag]),
             amountCents,
             payeeName: supplier,
+            purchaserName,
             applicantName,
             handlerName,
             handlerUserId: cleanProgressText(version.handlerUserId) ?? cleanProgressText(spot.handlerUserId),
@@ -1306,18 +1503,61 @@ export class ApprovalProgressService {
       }
       case "spot_procurement_payment": {
         const row = await db.spotProcurementPayment.findUnique({ where: { id }, select: {
-          projectId: true, code: true, status: true, handlerUserId: true, createdByUserId: true,
-          settlementAmountCents: true, supplierBalanceAmountCents: true, payeeNameSnapshot: true, merchantNameSnapshot: true,
+          projectId: true, procurementVersionId: true, code: true, status: true, handlerUserId: true, createdByUserId: true,
+          settlementAmountCents: true, supplierBalanceAmountCents: true,
+          payerCompanyNameSnapshot: true, payerAccountKind: true, originalDebtorCompanyName: true,
+          payeeNameSnapshot: true, merchantNameSnapshot: true,
           paymentNote: true, submittedAt: true, createdAt: true
         } });
         if (!row) return null;
+        const [version, versionLines, paymentLines] = await Promise.all([
+          row.procurementVersionId && typeof db.spotProcurementVersion?.findUnique === "function"
+            ? db.spotProcurementVersion.findUnique({
+                where: { id: row.procurementVersionId },
+                select: { purchaserNameSnapshot: true, applicationNameSnapshot: true }
+              })
+            : Promise.resolve(null),
+          row.procurementVersionId && typeof db.spotProcurementLine?.findMany === "function"
+            ? db.spotProcurementLine.findMany({
+                where: { versionId: row.procurementVersionId },
+                orderBy: { sortOrder: "asc" },
+                select: { id: true, materialName: true }
+              })
+            : Promise.resolve([]),
+          typeof db.spotProcurementPaymentLine?.findMany === "function"
+            ? db.spotProcurementPaymentLine.findMany({
+                where: { paymentId: id },
+                orderBy: { sortOrder: "asc" },
+                select: { procurementLineId: true, expectedInvoiceCondition: true, vatRateLabelSnapshot: true }
+              })
+            : Promise.resolve([])
+        ]);
+        const lineNameById = new Map(versionLines.map((line) => [line.id, line.materialName]));
+        const paidMaterialNames = paymentLines
+          .map((line) => lineNameById.get(line.procurementLineId))
+          .filter((name): name is string => Boolean(name));
+        const materialSummary = formatItemListSummary(
+          paidMaterialNames.length ? paidMaterialNames : versionLines.map((line) => line.materialName)
+        );
+        const invoiceTag = summarizeSpotPaymentInvoiceTag(paymentLines);
+        const payerName =
+          cleanProgressText(row.payerCompanyNameSnapshot) ??
+          (row.payerAccountKind === "public_cash"
+            ? "公共现金"
+            : cleanProgressText(row.originalDebtorCompanyName));
         const payeeName = cleanProgressText(row.payeeNameSnapshot) ?? cleanProgressText(row.merchantNameSnapshot);
+        const purchaserName = cleanProgressText(version?.purchaserNameSnapshot);
+        const applicantName = cleanProgressText(version?.applicationNameSnapshot);
         return {
           ...row,
           _meta: {
-            summary: cleanProgressText(row.paymentNote) ?? (payeeName ? `零星材料付款（${payeeName}）` : cleanProgressText(row.code)),
+            summary: formatSpotPaymentSummary(materialSummary, row.paymentNote, payeeName, row.code),
+            summaryTags: buildSummaryTags([invoiceTag]),
             amountCents: toOptionalBigInt(row.settlementAmountCents),
+            payerName,
             payeeName,
+            purchaserName,
+            applicantName,
             handlerUserId: cleanProgressText(row.handlerUserId) ?? cleanProgressText(row.createdByUserId),
             submittedAt: toProgressIso(row.submittedAt ?? row.createdAt),
             targetPath: `/零星材料付款/${encodeURIComponent(id)}`
@@ -1398,14 +1638,25 @@ export class ApprovalProgressService {
         if (typeof db.outboundLoan?.findUnique !== "function") return null;
         const row = await db.outboundLoan.findUnique({
           where: { id },
-          select: { projectId: true, code: true, borrowerNameSnapshot: true, reason: true, amountYuan: true, status: true, approvalInstanceId: true, createdByUserId: true, createdAt: true }
+          select: {
+            projectId: true, code: true, borrowerNameSnapshot: true,
+            accountNameSnapshot: true, fundingChannel: true, preferredFundingChannel: true, externalChannelLabel: true,
+            reason: true, amountYuan: true, status: true, approvalInstanceId: true, createdByUserId: true, createdAt: true
+          }
         });
+        const payerName = row
+          ? (cleanProgressText(row.accountNameSnapshot) ??
+            (row.fundingChannel === "public_cash" || row.preferredFundingChannel === "public_cash"
+              ? "公共现金"
+              : cleanProgressText(row.externalChannelLabel)))
+          : null;
         return row ? {
           ...row,
           code: row.borrowerNameSnapshot ? `${row.code} · ${row.borrowerNameSnapshot}` : row.code,
           _meta: {
             summary: cleanProgressText(row.reason) ?? cleanProgressText(row.code),
             amountCents: decimalYuanToCents(row.amountYuan),
+            payerName,
             payeeName: cleanProgressText(row.borrowerNameSnapshot),
             handlerUserId: cleanProgressText(row.createdByUserId),
             submittedAt: toProgressIso(row.createdAt),
@@ -1417,14 +1668,24 @@ export class ApprovalProgressService {
         if (typeof db.outboundLoanWriteOff?.findUnique !== "function") return null;
         const row = await db.outboundLoanWriteOff.findUnique({
           where: { id },
-          select: { projectId: true, code: true, borrowerNameSnapshot: true, reason: true, amountYuan: true, status: true, approvalInstanceId: true, requestedByUserId: true, createdAt: true }
+          select: {
+            projectId: true, code: true, borrowerNameSnapshot: true, fundingChannel: true,
+            sourceCompanyEntity: { select: { name: true } },
+            reason: true, amountYuan: true, status: true, approvalInstanceId: true, requestedByUserId: true, createdAt: true
+          }
         });
+        const payerName = row
+          ? (row.fundingChannel === "public_cash"
+            ? "公共现金"
+            : cleanProgressText((row as { sourceCompanyEntity?: { name?: string | null } | null }).sourceCompanyEntity?.name))
+          : null;
         return row ? {
           ...row,
           code: row.borrowerNameSnapshot ? `${row.code} · ${row.borrowerNameSnapshot}` : row.code,
           _meta: {
             summary: cleanProgressText(row.reason) ?? cleanProgressText(row.code),
             amountCents: decimalYuanToCents(row.amountYuan),
+            payerName,
             payeeName: cleanProgressText(row.borrowerNameSnapshot),
             handlerUserId: cleanProgressText(row.requestedByUserId),
             submittedAt: toProgressIso(row.createdAt),
@@ -2260,15 +2521,20 @@ export class ApprovalProgressService {
         instance.status === "returned_to_applicant";
       progressHandlerSubtitle = `${rejectionSummary.nodeName ? `${rejectionSummary.nodeName}` : "审批"}${isReturned ? "已退回申请人修改" : "已驳回"}`;
     }
+    const summaryTags = meta?.summaryTags?.length ? buildSummaryTags(meta.summaryTags) : undefined;
+    const purchaserName = cleanSummaryText(meta?.purchaserName);
     return {
       id: instance.id, businessType: instance.businessType, businessId: instance.businessId,
       title: LABELS[instance.businessType],
       businessTypeLabel,
       summary,
+      ...(summaryTags?.length ? { summaryTags } : {}),
       targetPath: targetPath ?? null,
       amountCents: amount.amountCents,
       amountText: amount.amountText,
+      payerName: cleanProgressText(meta?.payerName),
       payeeName: cleanProgressText(meta?.payeeName),
+      ...(purchaserName ? { purchaserName } : {}),
       applicantName: resolvedApplicantName,
       handlerName: resolvedHandlerName,
       submittedAt,
