@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { effectScope, type Ref } from "vue";
+import { effectScope, nextTick, type Ref } from "vue";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   InternalBankLedgerResponse,
@@ -9,11 +9,15 @@ import type {
 import { webAdminRoutes } from "../../routes/route-records";
 import {
   buildPoolComponentBreakdownRows,
+  classifyInternalBankPhysicalAccount,
   formatInternalBankAmount,
   formatInternalBankAmountTitle,
+  formatInternalBankPhysicalBalanceText,
   formatInternalBankStatusLabel,
   internalBankAmountClass,
-  internalBankStatusTagTheme
+  internalBankStatusTagTheme,
+  resolveInternalBankComprehensiveBadge,
+  summarizeInternalBankPhysicalAccounts
 } from "./internal-bank-ledger.helpers";
 import InternalBankLedgerPage from "./InternalBankLedgerPage.vue";
 
@@ -187,13 +191,23 @@ const sampleFlows: InternalBankProjectFlowsResponse = {
 };
 
 type SetupBindings = {
+  filters: {
+    asOfDate: string;
+    keyword: string;
+    onlyWithPosition: boolean;
+  };
   ledger: Ref<InternalBankLedgerResponse | null>;
   flowPanelVisible: Ref<boolean>;
+  flowsLoading: Ref<boolean>;
   projectFlows: Ref<InternalBankProjectFlowsResponse | null>;
   hasUnverifiedPhysicalAccounts: Ref<boolean>;
   physicalBalanceKpiValue: Ref<string>;
+  physicalBalanceKpiMeta: Ref<string>;
   reconciliationBannerTheme: Ref<"success" | "warning">;
   reconciliationBannerTitle: Ref<string>;
+  cutoffExclusionNote: Ref<string | null>;
+  loadLedger: () => Promise<void>;
+  handleResetFilters: () => void;
   openProjectFlows: (project: InternalBankProjectPositionItem) => Promise<void>;
   closeProjectFlows: () => void;
 };
@@ -345,5 +359,307 @@ describe("internal-bank-ledger helpers & page", () => {
     expect(bindings.reconciliationBannerTheme.value).toBe("warning");
     expect(bindings.reconciliationBannerTitle.value).not.toContain("账实严丝合缝");
     expect(bindings.reconciliationBannerTitle.value).toContain("已核 0/2 户");
+  });
+
+  it("distinguishes historical cutoff before account opening date from genuinely unverified accounts", async () => {
+    // 1. Historical cutoff 2026-12-03: company 1 opened 2026-12-01 (verified), public_cash opened 2026-12-05 (not yet opened at cutoff)
+    const partialCutoffLedger: InternalBankLedgerResponse = {
+      ...sampleLedger,
+      asOfDate: "2026-12-03",
+      filters: { asOfDate: "2026-12-03", keyword: "", onlyWithPosition: false },
+      physicalTotalBalanceYuan: "350000.00",
+      physicalAccounts: [
+        {
+          ...sampleLedger.physicalAccounts[0],
+          hasOpening: true,
+          asOfDate: "2026-12-01",
+          confirmedBalanceYuan: "350000.00"
+        },
+        {
+          ...sampleLedger.physicalAccounts[1],
+          hasOpening: false,
+          asOfDate: "2026-12-05",
+          confirmedBalanceYuan: null
+        }
+      ],
+      reconciliation: {
+        ...sampleLedger.reconciliation,
+        physicalTotalBalanceYuan: "350000.00",
+        sumOfAllInternalPositionsYuan: "350000.00",
+        reconciliationDiffYuan: "0.00",
+        isBalanced: true,
+        statusLabel: "总分一致 · 账实严丝合缝",
+        unknownBalanceAccountNames: [],
+        diffReasons: []
+      }
+    };
+
+    expect(
+      classifyInternalBankPhysicalAccount(partialCutoffLedger.physicalAccounts[0], partialCutoffLedger)
+    ).toBe("verified");
+    expect(
+      classifyInternalBankPhysicalAccount(partialCutoffLedger.physicalAccounts[1], partialCutoffLedger)
+    ).toBe("not_yet_opened_at_cutoff");
+    expect(
+      formatInternalBankPhysicalBalanceText(partialCutoffLedger.physicalAccounts[1], partialCutoffLedger)
+    ).toBe("该日尚未到核对日");
+
+    mockFetchLedger.mockResolvedValueOnce(partialCutoffLedger);
+    const component = InternalBankLedgerPage as unknown as {
+      setup: (props: Record<string, never>, ctx: { expose: () => void; emit: () => void }) => SetupBindings;
+    };
+    const bindings = scope.run(() => component.setup({}, { expose() {}, emit() {} }))!;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(bindings.hasUnverifiedPhysicalAccounts.value).toBe(false);
+    expect(bindings.physicalBalanceKpiValue.value).toBe("¥350,000.00");
+    expect(bindings.physicalBalanceKpiMeta.value).toContain("截至 2026-12-03");
+    expect(bindings.physicalBalanceKpiMeta.value).toContain("1/2 个账户");
+    expect(bindings.reconciliationBannerTheme.value).toBe("success");
+    expect(bindings.reconciliationBannerTitle.value).toBe("总分一致 · 账实严丝合缝");
+    expect(bindings.cutoffExclusionNote.value).toContain("公共现金");
+
+    // 2. Historical cutoff 2026-11-30 before ALL accounts opened: still balanced & not falsely flagged unverified
+    const allPreOpeningSummary = summarizeInternalBankPhysicalAccounts({
+      ...partialCutoffLedger,
+      asOfDate: "2026-11-30",
+      filters: { asOfDate: "2026-11-30", keyword: "", onlyWithPosition: false },
+      physicalTotalBalanceYuan: "0.00",
+      physicalAccounts: [
+        {
+          ...sampleLedger.physicalAccounts[0],
+          hasOpening: false,
+          asOfDate: "2026-12-01",
+          confirmedBalanceYuan: null
+        },
+        {
+          ...sampleLedger.physicalAccounts[1],
+          hasOpening: false,
+          asOfDate: "2026-12-05",
+          confirmedBalanceYuan: null
+        }
+      ]
+    });
+    expect(allPreOpeningSummary.hasUnverifiedAccounts).toBe(false);
+    expect(allPreOpeningSummary.kpiValue).toBe("¥0.00");
+    expect(allPreOpeningSummary.bannerTheme).toBe("success");
+    expect(allPreOpeningSummary.notYetOpenedCount).toBe(2);
+
+    // 3. Mixed historical cutoff with a genuinely unverified account (marked in unknownBalanceAccountNames, even with a later asOfDate): MUST still warn!
+    const mixedUnverifiedLedger: InternalBankLedgerResponse = {
+      ...partialCutoffLedger,
+      physicalAccounts: [
+        partialCutoffLedger.physicalAccounts[0],
+        partialCutoffLedger.physicalAccounts[1],
+        {
+          scopeKey: "company:co-unknown",
+          accountName: "待核对建设公司",
+          accountKind: "company",
+          companyEntityId: "co-unknown",
+          active: true,
+          hasOpening: false,
+          asOfDate: "2026-12-05",
+          confirmedBalanceYuan: null,
+          heldTransferAmountYuan: "0.00",
+          custodianLabel: "财务"
+        }
+      ],
+      reconciliation: {
+        ...partialCutoffLedger.reconciliation,
+        isBalanced: false,
+        unknownBalanceAccountNames: ["待核对建设公司"],
+        statusLabel: "存在 1 个未核对余额账户，暂不可判定总分一致"
+      }
+    };
+    const mixedSummary = summarizeInternalBankPhysicalAccounts(mixedUnverifiedLedger);
+    expect(
+      classifyInternalBankPhysicalAccount(mixedUnverifiedLedger.physicalAccounts[2], mixedUnverifiedLedger)
+    ).toBe("unverified");
+    expect(
+      formatInternalBankPhysicalBalanceText(mixedUnverifiedLedger.physicalAccounts[2], mixedUnverifiedLedger)
+    ).toBe("余额未知（待核对）");
+    expect(mixedSummary.hasUnverifiedAccounts).toBe(true);
+    expect(mixedSummary.verifiedCount).toBe(1);
+    expect(mixedSummary.applicableCount).toBe(2);
+    expect(mixedSummary.notYetOpenedCount).toBe(1);
+    expect(mixedSummary.kpiValue).toBe("待核对（已核 1/2 户）");
+    expect(mixedSummary.bannerTheme).toBe("warning");
+    expect(mixedSummary.bannerTitle).toContain("已核 1/2 户");
+  });
+
+  it("binds mobile project card badge strictly to comprehensive position sign (not period net position)", () => {
+    // Project has +500w opening, -10w period net (deficit), so +490w comprehensive (surplus)
+    const positiveComprehensiveRow: InternalBankProjectPositionItem = {
+      ...sampleLedger.projects[0],
+      openingAttributedYuan: "5000000.00",
+      inflowYuan: "0.00",
+      outflowYuan: "100000.00",
+      netPositionYuan: "-100000.00",
+      netPositionStatus: "deficit",
+      netPositionStatusLabel: "占用资金池（-）",
+      comprehensivePositionYuan: "4900000.00",
+      comprehensivePositionStatus: "surplus",
+      comprehensivePositionStatusLabel: "存池结余（+）"
+    };
+
+    expect(resolveInternalBankComprehensiveBadge(positiveComprehensiveRow)).toEqual({
+      status: "surplus",
+      label: "存池结余（+）",
+      theme: "success"
+    });
+
+    expect(
+      resolveInternalBankComprehensiveBadge({
+        ...positiveComprehensiveRow,
+        comprehensivePositionYuan: "-200000.00",
+        comprehensivePositionStatus: "deficit",
+        comprehensivePositionStatusLabel: "占用资金池（-）"
+      })
+    ).toEqual({
+      status: "deficit",
+      label: "占用资金池（−）",
+      theme: "danger"
+    });
+
+    expect(
+      resolveInternalBankComprehensiveBadge({
+        ...positiveComprehensiveRow,
+        comprehensivePositionYuan: "0.00",
+        comprehensivePositionStatus: "balanced",
+        comprehensivePositionStatusLabel: "收支平衡"
+      })
+    ).toEqual({
+      status: "balanced",
+      label: "收支平衡",
+      theme: "default"
+    });
+
+    // Even if status metadata disagrees with comprehensivePositionYuan, sign consistency wins
+    expect(
+      resolveInternalBankComprehensiveBadge({
+        ...positiveComprehensiveRow,
+        comprehensivePositionYuan: "4900000.00",
+        comprehensivePositionStatus: "deficit",
+        comprehensivePositionStatusLabel: "占用资金池（-）"
+      })
+    ).toEqual({
+      status: "surplus",
+      label: "存池结余（+）",
+      theme: "success"
+    });
+
+    // Template guard: mobile project card must use resolveInternalBankComprehensiveBadge and never period net status
+    const source = readFileSync(
+      new URL("./InternalBankLedgerPage.vue", import.meta.url),
+      "utf8"
+    );
+    const mobileCardBlock = source.slice(
+      source.indexOf('v-for="row in ledger.projects"'),
+      source.indexOf('amount-label="综合净头寸（含期初）"')
+    );
+    expect(mobileCardBlock).toContain("resolveInternalBankComprehensiveBadge(row).label");
+    expect(mobileCardBlock).toContain("resolveInternalBankComprehensiveBadge(row).theme");
+    expect(mobileCardBlock).not.toContain("netPositionStatusLabel");
+    expect(mobileCardBlock).not.toContain("netPositionStatus");
+  });
+
+  it("refreshes expanded project flows when asOfDate changes and ignores stale out-of-order responses", async () => {
+    const flowsDec05: InternalBankProjectFlowsResponse = {
+      ...sampleFlows,
+      asOfDate: "2026-12-05",
+      totalCount: 1,
+      flows: [{ ...sampleFlows.flows[0], id: "flow-dec05", occurredDate: "2026-12-05" }]
+    };
+    const flowsDec01: InternalBankProjectFlowsResponse = {
+      ...sampleFlows,
+      asOfDate: "2026-12-01",
+      totalCount: 1,
+      flows: [{ ...sampleFlows.flows[0], id: "flow-dec01", occurredDate: "2026-12-01" }]
+    };
+    const flowsDec10: InternalBankProjectFlowsResponse = {
+      ...sampleFlows,
+      asOfDate: "2026-12-10",
+      totalCount: 1,
+      flows: [{ ...sampleFlows.flows[0], id: "flow-dec10", occurredDate: "2026-12-10" }]
+    };
+
+    let resolveSlowDec01!: (value: InternalBankProjectFlowsResponse) => void;
+    const slowDec01Promise = new Promise<InternalBankProjectFlowsResponse>((resolve) => {
+      resolveSlowDec01 = resolve;
+    });
+
+    mockFetchLedger.mockResolvedValue(sampleLedger);
+    mockFetchFlows
+      .mockResolvedValueOnce(sampleFlows) // initial openProjectFlows (live)
+      .mockResolvedValueOnce(flowsDec05) // date change -> 2026-12-05
+      .mockImplementationOnce(() => slowDec01Promise) // slow 2026-12-01
+      .mockResolvedValueOnce(flowsDec10) // fast 2026-12-10
+      .mockResolvedValueOnce(sampleFlows); // reset back to live
+
+    const component = InternalBankLedgerPage as unknown as {
+      setup: (props: Record<string, never>, ctx: { expose: () => void; emit: () => void }) => SetupBindings;
+    };
+    const bindings = scope.run(() => component.setup({}, { expose() {}, emit() {} }))!;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    // Open project A flows in live mode
+    await bindings.openProjectFlows(sampleLedger.projects[0]);
+    expect(mockFetchFlows).toHaveBeenLastCalledWith("proj-a", undefined);
+    expect(bindings.projectFlows.value?.asOfDate).toBeNull();
+
+    // Switch asOfDate to 2026-12-05 and reload ledger (simulates <t-date-picker v-model + @change>)
+    bindings.filters.asOfDate = "2026-12-05";
+    await bindings.loadLedger();
+    await nextTick();
+    expect(mockFetchFlows).toHaveBeenCalledTimes(2);
+    expect(mockFetchFlows).toHaveBeenLastCalledWith("proj-a", "2026-12-05");
+    expect(bindings.projectFlows.value?.asOfDate).toBe("2026-12-05");
+    expect(bindings.projectFlows.value?.flows[0].id).toBe("flow-dec05");
+
+    // Race test: switch to slow 2026-12-01, then quickly to fast 2026-12-10
+    bindings.filters.asOfDate = "2026-12-01";
+    await nextTick();
+    expect(mockFetchFlows).toHaveBeenCalledTimes(3);
+    expect(mockFetchFlows).toHaveBeenLastCalledWith("proj-a", "2026-12-01");
+
+    bindings.filters.asOfDate = "2026-12-10";
+    await nextTick();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(mockFetchFlows).toHaveBeenCalledTimes(4);
+    expect(mockFetchFlows).toHaveBeenLastCalledWith("proj-a", "2026-12-10");
+    expect(bindings.projectFlows.value?.asOfDate).toBe("2026-12-10");
+    expect(bindings.projectFlows.value?.flows[0].id).toBe("flow-dec10");
+
+    // Now the older slow 2026-12-01 response arrives late: MUST be ignored!
+    resolveSlowDec01(flowsDec01);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(bindings.projectFlows.value?.asOfDate).toBe("2026-12-10");
+    expect(bindings.projectFlows.value?.flows[0].id).toBe("flow-dec10");
+
+    // Reset filters clears asOfDate and refreshes expanded flows back to live
+    bindings.handleResetFilters();
+    await nextTick();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(mockFetchFlows).toHaveBeenCalledTimes(5);
+    expect(mockFetchFlows).toHaveBeenLastCalledWith("proj-a", undefined);
+    expect(bindings.projectFlows.value?.asOfDate).toBeNull();
+
+    // Closing the flow panel while a flow request is still in-flight discards the stale response
+    let resolveAfterClose!: (value: InternalBankProjectFlowsResponse) => void;
+    mockFetchFlows.mockImplementationOnce(
+      () =>
+        new Promise<InternalBankProjectFlowsResponse>((resolve) => {
+          resolveAfterClose = resolve;
+        })
+    );
+    bindings.filters.asOfDate = "2026-12-08";
+    await nextTick();
+    expect(mockFetchFlows).toHaveBeenCalledTimes(6);
+    bindings.closeProjectFlows();
+    expect(bindings.flowPanelVisible.value).toBe(false);
+    expect(bindings.flowsLoading.value).toBe(false);
+    resolveAfterClose(flowsDec05);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(bindings.projectFlows.value).toBeNull();
   });
 });

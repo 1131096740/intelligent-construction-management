@@ -226,6 +226,7 @@ export interface ProjectsOverviewComparisonResponse {
 export interface ProjectsOverviewComparisonQuery {
   keyword?: string;
   mode?: ProjectsOverviewModeFilter;
+  projectId?: string;
 }
 
 export interface CompanySubledgerSummaryRow {
@@ -418,6 +419,9 @@ function buildProjectsOverviewQueryString(query: ProjectsOverviewComparisonQuery
     search.set("mode", query.mode);
   } else if (query.mode === "all") {
     search.set("mode", "all");
+  }
+  if (query.projectId?.trim()) {
+    search.set("projectId", query.projectId.trim());
   }
   return search.size ? `?${search.toString()}` : "";
 }

@@ -1,6 +1,8 @@
 import type {
   InternalBankLedgerResponse,
-  InternalBankPositionStatus
+  InternalBankPhysicalAccountItem,
+  InternalBankPositionStatus,
+  InternalBankProjectPositionItem
 } from "../../api/internal-bank.api";
 import { formatCentsDisplay, formatYuanDisplay } from "../../lib/money";
 
@@ -113,6 +115,209 @@ export function internalBankAmountClass(
   const parsed = parseInternalBankDecimal(raw);
   if (!parsed || parsed.isZero) return "ib-amount--neutral";
   return parsed.negative ? "ib-amount--negative" : "ib-amount--positive";
+}
+
+export type InternalBankPhysicalAccountVerificationStatus =
+  | "verified"
+  | "not_yet_opened_at_cutoff"
+  | "unverified";
+
+export interface InternalBankPhysicalAccountSummary {
+  cutoffDate: string | null;
+  totalCount: number;
+  verifiedCount: number;
+  notYetOpenedCount: number;
+  notYetOpenedAccountNames: string[];
+  unverifiedCount: number;
+  unverifiedAccountNames: string[];
+  applicableCount: number;
+  hasUnverifiedAccounts: boolean;
+  kpiValue: string;
+  kpiMeta: string;
+  bannerTheme: "success" | "warning";
+  bannerTitle: string;
+  cutoffExclusionNote: string | null;
+}
+
+export function classifyInternalBankPhysicalAccount(
+  account: InternalBankPhysicalAccountItem,
+  ledger: Pick<InternalBankLedgerResponse, "asOfDate" | "filters" | "reconciliation"> | null
+): InternalBankPhysicalAccountVerificationStatus {
+  const cutoffDate = ledger?.asOfDate?.trim() || ledger?.filters?.asOfDate?.trim() || null;
+  const unknownNames = new Set(
+    (ledger?.reconciliation.unknownBalanceAccountNames ?? [])
+      .map((name) => name.trim())
+      .filter(Boolean)
+  );
+  const isMarkedUnknown = unknownNames.has(account.accountName.trim());
+
+  if (account.hasOpening && account.confirmedBalanceYuan !== null && !isMarkedUnknown) {
+    return "verified";
+  }
+  if (
+    account.confirmedBalanceYuan === null &&
+    cutoffDate !== null &&
+    !isMarkedUnknown &&
+    Boolean(account.asOfDate && account.asOfDate.trim() > cutoffDate)
+  ) {
+    return "not_yet_opened_at_cutoff";
+  }
+  return "unverified";
+}
+
+export function formatInternalBankPhysicalBalanceText(
+  account: InternalBankPhysicalAccountItem,
+  ledger: Pick<InternalBankLedgerResponse, "asOfDate" | "filters" | "reconciliation"> | null
+): string {
+  const status = classifyInternalBankPhysicalAccount(account, ledger);
+  if (status === "verified" && account.confirmedBalanceYuan !== null) {
+    return formatInternalBankAmount(account.confirmedBalanceYuan);
+  }
+  if (status === "not_yet_opened_at_cutoff") {
+    return "该日尚未到核对日";
+  }
+  return account.hasOpening || Boolean(account.asOfDate)
+    ? "余额未知（待核对）"
+    : "尚未登记期初";
+}
+
+export function summarizeInternalBankPhysicalAccounts(
+  ledger: InternalBankLedgerResponse | null
+): InternalBankPhysicalAccountSummary {
+  if (!ledger) {
+    return {
+      cutoffDate: null,
+      totalCount: 0,
+      verifiedCount: 0,
+      notYetOpenedCount: 0,
+      notYetOpenedAccountNames: [],
+      unverifiedCount: 0,
+      unverifiedAccountNames: [],
+      applicableCount: 0,
+      hasUnverifiedAccounts: false,
+      kpiValue: "—",
+      kpiMeta: "",
+      bannerTheme: "warning",
+      bannerTitle: "",
+      cutoffExclusionNote: null
+    };
+  }
+
+  const cutoffDate = ledger.asOfDate?.trim() || ledger.filters?.asOfDate?.trim() || null;
+  const accounts = ledger.physicalAccounts ?? [];
+  let verifiedCount = 0;
+  const notYetOpenedAccountNames: string[] = [];
+  const unverifiedAccountNames: string[] = [];
+
+  for (const account of accounts) {
+    const status = classifyInternalBankPhysicalAccount(account, ledger);
+    if (status === "verified") {
+      verifiedCount += 1;
+    } else if (status === "not_yet_opened_at_cutoff") {
+      notYetOpenedAccountNames.push(account.accountName);
+    } else {
+      unverifiedAccountNames.push(account.accountName);
+    }
+  }
+
+  const totalCount = accounts.length;
+  const notYetOpenedCount = notYetOpenedAccountNames.length;
+  const unknownReconCount = (ledger.reconciliation.unknownBalanceAccountNames ?? [])
+    .map((name) => name.trim())
+    .filter(Boolean).length;
+  const unverifiedCount = Math.max(unverifiedAccountNames.length, unknownReconCount);
+  const applicableCount = verifiedCount + unverifiedCount;
+  const hasUnverifiedAccounts = unverifiedCount > 0;
+  const formattedTotal = formatInternalBankAmount(ledger.physicalTotalBalanceYuan);
+
+  let kpiValue: string;
+  let kpiMeta: string;
+  if (hasUnverifiedAccounts) {
+    kpiValue = `待核对（已核 ${verifiedCount}/${applicableCount} 户）`;
+    if (cutoffDate && notYetOpenedCount > 0) {
+      kpiMeta = `截至 ${cutoffDate} 应核 ${applicableCount} 个账户，尚有 ${unverifiedCount} 个账户未完成期初核验；另有 ${notYetOpenedCount} 个账户于该日后核对开户（已核账户实盘合计 ${formattedTotal}）`;
+    } else {
+      kpiMeta = `共 ${applicableCount} 个账户，尚有 ${unverifiedCount} 个账户未完成期初核验（已核账户实盘合计 ${formattedTotal}）`;
+    }
+  } else if (cutoffDate && notYetOpenedCount > 0) {
+    kpiValue = formattedTotal;
+    if (verifiedCount === 0) {
+      kpiMeta = `截至 ${cutoffDate} 全部 ${totalCount} 个账户均尚未到达期初核对日，该时点暂无可统计实盘余额`;
+    } else {
+      kpiMeta = `截至 ${cutoffDate} 已纳入 ${verifiedCount}/${totalCount} 个账户（另有 ${notYetOpenedCount} 个账户于该日后才核对开户，未计入该时点实盘）`;
+    }
+  } else {
+    kpiValue = formattedTotal;
+    kpiMeta = `汇总 ${totalCount} 个账户（含启用中公司对公户及公共现金）`;
+  }
+
+  const bannerTheme: "success" | "warning" =
+    ledger.reconciliation.isBalanced && !hasUnverifiedAccounts ? "success" : "warning";
+
+  const bannerTitle = hasUnverifiedAccounts
+    ? `期初余额待核对（已核 ${verifiedCount}/${applicableCount} 户）· 暂不判定账实平账`
+    : ledger.reconciliation.statusLabel;
+
+  let cutoffExclusionNote: string | null = null;
+  if (cutoffDate && notYetOpenedCount > 0) {
+    if (verifiedCount === 0 && !hasUnverifiedAccounts) {
+      cutoffExclusionNote = `截至 ${cutoffDate}，全部 ${notYetOpenedCount} 个账户（${notYetOpenedAccountNames.join("、")}）尚未到达其期初核对日，该时点暂无纳入实盘与内部头寸汇总的资金账户。`;
+    } else {
+      cutoffExclusionNote = `截至 ${cutoffDate}，有 ${notYetOpenedCount} 个账户（${notYetOpenedAccountNames.join("、")}）尚未到达其期初核对日，未纳入该时点实盘与内部头寸汇总。`;
+    }
+  }
+
+  return {
+    cutoffDate,
+    totalCount,
+    verifiedCount,
+    notYetOpenedCount,
+    notYetOpenedAccountNames,
+    unverifiedCount,
+    unverifiedAccountNames,
+    applicableCount,
+    hasUnverifiedAccounts,
+    kpiValue,
+    kpiMeta,
+    bannerTheme,
+    bannerTitle,
+    cutoffExclusionNote
+  };
+}
+
+export function resolveInternalBankComprehensiveBadge(
+  row: Pick<
+    InternalBankProjectPositionItem,
+    | "comprehensivePositionYuan"
+    | "comprehensivePositionStatus"
+    | "comprehensivePositionStatusLabel"
+  >
+): {
+  status: InternalBankPositionStatus;
+  label: string;
+  theme: "success" | "danger" | "default";
+} {
+  const parsed = parseInternalBankDecimal(row.comprehensivePositionYuan);
+  const status: InternalBankPositionStatus = parsed
+    ? parsed.isZero
+      ? "balanced"
+      : parsed.negative
+        ? "deficit"
+        : "surplus"
+    : row.comprehensivePositionStatus;
+  const rawLabel =
+    status === row.comprehensivePositionStatus && row.comprehensivePositionStatusLabel
+      ? row.comprehensivePositionStatusLabel
+      : status === "surplus"
+        ? "存池结余（+）"
+        : status === "deficit"
+          ? "占用资金池（-）"
+          : "收支平衡";
+  return {
+    status,
+    label: formatInternalBankStatusLabel(rawLabel),
+    theme: internalBankStatusTagTheme(status)
+  };
 }
 
 export interface PoolComponentBreakdownRow {

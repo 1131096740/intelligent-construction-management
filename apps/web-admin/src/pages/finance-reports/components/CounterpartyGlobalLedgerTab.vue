@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, toRef } from "vue";
+import { computed, onMounted, reactive, ref, toRef, watch } from "vue";
 import { getActiveStoreRegistry } from "../../../stores/reactive-store";
 import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from "vue-router";
 import { type PrimaryTableCol } from "tdesign-vue-next";
@@ -35,11 +35,16 @@ import {
   formatReportYuanTitle,
   isNegativeYuan,
   isNonZeroYuan,
+  normalizeFinanceReportTab,
   reportPayableToneClass,
   resolveCounterpartyPayableAndRetention,
   resolveReportDrilldownTarget,
   sumReportYuanStrings
 } from "../finance-reports.helpers";
+
+const emit = defineEmits<{
+  "keyword-change": [keyword: string];
+}>();
 
 const compactRecords = useCompactViewport();
 const auth = getActiveStoreRegistry() ? useAuthStore() : null;
@@ -112,9 +117,21 @@ const tableQuery = useUrlTableQuery({
     }
   },
   onExternalSync: () => {
+    if (normalizeFinanceReportTab(route.query.tab) !== "counterparties") return;
     void loadReport();
   }
 });
+
+watch(
+  () => filters.keyword,
+  (nextKeyword) => {
+    if (normalizeFinanceReportTab(route.query.tab) !== "counterparties") return;
+    emit("keyword-change", nextKeyword);
+  },
+  { flush: "sync" }
+);
+
+let reportRequestSeq = 0;
 
 const loading = ref(false);
 const exporting = ref(false);
@@ -480,18 +497,24 @@ const detailLoanColumns: PrimaryTableCol<CounterpartyDetailLoanItem>[] = [
 ];
 
 async function loadReport() {
+  const requestSeq = ++reportRequestSeq;
   loading.value = true;
   loadError.value = "";
   try {
-    report.value = await fetchCounterpartyGlobalLedger({
+    const response = await fetchCounterpartyGlobalLedger({
       keyword: filters.keyword.trim() || undefined,
       onlyWithBalance: filters.onlyWithBalance,
       projectId: projectIdFilter.value.trim() || undefined
     });
+    if (requestSeq !== reportRequestSeq) return;
+    report.value = response;
   } catch (error) {
+    if (requestSeq !== reportRequestSeq) return;
     loadError.value = formatUnknownApiError(error, "加载供应商全局对账总账失败");
   } finally {
-    loading.value = false;
+    if (requestSeq === reportRequestSeq) {
+      loading.value = false;
+    }
   }
 }
 

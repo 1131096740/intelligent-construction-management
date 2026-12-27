@@ -65,6 +65,133 @@ export function normalizeFinanceReportTab(raw: unknown): FinanceReportTabKey {
   return "counterparties";
 }
 
+export const FINANCE_REPORT_TAB_SCOPED_QUERY_KEYS = [
+  "q",
+  "scope",
+  "mode",
+  "year",
+  "month"
+] as const;
+
+const KEYWORD_ENABLED_REPORT_TABS = new Set<FinanceReportTabKey>([
+  "counterparties",
+  "projects"
+]);
+
+export type FinanceReportTabKeywordMap = Partial<Record<FinanceReportTabKey, string>>;
+
+export function tabSupportsKeywordSearch(tab: FinanceReportTabKey): boolean {
+  return KEYWORD_ENABLED_REPORT_TABS.has(tab);
+}
+
+function readQueryText(value: unknown): string {
+  if (Array.isArray(value)) {
+    return typeof value[0] === "string" ? value[0].trim() : "";
+  }
+  return typeof value === "string" ? value.trim() : "";
+}
+
+export function buildFinanceReportTabSwitchQuery(options: {
+  currentQuery: Record<string, unknown>;
+  fromTab: FinanceReportTabKey;
+  toTab: FinanceReportTabKey;
+  savedKeywords?: FinanceReportTabKeywordMap;
+  fromTabKeyword?: string;
+  projectId?: string;
+}): {
+  nextQuery: Record<string, string>;
+  nextSavedKeywords: FinanceReportTabKeywordMap;
+} {
+  const nextSavedKeywords: FinanceReportTabKeywordMap = {
+    ...(options.savedKeywords ?? {})
+  };
+
+  if (tabSupportsKeywordSearch(options.fromTab)) {
+    const rawFromKeyword =
+      options.fromTabKeyword !== undefined
+        ? options.fromTabKeyword.trim()
+        : readQueryText(options.currentQuery.q);
+    if (rawFromKeyword) {
+      nextSavedKeywords[options.fromTab] = rawFromKeyword;
+    } else {
+      delete nextSavedKeywords[options.fromTab];
+    }
+  }
+
+  const strippedKeys = new Set<string>([
+    ...FINANCE_REPORT_TAB_SCOPED_QUERY_KEYS,
+    "project",
+    "projectId",
+    "tab"
+  ]);
+  const nextQuery: Record<string, string> = {};
+  for (const [key, value] of Object.entries(options.currentQuery)) {
+    if (strippedKeys.has(key) || value === undefined || value === null) continue;
+    const text = readQueryText(value);
+    if (text) {
+      nextQuery[key] = text;
+    }
+  }
+
+  const canonicalProjectId =
+    options.projectId !== undefined
+      ? options.projectId.trim()
+      : readQueryText(options.currentQuery.projectId) ||
+        readQueryText(options.currentQuery.project);
+  if (canonicalProjectId) {
+    nextQuery.projectId = canonicalProjectId;
+  }
+
+  nextQuery.tab = options.toTab;
+
+  if (tabSupportsKeywordSearch(options.toTab)) {
+    const restoredKeyword = nextSavedKeywords[options.toTab]?.trim();
+    if (restoredKeyword) {
+      nextQuery.q = restoredKeyword;
+    }
+  }
+
+  return { nextQuery, nextSavedKeywords };
+}
+
+export interface FocusedProjectBannerInfo {
+  title: string;
+  message: string;
+}
+
+export function resolveFocusedProjectBannerInfo(
+  projectId: string | null | undefined,
+  rows: ReadonlyArray<{
+    projectId: string;
+    projectCode?: string | null;
+    projectName: string;
+  }> = [],
+  loading = false
+): FocusedProjectBannerInfo | null {
+  const trimmedId = projectId?.trim() ?? "";
+  if (!trimmedId) return null;
+
+  const matched = rows.find((row) => row.projectId === trimmedId);
+  if (matched) {
+    const code = matched.projectCode?.trim();
+    const label = code ? `${matched.projectName}（${code}）` : matched.projectName;
+    return {
+      title: `当前已按项目筛选：${label}`,
+      message: "仅展示该项目经营盈亏与现金流数据，点击右侧「查看全部项目」可立即切换回全部项目横向对比。"
+    };
+  }
+  if (loading) {
+    return {
+      title: "当前已按指定项目筛选",
+      message: "正在读取该项目的经营盈亏与现金流数据，也可随时点击「查看全部项目」查看全部项目对比。"
+    };
+  }
+  return {
+    title: "当前已按指定项目筛选",
+    message: "当前筛选条件下暂无匹配的项目记录，可点击「查看全部项目」清除项目筛选。"
+  };
+}
+
 export const PROJECT_MODE_FILTER_OPTIONS: ReadonlyArray<{
   label: string;
   value: ProjectsOverviewModeFilter;
