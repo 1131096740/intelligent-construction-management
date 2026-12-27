@@ -1,5 +1,38 @@
+<script lang="ts">
+export interface JgFormActionBarMissingItem {
+  label: string;
+  selector?: string;
+  fieldId?: string;
+  onLocate?: () => void;
+}
+
+export function normalizeFormActionBarMissingItems(
+  missingItems?: readonly (string | JgFormActionBarMissingItem)[],
+  missingSummary?: string,
+  missingCount = 0
+): JgFormActionBarMissingItem[] {
+  if (missingItems?.length) {
+    return missingItems
+      .map((entry) => (typeof entry === "string" ? { label: entry.trim() } : { ...entry, label: entry.label.trim() }))
+      .filter((entry) => entry.label.length > 0);
+  }
+  const summary = (missingSummary ?? "").trim();
+  if (summary) {
+    return summary
+      .split(/[、,，;；]+/u)
+      .map((part) => part.trim())
+      .filter(Boolean)
+      .map((label) => ({ label }));
+  }
+  if (missingCount > 0) {
+    return [{ label: "请向上核对带红色星号（*）的必填项" }];
+  }
+  return [];
+}
+</script>
+
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref, watch } from "vue";
 import JgAmount from "./JgAmount.vue";
 
 const LEADING_CURRENCY_AMOUNT_RE = /^(?:([+-])\s*[¥￥]|[¥￥]\s*([+-])?)\s*(\d[\d,]*(?:\.\d+)?)$/u;
@@ -7,6 +40,7 @@ const LEADING_CURRENCY_AMOUNT_RE = /^(?:([+-])\s*[¥￥]|[¥￥]\s*([+-])?)\s*(\
 const props = withDefaults(defineProps<{
   missingCount?: number;
   missingSummary?: string;
+  missingItems?: readonly (string | JgFormActionBarMissingItem)[];
   amountText?: string;
   amountCents?: string | number | bigint | null;
   amountLabel?: string;
@@ -23,6 +57,7 @@ const props = withDefaults(defineProps<{
 }>(), {
   missingCount: undefined,
   missingSummary: "",
+  missingItems: undefined,
   amountText: undefined,
   amountCents: undefined,
   amountLabel: "本单合计",
@@ -42,6 +77,8 @@ const emit = defineEmits<{
   cancel: [];
   "save-draft": [];
   submit: [];
+  "missing-click": [];
+  "locate-missing": [payload: { item: JgFormActionBarMissingItem; index: number }];
 }>();
 
 const hasCentsAmount = computed(
@@ -74,6 +111,85 @@ const normalizedMissingCount = computed(() =>
 
 const trimmedMissingSummary = computed(() => props.missingSummary.trim());
 const trimmedDraftHint = computed(() => props.draftHint.trim());
+const normalizedMissingItems = computed(() =>
+  normalizeFormActionBarMissingItems(
+    props.missingItems,
+    trimmedMissingSummary.value,
+    normalizedMissingCount.value
+  )
+);
+const isMissingInteractive = computed(() => hasMissingStatus.value && normalizedMissingCount.value > 0);
+const missingDetailOpen = ref(false);
+
+watch(normalizedMissingCount, (count) => {
+  if (count <= 0) {
+    missingDetailOpen.value = false;
+  }
+});
+
+function focusAndScrollElement(el: HTMLElement): void {
+  if (typeof el.scrollIntoView === "function") {
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+  const focusable = el.matches("input, textarea, select, [tabindex]")
+    ? el
+    : el.querySelector<HTMLElement>("input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex='-1'])");
+  focusable?.focus({ preventScroll: true });
+}
+
+function tryAutoLocateMissingField(item: JgFormActionBarMissingItem): boolean {
+  if (typeof document === "undefined") return false;
+  if (item.fieldId) {
+    const byId = document.getElementById(item.fieldId);
+    if (byId) {
+      focusAndScrollElement(byId);
+      return true;
+    }
+  }
+  if (item.selector) {
+    const bySelector = document.querySelector<HTMLElement>(item.selector);
+    if (bySelector) {
+      focusAndScrollElement(bySelector);
+      return true;
+    }
+  }
+  const scope = document.querySelector<HTMLElement>("#main-content") ?? document.body;
+  if (!scope) return false;
+  const labelText = item.label.trim();
+  if (labelText) {
+    const labels = scope.querySelectorAll<HTMLElement>("label, .jg-field-label, .t-form__label");
+    for (const label of labels) {
+      if ((label.textContent ?? "").includes(labelText)) {
+        const container =
+          label.closest<HTMLElement>(".t-form__item, .jg-field, .field-item, section, fieldset") ??
+          label;
+        focusAndScrollElement(container);
+        return true;
+      }
+    }
+  }
+  const firstInvalid = scope.querySelector<HTMLElement>(
+    "[aria-invalid='true'], .t-is-error, .jg-field--error"
+  );
+  if (firstInvalid) {
+    focusAndScrollElement(firstInvalid);
+    return true;
+  }
+  return false;
+}
+
+function handleMissingBadgeClick() {
+  if (!isMissingInteractive.value) return;
+  emit("missing-click");
+  missingDetailOpen.value = !missingDetailOpen.value;
+}
+
+function handleLocateMissingItem(item: JgFormActionBarMissingItem, index: number) {
+  missingDetailOpen.value = false;
+  item.onLocate?.();
+  emit("locate-missing", { item, index });
+  tryAutoLocateMissingField(item);
+}
 
 const isDraftDisabled = computed(() => props.disabled || props.busy || props.primaryLoading);
 const isPrimaryDisabled = computed(() => props.disabled || props.busy || props.draftLoading);
@@ -114,9 +230,20 @@ const isPrimaryDisabled = computed(() => props.disabled || props.busy || props.d
         <div
           v-if="hasMissingStatus"
           class="jg-form-action-bar__progress"
-          :class="normalizedMissingCount > 0 ? 'jg-form-action-bar__progress--pending' : 'jg-form-action-bar__progress--ready'"
-          role="status"
+          :class="[
+            normalizedMissingCount > 0 ? 'jg-form-action-bar__progress--pending' : 'jg-form-action-bar__progress--ready',
+            { 'jg-form-action-bar__progress--interactive': isMissingInteractive }
+          ]"
+          :role="isMissingInteractive ? 'button' : 'status'"
+          :tabindex="isMissingInteractive ? 0 : undefined"
+          :aria-expanded="isMissingInteractive ? missingDetailOpen : undefined"
+          :aria-haspopup="isMissingInteractive ? 'dialog' : undefined"
+          :aria-label="isMissingInteractive ? `还差 ${normalizedMissingCount} 项必填未完善，点击查看并定位` : undefined"
           aria-live="polite"
+          data-testid="jg-form-action-bar-missing-trigger"
+          @click="handleMissingBadgeClick"
+          @keydown.enter.prevent="handleMissingBadgeClick"
+          @keydown.space.prevent="handleMissingBadgeClick"
         >
           <span
             class="jg-form-action-bar__progress-dot"
@@ -134,7 +261,7 @@ const isPrimaryDisabled = computed(() => props.disabled || props.busy || props.d
             </span>
             <span
               class="jg-form-action-bar__progress-compact"
-            >差 {{ normalizedMissingCount }} 项</span>
+            >差 {{ normalizedMissingCount }} 项 ›</span>
           </span>
           <span
             v-else
@@ -188,6 +315,71 @@ const isPrimaryDisabled = computed(() => props.disabled || props.busy || props.d
         {{ primaryLabel }}
       </t-button>
     </div>
+
+    <t-dialog
+      v-if="missingDetailOpen"
+      :visible="missingDetailOpen"
+      attach="body"
+      placement="center"
+      width="min(420px, 92vw)"
+      class="jg-form-missing-dialog-ctx"
+      :footer="false"
+      :close-on-overlay-click="true"
+      :close-on-esc-keydown="true"
+      :z-index="2560"
+      :header="`还差 ${normalizedMissingCount} 项必填未完善`"
+      data-testid="jg-form-action-bar-missing-dialog"
+      @update:visible="(next: boolean) => { missingDetailOpen = next; }"
+      @close="missingDetailOpen = false"
+    >
+      <div class="jg-form-missing-dialog">
+        <p class="jg-form-missing-dialog__hint">
+          点击任意缺项可快速定位到对应输入区：
+        </p>
+        <ul class="jg-form-missing-dialog__list">
+          <li
+            v-for="(item, index) in normalizedMissingItems"
+            :key="`${index}:${item.label}`"
+            class="jg-form-missing-dialog__item"
+          >
+            <t-button
+              variant="text"
+              class="jg-form-missing-dialog__item-btn"
+              :data-missing-index="index"
+              @click="handleLocateMissingItem(item, index)"
+            >
+              <span class="jg-form-missing-dialog__item-inner">
+                <span class="jg-form-missing-dialog__item-index">{{ index + 1 }}</span>
+                <span class="jg-form-missing-dialog__item-label">{{ item.label }}</span>
+                <span
+                  class="jg-form-missing-dialog__item-action"
+                  aria-hidden="true"
+                >去填写 ›</span>
+              </span>
+            </t-button>
+          </li>
+        </ul>
+        <div class="jg-form-missing-dialog__footer">
+          <t-button
+            variant="outline"
+            theme="default"
+            class="jg-form-missing-dialog__btn"
+            @click="missingDetailOpen = false"
+          >
+            关闭
+          </t-button>
+          <t-button
+            v-if="normalizedMissingItems.length"
+            theme="primary"
+            class="jg-form-missing-dialog__btn"
+            data-testid="jg-form-action-bar-locate-first"
+            @click="handleLocateMissingItem(normalizedMissingItems[0], 0)"
+          >
+            定位首个缺项
+          </t-button>
+        </div>
+      </div>
+    </t-dialog>
   </footer>
 </template>
 
@@ -253,6 +445,16 @@ const isPrimaryDisabled = computed(() => props.disabled || props.busy || props.d
   font-weight: var(--jg-font-weight-medium);
 }
 
+.jg-form-action-bar__progress--interactive {
+  cursor: pointer;
+  border-radius: var(--jg-radius-pill);
+}
+
+.jg-form-action-bar__progress--interactive:focus-visible {
+  outline: var(--jg-border-width-accent) solid var(--jg-color-focus-outline);
+  outline-offset: 2px;
+}
+
 .jg-form-action-bar__progress--ready {
   color: var(--jg-status-success-ink);
   font-weight: var(--jg-font-weight-medium);
@@ -290,6 +492,93 @@ const isPrimaryDisabled = computed(() => props.disabled || props.busy || props.d
   gap: var(--jg-space-sm);
   flex: 0 0 auto;
   max-width: 100%;
+}
+
+.jg-form-missing-dialog {
+  display: grid;
+  gap: var(--jg-space-md);
+}
+
+.jg-form-missing-dialog__hint {
+  margin: 0;
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-compact);
+  line-height: var(--jg-line-height-compact);
+}
+
+.jg-form-missing-dialog__list {
+  display: grid;
+  gap: var(--jg-space-xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.jg-form-missing-dialog__item {
+  border: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-muted);
+}
+
+.jg-form-missing-dialog__item-btn {
+  width: 100%;
+  min-height: 44px;
+  height: auto;
+  justify-content: flex-start;
+  padding: var(--jg-space-sm) var(--jg-space-md);
+  text-align: left;
+}
+
+.jg-form-missing-dialog__item-btn :deep(.t-button__text) {
+  width: 100%;
+}
+
+.jg-form-missing-dialog__item-inner {
+  display: flex;
+  align-items: center;
+  gap: var(--jg-space-sm);
+  width: 100%;
+  min-width: 0;
+}
+
+.jg-form-missing-dialog__item-index {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+  inline-size: 20px;
+  block-size: 20px;
+  border-radius: 50%;
+  background: var(--jg-color-bg-warning-soft);
+  color: var(--jg-status-warning-ink);
+  font-size: var(--jg-font-size-mini);
+  font-weight: var(--jg-font-weight-semibold);
+}
+
+.jg-form-missing-dialog__item-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--jg-color-text-primary);
+  font-size: var(--jg-font-size-body);
+  line-height: var(--jg-line-height-compact);
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+
+.jg-form-missing-dialog__item-action {
+  flex: 0 0 auto;
+  color: var(--jg-color-brand);
+  font-size: var(--jg-font-size-meta);
+  white-space: nowrap;
+}
+
+.jg-form-missing-dialog__footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--jg-space-sm);
+}
+
+.jg-form-missing-dialog__btn {
+  min-height: 44px;
 }
 
 @media (max-width: 767px) {
@@ -330,6 +619,13 @@ const isPrimaryDisabled = computed(() => props.disabled || props.busy || props.d
   .jg-form-action-bar__progress {
     font-size: var(--jg-font-size-meta);
     white-space: nowrap;
+  }
+
+  .jg-form-action-bar__progress--interactive {
+    width: fit-content;
+    padding: var(--jg-space-xs) var(--jg-space-sm);
+    background: var(--jg-color-bg-warning-soft);
+    border: var(--jg-border-width-base) solid var(--jg-color-border);
   }
 
   .jg-form-action-bar__progress-full,

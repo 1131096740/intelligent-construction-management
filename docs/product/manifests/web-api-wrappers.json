@@ -22,8 +22,8 @@
     "authTransportExceptionCount": 8
   },
   "evidence": {
-    "productionModuleCount": 635,
-    "reachableProductionModuleCount": 615
+    "productionModuleCount": 636,
+    "reachableProductionModuleCount": 616
   },
   "wrappers": [
     {

@@ -2,7 +2,9 @@ import { readFileSync } from "node:fs";
 import { createSSRApp, defineComponent, h } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { describe, expect, it } from "vitest";
+import { createMobileShellHeaderController, mobileShellHeaderKey } from "../lib/mobile-shell-header";
 import JgDetailHeader from "./JgDetailHeader.vue";
+import JgPageHeader from "./JgPageHeader.vue";
 import { toJgStatusTagView } from "./jg-status-tag.config";
 
 function source(name: string) {
@@ -129,5 +131,38 @@ describe("Jg detail component compatibility layer", () => {
     expect(source).not.toContain("<JgTaskCard");
     expect(source).toContain("fetchContractDetail");
     expect(source).not.toContain("fetch(");
+  });
+
+  it("wires JgPageHeader and JgDetailHeader into mobile shell header with mobile sr-only rules, keep-all title wrapping, and card shadow token", async () => {
+    const pageHeaderSource = source("JgPageHeader");
+    expect(pageHeaderSource).toContain("useMobileShellHeader");
+    expect(pageHeaderSource).toContain("jg-page-header--sr-only-mobile");
+    expect(pageHeaderSource).toContain(".jg-page-header h1");
+    expect(pageHeaderSource).toContain("clip-path: inset(50%);");
+    expect(pageHeaderSource).toContain(".jg-page-header__back");
+
+    const detailHeaderSource = source("JgDetailHeader");
+    expect(detailHeaderSource).toContain("useMobileShellHeader");
+    expect(detailHeaderSource).toContain("word-break: keep-all;");
+    expect(detailHeaderSource).toContain("box-shadow: var(--jg-shadow-card);");
+
+    const controller = createMobileShellHeaderController();
+    const pageApp = createSSRApp(JgPageHeader, {
+      title: "集团资金池与项目内部银行总表",
+      subtitle: "实时核对各公司账户余额",
+      backTo: "/资金账户",
+      backLabel: "返回资金账户"
+    });
+    pageApp.provide(mobileShellHeaderKey, controller);
+    pageApp.component("TButton", PassthroughStub);
+    pageApp.component("TTooltip", PassthroughStub);
+    pageApp.component("TPopup", PassthroughStub);
+    await renderToString(pageApp);
+    expect(controller.current.value).toMatchObject({
+      title: "集团资金池与项目内部银行总表",
+      backTo: "/资金账户",
+      backLabel: "返回资金账户",
+      hasBack: true
+    });
   });
 });

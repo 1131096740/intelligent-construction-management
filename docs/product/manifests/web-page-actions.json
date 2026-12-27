@@ -16,8 +16,8 @@
     "routeRootCount": 131,
     "totalVueFileCount": 347,
     "parsedVueFileCount": 347,
-    "reachableProductionModuleCount": 615,
-    "templateEventDirectiveCount": 3167,
+    "reachableProductionModuleCount": 616,
+    "templateEventDirectiveCount": 3179,
     "propCallbackDirectiveCount": 1,
     "coveredProductionMutationConsumerCount": 732,
     "candidateProductionMutationConsumerCount": 732,
@@ -26,8 +26,8 @@
     "blockerCount": 0
   },
   "evidence": {
-    "totalProductionModuleCount": 635,
-    "reachableProductionModuleCount": 615,
+    "totalProductionModuleCount": 636,
+    "reachableProductionModuleCount": 616,
     "totalVueFileCount": 347,
     "parsedVueFileCount": 347
   },
@@ -25761,7 +25761,7 @@
         "event": "call",
         "handler": "deleteHomeUserFormDraftWithCapability",
         "kind": "background_call",
-        "sourceLine": 857,
+        "sourceLine": 1092,
         "sourceColumn": 0
       },
       "semantic": "technical_write",

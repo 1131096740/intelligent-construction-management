@@ -1,7 +1,9 @@
+import { readFileSync } from "node:fs";
 import { createSSRApp, defineComponent, h } from "vue";
 import { routerKey } from "vue-router";
 import { renderToString } from "vue/server-renderer";
 import { describe, expect, it, vi } from "vitest";
+import { createMobileShellHeaderController, mobileShellHeaderKey } from "../lib/mobile-shell-header";
 import JgActionPageShell from "./JgActionPageShell.vue";
 
 const capturedClicks: Array<() => void> = [];
@@ -162,5 +164,34 @@ describe("JgActionPageShell backTo navigation fallback", () => {
     const defaultHtml = await renderToString(defaultApp);
     expect(defaultHtml).toContain("jg-action-page__footer jg-surface-panel");
     expect(defaultHtml).toContain("default-footer-btn");
+  });
+
+  it("registers header metadata into mobile shell context and hides duplicate mobile H1/back button via sr-only rules", async () => {
+    const controller = createMobileShellHeaderController();
+    const app = createSSRApp(JgActionPageShell, {
+      title: "新建费用申请",
+      subtitle: "按项目填写报销明细",
+      backTo: "/费用与报销工作台",
+      backLabel: "返回报销工作台"
+    });
+    app.provide(mobileShellHeaderKey, controller);
+    app.component("t-button", TButtonStub);
+    app.component("t-tag", defineComponent({ setup: (_, { slots }) => () => h("span", slots.default?.()) }));
+    app.component("t-skeleton", defineComponent({ setup: () => () => h("div") }));
+
+    const html = await renderToString(app);
+    expect(html).toContain("jg-action-page__nav--back-only");
+    expect(html).toContain("jg-action-page__header--title-only");
+    expect(controller.current.value).toMatchObject({
+      title: "新建费用申请",
+      backTo: "/费用与报销工作台",
+      backLabel: "返回报销工作台",
+      hasBack: true
+    });
+
+    const source = readFileSync(new URL("./JgActionPageShell.vue", import.meta.url), "utf8");
+    expect(source).toContain("useMobileShellHeader");
+    expect(source).toContain(".jg-action-page__back-btn");
+    expect(source).toContain("clip-path: inset(50%);");
   });
 });

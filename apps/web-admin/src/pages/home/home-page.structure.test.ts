@@ -143,4 +143,21 @@ describe("home page information architecture (UI-01/UI-02/UI-03)", () => {
       /\.home-role-stat__value\s*\{[^}]*font-size:\s*var\(--jg-font-size-summary-value\);[^}]*font-variant-numeric:\s*tabular-nums lining-nums;/s
     );
   });
+
+  it("reshapes <=767px mobile first screen with pending approval hero, top-3 preview, 3-stat strip, 4-column finance shortcuts, 4-equal queue tabs, and same-tab navigation", () => {
+    expect(source).toContain('data-testid="home-mobile-hero"');
+    expect(source).toContain('data-testid="home-mobile-approval-card"');
+    expect(source).toContain("进入连续审批 ›");
+    expect(source).toContain('data-testid="home-mobile-overdue-badge"');
+    expect(source).toContain('data-testid="home-mobile-top3-list"');
+    expect(source).toContain('data-testid="home-mobile-stats-3"');
+    expect(source).toContain('data-testid="home-mobile-finance-grid"');
+    expect(source).toContain("财务报表");
+    expect(source).toContain("内部银行");
+    expect(source).toContain("资金流水");
+    expect(source).toContain("付款台账");
+    expect(source).toContain(':new-tab="!isMobile"');
+    expect(source).toContain("if (isMobile.value)");
+    expect(source).toContain("grid-template-columns: repeat(4, minmax(0, 1fr))");
+  });
 });

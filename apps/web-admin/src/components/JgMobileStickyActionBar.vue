@@ -33,6 +33,7 @@ export function splitStickySummary(
   }
   return { title, amount };
 }
+export type JgMobileStickySummaryVisibility = "auto" | "always" | "on-scroll" | "hidden";
 </script>
 
 <script setup lang="ts">
@@ -44,6 +45,8 @@ const props = withDefaults(
     visible?: boolean;
     summaryLabel?: string;
     summaryAmount?: string;
+    showSummary?: boolean;
+    summaryVisibility?: JgMobileStickySummaryVisibility;
     primaryLabel?: string;
     secondaryLabel?: string;
     primaryTheme?: "primary" | "success" | "warning" | "danger";
@@ -61,6 +64,8 @@ const props = withDefaults(
     visible: true,
     summaryLabel: "",
     summaryAmount: "",
+    showSummary: true,
+    summaryVisibility: "auto",
     primaryLabel: "通过",
     secondaryLabel: "驳回",
     primaryTheme: "primary",
@@ -79,6 +84,26 @@ const props = withDefaults(
 const parsedSummary = computed(() =>
   splitStickySummary(props.summaryLabel, props.summaryAmount)
 );
+const hasSummaryContent = computed(() =>
+  Boolean(parsedSummary.value.title || parsedSummary.value.amount)
+);
+const detailHeaderDetected = ref(false);
+const detailHeaderInViewport = ref(false);
+
+const shouldRenderSummary = computed(() => {
+  if (!props.showSummary || !hasSummaryContent.value) return false;
+  if (props.summaryVisibility === "hidden") return false;
+  if (props.summaryVisibility === "always") return true;
+  if (props.summaryVisibility === "on-scroll") {
+    return detailHeaderDetected.value ? !detailHeaderInViewport.value : false;
+  }
+  // "auto": hide redundant summary row on mobile first screen while .jg-detail-header is visible,
+  // and reveal once the user scrolls past the header (SSR / non-detail pages stay visible).
+  if (detailHeaderDetected.value) {
+    return !detailHeaderInViewport.value;
+  }
+  return true;
+});
 
 const emit = defineEmits<{
   primary: [event: MouseEvent];
@@ -88,6 +113,40 @@ const emit = defineEmits<{
 const barRef = ref<HTMLElement | null>(null);
 const measuredBarHeight = ref(0);
 let barResizeObserver: ResizeObserver | null = null;
+let detailHeaderObserver: IntersectionObserver | null = null;
+
+function teardownDetailHeaderObserver() {
+  detailHeaderObserver?.disconnect();
+  detailHeaderObserver = null;
+  detailHeaderDetected.value = false;
+  detailHeaderInViewport.value = false;
+}
+
+function bindDetailHeaderObserver() {
+  teardownDetailHeaderObserver();
+  if (
+    !props.visible ||
+    !props.showSummary ||
+    (props.summaryVisibility !== "auto" && props.summaryVisibility !== "on-scroll") ||
+    typeof document === "undefined" ||
+    typeof IntersectionObserver === "undefined"
+  ) {
+    return;
+  }
+  const headerEl = document.querySelector<HTMLElement>(".jg-detail-header");
+  if (!headerEl) return;
+  detailHeaderDetected.value = true;
+  detailHeaderInViewport.value = true;
+  detailHeaderObserver = new IntersectionObserver(
+    (entries) => {
+      const latest = entries[entries.length - 1];
+      if (!latest) return;
+      detailHeaderInViewport.value = latest.isIntersecting;
+    },
+    { threshold: 0.05 }
+  );
+  detailHeaderObserver.observe(headerEl);
+}
 
 function syncBarHeight() {
   const el = barRef.value;
@@ -124,11 +183,20 @@ const spacerStyle = computed(() =>
     : undefined
 );
 
-watch([() => props.visible, barRef], bindBarObserver, { flush: "post" });
-onMounted(bindBarObserver);
+watch([() => props.visible, barRef, shouldRenderSummary], bindBarObserver, { flush: "post" });
+watch(
+  [() => props.visible, () => props.showSummary, () => props.summaryVisibility],
+  bindDetailHeaderObserver,
+  { flush: "post" }
+);
+onMounted(() => {
+  bindBarObserver();
+  bindDetailHeaderObserver();
+});
 onBeforeUnmount(() => {
   barResizeObserver?.disconnect();
   barResizeObserver = null;
+  teardownDetailHeaderObserver();
 });
 </script>
 
@@ -146,7 +214,7 @@ onBeforeUnmount(() => {
       :aria-label="ariaLabel"
     >
       <div
-        v-if="parsedSummary.title || parsedSummary.amount"
+        v-if="shouldRenderSummary"
         class="jg-mobile-sticky-bar__summary"
       >
         <span
@@ -161,28 +229,34 @@ onBeforeUnmount(() => {
       </div>
       <div class="jg-mobile-sticky-bar__actions">
         <slot>
-          <JgActionButton
+          <div
             v-if="showSecondary && secondaryLabel"
-            class="jg-mobile-sticky-bar__btn"
-            :theme="secondaryTheme"
-            variant="outline"
-            :loading="secondaryLoading"
-            :disabled="secondaryDisabled || primaryLoading"
-            :disabled-reason="primaryLoading ? '正在提交操作，请稍候' : secondaryDisabledReason"
-            @click="(event: MouseEvent) => emit('secondary', event)"
+            class="jg-mobile-sticky-bar__slot jg-mobile-sticky-bar__slot--secondary"
           >
-            {{ secondaryLabel }}
-          </JgActionButton>
-          <JgActionButton
-            class="jg-mobile-sticky-bar__btn"
-            :theme="primaryTheme"
-            :loading="primaryLoading"
-            :disabled="primaryDisabled || secondaryLoading"
-            :disabled-reason="secondaryLoading ? '正在提交操作，请稍候' : primaryDisabledReason"
-            @click="(event: MouseEvent) => emit('primary', event)"
-          >
-            {{ primaryLabel }}
-          </JgActionButton>
+            <JgActionButton
+              class="jg-mobile-sticky-bar__btn jg-mobile-sticky-bar__btn--secondary"
+              :theme="secondaryTheme"
+              variant="outline"
+              :loading="secondaryLoading"
+              :disabled="secondaryDisabled || primaryLoading"
+              :disabled-reason="primaryLoading ? '正在提交操作，请稍候' : secondaryDisabledReason"
+              @click="(event: MouseEvent) => emit('secondary', event)"
+            >
+              {{ secondaryLabel }}
+            </JgActionButton>
+          </div>
+          <div class="jg-mobile-sticky-bar__slot jg-mobile-sticky-bar__slot--primary">
+            <JgActionButton
+              class="jg-mobile-sticky-bar__btn jg-mobile-sticky-bar__btn--primary"
+              :theme="primaryTheme"
+              :loading="primaryLoading"
+              :disabled="primaryDisabled || secondaryLoading"
+              :disabled-reason="secondaryLoading ? '正在提交操作，请稍候' : primaryDisabledReason"
+              @click="(event: MouseEvent) => emit('primary', event)"
+            >
+              {{ primaryLabel }}
+            </JgActionButton>
+          </div>
         </slot>
       </div>
     </div>
@@ -263,6 +337,27 @@ onBeforeUnmount(() => {
     align-items: center;
     gap: var(--jg-space-sm);
     min-width: 0;
+  }
+
+  .jg-mobile-sticky-bar__slot {
+    display: flex;
+    min-width: 0;
+  }
+
+  .jg-mobile-sticky-bar__slot--secondary {
+    flex: 1 1 0;
+  }
+
+  .jg-mobile-sticky-bar__slot--primary {
+    flex: 2 1 0;
+  }
+
+  .jg-mobile-sticky-bar__slot :deep(.t-popup__reference),
+  .jg-mobile-sticky-bar__slot :deep(.jg-disabled-btn-wrap),
+  .jg-mobile-sticky-bar__slot .jg-mobile-sticky-bar__btn {
+    width: 100%;
+    min-height: 44px;
+    height: 44px;
   }
 
   .jg-mobile-sticky-bar__actions :deep(.jg-disabled-btn-wrap),

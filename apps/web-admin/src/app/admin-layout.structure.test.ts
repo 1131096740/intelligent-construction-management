@@ -163,4 +163,30 @@ describe("admin navigation accessibility and responsive boundary", () => {
     expect(layout).toContain("mobile-bottom__badge");
     expect(layout).toContain("overflow: visible;");
   });
+
+  it("provides mobile shell header context, renders <=767px top-left back button on secondary subpages, prevents logout button wrap, and refines mobile bottom TabBar and 3-column quick sheet", () => {
+    expect(layout).toContain("provideMobileShellHeader()");
+    expect(layout).toContain("isMobileSecondarySubpageRoute(route, mobileShellHeader.current.value)");
+    expect(layout).toContain('data-testid="mobile-shell-back-btn"');
+    expect(layout).toContain("handleMobileShellBack");
+    expect(layout).toContain("hasInAppRouterHistory()");
+    expect(layout).toContain("resolveMobileShellBackTarget(");
+    expect(layout).toContain(".admin-shell--mobile-focus-subpage .header-nav-toggle { display: none; }");
+    expect(layout).toContain(".admin-shell--mobile-focus-subpage .header-back-btn { display: inline-flex;");
+    expect(layout).toContain(".admin-shell--mobile-focus-subpage .content :deep(.detail-back-bar) { display: none; }");
+
+    // Drawer logout button anti-wrap
+    expect(layout).toMatch(/\.navigation-dialog__user\s*\{[^}]*flex:\s*1 1 auto;/s);
+    expect(layout).toMatch(/\.navigation-dialog__logout\s*\{[^}]*flex-shrink:\s*0;[^}]*white-space:\s*nowrap;/s);
+
+    // Refined 5-TabBar: transparent active background, 22px icons, 40px brand-blue circle + neutral label
+    expect(layout).toContain(":size=\"22\"");
+    expect(layout).toContain("background: transparent;");
+    expect(layout).toContain("inline-size: 40px; block-size: 40px;");
+    expect(layout).toMatch(/\.mobile-bottom__create\s*\{[^}]*color:\s*var\(--jg-color-text-secondary\);/s);
+
+    // Compact 3-column quick action sheet
+    expect(layout).toContain(":global(.t-dialog__ctx.mobile-quick-action-sheet .quick-action-grid)");
+    expect(layout).toContain("grid-template-columns: repeat(3, minmax(0, 1fr));");
+  });
 });

@@ -7,9 +7,11 @@ import { describe, expect, it, vi } from "vitest";
 import * as rmbUppercaseModule from "../lib/rmb-uppercase";
 import {
   DEFAULT_APPROVAL_QUICK_COMMENTS,
+  appendApprovalQuickComment,
   extractBankAccountTail4,
   extractNumericYuanText,
-  isValidExplicitCents
+  isValidExplicitCents,
+  resolveDecisionSheetHeaderNode
 } from "./JgApprovalDecisionSheet.vue";
 import * as jgAmountConfig from "./jg-amount.config";
 import * as jgStatusTagConfig from "./jg-status-tag.config";
@@ -212,6 +214,7 @@ const TButtonStub = defineComponent({
   }
 });
 
+const textareaFocusSpy = vi.fn();
 const TTextareaStub = defineComponent({
   name: "TTextarea",
   inheritAttrs: false,
@@ -221,7 +224,8 @@ const TTextareaStub = defineComponent({
     disabled: { type: Boolean, default: false }
   },
   emits: ["update:modelValue"],
-  setup(props, { attrs, emit }) {
+  setup(props, { attrs, emit, expose }) {
+    expose({ focus: textareaFocusSpy });
     return () =>
       h("t-textarea", {
         ...attrs,
@@ -409,13 +413,20 @@ describe("JgApprovalDecisionSheet", () => {
     }
     expect(walk(root).filter((node) => node.tag === "t-tag")).toHaveLength(0);
 
-    // Tap "请补发票" -> fills comment
+    // Tap "请补发票" -> fills comment; tapping a second chip appends instead of overwriting
     const invoiceChip = walk(root).find(
       (node) => node.tag === "t-button" && node.props["data-quick-comment"] === "请补发票"
     )!;
     (invoiceChip.props.onClick as () => void)();
     await nextTick();
     expect(comment.value).toBe("请补发票");
+
+    const amountChip = walk(root).find(
+      (node) => node.tag === "t-button" && node.props["data-quick-comment"] === "金额请核实"
+    )!;
+    (amountChip.props.onClick as () => void)();
+    await nextTick();
+    expect(comment.value).toBe("请补发票；金额请核实");
 
     // Continue editing comment in textarea
     const textarea = walk(root).find(
@@ -425,7 +436,7 @@ describe("JgApprovalDecisionSheet", () => {
     await nextTick();
     expect(comment.value).toBe("请补发票，专票抬头需核对");
 
-    // Verify anti-misclick themes & plain-Chinese consequence hints
+    // Verify anti-misclick themes & plain-Chinese consequence hints (reject downgraded to danger text link)
     const returnBtn = walk(root).find(
       (node) => node.tag === "t-button" && node.props["data-sheet-action"] === "return"
     )!;
@@ -439,7 +450,7 @@ describe("JgApprovalDecisionSheet", () => {
       (node) => node.tag === "t-button" && node.props["data-sheet-action"] === "reject"
     )!;
     expect(rejectBtn.props.theme).toBe("danger");
-    expect(rejectBtn.props.variant).toBe("outline");
+    expect(rejectBtn.props.variant).toBe("text");
     expect(
       textOf(walk(root).find((node) => node.props["data-testid"] === "decision-sheet-reject-hint")!).trim()
     ).toBe("整单作废，不可重提");
@@ -516,7 +527,50 @@ describe("JgApprovalDecisionSheet", () => {
     app.unmount();
   });
 
-  it("enforces zero <t-drawer>, zero theme=warning, >=14px RMB uppercase, >=16px button separation, and mobile bottom-sheet rules", () => {
+  it("prioritizes real approval node name in header, appends quick comments safely, and auto-focuses textarea on return intent", async () => {
+    expect(appendApprovalQuickComment("", "同意")).toBe("同意");
+    expect(appendApprovalQuickComment("手工意见", "请补发票")).toBe("手工意见；请补发票");
+    expect(appendApprovalQuickComment("手工意见，", "请补发票")).toBe("手工意见， 请补发票");
+    expect(appendApprovalQuickComment("请补发票", "请补发票")).toBe("请补发票");
+
+    expect(
+      resolveDecisionSheetHeaderNode({ nodeName: "董事长审批", nodeLabel: "张总", panelTitle: "付款审批" })
+    ).toEqual({ nodeBadge: "董事长审批", handlerHint: "张总" });
+    expect(
+      resolveDecisionSheetHeaderNode({ nodeName: "", nodeLabel: "张总", panelTitle: "付款审批" })
+    ).toEqual({ nodeBadge: "付款审批", handlerHint: "张总" });
+    expect(
+      resolveDecisionSheetHeaderNode({ nodeName: "", nodeLabel: "财务主管复核", panelTitle: "付款审批" })
+    ).toEqual({ nodeBadge: "财务主管复核", handlerHint: "" });
+
+    textareaFocusSpy.mockClear();
+    const visible = ref(false);
+    const { root, app } = mountSheet(() =>
+      h(JgApprovalDecisionSheetClient, {
+        visible: visible.value,
+        title: "钢材付款申请",
+        panelTitle: "付款审批",
+        nodeLabel: "张总",
+        initialIntent: "return",
+        showApprove: true,
+        showReturn: true
+      })
+    );
+
+    visible.value = true;
+    await nextTick();
+    await nextTick();
+
+    expect(textareaFocusSpy).toHaveBeenCalledTimes(1);
+    const nodeBadge = walk(root).find((n) => n.props["data-testid"] === "decision-sheet-node-badge");
+    expect(textOf(nodeBadge!)).toContain("付款审批");
+    const handlerHint = walk(root).find((n) => n.props["data-testid"] === "decision-sheet-handler-hint");
+    expect(textOf(handlerHint!)).toContain("待办人：张总");
+
+    app.unmount();
+  });
+
+  it("enforces zero <t-drawer>, zero theme=warning, >=14px RMB uppercase, >=16px button separation, sticky bottom primary bar, and mobile bottom-sheet rules", () => {
     const source = readFileSync(new URL("./JgApprovalDecisionSheet.vue", import.meta.url), "utf8");
     expect(source).not.toMatch(/<t-drawer\b/i);
     expect(source).not.toMatch(/theme\s*=\s*["']warning["']/i);
@@ -527,6 +581,9 @@ describe("JgApprovalDecisionSheet", () => {
     expect(source).toContain("env(safe-area-inset-bottom)");
     expect(source).toContain("min-height: 44px;");
     expect(source).toContain("gap: var(--jg-space-lg);");
+    expect(source).toContain("position: sticky;");
+    expect(source).toContain("bottom: 0;");
+    expect(source).toContain("jg-decision-sheet__danger-zone");
 
     const rmbStyleBlock = source.match(/\.jg-decision-sheet__rmb-uppercase\s*\{([^}]*)\}/)?.[1] ?? "";
     expect(rmbStyleBlock).toContain("font-size: var(--jg-font-size-body);");

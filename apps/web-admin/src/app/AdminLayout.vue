@@ -88,6 +88,7 @@
             :title="currentUserText"
           >{{ currentUserText }}</span>
           <t-button
+            class="navigation-dialog__logout"
             variant="outline"
             size="small"
             @click="logoutAndRedirect"
@@ -138,6 +139,20 @@
           class="header-compact-left"
         >
           <t-button
+            v-if="isMobileFocusSubpage"
+            class="header-back-btn"
+            variant="text"
+            :aria-label="mobileBackAriaLabel"
+            data-testid="mobile-shell-back-btn"
+            @click="handleMobileShellBack"
+          >
+            <JgNavIcon
+              name="chevron-right"
+              :size="20"
+              class="header-back-btn__icon"
+            />
+          </t-button>
+          <t-button
             ref="headerNavigationToggle"
             class="header-nav-toggle"
             variant="text"
@@ -153,7 +168,7 @@
               v-if="homeChrome"
               size="sm"
             />
-            <template v-else>{{ activeTitle }}</template>
+            <template v-else>{{ mobileHeaderTitle }}</template>
           </span>
         </div>
         <div class="header-tools">
@@ -286,7 +301,7 @@
           @click="go('/首页')"
         >
           <span class="mobile-bottom__item">
-            <JgNavIcon name="home" :size="18" />
+            <JgNavIcon name="home" :size="22" />
             <span>首页</span>
           </span>
         </t-button>
@@ -305,7 +320,7 @@
                 :max-count="99"
                 size="small"
               >
-                <JgNavIcon name="approval" :size="18" />
+                <JgNavIcon name="approval" :size="22" />
               </t-badge>
             </span>
             <span>待办审批</span>
@@ -335,7 +350,7 @@
           @click="go('/项目经营')"
         >
           <span class="mobile-bottom__item">
-            <JgNavIcon name="project" :size="18" />
+            <JgNavIcon name="project" :size="22" />
             <span>项目</span>
           </span>
         </t-button>
@@ -348,7 +363,7 @@
           @click="openNavigation"
         >
           <span class="mobile-bottom__item">
-            <JgNavIcon name="menu" :size="18" />
+            <JgNavIcon name="menu" :size="22" />
             <span>全部业务</span>
           </span>
         </t-button>
@@ -589,6 +604,12 @@ import {
   clearRecentCommandRecords,
   recordRecentCommandRecord
 } from "../lib/command-palette";
+import {
+  hasInAppRouterHistory,
+  isMobileSecondarySubpageRoute,
+  provideMobileShellHeader,
+  resolveMobileShellBackTarget
+} from "../lib/mobile-shell-header";
 import { roleLabels } from "../pages/settings/approval-flow-readonly.config";
 import {
   adminNavigationGroups as allAdminNavigationGroups,
@@ -623,8 +644,13 @@ continuousApproval.bindRouter(router);
 const compactNavigationQuery = window.matchMedia(COMPACT_NAVIGATION_MEDIA_QUERY);
 const autoCollapseSidebarQuery = window.matchMedia(AUTO_COLLAPSE_SIDEBAR_MEDIA_QUERY);
 const compactNavigation = ref(compactNavigationQuery.matches);
+const mobileShellHeader = provideMobileShellHeader();
 const homeChrome = computed(() => route.path === "/首页");
-const isMobileFocusSubpage = computed(() => isMobileFocusSubpageRoute(route));
+const isMobileFocusSubpage = computed(
+  () =>
+    isMobileFocusSubpageRoute(route) ||
+    isMobileSecondarySubpageRoute(route, mobileShellHeader.current.value)
+);
 const navigationOpen = ref(false);
 const quickActionOpen = ref(false);
 const commandPaletteOpen = ref(false);
@@ -769,6 +795,20 @@ const activeTitle = computed(() => {
   const entry = items.value.find((item) => item.path === activePath.value);
   if (entry) return entry.label;
   return "业务办理";
+});
+const mobileHeaderTitle = computed(() => {
+  const registered = mobileShellHeader.current.value;
+  if (registered.title && !registered.keepBodyTitleVisible) {
+    return registered.title;
+  }
+  if (activeTitle.value && activeTitle.value !== "业务办理") {
+    return activeTitle.value;
+  }
+  return registered.title || activeTitle.value;
+});
+const mobileBackAriaLabel = computed(() => {
+  const label = mobileShellHeader.current.value.backLabel;
+  return label || "返回上一页";
 });
 const activeGroupLabel = computed(() =>
   resolveBreadcrumbGroupLabel({
@@ -1098,6 +1138,24 @@ async function go(path: string) {
   if (screenLocked.value) return;
   const failure = await router.push(path);
   if (!failure) closeNavigation();
+}
+async function handleMobileShellBack() {
+  if (screenLocked.value) return;
+  const registered = mobileShellHeader.current.value;
+  if (registered.onBack) {
+    registered.onBack();
+    return;
+  }
+  if (hasInAppRouterHistory()) {
+    router.back();
+    return;
+  }
+  const fallbackTarget = resolveMobileShellBackTarget({
+    registeredBackTo: registered.backTo,
+    activeNavigationPath: activePath.value,
+    currentPath: route.path
+  });
+  await router.push(fallbackTarget);
 }
 async function handleHeaderUserAction(option: DropdownOption) {
   if (screenLocked.value && option.value !== "logout") return;
@@ -1496,7 +1554,7 @@ async function loadNavigationBadges(requestId: number, userId: string, offset: n
   align-items: flex-end;
   justify-content: center;
   inline-size: 26px;
-  block-size: 22px;
+  block-size: 24px;
 }
 .mobile-bottom__badge :deep(.t-badge--circle),
 .mobile-bottom__badge :deep(.t-badge--round) {
@@ -1516,7 +1574,7 @@ async function loadNavigationBadges(requestId: number, userId: string, offset: n
 }
 .mobile-bottom .is-active .mobile-bottom__badge :deep(.t-badge--circle),
 .mobile-bottom .is-active .mobile-bottom__badge :deep(.t-badge--round) {
-  border-color: var(--jg-color-bg-brand-soft);
+  border-color: var(--jg-color-bg-surface);
 }
 
 .skip-link { position: fixed; top: 8px; left: 8px; z-index: var(--jg-z-skip-link); padding: var(--jg-space-sm) var(--jg-space-md); background: var(--jg-color-text-primary); color: var(--jg-color-text-inverse); border-radius: var(--jg-radius-control); transform: translateY(-160%); }
@@ -1530,6 +1588,17 @@ async function loadNavigationBadges(requestId: number, userId: string, offset: n
   align-items: center;
   gap: var(--jg-space-sm);
   min-width: 0;
+}
+.header-back-btn {
+  display: none;
+  flex: 0 0 auto;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  color: var(--jg-color-text-primary);
+}
+.header-back-btn__icon {
+  transform: rotate(180deg);
 }
 .header-nav-toggle {
   min-width: 44px;
@@ -1545,7 +1614,9 @@ async function loadNavigationBadges(requestId: number, userId: string, offset: n
 .navigation-dialog__header { flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; min-height: var(--jg-layout-header-height); padding: max(var(--jg-space-sm), env(safe-area-inset-top)) var(--jg-space-lg) var(--jg-space-sm) max(var(--jg-space-lg), env(safe-area-inset-left)); border-bottom: var(--jg-border-width-base) solid var(--jg-color-border); background: var(--jg-color-bg-surface); color: var(--jg-color-text-primary); }
 .navigation-dialog__body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
 .navigation-dialog__footer { flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; gap: var(--jg-space-sm); padding: var(--jg-space-md) var(--jg-space-lg) max(var(--jg-space-md), env(safe-area-inset-bottom)) max(var(--jg-space-lg), env(safe-area-inset-left)); border-top: var(--jg-border-width-base) solid var(--jg-color-border); background: var(--jg-color-bg-muted); }
-.navigation-dialog__user { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--jg-font-size-meta); line-height: var(--jg-line-height-compact); color: var(--jg-color-text-secondary); }
+.navigation-dialog__user { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--jg-font-size-meta); line-height: var(--jg-line-height-compact); color: var(--jg-color-text-secondary); }
+.navigation-dialog__logout { flex: 0 0 auto; flex-shrink: 0; white-space: nowrap; }
+.navigation-dialog__logout :deep(.t-button__text) { white-space: nowrap; }
 .continuous-queue-drawer { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--jg-space-md); }
 .continuous-queue-drawer__filter { margin: 0; padding: var(--jg-space-xs) var(--jg-space-sm); border-radius: var(--jg-radius-control); background: var(--jg-color-bg-muted); color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); }
 .continuous-queue-drawer__section { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--jg-space-xs); }
@@ -1595,18 +1666,52 @@ async function loadNavigationBadges(requestId: number, userId: string, offset: n
   .mobile-bottom { box-sizing: border-box; flex: 0 0 auto; display: flex; align-items: center; height: calc(var(--jg-layout-mobile-bottom-nav-height) + env(safe-area-inset-bottom)); min-height: calc(var(--jg-layout-mobile-bottom-nav-height) + env(safe-area-inset-bottom)); gap: var(--jg-space-xs); padding: var(--jg-space-xs) var(--jg-space-sm) calc(var(--jg-space-xs) + env(safe-area-inset-bottom)); border-top: var(--jg-border-width-base) solid var(--jg-color-border); background: var(--jg-color-bg-surface); }
   .mobile-bottom .t-button { flex: 1; box-sizing: border-box; height: 48px; padding: var(--jg-space-xs); min-height: var(--jg-layout-table-row-height); overflow: visible; color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); }
   .mobile-bottom .t-button :deep(.t-button__text) { overflow: visible; }
-  .mobile-bottom .is-active { color: var(--jg-color-brand); font-weight: var(--jg-font-weight-semibold); background: var(--jg-color-bg-brand-soft); }
-  .mobile-bottom__create { color: var(--jg-color-brand); font-weight: var(--jg-font-weight-semibold); }
-  .mobile-bottom__plus { display: inline-grid; place-items: center; inline-size: 24px; block-size: 24px; border-radius: 50%; background: var(--jg-color-brand); color: var(--jg-color-text-inverse); font-size: var(--jg-font-size-body); font-weight: var(--jg-font-weight-bold); line-height: var(--jg-line-height-none); }
+  .mobile-bottom .is-active { color: var(--jg-color-brand); font-weight: var(--jg-font-weight-semibold); background: transparent; }
+  .mobile-bottom__create { height: 56px; padding: 0 var(--jg-space-xs); color: var(--jg-color-text-secondary); font-weight: var(--jg-font-weight-regular); }
+  .mobile-bottom__plus { display: inline-grid; place-items: center; inline-size: 40px; block-size: 40px; border-radius: 50%; background: var(--jg-color-brand); color: var(--jg-color-text-inverse); font-size: var(--jg-font-size-page-title); font-weight: var(--jg-font-weight-medium); line-height: var(--jg-line-height-none); }
   .admin-shell--mobile-focus-subpage {
     --jg-mobile-bottom-chrome-offset: 0px;
     --jg-mobile-sticky-safe-bottom: env(safe-area-inset-bottom);
   }
   .admin-shell--mobile-focus-subpage .mobile-bottom { display: none; }
-  .admin-shell--mobile-focus-subpage .header-nav-toggle { display: inline-flex; }
+  .admin-shell--mobile-focus-subpage .header-nav-toggle { display: none; }
+  html[data-keyboard="open"] .admin-shell--mobile-focus-subpage .header-nav-toggle { display: none; }
+  .admin-shell--mobile-focus-subpage .header-back-btn { display: inline-flex; align-items: center; justify-content: center; }
+  .admin-shell--mobile-focus-subpage .content :deep(.detail-back-bar) { display: none; }
   .admin-shell--mobile-focus-subpage .content {
     scroll-padding-bottom: calc(var(--jg-layout-mobile-bottom-nav-height) + var(--jg-space-md) + env(safe-area-inset-bottom));
     padding-bottom: 0;
+  }
+  :global(.t-dialog__ctx.mobile-quick-action-sheet .quick-action-grid) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--jg-space-sm);
+  }
+  :global(.t-dialog__ctx.mobile-quick-action-sheet .quick-action-tile) {
+    min-height: 76px;
+    padding: var(--jg-space-sm) var(--jg-space-xs);
+    justify-content: center;
+    text-align: center;
+  }
+  :global(.t-dialog__ctx.mobile-quick-action-sheet .quick-action-tile__inner) {
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--jg-space-xs);
+  }
+  :global(.t-dialog__ctx.mobile-quick-action-sheet .quick-action-tile__icon) {
+    inline-size: 36px;
+    block-size: 36px;
+  }
+  :global(.t-dialog__ctx.mobile-quick-action-sheet .quick-action-tile__copy) {
+    justify-items: center;
+    gap: 0;
+  }
+  :global(.t-dialog__ctx.mobile-quick-action-sheet .quick-action-tile__label) {
+    font-size: var(--jg-font-size-compact);
+    line-height: var(--jg-line-height-tight);
+  }
+  :global(.t-dialog__ctx.mobile-quick-action-sheet .quick-action-tile__desc) {
+    display: none;
   }
   html[data-keyboard="open"] .mobile-bottom { display: none; }
 }
