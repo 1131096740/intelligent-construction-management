@@ -243,6 +243,10 @@ export interface ProjectionAggregateSeed {
   selectedHolderCashBalances: Array<[string, bigint]>;
   confirmedProjectInflowsCents: bigint;
   confirmedProjectOutflowsCents: bigint;
+  historicalOpeningPaidCents?: bigint;
+  historicalOpeningExternalPaidCents?: bigint;
+  historicalOpeningOwnerReceiptsCents?: bigint;
+  historicalOpeningAffiliateRemittanceOffsetCents?: bigint;
   constructionEnterprisePaidCents: bigint;
   projectExternalPaidCents: bigint;
   paymentExecutionOutflows?: Array<[string, { projectId: string; amountCents: bigint }]>;
@@ -351,6 +355,10 @@ export interface OperatingProjectionReadModel {
     nonNegativeUsableCashStartCents: string;
     confirmedProjectInflowsCents: string;
     confirmedProjectOutflowsCents: string;
+    /** 全周期历史期初已付（无资金流出分录的历史接管/已含期初已付事实，不重扣当前银行余额）。 */
+    historicalOpeningPaidCents: ApiMoney;
+    /** 全周期累计已实付 = 上线后财务已记出账 + 历史期初已付。 */
+    cumulativePaidCents: ApiMoney;
     /** OPS-12：施工企业直接付下游 + 转我方；与 projectExternalPaidCents 成对定义，禁止相加。 */
     constructionEnterprisePaidCents: string;
     /** OPS-12：项目整体对外支付 = 施工企业直接付下游 + 我方直接付下游；不含内部转款与扣费。 */
@@ -814,11 +822,14 @@ export function toOperatingProjectionPublicDetail(
     impact.direction !== "notice" && fact.evidenceLevel !== "C"
       ? signed
       : null;
-  const projectionSigned = kindKnown &&
+  const rawProjectionSigned = kindKnown &&
     impact.impactKind === "contract_commitment_reference" &&
     impact.direction === "notice" && fact.evidenceLevel !== "C"
       ? impact.amountCents
       : financialSigned;
+  const projectionSigned = rawProjectionSigned === null
+    ? null
+    : normalizedProjectionSigned(fact, impact, rawProjectionSigned);
   return {
     projectCode: fact.projectCode,
     projectName: fact.projectName,
@@ -993,6 +1004,263 @@ function signedAmount(impact: ProjectionImpactInput): bigint | null {
   if (impact.direction === "decrease") return -impact.amountCents;
   if (impact.direction === "notice") return 0n;
   return null;
+}
+
+/**
+ * 兼容存量反向 owner_payment_to_affiliate 事实：
+ * 旧适配器曾将 receivable_decrease 的 direction 写成与 effectDirection 同向（original 写 increase / reversal 写 decrease），
+ * 此处按真实收款冲减应收方向幂等纠偏，对已正确写方向的事实不重复反转。
+ */
+function normalizedProjectionSigned(
+  fact: Pick<ProjectionFactInput, "sourceType" | "entryKind" | "sourceSnapshot">,
+  impact: Pick<ProjectionImpactInput, "impactKind" | "direction" | "amountCents">,
+  projectionSigned: bigint
+): bigint {
+  if (
+    fact.sourceType === "project_upstream_fund_fact" &&
+    impact.impactKind === "receivable_decrease" &&
+    jsonText(jsonRecord(fact.sourceSnapshot).factType) === "owner_payment_to_affiliate"
+  ) {
+    const effectDirection = jsonText(jsonRecord(fact.sourceSnapshot).effectDirection);
+    if (effectDirection === "increase") return -impact.amountCents;
+    if (effectDirection === "decrease") return impact.amountCents;
+    if (fact.entryKind === "original" && impact.direction === "increase") return -impact.amountCents;
+    if (fact.entryKind === "reversal" && impact.direction === "decrease") return impact.amountCents;
+  }
+  return projectionSigned;
+}
+
+function isAnyCashImpactKind(impactKind: string): boolean {
+  return (
+    CASH_IMPACT_KINDS.has(impactKind as OperatingImpactKind) ||
+    impactKind === "public_cash_funds_decrease" ||
+    impactKind === "public_cash_funds_increase"
+  );
+}
+
+function isCompanyFundsImpactKind(impactKind: string): boolean {
+  return (
+    impactKind === "company_project_funds_increase" ||
+    impactKind === "company_project_funds_decrease"
+  );
+}
+
+function jsonYuanAsCents(value: unknown): bigint | null {
+  if (typeof value !== "string" && typeof value !== "number") return null;
+  const text = String(value).trim();
+  if (!text) return null;
+  try {
+    const normalized = normalizeBusinessAmount(text);
+    const cents = normalized ? businessAmountToLegacyCents(normalized) : null;
+    return cents !== null ? BigInt(cents) : null;
+  } catch {
+    return null;
+  }
+}
+
+function signedOpeningFactAmount(
+  fact: Pick<ProjectionFactInput, "amountCents" | "entryKind" | "direction">
+): bigint {
+  return fact.entryKind === "reversal" || fact.direction === "inflow"
+    ? -fact.amountCents
+    : fact.amountCents;
+}
+
+function classifyFactOpeningAdjustments(params: {
+  fact: ProjectionFactInput;
+  scope: ProjectionScopeInput;
+  factHasCashImpact: boolean;
+  factHasCompanyFundsImpact: boolean;
+  matchingImpactCount: number;
+  cashNetCents: bigint;
+  publicCashNetCents: bigint;
+  constructionEnterpriseFundsNetCents: bigint;
+  payableSignedCents: bigint;
+  payableImpactCount: number;
+  confirmedCostSignedCents: bigint;
+  confirmedCostImpactCount: number;
+  receivableDecreaseSignedCents: bigint;
+  receivableDecreaseImpactCount: number;
+}): {
+  historicalOpeningPaidCents: bigint;
+  historicalOpeningExternalPaidCents: bigint;
+  historicalOpeningOwnerReceiptsCents: bigint;
+  historicalOpeningAffiliateRemittanceOffsetCents: bigint;
+  suppressOpeningRemittanceCashOutflow: boolean;
+} {
+  const zero = {
+    historicalOpeningPaidCents: 0n,
+    historicalOpeningExternalPaidCents: 0n,
+    historicalOpeningOwnerReceiptsCents: 0n,
+    historicalOpeningAffiliateRemittanceOffsetCents: 0n,
+    suppressOpeningRemittanceCashOutflow: false
+  };
+  const { fact, scope } = params;
+  if (fact.evidenceLevel === "C") return zero;
+  const source = jsonRecord(fact.sourceSnapshot);
+
+  // 项目汇总视角（未筛选单一公司或施工企业）下，已含期初的施工企业转我方属于内部调拨：
+  // 绝不计入 confirmedProjectOutflowsCents，并记录抵消额以防单边施工企业资金减少导致可用现金蒸发。
+  const isProjectConsolidatedScope =
+    scope.kind !== "company" &&
+    !scope.filters?.companyEntityId &&
+    !scope.filters?.constructionEnterpriseId;
+  if (
+    isProjectConsolidatedScope &&
+    fact.sourceType === "project_upstream_fund_fact" &&
+    jsonText(source.factType) === "affiliate_remittance_to_company" &&
+    jsonText(source.fundOpeningTreatment) === "included_in_opening" &&
+    !params.factHasCompanyFundsImpact &&
+    params.constructionEnterpriseFundsNetCents !== 0n
+  ) {
+    return {
+      ...zero,
+      historicalOpeningAffiliateRemittanceOffsetCents: -params.constructionEnterpriseFundsNetCents,
+      suppressOpeningRemittanceCashOutflow: true
+    };
+  }
+
+  // 其余期初收付归集严格要求该事实本身无任何现金分录且匹配现金净额为 0（避免与物理银行账双扣/双计）。
+  if (params.factHasCashImpact || params.cashNetCents !== 0n || params.publicCashNetCents !== 0n) {
+    return zero;
+  }
+
+  // 自营总包项目期初业主直收（included_in_opening）：对称计入项目累计实收与可用现金基数。
+  if (
+    fact.sourceType === "project_upstream_fund_fact" &&
+    jsonText(source.factType) === "owner_payment_to_company" &&
+    jsonText(source.fundOpeningTreatment) === "included_in_opening" &&
+    params.receivableDecreaseImpactCount > 0
+  ) {
+    return {
+      ...zero,
+      historicalOpeningOwnerReceiptsCents: -params.receivableDecreaseSignedCents
+    };
+  }
+
+  let openingPaid = 0n;
+  // ① 历史合同付款事实（含 4 步简易接管及通用类历史成本，严格排除对上收款）
+  if (fact.sourceType === "contract_takeover_historical_payment") {
+    const simpleMode =
+      jsonText(source.simpleOpeningPaidMode) ??
+      jsonText(source.simpleOpeningPaidCorrectionMode) ??
+      jsonText(source.mode);
+    const isUpward =
+      fact.factKind === "fund_movement" ||
+      simpleMode === "upward_receivable_offset" ||
+      jsonText(source.contractRelationship) === "upward";
+    if (!isUpward) {
+      if (fact.factKind === "downstream_payment") {
+        if (jsonText(source.simpleOpeningPaidMode) === "settlement_payable_offset") {
+          openingPaid = signedOpeningFactAmount(fact);
+        } else if (params.payableImpactCount > 0) {
+          openingPaid = -params.payableSignedCents;
+        } else {
+          openingPaid = signedOpeningFactAmount(fact);
+        }
+      } else if (fact.factKind === "expense" && simpleMode === "generic_historical_cost") {
+        if (params.confirmedCostImpactCount > 0) {
+          openingPaid = params.confirmedCostSignedCents;
+        }
+      }
+    }
+  }
+  // ② 费用报销 / 无合同付款执行（已含期初）
+  else if (
+    (fact.sourceType === "expense_claim_payment_execution" ||
+      fact.sourceType === "expense_claim_execution") &&
+    (jsonText(source.openingTreatment) === "included_in_opening" ||
+      jsonText(jsonRecord(source.registeredFunding).openingTreatment) === "included_in_opening")
+  ) {
+    openingPaid =
+      params.payableImpactCount > 0
+        ? -params.payableSignedCents
+        : signedOpeningFactAmount(fact);
+  }
+  // ③ 零星采购付款执行（已含期初）
+  else if (
+    fact.sourceType === "spot_procurement_payment_execution" &&
+    (jsonText(source.openingTreatment) === "included_in_opening" ||
+      jsonText(jsonRecord(source.registeredFunding).openingTreatment) === "included_in_opening")
+  ) {
+    openingPaid =
+      params.payableImpactCount > 0
+        ? -params.payableSignedCents
+        : signedOpeningFactAmount(fact);
+  }
+  // ④ 线下已付补录（非员工借款且无资金分录，即 included_in_opening）
+  else if (
+    fact.sourceType === "offline_paid_backfill" &&
+    fact.factKind !== "employee_loan"
+  ) {
+    openingPaid =
+      params.confirmedCostImpactCount > 0
+        ? params.confirmedCostSignedCents
+        : signedOpeningFactAmount(fact);
+  }
+  // ⑤ 历史费用批次 / 历史费用更正（明确已付或部分已付且无资金分录）
+  else if (
+    fact.sourceType === "history_expense_batch" ||
+    fact.sourceType === "history_expense_correction"
+  ) {
+    const factMeta = jsonRecord(source.fact);
+    const valuesMeta = jsonRecord(source.values);
+    const originalValuesMeta = jsonRecord(source.originalValues);
+    const paymentStatus =
+      jsonText(factMeta.paymentStatus) ??
+      jsonText(valuesMeta.paymentStatus) ??
+      jsonText(originalValuesMeta.paymentStatus) ??
+      jsonText(source.paymentStatus);
+    if (paymentStatus === "paid") {
+      openingPaid =
+        params.confirmedCostImpactCount > 0
+          ? params.confirmedCostSignedCents
+          : (fact.entryKind === "reversal" ? -fact.amountCents : fact.amountCents);
+    } else if (paymentStatus === "partially_paid") {
+      const explicitPaid =
+        jsonMoney(factMeta.paidAmountCents) ??
+        jsonMoney(source.paidAmountCents) ??
+        jsonYuanAsCents(valuesMeta.paidAmountYuan) ??
+        jsonYuanAsCents(originalValuesMeta.paidAmountYuan) ??
+        jsonYuanAsCents(source.paidAmountYuan);
+      if (explicitPaid !== null) {
+        const isNegative =
+          params.confirmedCostImpactCount > 0
+            ? params.confirmedCostSignedCents < 0n
+            : fact.entryKind === "reversal";
+        openingPaid = isNegative ? -explicitPaid : explicitPaid;
+      } else if (params.confirmedCostImpactCount > 0) {
+        openingPaid = params.confirmedCostSignedCents - params.payableSignedCents;
+      }
+    }
+  }
+  // ⑥ 历史经营接管下游已付（无资金分录）
+  else if (
+    fact.sourceType === "operating_takeover" &&
+    fact.factKind === "downstream_payment"
+  ) {
+    openingPaid =
+      params.payableImpactCount > 0
+        ? -params.payableSignedCents
+        : signedOpeningFactAmount(fact);
+  }
+  // ⑦ 合同付款执行（已含期初，无资金分录；需有匹配分录以排除更正移出截止日后的空分录事实）
+  else if (
+    fact.sourceType === "payment_execution" &&
+    jsonText(jsonRecord(source.registeredFunding).openingTreatment) === "included" &&
+    params.matchingImpactCount > 0
+  ) {
+    openingPaid =
+      params.payableImpactCount > 0
+        ? -params.payableSignedCents
+        : signedOpeningFactAmount(fact);
+  }
+
+  return {
+    ...zero,
+    historicalOpeningPaidCents: openingPaid,
+    historicalOpeningExternalPaidCents: openingPaid
+  };
 }
 
 type RestrictionSourceConfig = {
@@ -1627,12 +1895,20 @@ type StreamingFactState = {
   fact: ProjectionFactInput;
   selected: boolean;
   integritySelected: boolean;
+  factHasCashImpact: boolean;
+  factHasCompanyFundsImpact: boolean;
   matchingImpactCount: number;
   matchingSignedImpactCents: bigint;
   cashNetCents: bigint;
   publicCashNetCents: bigint;
   constructionEnterpriseFundsNetCents: bigint;
   downstreamExternalCashNetCents: bigint;
+  payableSignedCents: bigint;
+  payableImpactCount: number;
+  confirmedCostSignedCents: bigint;
+  confirmedCostImpactCount: number;
+  receivableDecreaseSignedCents: bigint;
+  receivableDecreaseImpactCount: number;
   crossSourceDuplicate: boolean;
   restrictionImpacts: ProjectionImpactInput[];
 };
@@ -1861,6 +2137,10 @@ export class OperatingProjectionStreamAccumulator {
   private restrictionConflict = false;
   private confirmedProjectInflowsCents = 0n;
   private confirmedProjectOutflowsCents = 0n;
+  private historicalOpeningPaidCents = 0n;
+  private historicalOpeningExternalPaidCents = 0n;
+  private historicalOpeningOwnerReceiptsCents = 0n;
+  private historicalOpeningAffiliateRemittanceOffsetCents = 0n;
   private constructionEnterprisePaidCents = 0n;
   private projectExternalPaidCents = 0n;
   private frozenFundsCents = 0n;
@@ -1944,12 +2224,20 @@ export class OperatingProjectionStreamAccumulator {
         fact: { ...fact, impacts: [] },
         selected: !crossSourceDuplicate && noImpactFilter && sourceSelected,
         integritySelected,
+        factHasCashImpact: false,
+        factHasCompanyFundsImpact: false,
         matchingImpactCount: 0,
         matchingSignedImpactCents: 0n,
         cashNetCents: 0n,
         publicCashNetCents: 0n,
         constructionEnterpriseFundsNetCents: 0n,
         downstreamExternalCashNetCents: 0n,
+        payableSignedCents: 0n,
+        payableImpactCount: 0,
+        confirmedCostSignedCents: 0n,
+        confirmedCostImpactCount: 0,
+        receivableDecreaseSignedCents: 0n,
+        receivableDecreaseImpactCount: 0,
         crossSourceDuplicate,
         restrictionImpacts: []
       });
@@ -1973,6 +2261,10 @@ export class OperatingProjectionStreamAccumulator {
       if (!state) throw new Error("经营投影影响缺少当前事实页坐标");
       const fact = state.fact;
       if (state.crossSourceDuplicate) continue;
+      if (fact.evidenceLevel !== "C" && impact.direction !== "notice") {
+        if (isAnyCashImpactKind(impact.impactKind)) state.factHasCashImpact = true;
+        if (isCompanyFundsImpactKind(impact.impactKind)) state.factHasCompanyFundsImpact = true;
+      }
       const integritySelected = matchesFilters(
         fact,
         impact,
@@ -2016,12 +2308,13 @@ export class OperatingProjectionStreamAccumulator {
         impact.direction !== "notice" && fact.evidenceLevel !== "C"
           ? signed
           : null;
-      const projectionSigned = kindKnown &&
+      const rawProjectionSigned = kindKnown &&
         impact.impactKind === "contract_commitment_reference" &&
         impact.direction === "notice" && fact.evidenceLevel !== "C"
           ? impact.amountCents
           : financialSigned;
-      if (projectionSigned === null) continue;
+      if (rawProjectionSigned === null) continue;
+      const projectionSigned = normalizedProjectionSigned(fact, impact, rawProjectionSigned);
       const kind = impact.impactKind as ReducerImpactKind;
       const uncertainSettlement = this.context.settlementDeduplication?.uncertainFactIds.has(fact.id);
       if (uncertainSettlement && kind !== "public_cash_funds_increase") this.settlementUncertainty.addImpact(fact, kind);
@@ -2029,6 +2322,16 @@ export class OperatingProjectionStreamAccumulator {
       this.frozenFundsCents += signedFrozenFundsImpact(fact.sourceType, kind, impact.amountCents, projectionSigned);
       foldRelationship(this.relationshipTotals, fact, kind, projectionSigned, this.context.scope.filters?.companyEntityId);
       state.matchingSignedImpactCents += projectionSigned;
+      if (kind === "payable_increase" || kind === "payable_decrease") {
+        state.payableSignedCents += projectionSigned;
+        state.payableImpactCount += 1;
+      } else if (kind === "confirmed_cost") {
+        state.confirmedCostSignedCents += projectionSigned;
+        state.confirmedCostImpactCount += 1;
+      } else if (kind === "receivable_decrease") {
+        state.receivableDecreaseSignedCents += projectionSigned;
+        state.receivableDecreaseImpactCount += 1;
+      }
       if (CASH_IMPACT_KINDS.has(kind as OperatingImpactKind)) {
         state.cashNetCents += projectionSigned;
         const holder = this.canonicalHolder(fact, impact, cashHolderKind(kind as OperatingImpactKind));
@@ -2123,13 +2426,36 @@ export class OperatingProjectionStreamAccumulator {
           group.signedImpactCents += state.matchingSignedImpactCents;
           this.sourceGroups.set(fact.sourceType, group);
         }
-        const cashDelta = signedCashFlowDelta(state.cashNetCents, fact.entryKind);
+        const openingAdjustments = classifyFactOpeningAdjustments({
+          fact,
+          scope: this.context.scope,
+          factHasCashImpact: state.factHasCashImpact,
+          factHasCompanyFundsImpact: state.factHasCompanyFundsImpact,
+          matchingImpactCount: state.matchingImpactCount,
+          cashNetCents: state.cashNetCents,
+          publicCashNetCents: state.publicCashNetCents,
+          constructionEnterpriseFundsNetCents: state.constructionEnterpriseFundsNetCents,
+          payableSignedCents: state.payableSignedCents,
+          payableImpactCount: state.payableImpactCount,
+          confirmedCostSignedCents: state.confirmedCostSignedCents,
+          confirmedCostImpactCount: state.confirmedCostImpactCount,
+          receivableDecreaseSignedCents: state.receivableDecreaseSignedCents,
+          receivableDecreaseImpactCount: state.receivableDecreaseImpactCount
+        });
+        this.historicalOpeningPaidCents += openingAdjustments.historicalOpeningPaidCents;
+        this.historicalOpeningExternalPaidCents += openingAdjustments.historicalOpeningExternalPaidCents;
+        this.historicalOpeningOwnerReceiptsCents += openingAdjustments.historicalOpeningOwnerReceiptsCents;
+        this.historicalOpeningAffiliateRemittanceOffsetCents +=
+          openingAdjustments.historicalOpeningAffiliateRemittanceOffsetCents;
+        const cashDelta = openingAdjustments.suppressOpeningRemittanceCashOutflow
+          ? { inflowCents: 0n, outflowCents: 0n }
+          : signedCashFlowDelta(state.cashNetCents, fact.entryKind);
         const publicCashDelta = signedCashFlowDelta(state.publicCashNetCents, fact.entryKind);
         this.confirmedProjectInflowsCents +=
           cashDelta.inflowCents + publicCashDelta.inflowCents;
         this.confirmedProjectOutflowsCents +=
           cashDelta.outflowCents + publicCashDelta.outflowCents;
-        if (fact.factKind !== "construction_enterprise_deduction") {
+        if (fact.factKind !== "construction_enterprise_deduction" && fact.factKind !== "owner_payment") {
           this.constructionEnterprisePaidCents += nonNegative(-state.constructionEnterpriseFundsNetCents);
         }
         if (tracksProjectExternalPaid(fact)) {
@@ -2183,6 +2509,10 @@ export class OperatingProjectionStreamAccumulator {
         selectedHolderCashBalances: Array.from(this.selectedHolderCashBalances.entries()),
         confirmedProjectInflowsCents: this.confirmedProjectInflowsCents,
         confirmedProjectOutflowsCents: this.confirmedProjectOutflowsCents,
+        historicalOpeningPaidCents: this.historicalOpeningPaidCents,
+        historicalOpeningExternalPaidCents: this.historicalOpeningExternalPaidCents,
+        historicalOpeningOwnerReceiptsCents: this.historicalOpeningOwnerReceiptsCents,
+        historicalOpeningAffiliateRemittanceOffsetCents: this.historicalOpeningAffiliateRemittanceOffsetCents,
         crossSourceDedupedFactCount: this.context.settlementDeduplication?.suppressedFactIds.size ?? 0,
         costByBearingCompany: Array.from(this.costByBearingCompany.values()),
         unattributedCostCents: this.unattributedCostCents,
@@ -3105,6 +3435,11 @@ function reduceLegacyOperatingProjection(
   const contractDrilldown = new Map<string, { settledCents: bigint; paidCents: bigint }>();
   const constructionEnterpriseFundsNetByFact = new Map<string, bigint>();
   const downstreamExternalCashNetByFact = new Map<string, bigint>();
+  const suppressedOpeningRemittanceFactIds = new Set<string>();
+  let directHistoricalOpeningPaid = 0n;
+  let directHistoricalOpeningExternalPaid = 0n;
+  let directHistoricalOpeningOwnerReceipts = 0n;
+  let directHistoricalOpeningAffiliateRemittanceOffset = 0n;
   const selectedHolderCashBalances = new Map<string, bigint>(
     input.aggregateSeed?.selectedHolderCashBalances ?? []
   );
@@ -3154,6 +3489,22 @@ function reduceLegacyOperatingProjection(
       sourceGroup.factCount += 1;
       sourceGroups.set(groupKey, sourceGroup);
     }
+    const factHasCashImpact =
+      fact.evidenceLevel !== "C" &&
+      fact.impacts.some(
+        (impact) => impact.direction !== "notice" && isAnyCashImpactKind(impact.impactKind)
+      );
+    const factHasCompanyFundsImpact =
+      fact.evidenceLevel !== "C" &&
+      fact.impacts.some(
+        (impact) => impact.direction !== "notice" && isCompanyFundsImpactKind(impact.impactKind)
+      );
+    let factPayableSigned = 0n;
+    let factPayableImpactCount = 0;
+    let factConfirmedCostSigned = 0n;
+    let factConfirmedCostImpactCount = 0;
+    let factReceivableDecreaseSigned = 0n;
+    let factReceivableDecreaseImpactCount = 0;
     for (const impact of matchingImpacts) {
       const kindKnown = IMPACT_KIND_SET.has(impact.impactKind);
       const directionKnown = IMPACT_DIRECTIONS.has(impact.direction);
@@ -3171,12 +3522,15 @@ function reduceLegacyOperatingProjection(
         impact.direction !== "notice" && fact.evidenceLevel !== "C"
           ? signed
           : null;
-      const projectionSigned = kindKnown &&
+      const rawProjectionSigned = kindKnown &&
         impact.impactKind === "contract_commitment_reference" &&
         impact.direction === "notice" &&
         fact.evidenceLevel !== "C"
           ? impact.amountCents
           : financialSigned;
+      const projectionSigned = rawProjectionSigned === null
+        ? null
+        : normalizedProjectionSigned(fact, impact, rawProjectionSigned);
       if (projectionSigned !== null) {
         const kind = impact.impactKind as ReducerImpactKind;
         const uncertainSettlement = settlementDeduplication.uncertainFactIds.has(fact.id);
@@ -3184,6 +3538,16 @@ function reduceLegacyOperatingProjection(
         totals.set(kind, (totals.get(kind) ?? 0n) + projectionSigned);
         frozenFundsFromFacts += signedFrozenFundsImpact(fact.sourceType, kind, impact.amountCents, projectionSigned);
         foldRelationship(relationshipTotals, fact, kind, projectionSigned, input.scope.filters?.companyEntityId);
+        if (kind === "payable_increase" || kind === "payable_decrease") {
+          factPayableSigned += projectionSigned;
+          factPayableImpactCount += 1;
+        } else if (kind === "confirmed_cost") {
+          factConfirmedCostSigned += projectionSigned;
+          factConfirmedCostImpactCount += 1;
+        } else if (kind === "receivable_decrease") {
+          factReceivableDecreaseSigned += projectionSigned;
+          factReceivableDecreaseImpactCount += 1;
+        }
         if (CASH_IMPACT_KINDS.has(kind as OperatingImpactKind)) {
           cashNetByFact.set(fact.id, (cashNetByFact.get(fact.id) ?? 0n) + projectionSigned);
           const holder = restrictionIntegrity.holderByImpactId.get(impact.id);
@@ -3273,6 +3637,30 @@ function reduceLegacyOperatingProjection(
         description: impact.description ?? null,
         sourceReferenceIds: sourceReferencesByFact.get(fact.id) ?? []
       });
+    }
+    const openingAdjustments = classifyFactOpeningAdjustments({
+      fact,
+      scope: input.scope,
+      factHasCashImpact,
+      factHasCompanyFundsImpact,
+      matchingImpactCount: matchingImpacts.length,
+      cashNetCents: cashNetByFact.get(fact.id) ?? 0n,
+      publicCashNetCents: publicCashNetByFact.get(fact.id) ?? 0n,
+      constructionEnterpriseFundsNetCents: constructionEnterpriseFundsNetByFact.get(fact.id) ?? 0n,
+      payableSignedCents: factPayableSigned,
+      payableImpactCount: factPayableImpactCount,
+      confirmedCostSignedCents: factConfirmedCostSigned,
+      confirmedCostImpactCount: factConfirmedCostImpactCount,
+      receivableDecreaseSignedCents: factReceivableDecreaseSigned,
+      receivableDecreaseImpactCount: factReceivableDecreaseImpactCount
+    });
+    directHistoricalOpeningPaid += openingAdjustments.historicalOpeningPaidCents;
+    directHistoricalOpeningExternalPaid += openingAdjustments.historicalOpeningExternalPaidCents;
+    directHistoricalOpeningOwnerReceipts += openingAdjustments.historicalOpeningOwnerReceiptsCents;
+    directHistoricalOpeningAffiliateRemittanceOffset +=
+      openingAdjustments.historicalOpeningAffiliateRemittanceOffsetCents;
+    if (openingAdjustments.suppressOpeningRemittanceCashOutflow) {
+      suppressedOpeningRemittanceFactIds.add(fact.id);
     }
   }
 
@@ -3424,11 +3812,19 @@ function reduceLegacyOperatingProjection(
   const nonNegativeUsableCashStart = Array.from(
     selectedHolderCashBalances.values()
   ).reduce((sum, balance) => sum + nonNegative(balance), 0n) + nonNegative(publicCashNetFunds);
+  const negativeHolderDeficit = Array.from(
+    selectedHolderCashBalances.values()
+  ).reduce((sum, balance) => sum + nonNegative(-balance), 0n) + nonNegative(-publicCashNetFunds);
+  const effectiveAdvanceOrDeficit =
+    nonNegative(companyAdvance) >= negativeHolderDeficit
+      ? nonNegative(companyAdvance)
+      : negativeHolderDeficit;
   let directCashInflows = 0n;
   let directCashOutflows = 0n;
   if (!input.aggregateSeed) {
     const factEntryKindById = new Map(input.facts.map((row) => [row.id, row.entryKind]));
     for (const [factId, value] of cashNetByFact.entries()) {
+      if (suppressedOpeningRemittanceFactIds.has(factId)) continue;
       const delta = signedCashFlowDelta(value, factEntryKindById.get(factId) ?? "original");
       directCashInflows += delta.inflowCents;
       directCashOutflows += delta.outflowCents;
@@ -3439,16 +3835,29 @@ function reduceLegacyOperatingProjection(
       directCashOutflows += delta.outflowCents;
     }
   }
+  const historicalOpeningPaid =
+    input.aggregateSeed?.historicalOpeningPaidCents ?? directHistoricalOpeningPaid;
+  const historicalOpeningExternalPaid =
+    input.aggregateSeed?.historicalOpeningExternalPaidCents ?? directHistoricalOpeningExternalPaid;
+  const historicalOpeningOwnerReceipts =
+    input.aggregateSeed?.historicalOpeningOwnerReceiptsCents ?? directHistoricalOpeningOwnerReceipts;
+  const historicalOpeningAffiliateRemittanceOffset =
+    input.aggregateSeed?.historicalOpeningAffiliateRemittanceOffsetCents ??
+    directHistoricalOpeningAffiliateRemittanceOffset;
   const confirmedProjectInflows =
     (input.aggregateSeed?.confirmedProjectInflowsCents ?? directCashInflows) +
-    (input.publicCashRefundInflowCents ?? 0n);
+    (input.publicCashRefundInflowCents ?? 0n) +
+    historicalOpeningOwnerReceipts;
   const confirmedProjectOutflows =
     input.aggregateSeed?.confirmedProjectOutflowsCents ?? directCashOutflows;
+  const cumulativePaid = confirmedProjectOutflows + historicalOpeningPaid;
   const constructionEnterprisePaid = input.aggregateSeed?.constructionEnterprisePaidCents ??
     Array.from(constructionEnterpriseFundsNetByFact.entries())
       .reduce((sum, [factId, value]) => {
         const kind = input.facts.find((row) => row.id === factId)?.factKind;
-        return kind === "construction_enterprise_deduction" ? sum : sum + nonNegative(-value);
+        return kind === "construction_enterprise_deduction" || kind === "owner_payment"
+          ? sum
+          : sum + nonNegative(-value);
       }, 0n);
   const grossProjectExternalPaid = input.aggregateSeed?.projectExternalPaidCents ??
     Array.from(downstreamExternalCashNetByFact.entries())
@@ -3485,6 +3894,7 @@ function reduceLegacyOperatingProjection(
   const selectedRefunds = [...refunded.values()].reduce((sum, amount) => sum + amount, 0n);
   const projectExternalPaid =
     grossProjectExternalPaid +
+    historicalOpeningExternalPaid +
     (input.projectExternalPaymentBasisAdjustmentCents ?? 0n) -
     selectedRefunds -
     (input.cashReturnExternalPaidOffsetCents ?? 0n);
@@ -3515,16 +3925,25 @@ function reduceLegacyOperatingProjection(
     }
   }
   const projectedProfitCeiling = currentEstimatedProfit - temporaryDistribution;
+  const projectDistributionAvailable = input.scope.kind === "project";
+  const cashStartForCeiling = projectDistributionAvailable
+    ? nonNegative(
+        nonNegativeUsableCashStart -
+        effectiveAdvanceOrDeficit +
+        historicalOpeningOwnerReceipts +
+        historicalOpeningAffiliateRemittanceOffset -
+        historicalOpeningPaid
+      )
+    : nonNegativeUsableCashStart - nonNegative(companyAdvance);
   const rawCashCeilingCents = moneyComplete && openUncovered !== null
     ? (
-        nonNegativeUsableCashStart -
+        cashStartForCeiling -
         nonNegative(payable) -
         nonNegative(estimatedClearing) -
         nonNegative(necessaryReserve) -
         nonNegative(disputedFunds) -
         nonNegative(frozenFunds) -
         nonNegative(openUncovered) -
-        nonNegative(companyAdvance) -
         nonNegative(temporaryDistribution)
       )
     : null;
@@ -3532,7 +3951,6 @@ function reduceLegacyOperatingProjection(
   const distributable = cashCeiling === null
     ? null
     : nonNegative(cashCeiling < projectedProfitCeiling ? cashCeiling : projectedProfitCeiling);
-  const projectDistributionAvailable = input.scope.kind === "project";
   if (!projectDistributionAvailable) {
     notices.push("跨项目或公司视角只展示归属金额；项目可分配利润请进入单项目经营总览查看。");
   }
@@ -3692,6 +4110,8 @@ function reduceLegacyOperatingProjection(
       nonNegativeUsableCashStartCents: apiMoney(nonNegativeUsableCashStart),
       confirmedProjectInflowsCents: apiMoney(confirmedProjectInflows),
       confirmedProjectOutflowsCents: apiMoney(confirmedProjectOutflows),
+      historicalOpeningPaidCents: apiMoney(historicalOpeningPaid),
+      cumulativePaidCents: apiMoney(cumulativePaid),
       constructionEnterprisePaidCents: apiMoney(constructionEnterprisePaid),
       projectExternalPaidCents: apiMoney(projectExternalPaid),
       companyAdvanceForProjectCents: apiMoney(companyAdvance),

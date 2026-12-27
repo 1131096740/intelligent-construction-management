@@ -2137,8 +2137,10 @@ describe("期初已含的真实付款与后续退款", () => {
     const result = reduceOperatingProjection({
       scope: { kind: "project", projectId: "project-1", projectIds: ["project-1"] },
       cutoffAt: "2026-11-30T00:00:00Z", readAt: "2026-11-30T00:00:00Z", facts: [payment, companyRefundCashFact(refund, payment)!], riskByProject: [], paymentRefunds: [refund],
-      refundOriginalExecutions: [["opening-exec", { projectId: "project-1", amountCents: 12000n }]], projectExternalPaymentBasisAdjustmentCents: 12000n
+      refundOriginalExecutions: [["opening-exec", { projectId: "project-1", amountCents: 12000n }]]
     });
+    expect(result.actualFunds.historicalOpeningPaidCents).toBe("12000");
+    expect(result.actualFunds.cumulativePaidCents).toBe("12000");
     expect(result.actualFunds.projectExternalPaidCents).toBe("10000");
     expect(result.actualFunds.confirmedProjectOutflowsCents).toBe("0");
     expect(result.actualFunds.confirmedProjectInflowsCents).toBe("2000");
@@ -2894,5 +2896,542 @@ describe("P0 修复：V2 cashCeilingCents 负值不截断虚增 + 零采/暂付�
     });
     expect(directInflowRev.actualFunds.confirmedProjectInflowsCents).toBe("0");
     expect(directInflowRev.actualFunds.confirmedProjectOutflowsCents).toBe("0");
+  });
+});
+
+describe("Wave 3A：全周期历史期初已付、负余额不吞没、期初对称归集与存量反向收款纠偏", () => {
+  const scope = { kind: "project" as const, projectId: "jgxm-001", projectIds: ["jgxm-001"] };
+  const readAt = "2026-12-27T08:00:00.000Z";
+  const cutoffAt = "2026-12-27T08:00:00.000Z";
+
+  function streamAndDirect(facts: ProjectionFactInput[], customScope = scope) {
+    const direct = reduceOperatingProjection({
+      scope: customScope,
+      readAt,
+      cutoffAt,
+      facts,
+      riskByProject: []
+    });
+    const stream = new OperatingProjectionStreamAccumulator({
+      scope: customScope,
+      cutoffAt
+    });
+    for (const row of facts) {
+      stream.startFacts([{ ...row, impacts: [] }]);
+      stream.addImpacts(row.impacts.map((imp) => ({ ...imp, factId: row.id })));
+      stream.finishFacts();
+    }
+    const paged = reduceOperatingProjection({
+      scope: customScope,
+      readAt,
+      cutoffAt,
+      facts: [],
+      riskByProject: [],
+      aggregateSeed: stream.result().aggregateSeed
+    });
+    expect(paged.actualFunds).toEqual(direct.actualFunds);
+    expect(paged.operating).toEqual(direct.operating);
+    expect(paged.profitAndLoss).toEqual(direct.profitAndLoss);
+    expect(paged.distribution).toEqual(direct.distribution);
+    return { direct, paged };
+  }
+
+  it.each(["legacy_wrong_direction", "fixed_direction"] as const)(
+    "JGXM-001 真实口径零误差恒等式（%s，流式与直读 100% 一致）",
+    (ownerPaymentMode) => {
+      const ownerSettlement = fact({
+        id: "jgxm-owner-settle",
+        projectId: "jgxm-001",
+        sourceType: "owner_settlement",
+        sourceBusinessId: "os-1",
+        factKind: "owner_settlement",
+        amountCents: 5_983_487_452n, // 59,834,874.52
+        direction: "inflow",
+        impacts: [
+          { id: "imp-os-inc", impactKind: "confirmed_income", amountCents: 5_983_487_452n, direction: "increase" },
+          { id: "imp-os-rec", impactKind: "receivable_increase", amountCents: 5_983_487_452n, direction: "increase" }
+        ]
+      });
+      const ownerReceipt = fact({
+        id: "jgxm-owner-paid",
+        projectId: "jgxm-001",
+        sourceType: "project_upstream_fund_fact",
+        sourceBusinessId: "uf-owner-1",
+        factKind: "owner_payment",
+        amountCents: 5_328_241_408n, // 53,282,414.08
+        direction: "inflow",
+        sourceSnapshot: {
+          factType: "owner_payment_to_affiliate",
+          effectDirection: "increase",
+          upstreamSettlementId: "os-1"
+        },
+        impacts: [
+          {
+            id: "imp-op-ce",
+            impactKind: "construction_enterprise_funds_increase",
+            amountCents: 5_328_241_408n,
+            direction: "increase",
+            subjectKind: "construction_enterprise",
+            subjectId: "ce-1"
+          },
+          {
+            id: "imp-op-rec",
+            impactKind: "receivable_decrease",
+            amountCents: 5_328_241_408n,
+            direction: ownerPaymentMode === "legacy_wrong_direction" ? "increase" : "decrease",
+            subjectKind: "construction_enterprise",
+            subjectId: "ce-1"
+          }
+        ]
+      });
+      const contractSettlement = fact({
+        id: "jgxm-contract-settle",
+        projectId: "jgxm-001",
+        sourceType: "settlement",
+        sourceBusinessId: "set-1",
+        factKind: "downstream_settlement",
+        amountCents: 2_993_534_008n, // 29,935,340.08
+        direction: "outflow",
+        sourceSnapshot: { contractId: "ht-1", contractRelationship: "inside" },
+        impacts: [
+          { id: "imp-cs-cost", impactKind: "confirmed_cost", amountCents: 2_993_534_008n, direction: "increase" },
+          { id: "imp-cs-pay", impactKind: "payable_increase", amountCents: 2_993_534_008n, direction: "increase" }
+        ]
+      });
+      const historicalContractPaid = fact({
+        id: "jgxm-hist-paid",
+        projectId: "jgxm-001",
+        sourceType: "contract_takeover_historical_payment",
+        sourceBusinessId: "simple-opening-paid:tk-1",
+        factKind: "downstream_payment",
+        amountCents: 2_069_464_101n, // 20,694,641.01
+        direction: "outflow",
+        sourceSnapshot: {
+          simpleOpeningPaidMode: "settlement_payable_offset",
+          contractId: "ht-1",
+          contractRelationship: "inside"
+        },
+        impacts: [
+          { id: "imp-hp-pay", impactKind: "payable_decrease", amountCents: 2_069_464_101n, direction: "decrease" }
+        ]
+      });
+      const postGoLiveExpenseApproval = fact({
+        id: "jgxm-exp-app",
+        projectId: "jgxm-001",
+        sourceType: "expense_claim_approval",
+        sourceBusinessId: "exp-1",
+        factKind: "expense",
+        amountCents: 10_402_300n, // 104,023.00
+        direction: "outflow",
+        impacts: [
+          { id: "imp-ea-cost", impactKind: "confirmed_cost", amountCents: 10_402_300n, direction: "increase" },
+          { id: "imp-ea-pay", impactKind: "payable_increase", amountCents: 10_402_300n, direction: "increase" }
+        ]
+      });
+      const postGoLiveExpensePaid = fact({
+        id: "jgxm-exp-paid",
+        projectId: "jgxm-001",
+        sourceType: "expense_claim_payment_execution",
+        sourceBusinessId: "exp-pay-1",
+        factKind: "downstream_payment",
+        amountCents: 10_402_300n, // 104,023.00 (no companyAdvance impact -> company holder balance is -10,402,300)
+        direction: "outflow",
+        impacts: [
+          { id: "imp-ep-pay", impactKind: "payable_decrease", amountCents: 10_402_300n, direction: "decrease" },
+          {
+            id: "imp-ep-cash",
+            impactKind: "company_project_funds_decrease",
+            amountCents: 10_402_300n,
+            direction: "decrease",
+            subjectKind: "participating_company",
+            subjectId: "co-1"
+          }
+        ]
+      });
+
+      const { direct } = streamAndDirect([
+        ownerSettlement,
+        ownerReceipt,
+        contractSettlement,
+        historicalContractPaid,
+        postGoLiveExpenseApproval,
+        postGoLiveExpensePaid
+      ]);
+
+      expect(direct.operating).toMatchObject({
+        confirmedIncomeCents: "5983487452",
+        confirmedCostCents: "3003936308",
+        receivableCents: "655246044",
+        payableCents: "924069907"
+      });
+      expect(direct.profitAndLoss.currentOperatingProfitCents).toBe("2979551144");
+      expect(direct.actualFunds).toMatchObject({
+        confirmedProjectInflowsCents: "5328241408",
+        confirmedProjectOutflowsCents: "10402300",
+        historicalOpeningPaidCents: "2069464101",
+        cumulativePaidCents: "2079866401",
+        projectExternalPaidCents: "2079866401"
+      });
+      // 核心恒等式：毛利 29,795,511.44 - 业主未付 6,552,460.44 = 23,243,051.00，误差 0 分
+      expect(direct.distribution.cashCeilingCents).toBe("2324305100");
+      expect(direct.distribution.currentDistributableProfitCents).toBe("2324305100");
+    }
+  );
+
+  it("归集全部 7 类无现金分录历史期初已付并严格排除对上收款、员工暂支、未付/未知历史费用与 C 级缺口", () => {
+    const ownerCash = fact({
+      id: "seed-cash",
+      projectId: "jgxm-001",
+      sourceType: "project_upstream_fund_fact",
+      sourceBusinessId: "uf-seed",
+      factKind: "owner_payment",
+      amountCents: 1_000_000n,
+      direction: "inflow",
+      impacts: [{
+        id: "imp-seed-cash",
+        impactKind: "construction_enterprise_funds_increase",
+        amountCents: 1_000_000n,
+        direction: "increase",
+        subjectKind: "construction_enterprise",
+        subjectId: "ce-1"
+      }]
+    });
+    const facts: ProjectionFactInput[] = [
+      ownerCash,
+      // ①a settlement_payable_offset 含超结算预付（normal=100000, advance=50000 -> total=150000）
+      fact({
+        id: "src-1a",
+        projectId: "jgxm-001",
+        sourceType: "contract_takeover_historical_payment",
+        sourceBusinessId: "simple-opening-paid:tk-a",
+        factKind: "downstream_payment",
+        amountCents: 150_000n,
+        direction: "outflow",
+        sourceSnapshot: {
+          simpleOpeningPaidMode: "settlement_payable_offset",
+          normalPaidCents: "100000",
+          advancePaidCents: "50000",
+          totalHistoricalPaidCents: "150000"
+        },
+        impacts: [{ id: "imp-1a", impactKind: "payable_decrease", amountCents: 100_000n, direction: "decrease" }]
+      }),
+      // ①b advance_opening_paid（仅带 notice 分录）-> +40000
+      fact({
+        id: "src-1b",
+        projectId: "jgxm-001",
+        sourceType: "contract_takeover_historical_payment",
+        sourceBusinessId: "simple-opening-paid:tk-b",
+        factKind: "downstream_payment",
+        amountCents: 40_000n,
+        direction: "outflow",
+        sourceSnapshot: { simpleOpeningPaidMode: "advance_opening_paid" },
+        impacts: [{ id: "imp-1b", impactKind: "evidence_gap_notice", amountCents: 40_000n, direction: "notice" }]
+      }),
+      // ①c generic_historical_cost -> +60000
+      fact({
+        id: "src-1c",
+        projectId: "jgxm-001",
+        sourceType: "contract_takeover_historical_payment",
+        sourceBusinessId: "simple-opening-paid:tk-c",
+        factKind: "expense",
+        amountCents: 60_000n,
+        direction: "neutral",
+        sourceSnapshot: { simpleOpeningPaidMode: "generic_historical_cost" },
+        impacts: [{ id: "imp-1c", impactKind: "confirmed_cost", amountCents: 60_000n, direction: "increase" }]
+      }),
+      // ①d upward_receivable_offset -> 严格排除 (0)
+      fact({
+        id: "src-1d-excluded",
+        projectId: "jgxm-001",
+        sourceType: "contract_takeover_historical_payment",
+        sourceBusinessId: "simple-opening-paid:tk-up",
+        factKind: "fund_movement",
+        amountCents: 99_999n,
+        direction: "inflow",
+        sourceSnapshot: { simpleOpeningPaidMode: "upward_receivable_offset", contractRelationship: "upward" },
+        impacts: [{ id: "imp-1d", impactKind: "receivable_decrease", amountCents: 99_999n, direction: "decrease" }]
+      }),
+      // ①e C 级证据 -> 严格排除 (0)
+      fact({
+        id: "src-1e-gap",
+        projectId: "jgxm-001",
+        sourceType: "contract_takeover_historical_payment",
+        sourceBusinessId: "tk-gap",
+        factKind: "downstream_payment",
+        evidenceLevel: "C",
+        amountCents: 88_888n,
+        direction: "outflow",
+        impacts: [{ id: "imp-1e", impactKind: "evidence_gap_notice", amountCents: 88_888n, direction: "notice" }]
+      }),
+      // ② expense_claim_payment_execution (included_in_opening) -> +20000
+      fact({
+        id: "src-2",
+        projectId: "jgxm-001",
+        sourceType: "expense_claim_payment_execution",
+        sourceBusinessId: "exp-open-1",
+        factKind: "downstream_payment",
+        amountCents: 20_000n,
+        direction: "outflow",
+        sourceSnapshot: { openingTreatment: "included_in_opening" },
+        impacts: [{ id: "imp-2", impactKind: "payable_decrease", amountCents: 20_000n, direction: "decrease" }]
+      }),
+      // ③ spot_procurement_payment_execution (included_in_opening, notice only) -> +15000
+      fact({
+        id: "src-3",
+        projectId: "jgxm-001",
+        sourceType: "spot_procurement_payment_execution",
+        sourceBusinessId: "spot-open-1",
+        factKind: "downstream_payment",
+        amountCents: 15_000n,
+        direction: "outflow",
+        sourceSnapshot: { openingTreatment: "included_in_opening" },
+        impacts: [{ id: "imp-3", impactKind: "evidence_gap_notice", amountCents: 15_000n, direction: "notice" }]
+      }),
+      // ④a offline_paid_backfill (expense, included_in_opening) -> +25000
+      fact({
+        id: "src-4a",
+        projectId: "jgxm-001",
+        sourceType: "offline_paid_backfill",
+        sourceBusinessId: "bf-open-1",
+        factKind: "expense",
+        amountCents: 25_000n,
+        direction: "outflow",
+        sourceSnapshot: { openingTreatment: "included_in_opening", businessType: "expense_reimbursement" },
+        impacts: [{ id: "imp-4a", impactKind: "confirmed_cost", amountCents: 25_000n, direction: "increase" }]
+      }),
+      // ④b offline_paid_backfill (employee_loan, included_in_opening) -> 严格排除 (0)
+      fact({
+        id: "src-4b-loan",
+        projectId: "jgxm-001",
+        sourceType: "offline_paid_backfill",
+        sourceBusinessId: "bf-open-loan",
+        factKind: "employee_loan",
+        amountCents: 77_777n,
+        direction: "outflow",
+        sourceSnapshot: { openingTreatment: "included_in_opening", businessType: "employee_loan" },
+        impacts: [{ id: "imp-4b", impactKind: "receivable_increase", amountCents: 77_777n, direction: "increase" }]
+      }),
+      // ⑤a history_expense_batch (paid) -> +30000
+      fact({
+        id: "src-5a",
+        projectId: "jgxm-001",
+        sourceType: "history_expense_batch",
+        sourceBusinessId: "he-row-1",
+        factKind: "expense",
+        evidenceLevel: "B",
+        amountCents: 30_000n,
+        direction: "outflow",
+        sourceSnapshot: { fact: { paymentStatus: "paid", paidAmountCents: "30000" } },
+        impacts: [{ id: "imp-5a", impactKind: "confirmed_cost", amountCents: 30_000n, direction: "increase" }]
+      }),
+      // ⑤b history_expense_batch (partially_paid: 10000 of 25000) -> +10000
+      fact({
+        id: "src-5b",
+        projectId: "jgxm-001",
+        sourceType: "history_expense_batch",
+        sourceBusinessId: "he-row-2",
+        factKind: "expense",
+        evidenceLevel: "B",
+        amountCents: 25_000n,
+        direction: "outflow",
+        sourceSnapshot: { fact: { paymentStatus: "partially_paid", paidAmountCents: "10000" } },
+        impacts: [
+          { id: "imp-5b-cost", impactKind: "confirmed_cost", amountCents: 25_000n, direction: "increase" },
+          { id: "imp-5b-pay", impactKind: "payable_increase", amountCents: 15_000n, direction: "increase" }
+        ]
+      }),
+      // ⑤c history_expense_batch (unpaid & unknown) -> 严格排除 (0)
+      fact({
+        id: "src-5c-unpaid",
+        projectId: "jgxm-001",
+        sourceType: "history_expense_batch",
+        sourceBusinessId: "he-row-3",
+        factKind: "expense",
+        evidenceLevel: "B",
+        amountCents: 12_000n,
+        direction: "outflow",
+        sourceSnapshot: { fact: { paymentStatus: "unpaid", paidAmountCents: null } },
+        impacts: [
+          { id: "imp-5c-cost", impactKind: "confirmed_cost", amountCents: 12_000n, direction: "increase" },
+          { id: "imp-5c-pay", impactKind: "payable_increase", amountCents: 12_000n, direction: "increase" }
+        ]
+      }),
+      fact({
+        id: "src-5d-unknown",
+        projectId: "jgxm-001",
+        sourceType: "history_expense_batch",
+        sourceBusinessId: "he-row-4",
+        factKind: "expense",
+        evidenceLevel: "B",
+        amountCents: 8_000n,
+        direction: "outflow",
+        sourceSnapshot: { fact: { paymentStatus: "unknown", paidAmountCents: null } },
+        impacts: [{ id: "imp-5d-cost", impactKind: "confirmed_cost", amountCents: 8_000n, direction: "increase" }]
+      }),
+      // ⑤e history_expense_correction reversal of partially_paid (5000 paid of 15000) -> -5000
+      fact({
+        id: "src-5e-rev",
+        projectId: "jgxm-001",
+        sourceType: "history_expense_correction",
+        sourceBusinessId: "he-row-5:rev",
+        factKind: "expense",
+        entryKind: "reversal",
+        evidenceLevel: "B",
+        amountCents: 15_000n,
+        direction: "inflow",
+        sourceSnapshot: { originalValues: { paymentStatus: "partially_paid", paidAmountYuan: "50.00" } },
+        impacts: [
+          { id: "imp-5e-cost", impactKind: "confirmed_cost", amountCents: 15_000n, direction: "decrease" },
+          { id: "imp-5e-pay", impactKind: "payable_increase", amountCents: 10_000n, direction: "decrease" }
+        ]
+      }),
+      // ⑥ operating_takeover (downstream_payment, no cash impact) -> +18000
+      fact({
+        id: "src-6",
+        projectId: "jgxm-001",
+        sourceType: "operating_takeover",
+        sourceBusinessId: "ot-paid-1",
+        factKind: "downstream_payment",
+        amountCents: 18_000n,
+        direction: "outflow",
+        impacts: [{ id: "imp-6", impactKind: "payable_decrease", amountCents: 18_000n, direction: "decrease" }]
+      }),
+      // ⑦ payment_execution (registeredFunding.openingTreatment === "included", no cash impact) -> +22000
+      fact({
+        id: "src-7",
+        projectId: "jgxm-001",
+        sourceType: "payment_execution",
+        sourceBusinessId: "pe-open-1",
+        factKind: "downstream_payment",
+        amountCents: 22_000n,
+        direction: "outflow",
+        sourceSnapshot: { registeredFunding: { openingTreatment: "included" } },
+        impacts: [{ id: "imp-7", impactKind: "payable_decrease", amountCents: 22_000n, direction: "decrease" }]
+      })
+    ];
+
+    // Expected opening paid = 150000 + 40000 + 60000 + 20000 + 15000 + 25000 + 30000 + 10000 - 5000 + 18000 + 22000 = 385000
+    const { direct } = streamAndDirect(facts);
+    expect(direct.actualFunds.confirmedProjectOutflowsCents).toBe("0");
+    expect(direct.actualFunds.historicalOpeningPaidCents).toBe("385000");
+    expect(direct.actualFunds.cumulativePaidCents).toBe("385000");
+    expect(direct.actualFunds.projectExternalPaidCents).toBe("385000");
+    // cashCeiling = 1,000,000 - 385,000 = 615,000 (payable net is negative -> nonNegative(payable)=0)
+    expect(direct.distribution.cashCeilingCents).toBe("615000");
+  });
+
+  it("自营期初业主直收对称计入累计实收与现金上限；挂靠期初转款不虚增出账且抵消单边蒸发；业主收款红冲不计施工企业已付", () => {
+    const ownerSettlement = fact({
+      id: "self-os",
+      projectId: "jgxm-001",
+      sourceType: "owner_settlement",
+      sourceBusinessId: "os-self",
+      factKind: "owner_settlement",
+      amountCents: 500_000n,
+      direction: "inflow",
+      impacts: [
+        { id: "imp-self-os-inc", impactKind: "confirmed_income", amountCents: 500_000n, direction: "increase" },
+        { id: "imp-self-os-rec", impactKind: "receivable_increase", amountCents: 500_000n, direction: "increase" }
+      ]
+    });
+    const openingOwnerDirectReceipt = fact({
+      id: "self-open-owner-pay",
+      projectId: "jgxm-001",
+      sourceType: "project_upstream_fund_fact",
+      sourceBusinessId: "uf-self-open-1",
+      factKind: "owner_payment",
+      amountCents: 300_000n,
+      direction: "inflow",
+      sourceSnapshot: {
+        factType: "owner_payment_to_company",
+        fundOpeningTreatment: "included_in_opening",
+        effectDirection: "increase",
+        contractRelationship: "owner"
+      },
+      impacts: [{
+        id: "imp-self-open-rec",
+        impactKind: "receivable_decrease",
+        amountCents: 300_000n,
+        direction: "decrease",
+        subjectKind: "participating_company",
+        subjectId: "co-gc"
+      }]
+    });
+    const { direct: selfView } = streamAndDirect([ownerSettlement, openingOwnerDirectReceipt]);
+    expect(selfView.actualFunds.companyProjectFundsCents).toBe("0");
+    expect(selfView.actualFunds.confirmedProjectInflowsCents).toBe("300000");
+    expect(selfView.operating.receivableCents).toBe("200000");
+    expect(selfView.distribution.cashCeilingCents).toBe("300000");
+
+    // 挂靠项目：业主付施工企业 400,000 + 业主收款红冲 50,000 + 期初已含施工企业转我方 100,000
+    const affiliateFacts: ProjectionFactInput[] = [
+      fact({
+        id: "aff-owner-in",
+        projectId: "jgxm-001",
+        sourceType: "project_upstream_fund_fact",
+        sourceBusinessId: "uf-aff-1",
+        factKind: "owner_payment",
+        amountCents: 400_000n,
+        direction: "inflow",
+        sourceSnapshot: { factType: "owner_payment_to_affiliate", effectDirection: "increase" },
+        impacts: [{
+          id: "imp-aff-in",
+          impactKind: "construction_enterprise_funds_increase",
+          amountCents: 400_000n,
+          direction: "increase",
+          subjectKind: "construction_enterprise",
+          subjectId: "ce-1"
+        }]
+      }),
+      fact({
+        id: "aff-owner-rev",
+        projectId: "jgxm-001",
+        sourceType: "project_upstream_fund_fact",
+        sourceBusinessId: "uf-aff-1-rev",
+        factKind: "owner_payment",
+        entryKind: "reversal",
+        amountCents: 50_000n,
+        direction: "inflow",
+        sourceSnapshot: { factType: "owner_payment_to_affiliate", effectDirection: "decrease" },
+        impacts: [{
+          id: "imp-aff-rev",
+          impactKind: "construction_enterprise_funds_increase",
+          amountCents: 50_000n,
+          direction: "decrease",
+          subjectKind: "construction_enterprise",
+          subjectId: "ce-1"
+        }]
+      }),
+      fact({
+        id: "aff-remit-open",
+        projectId: "jgxm-001",
+        sourceType: "project_upstream_fund_fact",
+        sourceBusinessId: "uf-remit-open",
+        factKind: "fund_movement",
+        amountCents: 100_000n,
+        direction: "outflow",
+        sourceSnapshot: {
+          factType: "affiliate_remittance_to_company",
+          fundOpeningTreatment: "included_in_opening",
+          effectDirection: "increase"
+        },
+        impacts: [{
+          id: "imp-remit-ce",
+          impactKind: "construction_enterprise_funds_decrease",
+          amountCents: 100_000n,
+          direction: "decrease",
+          subjectKind: "construction_enterprise",
+          subjectId: "ce-1"
+        }]
+      })
+    ];
+    const { direct: affView } = streamAndDirect(affiliateFacts);
+    // 业主收款红冲绝不算施工企业已付，只有转我方 100,000 算施工企业已付
+    expect(affView.actualFunds.constructionEnterprisePaidCents).toBe("100000");
+    // 项目汇总视角下，期初已含施工企业转我方绝不虚增 confirmedProjectOutflowsCents
+    expect(affView.actualFunds.confirmedProjectOutflowsCents).toBe("0");
+    expect(affView.actualFunds.confirmedProjectInflowsCents).toBe("350000");
+    // 现金上限抵消 100,000 单边扣减，仍保持 350,000（400,000 - 50,000）不蒸发！
+    expect(affView.distribution.cashCeilingCents).toBe("350000");
   });
 });

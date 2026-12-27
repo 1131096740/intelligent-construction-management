@@ -3031,4 +3031,133 @@ describe("退款经营投影按实际账户收付", () => {
     expect(csv).toContain(`"'-SUM(A1:A2)"`);
     expect(csv).toContain(`"'=1+1"`);
   });
+
+  it("Wave 3A: 对外出借部分抵扣合同实付在退款与金额更正时不发生 409 崩溃并保持资金/应付守恒", async () => {
+    const partialPayment = {
+      ...payment,
+      amountCents: 12000n,
+      sourceSnapshot: {
+        contractId: "con-offset",
+        contractRelationship: "inside",
+        outboundLoanOffset: {
+          id: "olo-1",
+          counterpartyKey: "party:supplier-1",
+          offsetAmountCents: "4000",
+          cashPaidCents: "8000",
+          status: "confirmed"
+        }
+      },
+      debtorSubjectKind: "participating_company",
+      debtorSubjectId: "company-a"
+    };
+    const partialImpacts = [
+      {
+        ...impact,
+        id: "imp-partial-cash",
+        impactKind: "company_project_funds_decrease",
+        amountCents: 8000n,
+        direction: "decrease",
+        subjectKind: "participating_company",
+        subjectId: "company-a-version"
+      },
+      {
+        ...impact,
+        id: "imp-partial-payable",
+        impactKind: "payable_decrease",
+        amountCents: 12000n,
+        direction: "decrease",
+        subjectKind: "downstream_counterparty",
+        subjectId: "supplier-1"
+      }
+    ];
+    const data = fixture("account-a", { correctedAmount: 10000n, refundAmount: 2000n });
+    data.tx.operatingFact.findMany.mockImplementation(async (query: { where: { sourceBusinessId?: unknown; sourceType?: unknown } }) => {
+      if (query.where.sourceBusinessId) return [partialPayment];
+      if (query.where.sourceType) return [];
+      return [partialPayment];
+    });
+    data.tx.operatingImpactEntry.findMany.mockReset().mockImplementation(async (query: { select?: { fact?: unknown } }) =>
+      query.select?.fact
+        ? partialImpacts.map((item) => ({ ...item, fact: partialPayment }))
+        : partialImpacts
+    );
+
+    // 1) Project view succeeds without 409: corrected total 10000 -> cash paid = 10000 - 4000 = 6000, refund 2000 -> externalPaid = 4000
+    const projectView = await data.service.getProjectView("finance", { projectId: project.id });
+    expect(projectView.actualFunds.confirmedProjectOutflowsCents).toBe("6000");
+    expect(projectView.actualFunds.confirmedProjectInflowsCents).toBe("2000");
+    expect(projectView.actualFunds.projectExternalPaidCents).toBe("4000");
+
+    // 2) Detail page also succeeds without 409, and cash correction rows reflect cash leg (+8000 / -6000)
+    const detail = await data.service.getProjectDetailPage("finance", { projectId: project.id });
+    expect(detail.projection.actualFunds.projectExternalPaidCents).toBe("4000");
+    expect(detail.items).toEqual(expect.arrayContaining([
+      expect.objectContaining({ sourceTypeLabel: "付款退款", signedImpactCents: "2000" }),
+      expect.objectContaining({ sourceTypeLabel: "付款更正", impactKindLabel: "冲回原付款", signedImpactCents: "8000" }),
+      expect.objectContaining({ sourceTypeLabel: "付款更正", impactKindLabel: "更正后付款", signedImpactCents: "-6000" })
+    ]));
+
+    // 3) Company A subledger restores payable when Company A is both debtor and refund receiver
+    const companyAView = await data.service.getProjectView("finance", {
+      projectId: project.id,
+      companyEntityId: "company-a"
+    });
+    // payable = -10000 (corrected payable_decrease) + 2000 (refund restoration) = -8000
+    expect(companyAView.operating.payableCents).toBe("-8000");
+  });
+
+  it("Wave 3A: 对外出借全额抵扣（0 元现金）在更正付款日期（含跨截止日移入）时不发生 409 崩溃", async () => {
+    const originalPaidAt = new Date("2026-11-23T00:00:00.000Z");
+    const fullOffsetPayment = {
+      ...payment,
+      amountCents: 12000n,
+      occurredAt: originalPaidAt,
+      confirmedAt: readAt,
+      sourceSnapshot: {
+        contractId: "con-full-offset",
+        contractRelationship: "inside",
+        outboundLoanOffset: {
+          id: "olo-full",
+          counterpartyKey: "party:supplier-1",
+          offsetAmountCents: "12000",
+          cashPaidCents: "0",
+          status: "confirmed"
+        }
+      }
+    };
+    const fullOffsetPayableImpact = {
+      ...impact,
+      id: "imp-full-payable",
+      impactKind: "payable_decrease",
+      amountCents: 12000n,
+      direction: "decrease",
+      subjectKind: "downstream_counterparty",
+      subjectId: "supplier-1"
+    };
+    const data = fixture("account-a", {
+      originalPaidAt,
+      correctedPaidAt: paidAt,
+      correctedAmount: 12000n,
+      noRefund: true
+    });
+    data.tx.operatingFact.findMany.mockImplementation(async (query: { where: { sourceBusinessId?: unknown; sourceType?: unknown; occurredAt?: { lte: Date }; OR?: Array<{ occurredAt: { lte: Date } }> } }) => {
+      if (query.where.sourceBusinessId) return [fullOffsetPayment];
+      if (query.where.sourceType) return [];
+      const inWindow = query.where.OR
+        ? query.where.OR.some((branch) => originalPaidAt <= branch.occurredAt.lte)
+        : !query.where.occurredAt || originalPaidAt <= query.where.occurredAt.lte;
+      return inWindow ? [fullOffsetPayment] : [];
+    });
+    data.tx.operatingImpactEntry.findMany.mockReset().mockImplementation(async (query: { select?: { fact?: unknown } }) =>
+      query.select?.fact ? [] : [fullOffsetPayableImpact]
+    );
+
+    // Date-corrected from 11-23 -> 11-20; reading asOf 11-21 moves the 0-cash payable_decrease into cutoff without 409!
+    const view = await data.service.getProjectView("finance", { projectId: project.id, asOf: "2026-11-21" });
+    expect(view.actualFunds.confirmedProjectOutflowsCents).toBe("0");
+    expect(view.operating.payableCents).toBe("-12000");
+
+    const detail = await data.service.getProjectDetailPage("finance", { projectId: project.id, asOf: "2026-11-21" });
+    expect(detail.projection.actualFunds.confirmedProjectOutflowsCents).toBe("0");
+  });
 });

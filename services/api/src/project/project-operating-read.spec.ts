@@ -220,4 +220,121 @@ describe("project-operating-read contract takeover drilldown seam", () => {
     expect(settlementRow?.paidCents).toBe("310000");
     expect(settlementRow?.unpaidCents).toBe("190000");
   });
+
+  it("Wave 3A: maps cash.actualPaidCents to cumulativePaidCents, exposes historicalOpeningPaidCents, and binds affiliateDeductionCents to confirmed deductions instead of estimatedClearingExpenseCents", async () => {
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      project: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: "project-1",
+          code: "JGXM-001",
+          name: "测试项目",
+          contractingMode: "external_construction_enterprise",
+          generalContractorCompanyEntityId: null,
+          generalContractorCompanyEntityVersionId: null,
+          constructionEnterpriseLockedAt: new Date("2026-08-01T00:00:00.000Z"),
+          operatingLedgerEffectiveDate: new Date("2026-08-01T00:00:00.000Z")
+        })
+      },
+      projectAffiliateAssignment: { findFirst: jest.fn().mockResolvedValue(null) },
+      projectUpstreamFundFact: {
+        count: jest.fn().mockResolvedValue(0),
+        findMany: jest.fn().mockImplementation(async (args?: { where?: { factType?: string } }) => {
+          if (args?.where?.factType === "affiliate_deduction") {
+            return [
+              { amountCents: 350000n, effectDirection: "increase" },
+              { amountCents: 50000n, effectDirection: "decrease" }
+            ];
+          }
+          return [];
+        })
+      },
+      contract: {
+        count: jest.fn().mockResolvedValue(0),
+        findMany: jest.fn().mockResolvedValue([])
+      },
+      settlement: { count: jest.fn().mockResolvedValue(0) },
+      paymentRequest: {
+        count: jest.fn().mockResolvedValue(0),
+        findMany: jest.fn().mockResolvedValue([])
+      },
+      projectAffiliateContractFact: { findMany: jest.fn().mockResolvedValue([]) },
+      projectAffiliateCompanyContract: { findMany: jest.fn().mockResolvedValue([]) },
+      projectAffiliateSettlementFact: { findMany: jest.fn().mockResolvedValue([]) },
+      projectAffiliatePaymentFact: { findMany: jest.fn().mockResolvedValue([]) }
+    };
+
+    const operatingProjection = {
+      readProjectCompatibilitySnapshot: jest.fn(
+        async (
+          _actor: string,
+          _filter: unknown,
+          reader: (
+            client: unknown,
+            ids: string[],
+            ctx: { moneyComplete: boolean; cutoffAt: Date; readAt: Date }
+          ) => Promise<unknown>
+        ) => {
+          const additional = await reader(tx, ["project-1"], {
+            moneyComplete: true,
+            cutoffAt: new Date("2026-12-27T00:00:00.000Z"),
+            readAt: new Date("2026-12-27T00:00:00.000Z")
+          });
+          return {
+            projection: {
+              asOf: "2026-12-27T00:00:00.000Z",
+              integrity: { statusLabel: "已确认收支及资金金额完整", moneyComplete: true, notices: [] },
+              commitments: {},
+              distribution: { cashCeilingCents: "2324305100" },
+              actualFunds: {
+                confirmedProjectInflowsCents: "5328241408",
+                confirmedProjectOutflowsCents: "10402300",
+                historicalOpeningPaidCents: "2069464101",
+                cumulativePaidCents: "2079866401",
+                constructionEnterprisePaidCents: "0",
+                projectExternalPaidCents: "2079866401"
+              },
+              operating: {
+                confirmedIncomeCents: "5983487452",
+                confirmedIncomeYuan: "59834874.5200",
+                nonOperatingIncomeCents: "0",
+                nonOperatingIncomeYuan: "0.0000",
+                confirmedCostCents: "3003936308",
+                confirmedCostYuan: "30039363.0800",
+                payableCents: "924069907"
+              },
+              profitAndLoss: {
+                currentOperatingProfitCents: "2979551144",
+                currentOperatingProfitYuan: "29795511.4400"
+              },
+              restrictions: {
+                estimatedClearingExpenseCents: "99999999",
+                openUncoveredReconciliationCents: "0"
+              },
+              evidence: { gapFactCount: 0 },
+              contractDrilldown: []
+            },
+            additional,
+            canExportDetail: true
+          };
+        }
+      )
+    };
+
+    const overview = await getOperatingFundsOverview(
+      { operatingProjection: operatingProjection as never },
+      "project-1",
+      "actor-1"
+    );
+
+    expect(overview.cash).toMatchObject({
+      actualPaidCents: "2079866401",
+      historicalOpeningPaidCents: "2069464101",
+      financeRecordedOutflowCents: "10402300",
+      availableFundsCents: "2324305100"
+    });
+    // Real confirmed affiliate deductions (350000 - 50000 = 300000), NOT estimatedClearingExpenseCents (99999999)!
+    expect(overview.upstreamFunds.affiliateDeductionCents).toBe("300000");
+    expect(overview.projectionIntegrity.moneyComplete).toBe(true);
+  });
 });

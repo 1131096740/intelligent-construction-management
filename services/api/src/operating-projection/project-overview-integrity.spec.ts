@@ -166,4 +166,86 @@ describe("project-overview-integrity", () => {
     expect(reconciled.moneyComplete).toBe(false);
     expect(reconciled.notices).toEqual([notice]);
   });
+
+  it("Wave 3A: flags moneyComplete=false when confirmedCost > 10000 and (cumulativePaid + payable) trails confirmedCost by > 20%, unless explained by non-payable costs", () => {
+    const emptySignals = {
+      hasEffectiveSettlementFacts: false,
+      hasPaidPaymentFacts: false,
+      hasUnverifiedPhysicalOpening: false
+    };
+
+    // 1) Broken JGXM-001 style gap: confirmedCost 30,039,363.08 vs paid 104,023.00 + payable 9,240,699.07 (68.9% unexplained gap) -> MUST NOT return green!
+    const broken = applyProjectOverviewIntegritySignals(
+      {
+        integrity: { statusLabel: "已确认收支及资金金额完整", moneyComplete: true, notices: [] },
+        operating: { confirmedCostCents: "3003936308", payableCents: "924069907" },
+        actualFunds: {
+          confirmedProjectOutflowsCents: "10402300",
+          cumulativePaidCents: "10402300",
+          projectExternalPaidCents: "10402300"
+        }
+      },
+      emptySignals
+    );
+    expect(broken.moneyComplete).toBe(false);
+    expect(broken.notices).toEqual([
+      expect.stringContaining("显著高于「累计已实付 + 剩余应付」")
+    ]);
+
+    // 2) Fixed JGXM-001: cumulativePaid 20,798,664.01 + payable 9,240,699.07 = 30,039,363.08 (0% gap) -> green!
+    const fixed = applyProjectOverviewIntegritySignals(
+      {
+        integrity: { statusLabel: "已确认收支及资金金额完整", moneyComplete: true, notices: [] },
+        operating: { confirmedCostCents: null, confirmedCostYuan: "30039363.0800", payableCents: "924069907" },
+        actualFunds: {
+          confirmedProjectOutflowsCents: "10402300",
+          cumulativePaidCents: "2079866401",
+          projectExternalPaidCents: "2079866401"
+        }
+      },
+      emptySignals
+    );
+    expect(fixed.moneyComplete).toBe(true);
+    expect(fixed.notices).toEqual([]);
+
+    // 3) Explained by bad debt write-off & construction enterprise fee (non-payable costs) -> green!
+    const explained = applyProjectOverviewIntegritySignals(
+      {
+        integrity: { statusLabel: "已确认收支及资金金额完整", moneyComplete: true, notices: [] },
+        operating: { confirmedCostCents: "800000", payableCents: "0" },
+        actualFunds: { confirmedProjectOutflowsCents: "0", cumulativePaidCents: "0" },
+        sources: [
+          { sourceTypeLabel: "对外出借坏账核销", signedImpactCents: "500000" },
+          { sourceTypeLabel: "施工企业扣费", signedImpactCents: "300000" }
+        ]
+      },
+      emptySignals
+    );
+    expect(explained.moneyComplete).toBe(true);
+
+    // 4) Evidence C gap -> moneyComplete=false by default, can be bypassed only when checkEvidenceGap=false
+    const withGap = applyProjectOverviewIntegritySignals(
+      {
+        integrity: { statusLabel: "已确认收支及资金金额完整", moneyComplete: true, notices: [] },
+        operating: { confirmedCostCents: "50000", payableCents: "50000" },
+        actualFunds: { cumulativePaidCents: "0" },
+        evidence: { gapFactCount: 2, C: { factCount: 2, amountCents: "100000" } }
+      },
+      emptySignals
+    );
+    expect(withGap.moneyComplete).toBe(false);
+    expect(withGap.notices).toEqual([expect.stringContaining("2 条 C 级历史资料缺口")]);
+
+    const bypassGap = applyProjectOverviewIntegritySignals(
+      {
+        integrity: { statusLabel: "已确认收支及资金金额完整", moneyComplete: true, notices: [] },
+        operating: { confirmedCostCents: "50000", payableCents: "50000" },
+        actualFunds: { cumulativePaidCents: "0" },
+        evidence: { gapFactCount: 2, C: { factCount: 2, amountCents: "100000" } }
+      },
+      emptySignals,
+      { checkEvidenceGap: false }
+    );
+    expect(bypassGap.moneyComplete).toBe(true);
+  });
 });
