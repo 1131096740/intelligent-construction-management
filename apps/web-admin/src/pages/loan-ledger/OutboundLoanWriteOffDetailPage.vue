@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { chinaDateTimeInput, LOAN_LEDGER_READ_ROLE_KEYS, normalizeBusinessAmount } from "@jiangkong/shared-domain";
 import { useAuthStore } from "../../auth/auth.store";
-import { computed, onMounted, reactive, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { getActiveStoreRegistry } from "../../stores/reactive-store";
 import { useRoute } from "vue-router";
 import { useContinuousApprovalStore } from "../../stores/continuous-approval.store";
@@ -224,24 +224,36 @@ async function downloadFile(file: OutboundLoanPrivateFile) {
   }
 }
 
+let loadRequestSeq = 0;
+
 async function load() {
-  if (!recordId.value) return;
+  const requestSeq = ++loadRequestSeq;
+  const targetId = recordId.value;
+  if (!targetId) {
+    loading.value = false;
+    return;
+  }
   loading.value = true;
   loadError.value = "";
   try {
-    const loaded = await fetchOutboundLoanWriteOffDetail(recordId.value);
+    const loaded = await fetchOutboundLoanWriteOffDetail(targetId);
+    if (requestSeq !== loadRequestSeq || targetId !== recordId.value) return;
     detail.value = loaded;
     if (loaded.status === "draft" && loaded.canEditDraft) {
       syncDraftFormFromDetail(loaded);
       const opts = await fetchOutboundLoanWriteOffOptions().catch(() => ({ eligibleOrigins: [] }));
+      if (requestSeq !== loadRequestSeq || targetId !== recordId.value) return;
       eligibleOrigins.value = opts.eligibleOrigins;
     } else {
       eligibleOrigins.value = [];
     }
   } catch (failure) {
+    if (requestSeq !== loadRequestSeq || targetId !== recordId.value) return;
     loadError.value = formatUnknownApiError(failure, "读取坏账核销详情失败");
   } finally {
-    loading.value = false;
+    if (requestSeq === loadRequestSeq) {
+      loading.value = false;
+    }
   }
 }
 
@@ -482,6 +494,9 @@ async function handleApprovalSubmit(payload: OutboundLoanApprovalSubmitPayload) 
 }
 
 function resetTransientState() {
+  loadRequestSeq += 1;
+  detail.value = null;
+  eligibleOrigins.value = [];
   loadError.value = "";
   actionError.value = "";
   draftError.value = "";
@@ -496,6 +511,9 @@ watch(recordId, () => {
 });
 
 onMounted(load);
+onBeforeUnmount(() => {
+  loadRequestSeq += 1;
+});
 </script>
 
 <template>

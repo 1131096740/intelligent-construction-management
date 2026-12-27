@@ -215,6 +215,9 @@ function closeEdit() {
 function discardEdit() {
   editProjectSwitchRequestId += 1;
   editAutosaveSaver.cancel();
+  uploadedEditFiles = new WeakMap();
+  editQuotationFiles.value = [];
+  editReferencePhotoFiles.value = [];
   editCloseConfirm.value = false;
   editVisible.value = false;
   editSession.value = null;
@@ -242,7 +245,27 @@ const editAutosaveSaver = createDebouncedRecoverySaver(() => {
   return false;
 }, 800);
 const savedEditSignature = ref("");
-const editSignature = () => JSON.stringify(editForm);
+let uploadedEditFiles = new WeakMap<File, string>();
+function buildEditSignature(
+  formState: typeof editForm,
+  retainedIds: readonly string[],
+  quotationCount: number,
+  photoCount: number
+) {
+  return JSON.stringify({
+    form: formState,
+    retainedAttachmentFileIds: [...retainedIds].sort(),
+    pendingQuotationCount: quotationCount,
+    pendingPhotoCount: photoCount
+  });
+}
+const editSignature = () =>
+  buildEditSignature(
+    editForm,
+    retainedAttachmentFileIds.value,
+    editQuotationFiles.value.length,
+    editReferencePhotoFiles.value.length
+  );
 function queueEditSave() {
   editAutosaveSaver.cancel();
   if (!editSessionCurrent(editSession.value) || editEditorBuffered.value || editCloseConfirm.value || !editVisible.value || editMode.value !== "draft" || detail.value?.currentVersion.requestProtocolVersion !== 2 || editSaveBlocked.value || editSignature() === savedEditSignature.value) return;
@@ -1147,6 +1170,7 @@ async function openEdit(mode: "draft" | "version" = "draft") {
   }));
   editQuotationFiles.value = [];
   editReferencePhotoFiles.value = [];
+  uploadedEditFiles = new WeakMap();
   retainedAttachmentFileIds.value = activeSpotProcurementAttachmentIds(current.attachments);
   editError.value = "";
   savedEditSignature.value = editSignature();
@@ -1168,7 +1192,15 @@ async function saveDraft(automatic = false) {
   if (!session || !editVisible.value || !editSessionCurrent(session)) return;
   if (actionBusy.value || editSaveBlocked.value) return;
   const submittedForm = JSON.parse(JSON.stringify(editForm)) as typeof editForm;
-  const submittedSignature = JSON.stringify(submittedForm);
+  const submittedRetainedIds = [...retainedAttachmentFileIds.value];
+  const submittedQuotationEntries = [...editQuotationFiles.value];
+  const submittedPhotoEntries = [...editReferencePhotoFiles.value];
+  let effectiveSavedSignature = buildEditSignature(
+    submittedForm,
+    submittedRetainedIds,
+    submittedQuotationEntries.length,
+    submittedPhotoEntries.length
+  );
   const current = detail.value;
   if (!current) return;
   const mode = editMode.value;
@@ -1182,26 +1214,46 @@ async function saveDraft(automatic = false) {
     const applicationName = requiredText(submittedForm.applicationName, "申请人");
     const reason = submittedForm.reason.trim() || undefined;
     if (!submittedForm.lines.length) throw new Error("请至少填写一条材料明细");
-    const attachments = retainedSpotProcurementAttachments(current.attachments, retainedAttachmentFileIds.value);
-    for (const file of selectedUploadFiles(editQuotationFiles.value)) {
+    const attachments = retainedSpotProcurementAttachments(current.attachments, submittedRetainedIds);
+    const seenAttachmentFileIds = new Set(attachments.map((item) => item.fileId));
+    const newlyUploadedIds: string[] = [];
+    for (const file of selectedUploadFiles(submittedQuotationEntries)) {
       const validationError = spotProcurementQuotationFileError(file);
       if (validationError) throw new Error(validationError);
-      const uploaded = await uploadSpotProcurementDraftFileWithCapability(
-        current.procurement.id,
-        file
-      );
-      if (!saveIsCurrent()) return;
-      attachments.push({ fileId: uploaded.id, category: "merchant_quote" });
+      let uploadedFileId = uploadedEditFiles.get(file);
+      if (!uploadedFileId) {
+        const uploaded = await uploadSpotProcurementDraftFileWithCapability(
+          current.procurement.id,
+          file
+        );
+        if (!saveIsCurrent()) return;
+        uploadedFileId = uploaded.id;
+        uploadedEditFiles.set(file, uploadedFileId);
+      }
+      if (!seenAttachmentFileIds.has(uploadedFileId)) {
+        seenAttachmentFileIds.add(uploadedFileId);
+        attachments.push({ fileId: uploadedFileId, category: "merchant_quote" });
+      }
+      newlyUploadedIds.push(uploadedFileId);
     }
-    for (const file of selectedUploadFiles(editReferencePhotoFiles.value)) {
+    for (const file of selectedUploadFiles(submittedPhotoEntries)) {
       const validationError = spotProcurementReferencePhotoFileError(file);
       if (validationError) throw new Error(validationError);
-      const uploaded = await uploadSpotProcurementDraftFileWithCapability(
-        current.procurement.id,
-        file
-      );
-      if (!saveIsCurrent()) return;
-      attachments.push({ fileId: uploaded.id, category: "reference_photo" });
+      let uploadedFileId = uploadedEditFiles.get(file);
+      if (!uploadedFileId) {
+        const uploaded = await uploadSpotProcurementDraftFileWithCapability(
+          current.procurement.id,
+          file
+        );
+        if (!saveIsCurrent()) return;
+        uploadedFileId = uploaded.id;
+        uploadedEditFiles.set(file, uploadedFileId);
+      }
+      if (!seenAttachmentFileIds.has(uploadedFileId)) {
+        seenAttachmentFileIds.add(uploadedFileId);
+        attachments.push({ fileId: uploadedFileId, category: "reference_photo" });
+      }
+      newlyUploadedIds.push(uploadedFileId);
     }
     const targetProjectId =
       mode === "draft" && canEditProjectInDraft.value && submittedForm.projectId
@@ -1239,6 +1291,15 @@ async function saveDraft(automatic = false) {
         ...baseDraft,
         changeReason: requiredText(submittedForm.changeReason, "版本变更原因")
       });
+      if (!saveIsCurrent()) return;
+      const confirmedQuotationSet = new Set(submittedQuotationEntries);
+      const confirmedPhotoSet = new Set(submittedPhotoEntries);
+      editQuotationFiles.value = editQuotationFiles.value.filter(
+        (entry) => !confirmedQuotationSet.has(entry)
+      );
+      editReferencePhotoFiles.value = editReferencePhotoFiles.value.filter(
+        (entry) => !confirmedPhotoSet.has(entry)
+      );
     } else {
       const draft = {
         ...baseDraft,
@@ -1255,7 +1316,7 @@ async function saveDraft(automatic = false) {
       );
       if (!saveIsCurrent()) return;
       if (typeof receipt.draftRevision === "number") confirmedEditSave.value = {versionId: draft.expectedVersionId, draftRevision: receipt.draftRevision};
-      savedEditSignature.value = submittedSignature;
+      savedEditSignature.value = effectiveSavedSignature;
       editSaveStatus.value = "草稿已保存，正在核对最新内容";
       const confirmed = await fetchSpotProcurementDetail(current.procurement.id);
       if (!saveIsCurrent()) return;
@@ -1265,10 +1326,41 @@ async function saveDraft(automatic = false) {
       }
       // Replace the confirmed content and its revision together. The form may
       // already contain newer input, so this read must never refill editForm.
+      // Promote confirmed newly uploaded files into retainedAttachmentFileIds
+      // and remove only those confirmed entries from the pending pickers so
+      // subsequent autosaves neither re-upload nor drop them.
+      const activeConfirmedIds = new Set(activeSpotProcurementAttachmentIds(confirmed.attachments));
+      const newlyUploadedActiveIds = newlyUploadedIds.filter((id) => activeConfirmedIds.has(id));
+      const confirmedSubmittedRetained = [
+        ...new Set([
+          ...submittedRetainedIds.filter((id) => activeConfirmedIds.has(id)),
+          ...newlyUploadedActiveIds
+        ])
+      ];
+      retainedAttachmentFileIds.value = [
+        ...new Set([
+          ...retainedAttachmentFileIds.value.filter((id) => activeConfirmedIds.has(id)),
+          ...newlyUploadedActiveIds
+        ])
+      ];
+      const confirmedQuotationSet = new Set(submittedQuotationEntries);
+      const confirmedPhotoSet = new Set(submittedPhotoEntries);
+      editQuotationFiles.value = editQuotationFiles.value.filter(
+        (entry) => !confirmedQuotationSet.has(entry)
+      );
+      editReferencePhotoFiles.value = editReferencePhotoFiles.value.filter(
+        (entry) => !confirmedPhotoSet.has(entry)
+      );
       detail.value = confirmed;
+      effectiveSavedSignature = buildEditSignature(
+        submittedForm,
+        confirmedSubmittedRetained,
+        0,
+        0
+      );
     }
     if (!saveIsCurrent()) return;
-    savedEditSignature.value = submittedSignature;
+    savedEditSignature.value = effectiveSavedSignature;
     editSaveStatus.value = automatic ? "已自动保存" : "草稿已保存";
     if (automatic) return;
     editVisible.value = false;
@@ -1292,7 +1384,7 @@ async function saveDraft(automatic = false) {
     // session. Release only this route/session's busy owner, never a new editor.
     if (editSession.value === session && detailRouteGeneration === session.routeGeneration && procurementId.value === session.procurementId) {
       actionBusy.value = false;
-      if (saveIsCurrent() && editVisible.value && !editSaveBlocked.value && submittedSignature !== editSignature()) queueEditSave();
+      if (saveIsCurrent() && editVisible.value && !editSaveBlocked.value && effectiveSavedSignature !== editSignature()) queueEditSave();
     }
   }
 }

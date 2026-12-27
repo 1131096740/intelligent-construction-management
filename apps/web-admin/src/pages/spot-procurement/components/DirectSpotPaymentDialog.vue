@@ -429,7 +429,8 @@ function initFromProps() {
       }));
 
     if (form.requestedAmountYuan) {
-      amountManuallyEdited.value = true;
+      const linesTotal = computeTotalYuanFromLines(form.actualLines);
+      amountManuallyEdited.value = linesTotal ? form.requestedAmountYuan !== linesTotal : true;
     } else {
       recomputeTotalFromLines();
     }
@@ -577,22 +578,39 @@ function addLine() {
 }
 
 function removeLine(index: number) {
-  form.actualLines.splice(index, 1);
-  recomputeTotalFromLines();
+  const [removed] = form.actualLines.splice(index, 1);
+  const removedHadAmount = Boolean(removed && isPositiveDecimalText(normalizeYuanText(removed.amountYuan)));
+  if (removedHadAmount) {
+    amountManuallyEdited.value = false;
+  }
+  recomputeTotalFromLines({ force: removedHadAmount });
+}
+
+function onLineQuantityChange(line: EditableLine, value: string | number | undefined) {
+  line.quantity = String(value ?? "");
+  onLineMetricChange(line);
 }
 
 function onLineMetricChange(line: EditableLine) {
   const computedYuan = computeLineAmountYuanExact(line.quantity, line.unitPrice);
   if (computedYuan) {
     line.amountYuan = computedYuan;
+  } else {
+    line.amountYuan = "";
   }
-  recomputeTotalFromLines();
+  amountManuallyEdited.value = false;
+  recomputeTotalFromLines({ force: true });
 }
 
-function recomputeTotalFromLines() {
-  if (amountManuallyEdited.value) return;
+function onLineAmountChange(line: EditableLine, value: string) {
+  line.amountYuan = value;
+  amountManuallyEdited.value = false;
+  recomputeTotalFromLines({ force: true });
+}
+
+function computeTotalYuanFromLines(lines: readonly EditableLine[]): string {
   const positiveAmounts: string[] = [];
-  for (const line of form.actualLines) {
+  for (const line of lines) {
     const normalized = normalizeYuanText(line.amountYuan);
     if (isPositiveDecimalText(normalized)) {
       positiveAmounts.push(normalized);
@@ -600,18 +618,26 @@ function recomputeTotalFromLines() {
   }
   const summed = sumDecimalYuanTexts(positiveAmounts);
   if (!summed) {
-    form.requestedAmountYuan = "";
-    return;
+    return "";
   }
   const [intPart, rawFrac = ""] = summed.split(".");
   if (rawFrac.length <= 2) {
-    form.requestedAmountYuan = `${intPart}.${rawFrac.padEnd(2, "0")}`;
-    return;
+    return `${intPart}.${rawFrac.padEnd(2, "0")}`;
   }
   const unscaled = BigInt(`${intPart}${rawFrac}`);
   const divisor = 10n ** BigInt(rawFrac.length - 2);
   const roundedCents = unscaled / divisor + ((unscaled % divisor) * 2n >= divisor ? 1n : 0n);
-  form.requestedAmountYuan = centsTextToPlainYuan(roundedCents.toString());
+  return centsTextToPlainYuan(roundedCents.toString());
+}
+
+function recomputeTotalFromLines(options?: { force?: boolean }) {
+  if (amountManuallyEdited.value && !options?.force) return;
+  const nextTotal = computeTotalYuanFromLines(form.actualLines);
+  if (nextTotal !== form.requestedAmountYuan && duplicateConfirmNotice.value) {
+    duplicateConfirmNotice.value = "";
+    confirmDuplicateSubmit.value = false;
+  }
+  form.requestedAmountYuan = nextTotal;
 }
 
 async function uploadSpotProcurementDirectPaymentFileWithCapability(
@@ -1161,11 +1187,11 @@ async function submit(submitImmediately: boolean) {
           <label class="line-field">
             <span class="line-field__label">数量</span>
             <t-input
-              v-model="line.quantity"
+              :model-value="line.quantity"
               v-input-mode="'decimal'"
               size="small"
               placeholder="数量"
-              @change="onLineMetricChange(line)"
+              @update:model-value="(val: string | number) => onLineQuantityChange(line, val)"
             />
           </label>
           <label class="line-field">
@@ -1188,7 +1214,7 @@ async function submit(submitImmediately: boolean) {
               size="small"
               :show-rmb-hint="false"
               placeholder="小计(元)"
-              @update:model-value="(val) => { line.amountYuan = val; recomputeTotalFromLines(); }"
+              @update:model-value="(val) => onLineAmountChange(line, val)"
             />
           </label>
           <t-button
