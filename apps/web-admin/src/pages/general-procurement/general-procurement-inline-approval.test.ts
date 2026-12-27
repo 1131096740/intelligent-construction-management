@@ -192,11 +192,13 @@ describe("GeneralProcurementDetailPage 页内直批 (JgInlineApprovalPanel)", ()
     runtime.routeParams.procurementId = "gp-inline-1";
   });
 
-  it("canReview 为 true 时在详情页内直接渲染 JgInlineApprovalPanel（无审批弹窗）并位于审批进度之前", async () => {
+  it("canReview 为 true 时在详情页内直接渲染 JgInlineApprovalPanel（无审批弹窗），且采购需求清单位于审批办理区上方、审批进度位于审批办理区下方", async () => {
     const html = await renderPage(makeV2ReviewableDetail());
+    const itemsIndex = html.indexOf("采购需求清单");
     const panelIndex = html.indexOf('data-testid="jg-inline-approval-panel"');
     const progressIndex = html.indexOf('aria-label="完整审批进度"');
-    expect(panelIndex).toBeGreaterThan(-1);
+    expect(itemsIndex).toBeGreaterThan(-1);
+    expect(panelIndex).toBeGreaterThan(itemsIndex);
     expect(progressIndex).toBeGreaterThan(panelIndex);
     expect(html).toContain("本次办理职责");
     expect(html).toContain("同意通过");

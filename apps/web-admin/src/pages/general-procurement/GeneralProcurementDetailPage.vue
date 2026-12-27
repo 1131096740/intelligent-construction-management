@@ -26,7 +26,11 @@ import JgInlineApprovalPanel, {
   type JgInlineApprovalActionPayload
 } from "../../components/JgInlineApprovalPanel.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
-import JgDetailHeader from "../../components/JgDetailHeader.vue";
+import JgDetailHeader, {
+  type JgDetailHeaderKpiItem,
+  type JgDetailHeaderPartyFact
+} from "../../components/JgDetailHeader.vue";
+import JgStatusTag from "../../components/JgStatusTag.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import { buildApprovalSelfReviewPayload } from "../../components/approval-self-review.config";
 import MergedReimbursementNoticeCard from "../../components/MergedReimbursementNoticeCard.vue";
@@ -557,6 +561,58 @@ const nextStep = computed(() => {
     return `等待${row.currentNodeName}审批`;
   }
   return "核对内容后提交审批";
+});
+
+const generalHeaderEyebrowItems = computed<string[]>(() => {
+  const row = detail.value;
+  if (!row) return [];
+  return [
+    row.projectName || (row.projectId ? "项目采购" : "公司日常"),
+    row.categoryLabel
+  ].filter(Boolean);
+});
+
+const generalHeaderPartyFacts = computed<JgDetailHeaderPartyFact[]>(() => {
+  const row = detail.value;
+  if (!row) return [];
+  const facts: JgDetailHeaderPartyFact[] = [
+    { label: "所属项目", value: row.projectName || "公司日常" },
+    { label: "成本归属", value: row.projectId ? "归属本项目" : (row.companyName ?? "待明确") },
+    { label: "申请人", value: row.applicantName }
+  ];
+  if (row.currentNodeName && row.currentNodeName !== row.statusLabel) {
+    facts.push({ label: "当前进度", value: row.currentNodeName });
+  }
+  if (nextStep.value) {
+    facts.push({ label: "下一步", value: nextStep.value });
+  }
+  return facts;
+});
+
+const generalHeaderKpiItems = computed<JgDetailHeaderKpiItem[]>(() => {
+  const row = detail.value;
+  if (!row) return [];
+  const items: JgDetailHeaderKpiItem[] = [
+    {
+      label: row.requestProtocolVersion === 2 ? "预计采购金额" : "原申请金额（参考）",
+      value: generalHeaderAmountDisplay.value,
+      isHero: true
+    }
+  ];
+  if (row.requestProtocolVersion === 2 && (row.lines?.length ?? 0) > 0) {
+    items.push({
+      label: "采购清单项数",
+      value: `${row.lines!.length} 项`
+    });
+  }
+  const summary = generalSettlementSummary.value;
+  if (summary && parseGeneralSafeCents(summary.totalOccupiedAmountCents) > 0n) {
+    items.push({
+      label: "已发起直付/报销占额",
+      cents: summary.totalOccupiedAmountCents
+    });
+  }
+  return items;
 });
 
 const money = (value: string | null | undefined) =>
@@ -1132,15 +1188,22 @@ onMounted(load);
     >
       <template v-if="detail">
         <JgDetailHeader
+          collapsible
           :business-code="detail.code"
           title="综合采购申请"
           :status="detail.statusLabel"
           :status-tone="statusTone"
+          :eyebrow-items="generalHeaderEyebrowItems"
+          :subtitle="detail.reason || ''"
+          :party-facts="generalHeaderPartyFacts"
+          :kpi-items="generalHeaderKpiItems"
           :owner="detail.applicantName"
           :current-node="detail.currentNodeName ?? detail.statusLabel"
           :next-step="nextStep"
           :requested-amount="generalHeaderAmountDisplay"
           :amount-label="detail.requestProtocolVersion === 2 ? '预计采购金额' : '原申请金额（参考）'"
+          back-to="/综合采购申请"
+          back-label="返回综合采购申请"
         >
           <template #actions>
             <ApprovalDocumentDownload
@@ -1325,6 +1388,27 @@ onMounted(load);
             </div>
           </dl>
         </t-card>
+        <t-card
+          v-if="detail.requestProtocolVersion === 2"
+          class="procurement-panel"
+          data-testid="general-procurement-items-card"
+        >
+          <template #title>
+            <h2>采购需求清单</h2>
+          </template>
+          <p class="procurement-panel__description">
+            预计内容供核对，未定项可留空。审批通过后可直接发起 1 笔或多笔对公付款审批，或由垫付员工关联本采购单报销。
+          </p>
+          <dl class="procurement-facts procurement-facts--summary">
+            <div><dt>已填金额小计</dt><dd>{{ detail.lineSummary?.knownLineEstimatedSubtotal == null ? "待明确" : formatYuanDisplay(detail.lineSummary.knownLineEstimatedSubtotal) }}</dd></div>
+            <div><dt>未填金额项数</dt><dd>{{ detail.lineSummary?.unknownLineCount ?? "待核对" }}</dd></div>
+          </dl>
+          <GeneralProcurementRequestGrid
+            :definition="detail.entryDefinition"
+            :lines="detail.lines ?? []"
+            readonly
+          />
+        </t-card>
         <div
           v-if="detail.canReview"
           id="general-procurement-inline-approval"
@@ -1387,26 +1471,6 @@ onMounted(load);
             </template>
           </JgInlineApprovalPanel>
         </div>
-        <t-card
-          v-if="detail.requestProtocolVersion === 2"
-          class="procurement-panel"
-        >
-          <template #title>
-            <h2>采购需求清单</h2>
-          </template>
-          <p class="procurement-panel__description">
-            预计内容供核对，未定项可留空。审批通过后可直接发起 1 笔或多笔对公付款审批，或由垫付员工关联本采购单报销。
-          </p>
-          <dl class="procurement-facts procurement-facts--summary">
-            <div><dt>已填金额小计</dt><dd>{{ detail.lineSummary?.knownLineEstimatedSubtotal == null ? "待明确" : formatYuanDisplay(detail.lineSummary.knownLineEstimatedSubtotal) }}</dd></div>
-            <div><dt>未填金额项数</dt><dd>{{ detail.lineSummary?.unknownLineCount ?? "待核对" }}</dd></div>
-          </dl>
-          <GeneralProcurementRequestGrid
-            :definition="detail.entryDefinition"
-            :lines="detail.lines ?? []"
-            readonly
-          />
-        </t-card>
         <t-card
           v-if="showCloseInfoCard"
           class="procurement-panel"
@@ -1473,14 +1537,12 @@ onMounted(load);
           <template #title>
             <div class="procurement-settlement-head">
               <h2>关联付款与报销（{{ (detail.payments ?? []).length }} 笔）</h2>
-              <t-tag
+              <JgStatusTag
                 v-if="generalSettlementSummary?.overEstimated"
+                label="总占用已超预估"
+                tone="warning"
                 size="small"
-                theme="warning"
-                variant="light"
-              >
-                总占用已超预估
-              </t-tag>
+              />
             </div>
           </template>
           <dl class="procurement-facts procurement-facts--summary">

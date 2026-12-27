@@ -32,6 +32,10 @@ import ApprovalWithdrawDialog, {
 import JgActionButton from "../../components/JgActionButton.vue";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
+import JgDetailHeader, {
+  type JgDetailHeaderKpiItem,
+  type JgDetailHeaderPartyFact
+} from "../../components/JgDetailHeader.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
 import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
@@ -94,6 +98,59 @@ const statusDisplayLabel = computed(() => {
 });
 
 const isDraftStatus = computed(() => detail.value?.status === "draft");
+
+const headerEyebrowItems = computed<string[]>(() => {
+  const row = detail.value;
+  if (!row) return [];
+  return [
+    row.entryModeLabel,
+    row.openingTreatmentLabel,
+    `基准核对日 ${row.anchorAsOfDate}`
+  ].filter(Boolean);
+});
+
+const headerPartyFacts = computed<JgDetailHeaderPartyFact[]>(() => {
+  const row = detail.value;
+  if (!row) return [];
+  return [
+    { label: "扣费公司对公户", value: row.companyName },
+    { label: "费用类别", value: row.feeCategoryLabel },
+    { label: "费用归属", value: row.costAttributionLabel },
+    { label: "经办人", value: row.createdBy.name }
+  ];
+});
+
+const headerKpiItems = computed<JgDetailHeaderKpiItem[]>(() => {
+  const row = detail.value;
+  if (!row) return [];
+  return [
+    { label: "扣费金额", value: row.amountYuan, isHero: true, tone: "outflow" },
+    { label: "实际扣费日期", value: row.occurredOn },
+    ...(row.sourceBusinessCodeSnapshot
+      ? [{ label: "关联原出款单", value: row.sourceBusinessCodeSnapshot }]
+      : [])
+  ];
+});
+
+const headerCurrentNode = computed(() => {
+  const status = detail.value?.status;
+  if (status === "pending_review") return "财务主管复核";
+  if (status === "draft") return "草稿待提交";
+  if (status === "returned") return "已退回待修改";
+  if (status === "confirmed") return "已复核生效";
+  if (status === "reversed") return "已冲销作废";
+  if (status === "cancelled") return "已放弃";
+  return statusDisplayLabel.value || "办理中";
+});
+
+const headerNextStep = computed(() => {
+  const status = detail.value?.status;
+  if (status === "pending_review") return "等待财务主管复核确认生效";
+  if (status === "draft") return "核对扣费明细后重新提交或放弃";
+  if (status === "returned") return "按退回原因修改后重新提交";
+  if (status === "confirmed") return "已计入公司财务费用台账，可查阅留痕与来源批次";
+  return "历史记录已保留审计留痕";
+});
 
 const withdrawFacts = computed<ApprovalWithdrawFact[]>(() => {
   const row = detail.value;
@@ -536,6 +593,7 @@ onMounted(load);
 
 <template>
   <JgActionPageShell
+    :class="{ 'detail-shell--unified-header': Boolean(!loading && detail) }"
     title="银行手续费与扣费详情"
     subtitle="公司对公户银行扣费台账详情、资金来源批次扣减追踪、复核留痕与跨余额核对更正冲销保护。"
     :business-code="detail?.code"
@@ -558,111 +616,102 @@ onMounted(load);
         v-if="!loading && detail"
         class="bank-fee-detail"
       >
+      <JgDetailHeader
+        collapsible
+        :business-code="detail.code"
+        :title="`银行手续费与扣费 · ${detail.companyName}`"
+        :status="statusDisplayLabel"
+        :status-tone="statusTone"
+        :eyebrow-items="headerEyebrowItems"
+        :subtitle="detail.evidenceReference"
+        :party-facts="headerPartyFacts"
+        :kpi-items="headerKpiItems"
+        :owner="detail.createdBy.name"
+        :current-node="headerCurrentNode"
+        :next-step="headerNextStep"
+        back-to="/资金账户"
+        back-label="返回资金账户"
+      >
+        <template #actions>
+          <t-button
+            v-if="detail.availableActions.canConfirm"
+            theme="primary"
+            :disabled="busy"
+            @click="openConfirmDialog"
+          >
+            复核确认生效
+          </t-button>
+          <t-button
+            v-if="detail.availableActions.canReturn"
+            variant="outline"
+            :disabled="busy"
+            @click="openReturnDialog"
+          >
+            退回修改
+          </t-button>
+          <t-button
+            v-if="detail.availableActions.canWithdraw"
+            variant="outline"
+            :disabled="busy"
+            @click="openWithdrawDialog"
+          >
+            撤回
+          </t-button>
+          <t-button
+            v-if="detail.availableActions.canEditDraft"
+            theme="primary"
+            variant="outline"
+            :disabled="busy"
+            @click="router.push(`/资金账户/银行扣费/${encodeURIComponent(detail.id)}/修改`)"
+          >
+            编辑草稿
+          </t-button>
+          <t-button
+            v-if="isDraftStatus && detail.availableActions.canResubmit"
+            theme="primary"
+            :loading="busy"
+            :disabled="busy"
+            @click="submitDraftResubmit"
+          >
+            重新提交
+          </t-button>
+          <t-button
+            v-else-if="detail.availableActions.canResubmit"
+            theme="primary"
+            :disabled="busy"
+            @click="router.push(`/资金账户/银行扣费/${encodeURIComponent(detail.id)}/修改`)"
+          >
+            修改并重新提交
+          </t-button>
+          <t-button
+            v-if="detail.availableActions.canCancel"
+            theme="danger"
+            variant="outline"
+            :disabled="busy"
+            @click="openCancelDialog"
+          >
+            {{ isDraftStatus ? '放弃草稿' : '放弃退回单' }}
+          </t-button>
+          <JgActionButton
+            v-if="showReverseAction"
+            theme="danger"
+            variant="outline"
+            :disabled="busy || !detail.availableActions.canReverse"
+            :disabled-reason="
+              busy
+                ? '正在提交操作，请稍候'
+                : !detail.availableActions.canReverse
+                  ? detail.availableActions.reverseBlockedReason || '当前记录已通过核算锁定，暂不可冲销作废'
+                  : ''
+            "
+            @click="openReverseDialog"
+          >
+            冲销作废
+          </JgActionButton>
+        </template>
+      </JgDetailHeader>
+
       <t-card :bordered="true">
-        <div class="bank-fee-detail__head">
-          <div class="bank-fee-detail__tags">
-            <t-tag
-              :theme="statusTone"
-              variant="light"
-            >
-              {{ statusDisplayLabel }}
-            </t-tag>
-            <t-tag
-              :theme="detail.entryMode === 'attached_to_payment' ? 'primary' : 'default'"
-              variant="outline"
-            >
-              {{ detail.entryModeLabel }}
-            </t-tag>
-            <t-tag
-              :theme="detail.openingTreatment === 'included_in_opening' ? 'default' : 'primary'"
-              variant="outline"
-            >
-              {{ detail.openingTreatmentLabel }}
-            </t-tag>
-            <span class="jg-mono-code">基准核对日 {{ detail.anchorAsOfDate }}</span>
-          </div>
-
-          <div class="bank-fee-detail__actions">
-            <t-button
-              v-if="detail.availableActions.canConfirm"
-              theme="primary"
-              :disabled="busy"
-              @click="openConfirmDialog"
-            >
-              复核确认生效
-            </t-button>
-            <t-button
-              v-if="detail.availableActions.canReturn"
-              theme="warning"
-              variant="outline"
-              :disabled="busy"
-              @click="openReturnDialog"
-            >
-              退回修改
-            </t-button>
-            <t-button
-              v-if="detail.availableActions.canWithdraw"
-              theme="warning"
-              variant="outline"
-              :disabled="busy"
-              @click="openWithdrawDialog"
-            >
-              撤回
-            </t-button>
-            <t-button
-              v-if="detail.availableActions.canEditDraft"
-              theme="primary"
-              variant="outline"
-              :disabled="busy"
-              @click="router.push(`/资金账户/银行扣费/${encodeURIComponent(detail.id)}/修改`)"
-            >
-              编辑草稿
-            </t-button>
-            <t-button
-              v-if="isDraftStatus && detail.availableActions.canResubmit"
-              theme="primary"
-              :loading="busy"
-              :disabled="busy"
-              @click="submitDraftResubmit"
-            >
-              重新提交
-            </t-button>
-            <t-button
-              v-else-if="detail.availableActions.canResubmit"
-              theme="primary"
-              :disabled="busy"
-              @click="router.push(`/资金账户/银行扣费/${encodeURIComponent(detail.id)}/修改`)"
-            >
-              修改并重新提交
-            </t-button>
-            <t-button
-              v-if="detail.availableActions.canCancel"
-              theme="danger"
-              variant="outline"
-              :disabled="busy"
-              @click="openCancelDialog"
-            >
-              {{ isDraftStatus ? '放弃草稿' : '放弃退回单' }}
-            </t-button>
-            <JgActionButton
-              v-if="showReverseAction"
-              theme="danger"
-              variant="outline"
-              :disabled="busy || !detail.availableActions.canReverse"
-              :disabled-reason="
-                busy
-                  ? '正在提交操作，请稍候'
-                  : !detail.availableActions.canReverse
-                    ? detail.availableActions.reverseBlockedReason || '当前记录已通过核算锁定，暂不可冲销作废'
-                    : ''
-              "
-              @click="openReverseDialog"
-            >
-              冲销作废
-            </JgActionButton>
-          </div>
-        </div>
-
         <t-alert
           v-if="
             isFinanceDirector &&
@@ -960,27 +1009,14 @@ onMounted(load);
 </template>
 
 <style scoped>
+.detail-shell--unified-header :deep(.jg-action-page__header) {
+  display: none;
+}
+
 .bank-fee-detail {
   display: flex;
   flex-direction: column;
   gap: var(--jg-space-lg);
-}
-
-.bank-fee-detail__head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--jg-space-md);
-  margin-bottom: var(--jg-space-md);
-}
-
-.bank-fee-detail__tags,
-.bank-fee-detail__actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--jg-space-sm);
 }
 
 .bank-fee-detail__kv {
@@ -1000,7 +1036,7 @@ onMounted(load);
   margin: 0;
   font-size: var(--jg-font-size-body);
   color: var(--jg-color-text-primary);
-  word-break: break-word;
+  overflow-wrap: break-word;
 }
 
 .bank-fee-detail__hint {

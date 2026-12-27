@@ -31,8 +31,13 @@ import JgActionButton from "../../components/JgActionButton.vue";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
+import JgDetailHeader, {
+  type JgDetailHeaderKpiItem,
+  type JgDetailHeaderPartyFact
+} from "../../components/JgDetailHeader.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
+import JgStatusTag from "../../components/JgStatusTag.vue";
 import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
 import {
   borrowerKindLabel,
@@ -150,6 +155,69 @@ const withdrawFacts = computed<ApprovalWithdrawFact[]>(() => {
     { label: "本次收回本金", value: formatLoanLedgerYuan(detail.value.amountYuan), emphasis: true },
     { label: "收款渠道", value: receiptChannelSummary(detail.value) }
   ];
+});
+
+const headerEyebrowItems = computed<string[]>(() => {
+  const row = detail.value;
+  if (!row) return [];
+  return [
+    row.openingTreatmentLabel,
+    row.receiptChannelLabel,
+    row.thirdPartyPayerEnabled ? "由第三方代为归还" : "",
+    row.anchorAsOfDate ? `基准核对日 ${row.anchorAsOfDate}` : "",
+    !hasAnyActionControl.value ? "只读查看" : ""
+  ].filter(Boolean);
+});
+
+const headerPartyFacts = computed<JgDetailHeaderPartyFact[]>(() => {
+  const row = detail.value;
+  if (!row) return [];
+  return [
+    { label: "关联项目", value: row.projectNameSnapshot || "未指定（统筹池 / 项目待核对）" },
+    {
+      label: "冲抵原借款人",
+      value: `${row.borrowerNameSnapshot}（${borrowerKindLabel(row.borrowerKind)}）`
+    },
+    {
+      label: "实际付款方",
+      value: row.thirdPartyPayerEnabled
+        ? `${row.actualPayerName}（第三方代还）`
+        : row.borrowerNameSnapshot
+    },
+    { label: "收款渠道与账户", value: receiptChannelSummary(row) }
+  ];
+});
+
+const headerKpiItems = computed<JgDetailHeaderKpiItem[]>(() => {
+  const row = detail.value;
+  if (!row) return [];
+  return [
+    { label: "本次收回本金", value: row.amountYuan, isHero: true, tone: "inflow" },
+    { label: "实际收款日期", value: row.receivedOn },
+    ...(row.borrowerRollingSummary
+      ? [{ label: "借款人当前净待还", value: row.borrowerRollingSummary.netRemainingPrincipalYuan }]
+      : [])
+  ];
+});
+
+const headerCurrentNode = computed(() => {
+  const status = detail.value?.status;
+  if (status === "pending_review") return "财务主管复核";
+  if (status === "draft") return "草稿待提交";
+  if (status === "returned") return "已退回待修改";
+  if (status === "confirmed") return "已复核生效";
+  if (status === "reversed") return "已冲销作废";
+  if (status === "cancelled") return "已放弃";
+  return detail.value?.statusLabel || "办理中";
+});
+
+const headerNextStep = computed(() => {
+  const status = detail.value?.status;
+  if (status === "pending_review") return "等待财务主管复核确认生效";
+  if (status === "draft") return "核对收回本金信息后重新提交或放弃";
+  if (status === "returned") return "按退回原因修改后重新提交";
+  if (status === "confirmed") return "已冲抵借款人待还本金，回单与留痕可随时查阅";
+  return "历史记录已保留完整留痕";
 });
 
 function formatTime(iso: string | null | undefined): string {
@@ -502,6 +570,7 @@ onMounted(load);
 
 <template>
   <JgActionPageShell
+    :class="{ 'detail-shell--unified-header': Boolean(!loading && detail) }"
     title="收回出借本金详情"
     subtitle="核对收款渠道、核对日余额口径、核对依据、第三方代还信息、私有回单附件及 5 态审计时间线。"
     :business-code="detail?.code"
@@ -526,131 +595,105 @@ onMounted(load);
       v-if="!loading && detail"
       class="repayment-detail"
     >
+      <JgDetailHeader
+        collapsible
+        :business-code="detail.code"
+        :title="`收回出借本金 · ${detail.borrowerNameSnapshot}`"
+        :status="detail.statusLabel"
+        :status-tone="statusTone"
+        :eyebrow-items="headerEyebrowItems"
+        :subtitle="detail.evidenceReference"
+        :party-facts="headerPartyFacts"
+        :kpi-items="headerKpiItems"
+        :owner="detail.createdBy?.name || '经办人'"
+        :current-node="headerCurrentNode"
+        :next-step="headerNextStep"
+        back-to="/借款总台账"
+        back-label="返回借款总台账"
+      >
+        <template #actions>
+          <JgBusinessRecordLink
+            :to="{
+              path: '/借款总台账',
+              query: { tab: 'outbound', counterpartyKey: detail.counterpartyKey }
+            }"
+            appearance="button-outline"
+            size="small"
+            label="查看借款人台账"
+          />
+          <JgBusinessRecordLink
+            v-if="
+              canOpenFundAccounts &&
+                detail.scopeKey &&
+                detail.receiptChannel !== 'external_channel'
+            "
+            :new-tab="true"
+            :to="{ path: '/资金账户', query: { tab: 'history', account: detail.scopeKey } }"
+            appearance="button-outline"
+            size="small"
+            label="查看资金明细账"
+          />
+          <t-button
+            v-if="detail.canConfirm"
+            theme="primary"
+            :disabled="busy"
+            @click="openConfirmDialog"
+          >
+            复核确认生效
+          </t-button>
+          <t-button
+            v-if="detail.canReturn"
+            variant="outline"
+            :disabled="busy"
+            @click="openReturnDialog"
+          >
+            退回修改
+          </t-button>
+          <t-button
+            v-if="detail.canWithdraw"
+            variant="outline"
+            :disabled="busy"
+            @click="openWithdrawDialog"
+          >
+            撤回至草稿
+          </t-button>
+          <t-button
+            v-if="detail.canResubmit"
+            theme="primary"
+            :disabled="busy"
+            @click="router.push(`/借款总台账/收回本金/${encodeURIComponent(detail.id)}/修改`)"
+          >
+            {{ detail.status === "draft" ? "编辑草稿 / 重新提交" : "修改并重新提交" }}
+          </t-button>
+          <t-button
+            v-if="detail.canCancel"
+            theme="danger"
+            variant="outline"
+            :disabled="busy"
+            @click="openCancelDialog"
+          >
+            {{ detail.status === "draft" ? "放弃草稿" : "放弃退回单" }}
+          </t-button>
+          <JgActionButton
+            v-if="detail.status === 'confirmed' && (detail.canReverse || detail.reversalBlockedReason)"
+            theme="danger"
+            variant="outline"
+            :disabled="busy || !detail.canReverse"
+            :disabled-reason="
+              busy
+                ? '正在提交操作，请稍候'
+                : !detail.canReverse
+                  ? (detail.reversalBlockedReason || '当前单据暂不可冲销作废')
+                  : ''
+            "
+            @click="openReverseDialog"
+          >
+            冲销作废
+          </JgActionButton>
+        </template>
+      </JgDetailHeader>
+
       <t-card :bordered="true">
-        <div class="repayment-detail__head">
-          <div class="repayment-detail__tags">
-            <t-tag
-              :theme="statusTone"
-              variant="light"
-            >
-              {{ detail.statusLabel }}
-            </t-tag>
-            <t-tag
-              :theme="detail.openingTreatment === 'post_opening_add' ? 'primary' : 'default'"
-              variant="outline"
-            >
-              {{ detail.openingTreatmentLabel }}
-            </t-tag>
-            <t-tag
-              theme="default"
-              variant="light"
-            >
-              {{ detail.receiptChannelLabel }}
-            </t-tag>
-            <t-tag
-              v-if="detail.thirdPartyPayerEnabled"
-              theme="warning"
-              variant="light"
-            >
-              由第三方代为归还
-            </t-tag>
-            <span
-              v-if="detail.anchorAsOfDate"
-              class="jg-mono-code"
-            >基准核对日 {{ detail.anchorAsOfDate }}</span>
-          </div>
-
-          <div class="repayment-detail__actions">
-            <JgBusinessRecordLink
-              :to="{
-                path: '/借款总台账',
-                query: { tab: 'outbound', counterpartyKey: detail.counterpartyKey }
-              }"
-              appearance="button-outline"
-              size="small"
-              label="查看借款人台账"
-            />
-            <JgBusinessRecordLink
-              v-if="
-                canOpenFundAccounts &&
-                  detail.scopeKey &&
-                  detail.receiptChannel !== 'external_channel'
-              "
-              :new-tab="true"
-              :to="{ path: '/资金账户', query: { tab: 'history', account: detail.scopeKey } }"
-              appearance="button-outline"
-              size="small"
-              label="查看资金明细账"
-            />
-            <t-button
-              v-if="detail.canConfirm"
-              theme="primary"
-              :disabled="busy"
-              @click="openConfirmDialog"
-            >
-              复核确认生效
-            </t-button>
-            <t-button
-              v-if="detail.canReturn"
-              theme="warning"
-              variant="outline"
-              :disabled="busy"
-              @click="openReturnDialog"
-            >
-              退回修改
-            </t-button>
-            <t-button
-              v-if="detail.canWithdraw"
-              theme="warning"
-              variant="outline"
-              :disabled="busy"
-              @click="openWithdrawDialog"
-            >
-              撤回至草稿
-            </t-button>
-            <t-button
-              v-if="detail.canResubmit"
-              theme="primary"
-              :disabled="busy"
-              @click="router.push(`/借款总台账/收回本金/${encodeURIComponent(detail.id)}/修改`)"
-            >
-              {{ detail.status === "draft" ? "编辑草稿 / 重新提交" : "修改并重新提交" }}
-            </t-button>
-            <t-button
-              v-if="detail.canCancel"
-              theme="danger"
-              variant="outline"
-              :disabled="busy"
-              @click="openCancelDialog"
-            >
-              {{ detail.status === "draft" ? "放弃草稿" : "放弃退回单" }}
-            </t-button>
-            <JgActionButton
-              v-if="detail.status === 'confirmed' && (detail.canReverse || detail.reversalBlockedReason)"
-              theme="danger"
-              variant="outline"
-              :disabled="busy || !detail.canReverse"
-              :disabled-reason="
-                busy
-                  ? '正在提交操作，请稍候'
-                  : !detail.canReverse
-                    ? (detail.reversalBlockedReason || '当前单据暂不可冲销作废')
-                    : ''
-              "
-              @click="openReverseDialog"
-            >
-              冲销作废
-            </JgActionButton>
-            <t-tag
-              v-if="!hasAnyActionControl"
-              theme="default"
-              variant="light"
-            >
-              只读查看
-            </t-tag>
-          </div>
-        </div>
-
         <t-alert
           v-if="detail.status === 'confirmed' && !detail.canReverse && detail.reversalBlockedReason"
           theme="warning"
@@ -767,13 +810,11 @@ onMounted(load);
             class="repayment-detail__timeline-item"
           >
             <div class="repayment-detail__timeline-head">
-              <t-tag
-                :theme="step.tone"
-                variant="light"
+              <JgStatusTag
+                :label="step.label"
+                :tone="step.tone"
                 size="small"
-              >
-                {{ step.label }}
-              </t-tag>
+              />
               <strong>{{ step.actorName }}</strong>
               <span class="jg-mono-code repayment-detail__hint">{{ formatTime(step.timestamp) }}</span>
             </div>
@@ -947,27 +988,14 @@ onMounted(load);
 </template>
 
 <style scoped>
+.detail-shell--unified-header :deep(.jg-action-page__header) {
+  display: none;
+}
+
 .repayment-detail {
   display: flex;
   flex-direction: column;
   gap: var(--jg-space-lg);
-}
-
-.repayment-detail__head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--jg-space-md);
-  margin-bottom: var(--jg-space-md);
-}
-
-.repayment-detail__tags,
-.repayment-detail__actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--jg-space-sm);
 }
 
 .repayment-detail__kv {
@@ -987,7 +1015,7 @@ onMounted(load);
   margin: 0;
   font-size: var(--jg-font-size-body);
   color: var(--jg-color-text-primary);
-  word-break: break-word;
+  overflow-wrap: break-word;
 }
 
 .repayment-detail__hint {
@@ -1026,7 +1054,7 @@ onMounted(load);
   margin: 0;
   font-size: var(--jg-font-size-body);
   color: var(--jg-color-text-secondary);
-  word-break: break-word;
+  overflow-wrap: break-word;
 }
 
 .repayment-detail__dialog-body {

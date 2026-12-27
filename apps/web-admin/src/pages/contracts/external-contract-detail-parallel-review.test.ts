@@ -121,7 +121,11 @@ vi.mock("../../stores/continuous-approval.store", () => ({
 
 import ApprovalSelfReviewFields from "../../components/ApprovalSelfReviewFields.vue";
 import JgActionButton from "../../components/JgActionButton.vue";
+import JgAmount from "../../components/JgAmount.vue";
+import JgCopyText from "../../components/JgCopyText.vue";
+import JgDetailHeader from "../../components/JgDetailHeader.vue";
 import JgInlineApprovalPanel from "../../components/JgInlineApprovalPanel.vue";
+import JgStatusTag from "../../components/JgStatusTag.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import ExternalContractDetailPage from "./ExternalContractDetailPage.vue";
 
@@ -132,6 +136,22 @@ attachClientRender(
 attachClientRender(
   JgActionButton as unknown as Record<string, unknown>,
   new URL("../../components/JgActionButton.vue", import.meta.url)
+);
+attachClientRender(
+  JgAmount as unknown as Record<string, unknown>,
+  new URL("../../components/JgAmount.vue", import.meta.url)
+);
+attachClientRender(
+  JgCopyText as unknown as Record<string, unknown>,
+  new URL("../../components/JgCopyText.vue", import.meta.url)
+);
+attachClientRender(
+  JgStatusTag as unknown as Record<string, unknown>,
+  new URL("../../components/JgStatusTag.vue", import.meta.url)
+);
+attachClientRender(
+  JgDetailHeader as unknown as Record<string, unknown>,
+  new URL("../../components/JgDetailHeader.vue", import.meta.url)
 );
 attachClientRender(
   JgInlineApprovalPanel as unknown as Record<string, unknown>,

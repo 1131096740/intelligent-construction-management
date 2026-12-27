@@ -26,6 +26,10 @@ import ApprovalWithdrawDialog, {
   type ApprovalWithdrawFact
 } from "../../components/ApprovalWithdrawDialog.vue";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
+import JgDetailHeader, {
+  type JgDetailHeaderKpiItem,
+  type JgDetailHeaderPartyFact
+} from "../../components/JgDetailHeader.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
 import { useCompactViewport } from "../../composables/useCompactViewport";
@@ -103,6 +107,64 @@ const statusTone = computed(() => {
   if (s === "pending_review") return "warning" as const;
   if (s === "returned" || s === "reversed") return "danger" as const;
   return "default" as const;
+});
+
+const headerEyebrowItems = computed<string[]>(() => {
+  const current = detail.value;
+  if (!current) return [];
+  return [
+    current.sourceKindLabel,
+    current.project.name,
+    current.legacyProjectName ? `所抵老项目：${current.legacyProjectName}` : ""
+  ].filter(Boolean);
+});
+
+const headerPartyFacts = computed<JgDetailHeaderPartyFact[]>(() => {
+  const current = detail.value;
+  if (!current) return [];
+  return [
+    { label: "承载新项目", value: current.project.name },
+    { label: "所抵老项目", value: current.legacyProjectName },
+    { label: "供应商 / 班组", value: current.supplierName },
+    { label: "归属分账公司", value: current.linkedCompanyNameSnapshot || "项目整体" },
+    { label: "提交人", value: current.createdByName }
+  ];
+});
+
+const headerKpiItems = computed<JgDetailHeaderKpiItem[]>(() => {
+  const current = detail.value;
+  if (!current) return [];
+  return [
+    {
+      label: "抵扣核销金额",
+      value: current.amountYuan,
+      isHero: true
+    },
+    { label: "核销发生日期", value: current.occurredOn },
+    ...(current.contractCodeSnapshot
+      ? [{ label: "关联合同", value: current.contractCodeSnapshot }]
+      : [])
+  ];
+});
+
+const headerCurrentNode = computed(() => {
+  const status = detail.value?.status;
+  if (status === "pending_review") return "财务主管复核";
+  if (status === "draft") return "草稿待提交";
+  if (status === "returned") return "已退回待修改";
+  if (status === "confirmed") return "已复核生效";
+  if (status === "reversed") return "已冲销作废";
+  if (status === "cancelled") return "已放弃";
+  return statusLabelDisplay.value || "办理中";
+});
+
+const headerNextStep = computed(() => {
+  const status = detail.value?.status;
+  if (status === "pending_review") return "等待财务主管复核确认生效";
+  if (status === "draft") return "核对抵扣明细后重新提交或放弃";
+  if (status === "returned") return "按退回原因修改并重新提交";
+  if (status === "confirmed") return "已扣减新项目经营成本，凭证与留痕可随时查阅";
+  return "历史记录已保留审计留痕";
 });
 
 const auth = useAuthStore();
@@ -449,6 +511,7 @@ onMounted(() => {
 
 <template>
   <JgActionPageShell
+    :class="{ 'detail-shell--unified-header': Boolean(detail) }"
     :title="detail ? `老项目旧欠抵扣核销 · ${detail.code}` : '老项目旧欠抵扣核销详情'"
     subtitle="三不改一精准：不改变原合同纸面结算/付款与银行余额，仅在项目经营总账扣减原成本。"
     back-label="返回抵扣汇总台账"
@@ -458,85 +521,96 @@ onMounted(() => {
     <t-alert v-if="actionError" theme="error" class="section-alert" :message="actionError" />
 
     <t-loading :loading="loading">
-      <template v-if="detail">
-        <t-card :bordered="true" class="detail-card">
-          <div class="detail-top-bar">
-            <div class="detail-badges">
-              <t-tag :theme="statusTone" variant="light">{{ statusLabelDisplay }}</t-tag>
-              <t-tag theme="primary" variant="light">{{ detail.sourceKindLabel }}</t-tag>
-              <span class="detail-amount">¥{{ formatLedgerMoney(detail.amountYuan) }}</span>
-            </div>
-            <div class="detail-actions">
-              <t-button
-                v-if="detail.canConfirm"
-                theme="primary"
-                data-testid="legacy-offset-confirm-btn"
-                @click="confirmError = ''; confirmVisible = true"
-              >
-                复核确认生效
-              </t-button>
-              <t-button
-                v-if="detail.canReturn"
-                theme="warning"
-                variant="outline"
-                @click="returnError = ''; returnVisible = true"
-              >
-                退回修改
-              </t-button>
-              <t-button
-                v-if="detail.canWithdraw"
-                theme="warning"
-                variant="outline"
-                data-testid="legacy-offset-withdraw-btn"
-                @click="openWithdraw"
-              >
-                撤回
-              </t-button>
-              <t-button
-                v-if="detail.status === 'draft' && detail.canEditDraft"
-                theme="primary"
-                data-testid="legacy-offset-edit-draft-btn"
-                @click="router.push(`/合同管理/老项目旧欠抵扣/${encodeURIComponent(detail.id)}/修改`)"
-              >
-                编辑草稿
-              </t-button>
-              <t-button
-                v-if="detail.status === 'draft' && detail.canResubmit"
-                theme="primary"
-                variant="outline"
-                data-testid="legacy-offset-resubmit-draft-btn"
-                @click="router.push(`/合同管理/老项目旧欠抵扣/${encodeURIComponent(detail.id)}/修改`)"
-              >
-                重新提交
-              </t-button>
-              <t-button
-                v-if="detail.status === 'returned' && detail.canResubmit"
-                theme="primary"
-                @click="router.push(`/合同管理/老项目旧欠抵扣/${encodeURIComponent(detail.id)}/修改`)"
-              >
-                修改重提
-              </t-button>
-              <t-button
-                v-if="detail.canCancel"
-                theme="danger"
-                variant="outline"
-                data-testid="legacy-offset-cancel-btn"
-                @click="cancelError = ''; cancelForm.cancelReason = ''; cancelVisible = true"
-              >
-                {{ detail.status === 'draft' ? '放弃' : '放弃退回单' }}
-              </t-button>
-              <t-button
-                v-if="detail.canReverse"
-                theme="danger"
-                variant="outline"
-                data-testid="legacy-offset-reverse-btn"
-                @click="openReverse"
-              >
-                密码确认冲销
-              </t-button>
-            </div>
-          </div>
+      <div
+        v-if="detail"
+        class="detail-stack"
+      >
+        <JgDetailHeader
+          collapsible
+          :business-code="detail.code"
+          :title="`老项目旧欠抵扣核销 · ${detail.supplierName}`"
+          :status="statusLabelDisplay"
+          :status-tone="statusTone"
+          :eyebrow-items="headerEyebrowItems"
+          :subtitle="detail.evidenceReference || '三不改一精准：仅在项目经营总账扣减原成本，不改原合同结算/付款与银行余额。'"
+          :party-facts="headerPartyFacts"
+          :kpi-items="headerKpiItems"
+          :owner="detail.createdByName"
+          :current-node="headerCurrentNode"
+          :next-step="headerNextStep"
+          back-to="/合同管理/老项目旧欠抵扣"
+          back-label="返回抵扣汇总台账"
+        >
+          <template #actions>
+            <t-button
+              v-if="detail.canConfirm"
+              theme="primary"
+              data-testid="legacy-offset-confirm-btn"
+              @click="confirmError = ''; confirmVisible = true"
+            >
+              复核确认生效
+            </t-button>
+            <t-button
+              v-if="detail.canReturn"
+              variant="outline"
+              @click="returnError = ''; returnVisible = true"
+            >
+              退回修改
+            </t-button>
+            <t-button
+              v-if="detail.canWithdraw"
+              variant="outline"
+              data-testid="legacy-offset-withdraw-btn"
+              @click="openWithdraw"
+            >
+              撤回
+            </t-button>
+            <t-button
+              v-if="detail.status === 'draft' && detail.canEditDraft"
+              theme="primary"
+              data-testid="legacy-offset-edit-draft-btn"
+              @click="router.push(`/合同管理/老项目旧欠抵扣/${encodeURIComponent(detail.id)}/修改`)"
+            >
+              编辑草稿
+            </t-button>
+            <t-button
+              v-if="detail.status === 'draft' && detail.canResubmit"
+              theme="primary"
+              variant="outline"
+              data-testid="legacy-offset-resubmit-draft-btn"
+              @click="router.push(`/合同管理/老项目旧欠抵扣/${encodeURIComponent(detail.id)}/修改`)"
+            >
+              重新提交
+            </t-button>
+            <t-button
+              v-if="detail.status === 'returned' && detail.canResubmit"
+              theme="primary"
+              @click="router.push(`/合同管理/老项目旧欠抵扣/${encodeURIComponent(detail.id)}/修改`)"
+            >
+              修改重提
+            </t-button>
+            <t-button
+              v-if="detail.canCancel"
+              theme="danger"
+              variant="outline"
+              data-testid="legacy-offset-cancel-btn"
+              @click="cancelError = ''; cancelForm.cancelReason = ''; cancelVisible = true"
+            >
+              {{ detail.status === 'draft' ? '放弃' : '放弃退回单' }}
+            </t-button>
+            <t-button
+              v-if="detail.canReverse"
+              theme="danger"
+              variant="outline"
+              data-testid="legacy-offset-reverse-btn"
+              @click="openReverse"
+            >
+              密码确认冲销
+            </t-button>
+          </template>
+        </JgDetailHeader>
 
+        <t-card :bordered="true" class="detail-card">
           <t-alert
             v-if="detail.status === 'draft'"
             theme="info"
@@ -589,7 +663,7 @@ onMounted(() => {
             <JgInlineFileGallery :items="evidenceGalleryItems" />
           </div>
         </t-card>
-      </template>
+      </div>
     </t-loading>
 
     <JgMobileStickyActionBar
@@ -598,7 +672,7 @@ onMounted(() => {
       <t-button v-if="detail.canConfirm" theme="primary" @click="confirmError = ''; confirmVisible = true">
         复核确认
       </t-button>
-      <t-button v-if="detail.canReturn" theme="warning" variant="outline" @click="returnError = ''; returnVisible = true">
+      <t-button v-if="detail.canReturn" variant="outline" @click="returnError = ''; returnVisible = true">
         退回
       </t-button>
       <t-button
@@ -706,36 +780,21 @@ onMounted(() => {
 </template>
 
 <style scoped>
+.detail-shell--unified-header :deep(.jg-action-page__header) {
+  display: none;
+}
 .section-alert {
   margin-bottom: var(--jg-space-md);
+}
+.detail-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jg-space-lg);
 }
 .detail-card {
   display: flex;
   flex-direction: column;
   gap: var(--jg-space-lg);
-}
-.detail-top-bar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--jg-space-md);
-}
-.detail-badges {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--jg-space-sm);
-}
-.detail-amount {
-  font-size: var(--jg-font-size-summary-value);
-  font-weight: 600;
-  color: var(--jg-color-text-primary);
-}
-.detail-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--jg-space-sm);
 }
 .detail-descriptions {
   margin-top: var(--jg-space-sm);

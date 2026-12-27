@@ -27,6 +27,10 @@ import ApprovalWithdrawDialog, {
   type ApprovalWithdrawFact
 } from "../../components/ApprovalWithdrawDialog.vue";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
+import JgDetailHeader, {
+  type JgDetailHeaderKpiItem,
+  type JgDetailHeaderPartyFact
+} from "../../components/JgDetailHeader.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
 import { useCompactViewport } from "../../composables/useCompactViewport";
@@ -80,6 +84,56 @@ const statusDisplayLabel = computed(() => {
 });
 
 const isDraftStatus = computed(() => detail.value?.status === "draft");
+
+const headerEyebrowItems = computed<string[]>(() => {
+  const row = detail.value;
+  if (!row) return [];
+  return [
+    row.receiptCategoryLabel,
+    row.openingTreatmentLabel,
+    `核对基准日 ${row.anchorAsOfDate}`
+  ].filter(Boolean);
+});
+
+const headerPartyFacts = computed<JgDetailHeaderPartyFact[]>(() => {
+  const row = detail.value;
+  if (!row) return [];
+  return [
+    { label: "资金池归属", value: "公司统筹资金池" },
+    { label: "付款方", value: row.payerName },
+    { label: "收款账户", value: row.accountName },
+    { label: "制单人", value: row.createdByName }
+  ];
+});
+
+const headerKpiItems = computed<JgDetailHeaderKpiItem[]>(() => {
+  const row = detail.value;
+  if (!row) return [];
+  return [
+    { label: "入账金额", value: row.amountYuan, isHero: true, tone: "inflow" },
+    { label: "实际到账日期", value: row.receivedOn }
+  ];
+});
+
+const headerCurrentNode = computed(() => {
+  const status = detail.value?.status;
+  if (status === "pending_review") return "财务主管复核";
+  if (status === "draft") return "草稿待提交";
+  if (status === "returned") return "已退回待修改";
+  if (status === "confirmed") return "已复核生效";
+  if (status === "reversed") return "已冲销作废";
+  if (status === "cancelled") return "已放弃";
+  return statusDisplayLabel.value || "办理中";
+});
+
+const headerNextStep = computed(() => {
+  const status = detail.value?.status;
+  if (status === "pending_review") return "等待财务主管复核确认生效";
+  if (status === "draft") return "核对入账依据后重新提交或放弃";
+  if (status === "returned") return "按退回原因修改后重新提交";
+  if (status === "confirmed") return "已计入公司统筹资金池，凭据与留痕可随时查阅";
+  return "历史记录已保留审计留痕";
+});
 
 const withdrawFacts = computed<ApprovalWithdrawFact[]>(() => {
   const row = detail.value;
@@ -484,6 +538,7 @@ onMounted(() => {
 
 <template>
   <JgActionPageShell
+    :class="{ 'detail-shell--unified-header': Boolean(detail) }"
     :title="detail ? `统筹资金入账 · ${detail.code}` : '统筹资金入账详情'"
     subtitle="公司统筹资金池入账记录：不产生外部借款本金，不写入任何系统内新项目利润。"
     back-label="返回资金账户"
@@ -493,85 +548,95 @@ onMounted(() => {
     <t-alert v-if="actionError" theme="error" class="section-alert" :message="actionError" />
 
     <t-loading :loading="loading">
-      <template v-if="detail">
-        <t-card :bordered="true" class="detail-card">
-          <div class="detail-top-bar">
-            <div class="detail-badges">
-              <t-tag :theme="statusTone" variant="light">{{ statusDisplayLabel }}</t-tag>
-              <t-tag theme="primary" variant="light">{{ detail.receiptCategoryLabel }}</t-tag>
-              <t-tag variant="outline">{{ detail.openingTreatmentLabel }}</t-tag>
-              <span class="detail-amount">{{ formatLedgerMoney(detail.amountYuan) }}</span>
-            </div>
-            <div class="detail-actions">
-              <t-button
-                v-if="detail.canConfirm"
-                theme="primary"
-                @click="confirmVisible = true"
-              >
-                复核确认生效
-              </t-button>
-              <t-button
-                v-if="detail.canReturn"
-                theme="warning"
-                variant="outline"
-                @click="returnVisible = true"
-              >
-                退回修改
-              </t-button>
-              <t-button
-                v-if="detail.canWithdraw"
-                theme="warning"
-                variant="outline"
-                :disabled="busy"
-                @click="openWithdraw"
-              >
-                撤回
-              </t-button>
-              <t-button
-                v-if="detail.canEditDraft"
-                theme="primary"
-                variant="outline"
-                :disabled="busy"
-                @click="router.push(`/资金账户/统筹资金入账/${encodeURIComponent(detail.id)}/修改`)"
-              >
-                编辑草稿
-              </t-button>
-              <t-button
-                v-if="isDraftStatus && detail.canResubmit"
-                theme="primary"
-                :loading="busy"
-                :disabled="busy"
-                @click="submitDraftResubmit"
-              >
-                重新提交
-              </t-button>
-              <t-button
-                v-else-if="detail.canResubmit"
-                theme="primary"
-                @click="router.push(`/资金账户/统筹资金入账/${encodeURIComponent(detail.id)}/修改`)"
-              >
-                修改重提
-              </t-button>
-              <t-button
-                v-if="detail.canCancel"
-                theme="danger"
-                variant="outline"
-                @click="actionError = ''; cancelForm.cancelReason = ''; cancelVisible = true"
-              >
-                {{ isDraftStatus ? '放弃草稿' : '放弃退回单' }}
-              </t-button>
-              <t-button
-                v-if="detail.canReverse"
-                theme="danger"
-                variant="outline"
-                :disabled="!detail.reversible"
-                @click="openReverse"
-              >
-                冲销作废
-              </t-button>
-            </div>
-          </div>
+      <div
+        v-if="detail"
+        class="detail-stack"
+      >
+        <JgDetailHeader
+          collapsible
+          :business-code="detail.code"
+          :title="`统筹资金入账 · ${detail.sourceLabel}`"
+          :status="statusDisplayLabel"
+          :status-tone="statusTone"
+          :eyebrow-items="headerEyebrowItems"
+          :subtitle="detail.evidenceReference"
+          :party-facts="headerPartyFacts"
+          :kpi-items="headerKpiItems"
+          :owner="detail.createdByName"
+          :current-node="headerCurrentNode"
+          :next-step="headerNextStep"
+          back-to="/资金账户?tab=company-pool-receipts"
+          back-label="返回资金账户"
+        >
+          <template #actions>
+            <t-button
+              v-if="detail.canConfirm"
+              theme="primary"
+              @click="confirmVisible = true"
+            >
+              复核确认生效
+            </t-button>
+            <t-button
+              v-if="detail.canReturn"
+              variant="outline"
+              @click="returnVisible = true"
+            >
+              退回修改
+            </t-button>
+            <t-button
+              v-if="detail.canWithdraw"
+              variant="outline"
+              :disabled="busy"
+              @click="openWithdraw"
+            >
+              撤回
+            </t-button>
+            <t-button
+              v-if="detail.canEditDraft"
+              theme="primary"
+              variant="outline"
+              :disabled="busy"
+              @click="router.push(`/资金账户/统筹资金入账/${encodeURIComponent(detail.id)}/修改`)"
+            >
+              编辑草稿
+            </t-button>
+            <t-button
+              v-if="isDraftStatus && detail.canResubmit"
+              theme="primary"
+              :loading="busy"
+              :disabled="busy"
+              @click="submitDraftResubmit"
+            >
+              重新提交
+            </t-button>
+            <t-button
+              v-else-if="detail.canResubmit"
+              theme="primary"
+              @click="router.push(`/资金账户/统筹资金入账/${encodeURIComponent(detail.id)}/修改`)"
+            >
+              修改重提
+            </t-button>
+            <t-button
+              v-if="detail.canCancel"
+              theme="danger"
+              variant="outline"
+              @click="actionError = ''; cancelForm.cancelReason = ''; cancelVisible = true"
+            >
+              {{ isDraftStatus ? '放弃草稿' : '放弃退回单' }}
+            </t-button>
+            <t-button
+              v-if="detail.canReverse"
+              theme="danger"
+              variant="outline"
+              :disabled="!detail.reversible"
+              @click="openReverse"
+            >
+              冲销作废
+            </t-button>
+          </template>
+        </JgDetailHeader>
 
+        <t-card :bordered="true" class="detail-card">
           <t-alert
             v-if="detail.canReverse && !detail.reversible && detail.reverseBlockedReason"
             theme="warning"
@@ -623,7 +688,7 @@ onMounted(() => {
             <JgInlineFileGallery :items="evidenceGalleryItems" />
           </div>
         </t-card>
-      </template>
+      </div>
     </t-loading>
 
     <ApprovalWithdrawDialog
@@ -740,10 +805,10 @@ onMounted(() => {
         <t-button v-if="detail?.canConfirm" theme="primary" @click="actionError = ''; confirmVisible = true">
           复核确认
         </t-button>
-        <t-button v-if="detail?.canReturn" theme="warning" variant="outline" @click="actionError = ''; returnVisible = true">
+        <t-button v-if="detail?.canReturn" variant="outline" @click="actionError = ''; returnVisible = true">
           退回
         </t-button>
-        <t-button v-if="detail?.canWithdraw" theme="warning" variant="outline" :disabled="busy" @click="openWithdraw">
+        <t-button v-if="detail?.canWithdraw" variant="outline" :disabled="busy" @click="openWithdraw">
           撤回
         </t-button>
         <t-button
@@ -784,36 +849,21 @@ onMounted(() => {
 </template>
 
 <style scoped>
+.detail-shell--unified-header :deep(.jg-action-page__header) {
+  display: none;
+}
 .section-alert {
   margin-bottom: var(--jg-space-md);
+}
+.detail-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jg-space-lg);
 }
 .detail-card {
   display: flex;
   flex-direction: column;
   gap: var(--jg-space-lg);
-}
-.detail-top-bar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--jg-space-md);
-}
-.detail-badges {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--jg-space-sm);
-}
-.detail-amount {
-  font-size: var(--jg-font-size-summary-value);
-  font-weight: 600;
-  color: var(--jg-color-text-primary);
-}
-.detail-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--jg-space-sm);
 }
 .pool-sticky-actions {
   display: flex;

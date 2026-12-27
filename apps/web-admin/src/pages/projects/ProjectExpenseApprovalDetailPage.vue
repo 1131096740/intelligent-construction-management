@@ -1,46 +1,66 @@
 <template>
   <JgApprovalDetailShell class="project-expense-approval-detail-page jg-responsive-detail">
-    <JgPageHeader
-      title="项目支出审批详情"
-      :description="detail?.title"
-    >
-      <template #actions>
-        <t-button
-          v-if="projectExpenseExecutionEnabled"
-          href="#project-expense-execution"
-          theme="primary"
-        >
-          办理实付
-        </t-button>
-        <t-button
-          v-else-if="projectExpenseFinanceEnabled"
-          href="#project-expense-finance"
-          theme="primary"
-        >
-          办理入账
-        </t-button>
-        <t-button
-          v-else-if="projectExpenseReviewEnabled"
-          href="#project-expense-review"
-          theme="primary"
-        >
-          办理审批
-        </t-button>
-        <ApprovalDocumentDownload
-          v-if="detail"
-          business-type="project_expense_request"
-          :business-id="String(route.params.expenseRequestId ?? detail.id)"
-          :refresh-key="`${detail.id}:${detail.lifecycleUpdatedAt ?? ''}:${detail.status ?? ''}:${detail.approvalTimeline.length ?? 0}`"
-        />
-        <t-button
-          v-if="detail"
-          href="#project-expense-progress"
-          variant="outline"
-        >
-          查看审批进度
-        </t-button>
-      </template>
-    </JgPageHeader>
+    <template #header>
+      <JgDetailHeader
+        collapsible
+        :business-code="detail?.code ?? String(route.params.expenseRequestId ?? '项目支出')"
+        :title="detail?.title || '项目支出审批详情'"
+        :status="detail?.statusLabel || (errorMessage ? '加载失败' : '加载中')"
+        :status-tone="headerStatusTone"
+        :eyebrow-items="headerEyebrowItems"
+        :subtitle="detail?.reason || ''"
+        :party-facts="headerPartyFacts"
+        :kpi-items="headerKpiItems"
+        :owner="detail?.paymentSubject || '项目经办'"
+        :current-node="headerCurrentNode"
+        :next-step="headerNextStep"
+        back-to="/项目经营"
+        back-label="返回项目经营"
+      >
+        <template #actions>
+          <t-button
+            v-if="projectExpenseExecutionEnabled"
+            href="#project-expense-execution"
+            theme="primary"
+          >
+            办理实付
+          </t-button>
+          <t-button
+            v-else-if="projectExpenseFinanceEnabled"
+            href="#project-expense-finance"
+            theme="primary"
+          >
+            办理入账
+          </t-button>
+          <t-button
+            v-else-if="projectExpenseReviewEnabled"
+            href="#project-expense-review"
+            theme="primary"
+          >
+            办理审批
+          </t-button>
+          <ApprovalDocumentDownload
+            v-if="detail"
+            business-type="project_expense_request"
+            :business-id="String(route.params.expenseRequestId ?? detail.id)"
+            :refresh-key="`${detail.id}:${detail.lifecycleUpdatedAt ?? ''}:${detail.status ?? ''}:${detail.approvalTimeline.length ?? 0}`"
+          />
+          <t-button
+            v-if="detail"
+            href="#project-expense-progress"
+            variant="outline"
+          >
+            查看审批进度
+          </t-button>
+          <t-button
+            variant="outline"
+            @click="goToProjectOperating"
+          >
+            返回项目经营
+          </t-button>
+        </template>
+      </JgDetailHeader>
+    </template>
 
     <div
       v-if="errorMessage"
@@ -257,7 +277,6 @@
         <div class="review-buttons">
           <t-button
             v-if="withdrawalEnabled"
-            theme="warning"
             variant="outline"
             :disabled="withdrawalSubmitting"
             @click="openProjectExpenseWithdrawal"
@@ -484,19 +503,17 @@
               align="center"
               size="small"
             >
-              <t-tag
-                theme="primary"
-                variant="light"
-              >
-                {{ pendingDuties[0].name }}
-              </t-tag>
-              <t-tag
+              <JgStatusTag
+                :label="pendingDuties[0].name"
+                tone="primary"
+                size="small"
+              />
+              <JgStatusTag
                 v-if="detail.isParallel"
-                theme="default"
-                variant="outline"
-              >
-                多人审批
-              </t-tag>
+                label="多人审批"
+                tone="default"
+                size="small"
+              />
             </t-space>
           </div>
           <label class="execution-field">
@@ -546,7 +563,6 @@
             </JgActionButton>
             <JgActionButton
               v-if="canReturnToPrevious && !detail.isParallel"
-              theme="warning"
               variant="outline"
               :disabled="reviewSubmitting"
               :disabled-reason="reviewSubmitting ? '正在提交审批结果，请稍候' : ''"
@@ -664,7 +680,11 @@ import {
 import { useRoute, useRouter } from "vue-router";
 import { useAuthStore } from "../../auth/auth.store";
 import { useContinuousApprovalStore } from "../../stores/continuous-approval.store";
-import JgPageHeader from "../../components/JgPageHeader.vue";
+import type { BusinessSummaryTone } from "../../components/business-status-summary.config";
+import JgDetailHeader, {
+  type JgDetailHeaderKpiItem,
+  type JgDetailHeaderPartyFact
+} from "../../components/JgDetailHeader.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
 import JgMoneyInput from "../../components/JgMoneyInput.vue";
 import ApprovalWithdrawDialog, {
@@ -804,6 +824,67 @@ function goToHome() {
   void router?.push("/首页");
 }
 const detail = ref<ProjectExpenseApprovalLifecycleDetailReadModel | null>(null);
+
+const headerStatusTone = computed<BusinessSummaryTone>(() => {
+  const status = detail.value?.status;
+  if (!status) return "default";
+  if (status === "paid" || status === "finance_recorded" || status === "completed") return "success";
+  if (status === "approval_pending" || status === "approved_pending_payment" || status === "partially_paid") return "warning";
+  if (status === "rejected" || status === "returned" || status === "voided") return "danger";
+  return "default";
+});
+
+const headerEyebrowItems = computed<string[]>(() => {
+  const row = detail.value;
+  if (!row) return [];
+  return [
+    [row.expenseTypeLabel, row.expenseSubtypeLabel].filter(Boolean).join(" · "),
+    row.isParallel ? "多人审批" : ""
+  ].filter(Boolean);
+});
+
+const headerPartyFacts = computed<JgDetailHeaderPartyFact[]>(() => {
+  const row = detail.value;
+  if (!row) return [];
+  return [
+    { label: "付款主体", value: row.paymentSubject },
+    ...(row.counterpartyName ? [{ label: "收款方", value: row.counterpartyName }] : []),
+    { label: "费用类型", value: `${row.expenseTypeLabel} · ${row.expenseSubtypeLabel}` },
+    {
+      label: row.isParallel ? "审批方式" : "当前待办人",
+      value: sanitizeLedgerDisplayText(row.currentNodeName, "流程已结束")
+    }
+  ];
+});
+
+const headerKpiItems = computed<JgDetailHeaderKpiItem[]>(() => {
+  const row = detail.value;
+  if (!row) return [];
+  return [
+    { label: "申请金额", cents: row.requestedAmountCents, isHero: true, tone: "outflow" },
+    ...(row.approvedAmountCents
+      ? [{ label: "批准金额", cents: row.approvedAmountCents }]
+      : []),
+    { label: "累计实付", cents: row.paidAmountCents },
+    { label: "已入账金额", cents: row.financeRecordedAmountCents }
+  ];
+});
+
+const headerCurrentNode = computed(() => {
+  const row = detail.value;
+  if (!row) return "";
+  return sanitizeLedgerDisplayText(row.currentNodeName, row.statusLabel || "流程已结束");
+});
+
+const headerNextStep = computed(() => {
+  const row = detail.value;
+  if (!row) return "";
+  if (projectExpenseExecutionEnabled.value) return "由财务人员核对凭证并登记实付";
+  if (projectExpenseFinanceEnabled.value) return "由财务人员完成支出入账确认";
+  if (projectExpenseReviewEnabled.value) return "核对付款事由与金额后办理审批";
+  if (row.status === "paid" || row.status === "finance_recorded") return "支出与入账记录已完成，审批单可随时查阅";
+  return row.statusLabel || "按流程状态办理";
+});
 const projectExpenseWithdrawalCapability =
   shallowRef<ProjectExpenseApprovalLifecycleDetailReadModel | null>(null);
 let projectExpenseCapabilityGeneration = 0;
