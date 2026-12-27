@@ -48,66 +48,57 @@ export const DELEGATION_LEDGER_COLUMN_DEFINITIONS: readonly JgLedgerColumnDefini
   {
     key: "businessCode",
     label: "委托单号",
-    defaultWidth: 144,
-    minWidth: 124,
+    defaultWidth: 152,
+    minWidth: 132,
     cellRole: "code",
     sortable: true
   },
   {
     key: "projectName",
     label: "项目名称",
-    defaultWidth: 156,
-    minWidth: 132,
+    defaultWidth: 116,
+    minWidth: 100,
     cellRole: "full-name",
     sortable: true
   },
   {
     key: "summary",
     label: "委托事由",
-    defaultWidth: 204,
-    minWidth: 164,
+    defaultWidth: 140,
+    minWidth: 120,
     cellRole: "summary"
   },
   {
-    key: "fromUserName",
-    label: "委托人",
+    key: "parties",
+    label: "委托双方",
     required: true,
-    defaultWidth: 96,
-    minWidth: 84,
-    cellRole: "short",
-    sortable: true
-  },
-  {
-    key: "toUserName",
-    label: "受托人",
-    required: true,
-    defaultWidth: 96,
-    minWidth: 84,
-    cellRole: "short",
+    defaultWidth: 148,
+    minWidth: 132,
+    cellRole: "full-name",
     sortable: true
   },
   {
     key: "scopeLabel",
     label: "委托范围",
     defaultVisible: true,
-    defaultWidth: 184,
-    minWidth: 148,
-    cellRole: "full-name"
+    defaultWidth: 116,
+    minWidth: 100,
+    cellRole: "short"
   },
   {
     key: "actingLabel",
     label: "处理标识",
     defaultVisible: false,
-    defaultWidth: 140,
-    minWidth: 120,
+    defaultWidth: 132,
+    minWidth: 112,
     cellRole: "short"
   },
   {
     key: "startsAt",
     label: "生效时间",
     defaultVisible: true,
-    defaultWidth: 152,
-    minWidth: 140,
+    defaultWidth: 142,
+    minWidth: 136,
     cellRole: "time",
     sortable: true
   },
@@ -115,8 +106,8 @@ export const DELEGATION_LEDGER_COLUMN_DEFINITIONS: readonly JgLedgerColumnDefini
     key: "endsAt",
     label: "失效时间",
     defaultVisible: true,
-    defaultWidth: 152,
-    minWidth: 140,
+    defaultWidth: 142,
+    minWidth: 136,
     cellRole: "time",
     sortable: true
   },
@@ -124,23 +115,24 @@ export const DELEGATION_LEDGER_COLUMN_DEFINITIONS: readonly JgLedgerColumnDefini
     key: "createdAt",
     label: "创建时间",
     defaultVisible: false,
-    defaultWidth: 152,
-    minWidth: 140,
+    defaultWidth: 142,
+    minWidth: 136,
     cellRole: "time",
     sortable: true
   },
   {
     key: "deadlineLabel",
     label: "到期提醒",
-    defaultWidth: 120,
-    minWidth: 100,
+    defaultVisible: false,
+    defaultWidth: 108,
+    minWidth: 96,
     cellRole: "short"
   },
   {
     key: "enabled",
     label: "状态",
-    defaultWidth: 88,
-    minWidth: 80,
+    defaultWidth: 84,
+    minWidth: 76,
     cellRole: "short"
   },
   {
@@ -148,8 +140,8 @@ export const DELEGATION_LEDGER_COLUMN_DEFINITIONS: readonly JgLedgerColumnDefini
     label: "操作",
     required: true,
     fixed: "right",
-    defaultWidth: 164,
-    minWidth: 144,
+    defaultWidth: 116,
+    minWidth: 108,
     cellRole: "actions",
     resizable: false
   }
@@ -352,6 +344,9 @@ function parseTimestampMs(value: string | null | undefined): number | null {
 function readDelegationSortText(row: DelegationLedgerRow, key: string): string {
   if (key === "businessCode") return row.businessCode ?? "";
   if (key === "projectName") return row.projectName ?? "";
+  if (key === "parties") {
+    return `${formatDelegationUserName(row.fromUserName)} ${formatDelegationUserName(row.toUserName)}`;
+  }
   if (key === "fromUserName") return formatDelegationUserName(row.fromUserName);
   if (key === "toUserName") return formatDelegationUserName(row.toUserName);
   return "";

@@ -47,7 +47,10 @@
           <span class="subtotal-card__meta">
             {{ card.amountPrefix }} {{ card.amountText }}
           </span>
-          <span class="subtotal-card__note">
+          <span
+            class="subtotal-card__note"
+            :class="{ 'subtotal-card__note--unknown': card.unknownCount > 0 }"
+          >
             {{ card.unknownCount > 0 ? `另含 ${card.unknownCount} 份无固定总价（不计作 ¥0.00）` : card.boundaryNote }}
           </span>
         </span>
@@ -1017,10 +1020,21 @@ onMounted(() => {
     padding: var(--jg-space-sm) var(--jg-space-sm-plus);
   }
 
-  .subtotal-card__scope,
-  .subtotal-card__note,
+  .subtotal-card__scope {
+    display: block;
+    font-size: var(--jg-font-size-mini);
+    color: var(--jg-color-text-tertiary);
+    white-space: normal;
+  }
+
+  .subtotal-card__note:not(.subtotal-card__note--unknown),
   .subtotal-card__tag {
     display: none;
+  }
+
+  .subtotal-card__note--unknown {
+    display: block;
+    color: var(--jg-color-warning);
   }
 
   .subtotal-card__value {

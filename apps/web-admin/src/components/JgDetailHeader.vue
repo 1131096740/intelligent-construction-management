@@ -94,30 +94,43 @@ function parseDisplayYuanAmount(raw?: string): string | null {
   return cleaned.startsWith("+") ? cleaned.slice(1) : cleaned;
 }
 
+function normalizeHeaderText(value: unknown): string {
+  return String(value ?? "").trim();
+}
+
 const visibleEyebrowItems = computed(() =>
-  props.eyebrowItems
-    .map((item) => item.trim())
+  (props.eyebrowItems ?? [])
+    .map((item) => normalizeHeaderText(item))
     .filter((item, index, list) => item && item !== "-" && list.indexOf(item) === index)
 );
 
-const normalizedSubtitle = computed(() => props.subtitle.trim());
+const normalizedSubtitle = computed(() => normalizeHeaderText(props.subtitle));
 
 const visiblePartyFacts = computed(() =>
-  props.partyFacts.filter((item) => item.label.trim() && item.value.trim() && item.value.trim() !== "-")
+  (props.partyFacts ?? [])
+    .map((item) => ({
+      label: normalizeHeaderText(item?.label),
+      value: normalizeHeaderText(item?.value)
+    }))
+    .filter((item) => item.label && item.value && item.value !== "-")
 );
 
 const visibleKpiItems = computed(() =>
-  props.kpiItems
+  (props.kpiItems ?? [])
     .filter((item) => {
-      const hasCents = isValidExplicitCents(item.cents);
-      const hasValue = Boolean(item.value && item.value.trim() && item.value.trim() !== "-");
-      return Boolean(item.label.trim() && (hasCents || hasValue));
+      const hasCents = isValidExplicitCents(item?.cents);
+      const valueText = normalizeHeaderText(item?.value);
+      const hasValue = Boolean(valueText && valueText !== "-");
+      return Boolean(normalizeHeaderText(item?.label) && (hasCents || hasValue));
     })
     .map((item) => {
       const hasCents = isValidExplicitCents(item.cents);
-      const parsedYuan = hasCents ? null : parseDisplayYuanAmount(item.value);
+      const parsedYuan = hasCents ? null : parseDisplayYuanAmount(normalizeHeaderText(item.value));
       return {
         ...item,
+        label: normalizeHeaderText(item.label),
+        value: item.value !== undefined ? normalizeHeaderText(item.value) : undefined,
+        subtitle: item.subtitle !== undefined ? normalizeHeaderText(item.subtitle) : undefined,
         hasCents,
         parsedYuan
       };
@@ -128,7 +141,7 @@ const visibleFacts = computed(() =>
   [
     { label: props.amountLabel, value: props.requestedAmount, isAmount: true },
     { label: "责任人/部门", value: props.owner, isAmount: false },
-    { label: "当前节点", value: props.currentNode, isAmount: false },
+    { label: "当前待办", value: props.currentNode, isAmount: false },
     { label: "下一步", value: props.nextStep, isAmount: false }
   ].filter(
     (item, index, facts) =>
@@ -466,7 +479,7 @@ onBeforeUnmount(teardownCollapseObserver);
   min-width: 0;
   padding: 0;
   background: var(--jg-color-bg-surface);
-  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border: var(--jg-border-width-base) solid var(--jg-color-border-surface);
   border-radius: var(--jg-radius-panel);
   box-shadow: var(--jg-shadow-card);
   overflow: hidden;
@@ -717,7 +730,7 @@ onBeforeUnmount(teardownCollapseObserver);
   min-height: 48px;
   padding: var(--jg-space-sm) var(--jg-space-lg);
   background: var(--jg-color-bg-surface);
-  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border: var(--jg-border-width-base) solid var(--jg-color-border-surface);
   border-radius: var(--jg-radius-panel);
   box-shadow: var(--jg-shadow-sticky);
 }

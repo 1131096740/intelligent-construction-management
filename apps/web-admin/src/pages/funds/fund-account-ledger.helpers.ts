@@ -14,6 +14,7 @@ export interface FundAccountsPoolSummary {
   activeAccountCount: number;
   verifiedAccountCount: number;
   unverifiedAccountCount: number;
+  inactiveWithBalanceCount: number;
   publicCashCount: number;
   publicCashVerifiedCount: number;
   companyCount: number;
@@ -37,19 +38,31 @@ export function summarizeFundAccountsPool(
   let companyUnits = 0n;
   let heldTransferUnits = 0n;
   let unallocatedPaymentUnits = 0n;
+  let totalAccountCount = 0;
   let activeAccountCount = 0;
   let verifiedAccountCount = 0;
+  let inactiveWithBalanceCount = 0;
   let publicCashCount = 0;
   let publicCashVerifiedCount = 0;
   let companyCount = 0;
   let companyVerifiedCount = 0;
 
   for (const account of accounts) {
-    if (account.active) activeAccountCount += 1;
+    const balanceUnits = parseYuanToTenThousandths(account.balanceYuan);
+    if (account.active === false && balanceUnits === null) {
+      continue;
+    }
+
+    totalAccountCount += 1;
+    if (account.active) {
+      activeAccountCount += 1;
+    } else if (balanceUnits !== null && balanceUnits !== 0n) {
+      inactiveWithBalanceCount += 1;
+    }
+
     if (account.kind === "public_cash") publicCashCount += 1;
     else companyCount += 1;
 
-    const balanceUnits = parseYuanToTenThousandths(account.balanceYuan);
     if (balanceUnits !== null) {
       verifiedAccountCount += 1;
       confirmedTotalUnits += balanceUnits;
@@ -73,7 +86,6 @@ export function summarizeFundAccountsPool(
     }
   }
 
-  const totalAccountCount = accounts.length;
   const unverifiedAccountCount = totalAccountCount - verifiedAccountCount;
   const pendingCount = Math.max(0, Math.floor(counts.pending ?? 0));
   const returnedCount = Math.max(0, Math.floor(counts.returned ?? 0));
@@ -83,6 +95,7 @@ export function summarizeFundAccountsPool(
     activeAccountCount,
     verifiedAccountCount,
     unverifiedAccountCount,
+    inactiveWithBalanceCount,
     publicCashCount,
     publicCashVerifiedCount,
     companyCount,
@@ -121,6 +134,8 @@ export function buildFundAccountsPoolMetricItems(
 
   const hasHeld = (parseYuanToTenThousandths(s.heldTransferTotalYuan) ?? 0n) > 0n;
   const hasUnallocated = (parseYuanToTenThousandths(s.unallocatedPaymentTotalYuan) ?? 0n) > 0n;
+  const inactiveResidualHint =
+    s.inactiveWithBalanceCount > 0 ? `含 ${s.inactiveWithBalanceCount} 个已停用账户残留余额` : "";
 
   return [
     {
@@ -135,8 +150,14 @@ export function buildFundAccountsPoolMetricItems(
       tone: s.confirmedTotalYuan === null && s.totalAccountCount > 0 ? "muted" : "",
       meta: `公司账户 ${companyDisplay} · 公共现金 ${cashDisplay}`,
       ...(s.unverifiedAccountCount > 0
-        ? { warningHint: `另有 ${s.unverifiedAccountCount} 个账户余额待核对（未计入总池）` }
-        : { hint: "按当前已核对资金账户实盘余额汇总" })
+        ? {
+            warningHint: `另有 ${s.unverifiedAccountCount} 个账户余额待核对（未计入总池）${inactiveResidualHint ? `；${inactiveResidualHint}` : ""}`
+          }
+        : {
+            hint: inactiveResidualHint
+              ? `按当前已核对资金账户实盘余额汇总（${inactiveResidualHint}）`
+              : "按当前已核对资金账户实盘余额汇总"
+          })
     },
     {
       label: "活跃资金账户",

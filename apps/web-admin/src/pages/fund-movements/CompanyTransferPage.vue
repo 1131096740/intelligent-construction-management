@@ -188,8 +188,26 @@ function mobileTransferSecondaryAmounts(row: TransferRow): JgMobileRecordSeconda
     { label: "在途", value: formatCentsDisplay(row.inTransitCents) }
   ];
 }
+function formatOnBehalfRepaymentText(
+  row: Pick<TransferRow, "sourceCompany" | "repaymentDebtorCompany" | "destinationCompany">
+): string {
+  const debtor = row.repaymentDebtorCompany?.trim() || "原债务公司（待核对）";
+  return `${row.sourceCompany} 代 ${debtor} 归还 ${row.destinationCompany}`;
+}
+function transferEventKindLabel(kind: string): string {
+  if (kind === "outgoing") return "出款";
+  if (kind === "incoming") return "到账";
+  if (kind === "settled_return") return "到账后退回";
+  return "未到账退回";
+}
 function mobileTransferFacts(row: TransferRow): JgMobileRecordFact[] {
   const facts: JgMobileRecordFact[] = [];
+  if (!isV2Transfer(row)) {
+    facts.push(
+      { key: "received", label: "已到账", value: formatCentsDisplay(row.receivedCents) },
+      { key: "returned", label: "已退回", value: formatCentsDisplay(row.returnedCents) }
+    );
+  }
   if (row.currentHandlerNames?.length) {
     facts.push({
       key: "handlers",
@@ -202,7 +220,7 @@ function mobileTransferFacts(row: TransferRow): JgMobileRecordFact[] {
     facts.push({
       key: "onBehalf",
       label: "第三家代还",
-      value: `${row.sourceCompany} 代 ${row.repaymentDebtorCompany} 归还 ${row.destinationCompany}`,
+      value: formatOnBehalfRepaymentText(row),
       fullWidth: true
     });
   }
@@ -350,8 +368,12 @@ function buildTransferFileGalleryItems(
   ];
 }
 const autoShowApprovalProgress = computed(() => isTransferDetail.value || visibleRows.value.length <= 5);
+const autoShowMobileApprovalProgress = computed(() => isTransferDetail.value);
 function isApprovalProgressVisible(rowId: string) {
   return autoShowApprovalProgress.value || Boolean(expandedApprovalIds.value[rowId]);
+}
+function isMobileApprovalProgressVisible(rowId: string) {
+  return autoShowMobileApprovalProgress.value || Boolean(expandedApprovalIds.value[rowId]);
 }
 function toggleApprovalProgress(rowId: string) {
   expandedApprovalIds.value = {
@@ -1516,9 +1538,9 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
       </div>
       <JgFilterBar
         v-model:keyword="searchKeyword"
-        filter-mode="client-all"
+        filter-mode="server"
         embedded
-        keyword-placeholder="搜单号、转出/转入公司、项目、事由或经办人"
+        keyword-placeholder="搜当前页单号、转出/转入公司、项目、事由或经办人"
         keyword-aria-label="搜索公司互转台账"
         :active-chips="transferFilterChips"
         :has-active-filters="hasTransferFilters"
@@ -1529,32 +1551,48 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
         @remove-chip="removeTransferFilterChip"
       >
         <template #primary>
-          <t-select
-            v-model="statusFilter"
-            :options="COMPANY_TRANSFER_STATUS_OPTIONS"
-            placeholder="全部状态"
-            aria-label="筛选互转状态"
-          />
-          <t-select
-            v-model="project"
-            :options="[{ value: '', label: '全部授权项目及资金' }, ...(data?.projects ?? []).map(p => ({ value: p.id, label: p.name }))]"
-            placeholder="全部项目"
-            aria-label="筛选互转项目"
-          />
-          <t-select
-            v-model="company"
-            :options="[{ value: '', label: '全部公司' }, ...companyOptions]"
-            placeholder="全部公司"
-            aria-label="筛选互转公司"
-          />
-          <t-date-picker
-            v-model="asOf"
-            placeholder="选择台账基准日"
-            aria-label="筛选台账基准日"
-          />
+          <div class="transfer-filter-select">
+            <t-select
+              v-model="statusFilter"
+              :options="COMPANY_TRANSFER_STATUS_OPTIONS"
+              placeholder="全部状态"
+              aria-label="筛选互转状态"
+            />
+          </div>
+          <div class="transfer-filter-select">
+            <t-select
+              v-model="project"
+              :options="[{ value: '', label: '全部授权项目及资金' }, ...(data?.projects ?? []).map(p => ({ value: p.id, label: p.name }))]"
+              placeholder="全部项目"
+              aria-label="筛选互转项目"
+            />
+          </div>
+          <div class="transfer-filter-select">
+            <t-select
+              v-model="company"
+              :options="[{ value: '', label: '全部公司' }, ...companyOptions]"
+              placeholder="全部公司"
+              aria-label="筛选互转公司"
+            />
+          </div>
+          <div class="transfer-filter-date">
+            <t-date-picker
+              v-model="asOf"
+              placeholder="选择台账基准日"
+              aria-label="筛选台账基准日"
+            />
+          </div>
         </template>
       </JgFilterBar>
       <div class="transfer-ledger__body">
+        <p
+          v-if="data && (searchKeyword.trim() || statusFilter)"
+          class="transfer-filter-scope-hint"
+          role="status"
+          data-testid="transfer-page-filter-hint"
+        >
+          当前页匹配 {{ filteredVisibleRows.length }} / {{ visibleRows.length }} 条{{ data.total > visibleRows.length ? `（关键词与状态仅筛选本页，全部共 ${data.total} 条，请结合上方项目/公司/基准日筛选或翻页查看）` : "" }}
+        </p>
         <p
           v-if="data?.notice"
           class="transfer-notice"
@@ -1673,7 +1711,7 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
             :business-id="r.id"
           />
           <div
-            v-if="isApprovalProgressVisible(r.id)"
+            v-if="isMobileApprovalProgressVisible(r.id)"
             class="transfer-row-progress"
           >
             <ApprovalProgressPanel
@@ -1683,6 +1721,36 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
               @loaded="onApprovalProgressLoaded(r.id, $event)"
             />
           </div>
+          <section
+            v-if="!isV2Transfer(r) && (r.events?.length ?? 0) > 0"
+            class="transfer-executions"
+            aria-label="历史出款与到账明细"
+          >
+            <h5>出款与到账事件（{{ r.events.length }} 笔）</h5>
+            <div
+              v-for="event in r.events"
+              :key="event.id"
+              class="transfer-execution-item"
+            >
+              <div class="transfer-execution-item__main">
+                <span>{{ transferEventKindLabel(event.kind) }}</span>
+                <JgAmount :cents="event.amountCents" />
+                <span class="jg-mono-code transfer-hint">{{ formatBeijingDate(event.occurredAt) }}</span>
+              </div>
+              <div
+                v-if="r.canReadOriginalDebtCorrections && r.approvalFlow === 'proxy_repayment_parallel' && event.kind === 'outgoing'"
+                class="transfer-execution-item__actions"
+              >
+                <t-button
+                  variant="text"
+                  size="small"
+                  @click="correctionSelection = { row: r, event }"
+                >
+                  查看归还原债与更正
+                </t-button>
+              </div>
+            </div>
+          </section>
           <section
             v-if="isV2Transfer(r) && (r.registeredExecutions?.length ?? 0) > 0"
             class="transfer-executions"
@@ -1752,7 +1820,7 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
           />
           <ApprovalDocumentDownload business-type="company_transfer" :business-id="r.id" :refresh-key="r.status" />
           <t-button
-            v-if="!autoShowApprovalProgress"
+            v-if="!autoShowMobileApprovalProgress"
             variant="text"
             size="small"
             @click="toggleApprovalProgress(r.id)"
@@ -1770,13 +1838,13 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
           <template v-if="isParallelApprovalRow(r) && (r.approvalDuties?.length ?? 0) > 0">
             <template v-for="duty in r.approvalDuties" :key="duty.nodeIndex">
               <t-button theme="primary" size="small" @click="startDuty('approve', r, duty)">同意（{{ dutyName(duty) }}）</t-button>
-              <t-button v-if="canReturnToPreviousById[r.id]" variant="outline" size="small" @click="startDuty('return_to_previous', r, duty)">退回上一节点</t-button>
+              <t-button v-if="canReturnToPreviousById[r.id]" variant="outline" size="small" @click="startDuty('return_to_previous', r, duty)">退回上一位审批人</t-button>
               <t-button variant="outline" size="small" @click="startDuty('reject', r, duty)">驳回（{{ dutyName(duty) }}）</t-button>
             </template>
           </template>
           <template v-else>
             <t-button v-if="r.canApprove" size="small" @click="start('approve', r)">终审通过</t-button>
-            <t-button v-if="r.canApprove && canReturnToPreviousById[r.id]" variant="outline" size="small" @click="start('return_to_previous', r)">退回上一节点</t-button>
+            <t-button v-if="r.canApprove && canReturnToPreviousById[r.id]" variant="outline" size="small" @click="start('return_to_previous', r)">退回上一位审批人</t-button>
             <t-button v-if="r.canApprove" variant="outline" size="small" @click="start('reject', r)">退回申请</t-button>
           </template>
           <t-button v-if="r.canWithdraw" variant="outline" size="small" @click="openWithdrawDialog(r)">撤回申请</t-button>
@@ -1847,7 +1915,7 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
         label="查看记录"
         :new-tab="true"
       />
-      <p v-if="r.onBehalfRepayment">第三家公司代还：{{ r.sourceCompany }} 代 {{ r.repaymentDebtorCompany }} 归还 {{ r.destinationCompany }}</p>
+      <p v-if="r.onBehalfRepayment">第三家公司代还：{{ formatOnBehalfRepaymentText(r) }}</p>
       <p v-if="isV2Transfer(r)">
         申请 {{ formatCentsDisplay(r.amountCents) }} · 已实付 {{ formatCentsDisplay(r.sentCents) }} · 剩余待转 {{ formatCentsDisplay(remainingTransferCents(r).toString()) }}
       </p>
@@ -1884,13 +1952,13 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
         <template v-if="isParallelApprovalRow(r) && (r.approvalDuties?.length ?? 0) > 0">
           <template v-for="duty in r.approvalDuties" :key="duty.nodeIndex">
             <t-button theme="primary" @click="startDuty('approve', r, duty)">同意（{{ dutyName(duty) }}）</t-button>
-            <t-button v-if="canReturnToPreviousById[r.id]" variant="outline" @click="startDuty('return_to_previous', r, duty)">退回上一节点</t-button>
+            <t-button v-if="canReturnToPreviousById[r.id]" variant="outline" @click="startDuty('return_to_previous', r, duty)">退回上一位审批人</t-button>
             <t-button variant="outline" @click="startDuty('reject', r, duty)">驳回（{{ dutyName(duty) }}）</t-button>
           </template>
         </template>
         <template v-else>
           <t-button v-if="r.canApprove" @click="start('approve', r)">终审通过</t-button>
-          <t-button v-if="r.canApprove && canReturnToPreviousById[r.id]" variant="outline" @click="start('return_to_previous', r)">退回上一节点</t-button>
+          <t-button v-if="r.canApprove && canReturnToPreviousById[r.id]" variant="outline" @click="start('return_to_previous', r)">退回上一位审批人</t-button>
           <t-button v-if="r.canApprove" variant="outline" @click="start('reject', r)">退回申请</t-button>
         </template>
         <t-button v-if="r.canWithdraw" variant="outline" @click="openWithdrawDialog(r)">撤回申请</t-button>
@@ -2219,7 +2287,7 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
             <t-form-item :label="mode === 'return_to_previous' ? '退回上一节点原因（必填）' : approvalDuty?.requiresSelfPassword ? '本人审批原因（必填）' : '审批意见或退回、撤回原因'">
               <t-textarea v-model="comment" />
             </t-form-item>
-            <p v-if="selected?.onBehalfRepayment">第三家公司代还：{{ selected?.sourceCompany }} 代 {{ selected?.repaymentDebtorCompany }} 归还 {{ selected?.destinationCompany }}</p>
+            <p v-if="selected?.onBehalfRepayment">第三家公司代还：{{ formatOnBehalfRepaymentText(selected) }}</p>
             <p>
               {{ selected?.sourceScope }}<template v-if="selected?.sourceAccountLast4">（尾号 {{ selected.sourceAccountLast4 }}）</template>
               →
@@ -2481,42 +2549,41 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
   </section>
 </template>
 <style scoped>
-.company-transfer-page { display: grid; gap: var(--jg-space-md); min-width: 0; }
-.transfer-ledger { display: grid; min-width: 0; }
+.company-transfer-page, .transfer-mobile-list, .transfer-dialog-body { display: grid; gap: var(--jg-space-md); min-width: 0; }
+.transfer-mobile-list { gap: var(--jg-space-sm); }
+.transfer-ledger, .transfer-bank-card { display: grid; min-width: 0; }
 .transfer-ledger__head { justify-content: space-between; min-height: 44px; }
-.transfer-ledger__head h2 { margin: 0; font-size: var(--jg-font-size-section-title); font-weight: var(--jg-font-weight-semibold); color: var(--jg-color-text-primary); }
-.transfer-ledger__body { padding: var(--jg-space-md); display: grid; gap: var(--jg-space-md); min-width: 0; }
+.transfer-ledger__head h2, .transfer-bank-card h3 { margin: 0; font-size: var(--jg-font-size-section-title); font-weight: var(--jg-font-weight-semibold); color: var(--jg-color-text-primary); }
+.transfer-ledger__body, .transfer-bank-card__body { padding: var(--jg-space-md); display: grid; gap: var(--jg-space-md); min-width: 0; }
+.transfer-filter-select {
+  flex: 0 1 168px; width: 168px;
+  min-width: 136px; max-width: 100%;
+}
+.transfer-filter-date { flex: 0 1 168px; width: 168px; min-width: 144px; max-width: 100%; }
+.transfer-filter-select :deep(.t-select__wrap), .transfer-filter-date :deep(.t-date-picker) { width: 100%; }
+.transfer-filter-scope-hint, .transfer-hint { color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); margin: 0; }
 .transfer-notice { color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); }
 .transfer-table-wrap { border: var(--jg-border-width-base) solid var(--jg-color-border); border-radius: var(--jg-radius-control); }
 .transfer-ledger :deep(.t-table th) { background: var(--jg-color-bg-muted); color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); font-weight: var(--jg-font-weight-semibold); }
 .transfer-ledger :deep(.t-table td) { font-size: var(--jg-font-size-body); }
 .transfer-balances { display: grid; gap: var(--jg-space-md); min-width: 0; }
 .transfer-ledger :is(h3, h4, p) { margin: 0; }
-.transfer-ledger h3 { font-size: var(--jg-font-size-body); font-weight: var(--jg-font-weight-semibold); color: var(--jg-color-text-primary); }
+.transfer-ledger h3, .transfer-executions h5, .transfer-allocations h4 { margin: 0; font-size: var(--jg-font-size-body); font-weight: var(--jg-font-weight-semibold); color: var(--jg-color-text-primary); }
 .transfer-balances + .transfer-balances { margin-top: var(--jg-space-md); }
-.transfer-mobile-list { display: grid; gap: var(--jg-space-sm); }
-.transfer-bank-card { display: grid; min-width: 0; }
-.transfer-bank-card h3 { margin: 0; font-size: var(--jg-font-size-section-title); font-weight: var(--jg-font-weight-semibold); color: var(--jg-color-text-primary); }
-.transfer-bank-card__body { padding: var(--jg-space-md); display: grid; gap: var(--jg-space-md); }
 .transfer-bank-card__select { width: 320px; max-width: 100%; }
 .transfer-row-heading, .transfer-row-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--jg-space-sm); }
 .transfer-row-heading h4 { flex: 1 1 auto; margin: 0; font-size: var(--jg-font-size-section-title); }
-.transfer-row-actions { margin-top: var(--jg-space-md); }
+.transfer-row-actions, .transfer-row-progress { margin-top: var(--jg-space-md); }
 .company-transfer-action-panel { padding: var(--jg-space-xl); display: grid; gap: var(--jg-space-md); }
 .transfer-executions { display: grid; gap: var(--jg-space-sm); margin-top: var(--jg-space-md); padding-top: var(--jg-space-md); border-top: var(--jg-border-width-base) solid var(--jg-color-border-subtle); }
-.transfer-executions h5 { margin: 0; font-size: var(--jg-font-size-body); font-weight: var(--jg-font-weight-semibold); color: var(--jg-color-text-primary); }
 .transfer-execution-item { display: grid; gap: var(--jg-space-xs); padding: var(--jg-space-sm) var(--jg-space-md); border: var(--jg-border-width-base) solid var(--jg-color-border); border-radius: var(--jg-radius-control); background: var(--jg-color-bg-muted); }
 .transfer-execution-item__main, .transfer-execution-item__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-sm); }
 .transfer-exec-summary { margin: 0; font-weight: var(--jg-font-weight-medium); color: var(--jg-color-text-primary); }
 .transfer-account-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: var(--jg-space-md); }
-.transfer-account-card { display: grid; gap: var(--jg-space-xs); padding: var(--jg-space-md); border: var(--jg-border-width-base) solid var(--jg-color-border); border-radius: var(--jg-radius-control); background: var(--jg-color-bg-muted); }
-.transfer-account-card p { margin: 0; font-size: var(--jg-font-size-meta); color: var(--jg-color-text-secondary); }
-.transfer-allocations { display: grid; gap: var(--jg-space-sm); padding: var(--jg-space-md); border: var(--jg-border-width-base) solid var(--jg-color-border); border-radius: var(--jg-radius-control); background: var(--jg-color-bg-muted); }
-.transfer-allocations h4 { margin: 0; font-size: var(--jg-font-size-body); font-weight: var(--jg-font-weight-semibold); color: var(--jg-color-text-primary); }
-@media (max-width: 767px) {
-  .transfer-bank-card__select { width: 100%; }
-}
-.transfer-hint { color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); margin: 0; }
+.transfer-account-card, .transfer-allocations { display: grid; gap: var(--jg-space-xs); padding: var(--jg-space-md); border: var(--jg-border-width-base) solid var(--jg-color-border); border-radius: var(--jg-radius-control); background: var(--jg-color-bg-muted); }
+.transfer-allocations { gap: var(--jg-space-sm); }
+.transfer-account-card p, .transfer-dialog-body p { margin: 0; font-size: var(--jg-font-size-meta); color: var(--jg-color-text-secondary); }
+.transfer-dialog-body p { font-size: inherit; }
 .transfer-row {
   padding: var(--jg-space-lg);
   border: var(--jg-border-width-base) solid var(--jg-color-border);
@@ -2526,10 +2593,11 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
 }
 .transfer-row__link { color: var(--jg-color-brand); }
 .transfer-row__pending-handler { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--jg-space-xs); margin-top: var(--jg-space-xs); }
-.transfer-row-progress { margin-top: var(--jg-space-md); }
 .transfer-file-gallery { display: grid; gap: var(--jg-space-sm); margin-top: var(--jg-space-sm); min-width: 0; }
 .transfer-file-gallery__loading { display: flex; align-items: center; padding: var(--jg-space-sm) 0; }
 .transfer-file-gallery__notice { display: grid; gap: var(--jg-space-xs); justify-items: start; }
-.transfer-dialog-body { display: grid; gap: var(--jg-space-md); }
-.transfer-dialog-body p { margin: 0; color: var(--jg-color-text-secondary); }
+@media (max-width: 767px) {
+  .transfer-filter-select, .transfer-filter-date { flex: 1 1 100%; width: 100%; min-width: 0; }
+  .transfer-bank-card__select { width: 100%; }
+}
 </style>

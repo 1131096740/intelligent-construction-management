@@ -17,13 +17,12 @@ import {
 } from "./delegation-list.config";
 
 describe("delegation ledger page configuration", () => {
-  it("shows business code, project, summary, scope, acting marker, createdAt, and deadline reminder columns without ellipsis", () => {
+  it("shows merged 委托双方 column without duplicate 委托人/受托人 columns and fits 1440px viewport without ellipsis", () => {
     expect(delegationLedgerColumns.map((column) => column.title)).toEqual([
       "委托单号",
       "项目名称",
       "委托事由",
-      "委托人",
-      "受托人",
+      "委托双方",
       "委托范围",
       "处理标识",
       "生效时间",
@@ -37,11 +36,18 @@ describe("delegation ledger page configuration", () => {
       expect(column.ellipsis).not.toBe(true);
     }
     const byKey = new Map(DELEGATION_LEDGER_COLUMN_DEFINITIONS.map((col) => [col.key, col]));
+    expect(byKey.get("parties")?.required).toBe(true);
     expect(byKey.get("scopeLabel")?.defaultVisible).toBe(true);
     expect(byKey.get("startsAt")?.defaultVisible).toBe(true);
     expect(byKey.get("endsAt")?.defaultVisible).toBe(true);
     expect(byKey.get("actingLabel")?.defaultVisible).toBe(false);
     expect(byKey.get("createdAt")?.defaultVisible).toBe(false);
+    expect(byKey.get("deadlineLabel")?.defaultVisible).toBe(false);
+
+    const defaultWidthSum = DELEGATION_LEDGER_COLUMN_DEFINITIONS
+      .filter((col) => col.required || col.defaultVisible !== false)
+      .reduce((sum, col) => sum + Number(col.defaultWidth ?? 0), 0);
+    expect(defaultWidthSum).toBeLessThanOrEqual(1172);
   });
 
   it("allows safe internal paths including principal return and other business records while blocking unsafe external URLs", () => {

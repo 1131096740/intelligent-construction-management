@@ -424,6 +424,55 @@ describe("continuous approval queue helpers, bridge & JgGlobalContinuousApproval
     const layoutSource = readFileSync(new URL("../app/AdminLayout.vue", import.meta.url), "utf8");
     expect(layoutSource).toContain("entry.projectName");
     expect(layoutSource).toContain("[entry.payerName, entry.payeeName]");
+    expect(layoutSource).toContain(
+      ".admin-shell--mobile-focus-subpage .content :deep(.jg-responsive-detail:not(:has(.jg-mobile-sticky-bar)))"
+    );
+    expect(layoutSource).toContain("padding-bottom: max(var(--jg-space-xl), env(safe-area-inset-bottom));");
+
+    store.resetSession({ clearStorage: true });
+  });
+
+  it("uses business-type-aware party labels, adds jg-no-print, and dynamically syncs --jg-layout-continuous-bar-offset via ResizeObserver", async () => {
+    const registry = createStoreRegistry();
+    setActiveStoreRegistry(registry);
+    const store = useContinuousApprovalStore();
+    await store.startBatch({
+      items: [
+        makeWorkItem({
+          id: "wi-contract-bar-1",
+          businessType: "contract",
+          title: "主体钢结构采购合同",
+          projectName: "贵阳示范项目",
+          payerName: "贵州建工总公司",
+          payeeName: "宏达钢构有限公司",
+          businessCode: "HT-20261221-002",
+          amountText: "¥320,000.00",
+          currentNode: "董事长/总经理审批",
+          targetPath: "/合同管理/c-bar-1"
+        })
+      ],
+      userId: "user-a",
+      router: { push: mockPush, replace: mockReplace }
+    });
+
+    const app = createSSRApp(JgGlobalContinuousApprovalBar);
+    app.use(registry);
+    app.component("TTag", defineComponent({ setup(_, { slots }) { return () => h("span", slots.default?.()); } }));
+    app.component("TButton", defineComponent({ setup(_, { slots }) { return () => h("span", slots.default?.()); } }));
+
+    const html = await renderToString(app);
+    expect(html).toContain("jg-global-continuous-bar jg-no-print");
+    expect(html).toContain("甲方");
+    expect(html).toContain("乙方");
+
+    const barSource = readFileSync(
+      new URL("./JgGlobalContinuousApprovalBar.vue", import.meta.url),
+      "utf8"
+    );
+    expect(barSource).toContain("resolveApprovalPartyLabels");
+    expect(barSource).toContain("ResizeObserver");
+    expect(barSource).toContain('"--jg-layout-continuous-bar-offset"');
+    expect(barSource).toContain("onBeforeUnmount");
 
     store.resetSession({ clearStorage: true });
   });

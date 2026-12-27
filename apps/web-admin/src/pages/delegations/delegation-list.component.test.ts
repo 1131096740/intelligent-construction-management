@@ -387,6 +387,9 @@ it("桌面端渲染 JgLedgerTable 并放行本金归还与各类站内原单链�
   expect(text(root)).toContain("锦绣花园项目");
   expect(text(root)).toContain("本金归还审批委托");
   expect(text(root)).toContain("查看本金归还");
+  // 每条记录仅在合并的「委托双方」列渲染 1 次 JgPartyPair，不在「委托范围」列重复渲染
+  expect(all(root).filter((n) => n.tag === "party-pair")).toHaveLength(3);
+  expect(text(root)).toContain("委托人：项目经理 → 受托人：李经理");
 });
 
 it("委托台账读取失败时不显示底层异常", async () => {

@@ -169,7 +169,7 @@ onBeforeUnmount(() => {
 <template>
   <JgWorkbenchShell
     title="垫资本金归还"
-    back-to="/资金账户"
+    back-to="/资金账户?tab=principal-returns"
     back-label="← 返回资金账户"
     skeleton="detail"
   >
@@ -187,7 +187,7 @@ onBeforeUnmount(() => {
         :owner="matchedEntry?.source.contributorName || '财务经办'"
         :current-node="headerCurrentNode"
         :next-step="headerNextStep"
-        back-to="/资金账户"
+        back-to="/资金账户?tab=principal-returns"
         back-label="返回资金账户"
       >
         <template #actions>

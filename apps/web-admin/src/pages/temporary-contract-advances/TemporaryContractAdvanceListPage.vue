@@ -1015,30 +1015,45 @@ onMounted(async () => {
         v-else
         class="jg-mobile-record-list"
       >
-        <JgMobileRecordCard
-          v-for="row in sortedItems"
-          :key="row.id"
-          :title="row.expectedContractSummary || row.payeeNameSnapshot || row.code"
-          :code="row.code"
-          :subtitle="row.projectName || undefined"
-          :status-label="row.isOverdue
-            ? `${sanitizeLedgerDisplayText(row.statusLabel, '—')}（超期 ${row.overdueDays} 天）`
-            : sanitizeLedgerDisplayText(row.statusLabel, '—')"
-          :status-tone="row.isOverdue ? 'danger' : statusTagTheme(row.status)"
-          :risk="row.isOverdue"
-          :amount-cents="row.approvedAmountCents ?? row.requestedAmountCents"
-          amount-label="特批/申请金额"
-          :secondary-amounts="mobileAdvanceSecondaryAmounts(row)"
-          :parties="{
-            payerName: row.payerCompanyNameSnapshot,
-            payeeName: row.payeeNameSnapshot,
-            payerLabel: '付款公司',
-            payeeLabel: '收款方'
-          }"
-          :facts="mobileAdvanceFacts(row)"
-          primary-action-label="办理/查看"
-          :primary-action-to="resolveBusinessRecordRoute('temporary_contract_advance', row.id)"
-        />
+        <t-loading
+          :loading="loading"
+          text="正在读取暂付款记录…"
+        >
+          <div
+            v-if="sortedItems.length"
+            class="temp-advance-mobile-cards"
+          >
+            <JgMobileRecordCard
+              v-for="row in sortedItems"
+              :key="row.id"
+              :title="row.expectedContractSummary || row.payeeNameSnapshot || row.code"
+              :code="row.code"
+              :subtitle="row.projectName || undefined"
+              :status-label="row.isOverdue
+                ? `${sanitizeLedgerDisplayText(row.statusLabel, '—')}（超期 ${row.overdueDays} 天）`
+                : sanitizeLedgerDisplayText(row.statusLabel, '—')"
+              :status-tone="row.isOverdue ? 'danger' : statusTagTheme(row.status)"
+              :risk="row.isOverdue"
+              :amount-cents="row.approvedAmountCents ?? row.requestedAmountCents"
+              amount-label="特批/申请金额"
+              :secondary-amounts="mobileAdvanceSecondaryAmounts(row)"
+              :parties="{
+                payerName: row.payerCompanyNameSnapshot,
+                payeeName: row.payeeNameSnapshot,
+                payerLabel: '付款公司',
+                payeeLabel: '收款方'
+              }"
+              :facts="mobileAdvanceFacts(row)"
+              primary-action-label="办理/查看"
+              :primary-action-to="resolveBusinessRecordRoute('temporary_contract_advance', row.id)"
+            />
+          </div>
+          <t-empty
+            v-else-if="!loading"
+            title="当前条件下暂无暂付款记录"
+            description="可调整上方项目、状态或关键词筛选后重试。"
+          />
+        </t-loading>
       </div>
     </t-card>
 
@@ -1487,9 +1502,10 @@ onMounted(async () => {
 }
 
 .temp-advance-dialog-footer {
-  display: flex;
-  flex-wrap: wrap;
+  display: flex; flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--jg-space-sm);
 }
+
+.temp-advance-mobile-cards { display: grid; gap: var(--jg-space-sm); min-width: 0; }
 </style>

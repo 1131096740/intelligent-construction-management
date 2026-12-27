@@ -482,8 +482,10 @@
                 :status-label="visibleContractColumnKeys.includes('currentNode') ? sanitizeLedgerDisplayText(row.currentNode, '—') : undefined"
                 :status-tone="statusTagTheme(row.nodeTone)"
                 status-variant="dot"
-                :amount="isLedgerView && visibleContractColumnKeys.includes('amount') ? formatContractRowAmount(row.amount) : undefined"
+                :amount="!isLedgerView || visibleContractColumnKeys.includes('amount') ? formatContractRowAmount(row.amount) : undefined"
+                :amount-label="!isLedgerView || visibleContractColumnKeys.includes('amount') ? '合同金额' : undefined"
                 :parties="mobileContractParties(row)"
+                :facts="mobileContractFacts(row)"
                 :footer-meta="mobileContractFooterMeta(row)"
               >
                 <template
@@ -611,7 +613,10 @@ import JgFilterBar, { type JgFilterChip } from "../../components/JgFilterBar.vue
 import JgLedgerCard from "../../components/JgLedgerCard.vue";
 import type { JgLedgerCardTab } from "../../components/jg-ledger-card.config";
 import JgLedgerTable from "../../components/JgLedgerTable.vue";
-import JgMobileRecordCard, { type JgMobileRecordParties } from "../../components/JgMobileRecordCard.vue";
+import JgMobileRecordCard, {
+  type JgMobileRecordFact,
+  type JgMobileRecordParties
+} from "../../components/JgMobileRecordCard.vue";
 import JgPendingHandlerCell from "../../components/JgPendingHandlerCell.vue";
 import { JgLedgerSummaryCell } from "../../components/jg-ledger-table.config";
 import JgResultState from "../../components/JgResultState.vue";
@@ -1131,6 +1136,23 @@ function mobileContractFooterMeta(row: ContractLedgerRow & ContractLifecycleLedg
   ]
     .filter(Boolean)
     .join(" · ");
+}
+
+function mobileContractFacts(row: ContractLedgerRow & ContractLifecycleLedgerRow): JgMobileRecordFact[] {
+  const facts: JgMobileRecordFact[] = [];
+  if (activeTab.value === "returned_for_revision" || activeTab.value === "ended") {
+    const rawReason = row.abandonReason?.trim() || row.returnReason?.trim() || "";
+    const reason = sanitizeLedgerDisplayText(rawReason, "");
+    if (reason && reason !== "—" && reason !== "-") {
+      facts.push({
+        key: "returnReason",
+        label: row.abandonReason?.trim() ? "放弃原因" : "退回原因",
+        value: reason,
+        fullWidth: true
+      });
+    }
+  }
+  return facts;
 }
 
 const activeLifecycleTitle = computed(() => ({

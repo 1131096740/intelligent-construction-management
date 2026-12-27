@@ -1594,6 +1594,24 @@ describe("fund-account-ledger.helpers", () => {
         sources: [],
         projectBalances: [],
         history: []
+      },
+      {
+        scopeKey: "company:co-old-empty",
+        name: "已停用未开户旧公司",
+        kind: "company" as const,
+        companyEntityId: "co-old-empty",
+        active: false,
+        custodianLabel: "出纳",
+        currentRegistrationId: null,
+        balanceYuan: null,
+        asOfDate: null,
+        canRegisterBalance: false,
+        canRegisterOpening: false,
+        canRequestCorrection: false,
+        canReview: false,
+        sources: [],
+        projectBalances: [],
+        history: []
       }
     ];
 
@@ -1603,6 +1621,7 @@ describe("fund-account-ledger.helpers", () => {
       activeAccountCount: 3,
       verifiedAccountCount: 3,
       unverifiedAccountCount: 1,
+      inactiveWithBalanceCount: 1,
       publicCashCount: 1,
       publicCashVerifiedCount: 1,
       companyCount: 3,
@@ -1623,12 +1642,23 @@ describe("fund-account-ledger.helpers", () => {
     expect(metrics[0]?.meta).toContain("公司账户 ¥255,000.3750");
     expect(metrics[0]?.meta).toContain("公共现金 ¥10,000.1250");
     expect(metrics[0]?.warningHint).toContain("1 个账户余额待核对");
+    expect(metrics[0]?.warningHint).toContain("含 1 个已停用账户残留余额");
     expect(metrics[1]).toMatchObject({ label: "活跃资金账户", value: "3 个" });
     expect(metrics[1]?.meta).toContain("共 4 个账户 · 已核对 3 个");
     expect(metrics[2]).toMatchObject({ label: "在途转款占用", value: "¥3,000.00" });
     expect(metrics[2]?.meta).toContain("已扣待分摊 ¥2,500.50");
     expect(metrics[3]).toMatchObject({ label: "待处理 / 未确认项", value: "4 项", tone: "danger" });
     expect(metrics[3]?.meta).toContain("待主管复核 3 · 已退回 1");
+
+    // 全部活跃账户已核对 + 1 个已停用未开户账户 + 1 个已停用残留余额账户：绝不误报待核对，但明确提示停用账户残留余额
+    const allActiveVerified = accounts.filter((item) => item.scopeKey !== "company:co-2");
+    const verifiedSummary = summarizeFundAccountsPool(allActiveVerified, { pending: 0, returned: 0 });
+    expect(verifiedSummary.totalAccountCount).toBe(3);
+    expect(verifiedSummary.unverifiedAccountCount).toBe(0);
+    expect(verifiedSummary.inactiveWithBalanceCount).toBe(1);
+    const verifiedMetrics = buildFundAccountsPoolMetricItems(allActiveVerified, { pending: 0, returned: 0 });
+    expect(verifiedMetrics[0]?.warningHint).toBeUndefined();
+    expect(verifiedMetrics[0]?.hint).toContain("含 1 个已停用账户残留余额");
 
     // 空账户场景不造假数
     const emptyMetrics = buildFundAccountsPoolMetricItems([], { pending: 0, returned: 0 });

@@ -283,11 +283,50 @@ describe("global search configuration", () => {
       project: "项目A",
       payerName: "贵州建工总公司",
       payeeName: "供应商A",
+      payerLabel: "甲方",
+      payeeLabel: "乙方",
       amountValue: "100,000.00",
       status: "已生效",
       statusTone: "success"
     });
     expect(contractItem?.summary).toContain("钢筋采购合同");
+
+    // 资料类不把上传部门误标成交易相对方，而是放入 summary
+    const archiveItem = items.find((item) => item.id === "archive:archive-1");
+    expect(archiveItem?.payerName).toBeUndefined();
+    expect(archiveItem?.payeeName).toBeUndefined();
+    expect(archiveItem?.summary).toContain("上传部门：合同部");
+
+    // 结算与付款映射可用的 signingParty / counterparty 字段
+    const extendedSources: GlobalSearchSources = {
+      ...sources,
+      settlements: [
+        {
+          ...sources.settlements[0]!,
+          counterparty: "钢材供应商乙",
+          ...({ signingParty: "贵州建工一公司" } as Record<string, unknown>)
+        }
+      ],
+      payments: [
+        {
+          ...sources.payments[0]!,
+          ...({ signingParty: "贵州建工一公司", counterparty: "钢材供应商乙" } as Record<string, unknown>)
+        }
+      ]
+    };
+    const extendedItems = buildGlobalSearchItems(extendedSources);
+    expect(extendedItems.find((item) => item.id === "settlement:settlement-1")).toMatchObject({
+      payerName: "贵州建工一公司",
+      payeeName: "钢材供应商乙",
+      payerLabel: "甲方",
+      payeeLabel: "乙方"
+    });
+    expect(extendedItems.find((item) => item.id === "payment:payment-1")).toMatchObject({
+      payerName: "贵州建工一公司",
+      payeeName: "钢材供应商乙",
+      payerLabel: "付款方",
+      payeeLabel: "收款方"
+    });
 
     const expenseItem = items.find((item) => item.id === "expense:ec-5");
     expect(expenseItem).toMatchObject({

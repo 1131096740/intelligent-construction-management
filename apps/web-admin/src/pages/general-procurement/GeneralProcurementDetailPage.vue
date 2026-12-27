@@ -14,7 +14,7 @@ import { downloadPrivateFileByTicket, getPrivateFileDownloadTicketCapability } f
 import { formatUnknownApiError } from "../../api/error-message";
 import { businessAmountToPaymentCents, calculateBusinessLineAmount } from "@jiangkong/shared-domain";
 import { centsTextToYuanText, formatCentsDisplay, formatYuanDisplay, sumDecimalYuanTexts } from "../../lib/money";
-import { toastSuccess } from "../../lib/feedback-toast";
+import { toastSuccess, toastWarning } from "../../lib/feedback-toast";
 import { buildRecordPageTitle, usePageTitle } from "../../lib/use-page-title";
 import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
@@ -558,7 +558,9 @@ const nextStep = computed(() => {
     return "综合部上传资料并归档";
   }
   if (row.status === "approval_pending") {
-    return `等待${row.currentNodeName}审批`;
+    const nodeName = (row.currentNodeName ?? "").trim();
+    if (!nodeName) return "等待审批";
+    return nodeName.endsWith("审批") ? `等待${nodeName}` : `等待${nodeName}审批`;
   }
   return "核对内容后提交审批";
 });
@@ -692,7 +694,13 @@ async function load() {
     detail.value = loaded;
   } catch (cause) {
     if (requestId !== loadRequestId) return;
-    loadError.value = formatUnknownApiError(cause, "采购申请读取失败");
+    const message = formatUnknownApiError(cause, "采购申请读取失败");
+    if (detail.value && detail.value.id === targetProcurementId) {
+      error.value = message;
+      toastWarning(message);
+    } else {
+      loadError.value = message;
+    }
   } finally {
     if (requestId === loadRequestId) {
       loading.value = false;
@@ -708,8 +716,12 @@ async function refreshDetailSilently() {
     if (route.params.procurementId === procurementId) {
       detail.value = latest;
     }
-  } catch {
-    // Keep current detail rendered when background refresh fails.
+  } catch (cause) {
+    if (route.params.procurementId === procurementId) {
+      const message = formatUnknownApiError(cause, "最新采购详情刷新失败，请刷新页面核对");
+      error.value = message;
+      toastWarning(message);
+    }
   }
 }
 

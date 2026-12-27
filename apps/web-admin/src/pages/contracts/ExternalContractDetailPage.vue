@@ -52,6 +52,7 @@ import JgInlineApprovalPanel, {
   type JgInlineApprovalActionPayload
 } from "../../components/JgInlineApprovalPanel.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
+import JgResultState from "../../components/JgResultState.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
 import { useCompactViewport } from "../../composables/useCompactViewport";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
@@ -77,7 +78,7 @@ usePageTitle(
 );
 const loading = ref(false);
 const busy = ref(false);
-const errorText = ref("");
+const errorMessage = ref("");
 
 // Inline review state
 const selectedDutyNodeIndex = ref<number | undefined>(undefined);
@@ -133,6 +134,7 @@ async function checkExternalContractStolenError(
 }
 
 function resetExternalContractTransientState() {
+  errorMessage.value = "";
   selectedDutyNodeIndex.value = undefined;
   reviewComment.value = "";
   ownerRiskConfirmed.value = false;
@@ -328,7 +330,7 @@ const currentStepIndex = computed(() => {
 async function loadDetail() {
   if (!applicationId.value) return;
   loading.value = true;
-  errorText.value = "";
+  errorMessage.value = "";
   try {
     const res = await getExternalContractApplicationDetail(applicationId.value);
     const normalized = normalizeExternalContractDetail(res);
@@ -351,7 +353,7 @@ async function loadDetail() {
       sizeBytes: f.sizeBytes
     }));
   } catch (err) {
-    errorText.value = formatUnknownApiError(err, "加载合同审批申请详情失败");
+    errorMessage.value = formatUnknownApiError(err, "加载合同审批申请详情失败");
   } finally {
     loading.value = false;
   }
@@ -824,78 +826,92 @@ onMounted(() => {
 
 <template>
   <section class="ext-detail-page jg-responsive-detail">
-    <t-alert v-if="errorText" theme="error" :message="errorText" />
+    <div class="detail-back-bar">
+      <t-button
+        variant="text"
+        size="small"
+        @click="router.push('/合同工作台')"
+      >
+        ← 返回合同工作台
+      </t-button>
+    </div>
 
-    <JgDetailHeader
-      v-if="detail"
-      collapsible
-      :business-code="detail.paperContractNumber || detail.applicationCode"
-      :title="detail.contractName"
-      :status="statusLabel"
-      :status-tone="statusTheme"
-      :eyebrow-items="headerEyebrowItems"
-      :subtitle="detail.summary"
-      :party-facts="headerPartyFacts"
-      :kpi-items="headerKpiItems"
-      :owner="detail.applicantName"
-      :current-node="headerCurrentNode"
-      :next-step="headerNextStep"
-      back-to="/合同工作台"
-      back-label="返回合同工作台"
+    <JgResultState
+      :loading="loading"
+      :error="errorMessage"
+      :has-results="Boolean(detail)"
+      @retry="loadDetail"
     >
-      <template #actions>
-        <t-button
-          v-if="detail.availableActions.includes('edit')"
-          variant="outline"
-          @click="router.push(`/合同工作台/表外对上新建?editId=${encodeURIComponent(detail.id)}`)"
-        >
-          编辑草稿
-        </t-button>
-        <t-button
-          v-if="detail.availableActions.includes('submit')"
-          theme="primary"
-          :loading="busy"
-          @click="handleSubmit"
-        >
-          提交审批
-        </t-button>
-        <t-button
-          v-if="detail.availableActions.includes('withdraw')"
-          variant="outline"
-          :loading="busy"
-          data-testid="ext-detail-withdraw-btn"
-          @click="openWithdrawDialog"
-        >
-          撤回修改
-        </t-button>
-        <t-button
-          v-if="detail.availableActions.includes('abandon')"
-          theme="danger"
-          variant="outline"
-          :loading="busy"
-          @click="openAbandonDialog"
-        >
-          放弃申请
-        </t-button>
-        <ApprovalDocumentDownload
-          business-type="external_contract_application"
-          :business-id="detail.id"
-          :approval-instance-id="detail.approvalInstance?.id"
-          :refresh-key="`${detail.id}:${detail.status}:${detail.approvalInstance?.id ?? ''}:${detail.approvalInstance?.actionLogs?.length ?? 0}`"
-          @availability-change="headerApprovalDocAvailable = $event.available"
-        />
-        <t-button
-          v-if="!headerApprovalDocAvailable && canDownloadFallbackApprovalPdf"
-          variant="outline"
-          :loading="downloadingApprovalPdf"
-          :disabled="busy"
-          @click="handleDownloadApprovalPdf"
-        >
-          下载审批单 PDF
-        </t-button>
-        <t-button variant="outline" @click="router.push('/合同工作台')">返回合同工作台</t-button>
-      </template>
-    </JgDetailHeader>
+      <JgDetailHeader
+        v-if="detail"
+        collapsible
+        :business-code="detail.paperContractNumber || detail.applicationCode"
+        :title="detail.contractName"
+        :status="statusLabel"
+        :status-tone="statusTheme"
+        :eyebrow-items="headerEyebrowItems"
+        :subtitle="detail.summary"
+        :party-facts="headerPartyFacts"
+        :kpi-items="headerKpiItems"
+        :owner="detail.applicantName"
+        :current-node="headerCurrentNode"
+        :next-step="headerNextStep"
+        back-to="/合同工作台"
+        back-label="返回合同工作台"
+      >
+        <template #actions>
+          <t-button
+            v-if="detail.availableActions.includes('edit')"
+            variant="outline"
+            :disabled="busy"
+            @click="router.push(`/合同工作台/表外对上新建?editId=${encodeURIComponent(detail.id)}`)"
+          >
+            编辑草稿
+          </t-button>
+          <t-button
+            v-if="detail.availableActions.includes('submit')"
+            theme="primary"
+            :loading="busy"
+            @click="handleSubmit"
+          >
+            提交审批
+          </t-button>
+          <t-button
+            v-if="detail.availableActions.includes('withdraw')"
+            variant="outline"
+            :loading="busy"
+            data-testid="ext-detail-withdraw-btn"
+            @click="openWithdrawDialog"
+          >
+            撤回修改
+          </t-button>
+          <t-button
+            v-if="detail.availableActions.includes('abandon')"
+            theme="danger"
+            variant="outline"
+            :loading="busy"
+            @click="openAbandonDialog"
+          >
+            放弃申请
+          </t-button>
+          <ApprovalDocumentDownload
+            business-type="external_contract_application"
+            :business-id="detail.id"
+            :approval-instance-id="detail.approvalInstance?.id"
+            :refresh-key="`${detail.id}:${detail.status}:${detail.approvalInstance?.id ?? ''}:${detail.approvalInstance?.actionLogs?.length ?? 0}`"
+            @availability-change="headerApprovalDocAvailable = $event.available"
+          />
+          <t-button
+            v-if="!headerApprovalDocAvailable && canDownloadFallbackApprovalPdf"
+            variant="outline"
+            :loading="downloadingApprovalPdf"
+            :disabled="busy"
+            @click="handleDownloadApprovalPdf"
+          >
+            下载审批单 PDF
+          </t-button>
+        </template>
+      </JgDetailHeader>
 
     <t-card v-if="detail" :bordered="true">
       <t-steps :current="currentStepIndex" readonly class="ext-steps">
@@ -1165,6 +1181,7 @@ onMounted(() => {
         <t-button theme="primary" @click="archiveConfirmVisible = true">确认归档生效</t-button>
       </t-card>
     </t-card>
+    </JgResultState>
 
     <t-dialog
       attach="body"

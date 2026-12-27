@@ -9,7 +9,7 @@ describe("UI P0 business components", () => {
   it("keeps page and detail headers business-focused", () => {
     expect(source("JgPageHeader")).toContain("<header");
     expect(source("JgPageHeader")).toContain('v-if="$slots.actions"');
-    expect(source("JgDetailHeader")).toContain("当前节点");
+    expect(source("JgDetailHeader")).toContain("当前待办");
     expect(source("JgDetailHeader")).toContain("下一步");
     expect(source("JgDetailHeader")).toContain("申请金额");
     expect(source("JgDetailHeader")).toContain("grid-column: 1 / -1;");

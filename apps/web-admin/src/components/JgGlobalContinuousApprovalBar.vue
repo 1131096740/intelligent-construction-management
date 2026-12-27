@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
+import { resolveApprovalPartyLabels } from "../pages/approval-center/approval-center-view";
 import { useContinuousApprovalStore } from "../stores/continuous-approval.store";
 import JgAmount from "./JgAmount.vue";
 import { normalizeMobileCardAmount } from "./JgMobileRecordCard.vue";
@@ -15,6 +16,103 @@ const progressLabel = computed(
 );
 
 const activeEntry = computed(() => store.viewingEntry ?? store.currentEntry);
+
+const activeEntryPartyLabels = computed(() =>
+  resolveApprovalPartyLabels(activeEntry.value?.businessType ?? "")
+);
+
+const barRef = ref<HTMLElement | null>(null);
+let barResizeObserver: ResizeObserver | null = null;
+let lastShellEl: HTMLElement | null = null;
+
+function applyContinuousBarOffset(value: string) {
+  if (typeof document !== "undefined" && document.documentElement?.style) {
+    document.documentElement.style.setProperty("--jg-layout-continuous-bar-offset", value);
+  }
+  const currentShell =
+    barRef.value && typeof barRef.value.closest === "function"
+      ? barRef.value.closest<HTMLElement>(".admin-shell")
+      : null;
+  if (lastShellEl && lastShellEl !== currentShell) {
+    lastShellEl.style.removeProperty("--jg-layout-continuous-bar-offset");
+  }
+  lastShellEl = currentShell;
+  if (currentShell) {
+    if (value === "0px") {
+      currentShell.style.setProperty("--jg-layout-continuous-bar-offset", "0px");
+    } else {
+      currentShell.style.setProperty("--jg-layout-continuous-bar-offset", value);
+    }
+  }
+}
+
+function clearContinuousBarOffset() {
+  if (typeof document !== "undefined" && document.documentElement?.style) {
+    document.documentElement.style.setProperty("--jg-layout-continuous-bar-offset", "0px");
+  }
+  if (lastShellEl) {
+    lastShellEl.style.removeProperty("--jg-layout-continuous-bar-offset");
+    lastShellEl = null;
+  }
+}
+
+function syncContinuousBarOffset(measuredHeight?: number) {
+  const el = barRef.value;
+  if (!store.active || !el) {
+    clearContinuousBarOffset();
+    return;
+  }
+  if (typeof window !== "undefined" && typeof window.getComputedStyle === "function") {
+    const position = window.getComputedStyle(el).position;
+    if (position === "static") {
+      applyContinuousBarOffset("0px");
+      return;
+    }
+  }
+  const rect = typeof el.getBoundingClientRect === "function" ? el.getBoundingClientRect() : null;
+  const rawHeight =
+    (typeof measuredHeight === "number" && measuredHeight > 0 ? measuredHeight : 0) ||
+    (rect && rect.height > 0 ? rect.height : 0) ||
+    el.offsetHeight ||
+    0;
+  if (rawHeight > 0) {
+    applyContinuousBarOffset(`${Math.ceil(rawHeight)}px`);
+  }
+}
+
+function teardownBarResizeObserver() {
+  barResizeObserver?.disconnect();
+  barResizeObserver = null;
+}
+
+function setupBarResizeObserver() {
+  teardownBarResizeObserver();
+  const el = barRef.value;
+  if (!store.active || !el) {
+    clearContinuousBarOffset();
+    return;
+  }
+  syncContinuousBarOffset();
+  if (typeof ResizeObserver !== "undefined") {
+    barResizeObserver = new ResizeObserver((entries) => {
+      const entry = entries[entries.length - 1];
+      const borderBoxHeight =
+        Array.isArray(entry?.borderBoxSize) && entry.borderBoxSize[0]
+          ? entry.borderBoxSize[0].blockSize
+          : undefined;
+      const height = borderBoxHeight || entry?.contentRect?.height;
+      syncContinuousBarOffset(height);
+    });
+    barResizeObserver.observe(el);
+  }
+}
+
+watch([() => store.active, barRef], setupBarResizeObserver, { flush: "post" });
+onMounted(setupBarResizeObserver);
+onBeforeUnmount(() => {
+  teardownBarResizeObserver();
+  clearContinuousBarOffset();
+});
 
 const activeEntryAmount = computed(() => {
   const raw = activeEntry.value?.amountText?.trim() || "";
@@ -104,7 +202,8 @@ function handleDismissNotice() {
 <template>
   <section
     v-if="store.active"
-    class="jg-global-continuous-bar"
+    ref="barRef"
+    class="jg-global-continuous-bar jg-no-print"
     aria-label="连续审批进度条"
     data-testid="jg-global-continuous-bar"
   >
@@ -197,6 +296,8 @@ function handleDismissNotice() {
         v-if="activeEntry.payerName || activeEntry.payeeName"
         :payer-name="activeEntry.payerName"
         :payee-name="activeEntry.payeeName"
+        :payer-label="activeEntryPartyLabels.payerLabel"
+        :payee-label="activeEntryPartyLabels.payeeLabel"
         layout="inline"
       />
       <span

@@ -59,7 +59,8 @@ const reminderFeedback = ref<Record<string, { theme: "success" | "info"; message
 let generation = 0;
 const requests = new Map<string, { requestId: string; reminderToken: string; recipientIds: string[] }>();
 const selections = ref<Record<string, { token: string; recipientIds: string[] }>>({});
-const names = (people: ApprovalPerson[], fallback = "暂无有效人员") => people.map(p => p.name).join("、") || fallback;
+const names = (people: ApprovalPerson[] | null | undefined, fallback = "暂无有效人员") =>
+  (people ?? []).map(p => p?.name).filter(Boolean).join("、") || fallback;
 const delegatorNameOf = (record: DelegableMeta | null | undefined): string => {
   const raw = record?.delegatedByName ?? record?.delegatorName ?? "";
   return typeof raw === "string" ? raw.trim() : "";
@@ -73,7 +74,7 @@ const delegationBadgeText = (record: DelegableMeta | null | undefined): string =
 const historyDelegationBadge = (entry: ApprovalHistoryEntryWithDelegation): string =>
   delegationBadgeText(entry) || delegationBadgeText(entry.actor as ApprovalPersonWithDelegation);
 const nodePeopleItems = (flow: ApprovalProgress, node: ApprovalProgress["nodes"][number]): ApprovalPersonWithDelegation[] => {
-  if (node.rejection) return [node.rejection.actor as ApprovalPersonWithDelegation];
+  if (node.rejection) return node.rejection.actor ? [node.rejection.actor as ApprovalPersonWithDelegation] : [];
   if (flow.parallelCompletion && node.signatures?.length) return node.signatures as ApprovalSignatureWithDelegation[];
   return (node.pending.length ? node.pending : node.participants) as ApprovalPersonWithDelegation[];
 };
@@ -101,7 +102,7 @@ const submissionPeopleLabel = (flow: ApprovalProgress) => {
 };
 const isActiveFlow = (flow: ApprovalProgress) => flow.status === "in_progress" || flow.status === "approval_pending";
 const nodePeople = (flow: ApprovalProgress, node: ApprovalProgress["nodes"][number]) => {
-  if (node.rejection) return node.rejection.actor.name;
+  if (node.rejection) return node.rejection.actor?.name || "—";
   if (flow.parallelCompletion && node.signatures?.length) return names(node.signatures);
   const list = node.pending.length ? node.pending : node.participants;
   return names(list, isActiveFlow(flow) ? "暂无有效人员" : "未分配审批人");
@@ -278,7 +279,7 @@ function isOwnPendingDuty(flow: ApprovalProgress, node: ApprovalProgress["nodes"
 }
 
 function isOwnCorrection(flow: ApprovalProgress) {
-  return !flow.viewerOnly && correctionStatuses.has(flow.status) && flow.applicant.id === auth.user?.id;
+  return !flow.viewerOnly && correctionStatuses.has(flow.status) && flow.applicant?.id === auth.user?.id;
 }
 
 function eligibleRecipients(flow: ApprovalProgress) {
@@ -682,7 +683,7 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
           >
             <strong>{{ node.name }}</strong>
             <p v-if="node.rejection" class="approval-progress__node-people">
-              {{ node.rejection.actor.name }}
+              {{ node.rejection.actor?.name || "—" }}
             </p>
             <p v-else-if="node.signatures?.length" class="approval-progress__node-people">
               {{ names(node.signatures) }}
@@ -795,7 +796,7 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
             :class="{ 'approval-progress__record-item--rejected': isNegativeRecordAction(entry.action) }"
           >
             <div class="approval-progress__record-head">
-              <strong class="approval-progress__record-actor">{{ entry.actor.name }}</strong>
+              <strong class="approval-progress__record-actor">{{ entry.actor?.name || "—" }}</strong>
               <t-tag
                 size="small"
                 variant="light"
@@ -846,7 +847,7 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
             >
               {{ entry.channel === 'in_app' ? '站内' : '短信' }}
             </t-tag>
-            {{ entry.actor.name }}催办{{ names(entry.recipients) }}
+            {{ entry.actor?.name || "—" }}催办{{ names(entry.recipients) }}
             <p
               v-if="entry.note"
               class="approval-progress__remind-record-note"

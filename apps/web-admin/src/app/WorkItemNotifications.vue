@@ -9,6 +9,7 @@ import JgNavIcon from "../components/JgNavIcon.vue";
 import JgPartyPair from "../components/JgPartyPair.vue";
 import JgStatusTag from "../components/JgStatusTag.vue";
 import { useFocusTrap } from "../lib/use-focus-trap";
+import { resolveApprovalPartyLabels } from "../pages/approval-center/approval-center-view";
 
 const props = defineProps<{
   header?: boolean;
@@ -59,7 +60,13 @@ function resolveNoticeParties(item: WorkItemReadModel) {
   const payerName = item.payerName?.trim() || item.signingParty?.trim() || "";
   const payeeName = item.payeeName?.trim() || "";
   if (!payerName && !payeeName) return null;
-  return { payerName: payerName || null, payeeName: payeeName || null };
+  const labels = resolveApprovalPartyLabels(item.businessType ?? "");
+  return {
+    payerName: payerName || null,
+    payeeName: payeeName || null,
+    payerLabel: labels.payerLabel,
+    payeeLabel: labels.payeeLabel
+  };
 }
 
 function resolveNoticeSummary(item: WorkItemReadModel): string {
@@ -252,6 +259,8 @@ function resolveNoticeTone(item: WorkItemReadModel): BusinessSummaryTone {
                 v-if="resolveNoticeParties(item)"
                 :payer-name="resolveNoticeParties(item)?.payerName"
                 :payee-name="resolveNoticeParties(item)?.payeeName"
+                :payer-label="resolveNoticeParties(item)?.payerLabel"
+                :payee-label="resolveNoticeParties(item)?.payeeLabel"
                 layout="inline"
                 class="work-notices__item-parties"
               />

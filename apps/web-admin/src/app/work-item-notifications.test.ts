@@ -140,4 +140,59 @@ describe("WorkItemNotifications popup and media query cleanup", () => {
     expect(html).toContain("128,500");
     expect(html).toContain("董事长/总经理审批");
   });
+
+  it("uses resolveApprovalPartyLabels so contracts show 甲方/乙方 and loans show 出借方/借款方 instead of hardcoded 付款方/收款方", async () => {
+    const contractItem: WorkItemReadModel = {
+      id: "wi-contract-1",
+      type: "approval",
+      businessType: "contract",
+      title: "主体钢筋采购合同",
+      projectName: "昆明高铁站前项目",
+      businessCode: "HT-20261220-001",
+      amountText: "¥350,000.00",
+      currentNode: "董事长/总经理审批",
+      stayedText: "1 小时",
+      nextAction: "去审批",
+      targetPath: "/合同管理/c-1",
+      tone: "primary",
+      payerName: "贵州建工总公司",
+      payeeName: "昆明钢材公司"
+    };
+    const loanItem: WorkItemReadModel = {
+      id: "wi-loan-1",
+      type: "approval",
+      businessType: "outbound_loan",
+      title: "对外出借审批",
+      projectName: "公司日常",
+      businessCode: "CJ-20261220-002",
+      amountText: "¥100,000.00",
+      currentNode: "财务主管审批",
+      stayedText: "1 小时",
+      nextAction: "去审批",
+      targetPath: "/对外出借/loan-2",
+      tone: "warning",
+      payerName: "贵州建工总公司",
+      payeeName: "合作单位丙"
+    };
+
+    const app = createSSRApp(WorkItemNotifications, {
+      header: true,
+      pending: [contractItem, loanItem],
+      count: 2,
+      newest: [],
+      newestCount: 0,
+      offset: 0,
+      pageSize: 10
+    });
+    app.component("TPopup", defineComponent({ setup(_, { slots }) { return () => h("div", [slots.default?.(), slots.content?.()]); } }));
+    app.component("TButton", defineComponent({ setup(_, { slots }) { return () => h("span", slots.default?.()); } }));
+    app.component("TTag", defineComponent({ setup(_, { slots }) { return () => h("span", slots.default?.()); } }));
+    app.component("RouterLink", defineComponent({ props: ["to"], setup(p, { slots }) { return () => h("a", { href: String(p.to ?? "") }, slots.default?.()); } }));
+
+    const html = await renderToString(app);
+    expect(html).toContain("甲方");
+    expect(html).toContain("乙方");
+    expect(html).toContain("出借方");
+    expect(html).toContain("借款方");
+  });
 });

@@ -145,6 +145,32 @@ describe("Jg detail component compatibility layer", () => {
     expect(detailHeaderSource).toContain("useMobileShellHeader");
     expect(detailHeaderSource).toContain("word-break: keep-all;");
     expect(detailHeaderSource).toContain("box-shadow: var(--jg-shadow-card);");
+    expect(detailHeaderSource).toContain("border: var(--jg-border-width-base) solid var(--jg-color-border-surface);");
+    expect(detailHeaderSource).toContain('"当前待办"');
+    expect(detailHeaderSource).not.toContain('"当前节点"');
+
+    // Null-safety guard for runtime null/undefined subtitle, eyebrowItems, and partyFacts
+    const nullSafeApp = createSSRApp(JgDetailHeader, {
+      businessCode: "HT-NULL-1",
+      title: "空值兜底详情页头",
+      status: "草稿",
+      owner: "经办人",
+      currentNode: "待提交",
+      nextStep: "补全后提交",
+      subtitle: null as unknown as string,
+      eyebrowItems: [null as unknown as string, "示例项目", undefined as unknown as string],
+      partyFacts: [
+        { label: "甲方", value: null as unknown as string },
+        { label: "乙方", value: "云南钢材公司" }
+      ]
+    });
+    nullSafeApp.component("TButton", PassthroughStub);
+    nullSafeApp.component("TTooltip", PassthroughStub);
+    nullSafeApp.component("TTag", PassthroughStub);
+    const nullSafeHtml = await renderToString(nullSafeApp);
+    expect(nullSafeHtml).toContain("示例项目");
+    expect(nullSafeHtml).toContain("云南钢材公司");
+    expect(nullSafeHtml).toContain("当前待办");
 
     const controller = createMobileShellHeaderController();
     const pageApp = createSSRApp(JgPageHeader, {
