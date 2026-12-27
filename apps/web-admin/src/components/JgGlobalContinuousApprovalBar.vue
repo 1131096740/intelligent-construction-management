@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
-import { resolveApprovalPartyLabels } from "../pages/approval-center/approval-center-view";
+import { resolveApprovalPartyLabels } from "../lib/approval-party-labels";
 import { useContinuousApprovalStore } from "../stores/continuous-approval.store";
 import JgAmount from "./JgAmount.vue";
 import { normalizeMobileCardAmount } from "./JgMobileRecordCard.vue";

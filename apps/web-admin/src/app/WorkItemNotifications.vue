@@ -9,7 +9,7 @@ import JgNavIcon from "../components/JgNavIcon.vue";
 import JgPartyPair from "../components/JgPartyPair.vue";
 import JgStatusTag from "../components/JgStatusTag.vue";
 import { useFocusTrap } from "../lib/use-focus-trap";
-import { resolveApprovalPartyLabels } from "../pages/approval-center/approval-center-view";
+import { resolveApprovalPartyLabels } from "../lib/approval-party-labels";
 
 const props = defineProps<{
   header?: boolean;
