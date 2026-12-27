@@ -1285,7 +1285,13 @@ async function loadPaymentLedger() {
   if (request !== ledgerGeneration || !paymentPage.value) return;
   const rowAction = Array.from(
     paymentPage.value.querySelectorAll<HTMLButtonElement>("[data-payment-detail-id]")
-  ).find((button) => button.dataset.paymentDetailId === pendingReturnFocus && button.offsetParent);
+  ).find((button) => {
+    if (!button.offsetParent) return false;
+    if (button.dataset.paymentDetailId === pendingReturnFocus) return true;
+    return paymentLedgerRows.value.some(
+      (row) => row.id === button.dataset.paymentDetailId && row.code === pendingReturnFocus
+    );
+  });
   pendingReturnFocus = undefined;
   const keyword = paymentPage.value.querySelector<HTMLInputElement>(".jg-filter-bar__keyword input");
   (rowAction ?? keyword)?.focus();
@@ -1316,10 +1322,14 @@ watch(
   }
 );
 watch(
-  () => [route.query.projectId, route.query.project, route.query.status, route.query.q] as const,
-  ([projectIdQuery, legacyProjectQuery, statusQuery, keywordQuery]) => {
+  () => [route.query.projectId, route.query.project, route.query.status, route.query.q, route.query.payment] as const,
+  ([projectIdQuery, legacyProjectQuery, statusQuery, keywordQuery, paymentQuery]) => {
+    let changed = false;
     if (typeof projectIdQuery === "string" && projectIdQuery.trim()) {
-      paymentFilters.projectId = projectIdQuery.trim();
+      if (paymentFilters.projectId !== projectIdQuery.trim()) {
+        paymentFilters.projectId = projectIdQuery.trim();
+        changed = true;
+      }
     } else {
       applyRouteProjectFilter(legacyProjectQuery);
     }
@@ -1328,10 +1338,24 @@ watch(
     );
     if (normalizedStatus && paymentFilters.status !== normalizedStatus) {
       paymentFilters.status = normalizedStatus;
+      changed = true;
     }
     const rawKeyword = Array.isArray(keywordQuery) ? keywordQuery[0] : keywordQuery;
-    if (typeof rawKeyword === "string" && rawKeyword.trim() && paymentFilters.keyword !== rawKeyword.trim()) {
-      paymentFilters.keyword = rawKeyword.trim();
+    const rawPayment = Array.isArray(paymentQuery) ? paymentQuery[0] : paymentQuery;
+    const effectiveKeyword =
+      (typeof rawKeyword === "string" && rawKeyword.trim()) ||
+      (typeof rawPayment === "string" && rawPayment.trim()) ||
+      "";
+    if (typeof rawPayment === "string" && rawPayment.trim()) {
+      pendingReturnFocus = rawPayment.trim();
+    }
+    if (effectiveKeyword && paymentFilters.keyword !== effectiveKeyword) {
+      paymentFilters.keyword = effectiveKeyword;
+      changed = true;
+    }
+    if (changed && ledgerGeneration > 0) {
+      lifecycleMeta.value.page = 1;
+      void loadPaymentLedger();
     }
   },
   { immediate: true }
@@ -1372,8 +1396,14 @@ onMounted(async () => {
       paymentFilters.status = normalizedStatus;
     }
     const rawQ = Array.isArray(route.query.q) ? route.query.q[0] : route.query.q;
+    const rawPayment = Array.isArray(route.query.payment) ? route.query.payment[0] : route.query.payment;
+    if (typeof rawPayment === "string" && rawPayment.trim()) {
+      pendingReturnFocus = rawPayment.trim();
+    }
     if (typeof rawQ === "string" && rawQ.trim()) {
       paymentFilters.keyword = rawQ.trim();
+    } else if (typeof rawPayment === "string" && rawPayment.trim()) {
+      paymentFilters.keyword = rawPayment.trim();
     }
   }
   void loadPaymentLedger();

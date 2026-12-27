@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from "vue";
+import { computed, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import {
   fetchContractLegacyDebtOffsets,
@@ -143,11 +143,34 @@ function resetFilters() {
   void load();
 }
 
-onMounted(() => {
+function syncFiltersFromRouteQuery(): boolean {
   const qProjectId = readSingleRouteQuery(route.query, "projectId");
   const qContractId = readSingleRouteQuery(route.query, "contractId");
-  if (qProjectId) filters.projectId = qProjectId;
-  if (qContractId) filters.contractId = qContractId;
+  const qSupplier =
+    readSingleRouteQuery(route.query, "supplierName") ||
+    readSingleRouteQuery(route.query, "q") ||
+    readSingleRouteQuery(route.query, "keyword");
+  const changed =
+    qProjectId !== filters.projectId ||
+    qContractId !== filters.contractId ||
+    qSupplier !== filters.supplierName;
+  filters.projectId = qProjectId;
+  filters.contractId = qContractId;
+  filters.supplierName = qSupplier;
+  return changed;
+}
+
+watch(
+  () => [route.query.projectId, route.query.contractId, route.query.supplierName, route.query.q, route.query.keyword] as const,
+  () => {
+    if (syncFiltersFromRouteQuery()) {
+      void load();
+    }
+  }
+);
+
+onMounted(() => {
+  syncFiltersFromRouteQuery();
   void load();
 });
 </script>

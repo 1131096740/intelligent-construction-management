@@ -827,7 +827,7 @@ export class ProjectOperatingProfileService {
   ) {
     const allowed = await this.isProjectFinanceManager(actorUserId, projectId, tx);
     if (!allowed) {
-      throw new ForbiddenException("只有当前项目财务人员可以维护项目经营档案");
+      throw new ForbiddenException("只有财务主管可以维护项目经营档案");
     }
   }
 
@@ -844,9 +844,9 @@ export class ProjectOperatingProfileService {
       throw new ForbiddenException("当前账号不存在或已停用");
     }
 
-    const [projectPositions, projectMembers] = await Promise.all([
+    const [scopedPositions, projectMembers] = await Promise.all([
       client.userPosition.findMany({
-        where: { userId: actorUserId, projectId },
+        where: { userId: actorUserId, OR: [{ projectId: null }, { projectId }] },
         select: { positionId: true }
       }),
       client.projectMember.findMany({
@@ -854,7 +854,7 @@ export class ProjectOperatingProfileService {
         select: { positionKey: true }
       })
     ]);
-    const positionIds = [...new Set(projectPositions.map((row) => row.positionId))];
+    const positionIds = [...new Set(scopedPositions.map((row) => row.positionId))];
     const positions = positionIds.length
       ? await client.position.findMany({
           where: { id: { in: positionIds } },
@@ -862,7 +862,7 @@ export class ProjectOperatingProfileService {
         })
       : [];
     return [...projectMembers.map((row) => row.positionKey), ...positions.map((row) => row.key)]
-      .some((key) => key === "finance_accountant" || key === "finance_director");
+      .some((key) => key === "finance_director");
   }
 
   private async hasOverviewReadRole(

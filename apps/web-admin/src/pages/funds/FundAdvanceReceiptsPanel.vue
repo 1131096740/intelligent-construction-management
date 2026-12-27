@@ -55,6 +55,7 @@ import {
 const props = defineProps<{
   accounts: FundAccount[];
   projects: Array<{ id: string; name: string }>;
+  initialProjectId?: string;
   canOperate?: boolean;
 }>();
 
@@ -82,11 +83,21 @@ const cancelError = ref("");
 
 const filters = reactive({
   scopeKey: "",
-  projectId: "",
+  projectId: props.initialProjectId?.trim() ?? "",
   status: "" as FundReceiptStatus | "",
   openingTreatment: "" as FundReceiptOpeningTreatment | "",
   includeReversed: true
 });
+
+watch(
+  () => props.initialProjectId,
+  (nextProjectId) => {
+    const normalized = nextProjectId?.trim() ?? "";
+    if (normalized !== filters.projectId) {
+      filters.projectId = normalized;
+    }
+  }
+);
 
 const canCreateAdvance = computed(() =>
   props.accounts.some(account => account.canRegisterAdvance)

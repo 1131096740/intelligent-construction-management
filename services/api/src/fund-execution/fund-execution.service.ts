@@ -673,6 +673,7 @@ export class FundExecutionService {
             arr.push(sel);
             lineMap.set(sel.allocationLineNo, arr);
           }
+          const projectIds = new Set<string>();
           const projectNames = new Set<string>();
           let counterpartyName: string | null = null;
           let targetPath: string | null = null;
@@ -685,6 +686,7 @@ export class FundExecutionService {
             const snap = readObject(sample.optionSnapshot);
             const line = readObject(snap.line);
             const projId = readStr(line.projectId);
+            if (projId) projectIds.add(projId);
             const projName = projId ? projectNameById.get(projId) ?? null : null;
             if (projName) projectNames.add(projName);
             const bt = readStr(line.businessType);
@@ -740,6 +742,7 @@ export class FundExecutionService {
             directionLabel: row.direction === "inflow" ? "入账" : "出账",
             observationSummary,
             summary,
+            projectIds: [...projectIds],
             projectName,
             counterpartyName,
             handlerName,

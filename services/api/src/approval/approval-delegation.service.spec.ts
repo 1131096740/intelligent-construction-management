@@ -431,6 +431,75 @@ describe("ApprovalDelegationService", () => {
     });
   });
 
+  it("persists revocation reason into audit metadata for both regular and scoped duty delegations", async () => {
+    const regularPrisma = {
+      approvalDelegation: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "delegation-reason-1",
+          fromUserId: "user-a",
+          toUserId: "user-b",
+          enabled: true
+        }),
+        update: jest.fn().mockResolvedValue({ id: "delegation-reason-1", enabled: false })
+      }
+    };
+    const regularService = new ApprovalDelegationService(regularPrisma as never, audit as never);
+    await regularService.revoke("delegation-reason-1", "user-a", "  已提前返岗，收回委托  ");
+    expect(audit.record).toHaveBeenCalledWith(regularPrisma, {
+      actorUserId: "user-a",
+      action: "approval.delegation.revoke",
+      businessType: "approval_delegation",
+      businessId: "delegation-reason-1",
+      metadata: { toUserId: "user-b", reason: "已提前返岗，收回委托" }
+    });
+
+    audit.record.mockReset();
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      approvalDelegation: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "delegation-scoped-1",
+          fromUserId: "user-a",
+          toUserId: "user-b",
+          enabled: true,
+          actionKey: "spot_procurement.approve",
+          resourceType: "spot_procurement_approval_duty",
+          resourceId: "inst-1:0"
+        }),
+        update: jest.fn().mockResolvedValue({ id: "delegation-scoped-1", enabled: false })
+      }
+    };
+    const scopedPrisma = {
+      approvalDelegation: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "delegation-scoped-1",
+          fromUserId: "user-a",
+          toUserId: "user-b",
+          enabled: true,
+          actionKey: "spot_procurement.approve",
+          resourceType: "spot_procurement_approval_duty",
+          resourceId: "inst-1:0"
+        })
+      },
+      $transaction: jest.fn(async (cb: (client: typeof tx) => unknown) => cb(tx))
+    };
+    const scopedService = new ApprovalDelegationService(scopedPrisma as never, audit as never);
+    await scopedService.revoke("delegation-scoped-1", "user-a", "节点责任调整");
+    expect(audit.record).toHaveBeenCalledWith(tx, {
+      actorUserId: "user-a",
+      action: "approval.delegation.revoke",
+      businessType: "approval_delegation",
+      businessId: "delegation-scoped-1",
+      metadata: {
+        toUserId: "user-b",
+        actionKey: "spot_procurement.approve",
+        resourceType: "spot_procurement_approval_duty",
+        resourceId: "inst-1:0",
+        reason: "节点责任调整"
+      }
+    });
+  });
+
   it("returns distinct active delegator ids for a delegate at a point in time", async () => {
     const now = new Date("2026-06-25T00:00:00.000Z");
     const client = {

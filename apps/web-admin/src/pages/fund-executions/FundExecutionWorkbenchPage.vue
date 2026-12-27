@@ -292,6 +292,9 @@ function submittedAtValue(row: FundExecutionCaseListItem): string {
 type ExecutionStatusTab = "all" | "draft" | "submitted" | "confirmed";
 const activeStatusTab = ref<ExecutionStatusTab>("all");
 const keyword = ref("");
+const projectIdFilter = ref(
+  readSingleRouteQuery(route.query, "projectId") || readSingleRouteQuery(route.query, "project")
+);
 const directionFilter = ref<FundExecutionDirectionFilter>("");
 const dateFrom = ref("");
 const dateTo = ref("");
@@ -333,9 +336,17 @@ const statusTabs = computed(() => [
 ]);
 const filteredCases = computed(() => {
   const kw = keyword.value.trim().toLowerCase();
+  const pid = projectIdFilter.value.trim();
   const matched = cases.value.filter((row) => {
     if (activeStatusTab.value !== "all" && row.status !== activeStatusTab.value) {
       return false;
+    }
+    if (pid) {
+      const matchesProjectId =
+        Boolean(row.projectIds?.includes(pid)) ||
+        Boolean(row.targetPath?.includes(pid)) ||
+        row.projectName === pid;
+      if (!matchesProjectId) return false;
     }
     if (directionFilter.value && !matchesFundExecutionDirection(row, directionFilter.value)) {
       return false;
@@ -381,12 +392,24 @@ const filteredCases = computed(() => {
 const hasActiveFilters = computed(
   () =>
     Boolean(keyword.value.trim()) ||
+    Boolean(projectIdFilter.value.trim()) ||
     Boolean(directionFilter.value) ||
     Boolean(dateFrom.value) ||
     Boolean(dateTo.value)
 );
 const activeFilterChips = computed<JgFilterChip[]>(() => {
   const chips: JgFilterChip[] = [];
+  if (projectIdFilter.value.trim()) {
+    const pid = projectIdFilter.value.trim();
+    const matched = cases.value.find(
+      (row) => row.projectIds?.includes(pid) || row.targetPath?.includes(pid)
+    );
+    chips.push({
+      key: "projectId",
+      label: "项目",
+      valueLabel: matched?.projectName?.trim() || "已选项目"
+    });
+  }
   if (directionFilter.value) {
     chips.push({ key: "direction", label: "方向", valueLabel: directionFilter.value });
   }
@@ -403,17 +426,38 @@ const ledgerCountText = computed(() =>
     ? `匹配 ${filteredCases.value.length} / ${cases.value.length} 条案件`
     : `共 ${cases.value.length} 条案件`
 );
+function clearProjectIdQueryFilter() {
+  projectIdFilter.value = "";
+  if (
+    (readSingleRouteQuery(route.query, "projectId") || readSingleRouteQuery(route.query, "project")) &&
+    typeof router.replace === "function"
+  ) {
+    clearRouteQueryKeys(router, route, ["projectId", "project"]);
+  }
+}
 function resetFilters() {
   keyword.value = "";
+  clearProjectIdQueryFilter();
   directionFilter.value = "";
   dateFrom.value = "";
   dateTo.value = "";
 }
 function removeFilterChip(key: string) {
+  if (key === "projectId") clearProjectIdQueryFilter();
   if (key === "direction") directionFilter.value = "";
   if (key === "dateFrom") dateFrom.value = "";
   if (key === "dateTo") dateTo.value = "";
 }
+watch(
+  () => [route.query.projectId, route.query.project] as const,
+  () => {
+    const nextProject =
+      readSingleRouteQuery(route.query, "projectId") || readSingleRouteQuery(route.query, "project");
+    if (nextProject !== projectIdFilter.value) {
+      projectIdFilter.value = nextProject;
+    }
+  }
+);
 const primaryDetailAction = computed<PendingAction | null>(() => {
   const row = selectedCase.value;
   if (!row) return null;

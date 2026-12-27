@@ -251,6 +251,7 @@ describe("审批中心四视图与筛选", () => {
       view: "startedByMe",
       filters: {
         keyword: "钢材",
+        projectId: "",
         projectName: "一号项目",
         businessType: "付款审批",
         applicantName: "张三",

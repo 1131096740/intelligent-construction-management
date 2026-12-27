@@ -533,11 +533,11 @@ async function createDelegationWithCapability(input: Parameters<typeof createApp
   if (authorizedType !== selectedType) throw new Error("职责范围已变化，请刷新后重选");
   return createApprovalDelegation(input);
 }
-async function revokeDelegationWithCapability(id: string) {
+async function revokeDelegationWithCapability(id: string, reason?: string) {
   const capability = await fetchApprovalDelegationRevokeCapability(id);
   const operationAllowed = capability.canRevoke;
   if (!operationAllowed) throw new Error("当前无权撤销该委托，请刷新后重试");
-  return revokeApprovalDelegation(id);
+  return revokeApprovalDelegation(id, reason);
 }
 const delegationInput = computed(() => {
   if(!draft.resourceId||!draft.toUserId)throw new Error("请选择明确职责和受托人");
@@ -567,14 +567,14 @@ async function saveDelegation() {
     delegationLeaveGuard.resetSubmitted();
   } catch(error){createError.value=formatUnknownApiError(error, "委托保存失败，请重试");}finally{saving.value=false;}
 }
-async function confirmRevoke() {
+async function confirmRevoke(payload?: { reason?: string }) {
   const target = revokeTarget.value;
   if (!target) return;
-  await revoke(target.id);
+  await revoke(target.id, payload?.reason);
 }
-async function revoke(id:string) {
+async function revoke(id: string, reason?: string) {
   if(saving.value)return;saving.value=true;revokeDialogError.value="";
-  try{await revokeDelegationWithCapability(id);revokeTarget.value=null;messageTheme.value="success";message.value="委托已撤销，受托人不能再办理该职责。";await loadDelegations();}
+  try{await revokeDelegationWithCapability(id, reason);revokeTarget.value=null;messageTheme.value="success";message.value="委托已撤销，受托人不能再办理该职责。";await loadDelegations();}
   catch(error){const errorText=formatUnknownApiError(error, "撤销失败，请重试");revokeDialogError.value=errorText;messageTheme.value="error";message.value=errorText;}finally{saving.value=false;}
 }
 

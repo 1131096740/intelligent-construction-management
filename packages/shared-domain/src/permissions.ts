@@ -314,7 +314,7 @@ export const ACTION_REQUIRED_ROLES: Record<BusinessAction, readonly RoleKey[]> =
     "deputy_general_manager"
   ],
   "project.financing_quota.terminate": ["finance_director"],
-  "project.operating_profile.manage": ["finance_accountant", "finance_director"],
+  "project.operating_profile.manage": ["finance_director"],
   "project.basics.manage": ["comprehensive_director", "chairman", "general_manager", "deputy_general_manager"],
   "project.master_data.manage": ["comprehensive_director", "chairman"],
   "operating_projection.detail.read": ["finance_staff", "finance_accountant", "finance_director", "chairman"],

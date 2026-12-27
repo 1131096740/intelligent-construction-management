@@ -88,7 +88,7 @@ function rowPaymentActionLabel(row: FundsWorkbenchItem): string {
 }
 const canRegisterConstructionPayment = computed(() =>
   effectiveRoles.value.some((role) =>
-    ["comprehensive_director", "finance_accountant", "finance_director"].includes(role)
+    ["comprehensive_director", "finance_director"].includes(role)
   )
 );
 const canOpenCompanyTransferLedger = computed(() =>

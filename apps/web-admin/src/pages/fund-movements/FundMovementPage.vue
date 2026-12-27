@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
-import { useRoute } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import type { TableSort } from "tdesign-vue-next";
 
 import ApprovalWithdrawDialog, { type ApprovalWithdrawFact } from "../../components/ApprovalWithdrawDialog.vue";
@@ -29,7 +29,11 @@ import {
 } from "../../app/use-table-preferences";
 import { formatCentsDisplay } from "../../lib/money";
 import { formatBeijingDateTime } from "../../lib/date-display";
-import { isSafeInternalHref } from "../../lib/new-tab-navigation";
+import {
+  clearRouteQueryKeys,
+  isSafeInternalHref,
+  readSingleRouteQuery
+} from "../../lib/new-tab-navigation";
 import { getActiveStoreRegistry } from "../../stores/reactive-store";
 import { useAuthStore } from "../../auth/auth.store";
 
@@ -85,6 +89,7 @@ function compareBigIntCents(left: string | null | undefined, right: string | nul
 }
 
 const route = useRoute();
+const router = useRouter();
 const rows = ref<FundMovementListItem[]>([]);
 const selectedMovement = ref<FundMovementListItem | null>(null);
 const loading = ref(false);
@@ -98,7 +103,10 @@ const errorMessage = ref("");
 const keyword = ref("");
 const kindFilter = ref<FundMovementKind | "">("");
 const statusFilter = ref("");
-const projectFilter = ref(typeof route.query.project === "string" ? route.query.project : "");
+const projectFilter = ref(
+  readSingleRouteQuery(route.query, "projectId") || readSingleRouteQuery(route.query, "project")
+);
+const routeRecordId = computed(() => readSingleRouteQuery(route.query, "recordId"));
 
 const kindLabels: Record<FundMovementKind, string> = {
   cross_project_payment: "跨项目支付",
@@ -418,6 +426,20 @@ async function handleAbandon(row: FundMovementListItem) {
 function openMovement(id: string) {
   selectedMovement.value = rows.value.find((row) => row.id === id) ?? null;
 }
+function closeMovementDialog() {
+  selectedMovement.value = null;
+  if (routeRecordId.value && typeof router.replace === "function") {
+    clearRouteQueryKeys(router, route, ["recordId"]);
+  }
+}
+function syncRouteRecordSelection() {
+  const targetId = routeRecordId.value;
+  if (!targetId) return;
+  const matched = rows.value.find((row) => row.id === targetId);
+  if (matched) {
+    selectedMovement.value = matched;
+  }
+}
 function loadError(error: unknown) {
   errorMessage.value = formatUnknownApiError(error, "读取资金移动工作台失败");
 }
@@ -426,12 +448,27 @@ async function load() {
   errorMessage.value = "";
   try {
     rows.value = await fetchFundMovements();
+    syncRouteRecordSelection();
   } catch (error) {
     loadError(error);
   } finally {
     loading.value = false;
   }
 }
+watch(
+  () => [route.query.projectId, route.query.project] as const,
+  () => {
+    const nextProject =
+      readSingleRouteQuery(route.query, "projectId") || readSingleRouteQuery(route.query, "project");
+    if (nextProject !== projectFilter.value) {
+      projectFilter.value = nextProject;
+    }
+  }
+);
+watch(routeRecordId, (nextRecordId) => {
+  if (!nextRecordId) return;
+  syncRouteRecordSelection();
+});
 onMounted(() => void load());
 </script>
 
@@ -695,7 +732,7 @@ onMounted(() => void load());
       :close-on-esc-keydown="true"
       :close-on-overlay-click="true"
       destroy-on-close
-      @close="selectedMovement = null"
+      @close="closeMovementDialog"
     >
       <dl class="fund-movement-page__facts">
         <div v-if="selectedMovement.sourceDocumentCode || safeTargetPath(selectedMovement)">

@@ -18,4 +18,15 @@ describe("ApprovalDelegationController authorization wiring", () => {
       expect(Reflect.getMetadata(REQUIRED_PROJECT_ACTION_KEY, handler)).toBeUndefined();
     }
   );
+
+  it("forwards revocation reason from body or query to ApprovalDelegationService.revoke", () => {
+    const revoke = jest.fn().mockResolvedValue({ id: "delegation-1", enabled: false });
+    const controller = new ApprovalDelegationController({ revoke } as never);
+
+    controller.revoke("delegation-1", { id: "user-a" } as never, { reason: "提前结束出差" });
+    expect(revoke).toHaveBeenCalledWith("delegation-1", "user-a", "提前结束出差");
+
+    controller.revoke("delegation-2", { id: "user-a" } as never, undefined, "临时撤回");
+    expect(revoke).toHaveBeenCalledWith("delegation-2", "user-a", "临时撤回");
+  });
 });

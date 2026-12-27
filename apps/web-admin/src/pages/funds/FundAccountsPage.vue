@@ -193,6 +193,9 @@ const activeGroup = computed<FundAccountGroup>({
 const todoBannerExpanded = ref(false);
 const ledgerScopeKey = ref(typeof route.query.account === "string" ? route.query.account : "");
 const ledgerIncludeNonEffective = ref(route.query.includeNonEffective === "1");
+const routeProjectId = computed(() =>
+  typeof route.query.projectId === "string" ? route.query.projectId.trim() : ""
+);
 const publicCashNeedsCustodianSetup = computed(() =>
   Boolean(data.value.accounts.find(account => account.kind === "public_cash")?.needsCustodianSetup)
 );
@@ -1818,6 +1821,7 @@ onMounted(load);
           v-if="activeView === 'advance-receipts'"
           :accounts="data.accounts"
           :projects="data.projects"
+          :initial-project-id="routeProjectId"
           :can-operate="canOperateFundTabs"
         />
         <NonOperatingIncomesPanel

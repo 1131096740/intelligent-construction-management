@@ -599,11 +599,12 @@ export class ApprovalDelegationService {
     });
   }
 
-  async revoke(id: string, actorUserId: string) {
+  async revoke(id: string, actorUserId: string, reason?: string) {
     if (!this.prisma) {
       throw new Error("Prisma service is required to revoke approval delegation");
     }
 
+    const normalizedReason = typeof reason === "string" ? reason.trim() : "";
     const delegation = await this.prisma.approvalDelegation.findUnique({ where: { id } });
 
     if (!delegation) {
@@ -619,7 +620,19 @@ export class ApprovalDelegationService {
         if (!current || current.fromUserId !== actorUserId) throw new ForbiddenException("只有委托发起人可以撤销这条审批委托");
         if (!current.enabled) throw new BadRequestException("这条审批委托已撤销，无需重复操作");
         const updated = await tx.approvalDelegation.update({ where: { id }, data: { enabled: false } });
-        await this.audit.record(tx, { actorUserId, action: "approval.delegation.revoke", businessType: "approval_delegation", businessId: id, metadata: { toUserId: current.toUserId, actionKey: current.actionKey, resourceType: current.resourceType, resourceId: current.resourceId } });
+        await this.audit.record(tx, {
+          actorUserId,
+          action: "approval.delegation.revoke",
+          businessType: "approval_delegation",
+          businessId: id,
+          metadata: {
+            toUserId: current.toUserId,
+            actionKey: current.actionKey,
+            resourceType: current.resourceType,
+            resourceId: current.resourceId,
+            ...(normalizedReason ? { reason: normalizedReason } : {})
+          }
+        });
         return updated;
       });
     }
@@ -642,7 +655,10 @@ export class ApprovalDelegationService {
       action: "approval.delegation.revoke",
       businessType: "approval_delegation",
       businessId: id,
-      metadata: { toUserId: delegation.toUserId }
+      metadata: {
+        toUserId: delegation.toUserId,
+        ...(normalizedReason ? { reason: normalizedReason } : {})
+      }
     });
 
     return updated;

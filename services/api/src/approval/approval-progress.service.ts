@@ -2540,6 +2540,7 @@ export class ApprovalProgressService {
       submittedAt,
       resultLabel,
       businessCode,
+      projectId: business.projectId ?? null,
       projectName: project?.name ?? "非项目费用", applicant: applicantPerson, status: instance.status,
       executionMode: executionModeOfApprovalRound(instance.frozenNodes),
       canReturnToPrevious: canReturnToPreviousApprovalNode(instance.frozenNodes, instance.currentNodeIndex, instance.status),

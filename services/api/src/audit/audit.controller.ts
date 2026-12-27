@@ -20,7 +20,9 @@ export class AuditController {
     @Query("fileName") fileName?: string,
     @Query("downloadReason") downloadReason?: string,
     @Query("dateFrom") dateFrom?: string,
-    @Query("dateTo") dateTo?: string
+    @Query("dateTo") dateTo?: string,
+    @Query("sortBy") sortBy?: string,
+    @Query("sortOrder") sortOrder?: string
   ) {
     const query: FileDownloadAuditListQuery = {
       limit,
@@ -32,7 +34,9 @@ export class AuditController {
       fileName,
       downloadReason,
       dateFrom,
-      dateTo
+      dateTo,
+      sortBy,
+      sortOrder
     };
     const hasExtendedQuery = Object.entries(query).some(
       ([key, value]) => key !== "limit" && typeof value === "string" && value.trim().length > 0
@@ -55,7 +59,9 @@ export class AuditController {
     @Query("action") action?: string,
     @Query("businessType") businessType?: string,
     @Query("dateFrom") dateFrom?: string,
-    @Query("dateTo") dateTo?: string
+    @Query("dateTo") dateTo?: string,
+    @Query("sortBy") sortBy?: string,
+    @Query("sortOrder") sortOrder?: string
   ) {
     const query: AuditLogListQuery = {
       limit,
@@ -68,7 +74,9 @@ export class AuditController {
       action,
       businessType,
       dateFrom,
-      dateTo
+      dateTo,
+      sortBy,
+      sortOrder
     };
     const hasExtendedQuery = Object.entries(query).some(
       ([key, value]) => key !== "limit" && typeof value === "string" && value.trim().length > 0

@@ -32,7 +32,7 @@ import {
   type BusinessEntrySceneAccessPolicy
 } from "./business-entry-scene-access";
 
-const projectFinanceRoles = ["finance_accountant", "finance_director"] as const;
+const projectFinanceRoles = ACTION_REQUIRED_ROLES["project.operating_profile.manage"];
 const upstreamFundFactRecordRoles = ACTION_REQUIRED_ROLES["project.upstream_fund_fact.record"];
 const upstreamFundFactViewRoles = OWNER_SETTLEMENT_PAYMENT_READ_ROLE_KEYS;
 const upstreamFundFactPermissions = {
@@ -888,7 +888,7 @@ export const BUSINESS_ENTRY_SCENE_ACCESS_POLICIES: readonly BusinessEntrySceneAc
       permission: {
         kind: "business_action",
         action: "project.operating_profile.manage",
-        roleScope: "project"
+        roleScope: "effective"
       }
     },
     ...OPERATING_TAKEOVER_SCENE_DEFINITIONS.map((definition) => ({

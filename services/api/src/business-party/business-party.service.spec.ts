@@ -968,4 +968,40 @@ describe("BusinessPartyService", () => {
     expect("updateContractPartyRole" in BusinessPartyService.prototype).toBe(false);
     expect("removeContractParty" in BusinessPartyService.prototype).toBe(false);
   });
+
+  it.each(["engineering_department_director", "engineering_director"] as const)(
+    "allows %s to read business party detail without 403",
+    async (roleKey) => {
+      const prisma = {
+        user: {
+          findUnique: jest.fn().mockResolvedValue({ isActive: true }),
+          findMany: jest.fn().mockResolvedValue([{ id: "creator-1", name: "综合主管" }])
+        },
+        userPosition: {
+          findMany: jest.fn().mockResolvedValueOnce([{ positionId: "pos-1" }]).mockResolvedValueOnce([])
+        },
+        projectMember: { findMany: jest.fn().mockResolvedValue([]) },
+        position: { findMany: jest.fn().mockResolvedValue([{ key: roleKey }]) },
+        businessParty: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "party-1",
+            name: "测试合作单位",
+            status: "active",
+            createdByUserId: "creator-1"
+          })
+        },
+        businessPartyVersion: {
+          findMany: jest.fn().mockResolvedValue([
+            { id: "ver-1", businessPartyId: "party-1", versionNo: 1, createdByUserId: "creator-1", snapshot: {} }
+          ])
+        }
+      };
+      const service = new BusinessPartyService(prisma as never, audit as never);
+
+      await expect(service.get("party-1", "eng-1")).resolves.toMatchObject({
+        party: expect.objectContaining({ id: "party-1", name: "测试合作单位", createdByName: "综合主管" }),
+        versions: [expect.objectContaining({ id: "ver-1", versionNo: 1 })]
+      });
+    }
+  );
 });

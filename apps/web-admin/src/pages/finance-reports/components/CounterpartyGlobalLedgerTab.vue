@@ -360,7 +360,13 @@ const summaryCards = computed<ReportKpiCard[]>(() => {
       value: formatReportYuan(s.totalInboundAdvancePayableYuan),
       tone: "fr-amount--neutral",
       hint: "查看资金账户",
-      to: { path: "/资金账户", query: buildReportDrilldownQuery({ projectId: projectIdFilter.value }) },
+      to: {
+        path: "/资金账户",
+        query: {
+          tab: "advance-receipts",
+          ...buildReportDrilldownQuery({ projectId: projectIdFilter.value })
+        }
+      },
       fallbackTo: {
         path: "/资金账户/内部银行总表",
         query: buildReportDrilldownQuery({ projectId: projectIdFilter.value })

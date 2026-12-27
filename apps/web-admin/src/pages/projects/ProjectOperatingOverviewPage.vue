@@ -2552,7 +2552,6 @@ const canRecordConstructionPayments = computed(
   () =>
     !isAccountantReadonly.value &&
     (actorRoleSet.value.has("comprehensive_director") ||
-      actorRoleSet.value.has("finance_staff") ||
       actorRoleSet.value.has("finance_director"))
 );
 const canRecordConstructionDeductions = computed(
@@ -2634,10 +2633,7 @@ const upwardRemittanceLinkage = useUpwardRemittanceFundLinkage({
   mode: upwardRemittanceLinkageMode
 });
 const canConfirmConstructionDeductionWritten = computed(
-  () =>
-    auth.user?.roleKeys.some((role) =>
-      ["finance_accountant", "finance_director"].includes(role)
-    ) ?? false
+  () => auth.user?.roleKeys.includes("finance_director") ?? false
 );
 const canConfirmConstructionDeductionOral = computed(
   () => auth.user?.roleKeys.includes("finance_director") ?? false
@@ -4141,9 +4137,7 @@ function canConfirmUpstreamFundFact(fact: ProjectUpstreamFundFactReadModel) {
   ) {
     return roles.includes("finance_director");
   }
-  return fact.basisType === "oral"
-    ? roles.includes("finance_director")
-    : roles.some((role) => role === "finance_accountant" || role === "finance_director");
+  return roles.includes("finance_director");
 }
 
 function openUpstreamFundConfirmation(fact: ProjectUpstreamFundFactReadModel) {

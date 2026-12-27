@@ -161,17 +161,23 @@ export class SpotProcurementApprovalNotificationService extends DutyNotification
     return (await tx.approvalActionLog.createMany({ data: intents, skipDuplicates: true })).count > 0;
   }
 
-  async queuePurchaseInTransaction(tx: Prisma.TransactionClient, round: Pick<ApprovalInstance, "id" | "status" | "applicantUserId">,
-    projectId: string, businessCode: string): Promise<boolean> {
+  async queuePurchaseInTransaction(tx: Prisma.TransactionClient, round: Pick<ApprovalInstance, "id" | "status" | "applicantUserId"> & { businessId?: string },
+    projectId: string, businessCode: string, procurementId?: string): Promise<boolean> {
     if (round.status !== "approved") return false;
     const assignments = await loadProjectApprovalAssignments(tx, projectId, ["material_staff"]);
     const recipients = [...new Set(assignments.filter(row => row.userIsActive && row.projectId === projectId && row.roleKey === "material_staff").map(row => row.userId))];
     if (!recipients.length) return false;
+    let resolvedProcurementId = procurementId;
+    if (!resolvedProcurementId && typeof round.businessId === "string" && round.businessId.trim() && typeof tx.spotProcurementVersion?.findUnique === "function") {
+      const version = await tx.spotProcurementVersion.findUnique({ where: { id: round.businessId }, select: { procurementId: true } });
+      resolvedProcurementId = version?.procurementId ?? undefined;
+    }
+    const link = resolvedProcurementId ? approvalDutyTarget("spotProcurement", resolvedProcurementId) : "/零星采购工作台";
     return (await tx.approvalActionLog.createMany({ skipDuplicates: true, data: recipients.map(recipientId => ({
       id: originalId(round.id, "purchase", recipientId),
       approvalInstanceId: round.id, actorUserId: round.applicantUserId, action: "system_notification", metadata: {
         kind: KIND, event: "queued", phase: "purchase", nodeIndex: 0, recipientId, projectId, businessCode, dutyName: "项目物资采购",
-        link: "/零星材料采购"
+        link
       }
     })) })).count > 0;
   }
@@ -237,7 +243,7 @@ export class SpotProcurementApprovalNotificationService extends DutyNotification
           if (current && snapshot) {
             const {business} = snapshot;
             const added = current.status === "approved"
-              ? await this.queuePurchaseInTransaction(tx, current, business.projectId, business.code)
+              ? await this.queuePurchaseInTransaction(tx, current, business.projectId, business.code, business.id)
               : await this.queueInTransaction(tx, current, business.projectId, business.code);
             if (added) enqueuedAny = true;
           }
