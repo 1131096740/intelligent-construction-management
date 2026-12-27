@@ -437,6 +437,8 @@
                     </t-tag>
                   </span>
                   <span class="continuous-queue-drawer__item-meta">
+                    <span v-if="entry.projectName">{{ entry.projectName }}</span>
+                    <span v-if="entry.payerName || entry.payeeName">{{ [entry.payerName, entry.payeeName].filter(Boolean).join(" → ") }}</span>
                     <span v-if="entry.businessCode" class="jg-mono-code">{{ entry.businessCode }}</span>
                     <span v-if="entry.currentNode">{{ entry.currentNode }}</span>
                     <span v-if="entry.amountText" class="jg-money">{{ entry.amountText }}</span>
@@ -479,6 +481,8 @@
                     </t-tag>
                   </span>
                   <span class="continuous-queue-drawer__item-meta">
+                    <span v-if="entry.projectName">{{ entry.projectName }}</span>
+                    <span v-if="entry.payerName || entry.payeeName">{{ [entry.payerName, entry.payeeName].filter(Boolean).join(" → ") }}</span>
                     <span v-if="entry.businessCode" class="jg-mono-code">{{ entry.businessCode }}</span>
                     <span v-if="entry.currentNode">{{ entry.currentNode }}</span>
                     <span v-if="entry.amountText" class="jg-money">{{ entry.amountText }}</span>
@@ -520,6 +524,8 @@
                     </t-tag>
                   </span>
                   <span class="continuous-queue-drawer__item-meta">
+                    <span v-if="entry.projectName">{{ entry.projectName }}</span>
+                    <span v-if="entry.payerName || entry.payeeName">{{ [entry.payerName, entry.payeeName].filter(Boolean).join(" → ") }}</span>
                     <span v-if="entry.businessCode" class="jg-mono-code">{{ entry.businessCode }}</span>
                     <span v-if="entry.amountText" class="jg-money">{{ entry.amountText }}</span>
                   </span>

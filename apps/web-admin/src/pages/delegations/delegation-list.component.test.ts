@@ -41,6 +41,7 @@ function compile(file: string, dependencies: Record<string, unknown>): Vue.Compo
   return exports.default;
 }
 
+const compactMode = Vue.ref(false);
 const page = compile("./DelegationListPage.vue", {
   "../../api/core-flow-read.api": api,
   "../../api/error-message": errors,
@@ -55,7 +56,7 @@ const page = compile("./DelegationListPage.vue", {
   },
   "../../auth/auth.store": { useAuthStore },
   "../../app/use-table-preferences": tablePrefsModule,
-  "../../composables/useCompactViewport": { useCompactContainer: () => Vue.ref(false) },
+  "../../composables/useCompactViewport": { useCompactContainer: () => compactMode },
   "../../components/JgPageHeader.vue": {
     default: compile("../../components/JgPageHeader.vue", {
       "vue-router": { routerKey: Symbol("router") },
@@ -63,7 +64,52 @@ const page = compile("./DelegationListPage.vue", {
       "./JgBusinessHelp.vue": { default: defineComponent({ props: ["term", "text", "title", "label", "placement"], setup: () => () => null }) }
     })
   },
-  "../../components/BusinessRecordCard.vue": { default: compile("../../components/BusinessRecordCard.vue", {}) },
+  "../../components/JgMobileRecordCard.vue": {
+    default: defineComponent({
+      inheritAttrs: false,
+      props: ["title", "code", "subtitle", "statusLabel", "statusTone", "parties", "facts", "footerMeta"],
+      setup(props, { slots }) {
+        return () =>
+          h("mobile-record-card", { title: props.title, code: props.code }, [
+            h("span", props.title ?? ""),
+            props.subtitle ? h("span", props.subtitle) : null,
+            props.code ? h("span", props.code) : null,
+            props.statusLabel ? h("span", props.statusLabel) : null,
+            props.parties
+              ? h(
+                  "party-pair",
+                  `${props.parties.payerLabel ?? "委托人"}：${props.parties.payerName ?? ""} → ${props.parties.payeeLabel ?? "受托人"}：${props.parties.payeeName ?? ""}`
+                )
+              : null,
+            ...(Array.isArray(props.facts)
+              ? props.facts.map((fact: { label: string; value?: string }) => h("span", `${fact.label}：${fact.value ?? ""}`))
+              : []),
+            ...(slots.tags?.() ?? []),
+            ...(slots.actions?.() ?? [])
+          ]);
+      }
+    })
+  },
+  "../../components/JgPartyPair.vue": {
+    default: defineComponent({
+      props: ["payerName", "payeeName", "payerLabel", "payeeLabel", "layout"],
+      setup(props) {
+        return () =>
+          h(
+            "party-pair",
+            `${props.payerLabel ?? "付款方"}：${props.payerName ?? ""} → ${props.payeeLabel ?? "收款方"}：${props.payeeName ?? ""}`
+          );
+      }
+    })
+  },
+  "../../components/JgStatusTag.vue": {
+    default: defineComponent({
+      props: ["label", "tone", "dot", "variant"],
+      setup(props) {
+        return () => h("tag", { theme: props.tone }, props.label);
+      }
+    })
+  },
   "../../components/JgActionButton.vue": { default: compile("../../components/JgActionButton.vue", {}) },
   "../../components/JgBusinessRecordLink.vue": { default: defineComponent({ props: ["to", "label"], setup: (p) => () => h("a", { href: p.to, target: "_blank", rel: "noopener noreferrer" }, p.label) }) },
   "../../components/JgLedgerTable.vue": {
@@ -110,7 +156,7 @@ function mount() {
 function all(root:Node):Node[]{return [root,...root.children.flatMap(all)];}
 function text(root:Node):string{return all(root).map(value=>value.text+String(value.props.message??"")+String(value.props.header??"")).join("");}
 async function flush(){await nextTick();await new Promise(resolve=>setTimeout(resolve,0));await nextTick();}
-beforeEach(()=>{setActiveStoreRegistry(createStoreRegistry());useAuthStore().$patch({accessToken:"synthetic-access",refreshToken:"synthetic-refresh",user:{id:"manager",name:"项目经理",phone:"13800000001",roleKeys:["project_manager"],globalRoleKeys:[],mustChangePassword:false}});});
+beforeEach(()=>{compactMode.value=false;setActiveStoreRegistry(createStoreRegistry());useAuthStore().$patch({accessToken:"synthetic-access",refreshToken:"synthetic-refresh",user:{id:"manager",name:"项目经理",phone:"13800000001",roleKeys:["project_manager"],globalRoleKeys:[],mustChangePassword:false}});});
 afterEach(()=>{cleanup.splice(0).forEach(fn=>fn());vi.unstubAllGlobals();});
 it("从委托台账选择具体职责、受托人及期限后只提交该范围",async()=>{
  const posted: unknown[]=[];
@@ -356,4 +402,42 @@ it("委托台账读取失败时不显示底层异常", async () => {
   } finally {
     load.mockRestore();
   }
+});
+
+it("手机端使用 JgMobileRecordCard 清晰渲染委托人→受托人（JgPartyPair）、范围/项目、有效期与状态", async () => {
+  compactMode.value = true;
+  vi.stubGlobal("fetch", async (url: string) => {
+    if (url.includes("duty-options")) return Response.json([]);
+    return Response.json([
+      {
+        id: "d-mobile-1",
+        fromUserId: "manager",
+        fromUserName: "张项目经理",
+        toUserId: "delegate",
+        toUserName: "李副经理",
+        enabled: true,
+        startsAt: "2026-11-01T00:00:00Z",
+        endsAt: "2099-01-01T00:00:00Z",
+        createdAt: "2026-11-02T00:00:00Z",
+        businessCode: "LXCG-2026-018",
+        projectName: "锦绣花园项目",
+        summary: "零星材料采购审批临时委托",
+        scopeLabel: "锦绣花园项目 · 零星采购审批",
+        targetPath: "/零星采购/sp-018"
+      }
+    ]);
+  });
+  const root = mount();
+  await flush();
+
+  const cards = all(root).filter((n) => n.tag === "mobile-record-card");
+  expect(cards).toHaveLength(1);
+  const fullText = text(cards[0]!);
+  expect(fullText).toContain("委托人：张项目经理 → 受托人：李副经理");
+  expect(fullText).toContain("锦绣花园项目");
+  expect(fullText).toContain("零星材料采购审批临时委托");
+  expect(fullText).toContain("生效中");
+  expect(fullText).toContain("生效时间");
+  expect(fullText).toContain("失效时间");
+  expect(all(root).filter((n) => n.tag === "ledger-table")).toHaveLength(0);
 });

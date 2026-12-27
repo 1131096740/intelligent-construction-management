@@ -20,8 +20,10 @@ import {
 import { useAuthStore } from "../../auth/auth.store";
 import DurableFilePicker from "../../components/DurableFilePicker.vue";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
+import JgFormActionBar from "../../components/JgFormActionBar.vue";
 import JgFormDraftBar from "../../components/JgFormDraftBar.vue";
 import JgMoneyInput from "../../components/JgMoneyInput.vue";
+import JgSubmitResult, { resolveApprovalSmsTimingHint } from "../../components/JgSubmitResult.vue";
 import { useServerFormDraft } from "../../composables/useServerFormDraft";
 import { toastSuccess } from "../../lib/feedback-toast";
 import { notifySaveDraftAndStartNextResult } from "../../lib/form-draft-next";
@@ -66,6 +68,17 @@ const abandoning = ref(false);
 const options = ref<OutboundLoanOptionsResponse | null>(null);
 const evidenceFile = ref<OutboundLoanPrivateFile | null>(null);
 const draftRecheckWarnings = ref<string[]>([]);
+const submittedResult = ref<{
+  code: string;
+  title: string;
+  subtitle: string;
+  amountText: string;
+  scopeLabel: string;
+  borrowerName: string;
+  approvalRoute: string[];
+  smsTimingHint: string;
+  detailPath: string;
+} | null>(null);
 
 const form = reactive({
   borrowerKind: "" as OutboundLoanBorrowerKind | "",
@@ -274,6 +287,57 @@ const approvalFlowSummary = computed(() =>
     : "公司层面出借（未挂项目）走 3 岗多人审批：综合部主管 + 财务主管 + 总经理/董事长（二选一）。审批通过后进入已批待放款。"
 );
 
+const currentBorrowerLabel = computed(() => {
+  if (form.borrowerKind === "construction_enterprise") {
+    return (
+      options.value?.constructionEnterprises.find(
+        (item) => item.id === form.borrowerBusinessPartyId
+      )?.name ?? form.borrowerName.trim()
+    );
+  }
+  return (
+    form.borrowerName.trim() ||
+    (options.value?.employees.find((item) => item.id === form.borrowerUserId)?.name ?? "")
+  );
+});
+
+const approvalRouteSteps = computed(() =>
+  form.projectId
+    ? ["项目经理", "综合部主管", "财务主管", "董事长/总经理（二选一）"]
+    : ["综合部主管", "财务主管", "董事长/总经理（二选一）"]
+);
+
+const missingRequiredItems = computed(() => {
+  const items: string[] = [];
+  if (!form.borrowerKind) items.push("借款人类型");
+  if (form.borrowerKind === "construction_enterprise" && !form.borrowerBusinessPartyId) {
+    items.push("借款施工企业");
+  }
+  if (form.borrowerKind === "person" && !form.borrowerUserId && !form.borrowerName.trim()) {
+    items.push("借款人姓名");
+  }
+  if (form.borrowerKind === "other" && !form.borrowerName.trim()) {
+    items.push("外部单位名称");
+  }
+  if (!canApplyCompanyLevel.value && !form.projectId) items.push("关联项目");
+  if (!form.amountYuan.trim()) items.push("出借金额");
+  if (!form.reason.trim()) items.push("借款事由");
+  return items;
+});
+
+function handleActionBarSaveDraft() {
+  if (canEditDraft.value) {
+    void saveDraft();
+    return;
+  }
+  void handleManualSaveServerDraft();
+}
+
+async function handleCreateAnother() {
+  submittedResult.value = null;
+  await resetFormForNextEntry();
+}
+
 async function uploadCreateOutboundLoanEvidenceWithCapability(
   file: File,
   idempotencyKey: string
@@ -469,6 +533,8 @@ async function submit() {
 
   submitting.value = true;
   try {
+    const projectName =
+      options.value?.projects.find((item) => item.id === form.projectId)?.name ?? "公司层面出借";
     if (isResubmit.value && editId.value) {
       const updated = await resubmitOutboundLoanWithCapability(editId.value, {
         expectedRevision: editRevision.value,
@@ -476,7 +542,17 @@ async function submit() {
       });
       unsavedGuard.markSubmitted();
       toastSuccess(`对外出借申请 ${updated.code} 已修改并重新提交审批`);
-      await router.replace(`/借款总台账/对外出借/${encodeURIComponent(updated.id)}`);
+      submittedResult.value = {
+        code: updated.code,
+        title: "对外出借申请已重新提交审批",
+        subtitle: "已重新发起多人审批流程，审批通过后将进入已批待放款队列。",
+        amountText: basePayload.amountYuan,
+        scopeLabel: projectName,
+        borrowerName: currentBorrowerLabel.value,
+        approvalRoute: approvalRouteSteps.value,
+        smsTimingHint: resolveApprovalSmsTimingHint(),
+        detailPath: `/借款总台账/对外出借/${encodeURIComponent(updated.id)}`
+      };
       return;
     }
 
@@ -487,7 +563,17 @@ async function submit() {
     await formDraft.consumeDraft();
     unsavedGuard.markSubmitted();
     toastSuccess(`对外出借申请 ${created.code} 已提交多人审批`);
-    await router.replace(`/借款总台账/对外出借/${encodeURIComponent(created.id)}`);
+    submittedResult.value = {
+      code: created.code,
+      title: "对外出借申请已提交审批",
+      subtitle: "已进入多人审批流程，审批通过后将推送至对应放款岗位办理放款。",
+      amountText: basePayload.amountYuan,
+      scopeLabel: projectName,
+      borrowerName: currentBorrowerLabel.value,
+      approvalRoute: approvalRouteSteps.value,
+      smsTimingHint: resolveApprovalSmsTimingHint(),
+      detailPath: `/借款总台账/对外出借/${encodeURIComponent(created.id)}`
+    };
   } catch (failure) {
     submitError.value = formatUnknownApiError(failure, "对外出借申请提交失败，请核对后重试");
   } finally {
@@ -555,10 +641,51 @@ onMounted(initPage);
   <JgActionPageShell
     :title="isResubmit ? '修改并重新提交对外出借申请' : '发起对外出借申请'"
     subtitle="对外出借为纯资金往来（绝不直接计入项目成本或合同已付），经多人审批通过后由实付权限岗位办理放款。"
-    :business-code="editCode"
+    :business-code="submittedResult ? submittedResult.code : editCode"
+    :status-label="submittedResult ? '审批中' : ''"
+    :status-tone="submittedResult ? 'primary' : 'default'"
     :back-to="isResubmit && editId ? `/借款总台账/对外出借/${encodeURIComponent(editId)}` : '/借款总台账'"
     :back-label="isResubmit ? '返回出借详情' : '返回借款总台账'"
+    :busy="submitting || savingDraft || abandoning"
+    :sticky-footer="!submittedResult && !loading && !loadError"
   >
+    <template
+      v-if="canAbandonDraft && !submittedResult"
+      #header-actions
+    >
+      <t-button
+        theme="danger"
+        variant="outline"
+        :disabled="submitting || savingDraft || abandoning"
+        @click="abandonReason = ''; abandonDialogVisible = true"
+      >
+        放弃申请
+      </t-button>
+    </template>
+
+    <JgSubmitResult
+      v-if="submittedResult"
+      :title="submittedResult.title"
+      :subtitle="submittedResult.subtitle"
+      :business-code="submittedResult.code"
+      :amount-text="submittedResult.amountText"
+      amount-label="出借本金金额"
+      business-type-label="对外出借申请"
+      :scope-label="submittedResult.scopeLabel"
+      payee-label="借款人"
+      :payee-name="submittedResult.borrowerName"
+      :approval-route="submittedResult.approvalRoute"
+      :sms-timing-hint="submittedResult.smsTimingHint"
+      primary-action-label="查看单据详情"
+      :primary-action-to="submittedResult.detailPath"
+      create-another-label="继续新建"
+      :show-create-another="!isResubmit"
+      secondary-action-label="返回借款总台账"
+      secondary-action-to="/借款总台账"
+      @create-another="handleCreateAnother"
+    />
+
+    <template v-else>
     <t-alert
       v-if="loadError"
       theme="error"
@@ -589,7 +716,19 @@ onMounted(initPage);
         v-if="!isResubmit && canSubmitForm"
         :draft="formDraft"
         :disabled="submitting || uploading"
-      />
+      >
+        <template #actions>
+          <t-button
+            size="small"
+            variant="outline"
+            :loading="formDraft.status.value === 'saving'"
+            :disabled="submitting || uploading || formDraft.status.value === 'conflict'"
+            @click="handleSaveServerDraftAndStartNext"
+          >
+            存稿并录下一笔
+          </t-button>
+        </template>
+      </JgFormDraftBar>
       <t-alert
         v-if="draftRecheckWarnings.length"
         theme="warning"
@@ -747,63 +886,32 @@ onMounted(initPage);
           theme="error"
           :message="submitError"
         />
-
-        <div class="outbound-loan-form__actions">
-          <t-button
-            variant="outline"
-            :disabled="submitting || savingDraft || abandoning"
-            @click="router.push(isResubmit && editId ? `/借款总台账/对外出借/${encodeURIComponent(editId)}` : '/借款总台账')"
-          >
-            取消返回
-          </t-button>
-          <t-button
-            v-if="canAbandonDraft"
-            theme="danger"
-            variant="outline"
-            :disabled="submitting || savingDraft || abandoning"
-            @click="abandonReason = ''; abandonDialogVisible = true"
-          >
-            放弃申请
-          </t-button>
-          <t-button
-            v-if="!isResubmit && canSubmitForm"
-            variant="outline"
-            theme="primary"
-            :loading="formDraft.status.value === 'saving'"
-            :disabled="submitting || uploading || formDraft.status.value === 'conflict'"
-            @click="handleManualSaveServerDraft"
-          >
-            保存草稿
-          </t-button>
-          <t-button
-            v-if="!isResubmit && canSubmitForm"
-            variant="outline"
-            :loading="formDraft.status.value === 'saving'"
-            :disabled="submitting || uploading || formDraft.status.value === 'conflict'"
-            @click="handleSaveServerDraftAndStartNext"
-          >
-            存稿并录下一笔
-          </t-button>
-          <t-button
-            v-if="canEditDraft"
-            variant="outline"
-            :loading="savingDraft"
-            :disabled="uploading || submitting || abandoning || !canSubmitForm"
-            @click="saveDraft"
-          >
-            保存草稿
-          </t-button>
-          <t-button
-            theme="primary"
-            :loading="submitting"
-            :disabled="uploading || savingDraft || abandoning || !canSubmitForm"
-            @click="submit"
-          >
-            {{ isResubmit ? "保存并重新提交多人审批" : "提交对外出借多人审批" }}
-          </t-button>
-        </div>
       </t-card>
     </div>
+    </template>
+
+    <template
+      v-if="!submittedResult && !loading && !loadError"
+      #footer
+    >
+      <JgFormActionBar
+        :missing-count="missingRequiredItems.length"
+        :missing-items="missingRequiredItems"
+        :amount-text="form.amountYuan.trim() || undefined"
+        amount-label="出借本金"
+        cancel-label="取消返回"
+        draft-label="保存草稿"
+        :show-draft="(!isResubmit && canSubmitForm) || canEditDraft"
+        :primary-label="isResubmit ? '保存并重新提交多人审批' : '提交对外出借多人审批'"
+        :busy="submitting || savingDraft || abandoning"
+        :draft-loading="canEditDraft ? savingDraft : formDraft.status.value === 'saving'"
+        :primary-loading="submitting"
+        :disabled="uploading || savingDraft || abandoning || !canSubmitForm || (!isResubmit && formDraft.status.value === 'conflict')"
+        @cancel="router.push(isResubmit && editId ? `/借款总台账/对外出借/${encodeURIComponent(editId)}` : '/借款总台账')"
+        @save-draft="handleActionBarSaveDraft"
+        @submit="submit"
+      />
+    </template>
 
     <t-dialog
       attach="body"
@@ -868,13 +976,5 @@ onMounted(initPage);
   font-size: var(--jg-font-size-body);
   color: var(--jg-color-text-primary);
   overflow-wrap: anywhere;
-}
-
-.outbound-loan-form__actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: var(--jg-space-md);
-  margin-top: var(--jg-space-md);
 }
 </style>

@@ -15,8 +15,16 @@ import { useContinuousApprovalStore } from "../../stores/continuous-approval.sto
 import DurableFilePicker from "../../components/DurableFilePicker.vue";
 import MultiDutySmsStatusPanel from "../../components/MultiDutySmsStatusPanel.vue";
 import BusinessStatusSummary from "../../components/BusinessStatusSummary.vue";
+import JgAmount from "../../components/JgAmount.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
+import JgFilterBar, { type JgFilterChip } from "../../components/JgFilterBar.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
+import JgMobileRecordCard, {
+  type JgMobileRecordFact,
+  type JgMobileRecordParties,
+  type JgMobileRecordSecondaryAmount
+} from "../../components/JgMobileRecordCard.vue";
+import JgPartyPair from "../../components/JgPartyPair.vue";
 import JgPendingHandlerCell from "../../components/JgPendingHandlerCell.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
 import JgPageHeader from "../../components/JgPageHeader.vue";
@@ -69,6 +77,12 @@ import {
 import { useUnsavedChangesGuard } from "../../lib/unsaved-changes-guard";
 import { roleLabels } from "../settings/approval-flow-readonly.config";
 import { useCompactViewport } from "../../composables/useCompactViewport";
+import {
+  COMPANY_TRANSFER_STATUS_OPTIONS,
+  filterCompanyTransferRows,
+  resolveCompanyTransferStatusTone,
+  type CompanyTransferStatusFilter
+} from "./company-transfer-filter.helpers";
 
 const auth = useAuthStore();
 const isMobile = useCompactViewport();
@@ -81,6 +95,8 @@ const page = ref(1);
 const project = ref(typeof route.query.projectId === "string" ? route.query.projectId : "");
 const company = ref(typeof route.query.companyId === "string" ? route.query.companyId : "");
 const asOf = ref(typeof route.query.asOf === "string" ? route.query.asOf : "");
+const searchKeyword = ref(typeof route.query.q === "string" ? route.query.q : "");
+const statusFilter = ref<CompanyTransferStatusFilter>("");
 const bankProject = ref<string | null>(null);
 
 const effectiveRoles = computed(() => resolveEffectiveRoleKeys(auth.user));
@@ -103,6 +119,101 @@ const registeredVoucherScope = `company-transfer-voucher:${crypto.randomUUID()}`
 
 const runTransferAttachmentMutation = async (task: () => Promise<void>) => { await task(); };
 const visibleRows = computed(() => isTransferDetail.value ? (detail.value ? [detail.value] : []) : data.value?.rows ?? []);
+const filteredVisibleRows = computed(() =>
+  isTransferDetail.value
+    ? visibleRows.value
+    : filterCompanyTransferRows(visibleRows.value, {
+        keyword: searchKeyword.value,
+        status: statusFilter.value
+      })
+);
+const hasTransferFilters = computed(() =>
+  Boolean(searchKeyword.value.trim() || statusFilter.value || project.value || company.value || asOf.value)
+);
+const transferFilterChips = computed<JgFilterChip[]>(() => {
+  const chips: JgFilterChip[] = [];
+  if (statusFilter.value) {
+    const label = COMPANY_TRANSFER_STATUS_OPTIONS.find(o => o.value === statusFilter.value)?.label ?? statusFilter.value;
+    chips.push({ key: "status", label: "状态", valueLabel: label });
+  }
+  if (project.value) {
+    const label = data.value?.projects.find(p => p.id === project.value)?.name ?? "已选项目";
+    chips.push({ key: "project", label: "项目", valueLabel: label });
+  }
+  if (company.value) {
+    const label = companyOptions.value.find(c => c.value === company.value)?.label ?? "已选公司";
+    chips.push({ key: "company", label: "公司", valueLabel: label });
+  }
+  if (asOf.value) {
+    chips.push({ key: "asOf", label: "基准日", valueLabel: asOf.value });
+  }
+  return chips;
+});
+function resetTransferFilters() {
+  searchKeyword.value = "";
+  statusFilter.value = "";
+  project.value = "";
+  company.value = "";
+  asOf.value = "";
+}
+function removeTransferFilterChip(chipKey: string) {
+  if (chipKey === "status") statusFilter.value = "";
+  else if (chipKey === "project") project.value = "";
+  else if (chipKey === "company") company.value = "";
+  else if (chipKey === "asOf") asOf.value = "";
+}
+function transferPayerDisplay(row: TransferRow): string {
+  return row.sourceScope ? `${row.sourceCompany}（${row.sourceScope}）` : row.sourceCompany;
+}
+function transferPayeeDisplay(row: TransferRow): string {
+  return row.destinationScope ? `${row.destinationCompany}（${row.destinationScope}）` : row.destinationCompany;
+}
+function mobileTransferParties(row: TransferRow): JgMobileRecordParties {
+  return {
+    payerName: transferPayerDisplay(row),
+    payeeName: transferPayeeDisplay(row),
+    payerLabel: "转出公司",
+    payeeLabel: "转入公司"
+  };
+}
+function mobileTransferSecondaryAmounts(row: TransferRow): JgMobileRecordSecondaryAmount[] {
+  if (isV2Transfer(row)) {
+    return [
+      { label: "已实付", value: formatCentsDisplay(row.sentCents) },
+      { label: "剩余待转", value: formatCentsDisplay(remainingTransferCents(row).toString()) }
+    ];
+  }
+  return [
+    { label: "已出款", value: formatCentsDisplay(row.sentCents) },
+    { label: "在途", value: formatCentsDisplay(row.inTransitCents) }
+  ];
+}
+function mobileTransferFacts(row: TransferRow): JgMobileRecordFact[] {
+  const facts: JgMobileRecordFact[] = [];
+  if (row.currentHandlerNames?.length) {
+    facts.push({
+      key: "handlers",
+      label: LEDGER_PENDING_HANDLER_COLUMN_TITLE,
+      value: row.currentHandlerNames.join("、"),
+      subtext: row.currentHandlerSubtitle || undefined
+    });
+  }
+  if (row.onBehalfRepayment) {
+    facts.push({
+      key: "onBehalf",
+      label: "第三家代还",
+      value: `${row.sourceCompany} 代 ${row.repaymentDebtorCompany} 归还 ${row.destinationCompany}`,
+      fullWidth: true
+    });
+  }
+  if (row.accountRemark) {
+    facts.push({ key: "remark", label: "账号 / 备注", value: row.accountRemark, fullWidth: true });
+  }
+  if (row.originalReference) {
+    facts.push({ key: "orig", label: "归还原往来", value: row.originalReference, fullWidth: true });
+  }
+  return facts;
+}
 const expandedApprovalIds = ref<Record<string, boolean>>({});
 interface TransferFilePreviewState {
   status: "loading" | "ready" | "fallback" | "error";
@@ -1403,32 +1514,46 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
           返回全部互转台账
         </router-link>
       </div>
-      <div
-        class="jg-ledger-card__toolbar transfer-filters"
-        aria-label="互转台账筛选"
-        role="group"
+      <JgFilterBar
+        v-model:keyword="searchKeyword"
+        filter-mode="client-all"
+        embedded
+        keyword-placeholder="搜单号、转出/转入公司、项目、事由或经办人"
+        keyword-aria-label="搜索公司互转台账"
+        :active-chips="transferFilterChips"
+        :has-active-filters="hasTransferFilters"
+        :mobile-drawer="true"
+        mobile-drawer-title="筛选公司互转"
+        :mobile-result-count="filteredVisibleRows.length"
+        @reset="resetTransferFilters"
+        @remove-chip="removeTransferFilterChip"
       >
-        <label>
-          <span>互转项目</span>
+        <template #primary>
+          <t-select
+            v-model="statusFilter"
+            :options="COMPANY_TRANSFER_STATUS_OPTIONS"
+            placeholder="全部状态"
+            aria-label="筛选互转状态"
+          />
           <t-select
             v-model="project"
             :options="[{ value: '', label: '全部授权项目及资金' }, ...(data?.projects ?? []).map(p => ({ value: p.id, label: p.name }))]"
+            placeholder="全部项目"
             aria-label="筛选互转项目"
           />
-        </label>
-        <label>
-          <span>互转公司</span>
           <t-select
             v-model="company"
             :options="[{ value: '', label: '全部公司' }, ...companyOptions]"
+            placeholder="全部公司"
             aria-label="筛选互转公司"
           />
-        </label>
-        <label>
-          <span>台账基准日</span>
-          <t-date-picker v-model="asOf" placeholder="选择台账基准日" />
-        </label>
-      </div>
+          <t-date-picker
+            v-model="asOf"
+            placeholder="选择台账基准日"
+            aria-label="筛选台账基准日"
+          />
+        </template>
+      </JgFilterBar>
       <div class="transfer-ledger__body">
         <p
           v-if="data?.notice"
@@ -1468,26 +1593,233 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
         <h3>{{ hasOriginalLink ? '原往来归还记录' : '互转申请与执行' }}</h3>
         <t-button v-if="hasOriginalLink && data?.canCreate" @click="openOriginalApplication">申请归还该往来</t-button>
         <p v-else-if="hasOriginalLink && data?.originalSourceFound">当前不可发起归还，已有记录仍可查看。</p>
-        <p v-if="data && !visibleRows.length">{{ hasTransferLink ? '互转记录不存在或当前账号无权查看。' : hasOriginalLink ? '该往来暂无归还记录。' : '当前范围暂无公司互转。' }}</p>
+        <p v-if="data && !filteredVisibleRows.length">{{ hasTransferLink ? '互转记录不存在或当前账号无权查看。' : (searchKeyword.trim() || statusFilter) ? '当前检索/状态筛选下暂无匹配的公司互转记录。' : hasOriginalLink ? '该往来暂无归还记录。' : '当前范围暂无公司互转。' }}</p>
       </div>
     </div>
+    <div
+      v-if="isMobile && !isTransferDetail && filteredVisibleRows.length"
+      class="jg-mobile-record-list transfer-mobile-list"
+    >
+      <JgMobileRecordCard
+        v-for="r in filteredVisibleRows"
+        :key="r.id"
+        :title="`${r.code} · ${r.kindLabel}`"
+        :subtitle="r.reason"
+        :status-label="sanitizeLedgerDisplayText(r.statusLabel, '—')"
+        :status-tone="resolveCompanyTransferStatusTone(r.status, r.statusLabel)"
+        :amount-cents="r.amountCents"
+        amount-label="申请互转金额"
+        :secondary-amounts="mobileTransferSecondaryAmounts(r)"
+        :parties="mobileTransferParties(r)"
+        :facts="mobileTransferFacts(r)"
+      >
+        <template #tags>
+          <JgStatusTag
+            v-if="isV2Transfer(r)"
+            label="联动资金账户"
+            tone="primary"
+            size="small"
+          />
+        </template>
+        <template #extra>
+          <JgBusinessRecordLink
+            v-if="!hasOriginalLink && originalHistoryLocation(r)"
+            :to="originalHistoryLocation(r)!"
+            label="查看原往来归还记录"
+            :new-tab="true"
+          />
+          <div
+            v-if="r.evidenceFileId && isFilePreviewOpen(`evidence:${r.id}`)"
+            class="transfer-file-gallery"
+          >
+            <div
+              v-if="filePreviewStates[r.evidenceFileId]?.status === 'loading'"
+              class="transfer-file-gallery__loading"
+            >
+              <t-loading
+                size="small"
+                text="正在加载申请依据预览…"
+              />
+            </div>
+            <template v-else>
+              <div
+                v-if="filePreviewStates[r.evidenceFileId]?.error"
+                class="transfer-file-gallery__notice"
+              >
+                <t-alert
+                  theme="warning"
+                  :message="filePreviewStates[r.evidenceFileId].error"
+                />
+                <t-button
+                  v-if="filePreviewStates[r.evidenceFileId]?.status === 'error'"
+                  size="small"
+                  variant="outline"
+                  @click="ensureTransferFilePreview(r.evidenceFileId, '公司互转申请依据', '公司互转申请依据在线预览', true)"
+                >
+                  重新加载预览
+                </t-button>
+              </div>
+              <JgInlineFileGallery
+                :items="buildTransferFileGalleryItems(r.evidenceFileId, '公司互转申请依据', '申请依据', () => evidence(r))"
+                preview-reason="公司互转申请依据在线预览"
+                download-reason="公司互转申请依据核对"
+              />
+            </template>
+          </div>
+          <MultiDutySmsStatusPanel
+            v-if="auth.user?.id && (r.canApprove || r.canExecute || r.canExecuteRegistered)"
+            :key="`mobile:${auth.user.id}:${r.id}:${r.status}:${r.sentCents}:${r.inTransitCents}`"
+            domain="company-transfers"
+            :business-id="r.id"
+          />
+          <div
+            v-if="isApprovalProgressVisible(r.id)"
+            class="transfer-row-progress"
+          >
+            <ApprovalProgressPanel
+              business-type="company_transfer"
+              :business-id="r.id"
+              :refresh-key="`${r.id}:${r.status}:${r.approvalActions?.length ?? 0}`"
+              @loaded="onApprovalProgressLoaded(r.id, $event)"
+            />
+          </div>
+          <section
+            v-if="isV2Transfer(r) && (r.registeredExecutions?.length ?? 0) > 0"
+            class="transfer-executions"
+            aria-label="已登记资金账户转账明细"
+          >
+            <h5>已登记实际转账（联动资金账户）</h5>
+            <div
+              v-for="exec in r.registeredExecutions"
+              :key="exec.id"
+              class="transfer-execution-item"
+            >
+              <div class="transfer-execution-item__main">
+                <span class="jg-mono-code">{{ exec.paidOn }}</span>
+                <JgAmount :cents="exec.amountCents" />
+                <JgStatusTag
+                  :label="exec.status === 'confirmed' ? '已生效' : '已冲销'"
+                  :tone="exec.status === 'confirmed' ? 'success' : 'default'"
+                  size="small"
+                />
+                <JgStatusTag
+                  v-if="exec.executedAsDirectorProxy"
+                  label="财务主管代办"
+                  tone="warning"
+                  size="small"
+                />
+                <span v-if="exec.executedByName" class="transfer-hint">办理人：{{ exec.executedByName }}</span>
+              </div>
+              <div class="transfer-execution-item__actions">
+                <t-button
+                  v-if="exec.voucherFileId"
+                  variant="text"
+                  size="small"
+                  theme="primary"
+                  @click="toggleFilePreview(`voucher:${exec.id}`, exec.voucherFileId, `银行回单-${exec.paidOn}`, '公司互转银行回单在线预览')"
+                >
+                  {{ expandedFilePreviews[`voucher:${exec.id}`] ? "收起银行回单" : "预览银行回单" }}
+                </t-button>
+                <t-button
+                  v-if="canReverseExecution(r, exec)"
+                  theme="danger"
+                  variant="outline"
+                  size="small"
+                  @click="startRegisteredReversal(r, exec)"
+                >
+                  冲销该笔转账
+                </t-button>
+              </div>
+              <div
+                v-if="exec.voucherFileId && isFilePreviewOpen(`voucher:${exec.id}`)"
+                class="transfer-file-gallery"
+              >
+                <JgInlineFileGallery
+                  :items="buildTransferFileGalleryItems(exec.voucherFileId, `银行回单-${exec.paidOn}`, '银行回单', () => downloadRegisteredVoucher(exec.voucherFileId))"
+                  preview-reason="公司互转银行回单在线预览"
+                  download-reason="公司互转银行回单核对"
+                />
+              </div>
+            </div>
+          </section>
+        </template>
+        <template #actions>
+          <JgBusinessRecordLink
+            class="transfer-row__link"
+            :to="transferLocation(r)"
+            label="查看记录"
+            :new-tab="true"
+          />
+          <ApprovalDocumentDownload business-type="company_transfer" :business-id="r.id" :refresh-key="r.status" />
+          <t-button
+            v-if="!autoShowApprovalProgress"
+            variant="text"
+            size="small"
+            @click="toggleApprovalProgress(r.id)"
+          >
+            {{ expandedApprovalIds[r.id] ? "收起审批流程图" : "查看审批流程图" }}
+          </t-button>
+          <t-button
+            v-if="r.evidenceFileId"
+            variant="text"
+            size="small"
+            @click="toggleFilePreview(`evidence:${r.id}`, r.evidenceFileId, '公司互转申请依据', '公司互转申请依据在线预览')"
+          >
+            {{ expandedFilePreviews[`evidence:${r.id}`] ? "收起申请依据" : "预览申请依据" }}
+          </t-button>
+          <template v-if="isParallelApprovalRow(r) && (r.approvalDuties?.length ?? 0) > 0">
+            <template v-for="duty in r.approvalDuties" :key="duty.nodeIndex">
+              <t-button theme="primary" size="small" @click="startDuty('approve', r, duty)">同意（{{ dutyName(duty) }}）</t-button>
+              <t-button v-if="canReturnToPreviousById[r.id]" variant="outline" size="small" @click="startDuty('return_to_previous', r, duty)">退回上一节点</t-button>
+              <t-button variant="outline" size="small" @click="startDuty('reject', r, duty)">驳回（{{ dutyName(duty) }}）</t-button>
+            </template>
+          </template>
+          <template v-else>
+            <t-button v-if="r.canApprove" size="small" @click="start('approve', r)">终审通过</t-button>
+            <t-button v-if="r.canApprove && canReturnToPreviousById[r.id]" variant="outline" size="small" @click="start('return_to_previous', r)">退回上一节点</t-button>
+            <t-button v-if="r.canApprove" variant="outline" size="small" @click="start('reject', r)">退回申请</t-button>
+          </template>
+          <t-button v-if="r.canWithdraw" variant="outline" size="small" @click="openWithdrawDialog(r)">撤回申请</t-button>
+          <t-button v-if="r.canEditDraft" theme="primary" variant="outline" size="small" @click="startEditDraft(r)">编辑草稿 / 重提</t-button>
+          <t-button v-if="r.canAbandon" theme="danger" variant="outline" size="small" @click="openAbandonDialog(r)">放弃申请</t-button>
+          <template v-if="isV2Transfer(r)">
+            <t-button
+              v-if="canExecuteV2Row(r)"
+              theme="primary"
+              size="small"
+              @click="startRegisteredExecution(r)"
+            >
+              {{ isDirectorProxyForRow(r) ? "代出纳登记实际转账" : "登记实际转账" }}
+            </t-button>
+          </template>
+          <template v-else-if="r.canExecute">
+            <t-button v-if="BigInt(r.sentCents) < BigInt(r.amountCents)" size="small" @click="start('outgoing', r)">登记实际出款</t-button>
+            <t-button v-if="r.events.some(e => e.canReconcile && BigInt(e.remainingCents) > 0n)" size="small" @click="start('incoming', r)">独立确认到账</t-button>
+            <t-button v-if="r.events.some(e => e.canReconcile && BigInt(e.remainingCents) > 0n)" variant="outline" size="small" @click="start('returned', r)">登记未到账退回</t-button>
+            <t-button v-if="r.events.some(e => e.canRefund && BigInt(e.remainingCents) > 0n)" variant="outline" size="small" @click="start('settled_return', r)">登记到账后退回</t-button>
+          </template>
+        </template>
+      </JgMobileRecordCard>
+    </div>
+    <template v-else>
     <article
-      v-for="r in visibleRows"
+      v-for="r in filteredVisibleRows"
       :key="r.id"
       class="transfer-row"
     >
       <header class="transfer-row-heading">
         <h4>{{ r.code }} · {{ r.kindLabel }}</h4>
-        <t-tag
+        <JgStatusTag
           v-if="isV2Transfer(r)"
-          theme="primary"
-          variant="light"
+          label="联动资金账户"
+          tone="primary"
           size="small"
-        >
-          联动资金账户
-        </t-tag>
-        <JgStatusTag :label="sanitizeLedgerDisplayText(r.statusLabel, '—')" />
-        <strong>{{ formatCentsDisplay(r.amountCents) }}</strong>
+        />
+        <JgStatusTag
+          :label="sanitizeLedgerDisplayText(r.statusLabel, '—')"
+          :tone="resolveCompanyTransferStatusTone(r.status, r.statusLabel)"
+        />
+        <JgAmount :cents="r.amountCents" size="summary" />
       </header>
       <div
         v-if="r.currentHandlerNames?.length"
@@ -1500,7 +1832,13 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
           :subtitle="r.currentHandlerSubtitle"
         />
       </div>
-      <p>{{ r.sourceCompany }}（{{ r.sourceScope }}） → {{ r.destinationCompany }}（{{ r.destinationScope }}）</p>
+      <JgPartyPair
+        :payer-name="transferPayerDisplay(r)"
+        :payee-name="transferPayeeDisplay(r)"
+        payer-label="转出公司"
+        payee-label="转入公司"
+        layout="inline"
+      />
       <p v-if="r.accountRemark" class="transfer-hint">银行账号 / 备注：{{ r.accountRemark }}</p>
       <JgBusinessRecordLink
         v-if="!isTransferDetail"
@@ -1546,16 +1884,16 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
         <template v-if="isParallelApprovalRow(r) && (r.approvalDuties?.length ?? 0) > 0">
           <template v-for="duty in r.approvalDuties" :key="duty.nodeIndex">
             <t-button theme="primary" @click="startDuty('approve', r, duty)">同意（{{ dutyName(duty) }}）</t-button>
-            <t-button v-if="canReturnToPreviousById[r.id]" theme="warning" variant="outline" @click="startDuty('return_to_previous', r, duty)">退回上一节点</t-button>
+            <t-button v-if="canReturnToPreviousById[r.id]" variant="outline" @click="startDuty('return_to_previous', r, duty)">退回上一节点</t-button>
             <t-button variant="outline" @click="startDuty('reject', r, duty)">驳回（{{ dutyName(duty) }}）</t-button>
           </template>
         </template>
         <template v-else>
           <t-button v-if="r.canApprove" @click="start('approve', r)">终审通过</t-button>
-          <t-button v-if="r.canApprove && canReturnToPreviousById[r.id]" theme="warning" variant="outline" @click="start('return_to_previous', r)">退回上一节点</t-button>
+          <t-button v-if="r.canApprove && canReturnToPreviousById[r.id]" variant="outline" @click="start('return_to_previous', r)">退回上一节点</t-button>
           <t-button v-if="r.canApprove" variant="outline" @click="start('reject', r)">退回申请</t-button>
         </template>
-        <t-button v-if="r.canWithdraw" theme="warning" variant="outline" @click="openWithdrawDialog(r)">撤回申请</t-button>
+        <t-button v-if="r.canWithdraw" variant="outline" @click="openWithdrawDialog(r)">撤回申请</t-button>
         <t-button v-if="r.canEditDraft" theme="primary" variant="outline" @click="startEditDraft(r)">编辑草稿 / 重提</t-button>
         <t-button v-if="r.canAbandon" theme="danger" variant="outline" @click="openAbandonDialog(r)">放弃申请</t-button>
         <template v-if="isV2Transfer(r)">
@@ -1642,22 +1980,18 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
         >
           <div class="transfer-execution-item__main">
             <span class="jg-mono-code">{{ exec.paidOn }}</span>
-            <strong class="jg-money">{{ formatCentsDisplay(exec.amountCents) }}</strong>
-            <t-tag
-              :theme="exec.status === 'confirmed' ? 'success' : 'default'"
-              variant="light"
+            <JgAmount :cents="exec.amountCents" />
+            <JgStatusTag
+              :label="exec.status === 'confirmed' ? '已生效' : '已冲销'"
+              :tone="exec.status === 'confirmed' ? 'success' : 'default'"
               size="small"
-            >
-              {{ exec.status === 'confirmed' ? '已生效' : '已冲销' }}
-            </t-tag>
-            <t-tag
+            />
+            <JgStatusTag
               v-if="exec.executedAsDirectorProxy"
-              theme="warning"
-              variant="light"
+              label="财务主管代办"
+              tone="warning"
               size="small"
-            >
-              财务主管代办
-            </t-tag>
+            />
             <span v-if="exec.executedByName" class="transfer-hint">办理人：{{ exec.executedByName }}</span>
           </div>
           <p v-if="exec.executedAsDirectorProxy && exec.directorProxyReason" class="transfer-hint">
@@ -1742,6 +2076,7 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
         </div>
       </template>
     </article>
+    </template>
     <t-pagination
       v-if="data && !hasTransferLink && !hasOriginalLink"
       v-model="page"
@@ -2159,10 +2494,7 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
 .transfer-ledger :is(h3, h4, p) { margin: 0; }
 .transfer-ledger h3 { font-size: var(--jg-font-size-body); font-weight: var(--jg-font-weight-semibold); color: var(--jg-color-text-primary); }
 .transfer-balances + .transfer-balances { margin-top: var(--jg-space-md); }
-.transfer-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--jg-space-md); }
-.transfer-filters label { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--jg-space-xs); width: 220px; max-width: 100%; min-width: 0; color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); }
-.transfer-filters label :deep(.t-date-picker),
-.transfer-filters label :deep(.t-select__wrap) { width: 100%; min-width: 0; }
+.transfer-mobile-list { display: grid; gap: var(--jg-space-sm); }
 .transfer-bank-card { display: grid; min-width: 0; }
 .transfer-bank-card h3 { margin: 0; font-size: var(--jg-font-size-section-title); font-weight: var(--jg-font-weight-semibold); color: var(--jg-color-text-primary); }
 .transfer-bank-card__body { padding: var(--jg-space-md); display: grid; gap: var(--jg-space-md); }
@@ -2182,7 +2514,6 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
 .transfer-allocations { display: grid; gap: var(--jg-space-sm); padding: var(--jg-space-md); border: var(--jg-border-width-base) solid var(--jg-color-border); border-radius: var(--jg-radius-control); background: var(--jg-color-bg-muted); }
 .transfer-allocations h4 { margin: 0; font-size: var(--jg-font-size-body); font-weight: var(--jg-font-weight-semibold); color: var(--jg-color-text-primary); }
 @media (max-width: 767px) {
-  .transfer-filters label,
   .transfer-bank-card__select { width: 100%; }
 }
 .transfer-hint { color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); margin: 0; }

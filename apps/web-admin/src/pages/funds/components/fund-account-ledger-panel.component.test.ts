@@ -160,7 +160,10 @@ function registerTDesignStubs(app: ReturnType<typeof testRenderer.createApp>) {
   }
 }
 
-function compileLedgerPanel(exportMock: ReturnType<typeof vi.fn>) {
+function compileLedgerPanel(
+  exportMock: ReturnType<typeof vi.fn>,
+  options: { mobile?: boolean } = {}
+) {
   const source = fs.readFileSync(
     path.join(srcRoot, "pages/funds/components/FundAccountLedgerPanel.vue"),
     "utf8"
@@ -232,6 +235,59 @@ function compileLedgerPanel(exportMock: ReturnType<typeof vi.fn>) {
     if (specifier === "../../../components/jg-ledger-table.config") {
       return { JgLedgerSummaryCell };
     }
+    if (specifier === "../../../components/JgAmount.vue") {
+      return {
+        default: defineComponent({
+          name: "JgAmount",
+          props: ["value", "cents", "prefix", "tone", "size", "align"],
+          setup(props) {
+            return () => h("JgAmount", { ...props }, `${props.prefix ?? "¥"}${props.value ?? props.cents ?? ""}`);
+          }
+        })
+      };
+    }
+    if (specifier === "../../../components/JgStatusTag.vue") {
+      return {
+        default: defineComponent({
+          name: "JgStatusTag",
+          props: ["label", "tone", "size", "dot"],
+          setup(props) {
+            return () => h("JgStatusTag", { ...props }, props.label ? String(props.label) : "");
+          }
+        })
+      };
+    }
+    if (specifier === "../../../components/JgMobileRecordCard.vue") {
+      return {
+        default: defineComponent({
+          name: "JgMobileRecordCard",
+          props: ["title", "code", "subtitle", "statusLabel", "statusTone", "parties", "facts", "footerMeta"],
+          setup(props, { slots }) {
+            return () =>
+              h("JgMobileRecordCard", { ...props }, [
+                h("div", {}, String(props.title ?? "")),
+                props.code ? h("div", {}, String(props.code)) : null,
+                props.subtitle ? h("div", {}, String(props.subtitle)) : null,
+                props.statusLabel ? h("span", {}, String(props.statusLabel)) : null,
+                slots.tags?.(),
+                slots.amount?.(),
+                props.parties
+                  ? h(
+                      "div",
+                      {},
+                      `${(props.parties as { payerName?: string }).payerName ?? ""} → ${(props.parties as { payeeName?: string }).payeeName ?? ""}`
+                    )
+                  : null,
+                ...((props.facts as Array<{ label: string; value?: unknown; amount?: unknown }> | undefined) ?? []).map((fact) =>
+                  h("span", {}, `${fact.label}:${String(fact.value ?? fact.amount ?? "")}`)
+                ),
+                slots.extra?.(),
+                slots.actions?.()
+              ]);
+          }
+        })
+      };
+    }
     if (specifier === "../../../components/JgBusinessRecordLink.vue") {
       return {
         default: defineComponent({
@@ -244,7 +300,7 @@ function compileLedgerPanel(exportMock: ReturnType<typeof vi.fn>) {
       };
     }
     if (specifier === "../../organization/use-personnel-mobile") {
-      return { usePersonnelMobile: () => Vue.ref(false) };
+      return { usePersonnelMobile: () => Vue.ref(Boolean(options.mobile)) };
     }
     if (specifier === "../fund-account-ledger.helpers") {
       return ledgerHelpers;
@@ -633,6 +689,55 @@ describe("FundAccountLedgerPanel Batch 3 upward remittance & Excel export", () =
         includeOpeningIncluded: true
       })
     );
+
+    app.unmount();
+  });
+
+  it("手机端使用 JgMobileRecordCard 渲染账户流水（方向类型、对方单位/经办人、摘要、JgAmount 金额与状态）", async () => {
+    const exportMock = vi.fn().mockResolvedValue({ fileName: "资金明细.xlsx" });
+    const Panel = compileLedgerPanel(exportMock, { mobile: true });
+    const account: FundAccount = {
+      scopeKey: "company:co-1",
+      name: "我方一公司",
+      kind: "company",
+      active: true,
+      companyEntityId: "co-1",
+      balanceYuan: "15000.0000",
+      currentRegistrationId: "remit-1",
+      asOfDate: "2026-08-10",
+      custodianLabel: "出纳",
+      sources: [],
+      projectBalances: [],
+      history: [],
+      canRegisterBalance: true,
+      canRegisterOpening: true,
+      canRequestCorrection: true,
+      canReview: true,
+      ledgerEntries: [makeUpwardEntry()]
+    };
+
+    const root = makeNode("root");
+    const app = testRenderer.createApp(Panel, {
+      accounts: [account],
+      projects: [{ id: "proj-1", name: "测试高铁站前工程" }],
+      selectedScopeKey: "company:co-1"
+    });
+    registerTDesignStubs(app);
+    app.mount(root);
+    await flush();
+
+    const cards = findNodes(root, (n) => n.tag === "JgMobileRecordCard");
+    expect(cards).toHaveLength(1);
+    const cardText = collectText(cards[0]!);
+    expect(cardText).toContain("对上合同工程款到账");
+    expect(cardText).toContain("施工企业甲 → 我方一公司");
+    expect(cardText).toContain("测试高铁站前工程");
+    expect(cardText).toContain("梁出纳");
+    expect(cardText).toContain("已生效");
+
+    const amountNodes = findNodes(cards[0]!, (n) => n.tag === "JgAmount");
+    expect(amountNodes.length).toBeGreaterThanOrEqual(1);
+    expect(findNodes(root, (n) => n.tag === "JgLedgerTable")).toHaveLength(0);
 
     app.unmount();
   });

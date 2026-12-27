@@ -14,8 +14,14 @@ import {
   useTablePreferences,
   type JgLedgerColumnDefinition
 } from "../../../app/use-table-preferences";
+import JgAmount from "../../../components/JgAmount.vue";
 import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
 import JgLedgerTable from "../../../components/JgLedgerTable.vue";
+import JgMobileRecordCard, {
+  type JgMobileRecordFact,
+  type JgMobileRecordParties
+} from "../../../components/JgMobileRecordCard.vue";
+import JgStatusTag from "../../../components/JgStatusTag.vue";
 import { JgLedgerSummaryCell } from "../../../components/jg-ledger-table.config";
 import { usePersonnelMobile } from "../../organization/use-personnel-mobile";
 import {
@@ -376,6 +382,74 @@ function sourceChangeClass(changeYuan: string, isBaseline: boolean): string {
   if (units !== null && units < 0n) return "fund-ledger__source-amount fund-ledger__amount--outflow";
   return "fund-ledger__source-amount";
 }
+
+function mobileChangeAmountTone(entry: FundAccountLedgerEntry): "inflow" | "outflow" | "neutral" {
+  if (!entry.affectsBalance || entry.businessKind === "opening") return "neutral";
+  if (entry.direction === "inflow") return "inflow";
+  if (entry.direction === "outflow") return "outflow";
+  const units = parseYuanToTenThousandths(entry.changeYuan);
+  if (units !== null && units > 0n) return "inflow";
+  if (units !== null && units < 0n) return "outflow";
+  return "neutral";
+}
+
+function mobileChangeAmountPrefix(entry: FundAccountLedgerEntry): string {
+  const units = parseYuanToTenThousandths(entry.changeYuan);
+  if (units !== null && units > 0n) return "+¥";
+  return "¥";
+}
+
+function hasMobileNumericChangeAmount(entry: FundAccountLedgerEntry): boolean {
+  return (
+    entry.affectsBalance &&
+    !entry.includedInOpening &&
+    entry.businessKind !== "opening" &&
+    entry.changeYuan !== null &&
+    parseYuanToTenThousandths(entry.changeYuan) !== null
+  );
+}
+
+function mobileLedgerParties(entry: FundAccountLedgerEntry): JgMobileRecordParties | null {
+  if (!entry.payerName && !entry.payeeName) return null;
+  return {
+    payerName: entry.payerName,
+    payeeName: entry.payeeName,
+    payerLabel: "付款方",
+    payeeLabel: "收款方"
+  };
+}
+
+function mobileLedgerFacts(entry: FundAccountLedgerEntry): JgMobileRecordFact[] {
+  const facts: JgMobileRecordFact[] = [
+    { key: "date", label: "业务日期", value: entry.occurredDate, mono: true },
+    { key: "actor", label: "经办人", value: entry.actorName }
+  ];
+  if (entry.affectsBalance && entry.balanceAfterYuan !== null) {
+    facts.push({
+      key: "balance",
+      label: "变动后余额",
+      amount: entry.balanceAfterYuan
+    });
+  } else if (entry.includedInOpening && entry.originalAmountYuan) {
+    facts.push({
+      key: "original",
+      label: `${originalAmountPrefix(entry)}金额`,
+      amount: entry.originalAmountYuan
+    });
+  } else if (entry.status === "pending_review" && entry.balanceAfterYuan !== null) {
+    facts.push({
+      key: "pending-balance",
+      label: "拟核对余额",
+      amount: entry.balanceAfterYuan
+    });
+  }
+  facts.push({
+    key: "status",
+    label: "状态",
+    value: entry.statusLabel
+  });
+  return facts;
+}
 </script>
 
 <template>
@@ -560,37 +634,29 @@ function sourceChangeClass(changeYuan: string, isBaseline: boolean): string {
       <template #business="{ row }">
         <div class="fund-ledger__cell-stack">
           <div class="fund-ledger__business-head">
-            <t-tag
-              :theme="kindTagTheme(row)"
-              variant="light"
+            <JgStatusTag
+              :label="resolveLedgerBusinessKindLabel(row)"
+              :tone="kindTagTheme(row)"
               size="small"
-            >
-              {{ resolveLedgerBusinessKindLabel(row) }}
-            </t-tag>
-            <t-tag
+            />
+            <JgStatusTag
               v-if="!row.affectsBalance"
-              :theme="row.status === 'pending_review' ? 'warning' : 'default'"
-              variant="outline"
+              :label="row.statusLabel"
+              :tone="row.status === 'pending_review' ? 'warning' : 'default'"
               size="small"
-            >
-              {{ row.statusLabel }}
-            </t-tag>
-            <t-tag
+            />
+            <JgStatusTag
               v-if="hasThirdPartyPayeeNote(row)"
-              theme="warning"
-              variant="light"
+              label="第三方代收"
+              tone="warning"
               size="small"
-            >
-              第三方代收
-            </t-tag>
-            <t-tag
+            />
+            <JgStatusTag
               v-if="hasThirdPartyPayerNote(row)"
-              theme="warning"
-              variant="light"
+              label="第三方代还"
+              tone="warning"
               size="small"
-            >
-              第三方代还
-            </t-tag>
+            />
             <span
               v-if="row.businessCode"
               class="fund-ledger__code jg-mono-code"
@@ -800,78 +866,111 @@ function sourceChangeClass(changeYuan: string, isBaseline: boolean): string {
       v-else
       class="fund-ledger__mobile-list"
     >
-      <article
+      <JgMobileRecordCard
         v-for="row in sortedEntries"
         :key="row.id"
-        class="fund-ledger__mobile-card"
+        :title="ledgerRowPrimaryText(row) || resolveLedgerBusinessKindLabel(row)"
+        :code="[row.accountName, row.businessCode].filter(Boolean).join(' · ') || row.occurredDate"
+        :subtitle="row.projectName ? `项目：${row.projectName}` : undefined"
+        :status-label="resolveLedgerBusinessKindLabel(row)"
+        :status-tone="kindTagTheme(row)"
+        :parties="mobileLedgerParties(row)"
+        :facts="mobileLedgerFacts(row)"
+        :footer-meta="`登记 ${formatBeijingTime(row.recordedAt)}`"
       >
-        <header class="fund-ledger__mobile-head">
-          <div class="fund-ledger__business-head">
-            <t-tag
-              :theme="kindTagTheme(row)"
-              variant="light"
-              size="small"
+        <template #tags>
+          <JgStatusTag
+            v-if="!row.affectsBalance"
+            :label="row.statusLabel"
+            :tone="row.status === 'pending_review' ? 'warning' : 'default'"
+            size="small"
+          />
+          <JgStatusTag
+            v-if="hasThirdPartyPayeeNote(row)"
+            label="第三方代收"
+            tone="warning"
+            size="small"
+          />
+          <JgStatusTag
+            v-if="hasThirdPartyPayerNote(row)"
+            label="第三方代还"
+            tone="warning"
+            size="small"
+          />
+        </template>
+
+        <template #amount>
+          <div class="fund-ledger__mobile-head">
+            <JgAmount
+              v-if="hasMobileNumericChangeAmount(row)"
+              :value="row.changeYuan"
+              :prefix="mobileChangeAmountPrefix(row)"
+              :tone="mobileChangeAmountTone(row)"
+              size="summary"
+              align="left"
+            />
+            <strong
+              v-else
+              :class="changeAmountClass(row)"
+            >{{ changeAmountText(row) }}</strong>
+            <span
+              v-if="row.affectsBalance && row.balanceAfterYuan !== null"
+              class="fund-ledger__sub"
             >
-              {{ resolveLedgerBusinessKindLabel(row) }}
-            </t-tag>
-            <t-tag
-              v-if="!row.affectsBalance"
-              :theme="row.status === 'pending_review' ? 'warning' : 'default'"
-              variant="outline"
-              size="small"
+              余 <JgAmount :value="row.balanceAfterYuan" align="left" />
+            </span>
+            <span
+              v-else-if="row.includedInOpening && row.originalAmountYuan"
+              class="fund-ledger__sub"
             >
-              {{ row.statusLabel }}
-            </t-tag>
-            <t-tag
-              v-if="hasThirdPartyPayeeNote(row)"
-              theme="warning"
-              variant="light"
-              size="small"
-            >
-              第三方代收
-            </t-tag>
-            <t-tag
-              v-if="hasThirdPartyPayerNote(row)"
-              theme="warning"
-              variant="light"
-              size="small"
-            >
-              第三方代还
-            </t-tag>
-            <span class="fund-ledger__date jg-mono-code">{{ row.occurredDate }}</span>
+              {{ originalAmountPrefix(row) }} <JgAmount :value="row.originalAmountYuan" align="left" /> · 不动余额
+            </span>
           </div>
-          <strong :class="changeAmountClass(row)">{{ changeAmountText(row) }}</strong>
-        </header>
+        </template>
 
-        <div class="fund-ledger__mobile-subhead">
-          <span>{{ row.accountName }}{{ row.projectName ? ` · ${row.projectName}` : '' }}{{ row.businessCode ? ` · ${row.businessCode}` : '' }}</span>
-          <strong
-            v-if="row.affectsBalance"
-            class="fund-ledger__balance"
-          >余 {{ formatLedgerMoney(row.balanceAfterYuan) }}</strong>
-          <span
-            v-else-if="row.includedInOpening && row.originalAmountYuan"
+        <template #extra>
+          <p
+            v-if="isPrincipalRepaymentBackfillEntry(row) && row.reason && row.reason !== row.summary"
             class="fund-ledger__sub"
-          >{{ originalAmountPrefix(row) }} {{ formatLedgerMoney(row.originalAmountYuan) }} · 不动余额</span>
-        </div>
+          >
+            {{ row.reason }}
+          </p>
+          <div
+            v-if="isExpanded(row.id)"
+            class="fund-ledger__expanded fund-ledger__expanded--mobile"
+          >
+            <p v-if="row.evidenceReference">核对依据：{{ row.evidenceReference }}</p>
+            <p v-if="row.reconciliationNote">核对说明：{{ row.reconciliationNote }}</p>
+            <p>登记时间（北京）：{{ formatBeijingTime(row.recordedAt) }}</p>
+            <ul
+              v-if="row.sourceChanges.length"
+              class="fund-ledger__source-list"
+            >
+              <li
+                v-for="(source, index) in row.sourceChanges"
+                :key="index"
+                class="fund-ledger__source-item"
+              >
+                <span>{{ source.sourceStatus === 'known' ? source.sourceName : '出资方待核对' }} · {{ source.projectName }}</span>
+                <strong :class="sourceChangeClass(source.changeYuan, row.businessKind === 'opening' || row.businessKind === 'correction')">
+                  {{ sourceChangeText(source.changeYuan, row.businessKind === 'opening' || row.businessKind === 'correction') }}
+                </strong>
+              </li>
+            </ul>
+            <div class="fund-ledger__expanded-actions">
+              <t-button
+                v-if="row.registrationId"
+                variant="outline"
+                size="small"
+                @click="emit('open-evidence', row.registrationId)"
+              >
+                查看核对及签批凭据
+              </t-button>
+            </div>
+          </div>
+        </template>
 
-        <p class="fund-ledger__reason">
-          {{ ledgerRowPrimaryText(row) }}
-        </p>
-        <p
-          v-if="isPrincipalRepaymentBackfillEntry(row) && row.reason && row.reason !== row.summary"
-          class="fund-ledger__sub"
-        >
-          {{ row.reason }}
-        </p>
-
-        <div class="fund-ledger__mobile-parties">
-          <span>付：{{ row.payerName }}</span>
-          <span>收：{{ row.payeeName }}</span>
-          <span>经办：{{ row.actorName }}</span>
-        </div>
-
-        <div class="fund-ledger__row-actions">
+        <template #actions>
           <t-button
             variant="text"
             size="small"
@@ -928,42 +1027,8 @@ function sourceChangeClass(changeYuan: string, isBaseline: boolean): string {
           >
             放弃草稿
           </t-button>
-        </div>
-
-        <div
-          v-if="isExpanded(row.id)"
-          class="fund-ledger__expanded fund-ledger__expanded--mobile"
-        >
-          <p v-if="row.evidenceReference">核对依据：{{ row.evidenceReference }}</p>
-          <p v-if="row.reconciliationNote">核对说明：{{ row.reconciliationNote }}</p>
-          <p>登记时间（北京）：{{ formatBeijingTime(row.recordedAt) }}</p>
-          <ul
-            v-if="row.sourceChanges.length"
-            class="fund-ledger__source-list"
-          >
-            <li
-              v-for="(source, index) in row.sourceChanges"
-              :key="index"
-              class="fund-ledger__source-item"
-            >
-              <span>{{ source.sourceStatus === 'known' ? source.sourceName : '出资方待核对' }} · {{ source.projectName }}</span>
-              <strong :class="sourceChangeClass(source.changeYuan, row.businessKind === 'opening' || row.businessKind === 'correction')">
-                {{ sourceChangeText(source.changeYuan, row.businessKind === 'opening' || row.businessKind === 'correction') }}
-              </strong>
-            </li>
-          </ul>
-          <div class="fund-ledger__expanded-actions">
-            <t-button
-              v-if="row.registrationId"
-              variant="outline"
-              size="small"
-              @click="emit('open-evidence', row.registrationId)"
-            >
-              查看核对及签批凭据
-            </t-button>
-          </div>
-        </div>
-      </article>
+        </template>
+      </JgMobileRecordCard>
     </div>
   </section>
 </template>

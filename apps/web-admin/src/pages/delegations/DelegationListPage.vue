@@ -86,41 +86,32 @@
         <t-empty title="暂无委托记录" />
       </div>
       <div v-else-if="isCompact" class="delegation-table-wrap">
-        <BusinessRecordCard
+        <JgMobileRecordCard
           v-for="row in sortedRows"
           :key="row.id"
-          class="delegation-record-row"
           :title="row.summary || row.scopeLabel"
-          :context="[row.projectName, row.businessCode, row.actingLabel, `${formatDelegationUserName(row.fromUserName)} → ${formatDelegationUserName(row.toUserName)}`].filter(Boolean).join(' · ')"
+          :code="row.businessCode || undefined"
+          :subtitle="row.projectName || undefined"
+          :status-label="row.statusLabel"
+          :status-tone="row.statusTone"
+          :parties="{
+            payerName: formatDelegationUserName(row.fromUserName),
+            payeeName: formatDelegationUserName(row.toUserName),
+            payerLabel: '委托人',
+            payeeLabel: '受托人'
+          }"
+          :facts="delegationMobileFacts(row)"
+          :footer-meta="`创建于 ${formatDelegationTime(row.createdAt)}`"
         >
-          <template #status>
-            <t-tag
-              size="small"
-              :theme="row.statusTone"
-              variant="light"
-            >
-              {{ row.statusLabel }}
-            </t-tag>
-            <t-tag
-              v-if="row.lifecycleStatus === 'active'"
-              size="small"
-              :theme="row.deadlineTone"
-              variant="light"
-            >
-              {{ row.deadlineLabel }}
-            </t-tag>
-          </template>
-          <template #details>
-            <dl>
-              <dt>委托单号</dt><dd>{{ row.businessCode || "—" }}</dd>
-              <dt>项目名称</dt><dd>{{ row.projectName || "—" }}</dd>
-              <dt>委托范围</dt><dd>{{ row.scopeLabel }}</dd>
-              <dt>委托人</dt><dd>{{ formatDelegationUserName(row.fromUserName) }}</dd>
-              <dt>受托人</dt><dd>{{ formatDelegationUserName(row.toUserName) }}</dd>
-              <dt>生效时间</dt><dd>{{ formatDelegationTime(row.startsAt) }}</dd>
-              <dt>失效时间</dt><dd>{{ formatDelegationTime(row.endsAt) }}</dd>
-              <dt>创建时间</dt><dd>{{ formatDelegationTime(row.createdAt) }}</dd>
-            </dl>
+          <template
+            v-if="row.lifecycleStatus === 'active'"
+            #tags
+          >
+            <JgStatusTag
+              :label="row.deadlineLabel"
+              :tone="row.deadlineTone"
+              :dot="false"
+            />
           </template>
           <template
             v-if="row.resolvedTargetPath || (row.fromUserId === auth.user?.id && row.enabled)"
@@ -145,7 +136,7 @@
               撤销委托
             </JgActionButton>
           </template>
-        </BusinessRecordCard>
+        </JgMobileRecordCard>
       </div>
       <div v-else class="delegation-ledger-panel">
         <JgLedgerTable
@@ -187,6 +178,18 @@
           <template #toUserName="{ row }">
             {{ formatDelegationUserName(row.toUserName) }}
           </template>
+          <template #scopeLabel="{ row }">
+            <div class="delegation-scope-cell">
+              <span>{{ row.scopeLabel }}</span>
+              <JgPartyPair
+                :payer-name="formatDelegationUserName(row.fromUserName)"
+                :payee-name="formatDelegationUserName(row.toUserName)"
+                payer-label="委托人"
+                payee-label="受托人"
+                layout="inline"
+              />
+            </div>
+          </template>
           <template #startsAt="{ row }">
             {{ formatDelegationTime(row.startsAt) }}
           </template>
@@ -197,22 +200,18 @@
             {{ formatDelegationTime(row.createdAt) }}
           </template>
           <template #deadlineLabel="{ row }">
-            <t-tag
-              size="small"
-              :theme="row.deadlineTone"
-              variant="light"
-            >
-              {{ row.deadlineLabel }}
-            </t-tag>
+            <JgStatusTag
+              :label="row.deadlineLabel"
+              :tone="row.deadlineTone"
+              :dot="false"
+            />
           </template>
           <template #enabled="{ row }">
-            <t-tag
-              size="small"
-              :theme="row.statusTone"
-              variant="light"
-            >
-              {{ row.statusLabel }}
-            </t-tag>
+            <JgStatusTag
+              :label="row.statusLabel"
+              :tone="row.statusTone"
+              variant="dot"
+            />
           </template>
           <template #actions="{ row }">
             <div class="delegation-row-actions">
@@ -360,11 +359,13 @@ import type { PersonalTableSort } from "../../app/personal-table-preferences";
 import { useTablePreferences } from "../../app/use-table-preferences";
 import { useCompactContainer } from "../../composables/useCompactViewport";
 import JgPageHeader from "../../components/JgPageHeader.vue";
-import BusinessRecordCard from "../../components/BusinessRecordCard.vue";
 import JgActionButton from "../../components/JgActionButton.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgLedgerTable from "../../components/JgLedgerTable.vue";
 import { JgLedgerSummaryCell } from "../../components/jg-ledger-table.config";
+import JgMobileRecordCard, { type JgMobileRecordFact } from "../../components/JgMobileRecordCard.vue";
+import JgPartyPair from "../../components/JgPartyPair.vue";
+import JgStatusTag from "../../components/JgStatusTag.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import type { SensitiveActionFact } from "../../components/sensitive-action-dialog.config";
 import {
@@ -597,6 +598,15 @@ function formatDelegationTime(value: string) {
   return formatBeijingDateTime(date, { seconds: false, emptyText: value });
 }
 
+function delegationMobileFacts(row: DelegationLedgerRow): JgMobileRecordFact[] {
+  return [
+    { key: "scope", label: "适用范围 / 类型", value: row.scopeLabel, fullWidth: true },
+    ...(row.actingLabel ? [{ key: "acting", label: "处理角色", value: row.actingLabel }] : []),
+    { key: "startsAt", label: "生效时间", value: formatDelegationTime(row.startsAt), mono: true },
+    { key: "endsAt", label: "失效时间", value: formatDelegationTime(row.endsAt), mono: true }
+  ];
+}
+
 onMounted(() => void loadDelegations());
 </script>
 
@@ -670,32 +680,16 @@ onMounted(() => void loadDelegations());
   color: var(--jg-color-text-secondary);
 }
 
+.delegation-scope-cell {
+  display: grid;
+  gap: var(--jg-space-xs);
+  min-width: 0;
+}
+
 .delegation-table-wrap {
   display: grid;
-  gap: 0;
-}
-
-.delegation-record-row {
-  border: 0 !important;
-  border-radius: 0 !important;
-  border-bottom: 1px solid var(--jg-color-border) !important;
-  padding: 14px 16px !important;
-  background: var(--jg-color-bg-panel);
-}
-
-.delegation-record-row:last-child {
-  border-bottom: 0 !important;
-}
-
-.delegation-record-row:hover {
-  background: var(--jg-color-bg-muted);
-}
-
-.delegation-record-row :deep(dl) {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 24px;
-  font-variant-numeric: tabular-nums;
+  gap: var(--jg-space-sm);
+  padding: var(--jg-space-md);
 }
 
 .delegation-form label { display: grid; min-width: 0; gap: var(--jg-space-xs); }
@@ -705,22 +699,12 @@ onMounted(() => void loadDelegations());
 @container jg-page (max-width: 820px) {
   .delegation-head__hint { display: none; }
   .delegation-filter-bar { grid-template-columns: minmax(0, 1fr); }
-  .delegation-record-row { padding: 12px !important; }
-  .delegation-record-row :deep(dl) {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 6px 12px;
-  }
+  .delegation-table-wrap { padding: var(--jg-space-sm); }
 }
 
 @media (max-width: 767px) {
   .delegation-head__hint { display: none; }
   .delegation-filter-bar { grid-template-columns: minmax(0, 1fr); }
-  .delegation-record-row { padding: var(--jg-space-md) !important; }
-  .delegation-record-row :deep(dl) {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--jg-space-xs) var(--jg-space-md);
-  }
+  .delegation-table-wrap { padding: var(--jg-space-sm); }
 }
 </style>

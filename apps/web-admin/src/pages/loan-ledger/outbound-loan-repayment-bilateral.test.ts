@@ -704,6 +704,7 @@ describe("OutboundLoanRepaymentFormPage & DetailPage", () => {
       };
       realtimeImpactPreview: ComputedRef<ReturnType<typeof computeRealtimeRepaymentImpact>>;
       submitError: Ref<string>;
+      submittedResult: Ref<{ code: string; detailPath: string } | null>;
       submit: () => Promise<void>;
     };
 
@@ -750,7 +751,11 @@ describe("OutboundLoanRepaymentFormPage & DetailPage", () => {
         confirmationPassword: "secret-password"
       })
     );
-    expect(runtime.replace).toHaveBeenCalledWith("/借款总台账/收回本金/repay-1");
+    expect(runtime.replace).not.toHaveBeenCalled();
+    expect(page.submittedResult.value).toMatchObject({
+      code: "CJHK20261215-001",
+      detailPath: "/借款总台账/收回本金/repay-1"
+    });
   });
 
   it("详情页支持私有附件 *WithCapability 下载、复核密码确认、冲销及会计只读隔离", async () => {
@@ -855,6 +860,7 @@ describe("LoanBilateralOffsetFormPage & DetailPage", () => {
       };
       canDirectConfirm: ComputedRef<boolean>;
       submitError: Ref<string>;
+      submittedResult: Ref<{ code: string; detailPath: string } | null>;
       submit: () => Promise<void>;
     };
 
@@ -894,7 +900,11 @@ describe("LoanBilateralOffsetFormPage & DetailPage", () => {
         confirmationPassword: "director-pwd"
       })
     );
-    expect(runtime.replace).toHaveBeenCalledWith("/借款总台账/双向互抵/bilateral-1");
+    expect(runtime.replace).not.toHaveBeenCalled();
+    expect(directorPage.submittedResult.value).toMatchObject({
+      code: "JKHD-20261215-001",
+      detailPath: "/借款总台账/双向互抵/bilateral-1"
+    });
     scope.stop();
 
     // 出纳提单无需密码，进入待复核

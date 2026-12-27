@@ -15,8 +15,9 @@ import {
 import { readSingleRouteQuery } from "../../lib/new-tab-navigation";
 import { formatYuanDisplay } from "../../lib/money";
 import { useCompactViewport } from "../../composables/useCompactViewport";
-import BusinessMobileCards, { type BusinessMobileCard } from "../../components/BusinessMobileCards.vue";
 import JgFormDraftListPanel from "../../components/JgFormDraftListPanel.vue";
+import JgMobileRecordCard, { type JgMobileRecordFact } from "../../components/JgMobileRecordCard.vue";
+import JgStatusTag from "../../components/JgStatusTag.vue";
 
 function formatLedgerMoney(value: string | null | undefined): string {
   return formatYuanDisplay(value, { currencyPrefix: "" });
@@ -53,25 +54,15 @@ const items = computed<ContractLegacyDebtOffsetRecord[]>(
   () => data.value?.items ?? []
 );
 
-const mobileItems = computed<BusinessMobileCard[]>(() =>
-  items.value.map((row) => ({
-    id: row.id,
-    title: row.project.name,
-    code: `${row.code} · ${row.occurredOn}`,
-    meta: `${row.sourceKindLabel} · ${row.contractCodeSnapshot || row.contractNameSnapshot || "—"}`,
-    status: statusLabelText(row),
-    tone: statusTheme(row.status),
-    amount: `¥${formatLedgerMoney(row.amountYuan)}`,
-    facts: [
-      { label: "老项目", value: row.legacyProjectName },
-      { label: "往来单位", value: row.supplierName },
-      ...(row.linkedCompanyNameSnapshot
-        ? [{ label: "分账主体", value: row.linkedCompanyNameSnapshot }]
-        : [])
-    ],
-    nextAction: "查看详情"
-  }))
-);
+function mobileOffsetFacts(row: ContractLegacyDebtOffsetRecord): JgMobileRecordFact[] {
+  return [
+    { key: "source", label: "抵扣来源", value: row.sourceKindLabel },
+    { key: "contract", label: "关联合同", value: row.contractCodeSnapshot || row.contractNameSnapshot || "—" },
+    ...(row.linkedCompanyNameSnapshot
+      ? [{ key: "company", label: "分账主体", value: row.linkedCompanyNameSnapshot, fullWidth: true }]
+      : [])
+  ];
+}
 
 const summary = computed(() => data.value?.summary ?? null);
 
@@ -338,9 +329,11 @@ onMounted(() => {
               <span class="amount-cell">¥{{ formatLedgerMoney(row.amountYuan) }}</span>
             </template>
             <template #status="{ row }">
-              <t-tag :theme="statusTheme(row.status)" variant="light">
-                {{ statusLabelText(row) }}
-              </t-tag>
+              <JgStatusTag
+                :label="statusLabelText(row)"
+                :tone="statusTheme(row.status)"
+                variant="dot"
+              />
             </template>
             <template #actions="{ row }">
               <t-button size="small" variant="text" theme="primary" @click="openDetail(row.id)">
@@ -353,11 +346,30 @@ onMounted(() => {
           v-else
           class="jg-mobile-record-list legacy-offset-mobile-list"
         >
-          <BusinessMobileCards
-            :items="mobileItems"
-            :loading="loading"
-            empty-text="暂无老项目旧欠抵扣记录"
-            @open="openDetail"
+          <t-empty
+            v-if="!loading && !items.length"
+            title="暂无老项目旧欠抵扣记录"
+          />
+          <JgMobileRecordCard
+            v-for="row in items"
+            v-else
+            :key="row.id"
+            :title="row.project.name"
+            :code="`${row.code} · ${row.occurredOn}`"
+            :status-label="statusLabelText(row)"
+            :status-tone="statusTheme(row.status)"
+            :risk="row.status === 'returned' || row.status === 'reversed'"
+            :amount="row.amountYuan"
+            amount-label="抵扣核销金额"
+            :parties="{
+              payerName: row.legacyProjectName,
+              payeeName: row.supplierName,
+              payerLabel: '老项目',
+              payeeLabel: '往来单位'
+            }"
+            :facts="mobileOffsetFacts(row)"
+            primary-action-label="查看详情"
+            @primary="openDetail(row.id)"
           />
         </div>
       </t-loading>

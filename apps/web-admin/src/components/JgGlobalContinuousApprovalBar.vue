@@ -2,6 +2,10 @@
 import { computed } from "vue";
 import { useRouter } from "vue-router";
 import { useContinuousApprovalStore } from "../stores/continuous-approval.store";
+import JgAmount from "./JgAmount.vue";
+import { normalizeMobileCardAmount } from "./JgMobileRecordCard.vue";
+import JgPartyPair from "./JgPartyPair.vue";
+import JgStatusTag from "./JgStatusTag.vue";
 
 const router = useRouter();
 const store = useContinuousApprovalStore();
@@ -9,6 +13,42 @@ const store = useContinuousApprovalStore();
 const progressLabel = computed(
   () => `已处理 ${store.handledCount} / 共 ${store.totalCount}`
 );
+
+const activeEntry = computed(() => store.viewingEntry ?? store.currentEntry);
+
+const activeEntryAmount = computed(() => {
+  const raw = activeEntry.value?.amountText?.trim() || "";
+  if (!raw || raw === "-" || raw === "—") return null;
+  const normalized = normalizeMobileCardAmount(raw);
+  return typeof normalized === "string" && normalized.trim() ? normalized.trim() : null;
+});
+
+const hasActiveEntryContext = computed(() => {
+  const entry = activeEntry.value;
+  if (!entry) return false;
+  return Boolean(
+    entry.projectName?.trim() ||
+    entry.payerName?.trim() ||
+    entry.payeeName?.trim() ||
+    entry.summary?.trim() ||
+    entry.title?.trim() ||
+    activeEntryAmount.value ||
+    entry.currentNode?.trim()
+  );
+});
+
+const countdownTargetMeta = computed(() => {
+  const target = store.countdownTarget;
+  if (!target) return "";
+  return [
+    target.projectName?.trim(),
+    [target.payerName?.trim(), target.payeeName?.trim()].filter(Boolean).join(" → "),
+    target.amountText?.trim(),
+    target.currentNode?.trim()
+  ]
+    .filter(Boolean)
+    .join(" · ");
+});
 
 const viewingCompletedLabel = computed(() => {
   const nextIndex = store.nextActionableIndex1Based;
@@ -78,13 +118,11 @@ function handleDismissNotice() {
           aria-label="查看连续审批队列清单"
           @click="handleOpenQueueDrawer"
         >
-          <t-tag
-            theme="primary"
-            variant="light"
-            size="small"
-          >
-            连续审批
-          </t-tag>
+          <JgStatusTag
+            label="连续审批"
+            tone="primary"
+            :dot="false"
+          />
           <span class="jg-global-continuous-bar__count jg-money">{{ progressLabel }}</span>
           <span
             v-if="deferredCount > 0"
@@ -107,13 +145,11 @@ function handleDismissNotice() {
           class="jg-global-continuous-bar__viewing-banner"
           data-testid="continuous-bar-viewing-completed"
         >
-          <t-tag
-            theme="default"
-            variant="light"
-            size="small"
-          >
-            {{ viewingCompletedLabel }}
-          </t-tag>
+          <JgStatusTag
+            :label="viewingCompletedLabel"
+            tone="default"
+            :dot="false"
+          />
           <t-button
             v-if="store.nextActionableIndex1Based > 0"
             theme="primary"
@@ -149,6 +185,42 @@ function handleDismissNotice() {
     </div>
 
     <div
+      v-if="activeEntry && hasActiveEntryContext && store.phase !== 'completed'"
+      class="jg-global-continuous-bar__context"
+      data-testid="continuous-bar-active-context"
+    >
+      <span
+        v-if="activeEntry.projectName"
+        class="jg-global-continuous-bar__context-project"
+      >{{ activeEntry.projectName }}</span>
+      <JgPartyPair
+        v-if="activeEntry.payerName || activeEntry.payeeName"
+        :payer-name="activeEntry.payerName"
+        :payee-name="activeEntry.payeeName"
+        layout="inline"
+      />
+      <span
+        v-if="activeEntry.summary || activeEntry.title"
+        class="jg-global-continuous-bar__context-summary"
+      >{{ activeEntry.summary || activeEntry.title }}</span>
+      <span
+        v-if="activeEntry.businessCode"
+        class="jg-mono-code jg-global-continuous-bar__context-code"
+      >{{ activeEntry.businessCode }}</span>
+      <JgAmount
+        v-if="activeEntryAmount"
+        :value="activeEntryAmount"
+        align="left"
+      />
+      <JgStatusTag
+        v-if="activeEntry.currentNode"
+        :label="activeEntry.currentNode"
+        tone="warning"
+        variant="dot"
+      />
+    </div>
+
+    <div
       v-if="store.phase === 'checking'"
       class="jg-global-continuous-bar__notice jg-global-continuous-bar__notice--info"
       role="status"
@@ -169,6 +241,12 @@ function handleDismissNotice() {
         </span>
         <span v-else>
           {{ store.countdownPauseReason || "自动跳转已暂停" }} · 下一条：{{ store.countdownTarget.title }}
+        </span>
+        <span
+          v-if="countdownTargetMeta"
+          class="jg-global-continuous-bar__sub-note"
+        >
+          （{{ countdownTargetMeta }}）
         </span>
         <span
           v-if="store.autoSkippedCount > 0 && store.statusMessage"
@@ -363,6 +441,12 @@ function handleDismissNotice() {
         <span v-else>
           {{ store.countdownPauseReason || "自动跳转已暂停" }} · 下一条：{{ store.countdownTarget.title }}
         </span>
+        <span
+          v-if="countdownTargetMeta"
+          class="jg-global-continuous-bar__sub-note"
+        >
+          （{{ countdownTargetMeta }}）
+        </span>
       </div>
       <div class="jg-global-continuous-bar__mobile-toast-actions">
         <t-button
@@ -458,6 +542,32 @@ function handleDismissNotice() {
   flex: 0 0 auto;
 }
 
+.jg-global-continuous-bar__context {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--jg-space-xs) var(--jg-space-md);
+  padding: var(--jg-space-xs) var(--jg-layout-content-padding);
+  border-top: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
+  background: var(--jg-color-bg-surface);
+  font-size: var(--jg-font-size-meta);
+  min-width: 0;
+}
+
+.jg-global-continuous-bar__context-project {
+  color: var(--jg-color-text-primary);
+  font-weight: var(--jg-font-weight-semibold);
+}
+
+.jg-global-continuous-bar__context-summary {
+  color: var(--jg-color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.jg-global-continuous-bar__context-code {
+  color: var(--jg-color-text-tertiary);
+}
+
 .jg-global-continuous-bar__notice {
   display: flex;
   flex-wrap: wrap;
@@ -545,6 +655,7 @@ function handleDismissNotice() {
 
 @media (max-width: 1280px) {
   .jg-global-continuous-bar__main,
+  .jg-global-continuous-bar__context,
   .jg-global-continuous-bar__notice {
     padding-inline: var(--jg-layout-content-padding-compact);
   }

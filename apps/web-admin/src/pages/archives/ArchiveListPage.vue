@@ -233,11 +233,15 @@
             </t-button>
           </template>
         </t-empty>
-        <BusinessRecordCard
+        <JgMobileRecordCard
           v-for="row in pagedArchiveRows"
           :key="row.id"
           :title="row.fileSource"
-          :context="`${row.documentType} · ${row.project} · ${row.businessRef}`"
+          :code="formatArchiveDocumentNo(row)"
+          :subtitle="`${row.documentType} · ${row.project} · ${row.businessRef}`"
+          :status-label="row.archiveStatus"
+          :status-tone="statusTagTheme(row.statusTone)"
+          :facts="archiveMobileFacts(row)"
         >
           <template #selection>
             <t-checkbox
@@ -246,37 +250,16 @@
               @change="selectCard(row.id, $event === true)"
             />
           </template>
-          <template #status>
-            <t-tag
-              size="small"
-              :theme="statusTagTheme(row.statusTone)"
-              variant="light"
-            >
-              {{ row.archiveStatus }}
-            </t-tag>
-          </template>
-          <template #details>
-            <dl>
-              <dt>资料编号</dt><dd class="jg-mono-code">{{ formatArchiveDocumentNo(row) }}</dd>
-              <dt>合同分类</dt><dd>{{ row.contractRelationshipLabel || "—" }}</dd>
-              <dt>合同</dt>
-              <dd>
-                <JgBusinessRecordLink
-                  v-if="row.contractId"
-                  business-type="contract"
-                  :record-id="row.contractId"
-                  :label="row.contractName || row.contractNo || '查看合同'"
-                  :new-tab="true"
-                />
-                <template v-else>{{ row.contractName || "未关联合同" }}</template>
-              </dd>
-              <dt>单位</dt><dd>{{ row.counterpartyName || "未记录相对方" }}</dd>
-              <dt>上传部门</dt><dd>{{ row.uploadDepartment }}</dd>
-              <dt>上传人</dt><dd>{{ row.uploadedByName || "—" }}</dd>
-              <dt>确认/入账人</dt><dd>{{ row.confirmedBy }}</dd>
-              <dt>上传/归档时间</dt><dd>{{ formatArchiveDateTime(row.createdAt) }}</dd>
-              <dt>最近操作</dt><dd>{{ formatArchiveLastAction(row.lastAction) }}</dd>
-            </dl>
+          <template
+            v-if="row.contractId"
+            #extra
+          >
+            <JgBusinessRecordLink
+              business-type="contract"
+              :record-id="row.contractId"
+              :label="`关联合同：${row.contractName || row.contractNo || '查看合同'}`"
+              :new-tab="true"
+            />
           </template>
           <template #actions>
             <div class="archive-row-actions">
@@ -303,7 +286,7 @@
               </t-button>
             </div>
           </template>
-        </BusinessRecordCard>
+        </JgMobileRecordCard>
       </div>
 
       <div
@@ -335,13 +318,11 @@
             <span>{{ formatArchiveLastAction(row.lastAction) }}</span>
           </template>
           <template #archiveStatus="{ row }">
-            <t-tag
-              size="small"
-              :theme="statusTagTheme(row.statusTone)"
-              variant="light"
-            >
-              {{ row.archiveStatus }}
-            </t-tag>
+            <JgStatusTag
+              :label="row.archiveStatus"
+              :tone="statusTagTheme(row.statusTone)"
+              variant="dot"
+            />
           </template>
           <template #counterpartyName="{ row }">
             {{ row.counterpartyName || "未记录相对方" }}
@@ -557,11 +538,12 @@ import {
   saveBlob
 } from "../../api/core-flow-read.api";
 import JgPageHeader from "../../components/JgPageHeader.vue";
-import BusinessRecordCard from "../../components/BusinessRecordCard.vue";
 import JgActionButton from "../../components/JgActionButton.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgFilterBar from "../../components/JgFilterBar.vue";
 import JgLedgerTable from "../../components/JgLedgerTable.vue";
+import JgMobileRecordCard, { type JgMobileRecordFact } from "../../components/JgMobileRecordCard.vue";
+import JgStatusTag from "../../components/JgStatusTag.vue";
 import type { JgLedgerTablePreferencesBinding } from "../../components/jg-ledger-table.config";
 import { useCompactContainer } from "../../composables/useCompactViewport";
 import { resolveArchiveBusinessRecordRoute } from "../../lib/business-record-route";
@@ -1084,6 +1066,18 @@ function statusTagTheme(tone: ArchiveTone) {
   } as const;
 
   return themeByTone[tone];
+}
+
+function archiveMobileFacts(row: ArchiveLedgerRow): JgMobileRecordFact[] {
+  return [
+    { key: "rel", label: "合同分类", value: row.contractRelationshipLabel || "—" },
+    { key: "party", label: "单位", value: row.counterpartyName || "未记录相对方" },
+    { key: "dept", label: "上传部门", value: row.uploadDepartment || "—" },
+    { key: "uploader", label: "上传人", value: row.uploadedByName || "—" },
+    { key: "confirmer", label: "确认/入账人", value: row.confirmedBy || "—" },
+    { key: "createdAt", label: "上传/归档时间", value: formatArchiveDateTime(row.createdAt), mono: true },
+    { key: "lastAction", label: "最近操作", value: formatArchiveLastAction(row.lastAction), fullWidth: true }
+  ];
 }
 </script>
 

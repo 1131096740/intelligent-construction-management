@@ -32,8 +32,10 @@ import {
 import { formatUnknownApiError } from "../../api/error-message";
 import { broadcastWorkItemsMutated } from "../../app/work-item-sync";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
+import JgFormActionBar from "../../components/JgFormActionBar.vue";
 import JgFormDraftBar from "../../components/JgFormDraftBar.vue";
 import JgMoneyInput from "../../components/JgMoneyInput.vue";
+import JgSubmitResult from "../../components/JgSubmitResult.vue";
 import PublicCashCustodianSetupAlert from "../../components/PublicCashCustodianSetupAlert.vue";
 import { useServerFormDraft } from "../../composables/useServerFormDraft";
 import { notifySaveDraftAndStartNextResult } from "../../lib/form-draft-next";
@@ -81,6 +83,19 @@ const isSelfOperatedProject = ref(false);
 const evidenceFile = ref<FundReceiptEvidenceFile | null>(null);
 const draftRecheckWarnings = ref<string[]>([]);
 const applyingDraftState = ref(false);
+const submittedResult = ref<{
+  code: string;
+  statusLabel: string;
+  statusTone: "success" | "primary";
+  title: string;
+  subtitle: string;
+  amountText: string;
+  scopeLabel: string;
+  counterpartyName: string;
+  approvalRoute: string[];
+  smsTimingHint: string;
+  detailPath: string;
+} | null>(null);
 
 const form = reactive({
   attributionScope: "project" as ProjectCashReturnAttributionScope,
@@ -315,6 +330,46 @@ const previewSummary = computed(() => {
     feeText: formatCents(fee)
   };
 });
+
+const missingRequiredItems = computed(() => {
+  const items: string[] = [];
+  if (form.attributionScope === "project" && !form.projectId) items.push("所属项目");
+  if (!form.receivedOn) items.push("实际到账日期");
+  if (!form.grossReturnedAmountYuan.trim()) items.push("回流对应金额（元）");
+  if (!form.netCashReceivedYuan.trim()) items.push("实收现金金额（元）");
+  if (!form.evidenceReference.trim()) items.push("实际到账核对文字依据");
+  if (openingPolicy.requiresPasswordForCreate.value && !form.confirmationPassword.trim()) {
+    items.push("本人当前密码二次确认");
+  }
+  return items;
+});
+
+const actionBarAmountText = computed(() =>
+  form.netCashReceivedYuan.trim() ? formatLedgerMoney(form.netCashReceivedYuan.trim()) : undefined
+);
+
+const primaryActionLabel = computed(() =>
+  isDraftEntityEdit.value
+    ? "重新提交"
+    : isResubmit.value
+      ? "保存并重新提交复核"
+      : openingPolicy.willDirectConfirm.value
+        ? "确认登记并生效"
+        : "提交财务主管复核"
+);
+
+function handleActionBarSaveDraft() {
+  if (isDraftEntityEdit.value) {
+    void saveEntityDraft();
+    return;
+  }
+  void handleManualSaveDraft();
+}
+
+async function handleCreateAnother() {
+  submittedResult.value = null;
+  await resetFormForNextEntry();
+}
 
 
 const draftEnabled = computed(() => !isResubmit.value);
@@ -764,7 +819,22 @@ async function submit() {
       unsavedGuard.markSubmitted();
       broadcastWorkItemsMutated(auth.user?.id, `/project-cash-returns/${updated.id}/resubmit`);
       toastSuccess("已修改并重新提交财务主管复核");
-      await router.replace(`/资金账户/项目现金回流/${encodeURIComponent(updated.id)}`);
+      const scopeLabel = isCompanyPool
+        ? "多项目混池（公司统筹）"
+        : (projects.value.find(p => p.id === form.projectId)?.name ?? "");
+      submittedResult.value = {
+        code: updated.code,
+        statusLabel: "待财务复核",
+        statusTone: "primary",
+        title: "项目现金回流已重新提交复核",
+        subtitle: `回流对应 ${formatCents(gross)}，实收现金 ${formatCents(net)}，手续费 ${formatCents(fee)}；已提交财务主管复核。`,
+        amountText: formatCents(net),
+        scopeLabel,
+        counterpartyName: form.counterpartyName.trim(),
+        approvalRoute: ["修改重提", "财务主管复核确认"],
+        smsTimingHint: "本单据已进入待财务主管复核队列，财务主管可在资金账户台账办理复核；可点击下方「查看单据详情」查阅。",
+        detailPath: `/资金账户/项目现金回流/${encodeURIComponent(updated.id)}`
+      };
       return;
     }
 
@@ -797,14 +867,36 @@ async function submit() {
     form.confirmationPassword = "";
     await formDraft.consumeDraft();
     unsavedGuard.markSubmitted();
+    const isPending = receipt.status === "pending_review";
+    const scopeLabel = isCompanyPool
+      ? "多项目混池（公司统筹）"
+      : (projects.value.find(p => p.id === form.projectId)?.name ?? "");
     toastSuccess(
-      receipt.status === "pending_review"
+      isPending
         ? "已提交财务主管复核（不动余额）"
         : form.openingTreatment === "included_in_opening"
           ? "历史项目现金回流已直接生效（不动余额）"
           : "项目现金回流已生效，公共现金余额已增加"
     );
-    await router.replace(`/资金账户/项目现金回流/${encodeURIComponent(receipt.id)}`);
+    submittedResult.value = {
+      code: receipt.code,
+      statusLabel: isPending ? "待财务复核" : "已生效",
+      statusTone: isPending ? "primary" : "success",
+      title: isPending ? "项目现金回流已提交复核" : "项目现金回流已登记生效",
+      subtitle: isPending
+        ? `回流对应 ${formatCents(gross)}，实收现金 ${formatCents(net)}，手续费 ${formatCents(fee)}；已提交财务主管复核（不动余额）。`
+        : form.openingTreatment === "included_in_opening"
+          ? `回流对应 ${formatCents(gross)}，实收现金 ${formatCents(net)}，手续费 ${formatCents(fee)}；历史回流已直接生效（不动当前余额）。`
+          : `回流对应 ${formatCents(gross)}，实收现金 ${formatCents(net)}，手续费 ${formatCents(fee)}；公共现金余额已实时增加。`,
+      amountText: formatCents(net),
+      scopeLabel,
+      counterpartyName: form.counterpartyName.trim(),
+      approvalRoute: isPending ? ["制单提交", "财务主管复核确认"] : [],
+      smsTimingHint: isPending
+        ? "本单据已进入待财务主管复核队列，财务主管可在资金账户台账办理复核；可点击下方「查看单据详情」跟进进度。"
+        : "本单据已直接生效入账，无需等待审批短信通知；可点击下方「查看单据详情」查阅归档凭证。",
+      detailPath: `/资金账户/项目现金回流/${encodeURIComponent(receipt.id)}`
+    };
   } catch (failure) {
     submitError.value = formatUnknownApiError(failure, "项目现金回流提交失败，请核对后重试");
   } finally {
@@ -912,10 +1004,37 @@ onMounted(initPage);
   <JgActionPageShell
     :title="isDraftEntityEdit ? '编辑项目现金回流草稿' : isResubmit ? '修改并重新提交项目现金回流' : '登记项目现金回流'"
     subtitle="用于记录下游或表外合同款项回流至公共现金。系统以公共现金最近余额核对日自动锁定口径，防止历史回流重复增加当前余额。"
-    :business-code="editCode"
+    :business-code="submittedResult ? submittedResult.code : editCode"
+    :status-label="submittedResult ? submittedResult.statusLabel : ''"
+    :status-tone="submittedResult ? submittedResult.statusTone : 'default'"
     back-to="/资金账户?tab=cash-returns"
     back-label="返回项目现金回流列表"
+    :busy="submitting || savingEntityDraft"
+    :sticky-footer="!submittedResult && !loading && !loadError"
   >
+    <JgSubmitResult
+      v-if="submittedResult"
+      :title="submittedResult.title"
+      :subtitle="submittedResult.subtitle"
+      :business-code="submittedResult.code"
+      :amount-text="submittedResult.amountText"
+      amount-label="实收现金金额"
+      business-type-label="项目现金回流"
+      :scope-label="submittedResult.scopeLabel"
+      payer-label="退回方 / 对方单位"
+      :payer-name="submittedResult.counterpartyName"
+      :approval-route="submittedResult.approvalRoute"
+      :sms-timing-hint="submittedResult.smsTimingHint"
+      primary-action-label="查看单据详情"
+      :primary-action-to="submittedResult.detailPath"
+      create-another-label="继续登记"
+      :show-create-another="!isResubmit"
+      secondary-action-label="返回项目现金回流列表"
+      secondary-action-to="/资金账户?tab=cash-returns"
+      @create-another="handleCreateAnother"
+    />
+
+    <template v-else>
     <t-alert
       v-if="loadError"
       theme="error"
@@ -948,7 +1067,19 @@ onMounted(initPage);
         v-if="!isResubmit"
         :draft="formDraft"
         :disabled="submitting || uploading"
-      />
+      >
+        <template #actions>
+          <t-button
+            size="small"
+            variant="outline"
+            :loading="formDraft.status.value === 'saving'"
+            :disabled="submitting || uploading || formDraft.status.value === 'conflict'"
+            @click="handleSaveDraftAndStartNext"
+          >
+            存稿并录下一笔
+          </t-button>
+        </template>
+      </JgFormDraftBar>
       <t-alert
         v-if="draftRecheckWarnings.length"
         theme="warning"
@@ -1277,63 +1408,32 @@ onMounted(initPage);
           theme="error"
           :message="submitError"
         />
-
-        <div class="fund-receipt-form__actions">
-          <t-button
-            variant="outline"
-            :disabled="submitting"
-            @click="router.push('/资金账户?tab=cash-returns')"
-          >
-            取消返回
-          </t-button>
-          <t-button
-            v-if="isDraftEntityEdit"
-            variant="outline"
-            theme="primary"
-            :loading="savingEntityDraft"
-            :disabled="submitting || uploading || Boolean(openingPolicy.datePolicyError.value)"
-            @click="saveEntityDraft"
-          >
-            保存草稿
-          </t-button>
-          <t-button
-            v-if="!isResubmit"
-            variant="outline"
-            theme="primary"
-            :loading="formDraft.status.value === 'saving'"
-            :disabled="submitting || uploading || formDraft.status.value === 'conflict'"
-            @click="handleManualSaveDraft"
-          >
-            保存草稿
-          </t-button>
-          <t-button
-            v-if="!isResubmit"
-            variant="outline"
-            :loading="formDraft.status.value === 'saving'"
-            :disabled="submitting || uploading || formDraft.status.value === 'conflict'"
-            @click="handleSaveDraftAndStartNext"
-          >
-            存稿并录下一笔
-          </t-button>
-          <t-button
-            theme="primary"
-            :loading="submitting"
-            :disabled="savingEntityDraft || uploading || Boolean(openingPolicy.datePolicyError.value)"
-            @click="submit"
-          >
-            {{
-              isDraftEntityEdit
-                ? '重新提交'
-                : isResubmit
-                  ? '保存并重新提交复核'
-                  : openingPolicy.willDirectConfirm.value
-                    ? '确认登记并生效'
-                    : '提交财务主管复核'
-            }}
-          </t-button>
-        </div>
       </t-card>
     </div>
+    </template>
+
+    <template
+      v-if="!submittedResult && !loading && !loadError"
+      #footer
+    >
+      <JgFormActionBar
+        :missing-count="missingRequiredItems.length"
+        :missing-items="missingRequiredItems"
+        :amount-text="actionBarAmountText"
+        amount-label="实收现金"
+        cancel-label="取消返回"
+        draft-label="保存草稿"
+        :show-draft="!isResubmit || isDraftEntityEdit"
+        :primary-label="primaryActionLabel"
+        :busy="submitting || savingEntityDraft"
+        :draft-loading="isDraftEntityEdit ? savingEntityDraft : formDraft.status.value === 'saving'"
+        :primary-loading="submitting"
+        :disabled="savingEntityDraft || uploading || Boolean(openingPolicy.datePolicyError.value) || (!isResubmit && formDraft.status.value === 'conflict')"
+        @cancel="router.push('/资金账户?tab=cash-returns')"
+        @save-draft="handleActionBarSaveDraft"
+        @submit="submit"
+      />
+    </template>
   </JgActionPageShell>
 </template>
 
@@ -1412,14 +1512,6 @@ onMounted(initPage);
 .fund-receipt-form__file-name {
   font-size: var(--jg-font-size-body);
   color: var(--jg-color-text-primary);
-}
-
-.fund-receipt-form__actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: var(--jg-space-md);
-  margin-top: var(--jg-space-md);
 }
 
 :deep(.t-date-picker) {

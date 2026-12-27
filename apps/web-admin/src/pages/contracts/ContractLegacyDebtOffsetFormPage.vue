@@ -20,8 +20,10 @@ import { broadcastWorkItemsMutated } from "../../app/work-item-sync";
 import { useAuthStore } from "../../auth/auth.store";
 import DurableFilePicker from "../../components/DurableFilePicker.vue";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
+import JgFormActionBar from "../../components/JgFormActionBar.vue";
 import JgFormDraftBar from "../../components/JgFormDraftBar.vue";
 import JgMoneyInput from "../../components/JgMoneyInput.vue";
+import JgSubmitResult from "../../components/JgSubmitResult.vue";
 import { useServerFormDraft } from "../../composables/useServerFormDraft";
 import { toastSuccess } from "../../lib/feedback-toast";
 import { notifySaveDraftAndStartNextResult } from "../../lib/form-draft-next";
@@ -65,6 +67,20 @@ const options = ref<ContractLegacyDebtOffsetOptions | null>(null);
 const evidenceFile = ref<FundReceiptEvidenceFile | null>(null);
 const draftRecheckWarnings = ref<string[]>([]);
 const applyingDraftState = ref(false);
+const submittedResult = ref<{
+  code: string;
+  statusLabel: string;
+  statusTone: "success" | "primary";
+  title: string;
+  subtitle: string;
+  amountText: string;
+  scopeLabel: string;
+  payerName: string;
+  payeeName: string;
+  approvalRoute: string[];
+  smsTimingHint: string;
+  detailPath: string;
+} | null>(null);
 
 const form = reactive({
   projectId: "",
@@ -170,6 +186,48 @@ const selectedContractQuota = computed(() => {
 const directConfirmRequiresPassword = computed(
   () => !isResubmit.value && Boolean(options.value?.directConfirmRequiresPassword)
 );
+
+const missingRequiredItems = computed(() => {
+  const items: string[] = [];
+  if (!form.projectId) items.push("所属新项目");
+  if (form.sourceKind === "inside_contract" && !form.contractId) items.push("关联表内合同");
+  if (form.sourceKind === "outside_contract" && !form.outsideSelectionKey) items.push("关联表外合同");
+  if (!form.legacyProjectName.trim()) items.push("所抵系统外老项目名称");
+  if (!form.amountYuan.trim()) items.push("抵扣核销金额（元）");
+  if (!form.occurredOn) items.push("核销发生日期");
+  if (!form.evidenceReference.trim()) items.push("核对依据说明");
+  if (directConfirmRequiresPassword.value && !form.confirmationPassword.trim()) {
+    items.push("财务主管本人登录密码");
+  }
+  return items;
+});
+
+const actionBarAmountText = computed(() =>
+  form.amountYuan.trim() ? formatYuanDisplay(form.amountYuan.trim()) : undefined
+);
+
+const primaryActionLabel = computed(() =>
+  isDraftEdit.value
+    ? "重新提交"
+    : isResubmit.value
+      ? "保存并重新提交复核"
+      : directConfirmRequiresPassword.value
+        ? "密码确认并直接核销生效"
+        : "提交财务主管复核"
+);
+
+function handleActionBarSaveDraft() {
+  if (isDraftEdit.value) {
+    void saveEntityDraft();
+    return;
+  }
+  void handleManualSaveDraft();
+}
+
+async function handleCreateAnother() {
+  submittedResult.value = null;
+  await resetFormForNextEntry();
+}
 
 const draftEnabled = computed(() => !isResubmit.value);
 const formDraft = useServerFormDraft({
@@ -547,14 +605,34 @@ async function submit() {
       );
     }
     unsavedGuard.markSubmitted();
+    const confirmed = result.status === "confirmed";
+    const projectName =
+      options.value?.projects.find((p) => p.id === form.projectId)?.name ?? "";
     toastSuccess(
-      result.status === "confirmed"
+      confirmed
         ? "老项目旧欠抵扣核销已直接生效"
         : "老项目旧欠抵扣核销已提交，待财务主管复核"
     );
-    await router.replace(
-      `/合同管理/老项目旧欠抵扣/${encodeURIComponent(result.id)}`
-    );
+    submittedResult.value = {
+      code: result.code,
+      statusLabel: confirmed ? "已生效" : "待财务复核",
+      statusTone: confirmed ? "success" : "primary",
+      title: confirmed
+        ? "老项目旧欠抵扣核销已直接生效"
+        : "老项目旧欠抵扣核销已提交复核",
+      subtitle: confirmed
+        ? "已按三不改一精准原则直接生效并扣减新项目经营成本；如需核对凭证或冲销请前往详情页。"
+        : "已提交财务主管复核，审核确认后将精准扣减新项目经营成本；您可在详情页跟进复核进度。",
+      amountText: formatYuanDisplay(result.amountYuan || form.amountYuan.trim()),
+      scopeLabel: projectName,
+      payerName: form.legacyProjectName.trim(),
+      payeeName: form.supplierName.trim(),
+      approvalRoute: confirmed ? [] : ["制单提交", "财务主管复核确认"],
+      smsTimingHint: confirmed
+        ? "本单据已直接核销生效，无需等待审批短信通知；可点击下方「查看单据详情」查阅归档凭证。"
+        : "本单据已进入待财务主管复核队列，财务主管可在资金与合同台账办理复核；可点击下方「查看单据详情」查看进度。",
+      detailPath: `/合同管理/老项目旧欠抵扣/${encodeURIComponent(result.id)}`
+    };
   } catch (failure) {
     submitError.value = formatUnknownApiError(failure, "提交核销单失败");
   } finally {
@@ -642,9 +720,39 @@ watch(
   <JgActionPageShell
     :title="isDraftEdit ? `编辑老项目旧欠抵扣草稿（${editCode}）` : isResubmit ? `修改重提老项目旧欠抵扣（${editCode}）` : '发起老项目旧欠抵扣核销'"
     subtitle="三不改一精准：不修改合同纸面已结/已付，不动银行/现金余额，财务主管复核后精准扣减新项目经营成本。"
+    :business-code="submittedResult ? submittedResult.code : editCode"
+    :status-label="submittedResult ? submittedResult.statusLabel : ''"
+    :status-tone="submittedResult ? submittedResult.statusTone : 'default'"
     back-label="返回抵扣汇总台账"
+    :busy="submitting || savingEntityDraft"
+    :sticky-footer="!submittedResult && !loading && !loadError"
     @back="router.push('/合同管理/老项目旧欠抵扣')"
   >
+    <JgSubmitResult
+      v-if="submittedResult"
+      :title="submittedResult.title"
+      :subtitle="submittedResult.subtitle"
+      :business-code="submittedResult.code"
+      :amount-text="submittedResult.amountText"
+      amount-label="抵扣核销金额"
+      business-type-label="老项目旧欠抵扣核销"
+      :scope-label="submittedResult.scopeLabel"
+      payer-label="所抵老项目"
+      :payer-name="submittedResult.payerName"
+      payee-label="供应商 / 班组"
+      :payee-name="submittedResult.payeeName"
+      :approval-route="submittedResult.approvalRoute"
+      :sms-timing-hint="submittedResult.smsTimingHint"
+      primary-action-label="查看单据详情"
+      :primary-action-to="submittedResult.detailPath"
+      create-another-label="继续新建"
+      :show-create-another="!isResubmit"
+      secondary-action-label="返回抵扣汇总台账"
+      secondary-action-to="/合同管理/老项目旧欠抵扣"
+      @create-another="handleCreateAnother"
+    />
+
+    <template v-else>
     <t-alert
       v-if="returnReasonBanner"
       theme="warning"
@@ -660,7 +768,19 @@ watch(
         :draft="formDraft"
         :disabled="submitting || uploading"
         class="section-alert"
-      />
+      >
+        <template #actions>
+          <t-button
+            size="small"
+            variant="outline"
+            :loading="formDraft.status.value === 'saving'"
+            :disabled="submitting || uploading || formDraft.status.value === 'conflict'"
+            @click="handleSaveDraftAndStartNext"
+          >
+            存稿并录下一笔
+          </t-button>
+        </template>
+      </JgFormDraftBar>
       <t-alert
         v-if="draftRecheckWarnings.length"
         theme="warning"
@@ -828,69 +948,34 @@ watch(
             />
           </t-form-item>
 
-          <div class="submit-row">
-            <t-button
-              type="button"
-              variant="outline"
-              :disabled="submitting"
-              @click="router.push('/合同管理/老项目旧欠抵扣')"
-            >
-              取消
-            </t-button>
-            <t-button
-              v-if="!isResubmit"
-              type="button"
-              variant="outline"
-              theme="primary"
-              :loading="formDraft.status.value === 'saving'"
-              :disabled="submitting || uploading || formDraft.status.value === 'conflict'"
-              @click="handleManualSaveDraft"
-            >
-              保存草稿
-            </t-button>
-            <t-button
-              v-if="!isResubmit"
-              type="button"
-              variant="outline"
-              :loading="formDraft.status.value === 'saving'"
-              :disabled="submitting || uploading || formDraft.status.value === 'conflict'"
-              @click="handleSaveDraftAndStartNext"
-            >
-              存稿并录下一笔
-            </t-button>
-            <t-button
-              v-if="isDraftEdit"
-              type="button"
-              variant="outline"
-              theme="primary"
-              :loading="savingEntityDraft"
-              :disabled="submitting || uploading"
-              data-testid="legacy-offset-save-draft-btn"
-              @click="saveEntityDraft"
-            >
-              保存草稿
-            </t-button>
-            <t-button
-              theme="primary"
-              type="submit"
-              :loading="submitting"
-              :disabled="uploading || savingEntityDraft"
-              data-testid="legacy-offset-submit-btn"
-            >
-              {{
-                isDraftEdit
-                  ? "重新提交"
-                  : isResubmit
-                    ? "保存并重新提交复核"
-                    : directConfirmRequiresPassword
-                      ? "密码确认并直接核销生效"
-                      : "提交财务主管复核"
-              }}
-            </t-button>
-          </div>
         </t-form>
       </t-card>
     </t-loading>
+    </template>
+
+    <template
+      v-if="!submittedResult && !loading && !loadError"
+      #footer
+    >
+      <JgFormActionBar
+        :missing-count="missingRequiredItems.length"
+        :missing-items="missingRequiredItems"
+        :amount-text="actionBarAmountText"
+        amount-label="抵扣核销金额"
+        cancel-label="取消"
+        draft-label="保存草稿"
+        :show-draft="!isResubmit || isDraftEdit"
+        :primary-label="primaryActionLabel"
+        :busy="submitting || savingEntityDraft"
+        :draft-loading="isDraftEdit ? savingEntityDraft : formDraft.status.value === 'saving'"
+        :primary-loading="submitting"
+        :disabled="uploading || savingEntityDraft || (!isResubmit && formDraft.status.value === 'conflict')"
+        :data-testid="isDraftEdit ? 'legacy-offset-save-draft-btn' : 'legacy-offset-submit-btn'"
+        @cancel="router.push('/合同管理/老项目旧欠抵扣')"
+        @save-draft="handleActionBarSaveDraft"
+        @submit="submit"
+      />
+    </template>
   </JgActionPageShell>
 </template>
 
@@ -916,13 +1001,6 @@ watch(
   flex-wrap: wrap;
   align-items: center;
   min-width: 0;
-  gap: var(--jg-space-sm);
-}
-.submit-row {
-  margin-top: var(--jg-space-lg);
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
   gap: var(--jg-space-sm);
 }
 </style>
