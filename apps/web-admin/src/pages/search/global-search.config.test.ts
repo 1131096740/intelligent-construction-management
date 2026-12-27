@@ -242,6 +242,71 @@ describe("global search configuration", () => {
     expect(pageSource.match(/当前匹配/g)?.length).toBe(1);
     expect(pageSource).not.toContain("search-table-count");
   });
+
+  it("populates structured 5-element fields (project, parties, summary, amount, statusTone) and renders JgMobileRecordCard/JgAmount/JgPartyPair/JgStatusTag in GlobalSearchPage", () => {
+    const sources: GlobalSearchSources = {
+      ...sampleSources(),
+      contracts: [
+        {
+          ...sampleSources().contracts[0]!,
+          signingParty: "贵州建工总公司"
+        }
+      ],
+      expenseClaims: [
+        {
+          id: "ec-5",
+          code: "BX-2026-005",
+          claimType: "reimbursement",
+          claimTypeLabel: "费用报销",
+          categoryLabel: "机械租赁费",
+          status: "approval_pending",
+          statusLabel: "待财务主管审批",
+          projectId: "p-1",
+          projectName: "昆明项目A",
+          companyName: "贵州建工总公司",
+          applicantName: "张三",
+          handledByName: "张三",
+          reason: "塔吊临时维修报销",
+          payeeName: "宏达机电部",
+          requestedAmountCents: "365000",
+          requestedAmountYuan: "3,650.00",
+          loanOffsetAmountCents: "0",
+          companyPayableAmountCents: "365000",
+          fundedAmountCents: "0",
+          updatedAt: "2026-07-08 14:00"
+        }
+      ]
+    };
+    const items = buildGlobalSearchItems(sources);
+    const contractItem = items.find((item) => item.id === "contract:contract-1");
+    expect(contractItem).toMatchObject({
+      project: "项目A",
+      payerName: "贵州建工总公司",
+      payeeName: "供应商A",
+      amountValue: "100,000.00",
+      status: "已生效",
+      statusTone: "success"
+    });
+    expect(contractItem?.summary).toContain("钢筋采购合同");
+
+    const expenseItem = items.find((item) => item.id === "expense:ec-5");
+    expect(expenseItem).toMatchObject({
+      project: "昆明项目A",
+      payerName: "贵州建工总公司",
+      payeeName: "宏达机电部",
+      amountValue: "3,650.00",
+      status: "待财务主管审批",
+      statusTone: "warning"
+    });
+    expect(expenseItem?.summary).toContain("塔吊临时维修报销");
+
+    const pageSource = readFileSync(new URL("./GlobalSearchPage.vue", import.meta.url), "utf8");
+    expect(pageSource).toContain("<JgMobileRecordCard");
+    expect(pageSource).toContain("<JgPartyPair");
+    expect(pageSource).toContain("<JgAmount");
+    expect(pageSource).toContain("<JgStatusTag");
+    expect(pageSource).not.toContain("<t-tag");
+  });
 });
 
 function sampleSources(): GlobalSearchSources {

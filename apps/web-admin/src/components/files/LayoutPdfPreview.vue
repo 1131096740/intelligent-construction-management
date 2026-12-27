@@ -56,6 +56,8 @@
           放大
         </t-button>
         <t-button
+          v-if="!isCompactViewport"
+          class="pdf-controls__desktop-only"
           size="small"
           :theme="fullHeight ? 'default' : 'primary'"
           :variant="fullHeight ? 'outline' : 'base'"
@@ -117,8 +119,10 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import {
   buildPdfDocumentInit,
   classifyPdfPreviewError,
+  isCompactPdfViewport,
   isRenderingCancelledError,
   logPdfPreviewError,
+  readPdfPreviewViewportWidth,
   type PdfDocumentInitOptions,
   type PdfPreviewErrorKind
 } from "./pdf-preview-helpers";
@@ -144,6 +148,8 @@ const props = withDefaults(defineProps<{ url: string; blob?: Blob | null; contex
   blob: null, contextLabel: "版式样张", allowZoom: false, fullHeight: false
 });
 const previewLabel = computed(() => props.contextLabel.trim() || "版式样张");
+const viewportWidth = ref<number | undefined>(readPdfPreviewViewportWidth());
+const isCompactViewport = computed(() => isCompactPdfViewport(viewportWidth.value));
 const zoomMode = ref<"fit" | "manual">("fit");
 const requestedScale = ref(1);
 const renderedScale = ref(1);
@@ -302,8 +308,16 @@ function fitPage() {
   zoomMode.value = "fit";
   void showPage(renderedPage.value);
 }
+function syncViewportWidth() {
+  viewportWidth.value = readPdfPreviewViewportWidth();
+}
+
 watch(() => [props.blob, props.url] as const, () => void load(), { immediate: true, flush: "post" });
 onMounted(() => {
+  syncViewportWidth();
+  if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+    window.addEventListener("resize", syncViewportWidth);
+  }
   if (!props.fullHeight || !shell.value) return;
   observer = new ResizeObserver(() => {
     if (resizeTimer) clearTimeout(resizeTimer);
@@ -318,6 +332,9 @@ onMounted(() => {
 });
 onBeforeUnmount(() => {
   isUnmounted = true;
+  if (typeof window !== "undefined" && typeof window.removeEventListener === "function") {
+    window.removeEventListener("resize", syncViewportWidth);
+  }
   if (resizeTimer) {
     clearTimeout(resizeTimer);
     resizeTimer = undefined;
@@ -341,7 +358,22 @@ onBeforeUnmount(() => {
 .pdf-preview--full-height .pdf-canvas-shell canvas { background: var(--jg-color-bg-surface); }
 .pdf-preview--full-height details[open] { max-height: 25%; overflow: auto; }
 @media (max-width: 767px) {
-  .pdf-preview--full-height .pdf-controls { flex-direction: column; }
+  .pdf-controls__desktop-only {
+    display: none;
+  }
+
+  .pdf-controls {
+    gap: var(--jg-space-xs);
+    justify-content: space-between;
+  }
+
+  .pdf-controls :deep(.t-button) {
+    min-height: 44px;
+  }
+
+  .pdf-preview--full-height .pdf-controls {
+    justify-content: space-between;
+  }
 }
 .pdf-page-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 </style>

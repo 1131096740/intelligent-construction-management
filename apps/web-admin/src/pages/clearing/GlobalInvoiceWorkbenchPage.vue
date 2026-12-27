@@ -10,7 +10,10 @@ import {
 } from "../../app/use-table-preferences";
 import JgPageHeader from "../../components/JgPageHeader.vue";
 import JgLedgerTable from "../../components/JgLedgerTable.vue";
+import JgMobileRecordCard, { type JgMobileRecordFact } from "../../components/JgMobileRecordCard.vue";
 import JgResultState from "../../components/JgResultState.vue";
+import JgStatusTag from "../../components/JgStatusTag.vue";
+import { useCompactViewport } from "../../composables/useCompactViewport";
 import { formatBeijingDateTime } from "../../lib/date-display";
 import { formatCentsDisplay } from "../../lib/money";
 import { useUrlQuerySync } from "../../lib/url-query-sync";
@@ -35,6 +38,7 @@ import {
 const auth = getActiveStoreRegistry() ? useAuthStore() : null;
 const route = useRoute();
 const router = useRouter();
+const isCompact = useCompactViewport();
 const loading = ref(true);
 const loadError = ref("");
 const message = ref("");
@@ -144,6 +148,27 @@ const invoiceStatusLabel = (status: string) => {
   if (status === "red_offset") return "已红冲";
   return "历史状态";
 };
+
+function invoiceStatusTone(label: string): "success" | "danger" | "default" {
+  if (label === "有效") return "success";
+  if (label === "已作废" || label === "已红冲") return "danger";
+  return "default";
+}
+
+function invoiceMobileFacts(row: GlobalInvoiceTableRow): JgMobileRecordFact[] {
+  return [
+    { key: "direction", label: "方向", value: row.directionLabel },
+    { key: "issueDate", label: "开票日期", value: row.issueDate || "—", mono: true },
+    { key: "allocations", label: "历史分配笔数", value: row.allocationCount }
+  ];
+}
+
+function impactMobileFacts(row: GlobalInvoiceImpactTableRow): JgMobileRecordFact[] {
+  return [
+    { key: "reason", label: "触发原因", value: row.reasonLabel, fullWidth: true },
+    { key: "createdAt", label: "记录时间", value: formatBeijingDateTime(row.createdAt), mono: true, fullWidth: true }
+  ];
+}
 
 const normalizedKeyword = computed(() => keyword.value.trim().toLowerCase());
 
@@ -282,7 +307,24 @@ onMounted(() => void loadData());
         :empty-description="normalizedKeyword ? '可尝试修改或清除搜索关键词后查看全部记录。' : '当前账号可见范围内没有历史全局发票记录。'"
         @retry="loadData"
       >
+        <div
+          v-if="isCompact"
+          class="invoice-mobile-list"
+        >
+          <JgMobileRecordCard
+            v-for="row in sortedInvoiceRows"
+            :key="row.id"
+            :title="row.sellerName"
+            :code="row.identifier"
+            :status-label="row.statusLabel"
+            :status-tone="invoiceStatusTone(row.statusLabel)"
+            :amount-cents="row.totalAmountCents"
+            amount-label="价税合计"
+            :facts="invoiceMobileFacts(row)"
+          />
+        </div>
         <JgLedgerTable
+          v-else
           row-key="id"
           scroll-mode="viewport"
           :data="sortedInvoiceRows"
@@ -306,18 +348,16 @@ onMounted(() => void loadData());
         class="status-strip"
         aria-label="发票证据修复状态"
       >
-        <t-tag
-          theme="warning"
-          variant="light-outline"
-        >
-          待修复 {{ unresolvedImpactCount }} 项
-        </t-tag>
-        <t-tag
-          theme="success"
-          variant="light-outline"
-        >
-          已解决 {{ resolvedImpactCount }} 项
-        </t-tag>
+        <JgStatusTag
+          :label="`待修复 ${unresolvedImpactCount} 项`"
+          tone="warning"
+          :dot="false"
+        />
+        <JgStatusTag
+          :label="`已解决 ${resolvedImpactCount} 项`"
+          tone="success"
+          :dot="false"
+        />
       </section>
       <JgResultState
         :loading="loading"
@@ -327,7 +367,25 @@ onMounted(() => void loadData());
         :empty-description="normalizedKeyword ? '可尝试修改或清除搜索关键词后查看全部记录。' : '当前没有需要处理的发票证据修复影响记录。'"
         @retry="loadData"
       >
+        <div
+          v-if="isCompact"
+          class="invoice-mobile-list"
+        >
+          <JgMobileRecordCard
+            v-for="row in sortedImpactRows"
+            :key="row.id"
+            :title="row.sellerName"
+            :code="row.identifier"
+            :status-label="row.resolutionStatus"
+            :status-tone="row.resolutionStatus === '已解决' ? 'success' : 'warning'"
+            :risk="row.resolutionStatus === '待修复'"
+            :amount-cents="row.invalidatedAmountCents"
+            amount-label="受影响金额"
+            :facts="impactMobileFacts(row)"
+          />
+        </div>
         <JgLedgerTable
+          v-else
           row-key="id"
           scroll-mode="viewport"
           :data="sortedImpactRows"
@@ -373,5 +431,5 @@ onMounted(() => void loadData());
   margin-bottom: var(--jg-space-md);
   color: var(--jg-color-text-secondary);
 }
-.result-message { margin: 0; overflow-wrap: anywhere; }
+.invoice-mobile-list { display: grid; gap: var(--jg-space-sm); min-width: 0; }
 </style>

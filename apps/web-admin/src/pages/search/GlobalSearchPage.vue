@@ -118,25 +118,27 @@
       >
 
         <div v-if="isCompact" class="search-result-cards">
-          <BusinessRecordCard
+          <JgMobileRecordCard
             v-for="row in sortedItems"
             :key="row.id"
-            :title="visibleColumnKeys.includes('title') ? row.title : undefined"
-            :context="searchResultContext(row)"
+            :title="row.summary || row.title"
+            :code="visibleColumnKeys.includes('title') ? row.title : undefined"
+            :subtitle="visibleColumnKeys.includes('project') ? sanitizeLedgerDisplayText(row.project, '—') : undefined"
+            :status-label="visibleColumnKeys.includes('status') ? sanitizeLedgerDisplayText(row.status, '—') : undefined"
+            :status-tone="row.statusTone ?? 'default'"
+            :amount="row.amountValue || undefined"
+            :parties="searchResultParties(row)"
+            :facts="searchResultFacts(row)"
           >
             <template
-              v-if="visibleColumnKeys.includes('status')"
-              #status
+              v-if="visibleColumnKeys.includes('type')"
+              #tags
             >
-              <t-tag size="small" variant="light" :theme="typeTheme(row.type)">
-                {{ sanitizeLedgerDisplayText(row.status, "—") }}
-              </t-tag>
-            </template>
-            <template
-              v-if="visibleColumnKeys.includes('updatedAt')"
-              #details
-            >
-              <dl><dt>更新时间</dt><dd>{{ formatGlobalSearchDateTime(row.updatedAt) }}</dd></dl>
+              <JgStatusTag
+                :label="sanitizeLedgerDisplayText(row.type, '—')"
+                :tone="typeTheme(row.type)"
+                :dot="false"
+              />
             </template>
             <template #actions>
               <JgBusinessRecordLink
@@ -146,7 +148,7 @@
                 label="查看详情"
               />
             </template>
-          </BusinessRecordCard>
+          </JgMobileRecordCard>
         </div>
 
         <div v-else class="result-panel jg-table-region jg-table-region--wide">
@@ -164,16 +166,18 @@
             @reset-preferences="handleSearchResetPreferences"
           >
             <template #type="{ row }">
-              <t-tag
-                size="small"
-                :theme="typeTheme(row.type)"
-                variant="light"
-              >
-                {{ sanitizeLedgerDisplayText(row.type, "—") }}
-              </t-tag>
+              <JgStatusTag
+                :label="sanitizeLedgerDisplayText(row.type, '—')"
+                :tone="typeTheme(row.type)"
+                :dot="false"
+              />
             </template>
             <template #status="{ row }">
-              {{ sanitizeLedgerDisplayText(row.status, "—") }}
+              <JgStatusTag
+                :label="sanitizeLedgerDisplayText(row.status, '—')"
+                :tone="row.statusTone ?? 'default'"
+                variant="dot"
+              />
             </template>
             <template #title="{ row }">
               <JgBusinessRecordLink
@@ -184,7 +188,27 @@
               />
             </template>
             <template #subtitle="{ row }">
-              <JgLedgerSummaryCell :text="row.subtitle" />
+              <div class="search-summary-cell">
+                <JgLedgerSummaryCell :text="row.summary || row.subtitle" />
+                <div
+                  v-if="row.payerName || row.payeeName || row.amountValue"
+                  class="search-summary-cell__meta"
+                >
+                  <JgPartyPair
+                    v-if="row.payerName || row.payeeName"
+                    :payer-name="row.payerName"
+                    :payee-name="row.payeeName"
+                    :payer-label="row.payerLabel"
+                    :payee-label="row.payeeLabel"
+                    layout="inline"
+                  />
+                  <JgAmount
+                    v-if="row.amountValue"
+                    :value="normalizeMobileCardAmount(row.amountValue)"
+                    align="left"
+                  />
+                </div>
+              </div>
             </template>
             <template #updatedAt="{ row }">
               {{ formatGlobalSearchDateTime(row.updatedAt) }}
@@ -225,11 +249,18 @@ import {
 } from "../../api/core-flow-read.api";
 import type { PersonalTableSort } from "../../app/personal-table-preferences";
 import { useTablePreferences } from "../../app/use-table-preferences";
-import BusinessRecordCard from "../../components/BusinessRecordCard.vue";
+import JgAmount from "../../components/JgAmount.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgLedgerTable from "../../components/JgLedgerTable.vue";
 import { JgLedgerSummaryCell } from "../../components/jg-ledger-table.config";
+import JgMobileRecordCard, {
+  normalizeMobileCardAmount,
+  type JgMobileRecordFact,
+  type JgMobileRecordParties
+} from "../../components/JgMobileRecordCard.vue";
+import JgPartyPair from "../../components/JgPartyPair.vue";
 import JgResultState from "../../components/JgResultState.vue";
+import JgStatusTag from "../../components/JgStatusTag.vue";
 import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
 import {
   buildGlobalSearchItems,
@@ -702,9 +733,25 @@ function typeCount(type: GlobalSearchType) {
   return queryMatchedItems.value.filter((item) => item.type === type).length;
 }
 
-function searchResultContext(row: GlobalSearchItem) {
-  const fields = ["type", "project", "subtitle"] as const;
-  return fields.filter(key => visibleColumnKeys.value.includes(key)).map(key => row[key]).filter(Boolean).join(" · ");
+function searchResultParties(row: GlobalSearchItem): JgMobileRecordParties | null {
+  if (!row.payerName && !row.payeeName) return null;
+  return {
+    payerName: row.payerName,
+    payeeName: row.payeeName,
+    payerLabel: row.payerLabel,
+    payeeLabel: row.payeeLabel
+  };
+}
+
+function searchResultFacts(row: GlobalSearchItem): JgMobileRecordFact[] {
+  const facts: JgMobileRecordFact[] = [];
+  if (visibleColumnKeys.value.includes("subtitle") && row.subtitle && row.subtitle !== (row.summary || row.title)) {
+    facts.push({ key: "subtitle", label: "摘要说明", value: row.subtitle, fullWidth: true });
+  }
+  if (visibleColumnKeys.value.includes("updatedAt")) {
+    facts.push({ key: "updatedAt", label: "更新时间", value: formatGlobalSearchDateTime(row.updatedAt), mono: true });
+  }
+  return facts;
 }
 
 function typeTheme(type: GlobalSearchType) {
@@ -723,57 +770,15 @@ function typeTheme(type: GlobalSearchType) {
 
 <style scoped>
 .search-ledger-card { overflow: hidden; }
-.search-tabs-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding-inline-end: 16px;
-}
-.search-tabs-count {
-  font-size: 12px;
-  color: var(--jg-color-text-secondary);
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-.search-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-}
-.search-input {
-  flex: 1 1 360px;
-  min-width: min(100%, 240px);
-  max-width: 560px;
-}
-.search-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-.partial-warning {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--jg-space-sm);
-  padding: var(--jg-space-sm) var(--jg-space-lg);
-  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
-}
-.partial-warning :deep(.t-alert) {
-  flex: 1 1 280px;
-  min-width: 0;
-}
-.list-message {
-  padding: 8px 16px;
-  border-bottom: 1px solid var(--jg-color-border);
-  color: var(--jg-color-text-secondary);
-  font-size: 12px;
-  background: var(--jg-color-bg-subtle);
-}
+.search-tabs-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--jg-space-md); padding-inline-end: var(--jg-space-lg); }
+.search-tabs-count { font-size: var(--jg-font-size-meta); color: var(--jg-color-text-secondary); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.search-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-sm) var(--jg-space-md); }
+.search-input { flex: 1 1 360px; min-width: min(100%, 240px); max-width: 560px; }
+.search-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-sm); }
+.partial-warning { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--jg-space-sm); padding: var(--jg-space-sm) var(--jg-space-lg); border-bottom: var(--jg-border-width-base) solid var(--jg-color-border); }
+.partial-warning :deep(.t-alert) { flex: 1 1 280px; min-width: 0; }
+.search-summary-cell { display: grid; gap: var(--jg-space-xs); min-width: 0; }
+.search-summary-cell__meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--jg-space-xs) var(--jg-space-md); min-width: 0; }
 .result-panel { min-width: 0; }
-.search-result-cards { display: grid; gap: 10px; padding: 12px; }
+.search-result-cards { display: grid; gap: var(--jg-space-sm); padding: var(--jg-space-md); }
 </style>

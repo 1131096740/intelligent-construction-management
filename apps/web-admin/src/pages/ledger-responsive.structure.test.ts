@@ -32,7 +32,7 @@ describe("responsive operational ledgers", () => {
     expect(pages.approval).toContain("@container jg-page");
     expect(pages.approval).not.toContain("<t-table");
     expect(pages.approval).not.toContain("jg-table-region");
-    expect(pages.delegation).toContain("<BusinessRecordCard");
+    expect(pages.delegation).toContain("<JgMobileRecordCard");
     expect(pages.delegation).not.toContain("<t-table");
   });
 

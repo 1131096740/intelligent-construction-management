@@ -1,5 +1,6 @@
 import { chinaDateTimeInput } from "@jiangkong/shared-domain";
 import { formatLedgerStatusToken } from "../../lib/ledger-plain-text";
+import type { JgMetricStripItem } from "../../components/JgMetricStrip.vue";
 import type {
   FundAccount,
   FundAccountLedgerBusinessKind,
@@ -7,6 +8,166 @@ import type {
   FundAccountLedgerDirection,
   FundAccountLedgerEntry
 } from "../../api/fund-account.api";
+
+export interface FundAccountsPoolSummary {
+  totalAccountCount: number;
+  activeAccountCount: number;
+  verifiedAccountCount: number;
+  unverifiedAccountCount: number;
+  publicCashCount: number;
+  publicCashVerifiedCount: number;
+  companyCount: number;
+  companyVerifiedCount: number;
+  confirmedTotalYuan: string | null;
+  publicCashTotalYuan: string | null;
+  companyTotalYuan: string | null;
+  heldTransferTotalYuan: string;
+  unallocatedPaymentTotalYuan: string;
+  pendingCount: number;
+  returnedCount: number;
+  totalTodoCount: number;
+}
+
+export function summarizeFundAccountsPool(
+  accounts: readonly FundAccount[],
+  counts: { pending?: number; returned?: number } = {}
+): FundAccountsPoolSummary {
+  let confirmedTotalUnits = 0n;
+  let publicCashUnits = 0n;
+  let companyUnits = 0n;
+  let heldTransferUnits = 0n;
+  let unallocatedPaymentUnits = 0n;
+  let activeAccountCount = 0;
+  let verifiedAccountCount = 0;
+  let publicCashCount = 0;
+  let publicCashVerifiedCount = 0;
+  let companyCount = 0;
+  let companyVerifiedCount = 0;
+
+  for (const account of accounts) {
+    if (account.active) activeAccountCount += 1;
+    if (account.kind === "public_cash") publicCashCount += 1;
+    else companyCount += 1;
+
+    const balanceUnits = parseYuanToTenThousandths(account.balanceYuan);
+    if (balanceUnits !== null) {
+      verifiedAccountCount += 1;
+      confirmedTotalUnits += balanceUnits;
+      if (account.kind === "public_cash") {
+        publicCashVerifiedCount += 1;
+        publicCashUnits += balanceUnits;
+      } else {
+        companyVerifiedCount += 1;
+        companyUnits += balanceUnits;
+      }
+    }
+
+    const heldUnits = parseYuanToTenThousandths(account.heldTransferAmountYuan);
+    if (heldUnits !== null && heldUnits > 0n) {
+      heldTransferUnits += heldUnits;
+    }
+
+    const unallocatedUnits = parseYuanToTenThousandths(account.unallocatedPaymentAmountYuan);
+    if (unallocatedUnits !== null && unallocatedUnits > 0n) {
+      unallocatedPaymentUnits += unallocatedUnits;
+    }
+  }
+
+  const totalAccountCount = accounts.length;
+  const unverifiedAccountCount = totalAccountCount - verifiedAccountCount;
+  const pendingCount = Math.max(0, Math.floor(counts.pending ?? 0));
+  const returnedCount = Math.max(0, Math.floor(counts.returned ?? 0));
+
+  return {
+    totalAccountCount,
+    activeAccountCount,
+    verifiedAccountCount,
+    unverifiedAccountCount,
+    publicCashCount,
+    publicCashVerifiedCount,
+    companyCount,
+    companyVerifiedCount,
+    confirmedTotalYuan:
+      verifiedAccountCount > 0 ? formatTenThousandthsToDecimal(confirmedTotalUnits, false) : null,
+    publicCashTotalYuan:
+      publicCashVerifiedCount > 0 ? formatTenThousandthsToDecimal(publicCashUnits, false) : null,
+    companyTotalYuan:
+      companyVerifiedCount > 0 ? formatTenThousandthsToDecimal(companyUnits, false) : null,
+    heldTransferTotalYuan: formatTenThousandthsToDecimal(heldTransferUnits, false),
+    unallocatedPaymentTotalYuan: formatTenThousandthsToDecimal(unallocatedPaymentUnits, false),
+    pendingCount,
+    returnedCount,
+    totalTodoCount: pendingCount + returnedCount
+  };
+}
+
+export function buildFundAccountsPoolMetricItems(
+  accounts: readonly FundAccount[],
+  counts: { pending?: number; returned?: number } = {}
+): JgMetricStripItem[] {
+  const s = summarizeFundAccountsPool(accounts, counts);
+  const companyDisplay =
+    s.companyTotalYuan !== null
+      ? formatLedgerMoney(s.companyTotalYuan)
+      : s.companyCount > 0
+        ? "待核对"
+        : "¥0.00";
+  const cashDisplay =
+    s.publicCashTotalYuan !== null
+      ? formatLedgerMoney(s.publicCashTotalYuan)
+      : s.publicCashCount > 0
+        ? "待核对"
+        : "¥0.00";
+
+  const hasHeld = (parseYuanToTenThousandths(s.heldTransferTotalYuan) ?? 0n) > 0n;
+  const hasUnallocated = (parseYuanToTenThousandths(s.unallocatedPaymentTotalYuan) ?? 0n) > 0n;
+
+  return [
+    {
+      label: "集团已确认总余额",
+      value:
+        s.confirmedTotalYuan !== null
+          ? formatLedgerMoney(s.confirmedTotalYuan)
+          : s.totalAccountCount > 0
+            ? "待核对"
+            : "¥0.00",
+      isHero: true,
+      tone: s.confirmedTotalYuan === null && s.totalAccountCount > 0 ? "muted" : "",
+      meta: `公司账户 ${companyDisplay} · 公共现金 ${cashDisplay}`,
+      ...(s.unverifiedAccountCount > 0
+        ? { warningHint: `另有 ${s.unverifiedAccountCount} 个账户余额待核对（未计入总池）` }
+        : { hint: "按当前已核对资金账户实盘余额汇总" })
+    },
+    {
+      label: "活跃资金账户",
+      value: `${s.activeAccountCount} 个`,
+      meta: `共 ${s.totalAccountCount} 个账户 · 已核对 ${s.verifiedAccountCount} 个`,
+      ...(s.unverifiedAccountCount > 0
+        ? { warningHint: `${s.unverifiedAccountCount} 个尚未完成期初核对` }
+        : { hint: s.totalAccountCount > 0 ? "全部账户已完成期初核对" : "暂未配置资金账户" })
+    },
+    {
+      label: "在途转款占用",
+      value: hasHeld ? formatLedgerMoney(s.heldTransferTotalYuan) : "¥0.00",
+      tone: !hasHeld && !hasUnallocated ? "muted" : "",
+      meta: `已扣待分摊 ${hasUnallocated ? formatLedgerMoney(s.unallocatedPaymentTotalYuan) : "¥0.00"}`,
+      ...(hasHeld
+        ? { warningHint: "在途转款已预扣余额，待对方确认实收" }
+        : hasUnallocated
+          ? { warningHint: "存在已扣实付来源待核对分摊" }
+          : { hint: "当前无在途转款或待分摊占用" })
+    },
+    {
+      label: "待处理 / 未确认项",
+      value: `${s.totalTodoCount} 项`,
+      tone: s.totalTodoCount > 0 ? "danger" : "muted",
+      meta: `待主管复核 ${s.pendingCount} · 已退回 ${s.returnedCount}`,
+      ...(s.totalTodoCount > 0
+        ? { warningHint: "复核通过前，余额仍按原有效登记显示" }
+        : { hint: "当前无积压待复核或退回事项" })
+    }
+  ];
+}
 
 export type LedgerBusinessKindFilter =
   | FundAccountLedgerBusinessKindFilter

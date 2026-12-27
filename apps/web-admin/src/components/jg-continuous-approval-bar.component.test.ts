@@ -383,4 +383,48 @@ describe("continuous approval queue helpers, bridge & JgGlobalContinuousApproval
     expect(reviewSlice).toContain("bypassActionLeaveGuard = true;");
     expect(reviewSlice).toContain('initialActionDigest = "";');
   });
+
+  it("renders structured 5-element active context (project, parties, summary, amount, currentNode) in JgGlobalContinuousApprovalBar and AdminLayout continuous drawer", async () => {
+    const registry = createStoreRegistry();
+    setActiveStoreRegistry(registry);
+    const store = useContinuousApprovalStore();
+    await store.startBatch({
+      items: [
+        makeWorkItem({
+          id: "wi-5e-1",
+          title: "材料采购付款审批",
+          summary: "3#楼钢筋批次进度款",
+          projectName: "贵阳示范项目",
+          payerName: "贵州建工总公司",
+          payeeName: "贵钢供应链有限公司",
+          businessCode: "FK-20261221-009",
+          amountText: "¥86,400.00",
+          currentNode: "财务主管审批",
+          targetPath: "/payments/pr-5e-1"
+        })
+      ],
+      userId: "user-a",
+      router: { push: mockPush, replace: mockReplace }
+    });
+
+    const app = createSSRApp(JgGlobalContinuousApprovalBar);
+    app.use(registry);
+    app.component("TTag", defineComponent({ setup(_, { slots }) { return () => h("span", slots.default?.()); } }));
+    app.component("TButton", defineComponent({ setup(_, { slots }) { return () => h("span", slots.default?.()); } }));
+
+    const html = await renderToString(app);
+    expect(html).toContain('data-testid="continuous-bar-active-context"');
+    expect(html).toContain("贵阳示范项目");
+    expect(html).toContain("贵州建工总公司");
+    expect(html).toContain("贵钢供应链有限公司");
+    expect(html).toContain("3#楼钢筋批次进度款");
+    expect(html).toContain("86,400");
+    expect(html).toContain("财务主管审批");
+
+    const layoutSource = readFileSync(new URL("../app/AdminLayout.vue", import.meta.url), "utf8");
+    expect(layoutSource).toContain("entry.projectName");
+    expect(layoutSource).toContain("[entry.payerName, entry.payeeName]");
+
+    store.resetSession({ clearStorage: true });
+  });
 });

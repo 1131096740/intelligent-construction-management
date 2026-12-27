@@ -5,6 +5,7 @@ import {
   type RoleKey
 } from "@jiangkong/shared-domain";
 import type { PrimaryTableCol } from "tdesign-vue-next";
+import type { BusinessSummaryTone } from "../../components/business-status-summary.config";
 import type {
   ArchiveListReadModel,
   ContractLedgerListReadModel,
@@ -95,13 +96,57 @@ function formatSearchMoney(yuan: string | null | undefined, cents: string | null
   }
 }
 
+function resolveSearchYuanValue(
+  yuan: string | null | undefined,
+  cents: string | null | undefined
+): string | null {
+  const cleanYuan = cleanSearchPart(yuan);
+  if (cleanYuan) return cleanYuan;
+  const cleanCents = cleanSearchPart(cents);
+  if (!cleanCents) return null;
+  try {
+    return centsTextToYuanText(cleanCents);
+  } catch {
+    return null;
+  }
+}
+
+function resolveSearchStatusTone(
+  status: string | null | undefined,
+  explicitTone?: string | null
+): BusinessSummaryTone {
+  if (
+    explicitTone === "default" ||
+    explicitTone === "primary" ||
+    explicitTone === "warning" ||
+    explicitTone === "danger" ||
+    explicitTone === "success"
+  ) {
+    return explicitTone;
+  }
+  const text = cleanSearchPart(status);
+  if (!text) return "default";
+  if (/退回|驳回|作废|逾期|超期|红警|拒绝|失败|冲销/u.test(text)) return "danger";
+  if (/已生效|已确认|已完成|已通过|已付清|已实付|已归档|有效/u.test(text)) return "success";
+  if (/待|未付|部分|暂缓|核对/u.test(text)) return "warning";
+  if (/审批中|办理中|进行中|会签|流转/u.test(text)) return "primary";
+  return "default";
+}
+
 export interface GlobalSearchItem {
   id: string;
   type: GlobalSearchType;
   title: string;
   subtitle: string;
+  summary?: string;
+  payerName?: string;
+  payeeName?: string;
+  payerLabel?: string;
+  payeeLabel?: string;
+  amountValue?: string | null;
   project: string;
   status: string;
+  statusTone?: BusinessSummaryTone;
   updatedAt: string;
   targetPath: string;
   keywords: string;
@@ -207,8 +252,15 @@ export function buildGlobalSearchItems(input: GlobalSearchSources): GlobalSearch
         type: row.section === "contracts" ? "合同" : row.section === "settlements" ? "结算" : "付款",
         title: row.reference,
         subtitle: joinSearchParts([row.relationshipLabel, row.signingParty, row.counterparty]),
+        summary: joinSearchParts([row.relationshipLabel, row.name, row.accountingEffect]) || undefined,
+        payerName: cleanSearchPart(row.signingParty) || undefined,
+        payeeName: cleanSearchPart(row.counterparty) || undefined,
+        payerLabel: "我方",
+        payeeLabel: "相对方",
+        amountValue: resolveSearchYuanValue(row.amountYuan, row.amountCents),
         project: row.projectName,
         status: row.statusLabel,
+        statusTone: resolveSearchStatusTone(row.statusLabel),
         updatedAt: row.occurredAt,
         targetPath: row.detailPath,
         keywords: joinSearchKeywords([row.relationshipLabel, row.name, row.accountingEffect])
@@ -228,13 +280,21 @@ export function buildGlobalSearchItems(input: GlobalSearchSources): GlobalSearch
           row.counterparty,
           cleanSearchPart(row.amount) || "—"
         ]),
+        summary: joinSearchParts([row.contractRelationshipLabel ?? "待确认分类", row.name]) || undefined,
+        payerName: cleanSearchPart(row.signingParty) || undefined,
+        payeeName: cleanSearchPart(row.counterparty) || undefined,
+        payerLabel: "我方",
+        payeeLabel: "相对方",
+        amountValue: resolveSearchYuanValue(row.amountYuan ?? row.amount, undefined),
         project: row.project,
         status: row.currentNode,
+        statusTone: resolveSearchStatusTone(row.currentNode, row.nodeTone),
         updatedAt: row.updatedAt,
         targetPath: `/合同管理/${directVersion ?? encodeURIComponent(row.id)}`,
         keywords: joinSearchKeywords([
           row.contractNo,
           row.name,
+          row.signingParty,
           row.counterparty,
           row.project,
           row.amount,
@@ -254,13 +314,24 @@ export function buildGlobalSearchItems(input: GlobalSearchSources): GlobalSearch
         row.period,
         cleanSearchPart(row.amount) || "—"
       ]),
+      summary: joinSearchParts([
+        row.contractRelationshipLabel ?? "待确认分类",
+        row.contractName || row.contractNo,
+        row.period
+      ]) || undefined,
+      payeeName: cleanSearchPart(row.counterparty) || undefined,
+      payeeLabel: "相对方",
+      amountValue: resolveSearchYuanValue(row.amount, undefined),
       project: row.project,
       status: row.currentNode,
+      statusTone: resolveSearchStatusTone(row.currentNode, row.nodeTone),
       updatedAt: row.updatedAt,
       targetPath: `/结算管理/${encodeURIComponent(row.id)}`,
       keywords: joinSearchKeywords([
         row.settlementNo,
         row.contractNo,
+        row.contractName,
+        row.counterparty,
         row.project,
         row.period,
         row.amount,
@@ -281,13 +352,27 @@ export function buildGlobalSearchItems(input: GlobalSearchSources): GlobalSearch
           requestedAmount ? `申请 ${requestedAmount}` : "",
           row.paymentStatus
         ]),
+        summary: joinSearchParts([
+          row.contractRelationshipLabel ?? "待确认分类",
+          row.paymentMatter || row.contractName || row.settlementNo,
+          row.paymentStatus
+        ]) || undefined,
+        payerName:
+          cleanSearchPart(row.plannedPayerAccountNameSnapshot) ||
+          cleanSearchPart(row.plannedFundAccountLabel) ||
+          undefined,
+        payerLabel: "付款方",
+        amountValue: resolveSearchYuanValue(row.requestedAmount, undefined),
         project: row.project,
         status: row.approvalStatus,
+        statusTone: resolveSearchStatusTone(row.approvalStatus, row.approvalTone),
         updatedAt: row.updatedAt,
         targetPath: `/付款管理/${encodeURIComponent(row.id)}`,
         keywords: joinSearchKeywords([
           row.paymentNo,
           row.settlementNo,
+          row.contractName,
+          row.paymentMatter,
           row.project,
           row.requestedAmount,
           row.approvalStatus,
@@ -299,6 +384,7 @@ export function buildGlobalSearchItems(input: GlobalSearchSources): GlobalSearch
     }),
     ...(input.expenseClaims ?? []).map((row): GlobalSearchItem => {
       const amount = formatSearchMoney(row.requestedAmountYuan, row.requestedAmountCents);
+      const statusText = cleanSearchPart(row.statusLabel) || cleanSearchPart(row.status) || "—";
       return {
         id: `expense:${row.id}`,
         type: "费用报销",
@@ -310,8 +396,15 @@ export function buildGlobalSearchItems(input: GlobalSearchSources): GlobalSearch
           row.payeeName,
           amount
         ]),
+        summary: joinSearchParts([row.claimTypeLabel || "费用报销", row.categoryLabel, row.reason]) || undefined,
+        payerName: cleanSearchPart(row.companyName) || undefined,
+        payeeName: cleanSearchPart(row.payeeName) || cleanSearchPart(row.applicantName) || undefined,
+        payerLabel: "归属公司",
+        payeeLabel: "收款方",
+        amountValue: resolveSearchYuanValue(row.requestedAmountYuan, row.requestedAmountCents),
         project: cleanSearchPart(row.projectName) || cleanSearchPart(row.companyName) || "公司日常",
-        status: cleanSearchPart(row.statusLabel) || cleanSearchPart(row.status) || "—",
+        status: statusText,
+        statusTone: resolveSearchStatusTone(statusText),
         updatedAt: row.updatedAt,
         targetPath: `/费用与报销/${encodeURIComponent(row.id)}`,
         keywords: joinSearchKeywords([
@@ -334,6 +427,7 @@ export function buildGlobalSearchItems(input: GlobalSearchSources): GlobalSearch
     }),
     ...(input.spotProcurements ?? []).map((row): GlobalSearchItem => {
       const est = cleanSearchPart(row.estimatedTotalAmount);
+      const statusText = cleanSearchPart(row.statusLabel) || cleanSearchPart(row.status) || "—";
       return {
         id: `spot:${row.id}`,
         type: "零星采购",
@@ -344,8 +438,13 @@ export function buildGlobalSearchItems(input: GlobalSearchSources): GlobalSearch
           row.supplierName,
           est ? `预计 ${est}` : ""
         ]),
+        summary: joinSearchParts([row.receiptWorkbench?.materialSummary, row.reason]) || undefined,
+        payeeName: cleanSearchPart(row.supplierName) || undefined,
+        payeeLabel: "供应商",
+        amountValue: resolveSearchYuanValue(row.estimatedTotalAmount, undefined),
         project: cleanSearchPart(row.project?.name) || "—",
-        status: cleanSearchPart(row.statusLabel) || cleanSearchPart(row.status) || "—",
+        status: statusText,
+        statusTone: resolveSearchStatusTone(statusText),
         updatedAt: row.updatedAt,
         targetPath: `/零星采购/${encodeURIComponent(row.id)}`,
         keywords: joinSearchKeywords([
@@ -368,6 +467,7 @@ export function buildGlobalSearchItems(input: GlobalSearchSources): GlobalSearch
     ...(input.generalProcurements ?? []).map((row): GlobalSearchItem => {
       const est = cleanSearchPart(row.estimatedAmount);
       const amount = formatSearchMoney(undefined, row.requestedAmountCents);
+      const statusText = cleanSearchPart(row.statusLabel) || cleanSearchPart(row.status) || "—";
       return {
         id: `general:${row.id}`,
         type: "综合采购",
@@ -378,8 +478,15 @@ export function buildGlobalSearchItems(input: GlobalSearchSources): GlobalSearch
           row.supplierName,
           est ? `预计 ${est}` : amount
         ]),
+        summary: joinSearchParts([row.categoryLabel, row.reason]) || undefined,
+        payerName: cleanSearchPart(row.companyName) || undefined,
+        payeeName: cleanSearchPart(row.supplierName) || undefined,
+        payerLabel: "归属公司",
+        payeeLabel: "供应商",
+        amountValue: resolveSearchYuanValue(row.estimatedAmount, row.requestedAmountCents),
         project: cleanSearchPart(row.projectName) || cleanSearchPart(row.companyName) || "公司日常",
-        status: cleanSearchPart(row.statusLabel) || cleanSearchPart(row.status) || "—",
+        status: statusText,
+        statusTone: resolveSearchStatusTone(statusText),
         updatedAt: row.updatedAt,
         targetPath: `/综合采购申请/${encodeURIComponent(row.id)}`,
         keywords: joinSearchKeywords([
@@ -419,8 +526,17 @@ export function buildGlobalSearchItems(input: GlobalSearchSources): GlobalSearch
           row.businessRef,
           row.fileSource
         ]),
+        summary: joinSearchParts([
+          row.contractRelationshipLabel ?? "待确认分类",
+          row.documentType,
+          row.fileSource
+        ]) || undefined,
+        payeeName: cleanSearchPart(row.uploadDepartment) || undefined,
+        payeeLabel: "上传部门",
+        amountValue: null,
         project: row.project,
         status: row.archiveStatus,
+        statusTone: resolveSearchStatusTone(row.archiveStatus, row.statusTone),
         updatedAt: row.createdAt || row.lastAction,
         targetPath,
         keywords: joinSearchKeywords([

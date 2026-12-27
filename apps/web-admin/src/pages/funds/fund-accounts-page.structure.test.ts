@@ -8,7 +8,11 @@ import ts from "typescript";
 import { describe, expect, it, vi } from "vitest";
 import type { FundAccountsReadModel, FundBalanceRegistration } from "../../api/fund-account.api";
 import { formatCentsDisplay, formatYuanDisplay } from "../../lib/money";
-import { formatFundRegistrationKindLabel, formatFundRegistrationStatusLabel } from "./fund-account-ledger.helpers";
+import {
+  buildFundAccountsPoolMetricItems,
+  formatFundRegistrationKindLabel,
+  formatFundRegistrationStatusLabel
+} from "./fund-account-ledger.helpers";
 
 const srcRoot = path.resolve(fileURLToPath(new URL("../..", import.meta.url)));
 
@@ -18,12 +22,36 @@ const testRenderer = createRenderer<TestNode, TestNode>({
   createElement: makeNode,
   createText: (text) => makeNode("text", text),
   createComment: (text) => makeNode("comment", text),
-  insert: (child, parent) => { child.parent = parent; parent.children.push(child); },
-  remove: (child) => { if (child.parent) child.parent.children = child.parent.children.filter((item) => item !== child); },
+  insert: (child, parent, anchor) => {
+    if (child.parent) {
+      child.parent.children = child.parent.children.filter((item) => item !== child);
+    }
+    child.parent = parent;
+    if (anchor) {
+      const idx = parent.children.indexOf(anchor);
+      if (idx !== -1) {
+        parent.children.splice(idx, 0, child);
+        return;
+      }
+    }
+    parent.children.push(child);
+  },
+  remove: (child) => {
+    if (!child) return;
+    if (child.parent) {
+      child.parent.children = child.parent.children.filter((item) => item !== child);
+      child.parent = null;
+    }
+  },
   setText: (target, text) => { target.text = text; },
-  setElementText: (target, text) => { target.text = text; },
-  parentNode: (target) => target.parent,
-  nextSibling: () => null,
+  setElementText: (target, text) => { target.text = text; target.children = []; },
+  parentNode: (target) => target?.parent ?? null,
+  nextSibling: (target) => {
+    if (!target?.parent) return null;
+    const siblings = target.parent.children;
+    const idx = siblings.indexOf(target);
+    return idx >= 0 && idx + 1 < siblings.length ? siblings[idx + 1]! : null;
+  },
   patchProp: (target, key, _old, value) => { target.props[key] = value; }
 });
 
@@ -152,6 +180,7 @@ function compileFundAccountsPage(mocks: {
     if (name === "../../lib/new-tab-navigation") return { openRouteInNewTab: vi.fn() };
     if (name === "./fund-account-ledger.helpers") {
       return {
+        buildFundAccountsPoolMetricItems,
         formatFundRegistrationKindLabel,
         formatFundRegistrationStatusLabel
       };
@@ -181,6 +210,41 @@ function compileFundAccountsPage(mocks: {
     }
     if (name === "../../auth/auth.store") return { useAuthStore: () => ({ user: { id: "u-fd", globalRoleKeys: mocks.globalRoleKeys ?? ["finance_director"] } }) };
     if (name === "../../components/JgWorkbenchShell.vue") return { default: shell };
+    if (name === "../../components/JgStatusTag.vue") {
+      return {
+        default: defineComponent({
+          name: "JgStatusTag",
+          props: ["label", "tone", "size", "dot"],
+          setup(props) {
+            return () => h("JgStatusTag", { ...props }, props.label ? String(props.label) : "");
+          }
+        })
+      };
+    }
+    if (name === "../../components/JgMetricStrip.vue") {
+      return {
+        default: defineComponent({
+          name: "JgMetricStrip",
+          props: ["items", "ariaLabel"],
+          setup(props) {
+            return () =>
+              h(
+                "section",
+                { class: "jg-metric-strip", "aria-label": props.ariaLabel },
+                ((props.items as Array<{ label: string; value: string; meta?: string; warningHint?: string; hint?: string }>) ?? []).map((item) =>
+                  h("div", { class: "jg-metric-strip__cell" }, [
+                    h("span", {}, item.label),
+                    h("strong", {}, item.value),
+                    item.meta ? h("span", {}, item.meta) : null,
+                    item.warningHint ? h("span", {}, item.warningHint) : null,
+                    item.hint ? h("span", {}, item.hint) : null
+                  ])
+                )
+              );
+          }
+        })
+      };
+    }
     if (name === "./FundAccountAdvanceReceipt.vue" && mocks.onSavedRef) {
       return {
         default: defineComponent({
@@ -287,7 +351,8 @@ function registerTDesignStubs(app: ReturnType<typeof testRenderer.createApp>) {
       return () => h(name, {
         ...props,
         onClick: () => emit("click"),
-        onClose: () => emit("close")
+        onClose: () => emit("close"),
+        "onUpdate:modelValue": (value: unknown) => emit("update:modelValue", value)
       }, [
         props.label ? h("span", {}, String(props.label)) : null,
         props.header ? h("span", {}, String(props.header)) : null,
@@ -300,7 +365,7 @@ function registerTDesignStubs(app: ReturnType<typeof testRenderer.createApp>) {
   });
   for (const name of [
     "TAlert", "TButton", "TCard", "TCheckbox", "TCheckboxGroup", "TDatePicker", "TDialog",
-    "TForm", "TFormItem", "TInput", "TSelect", "TSkeleton", "TTabPanel", "TTabs", "TTag", "TTextarea"
+    "TDropdown", "TForm", "TFormItem", "TInput", "TSelect", "TSkeleton", "TTabPanel", "TTabs", "TTag", "TTextarea"
   ]) {
     app.component(name, passthrough(name));
   }
@@ -1004,6 +1069,47 @@ describe("FundAccountsPage：财务主管待复核显性提示与一键处理复
     expect(findNodes(root, (node) => node.tag === "TAlert" && node.props["aria-label"] === "待办明细读取失败提醒")).toHaveLength(0);
     expect(collectText(root)).toContain("SXF-001");
     expect(collectText(root)).toContain("SXF-002");
+    app.unmount();
+  });
+
+  it("顶部展示集团资金总池真实汇总条，并在切入收款入账分组时隐藏顶部重复收款按钮避免上下重复入口", async () => {
+    const model = makeReadModel();
+    model.accounts[0]!.canRegisterCashReturn = true;
+    model.accounts[1]!.canRegisterAdvance = true;
+    const Page = compileFundAccountsPage({
+      fetchFundAccounts: vi.fn().mockResolvedValue(model),
+      fetchFundReview: vi.fn()
+    });
+    const root = makeNode("root");
+    const app = testRenderer.createApp(Page);
+    registerTDesignStubs(app);
+    app.mount(root);
+    await flush();
+
+    // 1. 顶部集团总池汇总条基于当前已加载账户真实累加（10,000 + 50,000 = 60,000.00）
+    const poolStrip = findNodes(
+      root,
+      (node) => node.tag === "section" && node.props["aria-label"] === "集团资金总池汇总"
+    )[0];
+    expect(poolStrip).toBeDefined();
+    expect(collectText(poolStrip)).toContain("集团已确认总余额");
+    expect(collectText(poolStrip)).toContain("¥60,000.00");
+    expect(collectText(poolStrip)).toContain("活跃资金账户");
+    expect(collectText(poolStrip)).toContain("2 个");
+
+    // 2. 非收款入账页签下，顶部保留收款快捷入口并把另外 3 类收款收纳为 1 个下拉菜单，不平铺 4 个重复写按钮
+    const otherReceiptDropdown = findNodes(root, (node) => node.tag === "TButton" && collectText(node).includes("其他收款入账"))[0];
+    expect(otherReceiptDropdown).toBeDefined();
+    expect(findNodes(root, (node) => node.tag === "TButton" && collectText(node).includes("登记项目回流款"))).toHaveLength(0);
+
+    // 3. 切入「收款入账」分组后，顶部收款快捷按钮隐藏（由收款子页签内主入口承接，彻底去重）
+    const topTabs = findNodes(root, (node) => node.tag === "TTabs")[0];
+    expect(topTabs).toBeDefined();
+    (topTabs.props["onUpdate:modelValue"] as (val: string) => void)("receipts");
+    await flush();
+
+    expect(findNodes(root, (node) => node.tag === "TButton" && collectText(node).includes("其他收款入账"))).toHaveLength(0);
+    expect(findNodes(root, (node) => node.tag === "TButton" && collectText(node).includes("集团资金池与项目内部银行总表"))).toHaveLength(1);
     app.unmount();
   });
 });

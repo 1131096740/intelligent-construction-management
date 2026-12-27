@@ -1,4 +1,8 @@
+import { createSSRApp, defineComponent, h } from "vue";
+import { renderToString } from "vue/server-renderer";
 import { describe, expect, it } from "vitest";
+import type { WorkItemReadModel } from "../api/core-flow-read.types";
+import WorkItemNotifications from "./WorkItemNotifications.vue";
 import { addedWorkItemNoticeKeys, collectWorkItemNotices, persistWorkItemNoticeIndex, readWorkItemNoticeIndex } from "./work-item-notifications";
 
 function storage() {
@@ -94,5 +98,46 @@ describe("WorkItemNotifications popup and media query cleanup", () => {
     expect(source).not.toContain("work-notices__dot");
     expect(source).toContain("work-notices__list");
     expect(source).toContain("待我处理");
+  });
+
+  it("renders structured 5-element summary (project, parties, summary, amount, currentNode) in notification bell items", async () => {
+    const sampleItem: WorkItemReadModel = {
+      id: "wi-notice-1",
+      type: "approval",
+      title: "工程进度款付款申请",
+      projectName: "昆明高铁站前项目",
+      businessCode: "FK-20261220-008",
+      amountText: "¥128,500.00",
+      currentNode: "董事长/总经理审批",
+      stayedText: "2 小时",
+      nextAction: "去审批",
+      targetPath: "/付款管理/pay-8",
+      tone: "warning",
+      summary: "3#楼主体结构进度款支付",
+      payerName: "贵州建工总公司",
+      payeeName: "宏盛混凝土有限公司"
+    };
+
+    const app = createSSRApp(WorkItemNotifications, {
+      header: true,
+      pending: [sampleItem],
+      count: 1,
+      newest: [],
+      newestCount: 0,
+      offset: 0,
+      pageSize: 10
+    });
+    app.component("TPopup", defineComponent({ setup(_, { slots }) { return () => h("div", [slots.default?.(), slots.content?.()]); } }));
+    app.component("TButton", defineComponent({ setup(_, { slots }) { return () => h("span", slots.default?.()); } }));
+    app.component("TTag", defineComponent({ setup(_, { slots }) { return () => h("span", slots.default?.()); } }));
+    app.component("RouterLink", defineComponent({ props: ["to"], setup(p, { slots }) { return () => h("a", { href: String(p.to ?? "") }, slots.default?.()); } }));
+
+    const html = await renderToString(app);
+    expect(html).toContain("昆明高铁站前项目");
+    expect(html).toContain("贵州建工总公司");
+    expect(html).toContain("宏盛混凝土有限公司");
+    expect(html).toContain("3#楼主体结构进度款支付");
+    expect(html).toContain("128,500");
+    expect(html).toContain("董事长/总经理审批");
   });
 });

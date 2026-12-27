@@ -8,6 +8,7 @@ let previousContentOverflow = "";
 const HIGHER_OVERLAY_SELECTOR = [
   ".t-dialog__ctx",
   ".t-image-viewer",
+  ".jg-touch-image-viewer",
   ".t-popup",
   ".t-select__dropdown",
   ".t-date-picker__panel",

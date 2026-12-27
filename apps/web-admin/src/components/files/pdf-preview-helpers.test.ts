@@ -1,7 +1,9 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   buildPdfDocumentInit,
   classifyPdfPreviewError,
+  isCompactPdfViewport,
+  isMobileOrWeChatPdfFallback,
   isRenderingCancelledError,
   logPdfPreviewError,
   sanitizePdfErrorMessage
@@ -150,5 +152,46 @@ describe("pdf-preview-helpers", () => {
     expect(isRenderingCancelledError(byName)).toBe(true);
     expect(isRenderingCancelledError(new Error("RenderingCancelledException"))).toBe(true);
     expect(isRenderingCancelledError(new Error("canvas crash"))).toBe(false);
+  });
+
+  describe("isMobileOrWeChatPdfFallback & isCompactPdfViewport", () => {
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    it("detects WeChat MicroMessenger regardless of viewport width and narrow mobile viewports <= 767px", () => {
+      const wechatUa =
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 MicroMessenger/8.0.47";
+      const desktopWechatUa =
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 MicroMessenger/3.8.5";
+      const desktopChromeUa =
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36";
+
+      expect(isMobileOrWeChatPdfFallback(wechatUa, 390)).toBe(true);
+      expect(isMobileOrWeChatPdfFallback(desktopWechatUa, 1280)).toBe(true);
+      expect(isMobileOrWeChatPdfFallback("micromessenger/8.0", 1440)).toBe(true);
+      expect(isMobileOrWeChatPdfFallback(desktopChromeUa, 390)).toBe(true);
+      expect(isMobileOrWeChatPdfFallback(desktopChromeUa, 767)).toBe(true);
+      expect(isMobileOrWeChatPdfFallback(desktopChromeUa, 768)).toBe(false);
+      expect(isMobileOrWeChatPdfFallback(desktopChromeUa, 1440)).toBe(false);
+
+      expect(isCompactPdfViewport(390)).toBe(true);
+      expect(isCompactPdfViewport(767)).toBe(true);
+      expect(isCompactPdfViewport(768)).toBe(false);
+      expect(isCompactPdfViewport(0)).toBe(false);
+    });
+
+    it("falls back safely to global navigator/window when explicit args are omitted", () => {
+      vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 Chrome/126.0" });
+      vi.stubGlobal("window", { innerWidth: 1280 });
+      expect(isMobileOrWeChatPdfFallback()).toBe(false);
+
+      vi.stubGlobal("window", { innerWidth: 390 });
+      expect(isMobileOrWeChatPdfFallback()).toBe(true);
+
+      vi.stubGlobal("window", { innerWidth: 1280 });
+      vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 MicroMessenger/8.0" });
+      expect(isMobileOrWeChatPdfFallback()).toBe(true);
+    });
   });
 });

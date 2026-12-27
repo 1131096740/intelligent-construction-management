@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { FundAccountLedgerEntry } from "../../api/fund-account.api";
 import {
+  buildFundAccountsPoolMetricItems,
   buildLedgerCsv,
   collectAccountLedgerEntries,
   escapeCsvCell,
@@ -14,6 +15,7 @@ import {
   resolveLedgerDetailActionLabel,
   resolveLedgerDetailPath,
   resolveLedgerKindTagTheme,
+  summarizeFundAccountsPool,
   summarizeLedgerEntries
 } from "./fund-account-ledger.helpers";
 
@@ -1515,5 +1517,123 @@ describe("fund-account-ledger.helpers", () => {
     ]);
     expect(legacyCollected[1]?.businessKindLabel).toBe("待补合同暂付款实付");
     expect(legacyCollected[2]?.businessKindLabel).toBe("待补合同暂付款退款");
+  });
+
+  it("summarizeFundAccountsPool 与 buildFundAccountsPoolMetricItems 精确按大整数汇总集团已确认总余额、活跃账户数与待处理项", () => {
+    const accounts = [
+      {
+        scopeKey: "public_cash",
+        name: "公共现金",
+        kind: "public_cash" as const,
+        companyEntityId: null,
+        active: true,
+        custodianLabel: "出纳",
+        currentRegistrationId: "reg-1",
+        balanceYuan: "10000.1250",
+        asOfDate: "2026-12-20",
+        canRegisterBalance: true,
+        canRegisterOpening: false,
+        canRequestCorrection: true,
+        canReview: true,
+        sources: [],
+        projectBalances: [],
+        history: [],
+        heldTransferAmountYuan: "3000.00",
+        unallocatedPaymentAmountYuan: "2500.50"
+      },
+      {
+        scopeKey: "company:co-1",
+        name: "建工总公司基本户",
+        kind: "company" as const,
+        companyEntityId: "co-1",
+        active: true,
+        custodianLabel: "出纳",
+        currentRegistrationId: "reg-2",
+        balanceYuan: "250000.3750",
+        asOfDate: "2026-12-20",
+        canRegisterBalance: true,
+        canRegisterOpening: false,
+        canRequestCorrection: true,
+        canReview: true,
+        sources: [],
+        projectBalances: [],
+        history: []
+      },
+      {
+        scopeKey: "company:co-2",
+        name: "新开分公司专户",
+        kind: "company" as const,
+        companyEntityId: "co-2",
+        active: true,
+        custodianLabel: "出纳",
+        currentRegistrationId: null,
+        balanceYuan: null,
+        asOfDate: null,
+        canRegisterBalance: true,
+        canRegisterOpening: true,
+        canRequestCorrection: false,
+        canReview: false,
+        sources: [],
+        projectBalances: [],
+        history: []
+      },
+      {
+        scopeKey: "company:co-old",
+        name: "已停用旧户",
+        kind: "company" as const,
+        companyEntityId: "co-old",
+        active: false,
+        custodianLabel: "出纳",
+        currentRegistrationId: "reg-old",
+        balanceYuan: "5000.0000",
+        asOfDate: "2025-12-31",
+        canRegisterBalance: false,
+        canRegisterOpening: false,
+        canRequestCorrection: false,
+        canReview: false,
+        sources: [],
+        projectBalances: [],
+        history: []
+      }
+    ];
+
+    const summary = summarizeFundAccountsPool(accounts, { pending: 3, returned: 1 });
+    expect(summary).toEqual({
+      totalAccountCount: 4,
+      activeAccountCount: 3,
+      verifiedAccountCount: 3,
+      unverifiedAccountCount: 1,
+      publicCashCount: 1,
+      publicCashVerifiedCount: 1,
+      companyCount: 3,
+      companyVerifiedCount: 2,
+      confirmedTotalYuan: "265000.5000",
+      publicCashTotalYuan: "10000.1250",
+      companyTotalYuan: "255000.3750",
+      heldTransferTotalYuan: "3000.0000",
+      unallocatedPaymentTotalYuan: "2500.5000",
+      pendingCount: 3,
+      returnedCount: 1,
+      totalTodoCount: 4
+    });
+
+    const metrics = buildFundAccountsPoolMetricItems(accounts, { pending: 3, returned: 1 });
+    expect(metrics).toHaveLength(4);
+    expect(metrics[0]).toMatchObject({ label: "集团已确认总余额", value: "¥265,000.50", isHero: true });
+    expect(metrics[0]?.meta).toContain("公司账户 ¥255,000.3750");
+    expect(metrics[0]?.meta).toContain("公共现金 ¥10,000.1250");
+    expect(metrics[0]?.warningHint).toContain("1 个账户余额待核对");
+    expect(metrics[1]).toMatchObject({ label: "活跃资金账户", value: "3 个" });
+    expect(metrics[1]?.meta).toContain("共 4 个账户 · 已核对 3 个");
+    expect(metrics[2]).toMatchObject({ label: "在途转款占用", value: "¥3,000.00" });
+    expect(metrics[2]?.meta).toContain("已扣待分摊 ¥2,500.50");
+    expect(metrics[3]).toMatchObject({ label: "待处理 / 未确认项", value: "4 项", tone: "danger" });
+    expect(metrics[3]?.meta).toContain("待主管复核 3 · 已退回 1");
+
+    // 空账户场景不造假数
+    const emptyMetrics = buildFundAccountsPoolMetricItems([], { pending: 0, returned: 0 });
+    expect(emptyMetrics[0]?.value).toBe("¥0.00");
+    expect(emptyMetrics[1]?.value).toBe("0 个");
+    expect(emptyMetrics[3]).toMatchObject({ value: "0 项", tone: "muted" });
   });
 });

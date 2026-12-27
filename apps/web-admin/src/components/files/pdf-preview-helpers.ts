@@ -1,5 +1,50 @@
 export const PDFJS_CMAP_URL = "/pdfjs/cmaps/";
 export const PDFJS_STANDARD_FONT_DATA_URL = "/pdfjs/standard_fonts/";
+export const MOBILE_PDF_BREAKPOINT_PX = 767;
+
+export function readPdfPreviewViewportWidth(): number | undefined {
+  if (
+    typeof window !== "undefined" &&
+    typeof window.innerWidth === "number" &&
+    Number.isFinite(window.innerWidth) &&
+    window.innerWidth > 0
+  ) {
+    return window.innerWidth;
+  }
+  return undefined;
+}
+
+export function isCompactPdfViewport(viewportWidth?: number): boolean {
+  const width =
+    typeof viewportWidth === "number" ? viewportWidth : readPdfPreviewViewportWidth();
+  return (
+    typeof width === "number" &&
+    Number.isFinite(width) &&
+    width > 0 &&
+    width <= MOBILE_PDF_BREAKPOINT_PX
+  );
+}
+
+/**
+ * 识别微信内置浏览器（MicroMessenger）或移动端窄屏（<= 767px）：
+ * 这些环境下通过 blob URL 新标签页打开往往被拦截或白屏，应隐藏「新标签页阅读」入口，
+ * 直接使用内置 PDF 预览器与原件下载。
+ */
+export function isMobileOrWeChatPdfFallback(
+  userAgent?: string,
+  viewportWidth?: number
+): boolean {
+  const ua =
+    typeof userAgent === "string"
+      ? userAgent
+      : typeof navigator !== "undefined" && typeof navigator.userAgent === "string"
+        ? navigator.userAgent
+        : "";
+  if (/MicroMessenger/i.test(ua)) {
+    return true;
+  }
+  return isCompactPdfViewport(viewportWidth);
+}
 
 export type PdfDocumentSourceInput =
   | string

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { chinaDateOnly, chinaDateTimeInput } from "@jiangkong/shared-domain";
 import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
+import type { DropdownOption } from "tdesign-vue-next";
 import { getActiveStoreRegistry } from "../../stores/reactive-store";
 import { useRoute, useRouter } from "vue-router";
 import {
@@ -47,7 +48,9 @@ import { useUnsavedChangesGuard } from "../../lib/use-unsaved-changes-guard";
 import BusinessStatusSummary from "../../components/BusinessStatusSummary.vue";
 import DutySmsStatusPanel from "../../components/DutySmsStatusPanel.vue";
 import JgFormDraftListPanel from "../../components/JgFormDraftListPanel.vue";
+import JgMetricStrip from "../../components/JgMetricStrip.vue";
 import JgMoneyInput from "../../components/JgMoneyInput.vue";
+import JgStatusTag from "../../components/JgStatusTag.vue";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
 import PublicCashCustodianSetupAlert from "../../components/PublicCashCustodianSetupAlert.vue";
@@ -62,7 +65,11 @@ import PublicCashHandoverPanel from "./PublicCashHandoverPanel.vue";
 import FundAccountLedgerPanel from "./components/FundAccountLedgerPanel.vue";
 import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import { formatYuanDisplay } from "../../lib/money";
-import { formatFundRegistrationKindLabel, formatFundRegistrationStatusLabel } from "./fund-account-ledger.helpers";
+import {
+  buildFundAccountsPoolMetricItems,
+  formatFundRegistrationKindLabel,
+  formatFundRegistrationStatusLabel
+} from "./fund-account-ledger.helpers";
 const auth = useAuthStore();
 const route = useRoute();
 const router = useRouter();
@@ -141,6 +148,22 @@ const canViewTransfersCustodyTab = computed(() =>
 const canRegisterNonOperatingIncome = computed(() =>
   data.value.accounts.some(account => account.canRegisterAdvance)
 );
+const canRegisterCashReturn = computed(() =>
+  Boolean(data.value.accounts.find(account => account.kind === "public_cash")?.canRegisterCashReturn)
+);
+const receiptShortcutOptions = computed<DropdownOption[]>(() => {
+  const options: DropdownOption[] = [];
+  if (canRegisterCashReturn.value) {
+    options.push({ content: "登记项目现金回流（含历史收款补录）", value: "cash-return" });
+  }
+  if (canRegisterNonOperatingIncome.value) {
+    options.push(
+      { content: "登记营业外收入（含历史收款补录）", value: "non-operating-income" },
+      { content: "老项目回款 / 统筹资金入账", value: "company-pool-receipt" }
+    );
+  }
+  return options;
+});
 const canViewInternalBank = computed(() =>
   ([
     "finance_director",
@@ -270,6 +293,12 @@ const pendingReceiptsCount = computed(
 );
 const totalTodoBannerCount = computed(
   () => totalPendingBannerCount.value + totalReturnedBadgeCount.value
+);
+const poolSummaryItems = computed(() =>
+  buildFundAccountsPoolMetricItems(data.value.accounts, {
+    pending: totalPendingBannerCount.value,
+    returned: totalReturnedBadgeCount.value
+  })
 );
 const collapsedTodoSummary = computed(() => {
   const parts: string[] = [];
@@ -1079,6 +1108,14 @@ function openNonOperatingIncomeCreate() {
 function openCompanyPoolReceiptCreate() {
   void router.push("/资金账户/统筹资金入账/新建");
 }
+function openCashReturnCreate() {
+  void router.push("/资金账户/项目现金回流/新建");
+}
+function handleReceiptShortcut(option: DropdownOption) {
+  if (option.value === "cash-return") openCashReturnCreate();
+  else if (option.value === "non-operating-income") openNonOperatingIncomeCreate();
+  else if (option.value === "company-pool-receipt") openCompanyPoolReceiptCreate();
+}
 function openInternalBankLedger() {
   void router.push("/资金账户/内部银行总表");
 }
@@ -1225,7 +1262,14 @@ onMounted(load);
       inline-action
       @action="activeView = 'handover'"
     />
+    <JgMetricStrip
+      v-if="!isTargetReview && (data.accounts.length > 0 || !loading)"
+      :items="poolSummaryItems"
+      aria-label="集团资金总池汇总"
+      data-testid="fund-accounts-pool-summary"
+    />
     <div
+      v-if="!isTargetReview"
       class="fund-accounts__top-actions"
     >
       <FundAccountAdvanceReceipt
@@ -1235,30 +1279,21 @@ onMounted(load);
         :project-id="typeof route.query.advanceForProject === 'string' ? route.query.advanceForProject : undefined"
         @saved="load"
       />
-      <FundProjectCashReturns
-        v-if="!isTargetReview"
-        :accounts="data.accounts"
-        :projects="data.projects"
-        :show-list="false"
-        @saved="load"
-      />
-      <t-button
-        v-if="!isTargetReview && canRegisterNonOperatingIncome"
-        variant="outline"
-        @click="openNonOperatingIncomeCreate"
+      <t-dropdown
+        v-if="activeGroup !== 'receipts' && receiptShortcutOptions.length > 0"
+        :options="receiptShortcutOptions"
+        trigger="click"
+        @click="handleReceiptShortcut"
       >
-        登记营业外收入（含历史收款补录）
-      </t-button>
+        <t-button
+          variant="outline"
+          data-testid="fund-accounts-receipt-shortcuts-btn"
+        >
+          其他收款入账（含历史收款补录）
+        </t-button>
+      </t-dropdown>
       <t-button
-        v-if="!isTargetReview && canRegisterNonOperatingIncome"
-        variant="outline"
-        data-testid="fund-accounts-pool-receipt-btn"
-        @click="openCompanyPoolReceiptCreate"
-      >
-        老项目回款 / 统筹资金入账
-      </t-button>
-      <t-button
-        v-if="!isTargetReview && canViewInternalBank"
+        v-if="canViewInternalBank"
         theme="primary"
         variant="outline"
         data-testid="fund-accounts-internal-bank-btn"
@@ -1268,10 +1303,10 @@ onMounted(load);
       </t-button>
     </div>
     <p
-      v-if="!isTargetReview && canOperateFundTabs"
+      v-if="!isTargetReview && canOperateFundTabs && activeGroup !== 'receipts'"
       class="fund-accounts__receipt-hint"
     >
-      提示：「项目现金回流」「垫资与借款」「营业外收入」三类收款入口均支持日常实时入账与历史收款补录（含历史收款补录，系统按账户最近余额核对日自动防错，历史收款不重复增加当前余额）。
+      提示：各类收款入账均支持日常实时入账与含历史收款补录（切换到「收款入账」页签可查看明细并直接新建）。
     </p>
     <section
       v-if="!isTargetReview && (totalTodoBannerCount > 0 || todoDetailsError)"
@@ -1280,22 +1315,18 @@ onMounted(load);
     >
       <div class="fund-accounts__todo-summary-bar">
         <div class="fund-accounts__todo-summary-meta">
-          <t-tag
+          <JgStatusTag
             v-if="totalPendingBannerCount > 0"
-            theme="warning"
-            variant="light"
+            :label="`待财务主管复核 ${totalPendingBannerCount}`"
+            tone="warning"
             size="small"
-          >
-            待财务主管复核 {{ totalPendingBannerCount }}
-          </t-tag>
-          <t-tag
+          />
+          <JgStatusTag
             v-if="totalReturnedBadgeCount > 0"
-            theme="danger"
-            variant="light"
+            :label="`已退回待修改 ${totalReturnedBadgeCount}`"
+            tone="danger"
             size="small"
-          >
-            已退回待修改 {{ totalReturnedBadgeCount }}
-          </t-tag>
+          />
           <span class="fund-accounts__todo-summary-text">{{ collapsedTodoSummary }}</span>
         </div>
         <div class="fund-accounts__actions">
@@ -1347,13 +1378,11 @@ onMounted(load);
         aria-label="待财务主管复核提醒"
       >
         <header class="fund-accounts__pending-banner-head">
-          <t-tag
-            theme="warning"
-            variant="light"
+          <JgStatusTag
+            label="待财务主管复核"
+            tone="warning"
             size="small"
-          >
-            待财务主管复核
-          </t-tag>
+          />
           <span>{{ pendingBannerSummary }}</span>
         </header>
         <ul class="fund-accounts__pending-list">
@@ -1570,13 +1599,11 @@ onMounted(load);
         aria-label="已退回待修改提醒"
       >
         <header class="fund-accounts__pending-banner-head">
-          <t-tag
-            theme="danger"
-            variant="light"
+          <JgStatusTag
+            label="已退回待修改"
+            tone="danger"
             size="small"
-          >
-            已退回待修改
-          </t-tag>
+          />
           <span>你有 {{ myReturnedItems.length }} 条被财务主管退回的历史收支补录单，可修改重提或进入详情作废放弃。</span>
         </header>
         <ul class="fund-accounts__pending-list">
@@ -1630,14 +1657,13 @@ onMounted(load);
             <template #label>
               <span class="fund-accounts__tab-label">
                 <span>收款入账</span>
-                <t-tag
+                <JgStatusTag
                   v-if="pendingReceiptsCount > 0"
-                  theme="warning"
-                  variant="light"
+                  :label="String(pendingReceiptsCount)"
+                  tone="warning"
+                  :dot="false"
                   size="small"
-                >
-                  {{ pendingReceiptsCount }}
-                </t-tag>
+                />
               </span>
             </template>
           </t-tab-panel>
@@ -1650,14 +1676,13 @@ onMounted(load);
             <template #label>
               <span class="fund-accounts__tab-label">
                 <span>待归还本金</span>
-                <t-tag
+                <JgStatusTag
                   v-if="pendingPrincipalBackfillCount > 0"
-                  theme="warning"
-                  variant="light"
+                  :label="String(pendingPrincipalBackfillCount)"
+                  tone="warning"
+                  :dot="false"
                   size="small"
-                >
-                  {{ pendingPrincipalBackfillCount }}
-                </t-tag>
+                />
               </span>
             </template>
           </t-tab-panel>
@@ -1665,14 +1690,13 @@ onMounted(load);
             <template #label>
               <span class="fund-accounts__tab-label">
                 <span>资金对账流水</span>
-                <t-tag
+                <JgStatusTag
                   v-if="pendingReviewCount > 0"
-                  theme="warning"
-                  variant="light"
+                  :label="String(pendingReviewCount)"
+                  tone="warning"
+                  :dot="false"
                   size="small"
-                >
-                  {{ pendingReviewCount }}
-                </t-tag>
+                />
               </span>
             </template>
           </t-tab-panel>
@@ -1716,14 +1740,13 @@ onMounted(load);
             @click="activeView = 'cash-returns'"
           >
             项目现金回流
-            <t-tag
+            <JgStatusTag
               v-if="pendingCashReturnCount > 0"
-              theme="warning"
-              variant="light"
+              :label="String(pendingCashReturnCount)"
+              tone="warning"
+              :dot="false"
               size="small"
-            >
-              {{ pendingCashReturnCount }}
-            </t-tag>
+            />
           </t-button>
           <t-button
             :theme="activeView === 'advance-receipts' ? 'primary' : 'default'"
@@ -1734,14 +1757,13 @@ onMounted(load);
             @click="activeView = 'advance-receipts'"
           >
             垫资与借款
-            <t-tag
+            <JgStatusTag
               v-if="pendingAdvanceCount > 0"
-              theme="warning"
-              variant="light"
+              :label="String(pendingAdvanceCount)"
+              tone="warning"
+              :dot="false"
               size="small"
-            >
-              {{ pendingAdvanceCount }}
-            </t-tag>
+            />
           </t-button>
           <t-button
             :theme="activeView === 'non-operating-income' ? 'primary' : 'default'"
@@ -1752,14 +1774,13 @@ onMounted(load);
             @click="activeView = 'non-operating-income'"
           >
             营业外收入
-            <t-tag
+            <JgStatusTag
               v-if="pendingNonOpIncomeCount > 0"
-              theme="warning"
-              variant="light"
+              :label="String(pendingNonOpIncomeCount)"
+              tone="warning"
+              :dot="false"
               size="small"
-            >
-              {{ pendingNonOpIncomeCount }}
-            </t-tag>
+            />
           </t-button>
           <t-button
             :theme="activeView === 'company-pool-receipts' ? 'primary' : 'default'"
@@ -1771,14 +1792,13 @@ onMounted(load);
             @click="activeView = 'company-pool-receipts'"
           >
             统筹资金入账
-            <t-tag
+            <JgStatusTag
               v-if="pendingCompanyPoolCount > 0"
-              theme="warning"
-              variant="light"
+              :label="String(pendingCompanyPoolCount)"
+              tone="warning"
+              :dot="false"
               size="small"
-            >
-              {{ pendingCompanyPoolCount }}
-            </t-tag>
+            />
           </t-button>
         </template>
         <template v-else-if="canViewTransfersCustodyTab && activeGroup === 'transfers-custody'">
@@ -1953,13 +1973,11 @@ onMounted(load);
               class="fund-account-row__pending"
             >
               <div class="fund-account-row__pending-text">
-                <t-tag
-                  theme="warning"
-                  variant="light"
+                <JgStatusTag
+                  label="待财务主管复核"
+                  tone="warning"
                   size="small"
-                >
-                  待财务主管复核
-                </t-tag>
+                />
                 <p class="fund-account-row__warn">
                   有待复核更正，当前余额仍按原有效登记显示
                 </p>
