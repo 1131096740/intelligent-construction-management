@@ -55,13 +55,14 @@ export function resolveMetricMetaSegments(meta?: string): MetricMetaSegment[] {
 </script>
 
 <script setup lang="ts">
+import { computed } from "vue";
 import { RouterLink } from "vue-router";
 
 defineOptions({
   name: "JgMetricStrip"
 });
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
     items: readonly JgMetricStripItem[];
     ariaLabel?: string;
@@ -70,6 +71,11 @@ withDefaults(
     ariaLabel: "核心经营指标"
   }
 );
+
+const mobileLayout = computed<"single" | "lead-span" | "grid-2">(() => {
+  if (props.items.length <= 1) return "single";
+  return props.items.length % 2 === 1 ? "lead-span" : "grid-2";
+});
 
 function resolveHintText(item: JgMetricStripItem): string {
   return (item.warningHint ?? item.hint ?? "").trim();
@@ -86,6 +92,8 @@ function resolveAriaLabel(item: JgMetricStripItem): string {
     v-if="items.length"
     class="jg-metric-strip jg-elevation-hero"
     :aria-label="ariaLabel"
+    :data-count="items.length"
+    :data-mobile-layout="mobileLayout"
   >
     <template
       v-for="(item, index) in items"
@@ -350,34 +358,164 @@ function resolveAriaLabel(item: JgMetricStripItem): string {
 
 @container jg-page (max-width: 620px) {
   .jg-metric-strip {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .jg-metric-strip__cell {
-    padding: var(--jg-space-md);
+    padding: var(--jg-space-sm-plus) var(--jg-space-md);
+    border-inline-start: 0;
+    border-top: 0;
   }
 
-  .jg-metric-strip__cell + .jg-metric-strip__cell {
-    border-inline-start: 0;
+  .jg-metric-strip__cell:nth-child(even) {
+    border-inline-start: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
+  }
+
+  .jg-metric-strip__cell:nth-child(n + 3) {
     border-top: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
+  }
+
+  .jg-metric-strip[data-mobile-layout="single"] .jg-metric-strip__cell:first-child,
+  .jg-metric-strip[data-mobile-layout="lead-span"] .jg-metric-strip__cell:first-child {
+    grid-column: 1 / -1;
+    border-inline-start: 0;
+  }
+
+  .jg-metric-strip[data-mobile-layout="lead-span"] .jg-metric-strip__cell:nth-child(n + 2) {
+    border-top: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
+  }
+
+  .jg-metric-strip[data-mobile-layout="lead-span"] .jg-metric-strip__cell:nth-child(even) {
+    border-inline-start: 0;
+  }
+
+  .jg-metric-strip[data-mobile-layout="lead-span"] .jg-metric-strip__cell:nth-child(odd):not(:first-child) {
+    border-inline-start: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
+  }
+
+  .jg-metric-strip__cell--interactive {
+    position: relative;
+  }
+
+  .jg-metric-strip__cell--interactive .jg-metric-strip__label {
+    padding-inline-end: var(--jg-space-md);
+  }
+
+  .jg-metric-strip__cell--interactive::after {
+    content: "\203A";
+    position: absolute;
+    top: var(--jg-space-sm-plus);
+    inset-inline-end: var(--jg-space-sm-plus);
+    color: var(--jg-color-text-tertiary);
+    font-size: var(--jg-font-size-body);
+    line-height: var(--jg-line-height-none);
+    pointer-events: none;
+  }
+
+  .jg-metric-strip__meta,
+  .jg-metric-strip__hint:not(.is-warning) {
+    display: none;
+  }
+
+  .jg-metric-strip__hint.is-warning {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .jg-metric-strip__value {
+    font-size: clamp(var(--jg-font-size-section-title), 4.1vw, var(--jg-font-size-summary-value));
+  }
+
+  .jg-metric-strip__value--hero {
+    font-size: clamp(var(--jg-font-size-card-title), 4.4vw, var(--jg-font-size-hero-amount));
+  }
+
+  .jg-metric-strip[data-mobile-layout="lead-span"] .jg-metric-strip__value--hero,
+  .jg-metric-strip[data-mobile-layout="single"] .jg-metric-strip__value--hero {
+    font-size: var(--jg-font-size-hero-amount);
   }
 }
 
 @media (max-width: 767px) {
   .jg-metric-strip {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .jg-metric-strip__cell {
-    padding: var(--jg-space-md);
+    padding: var(--jg-space-sm-plus) var(--jg-space-md);
+    border-inline-start: 0;
+    border-top: 0;
   }
 
-  .jg-metric-strip__cell + .jg-metric-strip__cell {
-    border-inline-start: 0;
+  .jg-metric-strip__cell:nth-child(even) {
+    border-inline-start: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
+  }
+
+  .jg-metric-strip__cell:nth-child(n + 3) {
     border-top: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
   }
 
+  .jg-metric-strip[data-mobile-layout="single"] .jg-metric-strip__cell:first-child,
+  .jg-metric-strip[data-mobile-layout="lead-span"] .jg-metric-strip__cell:first-child {
+    grid-column: 1 / -1;
+    border-inline-start: 0;
+  }
+
+  .jg-metric-strip[data-mobile-layout="lead-span"] .jg-metric-strip__cell:nth-child(n + 2) {
+    border-top: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
+  }
+
+  .jg-metric-strip[data-mobile-layout="lead-span"] .jg-metric-strip__cell:nth-child(even) {
+    border-inline-start: 0;
+  }
+
+  .jg-metric-strip[data-mobile-layout="lead-span"] .jg-metric-strip__cell:nth-child(odd):not(:first-child) {
+    border-inline-start: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
+  }
+
+  .jg-metric-strip__cell--interactive {
+    position: relative;
+  }
+
+  .jg-metric-strip__cell--interactive .jg-metric-strip__label {
+    padding-inline-end: var(--jg-space-md);
+  }
+
+  .jg-metric-strip__cell--interactive::after {
+    content: "\203A";
+    position: absolute;
+    top: var(--jg-space-sm-plus);
+    inset-inline-end: var(--jg-space-sm-plus);
+    color: var(--jg-color-text-tertiary);
+    font-size: var(--jg-font-size-body);
+    line-height: var(--jg-line-height-none);
+    pointer-events: none;
+  }
+
+  .jg-metric-strip__meta,
+  .jg-metric-strip__hint:not(.is-warning) {
+    display: none;
+  }
+
+  .jg-metric-strip__hint.is-warning {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .jg-metric-strip__value {
+    font-size: clamp(var(--jg-font-size-section-title), 4.1vw, var(--jg-font-size-summary-value));
+  }
+
   .jg-metric-strip__value--hero {
+    font-size: clamp(var(--jg-font-size-card-title), 4.4vw, var(--jg-font-size-hero-amount));
+  }
+
+  .jg-metric-strip[data-mobile-layout="lead-span"] .jg-metric-strip__value--hero,
+  .jg-metric-strip[data-mobile-layout="single"] .jg-metric-strip__value--hero {
     font-size: var(--jg-font-size-hero-amount);
   }
 }

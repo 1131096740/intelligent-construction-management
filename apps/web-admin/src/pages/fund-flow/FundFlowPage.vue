@@ -18,19 +18,21 @@ import {
   useTablePreferences,
   type JgLedgerColumnDefinition
 } from "../../app/use-table-preferences";
-import BusinessMobileCards from "../../components/BusinessMobileCards.vue";
 import JgPageHeader from "../../components/JgPageHeader.vue";
 import JgBusinessHelp from "../../components/JgBusinessHelp.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgFilterBar, { type JgFilterChip } from "../../components/JgFilterBar.vue";
 import JgLedgerCard from "../../components/JgLedgerCard.vue";
 import JgLedgerTable from "../../components/JgLedgerTable.vue";
+import JgMobileRecordCard, {
+  type JgMobileRecordParties,
+  type JgMobileRecordSecondaryAmount
+} from "../../components/JgMobileRecordCard.vue";
 import { JgLedgerSummaryCell } from "../../components/jg-ledger-table.config";
 import JgResultState from "../../components/JgResultState.vue";
 import { formatUnknownApiError } from "../../api/error-message";
 import { formatCentsDisplay } from "../../lib/money";
 import { formatBeijingDateTime } from "../../lib/date-display";
-import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import { resolveFundFlowSourceLocation } from "./fund-flow-route";
 import {
   formatCentsBigIntYuan,
@@ -325,25 +327,73 @@ const summary = computed(() => {
     { label: "流水笔数", value: String(value.rowCount) }
   ] : [];
 });
-const mobileRows = computed(() => displayRows.value.map((row) => ({
-  id: row.id,
-  title: `${row.typeLabel} · ${row.occurredText}`,
-  meta: `${row.projectText} · ${row.holderName}`,
-  amount: `${row.directionLabel} ${row.amountText}`,
-  facts: [
-    { label: "收付款对手方", value: row.counterpartyText },
-    { label: "发生后余额", value: row.balanceText },
-    { label: "来源", value: row.sourceTypeLabel },
-    { label: "业务编号", value: row.sourceBusinessCode },
-    { label: "经办人", value: row.handlerText },
-    ...(row.description ? [{ label: "说明", value: row.description }] : [])
-  ],
-  nextAction: "查看原记录",
-  to: sourceLocation(row)
-})));
-function openMobileSource(id: string) {
-  const row = displayRows.value.find((item) => item.id === id);
-  if (row) openSource(row);
+const mobileQuickTypeOptions: ReadonlyArray<{ label: string; value: FundFlowType | "" }> = [
+  { label: "全部", value: "" },
+  { label: "到账", value: "receipt" },
+  { label: "付款", value: "payment" },
+  { label: "转入", value: "transfer_in" },
+  { label: "转出", value: "transfer_out" },
+  { label: "退款", value: "refund" }
+];
+
+function mobileFundFlowTitle(row: FundFlowDisplayRow): string {
+  const desc = row.description?.trim();
+  if (desc && desc !== "-" && desc !== "—") return desc;
+  return [row.sourceTypeLabel, row.typeLabel].filter(Boolean).join(" · ") || row.typeLabel;
+}
+
+function mobileFundFlowSubtitle(row: FundFlowDisplayRow): string {
+  return [
+    row.sourceBusinessCode && row.sourceBusinessCode !== "—" ? row.sourceBusinessCode : "",
+    row.projectText,
+    row.sourceTypeLabel
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+function mobileFundFlowParties(row: FundFlowDisplayRow): JgMobileRecordParties {
+  const counterparty = row.counterpartyName?.trim() || "—";
+  const holder = row.holderName?.trim() || "—";
+  if (row.directionLabel === "流入") {
+    return {
+      payerName: counterparty,
+      payeeName: holder,
+      payerLabel: "付款方",
+      payeeLabel: "收款方"
+    };
+  }
+  return {
+    payerName: holder,
+    payeeName: counterparty,
+    payerLabel: "付款方",
+    payeeLabel: "收款方"
+  };
+}
+
+function mobileFundFlowSecondaryAmounts(row: FundFlowDisplayRow): JgMobileRecordSecondaryAmount[] {
+  return [
+    {
+      label: "发生后余额",
+      value: row.balanceText,
+      tone: row.balanceIsRisk ? "risk" : "neutral"
+    }
+  ];
+}
+
+function mobileFundFlowAmountPrefix(row: FundFlowDisplayRow): string {
+  const cents = parseCentsString(row.amountCents);
+  if (cents === 0n) return "¥";
+  return row.directionLabel === "流入" ? "+¥" : "¥";
+}
+
+function mobileFundFlowFooterMeta(row: FundFlowDisplayRow): string {
+  return [
+    row.handlerText !== "—" ? row.handlerText : "",
+    row.occurredText
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 function filters(): FundFlowFilters {
@@ -439,10 +489,6 @@ function dateTime(value: string) {
 
 function sourceLocation(row: FundFlowRow) {
   return resolveFundFlowSourceLocation(row);
-}
-
-function openSource(row: FundFlowRow) {
-  openRouteInNewTab(router, sourceLocation(row));
 }
 
 onMounted(async () => {
@@ -547,6 +593,9 @@ onBeforeUnmount(() => {
           v-model:keyword="keyword"
           filter-mode="server"
           embedded
+          mobile-drawer
+          mobile-drawer-title="筛选资金流水"
+          :mobile-result-count="result?.meta.total ?? null"
           keyword-placeholder="搜索业务编号 / 对手方 / 经办人 / 项目 / 说明"
           keyword-aria-label="搜索资金流水业务编号、对手方、经办人、项目或说明"
           :active-chips="activeFilterChips"
@@ -557,6 +606,18 @@ onBeforeUnmount(() => {
           @reset="resetFilters"
           @remove-chip="removeFilterChip"
         >
+          <template #mobile-quick>
+            <t-button
+              v-for="opt in mobileQuickTypeOptions"
+              :key="opt.value || 'all'"
+              size="small"
+              :variant="type === opt.value ? 'base' : 'outline'"
+              :theme="type === opt.value ? 'primary' : 'default'"
+              @click="type = opt.value"
+            >
+              {{ opt.label }}
+            </t-button>
+          </template>
           <div
             class="filter-bar"
             aria-label="资金流水筛选"
@@ -626,10 +687,24 @@ onBeforeUnmount(() => {
           v-if="isCompact"
           class="flow-mobile-wrap"
         >
-          <BusinessMobileCards
-            :items="mobileRows"
-            :loading="loading"
-            @open="openMobileSource"
+          <JgMobileRecordCard
+            v-for="row in displayRows"
+            :key="row.id"
+            :title="mobileFundFlowTitle(row)"
+            :subtitle="mobileFundFlowSubtitle(row)"
+            :status-label="`${row.directionLabel} · ${row.typeLabel}`"
+            :status-tone="row.directionLabel === '流入' ? 'success' : 'default'"
+            status-variant="dot"
+            :risk="row.balanceIsRisk"
+            :amount="formatSignedAmount(row.amountCents, row.directionLabel === '流入' ? '+' : '-')"
+            :amount-prefix="mobileFundFlowAmountPrefix(row)"
+            :amount-tone="row.directionLabel === '流入' ? 'inflow' : 'outflow'"
+            :secondary-amounts="mobileFundFlowSecondaryAmounts(row)"
+            :parties="mobileFundFlowParties(row)"
+            :footer-meta="mobileFundFlowFooterMeta(row)"
+            primary-action-label="查看原记录"
+            :primary-action-to="sourceLocation(row)"
+            :primary-action-new-tab="false"
           />
         </div>
         <div
@@ -814,7 +889,7 @@ onBeforeUnmount(() => {
 
 @media (max-width: 767px) {
   .flow-mobile-wrap {
-    display: block;
+    display: grid; gap: var(--jg-space-sm);
     padding: var(--jg-space-sm);
   }
 }

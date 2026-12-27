@@ -4,6 +4,7 @@ import { renderToString } from "vue/server-renderer";
 import { createMemoryHistory, createRouter } from "vue-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useAuthStore } from "../../auth/auth.store";
+import { resetCompactViewportCacheForTests } from "../../composables/useCompactViewport";
 import { webAdminRoutes } from "../../routes/route-records";
 
 const mocks = vi.hoisted(() => ({
@@ -80,7 +81,7 @@ async function flushPromises() {
   await nextTick();
 }
 
-function createWindowStub() {
+function createWindowStub(isCompact = false) {
   const storageMap = new Map<string, string>();
   const storage = {
     getItem: (key: string) => storageMap.get(key) ?? null,
@@ -97,6 +98,12 @@ function createWindowStub() {
     history: { state: {} },
     localStorage: storage,
     sessionStorage: storage,
+    matchMedia: () => ({
+      matches: isCompact,
+      media: "(max-width: 767px)",
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn()
+    }),
     addEventListener: vi.fn(),
     removeEventListener: vi.fn()
   });
@@ -246,6 +253,7 @@ async function renderComponent(
 describe("PaymentListPage & RegisteredPaymentExecutionPanel table refactor", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    resetCompactViewportCacheForTests();
     createWindowStub();
     mocks.fetchProjects.mockResolvedValue([{ id: "proj-1", name: "西山区示范项目" }]);
     mocks.fetchContractRelationshipLedger.mockResolvedValue({
@@ -737,5 +745,29 @@ describe("PaymentListPage & RegisteredPaymentExecutionPanel table refactor", () 
     expect(html).toContain("表内 · 劳务分包");
     expect(html.match(/历史接管期初/g)?.length).toBeGreaterThanOrEqual(1);
     expect(html).not.toContain("表内 · 劳务分包 · 历史接管期初");
+  });
+
+  it("renders compact mobile 52px filter drawer trigger and 3-second payment record card with bilateral JgPartyPair on <=767px", async () => {
+    resetCompactViewportCacheForTests();
+    createWindowStub(true);
+
+    const { html } = await renderComponent(PaymentListPage);
+    const plainText = html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+
+    expect(html).toContain('data-testid="jg-filter-bar-mobile-trigger"');
+    expect(html).toContain('data-mobile-drawer="true"');
+    expect(html).toContain("jg-mobile-record-card--compact");
+    expect(html).toContain('data-testid="jg-mobile-record-card-parties"');
+    expect(html).toContain('data-layout="compact"');
+    expect(html).toContain('data-testid="jg-mobile-record-card-secondary-amounts"');
+    expect(html).toContain('data-testid="jg-mobile-record-card-footer-meta"');
+    expect(plainText).toContain("支付第 2 期主体钢筋进度款，附验收单与发票清单");
+    expect(plainText).toContain("FK-2026-001 · 西山区示范项目");
+    expect(plainText).toContain("付款方 建工总公司");
+    expect(plainText).toContain("收款方 云南钢材供应有限公司");
+    expect(plainText).toContain("已实付");
+    expect(plainText).toContain("50,000.00");
+    expect(plainText).toContain("王经办 · 2026-12-10 10:00");
+    resetCompactViewportCacheForTests();
   });
 });

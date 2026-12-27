@@ -50,4 +50,15 @@ describe("FND-23 fund flow page", () => {
     expect(source).toContain('if (cents === 0n) return "¥0.00"');
     expect(source).not.toContain('`-${amount(value.outflowCents)}`');
   });
+
+  it("enables JgFilterBar mobile-drawer and upgrades mobile cards to 3-second JgMobileRecordCard with bilateral JgPartyPair", () => {
+    expect(source).toContain("mobile-drawer");
+    expect(source).toContain('mobile-drawer-title="筛选资金流水"');
+    expect(source).toContain("#mobile-quick");
+    expect(source).toContain("<JgMobileRecordCard");
+    expect(source).toContain(':parties="mobileFundFlowParties(row)"');
+    expect(source).toContain(':secondary-amounts="mobileFundFlowSecondaryAmounts(row)"');
+    expect(source).toContain(':footer-meta="mobileFundFlowFooterMeta(row)"');
+    expect(source).not.toContain("title: `${row.typeLabel} · ${row.occurredText}`");
+  });
 });

@@ -226,8 +226,9 @@ describe("payment ledger page configuration", () => {
     expect(ledgerSource).toContain("useTablePreferences");
     expect(ledgerSource).toContain('pageId: "payment-ledger"');
     expect(ledgerSource).toContain("schemaVersion: 8");
-    expect(ledgerSource).toContain('label: "付款方（付款单位）"');
-    expect(ledgerSource).toContain('label: "收款方（收款单位）"');
+    expect(ledgerSource).toContain('payerLabel: "付款方"');
+    expect(ledgerSource).toContain('payeeLabel: "收款方"');
+    expect(ledgerSource).toContain(':parties="mobilePaymentParties(row)"');
     expect(ledgerSource).toContain('status-variant="dot"');
     expect(ledgerSource).toContain(':total-content="false"');
     expect(ledgerSource).toContain("expandPaymentExportColumnKeys");

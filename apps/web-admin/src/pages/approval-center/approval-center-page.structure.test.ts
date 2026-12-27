@@ -125,4 +125,16 @@ describe("ApprovalCenterPage 1440px first-screen columns, split peek pane, URL q
     const desktopStyle = source.match(/\.approval-table-desktop\s*\{([^}]*)\}/u)?.[1] ?? "";
     expect(desktopStyle).not.toContain("display: none");
   });
+
+  it("enables JgFilterBar mobile-drawer and 3-second compact JgMobileRecordCard while respecting pageScopedStyleLines <= 238", () => {
+    expect(source).toContain("mobile-drawer");
+    expect(source).toContain('mobile-drawer-title="筛选审批事项"');
+    expect(source).toContain("#mobile-quick");
+    expect(source).toContain(':parties="mobileApprovalParties(row)"');
+    expect(source).toContain('facts-layout="inline"');
+    expect(source).toContain(':footer-meta="mobileApprovalFooterMeta(row)"');
+    const style = source.match(/<style[^>]*>([\s\S]*?)<\/style>/i)?.[1] ?? "";
+    const nonEmptyStyleLines = style.split(/\r?\n/).filter((line) => line.trim().length > 0).length;
+    expect(nonEmptyStyleLines).toBeLessThanOrEqual(238);
+  });
 });

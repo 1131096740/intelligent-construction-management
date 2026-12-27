@@ -22,6 +22,7 @@ import {
 import { adminNavigationGroups, webAdminRoutes } from "../../routes/route-records";
 import * as jgAmountConfig from "../../components/jg-amount.config";
 import * as jgStatusTagConfig from "../../components/jg-status-tag.config";
+import { normalizePartyDisplayValue } from "../../components/JgPartyPair.vue";
 import * as paymentPlanHelpers from "./payment-plan.helpers";
 
 interface TestNode {
@@ -177,12 +178,21 @@ const JgStatusTagClient = compileSfc(
   }
 );
 
+const JgPartyPairClient = compileSfc("../../components/JgPartyPair.vue");
+
 const JgMobileRecordCardClient = compileSfc(
   "../../components/JgMobileRecordCard.vue",
   (name) => {
     if (name === "./JgAmount.vue") return { __esModule: true, default: JgAmountClient };
     if (name === "./JgBusinessRecordLink.vue") {
       return { __esModule: true, default: JgBusinessRecordLinkStub };
+    }
+    if (name === "./JgPartyPair.vue") {
+      return {
+        __esModule: true,
+        default: JgPartyPairClient,
+        normalizePartyDisplayValue
+      };
     }
     if (name === "./JgStatusTag.vue") return { __esModule: true, default: JgStatusTagClient };
     throw new Error(`Unexpected JgMobileRecordCard dep: ${name}`);
