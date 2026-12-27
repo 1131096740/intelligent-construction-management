@@ -683,14 +683,14 @@ export class ProjectExpenseService {
     const pageSize = Math.min(this.positiveInteger(query.pageSize, 20), 100);
     const byView = {
       formal_ledger: mappedRows.filter((row) => row.ledgerView === "formal_ledger"),
-      my_drafts: [],
+      my_drafts: mappedRows.filter((row) => row.ledgerView === "my_drafts"),
       returned_for_revision: [],
       ended: mappedRows.filter((row) => row.ledgerView === "ended")
     } satisfies Record<ProjectExpenseLedgerView, typeof mappedRows>;
     const selectedRows = byView[view];
     const offset = (page - 1) * pageSize;
     const formalRows = rows.filter(
-      (row) => !["withdrawn", "rejected", "voided"].includes(row.status)
+      (row) => !["draft", "withdrawn", "rejected", "voided"].includes(row.status)
     );
 
     return {
@@ -707,8 +707,8 @@ export class ProjectExpenseService {
       },
       viewCounts: {
         formal_ledger: byView.formal_ledger.length,
-        my_drafts: 0,
-        returned_for_revision: 0,
+        my_drafts: byView.my_drafts.length,
+        returned_for_revision: byView.returned_for_revision.length,
         ended: byView.ended.length
       },
       statistics: {
@@ -1244,8 +1244,11 @@ export class ProjectExpenseService {
       throw new ForbiddenException("无权查看该项目支出申请");
     }
     const roleKeys = await this.loadActorRoleKeys(this.prisma, actorUserId, projectId);
+    const isDraftOwner =
+      expense.applicantUserId === actorUserId ||
+      (Boolean(expense.handlerUserId) && expense.handlerUserId === actorUserId);
     const canReadAll = roleKeys.some((role) => PROJECT_EXPENSE_READ_ROLES.includes(role));
-    const canReadGeneral = expense.applicantUserId === actorUserId || canReadAll;
+    const canReadGeneral = isDraftOwner || canReadAll;
     const canRead =
       canReadGeneral ||
       (expense.expenseType === "spot_purchase" && roleKeys.includes("material_staff"));
@@ -1254,6 +1257,14 @@ export class ProjectExpenseService {
     const paid = expense.paidAmountCents > 0n || expense.status === "paid";
     const receiptConfirmed = expense.receiptConfirmedAt instanceof Date;
     const availableActions: string[] = [];
+    if (
+      !isRetiredProjectEmployeeLoan(expense) &&
+      !expense.voidedAt &&
+      expense.status === "draft" &&
+      isDraftOwner
+    ) {
+      availableActions.push("edit_draft", "resubmit", "abandon_draft");
+    }
     if (
       !isRetiredProjectEmployeeLoan(expense) &&
       !expense.voidedAt &&

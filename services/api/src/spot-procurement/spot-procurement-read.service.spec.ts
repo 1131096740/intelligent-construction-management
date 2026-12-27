@@ -4277,4 +4277,85 @@ describe("SpotProcurementReadService advance-reimburse blocking alignment", () =
       complete: true
     });
   });
+
+  it("exposes top-level canRecordCompanyPayment=true for finance_director and withdraw_approval for direct_v2 collaborator", async () => {
+    const fixture = buildFixture();
+    const directorPayment = paymentRow({
+      id: "pay-fd-1",
+      status: "approved_pending_payment",
+      paymentType: "company_direct",
+      payerAccountKind: "company",
+      payerCompanyEntityId: "co-1",
+      payerCompanyNameSnapshot: "我方公司",
+      draftOrigin: "direct_v2",
+      handlerUserId: "collab-1",
+      createdByUserId: "collab-1",
+      approvalAmountCents: 10_000n,
+      companyPaymentAmountCents: 10_000n,
+      paidAmountCents: 0n
+    });
+    fixture.prisma.spotProcurementPayment.findUnique.mockResolvedValue(directorPayment);
+    fixture.prisma.spotProcurementPayment.findMany.mockResolvedValue([directorPayment]);
+    fixture.prisma.spotProcurementPaymentExecution.findMany.mockResolvedValue([]);
+    fixture.visibility.effectiveRoleKeys.mockResolvedValue(["finance_director"]);
+    fixture.access.resolvePaymentViewAccess.mockResolvedValue("allowed");
+
+    const service = new SpotProcurementReadService(
+      fixture.prisma as never,
+      fixture.visibility as never,
+      fixture.access as never,
+      fixture.pilot as never
+    );
+
+    const directorDetail = await service.getPayment("pay-fd-1", "fd-user-1");
+    expect(directorDetail.canRecordCompanyPayment).toBe(true);
+    expect(
+      directorDetail.availableActions.find((action) => action.key === "record_execution")?.enabled
+    ).toBe(true);
+
+    // Collaborator without material roles on approval_pending direct_v2 payment can withdraw
+    const pendingDirectPayment = paymentRow({
+      id: "pay-collab-pending",
+      status: "approval_pending",
+      paymentType: "company_direct",
+      draftOrigin: "direct_v2",
+      handlerUserId: "collab-1",
+      createdByUserId: "collab-1",
+      approvalAmountCents: 10_000n,
+      companyPaymentAmountCents: 10_000n,
+      paidAmountCents: 0n
+    });
+    const collabApproval = {
+      id: "appr-collab-1",
+      flowType: "spot_procurement_payment.approve",
+      businessType: "spot_procurement_payment",
+      businessId: "pay-collab-pending",
+      status: "approval_pending",
+      currentNodeIndex: 0,
+      frozenNodes: [
+        {
+          name: "项目经理审批",
+          roleKeys: ["project_manager"],
+          mode: "any",
+          approvedRoleKeys: [],
+          protocolVersion: 1,
+          executionMode: "serial"
+        }
+      ],
+      applicantUserId: "collab-1",
+      createdAt: now,
+      updatedAt: now
+    };
+    fixture.prisma.spotProcurementPayment.findUnique.mockResolvedValue(pendingDirectPayment);
+    fixture.prisma.spotProcurementPayment.findMany.mockResolvedValue([pendingDirectPayment]);
+    fixture.prisma.approvalInstance.findFirst.mockResolvedValue(collabApproval);
+    fixture.prisma.approvalInstance.findMany.mockResolvedValue([collabApproval]);
+    (fixture.prisma.approvalActionLog as Record<string, unknown>).count = jest.fn().mockResolvedValue(0);
+    fixture.visibility.effectiveRoleKeys.mockResolvedValue(["employee"]);
+
+    const collabDetail = await service.getPayment("pay-collab-pending", "collab-1");
+    expect(
+      collabDetail.availableActions.find((action) => action.key === "withdraw_approval")?.enabled
+    ).toBe(true);
+  });
 });

@@ -82,7 +82,7 @@
         >
           <span class="subtotal-card__body">
             <span class="subtotal-card__title">业主主合同（业主与施工企业）</span>
-            <strong class="subtotal-card__value">{{ ownerContracts.length }} 份</strong>
+            <strong class="subtotal-card__value">{{ scopedOwnerContracts.length }} 份</strong>
             <span class="subtotal-card__meta">
               有效总包额 {{ ownerEffectiveTotalText }}（下游超额预警基准）
             </span>
@@ -100,7 +100,20 @@
       />
 
       <div
-        v-if="selectedCategory === 'inside'"
+        v-if="selectedCategory === 'all'"
+        class="classification-hub__toolbar"
+      >
+        <p class="classification-hub__hint">
+          {{
+            isSelectedProjectSelfOperated
+              ? "当前展示该项目全部 2 类合同（表内合同、业主主合同）；下方仍可按表内合同生命周期继续筛选与办理。"
+              : "当前汇总展示全部 4 类合同（表内合同、表外合同、对上合同、业主主合同）；下方同步保留表内合同完整生命周期台账。"
+          }}
+        </p>
+      </div>
+
+      <div
+        v-else-if="selectedCategory === 'inside'"
         class="classification-hub__toolbar"
       >
         <p class="classification-hub__hint">
@@ -236,7 +249,23 @@
         @remove-chip="removeHubChip"
       >
         <template #primary>
-          <div class="classification-hub__filter-select">
+          <div
+            v-if="selectedCategory === 'all'"
+            class="classification-hub__filter-select"
+          >
+            <t-select
+              v-model="hubFilters.categoryKey"
+              :options="hubCategoryOptions"
+              size="medium"
+              clearable
+              placeholder="全部分类"
+              aria-label="按合同分类筛选"
+            />
+          </div>
+          <div
+            v-if="!activeProjectId"
+            class="classification-hub__filter-select"
+          >
             <t-select
               v-model="hubFilters.projectName"
               :options="hubProjectOptions"
@@ -277,7 +306,69 @@
       </JgFilterBar>
     </template>
 
-    <template v-if="selectedCategory === 'outside'">
+    <template v-if="selectedCategory === 'all'">
+      <JgLedgerTable
+        scroll-mode="viewport"
+        row-key="rowKey"
+        size="small"
+        table-width-mode="wide"
+        :preferences="allTablePrefs"
+        :data="sortedAllCategoryRows"
+        :loading="loading"
+        empty="当前条件下暂无分类合同记录"
+        @sort-change="handleHubSortChange('all', allTablePrefs)"
+        @reset-preferences="lastHubSort.all = { ...HUB_DEFAULT_SORT }"
+      >
+        <template #categoryLabel="{ row }">
+          <JgStatusTag
+            :tone="row.categoryTone"
+            :label="row.categoryLabel"
+            :dot="false"
+          />
+        </template>
+        <template #reference="{ row }">
+          <JgBusinessRecordLink
+            :new-tab="true"
+            :to="row.detailTo"
+            :label="row.reference || '—'"
+            mono
+          />
+        </template>
+        <template #initiatorName="{ row }">
+          {{ row.initiatorName || "—" }}
+        </template>
+        <template #amountText="{ row }">
+          <strong class="jg-money">{{ row.amountText }}</strong>
+        </template>
+        <template #createdAt="{ row }">
+          {{ formatBeijingDateTime(row.createdAt) }}
+        </template>
+        <template #statusLabel="{ row }">
+          <JgStatusTag
+            :tone="row.statusTone"
+            :label="row.statusLabel"
+          />
+        </template>
+        <template #operation="{ row }">
+          <div class="classification-hub__row-actions">
+            <JgBusinessRecordLink
+              :new-tab="true"
+              :to="row.detailTo"
+              size="small"
+              :label="row.detailActionLabel"
+            />
+            <JgBusinessRecordLink
+              v-if="row.canInitiatePayment"
+              :to="{ path: '/付款工作台', query: { project: row.projectId, contract: row.paymentContractKey } }"
+              size="small"
+              label="发起付款"
+            />
+          </div>
+        </template>
+      </JgLedgerTable>
+    </template>
+
+    <template v-else-if="selectedCategory === 'outside'">
       <JgLedgerTable
         scroll-mode="viewport"
         row-key="rowKey"
@@ -495,9 +586,10 @@ import {
   type ProjectOwnerContractItemReadModel
 } from "../../../api/project-owner-contract.api";
 import { fetchProjectOperatingProfile } from "../../../api/project-operating-profile.api";
+import JgStatusTag from "../../../components/JgStatusTag.vue";
 import { formatBeijingDateTime } from "../../../lib/date-display";
 import { formatLedgerStatusToken } from "../../../lib/ledger-plain-text";
-import { centsTextToYuanText } from "../../../lib/money";
+import { centsTextToYuanText, formatCentsDisplay, formatYuanDisplay } from "../../../lib/money";
 import { resolveNextDefaultDescTableSort } from "../contract-list.config";
 
 export type ContractWorkbenchCategory = "all" | "inside" | "outside" | "upward" | "owner";
@@ -526,6 +618,13 @@ interface ClassifiedContractRow {
   detailActionLabel: string;
   canInitiatePayment: boolean;
   paymentContractKey: string;
+}
+
+interface AllCategoryContractRow extends ClassifiedContractRow {
+  categoryKey: Exclude<ContractWorkbenchCategory, "all">;
+  categoryLabel: string;
+  categoryTone: TagTone;
+  detailTo: string | { path: string; query?: Record<string, string | undefined> };
 }
 
 const props = defineProps<{
@@ -567,11 +666,27 @@ const relationshipLedger = ref<ContractRelationshipLedger | null>(null);
 const ownerContracts = ref<ProjectOwnerContractItemReadModel[]>([]);
 const ownerEffectiveTotalCents = ref("0");
 const projectContractorNameByProjectId = ref<Record<string, string>>({});
+const activeProjectId = computed(() => props.selectedProjectId?.trim() || "");
+let loadSeq = 0;
 
 const HUB_DEFAULT_SORT: PersonalTableSort = {
   key: "createdAt",
   direction: "desc"
 };
+
+const allCategoryColumns: JgLedgerColumnDefinition<AllCategoryContractRow>[] = [
+  { key: "categoryLabel", label: "合同分类", required: true, defaultWidth: 112, minWidth: 100, cellRole: "short" },
+  { key: "reference", label: "合同编号", required: true, defaultWidth: 200, minWidth: 176, cellRole: "code", sortable: true },
+  { key: "contractName", label: "合同名称", required: true, defaultWidth: 220, minWidth: 180, cellRole: "full-name" },
+  { key: "projectName", label: "项目", defaultWidth: 200, minWidth: 160, cellRole: "full-name", sortable: true },
+  { key: "partyA", label: "甲方", defaultWidth: 180, minWidth: 160, cellRole: "full-name" },
+  { key: "partyB", label: "乙方", defaultWidth: 180, minWidth: 160, cellRole: "full-name" },
+  { key: "initiatorName", label: "经办人", defaultWidth: 108, minWidth: 96, cellRole: "short" },
+  { key: "amountText", label: "合同金额", defaultWidth: 156, minWidth: 148, align: "right", cellRole: "money", sortable: true },
+  { key: "statusLabel", label: "当前状态", defaultWidth: 120, minWidth: 112, cellRole: "short" },
+  { key: "createdAt", label: "创建时间", defaultWidth: 156, minWidth: 148, cellRole: "time", sortable: true },
+  { key: "operation", label: "操作", required: true, fixed: "right", defaultWidth: 168, minWidth: 148, cellRole: "actions", resizable: false }
+];
 
 const outsideColumns: JgLedgerColumnDefinition<ClassifiedContractRow>[] = [
   { key: "sourceBadge", label: "来源", defaultWidth: 108, minWidth: 96, cellRole: "short" },
@@ -615,6 +730,14 @@ const ownerColumns: JgLedgerColumnDefinition<ProjectOwnerContractItemReadModel>[
   { key: "operation", label: "操作", required: true, fixed: "right", defaultWidth: 148, minWidth: 136, cellRole: "actions", resizable: false }
 ];
 
+const allTablePrefs = useTablePreferences<AllCategoryContractRow>({
+  pageId: "contract-hub-all",
+  schemaVersion: 1,
+  userId: () => auth.user?.id,
+  columns: allCategoryColumns,
+  defaultSort: HUB_DEFAULT_SORT
+});
+
 const outsideTablePrefs = useTablePreferences<ClassifiedContractRow>({
   pageId: "contract-hub-outside",
   schemaVersion: 2,
@@ -639,12 +762,16 @@ const ownerTablePrefs = useTablePreferences<ProjectOwnerContractItemReadModel>({
   defaultSort: HUB_DEFAULT_SORT
 });
 
-const lastHubSort = reactive<Record<"outside" | "upward" | "owner", PersonalTableSort | null>>({
+const lastHubSort = reactive<Record<"all" | "outside" | "upward" | "owner", PersonalTableSort | null>>({
+  all: allTablePrefs.sort.value ? { ...allTablePrefs.sort.value } : { ...HUB_DEFAULT_SORT },
   outside: outsideTablePrefs.sort.value ? { ...outsideTablePrefs.sort.value } : { ...HUB_DEFAULT_SORT },
   upward: upwardTablePrefs.sort.value ? { ...upwardTablePrefs.sort.value } : { ...HUB_DEFAULT_SORT },
   owner: ownerTablePrefs.sort.value ? { ...ownerTablePrefs.sort.value } : { ...HUB_DEFAULT_SORT }
 });
 
+watch(allTablePrefs.storageKey, () => {
+  lastHubSort.all = allTablePrefs.sort.value ? { ...allTablePrefs.sort.value } : { ...HUB_DEFAULT_SORT };
+});
 watch(outsideTablePrefs.storageKey, () => {
   lastHubSort.outside = outsideTablePrefs.sort.value ? { ...outsideTablePrefs.sort.value } : { ...HUB_DEFAULT_SORT };
 });
@@ -656,7 +783,7 @@ watch(ownerTablePrefs.storageKey, () => {
 });
 
 function handleHubSortChange<TRow extends TableRowData>(
-  tab: "outside" | "upward" | "owner",
+  tab: "all" | "outside" | "upward" | "owner",
   prefs: UseTablePreferencesReturn<TRow>
 ) {
   const resolved = resolveNextDefaultDescTableSort(
@@ -778,25 +905,143 @@ function mergeClassifiedRows(
   return result;
 }
 
+const scopedExternalApps = computed(() =>
+  activeProjectId.value
+    ? externalApps.value.filter((app) => app.projectId === activeProjectId.value)
+    : externalApps.value
+);
+const scopedLedgerRows = computed(() => {
+  const rows = relationshipLedger.value?.rows ?? [];
+  return activeProjectId.value
+    ? rows.filter((row) => row.projectId === activeProjectId.value)
+    : rows;
+});
+const scopedOwnerContracts = computed(() =>
+  activeProjectId.value
+    ? ownerContracts.value.filter((row) => row.projectId === activeProjectId.value)
+    : ownerContracts.value
+);
+const ledgerMatchesProjectScope = computed(
+  () =>
+    !activeProjectId.value ||
+    (relationshipLedger.value?.rows ?? []).every((row) => row.projectId === activeProjectId.value)
+);
+
+const insideLedgerRows = computed<ClassifiedContractRow[]>(() =>
+  scopedLedgerRows.value
+    .filter((row) => row.relationship === "inside")
+    .map((row) => {
+      const sourceKey: SourceKey =
+        row.sourceMode === "approved_new_contract"
+          ? "approved_new_contract"
+          : row.sourceMode === "post_sign_record"
+            ? "post_sign_record"
+            : "legacy_takeover";
+      return {
+        rowKey: `inside:${row.id}`,
+        projectId: row.projectId,
+        projectName: row.projectName,
+        reference: row.reference,
+        contractName: row.name,
+        partyA: row.signingParty,
+        partyB: row.counterparty,
+        initiatorName: row.initiatorName || "",
+        createdAt: row.createdAt || row.occurredAt || "",
+        amountCents: row.amountCents,
+        amountText: row.amountYuan ? formatYuanDisplay(row.amountYuan) : formatCentsOrUncapped(row.amountCents),
+        sourceKey,
+        sourceLabel: sourceLabelOf(sourceKey),
+        statusLabel: row.statusLabel || "已生效",
+        statusTone: "success",
+        isPending: false,
+        detailPath: row.detailPath,
+        detailActionLabel: "查看详情",
+        canInitiatePayment: false,
+        paymentContractKey: row.id
+      };
+    })
+);
+
 const outsideRows = computed(() =>
-  mergeClassifiedRows("outside", externalApps.value, relationshipLedger.value?.rows ?? [])
+  props.isSelectedProjectSelfOperated
+    ? []
+    : mergeClassifiedRows("outside", scopedExternalApps.value, scopedLedgerRows.value)
 );
 const upwardRows = computed(() =>
-  mergeClassifiedRows("upward", externalApps.value, relationshipLedger.value?.rows ?? [])
+  props.isSelectedProjectSelfOperated
+    ? []
+    : mergeClassifiedRows("upward", scopedExternalApps.value, scopedLedgerRows.value)
 );
 const outsidePendingCount = computed(
   () => outsideRows.value.filter((row) => row.isPending).length
 );
 
+const allCategoryRows = computed<AllCategoryContractRow[]>(() => [
+  ...insideLedgerRows.value.map((row) => ({
+    ...row,
+    categoryKey: "inside" as const,
+    categoryLabel: "表内合同",
+    categoryTone: "primary" as const,
+    detailTo: row.detailPath
+  })),
+  ...outsideRows.value.map((row) => ({
+    ...row,
+    rowKey: `all-outside:${row.rowKey}`,
+    categoryKey: "outside" as const,
+    categoryLabel: "表外合同",
+    categoryTone: "warning" as const,
+    detailTo: row.detailPath
+  })),
+  ...upwardRows.value.map((row) => ({
+    ...row,
+    rowKey: `all-upward:${row.rowKey}`,
+    categoryKey: "upward" as const,
+    categoryLabel: "对上合同",
+    categoryTone: "default" as const,
+    detailTo: row.detailPath
+  })),
+  ...scopedOwnerContracts.value.map((row) => ({
+    rowKey: `all-owner:${row.id}`,
+    projectId: row.projectId,
+    projectName: row.projectName ?? "",
+    reference: row.contractCode || "—",
+    contractName: row.contractName || "—",
+    partyA: row.ownerName || "—",
+    partyB: ownerContractorPartyName(row),
+    initiatorName: row.recordedByName || "",
+    createdAt: row.createdAt || "",
+    amountCents: row.effectiveAmountCents ?? row.amountCents ?? null,
+    amountText: formatOwnerAmount(row),
+    sourceKey: "post_sign_record" as const,
+    sourceLabel: "已签补录",
+    statusLabel: ownerStatusLabel(row.status),
+    statusTone: ownerStatusTheme(row.status),
+    isPending: row.status === "pending_confirm",
+    detailPath: "",
+    detailTo: ownerContractRouteLocation(row),
+    detailActionLabel: canAccessSignedContractRecord.value ? "查看 / 补充协议" : "查看详情",
+    canInitiatePayment: false,
+    paymentContractKey: "",
+    categoryKey: "owner" as const,
+    categoryLabel: "业主主合同",
+    categoryTone: "success" as const
+  }))
+]);
+
 const hubFilters = reactive({
   keyword: "",
+  categoryKey: "",
   projectName: "",
   statusLabel: "",
   sourceKey: ""
 });
 const showMoreHubFilters = ref(false);
 const showHubTable = computed(
-  () => props.selectedCategory === "outside" || props.selectedCategory === "upward" || props.selectedCategory === "owner"
+  () =>
+    props.selectedCategory === "all" ||
+    props.selectedCategory === "outside" ||
+    props.selectedCategory === "upward" ||
+    props.selectedCategory === "owner"
 );
 const categoryTabs = computed<JgLedgerCardTab[]>(() => {
   const tabs: JgLedgerCardTab[] = [
@@ -809,7 +1054,7 @@ const categoryTabs = computed<JgLedgerCardTab[]>(() => {
       { value: "upward", label: "对上合同", count: upwardRows.value.length }
     );
   }
-  tabs.push({ value: "owner", label: "业主主合同", count: ownerContracts.value.length });
+  tabs.push({ value: "owner", label: "业主主合同", count: scopedOwnerContracts.value.length });
   return tabs;
 });
 
@@ -877,6 +1122,20 @@ watch(
     }
   }
 );
+const hubCategoryOptions = computed(() => {
+  const options = [
+    { label: "全部分类", value: "" },
+    { label: "表内合同", value: "inside" }
+  ];
+  if (!props.isSelectedProjectSelfOperated) {
+    options.push(
+      { label: "表外合同", value: "outside" },
+      { label: "对上合同", value: "upward" }
+    );
+  }
+  options.push({ label: "业主主合同", value: "owner" });
+  return options;
+});
 const hubSourceOptions = [
   { label: "全部来源", value: "" },
   { label: "新签送审", value: "approved_new_contract" },
@@ -885,21 +1144,25 @@ const hubSourceOptions = [
 ];
 const hubProjectOptions = computed(() => {
   const names =
-    props.selectedCategory === "outside"
-      ? outsideRows.value.map((row) => row.projectName)
-      : props.selectedCategory === "upward"
-        ? upwardRows.value.map((row) => row.projectName)
-        : ownerContracts.value.map((row) => row.projectName ?? "");
+    props.selectedCategory === "all"
+      ? allCategoryRows.value.map((row) => row.projectName)
+      : props.selectedCategory === "outside"
+        ? outsideRows.value.map((row) => row.projectName)
+        : props.selectedCategory === "upward"
+          ? upwardRows.value.map((row) => row.projectName)
+          : scopedOwnerContracts.value.map((row) => row.projectName ?? "");
   const unique = [...new Set(names.filter(Boolean))].sort((a, b) => a.localeCompare(b, "zh-CN"));
   return [{ label: "全部项目", value: "" }, ...unique.map((name) => ({ label: name, value: name }))];
 });
 const hubStatusOptions = computed(() => {
   const labels =
-    props.selectedCategory === "outside"
-      ? outsideRows.value.map((row) => row.statusLabel)
-      : props.selectedCategory === "upward"
-        ? upwardRows.value.map((row) => row.statusLabel)
-        : ownerContracts.value.map((row) => ownerStatusLabel(row.status));
+    props.selectedCategory === "all"
+      ? allCategoryRows.value.map((row) => row.statusLabel)
+      : props.selectedCategory === "outside"
+        ? outsideRows.value.map((row) => row.statusLabel)
+        : props.selectedCategory === "upward"
+          ? upwardRows.value.map((row) => row.statusLabel)
+          : scopedOwnerContracts.value.map((row) => ownerStatusLabel(row.status));
   const unique = [...new Set(labels.filter(Boolean))].sort((a, b) => a.localeCompare(b, "zh-CN"));
   return [{ label: "全部状态", value: "" }, ...unique.map((label) => ({ label, value: label }))];
 });
@@ -908,26 +1171,38 @@ const activeHubAdvancedCount = computed(() =>
 );
 const mobileHubActiveFilterCount = computed(() =>
   [
-    hubFilters.projectName,
+    props.selectedCategory === "all" ? hubFilters.categoryKey : "",
+    !activeProjectId.value ? hubFilters.projectName : "",
     hubFilters.statusLabel,
     activeHubAdvancedCount.value > 0 ? hubFilters.sourceKey : ""
   ].filter(Boolean).length
 );
 const activeHubResultCount = computed(() => {
+  if (props.selectedCategory === "all") return sortedAllCategoryRows.value.length;
   if (props.selectedCategory === "outside") return sortedOutsideRows.value.length;
   if (props.selectedCategory === "upward") return sortedUpwardRows.value.length;
   if (props.selectedCategory === "owner") return sortedOwnerContracts.value.length;
   return null;
 });
 const hasActiveHubFilters = computed(() =>
-  Boolean(hubFilters.keyword.trim() || hubFilters.projectName || hubFilters.statusLabel || activeHubAdvancedCount.value > 0)
+  Boolean(
+    hubFilters.keyword.trim() ||
+      (props.selectedCategory === "all" && hubFilters.categoryKey) ||
+      (!activeProjectId.value && hubFilters.projectName) ||
+      hubFilters.statusLabel ||
+      activeHubAdvancedCount.value > 0
+  )
 );
 const activeHubChips = computed<JgFilterChip[]>(() => {
   const chips: JgFilterChip[] = [];
   if (hubFilters.keyword.trim()) {
     chips.push({ key: "keyword", label: "关键词", valueLabel: hubFilters.keyword.trim() });
   }
-  if (hubFilters.projectName) {
+  if (props.selectedCategory === "all" && hubFilters.categoryKey) {
+    const label = hubCategoryOptions.value.find((item) => item.value === hubFilters.categoryKey)?.label ?? "已选分类";
+    chips.push({ key: "categoryKey", label: "分类", valueLabel: label });
+  }
+  if (!activeProjectId.value && hubFilters.projectName) {
     chips.push({ key: "projectName", label: "项目", valueLabel: hubFilters.projectName });
   }
   if (hubFilters.statusLabel) {
@@ -942,6 +1217,7 @@ const activeHubChips = computed<JgFilterChip[]>(() => {
 
 function resetHubFilters() {
   hubFilters.keyword = "";
+  hubFilters.categoryKey = "";
   hubFilters.projectName = "";
   hubFilters.statusLabel = "";
   hubFilters.sourceKey = "";
@@ -949,6 +1225,7 @@ function resetHubFilters() {
 
 function removeHubChip(key: string) {
   if (key === "keyword") hubFilters.keyword = "";
+  else if (key === "categoryKey") hubFilters.categoryKey = "";
   else if (key === "projectName") hubFilters.projectName = "";
   else if (key === "statusLabel") hubFilters.statusLabel = "";
   else if (key === "sourceKey") hubFilters.sourceKey = "";
@@ -957,7 +1234,7 @@ function removeHubChip(key: string) {
 function filterClassifiedRows(rows: ClassifiedContractRow[]): ClassifiedContractRow[] {
   const keyword = hubFilters.keyword.trim().toLocaleLowerCase();
   return rows.filter((row) => {
-    if (hubFilters.projectName && row.projectName !== hubFilters.projectName) return false;
+    if (!activeProjectId.value && hubFilters.projectName && row.projectName !== hubFilters.projectName) return false;
     if (hubFilters.statusLabel && row.statusLabel !== hubFilters.statusLabel) return false;
     if (hubFilters.sourceKey && row.sourceKey !== hubFilters.sourceKey) return false;
     if (!keyword) return true;
@@ -989,7 +1266,7 @@ function compareNullableBigInt(left: bigint | null, right: bigint | null, dir: n
   return left < right ? -dir : dir;
 }
 
-function sortClassifiedRows(rows: ClassifiedContractRow[], sort: PersonalTableSort | null): ClassifiedContractRow[] {
+function sortClassifiedRows<TRow extends ClassifiedContractRow>(rows: TRow[], sort: PersonalTableSort | null): TRow[] {
   const activeSort = sort ?? HUB_DEFAULT_SORT;
   const dir = activeSort.direction === "asc" ? 1 : -1;
   return [...rows].sort((left, right) => {
@@ -1034,13 +1311,33 @@ function sortOwnerRows(
   });
 }
 
+const filteredAllCategoryRows = computed(() => {
+  const keyword = hubFilters.keyword.trim().toLocaleLowerCase();
+  return allCategoryRows.value.filter((row) => {
+    if (hubFilters.categoryKey && row.categoryKey !== hubFilters.categoryKey) return false;
+    if (!activeProjectId.value && hubFilters.projectName && row.projectName !== hubFilters.projectName) return false;
+    if (hubFilters.statusLabel && row.statusLabel !== hubFilters.statusLabel) return false;
+    if (!keyword) return true;
+    return [
+      row.categoryLabel,
+      row.reference,
+      row.contractName,
+      row.projectName,
+      row.partyA,
+      row.partyB,
+      row.initiatorName,
+      row.statusLabel,
+      row.sourceLabel
+    ].some((part) => part.toLocaleLowerCase().includes(keyword));
+  });
+});
 const filteredOutsideRows = computed(() => filterClassifiedRows(outsideRows.value));
 const filteredUpwardRows = computed(() => filterClassifiedRows(upwardRows.value));
 const filteredOwnerContracts = computed(() => {
   const keyword = hubFilters.keyword.trim().toLocaleLowerCase();
-  return ownerContracts.value.filter((row) => {
+  return scopedOwnerContracts.value.filter((row) => {
     const statusText = ownerStatusLabel(row.status);
-    if (hubFilters.projectName && (row.projectName ?? "") !== hubFilters.projectName) return false;
+    if (!activeProjectId.value && hubFilters.projectName && (row.projectName ?? "") !== hubFilters.projectName) return false;
     if (hubFilters.statusLabel && statusText !== hubFilters.statusLabel) return false;
     if (!keyword) return true;
     return [
@@ -1055,6 +1352,7 @@ const filteredOwnerContracts = computed(() => {
   });
 });
 
+const sortedAllCategoryRows = computed(() => sortClassifiedRows(filteredAllCategoryRows.value, allTablePrefs.sort.value));
 const sortedOutsideRows = computed(() => sortClassifiedRows(filteredOutsideRows.value, outsideTablePrefs.sort.value));
 const sortedUpwardRows = computed(() => sortClassifiedRows(filteredUpwardRows.value, upwardTablePrefs.sort.value));
 const sortedOwnerContracts = computed(() => sortOwnerRows(filteredOwnerContracts.value, ownerTablePrefs.sort.value));
@@ -1063,6 +1361,14 @@ watch(() => props.selectedCategory, () => {
   resetHubFilters();
   showMoreHubFilters.value = false;
 });
+
+watch(
+  () => props.selectedProjectId,
+  () => {
+    hubFilters.projectName = "";
+    void loadAll();
+  }
+);
 
 function sumKnownCents(rows: ClassifiedContractRow[]): string {
   const total = rows.reduce((sum, row) => {
@@ -1077,6 +1383,9 @@ function sumKnownCents(rows: ClassifiedContractRow[]): string {
 }
 
 const insideKnownAmountText = computed(() => {
+  if (!ledgerMatchesProjectScope.value) {
+    return insideLedgerRows.value.length ? sumKnownCents(insideLedgerRows.value) : "¥0.00";
+  }
   const insideTotal = relationshipLedger.value?.totals.find((item) => item.relationship === "inside");
   if (!insideTotal) return "";
   return insideTotal.knownAmountYuan
@@ -1084,26 +1393,48 @@ const insideKnownAmountText = computed(() => {
     : `¥${centsTextToYuanText(insideTotal.knownAmountCents)}`;
 });
 const outsideKnownAmountText = computed(() => {
-  const outsideTotal = relationshipLedger.value?.totals.find((item) => item.relationship === "outside");
-  if (outsideTotal) {
-    return `已生效 ${outsideTotal.knownAmountYuan ? `¥${outsideTotal.knownAmountYuan}` : `¥${centsTextToYuanText(outsideTotal.knownAmountCents)}`}`;
+  if (props.isSelectedProjectSelfOperated) return "已生效 ¥0.00";
+  if (ledgerMatchesProjectScope.value) {
+    const outsideTotal = relationshipLedger.value?.totals.find((item) => item.relationship === "outside");
+    if (outsideTotal) {
+      return `已生效 ${outsideTotal.knownAmountYuan ? `¥${outsideTotal.knownAmountYuan}` : `¥${centsTextToYuanText(outsideTotal.knownAmountCents)}`}`;
+    }
   }
   return `已生效 ${sumKnownCents(outsideRows.value)}`;
 });
 const upwardKnownAmountText = computed(() => {
-  const upwardTotal = relationshipLedger.value?.totals.find((item) => item.relationship === "upward");
-  if (upwardTotal) {
-    return upwardTotal.knownAmountYuan
-      ? `¥${upwardTotal.knownAmountYuan}`
-      : `¥${centsTextToYuanText(upwardTotal.knownAmountCents)}`;
+  if (props.isSelectedProjectSelfOperated) return "¥0.00";
+  if (ledgerMatchesProjectScope.value) {
+    const upwardTotal = relationshipLedger.value?.totals.find((item) => item.relationship === "upward");
+    if (upwardTotal) {
+      return upwardTotal.knownAmountYuan
+        ? `¥${upwardTotal.knownAmountYuan}`
+        : `¥${centsTextToYuanText(upwardTotal.knownAmountCents)}`;
+    }
   }
   return sumKnownCents(upwardRows.value);
 });
-const ownerEffectiveTotalText = computed(
-  () => `¥${centsTextToYuanText(ownerEffectiveTotalCents.value || "0")}`
-);
+const ownerEffectiveTotalText = computed(() => {
+  const ownersMatchScope =
+    !activeProjectId.value ||
+    ownerContracts.value.every((row) => row.projectId === activeProjectId.value);
+  if (ownersMatchScope) {
+    return `¥${centsTextToYuanText(ownerEffectiveTotalCents.value || "0")}`;
+  }
+  const scopedTotal = scopedOwnerContracts.value.reduce((sum, row) => {
+    if (row.status !== "effective" || row.amountNature === "uncapped") return sum;
+    const raw = row.effectiveAmountCents ?? row.amountCents;
+    if (!raw) return sum;
+    try {
+      return sum + BigInt(raw);
+    } catch {
+      return sum;
+    }
+  }, 0n);
+  return formatCentsDisplay(scopedTotal.toString());
+});
 const totalVisibleCount = computed(
-  () => props.insideCount + outsideRows.value.length + upwardRows.value.length + ownerContracts.value.length
+  () => props.insideCount + outsideRows.value.length + upwardRows.value.length + scopedOwnerContracts.value.length
 );
 
 function formatOwnerAmount(row: ProjectOwnerContractItemReadModel): string {
@@ -1138,14 +1469,20 @@ function onCategoryChange(value: string | number) {
 }
 
 async function loadAll() {
+  const seq = ++loadSeq;
+  const projectId = activeProjectId.value || undefined;
   loading.value = true;
   loadError.value = "";
   const errors: string[] = [];
   const [appsRes, ledgerRes, ownersRes] = await Promise.allSettled([
-    listExternalContractApplications(),
-    fetchContractRelationshipLedger({ section: "contracts" }),
-    fetchVisibleOwnerContractsLedger()
+    listExternalContractApplications(projectId ? { projectId } : undefined),
+    fetchContractRelationshipLedger({
+      section: "contracts",
+      ...(projectId ? { projectId } : {})
+    }),
+    fetchVisibleOwnerContractsLedger(projectId)
   ]);
+  if (seq !== loadSeq) return;
 
   if (appsRes.status === "fulfilled") {
     externalApps.value = appsRes.value;
@@ -1190,13 +1527,16 @@ async function loadAll() {
             nextMap[entry.value[0]] = entry.value[1];
           }
         }
-        projectContractorNameByProjectId.value = nextMap;
+        if (seq === loadSeq) {
+          projectContractorNameByProjectId.value = nextMap;
+        }
       }
     }
   } else {
     errors.push("业主主合同台账读取受限");
   }
 
+  if (seq !== loadSeq) return;
   if (errors.length === 3) {
     loadError.value = "当前账号暂无法读取跨分类合同汇总，请检查项目授权后重试。";
   }

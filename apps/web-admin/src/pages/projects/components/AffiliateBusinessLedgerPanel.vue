@@ -119,9 +119,23 @@ function onManualCounterpartyInput(val: unknown) {
 }
 const isContractSelfConfirm = computed(() => {
   const target = confirmTarget.value;
-  if (!target || target.businessType !== "contract") return false;
+  if (
+    !target ||
+    (target.businessType !== "contract" && target.businessType !== "settlement")
+  ) {
+    return false;
+  }
   const uid = getActiveStoreRegistry() ? useAuthStore().user?.id ?? null : null;
   return Boolean(uid && target.fact.recordedByUserId === uid);
+});
+const selfConfirmDialogDescription = computed(() => {
+  if (!isContractSelfConfirm.value) {
+    return "确认后业务字段不可覆盖；系统留存当前签名并写审计，但不会创建我方审批流程。";
+  }
+  if (confirmTarget.value?.businessType === "settlement") {
+    return "您正在对本人登记的外部结算进行「主管自录自认」，须输入登录密码并填写自确认说明，系统将记入审计日志。";
+  }
+  return "您正在对本人登记的表外合同进行「主管自录自认」，须输入登录密码并填写自确认说明，系统将记入审计日志。";
 });
 const voidDialogFacts = computed(() => {
   const target = voidTarget.value;
@@ -2061,9 +2075,7 @@ function errorMessage(error: unknown, fallback: string) {
     <SensitiveActionDialog
       v-model="confirmVisible"
       title="确认施工企业外部业务事实"
-      :description="isContractSelfConfirm
-        ? '您正在对本人登记的表外合同进行「主管自录自认」，须输入登录密码并填写自确认说明，系统将记入审计日志。'
-        : '确认后业务字段不可覆盖；系统留存当前签名并写审计，但不会创建我方审批流程。'"
+      :description="selfConfirmDialogDescription"
       confirm-text="确认并冻结"
       confirm-theme="primary"
       :require-password="true"

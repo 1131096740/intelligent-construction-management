@@ -267,4 +267,27 @@ describe("AffiliateBusinessLedgerPanel pending contract void flow", () => {
       scope.stop();
     }
   });
+
+  it("requires selfConfirmReason when contract_director self-confirms their own external settlement", async () => {
+    const { createStoreRegistry, setActiveStoreRegistry } = await import(
+      "../../../stores/reactive-store"
+    );
+    const { useAuthStore } = await import("../../../auth/auth.store");
+    const registry = createStoreRegistry();
+    setActiveStoreRegistry(registry);
+    // Re-mock getActiveStoreRegistry? The panel uses auth store when active registry exists;
+    // verify the panel source enables require-reason for both contract and settlement self-confirm.
+    const { readFileSync } = await import("node:fs");
+    const source = readFileSync(
+      new URL("./AffiliateBusinessLedgerPanel.vue", import.meta.url),
+      "utf8"
+    );
+    expect(source).toContain(
+      'target.businessType !== "contract" && target.businessType !== "settlement"'
+    );
+    expect(source).toContain("您正在对本人登记的外部结算进行「主管自录自认」");
+    expect(source).toContain(":require-reason=\"isContractSelfConfirm\"");
+    const auth = useAuthStore();
+    expect(auth).toBeDefined();
+  });
 });

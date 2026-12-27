@@ -1380,6 +1380,7 @@ export async function listConstructionEnterprisePaidFacts(
     projectId,
     items: page.items.map((item) => ({
       id: item.id,
+      entryKind: item.entryKind ?? "original",
       sourceType: item.sourceType,
       kind: item.kind,
       counterpartyName: item.counterpartyName,
@@ -1390,7 +1391,27 @@ export async function listConstructionEnterprisePaidFacts(
       direction: item.effectDirection,
       settlementLedgerId: item.settlementLedgerId,
       paymentKind: item.paymentKind ?? null,
-      overpaidCents: moneyCentsToApi(item.ledgerOverpaidCents)
+      companyEntityId: item.companyEntityId ?? null,
+      affiliateCompanyContractId: item.affiliateCompanyContractId ?? null,
+      evidenceReference: item.evidenceReference ?? null,
+      overpaidCents: moneyCentsToApi(item.ledgerOverpaidCents),
+      correctable: item.correctable ?? true,
+      hasConfirmedReversal: item.hasConfirmedReversal ?? false,
+      pendingCorrection: item.pendingCorrection
+        ? {
+            originalFactId: item.pendingCorrection.originalFactId,
+            reversalFactId: item.pendingCorrection.reversalFactId,
+            replacementFactId: item.pendingCorrection.replacementFactId,
+            amountCents: moneyCentsToApi(item.pendingCorrection.amountCents),
+            occurredAt: item.pendingCorrection.occurredAt.toISOString(),
+            counterpartyName: item.pendingCorrection.counterpartyName,
+            companyEntityId: item.pendingCorrection.companyEntityId ?? null,
+            affiliateCompanyContractId:
+              item.pendingCorrection.affiliateCompanyContractId ?? null,
+            evidenceReference: item.pendingCorrection.evidenceReference ?? null,
+            recordedByUserId: item.pendingCorrection.recordedByUserId
+          }
+        : null
     })),
     summary: {
       paidCents: moneyCentsToApi(page.summary.paidCents),

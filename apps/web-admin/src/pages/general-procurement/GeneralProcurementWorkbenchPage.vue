@@ -358,6 +358,12 @@ const exportVisibleColumnKeys = computed(() =>
 
 const exportFilters = computed(() => {
   const filters: Array<{ label: string; value: string }> = [];
+  if (scopeFilter.value !== "all") {
+    filters.push({
+      label: "采购范围",
+      value: scopeFilter.value === "company_daily" ? "公司日常采购" : "项目采购"
+    });
+  }
   const project = filterProjects.value.find((item) => item.id === projectFilter.value);
   if (project) filters.push({ label: "项目", value: project.name });
   if (dateFrom.value) filters.push({ label: "开始日期", value: dateFrom.value });

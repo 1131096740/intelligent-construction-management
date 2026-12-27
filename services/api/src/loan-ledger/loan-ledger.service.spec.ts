@@ -1589,5 +1589,131 @@ describe("LoanLedgerService", () => {
       expect(internal.internalCompanyAdvances[0]!.origins).toHaveLength(1);
       expect(internal.internalCompanyAdvances[0]!.origins[0]!.sourceId).toBe("exec-adv-1");
     });
+
+    it("filters out other users' drafts in outbound by_loan view and excludes draft/voided/rejected statuses from totalLoanAmountYuan", async () => {
+      const { prisma } = buildMockPrisma({
+        outboundLoans: [
+          {
+            id: "loan-active-1",
+            code: "OL-2026-1001",
+            entryMode: "approval",
+            status: "disbursed",
+            counterpartyKey: "person:张三",
+            borrowerKind: "person",
+            borrowerNameSnapshot: "张三",
+            borrowerBusinessPartyId: null,
+            borrowerUserId: null,
+            projectId: "proj-1",
+            projectNameSnapshot: "一号楼工程",
+            amountYuan: D("10000.0000"),
+            disbursedYuan: D("10000.0000"),
+            disbursedOn: "2026-11-01",
+            expectedRepayOn: "2026-12-31",
+            fundingChannel: "company",
+            companyEntityId: "co-a",
+            companyEntity: { id: "co-a", name: "甲建工公司" },
+            accountId: "acc-a",
+            accountNameSnapshot: "甲建工公司",
+            reason: "正常出借",
+            createdByUserId: "u-other",
+            reversedAt: null,
+            createdAt: new Date("2026-11-01T02:00:00Z")
+          },
+          {
+            id: "loan-own-draft",
+            code: "OL-2026-1002",
+            entryMode: "approval",
+            status: "draft",
+            counterpartyKey: "person:王五",
+            borrowerKind: "person",
+            borrowerNameSnapshot: "王五",
+            borrowerBusinessPartyId: null,
+            borrowerUserId: null,
+            projectId: "proj-1",
+            projectNameSnapshot: "一号楼工程",
+            amountYuan: D("5000.0000"),
+            disbursedYuan: D("0.0000"),
+            disbursedOn: null,
+            expectedRepayOn: "2026-12-31",
+            fundingChannel: null,
+            companyEntityId: null,
+            companyEntity: null,
+            accountId: null,
+            accountNameSnapshot: null,
+            reason: "本人草稿",
+            createdByUserId: "u-finance",
+            reversedAt: null,
+            createdAt: new Date("2026-11-02T02:00:00Z")
+          },
+          {
+            id: "loan-other-draft",
+            code: "OL-2026-1003",
+            entryMode: "approval",
+            status: "draft",
+            counterpartyKey: "person:赵六",
+            borrowerKind: "person",
+            borrowerNameSnapshot: "赵六",
+            borrowerBusinessPartyId: null,
+            borrowerUserId: null,
+            projectId: "proj-1",
+            projectNameSnapshot: "一号楼工程",
+            amountYuan: D("8000.0000"),
+            disbursedYuan: D("0.0000"),
+            disbursedOn: null,
+            expectedRepayOn: "2026-12-31",
+            fundingChannel: null,
+            companyEntityId: null,
+            companyEntity: null,
+            accountId: null,
+            accountNameSnapshot: null,
+            reason: "他人未提交草稿",
+            createdByUserId: "u-other",
+            reversedAt: null,
+            createdAt: new Date("2026-11-03T02:00:00Z")
+          },
+          {
+            id: "loan-rejected-1",
+            code: "OL-2026-1004",
+            entryMode: "approval",
+            status: "rejected",
+            counterpartyKey: "person:钱七",
+            borrowerKind: "person",
+            borrowerNameSnapshot: "钱七",
+            borrowerBusinessPartyId: null,
+            borrowerUserId: null,
+            projectId: "proj-1",
+            projectNameSnapshot: "一号楼工程",
+            amountYuan: D("3000.0000"),
+            disbursedYuan: D("0.0000"),
+            disbursedOn: null,
+            expectedRepayOn: "2026-12-31",
+            fundingChannel: null,
+            companyEntityId: null,
+            companyEntity: null,
+            accountId: null,
+            accountNameSnapshot: null,
+            reason: "已驳回申请",
+            createdByUserId: "u-other",
+            reversedAt: null,
+            createdAt: new Date("2026-11-04T02:00:00Z")
+          }
+        ],
+        outboundLoanDisbursements: [],
+        outboundLoanRepayments: [],
+        paymentExecutionOutboundLoanOffsets: [],
+        loanBilateralOffsetRecords: [],
+        outboundLoanWriteOffs: []
+      });
+
+      const service = new LoanLedgerService(prisma as never);
+      const result = await service.outbound("u-finance", { view: "by_loan" });
+      if (result.view !== "by_loan") throw new Error("expected by_loan view");
+      const ids = result.items.map((item) => item.id);
+      expect(ids).toContain("loan-active-1");
+      expect(ids).toContain("loan-own-draft");
+      expect(ids).not.toContain("loan-other-draft");
+      // Summary total strictly excludes draft (5000) and rejected (3000), counting only 10000
+      expect(result.totals.totalLoanAmountYuan).toBe("10000.0000");
+    });
   });
 });

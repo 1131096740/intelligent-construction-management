@@ -410,4 +410,252 @@ describe("Batch 2 outbound rolling projection, inbound bilateral linkage, revers
       targetPath: "/借款总台账/双向互抵/bo-returned"
     });
   });
+
+  it("reports inboundFormalOccupiedYuan as totalFormalReservedYuan in options() and preserves inboundBilateralSummary in confirm() and reverse()", async () => {
+    const auth = { confirmPassword: jest.fn().mockResolvedValue(undefined) } as unknown as AuthService;
+    const audit = { record: jest.fn().mockResolvedValue(undefined) } as unknown as AuditService;
+
+    // 1) options(): paid 3000 + pending reserved 1000 out of 10000 principal => inboundFormalOccupiedYuan must be 1000.0000 (NOT 4000.0000)
+    const optionsTx = {
+      $executeRaw: jest.fn().mockResolvedValue(undefined),
+      ...roleMocks("fd-1", ["finance_director"]),
+      outboundLoanDisbursement: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "disb-1",
+            code: "DWJFK-001",
+            outboundLoanId: "loan-1",
+            paidOn: "2026-12-01",
+            createdAt: new Date("2026-12-01T00:00:00Z"),
+            amountYuan: new Prisma.Decimal("8000.0000"),
+            fundingChannel: "company",
+            companyEntityId: "co-a",
+            accountId: "acc-a",
+            accountNameSnapshot: "甲公司",
+            companyEntity: { id: "co-a", name: "甲公司" },
+            outboundLoan: {
+              id: "loan-1",
+              code: "DWJ-001",
+              counterpartyKey: "person:老王",
+              borrowerKind: "person",
+              borrowerNameSnapshot: "老王",
+              borrowerBusinessPartyId: null,
+              borrowerUserId: null,
+              projectId: "proj-1",
+              projectNameSnapshot: "项目一",
+              expectedRepayOn: "2026-12-31"
+            }
+          }
+        ])
+      },
+      outboundLoan: { findMany: jest.fn().mockResolvedValue([]) },
+      outboundLoanRepayment: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentExecutionOutboundLoanOffset: { findMany: jest.fn().mockResolvedValue([]) },
+      outboundLoanWriteOff: { findMany: jest.fn().mockResolvedValue([]) },
+      registeredFundAdvanceReceipt: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "adv-1",
+            code: "DZ-001",
+            projectId: "proj-1",
+            receivedOn: "2026-11-01",
+            createdAt: new Date("2026-11-01T00:00:00Z"),
+            amountYuan: new Prisma.Decimal("10000.0000"),
+            historicalRepaidYuan: new Prisma.Decimal("0.0000"),
+            openingTreatment: "included_in_opening",
+            contributorKind: "person",
+            contributorKey: "person:老王",
+            contributorId: null,
+            contributorNameSnapshot: "老王",
+            project: { id: "proj-1", name: "项目一" },
+            account: { kind: "company", scopeKey: "company:co-a", company: { name: "甲公司" } }
+          }
+        ])
+      },
+      registeredPaymentProjectAdvance: { findMany: jest.fn().mockResolvedValue([]) },
+      principalRepaymentBackfillRecord: { findMany: jest.fn().mockResolvedValue([]) },
+      registeredPrincipalReturnApplication: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "formal-paid-1",
+            sourceKind: "advance_receipt",
+            sourceId: "adv-1",
+            status: "paid",
+            requestedYuan: new Prisma.Decimal("3000.0000"),
+            approvedYuan: new Prisma.Decimal("3000.0000"),
+            paidYuan: new Prisma.Decimal("3000.0000")
+          },
+          {
+            id: "formal-pending-1",
+            sourceKind: "advance_receipt",
+            sourceId: "adv-1",
+            status: "pending",
+            requestedYuan: new Prisma.Decimal("1000.0000"),
+            approvedYuan: null,
+            paidYuan: new Prisma.Decimal("0.0000")
+          }
+        ])
+      },
+      loanBilateralOffsetRecord: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "bo-hist-1",
+            code: "JKHD-20261201-001",
+            status: "confirmed",
+            revision: 1,
+            counterpartyKey: "person:老王",
+            counterpartyKind: "person",
+            counterpartyId: null,
+            counterpartyNameSnapshot: "老王",
+            amountYuan: new Prisma.Decimal("500.0000"),
+            offsetOn: "2026-12-01",
+            reversedAt: null,
+            createdAt: new Date("2026-12-01T00:00:00Z"),
+            confirmedAt: new Date("2026-12-01T00:00:00Z")
+          }
+        ])
+      }
+    };
+    const svcOptions = new LoanBilateralOffsetService(createTxPrisma(optionsTx), auth, audit);
+    const opts = await svcOptions.options("fd-1");
+    expect(opts.candidates).toHaveLength(1);
+    expect(opts.candidates[0]).toMatchObject({
+      counterpartyKey: "person:老王",
+      inboundFormalOccupiedYuan: "1000.0000",
+      inboundNetRemainingYuan: "6500.0000",
+      inboundAvailableForOffsetYuan: "5500.0000",
+      inboundConfirmedBilateralOffsetYuan: "500.0000"
+    });
+
+    // 2) confirm() and reverse() both return inboundBilateralSummary so UI never resets history to 0
+    const pendingOffset = {
+      id: "bo-2",
+      code: "JKHD-20261215-002",
+      status: "pending_review",
+      revision: 1,
+      counterpartyKey: "person:老王",
+      counterpartyKind: "person",
+      counterpartyId: null,
+      counterpartyNameSnapshot: "老王",
+      amountYuan: new Prisma.Decimal("1500.0000"),
+      offsetOn: "2026-12-15",
+      basisText: "对账单确认",
+      note: null,
+      evidenceFileId: null,
+      evidenceFile: null,
+      createdByUserId: "cashier-1",
+      createdBy: { id: "cashier-1", name: "出纳甲" },
+      confirmedAt: null,
+      confirmedBy: null,
+      reviewNote: null,
+      returnedAt: null,
+      returnedBy: null,
+      returnReason: null,
+      cancelledAt: null,
+      cancelledBy: null,
+      cancelReason: null,
+      reversedAt: null,
+      reversedBy: null,
+      reversalReason: null,
+      createdAt: new Date("2026-12-15T00:00:00Z"),
+      updatedAt: new Date("2026-12-15T00:00:00Z")
+    };
+    const confirmTx = {
+      ...optionsTx,
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      loanBilateralOffsetRecord: {
+        findUnique: jest.fn().mockResolvedValue({ id: "bo-2", counterpartyKey: "person:老王" }),
+        findUniqueOrThrow: jest.fn().mockResolvedValue(pendingOffset),
+        update: jest.fn().mockResolvedValue({
+          ...pendingOffset,
+          status: "confirmed",
+          confirmedAt: new Date("2026-12-15T01:00:00Z")
+        }),
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "bo-hist-1",
+            code: "JKHD-20261201-001",
+            status: "confirmed",
+            revision: 1,
+            counterpartyKey: "person:老王",
+            counterpartyKind: "person",
+            counterpartyId: null,
+            counterpartyNameSnapshot: "老王",
+            amountYuan: new Prisma.Decimal("500.0000"),
+            offsetOn: "2026-12-01",
+            reversedAt: null,
+            createdAt: new Date("2026-12-01T00:00:00Z"),
+            confirmedAt: new Date("2026-12-01T00:00:00Z")
+          },
+          {
+            id: "bo-2",
+            code: "JKHD-20261215-002",
+            status: "confirmed",
+            revision: 1,
+            counterpartyKey: "person:老王",
+            counterpartyKind: "person",
+            counterpartyId: null,
+            counterpartyNameSnapshot: "老王",
+            amountYuan: new Prisma.Decimal("1500.0000"),
+            offsetOn: "2026-12-15",
+            reversedAt: null,
+            createdAt: new Date("2026-12-15T00:00:00Z"),
+            confirmedAt: new Date("2026-12-15T01:00:00Z")
+          }
+        ])
+      }
+    };
+    const svcConfirm = new LoanBilateralOffsetService(createTxPrisma(confirmTx), auth, audit);
+    const confirmed = await svcConfirm.confirm("fd-1", "bo-2", {
+      expectedRevision: 1,
+      confirmationPassword: "pwd"
+    });
+    expect(confirmed.inboundBilateralSummary?.totalConfirmedYuan).toBe("2000.0000");
+
+    const reverseTx = {
+      ...confirmTx,
+      loanBilateralOffsetRecord: {
+        findUnique: jest.fn(async (args: { where?: { reversalIdempotencyKey?: string; id?: string } }) => {
+          if (args.where?.reversalIdempotencyKey) return null;
+          return { id: "bo-2", counterpartyKey: "person:老王" };
+        }),
+        findUniqueOrThrow: jest.fn().mockResolvedValue({
+          ...pendingOffset,
+          status: "confirmed",
+          confirmedAt: new Date("2026-12-15T01:00:00Z")
+        }),
+        update: jest.fn().mockResolvedValue({
+          ...pendingOffset,
+          status: "reversed",
+          reversedAt: new Date("2026-12-16T01:00:00Z"),
+          reversalReason: "录入错误"
+        }),
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "bo-hist-1",
+            code: "JKHD-20261201-001",
+            status: "confirmed",
+            revision: 1,
+            counterpartyKey: "person:老王",
+            counterpartyKind: "person",
+            counterpartyId: null,
+            counterpartyNameSnapshot: "老王",
+            amountYuan: new Prisma.Decimal("500.0000"),
+            offsetOn: "2026-12-01",
+            reversedAt: null,
+            createdAt: new Date("2026-12-01T00:00:00Z"),
+            confirmedAt: new Date("2026-12-01T00:00:00Z")
+          }
+        ])
+      }
+    };
+    const svcReverse = new LoanBilateralOffsetService(createTxPrisma(reverseTx), auth, audit);
+    const reversed = await svcReverse.reverse("fd-1", "bo-2", {
+      expectedRevision: 1,
+      confirmationPassword: "pwd",
+      reason: "录入错误",
+      idempotencyKey: "rev-bo-2"
+    });
+    expect(reversed.inboundBilateralSummary?.totalConfirmedYuan).toBe("500.0000");
+  });
 });

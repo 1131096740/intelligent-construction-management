@@ -570,6 +570,9 @@ async function loadProject() {
     batches.value = list;
     companyLedger.value = ledger;
     detail.value = null;
+    if (historyTab.value === "detail") {
+      historyTab.value = "batches";
+    }
     precheck.value = null;
     excelPreview.value = null;
   } catch (error) {
@@ -962,18 +965,29 @@ async function abandonHistoryExpenseBatchWithCapability(
   return abandonHistoryExpenseBatch(scope, batchId, payload);
 }
 
+async function refreshHistoryBatchDetail(updated: HistoryExpenseBatchReadModel) {
+  await loadProject();
+  try {
+    await openBatch(updated.id);
+  } catch {
+    detail.value = updated;
+    historyTab.value = "detail";
+  }
+}
+
 async function submitWithdraw(reason: string) {
   if (!detail.value?.canWithdraw || actionLoading.value) return;
   actionLoading.value = true;
   withdrawDialogError.value = "";
   try {
-    detail.value = await withdrawHistoryExpenseBatchWithCapability(selectedScope.value, detail.value.id, {
+    const updated = await withdrawHistoryExpenseBatchWithCapability(selectedScope.value, detail.value.id, {
       expectedRevision: detail.value.revision,
       reason
     });
+    detail.value = updated;
     withdrawDialogVisible.value = false;
     toastSuccess("公司历史费用批次已撤回至草稿，可修改明细后重新提交或放弃");
-    await loadProject();
+    await refreshHistoryBatchDetail(updated);
   } catch (error) {
     withdrawDialogError.value = formatUnknownApiError(error, "撤回历史费用批次失败");
   } finally {
@@ -998,7 +1012,7 @@ async function submitDraftRowEdit() {
   actionLoading.value = true;
   draftEditError.value = "";
   try {
-    detail.value = await updateHistoryExpenseDraftRowWithCapability(
+    const updated = await updateHistoryExpenseDraftRowWithCapability(
       selectedScope.value,
       detail.value.id,
       draftEditTarget.value.id,
@@ -1013,9 +1027,10 @@ async function submitDraftRowEdit() {
         }
       }
     );
+    detail.value = updated;
     draftEditDialogVisible.value = false;
     toastSuccess("草稿行已更新");
-    await loadProject();
+    await refreshHistoryBatchDetail(updated);
   } catch (error) {
     draftEditError.value = formatUnknownApiError(error, "保存历史费用草稿行失败");
   } finally {
@@ -1028,11 +1043,12 @@ async function submitResubmit() {
   actionLoading.value = true;
   message.value = "";
   try {
-    detail.value = await resubmitHistoryExpenseBatchWithCapability(selectedScope.value, detail.value.id, {
+    const updated = await resubmitHistoryExpenseBatchWithCapability(selectedScope.value, detail.value.id, {
       expectedRevision: detail.value.revision
     });
+    detail.value = updated;
     toastSuccess("公司历史费用批次已重新提交复核");
-    await loadProject();
+    await refreshHistoryBatchDetail(updated);
   } catch (error) {
     message.value = formatUnknownApiError(error, "重新提交历史费用批次失败");
   } finally {
@@ -1045,11 +1061,14 @@ async function submitAbandon() {
   actionLoading.value = true;
   message.value = "";
   try {
-    detail.value = await abandonHistoryExpenseBatchWithCapability(selectedScope.value, detail.value.id, {
+    const updated = await abandonHistoryExpenseBatchWithCapability(selectedScope.value, detail.value.id, {
       expectedRevision: detail.value.revision
     });
+    detail.value = updated;
     toastSuccess("公司历史费用草稿批次已放弃");
     await loadProject();
+    historyTab.value = "batches";
+    clearRouteQueryKeys(router, route, ["recordId"]);
   } catch (error) {
     message.value = formatUnknownApiError(error, "放弃历史费用草稿批次失败");
   } finally {
