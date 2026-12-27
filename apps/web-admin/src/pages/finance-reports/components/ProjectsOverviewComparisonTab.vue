@@ -17,8 +17,12 @@ import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
 import JgFilterBar from "../../../components/JgFilterBar.vue";
 import JgLedgerCard from "../../../components/JgLedgerCard.vue";
 import JgLedgerTable from "../../../components/JgLedgerTable.vue";
-import JgMobileRecordCard, { type JgMobileRecordFact } from "../../../components/JgMobileRecordCard.vue";
+import JgMobileRecordCard, {
+  type JgMobileRecordFact,
+  type JgMobileRecordSecondaryAmount
+} from "../../../components/JgMobileRecordCard.vue";
 import JgResultState from "../../../components/JgResultState.vue";
+import JgStatusTag from "../../../components/JgStatusTag.vue";
 import { useCompactViewport } from "../../../composables/useCompactViewport";
 import { useUrlTableQuery } from "../../../lib/use-url-table-query";
 import {
@@ -41,6 +45,25 @@ const emit = defineEmits<{
 
 const compactRecords = useCompactViewport();
 const auth = getActiveStoreRegistry() ? useAuthStore() : null;
+
+function mobileProjectSecondaryAmounts(row: ProjectsOverviewComparisonRow): JgMobileRecordSecondaryAmount[] {
+  const items: JgMobileRecordSecondaryAmount[] = [];
+  if (row.operatingProfitYuan !== null) {
+    items.push({
+      label: "经营毛利",
+      value: formatReportYuan(row.operatingProfitYuan, { signed: true }),
+      tone: "auto"
+    });
+  }
+  if (row.unpaidPayableYuan !== null) {
+    items.push({
+      label: "应付未付",
+      value: formatReportYuan(row.unpaidPayableYuan),
+      tone: isNonZeroYuan(row.unpaidPayableYuan) ? "risk" : "neutral"
+    });
+  }
+  return items;
+}
 
 function mobileProjectFacts(row: ProjectsOverviewComparisonRow): JgMobileRecordFact[] {
   return [
@@ -573,26 +596,29 @@ onMounted(() => {
             :amount="row.internalBankNetPositionYuan"
             amount-label="内部银行净头寸"
             amount-tone="auto"
+            :secondary-amounts="mobileProjectSecondaryAmounts(row)"
             :facts="mobileProjectFacts(row)"
             primary-action-label="查看项目经营"
             :primary-action-to="{ path: '/项目经营', query: { projectId: row.projectId } }"
           >
             <template #tags>
-              <t-tag
-                size="small"
-                variant="light"
-                :theme="row.executionMode === 'self_operated_general_contractor' ? 'primary' : 'default'"
-              >
-                {{ row.executionModeLabel }}
-              </t-tag>
-              <t-tag
+              <JgStatusTag
+                :label="row.executionModeLabel"
+                :tone="row.executionMode === 'self_operated_general_contractor' ? 'primary' : 'default'"
+                :dot="false"
+              />
+              <JgStatusTag
+                v-if="row.isActive === false"
+                label="已停用"
+                tone="default"
+                :dot="false"
+              />
+              <JgStatusTag
                 v-if="row.dataIncomplete"
-                size="small"
-                variant="light"
-                theme="warning"
-              >
-                数据待补充
-              </t-tag>
+                label="数据待补充"
+                tone="warning"
+                :dot="false"
+              />
             </template>
           </JgMobileRecordCard>
         </template>
@@ -621,33 +647,27 @@ onMounted(() => {
             />
             <div class="fr-project-cell__meta">
               <span class="fr-mono">{{ row.projectCode || "—" }}</span>
-              <t-tag
+              <JgStatusTag
                 v-if="row.isActive === false"
-                size="small"
-                variant="light"
-                theme="default"
-              >
-                已停用
-              </t-tag>
-              <t-tag
+                label="已停用"
+                tone="default"
+                :dot="false"
+              />
+              <JgStatusTag
                 v-if="row.dataIncomplete"
-                size="small"
-                variant="light"
-                theme="warning"
-              >
-                数据待补充
-              </t-tag>
+                label="数据待补充"
+                tone="warning"
+                :dot="false"
+              />
             </div>
           </div>
         </template>
         <template #executionModeLabel="{ row }">
-          <t-tag
-            size="small"
-            variant="light"
-            :theme="row.executionMode === 'self_operated_general_contractor' ? 'primary' : 'default'"
-          >
-            {{ row.executionModeLabel }}
-          </t-tag>
+          <JgStatusTag
+            :label="row.executionModeLabel"
+            :tone="row.executionMode === 'self_operated_general_contractor' ? 'primary' : 'default'"
+            :dot="false"
+          />
         </template>
         <template #ownerContractAmountYuan="{ row }">
           <span class="fr-mono">{{ formatReportYuan(row.ownerContractAmountYuan) }}</span>
@@ -753,13 +773,11 @@ onMounted(() => {
             >
               {{ formatReportYuan(row.internalBankNetPositionYuan, { signed: true }) }}
             </span>
-            <t-tag
-              size="small"
-              variant="light"
-              :theme="internalBankPositionTag(row.internalBankNetPositionYuan).theme"
-            >
-              {{ internalBankPositionTag(row.internalBankNetPositionYuan).label }}
-            </t-tag>
+            <JgStatusTag
+              :label="internalBankPositionTag(row.internalBankNetPositionYuan).label"
+              :tone="internalBankPositionTag(row.internalBankNetPositionYuan).theme"
+              :dot="false"
+            />
           </div>
         </template>
         </JgLedgerTable>

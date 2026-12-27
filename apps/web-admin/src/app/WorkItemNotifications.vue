@@ -1,8 +1,13 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import type { WorkItemReadModel } from "../api/core-flow-read.api";
+import type { BusinessSummaryTone } from "../components/business-status-summary.config";
+import JgAmount from "../components/JgAmount.vue";
 import JgBusinessRecordLink from "../components/JgBusinessRecordLink.vue";
+import { normalizeMobileCardAmount } from "../components/JgMobileRecordCard.vue";
 import JgNavIcon from "../components/JgNavIcon.vue";
+import JgPartyPair from "../components/JgPartyPair.vue";
+import JgStatusTag from "../components/JgStatusTag.vue";
 import { useFocusTrap } from "../lib/use-focus-trap";
 
 const props = defineProps<{
@@ -48,6 +53,35 @@ useFocusTrap({
 function handleNoticeLinkClick() {
   open.value = false;
   emit("dismiss");
+}
+
+function resolveNoticeParties(item: WorkItemReadModel) {
+  const payerName = item.payerName?.trim() || item.signingParty?.trim() || "";
+  const payeeName = item.payeeName?.trim() || "";
+  if (!payerName && !payeeName) return null;
+  return { payerName: payerName || null, payeeName: payeeName || null };
+}
+
+function resolveNoticeSummary(item: WorkItemReadModel): string {
+  const summary = item.summary?.trim() || "";
+  const title = item.title?.trim() || "";
+  if (!summary || summary === title) return "";
+  return summary;
+}
+
+function resolveNoticeAmount(item: WorkItemReadModel): string | null {
+  const text = item.amountText?.trim() || "";
+  if (!text || text === "-" || text === "—") return null;
+  const normalized = normalizeMobileCardAmount(text);
+  return typeof normalized === "string" && normalized.trim() ? normalized.trim() : null;
+}
+
+function resolveNoticeTone(item: WorkItemReadModel): BusinessSummaryTone {
+  if (item.overdue || item.tone === "danger") return "danger";
+  if (item.tone === "warning") return "warning";
+  if (item.tone === "success") return "success";
+  if (item.tone === "primary") return "primary";
+  return "default";
 }
 </script>
 
@@ -145,14 +179,31 @@ function handleNoticeLinkClick() {
           >
             <div>
               <strong>有 {{ newestCount }} 项新待办</strong>
-              <JgBusinessRecordLink
-                v-if="latestOutsidePage"
-                :to="latestOutsidePage.targetPath"
-                :new-tab="true"
-                @click="handleNoticeLinkClick"
-              >
-                {{ latestOutsidePage.title }} · {{ latestOutsidePage.businessCode }}
-              </JgBusinessRecordLink>
+              <template v-if="latestOutsidePage">
+                <JgBusinessRecordLink
+                  :to="latestOutsidePage.targetPath"
+                  :new-tab="true"
+                  @click="handleNoticeLinkClick"
+                >
+                  {{ latestOutsidePage.title }} · {{ latestOutsidePage.businessCode }}
+                </JgBusinessRecordLink>
+                <div class="work-notices__item-facts">
+                  <span v-if="latestOutsidePage.projectName" class="work-notices__item-project">
+                    {{ latestOutsidePage.projectName }}
+                  </span>
+                  <JgAmount
+                    v-if="resolveNoticeAmount(latestOutsidePage)"
+                    :value="resolveNoticeAmount(latestOutsidePage)"
+                    align="left"
+                  />
+                  <JgStatusTag
+                    v-if="latestOutsidePage.currentNode"
+                    :label="latestOutsidePage.currentNode"
+                    :tone="resolveNoticeTone(latestOutsidePage)"
+                    variant="dot"
+                  />
+                </div>
+              </template>
             </div>
             <t-button
               size="small"
@@ -165,19 +216,51 @@ function handleNoticeLinkClick() {
           <p v-if="!count">
             当前没有待办。
           </p>
-          <ol v-else>
+          <ol v-else class="work-notices__items">
             <li
               v-for="item in pending"
               :key="item.id"
+              class="work-notices__item"
             >
-              <JgBusinessRecordLink
-                :new-tab="true"
-                :to="item.targetPath"
-                @click="handleNoticeLinkClick"
+              <div class="work-notices__item-head">
+                <JgBusinessRecordLink
+                  :new-tab="true"
+                  :to="item.targetPath"
+                  @click="handleNoticeLinkClick"
+                >
+                  {{ item.title }} · {{ item.businessCode }}
+                </JgBusinessRecordLink>
+                <JgStatusTag
+                  v-if="item.currentNode"
+                  :label="item.currentNode"
+                  :tone="resolveNoticeTone(item)"
+                  variant="dot"
+                />
+              </div>
+              <div class="work-notices__item-facts">
+                <span
+                  v-if="item.projectName"
+                  class="work-notices__item-project"
+                >{{ item.projectName }}</span>
+                <JgAmount
+                  v-if="resolveNoticeAmount(item)"
+                  :value="resolveNoticeAmount(item)"
+                  align="left"
+                />
+              </div>
+              <JgPartyPair
+                v-if="resolveNoticeParties(item)"
+                :payer-name="resolveNoticeParties(item)?.payerName"
+                :payee-name="resolveNoticeParties(item)?.payeeName"
+                layout="inline"
+                class="work-notices__item-parties"
+              />
+              <p
+                v-if="resolveNoticeSummary(item)"
+                class="work-notices__item-summary"
               >
-                {{ item.title }} · {{ item.businessCode }}
-              </JgBusinessRecordLink>
-              <span>{{ item.projectName }} · {{ item.currentNode }}</span>
+                {{ resolveNoticeSummary(item) }}
+              </p>
             </li>
           </ol>
           <div
@@ -240,7 +323,7 @@ function handleNoticeLinkClick() {
   display: block;
 }
 .work-notices__list {
-  width: min(22rem, calc(100vw - 2rem));
+  width: min(24rem, calc(100vw - 2rem));
   max-height: 55dvh;
   overflow-y: auto;
 }
@@ -249,10 +332,41 @@ function handleNoticeLinkClick() {
   font-size: var(--jg-font-size-section-title);
 }
 .work-notices__list ol {
+  margin: var(--jg-space-xs) 0;
   padding-inline-start: var(--jg-space-lg);
 }
 .work-notices__list li {
   margin-block: var(--jg-space-sm);
+}
+.work-notices__item {
+  display: grid;
+  gap: var(--jg-space-xs);
+  padding-bottom: var(--jg-space-sm);
+  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
+}
+.work-notices__item:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+.work-notices__item-head,
+.work-notices__item-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--jg-space-xs) var(--jg-space-sm);
+  min-width: 0;
+}
+.work-notices__item-project {
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+}
+.work-notices__item-summary {
+  margin: 0;
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+  line-height: var(--jg-line-height-compact);
+  overflow-wrap: anywhere;
 }
 .work-notices__pages {
   display: flex;

@@ -259,14 +259,12 @@
                 <div v-for="field in row.summary.details" :key="field.label">
                   <dt>{{ field.label }}</dt>
                   <dd>
-                    <t-tag
+                    <JgStatusTag
                       v-if="field.label === '预付预警'"
-                      size="small"
-                      theme="danger"
-                      variant="light"
-                    >
-                      {{ field.value }}
-                    </t-tag>
+                      :label="field.value"
+                      tone="danger"
+                      :dot="false"
+                    />
                     <template v-else>{{ field.value }}</template>
                   </dd>
                 </div>
@@ -281,13 +279,11 @@
                   class="document-meta"
                   :datetime="row.submittedAt"
                 >提交 {{ displayDate(row.submittedAt) }}</time>
-                <t-tag
-                  size="small"
-                  theme="success"
-                  variant="light"
-                >
-                  审批完成
-                </t-tag>
+                <JgStatusTag
+                  label="审批完成"
+                  tone="success"
+                  variant="dot"
+                />
               </div>
             </template>
             <template #operation="{ row }">
@@ -324,100 +320,79 @@
           <li
             v-for="item in visibleItems"
             :key="item.id"
-            class="document-card"
           >
-            <div class="card-heading">
-              <div class="card-heading__lead">
+            <JgMobileRecordCard
+              :title="item.summary?.subject || item.title"
+              :code="item.code"
+              :subtitle="item.summary?.subject ? item.title : undefined"
+              status-label="审批完成"
+              status-tone="success"
+              :amount="item.summary?.amount ? normalizeMobileCardAmount(item.summary.amount.value) : undefined"
+              :amount-label="item.summary?.amount?.label || ''"
+              :facts="approvalDocumentMobileFacts(item)"
+              :footer-meta="approvalDocumentFooterMeta(item)"
+            >
+              <template
+                v-if="item.available"
+                #selection
+              >
                 <t-checkbox
-                  v-if="item.available"
                   :checked="selectedIdSet.has(item.id)"
                   :aria-label="`勾选 ${item.code}`"
                   @change="(checked: boolean) => toggleCardSelection(item.id, checked)"
                 />
-                <h3>
-                  <t-button
-                    v-if="item.available"
-                    class="preview-link"
-                    theme="primary"
-                    variant="text"
-                    aria-haspopup="dialog"
-                    @click="openPreview(item, $event)"
-                  >
-                    {{ item.summary?.subject || item.title }}
-                  </t-button>
-                  <span v-else>{{ item.summary?.subject || item.title }}</span>
-                </h3>
-              </div>
-              <t-tag
-                size="small"
-                theme="success"
-                variant="light"
-              >
-                审批完成
-              </t-tag>
-            </div>
-            <div class="card-identity document-meta">
-              <span v-if="item.summary?.subject">{{ item.title }}</span>
-              <span class="jg-mono-code">{{ item.code }}</span>
-            </div>
-            <dl class="document-facts">
-              <div v-if="item.summary?.projectName"><dt>项目</dt><dd>{{ item.summary.projectName }}</dd></div>
-              <div v-if="item.applicantName"><dt>提交人</dt><dd>{{ item.applicantName }}</dd></div>
-              <div v-if="handlerDisplayName(item)"><dt>经办人</dt><dd>{{ handlerDisplayName(item) }}</dd></div>
-              <div v-if="item.summary?.amount">
-                <dt>{{ item.summary.amount.label }}</dt><dd><strong>{{ item.summary.amount.value }}</strong></dd>
-              </div>
-              <div v-if="item.summary?.contractTypeKey">
-                <dt>合同类型</dt><dd>{{ contractTypeLabel(item.summary.contractTypeKey) }}</dd>
-              </div>
-              <div v-for="field in item.summary?.details" :key="field.label">
-                <dt>{{ field.label }}</dt>
-                <dd>
-                  <t-tag
-                    v-if="field.label === '预付预警'"
-                    size="small"
-                    theme="danger"
-                    variant="light"
-                  >
-                    {{ field.value }}
-                  </t-tag>
-                  <template v-else>{{ field.value }}</template>
-                </dd>
-              </div>
-            </dl>
-            <div class="card-operation">
-              <div class="card-operation__times">
-                <time class="document-meta" :datetime="item.approvedAt">完成于 {{ displayDate(item.approvedAt) }}</time>
-                <time
-                  v-if="item.submittedAt"
-                  class="document-meta"
-                  :datetime="item.submittedAt"
-                >提交于 {{ displayDate(item.submittedAt) }}</time>
-              </div>
-              <div class="document-row-actions">
-                <JgBusinessRecordLink
-                  v-if="item.targetPath"
-                  :to="item.targetPath"
-                  size="small"
-                  label="查看原单"
-                  :new-tab="true"
-                />
+              </template>
+              <template #title>
                 <t-button
                   v-if="item.available"
+                  class="preview-link"
                   theme="primary"
                   variant="text"
-                  size="small"
-                  :loading="downloadingId === item.id"
-                  @click="download(item)"
+                  aria-haspopup="dialog"
+                  @click="openPreview(item, $event)"
                 >
-                  下载 PDF
+                  {{ item.summary?.subject || item.title }}
                 </t-button>
-                <span
-                  v-else
-                  class="unavailable-reason"
-                >{{ item.unavailableReason }}</span>
-              </div>
-            </div>
+                <span v-else>{{ item.summary?.subject || item.title }}</span>
+              </template>
+              <template
+                v-if="approvalDocumentWarnings(item).length"
+                #tags
+              >
+                <JgStatusTag
+                  v-for="warningText in approvalDocumentWarnings(item)"
+                  :key="warningText"
+                  :label="warningText"
+                  tone="danger"
+                  :dot="false"
+                />
+              </template>
+              <template #actions>
+                <div class="document-row-actions card-operation">
+                  <JgBusinessRecordLink
+                    v-if="item.targetPath"
+                    :to="item.targetPath"
+                    size="small"
+                    label="查看原单"
+                    :new-tab="true"
+                  />
+                  <t-button
+                    v-if="item.available"
+                    theme="primary"
+                    variant="text"
+                    size="small"
+                    :loading="downloadingId === item.id"
+                    @click="download(item)"
+                  >
+                    下载 PDF
+                  </t-button>
+                  <span
+                    v-else
+                    class="unavailable-reason"
+                  >{{ item.unavailableReason }}</span>
+                </div>
+              </template>
+            </JgMobileRecordCard>
           </li>
         </ul>
       </div>
@@ -474,6 +449,11 @@ import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgFilterBar, { type JgFilterChip } from "../../components/JgFilterBar.vue";
 import JgLedgerCard from "../../components/JgLedgerCard.vue";
 import JgLedgerTable from "../../components/JgLedgerTable.vue";
+import JgMobileRecordCard, {
+  normalizeMobileCardAmount,
+  type JgMobileRecordFact
+} from "../../components/JgMobileRecordCard.vue";
+import JgStatusTag from "../../components/JgStatusTag.vue";
 import type { JgLedgerTablePreferencesBinding } from "../../components/jg-ledger-table.config";
 import { printPdfBlob } from "../../lib/pdf-print";
 import { sanitizeLedgerDisplayText } from "../../lib/ledger-plain-text";
@@ -603,6 +583,42 @@ function handlerDisplayName(item: ApprovalDocumentItem): string {
   const handler = item.handlerName ?? item.summary?.handlerName;
   if (!handler || handler === item.applicantName) return "";
   return handler;
+}
+
+function approvalDocumentWarnings(item: ApprovalDocumentItem): string[] {
+  return (item.summary?.details ?? [])
+    .filter((field) => field.label === "预付预警" && field.value?.trim())
+    .map((field) => field.value.trim());
+}
+
+function approvalDocumentMobileFacts(item: ApprovalDocumentItem): JgMobileRecordFact[] {
+  const facts: JgMobileRecordFact[] = [];
+  if (item.summary?.projectName) {
+    facts.push({ key: "project", label: "项目", value: item.summary.projectName, fullWidth: true });
+  }
+  if (item.applicantName) {
+    facts.push({ key: "applicant", label: "提交人", value: item.applicantName });
+  }
+  const handler = handlerDisplayName(item);
+  if (handler) {
+    facts.push({ key: "handler", label: "经办人", value: handler });
+  }
+  if (item.summary?.contractTypeKey) {
+    facts.push({ key: "contractType", label: "合同类型", value: contractTypeLabel(item.summary.contractTypeKey) });
+  }
+  for (const field of item.summary?.details ?? []) {
+    if (field.label === "预付预警") continue;
+    facts.push({ key: `detail-${field.label}`, label: field.label, value: field.value });
+  }
+  return facts;
+}
+
+function approvalDocumentFooterMeta(item: ApprovalDocumentItem): string {
+  const parts = [`完成于 ${displayDate(item.approvedAt)}`];
+  if (item.submittedAt) {
+    parts.push(`提交于 ${displayDate(item.submittedAt)}`);
+  }
+  return parts.join(" · ");
 }
 
 type ApprovalDocumentTableRow = ApprovalDocumentItem & Record<string, unknown>;
@@ -920,27 +936,8 @@ onMounted(() => {
   outline-offset: var(--jg-space-xs);
 }
 .document-cards { display: grid; gap: var(--jg-space-sm); list-style: none; margin: 0; padding: var(--jg-space-md); }
-.document-card {
-  display: grid;
-  grid-template-rows: auto auto 1fr auto;
-  gap: var(--jg-space-sm);
-  min-width: 0;
-  padding: var(--jg-space-md);
-  background: var(--jg-color-bg-surface);
-  border: var(--jg-border-width-base) solid var(--jg-color-border);
-  border-radius: var(--jg-radius-panel);
-  overflow-wrap: anywhere;
-}
-.card-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--jg-space-sm); }
-.card-heading__lead { display: flex; align-items: center; gap: var(--jg-space-xs); min-width: 0; }
-.card-heading h3 { min-width: 0; margin: 0; font-size: inherit; font-weight: var(--jg-font-weight-semibold); }
-.card-heading > :last-child { flex-shrink: 0; }
-.card-identity { display: flex; flex-wrap: wrap; gap: var(--jg-space-xs) var(--jg-space-sm); }
-.document-card .document-facts { align-content: start; }
+.card-operation :deep(.jg-business-link) { display: inline-flex; align-items: center; }
 .unavailable-reason { color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); }
-.card-operation { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: var(--jg-space-xs); padding-top: var(--jg-space-xs); border-top: var(--jg-border-width-base) solid var(--jg-color-border); }
-.card-operation__times { display: grid; gap: 2px; }
-.card-operation .t-button { flex-shrink: 0; }
 .load-more { justify-self: start; }
 
 @container jg-page (width >= 680px) {
@@ -962,12 +959,8 @@ onMounted(() => {
     flex: 1 1 100%;
   }
   .document-cards { padding: var(--jg-space-sm); }
-  .card-heading .preview-link, .card-operation .t-button, .card-operation :deep(.jg-business-link), .document-filter :deep(.t-input) {
+  .document-filter :deep(.t-input) {
     min-height: 44px;
-  }
-  .card-operation :deep(.jg-business-link) {
-    display: inline-flex;
-    align-items: center;
   }
 }
 @media (max-width: 767px) {
@@ -982,12 +975,8 @@ onMounted(() => {
     flex: 1 1 100%;
   }
   .document-cards { padding: var(--jg-space-sm); }
-  .card-heading .preview-link, .card-operation .t-button, .card-operation :deep(.jg-business-link), .document-filter :deep(.t-input) {
+  .document-filter :deep(.t-input) {
     min-height: 44px;
-  }
-  .card-operation :deep(.jg-business-link) {
-    display: inline-flex;
-    align-items: center;
   }
 }
 </style>

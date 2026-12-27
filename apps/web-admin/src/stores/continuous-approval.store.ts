@@ -548,6 +548,10 @@ export const useContinuousApprovalStore = defineReactiveStore("continuous-approv
           entry.nodeIndex = typeof live.nodeIndex === "number" ? live.nodeIndex : entry.nodeIndex;
           entry.targetPath = live.targetPath.trim() || entry.targetPath;
           entry.canonicalPath = normalizeQueuePath(entry.targetPath);
+          entry.projectName = live.projectName?.trim() || entry.projectName;
+          entry.summary = live.summary?.trim() || live.title?.trim() || entry.summary;
+          entry.payerName = live.payerName?.trim() || live.signingParty?.trim() || entry.payerName;
+          entry.payeeName = live.payeeName?.trim() || entry.payeeName;
           entry.amountText = live.amountText?.trim() || entry.amountText;
           entry.actionGroup = live.actionGroup ?? entry.actionGroup;
         }

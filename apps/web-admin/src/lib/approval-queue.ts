@@ -22,6 +22,9 @@ export type ApprovalQueueEntryStatus =
 export interface ApprovalQueueEntry {
   id: string;
   title: string;
+  summary?: string;
+  payerName?: string;
+  payeeName?: string;
   targetPath: string;
   canonicalPath?: string;
   amountText?: string;
@@ -259,10 +262,14 @@ export function stripApprovalQueueQuery(route: {
 
 export function workItemToQueueEntry(item: WorkItemReadModel): ApprovalQueueEntry {
   const targetPath = item.targetPath.trim();
-  const title = item.summary?.trim() || item.title?.trim() || item.businessCode?.trim() || "待办审批";
+  const summaryText = item.summary?.trim() || undefined;
+  const title = summaryText || item.title?.trim() || item.businessCode?.trim() || "待办审批";
   return {
     id: item.id,
     title,
+    summary: summaryText || item.title?.trim() || undefined,
+    payerName: item.payerName?.trim() || item.signingParty?.trim() || undefined,
+    payeeName: item.payeeName?.trim() || undefined,
     targetPath,
     canonicalPath: normalizeQueuePath(targetPath),
     amountText: item.amountText?.trim() || "",

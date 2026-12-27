@@ -19,12 +19,16 @@ import {
 import { listBusinessParties } from "../../api/contract-workbench.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import type { UserFormDraftDetail, UserFormDraftSummary } from "../../api/user-form-draft.api";
-import BusinessMobileCards, { type BusinessMobileCard } from "../../components/BusinessMobileCards.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgFormDraftBar from "../../components/JgFormDraftBar.vue";
 import JgFormDraftListPanel from "../../components/JgFormDraftListPanel.vue";
 import JgLedgerTable from "../../components/JgLedgerTable.vue";
+import JgMobileRecordCard, {
+  type JgMobileRecordFact,
+  type JgMobileRecordSecondaryAmount
+} from "../../components/JgMobileRecordCard.vue";
 import JgPendingHandlerCell from "../../components/JgPendingHandlerCell.vue";
+import JgStatusTag from "../../components/JgStatusTag.vue";
 import { JgLedgerSummaryCell } from "../../components/jg-ledger-table.config";
 import JgMoneyInput from "../../components/JgMoneyInput.vue";
 import { useServerFormDraft } from "../../composables/useServerFormDraft";
@@ -155,29 +159,29 @@ function statusTagTheme(status: string): "default" | "primary" | "warning" | "da
   }
 }
 
-const mobileAdvanceCards = computed<BusinessMobileCard[]>(() =>
-  sortedItems.value.map((row) => ({
-    id: row.id,
-    title: row.payeeNameSnapshot || row.expectedContractSummary || row.code,
-    code: row.code,
-    meta: [row.projectName, row.payerCompanyNameSnapshot, row.expectedContractSummary]
-      .filter(Boolean)
-      .join(" · "),
-    status: row.isOverdue ? `${row.statusLabel}（超期 ${row.overdueDays} 天）` : row.statusLabel,
-    tone: row.isOverdue ? "danger" : statusTagTheme(row.status),
-    amount: formatCentsDisplay(row.approvedAmountCents ?? row.requestedAmountCents),
-    facts: [
-      { label: "急付原因", value: row.urgencyReason || "—" },
-      { label: "预计补签日", value: row.expectedSignDate || "—" },
-      { label: "经办人", value: row.applicantName || "—" },
-      { label: "提交时间", value: formatBeijingDateTime(row.createdAt) },
-      { label: "已实付", value: formatCentsDisplay(row.paidAmountCents) },
-      { label: "未核销余额", value: formatCentsDisplay(row.openBalanceCents) }
-    ],
-    nextAction: "办理/查看",
-    to: resolveBusinessRecordRoute("temporary_contract_advance", row.id)
-  }))
-);
+function mobileAdvanceSecondaryAmounts(
+  row: TemporaryContractAdvanceListItemWithHandlers
+): JgMobileRecordSecondaryAmount[] {
+  return [
+    { label: "已实付", value: formatCentsDisplay(row.paidAmountCents) },
+    {
+      label: "未核销余额",
+      value: formatCentsDisplay(row.openBalanceCents),
+      tone: row.isOverdue && row.openBalanceCents !== "0" ? "risk" : "neutral"
+    }
+  ];
+}
+
+function mobileAdvanceFacts(
+  row: TemporaryContractAdvanceListItemWithHandlers
+): JgMobileRecordFact[] {
+  return [
+    { key: "urgency", label: "急付原因", value: row.urgencyReason || "—", fullWidth: true },
+    { key: "signDate", label: "预计补签日", value: row.expectedSignDate || "—", mono: true },
+    { key: "applicant", label: "经办人", value: row.applicantName || "—" },
+    { key: "createdAt", label: "提交时间", value: formatBeijingDateTime(row.createdAt), mono: true, fullWidth: true }
+  ];
+}
 
 async function loadList() {
   loading.value = true;
@@ -942,14 +946,12 @@ onMounted(async () => {
         <template #expectedSignDate="{ row }">
           <div class="temp-advance-date-cell">
             <span>{{ row.expectedSignDate || "—" }}</span>
-            <t-tag
+            <JgStatusTag
               v-if="row.isOverdue"
-              theme="danger"
-              variant="light"
-              size="small"
-            >
-              超期 {{ row.overdueDays }} 天
-            </t-tag>
+              :label="`超期 ${row.overdueDays} 天`"
+              tone="danger"
+              :dot="false"
+            />
           </div>
         </template>
 
@@ -973,12 +975,11 @@ onMounted(async () => {
         </template>
 
         <template #statusLabel="{ row }">
-          <t-tag
-            :theme="row.isOverdue ? 'danger' : statusTagTheme(row.status)"
-            variant="light"
-          >
-            {{ sanitizeLedgerDisplayText(row.statusLabel, "—") }}
-          </t-tag>
+          <JgStatusTag
+            :label="sanitizeLedgerDisplayText(row.statusLabel, '—')"
+            :tone="row.isOverdue ? 'danger' : statusTagTheme(row.status)"
+            variant="dot"
+          />
         </template>
 
         <template #currentHandler="{ row }">
@@ -1014,10 +1015,29 @@ onMounted(async () => {
         v-else
         class="jg-mobile-record-list"
       >
-        <BusinessMobileCards
-          :items="mobileAdvanceCards"
-          :loading="loading"
-          empty-text="当前筛选条件下暂无待补合同暂付款记录"
+        <JgMobileRecordCard
+          v-for="row in sortedItems"
+          :key="row.id"
+          :title="row.expectedContractSummary || row.payeeNameSnapshot || row.code"
+          :code="row.code"
+          :subtitle="row.projectName || undefined"
+          :status-label="row.isOverdue
+            ? `${sanitizeLedgerDisplayText(row.statusLabel, '—')}（超期 ${row.overdueDays} 天）`
+            : sanitizeLedgerDisplayText(row.statusLabel, '—')"
+          :status-tone="row.isOverdue ? 'danger' : statusTagTheme(row.status)"
+          :risk="row.isOverdue"
+          :amount-cents="row.approvedAmountCents ?? row.requestedAmountCents"
+          amount-label="特批/申请金额"
+          :secondary-amounts="mobileAdvanceSecondaryAmounts(row)"
+          :parties="{
+            payerName: row.payerCompanyNameSnapshot,
+            payeeName: row.payeeNameSnapshot,
+            payerLabel: '付款公司',
+            payeeLabel: '收款方'
+          }"
+          :facts="mobileAdvanceFacts(row)"
+          primary-action-label="办理/查看"
+          :primary-action-to="resolveBusinessRecordRoute('temporary_contract_advance', row.id)"
         />
       </div>
     </t-card>
@@ -1206,12 +1226,11 @@ onMounted(async () => {
               :key="file.id"
               class="temp-advance-file-item"
             >
-              <t-tag
-                variant="light"
-                theme="primary"
-              >
-                {{ file.originalName }}
-              </t-tag>
+              <JgStatusTag
+                :label="file.originalName"
+                tone="primary"
+                :dot="false"
+              />
               <t-popconfirm
                 theme="danger"
                 content="确认移除该附件？"
