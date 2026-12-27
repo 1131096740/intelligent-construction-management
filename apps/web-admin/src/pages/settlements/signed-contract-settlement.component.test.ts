@@ -1,4 +1,4 @@
-import { effectScope, reactive } from "vue";
+import { effectScope, nextTick, reactive } from "vue";
 import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -400,6 +400,99 @@ describe("SignedContractSettlementPage UX polish", () => {
     expect(page).toContain("withdrawn.attachments ?? previous.attachments ?? []");
     expect(page).toContain("withdrawn.canReadAttachments ?? previous.canReadAttachments ?? false");
 
+    scope.stop();
+  });
+
+  it("auto-clears gross/deduction/retention when switching to negative settlement and persists/restores invoice slot fields via accountingNote", async () => {
+    const { bindings, scope } = setupPage();
+    bindings.projectId.value = "proj-1";
+    bindings.contracts.value = [
+      { kind: "downstream", id: "con-1", relationship: "inside", label: "HT-1 钢材采购" }
+    ];
+    bindings.contractKey.value = "downstream:con-1";
+    bindings.overview.value = {
+      canRegister: true,
+      confirmedYuan: "10000.0000"
+    };
+
+    // 1) Enter positive settlement with gross/deduction/retention, then switch to negative adjustment
+    bindings.grossAmountYuan.value = "1000.00";
+    bindings.deductionAmountYuan.value = "100.00";
+    bindings.retentionAmountYuan.value = "50.00";
+    bindings.amount.value = "900.00";
+    await nextTick();
+
+    bindings.amount.value = "-200.00";
+    await nextTick();
+
+    // Watcher clears the three positive-only accounting fields so submission is no longer deadlocked
+    expect(bindings.grossAmountYuan.value).toBe("");
+    expect(bindings.deductionAmountYuan.value).toBe("");
+    expect(bindings.retentionAmountYuan.value).toBe("");
+    expect(bindings.accountingValidationError.value).toBe("");
+
+    // 2) Fill invoice slot card + accounting note -> save sends serialized invoice info in accountingNote and show() restores it cleanly
+    bindings.amount.value = "1200.00";
+    await nextTick();
+    bindings.auxDetailNote.value = "第 3 期计量备注";
+    const invoiceDraftRef = (bindings as unknown as {
+      invoiceSlotDraft: Ref<{
+        invoiceType: string;
+        invoiceNumber: string;
+        taxRatePercent: string;
+        taxInclusiveAmountYuan: string;
+        attachmentNote: string;
+      }>;
+    }).invoiceSlotDraft;
+    invoiceDraftRef.value = {
+      invoiceType: "vat_special",
+      invoiceNumber: "INV-2026-088",
+      taxRatePercent: "9",
+      taxInclusiveAmountYuan: "1200.00",
+      attachmentNote: "已收电子专票"
+    };
+
+    const savedRow = {
+      id: "s-inv-1",
+      contractKind: "downstream",
+      contractId: "con-1",
+      number: "JS-INV-01",
+      amountYuan: "1200.0000",
+      state: "draft",
+      revision: 1,
+      canUpdate: true,
+      canReview: false,
+      settlementCategory: "progress",
+      grossAmountYuan: null,
+      deductionAmountYuan: "0.0000",
+      retentionWithheldYuan: "0.0000",
+      accountingNote:
+        "第 3 期计量备注\n【发票信息】票种：增值税专用发票｜发票号：INV-2026-088｜税率：9%｜含税金额：1200.00｜票据备注：已收电子专票",
+      attachments: []
+    };
+    runtime.saveSignedSettlement.mockResolvedValueOnce(savedRow);
+    runtime.fetchSignedSettlements.mockResolvedValueOnce([savedRow]);
+
+    await bindings.save(false);
+    expect(runtime.saveSignedSettlement).toHaveBeenCalledWith(
+      "proj-1",
+      expect.objectContaining({
+        accountingNote:
+          "第 3 期计量备注\n【发票信息】票种：增值税专用发票｜发票号：INV-2026-088｜税率：9%｜含税金额：1200.00｜票据备注：已收电子专票"
+      }),
+      undefined
+    );
+
+    // After show(savedRow), auxDetailNote and invoiceSlotDraft both hydrate accurately without dirty flag
+    expect(bindings.auxDetailNote.value).toBe("第 3 期计量备注");
+    expect(invoiceDraftRef.value).toEqual({
+      invoiceType: "vat_special",
+      invoiceNumber: "INV-2026-088",
+      taxRatePercent: "9",
+      taxInclusiveAmountYuan: "1200.00",
+      attachmentNote: "已收电子专票"
+    });
+    expect(bindings.hasUnsavedSettlementDraft.value).toBe(false);
     scope.stop();
   });
 });

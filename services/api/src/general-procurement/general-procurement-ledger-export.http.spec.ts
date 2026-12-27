@@ -63,6 +63,32 @@ it("综合采购导出保留必需列与原筛选，跨页导出可见行并转�
         actorUserId: app.userId,
         metadata: expect.objectContaining({ exportedRows: 2, filters: expect.objectContaining({ status: "drafts", keyword: "同批台账" }) })
       })]);
+
+    // 验证 scope 筛选透传：同用户同时拥有项目采购与公司日常采购，导出按 scope=company_daily 精确过滤
+    const dailyRes = await app.request("/general-procurements", {
+      requestKey: randomUUID(),
+      requestProtocolVersion: 2,
+      scope: "company_daily",
+      projectId: null,
+      category: "office_supplies",
+      reason: "同批台账公司日常导出测试",
+      lines: [{ id: randomUUID(), name: "打印纸" }]
+    }, app.userId);
+    expect(dailyRes).toMatchObject({ status: 201, body: { id: expect.any(String) } });
+
+    const dailyExport = await fetch(
+      `${app.base}/general-procurements/ledger-export?keyword=同批台账&status=drafts&scope=company_daily&columns=reason`,
+      {
+        headers: { authorization: `Bearer ${app.tokenFor()}` },
+        signal: AbortSignal.timeout(5000)
+      }
+    );
+    expect(dailyExport.status).toBe(200);
+    const dailyWb = new ExcelJS.Workbook();
+    await dailyWb.xlsx.load(Buffer.from(await dailyExport.arrayBuffer()) as unknown as ExcelJS.Buffer);
+    const dailySheet = dailyWb.getWorksheet("综合采购台账")!;
+    expect(dailySheet.rowCount).toBe(2);
+    expect(dailySheet.getRow(2).getCell(4).value).toBe("同批台账公司日常导出测试");
   } finally {
     try {
       await harness?.app.close();

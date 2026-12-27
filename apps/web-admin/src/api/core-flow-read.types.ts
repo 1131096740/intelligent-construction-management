@@ -1489,8 +1489,22 @@ export interface ProjectConstructionEnterprisePaidSummaryReadModel {
   externalPaymentMetric?: "project_external_payment";
 }
 
+export interface ProjectConstructionEnterprisePaidPendingCorrectionReadModel {
+  originalFactId: string;
+  reversalFactId: string;
+  replacementFactId: string;
+  amountCents: string;
+  occurredAt: string;
+  counterpartyName: string;
+  companyEntityId?: string | null;
+  affiliateCompanyContractId?: string | null;
+  evidenceReference?: string | null;
+  recordedByUserId: string;
+}
+
 export interface ProjectConstructionEnterprisePaidEntryReadModel {
   id: string;
+  entryKind?: "original" | "correction" | "reversal";
   sourceType: "project_affiliate_payment_fact" | "project_upstream_fund_fact";
   kind: "downstream_payment" | "affiliate_remittance_to_company";
   counterpartyName: string;
@@ -1499,7 +1513,13 @@ export interface ProjectConstructionEnterprisePaidEntryReadModel {
   direction: "increase" | "decrease";
   settlementLedgerId: string | null;
   paymentKind: string | null;
+  companyEntityId?: string | null;
+  affiliateCompanyContractId?: string | null;
+  evidenceReference?: string | null;
   overpaidCents: string;
+  correctable?: boolean;
+  hasConfirmedReversal?: boolean;
+  pendingCorrection?: ProjectConstructionEnterprisePaidPendingCorrectionReadModel | null;
 }
 
 export interface ProjectContractDrilldownRowReadModel {

@@ -2518,4 +2518,78 @@ describe("#214 AffiliateClearingAuthorityService", () => {
       })
     ).rejects.toThrow("自营总包项目无外部施工企业，不支持施工企业扣款对账与清分");
   });
+
+  it("issues guarantee selectionRef bound to authority.versionNo (>= 2) and matches in resolveCaseSelection", async () => {
+    const { service, prisma, selection } = harness();
+    let issuedBinding: Record<string, unknown> | null = null;
+    selection.issue.mockImplementation((binding: Record<string, unknown>) => {
+      issuedBinding = binding;
+      return `fac1.guarantee.v${String(binding.revision)}`;
+    });
+    selection.matches.mockImplementation(
+      (ref: string, expected: Record<string, unknown>) =>
+        ref === `fac1.guarantee.v${String(expected.revision)}` &&
+        issuedBinding !== null &&
+        issuedBinding.revision === expected.revision &&
+        issuedBinding.selectedKey === expected.selectedKey &&
+        issuedBinding.purpose === expected.purpose
+    );
+
+    const authorityV2 = {
+      id: "authority-v2",
+      projectId: "project-1",
+      affiliateCompanyContractId: "contract-1",
+      constructionEnterpriseAssignmentId: "assignment-1",
+      versionNo: 2,
+      coverageKind: "PERSON",
+      authoritySnapshotRef: "snap-v2",
+      authorityFingerprint: "fp-v2",
+      evidenceSha256: "e".repeat(64),
+      evidenceManifestSha256: "m".repeat(64),
+      effectiveFrom: new Date("2026-01-01T00:00:00.000Z"),
+      effectiveTo: null,
+      status: "confirmed"
+    };
+    const obligation = {
+      obligationId: "ob-1",
+      authorityVersionId: "authority-v2",
+      capCents: 200_000n,
+      currencyCode: "CNY",
+      effectiveFrom: new Date("2026-01-01T00:00:00.000Z"),
+      effectiveTo: null,
+      obligationFingerprint: "ob-fp-1",
+      evidenceSha256: "f".repeat(64),
+      evidenceLevel: "A",
+      enabled: true
+    };
+    prisma.affiliateClearingAuthorityVersion.findMany.mockResolvedValue([authorityV2]);
+    prisma.assignedWageAuthorityLine.findMany.mockResolvedValue([]);
+    prisma.guaranteeObligationVersion.findMany.mockResolvedValue([obligation]);
+    prisma.projectUpstreamFundFact.findMany.mockResolvedValue([]);
+
+    const { options } = await service.options("finance-staff", "project-1");
+    const guaranteeOption = options.find((opt) => opt.optionKind === "guarantee");
+    expect(guaranteeOption).toBeDefined();
+    expect(issuedBinding).toMatchObject({
+      purpose: "guarantee",
+      selectedKey: "ob-1",
+      revision: 2
+    });
+
+    const resolved = await service.resolveCaseSelection(
+      "finance-staff",
+      {
+        idempotencyKey: COMMAND_ID,
+        expectedRevision: 0,
+        selectionRef: String(guaranteeOption!.selectionRef),
+        guaranteeTrancheAmountCents: "100000"
+      },
+      "deposit"
+    );
+    expect(resolved).toMatchObject({
+      authorityVersionId: "authority-v2",
+      obligationId: "ob-1",
+      authoritativeGrossCapCents: 200_000n
+    });
+  });
 });

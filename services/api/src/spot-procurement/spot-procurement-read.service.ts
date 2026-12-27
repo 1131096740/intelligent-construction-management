@@ -2111,7 +2111,7 @@ export class SpotProcurementReadService {
         reservationStatus: reservations[0]?.status ?? null
             }
           }),
-      canRecordCompanyPayment: isProjectFinanceStaff,
+      canRecordCompanyPayment: canFinanceExecute,
       canRecordPublicCashPayment,
       canAppendInvoice,
       canInvalidateInvoice,
@@ -3393,8 +3393,9 @@ export class SpotProcurementReadService {
             activeExecutionCount: rowExecutions.length
           }).enabled,
         remainingCompanyPaymentAmountCents,
-        isProjectFinanceStaff:
-          roleContext.effectiveRoleKeys.includes("finance_staff"),
+        isProjectFinanceStaff: resolveCompanyExecutionCapability(
+          roleContext.effectiveRoleKeys
+        ).canExecute,
         canRecordPublicCashPayment: listCanRecordPublicCashPayment,
         paymentFactConsistent: row.paidAmountCents === actualPaidAmountCents,
         voucherFactConsistent: voucher.status !== "anomaly"
@@ -3995,7 +3996,11 @@ export class SpotProcurementReadService {
         roleKeys: input.roleKeys,
         requiredAction: "spot_procurement.payment.submit",
         skipRoleCheck: skipDraftRoleCheck,
-        enabled: input.payment.status === "draft" && canManageDraft,
+        enabled:
+          input.payment.status === "draft" &&
+          (input.payment.draftOrigin === "direct_v2"
+            ? isHandler
+            : canManageDraft),
         disabledReason: "只有当前采购经办人或有权物资岗可删除尚未提交的付款草稿",
         requiresComment: true
       }),
@@ -4049,7 +4054,7 @@ export class SpotProcurementReadService {
         kind: "normal",
         roleKeys: input.roleKeys,
         requiredAction: "spot_procurement.payment.submit",
-        skipRoleCheck: false,
+        skipRoleCheck: skipDraftRoleCheck,
         enabled:
           input.payment.status === "approval_pending" &&
           Boolean(
@@ -4058,7 +4063,8 @@ export class SpotProcurementReadService {
           ) &&
           isHandler &&
           input.actorUserId === input.approval?.applicantUserId &&
-          (input.versionHandlerUserId === undefined ||
+          (input.payment.draftOrigin === "direct_v2" ||
+            input.versionHandlerUserId === undefined ||
             input.payment.handlerUserId === input.versionHandlerUserId) &&
           input.canWithdrawBeforeFirstApproval !== false,
         disabledReason:

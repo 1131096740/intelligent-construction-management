@@ -23,6 +23,7 @@ import {
 import { lockSettlementLedger, syncAffiliatePaymentRequest } from "./project-affiliate-business.service";
 import { SELF_OPERATED_NO_EXTERNAL_AFFILIATE_MESSAGE } from "./project-affiliate-subject";
 import { validateRemittanceLineage } from "./project.service";
+import { resolveUpwardRemittanceContract } from "./upward-remittance-lineage";
 import { CONSTRUCTION_ENTERPRISE_FEE_SOURCE_TYPE } from "./project-construction-enterprise-fee-operating-source.adapter";
 import { bumpProjectLedgerWatermarks } from "../operating-projection/projection-snapshot-cache";
 import { ProjectFundingAvailabilityService } from "../project-funding/project-funding-availability.service";
@@ -699,6 +700,23 @@ export class ProjectConstructionPaymentCorrectionService {
       const now = new Date();
       let remittanceFundAudit: Record<string, unknown> = {};
       if (sourceType === "downstream_payment") {
+        await tx.$queryRaw(Prisma.sql`
+          SELECT "id" FROM "ProjectAffiliatePaymentFact"
+          WHERE "id" = ${pair.originalFactId} AND "projectId" = ${projectId} FOR UPDATE
+        `);
+        const priorConfirmedReversal = await tx.projectAffiliatePaymentFact.findFirst({
+          where: {
+            projectId,
+            entryKind: "reversal",
+            adjustsFactId: pair.originalFactId,
+            status: "confirmed",
+            id: { not: pair.reversalFactId }
+          },
+          select: { id: true }
+        });
+        if (priorConfirmedReversal) {
+          throw new ConflictException("该笔施工企业付款原记录已冲正，不能重复确认更正");
+        }
         for (const [factId, suffix] of [
           [pair.reversalFactId, "reversal"],
           [pair.replacementFactId, "correction"]
@@ -1104,6 +1122,23 @@ export class ProjectConstructionPaymentCorrectionService {
           replacementFundRegistrationId
         };
       } else {
+        await tx.$queryRaw(Prisma.sql`
+          SELECT "id" FROM "ProjectUpstreamFundFact"
+          WHERE "id" = ${pair.originalFactId} AND "projectId" = ${projectId} FOR UPDATE
+        `);
+        const priorConfirmedReversal = await tx.projectUpstreamFundFact.findFirst({
+          where: {
+            projectId,
+            entryKind: "reversal",
+            adjustsFactId: pair.originalFactId,
+            status: "confirmed",
+            id: { not: pair.reversalFactId }
+          },
+          select: { id: true }
+        });
+        if (priorConfirmedReversal) {
+          throw new ConflictException("该笔施工企业扣费原记录已冲正，不能重复确认更正");
+        }
         for (const [factId, suffix] of [
           [pair.reversalFactId, "reversal"],
           [pair.replacementFactId, "correction"]
@@ -1196,20 +1231,24 @@ export class ProjectConstructionPaymentCorrectionService {
         where: {
           entryKind: "reversal",
           adjustsFactId: originalFactId,
-          status: "pending_confirm"
+          status: { in: ["pending_confirm", "confirmed"] }
         },
-        select: { id: true }
+        select: { id: true, status: true }
       }),
       tx.projectUpstreamFundFact.findFirst({
         where: {
           entryKind: "reversal",
           adjustsFactId: originalFactId,
-          status: "pending_confirm"
+          status: { in: ["pending_confirm", "confirmed"] }
         },
-        select: { id: true }
+        select: { id: true, status: true }
       })
     ]);
-    if (paymentReversal || remittanceReversal) {
+    const existingReversal = paymentReversal ?? remittanceReversal;
+    if (existingReversal) {
+      if (existingReversal.status === "confirmed") {
+        throw new ConflictException("该笔施工企业付款/扣费原记录已冲正，不能重复冲正或再次更正");
+      }
       throw new ConflictException("该施工企业付款已有待确认更正，请先完成或等待确认");
     }
   }
@@ -1569,20 +1608,55 @@ export class ProjectConstructionPaymentCorrectionService {
     original: Prisma.ProjectUpstreamFundFactGetPayload<Record<string, never>>,
     input: RequestConstructionPaymentCorrectionInput
   ) {
-    const counterpartyName =
-      optionalText(input.counterpartyName) ?? original.counterpartyName;
-    const companyEntityId =
-      optionalText(input.companyEntityId) ?? original.companyEntityId;
+    const explicitCounterpartyName = optionalText(input.counterpartyName);
+    const explicitCompanyEntityId = optionalText(input.companyEntityId);
+    const explicitContractId = optionalText(input.affiliateCompanyContractId);
     const affiliateCompanyContractId =
-      optionalText(input.affiliateCompanyContractId) ??
-      original.affiliateCompanyContractId;
+      explicitContractId ?? original.affiliateCompanyContractId;
+    const contractChanged =
+      Boolean(affiliateCompanyContractId) &&
+      affiliateCompanyContractId !== original.affiliateCompanyContractId;
+    let companyEntityId = explicitCompanyEntityId ?? original.companyEntityId;
+    let counterpartyName = explicitCounterpartyName ?? original.counterpartyName;
+    if (affiliateCompanyContractId && (contractChanged || explicitCompanyEntityId)) {
+      const targetContract = await resolveUpwardRemittanceContract(
+        tx,
+        projectId,
+        affiliateCompanyContractId
+      );
+      if (targetContract) {
+        if (!explicitCompanyEntityId && contractChanged) {
+          companyEntityId = targetContract.companyEntityId;
+        }
+        if (
+          !explicitCounterpartyName &&
+          (contractChanged || companyEntityId !== original.companyEntityId)
+        ) {
+          counterpartyName = targetContract.companyEntityNameSnapshot;
+        }
+      }
+    }
+    const companyChanged = companyEntityId !== original.companyEntityId;
+    if (!explicitCounterpartyName && companyChanged && companyEntityId) {
+      const company = await tx.companyEntity?.findUnique?.({
+        where: { id: companyEntityId },
+        select: { name: true }
+      });
+      if (company?.name) {
+        counterpartyName = company.name;
+      }
+    }
     const affiliateSettlementFactId =
       input.affiliateSettlementFactId === undefined
-        ? original.affiliateSettlementFactId
+        ? contractChanged || companyChanged
+          ? null
+          : original.affiliateSettlementFactId
         : optionalText(input.affiliateSettlementFactId) ?? null;
     const invoiceRecordId =
       input.invoiceRecordId === undefined
-        ? original.invoiceRecordId
+        ? companyChanged
+          ? null
+          : original.invoiceRecordId
         : optionalText(input.invoiceRecordId) ?? null;
     if (!companyEntityId || !affiliateCompanyContractId) {
       throw new BadRequestException(

@@ -58,10 +58,14 @@ const WRITE_OFF_INITIATOR_ROLES: ReadonlySet<RoleKey> = new Set<RoleKey>([
 
 const EVIDENCE_UPLOAD_ROLES: ReadonlySet<RoleKey> = new Set<RoleKey>([
   "comprehensive_director",
-  "comprehensive_staff",
   "finance_director",
-  "finance_staff",
-  "project_manager"
+  "finance_staff"
+]);
+const EVIDENCE_ATTACHABLE_STATUSES = new Set<string>([
+  "approval_pending",
+  "approved_pending_disbursement",
+  "partially_disbursed",
+  "disbursed"
 ]);
 
 const route = useRoute();
@@ -120,8 +124,17 @@ const canInitiateWriteOff = computed(() =>
 );
 
 const canAttachLoanEvidence = computed(() => {
-  if (!detail.value) return false;
-  if (auth.user?.id && detail.value.createdBy?.id === auth.user.id) return true;
+  const row = detail.value;
+  if (!row) return false;
+  if (typeof row.canAttachEvidence === "boolean") return row.canAttachEvidence;
+  if (
+    row.entryMode !== "approval" ||
+    Boolean(row.evidenceFile) ||
+    !EVIDENCE_ATTACHABLE_STATUSES.has(row.status)
+  ) {
+    return false;
+  }
+  if (auth.user?.id && row.createdBy?.id === auth.user.id) return true;
   return userRoleKeys.value.some((role) => EVIDENCE_UPLOAD_ROLES.has(role));
 });
 

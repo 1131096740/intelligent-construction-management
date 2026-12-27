@@ -210,7 +210,7 @@ export class LoanBilateralOffsetService {
           outboundConfirmedBilateralOffsetYuan:
             outboundLedger.summary.totalConfirmedBilateralOffsetYuan,
           inboundTotalPrincipalYuan: inboundLedger.summary.totalPrincipalYuan,
-          inboundFormalOccupiedYuan: inboundLedger.summary.totalFormalOccupiedYuan,
+          inboundFormalOccupiedYuan: inboundLedger.summary.totalFormalReservedYuan,
           inboundNetRemainingYuan: inboundNet.toFixed(4),
           inboundAvailableForOffsetYuan: inboundAvailable.toFixed(4),
           inboundConfirmedBilateralOffsetYuan:
@@ -408,7 +408,8 @@ export class LoanBilateralOffsetService {
             return {
               ...this.formatRecordView(replay, actorId, roles),
               outboundRollingSummary: outboundSnapshot.ledger.summary,
-              inboundRollingSummary: inboundSnapshot.ledger.summary
+              inboundRollingSummary: inboundSnapshot.ledger.summary,
+              inboundBilateralSummary: inboundSnapshot.bilateralSummary
             };
           }
           if (onlyReplay) {
@@ -512,7 +513,8 @@ export class LoanBilateralOffsetService {
           return {
             ...this.formatRecordView(created, actorId, roles),
             outboundRollingSummary: afterOutbound.ledger.summary,
-            inboundRollingSummary: afterInbound.ledger.summary
+            inboundRollingSummary: afterInbound.ledger.summary,
+            inboundBilateralSummary: afterInbound.bilateralSummary
           };
         },
         { label: "loan_bilateral_offset.create", rethrowRawOnExhausted: true }
@@ -618,7 +620,8 @@ export class LoanBilateralOffsetService {
           return {
             ...this.formatRecordView(updated, actorId, roles),
             outboundRollingSummary: afterOutbound.ledger.summary,
-            inboundRollingSummary: afterInbound.ledger.summary
+            inboundRollingSummary: afterInbound.ledger.summary,
+            inboundBilateralSummary: afterInbound.bilateralSummary
           };
         },
         { label: "loan_bilateral_offset.confirm", rethrowRawOnExhausted: true }
@@ -1175,7 +1178,8 @@ export class LoanBilateralOffsetService {
             return {
               ...this.formatRecordView(replay, actorId, roles),
               outboundRollingSummary: afterOutbound.ledger.summary,
-              inboundRollingSummary: afterInbound.ledger.summary
+              inboundRollingSummary: afterInbound.ledger.summary,
+              inboundBilateralSummary: afterInbound.bilateralSummary
             };
           }
           if (onlyReplay) {
@@ -1278,7 +1282,8 @@ export class LoanBilateralOffsetService {
           return {
             ...this.formatRecordView(updated, actorId, roles),
             outboundRollingSummary: afterOutbound.ledger.summary,
-            inboundRollingSummary: afterInbound.ledger.summary
+            inboundRollingSummary: afterInbound.ledger.summary,
+            inboundBilateralSummary: afterInbound.bilateralSummary
           };
         },
         { label: "loan_bilateral_offset.reverse", rethrowRawOnExhausted: true }

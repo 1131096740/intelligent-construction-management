@@ -47,9 +47,29 @@ export interface ConstructionEnterprisePaidSummary {
   overpaidCents: bigint;
 }
 
+export interface ConstructionEnterprisePaidPendingCorrection {
+  originalFactId: string;
+  reversalFactId: string;
+  replacementFactId: string;
+  amountCents: bigint;
+  occurredAt: Date;
+  counterpartyName: string;
+  companyEntityId?: string | null;
+  affiliateCompanyContractId?: string | null;
+  evidenceReference?: string | null;
+  recordedByUserId: string;
+}
+
 export interface ConstructionEnterprisePaidEntry extends ConstructionEnterprisePaidFact {
   sourceType: ConstructionEnterprisePaidSource;
   ledgerOverpaidCents: bigint;
+  entryKind?: string;
+  companyEntityId?: string | null;
+  affiliateCompanyContractId?: string | null;
+  evidenceReference?: string | null;
+  correctable?: boolean;
+  hasConfirmedReversal?: boolean;
+  pendingCorrection?: ConstructionEnterprisePaidPendingCorrection | null;
 }
 
 function signedAmount(fact: {
@@ -386,6 +406,7 @@ export async function listConstructionEnterprisePaid(
       where: paymentWhere,
       select: {
         id: true,
+        entryKind: true,
         counterpartyName: true,
         paidAt: true,
         amountCents: true,
@@ -401,11 +422,15 @@ export async function listConstructionEnterprisePaid(
       where: remittanceWhere,
       select: {
         id: true,
+        entryKind: true,
         counterpartyName: true,
         occurredAt: true,
         amountCents: true,
         effectDirection: true,
-        affiliateSettlementFactId: true
+        companyEntityId: true,
+        affiliateCompanyContractId: true,
+        affiliateSettlementFactId: true,
+        evidenceReference: true
       },
       orderBy: [{ occurredAt: "desc" }, { id: "desc" }],
       take: pageSize + 1
@@ -436,6 +461,7 @@ export async function listConstructionEnterprisePaid(
   const merged: ConstructionEnterprisePaidEntry[] = [
     ...payments.map((payment) => ({
       id: payment.id,
+      entryKind: payment.entryKind,
       kind: "downstream_payment" as const,
       sourceType: "project_affiliate_payment_fact" as const,
       counterpartyName: payment.counterpartyName,
@@ -444,16 +470,21 @@ export async function listConstructionEnterprisePaid(
       effectDirection: payment.effectDirection as "increase" | "decrease",
       settlementLedgerId: payment.settlementLedgerId,
       paymentKind: payment.paymentKind,
+      evidenceReference: null,
       ledgerOverpaidCents: 0n
     })),
     ...remittances.map((remittance) => ({
       id: remittance.id,
+      entryKind: remittance.entryKind,
       kind: "affiliate_remittance_to_company" as const,
       sourceType: "project_upstream_fund_fact" as const,
       counterpartyName: remittance.counterpartyName,
       occurredAt: remittance.occurredAt,
       amountCents: remittance.amountCents,
       effectDirection: remittance.effectDirection as "increase" | "decrease",
+      companyEntityId: remittance.companyEntityId ?? null,
+      affiliateCompanyContractId: remittance.affiliateCompanyContractId ?? null,
+      evidenceReference: remittance.evidenceReference ?? null,
       settlementLedgerId: remittance.affiliateSettlementFactId
         ? ledgerByAnySettlementFact.get(remittance.affiliateSettlementFactId) ?? null
         : null,
@@ -463,6 +494,142 @@ export async function listConstructionEnterprisePaid(
 
   const page = merged.slice(0, pageSize);
   const nextPosition = merged.length > pageSize ? page[page.length - 1] : null;
+
+  const paymentPageIds = page
+    .filter((entry) => entry.kind === "downstream_payment")
+    .map((entry) => entry.id);
+  const remittancePageIds = page
+    .filter((entry) => entry.kind === "affiliate_remittance_to_company")
+    .map((entry) => entry.id);
+
+  const [paymentAdjustments, remittanceAdjustments] = await Promise.all([
+    paymentPageIds.length
+      ? tx.projectAffiliatePaymentFact.findMany({
+          where: {
+            projectId,
+            adjustsFactId: { in: paymentPageIds },
+            entryKind: { in: ["reversal", "correction"] },
+            status: { in: ["pending_confirm", "confirmed"] }
+          },
+          select: {
+            id: true,
+            adjustsFactId: true,
+            entryKind: true,
+            status: true,
+            amountCents: true,
+            paidAt: true,
+            counterpartyName: true,
+            recordedByUserId: true
+          }
+        })
+      : Promise.resolve([]),
+    remittancePageIds.length
+      ? tx.projectUpstreamFundFact.findMany({
+          where: {
+            projectId,
+            adjustsFactId: { in: remittancePageIds },
+            entryKind: { in: ["reversal", "correction"] },
+            status: { in: ["pending_confirm", "confirmed"] }
+          },
+          select: {
+            id: true,
+            adjustsFactId: true,
+            entryKind: true,
+            status: true,
+            amountCents: true,
+            occurredAt: true,
+            counterpartyName: true,
+            companyEntityId: true,
+            affiliateCompanyContractId: true,
+            evidenceReference: true,
+            recordedByUserId: true
+          }
+        })
+      : Promise.resolve([])
+  ]);
+
+  const confirmedReversedIds = new Set<string>();
+  const pendingReversalByOriginal = new Map<string, string>();
+  const pendingCorrectionByOriginal = new Map<
+    string,
+    {
+      id: string;
+      amountCents: bigint;
+      occurredAt: Date;
+      counterpartyName: string;
+      companyEntityId?: string | null;
+      affiliateCompanyContractId?: string | null;
+      evidenceReference?: string | null;
+      recordedByUserId: string;
+    }
+  >();
+
+  for (const adj of paymentAdjustments) {
+    if (!adj.adjustsFactId) continue;
+    if (adj.entryKind === "reversal") {
+      if (adj.status === "confirmed") confirmedReversedIds.add(adj.adjustsFactId);
+      else pendingReversalByOriginal.set(adj.adjustsFactId, adj.id);
+    } else if (adj.entryKind === "correction" && adj.status === "pending_confirm") {
+      pendingCorrectionByOriginal.set(adj.adjustsFactId, {
+        id: adj.id,
+        amountCents: adj.amountCents,
+        occurredAt: adj.paidAt,
+        counterpartyName: adj.counterpartyName,
+        evidenceReference: null,
+        recordedByUserId: adj.recordedByUserId
+      });
+    }
+  }
+  for (const adj of remittanceAdjustments) {
+    if (!adj.adjustsFactId) continue;
+    if (adj.entryKind === "reversal") {
+      if (adj.status === "confirmed") confirmedReversedIds.add(adj.adjustsFactId);
+      else pendingReversalByOriginal.set(adj.adjustsFactId, adj.id);
+    } else if (adj.entryKind === "correction" && adj.status === "pending_confirm") {
+      pendingCorrectionByOriginal.set(adj.adjustsFactId, {
+        id: adj.id,
+        amountCents: adj.amountCents,
+        occurredAt: adj.occurredAt,
+        counterpartyName: adj.counterpartyName,
+        companyEntityId: adj.companyEntityId ?? null,
+        affiliateCompanyContractId: adj.affiliateCompanyContractId ?? null,
+        evidenceReference: adj.evidenceReference ?? null,
+        recordedByUserId: adj.recordedByUserId
+      });
+    }
+  }
+
+  for (const fact of page) {
+    const hasConfirmedReversal = confirmedReversedIds.has(fact.id);
+    const pendingReversalId = pendingReversalByOriginal.get(fact.id);
+    const pendingReplacement = pendingCorrectionByOriginal.get(fact.id);
+    const pendingCorrection: ConstructionEnterprisePaidPendingCorrection | null =
+      pendingReversalId && pendingReplacement
+        ? {
+            originalFactId: fact.id,
+            reversalFactId: pendingReversalId,
+            replacementFactId: pendingReplacement.id,
+            amountCents: pendingReplacement.amountCents,
+            occurredAt: pendingReplacement.occurredAt,
+            counterpartyName: pendingReplacement.counterpartyName,
+            companyEntityId: pendingReplacement.companyEntityId ?? null,
+            affiliateCompanyContractId:
+              pendingReplacement.affiliateCompanyContractId ?? null,
+            evidenceReference: pendingReplacement.evidenceReference ?? null,
+            recordedByUserId: pendingReplacement.recordedByUserId
+          }
+        : null;
+    fact.hasConfirmedReversal = hasConfirmedReversal;
+    fact.pendingCorrection = pendingCorrection;
+    fact.correctable =
+      fact.kind === "downstream_payment"
+        ? (fact.entryKind ?? "original") === "original" &&
+          !hasConfirmedReversal &&
+          !pendingCorrection
+        : ["original", "correction"].includes(fact.entryKind ?? "original") &&
+          !hasConfirmedReversal &&
+          !pendingCorrection;
+  }
 
   // 超付提示按结算账本口径计算；下钻会返回项目全部已确认事实中的账本余额，
   // 因此这里补充读取同账本事实，避免只按当前页误判。

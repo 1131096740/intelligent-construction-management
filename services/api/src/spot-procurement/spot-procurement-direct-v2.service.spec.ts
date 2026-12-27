@@ -2072,4 +2072,240 @@ describe("SpotProcurement direct V2 payment, closure, snapshots, and oversight",
     expect(confirmed.id).toBe("pay-created");
     expect(dupConfirmed.tx.spotProcurementPayment.create).toHaveBeenCalledTimes(1);
   });
+
+  it("allows non-material direct_v2 collaborator to abandon draft and withdraw submitted approval", async () => {
+    const updatedAt = new Date("2026-12-21T08:00:00.000Z");
+    const lockedVersion = {
+      id: "ver-1",
+      procurementId: "proc-1",
+      projectId: "project-1",
+      procurementCode: "LXCG-20261221-001",
+      currentVersionId: "ver-1",
+      rootStatus: "approved_in_progress",
+      versionStatus: "approved",
+      versionNo: 1,
+      requestProtocolVersion: 2,
+      supplierPartyId: null,
+      supplierKey: "supplier:1",
+      supplierNameSnapshot: "建材商行",
+      handlerUserId: "material-handler-1",
+      totalAmountCents: 100_000n
+    };
+    const makePayment = (status: "draft" | "approval_pending") => ({
+      id: "pay-direct-1",
+      projectId: "project-1",
+      procurementId: "proc-1",
+      procurementVersionId: "ver-1",
+      actualPurchaseBatchId: null,
+      draftOrigin: "direct_v2",
+      actualLines: null,
+      code: "LXCG-20261221-001-V1-P001",
+      status,
+      settlementAmountCents: 50_000n,
+      supplierBalanceAmountCents: 0n,
+      companyPaymentAmountCents: 50_000n,
+      paidAmountCents: 0n,
+      executedSupplierBalanceAmountCents: 0n,
+      canceledAmountCents: 0n,
+      canceledCompanyPaymentAmountCents: 0n,
+      canceledSupplierBalanceAmountCents: 0n,
+      paymentPath: "supplier_direct",
+      paymentMethod: "bank_transfer",
+      paymentType: "company_direct",
+      merchantNameSnapshot: "建材商行",
+      merchantPayeeMismatchNote: null,
+      payeePartyId: null,
+      payeeUserId: null,
+      payeeNameSnapshot: "建材商行",
+      payeeAccountNameSnapshot: "建材商行",
+      payeeBankNameSnapshot: "建行",
+      payeeBankAccountSnapshot: "62220001",
+      expectedPaymentAt: null,
+      paymentNote: null,
+      supportingAttachmentFileId: null,
+      merchantPaymentProofFileId: null,
+      balanceOverrideReason: null,
+      payerAccountKind: "company",
+      payerCompanyEntityId: "co-1",
+      payerCompanyNameSnapshot: "我方公司",
+      payerUnifiedSocialCreditCodeSnapshot: null,
+      originalDebtorCompanyId: null,
+      approvalAmountCents: 50_000n,
+      primaryPaymentChannelId: null,
+      handlerUserId: "collaborator-1",
+      createdByUserId: "collaborator-1",
+      submittedAt: status === "draft" ? null : updatedAt,
+      invalidatedAt: null,
+      updatedAt
+    });
+
+    // 1) Abandon unsubmitted direct_v2 draft as non-material collaborator (not version.handlerUserId)
+    const abandonTx = {
+      $queryRaw: jest.fn(async (query: { strings?: readonly string[] }) => {
+        const sql = query.strings?.join("?") ?? "";
+        if (sql.includes("jg_delete_unsubmitted_spot_payment")) {
+          return [{ deleted: true }];
+        }
+        if (
+          sql.includes('FROM "SpotProcurementVersion"') ||
+          sql.includes('FROM "SpotProcurementPayment" pay')
+        ) {
+          return [lockedVersion];
+        }
+        if (sql.includes('FROM "SpotProcurementPayment"')) {
+          return [makePayment("draft")];
+        }
+        return [];
+      }),
+      spotProcurementPayment: {
+        findMany: jest.fn().mockResolvedValue([makePayment("draft")])
+      },
+      user: {
+        findUnique: jest.fn().mockResolvedValue({ id: "collaborator-1", isActive: true })
+      },
+      approvalInstance: { findMany: jest.fn().mockResolvedValue([]) },
+      spotProcurementPaymentExecution: { findMany: jest.fn().mockResolvedValue([]) },
+      supplierBalanceReservation: { findMany: jest.fn().mockResolvedValue([]) },
+      spotProcurementPaymentInvoice: { findMany: jest.fn().mockResolvedValue([]) },
+      spotProcurementPaymentArchive: { findMany: jest.fn().mockResolvedValue([]) },
+      spotProcurementRefund: { findMany: jest.fn().mockResolvedValue([]) }
+    };
+    const abandonService = new SpotProcurementPaymentService(
+      {
+        $transaction: jest.fn(async (fn: (client: unknown) => Promise<unknown>) => fn(abandonTx))
+      } as never,
+      { record: jest.fn().mockResolvedValue(undefined) } as never,
+      makePilot() as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never
+    );
+    const abandoned = await abandonService.abandonDraft("pay-direct-1", "collaborator-1", {
+      expectedUpdatedAt: updatedAt.toISOString(),
+      reason: "误录草稿删除"
+    });
+    expect(abandoned).toMatchObject({ id: "pay-direct-1", status: "deleted", deleted: true });
+
+    // 2) Withdraw submitted direct_v2 payment approval as non-material collaborator
+    const withdrawTx = {
+      $queryRaw: jest
+        .fn()
+        .mockResolvedValueOnce([lockedVersion])
+        .mockResolvedValueOnce([makePayment("approval_pending")])
+        .mockResolvedValueOnce([
+          {
+            id: "appr-direct-1",
+            businessType: "spot_procurement_payment",
+            businessId: "pay-direct-1",
+            status: "approval_pending",
+            currentNodeIndex: 0,
+            frozenNodes: [
+              {
+                name: "项目经理审批",
+                roleKeys: ["project_manager"],
+                mode: "any",
+                approvedRoleKeys: [],
+                protocolVersion: 1,
+                executionMode: "serial"
+              }
+            ],
+            applicantUserId: "collaborator-1"
+          }
+        ]),
+      spotProcurementPayment: {
+        findMany: jest.fn().mockResolvedValue([makePayment("approval_pending")]),
+        update: jest.fn(
+          async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => ({
+            ...makePayment("approval_pending"),
+            ...data,
+            id: where.id
+          })
+        ),
+        create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => ({
+          id: "pay-direct-cloned-2",
+          ...data
+        }))
+      },
+      spotProcurementPaymentLine: {
+        findMany: jest.fn().mockResolvedValue([]),
+        createMany: jest.fn().mockResolvedValue({ count: 0 })
+      },
+      spotProcurementPaymentChannel: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "ch-direct-1",
+            sortOrder: 0,
+            channelType: "bank_transfer",
+            accountNameSnapshot: "建材商行",
+            accountNumberSnapshot: "62220001",
+            bankNameSnapshot: "建行",
+            channelNote: null,
+            isPrimary: true
+          }
+        ]),
+        create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => ({
+          id: "ch-direct-cloned-1",
+          ...data
+        }))
+      },
+      spotProcurementPaymentMethodOption: {
+        findMany: jest.fn().mockResolvedValue([
+          { paymentMethod: "bank_transfer", sortOrder: 0 }
+        ]),
+        createMany: jest.fn().mockResolvedValue({ count: 1 })
+      },
+      spotProcurementPaymentAttachment: {
+        findMany: jest.fn().mockResolvedValue([]),
+        createMany: jest.fn().mockResolvedValue({ count: 0 })
+      },
+      user: {
+        findUnique: jest.fn().mockResolvedValue({ id: "collaborator-1", isActive: true })
+      },
+      approvalInstance: {
+        update: jest.fn().mockResolvedValue({})
+      },
+      approvalActionLog: {
+        count: jest.fn().mockResolvedValue(0),
+        create: jest.fn().mockResolvedValue({})
+      },
+      auditLog: {
+        findMany: jest.fn().mockResolvedValue([]),
+        create: jest.fn().mockResolvedValue({})
+      }
+    };
+    const withdrawService = new SpotProcurementPaymentService(
+      {
+        $transaction: jest.fn(async (fn: (client: unknown) => Promise<unknown>) => fn(withdrawTx))
+      } as never,
+      { record: jest.fn().mockResolvedValue(undefined) } as never,
+      makePilot() as never,
+      { releaseReservation: jest.fn().mockResolvedValue(undefined) } as never,
+      {} as never,
+      {} as never,
+      { tryRefreshLatestForBusiness: jest.fn().mockResolvedValue(undefined) } as never,
+      {} as never,
+      {} as never
+    );
+    const withdrawn = await withdrawService.withdrawApproval(
+      "pay-direct-1",
+      "collaborator-1",
+      "需补充收款银行信息"
+    );
+    expect(withdrawn).toMatchObject({
+      status: "withdrawn",
+      newDraftPaymentId: "pay-direct-cloned-2"
+    });
+    expect(withdrawTx.spotProcurementPayment.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          draftOrigin: "direct_v2",
+          handlerUserId: "collaborator-1",
+          status: "draft"
+        })
+      })
+    );
+  });
 });

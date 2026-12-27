@@ -556,7 +556,7 @@ function buildFallbackCandidateFromDetail(
     outboundNetRemainingYuan: out.netRemainingPrincipalYuan,
     outboundConfirmedBilateralOffsetYuan: out.totalConfirmedBilateralOffsetYuan,
     inboundTotalPrincipalYuan: inbound.totalPrincipalYuan,
-    inboundFormalOccupiedYuan: inbound.totalFormalOccupiedYuan,
+    inboundFormalOccupiedYuan: inbound.totalFormalReservedYuan,
     inboundNetRemainingYuan: inbound.netRemainingPrincipalYuan,
     inboundAvailableForOffsetYuan: inbound.totalAvailableForFormalApplyYuan,
     inboundConfirmedBilateralOffsetYuan:

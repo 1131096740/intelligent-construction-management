@@ -129,7 +129,7 @@
                   unit="yuan"
                   :max-decimals="4"
                   placeholder="填写后自动计算：审定净额 = 扣前 − 扣款"
-                  :disabled="busy || readOnly || isNegativeSettlement"
+                  :disabled="busy || readOnly || (isNegativeSettlement && !grossAmountYuan.trim())"
                   aria-label="送审/扣前金额（元，选填）"
                 />
               </t-form-item>
@@ -139,7 +139,7 @@
                   unit="yuan"
                   :max-decimals="4"
                   placeholder="例如：500.00"
-                  :disabled="busy || readOnly || isNegativeSettlement"
+                  :disabled="busy || readOnly || (isNegativeSettlement && !deductionAmountYuan.trim())"
                   aria-label="扣款金额（元，选填）"
                 />
               </t-form-item>
@@ -152,7 +152,7 @@
                   unit="yuan"
                   :max-decimals="4"
                   placeholder="例如：1500.00"
-                  :disabled="busy || readOnly || isNegativeSettlement || isUpwardContract"
+                  :disabled="busy || readOnly || (isNegativeSettlement && !retentionAmountYuan.trim()) || isUpwardContract"
                   aria-label="质保金扣留（元，选填）"
                 />
               </t-form-item>
@@ -196,7 +196,7 @@
               </t-button>
             </div>
             <p class="signed-settlements__aux-hint">
-              说明：以上结算分类、扣前金额、扣款金额、质保金扣留与核算备注将随已签结算单正式提交入库；质保金扣留将自动扣减合同可付上限。下方发票信息卡仅用于本机核对，正式票据请随双方已签附件一并上传。
+              说明：以上结算分类、扣前金额、扣款金额、质保金扣留、核算备注及下方发票信息将随已签结算单正式保存并提交入库；质保金扣留将自动扣减合同可付上限。正式票据影像请随双方已签附件一并上传。
             </p>
           </div>
         </div>
@@ -627,6 +627,97 @@ function normalizeOptionalYuanForDirtyCheck(value: string | null | undefined): s
   return units === 0n ? "" : normalized;
 }
 
+const INVOICE_NOTE_PREFIX = "【发票信息】";
+const INVOICE_TYPE_LABEL_BY_CODE: Record<Exclude<InvoiceSlotDraft["invoiceType"], "">, string> = {
+  vat_special: "增值税专用发票",
+  vat_general: "增值税普通发票",
+  none: "暂无需发票"
+};
+const INVOICE_TYPE_CODE_BY_LABEL: Record<string, InvoiceSlotDraft["invoiceType"]> = {
+  增值税专用发票: "vat_special",
+  增值税普通发票: "vat_general",
+  暂无需发票: "none"
+};
+
+function hasInvoiceSlotContent(draft: InvoiceSlotDraft): boolean {
+  return Boolean(
+    draft.invoiceType ||
+      draft.invoiceNumber.trim() ||
+      draft.taxRatePercent.trim() ||
+      draft.taxInclusiveAmountYuan.trim() ||
+      draft.attachmentNote.trim()
+  );
+}
+
+function serializeInvoiceSlotLine(draft: InvoiceSlotDraft): string {
+  if (!hasInvoiceSlotContent(draft)) return "";
+  const segments: string[] = [];
+  if (draft.invoiceType) {
+    segments.push(`票种：${INVOICE_TYPE_LABEL_BY_CODE[draft.invoiceType]}`);
+  }
+  if (draft.invoiceNumber.trim()) {
+    segments.push(`发票号：${draft.invoiceNumber.trim().replace(/\r?\n/gu, " ")}`);
+  }
+  if (draft.invoiceType !== "none") {
+    const rate = draft.taxRatePercent.trim().replace(/%$/u, "");
+    if (rate) segments.push(`税率：${rate}%`);
+    if (draft.taxInclusiveAmountYuan.trim()) {
+      segments.push(`含税金额：${draft.taxInclusiveAmountYuan.trim()}`);
+    }
+  }
+  if (draft.attachmentNote.trim()) {
+    segments.push(`票据备注：${draft.attachmentNote.trim().replace(/\r?\n/gu, " ")}`);
+  }
+  return segments.length ? `${INVOICE_NOTE_PREFIX}${segments.join("｜")}` : "";
+}
+
+function composeAccountingNoteWithInvoice(noteText: string, draft: InvoiceSlotDraft): string | null {
+  const cleanNote = noteText.trim();
+  const invoiceLine = serializeInvoiceSlotLine(draft);
+  const parts = [cleanNote, invoiceLine].filter(Boolean);
+  return parts.length ? parts.join("\n") : null;
+}
+
+function parseAccountingNoteWithInvoice(rawNote: string | null | undefined): {
+  noteText: string;
+  invoiceDraft: InvoiceSlotDraft;
+} {
+  const invoiceDraft: InvoiceSlotDraft = {
+    ...createEmptyInvoiceSlotDraft(),
+    taxRatePercent: ""
+  };
+  const trimmed = (rawNote ?? "").trim();
+  if (!trimmed) return { noteText: "", invoiceDraft };
+  const keptLines: string[] = [];
+  for (const line of trimmed.split(/\r?\n/u)) {
+    const trimmedLine = line.trim();
+    if (trimmedLine.startsWith(INVOICE_NOTE_PREFIX)) {
+      const body = trimmedLine.slice(INVOICE_NOTE_PREFIX.length);
+      for (const segment of body.split("｜")) {
+        const part = segment.trim();
+        if (part.startsWith("票种：")) {
+          const label = part.slice("票种：".length).trim();
+          invoiceDraft.invoiceType = INVOICE_TYPE_CODE_BY_LABEL[label] ?? "";
+        } else if (part.startsWith("发票号：")) {
+          invoiceDraft.invoiceNumber = part.slice("发票号：".length).trim();
+        } else if (part.startsWith("税率：")) {
+          invoiceDraft.taxRatePercent = part.slice("税率：".length).trim().replace(/%$/u, "");
+        } else if (part.startsWith("含税金额：")) {
+          invoiceDraft.taxInclusiveAmountYuan = part.slice("含税金额：".length).trim().replace(/元$/u, "");
+        } else if (part.startsWith("票据备注：")) {
+          invoiceDraft.attachmentNote = part.slice("票据备注：".length).trim();
+        }
+      }
+    } else {
+      keptLines.push(line);
+    }
+  }
+  return {
+    noteText: keptLines.join("\n").trim(),
+    invoiceDraft
+  };
+}
+
 function echoOptionalNonZeroYuan(value: string | null | undefined): string {
   if (!value || !value.trim()) return "";
   const units = parseYuanToTenThousandthsBigInt(value);
@@ -685,8 +776,12 @@ const accountingValidationError = computed(() => {
     retentionUnits = BigInt(res.normalized.replace(".", ""));
     if (retentionUnits < 0n) return "质保金扣留金额不能为负数";
   }
-  if (auxDetailNote.value.trim().length > 1000) {
-    return "核算备注不能超过 1000 个字符";
+  const composedAccountingNote = composeAccountingNoteWithInvoice(
+    auxDetailNote.value,
+    invoiceSlotDraft.value
+  );
+  if ((composedAccountingNote ?? "").length > 1000) {
+    return "核算备注与发票信息合计不能超过 1000 个字符";
   }
   if (isUpwardContract.value && retentionUnits > 0n) {
     return "对上合同结算不能扣留质保金";
@@ -740,6 +835,14 @@ watch([grossAmountYuan, deductionAmountYuan], () => {
 watch(isUpwardContract, (upward) => {
   if (upward && !hydratingForm && !readOnly.value && retentionAmountYuan.value.trim()) {
     retentionAmountYuan.value = "";
+  }
+});
+
+watch(isNegativeSettlement, (negative) => {
+  if (negative && !hydratingForm && !readOnly.value) {
+    if (grossAmountYuan.value.trim()) grossAmountYuan.value = "";
+    if (deductionAmountYuan.value.trim()) deductionAmountYuan.value = "";
+    if (retentionAmountYuan.value.trim()) retentionAmountYuan.value = "";
   }
 });
 
@@ -1093,7 +1196,9 @@ function show(row: SignedSettlementRow) {
     grossAmountYuan.value = row.grossAmountYuan?.trim() ?? "";
     deductionAmountYuan.value = echoOptionalNonZeroYuan(row.deductionAmountYuan);
     retentionAmountYuan.value = echoOptionalNonZeroYuan(row.retentionWithheldYuan);
-    auxDetailNote.value = row.accountingNote?.trim() ?? "";
+    const parsedAccountingNote = parseAccountingNoteWithInvoice(row.accountingNote);
+    auxDetailNote.value = parsedAccountingNote.noteText;
+    invoiceSlotDraft.value = parsedAccountingNote.invoiceDraft;
     auxExpanded.value = Boolean(
       row.settlementCategory === "final" ||
       grossAmountYuan.value ||
@@ -1101,10 +1206,6 @@ function show(row: SignedSettlementRow) {
       retentionAmountYuan.value ||
       auxDetailNote.value
     );
-    invoiceSlotDraft.value = {
-      ...createEmptyInvoiceSlotDraft(),
-      taxRatePercent: ""
-    };
     notice.value = row.reviewReason ?? "";
   } finally {
     hydratingForm = false;
@@ -1143,7 +1244,7 @@ const hasUnsavedSettlementDraft = computed(() => {
     normalizeOptionalYuanForDirtyCheck(grossAmountYuan.value) !== savedGross ||
     normalizeOptionalYuanForDirtyCheck(deductionAmountYuan.value) !== savedDeduction ||
     normalizeOptionalYuanForDirtyCheck(retentionAmountYuan.value) !== savedRetention ||
-    auxDetailNote.value.trim() !== savedNote ||
+    (composeAccountingNoteWithInvoice(auxDetailNote.value, invoiceSlotDraft.value) ?? "") !== savedNote ||
     currentFileIds !== savedFileIds
   );
 });
@@ -1276,6 +1377,7 @@ function save(submit: boolean) {
     }
     const option = contracts.value.find(item => key(item) === contractKey.value);
     if (!option) return;
+    const negative = isNegativeSettlement.value;
     const saved = await saveSignedSettlement(projectId.value, {
       contractKind: option.kind,
       contractId: option.id,
@@ -1283,10 +1385,10 @@ function save(submit: boolean) {
       amountYuan: amount.value,
       fileIds: attachments.value.map(file => file.fileId),
       settlementCategory: settlementCategory.value,
-      grossAmountYuan: grossAmountYuan.value.trim() || null,
-      deductionAmountYuan: deductionAmountYuan.value.trim() || "0",
-      retentionWithheldYuan: isUpwardContract.value ? "0" : (retentionAmountYuan.value.trim() || "0"),
-      accountingNote: auxDetailNote.value.trim() || null
+      grossAmountYuan: negative ? null : (grossAmountYuan.value.trim() || null),
+      deductionAmountYuan: negative ? "0" : (deductionAmountYuan.value.trim() || "0"),
+      retentionWithheldYuan: negative || isUpwardContract.value ? "0" : (retentionAmountYuan.value.trim() || "0"),
+      accountingNote: composeAccountingNoteWithInvoice(auxDetailNote.value, invoiceSlotDraft.value)
     }, selected.value);
     show(saved);
     if (submit) {
@@ -1379,9 +1481,16 @@ const reviewConfirmFacts = computed<SensitiveActionFact[]>(() => {
   if (expectedYuan.value) {
     facts.push({ label: "入账后预计累计", value: formatYuanDisplay(expectedYuan.value) });
   }
-  const noteVal = auxDetailNote.value.trim() || row.accountingNote || "";
+  const parsedRowNote = parseAccountingNoteWithInvoice(row.accountingNote);
+  const noteVal = auxDetailNote.value.trim() || parsedRowNote.noteText || "";
   if (noteVal) {
     facts.push({ label: "核算备注", value: noteVal });
+  }
+  const invoiceSummaryVal =
+    formatInvoiceSlotSummary(invoiceSlotDraft.value) ||
+    formatInvoiceSlotSummary(parsedRowNote.invoiceDraft);
+  if (invoiceSummaryVal) {
+    facts.push({ label: "发票信息", value: invoiceSummaryVal });
   }
   if (reason.value.trim()) {
     facts.push({

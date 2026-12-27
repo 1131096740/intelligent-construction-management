@@ -694,4 +694,65 @@ describe("ProjectExpenseService withdrawal authority", () => {
       makeDraftService().service.abandonDraft("project-1", "expense-1", "outsider-1")
     ).rejects.toBeInstanceOf(ForbiddenException);
   });
+
+  it("advertises edit_draft, resubmit, and abandon_draft in getActionCapability for both applicant and handler after withdrawal", async () => {
+    const makeCapPrisma = () => ({
+      projectExpenseRequest: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: "expense-draft-1",
+          projectId: "project-1",
+          expenseType: "other",
+          expenseSubtype: null,
+          status: "draft",
+          applicantUserId: "applicant-1",
+          handlerUserId: "handler-2",
+          attachmentFileId: null,
+          purchaseExecutedAt: null,
+          receiptConfirmedAt: null,
+          paidAmountCents: 0n,
+          voidedAt: null
+        })
+      },
+      user: {
+        findUnique: jest.fn().mockResolvedValue({ id: "u", isActive: true })
+      },
+      position: {
+        findMany: jest.fn().mockResolvedValue([])
+      },
+      userPosition: {
+        findMany: jest.fn().mockResolvedValue([])
+      },
+      projectMember: {
+        findMany: jest.fn().mockResolvedValue([])
+      },
+      pdfDocument: {
+        findFirst: jest.fn().mockResolvedValue(null)
+      }
+    });
+
+    const applicantService = new ProjectExpenseService(makeCapPrisma() as never);
+    const applicantCap = await applicantService.getActionCapability(
+      "project-1",
+      "expense-draft-1",
+      "applicant-1"
+    );
+    expect(applicantCap.availableActions).toEqual(
+      expect.arrayContaining(["edit_draft", "resubmit", "abandon_draft"])
+    );
+
+    const handlerService = new ProjectExpenseService(makeCapPrisma() as never);
+    const handlerCap = await handlerService.getActionCapability(
+      "project-1",
+      "expense-draft-1",
+      "handler-2"
+    );
+    expect(handlerCap.availableActions).toEqual(
+      expect.arrayContaining(["edit_draft", "resubmit", "abandon_draft"])
+    );
+
+    const outsiderService = new ProjectExpenseService(makeCapPrisma() as never);
+    await expect(
+      outsiderService.getActionCapability("project-1", "expense-draft-1", "outsider-1")
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
 });

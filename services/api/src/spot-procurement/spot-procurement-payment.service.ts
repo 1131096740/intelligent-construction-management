@@ -1558,9 +1558,16 @@ export class SpotProcurementPaymentService {
         this.pilot.assertEnabled(version.projectId);
         const payments = await this.lockProcurementPayments(tx, version.procurementId);
         const payment = this.requirePayment(payments, paymentId);
-        await this.requireHandler(tx, version, actorUserId, payment);
-        if (payment.handlerUserId !== actorUserId) {
-          throw new ForbiddenException("只有当前采购经办人可以放弃付款草稿");
+        if (payment.draftOrigin === "direct_v2") {
+          await this.requireActiveUser(tx, actorUserId, "付款经办人不存在或已停用");
+          if (payment.handlerUserId !== actorUserId) {
+            throw new ForbiddenException("只有当前付款草稿经办人可以放弃付款草稿");
+          }
+        } else {
+          await this.requireHandler(tx, version, actorUserId, payment);
+          if (payment.handlerUserId !== actorUserId) {
+            throw new ForbiddenException("只有当前采购经办人可以放弃付款草稿");
+          }
         }
         if (payment.status === "invalidated" && payment.invalidatedAt) {
           return this.paymentReadModel(payment);
@@ -2750,12 +2757,22 @@ export class SpotProcurementPaymentService {
           throw new ConflictException("当前付款申请不在审批中，不能撤回");
         }
         const approval = await this.requireLockedApproval(tx, payment.id);
-        await this.requireHandler(tx, version, actorUserId, payment);
-        if (
-          actorUserId !== payment.handlerUserId ||
-          actorUserId !== approval.applicantUserId
-        ) {
-          throw new ForbiddenException("只有采购经办人可以撤回付款审批");
+        if (payment.draftOrigin === "direct_v2") {
+          await this.requireActiveUser(tx, actorUserId, "付款经办人不存在或已停用");
+          if (
+            actorUserId !== payment.handlerUserId ||
+            actorUserId !== approval.applicantUserId
+          ) {
+            throw new ForbiddenException("只有发起付款审批的经办人可以撤回付款审批");
+          }
+        } else {
+          await this.requireHandler(tx, version, actorUserId, payment);
+          if (
+            actorUserId !== payment.handlerUserId ||
+            actorUserId !== approval.applicantUserId
+          ) {
+            throw new ForbiddenException("只有采购经办人可以撤回付款审批");
+          }
         }
         await assertCanWithdrawApprovalInstanceBeforeFirstApproval(tx, approval);
         const withdrawReason = reason?.trim() || "采购经办人撤回付款审批";

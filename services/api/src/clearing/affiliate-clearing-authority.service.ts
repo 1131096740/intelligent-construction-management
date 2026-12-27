@@ -307,7 +307,7 @@ export class AffiliateClearingAuthorityService {
       options.push(
         ...obligations.filter((obligation) => isEffective(obligation.effectiveFrom, obligation.effectiveTo, now)).map((obligation) => ({
           selectionRef: this.selectionRefs.issue(
-            this.selectionBinding(actorUserId, authority.id, authority.authorityFingerprint, "guarantee", obligation.obligationId, 1)
+            this.selectionBinding(actorUserId, authority.id, authority.authorityFingerprint, "guarantee", obligation.obligationId, authority.versionNo)
           ),
           optionKind: "guarantee",
           label: "保证金义务",

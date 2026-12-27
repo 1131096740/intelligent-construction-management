@@ -1692,7 +1692,7 @@ export async function downloadSpotProcurementLedger(query: SpotProcurementListQu
   const blob = await response.blob();
   const disposition = response.headers.get("Content-Disposition") ?? "";
   const match = /filename\*=UTF-8''([^;]+)/u.exec(disposition);
-  const fileName = match ? decodeURIComponent(match[1]) : "${fallback}";
+  const fileName = match ? decodeURIComponent(match[1]) : "零星采购台账.xlsx";
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = url;
@@ -2643,6 +2643,9 @@ function withQuery(
     projectId?: string;
     status?: string;
     keyword?: string;
+    dateFrom?: string;
+    dateTo?: string;
+    sort?: string;
     page?: number;
     pageSize?: number;
     view?: string;
@@ -2653,6 +2656,9 @@ function withQuery(
   appendTrimmed(search, "projectId", query.projectId);
   appendTrimmed(search, "status", query.status);
   appendTrimmed(search, "keyword", query.keyword);
+  appendTrimmed(search, "dateFrom", query.dateFrom);
+  appendTrimmed(search, "dateTo", query.dateTo);
+  appendTrimmed(search, "sort", query.sort);
   appendTrimmed(search, "view", query.view);
   appendTrimmed(search, "surface", query.surface);
   if (query.page !== undefined) search.set("page", String(query.page));

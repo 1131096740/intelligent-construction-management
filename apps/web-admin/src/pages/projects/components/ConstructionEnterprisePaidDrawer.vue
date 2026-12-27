@@ -24,6 +24,7 @@ import {
 import { formatUnknownApiError } from "../../../api/error-message";
 import JgBusinessHelp from "../../../components/JgBusinessHelp.vue";
 import JgSlideDrawer from "../../../components/JgSlideDrawer.vue";
+import JgStatusTag from "../../../components/JgStatusTag.vue";
 import { useCompactViewport } from "../../../composables/useCompactViewport";
 import { centsTextToInputYuanText, formatCentsDisplay, yuanTextToCentsText } from "../../../lib/money";
 import JgMoneyInput from "../../../components/JgMoneyInput.vue";
@@ -350,6 +351,9 @@ function handleRemittanceContractChange(contractId: string) {
 function canRequestCorrection(entry: ProjectConstructionEnterprisePaidEntryReadModel) {
   if (isAccountantReadonly.value) return false;
   if (entry.direction === "decrease") return false;
+  if (entry.correctable === false || entry.hasConfirmedReversal || entry.pendingCorrection) {
+    return false;
+  }
   if (!correctionCapability.value.includes("request_construction_payment_correction")) {
     return false;
   }
@@ -369,6 +373,9 @@ function canConfirmCorrection() {
       "confirm_construction_payment_correction"
     )
   );
+}
+function canConfirmPendingCorrection(entry: ProjectConstructionEnterprisePaidEntryReadModel) {
+  return Boolean(entry.pendingCorrection) && canConfirmCorrection();
 }
 
 async function loadOriginalRemittanceMetadata(entryId: string) {
@@ -430,6 +437,45 @@ function openCorrection(entry: ProjectConstructionEnterprisePaidEntryReadModel) 
   correctionVisible.value = true;
   if (entry.kind === "affiliate_remittance_to_company") {
     void loadOriginalRemittanceMetadata(entry.id);
+  }
+}
+
+function openConfirmPendingCorrection(entry: ProjectConstructionEnterprisePaidEntryReadModel) {
+  const pending = entry.pendingCorrection;
+  if (!pending) return;
+  correctionTarget.value = entry;
+  correctionStage.value = "confirm";
+  correctionError.value = "";
+  originalRemittanceFact.value = null;
+  remittanceReferenceOptions.value = null;
+  remittanceCompanyContext.value = null;
+  crossedCorrection.value = false;
+  crossCorrectionWarning.value = "";
+  targetOpeningTreatment.value = null;
+  correctionForm.amountYuan = centsTextToInputYuanText(pending.amountCents);
+  correctionForm.occurredAt = dateText(pending.occurredAt);
+  correctionForm.counterpartyName = pending.counterpartyName;
+  correctionForm.companyEntityId = pending.companyEntityId ?? "";
+  correctionForm.affiliateCompanyContractId = pending.affiliateCompanyContractId ?? "";
+  correctionForm.affiliateSettlementFactId = "";
+  correctionForm.invoiceRecordId = "";
+  correctionForm.evidenceReference = pending.evidenceReference ?? "";
+  correctionForm.fundOpeningTreatment = "";
+  correctionForm.correctionReason = "";
+  correctionForm.confirmationPassword = "";
+  correctionForm.confirmationActionId = crypto.randomUUID();
+  correctionForm.selfReviewReason = "";
+  correctionForm.skipFundBalanceOnCrossCorrection = false;
+  correctionForm.fundBalanceSkippedReason = "";
+  correctionVisible.value = true;
+  if (entry.kind === "affiliate_remittance_to_company") {
+    void fetchProjectUpstreamFundReferenceOptions(props.projectId)
+      .then((refOptions) => {
+        if (correctionTarget.value?.id === entry.id) {
+          remittanceReferenceOptions.value = refOptions;
+        }
+      })
+      .catch(() => undefined);
   }
 }
 
@@ -509,7 +555,7 @@ async function submitCorrectionRequest() {
       counterpartyName:
         entry.kind === "downstream_payment"
           ? correctionForm.counterpartyName || undefined
-          : undefined,
+          : selectedRemittanceContract.value?.companyEntityNameSnapshot || undefined,
       ...(entry.kind === "affiliate_remittance_to_company"
         ? {
             ...(correctionForm.companyEntityId
@@ -548,6 +594,8 @@ async function submitCorrectionRequest() {
     message.value = crossedCorrection.value
       ? "更正已提出并检测到跨「余额核对更正」：须由财务主管核实余额后勾选仅更正业务台账并密码确认。"
       : "更正已提出（反转 + 重登），等待财务主管确认。";
+    await load(true);
+    emit("saved");
   } catch (submitError) {
     correctionError.value = formatUnknownApiError(submitError, "施工企业付款更正提出失败");
   } finally {
@@ -685,7 +733,7 @@ async function submitCorrectionConfirmation() {
             { colKey: 'occurredAt', title: '时间', width: 120 },
             { colKey: 'amount', title: '金额', width: 150, align: 'right' },
             { colKey: 'overpaid', title: '超付提示', width: 130 },
-            { colKey: 'actions', title: '操作', width: 110 }
+            { colKey: 'actions', title: '操作', width: 130 }
           ]"
           :loading="loading"
           size="small"
@@ -713,13 +761,32 @@ async function submitCorrectionConfirmation() {
           </template>
           <template #actions="{ row }">
             <t-button
-              v-if="canRequestCorrection(row)"
+              v-if="canConfirmPendingCorrection(row)"
+              size="small"
+              theme="primary"
+              variant="text"
+              @click="openConfirmPendingCorrection(row)"
+            >
+              确认更正
+            </t-button>
+            <JgStatusTag
+              v-else-if="row.pendingCorrection"
+              tone="warning"
+              label="更正待确认"
+            />
+            <t-button
+              v-else-if="canRequestCorrection(row)"
               size="small"
               variant="text"
               @click="openCorrection(row)"
             >
               更正
             </t-button>
+            <JgStatusTag
+              v-else-if="row.hasConfirmedReversal"
+              tone="default"
+              label="已冲正"
+            />
             <span v-else>—</span>
           </template>
         </t-table>
@@ -755,12 +822,32 @@ async function submitCorrectionConfirmation() {
             >
               超付 {{ formatYuan(row.overpaidCents) }}
             </t-tag>
+            <JgStatusTag
+              v-if="row.pendingCorrection && !canConfirmPendingCorrection(row)"
+              tone="warning"
+              label="更正待确认"
+            />
+            <JgStatusTag
+              v-else-if="row.hasConfirmedReversal"
+              tone="default"
+              label="已冲正"
+            />
           </div>
           <div
-            v-if="canRequestCorrection(row)"
+            v-if="canConfirmPendingCorrection(row) || canRequestCorrection(row)"
             class="construction-paid-drawer__card-actions"
           >
             <t-button
+              v-if="canConfirmPendingCorrection(row)"
+              size="small"
+              theme="primary"
+              variant="outline"
+              @click="openConfirmPendingCorrection(row)"
+            >
+              确认更正
+            </t-button>
+            <t-button
+              v-else-if="canRequestCorrection(row)"
               size="small"
               variant="outline"
               @click="openCorrection(row)"
@@ -899,7 +986,7 @@ async function submitCorrectionConfirmation() {
             </t-radio>
           </t-radio-group>
         </label>
-        <label>
+        <label v-if="correctionStage === 'request' || correctionForm.correctionReason">
           更正原因
           <t-input
             v-model="correctionForm.correctionReason"

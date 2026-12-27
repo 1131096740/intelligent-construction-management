@@ -21,6 +21,7 @@ import {
 import { formatUnknownApiError } from "../../../api/error-message";
 import JgBusinessHelp from "../../../components/JgBusinessHelp.vue";
 import JgSlideDrawer from "../../../components/JgSlideDrawer.vue";
+import JgStatusTag from "../../../components/JgStatusTag.vue";
 import { useCompactViewport } from "../../../composables/useCompactViewport";
 import { centsTextToInputYuanText, formatCentsDisplay, yuanTextToCentsText } from "../../../lib/money";
 import JgMoneyInput from "../../../components/JgMoneyInput.vue";
@@ -44,9 +45,13 @@ const visible = computed({
   set: (value: boolean) => emit("update:modelValue", value)
 });
 const auth = useAuthStore();
+const registrationPickerRef = ref<InstanceType<typeof DurableFilePicker>>();
+const correctionPickerRef = ref<InstanceType<typeof DurableFilePicker>>();
 const registrationEvidenceFiles = ref<UploadFile[]>([]);
 const correctionEvidenceFiles = ref<UploadFile[]>([]);
 const deductionScopePrefix = `construction-deduction:${crypto.randomUUID()}`;
+const registrationScopeNonce = ref(crypto.randomUUID());
+const correctionScopeNonce = ref(crypto.randomUUID());
 const runAttachmentMutation = async (task: () => Promise<void>) => { await task(); };
 
 const loading = ref(false);
@@ -89,6 +94,7 @@ const confirmationSubmitting = ref(false);
 
 const correctionVisible = ref(false);
 const correctionTarget = ref<ProjectConstructionEnterpriseDeductionListItemReadModel | null>(null);
+const correctionTargetOriginalId = ref("");
 const correctionStage = ref<"request" | "confirm">("request");
 const correctionSubmitting = ref(false);
 const correctionError = ref("");
@@ -140,6 +146,38 @@ function canConfirmCorrection() {
   return correctionCapability.value.includes(
     "confirm_construction_payment_correction"
   );
+}
+
+function canConfirmPendingCorrection(row: ProjectConstructionEnterpriseDeductionListItemReadModel) {
+  if (!canConfirmCorrection()) return false;
+  if (row.entryKind === "correction" && row.status === "pending_confirm" && Boolean(row.adjustsFactId)) {
+    return true;
+  }
+  return row.entryKind === "original" && Boolean(row.pendingCorrection);
+}
+
+async function clearRegistrationEvidence() {
+  const stagedIds = registrationEvidenceFiles.value
+    .map((file) => (file.raw as (File & { uploadRequestKey?: string }) | undefined)?.uploadRequestKey)
+    .filter((id): id is string => Boolean(id));
+  if (stagedIds.length) {
+    await registrationPickerRef.value?.removeConfirmed(stagedIds).catch(() => undefined);
+  }
+  registrationEvidenceFiles.value = [];
+  registration.evidenceFile = null;
+  registrationScopeNonce.value = crypto.randomUUID();
+}
+
+async function clearCorrectionEvidence() {
+  const stagedIds = correctionEvidenceFiles.value
+    .map((file) => (file.raw as (File & { uploadRequestKey?: string }) | undefined)?.uploadRequestKey)
+    .filter((id): id is string => Boolean(id));
+  if (stagedIds.length) {
+    await correctionPickerRef.value?.removeConfirmed(stagedIds).catch(() => undefined);
+  }
+  correctionEvidenceFiles.value = [];
+  correctionEvidenceFile.value = null;
+  correctionScopeNonce.value = crypto.randomUUID();
 }
 
 async function load(reset = true) {
@@ -278,7 +316,7 @@ async function submitRegistration() {
     registration.feeName = "";
     registration.amountYuan = "";
     registration.occurredAt = today();
-    registration.evidenceFile = null;
+    await clearRegistrationEvidence();
     message.value = evidenceAttached
       ? "扣费已登记待确认；书面依据已引用，确认后才会减少施工企业持有资金。"
       : "扣费已登记待确认；未附依据按口头通知由财务主管确认后才计入。";
@@ -347,12 +385,38 @@ async function submitConfirmation() {
 
 function openCorrection(row: ProjectConstructionEnterpriseDeductionListItemReadModel) {
   correctionTarget.value = row;
+  correctionTargetOriginalId.value = row.id;
   correctionStage.value = "request";
   correctionError.value = "";
+  correctionEvidenceFiles.value = [];
   correctionEvidenceFile.value = null;
+  correctionScopeNonce.value = crypto.randomUUID();
   correctionForm.feeName = row.feeName;
   correctionForm.amountYuan = centsTextToInputYuanText(row.amountCents);
   correctionForm.occurredAt = dateText(row.occurredAt);
+  correctionForm.correctionReason = "";
+  correctionForm.confirmationPassword = "";
+  correctionForm.confirmationActionId = crypto.randomUUID();
+  correctionForm.selfReviewReason = "";
+  correctionVisible.value = true;
+}
+
+function openConfirmPendingCorrection(row: ProjectConstructionEnterpriseDeductionListItemReadModel) {
+  const originalFactId =
+    row.entryKind === "original" ? row.id : row.adjustsFactId ?? "";
+  if (!originalFactId) return;
+  const pending = row.pendingCorrection;
+  correctionTarget.value = row;
+  correctionTargetOriginalId.value = originalFactId;
+  correctionStage.value = "confirm";
+  correctionError.value = "";
+  correctionEvidenceFiles.value = [];
+  correctionEvidenceFile.value = null;
+  correctionForm.feeName = pending?.feeName ?? row.feeName;
+  correctionForm.amountYuan = centsTextToInputYuanText(
+    pending?.amountCents ?? row.amountCents
+  );
+  correctionForm.occurredAt = dateText(pending?.occurredAt ?? row.occurredAt);
   correctionForm.correctionReason = "";
   correctionForm.confirmationPassword = "";
   correctionForm.confirmationActionId = crypto.randomUUID();
@@ -388,10 +452,13 @@ async function submitCorrectionRequest() {
       occurredAt: correctionForm.occurredAt || undefined,
       ...(evidenceFileId ? { evidenceFileId } : {})
     });
+    await clearCorrectionEvidence();
     correctionStage.value = "confirm";
     confirmationError.value = "";
     correctionError.value = "";
     message.value = "更正已提出（反转 + 重登），等待财务主管确认。";
+    await load(true);
+    emit("saved");
   } catch (submitError) {
     correctionError.value = formatUnknownApiError(submitError, "提出施工企业扣费更正失败");
   } finally {
@@ -400,8 +467,8 @@ async function submitCorrectionRequest() {
 }
 
 async function submitCorrectionConfirmation() {
-  const row = correctionTarget.value;
-  if (!row) return;
+  const originalFactId = correctionTargetOriginalId.value || correctionTarget.value?.id;
+  if (!originalFactId) return;
   correctionSubmitting.value = true;
   correctionError.value = "";
   try {
@@ -410,13 +477,14 @@ async function submitCorrectionConfirmation() {
     await confirmDeductionCorrectionWithCapability(
       props.projectId,
       "affiliate_deduction",
-      row.id,
+      originalFactId,
       {
         confirmationPassword: correctionForm.confirmationPassword,
         confirmationActionId: correctionForm.confirmationActionId,
         selfReviewReason: correctionForm.selfReviewReason.trim() || undefined
       }
     );
+    correctionForm.confirmationPassword = "";
     correctionVisible.value = false;
     message.value = "扣费更正已确认；原记录保留，净额与施工企业持有资金同步更新。";
     await load(true);
@@ -509,9 +577,10 @@ async function submitCorrectionConfirmation() {
         <div class="construction-deduction-drawer__upload">
           <span>依据文件（选填）</span>
           <DurableFilePicker
+            ref="registrationPickerRef"
             :model-value="registrationEvidenceFiles"
             :owner="auth.user?.id || 'construction-deduction'"
-            :scope="`${deductionScopePrefix}:register:${projectId}`"
+            :scope="`${deductionScopePrefix}:register:${projectId}:${registrationScopeNonce}`"
             accept=".pdf,.png,.jpg,.jpeg,.xlsx,.docx"
             :limit-bytes="20 * 1024 * 1024"
             :disabled="registrationSubmitting || registrationAttempt !== null"
@@ -610,6 +679,20 @@ async function submitCorrectionConfirmation() {
               确认
             </t-button>
             <t-button
+              v-else-if="canConfirmPendingCorrection(row)"
+              size="small"
+              theme="primary"
+              variant="text"
+              @click="openConfirmPendingCorrection(row)"
+            >
+              确认更正
+            </t-button>
+            <JgStatusTag
+              v-else-if="row.entryKind === 'original' && row.pendingCorrection"
+              tone="warning"
+              label="更正待确认"
+            />
+            <t-button
               v-else-if="row.correctable && canRequestCorrection()"
               size="small"
               variant="text"
@@ -659,7 +742,7 @@ async function submitCorrectionConfirmation() {
             关联原扣费 {{ row.adjustsFactId?.slice(0, 8) }}
           </p>
           <div
-            v-if="canConfirm(row) || (row.correctable && canRequestCorrection())"
+            v-if="canConfirm(row) || canConfirmPendingCorrection(row) || (row.correctable && canRequestCorrection())"
             class="construction-deduction-drawer__card-actions"
           >
             <t-button
@@ -670,6 +753,15 @@ async function submitCorrectionConfirmation() {
               @click="openConfirmation(row)"
             >
               确认
+            </t-button>
+            <t-button
+              v-else-if="canConfirmPendingCorrection(row)"
+              size="small"
+              theme="primary"
+              variant="outline"
+              @click="openConfirmPendingCorrection(row)"
+            >
+              确认更正
             </t-button>
             <t-button
               v-else-if="row.correctable && canRequestCorrection()"
@@ -776,9 +868,10 @@ async function submitCorrectionConfirmation() {
         <div class="construction-deduction-drawer__upload">
           <span>新依据文件（选填，不选保留原依据）</span>
           <DurableFilePicker
+            ref="correctionPickerRef"
             :model-value="correctionEvidenceFiles"
             :owner="auth.user?.id || 'construction-deduction'"
-            :scope="`${deductionScopePrefix}:correction:${projectId}`"
+            :scope="`${deductionScopePrefix}:correction:${projectId}:${correctionScopeNonce}`"
             accept=".pdf,.png,.jpg,.jpeg,.xlsx,.docx"
             :limit-bytes="20 * 1024 * 1024"
             :disabled="correctionStage === 'confirm'"
@@ -786,7 +879,7 @@ async function submitCorrectionConfirmation() {
             @update:model-value="onCorrectionEvidenceFilesChange"
           />
         </div>
-        <label>
+        <label v-if="correctionStage === 'request' || correctionForm.correctionReason">
           更正原因
           <t-input
             v-model="correctionForm.correctionReason"

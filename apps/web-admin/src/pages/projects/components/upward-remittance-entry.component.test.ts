@@ -572,6 +572,16 @@ describe("upward remittance Phase A frontend components and composable", () => {
         if (name === "../../../components/JgBusinessHelp.vue") {
           return { default: defineComponent({ setup: () => () => h("span") }) };
         }
+        if (name === "../../../components/JgStatusTag.vue") {
+          return {
+            default: defineComponent({
+              props: ["label", "theme", "variant", "size"],
+              setup(props, { slots }) {
+                return () => h("span", props.label ?? slots.default?.());
+              }
+            })
+          };
+        }
         if (name === "../../../components/JgMoneyInput.vue") {
           return {
             default: defineComponent({
@@ -1312,6 +1322,16 @@ describe("upward remittance Phase A frontend components and composable", () => {
         }
         if (name === "../../../components/JgBusinessHelp.vue") {
           return { default: defineComponent({ setup: () => () => h("span") }) };
+        }
+        if (name === "../../../components/JgStatusTag.vue") {
+          return {
+            default: defineComponent({
+              props: ["label", "theme", "variant", "size"],
+              setup(props, { slots }) {
+                return () => h("span", props.label ?? slots.default?.());
+              }
+            })
+          };
         }
         if (name === "../../../components/JgMoneyInput.vue") {
           return {
