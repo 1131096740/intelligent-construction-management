@@ -61,6 +61,12 @@ export class QueryProjectsOverviewReportDto {
       "承接模式仅支持全部、外部施工企业或自营总包"
   })
   mode?: string;
+
+  @IsOptional()
+  @Transform(trimOptionalText)
+  @IsString({ message: "项目标识必须是文本" })
+  @MaxLength(120, { message: "项目标识过长" })
+  projectId?: string;
 }
 
 export class QueryCompanyOverheadReportDto {

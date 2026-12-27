@@ -286,6 +286,107 @@ describe("finance-reports-excel", () => {
     expect(totalRow.getCell(19).value).toBe(50000);
   });
 
+  it("leaves projects-overview summary cost and profit blank when any project is pending cost confirmation", async () => {
+    const report: ProjectsOverviewReportResponse = {
+      generatedAt: fixedNow.toISOString(),
+      summary: {
+        projectCount: 2,
+        incompleteProjectCount: 1,
+        costIncompleteCount: 1,
+        profitIncompleteCount: 1,
+        payableIncompleteCount: 0,
+        confirmedPnlProjectCount: 1,
+        totalOwnerContractAmountYuan: "1000000.00",
+        totalOwnerIncomeYuan: "800000.00",
+        totalNonOperatingIncomeYuan: "0.00",
+        totalConfirmedCostYuan: null,
+        totalLegacyDebtOffsetYuan: "0.00",
+        totalOperatingProfitYuan: null,
+        confirmedProjectsOwnerIncomeYuan: "500000.00",
+        confirmedProjectsNonOperatingIncomeYuan: "0.00",
+        confirmedProjectsCostYuan: "400000.00",
+        confirmedProjectsOperatingProfitYuan: "100000.00",
+        totalOwnerReceivedYuan: "600000.00",
+        totalAffiliateRetainedYuan: "0.00",
+        totalExternalPaidYuan: "350000.00",
+        totalUnpaidPayableYuan: "50000.00",
+        totalInternalBankOpeningAttributedYuan: "0.00",
+        totalInternalBankInflowYuan: "600000.00",
+        totalInternalBankOutflowYuan: "350000.00",
+        totalInternalBankNetPositionYuan: "250000.00",
+        totalNecessaryExpenseReserveYuan: "0.00",
+        totalProjectDisputedFundsYuan: "0.00",
+        totalConstructionEnterpriseFrozenYuan: "0.00",
+        totalLockedFundsYuan: "0.00"
+      },
+      rows: [
+        {
+          projectId: "proj-1",
+          projectCode: "XM-01",
+          projectName: "已核定项目",
+          executionMode: "self_operated_general_contractor",
+          executionModeLabel: "我方公司自营总包",
+          ownerContractAmountYuan: "1000000.00",
+          ownerSettledIncomeYuan: "500000.00",
+          nonOperatingIncomeYuan: "0.00",
+          confirmedCostYuan: "400000.00",
+          legacyDebtOffsetYuan: "0.00",
+          operatingProfitYuan: "100000.00",
+          grossMarginPercent: "20.00%",
+          ownerReceivedYuan: "400000.00",
+          affiliateRetainedYuan: "0.00",
+          externalPaidYuan: "350000.00",
+          unpaidPayableYuan: "50000.00",
+          internalBankOpeningAttributedYuan: "0.00",
+          internalBankInflowYuan: "400000.00",
+          internalBankOutflowYuan: "350000.00",
+          internalBankNetPositionYuan: "50000.00",
+          necessaryExpenseReserveYuan: "0.00",
+          projectDisputedFundsYuan: "0.00",
+          constructionEnterpriseFrozenYuan: "0.00",
+          totalLockedFundsYuan: "0.00",
+          dataIncomplete: false
+        },
+        {
+          projectId: "proj-2",
+          projectCode: "XM-02",
+          projectName: "待核定项目",
+          executionMode: "self_operated_general_contractor",
+          executionModeLabel: "我方公司自营总包",
+          ownerContractAmountYuan: null,
+          ownerSettledIncomeYuan: "300000.00",
+          nonOperatingIncomeYuan: "0.00",
+          confirmedCostYuan: null,
+          legacyDebtOffsetYuan: "0.00",
+          operatingProfitYuan: null,
+          grossMarginPercent: null,
+          ownerReceivedYuan: "200000.00",
+          affiliateRetainedYuan: "0.00",
+          externalPaidYuan: "0.00",
+          unpaidPayableYuan: "0.00",
+          internalBankOpeningAttributedYuan: "0.00",
+          internalBankInflowYuan: "200000.00",
+          internalBankOutflowYuan: "0.00",
+          internalBankNetPositionYuan: "200000.00",
+          necessaryExpenseReserveYuan: "0.00",
+          projectDisputedFundsYuan: "0.00",
+          constructionEnterpriseFrozenYuan: "0.00",
+          totalLockedFundsYuan: "0.00",
+          dataIncomplete: true
+        }
+      ]
+    };
+
+    const built = await buildProjectsOverviewWorkbookBuffer(report, fixedNow);
+    const wb = await loadWorkbook(built.buffer);
+    const sheet = wb.getWorksheet(PROJECTS_OVERVIEW_SHEET_NAME)!;
+    const totalRow = sheet.getRow(4);
+    expect(totalRow.getCell(5).value).toBe(800000);
+    expect(totalRow.getCell(7).value).toBeNull();
+    expect(totalRow.getCell(9).value).toBeNull();
+    expect(totalRow.getCell(20).value).toBe("含 1 项未明口径");
+  });
+
   it("builds companies-matrix workbook with TWO worksheets (主体分账汇总 + 法人往来矩阵)", async () => {
     const report: CompaniesMatrixReportResponse = {
       generatedAt: fixedNow.toISOString(),

@@ -3160,4 +3160,85 @@ describe("退款经营投影按实际账户收付", () => {
     const detail = await data.service.getProjectDetailPage("finance", { projectId: project.id, asOf: "2026-11-21" });
     expect(detail.projection.actualFunds.confirmedProjectOutflowsCents).toBe("0");
   });
+
+  it("Wave 3B: getCompanyView deducts bank refund from company projectExternalPaid and restores debtor payable while keeping cross-company refund conservation", async () => {
+    const paymentWithDebtor = {
+      ...payment,
+      debtorSubjectKind: "participating_company",
+      debtorSubjectId: "company-a"
+    };
+    const impactsWithPayable = [
+      {
+        ...impact,
+        id: "imp-w3b-cash",
+        impactKind: "company_project_funds_decrease",
+        amountCents: 12000n,
+        direction: "decrease",
+        subjectKind: "participating_company",
+        subjectId: "company-a-version"
+      },
+      {
+        ...impact,
+        id: "imp-w3b-payable",
+        impactKind: "payable_decrease",
+        amountCents: 12000n,
+        direction: "decrease",
+        subjectKind: "downstream_counterparty",
+        subjectId: "supplier-1"
+      }
+    ];
+
+    const buildCompanyFixture = (refundAccountId: string) => {
+      const data = fixture(refundAccountId);
+      const raw = data.tx.$queryRaw;
+      data.tx.$queryRaw = jest.fn(async (query: { sql?: string; values?: unknown[] }) =>
+        query.sql?.includes('SELECT DISTINCT candidate."projectId"')
+          ? [{ projectId: project.id }]
+          : raw(query)
+      );
+      data.tx.operatingFact.findMany.mockImplementation(
+        async (query: { where: { sourceBusinessId?: unknown; sourceType?: unknown } }) => {
+          if (query.where.sourceBusinessId) return [paymentWithDebtor];
+          if (query.where.sourceType) return [];
+          return [paymentWithDebtor];
+        }
+      );
+      data.tx.operatingImpactEntry.findMany
+        .mockReset()
+        .mockImplementation(async (query: { select?: { fact?: unknown } }) =>
+          query.select?.fact
+            ? impactsWithPayable.map((item) => ({ ...item, fact: paymentWithDebtor }))
+            : impactsWithPayable
+        );
+      return data;
+    };
+
+    // Case 1: Company A paid 12,000 and received 2,000 bank refund into its own account (account-a)
+    const ownRefundA = await buildCompanyFixture("account-a").service.getCompanyView("finance", {
+      companyEntityId: "company-a"
+    });
+    expect(ownRefundA.actualFunds.confirmedProjectOutflowsCents).toBe("12000");
+    expect(ownRefundA.actualFunds.confirmedProjectInflowsCents).toBe("2000");
+    // Company view MUST deduct the 2,000 bank refund from projectExternalPaid (12,000 - 2,000 = 10,000)
+    expect(ownRefundA.actualFunds.projectExternalPaidCents).toBe("10000");
+    // And restore debtor Company A's payable (-12,000 + 2,000 = -10,000)
+    expect(ownRefundA.operating.payableCents).toBe("-10000");
+
+    // Case 2: Company A paid 12,000, bank refunded 2,000 into Company B's account (account-b)
+    const crossA = await buildCompanyFixture("account-b").service.getCompanyView("finance", {
+      companyEntityId: "company-a"
+    });
+    const crossB = await buildCompanyFixture("account-b").service.getCompanyView("finance", {
+      companyEntityId: "company-b"
+    });
+    expect(crossA.actualFunds.projectExternalPaidCents).toBe("12000");
+    expect(crossB.actualFunds.confirmedProjectInflowsCents).toBe("2000");
+    expect(crossB.actualFunds.projectExternalPaidCents).toBe("-2000");
+    // Conservation: 12,000 + (-2,000) === 10,000 project net external paid; Company B's payable is NOT falsely restored
+    expect(
+      BigInt(crossA.actualFunds.projectExternalPaidCents) +
+        BigInt(crossB.actualFunds.projectExternalPaidCents)
+    ).toBe(10000n);
+    expect(crossB.operating.payableCents).toBe("0");
+  });
 });

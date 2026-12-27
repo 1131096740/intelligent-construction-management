@@ -83,6 +83,8 @@ export interface FundFlowRow {
   directionLabel: "流入" | "流出";
   type: FundFlowType;
   typeLabel: string;
+  entryKind: string;
+  isReversal: boolean;
   amountCents: string;
   balanceAfterCents: string;
   sourceType: string;
@@ -93,12 +95,19 @@ export interface FundFlowRow {
   description: string | null;
 }
 
+type FundFlowExportRow = FundFlowRow & {
+  inflowAmountYuan: string | null;
+  outflowAmountYuan: string | null;
+  netChangeYuan: string;
+};
+
 export interface FundFlowPage {
   rows: FundFlowRow[];
   summary: {
     inflowCents: string;
     outflowCents: string;
     refundCents: string;
+    netCashFlowCents: string;
     rowCount: number;
   };
   meta: { page: number; pageSize: number; total: number; totalPages: number };
@@ -123,8 +132,10 @@ const SOURCE_LABELS: Record<string, string> = {
   spot_procurement_payment: "零星材料付款",
   spot_procurement_payment_execution: "零星材料付款",
   temporary_contract_advance: "待补合同暂付款",
+  temporary_contract_advance_event: "待补合同暂付款",
   temporary_contract_advance_execution: "待补合同暂付款",
   temporary_contract_advance_refund: "待补合同暂付款退款",
+  offline_paid_backfill: "线下已付补录",
   fund_execution: "资金执行",
   fund_execution_case: "资金执行",
   fund_movement: "资金调度",
@@ -175,6 +186,65 @@ function record(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : {};
+}
+
+function isTemporaryAdvanceRefund(
+  sourceType: string,
+  sourceBusinessId?: string | null,
+  sourceSnapshot?: unknown
+): boolean {
+  if (sourceType !== "temporary_contract_advance_event") return false;
+  const snapshot = record(sourceSnapshot);
+  return (
+    text(snapshot.eventKind) === "refund" ||
+    (typeof sourceBusinessId === "string" && sourceBusinessId.startsWith("refund:"))
+  );
+}
+
+function resolveSourceTypeLabel(
+  sourceType: string,
+  sourceBusinessId?: string | null,
+  sourceSnapshot?: unknown
+): string {
+  if (isTemporaryAdvanceRefund(sourceType, sourceBusinessId, sourceSnapshot)) {
+    return SOURCE_LABELS.temporary_contract_advance_refund;
+  }
+  return SOURCE_LABELS[sourceType] ?? "其他资金事实";
+}
+
+function isNegativeCashAdjustment(
+  entryKind: string | null | undefined,
+  impactKind: string,
+  impactDirection: string
+): boolean {
+  if (entryKind === "reversal") return true;
+  if (entryKind === "correction") {
+    const isIncreaseKind =
+      impactKind === "company_project_funds_increase" ||
+      impactKind === "construction_enterprise_funds_increase" ||
+      impactKind === "public_cash_funds_increase";
+    const isDecreaseKind =
+      impactKind === "company_project_funds_decrease" ||
+      impactKind === "construction_enterprise_funds_decrease" ||
+      impactKind === "public_cash_funds_decrease";
+    if (isIncreaseKind && impactDirection === "decrease") return true;
+    if (isDecreaseKind && impactDirection === "increase") return true;
+  }
+  return false;
+}
+
+function resolveFlowTypeLabel(
+  type: FundFlowType,
+  entryKind: string,
+  isReversal: boolean
+): string {
+  const base = TYPE_LABELS[type];
+  if (!isReversal) return base;
+  return entryKind === "correction" ? `${base}调减` : `${base}冲销`;
+}
+
+function dateOnlyMiddayUtc(dateOnly: string): Date {
+  return new Date(`${dateOnly}T04:00:00.000Z`);
 }
 
 function resolveFundFlowPaymentRequestId(
@@ -274,11 +344,14 @@ function resolveFundFlowTargetPath(input: {
       const id = temporaryAdvanceId ?? sourceId;
       return id ? `/待补合同暂付款/${encodeURIComponent(id)}` : null;
     }
+    case "temporary_contract_advance_event":
     case "temporary_contract_advance_execution":
     case "temporary_contract_advance_refund":
       return temporaryAdvanceId
         ? `/待补合同暂付款/${encodeURIComponent(temporaryAdvanceId)}`
         : null;
+    case "offline_paid_backfill":
+      return sourceId ? `/线下已付补录/${encodeURIComponent(sourceId)}` : null;
     case "fund_execution":
     case "fund_execution_case":
       return fundExecutionCaseKey
@@ -382,6 +455,7 @@ function resolveCounterpartyName(input: {
   for (const key of [
     "counterpartyName",
     "payeeName",
+    "payeeNameSnapshot",
     "payerName",
     "supplierName",
     "applicantName"
@@ -407,24 +481,36 @@ function escapeSqlLikePattern(keyword: string): string {
 }
 
 function classify(
-  fact: { sourceType: string; factKind: string },
-  direction: "in" | "out"
+  fact: {
+    sourceType: string;
+    factKind: string;
+    sourceBusinessId?: string | null;
+    sourceSnapshot?: unknown;
+  },
+  direction: "in" | "out",
+  isReversal = false
 ): FundFlowType {
   if (
     fact.sourceType.includes("refund") ||
-    fact.factKind.includes("refund")
+    fact.factKind.includes("refund") ||
+    isTemporaryAdvanceRefund(fact.sourceType, fact.sourceBusinessId, fact.sourceSnapshot)
   ) {
     return "refund";
   }
+  const effectiveDirection: "in" | "out" = isReversal
+    ? direction === "in"
+      ? "out"
+      : "in"
+    : direction;
   if (
     fact.factKind === "fund_movement" ||
     ["company_transfer_event", "fund_movement", "project_upstream_fund_fact"].includes(
       fact.sourceType
     )
   ) {
-    return direction === "in" ? "transfer_in" : "transfer_out";
+    return effectiveDirection === "in" ? "transfer_in" : "transfer_out";
   }
-  return direction === "in" ? "receipt" : "payment";
+  return effectiveDirection === "in" ? "receipt" : "payment";
 }
 
 function holderName(
@@ -464,6 +550,8 @@ type FundFlowSqlRow = {
   subjectSnapshot: unknown;
   direction: "in" | "out";
   flowType: FundFlowType;
+  entryKind?: string | null;
+  isReversal?: boolean | null;
   amountCents: string;
   balanceAfterCents: string;
   sourceType: string;
@@ -505,12 +593,34 @@ function formatBeijingDateTime(value: string | Date): string {
     .replace("T", " ");
 }
 
-function toFundFlowExportRow(row: FundFlowRow): FundFlowRow {
+function toFundFlowExportRow(row: FundFlowRow): FundFlowExportRow {
+  const amount = BigInt(row.amountCents);
+  const absAmount = amount < 0n ? -amount : amount;
+  const isReversal = Boolean(row.isReversal);
+  const signedNet = row.direction === "in" ? absAmount : -absAmount;
+  let inflowAmountYuan: string | null = null;
+  let outflowAmountYuan: string | null = null;
+  if (!isReversal) {
+    if (row.direction === "in") {
+      inflowAmountYuan = yuanNumber(absAmount.toString());
+    } else {
+      outflowAmountYuan = yuanNumber(absAmount.toString());
+    }
+  } else if (row.direction === "in") {
+    // 冲销原流出（红字冲减流出，不虚增流入）
+    outflowAmountYuan = yuanNumber((-absAmount).toString());
+  } else {
+    // 冲销原流入（红字冲减流入，不虚增流出）
+    inflowAmountYuan = yuanNumber((-absAmount).toString());
+  }
   return {
     ...row,
     occurredAt: formatBeijingDateTime(row.occurredAt),
-    amountCents: yuanNumber(row.amountCents),
-    balanceAfterCents: yuanNumber(row.balanceAfterCents)
+    amountCents: yuanNumber(absAmount.toString()),
+    balanceAfterCents: yuanNumber(row.balanceAfterCents),
+    inflowAmountYuan,
+    outflowAmountYuan,
+    netChangeYuan: yuanNumber(signedNet.toString())
   };
 }
 
@@ -556,19 +666,24 @@ export class FundFlowService {
     } satisfies FundFlowPage;
   }
 
-  private exportColumns(): LedgerExcelColumn<FundFlowRow>[] {
+  private exportColumns(): LedgerExcelColumn<FundFlowExportRow>[] {
     return [
       { header: "项目编号", key: "projectCode", required: true, width: 16 },
       { header: "项目名称", key: "projectName", required: true, width: 24 },
       { header: "发生时间", key: "occurredAt", required: true, width: 20 },
       { header: "资金主体", key: "holderName", required: true, width: 22 },
       { header: "方向", key: "directionLabel", required: true, width: 8 },
-      { header: "类型", key: "typeLabel", required: true, width: 10 },
-      { header: "金额（元）", key: "amountCents", required: true, width: 16, kind: "number", numFmt: "#,##0.00", total: "sum" },
+      { header: "类型", key: "typeLabel", required: true, width: 12 },
+      { header: "金额（元）", key: "amountCents", required: true, width: 16, kind: "number", numFmt: "#,##0.00" },
       { header: "余额（元）", key: "balanceAfterCents", required: true, width: 16, kind: "number", numFmt: "#,##0.00" },
       { header: "来源", key: "sourceTypeLabel", required: true, width: 18 },
       { header: "业务编号", key: "sourceBusinessCode", required: true, width: 24 },
-      { header: "说明", key: "description", width: 30 }
+      { header: "说明", key: "description", width: 30 },
+      { header: "流入金额（元）", key: "inflowAmountYuan", required: true, width: 16, kind: "number", numFmt: "#,##0.00", total: "sum" },
+      { header: "流出金额（元）", key: "outflowAmountYuan", required: true, width: 16, kind: "number", numFmt: "#,##0.00", total: "sum" },
+      { header: "净变动（元）", key: "netChangeYuan", required: true, width: 16, kind: "number", numFmt: "+#,##0.00;-#,##0.00;0.00", total: "sum" },
+      { header: "对手方", key: "counterpartyName", width: 22 },
+      { header: "经办人", key: "handlerName", width: 14 }
     ];
   }
 
@@ -614,9 +729,12 @@ export class FundFlowService {
               OR COALESCE(w."subjectSnapshot"->'supplier'->>'name', '') ILIKE ${pattern} ESCAPE '\\'
               OR COALESCE(w."sourceSnapshot"->>'counterpartyName', '') ILIKE ${pattern} ESCAPE '\\'
               OR COALESCE(w."sourceSnapshot"->>'payeeName', '') ILIKE ${pattern} ESCAPE '\\'
+              OR COALESCE(w."sourceSnapshot"->>'payeeNameSnapshot', '') ILIKE ${pattern} ESCAPE '\\'
               OR COALESCE(w."sourceSnapshot"->>'payerName', '') ILIKE ${pattern} ESCAPE '\\'
               OR COALESCE(w."sourceSnapshot"->>'supplierName', '') ILIKE ${pattern} ESCAPE '\\'
               OR COALESCE(w."sourceSnapshot"->>'applicantName', '') ILIKE ${pattern} ESCAPE '\\'
+              OR COALESCE(w."sourceSnapshot"->>'handlerName', '') ILIKE ${pattern} ESCAPE '\\'
+              OR (CASE WHEN w."holderKind" = 'public_cash' THEN '公共现金' ELSE '' END) ILIKE ${pattern} ESCAPE '\\'
             )
           `;
         })()
@@ -639,6 +757,8 @@ export class FundFlowService {
           "subjectSnapshot",
           "direction",
           "flowType",
+          "entryKind",
+          "isReversal",
           "amountCents" AS "amountCentsNum",
           "amountCents"::text AS "amountCents",
           "balanceAfterCents",
@@ -666,6 +786,8 @@ export class FundFlowService {
           w."subjectSnapshot",
           w."direction",
           w."flowType",
+          w."entryKind",
+          w."isReversal",
           w."amountCentsNum",
           w."amountCents",
           w."balanceAfterCents",
@@ -679,7 +801,7 @@ export class FundFlowService {
           w."description"
         FROM windowed w
         LEFT JOIN "Project" p ON p."id" = w."projectId"
-        LEFT JOIN "User" u ON u."id" = COALESCE(w."recordedByUserId", w."confirmedByUserId")
+        LEFT JOIN "User" u ON u."id" = COALESCE(NULLIF(w."recordedByUserId", ''), NULLIF(w."confirmedByUserId", ''))
         ${keywordWhereSql}
       )
     `;
@@ -735,6 +857,8 @@ export class FundFlowService {
         m."subjectSnapshot",
         m."direction",
         m."flowType",
+        m."entryKind",
+        m."isReversal",
         m."amountCents",
         m."balanceAfterCents",
         m."sourceType",
@@ -765,11 +889,23 @@ export class FundFlowService {
         ON m."sourceType" = 'spot_procurement_payment_execution'
        AND spe."id" = m."sourceBusinessId"
       LEFT JOIN "TemporaryContractAdvanceExecution" tae
-        ON m."sourceType" = 'temporary_contract_advance_execution'
-       AND tae."id" = m."sourceBusinessId"
+        ON (
+          (m."sourceType" = 'temporary_contract_advance_execution' AND tae."id" = m."sourceBusinessId")
+          OR (
+            m."sourceType" = 'temporary_contract_advance_event'
+            AND m."sourceBusinessId" LIKE 'exec:%'
+            AND tae."id" = SUBSTRING(m."sourceBusinessId" FROM 6)
+          )
+        )
       LEFT JOIN "TemporaryContractAdvanceRefund" tar
-        ON m."sourceType" = 'temporary_contract_advance_refund'
-       AND tar."id" = m."sourceBusinessId"
+        ON (
+          (m."sourceType" = 'temporary_contract_advance_refund' AND tar."id" = m."sourceBusinessId")
+          OR (
+            m."sourceType" = 'temporary_contract_advance_event'
+            AND m."sourceBusinessId" LIKE 'refund:%'
+            AND tar."id" = SUBSTRING(m."sourceBusinessId" FROM 8)
+          )
+        )
       LEFT JOIN "PaymentExecutionRefund" per
         ON m."sourceType" IN ('payment_refund', 'payment_execution_refund', 'spot_procurement_refund', 'expense_claim_refund')
        AND per."id" = m."sourceBusinessId"
@@ -800,7 +936,7 @@ export class FundFlowService {
     batchSize = 500
   ): Promise<{
     rowCount: number;
-    rows: AsyncGenerator<FundFlowRow>;
+    rows: AsyncGenerator<FundFlowExportRow>;
     close: () => Promise<void>;
   }> {
     const baseCtes = this.buildSqlPushdownBaseCtes(resolved);
@@ -950,7 +1086,7 @@ export class FundFlowService {
       });
     };
 
-    const rows = (async function* (self: FundFlowService): AsyncGenerator<FundFlowRow> {
+    const rows = (async function* (self: FundFlowService): AsyncGenerator<FundFlowExportRow> {
       try {
         if (rowCount === 0) return;
         for (;;) {
@@ -978,7 +1114,7 @@ export class FundFlowService {
   ): Promise<{ file: StreamedLedgerWorkbook["file"]; fileName: string; done: StreamedLedgerWorkbook["done"] }> {
     const resolved = await this.resolveAuthorizedQuery(projectId, actor, raw);
     let rowCount: number;
-    let rowsIterable: Iterable<FundFlowRow> | AsyncIterable<FundFlowRow>;
+    let rowsIterable: Iterable<FundFlowExportRow> | AsyncIterable<FundFlowExportRow>;
     let closeSnapshot: (() => Promise<void>) | null = null;
 
     if (this.canUseSqlPushdown()) {
@@ -1140,9 +1276,46 @@ export class FundFlowService {
     const companyFilterSql = filters.companyEntityId
       ? Prisma.sql`AND i."subjectKind" = 'participating_company' AND i."subjectId" = ${filters.companyEntityId}`
       : Prisma.empty;
+    const refundCompanyFilterSql = filters.companyEntityId
+      ? Prisma.sql`
+          AND rfa."kind" IS DISTINCT FROM 'public_cash'
+          AND COALESCE(
+            rfa."companyEntityId",
+            CASE WHEN r."executionType" = 'payment_execution' THEN NULLIF(pe."companyEntityIdSnapshot", '') ELSE NULL END
+          ) = ${filters.companyEntityId}
+        `
+      : Prisma.empty;
+    const cashReturnCompanyFilterSql = filters.companyEntityId
+      ? Prisma.sql`
+          AND rfa."kind" IS DISTINCT FROM 'public_cash'
+          AND rfa."companyEntityId" = ${filters.companyEntityId}
+        `
+      : Prisma.empty;
+    const nonOperatingCompanyFilterSql = filters.companyEntityId
+      ? Prisma.sql`
+          AND COALESCE(rfa."kind", noi."accountKind") IS DISTINCT FROM 'public_cash'
+          AND COALESCE(noi."companyEntityId", rfa."companyEntityId") = ${filters.companyEntityId}
+        `
+      : Prisma.empty;
+    const offlineBackfillCompanyFilterSql = filters.companyEntityId
+      ? Prisma.sql`
+          AND COALESCE(rfa."kind", opb."accountKind") IS DISTINCT FROM 'public_cash'
+          AND COALESCE(opb."companyEntityId", rfa."companyEntityId") = ${filters.companyEntityId}
+        `
+      : Prisma.empty;
     const typeFilterSql = filters.type
       ? Prisma.sql`AND "flowType" = ${filters.type}`
       : Prisma.empty;
+    const isNegativeAdjSql = Prisma.sql`(
+      f."entryKind" = 'reversal'
+      OR (
+        f."entryKind" = 'correction'
+        AND (
+          (i."impactKind" IN ('company_project_funds_increase', 'construction_enterprise_funds_increase', 'public_cash_funds_increase') AND i."direction" = 'decrease')
+          OR (i."impactKind" IN ('company_project_funds_decrease', 'construction_enterprise_funds_decrease', 'public_cash_funds_decrease') AND i."direction" = 'increase')
+        )
+      )
+    )`;
 
     return Prisma.sql`
       WITH latest_payment_correction AS (
@@ -1151,7 +1324,7 @@ export class FundFlowService {
           c."correctedAmountCents",
           c."originalPaidAt",
           c."correctedPaidAt",
-          (c."correctedPaidAt"::timestamp AT TIME ZONE 'UTC') AS "correctedOccurredAt"
+          c."correctedPaidAt"::timestamp(3) AS "correctedOccurredAt"
         FROM "PaymentExecutionCorrection" c
         WHERE c."projectId" IN (${Prisma.join(projectIds)})
           AND c."status" = 'confirmed'
@@ -1164,6 +1337,7 @@ export class FundFlowService {
           f."projectId" AS "projectId",
           CASE
             WHEN lpc."paymentExecutionId" IS NOT NULL
+              AND f."entryKind" = 'original'
               AND lpc."correctedPaidAt" IS DISTINCT FROM lpc."originalPaidAt"
               THEN lpc."correctedOccurredAt"
             ELSE f."occurredAt"
@@ -1177,15 +1351,35 @@ export class FundFlowService {
           f."subjectSnapshot" AS "subjectSnapshot",
           CASE WHEN i."direction" = 'increase' THEN 'in' ELSE 'out' END AS "direction",
           CASE
-            WHEN POSITION('refund' IN f."sourceType") > 0 OR POSITION('refund' IN f."factKind") > 0 THEN 'refund'
+            WHEN POSITION('refund' IN f."sourceType") > 0
+              OR POSITION('refund' IN f."factKind") > 0
+              OR (
+                f."sourceType" = 'temporary_contract_advance_event'
+                AND (
+                  f."sourceSnapshot"->>'eventKind' = 'refund'
+                  OR f."sourceBusinessId" LIKE 'refund:%'
+                )
+              )
+              THEN 'refund'
             WHEN f."factKind" = 'fund_movement'
               OR f."sourceType" IN ('company_transfer_event', 'fund_movement', 'project_upstream_fund_fact')
-              THEN CASE WHEN i."direction" = 'increase' THEN 'transfer_in' ELSE 'transfer_out' END
-            ELSE CASE WHEN i."direction" = 'increase' THEN 'receipt' ELSE 'payment' END
+              THEN CASE
+                WHEN ${isNegativeAdjSql}
+                  THEN CASE WHEN i."direction" = 'increase' THEN 'transfer_out' ELSE 'transfer_in' END
+                ELSE CASE WHEN i."direction" = 'increase' THEN 'transfer_in' ELSE 'transfer_out' END
+              END
+            ELSE CASE
+              WHEN ${isNegativeAdjSql}
+                THEN CASE WHEN i."direction" = 'increase' THEN 'payment' ELSE 'receipt' END
+              ELSE CASE WHEN i."direction" = 'increase' THEN 'receipt' ELSE 'payment' END
+            END
           END AS "flowType",
+          COALESCE(NULLIF(f."entryKind", ''), 'original') AS "entryKind",
+          ${isNegativeAdjSql} AS "isReversal",
           CASE
             WHEN lpc."paymentExecutionId" IS NOT NULL
               AND f."sourceType" = 'payment_execution'
+              AND f."entryKind" = 'original'
               AND i."direction" = 'decrease'
               AND i."impactKind" IN ('company_project_funds_decrease', 'construction_enterprise_funds_decrease', 'public_cash_funds_decrease')
               THEN lpc."correctedAmountCents"::bigint
@@ -1202,6 +1396,7 @@ export class FundFlowService {
         INNER JOIN "OperatingFact" f ON f."id" = i."factId"
         LEFT JOIN latest_payment_correction lpc
           ON f."sourceType" = 'payment_execution'
+         AND f."entryKind" = 'original'
          AND lpc."paymentExecutionId" = COALESCE(NULLIF(f."paymentExecutionId", ''), NULLIF(f."sourceBusinessId", ''))
         WHERE f."projectId" IN (${Prisma.join(projectIds)})
           AND f."status" = 'confirmed'
@@ -1213,6 +1408,7 @@ export class FundFlowService {
             CASE
               WHEN lpc."paymentExecutionId" IS NOT NULL
                 AND f."sourceType" = 'payment_execution'
+                AND f."entryKind" = 'original'
                 AND i."direction" = 'decrease'
                 AND i."impactKind" IN ('company_project_funds_decrease', 'construction_enterprise_funds_decrease', 'public_cash_funds_decrease')
                 THEN lpc."correctedAmountCents"::bigint
@@ -1220,6 +1416,402 @@ export class FundFlowService {
             END
           ) <> 0
           ${companyFilterSql}
+
+        UNION ALL
+
+        SELECT
+          ('payment-refund:' || r."id")::text AS "factId",
+          ('payment-refund:' || r."id" || ':funds')::text AS "impactId",
+          COALESCE(r."projectId", pr."projectId", ec."projectId", spp."projectId") AS "projectId",
+          r."receivedAt"::timestamp(3) AS "occurredAt",
+          r."createdAt" AS "createdAt",
+          r."recordedByUserId" AS "recordedByUserId",
+          r."recordedByUserId" AS "confirmedByUserId",
+          CASE
+            WHEN rfa."kind" = 'public_cash' THEN 'public_cash'
+            ELSE 'participating_company'
+          END AS "holderKind",
+          CASE
+            WHEN rfa."kind" = 'public_cash' THEN 'public_cash'
+            ELSE COALESCE(
+              rfa."companyEntityId",
+              CASE WHEN r."executionType" = 'payment_execution' THEN NULLIF(pe."companyEntityIdSnapshot", '') ELSE NULL END,
+              ''
+            )
+          END AS "holderId",
+          ''::text AS "affiliateNameSnapshot",
+          (
+            CASE
+              WHEN rfa."kind" = 'public_cash' THEN '{}'::jsonb
+              ELSE jsonb_build_object(
+                'payee', jsonb_build_object(
+                  'id', COALESCE(
+                    rfa."companyEntityId",
+                    CASE WHEN r."executionType" = 'payment_execution' THEN NULLIF(pe."companyEntityIdSnapshot", '') ELSE NULL END,
+                    ''
+                  ),
+                  'name', COALESCE(
+                    NULLIF(ce."name", ''),
+                    CASE WHEN r."executionType" = 'payment_execution' THEN NULLIF(pe."companyEntityNameSnapshot", '') ELSE NULL END,
+                    '公司资料待核对'
+                  )
+                )
+              )
+            END
+            || CASE
+              WHEN COALESCE(
+                NULLIF(BTRIM(orig_pay."subjectSnapshot"->'payee'->>'name'), ''),
+                NULLIF(BTRIM(ec."payeeNameSnapshot"), ''),
+                NULLIF(BTRIM(ec."applicantNameSnapshot"), ''),
+                NULLIF(BTRIM(spp."payeeNameSnapshot"), ''),
+                NULLIF(BTRIM(spp."merchantNameSnapshot"), '')
+              ) IS NOT NULL
+                THEN jsonb_build_object(
+                  'actualPayer', jsonb_build_object(
+                    'id', 'counterparty',
+                    'name', COALESCE(
+                      NULLIF(BTRIM(orig_pay."subjectSnapshot"->'payee'->>'name'), ''),
+                      NULLIF(BTRIM(ec."payeeNameSnapshot"), ''),
+                      NULLIF(BTRIM(ec."applicantNameSnapshot"), ''),
+                      NULLIF(BTRIM(spp."payeeNameSnapshot"), ''),
+                      NULLIF(BTRIM(spp."merchantNameSnapshot"), '')
+                    )
+                  )
+                )
+              ELSE '{}'::jsonb
+            END
+          ) AS "subjectSnapshot",
+          'in'::text AS "direction",
+          'refund'::text AS "flowType",
+          'original'::text AS "entryKind",
+          FALSE AS "isReversal",
+          r."amountCents"::bigint AS "amountCents",
+          CASE
+            WHEN r."executionType" = 'expense_claim_payment_execution' THEN 'expense_claim_refund'
+            WHEN r."executionType" = 'spot_procurement_payment_execution' THEN 'spot_procurement_refund'
+            ELSE 'payment_execution_refund'
+          END AS "sourceType",
+          r."id" AS "sourceBusinessId",
+          r."paymentExecutionId" AS "paymentExecutionId",
+          NULL::text AS "fundExecutionCaseId",
+          jsonb_strip_nulls(jsonb_build_object(
+            'paymentRequestId', COALESCE(r."paymentRequestId", pe."paymentRequestId"),
+            'expenseClaimId', epe."expenseClaimId",
+            'spotProcurementPaymentId', spe."paymentId",
+            'counterpartyName', COALESCE(
+              NULLIF(BTRIM(orig_pay."subjectSnapshot"->'payee'->>'name'), ''),
+              NULLIF(BTRIM(ec."payeeNameSnapshot"), ''),
+              NULLIF(BTRIM(ec."applicantNameSnapshot"), ''),
+              NULLIF(BTRIM(spp."payeeNameSnapshot"), ''),
+              NULLIF(BTRIM(spp."merchantNameSnapshot"), '')
+            )
+          )) AS "sourceSnapshot",
+          COALESCE(
+            NULLIF(pr."code", ''),
+            NULLIF(ec."code", ''),
+            NULLIF(spp."code", ''),
+            NULLIF(orig_pay."sourceBusinessCode", ''),
+            NULLIF(r."evidenceReference", ''),
+            r."id"
+          ) AS "sourceBusinessCode",
+          COALESCE(NULLIF(BTRIM(r."reason"), ''), '实际退款到账') AS "description"
+        FROM "PaymentExecutionRefund" r
+        LEFT JOIN "RegisteredFundAccount" rfa ON rfa."id" = r."accountId"
+        LEFT JOIN "CompanyEntity" ce ON ce."id" = rfa."companyEntityId"
+        LEFT JOIN "PaymentExecution" pe
+          ON r."paymentExecutionId" IS NOT NULL
+         AND pe."id" = r."paymentExecutionId"
+        LEFT JOIN "PaymentRequest" pr
+          ON COALESCE(r."paymentRequestId", pe."paymentRequestId") IS NOT NULL
+         AND pr."id" = COALESCE(r."paymentRequestId", pe."paymentRequestId")
+        LEFT JOIN "OperatingFact" orig_pay
+          ON r."executionType" = 'payment_execution'
+         AND r."paymentExecutionId" IS NOT NULL
+         AND orig_pay."sourceType" = 'payment_execution'
+         AND orig_pay."sourceBusinessId" = r."paymentExecutionId"
+         AND orig_pay."entryKind" = 'original'
+         AND orig_pay."status" = 'confirmed'
+        LEFT JOIN "ExpenseClaimPaymentExecution" epe
+          ON r."expenseClaimPaymentExecutionId" IS NOT NULL
+         AND epe."id" = r."expenseClaimPaymentExecutionId"
+        LEFT JOIN "ExpenseClaim" ec
+          ON epe."expenseClaimId" IS NOT NULL
+         AND ec."id" = epe."expenseClaimId"
+        LEFT JOIN "SpotProcurementPaymentExecution" spe
+          ON r."spotProcurementPaymentExecutionId" IS NOT NULL
+         AND spe."id" = r."spotProcurementPaymentExecutionId"
+        LEFT JOIN "SpotProcurementPayment" spp
+          ON spe."paymentId" IS NOT NULL
+         AND spp."id" = spe."paymentId"
+        WHERE r."executionType" IN (
+            'payment_execution',
+            'expense_claim_payment_execution',
+            'spot_procurement_payment_execution'
+          )
+          AND r."companyTransferReturnEventId" IS NULL
+          AND COALESCE(r."projectId", pr."projectId", ec."projectId", spp."projectId") IN (${Prisma.join(projectIds)})
+          AND r."amountCents" > 0
+          AND (
+            rfa."kind" = 'public_cash'
+            OR COALESCE(
+              rfa."companyEntityId",
+              CASE WHEN r."executionType" = 'payment_execution' THEN NULLIF(pe."companyEntityIdSnapshot", '') ELSE NULL END
+            ) IS NOT NULL
+          )
+          AND NOT EXISTS (
+            SELECT 1
+            FROM "OperatingFact" ef
+            INNER JOIN "OperatingImpactEntry" ei ON ei."factId" = ef."id"
+            WHERE ef."projectId" = COALESCE(r."projectId", pr."projectId", ec."projectId", spp."projectId")
+              AND ef."status" = 'confirmed'
+              AND ef."evidenceLevel" <> 'C'
+              AND ef."sourceType" IN ('payment_refund', 'payment_execution_refund', 'expense_claim_refund', 'spot_procurement_refund')
+              AND ef."sourceBusinessId" = r."id"
+              AND ei."impactKind" IN (${Prisma.join([...CASH_IMPACT_KINDS])})
+              AND COALESCE(ei."amountCents", 0) <> 0
+          )
+          ${refundCompanyFilterSql}
+
+        UNION ALL
+
+        SELECT
+          ('cash-return:' || pcr."id")::text AS "factId",
+          ('cash-return:' || pcr."id" || ':funds')::text AS "impactId",
+          pcr."projectId" AS "projectId",
+          (pcr."receivedOn"::date::timestamp(3) + INTERVAL '4 hours')::timestamp(3) AS "occurredAt",
+          pcr."createdAt" AS "createdAt",
+          pcr."createdByUserId" AS "recordedByUserId",
+          pcr."confirmedByUserId" AS "confirmedByUserId",
+          CASE
+            WHEN rfa."kind" = 'public_cash' THEN 'public_cash'
+            ELSE 'participating_company'
+          END AS "holderKind",
+          CASE
+            WHEN rfa."kind" = 'public_cash' THEN 'public_cash'
+            ELSE COALESCE(rfa."companyEntityId", '')
+          END AS "holderId",
+          ''::text AS "affiliateNameSnapshot",
+          (
+            CASE
+              WHEN rfa."kind" = 'public_cash' THEN '{}'::jsonb
+              ELSE jsonb_build_object(
+                'payee', jsonb_build_object(
+                  'id', COALESCE(rfa."companyEntityId", ''),
+                  'name', COALESCE(NULLIF(ce."name", ''), '公司资料待核对')
+                )
+              )
+            END
+            || CASE
+              WHEN NULLIF(BTRIM(pcr."counterpartyName"), '') IS NOT NULL
+                THEN jsonb_build_object(
+                  'actualPayer', jsonb_build_object('id', 'counterparty', 'name', BTRIM(pcr."counterpartyName"))
+                )
+              ELSE '{}'::jsonb
+            END
+          ) AS "subjectSnapshot",
+          'in'::text AS "direction",
+          'receipt'::text AS "flowType",
+          'original'::text AS "entryKind",
+          FALSE AS "isReversal",
+          pcr."netCashReceivedCents"::bigint AS "amountCents",
+          'project_cash_return'::text AS "sourceType",
+          pcr."id" AS "sourceBusinessId",
+          NULL::text AS "paymentExecutionId",
+          NULL::text AS "fundExecutionCaseId",
+          jsonb_strip_nulls(jsonb_build_object(
+            'counterpartyName', NULLIF(BTRIM(pcr."counterpartyName"), ''),
+            'contractCode', NULLIF(BTRIM(pcr."contractCodeSnapshot"), '')
+          )) AS "sourceSnapshot",
+          pcr."code" AS "sourceBusinessCode",
+          COALESCE(NULLIF(BTRIM(pcr."note"), ''), '项目现金回流实收到账') AS "description"
+        FROM "ProjectCashReturnRegistration" pcr
+        LEFT JOIN "RegisteredFundAccount" rfa ON rfa."id" = pcr."accountId"
+        LEFT JOIN "CompanyEntity" ce ON ce."id" = rfa."companyEntityId"
+        WHERE pcr."projectId" IN (${Prisma.join(projectIds)})
+          AND pcr."attributionScope" <> 'company_pool'
+          AND pcr."status" = 'confirmed'
+          AND pcr."reversedAt" IS NULL
+          AND pcr."openingTreatment" <> 'included_in_opening'
+          AND pcr."netCashReceivedCents" > 0
+          AND (rfa."kind" = 'public_cash' OR rfa."companyEntityId" IS NOT NULL)
+          AND NOT EXISTS (
+            SELECT 1
+            FROM "OperatingFact" ef
+            INNER JOIN "OperatingImpactEntry" ei ON ei."factId" = ef."id"
+            WHERE ef."projectId" = pcr."projectId"
+              AND ef."status" = 'confirmed'
+              AND ef."evidenceLevel" <> 'C'
+              AND ef."sourceType" = 'project_cash_return'
+              AND ef."sourceBusinessId" = pcr."id"
+              AND ei."impactKind" IN (${Prisma.join([...CASH_IMPACT_KINDS])})
+              AND COALESCE(ei."amountCents", 0) <> 0
+          )
+          ${cashReturnCompanyFilterSql}
+
+        UNION ALL
+
+        SELECT
+          ('non-operating-income:' || noi."id")::text AS "factId",
+          ('non-operating-income:' || noi."id" || ':funds')::text AS "impactId",
+          noi."projectId" AS "projectId",
+          (noi."receivedOn"::date::timestamp(3) + INTERVAL '4 hours')::timestamp(3) AS "occurredAt",
+          noi."createdAt" AS "createdAt",
+          noi."createdByUserId" AS "recordedByUserId",
+          noi."confirmedByUserId" AS "confirmedByUserId",
+          CASE
+            WHEN COALESCE(rfa."kind", noi."accountKind") = 'public_cash' THEN 'public_cash'
+            ELSE 'participating_company'
+          END AS "holderKind",
+          CASE
+            WHEN COALESCE(rfa."kind", noi."accountKind") = 'public_cash' THEN 'public_cash'
+            ELSE COALESCE(noi."companyEntityId", rfa."companyEntityId", '')
+          END AS "holderId",
+          ''::text AS "affiliateNameSnapshot",
+          (
+            CASE
+              WHEN COALESCE(rfa."kind", noi."accountKind") = 'public_cash' THEN '{}'::jsonb
+              ELSE jsonb_build_object(
+                'payee', jsonb_build_object(
+                  'id', COALESCE(noi."companyEntityId", rfa."companyEntityId", ''),
+                  'name', COALESCE(NULLIF(ce."name", ''), NULLIF(BTRIM(noi."accountNameSnapshot"), ''), '公司资料待核对')
+                )
+              )
+            END
+            || CASE
+              WHEN NULLIF(BTRIM(noi."payerName"), '') IS NOT NULL
+                THEN jsonb_build_object(
+                  'actualPayer', jsonb_build_object('id', 'counterparty', 'name', BTRIM(noi."payerName"))
+                )
+              ELSE '{}'::jsonb
+            END
+          ) AS "subjectSnapshot",
+          'in'::text AS "direction",
+          'receipt'::text AS "flowType",
+          'original'::text AS "entryKind",
+          FALSE AS "isReversal",
+          noi."amountCents"::bigint AS "amountCents",
+          'non_operating_income'::text AS "sourceType",
+          noi."id" AS "sourceBusinessId",
+          NULL::text AS "paymentExecutionId",
+          NULL::text AS "fundExecutionCaseId",
+          jsonb_strip_nulls(jsonb_build_object(
+            'payerName', NULLIF(BTRIM(noi."payerName"), ''),
+            'incomeCategory', NULLIF(BTRIM(noi."incomeCategory"), '')
+          )) AS "sourceSnapshot",
+          noi."code" AS "sourceBusinessCode",
+          COALESCE(NULLIF(BTRIM(noi."note"), ''), '营业外收入实收到账') AS "description"
+        FROM "NonOperatingIncomeRegistration" noi
+        LEFT JOIN "RegisteredFundAccount" rfa ON rfa."id" = noi."accountId"
+        LEFT JOIN "CompanyEntity" ce ON ce."id" = COALESCE(noi."companyEntityId", rfa."companyEntityId")
+        WHERE noi."projectId" IN (${Prisma.join(projectIds)})
+          AND noi."status" = 'confirmed'
+          AND noi."reversedAt" IS NULL
+          AND noi."openingTreatment" <> 'included_in_opening'
+          AND noi."amountCents" > 0
+          AND (
+            COALESCE(rfa."kind", noi."accountKind") = 'public_cash'
+            OR COALESCE(noi."companyEntityId", rfa."companyEntityId") IS NOT NULL
+          )
+          AND NOT EXISTS (
+            SELECT 1
+            FROM "OperatingFact" ef
+            INNER JOIN "OperatingImpactEntry" ei ON ei."factId" = ef."id"
+            WHERE ef."projectId" = noi."projectId"
+              AND ef."status" = 'confirmed'
+              AND ef."evidenceLevel" <> 'C'
+              AND ef."sourceType" = 'non_operating_income'
+              AND ef."sourceBusinessId" = noi."id"
+              AND ei."impactKind" IN (${Prisma.join([...CASH_IMPACT_KINDS])})
+              AND COALESCE(ei."amountCents", 0) <> 0
+          )
+          ${nonOperatingCompanyFilterSql}
+
+        UNION ALL
+
+        SELECT
+          ('offline-backfill:' || opb."id")::text AS "factId",
+          ('offline-backfill:' || opb."id" || ':funds')::text AS "impactId",
+          opb."projectId" AS "projectId",
+          (opb."paidOn"::date::timestamp(3) + INTERVAL '4 hours')::timestamp(3) AS "occurredAt",
+          opb."createdAt" AS "createdAt",
+          opb."createdByUserId" AS "recordedByUserId",
+          opb."confirmedByUserId" AS "confirmedByUserId",
+          CASE
+            WHEN COALESCE(rfa."kind", opb."accountKind") = 'public_cash' THEN 'public_cash'
+            ELSE 'participating_company'
+          END AS "holderKind",
+          CASE
+            WHEN COALESCE(rfa."kind", opb."accountKind") = 'public_cash' THEN 'public_cash'
+            ELSE COALESCE(opb."companyEntityId", rfa."companyEntityId", '')
+          END AS "holderId",
+          ''::text AS "affiliateNameSnapshot",
+          (
+            CASE
+              WHEN COALESCE(rfa."kind", opb."accountKind") = 'public_cash' THEN '{}'::jsonb
+              ELSE jsonb_build_object(
+                'actualPayer', jsonb_build_object(
+                  'id', COALESCE(opb."companyEntityId", rfa."companyEntityId", ''),
+                  'name', COALESCE(NULLIF(ce."name", ''), NULLIF(BTRIM(opb."accountNameSnapshot"), ''), '公司资料待核对')
+                )
+              )
+            END
+            || CASE
+              WHEN NULLIF(BTRIM(opb."payeeName"), '') IS NOT NULL
+                THEN jsonb_build_object(
+                  'payee', jsonb_build_object('id', 'counterparty', 'name', BTRIM(opb."payeeName"))
+                )
+              ELSE '{}'::jsonb
+            END
+          ) AS "subjectSnapshot",
+          'out'::text AS "direction",
+          'payment'::text AS "flowType",
+          'original'::text AS "entryKind",
+          FALSE AS "isReversal",
+          opb."paidAmountCents"::bigint AS "amountCents",
+          'offline_paid_backfill'::text AS "sourceType",
+          opb."id" AS "sourceBusinessId",
+          NULL::text AS "paymentExecutionId",
+          NULL::text AS "fundExecutionCaseId",
+          jsonb_strip_nulls(jsonb_build_object(
+            'payeeName', NULLIF(BTRIM(opb."payeeName"), ''),
+            'handlerName', COALESCE(NULLIF(BTRIM(opb."createdByNameSnapshot"), ''), NULLIF(BTRIM(opb."confirmedByNameSnapshot"), '')),
+            'businessType', NULLIF(BTRIM(opb."businessType"), '')
+          )) AS "sourceSnapshot",
+          opb."code" AS "sourceBusinessCode",
+          COALESCE(NULLIF(BTRIM(opb."summary"), ''), NULLIF(BTRIM(opb."reason"), ''), '线下已付补录实付扣款') AS "description"
+        FROM "OfflinePaidBackfillRecord" opb
+        LEFT JOIN "RegisteredFundAccount" rfa ON rfa."id" = opb."accountId"
+        LEFT JOIN "CompanyEntity" ce ON ce."id" = COALESCE(opb."companyEntityId", rfa."companyEntityId")
+        WHERE opb."projectId" IN (${Prisma.join(projectIds)})
+          AND opb."status" = 'confirmed'
+          AND opb."reversedAt" IS NULL
+          AND opb."openingTreatment" <> 'included_in_opening'
+          AND opb."paidAmountCents" > 0
+          AND (
+            COALESCE(rfa."kind", opb."accountKind") = 'public_cash'
+            OR COALESCE(opb."companyEntityId", rfa."companyEntityId") IS NOT NULL
+          )
+          AND NOT EXISTS (
+            SELECT 1
+            FROM "OperatingFact" ef
+            INNER JOIN "OperatingImpactEntry" ei ON ei."factId" = ef."id"
+            WHERE ef."projectId" = opb."projectId"
+              AND ef."status" = 'confirmed'
+              AND ef."evidenceLevel" <> 'C'
+              AND ei."impactKind" IN (${Prisma.join([...CASH_IMPACT_KINDS])})
+              AND COALESCE(ei."amountCents", 0) <> 0
+              AND (
+                (ef."sourceType" = 'offline_paid_backfill' AND ef."sourceBusinessId" = opb."id")
+                OR (
+                  ef."sourceType" = 'employee_project_loan_entry'
+                  AND (
+                    (opb."loanEntryId" IS NOT NULL AND ef."sourceBusinessId" = opb."loanEntryId")
+                    OR ef."sourceSnapshot"->>'sourceOfflineBackfillId' = opb."id"
+                  )
+                )
+              )
+          )
+          ${offlineBackfillCompanyFilterSql}
       ),
       windowed_full AS (
         SELECT
@@ -1255,6 +1847,8 @@ export class FundFlowService {
     subjectSnapshot: unknown;
     direction: "in" | "out";
     flowType: FundFlowType;
+    entryKind?: string | null;
+    isReversal?: boolean | null;
     amountCents: string;
     balanceAfterCents: string;
     sourceType: string;
@@ -1281,6 +1875,8 @@ export class FundFlowService {
         ? row.createdAt.toISOString()
         : new Date(row.createdAt).toISOString()
       : occurredAtIso;
+    const entryKind = text(row.entryKind) ?? "original";
+    const isReversal = Boolean(row.isReversal) || entryKind === "reversal";
     const resolvedHolderName = holderName(
       {
         affiliateNameSnapshot: row.affiliateNameSnapshot,
@@ -1307,6 +1903,11 @@ export class FundFlowService {
       clearingCaseId: row.clearingCaseId,
       disputeId: row.disputeId
     });
+    const counterpartyDirection: "in" | "out" = isReversal
+      ? row.direction === "in"
+        ? "out"
+        : "in"
+      : row.direction;
     const counterpartyName = resolveCounterpartyName({
       affiliateNameSnapshot: row.affiliateNameSnapshot,
       subjectSnapshot: row.subjectSnapshot,
@@ -1314,7 +1915,7 @@ export class FundFlowService {
       holderKind: row.holderKind,
       holderId: row.holderId,
       holderDisplayName: resolvedHolderName,
-      direction: row.direction
+      direction: counterpartyDirection
     });
     const handlerName =
       text(row.handlerName) ??
@@ -1338,11 +1939,13 @@ export class FundFlowService {
       direction: row.direction,
       directionLabel: row.direction === "in" ? "流入" : "流出",
       type: row.flowType,
-      typeLabel: TYPE_LABELS[row.flowType],
+      typeLabel: resolveFlowTypeLabel(row.flowType, entryKind, isReversal),
+      entryKind,
+      isReversal,
       amountCents: BigInt(row.amountCents).toString(),
       balanceAfterCents: BigInt(row.balanceAfterCents).toString(),
       sourceType: row.sourceType,
-      sourceTypeLabel: SOURCE_LABELS[row.sourceType] ?? "其他资金事实",
+      sourceTypeLabel: resolveSourceTypeLabel(row.sourceType, row.sourceBusinessId, row.sourceSnapshot),
       sourceBusinessCode: row.sourceBusinessCode,
       paymentRequestId,
       targetPath,
@@ -1370,14 +1973,41 @@ export class FundFlowService {
             inflowCents: string;
             outflowCents: string;
             refundCents: string;
+            netCashFlowCents?: string;
             rowCount: number | bigint;
           }>
         >(Prisma.sql`
           ${matchedCtes}
           SELECT
-            COALESCE(SUM(CASE WHEN "direction" = 'in' AND "flowType" <> 'refund' THEN "amountCentsNum" ELSE 0 END), 0)::text AS "inflowCents",
-            COALESCE(SUM(CASE WHEN "direction" = 'out' AND "flowType" <> 'refund' THEN "amountCentsNum" ELSE 0 END), 0)::text AS "outflowCents",
-            COALESCE(SUM(CASE WHEN "flowType" = 'refund' THEN "amountCentsNum" ELSE 0 END), 0)::text AS "refundCents",
+            COALESCE(SUM(
+              CASE
+                WHEN "flowType" = 'refund' THEN 0
+                WHEN NOT "isReversal" AND "direction" = 'in' THEN "amountCentsNum"
+                WHEN "isReversal" AND "direction" = 'out' THEN -"amountCentsNum"
+                ELSE 0
+              END
+            ), 0)::text AS "inflowCents",
+            COALESCE(SUM(
+              CASE
+                WHEN "flowType" = 'refund' THEN 0
+                WHEN NOT "isReversal" AND "direction" = 'out' THEN "amountCentsNum"
+                WHEN "isReversal" AND "direction" = 'in' THEN -"amountCentsNum"
+                ELSE 0
+              END
+            ), 0)::text AS "outflowCents",
+            COALESCE(SUM(
+              CASE
+                WHEN "flowType" <> 'refund' THEN 0
+                WHEN "direction" = 'in' THEN "amountCentsNum"
+                ELSE -"amountCentsNum"
+              END
+            ), 0)::text AS "refundCents",
+            COALESCE(SUM(
+              CASE
+                WHEN "direction" = 'in' THEN "amountCentsNum"
+                ELSE -"amountCentsNum"
+              END
+            ), 0)::text AS "netCashFlowCents",
             COUNT(*)::int AS "rowCount"
           FROM matched
         `);
@@ -1396,12 +2026,20 @@ export class FundFlowService {
     );
 
     const total = Number(summaryRow?.rowCount ?? 0);
+    const inflowBig = BigInt(summaryRow?.inflowCents ?? "0");
+    const outflowBig = BigInt(summaryRow?.outflowCents ?? "0");
+    const refundBig = BigInt(summaryRow?.refundCents ?? "0");
+    const netBig =
+      summaryRow?.netCashFlowCents !== undefined
+        ? BigInt(summaryRow.netCashFlowCents)
+        : inflowBig - outflowBig + refundBig;
     return {
       rows: pageRows.map((row) => this.mapSqlRowToFundFlowRow(row)),
       summary: {
-        inflowCents: BigInt(summaryRow?.inflowCents ?? "0").toString(),
-        outflowCents: BigInt(summaryRow?.outflowCents ?? "0").toString(),
-        refundCents: BigInt(summaryRow?.refundCents ?? "0").toString(),
+        inflowCents: inflowBig.toString(),
+        outflowCents: outflowBig.toString(),
+        refundCents: refundBig.toString(),
+        netCashFlowCents: netBig.toString(),
         rowCount: total
       },
       meta: {
@@ -1435,6 +2073,7 @@ export class FundFlowService {
     resolved: Awaited<ReturnType<FundFlowService["resolveAuthorizedQuery"]>>
   ) {
     const { selectedProjectId, projectIds, filters } = resolved;
+    const projectIdSet = new Set(projectIds);
     const facts = await this.prisma.operatingFact.findMany({
       where: {
         projectId: { in: projectIds },
@@ -1454,6 +2093,7 @@ export class FundFlowService {
         sourceSnapshot: true,
         sourceBusinessCode: true,
         factKind: true,
+        entryKind: true,
         occurredAt: true,
         createdAt: true,
         recordedByUserId: true,
@@ -1481,21 +2121,463 @@ export class FundFlowService {
       select: { id: true, code: true, name: true }
     });
     const projectById = new Map(projects.map((project) => [project.id, project]));
+
+    const prismaOptional = this.prisma as unknown as {
+      paymentExecution?: {
+        findMany?: (args: {
+          where: { id: { in: string[] } };
+          select: {
+            id: true;
+            paymentRequestId: true;
+            companyEntityIdSnapshot?: true;
+            companyEntityNameSnapshot?: true;
+          };
+        }) => Promise<
+          Array<{
+            id: string;
+            paymentRequestId: string;
+            companyEntityIdSnapshot?: string | null;
+            companyEntityNameSnapshot?: string | null;
+          }>
+        >;
+      };
+      paymentRequest?: {
+        findMany?: (args: {
+          where: { id: { in: string[] } };
+          select: { id: true; code: true; projectId: true };
+        }) => Promise<Array<{ id: string; code: string; projectId: string }>>;
+      };
+      expenseClaimPaymentExecution?: {
+        findMany?: (args: {
+          where: { id: { in: string[] } };
+          select: { id: true; expenseClaimId: true };
+        }) => Promise<Array<{ id: string; expenseClaimId: string }>>;
+      };
+      expenseClaim?: {
+        findMany?: (args: {
+          where: { id: { in: string[] } };
+          select: {
+            id: true;
+            code: true;
+            projectId: true;
+            payeeNameSnapshot: true;
+            applicantNameSnapshot: true;
+          };
+        }) => Promise<
+          Array<{
+            id: string;
+            code: string;
+            projectId: string | null;
+            payeeNameSnapshot: string | null;
+            applicantNameSnapshot: string | null;
+          }>
+        >;
+      };
+      employeeProjectLoanEntry?: {
+        findMany?: (args: {
+          where: { id: { in: string[] } };
+          select: { id: true; sourceExpenseClaimId: true };
+        }) => Promise<Array<{ id: string; sourceExpenseClaimId: string | null }>>;
+      };
+      spotProcurementPaymentExecution?: {
+        findMany?: (args: {
+          where: { id: { in: string[] } };
+          select: { id: true; paymentId: true };
+        }) => Promise<Array<{ id: string; paymentId: string }>>;
+      };
+      spotProcurementPayment?: {
+        findMany?: (args: {
+          where: { id: { in: string[] } };
+          select: {
+            id: true;
+            code: true;
+            projectId: true;
+            payeeNameSnapshot: true;
+            merchantNameSnapshot: true;
+          };
+        }) => Promise<
+          Array<{
+            id: string;
+            code: string;
+            projectId: string;
+            payeeNameSnapshot: string | null;
+            merchantNameSnapshot: string | null;
+          }>
+        >;
+      };
+      temporaryContractAdvanceExecution?: {
+        findMany?: (args: {
+          where: { id: { in: string[] } };
+          select: { id: true; temporaryAdvanceId: true };
+        }) => Promise<Array<{ id: string; temporaryAdvanceId: string }>>;
+      };
+      temporaryContractAdvanceRefund?: {
+        findMany?: (args: {
+          where: { id: { in: string[] } };
+          select: { id: true; temporaryAdvanceId: true };
+        }) => Promise<Array<{ id: string; temporaryAdvanceId: string }>>;
+      };
+      paymentExecutionRefund?: {
+        findMany?: (args: Record<string, unknown>) => Promise<
+          Array<{
+            id: string;
+            executionType?: string | null;
+            paymentExecutionId?: string | null;
+            paymentRequestId: string | null;
+            expenseClaimPaymentExecutionId: string | null;
+            spotProcurementPaymentExecutionId: string | null;
+            companyTransferReturnEventId?: string | null;
+            projectId?: string | null;
+            accountId?: string | null;
+            amountCents?: bigint;
+            receivedAt?: Date;
+            reason?: string | null;
+            evidenceReference?: string | null;
+            recordedByUserId?: string | null;
+            createdAt?: Date;
+          }>
+        >;
+      };
+      projectCashReturnRegistration?: {
+        findMany?: (args: Record<string, unknown>) => Promise<
+          Array<{
+            id: string;
+            code: string;
+            status: string;
+            openingTreatment: string;
+            attributionScope?: string | null;
+            projectId: string | null;
+            accountId: string;
+            counterpartyName: string | null;
+            contractCodeSnapshot?: string | null;
+            netCashReceivedCents: bigint;
+            receivedOn: string;
+            note: string | null;
+            createdByUserId: string;
+            confirmedByUserId: string | null;
+            createdAt: Date;
+            reversedAt: Date | null;
+          }>
+        >;
+      };
+      nonOperatingIncomeRegistration?: {
+        findMany?: (args: Record<string, unknown>) => Promise<
+          Array<{
+            id: string;
+            code: string;
+            status: string;
+            openingTreatment: string;
+            accountId: string;
+            accountKind: string;
+            accountNameSnapshot: string;
+            companyEntityId: string | null;
+            projectId: string | null;
+            incomeCategory: string;
+            payerName: string;
+            amountCents: bigint;
+            receivedOn: string;
+            note: string | null;
+            createdByUserId: string;
+            confirmedByUserId: string | null;
+            createdAt: Date;
+            reversedAt: Date | null;
+          }>
+        >;
+      };
+      offlinePaidBackfillRecord?: {
+        findMany?: (args: Record<string, unknown>) => Promise<
+          Array<{
+            id: string;
+            code: string;
+            status: string;
+            businessType: string;
+            accountId: string;
+            accountKind: string;
+            accountNameSnapshot: string;
+            companyEntityId: string | null;
+            openingTreatment: string;
+            paidOn: string;
+            paidAmountCents: bigint;
+            projectId: string | null;
+            payeeName: string;
+            summary: string;
+            reason: string;
+            loanEntryId: string | null;
+            createdByUserId: string;
+            createdByNameSnapshot?: string | null;
+            confirmedByUserId: string | null;
+            confirmedByNameSnapshot?: string | null;
+            createdAt: Date;
+            reversedAt: Date | null;
+          }>
+        >;
+      };
+      registeredFundAccount?: {
+        findMany?: (args: {
+          where: { id: { in: string[] } };
+          select: { id: true; kind: true; companyEntityId: true };
+        }) => Promise<Array<{ id: string; kind: string; companyEntityId: string | null }>>;
+      };
+      companyEntity?: {
+        findMany?: (args: {
+          where: { id: { in: string[] } };
+          select: { id: true; name: true };
+        }) => Promise<Array<{ id: string; name: string }>>;
+      };
+      fundExecutionCase?: {
+        findMany?: (args: {
+          where: { id: { in: string[] } };
+          select: { id: true; caseKey: true };
+        }) => Promise<Array<{ id: string; caseKey: string }>>;
+      };
+      clearingEventVersion?: {
+        findMany?: (args: {
+          where: { id: { in: string[] } };
+          select: { id: true; clearingCaseId: true };
+        }) => Promise<Array<{ id: string; clearingCaseId: string }>>;
+      };
+      projectFundDisputeEntry?: {
+        findMany?: (args: {
+          where: { id: { in: string[] } };
+          select: { id: true; disputeId: true };
+        }) => Promise<Array<{ id: string; disputeId: string }>>;
+      };
+      user?: {
+        findMany?: (args: {
+          where: { id: { in: string[] } };
+          select: { id: true; name: true };
+        }) => Promise<Array<{ id: string; name: string }>>;
+      };
+      paymentExecutionCorrection?: {
+        findMany?: (args: {
+          where: { paymentExecutionId: { in: string[] }; status: string };
+          orderBy: Array<Record<string, "asc" | "desc">>;
+          select: {
+            paymentExecutionId: true;
+            originalPaidAt: true;
+            correctedPaidAt: true;
+            correctedAmountCents: true;
+          };
+        }) => Promise<
+          Array<{
+            paymentExecutionId: string;
+            originalPaidAt: Date;
+            correctedPaidAt: Date;
+            correctedAmountCents: bigint;
+          }>
+        >;
+      };
+    };
+
+    const [
+      supplementalRefundsRaw,
+      cashReturnsRaw,
+      nonOperatingIncomesRaw,
+      offlinePaidBackfillsRaw
+    ] = await Promise.all([
+      typeof prismaOptional.paymentExecutionRefund?.findMany === "function"
+        ? prismaOptional.paymentExecutionRefund.findMany({
+            where: {
+              executionType: {
+                in: [
+                  "payment_execution",
+                  "expense_claim_payment_execution",
+                  "spot_procurement_payment_execution"
+                ]
+              },
+              companyTransferReturnEventId: null,
+              OR: [{ projectId: { in: projectIds } }, { projectId: null }]
+            },
+            select: {
+              id: true,
+              executionType: true,
+              paymentExecutionId: true,
+              paymentRequestId: true,
+              expenseClaimPaymentExecutionId: true,
+              spotProcurementPaymentExecutionId: true,
+              companyTransferReturnEventId: true,
+              projectId: true,
+              accountId: true,
+              amountCents: true,
+              receivedAt: true,
+              reason: true,
+              evidenceReference: true,
+              recordedByUserId: true,
+              createdAt: true
+            }
+          })
+        : Promise.resolve([]),
+      typeof prismaOptional.projectCashReturnRegistration?.findMany === "function"
+        ? prismaOptional.projectCashReturnRegistration.findMany({
+            where: {
+              projectId: { in: projectIds },
+              attributionScope: { not: "company_pool" },
+              status: "confirmed",
+              reversedAt: null,
+              openingTreatment: { not: "included_in_opening" }
+            },
+            select: {
+              id: true,
+              code: true,
+              status: true,
+              openingTreatment: true,
+              attributionScope: true,
+              projectId: true,
+              accountId: true,
+              counterpartyName: true,
+              contractCodeSnapshot: true,
+              netCashReceivedCents: true,
+              receivedOn: true,
+              note: true,
+              createdByUserId: true,
+              confirmedByUserId: true,
+              createdAt: true,
+              reversedAt: true
+            }
+          })
+        : Promise.resolve([]),
+      typeof prismaOptional.nonOperatingIncomeRegistration?.findMany === "function"
+        ? prismaOptional.nonOperatingIncomeRegistration.findMany({
+            where: {
+              projectId: { in: projectIds },
+              status: "confirmed",
+              reversedAt: null,
+              openingTreatment: { not: "included_in_opening" }
+            },
+            select: {
+              id: true,
+              code: true,
+              status: true,
+              openingTreatment: true,
+              accountId: true,
+              accountKind: true,
+              accountNameSnapshot: true,
+              companyEntityId: true,
+              projectId: true,
+              incomeCategory: true,
+              payerName: true,
+              amountCents: true,
+              receivedOn: true,
+              note: true,
+              createdByUserId: true,
+              confirmedByUserId: true,
+              createdAt: true,
+              reversedAt: true
+            }
+          })
+        : Promise.resolve([]),
+      typeof prismaOptional.offlinePaidBackfillRecord?.findMany === "function"
+        ? prismaOptional.offlinePaidBackfillRecord.findMany({
+            where: {
+              projectId: { in: projectIds },
+              status: "confirmed",
+              reversedAt: null,
+              openingTreatment: { not: "included_in_opening" }
+            },
+            select: {
+              id: true,
+              code: true,
+              status: true,
+              businessType: true,
+              accountId: true,
+              accountKind: true,
+              accountNameSnapshot: true,
+              companyEntityId: true,
+              openingTreatment: true,
+              paidOn: true,
+              paidAmountCents: true,
+              projectId: true,
+              payeeName: true,
+              summary: true,
+              reason: true,
+              loanEntryId: true,
+              createdByUserId: true,
+              createdByNameSnapshot: true,
+              confirmedByUserId: true,
+              confirmedByNameSnapshot: true,
+              createdAt: true,
+              reversedAt: true
+            }
+          })
+        : Promise.resolve([])
+    ]);
+
+    const existingRefundFactKeys = new Set<string>();
+    const existingCashReturnFactKeys = new Set<string>();
+    const existingNonOperatingIncomeFactKeys = new Set<string>();
+    const existingOfflineBackfillFactKeys = new Set<string>();
+    const existingLoanEntryCashFactKeys = new Set<string>();
+    const originalPaymentFactByExecId = new Map<
+      string,
+      { subjectSnapshot: unknown; sourceBusinessCode: string }
+    >();
+
+    for (const fact of facts) {
+      const hasCashImpact = fact.impacts.some(
+        (impact) =>
+          (CASH_IMPACT_KINDS as readonly string[]).includes(impact.impactKind) &&
+          (impact.amountCents ?? 0n) !== 0n
+      );
+      if (
+        fact.sourceType === "payment_execution" &&
+        (fact.entryKind ?? "original") === "original" &&
+        fact.sourceBusinessId
+      ) {
+        originalPaymentFactByExecId.set(fact.sourceBusinessId, {
+          subjectSnapshot: fact.subjectSnapshot,
+          sourceBusinessCode: fact.sourceBusinessCode
+        });
+      }
+      if (!hasCashImpact) continue;
+      if (
+        fact.sourceBusinessId &&
+        ["payment_refund", "payment_execution_refund", "expense_claim_refund", "spot_procurement_refund"].includes(
+          fact.sourceType
+        )
+      ) {
+        existingRefundFactKeys.add(`${fact.projectId}\u0000${fact.sourceBusinessId}`);
+      }
+      if (fact.sourceBusinessId && fact.sourceType === "project_cash_return") {
+        existingCashReturnFactKeys.add(`${fact.projectId}\u0000${fact.sourceBusinessId}`);
+      }
+      if (fact.sourceBusinessId && fact.sourceType === "non_operating_income") {
+        existingNonOperatingIncomeFactKeys.add(`${fact.projectId}\u0000${fact.sourceBusinessId}`);
+      }
+      if (fact.sourceBusinessId && fact.sourceType === "offline_paid_backfill") {
+        existingOfflineBackfillFactKeys.add(`${fact.projectId}\u0000${fact.sourceBusinessId}`);
+      }
+      if (fact.sourceType === "employee_project_loan_entry") {
+        if (fact.sourceBusinessId) {
+          existingLoanEntryCashFactKeys.add(`${fact.projectId}\u0000${fact.sourceBusinessId}`);
+        }
+        const linkedBackfillId = text(record(fact.sourceSnapshot).sourceOfflineBackfillId);
+        if (linkedBackfillId) {
+          existingOfflineBackfillFactKeys.add(`${fact.projectId}\u0000${linkedBackfillId}`);
+        }
+      }
+    }
+
     const paymentExecutionIds = [
-      ...new Set(
-        facts
+      ...new Set([
+        ...facts
           .filter((fact) => fact.sourceType === "payment_execution")
           .map((fact) => text(fact.paymentExecutionId) ?? text(fact.sourceBusinessId))
+          .filter((id): id is string => Boolean(id)),
+        ...supplementalRefundsRaw
+          .map((r) => text(r.paymentExecutionId))
           .filter((id): id is string => Boolean(id))
-      )
+      ])
     ];
     const expenseExecutionIds = [
-      ...new Set(
-        facts
+      ...new Set([
+        ...facts
           .filter((fact) => fact.sourceType === "expense_claim_payment_execution")
           .map((fact) => text(fact.sourceBusinessId))
+          .filter((id): id is string => Boolean(id)),
+        ...supplementalRefundsRaw
+          .map((r) => text(r.expenseClaimPaymentExecutionId))
           .filter((id): id is string => Boolean(id))
-      )
+      ])
     ];
     const employeeLoanEntryIds = [
       ...new Set(
@@ -1506,30 +2588,47 @@ export class FundFlowService {
       )
     ];
     const spotExecutionIds = [
-      ...new Set(
-        facts
+      ...new Set([
+        ...facts
           .filter((fact) => fact.sourceType === "spot_procurement_payment_execution")
           .map((fact) => text(fact.sourceBusinessId))
+          .filter((id): id is string => Boolean(id)),
+        ...supplementalRefundsRaw
+          .map((r) => text(r.spotProcurementPaymentExecutionId))
           .filter((id): id is string => Boolean(id))
-      )
+      ])
     ];
     const tempAdvanceExecutionIds = [
       ...new Set(
         facts
-          .filter((fact) => fact.sourceType === "temporary_contract_advance_execution")
-          .map((fact) => text(fact.sourceBusinessId))
-          .filter((id): id is string => Boolean(id))
+          .flatMap((fact) => {
+            const sourceId = text(fact.sourceBusinessId);
+            if (!sourceId) return [];
+            if (fact.sourceType === "temporary_contract_advance_execution") return [sourceId];
+            if (fact.sourceType === "temporary_contract_advance_event" && sourceId.startsWith("exec:")) {
+              const stripped = sourceId.slice(5).trim();
+              return stripped ? [stripped] : [];
+            }
+            return [];
+          })
       )
     ];
     const tempAdvanceRefundIds = [
       ...new Set(
         facts
-          .filter((fact) => fact.sourceType === "temporary_contract_advance_refund")
-          .map((fact) => text(fact.sourceBusinessId))
-          .filter((id): id is string => Boolean(id))
+          .flatMap((fact) => {
+            const sourceId = text(fact.sourceBusinessId);
+            if (!sourceId) return [];
+            if (fact.sourceType === "temporary_contract_advance_refund") return [sourceId];
+            if (fact.sourceType === "temporary_contract_advance_event" && sourceId.startsWith("refund:")) {
+              const stripped = sourceId.slice(7).trim();
+              return stripped ? [stripped] : [];
+            }
+            return [];
+          })
       )
     ];
-    const refundIds = [
+    const factRefundIds = [
       ...new Set(
         facts
           .filter((fact) =>
@@ -1565,45 +2664,23 @@ export class FundFlowService {
           .filter((id): id is string => Boolean(id))
       )
     ];
-    const actorUserIds = [
-      ...new Set(
-        facts
-          .map((fact) => text(fact.recordedByUserId) ?? text(fact.confirmedByUserId))
-          .filter((id): id is string => Boolean(id))
-      )
+    const fundAccountIds = [
+      ...new Set([
+        ...supplementalRefundsRaw.map((r) => text(r.accountId)),
+        ...cashReturnsRaw.map((r) => text(r.accountId)),
+        ...nonOperatingIncomesRaw.map((r) => text(r.accountId)),
+        ...offlinePaidBackfillsRaw.map((r) => text(r.accountId))
+      ].filter((id): id is string => Boolean(id)))
     ];
-
-    const prismaOptional = this.prisma as unknown as {
-      expenseClaimPaymentExecution?: { findMany?: (args: { where: { id: { in: string[] } }; select: { id: true; expenseClaimId: true } }) => Promise<Array<{ id: string; expenseClaimId: string }>> };
-      employeeProjectLoanEntry?: { findMany?: (args: { where: { id: { in: string[] } }; select: { id: true; sourceExpenseClaimId: true } }) => Promise<Array<{ id: string; sourceExpenseClaimId: string | null }>> };
-      spotProcurementPaymentExecution?: { findMany?: (args: { where: { id: { in: string[] } }; select: { id: true; paymentId: true } }) => Promise<Array<{ id: string; paymentId: string }>> };
-      temporaryContractAdvanceExecution?: { findMany?: (args: { where: { id: { in: string[] } }; select: { id: true; temporaryAdvanceId: true } }) => Promise<Array<{ id: string; temporaryAdvanceId: string }>> };
-      temporaryContractAdvanceRefund?: { findMany?: (args: { where: { id: { in: string[] } }; select: { id: true; temporaryAdvanceId: true } }) => Promise<Array<{ id: string; temporaryAdvanceId: string }>> };
-      paymentExecutionRefund?: { findMany?: (args: { where: { id: { in: string[] } }; select: { id: true; paymentRequestId: true; expenseClaimPaymentExecutionId: true; spotProcurementPaymentExecutionId: true } }) => Promise<Array<{ id: string; paymentRequestId: string | null; expenseClaimPaymentExecutionId: string | null; spotProcurementPaymentExecutionId: string | null }>> };
-      fundExecutionCase?: { findMany?: (args: { where: { id: { in: string[] } }; select: { id: true; caseKey: true } }) => Promise<Array<{ id: string; caseKey: string }>> };
-      clearingEventVersion?: { findMany?: (args: { where: { id: { in: string[] } }; select: { id: true; clearingCaseId: true } }) => Promise<Array<{ id: string; clearingCaseId: string }>> };
-      projectFundDisputeEntry?: { findMany?: (args: { where: { id: { in: string[] } }; select: { id: true; disputeId: true } }) => Promise<Array<{ id: string; disputeId: string }>> };
-      user?: { findMany?: (args: { where: { id: { in: string[] } }; select: { id: true; name: true } }) => Promise<Array<{ id: string; name: string }>> };
-      paymentExecutionCorrection?: {
-        findMany?: (args: {
-          where: { paymentExecutionId: { in: string[] }; status: string };
-          orderBy: Array<Record<string, "asc" | "desc">>;
-          select: {
-            paymentExecutionId: true;
-            originalPaidAt: true;
-            correctedPaidAt: true;
-            correctedAmountCents: true;
-          };
-        }) => Promise<
-          Array<{
-            paymentExecutionId: string;
-            originalPaidAt: Date;
-            correctedPaidAt: Date;
-            correctedAmountCents: bigint;
-          }>
-        >;
-      };
-    };
+    const actorUserIds = [
+      ...new Set([
+        ...facts.map((fact) => text(fact.recordedByUserId) ?? text(fact.confirmedByUserId)),
+        ...supplementalRefundsRaw.map((r) => text(r.recordedByUserId)),
+        ...cashReturnsRaw.map((r) => text(r.createdByUserId) ?? text(r.confirmedByUserId)),
+        ...nonOperatingIncomesRaw.map((r) => text(r.createdByUserId) ?? text(r.confirmedByUserId)),
+        ...offlinePaidBackfillsRaw.map((r) => text(r.createdByUserId) ?? text(r.confirmedByUserId))
+      ].filter((id): id is string => Boolean(id)))
+    ];
 
     const [
       paymentExecutions,
@@ -1613,16 +2690,22 @@ export class FundFlowService {
       spotExecutions,
       tempAdvanceExecutions,
       tempAdvanceRefunds,
-      refunds,
+      factLinkedRefunds,
       fundExecutionCases,
       clearingVersions,
       disputeEntries,
+      fundAccounts,
       users
     ] = await Promise.all([
       paymentExecutionIds.length && typeof this.prisma.paymentExecution?.findMany === "function"
-        ? this.prisma.paymentExecution.findMany({
+        ? prismaOptional.paymentExecution!.findMany!({
             where: { id: { in: paymentExecutionIds } },
-            select: { id: true, paymentRequestId: true }
+            select: {
+              id: true,
+              paymentRequestId: true,
+              companyEntityIdSnapshot: true,
+              companyEntityNameSnapshot: true
+            }
           })
         : Promise.resolve([]),
       paymentExecutionIds.length && typeof prismaOptional.paymentExecutionCorrection?.findMany === "function"
@@ -1667,9 +2750,9 @@ export class FundFlowService {
             select: { id: true, temporaryAdvanceId: true }
           })
         : Promise.resolve([]),
-      refundIds.length && typeof prismaOptional.paymentExecutionRefund?.findMany === "function"
+      factRefundIds.length && typeof prismaOptional.paymentExecutionRefund?.findMany === "function"
         ? prismaOptional.paymentExecutionRefund.findMany({
-            where: { id: { in: refundIds } },
+            where: { id: { in: factRefundIds } },
             select: {
               id: true,
               paymentRequestId: true,
@@ -1696,6 +2779,12 @@ export class FundFlowService {
             select: { id: true, disputeId: true }
           })
         : Promise.resolve([]),
+      fundAccountIds.length && typeof prismaOptional.registeredFundAccount?.findMany === "function"
+        ? prismaOptional.registeredFundAccount.findMany({
+            where: { id: { in: fundAccountIds } },
+            select: { id: true, kind: true, companyEntityId: true }
+          })
+        : Promise.resolve([]),
       actorUserIds.length && typeof prismaOptional.user?.findMany === "function"
         ? prismaOptional.user.findMany({
             where: { id: { in: actorUserIds } },
@@ -1706,19 +2795,56 @@ export class FundFlowService {
 
     const refundExtraExpenseExecIds = [
       ...new Set(
-        refunds
+        factLinkedRefunds
           .map((r) => r.expenseClaimPaymentExecutionId)
           .filter((id): id is string => typeof id === "string" && id.length > 0 && !expenseExecutionIds.includes(id))
       )
     ];
     const refundExtraSpotExecIds = [
       ...new Set(
-        refunds
+        factLinkedRefunds
           .map((r) => r.spotProcurementPaymentExecutionId)
           .filter((id): id is string => typeof id === "string" && id.length > 0 && !spotExecutionIds.includes(id))
       )
     ];
-    const [extraExpenseExecs, extraSpotExecs] = await Promise.all([
+    const paymentExecutionById = new Map(paymentExecutions.map((execution) => [execution.id, execution]));
+    const refundPaymentRequestIds = [
+      ...new Set(
+        supplementalRefundsRaw
+          .map((r) => text(r.paymentRequestId) ?? (r.paymentExecutionId ? text(paymentExecutionById.get(r.paymentExecutionId)?.paymentRequestId) : null))
+          .filter((id): id is string => Boolean(id))
+      )
+    ];
+    const refundExpenseClaimIds = [
+      ...new Set(
+        expenseExecutions
+          .filter((e) => supplementalRefundsRaw.some((r) => r.expenseClaimPaymentExecutionId === e.id))
+          .map((e) => e.expenseClaimId)
+      )
+    ];
+    const refundSpotPaymentIds = [
+      ...new Set(
+        spotExecutions
+          .filter((s) => supplementalRefundsRaw.some((r) => r.spotProcurementPaymentExecutionId === s.id))
+          .map((s) => s.paymentId)
+      )
+    ];
+    const companyEntityIds = [
+      ...new Set([
+        ...fundAccounts.map((a) => text(a.companyEntityId)),
+        ...nonOperatingIncomesRaw.map((r) => text(r.companyEntityId)),
+        ...offlinePaidBackfillsRaw.map((r) => text(r.companyEntityId))
+      ].filter((id): id is string => Boolean(id)))
+    ];
+
+    const [
+      extraExpenseExecs,
+      extraSpotExecs,
+      paymentRequests,
+      expenseClaims,
+      spotPayments,
+      companies
+    ] = await Promise.all([
       refundExtraExpenseExecIds.length && typeof prismaOptional.expenseClaimPaymentExecution?.findMany === "function"
         ? prismaOptional.expenseClaimPaymentExecution.findMany({
             where: { id: { in: refundExtraExpenseExecIds } },
@@ -1730,11 +2856,56 @@ export class FundFlowService {
             where: { id: { in: refundExtraSpotExecIds } },
             select: { id: true, paymentId: true }
           })
+        : Promise.resolve([]),
+      refundPaymentRequestIds.length && typeof prismaOptional.paymentRequest?.findMany === "function"
+        ? prismaOptional.paymentRequest.findMany({
+            where: { id: { in: refundPaymentRequestIds } },
+            select: { id: true, code: true, projectId: true }
+          })
+        : Promise.resolve([]),
+      refundExpenseClaimIds.length && typeof prismaOptional.expenseClaim?.findMany === "function"
+        ? prismaOptional.expenseClaim.findMany({
+            where: { id: { in: refundExpenseClaimIds } },
+            select: {
+              id: true,
+              code: true,
+              projectId: true,
+              payeeNameSnapshot: true,
+              applicantNameSnapshot: true
+            }
+          })
+        : Promise.resolve([]),
+      refundSpotPaymentIds.length && typeof prismaOptional.spotProcurementPayment?.findMany === "function"
+        ? prismaOptional.spotProcurementPayment.findMany({
+            where: { id: { in: refundSpotPaymentIds } },
+            select: {
+              id: true,
+              code: true,
+              projectId: true,
+              payeeNameSnapshot: true,
+              merchantNameSnapshot: true
+            }
+          })
+        : Promise.resolve([]),
+      companyEntityIds.length && typeof prismaOptional.companyEntity?.findMany === "function"
+        ? prismaOptional.companyEntity.findMany({
+            where: { id: { in: companyEntityIds } },
+            select: { id: true, name: true }
+          })
         : Promise.resolve([])
     ]);
 
     const paymentRequestIdByExecutionId = new Map(
       paymentExecutions.map((execution) => [execution.id, execution.paymentRequestId])
+    );
+    const paymentRequestById = new Map(paymentRequests.map((item) => [item.id, item]));
+    const expenseClaimById = new Map(expenseClaims.map((item) => [item.id, item]));
+    const spotPaymentById = new Map(spotPayments.map((item) => [item.id, item]));
+    const fundAccountById = new Map(fundAccounts.map((item) => [item.id, item]));
+    const companyNameById = new Map(
+      companies
+        .filter((item) => typeof item.name === "string" && item.name.trim().length > 0)
+        .map((item) => [item.id, item.name.trim()])
     );
     const expenseClaimIdByExecutionId = new Map(
       [...expenseExecutions, ...extraExpenseExecs].map((item) => [item.id, item.expenseClaimId])
@@ -1753,7 +2924,7 @@ export class FundFlowService {
     const tempAdvanceIdByRefundId = new Map(
       tempAdvanceRefunds.map((item) => [item.id, item.temporaryAdvanceId])
     );
-    const refundById = new Map(refunds.map((item) => [item.id, item]));
+    const refundById = new Map(factLinkedRefunds.map((item) => [item.id, item]));
     const caseKeyByFundExecutionCaseId = new Map(
       fundExecutionCases.map((item) => [item.id, item.caseKey])
     );
@@ -1779,13 +2950,43 @@ export class FundFlowService {
       }
     }
 
-    const balances = new Map<string, bigint>();
-    const rows: FundFlowRow[] = [];
-    const dateFromBound = filters.from ? this.dayStart(filters.from) : null;
-    const dateToBound = filters.to ? this.dayEnd(filters.to) : null;
-    const effectiveFacts = facts.map((fact) => {
+    type NormalizedFlowEntry = {
+      factId: string;
+      impactId: string;
+      projectId: string;
+      occurredAt: Date;
+      createdAt: Date;
+      holderKind: string;
+      holderId: string;
+      affiliateNameSnapshot: string;
+      subjectSnapshot: unknown;
+      sourceSnapshot: unknown;
+      direction: "in" | "out";
+      type: FundFlowType;
+      entryKind: string;
+      isReversal: boolean;
+      amountCents: bigint;
+      sourceType: string;
+      sourceBusinessId: string | null;
+      sourceBusinessCode: string;
+      paymentRequestId: string | null;
+      expenseClaimId: string | null;
+      spotPaymentId: string | null;
+      temporaryAdvanceId: string | null;
+      fundExecutionCaseKey: string | null;
+      clearingCaseId: string | null;
+      disputeId: string | null;
+      actorId: string | null;
+      description: string | null;
+    };
+
+    const entries: NormalizedFlowEntry[] = [];
+
+    // 1) OperatingFact + OperatingImpactEntry
+    for (const fact of facts) {
+      const entryKind = text(fact.entryKind) ?? "original";
       const execId =
-        fact.sourceType === "payment_execution"
+        fact.sourceType === "payment_execution" && entryKind === "original"
           ? text(fact.paymentExecutionId) ?? text(fact.sourceBusinessId)
           : null;
       const correction = execId ? latestCorrectionByExecutionId.get(execId) : undefined;
@@ -1794,35 +2995,15 @@ export class FundFlowService {
         correction.correctedPaidAt.getTime() !== correction.originalPaidAt.getTime()
           ? correction.correctedPaidAt
           : fact.occurredAt;
-      return { fact, correction, effectiveOccurredAt };
-    });
-    const orderedFacts = effectiveFacts.sort(
-      (left, right) =>
-        left.effectiveOccurredAt.getTime() - right.effectiveOccurredAt.getTime() ||
-        compareCodePoints(left.fact.id, right.fact.id)
-    );
-    for (const { fact, correction, effectiveOccurredAt } of orderedFacts) {
-      const project = projectById.get(fact.projectId);
-      const orderedImpacts = [...fact.impacts].sort((left, right) =>
-        compareCodePoints(left.id, right.id)
-      );
-      for (const impact of orderedImpacts) {
+      for (const impact of fact.impacts) {
         const kind = impact.subjectKind;
         const holderId = impact.subjectId;
         if (!kind || !holderId) continue;
-        if (
-          filters.companyEntityId &&
-          !(
-            kind === "participating_company" &&
-            holderId === filters.companyEntityId
-          )
-        ) {
-          continue;
-        }
         const increase = impact.direction === "increase";
         const isCorrectedPaymentCashOutflow =
           Boolean(correction) &&
           fact.sourceType === "payment_execution" &&
+          entryKind === "original" &&
           impact.direction === "decrease" &&
           (impact.impactKind === "company_project_funds_decrease" ||
             impact.impactKind === "construction_enterprise_funds_decrease" ||
@@ -1832,14 +3013,17 @@ export class FundFlowService {
           : (impact.amountCents ?? 0n);
         if (amount === 0n) continue;
         const direction: "in" | "out" = increase ? "in" : "out";
-        const type = classify(fact, direction);
-        const holderKey = `${kind}\u0000${holderId}`;
-        const balance =
-          (balances.get(holderKey) ?? 0n) + (increase ? amount : -amount);
-        balances.set(holderKey, balance);
-        if (dateFromBound && effectiveOccurredAt < dateFromBound) continue;
-        if (dateToBound && effectiveOccurredAt >= dateToBound) continue;
-        if (filters.type && filters.type !== type) continue;
+        const isReversal = isNegativeCashAdjustment(entryKind, impact.impactKind, impact.direction);
+        const type = classify(
+          {
+            sourceType: fact.sourceType,
+            factKind: fact.factKind,
+            sourceBusinessId: fact.sourceBusinessId,
+            sourceSnapshot: fact.sourceSnapshot
+          },
+          direction,
+          isReversal
+        );
         const executionLookupId = text(fact.paymentExecutionId) ?? text(fact.sourceBusinessId);
         const refundRecord = fact.sourceBusinessId ? refundById.get(fact.sourceBusinessId) : undefined;
         const paymentRequestId = resolveFundFlowPaymentRequestId(
@@ -1862,9 +3046,21 @@ export class FundFlowService {
             ? spotPaymentIdByExecutionId.get(refundRecord.spotProcurementPaymentExecutionId)
             : null) ??
           null;
+        const tempExecLookupKey =
+          fact.sourceType === "temporary_contract_advance_event" &&
+          typeof fact.sourceBusinessId === "string" &&
+          fact.sourceBusinessId.startsWith("exec:")
+            ? fact.sourceBusinessId.slice(5)
+            : fact.sourceBusinessId;
+        const tempRefundLookupKey =
+          fact.sourceType === "temporary_contract_advance_event" &&
+          typeof fact.sourceBusinessId === "string" &&
+          fact.sourceBusinessId.startsWith("refund:")
+            ? fact.sourceBusinessId.slice(7)
+            : fact.sourceBusinessId;
         const temporaryAdvanceId =
-          (fact.sourceBusinessId ? tempAdvanceIdByExecId.get(fact.sourceBusinessId) : null) ??
-          (fact.sourceBusinessId ? tempAdvanceIdByRefundId.get(fact.sourceBusinessId) : null) ??
+          (tempExecLookupKey ? tempAdvanceIdByExecId.get(tempExecLookupKey) : null) ??
+          (tempRefundLookupKey ? tempAdvanceIdByRefundId.get(tempRefundLookupKey) : null) ??
           null;
         const fundExecutionCaseLookupId =
           text(fact.fundExecutionCaseId) ?? text(fact.sourceBusinessId);
@@ -1877,73 +3073,474 @@ export class FundFlowService {
         const disputeId = fact.sourceBusinessId
           ? disputeIdByEntryId.get(fact.sourceBusinessId) ?? null
           : null;
-        const targetPath = resolveFundFlowTargetPath({
-          sourceType: fact.sourceType,
+        entries.push({
+          factId: fact.id,
+          impactId: impact.id,
           projectId: fact.projectId,
-          sourceBusinessId: fact.sourceBusinessId,
+          occurredAt: effectiveOccurredAt,
+          createdAt: fact.createdAt ?? effectiveOccurredAt,
+          holderKind: kind,
+          holderId,
+          affiliateNameSnapshot: fact.affiliateNameSnapshot,
+          subjectSnapshot: fact.subjectSnapshot,
           sourceSnapshot: fact.sourceSnapshot,
+          direction,
+          type,
+          entryKind,
+          isReversal,
+          amountCents: amount,
+          sourceType: fact.sourceType,
+          sourceBusinessId: fact.sourceBusinessId ?? null,
+          sourceBusinessCode: fact.sourceBusinessCode,
           paymentRequestId,
           expenseClaimId,
           spotPaymentId,
           temporaryAdvanceId,
           fundExecutionCaseKey,
           clearingCaseId,
-          disputeId
-        });
-        const resolvedHolderName = holderName(
-          {
-            affiliateNameSnapshot: fact.affiliateNameSnapshot,
-            subjectSnapshot: fact.subjectSnapshot
-          },
-          kind,
-          holderId
-        );
-        const counterpartyName = resolveCounterpartyName({
-          affiliateNameSnapshot: fact.affiliateNameSnapshot,
-          subjectSnapshot: fact.subjectSnapshot,
-          sourceSnapshot: fact.sourceSnapshot,
-          holderKind: kind,
-          holderId,
-          holderDisplayName: resolvedHolderName,
-          direction
-        });
-        const actorId = text(fact.recordedByUserId) ?? text(fact.confirmedByUserId);
-        const handlerName =
-          (actorId ? userNameById.get(actorId) : undefined) ??
-          text(record(fact.sourceSnapshot).handlerName) ??
-          text(record(fact.sourceSnapshot).applicantName) ??
-          null;
-        const occurredAtIso = effectiveOccurredAt.toISOString();
-        const createdAtIso = fact.createdAt ? fact.createdAt.toISOString() : occurredAtIso;
-        rows.push({
-          id: `${fact.id}:${impact.id}`,
-          factId: fact.id,
-          impactId: impact.id,
-          projectId: fact.projectId,
-          projectCode: project?.code ?? "",
-          projectName: project?.name ?? "项目资料待核对",
-          occurredAt: occurredAtIso,
-          createdAt: createdAtIso,
-          holderKind: kind,
-          holderId,
-          holderName: resolvedHolderName,
-          counterpartyName,
-          handlerName,
-          direction,
-          directionLabel: direction === "in" ? "流入" : "流出",
-          type,
-          typeLabel: TYPE_LABELS[type],
-          amountCents: amount.toString(),
-          balanceAfterCents: balance.toString(),
-          sourceType: fact.sourceType,
-          sourceTypeLabel: SOURCE_LABELS[fact.sourceType] ?? "其他资金事实",
-          sourceBusinessCode: fact.sourceBusinessCode,
-          paymentRequestId,
-          targetPath,
+          disputeId,
+          actorId: text(fact.recordedByUserId) ?? text(fact.confirmedByUserId),
           description: impact.description ?? null
         });
       }
     }
+
+    // 2) PaymentExecutionRefund (合同付款/报销付款/零采付款银行退款，严格排除互转退回与已入账 OperatingFact)
+    for (const r of supplementalRefundsRaw) {
+      const executionType = text(r.executionType) ?? "payment_execution";
+      if (
+        executionType !== "payment_execution" &&
+        executionType !== "expense_claim_payment_execution" &&
+        executionType !== "spot_procurement_payment_execution"
+      ) {
+        continue;
+      }
+      if (r.companyTransferReturnEventId) continue;
+      const amount = r.amountCents ?? 0n;
+      if (amount <= 0n || !r.receivedAt) continue;
+
+      const pe = r.paymentExecutionId ? paymentExecutionById.get(r.paymentExecutionId) : undefined;
+      const resolvedPaymentRequestId = text(r.paymentRequestId) ?? text(pe?.paymentRequestId);
+      const pr = resolvedPaymentRequestId ? paymentRequestById.get(resolvedPaymentRequestId) : undefined;
+      const resolvedExpenseClaimId = r.expenseClaimPaymentExecutionId
+        ? expenseClaimIdByExecutionId.get(r.expenseClaimPaymentExecutionId) ?? null
+        : null;
+      const ec = resolvedExpenseClaimId ? expenseClaimById.get(resolvedExpenseClaimId) : undefined;
+      const resolvedSpotPaymentId = r.spotProcurementPaymentExecutionId
+        ? spotPaymentIdByExecutionId.get(r.spotProcurementPaymentExecutionId) ?? null
+        : null;
+      const spp = resolvedSpotPaymentId ? spotPaymentById.get(resolvedSpotPaymentId) : undefined;
+      const origPayFact =
+        executionType === "payment_execution" && r.paymentExecutionId
+          ? originalPaymentFactByExecId.get(r.paymentExecutionId)
+          : undefined;
+
+      const resolvedProjectId =
+        text(r.projectId) ?? text(pr?.projectId) ?? text(ec?.projectId) ?? text(spp?.projectId);
+      if (!resolvedProjectId || !projectIdSet.has(resolvedProjectId)) continue;
+      if (existingRefundFactKeys.has(`${resolvedProjectId}\u0000${r.id}`)) continue;
+
+      const account = r.accountId ? fundAccountById.get(r.accountId) : undefined;
+      const isPublicCash = account?.kind === "public_cash";
+      const companyEntityId = isPublicCash
+        ? null
+        : text(account?.companyEntityId) ??
+          (executionType === "payment_execution" ? text(pe?.companyEntityIdSnapshot) : null);
+      if (!isPublicCash && !companyEntityId) continue;
+
+      const holderKind = isPublicCash ? "public_cash" : "participating_company";
+      const holderId = isPublicCash ? "public_cash" : companyEntityId!;
+      const companyName = isPublicCash
+        ? "公共现金"
+        : companyNameById.get(companyEntityId!) ??
+          (executionType === "payment_execution" ? text(pe?.companyEntityNameSnapshot) : null) ??
+          "公司资料待核对";
+
+      const origPayeeName = origPayFact
+        ? text(record(record(origPayFact.subjectSnapshot).payee).name)
+        : null;
+      const counterparty =
+        origPayeeName ??
+        text(ec?.payeeNameSnapshot) ??
+        text(ec?.applicantNameSnapshot) ??
+        text(spp?.payeeNameSnapshot) ??
+        text(spp?.merchantNameSnapshot) ??
+        null;
+
+      const subjectSnapshot: Record<string, unknown> = {
+        ...(isPublicCash ? {} : { payee: { id: holderId, name: companyName } }),
+        ...(counterparty ? { actualPayer: { id: "counterparty", name: counterparty } } : {})
+      };
+      const sourceType =
+        executionType === "expense_claim_payment_execution"
+          ? "expense_claim_refund"
+          : executionType === "spot_procurement_payment_execution"
+            ? "spot_procurement_refund"
+            : "payment_execution_refund";
+      const sourceSnapshot: Record<string, unknown> = {
+        ...(resolvedPaymentRequestId ? { paymentRequestId: resolvedPaymentRequestId } : {}),
+        ...(resolvedExpenseClaimId ? { expenseClaimId: resolvedExpenseClaimId } : {}),
+        ...(resolvedSpotPaymentId ? { spotProcurementPaymentId: resolvedSpotPaymentId } : {}),
+        ...(counterparty ? { counterpartyName: counterparty } : {})
+      };
+      const sourceBusinessCode =
+        text(pr?.code) ??
+        text(ec?.code) ??
+        text(spp?.code) ??
+        text(origPayFact?.sourceBusinessCode) ??
+        text(r.evidenceReference) ??
+        r.id;
+      const occurredAt = r.receivedAt instanceof Date ? r.receivedAt : new Date(r.receivedAt);
+      const createdAt = r.createdAt instanceof Date ? r.createdAt : occurredAt;
+
+      entries.push({
+        factId: `payment-refund:${r.id}`,
+        impactId: `payment-refund:${r.id}:funds`,
+        projectId: resolvedProjectId,
+        occurredAt,
+        createdAt,
+        holderKind,
+        holderId,
+        affiliateNameSnapshot: "",
+        subjectSnapshot,
+        sourceSnapshot,
+        direction: "in",
+        type: "refund",
+        entryKind: "original",
+        isReversal: false,
+        amountCents: amount,
+        sourceType,
+        sourceBusinessId: r.id,
+        sourceBusinessCode,
+        paymentRequestId: resolveFundFlowPaymentRequestId(sourceType, resolvedPaymentRequestId, sourceSnapshot),
+        expenseClaimId: resolvedExpenseClaimId,
+        spotPaymentId: resolvedSpotPaymentId,
+        temporaryAdvanceId: null,
+        fundExecutionCaseKey: null,
+        clearingCaseId: null,
+        disputeId: null,
+        actorId: text(r.recordedByUserId),
+        description: text(r.reason) ?? "实际退款到账"
+      });
+    }
+
+    // 3) ProjectCashReturnRegistration (项目现金回流登记，核对日后实收，去重)
+    for (const pcr of cashReturnsRaw) {
+      if (
+        !pcr.projectId ||
+        !projectIdSet.has(pcr.projectId) ||
+        pcr.attributionScope === "company_pool" ||
+        pcr.status !== "confirmed" ||
+        pcr.reversedAt !== null ||
+        pcr.openingTreatment === "included_in_opening" ||
+        pcr.netCashReceivedCents <= 0n
+      ) {
+        continue;
+      }
+      if (existingCashReturnFactKeys.has(`${pcr.projectId}\u0000${pcr.id}`)) continue;
+
+      const account = fundAccountById.get(pcr.accountId);
+      const isPublicCash = account?.kind === "public_cash";
+      const companyEntityId = isPublicCash ? null : text(account?.companyEntityId);
+      if (!isPublicCash && !companyEntityId) continue;
+
+      const holderKind = isPublicCash ? "public_cash" : "participating_company";
+      const holderId = isPublicCash ? "public_cash" : companyEntityId!;
+      const companyName = isPublicCash
+        ? "公共现金"
+        : companyNameById.get(companyEntityId!) ?? "公司资料待核对";
+      const counterparty = text(pcr.counterpartyName);
+      const subjectSnapshot: Record<string, unknown> = {
+        ...(isPublicCash ? {} : { payee: { id: holderId, name: companyName } }),
+        ...(counterparty ? { actualPayer: { id: "counterparty", name: counterparty } } : {})
+      };
+      const sourceSnapshot: Record<string, unknown> = {
+        ...(counterparty ? { counterpartyName: counterparty } : {}),
+        ...(text(pcr.contractCodeSnapshot) ? { contractCode: text(pcr.contractCodeSnapshot) } : {})
+      };
+      entries.push({
+        factId: `cash-return:${pcr.id}`,
+        impactId: `cash-return:${pcr.id}:funds`,
+        projectId: pcr.projectId,
+        occurredAt: dateOnlyMiddayUtc(pcr.receivedOn),
+        createdAt: pcr.createdAt,
+        holderKind,
+        holderId,
+        affiliateNameSnapshot: "",
+        subjectSnapshot,
+        sourceSnapshot,
+        direction: "in",
+        type: "receipt",
+        entryKind: "original",
+        isReversal: false,
+        amountCents: pcr.netCashReceivedCents,
+        sourceType: "project_cash_return",
+        sourceBusinessId: pcr.id,
+        sourceBusinessCode: pcr.code,
+        paymentRequestId: null,
+        expenseClaimId: null,
+        spotPaymentId: null,
+        temporaryAdvanceId: null,
+        fundExecutionCaseKey: null,
+        clearingCaseId: null,
+        disputeId: null,
+        actorId: text(pcr.createdByUserId) ?? text(pcr.confirmedByUserId),
+        description: text(pcr.note) ?? "项目现金回流实收到账"
+      });
+    }
+
+    // 4) NonOperatingIncomeRegistration (营业外收入登记，核对日后项目级实收，去重)
+    for (const noi of nonOperatingIncomesRaw) {
+      if (
+        !noi.projectId ||
+        !projectIdSet.has(noi.projectId) ||
+        noi.status !== "confirmed" ||
+        noi.reversedAt !== null ||
+        noi.openingTreatment === "included_in_opening" ||
+        noi.amountCents <= 0n
+      ) {
+        continue;
+      }
+      if (existingNonOperatingIncomeFactKeys.has(`${noi.projectId}\u0000${noi.id}`)) continue;
+
+      const account = fundAccountById.get(noi.accountId);
+      const effectiveAccountKind = text(account?.kind) ?? text(noi.accountKind);
+      const isPublicCash = effectiveAccountKind === "public_cash";
+      const companyEntityId = isPublicCash
+        ? null
+        : text(noi.companyEntityId) ?? text(account?.companyEntityId);
+      if (!isPublicCash && !companyEntityId) continue;
+
+      const holderKind = isPublicCash ? "public_cash" : "participating_company";
+      const holderId = isPublicCash ? "public_cash" : companyEntityId!;
+      const companyName = isPublicCash
+        ? "公共现金"
+        : companyNameById.get(companyEntityId!) ?? text(noi.accountNameSnapshot) ?? "公司资料待核对";
+      const payerName = text(noi.payerName);
+      const subjectSnapshot: Record<string, unknown> = {
+        ...(isPublicCash ? {} : { payee: { id: holderId, name: companyName } }),
+        ...(payerName ? { actualPayer: { id: "counterparty", name: payerName } } : {})
+      };
+      const sourceSnapshot: Record<string, unknown> = {
+        ...(payerName ? { payerName } : {}),
+        ...(text(noi.incomeCategory) ? { incomeCategory: text(noi.incomeCategory) } : {})
+      };
+      entries.push({
+        factId: `non-operating-income:${noi.id}`,
+        impactId: `non-operating-income:${noi.id}:funds`,
+        projectId: noi.projectId,
+        occurredAt: dateOnlyMiddayUtc(noi.receivedOn),
+        createdAt: noi.createdAt,
+        holderKind,
+        holderId,
+        affiliateNameSnapshot: "",
+        subjectSnapshot,
+        sourceSnapshot,
+        direction: "in",
+        type: "receipt",
+        entryKind: "original",
+        isReversal: false,
+        amountCents: noi.amountCents,
+        sourceType: "non_operating_income",
+        sourceBusinessId: noi.id,
+        sourceBusinessCode: noi.code,
+        paymentRequestId: null,
+        expenseClaimId: null,
+        spotPaymentId: null,
+        temporaryAdvanceId: null,
+        fundExecutionCaseKey: null,
+        clearingCaseId: null,
+        disputeId: null,
+        actorId: text(noi.createdByUserId) ?? text(noi.confirmedByUserId),
+        description: text(noi.note) ?? "营业外收入实收到账"
+      });
+    }
+
+    // 5) OfflinePaidBackfillRecord (核对日后线下已付补录，去重)
+    for (const opb of offlinePaidBackfillsRaw) {
+      if (
+        !opb.projectId ||
+        !projectIdSet.has(opb.projectId) ||
+        opb.status !== "confirmed" ||
+        opb.reversedAt !== null ||
+        opb.openingTreatment === "included_in_opening" ||
+        opb.paidAmountCents <= 0n
+      ) {
+        continue;
+      }
+      if (
+        existingOfflineBackfillFactKeys.has(`${opb.projectId}\u0000${opb.id}`) ||
+        (opb.loanEntryId &&
+          existingLoanEntryCashFactKeys.has(`${opb.projectId}\u0000${opb.loanEntryId}`))
+      ) {
+        continue;
+      }
+
+      const account = fundAccountById.get(opb.accountId);
+      const effectiveAccountKind = text(account?.kind) ?? text(opb.accountKind);
+      const isPublicCash = effectiveAccountKind === "public_cash";
+      const companyEntityId = isPublicCash
+        ? null
+        : text(opb.companyEntityId) ?? text(account?.companyEntityId);
+      if (!isPublicCash && !companyEntityId) continue;
+
+      const holderKind = isPublicCash ? "public_cash" : "participating_company";
+      const holderId = isPublicCash ? "public_cash" : companyEntityId!;
+      const companyName = isPublicCash
+        ? "公共现金"
+        : companyNameById.get(companyEntityId!) ?? text(opb.accountNameSnapshot) ?? "公司资料待核对";
+      const payeeName = text(opb.payeeName);
+      const handlerFallback =
+        text(opb.createdByNameSnapshot) ?? text(opb.confirmedByNameSnapshot);
+      const subjectSnapshot: Record<string, unknown> = {
+        ...(isPublicCash ? {} : { actualPayer: { id: holderId, name: companyName } }),
+        ...(payeeName ? { payee: { id: "counterparty", name: payeeName } } : {})
+      };
+      const sourceSnapshot: Record<string, unknown> = {
+        ...(payeeName ? { payeeName } : {}),
+        ...(handlerFallback ? { handlerName: handlerFallback } : {}),
+        ...(text(opb.businessType) ? { businessType: text(opb.businessType) } : {})
+      };
+      entries.push({
+        factId: `offline-backfill:${opb.id}`,
+        impactId: `offline-backfill:${opb.id}:funds`,
+        projectId: opb.projectId,
+        occurredAt: dateOnlyMiddayUtc(opb.paidOn),
+        createdAt: opb.createdAt,
+        holderKind,
+        holderId,
+        affiliateNameSnapshot: "",
+        subjectSnapshot,
+        sourceSnapshot,
+        direction: "out",
+        type: "payment",
+        entryKind: "original",
+        isReversal: false,
+        amountCents: opb.paidAmountCents,
+        sourceType: "offline_paid_backfill",
+        sourceBusinessId: opb.id,
+        sourceBusinessCode: opb.code,
+        paymentRequestId: null,
+        expenseClaimId: null,
+        spotPaymentId: null,
+        temporaryAdvanceId: null,
+        fundExecutionCaseKey: null,
+        clearingCaseId: null,
+        disputeId: null,
+        actorId: text(opb.createdByUserId) ?? text(opb.confirmedByUserId),
+        description: text(opb.summary) ?? text(opb.reason) ?? "线下已付补录实付扣款"
+      });
+    }
+
+    const companyFiltered = filters.companyEntityId
+      ? entries.filter(
+          (entry) =>
+            entry.holderKind === "participating_company" &&
+            entry.holderId === filters.companyEntityId
+        )
+      : entries;
+
+    companyFiltered.sort(
+      (left, right) =>
+        left.occurredAt.getTime() - right.occurredAt.getTime() ||
+        compareCodePoints(left.factId, right.factId) ||
+        compareCodePoints(left.impactId, right.impactId)
+    );
+
+    const balances = new Map<string, bigint>();
+    const rows: FundFlowRow[] = [];
+    const dateFromBound = filters.from ? this.dayStart(filters.from) : null;
+    const dateToBound = filters.to ? this.dayEnd(filters.to) : null;
+
+    for (const entry of companyFiltered) {
+      const holderKey = `${entry.holderKind}\u0000${entry.holderId}`;
+      const balance =
+        (balances.get(holderKey) ?? 0n) +
+        (entry.direction === "in" ? entry.amountCents : -entry.amountCents);
+      balances.set(holderKey, balance);
+      if (dateFromBound && entry.occurredAt < dateFromBound) continue;
+      if (dateToBound && entry.occurredAt >= dateToBound) continue;
+      if (filters.type && filters.type !== entry.type) continue;
+
+      const project = projectById.get(entry.projectId);
+      const targetPath = resolveFundFlowTargetPath({
+        sourceType: entry.sourceType,
+        projectId: entry.projectId,
+        sourceBusinessId: entry.sourceBusinessId,
+        sourceSnapshot: entry.sourceSnapshot,
+        paymentRequestId: entry.paymentRequestId,
+        expenseClaimId: entry.expenseClaimId,
+        spotPaymentId: entry.spotPaymentId,
+        temporaryAdvanceId: entry.temporaryAdvanceId,
+        fundExecutionCaseKey: entry.fundExecutionCaseKey,
+        clearingCaseId: entry.clearingCaseId,
+        disputeId: entry.disputeId
+      });
+      const resolvedHolderName = holderName(
+        {
+          affiliateNameSnapshot: entry.affiliateNameSnapshot,
+          subjectSnapshot: entry.subjectSnapshot
+        },
+        entry.holderKind,
+        entry.holderId
+      );
+      const counterpartyDirection: "in" | "out" = entry.isReversal
+        ? entry.direction === "in"
+          ? "out"
+          : "in"
+        : entry.direction;
+      const counterpartyName = resolveCounterpartyName({
+        affiliateNameSnapshot: entry.affiliateNameSnapshot,
+        subjectSnapshot: entry.subjectSnapshot,
+        sourceSnapshot: entry.sourceSnapshot,
+        holderKind: entry.holderKind,
+        holderId: entry.holderId,
+        holderDisplayName: resolvedHolderName,
+        direction: counterpartyDirection
+      });
+      const handlerName =
+        (entry.actorId ? userNameById.get(entry.actorId) : undefined) ??
+        text(record(entry.sourceSnapshot).handlerName) ??
+        text(record(entry.sourceSnapshot).applicantName) ??
+        null;
+      const occurredAtIso = entry.occurredAt.toISOString();
+      const createdAtIso = entry.createdAt ? entry.createdAt.toISOString() : occurredAtIso;
+
+      rows.push({
+        id: `${entry.factId}:${entry.impactId}`,
+        factId: entry.factId,
+        impactId: entry.impactId,
+        projectId: entry.projectId,
+        projectCode: project?.code ?? "",
+        projectName: project?.name ?? "项目资料待核对",
+        occurredAt: occurredAtIso,
+        createdAt: createdAtIso,
+        holderKind: entry.holderKind,
+        holderId: entry.holderId,
+        holderName: resolvedHolderName,
+        counterpartyName,
+        handlerName,
+        direction: entry.direction,
+        directionLabel: entry.direction === "in" ? "流入" : "流出",
+        type: entry.type,
+        typeLabel: resolveFlowTypeLabel(entry.type, entry.entryKind, entry.isReversal),
+        entryKind: entry.entryKind,
+        isReversal: entry.isReversal,
+        amountCents: entry.amountCents.toString(),
+        balanceAfterCents: balance.toString(),
+        sourceType: entry.sourceType,
+        sourceTypeLabel: resolveSourceTypeLabel(
+          entry.sourceType,
+          entry.sourceBusinessId,
+          entry.sourceSnapshot
+        ),
+        sourceBusinessCode: entry.sourceBusinessCode,
+        paymentRequestId: entry.paymentRequestId,
+        targetPath,
+        description: entry.description
+      });
+    }
+
     const keywordLower = filters.keyword?.toLowerCase() ?? null;
     const matchedRows = keywordLower
       ? rows.filter((row) =>
@@ -1959,21 +3556,33 @@ export class FundFlowService {
         )
       : rows;
     matchedRows.sort((left, right) => this.compareRows(left, right, filters.sort));
-    const inflow = matchedRows
-      .filter((row) => row.direction === "in" && row.type !== "refund")
-      .reduce((sum, row) => sum + BigInt(row.amountCents), 0n);
-    const outflow = matchedRows
-      .filter((row) => row.direction === "out" && row.type !== "refund")
-      .reduce((sum, row) => sum + BigInt(row.amountCents), 0n);
-    const refund = matchedRows
-      .filter((row) => row.type === "refund")
-      .reduce((sum, row) => sum + BigInt(row.amountCents), 0n);
+
+    let inflow = 0n;
+    let outflow = 0n;
+    let refund = 0n;
+    let netCashFlow = 0n;
+    for (const row of matchedRows) {
+      const amt = BigInt(row.amountCents);
+      netCashFlow += row.direction === "in" ? amt : -amt;
+      if (row.type === "refund") {
+        refund += row.direction === "in" ? amt : -amt;
+      } else if (!row.isReversal) {
+        if (row.direction === "in") inflow += amt;
+        else outflow += amt;
+      } else if (row.direction === "out") {
+        inflow -= amt;
+      } else {
+        outflow -= amt;
+      }
+    }
+
     return {
       rows: matchedRows,
       summary: {
         inflowCents: inflow.toString(),
         outflowCents: outflow.toString(),
         refundCents: refund.toString(),
+        netCashFlowCents: netCashFlow.toString(),
         rowCount: matchedRows.length
       },
       filters: {

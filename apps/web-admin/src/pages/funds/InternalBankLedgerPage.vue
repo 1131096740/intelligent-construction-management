@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from "vue";
+import { computed, onMounted, reactive, ref, watch } from "vue";
 import { getActiveStoreRegistry } from "../../stores/reactive-store";
 import { FUND_ACCOUNT_READ_ROLE_KEYS } from "@jiangkong/shared-domain";
 import { type PrimaryTableCol } from "tdesign-vue-next";
@@ -28,9 +28,12 @@ import {
   buildPoolComponentBreakdownRows,
   formatInternalBankAmount,
   formatInternalBankAmountTitle,
+  formatInternalBankPhysicalBalanceText,
   formatInternalBankStatusLabel,
   internalBankAmountClass,
   internalBankStatusTagTheme,
+  resolveInternalBankComprehensiveBadge,
+  summarizeInternalBankPhysicalAccounts,
   type PoolComponentBreakdownRow
 } from "./internal-bank-ledger.helpers";
 
@@ -53,10 +56,7 @@ const datePickerPlaceholder = computed(() =>
 );
 
 function physicalBalanceText(row: InternalBankPhysicalAccountItem): string {
-  if (row.confirmedBalanceYuan !== null) {
-    return formatInternalBankAmount(row.confirmedBalanceYuan);
-  }
-  return row.hasOpening ? "余额未知（待核对）" : "尚未登记期初";
+  return formatInternalBankPhysicalBalanceText(row, ledger.value);
 }
 
 function mobilePhysicalAccountFacts(row: InternalBankPhysicalAccountItem): JgMobileRecordFact[] {
@@ -119,44 +119,21 @@ const hasActiveFilters = computed(
 
 const poolBreakdownRows = computed(() => buildPoolComponentBreakdownRows(ledger.value));
 
-const totalPhysicalAccountCount = computed(() => ledger.value?.physicalAccounts.length ?? 0);
-const verifiedPhysicalAccountCount = computed(
-  () =>
-    (ledger.value?.physicalAccounts ?? []).filter(
-      (account) => account.hasOpening && account.confirmedBalanceYuan !== null
-    ).length
+const physicalAccountSummary = computed(() =>
+  summarizeInternalBankPhysicalAccounts(ledger.value)
 );
+const totalPhysicalAccountCount = computed(() => physicalAccountSummary.value.totalCount);
+const verifiedPhysicalAccountCount = computed(() => physicalAccountSummary.value.verifiedCount);
 const hasUnverifiedPhysicalAccounts = computed(
-  () =>
-    totalPhysicalAccountCount.value > 0 &&
-    verifiedPhysicalAccountCount.value < totalPhysicalAccountCount.value
+  () => physicalAccountSummary.value.hasUnverifiedAccounts
 );
-const physicalBalanceKpiValue = computed(() => {
-  if (!ledger.value) return "—";
-  if (hasUnverifiedPhysicalAccounts.value) {
-    return `待核对（已核 ${verifiedPhysicalAccountCount.value}/${totalPhysicalAccountCount.value} 户）`;
-  }
-  return formatInternalBankAmount(ledger.value.physicalTotalBalanceYuan);
-});
-const physicalBalanceKpiMeta = computed(() => {
-  if (!ledger.value) return "";
-  if (hasUnverifiedPhysicalAccounts.value) {
-    return `共 ${totalPhysicalAccountCount.value} 个账户，尚有 ${totalPhysicalAccountCount.value - verifiedPhysicalAccountCount.value} 个账户未完成期初核验（已核账户实盘合计 ${formatInternalBankAmount(ledger.value.physicalTotalBalanceYuan)}）`;
-  }
-  return `汇总 ${totalPhysicalAccountCount.value} 个账户（含启用中公司对公户及公共现金）`;
-});
-const reconciliationBannerTheme = computed<"success" | "warning">(() =>
-  ledger.value?.reconciliation.isBalanced && !hasUnverifiedPhysicalAccounts.value
-    ? "success"
-    : "warning"
+const physicalBalanceKpiValue = computed(() => physicalAccountSummary.value.kpiValue);
+const physicalBalanceKpiMeta = computed(() => physicalAccountSummary.value.kpiMeta);
+const reconciliationBannerTheme = computed<"success" | "warning">(
+  () => physicalAccountSummary.value.bannerTheme
 );
-const reconciliationBannerTitle = computed(() => {
-  if (!ledger.value) return "";
-  if (hasUnverifiedPhysicalAccounts.value) {
-    return `期初余额待核对（已核 ${verifiedPhysicalAccountCount.value}/${totalPhysicalAccountCount.value} 户）· 暂不判定账实平账`;
-  }
-  return ledger.value.reconciliation.statusLabel;
-});
+const reconciliationBannerTitle = computed(() => physicalAccountSummary.value.bannerTitle);
+const cutoffExclusionNote = computed(() => physicalAccountSummary.value.cutoffExclusionNote);
 
 const physicalAccountColumns: PrimaryTableCol<InternalBankPhysicalAccountItem>[] = [
   { colKey: "accountName", title: "资金账户名称", minWidth: 200, ellipsis: true },
@@ -197,19 +174,47 @@ const flowColumns: PrimaryTableCol<InternalBankProjectFlowItem>[] = [
   { colKey: "detailLink", title: "原单跳转", width: 105, align: "center" }
 ];
 
+let ledgerRequestSeq = 0;
+let flowsRequestSeq = 0;
+let lastRequestedFlowsKey: string | null = null;
+
+function normalizeAsOfDate(raw: string | null | undefined): string | undefined {
+  const trimmed = raw?.trim() ?? "";
+  return trimmed || undefined;
+}
+
+function syncExpandedProjectFlowsForCurrentDate(): Promise<void> | undefined {
+  if (!flowPanelVisible.value || !activeProjectId.value) return undefined;
+  const normalizedAsOfDate = normalizeAsOfDate(filters.asOfDate);
+  const nextKey = `${activeProjectId.value}::${normalizedAsOfDate ?? ""}`;
+  if (lastRequestedFlowsKey === nextKey) return undefined;
+  return loadProjectFlowsById(activeProjectId.value, normalizedAsOfDate);
+}
+
 async function loadLedger() {
+  const requestSeq = ++ledgerRequestSeq;
+  const normalizedAsOfDate = normalizeAsOfDate(filters.asOfDate);
   loading.value = true;
   loadError.value = "";
+  const flowsSyncPromise = syncExpandedProjectFlowsForCurrentDate();
   try {
-    ledger.value = await fetchInternalBankLedger({
-      asOfDate: filters.asOfDate.trim() || undefined,
+    const response = await fetchInternalBankLedger({
+      asOfDate: normalizedAsOfDate,
       keyword: filters.keyword.trim() || undefined,
       onlyWithPosition: filters.onlyWithPosition
     });
+    if (requestSeq !== ledgerRequestSeq) return;
+    ledger.value = response;
   } catch (error) {
+    if (requestSeq !== ledgerRequestSeq) return;
     loadError.value = formatUnknownApiError(error, "加载集团资金池与项目内部银行总表失败");
   } finally {
-    loading.value = false;
+    if (requestSeq === ledgerRequestSeq) {
+      loading.value = false;
+    }
+  }
+  if (flowsSyncPromise) {
+    await flowsSyncPromise;
   }
 }
 
@@ -225,7 +230,7 @@ async function handleExportExcel() {
   exporting.value = true;
   try {
     const result = await exportInternalBankLedgerExcel({
-      asOfDate: filters.asOfDate.trim() || undefined,
+      asOfDate: normalizeAsOfDate(filters.asOfDate),
       keyword: filters.keyword.trim() || undefined,
       onlyWithPosition: filters.onlyWithPosition
     });
@@ -237,19 +242,38 @@ async function handleExportExcel() {
   }
 }
 
-async function loadProjectFlowsById(projectId: string) {
+async function loadProjectFlowsById(projectId: string, requestedAsOfDate?: string) {
+  const normalizedAsOfDate = normalizeAsOfDate(
+    requestedAsOfDate !== undefined ? requestedAsOfDate : filters.asOfDate
+  );
+  const requestSeq = ++flowsRequestSeq;
+  lastRequestedFlowsKey = `${projectId}::${normalizedAsOfDate ?? ""}`;
   flowsLoading.value = true;
   flowsError.value = "";
   projectFlows.value = null;
   try {
-    projectFlows.value = await fetchInternalBankProjectFlows(
-      projectId,
-      filters.asOfDate.trim() || undefined
-    );
+    const response = await fetchInternalBankProjectFlows(projectId, normalizedAsOfDate);
+    if (
+      requestSeq !== flowsRequestSeq ||
+      !flowPanelVisible.value ||
+      activeProjectId.value !== projectId
+    ) {
+      return;
+    }
+    projectFlows.value = response;
   } catch (error) {
+    if (
+      requestSeq !== flowsRequestSeq ||
+      !flowPanelVisible.value ||
+      activeProjectId.value !== projectId
+    ) {
+      return;
+    }
     flowsError.value = formatUnknownApiError(error, "加载该项目资金进出明细失败");
   } finally {
-    flowsLoading.value = false;
+    if (requestSeq === flowsRequestSeq) {
+      flowsLoading.value = false;
+    }
   }
 }
 
@@ -265,11 +289,21 @@ function retryProjectFlows() {
 }
 
 function closeProjectFlows() {
+  flowsRequestSeq += 1;
+  lastRequestedFlowsKey = null;
   flowPanelVisible.value = false;
   activeProjectId.value = null;
+  flowsLoading.value = false;
   projectFlows.value = null;
   flowsError.value = "";
 }
+
+watch(
+  () => filters.asOfDate,
+  () => {
+    void syncExpandedProjectFlowsForCurrentDate();
+  }
+);
 
 function handleProjectRowClick(context: unknown) {
   const row = (context as { row?: InternalBankProjectPositionItem } | null)?.row;
@@ -407,7 +441,13 @@ onMounted(() => {
               v-if="hasUnverifiedPhysicalAccounts"
               class="ib-recon-banner__formula"
             >
-              当前尚有 {{ totalPhysicalAccountCount - verifiedPhysicalAccountCount }} 个物理账户未完成期初余额登记与核验（已核 {{ verifiedPhysicalAccountCount }}/{{ totalPhysicalAccountCount }} 户），请先在「资金账户」完成全部账户期初核验后再核对总分平账。
+              当前尚有 {{ physicalAccountSummary.unverifiedCount }} 个物理账户未完成期初余额登记与核验（已核 {{ verifiedPhysicalAccountCount }}/{{ physicalAccountSummary.applicableCount || totalPhysicalAccountCount }} 户），请先在「资金账户」完成全部账户期初核验后再核对总分平账。
+            </div>
+            <div
+              v-if="cutoffExclusionNote"
+              class="ib-recon-banner__formula"
+            >
+              {{ cutoffExclusionNote }}
             </div>
             <div class="ib-recon-banner__formula">
               物理资金实盘总余额
@@ -491,13 +531,7 @@ onMounted(() => {
               class="ib-mono"
               :class="internalBankAmountClass(row.confirmedBalanceYuan)"
             >
-              {{
-                row.confirmedBalanceYuan !== null
-                  ? formatInternalBankAmount(row.confirmedBalanceYuan)
-                  : row.hasOpening
-                    ? "余额未知（待核对）"
-                    : "尚未登记期初"
-              }}
+              {{ physicalBalanceText(row) }}
             </span>
           </template>
           <template #heldTransferAmountYuan="{ row }">
@@ -527,8 +561,8 @@ onMounted(() => {
               :key="row.projectId"
               :title="row.projectName"
               :code="row.projectCode || undefined"
-              :status-label="formatInternalBankStatusLabel(row.netPositionStatusLabel)"
-              :status-tone="internalBankStatusTagTheme(row.netPositionStatus)"
+              :status-label="resolveInternalBankComprehensiveBadge(row).label"
+              :status-tone="resolveInternalBankComprehensiveBadge(row).theme"
               :amount="row.comprehensivePositionYuan"
               amount-label="综合净头寸（含期初）"
               amount-tone="auto"
@@ -651,7 +685,7 @@ onMounted(() => {
         v-if="flowPanelVisible"
         :title="
           projectFlows
-            ? `${projectFlows.project.projectName} · 内部银行资金流水明细（共 ${projectFlows.totalCount} 笔）`
+            ? `${projectFlows.project.projectName} · 内部银行资金流水明细（${projectFlows.asOfDate ? `截至 ${projectFlows.asOfDate} · ` : ''}共 ${projectFlows.totalCount} 笔）`
             : '项目内部银行资金流水明细'
         "
         description="按业务日期倒序列示该项目核对日后全部动余额进池/出池逐笔记录，点击原单跳转可核验原始单据。"

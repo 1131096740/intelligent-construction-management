@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, toRef } from "vue";
+import { computed, onMounted, reactive, ref, toRef, watch } from "vue";
 import { getActiveStoreRegistry } from "../../../stores/reactive-store";
 import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from "vue-router";
 import { type PrimaryTableCol } from "tdesign-vue-next";
@@ -28,10 +28,16 @@ import {
   formatReportYuanTitle,
   internalBankPositionTag,
   isNonZeroYuan,
+  normalizeFinanceReportTab,
   reportAmountToneClass,
   reportPayableToneClass,
+  resolveFocusedProjectBannerInfo,
   resolveReportDrilldownTarget
 } from "../finance-reports.helpers";
+
+const emit = defineEmits<{
+  "keyword-change": [keyword: string];
+}>();
 
 const compactRecords = useCompactViewport();
 const auth = getActiveStoreRegistry() ? useAuthStore() : null;
@@ -92,9 +98,21 @@ const tableQuery = useUrlTableQuery({
     }
   },
   onExternalSync: () => {
+    if (normalizeFinanceReportTab(route.query.tab) !== "projects") return;
     void loadReport();
   }
 });
+
+watch(
+  () => filters.keyword,
+  (nextKeyword) => {
+    if (normalizeFinanceReportTab(route.query.tab) !== "projects") return;
+    emit("keyword-change", nextKeyword);
+  },
+  { flush: "sync" }
+);
+
+let reportRequestSeq = 0;
 
 const loading = ref(false);
 const exporting = ref(false);
@@ -103,6 +121,10 @@ const report = ref<ProjectsOverviewComparisonResponse | null>(null);
 
 const hasActiveFilters = computed(
   () => Boolean(filters.keyword.trim()) || filters.mode !== "all" || Boolean(projectIdFilter.value.trim())
+);
+
+const focusedProjectBanner = computed(() =>
+  resolveFocusedProjectBannerInfo(projectIdFilter.value, report.value?.rows ?? [], loading.value)
 );
 
 const drilldownProjectId = computed(() => {
@@ -306,17 +328,24 @@ const columns: PrimaryTableCol<ProjectsOverviewComparisonRow>[] = [
 ];
 
 async function loadReport() {
+  const requestSeq = ++reportRequestSeq;
   loading.value = true;
   loadError.value = "";
   try {
-    report.value = await fetchProjectsOverviewComparison({
+    const response = await fetchProjectsOverviewComparison({
       keyword: filters.keyword.trim() || undefined,
-      mode: filters.mode
+      mode: filters.mode,
+      projectId: projectIdFilter.value.trim() || undefined
     });
+    if (requestSeq !== reportRequestSeq) return;
+    report.value = response;
   } catch (error) {
+    if (requestSeq !== reportRequestSeq) return;
     loadError.value = formatUnknownApiError(error, "加载多项目经营盈亏与现金流对比总表失败");
   } finally {
-    loading.value = false;
+    if (requestSeq === reportRequestSeq) {
+      loading.value = false;
+    }
   }
 }
 
@@ -329,6 +358,15 @@ function applyModePreset(mode: ProjectsOverviewModeFilter) {
   tableQuery.applyPreset(
     () => {
       filters.mode = mode;
+    },
+    { afterApply: () => void loadReport() }
+  );
+}
+
+function handleClearProjectFilter() {
+  tableQuery.applyPreset(
+    () => {
+      projectIdFilter.value = "";
     },
     { afterApply: () => void loadReport() }
   );
@@ -351,7 +389,8 @@ async function handleExportExcel() {
   try {
     const result = await exportProjectsOverviewComparisonExcel({
       keyword: filters.keyword.trim() || undefined,
-      mode: filters.mode
+      mode: filters.mode,
+      projectId: projectIdFilter.value.trim() || undefined
     });
     toastSuccess(`已导出多项目对比表：${result.fileName}`);
   } catch (error) {
@@ -407,6 +446,26 @@ onMounted(() => {
         </t-button>
       </template>
     </JgFilterBar>
+
+    <t-alert
+      v-if="focusedProjectBanner"
+      theme="info"
+      :close="false"
+      :title="focusedProjectBanner.title"
+      :message="focusedProjectBanner.message"
+    >
+      <template #operation>
+        <t-button
+          theme="primary"
+          variant="outline"
+          size="small"
+          :disabled="loading"
+          @click="handleClearProjectFilter"
+        >
+          查看全部项目
+        </t-button>
+      </template>
+    </t-alert>
 
     <section
       v-if="report && !loadError"

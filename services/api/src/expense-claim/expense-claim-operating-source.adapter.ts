@@ -241,7 +241,12 @@ export class ExpenseClaimApprovalOperatingSourceAdapter
         confirmedByUserId: requiredJsonText(source, "confirmedByUserId", "费用确认"),
         factKind: "expense",
         direction: "outflow",
-        subjects: company ? { costBearingCompany: company } : {},
+        subjects: company
+          ? {
+              costBearingCompany: company,
+              ...(effectivePayableCents > 0n ? { debtor: company } : {})
+            }
+          : {},
         impacts,
         basisSnapshot: sourceJson({
           authority: "approved_expense_claim",
@@ -459,6 +464,32 @@ export class ExpenseClaimPaymentExecutionOperatingSourceAdapter
         description: isPublicCash ? "费用实际付款减少公共现金" : "费用实际付款减少我方公司项目资金"
       });
     }
+    const debtorCompanyId =
+      funding !== null
+        ? typeof funding.originalDebtorCompanyId === "string" &&
+          funding.originalDebtorCompanyId.trim()
+          ? funding.originalDebtorCompanyId.trim()
+          : funding.originalDebtorCompanyId === null
+            ? null
+            : typeof source.costBearingCompanyEntityId === "string" &&
+                source.costBearingCompanyEntityId.trim()
+              ? source.costBearingCompanyEntityId.trim()
+              : typeof source.companyEntityId === "string" && source.companyEntityId.trim()
+                ? source.companyEntityId.trim()
+                : null
+        : source.costBearingCompanyEntityId === null
+          ? null
+          : typeof source.costBearingCompanyEntityId === "string" &&
+              source.costBearingCompanyEntityId.trim()
+            ? source.costBearingCompanyEntityId.trim()
+            : typeof source.companyEntityId === "string" && source.companyEntityId.trim()
+              ? source.companyEntityId.trim()
+              : !isPublicCash
+                ? payer.id
+                : null;
+    const debtor: OperatingSubjectReference | null = debtorCompanyId
+      ? { kind: "participating_company", id: debtorCompanyId }
+      : null;
     return {
       entryKind: "original",
       input: formalInput({
@@ -472,7 +503,7 @@ export class ExpenseClaimPaymentExecutionOperatingSourceAdapter
         confirmedByUserId: requiredJsonText(source, "recordedByUserId", "费用实际付款"),
         factKind: "downstream_payment",
         direction: "outflow",
-        subjects: { actualPayer: payer, payee },
+        subjects: { ...(debtor ? { debtor } : {}), actualPayer: payer, payee },
         impacts,
         basisSnapshot: sourceJson({
           authority: "expense_claim_payment_execution",
@@ -547,6 +578,12 @@ export class ExpenseClaimPaymentExecutionOperatingSourceAdapter
                 : {})
             }
           : { paymentSubjectCompanyEntityId: claim.paymentSubjectCompanyEntityId }),
+        ...(claim.companyEntityId !== undefined
+          ? { companyEntityId: claim.companyEntityId }
+          : {}),
+        ...(claim.costBearingCompanySpecified
+          ? { costBearingCompanyEntityId: claim.costBearingCompanyEntityId ?? null }
+          : {}),
         applicantUserId: claim.applicantUserId,
         applicantNameSnapshot: claim.applicantNameSnapshot,
         applicantPhoneSnapshot: claim.applicantPhoneSnapshot,
@@ -965,6 +1002,9 @@ type ExpenseClaimPaymentRow = {
   code: string;
   claimType: string;
   projectId: string | null;
+  companyEntityId?: string | null;
+  costBearingCompanySpecified?: boolean;
+  costBearingCompanyEntityId?: string | null;
   applicantUserId: string | null;
   applicantNameSnapshot: string;
   applicantPhoneSnapshot: string | null;
@@ -1001,6 +1041,9 @@ function expenseClaimPaymentSelect() {
     code: true,
     claimType: true,
     projectId: true,
+    companyEntityId: true,
+    costBearingCompanySpecified: true,
+    costBearingCompanyEntityId: true,
     applicantUserId: true,
     applicantNameSnapshot: true,
     applicantPhoneSnapshot: true,

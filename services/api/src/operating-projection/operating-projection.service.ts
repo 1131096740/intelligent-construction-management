@@ -1595,8 +1595,10 @@ export class OperatingProjectionService {
         maxImpacts: MAX_RESTRICTION_INTEGRITY_IMPACTS,
         mapFact: (row, impacts) => projectionFactFromStored(row, projectById, impacts, costAttributionByFactId, projectBorneExpenseClaimIds)
       });
-      const collectRefunds = (scope.kind === "project" || scope.kind === "projects") &&
+      const collectProjectIncludedExecutions = (scope.kind === "project" || scope.kind === "projects") &&
         !scope.filters?.companyEntityId && !scope.filters?.constructionEnterpriseId && scope.filters?.sourceType !== "payment_execution_correction";
+      const collectRefunds = (scope.kind === "project" || scope.kind === "projects" || scope.kind === "company") &&
+        !scope.filters?.constructionEnterpriseId && scope.filters?.sourceType !== "payment_execution_correction";
       const accumulator = new OperatingProjectionStreamAccumulator({
         numericProtocolVersion: input.numericProtocolVersion ?? 1,
         scope,
@@ -1911,7 +1913,7 @@ export class OperatingProjectionService {
         }
       }
       const streamed = accumulator.result();
-      const includedExecutions = collectRefunds && scope.filters?.sourceType !== "payment_execution_refund"
+      const includedExecutions = collectProjectIncludedExecutions && scope.filters?.sourceType !== "payment_execution_refund"
         ? [...refundSnapshot.originals].filter(([, fact]) =>
             jsonRecord(jsonRecord(fact.sourceSnapshot).registeredFunding).openingTreatment === "included")
         : [];
@@ -1987,9 +1989,17 @@ export class OperatingProjectionService {
             return sum + correctedCash - originalCash;
           }, 0n)
         : 0n;
-      // Project-wide external payments are net of refunds linked to an included
-      // original payment. Company and subject-filtered attribution is separate.
-      const paymentRefunds = collectRefunds ? allRefunds : [];
+      // Project-wide and company-scoped external payments are net of refunds
+      // attributed to the selected scope (company view only nets refunds received by that company).
+      const paymentRefunds = collectRefunds
+        ? scope.filters?.companyEntityId
+          ? allRefunds.filter(
+              (refund) =>
+                refund.owner.kind === "company" &&
+                refund.owner.companyEntityId === scope.filters?.companyEntityId
+            )
+          : allRefunds
+        : [];
       const refundPayableRestorations =
         scope.filters?.sourceType !== "payment_execution_refund" &&
         scope.filters?.sourceType !== "payment_execution_correction" &&

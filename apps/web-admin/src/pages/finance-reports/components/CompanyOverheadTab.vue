@@ -30,6 +30,7 @@ import {
   formatReportYuanTitle,
   isNegativeYuan,
   isNonZeroYuan,
+  normalizeFinanceReportTab,
   reportExpenseToneClass,
   resolveReportDrilldownTarget
 } from "../finance-reports.helpers";
@@ -125,6 +126,7 @@ const tableQuery = useUrlTableQuery({
     }
   },
   onExternalSync: () => {
+    if (normalizeFinanceReportTab(route.query.tab) !== "overhead") return;
     void loadReport();
   }
 });

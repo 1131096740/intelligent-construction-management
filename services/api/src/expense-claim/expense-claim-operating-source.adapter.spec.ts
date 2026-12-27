@@ -780,6 +780,143 @@ describe("POL-06 expense operating source adapters", () => {
       )
     ).toThrow("费用确认金额或待付金额不正确");
   });
+
+  it("Wave 3B: writes debtor subject on ExpenseClaimApproval and ExpenseClaimPaymentExecution for company subledger payables while preserving unattributed proxy safety", () => {
+    const approvalAdapter = new ExpenseClaimApprovalOperatingSourceAdapter();
+    const paymentAdapter = new ExpenseClaimPaymentExecutionOperatingSourceAdapter();
+
+    // 1. Approval with positive payable writes debtor = costBearingCompany
+    const approved = approvalAdapter.toOperatingFactInput(
+      snapshot("expense_claim_approval", "claim-debtor-1", {
+        claimType: "reimbursement",
+        companyEntityId: "company-1",
+        costBearingCompanyEntityId: "company-bearing",
+        applicantUserId: "emp-1",
+        applicantNameSnapshot: "张三",
+        requestedAmountCents: "5000",
+        companyPayableAmountCents: "5000",
+        approvedAt: "2026-12-01T00:00:00.000Z",
+        confirmedAt: "2026-12-01T01:00:00.000Z",
+        confirmedByUserId: "gm-1",
+        reimbursementLines: [
+          {
+            id: "line-d1",
+            sortOrder: "1",
+            expenseCategory: "交通费",
+            occurredOn: "2026-12-01T00:00:00.000Z",
+            purpose: "现场通勤",
+            amountCents: "5000"
+          }
+        ]
+      })
+    );
+    expect(approved.input.subjects.debtor).toEqual({
+      kind: "participating_company",
+      id: "company-bearing"
+    });
+    expect(approved.input.subjects.costBearingCompany).toEqual({
+      kind: "participating_company",
+      id: "company-bearing"
+    });
+
+    // 2. Approval with 0 payable (e.g. fully offset against loan) omits debtor
+    const zeroPayable = approvalAdapter.toOperatingFactInput(
+      snapshot("expense_claim_approval", "claim-debtor-zero", {
+        claimType: "reimbursement",
+        companyEntityId: "company-1",
+        applicantUserId: "emp-1",
+        applicantNameSnapshot: "张三",
+        requestedAmountCents: "5000",
+        companyPayableAmountCents: "0",
+        approvedAt: "2026-12-01T00:00:00.000Z",
+        confirmedAt: "2026-12-01T01:00:00.000Z",
+        confirmedByUserId: "gm-1",
+        reimbursementLines: [
+          {
+            id: "line-d0",
+            sortOrder: "1",
+            expenseCategory: "交通费",
+            occurredOn: "2026-12-01T00:00:00.000Z",
+            purpose: "冲抵借款",
+            amountCents: "5000"
+          }
+        ]
+      })
+    );
+    expect(zeroPayable.input.subjects.debtor).toBeUndefined();
+
+    // 3. Cross-company registered payment uses originalDebtorCompanyId as debtor (and actualPayerCompanyId as actualPayer)
+    const proxyPaid = paymentAdapter.toOperatingFactInput(
+      snapshot("expense_claim_payment_execution", "exec-debtor-proxy", {
+        expenseClaimId: "claim-debtor-1",
+        claimType: "reimbursement",
+        companyEntityId: "company-1",
+        costBearingCompanyEntityId: "company-bearing",
+        registeredFunding: {
+          actualPayerCompanyId: "company-payer-b",
+          actualPayerName: "乙公司",
+          originalDebtorCompanyId: "company-bearing"
+        },
+        applicantUserId: "emp-1",
+        applicantNameSnapshot: "张三",
+        amountCents: "5000",
+        paidAt: "2026-12-02T00:00:00.000Z",
+        confirmedAt: "2026-12-02T01:00:00.000Z",
+        recordedByUserId: "cashier-1",
+        voucherFileId: "voucher-d1"
+      })
+    );
+    expect(proxyPaid.input.subjects.actualPayer).toEqual({
+      kind: "participating_company",
+      id: "company-payer-b"
+    });
+    expect(proxyPaid.input.subjects.debtor).toEqual({
+      kind: "participating_company",
+      id: "company-bearing"
+    });
+
+    // 4. Unattributed registered funding (explicit originalDebtorCompanyId: null) MUST NOT assign non-participating payer as debtor
+    const unattributedProxy = paymentAdapter.toOperatingFactInput(
+      snapshot("expense_claim_payment_execution", "exec-debtor-unattributed", {
+        expenseClaimId: "claim-debtor-1",
+        claimType: "reimbursement",
+        registeredFunding: {
+          actualPayerCompanyId: "company-non-participating",
+          actualPayerName: "非参与代付公司",
+          originalDebtorCompanyId: null
+        },
+        applicantUserId: "emp-1",
+        applicantNameSnapshot: "张三",
+        amountCents: "5000",
+        paidAt: "2026-12-02T00:00:00.000Z",
+        confirmedAt: "2026-12-02T01:00:00.000Z",
+        recordedByUserId: "cashier-1",
+        voucherFileId: "voucher-d2"
+      })
+    );
+    expect(unattributedProxy.input.subjects.debtor).toBeUndefined();
+
+    // 5. Legacy payment without registeredFunding falls back to costBearingCompanyEntityId / companyEntityId / payer
+    const legacyPaid = paymentAdapter.toOperatingFactInput(
+      snapshot("expense_claim_payment_execution", "exec-debtor-legacy", {
+        expenseClaimId: "claim-debtor-1",
+        claimType: "reimbursement",
+        companyEntityId: "company-1",
+        paymentSubjectCompanyEntityId: "company-1",
+        applicantUserId: "emp-1",
+        applicantNameSnapshot: "张三",
+        amountCents: "5000",
+        paidAt: "2026-12-02T00:00:00.000Z",
+        confirmedAt: "2026-12-02T01:00:00.000Z",
+        recordedByUserId: "cashier-1",
+        voucherFileId: "voucher-d3"
+      })
+    );
+    expect(legacyPaid.input.subjects.debtor).toEqual({
+      kind: "participating_company",
+      id: "company-1"
+    });
+  });
 })
 
 function snapshot(

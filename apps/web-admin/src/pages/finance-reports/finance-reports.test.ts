@@ -1,8 +1,12 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { effectScope, nextTick, reactive, type Ref } from "vue";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { LocationQuery } from "vue-router";
+import type { ProjectsOverviewComparisonResponse } from "../../api/finance-reports.api";
 import {
   buildCompanyMatrixGridRows,
+  buildFinanceReportTabSwitchQuery,
   buildOverheadPeriodDateRange,
   buildOverheadYearOptions,
   buildReportDrilldownQuery,
@@ -18,10 +22,44 @@ import {
   reportExpenseToneClass,
   reportPayableToneClass,
   resolveCounterpartyPayableAndRetention,
+  resolveFocusedProjectBannerInfo,
   resolveReportDrilldownTarget,
   sumReportYuanStrings,
-  summarizeRegisteredBalances
+  summarizeRegisteredBalances,
+  type FinanceReportTabKey
 } from "./finance-reports.helpers";
+import FinanceReportsHubPage from "./FinanceReportsHubPage.vue";
+import ProjectsOverviewComparisonTab from "./components/ProjectsOverviewComparisonTab.vue";
+
+const { mockApiFetch, mockRouterState } = vi.hoisted(() => ({
+  mockApiFetch: vi.fn(),
+  mockRouterState: {
+    route: null as { path: string; query: LocationQuery; hash: string } | null,
+    replace: vi.fn(),
+    resolve: vi.fn(() => ({ matched: [{ meta: { accessMode: "authenticated_any" } }] }))
+  }
+}));
+
+vi.mock("vue", async (original) => ({
+  ...(await original<typeof import("vue")>()),
+  useSSRContext: () => ({ modules: new Set<string>() }),
+  onMounted: (fn: () => void) => {
+    fn();
+  }
+}));
+
+vi.mock("vue-router", async (original) => ({
+  ...(await original<typeof import("vue-router")>()),
+  useRoute: () => mockRouterState.route,
+  useRouter: () => ({
+    replace: mockRouterState.replace,
+    resolve: mockRouterState.resolve
+  })
+}));
+
+vi.mock("../../api/api-fetch", () => ({
+  apiFetch: (...args: unknown[]) => mockApiFetch(...args)
+}));
 
 function readLocal(relativePath: string): string {
   return readFileSync(fileURLToPath(new URL(relativePath, import.meta.url)), "utf8");
@@ -521,5 +559,302 @@ describe("FinanceReportsHubPage and 4 report tabs structure & UI governance", ()
     expect(overheadSource).toContain("reportExpenseToneClass(");
     expect(overheadSource).toContain("row.category === 'bad_debt_loss' ? 'fr-amount--negative' : 'jg-money--outflow'");
     expect(overheadSource).toContain("row.category === 'bad_debt_loss' ? 'risk' : 'outflow'");
+  });
+
+  it("isolates per-tab search keywords in buildFinanceReportTabSwitchQuery and formats focused project banner cleanly", () => {
+    // Switching from Tab 1 (counterparties) with keyword & scope to Tab 2 (projects) strips q & scope while saving counterparties keyword
+    const step1 = buildFinanceReportTabSwitchQuery({
+      currentQuery: {
+        tab: "counterparties",
+        q: "华建建材",
+        scope: "all",
+        projectId: "proj-1"
+      },
+      fromTab: "counterparties",
+      toTab: "projects",
+      savedKeywords: {}
+    });
+    expect(step1.nextQuery).toEqual({ tab: "projects", projectId: "proj-1" });
+    expect(step1.nextSavedKeywords).toEqual({ counterparties: "华建建材" });
+
+    // Switching from Tab 2 (with its own keyword & mode) back to Tab 1 restores Tab 1's keyword & strips mode
+    const step2 = buildFinanceReportTabSwitchQuery({
+      currentQuery: {
+        tab: "projects",
+        q: "滨海一期",
+        mode: "self_operated_general_contractor",
+        projectId: "proj-1"
+      },
+      fromTab: "projects",
+      toTab: "counterparties",
+      savedKeywords: step1.nextSavedKeywords
+    });
+    expect(step2.nextQuery).toEqual({
+      tab: "counterparties",
+      projectId: "proj-1",
+      q: "华建建材"
+    });
+    expect(step2.nextSavedKeywords).toEqual({
+      counterparties: "华建建材",
+      projects: "滨海一期"
+    });
+
+    // Switching from Tab 1 to Tab 3 (companies) / Tab 4 (overhead) drops q cleanly
+    const step3 = buildFinanceReportTabSwitchQuery({
+      currentQuery: { tab: "counterparties", q: "华建建材" },
+      fromTab: "counterparties",
+      toTab: "companies",
+      savedKeywords: step2.nextSavedKeywords
+    });
+    expect(step3.nextQuery).toEqual({ tab: "companies" });
+
+    // Clearing a tab's keyword removes its saved keyword
+    const step4 = buildFinanceReportTabSwitchQuery({
+      currentQuery: { tab: "counterparties" },
+      fromTab: "counterparties",
+      toTab: "projects",
+      savedKeywords: step3.nextSavedKeywords,
+      fromTabKeyword: ""
+    });
+    expect(step4.nextSavedKeywords).toEqual({ projects: "滨海一期" });
+    expect(step4.nextQuery).toEqual({ tab: "projects", q: "滨海一期" });
+
+    // Focused project banner never leaks raw UUIDs
+    expect(resolveFocusedProjectBannerInfo("", [])).toBeNull();
+    expect(
+      resolveFocusedProjectBannerInfo(
+        "proj-1",
+        [{ projectId: "proj-1", projectCode: "JGXM-001", projectName: "滨海大道一期" }],
+        false
+      )
+    ).toEqual({
+      title: "当前已按项目筛选：滨海大道一期（JGXM-001）",
+      message:
+        "仅展示该项目经营盈亏与现金流数据，点击右侧「查看全部项目」可立即切换回全部项目横向对比。"
+    });
+    expect(resolveFocusedProjectBannerInfo("proj-uuid-raw", [], true)?.title).toBe(
+      "当前已按指定项目筛选"
+    );
+    expect(resolveFocusedProjectBannerInfo("proj-uuid-raw", [], false)?.title).toBe(
+      "当前已按指定项目筛选"
+    );
+  });
+});
+
+describe("FinanceReportsHubPage & ProjectsOverviewComparisonTab runtime interactions", () => {
+  let scope: ReturnType<typeof effectScope>;
+
+  function mockJsonResponse(body: unknown, status = 200): Response {
+    return new Response(JSON.stringify(body), {
+      status,
+      headers: { "Content-Type": "application/json" }
+    });
+  }
+
+  function createProjectsOverviewResponse(
+    rows: ProjectsOverviewComparisonResponse["rows"]
+  ): ProjectsOverviewComparisonResponse {
+    return {
+      generatedAt: "2026-12-27T08:00:00.000Z",
+      summary: {
+        projectCount: rows.length,
+        totalOwnerIncomeYuan: "1000000.00",
+        totalNonOperatingIncomeYuan: "0.00",
+        totalConfirmedCostYuan: "600000.00",
+        totalOperatingProfitYuan: "400000.00",
+        totalOwnerReceivedYuan: "800000.00",
+        totalAffiliateRetainedYuan: "0.00",
+        totalExternalPaidYuan: "500000.00",
+        totalUnpaidPayableYuan: "100000.00",
+        totalInternalBankNetPositionYuan: "300000.00"
+      },
+      rows
+    };
+  }
+
+  beforeEach(() => {
+    mockApiFetch.mockReset();
+    mockRouterState.replace.mockReset();
+    scope = effectScope();
+  });
+
+  afterEach(() => {
+    scope.stop();
+  });
+
+  it("isolates search keywords across tab switches in FinanceReportsHubPage without leaking q into the next tab", async () => {
+    const route = reactive({
+      path: "/财务报表中心",
+      query: {
+        tab: "counterparties",
+        q: "华建建材",
+        scope: "all",
+        projectId: "proj-1"
+      } as LocationQuery,
+      hash: ""
+    });
+    mockRouterState.route = route;
+    mockRouterState.replace.mockImplementation((target: { query?: LocationQuery }) => {
+      route.query = { ...(target.query ?? {}) };
+      return Promise.resolve();
+    });
+
+    type HubBindings = {
+      activeTab: Ref<FinanceReportTabKey>;
+      handleTabChange: (next: string | number) => Promise<void>;
+      handleTabKeywordChange: (tab: FinanceReportTabKey, keyword: string) => void;
+    };
+    const component = FinanceReportsHubPage as unknown as {
+      setup: (props: Record<string, never>, ctx: { expose: () => void; emit: () => void }) => HubBindings;
+    };
+    const bindings = scope.run(() => component.setup({}, { expose() {}, emit() {} }))!;
+
+    expect(bindings.activeTab.value).toBe("counterparties");
+
+    // Switch to Tab 2 (projects): counterparties keyword & scope must NOT leak into projects query
+    await bindings.handleTabChange("projects");
+    await nextTick();
+    expect(bindings.activeTab.value).toBe("projects");
+    expect(route.query).toEqual({ tab: "projects", projectId: "proj-1" });
+
+    // Record a projects-specific keyword, then switch back to Tab 1 (counterparties)
+    bindings.handleTabKeywordChange("projects", "滨海一期");
+    await bindings.handleTabChange("counterparties");
+    await nextTick();
+    expect(bindings.activeTab.value).toBe("counterparties");
+    expect(route.query).toEqual({
+      tab: "counterparties",
+      projectId: "proj-1",
+      q: "华建建材"
+    });
+
+    // Switch back to Tab 2: projects restores its own keyword independently
+    await bindings.handleTabChange("projects");
+    await nextTick();
+    expect(route.query).toEqual({
+      tab: "projects",
+      projectId: "proj-1",
+      q: "滨海一期"
+    });
+  });
+
+  it("forwards route.query.projectId to projects-overview API & export and clears it via 查看全部项目", async () => {
+    const route = reactive({
+      path: "/财务报表中心",
+      query: {
+        tab: "projects",
+        projectId: "proj-jgxm-001"
+      } as LocationQuery,
+      hash: ""
+    });
+    mockRouterState.route = route;
+    mockRouterState.replace.mockImplementation((target: { query?: LocationQuery }) => {
+      route.query = { ...(target.query ?? {}) };
+      return Promise.resolve();
+    });
+
+    const singleProjectRow = {
+      projectId: "proj-jgxm-001",
+      projectCode: "JGXM-001",
+      projectName: "滨海大道一期",
+      isActive: true,
+      executionMode: "self_operated_general_contractor",
+      executionModeLabel: "我方自营总包",
+      ownerContractAmountYuan: "2000000.00",
+      ownerSettledIncomeYuan: "1000000.00",
+      nonOperatingIncomeYuan: "0.00",
+      confirmedCostYuan: "600000.00",
+      legacyDebtOffsetYuan: "0.00",
+      operatingProfitYuan: "400000.00",
+      grossMarginPercent: "40.00%",
+      ownerReceivedYuan: "800000.00",
+      affiliateRetainedYuan: "0.00",
+      externalPaidYuan: "500000.00",
+      unpaidPayableYuan: "100000.00",
+      internalBankInflowYuan: "800000.00",
+      internalBankOutflowYuan: "500000.00",
+      internalBankNetPositionYuan: "300000.00",
+      dataIncomplete: false
+    };
+    const secondProjectRow = {
+      ...singleProjectRow,
+      projectId: "proj-jgxm-002",
+      projectCode: "JGXM-002",
+      projectName: "空港物流园二期"
+    };
+
+    mockApiFetch.mockResolvedValueOnce(
+      mockJsonResponse(createProjectsOverviewResponse([singleProjectRow]))
+    );
+
+    type ProjectsTabBindings = {
+      projectIdFilter: Ref<string>;
+      focusedProjectBanner: Ref<{ title: string; message: string } | null>;
+      report: Ref<ProjectsOverviewComparisonResponse | null>;
+      handleClearProjectFilter: () => void;
+    };
+    const component = ProjectsOverviewComparisonTab as unknown as {
+      setup: (
+        props: Record<string, never>,
+        ctx: { expose: () => void; emit: () => void }
+      ) => ProjectsTabBindings;
+    };
+    const bindings = scope.run(() => component.setup({}, { expose() {}, emit() {} }))!;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(bindings.projectIdFilter.value).toBe("proj-jgxm-001");
+    expect(mockApiFetch).toHaveBeenCalledWith(
+      "/finance-reports/projects-overview?mode=all&projectId=proj-jgxm-001",
+      { cache: "no-store" }
+    );
+    expect(bindings.focusedProjectBanner.value?.title).toBe(
+      "当前已按项目筛选：滨海大道一期（JGXM-001）"
+    );
+    expect(bindings.report.value?.rows).toHaveLength(1);
+
+    // Exporting while focused on a project forwards projectId to export endpoint too
+    const { exportProjectsOverviewComparisonExcel } = await import("../../api/finance-reports.api");
+    const click = vi.fn();
+    const remove = vi.fn();
+    const appendChild = vi.fn();
+    vi.stubGlobal("document", {
+      createElement: vi.fn(() => ({ href: "", download: "", click, remove })),
+      body: { appendChild }
+    });
+    vi.stubGlobal("URL", {
+      createObjectURL: vi.fn(() => "blob:projects-overview"),
+      revokeObjectURL: vi.fn()
+    });
+    mockApiFetch.mockResolvedValueOnce(
+      new Response(new Blob(["xlsx"]), {
+        status: 200,
+        headers: {
+          "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent("多项目对比.xlsx")}`
+        }
+      })
+    );
+    await exportProjectsOverviewComparisonExcel({ mode: "all", projectId: "proj-jgxm-001" });
+    expect(mockApiFetch).toHaveBeenLastCalledWith(
+      "/finance-reports/projects-overview/export.xlsx?mode=all&projectId=proj-jgxm-001",
+      { cache: "no-store" }
+    );
+    vi.unstubAllGlobals();
+
+    // Clicking 「查看全部项目」 removes projectId from URL, hides banner, and refetches all projects
+    mockApiFetch.mockResolvedValueOnce(
+      mockJsonResponse(createProjectsOverviewResponse([singleProjectRow, secondProjectRow]))
+    );
+    bindings.handleClearProjectFilter();
+    await nextTick();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(bindings.projectIdFilter.value).toBe("");
+    expect(route.query).toEqual({ tab: "projects" });
+    expect(bindings.focusedProjectBanner.value).toBeNull();
+    expect(mockApiFetch).toHaveBeenLastCalledWith(
+      "/finance-reports/projects-overview?mode=all",
+      { cache: "no-store" }
+    );
+    expect(bindings.report.value?.rows).toHaveLength(2);
   });
 });
