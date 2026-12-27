@@ -26,6 +26,8 @@ export interface UseFundAccountOpeningTreatmentOptions<
   receivedOn: Ref<string>;
   openingTreatment: Ref<T>;
   isResubmit?: Ref<boolean>;
+  /** 允许在退回/草稿重提时按核对日三态继续办理核对日后实收/实扣（如公司账户统筹资金入账）。 */
+  allowPostOpeningOnResubmit?: boolean | Ref<boolean>;
   receiptLabel?: string;
   direction?: "add" | "deduct";
 }
@@ -51,6 +53,14 @@ export function useFundAccountOpeningTreatment<
   const anchorAsOfDate = computed(() => options.account.value?.asOfDate ?? null);
   const currentBalanceKnown = computed(() => options.account.value?.balanceYuan !== null && options.account.value?.balanceYuan !== undefined);
   const resubmitMode = computed(() => Boolean(options.isResubmit?.value));
+  const allowPostOpeningResubmit = computed(() =>
+    typeof options.allowPostOpeningOnResubmit === "boolean"
+      ? options.allowPostOpeningOnResubmit
+      : Boolean(options.allowPostOpeningOnResubmit?.value)
+  );
+  const lockHistoricalOnResubmit = computed(
+    () => resubmitMode.value && !allowPostOpeningResubmit.value
+  );
 
   const canPostOpeningByActor = computed(() => {
     const acc = options.account.value;
@@ -84,7 +94,7 @@ export function useFundAccountOpeningTreatment<
   const postOpeningDisabledReason = computed<string | null>(() => {
     const acc = options.account.value;
     if (!acc) return `请先选择${accountLabel}`;
-    if (resubmitMode.value) {
+    if (lockHistoricalOnResubmit.value) {
       return isDeduct
         ? "被退回的历史补录单重提仅支持「核对日前已含期初（不重复扣余额）」；若实为核对日后扣费，请先「作废放弃」再新建实时扣费单"
         : "被退回的历史补录单重提仅支持「已含当前核对余额」；若实为核对后到账，请先「作废放弃」再新建实时入账单";
@@ -132,7 +142,7 @@ export function useFundAccountOpeningTreatment<
   const sameDayReminder = computed<string | null>(() => {
     const asOf = anchorAsOfDate.value;
     if (dateZone.value !== "same_day" || !asOf) return null;
-    if (resubmitMode.value) {
+    if (lockHistoricalOnResubmit.value) {
       return `${dateLabel}等于账户最近余额核对日（${asOf}），重提单将按「盘点前已含在当前核对余额内（不动余额）」提交财务主管复核。`;
     }
     return isDeduct
@@ -143,7 +153,7 @@ export function useFundAccountOpeningTreatment<
   const datePolicyError = computed<string | null>(() => {
     const acc = options.account.value;
     if (!acc || dateZone.value === "unknown") return null;
-    if (resubmitMode.value && dateZone.value === "after") {
+    if (lockHistoricalOnResubmit.value && dateZone.value === "after") {
       return isDeduct
         ? `${dateLabel}晚于最近余额核对日（${acc.asOfDate}），不能按历史补录重提；请先对退回单点「作废放弃」，再新建核对日后实扣单据。`
         : `${dateLabel}晚于最近余额核对日（${acc.asOfDate}），不能按历史补录重提；请先对退回单点「作废放弃」，再新建核对后实收单据。`;
@@ -197,9 +207,15 @@ export function useFundAccountOpeningTreatment<
   ]);
 
   watch(
-    [anchorAsOfDate, () => options.receivedOn.value, postOpeningDisabled, includedInOpeningDisabled, resubmitMode],
+    [
+      anchorAsOfDate,
+      () => options.receivedOn.value,
+      postOpeningDisabled,
+      includedInOpeningDisabled,
+      lockHistoricalOnResubmit
+    ],
     () => {
-      if (resubmitMode.value) {
+      if (lockHistoricalOnResubmit.value) {
         options.openingTreatment.value = historicalValue;
         return;
       }

@@ -1490,4 +1490,125 @@ describe("resolveOfflineBackfillLoanOffsetState", () => {
       })
     ).toThrow(new BadRequestException("无效的员工暂支冲抵状态"));
   });
+
+  it("Wave 4A Item 2: unconditionally blocks included_in_opening when paidOn > asOfDate (even with zero bank fee) across create, updateDraft, resubmit, and confirm", async () => {
+    const account = {
+      id: "acc-comp-1",
+      scopeKey: "company:c1",
+      kind: "company",
+      companyEntityId: "c1",
+      company: { id: "c1", name: "测试公司", isActive: true }
+    };
+    const currentReg = {
+      id: "reg-confirmed-1",
+      accountId: "acc-comp-1",
+      status: "confirmed",
+      version: 1,
+      asOfDate: "2026-12-10",
+      balanceYuan: new Prisma.Decimal("50000.0000")
+    };
+    const existingRecord = {
+      id: "rec-post-opening-hole",
+      code: "BL-20261215-001",
+      status: "draft",
+      revision: 1,
+      createdByUserId: "u-cashier",
+      accountId: "acc-comp-1",
+      scopeKey: "company:c1",
+      accountKind: "company",
+      companyEntityId: "c1",
+      openingTreatment: "included_in_opening",
+      paidOn: "2026-12-15",
+      paidAmountCents: 100000n,
+      businessType: "expense_reimbursement",
+      projectId: null,
+      payeeName: "张三",
+      loanBorrowerUserId: null,
+      loanBorrowerNameSnapshot: null,
+      loanBorrowerPhoneSnapshot: null,
+      remainingLoanAmountCents: 0n,
+      loanOffsetAmountCents: 0n,
+      plannedSourceAllocations: null
+    };
+
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      offlinePaidBackfillRecord: {
+        findUnique: jest.fn().mockResolvedValue(null)
+      },
+      registeredFundAccount: {
+        findUnique: jest.fn().mockResolvedValue(account)
+      },
+      fundAccountBalanceRegistration: {
+        findFirst: jest.fn().mockResolvedValue(currentReg)
+      }
+    };
+    const prisma = {
+      $transaction: jest.fn(async (cb: (client: unknown) => Promise<unknown>) => cb(tx))
+    };
+    const service = new OfflinePaidBackfillService(
+      prisma as never,
+      { confirmPassword: jest.fn() } as never,
+      { record: jest.fn() } as never
+    );
+    jest
+      .spyOn(
+        (service as unknown as { roles: { resolveActiveRoleScopesInTransaction: unknown } }).roles,
+        "resolveActiveRoleScopesInTransaction" as never
+      )
+      .mockResolvedValue(["finance_staff", "finance_director"] as never);
+
+    const postOpeningNoFeePayload = {
+      businessType: "expense_reimbursement" as const,
+      scopeKey: "company:c1",
+      openingTreatment: "included_in_opening" as const,
+      paidOn: "2026-12-15",
+      paidAmountCents: "100000",
+      payeeName: "张三",
+      summary: "核对日后线下已付无手续费",
+      combinedApprovalAndPaymentProof: true,
+      approvalProofFileId: "file-proof-1",
+      idempotencyKey: "idem-wave4a-2-create"
+    };
+
+    // 1. create must reject even without bankFeeCents
+    await expect(service.create("u-cashier", postOpeningNoFeePayload)).rejects.toThrow(
+      /晚于该账户最近余额核对日期.*不能选择「已含在当前核对余额内（不动余额）」/
+    );
+
+    // 2. updateDraft must reject even without bankFeeCents
+    tx.offlinePaidBackfillRecord.findUnique.mockResolvedValueOnce({ ...existingRecord, status: "draft" });
+    await expect(
+      service.updateDraft("u-cashier", existingRecord.id, {
+        ...postOpeningNoFeePayload,
+        expectedRevision: 1
+      })
+    ).rejects.toThrow(/晚于该账户最近余额核对日期.*不能选择「已含在当前核对余额内（不动余额）」/);
+
+    // 3. resubmit must reject even without bankFeeCents
+    tx.offlinePaidBackfillRecord.findUnique.mockResolvedValueOnce({ ...existingRecord, status: "returned" });
+    await expect(
+      service.resubmit("u-cashier", existingRecord.id, {
+        ...postOpeningNoFeePayload,
+        expectedRevision: 1
+      })
+    ).rejects.toThrow(/晚于该账户最近余额核对日期.*不能选择「已含在当前核对余额内（不动余额）」/);
+
+    // 4. confirm must reject if a legacy pending_review record violates paidOn > asOfDate with included_in_opening
+    tx.offlinePaidBackfillRecord.findUnique.mockResolvedValueOnce({
+      ...existingRecord,
+      status: "pending_review",
+      createdByUserId: "u-other-cashier"
+    });
+    (tx as Record<string, unknown>).user = {
+      findUnique: jest.fn().mockResolvedValue({ name: "财务主管" })
+    };
+    await expect(
+      service.confirm("u-director", existingRecord.id, {
+        expectedRevision: 1,
+        reviewNote: "复核",
+        idempotencyKey: "idem-wave4a-2-confirm"
+      })
+    ).rejects.toThrow(/晚于该账户最近余额核对日期.*不能按「已含在当前核对余额内（不动余额）」复核确认/);
+  });
 });

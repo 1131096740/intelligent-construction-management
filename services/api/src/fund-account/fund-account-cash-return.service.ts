@@ -1904,6 +1904,7 @@ export class FundAccountCashReturnService {
       anchorAsOfDate: row.anchorAsOfDate,
       revision: row.revision,
       registrationId: row.registrationId,
+      currentAccountRegistrationId: context.currentConfirmed?.id ?? null,
       sourceBatchId: row.sourceBatchId,
       attributionScope: (row.attributionScope ?? (row.projectId ? "project" : "company_pool")) as ProjectCashReturnAttributionScope,
       attributionScopeLabel:

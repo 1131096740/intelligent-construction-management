@@ -118,6 +118,61 @@ describe("useFundAccountOpeningTreatment", () => {
     expect(state.datePolicyError.value).toContain("作废放弃");
   });
 
+  it("Wave 4A Item 3: allowPostOpeningOnResubmit=true 允许公司账户核对日后统筹入账退回/撤回后重提，不再自锁死循环", async () => {
+    const account = ref<FundAccountOpeningContext | null>(
+      baseAccount({
+        asOfDate: "2026-12-07",
+        balanceYuan: "50000.0000",
+        allowedOpeningTreatments: ["post_opening_add", "included_in_opening"]
+      })
+    );
+    const receivedOn = ref("2026-12-12");
+    const openingTreatment = ref<FundReceiptOpeningTreatment>("post_opening_add");
+    const isResubmit = ref(true);
+    const allowPostOpeningOnResubmit = ref(true);
+
+    const state = useFundAccountOpeningTreatment({
+      account,
+      receivedOn,
+      openingTreatment,
+      isResubmit,
+      allowPostOpeningOnResubmit,
+      receiptLabel: "统筹资金入账"
+    });
+
+    // 核对日之后重提：保持 post_opening_add、不锁成 included_in_opening、零自相矛盾报错
+    expect(state.dateZone.value).toBe("after");
+    expect(openingTreatment.value).toBe("post_opening_add");
+    expect(state.postOpeningDisabled.value).toBe(false);
+    expect(state.includedInOpeningDisabled.value).toBe(true);
+    expect(state.datePolicyError.value).toBeNull();
+    expect(state.willDirectConfirm.value).toBe(false);
+    expect(state.requiresPasswordForCreate.value).toBe(false);
+
+    // 切到同日重提：允许二选一并提示核对日防错，不强锁口径
+    receivedOn.value = "2026-12-07";
+    await nextTick();
+    expect(state.dateZone.value).toBe("same_day");
+    expect(state.postOpeningDisabled.value).toBe(false);
+    expect(state.includedInOpeningDisabled.value).toBe(false);
+    expect(state.datePolicyError.value).toBeNull();
+
+    // 切到核对日之前：自动回切 included_in_opening
+    receivedOn.value = "2026-12-05";
+    await nextTick();
+    expect(openingTreatment.value).toBe("included_in_opening");
+    expect(state.postOpeningDisabled.value).toBe(true);
+    expect(state.datePolicyError.value).toBeNull();
+
+    // 切回公共现金（allowPostOpeningOnResubmit=false）且晚于核对日：按后端策略拦截
+    allowPostOpeningOnResubmit.value = false;
+    receivedOn.value = "2026-12-12";
+    await nextTick();
+    expect(openingTreatment.value).toBe("included_in_opening");
+    expect(state.postOpeningDisabled.value).toBe(true);
+    expect(state.datePolicyError.value).toContain("作废放弃");
+  });
+
   it("支持 direction=deduct 的银行扣费三态防错与文案", async () => {
     const account = ref<FundAccountOpeningContext | null>(
       baseAccount({

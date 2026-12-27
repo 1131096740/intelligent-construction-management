@@ -458,12 +458,22 @@ async function submitCancel() {
   }
 }
 
-function openReverseDialog() {
+async function openReverseDialog() {
   actionError.value = "";
   reverseForm.reason = "";
   reverseForm.confirmationPassword = "";
   reverseForm.idempotencyKey = crypto.randomUUID();
   reverseDialogVisible.value = true;
+  const targetId = detail.value?.id;
+  if (!targetId) return;
+  try {
+    const fresh = await fetchProjectCashReturnDetail(targetId);
+    if (detail.value?.id === targetId) {
+      detail.value = fresh;
+    }
+  } catch {
+    // Keep loaded detail; submit will report any server error cleanly.
+  }
 }
 
 async function submitReverse() {
@@ -475,8 +485,13 @@ async function submitReverse() {
   busy.value = true;
   actionError.value = "";
   try {
-    await reverseCashReturnWithCapability(detail.value.id, {
-      expectedRegistrationId: detail.value.registrationId,
+    const latest = await fetchProjectCashReturnDetail(detail.value.id).catch(() => detail.value!);
+    detail.value = latest;
+    await reverseCashReturnWithCapability(latest.id, {
+      expectedRegistrationId:
+        latest.openingTreatment === "post_opening_add"
+          ? (latest.currentAccountRegistrationId ?? null)
+          : undefined,
       idempotencyKey: reverseForm.idempotencyKey,
       reason: reverseForm.reason.trim(),
       confirmationPassword: reverseForm.confirmationPassword

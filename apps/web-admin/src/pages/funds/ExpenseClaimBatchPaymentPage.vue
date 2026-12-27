@@ -39,7 +39,7 @@ import {
   smartCompressFiles
 } from "../../lib/image-compression";
 import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
-import { formatCentsDisplay, formatYuanDisplay } from "../../lib/money";
+import { centsTextToInputYuanText, formatCentsDisplay, formatYuanDisplay } from "../../lib/money";
 import { resolveExpensePayeeDisplay } from "../../lib/expense-payee-display";
 import {
   resolveOperationalPaymentOpeningPolicy,
@@ -228,6 +228,38 @@ const allocationValidation = computed(() =>
   })
 );
 
+const isManualSourceAllocationActive = computed(
+  () => expandedManualAllocation.value || autoAllocationPreview.value.totalDeficitCents !== "0"
+);
+
+const confirmBankFeeCents = computed(() => {
+  if (frozenBatchDraft.value) {
+    return frozenBatchDraft.value.bankFeeCents ?? "0";
+  }
+  try {
+    return (
+      parseOptionalBankFeeYuanToCentsString(
+        bankFeeYuan.value,
+        payer.value?.kind === "company"
+      ) ?? "0"
+    );
+  } catch {
+    return "0";
+  }
+});
+
+const confirmTotalOutflowCents = computed(() => {
+  const claimsTotal = safeParseCents(preview.value?.totalAmountCents);
+  const feeTotal = safeParseCents(confirmBankFeeCents.value);
+  return (claimsTotal + feeTotal).toString();
+});
+
+const showConfirmBankFeeSummary = computed(
+  () =>
+    payer.value?.kind === "company" ||
+    safeParseCents(confirmBankFeeCents.value) > 0n
+);
+
 const projectClaimsWithCashCostOptions = computed(() =>
   (preview.value?.claims ?? []).filter(
     (claim) => claim.projectId !== null && claim.cashCostAllocationOptions.length > 0
@@ -282,6 +314,7 @@ function currentDigest() {
     paymentMethod: paymentMethod.value,
     note: note.value,
     directorProxyReason: directorProxyReason.value,
+    bankFeeYuan: bankFeeYuan.value,
     openingTreatment: openingTreatment.value,
     openingReason: openingReason.value,
     openingEvidence: openingEvidence.value,
@@ -362,6 +395,9 @@ watch(
         paymentMethod.value = parsed.paymentMethod;
         note.value = parsed.note ?? "";
         directorProxyReason.value = parsed.directorProxyReason ?? "";
+        bankFeeYuan.value = parsed.bankFeeCents
+          ? centsTextToInputYuanText(parsed.bankFeeCents)
+          : "";
         scopeKey.value = parsed.registeredFunding.scopeKey;
         openingTreatment.value = parsed.registeredFunding.openingTreatment ?? "not_included";
         openingReason.value = parsed.registeredFunding.openingReason ?? "";
@@ -558,6 +594,7 @@ function removeClaimFromBatch(claimId: string) {
 }
 
 function updateClaimSourceAllocation(claimId: string, sourceId: string, cents: string) {
+  expandedManualAllocation.value = true;
   sourceAllocationsByClaim.value = {
     ...sourceAllocationsByClaim.value,
     [claimId]: {
@@ -757,7 +794,8 @@ async function executeBatchPayment() {
         batchIdempotencyKey.value
       );
       const useBatchAutoAllocate =
-        effectiveOpeningTreatment.value === "not_included" && !expandedManualAllocation.value;
+        effectiveOpeningTreatment.value === "not_included" &&
+        !isManualSourceAllocationActive.value;
       const rawItems = buildBatchPaymentItemsPayload({
         claims: previewClaimsAsAllocationInputs.value,
         accountKind: activePayer.kind,
@@ -1201,7 +1239,7 @@ function goBack() {
                     v-if="autoAllocationPreview.totalDeficitCents === '0'"
                     size="small"
                     variant="text"
-                    @click="expandedManualAllocation = false"
+                    @click="applyAutoAllocations"
                   >
                     收起并恢复自动扣减
                   </t-button>
@@ -1452,6 +1490,14 @@ function goBack() {
           <div>
             <dt>合并实付总额</dt>
             <dd class="batch-payment__confirm-total">{{ formatCentsDisplay(preview.totalAmountCents) }}</dd>
+          </div>
+          <div v-if="showConfirmBankFeeSummary">
+            <dt>随单银行手续费</dt>
+            <dd>{{ formatCentsDisplay(confirmBankFeeCents) }}</dd>
+          </div>
+          <div v-if="showConfirmBankFeeSummary">
+            <dt>实际总出账金额</dt>
+            <dd class="batch-payment__confirm-total">{{ formatCentsDisplay(confirmTotalOutflowCents) }}</dd>
           </div>
           <div v-if="isDirectorProxy && (frozenBatchDraft?.directorProxyReason || directorProxyReason.trim())">
             <dt>财务主管代办原因</dt>

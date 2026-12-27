@@ -6,11 +6,26 @@
     <t-descriptions-item label="借款冲销">
       {{ formatAmount(detail.loanOffsetAmountCents) }}
     </t-descriptions-item>
-    <t-descriptions-item label="公司待付">
-      {{ formatAmount(detail.companyPayableAmountCents) }}
+    <t-descriptions-item label="公司应付总额">
+      {{ formatAmount(fundsSummary.payableCents) }}
     </t-descriptions-item>
-    <t-descriptions-item label="实际放款">
-      {{ formatAmount(detail.fundedAmountCents) }}
+    <t-descriptions-item label="公司净实付">
+      <span>{{ formatAmount(fundsSummary.netPaidCents) }}</span>
+      <span
+        v-if="hasRefunds"
+        class="expense-claim-detail__reversal-note"
+      >
+        （累计实付 {{ formatAmount(fundsSummary.grossFundedCents) }} − 累计退款 {{ formatAmount(fundsSummary.refundedCents) }}）
+      </span>
+    </t-descriptions-item>
+    <t-descriptions-item
+      v-if="hasRefunds"
+      label="累计退款"
+    >
+      {{ formatAmount(fundsSummary.refundedCents) }}
+    </t-descriptions-item>
+    <t-descriptions-item label="剩余待付">
+      {{ formatAmount(fundsSummary.remainingPayableCents) }}
     </t-descriptions-item>
     <t-descriptions-item
       :label="detail.claimType === 'reimbursement' ? '公司补付明细' : '实际付款明细'"
@@ -138,14 +153,19 @@
 </template>
 
 <script setup lang="ts">
+import { computed } from "vue";
 import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
 import type { ExpenseClaimDetailReadModel } from "../../../api/expense-claim.api";
 import { formatBeijingDateTime } from "../../../lib/date-display";
 import { centsTextToYuanText } from "../../../lib/money";
+import { computeExpenseClaimFundsSummary } from "../expense-claim-money";
 
 const props = defineProps<{
   detail: ExpenseClaimDetailReadModel;
 }>();
+
+const fundsSummary = computed(() => computeExpenseClaimFundsSummary(props.detail));
+const hasRefunds = computed(() => BigInt(fundsSummary.value.refundedCents) > 0n);
 
 const emit = defineEmits<{
   downloadFile: [fileId: string, reason: string];

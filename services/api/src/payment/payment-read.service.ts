@@ -1801,6 +1801,7 @@ export class PaymentReadService {
 
     const isContractAdvance = payment.sourceType === "contract_advance";
     const isSignedSettlementPayment = payment.sourceType === "signed_settlement";
+    const isAffiliatePayment = payment.paymentSubjectType === "affiliate";
     const isAffiliateFactPayment = Boolean(payment.affiliateContractFactId);
     const isContractLevelPayment =
       isContractAdvance ||
@@ -1815,6 +1816,7 @@ export class PaymentReadService {
       terms,
       affiliateContractFact,
       affiliateSettlementFact,
+      affiliatePaymentFacts,
       projectRow,
       partySnapshots,
       activity
@@ -1846,6 +1848,25 @@ export class PaymentReadService {
             where: { id: payment.affiliateSettlementFactId }
           })
         : Promise.resolve(null),
+      isAffiliatePayment && typeof this.prisma.projectAffiliatePaymentFact?.findMany === "function"
+        ? this.prisma.projectAffiliatePaymentFact.findMany({
+            where: {
+              projectId: payment.projectId,
+              paymentRequestId: payment.id,
+              status: "confirmed"
+            },
+            select: {
+              id: true,
+              amountCents: true,
+              effectDirection: true,
+              paidAt: true,
+              createdAt: true,
+              externalPaymentReference: true,
+              evidenceFileId: true
+            },
+            orderBy: [{ paidAt: "asc" }, { createdAt: "asc" }, { id: "asc" }]
+          })
+        : Promise.resolve([]),
       typeof this.prisma.project?.findUnique === "function"
         ? this.prisma.project.findUnique({
             where: { id: payment.projectId },
@@ -2142,7 +2163,25 @@ export class PaymentReadService {
         })
       : null;
     const returnedForRevision = Boolean(revisionRecord);
-    const paidAmountCents = executionAmountCents + correctionDeltaCents - refundedAmountCents;
+    const affiliateFactPaidCents = affiliatePaymentFacts.reduce(
+      (sum, fact) =>
+        sum + (fact.effectDirection === "decrease" ? -fact.amountCents : fact.amountCents),
+      0n
+    );
+    const effectiveAffiliatePaidCents =
+      affiliatePaymentFacts.length > 0
+        ? affiliateFactPaidCents > 0n
+          ? affiliateFactPaidCents
+          : 0n
+        : payment.paidAmountCents > 0n
+          ? payment.paidAmountCents
+          : 0n;
+    const effectiveGrossPaidAmountCents = isAffiliatePayment
+      ? effectiveAffiliatePaidCents
+      : executionAmountCents;
+    const paidAmountCents = isAffiliatePayment
+      ? effectiveAffiliatePaidCents
+      : executionAmountCents + correctionDeltaCents - refundedAmountCents;
     const payableAmountCents = payment.approvedAmountCents ?? payment.requestedAmountCents;
     const withdrawnForRevision = returnedForRevision && revisionAction === "withdraw";
     const revisionStatus = withdrawnForRevision ? "withdrawn_for_revision" : "returned_for_revision";
@@ -2169,6 +2208,7 @@ export class PaymentReadService {
       ? currentApprovalReview.access
       : { ...currentApprovalReview.access, canReview: false };
     const isCurrentProjectCashier =
+      !isAffiliatePayment &&
       (payment.status === "approved_pending_payment" ||
         payment.status === "partially_paid") &&
       !execution.complete
@@ -2178,6 +2218,7 @@ export class PaymentReadService {
           )
         : false;
     const canRecordExecution =
+      !isAffiliatePayment &&
       (payment.status === "approved_pending_payment" ||
         payment.status === "partially_paid") &&
       !execution.complete &&
@@ -2214,7 +2255,8 @@ export class PaymentReadService {
       currentApprovalReview.approval?.executionMode === "parallel",
       markedLatest ? Boolean(currentApprovalReview.delegation) : approvalReviewAccess.canAct,
       canWithdrawApproval,
-      approvalDocument
+      approvalDocument,
+      isAffiliatePayment
     );
     const enabledExecutionActions = availableActions.filter(
       (action) => action.key === "record_execution" && action.enabled
@@ -2346,11 +2388,23 @@ export class PaymentReadService {
       ? "已结束"
       : returnedForRevision
       ? "补充付款申请或放弃申请"
+      : isAffiliatePayment
+      ? execution.complete
+        ? "施工企业已付清"
+        : ["approved_pending_payment", "partially_paid"].includes(payment.status)
+          ? "前往项目工作台登记施工企业实付"
+          : this.nextActionLabel(payment.status, execution.complete)
       : this.nextActionLabel(payment.status, execution.complete);
     const currentOwner = payment.status === "abandoned" || remainingWithdrawnCents !== null
       ? "-"
       : returnedForRevision
       ? "申请人"
+      : isAffiliatePayment
+      ? execution.complete
+        ? "-"
+        : ["approved_pending_payment", "partially_paid"].includes(payment.status)
+          ? "项目财务/施工企业"
+          : this.currentOwnerLabel(payment.status, execution.complete)
       : this.currentOwnerLabel(payment.status, execution.complete);
     const returnReason = payment.status === "abandoned"
       ? (payment.abandonReason ?? "付款申请已放弃")
@@ -2817,7 +2871,7 @@ export class PaymentReadService {
           : [])
       ],
       paidAmountCents: moneyCentsToApi(paidAmountCents),
-      grossPaidAmountCents: moneyCentsToApi(executionAmountCents),
+      grossPaidAmountCents: moneyCentsToApi(effectiveGrossPaidAmountCents),
       refundedAmountCents: moneyCentsToApi(refundedAmountCents),
       correctionDeltaCents: moneyCentsToApi(correctionDeltaCents),
       refunds: refundRows.map(row => ({ id: row.id, paymentExecutionId: row.paymentExecutionId, amountCents: moneyCentsToApi(row.amountCents), receivedAt: chinaDateOnly(row.receivedAt), fundRegistrationId: row.fundRegistrationId })),
@@ -2874,7 +2928,29 @@ export class PaymentReadService {
       disabledReasons: filteredDisabledReasons,
       blockedReasons,
       lifecycleUpdatedAt: payment.updatedAt instanceof Date ? payment.updatedAt.toISOString() : null,
-      executionCoverages: this.executionCoverages(payment.code, executions, financeRecords, evidenceFiles, correctionRows),
+      executionCoverages:
+        isAffiliatePayment && affiliatePaymentFacts.length > 0
+          ? affiliatePaymentFacts
+              .map((fact, index) => {
+                const isDecrease = fact.effectDirection === "decrease";
+                const signedAmountText = isDecrease
+                  ? `-${this.formatMoney(fact.amountCents)}`
+                  : this.formatMoney(fact.amountCents);
+                return {
+                  id: fact.id,
+                  executionCode: `${payment.code} · 施工企业第${index + 1}笔`,
+                  paidAt: (fact.paidAt ?? fact.createdAt)?.toISOString() ?? "-",
+                  paidAmount: signedAmountText,
+                  voucherName:
+                    fact.externalPaymentReference?.trim() ||
+                    (fact.evidenceFileId ? "已附施工企业付款凭据" : "施工企业外部实付登记"),
+                  financeRecordedAmount: "—",
+                  unrecordedAmount: "—",
+                  coverageStatus: isDecrease ? "施工企业冲减" : "施工企业已付"
+                };
+              })
+              .reverse()
+          : this.executionCoverages(payment.code, executions, financeRecords, evidenceFiles, correctionRows),
       ...(registeredExecutionCapability ? {registeredExecutionCapability} : {}),
       traceRules: [
         isContractAdvance
@@ -2888,18 +2964,24 @@ export class PaymentReadService {
           : "付款申请只能来自已生效结算",
         "审批通过进入已批待付",
         "审批通过不等于实际付款完成",
-        registeredExecutionCapability?.supportedDomain
-          ? registeredExecutionCapability.allowedActor && (registeredExecutionCapability.workflowReady || registeredExecutionCapability.canSupplementVoucher)
-            ? "系统外已实际付款后在统一办理区登记，电子凭证可后补并标待补充；实付及补充均保留审计"
-            : registeredExecutionCapability.blockedReason ?? "当前申请不能新增统一实付登记，请核对原业务状态"
-          : "实付登记必须上传付款凭证并写入审计日志"
+        isAffiliatePayment
+          ? "本单为表外施工企业直接付款需求，由施工企业对外支付并在项目经营工作台登记实际付款"
+          : registeredExecutionCapability?.supportedDomain
+            ? registeredExecutionCapability.allowedActor && (registeredExecutionCapability.workflowReady || registeredExecutionCapability.canSupplementVoucher)
+              ? "系统外已实际付款后在统一办理区登记，电子凭证可后补并标待补充；实付及补充均保留审计"
+              : registeredExecutionCapability.blockedReason ?? "当前申请不能新增统一实付登记，请核对原业务状态"
+            : "实付登记必须上传付款凭证并写入审计日志"
       ],
-      executionBlockMessage: registeredExecutionCapability?.supportedDomain
-        ? !registeredExecutionCapability.allowedActor ? registeredExecutionCapability.blockedReason ?? "请联系有权财务或综合部主管办理"
-          : registeredExecutionCapability.canSupplementVoucher ? "实际付款已经登记，电子凭证可后补；请在统一办理区查看原记录，不重复登记付款。"
-          : registeredExecutionCapability.workflowReady ? "系统外已实际付款后在统一办理区登记金额、实际日期和资金来源；电子凭证可后补并标待补充。"
-          : registeredExecutionCapability.blockedReason ?? "当前申请不能新增统一实付登记，请核对原业务状态"
-        : this.executionBlockMessage(payment.status, execution.complete),
+      executionBlockMessage: isAffiliatePayment
+        ? execution.complete
+          ? "施工企业已完成实际付款，无需我方出纳操作。"
+          : "本单由施工企业对外支付，不从我方出纳账户出款；审批通过后请在项目经营工作台登记施工企业实际付款。"
+        : registeredExecutionCapability?.supportedDomain
+          ? !registeredExecutionCapability.allowedActor ? registeredExecutionCapability.blockedReason ?? "请联系有权财务或综合部主管办理"
+            : registeredExecutionCapability.canSupplementVoucher ? "实际付款已经登记，电子凭证可后补；请在统一办理区查看原记录，不重复登记付款。"
+            : registeredExecutionCapability.workflowReady ? "系统外已实际付款后在统一办理区登记金额、实际日期和资金来源；电子凭证可后补并标待补充。"
+            : registeredExecutionCapability.blockedReason ?? "当前申请不能新增统一实付登记，请核对原业务状态"
+          : this.executionBlockMessage(payment.status, execution.complete),
       ...(paymentDirectSummary
         ? { directPaymentSummary: paymentDirectSummary }
         : {}),
@@ -2925,6 +3007,7 @@ export class PaymentReadService {
           : []),
         ...(payment.paymentSubjectType === "affiliate" &&
         remainingWithdrawnCents === null &&
+        !execution.complete &&
         ["approved_pending_payment", "partially_paid"].includes(payment.status)
           ? [
               {
@@ -4215,7 +4298,8 @@ export class PaymentReadService {
     parallelReview: boolean,
     canDelegateApproval: boolean,
     canWithdrawApproval: boolean,
-    approvalDocument?: { available: boolean; incomplete?: boolean }
+    approvalDocument?: { available: boolean; incomplete?: boolean },
+    isAffiliatePayment = false
   ): DetailActionReadModel[] {
     const workflowActions = [
       detailAction({
@@ -4277,6 +4361,7 @@ export class PaymentReadService {
     const actions: DetailActionReadModel[] = [...workflowActions];
 
     if (
+      !isAffiliatePayment &&
       paidAmountCents > 0n &&
       ["approved_pending_payment", "partially_paid", "paid"].includes(status) &&
       roleKeys.some((role) => ["finance_staff", "finance_director", "comprehensive_director"].includes(role))
@@ -4301,7 +4386,7 @@ export class PaymentReadService {
       );
     }
 
-    if ((status === "approved_pending_payment" || status === "partially_paid") && !executionComplete) {
+    if (!isAffiliatePayment && (status === "approved_pending_payment" || status === "partially_paid") && !executionComplete) {
       actions.push(
         detailAction({
           key: "record_execution",
@@ -4319,7 +4404,7 @@ export class PaymentReadService {
       );
     }
 
-    if (paidAmountCents > 0 || status === "paid" || status === "completed") {
+    if (!isAffiliatePayment && (paidAmountCents > 0 || status === "paid" || status === "completed")) {
       actions.push(
         detailAction({
           key: "record_finance",
@@ -4334,7 +4419,7 @@ export class PaymentReadService {
       );
     }
 
-    if (status === "paid" || status === "completed" || executionComplete) {
+    if (!isAffiliatePayment && (status === "paid" || status === "completed" || executionComplete)) {
       actions.push(
         detailAction({
           key: "archive_pdf",

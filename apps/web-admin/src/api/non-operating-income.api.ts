@@ -61,6 +61,7 @@ export interface NonOperatingIncomeRecord {
   note: string | null;
   summary?: string | null;
   registrationId: string | null;
+  currentAccountRegistrationId?: string | null;
   sourceBatchId: string | null;
   createdByUserId: string;
   createdByName: string;

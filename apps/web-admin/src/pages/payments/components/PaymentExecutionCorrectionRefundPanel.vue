@@ -301,9 +301,10 @@ async function withdrawPaymentCorrectionWithCapability(
   correctionId: string,
   payload: Parameters<typeof withdrawPaymentCorrection>[1]
 ) {
-  const capability = await fetchPaymentRefundCapability(props.paymentId);
-  const operationAllowed = capability.canCorrect;
-  if (!operationAllowed) throw new Error("当前岗位无权撤回该实付更正");
+  const correctionList = await fetchPaymentCorrections(props.paymentId);
+  const correctionCapability = correctionList.items.find((item) => item.correctionId === correctionId);
+  const operationAllowed = Boolean(correctionCapability?.canWithdraw);
+  if (!operationAllowed) throw new Error("当前单据状态或岗位无权撤回该实付更正");
   return withdrawPaymentCorrection(correctionId, payload);
 }
 
@@ -311,9 +312,10 @@ async function updatePaymentCorrectionDraftWithCapability(
   correctionId: string,
   payload: Parameters<typeof updatePaymentCorrectionDraft>[1]
 ) {
-  const capability = await fetchPaymentRefundCapability(props.paymentId);
-  const operationAllowed = capability.canCorrect;
-  if (!operationAllowed) throw new Error("当前岗位无权编辑该实付更正草稿");
+  const correctionList = await fetchPaymentCorrections(props.paymentId);
+  const correctionCapability = correctionList.items.find((item) => item.correctionId === correctionId);
+  const operationAllowed = Boolean(correctionCapability?.canEditDraft);
+  if (!operationAllowed) throw new Error("当前单据状态或岗位无权编辑该实付更正草稿");
   return updatePaymentCorrectionDraft(correctionId, payload);
 }
 
@@ -321,9 +323,10 @@ async function resubmitPaymentCorrectionWithCapability(
   correctionId: string,
   payload: Parameters<typeof resubmitPaymentCorrection>[1]
 ) {
-  const capability = await fetchPaymentRefundCapability(props.paymentId);
-  const operationAllowed = capability.canCorrect;
-  if (!operationAllowed) throw new Error("当前岗位无权重新提交该实付更正");
+  const correctionList = await fetchPaymentCorrections(props.paymentId);
+  const correctionCapability = correctionList.items.find((item) => item.correctionId === correctionId);
+  const operationAllowed = Boolean(correctionCapability?.canResubmit);
+  if (!operationAllowed) throw new Error("当前单据状态或岗位无权重新提交该实付更正");
   return resubmitPaymentCorrection(correctionId, payload);
 }
 
@@ -331,9 +334,10 @@ async function abandonPaymentCorrectionWithCapability(
   correctionId: string,
   payload: Parameters<typeof abandonPaymentCorrection>[1]
 ) {
-  const capability = await fetchPaymentRefundCapability(props.paymentId);
-  const operationAllowed = capability.canCorrect;
-  if (!operationAllowed) throw new Error("当前岗位无权放弃该实付更正草稿");
+  const correctionList = await fetchPaymentCorrections(props.paymentId);
+  const correctionCapability = correctionList.items.find((item) => item.correctionId === correctionId);
+  const operationAllowed = Boolean(correctionCapability?.canAbandon);
+  if (!operationAllowed) throw new Error("当前单据状态或岗位无权放弃该实付更正草稿");
   return abandonPaymentCorrection(correctionId, payload);
 }
 

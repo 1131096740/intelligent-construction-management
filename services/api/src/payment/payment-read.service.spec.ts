@@ -4765,4 +4765,192 @@ describe("PaymentReadService", () => {
       ])
     );
   });
+
+  it("Wave 4A Item 5: aggregates confirmed ProjectAffiliatePaymentFact in getDetail, computes exact remaining (0 when paid), and hides our-company cashier record_execution form", async () => {
+    const now = new Date("2026-12-20T08:00:00.000Z");
+
+    const buildAffiliateDetailFixture = (params: {
+      status: string;
+      approvedAmountCents: bigint;
+      paymentPaidAmountCents: bigint;
+      facts: Array<{
+        id: string;
+        amountCents: bigint;
+        effectDirection: string;
+        paidAt: Date;
+        createdAt: Date;
+        externalPaymentReference: string | null;
+        evidenceFileId: string | null;
+      }>;
+      actorRoles: string[];
+    }) => {
+      const prisma = {
+        paymentRequest: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: "pay-aff-1",
+            code: "FK-AFF-001",
+            projectId: "project-1",
+            contractId: null,
+            contractVersionId: null,
+            paymentTermsVersionId: null,
+            paymentTermsStageId: null,
+            settlementId: null,
+            signedSettlementId: null,
+            affiliateContractFactId: "aff-contract-1",
+            affiliateContractLedgerId: "aff-ledger-1",
+            affiliateSettlementFactId: "aff-settle-1",
+            sourceType: "affiliate_settlement_fact",
+            paymentSubjectType: "affiliate",
+            status: params.status,
+            requestedAmountCents: params.approvedAmountCents,
+            approvedAmountCents: params.approvedAmountCents,
+            paidAmountCents: params.paymentPaidAmountCents,
+            remainingWithdrawnCents: null,
+            paymentPlanId: null,
+            paymentMatter: "表外施工企业劳务结算款",
+            amountCalculationExplanation: "按表外确认结算",
+            createdAt: now,
+            updatedAt: now
+          })
+        },
+        projectAffiliateContractFact: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "aff-contract-1",
+            ledgerId: "aff-ledger-1",
+            projectId: "project-1",
+            affiliateNameSnapshot: "华建施工集团",
+            externalContractReference: "BW-2026-001",
+            counterpartyName: "劳务分包单位",
+            counterpartyVersionId: null,
+            description: "表外劳务合同",
+            approvalApplicationId: null
+          })
+        },
+        projectAffiliateSettlementFact: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "aff-settle-1",
+            periodLabel: "2026年12月结算"
+          })
+        },
+        projectAffiliatePaymentFact: {
+          findMany: jest.fn().mockResolvedValue(params.facts),
+          findFirst: jest.fn().mockResolvedValue(null)
+        },
+        project: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "project-1",
+            name: "测试表外项目",
+            generalContractorCompanyEntityId: null
+          })
+        },
+        approvalInstance: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: "ai-aff-1",
+            businessType: "payment_request",
+            businessId: "pay-aff-1",
+            status: "approved",
+            applicantUserId: "u-comp",
+            currentNodeIndex: 1,
+            frozenNodes: [],
+            createdAt: now,
+            updatedAt: now
+          }),
+          findMany: jest.fn().mockResolvedValue([])
+        },
+        approvalActionLog: { findMany: jest.fn().mockResolvedValue([]) },
+        userRole: {
+          findMany: jest.fn().mockResolvedValue(
+            params.actorRoles.map((roleKey) => ({
+              role: { key: roleKey },
+              scopeType: "global",
+              projectId: null,
+              isActive: true
+            }))
+          )
+        },
+        user: {
+          findUnique: jest.fn().mockResolvedValue({ name: "综合部主管" }),
+          findMany: jest.fn().mockResolvedValue([{ id: "u-comp", name: "综合部主管" }])
+        },
+        paymentExecution: { findMany: jest.fn().mockResolvedValue([]) },
+        financeRecord: { findMany: jest.fn().mockResolvedValue([]) },
+        paymentExecutionRefund: { findMany: jest.fn().mockResolvedValue([]) },
+        paymentExecutionCorrection: { findMany: jest.fn().mockResolvedValue([]) },
+        pdfDocument: { findMany: jest.fn().mockResolvedValue([]) },
+        fileObject: { findMany: jest.fn().mockResolvedValue([]) },
+        businessEntrySubmissionSnapshot: { findMany: jest.fn().mockResolvedValue([]) },
+        auditLog: { findFirst: jest.fn().mockResolvedValue(null) }
+      };
+      const projectVisibility = {
+        effectiveRoleKeys: jest.fn().mockResolvedValue(params.actorRoles)
+      };
+      return new PaymentReadService(withSignedAgreementLookup(prisma), projectVisibility as never);
+    };
+
+    // Case 1: Fully paid by construction enterprise (50,000元), viewed by finance_director
+    const paidService = buildAffiliateDetailFixture({
+      status: "paid",
+      approvedAmountCents: 5_000_000n,
+      paymentPaidAmountCents: 5_000_000n,
+      facts: [
+        {
+          id: "fact-paid-1",
+          amountCents: 5_000_000n,
+          effectDirection: "increase",
+          paidAt: now,
+          createdAt: now,
+          externalPaymentReference: "SG-PAY-001",
+          evidenceFileId: "file-aff-1"
+        }
+      ],
+      actorRoles: ["finance_director", "comprehensive_director"]
+    });
+    const paidDetail = await paidService.getDetail("pay-aff-1", ["project-1"], "u-fd");
+
+    expect(paidDetail.paidAmountCents).toBe("5000000");
+    expect(paidDetail.meta.find((m) => m.label === "实付状态")?.value).toBe("已付款");
+    expect(paidDetail.baseInfo.find((b) => b.label === "本笔已付金额")?.value).toBe("¥50,000.00");
+    expect(paidDetail.remainderWithdrawalContext).toBeUndefined();
+    expect(paidDetail.executionContext).toBeNull();
+    expect(paidDetail.availableActions.some((a) => a.key === "record_execution")).toBe(false);
+    expect(paidDetail.availableActions.some((a) => a.key === "record_finance")).toBe(false);
+    expect(paidDetail.executionCoverages).toHaveLength(1);
+    expect(paidDetail.executionCoverages[0]?.coverageStatus).toBe("施工企业已付");
+
+    // Case 2: Partially paid by construction enterprise (30,000 increase - 10,000 decrease = 20,000 paid out of 50,000)
+    // Viewed by finance_staff + comprehensive_director: MUST NOT expose our-company record_execution, and remainder MUST be 30,000 (not 50,000!)
+    const partialService = buildAffiliateDetailFixture({
+      status: "partially_paid",
+      approvedAmountCents: 5_000_000n,
+      paymentPaidAmountCents: 2_000_000n,
+      facts: [
+        {
+          id: "fact-part-1",
+          amountCents: 3_000_000n,
+          effectDirection: "increase",
+          paidAt: now,
+          createdAt: now,
+          externalPaymentReference: "SG-PAY-002",
+          evidenceFileId: null
+        },
+        {
+          id: "fact-part-adj",
+          amountCents: 1_000_000n,
+          effectDirection: "decrease",
+          paidAt: now,
+          createdAt: now,
+          externalPaymentReference: "SG-ADJ-001",
+          evidenceFileId: null
+        }
+      ],
+      actorRoles: ["finance_staff", "comprehensive_director"]
+    });
+    const partialDetail = await partialService.getDetail("pay-aff-1", ["project-1"], "u-cashier");
+
+    expect(partialDetail.paidAmountCents).toBe("2000000");
+    expect(partialDetail.meta.find((m) => m.label === "实付状态")?.value).toBe("部分付款");
+    expect(partialDetail.remainderWithdrawalContext?.remainingAmountCents).toBe("3000000");
+    expect(partialDetail.executionContext).toBeNull();
+    expect(partialDetail.availableActions.some((a) => a.key === "record_execution")).toBe(false);
+  });
 });

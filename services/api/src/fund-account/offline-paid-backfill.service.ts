@@ -1225,9 +1225,9 @@ export class OfflinePaidBackfillService {
           `付款日期（${normalized.paidOn}）早于该账户最近余额核对日期（${currentReg.asOfDate}），该笔支出应已包含在当前核对余额内，请选择「已含在当前核对余额内（不重复扣减）」`
         );
       }
-      if (bankFeeCents > 0n && normalized.openingTreatment === "included_in_opening" && normalized.paidOn > currentReg.asOfDate) {
+      if (normalized.openingTreatment === "included_in_opening" && normalized.paidOn > currentReg.asOfDate) {
         throw new BadRequestException(
-          `付款日期（${normalized.paidOn}）晚于该账户最近余额核对日期（${currentReg.asOfDate}），不能按核对日前已含期初补录随单银行手续费`
+          `付款日期（${normalized.paidOn}）晚于该账户最近余额核对日期（${currentReg.asOfDate}），该笔支出尚未包含在当前核对余额内，不能选择「已含在当前核对余额内（不动余额）」，请选择「最近余额核对之后实付（扣减当前账户余额）」`
         );
       }
 
@@ -1568,8 +1568,8 @@ export class OfflinePaidBackfillService {
       if (normalized.openingTreatment === "post_opening_deduct" && normalized.paidOn < currentReg.asOfDate) {
         throw new BadRequestException(`付款日期早于该账户最近余额核对日期（${currentReg.asOfDate}），请选择「已含在当前核对余额内（不重复扣减）」`);
       }
-      if (bankFeeCents > 0n && normalized.openingTreatment === "included_in_opening" && normalized.paidOn > currentReg.asOfDate) {
-        throw new BadRequestException(`付款日期（${normalized.paidOn}）晚于该账户最近余额核对日期（${currentReg.asOfDate}），不能按核对日前已含期初补录随单银行手续费`);
+      if (normalized.openingTreatment === "included_in_opening" && normalized.paidOn > currentReg.asOfDate) {
+        throw new BadRequestException(`付款日期（${normalized.paidOn}）晚于该账户最近余额核对日期（${currentReg.asOfDate}），该笔支出尚未包含在当前核对余额内，不能选择「已含在当前核对余额内（不动余额）」，请选择「最近余额核对之后实付（扣减当前账户余额）」`);
       }
 
       if (
@@ -1795,8 +1795,8 @@ export class OfflinePaidBackfillService {
       if (normalized.openingTreatment === "post_opening_deduct" && normalized.paidOn < currentReg.asOfDate) {
         throw new BadRequestException(`付款日期早于该账户最近余额核对日期（${currentReg.asOfDate}），请选择「已含在当前核对余额内（不重复扣减）」`);
       }
-      if (bankFeeCents > 0n && normalized.openingTreatment === "included_in_opening" && normalized.paidOn > currentReg.asOfDate) {
-        throw new BadRequestException(`付款日期（${normalized.paidOn}）晚于该账户最近余额核对日期（${currentReg.asOfDate}），不能按核对日前已含期初补录随单银行手续费`);
+      if (normalized.openingTreatment === "included_in_opening" && normalized.paidOn > currentReg.asOfDate) {
+        throw new BadRequestException(`付款日期（${normalized.paidOn}）晚于该账户最近余额核对日期（${currentReg.asOfDate}），该笔支出尚未包含在当前核对余额内，不能选择「已含在当前核对余额内（不动余额）」，请选择「最近余额核对之后实付（扣减当前账户余额）」`);
       }
 
       if (
@@ -1977,6 +1977,20 @@ export class OfflinePaidBackfillService {
       let paymentRegistrationId: string | null = null;
       let effectiveAllocations: NormalizedAllocation[] = [];
       let debitSourceBatchIdMap = new Map<string, string>();
+      if (
+        record.openingTreatment === "included_in_opening" &&
+        typeof tx.fundAccountBalanceRegistration?.findFirst === "function"
+      ) {
+        const currentReg = await tx.fundAccountBalanceRegistration.findFirst({
+          where: { accountId: record.accountId, status: "confirmed" },
+          orderBy: { version: "desc" }
+        });
+        if (currentReg && record.paidOn > currentReg.asOfDate) {
+          throw new BadRequestException(
+            `付款日期（${record.paidOn}）晚于该账户最近余额核对日期（${currentReg.asOfDate}），该笔支出尚未包含在当前核对余额内，不能按「已含在当前核对余额内（不动余额）」复核确认`
+          );
+        }
+      }
       if (record.openingTreatment === "post_opening_deduct") {
         if (input.autoAllocateSources === true && (input.sourceAllocations?.length ?? 0) > 0) {
           throw new BadRequestException("开启自动分配资金来源时不能同时手工指定来源分摊");

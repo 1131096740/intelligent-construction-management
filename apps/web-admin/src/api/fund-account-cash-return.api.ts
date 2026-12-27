@@ -66,6 +66,7 @@ export interface ProjectCashReturnRecord {
   anchorAsOfDate: string;
   revision: number;
   registrationId: string | null;
+  currentAccountRegistrationId?: string | null;
   sourceBatchId: string | null;
   attributionScope?: ProjectCashReturnAttributionScope;
   attributionScopeLabel?: string;

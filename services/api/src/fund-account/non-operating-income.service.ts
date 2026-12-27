@@ -2074,6 +2074,7 @@ export class NonOperatingIncomeService {
       note: row.note,
       summary: row.note?.trim() || row.evidenceReference?.trim() || null,
       registrationId: row.registrationId,
+      currentAccountRegistrationId: context?.currentConfirmed?.id ?? null,
       sourceBatchId: row.sourceBatchId,
       createdByUserId: row.createdByUserId,
       createdByName: row.createdBy.name,

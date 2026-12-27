@@ -421,4 +421,118 @@ describe("RegisteredPaymentExecutionService.recordedItems legacy compatibility (
     const pending = await service.workItems("cashier-1");
     expect(pending.items.map((item) => item.paymentRequestId)).toEqual(["pr-ok"]);
   });
+
+  it("Wave 4A Item 6B: marks 0-yuan full outbound-loan offset as voucherPending=false and canSupplementVoucher=false while keeping cash executions pending", async () => {
+    const now = new Date("2026-12-22T00:00:00.000Z");
+    const executions = [
+      {
+        id: "exec-full-offset",
+        paymentRequestId: "pr-full-offset",
+        executedByUserId: "u-1",
+        companyEntityNameSnapshot: null,
+        amountCents: 800000n,
+        paidAt: now,
+        createdAt: now,
+        voucherFileId: null,
+        idempotencyKey: "k-full-offset"
+      },
+      {
+        id: "exec-partial-cash",
+        paymentRequestId: "pr-partial-cash",
+        executedByUserId: "u-1",
+        companyEntityNameSnapshot: "甲公司",
+        amountCents: 1000000n,
+        paidAt: now,
+        createdAt: now,
+        voucherFileId: null,
+        idempotencyKey: "k-partial-cash"
+      }
+    ];
+    const tx = {
+      paymentExecution: {
+        findMany: jest
+          .fn()
+          .mockResolvedValueOnce(executions)
+          .mockResolvedValueOnce([
+            { id: "exec-full-offset", paymentRequestId: "pr-full-offset" },
+            { id: "exec-partial-cash", paymentRequestId: "pr-partial-cash" }
+          ])
+      },
+      registeredPaymentFunding: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            executionId: "exec-partial-cash",
+            actualPayerKind: "company",
+            actualPayerSnapshot: { name: "甲公司对公户" }
+          }
+        ])
+      },
+      paymentExecutionOutboundLoanOffset: {
+        findMany: jest.fn().mockResolvedValue([
+          { paymentExecutionId: "exec-full-offset", cashPaidCents: 0n },
+          { paymentExecutionId: "exec-partial-cash", cashPaidCents: 600000n }
+        ])
+      },
+      paymentRequest: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "pr-full-offset",
+            code: "FK-OFF-001",
+            projectId: "p-1",
+            contractId: "c-1",
+            affiliateContractFactId: null,
+            contractVersionId: "cv-1",
+            paymentSubjectType: "our_company",
+            sourceType: "settlement",
+            paymentMatter: "全额抵扣对外出借"
+          },
+          {
+            id: "pr-partial-cash",
+            code: "FK-OFF-002",
+            projectId: "p-1",
+            contractId: "c-1",
+            affiliateContractFactId: null,
+            contractVersionId: "cv-1",
+            paymentSubjectType: "our_company",
+            sourceType: "settlement",
+            paymentMatter: "部分抵扣+现金打款"
+          }
+        ])
+      },
+      contractVersion: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "cv-1", contractId: "c-1", signingSubjectType: "our_company", draftData: {} }
+        ])
+      },
+      paymentExecutionWagePayableBinding: { findMany: jest.fn().mockResolvedValue([]) },
+      historicalWageSummaryPaymentExecutionLink: { findMany: jest.fn().mockResolvedValue([]) },
+      user: { findMany: jest.fn().mockResolvedValue([{ id: "u-1", name: "出纳甲" }]) },
+      registeredPaymentVoucher: { findMany: jest.fn().mockResolvedValue([]) },
+      project: { findMany: jest.fn().mockResolvedValue([{ id: "p-1", name: "示范项目" }]) },
+      contract: { findMany: jest.fn().mockResolvedValue([{ id: "c-1", counterparty: "供应商A" }]) },
+      projectAffiliateContractFact: { findMany: jest.fn().mockResolvedValue([]) }
+    };
+    const prisma = {
+      $transaction: jest.fn(async (fn: (client: typeof tx) => unknown) => fn(tx))
+    };
+    const service = new RegisteredPaymentExecutionService(prisma as never);
+    jest.spyOn(service as never, "canRegister" as never).mockResolvedValue(true as never);
+
+    const recorded = await service.recordedItems("cashier-1");
+    expect(recorded.total).toBe(2);
+
+    const fullOffsetItem = recorded.items.find((item) => item.executionId === "exec-full-offset");
+    expect(fullOffsetItem).toMatchObject({
+      voucherPending: false,
+      canSupplementVoucher: false,
+      actualPayerName: "对外出借全额抵扣（0元打款）"
+    });
+
+    const partialCashItem = recorded.items.find((item) => item.executionId === "exec-partial-cash");
+    expect(partialCashItem).toMatchObject({
+      voucherPending: true,
+      canSupplementVoucher: true,
+      actualPayerName: "甲公司对公户"
+    });
+  });
 });

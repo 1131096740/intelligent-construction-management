@@ -2515,5 +2515,354 @@ describe("PaymentPlan core rules, SoD, balance redaction, and lifecycle", () => 
       expect(detail.availableActions.canEdit).toBe(true);
       expect(detail.availableActions.canSubmit).toBe(false);
     });
+
+    it("Wave 4A Item 7A: excludes current approved plan's own child PaymentRequests from existingApprovedPendingCents (no double-deduction)", async () => {
+      const approvedPlanId = "plan-approved-self";
+      const tx = {
+        project: { findUnique: jest.fn().mockResolvedValue({ contractingMode: "affiliated" }) },
+        companyEntity: {
+          findMany: jest.fn().mockResolvedValue([{ id: "comp-a", name: "建工一公司", isActive: true }])
+        },
+        registeredFundAccount: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              scopeKey: scopeCompanyA,
+              registrations: [
+                {
+                  id: "reg-a",
+                  status: "confirmed",
+                  version: 1,
+                  asOfDate: "2026-12-20",
+                  balanceYuan: new Prisma.Decimal("10000.0000"),
+                  coveredExecutionIds: [],
+                  sources: []
+                }
+              ]
+            }
+          ])
+        },
+        registeredFundTransfer: { findMany: jest.fn().mockResolvedValue([]) },
+        registeredFundTransferLine: { findMany: jest.fn().mockResolvedValue([]) },
+        registeredPaymentFunding: { findMany: jest.fn().mockResolvedValue([]) },
+        paymentExecution: { findMany: jest.fn().mockResolvedValue([]) },
+        registeredFundPaymentAllocation: { findMany: jest.fn().mockResolvedValue([]) },
+        fundAccountBalanceRegistration: { findMany: jest.fn().mockResolvedValue([{ id: "reg-a" }]) },
+        fundAccountSourceBatch: { findMany: jest.fn().mockResolvedValue([]) },
+        paymentRequest: {
+          findMany: jest.fn().mockImplementation(({ where }) => {
+            if (where?.paymentSubjectType === "affiliate") {
+              return Promise.resolve([
+                {
+                  paymentPlanId: approvedPlanId,
+                  approvedAmountCents: 600000n,
+                  requestedAmountCents: 600000n,
+                  paidAmountCents: 0n
+                },
+                {
+                  paymentPlanId: "plan-other",
+                  approvedAmountCents: 150000n,
+                  requestedAmountCents: 150000n,
+                  paidAmountCents: 0n
+                },
+                {
+                  paymentPlanId: null,
+                  approvedAmountCents: 50000n,
+                  requestedAmountCents: 50000n,
+                  paidAmountCents: 0n
+                }
+              ]);
+            }
+            return Promise.resolve([
+              {
+                id: "pr-self",
+                paymentPlanId: approvedPlanId,
+                approvedAmountCents: 600000n,
+                requestedAmountCents: 600000n,
+                paidAmountCents: 0n,
+                contractVersionId: "cv-1",
+                paymentPlanItem: { plannedPayerAccountScopeKey: scopeCompanyA }
+              },
+              {
+                id: "pr-standalone",
+                paymentPlanId: null,
+                approvedAmountCents: 100000n,
+                requestedAmountCents: 100000n,
+                paidAmountCents: 0n,
+                contractVersionId: "cv-1",
+                paymentPlanItem: null
+              },
+              {
+                id: "pr-other-plan",
+                paymentPlanId: "plan-other",
+                approvedAmountCents: 200000n,
+                requestedAmountCents: 200000n,
+                paidAmountCents: 50000n,
+                contractVersionId: "cv-2",
+                paymentPlanItem: { plannedPayerAccountScopeKey: scopeCompanyA }
+              }
+            ]);
+          })
+        },
+        paymentPlanItem: { findMany: jest.fn().mockResolvedValue([]) },
+        contractVersion: {
+          findMany: jest.fn().mockResolvedValue([{ id: "cv-1", companyEntityIdSnapshot: "comp-a" }])
+        },
+        projectAffiliateContractFact: {
+          findFirst: jest.fn().mockResolvedValue({ affiliateNameSnapshot: "华建施工集团" })
+        }
+      };
+
+      const prisma = {
+        $transaction: jest.fn(async (cb: (client: unknown) => Promise<unknown>) => cb(tx))
+      };
+      const operatingProjection = {
+        readProjectInTransaction: jest.fn().mockResolvedValue({
+          aggregate: {
+            actualFunds: { constructionEnterpriseFundsCents: "1000000" },
+            restrictions: {
+              constructionEnterpriseFrozenFundsCents: "0",
+              necessaryExpenseReserveCents: "0",
+              projectDisputedFundsCents: "0"
+            },
+            evidence: { gapFactCount: 0 },
+            integrity: { notices: [] }
+          }
+        })
+      };
+
+      const balanceService = new PaymentPlanBalanceService(prisma as never, operatingProjection as never);
+      const preview = await balanceService.getBalancePreview({
+        projectId,
+        actorUserId: "u-fd",
+        effectiveRoleKeys: ["finance_director"],
+        excludePlanId: approvedPlanId
+      });
+
+      const compA = preview.accountBalances!.find((a) => a.scopeKey === scopeCompanyA)!;
+      // Standalone (100,000) + other plan remaining (150,000) = 250,000; self plan (600,000) MUST be excluded!
+      expect(compA.existingApprovedPendingCents).toBe("250000");
+      // Affiliate: other plan (150,000) + standalone (50,000) = 200,000; self plan (600,000) MUST be excluded!
+      expect(preview.affiliateFunds!.existingApprovedPendingCents).toBe("200000");
+    });
+
+    it("Wave 4A Item 7B: PaymentPlanService.detail computes live maxPayableCents (not null) for eligible items and excludes current plan's own in-transit requests", async () => {
+      const now = new Date("2026-12-25T08:00:00.000Z");
+      const planId = "plan-live-max-payable";
+      const prisma = {
+        paymentPlan: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: planId,
+            code: "ZJJH-20261225-009",
+            projectId,
+            title: "实时可付上限测试计划",
+            periodType: "weekly",
+            periodStartDate: "2026-12-21",
+            periodEndDate: "2026-12-27",
+            remark: null,
+            status: "in_approval",
+            ourCompanyTotalCents: 350000n,
+            affiliateTotalCents: 0n,
+            itemCount: 2,
+            submissionCount: 1,
+            createdByUserId: "u-cd",
+            submittedByUserId: "u-cd",
+            submittedAt: now,
+            approvedAt: null,
+            currentApprovalInstanceId: null,
+            voidedAt: null,
+            voidedByUserId: null,
+            voidReason: null,
+            createdAt: now,
+            updatedAt: now,
+            project: { id: projectId, name: "测试项目", contractingMode: "self_operated" },
+            items: [
+              {
+                id: "item-signed-settlement",
+                lineNo: 1,
+                paymentSubjectType: "our_company",
+                sourceType: "signed_settlement",
+                contractId: "c-settle",
+                contractVersionId: "cv-settle",
+                affiliateContractLedgerId: null,
+                affiliateContractFactId: null,
+                settlementId: null,
+                signedSettlementId: "ss-1",
+                affiliateSettlementFactId: null,
+                contractTypeKeySnapshot: "material_purchase",
+                contractNameSnapshot: "钢筋采购合同",
+                payeeNameSnapshot: "钢材厂",
+                plannedPayerAccountScopeKey: scopeCompanyA,
+                plannedPayerAccountNameSnapshot: "建工一公司",
+                requestedAmountCents: 300000n,
+                paymentMatter: null,
+                amountCalculationExplanation: null,
+                remark: null,
+                paymentRequestId: "pr-self-1",
+                lastPaymentRequestId: null,
+                paymentRequest: {
+                  id: "pr-self-1",
+                  code: "FK-SELF-1",
+                  status: "approval_pending",
+                  paidAmountCents: 0n,
+                  remainingWithdrawnCents: null
+                }
+              },
+              {
+                id: "item-contract-due",
+                lineNo: 2,
+                paymentSubjectType: "our_company",
+                sourceType: "contract_due",
+                contractId: "c-direct",
+                contractVersionId: "cv-direct",
+                affiliateContractLedgerId: null,
+                affiliateContractFactId: null,
+                settlementId: null,
+                signedSettlementId: null,
+                affiliateSettlementFactId: null,
+                contractTypeKeySnapshot: "other",
+                contractNameSnapshot: "咨询合同",
+                payeeNameSnapshot: "咨询机构",
+                plannedPayerAccountScopeKey: scopeCompanyA,
+                plannedPayerAccountNameSnapshot: "建工一公司",
+                requestedAmountCents: 50000n,
+                paymentMatter: "阶段费",
+                amountCalculationExplanation: "按约",
+                remark: null,
+                paymentRequestId: "pr-self-2",
+                lastPaymentRequestId: null,
+                paymentRequest: {
+                  id: "pr-self-2",
+                  code: "FK-SELF-2",
+                  status: "approval_pending",
+                  paidAmountCents: 0n,
+                  remainingWithdrawnCents: null
+                }
+              }
+            ]
+          })
+        },
+        user: { findUnique: jest.fn().mockResolvedValue({ name: "合同主管" }) },
+        contractVersion: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: "cv-settle",
+              contractId: "c-settle",
+              versionNo: 1,
+              signingSubjectType: "our_company",
+              amountCents: 1000000n,
+              amountYuan: new Prisma.Decimal("10000.0000"),
+              amountLimitType: "fixed",
+              draftData: {}
+            },
+            {
+              id: "cv-direct",
+              contractId: "c-direct",
+              versionNo: 1,
+              signingSubjectType: "our_company",
+              amountCents: 200000n,
+              amountYuan: new Prisma.Decimal("2000.0000"),
+              amountLimitType: "fixed",
+              draftData: {}
+            }
+          ])
+        },
+        signedContractSettlement: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: "ss-1",
+              contractId: "c-settle",
+              number: "YSJS-001",
+              amountYuan: new Prisma.Decimal("5000.0000"),
+              retentionWithheldYuan: new Prisma.Decimal("0.0000"),
+              retentionReleasedYuan: new Prisma.Decimal("0.0000"),
+              payableAmountYuan: new Prisma.Decimal("5000.0000"),
+              confirmationNo: 1n,
+              reviewedAt: now
+            }
+          ])
+        },
+        settlement: { findMany: jest.fn().mockResolvedValue([]) },
+        paymentRequest: {
+          findMany: jest.fn().mockResolvedValue([
+            // Self plan's in-transit request MUST NOT reduce maxPayableCents
+            {
+              id: "pr-self-1",
+              paymentPlanId: planId,
+              contractId: "c-settle",
+              settlementId: null,
+              paymentSubjectType: "our_company",
+              status: "approval_pending",
+              sourceType: "signed_settlement",
+              requestedAmountCents: 300000n,
+              approvedAmountCents: null,
+              paidAmountCents: 0n,
+              remainingWithdrawnCents: null
+            },
+            // Already paid 1000元 on c-settle + 500元 in-transit from another request -> remaining = 5000 - 1000 - 500 = 3500元 (350000 cents)
+            {
+              id: "pr-other-paid",
+              paymentPlanId: null,
+              contractId: "c-settle",
+              settlementId: null,
+              paymentSubjectType: "our_company",
+              status: "paid",
+              sourceType: "signed_settlement",
+              requestedAmountCents: 100000n,
+              approvedAmountCents: 100000n,
+              paidAmountCents: 100000n,
+              remainingWithdrawnCents: null
+            },
+            {
+              id: "pr-other-pending",
+              paymentPlanId: "plan-other",
+              contractId: "c-settle",
+              settlementId: null,
+              paymentSubjectType: "our_company",
+              status: "approved_pending_payment",
+              sourceType: "signed_settlement",
+              requestedAmountCents: 50000n,
+              approvedAmountCents: 50000n,
+              paidAmountCents: 0n,
+              remainingWithdrawnCents: null
+            },
+            // On c-direct (contract total 2000元): paid 800元 -> remaining = 1200元 (120000 cents)
+            {
+              id: "pr-direct-paid",
+              paymentPlanId: null,
+              contractId: "c-direct",
+              settlementId: null,
+              paymentSubjectType: "our_company",
+              status: "paid",
+              sourceType: "contract_due",
+              requestedAmountCents: 80000n,
+              approvedAmountCents: 80000n,
+              paidAmountCents: 80000n,
+              remainingWithdrawnCents: null
+            }
+          ])
+        },
+        contractSignedChange: { findMany: jest.fn().mockResolvedValue([]) },
+        contractTakeover: { findMany: jest.fn().mockResolvedValue([]) }
+      };
+
+      const service = new PaymentPlanService(
+        prisma as never,
+        { effectiveRoleKeys: jest.fn().mockResolvedValue(["finance_director"]) } as never,
+        { allocateDaily: jest.fn() } as never,
+        { record: jest.fn() } as never,
+        { confirmPassword: jest.fn() } as never,
+        {
+          getBalancePreview: jest.fn().mockResolvedValue({
+            balanceVisibility: "full",
+            accountBalances: [],
+            affiliateFunds: null
+          })
+        } as never
+      );
+
+      const detail = await service.detail(planId, [projectId], "u-fd");
+      expect(detail.ourCompanyItems[0]?.maxPayableCents).toBe("350000");
+      expect(detail.ourCompanyItems[1]?.maxPayableCents).toBe("120000");
+    });
   });
 });
