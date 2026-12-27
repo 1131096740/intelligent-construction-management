@@ -23,6 +23,7 @@ describe("executive @media print stylesheet (#675 M3)", () => {
       ".jg-command-palette",
       ".mobile-bottom",
       ".jg-mobile-sticky-bar",
+      ".jg-global-continuous-bar",
       ".jg-screen-watermark-layer",
       ".t-watermark",
       ".t-pagination"

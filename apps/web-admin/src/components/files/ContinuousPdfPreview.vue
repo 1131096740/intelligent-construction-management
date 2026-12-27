@@ -704,8 +704,7 @@ onBeforeUnmount(() => {
           </t-button>
         </template>
         <t-button
-          v-if="!isCompactViewport && isLongDocument"
-          class="jg-continuous-pdf__desktop-only"
+          v-if="isLongDocument && (!isCompactViewport || !isFullscreen)"
           size="small"
           variant="text"
           theme="primary"
@@ -740,8 +739,6 @@ onBeforeUnmount(() => {
           放大
         </t-button>
         <t-button
-          v-if="!isCompactViewport"
-          class="jg-continuous-pdf__desktop-only"
           size="small"
           variant="text"
           :disabled="busy || !pageCount"

@@ -248,7 +248,9 @@ function handleActionBarSaveDraft() {
 
 async function handleCreateAnother() {
   submittedResult.value = null;
+  unsavedGuard.resetSubmitted();
   await resetFormForNextEntry();
+  formDraft.resetDraftState?.();
 }
 
 const costAttributionLabel = computed(
@@ -499,7 +501,20 @@ async function resetFormForNextEntry() {
   applyingDraftState.value = true;
   try {
     const preservedScopeKey = form.scopeKey;
-    form.scopeKey = preservedScopeKey;
+    let refreshError = "";
+    try {
+      options.value = await fetchBankFeeOptions();
+    } catch (failure) {
+      refreshError = formatUnknownApiError(failure, "刷新最新账户选项失败，请重试");
+    }
+    const accounts = options.value?.accounts ?? [];
+    if (preservedScopeKey && accounts.some((acc) => acc.scopeKey === preservedScopeKey)) {
+      form.scopeKey = preservedScopeKey;
+    } else if (accounts.length === 1) {
+      form.scopeKey = accounts[0]!.scopeKey;
+    } else {
+      form.scopeKey = "";
+    }
     form.occurredOn = chinaDateOnly();
     form.openingTreatment = selectedAccount.value?.allowedOpeningTreatments?.includes("post_opening_deduct")
       ? "post_opening_deduct"
@@ -515,7 +530,7 @@ async function resetFormForNextEntry() {
     evidenceFile.value = null;
     stagedEvidenceFiles.value = [];
     draftRecheckWarnings.value = [];
-    submitError.value = "";
+    submitError.value = refreshError;
     await nextTick();
   } finally {
     applyingDraftState.value = false;
@@ -1375,7 +1390,8 @@ onMounted(initPage);
         :busy="submitting || savingEntityDraft"
         :draft-loading="isEntityDraft ? savingEntityDraft : formDraft.status.value === 'saving'"
         :primary-loading="submitting"
-        :disabled="uploading || savingEntityDraft || accountMissingOpening || !accountOptions.length || (!isResubmit && formDraft.status.value === 'conflict')"
+        :draft-disabled="uploading || savingEntityDraft || (!isResubmit && formDraft.status.value === 'conflict')"
+        :primary-disabled="uploading || savingEntityDraft || accountMissingOpening || !accountOptions.length"
         @cancel="router.push('/资金账户')"
         @save-draft="handleActionBarSaveDraft"
         @submit="submit"

@@ -80,7 +80,7 @@ describe("design tokens WCAG AA contrast & mobile viewport (P0-21 / P0-26)", () 
       "--jg-shadow-card-hover: 0 2px 6px -1px rgba(29, 33, 41, 0.06), 0 8px 20px -8px rgba(29, 33, 41, 0.11);"
     );
     expect(screenElevationBlock).toContain(
-      "--jg-shadow-hero: 0 0 0 1px rgba(29, 33, 41, 0.07), 0 2px 4px -1px rgba(29, 33, 41, 0.05), 0 12px 28px -12px rgba(29, 33, 41, 0.14);"
+      "--jg-shadow-hero: 0 2px 4px -1px rgba(29, 33, 41, 0.05), 0 12px 28px -12px rgba(29, 33, 41, 0.14);"
     );
     expect(screenElevationBlock).toContain(
       "--jg-shadow-sticky: 0 1px 0 rgba(29, 33, 41, 0.06), 0 6px 16px -8px rgba(29, 33, 41, 0.11);"
@@ -92,6 +92,9 @@ describe("design tokens WCAG AA contrast & mobile viewport (P0-21 / P0-26)", () 
       "--jg-shadow-button-primary: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 1px 2px rgba(29, 33, 41, 0.16);"
     );
     expect(screenElevationBlock).toContain(
+      "--jg-shadow-pin-edge: 0 0 10px -2px rgba(29, 33, 41, 0.08);"
+    );
+    expect(screenElevationBlock).toContain(
       "--jg-shadow-segment-thumb: 0 1px 2px rgba(29, 33, 41, 0.08), 0 0 0 1px rgba(29, 33, 41, 0.04);"
     );
     expect(screenElevationBlock).toContain("--jg-shadow-popover: inset 0 0 0 1px rgba(29, 33, 41,");
@@ -99,9 +102,9 @@ describe("design tokens WCAG AA contrast & mobile viewport (P0-21 / P0-26)", () 
     expect(screenElevationBlock).not.toMatch(/rgba\(\s*15\s*,\s*23\s*,\s*42/u);
     expect(screenElevationBlock).not.toMatch(/rgba\(\s*17\s*,\s*24\s*,\s*39/u);
 
-    // Zero-specificity nested double-shadow guard & mobile downgrade
+    // Zero-specificity nested double-shadow guard (including dialogs/drawers) & mobile downgrade
     expect(cleanTokens).toMatch(
-      /:where\(\.jg-surface-panel,\s*\.jg-ledger-card,\s*\.content \.t-card\)\s+:where\(\.jg-surface-panel,\s*\.jg-ledger-card,\s*\.t-card\)\s*\{\s*--jg-shadow-card:\s*none;\s*\}/u
+      /:where\(\.jg-surface-panel,\s*\.jg-ledger-card,\s*\.content \.t-card,\s*\.t-dialog,\s*\.t-drawer\)\s+:where\(\.jg-surface-panel,\s*\.jg-ledger-card,\s*\.t-card\)\s*\{\s*--jg-shadow-card:\s*none;\s*\}/u
     );
     const mobileTokensBlock =
       cleanTokens.match(/@media\s*\(max-width:\s*767px\)\s*\{\s*:root\s*\{([^}]*)\}/u)?.[1] ?? "";

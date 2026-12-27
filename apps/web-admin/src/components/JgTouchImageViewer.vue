@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, getCurrentInstance, nextTick, onBeforeUnmount, ref, watch } from "vue";
+import { acquireBodyScrollLock } from "../lib/body-scroll-lock";
 
 export interface JgTouchImageViewerItem {
   url: string;
@@ -81,8 +82,8 @@ let mouseDragged = false;
 let suppressNextBackdropClick = false;
 
 let listeningKeydown = false;
-let bodyScrollLocked = false;
-let previousBodyOverflow = "";
+let listeningResize = false;
+let releaseScrollLock: (() => void) | null = null;
 let returnFocusTarget: HTMLElement | null = null;
 
 interface TouchPointLike {
@@ -201,6 +202,9 @@ function resetTransform() {
   swipeOffsetX.value = 0;
   isGestureActive.value = false;
   gestureMode = "idle";
+  lastTapTime = 0;
+  lastTapX = 0;
+  lastTapY = 0;
 }
 
 function setScale(next: number) {
@@ -540,18 +544,45 @@ function detachKeydownListener() {
   listeningKeydown = false;
 }
 
+function stopNavEventPropagation(event: Event) {
+  event.stopPropagation?.();
+}
+
+function handleViewportResize() {
+  if (!isOpen.value || scale.value <= MIN_SCALE) return;
+  const clampedPos = clampTranslate(translateX.value, translateY.value, scale.value);
+  translateX.value = clampedPos.x;
+  translateY.value = clampedPos.y;
+}
+
+function attachResizeListeners() {
+  if (listeningResize) return;
+  if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+    window.addEventListener("resize", handleViewportResize);
+    window.addEventListener("orientationchange", handleViewportResize);
+    listeningResize = true;
+  }
+}
+
+function detachResizeListeners() {
+  if (!listeningResize) return;
+  if (typeof window !== "undefined" && typeof window.removeEventListener === "function") {
+    window.removeEventListener("resize", handleViewportResize);
+    window.removeEventListener("orientationchange", handleViewportResize);
+  }
+  listeningResize = false;
+}
+
 function lockBodyScroll() {
-  if (bodyScrollLocked || typeof document === "undefined" || !document.body?.style) return;
-  previousBodyOverflow = document.body.style.overflow;
-  document.body.style.overflow = "hidden";
-  bodyScrollLocked = true;
+  if (releaseScrollLock) return;
+  releaseScrollLock = acquireBodyScrollLock();
 }
 
 function unlockBodyScroll() {
-  if (!bodyScrollLocked || typeof document === "undefined" || !document.body?.style) return;
-  document.body.style.overflow = previousBodyOverflow;
-  previousBodyOverflow = "";
-  bodyScrollLocked = false;
+  if (!releaseScrollLock) return;
+  const release = releaseScrollLock;
+  releaseScrollLock = null;
+  release();
 }
 
 watch(
@@ -568,12 +599,14 @@ watch(
       }
       lockBodyScroll();
       attachKeydownListener();
+      attachResizeListeners();
       await nextTick();
       viewerRef.value?.focus?.({ preventScroll: true });
     } else {
       detachMouseListeners();
       isMouseDragging = false;
       detachKeydownListener();
+      detachResizeListeners();
       unlockBodyScroll();
       resetTransform();
       const target = returnFocusTarget;
@@ -595,6 +628,7 @@ if (getCurrentInstance()) {
   onBeforeUnmount(() => {
     detachMouseListeners();
     detachKeydownListener();
+    detachResizeListeners();
     unlockBodyScroll();
     returnFocusTarget = null;
   });
@@ -662,22 +696,34 @@ defineExpose({
         </t-button>
       </header>
 
-      <div
-        ref="stageRef"
-        class="jg-touch-image-viewer__stage"
-        :class="{
-          'jg-touch-image-viewer__stage--zoomed': scale > MIN_SCALE,
-          'jg-touch-image-viewer__stage--dragging': isGestureActive
-        }"
-        @click="handleStageClick"
-        @dblclick="handleDoubleClick"
-        @wheel="handleWheel"
-        @mousedown="handleMouseDown"
-        @touchstart="handleTouchStart"
-        @touchmove="handleTouchMove"
-        @touchend="handleTouchEnd"
-        @touchcancel="handleTouchEnd"
-      >
+      <div class="jg-touch-image-viewer__viewport">
+        <div
+          ref="stageRef"
+          class="jg-touch-image-viewer__stage"
+          :class="{
+            'jg-touch-image-viewer__stage--zoomed': scale > MIN_SCALE,
+            'jg-touch-image-viewer__stage--dragging': isGestureActive
+          }"
+          @click="handleStageClick"
+          @dblclick="handleDoubleClick"
+          @wheel="handleWheel"
+          @mousedown="handleMouseDown"
+          @touchstart="handleTouchStart"
+          @touchmove="handleTouchMove"
+          @touchend="handleTouchEnd"
+          @touchcancel="handleTouchEnd"
+        >
+          <img
+            ref="imageRef"
+            class="jg-touch-image-viewer__img"
+            :class="{ 'jg-touch-image-viewer__img--dragging': isGestureActive }"
+            :src="currentItem.url"
+            :alt="currentTitle || `第 ${clampedIndex + 1} 张图片`"
+            :style="imageTransformStyle"
+            draggable="false"
+          >
+        </div>
+
         <t-button
           v-if="totalCount > 1"
           class="jg-touch-image-viewer__nav jg-touch-image-viewer__nav--prev"
@@ -686,20 +732,16 @@ defineExpose({
           theme="default"
           :disabled="!canPrev"
           aria-label="上一张"
+          @touchstart.stop="stopNavEventPropagation"
+          @touchmove.stop="stopNavEventPropagation"
+          @touchend.stop="stopNavEventPropagation"
+          @touchcancel.stop="stopNavEventPropagation"
+          @mousedown.stop="stopNavEventPropagation"
+          @dblclick.stop="stopNavEventPropagation"
           @click.stop="prev"
         >
           上一张
         </t-button>
-
-        <img
-          ref="imageRef"
-          class="jg-touch-image-viewer__img"
-          :class="{ 'jg-touch-image-viewer__img--dragging': isGestureActive }"
-          :src="currentItem.url"
-          :alt="currentTitle || `第 ${clampedIndex + 1} 张图片`"
-          :style="imageTransformStyle"
-          draggable="false"
-        >
 
         <t-button
           v-if="totalCount > 1"
@@ -709,6 +751,12 @@ defineExpose({
           theme="default"
           :disabled="!canNext"
           aria-label="下一张"
+          @touchstart.stop="stopNavEventPropagation"
+          @touchmove.stop="stopNavEventPropagation"
+          @touchend.stop="stopNavEventPropagation"
+          @touchcancel.stop="stopNavEventPropagation"
+          @mousedown.stop="stopNavEventPropagation"
+          @dblclick.stop="stopNavEventPropagation"
           @click.stop="next"
         >
           下一张
@@ -785,6 +833,7 @@ defineExpose({
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr) auto;
+  background: var(--jg-viewer-backdrop-bg);
   background: color-mix(in srgb, var(--jg-color-text-primary) 92%, transparent);
   color: var(--jg-color-text-inverse);
   outline: none;
@@ -797,6 +846,7 @@ defineExpose({
   justify-content: space-between;
   gap: var(--jg-space-sm);
   min-width: 0;
+  background: var(--jg-viewer-bar-bg);
   background: color-mix(in srgb, var(--jg-color-text-primary) 72%, transparent);
 }
 
@@ -845,7 +895,16 @@ defineExpose({
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: var(--jg-font-size-compact);
+  color: var(--jg-viewer-title-color);
   color: color-mix(in srgb, var(--jg-color-text-inverse) 86%, transparent);
+}
+
+.jg-touch-image-viewer__viewport {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
 }
 
 .jg-touch-image-viewer__stage {
@@ -853,6 +912,8 @@ defineExpose({
   display: flex;
   align-items: center;
   justify-content: center;
+  width: 100%;
+  height: 100%;
   min-width: 0;
   min-height: 0;
   overflow: hidden;
@@ -909,20 +970,27 @@ defineExpose({
 
 .jg-touch-image-viewer :deep(.t-button) {
   color: var(--jg-color-text-inverse);
+  background: var(--jg-viewer-btn-bg);
   background: color-mix(in srgb, var(--jg-color-bg-surface) 14%, transparent);
+  border-color: var(--jg-viewer-btn-border);
   border-color: color-mix(in srgb, var(--jg-color-bg-surface) 30%, transparent);
 }
 
 .jg-touch-image-viewer :deep(.t-button:hover:not(:disabled)),
 .jg-touch-image-viewer :deep(.t-button:focus-visible:not(:disabled)) {
   color: var(--jg-color-text-inverse);
+  background: var(--jg-viewer-btn-hover-bg);
   background: color-mix(in srgb, var(--jg-color-bg-surface) 24%, transparent);
+  border-color: var(--jg-viewer-btn-hover-border);
   border-color: color-mix(in srgb, var(--jg-color-bg-surface) 48%, transparent);
 }
 
 .jg-touch-image-viewer :deep(.t-button:disabled) {
+  color: var(--jg-viewer-btn-disabled-color);
   color: color-mix(in srgb, var(--jg-color-text-inverse) 42%, transparent);
+  background: var(--jg-viewer-btn-disabled-bg);
   background: color-mix(in srgb, var(--jg-color-bg-surface) 8%, transparent);
+  border-color: var(--jg-viewer-btn-disabled-border);
   border-color: color-mix(in srgb, var(--jg-color-bg-surface) 16%, transparent);
 }
 

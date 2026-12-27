@@ -523,4 +523,26 @@ describe("ExpenseClaimLineEditor line deletion undo protection", () => {
 
     app.unmount();
   });
+
+  it("uses z-index: 20 opaque surface undo bar, mobile two-row undo layout, stable WeakMap row keys, and clears undo state on parent form reset/type switch", () => {
+    const editorSrc = readFileSync(new URL("./ExpenseClaimLineEditor.vue", import.meta.url), "utf8");
+    expect(editorSrc).toContain("z-index: 20;");
+    expect(editorSrc).toContain("background: var(--jg-color-bg-surface);");
+    expect(editorSrc).toContain(':key="getLineKey(line)"');
+    expect(editorSrc).not.toMatch(/<article[^>]*:key="index"/u);
+    expect(editorSrc).toMatch(/\.expense-claim-line-editor__undo-bar\s*\{\s*flex-direction:\s*column;/u);
+
+    const createPageSrc = readFileSync(new URL("../ExpenseClaimCreatePage.vue", import.meta.url), "utf8");
+    const resetBlock = createPageSrc.slice(
+      createPageSrc.indexOf("function resetForm("),
+      createPageSrc.indexOf("function parseProcurementIdsQuery(")
+    );
+    expect(resetBlock).toContain("lineEditorRef.value?.clearUndoState?.()");
+
+    const claimTypeBlock = createPageSrc.slice(
+      createPageSrc.indexOf("function applyClaimTypeChange("),
+      createPageSrc.indexOf("function applyProjectChange(")
+    );
+    expect(claimTypeBlock).toContain("lineEditorRef.value?.clearUndoState?.()");
+  });
 });

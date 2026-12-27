@@ -252,6 +252,12 @@ async function handleManualSaveDraft() {
 }
 
 async function resetFormForNextEntry() {
+  let refreshError = "";
+  try {
+    options.value = await fetchLoanBilateralOffsetOptions();
+  } catch (failure) {
+    refreshError = formatUnknownApiError(failure, "刷新最新双边可互抵对象与额度失败，请重试");
+  }
   form.counterpartyKey =
     eligibleCandidates.value.length === 1 ? eligibleCandidates.value[0]!.counterpartyKey : "";
   form.offsetOn = options.value?.defaultOffsetOn || chinaDateOnly();
@@ -263,7 +269,7 @@ async function resetFormForNextEntry() {
   evidenceFile.value = null;
   stagedEvidenceFiles.value = [];
   draftRecheckWarnings.value = [];
-  submitError.value = "";
+  submitError.value = refreshError;
   await nextTick();
 }
 
@@ -349,7 +355,9 @@ function handleActionBarSaveDraft() {
 
 async function handleCreateAnother() {
   submittedResult.value = null;
+  unsavedGuard.resetSubmitted();
   await resetFormForNextEntry();
+  formDraft.resetDraftState?.();
 }
 
 function handleBack() {
@@ -1094,7 +1102,8 @@ onMounted(initPage);
         :busy="submitting || savingEntityDraft"
         :draft-loading="isEntityDraft ? savingEntityDraft : formDraft.status.value === 'saving'"
         :primary-loading="submitting"
-        :disabled="!canSubmitForm || (!isResubmit && formDraft.status.value === 'conflict')"
+        :draft-disabled="uploading || savingEntityDraft || (!isResubmit && formDraft.status.value === 'conflict')"
+        :primary-disabled="!canSubmitForm"
         @cancel="handleBack"
         @save-draft="handleActionBarSaveDraft"
         @submit="submit"
