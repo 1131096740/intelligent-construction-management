@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from "vue";
+import { computed, getCurrentInstance, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { chinaDateOnly, type BusinessEntryDraftPayload, type BusinessEntrySceneDefinition } from "@jiangkong/shared-domain";
 import { useCompactViewport } from "../../../composables/useCompactViewport";
 import { vInputMode } from "../../../lib/input-mode";
@@ -19,6 +19,15 @@ export interface ExpenseClaimLineDraft extends Record<string, string> {
   remark: string;
 }
 
+export interface DeletedExpenseClaimLineSnapshot {
+  line: ExpenseClaimLineDraft;
+  index: number;
+  originalRowNumber: number;
+  summary: string;
+}
+
+const LINE_DELETE_UNDO_MS = 6000;
+
 const props = defineProps<{ definition: BusinessEntrySceneDefinition; modelValue: ExpenseClaimLineDraft[]; readonly?: boolean; amountDerivedFromLines?: boolean }>();
 const emit = defineEmits<{
   "update:modelValue": [value: ExpenseClaimLineDraft[]];
@@ -27,6 +36,8 @@ const emit = defineEmits<{
 const entryGridRef = ref<{ commitActiveEdit?: () => Promise<void> } | null>(null);
 const mobileCardsContainerRef = ref<HTMLElement | null>(null);
 const isCompact = useCompactViewport();
+const pendingDeletedLine = ref<DeletedExpenseClaimLineSnapshot | null>(null);
+let undoTimer: ReturnType<typeof setTimeout> | undefined;
 
 const definition = computed(() => ({ ...props.definition, fields: props.definition.fields.filter((field) => field.scope === "line") }));
 const drafts = computed<BusinessEntryDraftPayload[]>({
@@ -95,9 +106,73 @@ function addLine() {
   void scrollToAndFocusLine(nextIndex);
 }
 
+function formatDeletedLineSummary(line: ExpenseClaimLineDraft, index: number): string {
+  const details: string[] = [];
+  const category = line.expenseCategory.trim();
+  const purpose = line.purpose.trim();
+  const amount = line.amountYuan.trim();
+  if (category) details.push(category);
+  if (purpose) {
+    details.push(purpose.length > 18 ? `${purpose.slice(0, 18)}…` : purpose);
+  }
+  if (amount) details.push(`${amount} 元`);
+  const base = `已删除第 ${index + 1} 项费用明细`;
+  return details.length > 0 ? `${base}（${details.join(" · ")}）` : base;
+}
+
+function clearUndoState() {
+  if (undoTimer !== undefined) {
+    clearTimeout(undoTimer);
+    undoTimer = undefined;
+  }
+  pendingDeletedLine.value = null;
+}
+
 function removeLine(index: number) {
-  if (props.modelValue.length <= 1) return;
+  if (props.readonly || props.modelValue.length <= 1) return;
+  const target = props.modelValue[index];
+  if (!target) return;
+  clearUndoState();
+  const snapshot: ExpenseClaimLineDraft = { ...target };
+  pendingDeletedLine.value = {
+    line: snapshot,
+    index,
+    originalRowNumber: index + 1,
+    summary: formatDeletedLineSummary(snapshot, index)
+  };
+  undoTimer = setTimeout(() => {
+    undoTimer = undefined;
+    pendingDeletedLine.value = null;
+  }, LINE_DELETE_UNDO_MS);
   emit("update:modelValue", props.modelValue.filter((_line, lineIndex) => lineIndex !== index));
+}
+
+function undoRemoveLine() {
+  const pending = pendingDeletedLine.value;
+  if (!pending || props.readonly) return;
+  const insertAt = Math.max(0, Math.min(pending.index, props.modelValue.length));
+  const restoredLine: ExpenseClaimLineDraft = { ...pending.line };
+  const next = [
+    ...props.modelValue.slice(0, insertAt),
+    restoredLine,
+    ...props.modelValue.slice(insertAt)
+  ];
+  clearUndoState();
+  emit("update:modelValue", next);
+  void scrollToAndFocusLine(insertAt);
+}
+
+watch(
+  () => props.readonly,
+  (isReadonly) => {
+    if (isReadonly) clearUndoState();
+  }
+);
+
+if (getCurrentInstance()) {
+  onBeforeUnmount(() => {
+    clearUndoState();
+  });
 }
 
 function replaceLines(value: Record<string, string>[]) {
@@ -118,7 +193,15 @@ async function commitActiveEdit() {
   await entryGridRef.value?.commitActiveEdit?.();
 }
 
-defineExpose({ emptyLine, commitActiveEdit, scrollToAndFocusLine });
+defineExpose({
+  emptyLine,
+  commitActiveEdit,
+  scrollToAndFocusLine,
+  pendingDeletedLine,
+  removeLine,
+  undoRemoveLine,
+  clearUndoState
+});
 </script>
 
 <template>
@@ -141,6 +224,35 @@ defineExpose({ emptyLine, commitActiveEdit, scrollToAndFocusLine });
         添加费用行
       </t-button>
     </header>
+    <div
+      v-if="pendingDeletedLine && !readonly"
+      class="expense-claim-line-editor__undo-bar"
+      role="status"
+      aria-live="polite"
+    >
+      <span class="expense-claim-line-editor__undo-text">
+        {{ pendingDeletedLine.summary }}
+      </span>
+      <div class="expense-claim-line-editor__undo-actions">
+        <t-button
+          size="small"
+          theme="primary"
+          variant="outline"
+          @click="undoRemoveLine"
+        >
+          撤销删除
+        </t-button>
+        <t-button
+          size="small"
+          theme="default"
+          variant="text"
+          aria-label="关闭撤销提示"
+          @click="clearUndoState"
+        >
+          知道了
+        </t-button>
+      </div>
+    </div>
     <div class="expense-claim-line-editor__desktop">
       <BusinessEntryGrid
         ref="entryGridRef"
@@ -338,9 +450,37 @@ defineExpose({ emptyLine, commitActiveEdit, scrollToAndFocusLine });
   font-size: var(--jg-font-size-meta);
   margin-bottom: var(--jg-space-xs);
 }
+.expense-claim-line-editor__undo-bar {
+  position: sticky;
+  top: var(--jg-space-xs);
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-sm);
+  padding: var(--jg-space-sm) var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-warning);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-warning-soft);
+  color: var(--jg-color-text-primary);
+  font-size: var(--jg-font-size-compact);
+}
+.expense-claim-line-editor__undo-text {
+  flex: 1 1 0%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.expense-claim-line-editor__undo-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--jg-space-xs);
+}
 @media (max-width: 767px) {
   .expense-claim-line-editor > header { flex-direction: column; align-items: stretch; }
   .expense-claim-line-editor__desktop { display: none; }
   .expense-claim-line-editor__mobile { display: grid; }
+  .expense-claim-line-editor__undo-bar :deep(.t-button) { min-height: 44px; }
 }
 </style>

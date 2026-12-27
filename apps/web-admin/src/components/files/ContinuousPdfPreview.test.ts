@@ -1415,4 +1415,77 @@ describe("ContinuousPdfPreview (1-3p auto-expand vs 4+p scrollable reader)", () 
       lifecycleEvents.indexOf("doc-destroy")
     );
   });
+
+  it("hides blob new-tab and non-essential desktop buttons on <= 767px mobile, and hides blob new-tab button in WeChat", async () => {
+    const pdfBlob = new Blob(["%PDF-1.4"], { type: "application/pdf" });
+    const Comp = compileContinuousPdf({ pdfjs, openBlobInNewTab });
+
+    const mountToolbar = async (opts: { innerWidth: number; userAgent: string }) => {
+      vi.stubGlobal("window", {
+        devicePixelRatio: 1,
+        innerWidth: opts.innerWidth,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn()
+      });
+      vi.stubGlobal("navigator", { userAgent: opts.userAgent });
+      const fixture = makePdfFixture(6);
+      pdfjs.getDocument.mockReturnValue(fixture.loadingTask);
+
+      const root = makeNode("root");
+      const app = renderer.createApp(
+        defineComponent({
+          render: () =>
+            h(Comp, {
+              url: "blob:responsive-pdf",
+              blob: pdfBlob,
+              contextLabel: "施工合同.pdf",
+              allowDownload: true,
+              downloadLabel: "下载"
+            })
+        })
+      );
+      app.component("t-tag", defineComponent({ render() { return h("span", this.$slots.default?.()); } }));
+      app.component("t-button", defineComponent({
+        emits: ["click"],
+        render() { return h("button", { onClick: () => this.$emit("click") }, this.$slots.default?.()); }
+      }));
+      app.component("t-loading", defineComponent({ render: () => h("div", "loading") }));
+      app.component("t-alert", defineComponent({ props: ["message"], render() { return h("div", String(this.message ?? "")); } }));
+
+      app.mount(root);
+      await vi.waitFor(() => {
+        expect(fixture.renderCalls.length).toBeGreaterThan(0);
+      });
+      await flush();
+
+      const buttonLabels = walk(root)
+        .filter((node) => node.tag === "button")
+        .map((node) => textOf(node).trim());
+      const fullText = textOf(root);
+      app.unmount();
+      await flush();
+      return { buttonLabels, fullText };
+    };
+
+    // Mobile narrow viewport (390px): keeps core zoom/download + page badge, hides fit/expand/new-tab buttons
+    const mobile = await mountToolbar({
+      innerWidth: 390,
+      userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0)"
+    });
+    expect(mobile.fullText).toContain("第 1 / 6 页");
+    expect(mobile.buttonLabels).toEqual(["缩小", "放大", "下载"]);
+    expect(mobile.buttonLabels).not.toContain("新标签页全屏阅读");
+    expect(mobile.buttonLabels).not.toContain("适宽");
+    expect(mobile.buttonLabels).not.toContain("适页");
+
+    // WeChat on wide screen (1280px): hides blob new-tab button while retaining desktop fit/nav controls
+    const wechatWide = await mountToolbar({
+      innerWidth: 1280,
+      userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) MicroMessenger/3.8.5"
+    });
+    expect(wechatWide.buttonLabels).not.toContain("新标签页全屏阅读");
+    expect(wechatWide.buttonLabels).toContain("适宽");
+    expect(wechatWide.buttonLabels).toContain("适页");
+    expect(wechatWide.buttonLabels).toContain("下载");
+  });
 });

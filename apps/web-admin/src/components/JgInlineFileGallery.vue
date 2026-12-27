@@ -3,6 +3,7 @@ import {
   computed,
   defineAsyncComponent,
   onBeforeUnmount,
+  onMounted,
   reactive,
   ref,
   watch
@@ -28,6 +29,11 @@ import {
   type InlineFileKind
 } from "../lib/inline-file-gallery";
 import JgNavIcon from "./JgNavIcon.vue";
+import JgTouchImageViewer from "./JgTouchImageViewer.vue";
+import {
+  isMobileOrWeChatPdfFallback,
+  readPdfPreviewViewportWidth
+} from "./files/pdf-preview-helpers";
 
 const ContinuousPdfPreview = defineAsyncComponent(
   () => import("./files/ContinuousPdfPreview.vue")
@@ -84,6 +90,14 @@ const downloadingId = ref("");
 const actionError = ref("");
 const viewerVisible = ref(false);
 const viewerIndex = ref(0);
+const viewportWidth = ref<number | undefined>(readPdfPreviewViewportWidth());
+const hideNewTabBlobButton = computed(() =>
+  isMobileOrWeChatPdfFallback(undefined, viewportWidth.value)
+);
+
+function syncViewportWidth() {
+  viewportWidth.value = readPdfPreviewViewportWidth();
+}
 
 const elementMap = new Map<string, Element>();
 const localUrlByItemId = new Map<string, { blob: File | Blob; url: string }>();
@@ -164,13 +178,18 @@ const readyViewerImages = computed(() =>
   imageItems.value
     .map((entry) => ({
       id: entry.item.id,
-      url: previews[entry.item.id]?.objectUrl ?? ""
+      url: previews[entry.item.id]?.objectUrl ?? "",
+      title: entry.item.fileName
     }))
     .filter((entry) => Boolean(entry.url))
 );
 
 const viewerImageUrls = computed(() =>
   readyViewerImages.value.map((entry) => entry.url)
+);
+
+const viewerImageTitles = computed(() =>
+  readyViewerImages.value.map((entry) => entry.title)
 );
 
 watch(readyViewerImages, (list) => {
@@ -577,8 +596,18 @@ function uploadStateTag(state: InlineFileGalleryItem["uploadState"]) {
   return null;
 }
 
+onMounted(() => {
+  syncViewportWidth();
+  if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+    window.addEventListener("resize", syncViewportWidth);
+  }
+});
+
 onBeforeUnmount(() => {
   unmounted = true;
+  if (typeof window !== "undefined" && typeof window.removeEventListener === "function") {
+    window.removeEventListener("resize", syncViewportWidth);
+  }
   observer?.disconnect();
   observer = null;
   elementMap.clear();
@@ -738,7 +767,7 @@ onBeforeUnmount(() => {
                 大图查看
               </t-button>
               <t-button
-                v-if="previews[entry.item.id]?.status === 'ready' && previews[entry.item.id]?.blob"
+                v-if="previews[entry.item.id]?.status === 'ready' && previews[entry.item.id]?.blob && !hideNewTabBlobButton"
                 size="small"
                 variant="text"
                 @click="openItemInNewTab(entry.item.id)"
@@ -994,11 +1023,12 @@ onBeforeUnmount(() => {
       </div>
     </template>
 
-    <t-image-viewer
+    <JgTouchImageViewer
       v-if="viewerImageUrls.length"
       v-model:visible="viewerVisible"
       v-model:index="viewerIndex"
       :images="viewerImageUrls"
+      :titles="viewerImageTitles"
       :z-index="2550"
       close-on-esc-keydown
     />

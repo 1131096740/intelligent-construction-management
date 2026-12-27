@@ -46,6 +46,7 @@ const FLOATING_POPUP_SELECTOR = [
 const HIGHER_OVERLAY_SELECTOR = [
   ".t-dialog__ctx",
   ".t-image-viewer",
+  ".jg-touch-image-viewer",
   FLOATING_POPUP_SELECTOR
 ].join(",");
 
@@ -133,14 +134,19 @@ function isHandledByHigherOverlay(
   // Check unmanaged sibling TDesign dialogs / image viewers (e.g. inner confirm dialog or viewer).
   // Managed traps are ordered strictly by activeTrapStack open order to avoid reverse-mount bugs.
   if (doc && typeof doc.querySelectorAll === "function") {
-    const overlays = Array.from(doc.querySelectorAll<HTMLElement>(".t-dialog__ctx, .t-image-viewer"));
+    const overlays = Array.from(
+      doc.querySelectorAll<HTMLElement>(".t-dialog__ctx, .t-image-viewer, .jg-touch-image-viewer")
+    );
     const ownIdx = ownDialogCtx ? overlays.indexOf(ownDialogCtx) : -1;
     const ownZ = ownDialogCtx ? resolveNumericZIndex(ownDialogCtx) : null;
     for (let i = 0; i < overlays.length; i += 1) {
       const overlay = overlays[i]!;
       if (overlay === ownDialogCtx || !isElementVisible(overlay)) continue;
       if (isManagedDialogCtx(overlay)) continue;
-      if (overlay.classList?.contains("t-image-viewer") && !ownDialogCtx) {
+      const isImageViewer =
+        overlay.classList?.contains("t-image-viewer") ||
+        overlay.classList?.contains("jg-touch-image-viewer");
+      if (isImageViewer && !ownDialogCtx) {
         return true;
       }
       const overlayZ = resolveNumericZIndex(overlay);
@@ -148,6 +154,7 @@ function isHandledByHigherOverlay(
         if (overlayZ >= ownZ) return true;
         continue;
       }
+      if (isImageViewer) return true;
       if (ownIdx >= 0 && i > ownIdx) return true;
     }
   }
