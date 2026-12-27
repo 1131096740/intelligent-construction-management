@@ -4,7 +4,7 @@ import {
   normalizeBusinessAmount,
   sumBusinessAmounts
 } from "@jiangkong/shared-domain";
-import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import type { UploadFile } from "tdesign-vue-next";
 import { formatUnknownApiError } from "../../api/error-message";
@@ -925,50 +925,62 @@ async function submit() {
   }
 }
 
+let initRequestSeq = 0;
+
 async function initPage() {
+  const requestSeq = ++initRequestSeq;
+  const targetEditId = editId.value;
   loading.value = true;
   loadError.value = "";
   try {
-    options.value = await fetchOutboundLoanOptions();
-    if (editId.value) {
-      const detail = await fetchOutboundLoanDetail(editId.value);
-      editRevision.value = detail.revision;
-      editCode.value = detail.code;
-      editStatus.value = detail.status;
-      returnReasonBanner.value = detail.returnReason ?? "";
-      lockedResubmitTreatment.value = detail.openingTreatment;
-      form.borrowerKind = detail.borrowerKind;
-      form.borrowerBusinessPartyId = detail.borrowerBusinessPartyId ?? "";
-      form.borrowerUserId = detail.borrowerUserId ?? "";
-      form.borrowerName = detail.borrowerNameSnapshot;
-      form.projectId = detail.projectId ?? "";
-      form.amountYuan = detail.amountYuan;
-      form.disbursedOn = detail.disbursedOn ?? chinaDateOnly();
-      form.expectedRepayOn = detail.expectedRepayOn ?? "";
-      form.openingTreatment = detail.openingTreatment ?? "included_in_opening";
-      if (detail.fundingChannel === "external_channel") {
-        form.channelMode = "external";
-        form.scopeKey = "";
-        form.externalChannelLabel = detail.externalChannelLabel ?? "";
-      } else {
-        form.channelMode = "system";
-        form.scopeKey = detail.scopeKey ?? "";
-        form.externalChannelLabel = "";
-      }
-      form.reason = detail.reason;
-      form.interestNote = detail.interestNote ?? "";
-      form.evidenceReference = detail.evidenceReference ?? "";
-      form.note = detail.note ?? "";
-      evidenceFile.value = detail.evidenceFile;
-      let restoredAllocations = 0;
-      for (const alloc of detail.backfillAllocations) {
-        if (eligibleSources.value.some((s) => s.id === alloc.sourceBatchId)) {
-          allocationInputs[alloc.sourceBatchId] = alloc.amountYuan;
-          restoredAllocations += 1;
+    const fetchedOptions = await fetchOutboundLoanOptions();
+    if (requestSeq !== initRequestSeq || targetEditId !== editId.value) return;
+    options.value = fetchedOptions;
+    if (targetEditId) {
+      const detail = await fetchOutboundLoanDetail(targetEditId);
+      if (requestSeq !== initRequestSeq || targetEditId !== editId.value) return;
+      applyingDraftState.value = true;
+      try {
+        editRevision.value = detail.revision;
+        editCode.value = detail.code;
+        editStatus.value = detail.status;
+        returnReasonBanner.value = detail.returnReason ?? "";
+        lockedResubmitTreatment.value = detail.openingTreatment;
+        form.borrowerKind = detail.borrowerKind;
+        form.borrowerBusinessPartyId = detail.borrowerBusinessPartyId ?? "";
+        form.borrowerUserId = detail.borrowerUserId ?? "";
+        form.borrowerName = detail.borrowerNameSnapshot;
+        form.projectId = detail.projectId ?? "";
+        form.amountYuan = detail.amountYuan;
+        form.disbursedOn = detail.disbursedOn ?? chinaDateOnly();
+        form.expectedRepayOn = detail.expectedRepayOn ?? "";
+        form.openingTreatment = detail.openingTreatment ?? "included_in_opening";
+        if (detail.fundingChannel === "external_channel") {
+          form.channelMode = "external";
+          form.scopeKey = "";
+          form.externalChannelLabel = detail.externalChannelLabel ?? "";
+        } else {
+          form.channelMode = "system";
+          form.scopeKey = detail.scopeKey ?? "";
+          form.externalChannelLabel = "";
         }
-      }
-      if (restoredAllocations > 0) {
-        manualSourceMode.value = true;
+        form.reason = detail.reason;
+        form.interestNote = detail.interestNote ?? "";
+        form.evidenceReference = detail.evidenceReference ?? "";
+        form.note = detail.note ?? "";
+        evidenceFile.value = detail.evidenceFile;
+        for (const key of Object.keys(allocationInputs)) delete allocationInputs[key];
+        let restoredAllocations = 0;
+        for (const alloc of detail.backfillAllocations) {
+          if (eligibleSources.value.some((s) => s.id === alloc.sourceBatchId)) {
+            allocationInputs[alloc.sourceBatchId] = alloc.amountYuan;
+            restoredAllocations += 1;
+          }
+        }
+        manualSourceMode.value = restoredAllocations > 0;
+        await nextTick();
+      } finally {
+        applyingDraftState.value = false;
       }
     } else {
       const queryDraftId = readSingleRouteQuery(route.query, "draftId");
@@ -989,11 +1001,15 @@ async function initPage() {
         formDraft.markBaseline();
       }
     }
+    if (requestSeq !== initRequestSeq || targetEditId !== editId.value) return;
     initialFormState.value = serializeFormState();
   } catch (failure) {
+    if (requestSeq !== initRequestSeq || targetEditId !== editId.value) return;
     loadError.value = formatUnknownApiError(failure, "补录已出借选项读取失败，请刷新重试");
   } finally {
-    loading.value = false;
+    if (requestSeq === initRequestSeq) {
+      loading.value = false;
+    }
   }
 }
 
@@ -1027,6 +1043,9 @@ const backfillAllocationsModel = computed<Record<string, string>>({
 });
 
 onMounted(initPage);
+onBeforeUnmount(() => {
+  initRequestSeq += 1;
+});
 </script>
 
 <template>

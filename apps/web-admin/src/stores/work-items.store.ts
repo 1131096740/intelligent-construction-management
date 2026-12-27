@@ -15,8 +15,11 @@ onApiReadCacheClear(() => {
 interface CachedWorkItemsEntry {
   data: WorkItemsReadModel;
   fetchedAt: number;
+  seq: number;
   version: number;
 }
+
+let storeWriteSeq = 0;
 
 interface InFlightWorkItemsEntry {
   promise: Promise<WorkItemsReadModel>;
@@ -54,7 +57,11 @@ function combinedVersion(bucket: WorkItemsBucket): number {
 export const useWorkItemsStore = defineReactiveStore("work-items", {
   state: () => ({
     fullData: null as WorkItemsReadModel | null,
+    fullDataUpdatedAt: 0,
+    fullDataSeq: 0,
     noticeData: null as WorkItemsReadModel | null,
+    noticeDataUpdatedAt: 0,
+    noticeDataSeq: 0,
     ownerUserId: "" as string
   }),
   actions: {
@@ -69,7 +76,11 @@ export const useWorkItemsStore = defineReactiveStore("work-items", {
     reset() {
       this.invalidate();
       this.fullData = null;
+      this.fullDataUpdatedAt = 0;
+      this.fullDataSeq = 0;
       this.noticeData = null;
+      this.noticeDataUpdatedAt = 0;
+      this.noticeDataSeq = 0;
       this.ownerUserId = "";
     },
     async load(
@@ -85,7 +96,11 @@ export const useWorkItemsStore = defineReactiveStore("work-items", {
     ): Promise<WorkItemsReadModel> {
       if (this.ownerUserId !== userId) {
         this.fullData = null;
+        this.fullDataUpdatedAt = 0;
+        this.fullDataSeq = 0;
         this.noticeData = null;
+        this.noticeDataUpdatedAt = 0;
+        this.noticeDataSeq = 0;
         this.ownerUserId = userId;
       }
 
@@ -99,6 +114,15 @@ export const useWorkItemsStore = defineReactiveStore("work-items", {
       if (!shouldBypassCache) {
         const cached = bucket.entries.get(key);
         if (cached && cached.version === versionAtStart && now() - cached.fetchedAt < ttlMs) {
+          if (options.noticeOffset === undefined) {
+            this.fullData = cached.data;
+            this.fullDataUpdatedAt = cached.fetchedAt;
+            this.fullDataSeq = cached.seq;
+          } else {
+            this.noticeData = cached.data;
+            this.noticeDataUpdatedAt = cached.fetchedAt;
+            this.noticeDataSeq = cached.seq;
+          }
           return cached.data;
         }
         const inFlight = bucket.inFlight.get(key);
@@ -121,11 +145,17 @@ export const useWorkItemsStore = defineReactiveStore("work-items", {
             this.ownerUserId === userId &&
             combinedVersion(bucket) === versionAtStart
           ) {
-            bucket.entries.set(key, { data: result, fetchedAt: now(), version: versionAtStart });
+            const fetchedAt = now();
+            const seq = ++storeWriteSeq;
+            bucket.entries.set(key, { data: result, fetchedAt, seq, version: versionAtStart });
             if (options.noticeOffset === undefined) {
               this.fullData = result;
+              this.fullDataUpdatedAt = fetchedAt;
+              this.fullDataSeq = seq;
             } else {
               this.noticeData = result;
+              this.noticeDataUpdatedAt = fetchedAt;
+              this.noticeDataSeq = seq;
             }
           }
           return result;

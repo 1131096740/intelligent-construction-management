@@ -107,4 +107,41 @@ describe("useWorkItemsStore", () => {
     expect(loader).toHaveBeenCalledTimes(4);
     expect(r4.visibleProjectCount).toBe(9);
   });
+
+  it("tracks separate updatedAt/seq metadata for fullData vs noticeData and preserves cached age on cache hit", async () => {
+    let clock = 10_000;
+    const store = useWorkItemsStore();
+    const loader = vi
+      .fn()
+      .mockResolvedValueOnce(sampleWorkItems(1))
+      .mockResolvedValueOnce(sampleWorkItems(2))
+      .mockResolvedValueOnce(sampleWorkItems(3));
+
+    await store.load("u1", loader, { now: () => clock });
+    const fullAt1 = store.fullDataUpdatedAt;
+    const fullSeq1 = store.fullDataSeq;
+    expect(fullAt1).toBe(10_000);
+    expect(fullSeq1).toBeGreaterThan(0);
+
+    clock = 15_000;
+    await store.load("u1", loader, { noticeOffset: 30, now: () => clock });
+    expect(store.noticeDataUpdatedAt).toBe(15_000);
+    expect(store.noticeDataSeq).toBeGreaterThan(fullSeq1);
+
+    clock = 45_000;
+    await store.load("u1", loader, { noticeOffset: 30, now: () => clock });
+    expect(store.noticeDataUpdatedAt).toBe(45_000);
+    expect(store.fullDataUpdatedAt).toBe(10_000);
+
+    // Cache hit within TTL updates active noticeData without inflating fetchedAt
+    clock = 50_000;
+    await store.load("u1", loader, { noticeOffset: 30, now: () => clock });
+    expect(store.noticeDataUpdatedAt).toBe(45_000);
+
+    store.reset();
+    expect(store.fullDataUpdatedAt).toBe(0);
+    expect(store.fullDataSeq).toBe(0);
+    expect(store.noticeDataUpdatedAt).toBe(0);
+    expect(store.noticeDataSeq).toBe(0);
+  });
 });

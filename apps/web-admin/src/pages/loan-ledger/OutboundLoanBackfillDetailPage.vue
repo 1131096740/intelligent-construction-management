@@ -6,7 +6,7 @@ import {
   sumBusinessAmounts,
   type RoleKey
 } from "@jiangkong/shared-domain";
-import { computed, onMounted, reactive, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { getActiveStoreRegistry } from "../../stores/reactive-store";
 import { useRoute, useRouter } from "vue-router";
 import { toastSuccess } from "../../lib/feedback-toast";
@@ -278,26 +278,40 @@ async function reverseOutboundLoanBackfillWithCapability(
   return reverseOutboundLoanBackfill(id, payload);
 }
 
+let loadRequestSeq = 0;
+let confirmDialogSeq = 0;
+
 async function load() {
-  if (!recordId.value) return;
+  const requestSeq = ++loadRequestSeq;
+  const targetId = recordId.value;
+  if (!targetId) {
+    loading.value = false;
+    return;
+  }
   loading.value = true;
   loadError.value = "";
   try {
     const [loanDetail, writeOffList] = await Promise.all([
-      fetchOutboundLoanDetail(recordId.value),
-      fetchOutboundLoanWriteOffs({ outboundLoanId: recordId.value }).catch(() => ({ items: [] }))
+      fetchOutboundLoanDetail(targetId),
+      fetchOutboundLoanWriteOffs({ outboundLoanId: targetId }).catch(() => ({ items: [] }))
     ]);
+    if (requestSeq !== loadRequestSeq || targetId !== recordId.value) return;
     detail.value = loanDetail;
     writeOffs.value = writeOffList.items;
   } catch (failure) {
+    if (requestSeq !== loadRequestSeq || targetId !== recordId.value) return;
     loadError.value = formatUnknownApiError(failure, "读取补录已出借详情失败");
   } finally {
-    loading.value = false;
+    if (requestSeq === loadRequestSeq) {
+      loading.value = false;
+    }
   }
 }
 
 async function openConfirmDialog() {
   if (!detail.value) return;
+  const dialogSeq = ++confirmDialogSeq;
+  const targetLoanId = detail.value.id;
   actionError.value = "";
   confirmForm.reviewNote = "";
   confirmForm.bankFeeYuan = "";
@@ -311,6 +325,7 @@ async function openConfirmDialog() {
     confirmOptionsLoading.value = true;
     try {
       const opts = await fetchOutboundLoanOptions();
+      if (dialogSeq !== confirmDialogSeq || detail.value?.id !== targetLoanId) return;
       const matched = opts.accounts.find((acc) => acc.scopeKey === detail.value?.scopeKey) ?? null;
       confirmAccountOption.value = matched;
       if (matched) {
@@ -322,14 +337,19 @@ async function openConfirmDialog() {
             prefilled = true;
           }
         }
-        if (!prefilled && confirmEligibleSources.value.length === 1) {
+        if (prefilled) {
+          confirmManualSourceMode.value = true;
+        } else if (confirmEligibleSources.value.length === 1) {
           confirmAllocationInputs[confirmEligibleSources.value[0]!.id] = detail.value.amountYuan;
         }
       }
     } catch (failure) {
+      if (dialogSeq !== confirmDialogSeq || detail.value?.id !== targetLoanId) return;
       actionError.value = formatUnknownApiError(failure, "读取出款账户最新可用资金来源批次失败");
     } finally {
-      confirmOptionsLoading.value = false;
+      if (dialogSeq === confirmDialogSeq) {
+        confirmOptionsLoading.value = false;
+      }
     }
   }
 }
@@ -649,6 +669,10 @@ async function handleWriteOffCreated(record: OutboundLoanWriteOffRecord) {
 }
 
 function resetTransientState() {
+  loadRequestSeq += 1;
+  confirmDialogSeq += 1;
+  detail.value = null;
+  writeOffs.value = [];
   loadError.value = "";
   actionError.value = "";
   confirmDialogVisible.value = false;
@@ -679,6 +703,10 @@ watch(recordId, () => {
 });
 
 onMounted(load);
+onBeforeUnmount(() => {
+  loadRequestSeq += 1;
+  confirmDialogSeq += 1;
+});
 </script>
 
 <template>
