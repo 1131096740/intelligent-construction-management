@@ -1,8 +1,9 @@
-// Explicit AST witnesses for Wave 3 row-capability-gated actions on list/panel
+// Explicit AST witnesses for Wave 3/4 row-capability-gated actions on list/panel
 // endpoints whose GET payload exposes per-row capability booleans rather than a
 // top-level page boolean:
 //   - ProjectPublicCashCostAttributionPanel.vue (`GET /projects/:param/cost-attributions`)
 //   - FundMovementPage.vue (`GET /fund-movements`)
+//   - PaymentExecutionCorrectionRefundPanel.vue (`GET /payment-financial/payments/:param/corrections`)
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -21,6 +22,11 @@ const FUND_MOVEMENT_API = `${WEB}/api/fund-movement.api.ts`;
 const FUND_MOVEMENT_CONTROLLER =
   "services/api/src/fund-movement/fund-movement.controller.ts";
 
+const PAYMENT_CORRECTION_PANEL = `${WEB}/pages/payments/components/PaymentExecutionCorrectionRefundPanel.vue`;
+const PAYMENT_FINANCIAL_API = `${WEB}/api/payment-financial.api.ts`;
+const PAYMENT_FINANCIAL_CONTROLLER =
+  "services/api/src/payment/payment-financial.controller.ts";
+
 const COST_ATTR_READ = {
   apiFile: COST_ATTR_API,
   name: "fetchCostAttributions",
@@ -31,6 +37,12 @@ const FUND_MOVEMENT_READ = {
   apiFile: FUND_MOVEMENT_API,
   name: "fetchFundMovements",
   routeKey: "GET /fund-movements"
+};
+
+const PAYMENT_CORRECTIONS_READ = {
+  apiFile: PAYMENT_FINANCIAL_API,
+  name: "fetchPaymentCorrections",
+  routeKey: "GET /payment-financial/payments/:param/corrections"
 };
 
 const ACTIONS = {
@@ -93,6 +105,46 @@ const ACTIONS = {
     read: FUND_MOVEMENT_READ,
     wrappers: [{ apiFile: FUND_MOVEMENT_API, name: "abandonFundMovement" }],
     serverPins: [[FUND_MOVEMENT_CONTROLLER, '@Post(":movementId/abandon")']]
+  },
+  "payment-financial.correction.withdraw": {
+    page: PAYMENT_CORRECTION_PANEL,
+    route: "/付款管理/:paymentId",
+    handler: "withdrawPaymentCorrectionWithCapability",
+    capability: { kind: "server_boolean", source: "correctionCapability.canWithdraw" },
+    guardPin: "const operationAllowed = Boolean(correctionCapability?.canWithdraw);",
+    read: PAYMENT_CORRECTIONS_READ,
+    wrappers: [{ apiFile: PAYMENT_FINANCIAL_API, name: "withdrawPaymentCorrection" }],
+    serverPins: [[PAYMENT_FINANCIAL_CONTROLLER, '@Post("corrections/:correctionId/withdraw")']]
+  },
+  "payment-financial.correction.draft.update": {
+    page: PAYMENT_CORRECTION_PANEL,
+    route: "/付款管理/:paymentId",
+    handler: "updatePaymentCorrectionDraftWithCapability",
+    capability: { kind: "server_boolean", source: "correctionCapability.canEditDraft" },
+    guardPin: "const operationAllowed = Boolean(correctionCapability?.canEditDraft);",
+    read: PAYMENT_CORRECTIONS_READ,
+    wrappers: [{ apiFile: PAYMENT_FINANCIAL_API, name: "updatePaymentCorrectionDraft" }],
+    serverPins: [[PAYMENT_FINANCIAL_CONTROLLER, '@Patch("corrections/:correctionId/draft")']]
+  },
+  "payment-financial.correction.draft.resubmit": {
+    page: PAYMENT_CORRECTION_PANEL,
+    route: "/付款管理/:paymentId",
+    handler: "resubmitPaymentCorrectionWithCapability",
+    capability: { kind: "server_boolean", source: "correctionCapability.canResubmit" },
+    guardPin: "const operationAllowed = Boolean(correctionCapability?.canResubmit);",
+    read: PAYMENT_CORRECTIONS_READ,
+    wrappers: [{ apiFile: PAYMENT_FINANCIAL_API, name: "resubmitPaymentCorrection" }],
+    serverPins: [[PAYMENT_FINANCIAL_CONTROLLER, '@Post("corrections/:correctionId/resubmit")']]
+  },
+  "payment-financial.correction.draft.abandon": {
+    page: PAYMENT_CORRECTION_PANEL,
+    route: "/付款管理/:paymentId",
+    handler: "abandonPaymentCorrectionWithCapability",
+    capability: { kind: "server_boolean", source: "correctionCapability.canAbandon" },
+    guardPin: "const operationAllowed = Boolean(correctionCapability?.canAbandon);",
+    read: PAYMENT_CORRECTIONS_READ,
+    wrappers: [{ apiFile: PAYMENT_FINANCIAL_API, name: "abandonPaymentCorrection" }],
+    serverPins: [[PAYMENT_FINANCIAL_CONTROLLER, '@Post("corrections/:correctionId/abandon")']]
   }
 };
 

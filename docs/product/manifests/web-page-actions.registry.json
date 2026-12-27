@@ -16747,7 +16747,7 @@
       "semantic": "business_write",
       "capability": {
         "kind": "server_boolean",
-        "source": "capability.canCorrect"
+        "source": "correctionCapability.canWithdraw"
       },
       "wrappers": [
         {
@@ -16771,7 +16771,7 @@
       "semantic": "business_write",
       "capability": {
         "kind": "server_boolean",
-        "source": "capability.canCorrect"
+        "source": "correctionCapability.canEditDraft"
       },
       "wrappers": [
         {
@@ -16795,7 +16795,7 @@
       "semantic": "business_write",
       "capability": {
         "kind": "server_boolean",
-        "source": "capability.canCorrect"
+        "source": "correctionCapability.canResubmit"
       },
       "wrappers": [
         {
@@ -16819,7 +16819,7 @@
       "semantic": "business_write",
       "capability": {
         "kind": "server_boolean",
-        "source": "capability.canCorrect"
+        "source": "correctionCapability.canAbandon"
       },
       "wrappers": [
         {

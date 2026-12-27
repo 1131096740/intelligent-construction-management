@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "status": "blocked",
+  "status": "ready",
   "scope": {
     "registry": "docs/product/manifests/web-page-actions.registry.json",
     "webApiManifest": "docs/product/manifests/web-api-wrappers.json",
@@ -19,11 +19,11 @@
     "reachableProductionModuleCount": 617,
     "templateEventDirectiveCount": 3207,
     "propCallbackDirectiveCount": 1,
-    "coveredProductionMutationConsumerCount": 725,
+    "coveredProductionMutationConsumerCount": 732,
     "candidateProductionMutationConsumerCount": 732,
-    "acceptedProductionMutationConsumerCount": 725,
+    "acceptedProductionMutationConsumerCount": 732,
     "productionMutationConsumerPairCount": 732,
-    "blockerCount": 18
+    "blockerCount": 0
   },
   "evidence": {
     "totalProductionModuleCount": 637,
@@ -20313,11 +20313,14 @@
           "productionConsumers": [
             "apps/web-admin/src/pages/funds/FundAdvanceDetailPage.vue"
           ],
-          "acceptedProductionConsumers": [],
-          "causalVerified": false,
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/FundAdvanceDetailPage.vue"
+          ],
+          "causalVerified": true,
           "causalProof": {
             "localCallChain": [
-              "reverseAdvanceWithCapability"
+              "reverseAdvanceWithCapability",
+              "reverseFundAdvance"
             ]
           },
           "ticketFollowups": []
@@ -21443,11 +21446,14 @@
           "productionConsumers": [
             "apps/web-admin/src/pages/funds/FundCashReturnDetailPage.vue"
           ],
-          "acceptedProductionConsumers": [],
-          "causalVerified": false,
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/FundCashReturnDetailPage.vue"
+          ],
+          "causalVerified": true,
           "causalProof": {
             "localCallChain": [
-              "reverseCashReturnWithCapability"
+              "reverseCashReturnWithCapability",
+              "reverseProjectCashReturn"
             ]
           },
           "ticketFollowups": []
@@ -29419,11 +29425,14 @@
           "productionConsumers": [
             "apps/web-admin/src/pages/funds/NonOperatingIncomeDetailPage.vue"
           ],
-          "acceptedProductionConsumers": [],
-          "causalVerified": false,
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/NonOperatingIncomeDetailPage.vue"
+          ],
+          "causalVerified": true,
           "causalProof": {
             "localCallChain": [
-              "reverseNonOperatingIncomeWithCapability"
+              "reverseNonOperatingIncomeWithCapability",
+              "reverseNonOperatingIncome"
             ]
           },
           "ticketFollowups": []
@@ -37524,9 +37533,9 @@
       "semantic": "business_write",
       "capability": {
         "kind": "server_boolean",
-        "source": "capability.canCorrect",
+        "source": "correctionCapability.canAbandon",
         "serverDerived": true,
-        "dominatesTrigger": false
+        "dominatesTrigger": true
       },
       "bindings": [
         {
@@ -37553,11 +37562,14 @@
           "productionConsumers": [
             "apps/web-admin/src/pages/payments/components/PaymentExecutionCorrectionRefundPanel.vue"
           ],
-          "acceptedProductionConsumers": [],
-          "causalVerified": false,
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/payments/components/PaymentExecutionCorrectionRefundPanel.vue"
+          ],
+          "causalVerified": true,
           "causalProof": {
             "localCallChain": [
-              "abandonPaymentCorrectionWithCapability"
+              "abandonPaymentCorrectionWithCapability",
+              "abandonPaymentCorrection"
             ]
           },
           "ticketFollowups": []
@@ -37585,9 +37597,9 @@
       "semantic": "business_write",
       "capability": {
         "kind": "server_boolean",
-        "source": "capability.canCorrect",
+        "source": "correctionCapability.canResubmit",
         "serverDerived": true,
-        "dominatesTrigger": false
+        "dominatesTrigger": true
       },
       "bindings": [
         {
@@ -37614,11 +37626,14 @@
           "productionConsumers": [
             "apps/web-admin/src/pages/payments/components/PaymentExecutionCorrectionRefundPanel.vue"
           ],
-          "acceptedProductionConsumers": [],
-          "causalVerified": false,
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/payments/components/PaymentExecutionCorrectionRefundPanel.vue"
+          ],
+          "causalVerified": true,
           "causalProof": {
             "localCallChain": [
-              "resubmitPaymentCorrectionWithCapability"
+              "resubmitPaymentCorrectionWithCapability",
+              "resubmitPaymentCorrection"
             ]
           },
           "ticketFollowups": []
@@ -37646,9 +37661,9 @@
       "semantic": "business_write",
       "capability": {
         "kind": "server_boolean",
-        "source": "capability.canCorrect",
+        "source": "correctionCapability.canEditDraft",
         "serverDerived": true,
-        "dominatesTrigger": false
+        "dominatesTrigger": true
       },
       "bindings": [
         {
@@ -37675,11 +37690,14 @@
           "productionConsumers": [
             "apps/web-admin/src/pages/payments/components/PaymentExecutionCorrectionRefundPanel.vue"
           ],
-          "acceptedProductionConsumers": [],
-          "causalVerified": false,
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/payments/components/PaymentExecutionCorrectionRefundPanel.vue"
+          ],
+          "causalVerified": true,
           "causalProof": {
             "localCallChain": [
-              "updatePaymentCorrectionDraftWithCapability"
+              "updatePaymentCorrectionDraftWithCapability",
+              "updatePaymentCorrectionDraft"
             ]
           },
           "ticketFollowups": []
@@ -37835,9 +37853,9 @@
       "semantic": "business_write",
       "capability": {
         "kind": "server_boolean",
-        "source": "capability.canCorrect",
+        "source": "correctionCapability.canWithdraw",
         "serverDerived": true,
-        "dominatesTrigger": false
+        "dominatesTrigger": true
       },
       "bindings": [
         {
@@ -37864,11 +37882,14 @@
           "productionConsumers": [
             "apps/web-admin/src/pages/payments/components/PaymentExecutionCorrectionRefundPanel.vue"
           ],
-          "acceptedProductionConsumers": [],
-          "causalVerified": false,
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/payments/components/PaymentExecutionCorrectionRefundPanel.vue"
+          ],
+          "causalVerified": true,
           "causalProof": {
             "localCallChain": [
-              "withdrawPaymentCorrectionWithCapability"
+              "withdrawPaymentCorrectionWithCapability",
+              "withdrawPaymentCorrection"
             ]
           },
           "ticketFollowups": []
@@ -55583,150 +55604,11 @@
     "duplicateRegistryEntries": [],
     "staleRegistryEntries": [],
     "unresolvedHandlers": [],
-    "unresolvedWrappers": [
-      {
-        "code": "ACTION_WRAPPER_CAUSAL_CHAIN_UNVERIFIED",
-        "actionId": "fund-advance.reverse",
-        "sourceFile": "apps/web-admin/src/pages/funds/FundAdvanceDetailPage.vue",
-        "apiFile": "apps/web-admin/src/api/fund-account-advance.api.ts",
-        "wrapper": "reverseFundAdvance"
-      },
-      {
-        "code": "ACTION_WRAPPER_CAUSAL_CHAIN_UNVERIFIED",
-        "actionId": "fund-cash-return.reverse",
-        "sourceFile": "apps/web-admin/src/pages/funds/FundCashReturnDetailPage.vue",
-        "apiFile": "apps/web-admin/src/api/fund-account-cash-return.api.ts",
-        "wrapper": "reverseProjectCashReturn"
-      },
-      {
-        "code": "ACTION_WRAPPER_CAUSAL_CHAIN_UNVERIFIED",
-        "actionId": "non-operating-income.reverse",
-        "sourceFile": "apps/web-admin/src/pages/funds/NonOperatingIncomeDetailPage.vue",
-        "apiFile": "apps/web-admin/src/api/non-operating-income.api.ts",
-        "wrapper": "reverseNonOperatingIncome"
-      },
-      {
-        "code": "ACTION_WRAPPER_CAUSAL_CHAIN_UNVERIFIED",
-        "actionId": "payment-financial.correction.draft.abandon",
-        "sourceFile": "apps/web-admin/src/pages/payments/components/PaymentExecutionCorrectionRefundPanel.vue",
-        "apiFile": "apps/web-admin/src/api/payment-financial.api.ts",
-        "wrapper": "abandonPaymentCorrection"
-      },
-      {
-        "code": "ACTION_WRAPPER_CAUSAL_CHAIN_UNVERIFIED",
-        "actionId": "payment-financial.correction.draft.resubmit",
-        "sourceFile": "apps/web-admin/src/pages/payments/components/PaymentExecutionCorrectionRefundPanel.vue",
-        "apiFile": "apps/web-admin/src/api/payment-financial.api.ts",
-        "wrapper": "resubmitPaymentCorrection"
-      },
-      {
-        "code": "ACTION_WRAPPER_CAUSAL_CHAIN_UNVERIFIED",
-        "actionId": "payment-financial.correction.draft.update",
-        "sourceFile": "apps/web-admin/src/pages/payments/components/PaymentExecutionCorrectionRefundPanel.vue",
-        "apiFile": "apps/web-admin/src/api/payment-financial.api.ts",
-        "wrapper": "updatePaymentCorrectionDraft"
-      },
-      {
-        "code": "ACTION_WRAPPER_CAUSAL_CHAIN_UNVERIFIED",
-        "actionId": "payment-financial.correction.withdraw",
-        "sourceFile": "apps/web-admin/src/pages/payments/components/PaymentExecutionCorrectionRefundPanel.vue",
-        "apiFile": "apps/web-admin/src/api/payment-financial.api.ts",
-        "wrapper": "withdrawPaymentCorrection"
-      }
-    ],
+    "unresolvedWrappers": [],
     "unresolvedRoutes": [],
-    "writeWithoutServerCapability": [
-      {
-        "code": "WRITE_WITHOUT_SERVER_CAPABILITY",
-        "actionId": "payment-financial.correction.draft.abandon",
-        "sourceFile": "apps/web-admin/src/pages/payments/components/PaymentExecutionCorrectionRefundPanel.vue",
-        "reason": "capability_not_dominating"
-      },
-      {
-        "code": "WRITE_WITHOUT_SERVER_CAPABILITY",
-        "actionId": "payment-financial.correction.draft.resubmit",
-        "sourceFile": "apps/web-admin/src/pages/payments/components/PaymentExecutionCorrectionRefundPanel.vue",
-        "reason": "capability_not_dominating"
-      },
-      {
-        "code": "WRITE_WITHOUT_SERVER_CAPABILITY",
-        "actionId": "payment-financial.correction.draft.update",
-        "sourceFile": "apps/web-admin/src/pages/payments/components/PaymentExecutionCorrectionRefundPanel.vue",
-        "reason": "capability_not_dominating"
-      },
-      {
-        "code": "WRITE_WITHOUT_SERVER_CAPABILITY",
-        "actionId": "payment-financial.correction.withdraw",
-        "sourceFile": "apps/web-admin/src/pages/payments/components/PaymentExecutionCorrectionRefundPanel.vue",
-        "reason": "capability_not_dominating"
-      }
-    ],
+    "writeWithoutServerCapability": [],
     "clientRoleOrStatusGates": [],
-    "uncoveredMutationWrappers": [
-      {
-        "code": "PRODUCTION_WRITE_WRAPPER_WITHOUT_ACTION_OR_CLASSIFICATION",
-        "apiFile": "apps/web-admin/src/api/fund-account-advance.api.ts",
-        "wrapper": "reverseFundAdvance",
-        "sourceFile": "apps/web-admin/src/pages/funds/FundAdvanceDetailPage.vue",
-        "normalizedKeys": [
-          "POST /fund-account-advance-receipts/:param/reversals"
-        ]
-      },
-      {
-        "code": "PRODUCTION_WRITE_WRAPPER_WITHOUT_ACTION_OR_CLASSIFICATION",
-        "apiFile": "apps/web-admin/src/api/fund-account-cash-return.api.ts",
-        "wrapper": "reverseProjectCashReturn",
-        "sourceFile": "apps/web-admin/src/pages/funds/FundCashReturnDetailPage.vue",
-        "normalizedKeys": [
-          "POST /project-cash-returns/:param/reversals"
-        ]
-      },
-      {
-        "code": "PRODUCTION_WRITE_WRAPPER_WITHOUT_ACTION_OR_CLASSIFICATION",
-        "apiFile": "apps/web-admin/src/api/non-operating-income.api.ts",
-        "wrapper": "reverseNonOperatingIncome",
-        "sourceFile": "apps/web-admin/src/pages/funds/NonOperatingIncomeDetailPage.vue",
-        "normalizedKeys": [
-          "POST /non-operating-incomes/:param/reversals"
-        ]
-      },
-      {
-        "code": "PRODUCTION_WRITE_WRAPPER_WITHOUT_ACTION_OR_CLASSIFICATION",
-        "apiFile": "apps/web-admin/src/api/payment-financial.api.ts",
-        "wrapper": "abandonPaymentCorrection",
-        "sourceFile": "apps/web-admin/src/pages/payments/components/PaymentExecutionCorrectionRefundPanel.vue",
-        "normalizedKeys": [
-          "POST /payment-financial/corrections/:param/abandon"
-        ]
-      },
-      {
-        "code": "PRODUCTION_WRITE_WRAPPER_WITHOUT_ACTION_OR_CLASSIFICATION",
-        "apiFile": "apps/web-admin/src/api/payment-financial.api.ts",
-        "wrapper": "resubmitPaymentCorrection",
-        "sourceFile": "apps/web-admin/src/pages/payments/components/PaymentExecutionCorrectionRefundPanel.vue",
-        "normalizedKeys": [
-          "POST /payment-financial/corrections/:param/resubmit"
-        ]
-      },
-      {
-        "code": "PRODUCTION_WRITE_WRAPPER_WITHOUT_ACTION_OR_CLASSIFICATION",
-        "apiFile": "apps/web-admin/src/api/payment-financial.api.ts",
-        "wrapper": "updatePaymentCorrectionDraft",
-        "sourceFile": "apps/web-admin/src/pages/payments/components/PaymentExecutionCorrectionRefundPanel.vue",
-        "normalizedKeys": [
-          "PATCH /payment-financial/corrections/:param/draft"
-        ]
-      },
-      {
-        "code": "PRODUCTION_WRITE_WRAPPER_WITHOUT_ACTION_OR_CLASSIFICATION",
-        "apiFile": "apps/web-admin/src/api/payment-financial.api.ts",
-        "wrapper": "withdrawPaymentCorrection",
-        "sourceFile": "apps/web-admin/src/pages/payments/components/PaymentExecutionCorrectionRefundPanel.vue",
-        "normalizedKeys": [
-          "POST /payment-financial/corrections/:param/withdraw"
-        ]
-      }
-    ],
+    "uncoveredMutationWrappers": [],
     "parseIssues": [],
     "dynamicEventIssues": [],
     "unresolvedComponentForwards": []

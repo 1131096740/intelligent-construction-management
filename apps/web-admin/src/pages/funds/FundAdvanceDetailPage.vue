@@ -254,11 +254,7 @@ async function reverseAdvanceWithCapability(
   const capability = await fetchFundAdvanceDetail(id);
   const operationAllowed = capability.canReverse;
   if (!operationAllowed) throw new Error("当前单据状态或岗位无权冲销作废");
-  const resolvedPayload =
-    capability.openingTreatment === "post_opening_add" && !payload.expectedRegistrationId
-      ? { ...payload, expectedRegistrationId: capability.currentAccountRegistrationId ?? null }
-      : payload;
-  return reverseFundAdvance(id, resolvedPayload);
+  return reverseFundAdvance(id, payload);
 }
 
 async function downloadFile(file: FundReceiptEvidenceFile) {
@@ -495,10 +491,12 @@ async function submitReverse() {
   busy.value = true;
   actionError.value = "";
   try {
-    await reverseAdvanceWithCapability(detail.value.id, {
+    const latest = await fetchFundAdvanceDetail(detail.value.id).catch(() => detail.value!);
+    detail.value = latest;
+    await reverseAdvanceWithCapability(latest.id, {
       expectedRegistrationId:
-        detail.value.openingTreatment === "post_opening_add"
-          ? (detail.value.currentAccountRegistrationId ?? null)
+        latest.openingTreatment === "post_opening_add"
+          ? (latest.currentAccountRegistrationId ?? null)
           : undefined,
       idempotencyKey: reverseForm.idempotencyKey,
       reason: reverseForm.reason.trim(),
