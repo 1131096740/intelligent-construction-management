@@ -423,6 +423,7 @@
     <t-dialog
       v-model:visible="createDialogVisible"
       attach="body"
+      destroy-on-close
       :header="createForm.entryKind === 'red_offset' ? '红冲收票登记' : '登记收到发票'"
       width="560px"
       :confirm-btn="{ content: createForm.entryKind === 'red_offset' ? '确认红冲登记' : '确认登记收票', theme: createForm.entryKind === 'red_offset' ? 'warning' : 'primary', loading: submittingCreate }"
@@ -545,6 +546,8 @@
 
         <t-form-item label="发票附件（选填，PDF/JPG/PNG/WebP）">
           <t-upload
+            :key="attachmentUploadKey"
+            v-model="attachmentFiles"
             :auto-upload="true"
             :max="1"
             accept=".pdf,.jpg,.jpeg,.png,.webp"
@@ -630,7 +633,7 @@
 
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from "vue";
-import { MessagePlugin } from "tdesign-vue-next";
+import { MessagePlugin, type UploadFile } from "tdesign-vue-next";
 import { useAuthStore } from "../../../auth/auth.store";
 import { useCompactViewport } from "../../../composables/useCompactViewport";
 import {
@@ -841,15 +844,6 @@ async function reload() {
   }
 }
 
-watch(
-  () => props.contractId,
-  () => {
-    recentWarnings.value = [];
-    void reload();
-  },
-  { immediate: true }
-);
-
 function dismissWarning(code: ContractInvoiceReceiptWarning["code"]) {
   recentWarnings.value = recentWarnings.value.filter((item) => item.code !== code);
 }
@@ -858,6 +852,8 @@ function dismissWarning(code: ContractInvoiceReceiptWarning["code"]) {
 const createDialogVisible = ref(false);
 const submittingCreate = ref(false);
 const createError = ref("");
+const attachmentFiles = ref<UploadFile[]>([]);
+const attachmentUploadKey = ref(0);
 const createForm = reactive<{
   entryKind: ContractInvoiceReceiptEntryKind;
   invoiceType: ContractInvoiceReceiptInvoiceType;
@@ -884,6 +880,29 @@ const createForm = reactive<{
   attachmentFileId: ""
 });
 
+function resetCreateAttachmentPicker() {
+  attachmentFiles.value = [];
+  createForm.attachmentFileId = "";
+  attachmentUploadKey.value += 1;
+}
+
+watch(
+  () => props.contractId,
+  () => {
+    recentWarnings.value = [];
+    createDialogVisible.value = false;
+    resetCreateAttachmentPicker();
+    void reload();
+  },
+  { immediate: true }
+);
+
+watch(createDialogVisible, (visible) => {
+  if (!visible) {
+    resetCreateAttachmentPicker();
+  }
+});
+
 function openCreateDialog(
   kind: ContractInvoiceReceiptEntryKind,
   targetReceipt?: ContractInvoiceReceiptItemView
@@ -901,7 +920,7 @@ function openCreateDialog(
   createForm.sellerName = targetReceipt?.sellerName ?? props.counterpartyName ?? "";
   createForm.note = "";
   createForm.reversesReceiptId = kind === "red_offset" && targetReceipt ? targetReceipt.id : "";
-  createForm.attachmentFileId = "";
+  resetCreateAttachmentPicker();
   createDialogVisible.value = true;
 }
 
@@ -956,19 +975,27 @@ async function handleAttachmentUpload(file: { raw?: File }) {
   if (!file.raw) {
     return { status: "fail", error: "未读取到待上传文件" };
   }
+  const targetContractId = props.contractId;
+  const uploadSessionKey = attachmentUploadKey.value;
   try {
-    const uploaded = await uploadInvoiceReceiptFileWithCapability(props.contractId, file.raw);
+    const uploaded = await uploadInvoiceReceiptFileWithCapability(targetContractId, file.raw);
+    if (props.contractId !== targetContractId || attachmentUploadKey.value !== uploadSessionKey) {
+      return { status: "fail", error: "收票弹窗已关闭或切换合同" };
+    }
     createForm.attachmentFileId = uploaded.fileId;
     return { status: "success", response: { url: uploaded.fileId } };
   } catch (error) {
     const msg = extractErrorText(error, "上传发票附件失败");
-    createError.value = msg;
+    if (props.contractId === targetContractId && attachmentUploadKey.value === uploadSessionKey) {
+      createError.value = msg;
+    }
     return { status: "fail", error: msg };
   }
 }
 
 function handleAttachmentRemove() {
   createForm.attachmentFileId = "";
+  attachmentFiles.value = [];
 }
 
 async function handleSubmitCreate() {
@@ -1185,6 +1212,10 @@ defineExpose({
   createDialogVisible,
   createForm,
   createError,
+  attachmentFiles,
+  attachmentUploadKey,
+  handleAttachmentUpload,
+  handleAttachmentRemove,
   openCreateDialog,
   handleSubmitCreate,
   voidDialogVisible,

@@ -53,10 +53,12 @@
           <label class="takeover-scene-select">
             <span class="sr-only">接管场景</span>
             <t-select
-              v-model="selectedSceneKey"
+              :model-value="selectedSceneKey"
               :options="sceneOptions"
               :disabled="!selectedProjectId"
               placeholder="选择补录场景"
+              data-testid="takeover-scene-select"
+              @change="handleSceneSelectChange"
             />
           </label>
           <span v-if="selectedScene" class="takeover-summary">
@@ -666,6 +668,30 @@
     </div>
   </t-dialog>
 
+  <t-dialog
+    attach="body"
+    :visible="sceneSwitchDialogVisible"
+    header="确认切换补录场景"
+    width="min(92vw, 480px)"
+    :close-on-overlay-click="false"
+    destroy-on-close
+    :confirm-btn="{ content: '确认切换并清空草稿', theme: 'warning' }"
+    cancel-btn="保留当前草稿"
+    data-testid="takeover-scene-switch-dialog"
+    @confirm="confirmSceneSwitch"
+    @cancel="cancelSceneSwitch"
+    @close="cancelSceneSwitch"
+  >
+    <div class="takeover-dialog-stack">
+      <t-alert
+        theme="warning"
+        :close="false"
+      >
+        当前已有未保存的补录草稿（页面业务行、已选 Excel 或预检结果）；切换到「{{ pendingSwitchSceneLabel }}」后将清空当前未保存草稿，确认继续切换吗？
+      </t-alert>
+    </div>
+  </t-dialog>
+
   <ApprovalWithdrawDialog
     v-model:visible="withdrawDialogVisible"
     title="撤回历史经营接管批次"
@@ -828,6 +854,45 @@ const confirmError = ref("");
 const activationDialogVisible = ref(false);
 const activateError = ref("");
 const actionSubmitting = ref(false);
+const sceneSwitchDialogVisible = ref(false);
+const pendingSwitchSceneKey = ref("");
+const hasUnsavedImportDraft = computed(
+  () =>
+    draftRows.value.length > 0 ||
+    pendingRows.value.length > 0 ||
+    excelFiles.value.length > 0 ||
+    Boolean(pendingSourceFile.value) ||
+    Boolean(precheckResult.value)
+);
+const pendingSwitchSceneLabel = computed(
+  () => scenes.value.find((scene) => scene.key === pendingSwitchSceneKey.value)?.name ?? "目标场景"
+);
+
+function handleSceneSelectChange(rawNextSceneKey: unknown) {
+  const nextSceneKey =
+    typeof rawNextSceneKey === "string" ? rawNextSceneKey : String(rawNextSceneKey ?? "");
+  if (!nextSceneKey || nextSceneKey === selectedSceneKey.value) return;
+  if (hasUnsavedImportDraft.value) {
+    pendingSwitchSceneKey.value = nextSceneKey;
+    sceneSwitchDialogVisible.value = true;
+    return;
+  }
+  selectedSceneKey.value = nextSceneKey;
+}
+
+function cancelSceneSwitch() {
+  sceneSwitchDialogVisible.value = false;
+  pendingSwitchSceneKey.value = "";
+}
+
+function confirmSceneSwitch() {
+  const nextSceneKey = pendingSwitchSceneKey.value;
+  sceneSwitchDialogVisible.value = false;
+  pendingSwitchSceneKey.value = "";
+  if (!nextSceneKey || nextSceneKey === selectedSceneKey.value) return;
+  selectedSceneKey.value = nextSceneKey;
+}
+
 const deleteBatchError = ref("");
 const draftDialogDirty = computed(
   () =>
@@ -1256,6 +1321,8 @@ onMounted(load);
 onBeforeUnmount(() => { uploadGeneration += 1; });
 
 watch([selectedProjectId, selectedSceneKey], () => {
+  sceneSwitchDialogVisible.value = false;
+  pendingSwitchSceneKey.value = "";
   uploadGeneration += 1; uploadedFiles = new WeakMap(); sourceError.value = "";
   precheckResult.value = null;
   pendingRows.value = [];

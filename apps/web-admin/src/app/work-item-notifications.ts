@@ -65,3 +65,145 @@ export function addedWorkItemNoticeKeys(previous: WorkItemNoticeIndex, next: Wor
     return prior === undefined || (key.length > 64 && prior !== key);
   });
 }
+
+export interface WorkItemsSyncLike<TItem = unknown> {
+  queues: {
+    pending: TItem[];
+  };
+  queueMeta?: {
+    pending?: {
+      total?: number;
+    };
+  };
+  noticePage?: {
+    offset: number;
+    size: number;
+  };
+}
+
+export interface AdminWorkItemSnapshotInput<TWorkItems extends WorkItemsSyncLike> {
+  fullData: TWorkItems | null;
+  fullDataUpdatedAt: number;
+  fullDataSeq: number;
+  noticeData: TWorkItems | null;
+  noticeDataUpdatedAt: number;
+  noticeDataSeq: number;
+  currentNoticeOffset: number;
+  currentPageSize: number;
+}
+
+export interface AdminWorkItemSnapshotResolution<
+  TWorkItems extends WorkItemsSyncLike<TItem>,
+  TItem = TWorkItems["queues"]["pending"][number]
+> {
+  /** Freshest source for navigation badge counts and total pending count. */
+  summarySource: TWorkItems | null;
+  /**
+   * Pending items for the notification bell's active page.
+   * `undefined` means keep the currently rendered bell page untouched (for
+   * example when `fullData` refreshes while the user is viewing page 2/3).
+   */
+  pendingItems: TItem[] | undefined;
+  /** Updated page descriptor when matching notice page data is available. */
+  noticePage: { offset: number; size: number } | undefined;
+}
+
+function pickFresherWorkItemsSource<TWorkItems extends WorkItemsSyncLike>(
+  input: AdminWorkItemSnapshotInput<TWorkItems>
+): { kind: "full" | "notice"; data: TWorkItems } | null {
+  const {
+    fullData,
+    fullDataUpdatedAt,
+    fullDataSeq,
+    noticeData,
+    noticeDataUpdatedAt,
+    noticeDataSeq,
+    currentNoticeOffset
+  } = input;
+
+  if (!fullData && !noticeData) return null;
+  if (fullData && !noticeData) return { kind: "full", data: fullData };
+  if (!fullData && noticeData) return { kind: "notice", data: noticeData };
+
+  if (noticeDataUpdatedAt !== fullDataUpdatedAt) {
+    return noticeDataUpdatedAt > fullDataUpdatedAt
+      ? { kind: "notice", data: noticeData! }
+      : { kind: "full", data: fullData! };
+  }
+  if (noticeDataSeq !== fullDataSeq) {
+    return noticeDataSeq > fullDataSeq
+      ? { kind: "notice", data: noticeData! }
+      : { kind: "full", data: fullData! };
+  }
+  return currentNoticeOffset > 0
+    ? { kind: "notice", data: noticeData! }
+    : { kind: "full", data: fullData! };
+}
+
+/**
+ * Separates full-list refreshes (`HomePage` / `ApprovalCenterPage`) from
+ * paginated notification-bell snapshots (`x-work-item-notices`), preventing
+ * stale or page-1 `fullData` from pulling page 2/3 of the bell back to page 1
+ * or overriding fresher 30-second auto-refresh snapshots.
+ */
+export function resolveAdminWorkItemSnapshot<
+  TWorkItems extends WorkItemsSyncLike<TItem>,
+  TItem = TWorkItems["queues"]["pending"][number]
+>(
+  input: AdminWorkItemSnapshotInput<TWorkItems>
+): AdminWorkItemSnapshotResolution<TWorkItems, TItem> {
+  const fresher = pickFresherWorkItemsSource(input);
+  if (!fresher) {
+    return { summarySource: null, pendingItems: undefined, noticePage: undefined };
+  }
+
+  const pageSize = Math.max(1, input.currentPageSize || 30);
+  const noticeOffset = input.noticeData?.noticePage?.offset ?? 0;
+  const noticeMatchesCurrentPage =
+    Boolean(input.noticeData) && noticeOffset === input.currentNoticeOffset;
+
+  if (input.currentNoticeOffset > 0) {
+    if (noticeMatchesCurrentPage && input.noticeData) {
+      return {
+        summarySource: fresher.data,
+        pendingItems: input.noticeData.queues.pending,
+        noticePage: input.noticeData.noticePage
+      };
+    }
+    return {
+      summarySource: fresher.data,
+      pendingItems: undefined,
+      noticePage: undefined
+    };
+  }
+
+  if (fresher.kind === "notice" && noticeMatchesCurrentPage && input.noticeData) {
+    return {
+      summarySource: fresher.data,
+      pendingItems: input.noticeData.queues.pending,
+      noticePage: input.noticeData.noticePage
+    };
+  }
+
+  if (fresher.kind === "full" && input.fullData) {
+    return {
+      summarySource: fresher.data,
+      pendingItems: input.fullData.queues.pending.slice(0, pageSize),
+      noticePage: undefined
+    };
+  }
+
+  if (noticeMatchesCurrentPage && input.noticeData) {
+    return {
+      summarySource: fresher.data,
+      pendingItems: input.noticeData.queues.pending,
+      noticePage: input.noticeData.noticePage
+    };
+  }
+
+  return {
+    summarySource: fresher.data,
+    pendingItems: undefined,
+    noticePage: undefined
+  };
+}

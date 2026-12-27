@@ -537,6 +537,8 @@ function handleRevisePartySelect(value: string | number | boolean) {
 
 async function handleReviseAttachmentUpload(files: UploadFile[]) {
   if (!capabilities.value?.canRevise || !files.length || !item.value) return;
+  const targetAdvanceId = item.value.id;
+  const seqAtStart = detailRequestSeq;
   reviseUploading.value = true;
   clearFeedback();
   try {
@@ -548,14 +550,18 @@ async function handleReviseAttachmentUpload(files: UploadFile[]) {
         file.raw,
         file.name || file.raw.name || "急付附件"
       );
+      if (seqAtStart !== detailRequestSeq || advanceId.value !== targetAdvanceId) return;
       if (!reviseAttachments.value.some((a) => a.id === uploaded.id)) {
         reviseAttachments.value.push({ id: uploaded.id, originalName: uploaded.originalName });
       }
     }
   } catch (error) {
+    if (seqAtStart !== detailRequestSeq || advanceId.value !== targetAdvanceId) return;
     feedbackError.value = formatUnknownApiError(error, "上传附件失败");
   } finally {
-    reviseUploading.value = false;
+    if (seqAtStart === detailRequestSeq) {
+      reviseUploading.value = false;
+    }
   }
 }
 
@@ -1057,19 +1063,25 @@ const execConfirmButtonLabel = computed(() =>
 async function handleExecVoucherUpload(files: UploadFile[]) {
   const first = files[0];
   if (!capabilities.value?.canExecute || !first?.raw || !item.value) return;
+  const targetAdvanceId = item.value.id;
+  const seqAtStart = detailRequestSeq;
   execUploading.value = true;
   clearFeedback();
   try {
     const uploaded = await uploadTemporaryContractAdvanceVoucher(
-      item.value.id,
+      targetAdvanceId,
       first.raw,
       first.name || first.raw.name || "银行打款回单"
     );
+    if (seqAtStart !== detailRequestSeq || advanceId.value !== targetAdvanceId) return;
     execVoucher.value = { id: uploaded.id, originalName: uploaded.originalName };
   } catch (error) {
+    if (seqAtStart !== detailRequestSeq || advanceId.value !== targetAdvanceId) return;
     feedbackError.value = formatUnknownApiError(error, "上传银行打款凭证失败");
   } finally {
-    execUploading.value = false;
+    if (seqAtStart === detailRequestSeq) {
+      execUploading.value = false;
+    }
   }
 }
 
@@ -1280,19 +1292,25 @@ const refundDialogError = ref("");
 async function handleRefundVoucherUpload(files: UploadFile[]) {
   const first = files[0];
   if (!capabilities.value?.canRefund || !first?.raw || !item.value) return;
+  const targetAdvanceId = item.value.id;
+  const seqAtStart = detailRequestSeq;
   refundUploading.value = true;
   clearFeedback();
   try {
     const uploaded = await uploadTemporaryContractAdvanceVoucher(
-      item.value.id,
+      targetAdvanceId,
       first.raw,
       first.name || first.raw.name || "银行退款回单"
     );
+    if (seqAtStart !== detailRequestSeq || advanceId.value !== targetAdvanceId) return;
     refundVoucher.value = { id: uploaded.id, originalName: uploaded.originalName };
   } catch (error) {
+    if (seqAtStart !== detailRequestSeq || advanceId.value !== targetAdvanceId) return;
     feedbackError.value = formatUnknownApiError(error, "上传银行退款回单失败");
   } finally {
-    refundUploading.value = false;
+    if (seqAtStart === detailRequestSeq) {
+      refundUploading.value = false;
+    }
   }
 }
 
@@ -1423,10 +1441,12 @@ useUnsavedChangesGuard({
     Boolean(
       approveComment.value.trim() ||
       approveSelfReason.value.trim() ||
+      execVoucher.value ||
       execNote.value.trim() ||
       bindContractId.value !== defaultBindContractId.value ||
       bindNote.value.trim() ||
       refundExecutionId.value !== defaultRefundExecutionId.value ||
+      refundVoucher.value ||
       refundReason.value.trim() ||
       expenseReason.value.trim()
     )
@@ -1435,10 +1455,13 @@ useUnsavedChangesGuard({
     approveComment.value = "";
     approveSelfReason.value = "";
     approveSelfPassword.value = "";
+    execVoucher.value = null;
     execNote.value = "";
+    execDirectorProxyReason.value = "";
     bindContractId.value = defaultBindContractId.value;
     bindNote.value = "";
     refundExecutionId.value = defaultRefundExecutionId.value;
+    refundVoucher.value = null;
     refundReason.value = "";
     expenseReason.value = "";
     expenseReviewComments.value = {};
@@ -1662,9 +1685,12 @@ async function submitExpenseConversionApproval(values: { reason: string; passwor
 }
 
 function resetTemporaryAdvanceTransientState() {
+  detailRequestSeq += 1;
   loadError.value = "";
   feedbackError.value = "";
   feedbackSuccess.value = "";
+  reviseAttachments.value = [];
+  reviseUploading.value = false;
   approveComment.value = "";
   approveAmountYuan.value = "";
   approveSelfReason.value = "";
@@ -1676,16 +1702,32 @@ function resetTemporaryAdvanceTransientState() {
   withdrawDialogVisible.value = false;
   withdrawReason.value = "";
   projectSwitchDialogVisible.value = false;
+  execPaidAt.value = "";
+  execAmountYuan.value = "";
+  execVoucher.value = null;
+  execUploading.value = false;
   execDialogVisible.value = false;
   execDialogError.value = "";
   execNote.value = "";
   execDirectorProxyReason.value = "";
+  activeClosureTab.value = "bind";
+  bindContractId.value = "";
+  defaultBindContractId.value = "";
+  bindAmountYuan.value = "";
   bindDialogVisible.value = false;
   bindDialogError.value = "";
   bindNote.value = "";
+  refundExecutionId.value = "";
+  defaultRefundExecutionId.value = "";
+  refundReceivedAt.value = "";
+  refundAmountYuan.value = "";
+  refundVoucher.value = null;
+  refundUploading.value = false;
   refundDialogVisible.value = false;
   refundDialogError.value = "";
   refundReason.value = "";
+  expenseCategory.value = "temporary_service";
+  expenseAmountYuan.value = "";
   expenseRequestDialogVisible.value = false;
   expenseRequestDialogError.value = "";
   expenseReason.value = "";

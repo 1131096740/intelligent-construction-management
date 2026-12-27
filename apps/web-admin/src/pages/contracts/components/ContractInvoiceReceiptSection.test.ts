@@ -133,6 +133,10 @@ interface ExposedSection {
     attachmentFileId: string;
   };
   createError: Ref<string>;
+  attachmentFiles: Ref<Array<{ name?: string; raw?: File }>>;
+  attachmentUploadKey: Ref<number>;
+  handleAttachmentUpload: (file: { raw?: File }) => Promise<{ status: string; response?: { url: string }; error?: string }>;
+  handleAttachmentRemove: () => void;
   openCreateDialog: (kind: "receipt" | "red_offset", target?: ContractInvoiceReceiptItemView) => void;
   handleSubmitCreate: () => Promise<void>;
   voidDialogVisible: Ref<boolean>;
@@ -395,6 +399,57 @@ describe("ContractInvoiceReceiptSection", () => {
     expect(mocks.voidReceipt).toHaveBeenCalledWith("ct-1", "rcpt-1", {
       voidReason: "重复入账"
     });
+    scope.stop();
+  });
+
+  it("resets t-upload file list and remount key when create dialog closes or reopens a second time", async () => {
+    mocks.fetchReceipts.mockResolvedValue(sampleLedger());
+    mocks.uploadFile
+      .mockResolvedValueOnce({ fileId: "inv-file-1", originalName: "第一张发票.pdf" })
+      .mockResolvedValueOnce({ fileId: "inv-file-2", originalName: "第二张发票.pdf" });
+
+    const source = readFileSync(
+      new URL("./ContractInvoiceReceiptSection.vue", import.meta.url),
+      "utf8"
+    );
+    expect(source).toContain(':key="attachmentUploadKey"');
+    expect(source).toContain('v-model="attachmentFiles"');
+    expect(source).toContain("destroy-on-close");
+
+    const { scope, exposed } = mountSection({
+      contractId: "ct-1",
+      userRoleKeys: ["finance_accountant"]
+    });
+    await flushMicrotasks();
+
+    // 1st open & upload
+    exposed.openCreateDialog("receipt");
+    const firstKey = exposed.attachmentUploadKey.value;
+    const file1 = new File(["pdf-1"], "第一张发票.pdf", { type: "application/pdf" });
+    exposed.attachmentFiles.value = [{ name: file1.name, raw: file1 }];
+    const res1 = await exposed.handleAttachmentUpload({ raw: file1 });
+    expect(res1.status).toBe("success");
+    expect(exposed.createForm.attachmentFileId).toBe("inv-file-1");
+
+    // Closing dialog resets file list, attachmentFileId, and bumps upload key
+    exposed.createDialogVisible.value = false;
+    await flushMicrotasks();
+    expect(exposed.attachmentFiles.value).toEqual([]);
+    expect(exposed.createForm.attachmentFileId).toBe("");
+    expect(exposed.attachmentUploadKey.value).toBeGreaterThan(firstKey);
+
+    // 2nd open resets again cleanly and allows selecting & uploading a new file
+    const keyAfterClose = exposed.attachmentUploadKey.value;
+    exposed.openCreateDialog("receipt");
+    expect(exposed.attachmentFiles.value).toEqual([]);
+    expect(exposed.createForm.attachmentFileId).toBe("");
+    expect(exposed.attachmentUploadKey.value).toBeGreaterThan(keyAfterClose);
+
+    const file2 = new File(["pdf-2"], "第二张发票.pdf", { type: "application/pdf" });
+    exposed.attachmentFiles.value = [{ name: file2.name, raw: file2 }];
+    const res2 = await exposed.handleAttachmentUpload({ raw: file2 });
+    expect(res2.status).toBe("success");
+    expect(exposed.createForm.attachmentFileId).toBe("inv-file-2");
     scope.stop();
   });
 });

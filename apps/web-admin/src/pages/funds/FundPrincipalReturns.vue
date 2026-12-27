@@ -248,6 +248,9 @@ watch(
   () => {
     payerRegistrationId.value = payer.value?.currentRegistrationId ?? null;
     allocations.value = {};
+    if (payer.value?.kind !== "company") {
+      form.bankFeeYuan = "";
+    }
   }
 );
 
@@ -358,6 +361,8 @@ watch(
     error.value = "";
     notice.value = "";
     selected.value = null;
+    form.directorProxyReason = "";
+    form.bankFeeYuan = "";
     form.password = "";
     recoveryPassword.value = "";
     storageReady.value = false;
@@ -381,6 +386,8 @@ watch(
     selected.value = null;
     error.value = "";
     notice.value = "";
+    form.directorProxyReason = "";
+    form.bankFeeYuan = "";
     form.password = "";
     recoveryPassword.value = "";
     reverseTarget.value = null;
@@ -402,6 +409,7 @@ function open(selection: Selection) {
     paidOn: chinaDateOnly(),
     note: prefillDraft ? (selection.application.reason ?? "") : "",
     directorProxyReason: "",
+    bankFeeYuan: "",
     password: ""
   });
   allocations.value = {};
@@ -411,6 +419,8 @@ function open(selection: Selection) {
 function close() {
   if (busy.value) return;
   selected.value = null;
+  form.directorProxyReason = "";
+  form.bankFeeYuan = "";
   form.password = "";
 }
 
@@ -541,6 +551,9 @@ async function run(command: PrincipalReturnCommand, mode: "new" | "check" | "ret
     } else {
       pending.value = null;
       selected.value = null;
+      form.directorProxyReason = "";
+      form.bankFeeYuan = "";
+      form.password = "";
       notice.value =
         result.kind === "recorded"
           ? "已核对到归还办理回执"
