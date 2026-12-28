@@ -428,4 +428,64 @@ describe("ArchiveBundleService", () => {
     expect(manifestText).not.toContain("TMP-SECRET-DRAFT-001");
     expect(manifestText).not.toContain("机密未提交私人草稿合同");
   });
+
+  it("excludes reversed expenseClaimPaymentExecution vouchers and unpaid claim ArchiveRecords from project archive ZIP while keeping confirmed vouchers", async () => {
+    const { service, project, prisma, objects, file, files } = fixture();
+    objects.set("voucher-confirmed", file("voucher-confirmed", "已生效报销凭证.pdf"));
+    objects.set("voucher-batch-confirmed", file("voucher-batch-confirmed", "已生效批量报销凭证.pdf"));
+    objects.set("voucher-reversed", file("voucher-reversed", "已冲销报销凭证.pdf"));
+    objects.set("voucher-batch-reversed", file("voucher-batch-reversed", "已冲销批量报销凭证.pdf"));
+    objects.set("final-pdf-paid", file("final-pdf-paid", "已付讫报销归档单.pdf"));
+    objects.set("final-pdf-reversed-stale", file("final-pdf-reversed-stale", "待付残留旧归档单.pdf"));
+
+    prisma.expenseClaim.findMany.mockResolvedValue([
+      { id: "expense-paid", status: "paid" },
+      { id: "expense-reversed", status: "approved_pending_payment" }
+    ]);
+    // Return mixed confirmed + reversed executions to verify both DB where clause and JS defense-in-depth
+    prisma.expenseClaimPaymentExecution.findMany.mockResolvedValue([
+      { status: "confirmed", voucherFileId: "voucher-confirmed", paymentBatch: null },
+      { status: "confirmed", voucherFileId: null, paymentBatch: { voucherFileId: "voucher-batch-confirmed" } },
+      { status: "reversed", voucherFileId: "voucher-reversed", paymentBatch: null },
+      { status: "reversed", voucherFileId: null, paymentBatch: { voucherFileId: "voucher-batch-reversed" } }
+    ]);
+    prisma.archiveRecord.findMany.mockImplementation(async ({ where }: { where?: { OR?: Array<{ businessType: string; businessId?: { in?: string[] } }> } }) => {
+      const expenseClause = where?.OR?.find((clause) => clause.businessType === "expense_claim");
+      const allowedIds = expenseClause?.businessId?.in ?? [];
+      const rows = [
+        { businessId: "expense-paid", fileId: "final-pdf-paid" },
+        { businessId: "expense-reversed", fileId: "final-pdf-reversed-stale" }
+      ];
+      return rows.filter((row) => allowedIds.includes(row.businessId)).map(({ fileId }) => ({ fileId }));
+    });
+
+    const bundle = await service.downloadProject(project.id, "actor");
+    const zip = new PizZip(bundle.buffer);
+
+    expect(prisma.expenseClaimPaymentExecution.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { expenseClaimId: { in: ["expense-paid", "expense-reversed"] }, status: "confirmed" }
+      })
+    );
+    expect(prisma.archiveRecord.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          OR: expect.arrayContaining([
+            { businessType: "expense_claim", businessId: { in: ["expense-paid"] } }
+          ])
+        }
+      })
+    );
+
+    expect(zip.file("04-费用报销/已生效报销凭证.pdf")).not.toBeNull();
+    expect(zip.file("04-费用报销/已生效批量报销凭证.pdf")).not.toBeNull();
+    expect(zip.file("04-费用报销/已付讫报销归档单.pdf")).not.toBeNull();
+    expect(zip.file("04-费用报销/已冲销报销凭证.pdf")).toBeNull();
+    expect(zip.file("04-费用报销/已冲销批量报销凭证.pdf")).toBeNull();
+    expect(zip.file("04-费用报销/待付残留旧归档单.pdf")).toBeNull();
+
+    expect(files.getFileBuffer).not.toHaveBeenCalledWith("voucher-reversed");
+    expect(files.getFileBuffer).not.toHaveBeenCalledWith("voucher-batch-reversed");
+    expect(files.getFileBuffer).not.toHaveBeenCalledWith("final-pdf-reversed-stale");
+  });
 });

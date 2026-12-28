@@ -26,6 +26,10 @@ import {
 } from "./payment-financial-funding";
 
 const FINANCE_FACT_ROLES = ["finance_staff", "finance_director", "comprehensive_director"] as const;
+const PAYMENT_FINANCE_ARCHIVE_TEMPLATE_KEY = "payment_finance_archive";
+const PAYMENT_FINANCE_ARCHIVE_SUPERSEDED_TEMPLATE_KEY = "payment_finance_archive__superseded";
+const PAYMENT_REQUEST_ARCHIVE_BUSINESS_TYPE = "payment_request";
+const PAYMENT_REQUEST_ARCHIVE_SUPERSEDED_BUSINESS_TYPE = "payment_request__superseded";
 
 async function readRefundCapacity(tx: Prisma.TransactionClient, paymentId: string, executionId: string) {
   let rows: Array<{ effective_amount: bigint; effective_day: Date; refunded_amount: Prisma.Decimal }>;
@@ -629,6 +633,12 @@ export class PaymentRefundService {
             }
           });
         }
+        await this.invalidateStaleFinanceArchivePdf(tx, {
+          payment: { id: payment.id, code: payment.code, projectId: payment.projectId },
+          actorUserId,
+          executionId: execution.id,
+          refundId: refund.id
+        });
         await this.audit.record(tx, {
           actorUserId,
           action: "payment.execution.refund",
@@ -675,6 +685,102 @@ export class PaymentRefundService {
       if (message.includes("payment_execution_refund_is_append_only")) throw refundRejected("退款事实不可修改或删除");
       throw error;
     }
+  }
+
+  private async invalidateStaleFinanceArchivePdf(
+    tx: Prisma.TransactionClient,
+    input: {
+      payment: { id: string; code: string; projectId: string };
+      actorUserId: string;
+      executionId: string;
+      refundId: string;
+    }
+  ) {
+    const pdfClient = (tx as unknown as {
+      pdfDocument?: Prisma.TransactionClient["pdfDocument"];
+    }).pdfDocument;
+    if (
+      typeof pdfClient?.findMany !== "function" ||
+      typeof pdfClient?.updateMany !== "function"
+    ) {
+      return;
+    }
+
+    const stalePdfs = await pdfClient.findMany({
+      where: {
+        businessType: PAYMENT_REQUEST_ARCHIVE_BUSINESS_TYPE,
+        businessId: input.payment.id,
+        templateKey: PAYMENT_FINANCE_ARCHIVE_TEMPLATE_KEY
+      },
+      select: { id: true, fileId: true }
+    });
+    if (!stalePdfs.length) {
+      return;
+    }
+
+    const pdfDocumentIds = stalePdfs.map((doc) => doc.id);
+    const fileIds = Array.from(new Set(stalePdfs.map((doc) => doc.fileId)));
+    const archiveClient = (tx as unknown as {
+      archiveRecord?: Prisma.TransactionClient["archiveRecord"];
+    }).archiveRecord;
+    const staleArchives =
+      fileIds.length > 0 &&
+      typeof archiveClient?.findMany === "function" &&
+      typeof archiveClient?.updateMany === "function"
+        ? await archiveClient.findMany({
+            where: {
+              businessType: PAYMENT_REQUEST_ARCHIVE_BUSINESS_TYPE,
+              businessId: input.payment.id,
+              fileId: { in: fileIds }
+            },
+            select: { id: true, fileId: true }
+          })
+        : [];
+    const archiveRecordIds = staleArchives.map((record) => record.id);
+
+    await pdfClient.updateMany({
+      where: {
+        id: { in: pdfDocumentIds },
+        businessType: PAYMENT_REQUEST_ARCHIVE_BUSINESS_TYPE,
+        businessId: input.payment.id,
+        templateKey: PAYMENT_FINANCE_ARCHIVE_TEMPLATE_KEY
+      },
+      data: {
+        templateKey: PAYMENT_FINANCE_ARCHIVE_SUPERSEDED_TEMPLATE_KEY
+      }
+    });
+    if (archiveRecordIds.length > 0 && archiveClient?.updateMany) {
+      await archiveClient.updateMany({
+        where: {
+          id: { in: archiveRecordIds },
+          businessType: PAYMENT_REQUEST_ARCHIVE_BUSINESS_TYPE,
+          businessId: input.payment.id
+        },
+        data: {
+          businessType: PAYMENT_REQUEST_ARCHIVE_SUPERSEDED_BUSINESS_TYPE
+        }
+      });
+    }
+
+    await this.audit.record(tx, {
+      actorUserId: input.actorUserId,
+      action: "payment.pdf_archive.invalidate",
+      businessType: PAYMENT_REQUEST_ARCHIVE_BUSINESS_TYPE,
+      businessId: input.payment.id,
+      metadata: {
+        code: input.payment.code,
+        projectId: input.payment.projectId,
+        templateKey: PAYMENT_FINANCE_ARCHIVE_TEMPLATE_KEY,
+        supersededTemplateKey: PAYMENT_FINANCE_ARCHIVE_SUPERSEDED_TEMPLATE_KEY,
+        supersededBusinessType: PAYMENT_REQUEST_ARCHIVE_SUPERSEDED_BUSINESS_TYPE,
+        reason: "payment_refund",
+        refundId: input.refundId,
+        executionId: input.executionId,
+        pdfDocumentIds,
+        archiveRecordIds,
+        fileIds
+      }
+    });
   }
 
   private async refundView(tx: Prisma.TransactionClient, refund: {

@@ -152,6 +152,11 @@ const COMPREHENSIVE_ROLE: RoleKey = "comprehensive_director";
 const FINAL_ROLES: RoleKey[] = ["chairman", "general_manager"];
 const PAYMENT_SUBJECT_ADJUSTMENT_ROLES: RoleKey[] = ["finance_staff", "finance_director", "comprehensive_director"];
 const LOAN_FUNDING_CHANNEL_ADJUSTMENT_ROLES: RoleKey[] = ["finance_director", "comprehensive_director"];
+const EXPENSE_CLAIM_FINAL_PDF_TEMPLATE_KEYS = [
+  "expense_claim_final_payment_a5",
+  "expense_claim_loan_final_disbursement_a5"
+] as const;
+const SUPERSEDED_ARCHIVE_SUFFIX = "__superseded";
 const INCIDENTAL_EXPENSE_CATEGORIES = [
   "temporary_service",
   "temporary_machinery_shift",
@@ -1633,14 +1638,17 @@ export class ExpenseClaimService {
           orderBy: [{ paidAt: "asc" }, { createdAt: "asc" }]
         })
         : Promise.resolve([]),
-      this.prisma.pdfDocument.findFirst({
-        where: {
-          businessType: "expense_claim",
-          businessId: claim.id,
-          templateKey: claim.claimType === "reimbursement" ? "expense_claim_final_payment_a5" : "expense_claim_loan_final_disbursement_a5"
-        },
-        select: { id: true, fileId: true, createdAt: true }
-      })
+      ((claim.claimType === "reimbursement" && claim.status === "paid") ||
+        (claim.claimType === "loan" && claim.status === "disbursed"))
+        ? this.prisma.pdfDocument.findFirst({
+            where: {
+              businessType: "expense_claim",
+              businessId: claim.id,
+              templateKey: claim.claimType === "reimbursement" ? "expense_claim_final_payment_a5" : "expense_claim_loan_final_disbursement_a5"
+            },
+            select: { id: true, fileId: true, createdAt: true }
+          })
+        : Promise.resolve(null)
     ]);
     const attachmentFileIds = attachments.map((attachment) => attachment.fileId);
     const paymentExecutionIds = paymentExecutions.map((execution) => execution.id);
@@ -4939,6 +4947,81 @@ export class ExpenseClaimService {
           }
         });
 
+        // 冲销实付后以纯 UPDATE 标记旧付讫/放款归档 PDF 与档案索引失效（零 DELETE 兼容 jiangkong_runtime 最小权限，保留 FileObject 与 approval_form 审批单）
+        const staleFinalPdfs =
+          typeof tx.pdfDocument?.findMany === "function"
+            ? await tx.pdfDocument.findMany({
+                where: {
+                  businessType: "expense_claim",
+                  businessId: claim.id,
+                  templateKey: { in: [...EXPENSE_CLAIM_FINAL_PDF_TEMPLATE_KEYS] }
+                },
+                select: { id: true, fileId: true, templateKey: true }
+              })
+            : [];
+        const stalePdfDocumentIds = staleFinalPdfs.map((row) => row.id);
+        const staleFileIds = [...new Set(staleFinalPdfs.map((row) => row.fileId))];
+        const staleTemplateKeys = [...new Set(staleFinalPdfs.map((row) => row.templateKey))];
+        const staleArchiveRecords =
+          staleFileIds.length > 0 && typeof tx.archiveRecord?.findMany === "function"
+            ? await tx.archiveRecord.findMany({
+                where: {
+                  businessType: "expense_claim",
+                  businessId: claim.id,
+                  fileId: { in: staleFileIds }
+                },
+                select: { id: true, fileId: true }
+              })
+            : [];
+        const staleArchiveRecordIds = staleArchiveRecords.map((row) => row.id);
+        const supersededTemplateKeys: string[] = [];
+        for (const templateKey of EXPENSE_CLAIM_FINAL_PDF_TEMPLATE_KEYS) {
+          const matchingIds = staleFinalPdfs
+            .filter((row) => row.templateKey === templateKey)
+            .map((row) => row.id);
+          if (matchingIds.length === 0) continue;
+          const supersededKey = `${templateKey}${SUPERSEDED_ARCHIVE_SUFFIX}`;
+          supersededTemplateKeys.push(supersededKey);
+          await tx.pdfDocument.updateMany({
+            where: {
+              id: { in: matchingIds },
+              businessType: "expense_claim",
+              businessId: claim.id,
+              templateKey
+            },
+            data: { templateKey: supersededKey }
+          });
+        }
+        const supersededArchiveBusinessType = `expense_claim${SUPERSEDED_ARCHIVE_SUFFIX}`;
+        if (staleArchiveRecordIds.length > 0) {
+          await tx.archiveRecord.updateMany({
+            where: {
+              id: { in: staleArchiveRecordIds },
+              businessType: "expense_claim",
+              businessId: claim.id
+            },
+            data: { businessType: supersededArchiveBusinessType }
+          });
+        }
+        if (stalePdfDocumentIds.length > 0 || staleArchiveRecordIds.length > 0) {
+          await this.audit.record(tx, {
+            actorUserId,
+            action: "expense_claim.reimbursement.final_pdf.invalidate",
+            businessType: "expense_claim",
+            businessId: claim.id,
+            metadata: {
+              executionId: execution.id,
+              reason,
+              pdfDocumentIds: stalePdfDocumentIds,
+              archiveRecordIds: staleArchiveRecordIds,
+              fileIds: staleFileIds,
+              templateKeys: staleTemplateKeys,
+              supersededTemplateKeys,
+              supersededBusinessType: staleArchiveRecordIds.length > 0 ? supersededArchiveBusinessType : null
+            }
+          });
+        }
+
         if (claim.projectId && this.operatingLedger && typeof tx.operatingFact?.findUnique === "function") {
           const originalFact = await tx.operatingFact.findUnique({
             where: {
@@ -5116,7 +5199,6 @@ export class ExpenseClaimService {
       loadLinkedProcurementsForClaims(this.prisma, [claimId])
     ]);
     if (!claim || claim.claimType !== "reimbursement") throw new NotFoundException("费用报销申请不存在");
-    if (existingPdf) return { pdfDocumentId: existingPdf.id, fileId: existingPdf.fileId, existed: true };
     const paymentIds = payments.map((payment) => payment.id);
     const paymentRefunds = paymentIds.length
       ? await this.prisma.paymentExecutionRefund.findMany({
@@ -5136,12 +5218,14 @@ export class ExpenseClaimService {
     const executionNetPaidCents = payments.reduce((total, payment) => total + payment.amountCents, 0n) - refundedCents;
     if (
       claim.status !== "paid" ||
+      payments.length === 0 ||
       claim.companyPayableAmountCents <= 0n ||
       capacity.netPaidCents !== claim.companyPayableAmountCents ||
       executionNetPaidCents !== claim.companyPayableAmountCents
     ) {
       throw new BadRequestException("公司补付全部完成后才能生成付讫凭证 PDF");
     }
+    if (existingPdf) return { pdfDocumentId: existingPdf.id, fileId: existingPdf.fileId, existed: true };
     const project = claim.projectId
       ? await this.prisma.project.findUnique({ where: { id: claim.projectId }, select: { code: true, name: true } })
       : null;
@@ -5177,6 +5261,17 @@ export class ExpenseClaimService {
     });
     const file = await this.files.uploadPrivateFile({ originalName: `${claim.code}-expense-claim-final-payment-a5.pdf`, mimeType: "application/pdf", sizeBytes: buffer.length, uploadedByUserId: actorUserId, buffer });
     return this.prisma.$transaction(async (tx) => {
+      const latestClaim =
+        typeof tx.$queryRaw === "function"
+          ? (
+              await tx.$queryRaw<Array<{ status: string }>>(
+                Prisma.sql`SELECT "status" FROM "ExpenseClaim" WHERE "id" = ${claim.id} FOR SHARE`
+              )
+            )[0] ?? null
+          : await tx.expenseClaim.findUnique({ where: { id: claim.id }, select: { status: true } });
+      if (!latestClaim || latestClaim.status !== "paid") {
+        throw new BadRequestException("公司补付全部完成后才能生成付讫凭证 PDF");
+      }
       const duplicate = await tx.pdfDocument.findFirst({ where: { businessType: "expense_claim", businessId: claim.id, templateKey: "expense_claim_final_payment_a5" } });
       if (duplicate) return { pdfDocumentId: duplicate.id, fileId: duplicate.fileId, existed: true };
       const pdfDocument = await tx.pdfDocument.create({ data: { businessType: "expense_claim", businessId: claim.id, fileId: file.id, templateKey: "expense_claim_final_payment_a5" } });
@@ -5617,16 +5712,17 @@ export class ExpenseClaimService {
       })
     ]);
     if (!claim || claim.claimType !== "loan") throw new NotFoundException("暂支备用金申请不存在");
-    if (existingPdf) {
-      return { pdfDocumentId: existingPdf.id, fileId: existingPdf.fileId, existed: true };
-    }
     const totalDisbursed = disbursements.reduce((sum, entry) => sum + entry.amountCents, 0n);
     if (
       claim.status !== "disbursed" ||
+      disbursements.length === 0 ||
       claim.fundedAmountCents !== claim.requestedAmountCents ||
       totalDisbursed !== claim.requestedAmountCents
     ) {
       throw new BadRequestException("暂支放款全部完成后才能生成放款凭证 PDF");
+    }
+    if (existingPdf) {
+      return { pdfDocumentId: existingPdf.id, fileId: existingPdf.fileId, existed: true };
     }
     const accountIds = [...new Set(disbursements.flatMap((entry) => entry.fundAccountId ? [entry.fundAccountId] : []))];
     const [project, accounts] = await Promise.all([
@@ -5687,6 +5783,20 @@ export class ExpenseClaimService {
       buffer
     });
     return this.prisma.$transaction(async (tx) => {
+      const latestClaim =
+        typeof tx.$queryRaw === "function"
+          ? (
+              await tx.$queryRaw<Array<{ status: string }>>(
+                Prisma.sql`SELECT "status" FROM "ExpenseClaim" WHERE "id" = ${claim.id} FOR SHARE`
+              )
+            )[0] ?? null
+          : await tx.expenseClaim.findUnique({
+              where: { id: claim.id },
+              select: { status: true }
+            });
+      if (!latestClaim || latestClaim.status !== "disbursed") {
+        throw new BadRequestException("暂支放款全部完成后才能生成放款凭证 PDF");
+      }
       const duplicate = await tx.pdfDocument.findFirst({
         where: {
           businessType: "expense_claim",

@@ -132,7 +132,14 @@ type PaymentPageBindings = {
     approvalComment: string;
     selfReviewReason: string;
     selfReviewPassword: string;
+    downloadFileId: string;
   };
+  canAdjustApprovedAmount: MutableValue<boolean>;
+  isAffiliatePayment: MutableValue<boolean>;
+  affiliatePaymentExecutionNotice: MutableValue<string>;
+  paymentApproveConfirmText: MutableValue<string>;
+  paymentHeaderPartyFacts: MutableValue<Array<{ label: string; value: string }>>;
+  paymentExecutionActionEnabled: () => boolean;
   paymentApprovalCapability: MutableValue<unknown>;
   paymentApprovalPanelResetKey: MutableValue<string>;
   paymentDetail: MutableValue<unknown>;
@@ -278,7 +285,8 @@ describe("payment approve/reject page ownership", () => {
 
   it("freezes approve amount, comment and self-review credentials behind the fixed handler", async () => {
     const { bindings, scope } = setupReviewPage({
-      requiresSelfReviewConfirmation: true
+      requiresSelfReviewConfirmation: true,
+      canAdjustApprovedAmount: true
     });
     bindings.paymentActionForm.approvedAmountYuan = "50000";
     bindings.paymentActionForm.approvalComment = "  同意按核定金额付款  ";
@@ -808,6 +816,256 @@ describe("payment approve/reject page ownership", () => {
       scope.stop();
     }
   });
+
+  it("uses explicit isAffiliateDirectPayment so outside and upward contracts containing 施工企业 never trigger affiliate-only warnings or hide cashier execution", () => {
+    const { bindings, scope } = setupPage();
+    try {
+      const outsideDetail = {
+        ...paymentDetail({
+          isAffiliateDirectPayment: false,
+          actionEnabled: true
+        }),
+        payerCompanyName: "我方公司",
+        meta: [{ label: "合同分类", value: "表外（施工企业签约）" }],
+        availableActions: [
+          {
+            key: "record_execution",
+            label: "登记实付",
+            kind: "primary",
+            enabled: true,
+            disabledReason: null,
+            requiredRoles: ["finance_staff"]
+          }
+        ]
+      };
+      bindings.paymentDetail.value = structuredClone(outsideDetail);
+      bindings.paymentApprovalCapability.value = outsideDetail;
+
+      expect(bindings.isAffiliatePayment.value).toBe(false);
+      expect(bindings.affiliatePaymentExecutionNotice.value).toBe("");
+      expect(bindings.paymentHeaderPartyFacts.value).toContainEqual({
+        label: "甲方（付款单位）",
+        value: "我方公司"
+      });
+      expect(bindings.paymentExecutionActionEnabled()).toBe(true);
+
+      const upwardDetail = {
+        ...outsideDetail,
+        meta: [{ label: "合同分类", value: "对上（施工企业—我方）" }]
+      };
+      bindings.paymentDetail.value = structuredClone(upwardDetail);
+      bindings.paymentApprovalCapability.value = upwardDetail;
+      expect(bindings.isAffiliatePayment.value).toBe(false);
+      expect(bindings.affiliatePaymentExecutionNotice.value).toBe("");
+      expect(bindings.paymentExecutionActionEnabled()).toBe(true);
+
+      const staleCacheOutsideDetail = {
+        ...outsideDetail,
+        isAffiliateDirectPayment: undefined
+      };
+      bindings.paymentDetail.value = structuredClone(staleCacheOutsideDetail);
+      bindings.paymentApprovalCapability.value = staleCacheOutsideDetail;
+      expect(bindings.isAffiliatePayment.value).toBe(false);
+      expect(bindings.paymentExecutionActionEnabled()).toBe(true);
+
+      const affiliateDetail = {
+        ...outsideDetail,
+        isAffiliateDirectPayment: true
+      };
+      bindings.paymentDetail.value = structuredClone(affiliateDetail);
+      bindings.paymentApprovalCapability.value = affiliateDetail;
+      expect(bindings.isAffiliatePayment.value).toBe(true);
+      expect(bindings.affiliatePaymentExecutionNotice.value).toContain("施工企业");
+      expect(bindings.paymentHeaderPartyFacts.value).toContainEqual({
+        label: "付款主体（施工企业）",
+        value: "我方公司"
+      });
+      expect(bindings.paymentExecutionActionEnabled()).toBe(false);
+
+      const legacyFallbackAffiliateDetail = {
+        ...outsideDetail,
+        isAffiliateDirectPayment: undefined,
+        baseInfo: [
+          {
+            label: "付款执行方式",
+            value: "施工企业直接付款需求（由施工企业对外支付，非我方出纳出款）"
+          }
+        ]
+      };
+      bindings.paymentDetail.value = structuredClone(legacyFallbackAffiliateDetail);
+      bindings.paymentApprovalCapability.value = legacyFallbackAffiliateDetail;
+      expect(bindings.isAffiliatePayment.value).toBe(true);
+
+      const explicitFalseOverridesBaseInfo = {
+        ...legacyFallbackAffiliateDetail,
+        isAffiliateDirectPayment: false
+      };
+      bindings.paymentDetail.value = structuredClone(explicitFalseOverridesBaseInfo);
+      bindings.paymentApprovalCapability.value = explicitFalseOverridesBaseInfo;
+      expect(bindings.isAffiliatePayment.value).toBe(false);
+    } finally {
+      scope.stop();
+    }
+  });
+
+  it("gates approved-amount adjustment strictly to explicit canAdjustApprovedAmount on serial final nodes", async () => {
+    const { bindings, scope } = setupReviewPage({
+      canAdjustApprovedAmount: false,
+      executionMode: "serial"
+    });
+    const baseInfo = [{ label: "申请金额", value: "¥80,000.00" }];
+    (bindings.paymentDetail.value as { baseInfo: typeof baseInfo }).baseInfo = baseInfo;
+    bindings.paymentActionForm.approvedAmountYuan = "50000";
+
+    try {
+      expect(bindings.canAdjustApprovedAmount.value).toBe(false);
+      expect(bindings.paymentApproveConfirmText.value).toContain("¥80,000.00");
+      expect(bindings.paymentApproveConfirmText.value).not.toContain("¥50,000.00");
+
+      await bindings.confirmPaymentApprovalApprove({
+        comment: "同意",
+        selfReviewReason: "",
+        confirmationPassword: ""
+      });
+      expect(reviewRuntime.postReview).toHaveBeenCalledWith(
+        "payment-a",
+        expect.not.objectContaining({ approvedAmountCents: expect.anything() })
+      );
+
+      // Tampering view detail cannot override authoritative false capability
+      (bindings.paymentDetail.value as { canAdjustApprovedAmount?: boolean }).canAdjustApprovedAmount =
+        true;
+      expect(bindings.canAdjustApprovedAmount.value).toBe(false);
+
+      // Missing capability flag fails closed
+      const omittedFlagDetail = paymentDetail({ executionMode: "serial" });
+      bindings.paymentDetail.value = structuredClone(omittedFlagDetail);
+      bindings.paymentApprovalCapability.value = omittedFlagDetail;
+      expect(bindings.canAdjustApprovedAmount.value).toBe(false);
+
+      // Parallel review never allows amount adjustment even if flag were true
+      const parallelDetail = paymentDetail({
+        canAdjustApprovedAmount: true,
+        executionMode: "parallel"
+      });
+      bindings.paymentDetail.value = structuredClone(parallelDetail);
+      bindings.paymentApprovalCapability.value = parallelDetail;
+      expect(bindings.canAdjustApprovedAmount.value).toBe(false);
+
+      // Final serial approver with explicit canAdjustApprovedAmount: true can adjust and submit
+      reviewRuntime.postReview.mockClear();
+      const finalNodeDetail = {
+        ...paymentDetail({
+          canAdjustApprovedAmount: true,
+          executionMode: "serial"
+        }),
+        baseInfo
+      };
+      bindings.paymentDetail.value = structuredClone(finalNodeDetail);
+      bindings.paymentApprovalCapability.value = finalNodeDetail;
+      bindings.paymentActionForm.approvedAmountYuan = "50000";
+      expect(bindings.canAdjustApprovedAmount.value).toBe(true);
+      expect(bindings.paymentApproveConfirmText.value).toContain("¥50,000.00");
+
+      await bindings.confirmPaymentApprovalApprove({
+        comment: "终审调整金额",
+        selfReviewReason: "",
+        confirmationPassword: ""
+      });
+      expect(reviewRuntime.postReview).toHaveBeenCalledWith(
+        "payment-a",
+        expect.objectContaining({
+          decision: "approve",
+          approvedAmountCents: "5000000"
+        })
+      );
+    } finally {
+      scope.stop();
+    }
+  });
+
+  it("defaults downloadFileId to the first downloadable evidence file and skips blocked or empty entries", async () => {
+    const { bindings, scope } = setupPage();
+    try {
+      reviewRuntime.fetchDetail.mockResolvedValueOnce({
+        ...paymentDetail(),
+        evidenceFiles: [
+          {
+            recordId: "ev-blocked",
+            fileId: "file-blocked",
+            fileName: "受限文件.pdf",
+            purpose: "付款凭证",
+            canDownload: false
+          },
+          {
+            recordId: "ev-empty-id",
+            fileId: "",
+            fileName: "无ID文件.pdf",
+            purpose: "付款凭证",
+            canDownload: true
+          },
+          {
+            recordId: "ev-ok-1",
+            fileId: "file-downloadable-1",
+            fileName: "银行回单1.pdf",
+            purpose: "付款凭证",
+            canDownload: true
+          },
+          {
+            recordId: "ev-ok-2",
+            fileId: "file-downloadable-2",
+            fileName: "银行回单2.pdf",
+            purpose: "付款凭证",
+            canDownload: true
+          }
+        ]
+      });
+
+      await bindings.reloadPaymentDetail();
+      expect(bindings.paymentActionForm.downloadFileId).toBe("file-downloadable-1");
+
+      // Reload when previously selected file becomes non-downloadable -> advances to next downloadable file
+      reviewRuntime.fetchDetail.mockResolvedValueOnce({
+        ...paymentDetail(),
+        evidenceFiles: [
+          {
+            recordId: "ev-ok-1",
+            fileId: "file-downloadable-1",
+            fileName: "银行回单1.pdf",
+            purpose: "付款凭证",
+            canDownload: false
+          },
+          {
+            recordId: "ev-ok-2",
+            fileId: "file-downloadable-2",
+            fileName: "银行回单2.pdf",
+            purpose: "付款凭证",
+            canDownload: true
+          }
+        ]
+      });
+      await bindings.reloadPaymentDetail();
+      expect(bindings.paymentActionForm.downloadFileId).toBe("file-downloadable-2");
+
+      // Reload when no evidence files are downloadable -> clears selection
+      reviewRuntime.fetchDetail.mockResolvedValueOnce({
+        ...paymentDetail(),
+        evidenceFiles: [
+          {
+            recordId: "ev-blocked",
+            fileId: "file-blocked",
+            fileName: "受限文件.pdf",
+            purpose: "付款凭证",
+            canDownload: false
+          }
+        ]
+      });
+      await bindings.reloadPaymentDetail();
+      expect(bindings.paymentActionForm.downloadFileId).toBe("");
+    } finally {
+      scope.stop();
+    }
+  });
 });
 
 function setupReviewPage(
@@ -848,6 +1106,9 @@ function paymentDetail(
     actionEnabled?: boolean;
     requiresSelfReviewConfirmation?: boolean;
     canReturnForRevision?: true;
+    executionMode?: "serial" | "parallel";
+    isAffiliateDirectPayment?: boolean;
+    canAdjustApprovedAmount?: boolean;
   } = {}
 ) {
   const paymentId = overrides.paymentId ?? "payment-a";
@@ -856,6 +1117,12 @@ function paymentDetail(
   return {
     id: paymentId,
     title: "付款审批",
+    ...(overrides.isAffiliateDirectPayment !== undefined
+      ? { isAffiliateDirectPayment: overrides.isAffiliateDirectPayment }
+      : {}),
+    ...(overrides.canAdjustApprovedAmount !== undefined
+      ? { canAdjustApprovedAmount: overrides.canAdjustApprovedAmount }
+      : {}),
     lifecycleUpdatedAt: expectedPaymentUpdatedAt,
     reviewApprovalContext:
       overrides.reviewApprovalContext === null
@@ -868,6 +1135,7 @@ function paymentDetail(
             expectedApprovalUpdatedAt:
               overrides.expectedApprovalUpdatedAt ??
               "2026-07-31T00:05:00.000Z",
+            ...(overrides.executionMode ? { executionMode: overrides.executionMode } : {}),
             ...(overrides.canReturnForRevision ? { canReturnForRevision: true } : {})
           },
     availableActions: [

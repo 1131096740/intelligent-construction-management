@@ -3898,45 +3898,39 @@ describe("PaymentReadService", () => {
     expect(joined).not.toContain("待确定");
   });
 
-  it("advances executionSteps past 已批待付 for partially_paid/paid and routes approval_form PDFs away from generic download (P0-22)", async () => {
+  it("advances executionSteps accurately with remainingWithdrawnCents and voucher presence, and whitelists only payment_finance_archive in paymentEvidenceFiles (P0-22)", async () => {
+    const fileObjectFindMany = jest.fn().mockResolvedValue([
+      {
+        id: "file-voucher-1",
+        originalName: "FK-2026-0393-银行回单.pdf",
+        mimeType: "application/pdf",
+        sizeBytes: 1024,
+        uploadedByUserId: "u-cashier",
+        createdAt: new Date("2026-12-20T01:05:00.000Z")
+      },
+      {
+        id: "file-finance-1",
+        originalName: "FK-2026-0393-财务入账凭证.pdf",
+        mimeType: "application/pdf",
+        sizeBytes: 2048,
+        uploadedByUserId: "u-finance",
+        createdAt: new Date("2026-12-20T01:10:00.000Z")
+      }
+    ]);
+    const userFindMany = jest.fn().mockResolvedValue([
+      { id: "u-cashier", name: "出纳甲" },
+      { id: "u-finance", name: "财务乙" }
+    ]);
+    const queryRaw = jest.fn().mockResolvedValue([
+      { id: "pdf-approval", fileId: "file-approval-1", templateKey: "approval_form", createdAt: new Date("2026-12-20T01:00:00.000Z") },
+      { id: "pdf-settlement", fileId: "file-settlement-1", templateKey: "settlement_approval_latest", createdAt: new Date("2026-12-20T01:01:00.000Z") },
+      { id: "pdf-spot", fileId: "file-spot-1", templateKey: "spot_procurement_approval_original_v1", createdAt: new Date("2026-12-20T01:02:00.000Z") }
+    ]);
     const service = new PaymentReadService(
       {
-        $queryRaw: jest.fn().mockResolvedValue([
-          { id: "pdf-approval", fileId: "file-approval-1", templateKey: "approval_form", createdAt: new Date("2026-12-20T01:00:00.000Z") },
-          { id: "pdf-settlement", fileId: "file-settlement-1", templateKey: "settlement_approval_latest", createdAt: new Date("2026-12-20T01:01:00.000Z") },
-          { id: "pdf-spot", fileId: "file-spot-1", templateKey: "spot_procurement_approval_original_v1", createdAt: new Date("2026-12-20T01:02:00.000Z") }
-        ]),
-        fileObject: {
-          findMany: jest.fn().mockResolvedValue([
-            {
-              id: "file-approval-1",
-              originalName: "FK-2026-0393-审批单.pdf",
-              mimeType: "application/pdf",
-              sizeBytes: 4096,
-              uploadedByUserId: "u-1",
-              createdAt: new Date("2026-12-20T01:00:00.000Z")
-            },
-            {
-              id: "file-settlement-1",
-              originalName: "JS-审批单.pdf",
-              mimeType: "application/pdf",
-              sizeBytes: 2048,
-              uploadedByUserId: "u-1",
-              createdAt: new Date("2026-12-20T01:01:00.000Z")
-            },
-            {
-              id: "file-spot-1",
-              originalName: "LXCG-审批单.pdf",
-              mimeType: "application/pdf",
-              sizeBytes: 2048,
-              uploadedByUserId: "u-1",
-              createdAt: new Date("2026-12-20T01:02:00.000Z")
-            }
-          ])
-        },
-        user: {
-          findMany: jest.fn().mockResolvedValue([{ id: "u-1", name: "系统生成" }])
-        }
+        $queryRaw: queryRaw,
+        fileObject: { findMany: fileObjectFindMany },
+        user: { findMany: userFindMany }
       } as never
     );
 
@@ -3945,42 +3939,102 @@ describe("PaymentReadService", () => {
         status: string,
         paidAmountCents: bigint,
         payableAmountCents: bigint,
-        financeRecordedAmountCents?: bigint
+        financeRecordedAmountCents?: bigint,
+        options?: {
+          remainingWithdrawnCents?: bigint | null;
+          hasExecutionVoucher?: boolean;
+          allExecutionsHaveVoucher?: boolean;
+        }
       ) => Array<{ label: string; status: string; tone: string }>;
       paymentEvidenceFiles: (
         payment: { id: string; projectId: string; contractId: string },
         executions: Array<{ id: string; voucherFileId: string | null }>
-      ) => Promise<Array<{ purpose: string; canDownload: boolean; disabledReason: string | null }>>;
+      ) => Promise<Array<{ recordId: string; fileId: string; purpose: string; statusLabel: string; canDownload: boolean; disabledReason: string | null }>>;
     };
 
-    const paidSteps = internals.executionSteps("paid", 1000000n, 1000000n, 0n);
-    expect(paidSteps[0]).toMatchObject({ label: "已批待付", status: "已完成", tone: "success" });
-    expect(paidSteps[1]).toMatchObject({ label: "出纳付款登记", status: "已完成", tone: "success" });
-    expect(paidSteps[4]).toMatchObject({ label: "付款完成", status: "已完成", tone: "success" });
+    const paidNoVoucherSteps = internals.executionSteps("paid", 1000000n, 1000000n, 0n);
+    expect(paidNoVoucherSteps[0]).toMatchObject({ label: "已批待付", status: "已完成", tone: "success" });
+    expect(paidNoVoucherSteps[1]).toMatchObject({ label: "出纳付款登记", status: "已完成", tone: "success" });
+    expect(paidNoVoucherSteps[2]).toMatchObject({ label: "付款凭证上传", status: "待补传", tone: "warning" });
+    expect(paidNoVoucherSteps[4]).toMatchObject({ label: "付款完成", status: "已完成", tone: "success" });
 
-    const partialSteps = internals.executionSteps("partially_paid", 600000n, 1000000n, 0n);
-    expect(partialSteps[0]).toMatchObject({ label: "已批待付", status: "已完成", tone: "success" });
-    expect(partialSteps[1]).toMatchObject({ label: "出纳付款登记", status: "已部分登记", tone: "primary" });
+    const paidWithVoucherSteps = internals.executionSteps("paid", 1000000n, 1000000n, 1000000n, {
+      hasExecutionVoucher: true,
+      allExecutionsHaveVoucher: true
+    });
+    expect(paidWithVoucherSteps[2]).toMatchObject({ label: "付款凭证上传", status: "已上传", tone: "success" });
+    expect(paidWithVoucherSteps[3]).toMatchObject({ label: "财务入账", status: "已入账", tone: "success" });
 
-    const evidence = await internals.paymentEvidenceFiles(
+    const partialVoucherSteps = internals.executionSteps("partially_paid", 600000n, 1000000n, 0n, {
+      hasExecutionVoucher: true,
+      allExecutionsHaveVoucher: false
+    });
+    expect(partialVoucherSteps[0]).toMatchObject({ label: "已批待付", status: "已完成", tone: "success" });
+    expect(partialVoucherSteps[1]).toMatchObject({ label: "出纳付款登记", status: "已部分登记", tone: "primary" });
+    expect(partialVoucherSteps[2]).toMatchObject({ label: "付款凭证上传", status: "部分已上传（待补传）", tone: "warning" });
+    expect(partialVoucherSteps[4]).toMatchObject({ label: "付款完成", status: "未完成", tone: "danger" });
+
+    const withdrawnPartialSteps = internals.executionSteps("partially_paid", 400000n, 1000000n, 0n, {
+      remainingWithdrawnCents: 600000n,
+      hasExecutionVoucher: true,
+      allExecutionsHaveVoucher: true
+    });
+    expect(withdrawnPartialSteps[1]).toMatchObject({ label: "出纳付款登记", status: "已登记（余款已撤回）", tone: "success" });
+    expect(withdrawnPartialSteps[2]).toMatchObject({ label: "付款凭证上传", status: "已上传", tone: "success" });
+    expect(withdrawnPartialSteps[3]).toMatchObject({ label: "财务入账", status: "待处理", tone: "primary" });
+    expect(withdrawnPartialSteps[4]).toMatchObject({ label: "付款完成", status: "余款已撤回（已结束）", tone: "default" });
+
+    const withdrawnZeroPaidSteps = internals.executionSteps("approved_pending_payment", 0n, 1000000n, 0n, {
+      remainingWithdrawnCents: 1000000n,
+      hasExecutionVoucher: false,
+      allExecutionsHaveVoucher: false
+    });
+    expect(withdrawnZeroPaidSteps[1]).toMatchObject({ label: "出纳付款登记", status: "无需付款（余款已撤回）", tone: "default" });
+    expect(withdrawnZeroPaidSteps[2]).toMatchObject({ label: "付款凭证上传", status: "无需上传", tone: "default" });
+    expect(withdrawnZeroPaidSteps[3]).toMatchObject({ label: "财务入账", status: "无需入账", tone: "default" });
+    expect(withdrawnZeroPaidSteps[4]).toMatchObject({ label: "付款完成", status: "余款已撤回（已结束）", tone: "default" });
+
+    // Only approval-form PDFs present -> excluded cleanly without wasted file/user DB lookups
+    const approvalOnlyEvidence = await internals.paymentEvidenceFiles(
       { id: "p-1", projectId: "proj-1", contractId: "c-1" },
       []
     );
-    expect(evidence).toEqual([
+    expect(approvalOnlyEvidence).toEqual([]);
+    expect(fileObjectFindMany).not.toHaveBeenCalled();
+    expect(userFindMany).not.toHaveBeenCalled();
+
+    // Mixed approval forms + superseded finance archive + active payment_finance_archive + execution voucher
+    queryRaw.mockResolvedValueOnce([
+      { id: "pdf-approval", fileId: "file-approval-1", templateKey: "approval_form", createdAt: new Date("2026-12-20T01:00:00.000Z") },
+      { id: "pdf-settlement", fileId: "file-settlement-1", templateKey: "settlement_approval_latest", createdAt: new Date("2026-12-20T01:01:00.000Z") },
+      { id: "pdf-spot", fileId: "file-spot-1", templateKey: "spot_procurement_approval_original_v1", createdAt: new Date("2026-12-20T01:02:00.000Z") },
+      { id: "pdf-superseded", fileId: "file-superseded-1", templateKey: "payment_finance_archive__superseded", createdAt: new Date("2026-12-20T01:03:00.000Z") },
+      { id: "pdf-finance", fileId: "file-finance-1", templateKey: "payment_finance_archive", createdAt: new Date("2026-12-20T01:10:00.000Z") }
+    ]);
+    const mixedEvidence = await internals.paymentEvidenceFiles(
+      { id: "p-1", projectId: "proj-1", contractId: "c-1" },
+      [{ id: "exec-1", voucherFileId: "file-voucher-1" }]
+    );
+    expect(fileObjectFindMany).toHaveBeenCalledWith({
+      where: { id: { in: ["file-voucher-1", "file-finance-1"] } },
+      select: { id: true, originalName: true, mimeType: true, sizeBytes: true, uploadedByUserId: true, createdAt: true }
+    });
+    expect(mixedEvidence).toEqual([
       expect.objectContaining({
-        purpose: "付款审批单 PDF",
-        canDownload: false,
-        disabledReason: "请通过「下载审批单 PDF」专用入口下载"
+        recordId: "exec-1",
+        fileId: "file-voucher-1",
+        purpose: "付款凭证",
+        statusLabel: "已上传",
+        canDownload: true,
+        disabledReason: null
       }),
       expect.objectContaining({
-        purpose: "结算审批单 PDF",
-        canDownload: false,
-        disabledReason: "请通过「下载审批单 PDF」专用入口下载"
-      }),
-      expect.objectContaining({
-        purpose: "零星采购审批单 PDF",
-        canDownload: false,
-        disabledReason: "请通过「下载审批单 PDF」专用入口下载"
+        recordId: "pdf-finance",
+        fileId: "file-finance-1",
+        purpose: "财务入账凭证 PDF",
+        statusLabel: "已入账留存",
+        canDownload: true,
+        disabledReason: null
       })
     ]);
 
@@ -4907,6 +4961,8 @@ describe("PaymentReadService", () => {
     });
     const paidDetail = await paidService.getDetail("pay-aff-1", ["project-1"], "u-fd");
 
+    expect(paidDetail.isAffiliateDirectPayment).toBe(true);
+    expect(paidDetail.canAdjustApprovedAmount).toBe(false);
     expect(paidDetail.paidAmountCents).toBe("5000000");
     expect(paidDetail.meta.find((m) => m.label === "实付状态")?.value).toBe("已付款");
     expect(paidDetail.baseInfo.find((b) => b.label === "本笔已付金额")?.value).toBe("¥50,000.00");
@@ -4947,10 +5003,625 @@ describe("PaymentReadService", () => {
     });
     const partialDetail = await partialService.getDetail("pay-aff-1", ["project-1"], "u-cashier");
 
+    expect(partialDetail.isAffiliateDirectPayment).toBe(true);
+    expect(partialDetail.canAdjustApprovedAmount).toBe(false);
     expect(partialDetail.paidAmountCents).toBe("2000000");
     expect(partialDetail.meta.find((m) => m.label === "实付状态")?.value).toBe("部分付款");
     expect(partialDetail.remainderWithdrawalContext?.remainingAmountCents).toBe("3000000");
     expect(partialDetail.executionContext).toBeNull();
     expect(partialDetail.availableActions.some((a) => a.key === "record_execution")).toBe(false);
+  });
+
+  it("sets isAffiliateDirectPayment=false on our_company payment even when contract classification mentions 施工企业, and excludes approval_form PDF + disabled download_file action on unpaid payment", async () => {
+    const now = new Date("2026-12-28T04:15:41.000Z");
+    const fileObjectFindMany = jest.fn().mockResolvedValue([]);
+    const prisma = {
+      paymentRequest: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: "pay-2293",
+          code: "FK-2026-2293",
+          projectId: "proj-1",
+          contractId: "con-1",
+          contractVersionId: "ver-1",
+          settlementId: "set-1",
+          paymentTermsVersionId: "terms-1",
+          paymentTermsStageId: null,
+          paymentPlanId: null,
+          paymentSubjectType: "our_company",
+          sourceType: "settlement",
+          status: "approved_pending_payment",
+          requestedAmountCents: 100_000n,
+          approvedAmountCents: 100_000n,
+          paidAmountCents: 0n,
+          remainingWithdrawnCents: null,
+          createdAt: now,
+          updatedAt: now
+        })
+      },
+      project: { findUnique: jest.fn().mockResolvedValue({ id: "proj-1", name: "测试项目" }) },
+      contract: { findUnique: jest.fn().mockResolvedValue({ id: "con-1", code: "HT-1", name: "表外关联施工企业合同" }) },
+      contractVersion: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "ver-1",
+          versionNo: 1,
+          signingSubjectType: "affiliate",
+          affiliateAssignmentId: "aff-assign-1",
+          affiliateBusinessPartyVersionId: "aff-party-ver-1"
+        })
+      },
+      settlement: { findUnique: jest.fn().mockResolvedValue({ id: "set-1", code: "JS-1", periodLabel: "2026-12", status: "effective" }) },
+      paymentTermsVersion: { findUnique: jest.fn().mockResolvedValue({ id: "terms-1", versionNo: 1, originalText: "按期付款" }) },
+      paymentTermsStage: { findFirst: jest.fn().mockResolvedValue(null) },
+      paymentExecution: { findMany: jest.fn().mockResolvedValue([]) },
+      financeRecord: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentExecutionAllocation: { findMany: jest.fn().mockResolvedValue([]) },
+      pdfDocument: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "pdf-app-2293", fileId: "file-app-2293", templateKey: "approval_form", createdAt: now }
+        ])
+      },
+      fileObject: { findMany: fileObjectFindMany },
+      user: {
+        findUnique: jest.fn().mockResolvedValue({ id: "u-fd", isActive: true }),
+        findMany: jest.fn().mockResolvedValue([])
+      },
+      userPosition: { findMany: jest.fn().mockResolvedValue([]) },
+      projectMember: { findMany: jest.fn().mockResolvedValue([]) },
+      approvalInstance: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: "app-2293",
+          status: "approved",
+          applicantUserId: "u-applicant",
+          currentNodeIndex: 1,
+          frozenNodes: [],
+          createdAt: now,
+          updatedAt: now
+        }),
+        findMany: jest.fn().mockResolvedValue([])
+      },
+      approvalActionLog: { findMany: jest.fn().mockResolvedValue([]) }
+    };
+    const projectVisibility = {
+      effectiveRoleKeys: jest.fn().mockResolvedValue(["finance_director"])
+    };
+    const service = new PaymentReadService(withSignedAgreementLookup(prisma), projectVisibility as never);
+    const detail = await service.getDetail("pay-2293", ["proj-1"], "u-fd");
+
+    expect(detail.meta.find((m) => m.label === "合同分类")?.value).toContain("施工企业");
+    expect(detail.isAffiliateDirectPayment).toBe(false);
+    expect(detail.canAdjustApprovedAmount).toBe(false);
+    expect(detail.evidenceFiles).toEqual([]);
+    expect(detail.availableActions.some((a) => a.key === "download_file")).toBe(false);
+    expect(fileObjectFindMany).not.toHaveBeenCalled();
+  });
+
+  it("computes canAdjustApprovedAmount to match backend reviewApproval exact final-serial-node completion gate", async () => {
+    const now = new Date("2026-12-28T05:00:00.000Z");
+    const buildReviewService = (opts: {
+      paymentStatus?: string;
+      paymentPlanId?: string | null;
+      currentNodeIndex: number;
+      frozenNodes: unknown;
+      actorRoles: string[];
+      actorUserId?: string;
+      applicantUserId?: string;
+      activeDelegators?: Array<{ delegatorUserId: string; roleKeys: string[] }>;
+    }) => {
+      const approval = {
+        id: "app-adjust-1",
+        flowType: "payment.approve",
+        businessType: "payment_request",
+        businessId: "pay-adjust-1",
+        status: "in_progress",
+        currentNodeIndex: opts.currentNodeIndex,
+        frozenNodes: opts.frozenNodes,
+        applicantUserId: opts.applicantUserId ?? "u-applicant",
+        createdAt: now,
+        updatedAt: now
+      };
+      const prisma = {
+        paymentRequest: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: "pay-adjust-1",
+            code: "FK-ADJ-1",
+            projectId: "proj-1",
+            contractId: "con-1",
+            contractVersionId: "ver-1",
+            settlementId: "set-1",
+            paymentTermsVersionId: "terms-1",
+            paymentTermsStageId: null,
+            paymentPlanId: opts.paymentPlanId ?? null,
+            paymentSubjectType: "our_company",
+            sourceType: "settlement",
+            status: opts.paymentStatus ?? "approval_pending",
+            requestedAmountCents: 100_000n,
+            approvedAmountCents: null,
+            paidAmountCents: 0n,
+            remainingWithdrawnCents: null,
+            createdAt: now,
+            updatedAt: now
+          })
+        },
+        project: { findUnique: jest.fn().mockResolvedValue({ id: "proj-1", name: "测试项目" }) },
+        contract: { findUnique: jest.fn().mockResolvedValue({ id: "con-1", code: "HT-1", name: "测试合同" }) },
+        contractVersion: { findUnique: jest.fn().mockResolvedValue({ id: "ver-1", versionNo: 1 }) },
+        settlement: { findUnique: jest.fn().mockResolvedValue({ id: "set-1", code: "JS-1", periodLabel: "2026-12", status: "effective" }) },
+        paymentTermsVersion: { findUnique: jest.fn().mockResolvedValue({ id: "terms-1", versionNo: 1, originalText: "按期付款" }) },
+        paymentTermsStage: { findFirst: jest.fn().mockResolvedValue(null) },
+        paymentExecution: { findMany: jest.fn().mockResolvedValue([]) },
+        financeRecord: { findMany: jest.fn().mockResolvedValue([]) },
+        paymentExecutionAllocation: { findMany: jest.fn().mockResolvedValue([]) },
+        approvalInstance: {
+          findFirst: jest.fn().mockResolvedValue(approval),
+          findMany: jest.fn().mockResolvedValue(opts.paymentStatus && opts.paymentStatus !== "approval_pending" ? [] : [approval])
+        },
+        approvalActionLog: { findFirst: jest.fn().mockResolvedValue(null), findMany: jest.fn().mockResolvedValue([]) },
+        approvalDelegation: {
+          findMany: jest.fn().mockResolvedValue(
+            (opts.activeDelegators ?? []).map((d) => ({ fromUserId: d.delegatorUserId }))
+          )
+        },
+        user: {
+          findUnique: jest.fn().mockResolvedValue({ id: opts.actorUserId ?? "u-chairman", isActive: true }),
+          findMany: jest.fn().mockResolvedValue([
+            { id: opts.actorUserId ?? "u-dgm", isActive: true },
+            ...(opts.activeDelegators ?? []).map((d) => ({ id: d.delegatorUserId, isActive: true }))
+          ])
+        },
+        userPosition: { findMany: jest.fn().mockResolvedValue([]) },
+        projectMember: { findMany: jest.fn().mockResolvedValue([]) }
+      };
+      const projectVisibility = {
+        effectiveRoleKeys: jest.fn(async (userId: string) => {
+          const delegator = (opts.activeDelegators ?? []).find((d) => d.delegatorUserId === userId);
+          if (delegator) return delegator.roleKeys;
+          return opts.actorRoles;
+        }),
+        effectiveRoleScopesInTransaction: jest.fn(async () => ({
+          globalRoleKeys: opts.actorRoles,
+          projectRoleKeys: []
+        }))
+      };
+      return new PaymentReadService(withSignedAgreementLookup(prisma), projectVisibility as never);
+    };
+
+    const serialTwoNodes = [
+      { name: "项目经理", mode: "any", roleKeys: ["project_manager"], approvedRoleKeys: [], protocolVersion: 1, executionMode: "serial" },
+      { name: "董事长或总经理", mode: "any", roleKeys: ["chairman", "general_manager"], approvedRoleKeys: [], protocolVersion: 1, executionMode: "serial" }
+    ];
+
+    // 1. Non-final serial node (PM at index 0 of 2) -> false even though canReview is true
+    const pmDetail = await buildReviewService({
+      currentNodeIndex: 0,
+      frozenNodes: serialTwoNodes,
+      actorRoles: ["project_manager"]
+    }).getDetail("pay-adjust-1", ["proj-1"], "u-pm");
+    expect(pmDetail.reviewApprovalContext).not.toBeNull();
+    expect(pmDetail.canAdjustApprovedAmount).toBe(false);
+
+    // 2. Final serial OR-sign node (chairman at index 1 of 2) -> true
+    const chairmanFinalDetail = await buildReviewService({
+      currentNodeIndex: 1,
+      frozenNodes: [
+        { ...serialTwoNodes[0], approvedRoleKeys: ["project_manager"] },
+        serialTwoNodes[1]
+      ],
+      actorRoles: ["chairman"]
+    }).getDetail("pay-adjust-1", ["proj-1"], "u-chairman");
+    expect(chairmanFinalDetail.reviewApprovalContext).not.toBeNull();
+    expect(chairmanFinalDetail.canAdjustApprovedAmount).toBe(true);
+
+    // 3. Final serial countersign ("all") node when neither approved yet -> false (first signer does NOT complete flow)
+    const countersignNodes = [
+      { name: "财务主管", mode: "any", roleKeys: ["finance_director"], approvedRoleKeys: ["finance_director"], protocolVersion: 1, executionMode: "serial" },
+      { name: "双签终审", mode: "all", roleKeys: ["chairman", "general_manager"], approvedRoleKeys: [], protocolVersion: 1, executionMode: "serial" }
+    ];
+    const firstCountersignerDetail = await buildReviewService({
+      currentNodeIndex: 1,
+      frozenNodes: countersignNodes,
+      actorRoles: ["chairman"]
+    }).getDetail("pay-adjust-1", ["proj-1"], "u-chairman");
+    expect(firstCountersignerDetail.reviewApprovalContext).not.toBeNull();
+    expect(firstCountersignerDetail.canAdjustApprovedAmount).toBe(false);
+
+    // 4. Final serial countersign ("all") node when chairman already approved -> true for general_manager (completes flow!)
+    const secondCountersignerDetail = await buildReviewService({
+      currentNodeIndex: 1,
+      frozenNodes: [
+        countersignNodes[0],
+        { ...countersignNodes[1], approvedRoleKeys: ["chairman"] }
+      ],
+      actorRoles: ["general_manager"]
+    }).getDetail("pay-adjust-1", ["proj-1"], "u-gm");
+    expect(secondCountersignerDetail.reviewApprovalContext).not.toBeNull();
+    expect(secondCountersignerDetail.canAdjustApprovedAmount).toBe(true);
+
+    // 5. Parallel round (ordinaryPaymentParallel) -> always false even on the sole remaining duty
+    const parallelNodes = [
+      { name: "财务主管", mode: "any", roleKeys: ["finance_director"], approvedRoleKeys: ["finance_director"], ordinaryPaymentParallel: true, protocolVersion: 1, executionMode: "parallel" },
+      { name: "董事长或总经理", mode: "any", roleKeys: ["chairman", "general_manager"], approvedRoleKeys: [], ordinaryPaymentParallel: true, protocolVersion: 1, executionMode: "parallel" }
+    ];
+    const parallelDetail = await buildReviewService({
+      currentNodeIndex: 1,
+      frozenNodes: parallelNodes,
+      actorRoles: ["chairman"]
+    }).getDetail("pay-adjust-1", ["proj-1"], "u-chairman");
+    expect(parallelDetail.reviewApprovalContext?.executionMode).toBe("parallel");
+    expect(parallelDetail.canAdjustApprovedAmount).toBe(false);
+
+    // 6. Standing delegation on final serial node -> true
+    const delegatedFinalDetail = await buildReviewService({
+      currentNodeIndex: 1,
+      frozenNodes: [
+        { ...serialTwoNodes[0], approvedRoleKeys: ["project_manager"] },
+        serialTwoNodes[1]
+      ],
+      actorRoles: ["deputy_general_manager"],
+      activeDelegators: [{ delegatorUserId: "u-chairman", roleKeys: ["chairman"] }]
+    }).getDetail("pay-adjust-1", ["proj-1"], "u-dgm");
+    expect(delegatedFinalDetail.reviewApprovalContext).not.toBeNull();
+    expect(delegatedFinalDetail.canAdjustApprovedAmount).toBe(true);
+
+    // 7. Non-approval_pending payment -> false
+    const approvedDetail = await buildReviewService({
+      paymentStatus: "approved_pending_payment",
+      currentNodeIndex: 1,
+      frozenNodes: serialTwoNodes,
+      actorRoles: ["chairman"]
+    }).getDetail("pay-adjust-1", ["proj-1"], "u-chairman");
+    expect(approvedDetail.canAdjustApprovedAmount).toBe(false);
+  });
+
+  it("handles executionSteps voucher status accurately for affiliate direct payments, 0-cash full outbound-loan offsets, and 0-net refunded/corrected executions (BLOCKER-2)", async () => {
+    const now = new Date("2026-12-28T05:00:00.000Z");
+
+    // Case 1: Affiliate direct payments (decrease adjustment without file, non-written fact, historical synced with 0 facts, written missing file)
+    const buildAffiliateStepsDetail = async (opts: {
+      paymentPaidAmountCents: bigint;
+      facts: Array<{
+        id: string;
+        amountCents: bigint;
+        effectDirection: string;
+        basisType?: string;
+        paidAt: Date;
+        createdAt: Date;
+        externalPaymentReference: string | null;
+        evidenceFileId: string | null;
+      }>;
+    }) => {
+      const prisma = {
+        paymentRequest: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: "pay-aff-steps",
+            code: "FK-AFF-STEPS",
+            projectId: "proj-1",
+            contractId: null,
+            contractVersionId: null,
+            settlementId: null,
+            paymentTermsVersionId: null,
+            paymentTermsStageId: null,
+            paymentPlanId: null,
+            paymentSubjectType: "affiliate",
+            affiliateContractFactId: "aff-con-1",
+            affiliateSettlementFactId: null,
+            sourceType: "affiliate_direct_payment",
+            status: "paid",
+            requestedAmountCents: 5_000_000n,
+            approvedAmountCents: 5_000_000n,
+            paidAmountCents: opts.paymentPaidAmountCents,
+            remainingWithdrawnCents: null,
+            createdAt: now,
+            updatedAt: now
+          })
+        },
+        project: { findUnique: jest.fn().mockResolvedValue({ id: "proj-1", name: "测试项目" }) },
+        projectAffiliateContractFact: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "aff-con-1",
+            projectId: "proj-1",
+            externalContractReference: "EXT-001",
+            counterpartyName: "下游供应商",
+            affiliateNameSnapshot: "挂靠施工企业",
+            description: "按期支付"
+          })
+        },
+        projectAffiliatePaymentFact: {
+          findMany: jest.fn().mockResolvedValue(opts.facts),
+          findFirst: jest.fn().mockResolvedValue(null)
+        },
+        approvalInstance: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: "app-aff-steps",
+            status: "approved",
+            applicantUserId: "u-comp",
+            currentNodeIndex: 1,
+            frozenNodes: [],
+            createdAt: now,
+            updatedAt: now
+          }),
+          findMany: jest.fn().mockResolvedValue([])
+        },
+        approvalActionLog: { findMany: jest.fn().mockResolvedValue([]) },
+        user: {
+          findUnique: jest.fn().mockResolvedValue({ id: "u-fd", name: "财务主管", isActive: true }),
+          findMany: jest.fn().mockResolvedValue([])
+        },
+        paymentExecution: { findMany: jest.fn().mockResolvedValue([]) },
+        financeRecord: { findMany: jest.fn().mockResolvedValue([]) },
+        paymentExecutionRefund: { findMany: jest.fn().mockResolvedValue([]) },
+        paymentExecutionCorrection: { findMany: jest.fn().mockResolvedValue([]) },
+        pdfDocument: { findMany: jest.fn().mockResolvedValue([]) },
+        fileObject: { findMany: jest.fn().mockResolvedValue([]) },
+        businessEntrySubmissionSnapshot: { findMany: jest.fn().mockResolvedValue([]) },
+        auditLog: { findFirst: jest.fn().mockResolvedValue(null) }
+      };
+      const projectVisibility = {
+        effectiveRoleKeys: jest.fn().mockResolvedValue(["finance_director"])
+      };
+      const service = new PaymentReadService(withSignedAgreementLookup(prisma), projectVisibility as never);
+      return service.getDetail("pay-aff-steps", ["proj-1"], "u-fd");
+    };
+
+    // 1a: Written increase fact with evidenceFileId + decrease adjustment without evidenceFileId -> 已附凭据 (success)
+    const affWithDecrease = await buildAffiliateStepsDetail({
+      paymentPaidAmountCents: 5_000_000n,
+      facts: [
+        {
+          id: "f-inc",
+          amountCents: 6_000_000n,
+          effectDirection: "increase",
+          basisType: "written",
+          paidAt: now,
+          createdAt: now,
+          externalPaymentReference: "SG-1",
+          evidenceFileId: "file-aff-1"
+        },
+        {
+          id: "f-dec",
+          amountCents: 1_000_000n,
+          effectDirection: "decrease",
+          basisType: "oral",
+          paidAt: now,
+          createdAt: now,
+          externalPaymentReference: "SG-ADJ-1",
+          evidenceFileId: null
+        }
+      ]
+    });
+    expect(affWithDecrease.executionSteps[2]).toEqual({
+      label: "付款凭证上传",
+      status: "已附凭据",
+      owner: "施工企业/项目财务",
+      tone: "success"
+    });
+
+    // 1b: Non-written (oral) fact without evidenceFileId -> 外部实付已登记 (default, NOT warning 待补传)
+    const affOral = await buildAffiliateStepsDetail({
+      paymentPaidAmountCents: 5_000_000n,
+      facts: [
+        {
+          id: "f-oral",
+          amountCents: 5_000_000n,
+          effectDirection: "increase",
+          basisType: "oral",
+          paidAt: now,
+          createdAt: now,
+          externalPaymentReference: null,
+          evidenceFileId: null
+        }
+      ]
+    });
+    expect(affOral.executionSteps[2]).toEqual({
+      label: "付款凭证上传",
+      status: "外部实付已登记",
+      owner: "施工企业/项目财务",
+      tone: "default"
+    });
+
+    // 1c: Historical/synced paid affiliate payment with 0 fact rows -> 外部实付已登记 (default, NOT warning 待补传)
+    const affHistorical = await buildAffiliateStepsDetail({
+      paymentPaidAmountCents: 5_000_000n,
+      facts: []
+    });
+    expect(affHistorical.executionSteps[2]).toEqual({
+      label: "付款凭证上传",
+      status: "外部实付已登记",
+      owner: "施工企业/项目财务",
+      tone: "default"
+    });
+
+    // 1d: Written increase fact genuinely missing evidenceFileId -> 待补传 (warning)
+    const affWrittenMissing = await buildAffiliateStepsDetail({
+      paymentPaidAmountCents: 5_000_000n,
+      facts: [
+        {
+          id: "f-written-missing",
+          amountCents: 5_000_000n,
+          effectDirection: "increase",
+          basisType: "written",
+          paidAt: now,
+          createdAt: now,
+          externalPaymentReference: "SG-2",
+          evidenceFileId: null
+        }
+      ]
+    });
+    expect(affWrittenMissing.executionSteps[2]).toEqual({
+      label: "付款凭证上传",
+      status: "待补传",
+      owner: "施工企业/项目财务",
+      tone: "warning"
+    });
+
+    // Case 2 & Case 3: our_company payments (0-cash full outbound-loan offset & 0-net refunded/corrected executions)
+    const buildOurCompanyStepsDetail = async (opts: {
+      executions: Array<{ id: string; amountCents: bigint; voucherFileId: string | null }>;
+      offsets?: Array<{ paymentExecutionId: string; cashPaidCents: bigint }>;
+      refunds?: Array<{ id: string; paymentRequestId: string; paymentExecutionId: string; amountCents: bigint; receivedAt: Date; fundRegistrationId: null }>;
+      corrections?: Array<{ paymentRequestId: string; paymentExecutionId: string; amountDeltaCents: bigint }>;
+      files?: Array<{ id: string; originalName: string; mimeType: string; sizeBytes: number; uploadedByUserId: string; createdAt: Date }>;
+    }) => {
+      const prisma = {
+        paymentRequest: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: "pay-our-steps",
+            code: "FK-OUR-STEPS",
+            projectId: "proj-1",
+            contractId: "con-1",
+            contractVersionId: "ver-1",
+            settlementId: "set-1",
+            paymentTermsVersionId: "terms-1",
+            paymentTermsStageId: null,
+            paymentPlanId: null,
+            paymentSubjectType: "our_company",
+            sourceType: "settlement",
+            status: "paid",
+            requestedAmountCents: 100_000n,
+            approvedAmountCents: 100_000n,
+            paidAmountCents: 100_000n,
+            remainingWithdrawnCents: null,
+            createdAt: now,
+            updatedAt: now
+          })
+        },
+        project: { findUnique: jest.fn().mockResolvedValue({ id: "proj-1", name: "测试项目" }) },
+        contract: { findUnique: jest.fn().mockResolvedValue({ id: "con-1", code: "HT-1", name: "测试合同" }) },
+        contractVersion: { findUnique: jest.fn().mockResolvedValue({ id: "ver-1", versionNo: 1 }) },
+        settlement: { findUnique: jest.fn().mockResolvedValue({ id: "set-1", code: "JS-1", periodLabel: "2026-12", status: "effective" }) },
+        paymentTermsVersion: { findUnique: jest.fn().mockResolvedValue({ id: "terms-1", versionNo: 1, originalText: "按期付款" }) },
+        paymentTermsStage: { findFirst: jest.fn().mockResolvedValue(null) },
+        paymentExecution: {
+          findMany: jest.fn().mockResolvedValue(
+            opts.executions.map((e) => ({
+              ...e,
+              paidAt: now,
+              createdAt: now,
+              executedByUserId: "u-cashier"
+            }))
+          )
+        },
+        financeRecord: { findMany: jest.fn().mockResolvedValue([]) },
+        paymentExecutionAllocation: { findMany: jest.fn().mockResolvedValue([]) },
+        paymentExecutionOutboundLoanOffset: {
+          findMany: jest.fn().mockResolvedValue(opts.offsets ?? [])
+        },
+        registeredPaymentVoucher: {
+          findUnique: jest.fn().mockResolvedValue(null)
+        },
+        paymentExecutionRefund: {
+          findMany: jest.fn().mockResolvedValue(opts.refunds ?? [])
+        },
+        paymentExecutionCorrection: {
+          findMany: jest.fn().mockResolvedValue(opts.corrections ?? [])
+        },
+        pdfDocument: { findMany: jest.fn().mockResolvedValue([]) },
+        fileObject: { findMany: jest.fn().mockResolvedValue(opts.files ?? []) },
+        user: {
+          findUnique: jest.fn().mockResolvedValue({ id: "u-fd", name: "财务主管", isActive: true }),
+          findMany: jest.fn().mockResolvedValue([{ id: "u-cashier", name: "出纳甲" }])
+        },
+        approvalInstance: { findFirst: jest.fn().mockResolvedValue(null), findMany: jest.fn().mockResolvedValue([]) },
+        approvalActionLog: { findMany: jest.fn().mockResolvedValue([]) }
+      };
+      const projectVisibility = { effectiveRoleKeys: jest.fn().mockResolvedValue(["finance_director"]) };
+      const service = new PaymentReadService(withSignedAgreementLookup(prisma), projectVisibility as never);
+      return service.getDetail("pay-our-steps", ["proj-1"], "u-fd");
+    };
+
+    // Case 2: 0-cash full outbound-loan offset execution -> 无需上传 (default, NOT 待补传)
+    const zeroCashOffsetDetail = await buildOurCompanyStepsDetail({
+      executions: [{ id: "exec-offset-1", amountCents: 100_000n, voucherFileId: null }],
+      offsets: [{ paymentExecutionId: "exec-offset-1", cashPaidCents: 0n }]
+    });
+    expect(zeroCashOffsetDetail.executionSteps[2]).toEqual({
+      label: "付款凭证上传",
+      status: "无需上传",
+      owner: "出纳/财务",
+      tone: "default"
+    });
+
+    // Case 3a: Unvouchered execution fully refunded (net = 0) alongside vouchered execution -> 已上传 (success)
+    const refundedPlusVoucheredDetail = await buildOurCompanyStepsDetail({
+      executions: [
+        { id: "exec-refunded", amountCents: 100_000n, voucherFileId: null },
+        { id: "exec-vouchered", amountCents: 100_000n, voucherFileId: "file-v2" }
+      ],
+      refunds: [
+        {
+          id: "ref-1",
+          paymentRequestId: "pay-our-steps",
+          paymentExecutionId: "exec-refunded",
+          amountCents: 100_000n,
+          receivedAt: now,
+          fundRegistrationId: null
+        }
+      ],
+      files: [
+        {
+          id: "file-v2",
+          originalName: "FK-OUR-STEPS-回单.pdf",
+          mimeType: "application/pdf",
+          sizeBytes: 1024,
+          uploadedByUserId: "u-cashier",
+          createdAt: now
+        }
+      ]
+    });
+    expect(refundedPlusVoucheredDetail.executionSteps[2]).toEqual({
+      label: "付款凭证上传",
+      status: "已上传",
+      owner: "出纳/财务",
+      tone: "success"
+    });
+
+    // Case 3b: Unvouchered execution corrected down to 0 net alongside vouchered execution -> 已上传 (success)
+    const correctedToZeroPlusVoucheredDetail = await buildOurCompanyStepsDetail({
+      executions: [
+        { id: "exec-corrected-zero", amountCents: 100_000n, voucherFileId: null },
+        { id: "exec-vouchered", amountCents: 100_000n, voucherFileId: "file-v2" }
+      ],
+      corrections: [
+        {
+          paymentRequestId: "pay-our-steps",
+          paymentExecutionId: "exec-corrected-zero",
+          amountDeltaCents: -100_000n
+        }
+      ],
+      files: [
+        {
+          id: "file-v2",
+          originalName: "FK-OUR-STEPS-回单.pdf",
+          mimeType: "application/pdf",
+          sizeBytes: 1024,
+          uploadedByUserId: "u-cashier",
+          createdAt: now
+        }
+      ]
+    });
+    expect(correctedToZeroPlusVoucheredDetail.executionSteps[2]).toEqual({
+      label: "付款凭证上传",
+      status: "已上传",
+      owner: "出纳/财务",
+      tone: "success"
+    });
+
+    // Case 3c: Legacy paid with 0 voucher-required executions -> 无需上传 (default)
+    const legacyInternals = new PaymentReadService({} as never) as unknown as {
+      executionSteps: (
+        status: string,
+        paidAmountCents: bigint,
+        payableAmountCents: bigint,
+        financeRecordedAmountCents?: bigint,
+        options?: { voucherRequiredCount?: number }
+      ) => Array<{ label: string; status: string; owner?: string; tone: string }>;
+    };
+    expect(
+      legacyInternals.executionSteps("paid", 100_000n, 100_000n, 100_000n, { voucherRequiredCount: 0 })[2]
+    ).toEqual({
+      label: "付款凭证上传",
+      status: "无需上传",
+      owner: "出纳/财务",
+      tone: "default"
+    });
   });
 });

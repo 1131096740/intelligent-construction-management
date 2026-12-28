@@ -1873,11 +1873,14 @@ const paymentContractLinkRoute = computed(() => {
   return null;
 });
 const isAffiliatePayment = computed(() => {
+  const explicitFlag =
+    paymentApprovalCapability.value?.isAffiliateDirectPayment ??
+    paymentDetail.value?.isAffiliateDirectPayment;
+  if (typeof explicitFlag === "boolean") {
+    return explicitFlag;
+  }
   const modeItem = paymentBaseInfoView.value.find((item) => item.label === "付款执行方式");
-  return Boolean(
-    modeItem?.value.includes("施工企业直接付款需求") ||
-    paymentDetailMetaView.value.some((item) => item.value.includes("施工企业"))
-  );
+  return Boolean(modeItem?.value.includes("施工企业直接付款需求"));
 });
 const affiliateRecordPaymentChainLink = computed(() =>
   paymentDetailChainLinksView.value.find((link) => link.to.includes("affiliatePaymentRequestId=")) ?? null
@@ -2020,7 +2023,14 @@ const paymentReviewEnabled = computed(() => {
   );
 });
 const parallelPaymentReview = computed(() => paymentApprovalCapability.value?.reviewApprovalContext?.executionMode === "parallel");
-const canAdjustApprovedAmount = computed(() => !parallelPaymentReview.value);
+const canAdjustApprovedAmount = computed(() =>
+  !parallelPaymentReview.value &&
+  Boolean(
+    paymentApprovalCapability.value
+      ? paymentApprovalCapability.value.canAdjustApprovedAmount
+      : paymentDetail.value?.canAdjustApprovedAmount
+  )
+);
 const requiresPaymentSelfReviewConfirmation = computed(
   () =>
     paymentApprovalCapability.value?.availableActions.find(
@@ -2362,9 +2372,9 @@ async function reloadPaymentDetail() {
       return false;
     }
     const viewDetail = structuredClone(serverDetail);
-    const evidenceFileIds = viewDetail.evidenceFiles.map(
-      (file) => file.fileId
-    );
+    const downloadableEvidenceFileIds = (viewDetail.evidenceFiles ?? [])
+      .filter((file) => Boolean(file.canDownload && file.fileId))
+      .map((file) => file.fileId);
     paymentApprovalCapabilityGeneration += 1;
     paymentApprovalCapability.value = serverDetail;
     paymentDetail.value = viewDetail;
@@ -2375,8 +2385,8 @@ async function reloadPaymentDetail() {
       amountCalculationExplanation: revision?.amountCalculationExplanation ?? ""
     });
     registeredDetailRefreshWarning.value = "";
-    if (!evidenceFileIds.includes(paymentActionForm.downloadFileId)) {
-      paymentActionForm.downloadFileId = evidenceFileIds[0] ?? "";
+    if (!downloadableEvidenceFileIds.includes(paymentActionForm.downloadFileId)) {
+      paymentActionForm.downloadFileId = downloadableEvidenceFileIds[0] ?? "";
     }
     return true;
   } catch (error) {

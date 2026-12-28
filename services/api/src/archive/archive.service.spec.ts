@@ -265,7 +265,8 @@ describe("ArchiveService", () => {
 
     expect(prisma.archiveRecord.findMany).toHaveBeenCalledWith({
       take: 20,
-      orderBy: { createdAt: "desc" }
+      orderBy: { createdAt: "desc" },
+      where: { NOT: { businessType: { endsWith: "__superseded" } } }
     });
     expect(result.rows.map((row) => row.documentType)).toEqual([
       "零星采购凭证 PDF",
@@ -773,7 +774,7 @@ describe("ArchiveService", () => {
     expect(result.summary.pending).toBe(2);
   });
 
-  it("keeps approved spot PDFs after later invalidation or voiding and excludes approval-pending PDFs", async () => {
+  it("excludes spot procurement approval PDFs from GET /archives while preserving real spot payment vouchers and attachments", async () => {
     const prisma = {
       ...emptySpotArchivePrisma(),
       contractArchiveFile: { findMany: jest.fn().mockResolvedValue([]) },
@@ -795,20 +796,6 @@ describe("ArchiveService", () => {
           }
         ])
       },
-      spotProcurementVersion: {
-        findMany: jest.fn().mockResolvedValue([
-          {
-            id: "spot-version-approved",
-            procurementId: "spot-procurement-visible",
-            status: "invalidated"
-          },
-          {
-            id: "spot-version-pending",
-            procurementId: "spot-procurement-visible",
-            status: "approval_pending"
-          }
-        ])
-      },
       spotProcurementPayment: {
         findMany: jest.fn().mockResolvedValue([
           {
@@ -816,7 +803,7 @@ describe("ArchiveService", () => {
             projectId: "project-visible",
             procurementId: "spot-procurement-visible",
             code: "LXFK-001",
-            status: "voided"
+            status: "paid"
           },
           {
             id: "spot-payment-pending",
@@ -830,48 +817,29 @@ describe("ArchiveService", () => {
       approvalInstance: {
         findMany: jest.fn().mockResolvedValue([
           {
-            businessType: "spot_procurement_version",
-            businessId: "spot-version-approved"
-          },
-          {
             businessType: "spot_procurement_payment",
             businessId: "spot-payment-approved"
           }
         ])
       },
+      // Even if a mock returns spot approval-form PDF rows, ArchiveService MUST ignore them
       pdfDocument: {
         findMany: jest.fn().mockResolvedValue([
           {
-            id: "pdf-spot-version",
+            id: "pdf-spot-version-orig",
             businessType: "spot_procurement_version",
             businessId: "spot-version-approved",
             fileId: "file-spot-version-pdf",
-            templateKey: "approval_form",
+            templateKey: "spot_procurement_approval_original_v1",
             createdAt: new Date("2026-07-17T02:00:00.000Z")
           },
           {
-            id: "pdf-spot-payment",
+            id: "pdf-spot-payment-approval",
             businessType: "spot_procurement_payment",
             businessId: "spot-payment-approved",
             fileId: "file-spot-payment-pdf",
             templateKey: "approval_form",
             createdAt: new Date("2026-07-17T03:00:00.000Z")
-          },
-          {
-            id: "pdf-spot-version-pending",
-            businessType: "spot_procurement_version",
-            businessId: "spot-version-pending",
-            fileId: "file-spot-version-pending",
-            templateKey: "approval_form",
-            createdAt: new Date("2026-07-17T03:30:00.000Z")
-          },
-          {
-            id: "pdf-spot-payment-pending",
-            businessType: "spot_procurement_payment",
-            businessId: "spot-payment-pending",
-            fileId: "file-spot-payment-pending",
-            templateKey: "approval_form",
-            createdAt: new Date("2026-07-17T03:45:00.000Z")
           }
         ])
       },
@@ -884,6 +852,25 @@ describe("ArchiveService", () => {
             executedByUserId: "finance-1",
             createdAt: new Date("2026-07-17T04:00:00.000Z"),
             voidedAt: null
+          },
+          {
+            id: "spot-execution-unapproved",
+            paymentId: "spot-payment-pending",
+            voucherFileId: "file-spot-payment-voucher-pending",
+            executedByUserId: "finance-1",
+            createdAt: new Date("2026-07-17T04:30:00.000Z"),
+            voidedAt: null
+          }
+        ])
+      },
+      spotProcurementPaymentInvoice: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "spot-payment-invoice-1",
+            paymentId: "spot-payment-approved",
+            fileId: "file-spot-payment-invoice",
+            uploadedByUserId: "finance-1",
+            createdAt: new Date("2026-07-17T03:50:00.000Z")
           }
         ])
       },
@@ -891,7 +878,8 @@ describe("ArchiveService", () => {
         findMany: jest.fn().mockResolvedValue([
           { id: "file-spot-version-pdf", originalName: "零星采购申请审批单.pdf", sizeBytes: 1024 },
           { id: "file-spot-payment-pdf", originalName: "零星材料付款审批单.pdf", sizeBytes: 2048 },
-          { id: "file-spot-payment-voucher", originalName: "银行付款回单.pdf", sizeBytes: 4096 }
+          { id: "file-spot-payment-voucher", originalName: "银行付款回单.pdf", sizeBytes: 4096 },
+          { id: "file-spot-payment-invoice", originalName: "材料付款发票.pdf", sizeBytes: 3072 }
         ])
       },
       user: { findMany: jest.fn().mockResolvedValue([{ id: "finance-1", name: "财务甲" }]) },
@@ -903,112 +891,131 @@ describe("ArchiveService", () => {
 
     const result = await service.listRecent(20, ["project-visible"]);
 
-    expect(prisma.spotProcurement.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: {
-          id: { in: ["spot-procurement-visible"] },
-          projectId: { in: ["project-visible"] }
-        }
-      })
-    );
-    expect(prisma.spotProcurementVersion.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: {
-          id: {
-            in: ["spot-version-approved", "spot-version-pending"]
-          }
-        }
-      })
-    );
-    expect(prisma.spotProcurementPayment.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: {
-          id: {
-            in: ["spot-payment-approved", "spot-payment-pending"]
-          },
-          projectId: { in: ["project-visible"] }
-        }
-      })
-    );
+    expect(prisma.spotProcurementVersion.findMany).not.toHaveBeenCalled();
+    expect(prisma.pdfDocument.findMany).toHaveBeenCalledWith({
+      where: {
+        templateKey: "spot_procurement_receipt_v1",
+        businessType: "spot_procurement_receipt"
+      },
+      orderBy: { createdAt: "desc" },
+      take: 80
+    });
     expect(prisma.approvalInstance.findMany).toHaveBeenCalledWith({
       where: {
         status: "approved",
-        OR: [
-          {
-            businessType: "spot_procurement_version",
-            businessId: { in: ["spot-version-approved", "spot-version-pending"] }
-          },
-          {
-            businessType: "spot_procurement_payment",
-            businessId: { in: ["spot-payment-approved", "spot-payment-pending"] }
-          }
-        ]
+        businessType: "spot_procurement_payment",
+        businessId: { in: ["spot-payment-approved", "spot-payment-pending"] }
       },
       orderBy: { updatedAt: "desc" },
       take: 160,
       select: { businessType: true, businessId: true }
     });
-    expect(prisma.pdfDocument.findMany).toHaveBeenCalledWith(
-      {
-        where: {
-          OR: [
-            {
-              templateKey: {
-                in: [
-                  "spot_procurement_approval_original_v1",
-                  "approval_form"
-                ]
-              },
-              businessType: {
-                in: [
-                  "spot_procurement_version",
-                  "spot_procurement_payment"
-                ]
-              }
-            },
-            {
-              templateKey: "spot_procurement_receipt_v1",
-              businessType: "spot_procurement_receipt"
-            }
-          ]
-        },
-        orderBy: { createdAt: "desc" },
-        take: 80
-      }
-    );
-    expect(prisma.spotProcurementPaymentExecution.findMany).toHaveBeenCalledWith(
-      {
-        where: { voidedAt: null },
-        orderBy: { createdAt: "desc" },
-        take: 80
-      }
-    );
+    expect(prisma.spotProcurementPaymentExecution.findMany).toHaveBeenCalledWith({
+      where: { voidedAt: null },
+      orderBy: { createdAt: "desc" },
+      take: 80
+    });
     expect(result.rows).toEqual([
       expect.objectContaining({
         documentType: "零星材料付款凭证",
         businessRef: "LXFK-001",
         project: "可见项目",
         fileId: "file-spot-payment-voucher",
-        confirmedBy: "财务甲"
+        confirmedBy: "财务甲",
+        canDownload: true
       }),
       expect.objectContaining({
-        documentType: "零星材料付款审批单",
+        documentType: "零星材料付款发票",
         businessRef: "LXFK-001",
         project: "可见项目",
-        fileId: "file-spot-payment-pdf",
-        archiveStatus: "审批已完成（后续已作废）"
-      }),
-      expect.objectContaining({
-        documentType: "零星采购申请审批单",
-        businessRef: "LXCG-001",
-        project: "可见项目",
-        fileId: "file-spot-version-pdf",
-        archiveStatus: "审批已完成（后续已失效）"
+        fileId: "file-spot-payment-invoice",
+        confirmedBy: "财务甲",
+        canDownload: true
       })
     ]);
-    expect(result.rows.every((row) => row.canDownload)).toBe(true);
+    expect(result.rows.map((row) => row.documentType)).not.toEqual(
+      expect.arrayContaining(["零星采购申请审批单", "零星材料付款审批单"])
+    );
     expect(result.rows.map((row) => row.fileId)).not.toEqual(
-      expect.arrayContaining(["file-spot-version-pending", "file-spot-payment-pending"])
+      expect.arrayContaining([
+        "file-spot-version-pdf",
+        "file-spot-payment-pdf",
+        "file-spot-payment-voucher-pending"
+      ])
+    );
+  });
+
+  it("excludes __superseded ArchiveRecord rows (both expense_claim__superseded and payment_request__superseded) from GET /archives", async () => {
+    const prisma = {
+      ...emptySpotArchivePrisma(),
+      contractArchiveFile: { findMany: jest.fn().mockResolvedValue([]) },
+      settlementArchiveFile: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentExecution: { findMany: jest.fn().mockResolvedValue([]) },
+      // Return active + superseded records to verify both DB where and JS defense-in-depth
+      archiveRecord: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "arch-payment-active",
+            businessType: "payment_request",
+            businessId: "payment-1",
+            fileId: "file-payment-active",
+            departmentScope: "finance",
+            createdAt: new Date("2026-12-28T03:00:00.000Z")
+          },
+          {
+            id: "arch-payment-superseded",
+            businessType: "payment_request__superseded",
+            businessId: "payment-1",
+            fileId: "file-payment-superseded",
+            departmentScope: "finance",
+            createdAt: new Date("2026-12-28T02:00:00.000Z")
+          },
+          {
+            id: "arch-expense-superseded",
+            businessType: "expense_claim__superseded",
+            businessId: "claim-1",
+            fileId: "file-expense-superseded",
+            departmentScope: "finance",
+            createdAt: new Date("2026-12-28T01:00:00.000Z")
+          }
+        ])
+      },
+      contractVersion: { findMany: jest.fn().mockResolvedValue([]) },
+      contract: { findMany: jest.fn().mockResolvedValue([]) },
+      settlement: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentRequest: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "payment-1", projectId: "project-1", contractVersionId: null, code: "FK-2026-001" }
+        ])
+      },
+      projectExpenseRequest: { findMany: jest.fn().mockResolvedValue([]) },
+      fileObject: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "file-payment-active", originalName: "付款归档最新.pdf", sizeBytes: 2048 },
+          { id: "file-payment-superseded", originalName: "付款归档已失效.pdf", sizeBytes: 1024 },
+          { id: "file-expense-superseded", originalName: "报销付讫已失效.pdf", sizeBytes: 1024 }
+        ])
+      },
+      user: { findMany: jest.fn().mockResolvedValue([]) },
+      project: { findMany: jest.fn().mockResolvedValue([{ id: "project-1", name: "一号项目" }]) }
+    };
+    const service = new ArchiveService(prisma as never);
+
+    const result = await service.listRecent(20);
+
+    expect(prisma.archiveRecord.findMany).toHaveBeenCalledWith({
+      take: 20,
+      orderBy: { createdAt: "desc" },
+      where: { NOT: { businessType: { endsWith: "__superseded" } } }
+    });
+    expect(result.rows).toHaveLength(1);
+    expect(result.rows[0]).toMatchObject({
+      documentType: "付款凭证 PDF",
+      businessRef: "FK-2026-001",
+      fileId: "file-payment-active"
+    });
+    expect(result.rows.map((row) => row.fileId)).not.toEqual(
+      expect.arrayContaining(["file-payment-superseded", "file-expense-superseded"])
     );
   });
 

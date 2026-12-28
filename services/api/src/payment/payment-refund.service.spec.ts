@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { PaymentRefundService } from "./payment-refund.service";
+import { PaymentRequestService } from "./payment-request.service";
 
 function buildRefundFixture(overrides: {
   roles?: string[];
@@ -566,5 +567,258 @@ describe("PaymentRefundService authority, offset cash cap & capability", () => {
       where: { id: "pay-1" },
       data: { paidAmountCents: 0n, status: "approved_pending_payment" }
     });
+  });
+
+  it("invalidates stale payment_finance_archive PdfDocument and ArchiveRecord via pure UPDATE (zero DELETE) on refund with AuditLog, preserves approval_form and FileObject, and allows clean regeneration (H3)", async () => {
+    const fixture = buildRefundFixture({
+      roles: ["finance_staff"],
+      paymentApprovedCents: 100_000n,
+      paymentPaidCents: 100_000n,
+      paymentStatus: "paid",
+      executionAmountCents: 100_000n
+    });
+
+    const pdfRows = [
+      { id: "pdf-fin-1", businessType: "payment_request", businessId: "pay-1", fileId: "file-fin-1", templateKey: "payment_finance_archive" },
+      { id: "pdf-app-1", businessType: "payment_request", businessId: "pay-1", fileId: "file-app-1", templateKey: "approval_form" }
+    ];
+    const archiveRows = [
+      { id: "arch-fin-1", businessType: "payment_request", businessId: "pay-1", fileId: "file-fin-1", departmentScope: "finance" }
+    ];
+    const fileObjectRows = new Map([
+      ["file-fin-1", { id: "file-fin-1", uploadedByUserId: "actor-1", storageStatus: "active" }],
+      ["file-app-1", { id: "file-app-1", uploadedByUserId: "approver-1", storageStatus: "active" }],
+      ["file-fin-2", { id: "file-fin-2", uploadedByUserId: "actor-1", storageStatus: "active" }]
+    ]);
+    const pdfDelete = jest.fn();
+    const pdfDeleteMany = jest.fn();
+    const archiveDelete = jest.fn();
+    const archiveDeleteMany = jest.fn();
+    const fileObjectDelete = jest.fn();
+    const fileObjectDeleteMany = jest.fn();
+
+    let paymentState = {
+      id: "pay-1",
+      code: "FK-001",
+      projectId: "proj-1",
+      contractId: "con-1",
+      contractVersionId: "ver-1",
+      settlementId: null,
+      status: "paid",
+      requestedAmountCents: 100_000n,
+      approvedAmountCents: 100_000n,
+      paidAmountCents: 100_000n,
+      remainingWithdrawnCents: null as bigint | null
+    };
+    fixture.tx.paymentRequest.findFirst = jest.fn(async () => paymentState);
+    fixture.tx.paymentRequest.findUniqueOrThrow = jest.fn(async () => paymentState);
+    fixture.tx.paymentRequest.update = jest.fn(async ({ data }: { data: { paidAmountCents: bigint; status: string } }) => {
+      paymentState = { ...paymentState, ...data };
+      return paymentState;
+    });
+    const storedRefundsByKey = new Map<string, Record<string, unknown>>();
+    fixture.tx.paymentExecutionRefund.findUnique = jest.fn(
+      async ({ where }: { where: { idempotencyKey: string } }) => storedRefundsByKey.get(where.idempotencyKey) ?? null
+    );
+    fixture.tx.paymentExecutionRefund.create = jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
+      fixture.createdRefunds.push(data);
+      storedRefundsByKey.set(String(data.idempotencyKey), data);
+      return data;
+    });
+
+    const pdfUpdateMany = jest.fn(
+      async ({
+        where,
+        data
+      }: {
+        where: { id: { in: string[] }; businessType: string; businessId: string; templateKey: string };
+        data: { templateKey: string };
+      }) => {
+        const toUpdate = new Set(where.id.in);
+        let count = 0;
+        for (const row of pdfRows) {
+          if (
+            toUpdate.has(row.id) &&
+            row.businessType === where.businessType &&
+            row.businessId === where.businessId &&
+            row.templateKey === where.templateKey
+          ) {
+            row.templateKey = data.templateKey;
+            count += 1;
+          }
+        }
+        return { count };
+      }
+    );
+    (fixture.tx as Record<string, unknown>).pdfDocument = {
+      findMany: jest.fn(async ({ where }: { where: { businessType: string; businessId: string; templateKey: string } }) =>
+        pdfRows.filter(
+          (row) =>
+            row.businessType === where.businessType &&
+            row.businessId === where.businessId &&
+            row.templateKey === where.templateKey
+        )
+      ),
+      findFirst: jest.fn(async ({ where }: { where: { businessType: string; businessId: string; templateKey: string } }) =>
+        pdfRows.find(
+          (row) =>
+            row.businessType === where.businessType &&
+            row.businessId === where.businessId &&
+            row.templateKey === where.templateKey
+        ) ?? null
+      ),
+      updateMany: pdfUpdateMany,
+      delete: pdfDelete,
+      deleteMany: pdfDeleteMany,
+      create: jest.fn(async ({ data }: { data: { businessType: string; businessId: string; fileId: string; templateKey: string } }) => {
+        const created = { id: `pdf-new-${pdfRows.length + 1}`, ...data };
+        pdfRows.push(created);
+        return created;
+      })
+    };
+    const archiveUpdateMany = jest.fn(
+      async ({
+        where,
+        data
+      }: {
+        where: { id: { in: string[] }; businessType: string; businessId: string };
+        data: { businessType: string };
+      }) => {
+        const toUpdate = new Set(where.id.in);
+        let count = 0;
+        for (const row of archiveRows) {
+          if (
+            toUpdate.has(row.id) &&
+            row.businessType === where.businessType &&
+            row.businessId === where.businessId
+          ) {
+            row.businessType = data.businessType;
+            count += 1;
+          }
+        }
+        return { count };
+      }
+    );
+    (fixture.tx as Record<string, unknown>).archiveRecord = {
+      findMany: jest.fn(async ({ where }: { where: { businessType: string; businessId: string; fileId: { in: string[] } } }) =>
+        archiveRows.filter(
+          (row) =>
+            row.businessType === where.businessType &&
+            row.businessId === where.businessId &&
+            where.fileId.in.includes(row.fileId)
+        )
+      ),
+      updateMany: archiveUpdateMany,
+      delete: archiveDelete,
+      deleteMany: archiveDeleteMany,
+      create: jest.fn(async ({ data }: { data: { businessType: string; businessId: string; fileId: string; departmentScope: string } }) => {
+        const created = { id: `arch-new-${archiveRows.length + 1}`, ...data };
+        archiveRows.push(created);
+        return created;
+      })
+    };
+    (fixture.tx as Record<string, unknown>).fileObject = {
+      findUnique: jest.fn(async ({ where }: { where: { id: string } }) => fileObjectRows.get(where.id) ?? null),
+      delete: fileObjectDelete,
+      deleteMany: fileObjectDeleteMany
+    };
+    (fixture.tx as Record<string, unknown>).financeRecord = {
+      findMany: jest.fn(async () => [{ id: "fin-1", amountCents: 70_000n }])
+    };
+
+    const res = await fixture.service.recordRefund("pay-1", fixture.executionId, "actor-1", {
+      amountCents: "30000",
+      receivedAt: "2026-11-15",
+      reason: "部分退款需重新归档",
+      idempotencyKey: "refund-h3-1"
+    });
+    expect(res.netPaidCents).toBe("70000");
+
+    // Pure UPDATE only: ZERO DELETE calls; stale rows marked __superseded; approval_form & FileObjects untouched
+    expect(pdfDelete).not.toHaveBeenCalled();
+    expect(pdfDeleteMany).not.toHaveBeenCalled();
+    expect(archiveDelete).not.toHaveBeenCalled();
+    expect(archiveDeleteMany).not.toHaveBeenCalled();
+    expect(fileObjectDelete).not.toHaveBeenCalled();
+    expect(fileObjectDeleteMany).not.toHaveBeenCalled();
+    expect(pdfUpdateMany).toHaveBeenCalledWith({
+      where: {
+        id: { in: ["pdf-fin-1"] },
+        businessType: "payment_request",
+        businessId: "pay-1",
+        templateKey: "payment_finance_archive"
+      },
+      data: { templateKey: "payment_finance_archive__superseded" }
+    });
+    expect(archiveUpdateMany).toHaveBeenCalledWith({
+      where: {
+        id: { in: ["arch-fin-1"] },
+        businessType: "payment_request",
+        businessId: "pay-1"
+      },
+      data: { businessType: "payment_request__superseded" }
+    });
+    expect(pdfRows).toEqual([
+      expect.objectContaining({ id: "pdf-fin-1", templateKey: "payment_finance_archive__superseded", fileId: "file-fin-1" }),
+      expect.objectContaining({ id: "pdf-app-1", templateKey: "approval_form", fileId: "file-app-1" })
+    ]);
+    expect(archiveRows).toEqual([
+      expect.objectContaining({ id: "arch-fin-1", businessType: "payment_request__superseded", fileId: "file-fin-1" })
+    ]);
+    expect(fileObjectRows.has("file-fin-1")).toBe(true);
+
+    // Structured AuditLog recorded in the same transaction
+    expect(fixture.auditLogs).toContainEqual(
+      expect.objectContaining({
+        actorUserId: "actor-1",
+        action: "payment.pdf_archive.invalidate",
+        businessType: "payment_request",
+        businessId: "pay-1",
+        metadata: expect.objectContaining({
+          code: "FK-001",
+          templateKey: "payment_finance_archive",
+          supersededTemplateKey: "payment_finance_archive__superseded",
+          supersededBusinessType: "payment_request__superseded",
+          reason: "payment_refund",
+          executionId: fixture.executionId,
+          pdfDocumentIds: ["pdf-fin-1"],
+          archiveRecordIds: ["arch-fin-1"],
+          fileIds: ["file-fin-1"]
+        })
+      })
+    );
+
+    // Subsequent recordPdfArchive succeeds cleanly without 409 ConflictException
+    const origQueryRaw = fixture.tx.$queryRaw;
+    (fixture.tx as Record<string, unknown>).$queryRaw = jest.fn(async (sql: Prisma.Sql | TemplateStringsArray) => {
+      const text = Array.isArray(sql) ? sql.join(" ") : (sql as Prisma.Sql).strings.join(" ");
+      if (text.includes("registered_payment_voucher_catalog")) return [{ state: "absent" }];
+      if (text.includes("receipt_non_receipt_file_binding")) return [];
+      if (text.includes("FileObject")) return [{ id: "file-fin-2" }];
+      return origQueryRaw(sql);
+    });
+    const requestService = new PaymentRequestService(
+      {} as never,
+      { $transaction: (fn: (client: typeof fixture.tx) => unknown) => fn(fixture.tx) } as never,
+      { record: jest.fn(async (_t: unknown, entry: Record<string, unknown>) => { fixture.auditLogs.push(entry); }) } as never
+    );
+    const regenerated = await requestService.recordPdfArchive("pay-1", "actor-1", {
+      fileId: "file-fin-2",
+      templateKey: "payment_finance_archive",
+      departmentScope: "finance"
+    });
+    expect(regenerated.pdfDocument).toMatchObject({ fileId: "file-fin-2", templateKey: "payment_finance_archive" });
+    expect(regenerated.archiveRecord).toMatchObject({ fileId: "file-fin-2", businessId: "pay-1" });
+
+    // Idempotent replay of the original refund MUST NOT supersede the newly regenerated archive
+    const replayed = await fixture.service.recordRefund("pay-1", fixture.executionId, "actor-1", {
+      amountCents: "30000",
+      receivedAt: "2026-11-15",
+      reason: "部分退款需重新归档",
+      idempotencyKey: "refund-h3-1"
+    });
+    expect(replayed.idempotent).toBe(true);
+    expect(pdfRows.some((row) => row.fileId === "file-fin-2" && row.templateKey === "payment_finance_archive")).toBe(true);
+    expect(archiveRows.some((row) => row.fileId === "file-fin-2" && row.businessType === "payment_request")).toBe(true);
   });
 });

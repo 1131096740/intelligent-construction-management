@@ -183,6 +183,9 @@ export class FundsWorkbenchService {
               where: {
                 projectId: { in: ids },
                 status,
+                ...(view === "pending_funds" || view === "partial_payment" || view === "completed"
+                  ? { remainingWithdrawnCents: null }
+                  : {}),
                 ...(view === "pending_action"
                   ? { id: { in: [...pendingContractPaymentIds] } }
                   : {})
@@ -190,17 +193,18 @@ export class FundsWorkbenchService {
               select: {
                 id: true, code: true, projectId: true, settlementId: true, contractId: true, contractVersionId: true,
                 affiliateContractFactId: true, paymentPlanId: true, paymentMatter: true, sourceType: true, paymentSubjectType: true, status: true,
-                requestedAmountCents: true, paidAmountCents: true, createdAt: true, updatedAt: true
+                requestedAmountCents: true, approvedAmountCents: true, paidAmountCents: true, remainingWithdrawnCents: true, createdAt: true, updatedAt: true
               },
               take: remaining + 1
             }))
               : [];
-          const spotPayments = fundSourceEnabled("spot_procurement_payment", source, view) &&
+          const rawSpotPayments = fundSourceEnabled("spot_procurement_payment", source, view) &&
               (view !== "pending_action" || pendingSpotPaymentIds.size > 0) &&
               (narrowSpotPaymentIds === null || narrowSpotPaymentIds.paymentIds.size > 0)
               ? await collectFundsInBatches(scopedProjectIds, queryBudget, (ids, _index, remaining) => tx.spotProcurementPayment.findMany({
               where: {
                 projectId: { in: ids },
+                invalidatedAt: null,
                 status,
                 ...(view === "pending_action"
                   ? { id: { in: [...pendingSpotPaymentIds] } }
@@ -211,12 +215,13 @@ export class FundsWorkbenchService {
               select: {
                 id: true, code: true, projectId: true, procurementId: true, procurementVersionId: true, status: true, createdAt: true,
                 handlerUserId: true, createdByUserId: true,
-                companyPaymentAmountCents: true, paymentNote: true,
+                companyPaymentAmountCents: true, canceledCompanyPaymentAmountCents: true, invalidatedAt: true, paymentNote: true,
                 payeeNameSnapshot: true, payerCompanyNameSnapshot: true, payerAccountKind: true, updatedAt: true
               },
               take: remaining + 1
             }))
               : [];
+          const spotPayments = rawSpotPayments.filter((payment) => payment.invalidatedAt == null);
           const expenseBatchItems: Array<string | null> = scopedProjectIds.length
             ? scopedProjectIds
             : canReadGlobalNullProject
@@ -1091,11 +1096,29 @@ export class FundsWorkbenchService {
               payment.paidAmountCents > 0n
             ? payment.paidAmountCents
             : projectedPaid(payment.id, payment.projectId);
+        const remainderWithdrawn = payment.remainingWithdrawnCents != null;
+        const effectivePayableCents = effectiveContractPaymentPayableCents(payment);
+        const remainingCents = remainderWithdrawn
+          ? 0n
+          : effectivePayableCents <= 0n
+            ? 0n
+            : paid === null
+              ? null
+              : effectivePayableCents > paid
+                ? effectivePayableCents - paid
+                : 0n;
+        const isPayableStatus = ["approved_pending_payment", "partially_paid"].includes(payment.status);
         const canRecordPayment =
-          ["approved_pending_payment", "partially_paid"].includes(payment.status) &&
-          (paid === null || payment.requestedAmountCents > paid) &&
+          !remainderWithdrawn &&
+          isPayableStatus &&
+          effectivePayableCents > 0n &&
+          (paid === null || effectivePayableCents > paid) &&
           (executableContractPaymentProjectIds.has(payment.projectId) ||
             executionCapabilities.isPublicCashCustodian);
+        const pendingMyAction =
+          pendingContractPaymentIds.has(payment.id) &&
+          !remainderWithdrawn &&
+          (!isPayableStatus || remainingCents === null || remainingCents > 0n);
         const row = this.contractPaymentRow(
           payment,
           paid,
@@ -1109,7 +1132,7 @@ export class FundsWorkbenchService {
           paymentApplicantIdByPaymentId,
           userNameById,
           pendingEvidenceContractPaymentIds.has(payment.id),
-          pendingContractPaymentIds.has(payment.id),
+          pendingMyAction,
           canRecordPayment
         );
         const activeApproval = payment.paymentPlanId
@@ -1128,6 +1151,14 @@ export class FundsWorkbenchService {
       ...spotPayments.map((payment) => {
         const paid = projectedPaid(payment.id, payment.projectId);
         const pendingRefund = pendingRefundSpotPaymentIds.has(payment.id);
+        const effectivePayableCents = effectiveSpotPaymentPayableCents(payment);
+        const remainingCents = effectivePayableCents <= 0n
+          ? 0n
+          : paid === null
+            ? null
+            : effectivePayableCents > paid
+              ? effectivePayableCents - paid
+              : 0n;
         const canFinancePay =
           financeStaffProjectIds.has(payment.projectId) ||
           executionCapabilities.hasGlobalFinanceStaff;
@@ -1137,11 +1168,16 @@ export class FundsWorkbenchService {
             : payment.payerAccountKind === "company"
               ? canFinancePay
               : canFinancePay || executionCapabilities.isPublicCashCustodian;
+        const isPayableStatus = ["approved_pending_payment", "partially_paid"].includes(payment.status);
         const canRecordPayment =
           !pendingRefund &&
-          ["approved_pending_payment", "partially_paid"].includes(payment.status) &&
-          (paid === null || payment.companyPaymentAmountCents > paid) &&
+          isPayableStatus &&
+          effectivePayableCents > 0n &&
+          (paid === null || effectivePayableCents > paid) &&
           canExecuteChannel;
+        const pendingMyAction =
+          pendingSpotPaymentIds.has(payment.id) &&
+          (!isPayableStatus || remainingCents === null || remainingCents > 0n);
         const row = this.spotPaymentRow(
           payment,
           paid,
@@ -1154,7 +1190,7 @@ export class FundsWorkbenchService {
           userNameById,
           pendingRefund,
           pendingEvidenceSpotPaymentIds.has(payment.id),
-          pendingSpotPaymentIds.has(payment.id),
+          pendingMyAction,
           canRecordPayment
         );
         const channel =
@@ -1213,10 +1249,17 @@ export class FundsWorkbenchService {
         }));
       })
     ];
+    const remainderWithdrawnContractPaymentIds = new Set(
+      payments
+        .filter((payment) => payment.remainingWithdrawnCents != null)
+        .map((payment) => payment.id)
+    );
+    const isRemainderWithdrawn = (row: FundRow) =>
+      row.source === "contract_payment" && remainderWithdrawnContractPaymentIds.has(row.id);
     const formalRows = rows.filter((row) => this.isFormal(row));
     const sourceRows = formalRows.filter((row) => !source || row.source === source);
     const selected = sourceRows
-      .filter((row) => this.inView(row, view))
+      .filter((row) => this.inView(row, view, isRemainderWithdrawn(row)))
       .sort((left, right) => this.compareRows(left, right, sort));
 
     const response = {
@@ -1225,7 +1268,10 @@ export class FundsWorkbenchService {
       publicCashCustodySetupRequired: executionCapabilities.needsPublicCashCustodianSetup,
       items: selected,
       viewCounts: databaseCounts?.viewCounts ?? Object.fromEntries(
-        FUND_VIEWS.map((candidate) => [candidate, sourceRows.filter((row) => this.inView(row, candidate)).length])
+        FUND_VIEWS.map((candidate) => [
+          candidate,
+          sourceRows.filter((row) => this.inView(row, candidate, isRemainderWithdrawn(row))).length
+        ])
       ) as Record<FundView, number>,
       sourceCounts: databaseCounts?.sourceCounts ?? Object.fromEntries(
         FUND_SOURCES.map((candidate) => [candidate, formalRows.filter((row) => row.source === candidate).length])
@@ -1252,7 +1298,9 @@ export class FundsWorkbenchService {
       paymentSubjectType?: string | null;
       status: string;
       requestedAmountCents: bigint;
+      approvedAmountCents?: bigint | null;
       paidAmountCents?: bigint | null;
+      remainingWithdrawnCents?: bigint | null;
       createdAt?: Date;
       updatedAt: Date;
     },
@@ -1397,6 +1445,8 @@ export class FundsWorkbenchService {
           }
         : {})
     };
+    const remainderWithdrawn = payment.remainingWithdrawnCents != null;
+    const effectivePayableCents = effectiveContractPaymentPayableCents(payment);
     return this.row({
       id: payment.id,
       code: payment.code,
@@ -1412,8 +1462,9 @@ export class FundsWorkbenchService {
       payerName,
       handlerName,
       applicantName,
-      requested: payment.requestedAmountCents,
+      requested: effectivePayableCents,
       paid: paidAmountCents,
+      remainderWithdrawn,
       status: payment.status,
       pendingEvidence,
       pendingMyAction,
@@ -1427,7 +1478,7 @@ export class FundsWorkbenchService {
   private spotPaymentRow(payment: {
     id: string; code: string; projectId: string; procurementId: string; procurementVersionId: string; status: string; createdAt: Date;
     handlerUserId?: string | null; createdByUserId?: string | null;
-    companyPaymentAmountCents: bigint; paymentNote: string | null;
+    companyPaymentAmountCents: bigint; canceledCompanyPaymentAmountCents?: bigint | null; invalidatedAt?: Date | null; paymentNote: string | null;
     payeeNameSnapshot: string | null; payerCompanyNameSnapshot: string | null; payerAccountKind?: string | null; updatedAt: Date;
   }, paidAmountCents: bigint | null, projectById: Map<string, { id: string; code: string; name: string }>, spotProcurementById: Map<string, { id: string; code: string }>, spotVersionById: Map<string, { id: string; purchaserNameSnapshot?: string | null; applicationNameSnapshot?: string | null }>, spotLinesByVersionId: Map<string, Array<{ id: string; materialName: string }>>, spotLineNameById: Map<string, string>, spotPaymentLinesByPaymentId: Map<string, Array<{ procurementLineId?: string | null; expectedInvoiceCondition?: string | null; vatRateLabelSnapshot?: string | null }>>, userNameById: Map<string, string>, pendingRefund: boolean, pendingEvidence: boolean, pendingMyAction: boolean, canRecordPayment: boolean): FundRow {
     const payerName =
@@ -1468,6 +1519,7 @@ export class FundsWorkbenchService {
       ...(materialSummary ? { materialSummary } : {}),
       ...(invoiceSummary ? { invoiceSummary } : {})
     };
+    const effectivePayableCents = effectiveSpotPaymentPayableCents(payment);
     return this.row({
       id: payment.id,
       code: payment.code,
@@ -1479,7 +1531,7 @@ export class FundsWorkbenchService {
       payerName,
       handlerName,
       applicantName,
-      requested: payment.companyPaymentAmountCents,
+      requested: effectivePayableCents,
       paid: paidAmountCents,
       status: payment.status,
       pendingRefund,
@@ -1624,12 +1676,17 @@ export class FundsWorkbenchService {
     id: string; code: string; source: FundSource; project: { id: string; code: string; name: string } | null;
     sourceDocument: string; reason: string; payeeName: string | null; payerName: string | null;
     handlerName?: string | null; applicantName?: string | null;
-    requested: bigint; paid: bigint | null; status: string; pendingRefund?: boolean; pendingEvidence?: boolean; pendingMyAction?: boolean; canRecordPayment?: boolean; createdAt: Date; updatedAt: Date;
+    requested: bigint; paid: bigint | null; remainderWithdrawn?: boolean; status: string; pendingRefund?: boolean; pendingEvidence?: boolean; pendingMyAction?: boolean; canRecordPayment?: boolean; createdAt: Date; updatedAt: Date;
     extra?: Partial<FundRow>;
   }): FundRow {
-    const remaining = input.paid === null
-      ? null
-      : input.requested > input.paid ? input.requested - input.paid : 0n;
+    const remainderWithdrawn = input.remainderWithdrawn ?? false;
+    const remaining = remainderWithdrawn
+      ? 0n
+      : input.requested <= 0n
+        ? 0n
+        : input.paid === null
+          ? null
+          : input.requested > input.paid ? input.requested - input.paid : 0n;
     return {
       id: input.id,
       code: input.code,
@@ -1645,7 +1702,14 @@ export class FundsWorkbenchService {
       paidAmountCents: input.paid === null ? null : moneyCentsToApi(input.paid),
       remainingAmountCents: remaining === null ? null : moneyCentsToApi(remaining),
       status: input.status,
-      statusLabel: this.statusLabel(input.status, remaining, input.pendingRefund ?? false, input.pendingEvidence ?? false, input.source),
+      statusLabel: this.statusLabel(
+        input.status,
+        remaining,
+        input.pendingRefund ?? false,
+        input.pendingEvidence ?? false,
+        input.source,
+        remainderWithdrawn
+      ),
       pendingRefund: input.pendingRefund ?? false,
       pendingEvidence: input.pendingEvidence ?? false,
       pendingMyAction: input.pendingMyAction ?? false,
@@ -1660,16 +1724,30 @@ export class FundsWorkbenchService {
     return !(NON_FORMAL_FUND_STATUSES as readonly string[]).includes(row.status);
   }
 
-  private inView(row: FundRow, view: FundView) {
+  private inView(row: FundRow, view: FundView, remainderWithdrawn = false) {
     if (view === "all") return true;
-    const allowsPendingEvidence = !row.pendingEvidence || isContractPartialWithRemaining(row);
-    if (view === "pending_action") return row.pendingMyAction && !row.pendingRefund && allowsPendingEvidence;
+    const allowsPendingEvidence =
+      !row.pendingEvidence || (!remainderWithdrawn && isContractPartialWithRemaining(row));
+    if (view === "pending_action") {
+      const isPayableStatus = [
+        "approved_pending_payment",
+        "approved_pending_disbursement",
+        "partially_disbursed",
+        "partially_paid"
+      ].includes(row.status);
+      return (
+        row.pendingMyAction &&
+        !row.pendingRefund &&
+        allowsPendingEvidence &&
+        (!isPayableStatus || (!remainderWithdrawn && row.remainingAmountCents !== "0"))
+      );
+    }
     if (view === "in_progress") return row.status === "approval_pending";
-    if (view === "pending_funds") return !row.pendingRefund && allowsPendingEvidence && row.remainingAmountCents !== "0" && ["approved_pending_payment", "approved_pending_disbursement", "partially_disbursed", "partially_paid"].includes(row.status);
-    if (view === "partial_payment") return !row.pendingRefund && allowsPendingEvidence && ["partially_paid", "partially_disbursed"].includes(row.status);
+    if (view === "pending_funds") return !row.pendingRefund && allowsPendingEvidence && !remainderWithdrawn && row.remainingAmountCents !== "0" && ["approved_pending_payment", "approved_pending_disbursement", "partially_disbursed", "partially_paid"].includes(row.status);
+    if (view === "partial_payment") return !row.pendingRefund && allowsPendingEvidence && !remainderWithdrawn && row.remainingAmountCents !== "0" && ["partially_paid", "partially_disbursed"].includes(row.status);
     if (view === "pending_refund") return row.pendingRefund;
     if (view === "pending_evidence") return !row.pendingRefund && row.pendingEvidence;
-    return !row.pendingRefund && !row.pendingEvidence && row.remainingAmountCents === "0" && ["paid", "settled", "disbursed", "offset_completed"].includes(row.status);
+    return !row.pendingRefund && !row.pendingEvidence && row.remainingAmountCents === "0" && !remainderWithdrawn && ["paid", "settled", "disbursed", "offset_completed"].includes(row.status);
   }
 
   private statusLabel(
@@ -1677,18 +1755,21 @@ export class FundsWorkbenchService {
     remaining: bigint | null,
     pendingRefund: boolean,
     pendingEvidence: boolean,
-    source?: FundSource
+    source?: FundSource,
+    remainderWithdrawn = false
   ) {
     if (pendingRefund) return "待退款处理";
     if (
       pendingEvidence &&
       source === "contract_payment" &&
       status === "partially_paid" &&
+      !remainderWithdrawn &&
       remaining !== 0n
     ) {
       return "部分支付（待补凭证）";
     }
     if (pendingEvidence) return "待补凭证";
+    if (remainderWithdrawn) return "余款已撤回";
     if (status === "approval_pending" || status === "in_approval") return "审批中";
     if (status === "withdrawn") return "已撤回";
     if (status === "returned_for_revision") return "退回修改";
@@ -1751,6 +1832,23 @@ export class FundsWorkbenchService {
 }
 
 const FUNDS_PUBLIC_CASH_ROLE_KEY = "public_cash";
+
+function effectiveContractPaymentPayableCents(payment: {
+  requestedAmountCents: bigint;
+  approvedAmountCents?: bigint | null;
+}): bigint {
+  return payment.approvedAmountCents ?? payment.requestedAmountCents;
+}
+
+function effectiveSpotPaymentPayableCents(payment: {
+  companyPaymentAmountCents: bigint;
+  canceledCompanyPaymentAmountCents?: bigint | null;
+}): bigint {
+  const canceled = payment.canceledCompanyPaymentAmountCents ?? 0n;
+  return payment.companyPaymentAmountCents > canceled
+    ? payment.companyPaymentAmountCents - canceled
+    : 0n;
+}
 
 function fundsFinanceRoleKey(projectId: string | null | undefined): string {
   return `finance_staff:${projectId ?? "global"}`;
@@ -2031,6 +2129,7 @@ async function countFundsViewsInTransaction(
     OR (
       source = 'contract_payment'
       AND status = 'partially_paid'
+      AND NOT "remainderWithdrawn"
       AND remaining IS DISTINCT FROM 0
     )
   )`;
@@ -2062,6 +2161,7 @@ async function countFundsViewsInTransaction(
         ) AS rank
       FROM "SpotProcurementPayment" AS payment
       WHERE payment."projectId" IN (${Prisma.join(projectIds.length ? projectIds : [""])})
+        AND payment."invalidatedAt" IS NULL
         AND payment.status NOT IN (${Prisma.join([...NON_FORMAL_FUND_STATUSES])})
     ), refund_payments AS (
       SELECT ranked.id
@@ -2083,6 +2183,7 @@ async function countFundsViewsInTransaction(
         ON execution."paymentId" = payment.id
        AND execution."voidedAt" IS NULL
       WHERE payment."projectId" IN (${Prisma.join(projectIds.length ? projectIds : [""])})
+        AND payment."invalidatedAt" IS NULL
         AND payment.status NOT IN (${Prisma.join([...NON_FORMAL_FUND_STATUSES])})
         AND NOT EXISTS (SELECT 1 FROM refund_payments AS refund WHERE refund.id = payment.id)
         AND NOT EXISTS (
@@ -2176,14 +2277,17 @@ async function countFundsViewsInTransaction(
         'contract_payment'::text AS source,
         payment.status,
         CASE
-          WHEN exec_net."paymentRequestId" IS NOT NULL THEN GREATEST(payment."requestedAmountCents" - exec_net."netPaidCents", 0)
-          WHEN payment."paidAmountCents" > 0 THEN GREATEST(payment."requestedAmountCents" - payment."paidAmountCents", 0)
-          WHEN ${moneyComplete} THEN GREATEST(payment."requestedAmountCents" - COALESCE(projected."paidCents", 0), 0)
+          WHEN payment."remainingWithdrawnCents" IS NOT NULL THEN 0::bigint
+          WHEN COALESCE(payment."approvedAmountCents", payment."requestedAmountCents") <= 0 THEN 0::bigint
+          WHEN exec_net."paymentRequestId" IS NOT NULL THEN GREATEST(COALESCE(payment."approvedAmountCents", payment."requestedAmountCents") - exec_net."netPaidCents", 0)
+          WHEN payment."paidAmountCents" > 0 THEN GREATEST(COALESCE(payment."approvedAmountCents", payment."requestedAmountCents") - payment."paidAmountCents", 0)
+          WHEN ${moneyComplete} THEN GREATEST(COALESCE(payment."approvedAmountCents", payment."requestedAmountCents") - COALESCE(projected."paidCents", 0), 0)
           ELSE NULL
         END AS remaining,
+        (payment."remainingWithdrawnCents" IS NOT NULL) AS "remainderWithdrawn",
         FALSE AS "pendingRefund",
         EXISTS (SELECT 1 FROM contract_evidence_payments AS evidence WHERE evidence.id = payment.id) AS "pendingEvidence",
-        (${pendingContractSql}) AS "pendingMyAction"
+        ((${pendingContractSql}) AND payment."remainingWithdrawnCents" IS NULL) AS "pendingMyAction"
       FROM "PaymentRequest" AS payment
       LEFT JOIN projected_outflows AS projected ON projected.id = payment.id
       LEFT JOIN contract_exec_net AS exec_net ON exec_net."paymentRequestId" = payment.id
@@ -2193,15 +2297,24 @@ async function countFundsViewsInTransaction(
       SELECT
         'spot_procurement_payment'::text AS source,
         payment.status,
-        CASE WHEN ${moneyComplete}
-          THEN GREATEST(payment."companyPaymentAmountCents" - COALESCE(projected."paidCents", 0), 0)
-          ELSE NULL END AS remaining,
+        CASE
+          WHEN GREATEST(payment."companyPaymentAmountCents" - COALESCE(payment."canceledCompanyPaymentAmountCents", 0), 0) = 0 THEN 0::bigint
+          WHEN ${moneyComplete}
+            THEN GREATEST(
+              GREATEST(payment."companyPaymentAmountCents" - COALESCE(payment."canceledCompanyPaymentAmountCents", 0), 0)
+              - COALESCE(projected."paidCents", 0),
+              0
+            )
+          ELSE NULL
+        END AS remaining,
+        FALSE AS "remainderWithdrawn",
         EXISTS (SELECT 1 FROM refund_payments AS refund WHERE refund.id = payment.id),
         EXISTS (SELECT 1 FROM evidence_payments AS evidence WHERE evidence.id = payment.id),
         (${pendingSpotSql})
       FROM "SpotProcurementPayment" AS payment
       LEFT JOIN projected_outflows AS projected ON projected.id = payment.id
       WHERE payment."projectId" IN (${Prisma.join(projectIds.length ? projectIds : [""])})
+        AND payment."invalidatedAt" IS NULL
         AND payment.status NOT IN (${Prisma.join([...NON_FORMAL_FUND_STATUSES])})
       UNION ALL
       SELECT
@@ -2218,6 +2331,7 @@ async function countFundsViewsInTransaction(
           WHEN ${moneyComplete} AND claim."projectId" IS NOT NULL
           THEN GREATEST(CASE WHEN claim."claimType" = 'loan' THEN claim."requestedAmountCents" ELSE claim."companyPayableAmountCents" END - COALESCE(projected."paidCents", 0), 0)
           ELSE NULL END AS remaining,
+        FALSE AS "remainderWithdrawn",
         FALSE,
         FALSE,
         (${pendingExpenseSql})
@@ -2236,6 +2350,13 @@ async function countFundsViewsInTransaction(
       COUNT(*) FILTER (
         WHERE ${selectedSourceSql}
           AND "pendingMyAction" AND NOT "pendingRefund" AND ${allowsPendingEvidenceSql}
+          AND (
+            status NOT IN (
+              'approved_pending_payment', 'approved_pending_disbursement',
+              'partially_disbursed', 'partially_paid'
+            )
+            OR (NOT "remainderWithdrawn" AND remaining IS DISTINCT FROM 0)
+          )
       )::bigint AS pending_action,
       COUNT(*) FILTER (
         WHERE ${selectedSourceSql} AND status = 'approval_pending'
@@ -2243,6 +2364,7 @@ async function countFundsViewsInTransaction(
       COUNT(*) FILTER (
         WHERE ${selectedSourceSql}
           AND NOT "pendingRefund" AND ${allowsPendingEvidenceSql}
+          AND NOT "remainderWithdrawn"
           AND remaining IS DISTINCT FROM 0
           AND status IN (
             'approved_pending_payment', 'approved_pending_disbursement',
@@ -2252,6 +2374,8 @@ async function countFundsViewsInTransaction(
       COUNT(*) FILTER (
         WHERE ${selectedSourceSql}
           AND NOT "pendingRefund" AND ${allowsPendingEvidenceSql}
+          AND NOT "remainderWithdrawn"
+          AND remaining IS DISTINCT FROM 0
           AND status IN ('partially_paid', 'partially_disbursed')
       )::bigint AS partial_payment,
       COUNT(*) FILTER (
@@ -2264,6 +2388,7 @@ async function countFundsViewsInTransaction(
         WHERE ${selectedSourceSql}
           AND NOT "pendingRefund" AND NOT "pendingEvidence"
           AND remaining = 0
+          AND NOT "remainderWithdrawn"
           AND status IN ('paid', 'settled', 'disbursed', 'offset_completed')
       )::bigint AS completed,
       COUNT(*) FILTER (WHERE source = 'contract_payment')::bigint AS contract_payment,
@@ -2329,6 +2454,7 @@ async function readNarrowSpotPaymentIds(
         ) AS rank
       FROM "SpotProcurementPayment" AS payment
       WHERE payment."projectId" IN (${Prisma.join(projectIds)})
+        AND payment."invalidatedAt" IS NULL
         AND payment.status NOT IN (${Prisma.join([...NON_FORMAL_FUND_STATUSES])})
     )
     SELECT ranked.id
@@ -2362,6 +2488,7 @@ async function readNarrowSpotPaymentIds(
       ON execution."paymentId" = payment.id
      AND execution."voidedAt" IS NULL
     WHERE payment."projectId" IN (${Prisma.join(projectIds)})
+      AND payment."invalidatedAt" IS NULL
       AND payment.status NOT IN (${Prisma.join([...NON_FORMAL_FUND_STATUSES])})
       ${refundPaymentIds.size
         ? Prisma.sql`AND payment.id NOT IN (${Prisma.join([...refundPaymentIds])})`

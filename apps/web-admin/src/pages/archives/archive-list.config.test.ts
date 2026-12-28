@@ -298,11 +298,13 @@ describe("archive ledger page configuration", () => {
 
     const typeOptions = buildArchiveSelectOptions(
       ARCHIVE_DEFAULT_DOCUMENT_TYPES,
-      ["零星材料付款审批单"],
+      ["零星材料付款发票"],
       "合同归档件"
     );
     expect(typeOptions.map((item) => item.value)).toContain("结算归档件");
-    expect(typeOptions.map((item) => item.value)).toContain("零星材料付款审批单");
+    expect(typeOptions.map((item) => item.value)).toContain("零星材料付款发票");
+    expect(ARCHIVE_DEFAULT_DOCUMENT_TYPES).not.toContain("零星采购申请审批单");
+    expect(ARCHIVE_DEFAULT_DOCUMENT_TYPES).not.toContain("零星材料付款审批单");
 
     const statusOptions = buildArchiveSelectOptions(
       ARCHIVE_DEFAULT_STATUSES,
@@ -312,7 +314,7 @@ describe("archive ledger page configuration", () => {
     expect(statusOptions.map((item) => item.value)).toContain("待确认");
     expect(statusOptions.map((item) => item.value)).toContain("已入库");
     expect(statusOptions.map((item) => item.value)).toContain("已复核归档");
-    expect(statusOptions.map((item) => item.value)).toContain("审批已完成");
+    expect(statusOptions.map((item) => item.value)).not.toContain("审批已完成");
     expect(statusOptions.map((item) => item.value)).toContain("有效发票");
     expect(statusOptions.map((item) => item.value)).not.toContain("已入账");
   });

@@ -535,6 +535,10 @@ export interface PaymentDetailReadModel {
   };
   id: string;
   paymentId?: string;
+  /** True only when payment execution is construction-enterprise affiliate direct payment (`paymentSubjectType === "affiliate"`). */
+  isAffiliateDirectPayment?: boolean;
+  /** True only when the current actor's serial approval completes the final node and may adjust `approvedAmountCents`. */
+  canAdjustApprovedAmount?: boolean;
   projectName?: string | null;
   contractId?: string | null;
   contractCode?: string | null;

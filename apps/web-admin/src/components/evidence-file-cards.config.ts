@@ -20,7 +20,9 @@ export function toEvidenceFileCardView(file: EvidenceFileCardState): EvidenceFil
     statusTheme: evidenceStatusTheme(file.statusLabel),
     downloadText: file.canDownload ? "可授权下载" : "暂不可下载",
     downloadTheme: file.canDownload ? "success" : "warning",
-    auditHint: file.auditHint ?? "点击可在线预览或下载，系统会自动留存操作记录",
+    auditHint: file.canDownload
+      ? file.auditHint ?? "点击可在线预览或下载，系统会自动留存操作记录"
+      : "",
     disabledReason: file.canDownload ? "" : file.disabledReason ?? "暂不可下载"
   };
 }
